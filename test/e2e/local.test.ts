@@ -12,7 +12,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, get } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { createInterface } from 'node:readline'
 import { delimiter, dirname, join } from 'node:path'
@@ -7760,7 +7760,9 @@ test('Name the usage text of each tool in the brief of a web target and keep its
 test('Setup says why the application did not answer, follows redirects, accepts a 403, and goes through the proxy of the environment.', async (t) => {
 	const workspace = directory(t)
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
+	const paths: string[] = []
 	const server = createServer((request, response) => {
+		paths.push(request.url ?? '')
 		if (request.url === '/search') return response.writeHead(301, { location: '/final' }).end()
 		if (request.url === '/final') return response.writeHead(403).end('bot protection')
 		response.writeHead(503).end('down')
@@ -7801,11 +7803,19 @@ test('Setup says why the application did not answer, follows redirects, accepts 
 	closed.close()
 	const refused = await command(workspace, env, 'setup', '--url', `http://127.0.0.1:${port}`, '--target', 'closed')
 	assert.match(refused.output, /did not answer at .*: ECONNREFUSED/)
-	// A host that only the proxy of the environment can reach still works: the proxy tunnels it to the server.
-	const tunneled: string[] = []
-	const proxy = createServer()
+	// Route both HTTP proxy request forms to the loopback fixture.
+	paths.length = 0
+	const hosts: string[] = []
+	const proxy = createServer((request, response) => {
+		const target = new URL(request.url!)
+		hosts.push(target.hostname)
+		get(base + target.pathname, (upstream) => {
+			response.writeHead(upstream.statusCode!, upstream.headers)
+			upstream.pipe(response)
+		}).on('error', () => response.destroy())
+	})
 	proxy.on('connect', (request, socket, head) => {
-		tunneled.push(request.url ?? '')
+		hosts.push(new URL('http://' + request.url).hostname)
 		const upstream = connect((server.address() as AddressInfo).port, '127.0.0.1', () => {
 			socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
 			upstream.write(head)
@@ -7828,8 +7838,8 @@ test('Setup says why the application did not answer, follows redirects, accepts 
 		'proxied'
 	)
 	assert.equal(viaProxy.body.instanceReachable, true, viaProxy.output)
-	// The redirect of /search opens a second tunnel.
-	assert.deepEqual(new Set(tunneled), new Set(['no-such-host.invalid:80']))
+	assert.deepEqual(new Set(hosts), new Set(['no-such-host.invalid']))
+	assert.deepEqual(paths, ['/search', '/final'])
 })
 
 test('Setup run again with the same data policy saves no new revision.', async (t) => {

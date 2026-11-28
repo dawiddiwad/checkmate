@@ -54,7 +54,13 @@ export const examples: Array<[string, Html | string]> = [
 			...turn,
 			number: 2,
 			request: { ...request, id: 'R2', state: 'running', reply: null, changes: [], endedAt: null },
-			permissions: [{ command: 'rm -rf build', href: '#' }],
+			permissions: [
+				{
+					command:
+						'cd "/Users/qa-lead/dev/test automation/shop" && node \'/Users/qa-lead/dev/test automation/shop/.pi/git/github.com/dawiddiwad/checkmate/plugin/dist/checkmate.js\' status checkout',
+					href: '#',
+				},
+			],
 		}),
 	],
 	[

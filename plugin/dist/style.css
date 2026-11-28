@@ -4091,6 +4091,17 @@ main a:active {
 	font: 400 13px/20px var(--font-mono);
 	color: var(--muted);
 }
+.sc-turn-ask {
+	flex-wrap: wrap;
+	align-items: center;
+}
+.sc-turn-ask > div {
+	display: flex;
+	flex: 1 1 320px;
+	flex-direction: column;
+	gap: var(--space-2);
+	min-width: 0;
+}
 
 /* components/composer.css */
 .sc-chat-form {

@@ -37999,11 +37999,17 @@ function chatTurn({
 			${request3.state === "waiting" ? html2`<p class="sc-help" data-chat-waiting-behind>${waitingBehind2}</p>` : ""}
 			${request3.state === "running" ? html2`<p class="sc-help">Working…</p>` : ""}
 			${permissions.map(
-    (item) => html2`<p class="sc-notice is-warn" data-chat-waiting>
-						Waiting for your permission. The chat asks to run
-						<code>${item.command}</code>. <a href="${item.href}">Answer it</a>. If no one answers in about
-						10 minutes, Checkmate denies the command and the reply goes on without it.
-					</p>`
+    (item) => html2`<div class="sc-notice is-warn sc-turn-ask" data-chat-waiting>
+						<div>
+							<p><strong>Waiting for your permission.</strong> The chat asks to run this command.</p>
+							<pre class="sc-code">${item.command}</pre>
+							<p class="sc-help">
+								If no one answers in about 10 minutes, Checkmate denies the command and the reply goes
+								on without it.
+							</p>
+						</div>
+						${button({ label: "Answer", href: item.href, emphasis: "unblocks" })}
+					</div>`
   )}
 			${request3.activity.length ? html2`<details data-open-key="activity:${request3.id}">
 							<summary>Activity (${request3.activity.length})</summary>
@@ -42360,7 +42366,12 @@ var examples6 = [
       ...turn2,
       number: 2,
       request: { ...request2, id: "R2", state: "running", reply: null, changes: [], endedAt: null },
-      permissions: [{ command: "rm -rf build", href: "#" }]
+      permissions: [
+        {
+          command: `cd "/Users/qa-lead/dev/test automation/shop" && node '/Users/qa-lead/dev/test automation/shop/.pi/git/github.com/dawiddiwad/checkmate/plugin/dist/checkmate.js' status checkout`,
+          href: "#"
+        }
+      ]
     })
   ],
   [

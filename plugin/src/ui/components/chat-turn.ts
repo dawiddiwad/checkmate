@@ -2,7 +2,7 @@ import type { RequestRecord } from '../../requests.ts'
 import type { Attrs } from '../html.ts'
 import { attributes, html, time } from '../html.ts'
 import { chatMarkdown } from '../markdown.ts'
-import { formButton } from './button.ts'
+import { button, formButton } from './button.ts'
 import { statusMark } from './status-mark.ts'
 
 // The record decides what this turn saved. The reply text does not.
@@ -75,11 +75,17 @@ export function chatTurn({
 			${request.state === 'running' ? html`<p class="sc-help">Working…</p>` : ''}
 			${permissions.map(
 				(item) =>
-					html`<p class="sc-notice is-warn" data-chat-waiting>
-						Waiting for your permission. The chat asks to run
-						<code>${item.command}</code>. <a href="${item.href}">Answer it</a>. If no one answers in about
-						10 minutes, Checkmate denies the command and the reply goes on without it.
-					</p>`
+					html`<div class="sc-notice is-warn sc-turn-ask" data-chat-waiting>
+						<div>
+							<p><strong>Waiting for your permission.</strong> The chat asks to run this command.</p>
+							<pre class="sc-code">${item.command}</pre>
+							<p class="sc-help">
+								If no one answers in about 10 minutes, Checkmate denies the command and the reply goes
+								on without it.
+							</p>
+						</div>
+						${button({ label: 'Answer', href: item.href, emphasis: 'unblocks' })}
+					</div>`
 			)}
 			${
 				request.activity.length

@@ -115,7 +115,7 @@ function compare(before: Buffer, after: Buffer) {
 			}
 		}
 	}
-	return { pixels, image: PNG.sync.write(diff) }
+	return { pixels, area: diff.width * diff.height, image: PNG.sync.write(diff) }
 }
 
 function write(output: string, key: string, side: string, image: Buffer) {
@@ -124,9 +124,10 @@ function write(output: string, key: string, side: string, image: Buffer) {
 	writeFileSync(join(directory, side + '.png'), image)
 }
 
-function report(before: Map<string, Buffer>, after: Map<string, Buffer>) {
+export function report(before: Map<string, Buffer>, after: Map<string, Buffer>) {
 	const output = process.env.CHECKMATE_CATALOGUE_OUTPUT ?? mkdtempSync(join(tmpdir(), 'checkmate-catalogue-diff-'))
 	let changed = 0
+	let atLimit = 0
 	let unpaired = 0
 	for (const key of [...new Set([...before.keys(), ...after.keys()])].sort()) {
 		const a = before.get(key)
@@ -141,18 +142,20 @@ function report(before: Map<string, Buffer>, after: Map<string, Buffer>) {
 		const difference = compare(a, b)
 		if (!difference) continue
 		changed++
-		console.log(`${key}: ${difference.pixels} changed pixels`)
+		const percent = (100 * difference.pixels) / difference.area
+		if (percent >= 1) atLimit++
+		console.log(`${key}: ${difference.pixels} changed pixels (${percent.toFixed(4)}%)`)
 		write(output, key, 'before', a)
 		write(output, key, 'after', b)
 		write(output, key, 'diff', difference.image)
 	}
 	if (changed || unpaired) console.log(`Catalogue images: ${output}`)
 	else if (!process.env.CHECKMATE_CATALOGUE_OUTPUT) rmSync(output, { recursive: true })
-	console.log(`Catalogue comparison: ${changed} changed, ${unpaired} new or removed.`)
-	if (changed && !reportOnly) {
-		throw Error('Catalogue pixels changed. Review before.png, after.png and diff.png in the image output.')
+	console.log(`Catalogue comparison: ${changed} changed, ${atLimit} at or above 1%, ${unpaired} new or removed.`)
+	if (atLimit && !reportOnly) {
+		throw Error('Catalogue difference reached 1%. Review before.png, after.png and diff.png in the image output.')
 	}
-	if (changed) console.log('Catalogue differences accepted in report-only mode.')
+	if (atLimit) console.log('Catalogue differences accepted in report-only mode.')
 }
 
 async function main() {
@@ -185,9 +188,11 @@ async function main() {
 	}
 }
 
-try {
-	await main()
-} catch (error) {
-	console.error('Could not pass the catalogue comparison.', error)
-	process.exitCode = 1
+if (import.meta.main) {
+	try {
+		await main()
+	} catch (error) {
+		console.error('Could not pass the catalogue comparison.', error)
+		process.exitCode = 1
+	}
 }

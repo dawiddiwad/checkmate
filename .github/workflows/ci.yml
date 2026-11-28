@@ -33,12 +33,13 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
-          node-version: '24'
+          node-version: 'lts/*'
           cache: npm
       - run: npm ci
       - run: npm install -g @earendil-works/pi-coding-agent@1.5.2
       - run: npx playwright-core install --with-deps chromium-headless-shell
       - run: npm run phase:verify
+      - run: node --test scripts/check-catalogue.test.ts
       - name: Compare catalogue pixels
         id: catalogue
         run: node scripts/check-catalogue.ts
@@ -47,7 +48,7 @@ jobs:
           CHECKMATE_CATALOGUE_ACCEPT: ${{ needs.release-source.outputs.ui_change == 'true' || contains(github.event.pull_request.labels.*.name, 'ui-change') }}
           CHECKMATE_CATALOGUE_OUTPUT: ${{ runner.temp }}/checkmate-catalogue-diff
       - if: ${{ !cancelled() && steps.catalogue.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: catalogue-diff
           path: ${{ runner.temp }}/checkmate-catalogue-diff
@@ -128,7 +129,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
-          node-version: '24'
+          node-version: 'lts/*'
           cache: npm
       - name: Check the publishing environment
         run: |

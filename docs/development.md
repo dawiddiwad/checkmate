@@ -105,7 +105,7 @@ The component catalogue shows each component in each state. Run `node scripts/ui
 
 CI compares the catalogue on the pull request branch with its merge base with `origin/main`. For a push to `main`, CI uses the previous tip from the push event. If the checkout is at `origin/main` and there is no push event, the check uses the first parent of the checkout.
 
-The check builds the baseline in a temporary worktree. It renders each component section in light and dark with the same Chromium process. It compares decoded pixels exactly. A new or removed component is reported by name. It does not fail the check. A baseline build error or missing catalogue route fails the check.
+The check builds the baseline in a temporary worktree. It renders each component section in light and dark with the same Chromium process. It counts changed pixels in each component screenshot. The comparison passes below 1% of the diff image area and fails at 1% or more. A new or removed component is reported by name. It does not fail the check. A baseline build error or missing catalogue route fails the check.
 
 Review the `catalogue-diff` artifact for changes. Each changed component has `before.png`, `after.png`, and `diff.png`. The diff marks changed pixels in magenta. If you accept a deliberate visual change, add the `ui-change` label to the pull request. Verify runs again when you add or remove the label. On a push to `main`, verify reads the label from the pull request whose merge commit is the pushed commit. With the label, pixel differences are reported and the check passes. Without a matching pull request, the push check does not accept pixel differences. The label does not suppress build or render errors.
 

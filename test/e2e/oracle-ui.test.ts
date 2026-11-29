@@ -1149,7 +1149,7 @@ test('The dev-only component catalogue shows every component in light and dark w
 	const ui = await startSourceUi({ workspace: directory(t), catalogue: true })
 	t.after(() => ui.close())
 	assert(browser)
-	for (const theme of ['light', 'dark']) {
+	for (const theme of ['crt', 'contrast']) {
 		const context = await browser.newContext({
 			viewport: { width: 1280, height: 900 },
 			reducedMotion: 'reduce',

@@ -70,17 +70,17 @@ const entries: Array<[string, Array<[string, Html | string]>]> = [
 
 function entry([name, examples]: [string, Array<[string, Html | string]>]) {
 	return html`<section
-		class="catalogue-entry"
+		class="e84-catalogue__entry"
 		id="${name}"
 		data-catalogue-entry="${name}"
 		aria-labelledby="catalogue-${name}"
 	>
-		<h2 id="catalogue-${name}">${name}</h2>
+		<h2 class="e84-section" id="catalogue-${name}">${name}</h2>
 		${examples.map(
 			([state, rendered]) =>
-				html`<figure class="catalogue-example" data-catalogue-example="${name}: ${state}">
+				html`<figure class="e84-catalogue__example" data-catalogue-example="${name}: ${state}">
 					<figcaption>${state}</figcaption>
-					<div class="catalogue-render">${rendered}</div>
+					<div class="e84-catalogue__render">${rendered}</div>
 				</figure>`
 		)}
 	</section>`
@@ -93,13 +93,13 @@ export function cataloguePage(): Page {
 		subjects: [],
 		crumbs: [['Catalogue', null]],
 		back: '/',
-		body: html`<div class="catalogue" data-catalogue>
+		body: html`<div class="e84-catalogue" data-catalogue>
 			${heading({
 				title: 'Component catalogue',
-				sub: 'Every component of plugin/src/ui/components/ in each state. Switch the theme in the status bar.',
+				sub: 'Every component of plugin/src/ui/components/ in each state. Switch the theme and the effects in the prompt line.',
 			})}
-			<nav class="catalogue-index" aria-label="Components">
-				${entries.map(([name]) => html`<a href="#${name}">${name}</a>`)}
+			<nav class="e84-tabs" aria-label="Components">
+				${entries.map(([name]) => html`<a class="e84-tab" href="#${name}">${name}</a>`)}
 			</nav>
 			${entries.map(entry)}
 		</div>`,

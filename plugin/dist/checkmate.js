@@ -42654,7 +42654,7 @@ var examples14 = [
     "field with help",
     field({
       id: "catalogue-build",
-      label: html2`Build <span class="sc-req">optional</span>`,
+      label: html2`Build <span class="e84-muted">optional</span>`,
       control: textInput({
         id: "catalogue-build",
         name: "build",
@@ -42875,13 +42875,13 @@ var examples20 = [
   ["groupHeader", list2(groupHeader({ label: "Questions that block testing", count: 3 }))],
   [
     "listPageRow link",
-    html2`<ul class="q-items l-rows">
+    html2`<ul>
 			${listPageRow({ key: "run:run-1", href: "#", top: "run-1 \xB7 checkout@2", tags: statusMark({ state: "approved", label: "accepted" }), lines: ["3 passed", html2`<span class="e84-muted">Model sonnet</span>`] })}
 		</ul>`
   ],
   [
     "listPageRow without link",
-    html2`<ul class="q-items l-rows">
+    html2`<ul>
 			${listPageRow({ key: "op:1", href: null, top: "plan open", tags: statusMark({ state: "completed" }), lines: ["qa-lead \xB7 plan:checkout"] })}
 		</ul>`
   ]
@@ -43249,16 +43249,16 @@ var entries = [
 ];
 function entry([name2, examples32]) {
   return html2`<section
-		class="catalogue-entry"
+		class="e84-catalogue__entry"
 		id="${name2}"
 		data-catalogue-entry="${name2}"
 		aria-labelledby="catalogue-${name2}"
 	>
-		<h2 id="catalogue-${name2}">${name2}</h2>
+		<h2 class="e84-section" id="catalogue-${name2}">${name2}</h2>
 		${examples32.map(
-    ([state, rendered2]) => html2`<figure class="catalogue-example" data-catalogue-example="${name2}: ${state}">
+    ([state, rendered2]) => html2`<figure class="e84-catalogue__example" data-catalogue-example="${name2}: ${state}">
 					<figcaption>${state}</figcaption>
-					<div class="catalogue-render">${rendered2}</div>
+					<div class="e84-catalogue__render">${rendered2}</div>
 				</figure>`
   )}
 	</section>`;
@@ -43270,13 +43270,13 @@ function cataloguePage() {
     subjects: [],
     crumbs: [["Catalogue", null]],
     back: "/",
-    body: html2`<div class="catalogue" data-catalogue>
+    body: html2`<div class="e84-catalogue" data-catalogue>
 			${heading({
       title: "Component catalogue",
-      sub: "Every component of plugin/src/ui/components/ in each state. Switch the theme in the status bar."
+      sub: "Every component of plugin/src/ui/components/ in each state. Switch the theme and the effects in the prompt line."
     })}
-			<nav class="catalogue-index" aria-label="Components">
-				${entries.map(([name2]) => html2`<a href="#${name2}">${name2}</a>`)}
+			<nav class="e84-tabs" aria-label="Components">
+				${entries.map(([name2]) => html2`<a class="e84-tab" href="#${name2}">${name2}</a>`)}
 			</nav>
 			${entries.map(entry)}
 		</div>`

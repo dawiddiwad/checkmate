@@ -66,13 +66,13 @@ export const examples: Array<[string, Html | string]> = [
 	['groupHeader', list(groupHeader({ label: 'Questions that block testing', count: 3 }))],
 	[
 		'listPageRow link',
-		html`<ul class="q-items l-rows">
+		html`<ul>
 			${listPageRow({ key: 'run:run-1', href: '#', top: 'run-1 · checkout@2', tags: statusMark({ state: 'approved', label: 'accepted' }), lines: ['3 passed', html`<span class="e84-muted">Model sonnet</span>`] })}
 		</ul>`,
 	],
 	[
 		'listPageRow without link',
-		html`<ul class="q-items l-rows">
+		html`<ul>
 			${listPageRow({ key: 'op:1', href: null, top: 'plan open', tags: statusMark({ state: 'completed' }), lines: ['qa-lead · plan:checkout'] })}
 		</ul>`,
 	],

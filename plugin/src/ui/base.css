@@ -31,20 +31,20 @@ html {
 .e84-app a:where(:not([class])):hover {
 	color: var(--needs-you);
 }
-.e84-app :is(h1, h2, h3, h4, p, ul, ol, dl, dd, figure, blockquote, pre, fieldset) {
+.e84-app :where(h1, h2, h3, h4, p, ul, ol, dl, dd, figure, blockquote, pre, fieldset) {
 	margin: 0;
 	padding: 0;
 	font-weight: 400;
 	font-size: inherit;
 }
-.e84-app :is(ul, ol) {
+.e84-app :where(ul, ol) {
 	list-style: none;
 }
-.e84-app fieldset {
+.e84-app :where(fieldset) {
 	border: 0;
 	min-width: 0;
 }
-.e84-app :is(button, input, select, textarea) {
+.e84-app :where(button, input, select, textarea) {
 	font: inherit;
 	color: inherit;
 	text-transform: inherit;

@@ -21,6 +21,7 @@
 	align-items: center;
 	justify-content: center;
 	overflow: hidden;
+	white-space: nowrap;
 }
 .e84-board__label {
 	width: 3ch;

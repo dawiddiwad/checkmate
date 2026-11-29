@@ -64,11 +64,11 @@ function textForm(
 		missing: string
 	}
 ) {
-	return html`<form method="post" action="${spec.action}" class="sc-form" id="${spec.id}" data-field-form>
+	return html`<form method="post" action="${spec.action}" class="e84-form" id="${spec.id}" data-field-form>
 		${hiddenFields(context, item, back, spec.fields)}
-		<label class="sc-label" for="${spec.id}-text">${spec.label}</label>
+		<label class="e84-field__label" for="${spec.id}-text">${spec.label}</label>
 		<textarea
-			class="sc-textarea"
+			class="e84-input"
 			id="${spec.id}-text"
 			name="${spec.name}"
 			rows="3"
@@ -77,9 +77,9 @@ function textForm(
 		>
 ${spec.value ?? ''}</textarea>
 		${spec.more ?? ''}
-		<div class="sc-row-btns">
+		<div class="e84-actions">
 			${button({ label: spec.send, emphasis: item.blocking ? 'unblocks' : 'primary', mainAction: true })}
-			<span class="sc-note sc-muted">Enter sends. Shift+Enter starts a new line.</span>
+			<span class="e84-note e84-muted">Enter sends. Shift+Enter starts a new line.</span>
 		</div>
 	</form>`
 }
@@ -118,25 +118,25 @@ function claimBody(
 		}
 		<div class="sc-compare">
 			<div>
-				<span class="sc-kicker">Expected</span>
+				<span class="e84-muted">Expected</span>
 				<p>${claim.expected}</p>
 			</div>
 			<div>
-				<span class="sc-kicker">Actual</span>
+				<span class="e84-muted">Actual</span>
 				<p>${claim.actual}</p>
 			</div>
 		</div>
 		${
 			claim.steps?.length
 				? html`<div>
-						<span class="sc-kicker">Steps</span>
-						<ol class="sc-steps">
+						<span class="e84-muted">Steps</span>
+						<ol class="e84-steps">
 							${(Array.isArray(claim.steps) ? claim.steps : [claim.steps]).map((step) => html`<li>${step}</li>`)}
 						</ol>
 					</div>`
 				: ''
 		}
-		<div><span class="sc-kicker">Evidence</span>${evidenceFiles({ files, base, current: null })}</div>
+		<div><span class="e84-muted">Evidence</span>${evidenceFiles({ files, base, current: null })}</div>
 		${recordFacts({
 			rows: [
 				['Across builds', acrossBuilds(review, item)],
@@ -203,9 +203,9 @@ function questionFacts(review: Review, item: Item) {
 function questionBody(context: Context, review: Review, item: Item, back: string, state: FormState | null) {
 	const question = item.question
 	const open = item.kind === 'question' || item.kind === 'gap' || item.kind === 'deferred'
-	const more = html`<details class="sc-fold">
+	const more = html`<details class="e84-fold">
 		<summary>Source and reason</summary>
-		<div class="sc-form">
+		<div class="e84-form">
 			<label for="answer-source">Source</label>
 			<input
 				id="answer-source"
@@ -217,7 +217,7 @@ function questionBody(context: Context, review: Review, item: Item, back: string
 			<input id="answer-rationale" name="rationale" value="${state?.values.rationale ?? ''}" />
 		</div>
 	</details>`
-	return html`${question?.actual ? html`<p class="sc-today"><span class="sc-kicker">What the build does</span>${question.actual}</p>` : ''}
+	return html`${question?.actual ? html`<p class="sc-today"><span class="e84-muted">What the build does</span>${question.actual}</p>` : ''}
 	${
 		open
 			? textForm(context, item, back, {
@@ -245,10 +245,10 @@ function approvalBody(store: Store, context: Context, item: Item, back: string, 
 		const detail = planDetail(store, planId, Number(revision))
 		return html`<p class="sc-today">${detail.plan.objective}</p>
 			${approvalPanel(store, context, detail, state, extra)}
-			<p class="sc-help"><a href="${item.href}">Open the full plan</a></p>`
+			<p class="e84-field__help"><a href="${item.href}">Open the full plan</a></p>`
 	}
 	return html`${runSummary(store, item.id)} ${runDecision(store, context, item.id, state, extra)}
-		<p class="sc-help"><a href="${item.href}">Open the full run</a></p>`
+		<p class="e84-field__help"><a href="${item.href}">Open the full run</a></p>`
 }
 
 export function recordDrawer(
@@ -276,7 +276,7 @@ export function recordDrawer(
 		slot:
 			state && item.kind !== 'approval'
 				? html`<div data-stale-slot>
-						${state.stale ? notice({ kind: 'warn', content: state.stale }) : ''}${state.error ? html`<p class="sc-error" role="alert">${state.error}</p>` : ''}${keptText(state)}
+						${state.stale ? notice({ kind: 'warn', content: state.stale }) : ''}${state.error ? html`<p class="e84-field__error" role="alert">${state.error}</p>` : ''}${keptText(state)}
 					</div>`
 				: html`<div data-stale-slot></div>`,
 		head: drawerHead({
@@ -284,8 +284,8 @@ export function recordDrawer(
 			tags: html`${itemTag(item)}
 				${item.detail && item.kind !== 'rejected' ? wordMark({ state: 'build_state', label: buildStateWords[latestClaimBuild(item.detail)?.state ?? ''] ?? '' }) : ''}
 				${item.claim?.handoff ? wordMark({ state: 'handed_over', label: 'Handed over' }) : ''}
-				<span class="sc-c-id">${item.id}</span>
-				${when ? html`<span class="sc-c-id">${time(when)}</span>` : ''}`,
+				<span class="e84-row__id">${item.id}</span>
+				${when ? html`<span class="e84-row__id">${time(when)}</span>` : ''}`,
 			title: item.title,
 			facts: item.claim || item.kind === 'approval' ? '' : questionFacts(review, item),
 			options,
@@ -300,7 +300,7 @@ export function evidenceViewer(store: Store, review: Review, item: Item, view: s
 	const shown = Math.min(Math.max(0, index), files.length - 1)
 	return html`<section class="sc-viewer" aria-label="Evidence of ${item.id}" data-viewer-pane data-back="${base}">
 		<div class="sc-pane-h">
-			<p class="sc-crumb">
+			<p class="e84-crumb">
 				${review.planId} › ${item.id} › Evidence › <span data-file-name>${files[shown]?.name ?? ''}</span>
 			</p>
 			${closeButton({ href: base })}
@@ -313,7 +313,7 @@ export function evidenceViewer(store: Store, review: Review, item: Item, view: s
 						html`<figure class="sc-shot" data-vfig="${n}" ${n === shown ? '' : html`hidden`}>
 							${evidencePreview({ file })}
 							<figcaption>
-								<span class="sc-ell" title="${file.name}"
+								<span class="e84-ell" title="${file.name}"
 									>${file.name}${file.size ? ` · ${size(file.size)}` : ''}</span
 								>
 								${file.href ? button({ label: 'Download', href: file.href, attrs: { download: file.name } }) : ''}

@@ -197,11 +197,11 @@ export function showUndo() {
 		return
 	}
 	const note = document.createElement('div')
-	note.className = 'toast'
+	note.className = 'e84-notice e84-notice--toast'
 	note.setAttribute('role', 'status')
 	note.dataset.undo = ''
 	note.innerHTML =
-		'<span></span><button type="button" class="sc-btn has-key" data-undo-button><kbd class="sc-key">0</kbd><span>Undo</span></button>'
+		'<span></span><button type="button" class="e84-btn" data-undo-button><kbd class="e84-key">0</kbd><span>Undo</span></button>'
 	const named = kept.claims.length === 1 ? kept.claims[0] : plural(kept.claims.length, 'defect')
 	note.querySelector('span').textContent = `Handed ${named} over to ${kept.to}`
 	document.querySelector('[data-toast]')?.remove()

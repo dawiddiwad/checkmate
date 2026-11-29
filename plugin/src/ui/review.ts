@@ -331,7 +331,7 @@ function optionForm(
 	ask?: { title: string; text: string }
 ) {
 	const attrs = ask ? { 'data-ask-title': ask.title, 'data-ask-text': ask.text, 'data-ask-yes': 'Record' } : {}
-	return html`<form method="post" action="${action(item)}" class="sc-opt-form">
+	return html`<form method="post" action="${action(item)}" class="e84-option-form">
 		${hiddenFields(context, item, fields)}${optionButton({ n, label, name, attrs })}
 	</form>`
 }
@@ -356,7 +356,7 @@ export function optionsOf(context: Context, review: Review, item: Item): Html[] 
 	if (item.kind === 'defect')
 		return [
 			item.claim?.handoff
-				? html`<form method="post" action="/plans/${review.planId}/handoff" class="sc-opt-form">
+				? html`<form method="post" action="/plans/${review.planId}/handoff" class="e84-option-form">
 						${hiddenFields(context, item, [
 							['claim', item.id],
 							['undo', '1'],
@@ -402,14 +402,14 @@ export function optionsOf(context: Context, review: Review, item: Item): Html[] 
 
 export function extraOf(context: Context, review: Review, item: Item) {
 	const form = (field: string, label: string, name: string, fields: Array<[string, string]>, url = action(item)) =>
-		html`<div class="sc-c-extra" data-extra="${field}" hidden>
-			<form method="post" action="${url}" class="sc-form" data-field-form>
+		html`<div class="e84-row__extra" data-extra="${field}" hidden>
+			<form method="post" action="${url}" class="e84-form" data-field-form>
 				${hiddenFields(context, item, fields)} ${item.kind === 'gap' ? html`<div data-stale-slot></div>` : ''}
 				<label for="${field}-${item.key}">${label}</label>
 				<textarea id="${field}-${item.key}" name="${name}" rows="2" required></textarea>
-				<div class="sc-row-btns">
+				<div class="e84-actions">
 					${button({ label: 'Send', emphasis: 'primary' })}
-					<span class="sc-note">Enter sends. Shift+Enter starts a new line. Esc keeps the draft.</span>
+					<span class="e84-note">Enter sends. Shift+Enter starts a new line. Esc keeps the draft.</span>
 				</div>
 			</form>
 		</div>`

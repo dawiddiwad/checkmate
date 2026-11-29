@@ -7,11 +7,11 @@ export type RadioChoice = { value: string; title: string; checked: boolean; trun
 export type RadioGroup = { label: string; name: string; choices: RadioChoice[]; attrs?: Attrs }
 
 export function radioGroup({ label, name, choices, attrs }: RadioGroup) {
-	return html`<fieldset class="sc-radios" role="radiogroup" aria-label="${label}" ${attributes(attrs)}>
+	return html`<fieldset class="e84-radios" role="radiogroup" aria-label="${label}" ${attributes(attrs)}>
 		<legend>${label}</legend>
 		${choices.map(
 			(choice, index) =>
-				html`<label class="sc-radio" title="${choice.title}"
+				html`<label class="e84-radio" title="${choice.title}"
 					><input
 						type="radio"
 						name="${name}"
@@ -19,10 +19,10 @@ export function radioGroup({ label, name, choices, attrs }: RadioGroup) {
 						data-stop
 						data-key-n="${index + 1}"
 						${choice.checked ? html`checked` : ''}
-					/>${key({ name: index + 1 })}${
+					/><span class="e84-radio__dot" aria-hidden="true"></span>${key({ name: index + 1 })}${
 						choice.truncate
-							? html`<span class="sc-ell">${choice.value}</span>`
-							: html`<span>${choice.value}</span>`
+							? html`<span class="e84-radio__label e84-ell">${choice.value}</span>`
+							: html`<span class="e84-radio__label">${choice.value}</span>`
 					}</label
 				>`
 		)}

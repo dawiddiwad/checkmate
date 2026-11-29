@@ -71,7 +71,7 @@ export function permissionPage(
 				],
 			})}
 			<div
-				class="sc-card sc-record${item.decision ? '' : ' is-block'}"
+				class="e84-card sc-record${item.decision ? '' : ' is-block'}"
 				data-region="permission-record"
 				data-drawer
 				data-back="${back}"
@@ -80,19 +80,19 @@ export function permissionPage(
 				${moves ? html`data-moves-on data-next="${after}"` : ''}
 			>
 				<div data-stale-slot>
-					${refusal && !refusal.field ? html`<p class="sc-error" role="alert">${refusal.error}</p>` : ''}
+					${refusal && !refusal.field ? html`<p class="e84-field__error" role="alert">${refusal.error}</p>` : ''}
 				</div>
 				${drawerHead({
 					label: name,
 					tags: html`${item.decision ? statusMark({ state: item.decision.kind === 'closed' ? 'stopped' : 'completed', label: item.decision.kind === 'closed' ? 'Closed' : 'Answered' }) : askBadge()}
-						<span class="sc-c-id">${name}</span>
-						<span class="sc-c-id">${item.decision ? ago(item.at) : waitsFor(item)}</span>`,
+						<span class="e84-row__id">${name}</span>
+						<span class="e84-row__id">${item.decision ? ago(item.at) : waitsFor(item)}</span>`,
 					title,
 					titleText: title,
 				})}
 				${
 					item.decision
-						? html`<p class="sc-notice" role="status" data-key="state">
+						? html`<p class="e84-notice" role="status" data-key="state">
 								${stateOf(item)}
 								${
 									moves
@@ -103,25 +103,25 @@ export function permissionPage(
 						: ''
 				}
 				<section aria-labelledby="asked-title">
-					<h2 class="sc-card-h" id="asked-title">What it asks</h2>
+					<h2 class="e84-card__title" id="asked-title">What it asks</h2>
 					${asked(item)}
 				</section>
 				${
 					choices.length
 						? html`<section
-								class="sc-opt-section"
+								class="e84-options__section"
 								aria-labelledby="options-title"
 								data-key="options:${name}"
 							>
-								<h2 class="sc-card-h" id="options-title">Options</h2>
+								<h2 class="e84-card__title" id="options-title">Options</h2>
 								<ol class="sc-ask-list asks">
-									${choices.map((choice, index) => html`<li>${optionOf(context, item, from, choice, index + 1)}<span class="sc-help">${choice.text}</span></li>`)}
+									${choices.map((choice, index) => html`<li>${optionOf(context, item, from, choice, index + 1)}<span class="e84-field__help">${choice.text}</span></li>`)}
 								</ol>
-								<div class="sc-c-extra" data-extra="deny" ${refusal?.field ? '' : html`hidden`}>
+								<div class="e84-row__extra" data-extra="deny" ${refusal?.field ? '' : html`hidden`}>
 									<form
 										method="post"
 										action="${recordPath(item)}"
-										class="sc-form"
+										class="e84-form"
 										id="deny"
 										data-field-form
 									>
@@ -135,10 +135,10 @@ export function permissionPage(
 											data-missing="Write the reason first. The tester gets it."
 										>
 ${refusal?.reason ?? ''}</textarea>
-										${refusal?.field ? html`<p class="sc-error" role="alert" data-field="reason">${refusal.error}</p>` : ''}
-										<div class="sc-row-btns">
+										${refusal?.field ? html`<p class="e84-field__error" role="alert" data-field="reason">${refusal.error}</p>` : ''}
+										<div class="e84-actions">
 											${button({ label: 'Deny', emphasis: 'primary' })}
-											<span class="sc-note sc-muted"
+											<span class="e84-note e84-muted"
 												>Enter sends. Shift+Enter starts a new line. Esc keeps the draft.</span
 											>
 										</div>
@@ -148,13 +148,13 @@ ${refusal?.reason ?? ''}</textarea>
 						: ''
 				}
 				<section aria-labelledby="details-title">
-					<h2 class="sc-card-h" id="details-title">Details</h2>
-					<dl class="sc-facts">
+					<h2 class="e84-card__title" id="details-title">Details</h2>
+					<dl class="e84-facts">
 						<dt>Tool</dt>
-						<dd class="sc-mono">${item.tool}</dd>
+						<dd>${item.tool}</dd>
 						<dt>Folder</dt>
 						<dd class="path">
-							${item.cwd ? html`<code>${breakAtSlashes(item.cwd)}</code>` : html`<span class="sc-muted">not recorded</span>`}
+							${item.cwd ? html`<code>${breakAtSlashes(item.cwd)}</code>` : html`<span class="e84-muted">not recorded</span>`}
 						</dd>
 						<dt>Asked by</dt>
 						<dd>${askerName(item)}</dd>
@@ -173,7 +173,7 @@ ${refusal?.reason ?? ''}</textarea>
 				${
 					rules.length
 						? html`<section aria-labelledby="rules-title">
-								<h2 class="sc-card-h" id="rules-title">
+								<h2 class="e84-card__title" id="rules-title">
 									Rules of this ${item.fromRequest ? 'chat' : 'test'}
 								</h2>
 								${rulesLines(rules, item.fromRequest ? 'chat' : 'test')}
@@ -192,6 +192,6 @@ export function emptyRecord(explorationId: string, requestId: string): Page {
 		status: 404,
 		back: '/activity',
 		body: html`${heading({ title: 'No such request', sub: `Run ${explorationId} has no permission request ${requestId}.` })}
-			<p class="sc-row-btns">${formButton({ label: 'Activity', href: '/activity', emphasis: 'primary' })}</p>`,
+			<p class="e84-actions">${formButton({ label: 'Activity', href: '/activity', emphasis: 'primary' })}</p>`,
 	}
 }

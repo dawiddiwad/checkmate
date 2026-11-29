@@ -117,10 +117,10 @@ export function showHints() {
 	const source = shown
 		.map(([cap, text]) =>
 			cap === '?'
-				? `<button type="button" class="sc-key-hint" data-cap="?" data-keys-open><kbd class="sc-key">?</kbd><span class="sc-key-text">${text}</span></button>`
-				: `<span class="sc-key-hint" data-cap="${cap}">${capsOf(cap)
-						.map((one) => `<kbd class="sc-key">${glyphHtml(one)}</kbd>`)
-						.join('')}${text}</span>`
+				? `<button type="button" class="e84-hint" data-cap="?" data-keys-open><kbd class="e84-key">?</kbd><span>${text}</span></button>`
+				: `<span class="e84-hint" data-cap="${cap}">${capsOf(cap)
+						.map((one) => `<kbd class="e84-key">${glyphHtml(one)}</kbd>`)
+						.join('')}<span>${text}</span></span>`
 		)
 		.join('')
 	if (hints.dataset.source !== source) {

@@ -1,63 +1,113 @@
-.sc-radios {
-	display: inline-flex;
+.e84-radios {
+	display: flex;
 	flex-wrap: wrap;
-	gap: var(--space-2);
-	margin: 0;
-	padding: 0;
+	gap: var(--space-2) var(--space-5);
 	border: 0;
-}
-.sc-radios legend {
-	width: 100%;
-	margin-bottom: var(--space-2);
 	padding: 0;
+	margin: 0;
+	min-width: 0;
 }
-.sc-radio {
-	position: relative;
+.e84-radios legend {
+	color: var(--muted);
+	padding: 0;
+	margin-bottom: var(--pad-hair);
+}
+.e84-radios legend::after {
+	content: ':';
+}
+.e84-radios__list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2) var(--space-5);
+}
+.e84-radio {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--space-2);
-	height: var(--ctl);
-	padding: 0 var(--space-3);
-	border: var(--hairline) solid var(--edge);
-	background: var(--surface);
-	color: var(--ink);
-	font: 500 14px/20px var(--font-sans);
 	cursor: pointer;
+	min-height: var(--control-h);
+	min-width: 0;
 }
-.sc-radio:hover {
-	border-color: var(--ink);
-	background: var(--row-hover);
-}
-.sc-radio:has(input:checked) {
-	background: var(--surface-2);
-	border-color: var(--ink);
-	box-shadow: inset 0 calc(var(--rule) * -1) 0 var(--ink);
-	font-weight: 600;
-}
-.sc-radio:has(input:checked) .sc-key {
-	background: var(--ink);
-	border-color: var(--ink);
-	color: var(--on-ink);
-}
-.sc-radio:has(input:focus-visible) {
-	outline: var(--focus-w) solid var(--focus);
-	outline-offset: var(--focus-gap);
-}
-.sc-radio:has(input:disabled) {
-	opacity: 0.45;
-	cursor: not-allowed;
-}
-.sc-radio input {
+.e84-radio input {
 	position: absolute;
 	opacity: 0;
 	width: 1px;
 	height: 1px;
 }
-@media (max-width: 760px) {
-	.sc-radio {
-		height: var(--ctl-lg);
-	}
+.e84-radio__dot {
+	white-space: pre;
 }
-.start-form .sc-radios {
-	margin: 0 0 var(--space-2);
+.e84-radio__dot::before {
+	content: '( )';
+}
+.e84-radio input:checked + .e84-radio__dot::before {
+	content: '(█)';
+}
+.e84-radio input:checked ~ .e84-radio__label {
+	background: var(--amber);
+	color: var(--on-fill);
+	text-shadow: none;
+	padding: 0 var(--space-2);
+}
+.e84-radio input:focus-visible + .e84-radio__dot {
+	outline: var(--focus-ring) var(--focus);
+	outline-offset: 2px;
+}
+.e84-radio:hover .e84-radio__label {
+	text-decoration: underline;
+}
+.e84-radio input:disabled ~ * {
+	color: var(--muted);
+}
+.e84-radio .e84-key::before {
+	content: none;
+}
+.e84-radio .e84-key {
+	color: var(--muted);
+}
+.e84-radio .e84-key::after {
+	content: '\00b7';
+}
+.e84-stepper {
+	display: inline-flex;
+	align-items: center;
+}
+.e84-stepper__btn {
+	appearance: none;
+	border: 0;
+	background: transparent;
+	color: var(--ink);
+	font: inherit;
+	cursor: pointer;
+	height: var(--control-h);
+	padding: 0 var(--space-2);
+}
+.e84-stepper__btn::before {
+	content: '[';
+}
+.e84-stepper__btn::after {
+	content: ']';
+}
+.e84-stepper__btn:hover {
+	background: var(--amber);
+	color: var(--on-fill);
+	text-shadow: none;
+}
+.e84-stepper__btn:disabled {
+	color: var(--muted);
+	cursor: not-allowed;
+	background: transparent;
+	text-decoration: line-through;
+}
+.e84-app .e84-stepper__input {
+	appearance: textfield;
+	-moz-appearance: textfield;
+	width: 4ch;
+	text-align: center;
+	padding: 0;
+}
+.e84-stepper__input::-webkit-inner-spin-button,
+.e84-stepper__input::-webkit-outer-spin-button {
+	-webkit-appearance: none;
+	margin: 0;
 }

@@ -66,7 +66,7 @@ export function settingsPage(current: string, title: string, subjects: string[],
 }
 
 function none(text = 'none') {
-	return html`<span class="sc-muted">${text}</span>`
+	return html`<span class="e84-muted">${text}</span>`
 }
 
 function words(items: string[]) {
@@ -90,7 +90,7 @@ function targetsList(store: Store, open: string | null) {
 				key: `target:${target.targetId}`,
 				href: `/settings/targets/${target.targetId}`,
 				top: target.targetId,
-				tags: html`<span class="sc-muted"
+				tags: html`<span class="e84-muted"
 					>${target.revision === null ? 'no profile yet' : `@${target.revision}`}</span
 				>`,
 				lines: [
@@ -110,7 +110,7 @@ function targetsLayout(store: Store, open: string | null, detail: Html | '') {
 			sub: 'Each target with its latest revision and its active instances.',
 			actions: button({ label: 'New target', href: '/setup' }),
 		})}
-		<div class="sc-split is-list-first">${targetsList(store, open)} ${detail}</div>`
+		<div class="e84-split is-list-first">${targetsList(store, open)} ${detail}</div>`
 }
 
 export function targetsPage(store: Store, context: Context, form: Html | '' = '', status?: number): Page {
@@ -139,7 +139,7 @@ function entryPointsTable(entryPoints: EntryPoint[]) {
 }
 
 function toolsTable(profile: Profile) {
-	if (!profile.tools.length) return html`<p class="sc-empty is-line">No tools.</p>`
+	if (!profile.tools.length) return html`<p class="e84-empty e84-empty--line">No tools.</p>`
 	return dataTable({
 		columns: ['Tool', 'Kind', 'Version', 'At setup', 'Purpose'],
 		rows: profile.tools.map((tool) =>
@@ -161,7 +161,7 @@ function toolsTable(profile: Profile) {
 
 function profileFacts(profile: Profile) {
 	const approvals = profile.approvals ?? { plan: 'required', result: 'required' }
-	return html`<dl class="sc-facts">
+	return html`<dl class="e84-facts">
 		<dt>Capabilities</dt>
 		<dd>${words(profile.capabilities)}</dd>
 		<dt>Operations</dt>
@@ -190,7 +190,7 @@ function profileFacts(profile: Profile) {
 				profile.readyForLiveExecution
 					? statusMark({ state: 'ready' })
 					: html`${statusMark({ state: 'blocked', label: 'not ready' })}
-							<p class="sc-help">
+							<p class="e84-field__help">
 								Check the active instances below. Then run
 								<code>checkmate delegate setup ${profile.targetId}</code>
 								to recheck the prerequisites and save a profile revision.
@@ -202,18 +202,18 @@ function profileFacts(profile: Profile) {
 
 function historyList(store: Store, targetId: string, shown: number) {
 	const revisions = targetHistory(store, targetId).reverse()
-	if (!revisions.length) return html`<p class="sc-empty is-line">No profile yet.</p>`
+	if (!revisions.length) return html`<p class="e84-empty e84-empty--line">No profile yet.</p>`
 	return html`<ol class="history">
 		${revisions.map(
 			(item) =>
 				html`<li class="${item.revision === shown ? 'current' : ''}">
 					<div class="record-h">
-						<a class="sc-mono rev" href="/settings/targets/${targetId}?revision=${item.revision}"
+						<a class="rev" href="/settings/targets/${targetId}?revision=${item.revision}"
 							>${targetId}@${item.revision}</a
 						>
-						<span class="sc-muted">by ${item.actor} · ${time(item.at)}</span>
-						<code class="sc-muted sc-note" title="${item.sha256}">${short(item.sha256)}</code>
-						<span class="sc-muted sc-note"
+						<span class="e84-muted">by ${item.actor} · ${time(item.at)}</span>
+						<code class="e84-muted e84-note" title="${item.sha256}">${short(item.sha256)}</code>
+						<span class="e84-muted e84-note"
 							>${item.changed.length ? html`changed ${item.changed.join(', ')}` : 'first revision'}</span
 						>
 					</div>
@@ -228,7 +228,7 @@ function actorInput(context: Context, id: string) {
 }
 
 function retireControl(context: Context, targetId: string, instance: InstanceRecord, retire: RetireState) {
-	if (instance.retired) return html`<span class="sc-muted sc-note">retired by ${instance.retired.actor}</span>`
+	if (instance.retired) return html`<span class="e84-muted e84-note">retired by ${instance.retired.actor}</span>`
 	const failed = retire?.instanceId === instance.instanceId ? retire.error : null
 	return html`<details class="retire" ${failed ? html`open` : ''} data-open-key="retire:${instance.instanceId}">
 		${formButton({ label: 'Retire', element: 'summary', inline: true, attrs: { 'aria-label': `Retire ${instance.instanceId}` } })}
@@ -240,15 +240,15 @@ function retireControl(context: Context, targetId: string, instance: InstanceRec
 			<input type="hidden" name="csrf" value="${context.csrf}" />
 			<input type="hidden" name="confirmed" value="1" />
 			<p>Retire <code>${instance.instanceId}</code>? No new run can start on it. Its runs stay as they are.</p>
-			${failed ? html`<p class="sc-error" role="alert">${failed}</p>` : ''}
+			${failed ? html`<p class="e84-field__error" role="alert">${failed}</p>` : ''}
 			${actorInput(context, `retire-actor-${instance.instanceId}`)}
-			<div class="sc-row-btns">${formButton({ label: 'Confirm retire', emphasis: 'primary' })}</div>
+			<div class="e84-actions">${formButton({ label: 'Confirm retire', emphasis: 'primary' })}</div>
 		</form>
 	</details>`
 }
 
 function instancesList(context: Context, targetId: string, instances: InstanceRecord[], retire: RetireState) {
-	if (!instances.length) return html`<p class="sc-empty is-line">No instance yet. Add one to start runs.</p>`
+	if (!instances.length) return html`<p class="e84-empty e84-empty--line">No instance yet. Add one to start runs.</p>`
 	return instanceCards(
 		instances.map((instance) =>
 			instanceCard({
@@ -269,23 +269,23 @@ function instancesList(context: Context, targetId: string, instances: InstanceRe
 function addForm(context: Context, targetId: string, entryPoints: EntryPoint[], form: InstanceForm | null) {
 	const value = (name: string) => form?.values[name] ?? ''
 	return html`<section
-		class="sc-card decision"
+		class="e84-card decision"
 		aria-labelledby="add-instance"
 		data-region="instance-form"
 		data-stale-message="${targetId} changed. Review it before you add the instance."
 	>
-		<h2 class="sc-card-h" id="add-instance">Add instance</h2>
-		<p class="sc-help">
+		<h2 class="e84-card__title" id="add-instance">Add instance</h2>
+		<p class="e84-field__help">
 			An instance is one place where the target runs. Adding one needs no new revision and no approval.
 		</p>
 		<div data-stale-slot>
 			${
 				form?.error
-					? html`<p class="sc-error" role="alert" data-field="${form.field ?? ''}">${form.error}</p>`
+					? html`<p class="e84-field__error" role="alert" data-field="${form.field ?? ''}">${form.error}</p>`
 					: ''
 			}
 		</div>
-		<form method="post" action="/settings/targets/${targetId}/instances" class="sc-form">
+		<form method="post" action="/settings/targets/${targetId}/instances" class="e84-form">
 			<input type="hidden" name="csrf" value="${context.csrf}" />
 			${field({ id: 'instance-id', label: 'Instance ID', control: textInput({ id: 'instance-id', name: 'instanceId', value: value('instanceId'), attrs: { required: true, pattern: '[A-Za-z0-9][A-Za-z0-9_\\-]{0,95}', placeholder: 'staging' } }), help: 'Letters, digits, _ or -. An instance ID is not used again.' })}
 			${entryPoints.map((entry) =>
@@ -305,7 +305,7 @@ function addForm(context: Context, targetId: string, entryPoints: EntryPoint[], 
 			${field({ id: 'environment', label: html`Environment <span class="sc-req">optional</span>`, control: textInput({ id: 'environment', name: 'environment', value: value('environment'), attrs: { placeholder: 'UAT sandbox' } }) })}
 			${field({ id: 'references', label: html`References <span class="sc-req">optional</span>`, control: textArea({ id: 'references', name: 'references', rows: 2, value: value('references'), attrs: { 'aria-describedby': 'references-help' } }), help: 'One per line, for example an authentication alias. No secrets.', helpId: 'references-help' })}
 			${actorInput(context, 'instance-actor')}
-			<div class="sc-row-btns">${formButton({ label: 'Add instance', emphasis: 'primary' })}</div>
+			<div class="e84-actions">${formButton({ label: 'Add instance', emphasis: 'primary' })}</div>
 		</form>
 	</section>`
 }
@@ -331,7 +331,7 @@ function targetDetail(
 		: html`No profile yet. Run <code>checkmate delegate setup ${targetId}</code>. ${instancesText}.`
 	const shape = shown
 		? html`<section aria-labelledby="tools">
-					<h2 id="tools">Tools <span class="sc-count-n">${shown.profile.tools.length}</span></h2>
+					<h2 id="tools">Tools <span class="e84-muted">${shown.profile.tools.length}</span></h2>
 					${toolsTable(shown.profile)}
 				</section>
 				<section aria-labelledby="profile">
@@ -339,14 +339,14 @@ function targetDetail(
 					${profileFacts(shown.profile)}
 				</section>`
 		: notice({ kind: 'info', content: html`The setup request is recorded. The profile is not saved yet.` })
-	return html`<div class="sc-stack" data-region="target">
-		<header class="sc-h is-sub">
-			<div class="sc-h-text">
-				<h2 class="sc-h-title">${targetId}</h2>
+	return html`<div class="e84-stack" data-region="target">
+		<header class="e84-heading e84-heading--sub">
+			<div class="e84-heading__text">
+				<h2 class="e84-heading__title">${targetId}</h2>
 				<p>${sub}</p>
 			</div>
-			<div class="sc-h-act">
-				${shown ? html`<span class="sc-note" title="${shown.sha256}">sha256 <code>${short(shown.sha256)}</code></span>` : ''}
+			<div class="e84-actions">
+				${shown ? html`<span class="e84-note" title="${shown.sha256}">sha256 <code>${short(shown.sha256)}</code></span>` : ''}
 			</div>
 		</header>
 		${jumpLinks({
@@ -363,14 +363,14 @@ function targetDetail(
 			],
 		})}
 		<section aria-labelledby="entry-points">
-			<h2 id="entry-points">Entry points <span class="sc-count-n">${request.entryPoints.length}</span></h2>
+			<h2 id="entry-points">Entry points <span class="e84-muted">${request.entryPoints.length}</span></h2>
 			${entryPointsTable(request.entryPoints)}
 		</section>
 		<section aria-labelledby="instances" data-region="instances">
-			<h2 id="instances">Instances <span class="sc-count-n">${instances.length}</span></h2>
+			<h2 id="instances">Instances <span class="e84-muted">${instances.length}</span></h2>
 			${
 				retire && !instances.some((instance) => instance.instanceId === retire.instanceId && !instance.retired)
-					? html`<p class="sc-error" role="alert">${retire.error}</p>`
+					? html`<p class="e84-field__error" role="alert">${retire.error}</p>`
 					: ''
 			}
 			${instancesList(context, targetId, instances, retire)}
@@ -422,7 +422,7 @@ function harnessProgram(env: Env) {
 		return html`<code>${program}</code>`
 	} catch (error) {
 		if (!(error instanceof Refusal)) throw error
-		return html`<span class="sc-error" role="status">${error.message} ${error.hint ?? ''}</span>`
+		return html`<span class="e84-field__error" role="status">${error.message} ${error.hint ?? ''}</span>`
 	}
 }
 
@@ -452,9 +452,9 @@ export function harnessPage(
 	const levelModels = [...new Set(Object.values(testLevels).map((level) => level.model))]
 	const testerDefault = !pi && levelModels.length === 1 ? levelModels[0] : ''
 	const sections: Record<HarnessSection, Html> = {
-		program: html`<section class="sc-card" aria-labelledby="harness-program-h">
-			<h2 class="sc-card-h" id="harness-program-h">Program for this workspace</h2>
-			<form method="post" action="/settings/harness/select" class="sc-form">
+		program: html`<section class="e84-card" aria-labelledby="harness-program-h">
+			<h2 class="e84-card__title" id="harness-program-h">Program for this workspace</h2>
+			<form method="post" action="/settings/harness/select" class="e84-form">
 				<input type="hidden" name="csrf" value="${context.csrf}" />
 				${field({
 					id: 'coding-harness',
@@ -465,27 +465,27 @@ export function harnessPage(
 					</select>`,
 					help: 'Applies to new tests and chats in this workspace.',
 				})}
-				<div class="sc-row-btns">${formButton({ label: 'Save the program' })}</div>
+				<div class="e84-actions">${formButton({ label: 'Save the program' })}</div>
 			</form>
-			<p class="sc-note" id="harness-program">Current executable · ${harnessProgram(effectiveEnv)}</p>
+			<p class="e84-note" id="harness-program">Current executable · ${harnessProgram(effectiveEnv)}</p>
 		</section>`,
-		rules: html`<section class="sc-card" aria-labelledby="claude-rules">
-			<h2 class="sc-card-h" id="claude-rules">Tool rules of testers</h2>
-			<p class="sc-help" data-key="permission-bash">
+		rules: html`<section class="e84-card" aria-labelledby="claude-rules">
+			<h2 class="e84-card__title" id="claude-rules">Tool rules of testers</h2>
+			<p class="e84-field__help" data-key="permission-bash">
 				${pi ? 'With Bash, testers can run commands. Without it, they cannot use Bash.' : 'With Bash, testers run commands without asking. Without it, each command asks you here. A tester waits up to 10 minutes for an answer.'}
 			</p>
-			<p class="sc-help" data-region="permission-hook">
+			<p class="e84-field__help" data-region="permission-hook">
 				${
 					liveUi(context.workspace)
 						? 'Testers that start now can ask you in this UI when a tool needs a permission.'
 						: 'Testers that start now cannot ask you. The UI of this folder does not run. A tool that needs a permission is denied.'
 				}
 			</p>
-			<form method="post" action="/settings/harness/rules" class="sc-form">
+			<form method="post" action="/settings/harness/rules" class="e84-form">
 				<input type="hidden" name="csrf" value="${context.csrf}" />
 				<input type="hidden" name="harness" value="${harness}" />
-				<div class="sc-field">
-					<label class="sc-label" for="tester-rules">Default tools for new tests</label>
+				<div class="e84-field">
+					<label class="e84-field__label" for="tester-rules">Default tools for new tests</label>
 					<input
 						id="tester-rules"
 						name="rules"
@@ -495,28 +495,30 @@ export function harnessPage(
 						aria-describedby="tester-rules-help"
 						${form ? html`autofocus` : ''}
 					/>
-					<p class="sc-help" id="tester-rules-help">
+					<p class="e84-field__help" id="tester-rules-help">
 						${pi ? 'Enter tool names separated by spaces, for example read bash.' : 'Enter tool rules separated by spaces, for example Read Bash.'}
 					</p>
-					${form ? html`<p class="sc-error" role="alert" data-field="rules">${form.error}</p>` : ''}
+					${form ? html`<p class="e84-field__error" role="alert" data-field="rules">${form.error}</p>` : ''}
 				</div>
-				<div class="sc-row-btns">${formButton({ label: 'Save the rules' })}</div>
+				<div class="e84-actions">${formButton({ label: 'Save the rules' })}</div>
 			</form>
 		</section>`,
 		models: html`<section
-			class="sc-card"
+			class="e84-card"
 			aria-labelledby="model-settings"
 			data-model-catalog="${harness}"
 			data-tester-default="${testerDefault}"
 		>
-			<h2 class="sc-card-h" id="model-settings">
+			<h2 class="e84-card__title" id="model-settings">
 				Models ${formButton({ label: 'Refresh models', attrs: { type: 'button', 'data-model-refresh': true } })}
 			</h2>
-			<p class="sc-help">
+			<p class="e84-field__help">
 				Choose a model for each kind of work. Choose a default or a model from the list. If the coding harness
 				cannot use a saved model, a delegated worker uses the harness default. The reply says so.
 			</p>
-			<p class="sc-help" role="status" data-model-status>Loading models from ${pi ? 'Pi' : 'Claude Code'}…</p>
+			<p class="e84-field__help" role="status" data-model-status>
+				Loading models from ${pi ? 'Pi' : 'Claude Code'}…
+			</p>
 			${field({
 				id: 'model-filter',
 				label: 'Filter models',
@@ -525,12 +527,12 @@ export function harnessPage(
 					attrs: { type: 'search', autocomplete: 'off', placeholder: 'Search available models' },
 				}),
 			})}
-			<form method="post" action="/settings/harness/models" class="sc-form">
+			<form method="post" action="/settings/harness/models" class="e84-form">
 				<input type="hidden" name="csrf" value="${context.csrf}" />
 				<input type="hidden" name="harness" value="${harness}" />
-				<div class="sc-pair is-model">
-					<div class="sc-field">
-						<label class="sc-label" for="tester-model">Model for testers</label>
+				<div class="e84-split is-model">
+					<div class="e84-field">
+						<label class="e84-field__label" for="tester-model">Model for testers</label>
 						<select
 							id="tester-model"
 							name="testerModel"
@@ -540,15 +542,15 @@ export function harnessPage(
 							<option value="">${pi ? 'Pi default' : 'Test level default'}</option>
 							${testerValue ? html`<option value="${testerValue}" selected>${testerValue}</option>` : ''}
 						</select>
-						<p class="sc-help" id="tester-model-help">
+						<p class="e84-field__help" id="tester-model-help">
 							${pi ? 'The Pi default is the model configured in Pi.' : 'The test level selects its default model.'}
 							Delegated execute workers also use this model${pi ? '' : ', or the Claude Code default'}.
 						</p>
-						<p class="sc-help" data-model-unavailable="tester-model" hidden></p>
-						${testerModel?.error ? html`<p class="sc-error" role="alert" data-field="model">${testerModel.error}</p>` : ''}
+						<p class="e84-field__help" data-model-unavailable="tester-model" hidden></p>
+						${testerModel?.error ? html`<p class="e84-field__error" role="alert" data-field="model">${testerModel.error}</p>` : ''}
 					</div>
-					<div class="sc-field" hidden>
-						<label class="sc-label" for="tester-effort">Reasoning effort for testers</label>
+					<div class="e84-field" hidden>
+						<label class="e84-field__label" for="tester-effort">Reasoning effort for testers</label>
 						<select
 							id="tester-effort"
 							name="testerEffort"
@@ -559,9 +561,9 @@ export function harnessPage(
 					</div>
 				</div>
 
-				<div class="sc-pair is-model">
-					<div class="sc-field">
-						<label class="sc-label" for="request-model">Model for chats</label>
+				<div class="e84-split is-model">
+					<div class="e84-field">
+						<label class="e84-field__label" for="request-model">Model for chats</label>
 						<select
 							id="request-model"
 							name="requestModel"
@@ -571,15 +573,15 @@ export function harnessPage(
 							<option value="">${pi ? 'Pi default' : 'Claude Code default'}</option>
 							${requestValue ? html`<option value="${requestValue}" selected>${requestValue}</option>` : ''}
 						</select>
-						<p class="sc-help" id="request-model-help">
+						<p class="e84-field__help" id="request-model-help">
 							The default is the model configured in ${pi ? 'Pi' : 'Claude Code'}. Delegated setup, plan,
 							and revise workers also use this model.
 						</p>
-						<p class="sc-help" data-model-unavailable="request-model" hidden></p>
-						${model?.error ? html`<p class="sc-error" role="alert" data-field="model">${model.error}</p>` : ''}
+						<p class="e84-field__help" data-model-unavailable="request-model" hidden></p>
+						${model?.error ? html`<p class="e84-field__error" role="alert" data-field="model">${model.error}</p>` : ''}
 					</div>
-					<div class="sc-field" hidden>
-						<label class="sc-label" for="request-effort">Reasoning effort for chats</label>
+					<div class="e84-field" hidden>
+						<label class="e84-field__label" for="request-effort">Reasoning effort for chats</label>
 						<select
 							id="request-effort"
 							name="requestEffort"
@@ -589,17 +591,17 @@ export function harnessPage(
 						></select>
 					</div>
 				</div>
-				<div class="sc-row-btns">${formButton({ label: 'Save models', emphasis: 'primary' })}</div>
+				<div class="e84-actions">${formButton({ label: 'Save models', emphasis: 'primary' })}</div>
 			</form>
 		</section>`,
-		chats: html`<section class="sc-card" aria-labelledby="chat-settings">
-			<h2 class="sc-card-h" id="chat-settings">Chats</h2>
+		chats: html`<section class="e84-card" aria-labelledby="chat-settings">
+			<h2 class="e84-card__title" id="chat-settings">Chats</h2>
 
-			<p class="sc-help">
+			<p class="e84-field__help">
 				New chats use ${pi ? 'Pi' : 'Claude Code'} and your chat model by default. Change the harness, model, or
 				effort for the next message in the chat.
 			</p>
-			<div class="sc-row-btns">${formButton({ label: 'Open Chats', href: '/chats' })}</div>
+			<div class="e84-actions">${formButton({ label: 'Open Chats', href: '/chats' })}</div>
 		</section>`,
 	}
 	const shown: HarnessSection = form
@@ -614,7 +616,7 @@ export function harnessPage(
 		chats: 'The harness and model of new chats.',
 	}
 	const body = html`${heading({ title: 'Coding harness', sub: null })}
-		<div class="sc-split is-list-first">
+		<div class="e84-split is-list-first">
 			<ul class="sc-recipes is-list" aria-label="Coding harness settings" data-region="harness-sections">
 				${harnessSections.map((item) =>
 					listPageRow({
@@ -627,7 +629,7 @@ export function harnessPage(
 					})
 				)}
 			</ul>
-			<div class="sc-stack" data-region="harness-section">${sections[shown]}</div>
+			<div class="e84-stack" data-region="harness-section">${sections[shown]}</div>
 		</div>`
 	return settingsPage('/settings/harness', 'Coding harness', ['*'], body)
 }

@@ -95,7 +95,7 @@ function assertionRow(store: Store, detail: Detail, test: RunTest, assertion: As
 			</summary>
 			<div class="asr-body">
 				${assertion.reason ? html`<p class="reason"><strong>Reason</strong> ${assertion.reason}</p>` : ''}
-				<p class="sc-muted sc-note">${words(assertion.checkKind)} · ${words(assertion.result)}</p>
+				<p class="e84-muted e84-note">${words(assertion.checkKind)} · ${words(assertion.result)}</p>
 				${runEvidence(store, assertion.evidence)}
 			</div>
 		</details>
@@ -143,7 +143,7 @@ function outcomeCounts(detail: Detail) {
 
 function strip(detail: Detail) {
 	const result = detail.result
-	return html`<dl class="sc-facts is-cols" data-region="summary">
+	return html`<dl class="e84-facts e84-facts--row" data-region="summary">
 		<dt>Completion</dt>
 		<dd>${result ? words(result.completion) : 'running'}</dd>
 		<dt>Coverage</dt>
@@ -177,25 +177,25 @@ function findingCard(store: Store, detail: Detail, finding: Detail['findings'][n
 		<div class="test-b">
 			<div class="sc-compare">
 				<div>
-					<span class="sc-kicker">Expected</span>
+					<span class="e84-muted">Expected</span>
 					<p>${finding.expected}</p>
 				</div>
 				<div>
-					<span class="sc-kicker">Observed</span>
+					<span class="e84-muted">Observed</span>
 					<p>${finding.observed}</p>
 				</div>
 			</div>
 			${
 				finding.reproduction.length
 					? html`<div>
-							<span class="sc-kicker">Reproduction</span>
-							<ol class="sc-steps">
+							<span class="e84-muted">Reproduction</span>
+							<ol class="e84-steps">
 								${finding.reproduction.map((step) => html`<li>${step}</li>`)}
 							</ol>
 						</div>`
 					: ''
 			}
-			<p class="sc-muted sc-note">
+			<p class="e84-muted e84-note">
 				Assertions
 				${join(
 					finding.assertionIds.map((id) => assertionLink(detail.runId, id)),
@@ -213,9 +213,7 @@ function findingCard(store: Store, detail: Detail, finding: Detail['findings'][n
 
 function assertionLink(runId: string, reference: string) {
 	const testId = reference.split('.')[0]
-	return html`<a class="sc-mono" href="${runItemHref(runId, `test:${testId}`, `#${reference}`)}" data-go
-		>${reference}</a
-	>`
+	return html`<a href="${runItemHref(runId, `test:${testId}`, `#${reference}`)}" data-go>${reference}</a>`
 }
 
 export type AdoptError = { gapId: string; message: Html | string }
@@ -253,15 +251,15 @@ function gapCard(
 	)
 	return html`<div class="gap" id="${gap.id}" data-key="card:${gap.id}">
 		<div class="gap-h">
-			<span class="id sc-mono">${gap.id}</span> ${statusMark({ state: gap.severity })}
+			<span class="id">${gap.id}</span> ${statusMark({ state: gap.severity })}
 			${statusMark({ state: gap.status })}
-			<span class="gap-refs sc-muted"
+			<span class="gap-refs e84-muted"
 				>affects ${[...gap.requirementIds, ...gap.testIds].join(', ') || 'the plan'}</span
 			>
 		</div>
 		<p class="gap-q">${gap.question}</p>
-		<p class="sc-muted">${gap.consequence}</p>
-		<div class="sc-row-btns">
+		<p class="e84-muted">${gap.consequence}</p>
+		<div class="e84-actions">
 			${
 				adopted
 					? html`${statusMark({ state: 'resolved', label: 'in plan' })}
@@ -270,13 +268,13 @@ function gapCard(
 						${adoptForm(context, detail, gap.id, revision.sha256)}`
 			}
 		</div>
-		${adoptError?.gapId === gap.id ? html`<p class="sc-error" role="alert">${adoptError.message}</p>` : ''}
+		${adoptError?.gapId === gap.id ? html`<p class="e84-field__error" role="alert">${adoptError.message}</p>` : ''}
 	</div>`
 }
 
 function coverage(store: Store, detail: Detail) {
 	const result = detail.result
-	if (!result) return html`<p class="sc-empty is-line">Coverage is known when the run finishes.</p>`
+	if (!result) return html`<p class="e84-empty e84-empty--line">Coverage is known when the run finishes.</p>`
 	const plan = planDetail(store, detail.planId, detail.revision).plan
 	const requirements = new Map(plan.requirements.map((item) => [item.id, item]))
 	return dataTable({
@@ -286,10 +284,10 @@ function coverage(store: Store, detail: Detail) {
 				cells: [
 					{ content: row.requirementId, attrs: { class: 'is-mono' } },
 					html`${requirements.get(row.requirementId)?.text ?? ''}
-					${row.reason ? html`<div class="sc-muted sc-note">${row.reason}</div>` : ''}
+					${row.reason ? html`<div class="e84-muted e84-note">${row.reason}</div>` : ''}
 					${
 						hasMetadata(requirements.get(row.requirementId)?.metadata)
-							? html`<div class="sc-note">
+							? html`<div class="e84-note">
 									${metadataList(requirements.get(row.requirementId)?.metadata)}
 								</div>`
 							: ''
@@ -305,15 +303,15 @@ function coverage(store: Store, detail: Detail) {
 
 function cleanup(detail: Detail) {
 	const result = detail.result
-	return html`<dl class="sc-facts">
+	return html`<dl class="e84-facts">
 		<dt>Cleanup</dt>
 		<dd>
-			${result ? html`${statusMark({ state: result.cleanup.status })} ${result.cleanup.reason}` : html`<span class="sc-muted">Not finished.</span>`}
+			${result ? html`${statusMark({ state: result.cleanup.status })} ${result.cleanup.reason}` : html`<span class="e84-muted">Not finished.</span>`}
 		</dd>
 
 		<dt>Attempts</dt>
 		<dd>
-			<ul class="sc-plain">
+			<ul>
 				${detail.attempts.map(
 					(attempt) =>
 						html`<li>
@@ -329,16 +327,14 @@ function cleanup(detail: Detail) {
 		</dd>
 
 		<dt>Tool session</dt>
-		<dd class="sc-mono">${detail.toolSession}</dd>
+		<dd>${detail.toolSession}</dd>
 
 		<dt>Target</dt>
-		<dd class="sc-mono">${detail.target}</dd>
+		<dd>${detail.target}</dd>
 
 		<dt>Instance</dt>
 		<dd>
-			<a
-				class="sc-mono"
-				href="/settings/targets/${detail.instance.targetId}#instance-${detail.instance.instanceId}"
+			<a class="" href="/settings/targets/${detail.instance.targetId}#instance-${detail.instance.instanceId}"
 				>${detail.instance.instanceId}</a
 			>${detail.instance.environment ? html` · ${detail.instance.environment}` : ''}${detail.instance.retired ? html` · ${statusMark({ state: 'retired' })}` : ''}
 		</dd>
@@ -348,7 +344,7 @@ function cleanup(detail: Detail) {
 				? html`
 						<dt>Retest of</dt>
 						<dd>
-							<a class="sc-mono" href="/runs/${detail.request.retestOf}">${detail.request.retestOf}</a>
+							<a href="/runs/${detail.request.retestOf}">${detail.request.retestOf}</a>
 						</dd>
 					`
 				: ''
@@ -381,8 +377,8 @@ function inconclusiveList(detail: Detail) {
 function retestList(detail: Detail) {
 	if (!detail.retest.length) return ''
 	const labels = { fixed: 'Fixed', not_fixed: 'Not fixed', not_retested: 'Not retested' }
-	return html`<div class="sc-field">
-		<p class="sc-label">Retest verdicts</p>
+	return html`<div class="e84-field">
+		<p class="e84-field__label">Retest verdicts</p>
 		<ul class="plist retest-verdicts">
 			${detail.retest.map((item) => html`<li><a href="/runs/${encodeURIComponent(item.runId)}?item=finding%3A${encodeURIComponent(item.findingId)}">${item.runId}/${item.findingId}</a> · ${item.title} · ${labels[item.verdict]} · ${item.testIds.join(', ')}</li>`)}
 		</ul>
@@ -402,13 +398,13 @@ export function decisionPanel(
 		return recordPanel(
 			'Decision',
 			html`<p class="subj">${detail.runId} is in progress.</p>
-				<p class="sc-help">The decision opens when the run finishes. This page updates live.</p>
+				<p class="e84-field__help">The decision opens when the run finishes. This page updates live.</p>
 				${foot}`
 		)
 	if (result.acceptance === 'not_required')
 		return recordPanel(
 			'Decision',
-			html`<p class="sc-help">The target policy does not require result acceptance.</p>
+			html`<p class="e84-field__help">The target policy does not require result acceptance.</p>
 				${retestList(detail)} ${foot}`
 		)
 	const latest = result.latestDecision
@@ -419,7 +415,7 @@ export function decisionPanel(
 					${statusMark({ state: latest.verdict, label: latest.verdict === 'approved' ? 'accepted' : 'rejected' })}
 					${detail.runId}
 				</p>
-				<p class="sc-help">
+				<p class="e84-field__help">
 					By ${latest.actor} · ${time(latest.at)} · sha256 <code>${short(latest.sha256)}</code>
 				</p>
 				<blockquote>${latest.rationale}</blockquote>
@@ -480,8 +476,8 @@ function itemRow(
 
 function section(id: string, title: string, rows: Html[], columns: string[]) {
 	if (!rows.length) return ''
-	return html`<section class="sc-sec" aria-labelledby="${id}">
-		<h2 class="sc-sec-h" id="${id}">${title}<b>${rows.length}</b></h2>
+	return html`<section class="e84-sec" aria-labelledby="${id}">
+		<h2 class="e84-section" id="${id}">${title}<b>${rows.length}</b></h2>
 		${dataTable({ columns, rows, scroll: true, attrs: { class: 'is-record' } })}
 	</section>`
 }
@@ -571,8 +567,8 @@ function runSections(detail: Detail, selected: string) {
 			title(plural(detail.attempts.length, 'attempt')),
 		]),
 	]
-	return html`<section class="sc-sec" aria-labelledby="overview">
-			<h2 class="sc-sec-h" id="overview">Overview</h2>
+	return html`<section class="e84-sec" aria-labelledby="overview">
+			<h2 class="e84-section" id="overview">Overview</h2>
 			${strip(detail)}
 		</section>
 		${detail.warnings.map((warning) => notice({ kind: 'warn', content: warning }))} ${notPassed(detail, selected)}
@@ -585,15 +581,15 @@ function runSections(detail: Detail, selected: string) {
 function runHead(detail: Detail, label: string | null) {
 	const result = detail.result
 	const run = html`<a href="/runs/${detail.runId}">${detail.runId}</a>`
-	return html`<header class="sc-h">
-		<div class="sc-h-text">
-			<p class="sc-crumb">
+	return html`<header class="e84-heading">
+		<div class="e84-heading__text">
+			<p class="e84-crumb">
 				<a href="/runs">Runs</a> ›
 				<a href="/plans/${detail.planId}@${detail.revision}">${detail.planId}@${detail.revision}</a> · build
 				${detail.build} · instance ${detail.instance.instanceId}${label ? html` › ${run}` : ''}
 			</p>
 			<h1>${label ? `${detail.runId} · ${label}` : detail.runId}</h1>
-			<p class="sc-h-meta" data-region="state">
+			<p class="e84-statline" data-region="state">
 				${runStatus({ state: detail.state, acceptance: detail.result?.acceptance ?? null })}
 				<span
 					>started
@@ -603,7 +599,7 @@ function runHead(detail: Detail, label: string | null) {
 		</div>
 		${
 			result?.acceptance === 'pending'
-				? html`<div class="sc-h-act">
+				? html`<div class="e84-actions">
 						${button({ label: `Decide on ${detail.runId}`, href: '#decide', emphasis: 'unblocks' })}
 					</div>`
 				: ''
@@ -619,15 +615,15 @@ function decisionSide(store: Store, context: Context, detail: Detail, state: For
 				note: 'The HTML report is self-contained and print-ready. Open it and print to PDF. JUnit XML is for CI.',
 				formats: ['html', 'md', 'json', 'junit'],
 			})
-		: html`<span class="sc-muted sc-note">The report is ready when the run finishes.</span>`
-	return html`<div class="sc-side">
+		: html`<span class="e84-muted e84-note">The report is ready when the run finishes.</span>`
+	return html`<div class="e84-split__side">
 		${decisionPanel(
 			store,
 			context,
 			detail,
 			state,
 			returnFields({ key: selected }, runItemHref(detail.runId, selected)),
-			html`<div class="sc-row-btns">${report}</div>`
+			html`<div class="e84-actions">${report}</div>`
 		)}
 	</div>`
 }
@@ -658,13 +654,13 @@ export function runPage(
 			: gap
 				? gapCard(store, context, detail, gap, adoptError)
 				: asked === 'coverage'
-					? html`<section class="sc-sec" aria-labelledby="coverage">
-							<h2 class="sc-sec-h" id="coverage">Coverage</h2>
+					? html`<section class="e84-sec" aria-labelledby="coverage">
+							<h2 class="e84-section" id="coverage">Coverage</h2>
 							${coverage(store, detail)}
 						</section>`
 					: asked === 'cleanup'
-						? html`<section class="sc-sec" aria-labelledby="cleanup">
-								<h2 class="sc-sec-h" id="cleanup">Cleanup and attempts</h2>
+						? html`<section class="e84-sec" aria-labelledby="cleanup">
+								<h2 class="e84-section" id="cleanup">Cleanup and attempts</h2>
 								${cleanup(detail)}
 							</section>`
 						: runSections(detail, selected)
@@ -693,9 +689,9 @@ export function runPage(
 						})
 					: ''
 			}
-			<div class="sc-split">
+			<div class="e84-split">
 				<div
-					class="sc-stack is-loose"
+					class="e84-stack e84-stack--loose"
 					aria-label="${label ?? 'Overview'}"
 					data-region="run-detail"
 					data-key="detail:${selected}"
@@ -723,7 +719,7 @@ export function runSummary(store: Store, runId: string) {
 			)
 	)
 	return html`${strip(detail)}
-	${failed.length ? html`<dl class="sc-facts" aria-label="Not passed">${failed}</dl>` : ''}`
+	${failed.length ? html`<dl class="e84-facts" aria-label="Not passed">${failed}</dl>` : ''}`
 }
 
 export function runDecision(store: Store, context: Context, runId: string, state: FormState | null, extra: Html) {

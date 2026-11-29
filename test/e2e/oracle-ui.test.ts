@@ -432,7 +432,7 @@ test('16 review requires a rejection reason, accepts another finding, and hands 
 	await page.waitForURL((address) => address.searchParams.has('item'))
 	const key = new URL(page.url()).searchParams.get('item')!
 	assert.deepEqual(await page.locator('[data-drawer] ol li').allTextContents(), reproduction)
-	await page.locator('[data-drawer] .sc-drawer-top [data-option]', { hasText: 'No' }).click()
+	await page.locator('[data-drawer] .e84-drawer__top [data-option]', { hasText: 'No' }).click()
 	const reason = page.locator('[data-drawer] #reject-text')
 	await reason.waitFor()
 	await page.locator('[data-drawer]').getByRole('button', { name: 'Reject' }).click()
@@ -546,9 +546,9 @@ test('18 keyboard review opens persisted finding evidence and returns to the cla
 	await page.locator('[data-drawer]').waitFor()
 	// A running test with no tester shows its empty state as one line across the list.
 	await page.goto(new URL('/explorations/no-tester-yet', ui.url).href)
-	const empty = page.locator('.sc-list > .sc-empty')
+	const empty = page.locator('.e84-list > .e84-empty')
 	await empty.waitFor()
-	const list = await page.locator('.sc-list').first().boundingBox()
+	const list = await page.locator('.e84-list').first().boundingBox()
 	const line = await empty.boundingBox()
 	assert(list && line)
 	assert(line.width > list.width - 4, `The empty state is ${line.width}px wide in a list ${list.width}px wide.`)
@@ -767,7 +767,7 @@ test('42 the packaged UI restarts and accepts a form using persisted record stat
 	await page.locator('[data-live]:not([hidden])').first().waitFor()
 	const blocked = page.locator('[data-key="plan:checkout"]')
 	assert.equal(await blocked.evaluate((tile) => tile.classList.contains('is-sel')), false)
-	const filled = await blocked.locator('.sc-plan-act .sc-btn').evaluate((button) => ({
+	const filled = await blocked.locator('.sc-plan-act .e84-btn').evaluate((button) => ({
 		you: button.classList.contains('is-you'),
 		background: getComputedStyle(button).backgroundColor,
 		surface: getComputedStyle(button.closest('.sc-plan')!).backgroundColor,
@@ -776,7 +776,7 @@ test('42 the packaged UI restarts and accepts a form using persisted record stat
 		filled.you && filled.background !== filled.surface,
 		`a blocked plan keeps its filled button: ${JSON.stringify(filled)}`
 	)
-	assert.equal(await page.locator('[data-key="plan:search"] .sc-plan-act .sc-btn.is-you').count(), 0)
+	assert.equal(await page.locator('[data-key="plan:search"] .sc-plan-act .e84-btn.is-you').count(), 0)
 	for (const waits of await page.locator('.sc-plan-waits').all()) {
 		assert.match((await waits.textContent()) ?? '', /^· waits on \S/)
 		assert.ok(
@@ -784,7 +784,7 @@ test('42 the packaged UI restarts and accepts a form using persisted record stat
 			'the waits on part of a plan head is not cut'
 		)
 	}
-	const arrows = page.locator('[data-hints] .sc-key-hint[data-cap="↑↓"] kbd')
+	const arrows = page.locator('[data-hints] .e84-hint[data-cap="↑↓"] kbd')
 	await arrows.first().waitFor()
 	assert.equal(await arrows.count(), 2)
 	for (const cap of await arrows.all())
@@ -802,7 +802,7 @@ test('42 the packaged UI restarts and accepts a form using persisted record stat
 			'each arrow sits inside its own key cap'
 		)
 	await page.goto(new URL('/runs/run-7?item=finding%3AF1', first.url).href)
-	assert.deepEqual(await page.locator('ol.sc-steps li:visible').allTextContents(), [
+	assert.deepEqual(await page.locator('ol.e84-steps li:visible').allTextContents(), [
 		'Sign in as anna@example.test.',
 		'Add LAMP-01 (400 PLN) to the cart.',
 		'Apply the code SPRING40.',
@@ -824,7 +824,7 @@ test('42 the packaged UI restarts and accepts a form using persisted record stat
 	await page.goto(new URL('/plans/login?view=all', wide.url).href)
 	assert.deepEqual(
 		await page
-			.locator('[data-panel="all"] .sc-group-h')
+			.locator('[data-panel="all"] .e84-group')
 			.evaluateAll((heads) => heads.map((head) => head.firstChild!.textContent!.trim())),
 		[
 			'Questions that block testing',
@@ -918,7 +918,7 @@ test('The number keys answer a question and accept a waiting run in Needs you �
 	await page.goto(new URL('/plans/checkout@2', ui.url).href)
 	await page.locator('#questions').waitFor()
 	assert.equal(await page.locator('#rules').isVisible(), false, 'the record of an approved plan is folded')
-	await page.locator('.sc-tabs a[href="#rules"]').click()
+	await page.locator('.e84-tabs a[href="#rules"]').click()
 	await page.locator('#rules').waitFor()
 	await page.goto(new URL('/runs/run-7?item=test%3AT4', ui.url).href)
 	const check = page.locator('summary.asr-row').first()
@@ -1030,7 +1030,7 @@ test('Show built-in and custom tool recipes read-only in the review UI — a cus
 		await sources(),
 		builtIn.map((name) => [name, 'built-in'])
 	)
-	const empty = page.locator('[data-region="recipes"] .sc-empty')
+	const empty = page.locator('[data-region="recipes"] .e84-empty')
 	assert.match((await empty.textContent()) ?? '', /No custom recipe yet\.[\s\S]*Drop a recipe JSON file in/)
 	assert.equal(await page.locator('main form, main button').count(), 0)
 
@@ -1065,8 +1065,8 @@ test('Show built-in and custom tool recipes read-only in the review UI — a cus
 
 	await page.locator('[data-label="acme"]').click()
 	await page.waitForURL(/\/settings\/recipes\/acme$/)
-	const facts = await page.locator('#recipe + .sc-facts').innerText()
-	assert.equal(await page.locator('#recipe + .sc-facts [data-source]').getAttribute('data-source'), 'custom')
+	const facts = await page.locator('#recipe + .e84-facts').innerText()
+	assert.equal(await page.locator('#recipe + .e84-facts [data-source]').getAttribute('data-source'), 'custom')
 	assert.ok(facts.includes(path), facts)
 	assert.match(facts, /inventory · command-line tool/)
 	assert.match(facts, /acme on PATH/)
@@ -1087,8 +1087,8 @@ test('Show built-in and custom tool recipes read-only in the review UI — a cus
 	assert.equal(await page.locator('[data-json]').textContent(), JSON.stringify(withoutUsage))
 
 	await page.goto(new URL('/settings/recipes/node', url).href)
-	const nodeFacts = await page.locator('#recipe + .sc-facts').innerText()
-	assert.equal(await page.locator('#recipe + .sc-facts [data-source]').getAttribute('data-source'), 'built-in')
+	const nodeFacts = await page.locator('#recipe + .e84-facts').innerText()
+	assert.equal(await page.locator('#recipe + .e84-facts [data-source]').getAttribute('data-source'), 'built-in')
 	assert.match(nodeFacts, /The Node\.js that runs Checkmate/)
 	assert.doesNotMatch(nodeFacts, /FILE/)
 	const nodeUsage = (await page.locator('[data-usage]').textContent()) ?? ''
@@ -1106,7 +1106,7 @@ test('Show built-in and custom tool recipes read-only in the review UI — a cus
 		['acme', 'custom'],
 		['bad.json', 'invalid'],
 	])
-	assert.equal(await page.locator('.sc-notice').count(), 0)
+	assert.equal(await page.locator('.e84-notice').count(), 0)
 	assert.match((await bad.textContent()) ?? '', /bad\.json is not valid: Cannot read JSON: .*<img src=x/)
 	await bad.click()
 	await page.waitForURL(/\/settings\/invalid-recipes\?file=bad\.json$/)
@@ -1119,21 +1119,21 @@ test('Show built-in and custom tool recipes read-only in the review UI — a cus
 	)
 	assert.match(error, /<img src=x/)
 	assert.ok(
-		(await page.locator('main .sc-facts').innerText()).includes(
+		(await page.locator('main .e84-facts').innerText()).includes(
 			join(workspace, '.checkmate', 'recipes', 'bad.json')
 		)
 	)
 	assert.equal(await page.locator('main img, main form, main button').count(), 0)
 	assert.equal(await page.evaluate(() => document.body.dataset.injected ?? null), null)
 	assert.equal((await fetch(new URL('/settings/invalid-recipes?file=acme.json', url))).status, 404)
-	assert.match(await page.locator('main .sc-facts').innerText(), /Edit this JSON file to fix the listed problems/)
+	assert.match(await page.locator('main .e84-facts').innerText(), /Edit this JSON file to fix the listed problems/)
 	await page.goto(new URL('/settings/recipes', url).href)
 	await page.locator('[data-live]:not(.down):not([hidden])').waitFor()
 	writeFileSync(join(folder, 'bad.json'), JSON.stringify({ ...recipe, name: 'bad' }))
 	await page.locator('[data-label="bad"] [data-source="custom"]').waitFor()
 	rmSync(join(folder, 'bad.json'))
 	rmSync(path)
-	await page.locator('[data-region="recipes"] .sc-empty').waitFor()
+	await page.locator('[data-region="recipes"] .e84-empty').waitFor()
 })
 
 test('The dev-only component catalogue shows every component in light and dark without console errors, and checkmate ui does not serve it.', async ({

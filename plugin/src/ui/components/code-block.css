@@ -1,13 +1,56 @@
-.sc-code {
+.e84-code {
+	position: relative;
+	border: var(--frame-single) var(--rule);
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.e84-code__bar {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--space-4);
+	align-items: center;
+	padding: 0 var(--space-3);
+	border-bottom: var(--frame-single) var(--rule-faint);
+	color: var(--muted);
+}
+.e84-code__bar .e84-btn {
+	height: auto;
+}
+.e84-code__pre {
 	min-width: 0;
 	margin: 0;
-	padding: var(--space-3) var(--space-4);
-	max-height: 360px;
-	overflow: auto;
-	background: var(--surface-2);
-	border: var(--hairline) solid var(--hair);
-	color: var(--ink);
-	font: 400 13px/20px var(--font-mono);
+	padding: var(--space-2) var(--space-3);
+	font: inherit;
+	text-transform: none;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+	overflow: auto;
+	max-height: 360px;
+	color: var(--ink);
+	background: var(--panel);
+	scrollbar-width: thin;
+	scrollbar-color: var(--ember) var(--panel);
+}
+.e84-code__pre--nowrap {
+	white-space: pre;
+	overflow-wrap: normal;
+}
+.e84-code__pre:focus-visible {
+	outline-offset: -4px;
+}
+.e84-code .e84-code__k {
+	color: var(--muted);
+}
+.e84-code .e84-code__add {
+	color: var(--ink);
+}
+.e84-code .e84-code__del {
+	color: var(--fail);
+}
+.e84-crt .e84-code__del {
+	text-shadow: var(--glow-flare);
+}
+.e84-copied {
+	color: var(--ink);
 }

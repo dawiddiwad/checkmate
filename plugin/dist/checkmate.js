@@ -11813,7 +11813,7 @@ function piTurnUsage() {
     }
   };
 }
-function piResult(output, error, status, signal) {
+function piResult(output, error, status2, signal) {
   let sessionId;
   let final;
   let latestError;
@@ -11852,10 +11852,10 @@ function piResult(output, error, status, signal) {
   const reason = piErrorText(final?.errorMessage ?? latestError?.errorMessage);
   const stderr = piStderr(error);
   let failure;
-  if (status !== 0)
+  if (status2 !== 0)
     failure = [
       "operational_error",
-      `pi exited with ${signal ? `signal ${signal}` : `code ${status}`}${excerpt(reason || stderr[0])}`
+      `pi exited with ${signal ? `signal ${signal}` : `code ${status2}`}${excerpt(reason || stderr[0])}`
     ];
   else if ((final ?? latestError)?.stopReason === "aborted")
     failure = ["interrupted", `pi interrupted the response${excerpt(reason)}`];
@@ -11870,7 +11870,7 @@ function piResult(output, error, status, signal) {
   return {
     failure,
     ...warnings.size ? { warnings: [...warnings] } : {},
-    ...usage2.finish(status !== 0 || Boolean(failure && final === void 0)),
+    ...usage2.finish(status2 !== 0 || Boolean(failure && final === void 0)),
     ...tail.length ? { stderr: tail } : {},
     ...sessionId ? { sessionId } : {},
     result: failure ? void 0 : result
@@ -12764,16 +12764,16 @@ function excerpt(text2) {
   const line = typeof text2 === "string" ? text2.trim().split("\n")[0].slice(0, 200) : "";
   return line ? `: ${line}` : "";
 }
-function claudeResult(output, error, status, signal) {
+function claudeResult(output, error, status2, signal) {
   let parsed = {};
   try {
     const value2 = JSON.parse(output);
     if (value2 && typeof value2 === "object") parsed = value2;
   } catch {
   }
-  const failure = status !== 0 ? [
+  const failure = status2 !== 0 ? [
     "operational_error",
-    `claude exited with ${signal ? `signal ${signal}` : `code ${status}`}${excerpt(error || parsed.result)}`
+    `claude exited with ${signal ? `signal ${signal}` : `code ${status2}`}${excerpt(error || parsed.result)}`
   ] : parsed.is_error === true ? ["operational_error", `claude ended with an error${excerpt(parsed.result)}`] : void 0;
   const tail = failure ? stderrTail(error) : [];
   const cost = parsed.total_cost_usd;
@@ -12945,12 +12945,12 @@ function launchChild(executable, args, prompt2, cwd, env, seconds2, onStart, har
     child.on("error", (error) => {
       failure ??= ["operational_error", `${harness} failed: ${"code" in error ? String(error.code) : "unknown"}.`];
     });
-    child.on("close", (status, signal) => {
+    child.on("close", (status2, signal) => {
       liveChildren.delete(child);
       clearTimeout(timer);
       clearTimeout(killTimer);
       const result = harness === "pi" ? piResult : claudeResult;
-      const parsed = result(output, errors, status, signal);
+      const parsed = result(output, errors, status2, signal);
       if (rpcError) failure = ["operational_error", rpcError];
       const cost = usageOf(harness === "pi" && failure ? [parsed, {}] : [parsed]);
       resolvePromise(
@@ -13102,11 +13102,11 @@ function streamClaude(claude, args, prompt2, cwd, env, onLine, delays = defaultS
     spawnError = `claude failed: ${"code" in error ? String(error.code) : "unknown"}.`;
   });
   const finished2 = new Promise((resolvePromise) => {
-    child.on("close", (status, signal) => {
+    child.on("close", (status2, signal) => {
       liveChildren.delete(child);
       for (const timer of timers) clearTimeout(timer);
       if (pending.trim()) onLine(pending);
-      resolvePromise({ status, signal, stderr: errors, error: spawnError });
+      resolvePromise({ status: status2, signal, stderr: errors, error: spawnError });
     });
   });
   return {
@@ -13460,14 +13460,14 @@ function insertProfile(store, operationId, input) {
   );
   const subject = `${profile.targetId}@${profile.revision}`;
   const reasons2 = profile.readyForLiveExecution ? [] : [...unreachable, "Target prerequisites are not ready. Inspect the profile."];
-  const status = profile.readyForLiveExecution ? "completed" : "needs_decision";
+  const status2 = profile.readyForLiveExecution ? "completed" : "needs_decision";
   const data = { targetId: profile.targetId, revision: profile.revision, sha256: digest(body) };
   if (latest && latest.revision === profile.revision) {
     requireCondition(
       latest.body === body,
       `Profile ${subject} exists with other content. Save revision ${latest.revision + 1} for changes.`
     );
-    return { reply: { status, subject, reasons: reasons2, data: { ...data, recorded: false } }, subjects: [] };
+    return { reply: { status: status2, subject, reasons: reasons2, data: { ...data, recorded: false } }, subjects: [] };
   }
   const next = (latest?.revision ?? 0) + 1;
   requireCondition(profile.revision === next, `Profile revision must be ${next}, not ${profile.revision}`);
@@ -13481,7 +13481,7 @@ function insertProfile(store, operationId, input) {
     operationId
   );
   return {
-    reply: { status, subject, reasons: reasons2, data: { ...data, recorded: true } },
+    reply: { status: status2, subject, reasons: reasons2, data: { ...data, recorded: true } },
     subjects: [`target:${profile.targetId}`]
   };
 }
@@ -14393,12 +14393,12 @@ var refusalReasons = {
   malformed: "Refused: malformed request.",
   prohibited: "Refused: prohibited in the current state."
 };
-function refused(status, subject, error) {
-  const refusal = status === "invalid_request" ? "malformed" : error instanceof Refusal ? error.kind : "prohibited";
+function refused(status2, subject, error) {
+  const refusal = status2 === "invalid_request" ? "malformed" : error instanceof Refusal ? error.kind : "prohibited";
   const hint = error instanceof Refusal ? error.hint : void 0;
   const reason = error instanceof Error ? error.message : String(error);
   return {
-    status,
+    status: status2,
     subject,
     reasons: error instanceof WorkspaceSchemaError ? [reason] : [refusalReasons[refusal], reason],
     refusal,
@@ -14557,8 +14557,8 @@ function planCoverage(plan) {
     const gaps = plan.gaps.filter(
       (gap) => gap.requirementIds.includes(requirement.id) || !gap.requirementIds.length && !gap.testIds.length
     );
-    const status = gaps.some((gap) => gap.status === "deferred" && gap.severity === "blocking") || tests.some((test) => test.readiness === "deferred") ? "deferred" : gaps.some((gap) => gap.severity === "blocking" && gap.status === "open") || tests.some((test) => test.readiness === "blocked") || tests.length === 0 ? "blocked" : "planned";
-    return { requirementId: requirement.id, testIds: tests.map((test) => test.id), status };
+    const status2 = gaps.some((gap) => gap.status === "deferred" && gap.severity === "blocking") || tests.some((test) => test.readiness === "deferred") ? "deferred" : gaps.some((gap) => gap.severity === "blocking" && gap.status === "open") || tests.some((test) => test.readiness === "blocked") || tests.length === 0 ? "blocked" : "planned";
+    return { requirementId: requirement.id, testIds: tests.map((test) => test.id), status: status2 };
   });
 }
 function withoutEmptyMetadata(item) {
@@ -17332,11 +17332,11 @@ function gate(store, input) {
   const earlier = input.retestOf ? retestDefects(store, input.retestOf) : [];
   const reasons2 = [];
   const hints = [];
-  const status = `Run checkmate status ${plan.planId} to see who acts next.`;
+  const status2 = `Run checkmate status ${plan.planId} to see who acts next.`;
   const partialHint = `To run only the tests that no open blocking gap affects, add --partial ready_only.`;
   if (!selected.length) {
     reasons2.push(`No test is ready in ${subject}`);
-    hints.push(status);
+    hints.push(status2);
   }
   if (input.retestOf) {
     for (const [id2, why] of retestSelection(plan, ready.tests, earlier))
@@ -17353,7 +17353,7 @@ function gate(store, input) {
   const approval = planApproval(store, plan, revision2.sha256);
   if (permanent ? approval.rejected : approval.policy === "required" && !approval.approved) {
     reasons2.push(`Plan ${subject} is not approved`);
-    hints.push(`The oracle must approve ${subject}. ${status}`);
+    hints.push(`The oracle must approve ${subject}. ${status2}`);
   }
   if (partial === "wait_for_resolution") {
     for (const gap of plan.gaps)
@@ -20181,9 +20181,9 @@ function runUsages(store, filters) {
   );
 }
 var steps = ["end", "record", "rules", "merge", "verify", "follow-turn"];
-function addCost(total, status, attempted, value2, partial) {
+function addCost(total, status2, attempted, value2, partial) {
   const amount2 = typeof value2 === "number" && Number.isFinite(value2) && value2 >= 0 ? value2 : null;
-  if (status === "skipped" && !attempted && amount2 === null) return;
+  if (status2 === "skipped" && !attempted && amount2 === null) return;
   if (amount2 !== null) total.amount = (total.amount ?? 0) + amount2;
   if (amount2 === null || partial) total.missing = true;
 }
@@ -20192,9 +20192,9 @@ function costOf2(total) {
 }
 function explorationCost(events) {
   const total = { amount: null, missing: false };
-  for (const { step, status, detail } of events) {
+  for (const { step, status: status2, detail } of events) {
     if (!steps.includes(step)) continue;
-    addCost(total, status, Boolean(detail.session || detail.agent), detail.costUsd, detail.costPartial === true);
+    addCost(total, status2, Boolean(detail.session || detail.agent), detail.costUsd, detail.costPartial === true);
   }
   return costOf2(total);
 }
@@ -22066,7 +22066,7 @@ function recordAnswer(store, input) {
     return { repair: true, carried: { given: first, repeated, refusals, missing, dropped, unknownRules } };
   const added = addedEntries(store, exploration2.exploration_id, actor, input.after);
   const saved = Object.values(added).reduce((total, count2) => total + count2, 0);
-  const status = input.failed || !saved && !repeated ? "operational_error" : "completed";
+  const status2 = input.failed || !saved && !repeated ? "operational_error" : "completed";
   const reasons2 = [
     ...input.failed ? [input.failed] : [],
     ...first || input.failed ? [] : ["The answer file of the tester has no JSON array of entries."],
@@ -22075,7 +22075,7 @@ function recordAnswer(store, input) {
   ];
   return {
     repair: false,
-    status,
+    status: status2,
     detail: {
       explorationId: exploration2.exploration_id,
       explorer: input.explorer,
@@ -22213,7 +22213,7 @@ function recordLocked(store, operation, input, plan, env, cwd, started) {
   const added = addedEntries(store, exploration2.exploration_id, actor, after);
   const saved = Object.values(added).reduce((total, count2) => total + count2, 0);
   const timedOut = calls.find((call2) => call2.failure?.[0] === "interrupted");
-  const status = timedOut ? "interrupted" : calls[0].failure || !saved && !repeated ? "operational_error" : "completed";
+  const status2 = timedOut ? "interrupted" : calls[0].failure || !saved && !repeated ? "operational_error" : "completed";
   const reasons2 = [
     ...calls.flatMap((call2) => call2.failure ? [call2.failure[1]] : []),
     ...first || calls[0].failure ? [] : ["The reply of the recorder has no JSON array of entries."],
@@ -22239,10 +22239,10 @@ function recordLocked(store, operation, input, plan, env, cwd, started) {
     ...duration(calls)
   };
   const reply = {
-    status,
+    status: status2,
     subject: exploration2.exploration_id,
     reasons: reasons2,
-    ...status === "completed" ? {} : calls.some(authenticationFailed) ? { hint: plan.harness === "pi" ? piAuthenticationHint : authenticationHint } : {
+    ...status2 === "completed" ? {} : calls.some(authenticationFailed) ? { hint: plan.harness === "pi" ? piAuthenticationHint : authenticationHint } : {
       hint: `The entries that Checkmate logged stay. To read what the recorder did, run ${plan.harness === "pi" ? "pi --session" : "claude --resume"} ${plan.recorder}. Then run the same record command again.`
     },
     data
@@ -22254,7 +22254,7 @@ function recordLocked(store, operation, input, plan, env, cwd, started) {
       {
         step: "record",
         explorer: plan.explorer,
-        status,
+        status: status2,
         detail: { ...data, reasons: reasons2, ...reply.hint ? { hint: reply.hint } : {} }
       },
       operationId,
@@ -22781,11 +22781,11 @@ function explorationToolFolders(store, explorationId) {
   return toolFolders(store.workspace, tools);
 }
 function topLevelNames(workspace2, ignored) {
-  const status = spawnSync7("git", ["status", "--porcelain", "--untracked-files=normal"], {
+  const status2 = spawnSync7("git", ["status", "--porcelain", "--untracked-files=normal"], {
     cwd: workspace2,
     encoding: "utf8"
   });
-  const names = status.status === 0 ? status.stdout.split("\n").filter((line) => line.startsWith("?? ")).map((line) => line.slice(3).replace(/^"|"$/g, "")) : readdirSync3(workspace2);
+  const names = status2.status === 0 ? status2.stdout.split("\n").filter((line) => line.startsWith("?? ")).map((line) => line.slice(3).replace(/^"|"$/g, "")) : readdirSync3(workspace2);
   return new Set(names.filter((name2) => !ignored.includes(name2.replace(/\/$/, ""))));
 }
 async function watchStray(store, actor, explorationId, explorer, turn3, run2) {
@@ -23716,7 +23716,7 @@ async function driveFollow(workspace2, explorationId, env) {
     }
     const resumed = ended.filter((item) => item.call.failure?.[0] !== "operational_error");
     const recorded2 = recordExplorers(store, actor, explorationId, resumed, env).filter(
-      (status) => status === "completed"
+      (status2) => status2 === "completed"
     ).length;
     for (const { explorer } of ended) keepWorkFiles(store, actor, explorationId, explorer, phase);
     if (recorded2) {
@@ -24091,40 +24091,40 @@ function explorationStatus(store, explorationId) {
     reason: done?.detail.reason ?? (state === "stopped" ? stopReason(events) : state === "interrupted" ? "The supervisor stopped before the end." : null)
   };
 }
-function pausedWait(explorationId, status) {
-  const next = status.path === "session" ? "next" : "wait";
+function pausedWait(explorationId, status2) {
+  const next = status2.path === "session" ? "next" : "wait";
   return {
     status: "needs_decision",
     subject: explorationId,
-    reasons: [`Exploration ${explorationId} is paused: ${status.paused}`],
+    reasons: [`Exploration ${explorationId} is paused: ${status2.paused}`],
     hint: `Get the answer from the person. Then run checkmate explore ${next} ${explorationId}.`,
-    data: { ...status, outcome: "paused" }
+    data: { ...status2, outcome: "paused" }
   };
 }
 function waitExploration(store, explorationId, timeoutSeconds) {
   const until = Date.now() + timeoutSeconds * 1e3;
   for (; ; ) {
-    const status = explorationStatus(store, explorationId);
-    const ended = ["completed", "failed", "stopped", "interrupted", "open"].includes(status.state);
-    if (!ended && status.paused) return pausedWait(explorationId, status);
+    const status2 = explorationStatus(store, explorationId);
+    const ended = ["completed", "failed", "stopped", "interrupted", "open"].includes(status2.state);
+    if (!ended && status2.paused) return pausedWait(explorationId, status2);
     if (ended || Date.now() >= until) {
-      const outcome = status.state === "completed" ? "done" : ended ? "failed" : "timeout";
+      const outcome = status2.state === "completed" ? "done" : ended ? "failed" : "timeout";
       const events = explorationEvents(store, explorationId);
       const done = events.find((item) => item.step === "done");
-      const retry = status.state === "failed" && done?.detail.recorded === 0 ? retryCommand(store, explorationId, startOf(events)) : void 0;
+      const retry = status2.state === "failed" && done?.detail.recorded === 0 ? retryCommand(store, explorationId, startOf(events)) : void 0;
       const hints = [
-        ...status.explorers.flatMap((item) => item.hint ? [item.hint] : []),
-        ...status.doneHint ? [status.doneHint] : [],
+        ...status2.explorers.flatMap((item) => item.hint ? [item.hint] : []),
+        ...status2.doneHint ? [status2.doneHint] : [],
         ...outcome === "done" ? [
-          `Next: checkmate status ${status.planId}. If it says waitsOn=oracle, stop here and report its open questions with the command that answers them. Do not wait again, search files, or schedule a wakeup.`
+          `Next: checkmate status ${status2.planId}. If it says waitsOn=oracle, stop here and report its open questions with the command that answers them. Do not wait again, search files, or schedule a wakeup.`
         ] : []
       ];
       return {
         status: outcome === "done" ? "completed" : outcome === "timeout" ? "interrupted" : "operational_error",
         subject: explorationId,
-        reasons: outcome === "timeout" ? [`Exploration ${explorationId} is ${status.state} after ${timeoutSeconds} seconds.`] : outcome === "failed" ? [status.reason ?? `Exploration ${explorationId} is ${status.state}.`] : [],
+        reasons: outcome === "timeout" ? [`Exploration ${explorationId} is ${status2.state} after ${timeoutSeconds} seconds.`] : outcome === "failed" ? [status2.reason ?? `Exploration ${explorationId} is ${status2.state}.`] : [],
         ...outcome === "timeout" ? { hint: `Run checkmate explore wait ${explorationId} again.` } : hints.length ? { hint: [...new Set(hints)].join(" ") } : {},
-        data: { ...status, outcome, ...retry ? { next: [retry] } : {} }
+        data: { ...status2, outcome, ...retry ? { next: [retry] } : {} }
       };
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pollMilliseconds);
@@ -24942,9 +24942,9 @@ function mergedClaims(store, planId) {
 function mergedQuestions(store, planId) {
   return planQuestions(store, planId, mergedEntries(store, planId));
 }
-function explorationData(store, status) {
-  const log = `.checkmate/tmp/explore-${status.explorationId}.log`;
-  return [...status.workFolder ? [status.workFolder] : [], ...existsSync9(join13(store.workspace, log)) ? [log] : []];
+function explorationData(store, status2) {
+  const log = `.checkmate/tmp/explore-${status2.explorationId}.log`;
+  return [...status2.workFolder ? [status2.workFolder] : [], ...existsSync9(join13(store.workspace, log)) ? [log] : []];
 }
 function planHasRevision(store, planId) {
   return Boolean(one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId));
@@ -24956,24 +24956,24 @@ function planExplorations(store, planId) {
     "SELECT exploration_id, started_at FROM explorations WHERE plan_id = ? ORDER BY rowid",
     planId
   ).map((row2) => {
-    const status = explorationStatus(store, row2.exploration_id);
-    const ended = ["failed", "stopped", "interrupted"].includes(status.state);
+    const status2 = explorationStatus(store, row2.exploration_id);
+    const ended = ["failed", "stopped", "interrupted"].includes(status2.state);
     return {
       ...costs.get(row2.exploration_id) ?? noModelCost,
-      explorationId: status.explorationId,
-      state: status.state,
-      running: runningExploration.includes(status.state),
-      build: status.build,
-      instanceId: status.instanceId,
-      level: status.level,
-      explorers: status.explorerCount,
+      explorationId: status2.explorationId,
+      state: status2.state,
+      running: runningExploration.includes(status2.state),
+      build: status2.build,
+      instanceId: status2.instanceId,
+      level: status2.level,
+      explorers: status2.explorerCount,
       startedAt: row2.started_at,
-      reason: ended ? status.reason : null,
-      hint: ended ? status.doneHint : null,
-      follow: status.follow,
-      followReason: status.followReason,
-      paused: status.paused,
-      data: explorationData(store, status)
+      reason: ended ? status2.reason : null,
+      hint: ended ? status2.doneHint : null,
+      follow: status2.follow,
+      followReason: status2.followReason,
+      paused: status2.paused,
+      data: explorationData(store, status2)
     };
   });
 }
@@ -25061,8 +25061,8 @@ function explorerLive(store, explorationId, events, item, running3, now) {
     files: running3 ? [] : files3
   };
 }
-function phaseRows(events, status, verifier) {
-  const state = status.state;
+function phaseRows(events, status2, verifier) {
+  const state = status2.state;
   const running3 = runningExploration.includes(state);
   const later = running3 ? "pending" : "not_run";
   const last = (step) => events.findLast((event2) => event2.step === step);
@@ -25087,8 +25087,8 @@ function phaseRows(events, status, verifier) {
     },
     {
       phase: "follow-up",
-      state: status.follow ?? "not_run",
-      reason: status.followReason
+      state: status2.follow ?? "not_run",
+      reason: status2.followReason
     }
   ];
 }
@@ -25100,44 +25100,44 @@ var phaseOf = {
   following: "follow-up"
 };
 function explorationLive(store, explorationId, now = Date.now()) {
-  const status = explorationStatus(store, explorationId);
+  const status2 = explorationStatus(store, explorationId);
   const opened = exploration(store, explorationId);
   const events = explorationEvents(store, explorationId);
-  const running3 = runningExploration.includes(status.state);
+  const running3 = runningExploration.includes(status2.state);
   const limit = mergedUpTo(events);
-  const kept = mergedEntries(store, status.planId);
+  const kept = mergedEntries(store, status2.planId);
   const own = (item) => item.explorationId === explorationId;
-  const claims = planClaims(store, status.planId, kept).filter(own);
-  const questions = planQuestions(store, status.planId, kept).filter(own);
-  const found = foundEntries(store, status.planId, explorationId, limit, claims, questions);
-  const ended = ["failed", "stopped", "interrupted"].includes(status.state);
+  const claims = planClaims(store, status2.planId, kept).filter(own);
+  const questions = planQuestions(store, status2.planId, kept).filter(own);
+  const found = foundEntries(store, status2.planId, explorationId, limit, claims, questions);
+  const ended = ["failed", "stopped", "interrupted"].includes(status2.state);
   return {
-    costUsd: status.costUsd,
-    costPartial: status.costPartial,
+    costUsd: status2.costUsd,
+    costPartial: status2.costPartial,
     explorationId,
-    planId: status.planId,
+    planId: status2.planId,
     goal: opened.charter.goal,
-    build: status.build,
-    instanceId: status.instanceId,
-    mode: status.mode,
-    level: status.level,
-    explorerCount: status.explorerCount,
-    model: status.observedModels?.join(", ") ?? status.model,
+    build: status2.build,
+    instanceId: status2.instanceId,
+    mode: status2.mode,
+    level: status2.level,
+    explorerCount: status2.explorerCount,
+    model: status2.observedModels?.join(", ") ?? status2.model,
     startedAt: opened.started_at,
-    state: status.state,
+    state: status2.state,
     running: running3,
-    phase: phaseOf[status.state] ?? null,
+    phase: phaseOf[status2.state] ?? null,
     stopping: stopPending(events),
     stuck: events.filter((event2) => event2.step === "stop-end").flatMap((event2) => event2.detail.left).filter(running),
-    reason: ended ? status.reason : null,
-    follow: status.follow,
-    followReason: status.followReason,
-    path: status.path,
-    paused: status.paused,
-    warnings: status.warnings ?? [],
-    data: explorationData(store, status),
-    explorers: status.explorers.map((item) => explorerLive(store, explorationId, events, item, running3, now)),
-    phases: phaseRows(events, status, startOf(events)?.verifier ?? null),
+    reason: ended ? status2.reason : null,
+    follow: status2.follow,
+    followReason: status2.followReason,
+    path: status2.path,
+    paused: status2.paused,
+    warnings: status2.warnings ?? [],
+    data: explorationData(store, status2),
+    explorers: status2.explorers.map((item) => explorerLive(store, explorationId, events, item, running3, now)),
+    phases: phaseRows(events, status2, startOf(events)?.verifier ?? null),
     unmerged: found.filter((entry2) => !entry2.merged),
     found,
     claims,
@@ -25178,36 +25178,36 @@ function planDataSummary(store, planId) {
   return dataSummary(store.workspace, targetRevision(store, row2.target_id).profile.reset);
 }
 function planStatus(store, planId, harness = workspaceHarness(store)) {
-  const { follows, followActions, ...status } = loopStatus(store, planId, harness);
-  const next = [...follows, ...status.next];
-  const active = status.explorations.find((item) => runningExploration.includes(item.state));
+  const { follows, followActions, ...status2 } = loopStatus(store, planId, harness);
+  const next = [...follows, ...status2.next];
+  const active = status2.explorations.find((item) => runningExploration.includes(item.state));
   const running3 = Boolean(active);
   const actions2 = next.map((text2) => {
     const follow = followActions.find((item) => item.text === text2);
     return follow ? { kind: "follow", ...follow, available: !running3 } : { kind: "instruction", text: text2 };
   });
   const qa = {
-    build: buildOrder(store, planId).at(-1)?.build ?? status.latestRun?.build ?? null,
+    build: buildOrder(store, planId).at(-1)?.build ?? status2.latestRun?.build ?? null,
     activeBuild: active?.build ?? null,
-    state: status.state,
-    waitsOn: status.waitsOn,
-    reasons: status.why,
+    state: status2.state,
+    waitsOn: status2.waitsOn,
+    reasons: status2.why,
     blockers: [
-      ...status.gaps.filter((gap) => gap.severity === "blocking").map((gap) => ({ kind: "gap", id: gap.gapId, text: gap.question })),
-      ...status.questions.filter((question) => question.blocking).map((question) => ({ kind: "question", id: question.id, text: question.question })),
-      ...status.pendingDecisions.map((decision) => ({
+      ...status2.gaps.filter((gap) => gap.severity === "blocking").map((gap) => ({ kind: "gap", id: gap.gapId, text: gap.question })),
+      ...status2.questions.filter((question) => question.blocking).map((question) => ({ kind: "question", id: question.id, text: question.question })),
+      ...status2.pendingDecisions.map((decision) => ({
         kind: "decision",
         id: decision.id,
         text: `Gap ${decision.gapId} has a pending ${decision.kind} decision`
       })),
-      ...status.claims.filter((claim) => oracleStates.includes(claim.state) || factoryStates.includes(claim.state)).map((claim) => ({ kind: "claim", id: claim.claimId, text: claim.title }))
+      ...status2.claims.filter((claim) => oracleStates.includes(claim.state) || factoryStates.includes(claim.state)).map((claim) => ({ kind: "claim", id: claim.claimId, text: claim.title }))
     ],
     follow: followActions.map((item) => ({ ...item, available: item.recommended && !running3 })),
     actions: actions2
   };
   const legacy = planHasRevision(store, planId) ? legacyChecks(store.workspace, planRevision(store, planId).plan) : [];
   return {
-    ...status,
+    ...status2,
     rules: rulesLine(store, planId),
     next: [...next, ...owedLines(store)],
     legacyChecks: legacy,
@@ -25222,13 +25222,13 @@ function loopStatus(store, planId, harness) {
     "SELECT exploration_id FROM explorations WHERE plan_id = ? ORDER BY rowid",
     planId
   ).map((row2) => {
-    const status = explorationStatus(store, row2.exploration_id);
+    const status2 = explorationStatus(store, row2.exploration_id);
     return {
-      explorationId: status.explorationId,
-      build: status.build,
-      state: status.state,
-      reason: status.reason,
-      ...status.paused ? { paused: status.paused } : {}
+      explorationId: status2.explorationId,
+      build: status2.build,
+      state: status2.state,
+      reason: status2.reason,
+      ...status2.paused ? { paused: status2.paused } : {}
     };
   });
   const latestBuild = base2.revision === null ? buildOrder(store, planId).at(-1)?.build : void 0;
@@ -26372,7 +26372,7 @@ function sumCells(build, cells2) {
   const total = (count2) => cells2.reduce((sum, cell5) => sum + count2(cell5), 0);
   return {
     build,
-    status: worstFirst.find((status) => cells2.some((cell5) => cell5.status === status)),
+    status: worstFirst.find((status2) => cells2.some((cell5) => cell5.status === status2)),
     severities: Object.fromEntries(
       severities.map((severity) => [severity, total((cell5) => cell5.severities[severity])])
     ),
@@ -26429,7 +26429,7 @@ function ruleMap(store, planId) {
     );
     const checked = criteria.filter((entry2) => ruleOf(entry2.rule) === rule && entry2.build === build);
     const { right, wrong } = criterionCounts(checked);
-    const status = present.length || wrong ? "failed" : asked2.length || disputed.length ? "question" : right ? "passed" : "not_checked";
+    const status2 = present.length || wrong ? "failed" : asked2.length || disputed.length ? "question" : right ? "passed" : "not_checked";
     const changes = Object.fromEntries(
       buildStates.map((name2) => [
         name2,
@@ -26438,7 +26438,7 @@ function ruleMap(store, planId) {
     );
     return {
       build,
-      status,
+      status: status2,
       severities: Object.fromEntries(
         severities.map((severity) => [severity, present.filter((claim) => claim.severity === severity).length])
       ),
@@ -26697,15 +26697,15 @@ function promotePlan(store, actor, input) {
       "The plan needs rules and tests to promote."
     );
     requireCondition(!plan.gaps.some((gap) => gap.status === "open"), "Resolve all plan gaps before promotion.");
-    const status = planStatus(store, reference2.id);
-    requireCondition(status.state === "accepted", `Plan ${reference2.id} is ${status.state}, not accepted.`);
-    const exploration2 = status.explorations.filter((item) => item.build === build).at(-1);
+    const status2 = planStatus(store, reference2.id);
+    requireCondition(status2.state === "accepted", `Plan ${reference2.id} is ${status2.state}, not accepted.`);
+    const exploration2 = status2.explorations.filter((item) => item.build === build).at(-1);
     requireCondition(
       !exploration2 || exploration2.state === "completed",
       `Exploration ${exploration2?.explorationId} on ${build} is ${exploration2?.state}.`
     );
     requireCondition(
-      !status.questions.length && !status.claims.length,
+      !status2.questions.length && !status2.claims.length,
       "Resolve the open exploration questions and claims before promotion."
     );
     for (const rule of planRules(store, reference2.id).rules)
@@ -28240,10 +28240,10 @@ function mergeDone(store, actor, explorationId, own, base2, failed2, after) {
   const round = own.at(-1).detail.round;
   const answer2 = `${workFolder(explorationId)}/merge/answer.json`;
   const refusals = failed2 ? [] : logMerge(store, explorationId, replyArray(readText2(store, answer2)));
-  const outcome = (step, status, detail) => addOutcome(store, actor, explorationId, {
+  const outcome = (step, status2, detail) => addOutcome(store, actor, explorationId, {
     step,
     explorer: null,
-    status,
+    status: status2,
     detail: { name: "merge", ...base2, ...detail }
   });
   if (!failed2 && round === "merge" && refusals.length)
@@ -28264,10 +28264,10 @@ function verifyDone(store, actor, explorationId, own, base2, failed2) {
   const ids2 = new Set(first.detail.ids);
   const answer2 = `${workFolder(explorationId)}/verify/answer.json`;
   const { observations, refusals } = verifiedEntries(replyArray(failed2 ? void 0 : readText2(store, answer2)), ids2);
-  const outcome = (step, status, detail) => addOutcome(store, actor, explorationId, {
+  const outcome = (step, status2, detail) => addOutcome(store, actor, explorationId, {
     step,
     explorer: null,
-    status,
+    status: status2,
     detail: { name: "verify", ...base2, ...detail }
   });
   if (!failed2 && !observations.length && round === "verify")
@@ -28378,8 +28378,8 @@ function stepDone(store, actor, input) {
     });
     return recordDone(store, actor, explorationId, name2, own, base2, failed2, phase);
   }
-  const status = failed2 ? "operational_error" : "completed";
-  const item = step === "study" && !failed2 ? { step: "turn", status: "started", detail: { ...base2, turn: "test" } } : step === "follow" ? { step: "follow-turn", status, detail: base2 } : { step: "end", status, detail: { ...base2, ...failed2 ? { turn: step } : {} } };
+  const status2 = failed2 ? "operational_error" : "completed";
+  const item = step === "study" && !failed2 ? { step: "turn", status: "started", detail: { ...base2, turn: "test" } } : step === "follow" ? { step: "follow-turn", status: status2, detail: base2 } : { step: "end", status: status2, detail: { ...base2, ...failed2 ? { turn: step } : {} } };
   const reply = addOutcome(store, actor, explorationId, { ...item, explorer: name2 });
   if (failed2) keepWorkFiles(store, actor, explorationId, name2, phase.name);
   return reply;
@@ -28585,27 +28585,22 @@ function money(costUsd) {
 function costText(costUsd, partial) {
   return costUsd === null ? "\u2014" : `${money(costUsd)}${partial ? " (partial)" : ""}`;
 }
-function words2(status) {
-  return status.replace(/_/g, " ");
+function words2(status2) {
+  return status2.replace(/_/g, " ");
 }
-var glyphNames = {
-  "\u2713": "check",
-  "\u2717": "cross",
-  "\u25CF": "dot",
-  "\u25CB": "ring",
-  "\u25D0": "half",
-  "\u2248": "approx",
-  "\u2016": "pause",
-  "\u2191": "up",
-  "\u2193": "down",
-  "\u2190": "left",
-  "\u2192": "right",
-  "\u25B8": "closed",
-  "\u25BE": "open"
+var glyphText = {
+  "\u2713": "\u2588",
+  "\u2717": "X",
+  "\u25CF": "\u2588",
+  "\u25CB": "\xB7",
+  "\u25D0": "\u2592",
+  "\u2248": "~",
+  "\u2016": "-",
+  "\u25B8": "\u25BA",
+  "\u25BE": "\u25BC"
 };
 function glyph(symbol) {
-  const name2 = glyphNames[symbol];
-  return name2 ? html2`<span class="glyph g-${name2}" aria-hidden="true"></span>` : html2`${symbol}`;
+  return html2`<span class="e84-glyph" aria-hidden="true">${glyphText[symbol] ?? symbol}</span>`;
 }
 function short2(sha256) {
   return `${sha256.slice(0, 4)}\u2026${sha256.slice(-4)}`;
@@ -28636,8 +28631,8 @@ function hasMetadata(values) {
 }
 function metadataList(values = {}) {
   const entries2 = Object.entries(values);
-  return html2`<span class="sc-chips" aria-label="Metadata"
-		>${entries2.map(([key2, value2]) => html2`<span class="sc-chip">${key2}=${String(value2)}</span>`)}</span
+  return html2`<span class="e84-chips" aria-label="Metadata"
+		>${entries2.map(([key2, value2]) => html2`<span class="e84-chip">${key2}=${String(value2)}</span>`)}</span
 	>`;
 }
 function plural(count2, one3, many = `${one3}s`) {
@@ -28743,35 +28738,35 @@ function actorOf(store, explorationId, step) {
   return rows3;
 }
 function runsOf(store, explorationId, counts) {
-  const status = explorationStatus(store, explorationId);
+  const status2 = explorationStatus(store, explorationId);
   const events = explorationEvents(store, explorationId);
   const starters = actorOf(store, explorationId, "start");
   const followers = actorOf(store, explorationId, "follow");
   const startAt = events.find((item) => item.step === "start")?.at ?? events[0]?.at ?? "";
   const stop = events.findLast((item) => item.step === "stop" && item.explorer === null);
   const done = events.find((item) => item.step === "done");
-  const [claims, questions] = counts.get(`${status.planId}:${explorationId}`) ?? [0, 0];
+  const [claims, questions] = counts.get(`${status2.planId}:${explorationId}`) ?? [0, 0];
   const waiting = explorationPermissions(store, explorationId).filter((item) => !item.decision).length;
-  const waits = waiting ? `waits for you: ${plural(waiting, "permission request")}` : status.path === "session" ? "runs in the session that started the test" : "";
+  const waits = waiting ? `waits for you: ${plural(waiting, "permission request")}` : status2.path === "session" ? "runs in the session that started the test" : "";
   const firstFollow = events.findIndex((item) => item.step === "follow");
   const firstRun = firstFollow === -1 ? events : events.slice(0, firstFollow);
-  const failure = status.state === "failed" ? failureOf(status.reason, status.doneHint, firstRun) : null;
+  const failure = status2.state === "failed" ? failureOf(status2.reason, status2.doneHint, firstRun) : null;
   const outcomes = {
     completed: `${plural(claims, "defect")}, ${plural(questions, "question")}`,
     failed: failure ? `${failure.cause} ${failure.next}` : "",
-    stopped: status.reason ?? "Stopped.",
+    stopped: status2.reason ?? "Stopped.",
     interrupted: "The run was interrupted: the supervisor stopped before the end."
   };
-  const session = status.path === "session";
+  const session = status2.path === "session";
   const base2 = {
     explorationId,
     session,
-    planId: status.planId,
-    build: status.build,
-    instanceId: status.instanceId,
-    level: status.level,
-    since: status.since ?? "",
-    until: status.until ?? "",
+    planId: status2.planId,
+    build: status2.build,
+    instanceId: status2.instanceId,
+    level: status2.level,
+    since: status2.since ?? "",
+    until: status2.until ?? "",
     repo: JSON.parse(
       all(
         store,
@@ -28780,19 +28775,19 @@ function runsOf(store, explorationId, counts) {
       )[0].charter
     ).change?.repo ?? ""
   };
-  const testing = isRunning(status.state) && status.state !== "following";
+  const testing = isRunning(status2.state) && status2.state !== "following";
   const own = {
     ...base2,
     key: `run:${explorationId}`,
     follow: false,
-    state: status.state === "following" ? "completed" : status.state,
+    state: status2.state === "following" ? "completed" : status2.state,
     running: testing,
-    phase: phaseOf3(events, status.state === "following" ? "completed" : status.state),
+    phase: phaseOf3(events, status2.state === "following" ? "completed" : status2.state),
     actor: starters[0]?.actor ?? "unknown",
     startedAt: startAt,
-    endedAt: done?.at ?? stop?.at ?? (status.state === "interrupted" ? events.at(-1)?.at ?? null : null),
+    endedAt: done?.at ?? stop?.at ?? (status2.state === "interrupted" ? events.at(-1)?.at ?? null : null),
     costUsd: costOf3(firstFollow === -1 ? events : events.slice(0, firstFollow)),
-    outcome: testing ? waits : outcomes[status.state === "following" ? "completed" : status.state] ?? "",
+    outcome: testing ? waits : outcomes[status2.state === "following" ? "completed" : status2.state] ?? "",
     failure,
     stoppable: testing
   };
@@ -28801,13 +28796,13 @@ function runsOf(store, explorationId, counts) {
     const later = events.slice(from + 1, indexes[number + 1]);
     const ended = later.find((item) => item.step === "followed");
     const last = number === indexes.length - 1;
-    const state = ended ? ended.status === "completed" ? "completed" : "failed" : last ? status.follow === "running" ? "following" : status.follow ?? "interrupted" : "interrupted";
+    const state = ended ? ended.status === "completed" ? "completed" : "failed" : last ? status2.follow === "running" ? "following" : status2.follow ?? "interrupted" : "interrupted";
     const answers = events[from].detail.answers?.length ?? 0;
     const trouble = state === "failed" ? failureOf(String(ended?.detail.reason ?? ""), ended?.detail.hint ?? null, later) : null;
     const words5 = {
       completed: `${plural(answers, "answer")} tested`,
       failed: trouble ? `${trouble.cause} ${trouble.next}` : "",
-      stopped: status.followReason ?? "Stopped.",
+      stopped: status2.followReason ?? "Stopped.",
       interrupted: "The run was interrupted: the supervisor stopped before the end.",
       following: waits
     };
@@ -28896,16 +28891,16 @@ function bulkProblem(what, values, actor) {
 
 // plugin/src/ui/components/key.ts
 function key({ name: name2, spoken = true }) {
-  return spoken ? html2`<kbd class="sc-key">${name2}</kbd>` : html2`<kbd class="sc-key" aria-hidden="true">${name2}</kbd>`;
+  return spoken ? html2`<kbd class="e84-key">${name2}</kbd>` : html2`<kbd class="e84-key" aria-hidden="true">${name2}</kbd>`;
 }
 
 // plugin/src/ui/components/button.ts
 var emphasisClass = {
-  primary: " is-primary",
-  unblocks: " is-you"
+  primary: " e84-btn--primary",
+  unblocks: " e84-btn--needs-you"
 };
 function button({ label, href, keyName, keySpoken = true, emphasis, mainAction, quiet, attrs }) {
-  const look2 = `sc-btn${emphasis ? emphasisClass[emphasis] : ""}${mainAction ? " is-lg" : ""}${quiet ? " is-quiet" : ""}${keyName === void 0 ? "" : " has-key"}`;
+  const look2 = `e84-btn${emphasis ? emphasisClass[emphasis] : ""}${mainAction ? " e84-btn--lg" : ""}${quiet ? " e84-btn--quiet" : ""}`;
   const inner = html2`${keyName === void 0 ? "" : key({ name: keyName, spoken: keySpoken })}<span>${label}</span>`;
   return href === void 0 ? html2`<button class="${look2}" ${attributes(attrs)}>${inner}</button>` : html2`<a class="${look2}" href="${href}" ${attributes(attrs)}>${inner}</a>`;
 }
@@ -28919,7 +28914,7 @@ function optionButton({ n, label, name: name2 = label, href, attrs }) {
   });
 }
 function formButton({ label, href, element, emphasis, inline: inline2 = false, quiet = false, attrs }) {
-  const look2 = `sc-btn${emphasis ? " is-primary" : ""}${quiet ? " is-quiet" : ""}${inline2 ? " is-inline" : ""}`;
+  const look2 = `e84-btn${emphasis ? " e84-btn--primary" : ""}${quiet ? " e84-btn--quiet" : ""}${inline2 ? " e84-btn--inline" : ""}`;
   if (href !== void 0) return html2`<a class="${look2}" href="${href}" ${attributes(attrs)}>${label}</a>`;
   if (element === "summary") return html2`<summary class="${look2}" ${attributes(attrs)}>${label}</summary>`;
   if (element === "span") return html2`<span class="${look2}" ${attributes(attrs)}>${label}</span>`;
@@ -28929,21 +28924,22 @@ function formButton({ label, href, element, emphasis, inline: inline2 = false, q
 // plugin/src/ui/components/page-heading.ts
 function crumbBar({ crumbs }) {
   if (!crumbs?.length) return html2``;
-  return html2`<p class="sc-crumb">
+  return html2`<nav class="e84-crumb" aria-label="Path">
 		${crumbs.map(([label, href], index2) => [
-    index2 ? html2` › ` : "",
+    index2 ? html2`<span class="e84-crumb__sep" aria-hidden="true"></span>` : "",
     href ? html2`<a href="${href}">${label}</a>` : html2`<span aria-current="page">${label}</span>`
   ])}
-	</p>`;
+	</nav>`;
 }
 function heading({ title: title3, sub = null, crumbs, meta: meta2 = "", actions: actions2 = "", extra = "" }) {
-  return html2`<header class="sc-h">
-		<div class="sc-h-text">
+  return html2`<header class="e84-heading">
+		<div class="e84-heading__text">
 			${crumbs ? crumbBar({ crumbs }) : ""}
-			<h1>${title3}</h1>
-			${meta2 ? html2`<div class="sc-h-meta">${meta2}</div>` : ""} ${sub ? html2`<p>${sub}</p>` : ""}
+			<div class="e84-heading__title" data-heading>${title3}</div>
+			${meta2 ? html2`<div class="e84-statline">${meta2}</div>` : ""}
+			${sub ? html2`<p class="e84-lede">${sub}</p>` : ""}
 		</div>
-		${actions2 ? html2`<div class="sc-h-act">${actions2}</div>` : ""} ${extra}
+		${actions2 ? html2`<div class="e84-actions">${actions2}</div>` : ""} ${extra}
 	</header>`;
 }
 
@@ -28962,24 +28958,30 @@ function shownAsText(mediaType, bytes) {
 }
 
 // plugin/src/ui/components/notice.ts
-var look = { info: "sc-notice", warn: "sc-notice is-warn", fail: "sc-notice is-error" };
+var look = {
+  info: "e84-notice e84-notice--info",
+  warn: "e84-notice e84-notice--warn",
+  fail: "e84-notice e84-notice--error"
+};
 function notice({ kind, content }) {
-  return html2`<div class="${look[kind]}" role="${kind === "info" ? "status" : "alert"}">${content}</div>`;
+  return html2`<div class="${look[kind]}" role="${kind === "info" ? "status" : "alert"}">
+		<span class="e84-notice__mark" aria-hidden="true"></span><span class="e84-notice__text">${content}</span>
+	</div>`;
 }
 
 // plugin/src/ui/components/field.ts
 function field({ id: id2, label, control, help: help3, helpId, attrs }) {
-  const note = help3 === void 0 ? "" : helpId === void 0 ? html2`<p class="sc-help">${help3}</p>` : html2`<p class="sc-help" id="${helpId}">${help3}</p>`;
-  return html2`<div class="sc-field" ${attributes(attrs)}>
-		<label class="sc-label" for="${id2}">${label}</label>
+  const note = help3 === void 0 ? "" : helpId === void 0 ? html2`<p class="e84-field__help">${help3}</p>` : html2`<p class="e84-field__help" id="${helpId}">${help3}</p>`;
+  return html2`<div class="e84-field" ${attributes(attrs)}>
+		<label class="e84-field__label" for="${id2}">${label}</label>
 		${control} ${note}
 	</div>`;
 }
 function textInput({ id: id2, name: name2, value: value2, attrs }) {
-  return html2`<input class="sc-input" id="${id2}" ${attributes({ name: name2, value: value2, ...attrs })} />`;
+  return html2`<input class="e84-input" id="${id2}" ${attributes({ name: name2, value: value2, ...attrs })} />`;
 }
 function textArea({ id: id2, name: name2, rows: rows3, value: value2 = "", attrs }) {
-  return html2`<textarea class="sc-textarea" id="${id2}" name="${name2}" rows="${rows3}" ${attributes(attrs)}>
+  return html2`<textarea class="e84-input" id="${id2}" name="${name2}" rows="${rows3}" ${attributes(attrs)}>
 ${value2}</textarea>`;
 }
 
@@ -28998,13 +29000,13 @@ function actorField(context2, state) {
 }
 function messages(state) {
   return html2`${state.stale ? notice({ kind: "warn", content: state.stale }) : ""}
-	${state.error ? html2`<p class="sc-error" role="alert">${state.error}</p>` : ""}`;
+	${state.error ? html2`<p class="e84-field__error" role="alert">${state.error}</p>` : ""}`;
 }
 function keptText(state) {
   const typed = state.values.value || state.values.rationale || "";
   if (!typed.trim()) return "";
   return html2`<div class="kept" data-kept>
-		<p class="sc-label">Your text</p>
+		<p class="e84-field__label">Your text</p>
 		<blockquote>${typed}</blockquote>
 	</div>`;
 }
@@ -29013,17 +29015,17 @@ function rationaleField(state, placeholder2, missing = "Write a rationale. Check
 }
 function confirmStep(context2, verdict, state) {
   const choice2 = state.values.verdict === verdict.reject.value ? verdict.reject : verdict.approve;
-  return html2`<form method="post" action="${verdict.action}" class="sc-form">
+  return html2`<form method="post" action="${verdict.action}" class="e84-form">
 		${hidden(context2, verdict.sha256, verdict.token)} ${verdict.extra ?? ""}
 		<input type="hidden" name="verdict" value="${choice2.value}" />
 		<input type="hidden" name="rationale" value="${state.values.rationale ?? ""}" />
 		${context2.actor ? "" : html2`<input type="hidden" name="actor" value="${state.values.actor ?? ""}" />`}
 		<div class="confirm-box">
-			<p class="sc-label">Confirm</p>
+			<p class="e84-field__label">Confirm</p>
 			<p>${choice2.summary}</p>
 			<blockquote>${state.values.rationale ?? ""}</blockquote>
 		</div>
-		<div class="sc-row-btns">
+		<div class="e84-actions">
 			${formButton({ label: choice2.confirm, emphasis: "primary", attrs: { name: "confirmed", value: "1" } })}
 			${formButton({ label: "Back", attrs: { name: "back", value: "1", formnovalidate: true } })}
 		</div>
@@ -29045,15 +29047,15 @@ function chooseStep(context2, verdict, state) {
       "data-summary": choice2.summary
     }
   });
-  return html2`<form method="post" action="${verdict.action}" class="sc-form" data-verdict-form>
+  return html2`<form method="post" action="${verdict.action}" class="e84-form" data-verdict-form>
 		${hidden(context2, verdict.sha256, verdict.token)} ${verdict.extra ?? ""} ${actorField(context2, state)}
 		${rationaleField(state, "Why do you decide this?")}
 		<div class="confirm-box" data-confirm hidden>
-			<p class="sc-label">Confirm</p>
+			<p class="e84-field__label">Confirm</p>
 			<p data-confirm-summary></p>
 		</div>
-		<div class="sc-row-btns" data-choose>${choose(verdict.approve, 1)} ${choose(verdict.reject, 2)}</div>
-		<div class="sc-row-btns" data-confirm-buttons hidden>
+		<div class="e84-actions" data-choose>${choose(verdict.approve, 1)} ${choose(verdict.reject, 2)}</div>
+		<div class="e84-actions" data-confirm-buttons hidden>
 			${formButton({ label: "Confirm", emphasis: "primary", attrs: { name: "confirmed", value: "1", "data-confirm-submit": true } })}
 			${formButton({ label: "Back", attrs: { type: "button", "data-confirm-back": true } })}
 		</div>
@@ -29061,14 +29063,14 @@ function chooseStep(context2, verdict, state) {
 }
 function verdictPanel(context2, verdict, state) {
   return html2`<section
-		class="sc-card decision"
+		class="e84-card decision"
 		id="decide"
 		aria-labelledby="decide-title"
 		data-region="decision"
 		data-stale-message="${verdict.staleMessage}"
 	>
-		<h2 class="sc-card-h" id="decide-title">${verdict.question}</h2>
-		<p class="sc-note">
+		<h2 class="e84-card__title" id="decide-title">${verdict.question}</h2>
+		<p class="e84-note">
 			${verdict.digestLabel} sha256 <code title="${verdict.sha256}">${short2(verdict.sha256)}</code>. Your decision
 			is recorded in the log.
 		</p>
@@ -29098,23 +29100,23 @@ var kinds = [
 function gapPanel(context2, form, state) {
   const selected = state.values.kind ?? "clarify";
   return html2`<section
-		class="sc-card decision"
+		class="e84-card decision"
 		id="answer"
 		aria-labelledby="answer-title"
 		data-region="decision"
 		data-stale-message="${form.staleMessage}"
 	>
-		<h2 class="sc-card-h" id="answer-title">Answer gap</h2>
+		<h2 class="e84-card__title" id="answer-title">Answer gap</h2>
 		${form.title ? html2`<p class="subj">${form.title}</p>` : ""}
-		${form.question ? html2`<p class="sc-help">${form.question}</p>` : ""}
+		${form.question ? html2`<p class="e84-field__help">${form.question}</p>` : ""}
 		<div data-stale-slot>${messages(state)}</div>
-		<form method="post" action="${form.action}" class="sc-form gap-form" data-gap-form>
+		<form method="post" action="${form.action}" class="e84-form gap-form" data-gap-form>
 			${hidden(context2, form.sha256)} ${form.extra ?? ""}
 			<fieldset>
-				<legend class="sc-label">Kind of answer</legend>
-				<div class="sc-radios">
+				<legend class="e84-field__label">Kind of answer</legend>
+				<div class="e84-radios">
 					${kinds.map(
-    (kind) => html2`<label class="sc-radio"
+    (kind) => html2`<label class="e84-radio"
 								><input
 									type="radio"
 									id="kind-${kind.value}"
@@ -29126,10 +29128,12 @@ function gapPanel(context2, form, state) {
   )}
 				</div>
 			</fieldset>
-			${kinds.map((kind) => html2`<p class="sc-help kind-help" data-kind="${kind.value}">${kind.help}</p>`)}
+			${kinds.map((kind) => html2`<p class="e84-field__help kind-help" data-kind="${kind.value}">${kind.help}</p>`)}
 			${field({ id: "value", label: "Answer", control: textArea({ id: "value", name: "value", rows: 3, value: state.values.value ?? "", attrs: { required: true, "data-missing": "Write the answer." } }) })}
-			<div class="sc-field source-field">
-				<label class="sc-label" for="source">Source <span class="sc-req">required for Clarify</span></label>
+			<div class="e84-field source-field">
+				<label class="e84-field__label" for="source"
+					>Source <span class="sc-req">required for Clarify</span></label
+				>
 				<input
 					id="source"
 					name="source"
@@ -29138,11 +29142,11 @@ function gapPanel(context2, form, state) {
 					data-source
 					data-missing="A clarification needs a source. Name where the answer comes from."
 				/>
-				<p class="sc-help">Where the answer comes from: a document, a ticket, or a person.</p>
+				<p class="e84-field__help">Where the answer comes from: a document, a ticket, or a person.</p>
 			</div>
 			${rationaleField(state, "Why is this the right answer?", "Write a rationale. Checkmate records it with your answer.")}
 			${actorField(context2, state)}
-			<div class="sc-row-btns">
+			<div class="e84-actions">
 				${formButton({ label: "Record answer", emphasis: "primary", attrs: { "data-needs-rationale": true } })}
 				${formButton({ label: "Cancel", href: form.cancel })}
 			</div>
@@ -29151,12 +29155,12 @@ function gapPanel(context2, form, state) {
 }
 function recordPanel(title3, content, decided = "") {
   return html2`<section
-		class="sc-card decision"
+		class="e84-card decision"
 		aria-labelledby="decide-title"
 		data-region="decision"
 		${decided ? html2`data-decided-message="${decided}"` : ""}
 	>
-		<h2 class="sc-card-h" id="decide-title">${title3}</h2>
+		<h2 class="e84-card__title" id="decide-title">${title3}</h2>
 		${content}
 	</section>`;
 }
@@ -29422,15 +29426,15 @@ function createHooks(store, token, options4 = {}) {
 
 // plugin/src/ui/components/confirm-dialog.ts
 function confirmDialog() {
-  return html2`<dialog class="sc-confirm" data-confirm aria-labelledby="confirm-title">
-		<h2 id="confirm-title" data-confirm-title></h2>
-		<form method="dialog" class="sc-form" data-confirm-form>
-			<p data-confirm-text></p>
-			<div class="sc-field" data-confirm-field hidden>
-				<label class="sc-label" for="confirm-input" data-confirm-label></label>
-				<input class="sc-input" id="confirm-input" autocomplete="off" />
+  return html2`<dialog class="e84-dialog" data-confirm aria-labelledby="confirm-title">
+		<h2 class="e84-frame__title" id="confirm-title" data-confirm-title></h2>
+		<form method="dialog" class="e84-form" data-confirm-form>
+			<p class="e84-dialog__text" data-confirm-text></p>
+			<div class="e84-field" data-confirm-field hidden>
+				<label class="e84-field__label" for="confirm-input" data-confirm-label></label>
+				<input class="e84-input" id="confirm-input" autocomplete="off" />
 			</div>
-			<div class="sc-confirm-foot">
+			<div class="e84-dialog__actions">
 				${button({ label: "Cancel", keyName: "Esc", attrs: { value: "no", "data-confirm-no": true } })}
 				${button({ label: "Confirm", keyName: "Enter", emphasis: "primary", attrs: { value: "yes", "data-confirm-yes": true } })}
 			</div>
@@ -29440,14 +29444,15 @@ function confirmDialog() {
 
 // plugin/src/ui/components/empty-state.ts
 function emptyNotice({ what, next, extra = "" }) {
-  return html2`<div class="sc-empty">
-		<b>${what}</b>
-		<p>${next}</p>
+  return html2`<div class="e84-empty">
+		<span class="e84-empty__art" aria-hidden="true">· · · · · · · · · ·</span>
+		<b class="e84-empty__title">${what}</b>
+		<p class="e84-empty__text">${next}</p>
 		${extra}
 	</div>`;
 }
 function emptyLine({ text: text2 }) {
-  return html2`<p class="sc-empty is-line">${text2}</p>`;
+  return html2`<p class="e84-empty e84-empty--line">${text2}</p>`;
 }
 
 // plugin/src/ui/components/evidence-viewer.ts
@@ -29477,7 +29482,7 @@ function caption(file, open = "") {
   return html2`<figcaption>
 		<span class="sc-evidence-title"
 			><span class="sc-evidence-name">${file.name}</span>
-			${file.size ? html2`<span class="sc-muted">${size(file.size)}</span>` : ""}</span
+			${file.size ? html2`<span class="e84-muted">${size(file.size)}</span>` : ""}</span
 		>
 		${open || acts ? html2`<span class="sc-evidence-acts">${open} ${acts}</span>` : ""}
 	</figcaption>`;
@@ -29534,7 +29539,7 @@ function evidenceItem(file) {
 	</figure>`;
 }
 function evidenceList(files3, none4 = "") {
-  if (!files3.length) return none4 ? html2`<p class="sc-empty is-line">${none4}</p>` : "";
+  if (!files3.length) return none4 ? html2`<p class="e84-empty e84-empty--line">${none4}</p>` : "";
   return html2`<div class="sc-evidence">${files3.map(evidenceItem)}</div>`;
 }
 var evidenceOverlay = html2`<div
@@ -29581,7 +29586,7 @@ function evidenceFiles2({ files: files3, base: base2, current: current2, inViewe
 					${viewer ? html2`data-vfile="${index2}"` : html2`data-sub data-href="${`${base2}&file=${index2}`}"`}
 					data-label="${file.name}"
 					><span class="sc-file-k">${index2 + 1}</span
-					><span class="sc-ell" title="${file.name}">${file.name}</span
+					><span class="e84-ell" title="${file.name}">${file.name}</span
 					><span class="sc-file-k">${viewer ? file.size ? size(file.size) : "" : "View"}</span></a
 				>`
   )}
@@ -29590,7 +29595,7 @@ function evidenceFiles2({ files: files3, base: base2, current: current2, inViewe
 function evidencePreview({ file }) {
   if (file.size === 0 && file.href) return emptyLine({ text: "Empty file." });
   if (file.href && imageTypes.includes(file.mediaType))
-    return html2`<img src="${file.href}" alt="Evidence ${file.name}" data-ev-image /><span class="sc-empty" hidden
+    return html2`<img src="${file.href}" alt="Evidence ${file.name}" data-ev-image /><span class="e84-empty" hidden
 				>This image cannot be shown.</span
 			>`;
   if (file.text && (!file.href || shownAsText(file.mediaType, file.size)))
@@ -29600,26 +29605,29 @@ function evidencePreview({ file }) {
 
 // plugin/src/ui/components/find-palette.ts
 function findPalette({ harness }) {
-  return html2`<dialog class="sc-find" data-find data-harness="${harness}" aria-label="Find or ask">
-		<div class="sc-find-input">
+  return html2`<dialog class="e84-find" data-find data-harness="${harness}" aria-label="Find or ask">
+		<p class="e84-frame__title" aria-hidden="true">Find</p>
+		<div class="e84-find__input">
+			<span aria-hidden="true">&gt;</span>
 			<input
+				class="e84-input"
 				type="search"
 				data-find-input
 				aria-label="Find a plan, a defect, or a question. Or ask Checkmate."
 				autocomplete="off"
 			/>
 		</div>
-		<ul class="sc-find-list" role="listbox" aria-label="Results" data-find-results></ul>
-		<p class="sc-find-none" data-find-none hidden>Nothing matches.</p>
-		<p class="sc-find-none" data-find-more hidden></p>
-		<p class="sc-find-none" data-find-asking role="status" hidden></p>
-		<p class="sc-find-none" data-find-error role="alert" hidden></p>
-		<div class="sc-find-foot">
-			<span class="sc-key-hint">${key({ name: glyph("\u2191") })}${key({ name: glyph("\u2193") })}Choose</span
-			><span class="sc-key-hint">${key({ name: "Enter" })}<span data-find-enter>Go</span></span
-			><span class="sc-key-hint">${key({ name: "Esc" })}Close</span>
+		<ul class="e84-find__list" role="listbox" aria-label="Results" data-find-results></ul>
+		<p class="e84-find__none" data-find-none hidden>Nothing matches.</p>
+		<p class="e84-find__none" data-find-more hidden></p>
+		<p class="e84-find__none" data-find-asking role="status" hidden></p>
+		<p class="e84-find__none" data-find-error role="alert" hidden></p>
+		<div class="e84-find__foot e84-hints">
+			<span class="e84-hint">${key({ name: glyph("\u2191") })}${key({ name: glyph("\u2193") })}Choose</span
+			><span class="e84-hint">${key({ name: "Enter" })}<span data-find-enter>Go</span></span
+			><span class="e84-hint">${key({ name: "Esc" })}Close</span>
 		</div>
-		<p class="sc-find-note" data-find-note>
+		<p class="e84-find__note" data-find-note>
 			Ask Checkmate starts ${harness === "pi" ? "Pi" : "Claude Code"} on this computer. It can read this workspace
 			and change records.
 		</p>
@@ -29628,141 +29636,311 @@ function findPalette({ harness }) {
 
 // plugin/src/ui/components/keys-help.ts
 function keysHelp() {
-  return html2`<dialog class="sc-confirm is-keys" data-keys aria-labelledby="keys-title">
-		<div class="sc-card-h">
-			<h2 id="keys-title">Keys</h2>
-			${button({ label: "Close", keyName: "Esc", quiet: true, attrs: { type: "button", "data-keys-close": true } })}
+  return html2`<dialog class="e84-dialog e84-dialog--keys" data-keys aria-labelledby="keys-title">
+		<h2 class="e84-frame__title" id="keys-title">Keys</h2>
+		<div class="e84-dialog__scroll" data-keys-table></div>
+		<div class="e84-dialog__actions">
+			${button({ label: "Close", keyName: "Esc", attrs: { type: "button", "data-keys-close": true } })}
 		</div>
-		<div data-keys-table></div>
 	</dialog>`;
 }
 
-// plugin/src/ui/components/brand.ts
-function brand() {
-  return html2`<a class="sc-brand" href="/" aria-label="Checkmate, home"
-		><svg class="sc-brand-mark" viewBox="0 0 49 10" aria-hidden="true">
-			<rect class="o" x="0.75" y="0.75" width="8.5" height="8.5" />
-			<rect class="o" x="13.75" y="0.75" width="8.5" height="8.5" />
-			<rect class="f" x="26" y="0" width="10" height="10" />
-			<rect class="o" x="39.75" y="0.75" width="8.5" height="8.5" /></svg
-		><span class="sc-brand-word">Checkmate</span></a
+// plugin/src/ui/components/status-mark.ts
+var statusKinds = {
+  running: "run",
+  starting: "run",
+  testing: "run",
+  recording: "run",
+  verifying: "run",
+  following: "run",
+  exploring: "run",
+  run_in_progress: "run",
+  started: "run",
+  passed: "pass",
+  ready: "pass",
+  planned: "pass",
+  tested: "pass",
+  complete: "pass",
+  completed: "pass",
+  approved: "pass",
+  ended: "pass",
+  active: "pass",
+  finalized: "pass",
+  resolved: "pass",
+  answered: "pass",
+  accepted: "pass",
+  failed: "fail",
+  rejected: "fail",
+  defect: "fail",
+  high: "fail",
+  rejected_operation: "fail",
+  invalid_request: "fail",
+  plan_rejected: "fail",
+  defects_open: "fail",
+  confirmed: "fail",
+  observed: "fail",
+  operational_error: "fail",
+  error: "fail",
+  critical: "crit",
+  blocking: "you",
+  needs_decision: "you",
+  needs_answers: "you",
+  needs_approval: "you",
+  awaits_acceptance: "you",
+  paused: "you",
+  needs_triage: "triage",
+  potential_issue: "triage",
+  suspected: "triage",
+  unresolved: "triage",
+  inconclusive: "triage",
+  open: "question",
+  non_blocking: "question",
+  pending: "question",
+  given: "question",
+  requested: "question",
+  waiting: "question",
+  needs_plan: "question",
+  ready_to_test: "question",
+  needs_revision: "question",
+  ready_to_run: "question",
+  clarify: "question",
+  accept_assumption: "question",
+  medium: "question",
+  partial: "question",
+  needs_retest: "question",
+  stopped: "stop",
+  interrupted: "stop",
+  not_run: "none",
+  blocked: "none",
+  deferred: "none",
+  uncovered: "none",
+  not_executed: "none",
+  not_required: "none",
+  retired: "none",
+  not_needed: "none",
+  low: "none",
+  skipped: "none",
+  not_in_level: "none",
+  nothing_to_run: "none",
+  not_applicable: "none",
+  not_checked: "none",
+  defer: "none"
+};
+var labels = {
+  given: "Given to the session"
+};
+function sentence(state) {
+  const text2 = words2(state);
+  return text2.charAt(0).toUpperCase() + text2.slice(1);
+}
+function markKindOf(state) {
+  return state && statusKinds[state] || "none";
+}
+var markNames = {
+  run: "testing",
+  pass: "accepted",
+  fail: "failed",
+  crit: "critical",
+  you: "blocks",
+  triage: "triage",
+  approve: "approve",
+  question: "question",
+  stop: "stopped",
+  none: "notrun"
+};
+function markGlyph(kind) {
+  return html2`<span class="e84-mark e84-mark--${markNames[kind]}" aria-hidden="true"></span>`;
+}
+function status(kind, label, attrs) {
+  return html2`<span class="e84-status" data-kind="${kind}" ${attributes(attrs)}
+		>${markGlyph(kind)}<span class="e84-mark__word">${label}</span></span
 	>`;
 }
+function statusMark({ state, label = labels[state] ?? sentence(state) }) {
+  return status(markKindOf(state), label, { "data-status": state });
+}
+function statusWord({ state, label }) {
+  return status(markKindOf(state), label, { title: words2(state) });
+}
+var countOrder = ["passed", "failed", "inconclusive", "error", "blocked", "not_run"];
+function statusCounts({ counts }) {
+  const shown2 = countOrder.filter((key2) => counts[key2]);
+  if (!shown2.length) return html2`<span class="e84-muted">no outcomes yet</span>`;
+  return html2`<span class="e84-counts"
+		>${shown2.map(
+    (key2) => status(markKindOf(key2), html2`${counts[key2]}<span class="e84-sr"> ${words2(key2)}</span>`, {
+      title: `${counts[key2]} ${words2(key2)}`
+    })
+  )}</span
+	>`;
+}
+var wordKinds = {
+  testing: "run",
+  running: "run",
+  given: "run",
+  custom: "run",
+  blocks: "you",
+  asks: "you",
+  paused: "you",
+  uncertain: "you",
+  approval: "approve",
+  finding: "triage",
+  passed: "pass",
+  answered: "pass",
+  finished: "pass",
+  handed_over: "pass",
+  allowed: "pass",
+  failed: "fail",
+  invalid: "fail",
+  high: "fail",
+  denied: "fail",
+  critical: "crit",
+  question: "question",
+  gap: "question",
+  medium: "question",
+  not_started: "none",
+  not_tested: "none",
+  low: "none",
+  deferred: "stop",
+  rejected: "stop",
+  closed: "stop",
+  not_running: "stop"
+};
+var plainWords = ["cost", "elapsed", "phase", "rule", "stored", "build_state", "built-in"];
+function wordMark({ state, label, title: title3, attrs }) {
+  if (plainWords.includes(state))
+    return html2`<span class="e84-word" ${attributes({ title: title3, ...attrs })}>${label}</span>`;
+  return status(wordKinds[state] ?? "question", label, { title: title3, ...attrs });
+}
+var statusStates = Object.keys(statusKinds);
+var wordStates = [...Object.keys(wordKinds), ...plainWords];
 
 // plugin/src/ui/components/status-bar.ts
-var themeIcon = html2`<svg viewBox="0 0 14 14" aria-hidden="true">
-	<circle class="s" cx="7" cy="7" r="6" />
-	<path class="d" d="M7 1a6 6 0 0 1 0 12z" />
-</svg>`;
-function themeForm(context2) {
-  const next = context2.theme === "dark" ? "light" : "dark";
-  return html2`<form method="post" action="/theme" class="sc-bar-form" data-theme-form>
+function switchForm(context2, name2, value2, label, title3) {
+  return html2`<form method="post" action="/theme" class="e84-prompt__form" data-theme-form>
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<input type="hidden" name="back" value="${context2.path}" />
-		<button
-			class="sc-bar-theme"
-			name="theme"
-			value="${next}"
-			data-current="${context2.theme}"
-			title="Switch light and dark"
-			aria-label="Switch light and dark"
-		>
-			${themeIcon}
+		<button class="e84-btn e84-btn--quiet" name="${name2}" value="${value2}" title="${title3}" aria-label="${title3}">
+			${label}
 		</button>
 	</form>`;
 }
-function statusWho(context2) {
+function themeForms(context2) {
+  const contrast = context2.theme === "contrast";
+  const off = context2.effects === "off";
+  return html2`${switchForm(
+    context2,
+    "theme",
+    contrast ? "crt" : "contrast",
+    contrast ? "Theme:Contrast" : "Theme:CRT",
+    "Switch the CRT theme and the contrast theme"
+  )}${switchForm(context2, "effects", off ? "on" : "off", off ? "FX:Off" : "FX:On", "Switch the screen effects on and off")}`;
+}
+function promptStatus(context2) {
   const back = encodeURIComponent(context2.path);
-  const actor = context2.actor ? html2`<a class="sc-bar-actor" href="/actor?back=${back}" title="${context2.actor}. Change your name"
-				>${context2.actor}</a
-			>` : html2`<a class="sc-bar-actor sc-hot" href="/actor?back=${back}">Set your name</a>`;
-  return html2`<div class="sc-bar-who">
-		<span class="sc-bar-live" data-live hidden>Connecting</span>
-		${actor} ${themeForm(context2)}
-	</div>`;
-}
-function statusLink(page2, section3, href, label) {
-  const current2 = page2.section === section3 ? html2` aria-current="page"` : "";
-  return html2`<a href="${href}" ${current2}>${label}</a>`;
-}
-function statusBar({ context: context2, page: page2 }) {
-  const path = page2.crumbs?.length ? page2.crumbs : [[page2.title, null]];
   const waiting = context2.queueCount;
-  return html2`<footer class="sc-bar is-fixed" aria-label="Status bar">
-		${brand()}
-		<nav class="sc-sr" aria-label="Where you are" data-where>
-			<ol>
-				${path.map(
-    ([label, href]) => href ? html2`<li><a href="${href}">${label}</a></li>` : html2`<li aria-current="page">${label}</li>`
-  )}
-			</ol>
-		</nav>
-		<nav class="sc-bar-nav" aria-label="Main">
-			<a href="/" ${page2.section === "home" ? html2`aria-current="page"` : ""}>Plans</a>
-			<span class="sc-bar-set" data-wide
-				>${statusLink(page2, "runs", "/runs", "Runs")} ${statusLink(page2, "chats", "/chats", "Chats")}
-				<a
-					href="/activity"
-					data-region="activity-link"
-					${page2.section === "activity" ? html2`aria-current="page"` : ""}
-					>${html2`<span
-						>Activity${context2.running ? html2`<b>${context2.running}</b><span class="sc-sr"> running</span>` : ""}</span
-					>`}</a
-				>
-				${statusLink(page2, "log", "/log", "Log")} ${statusLink(page2, "settings", "/settings", "Settings")}</span
-			>
-			<details class="sc-bar-more menu" data-menu>
-				<summary>More</summary>
-				<div class="menu-list">
-					<button type="button" data-find-open>Find</button><a href="/runs">Runs</a><a href="/chats">Chats</a
-					><a href="/activity" data-region="activity-menu"
-						>Activity${context2.running ? ` \xB7 ${context2.running} running` : ""}</a
-					><a href="/log">Log</a><a href="/settings">Settings</a>
-				</div>
-			</details>
-		</nav>
-		<span class="sc-bar-fill"></span>
-		<span class="sc-bar-say" aria-live="polite" data-say></span>
-		<span class="sc-bar-keys" data-hints></span>
-		<button class="sc-bar-link" type="button" data-find-open hidden>Find</button>
-		<span class="sc-bar-div" aria-hidden="true"></span>
+  const actor = context2.actor ? html2`<a class="e84-prompt__actor" href="/actor?back=${back}" title="${context2.actor}. Change your name"
+				>${context2.actor}</a
+			>` : html2`<a class="e84-prompt__actor e84-hot" href="/actor?back=${back}">Set your name</a>`;
+  return html2`<div class="e84-prompt__status">
 		<a
-			class="sc-bar-link"
+			class="e84-prompt__link"
 			href="${context2.requests.runningChat ? `/chats/${context2.requests.runningChat}` : "/chats"}"
 			title="The chat that is active now"
 			data-region="request-link"
 			${context2.requests.running ? "" : html2`hidden`}
-			>${context2.requests.running ? html2`<span>Chat<span class="sc-bar-long"> · working</span></span>` : ""}</a
+			>${context2.requests.running ? html2`${markGlyph("run")}<span>Chat<span class="e84-prompt__long"> · working</span></span>` : ""}</a
 		>
 		<a
-			class="sc-bar-need"
+			class="e84-prompt__link e84-hot"
 			href="/permissions"
 			title="Permission requests of testers that wait for you"
 			data-region="permissions-link"
 			${context2.permissions ? "" : html2`hidden`}
-			>${context2.permissions} ${context2.permissions === 1 ? "permission" : "permissions"}</a
+			>${markGlyph("you")}${context2.permissions} ${context2.permissions === 1 ? "permission" : "permissions"}</a
 		>
 		<a
-			class="sc-bar-need"
+			class="e84-prompt__link e84-hot"
 			href="${context2.requests.unread === 1 && context2.requests.firstUnreadChat ? `/chats/${context2.requests.firstUnreadChat}` : "/chats"}"
 			title="Unread updates in your chats"
 			aria-label="${context2.requests.unread} unread chat updates"
 			data-region="replies-link"
 			${context2.requests.unread ? "" : html2`hidden`}
-			>${context2.requests.unread ? html2`<span>${context2.requests.unread}<span class="sc-bar-long"> unread</span></span>` : ""}</a
+			>${context2.requests.unread ? html2`<span>${context2.requests.unread}<span class="e84-prompt__long"> unread</span></span>` : ""}</a
 		>
 		<a
-			class="sc-bar-need"
+			class="e84-prompt__link e84-hot"
 			href="/"
 			title="Items that wait for you in all plans"
 			data-region="nav-count"
 			${waiting ? "" : html2`hidden`}
-			><span
-				>${waiting}<span class="sc-bar-long"> ${waiting === 1 ? "needs" : "need"} you</span
-				><span class="sc-bar-all"> · all plans</span></span
+			>${markGlyph("you")}<span
+				>${waiting}<span class="e84-prompt__long"> ${waiting === 1 ? "needs" : "need"} you</span
+				><span class="e84-prompt__all"> · all plans</span></span
 			></a
 		>
-		${statusWho(context2)}
+		<span class="e84-prompt__live" data-live hidden>Connecting</span>
+		${actor} ${themeForms(context2)}
+	</div>`;
+}
+function fkey(n, label, href, current2, attrs = "") {
+  return html2`<a
+		class="e84-fkey${current2 ? " e84-fkey--current" : ""}"
+		href="${href}"
+		data-fkey="${n}"
+		${current2 ? html2`aria-current="page"` : ""}
+		${attrs}
+		><span class="e84-fkey__n">${n}</span><span class="e84-fkey__l">${label}</span></a
+	>`;
+}
+function fbutton(n, label, attrs) {
+  return html2`<button type="button" class="e84-fkey" data-fkey="${n}" ${attrs}>
+		<span class="e84-fkey__n">${n}</span><span class="e84-fkey__l">${label}</span>
+	</button>`;
+}
+function statusBar({ context: context2, page: page2 }) {
+  const path = page2.crumbs?.length ? page2.crumbs : [[page2.title, null]];
+  const at3 = (section3) => page2.section === section3;
+  const leave = page2.back ?? "/";
+  return html2`<footer class="e84-bar" aria-label="Status bar">
+		<div class="e84-prompt">
+			<nav class="e84-prompt__path" aria-label="Where you are" data-where>
+				<a class="e84-prompt__root" href="/" aria-label="Checkmate, home">C:\\Checkmate</a>
+				<ol>
+					${path.map(
+    ([label, href]) => href ? html2`<li><a href="${href}">${label}</a></li>` : html2`<li aria-current="page">${label}</li>`
+  )}
+				</ol>
+				<span class="e84-prompt__end" aria-hidden="true">&gt;</span
+				><span class="e84-cursor e84-blink" aria-hidden="true"></span>
+			</nav>
+			<span class="e84-prompt__say" aria-live="polite" data-say></span>
+			<span class="e84-hints e84-prompt__hints" data-hints></span>
+			${promptStatus(context2)}
+		</div>
+		<nav class="e84-fbar" aria-label="Function keys">
+			${fbutton(1, "Help", html2`data-keys-open`)} ${fkey(2, "Plans", "/", at3("home"))}
+			${fkey(3, "Runs", "/runs", at3("runs"))} ${fkey(4, "Chats", "/chats", at3("chats"))}
+			${fkey(
+    5,
+    html2`Modem${context2.running ? html2` <b>${context2.running}</b><span class="e84-sr"> running</span>` : ""}`,
+    "/activity",
+    at3("activity"),
+    html2`data-region="activity-link"`
+  )}
+			${fkey(6, "Log", "/log", at3("log"))} ${fbutton(7, "Find", html2`data-find-open`)}
+			<a
+				class="e84-fkey e84-fkey--hot"
+				href="${context2.permissions ? "/permissions" : "/"}"
+				data-fkey="8"
+				title="Open what waits for you"
+				><span class="e84-fkey__n">8</span><span class="e84-fkey__l">Answer</span></a
+			>
+			${fkey(9, "Setup", "/settings", at3("settings"))}
+			<a class="e84-fkey" href="${leave}" data-fkey="10" title="Leave this view"
+				><span class="e84-fkey__n">10</span><span class="e84-fkey__l">Quit</span></a
+			>
+		</nav>
 	</footer>`;
 }
 
@@ -29775,36 +29953,46 @@ function parentOf(page2) {
 function cut(text2) {
   return text2.length > 120 ? `${text2.slice(0, 119)}\u2026` : text2;
 }
+function frameTitle(page2) {
+  if (page2.frame !== void 0) return page2.frame;
+  const labels2 = page2.crumbs?.map(([label]) => label) ?? [];
+  return labels2.length ? labels2.join("\\") : page2.title;
+}
 function layout(context2, page2) {
-  const theme = context2.theme === "system" ? "" : html2` data-theme="${context2.theme}"`;
+  const effects = context2.effects === "auto" ? "" : html2` data-effects="${context2.effects}"`;
   const back = parentOf(page2);
-  const main2 = html2`<main id="main" class="sc-main${page2.nav ? "" : " is-wide"}" tabindex="-1">${page2.body}</main>`;
   return html2`<!doctype html>
-		<html lang="en" ${theme}>
+		<html lang="en" data-theme="${context2.theme}" ${effects}>
 			<head>
 				<meta charset="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1" />
-				<meta name="color-scheme" content="light dark" />
+				<meta name="color-scheme" content="dark" />
 				<title>${page2.title} · Checkmate</title>
 				<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
 				<link rel="stylesheet" href="/assets/style.css" />
 				<script src="/assets/client.js" defer></script>
 			</head>
 			<body
-				class="sc-app"
+				class="e84-app e84-bezel"
 				data-subjects="${page2.subjects.join(",")}"
 				data-cursor="${context2.cursor}"
 				${back ? html2`data-back="${back}"` : ""}
 				${page2.address ? html2`data-address="${page2.address}"` : ""}
 			>
-				<a class="skip" href="#main">Skip to content</a>
-				<div class="sc-shell${page2.drawer ? " has-drawer" : ""}">
-					${page2.nav ? html2`<div class="sc-body">${page2.nav}${main2}</div>` : main2}
+				<a class="e84-skip" href="#main">Skip to content</a>
+				<div class="e84-glass e84-crt">
+					<div class="e84-main${page2.drawer ? " has-drawer" : ""}">
+						${page2.nav ?? ""}
+						<main id="main" class="e84-frame e84-frame--fill" tabindex="-1">
+							<h1 class="e84-frame__title" data-frame-title>${frameTitle(page2)}</h1>
+							<div class="e84-frame__scroll" data-scroll>${page2.body}</div>
+						</main>
+					</div>
+					<div class="e84-saystrip" role="status" data-say-strip hidden></div>
+					${context2.toast ? html2`<div class="e84-notice e84-notice--toast" role="status" data-toast title="${context2.toast}">${cut(context2.toast)}</div>` : ""}
+					${statusBar({ context: context2, page: page2 })}
 				</div>
-				${statusBar({ context: context2, page: page2 })}
-				<div class="sc-saystrip" role="status" data-say-strip hidden></div>
-				${context2.toast ? html2`<div class="toast" role="status" data-toast title="${context2.toast}">${cut(context2.toast)}</div>` : ""}
-				<div class="sc-sr" aria-live="polite" data-announcer></div>
+				<div class="e84-sr" aria-live="polite" data-announcer></div>
 				${keysHelp()} ${findPalette({ harness: context2.harness })} ${confirmDialog()}
 				${page2.viewer ? evidenceOverlay : ""}
 			</body>
@@ -29901,9 +30089,9 @@ async function contactUi(workspace2, action2) {
     rmSync7(uiFilePath(workspace2), { force: true });
     return null;
   }
-  const { status, body, proof } = response;
+  const { status: status2, body, proof } = response;
   const expected = lifecycleProof(token, workspace2, pid, action2, nonce, body);
-  if (!signed || status !== 200 || typeof proof !== "string" || !/^[0-9a-f]{64}$/.test(proof) || !timingSafeEqual2(Buffer.from(proof), Buffer.from(expected)))
+  if (!signed || status2 !== 200 || typeof proof !== "string" || !/^[0-9a-f]{64}$/.test(proof) || !timingSafeEqual2(Buffer.from(proof), Buffer.from(expected)))
     throw unverified();
   const { harness } = JSON.parse(body);
   if (harness !== "pi" && harness !== "claude") throw unverified();
@@ -29930,9 +30118,9 @@ function fold({
   listRegion: listRegion2 = false,
   body
 }) {
-  const heading3 = html2`${title3}${count2 === null ? "" : html2`<b>${count2}</b>`}`;
+  const heading3 = html2`${title3}${count2 === null ? "" : html2` <b>${count2}</b>`}`;
   return html2`<details
-		class="sc-fold"
+		class="e84-fold"
 		data-open-key="${key2}"
 		${region ? html2`data-region="${region}"` : ""}
 		${open ? html2`open` : ""}
@@ -29941,7 +30129,7 @@ function fold({
 			${headingId === void 0 ? html2`<h2>${heading3}</h2>` : html2`<h2 id="${headingId}">${heading3}</h2>`}${link2}
 		</summary>
 		<div
-			class="sc-fold-b"
+			class="e84-fold__body"
 			${bodyId === void 0 ? "" : html2`id="${bodyId}"`}
 			${listRegion2 ? html2`data-list-region` : ""}
 		>
@@ -29952,13 +30140,13 @@ function fold({
 
 // plugin/src/ui/components/list-row.ts
 function rowClass({ settled, current: current2, blocking }) {
-  return `sc-row${settled ? " is-dim" : ""}${current2 ? " is-open" : ""}${blocking ? " is-block" : ""}`;
+  return `e84-row${settled ? " e84-row--dim" : ""}${current2 ? " is-open" : ""}${blocking ? " e84-row--blocking" : ""}`;
 }
 function listRow(row2) {
   const role = row2.inListbox ? html2`role="option" aria-selected="false"` : html2`role="listitem"`;
-  const title3 = row2.titleHref ? html2`<a class="sc-c-title sc-ell" title="${row2.titleText}" tabindex="-1" href="${row2.titleHref}"
+  const title3 = row2.titleHref ? html2`<a class="e84-row__title" title="${row2.titleText}" tabindex="-1" href="${row2.titleHref}"
 				>${row2.title}</a
-			>` : html2`<span class="sc-c-title sc-ell" title="${row2.titleText}">${row2.title}</span>`;
+			>` : html2`<span class="e84-row__title" title="${row2.titleText}">${row2.title}</span>`;
   return html2`<div
 		class="${rowClass(row2)}"
 		${role}
@@ -29970,194 +30158,43 @@ function listRow(row2) {
 		data-label="${row2.label}"
 		${attributes(row2.attrs)}
 	>
-		${row2.pickLabel === void 0 ? html2`<span class="sc-c-cb"></span>` : html2`<label class="sc-c-cb"
-						><input type="checkbox" tabindex="-1" aria-label="Select ${row2.pickLabel}" data-pick-box
-					/></label>`}
-		<span class="sc-c-tag">${row2.tag}</span>
-		${row2.idTitle === void 0 ? html2`<span class="sc-c-id">${row2.shownId}</span>` : html2`<span class="sc-c-id" title="${row2.idTitle}">${row2.shownId}</span>`}
+		${row2.pickLabel === void 0 ? html2`<span class="e84-row__check"></span>` : html2`<label class="e84-row__check e84-check"
+						><input type="checkbox" tabindex="-1" aria-label="Select ${row2.pickLabel}" data-pick-box /><span
+							class="e84-check__box"
+							aria-hidden="true"
+						></span
+					></label>`}
+		<span class="e84-row__mark">${row2.tag}</span>
+		${row2.idTitle === void 0 ? html2`<span class="e84-row__id">${row2.shownId}</span>` : html2`<span class="e84-row__id" title="${row2.idTitle}">${row2.shownId}</span>`}
 		${title3}
-		${row2.metaText === void 0 ? html2`<span class="sc-c-meta sc-ell">${row2.meta}</span>` : html2`<span class="sc-c-meta sc-ell" title="${row2.metaText}">${row2.meta}</span>`}
+		${row2.metaText === void 0 ? html2`<span class="e84-row__meta">${row2.meta}</span>` : html2`<span class="e84-row__meta" title="${row2.metaText}">${row2.meta}</span>`}
 		${row2.options ?? ""} ${row2.extra ?? ""}
 	</div>`;
 }
 function groupHeader({ label, count: count2 }) {
-  return html2`<div class="sc-group-h" role="presentation">${label}<b>${count2}</b></div>`;
+  return html2`<div class="e84-group" role="presentation">${label}<b>${count2}</b></div>`;
 }
 function listPageRow({ key: key2, href, top, tags: tags3, lines: lines2, open = false }) {
-  const inner = html2`<span class="sc-recipe-n">${top} ${tags3}</span>
-		${lines2.map((line, index2) => html2`<span class="${index2 ? "sc-recipe-m" : "sc-recipe-d"}">${line}</span>`)}`;
+  const inner = html2`<span class="e84-recipe__head">${top} ${tags3}</span>
+		${lines2.map((line, index2) => html2`<span class="${index2 ? "e84-recipe__meta" : "e84-recipe__summary"}">${line}</span>`)}`;
   const label = key2.slice(key2.indexOf(":") + 1);
   return html2`<li data-key="${key2}" data-nav-row>
 		${href ? html2`<a
-						class="sc-recipe${open ? " is-open" : ""}"
+						class="e84-recipe${open ? " is-open" : ""}"
 						href="${href}"
 						data-row
 						data-href="${href}"
 						data-label="${label}"
 						>${inner}</a
-					>` : html2`<div class="sc-recipe" tabindex="-1" data-row data-label="${label}">${inner}</div>`}
+					>` : html2`<div class="e84-recipe" tabindex="-1" data-row data-label="${label}">${inner}</div>`}
 	</li>`;
 }
 function optionsBox(items) {
   if (!items.length) return "";
-  return html2`<div class="sc-c-opts" aria-label="Options" data-fit>
-		${items}<span class="sc-c-more" aria-hidden="true">${glyph("\u2192")} ${plural(items.length, "option")}</span>
+  return html2`<div class="e84-row__options" aria-label="Options" data-fit>
+		${items}<span class="e84-row__more" aria-hidden="true">${glyph("\u2192")} ${plural(items.length, "option")}</span>
 	</div>`;
 }
-
-// plugin/src/ui/components/status-mark.ts
-var statusKinds = {
-  running: "run",
-  starting: "run",
-  testing: "run",
-  recording: "run",
-  verifying: "run",
-  following: "run",
-  exploring: "run",
-  run_in_progress: "run",
-  started: "run",
-  passed: "pass",
-  ready: "pass",
-  planned: "pass",
-  tested: "pass",
-  complete: "pass",
-  completed: "pass",
-  approved: "pass",
-  ended: "pass",
-  active: "pass",
-  finalized: "pass",
-  resolved: "pass",
-  answered: "pass",
-  accepted: "pass",
-  failed: "fail",
-  rejected: "fail",
-  defect: "fail",
-  high: "fail",
-  rejected_operation: "fail",
-  invalid_request: "fail",
-  plan_rejected: "fail",
-  defects_open: "fail",
-  confirmed: "fail",
-  observed: "fail",
-  operational_error: "fail",
-  error: "fail",
-  critical: "crit",
-  blocking: "you",
-  needs_decision: "you",
-  needs_answers: "you",
-  needs_approval: "you",
-  awaits_acceptance: "you",
-  paused: "you",
-  needs_triage: "triage",
-  potential_issue: "triage",
-  suspected: "triage",
-  unresolved: "triage",
-  inconclusive: "triage",
-  open: "question",
-  non_blocking: "question",
-  pending: "question",
-  given: "question",
-  requested: "question",
-  waiting: "question",
-  needs_plan: "question",
-  ready_to_test: "question",
-  needs_revision: "question",
-  ready_to_run: "question",
-  clarify: "question",
-  accept_assumption: "question",
-  medium: "question",
-  partial: "question",
-  needs_retest: "question",
-  stopped: "stop",
-  interrupted: "stop",
-  not_run: "none",
-  blocked: "none",
-  deferred: "none",
-  uncovered: "none",
-  not_executed: "none",
-  not_required: "none",
-  retired: "none",
-  not_needed: "none",
-  low: "none",
-  skipped: "none",
-  not_in_level: "none",
-  nothing_to_run: "none",
-  not_applicable: "none",
-  not_checked: "none",
-  defer: "none"
-};
-var labels = {
-  given: "Given to the session"
-};
-function sentence(state) {
-  const text2 = words2(state);
-  return text2.charAt(0).toUpperCase() + text2.slice(1);
-}
-function markKindOf(state) {
-  return state && statusKinds[state] || "none";
-}
-function mark(kind) {
-  return `sc-mark is-${kind}`;
-}
-function statusMark({ state, label = labels[state] ?? sentence(state) }) {
-  return html2`<span class="${mark(markKindOf(state))}" data-status="${state}">${label}</span>`;
-}
-function statusWord({ state, label }) {
-  return html2`<span class="${mark(markKindOf(state))}" title="${words2(state)}">${label}</span>`;
-}
-var countOrder = ["passed", "failed", "inconclusive", "error", "blocked", "not_run"];
-function statusCounts({ counts }) {
-  const shown2 = countOrder.filter((key2) => counts[key2]);
-  if (!shown2.length) return html2`<span class="sc-muted">no outcomes yet</span>`;
-  return html2`<span class="sc-counts"
-		>${shown2.map(
-    (key2) => html2`<span class="${mark(markKindOf(key2))}" title="${counts[key2]} ${words2(key2)}"
-					>${counts[key2]}<span class="sc-sr"> ${words2(key2)}</span></span
-				>`
-  )}</span
-	>`;
-}
-var wordKinds = {
-  testing: "run",
-  running: "run",
-  given: "run",
-  custom: "run",
-  blocks: "you",
-  asks: "you",
-  paused: "you",
-  uncertain: "you",
-  approval: "approve",
-  finding: "triage",
-  passed: "pass",
-  answered: "pass",
-  finished: "pass",
-  handed_over: "pass",
-  allowed: "pass",
-  failed: "fail",
-  invalid: "fail",
-  high: "fail",
-  denied: "fail",
-  critical: "crit",
-  question: "question",
-  gap: "question",
-  medium: "question",
-  not_started: "none",
-  not_tested: "none",
-  low: "none",
-  deferred: "stop",
-  rejected: "stop",
-  closed: "stop",
-  not_running: "stop"
-};
-var plainWords = ["cost", "elapsed", "phase", "rule", "stored", "build_state", "built-in"];
-function wordMark({ state, label, title: title3, attrs }) {
-  const look2 = plainWords.includes(state) ? "sc-word" : mark(wordKinds[state] ?? "question");
-  return html2`<span class="${look2}" ${title3 === void 0 ? "" : html2`title="${title3}"`} ${attributes(attrs)}
-		>${label}</span
-	>`;
-}
-var statusStates = Object.keys(statusKinds);
-var wordStates = [...Object.keys(wordKinds), ...plainWords];
 
 // plugin/src/ui/permissions.ts
 var verbs = {
@@ -30309,15 +30346,15 @@ function hidden2(name2, value2) {
 }
 function rowOptions(context2, item, returnTo) {
   return html2`<div
-		class="sc-c-opts asks"
+		class="e84-row__options asks"
 		aria-label="Options"
 		title="${plural(optionCount(item), "option")}. Open the request to see them."
 	>
-		<form method="post" action="${recordPath(item)}" class="sc-opt-form">
+		<form method="post" action="${recordPath(item)}" class="e84-option-form">
 			${hidden2("csrf", context2.csrf)}${hidden2("return", returnTo)}${hidden2("decision", "allow")}
 			${optionButton({ n: 1, label: "Allow once" })}
 		</form>
-		<span class="sc-c-more" aria-hidden="true">${glyph("\u2192")} more</span>
+		<span class="e84-row__more" aria-hidden="true">${glyph("\u2192")} more</span>
 	</div>`;
 }
 function askBadge() {
@@ -30330,7 +30367,7 @@ function optionOf(context2, item, from, choice2, n) {
   if (choice2.reveal)
     return optionButton({ n, label: choice2.label, attrs: { type: "button", "data-reveal": choice2.reveal } });
   const ask = choice2.ask ? { "data-ask-title": choice2.ask.title, "data-ask-text": choice2.ask.text, "data-ask-yes": choice2.ask.yes } : {};
-  return html2`<form method="post" action="${recordPath(item)}" class="sc-opt-form">
+  return html2`<form method="post" action="${recordPath(item)}" class="e84-option-form">
 		${hidden2("csrf", context2.csrf)}${from ? hidden2("from", from) : ""}${hidden2("decision", choice2.decision)}
 		${optionButton({ n, label: choice2.label, attrs: ask })}
 	</form>`;
@@ -30351,20 +30388,20 @@ function edits(input) {
 function asked(item) {
   const input = item.input && typeof item.input === "object" ? item.input : {};
   const path = ["file_path", "notebook_path", "path"].map((key2) => input[key2]).find((value2) => typeof value2 === "string");
-  const block2 = (label, text2) => html2`<p class="sc-label">${label}</p>
-			<pre class="sc-code" tabindex="0">${text2}</pre>`;
+  const block2 = (label, text2) => html2`<p class="e84-field__label">${label}</p>
+			<pre class="e84-code__pre" tabindex="0">${text2}</pre>`;
   if (typeof input.command === "string") return block2("Command", input.command);
   if (typeof path === "string") {
     const body = item.tool === "Write" && typeof input.content === "string" ? block2("Content", cut2(input.content)) : item.tool === "Edit" || item.tool === "MultiEdit" || item.tool === "NotebookEdit" ? block2("Change", cut2(edits(input))) : "";
-    return html2`<p class="sc-label">File</p>
-			<pre class="sc-code" tabindex="0">${path}</pre>
+    return html2`<p class="e84-field__label">File</p>
+			<pre class="e84-code__pre" tabindex="0">${path}</pre>
 			${body}`;
   }
   return block2("Input", JSON.stringify(item.input, null, 2));
 }
 function rulesLines(rules, scope = "test") {
   return rules.map(
-    (rule) => html2`<p class="sc-help" data-key="rule:${rule.requestId}">
+    (rule) => html2`<p class="e84-field__help" data-key="rule:${rule.requestId}">
 				Allowed for this ${scope}:
 				${rule.kind === "allow-tool" ? `every ${rule.rule} call` : html2`<code>${rule.rule}</code>`}, set by
 				${rule.setBy} ${ago(rule.at)}.
@@ -30427,12 +30464,12 @@ function permissionHistory(store, explorationId, params, from) {
     count: all2.length,
     open: params.has("requests") || all2.some((item) => !item.decision),
     listRegion: true,
-    body: html2`<div class="sc-list" role="listbox" aria-label="Permission requests of ${explorationId}" data-list>
+    body: html2`<div class="e84-list" role="listbox" aria-label="Permission requests of ${explorationId}" data-list>
 				${rows3}
 			</div>
-			${last > 1 ? html2`<nav class="sc-pager" aria-label="Pages of permission requests">
+			${last > 1 ? html2`<nav class="e84-pager" aria-label="Pages of permission requests">
 							${page2 > 1 ? link2(page2 - 1, "\u2039 Newer", "prev") : ""}
-							<span class="sc-pager-at">Page ${page2} of ${last}</span>
+							<span class="e84-pager__at">Page ${page2} of ${last}</span>
 							${page2 < last ? link2(page2 + 1, "Older \u203A", "next") : ""}
 						</nav>` : ""}`
   });
@@ -30539,11 +30576,11 @@ function streamPi(program, args, prompt2, cwd, env, extension, sessionId, onLine
     }
   });
   const finished2 = new Promise((resolve13) => {
-    child.on("close", (status, signal) => {
+    child.on("close", (status2, signal) => {
       clearTimeout(timeout);
       for (const timer of timers) clearTimeout(timer);
       resolve13({
-        status,
+        status: status2,
         signal,
         stderr,
         ...usage2.finish(!settled || Boolean(error)),
@@ -31013,7 +31050,7 @@ function contextLine(context2) {
   if (!context2.planId && !context2.record) return "";
   const plan = context2.planRevision ? `${context2.planId}@${context2.planRevision}` : context2.planId;
   const record = context2.record;
-  return html2`<p class="sc-help" data-key="context">
+  return html2`<p class="e84-field__help" data-key="context">
 		Started from
 		${plan ? html2`<a href="/plans/${plan}">plan ${plan}</a>` : ""}${plan && record ? ", " : ""}${record ? `${record.kind === "request" ? "chat turn" : record.kind} ${record.id}` : ""}.
 	</p>`;
@@ -31037,7 +31074,7 @@ function followOption(n) {
 }
 function formOption(context2, action2, n, label, hints, fields, ask) {
   const confirm = ask ? { "data-ask-title": ask.title, "data-ask-text": ask.text, "data-ask-yes": ask.yes } : {};
-  return html2`<form method="post" action="${action2}" class="sc-opt-form">
+  return html2`<form method="post" action="${action2}" class="e84-option-form">
 		${hidden3("csrf", context2.csrf)}${fields.map(([name2, value2]) => hidden3(name2, value2))}
 		${button({
     label,
@@ -31074,18 +31111,19 @@ function requestModelLabel(request3) {
 
 // plugin/src/ui/components/board.ts
 var cellLook = {
-  failed: ["\xD7", "k-fail", "failed"],
-  question: ["?", "k-q", "needs you"],
-  passed: ["", "k-pass", "passed"],
-  not_checked: ["", "k-none", "not run"],
-  running: ["", "k-run", "running"]
+  failed: ["", "e84-cell--fail", "failed"],
+  question: ["", "e84-cell--you", "needs you"],
+  passed: ["", "e84-cell--pass", "passed"],
+  not_checked: ["", "e84-cell--none", "not run"],
+  running: ["", "e84-cell--run", "running"]
 };
 function boardCell({ state, label, build, buildLabel: buildLabel2, decorative = false }) {
   const [symbol, look2, name2] = cellLook[state];
-  if (decorative) return html2`<span class="sc-cell ${look2}" aria-hidden="true">${symbol}</span>`;
-  if (label === void 0) return html2`<span class="sc-cell ${look2}" role="img" aria-label="${name2}">${symbol}</span>`;
+  if (decorative) return html2`<span class="e84-cell ${look2}" aria-hidden="true">${symbol}</span>`;
+  if (label === void 0)
+    return html2`<span class="e84-cell ${look2}" role="img" aria-label="${name2}">${symbol}</span>`;
   return html2`<span
-		class="sc-cell ${look2}"
+		class="e84-cell ${look2}"
 		role="img"
 		aria-label="${label}"
 		title="${label}"
@@ -31104,24 +31142,26 @@ var resultCells = {
 };
 function resultCell({ result }) {
   const [symbol, look2] = cellLook[resultCells[markKindOf(result)] ?? "not_checked"];
-  return html2`<span class="sc-cell ${look2}" role="img" aria-label="${result ? words2(result) : "no result yet"}"
+  return html2`<span class="e84-cell ${look2}" role="img" aria-label="${result ? words2(result) : "no result yet"}"
 		>${symbol}</span
 	>`;
 }
 function board({ builds, label, columns }) {
   if (!builds.length) return html2`<span></span>`;
-  return html2`<div class="sc-plan-board" role="img" aria-label="${label}">
-		<div class="sc-plan-cols" aria-hidden="true">
-			<span></span>${columns.map((column2) => html2`<span title="${column2.title}">${column2.label}</span>`)}
+  return html2`<div class="e84-board" role="img" aria-label="${label}">
+		<div class="e84-board__row e84-board__cols" aria-hidden="true">
+			<span class="e84-board__label"></span
+			>${columns.map((column2) => html2`<span class="e84-board__col" title="${column2.title}">${column2.label}</span>`)}
 		</div>
 		${builds.map(
-    (build) => html2`<div title="${build.build}">
-					<span>${build.label}</span>${build.cells.map((state) => boardCell({ state }))}
+    (build) => html2`<div class="e84-board__row" title="${build.build}">
+					<span class="e84-board__label">${build.label}</span
+					>${build.cells.map((state) => boardCell({ state }))}
 				</div>`
   )}
 	</div>`;
 }
-var boardKey = html2`<ul class="sc-legend" aria-label="Board key">
+var boardKey = html2`<ul class="e84-legend" aria-label="Board key">
 	<li>${boardCell({ state: "passed", decorative: true })}passed</li>
 	<li>${boardCell({ state: "failed", decorative: true })}failed</li>
 	<li>${boardCell({ state: "running", decorative: true })}running</li>
@@ -31133,7 +31173,7 @@ var boardKey = html2`<ul class="sc-legend" aria-label="Board key">
 function railRow(row2) {
   return html2`<a
 		${row2.hidden ? html2`hidden` : ""}
-		class="sc-rail-row${row2.kind ? ` is-${row2.kind}` : ""}"
+		class="e84-rail__item${row2.kind ? ` e84-rail__item--${row2.kind}` : ""}"
 		role="treeitem"
 		aria-level="${row2.level ?? 1}"
 		aria-selected="${row2.current ? "true" : "false"}"
@@ -31144,8 +31184,8 @@ function railRow(row2) {
 		data-nav
 		data-target="${row2.target}"
 		data-label="${row2.text}"
-		><span class="sc-rail-id">${row2.id}</span
-		><span class="sc-rail-text" title="${row2.text}">${row2.text}</span>${row2.end}</a
+		><span class="e84-rail__id">${row2.id}</span
+		><span class="e84-rail__text" title="${row2.text}">${row2.text}</span>${row2.end}</a
 	>`;
 }
 function railCount({
@@ -31153,18 +31193,18 @@ function railCount({
   waitsOnYou = false,
   title: title3
 }) {
-  return title3 === void 0 ? html2`<b class="sc-rail-count${waitsOnYou ? " is-hot" : ""}">${value2}</b>` : html2`<b class="sc-rail-count${waitsOnYou ? " is-hot" : ""}" title="${title3}">${value2}</b>`;
+  return title3 === void 0 ? html2`<b class="e84-rail__count${waitsOnYou ? " e84-rail__count--hot" : ""}">${value2}</b>` : html2`<b class="e84-rail__count${waitsOnYou ? " e84-rail__count--hot" : ""}" title="${title3}">${value2}</b>`;
 }
 function railCells({ cells: cells2 }) {
-  return html2`<span class="sc-rail-cells">${cells2.map(boardCell)}</span>`;
+  return html2`<span class="e84-rail__cells">${cells2.map(boardCell)}</span>`;
 }
 function railBuilds({ builds }) {
-  return html2`<div class="sc-rail-board-h" aria-hidden="true">
+  return html2`<div class="e84-rail__builds" aria-hidden="true">
 		<span>Rule</span
-		><span class="sc-rail-cells"
+		><span class="e84-rail__cells"
 			>${builds.map(
-    (item, index2) => html2`<span class="sc-board-col" title="${item.build}"
-						>${key({ name: index2 + 1 })}<span class="sc-board-label">${item.label}</span></span
+    (item, index2) => html2`<span class="e84-rail__build" title="${item.build}"
+						>${key({ name: index2 + 1 })}<span class="e84-rail__build-label">${item.label}</span></span
 					>`
   )}</span
 		>
@@ -31172,24 +31212,26 @@ function railBuilds({ builds }) {
 }
 function navRail({ planId, buildCount, pinned: pinned2, board: board2, builds, links }) {
   return html2`<nav
-		class="sc-rail"
+		class="e84-frame e84-frame--single e84-rail"
 		aria-label="Plan ${planId}"
 		data-navigator
 		data-builds="${buildCount}"
 		data-region="navigator"
 	>
-		<h2 class="sc-sr">Plan ${planId}</h2>
-		<div class="sc-rail-tree" role="tree" aria-label="Views of ${planId}">
-			<div class="sc-rail-nav" role="none">${pinned2}</div>
-			<div class="sc-rail-sec" role="none">
-				<p class="sc-rail-h" aria-hidden="true">Board</p>
+		<h2 class="e84-frame__title"><span class="e84-sr">Plan </span>${planId}</h2>
+		<div class="e84-rail__tree" role="tree" aria-label="Views of ${planId}">
+			<p class="e84-rail__section" aria-hidden="true">Views</p>
+			<div class="e84-rail__nav e84-rail__nav--tree" role="none">${pinned2}</div>
+			<div class="e84-rail__sec" role="none">
+				<p class="e84-rail__section" aria-hidden="true">Rules</p>
 				${board2}
 			</div>
-			${buildCount ? html2`<div class="sc-rail-sec" role="none">
-							<p class="sc-rail-h" aria-hidden="true">Builds</p>
+			${buildCount ? html2`<div class="e84-rail__sec" role="none">
+							<p class="e84-rail__section" aria-hidden="true">Builds</p>
 							${builds}
 						</div>` : ""}
-			<div class="sc-rail-nav" role="none">${links}</div>
+			<p class="e84-rail__section" aria-hidden="true">Plan</p>
+			<div class="e84-rail__nav" role="none">${links}</div>
 		</div>
 	</nav>`;
 }
@@ -31427,7 +31469,7 @@ function action(item) {
 }
 function optionForm(context2, item, n, label, fields, name2 = label, ask) {
   const attrs = ask ? { "data-ask-title": ask.title, "data-ask-text": ask.text, "data-ask-yes": "Record" } : {};
-  return html2`<form method="post" action="${action(item)}" class="sc-opt-form">
+  return html2`<form method="post" action="${action(item)}" class="e84-option-form">
 		${hiddenFields(context2, item, fields)}${optionButton({ n, label, name: name2, attrs })}
 	</form>`;
 }
@@ -31448,7 +31490,7 @@ function optionsOf(context2, review, item) {
     ];
   if (item.kind === "defect")
     return [
-      item.claim?.handoff ? html2`<form method="post" action="/plans/${review.planId}/handoff" class="sc-opt-form">
+      item.claim?.handoff ? html2`<form method="post" action="/plans/${review.planId}/handoff" class="e84-option-form">
 						${hiddenFields(context2, item, [
         ["claim", item.id],
         ["undo", "1"]
@@ -31491,14 +31533,14 @@ function optionsOf(context2, review, item) {
   return [];
 }
 function extraOf(context2, review, item) {
-  const form = (field2, label, name2, fields, url = action(item)) => html2`<div class="sc-c-extra" data-extra="${field2}" hidden>
-			<form method="post" action="${url}" class="sc-form" data-field-form>
+  const form = (field2, label, name2, fields, url = action(item)) => html2`<div class="e84-row__extra" data-extra="${field2}" hidden>
+			<form method="post" action="${url}" class="e84-form" data-field-form>
 				${hiddenFields(context2, item, fields)} ${item.kind === "gap" ? html2`<div data-stale-slot></div>` : ""}
 				<label for="${field2}-${item.key}">${label}</label>
 				<textarea id="${field2}-${item.key}" name="${name2}" rows="2" required></textarea>
-				<div class="sc-row-btns">
+				<div class="e84-actions">
 					${button({ label: "Send", emphasis: "primary" })}
-					<span class="sc-note">Enter sends. Shift+Enter starts a new line. Esc keeps the draft.</span>
+					<span class="e84-note">Enter sends. Shift+Enter starts a new line. Esc keeps the draft.</span>
 				</div>
 			</form>
 		</div>`;
@@ -31571,11 +31613,11 @@ var cellNames = {
   passed: "ok",
   not_checked: "not tested"
 };
-function cellOf(review, status, build) {
-  const testing = review.running?.build === build && status === "not_checked";
+function cellOf(review, status2, build) {
+  const testing = review.running?.build === build && status2 === "not_checked";
   return {
-    state: testing ? "running" : status,
-    label: `${buildLabel(review, build)} ${testing ? "under test now" : cellNames[status]}`,
+    state: testing ? "running" : status2,
+    label: `${buildLabel(review, build)} ${testing ? "under test now" : cellNames[status2]}`,
     build,
     buildLabel: buildLabel(review, build)
   };
@@ -31587,7 +31629,7 @@ function marks(review, cells2) {
   const builds = review.map.builds;
   const from = Math.max(0, builds.length - shownBuilds);
   return railCells({
-    cells: cells2.slice(from).map((status, index2) => cellOf(review, status, builds[from + index2].build))
+    cells: cells2.slice(from).map((status2, index2) => cellOf(review, status2, builds[from + index2].build))
   });
 }
 var boardMaxColumns = 9;
@@ -31808,10 +31850,10 @@ function viewsOf(review) {
 
 // plugin/src/ui/components/radio-group.ts
 function radioGroup({ label, name: name2, choices: choices2, attrs }) {
-  return html2`<fieldset class="sc-radios" role="radiogroup" aria-label="${label}" ${attributes(attrs)}>
+  return html2`<fieldset class="e84-radios" role="radiogroup" aria-label="${label}" ${attributes(attrs)}>
 		<legend>${label}</legend>
 		${choices2.map(
-    (choice2, index2) => html2`<label class="sc-radio" title="${choice2.title}"
+    (choice2, index2) => html2`<label class="e84-radio" title="${choice2.title}"
 					><input
 						type="radio"
 						name="${name2}"
@@ -31819,7 +31861,7 @@ function radioGroup({ label, name: name2, choices: choices2, attrs }) {
 						data-stop
 						data-key-n="${index2 + 1}"
 						${choice2.checked ? html2`checked` : ""}
-					/>${key({ name: index2 + 1 })}${choice2.truncate ? html2`<span class="sc-ell">${choice2.value}</span>` : html2`<span>${choice2.value}</span>`}</label
+					/><span class="e84-radio__dot" aria-hidden="true"></span>${key({ name: index2 + 1 })}${choice2.truncate ? html2`<span class="e84-radio__label e84-ell">${choice2.value}</span>` : html2`<span class="e84-radio__label">${choice2.value}</span>`}</label
 				>`
   )}
 	</fieldset>`;
@@ -31833,13 +31875,13 @@ var levelNotes = {
 };
 function shell(id2, title3, gone, action2, context2, body) {
   return html2`<dialog
-		class="sc-confirm is-act"
+		class="e84-dialog e84-dialog--act"
 		data-act-dialog="${id2}"
 		data-gone="${gone}"
 		aria-labelledby="act-${id2}-title"
 	>
 		<h2 id="act-${id2}-title" data-act-title>${title3}</h2>
-		<form method="post" action="${action2}" class="sc-form" data-act-form>
+		<form method="post" action="${action2}" class="e84-form" data-act-form>
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
 			<div data-act-error aria-live="polite"></div>
 			${body}
@@ -31887,17 +31929,17 @@ function testerToolHelp(harness) {
   return harness === "pi" ? "List tool names, for example read bash. Pi enables the listed tools for the tester." : "List tool rules, for example Read Bash. With the rule, a tester does not ask. Without it, each call asks you here.";
 }
 function testerModels(context2) {
-  return html2`<details class="sc-fold" data-tester-models data-harness="${context2.harness}">
+  return html2`<details class="e84-fold" data-tester-models data-harness="${context2.harness}">
 		<summary data-stop>Models by tester</summary>
-		<p class="sc-help">Choose a model for a tester, or use the workspace tester model.</p>
-		<p class="sc-help" role="status" data-tester-count-status></p>
-		<p class="sc-help" role="status" data-tester-model-status>Open to load models.</p>
+		<p class="e84-field__help">Choose a model for a tester, or use the workspace tester model.</p>
+		<p class="e84-field__help" role="status" data-tester-count-status></p>
+		<p class="e84-field__help" role="status" data-tester-model-status>Open to load models.</p>
 		${formButton({ label: "Refresh models", attrs: { type: "button", "data-stop": true, "data-tester-model-refresh": true } })}
 		<label for="tester-model-filter">Filter models</label>
 		<input id="tester-model-filter" type="search" autocomplete="off" data-stop data-tester-model-filter />
 		${Array.from(
     { length: 10 },
-    (_, index2) => html2`<div class="sc-field" data-tester-model-row="${index2 + 1}" hidden>
+    (_, index2) => html2`<div class="e84-field" data-tester-model-row="${index2 + 1}" hidden>
 					<label for="tester-model-a${index2 + 1}">Tester a${index2 + 1}</label>
 					<select
 						id="tester-model-a${index2 + 1}"
@@ -31932,7 +31974,7 @@ function testDialog(context2, planId, values, fallbackBuild = "", instances = []
     planId ? `/plans/${planId}/test` : "/activity",
     context2,
     html2`<input type="hidden" name="harness" value="${context2.harness}" />
-			<p class="sc-note">Start a test of the plan on this computer. The testers run in the background.</p>
+			<p class="e84-note">Start a test of the plan on this computer. The testers run in the background.</p>
 			${dialogField("act-test-build", "Build", "build", shown2.build, "Write the build name.")}
 			${instances.map((choice2) => instanceField(choice2, choice2.planId === planId))}
 			${radioGroup({
@@ -31954,15 +31996,15 @@ function testDialog(context2, planId, values, fallbackBuild = "", instances = []
 				aria-describedby="act-test-rules-help"
 				data-stop
 			/>
-			<p class="sc-help" id="act-test-rules-help">${testerToolHelp(context2.harness)}</p>
-			<details class="sc-fold" data-more>
+			<p class="e84-field__help" id="act-test-rules-help">${testerToolHelp(context2.harness)}</p>
+			<details class="e84-fold" data-more>
 				<summary data-stop>More</summary>
 				${dialogField("act-test-since", "Since (git ref)", "since", shown2.since)}
 				${dialogField("act-test-until", "Until (git ref)", "until", shown2.until)}
 				${dialogField("act-test-repo", "Repository folder", "repo", shown2.repo)}
 			</details>
 			${testerModels(context2)}
-			<div class="sc-confirm-foot">
+			<div class="e84-dialog__actions">
 				${button({ label: "Start the test", keyName: "Enter", emphasis: "primary", attrs: { "data-stop": true } })}
 				${button({ label: "Cancel", keyName: "Esc", attrs: { type: "button", "data-act-cancel": true, "data-stop": true } })}
 			</div>`
@@ -32000,7 +32042,7 @@ function ruleDialog(kind, context2, planId, areas) {
 			<input id="act-${id2}-new" name="newArea" autocomplete="off" data-stop />
 			${kind === "add" ? html2`<label for="act-${id2}-source">Source (optional)</label>
 							<input id="act-${id2}-source" name="source" maxlength="200" autocomplete="off" data-stop />` : ""}
-			<div class="sc-confirm-foot">
+			<div class="e84-dialog__actions">
 				${button({ label: "Save the rule", keyName: "Enter", emphasis: "primary", attrs: { "data-stop": true } })}
 				${button({ label: "Cancel", keyName: "Esc", attrs: { type: "button", "data-act-cancel": true, "data-stop": true } })}
 			</div>`
@@ -32008,17 +32050,19 @@ function ruleDialog(kind, context2, planId, areas) {
 }
 function copyDialog() {
   return html2`<dialog
-		class="sc-confirm is-act"
+		class="e84-dialog e84-dialog--act"
 		data-act-dialog="copy"
 		data-gone="The text is not copied."
 		aria-labelledby="act-copy-title"
 	>
 		<h2 id="act-copy-title" data-copy-title>Copy the text</h2>
-		<div class="sc-form">
-			<p class="sc-note">Checkmate cannot use the clipboard here: copy the selected text with Ctrl+C or Cmd+C.</p>
+		<div class="e84-form">
+			<p class="e84-note">
+				Checkmate cannot use the clipboard here: copy the selected text with Ctrl+C or Cmd+C.
+			</p>
 			<label for="act-copy-text">Text for the developer</label>
-			<textarea id="act-copy-text" class="sc-textarea" rows="12" readonly data-stop data-copy-text></textarea>
-			<div class="sc-confirm-foot">
+			<textarea id="act-copy-text" class="e84-input" rows="12" readonly data-stop data-copy-text></textarea>
+			<div class="e84-dialog__actions">
 				${button({ label: "Close", keyName: "Esc", emphasis: "primary", attrs: { type: "button", "data-act-cancel": true, "data-stop": true } })}
 			</div>
 		</div>
@@ -32033,14 +32077,14 @@ function followDialog(context2, planId, subject, count2) {
     `/plans/${planId}/follow`,
     context2,
     html2`<input type="hidden" name="exploration" value="${subject.explorationId}" />
-			<p class="sc-note">
+			<p class="e84-note">
 				${planId}, build ${subject.build}: the testers read ${answers} of the product owner and test again.
 			</p>
-			${subject.session ? html2`<p class="sc-note" data-key="follow-session">
+			${subject.session ? html2`<p class="e84-note" data-key="follow-session">
 							${subject.explorationId} runs in the session that started it. Checkmate starts no process.
 							The follow-up waits until that session continues the test. You can stop it on its page.
 						</p>` : ""}
-			<div class="sc-confirm-foot">
+			<div class="e84-dialog__actions">
 				${button({ label: `Test the ${answers}`, keyName: "1", emphasis: "primary", attrs: { "data-stop": true, "data-key-n": "1" } })}
 				${button({ label: "Cancel", keyName: "2", attrs: { type: "button", "data-act-cancel": true, "data-stop": true, "data-key-n": "2" } })}
 			</div>`
@@ -32055,13 +32099,13 @@ function storeDialog(context2, planId, count2, approval) {
     context2,
     html2`<input type="hidden" name="view" value="all" />
 			<input type="hidden" name="count" value="${count2}" />
-			<p class="sc-note">
+			<p class="e84-note">
 				Checkmate stores each defect as a test of this plan and attaches it to the rule that the defect cites.
 				The rules, areas and marks of the plan stay the same. A defect with no rule gets a new rule HRn. Later
 				tests of this plan may run the stored
 				tests.${approval ? " The stored tests wait for the approval of the plan." : ""}
 			</p>
-			<div class="sc-confirm-foot">
+			<div class="e84-dialog__actions">
 				${button({ label: `Store ${plural(count2, "test")}`, keyName: "1", emphasis: "primary", attrs: { "data-stop": true, "data-key-n": "1" } })}
 				${button({ label: "Cancel", keyName: "2", attrs: { type: "button", "data-act-cancel": true, "data-stop": true, "data-key-n": "2" } })}
 			</div>`
@@ -32074,13 +32118,13 @@ function stopDialog(context2, subject) {
     `${subject.explorationId} has ended. Nothing was stopped.`,
     `/explorations/${subject.explorationId}/stop`,
     context2,
-    html2`<p class="sc-note">
+    html2`<p class="e84-note">
 				Stop the test of ${subject.planId}, build ${subject.build}?
 				${subject.session ? "The testers run in the session that started the test. Checkmate cannot end them. It records the stop and gives that session no more work. End the testers in the session." : "The testers end now."}
 				The record and the work folder stay.
 			</p>
 			${dialogField(`act-stop-${subject.explorationId}-reason`, "Reason (optional)", "reason", "")}
-			<div class="sc-confirm-foot">
+			<div class="e84-dialog__actions">
 				${button({ label: "Keep testing", keyName: "1", attrs: { type: "button", "data-act-cancel": true, "data-stop": true, "data-key-n": "1" } })}
 				${button({ label: "Stop the test", keyName: "2", emphasis: "primary", attrs: { "data-stop": true, "data-key-n": "2" } })}
 			</div>`
@@ -32093,11 +32137,11 @@ function stopTesterDialog(context2, subject, explorer) {
     `Tester ${explorer} has finished. Nothing was stopped.`,
     `/explorations/${subject.explorationId}/explorers/${explorer}/stop`,
     context2,
-    html2`<p class="sc-note">
+    html2`<p class="e84-note">
 				Stop tester ${explorer} of ${subject.planId}, build ${subject.build}? The other testers go on.
 			</p>
 			${dialogField(`act-stop-${subject.explorationId}-${explorer}-reason`, "Reason (optional)", "reason", "")}
-			<div class="sc-confirm-foot">
+			<div class="e84-dialog__actions">
 				${button({ label: "Keep testing", keyName: "1", attrs: { type: "button", "data-act-cancel": true, "data-stop": true, "data-key-n": "1" } })}
 				${button({ label: `Stop tester ${explorer}`, keyName: "2", emphasis: "primary", attrs: { "data-stop": true, "data-key-n": "2" } })}
 			</div>`
@@ -32179,7 +32223,7 @@ function tableRow({ cells: cells2, attrs }) {
 }
 function dataTable({ columns, rows: rows3, scroll = false, attrs }) {
   const { class: extra, ...rest } = attrs ?? {};
-  const table2 = html2`<table class="sc-table${extra ? ` ${extra}` : ""}" ${attributes(rest)}>
+  const table2 = html2`<table class="e84-table${extra ? ` ${extra}` : ""}" ${attributes(rest)}>
 		<thead>
 			<tr>
 				${columns.map(column)}
@@ -32189,15 +32233,18 @@ function dataTable({ columns, rows: rows3, scroll = false, attrs }) {
 			${rows3}
 		</tbody>
 	</table>`;
-  return scroll ? html2`<div class="sc-table-wrap">${table2}</div>` : table2;
+  return scroll ? html2`<div class="e84-tablewrap">${table2}</div>` : table2;
 }
 
 // plugin/src/ui/components/metric.ts
 function metrics({ items }) {
-  return html2`<div class="sc-metrics">
+  return html2`<div class="e84-metrics">
 		${items.map(
-    ({ value: value2, name: name2, waitsOnYou }) => html2`<div class="sc-metric${waitsOnYou ? " is-hot" : value2 ? "" : " is-zero"}">
-					<span class="sc-metric-n">${value2}</span><span class="sc-metric-l">${name2}</span>
+    ({ value: value2, name: name2, waitsOnYou }) => html2`<div
+					class="e84-metric e84-metric--inline${waitsOnYou ? " e84-metric--hot" : value2 ? "" : " e84-metric--zero"}"
+				>
+					<span class="e84-metric__n">${String(value2).padStart(2, "0")}</span
+					><span class="e84-metric__label">${name2}</span>
 				</div>`
   )}
 	</div>`;
@@ -32207,7 +32254,7 @@ function metrics({ items }) {
 function loopState(loop2) {
   const role = loop2.waitsOn === "qa" ? "QA" : loop2.waitsOn;
   return html2`<span class="loop"
-		>${statusMark({ state: loop2.state })}${loop2.waitsOn === "none" ? "" : html2` <span class="sc-muted sc-note">waits on ${role}</span>`}</span
+		>${statusMark({ state: loop2.state })}${loop2.waitsOn === "none" ? "" : html2` <span class="e84-muted e84-note">waits on ${role}</span>`}</span
 	>`;
 }
 var pageSizes2 = [25, 50, 100];
@@ -32268,8 +32315,8 @@ function filterChoices(filter, selected) {
   return [...filter.choices, [selected, selected]];
 }
 function filterBar(spec2, state) {
-  return html2`<form class="sc-filters" method="get" action="${spec2.path}" role="search" data-list-form>
-		<label class="sc-sr" for="q">Search ${spec2.noun}s</label>
+  return html2`<form class="e84-filters" method="get" action="${spec2.path}" role="search" data-list-form>
+		<label class="e84-sr" for="q">Search ${spec2.noun}s</label>
 		<input
 			id="q"
 			type="search"
@@ -32280,19 +32327,19 @@ function filterBar(spec2, state) {
 			data-search
 		/>
 		${spec2.filters.map(
-    (filter) => html2`<label class="sc-sr" for="filter-${filter.name}">${filter.label}</label>
+    (filter) => html2`<label class="e84-sr" for="filter-${filter.name}">${filter.label}</label>
 					<select id="filter-${filter.name}" name="${filter.name}" data-default="">
 						${options(filterChoices(filter, state.filters[filter.name] ?? ""), state.filters[filter.name] ?? "")}
 					</select>`
   )}
-		<label class="sc-sr" for="sort">Sort by</label>
+		<label class="e84-sr" for="sort">Sort by</label>
 		<select id="sort" name="sort" data-default="${spec2.sort}">
 			${options(
     spec2.columns.filter((column2) => column2.sort).map((column2) => [column2.sort, `Sort: ${column2.label}`]),
     state.sort
   )}
 		</select>
-		<label class="sc-sr" for="dir">Order</label>
+		<label class="e84-sr" for="dir">Order</label>
 		<select id="dir" name="dir" data-default="${spec2.direction}">
 			${options(
     [
@@ -32302,7 +32349,7 @@ function filterBar(spec2, state) {
     state.direction
   )}
 		</select>
-		<label class="sc-sr" for="size">Rows per page</label>
+		<label class="e84-sr" for="size">Rows per page</label>
 		<select id="size" name="size" data-default="25">
 			${options(
     pageSizes2.map((size2) => [String(size2), `${size2} rows`]),
@@ -32330,9 +32377,9 @@ function pager(spec2, state, total) {
     inline: true,
     attrs: { rel, "data-list-link": true }
   });
-  return html2`<nav class="sc-pager" aria-label="Pages">
+  return html2`<nav class="e84-pager" aria-label="Pages">
 		${link2(1, "\xAB First", "first")} ${link2(state.page - 1, "\u2039 Previous", "prev")}
-		<span class="sc-pager-at">Page ${state.page} of ${last}</span>
+		<span class="e84-pager__at">Page ${state.page} of ${last}</span>
 		${link2(state.page + 1, "Next \u203A", "next")} ${link2(last, "Last \xBB", "last")}
 	</nav>`;
 }
@@ -32341,7 +32388,7 @@ function listRegion(spec2, state, total, rows3) {
   const last = Math.min(total, state.page * state.size);
   const count2 = total ? `Showing ${first}\u2013${last} of ${plural(total, spec2.noun)}` : "";
   return html2`<div data-region="${spec2.region}" data-list-region>
-		<p class="sc-count" data-list-count role="status">${count2}</p>
+		<p class="e84-count" data-list-count role="status">${count2}</p>
 		${total ? html2`${rows3} ${pager(spec2, state, total)}` : state.q || Object.keys(state.filters).length ? emptyNotice({
     what: `No ${spec2.noun} matches these filters.`,
     next: html2`<a href="${spec2.path}" data-list-clear>Clear the filters</a>`
@@ -32405,13 +32452,13 @@ function runsSpec(store) {
 }
 function subjectLink(subject) {
   const [kind, id2] = subject.split(/:(.*)/);
-  if (kind === "plan") return html2`<a class="sc-mono" href="/plans/${id2}">${subject}</a>`;
-  if (kind === "run") return html2`<a class="sc-mono" href="/runs/${id2}">${subject}</a>`;
-  if (kind === "target") return html2`<a class="sc-mono" href="/settings/targets/${id2}">${subject}</a>`;
-  if (kind === "chat") return html2`<a class="sc-mono" href="/chats/${id2}">${subject}</a>`;
-  if (kind === "chats") return html2`<a class="sc-mono" href="/chats">Chats</a>`;
-  if (kind === "inbox") return html2`<a class="sc-mono" href="/">${subject}</a>`;
-  return html2`<span class="sc-mono">${subject}</span>`;
+  if (kind === "plan") return html2`<a href="/plans/${id2}">${subject}</a>`;
+  if (kind === "run") return html2`<a href="/runs/${id2}">${subject}</a>`;
+  if (kind === "target") return html2`<a href="/settings/targets/${id2}">${subject}</a>`;
+  if (kind === "chat") return html2`<a href="/chats/${id2}">${subject}</a>`;
+  if (kind === "chats") return html2`<a href="/chats">Chats</a>`;
+  if (kind === "inbox") return html2`<a href="/">${subject}</a>`;
+  return html2`<span>${subject}</span>`;
 }
 function logSpec(store) {
   const recent = operationLog(store, { limit: 1e3, display: true });
@@ -32568,14 +32615,14 @@ function chatRow(turn3, n, now, shape) {
   ];
   const metaText2 = [turn3.asker, turn3.askedAt, spent, turn3.costUsd === null ? null : money(turn3.costUsd)].filter(Boolean).join(" \xB7 ");
   const title3 = `Chat message \xB7 ${turn3.text.trim().split("\n")[0]}`;
-  const mark2 = statusMark({ state: turn3.state, label: turn3.state === "answered" ? "Completed" : void 0 });
+  const mark = statusMark({ state: turn3.state, label: turn3.state === "answered" ? "Completed" : void 0 });
   if (shape === "table")
     return tableEntry({
       id: `chat-row-${n}`,
       key: `request:${turn3.id}`,
       href: `/chats/${turn3.conversation}`,
       label: turn3.id,
-      mark: mark2,
+      mark,
       shownId: turn3.id,
       title: title3,
       meta: join20(meta2, " \xB7 "),
@@ -32587,7 +32634,7 @@ function chatRow(turn3, n, now, shape) {
     key: `request:${turn3.id}`,
     href: `/chats/${turn3.conversation}`,
     label: turn3.id,
-    tag: mark2,
+    tag: mark,
     shownId: turn3.id,
     idTitle: turn3.id,
     title: title3,
@@ -32644,16 +32691,16 @@ function activityPage(store, context2, params, defaults) {
         ]
       })
     })}
-			<div class="sc-stack is-loose" data-region="activity" data-list-region>
-				${running3.length ? html2`<section class="sc-sec" aria-labelledby="running-h">
-								<h2 class="sc-sec-h" id="running-h">Running now<b>${running3.length}</b></h2>
-								<div class="sc-list activity" role="list" aria-label="Running now" data-list>
+			<div class="e84-stack e84-stack--loose" data-region="activity" data-list-region>
+				${running3.length ? html2`<section class="e84-sec" aria-labelledby="running-h">
+								<h2 class="e84-section" id="running-h">Running now<b>${running3.length}</b></h2>
+								<div class="e84-list activity" role="list" aria-label="Running now" data-list>
 									${running3.map((entry2) => entry2.render(n++, now, "row"))}
 								</div>
 							</section>` : ""}
-				<section class="sc-sec" aria-labelledby="earlier-h">
-					<h2 class="sc-sec-h" id="earlier-h">Earlier<b>${earlier.length}</b></h2>
-					<p class="sc-note" data-list-count role="status">
+				<section class="e84-sec" aria-labelledby="earlier-h">
+					<h2 class="e84-section" id="earlier-h">Earlier<b>${earlier.length}</b></h2>
+					<p class="e84-note" data-list-count role="status">
 						${total ? `Showing ${first}\u2013${last} of ${plural(total, "entry", "entries")}.` : ""}
 					</p>
 					${earlier.length ? dataTable({
@@ -32673,33 +32720,35 @@ function activityPage(store, context2, params, defaults) {
 function closeButton({ href }) {
   return button({ label: "Close", href, keyName: "Esc", quiet: true, attrs: { "data-close": true } });
 }
-function drawer({ back, key: key2, path, slot, head, body }) {
+function drawer({ back, key: key2, label, path, slot, head, body }) {
   return html2`<aside
-		class="sc-drawer"
+		class="e84-drawer"
 		aria-labelledby="record-title"
 		data-drawer
 		data-back="${back}"
 		data-region="record"
 		data-key="${key2}"
 	>
-		<div class="sc-drawer-head">
-			<p class="sc-crumb">${path}</p>
+		<p class="e84-frame__title" aria-hidden="true">Examine${label ? ` ${label}` : ""}</p>
+		<div class="e84-drawer__head">
+			<p class="e84-drawer__path">${path}</p>
 			${closeButton({ href: back })}
 		</div>
-		<div class="sc-drawer-body">${slot} ${head} ${body}</div>
+		<div class="e84-drawer__body">${slot} ${head} ${body}</div>
 	</aside>`;
 }
 function drawerHead({ label, tags: tags3, title: title3, titleText, facts: facts2 = "", options: options4 = [], onOwnPage = false }) {
   const heading3 = onOwnPage ? html2`<h1
 				id="record-title"
-				class="sc-drawer-title"
+				class="e84-drawer__question"
 				${titleText === void 0 ? "" : html2`title="${titleText}"`}
 			>
 				${title3}
-			</h1>` : html2`<h2 id="record-title" class="sc-drawer-title">${title3}</h2>`;
-  return html2`<section class="sc-drawer-top" tabindex="-1" data-sub data-label="${label}">
-		<div class="sc-drawer-id">${tags3}</div>
-		${heading3} ${options4.length ? html2`<div class="sc-opts" aria-label="Options">${options4}</div>` : ""} ${facts2}
+			</h1>` : html2`<h2 id="record-title" class="e84-drawer__question">${title3}</h2>`;
+  return html2`<section class="e84-drawer__top" tabindex="-1" data-sub data-label="${label}">
+		<div class="e84-statline">${tags3}</div>
+		${heading3} ${options4.length ? html2`<div class="e84-options" aria-label="Options">${options4}</div>` : ""}
+		${facts2}
 	</section>`;
 }
 
@@ -37874,69 +37923,69 @@ function chatMessagePage(store, context2, request3) {
 			${drawerHead({
       label: "Message details",
       tags: html2`${stateLabel(request3)}
-					<span class="sc-c-id">${request3.harness === "pi" ? "Pi" : "Claude Code"}</span>
-					${model ? html2`<span class="sc-c-id">${model}</span>` : ""}
-					<span class="sc-c-id">${request3.asker}</span>
-					<span class="sc-c-id">${ago(request3.askedAt)}</span>`,
+					<span class="e84-row__id">${request3.harness === "pi" ? "Pi" : "Claude Code"}</span>
+					${model ? html2`<span class="e84-row__id">${model}</span>` : ""}
+					<span class="e84-row__id">${request3.asker}</span>
+					<span class="e84-row__id">${ago(request3.askedAt)}</span>`,
       title: "Message details",
       onOwnPage: true
     })}
 			<section aria-labelledby="asked-title" data-key="asked">
-				<h2 class="sc-card-h" id="asked-title">You asked</h2>
+				<h2 class="e84-card__title" id="asked-title">You asked</h2>
 				<p class="sc-reply sc-asked">${request3.text}</p>
 				${contextLine(request3.context)}
 			</section>
-			${request3.state === "waiting" ? html2`<p class="sc-notice" role="status" data-key="state">
+			${request3.state === "waiting" ? html2`<p class="e84-notice" role="status" data-key="state">
 							This message will start when the current turn ends.
 						</p>` : ""}
-			${open.length ? html2`<p class="sc-notice is-warn" role="status" data-key="waits">
+			${open.length ? html2`<p class="e84-notice e84-notice--warn" role="status" data-key="waits">
 							This turn is waiting for permission.
 							<a href="${requestHref(open[0], context2.path)}">Answer it</a>
 						</p>` : ""}
 			${request3.state === "running" || request3.activity.length ? html2`<section aria-labelledby="activity-title">
-							<h2 class="sc-card-h" id="activity-title">
-								Activity <span class="sc-count-n">${request3.activity.length}</span>
+							<h2 class="e84-card__title" id="activity-title">
+								Activity <span class="e84-muted">${request3.activity.length}</span>
 							</h2>
 							${request3.activity.length ? html2`<ol class="sc-activity" aria-live="polite">
-											${request3.activity.map((entry2, index2) => html2`<li data-key="line:${index2}" class="sc-ell" title="${entry2.line}">${entry2.line}</li>`)}
-										</ol>` : html2`<p class="sc-help">Waiting for the first tool call.</p>`}
+											${request3.activity.map((entry2, index2) => html2`<li data-key="line:${index2}" class="e84-ell" title="${entry2.line}">${entry2.line}</li>`)}
+										</ol>` : html2`<p class="e84-field__help">Waiting for the first tool call.</p>`}
 						</section>` : ""}
-			${request3.state === "running" || request3.state === "waiting" ? html2`<p class="sc-help" data-key="elapsed">
+			${request3.state === "running" || request3.state === "waiting" ? html2`<p class="e84-field__help" data-key="elapsed">
 							${request3.state === "running" ? html2`Running for ${elapsed(request3, now)}.` : ""}
 						</p>` : ""}
 			${request3.state === "answered" ? html2`<section aria-labelledby="reply-title" data-key="reply">
-							<h2 class="sc-card-h" id="reply-title">Reply</h2>
+							<h2 class="e84-card__title" id="reply-title">Reply</h2>
 							<div class="sc-reply sc-markdown">
-								${request3.reply?.trim() ? chatMarkdown(request3.reply) : html2`<p class="sc-muted">The reply has no text.</p>`}
+								${request3.reply?.trim() ? chatMarkdown(request3.reply) : html2`<p class="e84-muted">The reply has no text.</p>`}
 							</div>
 						</section>` : ""}
 			${failure ? html2`<section aria-labelledby="failed-title" data-key="failure">
-							<h2 class="sc-card-h" id="failed-title">What went wrong</h2>
-							<p class="sc-notice is-error" role="alert">${failure.cause}</p>
-							${failure.detail ? html2`<p class="sc-help">${failure.detail}</p>` : ""}
-							${failure.lines.length ? html2`<pre class="sc-code" tabindex="0">${failure.lines.join("\n")}</pre>` : ""}
+							<h2 class="e84-card__title" id="failed-title">What went wrong</h2>
+							<p class="e84-notice e84-notice--error" role="alert">${failure.cause}</p>
+							${failure.detail ? html2`<p class="e84-field__help">${failure.detail}</p>` : ""}
+							${failure.lines.length ? html2`<pre class="e84-code__pre" tabindex="0">${failure.lines.join("\n")}</pre>` : ""}
 						</section>` : ""}
-			${request3.state === "stopped" || request3.state === "interrupted" ? html2`<p class="sc-notice" role="status" data-key="state">${request3.reason ?? ""}</p>` : ""}
-			${ended ? html2`<p class="sc-help" data-key="took">
+			${request3.state === "stopped" || request3.state === "interrupted" ? html2`<p class="e84-notice" role="status" data-key="state">${request3.reason ?? ""}</p>` : ""}
+			${ended ? html2`<p class="e84-field__help" data-key="took">
 							${request3.costUsd === null ? "" : `Cost ${costText(request3.costUsd, request3.costPartial)}. `}Took
 							${elapsed(request3, now)}.
 						</p>` : ""}
-			${ended && request3.denials.length ? html2`<p class="sc-help" data-key="denials">
+			${ended && request3.denials.length ? html2`<p class="e84-field__help" data-key="denials">
 							${plural(request3.denials.length, "tool call was", "tool calls were")} denied:
 							${request3.denials.join(", ")}.
 						</p>` : ""}
 			${ended ? html2`<section aria-labelledby="changes-title" data-key="changes">
-							<h2 class="sc-card-h" id="changes-title">
-								Changed <span class="sc-count-n">${request3.changes.length}</span>
+							<h2 class="e84-card__title" id="changes-title">
+								Changed <span class="e84-muted">${request3.changes.length}</span>
 							</h2>
 							${request3.changes.length ? html2`<ul class="sc-changes">
-											${request3.changes.map((change) => html2`<li>${change.href ? html2`<a href="${change.href}">${change.text}</a>` : change.text} <span class="sc-muted">${time(change.at)}</span></li>`)}
-										</ul>` : tried ? html2`<p class="sc-help">
+											${request3.changes.map((change) => html2`<li>${change.href ? html2`<a href="${change.href}">${change.text}</a>` : change.text} <span class="e84-muted">${time(change.at)}</span></li>`)}
+										</ul>` : tried ? html2`<p class="e84-field__help">
 												The Log shows ${plural(tried, "attempted change")} for this turn.
-											</p>` : html2`<p class="sc-help">This turn changed no records.</p>`}
-						</section>` : request3.state === "running" ? html2`<p class="sc-help" data-key="changes">Changes appear when this turn ends.</p>` : ""}
-			<section class="sc-opt-section" aria-labelledby="options-title" data-key="options:${requestId2}">
-				<h2 class="sc-card-h" id="options-title">Options</h2>
+											</p>` : html2`<p class="e84-field__help">This turn changed no records.</p>`}
+						</section>` : request3.state === "running" ? html2`<p class="e84-field__help" data-key="changes">Changes appear when this turn ends.</p>` : ""}
+			<section class="e84-options__section" aria-labelledby="options-title" data-key="options:${requestId2}">
+				<h2 class="e84-card__title" id="options-title">Options</h2>
 				<ol class="sc-ask-list asks">
 					${options4.map((option) => html2`<li>${option}</li>`)}
 				</ol>
@@ -37947,7 +37996,7 @@ function chatMessagePage(store, context2, request3) {
 
 // plugin/src/ui/components/chat-turn.ts
 function savedThisTurn(changes) {
-  if (!changes.length) return html2`<p class="sc-help" data-chat-saved>Saved this turn: nothing.</p>`;
+  if (!changes.length) return html2`<p class="e84-field__help" data-chat-saved>Saved this turn: nothing.</p>`;
   return html2`<div class="sc-turn-saved" data-chat-saved>
 		<b>Saved this turn</b>
 		<ul>
@@ -37996,14 +38045,14 @@ function chatTurn({
 			</div>
 			${request3.reply ? html2`<div class="sc-turn-b sc-markdown" data-chat-content>${chatMarkdown(request3.reply)}</div>` : ""}
 			${["answered", "failed", "stopped", "interrupted"].includes(request3.state) ? savedThisTurn(request3.changes) : ""}
-			${request3.state === "waiting" ? html2`<p class="sc-help" data-chat-waiting-behind>${waitingBehind2}</p>` : ""}
-			${request3.state === "running" ? html2`<p class="sc-help">Working…</p>` : ""}
+			${request3.state === "waiting" ? html2`<p class="e84-field__help" data-chat-waiting-behind>${waitingBehind2}</p>` : ""}
+			${request3.state === "running" ? html2`<p class="e84-field__help">Working…</p>` : ""}
 			${permissions.map(
-    (item) => html2`<div class="sc-notice is-warn sc-turn-ask" data-chat-waiting>
+    (item) => html2`<div class="e84-notice e84-notice--warn sc-turn-ask" data-chat-waiting>
 						<div>
 							<p><strong>Waiting for your permission.</strong> The chat asks to run this command.</p>
-							<pre class="sc-code">${item.command}</pre>
-							<p class="sc-help">
+							<pre class="e84-code__pre">${item.command}</pre>
+							<p class="e84-field__help">
 								If no one answers in about 10 minutes, Checkmate denies the command and the reply goes
 								on without it.
 							</p>
@@ -38017,8 +38066,8 @@ function chatTurn({
 								${request3.activity.map((entry2) => html2`<li>${entry2.line}</li>`)}
 							</ol>
 						</details>` : ""}
-			${failure ? html2`<p class="sc-notice is-error">${failure.cause}</p>
-							${failure.detail ? html2`<p class="sc-help">${failure.detail}</p>` : ""}${failure.lines.length ? html2`<pre class="sc-code">${failure.lines.join("\n")}</pre>` : ""}` : request3.reason ? html2`<p class="sc-notice">${request3.reason}</p>` : ""}
+			${failure ? html2`<p class="e84-notice e84-notice--error">${failure.cause}</p>
+							${failure.detail ? html2`<p class="e84-field__help">${failure.detail}</p>` : ""}${failure.lines.length ? html2`<pre class="e84-code__pre">${failure.lines.join("\n")}</pre>` : ""}` : request3.reason ? html2`<p class="e84-notice">${request3.reason}</p>` : ""}
 			${request3.changes.length ? html2`<details data-open-key="changes:${request3.id}">
 							<summary>Changes (${request3.changes.length})</summary>
 							<ul>
@@ -38038,7 +38087,7 @@ function composer({ csrf, action: action2, selection, screen = "", back = "" }) 
 		${screen ? html2`<input type="hidden" name="screen" value="${screen}" />` : ""}
 		${back ? html2`<input type="hidden" name="return" value="${back}" />` : ""}
 		<div class="sc-composer">
-			<label class="sc-sr" for="chat-text">Message</label>
+			<label class="e84-sr" for="chat-text">Message</label>
 			<textarea
 				id="chat-text"
 				name="text"
@@ -38075,8 +38124,8 @@ function composer({ csrf, action: action2, selection, screen = "", back = "" }) 
 				${formButton({ label: "Send", emphasis: "primary", attrs: { type: "submit" } })}
 			</div>
 		</div>
-		<p class="sc-help" data-chat-model-status aria-live="polite"></p>
-		<p class="sc-error" data-chat-error role="alert" hidden></p>
+		<p class="e84-field__help" data-chat-model-status aria-live="polite"></p>
+		<p class="e84-field__error" data-chat-error role="alert" hidden></p>
 	</form>`;
 }
 
@@ -38107,7 +38156,7 @@ function origin(request3) {
 				>` : context2.planId ? html2`<a href="/plans/${encodeURIComponent(context2.planId)}${revision2}"
 						>plan ${context2.planId}${revision2}</a
 					>` : page2 ? html2`<a href="${page2[1]}">${page2[0]}</a>` : "";
-  return start ? html2`<p class="sc-help">Started from ${start}.</p>` : "";
+  return start ? html2`<p class="e84-field__help">Started from ${start}.</p>` : "";
 }
 function commandOf2(input, tool) {
   const command = typeof input === "object" && input !== null ? input.command : void 0;
@@ -38178,7 +38227,7 @@ function chatsPage(store, context2, params, env) {
 		${workspace(
       fresh ? "new" : "list",
       "/chats?new=1",
-      chatList(chats, globalChatHref, html2`<p class="sc-help">No chats yet.</p>`),
+      chatList(chats, globalChatHref, html2`<p class="e84-field__help">No chats yet.</p>`),
       fresh ? newThread(context2, "/chats", chatPreferences(store, env), "/chats", params.get("screen") ?? "") : void 0
     )}`
   };
@@ -38263,7 +38312,7 @@ function planChat(store, context2, env, options4) {
       chatList(
         chats,
         (item) => address("chat", item.id),
-        html2`<p class="sc-help">No chats yet.</p>`,
+        html2`<p class="e84-field__help">No chats yet.</p>`,
         chat?.id
       ),
       chat ? thread(store, context2, env, chat, {
@@ -38309,7 +38358,7 @@ function testerCard({
   key: key2,
   href,
   label,
-  mark: mark2,
+  mark,
   phase,
   line,
   stats,
@@ -38330,7 +38379,7 @@ function testerCard({
 		${attributes(attrs)}
 	>
 		<a class="sc-tcard-id" href="${href}" tabindex="-1">${label}</a>
-		<div class="sc-tcard-top">${mark2}<span class="sc-tcard-phase">${phase}</span></div>
+		<div class="sc-tcard-top">${mark}<span class="sc-tcard-phase">${phase}</span></div>
 		<span class="sc-tcard-line">${line}</span>
 		<div class="sc-tcard-stats">${stats.map((stat) => html2`<span>${stat}</span>`)} ${options4}</div>
 	</article>`;
@@ -38364,13 +38413,13 @@ var downloadNames = {
 };
 function downloadMenu({ label, base: base2, note, formats: formats2 = ["html", "md", "json"] }) {
   const item = (format3) => html2`<a href="${base2}.${format3}" download data-download="${format3}"
-			>${downloadNames[format3][0]} <span class="sc-muted">${downloadNames[format3][1]}</span></a
+			>${downloadNames[format3][0]} <span class="e84-muted">${downloadNames[format3][1]}</span></a
 		>`;
-  return html2`<details class="menu" data-menu>
-		<summary class="sc-btn" title="${note}">${label}</summary>
-		<div class="menu-list">
+  return html2`<details class="e84-menu" data-menu>
+		<summary class="e84-btn" title="${note}">${label}</summary>
+		<div class="e84-menu__list">
 			${formats2.map(item)}
-			<p class="menu-note">${note}</p>
+			<p class="e84-menu__note">${note}</p>
 		</div>
 	</details>`;
 }
@@ -38380,12 +38429,12 @@ function claimRow(planId, claim) {
   const key2 = encodeURIComponent(`c:${claim.id}`);
   return tableRow({
     cells: [
-      html2`<a class="sc-mono" href="/plans/${planId}?view=all&amp;item=${key2}">${claim.id}</a>`,
+      html2`<a href="/plans/${planId}?view=all&amp;item=${key2}">${claim.id}</a>`,
       statusMark({ state: claim.state }),
       statusMark({ state: claim.severity }),
       claim.actors.join(", "),
       {
-        content: html2`${claim.title}${claim.reason ? html2`<p class="sc-help">${claim.reason}</p>` : ""}`,
+        content: html2`${claim.title}${claim.reason ? html2`<p class="e84-field__help">${claim.reason}</p>` : ""}`,
         attrs: { class: "is-title" }
       }
     ],
@@ -38394,7 +38443,9 @@ function claimRow(planId, claim) {
 }
 function claimsTable(planId, claims) {
   if (!claims.length)
-    return html2`<p class="sc-empty is-line">No claim. Claims show here when an explorer reports a defect.</p>`;
+    return html2`<p class="e84-empty e84-empty--line">
+			No claim. Claims show here when an explorer reports a defect.
+		</p>`;
   return dataTable({
     columns: ["Claim", "State", "Severity", "Reporters", "Title"],
     rows: claims.map((claim) => claimRow(planId, claim)),
@@ -38403,16 +38454,18 @@ function claimsTable(planId, claims) {
 }
 function claimLinks(planId, claims) {
   if (!claims.length)
-    return html2`<p class="sc-empty is-line">No claim. Claims show here when an explorer reports a defect.</p>`;
+    return html2`<p class="e84-empty e84-empty--line">
+			No claim. Claims show here when an explorer reports a defect.
+		</p>`;
   return html2`<ul class="sc-links">
 		${claims.map(
     (claim) => html2`<li data-key="claim:${claim.id}">
 					<a
 						class="sc-link-row"
 						href="/plans/${planId}?view=all&amp;item=${encodeURIComponent(`c:${claim.id}`)}"
-						><span class="sc-c-id">${claim.id}</span
-						><span class="sc-c-title"
-							>${claim.title}${claim.reason ? html2`<span class="sc-help"> ${claim.reason}</span>` : ""}</span
+						><span class="e84-row__id">${claim.id}</span
+						><span class="e84-row__title"
+							>${claim.title}${claim.reason ? html2`<span class="e84-field__help"> ${claim.reason}</span>` : ""}</span
 						><span class="sc-link-end"
 							>${statusMark({ state: claim.severity })} ${statusMark({ state: claim.state })}</span
 						></a
@@ -38423,14 +38476,17 @@ function claimLinks(planId, claims) {
 }
 function questionsList(planId, questions) {
   if (!questions.length)
-    return html2`<p class="sc-empty is-line">No question. Questions show here when an explorer asks one.</p>`;
+    return html2`<p class="e84-empty e84-empty--line">
+			No question. Questions show here when an explorer asks one.
+		</p>`;
   return html2`<ul class="sc-links">
 		${questions.map(
     (question) => html2`<li data-key="question:${question.id}">
 					<a
 						class="sc-link-row"
 						href="/plans/${planId}?view=all&amp;item=${encodeURIComponent(`q:${question.id}`)}"
-						><span class="sc-c-id">${question.id}</span><span class="sc-c-title">${question.question}</span
+						><span class="e84-row__id">${question.id}</span
+						><span class="e84-row__title">${question.question}</span
 						><span class="sc-link-end"
 							>${question.blocking ? html2`${statusMark({ state: "blocking" })} ` : ""}${statusMark({ state: question.answer === null ? "open" : "answered" })}</span
 						></a
@@ -38492,21 +38548,23 @@ function explorationBanners(explorations) {
 }
 function explorationsTable(explorations) {
   if (!explorations.length)
-    return html2`<p class="sc-empty is-line">No exploration yet. Start one with <code>checkmate test</code>.</p>`;
+    return html2`<p class="e84-empty e84-empty--line">
+			No exploration yet. Start one with <code>checkmate test</code>.
+		</p>`;
   return dataTable({
     columns: ["Exploration", "State", "Build", "Instance", "Level", "Started", "Cost"],
     rows: [...explorations].reverse().map(
       (item) => tableRow({
         cells: [
-          html2`<a class="sc-mono" href="/explorations/${item.explorationId}">${item.explorationId}</a>`,
+          html2`<a href="/explorations/${item.explorationId}">${item.explorationId}</a>`,
           html2`${statusMark({ state: item.state })}
-					${item.reason !== null ? html2`<p class="sc-help">${dataLine(item.reason, item.data)}</p>` : ""}
-					${item.follow === "failed" || item.follow === "stopped" || item.follow === "interrupted" ? html2`<p class="sc-help">
+					${item.reason !== null ? html2`<p class="e84-field__help">${dataLine(item.reason, item.data)}</p>` : ""}
+					${item.follow === "failed" || item.follow === "stopped" || item.follow === "interrupted" ? html2`<p class="e84-field__help">
 									Follow-up ${item.follow}: ${dataLine(item.followReason, item.data)}
 								</p>` : ""}`,
           { content: item.build, attrs: { class: "is-mono" } },
           { content: item.instanceId, attrs: { class: "is-mono" } },
-          html2`${item.level ?? html2`<span class="sc-muted">none</span>`}${item.explorers === null ? "" : html2` <span class="sc-muted">· ${plural(item.explorers, "explorer")}</span>`}`,
+          html2`${item.level ?? html2`<span class="e84-muted">none</span>`}${item.explorers === null ? "" : html2` <span class="e84-muted">· ${plural(item.explorers, "explorer")}</span>`}`,
           { content: time(item.startedAt), attrs: { class: "is-muted" } },
           {
             content: costText(item.costUsd, item.costPartial),
@@ -38519,7 +38577,7 @@ function explorationsTable(explorations) {
     scroll: true
   });
 }
-var none2 = html2`<span class="sc-muted">–</span>`;
+var none2 = html2`<span class="e84-muted">–</span>`;
 function explorerState(item) {
   return item.state ? statusMark({ state: item.state }) : statusMark({ state: "pending", label: "not started" });
 }
@@ -38551,11 +38609,12 @@ function workNote(live) {
 function failedLine(run2, live) {
   if (!run2.failure) return html2`<strong>${run2.outcome}</strong>`;
   return html2`<strong>${run2.failure.cause}</strong> ${run2.failure.next}
-		${run2.failure.detail ? html2`<span class="sc-help">${run2.failure.detail}</span>` : ""} ${dataLine("", live.data)}`;
+		${run2.failure.detail ? html2`<span class="e84-field__help">${run2.failure.detail}</span>` : ""}
+		${dataLine("", live.data)}`;
 }
 function strayLines(live) {
   return live.explorers.filter((item) => item.stray.length).map(
-    (item) => html2`<p class="sc-help" data-key="stray-${item.explorer}">
+    (item) => html2`<p class="e84-field__help" data-key="stray-${item.explorer}">
 					Workspace entries appeared outside the work folder during tester ${item.explorer}’s turns:
 					<code>${item.stray.join(", ")}</code>. Checkmate did not touch them.
 				</p>`
@@ -38684,7 +38743,7 @@ function testerLine(item) {
 }
 function stepAsks(open) {
   return open.filter((item) => !item.tester).map(
-    (item) => html2`<p class="sc-help sc-asks" data-key="step-asks-${item.id}">
+    (item) => html2`<p class="e84-field__help sc-asks" data-key="step-asks-${item.id}">
 					<a href="${requestHref(item, null)}">Step ${item.who} asks to ${asksFor(item)}</a>
 				</p>`
   );
@@ -38761,20 +38820,22 @@ function explorationList(context2, live, others, asking) {
     ),
     scroll: true
   });
-  return html2`<section class="sc-sec" aria-labelledby="testers-h">
-			<h2 class="sc-sec-h" id="testers-h">
+  return html2`<section class="e84-sec" aria-labelledby="testers-h">
+			<h2 class="e84-section" id="testers-h">
 				${live.running ? "Testers now" : "Testers"}<b>${explorers.length}</b>
 			</h2>
-			<div class="sc-list" role="listbox" aria-label="Testers of ${live.explorationId}" data-list>
+			<div class="e84-list" role="listbox" aria-label="Testers of ${live.explorationId}" data-list>
 				${explorers.length ? explorers : emptyLine({ text: "No tester has started yet." })}
 			</div>
 		</section>
-		<section class="sc-sec" aria-labelledby="after-h">
-			<h2 class="sc-sec-h" id="after-h">After the testers<b>${live.phases.length}</b></h2>
+		<section class="e84-sec" aria-labelledby="after-h">
+			<h2 class="e84-section" id="after-h">After the testers<b>${live.phases.length}</b></h2>
 			${phases2}
 		</section>
-		${others.length ? html2`<section class="sc-sec" aria-labelledby="others-h">
-						<h2 class="sc-sec-h" id="others-h">Other sessions of ${live.planId}<b>${others.length}</b></h2>
+		${others.length ? html2`<section class="e84-sec" aria-labelledby="others-h">
+						<h2 class="e84-section" id="others-h">
+							Other sessions of ${live.planId}<b>${others.length}</b>
+						</h2>
 						${sessions}
 					</section>` : ""}`;
 }
@@ -38798,19 +38859,17 @@ function foundFiles(store, live, entry2) {
   });
 }
 function foundRow(store, live, entry2) {
-  const link2 = entry2.claimId ? html2`<a
-				class="sc-mono"
-				href="/plans/${live.planId}?view=all&amp;item=${encodeURIComponent(`c:${entry2.claimId}`)}"
+  const link2 = entry2.claimId ? html2`<a class="" href="/plans/${live.planId}?view=all&amp;item=${encodeURIComponent(`c:${entry2.claimId}`)}"
 				>${entry2.claimId}</a
 			>` : entry2.questionId ? html2`<a
-					class="sc-mono"
+					class=""
 					href="/plans/${live.planId}?view=all&amp;item=${encodeURIComponent(`q:${entry2.questionId}`)}"
 					>${entry2.questionId}</a
 				>` : "";
   const marker = entry2.merged ? html2`${statusMark({ state: "completed", label: "merged" })}${link2 ? html2` into ${link2}` : ""}` : statusMark({ state: "pending", label: `${entry2.kind}, not merged` });
   return html2`<li class="found${entry2.merged ? "" : " raw"}" data-key="${entry2.merged ? "found" : "raw"}:${entry2.id}">
 		<div class="found-h">
-			<span class="sc-mono">${entry2.id}</span>
+			<span>${entry2.id}</span>
 			${entry2.severity ? statusMark({ state: entry2.severity }) : entry2.blocking ? statusMark({ state: "blocking" }) : ""}
 			${marker}
 		</div>
@@ -38821,8 +38880,10 @@ function foundRow(store, live, entry2) {
 function rawSection(store, live, entries2) {
   if (!entries2.length) return "";
   return html2`<section class="raw-box" aria-labelledby="unmerged-title" data-key="unmerged">
-		<h3 class="sc-card-h" id="unmerged-title">Not merged yet <span class="sc-count-n">${entries2.length}</span></h3>
-		<p class="sc-help">
+		<h3 class="e84-card__title" id="unmerged-title">
+			Not merged yet <span class="e84-muted">${entries2.length}</span>
+		</h3>
+		<p class="e84-field__help">
 			These are the raw questions and defects of single explorers. They can change before the exploration is
 			completed. Needs you and the plan page do not show them.
 		</p>
@@ -38842,7 +38903,7 @@ function fileOpeners(live, item) {
 }
 function savedFiles(store, live, item) {
   if (!item.files.length)
-    return html2`<p class="sc-empty is-line">
+    return html2`<p class="e84-empty e84-empty--line">
 			${live.running ? "The files show when the explorer ends." : "The record keeps no file of this explorer."}
 		</p>`;
   const texts = explorationReport(store, live.explorationId).files;
@@ -38871,32 +38932,36 @@ function summaryDetail(store, live, crumbs, options4) {
   );
   return html2`${crumbs} ${options4} ${rawSection(store, live, live.unmerged)}
 		<section aria-labelledby="claims-title">
-			<h3 class="sc-card-h" id="claims-title">Claims <span class="sc-count-n">${live.claims.length}</span></h3>
-			${merged ? claimLinks(live.planId, live.claims) : html2`<p class="sc-empty is-line">The claims show when the exploration is completed.</p>`}
+			<h3 class="e84-card__title" id="claims-title">
+				Claims <span class="e84-muted">${live.claims.length}</span>
+			</h3>
+			${merged ? claimLinks(live.planId, live.claims) : html2`<p class="e84-empty e84-empty--line">The claims show when the exploration is completed.</p>`}
 		</section>
 		<section aria-labelledby="questions-title">
-			<h3 class="sc-card-h" id="questions-title">
-				Questions <span class="sc-count-n">${live.questions.length}</span>
+			<h3 class="e84-card__title" id="questions-title">
+				Questions <span class="e84-muted">${live.questions.length}</span>
 			</h3>
-			${merged ? questionsList(live.planId, live.questions) : html2`<p class="sc-empty is-line">The merged questions show when the exploration is completed.</p>`}
+			${merged ? questionsList(live.planId, live.questions) : html2`<p class="e84-empty e84-empty--line">
+							The merged questions show when the exploration is completed.
+						</p>`}
 		</section>
 		${files3.length ? html2`<section aria-labelledby="files-title">
-						<h3 class="sc-card-h" id="files-title">Saved files</h3>
-						<ul class="sc-plain">
+						<h3 class="e84-card__title" id="files-title">Saved files</h3>
+						<ul>
 							${files3}
 						</ul>
 					</section>` : ""}
-		<div class="sc-row-btns">
+		<div class="e84-actions">
 			${downloadMenu({ label: "Download report", base: `/explorations/${live.explorationId}/export`, note: "The record of this exploration.", formats: ["md", "json"] })}
 		</div>`;
 }
 function explorerDetail(store, live, item, crumbs) {
   const found = live.found.filter((entry2) => entry2.explorer === item.explorer);
   return html2`${crumbs}
-		<h2 class="sc-sec-h">Explorer ${item.explorer}</h2>
-		<p class="sc-h-meta">${explorerState(item)} ${inState(item)}</p>
-		${["failed", "operational_error"].includes(item.state ?? "") && item.reason ? html2`<div class="sc-notice is-error" role="alert"><strong>Tester failed.</strong> ${Array.isArray(item.reason) ? item.reason.join(" ") : item.reason} ${item.hint ? html2`<p>${item.hint}</p>` : ""}</div>` : ""}
-		<dl class="sc-facts">
+		<h2 class="e84-section">Explorer ${item.explorer}</h2>
+		<p class="e84-statline">${explorerState(item)} ${inState(item)}</p>
+		${["failed", "operational_error"].includes(item.state ?? "") && item.reason ? html2`<div class="e84-notice e84-notice--error" role="alert"><strong>Tester failed.</strong> ${Array.isArray(item.reason) ? item.reason.join(" ") : item.reason} ${item.hint ? html2`<p>${item.hint}</p>` : ""}</div>` : ""}
+		<dl class="e84-facts">
 			${item.model ? html2`
 							<dt>Model</dt>
 							<dd><code>${item.model}</code></dd>
@@ -38920,10 +38985,10 @@ function explorerDetail(store, live, item, crumbs) {
 			</dd>
 		</dl>
 		${stoppableTester(live, item) ? html2`<section aria-labelledby="options-title" data-key="options:${item.explorer}">
-						<h3 class="sc-card-h" id="options-title">Options</h3>
+						<h3 class="e84-card__title" id="options-title">Options</h3>
 						<ul class="sc-ask-list">
 							<li>
-								${testerStopOption(live.explorationId, item.explorer, 1)}<span class="sc-help"
+								${testerStopOption(live.explorationId, item.explorer, 1)}<span class="e84-field__help"
 									>Ends this tester. The other testers go on.</span
 								>
 							</li>
@@ -38935,25 +39000,25 @@ function explorerDetail(store, live, item, crumbs) {
     found.filter((entry2) => !entry2.merged)
   )}
 		<section aria-labelledby="found-title">
-			<h3 class="sc-card-h" id="found-title">
-				Merged <span class="sc-count-n">${found.filter((entry2) => entry2.merged).length}</span>
+			<h3 class="e84-card__title" id="found-title">
+				Merged <span class="e84-muted">${found.filter((entry2) => entry2.merged).length}</span>
 			</h3>
 			${found.some((entry2) => entry2.merged) ? html2`<ul class="found-list">
 							${found.filter((entry2) => entry2.merged).map((entry2) => foundRow(store, live, entry2))}
-						</ul>` : html2`<p class="sc-empty is-line">No entry of ${item.explorer} is merged yet.</p>`}
+						</ul>` : html2`<p class="e84-empty e84-empty--line">No entry of ${item.explorer} is merged yet.</p>`}
 		</section>
 		<section aria-labelledby="saved-title">
-			<h3 class="sc-card-h" id="saved-title">Saved files</h3>
+			<h3 class="e84-card__title" id="saved-title">Saved files</h3>
 			${savedFiles(store, live, item)}
 		</section>`;
 }
 function phaseDetail(live, row2, crumbs) {
   const failed2 = row2.state === "failed" || row2.state === "stopped";
   return html2`${crumbs}
-		<h2 class="sc-sec-h">Phase ${row2.phase}</h2>
-		<p class="sc-h-meta">${statusMark({ state: row2.state })}</p>
+		<h2 class="e84-section">Phase ${row2.phase}</h2>
+		<p class="e84-statline">${statusMark({ state: row2.state })}</p>
 		<p>${row2.reason ?? phaseNote(row2.state)}</p>
-		${failed2 ? html2`<p class="sc-help">${dataLine(null, live.data)}</p>` : ""}`;
+		${failed2 ? html2`<p class="e84-field__help">${dataLine(null, live.data)}</p>` : ""}`;
 }
 function timeLine(live, run2) {
   const started = html2`started ${ago(run2.startedAt)}`;
@@ -38971,7 +39036,7 @@ function phaseStrip(live, run2) {
     (row2) => html2`<li data-phase="${row2.phase}">${statusWord({ state: row2.state, label: row2.phase })}</li>`
   );
   return html2`<div data-region="exploration-state">
-		<ol class="sc-phases" aria-label="Phases of ${live.explorationId}">
+		<ol class="e84-phases" aria-label="Phases of ${live.explorationId}">
 			<li>${state}</li>
 			${steps2}
 		</ol>
@@ -38997,9 +39062,9 @@ function runOptions(live, run2, others) {
   ];
   if (!items.length) return "";
   return html2`<section aria-labelledby="run-options-title" data-key="options:run">
-		<h3 class="sc-card-h" id="run-options-title">Options</h3>
+		<h3 class="e84-card__title" id="run-options-title">Options</h3>
 		<ul class="sc-ask-list">
-			${items.map((item) => html2`<li>${item.option}<span class="sc-help">${item.help}</span></li>`)}
+			${items.map((item) => html2`<li>${item.option}<span class="e84-field__help">${item.help}</span></li>`)}
 		</ul>
 	</section>`;
 }
@@ -39021,8 +39086,8 @@ function runActions(context2, live, run2, others, workspaceBuild, choice2) {
     instance: live.instanceId
   };
   return {
-    buttons: html2`<div class="sc-h-act" data-region="exploration-actions">
-			<div class="sc-tools" data-actions>
+    buttons: html2`<div class="e84-actions" data-region="exploration-actions">
+			<div class="e84-actions" data-actions>
 				${stoppable ? stopButton(live.explorationId) : ""}
 				${again ? testButton(live.planId, "Test build\u2026 again", values) : ""}
 			</div>
@@ -39070,8 +39135,8 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
     ],
     back: label ? `/explorations/${explorationId}` : `/plans/${live.planId}?nav=testers`,
     nav: navigator(review, "testers", explorationId),
-    body: html2`<header class="sc-h">
-				<div class="sc-h-text" data-region="exploration-head">
+    body: html2`<header class="e84-heading">
+				<div class="e84-heading__text" data-region="exploration-head">
 					${crumbBar({
       crumbs: [
         [live.planId, `/plans/${live.planId}`],
@@ -39094,19 +39159,19 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
 				${live.warnings.map((warning) => notice({ kind: "warn", content: warning }))}
 			</div>
 			${actions2.dialogs}
-			<div class="sc-stack is-loose" data-region="exploration-list">
+			<div class="e84-stack e84-stack--loose" data-region="exploration-list">
 				${explorationList(context2, live, others, asking)}
 			</div>
 			<div data-region="permission-history">
 				${permissionHistory(store, explorationId, params, historyFrom(explorationId, params))}
 			</div>
 			<section
-				class="sc-detail"
+				class="e84-card"
 				aria-label="${label ?? "Overview"}"
 				data-region="exploration-detail"
 				data-key="detail:${label ? asked2 : "summary"}"
 			>
-				<h2 class="sc-sec-h">${label ? explorer ? `Tester ${label}` : `Phase ${label}` : "Overview"}</h2>
+				<h2 class="e84-section">${label ? explorer ? `Tester ${label}` : `Phase ${label}` : "Overview"}</h2>
 				${detail}
 			</section>`
   };
@@ -39133,7 +39198,7 @@ function explorerFilePage(store, explorationId, explorer, phase, name2) {
 			<p>
 				<a href="/explorations/${explorationId}">Exploration ${explorationId}</a> · ${plural(file.size, "byte")}
 			</p>
-			<section class="sc-card" aria-label="${name2}"><pre class="report">${file.text}</pre></section>`
+			<section class="e84-card" aria-label="${name2}"><pre class="report">${file.text}</pre></section>`
   };
 }
 function questionPage(store, context2, explorationId, questionId, state = null) {
@@ -39179,16 +39244,16 @@ function claimPage(store, context2, explorationId, claimId, state = null) {
     "Decision",
     html2`<div>${messages(shown2)}</div>
 					<p class="subj">${statusMark({ state: claim.state })} ${claim.id}</p>
-					<p class="sc-help">By ${claim.decision.actor}. Rationale: ${claim.decision.rationale}</p>
+					<p class="e84-field__help">By ${claim.decision.actor}. Rationale: ${claim.decision.rationale}</p>
 					${keptText(shown2)}`
-  ) : html2`<section class="sc-card decision" id="decide" aria-labelledby="decide-title" data-region="decision">
-				<h2 class="sc-card-h" id="decide-title">Decision</h2>
+  ) : html2`<section class="e84-card decision" id="decide" aria-labelledby="decide-title" data-region="decision">
+				<h2 class="e84-card__title" id="decide-title">Decision</h2>
 				<p class="subj">Is ${claim.id} a defect?</p>
 				<div>${messages(shown2)}</div>
-				<form method="post" action="/explorations/${explorationId}/claims/${claim.id}" class="sc-form">
+				<form method="post" action="/explorations/${explorationId}/claims/${claim.id}" class="e84-form">
 					${hidden(context2, "")} ${actorField(context2, shown2)}
 					${rationaleField(shown2, "Why do you decide this?")}
-					<div class="sc-row-btns">
+					<div class="e84-actions">
 						${formButton({ label: "Accept as a defect", emphasis: "primary", attrs: { name: "verdict", value: "approved" } })}
 						${formButton({ label: "Reject", attrs: { name: "verdict", value: "rejected" } })}
 					</div>
@@ -39206,30 +39271,30 @@ function claimPage(store, context2, explorationId, claimId, state = null) {
     ],
     subjects: [`exploration:${explorationId}`, "inbox"],
     body: html2`${heading({ title: html2`${report.planId} · ${claim.id}`, sub: claim.title, meta: html2`${statusMark({ state: claim.state })} ${statusMark({ state: claim.severity })}` })}
-			<div class="sc-split">
-				<section class="sc-card" aria-labelledby="claim-title">
-					<h2 class="sc-card-h" id="claim-title">Claim</h2>
+			<div class="e84-split">
+				<section class="e84-card" aria-labelledby="claim-title">
+					<h2 class="e84-card__title" id="claim-title">Claim</h2>
 					<p>
 						<a href="/plans/${report.planId}">Plan ${report.planId}</a> ·
 						<a href="/explorations/${explorationId}">Exploration ${explorationId}</a> · build ${claim.build}
 					</p>
 					<div class="sc-compare">
 						<div>
-							<span class="sc-kicker">Expected</span>
+							<span class="e84-muted">Expected</span>
 							<p>${claim.expected}</p>
 						</div>
 						<div>
-							<span class="sc-kicker">Actual</span>
+							<span class="e84-muted">Actual</span>
 							<p>${claim.actual}</p>
 						</div>
 					</div>
-					${steps2.length ? html2`<span class="sc-kicker">Steps</span>
-									<ol class="sc-steps">
+					${steps2.length ? html2`<span class="e84-muted">Steps</span>
+									<ol class="e84-steps">
 										${steps2.map((step) => html2`<li>${step}</li>`)}
 									</ol>` : ""}
-					<p class="sc-label">Evidence</p>
+					<p class="e84-field__label">Evidence</p>
 					${claimEvidenceList2(store, report.planId, claim)}
-					<p class="sc-help">Reported by ${claim.actors.join(", ")}. ${claim.reason ?? ""}</p>
+					<p class="e84-field__help">Reported by ${claim.actors.join(", ")}. ${claim.reason ?? ""}</p>
 				</section>
 				${panel2}
 			</div>`
@@ -39249,9 +39314,9 @@ function logRow(row2) {
     cells: [
       { content: time(row2.at), attrs: { class: "is-muted" } },
       { content: row2.command, attrs: { class: "is-mono" } },
-      html2`${statusMark({ state: row2.status === "rejected" ? "rejected_operation" : row2.status, label: words2(row2.status) })}${row2.status === "rejected" ? html2`<p class="sc-note">${reasons(row2.response).join(" ")}</p>` : ""}`,
+      html2`${statusMark({ state: row2.status === "rejected" ? "rejected_operation" : row2.status, label: words2(row2.status) })}${row2.status === "rejected" ? html2`<p class="e84-note">${reasons(row2.response).join(" ")}</p>` : ""}`,
       html2`${row2.actor}${via}`,
-      subjects.length ? join17(subjects.map(subjectLink), " ") : html2`<span class="sc-muted">no subject</span>`,
+      subjects.length ? join17(subjects.map(subjectLink), " ") : html2`<span class="e84-muted">no subject</span>`,
       { content: row2.id, attrs: { class: "is-mono is-muted" } }
     ]
   });
@@ -39300,10 +39365,10 @@ function entryField(id2, name2, label, help3, extra = {}, value2 = "") {
   });
 }
 function choice(name2, label, options4, checked) {
-  return html2`<fieldset class="sc-radios" role="radiogroup" data-choice="${name2}">
-		<legend class="sc-label">${label}</legend>
+  return html2`<fieldset class="e84-radios" role="radiogroup" data-choice="${name2}">
+		<legend class="e84-field__label">${label}</legend>
 		${options4.map(
-    ([value2, text2, note], index2) => html2`<label class="sc-radio" title="${note}"
+    ([value2, text2, note], index2) => html2`<label class="e84-radio" title="${note}"
 					><input
 						type="radio"
 						name="${name2}"
@@ -39316,15 +39381,15 @@ function choice(name2, label, options4, checked) {
 }
 function instanceChoice2(target, shown2) {
   return html2`<fieldset
-		class="sc-radios"
+		class="e84-radios"
 		role="radiogroup"
 		data-choice="instance"
 		data-instances="${target.targetId}"
 		${shown2 ? "" : html2`hidden disabled`}
 	>
-		<legend class="sc-label">Instance</legend>
+		<legend class="e84-field__label">Instance</legend>
 		${target.instances.map(
-    (instance, index2) => html2`<label class="sc-radio" title="${instance.id}"
+    (instance, index2) => html2`<label class="e84-radio" title="${instance.id}"
 					><input
 						type="radio"
 						name="instance"
@@ -39336,11 +39401,11 @@ function instanceChoice2(target, shown2) {
 	</fieldset>`;
 }
 function shell2(context2, action2, body, submit) {
-  return html2`<form method="post" action="${action2}" class="sc-card narrow start-form" data-act-form data-page-form>
+  return html2`<form method="post" action="${action2}" class="e84-card narrow start-form" data-act-form data-page-form>
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<div data-act-error aria-live="polite"></div>
 		${body}
-		<div class="sc-row-btns">
+		<div class="e84-actions">
 			${button({ label: `${submit}`, keyName: "Enter", emphasis: "primary" })}
 			${button({ label: "Cancel", href: "/", keyName: "Esc", attrs: { "data-page-cancel": true } })}
 		</div>
@@ -39366,14 +39431,16 @@ function assumedRows(lines2) {
 function otherEntryFields(workspace2, submitted) {
   const others = [...declaredEntryPoints(recipes(workspace2)).values()].filter((entry2) => entry2.name !== "web");
   if (!others.length) return "";
-  return html2`<div class="sc-field">
+  return html2`<div class="e84-field">
 		<details
-			class="sc-fold"
+			class="e84-fold"
 			data-more
 			${others.some((entry2) => submitted?.[`entry.${entry2.name}`]) ? html2`open` : ""}
 		>
 			<summary>Not a web application?</summary>
-			<p class="sc-help">Give the entries that the tool of the application needs, and leave the address empty.</p>
+			<p class="e84-field__help">
+				Give the entries that the tool of the application needs, and leave the address empty.
+			</p>
 			${others.map(
     (entry2) => entryField(
       `setup-entry-${entry2.name}`,
@@ -39388,8 +39455,8 @@ function otherEntryFields(workspace2, submitted) {
 	</div>`;
 }
 function setupForm(context2, workspace2, invalidAddress, titled = false) {
-  const title3 = titled ? html2`<h2 class="sc-card-h">New target</h2>
-				<p class="sc-help">Give the address of the application to test.</p>` : "";
+  const title3 = titled ? html2`<h2 class="e84-card__title">New target</h2>
+				<p class="e84-field__help">Give the address of the application to test.</p>` : "";
   const body = html2`${title3}${entryField(
     "setup-url",
     "url",
@@ -39404,20 +39471,20 @@ function setupForm(context2, workspace2, invalidAddress, titled = false) {
     },
     invalidAddress?.url
   )}
-		${invalidAddress ? html2`<p class="sc-error" role="alert" data-field="url" data-refusal>Give the address of the application, for example http://localhost:3000.</p>` : ""}
+		${invalidAddress ? html2`<p class="e84-field__error" role="alert" data-field="url" data-refusal>Give the address of the application, for example http://localhost:3000.</p>` : ""}
 		${otherEntryFields(workspace2, invalidAddress)}
 		<div
 			class="setup-assumed"
 			data-assumed
 			${invalidAddress?.target || invalidAddress?.environment ? "" : html2`hidden`}
 		>
-			<h2 class="sc-card-h">What Checkmate will assume</h2>
-			<p class="sc-help">
+			<h2 class="e84-card__title">What Checkmate will assume</h2>
+			<p class="e84-field__help">
 				Checkmate sets up the target from these values. Change the name or the environment here.
 			</p>
 			${entryField("setup-target", "target", "Target name", "Letters, digits, _ or -.", { "data-setup-field": true, "data-touched": invalidAddress?.target ? "1" : null }, invalidAddress?.target)}
 			${entryField("setup-environment", "environment", "Environment (optional)", "For example staging. A name that starts with prod is a production instance.", { "data-setup-field": true }, invalidAddress?.environment)}
-			<dl class="sc-facts" data-assumed-list></dl>
+			<dl class="e84-facts" data-assumed-list></dl>
 		</div>
 		${choice(
     "operations",
@@ -39428,7 +39495,7 @@ function setupForm(context2, workspace2, invalidAddress, titled = false) {
     ],
     invalidAddress?.operations ?? ""
   )}
-		<p class="sc-help" data-operations-help>Type the address, or the entries, first.</p>
+		<p class="e84-field__help" data-operations-help>Type the address, or the entries, first.</p>
 		<input type="hidden" name="confirmed" value="" />`;
   return shell2(context2, "/setup", body, "Set up the target");
 }
@@ -39443,7 +39510,7 @@ function firstRunPage(workspace2, context2, onHome, back = "/", invalidAddress) 
       ["New target", null]
     ],
     back: onHome ? null : back,
-    body: html2`<div class="sc-page">
+    body: html2`<div class="e84-stack">
 			${heading({ title: onHome ? "Set up the application" : "New target", sub: onHome ? "Checkmate has no target yet. Give the address of the application to test." : "Give the address of the application to test." })}
 			${setupForm(context2, workspace2, invalidAddress)}
 		</div>`
@@ -39451,8 +39518,8 @@ function firstRunPage(workspace2, context2, onHome, back = "/", invalidAddress) 
 }
 function newChangePage(context2, defaults, onHome) {
   const chosen = defaults.targets.find((target) => target.targetId === defaults.target) ?? defaults.targets[0];
-  const targets = defaults.targets.length > 1 ? html2`<div class="sc-field">
-					<label class="sc-label" for="change-target">Target</label>
+  const targets = defaults.targets.length > 1 ? html2`<div class="e84-field">
+					<label class="e84-field__label" for="change-target">Target</label>
 					<select id="change-target" name="target" aria-describedby="change-target-help" data-new-target>
 						${defaults.targets.map(
     (target) => html2`<option
@@ -39465,7 +39532,7 @@ function newChangePage(context2, defaults, onHome) {
 								</option>`
   )}
 					</select>
-					<p class="sc-help" id="change-target-help">
+					<p class="e84-field__help" id="change-target-help">
 						The application to test. <a class="tap" href="/setup" data-new-target-link>New target</a>
 					</p>
 				</div>` : html2`<input
@@ -39474,7 +39541,7 @@ function newChangePage(context2, defaults, onHome) {
 						value="${chosen.targetId}"
 						${chosen.local ? "" : html2`data-nonlocal data-address="${chosen.address ?? ""}"`}
 					/>
-					<p class="sc-help" data-new-target-note>
+					<p class="e84-field__help" data-new-target-note>
 						Target <strong>${chosen.targetId}</strong>.
 						<a class="tap" href="/setup" data-new-target-link>New target</a>
 					</p>`;
@@ -39511,7 +39578,7 @@ function newChangePage(context2, defaults, onHome) {
 		<input type="hidden" name="harness" value="${context2.harness}" />
 		${entryField("change-rules", "rules", "Testers may use without asking", testerToolHelp(context2.harness), {}, context2.testerRules)}
 		${testerModels(context2)}
-		<details class="sc-fold" data-more>
+		<details class="e84-fold" data-more>
 			<summary>More</summary>
 			${entryField("change-since", "since", "Since (git ref)", "Without it, Checkmate uses the default branch of origin.")}
 			${entryField("change-until", "until", "Until (git ref)", "Needs Since.")}
@@ -39527,7 +39594,7 @@ function newChangePage(context2, defaults, onHome) {
       ["New change", null]
     ],
     back: onHome ? null : "/",
-    body: html2`<div class="sc-page">
+    body: html2`<div class="e84-stack">
 			${heading({ title: "New change", sub: "Give the ticket of a change. Checkmate makes a plan from it and starts the first test." })}
 			${shell2(context2, "/new", body, "Start the test")}
 		</div>`
@@ -39572,7 +39639,7 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
       ]
     })}
 			<div
-				class="sc-card sc-record${item.decision ? "" : " is-block"}"
+				class="e84-card sc-record${item.decision ? "" : " is-block"}"
 				data-region="permission-record"
 				data-drawer
 				data-back="${back}"
@@ -39581,38 +39648,38 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
 				${moves ? html2`data-moves-on data-next="${after}"` : ""}
 			>
 				<div data-stale-slot>
-					${refusal && !refusal.field ? html2`<p class="sc-error" role="alert">${refusal.error}</p>` : ""}
+					${refusal && !refusal.field ? html2`<p class="e84-field__error" role="alert">${refusal.error}</p>` : ""}
 				</div>
 				${drawerHead({
       label: name2,
       tags: html2`${item.decision ? statusMark({ state: item.decision.kind === "closed" ? "stopped" : "completed", label: item.decision.kind === "closed" ? "Closed" : "Answered" }) : askBadge()}
-						<span class="sc-c-id">${name2}</span>
-						<span class="sc-c-id">${item.decision ? ago(item.at) : waitsFor(item)}</span>`,
+						<span class="e84-row__id">${name2}</span>
+						<span class="e84-row__id">${item.decision ? ago(item.at) : waitsFor(item)}</span>`,
       title: title3,
       titleText: title3
     })}
-				${item.decision ? html2`<p class="sc-notice" role="status" data-key="state">
+				${item.decision ? html2`<p class="e84-notice" role="status" data-key="state">
 								${stateOf(item)}
 								${moves ? html2`This view moves on in 2 seconds. Press any key to move on now.` : html2`This request has no options now.`}
 							</p>` : ""}
 				<section aria-labelledby="asked-title">
-					<h2 class="sc-card-h" id="asked-title">What it asks</h2>
+					<h2 class="e84-card__title" id="asked-title">What it asks</h2>
 					${asked(item)}
 				</section>
 				${choices2.length ? html2`<section
-								class="sc-opt-section"
+								class="e84-options__section"
 								aria-labelledby="options-title"
 								data-key="options:${name2}"
 							>
-								<h2 class="sc-card-h" id="options-title">Options</h2>
+								<h2 class="e84-card__title" id="options-title">Options</h2>
 								<ol class="sc-ask-list asks">
-									${choices2.map((choice2, index2) => html2`<li>${optionOf(context2, item, from, choice2, index2 + 1)}<span class="sc-help">${choice2.text}</span></li>`)}
+									${choices2.map((choice2, index2) => html2`<li>${optionOf(context2, item, from, choice2, index2 + 1)}<span class="e84-field__help">${choice2.text}</span></li>`)}
 								</ol>
-								<div class="sc-c-extra" data-extra="deny" ${refusal?.field ? "" : html2`hidden`}>
+								<div class="e84-row__extra" data-extra="deny" ${refusal?.field ? "" : html2`hidden`}>
 									<form
 										method="post"
 										action="${recordPath(item)}"
-										class="sc-form"
+										class="e84-form"
 										id="deny"
 										data-field-form
 									>
@@ -39626,10 +39693,10 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
 											data-missing="Write the reason first. The tester gets it."
 										>
 ${refusal?.reason ?? ""}</textarea>
-										${refusal?.field ? html2`<p class="sc-error" role="alert" data-field="reason">${refusal.error}</p>` : ""}
-										<div class="sc-row-btns">
+										${refusal?.field ? html2`<p class="e84-field__error" role="alert" data-field="reason">${refusal.error}</p>` : ""}
+										<div class="e84-actions">
 											${button({ label: "Deny", emphasis: "primary" })}
-											<span class="sc-note sc-muted"
+											<span class="e84-note e84-muted"
 												>Enter sends. Shift+Enter starts a new line. Esc keeps the draft.</span
 											>
 										</div>
@@ -39637,13 +39704,13 @@ ${refusal?.reason ?? ""}</textarea>
 								</div>
 							</section>` : ""}
 				<section aria-labelledby="details-title">
-					<h2 class="sc-card-h" id="details-title">Details</h2>
-					<dl class="sc-facts">
+					<h2 class="e84-card__title" id="details-title">Details</h2>
+					<dl class="e84-facts">
 						<dt>Tool</dt>
-						<dd class="sc-mono">${item.tool}</dd>
+						<dd>${item.tool}</dd>
 						<dt>Folder</dt>
 						<dd class="path">
-							${item.cwd ? html2`<code>${breakAtSlashes(item.cwd)}</code>` : html2`<span class="sc-muted">not recorded</span>`}
+							${item.cwd ? html2`<code>${breakAtSlashes(item.cwd)}</code>` : html2`<span class="e84-muted">not recorded</span>`}
 						</dd>
 						<dt>Asked by</dt>
 						<dd>${askerName(item)}</dd>
@@ -39656,7 +39723,7 @@ ${refusal?.reason ?? ""}</textarea>
 					</dl>
 				</section>
 				${rules.length ? html2`<section aria-labelledby="rules-title">
-								<h2 class="sc-card-h" id="rules-title">
+								<h2 class="e84-card__title" id="rules-title">
 									Rules of this ${item.fromRequest ? "chat" : "test"}
 								</h2>
 								${rulesLines(rules, item.fromRequest ? "chat" : "test")}
@@ -39672,7 +39739,7 @@ function emptyRecord(explorationId, requestId2) {
     status: 404,
     back: "/activity",
     body: html2`${heading({ title: "No such request", sub: `Run ${explorationId} has no permission request ${requestId2}.` })}
-			<p class="sc-row-btns">${formButton({ label: "Activity", href: "/activity", emphasis: "primary" })}</p>`
+			<p class="e84-actions">${formButton({ label: "Activity", href: "/activity", emphasis: "primary" })}</p>`
   };
 }
 
@@ -39758,9 +39825,9 @@ function ownChanges(form, fresh) {
   }
 }
 function unsavedPanel(unsaved) {
-  return html2`<section class="sc-card unsaved" aria-labelledby="unsaved-title">
-		<h2 class="sc-card-h" id="unsaved-title">Your changes (not saved)</h2>
-		<p class="sc-help">
+  return html2`<section class="e84-card unsaved" aria-labelledby="unsaved-title">
+		<h2 class="e84-card__title" id="unsaved-title">Your changes (not saved)</h2>
+		<p class="e84-field__help">
 			The editor below shows the latest version. These are the values that you changed. Apply the changes again,
 			then save.
 		</p>
@@ -39768,11 +39835,11 @@ function unsavedPanel(unsaved) {
 	</section>`;
 }
 function removalField(state) {
-  return html2`<div class="sc-field" data-removal${state.removed.length ? "" : html2` hidden`}>
-		<label class="sc-label" for="removal">Reason for removal</label>
-		<p class="sc-help" id="removal-help">
-			The edit removes <span class="sc-mono" data-removal-tests>${state.removed.join(", ")}</span>. Checkmate
-			records who removed which tests and why.
+  return html2`<div class="e84-field" data-removal${state.removed.length ? "" : html2` hidden`}>
+		<label class="e84-field__label" for="removal">Reason for removal</label>
+		<p class="e84-field__help" id="removal-help">
+			The edit removes <span data-removal-tests>${state.removed.join(", ")}</span>. Checkmate records who removed
+			which tests and why.
 		</p>
 		<textarea id="removal" name="rationale" rows="2" aria-describedby="removal-help">${state.rationale}</textarea>
 	</div>`;
@@ -39785,14 +39852,14 @@ function areaField(label, name2, value2, rows3, help3 = "") {
 }
 function requirementFields(requirement, i) {
   return html2`<fieldset class="edit-card" id="edit-${requirement.id}">
-		<legend class="sc-mono">${requirement.id}</legend>
+		<legend>${requirement.id}</legend>
 		${areaField("Text", `r${i}.text`, requirement.text, 2)}
 		${inputField("Source", `r${i}.source`, requirement.source, "Where the requirement comes from.")}
 	</fieldset>`;
 }
 function testFields(test, i) {
   return html2`<fieldset class="edit-card" id="edit-${test.id}">
-		<legend><span class="sc-mono">${test.id}</span> ${test.title}</legend>
+		<legend><span>${test.id}</span> ${test.title}</legend>
 		${inputField("Title", `t${i}.title`, test.title)}
 		<div class="edit-row">
 			${inputField("Capability", `t${i}.capability`, test.capability)}
@@ -39806,15 +39873,15 @@ function testFields(test, i) {
   )}
 		${areaField("Preconditions", `t${i}.preconditions`, test.preconditions.join("\n"), 2, "One per line.")}
 		${areaField("Action", `t${i}.action`, test.action, 2)}
-		<div class="sc-field">
-			<p class="sc-label">Assertions</p>
+		<div class="e84-field">
+			<p class="e84-field__label">Assertions</p>
 			${test.assertions.length ? html2`<ul class="edit-asrs">
 							${test.assertions.map(
     (assertion, j) => html2`<li>
 										<label class="aid" for="t${i}.a${j}.check">${assertion.id}</label>
 										<textarea id="t${i}.a${j}.check" name="t${i}.a${j}.check" rows="1">
 ${assertion.check}</textarea>
-										<label class="sc-sr" for="t${i}.a${j}.kind"
+										<label class="e84-sr" for="t${i}.a${j}.kind"
 											>Check kind of ${assertion.id}</label
 										>
 										<select id="t${i}.a${j}.kind" name="t${i}.a${j}.kind">
@@ -39829,7 +39896,7 @@ ${assertion.check}</textarea>
 										</select>
 									</li>`
   )}
-						</ul>` : html2`<p class="sc-help">No assertions. Add them in the JSON editor.</p>`}
+						</ul>` : html2`<p class="e84-field__help">No assertions. Add them in the JSON editor.</p>`}
 		</div>
 	</fieldset>`;
 }
@@ -39841,8 +39908,8 @@ function coverageMatrix(candidate) {
     rows: candidate.requirements.map(
       (requirement) => html2`<tr>
 					<th scope="row">
-						<span class="sc-mono">${requirement.id}</span>
-						<span class="sc-muted sc-note matrix-text">${requirement.text}</span>
+						<span>${requirement.id}</span>
+						<span class="e84-muted e84-note matrix-text">${requirement.text}</span>
 					</th>
 					${candidate.tests.map(
         (test) => html2`<td>
@@ -39868,7 +39935,7 @@ function hidden4(context2, sha256, mode, orig) {
 }
 function actorLine(context2, state, path, mode) {
   if (context2.actor)
-    return html2`<p class="sc-help">
+    return html2`<p class="e84-field__help">
 			Saving as <strong>${context2.actor}</strong>.
 			<a class="tap" href="/actor?back=${encodeURIComponent(path)}">Change name</a>
 		</p>`;
@@ -39898,7 +39965,7 @@ function editPage(store, context2, planId, revision2, state = null) {
   const next = revision2 + 1;
   const save2 = frozen ? `Save as ${planId}@${next}` : "Save changes";
   const why = frozen === "run" ? `A run uses ${subject}.` : frozen === "promotion" ? `${subject} was promoted.` : `${subject} is approved.`;
-  const status = frozen ? notice({
+  const status2 = frozen ? notice({
     kind: "warn",
     content: html2`<strong
 						>${why} Saving creates revision ${next}${needsApproval ? ", which needs approval" : ""}.</strong
@@ -39922,8 +39989,8 @@ function editPage(store, context2, planId, revision2, state = null) {
     rationale: ""
   };
   const messages2 = html2`${shown2.stale ? notice({ kind: "warn", content: shown2.stale }) : ""}
-	${shown2.error ? html2`<p class="sc-error" role="alert" data-field="${shown2.field ?? ""}">${shown2.error}</p>` : ""}`;
-  const buttons = (mode) => html2`<div class="sc-row-btns">
+	${shown2.error ? html2`<p class="e84-field__error" role="alert" data-field="${shown2.field ?? ""}">${shown2.error}</p>` : ""}`;
+  const buttons = (mode) => html2`<div class="e84-actions">
 				${formButton({ label: save2, emphasis: "primary" })}
 				${formButton({ label: "Cancel", href: `/plans/${subject}` })}
 			</div>
@@ -39932,28 +39999,30 @@ function editPage(store, context2, planId, revision2, state = null) {
     title: title3,
     sub: detail.plan.objective,
     meta: html2`
-				<a class="sc-mono" href="/plans/${subject}">${subject}</a>
+				<a href="/plans/${subject}">${subject}</a>
 				<span title="${detail.sha256}">sha256 <code>${short2(detail.sha256)}</code></span>
 			`
   })}
 		${shown2.unsaved === null ? "" : unsavedPanel(shown2.unsaved)}
 		<div data-region="edit" data-stale-message="${planId} changed. Review it before you save.">
-			<div data-stale-slot>${status} ${messages2}</div>
+			<div data-stale-slot>${status2} ${messages2}</div>
 			<form method="post" action="${path}" class="edit-form" data-edit-form>
 				${hidden4(context2, detail.sha256, "form", shown2.orig)}
 				<section aria-labelledby="edit-requirements">
 					<h2 id="edit-requirements">
-						Requirements <span class="sc-count-n">${shown2.candidate.requirements.length}</span>
+						Requirements <span class="e84-muted">${shown2.candidate.requirements.length}</span>
 					</h2>
 					<div class="stack">${shown2.candidate.requirements.map(requirementFields)}</div>
 				</section>
 				<section aria-labelledby="edit-tests">
-					<h2 id="edit-tests">Tests <span class="sc-count-n">${shown2.candidate.tests.length}</span></h2>
+					<h2 id="edit-tests">Tests <span class="e84-muted">${shown2.candidate.tests.length}</span></h2>
 					<div class="stack">${shown2.candidate.tests.map(testFields)}</div>
 				</section>
 				<section aria-labelledby="edit-coverage">
 					<h2 id="edit-coverage">Coverage</h2>
-					<p class="sc-help">Mark the requirements that each test covers. Each test covers one or more.</p>
+					<p class="e84-field__help">
+						Mark the requirements that each test covers. Each test covers one or more.
+					</p>
 					${coverageMatrix(shown2.candidate)}
 				</section>
 				<div class="edit-save">${buttons("form")}</div>
@@ -39968,12 +40037,12 @@ function editPage(store, context2, planId, revision2, state = null) {
 					data-test-ids="${detail.plan.tests.map((test) => test.id).join(" ")}"
 				>
 					${hidden4(context2, detail.sha256, "json", shown2.orig)}
-					<p class="sc-help">
+					<p class="e84-field__help">
 						Add or remove requirements, tests, assertions, and gaps. The JSON has the fields of a plan
 						candidate:
 						<code>requirements</code>, <code>tests</code>, and <code>gaps</code>.
 					</p>
-					<label class="sc-sr" for="json">Plan candidate JSON</label>
+					<label class="e84-sr" for="json">Plan candidate JSON</label>
 					<textarea id="json" name="json" rows="24" class="code" spellcheck="false">${shown2.json}</textarea>
 					${removalField(shown2)} ${buttons("json")}
 				</form>
@@ -39997,14 +40066,28 @@ function editPage(store, context2, planId, revision2, state = null) {
 }
 
 // plugin/src/ui/components/banner.ts
-function blockingBanner({ count: count2, title: title3, text: text2, action: action2, href }) {
-  return html2`<div class="sc-banner">
-		<b class="sc-banner-n">${count2}</b>
-		<div class="sc-banner-t">
-			<b>${title3}</b>
-			<span>${text2}</span>
+function blockingBanner({ count: count2, title: title3, text: text2, action: action2, href, form = "bar" }) {
+  const answer2 = html2`<div class="e84-banner__actions">
+		<a class="e84-btn e84-btn--inverse" href="${href}">${action2}</a>
+	</div>`;
+  if (form === "dialog")
+    return html2`<div class="e84-banner">
+			<div class="e84-banner__box">
+				<span class="e84-banner__tag" aria-hidden="true">Attention</span>
+				<b class="e84-banner__figure">${String(count2).padStart(2, "0")}</b>
+				<b class="e84-banner__title">${title3}</b>
+				<span class="e84-banner__text">${text2}</span>
+				${answer2}
+			</div>
+		</div>`;
+  return html2`<div class="e84-banner e84-banner--bar">
+		<div class="e84-banner__box">
+			<div class="e84-banner__line">
+				<b class="e84-banner__n">${count2}</b> <b class="e84-banner__title">${title3}.</b>
+				<span class="e84-banner__text">${text2}</span>
+			</div>
+			${answer2}
 		</div>
-		<a class="sc-btn is-you is-lg" href="${href}">${action2}</a>
 	</div>`;
 }
 
@@ -40013,7 +40096,7 @@ var actions = ["accept", "right", "defer", "handoff", "copy", "allow", "deny"];
 function bulkBar({ planId, csrf }) {
   const action2 = (name2, label = "") => button({ label, keyName: "", attrs: { type: "button", "data-bulk-action": name2 } });
   return html2`<div
-		class="sc-bulk"
+		class="e84-bulk"
 		data-bulk
 		data-plan="${planId}"
 		data-csrf="${csrf}"
@@ -40021,7 +40104,7 @@ function bulkBar({ planId, csrf }) {
 		aria-label="Selection"
 		hidden
 	>
-		<span class="sc-crumb" data-bulk-count aria-live="polite"></span>
+		<span class="e84-bulk__count" data-bulk-count aria-live="polite"></span>
 		${join17(
     actions.map((name2) => action2(name2)),
     " "
@@ -40033,7 +40116,7 @@ function bulkBar({ planId, csrf }) {
 // plugin/src/ui/components/facts.ts
 function facts({ rows: rows3 }) {
   const shown2 = rows3.filter(([, value2]) => value2 !== false);
-  return html2`<dl class="sc-facts">
+  return html2`<dl class="e84-facts">
 		${shown2.map(
     ([label, value2]) => html2`<dt>${label}</dt>
 					<dd>${value2}</dd>`
@@ -40043,7 +40126,7 @@ function facts({ rows: rows3 }) {
 function recordFacts({ rows: rows3 }) {
   const shown2 = rows3.filter(([, value2]) => value2);
   if (!shown2.length) return "";
-  return html2`<dl class="sc-facts">
+  return html2`<dl class="e84-facts">
 		${shown2.map(
     ([label, value2]) => html2`<dt>${label}</dt>
 					<dd>${value2}</dd>`
@@ -40053,45 +40136,47 @@ function recordFacts({ rows: rows3 }) {
 
 // plugin/src/ui/components/tabs.ts
 function tabLabel(tab) {
-  return html2`${tab.label}${tab.count === void 0 ? "" : html2`<b>${tab.count}</b>`}`;
+  return html2`${tab.label}${tab.count === void 0 ? "" : html2` <b class="e84-tab__n">${tab.count}</b>`}`;
 }
 function pageTabs({ label, tabs: tabs2, current: current2 }) {
-  return html2`<nav class="sc-tabs" aria-label="${label}">
+  return html2`<nav class="e84-tabs" aria-label="${label}">
 		${tabs2.map(
-    (tab) => html2`<a class="sc-tab" href="${tab.href}" ${tab.href === current2 ? html2`aria-current="page"` : ""}
+    (tab) => html2`<a class="e84-tab" href="${tab.href}" ${tab.href === current2 ? html2`aria-current="page"` : ""}
 					>${tabLabel(tab)}</a
 				>`
   )}
 	</nav>`;
 }
 function jumpLinks({ links }) {
-  return html2`<nav class="sc-tabs" aria-label="On this page">
-		${links.map((link2) => html2`<a class="sc-tab${link2.hot ? " is-hot" : ""}" href="${link2.href}">${tabLabel(link2)}</a>`)}
+  return html2`<nav class="e84-tabs" aria-label="On this page">
+		${links.map((link2) => html2`<a class="e84-tab${link2.hot ? " e84-tab--hot" : ""}" href="${link2.href}">${tabLabel(link2)}</a>`)}
 	</nav>`;
 }
 
 // plugin/src/ui/screens/plan.ts
 function testLink(planId, revision2, reference2) {
   const [owner, id2] = reference2.includes(":") ? reference2.split(":") : [null, reference2];
-  return owner ? html2`<a class="sc-mono" href="/plans/${owner}#${id2}">${reference2}</a>` : html2`<a class="sc-mono" href="/plans/${planId}@${revision2}#${id2}">${reference2}</a>`;
+  return owner ? html2`<a href="/plans/${owner}#${id2}">${reference2}</a>` : html2`<a href="/plans/${planId}@${revision2}#${id2}">${reference2}</a>`;
 }
 function ids(values, link2) {
-  return values.length ? join17(values.map(link2), ", ") : html2`<span class="sc-muted">none</span>`;
+  return values.length ? join17(values.map(link2), ", ") : html2`<span class="e84-muted">none</span>`;
 }
 function removeTest(context2, detail, test) {
   const subject = `${detail.planId}@${detail.revision}`;
   const actor = context2.actor ? "" : html2`${field({ id: `remove-actor-${test.id}`, label: "Your name", control: textInput({ id: `remove-actor-${test.id}`, name: "actor", attrs: { required: true, autocomplete: "name" } }) })}`;
   return html2`<details class="test-remove" data-open-key="remove:${test.id}">
 		${formButton({ label: `Remove ${test.id}`, element: "summary", inline: true })}
-		<form method="post" action="/plans/${subject}/edit" class="sc-form">
+		<form method="post" action="/plans/${subject}/edit" class="e84-form">
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
 			<input type="hidden" name="sha" value="${detail.sha256}" />
 			<input type="hidden" name="mode" value="remove" />
 			<input type="hidden" name="test" value="${test.id}" />
 			${field({ id: `remove-${test.id}`, label: "Reason for removal", control: textArea({ id: `remove-${test.id}`, name: "rationale", rows: 2, attrs: { required: true, "data-rationale": true } }) })}
 			${actor}
-			<p class="sc-help">Checkmate saves a new revision without ${test.id} and records who removed it and why.</p>
-			<div class="sc-row-btns">
+			<p class="e84-field__help">
+				Checkmate saves a new revision without ${test.id} and records who removed it and why.
+			</p>
+			<div class="e84-actions">
 				${formButton({ label: `Remove ${test.id}`, attrs: { "data-needs-rationale": true } })}
 			</div>
 		</form>
@@ -40109,25 +40194,16 @@ function testCard(detail, test, remove = "") {
 		<div class="test-b">
 			${facts({
     rows: [
-      [
-        "Requirements",
-        ids(test.requirementIds, (id2) => html2`<a class="sc-mono" href="#${id2}">${id2}</a>`)
-      ],
+      ["Requirements", ids(test.requirementIds, (id2) => html2`<a href="#${id2}">${id2}</a>`)],
       [
         "Depends on",
         test.dependsOn.length > 0 && ids(test.dependsOn, (id2) => testLink(planId, revision2, id2))
       ],
-      [
-        "Gaps",
-        test.gapIds.length > 0 && ids(test.gapIds, (id2) => html2`<a class="sc-mono" href="#${id2}">${id2}</a>`)
-      ],
-      [
-        "Operations",
-        test.operations.length > 0 && html2`<span class="sc-mono">${test.operations.join(", ")}</span>`
-      ],
+      ["Gaps", test.gapIds.length > 0 && ids(test.gapIds, (id2) => html2`<a href="#${id2}">${id2}</a>`)],
+      ["Operations", test.operations.length > 0 && html2`<span>${test.operations.join(", ")}</span>`],
       [
         "Preconditions",
-        test.preconditions.length > 0 && html2`<ul class="sc-plain">
+        test.preconditions.length > 0 && html2`<ul>
 								${test.preconditions.map((item) => html2`<li>${item}</li>`)}
 							</ul>`
       ],
@@ -40142,7 +40218,7 @@ function testCard(detail, test, remove = "") {
 									<span class="box" aria-hidden="true"></span>
 									<span class="aid">${assertion.id}</span>
 									<span class="check">${assertion.check}</span>
-									<span class="sc-chip">${words2(assertion.checkKind)}</span>
+									<span class="e84-chip">${words2(assertion.checkKind)}</span>
 								</li>`
   )}
 					</ul>` : html2`<p class="test-note">No assertions yet. A blocking gap must be answered first.</p>`}
@@ -40157,20 +40233,20 @@ function gapRow(detail, gap) {
   const pending = detail.pendingDecisions.find((item) => item.gapId === gap.id);
   const answerable = gap.status === "open" && !pending && detail.revision === detail.latestRevision;
   const affects = [...gap.requirementIds, ...gap.testIds];
-  const head = html2`<span class="id sc-mono">${gap.id}</span>
+  const head = html2`<span class="id">${gap.id}</span>
 		${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
-		<span class="gap-refs sc-muted"
+		<span class="gap-refs e84-muted"
 			>${affects.length ? `affects ${affects.join(", ")}` : "affects the whole plan"}</span
 		>`;
-  const content = html2`<p class="sc-muted">${gap.consequence}</p>
+  const content = html2`<p class="e84-muted">${gap.consequence}</p>
 		${decision ? html2`<p class="gap-d">
 						${statusMark({ state: decision.kind })} ${decision.value}
-						<span class="sc-muted">· ${decision.actor}</span>
+						<span class="e84-muted">· ${decision.actor}</span>
 					</p>` : ""}
 		${pending ? html2`<p class="gap-d">
 						${statusMark({ state: "pending", label: "decision pending" })} ${words2(pending.kind)}:
 						${pending.value}
-						<span class="sc-muted">· ${pending.actor} · applies in the next revision</span>
+						<span class="e84-muted">· ${pending.actor} · applies in the next revision</span>
 					</p>` : ""}
 		${answerable ? html2`<p>
 						${formButton({ label: `Answer ${gap.id}`, href: `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`, inline: true })}
@@ -40193,7 +40269,7 @@ function gapRow(detail, gap) {
 }
 function gapsList(detail) {
   const gaps = detail.plan.gaps;
-  if (!gaps.length) return html2`<p class="sc-empty is-line">No gap. The plan has no open question.</p>`;
+  if (!gaps.length) return html2`<p class="e84-empty e84-empty--line">No gap. The plan has no open question.</p>`;
   const open = gaps.filter((gap) => gap.status === "open");
   const closed = gaps.filter((gap) => gap.status !== "open");
   return html2`<ul class="gaps">
@@ -40202,7 +40278,7 @@ function gapsList(detail) {
 }
 function runsTable(detail) {
   if (!detail.runs.length)
-    return html2`<p class="sc-empty is-line">
+    return html2`<p class="e84-empty e84-empty--line">
 			No run uses this plan yet. Approve the plan, then choose <strong>Test build…</strong> on its review page.
 		</p>`;
   return dataTable({
@@ -40210,12 +40286,12 @@ function runsTable(detail) {
     rows: [...detail.runs].reverse().map(
       (run2) => tableRow({
         cells: [
-          html2`<a class="sc-mono" href="/runs/${run2.runId}">${run2.runId}</a>`,
-          html2`<a class="sc-mono" href="/plans/${detail.planId}@${run2.revision}">@${run2.revision}</a>`,
+          html2`<a href="/runs/${run2.runId}">${run2.runId}</a>`,
+          html2`<a href="/plans/${detail.planId}@${run2.revision}">@${run2.revision}</a>`,
           { content: run2.build, attrs: { class: "is-mono" } },
           { content: run2.instanceId, attrs: { class: "is-mono" } },
           statusCounts({ counts: run2.counts }),
-          run2.completion ? statusMark({ state: run2.completion }) : html2`<span class="sc-muted">running</span>`,
+          run2.completion ? statusMark({ state: run2.completion }) : html2`<span class="e84-muted">running</span>`,
           runStatus2(run2),
           { content: time(run2.startedAt), attrs: { class: "is-muted" } }
         ],
@@ -40234,9 +40310,9 @@ function requirementsTable(plan) {
         cells: [
           { content: requirement.id, attrs: { class: "is-mono" } },
           html2`${requirement.text}
-						<div class="sc-muted sc-note">Source <code>${requirement.source}</code></div>
-						${hasMetadata(requirement.metadata) ? html2`<div class="sc-note">${metadataList(requirement.metadata)}</div>` : ""}`,
-          html2`${ids(coverage2?.testIds ?? [], (id2) => html2`<a class="sc-mono" href="#${id2}">${id2}</a>`)}`,
+						<div class="e84-muted e84-note">Source <code>${requirement.source}</code></div>
+						${hasMetadata(requirement.metadata) ? html2`<div class="e84-note">${metadataList(requirement.metadata)}</div>` : ""}`,
+          html2`${ids(coverage2?.testIds ?? [], (id2) => html2`<a href="#${id2}">${id2}</a>`)}`,
           coverage2 ? statusMark({ state: coverage2.status }) : ""
         ],
         attrs: { id: requirement.id }
@@ -40247,18 +40323,18 @@ function requirementsTable(plan) {
 }
 function decisionsList(plan) {
   if (!plan.decisions.length && !plan.assumptions.length)
-    return html2`<p class="sc-empty is-line">No decision applied yet.</p>`;
+    return html2`<p class="e84-empty e84-empty--line">No decision applied yet.</p>`;
   return html2`${plan.decisions.length ? dataTable({
     columns: ["Gap", "Kind", "Decision", "By"],
     rows: plan.decisions.map(
       (decision) => tableRow({
         attrs: { title: decision.id },
         cells: [
-          html2`<a class="sc-mono" href="#${decision.gapId}">${decision.gapId}</a>`,
+          html2`<a href="#${decision.gapId}">${decision.gapId}</a>`,
           statusMark({ state: decision.kind }),
           {
             content: html2`${decision.value}
-										<div class="sc-muted sc-note">
+										<div class="e84-muted e84-note">
 											Rationale:
 											${decision.rationale}${decision.source ? html2` · Source <code>${decision.source}</code>` : ""}
 										</div>`,
@@ -40270,8 +40346,8 @@ function decisionsList(plan) {
     ),
     scroll: true
   }) : ""}
-	${plan.assumptions.length ? html2`<h3 class="sc-sub-h">Assumptions</h3>
-					<ul class="sc-plain">
+	${plan.assumptions.length ? html2`<h3 class="e84-section e84-section--sub">Assumptions</h3>
+					<ul>
 						${plan.assumptions.map((item) => html2`<li>${item.text}</li>`)}
 					</ul>` : ""}`;
 }
@@ -40302,7 +40378,7 @@ function changeLine(line) {
 		<span
 			>${changed[2]}: <span class="was">${plainValue(changed[3])}</span
 			><span aria-hidden="true" class="arrow">${glyph("\u2192")}</span
-			><span class="sc-sr">changed to</span>${plainValue(changed[4])}</span
+			><span class="e84-sr">changed to</span>${plainValue(changed[4])}</span
 		>
 	</li>`;
 }
@@ -40350,12 +40426,15 @@ function approvalPanel(store, context2, detail, state, extra = null) {
   const subject = `${detail.planId}@${detail.revision}`;
   const latest = detail.approval.latest;
   if (detail.approval.policy === "none")
-    return recordPanel("Approval", html2`<p class="sc-help">The target policy does not require plan approval.</p>`);
+    return recordPanel(
+      "Approval",
+      html2`<p class="e84-field__help">The target policy does not require plan approval.</p>`
+    );
   if (latest && latest.sha256 === detail.sha256 && !state)
     return recordPanel(
       "Approval",
       html2`<p class="subj">${statusMark({ state: latest.verdict })} ${subject}</p>
-				<p class="sc-help">
+				<p class="e84-field__help">
 					By ${latest.actor} · ${time(latest.at)} · sha256 <code>${short2(latest.sha256)}</code>
 				</p>
 				<blockquote>${latest.rationale}</blockquote>
@@ -40385,7 +40464,7 @@ function approvalPanel(store, context2, detail, state, extra = null) {
       },
       staleMessage: `${detail.planId} changed. Review it before you decide.`,
       ...extra ? { extra } : {},
-      intro: html2`<p class="sc-help">${planSummaryLine(detail.plan)}</p>`
+      intro: html2`<p class="e84-field__help">${planSummaryLine(detail.plan)}</p>`
     },
     state ?? emptyState()
   );
@@ -40464,19 +40543,21 @@ function recordSection(id2, title3, count2, body, open, region = "", link2 = "")
 function section(id2, title3, count2, body, region = "", link2 = "") {
   if (count2 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
   return html2`<section
-		class="sc-sec"
+		class="e84-sec"
 		id="${id2}"
 		aria-labelledby="${id2}-h"
 		${region ? html2`data-region="${region}"` : ""}
 	>
-		<h2 class="sc-sec-h" id="${id2}-h">${title3}${count2 === null ? "" : html2`<b>${count2}</b>`}${link2}</h2>
+		<h2 class="e84-section" id="${id2}-h">${title3}${count2 === null ? "" : html2`<b>${count2}</b>`}${link2}</h2>
 		${body}
 	</section>`;
 }
 function rulesTable(review) {
   const board2 = ruleBoard(review);
   if (!board2.builds.length && board2.rows.length <= 1)
-    return html2`<p class="sc-empty is-line">No rule is tested yet. Rules come from the first exploration.</p>`;
+    return html2`<p class="e84-empty e84-empty--line">
+			No rule is tested yet. Rules come from the first exploration.
+		</p>`;
   return dataTable({
     columns: ["Rule", "Name", { label: "Tests", attrs: { class: "is-num" } }, ...board2.builds],
     rows: board2.rows.map(
@@ -40495,7 +40576,7 @@ function rulesTable(review) {
 }
 function testsTable(detail) {
   const { plan } = detail;
-  if (!plan.tests.length) return html2`<p class="sc-empty is-line">The plan has no test yet.</p>`;
+  if (!plan.tests.length) return html2`<p class="e84-empty e84-empty--line">The plan has no test yet.</p>`;
   return dataTable({
     columns: ["Test", "Name", "Requirements", "Readiness", "Checks"],
     rows: plan.tests.map(
@@ -40517,12 +40598,12 @@ function questionsSection(planId, detail, found, place) {
   const open = found.questions.filter((question) => question.answer === null).length + detail.plan.gaps.filter((gap) => gap.status === "open").length;
   const all2 = found.questions.length + detail.plan.gaps.length;
   if (place === "work" !== open > 0) return "";
-  const body = html2`${detail.plan.gaps.length ? html2`<h3 class="sc-sub-h" id="gaps">
-						Gaps of the plan <span class="sc-count-n">${detail.plan.gaps.length}</span>
+  const body = html2`${detail.plan.gaps.length ? html2`<h3 class="e84-section e84-section--sub" id="gaps">
+						Gaps of the plan <span class="e84-muted">${detail.plan.gaps.length}</span>
 					</h3>
 					<div data-region="gaps">${gapsList(detail)}</div>` : ""}
-	${found.questions.length ? html2`<h3 class="sc-sub-h">
-						Questions of the testers <span class="sc-count-n">${found.questions.length}</span>
+	${found.questions.length ? html2`<h3 class="e84-section e84-section--sub">
+						Questions of the testers <span class="e84-muted">${found.questions.length}</span>
 					</h3>
 					${questionsList(planId, found.questions)}` : ""}`;
   return place === "work" ? section("questions", "Questions", open, body, "questions") : recordSection("questions", "Questions", all2, body, false, "questions");
@@ -40550,7 +40631,7 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
   const versions = planHistory(store, planId).length;
   const actions2 = html2`${downloadMenu({ label: "Export", base: `/plans/${subject}/export`, note: "The HTML export is print-ready. Open it and print to PDF." })}
 	${latest ? formButton({ label: "Edit plan", href: `/plans/${subject}/edit`, inline: true }) : ""}`;
-  const editLink = (hash) => latest ? html2`<a class="sc-h-link" href="/plans/${subject}/edit#${hash}">Edit</a>` : "";
+  const editLink = (hash) => latest ? html2`<a class="e84-section__link" href="/plans/${subject}/edit#${hash}">Edit</a>` : "";
   const rules = ruleBoard(review).rows.filter((row2) => row2.id !== outside).length;
   const tabs2 = jumpLinks({
     links: [
@@ -40587,14 +40668,14 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
   })}
 		${nextLine(planId, plan.gaps, review, found)} ${tabs2}
 		<div data-region="banners">${newerBanner(detail)} ${pending} ${explorationBanners(found.explorations)}</div>
-		<div class="sc-stack is-loose">
+		<div class="e84-stack e84-stack--loose">
 			${approving ? approval : ""}
-			<p class="sc-lead">${plan.objective}</p>
+			<p class="e84-lede">${plan.objective}</p>
 			${questionsSection(planId, detail, found, "work")}
 			${section("runs", "Runs", detail.runs.length, runsTable(detail), "plan-runs")}
-			<section class="sc-sec" aria-labelledby="record-h">
-				<h2 class="sc-sec-h" id="record-h">Record</h2>
-				<div class="sc-stack is-tight">
+			<section class="e84-sec" aria-labelledby="record-h">
+				<h2 class="e84-section" id="record-h">Record</h2>
+				<div class="e84-stack e84-stack--tight">
 					${approving ? "" : fold({ key: "section:approval", title: "Approval", body: approval })}
 					${recordSection("rules", "Rules and builds", rules, rulesTable(review), approving)}
 					${recordSection(
@@ -40608,7 +40689,7 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
       headingId: "test-steps",
       count: null,
       open: approving,
-      body: html2`<div class="sc-stack">
+      body: html2`<div class="e84-stack">
 								${plan.tests.map(
         (test) => testCard(detail, test, latest ? removeTest(context2, detail, test) : "")
       )}
@@ -40622,7 +40703,7 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
     "requirements",
     "Requirements and coverage",
     plan.requirements.length,
-    html2`<p class="sc-help">${planSummaryLine(plan)}</p>
+    html2`<p class="e84-field__help">${planSummaryLine(plan)}</p>
 							${requirementsTable(plan)}`,
     approving,
     "",
@@ -40632,7 +40713,7 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
     "claims",
     "Claims",
     found.claims.length,
-    html2`<p class="sc-help">
+    html2`<p class="e84-field__help">
 								The merged claims of completed explorations.
 								<a href="/plans/${planId}?view=all">Open them in All items</a>.
 							</p>
@@ -40660,7 +40741,7 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
   )}
 				</div>
 			</section>
-			<p class="sc-note" data-region="plan-cost">
+			<p class="e84-note" data-region="plan-cost">
 				Total cost ${cost.costUsd === null ? "\u2014" : costText(cost.costUsd, cost.costPartial)}
 			</p>
 		</div>`;
@@ -40700,9 +40781,7 @@ function requestPage(store, planId, harness) {
   const { request: request3, target } = planRequest(store, planId);
   const found = planContext(store, planId, harness);
   const targetRef = `${target.profile.targetId}@${target.revision}`;
-  const targetLink = html2`<a
-		class="sc-mono"
-		href="/settings/targets/${target.profile.targetId}?revision=${target.revision}"
+  const targetLink = html2`<a class="" href="/settings/targets/${target.profile.targetId}?revision=${target.revision}"
 		>${targetRef}</a
 	>`;
   const instances = [...new Set(found.explorations.map((item) => item.instanceId))];
@@ -40716,19 +40795,19 @@ function requestPage(store, planId, harness) {
       ["Target", targetLink],
       [
         "Instance",
-        instances.length ? html2`<span class="sc-mono">${instances.join(", ")}</span>` : html2`<span class="sc-muted">none yet</span>`
+        instances.length ? html2`<span>${instances.join(", ")}</span>` : html2`<span class="e84-muted">none yet</span>`
       ],
       [
         "Sources",
-        sources.length ? html2`<ul class="sc-plain">
+        sources.length ? html2`<ul>
 							${sources.map((source) => html2`<li><code>${source}</code></li>`)}
-						</ul>` : html2`<span class="sc-muted">none</span>`
+						</ul>` : html2`<span class="e84-muted">none</span>`
       ],
       ["Instructions", request3.context?.instructions || false],
       [
         "Requirements",
-        (request3.requirements ?? []).length > 0 && html2`<ul class="sc-plain">
-						${(request3.requirements ?? []).map((item) => html2`<li><span class="sc-mono">${item.id}</span> ${item.text}</li>`)}
+        (request3.requirements ?? []).length > 0 && html2`<ul>
+						${(request3.requirements ?? []).map((item) => html2`<li><span>${item.id}</span> ${item.text}</li>`)}
 					</ul>`
       ]
     ]
@@ -40736,7 +40815,7 @@ function requestPage(store, planId, harness) {
   const review = reviewOf(store, planId);
   const body = html2`${heading({ title: planId, sub: request3.objective, meta: meta2 })} ${planBanner([], review)}
 		<section class="next-line" aria-labelledby="request-next" data-region="request-next">
-			<h2 class="sc-card-h" id="request-next">Next</h2>
+			<h2 class="e84-card__title" id="request-next">Next</h2>
 			${found.status.why.map((line) => html2`<p>${line}</p>`)}
 			${found.status.next.map((line) => html2`<code>${line}</code>`)}
 		</section>
@@ -40754,13 +40833,13 @@ function requestPage(store, planId, harness) {
     ]
   })}
 		<div data-region="banners">${explorationBanners(found.explorations)}</div>
-		<div class="sc-stack is-loose">
+		<div class="e84-stack e84-stack--loose">
 			${section("request", "Request", null, overview)}
 			${section(
     "claims",
     "Claims",
     found.claims.length,
-    html2`<p class="sc-help">The merged claims of completed explorations.</p>
+    html2`<p class="e84-field__help">The merged claims of completed explorations.</p>
 					${claimsTable(planId, found.claims)}`,
     "claims"
   )}
@@ -40796,9 +40875,8 @@ function gapPage(store, context2, planId, revision2, gapId, state = null) {
   const requirements = plan.requirements.filter((requirement) => gap.requirementIds.includes(requirement.id));
   const runBanner = fromRun ? notice({
     kind: "info",
-    content: html2`This gap comes from run
-					<a class="sc-mono" href="/runs/${fromRun.runId}">${fromRun.runId}</a>. Your answer adds it to
-					${planId}.`
+    content: html2`This gap comes from run <a href="/runs/${fromRun.runId}">${fromRun.runId}</a>. Your answer
+					adds it to ${planId}.`
   }) : "";
   let panel2;
   if (state || latest && gap.status === "open" && !pending)
@@ -40819,32 +40897,34 @@ function gapPage(store, context2, planId, revision2, gapId, state = null) {
       "Answer recorded",
       html2`<p class="subj">${statusMark({ state: pending.kind })} ${gap.id}</p>
 				<blockquote>${pending.value}</blockquote>
-				<p class="sc-help">By ${pending.actor}. The agent applies it in the next revision of ${planId}.</p>`
+				<p class="e84-field__help">
+					By ${pending.actor}. The agent applies it in the next revision of ${planId}.
+				</p>`
     );
   else if (decision)
     panel2 = recordPanel(
       "Decision",
       html2`<p class="subj">${statusMark({ state: decision.kind })} ${gap.id}</p>
 				<blockquote>${decision.value}</blockquote>
-				<p class="sc-help">By ${decision.actor}. Rationale: ${decision.rationale}</p>`
+				<p class="e84-field__help">By ${decision.actor}. Rationale: ${decision.rationale}</p>`
     );
   else
     panel2 = recordPanel(
       "Answer gap",
-      html2`<p class="sc-help">Answer this gap on the latest revision.</p>
+      html2`<p class="e84-field__help">Answer this gap on the latest revision.</p>
 				<p>
 					${formButton({ label: `Open ${planId}@${detail.latestRevision}`, href: `/plans/${planId}@${detail.latestRevision}/gaps/${gap.id}` })}
 				</p>`
     );
   const meta2 = html2` ${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
-		<a class="sc-mono" href="/plans/${subject}">${subject}</a>`;
+		<a href="/plans/${subject}">${subject}</a>`;
   const body = html2`${heading({ title: html2`${planId} · ${gap.id}`, sub: gap.question, meta: meta2 })}
 		<div data-region="banners">${newerBanner(detail)} ${runBanner}</div>
-		<div class="sc-split">
-			<div class="sc-stack">
+		<div class="e84-split">
+			<div class="e84-stack">
 				<section aria-labelledby="consequence">
 					<h2 id="consequence">Consequence</h2>
-					<p class="sc-lead">${gap.consequence}</p>
+					<p class="e84-lede">${gap.consequence}</p>
 				</section>
 				${requirements.length ? html2`<section aria-labelledby="gap-requirements">
 								<h2 id="gap-requirements">Requirements</h2>
@@ -40852,10 +40932,10 @@ function gapPage(store, context2, planId, revision2, gapId, state = null) {
 									${requirements.map(
     (requirement) => html2`<li>
 												<div class="record-h">
-													<span class="sc-mono">${requirement.id}</span>
+													<span>${requirement.id}</span>
 												</div>
 												<p>${requirement.text}</p>
-												<p class="sc-muted sc-note">
+												<p class="e84-muted e84-note">
 													Source <code>${requirement.source}</code>
 												</p>
 											</li>`
@@ -40863,8 +40943,8 @@ function gapPage(store, context2, planId, revision2, gapId, state = null) {
 								</ul>
 							</section>` : ""}
 				<section aria-labelledby="gap-tests">
-					<h2 id="gap-tests">Affected tests <span class="sc-count-n">${tests.length}</span></h2>
-					${tests.length ? html2`<div class="stack">${tests.map((test) => testCard(detail, test))}</div>` : html2`<p class="sc-empty is-line">No test names this gap.</p>`}
+					<h2 id="gap-tests">Affected tests <span class="e84-muted">${tests.length}</span></h2>
+					${tests.length ? html2`<div class="stack">${tests.map((test) => testCard(detail, test))}</div>` : html2`<p class="e84-empty e84-empty--line">No test names this gap.</p>`}
 				</section>
 			</div>
 			${side(panel2)}
@@ -40950,7 +41030,7 @@ function assertionRow(store, detail, test, assertion) {
 			</summary>
 			<div class="asr-body">
 				${assertion.reason ? html2`<p class="reason"><strong>Reason</strong> ${assertion.reason}</p>` : ""}
-				<p class="sc-muted sc-note">${words2(assertion.checkKind)} · ${words2(assertion.result)}</p>
+				<p class="e84-muted e84-note">${words2(assertion.checkKind)} · ${words2(assertion.result)}</p>
 				${runEvidence2(store, assertion.evidence)}
 			</div>
 		</details>
@@ -40990,7 +41070,7 @@ function outcomeCounts2(detail) {
 }
 function strip(detail) {
   const result = detail.result;
-  return html2`<dl class="sc-facts is-cols" data-region="summary">
+  return html2`<dl class="e84-facts e84-facts--row" data-region="summary">
 		<dt>Completion</dt>
 		<dd>${result ? words2(result.completion) : "running"}</dd>
 		<dt>Coverage</dt>
@@ -41022,21 +41102,21 @@ function findingCard(store, detail, finding) {
 		<div class="test-b">
 			<div class="sc-compare">
 				<div>
-					<span class="sc-kicker">Expected</span>
+					<span class="e84-muted">Expected</span>
 					<p>${finding.expected}</p>
 				</div>
 				<div>
-					<span class="sc-kicker">Observed</span>
+					<span class="e84-muted">Observed</span>
 					<p>${finding.observed}</p>
 				</div>
 			</div>
 			${finding.reproduction.length ? html2`<div>
-							<span class="sc-kicker">Reproduction</span>
-							<ol class="sc-steps">
+							<span class="e84-muted">Reproduction</span>
+							<ol class="e84-steps">
 								${finding.reproduction.map((step) => html2`<li>${step}</li>`)}
 							</ol>
 						</div>` : ""}
-			<p class="sc-muted sc-note">
+			<p class="e84-muted e84-note">
 				Assertions
 				${join17(
     finding.assertionIds.map((id2) => assertionLink(detail.runId, id2)),
@@ -41053,9 +41133,7 @@ function findingCard(store, detail, finding) {
 }
 function assertionLink(runId, reference2) {
   const testId = reference2.split(".")[0];
-  return html2`<a class="sc-mono" href="${runItemHref(runId, `test:${testId}`, `#${reference2}`)}" data-go
-		>${reference2}</a
-	>`;
+  return html2`<a href="${runItemHref(runId, `test:${testId}`, `#${reference2}`)}" data-go>${reference2}</a>`;
 }
 function adoptForm(context2, detail, gapId, sha256) {
   return html2`<form method="post" action="/runs/${detail.runId}/gaps/${gapId}" class="inline-form">
@@ -41079,25 +41157,25 @@ function gapCard(store, context2, detail, gap, adoptError) {
   );
   return html2`<div class="gap" id="${gap.id}" data-key="card:${gap.id}">
 		<div class="gap-h">
-			<span class="id sc-mono">${gap.id}</span> ${statusMark({ state: gap.severity })}
+			<span class="id">${gap.id}</span> ${statusMark({ state: gap.severity })}
 			${statusMark({ state: gap.status })}
-			<span class="gap-refs sc-muted"
+			<span class="gap-refs e84-muted"
 				>affects ${[...gap.requirementIds, ...gap.testIds].join(", ") || "the plan"}</span
 			>
 		</div>
 		<p class="gap-q">${gap.question}</p>
-		<p class="sc-muted">${gap.consequence}</p>
-		<div class="sc-row-btns">
+		<p class="e84-muted">${gap.consequence}</p>
+		<div class="e84-actions">
 			${adopted ? html2`${statusMark({ state: "resolved", label: "in plan" })}
 							<a href="/plans/${latest}#${gap.id}">${latest}</a>` : html2`${formButton({ label: "Answer", href: `/plans/${latest}/gaps/${gap.id}#answer`, inline: true })}
 						${adoptForm(context2, detail, gap.id, revision2.sha256)}`}
 		</div>
-		${adoptError?.gapId === gap.id ? html2`<p class="sc-error" role="alert">${adoptError.message}</p>` : ""}
+		${adoptError?.gapId === gap.id ? html2`<p class="e84-field__error" role="alert">${adoptError.message}</p>` : ""}
 	</div>`;
 }
 function coverage(store, detail) {
   const result = detail.result;
-  if (!result) return html2`<p class="sc-empty is-line">Coverage is known when the run finishes.</p>`;
+  if (!result) return html2`<p class="e84-empty e84-empty--line">Coverage is known when the run finishes.</p>`;
   const plan = planDetail(store, detail.planId, detail.revision).plan;
   const requirements = new Map(plan.requirements.map((item) => [item.id, item]));
   return dataTable({
@@ -41107,8 +41185,8 @@ function coverage(store, detail) {
         cells: [
           { content: row2.requirementId, attrs: { class: "is-mono" } },
           html2`${requirements.get(row2.requirementId)?.text ?? ""}
-					${row2.reason ? html2`<div class="sc-muted sc-note">${row2.reason}</div>` : ""}
-					${hasMetadata(requirements.get(row2.requirementId)?.metadata) ? html2`<div class="sc-note">
+					${row2.reason ? html2`<div class="e84-muted e84-note">${row2.reason}</div>` : ""}
+					${hasMetadata(requirements.get(row2.requirementId)?.metadata) ? html2`<div class="e84-note">
 									${metadataList(requirements.get(row2.requirementId)?.metadata)}
 								</div>` : ""}`,
           { content: row2.testIds.join(", ") || "\u2013", attrs: { class: "is-mono" } },
@@ -41121,15 +41199,15 @@ function coverage(store, detail) {
 }
 function cleanup(detail) {
   const result = detail.result;
-  return html2`<dl class="sc-facts">
+  return html2`<dl class="e84-facts">
 		<dt>Cleanup</dt>
 		<dd>
-			${result ? html2`${statusMark({ state: result.cleanup.status })} ${result.cleanup.reason}` : html2`<span class="sc-muted">Not finished.</span>`}
+			${result ? html2`${statusMark({ state: result.cleanup.status })} ${result.cleanup.reason}` : html2`<span class="e84-muted">Not finished.</span>`}
 		</dd>
 
 		<dt>Attempts</dt>
 		<dd>
-			<ul class="sc-plain">
+			<ul>
 				${detail.attempts.map(
     (attempt) => html2`<li>
 							Attempt ${attempt.attempt} · ${time(attempt.startedAt)} · ${attempt.actor}
@@ -41140,16 +41218,14 @@ function cleanup(detail) {
 		</dd>
 
 		<dt>Tool session</dt>
-		<dd class="sc-mono">${detail.toolSession}</dd>
+		<dd>${detail.toolSession}</dd>
 
 		<dt>Target</dt>
-		<dd class="sc-mono">${detail.target}</dd>
+		<dd>${detail.target}</dd>
 
 		<dt>Instance</dt>
 		<dd>
-			<a
-				class="sc-mono"
-				href="/settings/targets/${detail.instance.targetId}#instance-${detail.instance.instanceId}"
+			<a class="" href="/settings/targets/${detail.instance.targetId}#instance-${detail.instance.instanceId}"
 				>${detail.instance.instanceId}</a
 			>${detail.instance.environment ? html2` · ${detail.instance.environment}` : ""}${detail.instance.retired ? html2` · ${statusMark({ state: "retired" })}` : ""}
 		</dd>
@@ -41157,7 +41233,7 @@ function cleanup(detail) {
 		${detail.request.retestOf ? html2`
 						<dt>Retest of</dt>
 						<dd>
-							<a class="sc-mono" href="/runs/${detail.request.retestOf}">${detail.request.retestOf}</a>
+							<a href="/runs/${detail.request.retestOf}">${detail.request.retestOf}</a>
 						</dd>
 					` : ""}
 	</dl>`;
@@ -41184,8 +41260,8 @@ function inconclusiveList(detail) {
 function retestList(detail) {
   if (!detail.retest.length) return "";
   const labels2 = { fixed: "Fixed", not_fixed: "Not fixed", not_retested: "Not retested" };
-  return html2`<div class="sc-field">
-		<p class="sc-label">Retest verdicts</p>
+  return html2`<div class="e84-field">
+		<p class="e84-field__label">Retest verdicts</p>
 		<ul class="plist retest-verdicts">
 			${detail.retest.map((item) => html2`<li><a href="/runs/${encodeURIComponent(item.runId)}?item=finding%3A${encodeURIComponent(item.findingId)}">${item.runId}/${item.findingId}</a> · ${item.title} · ${labels2[item.verdict]} · ${item.testIds.join(", ")}</li>`)}
 		</ul>
@@ -41197,13 +41273,13 @@ function decisionPanel(store, context2, detail, state, extra, foot) {
     return recordPanel(
       "Decision",
       html2`<p class="subj">${detail.runId} is in progress.</p>
-				<p class="sc-help">The decision opens when the run finishes. This page updates live.</p>
+				<p class="e84-field__help">The decision opens when the run finishes. This page updates live.</p>
 				${foot}`
     );
   if (result.acceptance === "not_required")
     return recordPanel(
       "Decision",
-      html2`<p class="sc-help">The target policy does not require result acceptance.</p>
+      html2`<p class="e84-field__help">The target policy does not require result acceptance.</p>
 				${retestList(detail)} ${foot}`
     );
   const latest = result.latestDecision;
@@ -41214,7 +41290,7 @@ function decisionPanel(store, context2, detail, state, extra, foot) {
 					${statusMark({ state: latest.verdict, label: latest.verdict === "approved" ? "accepted" : "rejected" })}
 					${detail.runId}
 				</p>
-				<p class="sc-help">
+				<p class="e84-field__help">
 					By ${latest.actor} · ${time(latest.at)} · sha256 <code>${short2(latest.sha256)}</code>
 				</p>
 				<blockquote>${latest.rationale}</blockquote>
@@ -41266,8 +41342,8 @@ function itemRow2(runId, key2, selected, label, cells2, href = runItemHref(runId
 }
 function section2(id2, title3, rows3, columns) {
   if (!rows3.length) return "";
-  return html2`<section class="sc-sec" aria-labelledby="${id2}">
-		<h2 class="sc-sec-h" id="${id2}">${title3}<b>${rows3.length}</b></h2>
+  return html2`<section class="e84-sec" aria-labelledby="${id2}">
+		<h2 class="e84-section" id="${id2}">${title3}<b>${rows3.length}</b></h2>
 		${dataTable({ columns, rows: rows3, scroll: true, attrs: { class: "is-record" } })}
 	</section>`;
 }
@@ -41345,8 +41421,8 @@ function runSections(detail, selected) {
       title2(plural(detail.attempts.length, "attempt"))
     ])
   ];
-  return html2`<section class="sc-sec" aria-labelledby="overview">
-			<h2 class="sc-sec-h" id="overview">Overview</h2>
+  return html2`<section class="e84-sec" aria-labelledby="overview">
+			<h2 class="e84-section" id="overview">Overview</h2>
 			${strip(detail)}
 		</section>
 		${detail.warnings.map((warning) => notice({ kind: "warn", content: warning }))} ${notPassed(detail, selected)}
@@ -41358,15 +41434,15 @@ function runSections(detail, selected) {
 function runHead(detail, label) {
   const result = detail.result;
   const run2 = html2`<a href="/runs/${detail.runId}">${detail.runId}</a>`;
-  return html2`<header class="sc-h">
-		<div class="sc-h-text">
-			<p class="sc-crumb">
+  return html2`<header class="e84-heading">
+		<div class="e84-heading__text">
+			<p class="e84-crumb">
 				<a href="/runs">Runs</a> ›
 				<a href="/plans/${detail.planId}@${detail.revision}">${detail.planId}@${detail.revision}</a> · build
 				${detail.build} · instance ${detail.instance.instanceId}${label ? html2` › ${run2}` : ""}
 			</p>
 			<h1>${label ? `${detail.runId} \xB7 ${label}` : detail.runId}</h1>
-			<p class="sc-h-meta" data-region="state">
+			<p class="e84-statline" data-region="state">
 				${runStatus2({ state: detail.state, acceptance: detail.result?.acceptance ?? null })}
 				<span
 					>started
@@ -41374,7 +41450,7 @@ function runHead(detail, label) {
 				>
 			</p>
 		</div>
-		${result?.acceptance === "pending" ? html2`<div class="sc-h-act">
+		${result?.acceptance === "pending" ? html2`<div class="e84-actions">
 						${button({ label: `Decide on ${detail.runId}`, href: "#decide", emphasis: "unblocks" })}
 					</div>` : ""}
 	</header>`;
@@ -41385,15 +41461,15 @@ function decisionSide(store, context2, detail, state, selected) {
     base: `/runs/${detail.runId}/report`,
     note: "The HTML report is self-contained and print-ready. Open it and print to PDF. JUnit XML is for CI.",
     formats: ["html", "md", "json", "junit"]
-  }) : html2`<span class="sc-muted sc-note">The report is ready when the run finishes.</span>`;
-  return html2`<div class="sc-side">
+  }) : html2`<span class="e84-muted e84-note">The report is ready when the run finishes.</span>`;
+  return html2`<div class="e84-split__side">
 		${decisionPanel(
     store,
     context2,
     detail,
     state,
     returnFields({ key: selected }, runItemHref(detail.runId, selected)),
-    html2`<div class="sc-row-btns">${report}</div>`
+    html2`<div class="e84-actions">${report}</div>`
   )}
 	</div>`;
 }
@@ -41408,11 +41484,11 @@ function runPage(store, context2, runId, params = new URLSearchParams(), state =
   const selected = test || finding || gap || record ? asked2 : "summary";
   const label = test?.testId ?? finding?.id ?? gap?.id ?? (asked2 === "coverage" ? "Coverage" : record ? "Cleanup" : null);
   const list5 = `/runs/${runId}`;
-  const main2 = test ? testCard2(store, detail, test) : finding ? findingCard(store, detail, finding) : gap ? gapCard(store, context2, detail, gap, adoptError) : asked2 === "coverage" ? html2`<section class="sc-sec" aria-labelledby="coverage">
-							<h2 class="sc-sec-h" id="coverage">Coverage</h2>
+  const main2 = test ? testCard2(store, detail, test) : finding ? findingCard(store, detail, finding) : gap ? gapCard(store, context2, detail, gap, adoptError) : asked2 === "coverage" ? html2`<section class="e84-sec" aria-labelledby="coverage">
+							<h2 class="e84-section" id="coverage">Coverage</h2>
 							${coverage(store, detail)}
-						</section>` : asked2 === "cleanup" ? html2`<section class="sc-sec" aria-labelledby="cleanup">
-								<h2 class="sc-sec-h" id="cleanup">Cleanup and attempts</h2>
+						</section>` : asked2 === "cleanup" ? html2`<section class="e84-sec" aria-labelledby="cleanup">
+								<h2 class="e84-section" id="cleanup">Cleanup and attempts</h2>
 								${cleanup(detail)}
 							</section>` : runSections(detail, selected);
   return {
@@ -41436,9 +41512,9 @@ function runPage(store, context2, runId, params = new URLSearchParams(), state =
 								stay. Run <code>checkmate run resume ${runId}</code> to continue. To end the run, use
 								<code>checkmate run finish ${runId}</code> with a completion and cleanup result.`
     }) : ""}
-			<div class="sc-split">
+			<div class="e84-split">
 				<div
-					class="sc-stack is-loose"
+					class="e84-stack e84-stack--loose"
 					aria-label="${label ?? "Overview"}"
 					data-region="run-detail"
 					data-key="detail:${selected}"
@@ -41462,7 +41538,7 @@ function runSummary(store, runId) {
     )
   );
   return html2`${strip(detail)}
-	${failed2.length ? html2`<dl class="sc-facts" aria-label="Not passed">${failed2}</dl>` : ""}`;
+	${failed2.length ? html2`<dl class="e84-facts" aria-label="Not passed">${failed2}</dl>` : ""}`;
 }
 function runDecision(store, context2, runId, state, extra) {
   return decisionPanel(store, context2, runDetail(store, runId), state, extra, html2``);
@@ -41489,11 +41565,11 @@ function hiddenFields2(context2, item, back, fields) {
 		${fields.map(([name2, value2]) => html2`<input type="hidden" name="${name2}" value="${value2}" />`)}`;
 }
 function textForm(context2, item, back, spec2) {
-  return html2`<form method="post" action="${spec2.action}" class="sc-form" id="${spec2.id}" data-field-form>
+  return html2`<form method="post" action="${spec2.action}" class="e84-form" id="${spec2.id}" data-field-form>
 		${hiddenFields2(context2, item, back, spec2.fields)}
-		<label class="sc-label" for="${spec2.id}-text">${spec2.label}</label>
+		<label class="e84-field__label" for="${spec2.id}-text">${spec2.label}</label>
 		<textarea
-			class="sc-textarea"
+			class="e84-input"
 			id="${spec2.id}-text"
 			name="${spec2.name}"
 			rows="3"
@@ -41502,9 +41578,9 @@ function textForm(context2, item, back, spec2) {
 		>
 ${spec2.value ?? ""}</textarea>
 		${spec2.more ?? ""}
-		<div class="sc-row-btns">
+		<div class="e84-actions">
 			${button({ label: spec2.send, emphasis: item.blocking ? "unblocks" : "primary", mainAction: true })}
-			<span class="sc-note sc-muted">Enter sends. Shift+Enter starts a new line.</span>
+			<span class="e84-note e84-muted">Enter sends. Shift+Enter starts a new line.</span>
 		</div>
 	</form>`;
 }
@@ -41526,21 +41602,21 @@ function claimBody(context2, store, review, item, base2, back, state) {
 					</p>` : ""}
 		<div class="sc-compare">
 			<div>
-				<span class="sc-kicker">Expected</span>
+				<span class="e84-muted">Expected</span>
 				<p>${claim.expected}</p>
 			</div>
 			<div>
-				<span class="sc-kicker">Actual</span>
+				<span class="e84-muted">Actual</span>
 				<p>${claim.actual}</p>
 			</div>
 		</div>
 		${claim.steps?.length ? html2`<div>
-						<span class="sc-kicker">Steps</span>
-						<ol class="sc-steps">
+						<span class="e84-muted">Steps</span>
+						<ol class="e84-steps">
 							${(Array.isArray(claim.steps) ? claim.steps : [claim.steps]).map((step) => html2`<li>${step}</li>`)}
 						</ol>
 					</div>` : ""}
-		<div><span class="sc-kicker">Evidence</span>${evidenceFiles2({ files: files3, base: base2, current: null })}</div>
+		<div><span class="e84-muted">Evidence</span>${evidenceFiles2({ files: files3, base: base2, current: null })}</div>
 		${recordFacts({
     rows: [
       ["Across builds", acrossBuilds(review, item)],
@@ -41595,9 +41671,9 @@ function questionFacts(review, item) {
 function questionBody(context2, review, item, back, state) {
   const question = item.question;
   const open = item.kind === "question" || item.kind === "gap" || item.kind === "deferred";
-  const more = html2`<details class="sc-fold">
+  const more = html2`<details class="e84-fold">
 		<summary>Source and reason</summary>
-		<div class="sc-form">
+		<div class="e84-form">
 			<label for="answer-source">Source</label>
 			<input
 				id="answer-source"
@@ -41609,7 +41685,7 @@ function questionBody(context2, review, item, back, state) {
 			<input id="answer-rationale" name="rationale" value="${state?.values.rationale ?? ""}" />
 		</div>
 	</details>`;
-  return html2`${question?.actual ? html2`<p class="sc-today"><span class="sc-kicker">What the build does</span>${question.actual}</p>` : ""}
+  return html2`${question?.actual ? html2`<p class="sc-today"><span class="e84-muted">What the build does</span>${question.actual}</p>` : ""}
 	${open ? textForm(context2, item, back, {
     id: "answer",
     action: questionAction(review, item),
@@ -41632,10 +41708,10 @@ function approvalBody(store, context2, item, back, state) {
     const detail = planDetail(store, planId, Number(revision2));
     return html2`<p class="sc-today">${detail.plan.objective}</p>
 			${approvalPanel(store, context2, detail, state, extra)}
-			<p class="sc-help"><a href="${item.href}">Open the full plan</a></p>`;
+			<p class="e84-field__help"><a href="${item.href}">Open the full plan</a></p>`;
   }
   return html2`${runSummary(store, item.id)} ${runDecision(store, context2, item.id, state, extra)}
-		<p class="sc-help"><a href="${item.href}">Open the full run</a></p>`;
+		<p class="e84-field__help"><a href="${item.href}">Open the full run</a></p>`;
 }
 function recordDrawer(store, context2, review, item, view, refusal) {
   const list5 = reviewHref(review.planId, view, `&at=${encodeURIComponent(item.key)}&focus=list`);
@@ -41649,15 +41725,15 @@ function recordDrawer(store, context2, review, item, view, refusal) {
     key: `record:${item.key}`,
     path: `${review.planId} \u203A ${view === "needs" ? "Needs you" : view.replace(/^[a-z]+:/, "")} \u203A ${item.id}`,
     slot: state && item.kind !== "approval" ? html2`<div data-stale-slot>
-						${state.stale ? notice({ kind: "warn", content: state.stale }) : ""}${state.error ? html2`<p class="sc-error" role="alert">${state.error}</p>` : ""}${keptText(state)}
+						${state.stale ? notice({ kind: "warn", content: state.stale }) : ""}${state.error ? html2`<p class="e84-field__error" role="alert">${state.error}</p>` : ""}${keptText(state)}
 					</div>` : html2`<div data-stale-slot></div>`,
     head: drawerHead({
       label: item.id,
       tags: html2`${itemTag(item)}
 				${item.detail && item.kind !== "rejected" ? wordMark({ state: "build_state", label: buildStateWords[latestClaimBuild(item.detail)?.state ?? ""] ?? "" }) : ""}
 				${item.claim?.handoff ? wordMark({ state: "handed_over", label: "Handed over" }) : ""}
-				<span class="sc-c-id">${item.id}</span>
-				${when ? html2`<span class="sc-c-id">${time(when)}</span>` : ""}`,
+				<span class="e84-row__id">${item.id}</span>
+				${when ? html2`<span class="e84-row__id">${time(when)}</span>` : ""}`,
       title: item.title,
       facts: item.claim || item.kind === "approval" ? "" : questionFacts(review, item),
       options: options4
@@ -41671,7 +41747,7 @@ function evidenceViewer(store, review, item, view, index2) {
   const shown2 = Math.min(Math.max(0, index2), files3.length - 1);
   return html2`<section class="sc-viewer" aria-label="Evidence of ${item.id}" data-viewer-pane data-back="${base2}">
 		<div class="sc-pane-h">
-			<p class="sc-crumb">
+			<p class="e84-crumb">
 				${review.planId} › ${item.id} › Evidence › <span data-file-name>${files3[shown2]?.name ?? ""}</span>
 			</p>
 			${closeButton({ href: base2 })}
@@ -41683,7 +41759,7 @@ function evidenceViewer(store, review, item, view, index2) {
     (file, n) => html2`<figure class="sc-shot" data-vfig="${n}" ${n === shown2 ? "" : html2`hidden`}>
 							${evidencePreview({ file })}
 							<figcaption>
-								<span class="sc-ell" title="${file.name}"
+								<span class="e84-ell" title="${file.name}"
 									>${file.name}${file.size ? ` \xB7 ${size(file.size)}` : ""}</span
 								>
 								${file.href ? button({ label: "Download", href: file.href, attrs: { download: file.name } }) : ""}
@@ -41763,7 +41839,7 @@ function ruleGroups(review, view, items) {
 function listOf(context2, review, view, groups, label) {
   if (!groups.length) return emptyLine({ text: emptyText(view) });
   let n = 0;
-  return html2`<div class="sc-list" role="list" aria-label="${label}" data-list>
+  return html2`<div class="e84-list" role="list" aria-label="${label}" data-list>
 		${groups.map(
     (group) => html2`${groupHeader({ label: group.label, count: group.items.length })}
 				${group.items.map((item) => itemRow(context2, review, item, `row-${slug(view)}-${n++}`, view))}`
@@ -41874,7 +41950,7 @@ function ruleButtons(context2, review, rule, count2, numbered) {
         title: `Edit the text and the area of ${rule.id}`
       }
     }),
-    html2`<form method="post" action="/plans/${review.planId}/rules/${rule.id}/remove" class="sc-opt-form">
+    html2`<form method="post" action="/plans/${review.planId}/rules/${rule.id}/remove" class="e84-option-form">
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
 			${button({
       label: numbered ? "Remove\u2026" : `Remove ${rule.id}\u2026`,
@@ -41905,7 +41981,7 @@ function rulesList(context2, review) {
   const rows3 = review.map.rows.filter((row2) => row2.rule.id !== outside);
   if (!rows3.length) return emptyLine({ text: "This plan has no rules yet." });
   const editable = ruleEditable(review);
-  return html2`<div class="sc-list wide-title" role="list" aria-label="Rules of the plan" data-list>
+  return html2`<div class="e84-list wide-title" role="list" aria-label="Rules of the plan" data-list>
 		${groupHeader({ label: "Rules", count: rows3.length })}
 		${rows3.map(
     (row2, index2) => listRow({
@@ -41939,14 +42015,14 @@ function panel(context2, review, view, current2, cost) {
   const store = (view === "all" || view === "rules") && review.storable ? storeButton(review.planId, review.storable, view) : "";
   const tools = html2`${edit}${add}${own}${review.running ? "" : testButton(review.planId)}${review.answers ? actionButton("follow", `Test the answers (${review.answers.count})\u2026`) : ""}${store}`;
   return html2`<section
-		class="sc-panel"
+		class="e84-stack"
 		data-panel="${view}"
 		data-title="${title3}"
 		aria-labelledby="title-${slug(view)}"
 		${view === current2 ? "" : html2`hidden`}
 	>
-		<header class="sc-h">
-			<div class="sc-h-text">
+		<header class="e84-heading">
+			<div class="e84-heading__text">
 				${crumbBar({
     crumbs: [
       [review.planId, `/plans/${review.planId}`],
@@ -41955,13 +42031,13 @@ function panel(context2, review, view, current2, cost) {
   })}
 				${view === current2 ? html2`<h1 id="title-${slug(view)}" data-view-title>${title3}</h1>` : html2`<h2 id="title-${slug(view)}" data-view-title>${title3}</h2>`}
 				${head.sub ? html2`<p>${head.sub}</p>` : ""}
-				<div class="sc-h-marks">${head.pills}</div>
+				<div class="e84-statline">${head.pills}</div>
 				${cost === null ? "" : html2`<p title="Reported cost across this plan’s explorations, chats, and structured runs">
 								Total cost ${cost}
 							</p>`}
-				${canChoose(view) ? html2`<p class="sc-hot" data-build-note></p>` : ""}
+				${canChoose(view) ? html2`<p class="e84-hot" data-build-note></p>` : ""}
 			</div>
-			<div class="sc-h-tools" data-actions>${tools}</div>
+			<div class="e84-actions" data-actions>${tools}</div>
 		</header>
 		${view === "needs" ? blockingOf(review, groups, view) : ""}
 		${view === "rules" ? rulesList(context2, review) : listOf(context2, review, view, groups, title3)}
@@ -42004,7 +42080,7 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
     back: item ? reviewHref(planId, current2, `&at=${encodeURIComponent(item.key)}&focus=list`) : `/?at=${encodeURIComponent(`plan:${planId}`)}`,
     drawer: Boolean(item),
     nav: navigator(review, current2, null, { href: reviewHref(planId, current2, "&chat=list"), active: chatting }),
-    body: html2`${notice2 ? html2`<p class="sc-error" role="alert" data-notice>${notice2}</p>` : ""}${refusedAnswer}
+    body: html2`${notice2 ? html2`<p class="e84-field__error" role="alert" data-notice>${notice2}</p>` : ""}${refusedAnswer}
 			<div
 				class="sc-review"
 				data-review
@@ -42156,7 +42232,7 @@ function tile(review, plan, runDefects, index2) {
   const latest = review.map.builds.at(-1);
   const last = review.explorations.at(-1);
   const ended = !review.running && last && ["stopped", "interrupted"].includes(last.state) ? last : null;
-  const status = review.running ? wordMark({ state: "testing", label: "Testing" }) : ended ? statusMark({ state: ended.state }) : loop2 ? statusMark({ state: loop2.state }) : "";
+  const status2 = review.running ? wordMark({ state: "testing", label: "Testing" }) : ended ? statusMark({ state: ended.state }) : loop2 ? statusMark({ state: loop2.state }) : "";
   const when = review.running ? html2`${review.phase ?? words2(review.running.state)} ·
 				<span data-since="${review.running.startedAt}"
 					>${duration2(Date.now() - Date.parse(review.running.startedAt))}</span
@@ -42165,7 +42241,7 @@ function tile(review, plan, runDefects, index2) {
     index: index2,
     planId: review.planId,
     href: reviewHref(review.planId, "needs"),
-    status,
+    status: status2,
     when,
     waitsOn: loop2 && !review.running ? `waits on ${roleWords[loop2.waitsOn]}` : null,
     objective: review.objective,
@@ -42206,7 +42282,7 @@ function homePage(store) {
   const testing = reviews.filter((review) => review.running).length;
   const subtitle = html2`${plural(plans.length, "plan")} · ${testing} testing
 	now${blocking > 0 ? html2` ·
-					<b class="sc-hot"
+					<b class="e84-hot"
 						>${plural(blocking, "question")} ${blocking === 1 ? "blocks" : "block"} testing</b
 					>` : ""}`;
   const body = html2`<div class="sc-plans" role="list" aria-label="Plans" data-list>
@@ -42284,6 +42360,14 @@ var examples2 = [
   ["board without builds", board({ builds: [], label: "No build", columns: [] })],
   ["boardKey", boardKey]
 ];
+
+// plugin/src/ui/components/brand.ts
+function brand() {
+  return html2`<a class="e84-brand" href="/" aria-label="Checkmate, home"
+		><span class="e84-brand__mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span
+		><span class="e84-brand__word">Checkmate</span></a
+	>`;
+}
 
 // plugin/src/ui/components/brand.catalogue.ts
 var examples3 = [["brand", brand()]];
@@ -42439,7 +42523,7 @@ var examples8 = [
 var rows2 = [
   tableRow({
     cells: [
-      html2`<a class="sc-mono" href="#">run-1</a>`,
+      html2`<a href="#">run-1</a>`,
       statusMark({ state: "completed" }),
       { content: "build-2", attrs: { class: "is-mono" } },
       3
@@ -42448,7 +42532,7 @@ var rows2 = [
   }),
   tableRow({
     cells: [
-      html2`<a class="sc-mono" href="#">run-2</a>`,
+      html2`<a href="#">run-2</a>`,
       statusMark({ state: "running" }),
       { content: "build-3", attrs: { class: "is-mono" } },
       0
@@ -42469,7 +42553,7 @@ var examples9 = [
 ];
 
 // plugin/src/ui/components/drawer.catalogue.ts
-var tags2 = html2`${wordMark({ state: "finding", label: "Finding" })} <span class="sc-c-id">k1/C2</span>`;
+var tags2 = html2`${wordMark({ state: "finding", label: "Finding" })} <span class="e84-row__id">k1/C2</span>`;
 var examples10 = [
   [
     "drawer with head and options",
@@ -42653,7 +42737,7 @@ var examples16 = [
 ];
 
 // plugin/src/ui/components/instance-card.ts
-function instanceCard({ id: id2, mark: mark2, added, action: action2, entries: entries2, rows: rows3 }) {
+function instanceCard({ id: id2, mark, added, action: action2, entries: entries2, rows: rows3 }) {
   return html2`<article
 		class="sc-instance"
 		id="instance-${id2}"
@@ -42662,7 +42746,7 @@ function instanceCard({ id: id2, mark: mark2, added, action: action2, entries: e
 	>
 		<header class="sc-instance-h">
 			<h3 class="sc-instance-id" id="instance-${id2}-id">${id2}</h3>
-			${mark2}
+			${mark}
 			<span class="sc-instance-added">${added}</span>
 			<span class="sc-instance-act">${action2}</span>
 		</header>
@@ -42722,10 +42806,10 @@ var examples18 = [
   ["key hidden from screen readers", key({ name: 1, spoken: false })],
   [
     "arrow keys as separate caps",
-    html2`<span class="sc-key-hint">${key({ name: glyph("\u2191") })}${key({ name: glyph("\u2193") })}rows</span>
-			<span class="sc-key-hint">${key({ name: glyph("\u2191") })}up only</span>
-			<span class="sc-key-hint">${key({ name: glyph("\u2190") })}${key({ name: glyph("\u2192") })}back and open</span>
-			<span class="sc-key-hint">${key({ name: "Enter" })}open</span>`
+    html2`<span class="e84-hint">${key({ name: glyph("\u2191") })}${key({ name: glyph("\u2193") })}rows</span>
+			<span class="e84-hint">${key({ name: glyph("\u2191") })}up only</span>
+			<span class="e84-hint">${key({ name: glyph("\u2190") })}${key({ name: glyph("\u2192") })}back and open</span>
+			<span class="e84-hint">${key({ name: "Enter" })}open</span>`
   ]
 ];
 
@@ -42751,7 +42835,7 @@ var options3 = optionsBox([
   optionButton({ n: 2, label: "Different", attrs: { type: "button" } })
 ]);
 function list2(row2) {
-  return html2`<div class="sc-list" role="list" aria-label="Example">${row2}</div>`;
+  return html2`<div class="e84-list" role="list" aria-label="Example">${row2}</div>`;
 }
 var examples20 = [
   ["listRow plain", list2(listRow({ ...base, id: "catalogue-row-plain" }))],
@@ -42784,7 +42868,7 @@ var examples20 = [
   ["listRow with title link", list2(listRow({ ...base, id: "catalogue-row-link", titleHref: "#" }))],
   [
     "listRow in a listbox",
-    html2`<div class="sc-list" role="listbox" aria-label="Example">
+    html2`<div class="e84-list" role="listbox" aria-label="Example">
 			${listRow({ ...base, id: "catalogue-row-option", inListbox: true, tag: statusMark({ state: "running" }) })}
 		</div>`
   ],
@@ -42792,7 +42876,7 @@ var examples20 = [
   [
     "listPageRow link",
     html2`<ul class="q-items l-rows">
-			${listPageRow({ key: "run:run-1", href: "#", top: "run-1 \xB7 checkout@2", tags: statusMark({ state: "approved", label: "accepted" }), lines: ["3 passed", html2`<span class="sc-muted">Model sonnet</span>`] })}
+			${listPageRow({ key: "run:run-1", href: "#", top: "run-1 \xB7 checkout@2", tags: statusMark({ state: "approved", label: "accepted" }), lines: ["3 passed", html2`<span class="e84-muted">Model sonnet</span>`] })}
 		</ul>`
   ],
   [
@@ -43001,7 +43085,8 @@ var context = {
   path: "/catalogue",
   csrf: "catalogue",
   actor: "qa-lead",
-  theme: "system",
+  theme: "crt",
+  effects: "auto",
   toast: null,
   queueCount: 0,
   permissions: 0,
@@ -43211,14 +43296,14 @@ function settingsNav(current2) {
     current: current2
   });
 }
-function settingsPage(current2, title3, subjects, body, status) {
+function settingsPage(current2, title3, subjects, body, status2) {
   const parent = settingsPages.find((page2) => page2.path === current2);
   const detail = title3 !== parent.label;
   return {
     title: title3,
     section: "settings",
     subjects,
-    status,
+    status: status2,
     crumbs: [
       ["Settings", "/settings/targets"],
       ...detail ? [[parent.label, current2], [title3, null]] : [[title3, null]]
@@ -43228,7 +43313,7 @@ function settingsPage(current2, title3, subjects, body, status) {
   };
 }
 function none3(text2 = "none") {
-  return html2`<span class="sc-muted">${text2}</span>`;
+  return html2`<span class="e84-muted">${text2}</span>`;
 }
 function words4(items) {
   return items.length ? join17(
@@ -43248,7 +43333,7 @@ function targetsList(store, open) {
       key: `target:${target.targetId}`,
       href: `/settings/targets/${target.targetId}`,
       top: target.targetId,
-      tags: html2`<span class="sc-muted"
+      tags: html2`<span class="e84-muted"
 					>${target.revision === null ? "no profile yet" : `@${target.revision}`}</span
 				>`,
       lines: [
@@ -43267,13 +43352,13 @@ function targetsLayout(store, open, detail) {
     sub: "Each target with its latest revision and its active instances.",
     actions: button({ label: "New target", href: "/setup" })
   })}
-		<div class="sc-split is-list-first">${targetsList(store, open)} ${detail}</div>`;
+		<div class="e84-split is-list-first">${targetsList(store, open)} ${detail}</div>`;
 }
-function targetsPage(store, context2, form = "", status) {
+function targetsPage(store, context2, form = "", status2) {
   const first = form ? null : targetList(store)[0]?.targetId ?? null;
   const detail = form || (first ? targetDetail(store, context2, first, null) : "");
   const body = targetsLayout(store, first, detail);
-  return form ? settingsPage("/settings/targets", "New target", ["*", "inbox", "settings"], body, status) : settingsPage("/settings/targets", "Targets", ["*"], body);
+  return form ? settingsPage("/settings/targets", "New target", ["*", "inbox", "settings"], body, status2) : settingsPage("/settings/targets", "Targets", ["*"], body);
 }
 function entryPointsTable(entryPoints2) {
   return dataTable({
@@ -43291,7 +43376,7 @@ function entryPointsTable(entryPoints2) {
   });
 }
 function toolsTable(profile) {
-  if (!profile.tools.length) return html2`<p class="sc-empty is-line">No tools.</p>`;
+  if (!profile.tools.length) return html2`<p class="e84-empty e84-empty--line">No tools.</p>`;
   return dataTable({
     columns: ["Tool", "Kind", "Version", "At setup", "Purpose"],
     rows: profile.tools.map(
@@ -43310,7 +43395,7 @@ function toolsTable(profile) {
 }
 function profileFacts(profile) {
   const approvals = profile.approvals ?? { plan: "required", result: "required" };
-  return html2`<dl class="sc-facts">
+  return html2`<dl class="e84-facts">
 		<dt>Capabilities</dt>
 		<dd>${words4(profile.capabilities)}</dd>
 		<dt>Operations</dt>
@@ -43332,7 +43417,7 @@ function profileFacts(profile) {
 		<dt>Profile readiness</dt>
 		<dd>
 			${profile.readyForLiveExecution ? statusMark({ state: "ready" }) : html2`${statusMark({ state: "blocked", label: "not ready" })}
-							<p class="sc-help">
+							<p class="e84-field__help">
 								Check the active instances below. Then run
 								<code>checkmate delegate setup ${profile.targetId}</code>
 								to recheck the prerequisites and save a profile revision.
@@ -43342,17 +43427,17 @@ function profileFacts(profile) {
 }
 function historyList(store, targetId, shown2) {
   const revisions = targetHistory(store, targetId).reverse();
-  if (!revisions.length) return html2`<p class="sc-empty is-line">No profile yet.</p>`;
+  if (!revisions.length) return html2`<p class="e84-empty e84-empty--line">No profile yet.</p>`;
   return html2`<ol class="history">
 		${revisions.map(
     (item) => html2`<li class="${item.revision === shown2 ? "current" : ""}">
 					<div class="record-h">
-						<a class="sc-mono rev" href="/settings/targets/${targetId}?revision=${item.revision}"
+						<a class="rev" href="/settings/targets/${targetId}?revision=${item.revision}"
 							>${targetId}@${item.revision}</a
 						>
-						<span class="sc-muted">by ${item.actor} · ${time(item.at)}</span>
-						<code class="sc-muted sc-note" title="${item.sha256}">${short2(item.sha256)}</code>
-						<span class="sc-muted sc-note"
+						<span class="e84-muted">by ${item.actor} · ${time(item.at)}</span>
+						<code class="e84-muted e84-note" title="${item.sha256}">${short2(item.sha256)}</code>
+						<span class="e84-muted e84-note"
 							>${item.changed.length ? html2`changed ${item.changed.join(", ")}` : "first revision"}</span
 						>
 					</div>
@@ -43365,7 +43450,7 @@ function actorInput(context2, id2) {
   return html2`${field({ id: id2, label: "Your name", control: textInput({ id: id2, name: "actor", attrs: { required: true, autocomplete: "name" } }) })}`;
 }
 function retireControl(context2, targetId, instance, retire) {
-  if (instance.retired) return html2`<span class="sc-muted sc-note">retired by ${instance.retired.actor}</span>`;
+  if (instance.retired) return html2`<span class="e84-muted e84-note">retired by ${instance.retired.actor}</span>`;
   const failed2 = retire?.instanceId === instance.instanceId ? retire.error : null;
   return html2`<details class="retire" ${failed2 ? html2`open` : ""} data-open-key="retire:${instance.instanceId}">
 		${formButton({ label: "Retire", element: "summary", inline: true, attrs: { "aria-label": `Retire ${instance.instanceId}` } })}
@@ -43377,14 +43462,14 @@ function retireControl(context2, targetId, instance, retire) {
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
 			<input type="hidden" name="confirmed" value="1" />
 			<p>Retire <code>${instance.instanceId}</code>? No new run can start on it. Its runs stay as they are.</p>
-			${failed2 ? html2`<p class="sc-error" role="alert">${failed2}</p>` : ""}
+			${failed2 ? html2`<p class="e84-field__error" role="alert">${failed2}</p>` : ""}
 			${actorInput(context2, `retire-actor-${instance.instanceId}`)}
-			<div class="sc-row-btns">${formButton({ label: "Confirm retire", emphasis: "primary" })}</div>
+			<div class="e84-actions">${formButton({ label: "Confirm retire", emphasis: "primary" })}</div>
 		</form>
 	</details>`;
 }
 function instancesList(context2, targetId, instances, retire) {
-  if (!instances.length) return html2`<p class="sc-empty is-line">No instance yet. Add one to start runs.</p>`;
+  if (!instances.length) return html2`<p class="e84-empty e84-empty--line">No instance yet. Add one to start runs.</p>`;
   return instanceCards(
     instances.map(
       (instance) => instanceCard({
@@ -43404,19 +43489,19 @@ function instancesList(context2, targetId, instances, retire) {
 function addForm(context2, targetId, entryPoints2, form) {
   const value2 = (name2) => form?.values[name2] ?? "";
   return html2`<section
-		class="sc-card decision"
+		class="e84-card decision"
 		aria-labelledby="add-instance"
 		data-region="instance-form"
 		data-stale-message="${targetId} changed. Review it before you add the instance."
 	>
-		<h2 class="sc-card-h" id="add-instance">Add instance</h2>
-		<p class="sc-help">
+		<h2 class="e84-card__title" id="add-instance">Add instance</h2>
+		<p class="e84-field__help">
 			An instance is one place where the target runs. Adding one needs no new revision and no approval.
 		</p>
 		<div data-stale-slot>
-			${form?.error ? html2`<p class="sc-error" role="alert" data-field="${form.field ?? ""}">${form.error}</p>` : ""}
+			${form?.error ? html2`<p class="e84-field__error" role="alert" data-field="${form.field ?? ""}">${form.error}</p>` : ""}
 		</div>
-		<form method="post" action="/settings/targets/${targetId}/instances" class="sc-form">
+		<form method="post" action="/settings/targets/${targetId}/instances" class="e84-form">
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
 			${field({ id: "instance-id", label: "Instance ID", control: textInput({ id: "instance-id", name: "instanceId", value: value2("instanceId"), attrs: { required: true, pattern: "[A-Za-z0-9][A-Za-z0-9_\\-]{0,95}", placeholder: "staging" } }), help: "Letters, digits, _ or -. An instance ID is not used again." })}
 			${entryPoints2.map(
@@ -43436,7 +43521,7 @@ function addForm(context2, targetId, entryPoints2, form) {
 			${field({ id: "environment", label: html2`Environment <span class="sc-req">optional</span>`, control: textInput({ id: "environment", name: "environment", value: value2("environment"), attrs: { placeholder: "UAT sandbox" } }) })}
 			${field({ id: "references", label: html2`References <span class="sc-req">optional</span>`, control: textArea({ id: "references", name: "references", rows: 2, value: value2("references"), attrs: { "aria-describedby": "references-help" } }), help: "One per line, for example an authentication alias. No secrets.", helpId: "references-help" })}
 			${actorInput(context2, "instance-actor")}
-			<div class="sc-row-btns">${formButton({ label: "Add instance", emphasis: "primary" })}</div>
+			<div class="e84-actions">${formButton({ label: "Add instance", emphasis: "primary" })}</div>
 		</form>
 	</section>`;
 }
@@ -43451,21 +43536,21 @@ function targetDetail(store, context2, targetId, revision2, form = null, retire 
   const revisionText = shown2 ? `Revision ${shown2.revision}` : "";
   const sub = shown2 ? html2`${revisionText}${shown2.revision === latest ? " (latest)" : older} · ${instancesText}` : html2`No profile yet. Run <code>checkmate delegate setup ${targetId}</code>. ${instancesText}.`;
   const shape = shown2 ? html2`<section aria-labelledby="tools">
-					<h2 id="tools">Tools <span class="sc-count-n">${shown2.profile.tools.length}</span></h2>
+					<h2 id="tools">Tools <span class="e84-muted">${shown2.profile.tools.length}</span></h2>
 					${toolsTable(shown2.profile)}
 				</section>
 				<section aria-labelledby="profile">
 					<h2 id="profile">Profile</h2>
 					${profileFacts(shown2.profile)}
 				</section>` : notice({ kind: "info", content: html2`The setup request is recorded. The profile is not saved yet.` });
-  return html2`<div class="sc-stack" data-region="target">
-		<header class="sc-h is-sub">
-			<div class="sc-h-text">
-				<h2 class="sc-h-title">${targetId}</h2>
+  return html2`<div class="e84-stack" data-region="target">
+		<header class="e84-heading e84-heading--sub">
+			<div class="e84-heading__text">
+				<h2 class="e84-heading__title">${targetId}</h2>
 				<p>${sub}</p>
 			</div>
-			<div class="sc-h-act">
-				${shown2 ? html2`<span class="sc-note" title="${shown2.sha256}">sha256 <code>${short2(shown2.sha256)}</code></span>` : ""}
+			<div class="e84-actions">
+				${shown2 ? html2`<span class="e84-note" title="${shown2.sha256}">sha256 <code>${short2(shown2.sha256)}</code></span>` : ""}
 			</div>
 		</header>
 		${jumpLinks({
@@ -43480,12 +43565,12 @@ function targetDetail(store, context2, targetId, revision2, form = null, retire 
     ]
   })}
 		<section aria-labelledby="entry-points">
-			<h2 id="entry-points">Entry points <span class="sc-count-n">${request3.entryPoints.length}</span></h2>
+			<h2 id="entry-points">Entry points <span class="e84-muted">${request3.entryPoints.length}</span></h2>
 			${entryPointsTable(request3.entryPoints)}
 		</section>
 		<section aria-labelledby="instances" data-region="instances">
-			<h2 id="instances">Instances <span class="sc-count-n">${instances.length}</span></h2>
-			${retire && !instances.some((instance) => instance.instanceId === retire.instanceId && !instance.retired) ? html2`<p class="sc-error" role="alert">${retire.error}</p>` : ""}
+			<h2 id="instances">Instances <span class="e84-muted">${instances.length}</span></h2>
+			${retire && !instances.some((instance) => instance.instanceId === retire.instanceId && !instance.retired) ? html2`<p class="e84-field__error" role="alert">${retire.error}</p>` : ""}
 			${instancesList(context2, targetId, instances, retire)}
 		</section>
 		${shape}
@@ -43522,7 +43607,7 @@ function harnessProgram(env) {
     return html2`<code>${program}</code>`;
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
-    return html2`<span class="sc-error" role="status">${error.message} ${error.hint ?? ""}</span>`;
+    return html2`<span class="e84-field__error" role="status">${error.message} ${error.hint ?? ""}</span>`;
   }
 }
 var harnessSections = ["program", "rules", "models", "chats"];
@@ -43541,9 +43626,9 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
   const levelModels = [...new Set(Object.values(testLevels).map((level) => level.model))];
   const testerDefault = !pi && levelModels.length === 1 ? levelModels[0] : "";
   const sections = {
-    program: html2`<section class="sc-card" aria-labelledby="harness-program-h">
-			<h2 class="sc-card-h" id="harness-program-h">Program for this workspace</h2>
-			<form method="post" action="/settings/harness/select" class="sc-form">
+    program: html2`<section class="e84-card" aria-labelledby="harness-program-h">
+			<h2 class="e84-card__title" id="harness-program-h">Program for this workspace</h2>
+			<form method="post" action="/settings/harness/select" class="e84-form">
 				<input type="hidden" name="csrf" value="${context2.csrf}" />
 				${field({
       id: "coding-harness",
@@ -43554,23 +43639,23 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 					</select>`,
       help: "Applies to new tests and chats in this workspace."
     })}
-				<div class="sc-row-btns">${formButton({ label: "Save the program" })}</div>
+				<div class="e84-actions">${formButton({ label: "Save the program" })}</div>
 			</form>
-			<p class="sc-note" id="harness-program">Current executable · ${harnessProgram(effectiveEnv)}</p>
+			<p class="e84-note" id="harness-program">Current executable · ${harnessProgram(effectiveEnv)}</p>
 		</section>`,
-    rules: html2`<section class="sc-card" aria-labelledby="claude-rules">
-			<h2 class="sc-card-h" id="claude-rules">Tool rules of testers</h2>
-			<p class="sc-help" data-key="permission-bash">
+    rules: html2`<section class="e84-card" aria-labelledby="claude-rules">
+			<h2 class="e84-card__title" id="claude-rules">Tool rules of testers</h2>
+			<p class="e84-field__help" data-key="permission-bash">
 				${pi ? "With Bash, testers can run commands. Without it, they cannot use Bash." : "With Bash, testers run commands without asking. Without it, each command asks you here. A tester waits up to 10 minutes for an answer."}
 			</p>
-			<p class="sc-help" data-region="permission-hook">
+			<p class="e84-field__help" data-region="permission-hook">
 				${liveUi(context2.workspace) ? "Testers that start now can ask you in this UI when a tool needs a permission." : "Testers that start now cannot ask you. The UI of this folder does not run. A tool that needs a permission is denied."}
 			</p>
-			<form method="post" action="/settings/harness/rules" class="sc-form">
+			<form method="post" action="/settings/harness/rules" class="e84-form">
 				<input type="hidden" name="csrf" value="${context2.csrf}" />
 				<input type="hidden" name="harness" value="${harness}" />
-				<div class="sc-field">
-					<label class="sc-label" for="tester-rules">Default tools for new tests</label>
+				<div class="e84-field">
+					<label class="e84-field__label" for="tester-rules">Default tools for new tests</label>
 					<input
 						id="tester-rules"
 						name="rules"
@@ -43580,28 +43665,30 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 						aria-describedby="tester-rules-help"
 						${form ? html2`autofocus` : ""}
 					/>
-					<p class="sc-help" id="tester-rules-help">
+					<p class="e84-field__help" id="tester-rules-help">
 						${pi ? "Enter tool names separated by spaces, for example read bash." : "Enter tool rules separated by spaces, for example Read Bash."}
 					</p>
-					${form ? html2`<p class="sc-error" role="alert" data-field="rules">${form.error}</p>` : ""}
+					${form ? html2`<p class="e84-field__error" role="alert" data-field="rules">${form.error}</p>` : ""}
 				</div>
-				<div class="sc-row-btns">${formButton({ label: "Save the rules" })}</div>
+				<div class="e84-actions">${formButton({ label: "Save the rules" })}</div>
 			</form>
 		</section>`,
     models: html2`<section
-			class="sc-card"
+			class="e84-card"
 			aria-labelledby="model-settings"
 			data-model-catalog="${harness}"
 			data-tester-default="${testerDefault}"
 		>
-			<h2 class="sc-card-h" id="model-settings">
+			<h2 class="e84-card__title" id="model-settings">
 				Models ${formButton({ label: "Refresh models", attrs: { type: "button", "data-model-refresh": true } })}
 			</h2>
-			<p class="sc-help">
+			<p class="e84-field__help">
 				Choose a model for each kind of work. Choose a default or a model from the list. If the coding harness
 				cannot use a saved model, a delegated worker uses the harness default. The reply says so.
 			</p>
-			<p class="sc-help" role="status" data-model-status>Loading models from ${pi ? "Pi" : "Claude Code"}…</p>
+			<p class="e84-field__help" role="status" data-model-status>
+				Loading models from ${pi ? "Pi" : "Claude Code"}…
+			</p>
 			${field({
       id: "model-filter",
       label: "Filter models",
@@ -43610,12 +43697,12 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
         attrs: { type: "search", autocomplete: "off", placeholder: "Search available models" }
       })
     })}
-			<form method="post" action="/settings/harness/models" class="sc-form">
+			<form method="post" action="/settings/harness/models" class="e84-form">
 				<input type="hidden" name="csrf" value="${context2.csrf}" />
 				<input type="hidden" name="harness" value="${harness}" />
-				<div class="sc-pair is-model">
-					<div class="sc-field">
-						<label class="sc-label" for="tester-model">Model for testers</label>
+				<div class="e84-split is-model">
+					<div class="e84-field">
+						<label class="e84-field__label" for="tester-model">Model for testers</label>
 						<select
 							id="tester-model"
 							name="testerModel"
@@ -43625,15 +43712,15 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 							<option value="">${pi ? "Pi default" : "Test level default"}</option>
 							${testerValue ? html2`<option value="${testerValue}" selected>${testerValue}</option>` : ""}
 						</select>
-						<p class="sc-help" id="tester-model-help">
+						<p class="e84-field__help" id="tester-model-help">
 							${pi ? "The Pi default is the model configured in Pi." : "The test level selects its default model."}
 							Delegated execute workers also use this model${pi ? "" : ", or the Claude Code default"}.
 						</p>
-						<p class="sc-help" data-model-unavailable="tester-model" hidden></p>
-						${testerModel?.error ? html2`<p class="sc-error" role="alert" data-field="model">${testerModel.error}</p>` : ""}
+						<p class="e84-field__help" data-model-unavailable="tester-model" hidden></p>
+						${testerModel?.error ? html2`<p class="e84-field__error" role="alert" data-field="model">${testerModel.error}</p>` : ""}
 					</div>
-					<div class="sc-field" hidden>
-						<label class="sc-label" for="tester-effort">Reasoning effort for testers</label>
+					<div class="e84-field" hidden>
+						<label class="e84-field__label" for="tester-effort">Reasoning effort for testers</label>
 						<select
 							id="tester-effort"
 							name="testerEffort"
@@ -43644,9 +43731,9 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 					</div>
 				</div>
 
-				<div class="sc-pair is-model">
-					<div class="sc-field">
-						<label class="sc-label" for="request-model">Model for chats</label>
+				<div class="e84-split is-model">
+					<div class="e84-field">
+						<label class="e84-field__label" for="request-model">Model for chats</label>
 						<select
 							id="request-model"
 							name="requestModel"
@@ -43656,15 +43743,15 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 							<option value="">${pi ? "Pi default" : "Claude Code default"}</option>
 							${requestValue ? html2`<option value="${requestValue}" selected>${requestValue}</option>` : ""}
 						</select>
-						<p class="sc-help" id="request-model-help">
+						<p class="e84-field__help" id="request-model-help">
 							The default is the model configured in ${pi ? "Pi" : "Claude Code"}. Delegated setup, plan,
 							and revise workers also use this model.
 						</p>
-						<p class="sc-help" data-model-unavailable="request-model" hidden></p>
-						${model?.error ? html2`<p class="sc-error" role="alert" data-field="model">${model.error}</p>` : ""}
+						<p class="e84-field__help" data-model-unavailable="request-model" hidden></p>
+						${model?.error ? html2`<p class="e84-field__error" role="alert" data-field="model">${model.error}</p>` : ""}
 					</div>
-					<div class="sc-field" hidden>
-						<label class="sc-label" for="request-effort">Reasoning effort for chats</label>
+					<div class="e84-field" hidden>
+						<label class="e84-field__label" for="request-effort">Reasoning effort for chats</label>
 						<select
 							id="request-effort"
 							name="requestEffort"
@@ -43674,17 +43761,17 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 						></select>
 					</div>
 				</div>
-				<div class="sc-row-btns">${formButton({ label: "Save models", emphasis: "primary" })}</div>
+				<div class="e84-actions">${formButton({ label: "Save models", emphasis: "primary" })}</div>
 			</form>
 		</section>`,
-    chats: html2`<section class="sc-card" aria-labelledby="chat-settings">
-			<h2 class="sc-card-h" id="chat-settings">Chats</h2>
+    chats: html2`<section class="e84-card" aria-labelledby="chat-settings">
+			<h2 class="e84-card__title" id="chat-settings">Chats</h2>
 
-			<p class="sc-help">
+			<p class="e84-field__help">
 				New chats use ${pi ? "Pi" : "Claude Code"} and your chat model by default. Change the harness, model, or
 				effort for the next message in the chat.
 			</p>
-			<div class="sc-row-btns">${formButton({ label: "Open Chats", href: "/chats" })}</div>
+			<div class="e84-actions">${formButton({ label: "Open Chats", href: "/chats" })}</div>
 		</section>`
   };
   const shown2 = form ? "rules" : model || testerModel ? "models" : harnessSections.find((item) => item === section3) ?? "program";
@@ -43695,7 +43782,7 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
     chats: "The harness and model of new chats."
   };
   const body = html2`${heading({ title: "Coding harness", sub: null })}
-		<div class="sc-split is-list-first">
+		<div class="e84-split is-list-first">
 			<ul class="sc-recipes is-list" aria-label="Coding harness settings" data-region="harness-sections">
 				${harnessSections.map(
     (item) => listPageRow({
@@ -43708,7 +43795,7 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
     })
   )}
 			</ul>
-			<div class="sc-stack" data-region="harness-section">${sections[shown2]}</div>
+			<div class="e84-stack" data-region="harness-section">${sections[shown2]}</div>
 		</div>`;
   return settingsPage("/settings/harness", "Coding harness", ["*"], body);
 }
@@ -43739,7 +43826,7 @@ function codes(items) {
   return items.length ? join17(
     items.map((item) => html2`<code>${item}</code>`),
     " "
-  ) : html2`<span class="sc-muted">none</span>`;
+  ) : html2`<span class="e84-muted">none</span>`;
 }
 function commandText(args) {
   return args.map((arg) => /[\s"'\\]/.test(arg) ? JSON.stringify(arg) : arg).join(" ");
@@ -43762,7 +43849,7 @@ function recipeList(workspace2, catalog2, open) {
       tags: sourcePill(source),
       lines: [
         recipe.purpose,
-        html2`<span class="sc-muted"
+        html2`<span class="e84-muted"
 					><code>${recipe.capability}</code> · ${kindText2(recipe)} · ${detection(recipe)}</span
 				>`
       ],
@@ -43779,7 +43866,7 @@ function recipeList(workspace2, catalog2, open) {
     })
   );
   const custom = recipes2.some((entry2) => entry2.source === "custom") || invalid.length;
-  return html2`<div class="sc-stack" data-region="recipes">
+  return html2`<div class="e84-stack" data-region="recipes">
 		${error ? notice({ kind: "fail", content: html2`Checkmate cannot read the recipes. ${error}` }) : ""}
 		${rows3.length + invalidRows.length ? html2`<ul class="sc-recipes is-list">
 						${rows3} ${invalidRows}
@@ -43792,7 +43879,7 @@ function recipeList(workspace2, catalog2, open) {
 }
 function recipesLayout(workspace2, catalog2, entry2) {
   return html2`${heading({ title: "Recipes", sub: recipesSub })}
-		<div class="sc-split is-list-first">
+		<div class="e84-split is-list-first">
 			${recipeList(workspace2, catalog2, entry2?.recipe.name ?? null)} ${entry2 ? recipeDetail(entry2) : ""}
 		</div>`;
 }
@@ -43807,12 +43894,12 @@ function recipesPage(workspace2) {
 }
 function entryPoints(recipe) {
   if (!recipe.entryPoints?.length)
-    return html2`<p class="sc-empty is-line">No entry point. The recipe fits every target.</p>`;
-  return html2`<ul class="sc-plain">
+    return html2`<p class="e84-empty e84-empty--line">No entry point. The recipe fits every target.</p>`;
+  return html2`<ul>
 		${recipe.entryPoints.map(
     (entry2) => html2`<li>
 					<code>${entry2.name}</code>
-					<span class="sc-muted"
+					<span class="e84-muted"
 						>· ${entry2.kind}${entry2.pattern ? html2` · format <code>${entry2.pattern}</code>` : ""}</span
 					>
 					<br />${entry2.purpose}
@@ -43828,8 +43915,10 @@ function checkText(check) {
 }
 function reachability(recipe) {
   if (!recipe.reachable?.length)
-    return html2`<p class="sc-empty is-line">No check. Setup leaves the instance of the target not checked.</p>`;
-  return html2`<ul class="sc-plain">
+    return html2`<p class="e84-empty e84-empty--line">
+			No check. Setup leaves the instance of the target not checked.
+		</p>`;
+  return html2`<ul>
 		${recipe.reachable.map((check) => html2`<li>${checkText(check)}</li>`)}
 	</ul>`;
 }
@@ -43839,13 +43928,13 @@ function fact(label, value2, look2 = "") {
 }
 function pairs2(values) {
   const entries2 = Object.entries(values);
-  return entries2.length ? html2`<span class="sc-chips"
-				>${entries2.map(([key2, value2]) => html2`<span class="sc-chip">${key2}=${value2}</span>`)}</span
-			>` : html2`<span class="sc-muted">none</span>`;
+  return entries2.length ? html2`<span class="e84-chips"
+				>${entries2.map(([key2, value2]) => html2`<span class="e84-chip">${key2}=${value2}</span>`)}</span
+			>` : html2`<span class="e84-muted">none</span>`;
 }
 function recipeFacts({ source, path, recipe }) {
   const server = recipe.server;
-  return html2`<dl class="sc-facts">
+  return html2`<dl class="e84-facts">
 		${fact("Source", sourcePill(source))}
 		${source === "custom" ? fact("File", html2`<code>${path}</code>`, "path") : ""}
 		${fact("Tool for", html2`<code>${recipe.capability}</code> · ${kindText2(recipe)}`)}
@@ -43855,7 +43944,7 @@ function recipeFacts({ source, path, recipe }) {
 }
 function testingFacts(recipe) {
   const observe = Object.entries(recipe.observeFrom).map(([value2, reading]) => `${value2} (${reading})`);
-  return html2`<dl class="sc-facts">
+  return html2`<dl class="e84-facts">
 		${fact("Observes from", codes(observe))} ${fact("Evidence", codes(recipe.evidence))}
 		${recipe.evidenceExtensions ? fact("Evidence files", pairs2(recipe.evidenceExtensions)) : ""}
 		${fact("Environment", pairs2(recipe.environment))} ${fact("Tool folders", codes(recipe.workspaceFolders))}
@@ -43881,12 +43970,12 @@ function invalidRecipePage(workspace2, file) {
   if (!item) return null;
   const body = html2`<div data-region="recipe">
 		${heading({ title: item.name, sub: "Checkmate does not use this recipe. A target, plan, run, or test that names it is refused.", meta: html2`${invalidPill()}` })}
-		<div class="sc-stack">
+		<div class="e84-stack">
 			<section aria-labelledby="error">
 				<h2 id="error">Error</h2>
-				<pre class="sc-code" tabindex="0" data-error>${recipeProblem(item)}</pre>
+				<pre class="e84-code__pre" tabindex="0" data-error>${recipeProblem(item)}</pre>
 			</section>
-			<dl class="sc-facts">
+			<dl class="e84-facts">
 				${fact("Source", sourcePill(item.source))} ${fact("File", html2`<code>${item.path}</code>`, "path")}
 				${fact("Fix", html2`Edit this JSON file to fix the listed problems. The recipe appears in the list when it is valid.`)}
 			</dl>
@@ -43899,13 +43988,13 @@ function recipeDetail(entry2) {
   const { recipe, jsonText } = entry2;
   const usage2 = recipe.usage?.join("\n");
   const usageText = entry2.source === "built-in" ? usage2?.replace(agentOnly, "\n") : usage2;
-  return html2`<div class="sc-stack" data-region="recipe">
-		<header class="sc-h is-sub">
-			<div class="sc-h-text">
-				<h2 class="sc-h-title">${recipe.name}</h2>
+  return html2`<div class="e84-stack" data-region="recipe">
+		<header class="e84-heading e84-heading--sub">
+			<div class="e84-heading__text">
+				<h2 class="e84-heading__title">${recipe.name}</h2>
 				<p>${recipe.purpose}</p>
 			</div>
-			<div class="sc-h-act">${sourcePill(entry2.source)}</div>
+			<div class="e84-actions">${sourcePill(entry2.source)}</div>
 		</header>
 		${jumpLinks({
     links: [
@@ -43916,29 +44005,29 @@ function recipeDetail(entry2) {
       { href: "#json", label: "JSON" }
     ]
   })}
-		<section class="sc-sec" aria-labelledby="recipe">
-			<h2 class="sc-sec-h" id="recipe">Recipe</h2>
+		<section class="e84-sec" aria-labelledby="recipe">
+			<h2 class="e84-section" id="recipe">Recipe</h2>
 			${recipeFacts(entry2)}
 		</section>
-		<section class="sc-sec" aria-labelledby="requires">
-			<h2 class="sc-sec-h" id="requires">Requires</h2>
-			<dl class="sc-facts">
+		<section class="e84-sec" aria-labelledby="requires">
+			<h2 class="e84-section" id="requires">Requires</h2>
+			<dl class="e84-facts">
 				${fact("Entry points", entryPoints(recipe))} ${fact("Setup checks", reachability(recipe))}
 			</dl>
 		</section>
-		<section class="sc-sec" aria-labelledby="testing">
-			<h2 class="sc-sec-h" id="testing">Testing</h2>
+		<section class="e84-sec" aria-labelledby="testing">
+			<h2 class="e84-section" id="testing">Testing</h2>
 			${testingFacts(recipe)}
 		</section>
-		${usage2 !== void 0 ? html2`<section class="sc-sec" aria-labelledby="usage">
-						<h2 class="sc-sec-h" id="usage">Usage</h2>
-						<pre class="sc-code" tabindex="0" data-usage>${usageText}</pre>
+		${usage2 !== void 0 ? html2`<section class="e84-sec" aria-labelledby="usage">
+						<h2 class="e84-section" id="usage">Usage</h2>
+						<pre class="e84-code__pre" tabindex="0" data-usage>${usageText}</pre>
 					</section>` : null}
 		${fold({
     key: "section:json",
     title: "Recipe JSON",
     headingId: "json",
-    body: html2`<pre class="sc-code" tabindex="0" data-json>${jsonText}</pre>`
+    body: html2`<pre class="e84-code__pre" tabindex="0" data-json>${jsonText}</pre>`
   })}
 	</div>`;
 }
@@ -44051,7 +44140,8 @@ var documentTypes = {
   json: "application/json; charset=utf-8",
   junit: "application/xml; charset=utf-8"
 };
-var themes = ["system", "light", "dark"];
+var themes = ["crt", "contrast"];
+var effectsChoices = ["auto", "on", "off"];
 var maxForm = 256 * 1024;
 function directory(candidates, file) {
   for (const candidate of candidates) {
@@ -44079,8 +44169,8 @@ function securityHeaders() {
     "X-Frame-Options": "DENY"
   };
 }
-function send(res, status, type, body, headers = {}) {
-  res.writeHead(status, { ...securityHeaders(), "Content-Type": type, "Cache-Control": "no-store", ...headers });
+function send(res, status2, type, body, headers = {}) {
+  res.writeHead(status2, { ...securityHeaders(), "Content-Type": type, "Cache-Control": "no-store", ...headers });
   res.end(body);
 }
 function redirect(res, location, cookies = []) {
@@ -44242,12 +44332,14 @@ data: ${matched.join(",") || "*"}
     for (const client of clients) client.res.write(": heartbeat\n\n");
   }, 15e3);
   function context2(request3, path = request3.url.pathname + request3.url.search) {
-    const theme = themes.includes(request3.cookies.checkmate_theme) ? request3.cookies.checkmate_theme : "system";
+    const theme = themes.includes(request3.cookies.checkmate_theme) ? request3.cookies.checkmate_theme : "crt";
+    const effects = effectsChoices.includes(request3.cookies.checkmate_effects) ? request3.cookies.checkmate_effects : "auto";
     return {
       path,
       csrf,
       actor: request3.cookies.checkmate_actor?.trim().slice(0, actorLimit) || fallbackActor || null,
       theme,
+      effects,
       toast: (request3.req.headers["sec-fetch-mode"] ?? "navigate") === "navigate" || request3.req.headers["x-checkmate-queue"] === "1" ? request3.cookies.checkmate_toast || null : null,
       queueCount: needsYou(store).urgent,
       permissions: openPermissions(store).length,
@@ -44269,15 +44361,15 @@ data: ${matched.join(",") || "*"}
       Vary: "Cookie"
     });
   }
-  function errorPage(request3, status, title3, message2) {
+  function errorPage(request3, status2, title3, message2) {
     render(request3, {
       title: title3,
       section: null,
       subjects: ["inbox"],
-      status,
+      status: status2,
       back: "/",
       body: html2`${heading({ title: title3, sub: message2 })}
-				<p class="sc-row-btns">
+				<p class="e84-actions">
 					${formButton({ label: "Needs you", href: "/", emphasis: "primary" })}
 					${formButton({ label: "Plans", href: "/plans" })} ${formButton({ label: "Runs", href: "/runs" })}
 				</p>`
@@ -44311,7 +44403,7 @@ data: ${matched.join(",") || "*"}
   function serveFile(request3, evidence3) {
     if (evidence3.mediaType === htmlType && request3.url.searchParams.get("preview") === "1") {
       const theme = request3.url.searchParams.get("theme") ?? request3.cookies.checkmate_theme;
-      const scheme = theme === "dark" || theme === "light" ? theme : "light dark";
+      const scheme = theme === "crt" || theme === "contrast" ? "dark" : "light dark";
       const [first, second] = evidence3.bytes;
       const bigEndian = first === 254 && second === 255;
       const utf16 = bigEndian || first === 255 && second === 254;
@@ -44569,10 +44661,10 @@ data: ${matched.join(",") || "*"}
       section: null,
       subjects: ["inbox"],
       body: html2`${heading({ title: "Your name", sub: "Checkmate records this name with each decision you make in this browser." })}
-				<form method="post" action="/actor" class="sc-card narrow">
+				<form method="post" action="/actor" class="e84-card narrow">
 					<input type="hidden" name="csrf" value="${csrf}" />
 					<input type="hidden" name="back" value="${back}" />
-					<label class="sc-label" for="actor-name">Name</label>
+					<label class="e84-field__label" for="actor-name">Name</label>
 					<input
 						id="actor-name"
 						name="actor"
@@ -44581,7 +44673,7 @@ data: ${matched.join(",") || "*"}
 						autocomplete="name"
 						value="${shown2.actor ?? ""}"
 					/>
-					<div class="sc-row-btns">
+					<div class="e84-actions">
 						${formButton({ label: "Save name", emphasis: "primary" })}
 						${formButton({ label: "Cancel", href: back })}
 					</div>
@@ -44893,8 +44985,8 @@ data: ${matched.join(",") || "*"}
       status: 422,
       back,
       body: html2`${heading({ title: "Nothing was done" })}
-				<p class="sc-error" role="alert" ${field2 ? html2`data-field="${field2}"` : ""}>${message2}</p>
-				<p class="sc-row-btns">${formButton({ label: "Go back", href: back, emphasis: "primary" })}</p>`
+				<p class="e84-field__error" role="alert" ${field2 ? html2`data-field="${field2}"` : ""}>${message2}</p>
+				<p class="e84-actions">${formButton({ label: "Go back", href: back, emphasis: "primary" })}</p>`
     });
   }
   function engineText(error) {
@@ -45419,7 +45511,7 @@ data: ${matched.join(",") || "*"}
   function testerCount(request3) {
     const harness = selectedHarness(workspaceUiEnv(store, env));
     const query = request3.url.searchParams;
-    const reply = (status, body) => send(request3.res, status, "application/json; charset=utf-8", JSON.stringify(body), {
+    const reply = (status2, body) => send(request3.res, status2, "application/json; charset=utf-8", JSON.stringify(body), {
       "Cache-Control": "no-store"
     });
     if (query.get("harness") !== harness)
@@ -45460,7 +45552,7 @@ data: ${matched.join(",") || "*"}
     const chat = request3.url.searchParams.get("scope") === "chat";
     const active = selectedHarness(launchEnv());
     const harness = chat && (requested === "pi" || requested === "claude") ? requested : active;
-    const sendJson = (status, body) => send(request3.res, status, "application/json; charset=utf-8", JSON.stringify(body), {
+    const sendJson = (status2, body) => send(request3.res, status2, "application/json; charset=utf-8", JSON.stringify(body), {
       "Cache-Control": "no-store"
     });
     if (requested !== harness) return sendJson(409, { error: "The coding harness changed. Reload the page." });
@@ -46086,8 +46178,10 @@ data: ${matched.join(",") || "*"}
     const { pathname } = request3.url;
     if (pathname === "/theme") {
       const theme = form.get("theme");
+      const effects = form.get("effects");
       return redirect(request3.res, safeBack(form.get("back")), [
-        cookie("checkmate_theme", themes.includes(theme) ? theme : "system")
+        ...theme === null ? [] : [cookie("checkmate_theme", themes.includes(theme) ? theme : "crt")],
+        ...effects === null ? [] : [cookie("checkmate_effects", effectsChoices.includes(effects) ? effects : "auto")]
       ]);
     }
     if (pathname === "/actor") {
@@ -46387,12 +46481,12 @@ function specStatus(store, reference2) {
 function specHandoff(store, actor, input) {
   return write(store, { actor, command: "spec handoff", subject: input.reference, input }, () => {
     current(store, input.reference, input.sha256);
-    const status = specStatus(store, input.reference);
-    requireCondition(status.ready, status.reasons.join(" "));
+    const status2 = specStatus(store, input.reference);
+    requireCondition(status2.ready, status2.reasons.join(" "));
     const rationale = requireText(input.rationale, "handoff rationale (--rationale)");
     return {
-      reply: completed(input.reference, { ...status, rationale }),
-      subjects: [`plan:${status.planId}`, "inbox"]
+      reply: completed(input.reference, { ...status2, rationale }),
+      subjects: [`plan:${status2.planId}`, "inbox"]
     };
   });
 }
@@ -46609,37 +46703,37 @@ function rejectionRows(reply) {
   return (reply.data.rejections ?? []).map((line) => ["rejection", line]);
 }
 function explorationLines(reply) {
-  const status = reply.data;
-  if (!status.explorers) return {};
+  const status2 = reply.data;
+  if (!status2.explorers) return {};
   return {
     facts: {
-      state: status.state,
-      outcome: status.outcome,
-      plan: status.planId,
-      build: status.build,
-      level: status.level ?? void 0,
-      explorers: status.explorerCount ?? void 0,
-      model: status.model ?? void 0,
-      modelFrom: status.modelFrom ?? void 0,
-      costUsd: status.costUsd ?? void 0,
-      costPartial: status.costPartial ? true : void 0,
-      verifier: status.verifier ?? void 0,
-      since: status.since ?? void 0,
-      until: status.until ?? void 0,
-      studySeconds: status.studySeconds ?? void 0,
-      testSeconds: status.testSeconds ?? void 0,
-      workFolder: status.workFolder ?? void 0,
-      follow: status.follow ?? void 0,
-      followReason: status.followReason ?? void 0,
-      path: status.path === "session" ? "session" : void 0,
-      target: status.targetId,
-      instance: status.instanceId
+      state: status2.state,
+      outcome: status2.outcome,
+      plan: status2.planId,
+      build: status2.build,
+      level: status2.level ?? void 0,
+      explorers: status2.explorerCount ?? void 0,
+      model: status2.model ?? void 0,
+      modelFrom: status2.modelFrom ?? void 0,
+      costUsd: status2.costUsd ?? void 0,
+      costPartial: status2.costPartial ? true : void 0,
+      verifier: status2.verifier ?? void 0,
+      since: status2.since ?? void 0,
+      until: status2.until ?? void 0,
+      studySeconds: status2.studySeconds ?? void 0,
+      testSeconds: status2.testSeconds ?? void 0,
+      workFolder: status2.workFolder ?? void 0,
+      follow: status2.follow ?? void 0,
+      followReason: status2.followReason ?? void 0,
+      path: status2.path === "session" ? "session" : void 0,
+      target: status2.targetId,
+      instance: status2.instanceId
     },
     lines: [
-      ...(status.next ?? []).map((command) => ["next", command]),
-      ...status.explorers.map((item) => [
+      ...(status2.next ?? []).map((command) => ["next", command]),
+      ...status2.explorers.map((item) => [
         item.explorer,
-        status.path === "session" ? `agent=${item.session ?? "-"}` : item.session ?? "-",
+        status2.path === "session" ? `agent=${item.session ?? "-"}` : item.session ?? "-",
         `ended=${item.ended ?? "-"}`,
         `recorded=${item.recorded ?? "-"}`,
         `saved=${item.saved}`,
@@ -46648,22 +46742,22 @@ function explorationLines(reply) {
         ...item.costPartial ? ["costPartial=true"] : [],
         ...typeof item.reason === "string" && item.reason ? [`reason=${item.reason}`] : []
       ]),
-      ...status.paused ? [["paused", status.paused, "waits_on=oracle"]] : [],
-      ...(status.phases ?? []).filter(
+      ...status2.paused ? [["paused", status2.paused, "waits_on=oracle"]] : [],
+      ...(status2.phases ?? []).filter(
         (item) => item.step === "done" && (item.detail.findingsRun !== void 0 || item.detail.findingsReason)
       ).map((item) => [
         "findings",
         item.detail.findingsRun ? "stored" : "not_stored",
         String(item.detail.findingsRun ?? item.detail.findingsReason)
       ]),
-      ...status.explorers.flatMap((item) => item.stderr.map((line) => [item.explorer, "stderr", line])),
-      ...(status.phases ?? []).map((item) => [
+      ...status2.explorers.flatMap((item) => item.stderr.map((line) => [item.explorer, "stderr", line])),
+      ...(status2.phases ?? []).map((item) => [
         item.step,
         item.status,
         ...item.detail.answers ? [`answers=${item.detail.answers.length}`] : [],
         ...item.detail.reason ? [item.detail.reason] : [],
         ...item.detail.skipped ?? [],
-        ...(status.phases ?? []).flatMap(
+        ...(status2.phases ?? []).flatMap(
           (item2) => (item2.detail.stderr ?? []).map((line) => [item2.step, "stderr", line])
         )
       ])
@@ -46770,37 +46864,37 @@ var commands = {
     readOnly: true,
     run: (store, args, context2) => performAction(store, "status", { planId: value(args, "planId") }, context2),
     print: (reply) => {
-      const status = reply.data;
+      const status2 = reply.data;
       return {
         facts: {
-          state: status.state,
-          waitsOn: status.waitsOn,
-          revision: status.revision ?? void 0,
-          approval: status.approval ?? void 0,
-          run: status.latestRun?.runId
+          state: status2.state,
+          waitsOn: status2.waitsOn,
+          revision: status2.revision ?? void 0,
+          approval: status2.approval ?? void 0,
+          run: status2.latestRun?.runId
         },
         lines: [
-          ...status.data.policy ? [[`data policy: ${status.data.policy}`]] : [],
-          ...status.why.map((line) => ["why", line]),
-          ...status.rules ? [["rules", status.rules]] : [],
-          ...status.next.map((line) => ["next", line]),
-          ...legacyLine(status.legacyChecks, reply.subject),
-          ...status.openRuns.map((run2) => [
+          ...status2.data.policy ? [[`data policy: ${status2.data.policy}`]] : [],
+          ...status2.why.map((line) => ["why", line]),
+          ...status2.rules ? [["rules", status2.rules]] : [],
+          ...status2.next.map((line) => ["next", line]),
+          ...legacyLine(status2.legacyChecks, reply.subject),
+          ...status2.openRuns.map((run2) => [
             run2.runId,
             "started",
             `build=${run2.build}`,
             `instance=${run2.instanceId}`
           ]),
-          ...status.gaps.map(
+          ...status2.gaps.map(
             (gap) => gap.runId ? [gap.gapId, "run_gap", gap.severity, gap.runId, gap.question] : [gap.gapId, "gap", gap.severity, gap.question]
           ),
-          ...status.pendingDecisions.map((decision) => [
+          ...status2.pendingDecisions.map((decision) => [
             decision.id,
             "pending",
             decision.gapId,
             decision.kind
           ]),
-          ...status.defects.map((defect) => [
+          ...status2.defects.map((defect) => [
             defect.findingId,
             "defect",
             defect.runId,
@@ -46808,14 +46902,14 @@ var commands = {
             defect.assertionIds,
             defect.title
           ]),
-          ...status.explorations.map((item) => [item.explorationId, "exploration", item.build, item.state]),
-          ...status.questions.map((question) => [
+          ...status2.explorations.map((item) => [item.explorationId, "exploration", item.build, item.state]),
+          ...status2.questions.map((question) => [
             question.id,
             "question",
             question.explorationId,
             question.question
           ]),
-          ...status.claims.map((claim) => [
+          ...status2.claims.map((claim) => [
             claim.claimId,
             "claim",
             claim.state,
@@ -46823,10 +46917,10 @@ var commands = {
             claim.title,
             ...claim.reason ? [claim.reason] : []
           ]),
-          ...(status.retest?.verdicts ?? []).map((item) => [
+          ...(status2.retest?.verdicts ?? []).map((item) => [
             `${item.runId}/${item.findingId}`,
             "retest",
-            status.retest.runId,
+            status2.retest.runId,
             item.verdict,
             item.title
           ])
@@ -48127,11 +48221,11 @@ var commands = {
     run: (store, args, context2) => performAction(store, "test_status", { explorationId: value(args, "explorationId"), report: true }, context2),
     print: (reply) => {
       const report = reply.data;
-      const status = explorationLines(reply);
+      const status2 = explorationLines(reply);
       return {
-        facts: status.facts,
+        facts: status2.facts,
         lines: [
-          ...status.lines ?? [],
+          ...status2.lines ?? [],
           ...report.claims.map((claim) => [
             claim.id,
             "claim",
@@ -48329,12 +48423,12 @@ var commands = {
     positionals: ["reference"],
     readOnly: true,
     run: (store, args) => {
-      const status = specStatus(store, value(args, "reference"));
+      const status2 = specStatus(store, value(args, "reference"));
       return {
-        status: status.ready ? "completed" : "needs_decision",
+        status: status2.ready ? "completed" : "needs_decision",
         subject: value(args, "reference"),
-        reasons: status.reasons,
-        data: status
+        reasons: status2.reasons,
+        data: status2
       };
     },
     print: (reply) => ({ facts: { ready: reply.data.ready, sha256: reply.data.sha256 } })
@@ -48902,9 +48996,9 @@ function exitCodeOf(name2, args, reply) {
   if (name2 === "run show" && args.gate && reply.status === "completed")
     return reply.data.gate.code;
   if (name2 === "status" && args["fail-on-blocked"] && reply.status === "completed") {
-    const status = reply.data;
-    const blocking = status.gaps.some((gap) => gap.severity === "blocking");
-    if (status.waitsOn === "oracle" || blocking) return blockedOnDecisionExitCode;
+    const status2 = reply.data;
+    const blocking = status2.gaps.some((gap) => gap.severity === "blocking");
+    if (status2.waitsOn === "oracle" || blocking) return blockedOnDecisionExitCode;
   }
   return reply.status === "completed" || reply.status === "needs_decision" || reply.status === "running" ? 0 : 1;
 }
@@ -49111,7 +49205,7 @@ var processWait = {
 function hostReply(store, name2, reply) {
   const id2 = reply.data.explorationId;
   if (typeof id2 !== "string") return;
-  const status = () => explorationStatus(store, id2);
+  const status2 = () => explorationStatus(store, id2);
   const done = reply.status === "completed";
   const answered = (next2) => ({
     ...next2,
@@ -49125,17 +49219,17 @@ function hostReply(store, name2, reply) {
   } else if (name2 === "tester_steps_started" && done) next = stepDone2;
   else if (name2 === "tester_step_done" && done) {
     const { event: event2, state, ...rest2 } = reply.data;
-    data = { ...rest2, stepEvent: event2, stepState: state, explorationState: status().state };
+    data = { ...rest2, stepEvent: event2, stepState: state, explorationState: status2().state };
     next = {
       action: "next_tester_steps",
       instruction: `This records one step of ${String(reply.data.name)}. The exploration is not finished. Call ${call("next_tester_steps", "explorationId")} now. ${untilFinished}`
     };
   } else if ((name2 === "start_test" || name2 === "follow_test") && done)
-    next = status().path === "session" ? nextSteps : processWait;
-  else if (name2 === "pause_test" && done) next = answered(status().path === "session" ? nextSteps : processWait);
+    next = status2().path === "session" ? nextSteps : processWait;
+  else if (name2 === "pause_test" && done) next = answered(status2().path === "session" ? nextSteps : processWait);
   else if (name2 === "test_status" && reply.data.outcome === "timeout") next = processWait;
-  else if (name2 === "test_status" && reply.status === "needs_decision" && status().paused)
-    next = answered(status().path === "session" ? nextSteps : processWait);
+  else if (name2 === "test_status" && reply.status === "needs_decision" && status2().paused)
+    next = answered(status2().path === "session" ? nextSteps : processWait);
   if (!next) return;
   const { next: _commands, ...rest } = data;
   const { hint: _hint, ...envelope } = reply;
@@ -49147,13 +49241,13 @@ function actionOutput(reply) {
 }
 async function startWorker(workspace2, env, allowedTools, stage, subject) {
   try {
-    const { status, reasons: reasons2, data, operation, usageWarning: usageWarning2, costUsd, costPartial, observedModels: observedModels2, modelFallback: modelFallback2 } = await delegate(workspace2, stage, subject, {
+    const { status: status2, reasons: reasons2, data, operation, usageWarning: usageWarning2, costUsd, costPartial, observedModels: observedModels2, modelFallback: modelFallback2 } = await delegate(workspace2, stage, subject, {
       env,
       allowedTools,
       nativeTools: true
     });
     return {
-      status,
+      status: status2,
       subject,
       reasons: reasons2,
       data: { ...data, operation, usageWarning: usageWarning2, costUsd, costPartial, observedModels: observedModels2, modelFallback: modelFallback2 }
@@ -49209,11 +49303,11 @@ async function callActionTool(tool, input, workspace2, env) {
     if (name2 === "test_status") {
       const { explorationId, waitSeconds } = parsed;
       if (waitSeconds !== void 0) {
-        const status = explorationStatus(store, explorationId);
-        if (status.path === "session" && !status.paused && !["completed", "failed", "stopped", "interrupted", "open"].includes(status.state))
+        const status2 = explorationStatus(store, explorationId);
+        if (status2.path === "session" && !status2.paused && !["completed", "failed", "stopped", "interrupted", "open"].includes(status2.state))
           return actionOutput(
             completed(explorationId, {
-              ...status,
+              ...status2,
               nextAction: nextSteps
             })
           );
@@ -50508,9 +50602,9 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
   }
   if (stopped) {
     const usage3 = usageOf(usageCalls);
-    const status = /deadline|interrupted/.test(stopped.message) ? "interrupted" : "operational_error";
+    const status2 = /deadline|interrupted/.test(stopped.message) ? "interrupted" : "operational_error";
     const response2 = withFallback(
-      { status, subject, reasons: [stopped.message, ...notes], operation: null, ...usage3 },
+      { status: status2, subject, reasons: [stopped.message, ...notes], operation: null, ...usage3 },
       model,
       usage3
     );
@@ -50662,9 +50756,9 @@ async function delegate(workspace2, stage, subject, options4) {
         data: verified.reply.data
       };
     if (failure) {
-      const status = /deadline|interrupted/.test(failure.message) ? "interrupted" : "operational_error";
+      const status2 = /deadline|interrupted/.test(failure.message) ? "interrupted" : "operational_error";
       return {
-        status,
+        status: status2,
         subject,
         reasons: [failure.message, ...refusal && !verified ? [refusal] : [], ...verified ? [] : extra],
         operation: null
@@ -50861,13 +50955,13 @@ ${source.text}`)
       evidence: review.evidence,
       rationale: review.rationale
     });
-    const status = specStatus(store, target);
+    const status2 = specStatus(store, target);
     const result = {
-      status: status.ready ? "completed" : "needs_decision",
+      status: status2.ready ? "completed" : "needs_decision",
       subject: target,
       reasons: [
         ...planRevision(store, parsed.id).plan.gaps.filter((gap) => gap.status === "open").map((gap) => `${gap.id}: ${gap.question}`),
-        ...status.reasons
+        ...status2.reasons
       ],
       operation: null
     };
@@ -51045,9 +51139,9 @@ function printHelp(json) {
   const output = json ? JSON.stringify({ status: "completed", subject: "delegate", reasons: [], usage: usage2 }) : ["completed delegate", ...usage2].join("\n");
   process.stdout.write(output + "\n");
 }
-function refuse3(status, subject, error, json) {
-  const { data, ...reply } = refused(status, subject, error);
-  const hint = reply.hint ?? (status === "invalid_request" ? `Usage: ${delegateUsage}` : void 0);
+function refuse3(status2, subject, error, json) {
+  const { data, ...reply } = refused(status2, subject, error);
+  const hint = reply.hint ?? (status2 === "invalid_request" ? `Usage: ${delegateUsage}` : void 0);
   print({ ...reply, ...hint ? { hint } : {}, operation: null }, json);
 }
 function parseDelegate(tokens) {

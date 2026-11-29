@@ -133,7 +133,7 @@ export function homePage(store: Store): Page {
 	now${
 		blocking > 0
 			? html` ·
-					<b class="sc-hot"
+					<b class="e84-hot"
 						>${plural(blocking, 'question')} ${blocking === 1 ? 'blocks' : 'block'} testing</b
 					>`
 			: ''

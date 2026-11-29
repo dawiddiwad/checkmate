@@ -52,7 +52,7 @@ function origin(request: RequestRecord) {
 				: page
 					? html`<a href="${page[1]}">${page[0]}</a>`
 					: ''
-	return start ? html`<p class="sc-help">Started from ${start}.</p>` : ''
+	return start ? html`<p class="e84-field__help">Started from ${start}.</p>` : ''
 }
 
 function commandOf(input: unknown, tool: string) {
@@ -137,7 +137,7 @@ export function chatsPage(store: Store, context: Context, params: URLSearchParam
 		${workspace(
 			fresh ? 'new' : 'list',
 			'/chats?new=1',
-			chatList(chats, globalChatHref, html`<p class="sc-help">No chats yet.</p>`),
+			chatList(chats, globalChatHref, html`<p class="e84-field__help">No chats yet.</p>`),
 			fresh
 				? newThread(context, '/chats', chatPreferences(store, env), '/chats', params.get('screen') ?? '')
 				: undefined
@@ -247,7 +247,7 @@ export function planChat(
 				chatList(
 					chats,
 					(item) => address('chat', item.id),
-					html`<p class="sc-help">No chats yet.</p>`,
+					html`<p class="e84-field__help">No chats yet.</p>`,
 					chat?.id
 				),
 				chat

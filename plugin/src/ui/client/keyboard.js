@@ -150,13 +150,13 @@ const fieldTable = [
 ]
 
 function keyCaps(caps) {
-	return caps.map((cap) => `<kbd class="sc-key">${glyphHtml(cap)}</kbd>`).join('')
+	return caps.map((cap) => `<kbd class="e84-key">${glyphHtml(cap)}</kbd>`).join('')
 }
 
 function keysTable() {
 	const row = (entry) =>
-		`<tr><th scope="row"><span class="sc-keyset">${keyCaps(entry.caps)}</span></th><td>${entry.help}</td></tr>`
-	return `<table class="sc-table sc-keys-table">${keyTable.map(row).join('')}<tr><th scope="row" colspan="2" class="sc-keys-sub">In a text field</th></tr>${fieldTable.map(row).join('')}</table><p class="sc-note">Tab moves between the regions: the top bar, the navigator, the list, the record, and the status bar. Inside a region the arrows move. Each action also works with the mouse.</p>`
+		`<tr><th scope="row"><span class="e84-keyset">${keyCaps(entry.caps)}</span></th><td>${entry.help}</td></tr>`
+	return `<table class="e84-table e84-keys">${keyTable.map(row).join('')}<tr><th scope="row" colspan="2" class="e84-keys__sub">In a text field</th></tr>${fieldTable.map(row).join('')}</table><p class="e84-note">F1 to F10 press the keys of the bar at the bottom. Tab moves between the regions: the navigator, the list, the record, and the status bar. Inside a region the arrows move. Each action also works with the mouse.</p>`
 }
 
 export function typingIn(target) {
@@ -196,8 +196,19 @@ function fieldKey(event) {
 	}
 }
 
+function functionKey(event) {
+	const match = /^F(\d{1,2})$/.exec(event.key)
+	if (!match || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false
+	const key = document.querySelector(`[data-fkey="${match[1]}"]`)
+	if (!key) return false
+	event.preventDefault()
+	key.click()
+	return true
+}
+
 export function attachKeyboard() {
 	document.querySelector('[data-keys-table]').innerHTML = keysTable()
+	document.addEventListener('keydown', (event) => functionKey(event), true)
 	document.addEventListener('keydown', (event) => {
 		if (trapViewer(event)) return
 		if (viewer && !viewer.hidden) {
@@ -248,7 +259,7 @@ export function attachKeyboard() {
 			return
 		if (!inRecords && (event.key === 'Enter' || event.key === ' ')) return
 		const leavesFold = fold && event.key === 'ArrowLeft'
-		if (!inRecords && !leavesFold && /^Arrow/.test(event.key) && target.closest?.('form, details, .menu-list'))
+		if (!inRecords && !leavesFold && /^Arrow/.test(event.key) && target.closest?.('form, details, .e84-menu__list'))
 			return
 		const entry = keyTable.find((each) => each.test(event))
 		if (!entry) return

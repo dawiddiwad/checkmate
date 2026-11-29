@@ -9,7 +9,7 @@ export function optionsNow() {
 	if (state.level === 'detail')
 		return [
 			...state.drawer.querySelectorAll(
-				'.sc-drawer-top [data-option], .sc-opt-section [data-option], [data-choose]:not([hidden]) [data-option]'
+				'.e84-drawer__top [data-option], .e84-options__section [data-option], [data-choose]:not([hidden]) [data-option]'
 			),
 		]
 	const row = state.level === 'list' ? current('list') : null
@@ -119,7 +119,7 @@ function sendFailed(form) {
 	let message = form.querySelector('[data-send-error]')
 	if (!message) {
 		message = document.createElement('p')
-		message.className = 'sc-error'
+		message.className = 'e84-field__error'
 		message.setAttribute('role', 'alert')
 		message.dataset.sendError = ''
 		form.append(message)

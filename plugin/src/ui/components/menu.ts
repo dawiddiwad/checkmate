@@ -12,13 +12,13 @@ export type DownloadMenu = { label: string; base: string; note: string; formats?
 export function downloadMenu({ label, base, note, formats = ['html', 'md', 'json'] }: DownloadMenu) {
 	const item = (format: string) =>
 		html`<a href="${base}.${format}" download data-download="${format}"
-			>${downloadNames[format][0]} <span class="sc-muted">${downloadNames[format][1]}</span></a
+			>${downloadNames[format][0]} <span class="e84-muted">${downloadNames[format][1]}</span></a
 		>`
-	return html`<details class="menu" data-menu>
-		<summary class="sc-btn" title="${note}">${label}</summary>
-		<div class="menu-list">
+	return html`<details class="e84-menu" data-menu>
+		<summary class="e84-btn" title="${note}">${label}</summary>
+		<div class="e84-menu__list">
 			${formats.map(item)}
-			<p class="menu-note">${note}</p>
+			<p class="e84-menu__note">${note}</p>
 		</div>
 	</details>`
 }

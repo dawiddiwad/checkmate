@@ -46,7 +46,7 @@ function codes(items: string[]) {
 				items.map((item) => html`<code>${item}</code>`),
 				' '
 			)
-		: html`<span class="sc-muted">none</span>`
+		: html`<span class="e84-muted">none</span>`
 }
 
 function commandText(args: string[]) {
@@ -76,7 +76,7 @@ function recipeList(workspace: string, catalog: ReturnType<typeof readCatalog>, 
 			tags: sourcePill(source),
 			lines: [
 				recipe.purpose,
-				html`<span class="sc-muted"
+				html`<span class="e84-muted"
 					><code>${recipe.capability}</code> · ${kindText(recipe)} · ${detection(recipe)}</span
 				>`,
 			],
@@ -93,7 +93,7 @@ function recipeList(workspace: string, catalog: ReturnType<typeof readCatalog>, 
 		})
 	)
 	const custom = recipes.some((entry) => entry.source === 'custom') || invalid.length
-	return html`<div class="sc-stack" data-region="recipes">
+	return html`<div class="e84-stack" data-region="recipes">
 		${error ? notice({ kind: 'fail', content: html`Checkmate cannot read the recipes. ${error}` }) : ''}
 		${
 			rows.length + invalidRows.length
@@ -115,7 +115,7 @@ function recipeList(workspace: string, catalog: ReturnType<typeof readCatalog>, 
 
 function recipesLayout(workspace: string, catalog: ReturnType<typeof readCatalog>, entry: RecipeEntry | undefined) {
 	return html`${heading({ title: 'Recipes', sub: recipesSub })}
-		<div class="sc-split is-list-first">
+		<div class="e84-split is-list-first">
 			${recipeList(workspace, catalog, entry?.recipe.name ?? null)} ${entry ? recipeDetail(entry) : ''}
 		</div>`
 }
@@ -132,13 +132,13 @@ export function recipesPage(workspace: string): Page {
 
 function entryPoints(recipe: Recipe) {
 	if (!recipe.entryPoints?.length)
-		return html`<p class="sc-empty is-line">No entry point. The recipe fits every target.</p>`
-	return html`<ul class="sc-plain">
+		return html`<p class="e84-empty e84-empty--line">No entry point. The recipe fits every target.</p>`
+	return html`<ul>
 		${recipe.entryPoints.map(
 			(entry) =>
 				html`<li>
 					<code>${entry.name}</code>
-					<span class="sc-muted"
+					<span class="e84-muted"
 						>· ${entry.kind}${entry.pattern ? html` · format <code>${entry.pattern}</code>` : ''}</span
 					>
 					<br />${entry.purpose}
@@ -156,8 +156,10 @@ function checkText(check: ReachCheck) {
 
 function reachability(recipe: Recipe) {
 	if (!recipe.reachable?.length)
-		return html`<p class="sc-empty is-line">No check. Setup leaves the instance of the target not checked.</p>`
-	return html`<ul class="sc-plain">
+		return html`<p class="e84-empty e84-empty--line">
+			No check. Setup leaves the instance of the target not checked.
+		</p>`
+	return html`<ul>
 		${recipe.reachable.map((check) => html`<li>${checkText(check)}</li>`)}
 	</ul>`
 }
@@ -170,15 +172,15 @@ function fact(label: string, value: Html | string, look = '') {
 function pairs(values: Record<string, string>) {
 	const entries = Object.entries(values)
 	return entries.length
-		? html`<span class="sc-chips"
-				>${entries.map(([key, value]) => html`<span class="sc-chip">${key}=${value}</span>`)}</span
+		? html`<span class="e84-chips"
+				>${entries.map(([key, value]) => html`<span class="e84-chip">${key}=${value}</span>`)}</span
 			>`
-		: html`<span class="sc-muted">none</span>`
+		: html`<span class="e84-muted">none</span>`
 }
 
 function recipeFacts({ source, path, recipe }: RecipeEntry) {
 	const server = recipe.server
-	return html`<dl class="sc-facts">
+	return html`<dl class="e84-facts">
 		${fact('Source', sourcePill(source))}
 		${source === 'custom' ? fact('File', html`<code>${path}</code>`, 'path') : ''}
 		${fact('Tool for', html`<code>${recipe.capability}</code> · ${kindText(recipe)}`)}
@@ -189,7 +191,7 @@ function recipeFacts({ source, path, recipe }: RecipeEntry) {
 
 function testingFacts(recipe: Recipe) {
 	const observe = Object.entries(recipe.observeFrom).map(([value, reading]) => `${value} (${reading})`)
-	return html`<dl class="sc-facts">
+	return html`<dl class="e84-facts">
 		${fact('Observes from', codes(observe))} ${fact('Evidence', codes(recipe.evidence))}
 		${recipe.evidenceExtensions ? fact('Evidence files', pairs(recipe.evidenceExtensions)) : ''}
 		${fact('Environment', pairs(recipe.environment))} ${fact('Tool folders', codes(recipe.workspaceFolders))}
@@ -217,12 +219,12 @@ export function invalidRecipePage(workspace: string, file: string): Page | null 
 	if (!item) return null
 	const body = html`<div data-region="recipe">
 		${heading({ title: item.name, sub: 'Checkmate does not use this recipe. A target, plan, run, or test that names it is refused.', meta: html`${invalidPill()}` })}
-		<div class="sc-stack">
+		<div class="e84-stack">
 			<section aria-labelledby="error">
 				<h2 id="error">Error</h2>
-				<pre class="sc-code" tabindex="0" data-error>${recipeProblem(item)}</pre>
+				<pre class="e84-code__pre" tabindex="0" data-error>${recipeProblem(item)}</pre>
 			</section>
-			<dl class="sc-facts">
+			<dl class="e84-facts">
 				${fact('Source', sourcePill(item.source))} ${fact('File', html`<code>${item.path}</code>`, 'path')}
 				${fact('Fix', html`Edit this JSON file to fix the listed problems. The recipe appears in the list when it is valid.`)}
 			</dl>
@@ -236,13 +238,13 @@ function recipeDetail(entry: RecipeEntry) {
 	const { recipe, jsonText } = entry
 	const usage = recipe.usage?.join('\n')
 	const usageText = entry.source === 'built-in' ? usage?.replace(agentOnly, '\n') : usage
-	return html`<div class="sc-stack" data-region="recipe">
-		<header class="sc-h is-sub">
-			<div class="sc-h-text">
-				<h2 class="sc-h-title">${recipe.name}</h2>
+	return html`<div class="e84-stack" data-region="recipe">
+		<header class="e84-heading e84-heading--sub">
+			<div class="e84-heading__text">
+				<h2 class="e84-heading__title">${recipe.name}</h2>
 				<p>${recipe.purpose}</p>
 			</div>
-			<div class="sc-h-act">${sourcePill(entry.source)}</div>
+			<div class="e84-actions">${sourcePill(entry.source)}</div>
 		</header>
 		${jumpLinks({
 			links: [
@@ -253,25 +255,25 @@ function recipeDetail(entry: RecipeEntry) {
 				{ href: '#json', label: 'JSON' },
 			],
 		})}
-		<section class="sc-sec" aria-labelledby="recipe">
-			<h2 class="sc-sec-h" id="recipe">Recipe</h2>
+		<section class="e84-sec" aria-labelledby="recipe">
+			<h2 class="e84-section" id="recipe">Recipe</h2>
 			${recipeFacts(entry)}
 		</section>
-		<section class="sc-sec" aria-labelledby="requires">
-			<h2 class="sc-sec-h" id="requires">Requires</h2>
-			<dl class="sc-facts">
+		<section class="e84-sec" aria-labelledby="requires">
+			<h2 class="e84-section" id="requires">Requires</h2>
+			<dl class="e84-facts">
 				${fact('Entry points', entryPoints(recipe))} ${fact('Setup checks', reachability(recipe))}
 			</dl>
 		</section>
-		<section class="sc-sec" aria-labelledby="testing">
-			<h2 class="sc-sec-h" id="testing">Testing</h2>
+		<section class="e84-sec" aria-labelledby="testing">
+			<h2 class="e84-section" id="testing">Testing</h2>
 			${testingFacts(recipe)}
 		</section>
 		${
 			usage !== undefined
-				? html`<section class="sc-sec" aria-labelledby="usage">
-						<h2 class="sc-sec-h" id="usage">Usage</h2>
-						<pre class="sc-code" tabindex="0" data-usage>${usageText}</pre>
+				? html`<section class="e84-sec" aria-labelledby="usage">
+						<h2 class="e84-section" id="usage">Usage</h2>
+						<pre class="e84-code__pre" tabindex="0" data-usage>${usageText}</pre>
 					</section>`
 				: null
 		}
@@ -279,7 +281,7 @@ function recipeDetail(entry: RecipeEntry) {
 			key: 'section:json',
 			title: 'Recipe JSON',
 			headingId: 'json',
-			body: html`<pre class="sc-code" tabindex="0" data-json>${jsonText}</pre>`,
+			body: html`<pre class="e84-code__pre" tabindex="0" data-json>${jsonText}</pre>`,
 		})}
 	</div>`
 }

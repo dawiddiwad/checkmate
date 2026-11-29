@@ -1,31 +1,50 @@
-.sc-brand {
+.e84-brand {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--space-2);
+	gap: var(--space-3);
 	color: var(--ink);
-	text-decoration: none;
 }
-.sc-brand-mark {
+.e84-brand__mark {
+	display: inline-grid;
+	grid-template-columns: 1fr 1fr;
+	gap: var(--pad-hair);
+	width: 24px;
+	height: 24px;
+}
+.e84-brand__mark i {
 	display: block;
-	width: 49px;
-	height: 10px;
-	flex: none;
+	border: 2px solid var(--amber);
 }
-.sc-brand-mark .o {
-	fill: none;
-	stroke: var(--ink);
-	stroke-width: var(--stroke);
+.e84-brand__mark i:nth-child(3) {
+	background: var(--amber);
 }
-.sc-brand-mark .f {
-	fill: var(--ink);
+.e84-brand--lg .e84-brand__mark {
+	width: 48px;
+	height: 48px;
+	gap: var(--space-1);
 }
-.sc-brand-word {
-	font: 400 13px/20px var(--font-mono);
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
+.e84-brand--lg .e84-brand__mark i {
+	border-width: 4px;
+}
+.e84-brand__word {
+	letter-spacing: 0.04em;
+}
+.e84-logo {
+	font-size: 72px;
+	line-height: 61px;
+	letter-spacing: 0.02em;
+	color: var(--amber);
+}
+.e84-logo--xl {
+	font-size: 136px;
+	line-height: 109px;
+}
+.e84-crt .e84-logo {
+	text-shadow: var(--glow-logo);
 }
 @media (max-width: 900px) {
-	.sc-brand-word {
-		display: none;
+	.e84-logo {
+		font-size: 40px;
+		line-height: 40px;
 	}
 }

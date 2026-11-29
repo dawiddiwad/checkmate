@@ -7,7 +7,7 @@ import { statusMark } from './status-mark.ts'
 
 // The record decides what this turn saved. The reply text does not.
 function savedThisTurn(changes: RequestRecord['changes']) {
-	if (!changes.length) return html`<p class="sc-help" data-chat-saved>Saved this turn: nothing.</p>`
+	if (!changes.length) return html`<p class="e84-field__help" data-chat-saved>Saved this turn: nothing.</p>`
 	return html`<div class="sc-turn-saved" data-chat-saved>
 		<b>Saved this turn</b>
 		<ul>
@@ -71,15 +71,15 @@ export function chatTurn({
 			</div>
 			${request.reply ? html`<div class="sc-turn-b sc-markdown" data-chat-content>${chatMarkdown(request.reply)}</div>` : ''}
 			${['answered', 'failed', 'stopped', 'interrupted'].includes(request.state) ? savedThisTurn(request.changes) : ''}
-			${request.state === 'waiting' ? html`<p class="sc-help" data-chat-waiting-behind>${waitingBehind}</p>` : ''}
-			${request.state === 'running' ? html`<p class="sc-help">Working…</p>` : ''}
+			${request.state === 'waiting' ? html`<p class="e84-field__help" data-chat-waiting-behind>${waitingBehind}</p>` : ''}
+			${request.state === 'running' ? html`<p class="e84-field__help">Working…</p>` : ''}
 			${permissions.map(
 				(item) =>
-					html`<div class="sc-notice is-warn sc-turn-ask" data-chat-waiting>
+					html`<div class="e84-notice e84-notice--warn sc-turn-ask" data-chat-waiting>
 						<div>
 							<p><strong>Waiting for your permission.</strong> The chat asks to run this command.</p>
-							<pre class="sc-code">${item.command}</pre>
-							<p class="sc-help">
+							<pre class="e84-code__pre">${item.command}</pre>
+							<p class="e84-field__help">
 								If no one answers in about 10 minutes, Checkmate denies the command and the reply goes
 								on without it.
 							</p>
@@ -99,10 +99,10 @@ export function chatTurn({
 			}
 			${
 				failure
-					? html`<p class="sc-notice is-error">${failure.cause}</p>
-							${failure.detail ? html`<p class="sc-help">${failure.detail}</p>` : ''}${failure.lines.length ? html`<pre class="sc-code">${failure.lines.join('\n')}</pre>` : ''}`
+					? html`<p class="e84-notice e84-notice--error">${failure.cause}</p>
+							${failure.detail ? html`<p class="e84-field__help">${failure.detail}</p>` : ''}${failure.lines.length ? html`<pre class="e84-code__pre">${failure.lines.join('\n')}</pre>` : ''}`
 					: request.reason
-						? html`<p class="sc-notice">${request.reason}</p>`
+						? html`<p class="e84-notice">${request.reason}</p>`
 						: ''
 			}
 			${

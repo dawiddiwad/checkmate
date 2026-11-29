@@ -23,10 +23,10 @@ function logRow(row: LogRow) {
 			{ content: time(row.at), attrs: { class: 'is-muted' } },
 			{ content: row.command, attrs: { class: 'is-mono' } },
 			html`${statusMark({ state: row.status === 'rejected' ? 'rejected_operation' : row.status, label: words(row.status) })}${
-				row.status === 'rejected' ? html`<p class="sc-note">${reasons(row.response).join(' ')}</p>` : ''
+				row.status === 'rejected' ? html`<p class="e84-note">${reasons(row.response).join(' ')}</p>` : ''
 			}`,
 			html`${row.actor}${via}`,
-			subjects.length ? join(subjects.map(subjectLink), ' ') : html`<span class="sc-muted">no subject</span>`,
+			subjects.length ? join(subjects.map(subjectLink), ' ') : html`<span class="e84-muted">no subject</span>`,
 			{ content: row.id, attrs: { class: 'is-mono is-muted' } },
 		],
 	})

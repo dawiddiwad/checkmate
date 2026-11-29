@@ -30,7 +30,7 @@ function areaRules(area) {
 
 export function expand(row, open) {
 	row.setAttribute('aria-expanded', open ? 'true' : 'false')
-	row.querySelector('.sc-rail-id').innerHTML = glyphHtml(open ? '▾' : '▸')
+	row.querySelector('.e84-rail__id').innerHTML = glyphHtml(open ? '▾' : '▸')
 	for (const rule of areaRules(row)) rule.hidden = !open
 }
 
@@ -83,9 +83,9 @@ export function applyBuild() {
 			row.closest('[data-panel]').dataset.panel === view &&
 			!JSON.parse(row.dataset.builds ?? '[]').includes(build)
 	const list = panel()?.querySelector('[data-list]')
-	for (const head of list?.querySelectorAll('.sc-group-h') ?? []) {
+	for (const head of list?.querySelectorAll('.e84-group') ?? []) {
 		let count = 0
-		for (let next = head.nextElementSibling; next && !next.matches('.sc-group-h'); next = next.nextElementSibling)
+		for (let next = head.nextElementSibling; next && !next.matches('.e84-group'); next = next.nextElementSibling)
 			if (next.matches('[data-row]') && !next.hidden) count++
 		head.hidden = count === 0
 		const number = head.querySelector('span')

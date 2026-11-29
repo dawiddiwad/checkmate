@@ -233,20 +233,20 @@ export function activityPage(
 					],
 				}),
 			})}
-			<div class="sc-stack is-loose" data-region="activity" data-list-region>
+			<div class="e84-stack e84-stack--loose" data-region="activity" data-list-region>
 				${
 					running.length
-						? html`<section class="sc-sec" aria-labelledby="running-h">
-								<h2 class="sc-sec-h" id="running-h">Running now<b>${running.length}</b></h2>
-								<div class="sc-list activity" role="list" aria-label="Running now" data-list>
+						? html`<section class="e84-sec" aria-labelledby="running-h">
+								<h2 class="e84-section" id="running-h">Running now<b>${running.length}</b></h2>
+								<div class="e84-list activity" role="list" aria-label="Running now" data-list>
 									${running.map((entry) => entry.render(n++, now, 'row'))}
 								</div>
 							</section>`
 						: ''
 				}
-				<section class="sc-sec" aria-labelledby="earlier-h">
-					<h2 class="sc-sec-h" id="earlier-h">Earlier<b>${earlier.length}</b></h2>
-					<p class="sc-note" data-list-count role="status">
+				<section class="e84-sec" aria-labelledby="earlier-h">
+					<h2 class="e84-section" id="earlier-h">Earlier<b>${earlier.length}</b></h2>
+					<p class="e84-note" data-list-count role="status">
 						${total ? `Showing ${first}–${last} of ${plural(total, 'entry', 'entries')}.` : ''}
 					</p>
 					${

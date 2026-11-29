@@ -30,7 +30,7 @@ export type DataTable = { columns: TableColumn[]; rows: Html | Html[]; scroll?: 
 
 export function dataTable({ columns, rows, scroll = false, attrs }: DataTable) {
 	const { class: extra, ...rest } = attrs ?? {}
-	const table = html`<table class="sc-table${extra ? ` ${extra}` : ''}" ${attributes(rest)}>
+	const table = html`<table class="e84-table${extra ? ` ${extra}` : ''}" ${attributes(rest)}>
 		<thead>
 			<tr>
 				${columns.map(column)}
@@ -40,5 +40,5 @@ export function dataTable({ columns, rows, scroll = false, attrs }: DataTable) {
 			${rows}
 		</tbody>
 	</table>`
-	return scroll ? html`<div class="sc-table-wrap">${table}</div>` : table
+	return scroll ? html`<div class="e84-tablewrap">${table}</div>` : table
 }

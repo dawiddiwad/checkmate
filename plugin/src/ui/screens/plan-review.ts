@@ -120,7 +120,7 @@ function ruleGroups(review: Review, view: string, items: Item[]): Group[] {
 function listOf(context: Context, review: Review, view: string, groups: Group[], label: string) {
 	if (!groups.length) return emptyLine({ text: emptyText(view) })
 	let n = 0
-	return html`<div class="sc-list" role="list" aria-label="${label}" data-list>
+	return html`<div class="e84-list" role="list" aria-label="${label}" data-list>
 		${groups.map(
 			(group) =>
 				html`${groupHeader({ label: group.label, count: group.items.length })}
@@ -248,7 +248,7 @@ function ruleButtons(context: Context, review: Review, rule: Rule, count: number
 				title: `Edit the text and the area of ${rule.id}`,
 			},
 		}),
-		html`<form method="post" action="/plans/${review.planId}/rules/${rule.id}/remove" class="sc-opt-form">
+		html`<form method="post" action="/plans/${review.planId}/rules/${rule.id}/remove" class="e84-option-form">
 			<input type="hidden" name="csrf" value="${context.csrf}" />
 			${button({
 				label: numbered ? 'Remove…' : `Remove ${rule.id}…`,
@@ -282,7 +282,7 @@ function rulesList(context: Context, review: Review) {
 	const rows = review.map.rows.filter((row) => row.rule.id !== outside)
 	if (!rows.length) return emptyLine({ text: 'This plan has no rules yet.' })
 	const editable = ruleEditable(review)
-	return html`<div class="sc-list wide-title" role="list" aria-label="Rules of the plan" data-list>
+	return html`<div class="e84-list wide-title" role="list" aria-label="Rules of the plan" data-list>
 		${groupHeader({ label: 'Rules', count: rows.length })}
 		${rows.map((row, index) =>
 			listRow({
@@ -329,14 +329,14 @@ function panel(context: Context, review: Review, view: string, current: string, 
 		review.answers ? actionButton('follow', `Test the answers (${review.answers.count})…`) : ''
 	}${store}`
 	return html`<section
-		class="sc-panel"
+		class="e84-stack"
 		data-panel="${view}"
 		data-title="${title}"
 		aria-labelledby="title-${slug(view)}"
 		${view === current ? '' : html`hidden`}
 	>
-		<header class="sc-h">
-			<div class="sc-h-text">
+		<header class="e84-heading">
+			<div class="e84-heading__text">
 				${crumbBar({
 					crumbs: [
 						[review.planId, `/plans/${review.planId}`],
@@ -349,7 +349,7 @@ function panel(context: Context, review: Review, view: string, current: string, 
 						: html`<h2 id="title-${slug(view)}" data-view-title>${title}</h2>`
 				}
 				${head.sub ? html`<p>${head.sub}</p>` : ''}
-				<div class="sc-h-marks">${head.pills}</div>
+				<div class="e84-statline">${head.pills}</div>
 				${
 					cost === null
 						? ''
@@ -357,9 +357,9 @@ function panel(context: Context, review: Review, view: string, current: string, 
 								Total cost ${cost}
 							</p>`
 				}
-				${canChoose(view) ? html`<p class="sc-hot" data-build-note></p>` : ''}
+				${canChoose(view) ? html`<p class="e84-hot" data-build-note></p>` : ''}
 			</div>
-			<div class="sc-h-tools" data-actions>${tools}</div>
+			<div class="e84-actions" data-actions>${tools}</div>
 		</header>
 		${view === 'needs' ? blockingOf(review, groups, view) : ''}
 		${view === 'rules' ? rulesList(context, review) : listOf(context, review, view, groups, title)}
@@ -422,7 +422,7 @@ export function reviewPage(
 			: `/?at=${encodeURIComponent(`plan:${planId}`)}`,
 		drawer: Boolean(item),
 		nav: navigator(review, current, null, { href: reviewHref(planId, current, '&chat=list'), active: chatting }),
-		body: html`${notice ? html`<p class="sc-error" role="alert" data-notice>${notice}</p>` : ''}${refusedAnswer}
+		body: html`${notice ? html`<p class="e84-field__error" role="alert" data-notice>${notice}</p>` : ''}${refusedAnswer}
 			<div
 				class="sc-review"
 				data-review

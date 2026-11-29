@@ -34,7 +34,7 @@ function caption(file: EvidenceFile, open: Html | '' = '') {
 	return html`<figcaption>
 		<span class="sc-evidence-title"
 			><span class="sc-evidence-name">${file.name}</span>
-			${file.size ? html`<span class="sc-muted">${size(file.size)}</span>` : ''}</span
+			${file.size ? html`<span class="e84-muted">${size(file.size)}</span>` : ''}</span
 		>
 		${open || acts ? html`<span class="sc-evidence-acts">${open} ${acts}</span>` : ''}
 	</figcaption>`
@@ -96,7 +96,7 @@ export function evidenceItem(file: EvidenceFile) {
 }
 
 export function evidenceList(files: EvidenceFile[], none: Html | string = '') {
-	if (!files.length) return none ? html`<p class="sc-empty is-line">${none}</p>` : ''
+	if (!files.length) return none ? html`<p class="e84-empty e84-empty--line">${none}</p>` : ''
 	return html`<div class="sc-evidence">${files.map(evidenceItem)}</div>`
 }
 
@@ -148,7 +148,7 @@ export function evidenceFiles({ files, base, current, inViewer: viewer = false }
 					${viewer ? html`data-vfile="${index}"` : html`data-sub data-href="${`${base}&file=${index}`}"`}
 					data-label="${file.name}"
 					><span class="sc-file-k">${index + 1}</span
-					><span class="sc-ell" title="${file.name}">${file.name}</span
+					><span class="e84-ell" title="${file.name}">${file.name}</span
 					><span class="sc-file-k">${viewer ? (file.size ? size(file.size) : '') : 'View'}</span></a
 				>`
 		)}
@@ -158,7 +158,7 @@ export function evidenceFiles({ files, base, current, inViewer: viewer = false }
 export function evidencePreview({ file }: { file: EvidenceFile }) {
 	if (file.size === 0 && file.href) return emptyLine({ text: 'Empty file.' })
 	if (file.href && imageTypes.includes(file.mediaType))
-		return html`<img src="${file.href}" alt="Evidence ${file.name}" data-ev-image /><span class="sc-empty" hidden
+		return html`<img src="${file.href}" alt="Evidence ${file.name}" data-ev-image /><span class="e84-empty" hidden
 				>This image cannot be shown.</span
 			>`
 	if (file.text && (!file.href || shownAsText(file.mediaType, file.size)))

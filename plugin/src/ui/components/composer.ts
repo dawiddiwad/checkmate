@@ -11,7 +11,7 @@ export function composer({ csrf, action, selection, screen = '', back = '' }: Co
 		${screen ? html`<input type="hidden" name="screen" value="${screen}" />` : ''}
 		${back ? html`<input type="hidden" name="return" value="${back}" />` : ''}
 		<div class="sc-composer">
-			<label class="sc-sr" for="chat-text">Message</label>
+			<label class="e84-sr" for="chat-text">Message</label>
 			<textarea
 				id="chat-text"
 				name="text"
@@ -48,7 +48,7 @@ export function composer({ csrf, action, selection, screen = '', back = '' }: Co
 				${formButton({ label: 'Send', emphasis: 'primary', attrs: { type: 'submit' } })}
 			</div>
 		</div>
-		<p class="sc-help" data-chat-model-status aria-live="polite"></p>
-		<p class="sc-error" data-chat-error role="alert" hidden></p>
+		<p class="e84-field__help" data-chat-model-status aria-live="polite"></p>
+		<p class="e84-field__error" data-chat-error role="alert" hidden></p>
 	</form>`
 }

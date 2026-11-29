@@ -44,14 +44,14 @@ export function actorField(context: Context, state: FormState) {
 
 export function messages(state: FormState) {
 	return html`${state.stale ? notice({ kind: 'warn', content: state.stale }) : ''}
-	${state.error ? html`<p class="sc-error" role="alert">${state.error}</p>` : ''}`
+	${state.error ? html`<p class="e84-field__error" role="alert">${state.error}</p>` : ''}`
 }
 
 export function keptText(state: FormState) {
 	const typed = state.values.value || state.values.rationale || ''
 	if (!typed.trim()) return ''
 	return html`<div class="kept" data-kept>
-		<p class="sc-label">Your text</p>
+		<p class="e84-field__label">Your text</p>
 		<blockquote>${typed}</blockquote>
 	</div>`
 }
@@ -66,17 +66,17 @@ export function rationaleField(
 
 function confirmStep(context: Context, verdict: Verdict, state: FormState) {
 	const choice = state.values.verdict === verdict.reject.value ? verdict.reject : verdict.approve
-	return html`<form method="post" action="${verdict.action}" class="sc-form">
+	return html`<form method="post" action="${verdict.action}" class="e84-form">
 		${hidden(context, verdict.sha256, verdict.token)} ${verdict.extra ?? ''}
 		<input type="hidden" name="verdict" value="${choice.value}" />
 		<input type="hidden" name="rationale" value="${state.values.rationale ?? ''}" />
 		${context.actor ? '' : html`<input type="hidden" name="actor" value="${state.values.actor ?? ''}" />`}
 		<div class="confirm-box">
-			<p class="sc-label">Confirm</p>
+			<p class="e84-field__label">Confirm</p>
 			<p>${choice.summary}</p>
 			<blockquote>${state.values.rationale ?? ''}</blockquote>
 		</div>
-		<div class="sc-row-btns">
+		<div class="e84-actions">
 			${formButton({ label: choice.confirm, emphasis: 'primary', attrs: { name: 'confirmed', value: '1' } })}
 			${formButton({ label: 'Back', attrs: { name: 'back', value: '1', formnovalidate: true } })}
 		</div>
@@ -100,15 +100,15 @@ function chooseStep(context: Context, verdict: Verdict, state: FormState) {
 				'data-summary': choice.summary,
 			},
 		})
-	return html`<form method="post" action="${verdict.action}" class="sc-form" data-verdict-form>
+	return html`<form method="post" action="${verdict.action}" class="e84-form" data-verdict-form>
 		${hidden(context, verdict.sha256, verdict.token)} ${verdict.extra ?? ''} ${actorField(context, state)}
 		${rationaleField(state, 'Why do you decide this?')}
 		<div class="confirm-box" data-confirm hidden>
-			<p class="sc-label">Confirm</p>
+			<p class="e84-field__label">Confirm</p>
 			<p data-confirm-summary></p>
 		</div>
-		<div class="sc-row-btns" data-choose>${choose(verdict.approve, 1)} ${choose(verdict.reject, 2)}</div>
-		<div class="sc-row-btns" data-confirm-buttons hidden>
+		<div class="e84-actions" data-choose>${choose(verdict.approve, 1)} ${choose(verdict.reject, 2)}</div>
+		<div class="e84-actions" data-confirm-buttons hidden>
 			${formButton({ label: 'Confirm', emphasis: 'primary', attrs: { name: 'confirmed', value: '1', 'data-confirm-submit': true } })}
 			${formButton({ label: 'Back', attrs: { type: 'button', 'data-confirm-back': true } })}
 		</div>
@@ -117,14 +117,14 @@ function chooseStep(context: Context, verdict: Verdict, state: FormState) {
 
 export function verdictPanel(context: Context, verdict: Verdict, state: FormState) {
 	return html`<section
-		class="sc-card decision"
+		class="e84-card decision"
 		id="decide"
 		aria-labelledby="decide-title"
 		data-region="decision"
 		data-stale-message="${verdict.staleMessage}"
 	>
-		<h2 class="sc-card-h" id="decide-title">${verdict.question}</h2>
-		<p class="sc-note">
+		<h2 class="e84-card__title" id="decide-title">${verdict.question}</h2>
+		<p class="e84-note">
 			${verdict.digestLabel} sha256 <code title="${verdict.sha256}">${short(verdict.sha256)}</code>. Your decision
 			is recorded in the log.
 		</p>
@@ -166,24 +166,24 @@ export type GapForm = {
 export function gapPanel(context: Context, form: GapForm, state: FormState) {
 	const selected = state.values.kind ?? 'clarify'
 	return html`<section
-		class="sc-card decision"
+		class="e84-card decision"
 		id="answer"
 		aria-labelledby="answer-title"
 		data-region="decision"
 		data-stale-message="${form.staleMessage}"
 	>
-		<h2 class="sc-card-h" id="answer-title">Answer gap</h2>
+		<h2 class="e84-card__title" id="answer-title">Answer gap</h2>
 		${form.title ? html`<p class="subj">${form.title}</p>` : ''}
-		${form.question ? html`<p class="sc-help">${form.question}</p>` : ''}
+		${form.question ? html`<p class="e84-field__help">${form.question}</p>` : ''}
 		<div data-stale-slot>${messages(state)}</div>
-		<form method="post" action="${form.action}" class="sc-form gap-form" data-gap-form>
+		<form method="post" action="${form.action}" class="e84-form gap-form" data-gap-form>
 			${hidden(context, form.sha256)} ${form.extra ?? ''}
 			<fieldset>
-				<legend class="sc-label">Kind of answer</legend>
-				<div class="sc-radios">
+				<legend class="e84-field__label">Kind of answer</legend>
+				<div class="e84-radios">
 					${kinds.map(
 						(kind) =>
-							html`<label class="sc-radio"
+							html`<label class="e84-radio"
 								><input
 									type="radio"
 									id="kind-${kind.value}"
@@ -195,10 +195,12 @@ export function gapPanel(context: Context, form: GapForm, state: FormState) {
 					)}
 				</div>
 			</fieldset>
-			${kinds.map((kind) => html`<p class="sc-help kind-help" data-kind="${kind.value}">${kind.help}</p>`)}
+			${kinds.map((kind) => html`<p class="e84-field__help kind-help" data-kind="${kind.value}">${kind.help}</p>`)}
 			${field({ id: 'value', label: 'Answer', control: textArea({ id: 'value', name: 'value', rows: 3, value: state.values.value ?? '', attrs: { required: true, 'data-missing': 'Write the answer.' } }) })}
-			<div class="sc-field source-field">
-				<label class="sc-label" for="source">Source <span class="sc-req">required for Clarify</span></label>
+			<div class="e84-field source-field">
+				<label class="e84-field__label" for="source"
+					>Source <span class="sc-req">required for Clarify</span></label
+				>
 				<input
 					id="source"
 					name="source"
@@ -207,11 +209,11 @@ export function gapPanel(context: Context, form: GapForm, state: FormState) {
 					data-source
 					data-missing="A clarification needs a source. Name where the answer comes from."
 				/>
-				<p class="sc-help">Where the answer comes from: a document, a ticket, or a person.</p>
+				<p class="e84-field__help">Where the answer comes from: a document, a ticket, or a person.</p>
 			</div>
 			${rationaleField(state, 'Why is this the right answer?', 'Write a rationale. Checkmate records it with your answer.')}
 			${actorField(context, state)}
-			<div class="sc-row-btns">
+			<div class="e84-actions">
 				${formButton({ label: 'Record answer', emphasis: 'primary', attrs: { 'data-needs-rationale': true } })}
 				${formButton({ label: 'Cancel', href: form.cancel })}
 			</div>
@@ -221,12 +223,12 @@ export function gapPanel(context: Context, form: GapForm, state: FormState) {
 
 export function recordPanel(title: string, content: Html, decided = '') {
 	return html`<section
-		class="sc-card decision"
+		class="e84-card decision"
 		aria-labelledby="decide-title"
 		data-region="decision"
 		${decided ? html`data-decided-message="${decided}"` : ''}
 	>
-		<h2 class="sc-card-h" id="decide-title">${title}</h2>
+		<h2 class="e84-card__title" id="decide-title">${title}</h2>
 		${content}
 	</section>`
 }

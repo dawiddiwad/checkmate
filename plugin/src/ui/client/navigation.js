@@ -100,10 +100,10 @@ export function reveal(row) {
 }
 
 export function padTitle(row) {
-	const options = row.querySelector(':scope > .sc-c-opts')
+	const options = row.querySelector(':scope > .e84-row__options')
 	if (!options || window.getComputedStyle(options).position !== 'absolute')
 		return row.style.removeProperty('--title-pad')
-	const meta = row.querySelector(':scope > .sc-c-meta')
+	const meta = row.querySelector(':scope > .e84-row__meta')
 	const beside = meta && window.getComputedStyle(meta).display !== 'none' ? meta.offsetWidth + 12 : 0
 	row.style.setProperty('--title-pad', `${Math.max(0, options.offsetWidth + 12 - beside)}px`)
 }
@@ -145,7 +145,7 @@ export function settle() {
 		}
 		const rows = rowsAt()
 		mark(rows.find((row) => row.classList.contains('is-sel')) ?? rows[0], state.level)
-		const field = state.drawer?.querySelector('.sc-error')
+		const field = state.drawer?.querySelector('.e84-field__error')
 			? state.drawer.querySelector('[data-field-form] textarea')
 			: null
 		const asked = location.hash && state.drawer?.querySelector(`${CSS.escape(location.hash)} textarea`)
@@ -288,14 +288,14 @@ export function back(event) {
 }
 
 export function fitOptions(row) {
-	const opts = row.querySelector(':scope > .sc-c-opts[data-fit]')
+	const opts = row.querySelector(':scope > .e84-row__options[data-fit]')
 	if (!opts) return
 	row.classList.remove('is-many')
 	const absolute = window.getComputedStyle(opts).position === 'absolute'
 	opts.style.width = 'max-content'
 	const need = opts.offsetWidth
 	opts.style.removeProperty('width')
-	const title = row.querySelector(':scope > .sc-c-title')
+	const title = row.querySelector(':scope > .e84-row__title')
 	const room = absolute ? row.clientWidth - 24 - (title?.offsetLeft ?? 0) - 80 : opts.clientWidth
 	row.classList.toggle('is-many', need > room + 1)
 }

@@ -52,6 +52,7 @@ These names stay literal:
 - Add focused lower-level tests for distinct parser, state, schema, concurrency, transaction, and refusal invariants. Keep them when they catch a failure that the workflow test does not catch clearly or cheaply.
 - Do not repeat the same surface assertion across layers without a distinct failure mode. Prefer state, evidence, and user-visible outcome assertions over full prompt or markup snapshots. Keep prompt checks for instructions that change safety or scope, and check only the required meaning.
 - Before retiring a test, name the failure it catches and its callers. Keep that behavior in a replacement test, or record a concrete reason why the test adds no distinct coverage.
+- Take `test` from `test/context.ts`. The cases run in parallel worker processes. Give each case its own workspace, ports, and processes.
 - Use controlled local hosts for routine checks. Run authenticated or paid live tests only when the change needs them and the run is authorized. Report live tests that you did not run.
 
 Report passed, failed, and unrun checks separately. Do not claim that mocked output proves live Claude behavior.

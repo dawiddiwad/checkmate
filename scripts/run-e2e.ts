@@ -1,34 +1,41 @@
-import { constants, accessSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 
-const browser = process.env.CHECKMATE_BROWSER_EXECUTABLE
-if (!browser) throw Error('Set CHECKMATE_BROWSER_EXECUTABLE to an executable Chromium browser.')
-try {
-	accessSync(browser, constants.X_OK)
-} catch {
-	throw Error(`Cannot execute Chromium at ${browser}. Set CHECKMATE_BROWSER_EXECUTABLE.`)
-}
-const pi = spawnSync('pi', ['--version'], { encoding: 'utf8' })
-if (pi.error || pi.status !== 0) throw Error('Install the Pi CLI and ensure pi --version works on PATH.')
+type Suite = { suites?: Suite[]; specs?: Array<{ title: string }> }
 
-const build = spawnSync(process.execPath, ['../scripts/build-cli.ts'], { cwd: 'cli', stdio: 'inherit' })
-if (build.status !== 0) process.exit(build.status ?? 1)
-const files = ['test/e2e/factory.test.ts', 'test/e2e/local.test.ts', 'test/e2e/oracle-ui.test.ts']
-const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...files], {
-	encoding: 'utf8',
-	maxBuffer: 32 * 1024 * 1024,
-})
-process.stdout.write(result.stdout ?? '')
-process.stderr.write(result.stderr ?? '')
+const report = 'test-results/results.json'
+const reporters = ['list', 'json', 'junit', ...(process.env.GITHUB_ACTIONS ? ['github'] : [])]
+const result = spawnSync(
+	process.execPath,
+	['node_modules/@playwright/test/cli.js', 'test', `--reporter=${reporters.join(',')}`],
+	{
+		stdio: 'inherit',
+		env: {
+			...process.env,
+			PLAYWRIGHT_JSON_OUTPUT_FILE: report,
+			PLAYWRIGHT_JUNIT_OUTPUT_FILE: 'test-results/junit.xml',
+		},
+	}
+)
 if (result.error) throw result.error
 if (result.status !== 0) process.exit(result.status ?? 1)
-const output = result.stdout ?? ''
-const count = Number(/^# tests (\d+)$/m.exec(output)?.[1])
-const skipped = Number(/^# skipped (\d+)$/m.exec(output)?.[1])
-if (count !== 161 || skipped !== 0)
-	throw Error(`Expected 161 executed cases with no skips; got ${count} cases and ${skipped} skips.`)
+
+const { stats, suites } = JSON.parse(readFileSync(report, 'utf8')) as {
+	stats: { expected: number; skipped: number; flaky: number }
+	suites: Suite[]
+}
+if (stats.expected !== 161 || stats.skipped !== 0 || stats.flaky !== 0)
+	throw Error(
+		`Expected 161 passed cases with no skips; got ${stats.expected} passed, ${stats.skipped} skipped, and ${stats.flaky} flaky.`
+	)
+const titles = (suite: Suite): string[] => [
+	...(suite.specs ?? []).map((spec) => spec.title),
+	...(suite.suites ?? []).flatMap(titles),
+]
+const executed = new Set(suites.flatMap(titles))
 const catalog = JSON.parse(readFileSync('test/e2e/scenarios.json', 'utf8')) as Array<{ test?: string }>
 if (catalog.length !== 43) throw Error(`Expected 43 proposal scenarios; got ${catalog.length}.`)
-for (const name of new Set(catalog.flatMap((scenario) => (scenario.test ? [scenario.test] : [])))) {
-	if (!output.includes(` - ${name}\n`)) throw Error(`Required scenario case did not execute: ${name}`)
+for (const scenario of catalog) {
+	if (scenario.test && !executed.has(scenario.test))
+		throw Error(`Required scenario case did not execute: ${scenario.test}`)
 }

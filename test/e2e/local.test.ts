@@ -18,34 +18,11 @@ import { createInterface } from 'node:readline'
 import { delimiter, dirname, join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { DatabaseSync } from 'node:sqlite'
-import test, { type TestContext } from 'node:test'
-import { directory, pathWithoutRecipeTools, root } from '../support.ts'
+import { test, type TestContext } from '../context.ts'
+import { directory, root } from '../support.ts'
+import { binary, project } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { fixture } from '../fixture.ts'
-
-// These scenarios leave the browser and mobile tools out of PATH; a test that needs one adds its own stub.
-process.env.PATH = pathWithoutRecipeTools()
-
-const project = directory()
-let binary = ''
-test.before(() => {
-	const packed = JSON.parse(
-		execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', project], {
-			cwd: join(root, 'cli'),
-			encoding: 'utf8',
-		})
-	)[0].filename as string
-	writeFileSync(join(project, 'package.json'), '{"private":true}\n')
-	execFileSync('npm', ['install', '--no-audit', '--no-fund', join(project, packed)], {
-		cwd: project,
-		stdio: 'ignore',
-	})
-	binary = join(project, 'node_modules/.bin/checkmate')
-})
-test.after(async () => {
-	const { rmSync } = await import('node:fs')
-	rmSync(project, { recursive: true, force: true })
-})
 
 function command(workspace: string, env: NodeJS.ProcessEnv, ...args: string[]) {
 	return inputCommand(workspace, env, '', ...args)
@@ -135,7 +112,7 @@ function launchesIn(log: string) {
 	return lines.map((line) => JSON.parse(line))
 }
 
-test('Install packed npm CLI and open the empty UI — installed assets or skills missing.', async (t) => {
+test('Install packed npm CLI and open the empty UI — installed assets or skills missing.', async ({ t }) => {
 	const workspace = directory(t)
 	const installed = join(project, 'node_modules/@xoxoai/checkmate')
 	assert(existsSync(join(installed, 'plugin/pi/skills/checkmate/SKILL.md')))
@@ -157,7 +134,7 @@ test('Install packed npm CLI and open the empty UI — installed assets or skill
 	}
 })
 
-test('Expose packaged Pi tools by role and validate the same setup input as the CLI.', async (t) => {
+test('Expose packaged Pi tools by role and validate the same setup input as the CLI.', async ({ t }) => {
 	const workspace = directory(t)
 	const packageRoot = join(project, 'node_modules/@xoxoai/checkmate/plugin')
 	const extension = join(packageRoot, 'pi/checkmate-tools.mjs')
@@ -210,7 +187,7 @@ export default (pi) => pi.on('session_start', async (_event, ctx) => {
 	assert.deepEqual(inspectTools('clerk').tools, [])
 })
 
-test('Expose packaged Claude MCP tools by role and keep their workspace bound to the host.', async (t) => {
+test('Expose packaged Claude MCP tools by role and keep their workspace bound to the host.', async ({ t }) => {
 	const workspace = directory(t)
 	const other = directory(t)
 	const app = await fixture()
@@ -253,7 +230,7 @@ test('Expose packaged Claude MCP tools by role and keep their workspace bound to
 	assert.equal(clean[clean.indexOf('--disallowedTools') + 1], 'mcp__plugin_checkmate_actions__*')
 })
 
-test('An unattended Pi explorer uses host MCP tools and reports a server that needs sign-in.', async (t) => {
+test('An unattended Pi explorer uses host MCP tools and reports a server that needs sign-in.', async ({ t }) => {
 	const workspace = directory(t)
 	const home = directory(t)
 	const agent = join(home, 'agent')
@@ -460,7 +437,9 @@ test('An unattended Pi explorer uses host MCP tools and reports a server that ne
 	t.diagnostic(status.body.warnings[0])
 })
 
-test('Delegate plan, apply an answer immediately, and record stored checks only from the assigned tester.', async (t) => {
+test('Delegate plan, apply an answer immediately, and record stored checks only from the assigned tester.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const app = await fixture()
 	t.after(() => app.close())
@@ -539,7 +518,9 @@ test('Delegate plan, apply an answer immediately, and record stored checks only 
 	)
 })
 
-test('Run delegated Claude workers on the saved models — plan and revise use the request model, execute uses the tester model, an explicit model wins, and an unavailable model falls back once.', async (t) => {
+test('Run delegated Claude workers on the saved models — plan and revise use the request model, execute uses the tester model, an explicit model wins, and an unavailable model falls back once.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const app = await fixture()
 	t.after(() => app.close())
@@ -659,7 +640,9 @@ test('Run delegated Claude workers on the saved models — plan and revise use t
 	assert.deepEqual(recorded.data.observedModels, ['default-model'])
 })
 
-test('Point run accept and run reject to the result command — a wrong command name leaves the record unchanged.', async (t) => {
+test('Point run accept and run reject to the result command — a wrong command name leaves the record unchanged.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const result = spawnSync(
 		process.execPath,
@@ -681,7 +664,9 @@ test('Point run accept and run reject to the result command — a wrong command 
 	assert.match(host.stdout, /^agent-only hint: Use result reject/m)
 })
 
-test('Accept any build name — a build with @ was refused by the journal, so the recorders saved nothing.', async (t) => {
+test('Accept any build name — a build with @ was refused by the journal, so the recorders saved nothing.', async ({
+	t,
+}) => {
 	const seeded = () => {
 		const workspace = directory(t)
 		mkdirSync(join(workspace, '.checkmate'))
@@ -814,7 +799,9 @@ test('Accept any build name — a build with @ was refused by the journal, so th
 	assert.match(run(workspace, '', 'query', 'SELECT count(*) FROM explorations').output, /\n0\n/)
 })
 
-test('Tell a chat turn what it saved from the record — a turn with no write reports nothing saved, and a refused command saves nothing.', async (t) => {
+test('Tell a chat turn what it saved from the record — a turn with no write reports nothing saved, and a refused command saves nothing.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	execFileSync(process.execPath, [binary, 'init'], { cwd: workspace, encoding: 'utf8' })
 	const result = spawnSync(process.execPath, [binary, 'chat', 'changes'], {
@@ -829,7 +816,9 @@ test('Tell a chat turn what it saved from the record — a turn with no write re
 	assert.match(refused.stdout + refused.stderr, /Saved changes need a chat request/)
 })
 
-test('Recover after missing host or missing ticket source — unexplained partial records or duplicates.', async (t) => {
+test('Recover after missing host or missing ticket source — unexplained partial records or duplicates.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const env = { ...process.env, PATH: '', CHECKMATE_HARNESS: 'pi', CHECKMATE_ACTOR: 'oracle' }
 	const base = [
@@ -863,7 +852,9 @@ test('Recover after missing host or missing ticket source — unexplained partia
 	assert.deepEqual(result.body.rows, [{ targets: 0, plans: 0, explorations: 0, operations: 0 }])
 })
 
-test('Keep a defect stored while a question about its rule waits — the finding is lost or the run is refused.', async (t) => {
+test('Keep a defect stored while a question about its rule waits — the finding is lost or the run is refused.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
 	const app = await fixture()
@@ -926,7 +917,7 @@ test('Keep a defect stored while a question about its rule waits — the finding
 	assert.match(readFileSync(join(workspace, 'findings.xml'), 'utf8'), /<failure/)
 })
 
-test('Record a defect with replayable evidence — report text cannot become a reviewable claim.', async (t) => {
+test('Record a defect with replayable evidence — report text cannot become a reviewable claim.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
 	const app = await fixture()
@@ -1096,7 +1087,7 @@ test('Record a defect with replayable evidence — report text cannot become a r
 	assert.ok(readFileSync(join(workspace, '.checkmate/checkmate.db')).length > 0)
 })
 
-test('Explore a clean fixture — invented defect or missing observed coverage.', async (t) => {
+test('Explore a clean fixture — invented defect or missing observed coverage.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
 	const app = await fixture()
@@ -1151,7 +1142,9 @@ test('Explore a clean fixture — invented defect or missing observed coverage.'
 	assert.match(criterion.body, /240/)
 })
 
-test('Open a database that another process reads while it switches to WAL — parallel first command fails.', async (t) => {
+test('Open a database that another process reads while it switches to WAL — parallel first command fails.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_BUSY_TIMEOUT_MS: '100' }
 	mkdirSync(join(workspace, '.checkmate'), { recursive: true })
@@ -1191,7 +1184,9 @@ test('Remove only what the answer drops — a revise that also removed R5 and T4
 	assert.deepEqual(unrequestedRemovals(new Set(['R6']), new Set(['T6']), ['R5', 'R6'], ['T4', 'T6']), ['R5', 'T4'])
 })
 
-test('An applied plan edit with an open gap reports completed, with the gap as a warning and the plan state apart.', async (t) => {
+test('An applied plan edit with an open gap reports completed, with the gap as a warning and the plan state apart.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -1303,7 +1298,7 @@ test('An applied plan edit with an open gap reports completed, with the gap as a
 	assert.match(edited.body.reasons.join('\n'), /warning: G1/)
 })
 
-test('Detach a delegate and wait for it — the reply says running until the work finishes.', async (t) => {
+test('Detach a delegate and wait for it — the reply says running until the work finishes.', async ({ t }) => {
 	const workspace = directory(t)
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
 	const started = await command(workspace, env, 'delegate', 'plan', 'ticket', '--detach')
@@ -1312,7 +1307,9 @@ test('Detach a delegate and wait for it — the reply says running until the wor
 	assert.notEqual(waited.body.status, 'running', waited.output)
 })
 
-test('Refuse a plan built from one source when another named local file is missing from the request — a truncated plan.', async (t) => {
+test('Refuse a plan built from one source when another named local file is missing from the request — a truncated plan.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -1378,7 +1375,9 @@ test('Refuse a plan built from one source when another named local file is missi
 	assert.deepEqual(opened.sources, ['ticket.md', 'acceptance.md'])
 })
 
-test('Plan open takes the plan ID from the ticket key, and a gap that covers several requirements names each one.', async (t) => {
+test('Plan open takes the plan ID from the ticket key, and a gap that covers several requirements names each one.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -1467,7 +1466,9 @@ test('Plan open takes the plan ID from the ticket key, and a gap that covers sev
 	)
 })
 
-test('Drop a criterion with no open question — scope drop records the drop, and revise applies it under the same check.', async (t) => {
+test('Drop a criterion with no open question — scope drop records the drop, and revise applies it under the same check.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -1576,7 +1577,9 @@ test('Drop a criterion with no open question — scope drop records the drop, an
 	)
 })
 
-test('Drop a criterion that an open gap covers — the drop closes the gap with its decision, and no open gap is left on the removed criterion.', async (t) => {
+test('Drop a criterion that an open gap covers — the drop closes the gap with its decision, and no open gap is left on the removed criterion.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -1729,7 +1732,7 @@ test('Find the criterion a drop answer names from its wording — the planner di
 	assert.equal(droppedRequirement(requirements, 'Drop the list.'), null)
 })
 
-test('Drop a criterion by revise — a dropped criterion stayed ready and needed a manual plan edit.', async (t) => {
+test('Drop a criterion by revise — a dropped criterion stayed ready and needed a manual plan edit.', async ({ t }) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -1948,7 +1951,9 @@ test('Order the chat models with the primary provider first and luna first, and 
 	assert.match(requestSystemPrompt('/workspace/cli/src/main.ts', 'pi'), /decline in one sentence/)
 })
 
-test('Revise a test whole — the code keeps an assertion ID whose check is unchanged and refuses a compound check.', async (t) => {
+test('Revise a test whole — the code keeps an assertion ID whose check is unchanged and refuses a compound check.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -2126,7 +2131,7 @@ test('Read a worker reply with one JSON object among its words — a low-tier wo
 	assert.throws(() => readPiResponse({ result: 'I revised the plan.' }), /did not return a JSON response/)
 })
 
-test('Retry a held database transaction — lost or duplicate edits.', async (t) => {
+test('Retry a held database transaction — lost or duplicate edits.', async ({ t }) => {
 	const workspace = directory(t)
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_BUSY_TIMEOUT_MS: '100' }
 	const init = await command(workspace, env, 'init')
@@ -2169,7 +2174,7 @@ test('Retry a held database transaction — lost or duplicate edits.', async (t)
 	assert.deepEqual(result.body.rows, [{ targets: 1, attempts: 2 }])
 })
 
-test('Pick an active instance and refuse unsafe defaults — mutation scope or selected URL is wrong.', async (t) => {
+test('Pick an active instance and refuse unsafe defaults — mutation scope or selected URL is wrong.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The checkout is reachable.\n')
 	const app = await fixture()
@@ -2239,7 +2244,7 @@ test('Pick an active instance and refuse unsafe defaults — mutation scope or s
 	assert.ok(!study.prompt.includes(app.baseUrl))
 })
 
-test('Keep incomplete criteria unverified — false green.', async (t) => {
+test('Keep incomplete criteria unverified — false green.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
 	const app = await fixture()
@@ -2295,7 +2300,7 @@ test('Keep incomplete criteria unverified — false green.', async (t) => {
 	)
 })
 
-test('Merge duplicate findings and preserve evidence — defect inflated or unique evidence dropped.', async (t) => {
+test('Merge duplicate findings and preserve evidence — defect inflated or unique evidence dropped.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
 	const app = await fixture()
@@ -2356,7 +2361,7 @@ test('Merge duplicate findings and preserve evidence — defect inflated or uniq
 	assert.notDeepEqual(JSON.parse(rows[0].body).evidence, JSON.parse(rows[1].body).evidence)
 })
 
-test('Show disputed/failed retest without closing a claim — unresolved defect reported fixed.', async (t) => {
+test('Show disputed/failed retest without closing a claim — unresolved defect reported fixed.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
 	let flaky = false
@@ -2460,7 +2465,7 @@ test('Show disputed/failed retest without closing a claim — unresolved defect 
 	assert.deepEqual(verdicts, ['fixed', 'not_fixed'])
 })
 
-test('Interrupt the supervisor and retry safely — orphan workers or duplicate testing.', async (t) => {
+test('Interrupt the supervisor and retry safely — orphan workers or duplicate testing.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The checkout responds.\n')
 	const app = await fixture()
@@ -2528,7 +2533,7 @@ test('Interrupt the supervisor and retry safely — orphan workers or duplicate 
 	assert.deepEqual(counts.rows, [{ targets: 1, plans: 1, attempts: 2 }])
 })
 
-test('Wait on a paused exploration — the driver burns the timeout instead of answering the pause.', async (t) => {
+test('Wait on a paused exploration — the driver burns the timeout instead of answering the pause.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
 	const app = await fixture()
@@ -2571,7 +2576,9 @@ test('Wait on a paused exploration — the driver burns the timeout instead of a
 	assert.match(waited.hint, new RegExp(`checkmate explore next ${started.explorationId}`))
 })
 
-test('Give a session tester the data rules of a read-only target — the test task told the tester to create records and left the policy out.', async (t) => {
+test('Give a session tester the data rules of a read-only target — the test task told the tester to create records and left the policy out.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The catalog is listed.\n')
 	const app = await fixture()
@@ -2728,7 +2735,9 @@ test('Give a verifier the data rules of the target — the verifier brief had on
 	assert.match(writing, /qa-x-1-verify-/)
 })
 
-test('Refuse a setup that conflicts with the stored request or instance — nothing is saved, and the reply names the part and the next action.', async (t) => {
+test('Refuse a setup that conflicts with the stored request or instance — nothing is saved, and the reply names the part and the next action.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const app = await fixture()
 	const other = await fixture()
@@ -2797,7 +2806,9 @@ test('Refuse a setup that conflicts with the stored request or instance — noth
 	assert.match(refused.body.hint, /--target <new-target-id>/)
 })
 
-test('Refuse stdin and - as a plan or instance ID — a request on standard input saved a plan named stdin.', async (t) => {
+test('Refuse stdin and - as a plan or instance ID — a request on standard input saved a plan named stdin.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The catalog is listed.\n')
 	const app = await fixture()
@@ -2827,7 +2838,7 @@ test('Refuse stdin and - as a plan or instance ID — a request on standard inpu
 	assert.equal(named.body.planId, 'checkout')
 })
 
-test('Answer, revise, and approve the named revision — execution against the wrong revision.', async (t) => {
+test('Answer, revise, and approve the named revision — execution against the wrong revision.', async ({ t }) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -3160,7 +3171,9 @@ test('Answer, revise, and approve the named revision — execution against the w
 	assert.equal((await run(['query', 'SELECT count(*) AS n FROM explorations'])).rows[0].n, before.rows[0].n)
 })
 
-test('Delegate setup and plan and verify the record — prose or mismatched actor stands in for a receipt.', async (t) => {
+test('Delegate setup and plan and verify the record — prose or mismatched actor stands in for a receipt.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -3254,7 +3267,7 @@ test('Delegate setup and plan and verify the record — prose or mismatched acto
 	])
 })
 
-test('Stop only one tester and keep the others running — sibling workers killed.', async (t) => {
+test('Stop only one tester and keep the others running — sibling workers killed.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The checkout responds.\n')
 	const app = await fixture()
@@ -3318,7 +3331,9 @@ test('Stop only one tester and keep the others running — sibling workers kille
 	assert.equal(stopped.body.state, 'stopped')
 })
 
-test('Show a safe provider failure and retained partial usage — secret visible or usage silently zero.', async (t) => {
+test('Show a safe provider failure and retained partial usage — secret visible or usage silently zero.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The checkout responds.\n')
 	const app = await fixture()
@@ -3376,7 +3391,7 @@ test('Show a safe provider failure and retained partial usage — secret visible
 	assert.ok(detail.observedModels.includes('fixture/partial'))
 })
 
-test('Run ready tests and report blocked tests — partial execution misreported complete.', async (t) => {
+test('Run ready tests and report blocked tests — partial execution misreported complete.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240. The refund rule needs a decision.\n')
 	const app = await fixture()
@@ -3556,7 +3571,7 @@ test('Run ready tests and report blocked tests — partial execution misreported
 	assert.equal(result.coverage.status, 'partial')
 })
 
-test('Discover the packaged Claude plugin and invoke its entry — broken plugin distribution.', async (t) => {
+test('Discover the packaged Claude plugin and invoke its entry — broken plugin distribution.', async ({ t }) => {
 	const workspace = directory(t)
 	const plugin = join(project, 'node_modules/@xoxoai/checkmate/plugin')
 	const manifest = JSON.parse(readFileSync(join(plugin, '.claude-plugin/plugin.json'), 'utf8'))
@@ -3610,7 +3625,7 @@ test('Discover the packaged Claude plugin and invoke its entry — broken plugin
 	assert.deepEqual(JSON.parse(list).plans, [])
 })
 
-test('Execute a plan chat through the packaged UI — a begun run must reach its worker.', async (t) => {
+test('Execute a plan chat through the packaged UI — a begun run must reach its worker.', async ({ t }) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
 	writeFileSync(
@@ -4106,7 +4121,7 @@ invoke(['run', 'finish', 'pi-ui-run', '--completion', 'completed', '--cleanup', 
 	await once(piUi, 'close')
 })
 
-test('Execute a request through Pi RPC — a begun run must reach its worker.', { timeout: 60000 }, async (t) => {
+test('Execute a request through Pi RPC — a begun run must reach its worker.', async ({ t }) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
 	writeFileSync(
@@ -4278,100 +4293,96 @@ main().catch(e => { console.error(e.message); process.exitCode = 1 })
 	await once(child, 'exit')
 })
 
-test(
-	'Install the Pi package and route a request — wrong skill, workspace, or harness.',
-	{ timeout: 60000 },
-	async (t) => {
-		const workspace = directory(t)
-		const home = directory(t)
-		const agent = join(home, 'agent')
-		mkdirSync(agent)
-		let received: (value: unknown) => void = () => {}
-		const request = new Promise<unknown>((resolve) => {
-			received = resolve
-		})
-		const provider = createServer(async (req, res) => {
-			let data = ''
-			for await (const part of req) data += part
-			received(JSON.parse(data))
-			res.writeHead(200, { 'content-type': 'text/event-stream' })
-			res.write(
-				`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', model: 'fixture', choices: [{ index: 0, delta: { role: 'assistant', content: 'Done.' }, finish_reason: null }] })}\n\n`
-			)
-			res.write(
-				`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', model: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`
-			)
-			res.end('data: [DONE]\n\n')
-		})
-		provider.listen(0, '127.0.0.1')
-		await once(provider, 'listening')
-		t.after(() => provider.close())
-		const address = provider.address()
-		assert(address && typeof address !== 'string')
-		writeFileSync(
-			join(agent, 'models.json'),
-			JSON.stringify({
-				providers: {
-					localfixture: {
-						baseUrl: `http://127.0.0.1:${address.port}/v1`,
-						api: 'openai-completions',
-						apiKey: 'fixture',
-						models: [{ id: 'fixture' }],
-					},
+test('Install the Pi package and route a request — wrong skill, workspace, or harness.', async ({ t }) => {
+	const workspace = directory(t)
+	const home = directory(t)
+	const agent = join(home, 'agent')
+	mkdirSync(agent)
+	let received: (value: unknown) => void = () => {}
+	const request = new Promise<unknown>((resolve) => {
+		received = resolve
+	})
+	const provider = createServer(async (req, res) => {
+		let data = ''
+		for await (const part of req) data += part
+		received(JSON.parse(data))
+		res.writeHead(200, { 'content-type': 'text/event-stream' })
+		res.write(
+			`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', model: 'fixture', choices: [{ index: 0, delta: { role: 'assistant', content: 'Done.' }, finish_reason: null }] })}\n\n`
+		)
+		res.write(
+			`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', model: 'fixture', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`
+		)
+		res.end('data: [DONE]\n\n')
+	})
+	provider.listen(0, '127.0.0.1')
+	await once(provider, 'listening')
+	t.after(() => provider.close())
+	const address = provider.address()
+	assert(address && typeof address !== 'string')
+	writeFileSync(
+		join(agent, 'models.json'),
+		JSON.stringify({
+			providers: {
+				localfixture: {
+					baseUrl: `http://127.0.0.1:${address.port}/v1`,
+					api: 'openai-completions',
+					apiKey: 'fixture',
+					models: [{ id: 'fixture' }],
 				},
-			})
-		)
-		const env = { ...process.env, HOME: home, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: '1', PI_TELEMETRY: '0' }
-		const installed = join(project, 'node_modules/@xoxoai/checkmate')
-		execFileSync('pi', ['install', installed, '--local', '--approve'], { cwd: workspace, env, timeout: 30000 })
-		const child = spawn(
-			'pi',
-			['--mode', 'rpc', '--no-session', '--provider', 'localfixture', '--model', 'fixture', '--approve'],
-			{ cwd: workspace, env, stdio: 'pipe' }
-		)
-		t.after(() => child.kill('SIGTERM'))
-		const lines = createInterface({ input: child.stdout })
-		const events: Record<string, unknown>[] = []
-		lines.on('line', (line) => {
-			try {
-				events.push(JSON.parse(line))
-			} catch {}
+			},
 		})
-		const wait = async (predicate: (event: Record<string, unknown>) => boolean) => {
-			const deadline = Date.now() + 15000
-			while (Date.now() < deadline) {
-				const found = events.find(predicate)
-				if (found) return found
-				await new Promise((resolve) => setTimeout(resolve, 50))
-			}
-			throw Error(`Pi did not respond: ${JSON.stringify(events)}`)
+	)
+	const env = { ...process.env, HOME: home, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: '1', PI_TELEMETRY: '0' }
+	const installed = join(project, 'node_modules/@xoxoai/checkmate')
+	execFileSync('pi', ['install', installed, '--local', '--approve'], { cwd: workspace, env, timeout: 30000 })
+	const child = spawn(
+		'pi',
+		['--mode', 'rpc', '--no-session', '--provider', 'localfixture', '--model', 'fixture', '--approve'],
+		{ cwd: workspace, env, stdio: 'pipe' }
+	)
+	t.after(() => child.kill('SIGTERM'))
+	const lines = createInterface({ input: child.stdout })
+	const events: Record<string, unknown>[] = []
+	lines.on('line', (line) => {
+		try {
+			events.push(JSON.parse(line))
+		} catch {}
+	})
+	const wait = async (predicate: (event: Record<string, unknown>) => boolean) => {
+		const deadline = Date.now() + 15000
+		while (Date.now() < deadline) {
+			const found = events.find(predicate)
+			if (found) return found
+			await new Promise((resolve) => setTimeout(resolve, 50))
 		}
-		child.stdin.write(JSON.stringify({ id: 'commands', type: 'get_commands' }) + '\n')
-		const commands = await wait((event) => event.id === 'commands')
-		assert.equal(commands.success, true)
-		assert.match(JSON.stringify(commands.data), /skill:checkmate/)
-		child.stdin.write(
-			JSON.stringify({ id: 'prompt', type: 'prompt', message: '/checkmate inspect the checkout fixture' }) + '\n'
-		)
-		assert.equal((await wait((event) => event.id === 'prompt')).success, true)
-		const input = JSON.stringify(
-			await Promise.race([
-				request,
-				new Promise((_, reject) => setTimeout(() => reject(Error('No local provider request')), 15000).unref()),
-			])
-		)
-		assert.match(input, /inspect the checkout fixture/)
-		assert.match(input, /Use native `checkmate_\*` tools/)
-		assert.match(input, /"name":"checkmate_open_plan".*?"parameters":\{"type":"object"/)
-		assert.match(input, /Checkmate review UI/)
-		assert.match(input, /checkmate/i)
-		assert.ok(input.includes(workspace), 'Pi must route the request with the disposable workspace')
-		child.stdin.end()
-		await once(child, 'exit')
+		throw Error(`Pi did not respond: ${JSON.stringify(events)}`)
 	}
-)
+	child.stdin.write(JSON.stringify({ id: 'commands', type: 'get_commands' }) + '\n')
+	const commands = await wait((event) => event.id === 'commands')
+	assert.equal(commands.success, true)
+	assert.match(JSON.stringify(commands.data), /skill:checkmate/)
+	child.stdin.write(
+		JSON.stringify({ id: 'prompt', type: 'prompt', message: '/checkmate inspect the checkout fixture' }) + '\n'
+	)
+	assert.equal((await wait((event) => event.id === 'prompt')).success, true)
+	const input = JSON.stringify(
+		await Promise.race([
+			request,
+			new Promise((_, reject) => setTimeout(() => reject(Error('No local provider request')), 15000).unref()),
+		])
+	)
+	assert.match(input, /inspect the checkout fixture/)
+	assert.match(input, /Use native `checkmate_\*` tools/)
+	assert.match(input, /"name":"checkmate_open_plan".*?"parameters":\{"type":"object"/)
+	assert.match(input, /Checkmate review UI/)
+	assert.match(input, /checkmate/i)
+	assert.ok(input.includes(workspace), 'Pi must route the request with the disposable workspace')
+	child.stdin.end()
+	await once(child, 'exit')
+})
 
-test('Run a narrow retest with prerequisites and regressions — uncovered tests silently accepted.', async (t) => {
+test('Run a narrow retest with prerequisites and regressions — uncovered tests silently accepted.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
 	const app = await fixture()
@@ -4562,7 +4573,7 @@ test('Run a narrow retest with prerequisites and regressions — uncovered tests
 	)
 })
 
-test('Refuse an older workspace without changing its database.', async (t) => {
+test('Refuse an older workspace without changing its database.', async ({ t }) => {
 	const workspace = realpathSync(directory(t))
 	mkdirSync(join(workspace, '.checkmate'))
 	const path = join(workspace, '.checkmate/checkmate.db')
@@ -4582,7 +4593,9 @@ test('Refuse an older workspace without changing its database.', async (t) => {
 	}
 })
 
-test('Run a two-instance matrix and accept each latest result — one pass masks another instance’s failure.', async (t) => {
+test('Run a two-instance matrix and accept each latest result — one pass masks another instance’s failure.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
 	writeFileSync(
@@ -4661,7 +4674,7 @@ test('Run a two-instance matrix and accept each latest result — one pass masks
 	)
 })
 
-test('Correct a target in the packed CLI and keep the original run pinned.', async (t) => {
+test('Correct a target in the packed CLI and keep the original run pinned.', async ({ t }) => {
 	const workspace = directory(t)
 	const app = await fixture()
 	const fixed = await fixture()
@@ -4847,7 +4860,7 @@ test('Correct a target in the packed CLI and keep the original run pinned.', asy
 	assert.equal(replay.recorded, false)
 })
 
-test('Resume a structured run after a worker deadline — outcomes lost or gate bypassed.', async (t) => {
+test('Resume a structured run after a worker deadline — outcomes lost or gate bypassed.', async ({ t }) => {
 	const workspace = directory(t)
 	const { cpSync } = await import('node:fs')
 	const plugin = join(workspace, 'standalone')
@@ -4982,94 +4995,90 @@ fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r
 	assert.throws(() => process.kill(pid, 0), /ESRCH/)
 })
 
-test(
-	'Resume a chat turn and change its model — wrong native session, context, or charge.',
-	{ timeout: 45000 },
-	async (t) => {
-		const workspace = directory(t)
-		const host = fakeClaude(t, {
-			request: 'The quote was checked.',
-			models: [
-				{ value: 'sonnet', displayName: 'Sonnet' },
-				{ value: 'opus', displayName: 'Opus' },
-			],
+test('Resume a chat turn and change its model — wrong native session, context, or charge.', async ({ t }) => {
+	const workspace = directory(t)
+	const host = fakeClaude(t, {
+		request: 'The quote was checked.',
+		models: [
+			{ value: 'sonnet', displayName: 'Sonnet' },
+			{ value: 'opus', displayName: 'Opus' },
+		],
+	})
+	const env = { ...process.env, ...host.env, CHECKMATE_HARNESS: 'claude' }
+	const server = spawn(process.execPath, [binary, 'ui', '--port', '0', '--json'], { cwd: workspace, env })
+	t.after(() => {
+		if (server.exitCode === null) server.kill('SIGTERM')
+	})
+	const [first] = (await once(server.stdout, 'data')) as [Buffer]
+	const url = JSON.parse(first.toString().split('\n')[0]).url as string
+	assert(url)
+	const html = await (await fetch(new URL('/chats', url))).text()
+	const csrf = /name="csrf" value="([0-9a-f]+)"/.exec(html)?.[1]
+	assert(csrf)
+	const send = async (path: string, text: string, model: string) => {
+		const response = await fetch(new URL(path, url), {
+			method: 'POST',
+			redirect: 'manual',
+			headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: 'checkmate_actor=oracle' },
+			body: new URLSearchParams({ csrf, text, model, harness: 'claude' }),
 		})
-		const env = { ...process.env, ...host.env, CHECKMATE_HARNESS: 'claude' }
-		const server = spawn(process.execPath, [binary, 'ui', '--port', '0', '--json'], { cwd: workspace, env })
-		t.after(() => {
-			if (server.exitCode === null) server.kill('SIGTERM')
-		})
-		const [first] = (await once(server.stdout, 'data')) as [Buffer]
-		const url = JSON.parse(first.toString().split('\n')[0]).url as string
-		assert(url)
-		const html = await (await fetch(new URL('/chats', url))).text()
-		const csrf = /name="csrf" value="([0-9a-f]+)"/.exec(html)?.[1]
-		assert(csrf)
-		const send = async (path: string, text: string, model: string) => {
-			const response = await fetch(new URL(path, url), {
-				method: 'POST',
-				redirect: 'manual',
-				headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: 'checkmate_actor=oracle' },
-				body: new URLSearchParams({ csrf, text, model, harness: 'claude' }),
-			})
-			assert.equal(response.status, 303, await response.text())
-			return response.headers.get('location')!
-		}
-		const done = async (count: number) => {
-			const until = Date.now() + 10000
-			while (Date.now() < until) {
-				const result = await command(
-					workspace,
-					env,
-					'query',
-					"SELECT count(*) AS n FROM request_events WHERE status='answered'"
-				)
-				if (result.body.rows[0].n >= count) return
-				await new Promise((resolve) => setTimeout(resolve, 50))
-			}
-			throw Error('Chat did not answer')
-		}
-		const chat = await send('/chats', 'First prompt.', 'sonnet')
-		assert.match(chat, /^\/chats\//)
-		await done(1)
-		await send(`${chat}/turns`, 'Same model.', 'sonnet')
-		await done(2)
-		await send(`${chat}/turns`, 'Different model.', 'opus')
-		await done(3)
-		const calls = host.called().filter((item: { role: string }) => item.role === 'request')
-		assert.equal(calls.length, 3)
-		const flag = (call: { args: string[] }, key: string) => call.args[call.args.indexOf(key) + 1]
-		assert.equal(flag(calls[0], '--model'), 'sonnet')
-		assert.equal(flag(calls[1], '--resume'), flag(calls[0], '--session-id'))
-		assert.equal(flag(calls[2], '--model'), 'opus')
-		assert.notEqual(flag(calls[2], '--session-id'), flag(calls[0], '--session-id'))
-		assert.match(calls[2].prompt, /First prompt.*The quote was checked.*Same model/s)
-		const stored = await command(workspace, env, 'query', 'SELECT conversation, text FROM requests ORDER BY rowid')
-		assert.deepEqual(
-			stored.body.rows.map((row: { text: string }) => row.text),
-			['First prompt.', 'Same model.', 'Different model.']
-		)
-		assert.equal(new Set(stored.body.rows.map((row: { conversation: string }) => row.conversation)).size, 1)
-		const events = await command(workspace, env, 'query', 'SELECT detail FROM request_events ORDER BY rowid')
-		const history = JSON.stringify(events.body.rows)
-		assert.match(history, /sonnet/)
-		assert.match(history, /opus/)
-		assert.ok(history.includes(flag(calls[0], '--session-id')))
-		assert.ok(history.includes(flag(calls[2], '--session-id')))
-		const costs = await command(
-			workspace,
-			env,
-			'query',
-			"SELECT detail FROM request_events WHERE step='state' AND status='answered' ORDER BY rowid"
-		)
-		assert.deepEqual(
-			costs.body.rows.map((row: { detail: string }) => JSON.parse(row.detail).costUsd),
-			[0.06, undefined, 0.06]
-		)
+		assert.equal(response.status, 303, await response.text())
+		return response.headers.get('location')!
 	}
-)
+	const done = async (count: number) => {
+		const until = Date.now() + 10000
+		while (Date.now() < until) {
+			const result = await command(
+				workspace,
+				env,
+				'query',
+				"SELECT count(*) AS n FROM request_events WHERE status='answered'"
+			)
+			if (result.body.rows[0].n >= count) return
+			await new Promise((resolve) => setTimeout(resolve, 50))
+		}
+		throw Error('Chat did not answer')
+	}
+	const chat = await send('/chats', 'First prompt.', 'sonnet')
+	assert.match(chat, /^\/chats\//)
+	await done(1)
+	await send(`${chat}/turns`, 'Same model.', 'sonnet')
+	await done(2)
+	await send(`${chat}/turns`, 'Different model.', 'opus')
+	await done(3)
+	const calls = host.called().filter((item: { role: string }) => item.role === 'request')
+	assert.equal(calls.length, 3)
+	const flag = (call: { args: string[] }, key: string) => call.args[call.args.indexOf(key) + 1]
+	assert.equal(flag(calls[0], '--model'), 'sonnet')
+	assert.equal(flag(calls[1], '--resume'), flag(calls[0], '--session-id'))
+	assert.equal(flag(calls[2], '--model'), 'opus')
+	assert.notEqual(flag(calls[2], '--session-id'), flag(calls[0], '--session-id'))
+	assert.match(calls[2].prompt, /First prompt.*The quote was checked.*Same model/s)
+	const stored = await command(workspace, env, 'query', 'SELECT conversation, text FROM requests ORDER BY rowid')
+	assert.deepEqual(
+		stored.body.rows.map((row: { text: string }) => row.text),
+		['First prompt.', 'Same model.', 'Different model.']
+	)
+	assert.equal(new Set(stored.body.rows.map((row: { conversation: string }) => row.conversation)).size, 1)
+	const events = await command(workspace, env, 'query', 'SELECT detail FROM request_events ORDER BY rowid')
+	const history = JSON.stringify(events.body.rows)
+	assert.match(history, /sonnet/)
+	assert.match(history, /opus/)
+	assert.ok(history.includes(flag(calls[0], '--session-id')))
+	assert.ok(history.includes(flag(calls[2], '--session-id')))
+	const costs = await command(
+		workspace,
+		env,
+		'query',
+		"SELECT detail FROM request_events WHERE step='state' AND status='answered' ORDER BY rowid"
+	)
+	assert.deepEqual(
+		costs.body.rows.map((row: { detail: string }) => JSON.parse(row.detail).costUsd),
+		[0.06, undefined, 0.06]
+	)
+})
 
-test('Export a partial run with blocked tests as skipped — green CI hides the open gap.', async (t) => {
+test('Export a partial run with blocked tests as skipped — green CI hides the open gap.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240. The promotion replaces loyalty.\n')
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
@@ -5216,7 +5225,9 @@ test('Export a partial run with blocked tests as skipped — green CI hides the 
 	assert.match(junit, /name="coverage" value="partial"/)
 })
 
-test('Report a different checkmate build on PATH — the session runs a stale plugin without a warning.', async (t) => {
+test('Report a different checkmate build on PATH — the session runs a stale plugin without a warning.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync, appendFileSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -5239,7 +5250,9 @@ test('Report a different checkmate build on PATH — the session runs a stale pl
 	assert.match(result.stdout, /^warning: the checkmate on PATH is build [0-9a-f]{12} at .*checkmate\.js/m)
 })
 
-test('Refuse a run that can change data without a reset, then run the recorded reset before it begins — testers start from clean data.', async (t) => {
+test('Refuse a run that can change data without a reset, then run the recorded reset before it begins — testers start from clean data.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'An order can be created.\n')
 	writeFileSync(
@@ -5311,7 +5324,9 @@ test('Refuse a run that can change data without a reset, then run the recorded r
 	assert.equal(readFileSync(join(workspace, 'reset-ran.txt'), 'utf8'), 'yes')
 })
 
-test('Record each test with its own worker — a silent worker is retried once, then its test is closed as error and dependent tests are blocked.', async (t) => {
+test('Record each test with its own worker — a silent worker is retried once, then its test is closed as error and dependent tests are blocked.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
 	const app = await fixture()
@@ -5425,7 +5440,9 @@ test('Record each test with its own worker — a silent worker is retried once, 
 	})
 })
 
-test('Refuse a run on a plan that holds a compound assertion — a stored check with two values passed against one page.', async (t) => {
+test('Refuse a run on a plan that holds a compound assertion — a stored check with two values passed against one page.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
 	const app = await fixture()
@@ -5495,7 +5512,9 @@ test('Refuse a run on a plan that holds a compound assertion — a stored check 
 	assert.match(gated.output, /delegate revise ticket/)
 })
 
-test('Report a second Checkmate package that Pi declares — a stale copy loads beside this build without a warning.', async (t) => {
+test('Report a second Checkmate package that Pi declares — a stale copy loads beside this build without a warning.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const agent = directory(t)
 	mkdirSync(join(workspace, '.pi'))
@@ -5525,7 +5544,9 @@ test('Report a second Checkmate package that Pi declares — a stale copy loads 
 	)
 })
 
-test('Decide a structured assertion by comparing the observed value with the expected value — a child never records passed for a value it did not see.', async (t) => {
+test('Decide a structured assertion by comparing the observed value with the expected value — a child never records passed for a value it did not see.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The kettle price is 240 PLN.\n')
 	const app = await fixture()
@@ -5636,7 +5657,9 @@ test('Decide a structured assertion by comparing the observed value with the exp
 	])
 })
 
-test('Resume a run with a test that may have changed data — a recorded reset runs again, an external reset asks the oracle.', async (t) => {
+test('Resume a run with a test that may have changed data — a recorded reset runs again, an external reset asks the oracle.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'An order can be created.\n')
 	writeFileSync(
@@ -5733,7 +5756,9 @@ test('Resume a run with a test that may have changed data — a recorded reset r
 	assert.match(asked.hint, /run resume run-2 --error T1/)
 })
 
-test('Finish a run whose deadline is used up as interrupted with cause deadline — tests closed on the deadline are not refused as completed.', async (t) => {
+test('Finish a run whose deadline is used up as interrupted with cause deadline — tests closed on the deadline are not refused as completed.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
 	const app = await fixture()
@@ -5798,7 +5823,9 @@ test('Finish a run whose deadline is used up as interrupted with cause deadline 
 	assert.deepEqual(outcomes.rows, [{ test_id: 'T1', outcome: 'not_run' }])
 })
 
-test('Show a legacy plan — status and plan show name checks saved without an expected value and the revise command.', async (t) => {
+test('Show a legacy plan — status and plan show name checks saved without an expected value and the revise command.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
 	writeFileSync(
@@ -5814,7 +5841,9 @@ test('Show a legacy plan — status and plan show name checks saved without an e
 	assert.deepEqual(status.body.legacyChecks, ['T1.A1'])
 })
 
-test('Refuse a run on a legacy check, then migrate it by revise without a decision — the check gets its expected value, no worker decides it.', async (t) => {
+test('Refuse a run on a legacy check, then migrate it by revise without a decision — the check gets its expected value, no worker decides it.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
 	writeFileSync(
@@ -5876,7 +5905,9 @@ test('Refuse a run on a legacy check, then migrate it by revise without a decisi
 	await ok('run', 'begin', 'run-1', 'ticket@2', '--build', 'fixed', '--instance', 'local', '--tests', 'T1')
 })
 
-test('Save a deterministic check only with an expected value — the kind decides, not a digit; an agent observation names no value and the gate counts its verdict.', async (t) => {
+test('Save a deterministic check only with an expected value — the kind decides, not a digit; an agent observation names no value and the gate counts its verdict.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240 and the order has one item.\n')
 	const app = await fixture()
@@ -5995,7 +6026,9 @@ test('Save a deterministic check only with an expected value — the kind decide
 	assert.equal(gated.body.gate.judgedByAgent, 1)
 })
 
-test('Gate a run with a deterministic check that code did not verify — the run is not green and names the checks and the revise command.', async (t) => {
+test('Gate a run with a deterministic check that code did not verify — the run is not green and names the checks and the revise command.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
 	writeFileSync(
@@ -6060,7 +6093,9 @@ test('Gate a run with a deterministic check that code did not verify — the run
 	assert.deepEqual(gated.body.gate.unverified, ['T1.A1'])
 })
 
-test('Revise a check that needs a decision to split — the test is blocked by a gap and keeps no check; no oracle decision is needed for the rest.', async (t) => {
+test('Revise a check that needs a decision to split — the test is blocked by a gap and keeps no check; no oracle decision is needed for the rest.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
 	writeFileSync(
@@ -6097,7 +6132,9 @@ test('Revise a check that needs a decision to split — the test is blocked by a
 	)
 })
 
-test('Set a data kind with a policy — setup refuses a kind without one, and run show prints the kind and the policy.', async (t) => {
+test('Set a data kind with a policy — setup refuses a kind without one, and run show prints the kind and the policy.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'An order can be created.\n')
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
@@ -6167,7 +6204,9 @@ test('Set a data kind with a policy — setup refuses a kind without one, and ru
 	assert.match(shown.body.data.kind, /^isolation/)
 })
 
-test('Run a prepare command before a run — its facts reach the run, and a failed prepare stops the run with its reason.', async (t) => {
+test('Run a prepare command before a run — its facts reach the run, and a failed prepare stops the run with its reason.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'An order can be created.\n')
 	writeFileSync(
@@ -6258,7 +6297,9 @@ test('Run a prepare command before a run — its facts reach the run, and a fail
 	assert.equal(absent.code, 1, absent.output)
 })
 
-test('Run a cleanup command when a run finishes — a failed cleanup is reported and the verdict stays.', async (t) => {
+test('Run a cleanup command when a run finishes — a failed cleanup is reported and the verdict stays.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'An order can be created.\n')
 	writeFileSync(
@@ -6440,7 +6481,9 @@ test('Run a cleanup command when a run finishes — a failed cleanup is reported
 	assert.equal(verdict.tests.find((item: { testId: string }) => item.testId === 'T1').outcome, 'passed')
 })
 
-test('Close a test as error after a check on a value it did not observe — the check reads not_checked and its defect is no verdict.', async (t) => {
+test('Close a test as error after a check on a value it did not observe — the check reads not_checked and its defect is no verdict.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
 	writeFileSync(
@@ -6512,7 +6555,9 @@ test('Close a test as error after a check on a value it did not observe — the 
 	assert.equal(gated.body.gate.state, 'could_not_test')
 })
 
-test('Begin a run on an instance that is not added — the refusal names the add command and says the person gives the data kind.', async (t) => {
+test('Begin a run on an instance that is not added — the refusal names the add command and says the person gives the data kind.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
 	writeFileSync(
@@ -6539,7 +6584,9 @@ test('Begin a run on an instance that is not added — the refusal names the add
 	assert.match(refused.body.hint, /ask the person for it/)
 })
 
-test('Execute a run with a short deadline — the worker runs its test; no test is closed as deadline before the deadline is used.', async (t) => {
+test('Execute a run with a short deadline — the worker runs its test; no test is closed as deadline before the deadline is used.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
 	writeFileSync(
@@ -6594,7 +6641,9 @@ test('Execute a run with a short deadline — the worker runs its test; no test 
 	assert.equal(gated.body.gate.state, 'passed')
 })
 
-test('Run delegated Pi workers on the saved tester model — no setting sends no model, CHECKMATE_PI_MODEL wins, and an unavailable model falls back once.', async (t) => {
+test('Run delegated Pi workers on the saved tester model — no setting sends no model, CHECKMATE_PI_MODEL wins, and an unavailable model falls back once.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
 	writeFileSync(
@@ -6675,7 +6724,9 @@ test('Run delegated Pi workers on the saved tester model — no setting sends no
 	)
 })
 
-test('Name the owed cleanup of a run that never finished — status gives the exact command, and it removes the marked data.', async (t) => {
+test('Name the owed cleanup of a run that never finished — status gives the exact command, and it removes the marked data.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'An order can be created.\n')
 	writeFileSync(
@@ -6753,7 +6804,9 @@ test('Name the owed cleanup of a run that never finished — status gives the ex
 	)
 })
 
-test('Setup with the application up clears a profile saved while it was down — every run refused as not ready.', async (t) => {
+test('Setup with the application up clears a profile saved while it was down — every run refused as not ready.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'An order can be created.\n')
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
@@ -6848,7 +6901,9 @@ test('Setup with the application up clears a profile saved while it was down —
 	assert.equal(began.body.status, 'completed', began.output)
 })
 
-test('Setup lets playwright-cli use its own browser and checks a browser executable only when the config names one — API-only targets need none.', async (t) => {
+test('Setup lets playwright-cli use its own browser and checks a browser executable only when the config names one — API-only targets need none.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const bin = directory(t)
 	const app = await fixture()
@@ -6897,7 +6952,7 @@ test('Setup lets playwright-cli use its own browser and checks a browser executa
 	assert.equal(apiOnly.code, 0, apiOnly.output)
 })
 
-test('Setup refuses a malformed tool recipe and names the file and the field — no target is saved.', async (t) => {
+test('Setup refuses a malformed tool recipe and names the file and the field — no target is saved.', async ({ t }) => {
 	const { cpSync } = await import('node:fs')
 	const plugin = join(directory(t), 'plugin')
 	cpSync(join(project, 'node_modules/@xoxoai/checkmate/plugin'), plugin, { recursive: true })
@@ -6987,7 +7042,7 @@ function recipePlan(capability: string, observeFrom: Array<string | undefined>) 
 	}
 }
 
-test('Drop and use a project tool recipe from the packed CLI', async (t) => {
+test('Drop and use a project tool recipe from the packed CLI', async ({ t }) => {
 	const workspace = realpathSync(directory(t))
 	const bin = directory(t)
 	const env = {
@@ -7118,7 +7173,9 @@ test('Drop and use a project tool recipe from the packed CLI', async (t) => {
 	)
 })
 
-test('Keep the recipe catalog usable when a custom recipe is invalid — one bad file hides the other recipes, or a target, plan, or run uses it.', async (t) => {
+test('Keep the recipe catalog usable when a custom recipe is invalid — one bad file hides the other recipes, or a target, plan, or run uses it.', async ({
+	t,
+}) => {
 	const workspace = realpathSync(directory(t))
 	const bin = directory(t)
 	const env = {
@@ -7232,7 +7289,9 @@ test('Keep the recipe catalog usable when a custom recipe is invalid — one bad
 		assert.ok(!entries.includes(path))
 })
 
-test('A plan and a run accept only the observeFrom values and evidence kinds that the recipes of the target tools give — the refusal names the value, the allowed values, and the recipes.', async (t) => {
+test('A plan and a run accept only the observeFrom values and evidence kinds that the recipes of the target tools give — the refusal names the value, the allowed values, and the recipes.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The catalog shows the kettle.\n')
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
@@ -7407,7 +7466,9 @@ test('A plan and a run accept only the observeFrom values and evidence kinds tha
 	assert.equal(existsSync(join(evidence, 'catalog.mp4')), false)
 })
 
-test('Two explorations with the same ID use separate tool sessions and clean up only their own test data.', async (t) => {
+test('Two explorations with the same ID use separate tool sessions and clean up only their own test data.', async ({
+	t,
+}) => {
 	const app = await fixture()
 	t.after(() => app.close())
 	const data = directory(t)
@@ -7513,7 +7574,9 @@ renameSync('removed.tmp', 'removed.json')
 	assert.deepEqual(readdirSync(data), [unrelated])
 })
 
-test('Keep each tool folder that testers left, and leave each tool folder that was there before — one pre-existing folder does not prevent keeping the others.', async (t) => {
+test('Keep each tool folder that testers left, and leave each tool folder that was there before — one pre-existing folder does not prevent keeping the others.', async ({
+	t,
+}) => {
 	const { cpSync } = await import('node:fs')
 	const plugin = join(directory(t), 'plugin')
 	cpSync(join(project, 'node_modules/@xoxoai/checkmate/plugin'), plugin, { recursive: true })
@@ -7570,7 +7633,9 @@ test('Keep each tool folder that testers left, and leave each tool folder that w
 	assert.equal(readFileSync(join(work, '.scratch-tool', 'tester.log'), 'utf8'), 'A tester left this.\n')
 })
 
-test('Test a mobile app with maestro: the tester gets the Maestro environment and the usage texts, and the plan takes the Maestro values — the brief spoke only of HTTP and the browser.', async (t) => {
+test('Test a mobile app with maestro: the tester gets the Maestro environment and the usage texts, and the plan takes the Maestro values — the brief spoke only of HTTP and the browser.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The cart keeps its items after the app starts again.\n')
 	const host = fakeClaude(t, { recorder: [{ kind: 'note', text: 'Read the cart screen.' }] }, 'pi')
@@ -7713,7 +7778,9 @@ test('Test a mobile app with maestro: the tester gets the Maestro environment an
 	)
 })
 
-test('Name the usage text of each tool in the brief of a web target and keep its HTTP and browser sentence — the tester did not know where the tool rules were.', async (t) => {
+test('Name the usage text of each tool in the brief of a web target and keep its HTTP and browser sentence — the tester did not know where the tool rules were.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The catalog is listed.\n')
 	const app = await fixture()
@@ -7757,7 +7824,9 @@ test('Name the usage text of each tool in the brief of a web target and keep its
 	)
 })
 
-test('Setup says why the application did not answer, follows redirects, accepts a 403, and goes through the proxy of the environment.', async (t) => {
+test('Setup says why the application did not answer, follows redirects, accepts a 403, and goes through the proxy of the environment.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
 	const paths: string[] = []
@@ -7842,7 +7911,7 @@ test('Setup says why the application did not answer, follows redirects, accepts 
 	assert.deepEqual(paths, ['/search', '/final'])
 })
 
-test('Setup run again with the same data policy saves no new revision.', async (t) => {
+test('Setup run again with the same data policy saves no new revision.', async ({ t }) => {
 	const workspace = directory(t)
 	const app = await fixture()
 	t.after(() => app.close())
@@ -7856,7 +7925,9 @@ test('Setup run again with the same data policy saves no new revision.', async (
 	assert.equal(changed.body.revision, 2, changed.output)
 })
 
-test('Compare an expected value by its kind — the run marker is substituted by code, a shape or a range is decided by code, and a type word or a placeholder is refused at save.', async (t) => {
+test('Compare an expected value by its kind — the run marker is substituted by code, a shape or a range is decided by code, and a type word or a placeholder is refused at save.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'Each record has a title, a count, and at least three items.\n')
 	const app = await fixture()
@@ -7998,7 +8069,9 @@ test('Compare an expected value by its kind — the run marker is substituted by
 	assert.equal(ranged.body.result, 'failed')
 })
 
-test('A child names its record with the run marker — a title with another run ID is a value that differs, not a passing title.', async (t) => {
+test('A child names its record with the run marker — a title with another run ID is a value that differs, not a passing title.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The record title carries the run marker.\n')
 	const app = await fixture()
@@ -8070,7 +8143,9 @@ test('A child names its record with the run marker — a title with another run 
 	assert.notEqual(marker, 'qa-otherrun-T1')
 })
 
-test('Compare absence by its kind — absent:TEXT passes when the observed value does not contain TEXT, and a sentence that starts with not is refused at save.', async (t) => {
+test('Compare absence by its kind — absent:TEXT passes when the observed value does not contain TEXT, and a sentence that starts with not is refused at save.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The product page shows no price of 300 PLN.\n')
 	const app = await fixture()
@@ -8149,7 +8224,7 @@ test('Compare absence by its kind — absent:TEXT passes when the observed value
 	assert.equal(absent.body.result, 'passed')
 })
 
-test('Report presence and absence observations contradicted by evidence as inconclusive', async (t) => {
+test('Report presence and absence observations contradicted by evidence as inconclusive', async ({ t }) => {
 	const workspace = directory(t)
 	const app = await fixture()
 	t.after(() => app.close())
@@ -8268,7 +8343,9 @@ test('Report presence and absence observations contradicted by evidence as incon
 	}
 })
 
-test('Compare the run marker inside absence and presence — code substitutes {{marker}} in absent: and contains:, so a value with the run marker is not absent.', async (t) => {
+test('Compare the run marker inside absence and presence — code substitutes {{marker}} in absent: and contains:, so a value with the run marker is not absent.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'No book with the run marker is added.\n')
 	const app = await fixture()
@@ -8339,7 +8416,9 @@ test('Compare the run marker inside absence and presence — code substitutes {{
 	assert.equal(added.body.result, 'failed', added.output)
 })
 
-test('Decide a check only for the request that was sent — a request that misses the planned route is refused, not recorded as an observation.', async (t) => {
+test('Decide a check only for the request that was sent — a request that misses the planned route is refused, not recorded as an observation.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'Deleting an unknown note returns 404.\n')
 	const app = await fixture()
@@ -8451,92 +8530,90 @@ test('Decide a check only for the request that was sent — a request that misse
 	assert.equal(sent.body.result, 'passed')
 })
 
-test(
-	'Run turns of two chats together and stop one — the other chat keeps working, and a second turn waits for its own chat.',
-	{ timeout: 60000 },
-	async (t) => {
-		const workspace = directory(t)
-		const host = fakeClaude(t, { request: '!hang', models: [{ value: 'sonnet', displayName: 'Sonnet' }] })
-		const env = { ...process.env, ...host.env, CHECKMATE_HARNESS: 'claude' }
-		const server = spawn(process.execPath, [binary, 'ui', '--port', '0', '--json'], { cwd: workspace, env })
-		t.after(() => {
-			if (server.exitCode === null) server.kill('SIGTERM')
-		})
-		const [first] = (await once(server.stdout, 'data')) as [Buffer]
-		const url = JSON.parse(first.toString().split('\n')[0]).url as string
-		assert(url)
-		const html = await (await fetch(new URL('/chats', url))).text()
-		const csrf = /name="csrf" value="([0-9a-f]+)"/.exec(html)?.[1]
-		assert(csrf)
-		const headers = { 'content-type': 'application/x-www-form-urlencoded', cookie: 'checkmate_actor=oracle' }
-		const send = async (path: string, text: string) => {
-			const response = await fetch(new URL(path, url), {
-				method: 'POST',
-				redirect: 'manual',
-				headers,
-				body: new URLSearchParams({ csrf, text, model: 'sonnet', harness: 'claude' }),
-			})
-			assert.equal(response.status, 303, await response.text())
-			return response.headers.get('location')!
-		}
-		const turns = async () => {
-			const rows = (
-				await command(
-					workspace,
-					env,
-					'query',
-					'SELECT request_id AS id, conversation, text FROM requests ORDER BY rowid'
-				)
-			).body.rows as Array<{ id: string; conversation: string; text: string }>
-			const events = (
-				await command(
-					workspace,
-					env,
-					'query',
-					"SELECT request_id AS id, status FROM request_events WHERE step = 'state' ORDER BY rowid"
-				)
-			).body.rows as Array<{ id: string; status: string }>
-			const state = new Map(events.map((event) => [event.id, event.status]))
-			return rows.map((row) => ({ ...row, state: state.get(row.id) ?? 'none' }))
-		}
-		const until = async (check: () => Promise<boolean>) => {
-			const deadline = Date.now() + 15000
-			while (Date.now() < deadline) {
-				if (await check()) return
-				await new Promise((resolve) => setTimeout(resolve, 50))
-			}
-			throw Error('Condition did not hold in time')
-		}
-		const chatA = await send('/chats', 'Chat A first.')
-		await send('/chats', 'Chat B first.')
-		await until(async () => (await turns()).filter((turn) => turn.state === 'running').length === 2)
-		await send(`${chatA}/turns`, 'Chat A second.')
-		const beforeStop = await turns()
-		const aFirst = beforeStop.find((turn) => turn.text === 'Chat A first.')!
-		const aSecond = beforeStop.find((turn) => turn.text === 'Chat A second.')!
-		const bFirst = beforeStop.find((turn) => turn.text === 'Chat B first.')!
-		assert.equal(aSecond.state, 'waiting')
-		const page = await (await fetch(new URL(chatA, url))).text()
-		assert.match(page, /Waiting for the turn before it in this chat to finish/)
-		const stop = await fetch(new URL(`/requests/${aFirst.id}/stop`, url), {
+test('Run turns of two chats together and stop one — the other chat keeps working, and a second turn waits for its own chat.', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const host = fakeClaude(t, { request: '!hang', models: [{ value: 'sonnet', displayName: 'Sonnet' }] })
+	const env = { ...process.env, ...host.env, CHECKMATE_HARNESS: 'claude' }
+	const server = spawn(process.execPath, [binary, 'ui', '--port', '0', '--json'], { cwd: workspace, env })
+	t.after(() => {
+		if (server.exitCode === null) server.kill('SIGTERM')
+	})
+	const [first] = (await once(server.stdout, 'data')) as [Buffer]
+	const url = JSON.parse(first.toString().split('\n')[0]).url as string
+	assert(url)
+	const html = await (await fetch(new URL('/chats', url))).text()
+	const csrf = /name="csrf" value="([0-9a-f]+)"/.exec(html)?.[1]
+	assert(csrf)
+	const headers = { 'content-type': 'application/x-www-form-urlencoded', cookie: 'checkmate_actor=oracle' }
+	const send = async (path: string, text: string) => {
+		const response = await fetch(new URL(path, url), {
 			method: 'POST',
 			redirect: 'manual',
 			headers,
-			body: new URLSearchParams({ csrf, return: chatA, reason: 'Enough.' }),
+			body: new URLSearchParams({ csrf, text, model: 'sonnet', harness: 'claude' }),
 		})
-		assert.equal(stop.status, 303)
-		await until(async () => (await turns()).find((turn) => turn.id === aFirst.id)?.state === 'stopped')
-		await until(async () => (await turns()).find((turn) => turn.id === aSecond.id)?.state === 'running')
-		const after = await turns()
-		assert.equal(after.find((turn) => turn.id === bFirst.id)?.state, 'running')
-		const calls = host.called().filter((item: { role: string }) => item.role === 'request')
-		const pids = calls.map((call: { pid: number }) => call.pid)
-		server.kill('SIGTERM')
-		await once(server, 'exit')
-		for (const pid of pids)
-			assert.throws(() => process.kill(pid, 0), /ESRCH/, `child ${pid} still runs after the UI stopped`)
+		assert.equal(response.status, 303, await response.text())
+		return response.headers.get('location')!
 	}
-)
+	const turns = async () => {
+		const rows = (
+			await command(
+				workspace,
+				env,
+				'query',
+				'SELECT request_id AS id, conversation, text FROM requests ORDER BY rowid'
+			)
+		).body.rows as Array<{ id: string; conversation: string; text: string }>
+		const events = (
+			await command(
+				workspace,
+				env,
+				'query',
+				"SELECT request_id AS id, status FROM request_events WHERE step = 'state' ORDER BY rowid"
+			)
+		).body.rows as Array<{ id: string; status: string }>
+		const state = new Map(events.map((event) => [event.id, event.status]))
+		return rows.map((row) => ({ ...row, state: state.get(row.id) ?? 'none' }))
+	}
+	const until = async (check: () => Promise<boolean>) => {
+		const deadline = Date.now() + 15000
+		while (Date.now() < deadline) {
+			if (await check()) return
+			await new Promise((resolve) => setTimeout(resolve, 50))
+		}
+		throw Error('Condition did not hold in time')
+	}
+	const chatA = await send('/chats', 'Chat A first.')
+	await send('/chats', 'Chat B first.')
+	await until(async () => (await turns()).filter((turn) => turn.state === 'running').length === 2)
+	await send(`${chatA}/turns`, 'Chat A second.')
+	const beforeStop = await turns()
+	const aFirst = beforeStop.find((turn) => turn.text === 'Chat A first.')!
+	const aSecond = beforeStop.find((turn) => turn.text === 'Chat A second.')!
+	const bFirst = beforeStop.find((turn) => turn.text === 'Chat B first.')!
+	assert.equal(aSecond.state, 'waiting')
+	const page = await (await fetch(new URL(chatA, url))).text()
+	assert.match(page, /Waiting for the turn before it in this chat to finish/)
+	const stop = await fetch(new URL(`/requests/${aFirst.id}/stop`, url), {
+		method: 'POST',
+		redirect: 'manual',
+		headers,
+		body: new URLSearchParams({ csrf, return: chatA, reason: 'Enough.' }),
+	})
+	assert.equal(stop.status, 303)
+	await until(async () => (await turns()).find((turn) => turn.id === aFirst.id)?.state === 'stopped')
+	await until(async () => (await turns()).find((turn) => turn.id === aSecond.id)?.state === 'running')
+	const after = await turns()
+	assert.equal(after.find((turn) => turn.id === bFirst.id)?.state, 'running')
+	const calls = host.called().filter((item: { role: string }) => item.role === 'request')
+	const pids = calls.map((call: { pid: number }) => call.pid)
+	server.kill('SIGTERM')
+	await once(server, 'exit')
+	for (const pid of pids)
+		assert.throws(() => process.kill(pid, 0), /ESRCH/, `child ${pid} still runs after the UI stopped`)
+})
 
 test('Give a Claude chat turn only Read and Bash, the saved-this-turn hook, and the delegate and explore rules it needs.', async () => {
 	const { chatAllowRules, requestArgs } = await import('../../plugin/src/sessions.ts')
@@ -8592,7 +8669,9 @@ test('Signal a process group only as it was recorded — a PID whose group leade
 	assert.doesNotThrow(() => signalChild(quick, 'SIGKILL'))
 })
 
-test('Record an observed value with $ and backticks unchanged — the CLI gets the value as given, and a shell path where a value was expected is refused.', async (t) => {
+test('Record an observed value with $ and backticks unchanged — the CLI gets the value as given, and a shell path where a value was expected is refused.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The shipping price is $5.00. The fee is $0 for pickup.\n')
 	const app = await fixture()
@@ -8684,7 +8763,9 @@ test('Record an observed value with $ and backticks unchanged — the CLI gets t
 	assert.equal(fee.body.result, 'passed', fee.output)
 })
 
-test('A shell path recorded as an observed value is refused, with the single-quote form to send instead.', async (t) => {
+test('A shell path recorded as an observed value is refused, with the single-quote form to send instead.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The fee is $0.\n')
 	const app = await fixture()
@@ -8744,7 +8825,9 @@ test('A shell path recorded as an observed value is refused, with the single-quo
 	assert.match(mangled.body.hint, /single quotes/)
 })
 
-test('A chat turn runs its Checkmate record commands without a prompt — a heredoc body is allowed, and a chained command with rm is still asked.', async (t) => {
+test('A chat turn runs its Checkmate record commands without a prompt — a heredoc body is allowed, and a chained command with rm is still asked.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	execFileSync(process.execPath, [binary, 'init'], { cwd: workspace, encoding: 'utf8' })
 	const { openStore, closeStore } = await import('../../plugin/src/store.ts')
@@ -8770,7 +8853,9 @@ test('A chat turn runs its Checkmate record commands without a prompt — a here
 	assert.equal(asked(`node '${cli}' scope drop SHOP-1 R4 --source conversation --rationale 'Dropped in chat.'`), true)
 })
 
-test('Refuse a detached claude delegate without --allow before it starts — the reply is not started and then refused.', async (t) => {
+test('Refuse a detached claude delegate without --allow before it starts — the reply is not started and then refused.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	execFileSync(process.execPath, [binary, 'init'], { cwd: workspace, encoding: 'utf8' })
 	const result = spawnSync(process.execPath, [binary, 'delegate', 'revise', 'SHOP-1', '--detach', '--json'], {
@@ -8784,7 +8869,9 @@ test('Refuse a detached claude delegate without --allow before it starts — the
 	assert.equal(existsSync(join(workspace, '.checkmate', 'tmp', 'delegate-revise-SHOP-1.json.started')), false)
 })
 
-test('Retry a refused plan save once when the reply gives no reason — the retry carries the refusal from the record.', async (t) => {
+test('Retry a refused plan save once when the reply gives no reason — the retry carries the refusal from the record.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -8837,7 +8924,7 @@ test('Retry a refused plan save once when the reply gives no reason — the retr
 	assert.equal((await ok(['query', 'SELECT count(*) AS n FROM plan_revisions'])).rows[0].n, 1)
 })
 
-test('Refuse a plan open whose objective names another local file that is not a source.', async (t) => {
+test('Refuse a plan open whose objective names another local file that is not a source.', async ({ t }) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -8890,7 +8977,9 @@ test('Refuse a plan open whose objective names another local file that is not a 
 	assert.match(refused.output, /--source acceptance\.md/)
 })
 
-test('A money value whose sign the shell removed is refused — .00 against a $ expectation — and --observed-file keeps $5.00 unchanged.', async (t) => {
+test('A money value whose sign the shell removed is refused — .00 against a $ expectation — and --observed-file keeps $5.00 unchanged.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The shipping price is $5.00.\n')
 	const app = await fixture()
@@ -8976,7 +9065,7 @@ test('A money value whose sign the shell removed is refused — .00 against a $ 
 	assert.equal(fromFile.body.result, 'passed', fromFile.output)
 })
 
-test('--observed and --observed-file cannot both give the observed value.', async (t) => {
+test('--observed and --observed-file cannot both give the observed value.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The fee is 0.\n')
 	const app = await fixture()
@@ -9045,7 +9134,9 @@ test('Hint the test skill for a request to test a change — the hint misses a t
 	assert.equal(hint('why is CI red on the test job?'), null)
 })
 
-test('Refuse a refusal check with no positive control, and save it with one — a route miss cannot pass as the refusal.', async (t) => {
+test('Refuse a refusal check with no positive control, and save it with one — a route miss cannot pass as the refusal.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -9119,49 +9210,45 @@ test('Refuse a refusal check with no positive control, and save it with one — 
 	assert.equal(saved.code, 0, saved.output)
 })
 
-test(
-	'Record the models a Claude chat turn reports — the answered turn shows the model it ran.',
-	{ timeout: 45000 },
-	async (t) => {
-		const workspace = directory(t)
-		const host = fakeClaude(t, {
-			request: { result: 'Checked.', currentUsage: { 'claude-haiku-5-5': { costUSD: 0.02 } } },
-			models: [{ value: 'haiku', displayName: 'Haiku 5.5' }],
-		})
-		const env = { ...process.env, ...host.env, CHECKMATE_HARNESS: 'claude' }
-		const server = spawn(process.execPath, [binary, 'ui', '--port', '0', '--json'], { cwd: workspace, env })
-		t.after(() => {
-			if (server.exitCode === null) server.kill('SIGTERM')
-		})
-		const [first] = (await once(server.stdout, 'data')) as [Buffer]
-		const url = JSON.parse(first.toString().split('\n')[0]).url as string
-		const html = await (await fetch(new URL('/chats', url))).text()
-		const csrf = /name="csrf" value="([0-9a-f]+)"/.exec(html)?.[1]
-		assert(csrf)
-		const response = await fetch(new URL('/chats', url), {
-			method: 'POST',
-			redirect: 'manual',
-			headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: 'checkmate_actor=oracle' },
-			body: new URLSearchParams({ csrf, text: 'Which model ran?', model: 'haiku', harness: 'claude' }),
-		})
-		assert.equal(response.status, 303, await response.text())
-		let state: { detail: string } | undefined
-		for (let tries = 0; tries < 200 && !state; tries++) {
-			await new Promise((resolve) => setTimeout(resolve, 50))
-			const rows = (
-				await command(
-					workspace,
-					env,
-					'query',
-					"SELECT detail FROM request_events WHERE step='state' AND status='answered' ORDER BY rowid"
-				)
-			).body.rows as Array<{ detail: string }>
-			state = rows[0]
-		}
-		assert.ok(state, 'The chat turn did not answer')
-		assert.deepEqual(JSON.parse(state.detail).observedModels, ['claude-haiku-5-5'])
+test('Record the models a Claude chat turn reports — the answered turn shows the model it ran.', async ({ t }) => {
+	const workspace = directory(t)
+	const host = fakeClaude(t, {
+		request: { result: 'Checked.', currentUsage: { 'claude-haiku-5-5': { costUSD: 0.02 } } },
+		models: [{ value: 'haiku', displayName: 'Haiku 5.5' }],
+	})
+	const env = { ...process.env, ...host.env, CHECKMATE_HARNESS: 'claude' }
+	const server = spawn(process.execPath, [binary, 'ui', '--port', '0', '--json'], { cwd: workspace, env })
+	t.after(() => {
+		if (server.exitCode === null) server.kill('SIGTERM')
+	})
+	const [first] = (await once(server.stdout, 'data')) as [Buffer]
+	const url = JSON.parse(first.toString().split('\n')[0]).url as string
+	const html = await (await fetch(new URL('/chats', url))).text()
+	const csrf = /name="csrf" value="([0-9a-f]+)"/.exec(html)?.[1]
+	assert(csrf)
+	const response = await fetch(new URL('/chats', url), {
+		method: 'POST',
+		redirect: 'manual',
+		headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: 'checkmate_actor=oracle' },
+		body: new URLSearchParams({ csrf, text: 'Which model ran?', model: 'haiku', harness: 'claude' }),
+	})
+	assert.equal(response.status, 303, await response.text())
+	let state: { detail: string } | undefined
+	for (let tries = 0; tries < 200 && !state; tries++) {
+		await new Promise((resolve) => setTimeout(resolve, 50))
+		const rows = (
+			await command(
+				workspace,
+				env,
+				'query',
+				"SELECT detail FROM request_events WHERE step='state' AND status='answered' ORDER BY rowid"
+			)
+		).body.rows as Array<{ detail: string }>
+		state = rows[0]
 	}
-)
+	assert.ok(state, 'The chat turn did not answer')
+	assert.deepEqual(JSON.parse(state.detail).observedModels, ['claude-haiku-5-5'])
+})
 
 test('Show the Saved-this-turn list without test progress — a run shows its start and one line for its findings.', async () => {
 	const { summarizeChanges } = await import('../../plugin/src/requests.ts')
@@ -9180,7 +9267,9 @@ test('Show the Saved-this-turn list without test progress — a run shows its st
 	)
 })
 
-test('The per-test browser recipe acts only by element refs from a snapshot, waits and retries once, and closes a missing ref as error.', async (t) => {
+test('The per-test browser recipe acts only by element refs from a snapshot, waits and retries once, and closes a missing ref as error.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The shop page is reachable.\n')
 	const app = await fixture()
@@ -9301,7 +9390,9 @@ test('The per-test browser recipe acts only by element refs from a snapshot, wai
 	})
 })
 
-test('Show the gap question beside a recorded answer in the saved list — an answer to another question is visible.', async (t) => {
+test('Show the gap question beside a recorded answer in the saved list — an answer to another question is visible.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The list is newest first.\n')
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
@@ -9411,7 +9502,9 @@ test('Put Haiku 5.5 first in the Claude model list, and keep the older Haiku bel
 	assert.ok(order.indexOf('claude-haiku-4-5-20251001') > order.indexOf('haiku'))
 })
 
-test('An edit that removes a test is not refused for an older test without a control; the older test is flagged, and a new refusal still needs one.', async (t) => {
+test('An edit that removes a test is not refused for an older test without a control; the older test is flagged, and a new refusal still needs one.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -9564,7 +9657,9 @@ test('An edit that removes a test is not refused for an older test without a con
 	assert.match(added.output, /no positive control/)
 })
 
-test('Refuse a range check that names no input value, and save the same range with one assertion for each side.', async (t) => {
+test('Refuse a range check that names no input value, and save the same range with one assertion for each side.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -9671,7 +9766,9 @@ test('Refuse a range check that names no input value, and save the same range wi
 	assert.equal(saved.code, 0, saved.output)
 })
 
-test('A retest verdict follows the assertions its defect was recorded against — a failing sibling assertion on the same test does not make the defect not fixed.', async (t) => {
+test('A retest verdict follows the assertions its defect was recorded against — a failing sibling assertion on the same test does not make the defect not fixed.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240 and shows no 999.\n')
 	const app = await fixture({ fixedQuoteFee: 999 })
@@ -9805,7 +9902,9 @@ test('A retest verdict follows the assertions its defect was recorded against �
 	)
 })
 
-test('A delegated run resets the data before each test that does not continue an earlier test — a test that depends on one runs after it with no reset between.', async (t) => {
+test('A delegated run resets the data before each test that does not continue an earlier test — a test that depends on one runs after it with no reset between.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const binDir = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
@@ -9880,7 +9979,9 @@ test('A delegated run resets the data before each test that does not continue an
 	assert.ok(resets.every((marker) => marker.length > 0))
 })
 
-test('A wrapped observed value is refused with the bare value to send, and nothing is recorded — HTTP 200 for an expected 200.', async (t) => {
+test('A wrapped observed value is refused with the bare value to send, and nothing is recorded — HTTP 200 for an expected 200.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
 	const app = await fixture()
@@ -9977,7 +10078,9 @@ test('A wrapped observed value is refused with the bare value to send, and nothi
 	assert.equal(bare.body.result, 'passed', bare.output)
 })
 
-test('A structured check missing --request and carrying a --result is refused in one message, with the whole corrected command.', async (t) => {
+test('A structured check missing --request and carrying a --result is refused in one message, with the whole corrected command.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
 	const app = await fixture()
@@ -10061,7 +10164,9 @@ test('A structured check missing --request and carrying a --result is refused in
 	assert.match(both.body.hint, /--observed '240'/)
 })
 
-test('A check is corrected while its test is open — a reason is required, and the earlier result stays in the record.', async (t) => {
+test('A check is corrected while its test is open — a reason is required, and the earlier result stays in the record.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
 	const app = await fixture()
@@ -10182,7 +10287,9 @@ test('A check is corrected while its test is open — a reason is required, and 
 	assert.equal(history.rows[0].reason, 'I read 220 from the first request, which was the broken build.')
 })
 
-test('A refusal check without a control is refused once, then saved as not ready with its reason — status names it.', async (t) => {
+test('A refusal check without a control is refused once, then saved as not ready with its reason — status names it.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -10251,7 +10358,9 @@ test('A refusal check without a control is refused once, then saved as not ready
 	assert.match(status.output, /T1\.A1 needs_control/)
 })
 
-test('A required field needs a check that leaves it empty for each field; the test is refused once, then saved as not ready.', async (t) => {
+test('A required field needs a check that leaves it empty for each field; the test is refused once, then saved as not ready.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -10330,7 +10439,9 @@ test('A required field needs a check that leaves it empty for each field; the te
 	assert.match(status.output, /T1\.A1 needs_required/)
 })
 
-test('An uncovered requirement and an oversized test are refused once, then saved and flagged by status.', async (t) => {
+test('An uncovered requirement and an oversized test are refused once, then saved and flagged by status.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -10422,7 +10533,9 @@ test('An uncovered requirement and an oversized test are refused once, then save
 	assert.match(overRefused.output, /serves 4 requirements/)
 })
 
-test('A message that is absent after the page was read is a failed result, not an error — --absent is compared, and it is refused with --observed or on a check without an expected value.', async (t) => {
+test('A message that is absent after the page was read is a failed result, not an error — --absent is compared, and it is refused with --observed or on a check without an expected value.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'An empty title shows a message and adds no book.\n')
 	const app = await fixture()
@@ -10563,7 +10676,9 @@ test('A message that is absent after the page was read is a failed result, not a
 	])
 })
 
-test('A message with a closing full stop matches its expected text, and a rule word copied as the observed value is refused.', async (t) => {
+test('A message with a closing full stop matches its expected text, and a rule word copied as the observed value is refused.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'An empty title shows the message "Enter a title".\n')
 	const app = await fixture()
@@ -10664,7 +10779,9 @@ test('A message with a closing full stop matches its expected text, and a rule w
 	assert.match(echoed.body.reasons.join(' '), /repeats the rule of the expected value/)
 })
 
-test('A unit on one side and a bare number on the other compare as numbers, and the record names the unit not observed — two units must match.', async (t) => {
+test('A unit on one side and a bare number on the other compare as numbers, and the record names the unit not observed — two units must match.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The kettle costs 240 PLN and the shipping costs $5.00.\n')
 	const app = await fixture()
@@ -10799,7 +10916,9 @@ test('A unit on one side and a bare number on the other compare as numbers, and 
 	assert.equal(record.rows[1].reason, 'The unit $ was not observed; the amounts match.')
 })
 
-test('A run that names a build its instance does not serve is refused at begin, with the instance that serves it or the command that adds one.', async (t) => {
+test('A run that names a build its instance does not serve is refused at begin, with the instance that serves it or the command that adds one.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
 	const app = await fixture()
@@ -10908,7 +11027,9 @@ test('A run that names a build its instance does not serve is refused at begin, 
 	assert.equal(right.code, 0, right.output)
 })
 
-test('Start only the stored run when test routes to a plan with ready stored tests — no exploration starts beside it.', async (t) => {
+test('Start only the stored run when test routes to a plan with ready stored tests — no exploration starts beside it.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The catalog is listed.\n')
 	const app = await fixture()
@@ -10988,7 +11109,9 @@ test('Start only the stored run when test routes to a plan with ready stored tes
 	assert.deepEqual(explorations.body.rows, [{ n: 0 }])
 })
 
-test('Resume an interrupted run whose remaining tests only read data — no decision is asked under an environment data policy.', async (t) => {
+test('Resume an interrupted run whose remaining tests only read data — no decision is asked under an environment data policy.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The catalog is listed.\n')
 	const app = await fixture()
@@ -11065,7 +11188,7 @@ test('Resume an interrupted run whose remaining tests only read data — no deci
 	assert.notEqual(resumed.body.status, 'needs_decision', resumed.output)
 })
 
-test('A plan whose second attempt still has tests for fewer than half of its criteria is not saved.', async (t) => {
+test('A plan whose second attempt still has tests for fewer than half of its criteria is not saved.', async ({ t }) => {
 	const workspace = directory(t)
 	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
 	const { delimiter } = await import('node:path')
@@ -11117,7 +11240,9 @@ test('A plan whose second attempt still has tests for fewer than half of its cri
 	assert.equal((await ok(['query', 'SELECT count(*) AS n FROM plan_revisions'])).rows[0].n, 0)
 })
 
-test('delegate wait settles a detached delegate that stopped without a reply — it does not report running for ever.', async (t) => {
+test('delegate wait settles a detached delegate that stopped without a reply — it does not report running for ever.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const { spawnSync } = await import('node:child_process')
 	const { mkdirSync } = await import('node:fs')
@@ -11133,7 +11258,9 @@ test('delegate wait settles a detached delegate that stopped without a reply —
 	assert.match(waited.output, /stopped before it wrote a reply/)
 })
 
-test('A retest carries the defect of its own run, even when a later run on another build passed the test.', async (t) => {
+test('A retest carries the defect of its own run, even when a later run on another build passed the test.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
 	const app = await fixture()
@@ -11247,7 +11374,9 @@ test('A retest carries the defect of its own run, even when a later run on anoth
 	)
 })
 
-test('Each check is matched to the request it names — a control and a refusal in one test, where the refusal is not the first request of the action.', async (t) => {
+test('Each check is matched to the request it names — a control and a refusal in one test, where the refusal is not the first request of the action.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(
 		join(workspace, 'ticket.md'),
@@ -11379,7 +11508,9 @@ test('Each check is matched to the request it names — a control and a refusal 
 	assert.equal(create.body.result, 'passed', create.output)
 })
 
-test('A test that expects a refusal and has no 2xx control is not ready — the gate names it and the fix.', async (t) => {
+test('A test that expects a refusal and has no 2xx control is not ready — the gate names it and the fix.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'A request without a token is refused.\n')
 	const app = await fixture()
@@ -11467,7 +11598,9 @@ if (basename(process.argv[1]) === 'pi') {
 } else console.log(JSON.stringify({ type: 'result', subtype: 'success', structured_output: JSON.parse(answer) }))
 `
 
-test("Give each per-test execute worker the oracle's run rejection of its own test, on both hosts and in both prompt forms — a retest repeats the rejected approach.", async (t) => {
+test("Give each per-test execute worker the oracle's run rejection of its own test, on both hosts and in both prompt forms — a retest repeats the rejected approach.", async ({
+	t,
+}) => {
 	const app = await fixture()
 	t.after(() => app.close())
 	for (const harness of ['claude', 'pi'] as const)
@@ -11680,7 +11813,9 @@ function fakeMaestro(t: TestContext) {
 
 const mobileEntries = ['--entry', 'app=com.apple.Preferences', '--entry', 'device=SIM-1']
 
-test('Set up a mobile app from its entries — the profile gets the entry points and the tools that fit, and a refusal names the entry that is missing.', async (t) => {
+test('Set up a mobile app from its entries — the profile gets the entry points and the tools that fit, and a refusal names the entry that is missing.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const path = fakeMaestro(t)
 	const env = { ...process.env, PATH: path, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
@@ -11752,7 +11887,7 @@ test('Set up a mobile app from its entries — the profile gets the entry points
 	assert.equal(named.body.targetId, 'com-apple-preferences')
 })
 
-test('Set up a web target with maestro on PATH — only the tools that fit the url are recorded.', async (t) => {
+test('Set up a web target with maestro on PATH — only the tools that fit the url are recorded.', async ({ t }) => {
 	const app = await fixture()
 	t.after(() => app.close())
 	const workspace = directory(t)
@@ -11769,7 +11904,9 @@ test('Set up a web target with maestro on PATH — only the tools that fit the u
 	assert.equal(same.body.revision, 1)
 })
 
-test('Record the data policy of a target that has no URL — setup names the target, and the run refusal gives a command that works.', async (t) => {
+test('Record the data policy of a target that has no URL — setup names the target, and the run refusal gives a command that works.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The keyboard setting can be changed.\n')
 	const env = { ...process.env, PATH: fakeMaestro(t), CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
@@ -11853,7 +11990,9 @@ test('Record the data policy of a target that has no URL — setup names the tar
 	await ok(['run', 'begin', 'run-1', 'keyboard@1', '--build', 'b1'])
 })
 
-test('Check an instance with the command of a recipe — a missing device marks the profile not ready and names why.', async (t) => {
+test('Check an instance with the command of a recipe — a missing device marks the profile not ready and names why.', async ({
+	t,
+}) => {
 	const { cpSync } = await import('node:fs')
 	const plugin = join(directory(t), 'plugin')
 	cpSync(join(project, 'node_modules/@xoxoai/checkmate/plugin'), plugin, { recursive: true })
@@ -11891,7 +12030,9 @@ test('Check an instance with the command of a recipe — a missing device marks 
 	)
 })
 
-test('Refuse an instance body on standard input when --entry is given — the body was ignored without a word.', async (t) => {
+test('Refuse an instance body on standard input when --entry is given — the body was ignored without a word.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	const env = { ...process.env, PATH: fakeMaestro(t), CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
 	assert.equal((await command(workspace, env, 'setup', ...mobileEntries, '--target', 'phone')).code, 0)
@@ -11923,7 +12064,9 @@ test('Refuse an instance body on standard input when --entry is given — the bo
 	assert.deepEqual(body.body.entries, { app: 'com.other', device: 'SIM-2' })
 })
 
-test('Name the entries of the instance and the observeFrom values of the target tools in the prompts of delegated workers — a mobile worker read "the url entry" and planned with page.', async (t) => {
+test('Name the entries of the instance and the observeFrom values of the target tools in the prompts of delegated workers — a mobile worker read "the url entry" and planned with page.', async ({
+	t,
+}) => {
 	const app = await fixture()
 	t.after(() => app.close())
 	const workspace = directory(t)
@@ -12076,7 +12219,9 @@ test('Name the entries of the instance and the observeFrom values of the target 
 	assert.match(readFileSync(prompts, 'utf8'), /Use the url entry for every action\./)
 })
 
-test('Start a test of a mobile app from its entries on a store with no target — test sets the target up as setup does, and refuses a call with no application.', async (t) => {
+test('Start a test of a mobile app from its entries on a store with no target — test sets the target up as setup does, and refuses a call with no application.', async ({
+	t,
+}) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The keyboard preview can be switched.\n')
 	const host = fakeClaude(t, { recorder: [{ kind: 'note', text: 'Read the settings screen.' }] }, 'pi')
@@ -12120,7 +12265,9 @@ test('Start a test of a mobile app from its entries on a store with no target �
 	assert.match(study.prompt, /Tools you can use: maestro-mcp\./)
 })
 
-test('Set up a target in the review UI from the address or from the entries of an app that is not a web app — the page asks for the entries that the recipes declare.', async (t) => {
+test('Set up a target in the review UI from the address or from the entries of an app that is not a web app — the page asks for the entries that the recipes declare.', async ({
+	t,
+}) => {
 	const app = await fixture()
 	t.after(() => app.close())
 	const workspace = directory(t)
@@ -12332,7 +12479,9 @@ async function ended(pids: number[]) {
 	return pids.filter(alive)
 }
 
-test('A delegated Claude worker drives a mobile app through the attached Maestro MCP server — it gets the server in its work folder, calls only the Maestro target tools, and leaves no driver process.', async (t) => {
+test('A delegated Claude worker drives a mobile app through the attached Maestro MCP server — it gets the server in its work folder, calls only the Maestro target tools, and leaves no driver process.', async ({
+	t,
+}) => {
 	const { workspace, bin, env, ok, started } = await mobileRun(t)
 	copyFileSync(join(root, 'test/e2e/mcp-worker.mjs'), join(bin, 'claude'))
 	chmodSync(join(bin, 'claude'), 0o755)
@@ -12450,126 +12599,125 @@ test('A delegated Claude worker drives a mobile app through the attached Maestro
 	assert.doesNotMatch(cli.prompt, /maestro-mcp|Checkmate attached the Maestro MCP server/)
 })
 
-test(
-	'A delegated Pi worker gets the Maestro MCP server through its extension — the Maestro policy and a custom target server reach the model, the unrelated user server does not, and the drivers stop.',
-	{ timeout: 90000 },
-	async (t) => {
-		const home = directory(t)
-		const agent = join(home, 'agent')
-		mkdirSync(agent)
-		const offered: string[][] = []
-		let workerCli = ''
-		const provider = createServer(async (req, res) => {
-			let input = ''
-			for await (const chunk of req) input += chunk
-			const body = JSON.parse(input)
-			const tools = (body.tools ?? []).map((entry: { function: { name: string } }) => entry.function.name)
-			const text = (message: { content: string | Array<{ text?: string }> }) =>
-				typeof message.content === 'string'
-					? message.content
-					: message.content.map((part) => part.text ?? '').join('')
-			const prompt = text(body.messages.find((item: { role: string }) => item.role === 'user'))
-			const said = JSON.stringify(body.messages)
-			const test = prompt.includes('Record the result of test T1')
-			if (test) offered.push(tools)
-			workerCli = /Checkmate commands: (.+) <command>\./.exec(prompt)?.[1] ?? workerCli
-			const yaml = 'appId: com.example.shop\n---\n- launchApp\n- takeScreenshot: T1-A1\n'
-			const record = `${workerCli} run check run-1 T1 A1 --observed on --evidence .checkmate/tmp/run-1/T1-A1.png:screenshot && ${workerCli} run close run-1 T1`
-			const action = !test
-				? undefined
-				: !said.includes('fixture-run')
-					? {
-							id: 'fixture-run',
-							name: 'mcp__maestro_mcp__run',
-							arguments: JSON.stringify({ device_id: 'emulator-5554', yaml }),
-						}
-					: !said.includes('fixture-check')
-						? { id: 'fixture-check', name: 'bash', arguments: JSON.stringify({ command: record }) }
-						: undefined
-			const delta = action
+test('A delegated Pi worker gets the Maestro MCP server through its extension — the Maestro policy and a custom target server reach the model, the unrelated user server does not, and the drivers stop.', async ({
+	t,
+}) => {
+	const home = directory(t)
+	const agent = join(home, 'agent')
+	mkdirSync(agent)
+	const offered: string[][] = []
+	let workerCli = ''
+	const provider = createServer(async (req, res) => {
+		let input = ''
+		for await (const chunk of req) input += chunk
+		const body = JSON.parse(input)
+		const tools = (body.tools ?? []).map((entry: { function: { name: string } }) => entry.function.name)
+		const text = (message: { content: string | Array<{ text?: string }> }) =>
+			typeof message.content === 'string'
+				? message.content
+				: message.content.map((part) => part.text ?? '').join('')
+		const prompt = text(body.messages.find((item: { role: string }) => item.role === 'user'))
+		const said = JSON.stringify(body.messages)
+		const test = prompt.includes('Record the result of test T1')
+		if (test) offered.push(tools)
+		workerCli = /Checkmate commands: (.+) <command>\./.exec(prompt)?.[1] ?? workerCli
+		const yaml = 'appId: com.example.shop\n---\n- launchApp\n- takeScreenshot: T1-A1\n'
+		const record = `${workerCli} run check run-1 T1 A1 --observed on --evidence .checkmate/tmp/run-1/T1-A1.png:screenshot && ${workerCli} run close run-1 T1`
+		const action = !test
+			? undefined
+			: !said.includes('fixture-run')
 				? {
-						tool_calls: [
-							{
-								index: 0,
-								id: action.id,
-								type: 'function',
-								function: { name: action.name, arguments: action.arguments },
-							},
-						],
+						id: 'fixture-run',
+						name: 'mcp__maestro_mcp__run',
+						arguments: JSON.stringify({ device_id: 'emulator-5554', yaml }),
 					}
-				: { content: JSON.stringify({ status: 'completed', subject: 'run-1', reasons: [] }) }
-			res.writeHead(200, { 'content-type': 'text/event-stream' })
-			for (const choice of [
-				{ delta: { role: 'assistant', ...delta }, finish_reason: null },
-				{ delta: {}, finish_reason: action ? 'tool_calls' : 'stop' },
-			])
-				res.write(
-					`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', model: 'fixture', choices: [{ index: 0, ...choice }] })}\n\n`
-				)
-			res.end('data: [DONE]\n\n')
-		})
-		provider.listen(0, '127.0.0.1')
-		await once(provider, 'listening')
-		t.after(() => provider.close())
-		writeFileSync(
-			join(agent, 'models.json'),
-			JSON.stringify({
-				providers: {
-					localfixture: {
-						baseUrl: `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`,
-						api: 'openai-completions',
-						apiKey: 'fixture',
-						models: [{ id: 'fixture' }],
-					},
+				: !said.includes('fixture-check')
+					? { id: 'fixture-check', name: 'bash', arguments: JSON.stringify({ command: record }) }
+					: undefined
+		const delta = action
+			? {
+					tool_calls: [
+						{
+							index: 0,
+							id: action.id,
+							type: 'function',
+							function: { name: action.name, arguments: action.arguments },
+						},
+					],
+				}
+			: { content: JSON.stringify({ status: 'completed', subject: 'run-1', reasons: [] }) }
+		res.writeHead(200, { 'content-type': 'text/event-stream' })
+		for (const choice of [
+			{ delta: { role: 'assistant', ...delta }, finish_reason: null },
+			{ delta: {}, finish_reason: action ? 'tool_calls' : 'stop' },
+		])
+			res.write(
+				`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', model: 'fixture', choices: [{ index: 0, ...choice }] })}\n\n`
+			)
+		res.end('data: [DONE]\n\n')
+	})
+	provider.listen(0, '127.0.0.1')
+	await once(provider, 'listening')
+	t.after(() => provider.close())
+	writeFileSync(
+		join(agent, 'models.json'),
+		JSON.stringify({
+			providers: {
+				localfixture: {
+					baseUrl: `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`,
+					api: 'openai-completions',
+					apiKey: 'fixture',
+					models: [{ id: 'fixture' }],
 				},
-			})
-		)
-		const { workspace, bin, env, ok, started } = await mobileRun(
-			t,
-			{
-				HOME: home,
-				PI_CODING_AGENT_DIR: agent,
-				PI_OFFLINE: '1',
-				PI_TELEMETRY: '0',
-				CHECKMATE_HARNESS: 'pi',
-				CHECKMATE_PI_PROVIDER: 'localfixture',
-				CHECKMATE_PI_MODEL: 'fixture',
 			},
-			true
-		)
-		// A server of the user, configured for every Pi session.
-		writeFileSync(
-			join(agent, 'mcp.json'),
-			JSON.stringify({
-				mcpServers: { other: { command: join(bin, 'maestro'), args: ['other'], exposure: 'direct' } },
-			})
-		)
-		const delegated = await command(workspace, env, 'delegate', 'execute', 'run-1')
-		assert.equal(delegated.body.status, 'completed', delegated.output)
-		assert.ok(offered.length, 'The Pi worker of T1 did not reach the provider')
-		for (const tool of maestroTargetTools)
-			assert.ok(offered[0].includes(tool), `${tool} is missing in ${offered[0]}`)
-		assert.deepEqual(offered[0].filter((tool) => tool.startsWith('mcp__')).sort(), [
-			...maestroTargetTools,
-			'mcp__stock_mcp__other_tool',
-		])
-		const servers = started().filter((line) => line.started)
-		const maestro = servers.find((line) => line.started.args[0] === 'mcp')
-		assert.ok(maestro, JSON.stringify(servers))
-		assert.equal(maestro.started.cwd, `${realpathSync(workspace)}/.checkmate/tmp/run-1`)
-		assert.equal(maestro.started.env.XDG_STATE_HOME, `${maestro.started.cwd}/maestro-state`)
-		assert.ok(started().some((line) => line.call === 'run'))
-		t.diagnostic(
-			`Servers that the Pi worker started: ${servers.map((line) => line.started.args.join(' ')).join('; ')}.`
-		)
-		assert.deepEqual(await ended(servers.flatMap((line) => [line.started.pid, line.started.driver])), [])
-		assert.deepEqual((await ok(['query', "SELECT kind FROM evidence WHERE run_id = 'run-1'"])).rows, [
-			{ kind: 'screenshot' },
-		])
-	}
-)
+		})
+	)
+	const { workspace, bin, env, ok, started } = await mobileRun(
+		t,
+		{
+			HOME: home,
+			PI_CODING_AGENT_DIR: agent,
+			PI_OFFLINE: '1',
+			PI_TELEMETRY: '0',
+			CHECKMATE_HARNESS: 'pi',
+			CHECKMATE_PI_PROVIDER: 'localfixture',
+			CHECKMATE_PI_MODEL: 'fixture',
+		},
+		true
+	)
+	// A server of the user, configured for every Pi session.
+	writeFileSync(
+		join(agent, 'mcp.json'),
+		JSON.stringify({
+			mcpServers: { other: { command: join(bin, 'maestro'), args: ['other'], exposure: 'direct' } },
+		})
+	)
+	const delegated = await command(workspace, env, 'delegate', 'execute', 'run-1')
+	assert.equal(delegated.body.status, 'completed', delegated.output)
+	assert.ok(offered.length, 'The Pi worker of T1 did not reach the provider')
+	for (const tool of maestroTargetTools) assert.ok(offered[0].includes(tool), `${tool} is missing in ${offered[0]}`)
+	assert.deepEqual(offered[0].filter((tool) => tool.startsWith('mcp__')).sort(), [
+		...maestroTargetTools,
+		'mcp__stock_mcp__other_tool',
+	])
+	const servers = started().filter((line) => line.started)
+	const maestro = servers.find((line) => line.started.args[0] === 'mcp')
+	assert.ok(maestro, JSON.stringify(servers))
+	assert.equal(maestro.started.cwd, `${realpathSync(workspace)}/.checkmate/tmp/run-1`)
+	assert.equal(maestro.started.env.XDG_STATE_HOME, `${maestro.started.cwd}/maestro-state`)
+	assert.ok(started().some((line) => line.call === 'run'))
+	t.diagnostic(
+		`Servers that the Pi worker started: ${servers.map((line) => line.started.args.join(' ')).join('; ')}.`
+	)
+	assert.deepEqual(await ended(servers.flatMap((line) => [line.started.pid, line.started.driver])), [])
+	assert.deepEqual((await ok(['query', "SELECT kind FROM evidence WHERE run_id = 'run-1'"])).rows, [
+		{ kind: 'screenshot' },
+	])
+})
 
-test('A tester gets one of two Maestro recipes — the MCP server in a new process on both hosts, and the CLI on the session path, where Checkmate attaches no server.', async (t) => {
+test('A tester gets one of two Maestro recipes — the MCP server in a new process on both hosts, and the CLI on the session path, where Checkmate attaches no server.', async ({
+	t,
+}) => {
 	for (const harness of ['claude', 'pi'] as const) {
 		const host = fakeClaude(t, { recorder: [{ kind: 'note', text: 'Read the switch.' }] }, harness)
 		const { ok, workspace } = await mobileRun(t, { ...host.env, CHECKMATE_HARNESS: harness })

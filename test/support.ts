@@ -1,4 +1,4 @@
-import type { TestContext } from 'node:test'
+import type { TestContext } from './context.ts'
 import type { PlanCandidate, PlanRequest, Profile } from '../plugin/src/types.ts'
 import type { Status, Store } from '../plugin/src/store.ts'
 import type { ChildCall } from '../plugin/src/sessions.ts'

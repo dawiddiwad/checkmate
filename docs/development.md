@@ -6,19 +6,17 @@ Checkmate runs its CLI from a packed npm artifact. The required local gate check
 
 - Node.js 24.12.0 or later.
 - A real Pi CLI on `PATH` (`pi --version` must work). CI pins Pi 1.5.2. The tests use controlled hosts and a local Pi provider; they do not require provider credentials.
-- An executable Chromium browser. Set `CHECKMATE_BROWSER_EXECUTABLE` to its full path.
 - Dependencies installed with `npm ci`.
-
-On macOS, for example:
+- The Chromium of Playwright. Install it with `npx playwright install chromium-headless-shell`. Install it again after the Playwright version changes.
 
 ```sh
 npm install -g @earendil-works/pi-coding-agent@1.5.2
-export CHECKMATE_BROWSER_EXECUTABLE='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 npm ci
+npx playwright install chromium-headless-shell
 npm run phase:verify
 ```
 
-On Linux, use the path to the installed Chromium or Chrome executable.
+To use a Chromium or Chrome that is installed on the computer, set `CHECKMATE_BROWSER_EXECUTABLE` to its full path. The tests, the catalogue check, and the documentation scripts then use that browser, and you do not install the Chromium of Playwright. CI sets the variable to the Chrome of the runner.
 
 ## Required checks
 
@@ -28,11 +26,27 @@ Run the full gate:
 npm run phase:verify
 ```
 
-It runs type and generated-file checks, lint, Prettier, and `npm test`. The test command builds and packs the CLI, installs it into disposable workspaces, and runs every end-to-end case (`scripts/run-e2e.ts` has the expected count) with real SQLite, loopback applications, controlled hosts, Pi, and Chromium. It fails when a prerequisite is missing, a case is absent, or a case skips. CI runs `npm run phase:verify`.
+It runs `npm run static:check` and `npm test`. `npm run static:check` runs the type and generated-file checks, lint, and Prettier.
+
+`npm test` runs every case with [Playwright Test](https://playwright.dev/docs/intro). The setup in `test/e2e/packed-cli.ts` builds and packs the CLI one time and installs it into a disposable project. The cases use real SQLite, loopback applications, controlled hosts, Pi, and Chromium. `scripts/run-e2e.ts` has the expected count. It writes a JUnit report to `test-results/junit.xml`. The command fails when a prerequisite is missing, a case is absent, a case skips, or a case passes only on a retry.
+
+The cases run in parallel worker processes, one worker for each processor. Each case uses its own workspace. Do not share a file, a port, or a process between cases. The browser cases of one worker share one Chromium process.
 
 The 43-scenario map is [test/e2e/scenarios.json](../test/e2e/scenarios.json). Some historical Factory campaign behavior is outside this checkout. The local external Factory fixture does not verify Factory checkout, archive, budget, or campaign ownership. Tests use controlled hosts; they do not test live model judgment or require paid model calls.
 
-Use `npm test` to run only the packaged end-to-end suite after you install the same prerequisites. Use Chromium and the real Pi CLI. The runner checks that the browser is executable and `pi --version` succeeds; it does not verify their identity.
+Use `npm test` to run only the test suite after you install the same prerequisites. Use the real Pi CLI. The setup checks that `pi --version` succeeds and that the browser of `CHECKMATE_BROWSER_EXECUTABLE`, when set, is executable; it does not verify their identity.
+
+Use `npx playwright test` to run a part of the suite. It does not check the count of cases.
+
+```sh
+npx playwright test -g 'Keep incomplete criteria unverified'
+npx playwright test test/e2e/oracle-ui.test.ts --workers=1
+npx playwright test --shard=1/2
+```
+
+Write a case with `test` from `test/context.ts`. Its `t` fixture gives `t.after` for cleanup and `t.diagnostic` for a note in the report.
+
+CI runs `npm run phase:verify` on each pull request and on each merge to `main`. It shows each failed case as an annotation on the workflow run, and uploads the JUnit report as the `test-results` artifact. The release job runs `npm run static:check` on the release version. It runs `npm test` again only when `main` moved after the verified commit.
 
 ## Build and package
 
@@ -105,18 +119,19 @@ The component catalogue shows each component in each state. Run `node scripts/ui
 
 CI compares the catalogue on the pull request branch with its merge base with `origin/main`. For a push to `main`, CI uses the previous tip from the push event. If the checkout is at `origin/main` and there is no push event, the check uses the first parent of the checkout.
 
-The check builds the baseline in a temporary worktree. It renders each component section in light and dark with the same Chromium process. It counts changed pixels in each component screenshot. The comparison passes below 1% of the diff image area and fails at 1% or more. A new or removed component is reported by name. It does not fail the check. A baseline build error or missing catalogue route fails the check.
+The check is `scripts/check-catalogue.ts`. It builds the baseline in a temporary worktree. Then it runs `test/catalogue/catalogue.test.ts` with Playwright Test two times. The first run renders each component of the baseline in light and dark, and writes the screenshots to a temporary folder. The second run compares the components of the checkout with these screenshots through `toHaveScreenshot`. The two themes run in parallel. No screenshot is stored in the repository. The check uses the same browser as the tests.
 
-Review the `catalogue-diff` artifact for changes. Each changed component has `before.png`, `after.png`, and `diff.png`. The diff marks changed pixels in magenta. If you accept a deliberate visual change, add the `ui-change` label to the pull request. Verify runs again when you add or remove the label. On a push to `main`, verify reads the label from the pull request whose merge commit is the pushed commit. With the label, pixel differences are reported and the check passes. Without a matching pull request, the push check does not accept pixel differences. The label does not suppress build or render errors.
+The comparison of a component passes when 1% of its pixels or less changed. It fails above 1%, and when the size of the component changed. A new or removed component is reported by name. It does not fail the check. A baseline build error or missing catalogue route fails the check.
+
+Review the `catalogue-diff` artifact for changes. Its `report` folder is the Playwright report, with the expected image, the actual image, and the diff of each changed component. Its `results` folder has the same images as files. If you accept a deliberate visual change, add the `ui-change` label to the pull request. Verify reads the label when the comparison starts. A label change does not start a run. If you add the label after a failed run, select "Re-run failed jobs" or push a commit. On a push to `main`, verify reads the label from the pull request whose merge commit is the pushed commit. With the label, pixel differences are reported and the check passes. Without a matching pull request, the push check does not accept pixel differences. The label does not suppress build or render errors.
 
 To inspect the results on your computer:
 
 1. Run `git fetch origin main`.
 2. Run `npm ci` and `npm run build`.
-3. Run `npx playwright-core install chromium-headless-shell`.
-4. Run `node scripts/check-catalogue.ts --report-only`.
-5. Open the image directory printed by the command if there are differences.
+3. Run `node scripts/check-catalogue.ts --report-only`.
+4. Run the `npx playwright show-report` command that the check prints.
 
 ## Documentation media
 
-Run `npm run build`. Set `CHECKMATE_BROWSER_EXECUTABLE` and run `node scripts/capture-docs-ui.ts` to capture the current review UI with disposable sample records. Set `CHECKMATE_BROWSER_EXECUTABLE` and run `node scripts/render-onboarding.ts` to rebuild the onboarding GIF. It needs a full FFmpeg on `PATH`, or the path to one in `FFMPEG`, for example the `ffmpeg-static` binary installed outside the repository. It renders `docs/media/onboarding.html`: the factory storyboard. The GIF ends after the factory part and has no record counters. Update the storyboard when the factory flow changes. Set `CHECKMATE_BROWSER_EXECUTABLE` and run `node scripts/render-review-ui.ts` to rebuild the review UI GIF, `docs/media/ui/review.gif`. It records the real review UI in Chromium on the `seedShowcase` records of `scripts/ui-demo.ts`. It needs FFmpeg on `PATH` or in `FFMPEG`. Its chat scene asks a live Claude Code model, so Claude Code must be on `PATH`; the turn costs a few cents. The recorder fails when a decision, the evidence viewer, or the saved chat change does not show.
+Run `npm run build`. Run `node scripts/capture-docs-ui.ts` to capture the current review UI with disposable sample records. Run `node scripts/render-onboarding.ts` to rebuild the onboarding GIF. It needs a full FFmpeg on `PATH`, or the path to one in `FFMPEG`, for example the `ffmpeg-static` binary installed outside the repository. It renders `docs/media/onboarding.html`: the factory storyboard. The GIF ends after the factory part and has no record counters. Update the storyboard when the factory flow changes. Set `CHECKMATE_BROWSER_EXECUTABLE` and run `node scripts/render-review-ui.ts` to rebuild the review UI GIF, `docs/media/ui/review.gif`. It records the real review UI in Chromium on the `seedShowcase` records of `scripts/ui-demo.ts`. It needs FFmpeg on `PATH` or in `FFMPEG`. Its chat scene asks a live Claude Code model, so Claude Code must be on `PATH`; the turn costs a few cents. The recorder fails when a decision, the evidence viewer, or the saved chat change does not show.

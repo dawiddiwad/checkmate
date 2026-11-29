@@ -18,7 +18,6 @@ const height = 756
 
 type Animation = { DURATION: number; measure: () => void; renderFrame: (seconds: number) => void }
 
-if (!executablePath) throw Error('Set CHECKMATE_BROWSER_EXECUTABLE to Chromium.')
 if (spawnSync(ffmpeg, ['-version']).error) throw Error('Put FFmpeg on PATH, or set FFMPEG to its path.')
 
 const work = mkdtempSync(join(tmpdir(), 'checkmate-onboarding-'))

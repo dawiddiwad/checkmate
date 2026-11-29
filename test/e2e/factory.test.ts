@@ -5,26 +5,9 @@ import { once } from 'node:events'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test from 'node:test'
+import { test } from '../context.ts'
 import { root } from '../support.ts'
-
-const project = mkdtempSync(join(tmpdir(), 'checkmate-factory-package-'))
-let binary = ''
-test.before(() => {
-	const packed = JSON.parse(
-		execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', project], {
-			cwd: join(root, 'cli'),
-			encoding: 'utf8',
-		})
-	)[0].filename as string
-	writeFileSync(join(project, 'package.json'), '{"private":true}\n')
-	execFileSync('npm', ['install', '--no-audit', '--no-fund', join(project, packed)], {
-		cwd: project,
-		stdio: 'ignore',
-	})
-	binary = join(project, 'node_modules/.bin/checkmate')
-})
-test.after(() => rmSync(project, { recursive: true, force: true }))
+import { binary } from './packed-cli.ts'
 
 const fixture = join(root, 'test/e2e/factory-preview')
 function workspace() {
@@ -79,7 +62,9 @@ async function stop(child: ChildProcess) {
 	await exited
 }
 
-test('Factory pins a ticket to built previews, retains failed evidence, and promotes only a passing retest', async (t) => {
+test('Factory pins a ticket to built previews, retains failed evidence, and promotes only a passing retest', async ({
+	t,
+}) => {
 	const path = workspace()
 	t.after(() => rmSync(path, { recursive: true, force: true }))
 	const appDirectory = join(path, 'previews')

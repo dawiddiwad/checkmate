@@ -8,8 +8,8 @@ import { human, seedDemo } from './ui-demo.ts'
 
 const output = process.argv[2]
 const executablePath = process.env.CHECKMATE_BROWSER_EXECUTABLE
-if (!output || !executablePath) {
-	console.error('Usage: CHECKMATE_BROWSER_EXECUTABLE=<chrome> node scripts/ui-screenshots.ts <output directory>')
+if (!output) {
+	console.error('Usage: node scripts/ui-screenshots.ts <output directory>')
 	process.exit(1)
 }
 

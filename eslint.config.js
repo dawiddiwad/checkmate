@@ -17,6 +17,7 @@ export default [
 	{
 		rules: {
 			'no-empty': ['error', { allowEmptyCatch: true }],
+			'no-empty-pattern': ['error', { allowObjectPatternsAsParameters: true }],
 			'@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
 		},
 	},

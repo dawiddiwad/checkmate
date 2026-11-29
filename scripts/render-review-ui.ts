@@ -53,7 +53,6 @@ addEventListener('DOMContentLoaded', () => {
 })
 `
 
-if (!executablePath) throw Error('Set CHECKMATE_BROWSER_EXECUTABLE to Chromium.')
 if (spawnSync(ffmpeg, ['-version']).error) throw Error('Put FFmpeg on PATH, or set FFMPEG to its path.')
 if (spawnSync('claude', ['--version']).error) throw Error('Put Claude Code on PATH. The chat scene asks it.')
 

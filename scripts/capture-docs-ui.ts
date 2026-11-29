@@ -9,7 +9,6 @@ import { closeStore, openStore } from '../plugin/src/store.ts'
 import { openTest, launched, ended, done } from '../test/explorations.ts'
 
 const executablePath = process.env.CHECKMATE_BROWSER_EXECUTABLE
-if (!executablePath) throw Error('Set CHECKMATE_BROWSER_EXECUTABLE to Chromium.')
 const workspace = mkdtempSync(join(tmpdir(), 'checkmate-docs-ui-'))
 const output = join(process.cwd(), 'docs/media/ui')
 mkdirSync(output, { recursive: true })

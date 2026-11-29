@@ -1,7 +1,6 @@
 name: CI
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
   workflow_dispatch:
@@ -21,6 +20,10 @@ jobs:
     needs: release-source
     if: ${{ !cancelled() && (needs.release-source.result == 'success' || needs.release-source.result == 'skipped') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
     concurrency:
       group: verify-${{ github.event.pull_request.number || github.run_id }}
       cancel-in-progress: true
@@ -37,15 +40,29 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm install -g @earendil-works/pi-coding-agent@1.5.2
-      - run: npx playwright-core install --with-deps chromium-headless-shell
       - run: npm run phase:verify
-      - run: node --test scripts/check-catalogue.test.ts
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: test-results/junit.xml
+          if-no-files-found: ignore
+      - name: Read the ui-change label of the pull request
+        id: labels
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const { data } = await github.rest.pulls.get({
+              ...context.repo, pull_number: context.payload.pull_request.number,
+            })
+            core.setOutput('ui_change', data.labels.some(label => label.name === 'ui-change'))
       - name: Compare catalogue pixels
         id: catalogue
         run: node scripts/check-catalogue.ts
         env:
           CHECKMATE_CATALOGUE_BASELINE: ${{ github.event_name == 'push' && github.event.before || '' }}
-          CHECKMATE_CATALOGUE_ACCEPT: ${{ needs.release-source.outputs.ui_change == 'true' || contains(github.event.pull_request.labels.*.name, 'ui-change') }}
+          CHECKMATE_CATALOGUE_ACCEPT: ${{ needs.release-source.outputs.ui_change == 'true' || steps.labels.outputs.ui_change == 'true' }}
           CHECKMATE_CATALOGUE_OUTPUT: ${{ runner.temp }}/checkmate-catalogue-diff
       - if: ${{ !cancelled() && steps.catalogue.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
@@ -180,9 +197,18 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT, `published=${published}\n`)
           NODE
       - name: Verify the release candidate
+        env:
+          VERIFIED_COMMIT: ${{ github.sha }}
+          RELEASE_RESUME: ${{ steps.resume.outputs.resume }}
+        shell: bash
         run: |
-          npm install -g @earendil-works/pi-coding-agent@1.5.2
-          npm run phase:verify
+          npm run static:check
+          if [ "$RELEASE_RESUME" = 'true' ] || [ "$(git rev-parse HEAD)" = "$VERIFIED_COMMIT" ]; then
+            echo 'The tests passed on this commit before the version change. The release does not run them again.'
+          else
+            npm install -g @earendil-works/pi-coding-agent@1.5.2
+            npm test
+          fi
       - name: Commit and tag the verified version
         if: steps.resume.outputs.resume != 'true'
         env:

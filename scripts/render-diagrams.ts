@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 
 const names = ['roles', 'life', 'run']
 const browser = await chromium.launch({
-	executablePath: process.env.CHECKMATE_BROWSER_EXECUTABLE ?? '/usr/bin/chromium',
+	executablePath: process.env.CHECKMATE_BROWSER_EXECUTABLE,
 	headless: true,
 })
 try {

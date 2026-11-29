@@ -1,4 +1,4 @@
-import type { TestContext } from 'node:test'
+import type { TestContext } from './context.ts'
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { directory, root } from './support.ts'

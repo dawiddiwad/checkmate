@@ -18,11 +18,12 @@ import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
 import { blockingBanner } from '../components/banner.ts'
 import { boardCell } from '../components/board.ts'
-import { formButton } from '../components/button.ts'
+import { button, formButton } from '../components/button.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { emptyNotice } from '../components/empty-state.ts'
 import { facts } from '../components/facts.ts'
 import { field, textArea, textInput } from '../components/field.ts'
+import { frame, sectionHeading } from '../components/frame.ts'
 import { fold } from '../components/fold.ts'
 import { downloadMenu } from '../components/menu.ts'
 import { notice } from '../components/notice.ts'
@@ -56,7 +57,7 @@ function removeTest(context: Context, detail: Detail, test: Test) {
 	const actor = context.actor
 		? ''
 		: html`${field({ id: `remove-actor-${test.id}`, label: 'Your name', control: textInput({ id: `remove-actor-${test.id}`, name: 'actor', attrs: { required: true, autocomplete: 'name' } }) })}`
-	return html`<details class="test-remove" data-open-key="remove:${test.id}">
+	return html`<details class="e84-plan-test__remove" data-open-key="remove:${test.id}">
 		${formButton({ label: `Remove ${test.id}`, element: 'summary', inline: true })}
 		<form method="post" action="/plans/${subject}/edit" class="e84-form">
 			<input type="hidden" name="csrf" value="${context.csrf}" />
@@ -75,53 +76,51 @@ function removeTest(context: Context, detail: Detail, test: Test) {
 	</details>`
 }
 
+function checksList(test: Test) {
+	if (!test.assertions.length)
+		return html`<p class="e84-note">No assertions yet. A blocking gap must be answered first.</p>`
+	return html`<ul class="e84-plan-checks" aria-label="Assertions of ${test.id}">
+		${test.assertions.map(
+			(assertion) =>
+				html`<li class="e84-plan-check" id="${test.id}.${assertion.id}">
+					<span class="e84-plan-check__id">${assertion.id}</span>
+					<span class="e84-plan-check__text">${assertion.check}</span>
+					<span class="e84-chip">${words(assertion.checkKind)}</span>
+				</li>`
+		)}
+	</ul>`
+}
+
 export function testCard(detail: Detail, test: Test, remove: Html | '' = '') {
 	const { planId, revision } = detail
-	return html`<article class="test" id="${test.id}" data-key="test:${test.id}">
-		<header class="test-h">
+	return html`<article class="e84-plan-test" id="${test.id}" data-key="test:${test.id}">
+		<header class="e84-plan-test__head">
 			${statusMark({ state: test.readiness })}
-			<a class="id" href="#${test.id}">${test.id}</a>
-			<h3>${test.title}</h3>
-			<span class="count">${test.capability} · ${plural(test.assertions.length, 'assertion')}</span>
+			<a class="e84-plan-test__id" href="#${test.id}">${test.id}</a>
+			<h3 class="e84-plan-test__title">${test.title}</h3>
+			<span class="e84-muted">${test.capability} · ${plural(test.assertions.length, 'assertion')}</span>
 		</header>
-		<div class="test-b">
-			${facts({
-				rows: [
-					['Requirements', ids(test.requirementIds, (id) => html`<a href="#${id}">${id}</a>`)],
-					[
-						'Depends on',
-						test.dependsOn.length > 0 && ids(test.dependsOn, (id) => testLink(planId, revision, id)),
-					],
-					['Gaps', test.gapIds.length > 0 && ids(test.gapIds, (id) => html`<a href="#${id}">${id}</a>`)],
-					['Operations', test.operations.length > 0 && html`<span>${test.operations.join(', ')}</span>`],
-					[
-						'Preconditions',
-						test.preconditions.length > 0 &&
-							html`<ul>
-								${test.preconditions.map((item) => html`<li>${item}</li>`)}
-							</ul>`,
-					],
-					['Action', test.action],
-					['Metadata', hasMetadata(test.metadata) && metadataList(test.metadata)],
+		${facts({
+			rows: [
+				['Requirements', ids(test.requirementIds, (id) => html`<a href="#${id}">${id}</a>`)],
+				[
+					'Depends on',
+					test.dependsOn.length > 0 && ids(test.dependsOn, (id) => testLink(planId, revision, id)),
 				],
-			})}
-		</div>
-		${
-			test.assertions.length
-				? html`<ul class="checklist" aria-label="Assertions of ${test.id}">
-						${test.assertions.map(
-							(assertion) =>
-								html`<li class="asr" id="${test.id}.${assertion.id}">
-									<span class="box" aria-hidden="true"></span>
-									<span class="aid">${assertion.id}</span>
-									<span class="check">${assertion.check}</span>
-									<span class="e84-chip">${words(assertion.checkKind)}</span>
-								</li>`
-						)}
-					</ul>`
-				: html`<p class="test-note">No assertions yet. A blocking gap must be answered first.</p>`
-		}
-		${remove}
+				['Gaps', test.gapIds.length > 0 && ids(test.gapIds, (id) => html`<a href="#${id}">${id}</a>`)],
+				['Operations', test.operations.length > 0 && html`<span>${test.operations.join(', ')}</span>`],
+				[
+					'Preconditions',
+					test.preconditions.length > 0 &&
+						html`<ul class="e84-plan-test__pre">
+							${test.preconditions.map((item) => html`<li>${item}</li>`)}
+						</ul>`,
+				],
+				['Action', test.action],
+				['Metadata', hasMetadata(test.metadata) && metadataList(test.metadata)],
+			],
+		})}
+		${checksList(test)} ${remove}
 	</article>`
 }
 
@@ -129,66 +128,73 @@ function decisionFor(plan: Plan, gap: Gap) {
 	return plan.decisions.find((decision) => decision.id === gap.decisionId)
 }
 
-function gapRow(detail: Detail, gap: Gap) {
+function gapHead(gap: Gap, waits: boolean) {
+	const affects = [...gap.requirementIds, ...gap.testIds]
+	return html`<span class="e84-gap__id${waits ? ' e84-hot' : ''}">${gap.id}</span>
+		${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
+		<span class="e84-muted">${affects.length ? `affects ${affects.join(', ')}` : 'affects the whole plan'}</span>`
+}
+
+function gapContent(detail: Detail, gap: Gap) {
 	const decision = decisionFor(detail.plan, gap)
 	const pending = detail.pendingDecisions.find((item) => item.gapId === gap.id)
 	const answerable = gap.status === 'open' && !pending && detail.revision === detail.latestRevision
-	const affects = [...gap.requirementIds, ...gap.testIds]
-	const head = html`<span class="id">${gap.id}</span>
-		${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
-		<span class="gap-refs e84-muted"
-			>${affects.length ? `affects ${affects.join(', ')}` : 'affects the whole plan'}</span
-		>`
-	const content = html`<p class="e84-muted">${gap.consequence}</p>
+	return html`<p class="e84-gap__why">${gap.consequence}</p>
 		${
 			decision
-				? html`<p class="gap-d">
-						${statusMark({ state: decision.kind })} ${decision.value}
+				? html`<p class="e84-gap__decision">
+						${statusMark({ state: decision.kind })} <span class="e84-lower">${decision.value}</span>
 						<span class="e84-muted">· ${decision.actor}</span>
 					</p>`
 				: ''
 		}
 		${
 			pending
-				? html`<p class="gap-d">
+				? html`<p class="e84-gap__decision">
 						${statusMark({ state: 'pending', label: 'decision pending' })} ${words(pending.kind)}:
-						${pending.value}
+						<span class="e84-lower">${pending.value}</span>
 						<span class="e84-muted">· ${pending.actor} · applies in the next revision</span>
 					</p>`
 				: ''
 		}
 		${
 			answerable
-				? html`<p>
-						${formButton({ label: `Answer ${gap.id}`, href: `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`, inline: true })}
-					</p>`
+				? html`<div class="e84-actions">
+						${button({ label: `Answer ${gap.id}`, href: `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`, emphasis: 'unblocks' })}
+					</div>`
 				: ''
 		}`
+}
+
+function gapRow(detail: Detail, gap: Gap) {
 	if (gap.status === 'open')
-		return html`<li class="gap" id="${gap.id}" data-key="gap:${gap.id}">
-			<div class="gap-h">${head}</div>
-			<p class="gap-q">${gap.question}</p>
-			${content}
+		return html`<li class="e84-gap" id="${gap.id}" data-key="gap:${gap.id}">
+			<div class="e84-gap__head">${gapHead(gap, true)}</div>
+			<p class="e84-gap__q">${gap.question}</p>
+			${gapContent(detail, gap)}
 		</li>`
-	return html`<li class="gap closed" id="${gap.id}" data-key="gap:${gap.id}">
+	return html`<li class="e84-gap e84-gap--closed" id="${gap.id}" data-key="gap:${gap.id}">
 		<details data-open-key="gap:${gap.id}">
-			<summary>
-				<span class="gap-h">${head}</span>
-				<span class="gap-q">${gap.question}</span>
-			</summary>
-			<div class="gap-b">${content}</div>
+			<summary class="e84-gap__head">${gapHead(gap, false)}</summary>
+			<div class="e84-gap__body">
+				<p class="e84-gap__q">${gap.question}</p>
+				${gapContent(detail, gap)}
+			</div>
 		</details>
 	</li>`
 }
 
 function gapsList(detail: Detail) {
 	const gaps = detail.plan.gaps
-	if (!gaps.length) return html`<p class="e84-empty e84-empty--line">No gap. The plan has no open question.</p>`
 	const open = gaps.filter((gap) => gap.status === 'open')
 	const closed = gaps.filter((gap) => gap.status !== 'open')
-	return html`<ul class="gaps">
+	return html`<ul class="e84-gaps">
 		${[...open, ...closed].map((gap) => gapRow(detail, gap))}
 	</ul>`
+}
+
+function awaitsAcceptance(run: Detail['runs'][number]) {
+	return run.state !== 'started' && run.acceptance === 'pending'
 }
 
 function runsTable(detail: Detail) {
@@ -201,18 +207,21 @@ function runsTable(detail: Detail) {
 		rows: [...detail.runs].reverse().map((run) =>
 			tableRow({
 				cells: [
-					html`<a href="/runs/${run.runId}">${run.runId}</a>`,
-					html`<a href="/plans/${detail.planId}@${run.revision}">@${run.revision}</a>`,
-					{ content: run.build, attrs: { class: 'is-mono' } },
-					{ content: run.instanceId, attrs: { class: 'is-mono' } },
-					statusCounts({ counts: run.counts }),
+					{ content: html`<a href="/runs/${run.runId}">${run.runId}</a>`, attrs: { class: 'e84-nowrap' } },
+					{
+						content: html`<a href="/plans/${detail.planId}@${run.revision}">@${run.revision}</a>`,
+						attrs: { class: 'e84-nowrap' },
+					},
+					{ content: run.build, attrs: { class: 'e84-nowrap' } },
+					{ content: run.instanceId, attrs: { class: 'e84-nowrap' } },
+					{ content: statusCounts({ counts: run.counts }), attrs: { class: 'e84-nowrap' } },
 					run.completion
 						? statusMark({ state: run.completion })
 						: html`<span class="e84-muted">running</span>`,
-					runStatus(run),
-					{ content: time(run.startedAt), attrs: { class: 'is-muted' } },
+					{ content: runStatus(run), attrs: { class: 'e84-nowrap' } },
+					{ content: time(run.startedAt), attrs: { class: 'e84-nowrap e84-muted' } },
 				],
-				attrs: { 'data-key': `run:${run.runId}` },
+				attrs: { 'data-key': `run:${run.runId}`, class: awaitsAcceptance(run) ? 'e84-tr--hot' : undefined },
 			})
 		),
 		scroll: true,
@@ -226,14 +235,17 @@ function requirementsTable(plan: Plan) {
 			const coverage = plan.coverage.find((row) => row.requirementId === requirement.id)
 			return tableRow({
 				cells: [
-					{ content: requirement.id, attrs: { class: 'is-mono' } },
+					{ content: requirement.id, attrs: { class: 'e84-nowrap' } },
 					html`${requirement.text}
-						<div class="e84-muted e84-note">Source <code>${requirement.source}</code></div>
+						<div class="e84-muted">Source <code>${requirement.source}</code></div>
 						${hasMetadata(requirement.metadata) ? html`<div class="e84-note">${metadataList(requirement.metadata)}</div>` : ''}`,
-					html`${ids(coverage?.testIds ?? [], (id) => html`<a href="#${id}">${id}</a>`)}`,
-					coverage ? statusMark({ state: coverage.status }) : '',
+					{
+						content: ids(coverage?.testIds ?? [], (id) => html`<a href="#${id}">${id}</a>`),
+						attrs: { class: 'e84-nowrap' },
+					},
+					{ content: coverage ? statusMark({ state: coverage.status }) : '', attrs: { class: 'e84-nowrap' } },
 				],
-				attrs: { id: requirement.id },
+				attrs: { id: requirement.id, class: coverage?.status === 'blocked' ? 'e84-tr--hot' : undefined },
 			})
 		}),
 		scroll: true,
@@ -252,16 +264,13 @@ function decisionsList(plan: Plan) {
 							attrs: { title: decision.id },
 							cells: [
 								html`<a href="#${decision.gapId}">${decision.gapId}</a>`,
-								statusMark({ state: decision.kind }),
-								{
-									content: html`${decision.value}
-										<div class="e84-muted e84-note">
-											Rationale:
-											${decision.rationale}${decision.source ? html` · Source <code>${decision.source}</code>` : ''}
-										</div>`,
-									attrs: { class: 'is-title' },
-								},
-								{ content: decision.actor, attrs: { class: 'is-muted' } },
+								{ content: statusMark({ state: decision.kind }), attrs: { class: 'e84-nowrap' } },
+								html`<span class="e84-lower">${decision.value}</span>
+									<div class="e84-note">
+										Rationale:
+										${decision.rationale}${decision.source ? html` · Source <code>${decision.source}</code>` : ''}
+									</div>`,
+								{ content: decision.actor, attrs: { class: 'e84-muted' } },
 							],
 						})
 					),
@@ -272,7 +281,7 @@ function decisionsList(plan: Plan) {
 	${
 		plan.assumptions.length
 			? html`<h3 class="e84-section e84-section--sub">Assumptions</h3>
-					<ul>
+					<ul class="e84-plan-assumptions">
 						${plan.assumptions.map((item) => html`<li>${item.text}</li>`)}
 					</ul>`
 			: ''
@@ -291,23 +300,25 @@ function plainValue(value: string) {
 function changeLine(line: string) {
 	const added = /^(\S+) (added|removed): (.*)$/.exec(line)
 	if (added)
-		return html`<li class="${added[2] === 'added' ? 'is-add' : 'is-del'}">
-			<span class="sc-diff-op" aria-label="${added[2]}">${added[2] === 'added' ? '+' : '−'}</span>
-			<span class="sc-diff-id">${added[1]}</span>
-			<span>${plainValue(added[3])}</span>
+		return html`<li class="e84-diff__line e84-diff__line--${added[2] === 'added' ? 'add' : 'del'}">
+			<span class="e84-diff__sign"><span class="e84-sr">${added[2]}</span></span>
+			<span class="e84-diff__id">${added[1]}</span>
+			<span class="${added[2] === 'added' ? 'e84-diff__now' : 'e84-diff__was'}">${plainValue(added[3])}</span>
 		</li>`
 	const changed = /^(\S+) (\S+): (.*) → (.*)$/.exec(line)
 	if (!changed)
-		return html`<li>
-			<span class="sc-diff-op" aria-hidden="true">·</span><span class="sc-diff-id"></span><span>${line}</span>
+		return html`<li class="e84-diff__line">
+			<span class="e84-diff__sign"></span><span class="e84-diff__id"></span
+			><span class="e84-diff__now">${line}</span>
 		</li>`
-	return html`<li class="is-mod">
-		<span class="sc-diff-op" aria-label="changed">~</span>
-		<span class="sc-diff-id">${changed[1]}</span>
+	return html`<li class="e84-diff__line e84-diff__line--chg">
+		<span class="e84-diff__sign"><span class="e84-sr">changed</span></span>
+		<span class="e84-diff__id">${changed[1]}</span>
 		<span
-			>${changed[2]}: <span class="was">${plainValue(changed[3])}</span
-			><span aria-hidden="true" class="arrow">${glyph('→')}</span
-			><span class="e84-sr">changed to</span>${plainValue(changed[4])}</span
+			><span class="e84-diff__field">${changed[2]}:</span>
+			<span class="e84-diff__was">${plainValue(changed[3])}</span>
+			<span class="e84-diff__arrow">${glyph('→')}</span><span class="e84-sr">changed to</span>
+			<span class="e84-diff__now">${plainValue(changed[4])}</span></span
 		>
 	</li>`
 }
@@ -319,24 +330,26 @@ export function planHistoryList(store: Store, detail: Detail, all: boolean) {
 	const shown = all ? revisions : revisions.slice(0, historyShown)
 	const hidden = revisions.length - shown.length
 	const subject = `${detail.planId}@${detail.revision}`
-	return html`<div class="history-wrap" data-history>
-		<ol class="history${hidden ? ' clipped' : ''}">
+	return html`<div class="e84-plan-history" data-history>
+		<ol class="e84-versions">
 			${shown.map(
 				(item, index) =>
-					html`<li class="sc-ver${item.revision === detail.revision ? ' is-cur' : ''}">
+					html`<li class="e84-version${item.revision === detail.revision ? ' e84-version--current' : ''}">
 						<details ${index === 0 ? html`open` : ''} data-open-key="revision:${item.revision}">
-							<summary class="sc-ver-h">
-								<span class="sc-ver-id">${detail.planId}@${item.revision}</span>
+							<summary class="e84-version__head">
+								<span class="e84-version__id">${detail.planId}@${item.revision}</span>
 								${item.revision === detail.revision ? statusMark({ state: detail.approval.state }) : ''}
-								<span class="sc-ver-m"
-									>by ${item.actor} · ${time(item.at)} ·
-									<code title="${item.sha256}">${short(item.sha256)}</code> ·
-									${item.changes.length ? plural(item.changes.length, 'change') : 'first revision'}</span
+								<span class="e84-muted">by ${item.actor} · ${time(item.at)}</span>
+								<span class="e84-version__sha" title="${item.sha256}"
+									>sha256 ${short(item.sha256)}</span
+								>
+								<span class="e84-muted"
+									>${item.changes.length ? plural(item.changes.length, 'change') : 'first revision'}</span
 								>
 							</summary>
 							${
 								item.changes.length
-									? html`<ul class="sc-diff">
+									? html`<ul class="e84-diff" aria-label="Changed rules">
 											${item.changes.map(changeLine)}
 										</ul>`
 									: ''
@@ -344,7 +357,7 @@ export function planHistoryList(store: Store, detail: Detail, all: boolean) {
 							${
 								item.revision === detail.revision
 									? ''
-									: html`<p class="sc-ver-open">
+									: html`<p class="e84-version__open">
 											<a href="/plans/${detail.planId}@${item.revision}"
 												>Open ${detail.planId}@${item.revision}</a
 											>
@@ -357,7 +370,7 @@ export function planHistoryList(store: Store, detail: Detail, all: boolean) {
 		${
 			hidden
 				? html`<a
-						class="history-more"
+						class="e84-version__more"
 						href="/plans/${subject}?history=all#history"
 						data-history-more="/plans/${subject}/history"
 						>${formButton({ label: `Show full history · ${plural(hidden, 'earlier revision')}`, element: 'span', inline: true })}</a
@@ -384,7 +397,7 @@ export function approvalPanel(
 	if (latest && latest.sha256 === detail.sha256 && !state)
 		return recordPanel(
 			'Approval',
-			html`<p class="subj">${statusMark({ state: latest.verdict })} ${subject}</p>
+			html`<p class="e84-plan-subj">${statusMark({ state: latest.verdict })} ${subject}</p>
 				<p class="e84-field__help">
 					By ${latest.actor} · ${time(latest.at)} · sha256 <code>${short(latest.sha256)}</code>
 				</p>
@@ -438,8 +451,8 @@ function newerBanner(detail: Detail) {
 	})
 }
 
-function side(content: Html) {
-	return html`<aside class="side" aria-label="Decision">${content}</aside>`
+function decide(content: Html, waitsOnYou: boolean) {
+	return html`<div class="e84-plan-decide${waitsOnYou ? ' e84-plan-decide--hot' : ''}">${content}</div>`
 }
 
 type PlanContext = {
@@ -493,17 +506,18 @@ function nextLine(planId: string, gaps: Gap[], review: Review, found: PlanContex
 	const waiting = review.items.filter((item) => item.needs)
 	const why = found.status.why[0]
 	const action = waiting.length
-		? formButton({
+		? button({
 				label: `Decide ${plural(waiting.length, 'item')} in Needs you`,
 				href: `/plans/${planId}?view=needs&focus=list`,
-				emphasis: 'primary',
-				inline: true,
+				emphasis: 'unblocks',
 			})
 		: found.status.next[0]
 			? html`<code>${found.status.next[0]}</code>`
 			: ''
-	return html`<div class="next-line" data-region="next">
-		${loopState(found.status)} ${why ? html`<span>${why}</span>` : ''} ${action}
+	return html`<div data-region="next">
+		<div class="e84-statline e84-plan-next">
+			${loopState(found.status)} ${why ? html`<span class="e84-lower">${why}</span>` : ''} ${action}
+		</div>
 	</div>`
 }
 
@@ -535,8 +549,7 @@ function section(
 		aria-labelledby="${id}-h"
 		${region ? html`data-region="${region}"` : ''}
 	>
-		<h2 class="e84-section" id="${id}-h">${title}${count === null ? '' : html`<b>${count}</b>`}${link}</h2>
-		${body}
+		${sectionHeading({ title, count: count ?? undefined, id: `${id}-h`, link })} ${body}
 	</section>`
 }
 
@@ -547,14 +560,14 @@ function rulesTable(review: Review) {
 			No rule is tested yet. Rules come from the first exploration.
 		</p>`
 	return dataTable({
-		columns: ['Rule', 'Name', { label: 'Tests', attrs: { class: 'is-num' } }, ...board.builds],
+		columns: ['Rule', 'Name', { label: 'Tests', attrs: { class: 'e84-num' } }, ...board.builds],
 		rows: board.rows.map((row) =>
 			tableRow({
-				attrs: { class: row.id === outside ? 'is-dim' : undefined },
+				attrs: { class: row.id === outside ? 'e84-tr--dim' : undefined },
 				cells: [
-					{ content: row.id === outside ? 'Out' : row.id, attrs: { class: 'is-mono' } },
+					{ content: row.id === outside ? 'Out' : row.id, attrs: { class: 'e84-nowrap' } },
 					row.text,
-					{ content: row.storedTests || '—', attrs: { class: 'is-num' } },
+					{ content: row.storedTests || '—', attrs: { class: 'e84-num' } },
 					...row.cells.map((cell) => boardCell(cell)),
 				],
 			})
@@ -570,15 +583,19 @@ function testsTable(detail: Detail) {
 		columns: ['Test', 'Name', 'Requirements', 'Readiness', 'Checks'],
 		rows: plan.tests.map((test) =>
 			tableRow({
-				attrs: { class: test.readiness === 'blocked' ? 'is-block' : undefined },
+				attrs: { class: test.readiness === 'blocked' ? 'e84-tr--hot' : undefined },
 				cells: [
-					{ content: html`<a href="#${test.id}">${test.id}</a>`, attrs: { class: 'is-mono' } },
-					{ content: test.title, attrs: { class: 'is-title' } },
-					{ content: test.requirementIds.join(', ') || '—', attrs: { class: 'is-mono is-muted' } },
-					test.gapIds.length && test.readiness === 'blocked'
-						? statusMark({ state: 'blocking', label: `waits on ${test.gapIds.join(', ')}` })
-						: statusMark({ state: test.readiness }),
-					{ content: plural(test.assertions.length, 'check'), attrs: { class: 'is-muted' } },
+					{ content: html`<a href="#${test.id}">${test.id}</a>`, attrs: { class: 'e84-nowrap' } },
+					test.title,
+					{ content: test.requirementIds.join(', ') || '—', attrs: { class: 'e84-muted' } },
+					{
+						content:
+							test.gapIds.length && test.readiness === 'blocked'
+								? statusMark({ state: 'blocking', label: `waits on ${test.gapIds.join(', ')}` })
+								: statusMark({ state: test.readiness }),
+						attrs: { class: 'e84-nowrap' },
+					},
+					{ content: plural(test.assertions.length, 'check'), attrs: { class: 'e84-nowrap e84-muted' } },
 				],
 			})
 		),
@@ -586,31 +603,39 @@ function testsTable(detail: Detail) {
 	})
 }
 
-function questionsSection(planId: string, detail: Detail, found: PlanContext, place: 'work' | 'record') {
-	const open =
-		found.questions.filter((question) => question.answer === null).length +
-		detail.plan.gaps.filter((gap) => gap.status === 'open').length
-	const all = found.questions.length + detail.plan.gaps.length
+function questionsSection(planId: string, found: PlanContext, place: 'work' | 'record') {
+	const open = found.questions.filter((question) => question.answer === null).length
 	if ((place === 'work') !== open > 0) return ''
-	const body = html`${
-		detail.plan.gaps.length
-			? html`<h3 class="e84-section e84-section--sub" id="gaps">
-						Gaps of the plan <span class="e84-muted">${detail.plan.gaps.length}</span>
-					</h3>
-					<div data-region="gaps">${gapsList(detail)}</div>`
-			: ''
-	}
-	${
-		found.questions.length
-			? html`<h3 class="e84-section e84-section--sub">
-						Questions of the testers <span class="e84-muted">${found.questions.length}</span>
-					</h3>
-					${questionsList(planId, found.questions)}`
-			: ''
-	}`
+	const body = questionsList(planId, found.questions)
 	return place === 'work'
 		? section('questions', 'Questions', open, body, 'questions')
-		: recordSection('questions', 'Questions', all, body, false, 'questions')
+		: recordSection('questions', 'Questions', found.questions.length, body, false, 'questions')
+}
+
+function sideFrame(id: string, title: string, count: number | null, body: Html, region = '') {
+	if (count === 0) return html`<div id="${id}" ${region ? html`data-region="${region}"` : ''} hidden></div>`
+	return frame({
+		title: html`${title}${count === null ? '' : html` <b>${count}</b>`}`,
+		body,
+		attrs: { id, ...(region ? { 'data-region': region } : {}) },
+	})
+}
+
+function planSide(
+	store: Store,
+	context: Context,
+	detail: Detail,
+	found: PlanContext,
+	state: FormState | null,
+	allHistory: boolean
+) {
+	const approving = detail.approval.state === 'pending' || detail.approval.state === 'rejected'
+	return html`<div class="e84-split__side e84-stack e84-plan-side">
+		${decide(approvalPanel(store, context, detail, state), approving)}
+		${sideFrame('gaps', 'Gaps of the plan', detail.plan.gaps.length, gapsList(detail), 'gaps')}
+		${sideFrame('history', 'Version history', planHistory(store, detail.planId).length, planHistoryList(store, detail, allHistory), 'history')}
+		${sideFrame('explorations', 'Explorations', found.explorations.length, explorationsTable(found.explorations), 'explorations')}
+	</div>`
 }
 
 export function planPage(
@@ -631,8 +656,8 @@ export function planPage(
 	const cost = planCost(store, planId)
 	const meta = html`
 		${statusMark({ state: detail.approval.state })}
-		<span>target <code>${plan.target.targetId}@${plan.target.revision}</code></span>
-		<span title="${detail.sha256}">sha256 <code>${short(detail.sha256)}</code></span>
+		<span class="e84-muted">target <code>${plan.target.targetId}@${plan.target.revision}</code></span>
+		<span class="e84-muted" title="${detail.sha256}">sha256 <code>${short(detail.sha256)}</code></span>
 	`
 	const pending = detail.pendingDecisions.length
 		? notice({
@@ -644,8 +669,8 @@ export function planPage(
 		: ''
 	const approving = detail.approval.state === 'pending' || detail.approval.state === 'rejected'
 	const versions = planHistory(store, planId).length
-	const actions = html`${downloadMenu({ label: 'Export', base: `/plans/${subject}/export`, note: 'The HTML export is print-ready. Open it and print to PDF.' })}
-	${latest ? formButton({ label: 'Edit plan', href: `/plans/${subject}/edit`, inline: true }) : ''}`
+	const actions = html`${latest ? formButton({ label: 'Edit plan', href: `/plans/${subject}/edit`, inline: true }) : ''}
+	${downloadMenu({ label: 'Export', base: `/plans/${subject}/export`, note: 'The HTML export is print-ready. Open it and print to PDF.' })}`
 	const editLink = (hash: string) =>
 		latest ? html`<a class="e84-section__link" href="/plans/${subject}/edit#${hash}">Edit</a>` : ''
 	const rules = ruleBoard(review).rows.filter((row) => row.id !== outside).length
@@ -660,7 +685,7 @@ export function planPage(
 				hot: found.waiting.some((item) => item.kind === 'claim'),
 			},
 			{
-				href: '#questions',
+				href: found.questions.length ? '#questions' : '#gaps',
 				label: 'Questions',
 				count:
 					found.questions.filter((question) => question.answer === null).length +
@@ -672,7 +697,63 @@ export function planPage(
 			{ href: '#history', label: 'Versions', count: versions },
 		].filter((link) => link.count > 0),
 	})
-	const approval = approvalPanel(store, context, detail, state)
+	const main = html`<div class="e84-stack e84-plan-main">
+		<p class="e84-lede">${plan.objective}</p>
+		${questionsSection(planId, found, 'work')}
+		${section('runs', 'Runs', detail.runs.length, runsTable(detail), 'plan-runs')}
+		<section class="e84-sec" aria-labelledby="record-h">
+			${sectionHeading({ title: 'Record', id: 'record-h' })}
+			<div class="e84-stack e84-stack--tight">
+				${recordSection('rules', 'Rules and builds', rules, rulesTable(review), approving)}
+				${recordSection(
+					'requirements',
+					'Requirements and coverage',
+					plan.requirements.length,
+					html`<p class="e84-field__help">${planSummaryLine(plan)}</p>
+						${requirementsTable(plan)}`,
+					approving,
+					'',
+					editLink('edit-requirements')
+				)}
+				${recordSection(
+					'tests',
+					'Permanent tests',
+					plan.tests.length,
+					html`${testsTable(detail)}
+					${fold({
+						key: 'section:test-steps',
+						title: 'Steps and checks of each test',
+						headingId: 'test-steps',
+						count: null,
+						open: approving,
+						body: html`<div class="e84-stack">
+							${plan.tests.map((test) => testCard(detail, test, latest ? removeTest(context, detail, test) : ''))}
+						</div>`,
+					})}`,
+					approving,
+					'tests',
+					editLink('edit-tests')
+				)}
+				${recordSection(
+					'claims',
+					'Claims',
+					found.claims.length,
+					html`<p class="e84-field__help">
+							The merged claims of completed explorations.
+							<a href="/plans/${planId}?view=all">Open them in All items</a>.
+						</p>
+						${claimsTable(planId, found.claims)}`,
+					false,
+					'claims'
+				)}
+				${questionsSection(planId, found, 'record')}
+				${recordSection('decisions', 'Decisions', plan.decisions.length, decisionsList(plan), approving)}
+			</div>
+		</section>
+		<p class="e84-note" data-region="plan-cost">
+			Total cost ${cost.costUsd === null ? '—' : costText(cost.costUsd, cost.costPartial)}
+		</p>
+	</div>`
 	const body = html`${heading({
 			title: subject,
 			crumbs: [
@@ -686,83 +767,7 @@ export function planPage(
 		})}
 		${nextLine(planId, plan.gaps, review, found)} ${tabs}
 		<div data-region="banners">${newerBanner(detail)} ${pending} ${explorationBanners(found.explorations)}</div>
-		<div class="e84-stack e84-stack--loose">
-			${approving ? approval : ''}
-			<p class="e84-lede">${plan.objective}</p>
-			${questionsSection(planId, detail, found, 'work')}
-			${section('runs', 'Runs', detail.runs.length, runsTable(detail), 'plan-runs')}
-			<section class="e84-sec" aria-labelledby="record-h">
-				<h2 class="e84-section" id="record-h">Record</h2>
-				<div class="e84-stack e84-stack--tight">
-					${approving ? '' : fold({ key: 'section:approval', title: 'Approval', body: approval })}
-					${recordSection('rules', 'Rules and builds', rules, rulesTable(review), approving)}
-					${recordSection(
-						'tests',
-						'Permanent tests',
-						plan.tests.length,
-						html`${testsTable(detail)}
-						${fold({
-							key: 'section:test-steps',
-							title: 'Steps and checks of each test',
-							headingId: 'test-steps',
-							count: null,
-							open: approving,
-							body: html`<div class="e84-stack">
-								${plan.tests.map((test) =>
-									testCard(detail, test, latest ? removeTest(context, detail, test) : '')
-								)}
-							</div>`,
-						})}`,
-						approving,
-						'tests',
-						editLink('edit-tests')
-					)}
-					${recordSection(
-						'requirements',
-						'Requirements and coverage',
-						plan.requirements.length,
-						html`<p class="e84-field__help">${planSummaryLine(plan)}</p>
-							${requirementsTable(plan)}`,
-						approving,
-						'',
-						editLink('edit-requirements')
-					)}
-					${recordSection(
-						'claims',
-						'Claims',
-						found.claims.length,
-						html`<p class="e84-field__help">
-								The merged claims of completed explorations.
-								<a href="/plans/${planId}?view=all">Open them in All items</a>.
-							</p>
-							${claimsTable(planId, found.claims)}`,
-						false,
-						'claims'
-					)}
-					${questionsSection(planId, detail, found, 'record')}
-					${recordSection('decisions', 'Decisions', plan.decisions.length, decisionsList(plan), approving)}
-					${recordSection(
-						'explorations',
-						'Explorations',
-						found.explorations.length,
-						explorationsTable(found.explorations),
-						found.explorations.some((item) => item.running),
-						'explorations'
-					)}
-					${recordSection(
-						'history',
-						'Versions',
-						versions,
-						planHistoryList(store, detail, allHistory),
-						allHistory,
-						'history'
-					)}
-				</div>
-			</section>
-			<p class="e84-note" data-region="plan-cost">
-				Total cost ${cost.costUsd === null ? '—' : costText(cost.costUsd, cost.costPartial)}
-			</p>
-		</div>`
+		<div class="e84-split e84-plan">${main} ${planSide(store, context, detail, found, state, allHistory)}</div>`
 	return {
 		title: subject,
 		section: 'home',
@@ -778,6 +783,7 @@ export function planPage(
 			[planId, `/plans/${planId}`],
 			[subject, null],
 		],
+		frame: `${planId}\\Plan @${revision}`,
 		back: `/plans/${planId}?nav=plan`,
 		nav: navigator(review, 'plan', null, {
 			href: `/plans/${subject}?chat=list${allHistory ? '&history=all' : ''}`,
@@ -801,7 +807,7 @@ export function requestPage(store: Store, planId: string, harness: Context['harn
 	const { request, target } = planRequest(store, planId)
 	const found = planContext(store, planId, harness)
 	const targetRef = `${target.profile.targetId}@${target.revision}`
-	const targetLink = html`<a class="" href="/settings/targets/${target.profile.targetId}?revision=${target.revision}"
+	const targetLink = html`<a href="/settings/targets/${target.profile.targetId}?revision=${target.revision}"
 		>${targetRef}</a
 	>`
 	const instances = [...new Set(found.explorations.map((item) => item.instanceId))]
@@ -839,9 +845,13 @@ export function requestPage(store: Store, planId: string, harness: Context['harn
 	})
 	const review = reviewOf(store, planId)
 	const body = html`${heading({ title: planId, sub: request.objective, meta })} ${planBanner([], review)}
-		<section class="next-line" aria-labelledby="request-next" data-region="request-next">
-			<h2 class="e84-card__title" id="request-next">Next</h2>
-			${found.status.why.map((line) => html`<p>${line}</p>`)}
+		<section
+			class="e84-frame e84-frame--single e84-frame--titled"
+			aria-labelledby="request-next"
+			data-region="request-next"
+		>
+			<h2 class="e84-frame__title" id="request-next">Next</h2>
+			${found.status.why.map((line) => html`<p class="e84-lower">${line}</p>`)}
 			${found.status.next.map((line) => html`<code>${line}</code>`)}
 		</section>
 		${jumpLinks({
@@ -882,6 +892,7 @@ export function requestPage(store: Store, planId: string, harness: Context['harn
 			[planId, `/plans/${planId}`],
 			['Request', null],
 		],
+		frame: `${planId}\\Plan request`,
 		back: `/plans/${planId}?nav=plan`,
 		nav: navigator(review, 'plan'),
 	}
@@ -915,7 +926,8 @@ export function gapPage(
 			})
 		: ''
 	let panel: Html
-	if (state || (latest && gap.status === 'open' && !pending))
+	const waits = Boolean(state || (latest && gap.status === 'open' && !pending))
+	if (waits)
 		panel = gapPanel(
 			context,
 			{
@@ -931,7 +943,7 @@ export function gapPage(
 	else if (pending)
 		panel = recordPanel(
 			'Answer recorded',
-			html`<p class="subj">${statusMark({ state: pending.kind })} ${gap.id}</p>
+			html`<p class="e84-plan-subj">${statusMark({ state: pending.kind })} ${gap.id}</p>
 				<blockquote>${pending.value}</blockquote>
 				<p class="e84-field__help">
 					By ${pending.actor}. The agent applies it in the next revision of ${planId}.
@@ -940,7 +952,7 @@ export function gapPage(
 	else if (decision)
 		panel = recordPanel(
 			'Decision',
-			html`<p class="subj">${statusMark({ state: decision.kind })} ${gap.id}</p>
+			html`<p class="e84-plan-subj">${statusMark({ state: decision.kind })} ${gap.id}</p>
 				<blockquote>${decision.value}</blockquote>
 				<p class="e84-field__help">By ${decision.actor}. Rationale: ${decision.rationale}</p>`
 		)
@@ -958,41 +970,42 @@ export function gapPage(
 		<div data-region="banners">${newerBanner(detail)} ${runBanner}</div>
 		<div class="e84-split">
 			<div class="e84-stack">
-				<section aria-labelledby="consequence">
-					<h2 id="consequence">Consequence</h2>
+				<section class="e84-sec" aria-labelledby="consequence">
+					${sectionHeading({ title: 'Consequence', id: 'consequence' })}
 					<p class="e84-lede">${gap.consequence}</p>
 				</section>
 				${
 					requirements.length
-						? html`<section aria-labelledby="gap-requirements">
-								<h2 id="gap-requirements">Requirements</h2>
-								<ul class="records">
-									${requirements.map(
-										(requirement) =>
-											html`<li>
-												<div class="record-h">
-													<span>${requirement.id}</span>
-												</div>
-												<p>${requirement.text}</p>
-												<p class="e84-muted e84-note">
-													Source <code>${requirement.source}</code>
-												</p>
-											</li>`
-									)}
-								</ul>
+						? html`<section class="e84-sec" aria-labelledby="gap-requirements">
+								${sectionHeading({ title: 'Requirements', id: 'gap-requirements' })}
+								${dataTable({
+									columns: ['ID', 'Requirement'],
+									rows: requirements.map((requirement) =>
+										tableRow({
+											cells: [
+												{ content: requirement.id, attrs: { class: 'e84-nowrap' } },
+												html`${requirement.text}
+													<div class="e84-muted">
+														Source <code>${requirement.source}</code>
+													</div>`,
+											],
+										})
+									),
+									scroll: true,
+								})}
 							</section>`
 						: ''
 				}
-				<section aria-labelledby="gap-tests">
-					<h2 id="gap-tests">Affected tests <span class="e84-muted">${tests.length}</span></h2>
+				<section class="e84-sec" aria-labelledby="gap-tests">
+					${sectionHeading({ title: 'Affected tests', count: tests.length, id: 'gap-tests' })}
 					${
 						tests.length
-							? html`<div class="stack">${tests.map((test) => testCard(detail, test))}</div>`
+							? html`<div class="e84-stack">${tests.map((test) => testCard(detail, test))}</div>`
 							: html`<p class="e84-empty e84-empty--line">No test names this gap.</p>`
 					}
 				</section>
 			</div>
-			${side(panel)}
+			<aside class="e84-split__side" aria-label="Decision">${decide(panel, waits)}</aside>
 		</div>`
 	return {
 		title: `${planId} ${gap.id}`,
@@ -1003,6 +1016,7 @@ export function gapPage(
 			[subject, `/plans/${subject}`],
 			[gap.id, null],
 		],
+		frame: `${planId}\\${gap.id}`,
 		back: `/plans/${subject}`,
 		nav: navigator(reviewOf(store, planId), 'plan'),
 		subjects: [`plan:${planId}`, 'inbox', ...(fromRun ? [`run:${fromRun.runId}`] : [])],

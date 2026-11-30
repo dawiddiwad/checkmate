@@ -282,7 +282,7 @@ function rulesList(context: Context, review: Review) {
 	const rows = review.map.rows.filter((row) => row.rule.id !== outside)
 	if (!rows.length) return emptyLine({ text: 'This plan has no rules yet.' })
 	const editable = ruleEditable(review)
-	return html`<div class="e84-list wide-title" role="list" aria-label="Rules of the plan" data-list>
+	return html`<div class="e84-list e84-list--rules" role="list" aria-label="Rules of the plan" data-list>
 		${groupHeader({ label: 'Rules', count: rows.length })}
 		${rows.map((row, index) =>
 			listRow({

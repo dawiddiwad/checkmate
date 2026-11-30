@@ -33,9 +33,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/punycode.js/punycode.js
+// ../../../node_modules/punycode.js/punycode.js
 var require_punycode = __commonJS({
-  "node_modules/punycode.js/punycode.js"(exports, module) {
+  "../../../node_modules/punycode.js/punycode.js"(exports, module) {
     "use strict";
     var maxInt = 2147483647;
     var base2 = 36;
@@ -29518,8 +29518,8 @@ function evidenceItem(file) {
 			</a>
 			${caption(file)}
 		</figure>`;
-  const frame = htmlPreview(file);
-  if (frame) return html2`<figure class="sc-evidence-item">${frame}${caption(file)}</figure>`;
+  const frame2 = htmlPreview(file);
+  if (frame2) return html2`<figure class="sc-evidence-item">${frame2}${caption(file)}</figure>`;
   if (file.text && (!file.href || shownAsText(file.mediaType, file.size)))
     return html2`<figure class="sc-evidence-item is-text">
 			<pre tabindex="0" data-view-source>${file.text()}</pre>
@@ -32752,7 +32752,7 @@ function drawerHead({ label, tags: tags3, title: title3, titleText, facts: facts
 	</section>`;
 }
 
-// node_modules/mdurl/index.mjs
+// ../../../node_modules/mdurl/index.mjs
 var mdurl_exports = {};
 __export(mdurl_exports, {
   decode: () => decode_default,
@@ -32761,7 +32761,7 @@ __export(mdurl_exports, {
   parse: () => parse_default
 });
 
-// node_modules/mdurl/lib/decode.mjs
+// ../../../node_modules/mdurl/lib/decode.mjs
 var decodeCache = {};
 function getDecodeCache(exclude) {
   let cache = decodeCache[exclude];
@@ -32844,7 +32844,7 @@ decode.defaultChars = ";/?:@&=+$,#";
 decode.componentChars = "";
 var decode_default = decode;
 
-// node_modules/mdurl/lib/encode.mjs
+// ../../../node_modules/mdurl/lib/encode.mjs
 var encodeCache = {};
 function getEncodeCache(exclude) {
   let cache = encodeCache[exclude];
@@ -32908,7 +32908,7 @@ encode.defaultChars = ";/?:@&=+$,-_.!~*'()#";
 encode.componentChars = "-_.!~*'()";
 var encode_default = encode;
 
-// node_modules/mdurl/lib/format.mjs
+// ../../../node_modules/mdurl/lib/format.mjs
 function format(url) {
   let result = "";
   result += url.protocol || "";
@@ -32926,7 +32926,7 @@ function format(url) {
   return result;
 }
 
-// node_modules/mdurl/lib/parse.mjs
+// ../../../node_modules/mdurl/lib/parse.mjs
 function Url() {
   this.protocol = null;
   this.slashes = null;
@@ -33108,7 +33108,7 @@ Url.prototype.parseHost = function(host) {
 };
 var parse_default = urlParse;
 
-// node_modules/uc.micro/build/index.mjs
+// ../../../node_modules/uc.micro/build/index.mjs
 var build_exports = {};
 __export(build_exports, {
   Any: () => Any,
@@ -33125,7 +33125,7 @@ var P = /[!-#%-\*,-\/:;\?@\[-\]_\{\}\xA1\xA7\xAB\xB6\xB7\xBB\xBF\u037E\u0387\u05
 var S = /[\$\+<->\^`\|~\xA2-\xA6\xA8\xA9\xAC\xAE-\xB1\xB4\xB8\xD7\xF7\u02C2-\u02C5\u02D2-\u02DF\u02E5-\u02EB\u02ED\u02EF-\u02FF\u0375\u0384\u0385\u03F6\u0482\u058D-\u058F\u0606-\u0608\u060B\u060E\u060F\u06DE\u06E9\u06FD\u06FE\u07F6\u07FE\u07FF\u0888\u09F2\u09F3\u09FA\u09FB\u0AF1\u0B70\u0BF3-\u0BFA\u0C7F\u0D4F\u0D79\u0E3F\u0F01-\u0F03\u0F13\u0F15-\u0F17\u0F1A-\u0F1F\u0F34\u0F36\u0F38\u0FBE-\u0FC5\u0FC7-\u0FCC\u0FCE\u0FCF\u0FD5-\u0FD8\u109E\u109F\u1390-\u1399\u166D\u17DB\u1940\u19DE-\u19FF\u1B61-\u1B6A\u1B74-\u1B7C\u1FBD\u1FBF-\u1FC1\u1FCD-\u1FCF\u1FDD-\u1FDF\u1FED-\u1FEF\u1FFD\u1FFE\u2044\u2052\u207A-\u207C\u208A-\u208C\u20A0-\u20C1\u2100\u2101\u2103-\u2106\u2108\u2109\u2114\u2116-\u2118\u211E-\u2123\u2125\u2127\u2129\u212E\u213A\u213B\u2140-\u2144\u214A-\u214D\u214F\u218A\u218B\u2190-\u2307\u230C-\u2328\u232B-\u2429\u2440-\u244A\u249C-\u24E9\u2500-\u2767\u2794-\u27C4\u27C7-\u27E5\u27F0-\u2982\u2999-\u29D7\u29DC-\u29FB\u29FE-\u2B73\u2B76-\u2BFF\u2CE5-\u2CEA\u2E50\u2E51\u2E80-\u2E99\u2E9B-\u2EF3\u2F00-\u2FD5\u2FF0-\u2FFF\u3004\u3012\u3013\u3020\u3036\u3037\u303E\u303F\u309B\u309C\u3190\u3191\u3196-\u319F\u31C0-\u31E5\u31EF\u3200-\u321E\u322A-\u3247\u3250\u3260-\u327F\u328A-\u32B0\u32C0-\u33FF\u4DC0-\u4DFF\uA490-\uA4C6\uA700-\uA716\uA720\uA721\uA789\uA78A\uA828-\uA82B\uA836-\uA839\uAA77-\uAA79\uAB5B\uAB6A\uAB6B\uFB29\uFBB2-\uFBD2\uFD40-\uFD4F\uFD90\uFD91\uFDC8-\uFDCF\uFDFC-\uFDFF\uFE62\uFE64-\uFE66\uFE69\uFF04\uFF0B\uFF1C-\uFF1E\uFF3E\uFF40\uFF5C\uFF5E\uFFE0-\uFFE6\uFFE8-\uFFEE\uFFFC\uFFFD]|\uD800[\uDD37-\uDD3F\uDD79-\uDD89\uDD8C-\uDD8E\uDD90-\uDD9C\uDDA0\uDDD0-\uDDFC]|\uD802[\uDC77\uDC78\uDEC8]|\uD803[\uDD8E\uDD8F\uDED1-\uDED8]|\uD805\uDF3F|\uD807[\uDFD5-\uDFF1]|\uD81A[\uDF3C-\uDF3F\uDF45]|\uD82F\uDC9C|\uD833[\uDC00-\uDCEF\uDCFA-\uDCFC\uDD00-\uDEB3\uDEBA-\uDED0\uDEE0-\uDEF0\uDF50-\uDFC3]|\uD834[\uDC00-\uDCF5\uDD00-\uDD26\uDD29-\uDD64\uDD6A-\uDD6C\uDD83\uDD84\uDD8C-\uDDA9\uDDAE-\uDDEA\uDE00-\uDE41\uDE45\uDF00-\uDF56]|\uD835[\uDEC1\uDEDB\uDEFB\uDF15\uDF35\uDF4F\uDF6F\uDF89\uDFA9\uDFC3]|\uD836[\uDC00-\uDDFF\uDE37-\uDE3A\uDE6D-\uDE74\uDE76-\uDE83\uDE85\uDE86]|\uD838[\uDD4F\uDEFF]|\uD83B[\uDCAC\uDCB0\uDD2E\uDEF0\uDEF1]|\uD83C[\uDC00-\uDC2B\uDC30-\uDC93\uDCA0-\uDCAE\uDCB1-\uDCBF\uDCC1-\uDCCF\uDCD1-\uDCF5\uDD0D-\uDDAD\uDDE6-\uDE02\uDE10-\uDE3B\uDE40-\uDE48\uDE50\uDE51\uDE60-\uDE65\uDF00-\uDFFF]|\uD83D[\uDC00-\uDED8\uDEDC-\uDEEC\uDEF0-\uDEFC\uDF00-\uDFD9\uDFE0-\uDFEB\uDFF0]|\uD83E[\uDC00-\uDC0B\uDC10-\uDC47\uDC50-\uDC59\uDC60-\uDC87\uDC90-\uDCAD\uDCB0-\uDCBB\uDCC0\uDCC1\uDCD0-\uDCD8\uDD00-\uDE57\uDE60-\uDE6D\uDE70-\uDE7C\uDE80-\uDE8A\uDE8E-\uDEC6\uDEC8\uDECD-\uDEDC\uDEDF-\uDEEA\uDEEF-\uDEF8\uDF00-\uDF92\uDF94-\uDFEF\uDFFA]/;
 var Z = /[ \xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/;
 
-// node_modules/entities/dist/decode-codepoint.js
+// ../../../node_modules/entities/dist/decode-codepoint.js
 var c1 = [
   8364,
   0,
@@ -33176,7 +33176,7 @@ function codePointToString(codePoint) {
   return codePoint - 1 >>> 0 < 127 || codePoint - 160 >>> 0 < 55136 ? String.fromCharCode(codePoint) : String.fromCodePoint(replaceCodePoint(codePoint));
 }
 
-// node_modules/entities/dist/internal/decode-shared.js
+// ../../../node_modules/entities/dist/internal/decode-shared.js
 var BASE91_INVERSE = /* @__PURE__ */ (() => {
   const table2 = new Uint8Array(127);
   let code2 = 0;
@@ -33281,10 +33281,10 @@ function decodeTrieDict(input, resultLength, atomCount, dict1AtomCount, ngramCou
   return out;
 }
 
-// node_modules/entities/dist/generated/decode-data-html.js
+// ../../../node_modules/entities/dist/generated/decode-data-html.js
 var htmlDecodeTree = /* @__PURE__ */ decodeTrieDict("!}.&u%}'&}*'~!6*)%&,~!J~!J~%L~y<~!R,~~%Lu~~#GD~~#|)1#%}^%}2%+#.##%##%}&%##%'#%##&%#%#'%#&#%#&#'#%%#&#%##%#)%''%&%#%#'%#%%#%%}%%%#%#&(23#%%#&-%0%('1#(##%#'##+%'*.:1}#%#6-+(%'%%#%%%}#L'2351&('%}&/N'(0(/*-%(%%}#'+&T%7.2}#&%&#%#36/5##%&%%#&#%%#))2%%##%&&'0~!#*+&'%1~!%).'3q?&%'1~!.##%6(~!+%%%(Gw'rT~!E#<nA%#jZ~!H%(~!42##~!*31&~!G%U~#)5~#`3~!J~!Z~%]~%Y~%C~!q~!u~#kz~%#~!6'~!D~!U~!?~#T~!c%~!G#'~%7|~!G~!J~!G&~#pb~(Df}#%}*&}#%##%##%##&#-}&'#'&%#.++}%mI,#,@&(}*%}*'%&##&#%##%}&0}#.},U},%}+%}&%}#%##&}B%(}(%}+%)})%##%#&}&%##%&}<%}>%#%&}*%}(%}9%}/%})%}*%}*%}?&}&%}3%}&*#%})%#%#)}#&#-#+*%E%%'%'#%}#*V##&##I}#&&##%&%#&&Qf%%))w/0+&%#(#.%-''''++++7}>%4'',##1,#%#&%##&#'##&#*#9)%&%}#*}%,#+P(%A&%#'&##wSD',9E00#y#@}(+}&%&>~!#~!X}#*}(&&}(&}(,%}%&#+&}#&}I%#%}%)#(},'%#*}4%%#%}(''}#/##(##),%-##%%)#&}(.}&%#&}%%}*&#%},&&}&%}#%*'#%})%}D&}&%}-&}6&#&}-,%}#%})-(~+`~,=?~I9'9%~!,#%})%})%}@%}?%}(~!?~#<~#pP~#BG~#=1#%K+~#?#~%;)~#A~#mF1~#A'~'X%'~#lR~#N~'N~#r~#m#-~#i'?%#'%~#B%##%,%#~#_%#0%~#]732~,w~2+#:&#%&'0%&>%}#>##F+)#%&&#(+_}4&}-%}(&}@&}O7Fdf0@+/v4}&WU##&/0#&'('B#%}.%}'+#%}#%%&#&%#%##+#&#)#6#'#.},%}c%},%#%##%&#&%#&~#>'*-.%##%##%}#%%}%'~#)D1}#%*&~#_%%'(~#S2%'.}#~#=##*'*-%}&'%'##&&~'E%.#&~#M4}%%##&'%#~#O1##%&#'+~#<B%##%%'%+~#;#@%}#&%#&&%#(~#H1}'%'##&&~#?A}&'~#D#%32}'&&&&~#[}'(#%}'~#;C})&}%%#%~#=&%,3}%'(#%%~#^'#&&)#%'~#Y%-~#d-%'~#^%%&#&&&}#~#b~2t*&'~&(~&@~0%~e~3}%*''0})&}+~!9##-}#%-hD*)1fC#%/&/fB#40~!+#)*4~!+~!K'&:~!/*7~!.#~!H~!L':~%x&~!H#~!*~%1~!I#~!+A~#p'~!F~~#-#~,,(~.Z~!V~%;'B'mq-W~!N~%I%#&&#&}#%},%%}'%}+X#%}#&}(%}'%}<%}#%}%%'}'%}:~![)9@~%>~#UA%-%##&~!C%~!-.9:~!1~!-^2/:a~!y,D*J#-5)/4~%23,~#G~!L1~!0X3`~!2+~!!0-~&E~!W~!o,>Y&]~%cZx_&~#O*9#A#'#+I'%#)~!0B*-5A+-((F&*M#)(-7-5+'-3a5Vi~!Y~!?+[)%3),ERHm~!+:D,VG.+)?fB%%*(%)'(#&80%1'8`K8?`+'Z#&O&'H5#*9)A%%5&3))0%39+.*7#()&&*=4@**L)<'_&*+..;(#*+)./&0#3)%')-8(4ixD(&.}%,('aI:,)%,k2231T)I'#/-W7,/'Q#.'Y24+h')37</31&83##&0#),H(?'&?/1##%#&&#%''-%&&&#(&''&#.-'%#%%(,')*'&#&#'##%(%(#%('#&##%%%%('%#%#%%#%#&%##h>w+v<ayvyvcg.uuhKr}g/v|g>u9i[~>g5uI~=RvdwEg;v/g;uk!!TTSx]@RT!U!#!@VBRUU!'UTe-d0c`e&gSdicedFcrdTaqb.kYcAohdYd@a3e+d}dMdtd.aJ#bqcK`dle/e.e'dwdPdodddjbEb}ogd^ofdpduc6j?l%d{drdqc)d7bacOdQ%T#Y)X.sR[yH>6Vyv3[xwLu>vo'!*.[yBacahoj>6Rew3[xqdZa#!a&#^(X-[yG>6Vyu3[xvg3sEr|g.u/Ri9db0T#^(Xa)!-[y;>6Vylg4wKs{JwNZt3@3r=c4Z([xlg;wKt!cpq's@v7A'*a(a+!-a#[y<3Dt?3Dt'>6Vym3[xmg9rxsNJwLZt4~?r?db1T#`-!(Xa,!0[yS>6Vz%NuQs.g4wKtnJwNZtS@3r>c4Z([y%g;wKtrdga8!a(!#&T*Y-Xa#!a0<or[yc3Dtq>6Vz43[y3JwNZtf@3s!Ju}!%Dti:pm3c_%X#tjB5pkd6q!r]u?voC'*-a.a2!0a&a+[yI3DtI3Ds~3DtH>6Vyw3[xx;:s#~<5pKJwNZtE@3r~d`a)!a2T#a.(!+U.X1[yT3Dt`3Dtv>6Vz&3[y&g9rxwzcxstPu.<rAJwLZtT~?r@dZa%!a.&^*Za(/Reu[ya>6Vz23[y1g3sEr}wkg{NuQRg{ci(U#5@b`~,cg#U(2WnH5wugcRh7dX#T(Y,a'Ta!!a,[yZ<]mj>6Vz,3[y+Pv#5ReZKu+=,%!H}7ABwkaS?Rh:BcW(X#<]mrj:ubv/ARekdg%!(!a.*Ta(Y.X1!#sP>Rl*Dt6[y>>6Vyo3Wf*jOvuumvuRgRJuq*!:9<B@bX~3jVv&v@s@5Re[d/rQt{uAvo&a&a*)a2!,0Wf!3Dt0=Bs'>6Re}3[xy~<5s%JwJZt1~Gs)c;&!#2sJkNuXvzq7rxu,Re8dka4!a8(aEZ+a@Y.X1Xa)[yd=Bs(3DtP>6Vz53[y4cX#X&Re:avRe9~<5s&JwJZtQ~Gs*i^rzvdRg+Jv{%!2sbB@bX}kdga,!Za?&^*T1/!a'Dt+[y6>6Vyf3Wf%g/u;s4hGu6?Rh-JvZ,!c%#&RoX54Rivj7uyvf8RgTKvZB%*!2sGh<vu5Rgq<=C::9bb~#dZ#T&Ta6Y.X*Dt>[y93Wf)coZ(T,6VyifluvRgC@95@B@bX~/hFu34cC#T,k/unq8w8Q5RkUklwQuzunq8w8Q5Rk8d/rJu?v8w9)-&!a0a;a&aIWejg3sEr/h1s<DtDJvyZqY5aws3Jvy!&Wei~Hr1:au5@Bag>23E~5c:Z&bX};kKv?w&unuVu5Rjc;>bs)#~@:Rh.=ay<a]C;b`}Vd6s/t{uAvoaxa()!a,a7%-a#a2Dt,[yF2Wo[>6Vyt3[xuNuPRi&NuPwpi#RoWh?vf8Ri%Jv]!%Ri:KvxD!.'2WeAjZu`q9rxu,Re7woeAg-unLq(qA_/*2Wg_g3u5q^9:4E}/jTrxrzv=Wkkd~0UX#^^Xa-a1a5T&a=U1a'*aEa]!a*aPaA-adok[y54Rn>;:p3~Dp5g9rpsFNvZqjg3uJp4~<5p0Pw;5qlJwNZt*@3p1Pw:5p/Ou!5p2JvG'!6Vye=<qnJvh_[xhg3v,Rh3kOwOw-sDuev/Re^dha[a%!%!a+#Ta7)-5TaCaO!aka!a)sf[yb2>Rl!9ARiq5E}Qg=ucRkBE|oJrJ_@Wk~@Wk{JrJ_@Wk|@WkyJrJ_@Wk}@WkzJvO_[y2g-vMRmiKuYC!)&>Ri;>Ri<@3RkNc](X#@9Rk=g5vuRmhKvDB!+'=]meg3u4Rmgd)#Y'Vz3CARmfd`a+!%T'!+#Ta1Ta6TaM-sTDt9[yA9sYd'%Y#s[[xpj:ueunaXRgEjRq,v-vuqdd2'`#6Rev<32@5>:2<E}5xIo9a*X#Y(;5RePJvD_g>vyRgNj8w)v8<wggs:RgXiZt|vjx,hSq3ah!-(~@:Ro/Ou!5RhWj^v(pyw8unRhUdx-UY#^Ua.a3a70!)%UX1TaDa)'omRiRRhE[y:3Dsz=Br,>6Vyj3[xkg6ruwjcqsrPw;5r*Ku]D'Zt-@3r(~?r.i[vwv]dU1a--U#`a4(g/vsRhPOu!5RhLj:rmu9Wo!~@:wdh@g/vsRiTjXuvvNr}:RhBj^v(pyw8unRn]dz1UYa'a+^Y(!aETZalaRY.Ta?a4[yDJw1!#qLsW>6Vyrfzq-pLflpwRe|Js>%!Dt@3Dt&Jvy_[xs~HrnjMuwpsw'RecKu+D#'!t<~Grl~?rjg5u-x,gwp{ah!-(~@:Rg~Ou!5Rh'jXuvvNr}:Rh#cW#X/c;&!#2sLi[v7u7RgpJv)(!iLrxu,Re6j7v@s@5Se[e7d`aW!Za(a`T.a#!a3!&aDa-!9)Dt_=6s+3[x~~DR|h~DS6avhGun5RkZj3w)v-]mkKunB!&*]kb97R|i<ARk<c:Z(6Vy}Juh'!wziMRoS:F|vkLuauJv5vtvQRh1d='T+Y#VyO~DR|jcF#T'7R|g97R|kJv3'!ay<Rj,Jvh&!:ReXcsa6*a+#a#_aIRf9aLRf?c,Z&Rf5Rf7c.Z&Rf;Rf>cQ#%T'p-Rf8Rf=ct#%'(*!,p,Rf4p+Rf6Rf:Rf<d~'Ua%U*^UYa(!a,-!#a4YaTalaEX0a8a<Weo3Dt/3Dsx=Br93Wen~Dr;~<5p<JwNZt2@3p=Pw:5p;Ou!5r3c7&!#:p>3Ds}KvGB)_6Vyk2sM=<r7x'eovA(!hFu1ARf}cV#X&@r5j6rvwQa^Rf3c=Za'wkghJv__g;unRggA53B9=b^}%j6uduo5Jq;!(hIv%2Re`Ou4ARe_e%a#^^^Xa&!a*a2!&a6YaP!*ad!#a:aE/5Rn?[y@>6Vyp;:pE~DrY~<5pBJwNZt8@3pCh=rt3rWPw:5pAJup_[xoNuPpF9c!#'45pD5ARn)d8#X'X*3@rU72s]h>v<<sSjJpqvewOJq/(!hNw'5ReBk0s2u3w/w'5ReE5@Jq.!a+JQ!&WeU23d(#Y&RjG5]jBk!u7w&u0udARjEe#+^^^Ub#!a2/a`Z(agT1!a-a;|@TaG!aS[yV=Re~fow'RguNuPRe?bz#'>RoUWeL>:Cbb|?JwPZtVg6ruRmzJvD'!6Vz(g/vmRh~Jvy_[y(g9voRgyx*cy(#2>Ri2B9b]~9kIw9u7rluJu3Rg]dI#a%UY'@=p%CAx.gQZ&RhwwygtRm{x5g_Z'+ABqR9Woa=Bp&dV#^*Xa'!&@o{g4v]Rk;Jv{!%Rk[wkkiA5RkiwwfUB=x,fUuqC&*!>RfTg8v0RfV~ARfSd;rJsAuAv9wR'ae+/aO!a@aza/a#[yQ@Wg!2Wemg3sEr0JvB_g>uvReWg2v+Re=KupB_+[y!2AbY~-~Hr2AJwD!(h<~El>h<~El?Kun@+_:9b`}Kg-v/Ri3g;vtwyk_9]k_d=&T#*U.6qh@Ab`|K9:H|CJv[!&3Dtex'fDwC%!Rf[9WlMd[(^X,!a%Z06Vz!@WgBg=v~Rgvg,QRe@awd,#Y+jTv|Q~EfWj]uNr|~FRfXdy#Y&^Ua%!aO.!(a)Ua;=!a@aKap!a-,a!Ta]a[rSa]p?[y82sK=Bq~;:p:~<5p8Pw:5p7d'#Y'Wf(;RnRi[u4w&RgJJvG'!6Vyh=<r#ijuuv/sIKuYD'ZtG@3p9~Gr&d2#`(g<vtRgFj`u5w&rqpxRf2CJuY!+:wfnTOu!5Rg}jNs1ucv&RfwJvA!&3@q|BDcC#T,k/unq8w8Q5RkTklwQuzunq8w8Q5Rk9dga#!a'!a=#a0!:+Tb*b@aO.a4!aba8aFJv^}?!VyR~Dr<g;u%Rn.~<5p[x'e`wNZtR@3p]Pw:5pZhNvjBp.woe_g5u-r4JwF!%DtO3:ooc7&!#:p^3DtpLuGw(!+%)Dtk6Vz#2sd=<r8d'#Y([y#<x3gJt`w@!)%}MRiowzikRij=]ilxAf3,U(#B2Rf#g0v-Rm[ck{`U#]giKv3>)!&6Ri154s,KuGB_%@r68r:dJ|t`#X(9<E|u2@H|rx3gJu?w'!+'1Nu7Reg4=H~+9<wxgY95Rm]xLggZ-`(X}U2:Ri4h<uOawRmsJv__5@bb{jbV~3dka#a'a]!,#a+U=a>b6a3b%!/aKa/)!arwve^VyJ;:pR~DpTg3uJpS~<5pOPw;5qmPw:5pNOu!5pQJvG'!6Vyx=<qoJvA!{~Jup!%@qk7Rn/KvyD!}''[xz;>wkh'?Rh,x8gyt`w5D!&),(SgyccRgztJ@3pPB5p#d'(Y#<]mmifubw&RgoJvE&!82s^JvF&!8Rf,ADb]~;x=h'rNu]vK!,%'*0RnORh)4Rh*AqQg-vaRnNg;wHwkh'ba~4cE#Ta*x3gctyw@'!+%RnFRnD<4Rn@hFvK5RnCxWg[#`&a0Ua()`1Rm75Rg[c]%X#qi8Rg^NvdRj>BwzgZauwji7Rm6A4wgg]d1#&(*,.0a#Rm;Rm<Rm=Rm>Rm?Rm@RmARmBe%#^^^Xaea?aC/b+(,!a+a#!a/!>a&Ta<aKbD!2wphBRnk[yPw}hE|.=Br-3Dtm>6Vy~g6urRf.x,hPrNav!%'RnqRo%Ro#Nu;q[Pw;5r+JwNZtM@3r)d'#Y'Weh;xChL#`&RnmRnoKu}>%(!Rne~Bs-;2wjcussJv+'!aYSO}6@B<5?ba~8LrNvj!.%*ROwungw~ng~:9;Ri^>wtnig;wHRnixDh@|(UZ.x1h@|)!#:2<H|*xHn]#-UX'3Ro)z=iT}6ARns=Bwsn_wpnaRncw]aR(#UXa&Ua*a/=]iPd'#Y&Ro'WnXf{QRm2hNvj]nZd`'T~&1`{|`#9b]{}c:'!#Wl{>@=be}]?cl{{U#:5Abb}Jds#^YaF!a*b4a#a3aPa>&Tb!bH!*a_!Eau?/a&RjY<]gj>6Vz*;:pe~DrZg,QRj1JwNZtX@wihspcJvZ&!VyX9WmOJu|!|N2WmHJvh&!]ht~Bpbcn&T(!#RmQ<s7Nu;padH#X'`+WmJ@>RmKCARhnKup=!)&Wf+:RhqNuPpf9c!#'45pd5AwghpARn(Ls@w!%,)!RmP@Wfe<E|IJva!&WmNg8vsRmLd`*.`#Y'Xa!axRn*]hrA8Rhug5s@rXg8u!RmMd8#X'X*3@rV72smdI*#UY&RmICARho~GsgxVgd)Ta'U-Y&Xa!T#RnEWnA@Wffg1uDRi0hFvK5RnBxGnG&#`%owp)@wsf+bX}Ze-*1!a*^^^Ua|!#a.aq&Ya2!a>.a6!a:aO`aJDtL[y`@Wg#>6Vz12@wzoYRoZNuPRi!NuPRhzg=ucRi,@=b`{Yg=ucRi-ACJvB!&Sh[ebSh]ebi`wUuFRm4Jw2_[y0JvB!.<Ju(!&SoG}6Shd}6<Ju(!&SoH}6She}6Kur@._g5vHRieJvx!{L2G{Kx6gd'T#?Rh82Wi5cZ#X(g1w)Rm5dW-Y(Ta#!a)!#aYa=wnfE=su2>>bU{0j9udv:<svj8uQv-7RgHdE%#^'sq9sp=>Bb_{TJv`!&g/r|snj6v(us5d,#Y(56H}[978H}]Jw5!&g1rushJvB!+j;v{u5?zDhd}6}bj;v{u5?zDhe}6}ce*#`(^^^a[aea!=!a6a*aoXb1a.!aAbL!b>,b'aL!aV@Wf|2Wlg3[y/JwNZt^@3piPw:5pgJunZou3@rsJva&!Vy_g<v~Rm#JvG'!6Vz0=<r{Ju{%!:pj@WfsiXuJu3Rm:JvZ&!WfA~Bph@c4Z&Dtwax5rubx(#:awRk1@d,#Y&RfjRfid1#,Y(@Wfp2Wlrg5s@ryKu[@!,'=]ig9wlk?Rk>g5u-rqJvy'!@9RkQcH(T#=>Ri~@<wkj(Wj(KuZB*!&<7rw@9RkRcH(T#=>Ri}@<wkj)Wj)dg(Ta2Xa9X#`-!a*CARhg@@=I}d9x;c~#X%so=<sj>2@@=aybb}XjWv0Q~EfEj3vLv;<d,#Y(56H}`978H}_dgaPaFa'a/!#a3Y0a_a;a|!1(a7-[yE3[xt;:pJNvZrrg3uJrvJwNZt=@3pIh=rt3rxPw:5pGOu!5rpJvG'!6Vys=<rz@c4Z&Dt(ax5rtJvZ!&~BpH@wsfNg-vaRlNci*U#=<wei<F}a5@Jq.!a*JQ!%@qZ23d(#Y&RjH5]jCk!u7w&u0udARjFd/prq=tyvpaEa(a:.!a1aZ(@@=I}:9wpd%=<sX55w_h}@@=I{t=ay<aU@@=I}T=ay<2@@=I})?C9:9au@9Cb]}DP~=x-fAZ(2Wl1=ay<aU@@=I}>5@d##Y+jTv|vV~EfFj]uNpn~FRfGdgaK!Z2&!a8a-Tb({E!acTbM*!a(DtY[yYd'%Y#sl[y*hHvh>Re5x2c{Z}.j4uCvcawRiMd+#X+_x&d!},<5RkX;2Hzw@x,gavfB-!{CcF&T#Roe;RodwWbBg5urRgaKvHC*_6Vz+<4opieuew&Rmq@d]&Y)X,T#X0Rh}<BqP=4qS9:ReMg/ujReNJw0!/<Jui%!bd{kawwnemRelAxUa?a3#*.&UX(Ya+a/RhvRnQ<o}9Wmtd-#Y&RgSRmw9;Rmxay=Rmyg-vaRmuxEhSrNu,v-voC!%(aR.a(a7+1Ro1>Ro5CE{A9b]{@;5x#eO{:g;urRi+KrNA!%(Ro3>Ro79;Ri_Ku@>{;&!x%gX|{KunA_+g5QRj/g3u5Rj#g>uERj%wio/xRhS&!,!#^1U}wba{8>>@=be}qC@:D5ba{7Ku+A&!}x?ba}t>>@=be}se(aA^^^Uat!b0#{pa+awUazbGa#aLb9bgaWac'a5TbS=Br!d1#`%scp_Jvl!#rT>Re0JvX&!VyN=H{Fcm#U&:pY=ReaJv2&!]h0=]nUJvG'!6Vy|=<r%JrM_=]h2@Wlud'#)U'Wf'b]{i=]h/Jvh!&~BpWg=v]RnMx+ny#'Nu;pVwjnu=]nwxJnx,T#`&Reqwjnt=]nvieu9vrRjLLuYwP(#+!th@wih5pX~Gr'g5v/Rh4KunA'!-CARnP@wwiN:Rm_9x'cvw>!|l=<saKvAA!0&3@q}>w^e1bp#&Re2Re3BDx7gH#T|f5H|eKuZ>!%(:qNAH{]Jv6!+3B2B9=b^{X<5<B92:E{ZLvhwA(a;a%!igQuyRmad+#Y}m@3Rh5d8#X'X*:AqUAHzmaxwbh<aXRnVcF}RT#Nw&cj#U(BWnug/vsRntdka)(a3+.Zb7aYYan1!bVa@Xa}[y^@b[{G=H{+hFu73Rj&Pv#5ReQcK%T#sig1v{Rj'Ku+D#'!t]~Grm~?rkKuMB!01d5#`'Vy.ta3Dtu~Hroc8#'{^45s85AwZbP&!#Rn!wghxWn#KvEA!)&2RlA2RlBx:h|#(T,=]j09Wobz>x]z/@awRoTd+#Y(az]hFhCrm4d,#Y+jTv|Q~EfMj]uNr|~FRfOdCa!Xa9_X#@<plJvf!%b`{(9;Rgwc;.!#2x7cw#T|UDb]|T5Ju={(!=@E{&Jv)&!Ab`{'awJvf!~*>>@=be{#KuY>!+&4Ezyi[ugv&RjIdea+T)#UXa&T-T&a!Rh9auRmW=]kLg5vuRn+g3u4Rn-Ow6ARn,hHus5xNk?#UX(U~)/g8v0RkD~AwkkF?Ri.OuNBwkkA?Ri/d|a2`a*^UYa.!aBTZaTa'Xa;!(!2!-a#b2[yC>6Vyq3[xr2Wi?g1rusVh%s?DtF~<5rbJs;%!DtBfswKtCj[uvuSsEu3RgVx3o:u+wN'*Zt;@3rd~Grh~?rfg8w)Lq)qE&-a%!>bI|`jWv0vV~EfCjTv|vV~Ef@j]uNpn~FRfBcK#T']gWNu7x,k7q4ai(0!hHv8<RhmkMu9vrsBuev/RhlCJvB!,g<v{wchh~@:Rhji[vrv{wchi~@:RhkdS&a5UY#Ta!RgPwwiI5BwciI~@:Rh`x'iJvj'!5]iJPu8Bwch]~@:Rhach)U#h3rp]gLh@t|Ax,hTq3ah!-(~@:Ro0Ou!5RhXj^v(pyw8unRhVd|)`,^UYas!a?/a2Z'a^Ta{Tb7Ta(a#!a,Wf&9sZ3DtAadamov=Bqt3[xig8vsRm~>waiL2b`{QJv*_Ouv2qgj<v]v2BqfdR'X*X#Y-@3qr~Gqv~?p6hHv-]glPup5Lq+q?_%*b_{qF{n9b^{rOu4ARhpKvCD!+&~Bqp:5Dbb}nwoiKl&unuTuBv]v+ueunaXRf0=Jvh!0nKufu8v1w&w7q%w&uHrz:Rgnj5w,uxDJq/(!hNw'5ReCk0s2u3w/w'5ReFd>Za&!*UaA=<wkgsRnSJv^!%Refifw3vyRgOKu_B'!,<]gkiiu:w&Rh<=C@a^<B57@2F{[<B5@aW:=3away9A5aW=<B=C@a^<B57@2F{Ie-#`(^^^bCara.b8aza6!/bZ,!adTbnTbOb+aFaS!aAT9@Wf~2Wli3Dtl2@d,#Y&RfnRfmJwJZtN~GqyJva&!VyMg<v~Rm%iXuJu3Rm9Jv[_=]ih9wlkDRkCd1#`(@Wg>2Wls3cH#T(@<Rj*=>Ri|b~'#23s9h<~El.d'#Y&Dtxi^rzvdRl#d*#U%(o|B2s`hJwSaxRmDKv4B&!1:Rmdd5#`'Vx}to~Hq{x'f1v3(!BA5ba|bJv_&!Wfug1v]ReIdO+U/Y#&G}-8wze=Rh{g1v]ReHg/uQRf/by#)ibQwERl/cH#T(@<Rj+=>Ri{cNu+vlax-!(#a0qa9<Rii2;;bU{H;x<i=&X#Rk`<4wwi=C9H~8xAI(Y#<azRi@45wXI<B9;5bb~7dL(X#Xa(+!aL6Vy{g5QqOau:5au2@ay547EzbxOcU(UX-T#Ta#:Cbb|A?wjh/b_|SOw6ARgtihr}u7Rhy<d1#T)X1@@=I|~=ay<2@@=aybb}Sj3vLv;<d,#Y(56H}A978H}@dGpvs@uAu`vcw9*!aFa+ai%(b!aXa8.a?a[ozWey=sU2@G}Nch&U#Rf_WexKu+D#'!t:~Gr`~?r^j]uNr|~FRg*j^psurwJt|RmcKv)@&!)7Rkv~Br[@wxfO:Rl3co#U'6Rezj_q#vIuavjRltwzeyh@vr5JqD0!>aY?C9:9au@9Cb]}9cl#U*5;5<H||jbuus1ucv&Rfvg1v~d/pppzqFr^a--a~!aMat1(hFv;Wiz@@=Izoj5uuv-7Rix~Cw`fk2WlVcZ#X,k)u3vWs@u2]ktg;wEx'fBq(_2Wg/jTv|vV~EfoJv]!15x'hzqG!(P~EfU~CRl_j6v(us5x4i-#T(2WmZ?C2F|d>Kq<aj1!*jTqIsBv=Wl`~Cw`fi2WlWj`v0u*~>RlR=c>Z,k#u3vWs@u2]kr<c1Z+jTqIsBv=Wla~Cw`fm2WlXdmb3!a{(arZa`bkTa%TbQTa-a9+c'!aM!/[yL=Bqug.w'RifhFvyDRj.g>vgwyk^9]k^Jv3_@WfbAARkhJw2_[x|JvB_wkoIRoKwkoJRoLd'(Y#<]gm=<9<H|yd'%_X#skDtb3awwqkgNulRkgdB#^',9:p'hJwSaxRmEBwVb8@4=H|qLu+w50&!)@3qs~?pU>Awwn;;Rn=c:Z'ARn<=<qwKvC@!/&~BqqJv6!&]eVb^z^xRge'/a%+^`#Sge}6<4Rn3=]n0Pw2>Rn8Jw0!&>Rn:>Rn6cY#a7+!a&=<wkaNw~h3z_c5Z{=wjh#=]nLKv^D!&)Vyz=bW|swYb<WetcG#T(2wxa@qVx@gD#Y&b^|V5JwG&!5bb|pg/w&RgD@x=kHs=uAvn!a%%/'+RmSRh694Ro`g-vaRmRhHv-]mlxCcS#`&ba~.5cD#Ta)P~=d,#Y(56H{>978H{Dd_#{2^Y%_+qbbb{6g3sERhsbU{?dfa.,`a(Xa<!aiX#(55RiG54RiHcI#T'WiU3RiVNvdwtfcRlKNvdd,#Y&RlHRlExQgf.1*^T'X#Sgf}6Wn4=]hfPrk>Rn7Jw0!&>Rn5>Rn9Lunw?&a2!,5<oq@@wqfdRlJj5Q~=d,#Y(~ARfcOuN]fdDKw;ay(}i!547E}j?cI#T(@5bV}iCbV}hdv(^^Tb?a40,b##Tbo!a*bR!a<b|a/!aKai!aU[yK=]o^g:v>ReGJwPZtK<7Rh+h<~El,Pv#5ReR@awwxjCg,ulRjDJv6&!]j!z?aQeeg>w=Sh<eeJw;!&axEzOg,Qosc!#*:wkeJ]eJ>x'h-u(!%Ro.w~h.zPdNZ(X,Ya![x{;9ReY;wkgxRiF:x?ap#Y&RmUg<s2Rkod]+UY0TZ'!a&A9sw<=bczLNvuw{gqzNhJwSaxRmCKuLay!#&s_Rf-55b^{uJvZa!!c%#(55Ri654wmiu5RiuawLu,vp!+}^%b_}Y9;wkgxba}o>A9:=b^}zKuh=a''!3awRk3c*'!#aHRk6c+Z&Rk5Rk4Jv)&!awRjSawd9*`#0?C2@EzMj8u<uJ5RmbjQrquJu3x,k>uq@_+=ayb^|W~ARkEOuN]k@7dhzV^X/X&a-#zRzSb`zXcJzTT#2WkVKvDBzW!%FzY9;5bbzWjQrquJu3Jw3%!b`zU=ayb^zQd:#X(T-a!6Vyywxh}=b]{Jg=u1RiAdGp~qHtzv!w(wA+a+a;<!aJaYai'anasb(=azRmV:Cbb{MLq2vb!%')RjuRjrRjtRjqx3jnqCw3!%')Rk(Rk+Rk&Rk)Lq2vb!%')Rj{RjxRjzRjwLq2vb!%')RjsRjpRjfRjex3jcqCw3!%')Rk'Rk*RjkRjl9<CbbzfOu4ARhxLq2vb!%')RjyRjvRjhRjgx=joq*uKvb!%')+-Rk.Rk%Rj~Rk-Rk#Rj}x=jdq*uKvb!%')+-Rk,Rk!Rj|RjmRjjRjidAq&qKs@uAv8Aa.'*-a@a&0!aM@a5[y73Dsy3Ds|3Dt):wxgI2sHJwJZt.~Gqxwsf0ikrzt}Rl0Jvy_[xj~HqzKv_A|D!&WfP8axRoVcf,U#k(v]v+ueunaXRf1Ju}'!g8u#Ri=jQw!sCunLprq>!,')~<5qeGzq9F{W=c##%s5au:5aU3CBE|;d4#X(D!a&6Vygx(b;#(=]ed?C2F{N<capoq2r[a&!aPa9,'Pw;5s:@@=I|,55w_h|@@=IzcP~=x'fCqB_2Wl2>aU@@=I|1OuNBc1Z+jTqIsBv=Wlc~Cw`fl2WlZ~AcTa%!Z+jTqIsBv=Wlb~Cw`fh2WlYk+uNqJsBv=WlSg,u3dca3#UXaMYa)TaB-=cM|7T#<bI}l5@B932:aV2G{BOuNBJq:|M!5Ezt=<B=C@a^<B57@2F{v>cB{/T#=ay<bI{3Jv6!a.6BKq0ah&+!5E}HP~Ef{978BaU@@=Iza<7d#.Y#978BaU@@=IzH~AJq0!(@@=IzG978BaU@@=IzFe,aU*Y&^^^bvJb,b:bFad!a,c2Ta>aL.bo6!a#CbTa'T#Re{2Wlh2@G{yg6t~Ro_NvdRfticuRQRllJv3&!x&c|zs@Jw3!%RflwpfkRlpKuL;%(!Re<@G|C2GzdhIvuBwgjAg-u0RjAKQB%!(GzZ@G|5NuuRl7d='T+Y#Vy[g<v~Rm!==G|>JvA!)@wma=]m1ifuaw&RmnLs@vT'!|/+[y,g:v>ReTJw1!#qX=x!eC{bLu+wT&)ZtZauq_~Graci&U#F|89:r_Lupvq!.)&2RlG8RfaC=x!eF{_h?rpWlmd&'!#X|&]k::xJey#`'T|+<E|&2@H|%dE#(^,g;u.RiEg6vjRiC9xCkA{O|zY#g=ucRmXKs0@!&*@G|m@awRknJuh!,3d(}gY}eJvj!%Rm):Jw3!%Rm+Rm-Ls0w(&!a(a#@b[|6cZ#X'7RkxWgAOu4ARn'dH'U#Y*Vz-Wm'CARm}d]*#a%^a*T'aK!a<9bV{PC=p*Jw4!&SgxcbB5r]idw(wBRmF7xFkt#&`(Rm/Rm8E|!JuY_9:Rl5=wrgr2:bbxd@xXfB(a*#T+!.X0X1Ta/a'T&RlDRfL>RlyARl9b[z[>RfZ:RlL:RfRwlg/ARl;9;RlxKv,A/!%7s69<74=BA5ba{-8Bde#`a<XaKYa1,a'P~=wxfB2bZ}}?C972@@=I}r8@55B9;5bb}G978B2@@=aybb}3j3vLv;<Jw3&!>Rfk=ayb^}4~Ad1#`*@@=aybb{w2@>==<bbz]dx+UY#^UaF!a9!bB'Ya1.!ajXa#%olRhD[y=3Dt#Ov5BrHKuMB%!(Rf^Wep~HrJwkiQjKr|~FRg)Ku+D#'!t5~GrF~?rDdV)UY,Z/_7RkuG{<~BrBg,rlsO:235B@bX}|d?a1!#`(6Vyn5@d##Y+jTv|vV~EfIj]uNpn~FRfH7Lq2vb1!a9-978BaU@@=Iz9978BbU}#~AJq0!(@@=Iz8978BaU@@=Iz7~AJQ|}!978BbU}!JvkaK!AdUa21-U#`a+(g/vsRn~Ou!5RPj:rmu9WhOjXuvvNr}:RhAj^v(pyw8unRn[kPr}p|u7vwv]RiSBd;pppzq@qHQa?(b.!a.a`@.|xa(hFv;Wiyj5uuv-7Riw~Cw`fg2WlU978BbU|wOuNBJqG!(P~EfD~CRlQcZ#X,k)u3vWs@u2]ksg;wEx'f@q1_2Wg.j]uNpn~FRfqJv]!15x'h{qG!(@@=IzK~CRl^j6v(us5x4i,#T(2WmY?C2F{1>Kq<aj1!*jTqIsBv=Wld~Cw`fj2Wl[j`v0u*~>RlT=c>Z,k#u3vWs@u2]kq<c1Z+jTqIsBv=Wle~Cw`fn2Wl]dn1#c(a(b^a2!b/bAT(bj!aDa7bu,a_a{c0!2T0g:v>ReD2@G{42@G{5~DpM~<5rc=Bx6i>{RT#RnI@zCx]y]z:2Jv[!zr5Awyk]9]k]dD(Y+X#6Vz.g=wKtgwhaCwgmTWj2Lu,w%_+/[y-B;b^xeg3u3Rj-2@bX{*KrJ<!+'@Wg(g?QRlC@Jv`!%b[zIwsfII}8JQ_@w|kW|=Jv(%!AqcOuNBJvEzh!bYzjLs@wP#(0!oy@>RkdJwMZtc3Dtd@BcG#T'9bWxg2@2Fznd*#Y+;2x'c}w<zizixNgwa#Z'U+!/!a'!a+w~g~z6wcn{Rn}wcnzRn|5Rh%=]nJg5vuRmvNvdRlvcprJu}w*az*a#!%.a.'Bot9qT]kj@Wg'ay2Gzv@Jv`!%b[zEwsfHI}1;ck#Ux`<Cbbx_Lu+w!a&0*!wko*wwo,So,}6Juqxf!E}PigQuyRm`d3(`#8>Rn%:A5B;bZ~%KvhCa!a2!x>k7#Uxb@b{#xaRk7Jw0!)>wwhlShl}6>wwhmShm}6CJvB!.x'hhvj{!!5Bwkhhbaz}x'hivjz~!5Bwkhibaz|xEhTrNu,v-vpD!a%&/)a3a.,%Ro2t[CE{)@3re9b]{%wjo09:rgc:Z&Ro6=<riifuaw&RmoKrNA!%(Ro4>Ro89;Ri`dSaL'UYzxZb)7Rka3xRhT&!,!#^1U}vbaz{>>@=be}yC@:D5bazzKu+A&!}{?ba}y>>@=be}wxBh[t`u~vJvr!%a!a()a,a0a4RoC=]o;Ju(!%RoGRhdwjh`=]oAg>w#Ro?g5vuRo=NvdRl|Ku]C.!&;RoEJvB!%RoORoMBx'h[v+_?w~h`}~5?w~hd~!xKh]oiptu-utv.vp!#%&a30a@a'a+(a/aOp(o~p!RoDJu(!%RoHRhewjha=]oBNvdRl}g>w#Ro@g5vuRo>c[#X']o<CauRoRAd-#Y':RkpauRoQKu]C.!&;RoFJvB!%RoNRoPBx'h]v+_?w~ha}t5?w~he}ue!/UbhYacXaW^Tc&a;b:a-c/#b&aja1(!cL+!bKbt!bmcRc9aIc?8[yW3Dtt94Rg`Jv}!&SiRMzBhEebShEMNuPRe>x7gL#TzuwjirRipc<Z&>on;>z=h-MSh.Mwqczx'a7vj&!>Re4@=ResJt__NuPRi*NuPRi)j]uNr|~FRfzKrJ>_+@Wfy@Wf]2WocKrJ<!+'@Wg%g/QRl@@Jv`!&awRl<wsfFIzgLu(w*!.*&ShBMwvhIRhI9;RhNx1hK'!#Sn]Mx1hK~0!#:2<H~7cNu+w7D*'1ZtW>Rn1~?rOc:Z&Rn2=<rQ<7wjh&=BSnLMc]#X(6Vz)w[b=a!U#9wzgMc3#&(RgMRitRis<x,gKt`ax!&+SioM=BSilMc3#&(RgKRinRimKurB,!&SiQMzBhDebShDM6BJQ!(P~Efx978B2@@=I}WLrJw!!,a*&@G}O@9wkibRid@@x'fKwC!&SlDMSfLMjUv~Q~EfKKv3@a+!(hFv-]mpx/hYZ(C5RiWz<o/MwkhY?So/M@x,gbvfB*&!SgEM:SoeeehFu3:Rgbda(,^TZa)X/7Sg[eb:2RgI~BrMC@wgkc:wwkcRerx3h(uUvK!&*,SnOM4Sh*MArRg;wHRh(x=h;rJvPwI!a4',a'0@Wg&=BSh/Mg>w=Rh=g3w*wwgGRgGcW(X#;Sg}M2Gzk@Jv`!&awRl=wsfGIz`dKZ*T'Y-:RhR7RhQg5u-p`j6v(us5d,#Y+~Awkia?RicOuNBwkibba}Ld6p~tyu_vbAa'a+!a/'a3aEa8a!>Sh,ebJv{!&Sh@ebSaReb9;SgwebNuPRi(NvdRl)NuPRi'hHu^<Rm^Jvv_@Wl(g;u1Si/ebKu'B&!*Sh?eb@Wl'z@aPeb95Si.ebcpputyvjB)!,&a+0a%ShAMWeK@G}C@WfJ9;RhMwvhH9w{ia}ix,hJvRA1(!zAn[MRhHx1hJ~*!#hFv(BSn[MBJQ!(@@=I~'978B2@@=I}2db.Ua<'X}+T#a0XaG2G}E;wkg|wuh!Rh!x,hZu,@)!&So0MVy)C5RiXACJvB!&5RiY5RiZg8w)cG}*T#2@bU}=KsA>(!a.3wkhZba~(x,h^u(A!&(SoCMRhb5Bz=h[eb?w~hb~6x,h_u(A!&(SoDMRhc5Bz=h]eb?w~hc~6e)aA1T#T,^^^c-bMb&blcPaP(a/!0!bA=b5c@a(!bfbrc#2afwmhARnjwchORnp2Wlf3DtsNvdRl-2@wpa<]m0bx(#:awRk2@Jw3!%RfhwpfgRlnKQB%!(G{V@G|'NuuRl6d='T+Y#VyUg<v~Rl~==G|<Jv+'!aYShC}6@B<5?ba~8@Jw3'!g2QRljhLrpWlOd+#Y'g.w'rIg>w*wgj@g-u0Rj@Lu+wT&)ZtUauq]~GrGci&U#F|39:rELrNvj!.%*RhCwunfw~nf~:9;Ri]>wtnhg;wHRnhx3hDs@v~!/+'@Wfr@9RkSNu&Rlo=@<5GzoKs0@_+@Wl+@awRkmJuh!-3d(}pY#qWJvj!%Rm(:Jw3!%Rm,Rm*de&!1U-U#`)Re;@G|.@9Ri82@wjfvRlq=@<5GzpLvOvr!).&2RlF8Rf`C=x!eE{.Jw3_g2QRlkhLrpWlPde(!#U{s,UXa*Ta'[y'g:v>ReS;x0PZ&RnlRnn~HrKJw1}f!=x!eB|2w]aP(#Xa&a*Ta.Ua2a7=]iOd'#Y&Ro&WnWg;u.RiDg6vjRiBNvdRlzhNvj]nYJuW_2Wm3x)kFze{9d])!a.!,Y01!#&aC!a3RndC=ox~BrC@2b^{pg,rlse7x'ksuq!%Rm.E{xidw(wBRmGx9o+)X#wwo-So-}69:Rl4@xSf@a#XZ'X)X,Ta(/ARl8b[xc>RfY:RlI:RfQwlg.ARl:9;Rlwdn'#^XafaQa1X1TaHTa)@b[{zcZ#X'7RkwWg@Ou4ARn&x)kG#{,g7u/RkGdH'U#Y*Vz'Wm&CARm|bx#(A]gUbUzJj9Q~=d,#Y(56H}l978H{U7d,0#U*2>ABb_xZ978BbU{e~AJQ{g!978BbU{hxMh?ad{oUYZ.x1h?{l!#:2<H{mx3n[t{vl!,&a%3Ro(z=iS}6ARnr=Bwsn^wvn`Rnbd`*T}B0!#^X'BG{c9b]{a>>@=be}F?JvS!&BG{d7BG}(Bde#`a1X,Ya@!a'P~=wxf@2bZ}I56B2@@=aybb}08@55B9;5bb}<j3vLv;<Jw3&!>Rfg=ayb^}&OuNBKuLA!)a!P~=x#fD{f2@>==<bbzl?C972@@=Ix^d6rSu,v7w*C(0a)a6#B+a%!sQ[y?3Dt%3[xn~<5rLOu!5p@Ku+D#'!t7~GrP~?rNKvlaya7'!h+v-5qMg=t|cd,U#5AAaa5Abb{S@52B5@a[@52B5Gx[iXueu;d<#`a(!/549C;ag>23ExY5@Dah89b^~689Jv)!~2b[~1Lv'w(%*!a#bX|aPrmawRe]keu7uhv-q6rxu,q`xTo]/a5aU!bNaDXbi!b-!ao!b<bwA!#5@B932:aV2G|:d-)Y#hJrL>RhG<7@C5<H|_=Cau:5aj5@B932:bJ|ng>vIbs)#?C2F|9jPv0w.vISh-MKvUaz(.!9ABbb|[5;5<H|Eg>unwfh;9:4E|YjQsBt|vjx'hYq3!(?C2F|J:2<BaY?C2F|GOu!5x,g|p{ah!-(?C2F|c9:4E|OjXuvvNr}:Rh&i[w*t|cd+U#jJvsu)vsSn~Mkfrmu9p}u7vwv]So!McW#Xa!ax5@A5aY:5;5<H|>kJv~vYrquJu3x4ib#T)2@SmZM?C2F|Bj:rmu9@xPhI(a*a#U#`a3-5Abb|L~@:RhK9:4E|0@52B5G|#C::aY?C2F|-:2<BaY?C2F|.5Jvk!a)javYrquJu3x4ia#T)2@SmYM?C2F|HAxPhH(!a#U#`a*-5Abb|4~@:RhJ9:4E|R@52B5G|F:2<BaY?C2F|Sc^#Xa2j=Qq5CJvB!-g<v{z;hhM?C2F|Zi[vrv{z;hiM?C2F|XKsA>!a)-g<v{z;h[eb?C2F|]i[vrv{z;h]eb?C2F|^iZu.vix,hZq3ah!.(?C2F|QOu!5ShXM:2<BaY?C2F|P", 13494, 2713, 49, 25, 61);
 
-// node_modules/entities/dist/internal/bin-trie-flags.js
+// ../../../node_modules/entities/dist/internal/bin-trie-flags.js
 var BinTrieFlags;
 (function(BinTrieFlags2) {
   BinTrieFlags2[BinTrieFlags2["VALUE_LENGTH"] = 49152] = "VALUE_LENGTH";
@@ -33294,7 +33294,7 @@ var BinTrieFlags;
   BinTrieFlags2[BinTrieFlags2["VALUE_MASK"] = 8191] = "VALUE_MASK";
 })(BinTrieFlags || (BinTrieFlags = {}));
 
-// node_modules/entities/dist/decode.js
+// ../../../node_modules/entities/dist/decode.js
 var CharCodes;
 (function(CharCodes2) {
   CharCodes2[CharCodes2["AMP"] = 38] = "AMP";
@@ -33568,7 +33568,7 @@ function decodeHTMLStrict(htmlString) {
   return decodeWithTrie(htmlString, true, false);
 }
 
-// node_modules/entities/dist/index.js
+// ../../../node_modules/entities/dist/index.js
 var EntityLevel;
 (function(EntityLevel2) {
   EntityLevel2[EntityLevel2["XML"] = 0] = "XML";
@@ -33583,7 +33583,7 @@ var EncodingMode;
   EncodingMode2[EncodingMode2["Text"] = 4] = "Text";
 })(EncodingMode || (EncodingMode = {}));
 
-// node_modules/linkify-it/build/index.mjs
+// ../../../node_modules/linkify-it/build/index.mjs
 var REBuilder = class {
   src_Any = Any.source;
   src_Cc = Cc.source;
@@ -34105,7 +34105,7 @@ var LinkifyIt = class {
   }
 };
 
-// node_modules/markdown-it/dist/markdown-it.mjs
+// ../../../node_modules/markdown-it/dist/markdown-it.mjs
 var import_punycode = __toESM(require_punycode(), 1);
 var __defProp2 = Object.defineProperty;
 var __exportAll = (all2, no_symbols) => {
@@ -40134,6 +40134,29 @@ function recordFacts({ rows: rows3 }) {
 	</dl>`;
 }
 
+// plugin/src/ui/components/frame.ts
+function frame({ title: title3, body, waitsOnYou, danger, element = "section", headingLevel = 2, attrs }) {
+  const { class: extra, ...rest } = attrs ?? {};
+  const look2 = `e84-frame e84-frame--single${title3 === void 0 ? "" : " e84-frame--titled"}${waitsOnYou ? " e84-frame--hot" : ""}${danger ? " e84-frame--danger" : ""}${extra ? ` ${extra}` : ""}`;
+  const heading3 = title3 === void 0 ? "" : element === "fieldset" ? html2`<legend class="e84-frame__title">${title3}</legend>` : headingLevel === 3 ? html2`<h3 class="e84-frame__title">${title3}</h3>` : html2`<h2 class="e84-frame__title">${title3}</h2>`;
+  const inner = html2`${heading3}${body}`;
+  if (element === "div") return html2`<div class="${look2}" ${attributes(rest)}>${inner}</div>`;
+  if (element === "aside") return html2`<aside class="${look2}" ${attributes(rest)}>${inner}</aside>`;
+  if (element === "fieldset") return html2`<fieldset class="${look2}" ${attributes(rest)}>${inner}</fieldset>`;
+  if (element === "form") return html2`<form class="${look2}" ${attributes(rest)}>${inner}</form>`;
+  return html2`<section class="${look2}" ${attributes(rest)}>${inner}</section>`;
+}
+function sectionHeading({
+  title: title3,
+  count: count2,
+  id: id2,
+  link: link2 = ""
+}) {
+  return html2`<h2 class="e84-section" ${attributes({ id: id2 })}>
+		<span>${title3}${count2 === void 0 ? "" : html2` <b>${count2}</b>`}</span>${link2}
+	</h2>`;
+}
+
 // plugin/src/ui/components/tabs.ts
 function tabLabel(tab) {
   return html2`${tab.label}${tab.count === void 0 ? "" : html2` <b class="e84-tab__n">${tab.count}</b>`}`;
@@ -40164,7 +40187,7 @@ function ids(values, link2) {
 function removeTest(context2, detail, test) {
   const subject = `${detail.planId}@${detail.revision}`;
   const actor = context2.actor ? "" : html2`${field({ id: `remove-actor-${test.id}`, label: "Your name", control: textInput({ id: `remove-actor-${test.id}`, name: "actor", attrs: { required: true, autocomplete: "name" } }) })}`;
-  return html2`<details class="test-remove" data-open-key="remove:${test.id}">
+  return html2`<details class="e84-plan-test__remove" data-open-key="remove:${test.id}">
 		${formButton({ label: `Remove ${test.id}`, element: "summary", inline: true })}
 		<form method="post" action="/plans/${subject}/edit" class="e84-form">
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
@@ -40182,17 +40205,29 @@ function removeTest(context2, detail, test) {
 		</form>
 	</details>`;
 }
+function checksList(test) {
+  if (!test.assertions.length)
+    return html2`<p class="e84-note">No assertions yet. A blocking gap must be answered first.</p>`;
+  return html2`<ul class="e84-plan-checks" aria-label="Assertions of ${test.id}">
+		${test.assertions.map(
+    (assertion) => html2`<li class="e84-plan-check" id="${test.id}.${assertion.id}">
+					<span class="e84-plan-check__id">${assertion.id}</span>
+					<span class="e84-plan-check__text">${assertion.check}</span>
+					<span class="e84-chip">${words2(assertion.checkKind)}</span>
+				</li>`
+  )}
+	</ul>`;
+}
 function testCard(detail, test, remove = "") {
   const { planId, revision: revision2 } = detail;
-  return html2`<article class="test" id="${test.id}" data-key="test:${test.id}">
-		<header class="test-h">
+  return html2`<article class="e84-plan-test" id="${test.id}" data-key="test:${test.id}">
+		<header class="e84-plan-test__head">
 			${statusMark({ state: test.readiness })}
-			<a class="id" href="#${test.id}">${test.id}</a>
-			<h3>${test.title}</h3>
-			<span class="count">${test.capability} · ${plural(test.assertions.length, "assertion")}</span>
+			<a class="e84-plan-test__id" href="#${test.id}">${test.id}</a>
+			<h3 class="e84-plan-test__title">${test.title}</h3>
+			<span class="e84-muted">${test.capability} · ${plural(test.assertions.length, "assertion")}</span>
 		</header>
-		<div class="test-b">
-			${facts({
+		${facts({
     rows: [
       ["Requirements", ids(test.requirementIds, (id2) => html2`<a href="#${id2}">${id2}</a>`)],
       [
@@ -40203,78 +40238,71 @@ function testCard(detail, test, remove = "") {
       ["Operations", test.operations.length > 0 && html2`<span>${test.operations.join(", ")}</span>`],
       [
         "Preconditions",
-        test.preconditions.length > 0 && html2`<ul>
-								${test.preconditions.map((item) => html2`<li>${item}</li>`)}
-							</ul>`
+        test.preconditions.length > 0 && html2`<ul class="e84-plan-test__pre">
+							${test.preconditions.map((item) => html2`<li>${item}</li>`)}
+						</ul>`
       ],
       ["Action", test.action],
       ["Metadata", hasMetadata(test.metadata) && metadataList(test.metadata)]
     ]
   })}
-		</div>
-		${test.assertions.length ? html2`<ul class="checklist" aria-label="Assertions of ${test.id}">
-						${test.assertions.map(
-    (assertion) => html2`<li class="asr" id="${test.id}.${assertion.id}">
-									<span class="box" aria-hidden="true"></span>
-									<span class="aid">${assertion.id}</span>
-									<span class="check">${assertion.check}</span>
-									<span class="e84-chip">${words2(assertion.checkKind)}</span>
-								</li>`
-  )}
-					</ul>` : html2`<p class="test-note">No assertions yet. A blocking gap must be answered first.</p>`}
-		${remove}
+		${checksList(test)} ${remove}
 	</article>`;
 }
 function decisionFor(plan, gap) {
   return plan.decisions.find((decision) => decision.id === gap.decisionId);
 }
-function gapRow(detail, gap) {
+function gapHead(gap, waits) {
+  const affects = [...gap.requirementIds, ...gap.testIds];
+  return html2`<span class="e84-gap__id${waits ? " e84-hot" : ""}">${gap.id}</span>
+		${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
+		<span class="e84-muted">${affects.length ? `affects ${affects.join(", ")}` : "affects the whole plan"}</span>`;
+}
+function gapContent(detail, gap) {
   const decision = decisionFor(detail.plan, gap);
   const pending = detail.pendingDecisions.find((item) => item.gapId === gap.id);
   const answerable = gap.status === "open" && !pending && detail.revision === detail.latestRevision;
-  const affects = [...gap.requirementIds, ...gap.testIds];
-  const head = html2`<span class="id">${gap.id}</span>
-		${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
-		<span class="gap-refs e84-muted"
-			>${affects.length ? `affects ${affects.join(", ")}` : "affects the whole plan"}</span
-		>`;
-  const content = html2`<p class="e84-muted">${gap.consequence}</p>
-		${decision ? html2`<p class="gap-d">
-						${statusMark({ state: decision.kind })} ${decision.value}
+  return html2`<p class="e84-gap__why">${gap.consequence}</p>
+		${decision ? html2`<p class="e84-gap__decision">
+						${statusMark({ state: decision.kind })} <span class="e84-lower">${decision.value}</span>
 						<span class="e84-muted">· ${decision.actor}</span>
 					</p>` : ""}
-		${pending ? html2`<p class="gap-d">
+		${pending ? html2`<p class="e84-gap__decision">
 						${statusMark({ state: "pending", label: "decision pending" })} ${words2(pending.kind)}:
-						${pending.value}
+						<span class="e84-lower">${pending.value}</span>
 						<span class="e84-muted">· ${pending.actor} · applies in the next revision</span>
 					</p>` : ""}
-		${answerable ? html2`<p>
-						${formButton({ label: `Answer ${gap.id}`, href: `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`, inline: true })}
-					</p>` : ""}`;
+		${answerable ? html2`<div class="e84-actions">
+						${button({ label: `Answer ${gap.id}`, href: `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`, emphasis: "unblocks" })}
+					</div>` : ""}`;
+}
+function gapRow(detail, gap) {
   if (gap.status === "open")
-    return html2`<li class="gap" id="${gap.id}" data-key="gap:${gap.id}">
-			<div class="gap-h">${head}</div>
-			<p class="gap-q">${gap.question}</p>
-			${content}
+    return html2`<li class="e84-gap" id="${gap.id}" data-key="gap:${gap.id}">
+			<div class="e84-gap__head">${gapHead(gap, true)}</div>
+			<p class="e84-gap__q">${gap.question}</p>
+			${gapContent(detail, gap)}
 		</li>`;
-  return html2`<li class="gap closed" id="${gap.id}" data-key="gap:${gap.id}">
+  return html2`<li class="e84-gap e84-gap--closed" id="${gap.id}" data-key="gap:${gap.id}">
 		<details data-open-key="gap:${gap.id}">
-			<summary>
-				<span class="gap-h">${head}</span>
-				<span class="gap-q">${gap.question}</span>
-			</summary>
-			<div class="gap-b">${content}</div>
+			<summary class="e84-gap__head">${gapHead(gap, false)}</summary>
+			<div class="e84-gap__body">
+				<p class="e84-gap__q">${gap.question}</p>
+				${gapContent(detail, gap)}
+			</div>
 		</details>
 	</li>`;
 }
 function gapsList(detail) {
   const gaps = detail.plan.gaps;
-  if (!gaps.length) return html2`<p class="e84-empty e84-empty--line">No gap. The plan has no open question.</p>`;
   const open = gaps.filter((gap) => gap.status === "open");
   const closed = gaps.filter((gap) => gap.status !== "open");
-  return html2`<ul class="gaps">
+  return html2`<ul class="e84-gaps">
 		${[...open, ...closed].map((gap) => gapRow(detail, gap))}
 	</ul>`;
+}
+function awaitsAcceptance(run2) {
+  return run2.state !== "started" && run2.acceptance === "pending";
 }
 function runsTable(detail) {
   if (!detail.runs.length)
@@ -40286,16 +40314,19 @@ function runsTable(detail) {
     rows: [...detail.runs].reverse().map(
       (run2) => tableRow({
         cells: [
-          html2`<a href="/runs/${run2.runId}">${run2.runId}</a>`,
-          html2`<a href="/plans/${detail.planId}@${run2.revision}">@${run2.revision}</a>`,
-          { content: run2.build, attrs: { class: "is-mono" } },
-          { content: run2.instanceId, attrs: { class: "is-mono" } },
-          statusCounts({ counts: run2.counts }),
+          { content: html2`<a href="/runs/${run2.runId}">${run2.runId}</a>`, attrs: { class: "e84-nowrap" } },
+          {
+            content: html2`<a href="/plans/${detail.planId}@${run2.revision}">@${run2.revision}</a>`,
+            attrs: { class: "e84-nowrap" }
+          },
+          { content: run2.build, attrs: { class: "e84-nowrap" } },
+          { content: run2.instanceId, attrs: { class: "e84-nowrap" } },
+          { content: statusCounts({ counts: run2.counts }), attrs: { class: "e84-nowrap" } },
           run2.completion ? statusMark({ state: run2.completion }) : html2`<span class="e84-muted">running</span>`,
-          runStatus2(run2),
-          { content: time(run2.startedAt), attrs: { class: "is-muted" } }
+          { content: runStatus2(run2), attrs: { class: "e84-nowrap" } },
+          { content: time(run2.startedAt), attrs: { class: "e84-nowrap e84-muted" } }
         ],
-        attrs: { "data-key": `run:${run2.runId}` }
+        attrs: { "data-key": `run:${run2.runId}`, class: awaitsAcceptance(run2) ? "e84-tr--hot" : void 0 }
       })
     ),
     scroll: true
@@ -40308,14 +40339,17 @@ function requirementsTable(plan) {
       const coverage2 = plan.coverage.find((row2) => row2.requirementId === requirement.id);
       return tableRow({
         cells: [
-          { content: requirement.id, attrs: { class: "is-mono" } },
+          { content: requirement.id, attrs: { class: "e84-nowrap" } },
           html2`${requirement.text}
-						<div class="e84-muted e84-note">Source <code>${requirement.source}</code></div>
+						<div class="e84-muted">Source <code>${requirement.source}</code></div>
 						${hasMetadata(requirement.metadata) ? html2`<div class="e84-note">${metadataList(requirement.metadata)}</div>` : ""}`,
-          html2`${ids(coverage2?.testIds ?? [], (id2) => html2`<a href="#${id2}">${id2}</a>`)}`,
-          coverage2 ? statusMark({ state: coverage2.status }) : ""
+          {
+            content: ids(coverage2?.testIds ?? [], (id2) => html2`<a href="#${id2}">${id2}</a>`),
+            attrs: { class: "e84-nowrap" }
+          },
+          { content: coverage2 ? statusMark({ state: coverage2.status }) : "", attrs: { class: "e84-nowrap" } }
         ],
-        attrs: { id: requirement.id }
+        attrs: { id: requirement.id, class: coverage2?.status === "blocked" ? "e84-tr--hot" : void 0 }
       });
     }),
     scroll: true
@@ -40331,23 +40365,20 @@ function decisionsList(plan) {
         attrs: { title: decision.id },
         cells: [
           html2`<a href="#${decision.gapId}">${decision.gapId}</a>`,
-          statusMark({ state: decision.kind }),
-          {
-            content: html2`${decision.value}
-										<div class="e84-muted e84-note">
-											Rationale:
-											${decision.rationale}${decision.source ? html2` · Source <code>${decision.source}</code>` : ""}
-										</div>`,
-            attrs: { class: "is-title" }
-          },
-          { content: decision.actor, attrs: { class: "is-muted" } }
+          { content: statusMark({ state: decision.kind }), attrs: { class: "e84-nowrap" } },
+          html2`<span class="e84-lower">${decision.value}</span>
+									<div class="e84-note">
+										Rationale:
+										${decision.rationale}${decision.source ? html2` · Source <code>${decision.source}</code>` : ""}
+									</div>`,
+          { content: decision.actor, attrs: { class: "e84-muted" } }
         ]
       })
     ),
     scroll: true
   }) : ""}
 	${plan.assumptions.length ? html2`<h3 class="e84-section e84-section--sub">Assumptions</h3>
-					<ul>
+					<ul class="e84-plan-assumptions">
 						${plan.assumptions.map((item) => html2`<li>${item.text}</li>`)}
 					</ul>` : ""}`;
 }
@@ -40362,23 +40393,25 @@ function plainValue(value2) {
 function changeLine(line) {
   const added = /^(\S+) (added|removed): (.*)$/.exec(line);
   if (added)
-    return html2`<li class="${added[2] === "added" ? "is-add" : "is-del"}">
-			<span class="sc-diff-op" aria-label="${added[2]}">${added[2] === "added" ? "+" : "\u2212"}</span>
-			<span class="sc-diff-id">${added[1]}</span>
-			<span>${plainValue(added[3])}</span>
+    return html2`<li class="e84-diff__line e84-diff__line--${added[2] === "added" ? "add" : "del"}">
+			<span class="e84-diff__sign"><span class="e84-sr">${added[2]}</span></span>
+			<span class="e84-diff__id">${added[1]}</span>
+			<span class="${added[2] === "added" ? "e84-diff__now" : "e84-diff__was"}">${plainValue(added[3])}</span>
 		</li>`;
   const changed = /^(\S+) (\S+): (.*) → (.*)$/.exec(line);
   if (!changed)
-    return html2`<li>
-			<span class="sc-diff-op" aria-hidden="true">·</span><span class="sc-diff-id"></span><span>${line}</span>
+    return html2`<li class="e84-diff__line">
+			<span class="e84-diff__sign"></span><span class="e84-diff__id"></span
+			><span class="e84-diff__now">${line}</span>
 		</li>`;
-  return html2`<li class="is-mod">
-		<span class="sc-diff-op" aria-label="changed">~</span>
-		<span class="sc-diff-id">${changed[1]}</span>
+  return html2`<li class="e84-diff__line e84-diff__line--chg">
+		<span class="e84-diff__sign"><span class="e84-sr">changed</span></span>
+		<span class="e84-diff__id">${changed[1]}</span>
 		<span
-			>${changed[2]}: <span class="was">${plainValue(changed[3])}</span
-			><span aria-hidden="true" class="arrow">${glyph("\u2192")}</span
-			><span class="e84-sr">changed to</span>${plainValue(changed[4])}</span
+			><span class="e84-diff__field">${changed[2]}:</span>
+			<span class="e84-diff__was">${plainValue(changed[3])}</span>
+			<span class="e84-diff__arrow">${glyph("\u2192")}</span><span class="e84-sr">changed to</span>
+			<span class="e84-diff__now">${plainValue(changed[4])}</span></span
 		>
 	</li>`;
 }
@@ -40388,24 +40421,26 @@ function planHistoryList(store, detail, all2) {
   const shown2 = all2 ? revisions : revisions.slice(0, historyShown);
   const hidden5 = revisions.length - shown2.length;
   const subject = `${detail.planId}@${detail.revision}`;
-  return html2`<div class="history-wrap" data-history>
-		<ol class="history${hidden5 ? " clipped" : ""}">
+  return html2`<div class="e84-plan-history" data-history>
+		<ol class="e84-versions">
 			${shown2.map(
-    (item, index2) => html2`<li class="sc-ver${item.revision === detail.revision ? " is-cur" : ""}">
+    (item, index2) => html2`<li class="e84-version${item.revision === detail.revision ? " e84-version--current" : ""}">
 						<details ${index2 === 0 ? html2`open` : ""} data-open-key="revision:${item.revision}">
-							<summary class="sc-ver-h">
-								<span class="sc-ver-id">${detail.planId}@${item.revision}</span>
+							<summary class="e84-version__head">
+								<span class="e84-version__id">${detail.planId}@${item.revision}</span>
 								${item.revision === detail.revision ? statusMark({ state: detail.approval.state }) : ""}
-								<span class="sc-ver-m"
-									>by ${item.actor} · ${time(item.at)} ·
-									<code title="${item.sha256}">${short2(item.sha256)}</code> ·
-									${item.changes.length ? plural(item.changes.length, "change") : "first revision"}</span
+								<span class="e84-muted">by ${item.actor} · ${time(item.at)}</span>
+								<span class="e84-version__sha" title="${item.sha256}"
+									>sha256 ${short2(item.sha256)}</span
+								>
+								<span class="e84-muted"
+									>${item.changes.length ? plural(item.changes.length, "change") : "first revision"}</span
 								>
 							</summary>
-							${item.changes.length ? html2`<ul class="sc-diff">
+							${item.changes.length ? html2`<ul class="e84-diff" aria-label="Changed rules">
 											${item.changes.map(changeLine)}
 										</ul>` : ""}
-							${item.revision === detail.revision ? "" : html2`<p class="sc-ver-open">
+							${item.revision === detail.revision ? "" : html2`<p class="e84-version__open">
 											<a href="/plans/${detail.planId}@${item.revision}"
 												>Open ${detail.planId}@${item.revision}</a
 											>
@@ -40415,7 +40450,7 @@ function planHistoryList(store, detail, all2) {
   )}
 		</ol>
 		${hidden5 ? html2`<a
-						class="history-more"
+						class="e84-version__more"
 						href="/plans/${subject}?history=all#history"
 						data-history-more="/plans/${subject}/history"
 						>${formButton({ label: `Show full history \xB7 ${plural(hidden5, "earlier revision")}`, element: "span", inline: true })}</a
@@ -40433,7 +40468,7 @@ function approvalPanel(store, context2, detail, state, extra = null) {
   if (latest && latest.sha256 === detail.sha256 && !state)
     return recordPanel(
       "Approval",
-      html2`<p class="subj">${statusMark({ state: latest.verdict })} ${subject}</p>
+      html2`<p class="e84-plan-subj">${statusMark({ state: latest.verdict })} ${subject}</p>
 				<p class="e84-field__help">
 					By ${latest.actor} · ${time(latest.at)} · sha256 <code>${short2(latest.sha256)}</code>
 				</p>
@@ -40484,8 +40519,8 @@ function newerBanner(detail) {
 			>`
   });
 }
-function side(content) {
-  return html2`<aside class="side" aria-label="Decision">${content}</aside>`;
+function decide(content, waitsOnYou) {
+  return html2`<div class="e84-plan-decide${waitsOnYou ? " e84-plan-decide--hot" : ""}">${content}</div>`;
 }
 function planContext(store, planId, harness) {
   return {
@@ -40526,14 +40561,15 @@ function nextLine(planId, gaps, review, found) {
   if (banner) return banner;
   const waiting = review.items.filter((item) => item.needs);
   const why = found.status.why[0];
-  const action2 = waiting.length ? formButton({
+  const action2 = waiting.length ? button({
     label: `Decide ${plural(waiting.length, "item")} in Needs you`,
     href: `/plans/${planId}?view=needs&focus=list`,
-    emphasis: "primary",
-    inline: true
+    emphasis: "unblocks"
   }) : found.status.next[0] ? html2`<code>${found.status.next[0]}</code>` : "";
-  return html2`<div class="next-line" data-region="next">
-		${loopState(found.status)} ${why ? html2`<span>${why}</span>` : ""} ${action2}
+  return html2`<div data-region="next">
+		<div class="e84-statline e84-plan-next">
+			${loopState(found.status)} ${why ? html2`<span class="e84-lower">${why}</span>` : ""} ${action2}
+		</div>
 	</div>`;
 }
 function recordSection(id2, title3, count2, body, open, region = "", link2 = "") {
@@ -40548,8 +40584,7 @@ function section(id2, title3, count2, body, region = "", link2 = "") {
 		aria-labelledby="${id2}-h"
 		${region ? html2`data-region="${region}"` : ""}
 	>
-		<h2 class="e84-section" id="${id2}-h">${title3}${count2 === null ? "" : html2`<b>${count2}</b>`}${link2}</h2>
-		${body}
+		${sectionHeading({ title: title3, count: count2 ?? void 0, id: `${id2}-h`, link: link2 })} ${body}
 	</section>`;
 }
 function rulesTable(review) {
@@ -40559,14 +40594,14 @@ function rulesTable(review) {
 			No rule is tested yet. Rules come from the first exploration.
 		</p>`;
   return dataTable({
-    columns: ["Rule", "Name", { label: "Tests", attrs: { class: "is-num" } }, ...board2.builds],
+    columns: ["Rule", "Name", { label: "Tests", attrs: { class: "e84-num" } }, ...board2.builds],
     rows: board2.rows.map(
       (row2) => tableRow({
-        attrs: { class: row2.id === outside ? "is-dim" : void 0 },
+        attrs: { class: row2.id === outside ? "e84-tr--dim" : void 0 },
         cells: [
-          { content: row2.id === outside ? "Out" : row2.id, attrs: { class: "is-mono" } },
+          { content: row2.id === outside ? "Out" : row2.id, attrs: { class: "e84-nowrap" } },
           row2.text,
-          { content: row2.storedTests || "\u2014", attrs: { class: "is-num" } },
+          { content: row2.storedTests || "\u2014", attrs: { class: "e84-num" } },
           ...row2.cells.map((cell5) => boardCell(cell5))
         ]
       })
@@ -40581,32 +40616,44 @@ function testsTable(detail) {
     columns: ["Test", "Name", "Requirements", "Readiness", "Checks"],
     rows: plan.tests.map(
       (test) => tableRow({
-        attrs: { class: test.readiness === "blocked" ? "is-block" : void 0 },
+        attrs: { class: test.readiness === "blocked" ? "e84-tr--hot" : void 0 },
         cells: [
-          { content: html2`<a href="#${test.id}">${test.id}</a>`, attrs: { class: "is-mono" } },
-          { content: test.title, attrs: { class: "is-title" } },
-          { content: test.requirementIds.join(", ") || "\u2014", attrs: { class: "is-mono is-muted" } },
-          test.gapIds.length && test.readiness === "blocked" ? statusMark({ state: "blocking", label: `waits on ${test.gapIds.join(", ")}` }) : statusMark({ state: test.readiness }),
-          { content: plural(test.assertions.length, "check"), attrs: { class: "is-muted" } }
+          { content: html2`<a href="#${test.id}">${test.id}</a>`, attrs: { class: "e84-nowrap" } },
+          test.title,
+          { content: test.requirementIds.join(", ") || "\u2014", attrs: { class: "e84-muted" } },
+          {
+            content: test.gapIds.length && test.readiness === "blocked" ? statusMark({ state: "blocking", label: `waits on ${test.gapIds.join(", ")}` }) : statusMark({ state: test.readiness }),
+            attrs: { class: "e84-nowrap" }
+          },
+          { content: plural(test.assertions.length, "check"), attrs: { class: "e84-nowrap e84-muted" } }
         ]
       })
     ),
     scroll: true
   });
 }
-function questionsSection(planId, detail, found, place) {
-  const open = found.questions.filter((question) => question.answer === null).length + detail.plan.gaps.filter((gap) => gap.status === "open").length;
-  const all2 = found.questions.length + detail.plan.gaps.length;
+function questionsSection(planId, found, place) {
+  const open = found.questions.filter((question) => question.answer === null).length;
   if (place === "work" !== open > 0) return "";
-  const body = html2`${detail.plan.gaps.length ? html2`<h3 class="e84-section e84-section--sub" id="gaps">
-						Gaps of the plan <span class="e84-muted">${detail.plan.gaps.length}</span>
-					</h3>
-					<div data-region="gaps">${gapsList(detail)}</div>` : ""}
-	${found.questions.length ? html2`<h3 class="e84-section e84-section--sub">
-						Questions of the testers <span class="e84-muted">${found.questions.length}</span>
-					</h3>
-					${questionsList(planId, found.questions)}` : ""}`;
-  return place === "work" ? section("questions", "Questions", open, body, "questions") : recordSection("questions", "Questions", all2, body, false, "questions");
+  const body = questionsList(planId, found.questions);
+  return place === "work" ? section("questions", "Questions", open, body, "questions") : recordSection("questions", "Questions", found.questions.length, body, false, "questions");
+}
+function sideFrame(id2, title3, count2, body, region = "") {
+  if (count2 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
+  return frame({
+    title: html2`${title3}${count2 === null ? "" : html2` <b>${count2}</b>`}`,
+    body,
+    attrs: { id: id2, ...region ? { "data-region": region } : {} }
+  });
+}
+function planSide(store, context2, detail, found, state, allHistory) {
+  const approving = detail.approval.state === "pending" || detail.approval.state === "rejected";
+  return html2`<div class="e84-split__side e84-stack e84-plan-side">
+		${decide(approvalPanel(store, context2, detail, state), approving)}
+		${sideFrame("gaps", "Gaps of the plan", detail.plan.gaps.length, gapsList(detail), "gaps")}
+		${sideFrame("history", "Version history", planHistory(store, detail.planId).length, planHistoryList(store, detail, allHistory), "history")}
+		${sideFrame("explorations", "Explorations", found.explorations.length, explorationsTable(found.explorations), "explorations")}
+	</div>`;
 }
 function planPage(store, context2, planId, revision2, state = null, allHistory = false, chatting = false) {
   const detail = planDetail(store, planId, revision2);
@@ -40618,8 +40665,8 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
   const cost = planCost(store, planId);
   const meta2 = html2`
 		${statusMark({ state: detail.approval.state })}
-		<span>target <code>${plan.target.targetId}@${plan.target.revision}</code></span>
-		<span title="${detail.sha256}">sha256 <code>${short2(detail.sha256)}</code></span>
+		<span class="e84-muted">target <code>${plan.target.targetId}@${plan.target.revision}</code></span>
+		<span class="e84-muted" title="${detail.sha256}">sha256 <code>${short2(detail.sha256)}</code></span>
 	`;
   const pending = detail.pendingDecisions.length ? notice({
     kind: "info",
@@ -40629,8 +40676,8 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
   }) : "";
   const approving = detail.approval.state === "pending" || detail.approval.state === "rejected";
   const versions = planHistory(store, planId).length;
-  const actions2 = html2`${downloadMenu({ label: "Export", base: `/plans/${subject}/export`, note: "The HTML export is print-ready. Open it and print to PDF." })}
-	${latest ? formButton({ label: "Edit plan", href: `/plans/${subject}/edit`, inline: true }) : ""}`;
+  const actions2 = html2`${latest ? formButton({ label: "Edit plan", href: `/plans/${subject}/edit`, inline: true }) : ""}
+	${downloadMenu({ label: "Export", base: `/plans/${subject}/export`, note: "The HTML export is print-ready. Open it and print to PDF." })}`;
   const editLink = (hash) => latest ? html2`<a class="e84-section__link" href="/plans/${subject}/edit#${hash}">Edit</a>` : "";
   const rules = ruleBoard(review).rows.filter((row2) => row2.id !== outside).length;
   const tabs2 = jumpLinks({
@@ -40644,7 +40691,7 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
         hot: found.waiting.some((item) => item.kind === "claim")
       },
       {
-        href: "#questions",
+        href: found.questions.length ? "#questions" : "#gaps",
         label: "Questions",
         count: found.questions.filter((question) => question.answer === null).length + plan.gaps.filter((gap) => gap.status === "open").length,
         hot: review.items.some((item) => item.needs && item.blocking)
@@ -40654,7 +40701,63 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
       { href: "#history", label: "Versions", count: versions }
     ].filter((link2) => link2.count > 0)
   });
-  const approval = approvalPanel(store, context2, detail, state);
+  const main2 = html2`<div class="e84-stack e84-plan-main">
+		<p class="e84-lede">${plan.objective}</p>
+		${questionsSection(planId, found, "work")}
+		${section("runs", "Runs", detail.runs.length, runsTable(detail), "plan-runs")}
+		<section class="e84-sec" aria-labelledby="record-h">
+			${sectionHeading({ title: "Record", id: "record-h" })}
+			<div class="e84-stack e84-stack--tight">
+				${recordSection("rules", "Rules and builds", rules, rulesTable(review), approving)}
+				${recordSection(
+    "requirements",
+    "Requirements and coverage",
+    plan.requirements.length,
+    html2`<p class="e84-field__help">${planSummaryLine(plan)}</p>
+						${requirementsTable(plan)}`,
+    approving,
+    "",
+    editLink("edit-requirements")
+  )}
+				${recordSection(
+    "tests",
+    "Permanent tests",
+    plan.tests.length,
+    html2`${testsTable(detail)}
+					${fold({
+      key: "section:test-steps",
+      title: "Steps and checks of each test",
+      headingId: "test-steps",
+      count: null,
+      open: approving,
+      body: html2`<div class="e84-stack">
+							${plan.tests.map((test) => testCard(detail, test, latest ? removeTest(context2, detail, test) : ""))}
+						</div>`
+    })}`,
+    approving,
+    "tests",
+    editLink("edit-tests")
+  )}
+				${recordSection(
+    "claims",
+    "Claims",
+    found.claims.length,
+    html2`<p class="e84-field__help">
+							The merged claims of completed explorations.
+							<a href="/plans/${planId}?view=all">Open them in All items</a>.
+						</p>
+						${claimsTable(planId, found.claims)}`,
+    false,
+    "claims"
+  )}
+				${questionsSection(planId, found, "record")}
+				${recordSection("decisions", "Decisions", plan.decisions.length, decisionsList(plan), approving)}
+			</div>
+		</section>
+		<p class="e84-note" data-region="plan-cost">
+			Total cost ${cost.costUsd === null ? "\u2014" : costText(cost.costUsd, cost.costPartial)}
+		</p>
+	</div>`;
   const body = html2`${heading({
     title: subject,
     crumbs: [
@@ -40668,83 +40771,7 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
   })}
 		${nextLine(planId, plan.gaps, review, found)} ${tabs2}
 		<div data-region="banners">${newerBanner(detail)} ${pending} ${explorationBanners(found.explorations)}</div>
-		<div class="e84-stack e84-stack--loose">
-			${approving ? approval : ""}
-			<p class="e84-lede">${plan.objective}</p>
-			${questionsSection(planId, detail, found, "work")}
-			${section("runs", "Runs", detail.runs.length, runsTable(detail), "plan-runs")}
-			<section class="e84-sec" aria-labelledby="record-h">
-				<h2 class="e84-section" id="record-h">Record</h2>
-				<div class="e84-stack e84-stack--tight">
-					${approving ? "" : fold({ key: "section:approval", title: "Approval", body: approval })}
-					${recordSection("rules", "Rules and builds", rules, rulesTable(review), approving)}
-					${recordSection(
-    "tests",
-    "Permanent tests",
-    plan.tests.length,
-    html2`${testsTable(detail)}
-						${fold({
-      key: "section:test-steps",
-      title: "Steps and checks of each test",
-      headingId: "test-steps",
-      count: null,
-      open: approving,
-      body: html2`<div class="e84-stack">
-								${plan.tests.map(
-        (test) => testCard(detail, test, latest ? removeTest(context2, detail, test) : "")
-      )}
-							</div>`
-    })}`,
-    approving,
-    "tests",
-    editLink("edit-tests")
-  )}
-					${recordSection(
-    "requirements",
-    "Requirements and coverage",
-    plan.requirements.length,
-    html2`<p class="e84-field__help">${planSummaryLine(plan)}</p>
-							${requirementsTable(plan)}`,
-    approving,
-    "",
-    editLink("edit-requirements")
-  )}
-					${recordSection(
-    "claims",
-    "Claims",
-    found.claims.length,
-    html2`<p class="e84-field__help">
-								The merged claims of completed explorations.
-								<a href="/plans/${planId}?view=all">Open them in All items</a>.
-							</p>
-							${claimsTable(planId, found.claims)}`,
-    false,
-    "claims"
-  )}
-					${questionsSection(planId, detail, found, "record")}
-					${recordSection("decisions", "Decisions", plan.decisions.length, decisionsList(plan), approving)}
-					${recordSection(
-    "explorations",
-    "Explorations",
-    found.explorations.length,
-    explorationsTable(found.explorations),
-    found.explorations.some((item) => item.running),
-    "explorations"
-  )}
-					${recordSection(
-    "history",
-    "Versions",
-    versions,
-    planHistoryList(store, detail, allHistory),
-    allHistory,
-    "history"
-  )}
-				</div>
-			</section>
-			<p class="e84-note" data-region="plan-cost">
-				Total cost ${cost.costUsd === null ? "\u2014" : costText(cost.costUsd, cost.costPartial)}
-			</p>
-		</div>`;
+		<div class="e84-split e84-plan">${main2} ${planSide(store, context2, detail, found, state, allHistory)}</div>`;
   return {
     title: subject,
     section: "home",
@@ -40760,6 +40787,7 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
       [planId, `/plans/${planId}`],
       [subject, null]
     ],
+    frame: `${planId}\\Plan @${revision2}`,
     back: `/plans/${planId}?nav=plan`,
     nav: navigator(review, "plan", null, {
       href: `/plans/${subject}?chat=list${allHistory ? "&history=all" : ""}`,
@@ -40781,7 +40809,7 @@ function requestPage(store, planId, harness) {
   const { request: request3, target } = planRequest(store, planId);
   const found = planContext(store, planId, harness);
   const targetRef = `${target.profile.targetId}@${target.revision}`;
-  const targetLink = html2`<a class="" href="/settings/targets/${target.profile.targetId}?revision=${target.revision}"
+  const targetLink = html2`<a href="/settings/targets/${target.profile.targetId}?revision=${target.revision}"
 		>${targetRef}</a
 	>`;
   const instances = [...new Set(found.explorations.map((item) => item.instanceId))];
@@ -40814,9 +40842,13 @@ function requestPage(store, planId, harness) {
   });
   const review = reviewOf(store, planId);
   const body = html2`${heading({ title: planId, sub: request3.objective, meta: meta2 })} ${planBanner([], review)}
-		<section class="next-line" aria-labelledby="request-next" data-region="request-next">
-			<h2 class="e84-card__title" id="request-next">Next</h2>
-			${found.status.why.map((line) => html2`<p>${line}</p>`)}
+		<section
+			class="e84-frame e84-frame--single e84-frame--titled"
+			aria-labelledby="request-next"
+			data-region="request-next"
+		>
+			<h2 class="e84-frame__title" id="request-next">Next</h2>
+			${found.status.why.map((line) => html2`<p class="e84-lower">${line}</p>`)}
 			${found.status.next.map((line) => html2`<code>${line}</code>`)}
 		</section>
 		${jumpLinks({
@@ -40857,6 +40889,7 @@ function requestPage(store, planId, harness) {
       [planId, `/plans/${planId}`],
       ["Request", null]
     ],
+    frame: `${planId}\\Plan request`,
     back: `/plans/${planId}?nav=plan`,
     nav: navigator(review, "plan")
   };
@@ -40879,7 +40912,8 @@ function gapPage(store, context2, planId, revision2, gapId, state = null) {
 					adds it to ${planId}.`
   }) : "";
   let panel2;
-  if (state || latest && gap.status === "open" && !pending)
+  const waits = Boolean(state || latest && gap.status === "open" && !pending);
+  if (waits)
     panel2 = gapPanel(
       context2,
       {
@@ -40895,7 +40929,7 @@ function gapPage(store, context2, planId, revision2, gapId, state = null) {
   else if (pending)
     panel2 = recordPanel(
       "Answer recorded",
-      html2`<p class="subj">${statusMark({ state: pending.kind })} ${gap.id}</p>
+      html2`<p class="e84-plan-subj">${statusMark({ state: pending.kind })} ${gap.id}</p>
 				<blockquote>${pending.value}</blockquote>
 				<p class="e84-field__help">
 					By ${pending.actor}. The agent applies it in the next revision of ${planId}.
@@ -40904,7 +40938,7 @@ function gapPage(store, context2, planId, revision2, gapId, state = null) {
   else if (decision)
     panel2 = recordPanel(
       "Decision",
-      html2`<p class="subj">${statusMark({ state: decision.kind })} ${gap.id}</p>
+      html2`<p class="e84-plan-subj">${statusMark({ state: decision.kind })} ${gap.id}</p>
 				<blockquote>${decision.value}</blockquote>
 				<p class="e84-field__help">By ${decision.actor}. Rationale: ${decision.rationale}</p>`
     );
@@ -40922,32 +40956,34 @@ function gapPage(store, context2, planId, revision2, gapId, state = null) {
 		<div data-region="banners">${newerBanner(detail)} ${runBanner}</div>
 		<div class="e84-split">
 			<div class="e84-stack">
-				<section aria-labelledby="consequence">
-					<h2 id="consequence">Consequence</h2>
+				<section class="e84-sec" aria-labelledby="consequence">
+					${sectionHeading({ title: "Consequence", id: "consequence" })}
 					<p class="e84-lede">${gap.consequence}</p>
 				</section>
-				${requirements.length ? html2`<section aria-labelledby="gap-requirements">
-								<h2 id="gap-requirements">Requirements</h2>
-								<ul class="records">
-									${requirements.map(
-    (requirement) => html2`<li>
-												<div class="record-h">
-													<span>${requirement.id}</span>
-												</div>
-												<p>${requirement.text}</p>
-												<p class="e84-muted e84-note">
-													Source <code>${requirement.source}</code>
-												</p>
-											</li>`
-  )}
-								</ul>
+				${requirements.length ? html2`<section class="e84-sec" aria-labelledby="gap-requirements">
+								${sectionHeading({ title: "Requirements", id: "gap-requirements" })}
+								${dataTable({
+    columns: ["ID", "Requirement"],
+    rows: requirements.map(
+      (requirement) => tableRow({
+        cells: [
+          { content: requirement.id, attrs: { class: "e84-nowrap" } },
+          html2`${requirement.text}
+													<div class="e84-muted">
+														Source <code>${requirement.source}</code>
+													</div>`
+        ]
+      })
+    ),
+    scroll: true
+  })}
 							</section>` : ""}
-				<section aria-labelledby="gap-tests">
-					<h2 id="gap-tests">Affected tests <span class="e84-muted">${tests.length}</span></h2>
-					${tests.length ? html2`<div class="stack">${tests.map((test) => testCard(detail, test))}</div>` : html2`<p class="e84-empty e84-empty--line">No test names this gap.</p>`}
+				<section class="e84-sec" aria-labelledby="gap-tests">
+					${sectionHeading({ title: "Affected tests", count: tests.length, id: "gap-tests" })}
+					${tests.length ? html2`<div class="e84-stack">${tests.map((test) => testCard(detail, test))}</div>` : html2`<p class="e84-empty e84-empty--line">No test names this gap.</p>`}
 				</section>
 			</div>
-			${side(panel2)}
+			<aside class="e84-split__side" aria-label="Decision">${decide(panel2, waits)}</aside>
 		</div>`;
   return {
     title: `${planId} ${gap.id}`,
@@ -40958,6 +40994,7 @@ function gapPage(store, context2, planId, revision2, gapId, state = null) {
       [subject, `/plans/${subject}`],
       [gap.id, null]
     ],
+    frame: `${planId}\\${gap.id}`,
     back: `/plans/${subject}`,
     nav: navigator(reviewOf(store, planId), "plan"),
     subjects: [`plan:${planId}`, "inbox", ...fromRun ? [`run:${fromRun.runId}`] : []],
@@ -41981,7 +42018,7 @@ function rulesList(context2, review) {
   const rows3 = review.map.rows.filter((row2) => row2.rule.id !== outside);
   if (!rows3.length) return emptyLine({ text: "This plan has no rules yet." });
   const editable = ruleEditable(review);
-  return html2`<div class="e84-list wide-title" role="list" aria-label="Rules of the plan" data-list>
+  return html2`<div class="e84-list e84-list--rules" role="list" aria-label="Rules of the plan" data-list>
 		${groupHeader({ label: "Rules", count: rows3.length })}
 		${rows3.map(
     (row2, index2) => listRow({
@@ -45897,7 +45934,7 @@ data: ${matched.join(",") || "*"}
   function verdictState(form) {
     return { ...emptyState(), values: values(form, ["verdict", "rationale", "actor"]) };
   }
-  function decide(request3, form, choices2, page2, record, staleCheck) {
+  function decide2(request3, form, choices2, page2, record, staleCheck) {
     const state = verdictState(form);
     const { actor, cookies } = actorFrom(request3, form);
     const view = () => page2(state);
@@ -45933,7 +45970,7 @@ data: ${matched.join(",") || "*"}
   }
   function decidePlan2(request3, form, planId, revision2) {
     const subject = `${planId}@${revision2}`;
-    decide(
+    decide2(
       request3,
       form,
       ["approve", "reject"],
@@ -45958,7 +45995,7 @@ data: ${matched.join(",") || "*"}
     );
   }
   function decideRun(request3, form, runId) {
-    decide(
+    decide2(
       request3,
       form,
       ["accept", "reject"],
@@ -48556,13 +48593,13 @@ function claimCommand(verdict) {
     print: (reply) => ({ facts: { claim: reply.data.claimId, verdict: reply.data.verdict } })
   };
 }
-function verdictCommand(positional, decide) {
+function verdictCommand(positional, decide2) {
   return {
     positionals: [positional],
     flags: { rationale: "value", "expect-sha": "value" },
     required: ["rationale"],
     write: true,
-    run: (store, args, { actor }) => decide(store, actor, value(args, positional), value(args, "rationale"), value(args, "expect-sha")),
+    run: (store, args, { actor }) => decide2(store, actor, value(args, positional), value(args, "rationale"), value(args, "expect-sha")),
     print: (reply) => ({ facts: { verdict: reply.data.verdict, sha256: short3(reply.data.sha256) } })
   };
 }

@@ -1,8 +1,9 @@
 import type { Store } from '../../store.ts'
 import { pagedOperations } from '../../views.ts'
 import type { Page } from '../layout.ts'
+import type { ListState } from '../lists.ts'
+import type { TableColumn } from '../components/data-table.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
-import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
 import { html, join, time, words } from '../html.ts'
 import { filterBar, listHref, listPage, listRegion, listState, logSpec, pageTrail, subjectLink } from '../lists.ts'
@@ -20,16 +21,36 @@ function logRow(row: LogRow) {
 	return tableRow({
 		attrs: { 'data-row': true, 'data-key': `op:${row.rowid}`, 'data-label': String(row.rowid) },
 		cells: [
-			{ content: time(row.at), attrs: { class: 'is-muted' } },
-			{ content: row.command, attrs: { class: 'is-mono' } },
+			{ content: row.command, attrs: { class: 'e84-nowrap' } },
 			html`${statusMark({ state: row.status === 'rejected' ? 'rejected_operation' : row.status, label: words(row.status) })}${
 				row.status === 'rejected' ? html`<p class="e84-note">${reasons(row.response).join(' ')}</p>` : ''
 			}`,
-			html`${row.actor}${via}`,
+			{ content: time(row.at), attrs: { class: 'e84-nowrap' } },
+			{ content: html`${row.actor}${via}`, attrs: { class: 'e84-nowrap' } },
 			subjects.length ? join(subjects.map(subjectLink), ' ') : html`<span class="e84-muted">no subject</span>`,
-			{ content: row.id, attrs: { class: 'is-mono is-muted' } },
+			{ content: row.id, attrs: { class: 'e84-nowrap' } },
 		],
 	})
+}
+
+const columns: Array<[string, string | null]> = [
+	['Command', 'command'],
+	['Status', 'status'],
+	['Time', 'time'],
+	['Actor', 'actor'],
+	['Subjects', null],
+	['Operation', null],
+]
+
+function header(state: ListState): TableColumn[] {
+	return columns.map(([label, sort]) =>
+		sort === state.sort
+			? {
+					label: html`<span class="e84-run-sorted">${label}</span>`,
+					attrs: { 'aria-sort': state.direction === 'asc' ? 'ascending' : 'descending' },
+				}
+			: label
+	)
 }
 
 export function logPage(store: Store, params: URLSearchParams): Page {
@@ -37,20 +58,18 @@ export function logPage(store: Store, params: URLSearchParams): Page {
 	const { page, state } = listPage(listState(params, spec), (query) => pagedOperations(store, query))
 	return {
 		title: 'Log',
+		frame: 'Log',
 		section: 'log',
 		subjects: ['*'],
 		address: listHref(spec, state),
 		...pageTrail(spec, state, page.total, 'Log'),
-		body: html`${heading({ title: 'Log', sub: 'Every write to the workspace.' })} ${filterBar(spec, state)}
-		${listRegion(
-			spec,
-			state,
-			page.total,
-			dataTable({
-				columns: ['Time', 'Command', 'Status', 'Actor', 'Subjects', 'Operation'],
-				rows: page.rows.map(logRow),
-				scroll: true,
-			})
-		)}`,
+		body: html`<p class="e84-lede">Every write to the workspace.</p>
+			${filterBar(spec, state)}
+			${listRegion(
+				spec,
+				state,
+				page.total,
+				dataTable({ columns: header(state), rows: page.rows.map(logRow), scroll: true })
+			)}`,
 	}
 }

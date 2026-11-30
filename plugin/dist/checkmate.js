@@ -20756,12 +20756,12 @@ function piRpcCatalog(program, workspace2, env, timeout) {
 }
 function piModels(stdout) {
   const lines2 = stripVTControlCharacters2(stdout).trim().split("\n");
-  const header = lines2.findIndex((line) => /^provider\s+model\s+context\b/.test(line.trim()));
-  if (header === -1) return lines2.some((line) => /^No models available\./.test(line.trim())) ? [] : void 0;
-  const columns = lines2[header].trim().split(/\s+/).length;
-  return lines2.slice(header + 1).flatMap((line) => {
+  const header3 = lines2.findIndex((line) => /^provider\s+model\s+context\b/.test(line.trim()));
+  if (header3 === -1) return lines2.some((line) => /^No models available\./.test(line.trim())) ? [] : void 0;
+  const columns3 = lines2[header3].trim().split(/\s+/).length;
+  return lines2.slice(header3 + 1).flatMap((line) => {
     const fields = line.trim().split(/\s{2,}/);
-    if (fields.length !== columns) return [];
+    if (fields.length !== columns3) return [];
     const [provider, model] = fields;
     const value2 = `${provider}/${model}`;
     return [{ value: value2, label: value2 }];
@@ -25645,13 +25645,13 @@ function checkStatus(store, planId, harness) {
       return loop("needs_retest", "qa", why, [...new Set(next)]);
     }
     const supplying = runs.filter((run2) => supplied.includes(run2.runId));
-    const waiting = supplying.filter((run2) => run2.acceptance === "pending");
-    if (waiting.length)
+    const waiting2 = supplying.filter((run2) => run2.acceptance === "pending");
+    if (waiting2.length)
       return loop(
         "awaits_acceptance",
         "oracle",
-        waiting.map((run2) => `${run2.runId} on build ${run2.build} waits for acceptance`),
-        waiting.map((run2) => `checkmate result accept ${run2.runId} --rationale "<why>"`)
+        waiting2.map((run2) => `${run2.runId} on build ${run2.build} waits for acceptance`),
+        waiting2.map((run2) => `checkmate result accept ${run2.runId} --rationale "<why>"`)
       );
     const names = supplying.map((run2) => run2.runId).join(", ");
     if (supplying.every((run2) => run2.acceptance === "approved"))
@@ -26052,14 +26052,14 @@ function evidenceBytes(store, id2) {
   };
 }
 var pageSizes = [25, 50, 100];
-function listQuery(query, columns, defaults) {
+function listQuery(query, columns3, defaults) {
   const limit = query.limit ?? 25;
   const offset = query.offset ?? 0;
   const sort = query.sort ?? defaults.sort;
   const direction = query.direction ?? (query.sort ? "asc" : defaults.direction);
   requireCondition(pageSizes.includes(limit), `Invalid limit: ${limit}. Use one of: ${pageSizes.join(", ")}.`);
   requireCondition(Number.isInteger(offset) && offset >= 0, `Invalid offset: ${offset}. Use 0 or more.`);
-  requireChoice(sort, columns, "sort column");
+  requireChoice(sort, columns3, "sort column");
   requireChoice(direction, ["asc", "desc"], "sort direction");
   return { limit, offset, sort, direction, q: query.q?.trim().toLowerCase() ?? "" };
 }
@@ -26074,13 +26074,13 @@ function filterValue(filters, names) {
   }
   return values;
 }
-function pageOf(rows3, query, columns, text2) {
+function pageOf(rows3, query, columns3, text2) {
   const matched = query.q ? rows3.filter(
     (row2) => text2(row2).some(
       (field2) => String(field2 ?? "").toLowerCase().includes(query.q)
     )
   ) : rows3;
-  const key2 = columns[query.sort];
+  const key2 = columns3[query.sort];
   const order = query.direction === "asc" ? 1 : -1;
   const position = new Map(matched.map((row2, index2) => [row2, index2]));
   const sorted2 = [...matched].sort((a, b) => {
@@ -26105,7 +26105,7 @@ function runStatus(row2) {
   return row2.state === "started" ? "started" : row2.acceptance ?? "finalized";
 }
 function pagedRuns(store, query = {}) {
-  const columns = {
+  const columns3 = {
     run: (row2) => row2.runId,
     plan: (row2) => `${row2.planId}@${String(row2.revision).padStart(9, "0")}`,
     build: (row2) => row2.build,
@@ -26115,12 +26115,12 @@ function pagedRuns(store, query = {}) {
     status: (row2) => runStatus(row2),
     started: (row2) => row2.startedAt
   };
-  const options4 = listQuery(query, Object.keys(columns), { sort: "started", direction: "desc" });
+  const options4 = listQuery(query, Object.keys(columns3), { sort: "started", direction: "desc" });
   const filters = filterValue(query.filters, { plan: null, build: null, status: runStatuses });
   const rows3 = runList(store, { planId: filters.plan, build: filters.build }).filter(
     (row2) => filters.status === void 0 || runStatus(row2) === filters.status
   );
-  return pageOf(rows3, options4, columns, (row2) => [
+  return pageOf(rows3, options4, columns3, (row2) => [
     row2.runId,
     `${row2.planId}@${row2.revision}`,
     row2.build,
@@ -26170,7 +26170,7 @@ function pagedOperations(store, query = {}) {
 }
 var severityOrder = ["critical", "high", "medium", "low"];
 function needsYou(store) {
-  const waiting = inbox(store);
+  const waiting2 = inbox(store);
   const asked2 = (gap) => ({
     key: `${gap.explorationId ? "question" : "gap"}:${gap.planId}:${gap.gapId}`,
     group: gap.severity === "blocking" ? "blocking" : "questions",
@@ -26185,7 +26185,7 @@ function needsYou(store) {
     runId: gap.runId,
     revision: gap.revision
   });
-  const claims = waiting.claims.map((claim) => ({
+  const claims = waiting2.claims.map((claim) => ({
     key: `claim:${claim.planId}:${claim.claimId}`,
     group: "claims",
     kind: "claim",
@@ -26199,7 +26199,7 @@ function needsYou(store) {
     runId: null,
     revision: null
   })).sort((a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity));
-  const plans = waiting.plans.map((plan) => ({
+  const plans = waiting2.plans.map((plan) => ({
     key: `plan:${plan.planId}@${plan.revision}`,
     group: "approvals",
     kind: "plan",
@@ -26213,7 +26213,7 @@ function needsYou(store) {
     runId: null,
     revision: plan.revision
   }));
-  const results = waiting.results.map((result) => ({
+  const results = waiting2.results.map((result) => ({
     key: `run:${result.runId}`,
     group: "approvals",
     kind: "result",
@@ -26227,7 +26227,7 @@ function needsYou(store) {
     runId: result.runId,
     revision: result.revision
   }));
-  const gaps = waiting.gaps.map(asked2);
+  const gaps = waiting2.gaps.map(asked2);
   const permissions = openPermissions(store).map((item) => ({
     key: `permission:${item.planId}:${item.askerId}/${item.id}`,
     group: "permissions",
@@ -28746,8 +28746,8 @@ function runsOf(store, explorationId, counts) {
   const stop = events.findLast((item) => item.step === "stop" && item.explorer === null);
   const done = events.find((item) => item.step === "done");
   const [claims, questions] = counts.get(`${status2.planId}:${explorationId}`) ?? [0, 0];
-  const waiting = explorationPermissions(store, explorationId).filter((item) => !item.decision).length;
-  const waits = waiting ? `waits for you: ${plural(waiting, "permission request")}` : status2.path === "session" ? "runs in the session that started the test" : "";
+  const waiting2 = explorationPermissions(store, explorationId).filter((item) => !item.decision).length;
+  const waits = waiting2 ? `waits for you: ${plural(waiting2, "permission request")}` : status2.path === "session" ? "runs in the session that started the test" : "";
   const firstFollow = events.findIndex((item) => item.step === "follow");
   const firstRun = firstFollow === -1 ? events : events.slice(0, firstFollow);
   const failure = status2.state === "failed" ? failureOf(status2.reason, status2.doneHint, firstRun) : null;
@@ -28931,11 +28931,11 @@ function crumbBar({ crumbs }) {
   ])}
 	</nav>`;
 }
-function heading({ title: title3, sub = null, crumbs, meta: meta2 = "", actions: actions2 = "", extra = "" }) {
+function heading({ title: title2, sub = null, crumbs, meta: meta2 = "", actions: actions2 = "", extra = "" }) {
   return html2`<header class="e84-heading">
 		<div class="e84-heading__text">
 			${crumbs ? crumbBar({ crumbs }) : ""}
-			<div class="e84-heading__title" data-heading>${title3}</div>
+			<div class="e84-heading__title" data-heading>${title2}</div>
 			${meta2 ? html2`<div class="e84-statline">${meta2}</div>` : ""}
 			${sub ? html2`<p class="e84-lede">${sub}</p>` : ""}
 		</div>
@@ -29153,14 +29153,14 @@ function gapPanel(context2, form, state) {
 		</form>
 	</section>`;
 }
-function recordPanel(title3, content, decided = "") {
+function recordPanel(title2, content, decided = "") {
   return html2`<section
 		class="e84-card decision"
 		aria-labelledby="decide-title"
 		data-region="decision"
 		${decided ? html2`data-decided-message="${decided}"` : ""}
 	>
-		<h2 class="e84-card__title" id="decide-title">${title3}</h2>
+		<h2 class="e84-card__title" id="decide-title">${title2}</h2>
 		${content}
 	</section>`;
 }
@@ -29442,49 +29442,41 @@ function confirmDialog() {
 	</dialog>`;
 }
 
-// plugin/src/ui/components/empty-state.ts
-function emptyNotice({ what, next, extra = "" }) {
-  return html2`<div class="e84-empty">
-		<span class="e84-empty__art" aria-hidden="true">· · · · · · · · · ·</span>
-		<b class="e84-empty__title">${what}</b>
-		<p class="e84-empty__text">${next}</p>
-		${extra}
-	</div>`;
-}
-function emptyLine({ text: text2 }) {
-  return html2`<p class="e84-empty e84-empty--line">${text2}</p>`;
-}
-
 // plugin/src/ui/components/evidence-viewer.ts
 function htmlPreview(file) {
   if (!file.href || file.mediaType !== htmlType) return null;
   return html2`<iframe
-		class="sc-evidence-frame"
+		class="e84-evidence__frame"
 		src="${file.href}?preview=1"
 		title="Preview of ${file.name}"
 		loading="lazy"
+		sandbox=""
 		referrerpolicy="no-referrer"
-		sandbox
 	></iframe>`;
+}
+function kindOf(file) {
+  if (imageTypes.includes(file.mediaType)) return "Image";
+  if (file.mediaType === htmlType) return "HTML";
+  if (file.mediaType.startsWith("text/") || file.mediaType.endsWith("json") || file.mediaType.endsWith("xml"))
+    return "Text";
+  return "File";
 }
 function download(file) {
   if (!file.href) return "";
-  return html2`<a
-		class="sc-evidence-act"
-		href="${file.href}"
-		download="${file.name}"
-		aria-label="Download ${file.name}"
-		>Download</a
-	>`;
+  return formButton({
+    label: "Download",
+    href: file.href,
+    quiet: true,
+    attrs: { download: file.name, "aria-label": `Download ${file.name}` }
+  });
 }
-function caption(file, open = "") {
-  const acts = download(file);
-  return html2`<figcaption>
-		<span class="sc-evidence-title"
-			><span class="sc-evidence-name">${file.name}</span>
-			${file.size ? html2`<span class="e84-muted">${size(file.size)}</span>` : ""}</span
+function bar(file, open = "") {
+  return html2`<figcaption class="e84-evidence__bar">
+		<span class="e84-evidence__title"
+			><span class="e84-evidence__name e84-ell" title="${file.name}">${file.name}</span
+			>${file.size ? html2`<span class="e84-evidence__size">${size(file.size)}</span>` : ""}</span
 		>
-		${open || acts ? html2`<span class="sc-evidence-acts">${open} ${acts}</span>` : ""}
+		<span class="e84-evidence__acts">${open}${download(file)}</span>
 	</figcaption>`;
 }
 function viewLink(opener, content, label = `View ${opener.name}`, extra = "") {
@@ -29498,15 +29490,28 @@ function viewLink(opener, content, label = `View ${opener.name}`, extra = "") {
 		>${content}</a
 	>`;
 }
+function figure2(file, body, open = "") {
+  return html2`<figure class="e84-evidence">
+		${bar(file, open)}
+		<div class="e84-evidence__body">${body}</div>
+	</figure>`;
+}
+function textOpener(file) {
+  if (!file.href) return "";
+  return viewLink(
+    { name: file.name, kind: "text", page: file.href, src: file.href },
+    "View",
+    void 0,
+    "e84-btn e84-btn--quiet"
+  );
+}
 function evidenceItem(file) {
-  if (file.size === 0)
-    return html2`<figure class="sc-evidence-item is-none">
-			<p class="sc-evidence-note">Empty file</p>
-			${caption(file)}
-		</figure>`;
+  if (file.size === 0) return figure2(file, html2`<p class="e84-evidence__none">Empty file</p>`);
   if (file.href && imageTypes.includes(file.mediaType))
-    return html2`<figure class="sc-evidence-item is-image">
-			<a
+    return figure2(
+      file,
+      html2`<a
+				class="e84-evidence__shot"
 				href="${file.href}"
 				data-view="image"
 				data-name="${file.name}"
@@ -29514,93 +29519,101 @@ function evidenceItem(file) {
 				aria-label="View ${file.name}"
 			>
 				<img src="${file.href}" alt="Evidence ${file.name}" loading="lazy" data-ev-image />
-				<span class="sc-evidence-note" hidden>This image cannot be shown.</span>
-			</a>
-			${caption(file)}
-		</figure>`;
+				<span class="e84-evidence__none" hidden>This image cannot be shown.</span>
+			</a>`
+    );
   const frame2 = htmlPreview(file);
-  if (frame2) return html2`<figure class="sc-evidence-item">${frame2}${caption(file)}</figure>`;
+  if (frame2) return figure2(file, frame2);
   if (file.text && (!file.href || shownAsText(file.mediaType, file.size)))
-    return html2`<figure class="sc-evidence-item is-text">
-			<pre tabindex="0" data-view-source>${file.text()}</pre>
-			${caption(
+    return figure2(
       file,
-      file.href ? viewLink(
-        { name: file.name, kind: "text", page: file.href, src: file.href },
-        "View",
-        void 0,
-        "ev-act"
-      ) : ""
-    )}
-		</figure>`;
-  return html2`<figure class="sc-evidence-item is-none">
-		<p class="sc-evidence-note">No preview for this file type.</p>
-		${caption(file)}
-	</figure>`;
+      html2`<pre class="e84-code__pre e84-evidence__text" tabindex="0" data-view-source>${file.text()}</pre>`,
+      textOpener(file)
+    );
+  return figure2(file, html2`<p class="e84-evidence__none">No preview for this file type.</p>`);
 }
 function evidenceList(files3, none4 = "") {
-  if (!files3.length) return none4 ? html2`<p class="e84-empty e84-empty--line">${none4}</p>` : "";
-  return html2`<div class="sc-evidence">${files3.map(evidenceItem)}</div>`;
+  if (!files3.length) return none4 ? html2`<p class="e84-evidence__none">${none4}</p>` : "";
+  return html2`<div class="e84-evidence-list">${files3.map(evidenceItem)}</div>`;
+}
+function zoomButton(glyph2, zoom, label, title2) {
+  return formButton({
+    label: key({ name: glyph2, spoken: false }),
+    quiet: true,
+    attrs: { type: "button", "data-zoom": zoom, "aria-label": label, title: title2 }
+  });
 }
 var evidenceOverlay = html2`<div
-	class="sc-overlay"
+	class="e84-evidence e84-evidence--overlay"
 	data-viewer
 	hidden
 	role="dialog"
 	aria-modal="true"
 	aria-label="Evidence viewer"
 >
-	<div class="sc-overlay-bar">
-		<span class="sc-overlay-name" data-viewer-name></span>
-		<span class="sc-overlay-tools" data-viewer-tools="image">
-			${formButton({ label: "-", inline: true, attrs: { type: "button", "data-zoom": "out", "aria-label": "Zoom out", title: "Zoom out (-)" } })}
-			<span class="sc-overlay-scale" data-viewer-scale>Fit</span>
-			${formButton({ label: "+", inline: true, attrs: { type: "button", "data-zoom": "in", "aria-label": "Zoom in", title: "Zoom in (+)" } })}
-			${formButton({ label: "Fit", inline: true, attrs: { type: "button", "data-zoom": "fit", title: "Fit to the window (0)" } })}
+	<div class="e84-evidence__bar">
+		<span class="e84-evidence__name" data-viewer-name></span>
+		<span class="e84-evidence__acts">
+			<span class="e84-evidence__tools" data-viewer-tools="image">
+				${zoomButton("-", "out", "Zoom out", "Zoom out (-)")}
+				<span class="e84-evidence__scale" data-viewer-scale>Fit</span>
+				${zoomButton("+", "in", "Zoom in", "Zoom in (+)")}
+				${formButton({ label: html2`${key({ name: "0", spoken: false })} Fit`, quiet: true, attrs: { type: "button", "data-zoom": "fit", title: "Fit to the window (0)" } })}
+			</span>
+			<label class="e84-evidence__tools e84-check" data-viewer-tools="text"
+				><input type="checkbox" data-viewer-wrap checked /><span
+					class="e84-check__box"
+					aria-hidden="true"
+				></span>
+				Wrap lines ${key({ name: "w" })}</label
+			>
+			${formButton({ label: "Download", href: "#", quiet: true, attrs: { "data-viewer-download": true, download: true } })}
+			${formButton({ label: html2`${key({ name: "Esc" })} Close`, quiet: true, attrs: { type: "button", "data-viewer-close": true } })}
 		</span>
-		<label class="sc-overlay-tools is-wrap" data-viewer-tools="text"
-			><input type="checkbox" data-viewer-wrap checked /> Wrap lines ${key({ name: "w" })}</label
-		>
-		${formButton({ label: "Download", href: "#", inline: true, attrs: { "data-viewer-download": true, download: true } })}
-		${formButton({ label: html2`Close ${key({ name: "Esc" })}`, inline: true, attrs: { type: "button", "data-viewer-close": true } })}
 	</div>
-	<div class="sc-overlay-body" data-viewer-body>
+	<div class="e84-evidence__stage" data-viewer-body>
 		<img data-viewer-image alt="" hidden />
-		<pre class="sc-overlay-text" data-viewer-text tabindex="0" hidden></pre>
-		<div class="sc-overlay-note" data-viewer-note hidden>
+		<pre class="e84-code__pre e84-evidence__text" data-viewer-text tabindex="0" hidden></pre>
+		<div class="e84-evidence__note" data-viewer-note hidden>
 			<p data-viewer-message></p>
-			${formButton({ label: "Download", href: "#", inline: true, attrs: { "data-viewer-note-download": true, download: true } })}
+			${formButton({ label: "Download", href: "#", attrs: { "data-viewer-note-download": true, download: true } })}
 		</div>
 	</div>
 </div>`;
 function evidenceFiles2({ files: files3, base: base2, current: current3, inViewer: viewer = false }) {
-  if (!files3.length) return emptyLine({ text: "The tester gave no evidence." });
-  return html2`<div class="sc-files" role="listbox" aria-label="Evidence">
+  if (!files3.length) return html2`<p class="e84-evidence__none">The tester gave no evidence.</p>`;
+  return html2`<div class="e84-files" role="listbox" aria-label="Evidence">
 		${files3.map(
     (file, index2) => html2`<a
-					class="sc-file${current3 === index2 ? " hl" : ""}"
+					class="e84-file${current3 === index2 ? " is-sel" : ""}"
 					role="option"
 					aria-selected="${current3 === index2 ? "true" : "false"}"
 					tabindex="-1"
 					href="${`${base2}&file=${index2}`}"
 					${viewer ? html2`data-vfile="${index2}"` : html2`data-sub data-href="${`${base2}&file=${index2}`}"`}
 					data-label="${file.name}"
-					><span class="sc-file-k">${index2 + 1}</span
-					><span class="e84-ell" title="${file.name}">${file.name}</span
-					><span class="sc-file-k">${viewer ? file.size ? size(file.size) : "" : "View"}</span></a
+					><span class="e84-file__n">${index2 + 1}</span
+					><span class="e84-file__name e84-ell" title="${file.name}">${file.name}</span
+					><span class="e84-file__size">${file.size ? size(file.size) : ""}</span
+					><span class="e84-file__kind">${kindOf(file)}</span
+					><span class="e84-file__open"
+						>${viewer ? "" : html2`${key({ name: "\u21B5", spoken: false })} View`}</span
+					></a
 				>`
   )}
 	</div>`;
 }
 function evidencePreview({ file }) {
-  if (file.size === 0 && file.href) return emptyLine({ text: "Empty file." });
+  if (file.size === 0 && file.href) return html2`<p class="e84-evidence__none">Empty file.</p>`;
   if (file.href && imageTypes.includes(file.mediaType))
-    return html2`<img src="${file.href}" alt="Evidence ${file.name}" data-ev-image /><span class="e84-empty" hidden
+    return html2`<img class="e84-evidence__img" src="${file.href}" alt="Evidence ${file.name}" data-ev-image /><span
+				class="e84-evidence__none"
+				hidden
 				>This image cannot be shown.</span
 			>`;
   if (file.text && (!file.href || shownAsText(file.mediaType, file.size)))
-    return html2`<pre tabindex="0">${file.text()}</pre>`;
-  return htmlPreview(file) ?? emptyLine({ text: "No preview for this file type." });
+    return html2`<pre class="e84-code__pre e84-evidence__text" tabindex="0">${file.text()}</pre>`;
+  return htmlPreview(file) ?? html2`<p class="e84-evidence__none">No preview for this file type.</p>`;
 }
 
 // plugin/src/ui/components/find-palette.ts
@@ -29807,20 +29820,20 @@ var wordKinds = {
   not_running: "stop"
 };
 var plainWords = ["cost", "elapsed", "phase", "rule", "stored", "build_state", "built-in"];
-function wordMark({ state, label, title: title3, attrs }) {
+function wordMark({ state, label, title: title2, attrs }) {
   if (plainWords.includes(state))
-    return html2`<span class="e84-word" ${attributes({ title: title3, ...attrs })}>${label}</span>`;
-  return status(wordKinds[state] ?? "question", label, { title: title3, ...attrs });
+    return html2`<span class="e84-word" ${attributes({ title: title2, ...attrs })}>${label}</span>`;
+  return status(wordKinds[state] ?? "question", label, { title: title2, ...attrs });
 }
 var statusStates = Object.keys(statusKinds);
 var wordStates = [...Object.keys(wordKinds), ...plainWords];
 
 // plugin/src/ui/components/status-bar.ts
-function switchForm(context2, name2, value2, label, title3) {
+function switchForm(context2, name2, value2, label, title2) {
   return html2`<form method="post" action="/theme" class="e84-prompt__form" data-theme-form>
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<input type="hidden" name="back" value="${context2.path}" />
-		<button class="e84-btn e84-btn--quiet" name="${name2}" value="${value2}" title="${title3}" aria-label="${title3}">
+		<button class="e84-btn e84-btn--quiet" name="${name2}" value="${value2}" title="${title2}" aria-label="${title2}">
 			${label}
 		</button>
 	</form>`;
@@ -29838,7 +29851,7 @@ function themeForms(context2) {
 }
 function promptStatus(context2) {
   const back = encodeURIComponent(context2.path);
-  const waiting = context2.queueCount;
+  const waiting2 = context2.queueCount;
   const actor = context2.actor ? html2`<a class="e84-prompt__actor" href="/actor?back=${back}" title="${context2.actor}. Change your name"
 				>${context2.actor}</a
 			>` : html2`<a class="e84-prompt__actor e84-hot" href="/actor?back=${back}">Set your name</a>`;
@@ -29873,9 +29886,9 @@ function promptStatus(context2) {
 			href="/"
 			title="Items that wait for you in all plans"
 			data-region="nav-count"
-			${waiting ? "" : html2`hidden`}
+			${waiting2 ? "" : html2`hidden`}
 			>${markGlyph("you")}<span
-				>${waiting}<span class="e84-prompt__long"> ${waiting === 1 ? "needs" : "need"} you</span
+				>${waiting2}<span class="e84-prompt__long"> ${waiting2 === 1 ? "needs" : "need"} you</span
 				><span class="e84-prompt__all"> · all plans</span></span
 			></a
 		>
@@ -30108,7 +30121,7 @@ async function contactUi(workspace2, action2) {
 // plugin/src/ui/components/fold.ts
 function fold({
   key: key2,
-  title: title3,
+  title: title2,
   headingId,
   bodyId,
   link: link2 = "",
@@ -30118,7 +30131,7 @@ function fold({
   listRegion: listRegion2 = false,
   body
 }) {
-  const heading3 = html2`${title3}${count2 === null ? "" : html2` <b>${count2}</b>`}`;
+  const heading3 = html2`${title2}${count2 === null ? "" : html2` <b>${count2}</b>`}`;
   return html2`<details
 		class="e84-fold"
 		data-open-key="${key2}"
@@ -30144,7 +30157,7 @@ function rowClass({ settled, current: current3, blocking }) {
 }
 function listRow(row2) {
   const role = row2.inListbox ? html2`role="option" aria-selected="false"` : html2`role="listitem"`;
-  const title3 = row2.titleHref ? html2`<a class="e84-row__title" title="${row2.titleText}" tabindex="-1" href="${row2.titleHref}"
+  const title2 = row2.titleHref ? html2`<a class="e84-row__title" title="${row2.titleText}" tabindex="-1" href="${row2.titleHref}"
 				>${row2.title}</a
 			>` : html2`<span class="e84-row__title" title="${row2.titleText}">${row2.title}</span>`;
   return html2`<div
@@ -30166,7 +30179,7 @@ function listRow(row2) {
 					></label>`}
 		<span class="e84-row__mark">${row2.tag}</span>
 		${row2.idTitle === void 0 ? html2`<span class="e84-row__id">${row2.shownId}</span>` : html2`<span class="e84-row__id" title="${row2.idTitle}">${row2.shownId}</span>`}
-		${title3}
+		${title2}
 		${row2.metaText === void 0 ? html2`<span class="e84-row__meta">${row2.meta}</span>` : html2`<span class="e84-row__meta" title="${row2.metaText}">${row2.meta}</span>`}
 		${row2.options ?? ""} ${row2.extra ?? ""}
 	</div>`;
@@ -31146,12 +31159,12 @@ function resultCell({ result }) {
 		>${symbol}</span
 	>`;
 }
-function board({ builds, label, columns }) {
+function board({ builds, label, columns: columns3 }) {
   if (!builds.length) return html2`<span></span>`;
   return html2`<div class="e84-board" role="img" aria-label="${label}">
 		<div class="e84-board__row e84-board__cols" aria-hidden="true">
 			<span class="e84-board__label"></span
-			>${columns.map((column2) => html2`<span class="e84-board__col" title="${column2.title}">${column2.label}</span>`)}
+			>${columns3.map((column2) => html2`<span class="e84-board__col" title="${column2.title}">${column2.label}</span>`)}
 		</div>
 		${builds.map(
     (build) => html2`<div class="e84-board__row" title="${build.build}">
@@ -31190,10 +31203,10 @@ function railRow(row2) {
 }
 function railCount({
   value: value2,
-  waitsOnYou = false,
-  title: title3
+  waitsOnYou: waitsOnYou2 = false,
+  title: title2
 }) {
-  return title3 === void 0 ? html2`<b class="e84-rail__count${waitsOnYou ? " e84-rail__count--hot" : ""}">${value2}</b>` : html2`<b class="e84-rail__count${waitsOnYou ? " e84-rail__count--hot" : ""}" title="${title3}">${value2}</b>`;
+  return title2 === void 0 ? html2`<b class="e84-rail__count${waitsOnYou2 ? " e84-rail__count--hot" : ""}">${value2}</b>` : html2`<b class="e84-rail__count${waitsOnYou2 ? " e84-rail__count--hot" : ""}" title="${title2}">${value2}</b>`;
 }
 function railCells({ cells: cells2 }) {
   return html2`<span class="e84-rail__cells">${cells2.map(boardCell)}</span>`;
@@ -31312,45 +31325,45 @@ function questionItem(question, needs) {
     permission: null
   };
 }
-function waitingItem(planId, waiting) {
-  if (waiting.kind === "gap")
+function waitingItem(planId, waiting2) {
+  if (waiting2.kind === "gap")
     return {
-      key: `g:${waiting.id}`,
+      key: `g:${waiting2.id}`,
       kind: "gap",
-      id: waiting.id,
-      title: waiting.title,
+      id: waiting2.id,
+      title: waiting2.title,
       rule: null,
       builds: [],
       needs: true,
-      blocking: waiting.group === "blocking",
+      blocking: waiting2.group === "blocking",
       severity: null,
       topic: null,
-      href: `/plans/${planId}@${waiting.revision}/gaps/${waiting.id}`,
-      meta: waiting.runId ? `run gap \xB7 ${waiting.runId}` : "plan gap",
+      href: `/plans/${planId}@${waiting2.revision}/gaps/${waiting2.id}`,
+      meta: waiting2.runId ? `run gap \xB7 ${waiting2.runId}` : "plan gap",
       claim: null,
       detail: null,
       question: null,
-      waiting,
+      waiting: waiting2,
       permission: null
     };
-  const plan = waiting.kind === "plan";
+  const plan = waiting2.kind === "plan";
   return {
-    key: plan ? `p:${waiting.id}` : `r:${waiting.id}`,
+    key: plan ? `p:${waiting2.id}` : `r:${waiting2.id}`,
     kind: "approval",
-    id: waiting.id,
-    title: plan ? `Approve ${waiting.id}: ${waiting.title}` : waiting.title,
+    id: waiting2.id,
+    title: plan ? `Approve ${waiting2.id}: ${waiting2.title}` : waiting2.title,
     rule: null,
     builds: [],
     needs: true,
     blocking: false,
     severity: null,
     topic: null,
-    href: plan ? `/plans/${waiting.id}` : `/runs/${waiting.id}`,
-    meta: plan ? `plan \xB7 ${waiting.state ?? "pending"}` : "run result",
+    href: plan ? `/plans/${waiting2.id}` : `/runs/${waiting2.id}`,
+    meta: plan ? `plan \xB7 ${waiting2.state ?? "pending"}` : "run result",
     claim: null,
     detail: null,
     question: null,
-    waiting,
+    waiting: waiting2,
     permission: null
   };
 }
@@ -31378,15 +31391,15 @@ function permissionItem(item) {
 function reviewOf(store, planId, harness) {
   const map = ruleMap(store, planId);
   const details = new Map(claimDetails(store, planId).map((detail) => [detail.id, detail]));
-  const waiting = needsYou(store).items.filter((item) => item.planId === planId);
-  const waits = new Set(waiting.map((item) => `${item.kind}:${item.id}`));
+  const waiting2 = needsYou(store).items.filter((item) => item.planId === planId);
+  const waits = new Set(waiting2.map((item) => `${item.kind}:${item.id}`));
   const claims = mergedClaims(store, planId).map(
     (claim) => claimItem(planId, claim, details.get(claim.id) ?? null, waits.has(`claim:${claim.id}`))
   );
   const questions = mergedQuestions(store, planId).map(
     (question) => questionItem(question, waits.has(`question:${question.id}`))
   );
-  const others = waiting.filter((item) => ["gap", "plan", "result"].includes(item.kind));
+  const others = waiting2.filter((item) => ["gap", "plan", "result"].includes(item.kind));
   const known = new Set(map.rows.map((row2) => row2.rule.id));
   const items = [
     ...openPermissions(store, planId).map(permissionItem),
@@ -31873,14 +31886,14 @@ var levelNotes = {
   normal: "2 testers and a verifier",
   deep: "3 testers and a verifier"
 };
-function shell(id2, title3, gone, action2, context2, body) {
+function shell(id2, title2, gone, action2, context2, body) {
   return html2`<dialog
 		class="e84-dialog e84-dialog--act"
 		data-act-dialog="${id2}"
 		data-gone="${gone}"
 		aria-labelledby="act-${id2}-title"
 	>
-		<h2 id="act-${id2}-title" data-act-title>${title3}</h2>
+		<h2 id="act-${id2}-title" data-act-title>${title2}</h2>
 		<form method="post" action="${action2}" class="e84-form" data-act-form>
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
 			<div data-act-error aria-live="polite"></div>
@@ -32206,6 +32219,19 @@ function testerStopOption(explorationId, explorer, n) {
   });
 }
 
+// plugin/src/ui/components/empty-state.ts
+function emptyNotice({ what, next, extra = "" }) {
+  return html2`<div class="e84-empty">
+		<span class="e84-empty__art" aria-hidden="true">· · · · · · · · · ·</span>
+		<b class="e84-empty__title">${what}</b>
+		<p class="e84-empty__text">${next}</p>
+		${extra}
+	</div>`;
+}
+function emptyLine({ text: text2 }) {
+  return html2`<p class="e84-empty e84-empty--line">${text2}</p>`;
+}
+
 // plugin/src/ui/components/data-table.ts
 function isWrapped(value2, key2) {
   return typeof value2 === "object" && value2 !== null && key2 in value2;
@@ -32221,12 +32247,12 @@ function tableRow({ cells: cells2, attrs }) {
 		${cells2.map(cell2)}
 	</tr>`;
 }
-function dataTable({ columns, rows: rows3, scroll = false, attrs }) {
+function dataTable({ columns: columns3, rows: rows3, scroll = false, attrs }) {
   const { class: extra, ...rest } = attrs ?? {};
   const table2 = html2`<table class="e84-table${extra ? ` ${extra}` : ""}" ${attributes(rest)}>
 		<thead>
 			<tr>
-				${columns.map(column)}
+				${columns3.map(column)}
 			</tr>
 		</thead>
 		<tbody>
@@ -32240,8 +32266,8 @@ function dataTable({ columns, rows: rows3, scroll = false, attrs }) {
 function metrics({ items }) {
   return html2`<div class="e84-metrics">
 		${items.map(
-    ({ value: value2, name: name2, waitsOnYou }) => html2`<div
-					class="e84-metric e84-metric--inline${waitsOnYou ? " e84-metric--hot" : value2 ? "" : " e84-metric--zero"}"
+    ({ value: value2, name: name2, waitsOnYou: waitsOnYou2 }) => html2`<div
+					class="e84-metric e84-metric--inline${waitsOnYou2 ? " e84-metric--hot" : value2 ? "" : " e84-metric--zero"}"
 				>
 					<span class="e84-metric__n">${String(value2).padStart(2, "0")}</span
 					><span class="e84-metric__label">${name2}</span>
@@ -32360,12 +32386,12 @@ function filterBar(spec2, state) {
 		${formButton({ label: "Clear", href: spec2.path, quiet: true, attrs: { "data-list-clear": true } })}
 	</form>`;
 }
-function pageTrail(spec2, state, total, title3) {
+function pageTrail(spec2, state, total, title2) {
   const last = Math.max(1, Math.ceil(total / state.size));
   if (last === 1) return { back: "/" };
   return {
     back: state.page > 1 ? listHref(spec2, state, { page: 1 }) : "/",
-    crumbs: [[`${title3} \xB7 page ${state.page} of ${last}`, null]]
+    crumbs: [[`${title2} \xB7 page ${state.page} of ${last}`, null]]
   };
 }
 function pager(spec2, state, total) {
@@ -32569,7 +32595,7 @@ function tableEntry(entry2) {
 }
 function row(run2, n, now, shape) {
   const items = options2(run2);
-  const title3 = `${run2.planId} \xB7 ${run2.follow ? "Follow-up" : "Test"} ${run2.build}${run2.level && !run2.follow ? ` \xB7 ${run2.level}` : ""}${sentence2(run2) ? ` \xB7 ${sentence2(run2)}` : ""}`;
+  const title2 = `${run2.planId} \xB7 ${run2.follow ? "Follow-up" : "Test"} ${run2.build}${run2.level && !run2.follow ? ` \xB7 ${run2.level}` : ""}${sentence2(run2) ? ` \xB7 ${sentence2(run2)}` : ""}`;
   const label = run2.follow ? `${run2.explorationId} follow-up` : run2.explorationId;
   if (shape === "table")
     return tableEntry({
@@ -32579,7 +32605,7 @@ function row(run2, n, now, shape) {
       label,
       mark: statusMark({ state: run2.state }),
       shownId: run2.explorationId,
-      title: title3,
+      title: title2,
       meta: join20(meta(run2, now), " \xB7 "),
       metaText: metaText(run2, now),
       options: optionsBox(items)
@@ -32592,8 +32618,8 @@ function row(run2, n, now, shape) {
     tag: statusMark({ state: run2.state }),
     shownId: run2.explorationId,
     idTitle: run2.explorationId,
-    title: title3,
-    titleText: title3,
+    title: title2,
+    titleText: title2,
     meta: join20(meta(run2, now), " \xB7 "),
     metaText: metaText(run2, now),
     options: optionsBox(items)
@@ -32614,7 +32640,7 @@ function chatRow(turn3, n, now, shape) {
     turn3.costUsd === null ? null : money(turn3.costUsd)
   ];
   const metaText2 = [turn3.asker, turn3.askedAt, spent, turn3.costUsd === null ? null : money(turn3.costUsd)].filter(Boolean).join(" \xB7 ");
-  const title3 = `Chat message \xB7 ${turn3.text.trim().split("\n")[0]}`;
+  const title2 = `Chat message \xB7 ${turn3.text.trim().split("\n")[0]}`;
   const mark = statusMark({ state: turn3.state, label: turn3.state === "answered" ? "Completed" : void 0 });
   if (shape === "table")
     return tableEntry({
@@ -32624,7 +32650,7 @@ function chatRow(turn3, n, now, shape) {
       label: turn3.id,
       mark,
       shownId: turn3.id,
-      title: title3,
+      title: title2,
       meta: join20(meta2, " \xB7 "),
       metaText: metaText2,
       options: ""
@@ -32637,8 +32663,8 @@ function chatRow(turn3, n, now, shape) {
     tag: mark,
     shownId: turn3.id,
     idTitle: turn3.id,
-    title: title3,
-    titleText: title3,
+    title: title2,
+    titleText: title2,
     meta: join20(meta2, " \xB7 "),
     metaText: metaText2
   });
@@ -32664,7 +32690,7 @@ function activityPage(store, context2, params, defaults) {
   const shown2 = { ...state, page: Math.min(state.page, lastPage) };
   const page2 = { rows: entries2.slice((shown2.page - 1) * shown2.size, shown2.page * shown2.size) };
   const now = Date.now();
-  const waiting = context2.queueCount;
+  const waiting2 = context2.queueCount;
   const running3 = page2.rows.filter((entry2) => entry2.running);
   const earlier = page2.rows.filter((entry2) => !entry2.running);
   let n = 0;
@@ -32687,7 +32713,7 @@ function activityPage(store, context2, params, defaults) {
       actions: metrics({
         items: [
           { value: running3.length, name: "running", waitsOnYou: false },
-          { value: waiting, name: "wait on you", waitsOnYou: waiting > 0 }
+          { value: waiting2, name: "wait on you", waitsOnYou: waiting2 > 0 }
         ]
       })
     })}
@@ -32737,14 +32763,14 @@ function drawer({ back, key: key2, label, path, slot, head, body }) {
 		<div class="e84-drawer__body">${slot} ${head} ${body}</div>
 	</aside>`;
 }
-function drawerHead({ label, tags: tags3, title: title3, titleText, facts: facts2 = "", options: options4 = [], onOwnPage = false }) {
+function drawerHead({ label, tags: tags3, title: title2, titleText, facts: facts2 = "", options: options4 = [], onOwnPage = false }) {
   const heading3 = onOwnPage ? html2`<h1
 				id="record-title"
 				class="e84-drawer__question"
 				${titleText === void 0 ? "" : html2`title="${titleText}"`}
 			>
-				${title3}
-			</h1>` : html2`<h2 id="record-title" class="e84-drawer__question">${title3}</h2>`;
+				${title2}
+			</h1>` : html2`<h2 id="record-title" class="e84-drawer__question">${title2}</h2>`;
   return html2`<section class="e84-drawer__top" tabindex="-1" data-sub data-label="${label}">
 		<div class="e84-statline">${tags3}</div>
 		${heading3} ${options4.length ? html2`<div class="e84-options" aria-label="Options">${options4}</div>` : ""}
@@ -35514,12 +35540,12 @@ function table(state, startLine, endLine, silent) {
     pos++;
   }
   let lineText = getLine(state, startLine + 1);
-  let columns = lineText.split("|");
+  let columns3 = lineText.split("|");
   const aligns = [];
-  for (let i = 0; i < columns.length; i++) {
-    const t = columns[i].trim();
+  for (let i = 0; i < columns3.length; i++) {
+    const t = columns3[i].trim();
     if (!t) {
-      if (i === 0 || i === columns.length - 1) continue;
+      if (i === 0 || i === columns3.length - 1) continue;
       else return false;
     }
     if (!/^:?-+:?$/.test(t)) return false;
@@ -35530,10 +35556,10 @@ function table(state, startLine, endLine, silent) {
   lineText = getLine(state, startLine).trim();
   if (lineText.indexOf("|") === -1) return false;
   if (state.sCount[startLine] - state.blkIndent >= 4) return false;
-  columns = escapedSplit(lineText);
-  if (columns.length && columns[0] === "") columns.shift();
-  if (columns.length && columns[columns.length - 1] === "") columns.pop();
-  const columnCount = columns.length;
+  columns3 = escapedSplit(lineText);
+  if (columns3.length && columns3[0] === "") columns3.shift();
+  if (columns3.length && columns3[columns3.length - 1] === "") columns3.pop();
+  const columnCount = columns3.length;
   if (columnCount === 0 || columnCount !== aligns.length) return false;
   if (silent) return true;
   const oldParentType = state.parentType;
@@ -35546,11 +35572,11 @@ function table(state, startLine, endLine, silent) {
   token_tho.map = [startLine, startLine + 1];
   const token_htro = state.push("tr_open", "tr", 1);
   token_htro.map = [startLine, startLine + 1];
-  for (let i = 0; i < columns.length; i++) {
+  for (let i = 0; i < columns3.length; i++) {
     const token_ho = state.push("th_open", "th", 1);
     if (aligns[i]) token_ho.attrs = [["style", `text-align:${aligns[i]}`]];
     const token_il = state.push("inline", "", 0);
-    token_il.content = columns[i].trim();
+    token_il.content = columns3[i].trim();
     token_il.children = [];
     state.push("th_close", "th", -1);
   }
@@ -35569,10 +35595,10 @@ function table(state, startLine, endLine, silent) {
     lineText = getLine(state, nextLine2).trim();
     if (!lineText) break;
     if (state.sCount[nextLine2] - state.blkIndent >= 4) break;
-    columns = escapedSplit(lineText);
-    if (columns.length && columns[0] === "") columns.shift();
-    if (columns.length && columns[columns.length - 1] === "") columns.pop();
-    autocompletedCells += columnCount - columns.length;
+    columns3 = escapedSplit(lineText);
+    if (columns3.length && columns3[0] === "") columns3.shift();
+    if (columns3.length && columns3[columns3.length - 1] === "") columns3.pop();
+    autocompletedCells += columnCount - columns3.length;
     if (autocompletedCells > MAX_AUTOCOMPLETED_CELLS) break;
     if (nextLine2 === startLine + 2) {
       const token_tbo = state.push("tbody_open", "tbody", 1);
@@ -35584,7 +35610,7 @@ function table(state, startLine, endLine, silent) {
       const token_tdo = state.push("td_open", "td", 1);
       if (aligns[i]) token_tdo.attrs = [["style", `text-align:${aligns[i]}`]];
       const token_il = state.push("inline", "", 0);
-      token_il.content = columns[i] ? columns[i].trim() : "";
+      token_il.content = columns3[i] ? columns3[i].trim() : "";
       token_il.children = [];
       state.push("td_close", "td", -1);
     }
@@ -36045,12 +36071,12 @@ function reference(state, startLine, _endLine, silent) {
     max = lineEnd(state, nextLine2++);
     titleRes = state.md.helpers.parseLinkTitle(src, pos, max, titleRes);
   }
-  let title3;
+  let title2;
   if (titleStart !== destEndPos && titleRes.ok) {
-    title3 = titleRes.str;
+    title2 = titleRes.str;
     pos = titleRes.pos;
   } else {
-    title3 = "";
+    title2 = "";
     pos = destEndPos;
     max = destEndMax;
     nextLine2 = destEndLineNo;
@@ -36060,8 +36086,8 @@ function reference(state, startLine, _endLine, silent) {
     pos++;
   }
   if (pos < max && src.charCodeAt(pos) !== 10) {
-    if (title3) {
-      title3 = "";
+    if (title2) {
+      title2 = "";
       pos = destEndPos;
       max = destEndMax;
       nextLine2 = destEndLineNo;
@@ -36077,7 +36103,7 @@ function reference(state, startLine, _endLine, silent) {
   if (silent) return true;
   if (typeof state.env.references === "undefined") state.env.references = {};
   if (typeof state.env.references[label] === "undefined") state.env.references[label] = {
-    title: title3,
+    title: title2,
     href
   };
   const token = state.push("reference_definition", "", 0);
@@ -36890,7 +36916,7 @@ var emphasis_default = {
 function link(state, silent) {
   let code2, label, res, ref;
   let href = "";
-  let title3 = "";
+  let title2 = "";
   let start = state.pos;
   let parseReference = true;
   if (state.src.charCodeAt(state.pos) !== 91) return false;
@@ -36921,7 +36947,7 @@ function link(state, silent) {
       }
       res = state.md.helpers.parseLinkTitle(state.src, pos, state.posMax);
       if (pos < max && start !== pos && res.ok) {
-        title3 = res.str;
+        title2 = res.str;
         pos = res.pos;
         for (; pos < max; pos++) {
           code2 = state.src.charCodeAt(pos);
@@ -36948,7 +36974,7 @@ function link(state, silent) {
       return false;
     }
     href = ref.href;
-    title3 = ref.title;
+    title2 = ref.title;
   }
   if (!silent) {
     state.pos = labelStart;
@@ -36956,7 +36982,7 @@ function link(state, silent) {
     const token_o = state.push("link_open", "a", 1);
     const attrs = [["href", href]];
     token_o.attrs = attrs;
-    if (title3) attrs.push(["title", title3]);
+    if (title2) attrs.push(["title", title2]);
     if (label) {
       const meta2 = /* @__PURE__ */ Object.create(null);
       meta2.label = label;
@@ -36972,7 +36998,7 @@ function link(state, silent) {
   return true;
 }
 function image(state, silent) {
-  let code2, content, label, pos, ref, res, title3, start;
+  let code2, content, label, pos, ref, res, title2, start;
   let href = "";
   const oldPos = state.pos;
   const max = state.posMax;
@@ -37003,13 +37029,13 @@ function image(state, silent) {
     }
     res = state.md.helpers.parseLinkTitle(state.src, pos, state.posMax);
     if (pos < max && start !== pos && res.ok) {
-      title3 = res.str;
+      title2 = res.str;
       pos = res.pos;
       for (; pos < max; pos++) {
         code2 = state.src.charCodeAt(pos);
         if (!isSpace(code2) && code2 !== 10) break;
       }
-    } else title3 = "";
+    } else title2 = "";
     if (pos >= max || state.src.charCodeAt(pos) !== 41) {
       state.pos = oldPos;
       return false;
@@ -37031,7 +37057,7 @@ function image(state, silent) {
       return false;
     }
     href = ref.href;
-    title3 = ref.title;
+    title2 = ref.title;
   }
   if (!silent) {
     content = state.src.slice(labelStart, labelEnd);
@@ -37042,7 +37068,7 @@ function image(state, silent) {
     token.attrs = attrs;
     token.children = tokens;
     token.content = content;
-    if (title3) attrs.push(["title", title3]);
+    if (title2) attrs.push(["title", title2]);
     if (label) {
       const meta2 = /* @__PURE__ */ Object.create(null);
       meta2.label = label;
@@ -39222,7 +39248,7 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
   const phase = live.phases.find((row2) => `phase:${row2.phase}` === asked2);
   const label = explorer ? explorer.explorer : phase ? phase.phase : null;
   const review = reviewOf(store, live.planId);
-  const title3 = live.running ? "Testers now" : "Testers";
+  const title2 = live.running ? "Testers now" : "Testers";
   const others = review.explorations.filter((item) => item.explorationId !== explorationId).reverse();
   const permissions = explorationPermissions(store, explorationId);
   const open = permissions.filter((item) => !item.decision);
@@ -39238,7 +39264,7 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
   const detail = explorer ? explorerDetail(store, live, explorer, html2``) : phase ? phaseDetail(live, phase, html2``) : summaryDetail(store, live, html2``, runOptions(live, run2, others));
   return {
     viewer: true,
-    title: label ? `${explorationId} \xB7 ${label}` : `${title3} \xB7 ${explorationId}`,
+    title: label ? `${explorationId} \xB7 ${label}` : `${title2} \xB7 ${explorationId}`,
     section: "home",
     subjects: [`exploration:${explorationId}`, `plan:${live.planId}`],
     crumbs: [
@@ -39257,7 +39283,7 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
         [review.target, null]
       ]
     })}
-					<h1>${title3}</h1>
+					<h1>${title2}</h1>
 					<p>
 						Session ${explorationId} on build ${live.build} · ${live.instanceId} ·
 						${live.level ?? "no level"} ·
@@ -39426,34 +39452,48 @@ function logRow(row2) {
   return tableRow({
     attrs: { "data-row": true, "data-key": `op:${row2.rowid}`, "data-label": String(row2.rowid) },
     cells: [
-      { content: time(row2.at), attrs: { class: "is-muted" } },
-      { content: row2.command, attrs: { class: "is-mono" } },
+      { content: row2.command, attrs: { class: "e84-nowrap" } },
       html2`${statusMark({ state: row2.status === "rejected" ? "rejected_operation" : row2.status, label: words2(row2.status) })}${row2.status === "rejected" ? html2`<p class="e84-note">${reasons(row2.response).join(" ")}</p>` : ""}`,
-      html2`${row2.actor}${via}`,
+      { content: time(row2.at), attrs: { class: "e84-nowrap" } },
+      { content: html2`${row2.actor}${via}`, attrs: { class: "e84-nowrap" } },
       subjects.length ? join17(subjects.map(subjectLink), " ") : html2`<span class="e84-muted">no subject</span>`,
-      { content: row2.id, attrs: { class: "is-mono is-muted" } }
+      { content: row2.id, attrs: { class: "e84-nowrap" } }
     ]
   });
+}
+var columns = [
+  ["Command", "command"],
+  ["Status", "status"],
+  ["Time", "time"],
+  ["Actor", "actor"],
+  ["Subjects", null],
+  ["Operation", null]
+];
+function header(state) {
+  return columns.map(
+    ([label, sort]) => sort === state.sort ? {
+      label: html2`<span class="e84-run-sorted">${label}</span>`,
+      attrs: { "aria-sort": state.direction === "asc" ? "ascending" : "descending" }
+    } : label
+  );
 }
 function logPage(store, params) {
   const spec2 = logSpec(store);
   const { page: page2, state } = listPage(listState(params, spec2), (query) => pagedOperations(store, query));
   return {
     title: "Log",
+    frame: "Log",
     section: "log",
     subjects: ["*"],
     address: listHref(spec2, state),
     ...pageTrail(spec2, state, page2.total, "Log"),
-    body: html2`${heading({ title: "Log", sub: "Every write to the workspace." })} ${filterBar(spec2, state)}
-		${listRegion(
+    body: html2`<p class="e84-lede">Every write to the workspace.</p>
+			${filterBar(spec2, state)}
+			${listRegion(
       spec2,
       state,
       page2.total,
-      dataTable({
-        columns: ["Time", "Command", "Status", "Actor", "Subjects", "Operation"],
-        rows: page2.rows.map(logRow),
-        scroll: true
-      })
+      dataTable({ columns: header(state), rows: page2.rows.map(logRow), scroll: true })
     )}`
   };
 }
@@ -39569,9 +39609,9 @@ function otherEntryFields(workspace2, submitted) {
 	</div>`;
 }
 function setupForm(context2, workspace2, invalidAddress, titled = false) {
-  const title3 = titled ? html2`<h2 class="e84-card__title">New target</h2>
+  const title2 = titled ? html2`<h2 class="e84-card__title">New target</h2>
 				<p class="e84-field__help">Give the address of the application to test.</p>` : "";
-  const body = html2`${title3}${entryField(
+  const body = html2`${title2}${entryField(
     "setup-url",
     "url",
     "Address of the application",
@@ -39728,7 +39768,7 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
   const name2 = requestName(item);
   const rules = permissionRules(store, askerId);
   const choices2 = item.decision ? [] : choicesOf(item);
-  const title3 = askHeading(item);
+  const title2 = askHeading(item);
   return {
     title: `${name2} \xB7 Permission request`,
     section: "home",
@@ -39769,8 +39809,8 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
       tags: html2`${item.decision ? statusMark({ state: item.decision.kind === "closed" ? "stopped" : "completed", label: item.decision.kind === "closed" ? "Closed" : "Answered" }) : askBadge()}
 						<span class="e84-row__id">${name2}</span>
 						<span class="e84-row__id">${item.decision ? ago(item.at) : waitsFor(item)}</span>`,
-      title: title3,
-      titleText: title3
+      title: title2,
+      titleText: title2
     })}
 				${item.decision ? html2`<p class="e84-notice" role="status" data-key="state">
 								${stateOf(item)}
@@ -40059,13 +40099,13 @@ function editPage(store, context2, planId, revision2, state = null) {
   const detail = planDetail(store, planId, revision2);
   const subject = `${planId}@${revision2}`;
   const path = `/plans/${subject}/edit`;
-  const title3 = `Edit ${subject}`;
+  const title2 = `Edit ${subject}`;
   if (detail.revision !== detail.latestRevision)
     return {
-      title: title3,
+      title: title2,
       section: "home",
       subjects: [`plan:${planId}`],
-      body: html2`${heading({ title: title3, sub: detail.plan.objective })}
+      body: html2`${heading({ title: title2, sub: detail.plan.objective })}
 			${notice({
         kind: "info",
         content: html2`Only the latest revision can change.
@@ -40110,7 +40150,7 @@ function editPage(store, context2, planId, revision2, state = null) {
 			</div>
 			${actorLine(context2, shown2, path, mode)}`;
   const body = html2`${heading({
-    title: title3,
+    title: title2,
     sub: detail.plan.objective,
     meta: html2`
 				<a href="/plans/${subject}">${subject}</a>
@@ -40163,7 +40203,7 @@ function editPage(store, context2, planId, revision2, state = null) {
 			</details>
 		</div>`;
   return {
-    title: title3,
+    title: title2,
     section: "home",
     subjects: [`plan:${planId}`],
     body,
@@ -40180,7 +40220,7 @@ function editPage(store, context2, planId, revision2, state = null) {
 }
 
 // plugin/src/ui/components/banner.ts
-function blockingBanner({ count: count2, title: title3, text: text2, action: action2, href, form = "bar" }) {
+function blockingBanner({ count: count2, title: title2, text: text2, action: action2, href, form = "bar" }) {
   const answer2 = html2`<div class="e84-banner__actions">
 		<a class="e84-btn e84-btn--inverse" href="${href}">${action2}</a>
 	</div>`;
@@ -40189,7 +40229,7 @@ function blockingBanner({ count: count2, title: title3, text: text2, action: act
 			<div class="e84-banner__box">
 				<span class="e84-banner__tag" aria-hidden="true">Attention</span>
 				<b class="e84-banner__figure">${String(count2).padStart(2, "0")}</b>
-				<b class="e84-banner__title">${title3}</b>
+				<b class="e84-banner__title">${title2}</b>
 				<span class="e84-banner__text">${text2}</span>
 				${answer2}
 			</div>
@@ -40197,7 +40237,7 @@ function blockingBanner({ count: count2, title: title3, text: text2, action: act
   return html2`<div class="e84-banner e84-banner--bar">
 		<div class="e84-banner__box">
 			<div class="e84-banner__line">
-				<b class="e84-banner__n">${count2}</b> <b class="e84-banner__title">${title3}.</b>
+				<b class="e84-banner__n">${count2}</b> <b class="e84-banner__title">${title2}.</b>
 				<span class="e84-banner__text">${text2}</span>
 			</div>
 			${answer2}
@@ -40249,10 +40289,10 @@ function recordFacts({ rows: rows3 }) {
 }
 
 // plugin/src/ui/components/frame.ts
-function frame({ title: title3, body, waitsOnYou, danger, element = "section", headingLevel = 2, attrs }) {
+function frame({ title: title2, body, waitsOnYou: waitsOnYou2, danger, element = "section", headingLevel = 2, attrs }) {
   const { class: extra, ...rest } = attrs ?? {};
-  const look2 = `e84-frame e84-frame--single${title3 === void 0 ? "" : " e84-frame--titled"}${waitsOnYou ? " e84-frame--hot" : ""}${danger ? " e84-frame--danger" : ""}${extra ? ` ${extra}` : ""}`;
-  const heading3 = title3 === void 0 ? "" : element === "fieldset" ? html2`<legend class="e84-frame__title">${title3}</legend>` : headingLevel === 3 ? html2`<h3 class="e84-frame__title">${title3}</h3>` : html2`<h2 class="e84-frame__title">${title3}</h2>`;
+  const look2 = `e84-frame e84-frame--single${title2 === void 0 ? "" : " e84-frame--titled"}${waitsOnYou2 ? " e84-frame--hot" : ""}${danger ? " e84-frame--danger" : ""}${extra ? ` ${extra}` : ""}`;
+  const heading3 = title2 === void 0 ? "" : element === "fieldset" ? html2`<legend class="e84-frame__title">${title2}</legend>` : headingLevel === 3 ? html2`<h3 class="e84-frame__title">${title2}</h3>` : html2`<h2 class="e84-frame__title">${title2}</h2>`;
   const inner = html2`${heading3}${body}`;
   if (element === "div") return html2`<div class="${look2}" ${attributes(rest)}>${inner}</div>`;
   if (element === "aside") return html2`<aside class="${look2}" ${attributes(rest)}>${inner}</aside>`;
@@ -40261,13 +40301,13 @@ function frame({ title: title3, body, waitsOnYou, danger, element = "section", h
   return html2`<section class="${look2}" ${attributes(rest)}>${inner}</section>`;
 }
 function sectionHeading({
-  title: title3,
+  title: title2,
   count: count2,
   id: id2,
   link: link2 = ""
 }) {
   return html2`<h2 class="e84-section" ${attributes({ id: id2 })}>
-		<span>${title3}${count2 === void 0 ? "" : html2` <b>${count2}</b>`}</span>${link2}
+		<span>${title2}${count2 === void 0 ? "" : html2` <b>${count2}</b>`}</span>${link2}
 	</h2>`;
 }
 
@@ -40633,8 +40673,8 @@ function newerBanner(detail) {
 			>`
   });
 }
-function decide(content, waitsOnYou) {
-  return html2`<div class="e84-plan-decide${waitsOnYou ? " e84-plan-decide--hot" : ""}">${content}</div>`;
+function decide(content, waitsOnYou2) {
+  return html2`<div class="e84-plan-decide${waitsOnYou2 ? " e84-plan-decide--hot" : ""}">${content}</div>`;
 }
 function planContext(store, planId, harness) {
   return {
@@ -40652,12 +40692,12 @@ function blockingTitle(items) {
   return `${one3 ? "item blocks" : "items block"} testing`;
 }
 function planBanner(gaps, review) {
-  const waiting = review.items.filter((item) => item.needs);
-  const blocking = waiting.filter((item) => item.blocking);
+  const waiting2 = review.items.filter((item) => item.needs);
+  const blocking = waiting2.filter((item) => item.blocking);
   const first = blocking[0];
   if (first) {
     const holds = gaps.find((gap) => gap.id === first.id)?.testIds ?? [];
-    const more = waiting.length - 1;
+    const more = waiting2.length - 1;
     return html2`<div data-region="next">
 			${blockingBanner({
       count: blocking.length,
@@ -40673,10 +40713,10 @@ function planBanner(gaps, review) {
 function nextLine(planId, gaps, review, found) {
   const banner = planBanner(gaps, review);
   if (banner) return banner;
-  const waiting = review.items.filter((item) => item.needs);
+  const waiting2 = review.items.filter((item) => item.needs);
   const why = found.status.why[0];
-  const action2 = waiting.length ? button({
-    label: `Decide ${plural(waiting.length, "item")} in Needs you`,
+  const action2 = waiting2.length ? button({
+    label: `Decide ${plural(waiting2.length, "item")} in Needs you`,
     href: `/plans/${planId}?view=needs&focus=list`,
     emphasis: "unblocks"
   }) : found.status.next[0] ? html2`<code>${found.status.next[0]}</code>` : "";
@@ -40686,11 +40726,11 @@ function nextLine(planId, gaps, review, found) {
 		</div>
 	</div>`;
 }
-function recordSection(id2, title3, count2, body, open, region = "", link2 = "") {
+function recordSection(id2, title2, count2, body, open, region = "", link2 = "") {
   if (count2 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
-  return fold({ key: `section:${id2}`, title: title3, headingId: `${id2}-h`, bodyId: id2, link: link2, count: count2, open, region, body });
+  return fold({ key: `section:${id2}`, title: title2, headingId: `${id2}-h`, bodyId: id2, link: link2, count: count2, open, region, body });
 }
-function section(id2, title3, count2, body, region = "", link2 = "") {
+function section(id2, title2, count2, body, region = "", link2 = "") {
   if (count2 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
   return html2`<section
 		class="e84-sec"
@@ -40698,7 +40738,7 @@ function section(id2, title3, count2, body, region = "", link2 = "") {
 		aria-labelledby="${id2}-h"
 		${region ? html2`data-region="${region}"` : ""}
 	>
-		${sectionHeading({ title: title3, count: count2 ?? void 0, id: `${id2}-h`, link: link2 })} ${body}
+		${sectionHeading({ title: title2, count: count2 ?? void 0, id: `${id2}-h`, link: link2 })} ${body}
 	</section>`;
 }
 function rulesTable(review) {
@@ -40752,10 +40792,10 @@ function questionsSection(planId, found, place) {
   const body = questionsList(planId, found.questions);
   return place === "work" ? section("questions", "Questions", open, body, "questions") : recordSection("questions", "Questions", found.questions.length, body, false, "questions");
 }
-function sideFrame(id2, title3, count2, body, region = "") {
+function sideFrame(id2, title2, count2, body, region = "") {
   if (count2 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
   return frame({
-    title: html2`${title3}${count2 === null ? "" : html2` <b>${count2}</b>`}`,
+    title: html2`${title2}${count2 === null ? "" : html2` <b>${count2}</b>`}`,
     body,
     attrs: { id: id2, ...region ? { "data-region": region } : {} }
   });
@@ -41134,9 +41174,9 @@ function runEvidence2(store, items) {
   return evidenceList(runFiles(store, items));
 }
 function tone(result) {
-  if (result === "failed") return "failed";
-  if (result === "inconclusive") return "unsure";
-  if (result === "not_checked") return "warn";
+  if (result === "failed") return " e84-run-check--failed";
+  if (result === "inconclusive") return " e84-run-check--unsure";
+  if (result === "not_checked") return " e84-run-check--warn";
   return "";
 }
 function findingRefs(detail, reference2) {
@@ -41153,34 +41193,36 @@ function findingRefs(detail, reference2) {
 function assertionRow(store, detail, test, assertion) {
   const reference2 = `${test.testId}.${assertion.assertionId}`;
   if (!assertion.result)
-    return html2`<li class="asr waiting" id="${reference2}" data-key="${reference2}">
-			<div class="asr-row">
-				${resultCell({ result: null })}<span class="aid">${assertion.assertionId}</span>
-				<div class="asr-text">
+    return html2`<li class="e84-run-check e84-run-check--waiting" id="${reference2}" data-key="${reference2}">
+			<div class="e84-run-check__row">
+				${resultCell({ result: null })}<span class="e84-run-check__id">${assertion.assertionId}</span>
+				<div class="e84-run-check__text">
 					${assertion.check}
-					<div class="obs">No result yet.</div>
+					<div class="e84-run-check__seen">No result yet.</div>
 				</div>
 			</div>
 		</li>`;
   const open = assertion.result !== "passed";
   return html2`<li
-		class="asr ${tone(assertion.result)}"
+		class="e84-run-check${tone(assertion.result)}"
 		id="${reference2}"
 		data-key="${reference2}"
 		data-announce="${reference2} ${words2(assertion.result)}"
 	>
 		<details ${open ? html2`open` : ""} data-open-key="${reference2}">
-			<summary class="asr-row">
-				${resultCell({ result: assertion.result })}<span class="aid">${assertion.assertionId}</span>
-				<div class="asr-text">
+			<summary class="e84-run-check__row">
+				${resultCell({ result: assertion.result })}<span class="e84-run-check__id"
+					>${assertion.assertionId}</span
+				>
+				<div class="e84-run-check__text">
 					${assertion.check}
-					${assertion.observed ? html2`<div class="obs">
+					${assertion.observed ? html2`<div class="e84-run-check__seen">
 									Observed: <code>${assertion.observed}</code>${findingRefs(detail, reference2)}
 								</div>` : ""}
 				</div>
 			</summary>
-			<div class="asr-body">
-				${assertion.reason ? html2`<p class="reason"><strong>Reason</strong> ${assertion.reason}</p>` : ""}
+			<div class="e84-run-check__body">
+				${assertion.reason ? html2`<p class="e84-run-check__reason"><strong>Reason</strong> ${assertion.reason}</p>` : ""}
 				<p class="e84-muted e84-note">${words2(assertion.checkKind)} · ${words2(assertion.result)}</p>
 				${runEvidence2(store, assertion.evidence)}
 			</div>
@@ -41196,20 +41238,27 @@ function testCard2(store, detail, test) {
   const passed = test.assertions.filter((assertion) => assertion.result === "passed").length;
   const recorded2 = test.assertions.filter((assertion) => assertion.result).length;
   const announce = test.outcome ? `${test.testId} closed: ${words2(test.outcome)}` : `${test.testId} running`;
-  return html2`<article class="test" id="${test.testId}" data-key="card:${test.testId}" data-announce="${announce}">
-		<header class="test-h">
+  return html2`<article
+		class="e84-run-card"
+		id="${test.testId}"
+		data-key="card:${test.testId}"
+		data-announce="${announce}"
+	>
+		<header class="e84-run-card__head">
 			${testState(test, detail)}
-			<span class="id">${test.testId}</span>
-			<h3>${test.title}</h3>
-			<span class="count"
+			<span class="e84-run-card__id">${test.testId}</span>
+			<h3 class="e84-run-card__title">${test.title}</h3>
+			<span class="e84-run-card__meta"
 				>${passed} of ${test.assertions.length}
 				passed${recorded2 < test.assertions.length ? ` \xB7 ${test.assertions.length - recorded2} without result` : ""}</span
 			>
 		</header>
-		${hasMetadata(test.metadata) ? html2`<p class="test-note">${metadataList(test.metadata)}</p>` : ""}
-		${test.reason ? html2`<p class="test-note">${test.reason}</p>` : ""}
-		${test.evidence.length ? html2`<div class="test-ev">${runEvidence2(store, test.evidence)}</div>` : ""}
-		<ul class="asrs">
+		${hasMetadata(test.metadata) ? html2`<p class="e84-note">${metadataList(test.metadata)}</p>` : ""}
+		${test.reason ? html2`<p class="e84-note">${test.reason}</p>` : ""}
+		${test.evidence.length ? html2`${sectionHeading({ title: "Evidence", count: test.evidence.length })}
+					${runEvidence2(store, test.evidence)}` : ""}
+		${sectionHeading({ title: "Checks", count: test.assertions.length })}
+		<ul class="e84-run-checks">
 			${test.assertions.map((assertion) => assertionRow(store, detail, test, assertion))}
 		</ul>
 	</article>`;
@@ -41219,21 +41268,21 @@ function outcomeCounts2(detail) {
   for (const test of detail.tests) if (test.outcome) values[test.outcome] = (values[test.outcome] ?? 0) + 1;
   return values;
 }
+function fact(label, value2) {
+  return html2`<div>
+		<dt>${label}</dt>
+		<dd>${value2}</dd>
+	</div>`;
+}
 function strip(detail) {
   const result = detail.result;
   return html2`<dl class="e84-facts e84-facts--row" data-region="summary">
-		<dt>Completion</dt>
-		<dd>${result ? words2(result.completion) : "running"}</dd>
-		<dt>Coverage</dt>
-		<dd>${result ? words2(result.coverage.status) : "\u2014"}</dd>
-		<dt>Tests</dt>
-		<dd>${statusCounts({ counts: outcomeCounts2(detail) })}</dd>
-		<dt>Cleanup</dt>
-		<dd>${result ? words2(result.cleanup.status) : "\u2014"}</dd>
-		<dt>${detail.observedModels.length > 1 ? "Models" : "Model"}</dt>
-		<dd><code>${detail.observedModels.join(", ") || "\u2014"}</code></dd>
-		<dt>Cost</dt>
-		<dd>${costText(detail.costUsd, detail.costPartial)}</dd>
+		${fact("Completion", result ? words2(result.completion) : "running")}
+		${fact("Coverage", result ? words2(result.coverage.status) : "\u2014")}
+		${fact("Tests", statusCounts({ counts: outcomeCounts2(detail) }))}
+		${fact("Cleanup", result ? words2(result.cleanup.status) : "\u2014")}
+		${fact(detail.observedModels.length > 1 ? "Models" : "Model", detail.observedModels.join(", ") || "\u2014")}
+		${fact("Cost", costText(detail.costUsd, detail.costPartial))}
 	</dl>`;
 }
 function runItemHref(runId, key2, hash = "") {
@@ -41244,21 +41293,21 @@ function findingCard(store, detail, finding) {
     ...test.evidence,
     ...test.assertions.flatMap((assertion) => assertion.evidence)
   ]);
-  return html2`<article class="finding" id="${finding.id}" data-key="card:${finding.id}">
-		<header class="test-h">
-			${statusMark({ state: finding.type })} <span class="id">${finding.id}</span>
-			<h3>${finding.title}</h3>
-			<span class="count">${statusMark({ state: finding.severity })}</span>
+  return html2`<article class="e84-run-card" id="${finding.id}" data-key="card:${finding.id}">
+		<header class="e84-run-card__head">
+			${statusMark({ state: finding.type })} <span class="e84-run-card__id">${finding.id}</span>
+			<h3 class="e84-run-card__title">${finding.title}</h3>
+			<span class="e84-run-card__meta">${statusMark({ state: finding.severity })}</span>
 		</header>
-		<div class="test-b">
-			<div class="sc-compare">
-				<div>
+		<div class="e84-run-card__body">
+			<div class="e84-compare">
+				<div class="e84-compare__side">
 					<span class="e84-muted">Expected</span>
-					<p>${finding.expected}</p>
+					<p class="e84-prose">${finding.expected}</p>
 				</div>
-				<div>
+				<div class="e84-compare__side">
 					<span class="e84-muted">Observed</span>
-					<p>${finding.observed}</p>
+					<p class="e84-prose">${finding.observed}</p>
 				</div>
 			</div>
 			${finding.reproduction.length ? html2`<div>
@@ -41274,7 +41323,8 @@ function findingCard(store, detail, finding) {
     ", "
   )}${finding.requirementIds.length ? ` \xB7 requirements ${finding.requirementIds.join(", ")}` : ""}
 			</p>
-			${hasMetadata(finding.metadata) ? html2`<p>${metadataList(finding.metadata)}</p>` : ""}
+			${hasMetadata(finding.metadata) ? html2`<p class="e84-note">${metadataList(finding.metadata)}</p>` : ""}
+			${sectionHeading({ title: "Evidence", count: finding.evidenceIds.length })}
 			${runEvidence2(
     store,
     evidence3.filter((item) => finding.evidenceIds.includes(item.id))
@@ -41287,10 +41337,11 @@ function assertionLink(runId, reference2) {
   return html2`<a href="${runItemHref(runId, `test:${testId}`, `#${reference2}`)}" data-go>${reference2}</a>`;
 }
 function adoptForm(context2, detail, gapId, sha256) {
-  return html2`<form method="post" action="/runs/${detail.runId}/gaps/${gapId}" class="inline-form">
+  return html2`<form method="post" action="/runs/${detail.runId}/gaps/${gapId}" class="e84-run-adopt">
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<input type="hidden" name="sha" value="${sha256}" />
 		${context2.actor ? "" : html2`<input
+						class="e84-input"
 						name="actor"
 						required
 						autocomplete="name"
@@ -41306,16 +41357,16 @@ function gapCard(store, context2, detail, gap, adoptError) {
   const adopted = planRunGaps(store, detail.planId).some(
     (item) => item.runId === detail.runId && item.adopted && item.gap.id === gap.id
   );
-  return html2`<div class="gap" id="${gap.id}" data-key="card:${gap.id}">
-		<div class="gap-h">
-			<span class="id">${gap.id}</span> ${statusMark({ state: gap.severity })}
+  return html2`<div class="e84-run-card" id="${gap.id}" data-key="card:${gap.id}">
+		<div class="e84-run-card__head">
+			<span class="e84-run-card__id">${gap.id}</span> ${statusMark({ state: gap.severity })}
 			${statusMark({ state: gap.status })}
-			<span class="gap-refs e84-muted"
+			<span class="e84-run-card__meta"
 				>affects ${[...gap.requirementIds, ...gap.testIds].join(", ") || "the plan"}</span
 			>
 		</div>
-		<p class="gap-q">${gap.question}</p>
-		<p class="e84-muted">${gap.consequence}</p>
+		<p class="e84-prose">${gap.question}</p>
+		<p class="e84-note">${gap.consequence}</p>
 		<div class="e84-actions">
 			${adopted ? html2`${statusMark({ state: "resolved", label: "in plan" })}
 							<a href="/plans/${latest}#${gap.id}">${latest}</a>` : html2`${formButton({ label: "Answer", href: `/plans/${latest}/gaps/${gap.id}#answer`, inline: true })}
@@ -41334,23 +41385,24 @@ function coverage(store, detail) {
     rows: result.coverage.requirements.map(
       (row2) => tableRow({
         cells: [
-          { content: row2.requirementId, attrs: { class: "is-mono" } },
+          { content: row2.requirementId, attrs: { class: "e84-nowrap" } },
           html2`${requirements.get(row2.requirementId)?.text ?? ""}
 					${row2.reason ? html2`<div class="e84-muted e84-note">${row2.reason}</div>` : ""}
 					${hasMetadata(requirements.get(row2.requirementId)?.metadata) ? html2`<div class="e84-note">
 									${metadataList(requirements.get(row2.requirementId)?.metadata)}
 								</div>` : ""}`,
-          { content: row2.testIds.join(", ") || "\u2013", attrs: { class: "is-mono" } },
+          { content: row2.testIds.join(", ") || "\u2013", attrs: { class: "e84-nowrap" } },
           statusMark({ state: row2.status })
         ]
       })
     ),
-    scroll: true
+    scroll: true,
+    attrs: { class: "e84-run-table" }
   });
 }
 function cleanup(detail) {
   const result = detail.result;
-  return html2`<dl class="e84-facts">
+  return html2`<dl class="e84-facts e84-facts--wide">
 		<dt>Cleanup</dt>
 		<dd>
 			${result ? html2`${statusMark({ state: result.cleanup.status })} ${result.cleanup.reason}` : html2`<span class="e84-muted">Not finished.</span>`}
@@ -41358,7 +41410,7 @@ function cleanup(detail) {
 
 		<dt>Attempts</dt>
 		<dd>
-			<ul>
+			<ul class="e84-run-attempts">
 				${detail.attempts.map(
     (attempt) => html2`<li>
 							Attempt ${attempt.attempt} · ${time(attempt.startedAt)} · ${attempt.actor}
@@ -41376,7 +41428,7 @@ function cleanup(detail) {
 
 		<dt>Instance</dt>
 		<dd>
-			<a class="" href="/settings/targets/${detail.instance.targetId}#instance-${detail.instance.instanceId}"
+			<a href="/settings/targets/${detail.instance.targetId}#instance-${detail.instance.instanceId}"
 				>${detail.instance.instanceId}</a
 			>${detail.instance.environment ? html2` · ${detail.instance.environment}` : ""}${detail.instance.retired ? html2` · ${statusMark({ state: "retired" })}` : ""}
 		</dd>
@@ -41413,7 +41465,7 @@ function retestList(detail) {
   const labels2 = { fixed: "Fixed", not_fixed: "Not fixed", not_retested: "Not retested" };
   return html2`<div class="e84-field">
 		<p class="e84-field__label">Retest verdicts</p>
-		<ul class="plist retest-verdicts">
+		<ul class="e84-run-retests">
 			${detail.retest.map((item) => html2`<li><a href="/runs/${encodeURIComponent(item.runId)}?item=finding%3A${encodeURIComponent(item.findingId)}">${item.runId}/${item.findingId}</a> · ${item.title} · ${labels2[item.verdict]} · ${item.testIds.join(", ")}</li>`)}
 		</ul>
 	</div>`;
@@ -41423,7 +41475,7 @@ function decisionPanel(store, context2, detail, state, extra, foot) {
   if (!result)
     return recordPanel(
       "Decision",
-      html2`<p class="subj">${detail.runId} is in progress.</p>
+      html2`<p class="e84-run-decision__subject">${detail.runId} is in progress.</p>
 				<p class="e84-field__help">The decision opens when the run finishes. This page updates live.</p>
 				${foot}`
     );
@@ -41437,14 +41489,14 @@ function decisionPanel(store, context2, detail, state, extra, foot) {
   if (latest && !state)
     return recordPanel(
       "Decision",
-      html2`<p class="subj">
+      html2`<p class="e84-run-decision__subject">
 					${statusMark({ state: latest.verdict, label: latest.verdict === "approved" ? "accepted" : "rejected" })}
 					${detail.runId}
 				</p>
 				<p class="e84-field__help">
 					By ${latest.actor} · ${time(latest.at)} · sha256 <code>${short2(latest.sha256)}</code>
 				</p>
-				<blockquote>${latest.rationale}</blockquote>
+				<blockquote class="e84-run-decision__quote">${latest.rationale}</blockquote>
 				${retestList(detail)} ${foot}`,
       `${detail.runId} was ${latest.verdict === "approved" ? "accepted" : "rejected"} by ${latest.actor}. Review it before you decide.`
     );
@@ -41487,15 +41539,15 @@ function itemRow2(runId, key2, selected, label, cells2, href = runItemHref(runId
       class: key2 === selected ? "is-open" : void 0
     },
     cells: cells2.map(
-      (value2, index2) => index2 === 1 ? { content: html2`<a href="${href}">${label}</a>`, attrs: { class: "is-mono" } } : value2
+      (value2, index2) => index2 === 1 ? { content: html2`<a class="e84-run-link" href="${href}">${label}</a>`, attrs: { class: "e84-nowrap" } } : value2
     )
   });
 }
-function section2(id2, title3, rows3, columns) {
+function section2(id2, title2, rows3, columns3) {
   if (!rows3.length) return "";
   return html2`<section class="e84-sec" aria-labelledby="${id2}">
-		<h2 class="e84-section" id="${id2}">${title3}<b>${rows3.length}</b></h2>
-		${dataTable({ columns, rows: rows3, scroll: true, attrs: { class: "is-record" } })}
+		${sectionHeading({ title: title2, count: rows3.length, id: id2 })}
+		${dataTable({ columns: columns3, rows: rows3, scroll: true, attrs: { class: "e84-run-table" } })}
 	</section>`;
 }
 function passedCount(test) {
@@ -41505,11 +41557,8 @@ function passedCount(test) {
 function sentence3(text2) {
   return /[.!?]$/.test(text2) ? text2 : `${text2}.`;
 }
-function muted(content) {
-  return { content, attrs: { class: "is-muted" } };
-}
-function title2(content) {
-  return { content, attrs: { class: "is-title" } };
+function nowrap(content) {
+  return { content, attrs: { class: "e84-nowrap" } };
 }
 function notPassed(detail, selected) {
   const rows3 = detail.tests.flatMap(
@@ -41521,12 +41570,10 @@ function notPassed(detail, selected) {
         selected,
         reference2,
         [
-          statusMark({ state: assertion.result ?? "waiting" }),
+          nowrap(statusMark({ state: assertion.result ?? "waiting" })),
           "",
-          title2(
-            html2`${sentence3(assertion.check)}${assertion.observed ? html2` Observed: ${assertion.observed}` : ""}`
-          ),
-          muted(words2(assertion.result ?? ""))
+          html2`${sentence3(assertion.check)}${assertion.observed ? html2` <span class="e84-muted">Observed: ${assertion.observed}</span>` : ""}`,
+          nowrap(words2(assertion.result ?? ""))
         ],
         runItemHref(detail.runId, `test:${test.testId}`, `#${reference2}`)
       );
@@ -41538,43 +41585,46 @@ function runSections(detail, selected) {
   const result = detail.result;
   const tests = detail.tests.map(
     (test) => itemRow2(detail.runId, `test:${test.testId}`, selected, test.testId, [
-      testState(test, detail),
+      nowrap(testState(test, detail)),
       "",
-      title2(test.title),
-      muted(passedCount(test))
+      test.title,
+      nowrap(passedCount(test))
     ])
   );
   const found = detail.findings.map(
     (finding) => itemRow2(detail.runId, `finding:${finding.id}`, selected, finding.id, [
-      statusMark({ state: finding.severity }),
+      nowrap(statusMark({ state: finding.severity })),
       "",
-      title2(finding.title),
-      muted(words2(finding.type))
+      finding.title,
+      nowrap(words2(finding.type))
     ])
   );
   const gaps = detail.newGaps.map(
     (gap) => itemRow2(detail.runId, `gap:${gap.id}`, selected, gap.id, [
-      statusMark({ state: gap.severity }),
+      nowrap(statusMark({ state: gap.severity })),
       "",
-      title2(gap.question),
-      muted(words2(gap.status))
+      gap.question,
+      nowrap(words2(gap.status))
     ])
   );
   const record = [
     itemRow2(detail.runId, "coverage", selected, "Coverage", [
-      result ? statusMark({ state: result.coverage.status }) : statusMark({ state: "pending", label: "not known yet" }),
+      nowrap(
+        result ? statusMark({ state: result.coverage.status }) : statusMark({ state: "pending", label: "not known yet" })
+      ),
       "",
-      title2(result ? plural(result.coverage.requirements.length, "requirement") : "Known when the run finishes.")
+      result ? plural(result.coverage.requirements.length, "requirement") : "Known when the run finishes."
     ]),
     itemRow2(detail.runId, "cleanup", selected, "Cleanup", [
-      result ? statusMark({ state: result.cleanup.status }) : statusMark({ state: "pending", label: "not finished" }),
+      nowrap(
+        result ? statusMark({ state: result.cleanup.status }) : statusMark({ state: "pending", label: "not finished" })
+      ),
       "",
-      title2(plural(detail.attempts.length, "attempt"))
+      plural(detail.attempts.length, "attempt")
     ])
   ];
   return html2`<section class="e84-sec" aria-labelledby="overview">
-			<h2 class="e84-section" id="overview">Overview</h2>
-			${strip(detail)}
+			${sectionHeading({ title: "Overview", id: "overview" })} ${strip(detail)}
 		</section>
 		${detail.warnings.map((warning) => notice({ kind: "warn", content: warning }))} ${notPassed(detail, selected)}
 		${section2("tests", "Tests", tests, ["Result", "Test", "Name", "Checks"])}
@@ -41582,29 +41632,35 @@ function runSections(detail, selected) {
 		${section2("new-gaps", "New gaps", gaps, ["State", "Gap", "Question", "Kind"])}
 		${section2("record", "Record", record, ["State", "Record", "Detail"])}`;
 }
+function runCrumbs(detail, label) {
+  return [
+    ["Runs", "/runs"],
+    [`${detail.planId}@${detail.revision}`, `/plans/${detail.planId}@${detail.revision}`],
+    [detail.runId, label ? `/runs/${detail.runId}` : null],
+    ...label ? [[label, null]] : []
+  ];
+}
 function runHead(detail, label) {
   const result = detail.result;
-  const run2 = html2`<a href="/runs/${detail.runId}">${detail.runId}</a>`;
-  return html2`<header class="e84-heading">
-		<div class="e84-heading__text">
-			<p class="e84-crumb">
-				<a href="/runs">Runs</a> ›
-				<a href="/plans/${detail.planId}@${detail.revision}">${detail.planId}@${detail.revision}</a> · build
-				${detail.build} · instance ${detail.instance.instanceId}${label ? html2` › ${run2}` : ""}
-			</p>
-			<h1>${label ? `${detail.runId} \xB7 ${label}` : detail.runId}</h1>
-			<p class="e84-statline" data-region="state">
-				${runStatus2({ state: detail.state, acceptance: detail.result?.acceptance ?? null })}
-				<span
-					>started
-					${time(detail.startedAt)}${result ? html2` · finished ${time(result.finishedAt)}` : ""}</span
-				>
-			</p>
-		</div>
-		${result?.acceptance === "pending" ? html2`<div class="e84-actions">
-						${button({ label: `Decide on ${detail.runId}`, href: "#decide", emphasis: "unblocks" })}
-					</div>` : ""}
-	</header>`;
+  return html2`${crumbBar({ crumbs: runCrumbs(detail, label) })}
+		<header class="e84-heading">
+			<div class="e84-heading__text">
+				<h2 class="e84-heading__title">${label ? `${detail.runId} \xB7 ${label}` : detail.runId}</h2>
+				<p class="e84-statline" data-region="state">
+					${runStatus2({ state: detail.state, acceptance: detail.result?.acceptance ?? null })}
+					<span class="e84-muted"
+						>started ${time(detail.startedAt)}${result ? html2` · finished ${time(result.finishedAt)}` : ""}
+						· build ${detail.build} · instance ${detail.instance.instanceId}</span
+					>
+				</p>
+			</div>
+			${result?.acceptance === "pending" ? html2`<div class="e84-actions">
+							${button({ label: `Decide on ${detail.runId}`, href: "#decide", emphasis: "unblocks" })}
+						</div>` : ""}
+		</header>`;
+}
+function waitsOnYou(detail) {
+  return detail.result?.acceptance === "pending" && !detail.result.latestDecision;
 }
 function decisionSide(store, context2, detail, state, selected) {
   const report = detail.result ? downloadMenu({
@@ -41612,16 +41668,22 @@ function decisionSide(store, context2, detail, state, selected) {
     base: `/runs/${detail.runId}/report`,
     note: "The HTML report is self-contained and print-ready. Open it and print to PDF. JUnit XML is for CI.",
     formats: ["html", "md", "json", "junit"]
-  }) : html2`<span class="e84-muted e84-note">The report is ready when the run finishes.</span>`;
+  }) : html2`<span class="e84-note">The report is ready when the run finishes.</span>`;
   return html2`<div class="e84-split__side">
-		${decisionPanel(
-    store,
-    context2,
-    detail,
-    state,
-    returnFields({ key: selected }, runItemHref(detail.runId, selected)),
-    html2`<div class="e84-actions">${report}</div>`
-  )}
+		${frame({
+    title: "Decision",
+    waitsOnYou: waitsOnYou(detail),
+    element: "div",
+    attrs: { class: "e84-run-decision" },
+    body: decisionPanel(
+      store,
+      context2,
+      detail,
+      state,
+      returnFields({ key: selected }, runItemHref(detail.runId, selected)),
+      html2`<div class="e84-actions e84-run-decision__report">${report}</div>`
+    )
+  })}
 	</div>`;
 }
 function runPage(store, context2, runId, params = new URLSearchParams(), state = null, adoptError = null) {
@@ -41636,15 +41698,14 @@ function runPage(store, context2, runId, params = new URLSearchParams(), state =
   const label = test?.testId ?? finding?.id ?? gap?.id ?? (asked2 === "coverage" ? "Coverage" : record ? "Cleanup" : null);
   const list5 = `/runs/${runId}`;
   const main2 = test ? testCard2(store, detail, test) : finding ? findingCard(store, detail, finding) : gap ? gapCard(store, context2, detail, gap, adoptError) : asked2 === "coverage" ? html2`<section class="e84-sec" aria-labelledby="coverage">
-							<h2 class="e84-section" id="coverage">Coverage</h2>
-							${coverage(store, detail)}
+							${sectionHeading({ title: "Coverage", id: "coverage" })} ${coverage(store, detail)}
 						</section>` : asked2 === "cleanup" ? html2`<section class="e84-sec" aria-labelledby="cleanup">
-								<h2 class="e84-section" id="cleanup">Cleanup and attempts</h2>
-								${cleanup(detail)}
+								${sectionHeading({ title: "Cleanup and attempts", id: "cleanup" })} ${cleanup(detail)}
 							</section>` : runSections(detail, selected);
   return {
     viewer: true,
     title: label ? `${runId} \xB7 ${label}` : runId,
+    frame: label ? `Runs\\${runId}\\${label}` : `Runs\\${runId}`,
     section: "runs",
     subjects: [`run:${runId}`, "inbox", ...detail.result ? [] : [`plan:${detail.planId}`]],
     status: adoptError ? 422 : void 0,
@@ -41665,7 +41726,7 @@ function runPage(store, context2, runId, params = new URLSearchParams(), state =
     }) : ""}
 			<div class="e84-split">
 				<div
-					class="e84-stack e84-stack--loose"
+					class="e84-stack"
 					aria-label="${label ?? "Overview"}"
 					data-region="run-detail"
 					data-key="detail:${selected}"
@@ -42155,7 +42216,7 @@ function panel(context2, review, view, current3, cost) {
   const head = viewHead(review, view);
   const items = itemsOf(review, view);
   const groups = view.startsWith("area:") ? ruleGroups(review, view, items) : groupsOf(items);
-  const title3 = viewTitle(review, view);
+  const title2 = viewTitle(review, view);
   const edit = view === "rules" && review.revision ? button({ label: "Edit the rules", href: `/plans/${review.planId}@${review.revision}/edit` }) : "";
   const add = view === "rules" && ruleEditable(review) ? actionButton("rule-add", "Add a rule\u2026", {
     "data-action": `/plans/${review.planId}/rules`,
@@ -42168,7 +42229,7 @@ function panel(context2, review, view, current3, cost) {
   return html2`<section
 		class="e84-stack"
 		data-panel="${view}"
-		data-title="${title3}"
+		data-title="${title2}"
 		aria-labelledby="title-${slug(view)}"
 		${view === current3 ? "" : html2`hidden`}
 	>
@@ -42180,7 +42241,7 @@ function panel(context2, review, view, current3, cost) {
       [review.target, null]
     ]
   })}
-				${view === current3 ? html2`<h1 id="title-${slug(view)}" data-view-title>${title3}</h1>` : html2`<h2 id="title-${slug(view)}" data-view-title>${title3}</h2>`}
+				${view === current3 ? html2`<h1 id="title-${slug(view)}" data-view-title>${title2}</h1>` : html2`<h2 id="title-${slug(view)}" data-view-title>${title2}</h2>`}
 				${head.sub ? html2`<p>${head.sub}</p>` : ""}
 				<div class="e84-statline">${head.pills}</div>
 				${cost === null ? "" : html2`<p title="Reported cost across this plan’s explorations, chats, and structured runs">
@@ -42191,7 +42252,7 @@ function panel(context2, review, view, current3, cost) {
 			<div class="e84-actions" data-actions>${tools}</div>
 		</header>
 		${view === "needs" ? blockingOf(review, groups, view) : ""}
-		${view === "rules" ? rulesList(context2, review) : listOf(context2, review, view, groups, title3)}
+		${view === "rules" ? rulesList(context2, review) : listOf(context2, review, view, groups, title2)}
 	</section>`;
 }
 function reviewPage(store, context2, planId, params, refusal = null, notice2 = null) {
@@ -42200,7 +42261,7 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
   const asked2 = params.get("view") ?? "needs";
   const current3 = views2.includes(asked2) ? asked2 : "needs";
   const chatting = params.has("chat") || params.get("newChat") === "1";
-  const title3 = viewTitle(review, current3);
+  const title2 = viewTitle(review, current3);
   const key2 = refusal?.key ?? params.get("item");
   const item = key2 && !(refusal?.subject && refusal.state.stale) ? review.items.find((each) => each.key === key2 && each.kind !== "permission") ?? null : null;
   const refusedAnswer = refusal?.subject && !item ? html2`<section aria-labelledby="refused-answer">
@@ -42214,7 +42275,7 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
     (view) => panel(context2, review, view, current3, cost.costUsd === null ? null : costText(cost.costUsd, cost.costPartial))
   );
   return {
-    title: `${item ? `${item.id} \xB7 ` : ""}${title3} \xB7 ${planId}`,
+    title: `${item ? `${item.id} \xB7 ` : ""}${title2} \xB7 ${planId}`,
     section: "home",
     subjects: [
       `plan:${planId}`,
@@ -42225,7 +42286,7 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
     crumbs: [
       ["Plans", "/"],
       [planId, `/plans/${planId}`],
-      [title3, item ? reviewHref(planId, current3) : null],
+      [title2, item ? reviewHref(planId, current3) : null],
       ...item ? [[item.id, null]] : []
     ],
     back: item ? reviewHref(planId, current3, `&at=${encodeURIComponent(item.key)}&focus=list`) : `/?at=${encodeURIComponent(`plan:${planId}`)}`,
@@ -43437,18 +43498,18 @@ function settingsNav(current3) {
   )}
 	</nav>`;
 }
-function settingsPage(current3, title3, subjects, body, status2) {
+function settingsPage(current3, title2, subjects, body, status2) {
   const parent = settingsPages.find((page2) => page2.path === current3);
-  const detail = title3 !== parent.label;
+  const detail = title2 !== parent.label;
   return {
-    title: title3,
+    title: title2,
     section: "settings",
     subjects,
     status: status2,
     frame: `Setup \xB7 ${parent.label}`,
     crumbs: [
       ["Settings", "/settings/targets"],
-      ...detail ? [[parent.label, current3], [title3, null]] : [[title3, null]]
+      ...detail ? [[parent.label, current3], [title2, null]] : [[title2, null]]
     ],
     back: detail ? current3 : "/",
     body: html2`${settingsNav(current3)} ${body}`
@@ -43462,9 +43523,9 @@ function setupRow({ id: id2, label, control, help: help3, helpId, helpHidden = f
 		${help3 === void 0 ? "" : html2`<span class="${helpClass}" ${attributes({ id: helpId })}>${help3}</span>`}
 	</div>`;
 }
-function titledFrame(id2, title3, body, attrs = {}) {
+function titledFrame(id2, title2, body, attrs = {}) {
   return frame({
-    title: html2`<span id="${id2}">${title3}</span>`,
+    title: html2`<span id="${id2}">${title2}</span>`,
     body,
     attrs: { class: "e84-setupframe", "aria-labelledby": id2, ...attrs }
   });
@@ -44124,7 +44185,7 @@ function reachability(recipe) {
 			${recipe.reachable.map((check) => html2`<li class="e84-lower">${checkText(check)}</li>`)}
 		</ul>`;
 }
-function fact(label, value2) {
+function fact2(label, value2) {
   return html2`<dt>${label}</dt>
 		<dd class="e84-lower">${value2}</dd>`;
 }
@@ -44137,27 +44198,27 @@ function pairs2(values) {
 function recipeFacts({ source, path, recipe }) {
   const server = recipe.server;
   return html2`<dl class="e84-facts">
-		${fact("Source", sourcePill(source))} ${source === "custom" ? fact("File", html2`<code>${path}</code>`) : ""}
-		${fact("Tool for", html2`<code>${recipe.capability}</code> · ${kindText2(recipe)}`)}
-		${fact("Detection", detection(recipe))}
-		${server ? fact("Server", html2`<code>${commandText([server.command, ...server.args])}</code> in <code>${server.cwd}</code>`) : ""}
+		${fact2("Source", sourcePill(source))} ${source === "custom" ? fact2("File", html2`<code>${path}</code>`) : ""}
+		${fact2("Tool for", html2`<code>${recipe.capability}</code> · ${kindText2(recipe)}`)}
+		${fact2("Detection", detection(recipe))}
+		${server ? fact2("Server", html2`<code>${commandText([server.command, ...server.args])}</code> in <code>${server.cwd}</code>`) : ""}
 	</dl>`;
 }
 function testingFacts(recipe) {
   const observe = Object.entries(recipe.observeFrom).map(([value2, reading]) => `${value2} (${reading})`);
   return html2`<dl class="e84-facts">
-		${fact("Observes from", codes(observe))} ${fact("Evidence", codes(recipe.evidence))}
-		${recipe.evidenceExtensions ? fact("Evidence files", pairs2(recipe.evidenceExtensions)) : ""}
-		${fact("Environment", pairs2(recipe.environment))} ${fact("Tool folders", codes(recipe.workspaceFolders))}
-		${recipe.closeSession ? fact("Close session", html2`<code>${commandText(recipe.closeSession)}</code>`) : ""}
-		${recipe.shellInstruction ? fact("Shell notes", recipe.shellInstruction) : ""}
-		${recipe.delegatedInstruction ? fact("Delegated notes", recipe.delegatedInstruction) : ""}
+		${fact2("Observes from", codes(observe))} ${fact2("Evidence", codes(recipe.evidence))}
+		${recipe.evidenceExtensions ? fact2("Evidence files", pairs2(recipe.evidenceExtensions)) : ""}
+		${fact2("Environment", pairs2(recipe.environment))} ${fact2("Tool folders", codes(recipe.workspaceFolders))}
+		${recipe.closeSession ? fact2("Close session", html2`<code>${commandText(recipe.closeSession)}</code>`) : ""}
+		${recipe.shellInstruction ? fact2("Shell notes", recipe.shellInstruction) : ""}
+		${recipe.delegatedInstruction ? fact2("Delegated notes", recipe.delegatedInstruction) : ""}
 	</dl>`;
 }
-function catalogFailure(title3, error) {
+function catalogFailure(title2, error) {
   return settingsPage(
     "/settings/recipes",
-    title3,
+    title2,
     ["recipes"],
     html2`<div data-region="recipe">
 			${notice({ kind: "fail", content: html2`Checkmate cannot read the recipes. ${error}` })}
@@ -44198,8 +44259,8 @@ function invalidRecipePage(workspace2, file) {
 				${codeBlock("Error", html2`<pre class="e84-code__pre" tabindex="0" data-error>${recipeProblem(item)}</pre>`)}
 			</section>
 			<dl class="e84-facts">
-				${fact("Source", sourcePill(item.source))} ${fact("File", html2`<code>${item.path}</code>`)}
-				${fact("Fix", html2`Edit this JSON file to fix the listed problems. The recipe appears in the list when it is valid.`)}
+				${fact2("Source", sourcePill(item.source))} ${fact2("File", html2`<code>${item.path}</code>`)}
+				${fact2("Fix", html2`Edit this JSON file to fix the listed problems. The recipe appears in the list when it is valid.`)}
 			</dl>
 			${allRecipes()}`
   });
@@ -44259,22 +44320,67 @@ function recipePage(workspace2, name2) {
 }
 
 // plugin/src/ui/screens/runs.ts
+function rowLook(row2) {
+  if (row2.acceptance === "pending") return "e84-tr--hot";
+  if (row2.acceptance === "approved") return "e84-tr--dim";
+  return void 0;
+}
 function runRow(row2) {
   const href = `/runs/${row2.runId}`;
+  const model = row2.observedModels.join(", ") || "\u2014";
   return tableRow({
-    attrs: { "data-row": true, "data-key": `run:${row2.runId}`, "data-href": href, "data-label": row2.runId },
+    attrs: {
+      "data-row": true,
+      "data-key": `run:${row2.runId}`,
+      "data-href": href,
+      "data-label": row2.runId,
+      class: rowLook(row2)
+    },
     cells: [
-      { content: html2`<a href="${href}">${row2.runId}</a>`, attrs: { class: "is-mono" } },
-      { content: `${row2.planId}@${row2.revision}`, attrs: { class: "is-mono" } },
+      { content: html2`<a class="e84-run-link" href="${href}">${row2.runId}</a>`, attrs: { class: "e84-nowrap" } },
+      { content: `${row2.planId}@${row2.revision}`, attrs: { class: "e84-nowrap" } },
       runStatus2(row2),
       statusCounts({ counts: row2.counts }),
-      { content: row2.build, attrs: { class: "is-mono" } },
-      { content: row2.instanceId, attrs: { class: "is-mono" } },
+      { content: row2.build, attrs: { class: "e84-nowrap" } },
+      { content: row2.instanceId, attrs: { class: "e84-nowrap" } },
       row2.coverage ? words2(row2.coverage) : "running",
-      { content: row2.observedModels.join(", ") || "\u2014", attrs: { class: "is-mono" } },
-      { content: costText(row2.costUsd, row2.costPartial), attrs: { class: "is-muted" } },
-      { content: time(row2.startedAt), attrs: { class: "is-muted" } }
+      { content: html2`${model} · ${costText(row2.costUsd, row2.costPartial)}`, attrs: { class: "e84-nowrap" } },
+      { content: time(row2.startedAt), attrs: { class: "e84-num e84-nowrap" } }
     ]
+  });
+}
+var columns2 = [
+  ["Run", "run"],
+  ["Plan", "plan"],
+  ["State", "status"],
+  ["Tests", null],
+  ["Build", "build"],
+  ["Instance", "instance"],
+  ["Coverage", "coverage"],
+  ["Model \xB7 Cost", null],
+  ["Started", "started"]
+];
+function header2(state) {
+  return columns2.map(([label, sort]) => {
+    const sorted2 = sort === state.sort;
+    const look2 = label === "Started" ? "e84-num" : void 0;
+    if (!sorted2) return { label, attrs: { class: look2 } };
+    return {
+      label: html2`<span class="e84-run-sorted">${label}</span>`,
+      attrs: { class: look2, "aria-sort": state.direction === "asc" ? "ascending" : "descending" }
+    };
+  });
+}
+function waiting(store) {
+  const pending = runList(store).filter((row2) => row2.acceptance === "pending");
+  if (!pending.length) return "";
+  const first = pending[0];
+  return blockingBanner({
+    count: pending.length,
+    title: pending.length === 1 ? "run awaits your decision" : "runs await your decision",
+    text: pending.map((row2) => `${row2.runId} of ${row2.planId}@${row2.revision}`).join(", "),
+    action: `Open ${first.runId}`,
+    href: `/runs/${first.runId}#decide`
   });
 }
 function runsPage(store, params) {
@@ -44282,20 +44388,19 @@ function runsPage(store, params) {
   const { page: page2, state } = listPage(listState(params, spec2), (query) => pagedRuns(store, query));
   return {
     title: "Runs",
+    frame: "Runs",
     section: "runs",
     subjects: ["*"],
     address: listHref(spec2, state),
     ...pageTrail(spec2, state, page2.total, "Runs"),
-    body: html2`${heading({ title: "Runs", sub: "Every run of every plan." })} ${filterBar(spec2, state)}
-		${listRegion(
+    body: html2`${waiting(store)}
+			<p class="e84-lede">Every run of every plan.</p>
+			${filterBar(spec2, state)}
+			${listRegion(
       spec2,
       state,
       page2.total,
-      dataTable({
-        columns: ["Run", "Plan", "State", "Tests", "Build", "Instance", "Coverage", "Model", "Cost", "Started"],
-        rows: page2.rows.map(runRow),
-        scroll: true
-      })
+      dataTable({ columns: header2(state), rows: page2.rows.map(runRow), scroll: true })
     )}`
   };
 }
@@ -44396,9 +44501,9 @@ function redirect(res, location, cookies = []) {
   res.writeHead(303, { ...securityHeaders(), Location: location, "Set-Cookie": cookies });
   res.end();
 }
-function parseCookies(header) {
+function parseCookies(header3) {
   const cookies = {};
-  for (const part of (header ?? "").split(";")) {
+  for (const part of (header3 ?? "").split(";")) {
     const index2 = part.indexOf("=");
     if (index2 < 0) continue;
     try {
@@ -44580,14 +44685,14 @@ data: ${matched.join(",") || "*"}
       Vary: "Cookie"
     });
   }
-  function errorPage(request3, status2, title3, message2) {
+  function errorPage(request3, status2, title2, message2) {
     render(request3, {
-      title: title3,
+      title: title2,
       section: null,
       subjects: ["inbox"],
       status: status2,
       back: "/",
-      body: html2`${heading({ title: title3, sub: message2 })}
+      body: html2`${heading({ title: title2, sub: message2 })}
 				<p class="e84-actions">
 					${formButton({ label: "Needs you", href: "/", emphasis: "primary" })}
 					${formButton({ label: "Plans", href: "/plans" })} ${formButton({ label: "Runs", href: "/runs" })}
@@ -44661,8 +44766,8 @@ data: ${matched.join(",") || "*"}
     const subjects = new Set(
       (request3.url.searchParams.get("subjects") ?? "").split(",").map((subject) => subject.trim()).filter(Boolean)
     );
-    const header = request3.req.headers["last-event-id"];
-    const after = Number(header ?? request3.url.searchParams.get("after") ?? Number.NaN);
+    const header3 = request3.req.headers["last-event-id"];
+    const after = Number(header3 ?? request3.url.searchParams.get("after") ?? Number.NaN);
     request3.res.writeHead(200, {
       ...securityHeaders(),
       "Content-Type": "text/event-stream; charset=utf-8",
@@ -45091,13 +45196,13 @@ data: ${matched.join(",") || "*"}
       confirm: false
     };
     const page2 = bulkPage(request3, back, state);
-    const waiting = what === "claims" ? claimsAcross(store).filter((claim) => !claim.decision).map((claim) => ({
+    const waiting2 = what === "claims" ? claimsAcross(store).filter((claim) => !claim.decision).map((claim) => ({
       key: `claim:${claim.planId}:${claim.id}`,
       planId: claim.planId,
       id: claim.id,
       explorationId: claim.explorationId
     })) : needsYou(store).items.filter((item) => item.kind === "question" || item.kind === "gap");
-    const found = picks.map((key2) => waiting.find((item) => item.key === key2));
+    const found = picks.map((key2) => waiting2.find((item) => item.key === key2));
     const gone = picks.filter((_, index2) => !found[index2]);
     if (!picks.length) state.error = "Select at least one item.";
     else if (gone.length)
@@ -47025,17 +47130,17 @@ var commands = {
     readOnly: true,
     run: (store, _args, context2) => performAction(store, "inbox", {}, context2),
     print: (reply) => {
-      const waiting = reply.data;
+      const waiting2 = reply.data;
       return {
         facts: {
-          gaps: waiting.gaps.length,
-          plans: waiting.plans.length,
-          results: waiting.results.length,
-          claims: waiting.claims.length || void 0,
-          requests: waiting.requests.length
+          gaps: waiting2.gaps.length,
+          plans: waiting2.plans.length,
+          results: waiting2.results.length,
+          claims: waiting2.claims.length || void 0,
+          requests: waiting2.requests.length
         },
         lines: [
-          ...waiting.gaps.map(
+          ...waiting2.gaps.map(
             (gap) => gap.explorationId ? [`${gap.planId}/${gap.gapId}`, "question", gap.severity, gap.explorationId, gap.question] : gap.runId ? [
               `${gap.planId}@${gap.revision}/${gap.gapId}`,
               "run_gap",
@@ -47044,13 +47149,13 @@ var commands = {
               gap.question
             ] : [`${gap.planId}@${gap.revision}/${gap.gapId}`, "gap", gap.severity, gap.question]
           ),
-          ...waiting.plans.map((plan) => [
+          ...waiting2.plans.map((plan) => [
             `${plan.planId}@${plan.revision}`,
             "plan",
             short3(plan.sha256),
             plan.summary
           ]),
-          ...waiting.results.map((result) => [
+          ...waiting2.results.map((result) => [
             result.runId,
             "result",
             `${result.planId}@${result.revision}`,
@@ -47058,7 +47163,7 @@ var commands = {
             result.coverage,
             Object.entries(result.counts).map(([outcome, count2]) => `${outcome}=${count2}`)
           ]),
-          ...waiting.claims.map((claim) => [
+          ...waiting2.claims.map((claim) => [
             `${claim.planId}/${claim.claimId}`,
             "claim",
             claim.state,
@@ -47066,7 +47171,7 @@ var commands = {
             claim.title,
             ...claim.reason ? [claim.reason] : []
           ]),
-          ...waiting.requests.map((request3) => [
+          ...waiting2.requests.map((request3) => [
             request3.planId,
             "requested",
             request3.target,
@@ -48687,23 +48792,23 @@ var commands = {
     readOnly: true,
     run: (store, args) => {
       const statement = queryStatement(store, value(args, "sql"));
-      const columns = statement.columns().map((column2) => column2.name);
+      const columns3 = statement.columns().map((column2) => column2.name);
       const rows3 = readOnly2(() => statement.all()).map(
         (row2) => Object.fromEntries(
-          columns.map((column2) => {
+          columns3.map((column2) => {
             const field2 = row2[column2];
             return [column2, field2 instanceof Uint8Array ? `<blob ${field2.length} bytes>` : field2];
           })
         )
       );
-      return completed("query", { columns, rows: rows3 });
+      return completed("query", { columns: columns3, rows: rows3 });
     },
     print: (reply) => {
-      const columns = reply.data.columns;
+      const columns3 = reply.data.columns;
       const rows3 = reply.data.rows;
       return {
         facts: { rows: rows3.length },
-        lines: [columns, ...rows3.map((row2) => columns.map((name2) => row2[name2]))]
+        lines: [columns3, ...rows3.map((row2) => columns3.map((name2) => row2[name2]))]
       };
     }
   }
@@ -50193,11 +50298,11 @@ function runProfile(store, run2) {
   return JSON.parse(row2.body);
 }
 function toolNames(workspace2, execution) {
-  const kindOf = (name2) => recipes(workspace2).find((recipe) => recipe.name === name2)?.kind ?? "cli";
+  const kindOf2 = (name2) => recipes(workspace2).find((recipe) => recipe.name === name2)?.kind ?? "cli";
   const tools = planTools(execution.planRequest, execution.profile);
   return testerTools(
     workspace2,
-    tools.filter((tool) => tool.kind === kindOf(tool.name)).map((tool) => tool.name),
+    tools.filter((tool) => tool.kind === kindOf2(tool.name)).map((tool) => tool.name),
     true
   );
 }

@@ -1,0 +1,198 @@
+.e84-app .e84-run-link {
+	color: inherit;
+	text-decoration: none;
+}
+.e84-app .e84-run-link:hover {
+	text-decoration: underline;
+}
+.e84-table th[aria-sort] {
+	color: var(--ink);
+}
+.e84-table th[aria-sort='ascending'] .e84-run-sorted::after {
+	content: '\00a0▲';
+}
+.e84-table th[aria-sort='descending'] .e84-run-sorted::after {
+	content: '\00a0▼';
+}
+.e84-run-table tr.is-open,
+.e84-run-table tr.is-open:hover {
+	background: var(--amber);
+	color: var(--on-fill);
+}
+.e84-run-table tr.is-open :is(td, a, .e84-mark:not(.e84-mark--critical), .e84-muted) {
+	color: inherit;
+	text-shadow: none;
+}
+
+.e84-run-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+}
+.e84-run-card__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--space-1) var(--space-4);
+}
+.e84-run-card__id {
+	color: var(--muted);
+}
+.e84-run-card__title {
+	flex: 1 1 24ch;
+	min-width: 0;
+	color: var(--ink);
+}
+.e84-run-card__meta {
+	color: var(--muted);
+	white-space: nowrap;
+}
+.e84-run-card__body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+}
+
+.e84-run-checks {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.e84-run-check {
+	border-bottom: var(--frame-single) var(--rule-faint);
+}
+.e84-run-check__row {
+	display: grid;
+	grid-template-columns: var(--cell-sm) 4ch minmax(0, 1fr);
+	gap: 0 var(--space-3);
+	align-items: baseline;
+	min-height: var(--row-h);
+	padding: var(--pad-hair) 0;
+	list-style: none;
+	cursor: pointer;
+}
+.e84-run-check__row::-webkit-details-marker {
+	display: none;
+}
+div.e84-run-check__row {
+	cursor: default;
+}
+summary.e84-run-check__row:hover {
+	background: var(--hover);
+}
+.e84-run-check__id {
+	color: var(--muted);
+}
+.e84-run-check--failed .e84-run-check__id {
+	color: var(--fail);
+}
+.e84-run-check--unsure .e84-run-check__id {
+	color: var(--needs-you);
+}
+.e84-run-check__text {
+	min-width: 0;
+	text-transform: none;
+}
+.e84-run-check__seen {
+	color: var(--muted);
+}
+.e84-run-check__body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	padding: var(--space-1) 0 var(--space-3) var(--space-7);
+}
+.e84-run-check__reason {
+	text-transform: none;
+}
+.e84-run-check__reason strong {
+	color: var(--muted);
+	font-weight: 400;
+	text-transform: uppercase;
+}
+
+.e84-compare {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--space-4);
+}
+.e84-compare__side {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	padding: var(--space-2) var(--space-3);
+	border: var(--frame-single) var(--rule);
+	min-width: 0;
+}
+
+.e84-run-adopt {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2) var(--space-3);
+}
+.e84-run-adopt .e84-input {
+	width: 24ch;
+}
+.e84-run-attempts,
+.e84-run-retests {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.e84-run-attempts > li::before,
+.e84-run-retests > li::before {
+	content: '·\00a0';
+	color: var(--muted);
+}
+
+.e84-run-decision {
+	gap: var(--space-3);
+}
+.e84-run-decision > .e84-card {
+	border: 0;
+	padding: 0;
+	gap: var(--space-3);
+}
+.e84-run-decision .e84-card__title {
+	font-size: 30px;
+	line-height: 32px;
+	color: var(--ink);
+}
+.e84-run-decision.e84-frame--hot .e84-card__title {
+	color: var(--needs-you);
+}
+.e84-crt .e84-run-decision.e84-frame--hot .e84-card__title {
+	text-shadow: var(--glow-cyan);
+}
+.e84-run-decision.e84-frame--hot [data-choose] .e84-btn--primary {
+	background: var(--cyan);
+}
+.e84-run-decision__subject {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1) var(--space-3);
+}
+.e84-run-decision__quote {
+	margin: 0;
+	padding: var(--space-2) var(--space-3);
+	border-left: var(--frame-double) var(--rule);
+	background: var(--panel);
+	text-transform: none;
+}
+.e84-run-decision__report {
+	padding-top: var(--space-2);
+}
+
+@media (max-width: 760px) {
+	.e84-compare {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.e84-run-check__body {
+		padding-left: 0;
+	}
+}

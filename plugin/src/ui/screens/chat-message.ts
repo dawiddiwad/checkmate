@@ -72,7 +72,7 @@ export function chatMessagePage(store: Store, context: Context, request: Request
 		],
 		back,
 		body: html`<div
-			class="sc-record"
+			class="e84-request"
 			data-region="request-record"
 			data-drawer
 			data-back="${back}"
@@ -95,9 +95,13 @@ export function chatMessagePage(store: Store, context: Context, request: Request
 				title: 'Message details',
 				onOwnPage: true,
 			})}
-			<section aria-labelledby="asked-title" data-key="asked">
-				<h2 class="e84-card__title" id="asked-title">You asked</h2>
-				<p class="sc-reply sc-asked">${request.text}</p>
+			<section
+				class="e84-frame e84-frame--single e84-frame--titled e84-request__part"
+				aria-labelledby="asked-title"
+				data-key="asked"
+			>
+				<h2 class="e84-frame__title" id="asked-title">You asked</h2>
+				<p class="e84-request__asked">${request.text}</p>
 				${contextLine(request.context)}
 			</section>
 			${
@@ -109,7 +113,7 @@ export function chatMessagePage(store: Store, context: Context, request: Request
 			}
 			${
 				open.length
-					? html`<p class="e84-notice e84-notice--warn" role="status" data-key="waits">
+					? html`<p class="e84-notice e84-request__waits" role="status" data-key="waits">
 							This turn is waiting for permission.
 							<a href="${requestHref(open[0], context.path)}">Answer it</a>
 						</p>`
@@ -117,13 +121,16 @@ export function chatMessagePage(store: Store, context: Context, request: Request
 			}
 			${
 				request.state === 'running' || request.activity.length
-					? html`<section aria-labelledby="activity-title">
-							<h2 class="e84-card__title" id="activity-title">
+					? html`<section
+							class="e84-frame e84-frame--single e84-frame--titled e84-request__part"
+							aria-labelledby="activity-title"
+						>
+							<h2 class="e84-frame__title" id="activity-title">
 								Activity <span class="e84-muted">${request.activity.length}</span>
 							</h2>
 							${
 								request.activity.length
-									? html`<ol class="sc-activity" aria-live="polite">
+									? html`<ol class="e84-request__activity" aria-live="polite">
 											${request.activity.map((entry, index) => html`<li data-key="line:${index}" class="e84-ell" title="${entry.line}">${entry.line}</li>`)}
 										</ol>`
 									: html`<p class="e84-field__help">Waiting for the first tool call.</p>`
@@ -140,9 +147,13 @@ export function chatMessagePage(store: Store, context: Context, request: Request
 			}
 			${
 				request.state === 'answered'
-					? html`<section aria-labelledby="reply-title" data-key="reply">
-							<h2 class="e84-card__title" id="reply-title">Reply</h2>
-							<div class="sc-reply sc-markdown">
+					? html`<section
+							class="e84-frame e84-frame--single e84-frame--titled e84-request__part"
+							aria-labelledby="reply-title"
+							data-key="reply"
+						>
+							<h2 class="e84-frame__title" id="reply-title">Reply</h2>
+							<div class="e84-md e84-request__reply">
 								${request.reply?.trim() ? chatMarkdown(request.reply) : html`<p class="e84-muted">The reply has no text.</p>`}
 							</div>
 						</section>`
@@ -150,8 +161,12 @@ export function chatMessagePage(store: Store, context: Context, request: Request
 			}
 			${
 				failure
-					? html`<section aria-labelledby="failed-title" data-key="failure">
-							<h2 class="e84-card__title" id="failed-title">What went wrong</h2>
+					? html`<section
+							class="e84-frame e84-frame--single e84-frame--titled e84-frame--danger e84-request__part"
+							aria-labelledby="failed-title"
+							data-key="failure"
+						>
+							<h2 class="e84-frame__title" id="failed-title">What went wrong</h2>
 							<p class="e84-notice e84-notice--error" role="alert">${failure.cause}</p>
 							${failure.detail ? html`<p class="e84-field__help">${failure.detail}</p>` : ''}
 							${failure.lines.length ? html`<pre class="e84-code__pre" tabindex="0">${failure.lines.join('\n')}</pre>` : ''}
@@ -160,7 +175,7 @@ export function chatMessagePage(store: Store, context: Context, request: Request
 			}
 			${
 				request.state === 'stopped' || request.state === 'interrupted'
-					? html`<p class="e84-notice" role="status" data-key="state">${request.reason ?? ''}</p>`
+					? html`<p class="e84-notice e84-lower" role="status" data-key="state">${request.reason ?? ''}</p>`
 					: ''
 			}
 			${
@@ -181,13 +196,17 @@ export function chatMessagePage(store: Store, context: Context, request: Request
 			}
 			${
 				ended
-					? html`<section aria-labelledby="changes-title" data-key="changes">
-							<h2 class="e84-card__title" id="changes-title">
+					? html`<section
+							class="e84-frame e84-frame--single e84-frame--titled e84-request__part"
+							aria-labelledby="changes-title"
+							data-key="changes"
+						>
+							<h2 class="e84-frame__title" id="changes-title">
 								Changed <span class="e84-muted">${request.changes.length}</span>
 							</h2>
 							${
 								request.changes.length
-									? html`<ul class="sc-changes">
+									? html`<ul class="e84-request__changes">
 											${request.changes.map((change) => html`<li>${change.href ? html`<a href="${change.href}">${change.text}</a>` : change.text} <span class="e84-muted">${time(change.at)}</span></li>`)}
 										</ul>`
 									: tried
@@ -201,9 +220,13 @@ export function chatMessagePage(store: Store, context: Context, request: Request
 						? html`<p class="e84-field__help" data-key="changes">Changes appear when this turn ends.</p>`
 						: ''
 			}
-			<section class="e84-options__section" aria-labelledby="options-title" data-key="options:${requestId}">
-				<h2 class="e84-card__title" id="options-title">Options</h2>
-				<ol class="sc-ask-list asks">
+			<section
+				class="e84-frame e84-frame--single e84-frame--titled e84-options__section e84-request__part"
+				aria-labelledby="options-title"
+				data-key="options:${requestId}"
+			>
+				<h2 class="e84-frame__title" id="options-title">Options</h2>
+				<ol class="e84-request__options">
 					${options.map((option) => html`<li>${option}</li>`)}
 				</ol>
 			</section>

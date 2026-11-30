@@ -1,65 +1,59 @@
-.sc-chat-form {
+.e84-composer {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-2);
+	border: var(--frame-double) var(--amber);
+	padding: var(--pad-frame) var(--space-5) var(--space-3);
 }
-.sc-composer {
-	container: composer / inline-size;
+.e84-composer > .e84-frame__title {
+	top: -17px;
+}
+.e84-composer textarea {
+	min-height: calc(2 * var(--control-h));
+}
+.e84-composer__controls {
 	display: flex;
-	flex-direction: column;
-	background: var(--surface);
-	border: var(--hairline) solid var(--edge);
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--space-3) var(--space-5);
 }
-.sc-composer:hover {
-	border-color: var(--ink);
-}
-.sc-composer:focus-within {
-	border-color: var(--ink);
-	outline: var(--focus-w) solid var(--focus);
-	outline-offset: var(--focus-gap);
-}
-.sc-composer textarea {
-	min-height: 72px;
-	padding: var(--space-3) var(--space-4);
-	border: 0;
-	resize: none;
-	background: transparent;
-	color: var(--ink);
-	font: 400 14px/22px var(--font-sans);
-}
-.sc-composer textarea:focus-visible {
-	outline: none;
-}
-.sc-composer-bar {
-	display: grid;
-	grid-template-columns: 16% 24% minmax(0, 1fr) 14% auto;
-	align-items: end;
-	gap: var(--space-3);
-	padding: var(--space-3) var(--space-4);
-	border-top: var(--hairline) solid var(--hair);
-}
-.sc-composer-bar label {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-1);
+.e84-composer__controls > .e84-field {
+	flex: 0 1 auto;
 	min-width: 0;
-	font: 400 12px/16px var(--font-sans);
+}
+.e84-composer__search {
+	width: 18ch;
+}
+.e84-composer__model {
+	max-width: 30ch;
+}
+.e84-composer__send {
+	margin-left: auto;
+}
+.e84-composer > .e84-field__help:empty {
+	display: none;
+}
+.e84-attach {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2) var(--space-4);
 	color: var(--muted);
-	white-space: nowrap;
 }
-.sc-composer-bar :is(select, input) {
-	width: 100%;
-	min-width: 0;
+.e84-attach__item::before {
+	content: '[+]\00a0';
+	color: var(--ink);
 }
-.sc-composer-bar .sc-btn {
-	grid-column: -2;
+.e84-attach__item a {
+	text-decoration: underline;
+	text-underline-offset: 3px;
 }
-@container composer (max-width: 600px) {
-	.sc-composer-bar {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 760px) {
+	.e84-composer__controls > .e84-field,
+	.e84-composer__search {
+		width: 100%;
 	}
-	.sc-composer-bar .sc-btn {
-		grid-column: 1 / -1;
-		justify-self: end;
+	.e84-composer__send {
+		margin-left: 0;
 	}
 }

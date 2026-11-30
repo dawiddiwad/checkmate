@@ -8,11 +8,16 @@
 
 Checkmate turns a ticket into tests that an agent can run. It records the open questions, guides each test run, and keeps the evidence and every decision in one database. Agents and people read and write that record.
 
-[![The QA loop on ticket SHOP-12: QA explores build b1 and finds 3 gaps and 2 defects. The oracle answers, the planner saves plan@2, and QA follows up. The oracle hands the defects to the factory. Build b2 has 1 defect and 2 new gaps; the oracle escalates the gaps to a human, the planner saves plan@3, and the factory delivers build b3. QA finds nothing new, the oracle accepts and promotes the tests, and a permanent run confirms them.](docs/img/onboarding.gif)](docs/img/onboarding.gif)
-
 The Human review UI shows what waits for you: the evidence, findings and gaps. You can also chat with your harness directly.
 
-[![The review UI on sample records: the plans list with rules on two builds, the checkout plan on Needs you, a finding with its screenshot and JSON evidence accepted as a defect, a gap answered, a chat turn that saves a gap answer, and a list of more features.](docs/media/ui/review.gif)](docs/media/ui/review.gif)
+<img width="1501" height="843" alt="Zrzut ekranu 2026-11-29 o 22 37 15" src="https://github.com/user-attachments/assets/deb63caf-2269-465c-9dd0-352efa5e0fcb" />
+
+<img width="1489" height="840" alt="Zrzut ekranu 2026-11-29 o 22 38 24" src="https://github.com/user-attachments/assets/51f0b5b0-6450-46d1-b131-40c2cf35fc9a" />
+
+<img width="1497" height="840" alt="Zrzut ekranu 2026-11-29 o 22 37 35" src="https://github.com/user-attachments/assets/b660eff3-3a15-41fc-93a6-874802ca7161" />
+
+
+<img width="1489" height="838" alt="Zrzut ekranu 2026-11-29 o 22 42 40" src="https://github.com/user-attachments/assets/22536b11-181d-45b4-bb5b-459696f891cc" />
 
 ## In one minute
 

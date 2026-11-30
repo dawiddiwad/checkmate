@@ -38,7 +38,7 @@ function shell(id: string, title: string, gone: string, action: string, context:
 		data-gone="${gone}"
 		aria-labelledby="act-${id}-title"
 	>
-		<h2 id="act-${id}-title" data-act-title>${title}</h2>
+		<h2 id="act-${id}-title" class="e84-frame__title" data-act-title>${title}</h2>
 		<form method="post" action="${action}" class="e84-form" data-act-form>
 			<input type="hidden" name="csrf" value="${context.csrf}" />
 			<div data-act-error aria-live="polite"></div>
@@ -48,7 +48,7 @@ function shell(id: string, title: string, gone: string, action: string, context:
 }
 
 function dialogField(id: string, label: string, name: string, value: string, missing = '') {
-	return html`<label for="${id}">${label}</label> ${textInput({
+	return html`<label class="e84-field__label" for="${id}">${label}</label> ${textInput({
 			id,
 			name,
 			value,
@@ -102,14 +102,22 @@ export function testerModels(context: Context) {
 		<p class="e84-field__help" role="status" data-tester-count-status></p>
 		<p class="e84-field__help" role="status" data-tester-model-status>Open to load models.</p>
 		${formButton({ label: 'Refresh models', attrs: { type: 'button', 'data-stop': true, 'data-tester-model-refresh': true } })}
-		<label for="tester-model-filter">Filter models</label>
-		<input id="tester-model-filter" type="search" autocomplete="off" data-stop data-tester-model-filter />
+		<label class="e84-field__label" for="tester-model-filter">Filter models</label>
+		<input
+			class="e84-input"
+			id="tester-model-filter"
+			type="search"
+			autocomplete="off"
+			data-stop
+			data-tester-model-filter
+		/>
 		${Array.from(
 			{ length: 10 },
 			(_, index) =>
 				html`<div class="e84-field" data-tester-model-row="${index + 1}" hidden>
-					<label for="tester-model-a${index + 1}">Tester a${index + 1}</label>
+					<label class="e84-field__label" for="tester-model-a${index + 1}">Tester a${index + 1}</label>
 					<select
+						class="e84-input"
 						id="tester-model-a${index + 1}"
 						name="testerModel.a${index + 1}"
 						data-stop
@@ -119,8 +127,11 @@ export function testerModels(context: Context) {
 						<option value="">Use workspace tester model</option>
 					</select>
 					<div hidden>
-						<label for="tester-effort-a${index + 1}">Reasoning effort for tester a${index + 1}</label>
+						<label class="e84-field__label" for="tester-effort-a${index + 1}"
+							>Reasoning effort for tester a${index + 1}</label
+						>
 						<select
+							class="e84-input"
 							id="tester-effort-a${index + 1}"
 							name="testerEffort.a${index + 1}"
 							data-stop
@@ -149,7 +160,9 @@ export function testDialog(
 		planId ? `/plans/${planId}/test` : '/activity',
 		context,
 		html`<input type="hidden" name="harness" value="${context.harness}" />
-			<p class="e84-note">Start a test of the plan on this computer. The testers run in the background.</p>
+			<p class="e84-dialog__text">
+				Start a test of the plan on this computer. The testers run in the background.
+			</p>
 			${dialogField('act-test-build', 'Build', 'build', shown.build, 'Write the build name.')}
 			${instances.map((choice) => instanceField(choice, choice.planId === planId))}
 			${radioGroup({
@@ -161,8 +174,9 @@ export function testDialog(
 					checked: level === shown.level,
 				})),
 			})}
-			<label for="act-test-rules">Testers may use without asking</label>
+			<label class="e84-field__label" for="act-test-rules">Testers may use without asking</label>
 			<input
+				class="e84-input"
 				id="act-test-rules"
 				name="rules"
 				value="${context.testerRules}"
@@ -194,8 +208,9 @@ export function ruleDialog(kind: 'edit' | 'add', context: Context, planId: strin
 		'The rules of this plan changed. Nothing was done.',
 		`/plans/${planId}/rules`,
 		context,
-		html`<label for="act-${id}-text">Text</label>
+		html`<label class="e84-field__label" for="act-${id}-text">Text</label>
 			<input
+				class="e84-input"
 				id="act-${id}-text"
 				name="text"
 				maxlength="400"
@@ -214,12 +229,19 @@ export function ruleDialog(kind: 'edit' | 'add', context: Context, planId: strin
 					truncate: true,
 				})),
 			})}
-			<label for="act-${id}-new">Or a new area</label>
-			<input id="act-${id}-new" name="newArea" autocomplete="off" data-stop />
+			<label class="e84-field__label" for="act-${id}-new">Or a new area</label>
+			<input class="e84-input" id="act-${id}-new" name="newArea" autocomplete="off" data-stop />
 			${
 				kind === 'add'
-					? html`<label for="act-${id}-source">Source (optional)</label>
-							<input id="act-${id}-source" name="source" maxlength="200" autocomplete="off" data-stop />`
+					? html`<label class="e84-field__label" for="act-${id}-source">Source (optional)</label>
+							<input
+								class="e84-input"
+								id="act-${id}-source"
+								name="source"
+								maxlength="200"
+								autocomplete="off"
+								data-stop
+							/>`
 					: ''
 			}
 			<div class="e84-dialog__actions">
@@ -236,12 +258,12 @@ export function copyDialog() {
 		data-gone="The text is not copied."
 		aria-labelledby="act-copy-title"
 	>
-		<h2 id="act-copy-title" data-copy-title>Copy the text</h2>
+		<h2 id="act-copy-title" class="e84-frame__title" data-copy-title>Copy the text</h2>
 		<div class="e84-form">
-			<p class="e84-note">
+			<p class="e84-dialog__text">
 				Checkmate cannot use the clipboard here: copy the selected text with Ctrl+C or Cmd+C.
 			</p>
-			<label for="act-copy-text">Text for the developer</label>
+			<label class="e84-field__label" for="act-copy-text">Text for the developer</label>
 			<textarea id="act-copy-text" class="e84-input" rows="12" readonly data-stop data-copy-text></textarea>
 			<div class="e84-dialog__actions">
 				${button({ label: 'Close', keyName: 'Esc', emphasis: 'primary', attrs: { type: 'button', 'data-act-cancel': true, 'data-stop': true } })}
@@ -259,12 +281,12 @@ export function followDialog(context: Context, planId: string, subject: Subject,
 		`/plans/${planId}/follow`,
 		context,
 		html`<input type="hidden" name="exploration" value="${subject.explorationId}" />
-			<p class="e84-note">
+			<p class="e84-dialog__text">
 				${planId}, build ${subject.build}: the testers read ${answers} of the product owner and test again.
 			</p>
 			${
 				subject.session
-					? html`<p class="e84-note" data-key="follow-session">
+					? html`<p class="e84-dialog__text" data-key="follow-session">
 							${subject.explorationId} runs in the session that started it. Checkmate starts no process.
 							The follow-up waits until that session continues the test. You can stop it on its page.
 						</p>`
@@ -286,7 +308,7 @@ export function storeDialog(context: Context, planId: string, count: number, app
 		context,
 		html`<input type="hidden" name="view" value="all" />
 			<input type="hidden" name="count" value="${count}" />
-			<p class="e84-note">
+			<p class="e84-dialog__text">
 				Checkmate stores each defect as a test of this plan and attaches it to the rule that the defect cites.
 				The rules, areas and marks of the plan stay the same. A defect with no rule gets a new rule HRn. Later
 				tests of this plan may run the stored
@@ -306,7 +328,7 @@ export function stopDialog(context: Context, subject: Subject) {
 		`${subject.explorationId} has ended. Nothing was stopped.`,
 		`/explorations/${subject.explorationId}/stop`,
 		context,
-		html`<p class="e84-note">
+		html`<p class="e84-dialog__text">
 				Stop the test of ${subject.planId}, build ${subject.build}?
 				${
 					subject.session
@@ -330,7 +352,7 @@ export function stopTesterDialog(context: Context, subject: Subject, explorer: s
 		`Tester ${explorer} has finished. Nothing was stopped.`,
 		`/explorations/${subject.explorationId}/explorers/${explorer}/stop`,
 		context,
-		html`<p class="e84-note">
+		html`<p class="e84-dialog__text">
 				Stop tester ${explorer} of ${subject.planId}, build ${subject.build}? The other testers go on.
 			</p>
 			${dialogField(`act-stop-${subject.explorationId}-${explorer}-reason`, 'Reason (optional)', 'reason', '')}

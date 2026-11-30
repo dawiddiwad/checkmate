@@ -31549,8 +31549,8 @@ function extraOf(context2, review, item) {
   const form = (field2, label, name2, fields, url = action(item)) => html2`<div class="e84-row__extra" data-extra="${field2}" hidden>
 			<form method="post" action="${url}" class="e84-form" data-field-form>
 				${hiddenFields(context2, item, fields)} ${item.kind === "gap" ? html2`<div data-stale-slot></div>` : ""}
-				<label for="${field2}-${item.key}">${label}</label>
-				<textarea id="${field2}-${item.key}" name="${name2}" rows="2" required></textarea>
+				<label class="e84-field__label" for="${field2}-${item.key}">${label}</label>
+				<textarea class="e84-input" id="${field2}-${item.key}" name="${name2}" rows="2" required></textarea>
 				<div class="e84-actions">
 					${button({ label: "Send", emphasis: "primary" })}
 					<span class="e84-note">Enter sends. Shift+Enter starts a new line. Esc keeps the draft.</span>
@@ -31837,6 +31837,29 @@ function buildHeadline(review, defects, critical) {
   const outcome = run2.completion === "completed" && counts.length ? counts.join(", ") : words2(run2.completion ?? "finalized");
   return `Build ${run2.build}: ${outcome}.`;
 }
+function frameOf(review, view) {
+  const count2 = view === "rules" ? review.map.rows.length - 1 : itemsOf(review, view).length;
+  const hot = view === "needs" && count2 > 0;
+  return html2`${review.planId}\\${viewTitle(review, view)}
+	${hot ? html2`<span class="e84-hot">${count2}</span>` : count2}`;
+}
+function listCounts(items) {
+  const counted = (kind, blocking2 = false) => items.filter((item) => item.kind === kind && item.blocking === blocking2).length;
+  const open = counted("question") + counted("gap");
+  const blocking = counted("question", true) + counted("gap", true);
+  return [
+    plural(items.length, "item"),
+    counted("permission") ? plural(counted("permission"), "permission request") : null,
+    blocking ? `${blocking} block` : null,
+    counted("finding") ? `${counted("finding")} triage` : null,
+    counted("defect") ? plural(counted("defect"), "defect") : null,
+    counted("approval") ? `${counted("approval")} approve` : null,
+    open ? `${open} ask` : null,
+    counted("deferred") ? `${counted("deferred")} deferred` : null,
+    counted("answered") ? `${counted("answered")} answered` : null,
+    counted("rejected") ? `${counted("rejected")} rejected` : null
+  ].filter(Boolean).join(" \xB7 ");
+}
 function verdictLine(review) {
   const defects = review.items.filter((item) => item.kind === "defect" && item.claim?.open);
   const critical = defects.filter((item) => item.severity === "critical").length;
@@ -31893,7 +31916,7 @@ function shell(id2, title2, gone, action2, context2, body) {
 		data-gone="${gone}"
 		aria-labelledby="act-${id2}-title"
 	>
-		<h2 id="act-${id2}-title" data-act-title>${title2}</h2>
+		<h2 id="act-${id2}-title" class="e84-frame__title" data-act-title>${title2}</h2>
 		<form method="post" action="${action2}" class="e84-form" data-act-form>
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
 			<div data-act-error aria-live="polite"></div>
@@ -31902,7 +31925,7 @@ function shell(id2, title2, gone, action2, context2, body) {
 	</dialog>`;
 }
 function dialogField(id2, label, name2, value2, missing = "") {
-  return html2`<label for="${id2}">${label}</label> ${textInput({
+  return html2`<label class="e84-field__label" for="${id2}">${label}</label> ${textInput({
     id: id2,
     name: name2,
     value: value2,
@@ -31948,13 +31971,21 @@ function testerModels(context2) {
 		<p class="e84-field__help" role="status" data-tester-count-status></p>
 		<p class="e84-field__help" role="status" data-tester-model-status>Open to load models.</p>
 		${formButton({ label: "Refresh models", attrs: { type: "button", "data-stop": true, "data-tester-model-refresh": true } })}
-		<label for="tester-model-filter">Filter models</label>
-		<input id="tester-model-filter" type="search" autocomplete="off" data-stop data-tester-model-filter />
+		<label class="e84-field__label" for="tester-model-filter">Filter models</label>
+		<input
+			class="e84-input"
+			id="tester-model-filter"
+			type="search"
+			autocomplete="off"
+			data-stop
+			data-tester-model-filter
+		/>
 		${Array.from(
     { length: 10 },
     (_, index2) => html2`<div class="e84-field" data-tester-model-row="${index2 + 1}" hidden>
-					<label for="tester-model-a${index2 + 1}">Tester a${index2 + 1}</label>
+					<label class="e84-field__label" for="tester-model-a${index2 + 1}">Tester a${index2 + 1}</label>
 					<select
+						class="e84-input"
 						id="tester-model-a${index2 + 1}"
 						name="testerModel.a${index2 + 1}"
 						data-stop
@@ -31964,8 +31995,11 @@ function testerModels(context2) {
 						<option value="">Use workspace tester model</option>
 					</select>
 					<div hidden>
-						<label for="tester-effort-a${index2 + 1}">Reasoning effort for tester a${index2 + 1}</label>
+						<label class="e84-field__label" for="tester-effort-a${index2 + 1}"
+							>Reasoning effort for tester a${index2 + 1}</label
+						>
 						<select
+							class="e84-input"
 							id="tester-effort-a${index2 + 1}"
 							name="testerEffort.a${index2 + 1}"
 							data-stop
@@ -31987,7 +32021,9 @@ function testDialog(context2, planId, values, fallbackBuild = "", instances = []
     planId ? `/plans/${planId}/test` : "/activity",
     context2,
     html2`<input type="hidden" name="harness" value="${context2.harness}" />
-			<p class="e84-note">Start a test of the plan on this computer. The testers run in the background.</p>
+			<p class="e84-dialog__text">
+				Start a test of the plan on this computer. The testers run in the background.
+			</p>
 			${dialogField("act-test-build", "Build", "build", shown2.build, "Write the build name.")}
 			${instances.map((choice2) => instanceField(choice2, choice2.planId === planId))}
 			${radioGroup({
@@ -31999,8 +32035,9 @@ function testDialog(context2, planId, values, fallbackBuild = "", instances = []
         checked: level === shown2.level
       }))
     })}
-			<label for="act-test-rules">Testers may use without asking</label>
+			<label class="e84-field__label" for="act-test-rules">Testers may use without asking</label>
 			<input
+				class="e84-input"
 				id="act-test-rules"
 				name="rules"
 				value="${context2.testerRules}"
@@ -32031,8 +32068,9 @@ function ruleDialog(kind, context2, planId, areas) {
     "The rules of this plan changed. Nothing was done.",
     `/plans/${planId}/rules`,
     context2,
-    html2`<label for="act-${id2}-text">Text</label>
+    html2`<label class="e84-field__label" for="act-${id2}-text">Text</label>
 			<input
+				class="e84-input"
 				id="act-${id2}-text"
 				name="text"
 				maxlength="400"
@@ -32051,10 +32089,17 @@ function ruleDialog(kind, context2, planId, areas) {
         truncate: true
       }))
     })}
-			<label for="act-${id2}-new">Or a new area</label>
-			<input id="act-${id2}-new" name="newArea" autocomplete="off" data-stop />
-			${kind === "add" ? html2`<label for="act-${id2}-source">Source (optional)</label>
-							<input id="act-${id2}-source" name="source" maxlength="200" autocomplete="off" data-stop />` : ""}
+			<label class="e84-field__label" for="act-${id2}-new">Or a new area</label>
+			<input class="e84-input" id="act-${id2}-new" name="newArea" autocomplete="off" data-stop />
+			${kind === "add" ? html2`<label class="e84-field__label" for="act-${id2}-source">Source (optional)</label>
+							<input
+								class="e84-input"
+								id="act-${id2}-source"
+								name="source"
+								maxlength="200"
+								autocomplete="off"
+								data-stop
+							/>` : ""}
 			<div class="e84-dialog__actions">
 				${button({ label: "Save the rule", keyName: "Enter", emphasis: "primary", attrs: { "data-stop": true } })}
 				${button({ label: "Cancel", keyName: "Esc", attrs: { type: "button", "data-act-cancel": true, "data-stop": true } })}
@@ -32068,12 +32113,12 @@ function copyDialog() {
 		data-gone="The text is not copied."
 		aria-labelledby="act-copy-title"
 	>
-		<h2 id="act-copy-title" data-copy-title>Copy the text</h2>
+		<h2 id="act-copy-title" class="e84-frame__title" data-copy-title>Copy the text</h2>
 		<div class="e84-form">
-			<p class="e84-note">
+			<p class="e84-dialog__text">
 				Checkmate cannot use the clipboard here: copy the selected text with Ctrl+C or Cmd+C.
 			</p>
-			<label for="act-copy-text">Text for the developer</label>
+			<label class="e84-field__label" for="act-copy-text">Text for the developer</label>
 			<textarea id="act-copy-text" class="e84-input" rows="12" readonly data-stop data-copy-text></textarea>
 			<div class="e84-dialog__actions">
 				${button({ label: "Close", keyName: "Esc", emphasis: "primary", attrs: { type: "button", "data-act-cancel": true, "data-stop": true } })}
@@ -32090,10 +32135,10 @@ function followDialog(context2, planId, subject, count2) {
     `/plans/${planId}/follow`,
     context2,
     html2`<input type="hidden" name="exploration" value="${subject.explorationId}" />
-			<p class="e84-note">
+			<p class="e84-dialog__text">
 				${planId}, build ${subject.build}: the testers read ${answers} of the product owner and test again.
 			</p>
-			${subject.session ? html2`<p class="e84-note" data-key="follow-session">
+			${subject.session ? html2`<p class="e84-dialog__text" data-key="follow-session">
 							${subject.explorationId} runs in the session that started it. Checkmate starts no process.
 							The follow-up waits until that session continues the test. You can stop it on its page.
 						</p>` : ""}
@@ -32112,7 +32157,7 @@ function storeDialog(context2, planId, count2, approval) {
     context2,
     html2`<input type="hidden" name="view" value="all" />
 			<input type="hidden" name="count" value="${count2}" />
-			<p class="e84-note">
+			<p class="e84-dialog__text">
 				Checkmate stores each defect as a test of this plan and attaches it to the rule that the defect cites.
 				The rules, areas and marks of the plan stay the same. A defect with no rule gets a new rule HRn. Later
 				tests of this plan may run the stored
@@ -32131,7 +32176,7 @@ function stopDialog(context2, subject) {
     `${subject.explorationId} has ended. Nothing was stopped.`,
     `/explorations/${subject.explorationId}/stop`,
     context2,
-    html2`<p class="e84-note">
+    html2`<p class="e84-dialog__text">
 				Stop the test of ${subject.planId}, build ${subject.build}?
 				${subject.session ? "The testers run in the session that started the test. Checkmate cannot end them. It records the stop and gives that session no more work. End the testers in the session." : "The testers end now."}
 				The record and the work folder stay.
@@ -32150,7 +32195,7 @@ function stopTesterDialog(context2, subject, explorer) {
     `Tester ${explorer} has finished. Nothing was stopped.`,
     `/explorations/${subject.explorationId}/explorers/${explorer}/stop`,
     context2,
-    html2`<p class="e84-note">
+    html2`<p class="e84-dialog__text">
 				Stop tester ${explorer} of ${subject.planId}, build ${subject.build}? The other testers go on.
 			</p>
 			${dialogField(`act-stop-${subject.explorationId}-${explorer}-reason`, "Reason (optional)", "reason", "")}
@@ -32279,7 +32324,7 @@ function metrics({ items }) {
 // plugin/src/ui/lists.ts
 function loopState(loop2) {
   const role = loop2.waitsOn === "qa" ? "QA" : loop2.waitsOn;
-  return html2`<span class="loop"
+  return html2`<span class="e84-loop"
 		>${statusMark({ state: loop2.state })}${loop2.waitsOn === "none" ? "" : html2` <span class="e84-muted e84-note">waits on ${role}</span>`}</span
 	>`;
 }
@@ -32344,6 +32389,7 @@ function filterBar(spec2, state) {
   return html2`<form class="e84-filters" method="get" action="${spec2.path}" role="search" data-list-form>
 		<label class="e84-sr" for="q">Search ${spec2.noun}s</label>
 		<input
+			class="e84-input"
 			id="q"
 			type="search"
 			name="q"
@@ -32354,19 +32400,19 @@ function filterBar(spec2, state) {
 		/>
 		${spec2.filters.map(
     (filter) => html2`<label class="e84-sr" for="filter-${filter.name}">${filter.label}</label>
-					<select id="filter-${filter.name}" name="${filter.name}" data-default="">
+					<select class="e84-input" id="filter-${filter.name}" name="${filter.name}" data-default="">
 						${options(filterChoices(filter, state.filters[filter.name] ?? ""), state.filters[filter.name] ?? "")}
 					</select>`
   )}
 		<label class="e84-sr" for="sort">Sort by</label>
-		<select id="sort" name="sort" data-default="${spec2.sort}">
+		<select class="e84-input" id="sort" name="sort" data-default="${spec2.sort}">
 			${options(
     spec2.columns.filter((column2) => column2.sort).map((column2) => [column2.sort, `Sort: ${column2.label}`]),
     state.sort
   )}
 		</select>
 		<label class="e84-sr" for="dir">Order</label>
-		<select id="dir" name="dir" data-default="${spec2.direction}">
+		<select class="e84-input" id="dir" name="dir" data-default="${spec2.direction}">
 			${options(
     [
       ["desc", "Descending"],
@@ -32376,7 +32422,7 @@ function filterBar(spec2, state) {
   )}
 		</select>
 		<label class="e84-sr" for="size">Rows per page</label>
-		<select id="size" name="size" data-default="25">
+		<select class="e84-input" id="size" name="size" data-default="25">
 			${options(
     pageSizes2.map((size2) => [String(size2), `${size2} rows`]),
     String(state.size)
@@ -41790,10 +41836,8 @@ function textForm(context2, item, back, spec2) {
 		>
 ${spec2.value ?? ""}</textarea>
 		${spec2.more ?? ""}
-		<div class="e84-actions">
-			${button({ label: spec2.send, emphasis: item.blocking ? "unblocks" : "primary", mainAction: true })}
-			<span class="e84-note e84-muted">Enter sends. Shift+Enter starts a new line.</span>
-		</div>
+		<span class="e84-field__help">Enter sends. Shift+Enter starts a new line.</span>
+		<div class="e84-drawer__actions">${button({ label: spec2.send, emphasis: spec2.emphasis })}</div>
 	</form>`;
 }
 function claimAction(item) {
@@ -41809,26 +41853,29 @@ function claimBody(context2, store, review, item, base2, back, state) {
   const files3 = filesOf(store, review, item);
   const uncertain = detail?.uncertain ?? [];
   const decided = claim.decision ? `${claim.decision.verdict === "approved" ? "Accepted" : "Rejected"} by ${claim.decision.actor}: ${claim.decision.rationale}` : null;
-  return html2`${uncertain.length ? html2`<p class="sc-why">
-						${uncertain.map((reason) => `${words2(reason.reason)}${reason.text ? `: ${reason.text}` : ""}`).join(" \xB7 ")}
-					</p>` : ""}
-		<div class="sc-compare">
-			<div>
-				<span class="e84-muted">Expected</span>
-				<p>${claim.expected}</p>
-			</div>
-			<div>
-				<span class="e84-muted">Actual</span>
-				<p>${claim.actual}</p>
-			</div>
+  return html2`${uncertain.length ? notice({
+    kind: "info",
+    content: uncertain.map((reason) => `${words2(reason.reason)}${reason.text ? `: ${reason.text}` : ""}`).join(" \xB7 ")
+  }) : ""}
+		<div class="e84-compare">
+			<section class="e84-frame e84-frame--single">
+				<h3 class="e84-frame__title">Expected</h3>
+				<p class="e84-lower">${claim.expected}</p>
+			</section>
+			<section class="e84-frame e84-frame--single">
+				<h3 class="e84-frame__title">Actual</h3>
+				<p class="e84-lower">${claim.actual}</p>
+			</section>
 		</div>
-		${claim.steps?.length ? html2`<div>
-						<span class="e84-muted">Steps</span>
-						<ol class="e84-steps">
+		${claim.steps?.length ? html2`<div class="e84-record__part">
+						<span class="e84-record__label">Steps</span>
+						<ol class="e84-steps e84-lower">
 							${(Array.isArray(claim.steps) ? claim.steps : [claim.steps]).map((step) => html2`<li>${step}</li>`)}
 						</ol>
 					</div>` : ""}
-		<div><span class="e84-muted">Evidence</span>${evidenceFiles2({ files: files3, base: base2, current: null })}</div>
+		<div class="e84-record__part">
+			<span class="e84-record__label">Evidence</span>${evidenceFiles2({ files: files3, base: base2, current: null })}
+		</div>
 		${recordFacts({
     rows: [
       ["Across builds", acrossBuilds(review, item)],
@@ -41845,6 +41892,7 @@ function claimBody(context2, store, review, item, base2, back, state) {
     label: "Why is it not a defect?",
     name: "rationale",
     send: "Reject",
+    emphasis: "primary",
     missing: "Write a short reason for the reject.",
     fields: [["verdict", "rejected"]],
     value: state?.values.rationale
@@ -41855,6 +41903,7 @@ function claimBody(context2, store, review, item, base2, back, state) {
     label: "Hand over to whom?",
     name: "to",
     send: "Hand over",
+    emphasis: "primary",
     missing: "Name who takes the defect.",
     fields: [["claim", item.id]]
   }) : ""}`;
@@ -41880,30 +41929,36 @@ function questionFacts(review, item) {
     ]
   });
 }
-function questionBody(context2, review, item, back, state) {
+function questionBody(context2, review, item, back, state, options4) {
   const question = item.question;
   const open = item.kind === "question" || item.kind === "gap" || item.kind === "deferred";
   const more = html2`<details class="e84-fold">
 		<summary>Source and reason</summary>
 		<div class="e84-form">
-			<label for="answer-source">Source</label>
+			<label class="e84-field__label" for="answer-source">Source</label>
 			<input
+				class="e84-input"
 				id="answer-source"
 				name="source"
 				value="${state?.values.source ?? ""}"
 				placeholder="${context2.actor ?? "You"}, in the review UI"
 			/>
-			<label for="answer-rationale">Reason</label>
-			<input id="answer-rationale" name="rationale" value="${state?.values.rationale ?? ""}" />
+			<label class="e84-field__label" for="answer-rationale">Reason</label>
+			<input class="e84-input" id="answer-rationale" name="rationale" value="${state?.values.rationale ?? ""}" />
 		</div>
 	</details>`;
-  return html2`${question?.actual ? html2`<p class="sc-today"><span class="e84-muted">What the build does</span>${question.actual}</p>` : ""}
+  return html2`${question?.actual ? html2`<p class="e84-record__part">
+					<span class="e84-record__label">What the build does</span
+					><span class="e84-lower">${question.actual}</span>
+				</p>` : ""}
+	${optionsSection(options4)}
 	${open ? textForm(context2, item, back, {
     id: "answer",
     action: questionAction(review, item),
     label: "How it should be, in one sentence",
     name: "value",
     send: "Send the answer",
+    emphasis: "unblocks",
     missing: "Write the answer.",
     fields: [
       ...item.kind === "gap" ? [["sha", review.sha]] : [],
@@ -41918,23 +41973,30 @@ function approvalBody(store, context2, item, back, state) {
   if (item.key.startsWith("p:")) {
     const [planId, revision2] = item.id.split("@");
     const detail = planDetail(store, planId, Number(revision2));
-    return html2`<p class="sc-today">${detail.plan.objective}</p>
+    return html2`<p class="e84-lower">${detail.plan.objective}</p>
 			${approvalPanel(store, context2, detail, state, extra)}
 			<p class="e84-field__help"><a href="${item.href}">Open the full plan</a></p>`;
   }
   return html2`${runSummary(store, item.id)} ${runDecision(store, context2, item.id, state, extra)}
 		<p class="e84-field__help"><a href="${item.href}">Open the full run</a></p>`;
 }
+function optionsSection(options4) {
+  if (!options4.length) return "";
+  return html2`<div class="e84-options__section">
+		<div class="e84-options" aria-label="Options">${options4}</div>
+	</div>`;
+}
 function recordDrawer(store, context2, review, item, view, refusal) {
   const list5 = reviewHref(review.planId, view, `&at=${encodeURIComponent(item.key)}&focus=list`);
   const base2 = reviewHref(review.planId, view, `&item=${encodeURIComponent(item.key)}`);
   const state = refusal?.key === item.key ? refusal.state : null;
   const options4 = optionsOf({ ...context2, path: list5 }, review, item);
-  const body = item.claim ? claimBody(context2, store, review, item, base2, list5, state) : item.kind === "approval" ? approvalBody(store, context2, item, list5, state) : questionBody(context2, review, item, list5, state);
+  const body = item.claim ? claimBody(context2, store, review, item, base2, list5, state) : item.kind === "approval" ? approvalBody(store, context2, item, list5, state) : questionBody(context2, review, item, list5, state, options4);
   const when = item.claim ? null : item.question?.at ?? item.waiting?.since ?? null;
   return drawer({
     back: list5,
     key: `record:${item.key}`,
+    label: item.id,
     path: `${review.planId} \u203A ${view === "needs" ? "Needs you" : view.replace(/^[a-z]+:/, "")} \u203A ${item.id}`,
     slot: state && item.kind !== "approval" ? html2`<div data-stale-slot>
 						${state.stale ? notice({ kind: "warn", content: state.stale }) : ""}${state.error ? html2`<p class="e84-field__error" role="alert">${state.error}</p>` : ""}${keptText(state)}
@@ -41947,8 +42009,8 @@ function recordDrawer(store, context2, review, item, view, refusal) {
 				<span class="e84-row__id">${item.id}</span>
 				${when ? html2`<span class="e84-row__id">${time(when)}</span>` : ""}`,
       title: item.title,
-      facts: item.claim || item.kind === "approval" ? "" : questionFacts(review, item),
-      options: options4
+      facts: item.claim || item.kind === "approval" ? "" : html2`<div class="e84-drawer__facts">${questionFacts(review, item)}</div>`,
+      options: item.claim ? options4 : []
     }),
     body
   });
@@ -41957,20 +42019,21 @@ function evidenceViewer(store, review, item, view, index2) {
   const files3 = filesOf(store, review, item);
   const base2 = reviewHref(review.planId, view, `&item=${encodeURIComponent(item.key)}`);
   const shown2 = Math.min(Math.max(0, index2), files3.length - 1);
-  return html2`<section class="sc-viewer" aria-label="Evidence of ${item.id}" data-viewer-pane data-back="${base2}">
-		<div class="sc-pane-h">
-			<p class="e84-crumb">
+  return html2`<section class="e84-viewer" aria-label="Evidence of ${item.id}" data-viewer-pane data-back="${base2}">
+		<p class="e84-frame__title" aria-hidden="true">Evidence ${item.id}</p>
+		<div class="e84-viewer__bar">
+			<p class="e84-crumb e84-viewer__path">
 				${review.planId} › ${item.id} › Evidence › <span data-file-name>${files3[shown2]?.name ?? ""}</span>
 			</p>
 			${closeButton({ href: base2 })}
 		</div>
-		<div class="sc-viewer-b">
+		<div class="e84-viewer__body">
 			${evidenceFiles2({ files: files3, base: base2, current: shown2, inViewer: true })}
-			<div>
+			<div class="e84-viewer__figures">
 				${files3.map(
-    (file, n) => html2`<figure class="sc-shot" data-vfig="${n}" ${n === shown2 ? "" : html2`hidden`}>
+    (file, n) => html2`<figure class="e84-viewer__shot" data-vfig="${n}" ${n === shown2 ? "" : html2`hidden`}>
 							${evidencePreview({ file })}
-							<figcaption>
+							<figcaption class="e84-viewer__caption">
 								<span class="e84-ell" title="${file.name}"
 									>${file.name}${file.size ? ` \xB7 ${size(file.size)}` : ""}</span
 								>
@@ -42048,15 +42111,29 @@ function ruleGroups(review, view, items) {
     return own.length ? [{ label: `${id2} \xB7 ${text2}`, items: groupsOf(own).flatMap((group) => group.items) }] : [];
   });
 }
-function listOf(context2, review, view, groups, label) {
+function listOf(context2, review, view, groups, label, banner) {
   if (!groups.length) return emptyLine({ text: emptyText(view) });
   let n = 0;
-  return html2`<div class="e84-list" role="list" aria-label="${label}" data-list>
-		${groups.map(
+  return html2`<div
+			class="e84-list${wordy(view) ? " e84-list--words" : ""}"
+			role="list"
+			aria-label="${label}"
+			data-list
+		>
+			<div class="e84-frame__head" role="presentation" aria-hidden="true">
+				<span></span><span>St</span><span>Id</span><span>Subject</span
+				><span class="e84-review__state">State</span>
+			</div>
+			${banner}
+			${groups.map(
     (group) => html2`${groupHeader({ label: group.label, count: group.items.length })}
-				${group.items.map((item) => itemRow(context2, review, item, `row-${slug(view)}-${n++}`, view))}`
+					${group.items.map((item) => itemRow(context2, review, item, `row-${slug(view)}-${n++}`, view))}`
   )}
-	</div>`;
+		</div>
+		<p class="e84-frame__foot e84-review__foot">${listCounts(groups.flatMap((group) => group.items))}</p>`;
+}
+function wordy(view) {
+  return view === "all" || view.startsWith("area:") || view.startsWith("build:");
 }
 function blockingOf(review, groups, view) {
   const blocking = groups.find((group) => group.label === blockingLabel)?.items ?? [];
@@ -42227,32 +42304,33 @@ function panel(context2, review, view, current3, cost) {
   const store = (view === "all" || view === "rules") && review.storable ? storeButton(review.planId, review.storable, view) : "";
   const tools = html2`${edit}${add}${own}${review.running ? "" : testButton(review.planId)}${review.answers ? actionButton("follow", `Test the answers (${review.answers.count})\u2026`) : ""}${store}`;
   return html2`<section
-		class="e84-stack"
+		class="e84-review__panel"
 		data-panel="${view}"
 		data-title="${title2}"
 		aria-labelledby="title-${slug(view)}"
 		${view === current3 ? "" : html2`hidden`}
 	>
-		<header class="e84-heading">
-			<div class="e84-heading__text">
-				${crumbBar({
+		<template data-frame>${frameOf(review, view)}</template>
+		<header class="e84-review__head">
+			${crumbBar({
     crumbs: [
       [review.planId, `/plans/${review.planId}`],
       [review.target, null]
     ]
   })}
-				${view === current3 ? html2`<h1 id="title-${slug(view)}" data-view-title>${title2}</h1>` : html2`<h2 id="title-${slug(view)}" data-view-title>${title2}</h2>`}
-				${head.sub ? html2`<p>${head.sub}</p>` : ""}
-				<div class="e84-statline">${head.pills}</div>
-				${cost === null ? "" : html2`<p title="Reported cost across this plan’s explorations, chats, and structured runs">
-								Total cost ${cost}
-							</p>`}
-				${canChoose(view) ? html2`<p class="e84-hot" data-build-note></p>` : ""}
-			</div>
+			${view === current3 ? html2`<h1 id="title-${slug(view)}" class="e84-sr" data-view-title>${title2}</h1>` : html2`<h2 id="title-${slug(view)}" class="e84-sr" data-view-title>${title2}</h2>`}
+			${head.sub ? html2`<p class="e84-review__lead" title="${head.sub}">${head.sub}</p>` : ""}
+			<div class="e84-statline">${head.pills}</div>
+			${cost === null ? "" : html2`<p
+							class="e84-review__cost"
+							title="Reported cost across this plan’s explorations, chats, and structured runs"
+						>
+							Total cost ${cost}
+						</p>`}
+			${canChoose(view) ? html2`<p class="e84-hot" data-build-note></p>` : ""}
 			<div class="e84-actions" data-actions>${tools}</div>
 		</header>
-		${view === "needs" ? blockingOf(review, groups, view) : ""}
-		${view === "rules" ? rulesList(context2, review) : listOf(context2, review, view, groups, title2)}
+		${view === "rules" ? rulesList(context2, review) : listOf(context2, review, view, groups, title2, view === "needs" ? blockingOf(review, groups, view) : "")}
 	</section>`;
 }
 function reviewPage(store, context2, planId, params, refusal = null, notice2 = null) {
@@ -42291,10 +42369,11 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
     ],
     back: item ? reviewHref(planId, current3, `&at=${encodeURIComponent(item.key)}&focus=list`) : `/?at=${encodeURIComponent(`plan:${planId}`)}`,
     drawer: Boolean(item),
+    frame: frameOf(review, current3),
     nav: navigator(review, current3, null, { href: reviewHref(planId, current3, "&chat=list"), active: chatting }),
     body: html2`${notice2 ? html2`<p class="e84-field__error" role="alert" data-notice>${notice2}</p>` : ""}${refusedAnswer}
 			<div
-				class="sc-review"
+				class="e84-review"
 				data-review
 				data-plan="${planId}"
 				data-qa-status="${JSON.stringify(review.qa)}"

@@ -9,7 +9,7 @@ import { html, plural, words } from './html.ts'
 
 export function loopState(loop: { state: string; waitsOn: string }) {
 	const role = loop.waitsOn === 'qa' ? 'QA' : loop.waitsOn
-	return html`<span class="loop"
+	return html`<span class="e84-loop"
 		>${statusMark({ state: loop.state })}${loop.waitsOn === 'none' ? '' : html` <span class="e84-muted e84-note">waits on ${role}</span>`}</span
 	>`
 }
@@ -106,6 +106,7 @@ export function filterBar(spec: ListSpec, state: ListState) {
 	return html`<form class="e84-filters" method="get" action="${spec.path}" role="search" data-list-form>
 		<label class="e84-sr" for="q">Search ${spec.noun}s</label>
 		<input
+			class="e84-input"
 			id="q"
 			type="search"
 			name="q"
@@ -117,19 +118,19 @@ export function filterBar(spec: ListSpec, state: ListState) {
 		${spec.filters.map(
 			(filter) =>
 				html`<label class="e84-sr" for="filter-${filter.name}">${filter.label}</label>
-					<select id="filter-${filter.name}" name="${filter.name}" data-default="">
+					<select class="e84-input" id="filter-${filter.name}" name="${filter.name}" data-default="">
 						${options(filterChoices(filter, state.filters[filter.name] ?? ''), state.filters[filter.name] ?? '')}
 					</select>`
 		)}
 		<label class="e84-sr" for="sort">Sort by</label>
-		<select id="sort" name="sort" data-default="${spec.sort}">
+		<select class="e84-input" id="sort" name="sort" data-default="${spec.sort}">
 			${options(
 				spec.columns.filter((column) => column.sort).map((column) => [column.sort!, `Sort: ${column.label}`]),
 				state.sort
 			)}
 		</select>
 		<label class="e84-sr" for="dir">Order</label>
-		<select id="dir" name="dir" data-default="${spec.direction}">
+		<select class="e84-input" id="dir" name="dir" data-default="${spec.direction}">
 			${options(
 				[
 					['desc', 'Descending'],
@@ -139,7 +140,7 @@ export function filterBar(spec: ListSpec, state: ListState) {
 			)}
 		</select>
 		<label class="e84-sr" for="size">Rows per page</label>
-		<select id="size" name="size" data-default="25">
+		<select class="e84-input" id="size" name="size" data-default="25">
 			${options(
 				pageSizes.map((size) => [String(size), `${size} rows`]),
 				String(state.size)

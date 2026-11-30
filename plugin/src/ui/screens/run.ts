@@ -5,13 +5,16 @@ import type { EvidenceFile } from '../evidence.ts'
 import type { FormState } from '../forms.ts'
 import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
+import type { Crumbs } from '../components/page-heading.ts'
 import { resultCell } from '../components/board.ts'
 import { button, formButton } from '../components/button.ts'
+import { frame, sectionHeading } from '../components/frame.ts'
 import type { TableCell } from '../components/data-table.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { evidenceList } from '../components/evidence-viewer.ts'
 import { downloadMenu } from '../components/menu.ts'
 import { notice } from '../components/notice.ts'
+import { crumbBar } from '../components/page-heading.ts'
 import { statusCounts, statusMark } from '../components/status-mark.ts'
 import { shownAsText } from '../evidence.ts'
 import { emptyState, recordPanel, returnFields, verdictPanel } from '../forms.ts'
@@ -41,9 +44,9 @@ function runEvidence(store: Store, items: Evidence[]) {
 }
 
 function tone(result: string | null) {
-	if (result === 'failed') return 'failed'
-	if (result === 'inconclusive') return 'unsure'
-	if (result === 'not_checked') return 'warn'
+	if (result === 'failed') return ' e84-run-check--failed'
+	if (result === 'inconclusive') return ' e84-run-check--unsure'
+	if (result === 'not_checked') return ' e84-run-check--warn'
 	return ''
 }
 
@@ -63,38 +66,40 @@ function findingRefs(detail: Detail, reference: string) {
 function assertionRow(store: Store, detail: Detail, test: RunTest, assertion: Assertion) {
 	const reference = `${test.testId}.${assertion.assertionId}`
 	if (!assertion.result)
-		return html`<li class="asr waiting" id="${reference}" data-key="${reference}">
-			<div class="asr-row">
-				${resultCell({ result: null })}<span class="aid">${assertion.assertionId}</span>
-				<div class="asr-text">
+		return html`<li class="e84-run-check e84-run-check--waiting" id="${reference}" data-key="${reference}">
+			<div class="e84-run-check__row">
+				${resultCell({ result: null })}<span class="e84-run-check__id">${assertion.assertionId}</span>
+				<div class="e84-run-check__text">
 					${assertion.check}
-					<div class="obs">No result yet.</div>
+					<div class="e84-run-check__seen">No result yet.</div>
 				</div>
 			</div>
 		</li>`
 	const open = assertion.result !== 'passed'
 	return html`<li
-		class="asr ${tone(assertion.result)}"
+		class="e84-run-check${tone(assertion.result)}"
 		id="${reference}"
 		data-key="${reference}"
 		data-announce="${reference} ${words(assertion.result)}"
 	>
 		<details ${open ? html`open` : ''} data-open-key="${reference}">
-			<summary class="asr-row">
-				${resultCell({ result: assertion.result })}<span class="aid">${assertion.assertionId}</span>
-				<div class="asr-text">
+			<summary class="e84-run-check__row">
+				${resultCell({ result: assertion.result })}<span class="e84-run-check__id"
+					>${assertion.assertionId}</span
+				>
+				<div class="e84-run-check__text">
 					${assertion.check}
 					${
 						assertion.observed
-							? html`<div class="obs">
+							? html`<div class="e84-run-check__seen">
 									Observed: <code>${assertion.observed}</code>${findingRefs(detail, reference)}
 								</div>`
 							: ''
 					}
 				</div>
 			</summary>
-			<div class="asr-body">
-				${assertion.reason ? html`<p class="reason"><strong>Reason</strong> ${assertion.reason}</p>` : ''}
+			<div class="e84-run-check__body">
+				${assertion.reason ? html`<p class="e84-run-check__reason"><strong>Reason</strong> ${assertion.reason}</p>` : ''}
 				<p class="e84-muted e84-note">${words(assertion.checkKind)} · ${words(assertion.result)}</p>
 				${runEvidence(store, assertion.evidence)}
 			</div>
@@ -114,22 +119,33 @@ function testCard(store: Store, detail: Detail, test: RunTest) {
 	const passed = test.assertions.filter((assertion) => assertion.result === 'passed').length
 	const recorded = test.assertions.filter((assertion) => assertion.result).length
 	const announce = test.outcome ? `${test.testId} closed: ${words(test.outcome)}` : `${test.testId} running`
-	return html`<article class="test" id="${test.testId}" data-key="card:${test.testId}" data-announce="${announce}">
-		<header class="test-h">
+	return html`<article
+		class="e84-run-card"
+		id="${test.testId}"
+		data-key="card:${test.testId}"
+		data-announce="${announce}"
+	>
+		<header class="e84-run-card__head">
 			${testState(test, detail)}
-			<span class="id">${test.testId}</span>
-			<h3>${test.title}</h3>
-			<span class="count"
+			<span class="e84-run-card__id">${test.testId}</span>
+			<h3 class="e84-run-card__title">${test.title}</h3>
+			<span class="e84-run-card__meta"
 				>${passed} of ${test.assertions.length}
 				passed${
 					recorded < test.assertions.length ? ` · ${test.assertions.length - recorded} without result` : ''
 				}</span
 			>
 		</header>
-		${hasMetadata(test.metadata) ? html`<p class="test-note">${metadataList(test.metadata)}</p>` : ''}
-		${test.reason ? html`<p class="test-note">${test.reason}</p>` : ''}
-		${test.evidence.length ? html`<div class="test-ev">${runEvidence(store, test.evidence)}</div>` : ''}
-		<ul class="asrs">
+		${hasMetadata(test.metadata) ? html`<p class="e84-note">${metadataList(test.metadata)}</p>` : ''}
+		${test.reason ? html`<p class="e84-note">${test.reason}</p>` : ''}
+		${
+			test.evidence.length
+				? html`${sectionHeading({ title: 'Evidence', count: test.evidence.length })}
+					${runEvidence(store, test.evidence)}`
+				: ''
+		}
+		${sectionHeading({ title: 'Checks', count: test.assertions.length })}
+		<ul class="e84-run-checks">
 			${test.assertions.map((assertion) => assertionRow(store, detail, test, assertion))}
 		</ul>
 	</article>`
@@ -141,21 +157,22 @@ function outcomeCounts(detail: Detail) {
 	return values
 }
 
+function fact(label: string, value: Html | string) {
+	return html`<div>
+		<dt>${label}</dt>
+		<dd>${value}</dd>
+	</div>`
+}
+
 function strip(detail: Detail) {
 	const result = detail.result
 	return html`<dl class="e84-facts e84-facts--row" data-region="summary">
-		<dt>Completion</dt>
-		<dd>${result ? words(result.completion) : 'running'}</dd>
-		<dt>Coverage</dt>
-		<dd>${result ? words(result.coverage.status) : '—'}</dd>
-		<dt>Tests</dt>
-		<dd>${statusCounts({ counts: outcomeCounts(detail) })}</dd>
-		<dt>Cleanup</dt>
-		<dd>${result ? words(result.cleanup.status) : '—'}</dd>
-		<dt>${detail.observedModels.length > 1 ? 'Models' : 'Model'}</dt>
-		<dd><code>${detail.observedModels.join(', ') || '—'}</code></dd>
-		<dt>Cost</dt>
-		<dd>${costText(detail.costUsd, detail.costPartial)}</dd>
+		${fact('Completion', result ? words(result.completion) : 'running')}
+		${fact('Coverage', result ? words(result.coverage.status) : '—')}
+		${fact('Tests', statusCounts({ counts: outcomeCounts(detail) }))}
+		${fact('Cleanup', result ? words(result.cleanup.status) : '—')}
+		${fact(detail.observedModels.length > 1 ? 'Models' : 'Model', detail.observedModels.join(', ') || '—')}
+		${fact('Cost', costText(detail.costUsd, detail.costPartial))}
 	</dl>`
 }
 
@@ -168,21 +185,21 @@ function findingCard(store: Store, detail: Detail, finding: Detail['findings'][n
 		...test.evidence,
 		...test.assertions.flatMap((assertion) => assertion.evidence),
 	])
-	return html`<article class="finding" id="${finding.id}" data-key="card:${finding.id}">
-		<header class="test-h">
-			${statusMark({ state: finding.type })} <span class="id">${finding.id}</span>
-			<h3>${finding.title}</h3>
-			<span class="count">${statusMark({ state: finding.severity })}</span>
+	return html`<article class="e84-run-card" id="${finding.id}" data-key="card:${finding.id}">
+		<header class="e84-run-card__head">
+			${statusMark({ state: finding.type })} <span class="e84-run-card__id">${finding.id}</span>
+			<h3 class="e84-run-card__title">${finding.title}</h3>
+			<span class="e84-run-card__meta">${statusMark({ state: finding.severity })}</span>
 		</header>
-		<div class="test-b">
-			<div class="sc-compare">
-				<div>
+		<div class="e84-run-card__body">
+			<div class="e84-compare">
+				<div class="e84-compare__side">
 					<span class="e84-muted">Expected</span>
-					<p>${finding.expected}</p>
+					<p class="e84-prose">${finding.expected}</p>
 				</div>
-				<div>
+				<div class="e84-compare__side">
 					<span class="e84-muted">Observed</span>
-					<p>${finding.observed}</p>
+					<p class="e84-prose">${finding.observed}</p>
 				</div>
 			</div>
 			${
@@ -202,7 +219,8 @@ function findingCard(store: Store, detail: Detail, finding: Detail['findings'][n
 					', '
 				)}${finding.requirementIds.length ? ` · requirements ${finding.requirementIds.join(', ')}` : ''}
 			</p>
-			${hasMetadata(finding.metadata) ? html`<p>${metadataList(finding.metadata)}</p>` : ''}
+			${hasMetadata(finding.metadata) ? html`<p class="e84-note">${metadataList(finding.metadata)}</p>` : ''}
+			${sectionHeading({ title: 'Evidence', count: finding.evidenceIds.length })}
 			${runEvidence(
 				store,
 				evidence.filter((item) => finding.evidenceIds.includes(item.id))
@@ -219,13 +237,14 @@ function assertionLink(runId: string, reference: string) {
 export type AdoptError = { gapId: string; message: Html | string }
 
 function adoptForm(context: Context, detail: Detail, gapId: string, sha256: string) {
-	return html`<form method="post" action="/runs/${detail.runId}/gaps/${gapId}" class="inline-form">
+	return html`<form method="post" action="/runs/${detail.runId}/gaps/${gapId}" class="e84-run-adopt">
 		<input type="hidden" name="csrf" value="${context.csrf}" />
 		<input type="hidden" name="sha" value="${sha256}" />
 		${
 			context.actor
 				? ''
 				: html`<input
+						class="e84-input"
 						name="actor"
 						required
 						autocomplete="name"
@@ -249,16 +268,16 @@ function gapCard(
 	const adopted = planRunGaps(store, detail.planId).some(
 		(item) => item.runId === detail.runId && item.adopted && item.gap.id === gap.id
 	)
-	return html`<div class="gap" id="${gap.id}" data-key="card:${gap.id}">
-		<div class="gap-h">
-			<span class="id">${gap.id}</span> ${statusMark({ state: gap.severity })}
+	return html`<div class="e84-run-card" id="${gap.id}" data-key="card:${gap.id}">
+		<div class="e84-run-card__head">
+			<span class="e84-run-card__id">${gap.id}</span> ${statusMark({ state: gap.severity })}
 			${statusMark({ state: gap.status })}
-			<span class="gap-refs e84-muted"
+			<span class="e84-run-card__meta"
 				>affects ${[...gap.requirementIds, ...gap.testIds].join(', ') || 'the plan'}</span
 			>
 		</div>
-		<p class="gap-q">${gap.question}</p>
-		<p class="e84-muted">${gap.consequence}</p>
+		<p class="e84-prose">${gap.question}</p>
+		<p class="e84-note">${gap.consequence}</p>
 		<div class="e84-actions">
 			${
 				adopted
@@ -282,7 +301,7 @@ function coverage(store: Store, detail: Detail) {
 		rows: result.coverage.requirements.map((row) =>
 			tableRow({
 				cells: [
-					{ content: row.requirementId, attrs: { class: 'is-mono' } },
+					{ content: row.requirementId, attrs: { class: 'e84-nowrap' } },
 					html`${requirements.get(row.requirementId)?.text ?? ''}
 					${row.reason ? html`<div class="e84-muted e84-note">${row.reason}</div>` : ''}
 					${
@@ -292,18 +311,19 @@ function coverage(store: Store, detail: Detail) {
 								</div>`
 							: ''
 					}`,
-					{ content: row.testIds.join(', ') || '–', attrs: { class: 'is-mono' } },
+					{ content: row.testIds.join(', ') || '–', attrs: { class: 'e84-nowrap' } },
 					statusMark({ state: row.status }),
 				],
 			})
 		),
 		scroll: true,
+		attrs: { class: 'e84-run-table' },
 	})
 }
 
 function cleanup(detail: Detail) {
 	const result = detail.result
-	return html`<dl class="e84-facts">
+	return html`<dl class="e84-facts e84-facts--wide">
 		<dt>Cleanup</dt>
 		<dd>
 			${result ? html`${statusMark({ state: result.cleanup.status })} ${result.cleanup.reason}` : html`<span class="e84-muted">Not finished.</span>`}
@@ -311,7 +331,7 @@ function cleanup(detail: Detail) {
 
 		<dt>Attempts</dt>
 		<dd>
-			<ul>
+			<ul class="e84-run-attempts">
 				${detail.attempts.map(
 					(attempt) =>
 						html`<li>
@@ -334,7 +354,7 @@ function cleanup(detail: Detail) {
 
 		<dt>Instance</dt>
 		<dd>
-			<a class="" href="/settings/targets/${detail.instance.targetId}#instance-${detail.instance.instanceId}"
+			<a href="/settings/targets/${detail.instance.targetId}#instance-${detail.instance.instanceId}"
 				>${detail.instance.instanceId}</a
 			>${detail.instance.environment ? html` · ${detail.instance.environment}` : ''}${detail.instance.retired ? html` · ${statusMark({ state: 'retired' })}` : ''}
 		</dd>
@@ -379,7 +399,7 @@ function retestList(detail: Detail) {
 	const labels = { fixed: 'Fixed', not_fixed: 'Not fixed', not_retested: 'Not retested' }
 	return html`<div class="e84-field">
 		<p class="e84-field__label">Retest verdicts</p>
-		<ul class="plist retest-verdicts">
+		<ul class="e84-run-retests">
 			${detail.retest.map((item) => html`<li><a href="/runs/${encodeURIComponent(item.runId)}?item=finding%3A${encodeURIComponent(item.findingId)}">${item.runId}/${item.findingId}</a> · ${item.title} · ${labels[item.verdict]} · ${item.testIds.join(', ')}</li>`)}
 		</ul>
 	</div>`
@@ -397,7 +417,7 @@ export function decisionPanel(
 	if (!result)
 		return recordPanel(
 			'Decision',
-			html`<p class="subj">${detail.runId} is in progress.</p>
+			html`<p class="e84-run-decision__subject">${detail.runId} is in progress.</p>
 				<p class="e84-field__help">The decision opens when the run finishes. This page updates live.</p>
 				${foot}`
 		)
@@ -411,14 +431,14 @@ export function decisionPanel(
 	if (latest && !state)
 		return recordPanel(
 			'Decision',
-			html`<p class="subj">
+			html`<p class="e84-run-decision__subject">
 					${statusMark({ state: latest.verdict, label: latest.verdict === 'approved' ? 'accepted' : 'rejected' })}
 					${detail.runId}
 				</p>
 				<p class="e84-field__help">
 					By ${latest.actor} · ${time(latest.at)} · sha256 <code>${short(latest.sha256)}</code>
 				</p>
-				<blockquote>${latest.rationale}</blockquote>
+				<blockquote class="e84-run-decision__quote">${latest.rationale}</blockquote>
 				${retestList(detail)} ${foot}`,
 			`${detail.runId} was ${latest.verdict === 'approved' ? 'accepted' : 'rejected'} by ${latest.actor}. Review it before you decide.`
 		)
@@ -469,7 +489,9 @@ function itemRow(
 			class: key === selected ? 'is-open' : undefined,
 		},
 		cells: cells.map((value, index) =>
-			index === 1 ? { content: html`<a href="${href}">${label}</a>`, attrs: { class: 'is-mono' } } : value
+			index === 1
+				? { content: html`<a class="e84-run-link" href="${href}">${label}</a>`, attrs: { class: 'e84-nowrap' } }
+				: value
 		),
 	})
 }
@@ -477,8 +499,8 @@ function itemRow(
 function section(id: string, title: string, rows: Html[], columns: string[]) {
 	if (!rows.length) return ''
 	return html`<section class="e84-sec" aria-labelledby="${id}">
-		<h2 class="e84-section" id="${id}">${title}<b>${rows.length}</b></h2>
-		${dataTable({ columns, rows, scroll: true, attrs: { class: 'is-record' } })}
+		${sectionHeading({ title, count: rows.length, id })}
+		${dataTable({ columns, rows, scroll: true, attrs: { class: 'e84-run-table' } })}
 	</section>`
 }
 
@@ -491,12 +513,8 @@ function sentence(text: string) {
 	return /[.!?]$/.test(text) ? text : `${text}.`
 }
 
-function muted(content: Html | string) {
-	return { content, attrs: { class: 'is-muted' } }
-}
-
-function title(content: Html | string) {
-	return { content, attrs: { class: 'is-title' } }
+function nowrap(content: Html | string) {
+	return { content, attrs: { class: 'e84-nowrap' } }
 }
 
 function notPassed(detail: Detail, selected: string) {
@@ -511,12 +529,14 @@ function notPassed(detail: Detail, selected: string) {
 					selected,
 					reference,
 					[
-						statusMark({ state: assertion.result ?? 'waiting' }),
+						nowrap(statusMark({ state: assertion.result ?? 'waiting' })),
 						'',
-						title(
-							html`${sentence(assertion.check)}${assertion.observed ? html` Observed: ${assertion.observed}` : ''}`
-						),
-						muted(words(assertion.result ?? '')),
+						html`${sentence(assertion.check)}${
+							assertion.observed
+								? html` <span class="e84-muted">Observed: ${assertion.observed}</span>`
+								: ''
+						}`,
+						nowrap(words(assertion.result ?? '')),
 					],
 					runItemHref(detail.runId, `test:${test.testId}`, `#${reference}`)
 				)
@@ -529,47 +549,50 @@ function runSections(detail: Detail, selected: string) {
 	const result = detail.result
 	const tests = detail.tests.map((test) =>
 		itemRow(detail.runId, `test:${test.testId}`, selected, test.testId, [
-			testState(test, detail),
+			nowrap(testState(test, detail)),
 			'',
-			title(test.title),
-			muted(passedCount(test)),
+			test.title,
+			nowrap(passedCount(test)),
 		])
 	)
 	const found = detail.findings.map((finding) =>
 		itemRow(detail.runId, `finding:${finding.id}`, selected, finding.id, [
-			statusMark({ state: finding.severity }),
+			nowrap(statusMark({ state: finding.severity })),
 			'',
-			title(finding.title),
-			muted(words(finding.type)),
+			finding.title,
+			nowrap(words(finding.type)),
 		])
 	)
 	const gaps = detail.newGaps.map((gap) =>
 		itemRow(detail.runId, `gap:${gap.id}`, selected, gap.id, [
-			statusMark({ state: gap.severity }),
+			nowrap(statusMark({ state: gap.severity })),
 			'',
-			title(gap.question),
-			muted(words(gap.status)),
+			gap.question,
+			nowrap(words(gap.status)),
 		])
 	)
 	const record = [
 		itemRow(detail.runId, 'coverage', selected, 'Coverage', [
-			result
-				? statusMark({ state: result.coverage.status })
-				: statusMark({ state: 'pending', label: 'not known yet' }),
+			nowrap(
+				result
+					? statusMark({ state: result.coverage.status })
+					: statusMark({ state: 'pending', label: 'not known yet' })
+			),
 			'',
-			title(result ? plural(result.coverage.requirements.length, 'requirement') : 'Known when the run finishes.'),
+			result ? plural(result.coverage.requirements.length, 'requirement') : 'Known when the run finishes.',
 		]),
 		itemRow(detail.runId, 'cleanup', selected, 'Cleanup', [
-			result
-				? statusMark({ state: result.cleanup.status })
-				: statusMark({ state: 'pending', label: 'not finished' }),
+			nowrap(
+				result
+					? statusMark({ state: result.cleanup.status })
+					: statusMark({ state: 'pending', label: 'not finished' })
+			),
 			'',
-			title(plural(detail.attempts.length, 'attempt')),
+			plural(detail.attempts.length, 'attempt'),
 		]),
 	]
 	return html`<section class="e84-sec" aria-labelledby="overview">
-			<h2 class="e84-section" id="overview">Overview</h2>
-			${strip(detail)}
+			${sectionHeading({ title: 'Overview', id: 'overview' })} ${strip(detail)}
 		</section>
 		${detail.warnings.map((warning) => notice({ kind: 'warn', content: warning }))} ${notPassed(detail, selected)}
 		${section('tests', 'Tests', tests, ['Result', 'Test', 'Name', 'Checks'])}
@@ -578,33 +601,41 @@ function runSections(detail: Detail, selected: string) {
 		${section('record', 'Record', record, ['State', 'Record', 'Detail'])}`
 }
 
+function runCrumbs(detail: Detail, label: string | null): Crumbs {
+	return [
+		['Runs', '/runs'],
+		[`${detail.planId}@${detail.revision}`, `/plans/${detail.planId}@${detail.revision}`],
+		[detail.runId, label ? `/runs/${detail.runId}` : null],
+		...(label ? [[label, null] as [string, null]] : []),
+	]
+}
+
 function runHead(detail: Detail, label: string | null) {
 	const result = detail.result
-	const run = html`<a href="/runs/${detail.runId}">${detail.runId}</a>`
-	return html`<header class="e84-heading">
-		<div class="e84-heading__text">
-			<p class="e84-crumb">
-				<a href="/runs">Runs</a> ›
-				<a href="/plans/${detail.planId}@${detail.revision}">${detail.planId}@${detail.revision}</a> · build
-				${detail.build} · instance ${detail.instance.instanceId}${label ? html` › ${run}` : ''}
-			</p>
-			<h1>${label ? `${detail.runId} · ${label}` : detail.runId}</h1>
-			<p class="e84-statline" data-region="state">
-				${runStatus({ state: detail.state, acceptance: detail.result?.acceptance ?? null })}
-				<span
-					>started
-					${time(detail.startedAt)}${result ? html` · finished ${time(result.finishedAt)}` : ''}</span
-				>
-			</p>
-		</div>
-		${
-			result?.acceptance === 'pending'
-				? html`<div class="e84-actions">
-						${button({ label: `Decide on ${detail.runId}`, href: '#decide', emphasis: 'unblocks' })}
-					</div>`
-				: ''
-		}
-	</header>`
+	return html`${crumbBar({ crumbs: runCrumbs(detail, label) })}
+		<header class="e84-heading">
+			<div class="e84-heading__text">
+				<h2 class="e84-heading__title">${label ? `${detail.runId} · ${label}` : detail.runId}</h2>
+				<p class="e84-statline" data-region="state">
+					${runStatus({ state: detail.state, acceptance: detail.result?.acceptance ?? null })}
+					<span class="e84-muted"
+						>started ${time(detail.startedAt)}${result ? html` · finished ${time(result.finishedAt)}` : ''}
+						· build ${detail.build} · instance ${detail.instance.instanceId}</span
+					>
+				</p>
+			</div>
+			${
+				result?.acceptance === 'pending'
+					? html`<div class="e84-actions">
+							${button({ label: `Decide on ${detail.runId}`, href: '#decide', emphasis: 'unblocks' })}
+						</div>`
+					: ''
+			}
+		</header>`
+}
+
+function waitsOnYou(detail: Detail) {
+	return detail.result?.acceptance === 'pending' && !detail.result.latestDecision
 }
 
 function decisionSide(store: Store, context: Context, detail: Detail, state: FormState | null, selected: string) {
@@ -615,16 +646,22 @@ function decisionSide(store: Store, context: Context, detail: Detail, state: For
 				note: 'The HTML report is self-contained and print-ready. Open it and print to PDF. JUnit XML is for CI.',
 				formats: ['html', 'md', 'json', 'junit'],
 			})
-		: html`<span class="e84-muted e84-note">The report is ready when the run finishes.</span>`
+		: html`<span class="e84-note">The report is ready when the run finishes.</span>`
 	return html`<div class="e84-split__side">
-		${decisionPanel(
-			store,
-			context,
-			detail,
-			state,
-			returnFields({ key: selected }, runItemHref(detail.runId, selected)),
-			html`<div class="e84-actions">${report}</div>`
-		)}
+		${frame({
+			title: 'Decision',
+			waitsOnYou: waitsOnYou(detail),
+			element: 'div',
+			attrs: { class: 'e84-run-decision' },
+			body: decisionPanel(
+				store,
+				context,
+				detail,
+				state,
+				returnFields({ key: selected }, runItemHref(detail.runId, selected)),
+				html`<div class="e84-actions e84-run-decision__report">${report}</div>`
+			),
+		})}
 	</div>`
 }
 
@@ -655,18 +692,17 @@ export function runPage(
 				? gapCard(store, context, detail, gap, adoptError)
 				: asked === 'coverage'
 					? html`<section class="e84-sec" aria-labelledby="coverage">
-							<h2 class="e84-section" id="coverage">Coverage</h2>
-							${coverage(store, detail)}
+							${sectionHeading({ title: 'Coverage', id: 'coverage' })} ${coverage(store, detail)}
 						</section>`
 					: asked === 'cleanup'
 						? html`<section class="e84-sec" aria-labelledby="cleanup">
-								<h2 class="e84-section" id="cleanup">Cleanup and attempts</h2>
-								${cleanup(detail)}
+								${sectionHeading({ title: 'Cleanup and attempts', id: 'cleanup' })} ${cleanup(detail)}
 							</section>`
 						: runSections(detail, selected)
 	return {
 		viewer: true,
 		title: label ? `${runId} · ${label}` : runId,
+		frame: label ? `Runs\\${runId}\\${label}` : `Runs\\${runId}`,
 		section: 'runs',
 		subjects: [`run:${runId}`, 'inbox', ...(detail.result ? [] : [`plan:${detail.planId}`])],
 		status: adoptError ? 422 : undefined,
@@ -691,7 +727,7 @@ export function runPage(
 			}
 			<div class="e84-split">
 				<div
-					class="e84-stack e84-stack--loose"
+					class="e84-stack"
 					aria-label="${label ?? 'Overview'}"
 					data-region="run-detail"
 					data-key="detail:${selected}"

@@ -33,9 +33,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/punycode.js/punycode.js
+// ../../../node_modules/punycode.js/punycode.js
 var require_punycode = __commonJS({
-  "node_modules/punycode.js/punycode.js"(exports, module) {
+  "../../../node_modules/punycode.js/punycode.js"(exports, module) {
     "use strict";
     var maxInt = 2147483647;
     var base2 = 36;
@@ -20756,12 +20756,12 @@ function piRpcCatalog(program, workspace2, env, timeout) {
 }
 function piModels(stdout) {
   const lines2 = stripVTControlCharacters2(stdout).trim().split("\n");
-  const header = lines2.findIndex((line) => /^provider\s+model\s+context\b/.test(line.trim()));
-  if (header === -1) return lines2.some((line) => /^No models available\./.test(line.trim())) ? [] : void 0;
-  const columns = lines2[header].trim().split(/\s+/).length;
-  return lines2.slice(header + 1).flatMap((line) => {
+  const header3 = lines2.findIndex((line) => /^provider\s+model\s+context\b/.test(line.trim()));
+  if (header3 === -1) return lines2.some((line) => /^No models available\./.test(line.trim())) ? [] : void 0;
+  const columns3 = lines2[header3].trim().split(/\s+/).length;
+  return lines2.slice(header3 + 1).flatMap((line) => {
     const fields = line.trim().split(/\s{2,}/);
-    if (fields.length !== columns) return [];
+    if (fields.length !== columns3) return [];
     const [provider, model] = fields;
     const value2 = `${provider}/${model}`;
     return [{ value: value2, label: value2 }];
@@ -25645,13 +25645,13 @@ function checkStatus(store, planId, harness) {
       return loop("needs_retest", "qa", why, [...new Set(next)]);
     }
     const supplying = runs.filter((run2) => supplied.includes(run2.runId));
-    const waiting = supplying.filter((run2) => run2.acceptance === "pending");
-    if (waiting.length)
+    const waiting2 = supplying.filter((run2) => run2.acceptance === "pending");
+    if (waiting2.length)
       return loop(
         "awaits_acceptance",
         "oracle",
-        waiting.map((run2) => `${run2.runId} on build ${run2.build} waits for acceptance`),
-        waiting.map((run2) => `checkmate result accept ${run2.runId} --rationale "<why>"`)
+        waiting2.map((run2) => `${run2.runId} on build ${run2.build} waits for acceptance`),
+        waiting2.map((run2) => `checkmate result accept ${run2.runId} --rationale "<why>"`)
       );
     const names = supplying.map((run2) => run2.runId).join(", ");
     if (supplying.every((run2) => run2.acceptance === "approved"))
@@ -26052,14 +26052,14 @@ function evidenceBytes(store, id2) {
   };
 }
 var pageSizes = [25, 50, 100];
-function listQuery(query, columns, defaults) {
+function listQuery(query, columns3, defaults) {
   const limit = query.limit ?? 25;
   const offset = query.offset ?? 0;
   const sort = query.sort ?? defaults.sort;
   const direction = query.direction ?? (query.sort ? "asc" : defaults.direction);
   requireCondition(pageSizes.includes(limit), `Invalid limit: ${limit}. Use one of: ${pageSizes.join(", ")}.`);
   requireCondition(Number.isInteger(offset) && offset >= 0, `Invalid offset: ${offset}. Use 0 or more.`);
-  requireChoice(sort, columns, "sort column");
+  requireChoice(sort, columns3, "sort column");
   requireChoice(direction, ["asc", "desc"], "sort direction");
   return { limit, offset, sort, direction, q: query.q?.trim().toLowerCase() ?? "" };
 }
@@ -26074,13 +26074,13 @@ function filterValue(filters, names) {
   }
   return values;
 }
-function pageOf(rows3, query, columns, text2) {
+function pageOf(rows3, query, columns3, text2) {
   const matched = query.q ? rows3.filter(
     (row2) => text2(row2).some(
       (field2) => String(field2 ?? "").toLowerCase().includes(query.q)
     )
   ) : rows3;
-  const key2 = columns[query.sort];
+  const key2 = columns3[query.sort];
   const order = query.direction === "asc" ? 1 : -1;
   const position = new Map(matched.map((row2, index2) => [row2, index2]));
   const sorted2 = [...matched].sort((a, b) => {
@@ -26105,7 +26105,7 @@ function runStatus(row2) {
   return row2.state === "started" ? "started" : row2.acceptance ?? "finalized";
 }
 function pagedRuns(store, query = {}) {
-  const columns = {
+  const columns3 = {
     run: (row2) => row2.runId,
     plan: (row2) => `${row2.planId}@${String(row2.revision).padStart(9, "0")}`,
     build: (row2) => row2.build,
@@ -26115,12 +26115,12 @@ function pagedRuns(store, query = {}) {
     status: (row2) => runStatus(row2),
     started: (row2) => row2.startedAt
   };
-  const options4 = listQuery(query, Object.keys(columns), { sort: "started", direction: "desc" });
+  const options4 = listQuery(query, Object.keys(columns3), { sort: "started", direction: "desc" });
   const filters = filterValue(query.filters, { plan: null, build: null, status: runStatuses });
   const rows3 = runList(store, { planId: filters.plan, build: filters.build }).filter(
     (row2) => filters.status === void 0 || runStatus(row2) === filters.status
   );
-  return pageOf(rows3, options4, columns, (row2) => [
+  return pageOf(rows3, options4, columns3, (row2) => [
     row2.runId,
     `${row2.planId}@${row2.revision}`,
     row2.build,
@@ -26170,7 +26170,7 @@ function pagedOperations(store, query = {}) {
 }
 var severityOrder = ["critical", "high", "medium", "low"];
 function needsYou(store) {
-  const waiting = inbox(store);
+  const waiting2 = inbox(store);
   const asked2 = (gap) => ({
     key: `${gap.explorationId ? "question" : "gap"}:${gap.planId}:${gap.gapId}`,
     group: gap.severity === "blocking" ? "blocking" : "questions",
@@ -26185,7 +26185,7 @@ function needsYou(store) {
     runId: gap.runId,
     revision: gap.revision
   });
-  const claims = waiting.claims.map((claim) => ({
+  const claims = waiting2.claims.map((claim) => ({
     key: `claim:${claim.planId}:${claim.claimId}`,
     group: "claims",
     kind: "claim",
@@ -26199,7 +26199,7 @@ function needsYou(store) {
     runId: null,
     revision: null
   })).sort((a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity));
-  const plans = waiting.plans.map((plan) => ({
+  const plans = waiting2.plans.map((plan) => ({
     key: `plan:${plan.planId}@${plan.revision}`,
     group: "approvals",
     kind: "plan",
@@ -26213,7 +26213,7 @@ function needsYou(store) {
     runId: null,
     revision: plan.revision
   }));
-  const results = waiting.results.map((result) => ({
+  const results = waiting2.results.map((result) => ({
     key: `run:${result.runId}`,
     group: "approvals",
     kind: "result",
@@ -26227,7 +26227,7 @@ function needsYou(store) {
     runId: result.runId,
     revision: result.revision
   }));
-  const gaps = waiting.gaps.map(asked2);
+  const gaps = waiting2.gaps.map(asked2);
   const permissions = openPermissions(store).map((item) => ({
     key: `permission:${item.planId}:${item.askerId}/${item.id}`,
     group: "permissions",
@@ -28746,8 +28746,8 @@ function runsOf(store, explorationId, counts) {
   const stop = events.findLast((item) => item.step === "stop" && item.explorer === null);
   const done = events.find((item) => item.step === "done");
   const [claims, questions] = counts.get(`${status2.planId}:${explorationId}`) ?? [0, 0];
-  const waiting = explorationPermissions(store, explorationId).filter((item) => !item.decision).length;
-  const waits = waiting ? `waits for you: ${plural(waiting, "permission request")}` : status2.path === "session" ? "runs in the session that started the test" : "";
+  const waiting2 = explorationPermissions(store, explorationId).filter((item) => !item.decision).length;
+  const waits = waiting2 ? `waits for you: ${plural(waiting2, "permission request")}` : status2.path === "session" ? "runs in the session that started the test" : "";
   const firstFollow = events.findIndex((item) => item.step === "follow");
   const firstRun = firstFollow === -1 ? events : events.slice(0, firstFollow);
   const failure = status2.state === "failed" ? failureOf(status2.reason, status2.doneHint, firstRun) : null;
@@ -28931,11 +28931,11 @@ function crumbBar({ crumbs }) {
   ])}
 	</nav>`;
 }
-function heading({ title: title3, sub = null, crumbs, meta: meta2 = "", actions: actions2 = "", extra = "" }) {
+function heading({ title: title2, sub = null, crumbs, meta: meta2 = "", actions: actions2 = "", extra = "" }) {
   return html2`<header class="e84-heading">
 		<div class="e84-heading__text">
 			${crumbs ? crumbBar({ crumbs }) : ""}
-			<div class="e84-heading__title" data-heading>${title3}</div>
+			<div class="e84-heading__title" data-heading>${title2}</div>
 			${meta2 ? html2`<div class="e84-statline">${meta2}</div>` : ""}
 			${sub ? html2`<p class="e84-lede">${sub}</p>` : ""}
 		</div>
@@ -29153,14 +29153,14 @@ function gapPanel(context2, form, state) {
 		</form>
 	</section>`;
 }
-function recordPanel(title3, content, decided = "") {
+function recordPanel(title2, content, decided = "") {
   return html2`<section
 		class="e84-card decision"
 		aria-labelledby="decide-title"
 		data-region="decision"
 		${decided ? html2`data-decided-message="${decided}"` : ""}
 	>
-		<h2 class="e84-card__title" id="decide-title">${title3}</h2>
+		<h2 class="e84-card__title" id="decide-title">${title2}</h2>
 		${content}
 	</section>`;
 }
@@ -29442,49 +29442,41 @@ function confirmDialog() {
 	</dialog>`;
 }
 
-// plugin/src/ui/components/empty-state.ts
-function emptyNotice({ what, next, extra = "" }) {
-  return html2`<div class="e84-empty">
-		<span class="e84-empty__art" aria-hidden="true">· · · · · · · · · ·</span>
-		<b class="e84-empty__title">${what}</b>
-		<p class="e84-empty__text">${next}</p>
-		${extra}
-	</div>`;
-}
-function emptyLine({ text: text2 }) {
-  return html2`<p class="e84-empty e84-empty--line">${text2}</p>`;
-}
-
 // plugin/src/ui/components/evidence-viewer.ts
 function htmlPreview(file) {
   if (!file.href || file.mediaType !== htmlType) return null;
   return html2`<iframe
-		class="sc-evidence-frame"
+		class="e84-evidence__frame"
 		src="${file.href}?preview=1"
 		title="Preview of ${file.name}"
 		loading="lazy"
+		sandbox=""
 		referrerpolicy="no-referrer"
-		sandbox
 	></iframe>`;
+}
+function kindOf(file) {
+  if (imageTypes.includes(file.mediaType)) return "Image";
+  if (file.mediaType === htmlType) return "HTML";
+  if (file.mediaType.startsWith("text/") || file.mediaType.endsWith("json") || file.mediaType.endsWith("xml"))
+    return "Text";
+  return "File";
 }
 function download(file) {
   if (!file.href) return "";
-  return html2`<a
-		class="sc-evidence-act"
-		href="${file.href}"
-		download="${file.name}"
-		aria-label="Download ${file.name}"
-		>Download</a
-	>`;
+  return formButton({
+    label: "Download",
+    href: file.href,
+    quiet: true,
+    attrs: { download: file.name, "aria-label": `Download ${file.name}` }
+  });
 }
-function caption(file, open = "") {
-  const acts = download(file);
-  return html2`<figcaption>
-		<span class="sc-evidence-title"
-			><span class="sc-evidence-name">${file.name}</span>
-			${file.size ? html2`<span class="e84-muted">${size(file.size)}</span>` : ""}</span
+function bar(file, open = "") {
+  return html2`<figcaption class="e84-evidence__bar">
+		<span class="e84-evidence__title"
+			><span class="e84-evidence__name e84-ell" title="${file.name}">${file.name}</span
+			>${file.size ? html2`<span class="e84-evidence__size">${size(file.size)}</span>` : ""}</span
 		>
-		${open || acts ? html2`<span class="sc-evidence-acts">${open} ${acts}</span>` : ""}
+		<span class="e84-evidence__acts">${open}${download(file)}</span>
 	</figcaption>`;
 }
 function viewLink(opener, content, label = `View ${opener.name}`, extra = "") {
@@ -29498,15 +29490,28 @@ function viewLink(opener, content, label = `View ${opener.name}`, extra = "") {
 		>${content}</a
 	>`;
 }
+function figure2(file, body, open = "") {
+  return html2`<figure class="e84-evidence">
+		${bar(file, open)}
+		<div class="e84-evidence__body">${body}</div>
+	</figure>`;
+}
+function textOpener(file) {
+  if (!file.href) return "";
+  return viewLink(
+    { name: file.name, kind: "text", page: file.href, src: file.href },
+    "View",
+    void 0,
+    "e84-btn e84-btn--quiet"
+  );
+}
 function evidenceItem(file) {
-  if (file.size === 0)
-    return html2`<figure class="sc-evidence-item is-none">
-			<p class="sc-evidence-note">Empty file</p>
-			${caption(file)}
-		</figure>`;
+  if (file.size === 0) return figure2(file, html2`<p class="e84-evidence__none">Empty file</p>`);
   if (file.href && imageTypes.includes(file.mediaType))
-    return html2`<figure class="sc-evidence-item is-image">
-			<a
+    return figure2(
+      file,
+      html2`<a
+				class="e84-evidence__shot"
 				href="${file.href}"
 				data-view="image"
 				data-name="${file.name}"
@@ -29514,93 +29519,101 @@ function evidenceItem(file) {
 				aria-label="View ${file.name}"
 			>
 				<img src="${file.href}" alt="Evidence ${file.name}" loading="lazy" data-ev-image />
-				<span class="sc-evidence-note" hidden>This image cannot be shown.</span>
-			</a>
-			${caption(file)}
-		</figure>`;
-  const frame = htmlPreview(file);
-  if (frame) return html2`<figure class="sc-evidence-item">${frame}${caption(file)}</figure>`;
+				<span class="e84-evidence__none" hidden>This image cannot be shown.</span>
+			</a>`
+    );
+  const frame2 = htmlPreview(file);
+  if (frame2) return figure2(file, frame2);
   if (file.text && (!file.href || shownAsText(file.mediaType, file.size)))
-    return html2`<figure class="sc-evidence-item is-text">
-			<pre tabindex="0" data-view-source>${file.text()}</pre>
-			${caption(
+    return figure2(
       file,
-      file.href ? viewLink(
-        { name: file.name, kind: "text", page: file.href, src: file.href },
-        "View",
-        void 0,
-        "ev-act"
-      ) : ""
-    )}
-		</figure>`;
-  return html2`<figure class="sc-evidence-item is-none">
-		<p class="sc-evidence-note">No preview for this file type.</p>
-		${caption(file)}
-	</figure>`;
+      html2`<pre class="e84-code__pre e84-evidence__text" tabindex="0" data-view-source>${file.text()}</pre>`,
+      textOpener(file)
+    );
+  return figure2(file, html2`<p class="e84-evidence__none">No preview for this file type.</p>`);
 }
 function evidenceList(files3, none4 = "") {
-  if (!files3.length) return none4 ? html2`<p class="e84-empty e84-empty--line">${none4}</p>` : "";
-  return html2`<div class="sc-evidence">${files3.map(evidenceItem)}</div>`;
+  if (!files3.length) return none4 ? html2`<p class="e84-evidence__none">${none4}</p>` : "";
+  return html2`<div class="e84-evidence-list">${files3.map(evidenceItem)}</div>`;
+}
+function zoomButton(glyph2, zoom, label, title2) {
+  return formButton({
+    label: key({ name: glyph2, spoken: false }),
+    quiet: true,
+    attrs: { type: "button", "data-zoom": zoom, "aria-label": label, title: title2 }
+  });
 }
 var evidenceOverlay = html2`<div
-	class="sc-overlay"
+	class="e84-evidence e84-evidence--overlay"
 	data-viewer
 	hidden
 	role="dialog"
 	aria-modal="true"
 	aria-label="Evidence viewer"
 >
-	<div class="sc-overlay-bar">
-		<span class="sc-overlay-name" data-viewer-name></span>
-		<span class="sc-overlay-tools" data-viewer-tools="image">
-			${formButton({ label: "-", inline: true, attrs: { type: "button", "data-zoom": "out", "aria-label": "Zoom out", title: "Zoom out (-)" } })}
-			<span class="sc-overlay-scale" data-viewer-scale>Fit</span>
-			${formButton({ label: "+", inline: true, attrs: { type: "button", "data-zoom": "in", "aria-label": "Zoom in", title: "Zoom in (+)" } })}
-			${formButton({ label: "Fit", inline: true, attrs: { type: "button", "data-zoom": "fit", title: "Fit to the window (0)" } })}
+	<div class="e84-evidence__bar">
+		<span class="e84-evidence__name" data-viewer-name></span>
+		<span class="e84-evidence__acts">
+			<span class="e84-evidence__tools" data-viewer-tools="image">
+				${zoomButton("-", "out", "Zoom out", "Zoom out (-)")}
+				<span class="e84-evidence__scale" data-viewer-scale>Fit</span>
+				${zoomButton("+", "in", "Zoom in", "Zoom in (+)")}
+				${formButton({ label: html2`${key({ name: "0", spoken: false })} Fit`, quiet: true, attrs: { type: "button", "data-zoom": "fit", title: "Fit to the window (0)" } })}
+			</span>
+			<label class="e84-evidence__tools e84-check" data-viewer-tools="text"
+				><input type="checkbox" data-viewer-wrap checked /><span
+					class="e84-check__box"
+					aria-hidden="true"
+				></span>
+				Wrap lines ${key({ name: "w" })}</label
+			>
+			${formButton({ label: "Download", href: "#", quiet: true, attrs: { "data-viewer-download": true, download: true } })}
+			${formButton({ label: html2`${key({ name: "Esc" })} Close`, quiet: true, attrs: { type: "button", "data-viewer-close": true } })}
 		</span>
-		<label class="sc-overlay-tools is-wrap" data-viewer-tools="text"
-			><input type="checkbox" data-viewer-wrap checked /> Wrap lines ${key({ name: "w" })}</label
-		>
-		${formButton({ label: "Download", href: "#", inline: true, attrs: { "data-viewer-download": true, download: true } })}
-		${formButton({ label: html2`Close ${key({ name: "Esc" })}`, inline: true, attrs: { type: "button", "data-viewer-close": true } })}
 	</div>
-	<div class="sc-overlay-body" data-viewer-body>
+	<div class="e84-evidence__stage" data-viewer-body>
 		<img data-viewer-image alt="" hidden />
-		<pre class="sc-overlay-text" data-viewer-text tabindex="0" hidden></pre>
-		<div class="sc-overlay-note" data-viewer-note hidden>
+		<pre class="e84-code__pre e84-evidence__text" data-viewer-text tabindex="0" hidden></pre>
+		<div class="e84-evidence__note" data-viewer-note hidden>
 			<p data-viewer-message></p>
-			${formButton({ label: "Download", href: "#", inline: true, attrs: { "data-viewer-note-download": true, download: true } })}
+			${formButton({ label: "Download", href: "#", attrs: { "data-viewer-note-download": true, download: true } })}
 		</div>
 	</div>
 </div>`;
 function evidenceFiles2({ files: files3, base: base2, current: current2, inViewer: viewer = false }) {
-  if (!files3.length) return emptyLine({ text: "The tester gave no evidence." });
-  return html2`<div class="sc-files" role="listbox" aria-label="Evidence">
+  if (!files3.length) return html2`<p class="e84-evidence__none">The tester gave no evidence.</p>`;
+  return html2`<div class="e84-files" role="listbox" aria-label="Evidence">
 		${files3.map(
     (file, index2) => html2`<a
-					class="sc-file${current2 === index2 ? " hl" : ""}"
+					class="e84-file${current2 === index2 ? " is-sel" : ""}"
 					role="option"
 					aria-selected="${current2 === index2 ? "true" : "false"}"
 					tabindex="-1"
 					href="${`${base2}&file=${index2}`}"
 					${viewer ? html2`data-vfile="${index2}"` : html2`data-sub data-href="${`${base2}&file=${index2}`}"`}
 					data-label="${file.name}"
-					><span class="sc-file-k">${index2 + 1}</span
-					><span class="e84-ell" title="${file.name}">${file.name}</span
-					><span class="sc-file-k">${viewer ? file.size ? size(file.size) : "" : "View"}</span></a
+					><span class="e84-file__n">${index2 + 1}</span
+					><span class="e84-file__name e84-ell" title="${file.name}">${file.name}</span
+					><span class="e84-file__size">${file.size ? size(file.size) : ""}</span
+					><span class="e84-file__kind">${kindOf(file)}</span
+					><span class="e84-file__open"
+						>${viewer ? "" : html2`${key({ name: "\u21B5", spoken: false })} View`}</span
+					></a
 				>`
   )}
 	</div>`;
 }
 function evidencePreview({ file }) {
-  if (file.size === 0 && file.href) return emptyLine({ text: "Empty file." });
+  if (file.size === 0 && file.href) return html2`<p class="e84-evidence__none">Empty file.</p>`;
   if (file.href && imageTypes.includes(file.mediaType))
-    return html2`<img src="${file.href}" alt="Evidence ${file.name}" data-ev-image /><span class="e84-empty" hidden
+    return html2`<img class="e84-evidence__img" src="${file.href}" alt="Evidence ${file.name}" data-ev-image /><span
+				class="e84-evidence__none"
+				hidden
 				>This image cannot be shown.</span
 			>`;
   if (file.text && (!file.href || shownAsText(file.mediaType, file.size)))
-    return html2`<pre tabindex="0">${file.text()}</pre>`;
-  return htmlPreview(file) ?? emptyLine({ text: "No preview for this file type." });
+    return html2`<pre class="e84-code__pre e84-evidence__text" tabindex="0">${file.text()}</pre>`;
+  return htmlPreview(file) ?? html2`<p class="e84-evidence__none">No preview for this file type.</p>`;
 }
 
 // plugin/src/ui/components/find-palette.ts
@@ -29807,20 +29820,20 @@ var wordKinds = {
   not_running: "stop"
 };
 var plainWords = ["cost", "elapsed", "phase", "rule", "stored", "build_state", "built-in"];
-function wordMark({ state, label, title: title3, attrs }) {
+function wordMark({ state, label, title: title2, attrs }) {
   if (plainWords.includes(state))
-    return html2`<span class="e84-word" ${attributes({ title: title3, ...attrs })}>${label}</span>`;
-  return status(wordKinds[state] ?? "question", label, { title: title3, ...attrs });
+    return html2`<span class="e84-word" ${attributes({ title: title2, ...attrs })}>${label}</span>`;
+  return status(wordKinds[state] ?? "question", label, { title: title2, ...attrs });
 }
 var statusStates = Object.keys(statusKinds);
 var wordStates = [...Object.keys(wordKinds), ...plainWords];
 
 // plugin/src/ui/components/status-bar.ts
-function switchForm(context2, name2, value2, label, title3) {
+function switchForm(context2, name2, value2, label, title2) {
   return html2`<form method="post" action="/theme" class="e84-prompt__form" data-theme-form>
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<input type="hidden" name="back" value="${context2.path}" />
-		<button class="e84-btn e84-btn--quiet" name="${name2}" value="${value2}" title="${title3}" aria-label="${title3}">
+		<button class="e84-btn e84-btn--quiet" name="${name2}" value="${value2}" title="${title2}" aria-label="${title2}">
 			${label}
 		</button>
 	</form>`;
@@ -29838,7 +29851,7 @@ function themeForms(context2) {
 }
 function promptStatus(context2) {
   const back = encodeURIComponent(context2.path);
-  const waiting = context2.queueCount;
+  const waiting2 = context2.queueCount;
   const actor = context2.actor ? html2`<a class="e84-prompt__actor" href="/actor?back=${back}" title="${context2.actor}. Change your name"
 				>${context2.actor}</a
 			>` : html2`<a class="e84-prompt__actor e84-hot" href="/actor?back=${back}">Set your name</a>`;
@@ -29873,9 +29886,9 @@ function promptStatus(context2) {
 			href="/"
 			title="Items that wait for you in all plans"
 			data-region="nav-count"
-			${waiting ? "" : html2`hidden`}
+			${waiting2 ? "" : html2`hidden`}
 			>${markGlyph("you")}<span
-				>${waiting}<span class="e84-prompt__long"> ${waiting === 1 ? "needs" : "need"} you</span
+				>${waiting2}<span class="e84-prompt__long"> ${waiting2 === 1 ? "needs" : "need"} you</span
 				><span class="e84-prompt__all"> · all plans</span></span
 			></a
 		>
@@ -30108,7 +30121,7 @@ async function contactUi(workspace2, action2) {
 // plugin/src/ui/components/fold.ts
 function fold({
   key: key2,
-  title: title3,
+  title: title2,
   headingId,
   bodyId,
   link: link2 = "",
@@ -30118,7 +30131,7 @@ function fold({
   listRegion: listRegion2 = false,
   body
 }) {
-  const heading3 = html2`${title3}${count2 === null ? "" : html2` <b>${count2}</b>`}`;
+  const heading3 = html2`${title2}${count2 === null ? "" : html2` <b>${count2}</b>`}`;
   return html2`<details
 		class="e84-fold"
 		data-open-key="${key2}"
@@ -30144,7 +30157,7 @@ function rowClass({ settled, current: current2, blocking }) {
 }
 function listRow(row2) {
   const role = row2.inListbox ? html2`role="option" aria-selected="false"` : html2`role="listitem"`;
-  const title3 = row2.titleHref ? html2`<a class="e84-row__title" title="${row2.titleText}" tabindex="-1" href="${row2.titleHref}"
+  const title2 = row2.titleHref ? html2`<a class="e84-row__title" title="${row2.titleText}" tabindex="-1" href="${row2.titleHref}"
 				>${row2.title}</a
 			>` : html2`<span class="e84-row__title" title="${row2.titleText}">${row2.title}</span>`;
   return html2`<div
@@ -30166,7 +30179,7 @@ function listRow(row2) {
 					></label>`}
 		<span class="e84-row__mark">${row2.tag}</span>
 		${row2.idTitle === void 0 ? html2`<span class="e84-row__id">${row2.shownId}</span>` : html2`<span class="e84-row__id" title="${row2.idTitle}">${row2.shownId}</span>`}
-		${title3}
+		${title2}
 		${row2.metaText === void 0 ? html2`<span class="e84-row__meta">${row2.meta}</span>` : html2`<span class="e84-row__meta" title="${row2.metaText}">${row2.meta}</span>`}
 		${row2.options ?? ""} ${row2.extra ?? ""}
 	</div>`;
@@ -31146,12 +31159,12 @@ function resultCell({ result }) {
 		>${symbol}</span
 	>`;
 }
-function board({ builds, label, columns }) {
+function board({ builds, label, columns: columns3 }) {
   if (!builds.length) return html2`<span></span>`;
   return html2`<div class="e84-board" role="img" aria-label="${label}">
 		<div class="e84-board__row e84-board__cols" aria-hidden="true">
 			<span class="e84-board__label"></span
-			>${columns.map((column2) => html2`<span class="e84-board__col" title="${column2.title}">${column2.label}</span>`)}
+			>${columns3.map((column2) => html2`<span class="e84-board__col" title="${column2.title}">${column2.label}</span>`)}
 		</div>
 		${builds.map(
     (build) => html2`<div class="e84-board__row" title="${build.build}">
@@ -31190,10 +31203,10 @@ function railRow(row2) {
 }
 function railCount({
   value: value2,
-  waitsOnYou = false,
-  title: title3
+  waitsOnYou: waitsOnYou2 = false,
+  title: title2
 }) {
-  return title3 === void 0 ? html2`<b class="e84-rail__count${waitsOnYou ? " e84-rail__count--hot" : ""}">${value2}</b>` : html2`<b class="e84-rail__count${waitsOnYou ? " e84-rail__count--hot" : ""}" title="${title3}">${value2}</b>`;
+  return title2 === void 0 ? html2`<b class="e84-rail__count${waitsOnYou2 ? " e84-rail__count--hot" : ""}">${value2}</b>` : html2`<b class="e84-rail__count${waitsOnYou2 ? " e84-rail__count--hot" : ""}" title="${title2}">${value2}</b>`;
 }
 function railCells({ cells: cells2 }) {
   return html2`<span class="e84-rail__cells">${cells2.map(boardCell)}</span>`;
@@ -31312,45 +31325,45 @@ function questionItem(question, needs) {
     permission: null
   };
 }
-function waitingItem(planId, waiting) {
-  if (waiting.kind === "gap")
+function waitingItem(planId, waiting2) {
+  if (waiting2.kind === "gap")
     return {
-      key: `g:${waiting.id}`,
+      key: `g:${waiting2.id}`,
       kind: "gap",
-      id: waiting.id,
-      title: waiting.title,
+      id: waiting2.id,
+      title: waiting2.title,
       rule: null,
       builds: [],
       needs: true,
-      blocking: waiting.group === "blocking",
+      blocking: waiting2.group === "blocking",
       severity: null,
       topic: null,
-      href: `/plans/${planId}@${waiting.revision}/gaps/${waiting.id}`,
-      meta: waiting.runId ? `run gap \xB7 ${waiting.runId}` : "plan gap",
+      href: `/plans/${planId}@${waiting2.revision}/gaps/${waiting2.id}`,
+      meta: waiting2.runId ? `run gap \xB7 ${waiting2.runId}` : "plan gap",
       claim: null,
       detail: null,
       question: null,
-      waiting,
+      waiting: waiting2,
       permission: null
     };
-  const plan = waiting.kind === "plan";
+  const plan = waiting2.kind === "plan";
   return {
-    key: plan ? `p:${waiting.id}` : `r:${waiting.id}`,
+    key: plan ? `p:${waiting2.id}` : `r:${waiting2.id}`,
     kind: "approval",
-    id: waiting.id,
-    title: plan ? `Approve ${waiting.id}: ${waiting.title}` : waiting.title,
+    id: waiting2.id,
+    title: plan ? `Approve ${waiting2.id}: ${waiting2.title}` : waiting2.title,
     rule: null,
     builds: [],
     needs: true,
     blocking: false,
     severity: null,
     topic: null,
-    href: plan ? `/plans/${waiting.id}` : `/runs/${waiting.id}`,
-    meta: plan ? `plan \xB7 ${waiting.state ?? "pending"}` : "run result",
+    href: plan ? `/plans/${waiting2.id}` : `/runs/${waiting2.id}`,
+    meta: plan ? `plan \xB7 ${waiting2.state ?? "pending"}` : "run result",
     claim: null,
     detail: null,
     question: null,
-    waiting,
+    waiting: waiting2,
     permission: null
   };
 }
@@ -31378,15 +31391,15 @@ function permissionItem(item) {
 function reviewOf(store, planId, harness) {
   const map = ruleMap(store, planId);
   const details = new Map(claimDetails(store, planId).map((detail) => [detail.id, detail]));
-  const waiting = needsYou(store).items.filter((item) => item.planId === planId);
-  const waits = new Set(waiting.map((item) => `${item.kind}:${item.id}`));
+  const waiting2 = needsYou(store).items.filter((item) => item.planId === planId);
+  const waits = new Set(waiting2.map((item) => `${item.kind}:${item.id}`));
   const claims = mergedClaims(store, planId).map(
     (claim) => claimItem(planId, claim, details.get(claim.id) ?? null, waits.has(`claim:${claim.id}`))
   );
   const questions = mergedQuestions(store, planId).map(
     (question) => questionItem(question, waits.has(`question:${question.id}`))
   );
-  const others = waiting.filter((item) => ["gap", "plan", "result"].includes(item.kind));
+  const others = waiting2.filter((item) => ["gap", "plan", "result"].includes(item.kind));
   const known = new Set(map.rows.map((row2) => row2.rule.id));
   const items = [
     ...openPermissions(store, planId).map(permissionItem),
@@ -31873,14 +31886,14 @@ var levelNotes = {
   normal: "2 testers and a verifier",
   deep: "3 testers and a verifier"
 };
-function shell(id2, title3, gone, action2, context2, body) {
+function shell(id2, title2, gone, action2, context2, body) {
   return html2`<dialog
 		class="e84-dialog e84-dialog--act"
 		data-act-dialog="${id2}"
 		data-gone="${gone}"
 		aria-labelledby="act-${id2}-title"
 	>
-		<h2 id="act-${id2}-title" data-act-title>${title3}</h2>
+		<h2 id="act-${id2}-title" data-act-title>${title2}</h2>
 		<form method="post" action="${action2}" class="e84-form" data-act-form>
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
 			<div data-act-error aria-live="polite"></div>
@@ -32206,6 +32219,19 @@ function testerStopOption(explorationId, explorer, n) {
   });
 }
 
+// plugin/src/ui/components/empty-state.ts
+function emptyNotice({ what, next, extra = "" }) {
+  return html2`<div class="e84-empty">
+		<span class="e84-empty__art" aria-hidden="true">· · · · · · · · · ·</span>
+		<b class="e84-empty__title">${what}</b>
+		<p class="e84-empty__text">${next}</p>
+		${extra}
+	</div>`;
+}
+function emptyLine({ text: text2 }) {
+  return html2`<p class="e84-empty e84-empty--line">${text2}</p>`;
+}
+
 // plugin/src/ui/components/data-table.ts
 function isWrapped(value2, key2) {
   return typeof value2 === "object" && value2 !== null && key2 in value2;
@@ -32221,12 +32247,12 @@ function tableRow({ cells: cells2, attrs }) {
 		${cells2.map(cell2)}
 	</tr>`;
 }
-function dataTable({ columns, rows: rows3, scroll = false, attrs }) {
+function dataTable({ columns: columns3, rows: rows3, scroll = false, attrs }) {
   const { class: extra, ...rest } = attrs ?? {};
   const table2 = html2`<table class="e84-table${extra ? ` ${extra}` : ""}" ${attributes(rest)}>
 		<thead>
 			<tr>
-				${columns.map(column)}
+				${columns3.map(column)}
 			</tr>
 		</thead>
 		<tbody>
@@ -32240,8 +32266,8 @@ function dataTable({ columns, rows: rows3, scroll = false, attrs }) {
 function metrics({ items }) {
   return html2`<div class="e84-metrics">
 		${items.map(
-    ({ value: value2, name: name2, waitsOnYou }) => html2`<div
-					class="e84-metric e84-metric--inline${waitsOnYou ? " e84-metric--hot" : value2 ? "" : " e84-metric--zero"}"
+    ({ value: value2, name: name2, waitsOnYou: waitsOnYou2 }) => html2`<div
+					class="e84-metric e84-metric--inline${waitsOnYou2 ? " e84-metric--hot" : value2 ? "" : " e84-metric--zero"}"
 				>
 					<span class="e84-metric__n">${String(value2).padStart(2, "0")}</span
 					><span class="e84-metric__label">${name2}</span>
@@ -32360,12 +32386,12 @@ function filterBar(spec2, state) {
 		${formButton({ label: "Clear", href: spec2.path, quiet: true, attrs: { "data-list-clear": true } })}
 	</form>`;
 }
-function pageTrail(spec2, state, total, title3) {
+function pageTrail(spec2, state, total, title2) {
   const last = Math.max(1, Math.ceil(total / state.size));
   if (last === 1) return { back: "/" };
   return {
     back: state.page > 1 ? listHref(spec2, state, { page: 1 }) : "/",
-    crumbs: [[`${title3} \xB7 page ${state.page} of ${last}`, null]]
+    crumbs: [[`${title2} \xB7 page ${state.page} of ${last}`, null]]
   };
 }
 function pager(spec2, state, total) {
@@ -32569,7 +32595,7 @@ function tableEntry(entry2) {
 }
 function row(run2, n, now, shape) {
   const items = options2(run2);
-  const title3 = `${run2.planId} \xB7 ${run2.follow ? "Follow-up" : "Test"} ${run2.build}${run2.level && !run2.follow ? ` \xB7 ${run2.level}` : ""}${sentence2(run2) ? ` \xB7 ${sentence2(run2)}` : ""}`;
+  const title2 = `${run2.planId} \xB7 ${run2.follow ? "Follow-up" : "Test"} ${run2.build}${run2.level && !run2.follow ? ` \xB7 ${run2.level}` : ""}${sentence2(run2) ? ` \xB7 ${sentence2(run2)}` : ""}`;
   const label = run2.follow ? `${run2.explorationId} follow-up` : run2.explorationId;
   if (shape === "table")
     return tableEntry({
@@ -32579,7 +32605,7 @@ function row(run2, n, now, shape) {
       label,
       mark: statusMark({ state: run2.state }),
       shownId: run2.explorationId,
-      title: title3,
+      title: title2,
       meta: join20(meta(run2, now), " \xB7 "),
       metaText: metaText(run2, now),
       options: optionsBox(items)
@@ -32592,8 +32618,8 @@ function row(run2, n, now, shape) {
     tag: statusMark({ state: run2.state }),
     shownId: run2.explorationId,
     idTitle: run2.explorationId,
-    title: title3,
-    titleText: title3,
+    title: title2,
+    titleText: title2,
     meta: join20(meta(run2, now), " \xB7 "),
     metaText: metaText(run2, now),
     options: optionsBox(items)
@@ -32614,7 +32640,7 @@ function chatRow(turn3, n, now, shape) {
     turn3.costUsd === null ? null : money(turn3.costUsd)
   ];
   const metaText2 = [turn3.asker, turn3.askedAt, spent, turn3.costUsd === null ? null : money(turn3.costUsd)].filter(Boolean).join(" \xB7 ");
-  const title3 = `Chat message \xB7 ${turn3.text.trim().split("\n")[0]}`;
+  const title2 = `Chat message \xB7 ${turn3.text.trim().split("\n")[0]}`;
   const mark = statusMark({ state: turn3.state, label: turn3.state === "answered" ? "Completed" : void 0 });
   if (shape === "table")
     return tableEntry({
@@ -32624,7 +32650,7 @@ function chatRow(turn3, n, now, shape) {
       label: turn3.id,
       mark,
       shownId: turn3.id,
-      title: title3,
+      title: title2,
       meta: join20(meta2, " \xB7 "),
       metaText: metaText2,
       options: ""
@@ -32637,8 +32663,8 @@ function chatRow(turn3, n, now, shape) {
     tag: mark,
     shownId: turn3.id,
     idTitle: turn3.id,
-    title: title3,
-    titleText: title3,
+    title: title2,
+    titleText: title2,
     meta: join20(meta2, " \xB7 "),
     metaText: metaText2
   });
@@ -32664,7 +32690,7 @@ function activityPage(store, context2, params, defaults) {
   const shown2 = { ...state, page: Math.min(state.page, lastPage) };
   const page2 = { rows: entries2.slice((shown2.page - 1) * shown2.size, shown2.page * shown2.size) };
   const now = Date.now();
-  const waiting = context2.queueCount;
+  const waiting2 = context2.queueCount;
   const running3 = page2.rows.filter((entry2) => entry2.running);
   const earlier = page2.rows.filter((entry2) => !entry2.running);
   let n = 0;
@@ -32687,7 +32713,7 @@ function activityPage(store, context2, params, defaults) {
       actions: metrics({
         items: [
           { value: running3.length, name: "running", waitsOnYou: false },
-          { value: waiting, name: "wait on you", waitsOnYou: waiting > 0 }
+          { value: waiting2, name: "wait on you", waitsOnYou: waiting2 > 0 }
         ]
       })
     })}
@@ -32737,14 +32763,14 @@ function drawer({ back, key: key2, label, path, slot, head, body }) {
 		<div class="e84-drawer__body">${slot} ${head} ${body}</div>
 	</aside>`;
 }
-function drawerHead({ label, tags: tags3, title: title3, titleText, facts: facts2 = "", options: options4 = [], onOwnPage = false }) {
+function drawerHead({ label, tags: tags3, title: title2, titleText, facts: facts2 = "", options: options4 = [], onOwnPage = false }) {
   const heading3 = onOwnPage ? html2`<h1
 				id="record-title"
 				class="e84-drawer__question"
 				${titleText === void 0 ? "" : html2`title="${titleText}"`}
 			>
-				${title3}
-			</h1>` : html2`<h2 id="record-title" class="e84-drawer__question">${title3}</h2>`;
+				${title2}
+			</h1>` : html2`<h2 id="record-title" class="e84-drawer__question">${title2}</h2>`;
   return html2`<section class="e84-drawer__top" tabindex="-1" data-sub data-label="${label}">
 		<div class="e84-statline">${tags3}</div>
 		${heading3} ${options4.length ? html2`<div class="e84-options" aria-label="Options">${options4}</div>` : ""}
@@ -32752,7 +32778,7 @@ function drawerHead({ label, tags: tags3, title: title3, titleText, facts: facts
 	</section>`;
 }
 
-// node_modules/mdurl/index.mjs
+// ../../../node_modules/mdurl/index.mjs
 var mdurl_exports = {};
 __export(mdurl_exports, {
   decode: () => decode_default,
@@ -32761,7 +32787,7 @@ __export(mdurl_exports, {
   parse: () => parse_default
 });
 
-// node_modules/mdurl/lib/decode.mjs
+// ../../../node_modules/mdurl/lib/decode.mjs
 var decodeCache = {};
 function getDecodeCache(exclude) {
   let cache = decodeCache[exclude];
@@ -32844,7 +32870,7 @@ decode.defaultChars = ";/?:@&=+$,#";
 decode.componentChars = "";
 var decode_default = decode;
 
-// node_modules/mdurl/lib/encode.mjs
+// ../../../node_modules/mdurl/lib/encode.mjs
 var encodeCache = {};
 function getEncodeCache(exclude) {
   let cache = encodeCache[exclude];
@@ -32908,7 +32934,7 @@ encode.defaultChars = ";/?:@&=+$,-_.!~*'()#";
 encode.componentChars = "-_.!~*'()";
 var encode_default = encode;
 
-// node_modules/mdurl/lib/format.mjs
+// ../../../node_modules/mdurl/lib/format.mjs
 function format(url) {
   let result = "";
   result += url.protocol || "";
@@ -32926,7 +32952,7 @@ function format(url) {
   return result;
 }
 
-// node_modules/mdurl/lib/parse.mjs
+// ../../../node_modules/mdurl/lib/parse.mjs
 function Url() {
   this.protocol = null;
   this.slashes = null;
@@ -33108,7 +33134,7 @@ Url.prototype.parseHost = function(host) {
 };
 var parse_default = urlParse;
 
-// node_modules/uc.micro/build/index.mjs
+// ../../../node_modules/uc.micro/build/index.mjs
 var build_exports = {};
 __export(build_exports, {
   Any: () => Any,
@@ -33125,7 +33151,7 @@ var P = /[!-#%-\*,-\/:;\?@\[-\]_\{\}\xA1\xA7\xAB\xB6\xB7\xBB\xBF\u037E\u0387\u05
 var S = /[\$\+<->\^`\|~\xA2-\xA6\xA8\xA9\xAC\xAE-\xB1\xB4\xB8\xD7\xF7\u02C2-\u02C5\u02D2-\u02DF\u02E5-\u02EB\u02ED\u02EF-\u02FF\u0375\u0384\u0385\u03F6\u0482\u058D-\u058F\u0606-\u0608\u060B\u060E\u060F\u06DE\u06E9\u06FD\u06FE\u07F6\u07FE\u07FF\u0888\u09F2\u09F3\u09FA\u09FB\u0AF1\u0B70\u0BF3-\u0BFA\u0C7F\u0D4F\u0D79\u0E3F\u0F01-\u0F03\u0F13\u0F15-\u0F17\u0F1A-\u0F1F\u0F34\u0F36\u0F38\u0FBE-\u0FC5\u0FC7-\u0FCC\u0FCE\u0FCF\u0FD5-\u0FD8\u109E\u109F\u1390-\u1399\u166D\u17DB\u1940\u19DE-\u19FF\u1B61-\u1B6A\u1B74-\u1B7C\u1FBD\u1FBF-\u1FC1\u1FCD-\u1FCF\u1FDD-\u1FDF\u1FED-\u1FEF\u1FFD\u1FFE\u2044\u2052\u207A-\u207C\u208A-\u208C\u20A0-\u20C1\u2100\u2101\u2103-\u2106\u2108\u2109\u2114\u2116-\u2118\u211E-\u2123\u2125\u2127\u2129\u212E\u213A\u213B\u2140-\u2144\u214A-\u214D\u214F\u218A\u218B\u2190-\u2307\u230C-\u2328\u232B-\u2429\u2440-\u244A\u249C-\u24E9\u2500-\u2767\u2794-\u27C4\u27C7-\u27E5\u27F0-\u2982\u2999-\u29D7\u29DC-\u29FB\u29FE-\u2B73\u2B76-\u2BFF\u2CE5-\u2CEA\u2E50\u2E51\u2E80-\u2E99\u2E9B-\u2EF3\u2F00-\u2FD5\u2FF0-\u2FFF\u3004\u3012\u3013\u3020\u3036\u3037\u303E\u303F\u309B\u309C\u3190\u3191\u3196-\u319F\u31C0-\u31E5\u31EF\u3200-\u321E\u322A-\u3247\u3250\u3260-\u327F\u328A-\u32B0\u32C0-\u33FF\u4DC0-\u4DFF\uA490-\uA4C6\uA700-\uA716\uA720\uA721\uA789\uA78A\uA828-\uA82B\uA836-\uA839\uAA77-\uAA79\uAB5B\uAB6A\uAB6B\uFB29\uFBB2-\uFBD2\uFD40-\uFD4F\uFD90\uFD91\uFDC8-\uFDCF\uFDFC-\uFDFF\uFE62\uFE64-\uFE66\uFE69\uFF04\uFF0B\uFF1C-\uFF1E\uFF3E\uFF40\uFF5C\uFF5E\uFFE0-\uFFE6\uFFE8-\uFFEE\uFFFC\uFFFD]|\uD800[\uDD37-\uDD3F\uDD79-\uDD89\uDD8C-\uDD8E\uDD90-\uDD9C\uDDA0\uDDD0-\uDDFC]|\uD802[\uDC77\uDC78\uDEC8]|\uD803[\uDD8E\uDD8F\uDED1-\uDED8]|\uD805\uDF3F|\uD807[\uDFD5-\uDFF1]|\uD81A[\uDF3C-\uDF3F\uDF45]|\uD82F\uDC9C|\uD833[\uDC00-\uDCEF\uDCFA-\uDCFC\uDD00-\uDEB3\uDEBA-\uDED0\uDEE0-\uDEF0\uDF50-\uDFC3]|\uD834[\uDC00-\uDCF5\uDD00-\uDD26\uDD29-\uDD64\uDD6A-\uDD6C\uDD83\uDD84\uDD8C-\uDDA9\uDDAE-\uDDEA\uDE00-\uDE41\uDE45\uDF00-\uDF56]|\uD835[\uDEC1\uDEDB\uDEFB\uDF15\uDF35\uDF4F\uDF6F\uDF89\uDFA9\uDFC3]|\uD836[\uDC00-\uDDFF\uDE37-\uDE3A\uDE6D-\uDE74\uDE76-\uDE83\uDE85\uDE86]|\uD838[\uDD4F\uDEFF]|\uD83B[\uDCAC\uDCB0\uDD2E\uDEF0\uDEF1]|\uD83C[\uDC00-\uDC2B\uDC30-\uDC93\uDCA0-\uDCAE\uDCB1-\uDCBF\uDCC1-\uDCCF\uDCD1-\uDCF5\uDD0D-\uDDAD\uDDE6-\uDE02\uDE10-\uDE3B\uDE40-\uDE48\uDE50\uDE51\uDE60-\uDE65\uDF00-\uDFFF]|\uD83D[\uDC00-\uDED8\uDEDC-\uDEEC\uDEF0-\uDEFC\uDF00-\uDFD9\uDFE0-\uDFEB\uDFF0]|\uD83E[\uDC00-\uDC0B\uDC10-\uDC47\uDC50-\uDC59\uDC60-\uDC87\uDC90-\uDCAD\uDCB0-\uDCBB\uDCC0\uDCC1\uDCD0-\uDCD8\uDD00-\uDE57\uDE60-\uDE6D\uDE70-\uDE7C\uDE80-\uDE8A\uDE8E-\uDEC6\uDEC8\uDECD-\uDEDC\uDEDF-\uDEEA\uDEEF-\uDEF8\uDF00-\uDF92\uDF94-\uDFEF\uDFFA]/;
 var Z = /[ \xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/;
 
-// node_modules/entities/dist/decode-codepoint.js
+// ../../../node_modules/entities/dist/decode-codepoint.js
 var c1 = [
   8364,
   0,
@@ -33176,7 +33202,7 @@ function codePointToString(codePoint) {
   return codePoint - 1 >>> 0 < 127 || codePoint - 160 >>> 0 < 55136 ? String.fromCharCode(codePoint) : String.fromCodePoint(replaceCodePoint(codePoint));
 }
 
-// node_modules/entities/dist/internal/decode-shared.js
+// ../../../node_modules/entities/dist/internal/decode-shared.js
 var BASE91_INVERSE = /* @__PURE__ */ (() => {
   const table2 = new Uint8Array(127);
   let code2 = 0;
@@ -33281,10 +33307,10 @@ function decodeTrieDict(input, resultLength, atomCount, dict1AtomCount, ngramCou
   return out;
 }
 
-// node_modules/entities/dist/generated/decode-data-html.js
+// ../../../node_modules/entities/dist/generated/decode-data-html.js
 var htmlDecodeTree = /* @__PURE__ */ decodeTrieDict("!}.&u%}'&}*'~!6*)%&,~!J~!J~%L~y<~!R,~~%Lu~~#GD~~#|)1#%}^%}2%+#.##%##%}&%##%'#%##&%#%#'%#&#%#&#'#%%#&#%##%#)%''%&%#%#'%#%%#%%}%%%#%#&(23#%%#&-%0%('1#(##%#'##+%'*.:1}#%#6-+(%'%%#%%%}#L'2351&('%}&/N'(0(/*-%(%%}#'+&T%7.2}#&%&#%#36/5##%&%%#&#%%#))2%%##%&&'0~!#*+&'%1~!%).'3q?&%'1~!.##%6(~!+%%%(Gw'rT~!E#<nA%#jZ~!H%(~!42##~!*31&~!G%U~#)5~#`3~!J~!Z~%]~%Y~%C~!q~!u~#kz~%#~!6'~!D~!U~!?~#T~!c%~!G#'~%7|~!G~!J~!G&~#pb~(Df}#%}*&}#%##%##%##&#-}&'#'&%#.++}%mI,#,@&(}*%}*'%&##&#%##%}&0}#.},U},%}+%}&%}#%##&}B%(}(%}+%)})%##%#&}&%##%&}<%}>%#%&}*%}(%}9%}/%})%}*%}*%}?&}&%}3%}&*#%})%#%#)}#&#-#+*%E%%'%'#%}#*V##&##I}#&&##%&%#&&Qf%%))w/0+&%#(#.%-''''++++7}>%4'',##1,#%#&%##&#'##&#*#9)%&%}#*}%,#+P(%A&%#'&##wSD',9E00#y#@}(+}&%&>~!#~!X}#*}(&&}(&}(,%}%&#+&}#&}I%#%}%)#(},'%#*}4%%#%}(''}#/##(##),%-##%%)#&}(.}&%#&}%%}*&#%},&&}&%}#%*'#%})%}D&}&%}-&}6&#&}-,%}#%})-(~+`~,=?~I9'9%~!,#%})%})%}@%}?%}(~!?~#<~#pP~#BG~#=1#%K+~#?#~%;)~#A~#mF1~#A'~'X%'~#lR~#N~'N~#r~#m#-~#i'?%#'%~#B%##%,%#~#_%#0%~#]732~,w~2+#:&#%&'0%&>%}#>##F+)#%&&#(+_}4&}-%}(&}@&}O7Fdf0@+/v4}&WU##&/0#&'('B#%}.%}'+#%}#%%&#&%#%##+#&#)#6#'#.},%}c%},%#%##%&#&%#&~#>'*-.%##%##%}#%%}%'~#)D1}#%*&~#_%%'(~#S2%'.}#~#=##*'*-%}&'%'##&&~'E%.#&~#M4}%%##&'%#~#O1##%&#'+~#<B%##%%'%+~#;#@%}#&%#&&%#(~#H1}'%'##&&~#?A}&'~#D#%32}'&&&&~#[}'(#%}'~#;C})&}%%#%~#=&%,3}%'(#%%~#^'#&&)#%'~#Y%-~#d-%'~#^%%&#&&&}#~#b~2t*&'~&(~&@~0%~e~3}%*''0})&}+~!9##-}#%-hD*)1fC#%/&/fB#40~!+#)*4~!+~!K'&:~!/*7~!.#~!H~!L':~%x&~!H#~!*~%1~!I#~!+A~#p'~!F~~#-#~,,(~.Z~!V~%;'B'mq-W~!N~%I%#&&#&}#%},%%}'%}+X#%}#&}(%}'%}<%}#%}%%'}'%}:~![)9@~%>~#UA%-%##&~!C%~!-.9:~!1~!-^2/:a~!y,D*J#-5)/4~%23,~#G~!L1~!0X3`~!2+~!!0-~&E~!W~!o,>Y&]~%cZx_&~#O*9#A#'#+I'%#)~!0B*-5A+-((F&*M#)(-7-5+'-3a5Vi~!Y~!?+[)%3),ERHm~!+:D,VG.+)?fB%%*(%)'(#&80%1'8`K8?`+'Z#&O&'H5#*9)A%%5&3))0%39+.*7#()&&*=4@**L)<'_&*+..;(#*+)./&0#3)%')-8(4ixD(&.}%,('aI:,)%,k2231T)I'#/-W7,/'Q#.'Y24+h')37</31&83##&0#),H(?'&?/1##%#&&#%''-%&&&#(&''&#.-'%#%%(,')*'&#&#'##%(%(#%('#&##%%%%('%#%#%%#%#&%##h>w+v<ayvyvcg.uuhKr}g/v|g>u9i[~>g5uI~=RvdwEg;v/g;uk!!TTSx]@RT!U!#!@VBRUU!'UTe-d0c`e&gSdicedFcrdTaqb.kYcAohdYd@a3e+d}dMdtd.aJ#bqcK`dle/e.e'dwdPdodddjbEb}ogd^ofdpduc6j?l%d{drdqc)d7bacOdQ%T#Y)X.sR[yH>6Vyv3[xwLu>vo'!*.[yBacahoj>6Rew3[xqdZa#!a&#^(X-[yG>6Vyu3[xvg3sEr|g.u/Ri9db0T#^(Xa)!-[y;>6Vylg4wKs{JwNZt3@3r=c4Z([xlg;wKt!cpq's@v7A'*a(a+!-a#[y<3Dt?3Dt'>6Vym3[xmg9rxsNJwLZt4~?r?db1T#`-!(Xa,!0[yS>6Vz%NuQs.g4wKtnJwNZtS@3r>c4Z([y%g;wKtrdga8!a(!#&T*Y-Xa#!a0<or[yc3Dtq>6Vz43[y3JwNZtf@3s!Ju}!%Dti:pm3c_%X#tjB5pkd6q!r]u?voC'*-a.a2!0a&a+[yI3DtI3Ds~3DtH>6Vyw3[xx;:s#~<5pKJwNZtE@3r~d`a)!a2T#a.(!+U.X1[yT3Dt`3Dtv>6Vz&3[y&g9rxwzcxstPu.<rAJwLZtT~?r@dZa%!a.&^*Za(/Reu[ya>6Vz23[y1g3sEr}wkg{NuQRg{ci(U#5@b`~,cg#U(2WnH5wugcRh7dX#T(Y,a'Ta!!a,[yZ<]mj>6Vz,3[y+Pv#5ReZKu+=,%!H}7ABwkaS?Rh:BcW(X#<]mrj:ubv/ARekdg%!(!a.*Ta(Y.X1!#sP>Rl*Dt6[y>>6Vyo3Wf*jOvuumvuRgRJuq*!:9<B@bX~3jVv&v@s@5Re[d/rQt{uAvo&a&a*)a2!,0Wf!3Dt0=Bs'>6Re}3[xy~<5s%JwJZt1~Gs)c;&!#2sJkNuXvzq7rxu,Re8dka4!a8(aEZ+a@Y.X1Xa)[yd=Bs(3DtP>6Vz53[y4cX#X&Re:avRe9~<5s&JwJZtQ~Gs*i^rzvdRg+Jv{%!2sbB@bX}kdga,!Za?&^*T1/!a'Dt+[y6>6Vyf3Wf%g/u;s4hGu6?Rh-JvZ,!c%#&RoX54Rivj7uyvf8RgTKvZB%*!2sGh<vu5Rgq<=C::9bb~#dZ#T&Ta6Y.X*Dt>[y93Wf)coZ(T,6VyifluvRgC@95@B@bX~/hFu34cC#T,k/unq8w8Q5RkUklwQuzunq8w8Q5Rk8d/rJu?v8w9)-&!a0a;a&aIWejg3sEr/h1s<DtDJvyZqY5aws3Jvy!&Wei~Hr1:au5@Bag>23E~5c:Z&bX};kKv?w&unuVu5Rjc;>bs)#~@:Rh.=ay<a]C;b`}Vd6s/t{uAvoaxa()!a,a7%-a#a2Dt,[yF2Wo[>6Vyt3[xuNuPRi&NuPwpi#RoWh?vf8Ri%Jv]!%Ri:KvxD!.'2WeAjZu`q9rxu,Re7woeAg-unLq(qA_/*2Wg_g3u5q^9:4E}/jTrxrzv=Wkkd~0UX#^^Xa-a1a5T&a=U1a'*aEa]!a*aPaA-adok[y54Rn>;:p3~Dp5g9rpsFNvZqjg3uJp4~<5p0Pw;5qlJwNZt*@3p1Pw:5p/Ou!5p2JvG'!6Vye=<qnJvh_[xhg3v,Rh3kOwOw-sDuev/Re^dha[a%!%!a+#Ta7)-5TaCaO!aka!a)sf[yb2>Rl!9ARiq5E}Qg=ucRkBE|oJrJ_@Wk~@Wk{JrJ_@Wk|@WkyJrJ_@Wk}@WkzJvO_[y2g-vMRmiKuYC!)&>Ri;>Ri<@3RkNc](X#@9Rk=g5vuRmhKvDB!+'=]meg3u4Rmgd)#Y'Vz3CARmfd`a+!%T'!+#Ta1Ta6TaM-sTDt9[yA9sYd'%Y#s[[xpj:ueunaXRgEjRq,v-vuqdd2'`#6Rev<32@5>:2<E}5xIo9a*X#Y(;5RePJvD_g>vyRgNj8w)v8<wggs:RgXiZt|vjx,hSq3ah!-(~@:Ro/Ou!5RhWj^v(pyw8unRhUdx-UY#^Ua.a3a70!)%UX1TaDa)'omRiRRhE[y:3Dsz=Br,>6Vyj3[xkg6ruwjcqsrPw;5r*Ku]D'Zt-@3r(~?r.i[vwv]dU1a--U#`a4(g/vsRhPOu!5RhLj:rmu9Wo!~@:wdh@g/vsRiTjXuvvNr}:RhBj^v(pyw8unRn]dz1UYa'a+^Y(!aETZalaRY.Ta?a4[yDJw1!#qLsW>6Vyrfzq-pLflpwRe|Js>%!Dt@3Dt&Jvy_[xs~HrnjMuwpsw'RecKu+D#'!t<~Grl~?rjg5u-x,gwp{ah!-(~@:Rg~Ou!5Rh'jXuvvNr}:Rh#cW#X/c;&!#2sLi[v7u7RgpJv)(!iLrxu,Re6j7v@s@5Se[e7d`aW!Za(a`T.a#!a3!&aDa-!9)Dt_=6s+3[x~~DR|h~DS6avhGun5RkZj3w)v-]mkKunB!&*]kb97R|i<ARk<c:Z(6Vy}Juh'!wziMRoS:F|vkLuauJv5vtvQRh1d='T+Y#VyO~DR|jcF#T'7R|g97R|kJv3'!ay<Rj,Jvh&!:ReXcsa6*a+#a#_aIRf9aLRf?c,Z&Rf5Rf7c.Z&Rf;Rf>cQ#%T'p-Rf8Rf=ct#%'(*!,p,Rf4p+Rf6Rf:Rf<d~'Ua%U*^UYa(!a,-!#a4YaTalaEX0a8a<Weo3Dt/3Dsx=Br93Wen~Dr;~<5p<JwNZt2@3p=Pw:5p;Ou!5r3c7&!#:p>3Ds}KvGB)_6Vyk2sM=<r7x'eovA(!hFu1ARf}cV#X&@r5j6rvwQa^Rf3c=Za'wkghJv__g;unRggA53B9=b^}%j6uduo5Jq;!(hIv%2Re`Ou4ARe_e%a#^^^Xa&!a*a2!&a6YaP!*ad!#a:aE/5Rn?[y@>6Vyp;:pE~DrY~<5pBJwNZt8@3pCh=rt3rWPw:5pAJup_[xoNuPpF9c!#'45pD5ARn)d8#X'X*3@rU72s]h>v<<sSjJpqvewOJq/(!hNw'5ReBk0s2u3w/w'5ReE5@Jq.!a+JQ!&WeU23d(#Y&RjG5]jBk!u7w&u0udARjEe#+^^^Ub#!a2/a`Z(agT1!a-a;|@TaG!aS[yV=Re~fow'RguNuPRe?bz#'>RoUWeL>:Cbb|?JwPZtVg6ruRmzJvD'!6Vz(g/vmRh~Jvy_[y(g9voRgyx*cy(#2>Ri2B9b]~9kIw9u7rluJu3Rg]dI#a%UY'@=p%CAx.gQZ&RhwwygtRm{x5g_Z'+ABqR9Woa=Bp&dV#^*Xa'!&@o{g4v]Rk;Jv{!%Rk[wkkiA5RkiwwfUB=x,fUuqC&*!>RfTg8v0RfV~ARfSd;rJsAuAv9wR'ae+/aO!a@aza/a#[yQ@Wg!2Wemg3sEr0JvB_g>uvReWg2v+Re=KupB_+[y!2AbY~-~Hr2AJwD!(h<~El>h<~El?Kun@+_:9b`}Kg-v/Ri3g;vtwyk_9]k_d=&T#*U.6qh@Ab`|K9:H|CJv[!&3Dtex'fDwC%!Rf[9WlMd[(^X,!a%Z06Vz!@WgBg=v~Rgvg,QRe@awd,#Y+jTv|Q~EfWj]uNr|~FRfXdy#Y&^Ua%!aO.!(a)Ua;=!a@aKap!a-,a!Ta]a[rSa]p?[y82sK=Bq~;:p:~<5p8Pw:5p7d'#Y'Wf(;RnRi[u4w&RgJJvG'!6Vyh=<r#ijuuv/sIKuYD'ZtG@3p9~Gr&d2#`(g<vtRgFj`u5w&rqpxRf2CJuY!+:wfnTOu!5Rg}jNs1ucv&RfwJvA!&3@q|BDcC#T,k/unq8w8Q5RkTklwQuzunq8w8Q5Rk9dga#!a'!a=#a0!:+Tb*b@aO.a4!aba8aFJv^}?!VyR~Dr<g;u%Rn.~<5p[x'e`wNZtR@3p]Pw:5pZhNvjBp.woe_g5u-r4JwF!%DtO3:ooc7&!#:p^3DtpLuGw(!+%)Dtk6Vz#2sd=<r8d'#Y([y#<x3gJt`w@!)%}MRiowzikRij=]ilxAf3,U(#B2Rf#g0v-Rm[ck{`U#]giKv3>)!&6Ri154s,KuGB_%@r68r:dJ|t`#X(9<E|u2@H|rx3gJu?w'!+'1Nu7Reg4=H~+9<wxgY95Rm]xLggZ-`(X}U2:Ri4h<uOawRmsJv__5@bb{jbV~3dka#a'a]!,#a+U=a>b6a3b%!/aKa/)!arwve^VyJ;:pR~DpTg3uJpS~<5pOPw;5qmPw:5pNOu!5pQJvG'!6Vyx=<qoJvA!{~Jup!%@qk7Rn/KvyD!}''[xz;>wkh'?Rh,x8gyt`w5D!&),(SgyccRgztJ@3pPB5p#d'(Y#<]mmifubw&RgoJvE&!82s^JvF&!8Rf,ADb]~;x=h'rNu]vK!,%'*0RnORh)4Rh*AqQg-vaRnNg;wHwkh'ba~4cE#Ta*x3gctyw@'!+%RnFRnD<4Rn@hFvK5RnCxWg[#`&a0Ua()`1Rm75Rg[c]%X#qi8Rg^NvdRj>BwzgZauwji7Rm6A4wgg]d1#&(*,.0a#Rm;Rm<Rm=Rm>Rm?Rm@RmARmBe%#^^^Xaea?aC/b+(,!a+a#!a/!>a&Ta<aKbD!2wphBRnk[yPw}hE|.=Br-3Dtm>6Vy~g6urRf.x,hPrNav!%'RnqRo%Ro#Nu;q[Pw;5r+JwNZtM@3r)d'#Y'Weh;xChL#`&RnmRnoKu}>%(!Rne~Bs-;2wjcussJv+'!aYSO}6@B<5?ba~8LrNvj!.%*ROwungw~ng~:9;Ri^>wtnig;wHRnixDh@|(UZ.x1h@|)!#:2<H|*xHn]#-UX'3Ro)z=iT}6ARns=Bwsn_wpnaRncw]aR(#UXa&Ua*a/=]iPd'#Y&Ro'WnXf{QRm2hNvj]nZd`'T~&1`{|`#9b]{}c:'!#Wl{>@=be}]?cl{{U#:5Abb}Jds#^YaF!a*b4a#a3aPa>&Tb!bH!*a_!Eau?/a&RjY<]gj>6Vz*;:pe~DrZg,QRj1JwNZtX@wihspcJvZ&!VyX9WmOJu|!|N2WmHJvh&!]ht~Bpbcn&T(!#RmQ<s7Nu;padH#X'`+WmJ@>RmKCARhnKup=!)&Wf+:RhqNuPpf9c!#'45pd5AwghpARn(Ls@w!%,)!RmP@Wfe<E|IJva!&WmNg8vsRmLd`*.`#Y'Xa!axRn*]hrA8Rhug5s@rXg8u!RmMd8#X'X*3@rV72smdI*#UY&RmICARho~GsgxVgd)Ta'U-Y&Xa!T#RnEWnA@Wffg1uDRi0hFvK5RnBxGnG&#`%owp)@wsf+bX}Ze-*1!a*^^^Ua|!#a.aq&Ya2!a>.a6!a:aO`aJDtL[y`@Wg#>6Vz12@wzoYRoZNuPRi!NuPRhzg=ucRi,@=b`{Yg=ucRi-ACJvB!&Sh[ebSh]ebi`wUuFRm4Jw2_[y0JvB!.<Ju(!&SoG}6Shd}6<Ju(!&SoH}6She}6Kur@._g5vHRieJvx!{L2G{Kx6gd'T#?Rh82Wi5cZ#X(g1w)Rm5dW-Y(Ta#!a)!#aYa=wnfE=su2>>bU{0j9udv:<svj8uQv-7RgHdE%#^'sq9sp=>Bb_{TJv`!&g/r|snj6v(us5d,#Y(56H}[978H}]Jw5!&g1rushJvB!+j;v{u5?zDhd}6}bj;v{u5?zDhe}6}ce*#`(^^^a[aea!=!a6a*aoXb1a.!aAbL!b>,b'aL!aV@Wf|2Wlg3[y/JwNZt^@3piPw:5pgJunZou3@rsJva&!Vy_g<v~Rm#JvG'!6Vz0=<r{Ju{%!:pj@WfsiXuJu3Rm:JvZ&!WfA~Bph@c4Z&Dtwax5rubx(#:awRk1@d,#Y&RfjRfid1#,Y(@Wfp2Wlrg5s@ryKu[@!,'=]ig9wlk?Rk>g5u-rqJvy'!@9RkQcH(T#=>Ri~@<wkj(Wj(KuZB*!&<7rw@9RkRcH(T#=>Ri}@<wkj)Wj)dg(Ta2Xa9X#`-!a*CARhg@@=I}d9x;c~#X%so=<sj>2@@=aybb}XjWv0Q~EfEj3vLv;<d,#Y(56H}`978H}_dgaPaFa'a/!#a3Y0a_a;a|!1(a7-[yE3[xt;:pJNvZrrg3uJrvJwNZt=@3pIh=rt3rxPw:5pGOu!5rpJvG'!6Vys=<rz@c4Z&Dt(ax5rtJvZ!&~BpH@wsfNg-vaRlNci*U#=<wei<F}a5@Jq.!a*JQ!%@qZ23d(#Y&RjH5]jCk!u7w&u0udARjFd/prq=tyvpaEa(a:.!a1aZ(@@=I}:9wpd%=<sX55w_h}@@=I{t=ay<aU@@=I}T=ay<2@@=I})?C9:9au@9Cb]}DP~=x-fAZ(2Wl1=ay<aU@@=I}>5@d##Y+jTv|vV~EfFj]uNpn~FRfGdgaK!Z2&!a8a-Tb({E!acTbM*!a(DtY[yYd'%Y#sl[y*hHvh>Re5x2c{Z}.j4uCvcawRiMd+#X+_x&d!},<5RkX;2Hzw@x,gavfB-!{CcF&T#Roe;RodwWbBg5urRgaKvHC*_6Vz+<4opieuew&Rmq@d]&Y)X,T#X0Rh}<BqP=4qS9:ReMg/ujReNJw0!/<Jui%!bd{kawwnemRelAxUa?a3#*.&UX(Ya+a/RhvRnQ<o}9Wmtd-#Y&RgSRmw9;Rmxay=Rmyg-vaRmuxEhSrNu,v-voC!%(aR.a(a7+1Ro1>Ro5CE{A9b]{@;5x#eO{:g;urRi+KrNA!%(Ro3>Ro79;Ri_Ku@>{;&!x%gX|{KunA_+g5QRj/g3u5Rj#g>uERj%wio/xRhS&!,!#^1U}wba{8>>@=be}qC@:D5ba{7Ku+A&!}x?ba}t>>@=be}se(aA^^^Uat!b0#{pa+awUazbGa#aLb9bgaWac'a5TbS=Br!d1#`%scp_Jvl!#rT>Re0JvX&!VyN=H{Fcm#U&:pY=ReaJv2&!]h0=]nUJvG'!6Vy|=<r%JrM_=]h2@Wlud'#)U'Wf'b]{i=]h/Jvh!&~BpWg=v]RnMx+ny#'Nu;pVwjnu=]nwxJnx,T#`&Reqwjnt=]nvieu9vrRjLLuYwP(#+!th@wih5pX~Gr'g5v/Rh4KunA'!-CARnP@wwiN:Rm_9x'cvw>!|l=<saKvAA!0&3@q}>w^e1bp#&Re2Re3BDx7gH#T|f5H|eKuZ>!%(:qNAH{]Jv6!+3B2B9=b^{X<5<B92:E{ZLvhwA(a;a%!igQuyRmad+#Y}m@3Rh5d8#X'X*:AqUAHzmaxwbh<aXRnVcF}RT#Nw&cj#U(BWnug/vsRntdka)(a3+.Zb7aYYan1!bVa@Xa}[y^@b[{G=H{+hFu73Rj&Pv#5ReQcK%T#sig1v{Rj'Ku+D#'!t]~Grm~?rkKuMB!01d5#`'Vy.ta3Dtu~Hroc8#'{^45s85AwZbP&!#Rn!wghxWn#KvEA!)&2RlA2RlBx:h|#(T,=]j09Wobz>x]z/@awRoTd+#Y(az]hFhCrm4d,#Y+jTv|Q~EfMj]uNr|~FRfOdCa!Xa9_X#@<plJvf!%b`{(9;Rgwc;.!#2x7cw#T|UDb]|T5Ju={(!=@E{&Jv)&!Ab`{'awJvf!~*>>@=be{#KuY>!+&4Ezyi[ugv&RjIdea+T)#UXa&T-T&a!Rh9auRmW=]kLg5vuRn+g3u4Rn-Ow6ARn,hHus5xNk?#UX(U~)/g8v0RkD~AwkkF?Ri.OuNBwkkA?Ri/d|a2`a*^UYa.!aBTZaTa'Xa;!(!2!-a#b2[yC>6Vyq3[xr2Wi?g1rusVh%s?DtF~<5rbJs;%!DtBfswKtCj[uvuSsEu3RgVx3o:u+wN'*Zt;@3rd~Grh~?rfg8w)Lq)qE&-a%!>bI|`jWv0vV~EfCjTv|vV~Ef@j]uNpn~FRfBcK#T']gWNu7x,k7q4ai(0!hHv8<RhmkMu9vrsBuev/RhlCJvB!,g<v{wchh~@:Rhji[vrv{wchi~@:RhkdS&a5UY#Ta!RgPwwiI5BwciI~@:Rh`x'iJvj'!5]iJPu8Bwch]~@:Rhach)U#h3rp]gLh@t|Ax,hTq3ah!-(~@:Ro0Ou!5RhXj^v(pyw8unRhVd|)`,^UYas!a?/a2Z'a^Ta{Tb7Ta(a#!a,Wf&9sZ3DtAadamov=Bqt3[xig8vsRm~>waiL2b`{QJv*_Ouv2qgj<v]v2BqfdR'X*X#Y-@3qr~Gqv~?p6hHv-]glPup5Lq+q?_%*b_{qF{n9b^{rOu4ARhpKvCD!+&~Bqp:5Dbb}nwoiKl&unuTuBv]v+ueunaXRf0=Jvh!0nKufu8v1w&w7q%w&uHrz:Rgnj5w,uxDJq/(!hNw'5ReCk0s2u3w/w'5ReFd>Za&!*UaA=<wkgsRnSJv^!%Refifw3vyRgOKu_B'!,<]gkiiu:w&Rh<=C@a^<B57@2F{[<B5@aW:=3away9A5aW=<B=C@a^<B57@2F{Ie-#`(^^^bCara.b8aza6!/bZ,!adTbnTbOb+aFaS!aAT9@Wf~2Wli3Dtl2@d,#Y&RfnRfmJwJZtN~GqyJva&!VyMg<v~Rm%iXuJu3Rm9Jv[_=]ih9wlkDRkCd1#`(@Wg>2Wls3cH#T(@<Rj*=>Ri|b~'#23s9h<~El.d'#Y&Dtxi^rzvdRl#d*#U%(o|B2s`hJwSaxRmDKv4B&!1:Rmdd5#`'Vx}to~Hq{x'f1v3(!BA5ba|bJv_&!Wfug1v]ReIdO+U/Y#&G}-8wze=Rh{g1v]ReHg/uQRf/by#)ibQwERl/cH#T(@<Rj+=>Ri{cNu+vlax-!(#a0qa9<Rii2;;bU{H;x<i=&X#Rk`<4wwi=C9H~8xAI(Y#<azRi@45wXI<B9;5bb~7dL(X#Xa(+!aL6Vy{g5QqOau:5au2@ay547EzbxOcU(UX-T#Ta#:Cbb|A?wjh/b_|SOw6ARgtihr}u7Rhy<d1#T)X1@@=I|~=ay<2@@=aybb}Sj3vLv;<d,#Y(56H}A978H}@dGpvs@uAu`vcw9*!aFa+ai%(b!aXa8.a?a[ozWey=sU2@G}Nch&U#Rf_WexKu+D#'!t:~Gr`~?r^j]uNr|~FRg*j^psurwJt|RmcKv)@&!)7Rkv~Br[@wxfO:Rl3co#U'6Rezj_q#vIuavjRltwzeyh@vr5JqD0!>aY?C9:9au@9Cb]}9cl#U*5;5<H||jbuus1ucv&Rfvg1v~d/pppzqFr^a--a~!aMat1(hFv;Wiz@@=Izoj5uuv-7Rix~Cw`fk2WlVcZ#X,k)u3vWs@u2]ktg;wEx'fBq(_2Wg/jTv|vV~EfoJv]!15x'hzqG!(P~EfU~CRl_j6v(us5x4i-#T(2WmZ?C2F|d>Kq<aj1!*jTqIsBv=Wl`~Cw`fi2WlWj`v0u*~>RlR=c>Z,k#u3vWs@u2]kr<c1Z+jTqIsBv=Wla~Cw`fm2WlXdmb3!a{(arZa`bkTa%TbQTa-a9+c'!aM!/[yL=Bqug.w'RifhFvyDRj.g>vgwyk^9]k^Jv3_@WfbAARkhJw2_[x|JvB_wkoIRoKwkoJRoLd'(Y#<]gm=<9<H|yd'%_X#skDtb3awwqkgNulRkgdB#^',9:p'hJwSaxRmEBwVb8@4=H|qLu+w50&!)@3qs~?pU>Awwn;;Rn=c:Z'ARn<=<qwKvC@!/&~BqqJv6!&]eVb^z^xRge'/a%+^`#Sge}6<4Rn3=]n0Pw2>Rn8Jw0!&>Rn:>Rn6cY#a7+!a&=<wkaNw~h3z_c5Z{=wjh#=]nLKv^D!&)Vyz=bW|swYb<WetcG#T(2wxa@qVx@gD#Y&b^|V5JwG&!5bb|pg/w&RgD@x=kHs=uAvn!a%%/'+RmSRh694Ro`g-vaRmRhHv-]mlxCcS#`&ba~.5cD#Ta)P~=d,#Y(56H{>978H{Dd_#{2^Y%_+qbbb{6g3sERhsbU{?dfa.,`a(Xa<!aiX#(55RiG54RiHcI#T'WiU3RiVNvdwtfcRlKNvdd,#Y&RlHRlExQgf.1*^T'X#Sgf}6Wn4=]hfPrk>Rn7Jw0!&>Rn5>Rn9Lunw?&a2!,5<oq@@wqfdRlJj5Q~=d,#Y(~ARfcOuN]fdDKw;ay(}i!547E}j?cI#T(@5bV}iCbV}hdv(^^Tb?a40,b##Tbo!a*bR!a<b|a/!aKai!aU[yK=]o^g:v>ReGJwPZtK<7Rh+h<~El,Pv#5ReR@awwxjCg,ulRjDJv6&!]j!z?aQeeg>w=Sh<eeJw;!&axEzOg,Qosc!#*:wkeJ]eJ>x'h-u(!%Ro.w~h.zPdNZ(X,Ya![x{;9ReY;wkgxRiF:x?ap#Y&RmUg<s2Rkod]+UY0TZ'!a&A9sw<=bczLNvuw{gqzNhJwSaxRmCKuLay!#&s_Rf-55b^{uJvZa!!c%#(55Ri654wmiu5RiuawLu,vp!+}^%b_}Y9;wkgxba}o>A9:=b^}zKuh=a''!3awRk3c*'!#aHRk6c+Z&Rk5Rk4Jv)&!awRjSawd9*`#0?C2@EzMj8u<uJ5RmbjQrquJu3x,k>uq@_+=ayb^|W~ARkEOuN]k@7dhzV^X/X&a-#zRzSb`zXcJzTT#2WkVKvDBzW!%FzY9;5bbzWjQrquJu3Jw3%!b`zU=ayb^zQd:#X(T-a!6Vyywxh}=b]{Jg=u1RiAdGp~qHtzv!w(wA+a+a;<!aJaYai'anasb(=azRmV:Cbb{MLq2vb!%')RjuRjrRjtRjqx3jnqCw3!%')Rk(Rk+Rk&Rk)Lq2vb!%')Rj{RjxRjzRjwLq2vb!%')RjsRjpRjfRjex3jcqCw3!%')Rk'Rk*RjkRjl9<CbbzfOu4ARhxLq2vb!%')RjyRjvRjhRjgx=joq*uKvb!%')+-Rk.Rk%Rj~Rk-Rk#Rj}x=jdq*uKvb!%')+-Rk,Rk!Rj|RjmRjjRjidAq&qKs@uAv8Aa.'*-a@a&0!aM@a5[y73Dsy3Ds|3Dt):wxgI2sHJwJZt.~Gqxwsf0ikrzt}Rl0Jvy_[xj~HqzKv_A|D!&WfP8axRoVcf,U#k(v]v+ueunaXRf1Ju}'!g8u#Ri=jQw!sCunLprq>!,')~<5qeGzq9F{W=c##%s5au:5aU3CBE|;d4#X(D!a&6Vygx(b;#(=]ed?C2F{N<capoq2r[a&!aPa9,'Pw;5s:@@=I|,55w_h|@@=IzcP~=x'fCqB_2Wl2>aU@@=I|1OuNBc1Z+jTqIsBv=Wlc~Cw`fl2WlZ~AcTa%!Z+jTqIsBv=Wlb~Cw`fh2WlYk+uNqJsBv=WlSg,u3dca3#UXaMYa)TaB-=cM|7T#<bI}l5@B932:aV2G{BOuNBJq:|M!5Ezt=<B=C@a^<B57@2F{v>cB{/T#=ay<bI{3Jv6!a.6BKq0ah&+!5E}HP~Ef{978BaU@@=Iza<7d#.Y#978BaU@@=IzH~AJq0!(@@=IzG978BaU@@=IzFe,aU*Y&^^^bvJb,b:bFad!a,c2Ta>aL.bo6!a#CbTa'T#Re{2Wlh2@G{yg6t~Ro_NvdRfticuRQRllJv3&!x&c|zs@Jw3!%RflwpfkRlpKuL;%(!Re<@G|C2GzdhIvuBwgjAg-u0RjAKQB%!(GzZ@G|5NuuRl7d='T+Y#Vy[g<v~Rm!==G|>JvA!)@wma=]m1ifuaw&RmnLs@vT'!|/+[y,g:v>ReTJw1!#qX=x!eC{bLu+wT&)ZtZauq_~Graci&U#F|89:r_Lupvq!.)&2RlG8RfaC=x!eF{_h?rpWlmd&'!#X|&]k::xJey#`'T|+<E|&2@H|%dE#(^,g;u.RiEg6vjRiC9xCkA{O|zY#g=ucRmXKs0@!&*@G|m@awRknJuh!,3d(}gY}eJvj!%Rm):Jw3!%Rm+Rm-Ls0w(&!a(a#@b[|6cZ#X'7RkxWgAOu4ARn'dH'U#Y*Vz-Wm'CARm}d]*#a%^a*T'aK!a<9bV{PC=p*Jw4!&SgxcbB5r]idw(wBRmF7xFkt#&`(Rm/Rm8E|!JuY_9:Rl5=wrgr2:bbxd@xXfB(a*#T+!.X0X1Ta/a'T&RlDRfL>RlyARl9b[z[>RfZ:RlL:RfRwlg/ARl;9;RlxKv,A/!%7s69<74=BA5ba{-8Bde#`a<XaKYa1,a'P~=wxfB2bZ}}?C972@@=I}r8@55B9;5bb}G978B2@@=aybb}3j3vLv;<Jw3&!>Rfk=ayb^}4~Ad1#`*@@=aybb{w2@>==<bbz]dx+UY#^UaF!a9!bB'Ya1.!ajXa#%olRhD[y=3Dt#Ov5BrHKuMB%!(Rf^Wep~HrJwkiQjKr|~FRg)Ku+D#'!t5~GrF~?rDdV)UY,Z/_7RkuG{<~BrBg,rlsO:235B@bX}|d?a1!#`(6Vyn5@d##Y+jTv|vV~EfIj]uNpn~FRfH7Lq2vb1!a9-978BaU@@=Iz9978BbU}#~AJq0!(@@=Iz8978BaU@@=Iz7~AJQ|}!978BbU}!JvkaK!AdUa21-U#`a+(g/vsRn~Ou!5RPj:rmu9WhOjXuvvNr}:RhAj^v(pyw8unRn[kPr}p|u7vwv]RiSBd;pppzq@qHQa?(b.!a.a`@.|xa(hFv;Wiyj5uuv-7Riw~Cw`fg2WlU978BbU|wOuNBJqG!(P~EfD~CRlQcZ#X,k)u3vWs@u2]ksg;wEx'f@q1_2Wg.j]uNpn~FRfqJv]!15x'h{qG!(@@=IzK~CRl^j6v(us5x4i,#T(2WmY?C2F{1>Kq<aj1!*jTqIsBv=Wld~Cw`fj2Wl[j`v0u*~>RlT=c>Z,k#u3vWs@u2]kq<c1Z+jTqIsBv=Wle~Cw`fn2Wl]dn1#c(a(b^a2!b/bAT(bj!aDa7bu,a_a{c0!2T0g:v>ReD2@G{42@G{5~DpM~<5rc=Bx6i>{RT#RnI@zCx]y]z:2Jv[!zr5Awyk]9]k]dD(Y+X#6Vz.g=wKtgwhaCwgmTWj2Lu,w%_+/[y-B;b^xeg3u3Rj-2@bX{*KrJ<!+'@Wg(g?QRlC@Jv`!%b[zIwsfII}8JQ_@w|kW|=Jv(%!AqcOuNBJvEzh!bYzjLs@wP#(0!oy@>RkdJwMZtc3Dtd@BcG#T'9bWxg2@2Fznd*#Y+;2x'c}w<zizixNgwa#Z'U+!/!a'!a+w~g~z6wcn{Rn}wcnzRn|5Rh%=]nJg5vuRmvNvdRlvcprJu}w*az*a#!%.a.'Bot9qT]kj@Wg'ay2Gzv@Jv`!%b[zEwsfHI}1;ck#Ux`<Cbbx_Lu+w!a&0*!wko*wwo,So,}6Juqxf!E}PigQuyRm`d3(`#8>Rn%:A5B;bZ~%KvhCa!a2!x>k7#Uxb@b{#xaRk7Jw0!)>wwhlShl}6>wwhmShm}6CJvB!.x'hhvj{!!5Bwkhhbaz}x'hivjz~!5Bwkhibaz|xEhTrNu,v-vpD!a%&/)a3a.,%Ro2t[CE{)@3re9b]{%wjo09:rgc:Z&Ro6=<riifuaw&RmoKrNA!%(Ro4>Ro89;Ri`dSaL'UYzxZb)7Rka3xRhT&!,!#^1U}vbaz{>>@=be}yC@:D5bazzKu+A&!}{?ba}y>>@=be}wxBh[t`u~vJvr!%a!a()a,a0a4RoC=]o;Ju(!%RoGRhdwjh`=]oAg>w#Ro?g5vuRo=NvdRl|Ku]C.!&;RoEJvB!%RoORoMBx'h[v+_?w~h`}~5?w~hd~!xKh]oiptu-utv.vp!#%&a30a@a'a+(a/aOp(o~p!RoDJu(!%RoHRhewjha=]oBNvdRl}g>w#Ro@g5vuRo>c[#X']o<CauRoRAd-#Y':RkpauRoQKu]C.!&;RoFJvB!%RoNRoPBx'h]v+_?w~ha}t5?w~he}ue!/UbhYacXaW^Tc&a;b:a-c/#b&aja1(!cL+!bKbt!bmcRc9aIc?8[yW3Dtt94Rg`Jv}!&SiRMzBhEebShEMNuPRe>x7gL#TzuwjirRipc<Z&>on;>z=h-MSh.Mwqczx'a7vj&!>Re4@=ResJt__NuPRi*NuPRi)j]uNr|~FRfzKrJ>_+@Wfy@Wf]2WocKrJ<!+'@Wg%g/QRl@@Jv`!&awRl<wsfFIzgLu(w*!.*&ShBMwvhIRhI9;RhNx1hK'!#Sn]Mx1hK~0!#:2<H~7cNu+w7D*'1ZtW>Rn1~?rOc:Z&Rn2=<rQ<7wjh&=BSnLMc]#X(6Vz)w[b=a!U#9wzgMc3#&(RgMRitRis<x,gKt`ax!&+SioM=BSilMc3#&(RgKRinRimKurB,!&SiQMzBhDebShDM6BJQ!(P~Efx978B2@@=I}WLrJw!!,a*&@G}O@9wkibRid@@x'fKwC!&SlDMSfLMjUv~Q~EfKKv3@a+!(hFv-]mpx/hYZ(C5RiWz<o/MwkhY?So/M@x,gbvfB*&!SgEM:SoeeehFu3:Rgbda(,^TZa)X/7Sg[eb:2RgI~BrMC@wgkc:wwkcRerx3h(uUvK!&*,SnOM4Sh*MArRg;wHRh(x=h;rJvPwI!a4',a'0@Wg&=BSh/Mg>w=Rh=g3w*wwgGRgGcW(X#;Sg}M2Gzk@Jv`!&awRl=wsfGIz`dKZ*T'Y-:RhR7RhQg5u-p`j6v(us5d,#Y+~Awkia?RicOuNBwkibba}Ld6p~tyu_vbAa'a+!a/'a3aEa8a!>Sh,ebJv{!&Sh@ebSaReb9;SgwebNuPRi(NvdRl)NuPRi'hHu^<Rm^Jvv_@Wl(g;u1Si/ebKu'B&!*Sh?eb@Wl'z@aPeb95Si.ebcpputyvjB)!,&a+0a%ShAMWeK@G}C@WfJ9;RhMwvhH9w{ia}ix,hJvRA1(!zAn[MRhHx1hJ~*!#hFv(BSn[MBJQ!(@@=I~'978B2@@=I}2db.Ua<'X}+T#a0XaG2G}E;wkg|wuh!Rh!x,hZu,@)!&So0MVy)C5RiXACJvB!&5RiY5RiZg8w)cG}*T#2@bU}=KsA>(!a.3wkhZba~(x,h^u(A!&(SoCMRhb5Bz=h[eb?w~hb~6x,h_u(A!&(SoDMRhc5Bz=h]eb?w~hc~6e)aA1T#T,^^^c-bMb&blcPaP(a/!0!bA=b5c@a(!bfbrc#2afwmhARnjwchORnp2Wlf3DtsNvdRl-2@wpa<]m0bx(#:awRk2@Jw3!%RfhwpfgRlnKQB%!(G{V@G|'NuuRl6d='T+Y#VyUg<v~Rl~==G|<Jv+'!aYShC}6@B<5?ba~8@Jw3'!g2QRljhLrpWlOd+#Y'g.w'rIg>w*wgj@g-u0Rj@Lu+wT&)ZtUauq]~GrGci&U#F|39:rELrNvj!.%*RhCwunfw~nf~:9;Ri]>wtnhg;wHRnhx3hDs@v~!/+'@Wfr@9RkSNu&Rlo=@<5GzoKs0@_+@Wl+@awRkmJuh!-3d(}pY#qWJvj!%Rm(:Jw3!%Rm,Rm*de&!1U-U#`)Re;@G|.@9Ri82@wjfvRlq=@<5GzpLvOvr!).&2RlF8Rf`C=x!eE{.Jw3_g2QRlkhLrpWlPde(!#U{s,UXa*Ta'[y'g:v>ReS;x0PZ&RnlRnn~HrKJw1}f!=x!eB|2w]aP(#Xa&a*Ta.Ua2a7=]iOd'#Y&Ro&WnWg;u.RiDg6vjRiBNvdRlzhNvj]nYJuW_2Wm3x)kFze{9d])!a.!,Y01!#&aC!a3RndC=ox~BrC@2b^{pg,rlse7x'ksuq!%Rm.E{xidw(wBRmGx9o+)X#wwo-So-}69:Rl4@xSf@a#XZ'X)X,Ta(/ARl8b[xc>RfY:RlI:RfQwlg.ARl:9;Rlwdn'#^XafaQa1X1TaHTa)@b[{zcZ#X'7RkwWg@Ou4ARn&x)kG#{,g7u/RkGdH'U#Y*Vz'Wm&CARm|bx#(A]gUbUzJj9Q~=d,#Y(56H}l978H{U7d,0#U*2>ABb_xZ978BbU{e~AJQ{g!978BbU{hxMh?ad{oUYZ.x1h?{l!#:2<H{mx3n[t{vl!,&a%3Ro(z=iS}6ARnr=Bwsn^wvn`Rnbd`*T}B0!#^X'BG{c9b]{a>>@=be}F?JvS!&BG{d7BG}(Bde#`a1X,Ya@!a'P~=wxf@2bZ}I56B2@@=aybb}08@55B9;5bb}<j3vLv;<Jw3&!>Rfg=ayb^}&OuNBKuLA!)a!P~=x#fD{f2@>==<bbzl?C972@@=Ix^d6rSu,v7w*C(0a)a6#B+a%!sQ[y?3Dt%3[xn~<5rLOu!5p@Ku+D#'!t7~GrP~?rNKvlaya7'!h+v-5qMg=t|cd,U#5AAaa5Abb{S@52B5@a[@52B5Gx[iXueu;d<#`a(!/549C;ag>23ExY5@Dah89b^~689Jv)!~2b[~1Lv'w(%*!a#bX|aPrmawRe]keu7uhv-q6rxu,q`xTo]/a5aU!bNaDXbi!b-!ao!b<bwA!#5@B932:aV2G|:d-)Y#hJrL>RhG<7@C5<H|_=Cau:5aj5@B932:bJ|ng>vIbs)#?C2F|9jPv0w.vISh-MKvUaz(.!9ABbb|[5;5<H|Eg>unwfh;9:4E|YjQsBt|vjx'hYq3!(?C2F|J:2<BaY?C2F|GOu!5x,g|p{ah!-(?C2F|c9:4E|OjXuvvNr}:Rh&i[w*t|cd+U#jJvsu)vsSn~Mkfrmu9p}u7vwv]So!McW#Xa!ax5@A5aY:5;5<H|>kJv~vYrquJu3x4ib#T)2@SmZM?C2F|Bj:rmu9@xPhI(a*a#U#`a3-5Abb|L~@:RhK9:4E|0@52B5G|#C::aY?C2F|-:2<BaY?C2F|.5Jvk!a)javYrquJu3x4ia#T)2@SmYM?C2F|HAxPhH(!a#U#`a*-5Abb|4~@:RhJ9:4E|R@52B5G|F:2<BaY?C2F|Sc^#Xa2j=Qq5CJvB!-g<v{z;hhM?C2F|Zi[vrv{z;hiM?C2F|XKsA>!a)-g<v{z;h[eb?C2F|]i[vrv{z;h]eb?C2F|^iZu.vix,hZq3ah!.(?C2F|QOu!5ShXM:2<BaY?C2F|P", 13494, 2713, 49, 25, 61);
 
-// node_modules/entities/dist/internal/bin-trie-flags.js
+// ../../../node_modules/entities/dist/internal/bin-trie-flags.js
 var BinTrieFlags;
 (function(BinTrieFlags2) {
   BinTrieFlags2[BinTrieFlags2["VALUE_LENGTH"] = 49152] = "VALUE_LENGTH";
@@ -33294,7 +33320,7 @@ var BinTrieFlags;
   BinTrieFlags2[BinTrieFlags2["VALUE_MASK"] = 8191] = "VALUE_MASK";
 })(BinTrieFlags || (BinTrieFlags = {}));
 
-// node_modules/entities/dist/decode.js
+// ../../../node_modules/entities/dist/decode.js
 var CharCodes;
 (function(CharCodes2) {
   CharCodes2[CharCodes2["AMP"] = 38] = "AMP";
@@ -33568,7 +33594,7 @@ function decodeHTMLStrict(htmlString) {
   return decodeWithTrie(htmlString, true, false);
 }
 
-// node_modules/entities/dist/index.js
+// ../../../node_modules/entities/dist/index.js
 var EntityLevel;
 (function(EntityLevel2) {
   EntityLevel2[EntityLevel2["XML"] = 0] = "XML";
@@ -33583,7 +33609,7 @@ var EncodingMode;
   EncodingMode2[EncodingMode2["Text"] = 4] = "Text";
 })(EncodingMode || (EncodingMode = {}));
 
-// node_modules/linkify-it/build/index.mjs
+// ../../../node_modules/linkify-it/build/index.mjs
 var REBuilder = class {
   src_Any = Any.source;
   src_Cc = Cc.source;
@@ -34105,7 +34131,7 @@ var LinkifyIt = class {
   }
 };
 
-// node_modules/markdown-it/dist/markdown-it.mjs
+// ../../../node_modules/markdown-it/dist/markdown-it.mjs
 var import_punycode = __toESM(require_punycode(), 1);
 var __defProp2 = Object.defineProperty;
 var __exportAll = (all2, no_symbols) => {
@@ -35514,12 +35540,12 @@ function table(state, startLine, endLine, silent) {
     pos++;
   }
   let lineText = getLine(state, startLine + 1);
-  let columns = lineText.split("|");
+  let columns3 = lineText.split("|");
   const aligns = [];
-  for (let i = 0; i < columns.length; i++) {
-    const t = columns[i].trim();
+  for (let i = 0; i < columns3.length; i++) {
+    const t = columns3[i].trim();
     if (!t) {
-      if (i === 0 || i === columns.length - 1) continue;
+      if (i === 0 || i === columns3.length - 1) continue;
       else return false;
     }
     if (!/^:?-+:?$/.test(t)) return false;
@@ -35530,10 +35556,10 @@ function table(state, startLine, endLine, silent) {
   lineText = getLine(state, startLine).trim();
   if (lineText.indexOf("|") === -1) return false;
   if (state.sCount[startLine] - state.blkIndent >= 4) return false;
-  columns = escapedSplit(lineText);
-  if (columns.length && columns[0] === "") columns.shift();
-  if (columns.length && columns[columns.length - 1] === "") columns.pop();
-  const columnCount = columns.length;
+  columns3 = escapedSplit(lineText);
+  if (columns3.length && columns3[0] === "") columns3.shift();
+  if (columns3.length && columns3[columns3.length - 1] === "") columns3.pop();
+  const columnCount = columns3.length;
   if (columnCount === 0 || columnCount !== aligns.length) return false;
   if (silent) return true;
   const oldParentType = state.parentType;
@@ -35546,11 +35572,11 @@ function table(state, startLine, endLine, silent) {
   token_tho.map = [startLine, startLine + 1];
   const token_htro = state.push("tr_open", "tr", 1);
   token_htro.map = [startLine, startLine + 1];
-  for (let i = 0; i < columns.length; i++) {
+  for (let i = 0; i < columns3.length; i++) {
     const token_ho = state.push("th_open", "th", 1);
     if (aligns[i]) token_ho.attrs = [["style", `text-align:${aligns[i]}`]];
     const token_il = state.push("inline", "", 0);
-    token_il.content = columns[i].trim();
+    token_il.content = columns3[i].trim();
     token_il.children = [];
     state.push("th_close", "th", -1);
   }
@@ -35569,10 +35595,10 @@ function table(state, startLine, endLine, silent) {
     lineText = getLine(state, nextLine2).trim();
     if (!lineText) break;
     if (state.sCount[nextLine2] - state.blkIndent >= 4) break;
-    columns = escapedSplit(lineText);
-    if (columns.length && columns[0] === "") columns.shift();
-    if (columns.length && columns[columns.length - 1] === "") columns.pop();
-    autocompletedCells += columnCount - columns.length;
+    columns3 = escapedSplit(lineText);
+    if (columns3.length && columns3[0] === "") columns3.shift();
+    if (columns3.length && columns3[columns3.length - 1] === "") columns3.pop();
+    autocompletedCells += columnCount - columns3.length;
     if (autocompletedCells > MAX_AUTOCOMPLETED_CELLS) break;
     if (nextLine2 === startLine + 2) {
       const token_tbo = state.push("tbody_open", "tbody", 1);
@@ -35584,7 +35610,7 @@ function table(state, startLine, endLine, silent) {
       const token_tdo = state.push("td_open", "td", 1);
       if (aligns[i]) token_tdo.attrs = [["style", `text-align:${aligns[i]}`]];
       const token_il = state.push("inline", "", 0);
-      token_il.content = columns[i] ? columns[i].trim() : "";
+      token_il.content = columns3[i] ? columns3[i].trim() : "";
       token_il.children = [];
       state.push("td_close", "td", -1);
     }
@@ -36045,12 +36071,12 @@ function reference(state, startLine, _endLine, silent) {
     max = lineEnd(state, nextLine2++);
     titleRes = state.md.helpers.parseLinkTitle(src, pos, max, titleRes);
   }
-  let title3;
+  let title2;
   if (titleStart !== destEndPos && titleRes.ok) {
-    title3 = titleRes.str;
+    title2 = titleRes.str;
     pos = titleRes.pos;
   } else {
-    title3 = "";
+    title2 = "";
     pos = destEndPos;
     max = destEndMax;
     nextLine2 = destEndLineNo;
@@ -36060,8 +36086,8 @@ function reference(state, startLine, _endLine, silent) {
     pos++;
   }
   if (pos < max && src.charCodeAt(pos) !== 10) {
-    if (title3) {
-      title3 = "";
+    if (title2) {
+      title2 = "";
       pos = destEndPos;
       max = destEndMax;
       nextLine2 = destEndLineNo;
@@ -36077,7 +36103,7 @@ function reference(state, startLine, _endLine, silent) {
   if (silent) return true;
   if (typeof state.env.references === "undefined") state.env.references = {};
   if (typeof state.env.references[label] === "undefined") state.env.references[label] = {
-    title: title3,
+    title: title2,
     href
   };
   const token = state.push("reference_definition", "", 0);
@@ -36890,7 +36916,7 @@ var emphasis_default = {
 function link(state, silent) {
   let code2, label, res, ref;
   let href = "";
-  let title3 = "";
+  let title2 = "";
   let start = state.pos;
   let parseReference = true;
   if (state.src.charCodeAt(state.pos) !== 91) return false;
@@ -36921,7 +36947,7 @@ function link(state, silent) {
       }
       res = state.md.helpers.parseLinkTitle(state.src, pos, state.posMax);
       if (pos < max && start !== pos && res.ok) {
-        title3 = res.str;
+        title2 = res.str;
         pos = res.pos;
         for (; pos < max; pos++) {
           code2 = state.src.charCodeAt(pos);
@@ -36948,7 +36974,7 @@ function link(state, silent) {
       return false;
     }
     href = ref.href;
-    title3 = ref.title;
+    title2 = ref.title;
   }
   if (!silent) {
     state.pos = labelStart;
@@ -36956,7 +36982,7 @@ function link(state, silent) {
     const token_o = state.push("link_open", "a", 1);
     const attrs = [["href", href]];
     token_o.attrs = attrs;
-    if (title3) attrs.push(["title", title3]);
+    if (title2) attrs.push(["title", title2]);
     if (label) {
       const meta2 = /* @__PURE__ */ Object.create(null);
       meta2.label = label;
@@ -36972,7 +36998,7 @@ function link(state, silent) {
   return true;
 }
 function image(state, silent) {
-  let code2, content, label, pos, ref, res, title3, start;
+  let code2, content, label, pos, ref, res, title2, start;
   let href = "";
   const oldPos = state.pos;
   const max = state.posMax;
@@ -37003,13 +37029,13 @@ function image(state, silent) {
     }
     res = state.md.helpers.parseLinkTitle(state.src, pos, state.posMax);
     if (pos < max && start !== pos && res.ok) {
-      title3 = res.str;
+      title2 = res.str;
       pos = res.pos;
       for (; pos < max; pos++) {
         code2 = state.src.charCodeAt(pos);
         if (!isSpace(code2) && code2 !== 10) break;
       }
-    } else title3 = "";
+    } else title2 = "";
     if (pos >= max || state.src.charCodeAt(pos) !== 41) {
       state.pos = oldPos;
       return false;
@@ -37031,7 +37057,7 @@ function image(state, silent) {
       return false;
     }
     href = ref.href;
-    title3 = ref.title;
+    title2 = ref.title;
   }
   if (!silent) {
     content = state.src.slice(labelStart, labelEnd);
@@ -37042,7 +37068,7 @@ function image(state, silent) {
     token.attrs = attrs;
     token.children = tokens;
     token.content = content;
-    if (title3) attrs.push(["title", title3]);
+    if (title2) attrs.push(["title", title2]);
     if (label) {
       const meta2 = /* @__PURE__ */ Object.create(null);
       meta2.label = label;
@@ -39108,7 +39134,7 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
   const phase = live.phases.find((row2) => `phase:${row2.phase}` === asked2);
   const label = explorer ? explorer.explorer : phase ? phase.phase : null;
   const review = reviewOf(store, live.planId);
-  const title3 = live.running ? "Testers now" : "Testers";
+  const title2 = live.running ? "Testers now" : "Testers";
   const others = review.explorations.filter((item) => item.explorationId !== explorationId).reverse();
   const permissions = explorationPermissions(store, explorationId);
   const open = permissions.filter((item) => !item.decision);
@@ -39124,7 +39150,7 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
   const detail = explorer ? explorerDetail(store, live, explorer, html2``) : phase ? phaseDetail(live, phase, html2``) : summaryDetail(store, live, html2``, runOptions(live, run2, others));
   return {
     viewer: true,
-    title: label ? `${explorationId} \xB7 ${label}` : `${title3} \xB7 ${explorationId}`,
+    title: label ? `${explorationId} \xB7 ${label}` : `${title2} \xB7 ${explorationId}`,
     section: "home",
     subjects: [`exploration:${explorationId}`, `plan:${live.planId}`],
     crumbs: [
@@ -39143,7 +39169,7 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
         [review.target, null]
       ]
     })}
-					<h1>${title3}</h1>
+					<h1>${title2}</h1>
 					<p>
 						Session ${explorationId} on build ${live.build} · ${live.instanceId} ·
 						${live.level ?? "no level"} ·
@@ -39312,34 +39338,48 @@ function logRow(row2) {
   return tableRow({
     attrs: { "data-row": true, "data-key": `op:${row2.rowid}`, "data-label": String(row2.rowid) },
     cells: [
-      { content: time(row2.at), attrs: { class: "is-muted" } },
-      { content: row2.command, attrs: { class: "is-mono" } },
+      { content: row2.command, attrs: { class: "e84-nowrap" } },
       html2`${statusMark({ state: row2.status === "rejected" ? "rejected_operation" : row2.status, label: words2(row2.status) })}${row2.status === "rejected" ? html2`<p class="e84-note">${reasons(row2.response).join(" ")}</p>` : ""}`,
-      html2`${row2.actor}${via}`,
+      { content: time(row2.at), attrs: { class: "e84-nowrap" } },
+      { content: html2`${row2.actor}${via}`, attrs: { class: "e84-nowrap" } },
       subjects.length ? join17(subjects.map(subjectLink), " ") : html2`<span class="e84-muted">no subject</span>`,
-      { content: row2.id, attrs: { class: "is-mono is-muted" } }
+      { content: row2.id, attrs: { class: "e84-nowrap" } }
     ]
   });
+}
+var columns = [
+  ["Command", "command"],
+  ["Status", "status"],
+  ["Time", "time"],
+  ["Actor", "actor"],
+  ["Subjects", null],
+  ["Operation", null]
+];
+function header(state) {
+  return columns.map(
+    ([label, sort]) => sort === state.sort ? {
+      label: html2`<span class="e84-run-sorted">${label}</span>`,
+      attrs: { "aria-sort": state.direction === "asc" ? "ascending" : "descending" }
+    } : label
+  );
 }
 function logPage(store, params) {
   const spec2 = logSpec(store);
   const { page: page2, state } = listPage(listState(params, spec2), (query) => pagedOperations(store, query));
   return {
     title: "Log",
+    frame: "Log",
     section: "log",
     subjects: ["*"],
     address: listHref(spec2, state),
     ...pageTrail(spec2, state, page2.total, "Log"),
-    body: html2`${heading({ title: "Log", sub: "Every write to the workspace." })} ${filterBar(spec2, state)}
-		${listRegion(
+    body: html2`<p class="e84-lede">Every write to the workspace.</p>
+			${filterBar(spec2, state)}
+			${listRegion(
       spec2,
       state,
       page2.total,
-      dataTable({
-        columns: ["Time", "Command", "Status", "Actor", "Subjects", "Operation"],
-        rows: page2.rows.map(logRow),
-        scroll: true
-      })
+      dataTable({ columns: header(state), rows: page2.rows.map(logRow), scroll: true })
     )}`
   };
 }
@@ -39455,9 +39495,9 @@ function otherEntryFields(workspace2, submitted) {
 	</div>`;
 }
 function setupForm(context2, workspace2, invalidAddress, titled = false) {
-  const title3 = titled ? html2`<h2 class="e84-card__title">New target</h2>
+  const title2 = titled ? html2`<h2 class="e84-card__title">New target</h2>
 				<p class="e84-field__help">Give the address of the application to test.</p>` : "";
-  const body = html2`${title3}${entryField(
+  const body = html2`${title2}${entryField(
     "setup-url",
     "url",
     "Address of the application",
@@ -39614,7 +39654,7 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
   const name2 = requestName(item);
   const rules = permissionRules(store, askerId);
   const choices2 = item.decision ? [] : choicesOf(item);
-  const title3 = askHeading(item);
+  const title2 = askHeading(item);
   return {
     title: `${name2} \xB7 Permission request`,
     section: "home",
@@ -39655,8 +39695,8 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
       tags: html2`${item.decision ? statusMark({ state: item.decision.kind === "closed" ? "stopped" : "completed", label: item.decision.kind === "closed" ? "Closed" : "Answered" }) : askBadge()}
 						<span class="e84-row__id">${name2}</span>
 						<span class="e84-row__id">${item.decision ? ago(item.at) : waitsFor(item)}</span>`,
-      title: title3,
-      titleText: title3
+      title: title2,
+      titleText: title2
     })}
 				${item.decision ? html2`<p class="e84-notice" role="status" data-key="state">
 								${stateOf(item)}
@@ -39945,13 +39985,13 @@ function editPage(store, context2, planId, revision2, state = null) {
   const detail = planDetail(store, planId, revision2);
   const subject = `${planId}@${revision2}`;
   const path = `/plans/${subject}/edit`;
-  const title3 = `Edit ${subject}`;
+  const title2 = `Edit ${subject}`;
   if (detail.revision !== detail.latestRevision)
     return {
-      title: title3,
+      title: title2,
       section: "home",
       subjects: [`plan:${planId}`],
-      body: html2`${heading({ title: title3, sub: detail.plan.objective })}
+      body: html2`${heading({ title: title2, sub: detail.plan.objective })}
 			${notice({
         kind: "info",
         content: html2`Only the latest revision can change.
@@ -39996,7 +40036,7 @@ function editPage(store, context2, planId, revision2, state = null) {
 			</div>
 			${actorLine(context2, shown2, path, mode)}`;
   const body = html2`${heading({
-    title: title3,
+    title: title2,
     sub: detail.plan.objective,
     meta: html2`
 				<a href="/plans/${subject}">${subject}</a>
@@ -40049,7 +40089,7 @@ function editPage(store, context2, planId, revision2, state = null) {
 			</details>
 		</div>`;
   return {
-    title: title3,
+    title: title2,
     section: "home",
     subjects: [`plan:${planId}`],
     body,
@@ -40066,7 +40106,7 @@ function editPage(store, context2, planId, revision2, state = null) {
 }
 
 // plugin/src/ui/components/banner.ts
-function blockingBanner({ count: count2, title: title3, text: text2, action: action2, href, form = "bar" }) {
+function blockingBanner({ count: count2, title: title2, text: text2, action: action2, href, form = "bar" }) {
   const answer2 = html2`<div class="e84-banner__actions">
 		<a class="e84-btn e84-btn--inverse" href="${href}">${action2}</a>
 	</div>`;
@@ -40075,7 +40115,7 @@ function blockingBanner({ count: count2, title: title3, text: text2, action: act
 			<div class="e84-banner__box">
 				<span class="e84-banner__tag" aria-hidden="true">Attention</span>
 				<b class="e84-banner__figure">${String(count2).padStart(2, "0")}</b>
-				<b class="e84-banner__title">${title3}</b>
+				<b class="e84-banner__title">${title2}</b>
 				<span class="e84-banner__text">${text2}</span>
 				${answer2}
 			</div>
@@ -40083,7 +40123,7 @@ function blockingBanner({ count: count2, title: title3, text: text2, action: act
   return html2`<div class="e84-banner e84-banner--bar">
 		<div class="e84-banner__box">
 			<div class="e84-banner__line">
-				<b class="e84-banner__n">${count2}</b> <b class="e84-banner__title">${title3}.</b>
+				<b class="e84-banner__n">${count2}</b> <b class="e84-banner__title">${title2}.</b>
 				<span class="e84-banner__text">${text2}</span>
 			</div>
 			${answer2}
@@ -40503,12 +40543,12 @@ function blockingTitle(items) {
   return `${one3 ? "item blocks" : "items block"} testing`;
 }
 function planBanner(gaps, review) {
-  const waiting = review.items.filter((item) => item.needs);
-  const blocking = waiting.filter((item) => item.blocking);
+  const waiting2 = review.items.filter((item) => item.needs);
+  const blocking = waiting2.filter((item) => item.blocking);
   const first = blocking[0];
   if (first) {
     const holds = gaps.find((gap) => gap.id === first.id)?.testIds ?? [];
-    const more = waiting.length - 1;
+    const more = waiting2.length - 1;
     return html2`<div data-region="next">
 			${blockingBanner({
       count: blocking.length,
@@ -40524,10 +40564,10 @@ function planBanner(gaps, review) {
 function nextLine(planId, gaps, review, found) {
   const banner = planBanner(gaps, review);
   if (banner) return banner;
-  const waiting = review.items.filter((item) => item.needs);
+  const waiting2 = review.items.filter((item) => item.needs);
   const why = found.status.why[0];
-  const action2 = waiting.length ? formButton({
-    label: `Decide ${plural(waiting.length, "item")} in Needs you`,
+  const action2 = waiting2.length ? formButton({
+    label: `Decide ${plural(waiting2.length, "item")} in Needs you`,
     href: `/plans/${planId}?view=needs&focus=list`,
     emphasis: "primary",
     inline: true
@@ -40536,11 +40576,11 @@ function nextLine(planId, gaps, review, found) {
 		${loopState(found.status)} ${why ? html2`<span>${why}</span>` : ""} ${action2}
 	</div>`;
 }
-function recordSection(id2, title3, count2, body, open, region = "", link2 = "") {
+function recordSection(id2, title2, count2, body, open, region = "", link2 = "") {
   if (count2 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
-  return fold({ key: `section:${id2}`, title: title3, headingId: `${id2}-h`, bodyId: id2, link: link2, count: count2, open, region, body });
+  return fold({ key: `section:${id2}`, title: title2, headingId: `${id2}-h`, bodyId: id2, link: link2, count: count2, open, region, body });
 }
-function section(id2, title3, count2, body, region = "", link2 = "") {
+function section(id2, title2, count2, body, region = "", link2 = "") {
   if (count2 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
   return html2`<section
 		class="e84-sec"
@@ -40548,7 +40588,7 @@ function section(id2, title3, count2, body, region = "", link2 = "") {
 		aria-labelledby="${id2}-h"
 		${region ? html2`data-region="${region}"` : ""}
 	>
-		<h2 class="e84-section" id="${id2}-h">${title3}${count2 === null ? "" : html2`<b>${count2}</b>`}${link2}</h2>
+		<h2 class="e84-section" id="${id2}-h">${title2}${count2 === null ? "" : html2`<b>${count2}</b>`}${link2}</h2>
 		${body}
 	</section>`;
 }
@@ -40969,6 +41009,29 @@ function unadoptedRunGap(store, planId, gapId) {
   return found.length === 1 ? found[0] : null;
 }
 
+// plugin/src/ui/components/frame.ts
+function frame({ title: title2, body, waitsOnYou: waitsOnYou2, danger, element = "section", headingLevel = 2, attrs }) {
+  const { class: extra, ...rest } = attrs ?? {};
+  const look2 = `e84-frame e84-frame--single${title2 === void 0 ? "" : " e84-frame--titled"}${waitsOnYou2 ? " e84-frame--hot" : ""}${danger ? " e84-frame--danger" : ""}${extra ? ` ${extra}` : ""}`;
+  const heading3 = title2 === void 0 ? "" : element === "fieldset" ? html2`<legend class="e84-frame__title">${title2}</legend>` : headingLevel === 3 ? html2`<h3 class="e84-frame__title">${title2}</h3>` : html2`<h2 class="e84-frame__title">${title2}</h2>`;
+  const inner = html2`${heading3}${body}`;
+  if (element === "div") return html2`<div class="${look2}" ${attributes(rest)}>${inner}</div>`;
+  if (element === "aside") return html2`<aside class="${look2}" ${attributes(rest)}>${inner}</aside>`;
+  if (element === "fieldset") return html2`<fieldset class="${look2}" ${attributes(rest)}>${inner}</fieldset>`;
+  if (element === "form") return html2`<form class="${look2}" ${attributes(rest)}>${inner}</form>`;
+  return html2`<section class="${look2}" ${attributes(rest)}>${inner}</section>`;
+}
+function sectionHeading({
+  title: title2,
+  count: count2,
+  id: id2,
+  link: link2 = ""
+}) {
+  return html2`<h2 class="e84-section" ${attributes({ id: id2 })}>
+		<span>${title2}${count2 === void 0 ? "" : html2` <b>${count2}</b>`}</span>${link2}
+	</h2>`;
+}
+
 // plugin/src/ui/screens/run.ts
 function runFiles(store, items) {
   return items.map((item) => ({
@@ -40983,9 +41046,9 @@ function runEvidence2(store, items) {
   return evidenceList(runFiles(store, items));
 }
 function tone(result) {
-  if (result === "failed") return "failed";
-  if (result === "inconclusive") return "unsure";
-  if (result === "not_checked") return "warn";
+  if (result === "failed") return " e84-run-check--failed";
+  if (result === "inconclusive") return " e84-run-check--unsure";
+  if (result === "not_checked") return " e84-run-check--warn";
   return "";
 }
 function findingRefs(detail, reference2) {
@@ -41002,34 +41065,36 @@ function findingRefs(detail, reference2) {
 function assertionRow(store, detail, test, assertion) {
   const reference2 = `${test.testId}.${assertion.assertionId}`;
   if (!assertion.result)
-    return html2`<li class="asr waiting" id="${reference2}" data-key="${reference2}">
-			<div class="asr-row">
-				${resultCell({ result: null })}<span class="aid">${assertion.assertionId}</span>
-				<div class="asr-text">
+    return html2`<li class="e84-run-check e84-run-check--waiting" id="${reference2}" data-key="${reference2}">
+			<div class="e84-run-check__row">
+				${resultCell({ result: null })}<span class="e84-run-check__id">${assertion.assertionId}</span>
+				<div class="e84-run-check__text">
 					${assertion.check}
-					<div class="obs">No result yet.</div>
+					<div class="e84-run-check__seen">No result yet.</div>
 				</div>
 			</div>
 		</li>`;
   const open = assertion.result !== "passed";
   return html2`<li
-		class="asr ${tone(assertion.result)}"
+		class="e84-run-check${tone(assertion.result)}"
 		id="${reference2}"
 		data-key="${reference2}"
 		data-announce="${reference2} ${words2(assertion.result)}"
 	>
 		<details ${open ? html2`open` : ""} data-open-key="${reference2}">
-			<summary class="asr-row">
-				${resultCell({ result: assertion.result })}<span class="aid">${assertion.assertionId}</span>
-				<div class="asr-text">
+			<summary class="e84-run-check__row">
+				${resultCell({ result: assertion.result })}<span class="e84-run-check__id"
+					>${assertion.assertionId}</span
+				>
+				<div class="e84-run-check__text">
 					${assertion.check}
-					${assertion.observed ? html2`<div class="obs">
+					${assertion.observed ? html2`<div class="e84-run-check__seen">
 									Observed: <code>${assertion.observed}</code>${findingRefs(detail, reference2)}
 								</div>` : ""}
 				</div>
 			</summary>
-			<div class="asr-body">
-				${assertion.reason ? html2`<p class="reason"><strong>Reason</strong> ${assertion.reason}</p>` : ""}
+			<div class="e84-run-check__body">
+				${assertion.reason ? html2`<p class="e84-run-check__reason"><strong>Reason</strong> ${assertion.reason}</p>` : ""}
 				<p class="e84-muted e84-note">${words2(assertion.checkKind)} · ${words2(assertion.result)}</p>
 				${runEvidence2(store, assertion.evidence)}
 			</div>
@@ -41045,20 +41110,27 @@ function testCard2(store, detail, test) {
   const passed = test.assertions.filter((assertion) => assertion.result === "passed").length;
   const recorded2 = test.assertions.filter((assertion) => assertion.result).length;
   const announce = test.outcome ? `${test.testId} closed: ${words2(test.outcome)}` : `${test.testId} running`;
-  return html2`<article class="test" id="${test.testId}" data-key="card:${test.testId}" data-announce="${announce}">
-		<header class="test-h">
+  return html2`<article
+		class="e84-run-card"
+		id="${test.testId}"
+		data-key="card:${test.testId}"
+		data-announce="${announce}"
+	>
+		<header class="e84-run-card__head">
 			${testState(test, detail)}
-			<span class="id">${test.testId}</span>
-			<h3>${test.title}</h3>
-			<span class="count"
+			<span class="e84-run-card__id">${test.testId}</span>
+			<h3 class="e84-run-card__title">${test.title}</h3>
+			<span class="e84-run-card__meta"
 				>${passed} of ${test.assertions.length}
 				passed${recorded2 < test.assertions.length ? ` \xB7 ${test.assertions.length - recorded2} without result` : ""}</span
 			>
 		</header>
-		${hasMetadata(test.metadata) ? html2`<p class="test-note">${metadataList(test.metadata)}</p>` : ""}
-		${test.reason ? html2`<p class="test-note">${test.reason}</p>` : ""}
-		${test.evidence.length ? html2`<div class="test-ev">${runEvidence2(store, test.evidence)}</div>` : ""}
-		<ul class="asrs">
+		${hasMetadata(test.metadata) ? html2`<p class="e84-note">${metadataList(test.metadata)}</p>` : ""}
+		${test.reason ? html2`<p class="e84-note">${test.reason}</p>` : ""}
+		${test.evidence.length ? html2`${sectionHeading({ title: "Evidence", count: test.evidence.length })}
+					${runEvidence2(store, test.evidence)}` : ""}
+		${sectionHeading({ title: "Checks", count: test.assertions.length })}
+		<ul class="e84-run-checks">
 			${test.assertions.map((assertion) => assertionRow(store, detail, test, assertion))}
 		</ul>
 	</article>`;
@@ -41068,21 +41140,21 @@ function outcomeCounts2(detail) {
   for (const test of detail.tests) if (test.outcome) values[test.outcome] = (values[test.outcome] ?? 0) + 1;
   return values;
 }
+function fact(label, value2) {
+  return html2`<div>
+		<dt>${label}</dt>
+		<dd>${value2}</dd>
+	</div>`;
+}
 function strip(detail) {
   const result = detail.result;
   return html2`<dl class="e84-facts e84-facts--row" data-region="summary">
-		<dt>Completion</dt>
-		<dd>${result ? words2(result.completion) : "running"}</dd>
-		<dt>Coverage</dt>
-		<dd>${result ? words2(result.coverage.status) : "\u2014"}</dd>
-		<dt>Tests</dt>
-		<dd>${statusCounts({ counts: outcomeCounts2(detail) })}</dd>
-		<dt>Cleanup</dt>
-		<dd>${result ? words2(result.cleanup.status) : "\u2014"}</dd>
-		<dt>${detail.observedModels.length > 1 ? "Models" : "Model"}</dt>
-		<dd><code>${detail.observedModels.join(", ") || "\u2014"}</code></dd>
-		<dt>Cost</dt>
-		<dd>${costText(detail.costUsd, detail.costPartial)}</dd>
+		${fact("Completion", result ? words2(result.completion) : "running")}
+		${fact("Coverage", result ? words2(result.coverage.status) : "\u2014")}
+		${fact("Tests", statusCounts({ counts: outcomeCounts2(detail) }))}
+		${fact("Cleanup", result ? words2(result.cleanup.status) : "\u2014")}
+		${fact(detail.observedModels.length > 1 ? "Models" : "Model", detail.observedModels.join(", ") || "\u2014")}
+		${fact("Cost", costText(detail.costUsd, detail.costPartial))}
 	</dl>`;
 }
 function runItemHref(runId, key2, hash = "") {
@@ -41093,21 +41165,21 @@ function findingCard(store, detail, finding) {
     ...test.evidence,
     ...test.assertions.flatMap((assertion) => assertion.evidence)
   ]);
-  return html2`<article class="finding" id="${finding.id}" data-key="card:${finding.id}">
-		<header class="test-h">
-			${statusMark({ state: finding.type })} <span class="id">${finding.id}</span>
-			<h3>${finding.title}</h3>
-			<span class="count">${statusMark({ state: finding.severity })}</span>
+  return html2`<article class="e84-run-card" id="${finding.id}" data-key="card:${finding.id}">
+		<header class="e84-run-card__head">
+			${statusMark({ state: finding.type })} <span class="e84-run-card__id">${finding.id}</span>
+			<h3 class="e84-run-card__title">${finding.title}</h3>
+			<span class="e84-run-card__meta">${statusMark({ state: finding.severity })}</span>
 		</header>
-		<div class="test-b">
-			<div class="sc-compare">
-				<div>
+		<div class="e84-run-card__body">
+			<div class="e84-compare">
+				<div class="e84-compare__side">
 					<span class="e84-muted">Expected</span>
-					<p>${finding.expected}</p>
+					<p class="e84-prose">${finding.expected}</p>
 				</div>
-				<div>
+				<div class="e84-compare__side">
 					<span class="e84-muted">Observed</span>
-					<p>${finding.observed}</p>
+					<p class="e84-prose">${finding.observed}</p>
 				</div>
 			</div>
 			${finding.reproduction.length ? html2`<div>
@@ -41123,7 +41195,8 @@ function findingCard(store, detail, finding) {
     ", "
   )}${finding.requirementIds.length ? ` \xB7 requirements ${finding.requirementIds.join(", ")}` : ""}
 			</p>
-			${hasMetadata(finding.metadata) ? html2`<p>${metadataList(finding.metadata)}</p>` : ""}
+			${hasMetadata(finding.metadata) ? html2`<p class="e84-note">${metadataList(finding.metadata)}</p>` : ""}
+			${sectionHeading({ title: "Evidence", count: finding.evidenceIds.length })}
 			${runEvidence2(
     store,
     evidence3.filter((item) => finding.evidenceIds.includes(item.id))
@@ -41136,10 +41209,11 @@ function assertionLink(runId, reference2) {
   return html2`<a href="${runItemHref(runId, `test:${testId}`, `#${reference2}`)}" data-go>${reference2}</a>`;
 }
 function adoptForm(context2, detail, gapId, sha256) {
-  return html2`<form method="post" action="/runs/${detail.runId}/gaps/${gapId}" class="inline-form">
+  return html2`<form method="post" action="/runs/${detail.runId}/gaps/${gapId}" class="e84-run-adopt">
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<input type="hidden" name="sha" value="${sha256}" />
 		${context2.actor ? "" : html2`<input
+						class="e84-input"
 						name="actor"
 						required
 						autocomplete="name"
@@ -41155,16 +41229,16 @@ function gapCard(store, context2, detail, gap, adoptError) {
   const adopted = planRunGaps(store, detail.planId).some(
     (item) => item.runId === detail.runId && item.adopted && item.gap.id === gap.id
   );
-  return html2`<div class="gap" id="${gap.id}" data-key="card:${gap.id}">
-		<div class="gap-h">
-			<span class="id">${gap.id}</span> ${statusMark({ state: gap.severity })}
+  return html2`<div class="e84-run-card" id="${gap.id}" data-key="card:${gap.id}">
+		<div class="e84-run-card__head">
+			<span class="e84-run-card__id">${gap.id}</span> ${statusMark({ state: gap.severity })}
 			${statusMark({ state: gap.status })}
-			<span class="gap-refs e84-muted"
+			<span class="e84-run-card__meta"
 				>affects ${[...gap.requirementIds, ...gap.testIds].join(", ") || "the plan"}</span
 			>
 		</div>
-		<p class="gap-q">${gap.question}</p>
-		<p class="e84-muted">${gap.consequence}</p>
+		<p class="e84-prose">${gap.question}</p>
+		<p class="e84-note">${gap.consequence}</p>
 		<div class="e84-actions">
 			${adopted ? html2`${statusMark({ state: "resolved", label: "in plan" })}
 							<a href="/plans/${latest}#${gap.id}">${latest}</a>` : html2`${formButton({ label: "Answer", href: `/plans/${latest}/gaps/${gap.id}#answer`, inline: true })}
@@ -41183,23 +41257,24 @@ function coverage(store, detail) {
     rows: result.coverage.requirements.map(
       (row2) => tableRow({
         cells: [
-          { content: row2.requirementId, attrs: { class: "is-mono" } },
+          { content: row2.requirementId, attrs: { class: "e84-nowrap" } },
           html2`${requirements.get(row2.requirementId)?.text ?? ""}
 					${row2.reason ? html2`<div class="e84-muted e84-note">${row2.reason}</div>` : ""}
 					${hasMetadata(requirements.get(row2.requirementId)?.metadata) ? html2`<div class="e84-note">
 									${metadataList(requirements.get(row2.requirementId)?.metadata)}
 								</div>` : ""}`,
-          { content: row2.testIds.join(", ") || "\u2013", attrs: { class: "is-mono" } },
+          { content: row2.testIds.join(", ") || "\u2013", attrs: { class: "e84-nowrap" } },
           statusMark({ state: row2.status })
         ]
       })
     ),
-    scroll: true
+    scroll: true,
+    attrs: { class: "e84-run-table" }
   });
 }
 function cleanup(detail) {
   const result = detail.result;
-  return html2`<dl class="e84-facts">
+  return html2`<dl class="e84-facts e84-facts--wide">
 		<dt>Cleanup</dt>
 		<dd>
 			${result ? html2`${statusMark({ state: result.cleanup.status })} ${result.cleanup.reason}` : html2`<span class="e84-muted">Not finished.</span>`}
@@ -41207,7 +41282,7 @@ function cleanup(detail) {
 
 		<dt>Attempts</dt>
 		<dd>
-			<ul>
+			<ul class="e84-run-attempts">
 				${detail.attempts.map(
     (attempt) => html2`<li>
 							Attempt ${attempt.attempt} · ${time(attempt.startedAt)} · ${attempt.actor}
@@ -41225,7 +41300,7 @@ function cleanup(detail) {
 
 		<dt>Instance</dt>
 		<dd>
-			<a class="" href="/settings/targets/${detail.instance.targetId}#instance-${detail.instance.instanceId}"
+			<a href="/settings/targets/${detail.instance.targetId}#instance-${detail.instance.instanceId}"
 				>${detail.instance.instanceId}</a
 			>${detail.instance.environment ? html2` · ${detail.instance.environment}` : ""}${detail.instance.retired ? html2` · ${statusMark({ state: "retired" })}` : ""}
 		</dd>
@@ -41262,7 +41337,7 @@ function retestList(detail) {
   const labels2 = { fixed: "Fixed", not_fixed: "Not fixed", not_retested: "Not retested" };
   return html2`<div class="e84-field">
 		<p class="e84-field__label">Retest verdicts</p>
-		<ul class="plist retest-verdicts">
+		<ul class="e84-run-retests">
 			${detail.retest.map((item) => html2`<li><a href="/runs/${encodeURIComponent(item.runId)}?item=finding%3A${encodeURIComponent(item.findingId)}">${item.runId}/${item.findingId}</a> · ${item.title} · ${labels2[item.verdict]} · ${item.testIds.join(", ")}</li>`)}
 		</ul>
 	</div>`;
@@ -41272,7 +41347,7 @@ function decisionPanel(store, context2, detail, state, extra, foot) {
   if (!result)
     return recordPanel(
       "Decision",
-      html2`<p class="subj">${detail.runId} is in progress.</p>
+      html2`<p class="e84-run-decision__subject">${detail.runId} is in progress.</p>
 				<p class="e84-field__help">The decision opens when the run finishes. This page updates live.</p>
 				${foot}`
     );
@@ -41286,14 +41361,14 @@ function decisionPanel(store, context2, detail, state, extra, foot) {
   if (latest && !state)
     return recordPanel(
       "Decision",
-      html2`<p class="subj">
+      html2`<p class="e84-run-decision__subject">
 					${statusMark({ state: latest.verdict, label: latest.verdict === "approved" ? "accepted" : "rejected" })}
 					${detail.runId}
 				</p>
 				<p class="e84-field__help">
 					By ${latest.actor} · ${time(latest.at)} · sha256 <code>${short2(latest.sha256)}</code>
 				</p>
-				<blockquote>${latest.rationale}</blockquote>
+				<blockquote class="e84-run-decision__quote">${latest.rationale}</blockquote>
 				${retestList(detail)} ${foot}`,
       `${detail.runId} was ${latest.verdict === "approved" ? "accepted" : "rejected"} by ${latest.actor}. Review it before you decide.`
     );
@@ -41336,15 +41411,15 @@ function itemRow2(runId, key2, selected, label, cells2, href = runItemHref(runId
       class: key2 === selected ? "is-open" : void 0
     },
     cells: cells2.map(
-      (value2, index2) => index2 === 1 ? { content: html2`<a href="${href}">${label}</a>`, attrs: { class: "is-mono" } } : value2
+      (value2, index2) => index2 === 1 ? { content: html2`<a class="e84-run-link" href="${href}">${label}</a>`, attrs: { class: "e84-nowrap" } } : value2
     )
   });
 }
-function section2(id2, title3, rows3, columns) {
+function section2(id2, title2, rows3, columns3) {
   if (!rows3.length) return "";
   return html2`<section class="e84-sec" aria-labelledby="${id2}">
-		<h2 class="e84-section" id="${id2}">${title3}<b>${rows3.length}</b></h2>
-		${dataTable({ columns, rows: rows3, scroll: true, attrs: { class: "is-record" } })}
+		${sectionHeading({ title: title2, count: rows3.length, id: id2 })}
+		${dataTable({ columns: columns3, rows: rows3, scroll: true, attrs: { class: "e84-run-table" } })}
 	</section>`;
 }
 function passedCount(test) {
@@ -41354,11 +41429,8 @@ function passedCount(test) {
 function sentence3(text2) {
   return /[.!?]$/.test(text2) ? text2 : `${text2}.`;
 }
-function muted(content) {
-  return { content, attrs: { class: "is-muted" } };
-}
-function title2(content) {
-  return { content, attrs: { class: "is-title" } };
+function nowrap(content) {
+  return { content, attrs: { class: "e84-nowrap" } };
 }
 function notPassed(detail, selected) {
   const rows3 = detail.tests.flatMap(
@@ -41370,12 +41442,10 @@ function notPassed(detail, selected) {
         selected,
         reference2,
         [
-          statusMark({ state: assertion.result ?? "waiting" }),
+          nowrap(statusMark({ state: assertion.result ?? "waiting" })),
           "",
-          title2(
-            html2`${sentence3(assertion.check)}${assertion.observed ? html2` Observed: ${assertion.observed}` : ""}`
-          ),
-          muted(words2(assertion.result ?? ""))
+          html2`${sentence3(assertion.check)}${assertion.observed ? html2` <span class="e84-muted">Observed: ${assertion.observed}</span>` : ""}`,
+          nowrap(words2(assertion.result ?? ""))
         ],
         runItemHref(detail.runId, `test:${test.testId}`, `#${reference2}`)
       );
@@ -41387,43 +41457,46 @@ function runSections(detail, selected) {
   const result = detail.result;
   const tests = detail.tests.map(
     (test) => itemRow2(detail.runId, `test:${test.testId}`, selected, test.testId, [
-      testState(test, detail),
+      nowrap(testState(test, detail)),
       "",
-      title2(test.title),
-      muted(passedCount(test))
+      test.title,
+      nowrap(passedCount(test))
     ])
   );
   const found = detail.findings.map(
     (finding) => itemRow2(detail.runId, `finding:${finding.id}`, selected, finding.id, [
-      statusMark({ state: finding.severity }),
+      nowrap(statusMark({ state: finding.severity })),
       "",
-      title2(finding.title),
-      muted(words2(finding.type))
+      finding.title,
+      nowrap(words2(finding.type))
     ])
   );
   const gaps = detail.newGaps.map(
     (gap) => itemRow2(detail.runId, `gap:${gap.id}`, selected, gap.id, [
-      statusMark({ state: gap.severity }),
+      nowrap(statusMark({ state: gap.severity })),
       "",
-      title2(gap.question),
-      muted(words2(gap.status))
+      gap.question,
+      nowrap(words2(gap.status))
     ])
   );
   const record = [
     itemRow2(detail.runId, "coverage", selected, "Coverage", [
-      result ? statusMark({ state: result.coverage.status }) : statusMark({ state: "pending", label: "not known yet" }),
+      nowrap(
+        result ? statusMark({ state: result.coverage.status }) : statusMark({ state: "pending", label: "not known yet" })
+      ),
       "",
-      title2(result ? plural(result.coverage.requirements.length, "requirement") : "Known when the run finishes.")
+      result ? plural(result.coverage.requirements.length, "requirement") : "Known when the run finishes."
     ]),
     itemRow2(detail.runId, "cleanup", selected, "Cleanup", [
-      result ? statusMark({ state: result.cleanup.status }) : statusMark({ state: "pending", label: "not finished" }),
+      nowrap(
+        result ? statusMark({ state: result.cleanup.status }) : statusMark({ state: "pending", label: "not finished" })
+      ),
       "",
-      title2(plural(detail.attempts.length, "attempt"))
+      plural(detail.attempts.length, "attempt")
     ])
   ];
   return html2`<section class="e84-sec" aria-labelledby="overview">
-			<h2 class="e84-section" id="overview">Overview</h2>
-			${strip(detail)}
+			${sectionHeading({ title: "Overview", id: "overview" })} ${strip(detail)}
 		</section>
 		${detail.warnings.map((warning) => notice({ kind: "warn", content: warning }))} ${notPassed(detail, selected)}
 		${section2("tests", "Tests", tests, ["Result", "Test", "Name", "Checks"])}
@@ -41431,29 +41504,35 @@ function runSections(detail, selected) {
 		${section2("new-gaps", "New gaps", gaps, ["State", "Gap", "Question", "Kind"])}
 		${section2("record", "Record", record, ["State", "Record", "Detail"])}`;
 }
+function runCrumbs(detail, label) {
+  return [
+    ["Runs", "/runs"],
+    [`${detail.planId}@${detail.revision}`, `/plans/${detail.planId}@${detail.revision}`],
+    [detail.runId, label ? `/runs/${detail.runId}` : null],
+    ...label ? [[label, null]] : []
+  ];
+}
 function runHead(detail, label) {
   const result = detail.result;
-  const run2 = html2`<a href="/runs/${detail.runId}">${detail.runId}</a>`;
-  return html2`<header class="e84-heading">
-		<div class="e84-heading__text">
-			<p class="e84-crumb">
-				<a href="/runs">Runs</a> ›
-				<a href="/plans/${detail.planId}@${detail.revision}">${detail.planId}@${detail.revision}</a> · build
-				${detail.build} · instance ${detail.instance.instanceId}${label ? html2` › ${run2}` : ""}
-			</p>
-			<h1>${label ? `${detail.runId} \xB7 ${label}` : detail.runId}</h1>
-			<p class="e84-statline" data-region="state">
-				${runStatus2({ state: detail.state, acceptance: detail.result?.acceptance ?? null })}
-				<span
-					>started
-					${time(detail.startedAt)}${result ? html2` · finished ${time(result.finishedAt)}` : ""}</span
-				>
-			</p>
-		</div>
-		${result?.acceptance === "pending" ? html2`<div class="e84-actions">
-						${button({ label: `Decide on ${detail.runId}`, href: "#decide", emphasis: "unblocks" })}
-					</div>` : ""}
-	</header>`;
+  return html2`${crumbBar({ crumbs: runCrumbs(detail, label) })}
+		<header class="e84-heading">
+			<div class="e84-heading__text">
+				<h2 class="e84-heading__title">${label ? `${detail.runId} \xB7 ${label}` : detail.runId}</h2>
+				<p class="e84-statline" data-region="state">
+					${runStatus2({ state: detail.state, acceptance: detail.result?.acceptance ?? null })}
+					<span class="e84-muted"
+						>started ${time(detail.startedAt)}${result ? html2` · finished ${time(result.finishedAt)}` : ""}
+						· build ${detail.build} · instance ${detail.instance.instanceId}</span
+					>
+				</p>
+			</div>
+			${result?.acceptance === "pending" ? html2`<div class="e84-actions">
+							${button({ label: `Decide on ${detail.runId}`, href: "#decide", emphasis: "unblocks" })}
+						</div>` : ""}
+		</header>`;
+}
+function waitsOnYou(detail) {
+  return detail.result?.acceptance === "pending" && !detail.result.latestDecision;
 }
 function decisionSide(store, context2, detail, state, selected) {
   const report = detail.result ? downloadMenu({
@@ -41461,16 +41540,22 @@ function decisionSide(store, context2, detail, state, selected) {
     base: `/runs/${detail.runId}/report`,
     note: "The HTML report is self-contained and print-ready. Open it and print to PDF. JUnit XML is for CI.",
     formats: ["html", "md", "json", "junit"]
-  }) : html2`<span class="e84-muted e84-note">The report is ready when the run finishes.</span>`;
+  }) : html2`<span class="e84-note">The report is ready when the run finishes.</span>`;
   return html2`<div class="e84-split__side">
-		${decisionPanel(
-    store,
-    context2,
-    detail,
-    state,
-    returnFields({ key: selected }, runItemHref(detail.runId, selected)),
-    html2`<div class="e84-actions">${report}</div>`
-  )}
+		${frame({
+    title: "Decision",
+    waitsOnYou: waitsOnYou(detail),
+    element: "div",
+    attrs: { class: "e84-run-decision" },
+    body: decisionPanel(
+      store,
+      context2,
+      detail,
+      state,
+      returnFields({ key: selected }, runItemHref(detail.runId, selected)),
+      html2`<div class="e84-actions e84-run-decision__report">${report}</div>`
+    )
+  })}
 	</div>`;
 }
 function runPage(store, context2, runId, params = new URLSearchParams(), state = null, adoptError = null) {
@@ -41485,15 +41570,14 @@ function runPage(store, context2, runId, params = new URLSearchParams(), state =
   const label = test?.testId ?? finding?.id ?? gap?.id ?? (asked2 === "coverage" ? "Coverage" : record ? "Cleanup" : null);
   const list5 = `/runs/${runId}`;
   const main2 = test ? testCard2(store, detail, test) : finding ? findingCard(store, detail, finding) : gap ? gapCard(store, context2, detail, gap, adoptError) : asked2 === "coverage" ? html2`<section class="e84-sec" aria-labelledby="coverage">
-							<h2 class="e84-section" id="coverage">Coverage</h2>
-							${coverage(store, detail)}
+							${sectionHeading({ title: "Coverage", id: "coverage" })} ${coverage(store, detail)}
 						</section>` : asked2 === "cleanup" ? html2`<section class="e84-sec" aria-labelledby="cleanup">
-								<h2 class="e84-section" id="cleanup">Cleanup and attempts</h2>
-								${cleanup(detail)}
+								${sectionHeading({ title: "Cleanup and attempts", id: "cleanup" })} ${cleanup(detail)}
 							</section>` : runSections(detail, selected);
   return {
     viewer: true,
     title: label ? `${runId} \xB7 ${label}` : runId,
+    frame: label ? `Runs\\${runId}\\${label}` : `Runs\\${runId}`,
     section: "runs",
     subjects: [`run:${runId}`, "inbox", ...detail.result ? [] : [`plan:${detail.planId}`]],
     status: adoptError ? 422 : void 0,
@@ -41514,7 +41598,7 @@ function runPage(store, context2, runId, params = new URLSearchParams(), state =
     }) : ""}
 			<div class="e84-split">
 				<div
-					class="e84-stack e84-stack--loose"
+					class="e84-stack"
 					aria-label="${label ?? "Overview"}"
 					data-region="run-detail"
 					data-key="detail:${selected}"
@@ -42004,7 +42088,7 @@ function panel(context2, review, view, current2, cost) {
   const head = viewHead(review, view);
   const items = itemsOf(review, view);
   const groups = view.startsWith("area:") ? ruleGroups(review, view, items) : groupsOf(items);
-  const title3 = viewTitle(review, view);
+  const title2 = viewTitle(review, view);
   const edit = view === "rules" && review.revision ? button({ label: "Edit the rules", href: `/plans/${review.planId}@${review.revision}/edit` }) : "";
   const add = view === "rules" && ruleEditable(review) ? actionButton("rule-add", "Add a rule\u2026", {
     "data-action": `/plans/${review.planId}/rules`,
@@ -42017,7 +42101,7 @@ function panel(context2, review, view, current2, cost) {
   return html2`<section
 		class="e84-stack"
 		data-panel="${view}"
-		data-title="${title3}"
+		data-title="${title2}"
 		aria-labelledby="title-${slug(view)}"
 		${view === current2 ? "" : html2`hidden`}
 	>
@@ -42029,7 +42113,7 @@ function panel(context2, review, view, current2, cost) {
       [review.target, null]
     ]
   })}
-				${view === current2 ? html2`<h1 id="title-${slug(view)}" data-view-title>${title3}</h1>` : html2`<h2 id="title-${slug(view)}" data-view-title>${title3}</h2>`}
+				${view === current2 ? html2`<h1 id="title-${slug(view)}" data-view-title>${title2}</h1>` : html2`<h2 id="title-${slug(view)}" data-view-title>${title2}</h2>`}
 				${head.sub ? html2`<p>${head.sub}</p>` : ""}
 				<div class="e84-statline">${head.pills}</div>
 				${cost === null ? "" : html2`<p title="Reported cost across this plan’s explorations, chats, and structured runs">
@@ -42040,7 +42124,7 @@ function panel(context2, review, view, current2, cost) {
 			<div class="e84-actions" data-actions>${tools}</div>
 		</header>
 		${view === "needs" ? blockingOf(review, groups, view) : ""}
-		${view === "rules" ? rulesList(context2, review) : listOf(context2, review, view, groups, title3)}
+		${view === "rules" ? rulesList(context2, review) : listOf(context2, review, view, groups, title2)}
 	</section>`;
 }
 function reviewPage(store, context2, planId, params, refusal = null, notice2 = null) {
@@ -42049,7 +42133,7 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
   const asked2 = params.get("view") ?? "needs";
   const current2 = views2.includes(asked2) ? asked2 : "needs";
   const chatting = params.has("chat") || params.get("newChat") === "1";
-  const title3 = viewTitle(review, current2);
+  const title2 = viewTitle(review, current2);
   const key2 = refusal?.key ?? params.get("item");
   const item = key2 && !(refusal?.subject && refusal.state.stale) ? review.items.find((each) => each.key === key2 && each.kind !== "permission") ?? null : null;
   const refusedAnswer = refusal?.subject && !item ? html2`<section aria-labelledby="refused-answer">
@@ -42063,7 +42147,7 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
     (view) => panel(context2, review, view, current2, cost.costUsd === null ? null : costText(cost.costUsd, cost.costPartial))
   );
   return {
-    title: `${item ? `${item.id} \xB7 ` : ""}${title3} \xB7 ${planId}`,
+    title: `${item ? `${item.id} \xB7 ` : ""}${title2} \xB7 ${planId}`,
     section: "home",
     subjects: [
       `plan:${planId}`,
@@ -42074,7 +42158,7 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
     crumbs: [
       ["Plans", "/"],
       [planId, `/plans/${planId}`],
-      [title3, item ? reviewHref(planId, current2) : null],
+      [title2, item ? reviewHref(planId, current2) : null],
       ...item ? [[item.id, null]] : []
     ],
     back: item ? reviewHref(planId, current2, `&at=${encodeURIComponent(item.key)}&focus=list`) : `/?at=${encodeURIComponent(`plan:${planId}`)}`,
@@ -43296,17 +43380,17 @@ function settingsNav(current2) {
     current: current2
   });
 }
-function settingsPage(current2, title3, subjects, body, status2) {
+function settingsPage(current2, title2, subjects, body, status2) {
   const parent = settingsPages.find((page2) => page2.path === current2);
-  const detail = title3 !== parent.label;
+  const detail = title2 !== parent.label;
   return {
-    title: title3,
+    title: title2,
     section: "settings",
     subjects,
     status: status2,
     crumbs: [
       ["Settings", "/settings/targets"],
-      ...detail ? [[parent.label, current2], [title3, null]] : [[title3, null]]
+      ...detail ? [[parent.label, current2], [title2, null]] : [[title2, null]]
     ],
     back: detail ? current2 : "/",
     body: html2`${settingsNav(current2)} ${body}`
@@ -43922,7 +44006,7 @@ function reachability(recipe) {
 		${recipe.reachable.map((check) => html2`<li>${checkText(check)}</li>`)}
 	</ul>`;
 }
-function fact(label, value2, look2 = "") {
+function fact2(label, value2, look2 = "") {
   return html2`<dt>${label}</dt>
 		<dd class="${look2}">${value2}</dd>`;
 }
@@ -43935,28 +44019,28 @@ function pairs2(values) {
 function recipeFacts({ source, path, recipe }) {
   const server = recipe.server;
   return html2`<dl class="e84-facts">
-		${fact("Source", sourcePill(source))}
-		${source === "custom" ? fact("File", html2`<code>${path}</code>`, "path") : ""}
-		${fact("Tool for", html2`<code>${recipe.capability}</code> · ${kindText2(recipe)}`)}
-		${fact("Detection", detection(recipe))}
-		${server ? fact("Server", html2`<code>${commandText([server.command, ...server.args])}</code> in <code>${server.cwd}</code>`) : ""}
+		${fact2("Source", sourcePill(source))}
+		${source === "custom" ? fact2("File", html2`<code>${path}</code>`, "path") : ""}
+		${fact2("Tool for", html2`<code>${recipe.capability}</code> · ${kindText2(recipe)}`)}
+		${fact2("Detection", detection(recipe))}
+		${server ? fact2("Server", html2`<code>${commandText([server.command, ...server.args])}</code> in <code>${server.cwd}</code>`) : ""}
 	</dl>`;
 }
 function testingFacts(recipe) {
   const observe = Object.entries(recipe.observeFrom).map(([value2, reading]) => `${value2} (${reading})`);
   return html2`<dl class="e84-facts">
-		${fact("Observes from", codes(observe))} ${fact("Evidence", codes(recipe.evidence))}
-		${recipe.evidenceExtensions ? fact("Evidence files", pairs2(recipe.evidenceExtensions)) : ""}
-		${fact("Environment", pairs2(recipe.environment))} ${fact("Tool folders", codes(recipe.workspaceFolders))}
-		${recipe.closeSession ? fact("Close session", html2`<code>${commandText(recipe.closeSession)}</code>`) : ""}
-		${recipe.shellInstruction ? fact("Shell notes", recipe.shellInstruction) : ""}
-		${recipe.delegatedInstruction ? fact("Delegated notes", recipe.delegatedInstruction) : ""}
+		${fact2("Observes from", codes(observe))} ${fact2("Evidence", codes(recipe.evidence))}
+		${recipe.evidenceExtensions ? fact2("Evidence files", pairs2(recipe.evidenceExtensions)) : ""}
+		${fact2("Environment", pairs2(recipe.environment))} ${fact2("Tool folders", codes(recipe.workspaceFolders))}
+		${recipe.closeSession ? fact2("Close session", html2`<code>${commandText(recipe.closeSession)}</code>`) : ""}
+		${recipe.shellInstruction ? fact2("Shell notes", recipe.shellInstruction) : ""}
+		${recipe.delegatedInstruction ? fact2("Delegated notes", recipe.delegatedInstruction) : ""}
 	</dl>`;
 }
-function catalogFailure(title3, error) {
+function catalogFailure(title2, error) {
   return settingsPage(
     "/settings/recipes",
-    title3,
+    title2,
     ["recipes"],
     html2`<div data-region="recipe">
 			${notice({ kind: "fail", content: html2`Checkmate cannot read the recipes. ${error}` })}
@@ -43976,8 +44060,8 @@ function invalidRecipePage(workspace2, file) {
 				<pre class="e84-code__pre" tabindex="0" data-error>${recipeProblem(item)}</pre>
 			</section>
 			<dl class="e84-facts">
-				${fact("Source", sourcePill(item.source))} ${fact("File", html2`<code>${item.path}</code>`, "path")}
-				${fact("Fix", html2`Edit this JSON file to fix the listed problems. The recipe appears in the list when it is valid.`)}
+				${fact2("Source", sourcePill(item.source))} ${fact2("File", html2`<code>${item.path}</code>`, "path")}
+				${fact2("Fix", html2`Edit this JSON file to fix the listed problems. The recipe appears in the list when it is valid.`)}
 			</dl>
 			<p class="back"><a href="/settings/recipes">All recipes</a></p>
 		</div>
@@ -44012,7 +44096,7 @@ function recipeDetail(entry2) {
 		<section class="e84-sec" aria-labelledby="requires">
 			<h2 class="e84-section" id="requires">Requires</h2>
 			<dl class="e84-facts">
-				${fact("Entry points", entryPoints(recipe))} ${fact("Setup checks", reachability(recipe))}
+				${fact2("Entry points", entryPoints(recipe))} ${fact2("Setup checks", reachability(recipe))}
 			</dl>
 		</section>
 		<section class="e84-sec" aria-labelledby="testing">
@@ -44040,22 +44124,67 @@ function recipePage(workspace2, name2) {
 }
 
 // plugin/src/ui/screens/runs.ts
+function rowLook(row2) {
+  if (row2.acceptance === "pending") return "e84-tr--hot";
+  if (row2.acceptance === "approved") return "e84-tr--dim";
+  return void 0;
+}
 function runRow(row2) {
   const href = `/runs/${row2.runId}`;
+  const model = row2.observedModels.join(", ") || "\u2014";
   return tableRow({
-    attrs: { "data-row": true, "data-key": `run:${row2.runId}`, "data-href": href, "data-label": row2.runId },
+    attrs: {
+      "data-row": true,
+      "data-key": `run:${row2.runId}`,
+      "data-href": href,
+      "data-label": row2.runId,
+      class: rowLook(row2)
+    },
     cells: [
-      { content: html2`<a href="${href}">${row2.runId}</a>`, attrs: { class: "is-mono" } },
-      { content: `${row2.planId}@${row2.revision}`, attrs: { class: "is-mono" } },
+      { content: html2`<a class="e84-run-link" href="${href}">${row2.runId}</a>`, attrs: { class: "e84-nowrap" } },
+      { content: `${row2.planId}@${row2.revision}`, attrs: { class: "e84-nowrap" } },
       runStatus2(row2),
       statusCounts({ counts: row2.counts }),
-      { content: row2.build, attrs: { class: "is-mono" } },
-      { content: row2.instanceId, attrs: { class: "is-mono" } },
+      { content: row2.build, attrs: { class: "e84-nowrap" } },
+      { content: row2.instanceId, attrs: { class: "e84-nowrap" } },
       row2.coverage ? words2(row2.coverage) : "running",
-      { content: row2.observedModels.join(", ") || "\u2014", attrs: { class: "is-mono" } },
-      { content: costText(row2.costUsd, row2.costPartial), attrs: { class: "is-muted" } },
-      { content: time(row2.startedAt), attrs: { class: "is-muted" } }
+      { content: html2`${model} · ${costText(row2.costUsd, row2.costPartial)}`, attrs: { class: "e84-nowrap" } },
+      { content: time(row2.startedAt), attrs: { class: "e84-num e84-nowrap" } }
     ]
+  });
+}
+var columns2 = [
+  ["Run", "run"],
+  ["Plan", "plan"],
+  ["State", "status"],
+  ["Tests", null],
+  ["Build", "build"],
+  ["Instance", "instance"],
+  ["Coverage", "coverage"],
+  ["Model \xB7 Cost", null],
+  ["Started", "started"]
+];
+function header2(state) {
+  return columns2.map(([label, sort]) => {
+    const sorted2 = sort === state.sort;
+    const look2 = label === "Started" ? "e84-num" : void 0;
+    if (!sorted2) return { label, attrs: { class: look2 } };
+    return {
+      label: html2`<span class="e84-run-sorted">${label}</span>`,
+      attrs: { class: look2, "aria-sort": state.direction === "asc" ? "ascending" : "descending" }
+    };
+  });
+}
+function waiting(store) {
+  const pending = runList(store).filter((row2) => row2.acceptance === "pending");
+  if (!pending.length) return "";
+  const first = pending[0];
+  return blockingBanner({
+    count: pending.length,
+    title: pending.length === 1 ? "run awaits your decision" : "runs await your decision",
+    text: pending.map((row2) => `${row2.runId} of ${row2.planId}@${row2.revision}`).join(", "),
+    action: `Open ${first.runId}`,
+    href: `/runs/${first.runId}#decide`
   });
 }
 function runsPage(store, params) {
@@ -44063,20 +44192,19 @@ function runsPage(store, params) {
   const { page: page2, state } = listPage(listState(params, spec2), (query) => pagedRuns(store, query));
   return {
     title: "Runs",
+    frame: "Runs",
     section: "runs",
     subjects: ["*"],
     address: listHref(spec2, state),
     ...pageTrail(spec2, state, page2.total, "Runs"),
-    body: html2`${heading({ title: "Runs", sub: "Every run of every plan." })} ${filterBar(spec2, state)}
-		${listRegion(
+    body: html2`${waiting(store)}
+			<p class="e84-lede">Every run of every plan.</p>
+			${filterBar(spec2, state)}
+			${listRegion(
       spec2,
       state,
       page2.total,
-      dataTable({
-        columns: ["Run", "Plan", "State", "Tests", "Build", "Instance", "Coverage", "Model", "Cost", "Started"],
-        rows: page2.rows.map(runRow),
-        scroll: true
-      })
+      dataTable({ columns: header2(state), rows: page2.rows.map(runRow), scroll: true })
     )}`
   };
 }
@@ -44177,9 +44305,9 @@ function redirect(res, location, cookies = []) {
   res.writeHead(303, { ...securityHeaders(), Location: location, "Set-Cookie": cookies });
   res.end();
 }
-function parseCookies(header) {
+function parseCookies(header3) {
   const cookies = {};
-  for (const part of (header ?? "").split(";")) {
+  for (const part of (header3 ?? "").split(";")) {
     const index2 = part.indexOf("=");
     if (index2 < 0) continue;
     try {
@@ -44361,14 +44489,14 @@ data: ${matched.join(",") || "*"}
       Vary: "Cookie"
     });
   }
-  function errorPage(request3, status2, title3, message2) {
+  function errorPage(request3, status2, title2, message2) {
     render(request3, {
-      title: title3,
+      title: title2,
       section: null,
       subjects: ["inbox"],
       status: status2,
       back: "/",
-      body: html2`${heading({ title: title3, sub: message2 })}
+      body: html2`${heading({ title: title2, sub: message2 })}
 				<p class="e84-actions">
 					${formButton({ label: "Needs you", href: "/", emphasis: "primary" })}
 					${formButton({ label: "Plans", href: "/plans" })} ${formButton({ label: "Runs", href: "/runs" })}
@@ -44442,8 +44570,8 @@ data: ${matched.join(",") || "*"}
     const subjects = new Set(
       (request3.url.searchParams.get("subjects") ?? "").split(",").map((subject) => subject.trim()).filter(Boolean)
     );
-    const header = request3.req.headers["last-event-id"];
-    const after = Number(header ?? request3.url.searchParams.get("after") ?? Number.NaN);
+    const header3 = request3.req.headers["last-event-id"];
+    const after = Number(header3 ?? request3.url.searchParams.get("after") ?? Number.NaN);
     request3.res.writeHead(200, {
       ...securityHeaders(),
       "Content-Type": "text/event-stream; charset=utf-8",
@@ -44872,13 +45000,13 @@ data: ${matched.join(",") || "*"}
       confirm: false
     };
     const page2 = bulkPage(request3, back, state);
-    const waiting = what === "claims" ? claimsAcross(store).filter((claim) => !claim.decision).map((claim) => ({
+    const waiting2 = what === "claims" ? claimsAcross(store).filter((claim) => !claim.decision).map((claim) => ({
       key: `claim:${claim.planId}:${claim.id}`,
       planId: claim.planId,
       id: claim.id,
       explorationId: claim.explorationId
     })) : needsYou(store).items.filter((item) => item.kind === "question" || item.kind === "gap");
-    const found = picks.map((key2) => waiting.find((item) => item.key === key2));
+    const found = picks.map((key2) => waiting2.find((item) => item.key === key2));
     const gone = picks.filter((_, index2) => !found[index2]);
     if (!picks.length) state.error = "Select at least one item.";
     else if (gone.length)
@@ -46806,17 +46934,17 @@ var commands = {
     readOnly: true,
     run: (store, _args, context2) => performAction(store, "inbox", {}, context2),
     print: (reply) => {
-      const waiting = reply.data;
+      const waiting2 = reply.data;
       return {
         facts: {
-          gaps: waiting.gaps.length,
-          plans: waiting.plans.length,
-          results: waiting.results.length,
-          claims: waiting.claims.length || void 0,
-          requests: waiting.requests.length
+          gaps: waiting2.gaps.length,
+          plans: waiting2.plans.length,
+          results: waiting2.results.length,
+          claims: waiting2.claims.length || void 0,
+          requests: waiting2.requests.length
         },
         lines: [
-          ...waiting.gaps.map(
+          ...waiting2.gaps.map(
             (gap) => gap.explorationId ? [`${gap.planId}/${gap.gapId}`, "question", gap.severity, gap.explorationId, gap.question] : gap.runId ? [
               `${gap.planId}@${gap.revision}/${gap.gapId}`,
               "run_gap",
@@ -46825,13 +46953,13 @@ var commands = {
               gap.question
             ] : [`${gap.planId}@${gap.revision}/${gap.gapId}`, "gap", gap.severity, gap.question]
           ),
-          ...waiting.plans.map((plan) => [
+          ...waiting2.plans.map((plan) => [
             `${plan.planId}@${plan.revision}`,
             "plan",
             short3(plan.sha256),
             plan.summary
           ]),
-          ...waiting.results.map((result) => [
+          ...waiting2.results.map((result) => [
             result.runId,
             "result",
             `${result.planId}@${result.revision}`,
@@ -46839,7 +46967,7 @@ var commands = {
             result.coverage,
             Object.entries(result.counts).map(([outcome, count2]) => `${outcome}=${count2}`)
           ]),
-          ...waiting.claims.map((claim) => [
+          ...waiting2.claims.map((claim) => [
             `${claim.planId}/${claim.claimId}`,
             "claim",
             claim.state,
@@ -46847,7 +46975,7 @@ var commands = {
             claim.title,
             ...claim.reason ? [claim.reason] : []
           ]),
-          ...waiting.requests.map((request3) => [
+          ...waiting2.requests.map((request3) => [
             request3.planId,
             "requested",
             request3.target,
@@ -48468,23 +48596,23 @@ var commands = {
     readOnly: true,
     run: (store, args) => {
       const statement = queryStatement(store, value(args, "sql"));
-      const columns = statement.columns().map((column2) => column2.name);
+      const columns3 = statement.columns().map((column2) => column2.name);
       const rows3 = readOnly2(() => statement.all()).map(
         (row2) => Object.fromEntries(
-          columns.map((column2) => {
+          columns3.map((column2) => {
             const field2 = row2[column2];
             return [column2, field2 instanceof Uint8Array ? `<blob ${field2.length} bytes>` : field2];
           })
         )
       );
-      return completed("query", { columns, rows: rows3 });
+      return completed("query", { columns: columns3, rows: rows3 });
     },
     print: (reply) => {
-      const columns = reply.data.columns;
+      const columns3 = reply.data.columns;
       const rows3 = reply.data.rows;
       return {
         facts: { rows: rows3.length },
-        lines: [columns, ...rows3.map((row2) => columns.map((name2) => row2[name2]))]
+        lines: [columns3, ...rows3.map((row2) => columns3.map((name2) => row2[name2]))]
       };
     }
   }
@@ -49974,11 +50102,11 @@ function runProfile(store, run2) {
   return JSON.parse(row2.body);
 }
 function toolNames(workspace2, execution) {
-  const kindOf = (name2) => recipes(workspace2).find((recipe) => recipe.name === name2)?.kind ?? "cli";
+  const kindOf2 = (name2) => recipes(workspace2).find((recipe) => recipe.name === name2)?.kind ?? "cli";
   const tools = planTools(execution.planRequest, execution.profile);
   return testerTools(
     workspace2,
-    tools.filter((tool) => tool.kind === kindOf(tool.name)).map((tool) => tool.name),
+    tools.filter((tool) => tool.kind === kindOf2(tool.name)).map((tool) => tool.name),
     true
   );
 }

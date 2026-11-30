@@ -1294,6 +1294,7 @@ button.e84-hint:hover {
 .e84-setup {
 	display: flex;
 	flex-direction: column;
+	gap: var(--space-1);
 }
 .e84-setup__row {
 	display: grid;
@@ -1302,6 +1303,7 @@ button.e84-hint:hover {
 	align-items: center;
 	min-height: var(--control-h);
 	padding: 0 var(--space-3);
+	flex-shrink: 0;
 }
 .e84-setup__label {
 	display: flex;
@@ -5526,7 +5528,7 @@ div.e84-dialog {
 .e84-prompt__hints {
 	flex: 1 1 0;
 	flex-wrap: nowrap;
-	justify-content: flex-end;
+	justify-content: safe flex-end;
 	min-width: 0;
 	overflow: hidden;
 }

@@ -140,6 +140,10 @@ export function announce(text) {
 
 export function attachStatusBar() {
 	window.addEventListener('resize', fitPath)
+	document.fonts.ready.then(() => {
+		fitPath()
+		showHints()
+	})
 	window.addEventListener('resize', () => {
 		dockRoom()
 		showHints()

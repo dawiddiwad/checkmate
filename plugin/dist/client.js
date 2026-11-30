@@ -927,6 +927,8 @@
     for (const row of document.querySelectorAll("[data-nav]")) {
       row.setAttribute("aria-selected", row.dataset.target === view ? "true" : "false");
     }
+    const frame = panel()?.querySelector(":scope > template[data-frame]");
+    if (frame) document.querySelector("[data-frame-title]")?.replaceChildren(frame.content.cloneNode(true));
     const title = panel()?.dataset.title;
     if (title) document.title = `${title} \xB7 ${review.dataset.plan} \xB7 Checkmate`;
     applyPicks();

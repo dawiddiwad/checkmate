@@ -405,8 +405,8 @@ export function extraOf(context: Context, review: Review, item: Item) {
 		html`<div class="e84-row__extra" data-extra="${field}" hidden>
 			<form method="post" action="${url}" class="e84-form" data-field-form>
 				${hiddenFields(context, item, fields)} ${item.kind === 'gap' ? html`<div data-stale-slot></div>` : ''}
-				<label for="${field}-${item.key}">${label}</label>
-				<textarea id="${field}-${item.key}" name="${name}" rows="2" required></textarea>
+				<label class="e84-field__label" for="${field}-${item.key}">${label}</label>
+				<textarea class="e84-input" id="${field}-${item.key}" name="${name}" rows="2" required></textarea>
 				<div class="e84-actions">
 					${button({ label: 'Send', emphasis: 'primary' })}
 					<span class="e84-note">Enter sends. Shift+Enter starts a new line. Esc keeps the draft.</span>
@@ -737,6 +737,34 @@ function buildHeadline(review: Review, defects: number, critical: number) {
 	const outcome =
 		run.completion === 'completed' && counts.length ? counts.join(', ') : words(run.completion ?? 'finalized')
 	return `Build ${run.build}: ${outcome}.`
+}
+
+export function frameOf(review: Review, view: string) {
+	const count = view === 'rules' ? review.map.rows.length - 1 : itemsOf(review, view).length
+	const hot = view === 'needs' && count > 0
+	return html`${review.planId}\\${viewTitle(review, view)}
+	${hot ? html`<span class="e84-hot">${count}</span>` : count}`
+}
+
+export function listCounts(items: Item[]) {
+	const counted = (kind: Kind, blocking = false) =>
+		items.filter((item) => item.kind === kind && item.blocking === blocking).length
+	const open = counted('question') + counted('gap')
+	const blocking = counted('question', true) + counted('gap', true)
+	return [
+		plural(items.length, 'item'),
+		counted('permission') ? plural(counted('permission'), 'permission request') : null,
+		blocking ? `${blocking} block` : null,
+		counted('finding') ? `${counted('finding')} triage` : null,
+		counted('defect') ? plural(counted('defect'), 'defect') : null,
+		counted('approval') ? `${counted('approval')} approve` : null,
+		open ? `${open} ask` : null,
+		counted('deferred') ? `${counted('deferred')} deferred` : null,
+		counted('answered') ? `${counted('answered')} answered` : null,
+		counted('rejected') ? `${counted('rejected')} rejected` : null,
+	]
+		.filter(Boolean)
+		.join(' · ')
 }
 
 export function verdictLine(review: Review) {

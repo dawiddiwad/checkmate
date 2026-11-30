@@ -6,6 +6,7 @@ import type { Html } from '../html.ts'
 import type { Context } from '../layout.ts'
 import type { Item, Review } from '../review.ts'
 import { notice } from '../components/notice.ts'
+import type { Emphasis } from '../components/button.ts'
 import { button } from '../components/button.ts'
 import { closeButton, drawer, drawerHead } from '../components/drawer.ts'
 import { evidenceFiles, evidencePreview } from '../components/evidence-viewer.ts'
@@ -62,6 +63,7 @@ function textForm(
 		value?: string
 		more?: Html
 		missing: string
+		emphasis: Emphasis
 	}
 ) {
 	return html`<form method="post" action="${spec.action}" class="e84-form" id="${spec.id}" data-field-form>
@@ -77,10 +79,8 @@ function textForm(
 		>
 ${spec.value ?? ''}</textarea>
 		${spec.more ?? ''}
-		<div class="e84-actions">
-			${button({ label: spec.send, emphasis: item.blocking ? 'unblocks' : 'primary', mainAction: true })}
-			<span class="e84-note e84-muted">Enter sends. Shift+Enter starts a new line.</span>
-		</div>
+		<span class="e84-field__help">Enter sends. Shift+Enter starts a new line.</span>
+		<div class="e84-drawer__actions">${button({ label: spec.send, emphasis: spec.emphasis })}</div>
 	</form>`
 }
 
@@ -111,32 +111,37 @@ function claimBody(
 		: null
 	return html`${
 			uncertain.length
-				? html`<p class="sc-why">
-						${uncertain.map((reason) => `${words(reason.reason)}${reason.text ? `: ${reason.text}` : ''}`).join(' · ')}
-					</p>`
+				? notice({
+						kind: 'info',
+						content: uncertain
+							.map((reason) => `${words(reason.reason)}${reason.text ? `: ${reason.text}` : ''}`)
+							.join(' · '),
+					})
 				: ''
 		}
-		<div class="sc-compare">
-			<div>
-				<span class="e84-muted">Expected</span>
-				<p>${claim.expected}</p>
-			</div>
-			<div>
-				<span class="e84-muted">Actual</span>
-				<p>${claim.actual}</p>
-			</div>
+		<div class="e84-compare">
+			<section class="e84-frame e84-frame--single">
+				<h3 class="e84-frame__title">Expected</h3>
+				<p class="e84-lower">${claim.expected}</p>
+			</section>
+			<section class="e84-frame e84-frame--single">
+				<h3 class="e84-frame__title">Actual</h3>
+				<p class="e84-lower">${claim.actual}</p>
+			</section>
 		</div>
 		${
 			claim.steps?.length
-				? html`<div>
-						<span class="e84-muted">Steps</span>
-						<ol class="e84-steps">
+				? html`<div class="e84-record__part">
+						<span class="e84-record__label">Steps</span>
+						<ol class="e84-steps e84-lower">
 							${(Array.isArray(claim.steps) ? claim.steps : [claim.steps]).map((step) => html`<li>${step}</li>`)}
 						</ol>
 					</div>`
 				: ''
 		}
-		<div><span class="e84-muted">Evidence</span>${evidenceFiles({ files, base, current: null })}</div>
+		<div class="e84-record__part">
+			<span class="e84-record__label">Evidence</span>${evidenceFiles({ files, base, current: null })}
+		</div>
 		${recordFacts({
 			rows: [
 				['Across builds', acrossBuilds(review, item)],
@@ -155,6 +160,7 @@ function claimBody(
 						label: 'Why is it not a defect?',
 						name: 'rationale',
 						send: 'Reject',
+						emphasis: 'primary',
 						missing: 'Write a short reason for the reject.',
 						fields: [['verdict', 'rejected']],
 						value: state?.values.rationale,
@@ -169,6 +175,7 @@ function claimBody(
 						label: 'Hand over to whom?',
 						name: 'to',
 						send: 'Hand over',
+						emphasis: 'primary',
 						missing: 'Name who takes the defect.',
 						fields: [['claim', item.id]],
 					})
@@ -200,24 +207,40 @@ function questionFacts(review: Review, item: Item) {
 	})
 }
 
-function questionBody(context: Context, review: Review, item: Item, back: string, state: FormState | null) {
+function questionBody(
+	context: Context,
+	review: Review,
+	item: Item,
+	back: string,
+	state: FormState | null,
+	options: Html[]
+) {
 	const question = item.question
 	const open = item.kind === 'question' || item.kind === 'gap' || item.kind === 'deferred'
 	const more = html`<details class="e84-fold">
 		<summary>Source and reason</summary>
 		<div class="e84-form">
-			<label for="answer-source">Source</label>
+			<label class="e84-field__label" for="answer-source">Source</label>
 			<input
+				class="e84-input"
 				id="answer-source"
 				name="source"
 				value="${state?.values.source ?? ''}"
 				placeholder="${context.actor ?? 'You'}, in the review UI"
 			/>
-			<label for="answer-rationale">Reason</label>
-			<input id="answer-rationale" name="rationale" value="${state?.values.rationale ?? ''}" />
+			<label class="e84-field__label" for="answer-rationale">Reason</label>
+			<input class="e84-input" id="answer-rationale" name="rationale" value="${state?.values.rationale ?? ''}" />
 		</div>
 	</details>`
-	return html`${question?.actual ? html`<p class="sc-today"><span class="e84-muted">What the build does</span>${question.actual}</p>` : ''}
+	return html`${
+		question?.actual
+			? html`<p class="e84-record__part">
+					<span class="e84-record__label">What the build does</span
+					><span class="e84-lower">${question.actual}</span>
+				</p>`
+			: ''
+	}
+	${optionsSection(options)}
 	${
 		open
 			? textForm(context, item, back, {
@@ -226,6 +249,7 @@ function questionBody(context: Context, review: Review, item: Item, back: string
 					label: 'How it should be, in one sentence',
 					name: 'value',
 					send: 'Send the answer',
+					emphasis: 'unblocks',
 					missing: 'Write the answer.',
 					fields: [
 						...(item.kind === 'gap' ? [['sha', review.sha] as [string, string]] : []),
@@ -243,12 +267,19 @@ function approvalBody(store: Store, context: Context, item: Item, back: string, 
 	if (item.key.startsWith('p:')) {
 		const [planId, revision] = item.id.split('@')
 		const detail = planDetail(store, planId, Number(revision))
-		return html`<p class="sc-today">${detail.plan.objective}</p>
+		return html`<p class="e84-lower">${detail.plan.objective}</p>
 			${approvalPanel(store, context, detail, state, extra)}
 			<p class="e84-field__help"><a href="${item.href}">Open the full plan</a></p>`
 	}
 	return html`${runSummary(store, item.id)} ${runDecision(store, context, item.id, state, extra)}
 		<p class="e84-field__help"><a href="${item.href}">Open the full run</a></p>`
+}
+
+function optionsSection(options: Html[]) {
+	if (!options.length) return ''
+	return html`<div class="e84-options__section">
+		<div class="e84-options" aria-label="Options">${options}</div>
+	</div>`
 }
 
 export function recordDrawer(
@@ -267,11 +298,12 @@ export function recordDrawer(
 		? claimBody(context, store, review, item, base, list, state)
 		: item.kind === 'approval'
 			? approvalBody(store, context, item, list, state)
-			: questionBody(context, review, item, list, state)
+			: questionBody(context, review, item, list, state, options)
 	const when = item.claim ? null : (item.question?.at ?? item.waiting?.since ?? null)
 	return drawer({
 		back: list,
 		key: `record:${item.key}`,
+		label: item.id,
 		path: `${review.planId} › ${view === 'needs' ? 'Needs you' : view.replace(/^[a-z]+:/, '')} › ${item.id}`,
 		slot:
 			state && item.kind !== 'approval'
@@ -287,8 +319,11 @@ export function recordDrawer(
 				<span class="e84-row__id">${item.id}</span>
 				${when ? html`<span class="e84-row__id">${time(when)}</span>` : ''}`,
 			title: item.title,
-			facts: item.claim || item.kind === 'approval' ? '' : questionFacts(review, item),
-			options,
+			facts:
+				item.claim || item.kind === 'approval'
+					? ''
+					: html`<div class="e84-drawer__facts">${questionFacts(review, item)}</div>`,
+			options: item.claim ? options : [],
 		}),
 		body,
 	})
@@ -298,21 +333,22 @@ export function evidenceViewer(store: Store, review: Review, item: Item, view: s
 	const files = filesOf(store, review, item)
 	const base = reviewHref(review.planId, view, `&item=${encodeURIComponent(item.key)}`)
 	const shown = Math.min(Math.max(0, index), files.length - 1)
-	return html`<section class="sc-viewer" aria-label="Evidence of ${item.id}" data-viewer-pane data-back="${base}">
-		<div class="sc-pane-h">
-			<p class="e84-crumb">
+	return html`<section class="e84-viewer" aria-label="Evidence of ${item.id}" data-viewer-pane data-back="${base}">
+		<p class="e84-frame__title" aria-hidden="true">Evidence ${item.id}</p>
+		<div class="e84-viewer__bar">
+			<p class="e84-crumb e84-viewer__path">
 				${review.planId} › ${item.id} › Evidence › <span data-file-name>${files[shown]?.name ?? ''}</span>
 			</p>
 			${closeButton({ href: base })}
 		</div>
-		<div class="sc-viewer-b">
+		<div class="e84-viewer__body">
 			${evidenceFiles({ files, base, current: shown, inViewer: true })}
-			<div>
+			<div class="e84-viewer__figures">
 				${files.map(
 					(file, n) =>
-						html`<figure class="sc-shot" data-vfig="${n}" ${n === shown ? '' : html`hidden`}>
+						html`<figure class="e84-viewer__shot" data-vfig="${n}" ${n === shown ? '' : html`hidden`}>
 							${evidencePreview({ file })}
-							<figcaption>
+							<figcaption class="e84-viewer__caption">
 								<span class="e84-ell" title="${file.name}"
 									>${file.name}${file.size ? ` · ${size(file.size)}` : ''}</span
 								>

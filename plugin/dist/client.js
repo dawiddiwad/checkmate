@@ -488,7 +488,8 @@
         if (state.level === "nav") return row.getAttribute("aria-expanded") === "false" ? "expand" : "enter list";
         if (state.level === "detail") return row.dataset.href ? "view" : null;
         if (state.level === "viewer") return null;
-        if (row.classList.contains("is-many") || row.querySelector(":scope > .asks")) return "options";
+        if (row.classList.contains("is-many") || row.querySelector(":scope > .e84-row__options--asks"))
+          return "options";
         return row.dataset.href ? "open" : null;
       }
     },

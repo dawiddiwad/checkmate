@@ -196,7 +196,7 @@ export function hidden(name: string, value: string) {
 
 export function rowOptions(context: Context, item: Permission, returnTo: string) {
 	return html`<div
-		class="e84-row__options asks"
+		class="e84-row__options e84-row__options--asks"
 		aria-label="Options"
 		title="${plural(optionCount(item), 'option')}. Open the request to see them."
 	>
@@ -254,8 +254,11 @@ export function asked(item: Permission) {
 		.map((key) => input[key])
 		.find((value) => typeof value === 'string')
 	const block = (label: string, text: string) =>
-		html`<p class="e84-field__label">${label}</p>
-			<pre class="e84-code__pre" tabindex="0">${text}</pre>`
+		html`<div class="e84-perm__label">${label}</div>
+			<div class="e84-code">
+				<div class="e84-code__bar"><span>${item.tool}</span></div>
+				<pre class="e84-code__pre" tabindex="0">${text}</pre>
+			</div>`
 	if (typeof input.command === 'string') return block('Command', input.command)
 	if (typeof path === 'string') {
 		const body =
@@ -264,9 +267,7 @@ export function asked(item: Permission) {
 				: item.tool === 'Edit' || item.tool === 'MultiEdit' || item.tool === 'NotebookEdit'
 					? block('Change', cut(edits(input)))
 					: ''
-		return html`<p class="e84-field__label">File</p>
-			<pre class="e84-code__pre" tabindex="0">${path}</pre>
-			${body}`
+		return html`${block('File', path)} ${body}`
 	}
 	return block('Input', JSON.stringify(item.input, null, 2))
 }
@@ -356,7 +357,7 @@ export function permissionHistory(store: Store, explorationId: string, params: U
 	})
 }
 
-function decisionPill(item: Permission) {
+export function decisionPill(item: Permission) {
 	const kind = item.decision!.kind
 	const look: Record<string, [string, string]> = {
 		allow: ['Allowed', 'allowed'],

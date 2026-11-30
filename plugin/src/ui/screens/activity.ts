@@ -1,18 +1,21 @@
 import type { Store } from '../../store.ts'
 import type { RequestRecord } from '../../requests.ts'
 import { allRequests, isEnded } from '../../requests.ts'
-import type { Run } from '../activity.ts'
+import { explorationEvents } from '../../explorations.ts'
+import { explorationPermissions } from '../../permissions.ts'
+import { explorationLive } from '../../views.ts'
+import type { ModemLine, Run } from '../activity.ts'
 import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
 import type { ListSpec } from '../lists.ts'
 import { instanceChoice, stopDialog, stopOption, testAgainOption, testDialog } from '../actions.ts'
-import { allRuns } from '../activity.ts'
+import { allRuns, modemLines } from '../activity.ts'
+import { blockingBanner } from '../components/banner.ts'
 import { emptyNotice } from '../components/empty-state.ts'
-import { dataTable, tableRow } from '../components/data-table.ts'
+import { frame } from '../components/frame.ts'
+import { key } from '../components/key.ts'
 import { listRow, optionsBox } from '../components/list-row.ts'
-import { metrics } from '../components/metric.ts'
-import { heading } from '../components/page-heading.ts'
-import { statusMark } from '../components/status-mark.ts'
+import { markGlyph, markKindOf, statusMark } from '../components/status-mark.ts'
 import { asList, duration, html, money, plural, time } from '../html.ts'
 import { listHref, listState, pageTrail, pager } from '../lists.ts'
 
@@ -28,22 +31,128 @@ const spec: ListSpec = {
 	none: ['No run or chat message yet.', 'Start a test with Test build… in a plan, or press / and ask Checkmate.'],
 }
 
-function sentence(run: Run) {
-	return run.outcome
+const toneClass: Record<ModemLine['tone'], string> = {
+	plain: 'e84-line',
+	fail: 'e84-line e84-line--fail',
+	'needs-you': 'e84-line e84-line--needs-you',
+	paused: 'e84-line e84-line--paused',
 }
 
-function meta(run: Run, now: number) {
+const toneMark: Record<ModemLine['tone'], Html | ''> = {
+	plain: '',
+	fail: markGlyph('fail'),
+	'needs-you': markGlyph('you'),
+	paused: markGlyph('stop'),
+}
+
+function clockTime(iso: string) {
+	return new Date(iso).toTimeString().slice(0, 8)
+}
+
+function modemLine(line: ModemLine, last: boolean) {
+	return html`<div class="${toneClass[line.tone]}">
+		<time class="e84-line__time" datetime="${line.at}">${clockTime(line.at)}</time
+		><span class="e84-line__who">${line.who}</span
+		><span class="e84-line__text"
+			>${toneMark[line.tone]}${toneMark[line.tone] ? ' ' : ''}${line.text}${
+				last ? html`<span class="e84-cursor e84-blink" aria-hidden="true"></span>` : ''
+			}</span
+		>
+	</div>`
+}
+
+export function modemFrame({
+	explorationId,
+	lines,
+	region,
+}: {
+	explorationId: string
+	lines: ModemLine[]
+	region: string
+}) {
+	const body = lines.length
+		? lines.map((line, index) => modemLine(line, index === lines.length - 1))
+		: html`<p class="e84-note">No line yet.</p>`
+	return frame({
+		title: `Modem · ${explorationId}`,
+		body: html`<div class="e84-console" role="log" aria-label="Modem log of ${explorationId}">${body}</div>`,
+		attrs: { 'data-region': region },
+	})
+}
+
+export function keysFrame(hints: Array<[string, string]>) {
+	return frame({
+		title: 'Keys',
+		body: html`<div class="e84-hints">
+			${hints.map(([name, text]) => html`<span class="e84-hint">${key({ name })} ${text}</span>`)}
+		</div>`,
+	})
+}
+
+type Live = ReturnType<typeof explorationLive>
+
+function testerTone(explorer: Live['explorers'][number], asking: Set<string>) {
+	if (asking.has(explorer.explorer)) return 'e84-tester e84-tester--needs-you'
+	if (explorer.pausedAt) return 'e84-tester e84-tester--paused'
+	return 'e84-tester'
+}
+
+function testerText(live: Live, explorer: Live['explorers'][number], asking: Set<string>) {
+	if (asking.has(explorer.explorer)) return 'Asks for permission — waiting on you'
+	if (explorer.pausedAt) return `Paused — ${live.paused ?? 'waiting on you'}`
+	return explorer.activity ?? (explorer.turn ? `${explorer.turn} turn` : 'Not started')
+}
+
+function testersFrame(store: Store, explorationId: string) {
+	const live = explorationLive(store, explorationId)
+	const asking = new Set(
+		explorationPermissions(store, explorationId).flatMap((item) =>
+			!item.decision && item.tester ? [item.who] : []
+		)
+	)
+	const lines = live.explorers.map(
+		(explorer) =>
+			html`<div class="${testerTone(explorer, asking)}">
+				<span class="e84-tester__who">${explorer.explorer}</span>${markGlyph(markKindOf(explorer.state))}<span
+					class="e84-tester__text"
+					>${testerText(live, explorer, asking)}</span
+				>
+			</div>`
+	)
+	return frame({
+		title: 'Testers',
+		body: lines.length ? html`${lines}` : html`<p class="e84-note">No tester has started yet.</p>`,
+		attrs: { 'data-region': 'activity-testers' },
+	})
+}
+
+function options(run: Run) {
+	const list: Html[] = []
+	if (run.stoppable) list.push(stopOption(run.explorationId))
+	if (['failed', 'stopped', 'interrupted'].includes(run.state) && !run.running) list.push(testAgainOption(run))
+	return list
+}
+
+function join(items: Array<Html | string | null>, separator: string): Html {
+	const shown = items.filter((item): item is Html | string => item !== null)
+	return html`${shown.map((item, index) => (index ? html`${separator}${item}` : item))}`
+}
+
+function runMeta(run: Run, now: number) {
 	const end = run.endedAt ? Date.parse(run.endedAt) : now
 	const spent = Math.max(0, end - Date.parse(run.startedAt))
-	return [
-		run.actor,
-		time(run.startedAt),
-		run.running ? html`<span data-since="${run.startedAt}">${duration(spent)}</span>` : duration(spent),
-		run.costUsd === null ? null : money(run.costUsd),
-	]
+	return join(
+		[
+			run.actor,
+			time(run.startedAt),
+			run.running ? html`<span data-since="${run.startedAt}">${duration(spent)}</span>` : duration(spent),
+			run.costUsd === null ? null : money(run.costUsd),
+		],
+		' · '
+	)
 }
 
-function metaText(run: Run, now: number) {
+function runMetaText(run: Run, now: number) {
 	const end = run.endedAt ? Date.parse(run.endedAt) : now
 	return [
 		run.actor,
@@ -55,83 +164,26 @@ function metaText(run: Run, now: number) {
 		.join(' · ')
 }
 
-function options(run: Run) {
-	const list: Html[] = []
-	if (run.stoppable) list.push(stopOption(run.explorationId))
-	if (['failed', 'stopped', 'interrupted'].includes(run.state) && !run.running) list.push(testAgainOption(run))
-	return list
-}
-
-function tableEntry(entry: TableEntry) {
-	return tableRow({
-		attrs: {
-			id: entry.id,
-			'data-row': true,
-			'data-key': entry.key,
-			'data-href': entry.href,
-			'data-label': entry.label,
-		},
-		cells: [
-			entry.mark,
-			{ content: html`<a href="${entry.href}">${entry.shownId}</a>`, attrs: { class: 'is-mono' } },
-			{ content: entry.title, attrs: { class: 'is-title', title: entry.title } },
-			{ content: html`${entry.meta} ${entry.options}`, attrs: { class: 'is-muted', title: entry.metaText } },
-		],
-	})
-}
-
-type TableEntry = {
-	id: string
-	key: string
-	href: string
-	label: string
-	mark: Html
-	shownId: string
-	title: string
-	meta: Html
-	metaText: string
-	options: Html | ''
-}
-
-function row(run: Run, n: number, now: number, shape: Shape) {
-	const items = options(run)
-	const title = `${run.planId} · ${run.follow ? 'Follow-up' : 'Test'} ${run.build}${run.level && !run.follow ? ` · ${run.level}` : ''}${sentence(run) ? ` · ${sentence(run)}` : ''}`
-	const label = run.follow ? `${run.explorationId} follow-up` : run.explorationId
-	if (shape === 'table')
-		return tableEntry({
-			id: `run-${n}`,
-			key: run.key,
-			href: `/explorations/${run.explorationId}`,
-			label,
-			mark: statusMark({ state: run.state }),
-			shownId: run.explorationId,
-			title,
-			meta: join(meta(run, now), ' · '),
-			metaText: metaText(run, now),
-			options: optionsBox(items),
-		})
+function runRow(run: Run, n: number, now: number) {
+	const title = `${run.planId} · ${run.follow ? 'Follow-up' : 'Test'} ${run.build}${run.level && !run.follow ? ` · ${run.level}` : ''}${run.outcome ? ` · ${run.outcome}` : ''}`
 	return listRow({
 		id: `run-${n}`,
 		key: run.key,
 		href: `/explorations/${run.explorationId}`,
-		label,
+		label: run.follow ? `${run.explorationId} follow-up` : run.explorationId,
+		settled: run.state === 'completed',
 		tag: statusMark({ state: run.state }),
 		shownId: run.explorationId,
 		idTitle: run.explorationId,
 		title,
 		titleText: title,
-		meta: join(meta(run, now), ' · '),
-		metaText: metaText(run, now),
-		options: optionsBox(items),
+		meta: runMeta(run, now),
+		metaText: runMetaText(run, now),
+		options: optionsBox(options(run)),
 	})
 }
 
-function join(items: Array<Html | string | null>, separator: string): Html {
-	const shown = items.filter((item): item is Html | string => item !== null)
-	return html`${shown.map((item, index) => (index ? html`${separator}${item}` : item))}`
-}
-
-function chatRow(turn: RequestRecord, n: number, now: number, shape: Shape) {
+function chatRow(turn: RequestRecord, n: number, now: number) {
 	const start = Date.parse(turn.startedAt ?? turn.askedAt)
 	const end = turn.endedAt ? Date.parse(turn.endedAt) : now
 	const spent = isEnded(turn) ? duration(Math.max(0, end - start)) : null
@@ -147,26 +199,13 @@ function chatRow(turn: RequestRecord, n: number, now: number, shape: Shape) {
 		.filter(Boolean)
 		.join(' · ')
 	const title = `Chat message · ${turn.text.trim().split('\n')[0]}`
-	const mark = statusMark({ state: turn.state, label: turn.state === 'answered' ? 'Completed' : undefined })
-	if (shape === 'table')
-		return tableEntry({
-			id: `chat-row-${n}`,
-			key: `request:${turn.id}`,
-			href: `/chats/${turn.conversation}`,
-			label: turn.id,
-			mark,
-			shownId: turn.id,
-			title,
-			meta: join(meta, ' · '),
-			metaText,
-			options: '',
-		})
 	return listRow({
 		id: `chat-row-${n}`,
 		key: `request:${turn.id}`,
 		href: `/chats/${turn.conversation}`,
 		label: turn.id,
-		tag: mark,
+		settled: turn.state === 'answered',
+		tag: statusMark({ state: turn.state, label: turn.state === 'answered' ? 'Completed' : undefined }),
 		shownId: turn.id,
 		idTitle: turn.id,
 		title,
@@ -176,9 +215,56 @@ function chatRow(turn: RequestRecord, n: number, now: number, shape: Shape) {
 	})
 }
 
-type Shape = 'row' | 'table'
+type Entry = { at: string; running: boolean; render: (n: number, now: number) => Html; run: Run | null }
 
-type Entry = { at: string; running: boolean; render: (n: number, now: number, shape: Shape) => Html; run: Run | null }
+function group({ id, title, rows }: { id: string; title: string; rows: Html[] }) {
+	return html`<section class="e84-activity__group" aria-labelledby="${id}">
+		<h2 class="e84-group" id="${id}">${title}<b>${rows.length}</b></h2>
+		<div class="e84-list e84-list--words" role="list" aria-label="${title}" data-list>${rows}</div>
+	</section>`
+}
+
+function modemSource(runs: Run[]) {
+	return runs.find((run) => run.running && !run.follow) ?? runs.find((run) => !run.follow) ?? null
+}
+
+const activityKeys: Array<[string, string]> = [
+	['↑↓', 'rows'],
+	['→', 'open'],
+	['←', 'back'],
+	['1', 'stop…'],
+	['/', 'find'],
+	['?', 'keys'],
+]
+
+function activitySide(store: Store, runs: Run[], waiting: number) {
+	const source = modemSource(runs)
+	return html`<aside class="e84-col e84-col--side e84-col--end" aria-label="Modem">
+		${
+			waiting
+				? blockingBanner({
+						count: waiting,
+						title: 'Wait on you',
+						text: '',
+						action: '8 Answer',
+						href: '/',
+						form: 'dialog',
+					})
+				: ''
+		}
+		${
+			source
+				? html`${modemFrame({
+						explorationId: source.explorationId,
+						lines: modemLines(explorationEvents(store, source.explorationId)),
+						region: 'activity-modem',
+					})}
+					${testersFrame(store, source.explorationId)}`
+				: ''
+		}
+		${keysFrame(activityKeys)}
+	</aside>`
+}
 
 export function activityPage(
 	store: Store,
@@ -192,13 +278,13 @@ export function activityPage(
 		...runs.map((run): Entry => ({
 			at: run.startedAt,
 			running: run.running,
-			render: (n, now, shape) => row(run, n, now, shape),
+			render: (n, now) => runRow(run, n, now),
 			run,
 		})),
 		...allRequests(store).map((turn): Entry => ({
 			at: turn.askedAt,
 			running: turn.state === 'running' || turn.state === 'waiting',
-			render: (n, now, shape) => chatRow(turn, n, now, shape),
+			render: (n, now) => chatRow(turn, n, now),
 			run: null,
 		})),
 	].sort((a, b) => Number(b.running) - Number(a.running) || b.at.localeCompare(a.at))
@@ -217,52 +303,27 @@ export function activityPage(
 	const choices = planIds.flatMap((planId) => asList(instanceChoice(store, planId)))
 	const dialogs = html`${testDialog(context, null, { build: '', level: 'normal', since: '', until: '', repo: '' }, defaults.build, choices)}
 	${page.rows.flatMap((entry) => (entry.run?.stoppable ? [stopDialog(context, entry.run)] : []))}`
+	const trail = pageTrail(spec, shown, total, 'Activity')
 	return {
 		title: 'Activity',
+		frame: lastPage > 1 ? `Modem — activity · page ${shown.page} of ${lastPage}` : 'Modem — activity',
 		section: 'activity',
 		subjects: ['*'],
 		address: listHref(spec, shown),
-		...pageTrail(spec, shown, total, 'Activity'),
-		body: html`${heading({
-				title: 'Activity',
-				sub: 'Tests, follow-ups, and chat messages. Open an entry to see its run or chat.',
-				actions: metrics({
-					items: [
-						{ value: running.length, name: 'running', waitsOnYou: false },
-						{ value: waiting, name: 'wait on you', waitsOnYou: waiting > 0 },
-					],
-				}),
-			})}
-			<div class="e84-stack e84-stack--loose" data-region="activity" data-list-region>
-				${
-					running.length
-						? html`<section class="e84-sec" aria-labelledby="running-h">
-								<h2 class="e84-section" id="running-h">Running now<b>${running.length}</b></h2>
-								<div class="e84-list activity" role="list" aria-label="Running now" data-list>
-									${running.map((entry) => entry.render(n++, now, 'row'))}
-								</div>
-							</section>`
-						: ''
-				}
-				<section class="e84-sec" aria-labelledby="earlier-h">
-					<h2 class="e84-section" id="earlier-h">Earlier<b>${earlier.length}</b></h2>
-					<p class="e84-note" data-list-count role="status">
-						${total ? `Showing ${first}–${last} of ${plural(total, 'entry', 'entries')}.` : ''}
-					</p>
-					${
-						earlier.length
-							? dataTable({
-									columns: ['State', 'Session', 'What', 'Who and how long'],
-									rows: earlier.map((entry) => entry.render(n++, now, 'table')),
-									scroll: true,
-									attrs: { 'aria-label': 'Earlier runs and chat messages' },
-								})
-							: total
-								? ''
-								: emptyNotice({ what: spec.none[0], next: spec.none[1] })
-					}
-					${total ? pager(spec, shown, total) : ''}
-				</section>
+		...trail,
+		nav: activitySide(store, runs, waiting),
+		body: html`<p class="e84-lede">Tests, follow-ups, and chat messages. Open an entry to see its run or chat.</p>
+			<div class="e84-activity" data-region="activity" data-list-region>
+				<p class="e84-count" data-list-count role="status">
+					${total ? `Showing ${first}–${last} of ${plural(total, 'entry', 'entries')}.` : ''}
+				</p>
+				${running.length ? group({ id: 'running-h', title: 'Running now', rows: running.map((entry) => entry.render(n++, now)) }) : ''}
+				${earlier.length ? group({ id: 'earlier-h', title: 'Earlier', rows: earlier.map((entry) => entry.render(n++, now)) }) : ''}
+				${total ? pager(spec, shown, total) : emptyNotice({ what: spec.none[0], next: spec.none[1] })}
+			</div>
+			<div class="e84-frame__foot">
+				<span>${running.length} running</span> ·
+				<span class="${waiting ? 'e84-hot' : ''}">${waiting} wait on you</span>
 			</div>
 			<div data-region="activity-dialogs">${dialogs}</div>`,
 	}

@@ -163,6 +163,7 @@
 	align-items: center;
 	min-height: var(--control-h);
 	padding: 0 var(--space-3);
+	flex-shrink: 0;
 }
 .e84-setup__label {
 	display: flex;

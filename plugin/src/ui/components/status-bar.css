@@ -55,9 +55,9 @@
 	display: none;
 }
 .e84-prompt__hints {
-	flex: 1 1 0;
+	flex: 0 1 auto;
 	flex-wrap: nowrap;
-	justify-content: flex-end;
+	margin-left: auto;
 	min-width: 0;
 	overflow: hidden;
 }

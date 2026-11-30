@@ -43,6 +43,8 @@ export type Page = {
 	crumbs?: Array<[string, string | null]>
 	frame?: Html | string
 	nav?: Html
+	head?: Html
+	side?: Html
 	back?: string | null
 	address?: string
 	viewer?: boolean
@@ -88,12 +90,14 @@ export function layout(context: Context, page: Page) {
 			>
 				<a class="e84-skip" href="#main">Skip to content</a>
 				<div class="e84-glass e84-crt">
-					<div class="e84-main${page.drawer ? ' has-drawer' : ''}">
+					${page.head ?? ''}
+					<div class="e84-main${page.head ? ' e84-main--hero' : ''}${page.drawer ? ' has-drawer' : ''}">
 						${page.nav ?? ''}
 						<main id="main" class="e84-frame e84-frame--fill" tabindex="-1">
 							<h1 class="e84-frame__title" data-frame-title>${frameTitle(page)}</h1>
 							<div class="e84-frame__scroll" data-scroll>${page.body}</div>
 						</main>
+						${page.side ?? ''}
 					</div>
 					<div class="e84-saystrip" role="status" data-say-strip hidden></div>
 					${context.toast ? html`<div class="e84-notice e84-notice--toast" role="status" data-toast title="${context.toast}">${cut(context.toast)}</div>` : ''}

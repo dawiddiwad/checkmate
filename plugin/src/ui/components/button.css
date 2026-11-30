@@ -22,10 +22,10 @@
 	display: none;
 }
 .e84-btn::before {
-	content: '<\00a0';
+	content: '<\00a0' / '';
 }
 .e84-btn::after {
-	content: '\00a0>';
+	content: '\00a0>' / '';
 }
 .e84-btn:hover {
 	background: var(--amber);
@@ -150,7 +150,7 @@
 	content: none;
 }
 .e84-btn .e84-key::after {
-	content: '\00b7';
+	content: '\00b7' / '';
 	color: inherit;
 }
 .e84-btn .e84-key:empty {

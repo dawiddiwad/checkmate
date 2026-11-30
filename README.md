@@ -16,7 +16,6 @@ The Human review UI shows what waits for you: the evidence, findings and gaps. Y
 
 <img width="1497" height="840" alt="Zrzut ekranu 2026-11-29 o 22 37 35" src="https://github.com/user-attachments/assets/b660eff3-3a15-41fc-93a6-874802ca7161" />
 
-
 <img width="1489" height="838" alt="Zrzut ekranu 2026-11-29 o 22 42 40" src="https://github.com/user-attachments/assets/22536b11-181d-45b4-bb5b-459696f891cc" />
 
 ## In one minute

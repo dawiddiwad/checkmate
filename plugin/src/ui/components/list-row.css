@@ -20,6 +20,10 @@
 .e84-list > .e84-empty {
 	margin: var(--space-2) var(--space-5);
 }
+.e84-list > .e84-empty--line {
+	margin: 0;
+	padding: var(--space-2) var(--space-5);
+}
 .e84-group {
 	display: flex;
 	gap: var(--space-2);
@@ -29,13 +33,14 @@
 	overflow: hidden;
 }
 .e84-group::before {
-	content: '├──';
+	content: '├──' / '';
 }
 .e84-group b::before {
-	content: '── ';
+	content: '── ' / '';
 }
 .e84-group::after {
-	content: '──────────────────────────────────────────────────────────────────────────────────────────────────────────────';
+	content: '──────────────────────────────────────────────────────────────────────────────────────────────────────────────' /
+		'';
 }
 .e84-row {
 	display: grid;
@@ -118,7 +123,7 @@
 	visibility: hidden;
 }
 .e84-row.is-open .e84-row__meta::after {
-	content: '◄ Examine';
+	content: '◄ Examine' / '';
 	position: absolute;
 	right: 0;
 	visibility: visible;
@@ -149,10 +154,10 @@
 	content: none;
 }
 .e84-row__options .e84-btn .e84-key::before {
-	content: '[';
+	content: '[' / '';
 }
 .e84-row__options .e84-btn .e84-key::after {
-	content: ']';
+	content: ']' / '';
 }
 .e84-row__options .e84-btn:hover {
 	background: transparent;

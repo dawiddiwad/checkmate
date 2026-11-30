@@ -60,10 +60,10 @@
 	text-decoration: underline;
 }
 .e84-th[aria-sort='ascending']::after {
-	content: '▲';
+	content: '▲' / '';
 }
 .e84-th[aria-sort='descending']::after {
-	content: '▼';
+	content: '▼' / '';
 }
 .e84-th[aria-sort='ascending'],
 .e84-th[aria-sort='descending'] {

@@ -21,6 +21,16 @@
 	flex-shrink: 0;
 	gap: var(--pad-dialog);
 }
+.e84-main > .e84-col--side {
+	min-height: 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ember) var(--glass);
+}
+.e84-main > .e84-col--side > .e84-banner {
+	margin: 0 var(--space-3) var(--space-3) 0;
+}
 .e84-col--drawer {
 	width: var(--drawer-w);
 	flex-shrink: 0;
@@ -70,14 +80,14 @@
 .e84-drawer > .e84-frame__title::before,
 .e84-find > .e84-frame__title::before,
 .e84-composer > .e84-frame__title::before {
-	content: '[\00a0';
+	content: '[\00a0' / '';
 }
 .e84-frame > .e84-frame__title::after,
 .e84-dialog > .e84-frame__title::after,
 .e84-drawer > .e84-frame__title::after,
 .e84-find > .e84-frame__title::after,
 .e84-composer > .e84-frame__title::after {
-	content: '\00a0]';
+	content: '\00a0]' / '';
 }
 .e84-app h1.e84-frame__title {
 	font-size: 30px;
@@ -117,10 +127,10 @@
 	color: var(--muted);
 }
 .e84-frame--single > .e84-frame__title::before {
-	content: '┤\00a0';
+	content: '┤\00a0' / '';
 }
 .e84-frame--single > .e84-frame__title::after {
-	content: '\00a0├';
+	content: '\00a0├' / '';
 }
 .e84-frame--single.e84-frame--hot,
 .e84-frame--hot-single {
@@ -292,7 +302,7 @@ main.e84-frame:focus {
 	color: var(--muted);
 }
 .e84-crumb__sep::before {
-	content: '\\';
+	content: '\\' / '';
 }
 .e84-app .e84-crumb a {
 	color: var(--muted);
@@ -315,11 +325,12 @@ main.e84-frame:focus {
 	overflow: hidden;
 }
 .e84-section::before {
-	content: '├──';
+	content: '├──' / '';
 	white-space: pre;
 }
 .e84-section::after {
-	content: '──────────────────────────────────────────────────────────────────────────────────────────────────────────────';
+	content: '──────────────────────────────────────────────────────────────────────────────────────────────────────────────' /
+		'';
 	flex: 1 1 0;
 	min-width: 0;
 	overflow: hidden;
@@ -329,7 +340,7 @@ main.e84-frame:focus {
 	order: 2;
 }
 .e84-section--sub::before {
-	content: '│ ·';
+	content: '│ ·' / '';
 }
 .e84-sec {
 	display: flex;
@@ -343,10 +354,10 @@ main.e84-frame:focus {
 	color: var(--muted);
 }
 .e84-details > summary::before {
-	content: '► ';
+	content: '► ' / '';
 }
 .e84-details[open] > summary::before {
-	content: '▼ ';
+	content: '▼ ' / '';
 }
 .e84-details > summary:hover {
 	color: var(--ink);
@@ -381,6 +392,12 @@ main.e84-frame:focus {
 		flex: 0 0 auto;
 	}
 	.e84-frame__scroll {
+		flex: 0 0 auto;
+		overflow: visible;
+	}
+	.e84-main > .e84-col--side,
+	.e84-main > .e84-col--drawer {
+		width: auto;
 		overflow: visible;
 	}
 	.e84-split {

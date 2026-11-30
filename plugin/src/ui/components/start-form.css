@@ -18,10 +18,10 @@
 	gap: 0;
 }
 .e84-start__folds > .e84-fold > summary::before {
-	content: '►\00a0';
+	content: '►\00a0' / '';
 }
 .e84-start__folds > .e84-fold[open] > summary::before {
-	content: '▼\00a0';
+	content: '▼\00a0' / '';
 }
 .e84-start__folds > .e84-fold > summary::after {
 	content: none;
@@ -124,7 +124,7 @@
 	text-transform: none;
 }
 .e84-form__req::before {
-	content: '· ';
+	content: '· ' / '';
 }
 .e84-form__kind,
 .e84-form__source {

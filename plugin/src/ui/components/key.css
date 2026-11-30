@@ -4,11 +4,11 @@
 	white-space: nowrap;
 }
 .e84-key::before {
-	content: '[';
+	content: '[' / '';
 	color: var(--muted);
 }
 .e84-key::after {
-	content: ']';
+	content: ']' / '';
 	color: var(--muted);
 }
 .e84-key--hot {

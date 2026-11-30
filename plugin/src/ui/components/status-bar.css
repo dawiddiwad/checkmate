@@ -27,7 +27,7 @@
 	flex: none;
 }
 .e84-prompt__path li::before {
-	content: '\\';
+	content: '\\' / '';
 }
 .e84-app .e84-prompt__path a {
 	text-decoration: none;
@@ -82,10 +82,10 @@
 	color: var(--needs-you);
 }
 .e84-prompt__live::before {
-	content: '[~] ';
+	content: '[~] ' / '';
 }
 .e84-prompt__live.is-off::before {
-	content: '[-] ';
+	content: '[-] ' / '';
 }
 .e84-prompt__actor {
 	max-width: 16ch;

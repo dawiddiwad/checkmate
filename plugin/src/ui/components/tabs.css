@@ -19,10 +19,10 @@
 	white-space: nowrap;
 }
 .e84-tab::before {
-	content: '[\00a0';
+	content: '[\00a0' / '';
 }
 .e84-tab::after {
-	content: '\00a0]';
+	content: '\00a0]' / '';
 }
 .e84-tab:hover {
 	background: var(--hover);

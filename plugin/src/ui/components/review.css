@@ -104,7 +104,7 @@
 	color: var(--muted);
 }
 .e84-record__label::after {
-	content: ':';
+	content: ':' / '';
 }
 .e84-drawer__facts > .e84-facts dd {
 	color: var(--muted);
@@ -146,10 +146,10 @@
 	text-shadow: var(--glow-cyan);
 }
 .e84-viewer > .e84-frame__title::before {
-	content: '[\00a0';
+	content: '[\00a0' / '';
 }
 .e84-viewer > .e84-frame__title::after {
-	content: '\00a0]';
+	content: '\00a0]' / '';
 }
 .e84-viewer__bar {
 	display: flex;

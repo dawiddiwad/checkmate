@@ -34,10 +34,10 @@
 	display: block;
 }
 .e84-plan-decide > .e84-card > .e84-card__title::before {
-	content: '┤\00a0';
+	content: '┤\00a0' / '';
 }
 .e84-plan-decide > .e84-card > .e84-card__title::after {
-	content: '\00a0├';
+	content: '\00a0├' / '';
 }
 .e84-plan-decide--hot > .e84-card {
 	border-color: var(--cyan);
@@ -82,7 +82,7 @@
 	text-transform: none;
 }
 .e84-plan-test__pre > li::before {
-	content: '· ';
+	content: '· ' / '';
 	color: var(--muted);
 }
 .e84-plan-checks {
@@ -120,7 +120,7 @@
 	text-transform: none;
 }
 .e84-plan-assumptions > li::before {
-	content: '· ';
+	content: '· ' / '';
 	color: var(--muted);
 }
 
@@ -204,7 +204,7 @@
 	line-height: 32px;
 }
 .e84-version--current .e84-version__id::before {
-	content: '► ';
+	content: '► ' / '';
 }
 .e84-version__sha {
 	color: var(--muted);
@@ -244,18 +244,18 @@
 	text-transform: none;
 }
 .e84-diff__line--add .e84-diff__sign::before {
-	content: '+';
+	content: '+' / '';
 	color: var(--ink);
 }
 .e84-diff__line--del .e84-diff__sign::before {
-	content: '-';
+	content: '-' / '';
 	color: var(--fail);
 }
 .e84-crt .e84-diff__line--del .e84-diff__sign {
 	text-shadow: var(--glow-flare);
 }
 .e84-diff__line--chg .e84-diff__sign::before {
-	content: '~';
+	content: '~'/ '';
 	color: var(--ink);
 }
 

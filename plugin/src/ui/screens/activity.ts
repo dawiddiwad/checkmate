@@ -311,7 +311,7 @@ export function activityPage(
 		subjects: ['*'],
 		address: listHref(spec, shown),
 		...trail,
-		nav: activitySide(store, runs, waiting),
+		side: activitySide(store, runs, waiting),
 		body: html`<p class="e84-lede">Tests, follow-ups, and chat messages. Open an entry to see its run or chat.</p>
 			<div class="e84-activity" data-region="activity" data-list-region>
 				<p class="e84-count" data-list-count role="status">

@@ -41,7 +41,7 @@
 	color: var(--muted);
 }
 .e84-attach__item::before {
-	content: '[+]\00a0';
+	content: '[+]\00a0' / '';
 	color: var(--ink);
 }
 .e84-attach__item a {

@@ -36,7 +36,7 @@
 	color: var(--ink);
 }
 .e84-turn__speaker::after {
-	content: '>';
+	content: '>' / '';
 }
 .e84-turn__who > a {
 	text-decoration: underline;
@@ -83,7 +83,7 @@
 	color: var(--muted);
 }
 .e84-turn__saved li::before {
-	content: '[█] ';
+	content: '[█] ' / '';
 }
 .e84-turn__saved a,
 .e84-turn__changes a {
@@ -104,7 +104,7 @@
 }
 .e84-turn__activity li::before,
 .e84-turn__changes li::before {
-	content: '- ';
+	content: '- ' / '';
 }
 .e84-md {
 	text-transform: none;
@@ -125,7 +125,7 @@
 	list-style: none;
 }
 .e84-md ul > li::before {
-	content: '- ';
+	content: '- ' / '';
 	color: var(--muted);
 }
 .e84-md ol {

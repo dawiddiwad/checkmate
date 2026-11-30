@@ -11672,14 +11672,14 @@ function piEvent(line) {
   }
 }
 function providerMessage(text2) {
-  const body = text2.trimStart();
-  if (!body.startsWith("{")) return body.split(/\s+(?=\{|\[\{)/, 1)[0];
+  const body2 = text2.trimStart();
+  if (!body2.startsWith("{")) return body2.split(/\s+(?=\{|\[\{)/, 1)[0];
   try {
-    const payload = JSON.parse(body);
+    const payload = JSON.parse(body2);
     const messages2 = [payload.error?.message, payload.message, payload.error];
     return messages2.find((message2) => typeof message2 === "string") ?? "";
   } catch {
-    const primary = body.split(/"headers"\s*:/i, 1)[0];
+    const primary = body2.split(/"headers"\s*:/i, 1)[0];
     const message2 = /"message"\s*:\s*("(?:\\.|[^"\\])*")/.exec(primary);
     if (message2) {
       try {
@@ -13452,7 +13452,7 @@ function insertProfile(store, operationId, input) {
     !unreachable.length || !profile.readyForLiveExecution,
     `${unreachable.join(". ")}. Set readyForLiveExecution to false.`
   );
-  const body = canonical(profile);
+  const body2 = canonical(profile);
   const latest = one(
     store,
     "SELECT revision, body FROM profiles WHERE target_id = ? ORDER BY revision DESC LIMIT 1",
@@ -13461,10 +13461,10 @@ function insertProfile(store, operationId, input) {
   const subject = `${profile.targetId}@${profile.revision}`;
   const reasons2 = profile.readyForLiveExecution ? [] : [...unreachable, "Target prerequisites are not ready. Inspect the profile."];
   const status2 = profile.readyForLiveExecution ? "completed" : "needs_decision";
-  const data = { targetId: profile.targetId, revision: profile.revision, sha256: digest(body) };
+  const data = { targetId: profile.targetId, revision: profile.revision, sha256: digest(body2) };
   if (latest && latest.revision === profile.revision) {
     requireCondition(
-      latest.body === body,
+      latest.body === body2,
       `Profile ${subject} exists with other content. Save revision ${latest.revision + 1} for changes.`
     );
     return { reply: { status: status2, subject, reasons: reasons2, data: { ...data, recorded: false } }, subjects: [] };
@@ -13477,7 +13477,7 @@ function insertProfile(store, operationId, input) {
     profile.targetId,
     profile.revision,
     data.sha256,
-    body,
+    body2,
     operationId
   );
   return {
@@ -13744,16 +13744,16 @@ function retirement(store, targetId, instanceId) {
   );
 }
 function instanceRecord(store, targetId, row3) {
-  const body = JSON.parse(row3.body);
+  const body2 = JSON.parse(row3.body);
   const order = targetRequest(store, targetId).entryPoints.map((entry2) => entry2.name);
   const retired = retirement(store, targetId, row3.instance_id);
   return {
     targetId,
     instanceId: row3.instance_id,
-    entries: Object.fromEntries(order.map((name2) => [name2, body.entries[name2]])),
-    environment: body.environment ?? null,
-    references: body.references ?? [],
-    build: body.build ?? null,
+    entries: Object.fromEntries(order.map((name2) => [name2, body2.entries[name2]])),
+    environment: body2.environment ?? null,
+    references: body2.references ?? [],
+    build: body2.build ?? null,
     addedAt: row3.at,
     addedBy: row3.actor,
     retired: retired ? { at: retired.at, actor: retired.actor } : null
@@ -15164,13 +15164,13 @@ function journal(store, planId, viewer, keep = () => true) {
 		WHERE x.plan_id = ? ORDER BY e.rowid`,
     planId
   ).map((row3) => {
-    const body = JSON.parse(row3.body);
+    const body2 = JSON.parse(row3.body);
     return {
-      ...body,
+      ...body2,
       seq: row3.seq,
       actor: row3.actor,
       at: row3.at,
-      ref: refOf(row3.actor, body.id),
+      ref: refOf(row3.actor, body2.id),
       explorationId: row3.exploration_id
     };
   });
@@ -15335,11 +15335,11 @@ function readEntries(text2) {
     "Missing JSON payload on standard input",
     "Send the entries on standard input, in a quoted heredoc: checkmate log <explorationId> <<'EOF', the JSON, then EOF"
   );
-  const body = withoutTrailingCommas(unfenced(text2)).trim();
+  const body2 = withoutTrailingCommas(unfenced(text2)).trim();
   try {
-    return JSON.parse(body);
+    return JSON.parse(body2);
   } catch (error) {
-    const parts = topLevelParts(body.startsWith("[") && body.endsWith("]") ? body.slice(1, -1) : body);
+    const parts = topLevelParts(body2.startsWith("[") && body2.endsWith("]") ? body2.slice(1, -1) : body2);
     if (parts.length < 2)
       throw new Refusal("malformed", `Standard input is not valid JSON: ${error.message}`, jsonHint);
     return parts.flatMap((part) => {
@@ -16131,7 +16131,7 @@ function openPlan(store, actor, input) {
       }
     const names = planTools(request3, profile).map((tool) => tool.name);
     requireWellFormed(new Set(names).size === names.length, "Duplicate tool name in the plan request");
-    const body = canonical(request3);
+    const body2 = canonical(request3);
     const sources = request3.context?.sources ?? [];
     const planId = requireIdentifier(input.planId ?? suggestedPlanId(store.workspace, sources), "plan ID");
     const data = {
@@ -16144,7 +16144,7 @@ function openPlan(store, actor, input) {
     const existing = one(store, "SELECT * FROM plan_requests WHERE plan_id = ?", planId);
     if (existing) {
       requireCondition(
-        existing.target_id === target.id && existing.target_revision === target.revision && existing.body === body,
+        existing.target_id === target.id && existing.target_revision === target.revision && existing.body === body2,
         `Plan ${planId} is open with another request. Use a new plan ID.`
       );
       return { reply: completed(planId, { ...data, recorded: false }), subjects: [] };
@@ -16155,7 +16155,7 @@ function openPlan(store, actor, input) {
       planId,
       target.id,
       target.revision,
-      body,
+      body2,
       operationId
     );
     return { reply: completed(planId, { ...data, recorded: true }), subjects: [`plan:${planId}`, "inbox"] };
@@ -16363,8 +16363,8 @@ function checkedRevision(store, draft) {
   requireChangedChecks(store, plan, others.get(plan.planId));
   others.delete(plan.planId);
   dependencyCheck(plan, others);
-  const body = canonical(plan);
-  return { plan, body, sha256: digest(body) };
+  const body2 = canonical(plan);
+  return { plan, body: body2, sha256: digest(body2) };
 }
 function revisionChange(plan, sha256) {
   const blockers = plan.gaps.filter((gap) => gap.status === "open" && gap.severity === "blocking");
@@ -16384,7 +16384,7 @@ function revisionChange(plan, sha256) {
   };
 }
 function storeRevision(store, draft, operationId) {
-  const { plan, body, sha256 } = checkedRevision(store, draft);
+  const { plan, body: body2, sha256 } = checkedRevision(store, draft);
   execute(
     store,
     "INSERT INTO plan_revisions (plan_id, revision, previous_revision, sha256, body, operation_id) VALUES (?, ?, ?, ?, ?, ?)",
@@ -16392,7 +16392,7 @@ function storeRevision(store, draft, operationId) {
     plan.revision,
     plan.previousRevision,
     sha256,
-    body,
+    body2,
     operationId
   );
   return revisionChange(plan, sha256);
@@ -16609,12 +16609,12 @@ function storeEdit(store, operationId, base2, value2, removal) {
     }
     return change2;
   }
-  const { plan, body, sha256 } = checkedRevision(store, draft);
+  const { plan, body: body2, sha256 } = checkedRevision(store, draft);
   execute(
     store,
     "UPDATE plan_revisions SET sha256 = ?, body = ?, operation_id = ? WHERE plan_id = ? AND revision = ?",
     sha256,
-    body,
+    body2,
     operationId,
     plan.planId,
     plan.revision
@@ -19453,8 +19453,8 @@ function finish(store, actor, input) {
       cleanup: cleanup2,
       coverage: coverage2
     });
-    const body = canonical(result);
-    const sha256 = digest(body);
+    const body2 = canonical(result);
+    const sha256 = digest(body2);
     execute(
       store,
       "INSERT INTO results (run_id, completion, coverage, finished_at, sha256, body, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -19463,7 +19463,7 @@ function finish(store, actor, input) {
       coverage2.status,
       at3,
       sha256,
-      body,
+      body2,
       operationId
     );
     return {
@@ -24227,18 +24227,18 @@ function words(segment) {
   if (token !== null) tokens.push(token);
   return tokens;
 }
-function allowedArguments(args, body) {
-  if (body === null && args.at(-1) === "--help" && args.length <= 2) return true;
+function allowedArguments(args, body2) {
+  if (body2 === null && args.at(-1) === "--help" && args.length <= 2) return true;
   const starts = (prefix) => prefix.every((word, index2) => args[index2] === word);
-  if (readOnly.some((prefix) => starts(prefix)) && body === null) return true;
-  if (recordWrites.some((prefix) => starts(prefix)) && body === null) return true;
-  if (planBodies.some((prefix) => starts(prefix)) && body !== null) return true;
+  if (readOnly.some((prefix) => starts(prefix)) && body2 === null) return true;
+  if (recordWrites.some((prefix) => starts(prefix)) && body2 === null) return true;
+  if (planBodies.some((prefix) => starts(prefix)) && body2 !== null) return true;
   return false;
 }
 function chatCommandAllowed(command, clis) {
   if (typeof command !== "string" || !Array.isArray(clis)) return false;
   let text2 = command;
-  let body = null;
+  let body2 = null;
   let after = [];
   const at3 = text2.indexOf(heredocMarker);
   if (at3 >= 0) {
@@ -24247,8 +24247,8 @@ function chatCommandAllowed(command, clis) {
     if (end < 0) return false;
     const rest = tail.slice(end + "\nEOF".length);
     if (rest !== "" && !rest.startsWith("\n")) return false;
-    body = tail.slice(0, end);
-    if (body.split("\n").includes("EOF")) return false;
+    body2 = tail.slice(0, end);
+    if (body2.split("\n").includes("EOF")) return false;
     text2 = text2.slice(0, at3).trimEnd();
     after = rest.split("\n").slice(1).flatMap((line) => line.split(" && "));
   }
@@ -24262,7 +24262,7 @@ function chatCommandAllowed(command, clis) {
     const lead = tokens[0] === "CHECKMATE_HARNESS=pi" ? 1 : 0;
     if (tokens[lead] !== "node" || !clis.includes(tokens[lead + 1])) return false;
     const args = tokens.slice(lead + 2);
-    return allowedArguments(args, index2 === segments.length - 1 ? body : null);
+    return allowedArguments(args, index2 === segments.length - 1 ? body2 : null);
   });
 }
 
@@ -26898,8 +26898,8 @@ function cell(value2) {
   return value2.split(/(\s+)/).map((part) => part.length > 24 ? `<span class="token">${escapeHtml(part)}</span>` : escapeHtml(part)).join("");
 }
 function figure(item) {
-  const body = item.image ? `<img src="${item.image}" alt="${escapeHtml(item.name)}">` : item.text !== void 0 ? `<pre>${escapeHtml(item.text)}</pre>` : "";
-  return `<figure>${body}<figcaption>${escapeHtml(item.label)} \xB7 ${escapeHtml(item.name)} \xB7 ${escapeHtml(item.mediaType)} \xB7 ${item.size} bytes</figcaption></figure>`;
+  const body2 = item.image ? `<img src="${item.image}" alt="${escapeHtml(item.name)}">` : item.text !== void 0 ? `<pre>${escapeHtml(item.text)}</pre>` : "";
+  return `<figure>${body2}<figcaption>${escapeHtml(item.label)} \xB7 ${escapeHtml(item.name)} \xB7 ${escapeHtml(item.mediaType)} \xB7 ${item.size} bytes</figcaption></figure>`;
 }
 function html(report) {
   const parts = [
@@ -29015,11 +29015,11 @@ ${value2}</textarea>`;
 }
 
 // plugin/src/ui/components/frame.ts
-function frame({ title: title2, body, waitsOnYou: waitsOnYou2, danger, element = "section", headingLevel = 2, attrs }) {
+function frame({ title: title2, body: body2, waitsOnYou: waitsOnYou2, danger, element = "section", headingLevel = 2, attrs }) {
   const { class: extra, ...rest } = attrs ?? {};
   const look2 = `e84-frame e84-frame--single${title2 === void 0 ? "" : " e84-frame--titled"}${waitsOnYou2 ? " e84-frame--hot" : ""}${danger ? " e84-frame--danger" : ""}${extra ? ` ${extra}` : ""}`;
   const heading3 = title2 === void 0 ? "" : element === "fieldset" ? html2`<legend class="e84-frame__title">${title2}</legend>` : headingLevel === 3 ? html2`<h3 class="e84-frame__title">${title2}</h3>` : html2`<h2 class="e84-frame__title">${title2}</h2>`;
-  const inner = html2`${heading3}${body}`;
+  const inner = html2`${heading3}${body2}`;
   if (element === "div") return html2`<div class="${look2}" ${attributes(rest)}>${inner}</div>`;
   if (element === "aside") return html2`<aside class="${look2}" ${attributes(rest)}>${inner}</aside>`;
   if (element === "fieldset") return html2`<fieldset class="${look2}" ${attributes(rest)}>${inner}</fieldset>`;
@@ -29331,13 +29331,13 @@ function refuse(res) {
   res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
   res.end("Refused: a hook call needs the hook token and no Origin header.");
 }
-function answer(res, body) {
+function answer(res, body2) {
   res.writeHead(200, {
     "Cache-Control": "no-store",
-    ...body ? { "Content-Type": "application/json" } : {},
-    "Content-Length": Buffer.byteLength(body)
+    ...body2 ? { "Content-Type": "application/json" } : {},
+    "Content-Length": Buffer.byteLength(body2)
   });
-  res.end(body);
+  res.end(body2);
 }
 function createHooks(store, token, options4 = {}) {
   const holdMilliseconds = options4.holdMilliseconds ?? defaultHoldMilliseconds;
@@ -29349,16 +29349,16 @@ function createHooks(store, token, options4 = {}) {
   function finish2(entry2, cause) {
     held.delete(`${entry2.askerId}/${entry2.id}`);
     clearTimeout(entry2.timer);
-    let body = "";
+    let body2 = "";
     try {
       if (cause) closePermission(store, entry2.askerId, entry2.id, cause);
       const request3 = permissionOf(store, entry2.askerId, entry2.id);
-      if (request3?.decision && cause !== "interrupted") body = permissionAnswer(request3, request3.decision);
+      if (request3?.decision && cause !== "interrupted") body2 = permissionAnswer(request3, request3.decision);
     } catch (error) {
       log(`could not answer ${entry2.id} of ${entry2.askerId}: ${error.message}`);
     }
     if (cause === "ui-stopped") entry2.res.shouldKeepAlive = false;
-    answer(entry2.res, body);
+    answer(entry2.res, body2);
   }
   function release() {
     for (const entry2 of [...held.values()]) {
@@ -29395,19 +29395,19 @@ function createHooks(store, token, options4 = {}) {
       }
     });
   }
-  function permission(askerId, who, body, res) {
-    const input = body.tool_input;
-    if (typeof body.tool_name !== "string" || !input || typeof input !== "object") {
+  function permission(askerId, who, body2, res) {
+    const input = body2.tool_input;
+    if (typeof body2.tool_name !== "string" || !input || typeof input !== "object") {
       log(`permission call of ${who} in ${askerId} has no tool_name and tool_input`);
       return answer(res, "");
     }
-    const suggestions = Array.isArray(body.permission_suggestions) ? body.permission_suggestions.filter((item) => item && typeof item === "object") : [];
+    const suggestions = Array.isArray(body2.permission_suggestions) ? body2.permission_suggestions.filter((item) => item && typeof item === "object") : [];
     try {
-      const cwd = typeof body.cwd === "string" && body.cwd ? body.cwd : void 0;
+      const cwd = typeof body2.cwd === "string" && body2.cwd ? body2.cwd : void 0;
       const made = requestPermission(store, {
         askerId,
         who,
-        tool: body.tool_name,
+        tool: body2.tool_name,
         input,
         suggestions,
         cwd,
@@ -29442,8 +29442,8 @@ function createHooks(store, token, options4 = {}) {
       log(`could not record the activity of ${who} in ${explorationId}: ${error.message}`);
     }
   }
-  function activity(explorationId, who, body) {
-    if (typeof body.tool_name !== "string")
+  function activity(explorationId, who, body2) {
+    if (typeof body2.tool_name !== "string")
       return log(`activity call of ${who} in ${explorationId} has no tool_name`);
     const tester = one(
       store,
@@ -29455,7 +29455,7 @@ function createHooks(store, token, options4 = {}) {
     const key2 = `${explorationId}/${who}`;
     const line = lines2.get(key2) ?? { text: "", dirty: false, writtenAt: 0 };
     lines2.set(key2, line);
-    line.text = activityLine2(body.tool_name, body.tool_input, body.cwd);
+    line.text = activityLine2(body2.tool_name, body2.tool_input, body2.cwd);
     line.dirty = true;
     const wait = line.writtenAt + activityMilliseconds2 - Date.now();
     if (wait <= 0) writeLine(explorationId, who, line);
@@ -29475,10 +29475,10 @@ function createHooks(store, token, options4 = {}) {
       const bearer = req.headers.authorization;
       if (req.headers.origin !== void 0 || typeof bearer !== "string" || !sameSecret(bearer, `Bearer ${token}`))
         return refuse(res);
-      const body = await readJson(req);
+      const body2 = await readJson(req);
       const expected = kind === "permission" ? "PermissionRequest" : "PreToolUse";
       const known = forRequest ? isRequestId(store, second) : one(store, "SELECT 1 FROM explorations WHERE exploration_id = ?", first);
-      const valid = body && typeof body === "object" && body.hook_event_name === expected;
+      const valid = body2 && typeof body2 === "object" && body2.hook_event_name === expected;
       if (!known || !valid) {
         log(
           `${kind} call of ${who} in ${askerId} is not a ${expected} event of a known ${forRequest ? "request" : "exploration"}`
@@ -29486,8 +29486,8 @@ function createHooks(store, token, options4 = {}) {
         return answer(res, "");
       }
       if (kind === "permission" && askerEnded(forRequest, askerId)) return answer(res, "");
-      if (kind === "permission") return permission(askerId, who, body, res);
-      if (!forRequest) activity(askerId, who, body);
+      if (kind === "permission") return permission(askerId, who, body2, res);
+      if (!forRequest) activity(askerId, who, body2);
       answer(res, "");
     },
     release,
@@ -29569,10 +29569,10 @@ function viewLink(opener, content, label = `View ${opener.name}`, extra = "") {
 		>${content}</a
 	>`;
 }
-function figure2(file, body, open = "") {
+function figure2(file, body2, open = "") {
   return html2`<figure class="e84-evidence">
 		${bar(file, open)}
-		<div class="e84-evidence__body">${body}</div>
+		<div class="e84-evidence__body">${body2}</div>
 	</figure>`;
 }
 function textOpener(file) {
@@ -30073,12 +30073,14 @@ function layout(context2, page2) {
 			>
 				<a class="e84-skip" href="#main">Skip to content</a>
 				<div class="e84-glass e84-crt">
-					<div class="e84-main${page2.drawer ? " has-drawer" : ""}">
+					${page2.head ?? ""}
+					<div class="e84-main${page2.head ? " e84-main--hero" : ""}${page2.drawer ? " has-drawer" : ""}">
 						${page2.nav ?? ""}
 						<main id="main" class="e84-frame e84-frame--fill" tabindex="-1">
 							<h1 class="e84-frame__title" data-frame-title>${frameTitle(page2)}</h1>
 							<div class="e84-frame__scroll" data-scroll>${page2.body}</div>
 						</main>
+						${page2.side ?? ""}
 					</div>
 					<div class="e84-saystrip" role="status" data-say-strip hidden></div>
 					${context2.toast ? html2`<div class="e84-notice e84-notice--toast" role="status" data-toast title="${context2.toast}">${cut(context2.toast)}</div>` : ""}
@@ -30099,8 +30101,8 @@ import { join as join18 } from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 var lifecyclePath = "/internal/ui-lifecycle";
-function lifecycleProof(token, workspace2, pid, action2, nonce, body) {
-  return createHmac("sha256", token).update(JSON.stringify([workspace2, pid, action2, nonce, body])).digest("hex");
+function lifecycleProof(token, workspace2, pid, action2, nonce, body2) {
+  return createHmac("sha256", token).update(JSON.stringify([workspace2, pid, action2, nonce, body2])).digest("hex");
 }
 async function withUiStartupLock(workspace2, run2) {
   const folder = join18(workspace2, ".checkmate", "tmp");
@@ -30137,16 +30139,16 @@ function requestProof(url, headers) {
       url,
       { method: "POST", agent: false, headers, signal: AbortSignal.timeout(2e3) },
       (res) => {
-        let body = "";
+        let body2 = "";
         res.setEncoding("utf8");
         res.on("data", (chunk) => {
-          body += chunk;
-          if (body.length > 1024) req.destroy(new Error("Invalid UI response."));
+          body2 += chunk;
+          if (body2.length > 1024) req.destroy(new Error("Invalid UI response."));
         });
         res.on("error", reject);
         res.on(
           "end",
-          () => resolve13({ status: res.statusCode ?? 0, body, proof: res.headers["x-checkmate-proof"] })
+          () => resolve13({ status: res.statusCode ?? 0, body: body2, proof: res.headers["x-checkmate-proof"] })
         );
       }
     );
@@ -30181,11 +30183,11 @@ async function contactUi(workspace2, action2) {
     rmSync7(uiFilePath(workspace2), { force: true });
     return null;
   }
-  const { status: status2, body, proof } = response;
-  const expected = lifecycleProof(token, workspace2, pid, action2, nonce, body);
+  const { status: status2, body: body2, proof } = response;
+  const expected = lifecycleProof(token, workspace2, pid, action2, nonce, body2);
   if (!signed || status2 !== 200 || typeof proof !== "string" || !/^[0-9a-f]{64}$/.test(proof) || !timingSafeEqual2(Buffer.from(proof), Buffer.from(expected)))
     throw unverified();
-  const { harness } = JSON.parse(body);
+  const { harness } = JSON.parse(body2);
   if (harness !== "pi" && harness !== "claude") throw unverified();
   if (action2 === "stop") {
     const deadline = Date.now() + 1e4;
@@ -30208,7 +30210,7 @@ function fold({
   open = false,
   region = "",
   listRegion: listRegion2 = false,
-  body
+  body: body2
 }) {
   const heading3 = html2`${title2}${count3 === null ? "" : html2` <b>${count3}</b>`}`;
   return html2`<details
@@ -30225,7 +30227,7 @@ function fold({
 			${bodyId === void 0 ? "" : html2`id="${bodyId}"`}
 			${listRegion2 ? html2`data-list-region` : ""}
 		>
-			${body}
+			${body2}
 		</div>
 	</details>`;
 }
@@ -30487,8 +30489,8 @@ function asked(item) {
 			</div>`;
   if (typeof input.command === "string") return block2("Command", input.command);
   if (typeof path === "string") {
-    const body = item.tool === "Write" && typeof input.content === "string" ? block2("Content", cut2(input.content)) : item.tool === "Edit" || item.tool === "MultiEdit" || item.tool === "NotebookEdit" ? block2("Change", cut2(edits(input))) : "";
-    return html2`${block2("File", path)} ${body}`;
+    const body2 = item.tool === "Write" && typeof input.content === "string" ? block2("Content", cut2(input.content)) : item.tool === "Edit" || item.tool === "MultiEdit" || item.tool === "NotebookEdit" ? block2("Change", cut2(edits(input))) : "";
+    return html2`${block2("File", path)} ${body2}`;
   }
   return block2("Input", JSON.stringify(item.input, null, 2));
 }
@@ -31989,7 +31991,7 @@ var levelNotes = {
   normal: "2 testers and a verifier",
   deep: "3 testers and a verifier"
 };
-function shell(id2, title2, gone, action2, context2, body) {
+function shell(id2, title2, gone, action2, context2, body2) {
   return html2`<dialog
 		class="e84-dialog e84-dialog--act"
 		data-act-dialog="${id2}"
@@ -32000,7 +32002,7 @@ function shell(id2, title2, gone, action2, context2, body) {
 		<form method="post" action="${action2}" class="e84-form" data-act-form>
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
 			<div data-act-error aria-live="polite"></div>
-			${body}
+			${body2}
 		</form>
 	</dialog>`;
 }
@@ -32685,10 +32687,10 @@ function modemFrame({
   lines: lines2,
   region
 }) {
-  const body = lines2.length ? lines2.map((line, index2) => modemLine2(line, index2 === lines2.length - 1)) : html2`<p class="e84-note">No line yet.</p>`;
+  const body2 = lines2.length ? lines2.map((line, index2) => modemLine2(line, index2 === lines2.length - 1)) : html2`<p class="e84-note">No line yet.</p>`;
   return frame({
     title: `Modem \xB7 ${explorationId}`,
-    body: html2`<div class="e84-console" role="log" aria-label="Modem log of ${explorationId}">${body}</div>`,
+    body: html2`<div class="e84-console" role="log" aria-label="Modem log of ${explorationId}">${body2}</div>`,
     attrs: { "data-region": region }
   });
 }
@@ -32885,7 +32887,7 @@ function activityPage(store, context2, params, defaults) {
     subjects: ["*"],
     address: listHref(spec, shown2),
     ...trail,
-    nav: activitySide(store, runs, waiting2),
+    side: activitySide(store, runs, waiting2),
     body: html2`<p class="e84-lede">Tests, follow-ups, and chat messages. Open an entry to see its run or chat.</p>
 			<div class="e84-activity" data-region="activity" data-list-region>
 				<p class="e84-count" data-list-count role="status">
@@ -32907,7 +32909,7 @@ function activityPage(store, context2, params, defaults) {
 function closeButton({ href }) {
   return button({ label: "Close", href, keyName: "Esc", quiet: true, attrs: { "data-close": true } });
 }
-function drawer({ back, key: key2, label, path, slot, head, body }) {
+function drawer({ back, key: key2, label, path, slot, head, body: body2 }) {
   return html2`<aside
 		class="e84-drawer"
 		aria-labelledby="record-title"
@@ -32921,7 +32923,7 @@ function drawer({ back, key: key2, label, path, slot, head, body }) {
 			<p class="e84-drawer__path">${path}</p>
 			${closeButton({ href: back })}
 		</div>
-		<div class="e84-drawer__body">${slot} ${head} ${body}</div>
+		<div class="e84-drawer__body">${slot} ${head} ${body2}</div>
 	</aside>`;
 }
 function drawerHead({ label, tags: tags3, title: title2, titleText, facts: facts2 = "", options: options4 = [], onOwnPage = false }) {
@@ -38255,10 +38257,10 @@ function stopForm(request3, csrf, back) {
 		${button({ label: "Stop", keyName: "S", keySpoken: false, attrs: { type: "submit", "data-chat-stop": true } })}
 	</form>`;
 }
-function folded(key2, summary, body) {
+function folded(key2, summary, body2) {
   return html2`<details class="e84-details e84-turn__fold" data-open-key="${key2}">
 		<summary>${summary}</summary>
-		${body}
+		${body2}
 	</details>`;
 }
 function chatTurn({
@@ -39568,7 +39570,8 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
       ...label ? [[label, null]] : []
     ],
     back: label ? `/explorations/${explorationId}` : `/plans/${live.planId}?nav=testers`,
-    nav: html2`${navigator(review, "testers", explorationId)} ${explorationSide(store, live, run2)}`,
+    nav: navigator(review, "testers", explorationId),
+    side: explorationSide(store, live, run2),
     body: html2`<header class="e84-xhead" data-region="exploration-head">
 				${crumbBar({
       crumbs: [
@@ -39864,11 +39867,11 @@ function instanceChoice2(target, shown2) {
 		</fieldset>`
   );
 }
-function shell2(context2, action2, body, submit) {
+function shell2(context2, action2, body2, submit) {
   return html2`<form method="post" action="${action2}" class="e84-form e84-start" data-act-form data-page-form>
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<div class="e84-start__error" data-act-error aria-live="polite"></div>
-		${body}
+		${body2}
 		<div class="e84-actions e84-start__actions">
 			${button({ label: `${submit}`, keyName: "Enter", emphasis: "primary" })}
 			${button({ label: "Cancel", href: "/", keyName: "Esc", attrs: { "data-page-cancel": true } })}
@@ -39933,7 +39936,7 @@ var setupHelp = html2`<p>Give the address of the application to test. Checkmate 
 		Testers may change data sets what the testers may do: any action of a test user, or only read.
 	</p>`;
 function setupForm(context2, workspace2, invalidAddress, titled = false) {
-  const body = html2`<div class="e84-setup">
+  const body2 = html2`<div class="e84-setup">
 			${entryField(
     "setup-url",
     "url",
@@ -39979,7 +39982,7 @@ function setupForm(context2, workspace2, invalidAddress, titled = false) {
 			<p class="e84-setup__desc" data-operations-help>Type the address, or the entries, first.</p>
 		</div>
 		<input type="hidden" name="confirmed" value="" />`;
-  const form = shell2(context2, "/setup", body, "Set up the target");
+  const form = shell2(context2, "/setup", body2, "Set up the target");
   if (!titled) return form;
   return html2`<section class="e84-frame e84-frame--titled e84-start__frame" aria-labelledby="setup-title">
 		<h2 class="e84-frame__title" id="setup-title">New target</h2>
@@ -40056,7 +40059,7 @@ function targetRow(defaults, chosen) {
 function newChangePage(context2, defaults, onHome) {
   const chosen = defaults.targets.find((target) => target.targetId === defaults.target) ?? defaults.targets[0];
   const instances = defaults.targets.filter((target) => target.instances.length).map((target) => instanceChoice2(target, target.targetId === chosen.targetId));
-  const body = html2`<div class="e84-setup">
+  const body2 = html2`<div class="e84-setup">
 			${targetRow(defaults, chosen)} ${instances}
 			${entryField(
     "change-file",
@@ -40116,7 +40119,7 @@ function newChangePage(context2, defaults, onHome) {
     back: onHome ? null : "/",
     body: startPage(
       "Give the ticket of a change. Checkmate makes a plan from it and starts the first test.",
-      shell2(context2, "/new", body, "Start the test"),
+      shell2(context2, "/new", body2, "Start the test"),
       changeHelp,
       changeKeys
     )
@@ -40305,7 +40308,9 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
     ],
     back: view.from ?? asker.fallback,
     status: refusal ? 422 : 200,
-    nav: html2`<div class="e84-col e84-col--drawer e84-col--end">${card(store, context2, item, view, refusal)}</div>`,
+    side: html2`<div class="e84-col e84-col--drawer e84-col--end">
+			${card(store, context2, item, view, refusal)}
+		</div>`,
     body: requestList(store, item, view.from)
   };
 }
@@ -40595,7 +40600,7 @@ function editPage(store, context2, planId, revision2, state = null) {
 			</div>
 			${actorLine(context2, shown2, path, mode)}
 		</div>`;
-  const body = html2`<p class="e84-statline">
+  const body2 = html2`<p class="e84-statline">
 			<a href="/plans/${subject}">${subject}</a>
 			<span class="e84-muted" title="${detail.sha256}">sha256 <code>${short2(detail.sha256)}</code></span>
 		</p>
@@ -40649,7 +40654,7 @@ ${shown2.json}</textarea>
     frame: `${subject}\\Edit`,
     section: "home",
     subjects: [`plan:${planId}`],
-    body,
+    body: body2,
     crumbs: [
       ["Plans", "/"],
       [planId, `/plans/${planId}`],
@@ -41099,11 +41104,11 @@ function nextLine(planId, gaps, review, found) {
 		</div>
 	</div>`;
 }
-function recordSection(id2, title2, count3, body, open, region = "", link2 = "") {
+function recordSection(id2, title2, count3, body2, open, region = "", link2 = "") {
   if (count3 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
-  return fold({ key: `section:${id2}`, title: title2, headingId: `${id2}-h`, bodyId: id2, link: link2, count: count3, open, region, body });
+  return fold({ key: `section:${id2}`, title: title2, headingId: `${id2}-h`, bodyId: id2, link: link2, count: count3, open, region, body: body2 });
 }
-function section(id2, title2, count3, body, region = "", link2 = "") {
+function section(id2, title2, count3, body2, region = "", link2 = "") {
   if (count3 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
   return html2`<section
 		class="e84-sec"
@@ -41111,7 +41116,7 @@ function section(id2, title2, count3, body, region = "", link2 = "") {
 		aria-labelledby="${id2}-h"
 		${region ? html2`data-region="${region}"` : ""}
 	>
-		${sectionHeading({ title: title2, count: count3 ?? void 0, id: `${id2}-h`, link: link2 })} ${body}
+		${sectionHeading({ title: title2, count: count3 ?? void 0, id: `${id2}-h`, link: link2 })} ${body2}
 	</section>`;
 }
 function rulesTable(review) {
@@ -41162,14 +41167,14 @@ function testsTable(detail) {
 function questionsSection(planId, found, place) {
   const open = found.questions.filter((question) => question.answer === null).length;
   if (place === "work" !== open > 0) return "";
-  const body = questionsList(planId, found.questions);
-  return place === "work" ? section("questions", "Questions", open, body, "questions") : recordSection("questions", "Questions", found.questions.length, body, false, "questions");
+  const body2 = questionsList(planId, found.questions);
+  return place === "work" ? section("questions", "Questions", open, body2, "questions") : recordSection("questions", "Questions", found.questions.length, body2, false, "questions");
 }
-function sideFrame(id2, title2, count3, body, region = "") {
+function sideFrame(id2, title2, count3, body2, region = "") {
   if (count3 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
   return frame({
     title: html2`${title2}${count3 === null ? "" : html2` <b>${count3}</b>`}`,
-    body,
+    body: body2,
     attrs: { id: id2, ...region ? { "data-region": region } : {} }
   });
 }
@@ -41285,7 +41290,7 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
 			Total cost ${cost.costUsd === null ? "\u2014" : costText(cost.costUsd, cost.costPartial)}
 		</p>
 	</div>`;
-  const body = html2`${heading({
+  const body2 = html2`${heading({
     title: subject,
     crumbs: [
       ["Plans", "/"],
@@ -41308,7 +41313,7 @@ function planPage(store, context2, planId, revision2, state = null, allHistory =
       ...detail.runs.map((run2) => `run:${run2.runId}`),
       ...found.explorations.map((item) => `exploration:${item.explorationId}`)
     ],
-    body,
+    body: body2,
     crumbs: [
       ["Plans", "/"],
       [planId, `/plans/${planId}`],
@@ -41368,7 +41373,7 @@ function requestPage(store, planId, harness) {
     ]
   });
   const review = reviewOf(store, planId);
-  const body = html2`${heading({ title: planId, sub: request3.objective, meta })} ${planBanner([], review)}
+  const body2 = html2`${heading({ title: planId, sub: request3.objective, meta })} ${planBanner([], review)}
 		<section
 			class="e84-frame e84-frame--single e84-frame--titled"
 			aria-labelledby="request-next"
@@ -41410,7 +41415,7 @@ function requestPage(store, planId, harness) {
     title: planId,
     section: "home",
     subjects: [`plan:${planId}`, "inbox", ...found.explorations.map((item) => `exploration:${item.explorationId}`)],
-    body,
+    body: body2,
     crumbs: [
       ["Plans", "/"],
       [planId, `/plans/${planId}`],
@@ -41479,7 +41484,7 @@ function gapPage(store, context2, planId, revision2, gapId, state = null) {
     );
   const meta = html2` ${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
 		<a href="/plans/${subject}">${subject}</a>`;
-  const body = html2`${heading({ title: html2`${planId} · ${gap.id}`, sub: gap.question, meta })}
+  const body2 = html2`${heading({ title: html2`${planId} · ${gap.id}`, sub: gap.question, meta })}
 		<div data-region="banners">${newerBanner(detail)} ${runBanner}</div>
 		<div class="e84-split">
 			<div class="e84-stack">
@@ -41525,7 +41530,7 @@ function gapPage(store, context2, planId, revision2, gapId, state = null) {
     back: `/plans/${subject}`,
     nav: navigator(reviewOf(store, planId), "plan"),
     subjects: [`plan:${planId}`, "inbox", ...fromRun ? [`run:${fromRun.runId}`] : []],
-    body
+    body: body2
   };
 }
 function unadoptedRunGap(store, planId, gapId) {
@@ -42318,7 +42323,7 @@ function recordDrawer(store, context2, review, item, view, refusal) {
   const base2 = reviewHref(review.planId, view, `&item=${encodeURIComponent(item.key)}`);
   const state = refusal?.key === item.key ? refusal.state : null;
   const options4 = optionsOf({ ...context2, path: list5 }, review, item);
-  const body = item.claim ? claimBody(context2, store, review, item, base2, list5, state) : item.kind === "approval" ? approvalBody(store, context2, item, list5, state) : questionBody(context2, review, item, list5, state, options4);
+  const body2 = item.claim ? claimBody(context2, store, review, item, base2, list5, state) : item.kind === "approval" ? approvalBody(store, context2, item, list5, state) : questionBody(context2, review, item, list5, state, options4);
   const when = item.claim ? null : item.question?.at ?? item.waiting?.since ?? null;
   return drawer({
     back: list5,
@@ -42339,7 +42344,7 @@ function recordDrawer(store, context2, review, item, view, refusal) {
       facts: item.claim || item.kind === "approval" ? "" : html2`<div class="e84-drawer__facts">${questionFacts(review, item)}</div>`,
       options: item.claim ? options4 : []
     }),
-    body
+    body: body2
   });
 }
 function evidenceViewer(store, review, item, view, index2) {
@@ -43012,16 +43017,15 @@ function homePage(store) {
     ],
     crumbs: [["Plans", null]],
     back: null,
-    nav: html2`<header class="e84-head" data-region="home-head">
-				${logo()}
-				<span class="e84-muted"
-					>Workspace ${basename5(store.workspace)} · ${plural(plans.length, "plan")} · ${testing} testing
-					now</span
-				>
-			</header>
-			<aside class="e84-col e84-col--side" aria-label="Summary" data-region="home-side">
-				${banner} ${totals} ${frame({ title: "Keys", body: keys })}
-			</aside>`,
+    head: html2`<header class="e84-head" data-region="home-head">
+			${logo()}
+			<span class="e84-muted"
+				>Workspace ${basename5(store.workspace)} · ${plural(plans.length, "plan")} · ${testing} testing now</span
+			>
+		</header>`,
+    side: html2`<aside class="e84-col e84-col--side" aria-label="Summary" data-region="home-side">
+			${banner} ${totals} ${frame({ title: "Keys", body: keys })}
+		</aside>`,
     body: html2`<div class="e84-plans" data-region="home">
 			<div class="e84-plans__list" role="list" aria-label="Plans" data-list>
 				${planRowHead}
@@ -43457,6 +43461,16 @@ var examples16 = [
   ]
 ];
 
+// plugin/src/ui/components/frame.catalogue.ts
+var body = html2`<p class="e84-note">The first test starts when you save the change.</p>`;
+var examples17 = [
+  ["frame with a title", frame({ title: "Totals", body })],
+  ["frame without a title", frame({ body })],
+  ["frame that waits on you", frame({ title: "Decision", waitsOnYou: true, body })],
+  ["frame for a failure", frame({ title: "Failure", danger: true, body })],
+  ["sectionHeading", sectionHeading({ title: "Rules", count: 4 })]
+];
+
 // plugin/src/ui/components/instance-card.ts
 function instanceCard({ id: id2, mark, address, note, action: action2, retired = false }) {
   return html2`<div
@@ -43478,7 +43492,7 @@ function instanceCards(rows3) {
 }
 
 // plugin/src/ui/components/instance-card.catalogue.ts
-var examples17 = [
+var examples18 = [
   [
     "instanceCards",
     instanceCards([
@@ -43509,7 +43523,7 @@ var examples17 = [
 ];
 
 // plugin/src/ui/components/key.catalogue.ts
-var examples18 = [
+var examples19 = [
   ["key spoken", key({ name: "Enter" })],
   ["key hidden from screen readers", key({ name: 1, spoken: false })],
   [
@@ -43522,7 +43536,7 @@ var examples18 = [
 ];
 
 // plugin/src/ui/components/keys-help.catalogue.ts
-var examples19 = [["keysHelp (closed until ? is pressed)", keysHelp()]];
+var examples20 = [["keysHelp (closed until ? is pressed)", keysHelp()]];
 
 // plugin/src/ui/components/list-row.catalogue.ts
 var base = {
@@ -43545,7 +43559,7 @@ var options3 = optionsBox([
 function list2(row3) {
   return html2`<div class="e84-list" role="list" aria-label="Example">${row3}</div>`;
 }
-var examples20 = [
+var examples21 = [
   ["listRow plain", list2(listRow({ ...base, id: "catalogue-row-plain" }))],
   ["listRow selected (current)", list2(listRow({ ...base, id: "catalogue-row-current", current: true }))],
   [
@@ -43596,7 +43610,7 @@ var examples20 = [
 ];
 
 // plugin/src/ui/components/menu.catalogue.ts
-var examples21 = [
+var examples22 = [
   ["downloadMenu", downloadMenu({ label: "Download", base: "#plan", note: "The plan as a file." })],
   [
     "downloadMenu with JUnit",
@@ -43610,7 +43624,7 @@ var examples21 = [
 ];
 
 // plugin/src/ui/components/metric.catalogue.ts
-var examples22 = [
+var examples23 = [
   [
     "metrics waits on you, value, zero",
     metrics({
@@ -43631,7 +43645,7 @@ var cells = railCells({
     { state: "running", label: "B3 under test now", build: "build-3", buildLabel: "B3" }
   ]
 });
-var examples23 = [
+var examples24 = [
   [
     "navRail current, waits on you, area open, rule, link",
     navRail({
@@ -43657,14 +43671,14 @@ var examples23 = [
 ];
 
 // plugin/src/ui/components/notice.catalogue.ts
-var examples24 = [
+var examples25 = [
   ["notice info", notice({ kind: "info", content: "The setup request is recorded." })],
   ["notice warn", notice({ kind: "warn", content: "This decision was for another digest." })],
   ["notice fail", notice({ kind: "fail", content: "Checkmate cannot read the recipes." })]
 ];
 
 // plugin/src/ui/components/page-heading.catalogue.ts
-var examples25 = [
+var examples26 = [
   ["heading title only", heading({ title: "Runs" })],
   [
     "heading with sub and extra",
@@ -43720,7 +43734,7 @@ function list3(content) {
 function selected(content) {
   return list3({ html: content.html.replace('class="e84-planrow"', 'class="e84-planrow is-sel"') });
 }
-var examples26 = [
+var examples27 = [
   ["planRow blocked", list3(planRow(row2))],
   ["planRow blocked, selected", selected(planRow(row2))],
   [
@@ -43754,7 +43768,7 @@ var examples26 = [
 ];
 
 // plugin/src/ui/components/radio-group.catalogue.ts
-var examples27 = [
+var examples28 = [
   [
     "radioGroup",
     radioGroup({
@@ -43807,7 +43821,7 @@ var context = {
   testerRules: ""
 };
 var page = { title: "Catalogue", section: null, subjects: [], body: html2`` };
-var examples28 = [
+var examples29 = [
   ["statusBar quiet", statusBar({ context, page })],
   [
     "statusBar with work waiting",
@@ -43839,7 +43853,7 @@ var examples28 = [
 ];
 
 // plugin/src/ui/components/status-mark.catalogue.ts
-var examples29 = [
+var examples30 = [
   ...statusStates.map((state) => [`statusMark ${state}`, statusMark({ state })]),
   ["statusMark unknown state", statusMark({ state: "something_new" })],
   ["statusMark with label", statusMark({ state: "approved", label: "accepted" })],
@@ -43861,13 +43875,13 @@ var tabs = [
   { href: "#recipes", label: "Recipes" },
   { href: "#harness", label: "Coding harness" }
 ];
-var examples30 = [
+var examples31 = [
   ["pageTabs current", pageTabs({ label: "Settings pages", tabs, current: "#recipes" })],
   ["jumpLinks", jumpLinks({ links: tabs })]
 ];
 
 // plugin/src/ui/components/tester-card.catalogue.ts
-var examples31 = [
+var examples32 = [
   [
     "testerCard running",
     testerCard({
@@ -43957,23 +43971,24 @@ var entries = [
   ["field", examples14],
   ["find-palette", examples15],
   ["fold", examples16],
-  ["instance-card", examples17],
-  ["key", examples18],
-  ["keys-help", examples19],
-  ["list-row", examples20],
-  ["menu", examples21],
-  ["metric", examples22],
-  ["nav-rail", examples23],
-  ["notice", examples24],
-  ["page-heading", examples25],
-  ["plan-tile", examples26],
-  ["radio-group", examples27],
-  ["status-bar", examples28],
-  ["status-mark", examples29],
-  ["tabs", examples30],
-  ["tester-card", examples31]
+  ["frame", examples17],
+  ["instance-card", examples18],
+  ["key", examples19],
+  ["keys-help", examples20],
+  ["list-row", examples21],
+  ["menu", examples22],
+  ["metric", examples23],
+  ["nav-rail", examples24],
+  ["notice", examples25],
+  ["page-heading", examples26],
+  ["plan-tile", examples27],
+  ["radio-group", examples28],
+  ["status-bar", examples29],
+  ["status-mark", examples30],
+  ["tabs", examples31],
+  ["tester-card", examples32]
 ];
-function entry([name2, examples32]) {
+function entry([name2, examples33]) {
   return html2`<section
 		class="e84-catalogue__entry"
 		id="${name2}"
@@ -43981,7 +43996,7 @@ function entry([name2, examples32]) {
 		aria-labelledby="catalogue-${name2}"
 	>
 		<h2 class="e84-section" id="catalogue-${name2}">${name2}</h2>
-		${examples32.map(
+		${examples33.map(
     ([state, rendered2]) => html2`<figure class="e84-catalogue__example" data-catalogue-example="${name2}: ${state}">
 					<figcaption>${state}</figcaption>
 					<div class="e84-catalogue__render">${rendered2}</div>
@@ -44024,7 +44039,7 @@ function settingsNav(current3) {
   )}
 	</nav>`;
 }
-function settingsPage(current3, title2, subjects, body, status2) {
+function settingsPage(current3, title2, subjects, body2, status2) {
   const parent = settingsPages.find((page2) => page2.path === current3);
   const detail = title2 !== parent.label;
   return {
@@ -44038,7 +44053,7 @@ function settingsPage(current3, title2, subjects, body, status2) {
       ...detail ? [[parent.label, current3], [title2, null]] : [[title2, null]]
     ],
     back: detail ? current3 : "/",
-    body: html2`${settingsNav(current3)} ${body}`
+    body: html2`${settingsNav(current3)} ${body2}`
   };
 }
 function setupRow2({ id: id2, label, control, help: help3, helpId, helpHidden = false, stack = false, attrs }) {
@@ -44049,10 +44064,10 @@ function setupRow2({ id: id2, label, control, help: help3, helpId, helpHidden = 
 		${help3 === void 0 ? "" : html2`<span class="${helpClass}" ${attributes({ id: helpId })}>${help3}</span>`}
 	</div>`;
 }
-function titledFrame(id2, title2, body, attrs = {}) {
+function titledFrame(id2, title2, body2, attrs = {}) {
   return frame({
     title: html2`<span id="${id2}">${title2}</span>`,
-    body,
+    body: body2,
     attrs: { class: "e84-setupframe", "aria-labelledby": id2, ...attrs }
   });
 }
@@ -44110,8 +44125,8 @@ function targetsLayout(store, open, detail) {
 function targetsPage(store, context2, form = "", status2) {
   const first = form ? null : targetList(store)[0]?.targetId ?? null;
   const detail = form || (first ? targetDetail(store, context2, first, null) : "");
-  const body = targetsLayout(store, first, detail);
-  return form ? settingsPage("/settings/targets", "New target", ["*", "inbox", "settings"], body, status2) : settingsPage("/settings/targets", "Targets", ["*"], body);
+  const body2 = targetsLayout(store, first, detail);
+  return form ? settingsPage("/settings/targets", "New target", ["*", "inbox", "settings"], body2, status2) : settingsPage("/settings/targets", "Targets", ["*"], body2);
 }
 function entryPointsTable(entryPoints2) {
   return dataTable({
@@ -44257,7 +44272,7 @@ function instancesList(context2, targetId, instances, retire) {
 }
 function addForm(context2, targetId, entryPoints2, form) {
   const value2 = (name2) => form?.values[name2] ?? "";
-  const body = html2`<p class="e84-setup__desc">
+  const body2 = html2`<p class="e84-setup__desc">
 			An instance is one place where the target runs. Adding one needs no new revision and no approval.
 		</p>
 		<div data-stale-slot>
@@ -44287,7 +44302,7 @@ function addForm(context2, targetId, entryPoints2, form) {
 			</div>
 			<div class="e84-actions">${formButton({ label: "Add instance", emphasis: "primary" })}</div>
 		</form>`;
-  return titledFrame("add-instance", "Add instance", body, {
+  return titledFrame("add-instance", "Add instance", body2, {
     "data-region": "instance-form",
     "data-stale-message": `${targetId} changed. Review it before you add the instance.`
   });
@@ -44580,11 +44595,11 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 				${formButton({ label: "Open Chats", href: "/chats", attrs: { autofocus: focused === "chats" } })}
 			</div>`
   );
-  const body = html2`<div class="e84-split">
+  const body2 = html2`<div class="e84-split">
 		<div class="e84-stack">${program} ${rules} ${models} ${chats}</div>
 		${itemHelp()}
 	</div>`;
-  return settingsPage("/settings/harness", "Coding harness", ["*"], body);
+  return settingsPage("/settings/harness", "Coding harness", ["*"], body2);
 }
 
 // plugin/src/ui/screens/recipes.ts
@@ -44751,10 +44766,10 @@ function catalogFailure(title2, error) {
 		</div>`
   );
 }
-function codeBlock(label, body) {
+function codeBlock(label, body2) {
   return html2`<div class="e84-code">
 		<div class="e84-code__bar"><span>${label}</span></div>
-		${body}
+		${body2}
 	</div>`;
 }
 function allRecipes() {
@@ -44776,7 +44791,7 @@ function invalidRecipePage(workspace2, file) {
   if (error) return catalogFailure(file, error);
   const item = invalid.find((candidate) => fileName2(candidate.path) === file);
   if (!item) return null;
-  const body = frame({
+  const body2 = frame({
     title: `Recipe ${item.name}`,
     attrs: { "data-region": "recipe" },
     body: html2`${recipeHeading(item.name, "Checkmate does not use this recipe. A target, plan, run, or test that names it is refused.", invalidPill())}
@@ -44790,7 +44805,7 @@ function invalidRecipePage(workspace2, file) {
 			</dl>
 			${allRecipes()}`
   });
-  return settingsPage("/settings/recipes", file, ["recipes"], body);
+  return settingsPage("/settings/recipes", file, ["recipes"], body2);
 }
 function recipeDetail(entry2) {
   const { recipe, jsonText } = entry2;
@@ -45019,9 +45034,9 @@ function securityHeaders() {
     "X-Frame-Options": "DENY"
   };
 }
-function send(res, status2, type, body, headers = {}) {
+function send(res, status2, type, body2, headers = {}) {
   res.writeHead(status2, { ...securityHeaders(), "Content-Type": type, "Cache-Control": "no-store", ...headers });
-  res.end(body);
+  res.end(body2);
 }
 function redirect(res, location, cookies = []) {
   res.writeHead(303, { ...securityHeaders(), Location: location, "Set-Cookie": cookies });
@@ -45283,8 +45298,8 @@ data: ${matched.join(",") || "*"}
     }
     serveFile(request3, evidence3);
   }
-  function download2(request3, body, format3, name2) {
-    send(request3.res, 200, documentTypes[format3], body, {
+  function download2(request3, body2, format3, name2) {
+    send(request3.res, 200, documentTypes[format3], body2, {
       "Content-Disposition": `attachment; ${attachmentName(name2)}`
     });
   }
@@ -45423,8 +45438,8 @@ data: ${matched.join(",") || "*"}
     const planExport = routes.planExport.exec(pathname);
     if (planExport) {
       const [, planId, revision2, format3] = planExport;
-      const body = exportPlan(store, `${planId}@${revision2}`, format3);
-      return download2(request3, body, format3, `${planId}-${revision2}-plan.${format3}`);
+      const body2 = exportPlan(store, `${planId}@${revision2}`, format3);
+      return download2(request3, body2, format3, `${planId}-${revision2}-plan.${format3}`);
     }
     const report = routes.report.exec(pathname);
     if (report) {
@@ -46371,7 +46386,7 @@ data: ${matched.join(",") || "*"}
   function testerCount(request3) {
     const harness = selectedHarness(workspaceUiEnv(store, env));
     const query = request3.url.searchParams;
-    const reply = (status2, body) => send(request3.res, status2, "application/json; charset=utf-8", JSON.stringify(body), {
+    const reply = (status2, body2) => send(request3.res, status2, "application/json; charset=utf-8", JSON.stringify(body2), {
       "Cache-Control": "no-store"
     });
     if (query.get("harness") !== harness)
@@ -46412,7 +46427,7 @@ data: ${matched.join(",") || "*"}
     const chat = request3.url.searchParams.get("scope") === "chat";
     const active = selectedHarness(launchEnv());
     const harness = chat && (requested === "pi" || requested === "claude") ? requested : active;
-    const sendJson = (status2, body) => send(request3.res, status2, "application/json; charset=utf-8", JSON.stringify(body), {
+    const sendJson = (status2, body2) => send(request3.res, status2, "application/json; charset=utf-8", JSON.stringify(body2), {
       "Cache-Control": "no-store"
     });
     if (requested !== harness) return sendJson(409, { error: "The coding harness changed. Reload the page." });
@@ -46555,7 +46570,7 @@ data: ${matched.join(",") || "*"}
     const url = (form.get("url") ?? "").trim();
     const others = otherEntryValues(form);
     const address = setupAddress(url);
-    const reply = (body) => send(request3.res, 200, "application/json; charset=utf-8", JSON.stringify(body));
+    const reply = (body2) => send(request3.res, 200, "application/json; charset=utf-8", JSON.stringify(body2));
     if (!address && !Object.keys(others).length)
       return reply({ error: "Give a full address, for example http://localhost:3000." });
     try {
@@ -47135,9 +47150,9 @@ data: ${matched.join(",") || "*"}
           return send(res, 403, "text/plain; charset=utf-8", "Refused.");
         if (action2 === "open-pi") env.CHECKMATE_HARNESS = "pi";
         if (action2 === "stop") res.once("finish", () => void close());
-        const body = JSON.stringify({ harness: selectedHarness(launchEnv()) });
-        return send(res, 200, "application/json; charset=utf-8", body, {
-          "X-Checkmate-Proof": lifecycleProof(hookToken, workspace2, process.pid, action2, nonce, body)
+        const body2 = JSON.stringify({ harness: selectedHarness(launchEnv()) });
+        return send(res, 200, "application/json; charset=utf-8", body2, {
+          "X-Checkmate-Proof": lifecycleProof(hookToken, workspace2, process.pid, action2, nonce, body2)
         });
       }
       if (req.method === "POST" && hooks.handles(request3.url.pathname))
@@ -51857,8 +51872,8 @@ async function serveActions() {
   const workspace2 = resolve12(process.env.CLAUDE_PROJECT_DIR ?? process.cwd());
   const tools = actionToolDefinitions(env);
   const lines2 = createInterface4({ input: process.stdin, crlfDelay: Infinity });
-  function send2(id2, body) {
-    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: id2, ...body }) + "\n");
+  function send2(id2, body2) {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: id2, ...body2 }) + "\n");
   }
   let initialized = false;
   for await (const line of lines2) {

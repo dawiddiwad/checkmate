@@ -978,7 +978,8 @@ export function explorationPage(
 			...(label ? [[label, null] as [string, null]] : []),
 		],
 		back: label ? `/explorations/${explorationId}` : `/plans/${live.planId}?nav=testers`,
-		nav: html`${navigator(review, 'testers', explorationId)} ${explorationSide(store, live, run)}`,
+		nav: navigator(review, 'testers', explorationId),
+		side: explorationSide(store, live, run),
 		body: html`<header class="e84-xhead" data-region="exploration-head">
 				${crumbBar({
 					crumbs: [

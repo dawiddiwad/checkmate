@@ -168,10 +168,10 @@
 	padding-right: 0;
 }
 .e84-evidence__tools .e84-btn[data-zoom] .e84-key::before {
-	content: '[';
+	content: '[' / '';
 }
 .e84-evidence__tools .e84-btn[data-zoom] .e84-key::after {
-	content: ']';
+	content: ']' / '';
 }
 .e84-evidence__scale {
 	min-width: 6ch;

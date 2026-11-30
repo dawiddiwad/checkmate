@@ -13,7 +13,7 @@
 	margin-bottom: var(--pad-hair);
 }
 .e84-radios legend::after {
-	content: ':';
+	content: ':' / '';
 }
 .e84-radios__list {
 	display: flex;
@@ -38,10 +38,10 @@
 	white-space: pre;
 }
 .e84-radio__dot::before {
-	content: '( )';
+	content: '( )' / '';
 }
 .e84-radio input:checked + .e84-radio__dot::before {
-	content: '(█)';
+	content: '(█)' / '';
 }
 .e84-radio input:checked ~ .e84-radio__label {
 	background: var(--amber);
@@ -66,7 +66,7 @@
 	color: var(--muted);
 }
 .e84-radio .e84-key::after {
-	content: '\00b7';
+	content: '\00b7' / '';
 }
 .e84-stepper {
 	display: inline-flex;
@@ -83,10 +83,10 @@
 	padding: 0 var(--space-2);
 }
 .e84-stepper__btn::before {
-	content: '[';
+	content: '[' / '';
 }
 .e84-stepper__btn::after {
-	content: ']';
+	content: ']' / '';
 }
 .e84-stepper__btn:hover {
 	background: var(--amber);

@@ -1,35 +1,3 @@
-.e84-main:has(> .e84-head) {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) var(--side-w);
-	grid-template-rows: auto minmax(0, 1fr);
-	gap: var(--pad-hero) var(--pad-frame);
-	padding-top: var(--pad-hero);
-}
-.e84-main > .e84-head {
-	grid-column: 1 / -1;
-	padding: 0 var(--space-2);
-}
-.e84-main > .e84-head ~ .e84-col--side {
-	grid-column: 2;
-	grid-row: 2;
-	width: auto;
-	min-height: 0;
-	margin-top: calc(-1 * var(--space-4));
-	padding-top: var(--space-4);
-	overflow-y: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ember) var(--glass);
-}
-.e84-main > .e84-head ~ main {
-	grid-column: 1;
-	grid-row: 2;
-}
-.e84-main > .e84-head ~ .e84-col--side > .e84-frame--single {
-	margin-top: 0;
-}
-.e84-main > .e84-head ~ .e84-col--side > .e84-banner {
-	margin: 0 var(--space-2) var(--space-2) 0;
-}
 .e84-frame__scroll > .e84-plans[data-region] {
 	flex: 1 0 auto;
 	gap: 0;
@@ -78,7 +46,7 @@
 	text-shadow: none;
 }
 .e84-planrow.is-sel .e84-planrow__pointer::before {
-	content: '►';
+	content: '►' / '';
 }
 .e84-planrow__id {
 	min-width: 0;
@@ -178,16 +146,7 @@
 	}
 }
 @media (max-width: 900px) {
-	.e84-main:has(> .e84-head) {
-		grid-template-columns: minmax(0, 1fr);
-		grid-template-rows: auto;
-	}
-	.e84-main > .e84-head ~ .e84-col--side {
-		grid-column: 1;
-		grid-row: 3;
-		overflow: visible;
-	}
-	.e84-main > .e84-head {
+	.e84-head {
 		flex-wrap: wrap;
 	}
 }

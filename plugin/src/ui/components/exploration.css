@@ -155,7 +155,7 @@
 	font-weight: inherit;
 }
 .e84-perm__label::after {
-	content: ':';
+	content: ':' / '';
 }
 .e84-perm__asked,
 .e84-perm section {

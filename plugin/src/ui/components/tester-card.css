@@ -32,10 +32,10 @@
 	color: var(--muted);
 }
 .e84-tcard > .e84-frame__title::before {
-	content: '┤\00a0';
+	content: '┤\00a0' / '';
 }
 .e84-tcard > .e84-frame__title::after {
-	content: '\00a0├';
+	content: '\00a0├' / '';
 }
 .e84-app .e84-tcard > .e84-frame__title a {
 	color: inherit;
@@ -128,10 +128,10 @@
 	outline-offset: -4px;
 }
 .e84-step__rail::before {
-	content: '├─';
+	content: '├─' / '';
 }
 .e84-timeline > .e84-step:last-child .e84-step__rail::before {
-	content: '└─';
+	content: '└─' / '';
 }
 .e84-app a.e84-step__name {
 	text-decoration: none;

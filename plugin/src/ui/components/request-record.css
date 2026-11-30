@@ -32,7 +32,7 @@
 }
 .e84-request__activity li::before,
 .e84-request__changes li::before {
-	content: '- ';
+	content: '- ' / '';
 }
 .e84-request__changes a {
 	color: var(--ink);

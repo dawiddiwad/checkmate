@@ -257,7 +257,9 @@ export function permissionPage(
 		],
 		back: view.from ?? asker.fallback,
 		status: refusal ? 422 : 200,
-		nav: html`<div class="e84-col e84-col--drawer e84-col--end">${card(store, context, item, view, refusal)}</div>`,
+		side: html`<div class="e84-col e84-col--drawer e84-col--end">
+			${card(store, context, item, view, refusal)}
+		</div>`,
 		body: requestList(store, item, view.from),
 	}
 }

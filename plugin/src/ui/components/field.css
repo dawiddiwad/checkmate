@@ -15,7 +15,7 @@
 	letter-spacing: 0.04em;
 }
 .e84-field__label::after {
-	content: ':';
+	content: ':' / '';
 }
 .e84-input,
 .e84-app :where(input:not([type='checkbox'], [type='radio'], [type='hidden']), select, textarea) {
@@ -87,11 +87,11 @@
 	height: 1px;
 }
 .e84-check__box::before {
-	content: '[ ]';
+	content: '[ ]' / '';
 	white-space: pre;
 }
 .e84-check input:checked + .e84-check__box::before {
-	content: '[█]';
+	content: '[█]' / '';
 }
 .e84-check input:focus-visible + .e84-check__box {
 	outline: var(--focus-ring) var(--focus);
@@ -112,7 +112,7 @@
 	text-transform: none;
 }
 .e84-field__error::before {
-	content: '[X] ';
+	content: '[X] ' / '';
 }
 .e84-crt .e84-field__error {
 	text-shadow: var(--glow-flare);
@@ -136,13 +136,13 @@
 	color: var(--muted);
 }
 .e84-toggle__box::before {
-	content: '[·· OFF]';
+	content: '[·· OFF]' / '';
 }
 .e84-toggle input:checked + .e84-toggle__box {
 	color: var(--ink);
 }
 .e84-toggle input:checked + .e84-toggle__box::before {
-	content: '[ON ██]';
+	content: '[ON ██]' / '';
 }
 .e84-toggle input:focus-visible + .e84-toggle__box {
 	outline: var(--focus-ring) var(--focus);
@@ -219,10 +219,10 @@
 	text-transform: uppercase;
 }
 .e84-setuphelp > .e84-frame__title::before {
-	content: '┤\00a0';
+	content: '┤\00a0' / '';
 }
 .e84-setuphelp > .e84-frame__title::after {
-	content: '\00a0├';
+	content: '\00a0├' / '';
 }
 .e84-setupkeys {
 	display: flex;

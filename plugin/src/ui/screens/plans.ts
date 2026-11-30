@@ -193,16 +193,15 @@ export function homePage(store: Store): Page {
 		],
 		crumbs: [['Plans', null]],
 		back: null,
-		nav: html`<header class="e84-head" data-region="home-head">
-				${logo()}
-				<span class="e84-muted"
-					>Workspace ${basename(store.workspace)} · ${plural(plans.length, 'plan')} · ${testing} testing
-					now</span
-				>
-			</header>
-			<aside class="e84-col e84-col--side" aria-label="Summary" data-region="home-side">
-				${banner} ${totals} ${frame({ title: 'Keys', body: keys })}
-			</aside>`,
+		head: html`<header class="e84-head" data-region="home-head">
+			${logo()}
+			<span class="e84-muted"
+				>Workspace ${basename(store.workspace)} · ${plural(plans.length, 'plan')} · ${testing} testing now</span
+			>
+		</header>`,
+		side: html`<aside class="e84-col e84-col--side" aria-label="Summary" data-region="home-side">
+			${banner} ${totals} ${frame({ title: 'Keys', body: keys })}
+		</aside>`,
 		body: html`<div class="e84-plans" data-region="home">
 			<div class="e84-plans__list" role="list" aria-label="Plans" data-list>
 				${planRowHead}

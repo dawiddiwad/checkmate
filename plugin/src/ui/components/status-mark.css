@@ -12,19 +12,19 @@
 	color: var(--ink);
 }
 .e84-mark--testing::before {
-	content: '[~]';
+	content: '[~]' / '';
 }
 .e84-mark--accepted {
 	color: var(--pass);
 }
 .e84-mark--accepted::before {
-	content: '[█]';
+	content: '[█]' / '';
 }
 .e84-mark--failed {
 	color: var(--fail);
 }
 .e84-mark--failed::before {
-	content: '[X]';
+	content: '[X]' / '';
 }
 .e84-mark--blocks,
 .e84-mark--approve,
@@ -34,30 +34,30 @@
 }
 .e84-mark--blocks::before,
 .e84-mark--approve::before {
-	content: '[!]';
+	content: '[!]' / '';
 }
 .e84-mark--triage::before {
-	content: '[?]';
+	content: '[?]' / '';
 }
 .e84-mark--question::before {
-	content: '[Q]';
+	content: '[Q]' / '';
 }
 .e84-mark--notrun,
 .e84-mark--stopped {
 	color: var(--muted);
 }
 .e84-mark--notrun::before {
-	content: '[ ]';
+	content: '[ ]' / '';
 }
 .e84-mark--stopped::before {
-	content: '[-]';
+	content: '[-]' / '';
 }
 .e84-mark--critical {
 	background: var(--flare);
 	color: var(--on-fill);
 }
 .e84-mark--critical::before {
-	content: '[XX]';
+	content: '[XX]' / '';
 }
 .e84-mark__word {
 	margin-left: var(--space-2);

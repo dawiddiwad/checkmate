@@ -103,11 +103,11 @@
 	content: none;
 }
 .e84-options .e84-btn .e84-key::before {
-	content: '[';
+	content: '[' / '';
 	color: var(--muted);
 }
 .e84-options .e84-btn .e84-key::after {
-	content: ']';
+	content: ']' / '';
 	color: var(--muted);
 }
 .e84-option:hover,

@@ -9,10 +9,10 @@
 	color: var(--ink);
 }
 .e84-table th[aria-sort='ascending'] .e84-run-sorted::after {
-	content: '\00a0▲';
+	content: '\00a0▲' / '';
 }
 .e84-table th[aria-sort='descending'] .e84-run-sorted::after {
-	content: '\00a0▼';
+	content: '\00a0▼' / '';
 }
 .e84-run-table tr.is-open,
 .e84-run-table tr.is-open:hover {
@@ -146,7 +146,7 @@ summary.e84-run-check__row:hover {
 }
 .e84-run-attempts > li::before,
 .e84-run-retests > li::before {
-	content: '·\00a0';
+	content: '·\00a0' / '';
 	color: var(--muted);
 }
 

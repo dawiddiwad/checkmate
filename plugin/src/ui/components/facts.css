@@ -7,7 +7,7 @@
 	color: var(--muted);
 }
 .e84-facts dt::after {
-	content: ':';
+	content: ':' / '';
 }
 .e84-facts dd {
 	min-width: 0;

@@ -37,28 +37,28 @@
 	color: var(--ink);
 }
 .e84-cell--pass::before {
-	content: '█';
+	content: '█' / '';
 }
 .e84-cell--run::before {
-	content: '▒';
+	content: '▒' / '';
 }
 .e84-cell--fail {
 	color: var(--fail);
 }
 .e84-cell--fail::before {
-	content: 'X';
+	content: 'X' / '';
 }
 .e84-cell--you {
 	color: var(--needs-you);
 }
 .e84-cell--you::before {
-	content: '?';
+	content: '?' / '';
 }
 .e84-cell--none {
 	color: var(--muted);
 }
 .e84-cell--none::before {
-	content: '·';
+	content: '·' / '';
 }
 .e84-crt .e84-cell--fail {
 	text-shadow: var(--glow-flare);
@@ -85,6 +85,7 @@
 }
 .e84-board--text .e84-board__row,
 .e84-board--text .e84-cell {
+	width: auto;
 	height: auto;
 }
 .e84-legend {

@@ -54,10 +54,10 @@
 	display: inline;
 }
 .e84-rail__nav--tree .e84-rail__id:empty::before {
-	content: '├─';
+	content: '├─' / '';
 }
 .e84-rail__nav--tree .e84-rail__item:last-child .e84-rail__id:empty::before {
-	content: '└─';
+	content: '└─' / '';
 }
 .e84-rail__text {
 	white-space: nowrap;

@@ -10,7 +10,7 @@
 	gap: var(--space-2);
 }
 .e84-phases li + li::before {
-	content: '──';
+	content: '──' / '';
 	color: var(--muted);
 }
 .e84-phase {

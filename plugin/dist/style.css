@@ -3012,6 +3012,76 @@ a.e84-chip:hover {
 /* components/run.css */
 
 /* components/settings.css */
+.e84-setupframe > .e84-form {
+	gap: var(--space-2);
+}
+.e84-setupframe .e84-setup__desc {
+	padding-bottom: 0;
+}
+.e84-setupframe .e84-actions {
+	padding: var(--space-1) var(--space-3) 0;
+}
+.e84-split__side > .e84-setuphelp {
+	margin-top: var(--pad-title);
+}
+.e84-setuphelp__title {
+	color: var(--ink);
+}
+.e84-setuphelp + .e84-setupkeys {
+	margin-top: 0;
+	border-top: var(--frame-single) var(--rule);
+}
+
+.e84-split--recipes > .e84-split__list {
+	flex: 0 0 400px;
+}
+.e84-recipes,
+.e84-requires,
+.e84-revs {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.e84-recipes {
+	display: flex;
+	flex-direction: column;
+}
+.e84-requires {
+	display: flex;
+	flex-direction: column;
+}
+
+.e84-target__head {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: var(--space-1) var(--space-3);
+}
+.e84-target__meta {
+	color: var(--muted);
+}
+.e84-revs {
+	display: flex;
+	flex-direction: column;
+}
+.e84-revs__item {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 var(--space-4);
+	min-height: var(--row-h);
+	padding: 0 var(--space-2);
+	border-bottom: var(--frame-single) var(--rule-faint);
+}
+.e84-revs__item.is-open {
+	background: var(--amber);
+	color: var(--on-fill);
+	text-shadow: none;
+}
+.e84-revs__item.is-open * {
+	color: inherit;
+	text-shadow: none;
+}
 
 /* components/request-record.css */
 .sc-ask-list {
@@ -3989,82 +4059,70 @@ a.e84-chip:hover {
 }
 
 /* components/instance-card.css */
-.sc-instances {
+.e84-instances {
 	display: flex;
 	flex-direction: column;
-	background: var(--surface);
-	border: var(--hairline) solid var(--hair);
+	border-top: var(--frame-single) var(--rule-faint);
 }
-.sc-instance {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-3);
-	padding: var(--space-4);
-	border-bottom: var(--hairline) solid var(--hair);
-}
-.sc-instance:last-child {
-	border-bottom: 0;
-}
-.sc-instance-h {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--space-2) var(--space-4);
-	min-height: var(--ctl);
-}
-.sc-instance-id {
-	font: 500 14px/20px var(--font-mono);
-	color: var(--ink);
-}
-.sc-instance-added {
-	min-width: 0;
-	font: 400 13px/20px var(--font-sans);
-	color: var(--muted);
-	overflow-wrap: anywhere;
-}
-.sc-instance-act {
-	position: relative;
-	margin-left: auto;
-}
-.sc-instance-act .confirm-box {
-	position: absolute;
-	z-index: 5;
-	top: calc(100% + var(--space-2));
-	right: 0;
-	width: max-content;
-	max-width: min(420px, 80vw);
-}
-.sc-instance-act:empty {
-	display: none;
-}
-.sc-instance-facts {
+.e84-instance {
 	display: grid;
-	grid-template-columns: 120px minmax(0, 1fr);
-	gap: var(--space-1) var(--space-4);
-	margin: 0;
-	font: 400 14px/20px var(--font-sans);
+	grid-template-columns: 52px 14ch minmax(0, 1fr) auto;
+	gap: 0 var(--space-3);
+	align-items: center;
+	min-height: var(--row-h);
+	padding: var(--pad-hair) 0;
+	border-bottom: var(--frame-single) var(--rule-faint);
 }
-.sc-instance-facts dt {
+.e84-instance__mark .e84-mark__word {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+}
+.e84-instance__id {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.e84-instance__url {
+	min-width: 0;
+	color: var(--muted);
+	text-transform: none;
+	overflow-wrap: anywhere;
+}
+.e84-instance__act {
+	justify-self: end;
+}
+.e84-instance__note {
+	grid-column: 2 / -1;
+	color: var(--muted);
+	text-transform: none;
+}
+.e84-instance--retired :is(.e84-instance__id, .e84-instance__url) {
 	color: var(--muted);
 }
-.sc-instance-facts dt.is-entry {
-	font: 400 13px/20px var(--font-mono);
+.e84-instance__act:has(> .e84-instance__retire[open]) {
+	grid-column: 1 / -1;
+	justify-self: stretch;
+	order: 1;
 }
-.sc-instance-facts dd {
-	min-width: 0;
-	margin: 0;
-	overflow-wrap: break-word;
+.e84-instance__retire {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: var(--space-2);
 }
-.sc-instance-facts dd code {
-	font: 400 13px/20px var(--font-mono);
-	overflow-wrap: anywhere;
+.e84-instance__retire > .e84-card {
+	align-self: stretch;
+	margin-bottom: var(--space-2);
 }
 @media (max-width: 760px) {
-	.sc-instance-facts {
-		grid-template-columns: minmax(0, 1fr);
+	.e84-instance {
+		grid-template-columns: 52px minmax(0, 1fr) auto;
 	}
-	.sc-instance-facts dd + dt {
-		margin-top: var(--space-2);
+	.e84-instance__url,
+	.e84-instance__note {
+		grid-column: 2 / -1;
 	}
 }
 

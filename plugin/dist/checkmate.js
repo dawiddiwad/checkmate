@@ -33,9 +33,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/punycode.js/punycode.js
+// ../../../node_modules/punycode.js/punycode.js
 var require_punycode = __commonJS({
-  "node_modules/punycode.js/punycode.js"(exports, module) {
+  "../../../node_modules/punycode.js/punycode.js"(exports, module) {
     "use strict";
     var maxInt = 2147483647;
     var base2 = 36;
@@ -11743,18 +11743,18 @@ function piMessageCost(message2) {
 function piTurnUsage() {
   const calls = [];
   let messages2 = [];
-  let current2 = {};
+  let current3 = {};
   function addMessage(message2) {
     const costUsd = piMessageCost(message2);
     if (costUsd === void 0) return;
     const model = piMessageModel(message2);
     if (message2?.role === "assistant") {
       messages2.push({
-        observedModels: model ? [model] : current2.observedModels,
-        costUsd: costUsd ?? current2.costUsd,
-        costPartial: costUsd === null && current2.costUsd !== void 0
+        observedModels: model ? [model] : current3.observedModels,
+        costUsd: costUsd ?? current3.costUsd,
+        costPartial: costUsd === null && current3.costUsd !== void 0
       });
-      current2 = {};
+      current3 = {};
     } else messages2.push({ costUsd: costUsd ?? void 0 });
   }
   return {
@@ -11763,20 +11763,20 @@ function piTurnUsage() {
         case "agent_start":
           calls.push(...messages2);
           messages2 = [];
-          current2 = {};
+          current3 = {};
           break;
         case "message_start": {
           const model = piMessageModel(event2.message);
-          if (model) current2.observedModels = [model];
+          if (model) current3.observedModels = [model];
           break;
         }
         case "message_update": {
           const message2 = event2.message ?? event2.assistantMessageEvent?.partial;
           const model = piMessageModel(message2);
-          if (model) current2.observedModels = [model];
+          if (model) current3.observedModels = [model];
           const cost = event2.usage ? reportedCost(event2.usage) : piMessageCost(message2);
           if (cost !== null && cost !== void 0 && (cost !== 0 || (event2.usage ?? message2?.usage)?.totalTokens))
-            current2.costUsd = cost;
+            current3.costUsd = cost;
           break;
         }
         case "message_end":
@@ -11787,7 +11787,7 @@ function piTurnUsage() {
             for (const message2 of event2.messages) addMessage(message2);
           calls.push(...messages2);
           messages2 = [];
-          current2 = {};
+          current3 = {};
           break;
         case "entry_appended":
           if (event2.entry?.type === "usage") {
@@ -11807,7 +11807,7 @@ function piTurnUsage() {
       return usageOf([
         ...calls,
         ...messages2,
-        ...current2.costUsd !== void 0 || current2.observedModels ? [{ ...current2, costPartial: true }] : [],
+        ...current3.costUsd !== void 0 || current3.observedModels ? [{ ...current3, costPartial: true }] : [],
         ...partial || messages2.length ? [{}] : []
       ]);
     }
@@ -17289,12 +17289,12 @@ function expectDecision(store, kind, subject, expected) {
 }
 function approvalState(store, kind, subject, sha256, policy) {
   const latest = latestApproval(store, kind, subject) ?? null;
-  const current2 = latest?.sha256 === sha256;
+  const current3 = latest?.sha256 === sha256;
   return {
     policy,
     latest,
-    approved: current2 && latest?.verdict === "approved",
-    rejected: current2 && latest?.verdict === "rejected"
+    approved: current3 && latest?.verdict === "approved",
+    rejected: current3 && latest?.verdict === "rejected"
   };
 }
 function planApproval(store, plan, sha256) {
@@ -19770,9 +19770,9 @@ function askRequest(store, actor, input) {
       chatId2 = randomUUID2();
     } else {
       requireWellFormed(!context2.planChat, "Start a new chat for the plan.");
-      const current2 = currentConversation(store);
-      const previous = current2 && conversationHarness(store, current2.sessionId);
-      chatId2 = (current2 && (!previous || previous === harness) ? current2 : insertConversation(store, operationId, at3)).sessionId;
+      const current3 = currentConversation(store);
+      const previous = current3 && conversationHarness(store, current3.sessionId);
+      chatId2 = (current3 && (!previous || previous === harness) ? current3 : insertConversation(store, operationId, at3)).sessionId;
     }
     execute(
       store,
@@ -25757,14 +25757,14 @@ function testDefinition(plan, test) {
 }
 function latestOutcomes(store, plan, results) {
   const byRun = new Map(results.map((result) => [result.runId, result]));
-  const current2 = new Map(plan.tests.map((test) => [test.id, testDefinition(plan, test)]));
+  const current3 = new Map(plan.tests.map((test) => [test.id, testDefinition(plan, test)]));
   const tested = /* @__PURE__ */ new Map();
   const latest = /* @__PURE__ */ new Map();
   for (const result of results) {
     const revision2 = result.plan.revision;
     if (!tested.has(revision2)) tested.set(revision2, planRevision(store, plan.planId, revision2).plan);
     for (const test of tested.get(revision2).tests) {
-      if (!result.selectedTestIds.includes(test.id) || current2.get(test.id) !== testDefinition(tested.get(revision2), test))
+      if (!result.selectedTestIds.includes(test.id) || current3.get(test.id) !== testDefinition(tested.get(revision2), test))
         continue;
       const kept = (latest.get(test.id) ?? []).filter((earlier) => !supersedes(result, earlier, byRun));
       latest.set(test.id, [...kept, result]);
@@ -26634,7 +26634,7 @@ function promotePlan(store, actor, input) {
       resultAcceptance(store, run2.row, result.sha256).approved,
       `Accept result ${input.runId} first.`
     );
-    const current2 = planRevision(store, reference2.id);
+    const current3 = planRevision(store, reference2.id);
     const latestBuild = one(
       store,
       `SELECT build FROM (
@@ -26660,7 +26660,7 @@ function promotePlan(store, actor, input) {
         `${input.reference} was promoted with a different decision.`
       );
       requireCondition(
-        current2.plan.revision === previous.promoted_revision,
+        current3.plan.revision === previous.promoted_revision,
         `Plan ${reference2.id} has changed since promotion.`
       );
       const changed = one(
@@ -26687,11 +26687,11 @@ function promotePlan(store, actor, input) {
       };
     }
     requireCondition(
-      current2.plan.revision === reference2.revision,
+      current3.plan.revision === reference2.revision,
       `Plan ${input.reference} is not the latest revision.`
     );
-    requireCondition(run2.row.plan_sha256 === current2.sha256, `Run ${input.runId} uses a different plan snapshot.`);
-    const plan = current2.plan;
+    requireCondition(run2.row.plan_sha256 === current3.sha256, `Run ${input.runId} uses a different plan snapshot.`);
+    const plan = current3.plan;
     requireCondition(
       plan.requirements.length > 0 && plan.tests.length > 0,
       "The plan needs rules and tests to promote."
@@ -26730,7 +26730,7 @@ function promotePlan(store, actor, input) {
       }
     }
     const candidate = planCandidate(plan);
-    const change = storeEdit(store, operationId, current2, candidate);
+    const change = storeEdit(store, operationId, current3, candidate);
     const promoted = planRevision(store, reference2.id);
     const tests = candidate.tests.map((test) => test.id);
     execute(
@@ -29573,14 +29573,14 @@ var evidenceOverlay = html2`<div
 		</div>
 	</div>
 </div>`;
-function evidenceFiles2({ files: files3, base: base2, current: current2, inViewer: viewer = false }) {
+function evidenceFiles2({ files: files3, base: base2, current: current3, inViewer: viewer = false }) {
   if (!files3.length) return emptyLine({ text: "The tester gave no evidence." });
   return html2`<div class="sc-files" role="listbox" aria-label="Evidence">
 		${files3.map(
     (file, index2) => html2`<a
-					class="sc-file${current2 === index2 ? " hl" : ""}"
+					class="sc-file${current3 === index2 ? " hl" : ""}"
 					role="option"
-					aria-selected="${current2 === index2 ? "true" : "false"}"
+					aria-selected="${current3 === index2 ? "true" : "false"}"
 					tabindex="-1"
 					href="${`${base2}&file=${index2}`}"
 					${viewer ? html2`data-vfile="${index2}"` : html2`data-sub data-href="${`${base2}&file=${index2}`}"`}
@@ -29883,12 +29883,12 @@ function promptStatus(context2) {
 		${actor} ${themeForms(context2)}
 	</div>`;
 }
-function fkey(n, label, href, current2, attrs = "") {
+function fkey(n, label, href, current3, attrs = "") {
   return html2`<a
-		class="e84-fkey${current2 ? " e84-fkey--current" : ""}"
+		class="e84-fkey${current3 ? " e84-fkey--current" : ""}"
 		href="${href}"
 		data-fkey="${n}"
-		${current2 ? html2`aria-current="page"` : ""}
+		${current3 ? html2`aria-current="page"` : ""}
 		${attrs}
 		><span class="e84-fkey__n">${n}</span><span class="e84-fkey__l">${label}</span></a
 	>`;
@@ -30139,8 +30139,8 @@ function fold({
 }
 
 // plugin/src/ui/components/list-row.ts
-function rowClass({ settled, current: current2, blocking }) {
-  return `e84-row${settled ? " e84-row--dim" : ""}${current2 ? " is-open" : ""}${blocking ? " e84-row--blocking" : ""}`;
+function rowClass({ settled, current: current3, blocking }) {
+  return `e84-row${settled ? " e84-row--dim" : ""}${current3 ? " is-open" : ""}${blocking ? " e84-row--blocking" : ""}`;
 }
 function listRow(row2) {
   const role = row2.inListbox ? html2`role="option" aria-selected="false"` : html2`role="listitem"`;
@@ -31656,14 +31656,14 @@ function ruleBoard(review) {
     }))
   };
 }
-function navRow(review, current2, view, href, id2, text2, end, extra = {}) {
+function navRow(review, current3, view, href, id2, text2, end, extra = {}) {
   return railRow({
     target: view,
     href,
     id: id2,
     text: text2,
     end,
-    current: view === current2,
+    current: view === current3,
     focusable: view === "chats",
     kind: extra.look,
     level: extra.level,
@@ -31692,9 +31692,9 @@ function testersLabel(review, testers) {
   if (review.running) return review.phase ? `Testers now \xB7 ${review.phase}` : "Testers now";
   return ["stopped", "interrupted", "failed"].includes(testers.state) ? `Testers \xB7 ${words2(testers.state)}` : "Testers";
 }
-function navigator(review, current2, exploration2 = null, chat = { href: reviewHref(review.planId, current2, "&chat=list"), active: false }) {
+function navigator(review, current3, exploration2 = null, chat = { href: reviewHref(review.planId, current3, "&chat=list"), active: false }) {
   const { planId } = review;
-  const active = chat.active ? "chats" : current2;
+  const active = chat.active ? "chats" : current3;
   const href = (view) => reviewHref(planId, view);
   const needs = itemsOf(review, "needs");
   const testers = review.explorations.find((item) => item.explorationId === exploration2) ?? review.explorations.at(-1);
@@ -31711,7 +31711,7 @@ function navigator(review, current2, exploration2 = null, chat = { href: reviewH
   const builds = shown(review);
   const outsideRow = review.map.rows.find((row2) => row2.rule.id === outside);
   const ruleRows = review.areas.flatMap((area) => {
-    const open = current2 === `area:${area.label}` || current2.startsWith("rule:") && area.rules.includes(current2.slice(5));
+    const open = current3 === `area:${area.label}` || current3.startsWith("rule:") && area.rules.includes(current3.slice(5));
     return [
       navRow(
         review,
@@ -32752,7 +32752,7 @@ function drawerHead({ label, tags: tags3, title: title3, titleText, facts: facts
 	</section>`;
 }
 
-// node_modules/mdurl/index.mjs
+// ../../../node_modules/mdurl/index.mjs
 var mdurl_exports = {};
 __export(mdurl_exports, {
   decode: () => decode_default,
@@ -32761,7 +32761,7 @@ __export(mdurl_exports, {
   parse: () => parse_default
 });
 
-// node_modules/mdurl/lib/decode.mjs
+// ../../../node_modules/mdurl/lib/decode.mjs
 var decodeCache = {};
 function getDecodeCache(exclude) {
   let cache = decodeCache[exclude];
@@ -32844,7 +32844,7 @@ decode.defaultChars = ";/?:@&=+$,#";
 decode.componentChars = "";
 var decode_default = decode;
 
-// node_modules/mdurl/lib/encode.mjs
+// ../../../node_modules/mdurl/lib/encode.mjs
 var encodeCache = {};
 function getEncodeCache(exclude) {
   let cache = encodeCache[exclude];
@@ -32908,7 +32908,7 @@ encode.defaultChars = ";/?:@&=+$,-_.!~*'()#";
 encode.componentChars = "-_.!~*'()";
 var encode_default = encode;
 
-// node_modules/mdurl/lib/format.mjs
+// ../../../node_modules/mdurl/lib/format.mjs
 function format(url) {
   let result = "";
   result += url.protocol || "";
@@ -32926,7 +32926,7 @@ function format(url) {
   return result;
 }
 
-// node_modules/mdurl/lib/parse.mjs
+// ../../../node_modules/mdurl/lib/parse.mjs
 function Url() {
   this.protocol = null;
   this.slashes = null;
@@ -33108,7 +33108,7 @@ Url.prototype.parseHost = function(host) {
 };
 var parse_default = urlParse;
 
-// node_modules/uc.micro/build/index.mjs
+// ../../../node_modules/uc.micro/build/index.mjs
 var build_exports = {};
 __export(build_exports, {
   Any: () => Any,
@@ -33125,7 +33125,7 @@ var P = /[!-#%-\*,-\/:;\?@\[-\]_\{\}\xA1\xA7\xAB\xB6\xB7\xBB\xBF\u037E\u0387\u05
 var S = /[\$\+<->\^`\|~\xA2-\xA6\xA8\xA9\xAC\xAE-\xB1\xB4\xB8\xD7\xF7\u02C2-\u02C5\u02D2-\u02DF\u02E5-\u02EB\u02ED\u02EF-\u02FF\u0375\u0384\u0385\u03F6\u0482\u058D-\u058F\u0606-\u0608\u060B\u060E\u060F\u06DE\u06E9\u06FD\u06FE\u07F6\u07FE\u07FF\u0888\u09F2\u09F3\u09FA\u09FB\u0AF1\u0B70\u0BF3-\u0BFA\u0C7F\u0D4F\u0D79\u0E3F\u0F01-\u0F03\u0F13\u0F15-\u0F17\u0F1A-\u0F1F\u0F34\u0F36\u0F38\u0FBE-\u0FC5\u0FC7-\u0FCC\u0FCE\u0FCF\u0FD5-\u0FD8\u109E\u109F\u1390-\u1399\u166D\u17DB\u1940\u19DE-\u19FF\u1B61-\u1B6A\u1B74-\u1B7C\u1FBD\u1FBF-\u1FC1\u1FCD-\u1FCF\u1FDD-\u1FDF\u1FED-\u1FEF\u1FFD\u1FFE\u2044\u2052\u207A-\u207C\u208A-\u208C\u20A0-\u20C1\u2100\u2101\u2103-\u2106\u2108\u2109\u2114\u2116-\u2118\u211E-\u2123\u2125\u2127\u2129\u212E\u213A\u213B\u2140-\u2144\u214A-\u214D\u214F\u218A\u218B\u2190-\u2307\u230C-\u2328\u232B-\u2429\u2440-\u244A\u249C-\u24E9\u2500-\u2767\u2794-\u27C4\u27C7-\u27E5\u27F0-\u2982\u2999-\u29D7\u29DC-\u29FB\u29FE-\u2B73\u2B76-\u2BFF\u2CE5-\u2CEA\u2E50\u2E51\u2E80-\u2E99\u2E9B-\u2EF3\u2F00-\u2FD5\u2FF0-\u2FFF\u3004\u3012\u3013\u3020\u3036\u3037\u303E\u303F\u309B\u309C\u3190\u3191\u3196-\u319F\u31C0-\u31E5\u31EF\u3200-\u321E\u322A-\u3247\u3250\u3260-\u327F\u328A-\u32B0\u32C0-\u33FF\u4DC0-\u4DFF\uA490-\uA4C6\uA700-\uA716\uA720\uA721\uA789\uA78A\uA828-\uA82B\uA836-\uA839\uAA77-\uAA79\uAB5B\uAB6A\uAB6B\uFB29\uFBB2-\uFBD2\uFD40-\uFD4F\uFD90\uFD91\uFDC8-\uFDCF\uFDFC-\uFDFF\uFE62\uFE64-\uFE66\uFE69\uFF04\uFF0B\uFF1C-\uFF1E\uFF3E\uFF40\uFF5C\uFF5E\uFFE0-\uFFE6\uFFE8-\uFFEE\uFFFC\uFFFD]|\uD800[\uDD37-\uDD3F\uDD79-\uDD89\uDD8C-\uDD8E\uDD90-\uDD9C\uDDA0\uDDD0-\uDDFC]|\uD802[\uDC77\uDC78\uDEC8]|\uD803[\uDD8E\uDD8F\uDED1-\uDED8]|\uD805\uDF3F|\uD807[\uDFD5-\uDFF1]|\uD81A[\uDF3C-\uDF3F\uDF45]|\uD82F\uDC9C|\uD833[\uDC00-\uDCEF\uDCFA-\uDCFC\uDD00-\uDEB3\uDEBA-\uDED0\uDEE0-\uDEF0\uDF50-\uDFC3]|\uD834[\uDC00-\uDCF5\uDD00-\uDD26\uDD29-\uDD64\uDD6A-\uDD6C\uDD83\uDD84\uDD8C-\uDDA9\uDDAE-\uDDEA\uDE00-\uDE41\uDE45\uDF00-\uDF56]|\uD835[\uDEC1\uDEDB\uDEFB\uDF15\uDF35\uDF4F\uDF6F\uDF89\uDFA9\uDFC3]|\uD836[\uDC00-\uDDFF\uDE37-\uDE3A\uDE6D-\uDE74\uDE76-\uDE83\uDE85\uDE86]|\uD838[\uDD4F\uDEFF]|\uD83B[\uDCAC\uDCB0\uDD2E\uDEF0\uDEF1]|\uD83C[\uDC00-\uDC2B\uDC30-\uDC93\uDCA0-\uDCAE\uDCB1-\uDCBF\uDCC1-\uDCCF\uDCD1-\uDCF5\uDD0D-\uDDAD\uDDE6-\uDE02\uDE10-\uDE3B\uDE40-\uDE48\uDE50\uDE51\uDE60-\uDE65\uDF00-\uDFFF]|\uD83D[\uDC00-\uDED8\uDEDC-\uDEEC\uDEF0-\uDEFC\uDF00-\uDFD9\uDFE0-\uDFEB\uDFF0]|\uD83E[\uDC00-\uDC0B\uDC10-\uDC47\uDC50-\uDC59\uDC60-\uDC87\uDC90-\uDCAD\uDCB0-\uDCBB\uDCC0\uDCC1\uDCD0-\uDCD8\uDD00-\uDE57\uDE60-\uDE6D\uDE70-\uDE7C\uDE80-\uDE8A\uDE8E-\uDEC6\uDEC8\uDECD-\uDEDC\uDEDF-\uDEEA\uDEEF-\uDEF8\uDF00-\uDF92\uDF94-\uDFEF\uDFFA]/;
 var Z = /[ \xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/;
 
-// node_modules/entities/dist/decode-codepoint.js
+// ../../../node_modules/entities/dist/decode-codepoint.js
 var c1 = [
   8364,
   0,
@@ -33176,7 +33176,7 @@ function codePointToString(codePoint) {
   return codePoint - 1 >>> 0 < 127 || codePoint - 160 >>> 0 < 55136 ? String.fromCharCode(codePoint) : String.fromCodePoint(replaceCodePoint(codePoint));
 }
 
-// node_modules/entities/dist/internal/decode-shared.js
+// ../../../node_modules/entities/dist/internal/decode-shared.js
 var BASE91_INVERSE = /* @__PURE__ */ (() => {
   const table2 = new Uint8Array(127);
   let code2 = 0;
@@ -33281,10 +33281,10 @@ function decodeTrieDict(input, resultLength, atomCount, dict1AtomCount, ngramCou
   return out;
 }
 
-// node_modules/entities/dist/generated/decode-data-html.js
+// ../../../node_modules/entities/dist/generated/decode-data-html.js
 var htmlDecodeTree = /* @__PURE__ */ decodeTrieDict("!}.&u%}'&}*'~!6*)%&,~!J~!J~%L~y<~!R,~~%Lu~~#GD~~#|)1#%}^%}2%+#.##%##%}&%##%'#%##&%#%#'%#&#%#&#'#%%#&#%##%#)%''%&%#%#'%#%%#%%}%%%#%#&(23#%%#&-%0%('1#(##%#'##+%'*.:1}#%#6-+(%'%%#%%%}#L'2351&('%}&/N'(0(/*-%(%%}#'+&T%7.2}#&%&#%#36/5##%&%%#&#%%#))2%%##%&&'0~!#*+&'%1~!%).'3q?&%'1~!.##%6(~!+%%%(Gw'rT~!E#<nA%#jZ~!H%(~!42##~!*31&~!G%U~#)5~#`3~!J~!Z~%]~%Y~%C~!q~!u~#kz~%#~!6'~!D~!U~!?~#T~!c%~!G#'~%7|~!G~!J~!G&~#pb~(Df}#%}*&}#%##%##%##&#-}&'#'&%#.++}%mI,#,@&(}*%}*'%&##&#%##%}&0}#.},U},%}+%}&%}#%##&}B%(}(%}+%)})%##%#&}&%##%&}<%}>%#%&}*%}(%}9%}/%})%}*%}*%}?&}&%}3%}&*#%})%#%#)}#&#-#+*%E%%'%'#%}#*V##&##I}#&&##%&%#&&Qf%%))w/0+&%#(#.%-''''++++7}>%4'',##1,#%#&%##&#'##&#*#9)%&%}#*}%,#+P(%A&%#'&##wSD',9E00#y#@}(+}&%&>~!#~!X}#*}(&&}(&}(,%}%&#+&}#&}I%#%}%)#(},'%#*}4%%#%}(''}#/##(##),%-##%%)#&}(.}&%#&}%%}*&#%},&&}&%}#%*'#%})%}D&}&%}-&}6&#&}-,%}#%})-(~+`~,=?~I9'9%~!,#%})%})%}@%}?%}(~!?~#<~#pP~#BG~#=1#%K+~#?#~%;)~#A~#mF1~#A'~'X%'~#lR~#N~'N~#r~#m#-~#i'?%#'%~#B%##%,%#~#_%#0%~#]732~,w~2+#:&#%&'0%&>%}#>##F+)#%&&#(+_}4&}-%}(&}@&}O7Fdf0@+/v4}&WU##&/0#&'('B#%}.%}'+#%}#%%&#&%#%##+#&#)#6#'#.},%}c%},%#%##%&#&%#&~#>'*-.%##%##%}#%%}%'~#)D1}#%*&~#_%%'(~#S2%'.}#~#=##*'*-%}&'%'##&&~'E%.#&~#M4}%%##&'%#~#O1##%&#'+~#<B%##%%'%+~#;#@%}#&%#&&%#(~#H1}'%'##&&~#?A}&'~#D#%32}'&&&&~#[}'(#%}'~#;C})&}%%#%~#=&%,3}%'(#%%~#^'#&&)#%'~#Y%-~#d-%'~#^%%&#&&&}#~#b~2t*&'~&(~&@~0%~e~3}%*''0})&}+~!9##-}#%-hD*)1fC#%/&/fB#40~!+#)*4~!+~!K'&:~!/*7~!.#~!H~!L':~%x&~!H#~!*~%1~!I#~!+A~#p'~!F~~#-#~,,(~.Z~!V~%;'B'mq-W~!N~%I%#&&#&}#%},%%}'%}+X#%}#&}(%}'%}<%}#%}%%'}'%}:~![)9@~%>~#UA%-%##&~!C%~!-.9:~!1~!-^2/:a~!y,D*J#-5)/4~%23,~#G~!L1~!0X3`~!2+~!!0-~&E~!W~!o,>Y&]~%cZx_&~#O*9#A#'#+I'%#)~!0B*-5A+-((F&*M#)(-7-5+'-3a5Vi~!Y~!?+[)%3),ERHm~!+:D,VG.+)?fB%%*(%)'(#&80%1'8`K8?`+'Z#&O&'H5#*9)A%%5&3))0%39+.*7#()&&*=4@**L)<'_&*+..;(#*+)./&0#3)%')-8(4ixD(&.}%,('aI:,)%,k2231T)I'#/-W7,/'Q#.'Y24+h')37</31&83##&0#),H(?'&?/1##%#&&#%''-%&&&#(&''&#.-'%#%%(,')*'&#&#'##%(%(#%('#&##%%%%('%#%#%%#%#&%##h>w+v<ayvyvcg.uuhKr}g/v|g>u9i[~>g5uI~=RvdwEg;v/g;uk!!TTSx]@RT!U!#!@VBRUU!'UTe-d0c`e&gSdicedFcrdTaqb.kYcAohdYd@a3e+d}dMdtd.aJ#bqcK`dle/e.e'dwdPdodddjbEb}ogd^ofdpduc6j?l%d{drdqc)d7bacOdQ%T#Y)X.sR[yH>6Vyv3[xwLu>vo'!*.[yBacahoj>6Rew3[xqdZa#!a&#^(X-[yG>6Vyu3[xvg3sEr|g.u/Ri9db0T#^(Xa)!-[y;>6Vylg4wKs{JwNZt3@3r=c4Z([xlg;wKt!cpq's@v7A'*a(a+!-a#[y<3Dt?3Dt'>6Vym3[xmg9rxsNJwLZt4~?r?db1T#`-!(Xa,!0[yS>6Vz%NuQs.g4wKtnJwNZtS@3r>c4Z([y%g;wKtrdga8!a(!#&T*Y-Xa#!a0<or[yc3Dtq>6Vz43[y3JwNZtf@3s!Ju}!%Dti:pm3c_%X#tjB5pkd6q!r]u?voC'*-a.a2!0a&a+[yI3DtI3Ds~3DtH>6Vyw3[xx;:s#~<5pKJwNZtE@3r~d`a)!a2T#a.(!+U.X1[yT3Dt`3Dtv>6Vz&3[y&g9rxwzcxstPu.<rAJwLZtT~?r@dZa%!a.&^*Za(/Reu[ya>6Vz23[y1g3sEr}wkg{NuQRg{ci(U#5@b`~,cg#U(2WnH5wugcRh7dX#T(Y,a'Ta!!a,[yZ<]mj>6Vz,3[y+Pv#5ReZKu+=,%!H}7ABwkaS?Rh:BcW(X#<]mrj:ubv/ARekdg%!(!a.*Ta(Y.X1!#sP>Rl*Dt6[y>>6Vyo3Wf*jOvuumvuRgRJuq*!:9<B@bX~3jVv&v@s@5Re[d/rQt{uAvo&a&a*)a2!,0Wf!3Dt0=Bs'>6Re}3[xy~<5s%JwJZt1~Gs)c;&!#2sJkNuXvzq7rxu,Re8dka4!a8(aEZ+a@Y.X1Xa)[yd=Bs(3DtP>6Vz53[y4cX#X&Re:avRe9~<5s&JwJZtQ~Gs*i^rzvdRg+Jv{%!2sbB@bX}kdga,!Za?&^*T1/!a'Dt+[y6>6Vyf3Wf%g/u;s4hGu6?Rh-JvZ,!c%#&RoX54Rivj7uyvf8RgTKvZB%*!2sGh<vu5Rgq<=C::9bb~#dZ#T&Ta6Y.X*Dt>[y93Wf)coZ(T,6VyifluvRgC@95@B@bX~/hFu34cC#T,k/unq8w8Q5RkUklwQuzunq8w8Q5Rk8d/rJu?v8w9)-&!a0a;a&aIWejg3sEr/h1s<DtDJvyZqY5aws3Jvy!&Wei~Hr1:au5@Bag>23E~5c:Z&bX};kKv?w&unuVu5Rjc;>bs)#~@:Rh.=ay<a]C;b`}Vd6s/t{uAvoaxa()!a,a7%-a#a2Dt,[yF2Wo[>6Vyt3[xuNuPRi&NuPwpi#RoWh?vf8Ri%Jv]!%Ri:KvxD!.'2WeAjZu`q9rxu,Re7woeAg-unLq(qA_/*2Wg_g3u5q^9:4E}/jTrxrzv=Wkkd~0UX#^^Xa-a1a5T&a=U1a'*aEa]!a*aPaA-adok[y54Rn>;:p3~Dp5g9rpsFNvZqjg3uJp4~<5p0Pw;5qlJwNZt*@3p1Pw:5p/Ou!5p2JvG'!6Vye=<qnJvh_[xhg3v,Rh3kOwOw-sDuev/Re^dha[a%!%!a+#Ta7)-5TaCaO!aka!a)sf[yb2>Rl!9ARiq5E}Qg=ucRkBE|oJrJ_@Wk~@Wk{JrJ_@Wk|@WkyJrJ_@Wk}@WkzJvO_[y2g-vMRmiKuYC!)&>Ri;>Ri<@3RkNc](X#@9Rk=g5vuRmhKvDB!+'=]meg3u4Rmgd)#Y'Vz3CARmfd`a+!%T'!+#Ta1Ta6TaM-sTDt9[yA9sYd'%Y#s[[xpj:ueunaXRgEjRq,v-vuqdd2'`#6Rev<32@5>:2<E}5xIo9a*X#Y(;5RePJvD_g>vyRgNj8w)v8<wggs:RgXiZt|vjx,hSq3ah!-(~@:Ro/Ou!5RhWj^v(pyw8unRhUdx-UY#^Ua.a3a70!)%UX1TaDa)'omRiRRhE[y:3Dsz=Br,>6Vyj3[xkg6ruwjcqsrPw;5r*Ku]D'Zt-@3r(~?r.i[vwv]dU1a--U#`a4(g/vsRhPOu!5RhLj:rmu9Wo!~@:wdh@g/vsRiTjXuvvNr}:RhBj^v(pyw8unRn]dz1UYa'a+^Y(!aETZalaRY.Ta?a4[yDJw1!#qLsW>6Vyrfzq-pLflpwRe|Js>%!Dt@3Dt&Jvy_[xs~HrnjMuwpsw'RecKu+D#'!t<~Grl~?rjg5u-x,gwp{ah!-(~@:Rg~Ou!5Rh'jXuvvNr}:Rh#cW#X/c;&!#2sLi[v7u7RgpJv)(!iLrxu,Re6j7v@s@5Se[e7d`aW!Za(a`T.a#!a3!&aDa-!9)Dt_=6s+3[x~~DR|h~DS6avhGun5RkZj3w)v-]mkKunB!&*]kb97R|i<ARk<c:Z(6Vy}Juh'!wziMRoS:F|vkLuauJv5vtvQRh1d='T+Y#VyO~DR|jcF#T'7R|g97R|kJv3'!ay<Rj,Jvh&!:ReXcsa6*a+#a#_aIRf9aLRf?c,Z&Rf5Rf7c.Z&Rf;Rf>cQ#%T'p-Rf8Rf=ct#%'(*!,p,Rf4p+Rf6Rf:Rf<d~'Ua%U*^UYa(!a,-!#a4YaTalaEX0a8a<Weo3Dt/3Dsx=Br93Wen~Dr;~<5p<JwNZt2@3p=Pw:5p;Ou!5r3c7&!#:p>3Ds}KvGB)_6Vyk2sM=<r7x'eovA(!hFu1ARf}cV#X&@r5j6rvwQa^Rf3c=Za'wkghJv__g;unRggA53B9=b^}%j6uduo5Jq;!(hIv%2Re`Ou4ARe_e%a#^^^Xa&!a*a2!&a6YaP!*ad!#a:aE/5Rn?[y@>6Vyp;:pE~DrY~<5pBJwNZt8@3pCh=rt3rWPw:5pAJup_[xoNuPpF9c!#'45pD5ARn)d8#X'X*3@rU72s]h>v<<sSjJpqvewOJq/(!hNw'5ReBk0s2u3w/w'5ReE5@Jq.!a+JQ!&WeU23d(#Y&RjG5]jBk!u7w&u0udARjEe#+^^^Ub#!a2/a`Z(agT1!a-a;|@TaG!aS[yV=Re~fow'RguNuPRe?bz#'>RoUWeL>:Cbb|?JwPZtVg6ruRmzJvD'!6Vz(g/vmRh~Jvy_[y(g9voRgyx*cy(#2>Ri2B9b]~9kIw9u7rluJu3Rg]dI#a%UY'@=p%CAx.gQZ&RhwwygtRm{x5g_Z'+ABqR9Woa=Bp&dV#^*Xa'!&@o{g4v]Rk;Jv{!%Rk[wkkiA5RkiwwfUB=x,fUuqC&*!>RfTg8v0RfV~ARfSd;rJsAuAv9wR'ae+/aO!a@aza/a#[yQ@Wg!2Wemg3sEr0JvB_g>uvReWg2v+Re=KupB_+[y!2AbY~-~Hr2AJwD!(h<~El>h<~El?Kun@+_:9b`}Kg-v/Ri3g;vtwyk_9]k_d=&T#*U.6qh@Ab`|K9:H|CJv[!&3Dtex'fDwC%!Rf[9WlMd[(^X,!a%Z06Vz!@WgBg=v~Rgvg,QRe@awd,#Y+jTv|Q~EfWj]uNr|~FRfXdy#Y&^Ua%!aO.!(a)Ua;=!a@aKap!a-,a!Ta]a[rSa]p?[y82sK=Bq~;:p:~<5p8Pw:5p7d'#Y'Wf(;RnRi[u4w&RgJJvG'!6Vyh=<r#ijuuv/sIKuYD'ZtG@3p9~Gr&d2#`(g<vtRgFj`u5w&rqpxRf2CJuY!+:wfnTOu!5Rg}jNs1ucv&RfwJvA!&3@q|BDcC#T,k/unq8w8Q5RkTklwQuzunq8w8Q5Rk9dga#!a'!a=#a0!:+Tb*b@aO.a4!aba8aFJv^}?!VyR~Dr<g;u%Rn.~<5p[x'e`wNZtR@3p]Pw:5pZhNvjBp.woe_g5u-r4JwF!%DtO3:ooc7&!#:p^3DtpLuGw(!+%)Dtk6Vz#2sd=<r8d'#Y([y#<x3gJt`w@!)%}MRiowzikRij=]ilxAf3,U(#B2Rf#g0v-Rm[ck{`U#]giKv3>)!&6Ri154s,KuGB_%@r68r:dJ|t`#X(9<E|u2@H|rx3gJu?w'!+'1Nu7Reg4=H~+9<wxgY95Rm]xLggZ-`(X}U2:Ri4h<uOawRmsJv__5@bb{jbV~3dka#a'a]!,#a+U=a>b6a3b%!/aKa/)!arwve^VyJ;:pR~DpTg3uJpS~<5pOPw;5qmPw:5pNOu!5pQJvG'!6Vyx=<qoJvA!{~Jup!%@qk7Rn/KvyD!}''[xz;>wkh'?Rh,x8gyt`w5D!&),(SgyccRgztJ@3pPB5p#d'(Y#<]mmifubw&RgoJvE&!82s^JvF&!8Rf,ADb]~;x=h'rNu]vK!,%'*0RnORh)4Rh*AqQg-vaRnNg;wHwkh'ba~4cE#Ta*x3gctyw@'!+%RnFRnD<4Rn@hFvK5RnCxWg[#`&a0Ua()`1Rm75Rg[c]%X#qi8Rg^NvdRj>BwzgZauwji7Rm6A4wgg]d1#&(*,.0a#Rm;Rm<Rm=Rm>Rm?Rm@RmARmBe%#^^^Xaea?aC/b+(,!a+a#!a/!>a&Ta<aKbD!2wphBRnk[yPw}hE|.=Br-3Dtm>6Vy~g6urRf.x,hPrNav!%'RnqRo%Ro#Nu;q[Pw;5r+JwNZtM@3r)d'#Y'Weh;xChL#`&RnmRnoKu}>%(!Rne~Bs-;2wjcussJv+'!aYSO}6@B<5?ba~8LrNvj!.%*ROwungw~ng~:9;Ri^>wtnig;wHRnixDh@|(UZ.x1h@|)!#:2<H|*xHn]#-UX'3Ro)z=iT}6ARns=Bwsn_wpnaRncw]aR(#UXa&Ua*a/=]iPd'#Y&Ro'WnXf{QRm2hNvj]nZd`'T~&1`{|`#9b]{}c:'!#Wl{>@=be}]?cl{{U#:5Abb}Jds#^YaF!a*b4a#a3aPa>&Tb!bH!*a_!Eau?/a&RjY<]gj>6Vz*;:pe~DrZg,QRj1JwNZtX@wihspcJvZ&!VyX9WmOJu|!|N2WmHJvh&!]ht~Bpbcn&T(!#RmQ<s7Nu;padH#X'`+WmJ@>RmKCARhnKup=!)&Wf+:RhqNuPpf9c!#'45pd5AwghpARn(Ls@w!%,)!RmP@Wfe<E|IJva!&WmNg8vsRmLd`*.`#Y'Xa!axRn*]hrA8Rhug5s@rXg8u!RmMd8#X'X*3@rV72smdI*#UY&RmICARho~GsgxVgd)Ta'U-Y&Xa!T#RnEWnA@Wffg1uDRi0hFvK5RnBxGnG&#`%owp)@wsf+bX}Ze-*1!a*^^^Ua|!#a.aq&Ya2!a>.a6!a:aO`aJDtL[y`@Wg#>6Vz12@wzoYRoZNuPRi!NuPRhzg=ucRi,@=b`{Yg=ucRi-ACJvB!&Sh[ebSh]ebi`wUuFRm4Jw2_[y0JvB!.<Ju(!&SoG}6Shd}6<Ju(!&SoH}6She}6Kur@._g5vHRieJvx!{L2G{Kx6gd'T#?Rh82Wi5cZ#X(g1w)Rm5dW-Y(Ta#!a)!#aYa=wnfE=su2>>bU{0j9udv:<svj8uQv-7RgHdE%#^'sq9sp=>Bb_{TJv`!&g/r|snj6v(us5d,#Y(56H}[978H}]Jw5!&g1rushJvB!+j;v{u5?zDhd}6}bj;v{u5?zDhe}6}ce*#`(^^^a[aea!=!a6a*aoXb1a.!aAbL!b>,b'aL!aV@Wf|2Wlg3[y/JwNZt^@3piPw:5pgJunZou3@rsJva&!Vy_g<v~Rm#JvG'!6Vz0=<r{Ju{%!:pj@WfsiXuJu3Rm:JvZ&!WfA~Bph@c4Z&Dtwax5rubx(#:awRk1@d,#Y&RfjRfid1#,Y(@Wfp2Wlrg5s@ryKu[@!,'=]ig9wlk?Rk>g5u-rqJvy'!@9RkQcH(T#=>Ri~@<wkj(Wj(KuZB*!&<7rw@9RkRcH(T#=>Ri}@<wkj)Wj)dg(Ta2Xa9X#`-!a*CARhg@@=I}d9x;c~#X%so=<sj>2@@=aybb}XjWv0Q~EfEj3vLv;<d,#Y(56H}`978H}_dgaPaFa'a/!#a3Y0a_a;a|!1(a7-[yE3[xt;:pJNvZrrg3uJrvJwNZt=@3pIh=rt3rxPw:5pGOu!5rpJvG'!6Vys=<rz@c4Z&Dt(ax5rtJvZ!&~BpH@wsfNg-vaRlNci*U#=<wei<F}a5@Jq.!a*JQ!%@qZ23d(#Y&RjH5]jCk!u7w&u0udARjFd/prq=tyvpaEa(a:.!a1aZ(@@=I}:9wpd%=<sX55w_h}@@=I{t=ay<aU@@=I}T=ay<2@@=I})?C9:9au@9Cb]}DP~=x-fAZ(2Wl1=ay<aU@@=I}>5@d##Y+jTv|vV~EfFj]uNpn~FRfGdgaK!Z2&!a8a-Tb({E!acTbM*!a(DtY[yYd'%Y#sl[y*hHvh>Re5x2c{Z}.j4uCvcawRiMd+#X+_x&d!},<5RkX;2Hzw@x,gavfB-!{CcF&T#Roe;RodwWbBg5urRgaKvHC*_6Vz+<4opieuew&Rmq@d]&Y)X,T#X0Rh}<BqP=4qS9:ReMg/ujReNJw0!/<Jui%!bd{kawwnemRelAxUa?a3#*.&UX(Ya+a/RhvRnQ<o}9Wmtd-#Y&RgSRmw9;Rmxay=Rmyg-vaRmuxEhSrNu,v-voC!%(aR.a(a7+1Ro1>Ro5CE{A9b]{@;5x#eO{:g;urRi+KrNA!%(Ro3>Ro79;Ri_Ku@>{;&!x%gX|{KunA_+g5QRj/g3u5Rj#g>uERj%wio/xRhS&!,!#^1U}wba{8>>@=be}qC@:D5ba{7Ku+A&!}x?ba}t>>@=be}se(aA^^^Uat!b0#{pa+awUazbGa#aLb9bgaWac'a5TbS=Br!d1#`%scp_Jvl!#rT>Re0JvX&!VyN=H{Fcm#U&:pY=ReaJv2&!]h0=]nUJvG'!6Vy|=<r%JrM_=]h2@Wlud'#)U'Wf'b]{i=]h/Jvh!&~BpWg=v]RnMx+ny#'Nu;pVwjnu=]nwxJnx,T#`&Reqwjnt=]nvieu9vrRjLLuYwP(#+!th@wih5pX~Gr'g5v/Rh4KunA'!-CARnP@wwiN:Rm_9x'cvw>!|l=<saKvAA!0&3@q}>w^e1bp#&Re2Re3BDx7gH#T|f5H|eKuZ>!%(:qNAH{]Jv6!+3B2B9=b^{X<5<B92:E{ZLvhwA(a;a%!igQuyRmad+#Y}m@3Rh5d8#X'X*:AqUAHzmaxwbh<aXRnVcF}RT#Nw&cj#U(BWnug/vsRntdka)(a3+.Zb7aYYan1!bVa@Xa}[y^@b[{G=H{+hFu73Rj&Pv#5ReQcK%T#sig1v{Rj'Ku+D#'!t]~Grm~?rkKuMB!01d5#`'Vy.ta3Dtu~Hroc8#'{^45s85AwZbP&!#Rn!wghxWn#KvEA!)&2RlA2RlBx:h|#(T,=]j09Wobz>x]z/@awRoTd+#Y(az]hFhCrm4d,#Y+jTv|Q~EfMj]uNr|~FRfOdCa!Xa9_X#@<plJvf!%b`{(9;Rgwc;.!#2x7cw#T|UDb]|T5Ju={(!=@E{&Jv)&!Ab`{'awJvf!~*>>@=be{#KuY>!+&4Ezyi[ugv&RjIdea+T)#UXa&T-T&a!Rh9auRmW=]kLg5vuRn+g3u4Rn-Ow6ARn,hHus5xNk?#UX(U~)/g8v0RkD~AwkkF?Ri.OuNBwkkA?Ri/d|a2`a*^UYa.!aBTZaTa'Xa;!(!2!-a#b2[yC>6Vyq3[xr2Wi?g1rusVh%s?DtF~<5rbJs;%!DtBfswKtCj[uvuSsEu3RgVx3o:u+wN'*Zt;@3rd~Grh~?rfg8w)Lq)qE&-a%!>bI|`jWv0vV~EfCjTv|vV~Ef@j]uNpn~FRfBcK#T']gWNu7x,k7q4ai(0!hHv8<RhmkMu9vrsBuev/RhlCJvB!,g<v{wchh~@:Rhji[vrv{wchi~@:RhkdS&a5UY#Ta!RgPwwiI5BwciI~@:Rh`x'iJvj'!5]iJPu8Bwch]~@:Rhach)U#h3rp]gLh@t|Ax,hTq3ah!-(~@:Ro0Ou!5RhXj^v(pyw8unRhVd|)`,^UYas!a?/a2Z'a^Ta{Tb7Ta(a#!a,Wf&9sZ3DtAadamov=Bqt3[xig8vsRm~>waiL2b`{QJv*_Ouv2qgj<v]v2BqfdR'X*X#Y-@3qr~Gqv~?p6hHv-]glPup5Lq+q?_%*b_{qF{n9b^{rOu4ARhpKvCD!+&~Bqp:5Dbb}nwoiKl&unuTuBv]v+ueunaXRf0=Jvh!0nKufu8v1w&w7q%w&uHrz:Rgnj5w,uxDJq/(!hNw'5ReCk0s2u3w/w'5ReFd>Za&!*UaA=<wkgsRnSJv^!%Refifw3vyRgOKu_B'!,<]gkiiu:w&Rh<=C@a^<B57@2F{[<B5@aW:=3away9A5aW=<B=C@a^<B57@2F{Ie-#`(^^^bCara.b8aza6!/bZ,!adTbnTbOb+aFaS!aAT9@Wf~2Wli3Dtl2@d,#Y&RfnRfmJwJZtN~GqyJva&!VyMg<v~Rm%iXuJu3Rm9Jv[_=]ih9wlkDRkCd1#`(@Wg>2Wls3cH#T(@<Rj*=>Ri|b~'#23s9h<~El.d'#Y&Dtxi^rzvdRl#d*#U%(o|B2s`hJwSaxRmDKv4B&!1:Rmdd5#`'Vx}to~Hq{x'f1v3(!BA5ba|bJv_&!Wfug1v]ReIdO+U/Y#&G}-8wze=Rh{g1v]ReHg/uQRf/by#)ibQwERl/cH#T(@<Rj+=>Ri{cNu+vlax-!(#a0qa9<Rii2;;bU{H;x<i=&X#Rk`<4wwi=C9H~8xAI(Y#<azRi@45wXI<B9;5bb~7dL(X#Xa(+!aL6Vy{g5QqOau:5au2@ay547EzbxOcU(UX-T#Ta#:Cbb|A?wjh/b_|SOw6ARgtihr}u7Rhy<d1#T)X1@@=I|~=ay<2@@=aybb}Sj3vLv;<d,#Y(56H}A978H}@dGpvs@uAu`vcw9*!aFa+ai%(b!aXa8.a?a[ozWey=sU2@G}Nch&U#Rf_WexKu+D#'!t:~Gr`~?r^j]uNr|~FRg*j^psurwJt|RmcKv)@&!)7Rkv~Br[@wxfO:Rl3co#U'6Rezj_q#vIuavjRltwzeyh@vr5JqD0!>aY?C9:9au@9Cb]}9cl#U*5;5<H||jbuus1ucv&Rfvg1v~d/pppzqFr^a--a~!aMat1(hFv;Wiz@@=Izoj5uuv-7Rix~Cw`fk2WlVcZ#X,k)u3vWs@u2]ktg;wEx'fBq(_2Wg/jTv|vV~EfoJv]!15x'hzqG!(P~EfU~CRl_j6v(us5x4i-#T(2WmZ?C2F|d>Kq<aj1!*jTqIsBv=Wl`~Cw`fi2WlWj`v0u*~>RlR=c>Z,k#u3vWs@u2]kr<c1Z+jTqIsBv=Wla~Cw`fm2WlXdmb3!a{(arZa`bkTa%TbQTa-a9+c'!aM!/[yL=Bqug.w'RifhFvyDRj.g>vgwyk^9]k^Jv3_@WfbAARkhJw2_[x|JvB_wkoIRoKwkoJRoLd'(Y#<]gm=<9<H|yd'%_X#skDtb3awwqkgNulRkgdB#^',9:p'hJwSaxRmEBwVb8@4=H|qLu+w50&!)@3qs~?pU>Awwn;;Rn=c:Z'ARn<=<qwKvC@!/&~BqqJv6!&]eVb^z^xRge'/a%+^`#Sge}6<4Rn3=]n0Pw2>Rn8Jw0!&>Rn:>Rn6cY#a7+!a&=<wkaNw~h3z_c5Z{=wjh#=]nLKv^D!&)Vyz=bW|swYb<WetcG#T(2wxa@qVx@gD#Y&b^|V5JwG&!5bb|pg/w&RgD@x=kHs=uAvn!a%%/'+RmSRh694Ro`g-vaRmRhHv-]mlxCcS#`&ba~.5cD#Ta)P~=d,#Y(56H{>978H{Dd_#{2^Y%_+qbbb{6g3sERhsbU{?dfa.,`a(Xa<!aiX#(55RiG54RiHcI#T'WiU3RiVNvdwtfcRlKNvdd,#Y&RlHRlExQgf.1*^T'X#Sgf}6Wn4=]hfPrk>Rn7Jw0!&>Rn5>Rn9Lunw?&a2!,5<oq@@wqfdRlJj5Q~=d,#Y(~ARfcOuN]fdDKw;ay(}i!547E}j?cI#T(@5bV}iCbV}hdv(^^Tb?a40,b##Tbo!a*bR!a<b|a/!aKai!aU[yK=]o^g:v>ReGJwPZtK<7Rh+h<~El,Pv#5ReR@awwxjCg,ulRjDJv6&!]j!z?aQeeg>w=Sh<eeJw;!&axEzOg,Qosc!#*:wkeJ]eJ>x'h-u(!%Ro.w~h.zPdNZ(X,Ya![x{;9ReY;wkgxRiF:x?ap#Y&RmUg<s2Rkod]+UY0TZ'!a&A9sw<=bczLNvuw{gqzNhJwSaxRmCKuLay!#&s_Rf-55b^{uJvZa!!c%#(55Ri654wmiu5RiuawLu,vp!+}^%b_}Y9;wkgxba}o>A9:=b^}zKuh=a''!3awRk3c*'!#aHRk6c+Z&Rk5Rk4Jv)&!awRjSawd9*`#0?C2@EzMj8u<uJ5RmbjQrquJu3x,k>uq@_+=ayb^|W~ARkEOuN]k@7dhzV^X/X&a-#zRzSb`zXcJzTT#2WkVKvDBzW!%FzY9;5bbzWjQrquJu3Jw3%!b`zU=ayb^zQd:#X(T-a!6Vyywxh}=b]{Jg=u1RiAdGp~qHtzv!w(wA+a+a;<!aJaYai'anasb(=azRmV:Cbb{MLq2vb!%')RjuRjrRjtRjqx3jnqCw3!%')Rk(Rk+Rk&Rk)Lq2vb!%')Rj{RjxRjzRjwLq2vb!%')RjsRjpRjfRjex3jcqCw3!%')Rk'Rk*RjkRjl9<CbbzfOu4ARhxLq2vb!%')RjyRjvRjhRjgx=joq*uKvb!%')+-Rk.Rk%Rj~Rk-Rk#Rj}x=jdq*uKvb!%')+-Rk,Rk!Rj|RjmRjjRjidAq&qKs@uAv8Aa.'*-a@a&0!aM@a5[y73Dsy3Ds|3Dt):wxgI2sHJwJZt.~Gqxwsf0ikrzt}Rl0Jvy_[xj~HqzKv_A|D!&WfP8axRoVcf,U#k(v]v+ueunaXRf1Ju}'!g8u#Ri=jQw!sCunLprq>!,')~<5qeGzq9F{W=c##%s5au:5aU3CBE|;d4#X(D!a&6Vygx(b;#(=]ed?C2F{N<capoq2r[a&!aPa9,'Pw;5s:@@=I|,55w_h|@@=IzcP~=x'fCqB_2Wl2>aU@@=I|1OuNBc1Z+jTqIsBv=Wlc~Cw`fl2WlZ~AcTa%!Z+jTqIsBv=Wlb~Cw`fh2WlYk+uNqJsBv=WlSg,u3dca3#UXaMYa)TaB-=cM|7T#<bI}l5@B932:aV2G{BOuNBJq:|M!5Ezt=<B=C@a^<B57@2F{v>cB{/T#=ay<bI{3Jv6!a.6BKq0ah&+!5E}HP~Ef{978BaU@@=Iza<7d#.Y#978BaU@@=IzH~AJq0!(@@=IzG978BaU@@=IzFe,aU*Y&^^^bvJb,b:bFad!a,c2Ta>aL.bo6!a#CbTa'T#Re{2Wlh2@G{yg6t~Ro_NvdRfticuRQRllJv3&!x&c|zs@Jw3!%RflwpfkRlpKuL;%(!Re<@G|C2GzdhIvuBwgjAg-u0RjAKQB%!(GzZ@G|5NuuRl7d='T+Y#Vy[g<v~Rm!==G|>JvA!)@wma=]m1ifuaw&RmnLs@vT'!|/+[y,g:v>ReTJw1!#qX=x!eC{bLu+wT&)ZtZauq_~Graci&U#F|89:r_Lupvq!.)&2RlG8RfaC=x!eF{_h?rpWlmd&'!#X|&]k::xJey#`'T|+<E|&2@H|%dE#(^,g;u.RiEg6vjRiC9xCkA{O|zY#g=ucRmXKs0@!&*@G|m@awRknJuh!,3d(}gY}eJvj!%Rm):Jw3!%Rm+Rm-Ls0w(&!a(a#@b[|6cZ#X'7RkxWgAOu4ARn'dH'U#Y*Vz-Wm'CARm}d]*#a%^a*T'aK!a<9bV{PC=p*Jw4!&SgxcbB5r]idw(wBRmF7xFkt#&`(Rm/Rm8E|!JuY_9:Rl5=wrgr2:bbxd@xXfB(a*#T+!.X0X1Ta/a'T&RlDRfL>RlyARl9b[z[>RfZ:RlL:RfRwlg/ARl;9;RlxKv,A/!%7s69<74=BA5ba{-8Bde#`a<XaKYa1,a'P~=wxfB2bZ}}?C972@@=I}r8@55B9;5bb}G978B2@@=aybb}3j3vLv;<Jw3&!>Rfk=ayb^}4~Ad1#`*@@=aybb{w2@>==<bbz]dx+UY#^UaF!a9!bB'Ya1.!ajXa#%olRhD[y=3Dt#Ov5BrHKuMB%!(Rf^Wep~HrJwkiQjKr|~FRg)Ku+D#'!t5~GrF~?rDdV)UY,Z/_7RkuG{<~BrBg,rlsO:235B@bX}|d?a1!#`(6Vyn5@d##Y+jTv|vV~EfIj]uNpn~FRfH7Lq2vb1!a9-978BaU@@=Iz9978BbU}#~AJq0!(@@=Iz8978BaU@@=Iz7~AJQ|}!978BbU}!JvkaK!AdUa21-U#`a+(g/vsRn~Ou!5RPj:rmu9WhOjXuvvNr}:RhAj^v(pyw8unRn[kPr}p|u7vwv]RiSBd;pppzq@qHQa?(b.!a.a`@.|xa(hFv;Wiyj5uuv-7Riw~Cw`fg2WlU978BbU|wOuNBJqG!(P~EfD~CRlQcZ#X,k)u3vWs@u2]ksg;wEx'f@q1_2Wg.j]uNpn~FRfqJv]!15x'h{qG!(@@=IzK~CRl^j6v(us5x4i,#T(2WmY?C2F{1>Kq<aj1!*jTqIsBv=Wld~Cw`fj2Wl[j`v0u*~>RlT=c>Z,k#u3vWs@u2]kq<c1Z+jTqIsBv=Wle~Cw`fn2Wl]dn1#c(a(b^a2!b/bAT(bj!aDa7bu,a_a{c0!2T0g:v>ReD2@G{42@G{5~DpM~<5rc=Bx6i>{RT#RnI@zCx]y]z:2Jv[!zr5Awyk]9]k]dD(Y+X#6Vz.g=wKtgwhaCwgmTWj2Lu,w%_+/[y-B;b^xeg3u3Rj-2@bX{*KrJ<!+'@Wg(g?QRlC@Jv`!%b[zIwsfII}8JQ_@w|kW|=Jv(%!AqcOuNBJvEzh!bYzjLs@wP#(0!oy@>RkdJwMZtc3Dtd@BcG#T'9bWxg2@2Fznd*#Y+;2x'c}w<zizixNgwa#Z'U+!/!a'!a+w~g~z6wcn{Rn}wcnzRn|5Rh%=]nJg5vuRmvNvdRlvcprJu}w*az*a#!%.a.'Bot9qT]kj@Wg'ay2Gzv@Jv`!%b[zEwsfHI}1;ck#Ux`<Cbbx_Lu+w!a&0*!wko*wwo,So,}6Juqxf!E}PigQuyRm`d3(`#8>Rn%:A5B;bZ~%KvhCa!a2!x>k7#Uxb@b{#xaRk7Jw0!)>wwhlShl}6>wwhmShm}6CJvB!.x'hhvj{!!5Bwkhhbaz}x'hivjz~!5Bwkhibaz|xEhTrNu,v-vpD!a%&/)a3a.,%Ro2t[CE{)@3re9b]{%wjo09:rgc:Z&Ro6=<riifuaw&RmoKrNA!%(Ro4>Ro89;Ri`dSaL'UYzxZb)7Rka3xRhT&!,!#^1U}vbaz{>>@=be}yC@:D5bazzKu+A&!}{?ba}y>>@=be}wxBh[t`u~vJvr!%a!a()a,a0a4RoC=]o;Ju(!%RoGRhdwjh`=]oAg>w#Ro?g5vuRo=NvdRl|Ku]C.!&;RoEJvB!%RoORoMBx'h[v+_?w~h`}~5?w~hd~!xKh]oiptu-utv.vp!#%&a30a@a'a+(a/aOp(o~p!RoDJu(!%RoHRhewjha=]oBNvdRl}g>w#Ro@g5vuRo>c[#X']o<CauRoRAd-#Y':RkpauRoQKu]C.!&;RoFJvB!%RoNRoPBx'h]v+_?w~ha}t5?w~he}ue!/UbhYacXaW^Tc&a;b:a-c/#b&aja1(!cL+!bKbt!bmcRc9aIc?8[yW3Dtt94Rg`Jv}!&SiRMzBhEebShEMNuPRe>x7gL#TzuwjirRipc<Z&>on;>z=h-MSh.Mwqczx'a7vj&!>Re4@=ResJt__NuPRi*NuPRi)j]uNr|~FRfzKrJ>_+@Wfy@Wf]2WocKrJ<!+'@Wg%g/QRl@@Jv`!&awRl<wsfFIzgLu(w*!.*&ShBMwvhIRhI9;RhNx1hK'!#Sn]Mx1hK~0!#:2<H~7cNu+w7D*'1ZtW>Rn1~?rOc:Z&Rn2=<rQ<7wjh&=BSnLMc]#X(6Vz)w[b=a!U#9wzgMc3#&(RgMRitRis<x,gKt`ax!&+SioM=BSilMc3#&(RgKRinRimKurB,!&SiQMzBhDebShDM6BJQ!(P~Efx978B2@@=I}WLrJw!!,a*&@G}O@9wkibRid@@x'fKwC!&SlDMSfLMjUv~Q~EfKKv3@a+!(hFv-]mpx/hYZ(C5RiWz<o/MwkhY?So/M@x,gbvfB*&!SgEM:SoeeehFu3:Rgbda(,^TZa)X/7Sg[eb:2RgI~BrMC@wgkc:wwkcRerx3h(uUvK!&*,SnOM4Sh*MArRg;wHRh(x=h;rJvPwI!a4',a'0@Wg&=BSh/Mg>w=Rh=g3w*wwgGRgGcW(X#;Sg}M2Gzk@Jv`!&awRl=wsfGIz`dKZ*T'Y-:RhR7RhQg5u-p`j6v(us5d,#Y+~Awkia?RicOuNBwkibba}Ld6p~tyu_vbAa'a+!a/'a3aEa8a!>Sh,ebJv{!&Sh@ebSaReb9;SgwebNuPRi(NvdRl)NuPRi'hHu^<Rm^Jvv_@Wl(g;u1Si/ebKu'B&!*Sh?eb@Wl'z@aPeb95Si.ebcpputyvjB)!,&a+0a%ShAMWeK@G}C@WfJ9;RhMwvhH9w{ia}ix,hJvRA1(!zAn[MRhHx1hJ~*!#hFv(BSn[MBJQ!(@@=I~'978B2@@=I}2db.Ua<'X}+T#a0XaG2G}E;wkg|wuh!Rh!x,hZu,@)!&So0MVy)C5RiXACJvB!&5RiY5RiZg8w)cG}*T#2@bU}=KsA>(!a.3wkhZba~(x,h^u(A!&(SoCMRhb5Bz=h[eb?w~hb~6x,h_u(A!&(SoDMRhc5Bz=h]eb?w~hc~6e)aA1T#T,^^^c-bMb&blcPaP(a/!0!bA=b5c@a(!bfbrc#2afwmhARnjwchORnp2Wlf3DtsNvdRl-2@wpa<]m0bx(#:awRk2@Jw3!%RfhwpfgRlnKQB%!(G{V@G|'NuuRl6d='T+Y#VyUg<v~Rl~==G|<Jv+'!aYShC}6@B<5?ba~8@Jw3'!g2QRljhLrpWlOd+#Y'g.w'rIg>w*wgj@g-u0Rj@Lu+wT&)ZtUauq]~GrGci&U#F|39:rELrNvj!.%*RhCwunfw~nf~:9;Ri]>wtnhg;wHRnhx3hDs@v~!/+'@Wfr@9RkSNu&Rlo=@<5GzoKs0@_+@Wl+@awRkmJuh!-3d(}pY#qWJvj!%Rm(:Jw3!%Rm,Rm*de&!1U-U#`)Re;@G|.@9Ri82@wjfvRlq=@<5GzpLvOvr!).&2RlF8Rf`C=x!eE{.Jw3_g2QRlkhLrpWlPde(!#U{s,UXa*Ta'[y'g:v>ReS;x0PZ&RnlRnn~HrKJw1}f!=x!eB|2w]aP(#Xa&a*Ta.Ua2a7=]iOd'#Y&Ro&WnWg;u.RiDg6vjRiBNvdRlzhNvj]nYJuW_2Wm3x)kFze{9d])!a.!,Y01!#&aC!a3RndC=ox~BrC@2b^{pg,rlse7x'ksuq!%Rm.E{xidw(wBRmGx9o+)X#wwo-So-}69:Rl4@xSf@a#XZ'X)X,Ta(/ARl8b[xc>RfY:RlI:RfQwlg.ARl:9;Rlwdn'#^XafaQa1X1TaHTa)@b[{zcZ#X'7RkwWg@Ou4ARn&x)kG#{,g7u/RkGdH'U#Y*Vz'Wm&CARm|bx#(A]gUbUzJj9Q~=d,#Y(56H}l978H{U7d,0#U*2>ABb_xZ978BbU{e~AJQ{g!978BbU{hxMh?ad{oUYZ.x1h?{l!#:2<H{mx3n[t{vl!,&a%3Ro(z=iS}6ARnr=Bwsn^wvn`Rnbd`*T}B0!#^X'BG{c9b]{a>>@=be}F?JvS!&BG{d7BG}(Bde#`a1X,Ya@!a'P~=wxf@2bZ}I56B2@@=aybb}08@55B9;5bb}<j3vLv;<Jw3&!>Rfg=ayb^}&OuNBKuLA!)a!P~=x#fD{f2@>==<bbzl?C972@@=Ix^d6rSu,v7w*C(0a)a6#B+a%!sQ[y?3Dt%3[xn~<5rLOu!5p@Ku+D#'!t7~GrP~?rNKvlaya7'!h+v-5qMg=t|cd,U#5AAaa5Abb{S@52B5@a[@52B5Gx[iXueu;d<#`a(!/549C;ag>23ExY5@Dah89b^~689Jv)!~2b[~1Lv'w(%*!a#bX|aPrmawRe]keu7uhv-q6rxu,q`xTo]/a5aU!bNaDXbi!b-!ao!b<bwA!#5@B932:aV2G|:d-)Y#hJrL>RhG<7@C5<H|_=Cau:5aj5@B932:bJ|ng>vIbs)#?C2F|9jPv0w.vISh-MKvUaz(.!9ABbb|[5;5<H|Eg>unwfh;9:4E|YjQsBt|vjx'hYq3!(?C2F|J:2<BaY?C2F|GOu!5x,g|p{ah!-(?C2F|c9:4E|OjXuvvNr}:Rh&i[w*t|cd+U#jJvsu)vsSn~Mkfrmu9p}u7vwv]So!McW#Xa!ax5@A5aY:5;5<H|>kJv~vYrquJu3x4ib#T)2@SmZM?C2F|Bj:rmu9@xPhI(a*a#U#`a3-5Abb|L~@:RhK9:4E|0@52B5G|#C::aY?C2F|-:2<BaY?C2F|.5Jvk!a)javYrquJu3x4ia#T)2@SmYM?C2F|HAxPhH(!a#U#`a*-5Abb|4~@:RhJ9:4E|R@52B5G|F:2<BaY?C2F|Sc^#Xa2j=Qq5CJvB!-g<v{z;hhM?C2F|Zi[vrv{z;hiM?C2F|XKsA>!a)-g<v{z;h[eb?C2F|]i[vrv{z;h]eb?C2F|^iZu.vix,hZq3ah!.(?C2F|QOu!5ShXM:2<BaY?C2F|P", 13494, 2713, 49, 25, 61);
 
-// node_modules/entities/dist/internal/bin-trie-flags.js
+// ../../../node_modules/entities/dist/internal/bin-trie-flags.js
 var BinTrieFlags;
 (function(BinTrieFlags2) {
   BinTrieFlags2[BinTrieFlags2["VALUE_LENGTH"] = 49152] = "VALUE_LENGTH";
@@ -33294,7 +33294,7 @@ var BinTrieFlags;
   BinTrieFlags2[BinTrieFlags2["VALUE_MASK"] = 8191] = "VALUE_MASK";
 })(BinTrieFlags || (BinTrieFlags = {}));
 
-// node_modules/entities/dist/decode.js
+// ../../../node_modules/entities/dist/decode.js
 var CharCodes;
 (function(CharCodes2) {
   CharCodes2[CharCodes2["AMP"] = 38] = "AMP";
@@ -33341,9 +33341,9 @@ var DecodingMode;
   DecodingMode2[DecodingMode2["Strict"] = 1] = "Strict";
   DecodingMode2[DecodingMode2["Attribute"] = 2] = "Attribute";
 })(DecodingMode || (DecodingMode = {}));
-function determineBranch(decodeTree, current2, nodeIndex, char) {
-  const branchCount = (current2 & BinTrieFlags.BRANCH_LENGTH) >> 7;
-  const jumpOffset = current2 & BinTrieFlags.JUMP_TABLE;
+function determineBranch(decodeTree, current3, nodeIndex, char) {
+  const branchCount = (current3 & BinTrieFlags.BRANCH_LENGTH) >> 7;
+  const jumpOffset = current3 & BinTrieFlags.JUMP_TABLE;
   if (jumpOffset) {
     if (branchCount === 0) {
       return char === jumpOffset ? nodeIndex : -1;
@@ -33456,15 +33456,15 @@ function decodeWithTrie(input, isStrict, isAttribute) {
       }
       let bestNodeIndex = 0;
       let bestValueLength = 0;
-      let current2 = nodeIndex < 0 ? 0 : decodeTree[nodeIndex];
+      let current3 = nodeIndex < 0 ? 0 : decodeTree[nodeIndex];
       let index2 = entityStart + 1;
       trie: while (index2 < inputLength) {
         while (
           // Value-less, non-run node with a nonzero jump offset.
-          (current2 & (BinTrieFlags.VALUE_LENGTH | BinTrieFlags.FLAG13)) === 0 && (current2 & BinTrieFlags.JUMP_TABLE) !== 0
+          (current3 & (BinTrieFlags.VALUE_LENGTH | BinTrieFlags.FLAG13)) === 0 && (current3 & BinTrieFlags.JUMP_TABLE) !== 0
         ) {
-          const jumpOffset = current2 & BinTrieFlags.JUMP_TABLE;
-          const branchCount = (current2 & BinTrieFlags.BRANCH_LENGTH) >> 7;
+          const jumpOffset = current3 & BinTrieFlags.JUMP_TABLE;
+          const branchCount = (current3 & BinTrieFlags.BRANCH_LENGTH) >> 7;
           if (branchCount === 0) {
             if (input.charCodeAt(index2) !== jumpOffset)
               break trie;
@@ -33478,14 +33478,14 @@ function decodeWithTrie(input, isStrict, isAttribute) {
               break trie;
             nodeIndex = nodeIndex + branchCount + stored & 65535;
           }
-          current2 = decodeTree[nodeIndex];
+          current3 = decodeTree[nodeIndex];
           index2 += 1;
           if (index2 >= inputLength)
             break trie;
         }
-        if ((current2 & (BinTrieFlags.VALUE_LENGTH | BinTrieFlags.FLAG13)) === BinTrieFlags.FLAG13) {
-          const runLength = (current2 & BinTrieFlags.BRANCH_LENGTH) >> 7;
-          if (input.charCodeAt(index2) !== (current2 & BinTrieFlags.JUMP_TABLE)) {
+        if ((current3 & (BinTrieFlags.VALUE_LENGTH | BinTrieFlags.FLAG13)) === BinTrieFlags.FLAG13) {
+          const runLength = (current3 & BinTrieFlags.BRANCH_LENGTH) >> 7;
+          if (input.charCodeAt(index2) !== (current3 & BinTrieFlags.JUMP_TABLE)) {
             break;
           }
           index2 += 1;
@@ -33508,18 +33508,18 @@ function decodeWithTrie(input, isStrict, isAttribute) {
             index2 += 1;
           }
           nodeIndex += 1 + (runLength >> 1);
-          current2 = decodeTree[nodeIndex];
+          current3 = decodeTree[nodeIndex];
           continue;
         }
-        const valueLength = current2 >>> 14;
+        const valueLength = current3 >>> 14;
         const char = input.charCodeAt(index2);
         if (valueLength !== 0) {
           if (char === CharCodes.SEMI) {
             consumed = index2 - entityStart + 1;
-            value2 = valueLength === 1 ? String.fromCharCode(current2 & BinTrieFlags.VALUE_MASK) : readTrieValue(decodeTree, nodeIndex, valueLength);
+            value2 = valueLength === 1 ? String.fromCharCode(current3 & BinTrieFlags.VALUE_MASK) : readTrieValue(decodeTree, nodeIndex, valueLength);
             break;
           }
-          if (!isStrict && (current2 & BinTrieFlags.FLAG13) === 0) {
+          if (!isStrict && (current3 & BinTrieFlags.FLAG13) === 0) {
             consumed = index2 - entityStart;
             bestNodeIndex = nodeIndex;
             bestValueLength = valueLength;
@@ -33527,16 +33527,16 @@ function decodeWithTrie(input, isStrict, isAttribute) {
           if (valueLength === 1)
             break;
         }
-        const next = determineBranch(decodeTree, current2, nodeIndex + (valueLength || 1), char);
+        const next = determineBranch(decodeTree, current3, nodeIndex + (valueLength || 1), char);
         if (next < 0)
           break;
         nodeIndex = next;
-        current2 = decodeTree[nodeIndex];
+        current3 = decodeTree[nodeIndex];
         index2 += 1;
       }
       if (value2 === "") {
-        const finalVL = current2 >>> 14;
-        if (finalVL !== 0 && !isStrict && (current2 & BinTrieFlags.FLAG13) === 0) {
+        const finalVL = current3 >>> 14;
+        if (finalVL !== 0 && !isStrict && (current3 & BinTrieFlags.FLAG13) === 0) {
           consumed = index2 - entityStart;
           bestNodeIndex = nodeIndex;
           bestValueLength = finalVL;
@@ -33568,7 +33568,7 @@ function decodeHTMLStrict(htmlString) {
   return decodeWithTrie(htmlString, true, false);
 }
 
-// node_modules/entities/dist/index.js
+// ../../../node_modules/entities/dist/index.js
 var EntityLevel;
 (function(EntityLevel2) {
   EntityLevel2[EntityLevel2["XML"] = 0] = "XML";
@@ -33583,7 +33583,7 @@ var EncodingMode;
   EncodingMode2[EncodingMode2["Text"] = 4] = "Text";
 })(EncodingMode || (EncodingMode = {}));
 
-// node_modules/linkify-it/build/index.mjs
+// ../../../node_modules/linkify-it/build/index.mjs
 var REBuilder = class {
   src_Any = Any.source;
   src_Cc = Cc.source;
@@ -34105,7 +34105,7 @@ var LinkifyIt = class {
   }
 };
 
-// node_modules/markdown-it/dist/markdown-it.mjs
+// ../../../node_modules/markdown-it/dist/markdown-it.mjs
 var import_punycode = __toESM(require_punycode(), 1);
 var __defProp2 = Object.defineProperty;
 var __exportAll = (all2, no_symbols) => {
@@ -35476,15 +35476,15 @@ function escapedSplit(str) {
   let ch = str.charCodeAt(pos);
   let isEscaped = false;
   let lastPos = 0;
-  let current2 = "";
+  let current3 = "";
   while (pos < max) {
     if (ch === 124) {
       if (!isEscaped) {
-        result.push(current2 + str.substring(lastPos, pos));
-        current2 = "";
+        result.push(current3 + str.substring(lastPos, pos));
+        current3 = "";
         lastPos = pos + 1;
       } else {
-        current2 += str.substring(lastPos, pos - 1);
+        current3 += str.substring(lastPos, pos - 1);
         lastPos = pos;
       }
     }
@@ -35492,7 +35492,7 @@ function escapedSplit(str) {
     pos++;
     ch = str.charCodeAt(pos);
   }
-  result.push(current2 + str.substring(lastPos));
+  result.push(current3 + str.substring(lastPos));
   return result;
 }
 function table(state, startLine, endLine, silent) {
@@ -40161,10 +40161,10 @@ function sectionHeading({
 function tabLabel(tab) {
   return html2`${tab.label}${tab.count === void 0 ? "" : html2` <b class="e84-tab__n">${tab.count}</b>`}`;
 }
-function pageTabs({ label, tabs: tabs2, current: current2 }) {
+function pageTabs({ label, tabs: tabs2, current: current3 }) {
   return html2`<nav class="e84-tabs" aria-label="${label}">
 		${tabs2.map(
-    (tab) => html2`<a class="e84-tab" href="${tab.href}" ${tab.href === current2 ? html2`aria-current="page"` : ""}
+    (tab) => html2`<a class="e84-tab" href="${tab.href}" ${tab.href === current3 ? html2`aria-current="page"` : ""}
 					>${tabLabel(tab)}</a
 				>`
   )}
@@ -42037,7 +42037,7 @@ function rulesList(context2, review) {
   )}
 	</div>`;
 }
-function panel(context2, review, view, current2, cost) {
+function panel(context2, review, view, current3, cost) {
   const head = viewHead(review, view);
   const items = itemsOf(review, view);
   const groups = view.startsWith("area:") ? ruleGroups(review, view, items) : groupsOf(items);
@@ -42056,7 +42056,7 @@ function panel(context2, review, view, current2, cost) {
 		data-panel="${view}"
 		data-title="${title3}"
 		aria-labelledby="title-${slug(view)}"
-		${view === current2 ? "" : html2`hidden`}
+		${view === current3 ? "" : html2`hidden`}
 	>
 		<header class="e84-heading">
 			<div class="e84-heading__text">
@@ -42066,7 +42066,7 @@ function panel(context2, review, view, current2, cost) {
       [review.target, null]
     ]
   })}
-				${view === current2 ? html2`<h1 id="title-${slug(view)}" data-view-title>${title3}</h1>` : html2`<h2 id="title-${slug(view)}" data-view-title>${title3}</h2>`}
+				${view === current3 ? html2`<h1 id="title-${slug(view)}" data-view-title>${title3}</h1>` : html2`<h2 id="title-${slug(view)}" data-view-title>${title3}</h2>`}
 				${head.sub ? html2`<p>${head.sub}</p>` : ""}
 				<div class="e84-statline">${head.pills}</div>
 				${cost === null ? "" : html2`<p title="Reported cost across this plan’s explorations, chats, and structured runs">
@@ -42084,9 +42084,9 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
   const review = reviewOf(store, planId, context2.harness);
   const views2 = viewsOf(review);
   const asked2 = params.get("view") ?? "needs";
-  const current2 = views2.includes(asked2) ? asked2 : "needs";
+  const current3 = views2.includes(asked2) ? asked2 : "needs";
   const chatting = params.has("chat") || params.get("newChat") === "1";
-  const title3 = viewTitle(review, current2);
+  const title3 = viewTitle(review, current3);
   const key2 = refusal?.key ?? params.get("item");
   const item = key2 && !(refusal?.subject && refusal.state.stale) ? review.items.find((each) => each.key === key2 && each.kind !== "permission") ?? null : null;
   const refusedAnswer = refusal?.subject && !item ? html2`<section aria-labelledby="refused-answer">
@@ -42094,10 +42094,10 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
 					${messages(refusal.state)}${keptText(refusal.state)}
 				</section>` : "";
   const file = params.get("file");
-  const record = item ? file !== null && /^[0-9]{1,3}$/.test(file) && item.claim ? evidenceViewer(store, review, item, current2, Number(file)) : recordDrawer(store, context2, review, item, current2, refusal) : "";
+  const record = item ? file !== null && /^[0-9]{1,3}$/.test(file) && item.claim ? evidenceViewer(store, review, item, current3, Number(file)) : recordDrawer(store, context2, review, item, current3, refusal) : "";
   const cost = planCost(store, planId);
   const panels = views2.map(
-    (view) => panel(context2, review, view, current2, cost.costUsd === null ? null : costText(cost.costUsd, cost.costPartial))
+    (view) => panel(context2, review, view, current3, cost.costUsd === null ? null : costText(cost.costUsd, cost.costPartial))
   );
   return {
     title: `${item ? `${item.id} \xB7 ` : ""}${title3} \xB7 ${planId}`,
@@ -42111,12 +42111,12 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
     crumbs: [
       ["Plans", "/"],
       [planId, `/plans/${planId}`],
-      [title3, item ? reviewHref(planId, current2) : null],
+      [title3, item ? reviewHref(planId, current3) : null],
       ...item ? [[item.id, null]] : []
     ],
-    back: item ? reviewHref(planId, current2, `&at=${encodeURIComponent(item.key)}&focus=list`) : `/?at=${encodeURIComponent(`plan:${planId}`)}`,
+    back: item ? reviewHref(planId, current3, `&at=${encodeURIComponent(item.key)}&focus=list`) : `/?at=${encodeURIComponent(`plan:${planId}`)}`,
     drawer: Boolean(item),
-    nav: navigator(review, current2, null, { href: reviewHref(planId, current2, "&chat=list"), active: chatting }),
+    nav: navigator(review, current3, null, { href: reviewHref(planId, current3, "&chat=list"), active: chatting }),
     body: html2`${notice2 ? html2`<p class="e84-field__error" role="alert" data-notice>${notice2}</p>` : ""}${refusedAnswer}
 			<div
 				class="sc-review"
@@ -42774,33 +42774,23 @@ var examples16 = [
 ];
 
 // plugin/src/ui/components/instance-card.ts
-function instanceCard({ id: id2, mark, added, action: action2, entries: entries2, rows: rows3 }) {
-  return html2`<article
-		class="sc-instance"
+function instanceCard({ id: id2, mark, address, note, action: action2, retired = false }) {
+  return html2`<div
+		class="e84-instance${retired ? " e84-instance--retired" : ""}"
+		role="listitem"
 		id="instance-${id2}"
 		data-key="instance:${id2}"
 		aria-labelledby="instance-${id2}-id"
 	>
-		<header class="sc-instance-h">
-			<h3 class="sc-instance-id" id="instance-${id2}-id">${id2}</h3>
-			${mark}
-			<span class="sc-instance-added">${added}</span>
-			<span class="sc-instance-act">${action2}</span>
-		</header>
-		<dl class="sc-instance-facts">
-			${entries2.map(
-    ([name2, value2]) => html2`<dt class="is-entry">${name2}</dt>
-						<dd><code>${value2}</code></dd>`
-  )}
-			${rows3.map(
-    ([label, value2]) => html2`<dt>${label}</dt>
-						<dd>${value2}</dd>`
-  )}
-		</dl>
-	</article>`;
+		<span class="e84-instance__mark">${mark}</span>
+		<span class="e84-instance__id" id="instance-${id2}-id">${id2}</span>
+		<span class="e84-instance__url">${address}</span>
+		<span class="e84-instance__act">${action2}</span>
+		<span class="e84-instance__note">${note}</span>
+	</div>`;
 }
-function instanceCards(cards) {
-  return html2`<div class="sc-instances">${cards}</div>`;
+function instanceCards(rows3) {
+  return html2`<div class="e84-instances" role="list">${rows3}</div>`;
 }
 
 // plugin/src/ui/components/instance-card.catalogue.ts
@@ -42809,29 +42799,26 @@ var examples17 = [
     "instanceCards",
     instanceCards([
       instanceCard({
+        id: "local",
+        mark: statusMark({ state: "active" }),
+        address: "http://127.0.0.1:4173",
+        note: "Local fixture \xB7 references none \xB7 added by qa-lead 3 d",
+        action: formButton({ label: "Retire", inline: true })
+      }),
+      instanceCard({
         id: "staging",
         mark: statusMark({ state: "active" }),
-        added: "qa-lead \xB7 3 d",
-        action: button({ label: "Retire" }),
-        entries: [
-          ["web", "https://staging--sandbox.example.my.salesforce.com"],
-          ["org", "shop-next-staging"]
-        ],
-        rows: [
-          [
-            "Environment",
-            "Salesforce sandbox staging, Salesforce CLI org alias shop-next-staging. Metadata must not be changed."
-          ],
-          ["References", html2`<code>STAGING_LOGIN</code>`]
-        ]
+        address: "web https://staging.example.com \xB7 org shop-next-staging",
+        note: html2`Salesforce sandbox staging · references <code>STAGING_LOGIN</code> · added by qa-lead 3 d`,
+        action: formButton({ label: "Retire", inline: true })
       }),
       instanceCard({
         id: "preview",
         mark: statusMark({ state: "retired" }),
-        added: "checkmate-agent \xB7 9 d",
-        action: "",
-        entries: [["web", "http://127.0.0.1:4100"]],
-        rows: [["Environment", "Old preview build"]]
+        address: "http://127.0.0.1:4100",
+        note: "Old preview build \xB7 references none \xB7 added by checkmate-agent 9 d",
+        action: html2`<span class="e84-note">retired by qa-lead</span>`,
+        retired: true
       })
     ])
   ]
@@ -43320,34 +43307,65 @@ function cataloguePage() {
   };
 }
 
+// plugin/src/ui/components/frame.ts
+function frame({ title: title3, body, waitsOnYou, danger, element = "section", headingLevel = 2, attrs }) {
+  const { class: extra, ...rest } = attrs ?? {};
+  const look2 = `e84-frame e84-frame--single${title3 === void 0 ? "" : " e84-frame--titled"}${waitsOnYou ? " e84-frame--hot" : ""}${danger ? " e84-frame--danger" : ""}${extra ? ` ${extra}` : ""}`;
+  const heading3 = title3 === void 0 ? "" : element === "fieldset" ? html2`<legend class="e84-frame__title">${title3}</legend>` : headingLevel === 3 ? html2`<h3 class="e84-frame__title">${title3}</h3>` : html2`<h2 class="e84-frame__title">${title3}</h2>`;
+  const inner = html2`${heading3}${body}`;
+  if (element === "div") return html2`<div class="${look2}" ${attributes(rest)}>${inner}</div>`;
+  if (element === "aside") return html2`<aside class="${look2}" ${attributes(rest)}>${inner}</aside>`;
+  if (element === "fieldset") return html2`<fieldset class="${look2}" ${attributes(rest)}>${inner}</fieldset>`;
+  if (element === "form") return html2`<form class="${look2}" ${attributes(rest)}>${inner}</form>`;
+  return html2`<section class="${look2}" ${attributes(rest)}>${inner}</section>`;
+}
+
 // plugin/src/ui/screens/settings.ts
 var settingsPages = [
   { path: "/settings/targets", label: "Targets" },
   { path: "/settings/recipes", label: "Recipes" },
   { path: "/settings/harness", label: "Coding harness" }
 ];
-function settingsNav(current2) {
-  return pageTabs({
-    label: "Settings pages",
-    tabs: settingsPages.map((page2) => ({ href: page2.path, label: page2.label })),
-    current: current2
-  });
+function settingsNav(current3) {
+  return html2`<nav class="e84-tabs e84-tabs--bios" aria-label="Settings pages">
+		${settingsPages.map(
+    (page2) => html2`<a class="e84-tab" href="${page2.path}" ${page2.path === current3 ? html2`aria-current="page"` : ""}
+					>${page2.label}</a
+				>`
+  )}
+	</nav>`;
 }
-function settingsPage(current2, title3, subjects, body, status2) {
-  const parent = settingsPages.find((page2) => page2.path === current2);
+function settingsPage(current3, title3, subjects, body, status2) {
+  const parent = settingsPages.find((page2) => page2.path === current3);
   const detail = title3 !== parent.label;
   return {
     title: title3,
     section: "settings",
     subjects,
     status: status2,
+    frame: `Setup \xB7 ${parent.label}`,
     crumbs: [
       ["Settings", "/settings/targets"],
-      ...detail ? [[parent.label, current2], [title3, null]] : [[title3, null]]
+      ...detail ? [[parent.label, current3], [title3, null]] : [[title3, null]]
     ],
-    back: detail ? current2 : "/",
-    body: html2`${settingsNav(current2)} ${body}`
+    back: detail ? current3 : "/",
+    body: html2`${settingsNav(current3)} ${body}`
   };
+}
+function setupRow({ id: id2, label, control, help: help3, helpId, helpHidden = false, stack = false, attrs }) {
+  const helpClass = `e84-setup__help${helpHidden ? " e84-sr" : ""}`;
+  return html2`<div class="e84-setup__row${stack ? " e84-setup__row--stack" : ""}" ${attributes(attrs)}>
+		<label class="e84-setup__label" for="${id2}">${label}</label>
+		<div class="e84-setup__value">${control}</div>
+		${help3 === void 0 ? "" : html2`<span class="${helpClass}" ${attributes({ id: helpId })}>${help3}</span>`}
+	</div>`;
+}
+function titledFrame(id2, title3, body, attrs = {}) {
+  return frame({
+    title: html2`<span id="${id2}">${title3}</span>`,
+    body,
+    attrs: { class: "e84-setupframe", "aria-labelledby": id2, ...attrs }
+  });
 }
 function none3(text2 = "none") {
   return html2`<span class="e84-muted">${text2}</span>`;
@@ -43358,38 +43376,47 @@ function words4(items) {
     " "
   ) : none3();
 }
+function targetRow(target, open) {
+  const href = `/settings/targets/${target.targetId}`;
+  const opened = target.targetId === open;
+  return tableRow({
+    attrs: {
+      class: opened ? "e84-tr--selected is-open" : null,
+      "data-row": true,
+      "data-key": `target:${target.targetId}`,
+      "data-href": href,
+      "data-label": target.targetId
+    },
+    cells: [
+      html2`<a class="e84-cell-link" href="${href}">${target.targetId}</a>`,
+      target.revision === null ? none3("no profile yet") : `@${target.revision}`,
+      target.capabilities.join(" ") || none3("no capability"),
+      target.entryPoints.join(", ") || none3("no entry point"),
+      String(target.activeInstances).padStart(2, "0")
+    ]
+  });
+}
 function targetsList(store, open) {
   const targets = targetList(store);
   if (!targets.length)
     return html2`<div data-region="targets">
 			${emptyNotice({ what: "No target yet.", next: html2`Record one with <code>checkmate target open</code>.` })}
 		</div>`;
-  return html2`<ul class="sc-recipes is-list" aria-label="Targets" data-region="targets" data-list>
-		${targets.map(
-    (target) => listPageRow({
-      key: `target:${target.targetId}`,
-      href: `/settings/targets/${target.targetId}`,
-      top: target.targetId,
-      tags: html2`<span class="e84-muted"
-					>${target.revision === null ? "no profile yet" : `@${target.revision}`}</span
-				>`,
-      lines: [
-        html2`<code>${target.capabilities.join(" ") || "no capability"}</code> ·
-						${target.entryPoints.join(", ") || "no entry point"}`,
-        plural(target.activeInstances, "active instance")
-      ],
-      open: target.targetId === open
-    })
-  )}
-	</ul>`;
+  return html2`<div data-region="targets">
+		${dataTable({
+    columns: ["Target", "Revision", "Capabilities", "Entry points", "Active instances"],
+    rows: targets.map((target) => targetRow(target, open)),
+    scroll: true,
+    attrs: { "aria-label": "Targets" }
+  })}
+	</div>`;
 }
 function targetsLayout(store, open, detail) {
-  return html2`${heading({
-    title: "Targets",
-    sub: "Each target with its latest revision and its active instances.",
-    actions: button({ label: "New target", href: "/setup" })
-  })}
-		<div class="e84-split is-list-first">${targetsList(store, open)} ${detail}</div>`;
+  return html2`<div class="e84-heading">
+			<p class="e84-lede">Each target with its latest revision and its active instances.</p>
+			<div class="e84-actions">${button({ label: "New target", href: "/setup" })}</div>
+		</div>
+		${targetsList(store, open)} ${detail}`;
 }
 function targetsPage(store, context2, form = "", status2) {
   const first = form ? null : targetList(store)[0]?.targetId ?? null;
@@ -43403,9 +43430,9 @@ function entryPointsTable(entryPoints2) {
     rows: entryPoints2.map(
       (entry2) => tableRow({
         cells: [
-          { content: entry2.name, attrs: { class: "is-mono" } },
-          { content: entry2.kind, attrs: { class: "is-mono" } },
-          entry2.purpose
+          { content: entry2.name, attrs: { class: "e84-nowrap" } },
+          { content: entry2.kind, attrs: { class: "e84-nowrap" } },
+          { content: entry2.purpose, attrs: { class: "e84-lower" } }
         ]
       })
     ),
@@ -43413,17 +43440,17 @@ function entryPointsTable(entryPoints2) {
   });
 }
 function toolsTable(profile) {
-  if (!profile.tools.length) return html2`<p class="e84-empty e84-empty--line">No tools.</p>`;
+  if (!profile.tools.length) return emptyLine({ text: "No tools." });
   return dataTable({
     columns: ["Tool", "Kind", "Version", "At setup", "Purpose"],
     rows: profile.tools.map(
       (tool) => tableRow({
         cells: [
-          { content: tool.name, attrs: { class: "is-mono" } },
-          { content: tool.kind, attrs: { class: "is-mono" } },
-          { content: tool.version ?? "\u2013", attrs: { class: "is-mono" } },
+          { content: tool.name, attrs: { class: "e84-nowrap" } },
+          { content: tool.kind, attrs: { class: "e84-nowrap" } },
+          { content: tool.version ?? "\u2013", attrs: { class: "e84-nowrap" } },
           tool.reachable ? statusMark({ state: "passed", label: "reachable" }) : statusMark({ state: "failed", label: "unreachable" }),
-          tool.purpose
+          { content: tool.purpose, attrs: { class: "e84-lower" } }
         ]
       })
     ),
@@ -43432,7 +43459,7 @@ function toolsTable(profile) {
 }
 function profileFacts(profile) {
   const approvals = profile.approvals ?? { plan: "required", result: "required" };
-  return html2`<dl class="e84-facts">
+  return html2`<dl class="e84-facts e84-facts--wide">
 		<dt>Capabilities</dt>
 		<dd>${words4(profile.capabilities)}</dd>
 		<dt>Operations</dt>
@@ -43446,7 +43473,7 @@ function profileFacts(profile) {
 			${profile.startup.owner}${profile.startup.command ? html2` · <code>${profile.startup.command.join(" && ")}</code>` : ""}
 		</dd>
 		<dt>Cleanup</dt>
-		<dd>${profile.cleanup}</dd>
+		<dd class="e84-lower">${profile.cleanup}</dd>
 		${profile.reset ? html2`<dt>Reset</dt>
 						<dd>
 							${profile.reset.owner}${profile.reset.command ? html2` · <code>${profile.reset.command.join(" && ")}</code>` : ""}
@@ -43464,75 +43491,84 @@ function profileFacts(profile) {
 }
 function historyList(store, targetId, shown2) {
   const revisions = targetHistory(store, targetId).reverse();
-  if (!revisions.length) return html2`<p class="e84-empty e84-empty--line">No profile yet.</p>`;
-  return html2`<ol class="history">
+  if (!revisions.length) return emptyLine({ text: "No profile yet." });
+  return html2`<ol class="e84-revs">
 		${revisions.map(
-    (item) => html2`<li class="${item.revision === shown2 ? "current" : ""}">
-					<div class="record-h">
-						<a class="rev" href="/settings/targets/${targetId}?revision=${item.revision}"
-							>${targetId}@${item.revision}</a
-						>
-						<span class="e84-muted">by ${item.actor} · ${time(item.at)}</span>
-						<code class="e84-muted e84-note" title="${item.sha256}">${short2(item.sha256)}</code>
-						<span class="e84-muted e84-note"
-							>${item.changed.length ? html2`changed ${item.changed.join(", ")}` : "first revision"}</span
-						>
-					</div>
+    (item) => html2`<li class="e84-revs__item${item.revision === shown2 ? " is-open" : ""}">
+					<a class="e84-revs__id" href="/settings/targets/${targetId}?revision=${item.revision}"
+						>${targetId}@${item.revision}</a
+					>
+					<span class="e84-muted">by ${item.actor} · ${time(item.at)}</span>
+					<code class="e84-muted" title="${item.sha256}">${short2(item.sha256)}</code>
+					<span class="e84-note"
+						>${item.changed.length ? html2`changed ${item.changed.join(", ")}` : "first revision"}</span
+					>
 				</li>`
   )}
 	</ol>`;
 }
-function actorInput(context2, id2) {
+function actorRow(context2, id2) {
   if (context2.actor) return "";
-  return html2`${field({ id: id2, label: "Your name", control: textInput({ id: id2, name: "actor", attrs: { required: true, autocomplete: "name" } }) })}`;
+  return setupRow({
+    id: id2,
+    label: "Your name",
+    control: textInput({ id: id2, name: "actor", attrs: { required: true, autocomplete: "name" } })
+  });
 }
 function retireControl(context2, targetId, instance, retire) {
-  if (instance.retired) return html2`<span class="e84-muted e84-note">retired by ${instance.retired.actor}</span>`;
+  if (instance.retired) return html2`<span class="e84-note">retired by ${instance.retired.actor}</span>`;
   const failed2 = retire?.instanceId === instance.instanceId ? retire.error : null;
-  return html2`<details class="retire" ${failed2 ? html2`open` : ""} data-open-key="retire:${instance.instanceId}">
+  return html2`<details
+		class="e84-instance__retire"
+		${failed2 ? html2`open` : ""}
+		data-open-key="retire:${instance.instanceId}"
+	>
 		${formButton({ label: "Retire", element: "summary", inline: true, attrs: { "aria-label": `Retire ${instance.instanceId}` } })}
 		<form
 			method="post"
 			action="/settings/targets/${targetId}/instances/${instance.instanceId}/retire"
-			class="confirm-box"
+			class="e84-card e84-form"
 		>
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
 			<input type="hidden" name="confirmed" value="1" />
-			<p>Retire <code>${instance.instanceId}</code>? No new run can start on it. Its runs stay as they are.</p>
+			<p class="e84-lower">
+				Retire <code>${instance.instanceId}</code>? No new run can start on it. Its runs stay as they are.
+			</p>
 			${failed2 ? html2`<p class="e84-field__error" role="alert">${failed2}</p>` : ""}
-			${actorInput(context2, `retire-actor-${instance.instanceId}`)}
+			<div class="e84-setup">${actorRow(context2, `retire-actor-${instance.instanceId}`)}</div>
 			<div class="e84-actions">${formButton({ label: "Confirm retire", emphasis: "primary" })}</div>
 		</form>
 	</details>`;
 }
+function instanceAddress(entries2) {
+  const pairs3 = Object.entries(entries2);
+  if (!pairs3.length) return "\u2014";
+  if (pairs3.length === 1) return pairs3[0][1];
+  return pairs3.map(([name2, value2]) => `${name2} ${value2}`).join(" \xB7 ");
+}
+function instanceNote(instance) {
+  const references2 = instance.references.length ? instance.references.join(" ") : "none";
+  return html2`${instance.environment ?? "No environment"} · references ${references2} · added by ${instance.addedBy}
+	${time(instance.addedAt)}`;
+}
 function instancesList(context2, targetId, instances, retire) {
-  if (!instances.length) return html2`<p class="e84-empty e84-empty--line">No instance yet. Add one to start runs.</p>`;
+  if (!instances.length) return emptyLine({ text: "No instance yet. Add one to start runs." });
   return instanceCards(
     instances.map(
       (instance) => instanceCard({
         id: instance.instanceId,
         mark: instance.retired ? statusMark({ state: "retired" }) : statusMark({ state: "active" }),
-        added: html2`Added by ${instance.addedBy} · ${time(instance.addedAt)}`,
+        address: instanceAddress(instance.entries),
+        note: instanceNote(instance),
         action: retireControl(context2, targetId, instance, retire),
-        entries: Object.entries(instance.entries),
-        rows: [
-          ["Environment", instance.environment ?? none3()],
-          ["References", words4(instance.references)]
-        ]
+        retired: Boolean(instance.retired)
       })
     )
   );
 }
 function addForm(context2, targetId, entryPoints2, form) {
   const value2 = (name2) => form?.values[name2] ?? "";
-  return html2`<section
-		class="e84-card decision"
-		aria-labelledby="add-instance"
-		data-region="instance-form"
-		data-stale-message="${targetId} changed. Review it before you add the instance."
-	>
-		<h2 class="e84-card__title" id="add-instance">Add instance</h2>
-		<p class="e84-field__help">
+  const body = html2`<p class="e84-setup__desc">
 			An instance is one place where the target runs. Adding one needs no new revision and no approval.
 		</p>
 		<div data-stale-slot>
@@ -43540,11 +43576,12 @@ function addForm(context2, targetId, entryPoints2, form) {
 		</div>
 		<form method="post" action="/settings/targets/${targetId}/instances" class="e84-form">
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
-			${field({ id: "instance-id", label: "Instance ID", control: textInput({ id: "instance-id", name: "instanceId", value: value2("instanceId"), attrs: { required: true, pattern: "[A-Za-z0-9][A-Za-z0-9_\\-]{0,95}", placeholder: "staging" } }), help: "Letters, digits, _ or -. An instance ID is not used again." })}
-			${entryPoints2.map(
-    (entry2) => field({
+			<div class="e84-setup">
+				${setupRow({ id: "instance-id", label: "Instance ID", control: textInput({ id: "instance-id", name: "instanceId", value: value2("instanceId"), attrs: { required: true, pattern: "[A-Za-z0-9][A-Za-z0-9_\\-]{0,95}", placeholder: "staging", "aria-describedby": "instance-id-help" } }), help: "Letters, digits, _ or -. An instance ID is not used again.", helpId: "instance-id-help" })}
+				${entryPoints2.map(
+    (entry2) => setupRow({
       id: `entry-${entry2.name}`,
-      label: html2`${entry2.name} <span class="sc-req">${entry2.kind}</span>`,
+      label: html2`${entry2.name} <span class="e84-muted">${entry2.kind}</span>`,
       control: textInput({
         id: `entry-${entry2.name}`,
         name: `entry.${entry2.name}`,
@@ -43555,12 +43592,16 @@ function addForm(context2, targetId, entryPoints2, form) {
       helpId: `entry-${entry2.name}-help`
     })
   )}
-			${field({ id: "environment", label: html2`Environment <span class="sc-req">optional</span>`, control: textInput({ id: "environment", name: "environment", value: value2("environment"), attrs: { placeholder: "UAT sandbox" } }) })}
-			${field({ id: "references", label: html2`References <span class="sc-req">optional</span>`, control: textArea({ id: "references", name: "references", rows: 2, value: value2("references"), attrs: { "aria-describedby": "references-help" } }), help: "One per line, for example an authentication alias. No secrets.", helpId: "references-help" })}
-			${actorInput(context2, "instance-actor")}
+				${setupRow({ id: "environment", label: html2`Environment <span class="e84-muted">optional</span>`, control: textInput({ id: "environment", name: "environment", value: value2("environment"), attrs: { placeholder: "UAT sandbox" } }) })}
+				${setupRow({ id: "references", label: html2`References <span class="e84-muted">optional</span>`, control: textArea({ id: "references", name: "references", rows: 2, value: value2("references"), attrs: { "aria-describedby": "references-help" } }), help: "One per line, for example an authentication alias. No secrets.", helpId: "references-help" })}
+				${actorRow(context2, "instance-actor")}
+			</div>
 			<div class="e84-actions">${formButton({ label: "Add instance", emphasis: "primary" })}</div>
-		</form>
-	</section>`;
+		</form>`;
+  return titledFrame("add-instance", "Add instance", body, {
+    "data-region": "instance-form",
+    "data-stale-message": `${targetId} changed. Review it before you add the instance.`
+  });
 }
 function targetDetail(store, context2, targetId, revision2, form = null, retire = null) {
   const request3 = targetRequest(store, targetId);
@@ -43569,53 +43610,55 @@ function targetDetail(store, context2, targetId, revision2, form = null, retire 
   const instances = instanceList(store, targetId);
   const active = instances.filter((instance) => !instance.retired).length;
   const instancesText = plural(active, "active instance");
+  const capabilities = shown2?.profile.capabilities.join(" ") || "none";
+  const entryNames2 = request3.entryPoints.map((entry2) => entry2.name).join(", ") || "none";
   const older = html2` · <a href="/settings/targets/${targetId}">latest is ${latest}</a>`;
-  const revisionText = shown2 ? `Revision ${shown2.revision}` : "";
-  const sub = shown2 ? html2`${revisionText}${shown2.revision === latest ? " (latest)" : older} · ${instancesText}` : html2`No profile yet. Run <code>checkmate delegate setup ${targetId}</code>. ${instancesText}.`;
-  const shape = shown2 ? html2`<section aria-labelledby="tools">
-					<h2 id="tools">Tools <span class="e84-muted">${shown2.profile.tools.length}</span></h2>
+  const meta2 = shown2 ? html2`Revision ${shown2.revision}${shown2.revision === latest ? " (latest)" : older} · sha256
+				<code title="${shown2.sha256}">${short2(shown2.sha256)}</code>` : html2`No profile yet. Run <code>checkmate delegate setup ${targetId}</code>.`;
+  const profile = shown2 ? html2`<section class="e84-sec" aria-labelledby="tools">
+					<h3 class="e84-section" id="tools">Tools <b>${shown2.profile.tools.length}</b></h3>
 					${toolsTable(shown2.profile)}
 				</section>
-				<section aria-labelledby="profile">
-					<h2 id="profile">Profile</h2>
+				<section class="e84-sec" aria-labelledby="profile">
+					<h3 class="e84-section" id="profile">Profile</h3>
 					${profileFacts(shown2.profile)}
 				</section>` : notice({ kind: "info", content: html2`The setup request is recorded. The profile is not saved yet.` });
+  const card = frame({
+    title: shown2 ? `${targetId}@${shown2.revision}` : targetId,
+    attrs: { class: "e84-target", "aria-label": `Target ${targetId}` },
+    body: html2`<div class="e84-target__head">
+				<span>Capabilities: ${capabilities} · Entry points: ${entryNames2}</span>
+				<span>${statusMark({ state: "active", label: instancesText })}</span>
+			</div>
+			<p class="e84-target__meta">${meta2}</p>
+			${jumpLinks({
+      links: [
+        { href: "#instances", label: "Instances" },
+        { href: "#entry-points", label: "Entry points" },
+        ...shown2 ? [
+          { href: "#tools", label: "Tools" },
+          { href: "#profile", label: "Profile" }
+        ] : [],
+        { href: "#history", label: "History" }
+      ]
+    })}
+			<section class="e84-sec" aria-labelledby="instances" data-region="instances">
+				<h3 class="e84-section" id="instances">Instances <b>${instances.length}</b></h3>
+				${retire && !instances.some((instance) => instance.instanceId === retire.instanceId && !instance.retired) ? html2`<p class="e84-field__error" role="alert">${retire.error}</p>` : ""}
+				${instancesList(context2, targetId, instances, retire)}
+			</section>
+			<section class="e84-sec" aria-labelledby="entry-points">
+				<h3 class="e84-section" id="entry-points">Entry points <b>${request3.entryPoints.length}</b></h3>
+				${entryPointsTable(request3.entryPoints)}
+			</section>
+			${profile}
+			<section class="e84-sec" aria-labelledby="history" data-region="target-history">
+				<h3 class="e84-section" id="history">History</h3>
+				${historyList(store, targetId, shown2?.revision ?? 0)}
+			</section>`
+  });
   return html2`<div class="e84-stack" data-region="target">
-		<header class="e84-heading e84-heading--sub">
-			<div class="e84-heading__text">
-				<h2 class="e84-heading__title">${targetId}</h2>
-				<p>${sub}</p>
-			</div>
-			<div class="e84-actions">
-				${shown2 ? html2`<span class="e84-note" title="${shown2.sha256}">sha256 <code>${short2(shown2.sha256)}</code></span>` : ""}
-			</div>
-		</header>
-		${jumpLinks({
-    links: [
-      { href: "#entry-points", label: "Entry points" },
-      { href: "#instances", label: "Instances" },
-      ...shown2 ? [
-        { href: "#tools", label: "Tools" },
-        { href: "#profile", label: "Profile" }
-      ] : [],
-      { href: "#history", label: "History" }
-    ]
-  })}
-		<section aria-labelledby="entry-points">
-			<h2 id="entry-points">Entry points <span class="e84-muted">${request3.entryPoints.length}</span></h2>
-			${entryPointsTable(request3.entryPoints)}
-		</section>
-		<section aria-labelledby="instances" data-region="instances">
-			<h2 id="instances">Instances <span class="e84-muted">${instances.length}</span></h2>
-			${retire && !instances.some((instance) => instance.instanceId === retire.instanceId && !instance.retired) ? html2`<p class="e84-field__error" role="alert">${retire.error}</p>` : ""}
-			${instancesList(context2, targetId, instances, retire)}
-		</section>
-		${shape}
-		<section aria-labelledby="history" data-region="target-history">
-			<h2 id="history">History</h2>
-			${historyList(store, targetId, shown2?.revision ?? 0)}
-		</section>
-		${addForm(context2, targetId, request3.entryPoints, form)}
+		${card} ${addForm(context2, targetId, request3.entryPoints, form)}
 	</div>`;
 }
 function targetPage(store, context2, targetId, revision2, form = null, retire = null) {
@@ -43647,86 +43690,129 @@ function harnessProgram(env) {
     return html2`<span class="e84-field__error" role="status">${error.message} ${error.hint ?? ""}</span>`;
   }
 }
-var harnessSections = ["program", "rules", "models", "chats"];
-var harnessTitles = {
-  program: "Program",
-  rules: "Tool rules of testers",
-  models: "Models",
-  chats: "Chats"
-};
+function current(text2, id2) {
+  return html2`<span class="e84-note" ${attributes({ id: id2 })}>${text2}</span>`;
+}
+function itemHelp() {
+  return html2`<div class="e84-split__side e84-stack e84-stack--tight">
+		<aside class="e84-setuphelp" aria-label="Item help" data-item-help>
+			<h2 class="e84-frame__title">Item help</h2>
+			<p><strong class="e84-setuphelp__title" data-item-help-title>Coding harness</strong></p>
+			<p data-item-help-text>
+				Choose the program, the tool rules, and the models that run tests and chats in this workspace. Each
+				group has its own Save.
+			</p>
+		</aside>
+		<div class="e84-setupkeys">
+			<span class="e84-hint">${key({ name: "Tab" })} select item</span>
+			<span class="e84-hint">${key({ name: "\u2191" })}${key({ name: "\u2193" })} change</span>
+			<span class="e84-hint">${key({ name: "\u21B5" })} save</span>
+			<span class="e84-hint">${key({ name: "\u2190" })} back</span>
+		</div>
+	</div>`;
+}
+function effortRow(id2, label, modelId, name2, saved) {
+  return setupRow({
+    id: id2,
+    label,
+    control: html2`<select
+			class="e84-input"
+			id="${id2}"
+			name="${name2}"
+			data-effort-for="${modelId}"
+			data-saved-effort="${saved}"
+			disabled
+		></select>`,
+    attrs: { hidden: true, "data-effort-field": true }
+  });
+}
 function harnessPage(store, context2, env, form = null, model = null, testerModel = null, section3 = "") {
   const effectiveEnv = workspaceUiEnv(store, env);
   const harness = selectedHarness(effectiveEnv);
   const pi = harness === "pi";
+  const host = pi ? "Pi" : "Claude Code";
   const testerValue = testerModel?.value ?? testerModelText(store, harness);
   const requestValue = model?.value ?? requestModelText(store, harness);
   const levelModels = [...new Set(Object.values(testLevels).map((level) => level.model))];
   const testerDefault = !pi && levelModels.length === 1 ? levelModels[0] : "";
-  const sections = {
-    program: html2`<section class="e84-card" aria-labelledby="harness-program-h">
-			<h2 class="e84-card__title" id="harness-program-h">Program for this workspace</h2>
-			<form method="post" action="/settings/harness/select" class="e84-form">
-				<input type="hidden" name="csrf" value="${context2.csrf}" />
-				${field({
+  const focused = form ? "rules" : model || testerModel ? "models" : section3;
+  const program = titledFrame(
+    "harness-program-h",
+    "Program for this workspace",
+    html2`<form method="post" action="/settings/harness/select" class="e84-form">
+			<input type="hidden" name="csrf" value="${context2.csrf}" />
+			<div class="e84-setup">
+				${setupRow({
       id: "coding-harness",
       label: "Program",
-      control: html2`<select id="coding-harness" name="harness">
-						<option value="claude" ${harness === "claude" ? html2`selected` : ""}>Claude Code</option>
-						<option value="pi" ${harness === "pi" ? html2`selected` : ""}>Pi</option>
-					</select>`,
-      help: "Applies to new tests and chats in this workspace."
+      control: html2`<div class="e84-select">
+						<select
+							class="e84-input"
+							id="coding-harness"
+							name="harness"
+							aria-describedby="coding-harness-help"
+						>
+							<option value="claude" ${harness === "claude" ? html2`selected` : ""}>Claude Code</option>
+							<option value="pi" ${harness === "pi" ? html2`selected` : ""}>Pi</option>
+						</select>
+					</div>`
     })}
-				<div class="e84-actions">${formButton({ label: "Save the program" })}</div>
-			</form>
-			<p class="e84-note" id="harness-program">Current executable · ${harnessProgram(effectiveEnv)}</p>
-		</section>`,
-    rules: html2`<section class="e84-card" aria-labelledby="claude-rules">
-			<h2 class="e84-card__title" id="claude-rules">Tool rules of testers</h2>
-			<p class="e84-field__help" data-key="permission-bash">
+			</div>
+			<p class="e84-setup__desc" id="coding-harness-help">Applies to new tests and chats in this workspace.</p>
+			<div class="e84-actions">
+				${formButton({ label: "Save the program", emphasis: "primary", attrs: { autofocus: focused === "program" } })}
+				${current(html2`Current executable · ${harnessProgram(effectiveEnv)}`, "harness-program")}
+			</div>
+		</form>`
+  );
+  const rules = titledFrame(
+    "claude-rules",
+    "Tool rules of testers",
+    html2`<p class="e84-setup__desc" data-key="permission-bash">
 				${pi ? "With Bash, testers can run commands. Without it, they cannot use Bash." : "With Bash, testers run commands without asking. Without it, each command asks you here. A tester waits up to 10 minutes for an answer."}
 			</p>
-			<p class="e84-field__help" data-region="permission-hook">
+			<p class="e84-setup__desc" data-region="permission-hook">
 				${liveUi(context2.workspace) ? "Testers that start now can ask you in this UI when a tool needs a permission." : "Testers that start now cannot ask you. The UI of this folder does not run. A tool that needs a permission is denied."}
 			</p>
 			<form method="post" action="/settings/harness/rules" class="e84-form">
 				<input type="hidden" name="csrf" value="${context2.csrf}" />
 				<input type="hidden" name="harness" value="${harness}" />
-				<div class="e84-field">
-					<label class="e84-field__label" for="tester-rules">Default tools for new tests</label>
-					<input
-						id="tester-rules"
-						name="rules"
-						maxlength="400"
-						autocomplete="off"
-						value="${form?.value ?? context2.testerRules}"
-						aria-describedby="tester-rules-help"
-						${form ? html2`autofocus` : ""}
-					/>
-					<p class="e84-field__help" id="tester-rules-help">
-						${pi ? "Enter tool names separated by spaces, for example read bash." : "Enter tool rules separated by spaces, for example Read Bash."}
-					</p>
-					${form ? html2`<p class="e84-field__error" role="alert" data-field="rules">${form.error}</p>` : ""}
+				<div class="e84-setup">
+					${setupRow({
+      id: "tester-rules",
+      label: "Default tools for new tests",
+      control: html2`<input
+							class="e84-input"
+							id="tester-rules"
+							name="rules"
+							maxlength="400"
+							autocomplete="off"
+							value="${form?.value ?? context2.testerRules}"
+							aria-describedby="tester-rules-help"
+							${form ? html2`autofocus` : ""}
+						/>`
+    })}
 				</div>
-				<div class="e84-actions">${formButton({ label: "Save the rules" })}</div>
-			</form>
-		</section>`,
-    models: html2`<section
-			class="e84-card"
-			aria-labelledby="model-settings"
-			data-model-catalog="${harness}"
-			data-tester-default="${testerDefault}"
-		>
-			<h2 class="e84-card__title" id="model-settings">
-				Models ${formButton({ label: "Refresh models", attrs: { type: "button", "data-model-refresh": true } })}
-			</h2>
-			<p class="e84-field__help">
+				${form ? html2`<p class="e84-field__error e84-setup__desc" role="alert" data-field="rules">${form.error}</p>` : ""}
+				<p class="e84-setup__desc" id="tester-rules-help">
+					${pi ? "Enter tool names separated by spaces, for example read bash." : "Enter tool rules separated by spaces, for example Read Bash."}
+				</p>
+				<div class="e84-actions">
+					${formButton({ label: "Save the rules", emphasis: "primary", attrs: { autofocus: focused === "rules" && !form } })}
+					${current(html2`Current rules · <code>${context2.testerRules || "none"}</code>`)}
+				</div>
+			</form>`
+  );
+  const models = titledFrame(
+    "model-settings",
+    "Models",
+    html2`<p class="e84-setup__desc">
 				Choose a model for each kind of work. Choose a default or a model from the list. If the coding harness
-				cannot use a saved model, a delegated worker uses the harness default. The reply says so.
+				cannot use a saved model, a delegated worker uses the harness default.
 			</p>
-			<p class="e84-field__help" role="status" data-model-status>
-				Loading models from ${pi ? "Pi" : "Claude Code"}…
-			</p>
-			${field({
+			<p class="e84-setup__desc" role="status" data-model-status>Loading models from ${host}…</p>
+			<div class="e84-setup">
+				${setupRow({
       id: "model-filter",
       label: "Filter models",
       control: textInput({
@@ -43734,106 +43820,81 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
         attrs: { type: "search", autocomplete: "off", placeholder: "Search available models" }
       })
     })}
+			</div>
 			<form method="post" action="/settings/harness/models" class="e84-form">
 				<input type="hidden" name="csrf" value="${context2.csrf}" />
 				<input type="hidden" name="harness" value="${harness}" />
-				<div class="e84-split is-model">
-					<div class="e84-field">
-						<label class="e84-field__label" for="tester-model">Model for testers</label>
-						<select
-							id="tester-model"
-							name="testerModel"
-							aria-describedby="tester-model-help"
-							data-model-select
-						>
-							<option value="">${pi ? "Pi default" : "Test level default"}</option>
-							${testerValue ? html2`<option value="${testerValue}" selected>${testerValue}</option>` : ""}
-						</select>
-						<p class="e84-field__help" id="tester-model-help">
-							${pi ? "The Pi default is the model configured in Pi." : "The test level selects its default model."}
-							Delegated execute workers also use this model${pi ? "" : ", or the Claude Code default"}.
-						</p>
-						<p class="e84-field__help" data-model-unavailable="tester-model" hidden></p>
-						${testerModel?.error ? html2`<p class="e84-field__error" role="alert" data-field="model">${testerModel.error}</p>` : ""}
-					</div>
-					<div class="e84-field" hidden>
-						<label class="e84-field__label" for="tester-effort">Reasoning effort for testers</label>
-						<select
-							id="tester-effort"
-							name="testerEffort"
-							data-effort-for="tester-model"
-							data-saved-effort="${testerEffortText(store, harness)}"
-							disabled
-						></select>
-					</div>
+				<div class="e84-setup">
+					${setupRow({
+      id: "tester-model",
+      label: "Model for testers",
+      control: html2`<div class="e84-select">
+							<select
+								class="e84-input"
+								id="tester-model"
+								name="testerModel"
+								aria-describedby="tester-model-help"
+								data-model-select
+							>
+								<option value="">${pi ? "Pi default" : "Test level default"}</option>
+								${testerValue ? html2`<option value="${testerValue}" selected>${testerValue}</option>` : ""}
+							</select>
+						</div>`,
+      help: html2`${pi ? "The Pi default is the model configured in Pi." : "The test level selects its default model."}
+						Delegated execute workers also use this model${pi ? "" : ", or the Claude Code default"}.`,
+      helpId: "tester-model-help",
+      helpHidden: true
+    })}
+					${setupRow({
+      id: "request-model",
+      label: "Model for chats",
+      control: html2`<div class="e84-select">
+							<select
+								class="e84-input"
+								id="request-model"
+								name="requestModel"
+								aria-describedby="request-model-help"
+								data-model-select
+							>
+								<option value="">${pi ? "Pi default" : "Claude Code default"}</option>
+								${requestValue ? html2`<option value="${requestValue}" selected>${requestValue}</option>` : ""}
+							</select>
+						</div>`,
+      help: html2`The default is the model configured in ${host}. Delegated setup, plan, and revise
+						workers also use this model.`,
+      helpId: "request-model-help",
+      helpHidden: true
+    })}
+					${effortRow("tester-effort", "Reasoning effort for testers", "tester-model", "testerEffort", testerEffortText(store, harness))}
+					${effortRow("request-effort", "Reasoning effort for chats", "request-model", "requestEffort", requestEffortText(store, harness))}
 				</div>
-
-				<div class="e84-split is-model">
-					<div class="e84-field">
-						<label class="e84-field__label" for="request-model">Model for chats</label>
-						<select
-							id="request-model"
-							name="requestModel"
-							aria-describedby="request-model-help"
-							data-model-select
-						>
-							<option value="">${pi ? "Pi default" : "Claude Code default"}</option>
-							${requestValue ? html2`<option value="${requestValue}" selected>${requestValue}</option>` : ""}
-						</select>
-						<p class="e84-field__help" id="request-model-help">
-							The default is the model configured in ${pi ? "Pi" : "Claude Code"}. Delegated setup, plan,
-							and revise workers also use this model.
-						</p>
-						<p class="e84-field__help" data-model-unavailable="request-model" hidden></p>
-						${model?.error ? html2`<p class="e84-field__error" role="alert" data-field="model">${model.error}</p>` : ""}
-					</div>
-					<div class="e84-field" hidden>
-						<label class="e84-field__label" for="request-effort">Reasoning effort for chats</label>
-						<select
-							id="request-effort"
-							name="requestEffort"
-							data-effort-for="request-model"
-							data-saved-effort="${requestEffortText(store, harness)}"
-							disabled
-						></select>
-					</div>
+				<p class="e84-setup__desc" data-model-unavailable="tester-model" hidden></p>
+				${testerModel?.error ? html2`<p class="e84-field__error e84-setup__desc" role="alert" data-field="model">${testerModel.error}</p>` : ""}
+				<p class="e84-setup__desc" data-model-unavailable="request-model" hidden></p>
+				${model?.error ? html2`<p class="e84-field__error e84-setup__desc" role="alert" data-field="model">${model.error}</p>` : ""}
+				<div class="e84-actions">
+					${formButton({ label: "Refresh models", attrs: { type: "button", "data-model-refresh": true } })}
+					${formButton({ label: "Save models", emphasis: "primary", attrs: { autofocus: focused === "models" && !model?.error && !testerModel?.error } })}
+					${current(`Testers: ${testerValue || (pi ? "Pi default" : "test level default")} \xB7 Chats: ${requestValue || (pi ? "Pi default" : "Claude Code default")}`)}
 				</div>
-				<div class="e84-actions">${formButton({ label: "Save models", emphasis: "primary" })}</div>
-			</form>
-		</section>`,
-    chats: html2`<section class="e84-card" aria-labelledby="chat-settings">
-			<h2 class="e84-card__title" id="chat-settings">Chats</h2>
-
-			<p class="e84-field__help">
-				New chats use ${pi ? "Pi" : "Claude Code"} and your chat model by default. Change the harness, model, or
-				effort for the next message in the chat.
+			</form>`,
+    { "data-model-catalog": harness, "data-tester-default": testerDefault }
+  );
+  const chats = titledFrame(
+    "chat-settings",
+    "Chats",
+    html2`<p class="e84-setup__desc">
+				New chats use ${host} and your chat model by default. Change the harness, model, or effort for the next
+				message in the chat.
 			</p>
-			<div class="e84-actions">${formButton({ label: "Open Chats", href: "/chats" })}</div>
-		</section>`
-  };
-  const shown2 = form ? "rules" : model || testerModel ? "models" : harnessSections.find((item) => item === section3) ?? "program";
-  const summary = {
-    program: pi ? "Pi" : "Claude Code",
-    rules: html2`<code>${context2.testerRules || "none"}</code>`,
-    models: `Testers: ${testerValue || (pi ? "Pi default" : "test level default")} \xB7 Chats: ${requestValue || (pi ? "Pi default" : "Claude Code default")}`,
-    chats: "The harness and model of new chats."
-  };
-  const body = html2`${heading({ title: "Coding harness", sub: null })}
-		<div class="e84-split is-list-first">
-			<ul class="sc-recipes is-list" aria-label="Coding harness settings" data-region="harness-sections">
-				${harnessSections.map(
-    (item) => listPageRow({
-      key: `section:${item}`,
-      href: `/settings/harness?section=${item}`,
-      top: harnessTitles[item],
-      tags: "",
-      lines: [summary[item]],
-      open: item === shown2
-    })
-  )}
-			</ul>
-			<div class="e84-stack" data-region="harness-section">${sections[shown2]}</div>
-		</div>`;
+			<div class="e84-actions">
+				${formButton({ label: "Open Chats", href: "/chats", attrs: { autofocus: focused === "chats" } })}
+			</div>`
+  );
+  const body = html2`<div class="e84-split">
+		<div class="e84-stack">${program} ${rules} ${models} ${chats}</div>
+		${itemHelp()}
+	</div>`;
   return settingsPage("/settings/harness", "Coding harness", ["*"], body);
 }
 
@@ -43857,7 +43918,7 @@ function invalidPill() {
 }
 var sourceLabel = { "built-in": "Built-in", custom: "Custom" };
 function sourcePill(source) {
-  return wordMark({ state: source, label: sourceLabel[source], attrs: { "data-source": source } });
+  return html2`<span class="e84-recipe__badge" data-source="${source}">${sourceLabel[source]}</span>`;
 }
 function codes(items) {
   return items.length ? join17(
@@ -43874,8 +43935,8 @@ function kindText2(recipe) {
 function detection(recipe) {
   return recipe.detect === "runtime" ? html2`The Node.js that runs Checkmate` : html2`<code>${toolExecutable(recipe)}</code> on <code>PATH</code>`;
 }
-var recipesSub = html2`Tool descriptions for Checkmate. The target sets what testers may do. Built-in recipes come with
-	Checkmate. Custom recipes come from <code>.checkmate/recipes/</code> in this workspace.`;
+var recipesLede = html2`Tool descriptions for Checkmate. The target sets what testers may do. Built-in recipes come
+	with Checkmate. Custom recipes come from <code>.checkmate/recipes/</code> in this workspace.`;
 function recipeList(workspace2, catalog2, open) {
   const { recipes: recipes2, invalid, error } = catalog2;
   const rows3 = recipes2.map(
@@ -43884,12 +43945,7 @@ function recipeList(workspace2, catalog2, open) {
       href: `/settings/recipes/${recipe.name}`,
       top: recipe.name,
       tags: sourcePill(source),
-      lines: [
-        recipe.purpose,
-        html2`<span class="e84-muted"
-					><code>${recipe.capability}</code> · ${kindText2(recipe)} · ${detection(recipe)}</span
-				>`
-      ],
+      lines: [recipe.purpose, html2`${recipe.capability} · ${kindText2(recipe)} · ${detection(recipe)}`],
       open: recipe.name === open
     })
   );
@@ -43899,15 +43955,22 @@ function recipeList(workspace2, catalog2, open) {
       href: invalidHref(item),
       top: item.name,
       tags: invalidPill(),
-      lines: ["Checkmate does not use this recipe.", html2`<span class="reason">${recipeProblem(item)}</span>`]
+      lines: [
+        "Checkmate does not use this recipe.",
+        html2`<span class="e84-fail e84-lower">${recipeProblem(item)}</span>`
+      ]
     })
   );
   const custom = recipes2.some((entry2) => entry2.source === "custom") || invalid.length;
-  return html2`<div class="e84-stack" data-region="recipes">
+  const count2 = rows3.length + invalidRows.length;
+  return html2`<div class="e84-split__list e84-stack" data-region="recipes">
 		${error ? notice({ kind: "fail", content: html2`Checkmate cannot read the recipes. ${error}` }) : ""}
-		${rows3.length + invalidRows.length ? html2`<ul class="sc-recipes is-list">
-						${rows3} ${invalidRows}
-					</ul>` : ""}
+		${count2 ? frame({
+    title: html2`Recipes <b>${count2}</b>`,
+    body: html2`<ul class="e84-recipes" aria-label="Recipes">
+							${rows3} ${invalidRows}
+						</ul>`
+  }) : ""}
 		${custom || error ? "" : emptyNotice({
     what: "No custom recipe yet.",
     next: html2`Drop a recipe JSON file in <code>${projectRecipeFolder(workspace2)}</code>.`
@@ -43915,8 +43978,8 @@ function recipeList(workspace2, catalog2, open) {
 	</div>`;
 }
 function recipesLayout(workspace2, catalog2, entry2) {
-  return html2`${heading({ title: "Recipes", sub: recipesSub })}
-		<div class="e84-split is-list-first">
+  return html2`<p class="e84-lede">${recipesLede}</p>
+		<div class="e84-split e84-split--recipes">
 			${recipeList(workspace2, catalog2, entry2?.recipe.name ?? null)} ${entry2 ? recipeDetail(entry2) : ""}
 		</div>`;
 }
@@ -43930,19 +43993,17 @@ function recipesPage(workspace2) {
   );
 }
 function entryPoints(recipe) {
-  if (!recipe.entryPoints?.length)
-    return html2`<p class="e84-empty e84-empty--line">No entry point. The recipe fits every target.</p>`;
-  return html2`<ul>
-		${recipe.entryPoints.map(
-    (entry2) => html2`<li>
-					<code>${entry2.name}</code>
-					<span class="e84-muted"
-						>· ${entry2.kind}${entry2.pattern ? html2` · format <code>${entry2.pattern}</code>` : ""}</span
-					>
-					<br />${entry2.purpose}
-				</li>`
+  if (!recipe.entryPoints?.length) return html2`<p class="e84-note">No entry point. The recipe fits every target.</p>`;
+  return html2`<p class="e84-muted">Entry points ${recipe.entryPoints.length}</p>
+		<ul class="e84-requires">
+			${recipe.entryPoints.map(
+    (entry2) => html2`<li class="e84-lower">
+						<code>${entry2.name}</code> ·
+						${entry2.kind}${entry2.pattern ? html2` · format <code>${entry2.pattern}</code>` : ""}
+						<span class="e84-muted">${entry2.purpose}</span>
+					</li>`
   )}
-	</ul>`;
+		</ul>`;
 }
 function checkText(check) {
   if (check.check === "http")
@@ -43952,28 +44013,29 @@ function checkText(check) {
 }
 function reachability(recipe) {
   if (!recipe.reachable?.length)
-    return html2`<p class="e84-empty e84-empty--line">
-			No check. Setup leaves the instance of the target not checked.
+    return html2`<p class="e84-muted">
+			Setup reachability checks:
+			<span class="e84-lower">no check. Setup leaves the instance of the target not checked.</span>
 		</p>`;
-  return html2`<ul>
-		${recipe.reachable.map((check) => html2`<li>${checkText(check)}</li>`)}
-	</ul>`;
+  return html2`<p class="e84-muted">Setup reachability checks</p>
+		<ul class="e84-requires">
+			${recipe.reachable.map((check) => html2`<li class="e84-lower">${checkText(check)}</li>`)}
+		</ul>`;
 }
-function fact(label, value2, look2 = "") {
+function fact(label, value2) {
   return html2`<dt>${label}</dt>
-		<dd class="${look2}">${value2}</dd>`;
+		<dd class="e84-lower">${value2}</dd>`;
 }
 function pairs2(values) {
   const entries2 = Object.entries(values);
   return entries2.length ? html2`<span class="e84-chips"
-				>${entries2.map(([key2, value2]) => html2`<span class="e84-chip">${key2}=${value2}</span>`)}</span
+				>${entries2.map(([key2, value2]) => html2`<code class="e84-chip">${key2}=${value2}</code>`)}</span
 			>` : html2`<span class="e84-muted">none</span>`;
 }
 function recipeFacts({ source, path, recipe }) {
   const server = recipe.server;
   return html2`<dl class="e84-facts">
-		${fact("Source", sourcePill(source))}
-		${source === "custom" ? fact("File", html2`<code>${path}</code>`, "path") : ""}
+		${fact("Source", sourcePill(source))} ${source === "custom" ? fact("File", html2`<code>${path}</code>`) : ""}
 		${fact("Tool for", html2`<code>${recipe.capability}</code> · ${kindText2(recipe)}`)}
 		${fact("Detection", detection(recipe))}
 		${server ? fact("Server", html2`<code>${commandText([server.command, ...server.args])}</code> in <code>${server.cwd}</code>`) : ""}
@@ -44000,73 +44062,91 @@ function catalogFailure(title3, error) {
 		</div>`
   );
 }
+function codeBlock(label, body) {
+  return html2`<div class="e84-code">
+		<div class="e84-code__bar"><span>${label}</span></div>
+		${body}
+	</div>`;
+}
+function allRecipes() {
+  return html2`<div class="e84-actions">
+		${button({ label: "All recipes", href: "/settings/recipes", keyName: "\u2190", keySpoken: false })}
+	</div>`;
+}
+function recipeHeading(name2, purpose, badge) {
+  return html2`<header class="e84-heading">
+		<div class="e84-heading__text">
+			<h3 class="e84-heading__title">${name2}</h3>
+			<p class="e84-lede">${purpose}</p>
+		</div>
+		${badge}
+	</header>`;
+}
 function invalidRecipePage(workspace2, file) {
   const { invalid, error } = readCatalog(workspace2);
   if (error) return catalogFailure(file, error);
   const item = invalid.find((candidate) => fileName2(candidate.path) === file);
   if (!item) return null;
-  const body = html2`<div data-region="recipe">
-		${heading({ title: item.name, sub: "Checkmate does not use this recipe. A target, plan, run, or test that names it is refused.", meta: html2`${invalidPill()}` })}
-		<div class="e84-stack">
-			<section aria-labelledby="error">
-				<h2 id="error">Error</h2>
-				<pre class="e84-code__pre" tabindex="0" data-error>${recipeProblem(item)}</pre>
+  const body = frame({
+    title: `Recipe ${item.name}`,
+    attrs: { "data-region": "recipe" },
+    body: html2`${recipeHeading(item.name, "Checkmate does not use this recipe. A target, plan, run, or test that names it is refused.", invalidPill())}
+			<section class="e84-sec" aria-labelledby="error">
+				<h3 class="e84-section" id="error">Error</h3>
+				${codeBlock("Error", html2`<pre class="e84-code__pre" tabindex="0" data-error>${recipeProblem(item)}</pre>`)}
 			</section>
 			<dl class="e84-facts">
-				${fact("Source", sourcePill(item.source))} ${fact("File", html2`<code>${item.path}</code>`, "path")}
+				${fact("Source", sourcePill(item.source))} ${fact("File", html2`<code>${item.path}</code>`)}
 				${fact("Fix", html2`Edit this JSON file to fix the listed problems. The recipe appears in the list when it is valid.`)}
 			</dl>
-			<p class="back"><a href="/settings/recipes">All recipes</a></p>
-		</div>
-	</div>`;
+			${allRecipes()}`
+  });
   return settingsPage("/settings/recipes", file, ["recipes"], body);
 }
 function recipeDetail(entry2) {
   const { recipe, jsonText } = entry2;
   const usage2 = recipe.usage?.join("\n");
   const usageText = entry2.source === "built-in" ? usage2?.replace(agentOnly, "\n") : usage2;
-  return html2`<div class="e84-stack" data-region="recipe">
-		<header class="e84-heading e84-heading--sub">
-			<div class="e84-heading__text">
-				<h2 class="e84-heading__title">${recipe.name}</h2>
-				<p>${recipe.purpose}</p>
-			</div>
-			<div class="e84-actions">${sourcePill(entry2.source)}</div>
-		</header>
-		${jumpLinks({
-    links: [
-      { href: "#recipe", label: "Recipe" },
-      { href: "#requires", label: "Requires" },
-      { href: "#testing", label: "Testing" },
-      ...usage2 !== void 0 ? [{ href: "#usage", label: "Usage" }] : [],
-      { href: "#json", label: "JSON" }
-    ]
-  })}
-		<section class="e84-sec" aria-labelledby="recipe">
-			<h2 class="e84-section" id="recipe">Recipe</h2>
-			${recipeFacts(entry2)}
-		</section>
-		<section class="e84-sec" aria-labelledby="requires">
-			<h2 class="e84-section" id="requires">Requires</h2>
-			<dl class="e84-facts">
-				${fact("Entry points", entryPoints(recipe))} ${fact("Setup checks", reachability(recipe))}
-			</dl>
-		</section>
-		<section class="e84-sec" aria-labelledby="testing">
-			<h2 class="e84-section" id="testing">Testing</h2>
-			${testingFacts(recipe)}
-		</section>
-		${usage2 !== void 0 ? html2`<section class="e84-sec" aria-labelledby="usage">
-						<h2 class="e84-section" id="usage">Usage</h2>
-						<pre class="e84-code__pre" tabindex="0" data-usage>${usageText}</pre>
-					</section>` : null}
-		${fold({
-    key: "section:json",
-    title: "Recipe JSON",
-    headingId: "json",
-    body: html2`<pre class="e84-code__pre" tabindex="0" data-json>${jsonText}</pre>`
-  })}
-	</div>`;
+  return frame({
+    title: `Recipe ${recipe.name}`,
+    attrs: { "data-region": "recipe" },
+    body: html2`${recipeHeading(recipe.name, recipe.purpose, sourcePill(entry2.source))}
+			${jumpLinks({
+      links: [
+        { href: "#recipe", label: "Recipe" },
+        { href: "#requires", label: "Requires" },
+        { href: "#testing", label: "Testing" },
+        ...usage2 !== void 0 ? [{ href: "#usage", label: "Usage" }] : [],
+        { href: "#json", label: "JSON" }
+      ]
+    })}
+			<section class="e84-sec" aria-labelledby="recipe">
+				<h3 class="e84-section" id="recipe">Recipe</h3>
+				${recipeFacts(entry2)}
+			</section>
+			<section class="e84-sec" aria-labelledby="requires">
+				<h3 class="e84-section" id="requires">Requires</h3>
+				${entryPoints(recipe)} ${reachability(recipe)}
+			</section>
+			<section class="e84-sec" aria-labelledby="testing">
+				<h3 class="e84-section" id="testing">Testing</h3>
+				${testingFacts(recipe)}
+			</section>
+			${usage2 !== void 0 ? html2`<section class="e84-sec" aria-labelledby="usage">
+							<h3 class="e84-section" id="usage">Usage</h3>
+							${codeBlock("Usage \xB7 read only", html2`<pre class="e84-code__pre" tabindex="0" data-usage>${usageText}</pre>`)}
+						</section>` : ""}
+			${fold({
+      key: "section:json",
+      title: "Recipe JSON",
+      headingId: "json",
+      body: codeBlock(
+        "Recipe JSON \xB7 read only",
+        html2`<pre class="e84-code__pre" tabindex="0" data-json>${jsonText}</pre>`
+      )
+    })}
+			${allRecipes()}`
+  });
 }
 function recipePage(workspace2, name2) {
   const catalog2 = readCatalog(workspace2);
@@ -44325,9 +44405,9 @@ data: ${matched.join(",") || "*"}
 `);
   }
   const poll = setInterval(() => {
-    const current2 = dataVersion();
-    if (current2 === version3) return;
-    version3 = current2;
+    const current3 = dataVersion();
+    if (current3 === version3) return;
+    version3 = current3;
     hooks.release();
     const changes = changesAfter(watch, cursor);
     if (!changes.length) return;
@@ -44340,9 +44420,9 @@ data: ${matched.join(",") || "*"}
   ).map((row2) => `${row2.exploration_id}:${explorationState(explorationEvents(watch, row2.exploration_id))}`).join(",");
   let supervisors = watchedStates();
   const supervisorWatch = setInterval(() => {
-    const current2 = watchedStates();
-    if (current2 === supervisors) return;
-    supervisors = current2;
+    const current3 = watchedStates();
+    if (current3 === supervisors) return;
+    supervisors = current3;
     hooks.release();
     for (const client of clients) client.res.write("data: *\n\n");
   }, 1e3);
@@ -44359,9 +44439,9 @@ data: ${matched.join(",") || "*"}
   };
   let recipeState = recipeFiles2();
   const recipeWatch = setInterval(() => {
-    const current2 = recipeFiles2();
-    if (current2 === recipeState) return;
-    recipeState = current2;
+    const current3 = recipeFiles2();
+    if (current3 === recipeState) return;
+    recipeState = current3;
     for (const client of clients)
       if (client.subjects.has("recipes") || client.subjects.has("*")) client.res.write("data: recipes\n\n");
   }, 1e3);
@@ -46382,7 +46462,7 @@ function revision(store, reference2) {
   requireWellFormed(parsed.revision !== null, `Name the ticket plan revision: ${parsed.id}@<revision>`);
   return planRevision(store, parsed.id, parsed.revision);
 }
-function current(store, reference2, sha256) {
+function current2(store, reference2, sha256) {
   const selected = revision(store, reference2);
   const latest = planRevision(store, selected.plan.planId);
   requireCondition(
@@ -46421,7 +46501,7 @@ function records(store, planId, command) {
 }
 function specFinding(store, actor, input) {
   return write(store, { actor, command: "spec finding", subject: input.reference, input }, () => {
-    const { plan } = current(store, input.reference, input.sha256);
+    const { plan } = current2(store, input.reference, input.sha256);
     const gap = plan.gaps.find((item) => item.id === input.gapId);
     requireCondition(gap?.status === "open", `Open gap ${input.gapId} is not in ${input.reference}.`);
     const kind = requireChoice(input.kind, ["question", "gap", "defect"], "kind (--kind)");
@@ -46441,7 +46521,7 @@ function specFinding(store, actor, input) {
 }
 function specReview(store, actor, input) {
   return write(store, { actor, command: "spec review", subject: input.reference, input }, () => {
-    const { plan } = current(store, input.reference, input.sha256);
+    const { plan } = current2(store, input.reference, input.sha256);
     const quote = evidence(store, plan.planId, input);
     const rationale = requireText(input.rationale, "review rationale (--rationale)");
     requireCondition(plan.requirements.length > 0, "The ticket has no rules to review.");
@@ -46517,7 +46597,7 @@ function specStatus(store, reference2) {
 }
 function specHandoff(store, actor, input) {
   return write(store, { actor, command: "spec handoff", subject: input.reference, input }, () => {
-    current(store, input.reference, input.sha256);
+    current2(store, input.reference, input.sha256);
     const status2 = specStatus(store, input.reference);
     requireCondition(status2.ready, status2.reasons.join(" "));
     const rationale = requireText(input.rationale, "handoff rationale (--rationale)");
@@ -50052,11 +50132,11 @@ function startedRun2(store, runId) {
   return run2;
 }
 function requireCurrentAuthentication(store, run2) {
-  const current2 = targetRevision(store, run2.target_id).profile;
+  const current3 = targetRevision(store, run2.target_id).profile;
   const pinned2 = runProfile(store, run2);
-  if (JSON.stringify(current2.authentication) === JSON.stringify(pinned2.authentication)) return;
+  if (JSON.stringify(current3.authentication) === JSON.stringify(pinned2.authentication)) return;
   refuse2(
-    `Target ${run2.target_id} changed its authentication after run ${run2.run_id} began: it now uses ${current2.authentication.kind}, the run used ${pinned2.authentication.kind}.`,
+    `Target ${run2.target_id} changed its authentication after run ${run2.run_id} began: it now uses ${current3.authentication.kind}, the run used ${pinned2.authentication.kind}.`,
     "prohibited"
   );
 }

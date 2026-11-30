@@ -2040,7 +2040,8 @@
     const current2 = select.dataset.model === void 0 ? select.dataset.savedEffort ?? "" : select.value;
     const chosen = select.dataset.model === void 0 || select.dataset.model === identity ? current2 : "";
     select.dataset.model = identity;
-    select.parentElement.hidden = !levels.length;
+    const field = select.closest("[data-effort-field]") ?? select.parentElement;
+    field.hidden = !levels.length;
     select.disabled = !levels.length;
     select.replaceChildren(
       newOption(automatic ? `${label} (${automatic})` : label, ""),
@@ -2091,6 +2092,18 @@
     load();
   }
   var modelPanel = document.querySelector("[data-model-catalog]");
+  var helpPanel = document.querySelector("[data-item-help]");
+  function itemHelp(panel2) {
+    const title = panel2.querySelector("[data-item-help-title]");
+    const text = panel2.querySelector("[data-item-help-text]");
+    const first = [title.textContent, text.textContent];
+    document.addEventListener("focusin", (event) => {
+      const row = event.target.closest?.(".e84-setup__row");
+      const help = row && document.getElementById(event.target.getAttribute("aria-describedby") ?? "");
+      title.textContent = help ? row.querySelector(".e84-setup__label").textContent : first[0];
+      text.textContent = help ? help.textContent.replace(/\s+/g, " ").trim() : first[1];
+    });
+  }
   var testerModelState = /* @__PURE__ */ new WeakMap();
   function showTesterModels(details) {
     const state2 = testerModelState.get(details);
@@ -2194,6 +2207,7 @@
   }
   function attachModels() {
     if (modelPanel) modelCatalog(modelPanel);
+    if (helpPanel) itemHelp(helpPanel);
     document.addEventListener(
       "toggle",
       (event) => {

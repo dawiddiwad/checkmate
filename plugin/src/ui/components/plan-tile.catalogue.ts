@@ -1,12 +1,10 @@
 import type { Html } from '../html.ts'
-import type { PlanTile } from './plan-tile.ts'
+import type { PlanRow } from './plan-tile.ts'
 import { html } from '../html.ts'
-import { board } from './board.ts'
-import { metrics } from './metric.ts'
-import { newChangeTile, planTile } from './plan-tile.ts'
+import { newChangeRow, planBoard, planRow, planRowHead } from './plan-tile.ts'
 import { statusMark, wordMark } from './status-mark.ts'
 
-const tile: PlanTile = {
+const row: PlanRow = {
 	index: 0,
 	planId: 'checkout',
 	href: '#',
@@ -16,7 +14,7 @@ const tile: PlanTile = {
 	objective: 'Checkout applies coupons before tax',
 	summary: '2 open defects · 3 questions open',
 	cost: '$0.42',
-	board: board({
+	board: planBoard({
 		label: 'Rules against the last 2 builds',
 		columns: [
 			{ label: 'R1', title: 'A standard order totals 400 PLN.' },
@@ -27,41 +25,44 @@ const tile: PlanTile = {
 			{ build: 'build-2', label: 'B2', cells: ['failed', 'question'] },
 		],
 	}),
-	metrics: metrics({
-		items: [
-			{ value: 1, name: 'block testing', waitsOnYou: true },
-			{ value: 2, name: 'to look at', waitsOnYou: false },
-			{ value: 0, name: 'defects', waitsOnYou: false },
-		],
-	}),
+	cover: { checked: 1, total: 2 },
+	blocking: 1,
+	findings: 2,
+	defects: 0,
 	next: { label: 'Answer 1 blocking question', href: '#', unblocks: true },
 }
 
 function list(content: Html) {
-	return html`<div class="sc-plans" role="list" aria-label="Example">${content}</div>`
+	return html`<div class="e84-plans__list" role="list" aria-label="Example">${planRowHead}${content}</div>`
+}
+
+function selected(content: Html) {
+	return list({ html: content.html.replace('class="e84-planrow"', 'class="e84-planrow is-sel"') })
 }
 
 export const examples: Array<[string, Html | string]> = [
-	['planTile blocked', list(planTile(tile))],
+	['planRow blocked', list(planRow(row))],
+	['planRow blocked, selected', selected(planRow(row))],
 	[
-		'planTile testing',
+		'planRow testing',
 		list(
-			planTile({
-				...tile,
+			planRow({
+				...row,
 				index: 1,
 				planId: 'login',
 				status: wordMark({ state: 'testing', label: 'Testing' }),
 				waitsOn: null,
 				cost: null,
+				blocking: 0,
 				next: { label: 'Watch the testers', href: '#', unblocks: false },
 			})
 		),
 	],
 	[
-		'planTile long title and long head line',
-		list(
-			planTile({
-				...tile,
+		'planRow long title and long head line',
+		selected(
+			planRow({
+				...row,
 				index: 3,
 				planId: 'basket',
 				when: 'B2 fixture-build-2-with-a-long-name · 3 h',
@@ -70,5 +71,5 @@ export const examples: Array<[string, Html | string]> = [
 			})
 		),
 	],
-	['newChangeTile', list(newChangeTile({ index: 2 }))],
+	['newChangeRow', list(newChangeRow({ index: 2 }))],
 ]

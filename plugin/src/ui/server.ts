@@ -105,7 +105,7 @@ import { answerDefaults, bulkProblem, claimDefaults } from './bulk.ts'
 import { formButton } from './components/button.ts'
 import { heading } from './components/page-heading.ts'
 import { htmlType, imageTypes } from './evidence.ts'
-import { emptyState } from './forms.ts'
+import { emptyState, setupRow, setupSide } from './forms.ts'
 import { createHooks, sameSecret } from './hooks.ts'
 import { actorLimit, html, plural } from './html.ts'
 import { layout } from './layout.ts'
@@ -804,26 +804,36 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	function actorPage(shown: Context, back: string): Page {
 		return {
 			title: 'Your name',
+			frame: 'Your name',
 			section: null,
 			subjects: ['inbox'],
-			body: html`${heading({ title: 'Your name', sub: 'Checkmate records this name with each decision you make in this browser.' })}
-				<form method="post" action="/actor" class="e84-card narrow">
-					<input type="hidden" name="csrf" value="${csrf}" />
-					<input type="hidden" name="back" value="${back}" />
-					<label class="e84-field__label" for="actor-name">Name</label>
-					<input
-						id="actor-name"
-						name="actor"
-						required
-						maxlength="${actorLimit}"
-						autocomplete="name"
-						value="${shown.actor ?? ''}"
-					/>
-					<div class="e84-actions">
-						${formButton({ label: 'Save name', emphasis: 'primary' })}
-						${formButton({ label: 'Cancel', href: back })}
-					</div>
-				</form>`,
+			body: html`<p class="e84-lede">Checkmate records this name with each decision you make in this browser.</p>
+				<div class="e84-split e84-start__split">
+					<form method="post" action="/actor" class="e84-form e84-start">
+						<input type="hidden" name="csrf" value="${csrf}" />
+						<input type="hidden" name="back" value="${back}" />
+						<div class="e84-setup">
+							${setupRow({
+								id: 'actor-name',
+								label: 'Name',
+								control: html`<input
+									class="e84-input"
+									id="actor-name"
+									name="actor"
+									required
+									maxlength="${actorLimit}"
+									autocomplete="name"
+									value="${shown.actor ?? ''}"
+								/>`,
+							})}
+						</div>
+						<div class="e84-actions e84-start__actions">
+							${formButton({ label: 'Save name', emphasis: 'primary' })}
+							${formButton({ label: 'Cancel', href: back })}
+						</div>
+					</form>
+					${setupSide({ help: html`<p>Checkmate keeps the name in a cookie of this browser and records it with each decision.</p>` })}
+				</div>`,
 		}
 	}
 

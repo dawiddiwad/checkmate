@@ -5,9 +5,10 @@ import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
 import { formButton } from '../components/button.ts'
 import { dataTable } from '../components/data-table.ts'
-import { field, textArea, textInput } from '../components/field.ts'
+import { textArea, textInput } from '../components/field.ts'
+import { frame, sectionHeading } from '../components/frame.ts'
 import { notice } from '../components/notice.ts'
-import { heading } from '../components/page-heading.ts'
+import { setupRow } from '../forms.ts'
 import { actorLimit, html, short } from '../html.ts'
 import { navigator, reviewOf } from '../review.ts'
 
@@ -132,116 +133,134 @@ export function ownChanges(form: URLSearchParams, fresh: Candidate) {
 }
 
 function unsavedPanel(unsaved: string) {
-	return html`<section class="e84-card unsaved" aria-labelledby="unsaved-title">
-		<h2 class="e84-card__title" id="unsaved-title">Your changes (not saved)</h2>
-		<p class="e84-field__help">
-			The editor below shows the latest version. These are the values that you changed. Apply the changes again,
-			then save.
-		</p>
-		<pre class="code">${unsaved || 'You changed no values.'}</pre>
-	</section>`
+	return frame({
+		title: 'Your changes (not saved)',
+		body: html`<p class="e84-setup__desc">
+				The editor below shows the latest version. These are the values that you changed. Apply the changes
+				again, then save.
+			</p>
+			<pre class="e84-code__pre">${unsaved || 'You changed no values.'}</pre>`,
+	})
 }
 
 function removalField(state: EditState) {
-	return html`<div class="e84-field" data-removal${state.removed.length ? '' : html` hidden`}>
-		<label class="e84-field__label" for="removal">Reason for removal</label>
-		<p class="e84-field__help" id="removal-help">
+	return html`<div
+		class="e84-setup__row e84-setup__row--stack"
+		data-removal${state.removed.length ? '' : html` hidden`}
+	>
+		<label class="e84-setup__label" for="removal">Reason for removal</label>
+		<p class="e84-setup__help" id="removal-help">
 			The edit removes <span data-removal-tests>${state.removed.join(', ')}</span>. Checkmate records who removed
 			which tests and why.
 		</p>
-		<textarea id="removal" name="rationale" rows="2" aria-describedby="removal-help">${state.rationale}</textarea>
+		<div class="e84-setup__value">
+			<textarea class="e84-input" id="removal" name="rationale" rows="2" aria-describedby="removal-help">
+${state.rationale}</textarea>
+		</div>
 	</div>`
 }
 
 function inputField(label: string, name: string, value: string, help = '') {
-	return field({ id: name, label, control: textInput({ id: name, name, value }), help: help || undefined })
+	return setupRow({ id: name, label, control: textInput({ id: name, name, value }), help: help || undefined })
 }
 
 function areaField(label: string, name: string, value: string, rows: number, help = '') {
-	return field({ id: name, label, control: textArea({ id: name, name, rows, value }), help: help || undefined })
+	return setupRow({
+		id: name,
+		label,
+		control: textArea({ id: name, name, rows, value }),
+		help: help || undefined,
+		stack: true,
+	})
 }
 
 function requirementFields(requirement: Requirement, i: number) {
-	return html`<fieldset class="edit-card" id="edit-${requirement.id}">
-		<legend>${requirement.id}</legend>
-		${areaField('Text', `r${i}.text`, requirement.text, 2)}
-		${inputField('Source', `r${i}.source`, requirement.source, 'Where the requirement comes from.')}
-	</fieldset>`
+	return frame({
+		element: 'fieldset',
+		title: requirement.id,
+		attrs: { class: 'e84-edit__card', id: `edit-${requirement.id}` },
+		body: html`<div class="e84-setup">
+			${areaField('Text', `r${i}.text`, requirement.text, 2)}
+			${inputField('Source', `r${i}.source`, requirement.source, 'Where the requirement comes from.')}
+		</div>`,
+	})
+}
+
+function assertionRow(test: Test, i: number) {
+	return (assertion: Test['assertions'][number], j: number) =>
+		html`<div class="e84-setup__row">
+			<label class="e84-setup__label" for="t${i}.a${j}.check">${assertion.id}</label>
+			<div class="e84-setup__value">
+				<textarea class="e84-input" id="t${i}.a${j}.check" name="t${i}.a${j}.check" rows="1">
+${assertion.check}</textarea>
+			</div>
+			<div class="e84-setup__value">
+				<label class="e84-sr" for="t${i}.a${j}.kind">Check kind of ${assertion.id}</label>
+				<select class="e84-input" id="t${i}.a${j}.kind" name="t${i}.a${j}.kind">
+					${['deterministic', 'agent_observation'].map(
+						(kind) =>
+							html`<option value="${kind}" ${kind === assertion.checkKind ? html`selected` : ''}>
+								${kind.replace('_', ' ')}
+							</option>`
+					)}
+				</select>
+			</div>
+		</div>`
 }
 
 function testFields(test: Test, i: number) {
-	return html`<fieldset class="edit-card" id="edit-${test.id}">
-		<legend><span>${test.id}</span> ${test.title}</legend>
-		${inputField('Title', `t${i}.title`, test.title)}
-		<div class="edit-row">
+	return frame({
+		element: 'fieldset',
+		title: html`<span>${test.id}</span> ${test.title}`,
+		attrs: { class: 'e84-edit__card', id: `edit-${test.id}` },
+		body: html`<div class="e84-setup">
+			${inputField('Title', `t${i}.title`, test.title)}
 			${inputField('Capability', `t${i}.capability`, test.capability)}
 			${inputField('Operations', `t${i}.operations`, test.operations.join(', '), 'Separate with commas.')}
-		</div>
-		${inputField(
-			'Depends on',
-			`t${i}.dependsOn`,
-			test.dependsOn.join(', '),
-			'Test IDs, separated with commas. Use plan:T1 for a test in another plan.'
-		)}
-		${areaField('Preconditions', `t${i}.preconditions`, test.preconditions.join('\n'), 2, 'One per line.')}
-		${areaField('Action', `t${i}.action`, test.action, 2)}
-		<div class="e84-field">
-			<p class="e84-field__label">Assertions</p>
+			${inputField(
+				'Depends on',
+				`t${i}.dependsOn`,
+				test.dependsOn.join(', '),
+				'Test IDs, separated with commas. Use plan:T1 for a test in another plan.'
+			)}
+			${areaField('Preconditions', `t${i}.preconditions`, test.preconditions.join('\n'), 2, 'One per line.')}
+			${areaField('Action', `t${i}.action`, test.action, 2)}
+			<p class="e84-setup__desc e84-edit__assertions">Assertions</p>
 			${
 				test.assertions.length
-					? html`<ul class="edit-asrs">
-							${test.assertions.map(
-								(assertion, j) =>
-									html`<li>
-										<label class="aid" for="t${i}.a${j}.check">${assertion.id}</label>
-										<textarea id="t${i}.a${j}.check" name="t${i}.a${j}.check" rows="1">
-${assertion.check}</textarea>
-										<label class="e84-sr" for="t${i}.a${j}.kind"
-											>Check kind of ${assertion.id}</label
-										>
-										<select id="t${i}.a${j}.kind" name="t${i}.a${j}.kind">
-											${['deterministic', 'agent_observation'].map(
-												(kind) =>
-													html`<option
-														value="${kind}"
-														${kind === assertion.checkKind ? html`selected` : ''}
-													>
-														${kind.replace('_', ' ')}
-													</option>`
-											)}
-										</select>
-									</li>`
-							)}
-						</ul>`
-					: html`<p class="e84-field__help">No assertions. Add them in the JSON editor.</p>`
+					? test.assertions.map(assertionRow(test, i))
+					: html`<p class="e84-setup__desc">No assertions. Add them in the JSON editor.</p>`
 			}
-		</div>
-	</fieldset>`
+		</div>`,
+	})
 }
 
 function coverageMatrix(candidate: Candidate) {
 	return dataTable({
-		columns: ['Requirement', ...candidate.tests.map((test) => ({ label: test.id, attrs: { class: 'is-mono' } }))],
+		columns: ['Requirement', ...candidate.tests.map((test) => test.id)],
 		scroll: true,
-		attrs: { class: 'is-matrix' },
+		attrs: { class: 'e84-edit__matrix' },
 		rows: candidate.requirements.map(
 			(requirement) =>
 				html`<tr>
 					<th scope="row">
 						<span>${requirement.id}</span>
-						<span class="e84-muted e84-note matrix-text">${requirement.text}</span>
+						<span class="e84-note e84-edit__rule">${requirement.text}</span>
 					</th>
 					${candidate.tests.map(
 						(test) =>
 							html`<td>
-								<label class="cell-check"
+								<label class="e84-check"
 									><input
 										type="checkbox"
 										name="cover"
 										value="${test.id} ${requirement.id}"
 										aria-label="${test.id} covers ${requirement.id}"
-										${test.requirementIds.includes(requirement.id) ? html`checked` : ''}
-								/></label>
+										${test.requirementIds.includes(requirement.id) ? html`checked` : ''} /><span
+										class="e84-check__box"
+										aria-hidden="true"
+									></span
+								></label>
 							</td>`
 					)}
 				</tr>`
@@ -258,11 +277,13 @@ function hidden(context: Context, sha256: string, mode: string, orig: string) {
 
 function actorLine(context: Context, state: EditState, path: string, mode: string) {
 	if (context.actor)
-		return html`<p class="e84-field__help">
+		return html`<p class="e84-note">
 			Saving as <strong>${context.actor}</strong>.
-			<a class="tap" href="/actor?back=${encodeURIComponent(path)}">Change name</a>
+			<a href="/actor?back=${encodeURIComponent(path)}">Change name</a>
 		</p>`
-	return html`${field({ id: `actor-${mode}`, label: 'Your name', control: textInput({ id: `actor-${mode}`, name: 'actor', value: state.actor, attrs: { required: true, maxlength: actorLimit, autocomplete: 'name' } }), help: 'Checkmate records it with the edit.' })}`
+	return html`<div class="e84-setup">
+		${setupRow({ id: `actor-${mode}`, label: 'Your name', control: textInput({ id: `actor-${mode}`, name: 'actor', value: state.actor, attrs: { required: true, maxlength: actorLimit, autocomplete: 'name' } }), help: 'Checkmate records it with the edit.' })}
+	</div>`
 }
 
 export function editPage(
@@ -281,14 +302,15 @@ export function editPage(
 			title,
 			section: 'home',
 			subjects: [`plan:${planId}`],
-			body: html`${heading({ title, sub: detail.plan.objective })}
-			${notice({
-				kind: 'info',
-				content: html`Only the latest revision can change.
-					<a href="/plans/${planId}@${detail.latestRevision}/edit"
-						>Edit ${planId}@${detail.latestRevision}</a
-					>`,
-			})}`,
+			frame: `${subject}\\Edit`,
+			body: html`<p class="e84-lede">${detail.plan.objective}</p>
+				${notice({
+					kind: 'info',
+					content: html`Only the latest revision can change.
+						<a href="/plans/${planId}@${detail.latestRevision}/edit"
+							>Edit ${planId}@${detail.latestRevision}</a
+						>`,
+				})}`,
 		}
 	const frozen = frozenRevision(store, planId, revision)
 	const needsApproval = detail.approval.policy !== 'none'
@@ -328,66 +350,65 @@ export function editPage(
 	const messages = html`${shown.stale ? notice({ kind: 'warn', content: shown.stale }) : ''}
 	${shown.error ? html`<p class="e84-field__error" role="alert" data-field="${shown.field ?? ''}">${shown.error}</p>` : ''}`
 	const buttons = (mode: string) =>
-		html`<div class="e84-actions">
+		html`<div class="e84-edit__save">
+			<div class="e84-actions">
 				${formButton({ label: save, emphasis: 'primary' })}
 				${formButton({ label: 'Cancel', href: `/plans/${subject}` })}
 			</div>
-			${actorLine(context, shown, path, mode)}`
-	const body = html`${heading({
-			title,
-			sub: detail.plan.objective,
-			meta: html`
-				<a href="/plans/${subject}">${subject}</a>
-				<span title="${detail.sha256}">sha256 <code>${short(detail.sha256)}</code></span>
-			`,
-		})}
+			${actorLine(context, shown, path, mode)}
+		</div>`
+	const body = html`<p class="e84-statline">
+			<a href="/plans/${subject}">${subject}</a>
+			<span class="e84-muted" title="${detail.sha256}">sha256 <code>${short(detail.sha256)}</code></span>
+		</p>
+		<p class="e84-lede">${detail.plan.objective}</p>
 		${shown.unsaved === null ? '' : unsavedPanel(shown.unsaved)}
 		<div data-region="edit" data-stale-message="${planId} changed. Review it before you save.">
 			<div data-stale-slot>${status} ${messages}</div>
-			<form method="post" action="${path}" class="edit-form" data-edit-form>
+			<form method="post" action="${path}" class="e84-form e84-edit" data-edit-form>
 				${hidden(context, detail.sha256, 'form', shown.orig)}
-				<section aria-labelledby="edit-requirements">
-					<h2 id="edit-requirements">
-						Requirements <span class="e84-muted">${shown.candidate.requirements.length}</span>
-					</h2>
-					<div class="stack">${shown.candidate.requirements.map(requirementFields)}</div>
+				<section class="e84-sec" aria-labelledby="edit-requirements">
+					${sectionHeading({ title: 'Requirements', count: shown.candidate.requirements.length, id: 'edit-requirements' })}
+					${shown.candidate.requirements.map(requirementFields)}
 				</section>
-				<section aria-labelledby="edit-tests">
-					<h2 id="edit-tests">Tests <span class="e84-muted">${shown.candidate.tests.length}</span></h2>
-					<div class="stack">${shown.candidate.tests.map(testFields)}</div>
+				<section class="e84-sec" aria-labelledby="edit-tests">
+					${sectionHeading({ title: 'Tests', count: shown.candidate.tests.length, id: 'edit-tests' })}
+					${shown.candidate.tests.map(testFields)}
 				</section>
-				<section aria-labelledby="edit-coverage">
-					<h2 id="edit-coverage">Coverage</h2>
-					<p class="e84-field__help">
+				<section class="e84-sec" aria-labelledby="edit-coverage">
+					${sectionHeading({ title: 'Coverage', id: 'edit-coverage' })}
+					<p class="e84-setup__desc">
 						Mark the requirements that each test covers. Each test covers one or more.
 					</p>
 					${coverageMatrix(shown.candidate)}
 				</section>
-				<div class="edit-save">${buttons('form')}</div>
+				${buttons('form')}
 			</form>
-			<details class="edit-json" ${shown.mode === 'json' ? html`open` : ''}>
+			<details class="e84-details e84-edit__json" ${shown.mode === 'json' ? html`open` : ''}>
 				<summary>Edit as JSON</summary>
 				<form
 					method="post"
 					action="${path}"
-					class="edit-form"
+					class="e84-form e84-edit"
 					data-edit-form
 					data-test-ids="${detail.plan.tests.map((test) => test.id).join(' ')}"
 				>
 					${hidden(context, detail.sha256, 'json', shown.orig)}
-					<p class="e84-field__help">
+					<p class="e84-setup__desc">
 						Add or remove requirements, tests, assertions, and gaps. The JSON has the fields of a plan
 						candidate:
 						<code>requirements</code>, <code>tests</code>, and <code>gaps</code>.
 					</p>
 					<label class="e84-sr" for="json">Plan candidate JSON</label>
-					<textarea id="json" name="json" rows="24" class="code" spellcheck="false">${shown.json}</textarea>
+					<textarea id="json" name="json" rows="24" class="e84-input e84-edit__code" spellcheck="false">
+${shown.json}</textarea>
 					${removalField(shown)} ${buttons('json')}
 				</form>
 			</details>
 		</div>`
 	return {
 		title,
+		frame: `${subject}\\Edit`,
 		section: 'home',
 		subjects: [`plan:${planId}`],
 		body,

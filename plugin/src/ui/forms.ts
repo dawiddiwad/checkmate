@@ -1,9 +1,11 @@
-import type { Html } from './html.ts'
+import type { Attrs, Html } from './html.ts'
 import type { Context } from './layout.ts'
 import { notice } from './components/notice.ts'
 import { button, formButton } from './components/button.ts'
 import { field, textArea, textInput } from './components/field.ts'
-import { actorLimit, html, short } from './html.ts'
+import { frame } from './components/frame.ts'
+import { key } from './components/key.ts'
+import { actorLimit, attributes, html, short } from './html.ts'
 
 export type FormState = {
 	values: Record<string, string>
@@ -50,7 +52,7 @@ export function messages(state: FormState) {
 export function keptText(state: FormState) {
 	const typed = state.values.value || state.values.rationale || ''
 	if (!typed.trim()) return ''
-	return html`<div class="kept" data-kept>
+	return html`<div class="e84-form__kept" data-kept>
 		<p class="e84-field__label">Your text</p>
 		<blockquote>${typed}</blockquote>
 	</div>`
@@ -71,7 +73,7 @@ function confirmStep(context: Context, verdict: Verdict, state: FormState) {
 		<input type="hidden" name="verdict" value="${choice.value}" />
 		<input type="hidden" name="rationale" value="${state.values.rationale ?? ''}" />
 		${context.actor ? '' : html`<input type="hidden" name="actor" value="${state.values.actor ?? ''}" />`}
-		<div class="confirm-box">
+		<div class="e84-form__confirm">
 			<p class="e84-field__label">Confirm</p>
 			<p>${choice.summary}</p>
 			<blockquote>${state.values.rationale ?? ''}</blockquote>
@@ -103,7 +105,7 @@ function chooseStep(context: Context, verdict: Verdict, state: FormState) {
 	return html`<form method="post" action="${verdict.action}" class="e84-form" data-verdict-form>
 		${hidden(context, verdict.sha256, verdict.token)} ${verdict.extra ?? ''} ${actorField(context, state)}
 		${rationaleField(state, 'Why do you decide this?')}
-		<div class="confirm-box" data-confirm hidden>
+		<div class="e84-form__confirm" data-confirm hidden>
 			<p class="e84-field__label">Confirm</p>
 			<p data-confirm-summary></p>
 		</div>
@@ -117,7 +119,7 @@ function chooseStep(context: Context, verdict: Verdict, state: FormState) {
 
 export function verdictPanel(context: Context, verdict: Verdict, state: FormState) {
 	return html`<section
-		class="e84-card decision"
+		class="e84-card e84-decision"
 		id="decide"
 		aria-labelledby="decide-title"
 		data-region="decision"
@@ -166,17 +168,17 @@ export type GapForm = {
 export function gapPanel(context: Context, form: GapForm, state: FormState) {
 	const selected = state.values.kind ?? 'clarify'
 	return html`<section
-		class="e84-card decision"
+		class="e84-card e84-decision"
 		id="answer"
 		aria-labelledby="answer-title"
 		data-region="decision"
 		data-stale-message="${form.staleMessage}"
 	>
 		<h2 class="e84-card__title" id="answer-title">Answer gap</h2>
-		${form.title ? html`<p class="subj">${form.title}</p>` : ''}
+		${form.title ? html`<p class="e84-form__subject">${form.title}</p>` : ''}
 		${form.question ? html`<p class="e84-field__help">${form.question}</p>` : ''}
 		<div data-stale-slot>${messages(state)}</div>
-		<form method="post" action="${form.action}" class="e84-form gap-form" data-gap-form>
+		<form method="post" action="${form.action}" class="e84-form" data-gap-form>
 			${hidden(context, form.sha256)} ${form.extra ?? ''}
 			<fieldset>
 				<legend class="e84-field__label">Kind of answer</legend>
@@ -190,18 +192,20 @@ export function gapPanel(context: Context, form: GapForm, state: FormState) {
 									name="kind"
 									value="${kind.value}"
 									${selected === kind.value ? html`checked` : ''}
-								/>${kind.label}</label
+								/><span class="e84-radio__dot" aria-hidden="true"></span
+								><span class="e84-radio__label">${kind.label}</span></label
 							>`
 					)}
 				</div>
 			</fieldset>
-			${kinds.map((kind) => html`<p class="e84-field__help kind-help" data-kind="${kind.value}">${kind.help}</p>`)}
+			${kinds.map((kind) => html`<p class="e84-field__help e84-form__kind" data-kind="${kind.value}">${kind.help}</p>`)}
 			${field({ id: 'value', label: 'Answer', control: textArea({ id: 'value', name: 'value', rows: 3, value: state.values.value ?? '', attrs: { required: true, 'data-missing': 'Write the answer.' } }) })}
-			<div class="e84-field source-field">
+			<div class="e84-field e84-form__source">
 				<label class="e84-field__label" for="source"
-					>Source <span class="sc-req">required for Clarify</span></label
+					>Source <span class="e84-form__req">required for Clarify</span></label
 				>
 				<input
+					class="e84-input"
 					id="source"
 					name="source"
 					value="${state.values.source ?? ''}"
@@ -223,7 +227,7 @@ export function gapPanel(context: Context, form: GapForm, state: FormState) {
 
 export function recordPanel(title: string, content: Html, decided = '') {
 	return html`<section
-		class="e84-card decision"
+		class="e84-card e84-decision"
 		aria-labelledby="decide-title"
 		data-region="decision"
 		${decided ? html`data-decided-message="${decided}"` : ''}
@@ -240,9 +244,56 @@ export function returnFields(item: { key: string }, back: string) {
 
 export function sourceAndReason(context: Context, state: FormState, reasonLabel: string) {
 	const used = Boolean(state.values.source || state.values.rationale)
-	return html`<details class="more" data-more ${used ? html`open` : ''}>
+	return html`<details class="e84-details e84-form__more" data-more ${used ? html`open` : ''}>
 		<summary>Add source and reason</summary>
 		${field({ id: 'source', label: 'Source', control: textInput({ id: 'source', name: 'source', value: state.values.source ?? '', attrs: { placeholder: `Default: ${context.actor ?? 'you'}, in the review UI` } }) })}
 		${field({ id: 'rationale', label: reasonLabel, control: textArea({ id: 'rationale', name: 'rationale', rows: 2, value: state.values.rationale ?? '' }) })}
 	</details>`
+}
+
+export type SetupRow = {
+	id: string
+	label: Html | string
+	control: Html
+	help?: Html | string
+	helpId?: string
+	stack?: boolean
+	attrs?: Attrs
+}
+
+export function setupRow({ id, label, control, help, helpId, stack = false, attrs }: SetupRow) {
+	const note =
+		help === undefined
+			? ''
+			: helpId === undefined
+				? html`<p class="e84-setup__help">${help}</p>`
+				: html`<p class="e84-setup__help" id="${helpId}">${help}</p>`
+	return html`<div class="e84-setup__row${stack ? ' e84-setup__row--stack' : ''}" ${attributes(attrs)}>
+		<label class="e84-setup__label" for="${id}">${label}</label>
+		<div class="e84-setup__value">${control}</div>
+		${note}
+	</div>`
+}
+
+export function choiceRow(choice: Html) {
+	return html`<div class="e84-setup__row e84-setup__row--stack">${choice}</div>`
+}
+
+export function setupSide({ help, keys = [] }: { help: Html; keys?: Array<[string, string]> }) {
+	return html`<div class="e84-split__side e84-stack">
+		<aside class="e84-setuphelp" aria-label="Item help">
+			<h2 class="e84-frame__title">Item help</h2>
+			${help}
+		</aside>
+		${
+			keys.length
+				? frame({
+						title: 'Keys',
+						body: html`<div class="e84-hints">
+							${keys.map(([name, label]) => html`<span class="e84-hint">${key({ name })} ${label}</span>`)}
+						</div>`,
+					})
+				: ''
+		}
+	</div>`
 }

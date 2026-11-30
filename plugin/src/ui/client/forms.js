@@ -97,7 +97,7 @@ export function placeAlert() {
 	const field = alert.dataset.field && document.getElementById(alert.dataset.field)
 	if (field) {
 		alert.id ||= `${field.id}-error`
-		field.closest('.e84-field, li, td')?.append(alert)
+		field.closest('.e84-field, .e84-setup__row, li, td')?.append(alert)
 		field.setAttribute('aria-invalid', 'true')
 		field.setAttribute(
 			'aria-describedby',
@@ -219,7 +219,7 @@ export function attachForms() {
 			} catch {}
 	})
 	if (!CSS.supports('field-sizing', 'content')) {
-		const areas = [...document.querySelectorAll('.edit-card textarea')]
+		const areas = [...document.querySelectorAll('.e84-edit__card textarea')]
 		for (const area of areas) {
 			fitHeight(area)
 			area.addEventListener('input', () => fitHeight(area))

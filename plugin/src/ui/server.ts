@@ -1,6 +1,7 @@
 import type { Store } from '../store.ts'
 import { recoverPiCosts } from '../pi-session-costs.ts'
-import { closeStore, openReadOnlyStore, openStore } from '../store.ts'
+import { closeStore, isBusy, openReadOnlyStore, openStore } from '../store.ts'
+import { dispatchWork, settleWork, strandedText } from '../work.ts'
 import type { Approval } from '../plans.ts'
 import {
 	adoptGaps,
@@ -56,7 +57,9 @@ import {
 	saveRequestModel,
 	saveTesterRules,
 	saveModels,
+	saveServices,
 	saveWorkspaceHarness,
+	servicesSetting,
 	testerRulesText,
 	workspaceUiEnv,
 } from '../settings.ts'
@@ -138,7 +141,14 @@ import { cataloguePage } from './screens/catalogue.ts'
 import { invalidRecipePage, recipePage, recipesPage } from './screens/recipes.ts'
 import { runPage } from './screens/run.ts'
 import { runsPage } from './screens/runs.ts'
-import { harnessPage, instanceFromForm, targetPage, targetsPage } from './screens/settings.ts'
+import {
+	harnessPage,
+	instanceFromForm,
+	servicesFromForm,
+	servicesPage,
+	targetPage,
+	targetsPage,
+} from './screens/settings.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
@@ -417,6 +427,18 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		hooks.release()
 		for (const client of clients) client.res.write('data: *\n\n')
 	}, 1000)
+	let workFailures = ''
+	const workWatch = setInterval(() => {
+		try {
+			settleWork(store)
+			const dispatched = dispatchWork(store, launchEnv())
+			const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join('\n')
+			if (failures && failures !== workFailures) (options.log ?? console.error)(failures)
+			workFailures = failures
+		} catch (error) {
+			if (!isBusy(error)) (options.log ?? console.error)(`Could not settle work: ${(error as Error).message}`)
+		}
+	}, 1000)
 	const recipeFolder = join(workspace, '.checkmate', 'recipes')
 	const recipeFiles = () => {
 		try {
@@ -635,6 +657,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (pathname === '/settings/claude') return redirect(request.res, '/settings/harness')
 		if (pathname === '/settings/harness')
 			return render(request, harnessPage(store, shown, env, null, null, null, searchParams.get('section') ?? ''))
+		if (pathname === '/settings/services')
+			return render(request, servicesPage(store, shown, null, searchParams.get('section') ?? ''))
 		if (pathname === '/chats') return render(request, chatsPage(store, shown, searchParams, env))
 		const chat = routes.chatPage.exec(pathname)
 		if (chat) return openChat(request, chat[1])
@@ -1830,6 +1854,26 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		])
 	}
 
+	function saveServicesForm(request: Request, form: URLSearchParams) {
+		const { actor, cookies } = actorFrom(request, form)
+		const section = form.get('section') ?? ''
+		const services = servicesFromForm(servicesSetting(store), form)
+		const page = (error: string) => () => servicesPage(store, context(request), { section, services, error })
+		if (!actor) return refuse(request, page('Enter your name. Checkmate records it with the setting.'), cookies)
+		let saved
+		try {
+			saved = saveServices(store, actor, services)
+		} catch (error) {
+			return refuse(request, page(engineText(error)), cookies)
+		}
+		if (saved.reasons.length)
+			return render(request, servicesPage(store, context(request), null, section, saved.reasons), cookies)
+		redirect(request.res, `/settings/services?section=${encodeURIComponent(section)}`, [
+			...cookies,
+			cookie('checkmate_toast', 'Saved the services', 60),
+		])
+	}
+
 	function saveModel(request: Request, form: URLSearchParams) {
 		const { actor, cookies } = actorFrom(request, form)
 		const typed = form.get('model') ?? ''
@@ -2499,6 +2543,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		}
 		if (pathname === '/bulk') return bulk(request, form)
 		if (pathname === '/settings/harness/select') return saveHarness(request, form)
+		if (pathname === '/settings/services') return saveServicesForm(request, form)
 		if (pathname === '/settings/harness/models') return saveModelSettings(request, form)
 		if (pathname === '/settings/claude' || pathname === '/settings/harness/rules') return saveRules(request, form)
 		if (pathname === '/settings/claude/model' || pathname === '/settings/harness/model')
@@ -2621,6 +2666,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		clearInterval(poll)
 		clearInterval(heartbeat)
 		clearInterval(supervisorWatch)
+		clearInterval(workWatch)
 		clearInterval(recipeWatch)
 		for (const client of clients) client.res.end()
 		clients.clear()

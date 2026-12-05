@@ -1009,6 +1009,49 @@ export type Result = {
 
 export type RevisionReference = string
 
+export type Services = {
+	qa: {
+		consumer: 'builtin' | 'session' | 'external' | 'human'
+		harness?: 'claude' | 'pi'
+		name?: string
+		confirmed?: 'ai-oracle'
+		claimSeconds?: number
+	}
+	factory: {
+		consumer: 'builtin' | 'session' | 'external' | 'human'
+		harness?: 'claude' | 'pi'
+		name?: string
+		confirmed?: 'ai-oracle'
+		claimSeconds?: number
+	}
+	oracle: {
+		consumer: 'builtin' | 'session' | 'external' | 'human'
+		harness?: 'claude' | 'pi'
+		name?: string
+		confirmed?: 'ai-oracle'
+		claimSeconds?: number
+	}
+	types: Record<
+		string,
+		{
+			consumer: 'builtin' | 'session' | 'external' | 'human'
+			harness?: 'claude' | 'pi'
+			name?: string
+			confirmed?: 'ai-oracle'
+		}
+	>
+	next: {
+		reviseAfterAnswer: boolean
+		fixAfterAcceptedClaim: boolean
+		retestAfterBuild: boolean
+		planAfterBuild: boolean
+		exploreAgain: {
+			on: boolean
+			maxExplorations: number
+		}
+	}
+}
+
 export type TestLevel = 'smoke' | 'normal' | 'deep'
 
 export type Text = string

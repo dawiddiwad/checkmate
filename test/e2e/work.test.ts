@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { DatabaseSync } from 'node:sqlite'
-import { test } from '../context.ts'
+import { test, type TestContext } from '../context.ts'
 import { actor, cli, directory, json, profile, store } from '../support.ts'
 import { binary } from './packed-cli.ts'
 import { all, canonical, one, ulid, type Store } from '../../plugin/src/store.ts'
 import { openTarget } from '../../plugin/src/targets.ts'
+import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
 import {
 	cancelWork,
 	claimWork,
@@ -33,6 +34,12 @@ const types: WorkTypes = {
 			return { marker: work.workId }
 		},
 	},
+}
+
+function workStore(t: TestContext, workspace?: string) {
+	const opened = store(t, workspace)
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'external', name: 'bot-a' } })
+	return opened
 }
 
 function request(opened: Store, fields: Record<string, unknown> = {}) {
@@ -106,7 +113,7 @@ async function holdLock(path: string, milliseconds: number) {
 test('Request a work: the envelope and its requested event are stored, and a dedupe key returns the open work', async ({
 	t,
 }) => {
-	const opened = store(t)
+	const opened = workStore(t)
 	const first = request(opened, { dedupeKey: 'sample:SHOP-12', deadlineSeconds: 600 })
 	const row = one<{ type: string; subject: string; dedupe_key: string; body: string }>(
 		opened,
@@ -166,7 +173,7 @@ test('Request a work: the envelope and its requested event are stored, and a ded
 
 test('Claim a work from two processes at once: exactly one consumer wins', async ({ t }) => {
 	const workspace = directory(t)
-	const opened = store(t, workspace)
+	const opened = workStore(t, workspace)
 	const { workId } = request(opened)
 	const contender = async (consumer: string) => {
 		const child = spawn(
@@ -197,7 +204,7 @@ test('Claim a work from two processes at once: exactly one consumer wins', async
 })
 
 test('An expired claim returns the work to the queue until the attempts run out', async ({ t }) => {
-	const opened = store(t)
+	const opened = workStore(t)
 	const { workId } = request(opened)
 	const first = claim(opened, workId, { claimSeconds: 1 })
 	assert.equal(nextWork(opened, {}), null)
@@ -236,7 +243,7 @@ function progressEvents(opened: Store) {
 test('A progress report is one event: it renews the claim, a repeated seq is ignored, and activity is throttled', async ({
 	t,
 }) => {
-	const opened = store(t)
+	const opened = workStore(t)
 	const { workId } = request(opened)
 	const held = claim(opened, workId, { claimSeconds: 2 })
 	await sleep(1000)
@@ -297,7 +304,7 @@ test('A progress report is one event: it renews the claim, a repeated seq is ign
 })
 
 test('A process item needs a built-in consumer', async ({ t }) => {
-	const opened = store(t)
+	const opened = workStore(t)
 	const external = claim(opened, request(opened).workId)
 	assert.throws(
 		() =>
@@ -312,7 +319,9 @@ test('A process item needs a built-in consumer', async ({ t }) => {
 		/A process item needs a built-in consumer\./
 	)
 	assert.deepEqual(progressEvents(opened), [])
-	const builtin = claim(opened, request(opened, { subject: 'SHOP-13' }).workId, { kind: 'builtin' })
+	const builtinWork = request(opened, { subject: 'SHOP-13' }).workId
+	saveServices(opened, actor, defaultServices)
+	const builtin = claim(opened, builtinWork, { kind: 'builtin' })
 	const item = { kind: 'process' as const, pid: 42, born: '2026-12-05T10:00:00.000Z' }
 	const stored = reportWork(opened, actor, { token: builtin.token, seq: 1, items: [item] })
 	assert.deepEqual(stored.data.items, [item])
@@ -325,7 +334,7 @@ test('A process item needs a built-in consumer', async ({ t }) => {
 test('Finish a work once: a failed check leaves the claim open, and a repeat returns the stored reply', async ({
 	t,
 }) => {
-	const opened = store(t)
+	const opened = workStore(t)
 	const { workId } = request(opened)
 	const held = claim(opened, workId)
 	const before = count(opened, 'work_events')
@@ -366,7 +375,7 @@ test('Finish a work once: a failed check leaves the claim open, and a repeat ret
 })
 
 test('Fail and cancel a work: fixed causes, and the old token is dead after a cancel', async ({ t }) => {
-	const opened = store(t)
+	const opened = workStore(t)
 	const failing = request(opened)
 	const held = claim(opened, failing.workId)
 	assert.throws(
@@ -407,7 +416,7 @@ test('Fail and cancel a work: fixed causes, and the old token is dead after a ca
 })
 
 test('A work past its deadline is expired, cannot be claimed, and settle records the deadline', async ({ t }) => {
-	const opened = store(t)
+	const opened = workStore(t)
 	const { workId } = request(opened, { deadlineSeconds: 1 })
 	assert.equal(showWork(opened, workId).data.state, 'requested')
 	await sleep(1100)
@@ -425,7 +434,7 @@ test('A work past its deadline is expired, cannot be claimed, and settle records
 
 test('The claim token is in no operation and no work event', async ({ t }) => {
 	const workspace = directory(t)
-	const opened = store(t, workspace)
+	const opened = workStore(t, workspace)
 	const first = request(opened)
 	const claimed = json(workspace, ['work', 'claim', first.workId, '--consumer', 'bot-a'])
 	assert.equal(claimed.code, 0)
@@ -457,7 +466,7 @@ test('The claim token is in no operation and no work event', async ({ t }) => {
 
 test('CHECKMATE_WORK links a write to its live claim and refuses a write under a dead claim', async ({ t }) => {
 	const workspace = directory(t)
-	const opened = store(t, workspace)
+	const opened = workStore(t, workspace)
 	const { workId } = request(opened)
 	const held = claim(opened, workId)
 	const open = (targetId: string, token: string) =>
@@ -506,7 +515,7 @@ test('CHECKMATE_WORK links a write to its live claim and refuses a write under a
 
 test('A report that waits for the write lock checks the claim at the time it gets the lock', async ({ t }) => {
 	const workspace = directory(t)
-	const opened = store(t, workspace)
+	const opened = workStore(t, workspace)
 	const { workId } = request(opened)
 	const held = claim(opened, workId, { claimSeconds: 3 })
 	const report = packedCli(workspace, ['work', 'report', '--token', held.token, '--seq', '1', '--items'])
@@ -527,7 +536,7 @@ test('A report that waits for the write lock checks the claim at the time it get
 })
 
 test('A claim that waits for the write lock gets its full time from when it gets the lock', async ({ t }) => {
-	const opened = store(t)
+	const opened = workStore(t)
 	const { workId } = request(opened)
 	const released = await holdLock(opened.path, 1500)
 	const { expiresAt } = claim(opened, workId, { consumer: 'c', claimSeconds: 2 })
@@ -542,7 +551,7 @@ test('A write under CHECKMATE_WORK is refused when the work is cancelled while i
 	t,
 }) => {
 	const workspace = directory(t)
-	const opened = store(t, workspace)
+	const opened = workStore(t, workspace)
 	const shop = profile()
 	openTarget(opened, actor, {
 		targetId: shop.targetId,
@@ -605,7 +614,7 @@ test('A write under CHECKMATE_WORK is refused when the work is cancelled while i
 
 test('Work commands list, show, offer, report, fail, and cancel through the CLI', async ({ t }) => {
 	const workspace = directory(t)
-	const opened = store(t, workspace)
+	const opened = workStore(t, workspace)
 	const first = request(opened)
 	const second = request(opened, { subject: 'SHOP-13' })
 	const listed = json(workspace, ['work', 'list', '--open'])

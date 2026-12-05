@@ -38,6 +38,7 @@ export const profile: Validator
 export const response: Validator
 export const result: Validator
 export const revisionReference: Validator
+export const services: Validator
 export const testLevel: Validator
 export const text: Validator
 export const verification: Validator

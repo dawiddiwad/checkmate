@@ -11,6 +11,7 @@ import type {
 	Profile,
 	Response,
 	Result,
+	Services,
 	Work,
 } from './types.ts'
 import type { Reply } from './store.ts'
@@ -38,6 +39,7 @@ export type Documents = {
 	finding: Finding
 	result: Result
 	response: Response
+	services: Services
 	work: Work
 }
 export type PlanDraft = Omit<Plan, 'coverage' | 'tests'> & { tests: Array<Omit<Test, 'readiness' | 'gapIds'>> }

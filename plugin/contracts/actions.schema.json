@@ -765,6 +765,233 @@
 					"$ref": "#/definitions/id"
 				}
 			}
+		},
+		"list_work": {
+			"type": "object",
+			"description": "List the works, oldest first, with their derived state.",
+			"additionalProperties": false,
+			"properties": {
+				"open": {
+					"type": "boolean"
+				},
+				"service": {
+					"enum": ["qa", "factory", "oracle", "assistant"]
+				},
+				"subject": {
+					"$ref": "#/definitions/text"
+				}
+			}
+		},
+		"show_work": {
+			"type": "object",
+			"description": "Read one work: its envelope, derived state, and events.",
+			"additionalProperties": false,
+			"properties": {
+				"workId": {
+					"$ref": "#/definitions/id"
+				}
+			},
+			"required": ["workId"]
+		},
+		"next_work": {
+			"type": "object",
+			"description": "Read the oldest work that waits for a claim. Does not claim it.",
+			"additionalProperties": false,
+			"properties": {
+				"service": {
+					"enum": ["qa", "factory", "oracle", "assistant"]
+				},
+				"types": {
+					"type": "array",
+					"maxItems": 20,
+					"items": {
+						"type": "string",
+						"pattern": "^(qa|factory|oracle|assistant)\\.[a-z][a-z-]*$"
+					}
+				}
+			}
+		},
+		"claim_work": {
+			"type": "object",
+			"description": "Claim a requested work. The reply gives the claim token once.",
+			"additionalProperties": false,
+			"properties": {
+				"workId": {
+					"$ref": "#/definitions/id"
+				},
+				"consumer": {
+					"type": "string",
+					"pattern": "\\S",
+					"maxLength": 100
+				},
+				"kind": {
+					"enum": ["builtin", "external", "human", "session"]
+				},
+				"claimSeconds": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 86400
+				}
+			},
+			"required": ["workId", "consumer"]
+		},
+		"report_work": {
+			"type": "object",
+			"description": "Report progress of a claimed work. Each accepted report renews the claim.",
+			"additionalProperties": false,
+			"properties": {
+				"token": {
+					"type": "string",
+					"pattern": "^[A-Za-z0-9_-]{32}$",
+					"description": "The claim token that the claim reply gave."
+				},
+				"seq": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"items": {
+					"type": "array",
+					"maxItems": 50,
+					"items": {
+						"anyOf": [
+							{
+								"type": "object",
+								"additionalProperties": false,
+								"properties": {
+									"kind": {
+										"const": "step"
+									},
+									"step": {
+										"$ref": "#/definitions/text"
+									},
+									"who": {
+										"$ref": "#/definitions/text"
+									},
+									"status": {
+										"enum": ["started", "completed", "failed", "skipped"]
+									}
+								},
+								"required": ["kind", "step", "status"]
+							},
+							{
+								"type": "object",
+								"additionalProperties": false,
+								"properties": {
+									"kind": {
+										"const": "activity"
+									},
+									"who": {
+										"$ref": "#/definitions/text"
+									},
+									"text": {
+										"type": "string",
+										"pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+										"maxLength": 500
+									}
+								},
+								"required": ["kind", "text"]
+							},
+							{
+								"type": "object",
+								"additionalProperties": false,
+								"properties": {
+									"kind": {
+										"const": "usage"
+									},
+									"observedModels": {
+										"type": "array",
+										"maxItems": 20,
+										"items": {
+											"$ref": "#/definitions/text"
+										}
+									},
+									"costUsd": {
+										"type": "number",
+										"minimum": 0
+									},
+									"costPartial": {
+										"type": "boolean"
+									},
+									"modelFallback": {
+										"$ref": "#/definitions/text"
+									}
+								},
+								"required": ["kind"]
+							},
+							{
+								"type": "object",
+								"additionalProperties": false,
+								"properties": {
+									"kind": {
+										"const": "process"
+									},
+									"pid": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"born": {
+										"$ref": "#/definitions/text"
+									}
+								},
+								"required": ["kind", "pid", "born"]
+							}
+						]
+					}
+				}
+			},
+			"required": ["token", "seq"]
+		},
+		"finish_work": {
+			"type": "object",
+			"description": "Finish a claimed work. Checkmate runs the completion check of its type.",
+			"additionalProperties": false,
+			"properties": {
+				"token": {
+					"type": "string",
+					"pattern": "^[A-Za-z0-9_-]{32}$",
+					"description": "The claim token that the claim reply gave."
+				},
+				"reply": {}
+			},
+			"required": ["token"]
+		},
+		"fail_work": {
+			"type": "object",
+			"description": "Fail a claimed work with a cause and reasons.",
+			"additionalProperties": false,
+			"properties": {
+				"token": {
+					"type": "string",
+					"pattern": "^[A-Za-z0-9_-]{32}$",
+					"description": "The claim token that the claim reply gave."
+				},
+				"cause": {
+					"enum": ["agent_unavailable", "tool_unavailable", "resource_unavailable", "refused", "deadline"]
+				},
+				"reasons": {
+					"type": "array",
+					"minItems": 1,
+					"maxItems": 10,
+					"items": {
+						"$ref": "#/definitions/text"
+					}
+				}
+			},
+			"required": ["token", "cause", "reasons"]
+		},
+		"cancel_work": {
+			"type": "object",
+			"description": "Stop a work that is not finished.",
+			"additionalProperties": false,
+			"properties": {
+				"workId": {
+					"$ref": "#/definitions/id"
+				},
+				"reason": {
+					"$ref": "#/definitions/text"
+				}
+			},
+			"required": ["workId", "reason"]
 		}
 	}
 }

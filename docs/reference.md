@@ -199,6 +199,40 @@ The promotion creates an immutable test snapshot. Later plan edits do not change
 
 See [Factory workflows](factory.md) for the three complete paths and the ownership rules.
 
+## Work
+
+A work is one unit that Checkmate hands to a service. Its type names the service, for example `qa.explore`. The [work envelope](../plugin/contracts/work.schema.json) does not change after the request. No command requests work in this version. The commands below read and handle work that exists.
+
+```sh
+checkmate work list [--open] [--service <qa|factory|oracle|assistant>] [--subject <id>]
+checkmate work show <workId>
+checkmate work next [--service <service>] [--type <type>]... [--wait <seconds>]
+checkmate work claim <workId> --consumer <name> [--kind <builtin|external|human|session>] [--seconds <n>]
+checkmate work report [--token <token>] --seq <n> [--items]
+checkmate work finish [--token <token>] [--reply]
+checkmate work fail [--token <token>] --cause <cause> --reason <text> [--reason <text>]
+checkmate work cancel <workId> --reason <text>
+```
+
+Checkmate derives the state of a work from its events and the clock. No command writes a state.
+
+| State       | Meaning                                                                              |
+| ----------- | ------------------------------------------------------------------------------------ |
+| `requested` | The work waits for a claim. An expired claim with attempts left also goes back here. |
+| `claimed`   | One consumer holds the work until the claim expires.                                 |
+| `result`    | The completion check passed. This state is final.                                    |
+| `failed`    | The consumer failed the work with a fixed cause. This state is final.                |
+| `expired`   | The deadline passed, or the last attempt expired. This state is final.               |
+| `cancelled` | A person stopped the work. This state is final.                                      |
+
+`work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`, 120 by default. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores a repeated `--seq`. `--items` reads a JSON array of progress items on standard input. One report is one progress event. A report without items renews the claim. A `process` item needs a built-in consumer.
+
+`work finish` runs the completion check of the work type. `--reply` reads the JSON reply on standard input. A check that fails returns `rejected` with reasons. The claim stays open, so repair and finish again. A repeated finish with the same token returns the stored reply. A finish with an old token is refused.
+
+The `work report`, `work finish`, and `work fail` commands read the token from `--token`, or else from `CHECKMATE_WORK`. Set `CHECKMATE_WORK` to the token when a consumer writes records under its claim. This applies to the commands of the plugin CLI and to the action tools. Each of these write commands then records the work ID in its operation. A token that is not live refuses the write before it changes a record. Checkmate checks the claim again inside the transaction of each write. `checkmate delegate` and the workers that it starts do not check `CHECKMATE_WORK` in this version.
+
+Before each write command of `work`, Checkmate records the pending requeues and expiries. A read shows the derived state and writes nothing.
+
 ## Record and limits
 
 The record is `.checkmate/checkmate.db` in the workspace. Ignore `.checkmate/checkmate.db*`, `.checkmate/tmp/`, and `.checkmate/ui.json` in Git. Keep `.checkmate/recipes/` trackable. Export data when you need a file to share:

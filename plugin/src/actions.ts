@@ -33,6 +33,7 @@ import { explorationReport, explorationStatus, startFollow, waitExploration } fr
 import { nextActions, pauseRun, stepDone, stepsStarted } from './agents.ts'
 import { dataRules } from './resets.ts'
 import { toolName } from './tool-names.ts'
+import { cancelWork, claimWork, failWork, finishWork, listWork, nextWork, reportWork, showWork } from './work.ts'
 
 export type ActionName = keyof Actions
 
@@ -160,6 +161,14 @@ const handlers: {
 	tester_steps_started: (store, input, { actor }) => stepsStarted(store, actor, input.explorationId, input.names),
 	tester_step_done: (store, { agentId, failure, failureDetail, ...input }, { actor }) =>
 		stepDone(store, actor, { ...input, agent: agentId, failed: failure ? (failureDetail ?? failure) : undefined }),
+	list_work: (store, input) => completed('work', { work: listWork(store, input) }),
+	show_work: (store, input) => showWork(store, input.workId),
+	next_work: (store, input) => completed('work', { work: nextWork(store, input) }),
+	claim_work: (store, input, { actor }) => claimWork(store, actor, input),
+	report_work: (store, input, { actor }) => reportWork(store, actor, input),
+	finish_work: (store, input, { actor }) => finishWork(store, actor, input),
+	fail_work: (store, input, { actor }) => failWork(store, actor, input),
+	cancel_work: (store, input, { actor }) => cancelWork(store, actor, input),
 }
 
 export function actionInput<Name extends ActionName>(name: Name, input: unknown) {

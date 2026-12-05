@@ -100,6 +100,18 @@ import { settleEnded } from './cleanups.ts'
 import { owedCleanups, settleCleanups } from './resets.ts'
 import { actionInput, actionRecovery, dispatchAction, performAction, type ActionName } from './actions.ts'
 import { allEvidence, listRecipes, recipeProblem, type ObserveValue } from './recipes.ts'
+import {
+	consumerKinds,
+	failCauses,
+	guardWorkWrites,
+	settleWork,
+	tokenWork,
+	workServices,
+	type listWork,
+	type nextWork,
+	type WorkBody,
+	type WorkEvent,
+} from './work.ts'
 
 type FlagKind = 'value' | 'list' | 'repeat' | 'switch' | readonly string[] | { min: number; max: number }
 type Args = Record<string, string | string[] | boolean>
@@ -2144,6 +2156,182 @@ const commands: Record<string, Command> = {
 			facts: { owner: reply.data.owner ?? reply.subject, cleanup: reply.data.cleanup ?? 'failed' },
 		}),
 	},
+	'work list': {
+		action: 'list_work',
+		positionals: [],
+		flags: { open: 'switch', service: workServices, subject: 'value' },
+		readOnly: true,
+		run: (store, args, context) =>
+			performAction(
+				store,
+				'list_work',
+				{
+					open: args.open === true || undefined,
+					service: value(args, 'service'),
+					subject: value(args, 'subject'),
+				},
+				context
+			),
+		print: (reply) => ({
+			facts: { works: (reply.data.work as unknown[]).length },
+			lines: (reply.data.work as ReturnType<typeof listWork>).map((row) => [
+				row.workId,
+				row.type,
+				row.subject,
+				row.state,
+				row.consumer,
+				row.expiresAt,
+			]),
+		}),
+	},
+	'work show': {
+		action: 'show_work',
+		positionals: ['workId'],
+		readOnly: true,
+		run: (store, args, context) => performAction(store, 'show_work', { workId: value(args, 'workId') }, context),
+		print: (reply) => {
+			const work = reply.data.work as WorkBody
+			const claim = reply.data.claim as { consumer: string; expiresAt: string } | null
+			return {
+				facts: {
+					type: work.type,
+					subject: work.subject,
+					state: reply.data.state,
+					attempt: reply.data.attempt,
+					consumer: claim?.consumer,
+					expiresAt: claim?.expiresAt,
+				},
+				lines: (reply.data.events as WorkEvent[]).map((event) => [
+					event.at,
+					event.step,
+					event.who,
+					event.status,
+				]),
+			}
+		},
+	},
+	'work next': {
+		action: 'next_work',
+		positionals: [],
+		flags: { service: workServices, type: 'repeat', wait: { min: 0, max: 60 } },
+		readOnly: true,
+		run: (store, args, context) => {
+			const input = { service: value(args, 'service'), types: list(args, 'type') }
+			const until = Date.now() + (integer(args, 'wait') ?? 0) * 1000
+			for (;;) {
+				const reply = performAction(store, 'next_work', input, context)
+				if (reply.data.work !== null || Date.now() >= until) return reply
+				Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+			}
+		},
+		print: (reply) => {
+			const work = reply.data.work as ReturnType<typeof nextWork>
+			return { facts: { work: work?.workId ?? 'none', type: work?.type, subject: work?.subject } }
+		},
+	},
+	'work claim': {
+		action: 'claim_work',
+		positionals: ['workId'],
+		flags: { consumer: 'value', kind: consumerKinds, seconds: { min: 1, max: 86400 } },
+		required: ['consumer'],
+		write: true,
+		run: (store, args, context) =>
+			performAction(
+				store,
+				'claim_work',
+				{
+					workId: value(args, 'workId'),
+					consumer: value(args, 'consumer'),
+					kind: value(args, 'kind') ?? 'external',
+					claimSeconds: integer(args, 'seconds'),
+				},
+				context
+			),
+		print: (reply) => ({
+			facts: { claim: reply.data.claim, expiresAt: reply.data.expiresAt, token: reply.data.token },
+		}),
+	},
+	'work report': {
+		action: 'report_work',
+		positionals: [],
+		flags: { token: 'value', seq: { min: 1, max: Number.MAX_SAFE_INTEGER }, items: 'switch' },
+		required: ['seq'],
+		write: true,
+		run: (store, args, context) => {
+			const token = value(args, 'token') ?? context.env.CHECKMATE_WORK
+			store.work = () => tokenWork(store, token)
+			return performAction(
+				store,
+				'report_work',
+				{ token, seq: integer(args, 'seq'), items: args.items ? context.stdin() : undefined },
+				context
+			)
+		},
+		print: (reply) => ({
+			facts: {
+				claim: reply.data.claim,
+				seq: reply.data.seq,
+				expiresAt: reply.data.expiresAt,
+				recorded: reply.data.recorded,
+			},
+		}),
+	},
+	'work finish': {
+		action: 'finish_work',
+		positionals: [],
+		flags: { token: 'value', reply: 'switch' },
+		write: true,
+		run: (store, args, context) => {
+			const token = value(args, 'token') ?? context.env.CHECKMATE_WORK
+			store.work = () => tokenWork(store, token)
+			return performAction(
+				store,
+				'finish_work',
+				{ token, reply: args.reply ? context.stdin() : undefined },
+				context
+			)
+		},
+		print: (reply) => ({ facts: { state: reply.data.state, recorded: reply.data.recorded } }),
+	},
+	'work fail': {
+		action: 'fail_work',
+		positionals: [],
+		flags: { token: 'value', cause: failCauses, reason: 'repeat' },
+		required: ['cause', 'reason'],
+		write: true,
+		run: (store, args, context) => {
+			const token = value(args, 'token') ?? context.env.CHECKMATE_WORK
+			store.work = () => tokenWork(store, token)
+			return performAction(
+				store,
+				'fail_work',
+				{ token, cause: value(args, 'cause'), reasons: list(args, 'reason') },
+				context
+			)
+		},
+		print: (reply) => ({
+			facts: {
+				state: reply.data.state,
+				cause: (reply.data.failure as { cause: string } | undefined)?.cause,
+				recorded: reply.data.recorded,
+			},
+		}),
+	},
+	'work cancel': {
+		action: 'cancel_work',
+		positionals: ['workId'],
+		flags: { reason: 'value' },
+		required: ['reason'],
+		write: true,
+		run: (store, args, context) =>
+			performAction(
+				store,
+				'cancel_work',
+				{ workId: value(args, 'workId'), reason: value(args, 'reason') },
+				context
+			),
+		print: (reply) => ({ facts: { state: reply.data.state, recorded: reply.data.recorded } }),
+	},
 	query: {
 		positionals: ['sql'],
 		readOnly: true,
@@ -2731,7 +2919,10 @@ export function run(argv: string[], io: Io): Outcome {
 		const prepared = command.prepare?.(args, context)
 		store = command.readOnly ? openReadOnlyStore(workspace) : openStore(workspace)
 		store.via = requestOfEnv(io.env)
+		const workCommand = name.startsWith('work ')
+		if (command.write && !workCommand && io.env.CHECKMATE_WORK) guardWorkWrites(store, io.env.CHECKMATE_WORK)
 		if (['run begin', 'explore start', 'test'].includes(name)) settleEnded(store)
+		if (command.write && workCommand) settleWork(store)
 		let reply = prepared ? prepared(store) : command.run!(store, args, context)
 		if (command.action) reply = actionRecovery(command.action, reply)
 		const code = exitCodeOf(name, args, reply)

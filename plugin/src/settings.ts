@@ -6,7 +6,7 @@ import { effortLevels } from './model-catalog.ts'
 import type { Harness } from './pi.ts'
 import { piSavedModelEnv } from './pi.ts'
 import type { Env } from './sessions.ts'
-import { piToolNames } from './sessions.ts'
+import { piToolNames, workspaceRouteToken } from './sessions.ts'
 
 export const defaultTesterRules = 'Read Bash'
 
@@ -56,6 +56,7 @@ export const routedTypes = {
 } as const
 export type RoutedService = keyof typeof routedTypes
 export const routedServices = Object.keys(routedTypes) as RoutedService[]
+const routeTypePattern = /^(qa|factory|oracle)\.[a-z][a-z-]*$/
 export const guardedTypes: readonly string[] = ['oracle.approve', 'oracle.accept']
 export const aiOracleDisclaimer =
 	'With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.'
@@ -75,6 +76,7 @@ export const defaultServices: Services = {
 }
 
 export type Route = {
+	key: string
 	consumer: Services['qa']['consumer']
 	harness?: Harness
 	name?: string
@@ -103,8 +105,10 @@ export function routeOf(store: Store, type: string): Route {
 	)
 	const services = servicesSetting(store)
 	const own = services[service as RoutedService]
-	const route = services.types[type] ?? (guardedTypes.includes(type) ? { consumer: 'human' as const } : own)
+	const typeRoute = services.types[type] ?? (guardedTypes.includes(type) ? { consumer: 'human' as const } : undefined)
+	const route = typeRoute ?? own
 	return {
+		key: typeRoute ? type : service,
 		consumer: route.consumer,
 		...(route.consumer === 'builtin' ? { harness: route.harness ?? workspaceHarness(store) } : {}),
 		...(route.name === undefined ? {} : { name: route.name }),
@@ -150,9 +154,9 @@ export function checkedServices(value: unknown): Services {
 			'Remove the route of the assistant.'
 		)
 		requireWellFormed(
-			known.includes(type),
+			routeTypePattern.test(type),
 			`${type} is not a work type that a route can name.`,
-			`Use one of: ${known.join(', ')}.`
+			`Use <qa|factory|oracle>.<name>, for example ${known.join(', ')}.`
 		)
 	}
 	for (const service of routedServices) checkedRoute(service, services[service])
@@ -160,13 +164,24 @@ export function checkedServices(value: unknown): Services {
 	return services
 }
 
+export function externalRoutes(store: Store) {
+	const services = servicesSetting(store)
+	return [...routedServices.map((key) => [key, services[key]] as const), ...Object.entries(services.types)]
+		.filter(([, route]) => route.consumer === 'external')
+		.map(([key, route]) => ({ key, name: route.name! }))
+}
+
 export function saveServices(store: Store, actor: string | undefined, value: unknown) {
-	return write(store, { actor, command: 'setting set', subject: 'services', input: value }, (operationId) => {
+	const reply = write(store, { actor, command: 'setting set', subject: 'services', input: value }, (operationId) => {
 		const services = checkedServices(value)
 		if (canonical(services) !== setting(store, 'services'))
 			insertSetting(store, 'services', canonical(services), operationId)
 		return { reply: completed('services', { services }), subjects: ['settings'] }
 	})
+	try {
+		for (const route of externalRoutes(store)) workspaceRouteToken(store.workspace, route.key)
+	} catch {}
+	return reply
 }
 
 export function ruleTokens(text: string) {

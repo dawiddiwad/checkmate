@@ -13740,11 +13740,11 @@ function tokenFile(path, renew) {
 function workspaceHookToken(workspace2, renew = false) {
   return tokenFile(hookTokenPath(workspace2), renew);
 }
-function routeTokenPath(workspace2, routeKey2) {
-  return join4(workspace2, ".checkmate", "routes", `${routeKey2}.token`);
+function routeTokenPath(workspace2, routeKey) {
+  return join4(workspace2, ".checkmate", "routes", `${routeKey}.token`);
 }
-function workspaceRouteToken(workspace2, routeKey2) {
-  return tokenFile(routeTokenPath(workspace2, routeKey2), false);
+function workspaceRouteToken(workspace2, routeKey) {
+  return tokenFile(routeTokenPath(workspace2, routeKey), false);
 }
 function childHook(workspace2, explorationId, who) {
   const ui = liveUi(workspace2);
@@ -22225,6 +22225,7 @@ var routedTypes = {
   oracle: ["oracle.answer", "oracle.approve", "oracle.accept", "oracle.triage", "oracle.permit"]
 };
 var routedServices = Object.keys(routedTypes);
+var routeTypePattern = /^(qa|factory|oracle)\.[a-z][a-z-]*$/;
 var guardedTypes = ["oracle.approve", "oracle.accept"];
 var aiOracleDisclaimer = "With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.";
 var defaultClaimSeconds = 120;
@@ -22260,8 +22261,10 @@ function routeOf(store, type) {
   );
   const services = servicesSetting(store);
   const own = services[service];
-  const route2 = services.types[type] ?? (guardedTypes.includes(type) ? { consumer: "human" } : own);
+  const typeRoute = services.types[type] ?? (guardedTypes.includes(type) ? { consumer: "human" } : void 0);
+  const route2 = typeRoute ?? own;
   return {
+    key: typeRoute ? type : service,
     consumer: route2.consumer,
     ...route2.consumer === "builtin" ? { harness: route2.harness ?? workspaceHarness(store) } : {},
     ...route2.name === void 0 ? {} : { name: route2.name },
@@ -22305,22 +22308,31 @@ function checkedServices(value2) {
       "Remove the route of the assistant."
     );
     requireWellFormed(
-      known.includes(type),
+      routeTypePattern.test(type),
       `${type} is not a work type that a route can name.`,
-      `Use one of: ${known.join(", ")}.`
+      `Use <qa|factory|oracle>.<name>, for example ${known.join(", ")}.`
     );
   }
   for (const service of routedServices) checkedRoute(service, services[service]);
   for (const [type, route2] of Object.entries(services.types)) checkedRoute(type, route2);
   return services;
 }
+function externalRoutes(store) {
+  const services = servicesSetting(store);
+  return [...routedServices.map((key2) => [key2, services[key2]]), ...Object.entries(services.types)].filter(([, route2]) => route2.consumer === "external").map(([key2, route2]) => ({ key: key2, name: route2.name }));
+}
 function saveServices(store, actor, value2) {
-  return write(store, { actor, command: "setting set", subject: "services", input: value2 }, (operationId) => {
+  const reply2 = write(store, { actor, command: "setting set", subject: "services", input: value2 }, (operationId) => {
     const services = checkedServices(value2);
     if (canonical(services) !== setting(store, "services"))
       insertSetting(store, "services", canonical(services), operationId);
     return { reply: completed("services", { services }), subjects: ["settings"] };
   });
+  try {
+    for (const route2 of externalRoutes(store)) workspaceRouteToken(store.workspace, route2.key);
+  } catch {
+  }
+  return reply2;
 }
 function ruleTokens(text2) {
   return text2.match(/(?:[^\s(]|\([^)]*(?:\)|$))+/g) ?? [];
@@ -31552,44 +31564,8 @@ function createHooks(store, token, options4 = {}) {
 // plugin/src/ui/work-api.ts
 var bound = /* @__PURE__ */ new Set(["next_work", "claim_work", "report_work", "finish_work", "fail_work"]);
 var prefix = "/api/actions/";
-var routeKey = /^(qa|factory|oracle)(\.[a-z][a-z-]*)?$/;
-var guarded = ["oracle.approve", "oracle.accept"];
 var maxWaitSeconds = 60;
 var pollMilliseconds2 = 500;
-function servicesSetting2(store) {
-  const value2 = one(
-    store,
-    "SELECT value FROM workspace_settings WHERE name = 'services' ORDER BY rowid DESC LIMIT 1"
-  )?.value;
-  try {
-    const parsed = value2 === void 0 ? {} : JSON.parse(value2);
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-function asRoute(key2, value2) {
-  const route2 = value2;
-  return route2 && typeof route2 === "object" && typeof route2.consumer === "string" ? { ...route2, key: key2 } : void 0;
-}
-function workRoute(store, type) {
-  const setting2 = servicesSetting2(store);
-  const types = setting2.types ?? {};
-  const service = workService(type);
-  const typeRoute = asRoute(type, types[type]);
-  if (guarded.includes(type)) return typeRoute ?? { key: type, consumer: "human" };
-  return typeRoute ?? asRoute(service, setting2[service]) ?? { key: service, consumer: service === "qa" ? "builtin" : "human" };
-}
-function externalRoutes(store) {
-  const setting2 = servicesSetting2(store);
-  const entries2 = [
-    ...Object.entries(setting2).filter(([key2]) => key2 !== "types" && key2 !== "next"),
-    ...Object.entries(setting2.types ?? {})
-  ];
-  return entries2.map(([key2, value2]) => asRoute(key2, value2)).filter(
-    (route2) => route2?.consumer === "external" && typeof route2.name === "string" && routeKey.test(route2.key)
-  );
-}
 function refuse2(res, status, text2) {
   res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
   res.end(text2);
@@ -31612,7 +31588,7 @@ function createWorkApi(store, workspace2, types = workTypes) {
     for (const route2 of externalRoutes(store)) workspaceRouteToken(workspace2, route2.key);
   } catch {
   }
-  function routeOf2(req) {
+  function bearerRoute(req) {
     const bearer = req.headers.authorization;
     if (req.headers.origin !== void 0 || typeof bearer !== "string") return void 0;
     return externalRoutes(store).find(
@@ -31620,7 +31596,8 @@ function createWorkApi(store, workspace2, types = workTypes) {
     );
   }
   function owns(route2, type) {
-    const owner = workRoute(store, type);
+    if (!isRouted(type)) return false;
+    const owner = routeOf(store, type);
     return owner.consumer === "external" && owner.key === route2.key;
   }
   function requireOwned(route2, workId) {
@@ -31689,7 +31666,7 @@ function createWorkApi(store, workspace2, types = workTypes) {
   async function handle(req, res, url) {
     let route2;
     try {
-      route2 = routeOf2(req);
+      route2 = bearerRoute(req);
     } catch (error) {
       return refuse2(res, 500, `Checkmate could not read the route tokens: ${error.message}`);
     }
@@ -32961,7 +32938,7 @@ function createRequester(store, options4) {
   const queue = [];
   const running3 = /* @__PURE__ */ new Map();
   let closing = false;
-  function guarded2(action2) {
+  function guarded(action2) {
     try {
       action2();
     } catch (error) {
@@ -32986,7 +32963,7 @@ function createRequester(store, options4) {
         denials: denialLines(result, options4.workspace)
       }
     };
-    guarded2(() => {
+    guarded(() => {
       const changes = changesOf(store, run2.id);
       const cost = run2.harness === "pi" ? { costUsd: end?.costUsd, costPartial: end?.costPartial, observedModels: end?.observedModels } : {
         ...claudeTurnCost(run2),
@@ -33012,7 +32989,7 @@ function createRequester(store, options4) {
         run2.broken = true;
         run2.child?.stop();
       } else if (found.kind === "session")
-        guarded2(
+        guarded(
           () => recordRequestEvent(
             store,
             run2.id,
@@ -33025,7 +33002,7 @@ function createRequester(store, options4) {
           )
         );
       else if (found.kind === "tool")
-        guarded2(
+        guarded(
           () => addRequestActivity(
             store,
             run2.id,
@@ -33078,7 +33055,7 @@ function createRequester(store, options4) {
     } catch (error) {
       const refusal = error;
       run2.reason = [refusal.message, refusal.hint].filter(Boolean).join(" ");
-      guarded2(() => setRequestState(store, run2.id, "running"));
+      guarded(() => setRequestState(store, run2.id, "running"));
       run2.done = Promise.resolve().then(() => finish2(run2, null));
       return;
     }
@@ -33125,7 +33102,7 @@ function createRequester(store, options4) {
       }),
       ...effort
     ];
-    guarded2(() => setRequestState(store, run2.id, "running"));
+    guarded(() => setRequestState(store, run2.id, "running"));
     const env = {
       ...options4.env,
       CHECKMATE_ACTOR: run2.actor,
@@ -33223,7 +33200,7 @@ This conversation is about plan ${reference2}. Use the plan and its records as t
     async close() {
       closing = true;
       for (const id2 of queue.splice(0))
-        guarded2(
+        guarded(
           () => setRequestState(store, id2, "interrupted", {
             reason: "The UI stopped before this turn started.",
             changes: []
@@ -46123,30 +46100,32 @@ function serviceSection(context2, service, services, workspace2, form) {
 		</form>
 	</section>`;
 }
+function typeList2(services) {
+  const designed = Object.values(routedTypes).flat();
+  return [...designed, ...Object.keys(services.types).filter((type) => !designed.includes(type))];
+}
 function typesSection(context2, services, workspace2, form) {
-  const rows3 = routedServices.flatMap(
-    (service) => routedTypes[service].map((type) => {
-      const route2 = services.types[type];
-      const guarded2 = guardedTypes.includes(type);
-      const id2 = `type-${type.replace(".", "-")}`;
-      return tableRow({
-        attrs: { "data-type": type },
-        cells: [
-          html2`<code>${type}</code>${guarded2 ? html2` <span class="sc-req">guarded</span>` : ""}`,
-          consumerSelect(
-            `${id2}-consumer`,
-            `${type}.consumer`,
-            route2?.consumer,
-            guarded2 ? "Person (guarded)" : "Service route",
-            `${type} consumer`
-          ),
-          harnessSelect(`${id2}-harness`, `${type}.harness`, route2?.harness, workspace2, `${type} harness`),
-          nameInput(`${id2}-name`, `${type}.name`, route2?.name, `${type} external name`),
-          typeConsent(type, route2)
-        ]
-      });
-    })
-  );
+  const rows3 = typeList2(services).map((type) => {
+    const route2 = services.types[type];
+    const guarded = guardedTypes.includes(type);
+    const id2 = `type-${type.replace(".", "-")}`;
+    return tableRow({
+      attrs: { "data-type": type },
+      cells: [
+        html2`<code>${type}</code>${guarded ? html2` <span class="sc-req">guarded</span>` : ""}`,
+        consumerSelect(
+          `${id2}-consumer`,
+          `${type}.consumer`,
+          route2?.consumer,
+          guarded ? "Person (guarded)" : "Service route",
+          `${type} consumer`
+        ),
+        harnessSelect(`${id2}-harness`, `${type}.harness`, route2?.harness, workspace2, `${type} harness`),
+        nameInput(`${id2}-name`, `${type}.name`, route2?.name, `${type} external name`),
+        typeConsent(type, route2)
+      ]
+    });
+  });
   return html2`<section class="sc-card" aria-labelledby="service-types-h">
 		<h2 class="sc-card-h" id="service-types-h">Work types</h2>
 		<p class="sc-help">
@@ -46247,9 +46226,7 @@ function servicesFromForm(current2, form) {
   if (routedServices.includes(section3))
     return { ...current2, [section3]: routeFromForm(form, "", section3 === "oracle", true) };
   if (section3 === "types") {
-    const types = routedServices.flatMap(
-      (service) => routedTypes[service].filter((type) => form.get(`${type}.consumer`)).map((type) => [type, routeFromForm(form, `${type}.`, service === "oracle", false)])
-    );
+    const types = typeList2(current2).filter((type) => form.get(`${type}.consumer`)).map((type) => [type, routeFromForm(form, `${type}.`, type.startsWith("oracle."), false)]);
     return { ...current2, types: Object.fromEntries(types) };
   }
   if (section3 === "next")

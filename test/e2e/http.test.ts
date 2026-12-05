@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, type TestContext } from '../context.ts'
 import { actor, directory, store } from '../support.ts'
-import { all, completed, one, write, type Store } from '../../plugin/src/store.ts'
+import { all, one, type Store } from '../../plugin/src/store.ts'
+import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
+import type { Services } from '../../plugin/src/types.ts'
 import { routeTokenPath, workspaceRouteToken } from '../../plugin/src/sessions.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
 import { requestWork, showWork, type WorkTypes } from '../../plugin/src/work.ts'
@@ -22,14 +24,8 @@ const types: WorkTypes = {
 	'factory.sample': { input: (value) => value, check: () => [] },
 }
 
-// The `services` setting in the shape of the services design. The routes slice adds the command that saves it.
-function routes(opened: Store, services: unknown) {
-	write(opened, { actor, command: 'setting set', subject: 'services', input: services }, (operationId) => {
-		opened.db
-			.prepare('INSERT INTO workspace_settings (name, value, operation_id) VALUES (?, ?, ?)')
-			.run('services', JSON.stringify(services), operationId)
-		return { reply: completed('services'), subjects: ['settings'] }
-	})
+function routes(opened: Store, services: Partial<Services>) {
+	saveServices(opened, actor, { ...defaultServices, ...services })
 }
 
 function request(opened: Store, type: string, subject: string) {
@@ -70,7 +66,7 @@ async function rerouteWhileLocked(path: string, services: unknown, milliseconds:
 		'-e',
 		settingWriter,
 		path,
-		JSON.stringify(services),
+		JSON.stringify({ ...defaultServices, ...(services as Partial<Services>) }),
 		String(milliseconds),
 	])
 	let stdout = ''
@@ -227,7 +223,7 @@ test('A route that loses the work while its call waits for the write lock cannot
 }) => {
 	const workspace = directory(t)
 	const opened = store(t, workspace)
-	const external = { qa: { consumer: 'external', name: 'qa' } }
+	const external = { qa: { consumer: 'external' as const, name: 'qa' } }
 	routes(opened, external)
 	const first = request(opened, 'qa.sample', 'SHOP-12')
 	const second = request(opened, 'qa.sample', 'SHOP-13')

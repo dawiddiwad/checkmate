@@ -790,30 +790,33 @@ function serviceSection(
 	</section>`
 }
 
+function typeList(services: Services) {
+	const designed: string[] = Object.values(routedTypes).flat()
+	return [...designed, ...Object.keys(services.types).filter((type) => !designed.includes(type))]
+}
+
 function typesSection(context: Context, services: Services, workspace: string, form: ServicesForm | null) {
-	const rows = routedServices.flatMap((service) =>
-		routedTypes[service].map((type) => {
-			const route = services.types[type] as TypeRoute | undefined
-			const guarded = guardedTypes.includes(type)
-			const id = `type-${type.replace('.', '-')}`
-			return tableRow({
-				attrs: { 'data-type': type },
-				cells: [
-					html`<code>${type}</code>${guarded ? html` <span class="sc-req">guarded</span>` : ''}`,
-					consumerSelect(
-						`${id}-consumer`,
-						`${type}.consumer`,
-						route?.consumer,
-						guarded ? 'Person (guarded)' : 'Service route',
-						`${type} consumer`
-					),
-					harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace, `${type} harness`),
-					nameInput(`${id}-name`, `${type}.name`, route?.name, `${type} external name`),
-					typeConsent(type, route),
-				],
-			})
+	const rows = typeList(services).map((type) => {
+		const route = services.types[type] as TypeRoute | undefined
+		const guarded = guardedTypes.includes(type)
+		const id = `type-${type.replace('.', '-')}`
+		return tableRow({
+			attrs: { 'data-type': type },
+			cells: [
+				html`<code>${type}</code>${guarded ? html` <span class="sc-req">guarded</span>` : ''}`,
+				consumerSelect(
+					`${id}-consumer`,
+					`${type}.consumer`,
+					route?.consumer,
+					guarded ? 'Person (guarded)' : 'Service route',
+					`${type} consumer`
+				),
+				harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace, `${type} harness`),
+				nameInput(`${id}-name`, `${type}.name`, route?.name, `${type} external name`),
+				typeConsent(type, route),
+			],
 		})
-	)
+	})
 	return html`<section class="sc-card" aria-labelledby="service-types-h">
 		<h2 class="sc-card-h" id="service-types-h">Work types</h2>
 		<p class="sc-help">
@@ -924,11 +927,9 @@ export function servicesFromForm(current: Services, form: URLSearchParams): Serv
 	if (routedServices.includes(section as RoutedService))
 		return { ...current, [section]: routeFromForm(form, '', section === 'oracle', true) } as Services
 	if (section === 'types') {
-		const types = routedServices.flatMap((service) =>
-			routedTypes[service]
-				.filter((type) => form.get(`${type}.consumer`))
-				.map((type) => [type, routeFromForm(form, `${type}.`, service === 'oracle', false)])
-		)
+		const types = typeList(current)
+			.filter((type) => form.get(`${type}.consumer`))
+			.map((type) => [type, routeFromForm(form, `${type}.`, type.startsWith('oracle.'), false)])
 		return { ...current, types: Object.fromEntries(types) } as Services
 	}
 	if (section === 'next')

@@ -5,7 +5,8 @@ import type { Actions } from '../types.ts'
 import type { WorkTypes } from '../work.ts'
 import { actionInput, actionRecovery } from '../actions.ts'
 import { Refusal, refused } from '../contracts.ts'
-import { busyReason, completed, isBusy, one } from '../store.ts'
+import { busyReason, completed, isBusy } from '../store.ts'
+import { externalRoutes, isRouted, routeOf } from '../settings.ts'
 import { workspaceRouteToken } from '../sessions.ts'
 import {
 	claimWork,
@@ -29,64 +30,15 @@ export type WorkApi = {
 	close(): void
 }
 
-// A route is one entry of the services setting. Its key is the service (qa) or the work type (qa.execute).
+// An external route is one entry of the services setting. Its key is the service (qa) or the work type (qa.execute).
 // The key, not the name, names the token, so two entries with one name have two tokens.
-type Route = { key: string; consumer: string; name?: string }
+type Route = { key: string; name: string }
 type Bound = 'next_work' | 'claim_work' | 'report_work' | 'finish_work' | 'fail_work'
 
 const bound = new Set<ActionName>(['next_work', 'claim_work', 'report_work', 'finish_work', 'fail_work'])
 const prefix = '/api/actions/'
-const routeKey = /^(qa|factory|oracle)(\.[a-z][a-z-]*)?$/
-const guarded = ['oracle.approve', 'oracle.accept']
 const maxWaitSeconds = 60
 const pollMilliseconds = 500
-
-// The route lookup. This reads the `services` setting in the shape of the services design (2.4):
-// a type route wins over its service route, and a guarded oracle type takes only a type route.
-// The routes slice owns that setting. Replace workRoute and externalRoutes with its route lookup.
-function servicesSetting(store: Store) {
-	const value = one<{ value: string }>(
-		store,
-		"SELECT value FROM workspace_settings WHERE name = 'services' ORDER BY rowid DESC LIMIT 1"
-	)?.value
-	try {
-		const parsed = value === undefined ? {} : JSON.parse(value)
-		return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {}
-	} catch {
-		return {}
-	}
-}
-
-function asRoute(key: string, value: unknown): Route | undefined {
-	const route = value as Omit<Route, 'key'> | null | undefined
-	return route && typeof route === 'object' && typeof route.consumer === 'string' ? { ...route, key } : undefined
-}
-
-export function workRoute(store: Store, type: string): Route {
-	const setting = servicesSetting(store)
-	const types = (setting.types ?? {}) as Record<string, unknown>
-	const service = workService(type)
-	const typeRoute = asRoute(type, types[type])
-	if (guarded.includes(type)) return typeRoute ?? { key: type, consumer: 'human' }
-	return (
-		typeRoute ??
-		asRoute(service, setting[service]) ?? { key: service, consumer: service === 'qa' ? 'builtin' : 'human' }
-	)
-}
-
-export function externalRoutes(store: Store) {
-	const setting = servicesSetting(store)
-	const entries = [
-		...Object.entries(setting).filter(([key]) => key !== 'types' && key !== 'next'),
-		...Object.entries((setting.types ?? {}) as Record<string, unknown>),
-	]
-	return entries
-		.map(([key, value]) => asRoute(key, value))
-		.filter(
-			(route): route is Route & { name: string } =>
-				route?.consumer === 'external' && typeof route.name === 'string' && routeKey.test(route.key)
-		)
-}
 
 function refuse(res: ServerResponse, status: number, text: string) {
 	res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
@@ -114,7 +66,7 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 		for (const route of externalRoutes(store)) workspaceRouteToken(workspace, route.key)
 	} catch {}
 
-	function routeOf(req: IncomingMessage) {
+	function bearerRoute(req: IncomingMessage) {
 		const bearer = req.headers.authorization
 		if (req.headers.origin !== undefined || typeof bearer !== 'string') return undefined
 		return externalRoutes(store).find((route) =>
@@ -123,7 +75,8 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 	}
 
 	function owns(route: Route, type: string) {
-		const owner = workRoute(store, type)
+		if (!isRouted(type)) return false
+		const owner = routeOf(store, type)
 		return owner.consumer === 'external' && owner.key === route.key
 	}
 
@@ -151,7 +104,7 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 
 	// store.work runs inside the write transaction, after the write lock. The route must own the work at that time,
 	// as the claim must be live: a settings change that waits for no lock cannot slip in between.
-	function write(route: Route & { name: string }, name: Exclude<Bound, 'next_work'>, input: unknown) {
+	function write(route: Route, name: Exclude<Bound, 'next_work'>, input: unknown) {
 		settleWork(store)
 		const actor = `${workService(route.key)}:${route.name}`
 		if (name === 'claim_work') {
@@ -184,7 +137,7 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 		}
 	}
 
-	async function perform(route: Route & { name: string }, name: Bound, body: unknown, url: URL, res: ServerResponse) {
+	async function perform(route: Route, name: Bound, body: unknown, url: URL, res: ServerResponse) {
 		if (name !== 'next_work') return write(route, name, body)
 		const input = actionInput(name, body)
 		const wait = Number(url.searchParams.get('wait') ?? 0)
@@ -202,7 +155,7 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 	async function handle(req: IncomingMessage, res: ServerResponse, url: URL) {
 		let route
 		try {
-			route = routeOf(req)
+			route = bearerRoute(req)
 		} catch (error) {
 			return refuse(res, 500, `Checkmate could not read the route tokens: ${(error as Error).message}`)
 		}

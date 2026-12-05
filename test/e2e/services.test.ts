@@ -3,7 +3,9 @@ import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import type { Browser } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { routeTokenPath } from '../../plugin/src/sessions.ts'
+import { startUi as startSourceUi } from '../../plugin/src/ui/server.ts'
 import { join } from 'node:path'
 import { actor, directory, endProcessesIn, store } from '../support.ts'
 import { binary } from './packed-cli.ts'
@@ -101,9 +103,14 @@ test('Route lookup: a type route wins, guarded oracle types stay with a person, 
 }) => {
 	const opened = store(t)
 	assert.deepEqual(servicesSetting(opened), defaultServices)
-	assert.deepEqual(routeOf(opened, 'qa.explore'), { consumer: 'builtin', harness: 'claude', claimSeconds: 120 })
-	assert.deepEqual(routeOf(opened, 'factory.fix'), { consumer: 'human', claimSeconds: 120 })
-	assert.deepEqual(routeOf(opened, 'oracle.answer'), { consumer: 'human', claimSeconds: 120 })
+	assert.deepEqual(routeOf(opened, 'qa.explore'), {
+		key: 'qa',
+		consumer: 'builtin',
+		harness: 'claude',
+		claimSeconds: 120,
+	})
+	assert.deepEqual(routeOf(opened, 'factory.fix'), { key: 'factory', consumer: 'human', claimSeconds: 120 })
+	assert.deepEqual(routeOf(opened, 'oracle.answer'), { key: 'oracle', consumer: 'human', claimSeconds: 120 })
 	assert.equal(
 		refusalOf(() => routeOf(opened, 'assistant.turn')),
 		'assistant.turn has no route. Core owns the assistant.'
@@ -123,11 +130,31 @@ test('Route lookup: a type route wins, guarded oracle types stay with a person, 
 			},
 		})
 	)
-	assert.deepEqual(routeOf(opened, 'qa.explore'), { consumer: 'builtin', harness: 'pi', claimSeconds: 300 })
-	assert.deepEqual(routeOf(opened, 'qa.execute'), { consumer: 'external', name: 'ci-runner', claimSeconds: 300 })
-	assert.deepEqual(routeOf(opened, 'oracle.answer'), { consumer: 'external', name: 'decider', claimSeconds: 120 })
-	assert.deepEqual(routeOf(opened, 'oracle.approve'), { consumer: 'human', claimSeconds: 120 })
-	assert.deepEqual(routeOf(opened, 'oracle.triage'), { consumer: 'builtin', harness: 'claude', claimSeconds: 120 })
+	assert.deepEqual(routeOf(opened, 'qa.explore'), {
+		key: 'qa',
+		consumer: 'builtin',
+		harness: 'pi',
+		claimSeconds: 300,
+	})
+	assert.deepEqual(routeOf(opened, 'qa.execute'), {
+		key: 'qa.execute',
+		consumer: 'external',
+		name: 'ci-runner',
+		claimSeconds: 300,
+	})
+	assert.deepEqual(routeOf(opened, 'oracle.answer'), {
+		key: 'oracle',
+		consumer: 'external',
+		name: 'decider',
+		claimSeconds: 120,
+	})
+	assert.deepEqual(routeOf(opened, 'oracle.approve'), { key: 'oracle.approve', consumer: 'human', claimSeconds: 120 })
+	assert.deepEqual(routeOf(opened, 'oracle.triage'), {
+		key: 'oracle.triage',
+		consumer: 'builtin',
+		harness: 'claude',
+		claimSeconds: 120,
+	})
 
 	const workId = request(opened, 'factory.sample')
 	const claim = claimWork(opened, actor, { workId, consumer: 'dawid', kind: 'human' })
@@ -159,7 +186,7 @@ test('The services setting refuses a built-in oracle without the confirmed discl
 		refusal(services({ types: { 'assistant.turn': { consumer: 'human' } } })),
 		'assistant.turn has no route. Core owns the assistant.'
 	)
-	assert.match(refusal(services({ types: { 'qa.review': { consumer: 'human' } } })), /qa\.review is not a work type/)
+	assert.match(refusal(services({ types: { 'qa.Review': { consumer: 'human' } } })), /qa\.Review is not a work type/)
 	assert.equal(
 		refusal(services({ factory: { consumer: 'external' } })),
 		'The external route of factory needs a name.'
@@ -301,6 +328,23 @@ test('A built-in claim checks the route inside its write: a revoked built-in ora
 	)
 	assert.deepEqual(steps(opened, workId), ['requested:tester'])
 	assert.equal(claimWork(opened, actor, { workId, consumer: 'dawid', kind: 'human' }).status, 'completed')
+})
+
+test('A save of an external route makes its private token file, and the running UI accepts the token', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	const ui = await startSourceUi({ workspace, defaultActor: actor })
+	t.after(() => ui.close())
+	saveServices(opened, actor, services({ types: { 'qa.execute': { consumer: 'external', name: 'ci-runner' } } }))
+	assert.equal(statSync(routeTokenPath(workspace, 'qa.execute')).mode & 0o777, 0o600)
+	const response = await fetch(`${ui.url}api/actions/next_work`, {
+		method: 'POST',
+		headers: { Authorization: `Bearer ${readFileSync(routeTokenPath(workspace, 'qa.execute'), 'utf8').trim()}` },
+		body: '{}',
+	})
+	assert.equal(response.status, 200)
 })
 
 test('Assistant work has no route: a request starts no runner and the runner refuses it', async ({ t }) => {

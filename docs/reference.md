@@ -245,7 +245,7 @@ An external system can take work through the UI server while `checkmate ui` runs
 | `finish_work` | `token`, `reply`.                                          |
 | `fail_work`   | `token`, `cause`, `reasons`.                               |
 
-Each call needs `Authorization: Bearer <route token>` and no `Origin` header. Each external route of the `services` setting has one token in `.checkmate/routes/<key>.token`. The key is the entry of the route in the setting: a service, for example `qa`, or a work type, for example `qa.execute`. Two routes with the same name have two tokens. `checkmate ui` makes each missing token file when it starts. Restart the UI after you add an external route. Give the token to the external system. Add `.checkmate/routes/` to `.gitignore`.
+Each call needs `Authorization: Bearer <route token>` and no `Origin` header. Each external route of the `services` setting has one token in `.checkmate/routes/<key>.token`. The key is the entry of the route in the setting: a service, for example `qa`, or a work type, for example `qa.execute`. Two routes with the same name have two tokens. A save of the `services` setting, for example in Settings > Services, makes the token file of each new external route. `checkmate ui` also makes each missing token file when it starts. Give the token to the external system. Add `.checkmate/routes/` to `.gitignore`.
 
 A token file must have mode 0600. Checkmate does not use a token from a file that the group or others can read or write. It writes a new token to a new file with mode 0600 and replaces the old file. Give the new token to the external system.
 

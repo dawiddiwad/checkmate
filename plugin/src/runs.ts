@@ -2,7 +2,7 @@ import type { Actions, Gap, Plan, Result } from './types.ts'
 import actionSchema from '../contracts/actions.schema.json' with { type: 'json' }
 import type { Store } from './store.ts'
 import { all, canonical, completed, digest, execute, one, removeTemporaryDirectory, ulid, write } from './store.ts'
-import { decideWait } from './work.ts'
+import { decideWait, openQaWork } from './work.ts'
 import { acceptWait } from './oracle.ts'
 import type { AssertionResult, ResultTest, Test } from './contracts.ts'
 import type { RetestDefect } from './plans.ts'
@@ -209,14 +209,36 @@ export function requirePermanentSelection(store: Store, runId: string) {
 	)
 }
 
-function startedRun(store: Store, runId: string) {
+// The run of a write. While a qa.execute work is open for the run, only a write under that work changes
+// the run.
+function startedRun(store: Store, runId: string, at: string) {
 	const run = runState(store, runId)
 	requireCondition(
 		!run.finished,
 		`Run ${runId} is finished. A finished run does not change.`,
 		`Run checkmate status ${run.plan.planId} to see the next step.`
 	)
+	const workId = executeWork(store, runId, at)
+	requireCondition(
+		workId === undefined || store.work?.(at) === workId,
+		`Run ${runId} is under work ${workId}. Only a write under the claim of that work changes the run.`,
+		`Wait for the work with checkmate work wait ${workId}, or stop it with checkmate work cancel ${workId} --reason "<why>".`
+	)
 	return run
+}
+
+function executeWork(store: Store, runId: string, at: string) {
+	return openQaWork(store, 'qa.execute', runId, at)
+}
+
+// The finish of the work finishes its run, and a run does not get a new attempt under an open work.
+function requireNoExecuteWork(store: Store, runId: string, at: string) {
+	const workId = executeWork(store, runId, at)
+	requireCondition(
+		workId === undefined,
+		`Run ${runId} is under work ${workId}. The finish of that work finishes the run.`,
+		`Finish the work under its claim with checkmate work finish, or stop it with checkmate work cancel ${workId} --reason "<why>".`
+	)
 }
 
 function selectedTest(run: RunState, testId: string): Test {
@@ -727,7 +749,7 @@ function structuredResult(
 export function checkAssertion(store: Store, actor: string | undefined, input: CheckInput) {
 	let files: EvidenceFile[] = []
 	const reply = write(store, { actor, command: 'run check', subject: input.runId, input }, (operationId, at) => {
-		const run = startedRun(store, input.runId)
+		const run = startedRun(store, input.runId, at)
 		if (run.request.permanent) requirePermanentSelection(store, input.runId)
 		const test = selectedTest(run, input.testId)
 		const assertion = test.assertions.find((assertion) => assertion.id === input.assertionId)
@@ -845,7 +867,7 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 export function closeTest(store: Store, actor: string | undefined, input: CloseInput) {
 	let files: EvidenceFile[] = []
 	const reply = write(store, { actor, command: 'run close', subject: input.runId, input }, (operationId, at) => {
-		const run = startedRun(store, input.runId)
+		const run = startedRun(store, input.runId, at)
 		if (run.request.permanent && input.outcome === undefined) requirePermanentSelection(store, input.runId)
 		const test = selectedTest(run, input.testId)
 		requireOpen(store, input.runId, test.id)
@@ -903,8 +925,8 @@ export function closeTest(store: Store, actor: string | undefined, input: CloseI
 }
 
 export function recordFinding(store: Store, actor: string | undefined, input: { runId: string; finding: unknown }) {
-	return write(store, { actor, command: 'run finding', subject: input.runId, input }, (operationId) => {
-		const run = startedRun(store, input.runId)
+	return write(store, { actor, command: 'run finding', subject: input.runId, input }, (operationId, at) => {
+		const run = startedRun(store, input.runId, at)
 		const finding = validate('finding', input.finding)
 		requireCondition(
 			!run.request.permanent || finding.type === 'defect',
@@ -973,8 +995,8 @@ export function recordFinding(store: Store, actor: string | undefined, input: { 
 }
 
 export function recordGap(store: Store, actor: string | undefined, input: { runId: string; gap: unknown }) {
-	return write(store, { actor, command: 'run gap', subject: input.runId, input }, (operationId) => {
-		const run = startedRun(store, input.runId)
+	return write(store, { actor, command: 'run gap', subject: input.runId, input }, (operationId, at) => {
+		const run = startedRun(store, input.runId, at)
 		requireCondition(
 			!run.request.permanent,
 			'A permanent run does not discover gaps. Close the affected test as blocked with its reason.'
@@ -1028,197 +1050,201 @@ export function finishRun(store: Store, actor: string | undefined, input: Finish
 
 function finish(store: Store, actor: string | undefined, input: FinishInput) {
 	return write(store, { actor, command: 'run finish', subject: input.runId, input }, (operationId, at) => {
-		const run = startedRun(store, input.runId)
-		const completion = requireChoice(input.completion, completions, 'completion (--completion)')
-		const reason =
-			completion === 'interrupted'
-				? requireText(input.reason, 'reason (--reason) for completion interrupted')
-				: optionalText(input.reason, 'reason (--reason)')
-		let cause: string | null = null
-		if (completion === 'interrupted') {
-			cause = requireChoice(
-				requireText(input.cause, 'cause (--cause) for completion interrupted'),
-				interruptCauses,
-				'cause (--cause)'
-			)
-			if (cause === 'deadline') refuseEarlyDeadline(store, run.row, at)
-		} else requireWellFormed(input.cause === undefined, '--cause applies only with --completion interrupted')
-		const cleanup = {
-			status: requireChoice(input.cleanup, cleanupStatuses, 'cleanup (--cleanup)'),
-			reason: requireText(input.cleanupReason, 'cleanup reason (--cleanup-reason)'),
-		}
-		const selected = run.request.selectedTestIds
-		const attempt = currentAttempt(store, input.runId)
-		const unclosed = selected.filter((id) => !runOutcomes(store, input.runId).has(id))
+		requireNoExecuteWork(store, input.runId, at)
+		return recordFinish(store, operationId, at, input)
+	})
+}
+
+// Finishes a run inside the transaction of the caller. The finish of a qa.execute work calls it.
+export function recordFinish(store: Store, operationId: string, at: string, input: FinishInput) {
+	const run = startedRun(store, input.runId, at)
+	const completion = requireChoice(input.completion, completions, 'completion (--completion)')
+	const reason =
+		completion === 'interrupted'
+			? requireText(input.reason, 'reason (--reason) for completion interrupted')
+			: optionalText(input.reason, 'reason (--reason)')
+	let cause: string | null = null
+	if (completion === 'interrupted') {
+		cause = requireChoice(
+			requireText(input.cause, 'cause (--cause) for completion interrupted'),
+			interruptCauses,
+			'cause (--cause)'
+		)
+		if (cause === 'deadline') refuseEarlyDeadline(store, run.row, at)
+	} else requireWellFormed(input.cause === undefined, '--cause applies only with --completion interrupted')
+	const cleanup = {
+		status: requireChoice(input.cleanup, cleanupStatuses, 'cleanup (--cleanup)'),
+		reason: requireText(input.cleanupReason, 'cleanup reason (--cleanup-reason)'),
+	}
+	const selected = run.request.selectedTestIds
+	const attempt = currentAttempt(store, input.runId)
+	const unclosed = selected.filter((id) => !runOutcomes(store, input.runId).has(id))
+	requireCondition(
+		completion !== 'operational_error' || !unclosed.length,
+		`Selected tests are not closed: ${unclosed.join(', ')}. Finish with operational_error only after every test is closed.`,
+		'Run each open test. Close it with its result, or with --outcome error --reason "<cause>" --evidence - and the output of the failed tool. For a deadline or a stopped host, finish as interrupted with --cause.'
+	)
+	if (completion === 'completed')
 		requireCondition(
-			completion !== 'operational_error' || !unclosed.length,
-			`Selected tests are not closed: ${unclosed.join(', ')}. Finish with operational_error only after every test is closed.`,
-			'Run each open test. Close it with its result, or with --outcome error --reason "<cause>" --evidence - and the output of the failed tool. For a deadline or a stopped host, finish as interrupted with --cause.'
+			!unclosed.length,
+			`Selected tests are not closed: ${unclosed.join(', ')}. Close them, or finish as interrupted.`,
+			`Close each test with checkmate run close ${input.runId} <testId>. Or finish with --completion interrupted --cause <deadline|host_stopped|tool_unavailable> --reason "<why>".`
 		)
-		if (completion === 'completed')
-			requireCondition(
-				!unclosed.length,
-				`Selected tests are not closed: ${unclosed.join(', ')}. Close them, or finish as interrupted.`,
-				`Close each test with checkmate run close ${input.runId} <testId>. Or finish with --completion interrupted --cause <deadline|host_stopped|tool_unavailable> --reason "<why>".`
-			)
-		for (const testId of unclosed)
-			execute(
-				store,
-				'INSERT INTO outcomes (run_id, test_id, attempt, outcome, reason, recorded_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-				input.runId,
-				testId,
-				attempt,
-				'error',
-				stoppedReason,
-				at,
-				operationId
-			)
-		const outcomes = runOutcomes(store, input.runId)
-		if (
-			run.request.permanent &&
-			completion === 'completed' &&
-			[...outcomes.values()].some((item) => item.outcome === 'passed')
-		)
-			requirePermanentSelection(store, input.runId)
-		const results = runAssertions(store, input.runId)
-		const findings = runFindings(store, input.runId)
-		const newGaps = runGaps(store, input.runId)
-		// A partial observation in a test closed as error does not establish a test verdict.
-		for (const row of results.values())
-			if (row.result === 'failed' && outcomes.get(row.test_id)?.outcome !== 'error')
-				requireCondition(
-					findings.some(
-						(finding) =>
-							finding.type === 'defect' &&
-							finding.assertionIds.includes(`${row.test_id}.${row.assertion_id}`)
-					),
-					`Failed assertion ${row.test_id}.${row.assertion_id} needs a defect finding. Record it with run finding.`,
-					defectHint(store, run, row, findings)
-				)
-		if (completion === 'completed') {
-			const failures = selected.filter((id) => outcomes.get(id)!.outcome === 'error')
-			requireCondition(
-				!failures.length,
-				`Operational failure cannot be completed: ${failures.join(', ')} closed as error`,
-				'Finish with --completion operational_error.'
-			)
-			requireCondition(
-				cleanup.status !== 'failed',
-				'Cleanup failed, so the run cannot be completed',
-				'Finish with --completion operational_error.'
-			)
-			for (const verdict of retestVerdicts(run, outcomes, runAssertions(store, input.runId)))
-				for (const testId of verdict.testIds.filter((id) => selected.includes(id)))
-					requireCondition(
-						outcomes.get(testId)!.outcome !== 'not_run',
-						`Retest ${input.runId} did not run ${testId} of defect ${verdict.findingId} of ${verdict.runId}. Run ${testId}, or finish as interrupted with a cause and a reason.`
-					)
-			for (const test of run.plan.tests.filter((test) => selected.includes(test.id))) {
-				const outcome = outcomes.get(test.id)!.outcome
-				if (outcome !== 'not_run' && outcome !== 'blocked') continue
-				const cause =
-					test.dependsOn.some((id) =>
-						id.includes(':')
-							? dependencyBlock(store, id, run.row.application_build) !== null
-							: outcomes.get(id)?.outcome !== 'passed'
-					) ||
-					newGaps.some((gap) => gap.severity === 'blocking') ||
-					(Boolean(run.request.permanent) && outcome === 'blocked' && Boolean(outcomes.get(test.id)?.reason))
-				requireCondition(
-					cause,
-					`Selected test ${test.id} is ${outcome} without a cause. A completed run needs a prerequisite that did not pass, or a new blocking gap.`,
-					`Record the blocking gap with checkmate run gap ${input.runId}. Send the gap JSON on standard input in a quoted heredoc. Or finish with --completion interrupted --cause <deadline|host_stopped|tool_unavailable> --reason "<why>".`
-				)
-			}
-		}
-		const evidence = runEvidence(store, input.runId)
-		const tests: ResultTest[] = run.plan.tests.map((test) => {
-			const closed = outcomes.get(test.id)
-			if (!closed)
-				return { testId: test.id, outcome: 'not_run', reason: 'Test was not selected.', assertions: [] }
-			return {
-				testId: test.id,
-				outcome: closed.outcome,
-				reason: closed.reason,
-				...(closed.cause ? { cause: closed.cause as 'deadline' } : {}),
-				assertions: test.assertions.flatMap((assertion) => {
-					const row = results.get(`${test.id}.${assertion.id}`)
-					if (!row) return []
-					return {
-						assertionId: assertion.id,
-						check: assertion.check,
-						checkKind: assertion.checkKind,
-						result: row.result,
-						observed: row.observed,
-						reason: row.reason,
-						evidenceIds: evidence
-							.filter((item) => item.test_id === test.id && item.assertion_id === assertion.id)
-							.map((item) => item.id),
-					}
-				}),
-			}
-		})
-		const coverage = resultCoverage(run.plan, tests, newGaps)
-		const result: Result = validate('result', {
-			contractVersion: 'toolkit-2',
-			runId: input.runId,
-			plan: { planId: run.plan.planId, revision: run.plan.revision, sha256: run.row.plan_sha256 },
-			target: run.plan.target,
-			instanceId: run.row.instance_id,
-			applicationBuild: run.row.application_build,
-			selectedTestIds: selected,
-			retestOf: run.request.retestOf,
-			startedAt: run.row.started_at,
-			finishedAt: at,
-			attempts: attempt,
-			completion,
-			completionCause: cause,
-			completionReason: reason,
-			tests,
-			findings,
-			newGaps,
-			evidence: evidence.map((row) => ({
-				id: row.id,
-				testId: row.test_id,
-				assertionId: row.assertion_id,
-				kind: row.kind,
-				name: row.name,
-				mediaType: row.media_type,
-				sha256: row.sha256,
-				size: row.size,
-			})),
-			cleanup,
-			coverage,
-		})
-		const body = canonical(result)
-		const sha256 = digest(body)
+	for (const testId of unclosed)
 		execute(
 			store,
-			'INSERT INTO results (run_id, completion, coverage, finished_at, sha256, body, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+			'INSERT INTO outcomes (run_id, test_id, attempt, outcome, reason, recorded_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
 			input.runId,
-			completion,
-			coverage.status,
+			testId,
+			attempt,
+			'error',
+			stoppedReason,
 			at,
-			sha256,
-			body,
 			operationId
 		)
+	const outcomes = runOutcomes(store, input.runId)
+	if (
+		run.request.permanent &&
+		completion === 'completed' &&
+		[...outcomes.values()].some((item) => item.outcome === 'passed')
+	)
+		requirePermanentSelection(store, input.runId)
+	const results = runAssertions(store, input.runId)
+	const findings = runFindings(store, input.runId)
+	const newGaps = runGaps(store, input.runId)
+	// A partial observation in a test closed as error does not establish a test verdict.
+	for (const row of results.values())
+		if (row.result === 'failed' && outcomes.get(row.test_id)?.outcome !== 'error')
+			requireCondition(
+				findings.some(
+					(finding) =>
+						finding.type === 'defect' && finding.assertionIds.includes(`${row.test_id}.${row.assertion_id}`)
+				),
+				`Failed assertion ${row.test_id}.${row.assertion_id} needs a defect finding. Record it with run finding.`,
+				defectHint(store, run, row, findings)
+			)
+	if (completion === 'completed') {
+		const failures = selected.filter((id) => outcomes.get(id)!.outcome === 'error')
+		requireCondition(
+			!failures.length,
+			`Operational failure cannot be completed: ${failures.join(', ')} closed as error`,
+			'Finish with --completion operational_error.'
+		)
+		requireCondition(
+			cleanup.status !== 'failed',
+			'Cleanup failed, so the run cannot be completed',
+			'Finish with --completion operational_error.'
+		)
+		for (const verdict of retestVerdicts(run, outcomes, runAssertions(store, input.runId)))
+			for (const testId of verdict.testIds.filter((id) => selected.includes(id)))
+				requireCondition(
+					outcomes.get(testId)!.outcome !== 'not_run',
+					`Retest ${input.runId} did not run ${testId} of defect ${verdict.findingId} of ${verdict.runId}. Run ${testId}, or finish as interrupted with a cause and a reason.`
+				)
+		for (const test of run.plan.tests.filter((test) => selected.includes(test.id))) {
+			const outcome = outcomes.get(test.id)!.outcome
+			if (outcome !== 'not_run' && outcome !== 'blocked') continue
+			const cause =
+				test.dependsOn.some((id) =>
+					id.includes(':')
+						? dependencyBlock(store, id, run.row.application_build) !== null
+						: outcomes.get(id)?.outcome !== 'passed'
+				) ||
+				newGaps.some((gap) => gap.severity === 'blocking') ||
+				(Boolean(run.request.permanent) && outcome === 'blocked' && Boolean(outcomes.get(test.id)?.reason))
+			requireCondition(
+				cause,
+				`Selected test ${test.id} is ${outcome} without a cause. A completed run needs a prerequisite that did not pass, or a new blocking gap.`,
+				`Record the blocking gap with checkmate run gap ${input.runId}. Send the gap JSON on standard input in a quoted heredoc. Or finish with --completion interrupted --cause <deadline|host_stopped|tool_unavailable> --reason "<why>".`
+			)
+		}
+	}
+	const evidence = runEvidence(store, input.runId)
+	const tests: ResultTest[] = run.plan.tests.map((test) => {
+		const closed = outcomes.get(test.id)
+		if (!closed) return { testId: test.id, outcome: 'not_run', reason: 'Test was not selected.', assertions: [] }
 		return {
-			reply: {
-				status: completion,
-				subject: input.runId,
-				reasons: [],
-				data: {
-					runId: input.runId,
-					completion,
-					coverage: coverage.status,
-					sha256,
-					counts: outcomeCounts(tests.filter((test) => selected.includes(test.testId))),
-				},
-			},
-			subjects: [`run:${input.runId}`, `plan:${run.plan.planId}`, 'inbox'],
+			testId: test.id,
+			outcome: closed.outcome,
+			reason: closed.reason,
+			...(closed.cause ? { cause: closed.cause as 'deadline' } : {}),
+			assertions: test.assertions.flatMap((assertion) => {
+				const row = results.get(`${test.id}.${assertion.id}`)
+				if (!row) return []
+				return {
+					assertionId: assertion.id,
+					check: assertion.check,
+					checkKind: assertion.checkKind,
+					result: row.result,
+					observed: row.observed,
+					reason: row.reason,
+					evidenceIds: evidence
+						.filter((item) => item.test_id === test.id && item.assertion_id === assertion.id)
+						.map((item) => item.id),
+				}
+			}),
 		}
 	})
+	const coverage = resultCoverage(run.plan, tests, newGaps)
+	const result: Result = validate('result', {
+		contractVersion: 'toolkit-2',
+		runId: input.runId,
+		plan: { planId: run.plan.planId, revision: run.plan.revision, sha256: run.row.plan_sha256 },
+		target: run.plan.target,
+		instanceId: run.row.instance_id,
+		applicationBuild: run.row.application_build,
+		selectedTestIds: selected,
+		retestOf: run.request.retestOf,
+		startedAt: run.row.started_at,
+		finishedAt: at,
+		attempts: attempt,
+		completion,
+		completionCause: cause,
+		completionReason: reason,
+		tests,
+		findings,
+		newGaps,
+		evidence: evidence.map((row) => ({
+			id: row.id,
+			testId: row.test_id,
+			assertionId: row.assertion_id,
+			kind: row.kind,
+			name: row.name,
+			mediaType: row.media_type,
+			sha256: row.sha256,
+			size: row.size,
+		})),
+		cleanup,
+		coverage,
+	})
+	const body = canonical(result)
+	const sha256 = digest(body)
+	execute(
+		store,
+		'INSERT INTO results (run_id, completion, coverage, finished_at, sha256, body, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+		input.runId,
+		completion,
+		coverage.status,
+		at,
+		sha256,
+		body,
+		operationId
+	)
+	return {
+		reply: {
+			status: completion,
+			subject: input.runId,
+			reasons: [],
+			data: {
+				runId: input.runId,
+				completion,
+				coverage: coverage.status,
+				sha256,
+				counts: outcomeCounts(tests.filter((test) => selected.includes(test.testId))),
+			},
+		},
+		subjects: [`run:${input.runId}`, `plan:${run.plan.planId}`, 'inbox'],
+	}
 }
 
 function defectHint(store: Store, run: RunState, row: AssertionRow, findings: Result['findings']) {
@@ -1280,7 +1306,8 @@ export function outcomeCounts(tests: ResultTest[]) {
 
 export function resumeRun(store: Store, actor: string | undefined, input: ResumeInput) {
 	return write(store, { actor, command: 'run resume', subject: input.runId, input }, (operationId, at, actor) => {
-		const run = startedRun(store, input.runId)
+		requireNoExecuteWork(store, input.runId, at)
+		const run = startedRun(store, input.runId, at)
 		const stalled = input.error ?? []
 		requireWellFormed(stalled.length > 0 || input.reason === undefined, '--reason applies only with --error')
 		const reason = stalled.length ? requireText(input.reason, 'reason (--reason) for --error') : null

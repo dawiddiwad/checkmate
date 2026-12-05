@@ -2,9 +2,11 @@ import type { Store } from '../../store.ts'
 import type { Route } from '../../settings.ts'
 import type { WorkDetail, WorkEvent, WorkTypes } from '../../work.ts'
 import type { Context, Page } from '../layout.ts'
-import type { WorkForm } from '../work-forms.ts'
+import type { WorkField, WorkForm } from '../work-forms.ts'
+import type { WorkQaExecute } from '../../types.ts'
 import { isRouted } from '../../settings.ts'
 import { needsYou } from '../../views.ts'
+import { assertionResults, closeCauses, closeOutcomes, runAssertions, runOutcomes, runState } from '../../runs.ts'
 import {
 	checkWork,
 	earlierRunnerText,
@@ -23,7 +25,7 @@ import { fold } from '../components/fold.ts'
 import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
-import { ago, clock, duration, html, time } from '../html.ts'
+import { ago, clock, duration, html, time, words } from '../html.ts'
 import { heldToken } from '../work-claims.ts'
 import { replyField, workFormOf } from '../work-forms.ts'
 
@@ -256,7 +258,7 @@ function checkPanel(store: Store, detail: WorkDetail, types: WorkTypes) {
 	</section>`
 }
 
-function reportForm(context: Context, detail: WorkDetail, state: WorkPageState, now: number) {
+function reportForm(context: Context, detail: WorkDetail, state: WorkPageState, now: number, n: number) {
 	return html`<section class="sc-card" aria-labelledby="work-report-h">
 		<h2 id="work-report-h">Report progress</h2>
 		${
@@ -271,26 +273,39 @@ function reportForm(context: Context, detail: WorkDetail, state: WorkPageState, 
 			${claimFields(context, detail)}
 			<input type="hidden" name="seq" value="${detail.nextSeq}" />
 			${field({ id: 'work-report-text', label: 'What you are doing', control: textInput({ id: 'work-report-text', name: 'text', value: state.values.text ?? '', attrs: { maxlength: 500, autocomplete: 'off' } }), help: 'A report renews the claim.' })}
-			<div class="sc-row-btns" data-choose>${choice(1, 'Report', {})}</div>
+			<div class="sc-row-btns" data-choose>${choice(n, 'Report', {})}</div>
 		</form>
 	</section>`
 }
 
+function choiceField(each: WorkField, state: WorkPageState) {
+	return selectField({
+		id: `work-finish-${each.name}`,
+		name: each.name,
+		label: each.label,
+		options: [['', 'Not given'], ...each.choices!.map((value): [string, string] => [value, words(value)])],
+		chosen: state.values[each.name] ?? '',
+		help: each.help,
+	})
+}
+
 function formFields(form: WorkForm | null, state: WorkPageState) {
-	const fields = form ? form.fields : [replyField]
+	const fields: WorkField[] = form ? form.fields : [replyField]
 	return fields.map((each) =>
-		field({
-			id: `work-finish-${each.name}`,
-			label: each.label,
-			control: textArea({
-				id: `work-finish-${each.name}`,
-				name: each.name,
-				rows: form ? 3 : 6,
-				value: state.values[each.name] ?? '',
-				attrs: { autocomplete: 'off' },
-			}),
-			help: each.help,
-		})
+		each.choices
+			? choiceField(each, state)
+			: field({
+					id: `work-finish-${each.name}`,
+					label: each.label,
+					control: textArea({
+						id: `work-finish-${each.name}`,
+						name: each.name,
+						rows: form ? 3 : 6,
+						value: state.values[each.name] ?? '',
+						attrs: { autocomplete: 'off' },
+					}),
+					help: each.help,
+				})
 	)
 }
 
@@ -302,12 +317,12 @@ function finishAsk(workId: string) {
 	}
 }
 
-function finishForm(context: Context, detail: WorkDetail, state: WorkPageState) {
+function finishForm(context: Context, detail: WorkDetail, state: WorkPageState, n: number) {
 	const { workId, type } = detail.work
 	const form = workFormOf(type)
 	const intro = form
 		? html`<ol class="sc-steps">
-				${form.steps.map((step) => html`<li>${step}</li>`)}
+				${form.steps(detail.work).map((step) => html`<li>${step}</li>`)}
 			</ol>`
 		: html`<p>
 				Checkmate has no form for ${type} yet. Do the work with the CLI under the claim. Then give the reply
@@ -331,7 +346,7 @@ function finishForm(context: Context, detail: WorkDetail, state: WorkPageState) 
 		}
 		<form method="post" action="/work/${workId}/finish" class="sc-form">
 			${claimFields(context, detail)} ${formFields(form, state)}
-			<div class="sc-row-btns" data-choose>${choice(2, 'Finish work', finishAsk(workId), 'primary')}</div>
+			<div class="sc-row-btns" data-choose>${choice(n, 'Finish work', finishAsk(workId), 'primary')}</div>
 		</form>
 	</section>`
 }
@@ -355,7 +370,7 @@ function failSummary(workId: string) {
 	return `Checkmate records that ${workId} failed, with this cause and these reasons. The work ends.`
 }
 
-function failConfirm(context: Context, detail: WorkDetail, state: WorkPageState) {
+function failConfirm(context: Context, detail: WorkDetail, state: WorkPageState, n: number) {
 	const { workId } = detail.work
 	const cause = state.values.cause as (typeof failCauses)[number]
 	return html`<form method="post" action="/work/${workId}/fail" class="sc-form">
@@ -369,13 +384,13 @@ function failConfirm(context: Context, detail: WorkDetail, state: WorkPageState)
 			<blockquote>${state.values.reasons ?? ''}</blockquote>
 		</div>
 		<div class="sc-row-btns" data-choose>
-			${choice(3, 'Fail work', { name: 'confirmed', value: '1' }, 'primary')}
+			${choice(n, 'Fail work', { name: 'confirmed', value: '1' }, 'primary')}
 			${button({ label: 'Back', attrs: { name: 'back', value: '1', formnovalidate: true } })}
 		</div>
 	</form>`
 }
 
-function failChoose(context: Context, detail: WorkDetail, state: WorkPageState) {
+function failChoose(context: Context, detail: WorkDetail, state: WorkPageState, n: number) {
 	const { workId } = detail.work
 	return html`<form method="post" action="/work/${workId}/fail" class="sc-form" data-verdict-form>
 		${claimFields(context, detail)} ${causeSelect(state)}
@@ -385,7 +400,7 @@ function failChoose(context: Context, detail: WorkDetail, state: WorkPageState) 
 			<p data-confirm-summary></p>
 		</div>
 		<div class="sc-row-btns" data-choose>
-			${choice(3, 'Fail work…', {
+			${choice(n, 'Fail work…', {
 				name: 'verdict',
 				value: 'fail',
 				'data-needs-rationale': true,
@@ -394,27 +409,27 @@ function failChoose(context: Context, detail: WorkDetail, state: WorkPageState) 
 			})}
 		</div>
 		<div class="sc-row-btns" data-choose data-confirm-buttons hidden>
-			${choice(3, 'Fail work', { name: 'confirmed', value: '1', 'data-confirm-submit': true }, 'primary')}
+			${choice(n, 'Fail work', { name: 'confirmed', value: '1', 'data-confirm-submit': true }, 'primary')}
 			${button({ label: 'Back', attrs: { type: 'button', 'data-confirm-back': true } })}
 		</div>
 	</form>`
 }
 
-function failForm(context: Context, detail: WorkDetail, state: WorkPageState) {
+function failForm(context: Context, detail: WorkDetail, state: WorkPageState, n: number) {
 	return html`<section class="sc-card" aria-labelledby="work-fail-h">
 		<h2 id="work-fail-h">Fail</h2>
-		${state.confirmFail ? failConfirm(context, detail, state) : failChoose(context, detail, state)}
+		${state.confirmFail ? failConfirm(context, detail, state, n) : failChoose(context, detail, state, n)}
 	</section>`
 }
 
-function releaseForm(context: Context, detail: WorkDetail, state: WorkPageState) {
+function releaseForm(context: Context, detail: WorkDetail, state: WorkPageState, n: number) {
 	const { workId } = detail.work
 	return html`<section class="sc-card" aria-labelledby="work-release-h">
 		<h2 id="work-release-h">Give this work back</h2>
 		<form method="post" action="/work/${workId}/release" class="sc-form">
 			${claimFields(context, detail)}
 			${field({ id: 'work-release-reason', label: 'Reason (optional)', control: textInput({ id: 'work-release-reason', name: 'reason', value: state.values.reason ?? '', attrs: { maxlength: 500, autocomplete: 'off' } }), help: 'The work waits for a consumer again.' })}
-			<div class="sc-row-btns" data-choose>${choice(4, 'Give back', {}, 'quiet')} ${stopChoice(5)}</div>
+			<div class="sc-row-btns" data-choose>${choice(n, 'Give back', {}, 'quiet')} ${stopChoice(n + 1)}</div>
 		</form>
 	</section>`
 }
@@ -426,12 +441,215 @@ function earlierRunnerNotice(detail: WorkDetail) {
 	})
 }
 
+type Option = [value: string, text: string]
+
+function selectField(spec: {
+	id: string
+	name: string
+	label: string
+	options: Option[]
+	chosen: string
+	help?: string
+}) {
+	return field({
+		id: spec.id,
+		label: spec.label,
+		control: html`<select id="${spec.id}" name="${spec.name}">
+			${spec.options.map(
+				([value, text]) =>
+					html`<option value="${value}" ${value === spec.chosen ? html`selected` : ''}>${text}</option>`
+			)}
+		</select>`,
+		help: spec.help,
+	})
+}
+
+export const testFieldNames = [
+	'checkAssertion',
+	'checkObserved',
+	'checkAbsent',
+	'checkResult',
+	'checkRequest',
+	'checkReason',
+	'checkEvidence',
+	'closeTest',
+	'closeOutcome',
+	'closeReason',
+	'closeCause',
+	'closeEvidence',
+]
+
+function runTests(store: Store, detail: WorkDetail) {
+	const { runId } = detail.work.input as WorkQaExecute
+	const run = runState(store, runId)
+	const outcomes = runOutcomes(store, runId)
+	const results = runAssertions(store, runId)
+	const tests = run.plan.tests
+		.filter((test) => run.request.selectedTestIds.includes(test.id))
+		.map((test) => ({
+			...test,
+			outcome: outcomes.get(test.id),
+			results: test.assertions.map((assertion) => results.get(`${test.id}.${assertion.id}`)),
+		}))
+	return { runId, finished: run.finished, tests }
+}
+
+type RunTests = ReturnType<typeof runTests>
+type RunTest = RunTests['tests'][number]
+
+function resultCellOf(row: RunTest['results'][number]) {
+	if (!row) return statusMark({ state: 'waiting', label: 'No result' })
+	return html`${statusMark({ state: row.result })}
+	${row.observed === null ? '' : html`<p class="sc-help">Observed: <code>${row.observed}</code></p>`}
+	${row.reason ? html`<p class="sc-help">${row.reason}</p>` : ''}`
+}
+
+function testMark(test: RunTest) {
+	if (test.outcome) return statusMark({ state: test.outcome.outcome })
+	return test.results.some(Boolean) ? statusMark({ state: 'running' }) : statusMark({ state: 'waiting' })
+}
+
+function testFold(workId: string, test: RunTest) {
+	const rows = test.assertions.map((assertion, index) =>
+		tableRow({
+			cells: [
+				{ content: `${test.id}.${assertion.id}`, attrs: { class: 'is-mono' } },
+				{
+					content: assertion.expected ?? 'None',
+					attrs: { class: assertion.expected ? 'is-mono' : 'is-muted' },
+				},
+				html`${assertion.check}
+				${assertion.observe ? html`<p class="sc-help">Observe: ${assertion.observe}</p>` : ''}`,
+				resultCellOf(test.results[index]),
+			],
+		})
+	)
+	return fold({
+		key: `work-test:${workId}:${test.id}`,
+		title: html`${testMark(test)} ${test.id} · ${test.title}`,
+		open: !test.outcome,
+		body: html`<p>${test.action}</p>
+			${test.outcome?.reason ? html`<p>Reason: ${test.outcome.reason}</p>` : ''}
+			${
+				rows.length
+					? dataTable({
+							columns: ['Assertion', 'Expected', 'Check', 'Result'],
+							rows,
+							scroll: true,
+							attrs: { class: 'is-record', 'aria-label': `Assertions of ${test.id}` },
+						})
+					: html`<p>This test has no assertions.</p>`
+			}`,
+	})
+}
+
+function testsPanel(detail: WorkDetail, run: RunTests) {
+	const closed = run.tests.filter((test) => test.outcome).length
+	return html`<section class="sc-card" aria-labelledby="work-tests-h">
+		<h2 id="work-tests-h">Tests of ${run.runId}</h2>
+		<p>${closed} of ${run.tests.length} tests closed. <a href="/runs/${run.runId}">Open ${run.runId}</a></p>
+		${run.tests.map((test) => testFold(detail.work.workId, test))}
+	</section>`
+}
+
+function openTests(run: RunTests) {
+	return run.tests.filter((test) => !test.outcome)
+}
+
+function checkForm(context: Context, detail: WorkDetail, state: WorkPageState, run: RunTests, n: number) {
+	const tests = openTests(run)
+	const options = tests.flatMap((test) =>
+		test.assertions.map((assertion): Option => {
+			const reference = `${test.id}.${assertion.id}`
+			return [reference, `${reference} · ${assertion.observe ?? assertion.check}`]
+		})
+	)
+	const values = state.values
+	const requests = tests.some((test) => test.assertions.some((assertion) => assertion.request))
+	return html`<section class="sc-card" aria-labelledby="work-check-h">
+		<h2 id="work-check-h">Record a check</h2>
+		<form method="post" action="/work/${detail.work.workId}/check" class="sc-form">
+			${claimFields(context, detail)}
+			${selectField({ id: 'work-check-assertion', name: 'checkAssertion', label: 'Assertion', options, chosen: values.checkAssertion ?? '' })}
+			${field({ id: 'work-check-observed', label: 'Observed value', control: textInput({ id: 'work-check-observed', name: 'checkObserved', value: values.checkObserved ?? '', attrs: { autocomplete: 'off' } }), help: 'Give only the value that you saw. Checkmate compares it with the expected value.' })}
+			<label class="check"
+				><input type="checkbox" name="checkAbsent" value="1" ${values.checkAbsent ? html`checked` : ''} />The
+				value is absent</label
+			>
+			${selectField({
+				id: 'work-check-result',
+				name: 'checkResult',
+				label: 'Result',
+				options: [
+					['', 'From the expected value'],
+					...assertionResults.map((value): Option => [value, words(value)]),
+				],
+				chosen: values.checkResult ?? '',
+				help: 'Choose a result for an assertion with no expected value. Choose not checked when you did not see the value.',
+			})}
+			${requests ? field({ id: 'work-check-request', label: 'Request', control: textInput({ id: 'work-check-request', name: 'checkRequest', value: values.checkRequest ?? '', attrs: { autocomplete: 'off' } }), help: 'Give the request that you sent, for example GET /quote. Only for an assertion that names a request.' }) : ''}
+			${field({ id: 'work-check-reason', label: 'Reason', control: textInput({ id: 'work-check-reason', name: 'checkReason', value: values.checkReason ?? '', attrs: { autocomplete: 'off' } }), help: 'Necessary for inconclusive, for not checked, and for a correction of an earlier result.' })}
+			${field({ id: 'work-check-evidence', label: 'Evidence', control: textArea({ id: 'work-check-evidence', name: 'checkEvidence', rows: 3, value: values.checkEvidence ?? '', attrs: { autocomplete: 'off' } }), help: 'Paste what you saw: the page text, the response, or the tool output. A result other than not checked needs it.' })}
+			<div class="sc-row-btns" data-choose>${choice(n, 'Record check', {})}</div>
+		</form>
+	</section>`
+}
+
+function closeAsk(workId: string) {
+	return {
+		'data-ask-title': `Close the test of ${workId}?`,
+		'data-ask-text': 'Checkmate records the outcome of the test. A test outcome is final.',
+		'data-ask-yes': 'Close test',
+	}
+}
+
+function closeForm(context: Context, detail: WorkDetail, state: WorkPageState, run: RunTests, n: number) {
+	const values = state.values
+	return html`<section class="sc-card" aria-labelledby="work-close-h">
+		<h2 id="work-close-h">Close a test</h2>
+		<form method="post" action="/work/${detail.work.workId}/close" class="sc-form">
+			${claimFields(context, detail)}
+			${selectField({
+				id: 'work-close-test',
+				name: 'closeTest',
+				label: 'Test',
+				options: openTests(run).map((test): Option => [test.id, `${test.id} · ${test.title}`]),
+				chosen: values.closeTest ?? '',
+			})}
+			${selectField({
+				id: 'work-close-outcome',
+				name: 'closeOutcome',
+				label: 'Outcome',
+				options: [['', 'From the checks'], ...closeOutcomes.map((value): Option => [value, words(value)])],
+				chosen: values.closeOutcome ?? '',
+				help: 'The checks give passed, failed, or inconclusive. Choose another outcome only when the test could not run.',
+			})}
+			${field({ id: 'work-close-reason', label: 'Reason', control: textInput({ id: 'work-close-reason', name: 'closeReason', value: values.closeReason ?? '', attrs: { autocomplete: 'off' } }), help: 'Necessary for error, blocked, and not run.' })}
+			${selectField({
+				id: 'work-close-cause',
+				name: 'closeCause',
+				label: 'Cause',
+				options: [['', 'None'], ...closeCauses.map((value): Option => [value, words(value)])],
+				chosen: values.closeCause ?? '',
+				help: 'Only for not run: the deadline is used up.',
+			})}
+			${field({ id: 'work-close-evidence', label: 'Tool output', control: textArea({ id: 'work-close-evidence', name: 'closeEvidence', rows: 3, value: values.closeEvidence ?? '', attrs: { autocomplete: 'off' } }), help: 'Only for error: paste the output of the failed tool.' })}
+			<div class="sc-row-btns" data-choose>${choice(n, 'Close test', closeAsk(detail.work.workId))}</div>
+		</form>
+	</section>`
+}
+
 function ownMove(store: Store, context: Context, detail: WorkDetail, state: WorkPageState, types: WorkTypes) {
 	const now = Date.now()
 	const waits = detail.earlierRunner !== null
+	const run = detail.work.type === 'qa.execute' ? runTests(store, detail) : null
+	const forms = run !== null && !waits && !run.finished && run.tests.some((test) => !test.outcome)
+	const n = forms ? 3 : 1
 	return html`${waits ? earlierRunnerNotice(detail) : ''} ${checkPanel(store, detail, types)}
-	${reportForm(context, detail, state, now)} ${waits ? '' : finishForm(context, detail, state)}
-	${failForm(context, detail, state)} ${releaseForm(context, detail, state)}`
+	${run ? testsPanel(detail, run) : ''}
+	${forms && run ? html`${checkForm(context, detail, state, run, 1)} ${closeForm(context, detail, state, run, 2)}` : ''}
+	${reportForm(context, detail, state, now, n)} ${waits ? '' : finishForm(context, detail, state, n + 1)}
+	${failForm(context, detail, state, n + 2)} ${releaseForm(context, detail, state, n + 3)}`
 }
 
 function terminalEvent(detail: WorkDetail) {

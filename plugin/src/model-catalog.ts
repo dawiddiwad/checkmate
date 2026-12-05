@@ -5,6 +5,7 @@ import { piModelArgs } from './pi.ts'
 import type { Harness } from './pi.ts'
 import type { Env } from './sessions.ts'
 import { requireChild } from './sessions.ts'
+import { hold, signalHeld } from './processes.ts'
 
 export type ModelOption = { value: string; label: string; effortLevels?: string[] }
 export type ModelCatalog = { models: ModelOption[]; defaultModel?: ModelOption }
@@ -148,13 +149,14 @@ function piRpcCatalog(
 			signal,
 			killSignal: 'SIGKILL',
 		})
+		hold(host)
 		const lines = createInterface({ input: host.stdout })
 		let models: ModelOption[] | undefined
 		let model: ModelOption | undefined
 		let available = false
 		let state = false
 		const timer = setTimeout(() => {
-			host.kill('SIGKILL')
+			signalHeld(host, 'SIGKILL')
 			finish(true)
 		}, timeout)
 		function finish(timedOut = false) {
@@ -267,6 +269,7 @@ export async function discoverModelCatalog(
 				reject(new Error(`${name} could not list models. Check the host configuration.`))
 			}
 		)
+		hold(host)
 		host.stdin?.on('error', () => {})
 		host.stdin?.end(input)
 	})

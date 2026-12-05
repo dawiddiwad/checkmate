@@ -56,6 +56,24 @@ import {
 	stopCancelled,
 } from './explore-work.ts'
 import { driveWork } from './explorers.ts'
+import {
+	executeCheck,
+	executeComplete,
+	executeInput,
+	planCheck,
+	planComplete,
+	planInput,
+	reviseCheck,
+	reviseComplete,
+	reviseInput,
+	setupCheck,
+	setupComplete,
+	setupInput,
+	stageHarness,
+	stageNotLocal,
+} from './qa-work.ts'
+import { driveStage } from './launcher.ts'
+import { usageOf } from './sessions.ts'
 
 export type WorkBody = Work
 export type WorkType = {
@@ -118,6 +136,38 @@ export const workTypes: WorkTypes = {
 		failed: endFailed,
 		harness: launchHarness,
 		notLocal: consumerOnly,
+	},
+	'qa.setup': {
+		input: setupInput,
+		check: setupCheck,
+		complete: setupComplete,
+		run: driveStage,
+		harness: stageHarness,
+		notLocal: stageNotLocal,
+	},
+	'qa.plan': {
+		input: planInput,
+		check: planCheck,
+		complete: planComplete,
+		run: driveStage,
+		harness: stageHarness,
+		notLocal: stageNotLocal,
+	},
+	'qa.revise': {
+		input: reviseInput,
+		check: reviseCheck,
+		complete: reviseComplete,
+		run: driveStage,
+		harness: stageHarness,
+		notLocal: stageNotLocal,
+	},
+	'qa.execute': {
+		input: executeInput,
+		check: executeCheck,
+		complete: executeComplete,
+		run: driveStage,
+		harness: stageHarness,
+		notLocal: stageNotLocal,
 	},
 }
 
@@ -589,6 +639,42 @@ export function requireClaimNumber(store: Store, token: string, expected: number
 export function guardWorkWrites(store: Store, token: string) {
 	liveClaim(store, token)
 	store.work = (at) => liveClaim(store, token, new Date(at)).body.workId
+}
+
+// A runner gives each process that it starts the owner mark of its claim, and each stage worker a role.
+// So a process with one of them is an agent of a claim, not a person.
+export function ofClaim(env: Env) {
+	return env[ownerName] !== undefined || env.CHECKMATE_TOOL_ROLE !== undefined
+}
+
+// The rule of the writes of a process. With a claim token, each write is under the live claim. An agent
+// of a claim that has no token writes nothing: it does not write as a person.
+export function guardWrites(store: Store, env: Env) {
+	if (env.CHECKMATE_WORK) return guardWorkWrites(store, env.CHECKMATE_WORK)
+	if (ofClaim(env))
+		store.work = () => {
+			throw new Refusal(
+				'prohibited',
+				'This process belongs to a claim, and it has no claim token.',
+				'Set CHECKMATE_WORK to the token of the claim.'
+			)
+		}
+}
+
+// The commands of a person. An agent of a claim cannot run them, with or without a token. The runner
+// that Checkmate started for a claim runs only that claim.
+export function requirePerson(name: string, env: Env, runs?: string) {
+	if (!ofClaim(env) || (runs !== undefined && env[ownerOfName] === runs)) return
+	throw new Refusal(
+		'prohibited',
+		`A process of a claim cannot run checkmate ${name}.`,
+		'A person runs this command in a shell of their own.'
+	)
+}
+
+// The open work of a QA type for a subject.
+export function openQaWork(store: Store, type: string, subject: string, at: string) {
+	return openDuplicate(store, type, `${type}:${subject}`, new Date(at))?.body.workId
 }
 
 function lastActivity(store: Store, workId: string, who: string) {
@@ -1163,6 +1249,132 @@ export function showWork(store: Store, workId: string, now = new Date()) {
 	})
 }
 
+type UsageItem = { observedModels?: string[]; costUsd?: number; costPartial?: boolean; modelFallback?: string }
+
+// The usage that the consumer reported in the progress of a work, joined over its calls.
+export function workUsage(store: Store, workId: string) {
+	const items = all<{ item: string }>(
+		store,
+		`SELECT i.value AS item FROM work_events e, json_each(e.detail, '$.items') i
+			WHERE e.work_id = ? AND e.step = 'progress' AND i.value ->> '$.kind' = 'usage' ORDER BY e.rowid, i.key`,
+		workId
+	).map((row) => JSON.parse(row.item) as UsageItem)
+	const fallback = items.findLast((item) => item.modelFallback)?.modelFallback
+	return { ...usageOf(items), ...(fallback ? { modelFallback: fallback } : {}) }
+}
+
+// The reply of a wait on a work that has ended, or undefined while it is open.
+function endedWorkReply(store: Store, workId: string, now = new Date()): Reply | undefined {
+	const { body, events, state } = loadWork(store, workId, now)
+	const data = { workId, type: body.type, subject: body.subject, state: state.state }
+	if (state.state === 'result') {
+		const detail = events.find((event) => event.step === 'result')!.detail as {
+			reply: { reasons?: unknown } | null
+			completed: Record<string, unknown>
+		}
+		const reasons = Array.isArray(detail.completed.notReady)
+			? detail.completed.notReady
+			: Array.isArray(detail.reply?.reasons)
+				? detail.reply.reasons
+				: []
+		return {
+			...completed(workId, { ...data, ...detail.completed, ...workUsage(store, workId) }),
+			reasons: reasons as string[],
+		}
+	}
+	if (state.state === 'failed') {
+		const failed = events.find((event) => event.step === 'failed')!.detail as { cause: string; reasons: string[] }
+		return {
+			status: failed.cause === 'deadline' ? 'interrupted' : 'operational_error',
+			subject: workId,
+			reasons: failed.reasons,
+			data: { ...data, cause: failed.cause, ...workUsage(store, workId) },
+		}
+	}
+	if (state.state === 'cancelled') {
+		const cancelled = events.find((event) => event.step === 'cancelled')!
+		return {
+			status: 'interrupted',
+			subject: workId,
+			reasons: [`${cancelled.who ?? 'A person'} cancelled work ${workId}: ${String(cancelled.detail.reason)}`],
+			data: { ...data, ...workUsage(store, workId) },
+		}
+	}
+	if (state.state === 'expired') {
+		const consumer = state.claim?.consumer ?? events.findLast((event) => event.step === 'claimed')?.who
+		return {
+			status: 'interrupted',
+			subject: workId,
+			reasons: [
+				consumer
+					? `Work ${workId} expired: the claim of ${consumer} ended with no result.`
+					: `Work ${workId} expired before a consumer claimed it.`,
+			],
+			data: { ...data, ...workUsage(store, workId) },
+		}
+	}
+	return undefined
+}
+
+// The reply of a wait on a work whose runner stopped before it claimed. No wait ends this state.
+function strandedWorkReply(store: Store, workId: string): Reply | undefined {
+	const { body, state } = loadWork(store, workId, new Date())
+	const runner = runnerOf(store.workspace, workId, state)
+	if (runner?.state !== 'stranded') return undefined
+	return {
+		status: 'operational_error',
+		subject: workId,
+		reasons: [strandedText(workId)],
+		hint: `Run ${runner.recovery}.`,
+		data: { workId, type: body.type, subject: body.subject, state: state.state, runner: runner.state },
+	}
+}
+
+function runningWorkReply(store: Store, workId: string, seconds: number): Reply {
+	const { body, state } = loadWork(store, workId, new Date())
+	return {
+		status: 'running',
+		subject: workId,
+		reasons: [`Work ${workId} is ${state.state} after ${seconds} seconds.`],
+		hint: `Run checkmate work wait ${workId} again.`,
+		data: { workId, type: body.type, subject: body.subject, state: state.state, ...workUsage(store, workId) },
+	}
+}
+
+// The runner ends the processes of a claim after it stores the end of the claim. A wait gives the end
+// when they are gone, so that the next request is not refused for them. It gives a live runner this long.
+// Then the wait ends them itself: their runner is gone.
+const processEndMilliseconds = 10000
+
+export type WaitClock = { until: number; endedAt?: number }
+
+// One read of a wait: the reply when the wait is over, else undefined. A wait is over at an end of the
+// work, at a stranded runner, and at its time limit. At an end, it stores an expiry that only the clock
+// knows.
+export function readWait(store: Store, workId: string, seconds: number, clock: WaitClock): Reply | undefined {
+	const now = Date.now()
+	if (!endedWorkReply(store, workId))
+		return (
+			strandedWorkReply(store, workId) ??
+			(now >= clock.until ? runningWorkReply(store, workId, seconds) : undefined)
+		)
+	if (clock.endedAt === undefined) settleWork(store)
+	clock.endedAt ??= now
+	if (!hasOwnedProcesses(store, workId)) return endedWorkReply(store, workId)
+	if (now < Math.min(clock.until, clock.endedAt + processEndMilliseconds)) return undefined
+	endLostProcesses(store, workId)
+	return endedWorkReply(store, workId)
+}
+
+export function waitWork(store: Store, workId: string, seconds: number): Reply {
+	const clock = { until: Date.now() + seconds * 1000 }
+	for (;;) {
+		const reply = readWait(store, workId, seconds, clock)
+		if (reply) return reply
+		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+	}
+}
+
 export function checkWork(store: Store, workId: string, reply: unknown, types: WorkTypes = workTypes) {
 	const { body } = loadWork(store, workId, new Date())
 	if (!Object.hasOwn(types, body.type)) return { known: false, reasons: [] }
@@ -1654,7 +1866,14 @@ export async function runWork(
 					token,
 					harness,
 					signal: controller.signal,
-					env: { ...env, CHECKMATE_WORK: token, CHECKMATE_HARNESS: harness, [ownerName]: owner },
+					// No child is the runner of the claim, so no child gets the name of the claim.
+					env: {
+						...env,
+						CHECKMATE_WORK: token,
+						CHECKMATE_HARNESS: harness,
+						[ownerName]: owner,
+						[ownerOfName]: undefined,
+					},
 				}),
 				stopped,
 			])

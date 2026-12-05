@@ -1,7 +1,7 @@
 import { test, type TestContext } from '../context.ts'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { join } from 'node:path'
@@ -120,7 +120,7 @@ async function prepared(t: TestContext, seeded: 'plan' | 'demo' = 'plan', env: N
 	return { workspace, ...ui }
 }
 
-test('13–16 packaged oracle answers update the handoff, and the UI reflects the same record', async ({ t }) => {
+test('13–16 packaged oracle answers update the next actor, and the UI reflects the same record', async ({ t }) => {
 	const workspace = directory(t)
 	t.after(() => endProcessesIn(workspace))
 	let probes = 0
@@ -132,25 +132,7 @@ test('13–16 packaged oracle answers update the handoff, and the UI reflects th
 	t.after(() => server.close())
 	const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240. Decide whether promotion replaces loyalty.\n')
-	const bin = join(workspace, 'bin')
-	mkdirSync(bin)
-	const host = join(bin, 'pi')
-	writeFileSync(
-		host,
-		`#!/usr/bin/env node
-const fs = require('node:fs')
-if (!process.argv.includes('--no-tools') || !process.argv.includes('--no-mcp')) throw Error('reviewer has tools')
-const input = fs.readFileSync(0, 'utf8')
-const answered = input.includes('The promotion replaces loyalty.')
-fs.appendFileSync('reviewer.log', answered ? 'answered\\n' : 'open\\n')
-const entries = [{kind:'review',source:'ticket.md',evidence:'The quote is 240.',rationale:answered?'Reviewed the owner answer.':'Reviewed the open question.'}]
-if (!answered) entries.push({kind:'question',source:'ticket.md',evidence:'The quote is 240. Decide whether promotion replaces loyalty.',question:'Does promotion replace loyalty?',consequence:'Expected total is unclear.',testIds:['T1'],requirementIds:[]})
-console.log(JSON.stringify({type:'agent_end',messages:[{role:'assistant',stopReason:'stop',content:[{type:'text',text:JSON.stringify(entries)}]}],willRetry:false}))
-console.log(JSON.stringify({type:'agent_settled',aborted:false}))
-`
-	)
-	chmodSync(host, 0o755)
-	const env = { PATH: `${bin}:${process.env.PATH}`, CHECKMATE_HARNESS: 'pi' }
+	const env = { CHECKMATE_HARNESS: 'pi' }
 	must(workspace, ['setup', '--url', url, '--target', 'ticket', '--operations', 'read_catalog'], env)
 	must(
 		workspace,
@@ -194,11 +176,6 @@ console.log(JSON.stringify({type:'agent_settled',aborted:false}))
 		],
 	}
 	must(workspace, ['plan', 'save', 'ticket'], env, JSON.stringify(candidate))
-	const first = must(workspace, ['delegate', 'spec', 'ticket@1'], env)
-	assert.equal(first.status, 'needs_decision')
-	const pending = must(workspace, ['spec', 'status', 'ticket@1'], env)
-	assert.equal(pending.ready, false)
-	assert.equal(pending.findings[0].evidence, 'The quote is 240. Decide whether promotion replaces loyalty.')
 	const ui = await startUi(t, workspace)
 	const setup = await (await fetch(new URL('/setup', ui.url))).text()
 	const csrf = /name="csrf" value="([^"]+)"/.exec(setup)?.[1]
@@ -235,28 +212,12 @@ console.log(JSON.stringify({type:'agent_settled',aborted:false}))
 		],
 		env
 	)
-	const answered = must(workspace, ['spec', 'status', 'ticket@1'], env)
-	assert.equal(answered.ready, false, 'the pinned revision still needs an updated review')
 	const nextActor = must(workspace, ['status', 'ticket'], env)
 	assert.deepEqual([nextActor.state, nextActor.waitsOn], ['needs_revision', 'planner'])
-	assert.match(nextActor.next.join(' '), /delegate revise ticket/)
-	const stale = command(workspace, ['delegate', 'spec', 'ticket@1'], env)
-	assert.equal(stale.code, 1)
-	assert.match(stale.out + stale.err, /pending oracle answer|stale/i)
+	assert.match(nextActor.next.join(' '), /qa revise ticket/)
 	must(workspace, ['plan', 'revise', 'ticket'], env, JSON.stringify({ tests: {} }))
-	const current = must(workspace, ['delegate', 'spec', 'ticket@2'], env)
-	assert.equal(current.status, 'completed')
-	assert.equal(readFileSync(join(workspace, 'reviewer.log'), 'utf8'), 'open\nanswered\n')
-	const status = must(workspace, ['spec', 'status', 'ticket@2'], env)
-	assert.equal(status.findings.length, 1)
-	assert.match(status.review.rationale, /owner answer/i)
-	must(workspace, ['plan', 'approve', 'ticket@2', '--rationale', 'Oracle accepts the review.'], env)
-	const handoff = must(
-		workspace,
-		['spec', 'handoff', 'ticket@2', '--expect-sha', status.sha256, '--rationale', 'Ready for the factory.'],
-		env
-	)
-	assert.equal(handoff.status, 'completed')
+	assert.equal(must(workspace, ['status', 'ticket'], env).revision, 2)
+	must(workspace, ['plan', 'approve', 'ticket@2', '--rationale', 'Oracle accepts the revision.'], env)
 	assert.equal(
 		read(workspace, (db) => db.db.prepare('SELECT count(*) AS n FROM approvals').get()!.n),
 		1

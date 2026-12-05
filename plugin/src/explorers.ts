@@ -489,7 +489,7 @@ export function startExploration(
 	preferSavedModel = false
 ) {
 	recoverEnded(store)
-	if (!given.session) env = workspaceEnv(store, requestEnv(store, env))
+	if (!given.session) env = workspaceEnv(store, requestEnv(store, env, 'qa.explore'))
 	const change = changeOf(store.workspace, given)
 	const input = {
 		...given,
@@ -614,10 +614,11 @@ function withRunner(store: Store, reply: Reply, env: Env, reserved: boolean): Re
 	return { ...reply, data: { ...reply.data, runner } }
 }
 
-// A harness that the QA route names wins over the environment of the requester and over the workspace setting.
-export function requestEnv(store: Store, env: Env): Env {
+// A harness that the QA route of the type names wins over the environment of the requester and over the
+// workspace setting.
+export function requestEnv(store: Store, env: Env, type: string): Env {
 	const services = servicesSetting(store)
-	const route = services.types['qa.explore'] ?? services.qa
+	const route = services.types[type] ?? services.qa
 	return route.consumer === 'builtin' && route.harness ? { ...env, CHECKMATE_HARNESS: route.harness } : env
 }
 
@@ -1818,7 +1819,7 @@ function recoverEnded(store: Store) {
 }
 
 // A start is refused while the processes of a claim that is not live are not known to be gone.
-function requireNoLostProcesses(store: Store) {
+export function requireNoLostProcesses(store: Store) {
 	const held = heldByProcesses(store)
 	requireCondition(
 		!held.length,

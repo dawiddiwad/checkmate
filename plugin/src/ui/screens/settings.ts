@@ -202,7 +202,7 @@ function profileFacts(profile: Profile) {
 					: html`${statusMark({ state: 'blocked', label: 'not ready' })}
 							<p class="sc-help">
 								Check the active instances below. Then run
-								<code>checkmate delegate setup ${profile.targetId}</code>
+								<code>checkmate qa setup ${profile.targetId}</code>
 								to recheck the prerequisites and save a profile revision.
 							</p>`
 			}
@@ -338,7 +338,7 @@ function targetDetail(
 	const revisionText = shown ? `Revision ${shown.revision}` : ''
 	const sub = shown
 		? html`${revisionText}${shown.revision === latest ? ' (latest)' : older} · ${instancesText}`
-		: html`No profile yet. Run <code>checkmate delegate setup ${targetId}</code>. ${instancesText}.`
+		: html`No profile yet. Run <code>checkmate qa setup ${targetId}</code>. ${instancesText}.`
 	const shape = shown
 		? html`<section aria-labelledby="tools">
 					<h2 id="tools">Tools <span class="sc-count-n">${shown.profile.tools.length}</span></h2>

@@ -1,14 +1,13 @@
 import type { TestContext } from './context.ts'
 import type { PlanCandidate, PlanRequest, Profile } from '../plugin/src/types.ts'
-import type { Status, Store } from '../plugin/src/store.ts'
-import type { ChildCall } from '../plugin/src/sessions.ts'
+import type { Store } from '../plugin/src/store.ts'
 import assert from 'node:assert/strict'
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { closeStore, openStore, write } from '../plugin/src/store.ts'
+import { closeStore, openStore } from '../plugin/src/store.ts'
 import { addInstance, instanceList, openTarget, saveTarget } from '../plugin/src/targets.ts'
 import { answerGap, approvePlan, openPlan, planRevision, revisePlan, savePlan } from '../plugin/src/plans.ts'
 import {
@@ -22,8 +21,7 @@ import {
 } from '../plugin/src/runs.ts'
 import { run } from '../plugin/src/cli.ts'
 import { planStatus } from '../plugin/src/views.ts'
-import { minimumRules, stages } from '../cli/src/launcher.ts'
-import { parseDelegate } from '../cli/src/main.ts'
+import { stages } from '../plugin/src/launcher.ts'
 
 export const root = fileURLToPath(new URL('..', import.meta.url))
 export const actor = 'tester'
@@ -322,27 +320,6 @@ export function begin(store: Store, runId = 'run-1', tests = ['T1', 'T2'], build
 	return reply
 }
 
-export function delegateUsageReceipt(
-	store: Store,
-	runId: string,
-	usage: Pick<ChildCall, 'observedModels' | 'costUsd' | 'costPartial'>,
-	status: Status = 'completed'
-) {
-	write(
-		store,
-		{
-			actor: 'checkmate:delegate',
-			command: 'delegate execute',
-			subject: runId,
-			input: { subject: runId, harness: 'pi' },
-		},
-		() => ({
-			reply: { status, subject: runId, reasons: [], data: { operation: null, ...usage } },
-			subjects: [`run:${runId}`],
-		})
-	)
-}
-
 export function check(
 	store: Store,
 	runId: string,
@@ -453,19 +430,8 @@ export function followHints(
 		assert.doesNotMatch(command, /<[a-zA-Z ]+>/, command)
 		const args = (command.match(/"[^"]*"|\S+/g) ?? []).map((token) => token.replace(/^"|"$/g, ''))
 		assert.equal(args.shift(), 'checkmate', command)
-		if (args[0] === 'delegate') {
+		if (args[0] === 'qa') {
 			assert(stages.includes(args[1] as (typeof stages)[number]), command)
-			const allow = args.slice(3).filter((_, i) => i % 2 === 1)
-			assert.deepEqual(
-				args.slice(3).filter((_, i) => i % 2 === 0),
-				allow.map(() => '--allow'),
-				command
-			)
-			assert(
-				minimumRules.every((rule) => allow.includes(rule)),
-				command
-			)
-			assert.deepEqual(parseDelegate(args.slice(1)).allow, allow, command)
 			continue
 		}
 		if (args[0] === 'test') {

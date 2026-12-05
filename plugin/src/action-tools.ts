@@ -1,4 +1,3 @@
-import { delegate, type Stage } from '../../cli/src/launcher.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { defaultActor, requestOfEnv } from './actor.ts'
@@ -8,9 +7,8 @@ import type { Actions } from './types.ts'
 import { Refusal, refused } from './contracts.ts'
 import { explorationStatus } from './explorers.ts'
 import { settleEnded } from './cleanups.ts'
-import { guardWorkWrites, settleWork } from './work.ts'
-import { selectedHarness } from './pi.ts'
-import { ruleTokens, testerRulesText, workspaceEnv } from './settings.ts'
+import { guardWrites, readWait, requirePerson, settleWork } from './work.ts'
+import { requestQaWork, requestedQaWork } from './qa-work.ts'
 import { pluginRoot, type Env } from './sessions.ts'
 import {
 	busyReason,
@@ -193,28 +191,18 @@ export function actionOutput(reply: Reply) {
 	return { ...envelope, ...data }
 }
 
-async function startWorker(
-	workspace: string,
-	env: Env,
-	allowedTools: string[],
-	stage: Stage,
-	subject: string
-): Promise<Reply> {
-	try {
-		const { status, reasons, data, operation, usageWarning, costUsd, costPartial, observedModels, modelFallback } =
-			await delegate(workspace, stage, subject, {
-				env,
-				allowedTools,
-				nativeTools: true,
-			})
-		return {
-			status,
-			subject,
-			reasons,
-			data: { ...data, operation, usageWarning, costUsd, costPartial, observedModels, modelFallback },
+// Waits for the end of a work without blocking the event loop.
+async function waitForWork(workspace: string, workId: string, seconds: number): Promise<Reply> {
+	const clock = { until: Date.now() + seconds * 1000 }
+	for (;;) {
+		const store = openStore(workspace)
+		try {
+			const reply = readWait(store, workId, seconds, clock)
+			if (reply) return reply
+		} finally {
+			closeStore(store)
 		}
-	} catch (error) {
-		return refused('rejected', subject, error)
+		await new Promise((resolve) => setTimeout(resolve, 500))
 	}
 }
 
@@ -223,7 +211,7 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 	if (!allowed(name, env) || !actionToolDefinitions(env).some((definition) => definition.name === tool))
 		return actionOutput(
 			actionRecovery(
-				workerWrites.has(name) && env.CHECKMATE_TOOL_ROLE === undefined ? 'delegate_work' : name,
+				workerWrites.has(name) && env.CHECKMATE_TOOL_ROLE === undefined ? 'request_work' : name,
 				refused(
 					'rejected',
 					tool,
@@ -231,7 +219,7 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 						'prohibited',
 						'This tool is unavailable in this Checkmate role.',
 						workerWrites.has(name)
-							? 'Start the assigned Checkmate worker for this stage.'
+							? 'Request the QA work of this stage.'
 							: 'Choose a tool that is exposed to this session.'
 					)
 				)
@@ -254,16 +242,33 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 		const parsed = actionInput(name, input)
 		store = readActions.includes(name) ? openReadOnlyStore(workspace) : openStore(workspace)
 		store.via = requestOfEnv(env)
-		if (env.CHECKMATE_WORK && !readActions.includes(name)) guardWorkWrites(store, env.CHECKMATE_WORK)
-		if (name === 'delegate_work') {
-			const request = parsed as NonNullable<Actions['delegate_work']>
-			const harness = selectedHarness(workspaceEnv(store, env))
-			const tools = harness === 'claude' ? ruleTokens(testerRulesText(store, harness)) : []
+		if (!readActions.includes(name)) guardWrites(store, env)
+		if (name === 'request_work') {
+			requirePerson(tool, env)
+			const { waitSeconds, workId: earlier, ...request } = parsed as NonNullable<Actions['request_work']>
+			const requested = earlier
+				? requestedQaWork(store, earlier, request.type, request.subject)
+				: requestQaWork(
+						store,
+						defaultActor(workspace, env),
+						{ ...request, allow: [], claudeArgs: [], nativeTools: true },
+						env
+					)
 			closeStore(store)
 			store = undefined
-			return actionOutput(
-				actionRecovery(name, await startWorker(workspace, env, tools, request.stage, request.subject))
-			)
+			const { workId, recorded, route } = requested.data as { workId: string; recorded: boolean; route: string }
+			const builtin = route === 'builtin'
+			const waited = await waitForWork(workspace, workId, waitSeconds ?? (builtin ? 3600 : 0))
+			// The request of a work for another consumer is a handoff. It is not the result of the stage.
+			const reply: Reply =
+				waited.status === 'running' && !builtin
+					? {
+							...waited,
+							reasons: [`Work ${workId} waits for the ${route} consumer. Checkmate does not run it.`],
+							hint: 'Report the handoff and the work ID. Then stop.',
+						}
+					: waited
+			return actionOutput(actionRecovery(name, { ...reply, data: { ...reply.data, workId, recorded, route } }))
 		}
 		if (name === 'test_status') {
 			const { explorationId, waitSeconds } = parsed as NonNullable<Actions['test_status']>
@@ -290,17 +295,6 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 			actor: defaultActor(workspace, env),
 			env,
 		})
-		if (name === 'answer_gap' && reply.status === 'completed' && reply.data.decisionId) {
-			const harness = selectedHarness(workspaceEnv(store, env))
-			const tools = harness === 'claude' ? ruleTokens(testerRulesText(store, harness)) : []
-			closeStore(store)
-			store = undefined
-			const revision = await startWorker(workspace, env, tools, 'revise', reply.subject)
-			return actionOutput({
-				...reply,
-				data: { ...reply.data, revision: actionOutput(actionRecovery('delegate_work', revision)) },
-			})
-		}
 		const hosted = hostReply(store, name, reply)
 		return actionOutput(hosted ?? actionRecovery(name, reply))
 	} catch (error) {

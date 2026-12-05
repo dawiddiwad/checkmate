@@ -1294,7 +1294,7 @@ export function setupTarget(store: Store, actor: string | undefined, input: Setu
 							? {
 									next: host
 										? 'The target profile is incomplete. Check the prerequisites and complete setup.'
-										: `Recheck the target prerequisites and save a new profile: checkmate delegate setup ${targetId}`,
+										: `Recheck the target prerequisites and save a new profile: checkmate qa setup ${targetId}`,
 								}
 							: {}),
 				created: !known,

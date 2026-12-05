@@ -2,7 +2,7 @@
 
 > **Agent only:** This file contains repository or workflow instructions for coding agents.
 
-Read this file only in the same session as the oracle. A delegated stage or a sub-agent does not read it.
+Read this file only in the same session as the oracle. A stage worker or a sub-agent does not read it.
 
 ## Read the current state first
 
@@ -24,12 +24,12 @@ Before you answer a question about targets, plans, tests, gaps, runs, or results
 
 ## Who runs a stage
 
-| Mode                              | How it starts                                                                      | Writes with                                      | Asks the oracle?                         |
-| --------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------- |
-| Same session                      | The oracle runs `/checkmate:<stage>` in Claude Code.                               | The plugin CLI                                   | Yes. Show results and questions.         |
-| Sub-agent in the same Claude host | A parent agent gives a stage to a sub-agent that has the Checkmate plugin.         | The plugin CLI                                   | No. Return the response object.          |
-| Delegated session                 | `checkmate delegate <stage> <subject>` starts `claude -p` with the bundled plugin. | The plugin CLI, `CHECKMATE_ACTOR=claude:<stage>` | No. Return the response object.          |
-| External agent or script          | The agent runs the npm `checkmate` command.                                        | The npm CLI                                      | It is the oracle, or it asks the oracle. |
+| Mode                              | How it starts                                                                                                            | Writes with                                                        | Asks the oracle?                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ---------------------------------------- |
+| Same session                      | The oracle runs `/checkmate:<stage>` in Claude Code.                                                                     | The plugin CLI                                                     | Yes. Show results and questions.         |
+| Sub-agent in the same Claude host | A parent agent gives a stage to a sub-agent that has the Checkmate plugin.                                               | The plugin CLI                                                     | No. Return the response object.          |
+| Stage worker                      | `checkmate qa <stage> <subject>` requests the work. The built-in QA consumer starts `claude -p` with the bundled plugin. | The plugin CLI, `CHECKMATE_ACTOR=claude:<stage>`, `CHECKMATE_WORK` | No. Return the response object.          |
+| External agent or script          | The agent runs the npm `checkmate` command.                                                                              | The npm CLI                                                        | It is the oracle, or it asks the oracle. |
 
 - Oracle decisions are `gap answer`, `plan adopt-gaps`, `plan approve`, `plan reject`, `plan edit`, `result accept`, `result reject`, `claim accept`, and `claim reject`. Run them only when the oracle tells you the decision in this session. Keep the default actor, or give the oracle's name with `--actor`.
 - Commands use `--actor`, then `CHECKMATE_ACTOR`, then the git user name, then the login name.

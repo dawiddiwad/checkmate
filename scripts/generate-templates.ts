@@ -12,7 +12,6 @@ import { requiredRecipeFields } from '../plugin/src/recipes.ts'
 const tools: Array<keyof Actions> = [
 	'answer_gap',
 	'begin_run',
-	'delegate_work',
 	'follow_test',
 	'inbox',
 	'list_targets',
@@ -21,6 +20,7 @@ const tools: Array<keyof Actions> = [
 	'pause_test',
 	'read_run',
 	'replace_instance',
+	'request_work',
 	'resume_run',
 	'setup',
 	'start_test',

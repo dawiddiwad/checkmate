@@ -43,6 +43,10 @@ export const testLevel: Validator
 export const text: Validator
 export const verification: Validator
 export const work: Validator
+export const workQaExecute: Validator
 export const workQaExplore: Validator
 export const workQaFollow: Validator
+export const workQaPlan: Validator
+export const workQaRevise: Validator
+export const workQaSetup: Validator
 export const workerRule: Validator

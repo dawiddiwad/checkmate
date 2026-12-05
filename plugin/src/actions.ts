@@ -51,7 +51,7 @@ function withRejections(store: Store, reply: Reply): Reply {
 }
 
 const handlers: {
-	[Name in Exclude<ActionName, 'delegate_work'>]: (
+	[Name in Exclude<ActionName, 'request_work'>]: (
 		store: Store,
 		input: NonNullable<Actions[Name]>,
 		context: ActionContext
@@ -154,8 +154,7 @@ const handlers: {
 	record_finding: (store, input, { actor }) => recordFinding(store, actor, input),
 	record_gap: (store, input, { actor }) => recordGap(store, actor, input),
 	finish_run: (store, input, { actor }) => finishRun(store, actor, input),
-	status: (store, input, { env }) =>
-		completed(input.planId, planStatus(store, input.planId, selectedHarness(workspaceEnv(store, env)))),
+	status: (store, input) => completed(input.planId, planStatus(store, input.planId)),
 	inbox: (store) => completed('inbox', inbox(store)),
 	next_tester_steps: (store, input, { actor }) => nextActions(store, actor, input.explorationId),
 	tester_steps_started: (store, input, { actor }) => stepsStarted(store, actor, input.explorationId, input.names),
@@ -202,7 +201,7 @@ export function actionInput<Name extends ActionName>(name: Name, input: unknown)
 	return input as NonNullable<Actions[Name]>
 }
 
-export function performAction<Name extends Exclude<ActionName, 'delegate_work'>>(
+export function performAction<Name extends Exclude<ActionName, 'request_work'>>(
 	store: Store,
 	name: Name,
 	input: unknown,
@@ -211,7 +210,7 @@ export function performAction<Name extends Exclude<ActionName, 'delegate_work'>>
 	return dispatchAction(store, name, actionInput(name, input), context)
 }
 
-export function dispatchAction<Name extends Exclude<ActionName, 'delegate_work'>>(
+export function dispatchAction<Name extends Exclude<ActionName, 'request_work'>>(
 	store: Store,
 	name: Name,
 	input: NonNullable<Actions[Name]>,

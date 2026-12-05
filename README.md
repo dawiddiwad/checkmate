@@ -83,7 +83,7 @@ checkmate setup --url http://127.0.0.1:4173 --target shop \
   --data environment --policy "Each run gets fresh data."
 checkmate plan open checkout --target shop@1 \
   --objective "Verify checkout totals." --source JIRA-123
-checkmate delegate plan checkout --allow Read --allow Bash
+checkmate qa plan checkout --build shop-build-1 --wait 3600
 checkmate status checkout
 ```
 

@@ -462,13 +462,13 @@ type PlanContext = {
 	status: ReturnType<typeof planStatus>
 }
 
-function planContext(store: Store, planId: string, harness: Context['harness']): PlanContext {
+function planContext(store: Store, planId: string): PlanContext {
 	return {
 		waiting: needsYou(store).items.filter((item) => item.planId === planId),
 		claims: mergedClaims(store, planId),
 		questions: mergedQuestions(store, planId),
 		explorations: planExplorations(store, planId),
-		status: planStatus(store, planId, harness),
+		status: planStatus(store, planId),
 	}
 }
 
@@ -636,7 +636,7 @@ export function planPage(
 	const { plan } = detail
 	const subject = `${planId}@${revision}`
 	const latest = detail.revision === detail.latestRevision
-	const found = planContext(store, planId, context.harness)
+	const found = planContext(store, planId)
 	const review = reviewOf(store, planId)
 	const cost = planCost(store, planId)
 	const meta = html`
@@ -802,14 +802,16 @@ function storedTestsEmpty(planId: string, completed: string | undefined, harness
 			what: 'No stored tests yet.',
 			next: html`A stored test comes from the claims of a completed exploration. To store them, run
 				<code>checkmate harvest ${completed ?? '<explorationId>'}</code>. To write a plan with tests, run
-				<code>${harness === 'pi' ? `checkmate delegate plan ${planId}` : `/checkmate:plan ${planId}`}</code>.`,
+				<code
+					>${harness === 'pi' ? `checkmate qa plan ${planId} --build <build>` : `/checkmate:plan ${planId}`}</code
+				>.`,
 		})}
 	</div>`
 }
 
 export function requestPage(store: Store, planId: string, harness: Context['harness']): Page {
 	const { request, target } = planRequest(store, planId)
-	const found = planContext(store, planId, harness)
+	const found = planContext(store, planId)
 	const targetRef = `${target.profile.targetId}@${target.revision}`
 	const targetLink = html`<a
 		class="sc-mono"

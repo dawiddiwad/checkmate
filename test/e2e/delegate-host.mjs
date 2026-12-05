@@ -40,6 +40,8 @@ if (process.env.QA_STAGE === 'setup') {
 		reset: { owner: 'environment', command: null, policy: { text: 'The test fixture keeps no records.' } },
 		approvals: { plan: 'required', result: 'required' },
 	})
+	// A plan needs an active instance that serves its build. Nothing answers on this address: the plan does not read it.
+	run(['target', 'instance', 'add', 'shop', 'local', '--entry', 'web=http://127.0.0.1:9'])
 } else if (process.env.QA_STAGE === 'plan') {
 	if (!prompt.includes('Do not search the file system: do not use rg, grep, or find.'))
 		throw Error('The plan prompt does not forbid a file search')

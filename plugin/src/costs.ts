@@ -13,26 +13,28 @@ export const noRunUsage: RunUsage = { ...noModelCost, observedModels: [] }
 type Usage = Pick<ChildCall, 'costUsd' | 'costPartial' | 'observedModels'>
 type RunFilters = { runId?: string; planId?: string; build?: string }
 
-function delegateReceipts(store: Store, { runId, planId, build }: RunFilters) {
-	return all<{ runId: string; planId: string; data: string | null }>(
+// The usage that the consumer of each qa.execute work of a run reported: one item for each worker call.
+function executeUsages(store: Store, { runId, planId, build }: RunFilters) {
+	return all<{ runId: string; planId: string; item: string }>(
 		store,
-		`SELECT r.run_id AS runId, r.plan_id AS planId, o.response -> '$.data' AS data
-		FROM operations o JOIN runs r ON r.run_id = json_extract(o.arguments, '$.subject')
-		WHERE o.command = 'delegate execute' AND o.actor = 'checkmate:delegate'
+		`SELECT r.run_id AS runId, r.plan_id AS planId, i.value AS item
+		FROM work w JOIN runs r ON r.run_id = w.body ->> '$.input.runId'
+		JOIN work_events e ON e.work_id = w.work_id, json_each(e.detail, '$.items') i
+		WHERE w.type = 'qa.execute' AND e.step = 'progress' AND i.value ->> '$.kind' = 'usage'
 		AND (? IS NULL OR r.run_id = ?) AND (? IS NULL OR r.plan_id = ?) AND (? IS NULL OR r.application_build = ?)
-		ORDER BY o.rowid`,
+		ORDER BY e.rowid, i.key`,
 		runId ?? null,
 		runId ?? null,
 		planId ?? null,
 		planId ?? null,
 		build ?? null,
 		build ?? null
-	).map(({ data, ...row }) => ({ ...row, usage: (JSON.parse(data ?? '{}') ?? {}) as Usage }))
+	).map(({ item, ...row }) => ({ ...row, usage: JSON.parse(item) as Usage }))
 }
 
 export function runUsages(store: Store, filters: RunFilters) {
 	const byRun = new Map<string, Usage[]>()
-	for (const { runId, usage } of delegateReceipts(store, filters)) {
+	for (const { runId, usage } of executeUsages(store, filters)) {
 		const calls = byRun.get(runId) ?? []
 		calls.push(usage)
 		byRun.set(runId, calls)
@@ -100,7 +102,7 @@ function groupedCosts(store: Store, group: 'plan' | 'exploration', planId?: stri
 			if (!chat.planId || !chat.turns.some((turn) => turn.startedAt)) continue
 			addCost(totalFor(chat.planId), 'completed', true, chat.costUsd, chat.costPartial)
 		}
-		for (const receipt of delegateReceipts(store, { planId }))
+		for (const receipt of executeUsages(store, { planId }))
 			addCost(
 				totalFor(receipt.planId),
 				'completed',

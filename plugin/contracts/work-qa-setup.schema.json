@@ -1,0 +1,49 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "work-qa-setup.schema.json",
+	"description": "The input of a qa.setup work: the target request that the QA consumer sets up.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["targetId"],
+	"properties": {
+		"targetId": {
+			"$ref": "identifier.schema.json"
+		},
+		"launch": {
+			"$ref": "#/definitions/launch"
+		}
+	},
+	"definitions": {
+		"launch": {
+			"description": "How the built-in consumer starts its workers. The request fixes it. It exists only when the route was built in at the request.",
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["harness", "allow", "claudeArgs", "nativeTools"],
+			"properties": {
+				"harness": {
+					"enum": ["claude", "pi"]
+				},
+				"allow": {
+					"type": "array",
+					"items": {
+						"$ref": "text.schema.json"
+					}
+				},
+				"claudeArgs": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"timeoutSeconds": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 3600
+				},
+				"nativeTools": {
+					"type": "boolean"
+				}
+			}
+		}
+	}
+}

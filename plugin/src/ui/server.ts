@@ -32,7 +32,7 @@ import {
 } from '../plans.ts'
 import { exportExploration, exportPlan, exportRun } from '../render.ts'
 import { decideClaim, explorationRow, handOffClaims } from '../journal.ts'
-import { acceptResult, rejectResult } from '../runs.ts'
+import { acceptResult, checkAssertion, closeTest, rejectResult } from '../runs.ts'
 import { declaredEntryPoints, recipes } from '../recipes.ts'
 import {
 	addInstance,
@@ -158,7 +158,8 @@ import { invalidRecipePage, recipePage, recipesPage } from './screens/recipes.ts
 import { runPage } from './screens/run.ts'
 import { runsPage } from './screens/runs.ts'
 import type { WorkPageState } from './screens/work.ts'
-import { emptyWorkState, workPage } from './screens/work.ts'
+import type { WorkQaExecute } from '../types.ts'
+import { emptyWorkState, testFieldNames, workPage } from './screens/work.ts'
 import { forgetClaimToken, heldToken, keepClaimToken } from './work-claims.ts'
 import { formReply, jsonReply, replyField, workFormOf } from './work-forms.ts'
 import {
@@ -238,7 +239,7 @@ const routes = {
 	claimEvidence: new RegExp(`^/explorations/(${id})/claims/(${id}/${id})/evidence/([0-9]{1,3})$`),
 	entryEvidence: new RegExp(`^/explorations/(${id})/entries/(${id}/${id})/evidence/([0-9]{1,3})$`),
 	work: new RegExp(`^/work/(${id})$`),
-	workAction: new RegExp(`^/work/(${id})/(take|report|finish|fail|release|stop)$`),
+	workAction: new RegExp(`^/work/(${id})/(take|report|finish|fail|release|stop|check|close)$`),
 }
 const contentSecurityPolicy =
 	"default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; script-src 'self'; connect-src 'self'; font-src https://fonts.gstatic.com; frame-ancestors 'none'; form-action 'self'"
@@ -2107,7 +2108,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 					...cookies,
 					cookie(
 						'checkmate_toast',
-						`The application answered, but the saved profile is not ready. Recheck it: checkmate delegate setup ${targetId}`,
+						`The application answered, but the saved profile is not ready. Recheck it: checkmate qa setup ${targetId}`,
 						60
 					),
 				])
@@ -2564,6 +2565,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				'reasons',
 				'reason',
 				'reply',
+				...testFieldNames,
 				...(workFormOf(detail.work.type)?.fields.map((each) => each.name) ?? []),
 			]),
 		}
@@ -2588,13 +2590,20 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (!Number.isInteger(token.claim) || token.claim < 1)
 			return again(`This form names no claim of ${workId}. Nothing is recorded. Load the page again.`)
 		if (action === 'report') return reportAction(request, form, workId, actor, token, cookies, again)
+		if (detail.earlierRunner !== null && ['finish', 'check', 'close'].includes(action))
+			return again(
+				`${earlierRunnerText(workId, detail.earlierRunner)} Nothing is recorded. ${action === 'finish' ? 'Finish' : 'Act'} after it ends.`,
+				null,
+				409
+			)
+		if (action === 'check' || action === 'close') {
+			if (detail.work.type !== 'qa.execute') return again(`Work ${workId} has no run. Nothing is recorded.`)
+			const { runId } = detail.work.input as WorkQaExecute
+			const test = action === 'check' ? checkInput(form, runId) : closeInput(form, runId)
+			if ('error' in test) return again(test.error, test.field)
+			return testAction(request, workId, actor, token, cookies, again, test)
+		}
 		if (action === 'finish') {
-			if (detail.earlierRunner !== null)
-				return again(
-					`${earlierRunnerText(workId, detail.earlierRunner)} Nothing is recorded. Finish after it ends.`,
-					null,
-					409
-				)
 			return finishAction(request, form, detail.work.type, workId, actor, token, cookies, state, again)
 		}
 		if (action === 'fail') return failAction(request, form, workId, actor, token, cookies, state, again)
@@ -2699,8 +2708,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		again: Again
 	) {
 		const fields = workFormOf(type)
-		const parsed = fields ? { reply: formReply(fields, state.values) } : jsonReply(state.values[replyField.name])
-		if ('error' in parsed) return again(parsed.error, `work-finish-${replyField.name}`)
+		const parsed = fields ? formReply(fields, state.values) : jsonReply(state.values[replyField.name])
+		if ('error' in parsed) return again(parsed.error, fields ? null : `work-finish-${replyField.name}`)
 		attempt(again, () => {
 			const reply = underClaim(token, () =>
 				finishWork(store, actor, { token: token.value, reply: parsed.reply }, options.workTypes)
@@ -2720,6 +2729,87 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				)
 			forgetClaimToken(store.workspace, workId, token.value)
 			workDone(request, workId, cookies, `Finished ${workId}`)
+		})
+	}
+
+	function formText(form: URLSearchParams, name: string) {
+		return form.get(name)?.trim() ?? ''
+	}
+
+	type TestWrite = { done: string; write: (actor: string) => unknown }
+	type TestRefusal = { error: string; field: string }
+
+	function checkInput(form: URLSearchParams, runId: string): TestWrite | TestRefusal {
+		const [testId, assertionId] = formText(form, 'checkAssertion').split('.')
+		if (!testId || !assertionId) return { error: 'Choose the assertion.', field: 'work-check-assertion' }
+		const observed = formText(form, 'checkObserved')
+		const optional = (name: string, field: string) =>
+			formText(form, field) ? { [name]: formText(form, field) } : {}
+		const evidence = formText(form, 'checkEvidence')
+		return {
+			done: `Recorded ${testId}.${assertionId}`,
+			write: (actor) =>
+				checkAssertion(
+					store,
+					actor,
+					actionInput('record_check', {
+						runId,
+						testId,
+						assertionId,
+						...(form.get('checkAbsent') ? { absent: true } : {}),
+						...(observed ? { observed } : {}),
+						...optional('result', 'checkResult'),
+						...optional('request', 'checkRequest'),
+						...optional('reason', 'checkReason'),
+						...(evidence ? { evidence: [{ text: evidence }] } : {}),
+					})
+				),
+		}
+	}
+
+	function closeInput(form: URLSearchParams, runId: string): TestWrite | TestRefusal {
+		const testId = formText(form, 'closeTest')
+		if (!testId) return { error: 'Choose the test.', field: 'work-close-test' }
+		const outcome = formText(form, 'closeOutcome')
+		const reason = formText(form, 'closeReason')
+		if (outcome && !reason)
+			return { error: `Write the reason for the outcome ${outcome}.`, field: 'work-close-reason' }
+		if (!outcome && (reason || formText(form, 'closeCause') || formText(form, 'closeEvidence')))
+			return {
+				error: 'A reason, a cause, and tool output go with an outcome. Choose the outcome, or clear them.',
+				field: 'work-close-outcome',
+			}
+		const cause = formText(form, 'closeCause')
+		const evidence = formText(form, 'closeEvidence')
+		return {
+			done: `Closed ${testId}`,
+			write: (actor) =>
+				closeTest(
+					store,
+					actor,
+					actionInput('close_test', {
+						runId,
+						testId,
+						...(outcome ? { outcome, reason } : {}),
+						...(cause ? { cause } : {}),
+						...(evidence ? { evidence: [{ text: evidence }] } : {}),
+					})
+				),
+		}
+	}
+
+	function testAction(
+		request: Request,
+		workId: string,
+		actor: string,
+		token: FormToken,
+		cookies: string[],
+		again: Again,
+		test: TestWrite
+	) {
+		attempt(again, () => {
+			underClaim(token, () => test.write(actor))
+			workDone(request, workId, cookies, test.done)
 		})
 	}
 

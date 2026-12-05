@@ -55,17 +55,17 @@ plugin/                Claude Code plugin. Self-contained. No npm dependencies.
   dist/checkmate.js    one bundled file, generated at release
   dist/client.js       the bundled review UI script
 cli/                   npm package @xoxoai/checkmate
-  src/                 launcher (delegate), entry point
+  src/                 entry point
   plugin/              exact copy of plugin/ at the same version, copied at pack time
 ```
 
 The plugin contains the complete core. A plugin user can do every stage inside Claude Code without the npm package. The skills run `node "<plugin root>/dist/checkmate.js" <command>` with the absolute plugin path.
 
-The plugin also contains the review UI (`checkmate ui`, `/checkmate:ui`). The npm CLI adds `delegate`. It also exposes every core command. `delegate` starts `claude -p --plugin-dir <cli>/plugin`, so the CLI and plugin versions are always the same.
+The plugin also contains the review UI (`checkmate ui`, `/checkmate:ui`). The npm CLI exposes every core command. The built-in QA consumer starts `claude -p --plugin-dir <cli>/plugin`, so the CLI and plugin versions are always the same.
 
 Node.js does not strip TypeScript types for files in `node_modules`. A `.ts` entry point fails in an npm install. For this reason, the release builds one JavaScript bundle with esbuild. The bundle has no runtime dependencies. Source stays in TypeScript. Plugin users do not build anything.
 
-Both paths need Node.js 24.12.0 or later for `node:sqlite`. The host still owns the model, authentication, tools, and permissions. `delegate` passes `--allow` rules through as it does today.
+Both paths need Node.js 24.12.0 or later for `node:sqlite`. The host still owns the model, authentication, tools, and permissions. The `qa` commands pass `--allow` rules through.
 
 ## 5. Identifiers and references
 
@@ -441,7 +441,7 @@ A test can name a test in another plan in `dependsOn`: `["T1", "login:T3"]`. A g
 - Checkmate does not repeat a test automatically. An agent can have done actions of a test that was not closed when the session stopped. The resume output shows each such test with the warning `Actions may have occurred`. The oracle decides to continue it or to record it as `error`.
 - `checkmate run resume <runId> --error T3,T4 --reason <text>` closes the named tests as `error` and records the new attempt in one step.
 - `run begin` and `run resume` return a warning for each started run of the same plan that shares open tests on the same target instance. `run show` and the run overview calculate the warning from current records.
-- A deadline or a worker failure in `delegate` does not finalize the run with `error` for every test, as `toolkit-1` does. The run stays `started`. Recorded outcomes stay. The response says to resume or finish.
+- A deadline or a worker failure in a `qa.execute` work does not finalize the run with `error` for every test, as `toolkit-1` does. The run stays `started`. Recorded outcomes stay. The response says to resume or finish.
 
 ### Result acceptance
 
@@ -505,7 +505,7 @@ T2.A3	agent_observation	The quote does not list the loyalty discount.
 | `export plan\|run <id> --format md\|html\|json [--out <file>]`                                          | plugin  | Print a view, or write it to a new file.                          |
 | `log [--subject <s>]`                                                                                   | plugin  | Read the operation log.                                           |
 | `query "<sql>"`                                                                                         | plugin  | Read-only SQL. The database opens read-only.                      |
-| `delegate <stage> ... --allow <rule>...`                                                                | npm     | Run a stage in a new Claude Code session.                         |
+| `qa <stage> <subject> [--allow <rule>]...`                                                              | plugin  | Request a QA stage work for the built-in consumer.                |
 | `ui [--port <n>]`                                                                                       | plugin  | Start the local review UI.                                        |
 
 ### Operation log and replay
@@ -640,7 +640,7 @@ The skills keep their stages. The instructions change:
 - CLI: compact and JSON output, `--fields`, `--expect-sha`, read-only `query` refuses writes.
 - Operation log: one row per command, refused writes recorded.
 - UI: each action uses the core function, rationale required, stale digest refused with typed text kept, post-redirect-get, Host and Origin checks, escaping, pages work without JavaScript, keyboard navigation, contrast in both themes. Live updates: a write by another process sends an event within 1 second, only subscribed subjects receive it, `Last-Event-ID` replays missed events, a form with typed text is not replaced, a plan revision page shows a newer-revision banner, the connection state shows a reconnect.
-- Packaging: the npm package runs from `node_modules`, `delegate` loads the bundled plugin, and the plugin and CLI versions are equal.
+- Packaging: the npm package runs from `node_modules`, the built-in QA consumer loads the bundled plugin, and the plugin and CLI versions are equal.
 - Live: one plan, revise, approve, execute, resume, and accept cycle with Claude Code.
 
 ## 17. Implementation order

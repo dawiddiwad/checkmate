@@ -78,7 +78,7 @@
 		"number": 13,
 		"name": "Answer a blocking question and update the next actor — stalled workflow.",
 		"status": "covered",
-		"test": "13–16 packaged oracle answers update the handoff, and the UI reflects the same record"
+		"test": "13–16 packaged oracle answers update the next actor, and the UI reflects the same record"
 	},
 	{
 		"number": 14,
@@ -114,7 +114,7 @@
 		"number": 19,
 		"name": "Delegate setup and plan and verify the record — prose or mismatched actor stands in for a receipt.",
 		"status": "covered",
-		"test": "Delegate setup and plan and verify the record — prose or mismatched actor stands in for a receipt."
+		"test": "Request setup and plan as QA work and verify the record — the reply of a worker stands in for a save."
 	},
 	{
 		"number": 20,

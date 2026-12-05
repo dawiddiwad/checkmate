@@ -21,12 +21,12 @@ const readOnly = [
 	['explore', 'show'],
 	['explore', 'status'],
 	['explore', 'wait'],
+	['work', 'wait'],
 ]
 // These record what the person asked for in chat. Only plan edit, revise, and save take a JSON body on stdin.
 const recordWrites = [
 	['gap', 'answer'],
-	['delegate', 'revise'],
-	['delegate', 'wait'],
+	['qa', 'revise'],
 	['scope', 'drop'],
 ]
 const planBodies = [

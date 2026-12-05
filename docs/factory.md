@@ -16,11 +16,11 @@ When asked, Checkmate starts workers through the configured host. It does not ch
 
 - Use Node.js 24.12.0 or later and install the CLI with `npm install -g @xoxoai/checkmate`.
 - Run commands in the workspace that contains `.checkmate/checkmate.db`, or pass `--workspace <path>`.
-- Configure Claude Code or Pi on `PATH` for delegated stages.
+- Configure Claude Code or Pi on `PATH` for the built-in QA consumer.
 - Install Playwright CLI when a test uses a browser. Playwright CLI uses an installed Chrome, or a browser that `playwright-cli install-browser` installs. To use another browser, name its executable in `.playwright/cli.config.json` under `browser.launchOptions.executablePath`; `checkmate setup` checks that it runs.
-- Give `delegate` the tools that the stage needs. The host enforces those permissions.
+- Save the tester rules on the Settings page of the review UI, or give `--allow` to a `qa` command. The built-in QA consumer gives these tools to the stage workers. The host enforces those permissions.
 
-For Claude Code, use `--allow` for each required tool. For Pi, set `CHECKMATE_HARNESS=pi` and omit `--allow` and `--claude-arg` from delegate commands. Pi reads standard input until it ends, so run `pi -p` with `< /dev/null`. Each delegated test runs in its own Pi process with the Checkmate build of its parent. Give a project package approval with `pi --approve` or remove a stale global copy. See [Start Checkmate](start.md#use-a-host-plugin).
+For Claude Code, the default tool rules are the tester rules of the workspace. `--allow` replaces them for one request. For Pi, set `CHECKMATE_HARNESS=pi` and omit `--allow` and `--claude-arg` from `qa` commands. Pi reads standard input until it ends, so run `pi -p` with `< /dev/null`. Each test of a `qa execute` work runs in its own Pi process with the Checkmate build of its parent. Give a project package approval with `pi --approve` or remove a stale global copy. See [Start Checkmate](start.md#use-a-host-plugin).
 
 Read [CLI and record reference](reference.md) for global options and exact command forms. Check `checkmate --help` for the installed version.
 
@@ -44,118 +44,7 @@ checkmate target save shop <<'JSON'
 JSON
 ```
 
-## Mode 1: review a ticket before a build
-
-Use this mode when the oracle needs to review requirements before an application or instance exists. Keep each source as a readable local file. This mode records specification evidence; it does not test a running application.
-
-The target profile describes intended capabilities and operations. Its `readyForLiveExecution` value does not start or verify an application. Add an actual instance only after the factory builds and starts the application.
-
-1. [Prepare a target profile](#prepare-a-target-profile). Do not add an instance yet.
-
-2. Save a local ticket source:
-
-   ```sh
-   printf '%s\n' 'The promotion quote is 240 PLN. Does it replace loyalty?' > ticket.md
-   ```
-
-3. Open a plan for the ticket:
-
-   ```sh
-   checkmate plan open SHOP-12 --target shop@1 \
-     --objective "Check the promotion quote." --source ticket.md
-   ```
-
-4. Save the rules, draft test, and open question:
-
-   ```sh
-   checkmate plan save SHOP-12 <<'JSON'
-   {
-     "requirements":[{"id":"R1","text":"The promotion quote is 240 PLN.","source":"ticket.md"}],
-     "tests":[{"id":"T1","title":"Promotion quote","requirementIds":["R1"],
-       "capability":"http","operations":["read_catalog"],"dependsOn":[],"preconditions":[],
-       "action":"Read the promotion quote.",
-       "assertions":[{"id":"A1","check":"The quote is 240 PLN.","checkKind":"deterministic"}]}],
-     "gaps":[{"id":"G1","severity":"blocking","status":"open","requirementIds":["R1"],
-       "testIds":["T1"],"question":"Does it replace loyalty?",
-       "consequence":"The combined quote is unclear.","decisionId":null}]
-   }
-   JSON
-   ```
-
-5. Review the local ticket source.
-6. Run a tool-free delegated review:
-
-   ```sh
-   checkmate delegate spec SHOP-12@1
-   ```
-
-   The delegated reviewer receives the current source files, plan revision, and applied oracle answers. It has no tools or application instance. It can record source-backed questions, gaps, and specification defects. It cannot answer, approve, or hand off.
-
-   To review without a delegated model, record a source-backed finding and review. A finding must name an open gap and quote a local source. Use the current plan digest for both commands:
-
-   ```sh
-   SHA=$(checkmate plan show SHOP-12@1 --json | node -pe "JSON.parse(require('fs').readFileSync(0)).sha256")
-   checkmate spec finding SHOP-12@1 G1 --kind question --source ticket.md \
-     --evidence "Does it replace loyalty?" --expect-sha "$SHA"
-   checkmate spec review SHOP-12@1 --source ticket.md \
-     --evidence "Does it replace loyalty?" \
-     --rationale "Reviewed the ticket and its open question." --expect-sha "$SHA"
-   ```
-
-7. Read the review status:
-
-   ```sh
-   checkmate spec status SHOP-12@1 --json
-   ```
-
-8. Answer the question:
-
-   ```sh
-   checkmate gap answer SHOP-12 G1 --kind clarify --source ticket.md \
-     --value "The promotion replaces loyalty." --rationale "Product owner decision."
-   ```
-
-9. Apply the answer in a new revision. For this example, the existing assertion already covers the answer:
-
-   ```sh
-   checkmate plan revise SHOP-12 <<'JSON'
-   {"tests":{}}
-   JSON
-   ```
-
-10. Review the new revision. Use `checkmate delegate spec SHOP-12@2`, or record a human review:
-
-    ```sh
-    SHA=$(checkmate plan show SHOP-12@2 --json | node -pe "JSON.parse(require('fs').readFileSync(0)).sha256")
-    checkmate spec review SHOP-12@2 --source ticket.md \
-      --evidence "Does it replace loyalty?" --rationale "Reviewed the applied answer." --expect-sha "$SHA"
-    ```
-
-11. Approve the revision when the target requires approval:
-
-    ```sh
-    checkmate plan approve SHOP-12@2 --rationale "Reviewed the resolved rules."
-    ```
-
-12. Record the handoff with the current digest:
-
-    ```sh
-    SHA=$(checkmate plan show SHOP-12@2 --json | node -pe "JSON.parse(require('fs').readFileSync(0)).sha256")
-    checkmate spec handoff SHOP-12@2 --expect-sha "$SHA" \
-      --rationale "Reviewed current sources and rules."
-    ```
-
-13. Read the handoff status:
-
-    ```sh
-    checkmate spec status SHOP-12@2 --json
-    ```
-
-The examples use revision 2. Replace it with the actual latest revision. A successful handoff returns `ready=true` and the current digest. The handoff refuses changed sources or revisions, missing current review, unresolved findings, open gaps, uncovered rules, and missing required approval. Correct the cause, review the current revision again, and retry. It does not start a build. Existing build-first commands do not require this optional handoff; the factory must check it before it acts on this mode. After handoff, the factory builds and starts the application. Continue from the instance step in [Mode 2](#mode-2-build-first-retest-and-promote) using the reviewed revision.
-
-When a source is external, keep a local copy before review. Checkmate verifies that evidence quotes match a local source; it does not judge whether the review is correct. Sources must be readable local files of at most 40,000 characters.
-
-## Mode 2: build first, retest, and promote
+## Mode 1: build first, retest, and promote
 
 Use this mode when the oracle can approve the ticket rules before the first build.
 
@@ -169,15 +58,15 @@ Use this mode when the oracle can approve the ticket rules before the first buil
      --objective "Check the promotion quote." --source ticket.md
    ```
 
-4. Ask the planner to write the rules and tests:
+4. Write the rules and tests. The QA planner needs a running build and an instance. Before the first build, save the plan yourself with `checkmate plan save SHOP-12`. When a build runs on an instance (steps 9 and 10), ask the planner:
 
    ```sh
-   checkmate delegate plan SHOP-12 --allow Read --allow Bash
+   checkmate qa plan SHOP-12 --build shop-build-1 --instance local --wait 3600
    ```
 
 5. Read the plan and its open gaps with `checkmate status SHOP-12`.
 6. Answer each gap that blocks a test.
-7. Ask the planner to apply answers in a new revision. Update the current revision number.
+7. Ask the planner to apply answers in a new revision with `checkmate qa revise SHOP-12 --wait 3600`. An answer alone does not start a revise. Update the current revision number.
 8. Approve the latest revision when the target requires approval. Replace `SHOP-12@1` with the revision you reviewed:
 
    ```sh
@@ -214,12 +103,12 @@ Replace `shop-build-1` and `shop-build-2` in the commands below with the IDs tha
     ```sh
     checkmate run begin run-1 "$PLAN@$REV" --build shop-build-1 \
       --instance local --partial ready_only
-    checkmate delegate execute run-1 --allow Read --allow Bash
+    checkmate qa execute run-1 --wait 3600
     ```
 
 14. Read the first run and its evidence.
 15. If the first run found a gap, answer it.
-16. If you answered a gap, ask the planner to apply it in a new revision. Update `REV`.
+16. If you answered a gap, ask the planner to apply it in a new revision with `checkmate qa revise "$PLAN" --wait 3600`. Update `REV`.
 17. Approve the latest revision when the target requires approval.
 18. Accept the result when it records what QA observed. This applies even when it records a failure. Acceptance does not mean that the build passed.
 19. Give each real defect and its evidence to the factory.
@@ -231,7 +120,7 @@ Replace `shop-build-1` and `shop-build-2` in the commands below with the IDs tha
     checkmate explore wait <explorationId>
     checkmate run begin run-2 "$PLAN@$REV" --build shop-build-2 \
       --instance local --partial ready_only --retest-of run-1
-    checkmate delegate execute run-2 --allow Read --allow Bash
+    checkmate qa execute run-2 --wait 3600
     checkmate run show run-2
     ```
 
@@ -255,7 +144,7 @@ Promotion is an explicit oracle decision. It requires the latest plan revision, 
 
 To retest, use a new run ID and a distinct build. A run does not change the earlier run.
 
-## Mode 3: run only promoted tests
+## Mode 2: run only promoted tests
 
 Use permanent mode for recurring QA. The factory builds and starts the application, then gives the run an explicit build ID.
 
@@ -279,10 +168,10 @@ Use permanent mode for recurring QA. The factory builds and starts the applicati
      --instance local --promotion "$PROMOTION"
    ```
 
-4. Delegate its execution:
+4. Request its execution:
 
    ```sh
-   checkmate delegate execute run-3 --allow Read --allow Bash
+   checkmate qa execute run-3 --wait 3600
    ```
 
 5. Read the run and its selected promotion:
@@ -293,9 +182,9 @@ Use permanent mode for recurring QA. The factory builds and starts the applicati
 
 The CLI requires `--build`. A build is any text on one line, up to 200 characters. Checkmate removes the spaces around it. `--promotion` is optional; use it to require one exact latest snapshot. Checkmate selects only the immutable tests in the promotion. A later draft cannot change that selection. Permanent mode starts no exploration and creates no discovery gaps or potential-issue findings.
 
-Checkmate refuses a missing, wrong-ticket, stale, empty, rejected, or withdrawn promotion before it starts the run or host. It does not fall back to an older snapshot. A rejected promoted revision or withdrawn source-result acceptance blocks new permanent runs. If the promotion is withdrawn before delegation or resume, Checkmate refuses those actions too. Check `checkmate plan promotions SHOP-12` and fix the current plan or result before you promote again.
+Checkmate refuses a missing, wrong-ticket, stale, empty, rejected, or withdrawn promotion before it starts the run or host. It does not fall back to an older snapshot. A rejected promoted revision or withdrawn source-result acceptance blocks new permanent runs. If the promotion is withdrawn before the execute request or resume, Checkmate refuses those actions too. Check `checkmate plan promotions SHOP-12` and fix the current plan or result before you promote again.
 
-A permanent run can record failed assertions and evidence. Use a normal run to check new behavior. Follow Mode 2 to create a new promotion after a fix.
+A permanent run can record failed assertions and evidence. Use a normal run to check new behavior. Follow [Mode 1](#mode-1-build-first-retest-and-promote) to create a new promotion after a fix.
 
 ## Read status and recover
 
@@ -307,11 +196,11 @@ checkmate inbox
 checkmate run show <runId>
 ```
 
-Follow the `next` lines from status. If a run is still started after a host stop, read the open tests before you resume:
+Follow the `next` lines from status. A `qa` command with `--wait` prints `running` while the work is open. Run `checkmate work wait <workId>` again. When a `qa.execute` work fails, is cancelled, or expires, the run stays started. Read the open tests before you resume:
 
 ```sh
 checkmate run resume <runId>
-checkmate delegate execute <runId> --allow Read --allow Bash
+checkmate qa execute <runId> --wait 3600
 ```
 
 Resume checks the instance, target profile, and run gate. It records a new attempt and lists the open tests. It does not run test actions. When an action may have changed application data and cannot be checked safely, close that test as `error` with a reason. See [Local human-oracle QA](local-qa.md#review-a-result-and-retry) for the recovery steps.
@@ -343,13 +232,14 @@ Exit code 3 means an open blocking gap, or a wait on the oracle (see the table i
 
 Use this one table in CI. Each command has its own row set. Read the exit code and the `reason:` lines, or the JSON fields named here.
 
-| Command                                           | 0                                                              | 1                                                                                                                                                                                                                      | 2                                                                                                                                                                                   | 3                                                                      |
-| ------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `checkmate run show <runId> --gate`               | `passed`: every selected test passed, and coverage is complete | `defects`: a test failed                                                                                                                                                                                               | `could_not_test`, `partial_coverage`, or `unverified_checks`: a test could not run, the run did not finish, a test was not selected, or a deterministic check has no expected value | `blocked_on_oracle`: an open blocking gap waits for an oracle decision |
-| `checkmate status <planId> --fail-on-blocked`     | No open blocking gap, and the plan does not wait on the oracle | The command was rejected                                                                                                                                                                                               | (not used)                                                                                                                                                                          | An open blocking gap, or the plan waits on the oracle                  |
-| `checkmate status <planId>` (no flag)             | Always, for a readable plan                                    | The command was rejected                                                                                                                                                                                               | (not used)                                                                                                                                                                          | (not used)                                                             |
-| `checkmate run gate <planId@rev> --build <build>` | The run can begin                                              | Refused: no test is ready, a data policy is missing, the target is not ready, the plan is not approved, or an assertion has a compound check. With `--partial wait_for_resolution`, an open blocking gap also refuses. | (not used)                                                                                                                                                                          | (not used)                                                             |
-| Any other command                                 | Completed or `needs_decision`                                  | Rejected or an operational error                                                                                                                                                                                       | (not used)                                                                                                                                                                          | (not used)                                                             |
+| Command                                                          | 0                                                              | 1                                                                                                                                                                                                                      | 2                                                                                                                                                                                   | 3                                                                      |
+| ---------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `checkmate run show <runId> --gate`                              | `passed`: every selected test passed, and coverage is complete | `defects`: a test failed                                                                                                                                                                                               | `could_not_test`, `partial_coverage`, or `unverified_checks`: a test could not run, the run did not finish, a test was not selected, or a deterministic check has no expected value | `blocked_on_oracle`: an open blocking gap waits for an oracle decision |
+| `checkmate status <planId> --fail-on-blocked`                    | No open blocking gap, and the plan does not wait on the oracle | The command was rejected                                                                                                                                                                                               | (not used)                                                                                                                                                                          | An open blocking gap, or the plan waits on the oracle                  |
+| `checkmate status <planId>` (no flag)                            | Always, for a readable plan                                    | The command was rejected                                                                                                                                                                                               | (not used)                                                                                                                                                                          | (not used)                                                             |
+| `checkmate run gate <planId@rev> --build <build>`                | The run can begin                                              | Refused: no test is ready, a data policy is missing, the target is not ready, the plan is not approved, or an assertion has a compound check. With `--partial wait_for_resolution`, an open blocking gap also refuses. | (not used)                                                                                                                                                                          | (not used)                                                             |
+| `checkmate work wait <workId>`, and a `qa` command with `--wait` | `completed`, or `running` when the time limit passed           | `interrupted` or `operational_error`: the work failed, was cancelled, or expired, or its runner stopped before it claimed. The hint then gives `checkmate work run <workId>`                                           | (not used)                                                                                                                                                                          | (not used)                                                             |
+| Any other command                                                | Completed or `needs_decision`                                  | Rejected or an operational error                                                                                                                                                                                       | (not used)                                                                                                                                                                          | (not used)                                                             |
 
 A failed test outranks the other codes in `run show --gate`. Partial coverage never exits 0. A run with a deterministic check that the code did not verify never exits 0. The gate names the checks and the revise command. The gate also reports how many verdicts the agent judged (`judgedByAgent`), because those pass without a value comparison.
 
@@ -382,7 +272,7 @@ A deterministic assertion names what is observed and the expected value separate
 
 The child records only the observed value with `run check --observed "300 PLN"`. The code compares it with `expected` and records `passed` or `failed`. `--result` is refused for these assertions. A value that cannot be observed is recorded as `not_checked` with `--reason`.
 
-A deterministic check without an `expected` value is not verified by code. Plan save refuses it, `run begin` refuses a plan that holds one, and `checkmate delegate revise <planId>` migrates it to the current shape without an oracle decision. A check that cannot be split without a decision raises a blocking gap instead. Use `agent_observation` for a judgment that has no value to compare.
+A deterministic check without an `expected` value is not verified by code. Plan save refuses it, `run begin` refuses a plan that holds one, and `checkmate qa revise <planId>` migrates it to the current shape without an oracle decision. A check that cannot be split without a decision raises a blocking gap instead. Use `agent_observation` for a judgment that has no value to compare.
 
 Older plans with check text only still run, but the gate reports them as checks the code cannot compare. Revise the plan to give each comparable value an `observe` and an `expected`.
 

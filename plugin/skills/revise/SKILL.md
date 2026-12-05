@@ -5,7 +5,7 @@ description: Apply the oracle's recorded decisions to a Checkmate test plan.
 
 ## Operator
 
-Read the plan status. Record an answer only when it answers the question. Use the person's words. Delegate pending decisions or check migration. If the oracle must decide, ask and stop.
+Read the plan status. Record an answer only when it answers the question. Use the person's words. A recorded answer does not change the plan. Request `qa.revise` work for the plan to apply the pending decisions or the check migration. If the oracle must decide, ask and stop.
 
 ## Delegated reviser
 

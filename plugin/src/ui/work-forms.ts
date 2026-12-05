@@ -1,4 +1,9 @@
-export type WorkForm = { steps: string[]; fields: Array<{ name: string; label: string; help: string }> }
+import type { WorkBody } from '../work.ts'
+import type { WorkQaPlan } from '../types.ts'
+import { cleanupStatuses } from '../runs.ts'
+
+export type WorkField = { name: string; label: string; help: string; choices?: readonly string[] }
+export type WorkForm = { steps: (work: WorkBody) => string[]; fields: WorkField[] }
 
 const noEntryReason = {
 	name: 'reason',
@@ -6,9 +11,11 @@ const noEntryReason = {
 	help: 'Fill this in only when the exploration recorded no entry.',
 }
 
+const inShell = 'in a shell that has the claim token'
+
 export const workForms: Record<string, WorkForm> = {
 	'qa.explore': {
-		steps: [
+		steps: () => [
 			'Test the build of this work on its instance.',
 			'Record each thing you find with checkmate explore log in a shell that has the claim token.',
 			'The plan needs rules before you finish. Add them in the rules of the plan page. A plan with no revision has no rule editor: give the reason for no rules, and the next built-in test derives them.',
@@ -23,12 +30,64 @@ export const workForms: Record<string, WorkForm> = {
 		],
 	},
 	'qa.follow': {
-		steps: [
+		steps: () => [
 			'Test the oracle answers of this work.',
 			'Record each thing you find with checkmate explore log in a shell that has the claim token.',
 			'One entry is sufficient for the work. The check does not need one entry for each answer.',
 		],
 		fields: [noEntryReason],
+	},
+	'qa.setup': {
+		steps: (work) => [
+			`Check the tools and the access of target ${work.subject}.`,
+			`Run checkmate target save ${work.subject} ${inShell}.`,
+			'Finish after the save. A save that Checkmate rejected does not count.',
+		],
+		fields: [],
+	},
+	'qa.plan': {
+		steps: (work) => {
+			const { build, instance } = work.input as WorkQaPlan
+			return [
+				`Write the plan ${work.subject} for build ${build} on instance ${instance}.`,
+				'Give each requirement a test or an open gap.',
+				`Run checkmate plan save ${work.subject} ${inShell}.`,
+				`If the build contradicts a value that a source states, record the defect now. Run checkmate explore open ${work.subject} --build ${build} --instance ${instance}.`,
+				'Then record the claim with checkmate explore log <explorationId>.',
+				'Finish after the save.',
+			]
+		},
+		fields: [],
+	},
+	'qa.revise': {
+		steps: (work) => [
+			`Apply the recorded answers to plan ${work.subject}.`,
+			`Run checkmate plan revise ${work.subject} ${inShell}.`,
+			'Finish when no decision is pending and no check needs a migration.',
+		],
+		fields: [],
+	},
+	'qa.execute': {
+		steps: (work) => [
+			'Do the action of each test on the instance of the run.',
+			'Record a check for each assertion.',
+			`A failed check needs a defect finding before the finish. Record it with checkmate run finding ${work.subject} ${inShell}.`,
+			'Close each test. A test with no checks closes as error, blocked, or not run, with a reason.',
+			'Give the cleanup of the tool session. Then finish. The finish also finishes the run.',
+		],
+		fields: [
+			{
+				name: 'cleanup',
+				label: 'Cleanup',
+				help: 'The state of the tool session after the run. Empty means not applicable. A failed cleanup finishes the run as an operational error.',
+				choices: cleanupStatuses,
+			},
+			{
+				name: 'cleanupReason',
+				label: 'Cleanup reason',
+				help: 'Say what you closed or why no cleanup was necessary.',
+			},
+		],
 	},
 }
 
@@ -42,11 +101,13 @@ export function workFormOf(type: string) {
 	return Object.hasOwn(workForms, type) ? workForms[type] : null
 }
 
-export function formReply(form: WorkForm, values: Record<string, string>) {
+export function formReply(form: WorkForm, values: Record<string, string>): { reply: unknown } | { error: string } {
 	const filled = form.fields
-		.map((field) => [field.name, values[field.name]?.trim() ?? ''] as const)
+		.map((field) => [field, values[field.name]?.trim() ?? ''] as const)
 		.filter(([, value]) => value)
-	return filled.length ? Object.fromEntries(filled) : null
+	const wrong = filled.find(([field, value]) => field.choices && !field.choices.includes(value))
+	if (wrong) return { error: `${wrong[0].label} must be one of: ${wrong[0].choices!.join(', ')}.` }
+	return { reply: filled.length ? Object.fromEntries(filled.map(([field, value]) => [field.name, value])) : null }
 }
 
 export function jsonReply(text: string): { reply: unknown } | { error: string } {

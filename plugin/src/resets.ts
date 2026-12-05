@@ -6,7 +6,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { requireCondition } from './contracts.ts'
 import { execute, one } from './store.ts'
-import { bornOf, markedProcesses } from './processes.ts'
+import { bornOf, markedProcesses, ownerEnv, runHeld } from './processes.ts'
+import type { Ran } from './processes.ts'
+import type { Env } from './sessions.ts'
 
 export type Reset = NonNullable<Profile['reset']>
 
@@ -62,35 +64,57 @@ function hookSeconds(reset: Reset) {
 	return reset.timeoutSeconds ?? defaultHookSeconds
 }
 
+type Hook = { ok: true; stdout: string } | { ok: false; reason: string }
+
+function hookResult(command: string[], reset: Reset, phase: string, ran: Ran): Hook {
+	if (ran.status === 0) return { ok: true, stdout: ran.stdout.slice(0, hookOutputBytes).trim() }
+	const why = ran.timedOut
+		? `timed out after ${hookSeconds(reset)} seconds`
+		: !ran.started || ran.status === null
+			? 'did not start'
+			: `exited with code ${ran.status}`
+	return { ok: false, reason: `The ${phase} command ${command.join(' ')} ${why}.` }
+}
+
 function runHook(workspace: string, command: string[], marker: string, reset: Reset, phase: string) {
 	const result = spawnSync(command[0], command.slice(1), {
 		cwd: workspace,
 		encoding: 'utf8',
 		timeout: hookSeconds(reset) * 1000,
 		maxBuffer: 1024 * 1024,
-		env: { ...process.env, CHECKMATE_MARKER: marker },
+		env: { ...process.env, ...ownerEnv(), CHECKMATE_MARKER: marker },
 	})
-	if (result.status === 0)
-		return { ok: true as const, stdout: (result.stdout ?? '').slice(0, hookOutputBytes).trim() }
-	const why =
-		result.error?.message.includes('ETIMEDOUT') || result.signal === 'SIGTERM'
-			? `timed out after ${hookSeconds(reset)} seconds`
-			: result.status === null
-				? 'did not start'
-				: `exited with code ${result.status}`
-	return { ok: false as const, reason: `The ${phase} command ${command.join(' ')} ${why}.` }
+	return hookResult(command, reset, phase, {
+		started: result.status !== null,
+		status: result.status,
+		stdout: result.stdout ?? '',
+		timedOut: Boolean(result.error?.message.includes('ETIMEDOUT')) || result.signal === 'SIGTERM',
+	})
 }
+
+const prepareRecovery =
+	'Checkmate started no test. Run the prepare command by hand, read its output, and fix it. Then start again.'
 
 // Prepare runs before a run begins and before an exploration starts. Its output becomes facts for that run.
 export function runPrepare(workspace: string, reset: Reset | null | undefined, marker: string) {
 	if (!reset?.command) return ''
 	const result = runHook(workspace, reset.command, marker, reset, 'prepare')
-	requireCondition(
-		result.ok,
-		result.ok ? '' : result.reason,
-		'Checkmate started no test. Run the prepare command by hand, read its output, and fix it. Then start again.'
-	)
+	requireCondition(result.ok, result.ok ? '' : result.reason, prepareRecovery)
 	return result.stdout
+}
+
+// The prepare of a runner, before each test of its claim. The command is a held child with the
+// environment of the claim, and the runner is not blocked while it runs.
+export async function runPrepareHeld(workspace: string, reset: Reset, marker: string, env: Env) {
+	if (!reset.command) return
+	const [program, ...args] = reset.command
+	const ran = await runHeld(program, args, {
+		cwd: workspace,
+		env: { ...env, CHECKMATE_MARKER: marker },
+		milliseconds: hookSeconds(reset) * 1000,
+	})
+	const result = hookResult(reset.command, reset, 'prepare', ran)
+	requireCondition(result.ok, result.ok ? '' : result.reason, prepareRecovery)
 }
 
 // prepared is false when Checkmate did not run the prepare command: a consumer that is not built in

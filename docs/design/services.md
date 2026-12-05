@@ -1,7 +1,6 @@
 # Design: services and work events
 
-Status: proposal for the owner. No product code has changed.
-Settled by the owner on 2026-12-05: the meaning of Factory (2.3), leasing in core (2.6), and pull transport with push later (2.5).
+Status: accepted by the owner on 2026-12-05, with one open question (section 5). Section 5 lists each decision.
 Base branch: `feature/services`. Line numbers refer to commit `52c43cd5`.
 
 ## Summary
@@ -9,6 +8,8 @@ Base branch: `feature/services`. Line numbers refer to commit `52c43cd5`.
 - Today Checkmate starts AI work in six different ways. Each way has its own trigger, its own log, and its own recovery code.
 - The proposal has one mechanism. Each dispatch becomes **work**: one `requested` event in the store. A **service** claims the work, reports progress, and finishes it.
 - There are three services: **QA**, **Factory**, and **Oracle**. The planner role goes away. QA writes the rules and the tests.
+- The chat is not a service. It is the **assistant** of Checkmate: a built-in agent that core owns. Its turns are work too, so they have the same record and the same recovery.
+- Nothing requests the next work automatically by default. Each automatic link is a setting that the user turns on.
 - A **route** says who does the work of a service: a built-in agent (Claude Code or Pi), an external system, or a person in the review UI. A person can take any work.
 - Services **pull** work. They use one contract through the CLI, the MCP server, or a local HTTP endpoint. Checkmate needs no daemon and stores no secret. A webhook can come later as a notification on top of the same calls.
 - **Factory** is the development service. It receives findings, builds and fixes the product, and delivers a new build to retest.
@@ -32,7 +33,8 @@ flowchart LR
   gates --> store
   qa -.->|lease request| store
   qa -.->|oracle.answer, oracle.permit| store
-  oracle -.->|accepted claims: factory.fix| store
+  ui -->|assistant.turn| assistant[Assistant<br/>built in, owned by core]
+  assistant -->|commands| gates
 ```
 
 ## 1. Current state map
@@ -104,15 +106,16 @@ The skills `status`, `report`, and `ui` only read or export. They dispatch nothi
 
 ### 2.1 Vocabulary
 
-| Term         | Meaning                                                                                                         |
-| ------------ | --------------------------------------------------------------------------------------------------------------- |
-| **Work**     | One unit that Checkmate hands to a service. It has a `workId` and a type, for example `qa.explore`.             |
-| **Event**    | One immutable row about a work: `requested`, `claimed`, `progress`, `result`, `failed`, `expired`, `cancelled`. |
-| **Service**  | An owner of work types: `qa`, `factory`, `oracle`.                                                              |
-| **Route**    | The workspace setting that names the consumer of a service or of one work type.                                 |
-| **Consumer** | The party that claims work: a built-in agent, an external system, or a person.                                  |
-| **Claim**    | The right of one consumer to do one work. It has a token and an expiry time. Progress renews it.                |
-| **Lease**    | The right of one work to use one resource. It lives as long as the claim.                                       |
+| Term          | Meaning                                                                                                              |
+| ------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Work**      | One unit that Checkmate hands to a service. It has a `workId` and a type, for example `qa.explore`.                  |
+| **Event**     | One immutable row about a work: `requested`, `claimed`, `progress`, `result`, `failed`, `expired`, `cancelled`.      |
+| **Service**   | An owner of work types that a route can send to a consumer: `qa`, `factory`, `oracle`.                               |
+| **Assistant** | The built-in agent of Checkmate that a person talks to. Core owns its work type, `assistant.turn`. No route applies. |
+| **Route**     | The workspace setting that names the consumer of a service or of one work type.                                      |
+| **Consumer**  | The party that claims work: a built-in agent, an external system, or a person.                                       |
+| **Claim**     | The right of one consumer to do one work. It has a token and an expiry time. Progress renews it.                     |
+| **Lease**     | The right of one work to use one resource. It lives as long as the claim.                                            |
 
 "Request" stays the word for a chat turn, a plan request, and a target request. "Action" stays the word for an action tool.
 
@@ -132,7 +135,6 @@ The skills `status`, `report`, and `ui` only read or export. They dispatch nothi
 		"level": "standard",
 		"testers": 2
 	},
-	"inputSha256": "…",
 	"cause": null,
 	"dedupeKey": "qa.explore:SHOP-12:shop-build-2",
 	"requestedBy": "dawid",
@@ -144,6 +146,7 @@ The skills `status`, `report`, and `ui` only read or export. They dispatch nothi
 
 - `subject` is the plan, run, exploration, or target ID. It is the same value that the operation log has in `subjects`, so the live refresh of the UI works without a change.
 - `input` has one JSON Schema for each type in `plugin/contracts/`. It holds IDs and options. A consumer reads the records with the read tools. This keeps the event small and the record the single source.
+- The `work` row keeps the SHA-256 digest of this body.
 - `cause` is the `workId` that led to this work. Example: a `qa.explore` work causes an `oracle.permit` work.
 
 **Lifecycle.** State is derived from the events and the clock. No status column exists, as for runs today.
@@ -156,7 +159,7 @@ stateDiagram-v2
   claimed --> result: finish, checks pass
   claimed --> claimed: finish refused (repair)
   claimed --> failed: fail
-  claimed --> requested: claim expired, attempts left
+  claimed --> requested: requeued (claim expired, attempts left)
   claimed --> expired: claim expired, no attempt left
   requested --> expired: deadline passed
   requested --> cancelled: a person stops it
@@ -167,15 +170,16 @@ stateDiagram-v2
   cancelled --> [*]
 ```
 
-| Event       | Written by                                          | Content                                                                                                                         |
-| ----------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `requested` | Core, from a UI or CLI action or from another work. | The envelope.                                                                                                                   |
-| `claimed`   | Core, on a claim call.                              | Consumer name, kind (`builtin`, `external`, `human`), attempt number, `expiresAt`.                                              |
-| `progress`  | The consumer.                                       | Telemetry, see 2.8. Each one moves `expiresAt`.                                                                                 |
-| `result`    | Core, after the completion check.                   | The verified reply: status, the record IDs and digests that the work made.                                                      |
-| `failed`    | The consumer, or core.                              | A cause from a fixed list (`agent_unavailable`, `tool_unavailable`, `resource_unavailable`, `refused`, `deadline`) and reasons. |
-| `expired`   | Core.                                               | Which limit passed: the claim or the deadline.                                                                                  |
-| `cancelled` | Core, on a stop by a person.                        | Actor and reason. A cancelled claim cannot write records.                                                                       |
+| Event       | Written by                                                                         | Content                                                                                                                         |
+| ----------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `requested` | Core, from a UI or CLI action, from another work, or from a link that is on (2.4). | The envelope.                                                                                                                   |
+| `requeued`  | Core.                                                                              | The claim that expired. The work can be claimed again.                                                                          |
+| `claimed`   | Core, on a claim call.                                                             | Consumer name, kind (`builtin`, `external`, `human`), attempt number, `expiresAt`.                                              |
+| `progress`  | The consumer.                                                                      | Telemetry, see 2.8. Each one moves `expiresAt`.                                                                                 |
+| `result`    | Core, after the completion check.                                                  | The verified reply: status, the record IDs and digests that the work made.                                                      |
+| `failed`    | The consumer, or core.                                                             | A cause from a fixed list (`agent_unavailable`, `tool_unavailable`, `resource_unavailable`, `refused`, `deadline`) and reasons. |
+| `expired`   | Core.                                                                              | Which limit passed: the claim or the deadline.                                                                                  |
+| `cancelled` | Core, on a stop by a person.                                                       | Actor and reason. A cancelled claim cannot write records.                                                                       |
 
 **Expiry needs no daemon.** A claim whose `expiresAt` is in the past is expired when it is read. `settleWork` writes the `expired` event and releases the leases. It runs at the start of each work command and in the 1-second timer that the UI server already has (`P/ui/server.ts`, supervisor watch). `settleEnded` does the same thing for runs today.
 
@@ -184,7 +188,7 @@ stateDiagram-v2
 | Step     | Rule                                                                                                                                                                                        |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Request  | `dedupeKey` is unique among the works that are not finished. A second request with the same key returns the first work with `recorded: false`. This replaces the `runningOf(planId)` guard. |
-| Claim    | One `BEGIN IMMEDIATE` transaction. One live claim for each work. The reply gives a random claim token. The store keeps only its digest.                                                     |
+| Claim    | One `BEGIN IMMEDIATE` transaction. One live claim for each work. The reply gives a random claim token. The store keeps only its digest, and the operation log does not get the token.       |
 | Progress | Each has a `seq` number for its claim. A repeated `seq` is ignored.                                                                                                                         |
 | Records  | Each record command already refuses a duplicate or returns `recorded: false`. It now also needs the live claim token.                                                                       |
 | Finish   | One terminal event for each work. A repeated finish with the same token returns the stored reply. A finish with an old token is refused.                                                    |
@@ -196,31 +200,37 @@ stateDiagram-v2
 3. The consumer calls `finish`. Core runs the completion check of the type. A refusal returns the reasons and the claim stays open, so the consumer can repair. This is the repair round of today.
 4. When the check passes, core runs the deterministic steps of the type (for example `firstRevision` and `storeFindings` after an exploration), releases the leases, and writes `result` in the same transaction.
 
-| Type         | Completion check (from the code of today)                                                                               |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `qa.setup`   | A `target save` under this work.                                                                                        |
-| `qa.plan`    | A `plan save` under this work, and revision 1 exists.                                                                   |
-| `qa.revise`  | A `plan revise` under this work, and `reviseNeeded` is false.                                                           |
-| `qa.review`  | A `spec review` under this work on the current plan digest.                                                             |
-| `qa.explore` | At least one accepted journal entry, or a stated reason for none. The plan has rules.                                   |
-| `qa.follow`  | Each tested answer has an entry or a stated reason.                                                                     |
-| `qa.execute` | Each selected test has an outcome. Core then calls `finishRun`. Open tests are closed as `error`, as the launcher does. |
-| `factory.*`  | The reply has a build ID that the plan has not tested, and an instance that passes `instanceCheck`.                     |
-| `oracle.*`   | The matching decision row exists under this work.                                                                       |
+| Type                                 | Completion check (from the code of today)                                                                               |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `qa.setup`                           | A `target save` under this work.                                                                                        |
+| `qa.plan`                            | A `plan save` under this work, and revision 1 exists.                                                                   |
+| `qa.revise`                          | A `plan revise` under this work, and `reviseNeeded` is false.                                                           |
+| `qa.review`                          | A `spec review` under this work on the current plan digest.                                                             |
+| `qa.explore`                         | At least one accepted journal entry, or a stated reason for none. The plan has rules.                                   |
+| `qa.follow`                          | Each tested answer has an entry or a stated reason.                                                                     |
+| `qa.execute`                         | Each selected test has an outcome. Core then calls `finishRun`. Open tests are closed as `error`, as the launcher does. |
+| `factory.build`, `factory.fix`       | The reply has a build ID that the plan has not tested, and an instance that passes `instanceCheck`.                     |
+| `factory.prepare`, `factory.cleanup` | The reply has the status and, for prepare, the facts.                                                                   |
+| `assistant.turn`                     | The reply has the answer text.                                                                                          |
+| `oracle.*`                           | The matching decision row exists under this work.                                                                       |
 
-### 2.3 The three services
+### 2.3 The three services and the assistant
 
 ```mermaid
 flowchart TB
   subgraph QA
     q1[qa.setup] --- q2[qa.plan] --- q3[qa.revise] --- q4[qa.review]
-    q5[qa.explore] --- q6[qa.follow] --- q7[qa.execute] --- q8[qa.chat]
+    q5[qa.explore] --- q6[qa.follow] --- q7[qa.execute]
   end
   subgraph Factory
     f1[factory.build] --- f2[factory.fix]
+    f3[factory.prepare] --- f4[factory.cleanup]
   end
   subgraph Oracle
     o1[oracle.answer] --- o2[oracle.approve] --- o3[oracle.accept] --- o4[oracle.triage] --- o5[oracle.permit]
+  end
+  subgraph Core[Core, not routed]
+    a1[assistant.turn]
   end
 ```
 
@@ -235,19 +245,18 @@ flowchart TB
 | `qa.explore` | `explore start`, `test`, `start_test`, the UI buttons | Plan, build, instance, level.          | Lease requests, journal entries, `oracle.permit`, `oracle.answer`. |
 | `qa.follow`  | `explore follow`, `follow_test`                       | Oracle answers not yet tested.         | Journal entries.                                                   |
 | `qa.execute` | `delegate execute` and the probe                      | A started run.                         | Lease requests, checks, outcomes, findings, run gaps.              |
-| `qa.chat`    | A chat turn                                           | The text and the chat context.         | An answer. The commands that it runs are normal writes.            |
 
 **Where the planner duties go.**
 
-| Planner duty today                                   | New home                                                                                     |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Derive the rules of a plan (rules clerk)             | Inside `qa.plan` and `qa.explore`. `plan_rules` stays the record.                            |
-| Write tests, assertions, and gaps before a build     | `qa.plan`.                                                                                   |
-| Apply oracle answers in a new revision               | `qa.revise`. Core requests it when an answer is recorded, as `answer_gap` does today.        |
-| Review a ticket before a build                       | `qa.review`.                                                                                 |
-| First revision from an exploration (`firstRevision`) | Deterministic step of the `qa.explore` completion. No agent.                                 |
-| `Role` value `planner` in `P/views.ts:375`           | Removed. `needs_plan` and `needs_revision` wait on `qa`.                                     |
-| Skills `plan` and `revise`, actor `claude:plan`      | Removed as skills. Their worker instructions become the briefs of `qa.plan` and `qa.revise`. |
+| Planner duty today                                   | New home                                                                                                              |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Derive the rules of a plan (rules clerk)             | Inside `qa.plan` and `qa.explore`. `plan_rules` stays the record.                                                     |
+| Write tests, assertions, and gaps before a build     | `qa.plan`.                                                                                                            |
+| Apply oracle answers in a new revision               | `qa.revise`. A person or a pipeline requests it. Core requests it only when the link `reviseAfterAnswer` is on (2.4). |
+| Review a ticket before a build                       | `qa.review`.                                                                                                          |
+| First revision from an exploration (`firstRevision`) | Deterministic step of the `qa.explore` completion. No agent.                                                          |
+| `Role` value `planner` in `P/views.ts:375`           | Removed. `needs_plan` and `needs_revision` wait on `qa`.                                                              |
+| Skills `plan` and `revise`, actor `claude:plan`      | Removed as skills. Their worker instructions become the briefs of `qa.plan` and `qa.revise`.                          |
 
 **Factory** is the development service. It builds and fixes the product under test. It receives findings and delivers new builds to retest. The owner settled this meaning. It matches the codebase: "Checks out code, builds it, starts and resets the application, and fixes defects" (`docs/factory.md:9`), `startup.owner: factory` in the profile, and `waitsOn = factory` for `defects_open`.
 
@@ -256,7 +265,14 @@ flowchart TB
 | `factory.build` | A person builds, starts the application, and runs `target instance add`. | Target, plan, and the source revision or ticket to build. | A build ID and a running instance: entries and environment.  |
 | `factory.fix`   | `claim handoff`, `defects.txt`, and the `defects_open` wait.             | The accepted claims and failed tests with their evidence. | A new build ID and its instance, or a refusal with a reason. |
 
-Core records the reply with the commands of today: it adds the instance and the build of the plan. The loop state then becomes `needs_retest`, which waits on QA. Factory does not grant resources and does not reset test data. Core does that with leases (2.6).
+Core records the reply with the commands of today: it adds the instance and the build of the plan. The loop state then becomes `needs_retest`, which waits on QA. Core requests the retest only when the link `retestAfterBuild` is on (2.4).
+
+Factory does not grant resources. Core does that with leases (2.6). By default core also resets the test data. A target can give that work to Factory:
+
+| Type              | When                                                                  | Input                                   | Reply                                              |
+| ----------------- | --------------------------------------------------------------------- | --------------------------------------- | -------------------------------------------------- |
+| `factory.prepare` | At the grant of a lease, when the profile has `reset.owner: factory`. | Instance, marker, the leased resources. | Facts for the testers (user names, record IDs).    |
+| `factory.cleanup` | At the release of a lease, same condition.                            | Instance, marker.                       | Completed or failed. It does not change a verdict. |
 
 **Oracle** decides. It owns scope, answers, approvals, acceptance, and permissions.
 
@@ -270,7 +286,19 @@ Core records the reply with the commands of today: it adds the instance and the 
 
 Core writes the oracle work in the same transaction as the record that creates the wait. The decision command finishes it. The inbox becomes a view of the open oracle work, so the two cannot differ. Promotion and scope changes stay commands that the oracle starts. Nobody dispatches them.
 
-The rule "Target content cannot authorize a change to the request or plan" stays. A route can send oracle work to an external system. Core refuses a built-in agent as the oracle consumer.
+**Who can be the Oracle** is a setting (2.4):
+
+- The default consumer is a person. A route can send oracle work to an external system.
+- `oracle.approve`, `oracle.accept`, and the command `plan promote` are **guarded**. The route of the service does not apply to them. They stay with a person until the user sets a route for each of them by name.
+- A built-in agent can be the oracle when the user chooses it. The Settings page and the `services` setting then show this disclaimer, and the user must confirm it: "With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides."
+- Each oracle decision keeps the actor and the consumer kind in its record, so a report can show which decisions an agent made.
+
+**The assistant** is the chat. It is the built-in agent of Checkmate that helps a person understand the situation, act on it, and describe it. Core owns it. It is not a service and has no route.
+
+- **A turn is work.** Each turn is one `assistant.turn` work with the chat as its subject. The UI requests it. The built-in assistant runner claims it, reports activity and usage, and finishes it with the answer. A turn is the only way to start the assistant, so no path starts an agent without an event.
+- **Recovery is the common one.** A runner that stops lets its claim expire. A turn has one attempt: core does not run it again, because a second run could repeat a command. The turn becomes `expired`, and the chat shows it as interrupted. The `staleRequests` code and the in-memory queue of `P/ui/requester.ts` go away. The limits "3 turns at one time, one for each chat" become a rule of the runner when it claims.
+- **What it can do.** It runs the commands of today with the allow-list of today (`chatCommandAllowed`). Its writes are normal operations with the `work_id` of the turn, so "Saved this turn" reads the operation log. When it starts work, it requests it as a person does.
+- **Ready to expose later.** An outside agent would be a requester and not a consumer: it requests an `assistant.turn` and reads the result with the same work calls. Nothing in the model needs to change for that. It needs a token for requesters and a decision on what an outside requester can ask for. That is a later slice and is not in the first release.
 
 ### 2.4 Configuration and routes
 
@@ -283,7 +311,13 @@ One workspace setting, `services`, in `workspace_settings`. The Settings page ed
 	"oracle": { "consumer": "human" },
 	"types": {
 		"qa.execute": { "consumer": "external", "name": "ci-runner" },
-		"factory.fix": { "consumer": "external", "name": "dev-agents" }
+		"factory.fix": { "consumer": "external", "name": "dev-agents" },
+		"oracle.answer": { "consumer": "builtin", "harness": "claude", "confirmed": "ai-oracle" }
+	},
+	"next": {
+		"reviseAfterAnswer": false,
+		"fixAfterAcceptedClaim": false,
+		"retestAfterBuild": false
 	}
 }
 ```
@@ -297,10 +331,25 @@ One workspace setting, `services`, in `workspace_settings`. The Settings page ed
 
 Rules:
 
-- A type route wins over its service route. The default is the behaviour of today: QA `builtin`, Factory `human`, Oracle `human`.
+- A type route wins over its service route. The defaults: QA `builtin`, Factory `human`, Oracle `human`.
+- A built-in oracle route needs `confirmed`. Core refuses it without that field. Guarded oracle types take only a type route (2.3).
+- `assistant.turn` has no route. Core refuses a route for it.
 - **A person can take any work** that has no live claim, whatever its route says. The UI shows "Take this work". A person can also cancel a claim and take the work over. This is how "leave some or all to humans" works without a second code path.
 - The host still owns models, credentials, tools, and permissions. A route names a harness. It holds no key.
-- The actor of a consumer is recorded as `qa:<name>`, `factory:<name>`, or the name of the person. The actor stays a record and is not a proof of identity (open question 7).
+- **Trust.** Each external route has one token in a local file in `.checkmate/` with mode 0600. There is no other authentication for now. The actor of a consumer is recorded as `qa:<name>`, `factory:<name>`, or the name of the person. The actor stays a record and is not a proof of identity.
+
+**Automatic next work.** By default core requests no work by itself. A person, a skill, or a pipeline requests each work. The status still shows the next step as text, as today. The `next` field turns on each link separately:
+
+| Link                    | When it is on                                                                                       | Today                                                |
+| ----------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `reviseAfterAnswer`     | A recorded oracle answer requests `qa.revise` for the plan.                                         | Automatic in `answer_gap` (`P/action-tools.ts:276`). |
+| `fixAfterAcceptedClaim` | An accepted claim requests `factory.fix`.                                                           | A person runs `claim handoff`.                       |
+| `retestAfterBuild`      | A `factory.build` or `factory.fix` result requests the retest of the open defects on the new build. | A person runs `run begin --retest-of`.               |
+
+- Each link is one function that runs in the transaction of its trigger and writes one `requested` event with the trigger as its `cause`. The `dedupeKey` stops a second request.
+- The list of links is closed. A new link is a code change, not a rule language.
+- With all links off, the behaviour is stricter than today: an answer no longer starts a reviser. This is the decision of the owner.
+- Work that core must do to keep the record correct is not a link and is always on: the release of leases, the cleanup at the end of a work, and the oracle work that a new gap or result creates.
 
 ### 2.5 Transport
 
@@ -339,16 +388,17 @@ Reasons:
 - The grant must be one transaction on the store that all consumers share. A built-in QA agent, an external QA system, and a person can work on one instance at the same time. No service can decide for the others.
 - The configuration that decides the grant (profile, instance, data policy) is already in the store.
 - Recovery after a crash must not wait for an agent or a person. Core can release a lease when a claim expires. A service that is down cannot.
-- The prepare and cleanup commands of the profile stay with core. Core runs the prepare command when it grants the leases of a work, and the cleanup command when it releases them. This is `runPrepare` and the owed cleanups of today, moved from "start of a run" to "grant of a lease".
+- By default the prepare and cleanup commands of the profile stay with core. Core runs the prepare command when it grants the leases of a work, and the cleanup command when it releases them. This is `runPrepare` and the owed cleanups of today, moved from "start of a run" to "grant of a lease".
+- A target can give the reset to Factory with `reset.owner: factory` in its profile. Core then requests `factory.prepare` at the grant and `factory.cleanup` at the release. The lease is granted when `factory.prepare` has its result. After a crash, the `factory.cleanup` work stays requested until Factory does it, and the slot stays held until then.
 
 **Configuration.**
 
-| Where                            | New field                                                                              | Decides                                                                                                                                                                              |
-| -------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Profile (target, all instances)  | `leases`: for each resource kind, `per` (`work` or `tester`), `required`, `maxSeconds` | What a work needs before it can touch the target.                                                                                                                                    |
-| Instance                         | `slots`: how many works can use it at one time.                                        | Concurrency on the instance.                                                                                                                                                         |
-| Resource records for an instance | `target resource add <target> <instance> <kind> <id> --reference … --facts …`          | The pool: the test accounts that exist. Retired as instances are.                                                                                                                    |
-| Data policy (`reset.owner`)      | No new field.                                                                          | `checkmate` (reset command): `slots` is 1, because a reset erases the data of other works. `isolation`: shared slots, one account for each tester. `environment`: slots as declared. |
+| Where                            | New field                                                                              | Decides                                                                                                                                                                                            |
+| -------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profile (target, all instances)  | `leases`: for each resource kind, `per` (`work` or `tester`), `required`, `maxSeconds` | What a work needs before it can touch the target.                                                                                                                                                  |
+| Instance                         | `slots`: how many works can use it at one time.                                        | Concurrency on the instance.                                                                                                                                                                       |
+| Resource records for an instance | `target resource add <target> <instance> <kind> <id> --reference … --facts …`          | The pool: the test accounts that exist. Retired as instances are.                                                                                                                                  |
+| Data policy (`reset.owner`)      | New value `factory`.                                                                   | `checkmate` (reset command) and `factory`: `slots` is 1, because a reset erases the data of other works. `isolation`: shared slots, one account for each tester. `environment`: slots as declared. |
 
 A resource record holds names and facts: a user name, a role, and `references` to host secrets. It never holds a password or a token. This is the rule that `instanceCheck` enforces today for entry URLs.
 
@@ -391,7 +441,7 @@ Schema version 9. Checkmate has no users: no migration, and no code that reads t
 
 | Table                               | Columns                                                                               | Note                                                            |
 | ----------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `work`                              | `work_id`, `type`, `subject`, `cause`, `dedupe_key`, `body`, `sha256`, `operation_id` | Immutable.                                                      |
+| `work`                              | `work_id`, `type`, `subject`, `cause`, `dedupe_key`, `sha256`, `body`, `operation_id` | Immutable. `body` is the envelope.                              |
 | `work_events`                       | `work_id`, `at`, `step`, `who`, `status`, `detail`, `operation_id`                    | Replaces `exploration_events` and `request_events`. Same shape. |
 | `resources`, `resource_retirements` | `target_id`, `instance_id`, `kind`, `resource_id`, `body`, `operation_id`             | As `instances` and `instance_retirements`.                      |
 | `leases`, `lease_events`            | `lease_id`, `work_id`, resource key; `step` is `requested`, `granted`, `released`     | State is derived.                                               |
@@ -479,6 +529,7 @@ sequenceDiagram
   C-->>UI: result event, page refreshes
   C->>O: oracle.triage and oracle.answer for the open claims and questions
   O->>C: claim accept
+  Note over C,F: A person requests factory.fix. Core requests it only when fixAfterAcceptedClaim is on.
   C->>F: factory.fix (the accepted claims with evidence)
   F-->>C: result: new build ID and instance. The plan now waits on QA for a retest.
   Note over C,Q: The QA consumer stops reporting: the claim expires, the leases are released, the work returns to requested.
@@ -490,24 +541,25 @@ The built-in QA consumer keeps the supervisor, the testers, the recorder, the me
 
 Each slice is one branch from `feature/services` and one pull request into it. Each ends with `npm run phase:verify` green. **M** = mechanical, for the cheaper model. **J** = needs design judgment.
 
-| #   | Branch                      | Kind | What it does                                                                                                                                                                                                           | Touches                                                                                                                                                          |
-| --- | --------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `services/work-store`       | J    | Tables `work` and `work_events`, the envelope schema, request, claim, report, finish, fail, cancel, `settleWork`, the `work` CLI, the work actions. No caller yet.                                                     | `P/store.ts`, new `P/work.ts`, `P/cli.ts`, `plugin/contracts/`, `P/actions.ts`, `P/action-tools.ts`, `docs/reference.md`                                         |
-| 2   | `services/routes`           | M    | Setting `services`, route lookup, the detached runner `checkmate work run`, the Settings section.                                                                                                                      | `P/settings.ts`, `P/work.ts`, `P/ui/screens/settings.ts`                                                                                                         |
-| 3   | `services/qa-explore`       | J    | UI, CLI, and `start_test` request `qa.explore` and `qa.follow`. The supervisor becomes the built-in consumer: claim, report, finish. Stop becomes cancel.                                                              | `P/explorers.ts`, `P/explorations.ts`, `P/modes.ts`, `P/ui/server.ts`, `test/explorations.ts`                                                                    |
-| 4   | `services/qa-stages`        | M    | `delegate setup`, `plan`, `revise`, `execute`, `spec` become `qa.*` work. The launcher becomes the built-in consumer. `verifiedBy` becomes the completion checks. The `delegate` command is removed.                   | `cli/src/launcher.ts`, `cli/src/spec.ts`, `cli/src/main.ts`, `P/action-tools.ts`, `test/e2e/`                                                                    |
-| 5   | `services/planner-removal`  | M    | Remove the `planner` role, the `plan` and `revise` skills, and the `claude:plan` actors. Their instructions become QA briefs. Update the docs.                                                                         | `P/views.ts`, `scripts/templates/`, `plugin/skills/`, `plugin/references/`, `docs/*.md`, `.agents/wiki/architecture.md`                                          |
-| 6   | `services/session-and-chat` | M    | The session path claims `qa.explore` work (consumer `session`). A chat turn becomes `qa.chat` work with the requester as its consumer.                                                                                 | `P/agents.ts`, `P/ui/requester.ts`, `P/requests.ts`, `scripts/templates/plugin/skills/test/`, `plugin/pi/`                                                       |
-| 7   | `services/events-fold`      | M    | Remove `exploration_events` and `request_events`. Their writers and readers use `work_events`. `costs.ts` reads `usage` items.                                                                                         | `P/explorations.ts`, `P/explorers.ts`, `P/requests.ts`, `P/costs.ts`, `P/views.ts`, `P/permissions.ts`                                                           |
-| 8   | `services/oracle-work`      | J    | Oracle waits become `oracle.*` work in the transaction that creates them. Decision commands finish them. Permission requests become `oracle.permit`. The inbox reads open oracle work.                                 | `P/plans.ts`, `P/journal.ts`, `P/runs.ts`, `P/permissions.ts`, `P/views.ts`, `P/ui/hooks.ts`                                                                     |
-| 9   | `services/leases`           | J    | Resources, leases, the profile and instance fields, `lease_resource`, the slot rule. Prepare and cleanup commands run at grant and release. The built-in QA consumer asks for leases. `runOverlapWarnings` is removed. | `P/targets.ts`, new `P/leases.ts`, `P/resets.ts`, `P/cleanups.ts`, `plugin/contracts/profile.schema.json`, `instance.schema.json`, `P/runs.ts`, `P/explorers.ts` |
-| 10  | `services/factory`          | J    | `factory.build` and `factory.fix`. An accepted claim and `claim handoff` request `factory.fix`. The reply records the build and the instance. The `handoffs` table is removed.                                         | `P/journal.ts`, `P/targets.ts`, `P/views.ts`, `P/ui/server.ts`, `docs/factory.md`                                                                                |
-| 11  | `services/http`             | M    | `POST /api/actions/<action>` on the UI server with route tokens. A sample external consumer as an e2e host.                                                                                                            | `P/ui/server.ts`, `P/ui/hooks.ts`, `test/e2e/`, `docs/`                                                                                                          |
-| 12  | `services/human-work`       | J    | The Activity page lists work. A person can take, report, and finish any work. Forms to record a check and close a test.                                                                                                | `P/ui/screens/`, `P/ui/components/`, `P/ui/client/`, the catalogue                                                                                               |
+| #   | Branch                           | Kind | What it does                                                                                                                                                                                                                                                                       | Touches                                                                                                                                                          |
+| --- | -------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `services/work-store`            | J    | Tables `work` and `work_events`, the envelope schema, request, claim, report, finish, fail, cancel, `settleWork`, the `work` CLI, the work actions, `operations.work_id`, and the completion-check hook. No work type and no caller yet.                                           | `P/store.ts`, new `P/work.ts`, `P/cli.ts`, `plugin/contracts/`, `P/actions.ts`, `P/action-tools.ts`, `docs/reference.md`                                         |
+| 2   | `services/routes`                | M    | Setting `services` with routes, the `next` links (all off), and the oracle rules with the disclaimer. Route lookup, the detached runner `checkmate work run`, the Settings section.                                                                                                | `P/settings.ts`, `P/work.ts`, `P/ui/screens/settings.ts`                                                                                                         |
+| 3   | `services/qa-explore`            | J    | UI, CLI, and `start_test` request `qa.explore` and `qa.follow`. The supervisor becomes the built-in consumer: claim, report, finish. Stop becomes cancel.                                                                                                                          | `P/explorers.ts`, `P/explorations.ts`, `P/modes.ts`, `P/ui/server.ts`, `test/explorations.ts`                                                                    |
+| 4   | `services/qa-stages`             | M    | `delegate setup`, `plan`, `revise`, `execute`, `spec` become `qa.*` work. The launcher becomes the built-in consumer. `verifiedBy` becomes the completion checks. The `delegate` command is removed.                                                                               | `cli/src/launcher.ts`, `cli/src/spec.ts`, `cli/src/main.ts`, `P/action-tools.ts`, `test/e2e/`                                                                    |
+| 5   | `services/planner-removal`       | M    | Remove the `planner` role, the `plan` and `revise` skills, and the `claude:plan` actors. Their instructions become QA briefs. Update the docs.                                                                                                                                     | `P/views.ts`, `scripts/templates/`, `plugin/skills/`, `plugin/references/`, `docs/*.md`, `.agents/wiki/architecture.md`                                          |
+| 6   | `services/session-and-assistant` | M    | The session path claims `qa.explore` work (consumer `session`). A chat turn becomes `assistant.turn` work that core owns. The requester becomes its runner. `staleRequests` and the in-memory queue are removed.                                                                   | `P/agents.ts`, `P/ui/requester.ts`, `P/requests.ts`, `scripts/templates/plugin/skills/test/`, `plugin/pi/`                                                       |
+| 7   | `services/events-fold`           | M    | Remove `exploration_events` and `request_events`. Their writers and readers use `work_events`. `costs.ts` reads `usage` items.                                                                                                                                                     | `P/explorations.ts`, `P/explorers.ts`, `P/requests.ts`, `P/costs.ts`, `P/views.ts`, `P/permissions.ts`                                                           |
+| 8   | `services/oracle-work`           | J    | Oracle waits become `oracle.*` work in the transaction that creates them. Decision commands finish them. Permission requests become `oracle.permit`. The inbox reads open oracle work. Guarded types, and the built-in oracle with its confirmation. The link `reviseAfterAnswer`. | `P/plans.ts`, `P/journal.ts`, `P/runs.ts`, `P/permissions.ts`, `P/views.ts`, `P/ui/hooks.ts`                                                                     |
+| 9   | `services/leases`                | J    | Resources, leases, the profile and instance fields, `lease_resource`, the slot rule. Prepare and cleanup commands run at grant and release, or `reset.owner: factory` requests the Factory work. The built-in QA consumer asks for leases. `runOverlapWarnings` is removed.        | `P/targets.ts`, new `P/leases.ts`, `P/resets.ts`, `P/cleanups.ts`, `plugin/contracts/profile.schema.json`, `instance.schema.json`, `P/runs.ts`, `P/explorers.ts` |
+| 10  | `services/factory`               | J    | `factory.build`, `factory.fix`, `factory.prepare`, `factory.cleanup`. `claim handoff` requests `factory.fix`. The reply records the build and the instance. The `handoffs` table is removed. The links `fixAfterAcceptedClaim` and `retestAfterBuild`.                             | `P/journal.ts`, `P/targets.ts`, `P/views.ts`, `P/ui/server.ts`, `docs/factory.md`                                                                                |
+| 11  | `services/http`                  | M    | `POST /api/actions/<action>` on the UI server with route tokens. A sample external consumer as an e2e host.                                                                                                                                                                        | `P/ui/server.ts`, `P/ui/hooks.ts`, `test/e2e/`, `docs/`                                                                                                          |
+| 12  | `services/human-work`            | J    | The Activity page lists work. A person can take, report, and finish any work. Forms to record a check and close a test.                                                                                                                                                            | `P/ui/screens/`, `P/ui/components/`, `P/ui/client/`, the catalogue                                                                                               |
+| 13  | `services/webhooks`              | M    | Later, not in the first release. A notifier with one cursor for each route posts `{workId, type, subject}` for new `requested` events. No change to the event tables.                                                                                                              | New `P/notify.ts`, `P/settings.ts`, `P/cli.ts`, `docs/`                                                                                                          |
 
-| 13 | `services/webhooks` | M | Later, not in the first release. A notifier with one cursor for each route posts `{workId, type, subject}` for new `requested` events. No change to the event tables. | New `P/notify.ts`, `P/settings.ts`, `P/cli.ts`, `docs/` |
+| 14 | `services/assistant-api` | J | Later, not in the first release. An outside agent requests `assistant.turn` and reads the result. | `P/work.ts`, `P/ui/server.ts`, `docs/` |
 
-Order: 1 and 2 first. 3 to 7 need them and can go in order. 8, 9, and 10 need 1 to 3. 11 and 12 can start after 3. 13 needs 11 and comes after the first release.
+Order: 1 first. After 1, these can run in parallel: 2 (routes), 3 (`qa.explore`), 6 (session and assistant), 8 (oracle work), and 11 (HTTP). 4 and 5 wait for open question 1 in section 5. 7 needs 3, 4, and 6. 9 needs 3. 10 needs 8 and 9. 12 needs 2 and 8. 13 and 14 need 11 and come after the first release.
 
 **Collisions with other open work.**
 
@@ -517,38 +569,26 @@ Order: 1 and 2 first. 3 to 7 need them and can go in order. 8, 9, and 10 need 1 
 - The slim plugin install work changes what is packed. Slices 1, 4, and 5 add contracts, remove skills, and remove `delegate` from `cli/`. Agree the file list with that worker before slice 4.
 - Slice 5 edits `scripts/templates/` and the generated skills. No other slice should edit a skill at the same time.
 
-## 5. Open questions for the owner
+## 5. Decisions and the open question
 
-Three earlier questions are settled and are now part of the design: the meaning of Factory, leasing in core, and pull transport with push later. These remain, ranked by how much the answer changes the design.
+### Settled by the owner on 2026-12-05
 
-1. **How large is one event: a service task or one agent step?**
-   Recommended: one event for each service task (`qa.explore` is one work). The study, test, record, merge, and verify steps stay inside the built-in QA service and show as telemetry.
-   Alternative: each step is an event. A person or another system could then do only the merge or only the verify. The public contract grows from 15 types to more than 20, and the inner design of the built-in QA becomes something that outside systems depend on.
+| Topic                   | Decision                                                                                                                                                                                                | Section  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Factory                 | The development service. It builds and fixes the product, receives findings, and delivers builds to retest.                                                                                             | 2.3      |
+| First build             | Factory work: `factory.build`.                                                                                                                                                                          | 2.3      |
+| Leasing                 | In Checkmate core. A service asks core for a lease.                                                                                                                                                     | 2.6      |
+| Data reset and accounts | Configurable. Default: core, at the grant and the release of a lease. A target can give it to Factory.                                                                                                  | 2.6      |
+| Transport               | Pull now. A webhook comes later as a notification on the same calls. No delivery state in the events.                                                                                                   | 2.5      |
+| Event size              | One event for each service task. The steps of the built-in QA are telemetry.                                                                                                                            | 2.2, 2.8 |
+| Automatic next work     | Configurable for each link. Default: all off.                                                                                                                                                           | 2.4      |
+| Oracle                  | Configurable. Default: a person, or an external system by route. Approval, acceptance, and promotion stay with a person until set by name. A built-in AI oracle is allowed with a confirmed disclaimer. | 2.3, 2.4 |
+| Consumer trust          | One token for each external route in a local file. No other authentication for now.                                                                                                                     | 2.4      |
+| Chat                    | The built-in assistant of Checkmate, owned by core, not a service. Its turns are `assistant.turn` work. It can be opened to outside requesters later.                                                   | 2.3      |
 
-2. **Does core request the next work by itself?**
-   Recommended: only the links that exist today or that the settled design names: an answer requests `qa.revise`, and an accepted claim requests `factory.fix`. A person, a skill, or a pipeline requests the others, and that includes the retest after a fixed build.
-   Alternative: full autopilot from the loop state (`loop` in `P/views.ts`): a new build from Factory requests the retest at once. It is a small addition after slice 10, but it makes core an orchestrator, and a wrong rule starts paid agent work with nobody asking.
+### Open
 
-3. **Can the Oracle be something other than a person?**
-   Recommended: yes for an external system by route, no for a built-in agent. Approval, acceptance, and promotion default to a person.
-   Alternative: allow a built-in AI oracle. Then the rule that target content cannot authorize a change has no guard, because the agent that reads the target also decides.
-
-4. **Does planning before a build stay?**
+1. **Does planning before a build stay?**
    Recommended: yes, as `qa.plan` and `qa.review`. Only the planner role and its skills go away. Factory Mode 1 (review a ticket before a build) keeps working.
    Alternative: a plan comes only from an exploration. Then `qa.plan`, `qa.review`, and the spec handoff are removed, and Mode 1 of `docs/factory.md` is deleted.
-
-5. **Who resets test data and prepares a leased account?**
-   Recommended: core, with the prepare and cleanup commands of the profile, at the grant and the release of a lease. Factory stays a development service.
-   Alternative: a `factory.prepare` event. A reset could then be routed to an external system or a person, but each start of a test waits for Factory, and a crash cleanup depends on a service that can be down.
-
-6. **Is the first build also Factory work?**
-   Recommended: yes. `factory.build` gives the first build and its instance, so a pipeline or a person does not need `target instance add`.
-   Alternative: Factory has only `factory.fix`. A person or a pipeline registers the first instance, as today. The contract is smaller, but the first run of each plan stays a manual step.
-
-7. **How much do we trust the name of a consumer?**
-   Recommended: one token for each external route, in a local file with mode 0600. The actor stays a record and not a proof of identity, as the store design says.
-   Alternative: real authentication for each service. That needs key management in Checkmate, which the project rules forbid today.
-
-8. **Which service owns a chat turn?**
-   Recommended: QA, as `qa.chat`. The chat is the way a person talks to QA about a plan.
-   Alternative: the chat stays outside the event model. Then one path still starts an agent with no event, and its recovery code (`staleRequests`) stays.
+   Slices 4 and 5 wait for this answer. Slices 1, 2, 3, 6, 8, and 11 do not depend on it.

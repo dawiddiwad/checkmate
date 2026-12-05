@@ -237,22 +237,32 @@ export function hookTokenPath(workspace: string) {
 // group or others. Otherwise it makes a new secret in a new private file and renames it over the old one.
 function tokenFile(path: string, renew: boolean) {
 	if (!renew) {
-		try {
-			const file = openSync(path, 'r')
-			try {
-				const stored = readFileSync(file, 'utf8').trim()
-				if ((fstatSync(file).mode & 0o077) === 0 && /^[0-9a-f]{64}$/.test(stored)) return stored
-			} finally {
-				closeSync(file)
-			}
-		} catch {}
+		const stored = readPrivateFile(path)
+		if (stored !== undefined && /^[0-9a-f]{64}$/.test(stored)) return stored
 	}
 	const made = randomBytes(32).toString('hex')
+	writePrivateFile(path, made)
+	return made
+}
+
+export function readPrivateFile(path: string) {
+	try {
+		const file = openSync(path, 'r')
+		try {
+			return (fstatSync(file).mode & 0o077) === 0 ? readFileSync(file, 'utf8').trim() : undefined
+		} finally {
+			closeSync(file)
+		}
+	} catch {
+		return undefined
+	}
+}
+
+export function writePrivateFile(path: string, text: string) {
 	mkdirSync(dirname(path), { recursive: true })
 	const fresh = `${path}.${randomBytes(6).toString('hex')}`
-	writeFileSync(fresh, made, { mode: 0o600, flag: 'wx' })
+	writeFileSync(fresh, text, { mode: 0o600, flag: 'wx' })
 	renameSync(fresh, path)
-	return made
 }
 
 export function workspaceHookToken(workspace: string, renew = false) {

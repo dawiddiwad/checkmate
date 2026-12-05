@@ -21,7 +21,7 @@ import {
 	write,
 } from './store.ts'
 import { Refusal, requireChoice, requireCondition, requireText, requireWellFormed, validate } from './contracts.ts'
-import { claimSecondsOf, guardedTypes, isRouted, routeOf } from './settings.ts'
+import { claimSecondsOf, guardedTypes, humanClaimSecondsOf, isRouted, routeOf } from './settings.ts'
 import { checkmateScript } from './sessions.ts'
 import {
 	oracleAcceptInput,
@@ -380,9 +380,63 @@ export function claimWork(store: Store, actor: string | undefined, input: NonNul
 				return {
 					consumer: input.consumer,
 					kind,
-					claimSeconds: input.claimSeconds ?? claimSecondsOf(store, body.type),
+					claimSeconds:
+						input.claimSeconds ??
+						(kind === 'human' ? humanClaimSecondsOf(store, body.type) : claimSecondsOf(store, body.type)),
 				}
 			})
+	)
+	return { ...reply, data: { ...reply.data, token } }
+}
+
+export function requireTakeable(type: string) {
+	requireCondition(
+		workService(type) !== 'oracle',
+		`Work type ${type} is a decision. A person does not take it.`,
+		'Decide it in Needs you. The decision takes the work.'
+	)
+	requireCondition(
+		isRouted(type),
+		`Work type ${type} has no route. Core owns the assistant, and a person does not take it.`
+	)
+}
+
+export function takeWork(store: Store, actor: string | undefined, input: { workId: string; over?: number }): Reply {
+	requireWellFormed(
+		input.over === undefined || isInteger(input.over, 1, Number.MAX_SAFE_INTEGER),
+		'over must be a whole number of 1 or more.'
+	)
+	const token = randomBytes(24).toString('base64url')
+	const reply = write(
+		store,
+		{ actor, command: 'work take', subject: input.workId, input },
+		(operationId, at, writer) => {
+			const { body, state } = writePending(store, input.workId, new Date(at), operationId, at)
+			requireTakeable(body.type)
+			if (state.state === 'claimed') {
+				requireCondition(
+					input.over === state.claim!.attempt,
+					`Work ${input.workId} is claimed by ${state.claim!.consumer}.`,
+					'Load the page again. Then take the work over.'
+				)
+				addEvent(
+					store,
+					input.workId,
+					{
+						step: 'requeued',
+						who: null,
+						detail: { claim: state.claim!.attempt, cause: 'taken_over', by: writer },
+					},
+					operationId,
+					at
+				)
+			}
+			return insertClaim(store, input.workId, token, operationId, at, (store, body) => ({
+				consumer: writer,
+				kind: 'human',
+				claimSeconds: humanClaimSecondsOf(store, body.type),
+			}))
+		}
 	)
 	return { ...reply, data: { ...reply.data, token } }
 }
@@ -649,6 +703,57 @@ export function failWork(store: Store, actor: string | undefined, input: NonNull
 					failure: { cause, reasons: input.reasons },
 					recorded: true,
 				}),
+				subjects: workSubjects(body),
+			}
+		}
+	)
+}
+
+function releasedOfToken(store: Store, token: string) {
+	const event = claimedEvent(store, token)
+	if (!event) return undefined
+	const { claim } = JSON.parse(event.detail) as { claim: number }
+	const released = one(
+		store,
+		`SELECT 1 FROM work_events WHERE work_id = ? AND step = 'requeued'
+			AND detail ->> '$.cause' = 'released' AND detail ->> '$.claim' = ?`,
+		event.work_id,
+		claim
+	)
+	return released ? event.work_id : undefined
+}
+
+export function releaseWork(store: Store, actor: string | undefined, input: { token: string; reason?: string }) {
+	const reason = input.reason?.trim() || null
+	requireWellFormed(
+		reason === null || (!/[\r\n]/.test(reason) && reason.length <= 500),
+		'A release reason is one line of at most 500 characters.'
+	)
+	const workId = tokenWork(store, input.token)
+	return write(
+		store,
+		{ actor, command: 'work release', subject: workId ?? 'work', input: { reason } },
+		(operationId, at) => {
+			const released = releasedOfToken(store, input.token)
+			if (released)
+				return {
+					reply: completed(released, { workId: released, state: 'requested', recorded: false }),
+					subjects: [],
+				}
+			const { body, claim } = liveClaim(store, input.token, new Date(at))
+			addEvent(
+				store,
+				body.workId,
+				{
+					step: 'requeued',
+					who: claim.consumer,
+					detail: { claim: claim.attempt, cause: 'released', by: claim.consumer, reason },
+				},
+				operationId,
+				at
+			)
+			return {
+				reply: completed(body.workId, { workId: body.workId, state: 'requested', recorded: true }),
 				subjects: workSubjects(body),
 			}
 		}
@@ -937,6 +1042,54 @@ export function showWork(store: Store, workId: string, now = new Date()) {
 		runner: runnerOf(store.workspace, workId, state),
 		events: events.map(shownEvent),
 	})
+}
+
+export function checkWork(store: Store, workId: string, reply: unknown, types: WorkTypes = workTypes) {
+	const { body } = loadWork(store, workId, new Date())
+	if (!Object.hasOwn(types, body.type)) return { known: false, reasons: [] }
+	try {
+		return { known: true, reasons: types[body.type].check(store, body, reply) }
+	} catch (error) {
+		return { known: true, reasons: [error instanceof Error ? error.message : String(error)] }
+	}
+}
+
+export type WorkDetail = ReturnType<typeof workDetail>
+
+export function workDetail(store: Store, workId: string, now = new Date()) {
+	const { body, events, state } = loadWork(store, workId, now)
+	const live = state.state === 'claimed' ? state.claim! : null
+	const claimed = live && events.find((event) => event.step === 'claimed' && event.detail.claim === live.attempt)
+	const reports = live
+		? events.filter((event) => event.step === 'progress' && event.detail.claim === live.attempt)
+		: []
+	return {
+		work: body,
+		state: state.state,
+		attempt: state.attempt,
+		route: isRouted(body.type) ? routeOf(store, body.type) : null,
+		claim: live && {
+			...live,
+			claimedAt: claimed!.at,
+			claimSeconds: claimed!.detail.claimSeconds as number,
+		},
+		runner: runnerOf(store.workspace, workId, state),
+		events: events.map(shownEvent),
+		lastReport: reports.at(-1)?.at ?? null,
+		nextSeq: Math.max(0, ...reports.map((event) => event.detail.seq as number)) + 1,
+	}
+}
+
+export function openWorkDetails(store: Store, now = new Date()) {
+	const open = unfinishedWork(store)
+		.flatMap((workId) => readableWork(store, workId, now))
+		.filter(({ state }) => state.state === 'requested' || state.state === 'claimed')
+	return {
+		decisions: open.filter(({ body }) => workService(body.type) === 'oracle').length,
+		open: open
+			.filter(({ body }) => workService(body.type) !== 'oracle')
+			.map(({ body }) => workDetail(store, body.workId, now)),
+	}
 }
 
 function allWork(store: Store) {

@@ -1,7 +1,20 @@
 import type { Store } from '../store.ts'
 import { recoverPiCosts } from '../pi-session-costs.ts'
 import { closeStore, isBusy, openReadOnlyStore, openStore } from '../store.ts'
-import { dispatchWork, settleWork, strandedText } from '../work.ts'
+import {
+	cancelWork,
+	dispatchWork,
+	failCauses,
+	failWork,
+	finishWork,
+	releaseWork,
+	reportWork,
+	requireTakeable,
+	settleWork,
+	strandedText,
+	takeWork,
+	workDetail,
+} from '../work.ts'
 import type { Approval } from '../plans.ts'
 import {
 	adoptGaps,
@@ -141,6 +154,10 @@ import { cataloguePage } from './screens/catalogue.ts'
 import { invalidRecipePage, recipePage, recipesPage } from './screens/recipes.ts'
 import { runPage } from './screens/run.ts'
 import { runsPage } from './screens/runs.ts'
+import type { WorkPageState } from './screens/work.ts'
+import { emptyWorkState, workPage } from './screens/work.ts'
+import { forgetClaimToken, heldToken, keepClaimToken } from './work-claims.ts'
+import { formReply, jsonReply, replyField, workFormOf } from './work-forms.ts'
 import {
 	harnessPage,
 	instanceFromForm,
@@ -217,6 +234,8 @@ const routes = {
 	claim: new RegExp(`^/explorations/(${id})/claims/(${id}/${id})$`),
 	claimEvidence: new RegExp(`^/explorations/(${id})/claims/(${id}/${id})/evidence/([0-9]{1,3})$`),
 	entryEvidence: new RegExp(`^/explorations/(${id})/entries/(${id}/${id})/evidence/([0-9]{1,3})$`),
+	work: new RegExp(`^/work/(${id})$`),
+	workAction: new RegExp(`^/work/(${id})/(take|report|finish|fail|release|stop)$`),
 }
 const contentSecurityPolicy =
 	"default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; script-src 'self'; connect-src 'self'; font-src https://fonts.gstatic.com; frame-ancestors 'none'; form-action 'self'"
@@ -780,6 +799,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (gap) return render(request, gapPage(store, shown, gap[1], Number(gap[2]), gap[3]))
 		const run = routes.run.exec(pathname)
 		if (run) return render(request, runPage(store, shown, run[1], searchParams))
+		const work = routes.work.exec(pathname)
+		if (work) return openWork(request, work[1])
 		return errorPage(request, 404, 'Page not found', `Checkmate has no page at ${pathname}. Start from Needs you.`)
 	}
 
@@ -2502,6 +2523,237 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		])
 	}
 
+	function knownWork(workId: string) {
+		try {
+			return workDetail(store, workId)
+		} catch {
+			return null
+		}
+	}
+
+	function openWork(request: Request, workId: string) {
+		if (!knownWork(workId))
+			return errorPage(
+				request,
+				404,
+				'Work not found',
+				`Checkmate has no work ${workId}. Open Activity to see the open work.`
+			)
+		const state = { ...emptyWorkState(), notKept: request.url.searchParams.get('token') === 'not-kept' }
+		render(request, workPage(store, context(request), workId, state, options.workTypes))
+	}
+
+	function workDone(request: Request, workId: string, cookies: string[], flash: string, where = `/work/${workId}`) {
+		redirect(request.res, where, [...cookies, cookie('checkmate_toast', flash, 60)])
+	}
+
+	function workAction(request: Request, form: URLSearchParams, workId: string, action: string) {
+		const detail = knownWork(workId)
+		if (!detail)
+			return errorPage(
+				request,
+				404,
+				'Work not found',
+				`Checkmate has no work ${workId}. Open Activity to see the open work.`
+			)
+		const { actor, cookies } = actorFrom(request, form)
+		const state: WorkPageState = {
+			...emptyWorkState(),
+			status: 422,
+			values: values(form, [
+				'text',
+				'cause',
+				'reasons',
+				'reason',
+				'reply',
+				...(workFormOf(detail.work.type)?.fields.map((each) => each.name) ?? []),
+			]),
+		}
+		const again = (error: string | null, field: string | null = null, status = 422) =>
+			refuse(
+				request,
+				() => workPage(store, context(request), workId, { ...state, error, field, status }, options.workTypes),
+				cookies
+			)
+		if (!actor) return again('Enter your name. Checkmate records it with the work.')
+		try {
+			if (action === 'take' || action === 'stop') requireTakeable(detail.work.type)
+		} catch (error) {
+			return again(engineText(error))
+		}
+		if (action === 'take') return takeAction(request, form, workId, actor, cookies, again)
+		if (action === 'stop') return stopAction(request, form, workId, actor, cookies, again)
+		const token = heldToken(store, store.workspace, workId, actor)
+		if (!token)
+			return again(`You hold no claim of ${workId} in this browser. Nothing is recorded. Load the page again.`)
+		if (action === 'report') return reportAction(request, form, workId, actor, token, cookies, again)
+		if (action === 'finish')
+			return finishAction(request, form, detail.work.type, workId, actor, token, cookies, state, again)
+		if (action === 'fail') return failAction(request, form, workId, actor, token, cookies, state, again)
+		return releaseAction(request, form, workId, actor, token, cookies, again)
+	}
+
+	type Again = (error: string | null, field?: string | null, status?: number) => void
+
+	function attempt(again: Again, change: () => void) {
+		try {
+			change()
+		} catch (error) {
+			again(engineText(error))
+		}
+	}
+
+	function takeAction(
+		request: Request,
+		form: URLSearchParams,
+		workId: string,
+		actor: string,
+		cookies: string[],
+		again: Again
+	) {
+		const over = form.get('over')
+		attempt(again, () => {
+			const reply = takeWork(store, actor, { workId, over: over === null ? undefined : Number(over) })
+			try {
+				keepClaimToken(store.workspace, workId, reply.data.token as string)
+			} catch {
+				return redirect(request.res, `/work/${workId}?token=not-kept`, cookies)
+			}
+			workDone(request, workId, cookies, `Took ${workId}`)
+		})
+	}
+
+	function stopAction(
+		request: Request,
+		form: URLSearchParams,
+		workId: string,
+		actor: string,
+		cookies: string[],
+		again: Again
+	) {
+		const reason = form.get('reason')?.trim() ?? ''
+		if (!reason) return again('Write the reason for the stop.', 'reason')
+		attempt(again, () => {
+			cancelWork(store, actor, { workId, reason })
+			forgetClaimToken(store.workspace, workId)
+			workDone(request, workId, cookies, `Stopped ${workId}`)
+		})
+	}
+
+	function reportAction(
+		request: Request,
+		form: URLSearchParams,
+		workId: string,
+		actor: string,
+		token: string,
+		cookies: string[],
+		again: Again
+	) {
+		const text = form.get('text')?.trim() ?? ''
+		attempt(again, () => {
+			const reply = reportWork(store, actor, {
+				token,
+				seq: Number(form.get('seq')),
+				items: text ? [{ kind: 'activity', text }] : [],
+			})
+			if (reply.data.recorded === false)
+				return again(
+					'A later report exists. Checkmate did not record this one. Load the page again.',
+					null,
+					409
+				)
+			workDone(request, workId, cookies, `Reported on ${workId}`)
+		})
+	}
+
+	function finishAction(
+		request: Request,
+		form: URLSearchParams,
+		type: string,
+		workId: string,
+		actor: string,
+		token: string,
+		cookies: string[],
+		state: WorkPageState,
+		again: Again
+	) {
+		const fields = workFormOf(type)
+		const parsed = fields ? { reply: formReply(fields, state.values) } : jsonReply(state.values[replyField.name])
+		if ('error' in parsed) return again(parsed.error, `work-finish-${replyField.name}`)
+		attempt(again, () => {
+			const reply = finishWork(store, actor, { token, reply: parsed.reply }, options.workTypes)
+			if (reply.status === 'rejected')
+				return refuse(
+					request,
+					() =>
+						workPage(
+							store,
+							context(request),
+							workId,
+							{ ...state, reasons: reply.reasons },
+							options.workTypes
+						),
+					cookies
+				)
+			forgetClaimToken(store.workspace, workId)
+			workDone(request, workId, cookies, `Finished ${workId}`)
+		})
+	}
+
+	function failAction(
+		request: Request,
+		form: URLSearchParams,
+		workId: string,
+		actor: string,
+		token: string,
+		cookies: string[],
+		state: WorkPageState,
+		again: Again
+	) {
+		const cause = failCauses.find((each) => each === form.get('cause'))
+		const reasons = state.values.reasons
+			.split('\n')
+			.map((line) => line.trim())
+			.filter(Boolean)
+		if (!cause) return again('Choose the cause of the failure.', 'work-fail-cause')
+		if (!reasons.length || reasons.length > 10)
+			return again('Give 1 to 10 reasons, one on each line.', 'work-fail-reasons')
+		if (form.get('back') || form.get('confirmed') !== '1')
+			return refuse(
+				request,
+				() =>
+					workPage(
+						store,
+						context(request),
+						workId,
+						{ ...state, status: 200, confirmFail: !form.get('back') },
+						options.workTypes
+					),
+				cookies
+			)
+		attempt(again, () => {
+			failWork(store, actor, { token, cause, reasons })
+			forgetClaimToken(store.workspace, workId)
+			workDone(request, workId, cookies, `Failed ${workId}`)
+		})
+	}
+
+	function releaseAction(
+		request: Request,
+		form: URLSearchParams,
+		workId: string,
+		actor: string,
+		token: string,
+		cookies: string[],
+		again: Again
+	) {
+		attempt(again, () => {
+			releaseWork(store, actor, { token, reason: form.get('reason') ?? undefined })
+			forgetClaimToken(store.workspace, workId)
+			workDone(request, workId, cookies, `Gave ${workId} back`)
+		})
+	}
+
 	async function post(request: Request) {
 		const origin = request.req.headers.origin
 		if (origin !== undefined && origin !== `http://${request.req.headers.host}`)
@@ -2599,6 +2851,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (added) return saveInstance(request, form, added[1])
 		const retired = routes.retireInstance.exec(pathname)
 		if (retired) return retire(request, form, retired[1], retired[2])
+		const working = routes.workAction.exec(pathname)
+		if (working) return workAction(request, form, working[1], working[2])
 		return errorPage(request, 404, 'Page not found', `Checkmate has no form at ${pathname}.`)
 	}
 

@@ -260,6 +260,32 @@ A route token sees and claims only the work that its route owns. Checkmate check
 
 [`test/e2e/http-consumer.mjs`](../test/e2e/http-consumer.mjs) is a sample consumer.
 
+### Work in the review UI
+
+A person can consume each work type in the review UI. Activity lists the open work first. Open a work to see its page at `/work/<workId>`. The page shows the state, the route, the claim, the input, and the events of the work.
+
+| Action    | What it does                                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Take      | Claims work that has no live claim, with the kind `human`. The route does not matter. A stranded work can also be taken.             |
+| Take over | Ends the live claim of another consumer and claims the work for you. Checkmate refuses what the old consumer writes after this.      |
+| Report    | Records one progress line and renews the claim.                                                                                      |
+| Finish    | Runs the completion check of the work type. A check that fails shows its reasons. The claim stays open, so correct and finish again. |
+| Fail      | Fails the work with a fixed cause and one or more reasons. Confirm the fail before Checkmate records it.                             |
+| Give back | Ends your claim. The work goes back to `requested` and waits for the next consumer.                                                  |
+| Stop      | Cancels the work. A reason is necessary.                                                                                             |
+
+A take records the actor name of the review UI as the consumer. A human claim lasts 8 hours. When the route of the service names `human` and has `claimSeconds`, the claim lasts that time. Each claim uses one attempt of the work. A take over and a take after a give back are new claims. When the last claim expires, the work ends as `expired`.
+
+The review UI keeps the claim token in `.checkmate/claims/<workId>` with the mode `0600`. Checkmate does not show the token on the page or write it to the operation log. To write records under the claim from a shell in the workspace, run the line that the work page shows:
+
+```bash
+export CHECKMATE_WORK="$(cat .checkmate/claims/<workId>)"
+```
+
+The page uses the token only when the actor of the browser holds the claim. Checkmate does not use a token file that other users can read. Add `.checkmate/claims/` to `.gitignore`.
+
+Oracle work is a decision. The work page links to Needs you, and you decide the work there. The `assistant` service has no route, and a person cannot take its work.
+
 ### Routes
 
 A route names the consumer of a service or of one work type. Settings > Services in the review UI edits the routes. `checkmate services save` saves the whole setting from JSON on standard input, and `checkmate services show` prints it. The setting is `services`. The [services schema](../plugin/contracts/services.schema.json) gives its shape.

@@ -13189,12 +13189,12 @@ function isValueName(value2) {
 function recipeProblem(item) {
   return `Tool recipe ${item.path} is not valid: ${item.problems.join(" ")}`;
 }
-function refuseInvalidRecipes(items) {
-  if (!items.length) return;
+function refuseInvalidRecipes(items2) {
+  if (!items2.length) return;
   throw new Refusal(
     "prohibited",
-    items.map(recipeProblem).join(" "),
-    `Edit ${items.map((item) => item.path).join(", ")} to fix the listed problems. Edits apply immediately. Retry the refused action. Run setup again only if the target needs different entries or tools. Run checkmate recipe list to check the files.`
+    items2.map(recipeProblem).join(" "),
+    `Edit ${items2.map((item) => item.path).join(", ")} to fix the listed problems. Edits apply immediately. Retry the refused action. Run setup again only if the target needs different entries or tools. Run checkmate recipe list to check the files.`
   );
 }
 function recipeFiles(folder) {
@@ -13380,7 +13380,7 @@ function givenBy(workspace2, value2) {
   return names.length ? `${names.join(" and ")} ${names.length === 1 ? "gives" : "give"} it` : "no recipe gives it";
 }
 function choiceText(found) {
-  return found.map((choice2) => `${choice2.value} (${choice2.from.join(", ")})`).join(", ") || "none";
+  return found.map((choice3) => `${choice3.value} (${choice3.from.join(", ")})`).join(", ") || "none";
 }
 function evidenceKindOfFile(workspace2, toolNames2, extension) {
   const recipe = recipesFor(workspace2, toolNames2).find((recipe2) => recipe2.evidenceExtensions?.[extension]);
@@ -13733,23 +13733,30 @@ function hookTokenPath(workspace2) {
 }
 function tokenFile(path, renew) {
   if (!renew) {
-    try {
-      const file = openSync(path, "r");
-      try {
-        const stored = readFileSync2(file, "utf8").trim();
-        if ((fstatSync(file).mode & 63) === 0 && /^[0-9a-f]{64}$/.test(stored)) return stored;
-      } finally {
-        closeSync(file);
-      }
-    } catch {
-    }
+    const stored = readPrivateFile(path);
+    if (stored !== void 0 && /^[0-9a-f]{64}$/.test(stored)) return stored;
   }
   const made = randomBytes2(32).toString("hex");
+  writePrivateFile(path, made);
+  return made;
+}
+function readPrivateFile(path) {
+  try {
+    const file = openSync(path, "r");
+    try {
+      return (fstatSync(file).mode & 63) === 0 ? readFileSync2(file, "utf8").trim() : void 0;
+    } finally {
+      closeSync(file);
+    }
+  } catch {
+    return void 0;
+  }
+}
+function writePrivateFile(path, text2) {
   mkdirSync3(dirname(path), { recursive: true });
   const fresh = `${path}.${randomBytes2(6).toString("hex")}`;
-  writeFileSync(fresh, made, { mode: 384, flag: "wx" });
+  writeFileSync(fresh, text2, { mode: 384, flag: "wx" });
   renameSync(fresh, path);
-  return made;
 }
 function workspaceHookToken(workspace2, renew = false) {
   return tokenFile(hookTokenPath(workspace2), renew);
@@ -14377,8 +14384,8 @@ function owedCleanups(store) {
   const row2 = one(store, "SELECT value FROM meta WHERE key = ?", owedKey);
   return row2 ? JSON.parse(row2.value) : [];
 }
-function saveOwed(store, items) {
-  execute(store, "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", owedKey, JSON.stringify(items));
+function saveOwed(store, items2) {
+  execute(store, "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", owedKey, JSON.stringify(items2));
 }
 function owe(store, id2, reset) {
   if (!reset?.cleanup) return;
@@ -15677,9 +15684,9 @@ function expectDigest(actual, expected, subject) {
     `${subject} has digest ${actual}, not ${expected}. Read it again before you decide.`
   );
 }
-function index(items, key2, name2) {
+function index(items2, key2, name2) {
   const map = /* @__PURE__ */ new Map();
-  for (const item of items) {
+  for (const item of items2) {
     requireWellFormed(!map.has(item[key2]), `Duplicate ${name2}: ${String(item[key2])}`);
     map.set(item[key2], item);
   }
@@ -15921,7 +15928,7 @@ function planTargetCheck(workspace2, plan, profile) {
   );
   for (const test of plan.tests) {
     for (const { id: id2, observeFrom: value2 } of test.assertions)
-      if (value2 !== void 0 && !observeFrom.some((choice2) => choice2.value === value2))
+      if (value2 !== void 0 && !observeFrom.some((choice3) => choice3.value === value2))
         requireWellFormed(
           false,
           `Test ${test.id} assertion ${id2} observes from ${value2}, which no tool of target ${profile.targetId} gives (${givenBy(workspace2, value2)}). Allowed values: ${choiceText(observeFrom)}.`,
@@ -16279,6 +16286,7 @@ var routeTypePattern = /^(qa|factory|oracle)\.[a-z][a-z-]*$/;
 var guardedTypes = ["oracle.approve", "oracle.accept"];
 var aiOracleDisclaimer = "With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.";
 var defaultClaimSeconds = 120;
+var humanClaimSeconds = 28800;
 var defaultServices = {
   qa: { consumer: "builtin" },
   factory: { consumer: "human" },
@@ -16301,6 +16309,12 @@ function isRouted(type) {
 }
 function claimSecondsOf(store, type) {
   return isRouted(type) ? routeOf(store, type).claimSeconds : defaultClaimSeconds;
+}
+function humanClaimSecondsOf(store, type) {
+  if (!isRouted(type)) return humanClaimSeconds;
+  const route2 = routeOf(store, type);
+  const own = servicesSetting(store)[type.split(".")[0]].claimSeconds;
+  return route2.consumer === "human" && own !== void 0 ? own : humanClaimSeconds;
 }
 function routeOf(store, type) {
   const service = type.split(".")[0];
@@ -16497,12 +16511,12 @@ function saveModels(store, actor, harness, request3, tester, requestEffort, test
     requireModel(harness, testerModel);
     const requestChanged = requestModel !== requestModelText(store, harness);
     const testerChanged = testerModel !== testerModelText(store, harness);
-    for (const [kind, choice2, changed] of [
+    for (const [kind, choice3, changed] of [
       ["request", requestEffort, requestChanged],
       ["tester", testerEffort, testerChanged]
     ]) {
-      if (choice2 === void 0 && !changed) continue;
-      const effort = choice2?.trim() ?? "";
+      if (choice3 === void 0 && !changed) continue;
+      const effort = choice3?.trim() ?? "";
       requireEffort(harness, effort);
       const name2 = effortSetting(kind, harness);
       if (effort !== (setting(store, name2) ?? "")) insertSetting(store, name2, effort, operationId);
@@ -17176,8 +17190,8 @@ function storedRules(store, planId) {
   );
   return row2 ? { rules: JSON.parse(row2.body), origin: row2.origin } : null;
 }
-function plainRules(items) {
-  return items.map(({ id: id2, text: text2, source, area }) => ({ id: id2, text: text2, source, ...area ? { area } : {} }));
+function plainRules(items2) {
+  return items2.map(({ id: id2, text: text2, source, area }) => ({ id: id2, text: text2, source, ...area ? { area } : {} }));
 }
 function withHeldRules(derived, held) {
   const known = new Set(derived.map((rule) => rule.id));
@@ -18330,16 +18344,16 @@ function resolved(node, file) {
 function fieldsOf(node, file, prefix2) {
   return Object.entries(node.properties ?? {}).flatMap(([name2, child]) => {
     const [field2, at2] = resolved(child, file);
-    const [items, itemsAt] = field2.items ? resolved(field2.items, at2) : [void 0, at2];
+    const [items2, itemsAt] = field2.items ? resolved(field2.items, at2) : [void 0, at2];
     const path = `${prefix2}${name2}`;
-    const type = field2.enum ? field2.enum.join("|") : items ? `${items.properties ? "object" : items.type ?? "entry"}[]` : field2.type ?? "value";
+    const type = field2.enum ? field2.enum.join("|") : items2 ? `${items2.properties ? "object" : items2.type ?? "entry"}[]` : field2.type ?? "value";
     const row2 = {
       path,
       type,
       required: Boolean(node.required?.includes(name2)),
       description: field2.description ?? ""
     };
-    const nested = items?.properties ? fieldsOf(items, itemsAt, `${path}[].`) : field2.properties ? fieldsOf(field2, at2, `${path}.`) : [];
+    const nested = items2?.properties ? fieldsOf(items2, itemsAt, `${path}[].`) : field2.properties ? fieldsOf(field2, at2, `${path}.`) : [];
     return [row2, ...nested];
   });
 }
@@ -18605,7 +18619,7 @@ function verifierReplyText(answer2) {
 function verifierRepairPrompt(answer2) {
   return `Your verification has no usable result. Do not test again. ${verifierReplyText(answer2)}`;
 }
-function verifierBrief(items, entries2, operations, dataRules2, dataPrefix, answer2) {
+function verifierBrief(items2, entries2, operations, dataRules2, dataPrefix, answer2) {
   return [
     "Reproduce each problem below on the application. Do not test other things.",
     "",
@@ -18617,7 +18631,7 @@ function verifierBrief(items, entries2, operations, dataRules2, dataPrefix, answ
     testDataText(operations, dataPrefix),
     "",
     "The problems:",
-    ...items.map(
+    ...items2.map(
       (item) => `- ${item.id}: ${item.title} Steps: ${[item.steps ?? "not given"].flat().join(" ")} Expected: ${item.expected} Reported: ${item.actual}`
     ),
     "",
@@ -19038,8 +19052,8 @@ function drafts(store, explorationId, observations) {
 function harvestedSources(tests) {
   return new Set(tests.map((test) => test.metadata?.harvestedFrom).filter(Boolean));
 }
-function notHarvested(items, known, explorationId) {
-  return items.filter((item) => !known.has(`${explorationId}/${item.from}`));
+function notHarvested(items2, known, explorationId) {
+  return items2.filter((item) => !known.has(`${explorationId}/${item.from}`));
 }
 function storableDefects(store, planId) {
   const latest = one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId) ? planRevision(store, planId) : null;
@@ -19057,8 +19071,8 @@ function capabilityOf2(via, capabilities) {
   const wanted = via === "ui" ? "browser" : via === "api" ? "http" : void 0;
   return wanted && capabilities.includes(wanted) ? wanted : capabilities[0];
 }
-function harvested(base2, rules, items, explorationId, build, capabilities, operations) {
-  const fresh = notHarvested(items, harvestedSources(base2.tests), explorationId);
+function harvested(base2, rules, items2, explorationId, build, capabilities, operations) {
+  const fresh = notHarvested(items2, harvestedSources(base2.tests), explorationId);
   const requirements = [...base2.requirements];
   const tests = [...base2.tests];
   const added = [];
@@ -19112,15 +19126,15 @@ function harvested(base2, rules, items, explorationId, build, capabilities, oper
     });
     added.push({ test: id2, rule: requirement.id });
   }
-  return { candidate: { ...base2, requirements, tests }, added, skipped: items.length - fresh.length };
+  return { candidate: { ...base2, requirements, tests }, added, skipped: items2.length - fresh.length };
 }
 function harvestExploration(store, actor, input) {
   return write(store, { actor, command: "harvest", subject: input.explorationId, input }, (operationId) => {
     const row2 = explorationRow(store, input.explorationId);
     const { request: request3, target } = planRequest(store, row2.plan_id);
-    const items = drafts(store, row2.exploration_id, input.observations);
+    const items2 = drafts(store, row2.exploration_id, input.observations);
     requireCondition(
-      items.length,
+      items2.length,
       `Exploration ${row2.exploration_id} has nothing to harvest: no claim that is observed, confirmed, or accepted${input.observations ? ", and no observation with verdict ok and steps" : ""}.`,
       input.observations ? void 0 : "Add --observations to harvest the observations with verdict ok and steps."
     );
@@ -19131,7 +19145,7 @@ function harvestExploration(store, actor, input) {
     const result = harvested(
       base2,
       before.rules,
-      items,
+      items2,
       row2.exploration_id,
       row2.build,
       target.profile.capabilities,
@@ -20626,7 +20640,7 @@ function evidenceKinds(store, runId) {
   };
 }
 function requireEvidenceKind(kind, allowed2) {
-  if (!allowed2.choices.some((choice2) => choice2.value === kind))
+  if (!allowed2.choices.some((choice3) => choice3.value === kind))
     requireWellFormed(
       false,
       `Evidence kind ${kind} is not given by a tool of target ${allowed2.targetId} (${givenBy(allowed2.workspace, kind)}). Allowed kinds: ${choiceText(allowed2.choices)}.`,
@@ -20816,11 +20830,11 @@ function checkAssertion(store, actor, input) {
     );
     const outcomes = runOutcomes(store, input.runId);
     for (const dependency of test.dependsOn.filter((id2) => !id2.includes(":"))) {
-      const outcome = outcomes.get(dependency)?.outcome;
+      const outcome2 = outcomes.get(dependency)?.outcome;
       requireCondition(
-        outcome === "passed",
-        outcome ? `Prerequisite ${dependency} is ${outcome}, not passed. Do not check ${test.id}.` : `Prerequisite ${dependency} is not closed. Check and close ${dependency} before you check ${test.id}.`,
-        outcome ? `Close ${test.id} as blocked: checkmate run close ${input.runId} ${test.id} --outcome blocked --reason "Prerequisite ${dependency} is ${outcome}"` : void 0
+        outcome2 === "passed",
+        outcome2 ? `Prerequisite ${dependency} is ${outcome2}, not passed. Do not check ${test.id}.` : `Prerequisite ${dependency} is not closed. Check and close ${dependency} before you check ${test.id}.`,
+        outcome2 ? `Close ${test.id} as blocked: checkmate run close ${input.runId} ${test.id} --outcome blocked --reason "Prerequisite ${dependency} is ${outcome2}"` : void 0
       );
     }
     requireWellFormed(
@@ -20904,7 +20918,7 @@ function closeTest(store, actor, input) {
     requireOpen(store, input.runId, test.id);
     const results = runAssertions(store, input.runId);
     const recorded2 = test.assertions.flatMap((assertion) => results.get(`${test.id}.${assertion.id}`) ?? []);
-    let outcome;
+    let outcome2;
     let reason;
     if (input.outcome === void 0) {
       const missing = test.assertions.filter((assertion) => !results.has(`${test.id}.${assertion.id}`));
@@ -20913,19 +20927,19 @@ function closeTest(store, actor, input) {
         `Assertions without a result: ${missing.map((assertion) => `${test.id}.${assertion.id}`).join(", ")}`,
         `Record each one with checkmate run check ${input.runId} ${test.id} <assertionId> --result <passed|failed|inconclusive|not_checked>. Or close ${test.id} with --outcome error --reason "<why>".`
       );
-      outcome = testOutcome(recorded2.map((row2) => row2.result));
+      outcome2 = testOutcome(recorded2.map((row2) => row2.result));
       const unchecked = recorded2.filter((row2) => row2.result === "not_checked");
-      reason = outcome === "error" ? `Assertions not checked: ${unchecked.map((row2) => `${test.id}.${row2.assertion_id}`).join(", ")}` : null;
+      reason = outcome2 === "error" ? `Assertions not checked: ${unchecked.map((row2) => `${test.id}.${row2.assertion_id}`).join(", ")}` : null;
     } else {
-      outcome = input.outcome;
+      outcome2 = input.outcome;
       reason = input.reason;
       if (input.cause) refuseEarlyDeadline(store, run2.row, at2);
       requireCondition(
-        outcome === "error" || !recorded2.length,
+        outcome2 === "error" || !recorded2.length,
         `Test ${test.id} has assertion results. Record the remaining assertions, or close it as error.`
       );
       requireCondition(
-        outcome !== "error" || input.evidence?.length || recorded2.length,
+        outcome2 !== "error" || input.evidence?.length || recorded2.length,
         "An error close needs the output of the failed tool.",
         `Run the failed tool once. Then close with --outcome error --reason "<cause>" --evidence - and send the tool output on standard input.`
       );
@@ -20937,14 +20951,14 @@ function closeTest(store, actor, input) {
       input.runId,
       test.id,
       currentAttempt(store, input.runId),
-      outcome,
+      outcome2,
       reason,
       at2,
       operationId
     );
     const evidenceIds = storeEvidence(store, input.runId, test.id, null, files3, operationId);
     return {
-      reply: completed(input.runId, { runId: input.runId, testId: test.id, outcome, reason, evidenceIds }),
+      reply: completed(input.runId, { runId: input.runId, testId: test.id, outcome: outcome2, reason, evidenceIds }),
       subjects: [`run:${input.runId}`, `plan:${run2.plan.planId}`]
     };
   });
@@ -21146,14 +21160,14 @@ function finish(store, actor, input) {
             `Retest ${input.runId} did not run ${testId} of defect ${verdict.findingId} of ${verdict.runId}. Run ${testId}, or finish as interrupted with a cause and a reason.`
           );
       for (const test of run2.plan.tests.filter((test2) => selected.includes(test2.id))) {
-        const outcome = outcomes.get(test.id).outcome;
-        if (outcome !== "not_run" && outcome !== "blocked") continue;
+        const outcome2 = outcomes.get(test.id).outcome;
+        if (outcome2 !== "not_run" && outcome2 !== "blocked") continue;
         const cause2 = test.dependsOn.some(
           (id2) => id2.includes(":") ? dependencyBlock(store, id2, run2.row.application_build) !== null : outcomes.get(id2)?.outcome !== "passed"
-        ) || newGaps.some((gap) => gap.severity === "blocking") || Boolean(run2.request.permanent) && outcome === "blocked" && Boolean(outcomes.get(test.id)?.reason);
+        ) || newGaps.some((gap) => gap.severity === "blocking") || Boolean(run2.request.permanent) && outcome2 === "blocked" && Boolean(outcomes.get(test.id)?.reason);
         requireCondition(
           cause2,
-          `Selected test ${test.id} is ${outcome} without a cause. A completed run needs a prerequisite that did not pass, or a new blocking gap.`,
+          `Selected test ${test.id} is ${outcome2} without a cause. A completed run needs a prerequisite that did not pass, or a new blocking gap.`,
           `Record the blocking gap with checkmate run gap ${input.runId}. Send the gap JSON on standard input in a quoted heredoc. Or finish with --completion interrupted --cause <deadline|host_stopped|tool_unavailable> --reason "<why>".`
         );
       }
@@ -21278,7 +21292,7 @@ function assertionVerdict(results) {
 }
 function testVerdict(outcomes) {
   if (outcomes.includes("failed")) return "not_fixed";
-  return outcomes.every((outcome) => outcome === "passed") ? "fixed" : "not_retested";
+  return outcomes.every((outcome2) => outcome2 === "passed") ? "fixed" : "not_retested";
 }
 function outcomeCounts(tests) {
   const counts = {};
@@ -21618,12 +21632,12 @@ function contextForModel(context2, model) {
   }
   return { ...context2, claudeArgs: [...args, "--model", model] };
 }
-function contextForEffort(context2, catalog2, choice2) {
+function contextForEffort(context2, catalog2, choice3) {
   if (!catalog2) return context2;
   const { harness = "claude" } = context2;
   const args = harness === "pi" ? context2.piArgs ?? [] : context2.claudeArgs;
   if (hostArg(args, harness === "pi" ? "--thinking" : "--effort")) return context2;
-  const effort = resolvedEffort(harness, catalog2, hostModel(args) ?? "", choice2, hostArg(args, "--provider"));
+  const effort = resolvedEffort(harness, catalog2, hostModel(args) ?? "", choice3, hostArg(args, "--provider"));
   if (!effort) return context2;
   return harness === "pi" ? { ...context2, piArgs: [...args, ...effortArgs(harness, effort)] } : { ...context2, claudeArgs: [...args, ...effortArgs(harness, effort)] };
 }
@@ -22151,18 +22165,18 @@ function recordExplorers(store, actor, explorationId, sessions, env) {
 }
 function mergeInput(store, explorationId, after = 0) {
   const opened = explorationRow(store, explorationId);
-  const items = mergeItems(journal(store, opened.plan_id), opened.build, planClaims(store, opened.plan_id), after);
-  const later = items.earlier.length > 0 && items.defects.length > 0;
-  const defects = later || items.testers > 1 && items.defects.length > 1;
-  const questions = items.questionTesters > 1 && items.questions.length > 1;
+  const items2 = mergeItems(journal(store, opened.plan_id), opened.build, planClaims(store, opened.plan_id), after);
+  const later = items2.earlier.length > 0 && items2.defects.length > 0;
+  const defects = later || items2.testers > 1 && items2.defects.length > 1;
+  const questions = items2.questionTesters > 1 && items2.questions.length > 1;
   if (!defects && !questions) return null;
   return {
     build: opened.build,
-    count: items.defects.length,
-    defects: defects ? items.defects : [],
-    groups: defects ? items.groups : [],
-    questions: questions ? items.questions : [],
-    earlier: later ? items.earlier : []
+    count: items2.defects.length,
+    defects: defects ? items2.defects : [],
+    groups: defects ? items2.groups : [],
+    questions: questions ? items2.questions : [],
+    earlier: later ? items2.earlier : []
   };
 }
 function logMerge(store, explorationId, reply2) {
@@ -22305,11 +22319,11 @@ function verifiedEntries(reply2, ids2) {
 function verifyInput(store, explorationId, after = 0) {
   const opened = exploration(store, explorationId);
   const fresh = after ? newDefects(store, opened.plan_id, after) : void 0;
-  const items = verifyItems(planClaims(store, opened.plan_id), opened.build, fresh);
-  if (!items.length) return null;
+  const items2 = verifyItems(planClaims(store, opened.plan_id), opened.build, fresh);
+  if (!items2.length) return null;
   const launch = startOf(explorationEvents(store, explorationId));
   return {
-    items,
+    items: items2,
     entries: entryValues(store, explorationId),
     operations: opened.charter.operations,
     dataRules: launch.dataRules ?? [],
@@ -22319,9 +22333,9 @@ function verifyInput(store, explorationId, after = 0) {
 async function verifyClaims(store, actor, explorationId, launch, env, after = 0) {
   const input = verifyInput(store, explorationId, after);
   if (!input) return;
-  const { items } = input;
+  const { items: items2 } = input;
   const session = randomUUID4();
-  const brief = verifierBrief(items, input.entries, input.operations, input.dataRules, input.dataPrefix);
+  const brief = verifierBrief(items2, input.entries, input.operations, input.dataRules, input.dataPrefix);
   const ask = (own, prompt2) => {
     const hook = childHook(store.workspace, explorationId, "verify");
     const context2 = { ...launch.context, deny: storeDenyRules, hook };
@@ -22336,7 +22350,7 @@ async function verifyClaims(store, actor, explorationId, launch, env, after = 0)
       context2.harness
     );
   };
-  const ids2 = new Set(items.map((item) => item.id));
+  const ids2 = new Set(items2.map((item) => item.id));
   const calls = [await ask(["--session-id", session], brief)];
   let checked = verifiedEntries(replyArray(calls[0].failure ? void 0 : calls[0].result), ids2);
   if (!calls[0].failure && !checked.observations.length) {
@@ -22353,7 +22367,7 @@ async function verifyClaims(store, actor, explorationId, launch, env, after = 0)
     status: observations.length ? "completed" : calls[0].failure ? calls[0].failure[0] : "skipped",
     detail: {
       session,
-      items: items.length,
+      items: items2.length,
       verified: observations.length,
       ...refusals.length ? { reason: failure?.[1] ?? refusals.join(" ") } : {},
       ...stderr ? { stderr } : {},
@@ -23076,23 +23090,23 @@ function waitExploration(store, explorationId, timeoutSeconds) {
     const ended = ["completed", "failed", "stopped", "interrupted", "open"].includes(status.state);
     if (!ended && status.paused) return pausedWait(explorationId, status);
     if (ended || Date.now() >= until) {
-      const outcome = status.state === "completed" ? "done" : ended ? "failed" : "timeout";
+      const outcome2 = status.state === "completed" ? "done" : ended ? "failed" : "timeout";
       const events = explorationEvents(store, explorationId);
       const done = events.find((item) => item.step === "done");
       const retry = status.state === "failed" && done?.detail.recorded === 0 ? retryCommand(store, explorationId, startOf(events)) : void 0;
       const hints = [
         ...status.explorers.flatMap((item) => item.hint ? [item.hint] : []),
         ...status.doneHint ? [status.doneHint] : [],
-        ...outcome === "done" ? [
+        ...outcome2 === "done" ? [
           `Next: checkmate status ${status.planId}. If it says waitsOn=oracle, stop here and report its open questions with the command that answers them. Do not wait again, search files, or schedule a wakeup.`
         ] : []
       ];
       return {
-        status: outcome === "done" ? "completed" : outcome === "timeout" ? "interrupted" : "operational_error",
+        status: outcome2 === "done" ? "completed" : outcome2 === "timeout" ? "interrupted" : "operational_error",
         subject: explorationId,
-        reasons: outcome === "timeout" ? [`Exploration ${explorationId} is ${status.state} after ${timeoutSeconds} seconds.`] : outcome === "failed" ? [status.reason ?? `Exploration ${explorationId} is ${status.state}.`] : [],
-        ...outcome === "timeout" ? { hint: `Run checkmate explore wait ${explorationId} again.` } : hints.length ? { hint: [...new Set(hints)].join(" ") } : {},
-        data: { ...status, outcome, ...retry ? { next: [retry] } : {} }
+        reasons: outcome2 === "timeout" ? [`Exploration ${explorationId} is ${status.state} after ${timeoutSeconds} seconds.`] : outcome2 === "failed" ? [status.reason ?? `Exploration ${explorationId} is ${status.state}.`] : [],
+        ...outcome2 === "timeout" ? { hint: `Run checkmate explore wait ${explorationId} again.` } : hints.length ? { hint: [...new Set(hints)].join(" ") } : {},
+        data: { ...status, outcome: outcome2, ...retry ? { next: [retry] } : {} }
       };
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pollMilliseconds);
@@ -23522,14 +23536,14 @@ function requestPermission(store, input) {
   }).data;
 }
 function decidePermission(store, actor, input, stop) {
-  const choice2 = requireChoice(input.decision, permissionDecisions, "decision");
+  const choice3 = requireChoice(input.decision, permissionDecisions, "decision");
   const reason = input.reason?.trim() ?? "";
-  requireWellFormed(choice2 !== "deny" || reason, "A denial needs a reason.", "Give the reason with --reason <text>.");
+  requireWellFormed(choice3 !== "deny" || reason, "A denial needs a reason.", "Give the reason with --reason <text>.");
   const operation = {
     actor,
     command: isRequestId(store, input.askerId) ? "request permit" : "explore permit",
     subject: input.askerId,
-    input: { requestId: input.requestId, decision: choice2 }
+    input: { requestId: input.requestId, decision: choice3 }
   };
   const reply2 = write(store, operation, (operationId, at2, who) => {
     const request3 = findPermission(store, input.askerId, input.requestId);
@@ -23544,7 +23558,7 @@ function decidePermission(store, actor, input, stop) {
       `Permission request ${request3.id} of ${request3.askerId} closed because ${cause ? closedText[cause] : ""}. Nothing changed.`
     );
     requireCondition(
-      choice2 !== "allow-kind" && choice2 !== "always" || request3.rule,
+      choice3 !== "allow-kind" && choice3 !== "always" || request3.rule,
       `Permission request ${request3.id} has no rule that Claude Code can remember. Allow it once, or deny it.`
     );
     const scope = request3.fromRequest ? "conversation" : "test";
@@ -23557,24 +23571,24 @@ function decidePermission(store, actor, input, stop) {
       deny: `denied: ${reason}`,
       stop: `stopped the ${stopped}${reason ? `: ${reason}` : ""}`
     };
-    const rule = choice2 === "allow-tool" ? request3.tool : choice2 === "allow-kind" || choice2 === "always" ? request3.rule : null;
+    const rule = choice3 === "allow-tool" ? request3.tool : choice3 === "allow-kind" || choice3 === "always" ? request3.rule : null;
     addDecision(
       store,
       request3,
-      choice2,
-      { by: who, text: `${texts[choice2]}, by ${who}`, ...reason ? { reason } : {}, ...rule ? { rule } : {} },
+      choice3,
+      { by: who, text: `${texts[choice3]}, by ${who}`, ...reason ? { reason } : {}, ...rule ? { rule } : {} },
       operationId,
       at2
     );
     const work = latestWork(store, permitWait(request3.askerId, request3.id), new Date(at2));
     requireCondition(work, `Permission request ${request3.id} of ${request3.askerId} has no oracle work.`);
-    decideWork(store, work.workId, operationId, at2, who, { command: operation.command, decision: choice2 });
+    decideWork(store, work.workId, operationId, at2, who, { command: operation.command, decision: choice3 });
     return {
-      reply: completed(request3.askerId, { requestId: request3.id, decision: choice2, who: request3.tester }),
+      reply: completed(request3.askerId, { requestId: request3.id, decision: choice3, who: request3.tester }),
       subjects: [...subjectsOf(request3), work.workId]
     };
   });
-  if (choice2 === "stop") stop(reply2.data.who ?? void 0, reason);
+  if (choice3 === "stop") stop(reply2.data.who ?? void 0, reason);
   return reply2;
 }
 function closePermission(store, askerId, requestId2, cause) {
@@ -23863,7 +23877,7 @@ function openRequests(store, problems) {
 function inbox(store) {
   const waits = oracleWaits(store);
   const problems = [...waits.problems];
-  const withWork = (type, items, name2) => items.flatMap((item) => {
+  const withWork = (type, items2, name2) => items2.flatMap((item) => {
     try {
       const work = shownWork(store, type, item.key);
       if (work) return [{ ...item, work }];
@@ -24083,8 +24097,8 @@ function sessionExplorerLive(events, item, now) {
   );
   const last = own.at(-1);
   const action2 = own.findLast((event2) => event2.step === "action");
-  const outcome = own.findLast((event2) => outcomeSteps.includes(event2.step));
-  const outcomeAction = outcome && own.slice(0, own.indexOf(outcome)).findLast((event2) => event2.step === "action");
+  const outcome2 = own.findLast((event2) => outcomeSteps.includes(event2.step));
+  const outcomeAction = outcome2 && own.slice(0, own.indexOf(outcome2)).findLast((event2) => event2.step === "action");
   const state = !last ? null : last.step === "action" ? "given" : last.step === "started" ? "running" : last.status === "operational_error" ? "failed" : "ended";
   const files3 = events.filter((event2) => event2.explorer === item.explorer && event2.step === "files").flatMap(
     (event2) => event2.detail.files.map((file) => ({
@@ -24106,9 +24120,9 @@ function sessionExplorerLive(events, item, now) {
     state,
     startedAt: last?.at ?? null,
     pausedAt,
-    elapsedMs: !last ? null : busy ? span(last.at, pausedAt ? Date.parse(pausedAt) : now) : outcome && outcomeAction ? span(outcomeAction.at, Date.parse(outcome.at)) : null,
-    activity: typeof outcome?.detail.activity === "string" && outcomeAction ? `${String(outcomeAction.detail.step)}: ${outcome.detail.activity}` : null,
-    activityAt: typeof outcome?.detail.activity === "string" && outcomeAction ? outcome?.at ?? null : null,
+    elapsedMs: !last ? null : busy ? span(last.at, pausedAt ? Date.parse(pausedAt) : now) : outcome2 && outcomeAction ? span(outcomeAction.at, Date.parse(outcome2.at)) : null,
+    activity: typeof outcome2?.detail.activity === "string" && outcomeAction ? `${String(outcomeAction.detail.step)}: ${outcome2.detail.activity}` : null,
+    activityAt: typeof outcome2?.detail.activity === "string" && outcomeAction ? outcome2?.at ?? null : null,
     stray: item.stray,
     recorded: item.recorded,
     saved: item.saved,
@@ -24708,10 +24722,10 @@ function checkStatus(store, planId, harness) {
         return [
           testId,
           entries2.flatMap((result) => {
-            const outcome = selectedOutcome(result, testId);
-            if (outcome === "passed" && !rejected.has(result.runId)) return [];
+            const outcome2 = selectedOutcome(result, testId);
+            if (outcome2 === "passed" && !rejected.has(result.runId)) return [];
             causes.add(result.runId);
-            if (outcome !== "passed") return [`${testId} is ${outcome} in ${result.runId}`];
+            if (outcome2 !== "passed") return [`${testId} is ${outcome2} in ${result.runId}`];
             return [`${testId}'s latest pass is in rejected ${result.runId}`];
           })
         ];
@@ -25225,7 +25239,7 @@ function pagedRuns(store, query = {}) {
     row2.build,
     row2.instanceId,
     ...row2.observedModels,
-    ...Object.entries(row2.counts).map(([outcome, count2]) => `${count2} ${outcome}`),
+    ...Object.entries(row2.counts).map(([outcome2, count2]) => `${count2} ${outcome2}`),
     row2.completion,
     row2.coverage,
     runStatus(row2),
@@ -25361,7 +25375,7 @@ function needsYou(store) {
     failure: null,
     workState: item.work.claim ? "claimed" : "requested"
   }));
-  const items = [
+  const items2 = [
     ...permissions,
     ...gaps.filter((item) => item.group === "blocking"),
     ...claims,
@@ -25373,9 +25387,9 @@ function needsYou(store) {
     (planId) => planExplorations(store, planId).map((item) => ({ ...item, planId }))
   );
   return {
-    items,
+    items: items2,
     problems: waiting.problems,
-    urgent: items.filter((item) => item.group !== "questions").length,
+    urgent: items2.filter((item) => item.group !== "questions").length,
     running: explorations.filter((item) => item.running),
     failed: explorations.filter(
       (item, index2) => ["failed", "stopped", "interrupted"].includes(item.state) && !explorations.slice(index2 + 1).some((later) => later.planId === item.planId)
@@ -25776,14 +25790,14 @@ function insertWork(store, operationId, at2, actor, input, types = workTypes) {
   addEvent2(store, body.workId, { step: "requested", who: actor, detail: { sha256 } }, operationId, at2);
   return { body, recorded: true };
 }
-function insertClaim(store, workId, token, operationId, at2, claimOf) {
+function insertClaim(store, workId, token, operationId, at2, claimOf2) {
   const work = writePending(store, workId, new Date(at2), operationId, at2);
   const { state } = work;
   requireCondition(
     state.state === "requested",
     state.state === "claimed" ? `Work ${workId} is claimed by ${state.claim.consumer}.` : `Work ${workId} is ${state.state}. Only a requested work can be claimed.`
   );
-  const { consumer, kind, claimSeconds, harness } = claimOf(store, work.body, state.attempt);
+  const { consumer, kind, claimSeconds, harness } = claimOf2(store, work.body, state.attempt);
   const claim = state.attempt + 1;
   const expiresAt = plusSeconds(at2, claimSeconds);
   addEvent2(
@@ -25836,9 +25850,59 @@ function claimWork(store, actor, input) {
       return {
         consumer: input.consumer,
         kind,
-        claimSeconds: input.claimSeconds ?? claimSecondsOf(store2, body.type)
+        claimSeconds: input.claimSeconds ?? (kind === "human" ? humanClaimSecondsOf(store2, body.type) : claimSecondsOf(store2, body.type))
       };
     })
+  );
+  return { ...reply2, data: { ...reply2.data, token } };
+}
+function requireTakeable(type) {
+  requireCondition(
+    workService(type) !== "oracle",
+    `Work type ${type} is a decision. A person does not take it.`,
+    "Decide it in Needs you. The decision takes the work."
+  );
+  requireCondition(
+    isRouted(type),
+    `Work type ${type} has no route. Core owns the assistant, and a person does not take it.`
+  );
+}
+function takeWork(store, actor, input) {
+  requireWellFormed(
+    input.over === void 0 || isInteger(input.over, 1, Number.MAX_SAFE_INTEGER),
+    "over must be a whole number of 1 or more."
+  );
+  const token = randomBytes3(24).toString("base64url");
+  const reply2 = write(
+    store,
+    { actor, command: "work take", subject: input.workId, input },
+    (operationId, at2, writer) => {
+      const { body, state } = writePending(store, input.workId, new Date(at2), operationId, at2);
+      requireTakeable(body.type);
+      if (state.state === "claimed") {
+        requireCondition(
+          input.over === state.claim.attempt,
+          `Work ${input.workId} is claimed by ${state.claim.consumer}.`,
+          "Load the page again. Then take the work over."
+        );
+        addEvent2(
+          store,
+          input.workId,
+          {
+            step: "requeued",
+            who: null,
+            detail: { claim: state.claim.attempt, cause: "taken_over", by: writer }
+          },
+          operationId,
+          at2
+        );
+      }
+      return insertClaim(store, input.workId, token, operationId, at2, (store2, body2) => ({
+        consumer: writer,
+        kind: "human",
+        claimSeconds: humanClaimSecondsOf(store2, body2.type)
+      }));
+    }
   );
   return { ...reply2, data: { ...reply2.data, token } };
 }
@@ -25911,9 +25975,9 @@ function throttled(store, workId, who, at2) {
   const last = lastActivity(store, workId, who);
   return last !== void 0 && Date.parse(at2) - Date.parse(last) < activitySeconds * 1e3;
 }
-function keptItems(store, workId, consumer, items, at2) {
+function keptItems(store, workId, consumer, items2, at2) {
   const reported = /* @__PURE__ */ new Set();
-  return items.filter((item) => {
+  return items2.filter((item) => {
     if (item.kind !== "activity") return true;
     const who = item.who ?? consumer;
     if (reported.has(who)) return false;
@@ -25923,8 +25987,8 @@ function keptItems(store, workId, consumer, items, at2) {
 }
 function reportWork(store, actor, input) {
   requireWellFormed(isInteger(input.seq, 1, Number.MAX_SAFE_INTEGER), "seq must be a whole number of 1 or more.");
-  const items = input.items ?? [];
-  for (const item of items)
+  const items2 = input.items ?? [];
+  for (const item of items2)
     if (item.kind === "activity")
       requireWellFormed(
         /^[^\r\n]*\S[^\r\n]*$/.test(item.text) && item.text.length <= 500,
@@ -25937,7 +26001,7 @@ function reportWork(store, actor, input) {
     (operationId, at2) => {
       const { body, claim } = liveClaim(store, input.token, new Date(at2));
       requireCondition(
-        claim.kind === "builtin" || !items.some((item) => item.kind === "process"),
+        claim.kind === "builtin" || !items2.some((item) => item.kind === "process"),
         "A process item needs a built-in consumer."
       );
       const highest = one(
@@ -25958,7 +26022,7 @@ function reportWork(store, actor, input) {
           subjects: []
         };
       const expiresAt = plusSeconds(at2, claim.claimSeconds);
-      const kept = keptItems(store, body.workId, claim.consumer, items, at2);
+      const kept = keptItems(store, body.workId, claim.consumer, items2, at2);
       addEvent2(
         store,
         body.workId,
@@ -26082,6 +26146,55 @@ function failWork(store, actor, input) {
           failure: { cause, reasons: input.reasons },
           recorded: true
         }),
+        subjects: workSubjects(body)
+      };
+    }
+  );
+}
+function releasedOfToken(store, token) {
+  const event2 = claimedEvent(store, token);
+  if (!event2) return void 0;
+  const { claim } = JSON.parse(event2.detail);
+  const released = one(
+    store,
+    `SELECT 1 FROM work_events WHERE work_id = ? AND step = 'requeued'
+			AND detail ->> '$.cause' = 'released' AND detail ->> '$.claim' = ?`,
+    event2.work_id,
+    claim
+  );
+  return released ? event2.work_id : void 0;
+}
+function releaseWork(store, actor, input) {
+  const reason = input.reason?.trim() || null;
+  requireWellFormed(
+    reason === null || !/[\r\n]/.test(reason) && reason.length <= 500,
+    "A release reason is one line of at most 500 characters."
+  );
+  const workId = tokenWork(store, input.token);
+  return write(
+    store,
+    { actor, command: "work release", subject: workId ?? "work", input: { reason } },
+    (operationId, at2) => {
+      const released = releasedOfToken(store, input.token);
+      if (released)
+        return {
+          reply: completed(released, { workId: released, state: "requested", recorded: false }),
+          subjects: []
+        };
+      const { body, claim } = liveClaim(store, input.token, new Date(at2));
+      addEvent2(
+        store,
+        body.workId,
+        {
+          step: "requeued",
+          who: claim.consumer,
+          detail: { claim: claim.attempt, cause: "released", by: claim.consumer, reason }
+        },
+        operationId,
+        at2
+      );
+      return {
+        reply: completed(body.workId, { workId: body.workId, state: "requested", recorded: true }),
         subjects: workSubjects(body)
       };
     }
@@ -26299,6 +26412,43 @@ function showWork(store, workId, now = /* @__PURE__ */ new Date()) {
     runner: runnerOf(store.workspace, workId, state),
     events: events.map(shownEvent)
   });
+}
+function checkWork(store, workId, reply2, types = workTypes) {
+  const { body } = loadWork(store, workId, /* @__PURE__ */ new Date());
+  if (!Object.hasOwn(types, body.type)) return { known: false, reasons: [] };
+  try {
+    return { known: true, reasons: types[body.type].check(store, body, reply2) };
+  } catch (error) {
+    return { known: true, reasons: [error instanceof Error ? error.message : String(error)] };
+  }
+}
+function workDetail(store, workId, now = /* @__PURE__ */ new Date()) {
+  const { body, events, state } = loadWork(store, workId, now);
+  const live = state.state === "claimed" ? state.claim : null;
+  const claimed = live && events.find((event2) => event2.step === "claimed" && event2.detail.claim === live.attempt);
+  const reports = live ? events.filter((event2) => event2.step === "progress" && event2.detail.claim === live.attempt) : [];
+  return {
+    work: body,
+    state: state.state,
+    attempt: state.attempt,
+    route: isRouted(body.type) ? routeOf(store, body.type) : null,
+    claim: live && {
+      ...live,
+      claimedAt: claimed.at,
+      claimSeconds: claimed.detail.claimSeconds
+    },
+    runner: runnerOf(store.workspace, workId, state),
+    events: events.map(shownEvent),
+    lastReport: reports.at(-1)?.at ?? null,
+    nextSeq: Math.max(0, ...reports.map((event2) => event2.detail.seq)) + 1
+  };
+}
+function openWorkDetails(store, now = /* @__PURE__ */ new Date()) {
+  const open = unfinishedWork(store).flatMap((workId) => readableWork(store, workId, now)).filter(({ state }) => state.state === "requested" || state.state === "claimed");
+  return {
+    decisions: open.filter(({ body }) => workService(body.type) === "oracle").length,
+    open: open.filter(({ body }) => workService(body.type) !== "oracle").map(({ body }) => workDetail(store, body.workId, now))
+  };
 }
 function allWork(store) {
   return all(store, "SELECT work_id FROM work ORDER BY rowid").map((row2) => row2.work_id);
@@ -28020,8 +28170,8 @@ function patchedCandidate(plan, patch) {
     )
   };
 }
-function patchList(items, changes, name2, apply) {
-  const result = [...items];
+function patchList(items2, changes, name2, apply) {
+  const result = [...items2];
   for (const [id2, change] of Object.entries(changes ?? {})) {
     const position = result.findIndex((item) => item.id === id2);
     if (change === null) {
@@ -29002,7 +29152,7 @@ function planChanges(before, after) {
       if (!skip.includes(key2) && !same(x2[key2], y[key2]))
         lines2.push(`${prefix2} ${key2}: ${show(x2[key2])} \u2192 ${show(y[key2])}`);
   };
-  const items = (old, next, label, skip = [], inner = () => {
+  const items2 = (old, next, label, skip = [], inner = () => {
   }) => {
     for (const item of old)
       if (!next.some((other) => other.id === item.id)) lines2.push(`${item.id} removed: ${show(label(item))}`);
@@ -29016,8 +29166,8 @@ function planChanges(before, after) {
       inner(previous, item);
     }
   };
-  items(before.requirements, after.requirements, (requirement) => requirement.text);
-  items(
+  items2(before.requirements, after.requirements, (requirement) => requirement.text);
+  items2(
     before.tests,
     after.tests,
     (test) => test.title,
@@ -29033,7 +29183,7 @@ function planChanges(before, after) {
       }
     }
   );
-  items(before.gaps, after.gaps, (gap) => gap.question);
+  items2(before.gaps, after.gaps, (gap) => gap.question);
   for (const decision of after.decisions.filter((item) => !before.decisions.some((old) => old.id === item.id)))
     lines2.push(`decision ${decision.id} ${decision.kind} ${decision.gapId}: ${JSON.stringify(decision.value)}`);
   for (const assumption of after.assumptions.filter(
@@ -29702,7 +29852,7 @@ function runDocument(report) {
         { label: "Coverage", value: result.coverage.status },
         { label: "Acceptance", value: acceptance.state },
         { label: "Selected tests", value: String(result.selectedTestIds.length) },
-        ...Object.entries(counts).map(([outcome, count2]) => ({ label: outcome, value: String(count2) })),
+        ...Object.entries(counts).map(([outcome2, count2]) => ({ label: outcome2, value: String(count2) })),
         {
           label: "Assertions passed",
           value: `${assertions.filter((assertion) => assertion.result === "passed").length} of ${assertions.length}`
@@ -30994,20 +31144,20 @@ function mergeDone(store, actor, explorationId, own, base2, failed2, after) {
   const round = own.at(-1).detail.round;
   const answer2 = `${workFolder(explorationId)}/merge/answer.json`;
   const refusals = failed2 ? [] : logMerge(store, explorationId, replyArray(readText2(store, answer2)));
-  const outcome = (step, status, detail) => addOutcome(store, actor, explorationId, {
+  const outcome2 = (step, status, detail) => addOutcome(store, actor, explorationId, {
     step,
     explorer: null,
     status,
     detail: { name: "merge", ...base2, ...detail }
   });
   if (!failed2 && round === "merge" && refusals.length)
-    return outcome("merge-round", "started", { round: "repair", refusals });
+    return outcome2("merge-round", "started", { round: "repair", refusals });
   const unplaced = failed2 || round === "again" ? [] : unplacedReports(store, explorationId, after);
   if (unplaced.length)
-    return outcome("merge-round", "started", { round: "again", unplaced, refused: refusals.length });
+    return outcome2("merge-round", "started", { round: "again", unplaced, refused: refusals.length });
   const carried = round === "again" ? own.findLast((item) => item.step === "merge-round").detail.refused : 0;
   const first = own.find((item) => item.step === "action");
-  return outcome("merge", failed2 ? "operational_error" : "completed", {
+  return outcome2("merge", failed2 ? "operational_error" : "completed", {
     reports: first.detail.reports,
     refused: carried + refusals.length
   });
@@ -31018,16 +31168,16 @@ function verifyDone(store, actor, explorationId, own, base2, failed2) {
   const ids2 = new Set(first.detail.ids);
   const answer2 = `${workFolder(explorationId)}/verify/answer.json`;
   const { observations, refusals } = verifiedEntries(replyArray(failed2 ? void 0 : readText2(store, answer2)), ids2);
-  const outcome = (step, status, detail) => addOutcome(store, actor, explorationId, {
+  const outcome2 = (step, status, detail) => addOutcome(store, actor, explorationId, {
     step,
     explorer: null,
     status,
     detail: { name: "verify", ...base2, ...detail }
   });
   if (!failed2 && !observations.length && round === "verify")
-    return outcome("verify-round", "started", { round: "repair" });
+    return outcome2("verify-round", "started", { round: "repair" });
   if (observations.length) logEntries(store, verifierActor, { explorationId, entries: observations });
-  return outcome(
+  return outcome2(
     "verify",
     observations.length ? "completed" : failed2 && round === "verify" ? "operational_error" : "skipped",
     {
@@ -31338,8 +31488,8 @@ function attributes(values = {}) {
     html: Object.entries(values).filter(([, value2]) => value2 !== false && value2 !== null && value2 !== void 0).map(([name2, value2]) => value2 === true ? name2 : `${name2}="${escape(String(value2))}"`).join(" ")
   };
 }
-function join18(items, separator2) {
-  return html2`${items.flatMap((item, i) => i ? [separator2, item] : [item])}`;
+function join18(items2, separator2) {
+  return html2`${items2.flatMap((item, i) => i ? [separator2, item] : [item])}`;
 }
 function money(costUsd) {
   return costUsd > 0 && costUsd < 0.01 ? "<$0.01" : `$${costUsd.toFixed(2)}`;
@@ -31667,9 +31817,9 @@ var emphasisClass = {
   unblocks: " is-you"
 };
 function button({ label, href, keyName, keySpoken = true, emphasis, mainAction, quiet, attrs }) {
-  const look2 = `sc-btn${emphasis ? emphasisClass[emphasis] : ""}${mainAction ? " is-lg" : ""}${quiet ? " is-quiet" : ""}${keyName === void 0 ? "" : " has-key"}`;
+  const look3 = `sc-btn${emphasis ? emphasisClass[emphasis] : ""}${mainAction ? " is-lg" : ""}${quiet ? " is-quiet" : ""}${keyName === void 0 ? "" : " has-key"}`;
   const inner = html2`${keyName === void 0 ? "" : key({ name: keyName, spoken: keySpoken })}<span>${label}</span>`;
-  return href === void 0 ? html2`<button class="${look2}" ${attributes(attrs)}>${inner}</button>` : html2`<a class="${look2}" href="${href}" ${attributes(attrs)}>${inner}</a>`;
+  return href === void 0 ? html2`<button class="${look3}" ${attributes(attrs)}>${inner}</button>` : html2`<a class="${look3}" href="${href}" ${attributes(attrs)}>${inner}</a>`;
 }
 function optionButton({ n, label, name: name2 = label, href, attrs }) {
   return button({
@@ -31681,11 +31831,11 @@ function optionButton({ n, label, name: name2 = label, href, attrs }) {
   });
 }
 function formButton({ label, href, element, emphasis, inline: inline2 = false, quiet = false, attrs }) {
-  const look2 = `sc-btn${emphasis ? " is-primary" : ""}${quiet ? " is-quiet" : ""}${inline2 ? " is-inline" : ""}`;
-  if (href !== void 0) return html2`<a class="${look2}" href="${href}" ${attributes(attrs)}>${label}</a>`;
-  if (element === "summary") return html2`<summary class="${look2}" ${attributes(attrs)}>${label}</summary>`;
-  if (element === "span") return html2`<span class="${look2}" ${attributes(attrs)}>${label}</span>`;
-  return html2`<button class="${look2}" ${attributes(attrs)}>${label}</button>`;
+  const look3 = `sc-btn${emphasis ? " is-primary" : ""}${quiet ? " is-quiet" : ""}${inline2 ? " is-inline" : ""}`;
+  if (href !== void 0) return html2`<a class="${look3}" href="${href}" ${attributes(attrs)}>${label}</a>`;
+  if (element === "summary") return html2`<summary class="${look3}" ${attributes(attrs)}>${label}</summary>`;
+  if (element === "span") return html2`<span class="${look3}" ${attributes(attrs)}>${label}</span>`;
+  return html2`<button class="${look3}" ${attributes(attrs)}>${label}</button>`;
 }
 
 // plugin/src/ui/components/page-heading.ts
@@ -31798,37 +31948,37 @@ function rationaleField(state, placeholder2, missing = "Write a rationale. Check
   return html2`${field({ id: "rationale", label: "Rationale", control: textArea({ id: "rationale", name: "rationale", rows: 4, value: state.values.rationale ?? "", attrs: { required: true, "data-rationale": true, placeholder: placeholder2, "data-missing": missing } }) })}`;
 }
 function confirmStep(context2, verdict, state) {
-  const choice2 = state.values.verdict === verdict.reject.value ? verdict.reject : verdict.approve;
+  const choice3 = state.values.verdict === verdict.reject.value ? verdict.reject : verdict.approve;
   return html2`<form method="post" action="${verdict.action}" class="sc-form">
 		${hidden(context2, verdict.sha256, verdict.token)} ${verdict.extra ?? ""}
-		<input type="hidden" name="verdict" value="${choice2.value}" />
+		<input type="hidden" name="verdict" value="${choice3.value}" />
 		<input type="hidden" name="rationale" value="${state.values.rationale ?? ""}" />
 		${context2.actor ? "" : html2`<input type="hidden" name="actor" value="${state.values.actor ?? ""}" />`}
 		<div class="confirm-box">
 			<p class="sc-label">Confirm</p>
-			<p>${choice2.summary}</p>
+			<p>${choice3.summary}</p>
 			<blockquote>${state.values.rationale ?? ""}</blockquote>
 		</div>
 		<div class="sc-row-btns">
-			${formButton({ label: choice2.confirm, emphasis: "primary", attrs: { name: "confirmed", value: "1" } })}
+			${formButton({ label: choice3.confirm, emphasis: "primary", attrs: { name: "confirmed", value: "1" } })}
 			${formButton({ label: "Back", attrs: { name: "back", value: "1", formnovalidate: true } })}
 		</div>
 	</form>`;
 }
 function chooseStep(context2, verdict, state) {
-  const choose = (choice2, n) => button({
-    label: choice2.label,
+  const choose = (choice3, n) => button({
+    label: choice3.label,
     keyName: n,
     keySpoken: false,
     emphasis: n === 1 ? "primary" : void 0,
     attrs: {
       name: "verdict",
-      value: choice2.value,
+      value: choice3.value,
       "data-option": true,
-      "aria-label": `${n}: ${choice2.label}`,
+      "aria-label": `${n}: ${choice3.label}`,
       "data-needs-rationale": true,
-      "data-confirm-label": choice2.confirm,
-      "data-summary": choice2.summary
+      "data-confirm-label": choice3.confirm,
+      "data-summary": choice3.summary
     }
   });
   return html2`<form method="post" action="${verdict.action}" class="sc-form" data-verdict-form>
@@ -32927,10 +33077,10 @@ function listPageRow({ key: key2, href, top, tags: tags3, lines: lines2, open = 
 					>` : html2`<div class="sc-recipe" tabindex="-1" data-row data-label="${label}">${inner}</div>`}
 	</li>`;
 }
-function optionsBox(items) {
-  if (!items.length) return "";
+function optionsBox(items2) {
+  if (!items2.length) return "";
   return html2`<div class="sc-c-opts" aria-label="Options" data-fit>
-		${items}<span class="sc-c-more" aria-hidden="true">${glyph("\u2192")} ${plural(items.length, "option")}</span>
+		${items2}<span class="sc-c-more" aria-hidden="true">${glyph("\u2192")} ${plural(items2.length, "option")}</span>
 	</div>`;
 }
 
@@ -33080,8 +33230,8 @@ var wordKinds = {
 };
 var plainWords = ["cost", "elapsed", "phase", "rule", "stored", "build_state", "built-in"];
 function wordMark({ state, label, title: title3, attrs }) {
-  const look2 = plainWords.includes(state) ? "sc-word" : mark(wordKinds[state] ?? "question");
-  return html2`<span class="${look2}" ${title3 === void 0 ? "" : html2`title="${title3}"`} ${attributes(attrs)}
+  const look3 = plainWords.includes(state) ? "sc-word" : mark(wordKinds[state] ?? "question");
+  return html2`<span class="${look3}" ${title3 === void 0 ? "" : html2`title="${title3}"`} ${attributes(attrs)}
 		>${label}</span
 	>`;
 }
@@ -33255,13 +33405,13 @@ function askBadge() {
 function askingPill() {
   return wordMark({ state: "asks", label: "Asks" });
 }
-function optionOf(context2, item, from, choice2, n) {
-  if (choice2.reveal)
-    return optionButton({ n, label: choice2.label, attrs: { type: "button", "data-reveal": choice2.reveal } });
-  const ask = choice2.ask ? { "data-ask-title": choice2.ask.title, "data-ask-text": choice2.ask.text, "data-ask-yes": choice2.ask.yes } : {};
+function optionOf(context2, item, from, choice3, n) {
+  if (choice3.reveal)
+    return optionButton({ n, label: choice3.label, attrs: { type: "button", "data-reveal": choice3.reveal } });
+  const ask = choice3.ask ? { "data-ask-title": choice3.ask.title, "data-ask-text": choice3.ask.text, "data-ask-yes": choice3.ask.yes } : {};
   return html2`<form method="post" action="${recordPath(item)}" class="sc-opt-form">
-		${hidden2("csrf", context2.csrf)}${from ? hidden2("from", from) : ""}${hidden2("decision", choice2.decision)}
-		${optionButton({ n, label: choice2.label, attrs: ask })}
+		${hidden2("csrf", context2.csrf)}${from ? hidden2("from", from) : ""}${hidden2("decision", choice3.decision)}
+		${optionButton({ n, label: choice3.label, attrs: ask })}
 	</form>`;
 }
 function cut2(text2) {
@@ -33368,7 +33518,7 @@ function permissionHistory(store, explorationId, params, from) {
 }
 function decisionPill(item) {
   const kind = item.decision.kind;
-  const look2 = {
+  const look3 = {
     allow: ["Allowed", "allowed"],
     "allow-kind": ["Allowed", "allowed"],
     "allow-tool": ["Allowed", "allowed"],
@@ -33378,7 +33528,7 @@ function decisionPill(item) {
     stop: ["Stopped", "denied"],
     closed: ["Closed", "closed"]
   };
-  const [label, state] = look2[kind];
+  const [label, state] = look3[kind];
   return wordMark({ state, label });
 }
 
@@ -33605,7 +33755,7 @@ function createRequester(store, options4) {
   function conclude(run2, end) {
     const stderr = run2.harness === "pi" ? [] : stderrTail(end?.stderr ?? "", stderrCount);
     const result = run2.result;
-    const outcome = run2.stopping ? {
+    const outcome2 = run2.stopping ? {
       state: run2.stopping,
       detail: { reason: run2.reason }
     } : !end ? failed(run2.reason) : end.error ? failed(end.error) : run2.harness === "pi" && result?.is_error === true ? errorOutcome(result, stderr, "pi") : run2.harness === "pi" && end.status !== 0 ? failed(
@@ -33626,7 +33776,7 @@ function createRequester(store, options4) {
         ...claudeTurnCost(run2),
         ...run2.observedModels.length ? { observedModels: run2.observedModels } : {}
       };
-      setRequestState(store, run2.id, outcome.state, { ...outcome.detail, ...cost, costScope: "turn", changes });
+      setRequestState(store, run2.id, outcome2.state, { ...outcome2.detail, ...cost, costScope: "turn", changes });
     });
   }
   function errorOutcome(result, stderr, harness) {
@@ -34010,11 +34160,11 @@ var cellLook = {
   running: ["", "k-run", "running"]
 };
 function boardCell({ state, label, build, buildLabel: buildLabel2, decorative = false }) {
-  const [symbol, look2, name2] = cellLook[state];
-  if (decorative) return html2`<span class="sc-cell ${look2}" aria-hidden="true">${symbol}</span>`;
-  if (label === void 0) return html2`<span class="sc-cell ${look2}" role="img" aria-label="${name2}">${symbol}</span>`;
+  const [symbol, look3, name2] = cellLook[state];
+  if (decorative) return html2`<span class="sc-cell ${look3}" aria-hidden="true">${symbol}</span>`;
+  if (label === void 0) return html2`<span class="sc-cell ${look3}" role="img" aria-label="${name2}">${symbol}</span>`;
   return html2`<span
-		class="sc-cell ${look2}"
+		class="sc-cell ${look3}"
 		role="img"
 		aria-label="${label}"
 		title="${label}"
@@ -34032,8 +34182,8 @@ var resultCells = {
   run: "running"
 };
 function resultCell({ result }) {
-  const [symbol, look2] = cellLook[resultCells[markKindOf(result)] ?? "not_checked"];
-  return html2`<span class="sc-cell ${look2}" role="img" aria-label="${result ? words2(result) : "no result yet"}"
+  const [symbol, look3] = cellLook[resultCells[markKindOf(result)] ?? "not_checked"];
+  return html2`<span class="sc-cell ${look3}" role="img" aria-label="${result ? words2(result) : "no result yet"}"
 		>${symbol}</span
 	>`;
 }
@@ -34294,7 +34444,7 @@ function reviewOf(store, planId, harness) {
   );
   const others = waiting.filter((item) => ["gap", "plan", "result"].includes(item.kind));
   const known = new Set(map.rows.map((row2) => row2.rule.id));
-  const items = [
+  const items2 = [
     ...openPermissions(store, planId).map(permissionItem),
     ...claims,
     ...questions,
@@ -34318,7 +34468,7 @@ function reviewOf(store, planId, harness) {
     latestFinalizedRun: latest?.runs.findLast((run2) => run2.state === "finalized") ?? null,
     map,
     areas: areasOf(map),
-    items,
+    items: items2,
     explorations,
     running: running3,
     storable: storableDefects(store, planId).reduce((sum, item) => sum + item.claims.length, 0),
@@ -34330,18 +34480,18 @@ function buildLabel(review, build) {
   return `B${review.map.builds.findIndex((item) => item.build === build) + 1}`;
 }
 function itemsOf(review, view) {
-  const items = review.items.filter((item) => item.kind !== "permission" || view === "needs");
-  if (view === "needs") return items.filter((item) => item.needs);
-  if (view === "all") return items;
+  const items2 = review.items.filter((item) => item.kind !== "permission" || view === "needs");
+  if (view === "needs") return items2.filter((item) => item.needs);
+  if (view === "all") return items2;
   if (view.startsWith("rule:")) {
     const id2 = view.slice(5);
-    return items.filter((item) => id2 === outside ? item.rule === outside || item.rule === null : item.rule === id2);
+    return items2.filter((item) => id2 === outside ? item.rule === outside || item.rule === null : item.rule === id2);
   }
   if (view.startsWith("area:")) {
     const area = review.areas.find((each) => each.label === view.slice(5));
-    return items.filter((item) => item.rule !== null && area?.rules.includes(item.rule));
+    return items2.filter((item) => item.rule !== null && area?.rules.includes(item.rule));
   }
-  if (view.startsWith("build:")) return items.filter((item) => item.builds.includes(view.slice(6)));
+  if (view.startsWith("build:")) return items2.filter((item) => item.builds.includes(view.slice(6)));
   return [];
 }
 var tags = {
@@ -34729,9 +34879,9 @@ function buildHeadline(review, defects, critical) {
   if (build) return `Build ${build}: ${plural(defects, "open defect")}${critical ? `, ${critical} critical` : ""}.`;
   const run2 = review.latestFinalizedRun;
   if (!run2) return "No build is tested yet.";
-  const counts = Object.entries(run2.counts).map(([outcome2, count2]) => `${count2} ${words2(outcome2)}`);
-  const outcome = run2.completion === "completed" && counts.length ? counts.join(", ") : words2(run2.completion ?? "finalized");
-  return `Build ${run2.build}: ${outcome}.`;
+  const counts = Object.entries(run2.counts).map(([outcome3, count2]) => `${count2} ${words2(outcome3)}`);
+  const outcome2 = run2.completion === "completed" && counts.length ? counts.join(", ") : words2(run2.completion ?? "finalized");
+  return `Build ${run2.build}: ${outcome2}.`;
 }
 function verdictLine(review) {
   const defects = review.items.filter((item) => item.kind === "defect" && item.claim?.open);
@@ -34762,15 +34912,15 @@ function radioGroup({ label, name: name2, choices: choices2, attrs }) {
   return html2`<fieldset class="sc-radios" role="radiogroup" aria-label="${label}" ${attributes(attrs)}>
 		<legend>${label}</legend>
 		${choices2.map(
-    (choice2, index2) => html2`<label class="sc-radio" title="${choice2.title}"
+    (choice3, index2) => html2`<label class="sc-radio" title="${choice3.title}"
 					><input
 						type="radio"
 						name="${name2}"
-						value="${choice2.value}"
+						value="${choice3.value}"
 						data-stop
 						data-key-n="${index2 + 1}"
-						${choice2.checked ? html2`checked` : ""}
-					/>${key({ name: index2 + 1 })}${choice2.truncate ? html2`<span class="sc-ell">${choice2.value}</span>` : html2`<span>${choice2.value}</span>`}</label
+						${choice3.checked ? html2`checked` : ""}
+					/>${key({ name: index2 + 1 })}${choice3.truncate ? html2`<span class="sc-ell">${choice3.value}</span>` : html2`<span>${choice3.value}</span>`}</label
 				>`
   )}
 	</fieldset>`;
@@ -34822,16 +34972,16 @@ function instanceChoice(store, planId) {
   );
   return { planId, instances: active, chosen: active.find((id2) => id2 === last?.instance_id) ?? "" };
 }
-function instanceField(choice2, shown2) {
+function instanceField(choice3, shown2) {
   return radioGroup({
     label: "Instance",
     name: "instance",
-    choices: choice2.instances.map((instance) => ({
+    choices: choice3.instances.map((instance) => ({
       value: instance,
       title: instance,
-      checked: instance === choice2.chosen
+      checked: instance === choice3.chosen
     })),
-    attrs: { "data-instances": choice2.planId, hidden: !shown2, disabled: !shown2 }
+    attrs: { "data-instances": choice3.planId, hidden: !shown2, disabled: !shown2 }
   });
 }
 function testerToolHelp(harness) {
@@ -34885,7 +35035,7 @@ function testDialog(context2, planId, values, fallbackBuild = "", instances = []
     html2`<input type="hidden" name="harness" value="${context2.harness}" />
 			<p class="sc-note">Start a test of the plan on this computer. The testers run in the background.</p>
 			${dialogField("act-test-build", "Build", "build", shown2.build, "Write the build name.")}
-			${instances.map((choice2) => instanceField(choice2, choice2.planId === planId))}
+			${instances.map((choice3) => instanceField(choice3, choice3.planId === planId))}
 			${radioGroup({
       label: "Level",
       name: "level",
@@ -35054,6 +35204,24 @@ function stopTesterDialog(context2, subject, explorer) {
 			</div>`
   );
 }
+function stopWorkDialog(context2, workId, title3) {
+  return shell(
+    "stop-work",
+    "Stop this work",
+    `${workId} has ended. Nothing was stopped.`,
+    `/work/${workId}/stop`,
+    context2,
+    html2`<p class="sc-note">
+				Stop ${title3}? The work ends. A claim on it ends too, and Checkmate refuses what its consumer writes
+				after this.
+			</p>
+			${dialogField("act-stop-work-reason", "Reason", "reason", "", "Write the reason for the stop.")}
+			<div class="sc-confirm-foot">
+				${button({ label: "Keep the work", keyName: "1", attrs: { type: "button", "data-act-cancel": true, "data-stop": true, "data-key-n": "1" } })}
+				${button({ label: "Stop the work", keyName: "2", emphasis: "primary", attrs: { "data-stop": true, "data-key-n": "2" } })}
+			</div>`
+  );
+}
 function actionButton(act, label, extra = {}) {
   return button({ label, attrs: { type: "button", "data-act": act, ...extra } });
 }
@@ -35144,9 +35312,9 @@ function dataTable({ columns, rows: rows3, scroll = false, attrs }) {
 }
 
 // plugin/src/ui/components/metric.ts
-function metrics({ items }) {
+function metrics({ items: items2 }) {
   return html2`<div class="sc-metrics">
-		${items.map(
+		${items2.map(
     ({ value: value2, name: name2, waitsOnYou }) => html2`<div class="sc-metric${waitsOnYou ? " is-hot" : value2 ? "" : " is-zero"}">
 					<span class="sc-metric-n">${value2}</span><span class="sc-metric-l">${name2}</span>
 				</div>`
@@ -35171,7 +35339,7 @@ function listState(params, spec2) {
   for (const filter of spec2.filters) {
     const value2 = params.get(filter.name)?.trim() ?? "";
     if (!value2) continue;
-    if (filter.strict && !filter.choices.some(([choice2]) => choice2 === value2)) continue;
+    if (filter.strict && !filter.choices.some(([choice3]) => choice3 === value2)) continue;
     filters[filter.name] = value2;
   }
   return {
@@ -35414,6 +35582,555 @@ function logSpec(store) {
   };
 }
 
+// plugin/src/ui/components/facts.ts
+function facts({ rows: rows3 }) {
+  const shown2 = rows3.filter(([, value2]) => value2 !== false);
+  return html2`<dl class="sc-facts">
+		${shown2.map(
+    ([label, value2]) => html2`<dt>${label}</dt>
+					<dd>${value2}</dd>`
+  )}
+	</dl>`;
+}
+function recordFacts({ rows: rows3 }) {
+  const shown2 = rows3.filter(([, value2]) => value2);
+  if (!shown2.length) return "";
+  return html2`<dl class="sc-facts">
+		${shown2.map(
+    ([label, value2]) => html2`<dt>${label}</dt>
+					<dd>${value2}</dd>`
+  )}
+	</dl>`;
+}
+
+// plugin/src/ui/work-claims.ts
+import { rmSync as rmSync9 } from "node:fs";
+import { join as join21 } from "node:path";
+function claimTokenPath(workspace2, workId) {
+  return join21(workspace2, ".checkmate", "claims", workId);
+}
+function keepClaimToken(workspace2, workId, token) {
+  writePrivateFile(claimTokenPath(workspace2, workId), token);
+}
+function forgetClaimToken(workspace2, workId) {
+  rmSync9(claimTokenPath(workspace2, workId), { force: true });
+}
+function claimOf(store, token) {
+  try {
+    return liveClaim(store, token);
+  } catch (error) {
+    if (error instanceof Refusal) return void 0;
+    throw error;
+  }
+}
+function heldToken(store, workspace2, workId, actor) {
+  const token = readPrivateFile(claimTokenPath(workspace2, workId));
+  if (!token) return void 0;
+  const held = claimOf(store, token);
+  if (!held) {
+    forgetClaimToken(workspace2, workId);
+    return void 0;
+  }
+  return held.body.workId === workId && held.claim.consumer === actor ? token : void 0;
+}
+
+// plugin/src/ui/work-forms.ts
+var noEntryReason = {
+  name: "reason",
+  label: "Reason for no journal entry",
+  help: "Fill this in only when the exploration recorded no entry."
+};
+var workForms = {
+  "qa.explore": {
+    steps: [
+      "Test the build of this work on its instance.",
+      "Record each thing you find with checkmate explore log in a shell that has the claim token.",
+      "The plan needs rules before you finish. Add them on the plan page."
+    ],
+    fields: [noEntryReason]
+  },
+  "qa.follow": {
+    steps: [
+      "Test the oracle answers of this work.",
+      "Record each thing you find with checkmate explore log in a shell that has the claim token."
+    ],
+    fields: [noEntryReason]
+  }
+};
+var replyField = {
+  name: "reply",
+  label: "Reply as JSON",
+  help: "Leave this empty when the check asks for no reply."
+};
+function workFormOf(type) {
+  return Object.hasOwn(workForms, type) ? workForms[type] : null;
+}
+function formReply(form, values) {
+  const filled2 = form.fields.map((field2) => [field2.name, values[field2.name]?.trim() ?? ""]).filter(([, value2]) => value2);
+  return filled2.length ? Object.fromEntries(filled2) : null;
+}
+function jsonReply(text2) {
+  if (!text2.trim()) return { reply: null };
+  try {
+    return { reply: JSON.parse(text2) };
+  } catch {
+    return { error: "The reply is not valid JSON. Correct it, or leave the field empty." };
+  }
+}
+
+// plugin/src/ui/screens/work.ts
+function emptyWorkState() {
+  return { status: 200, error: null, field: null, reasons: [], values: {}, confirmFail: false, notKept: false };
+}
+var failLabels = {
+  agent_unavailable: "No agent available",
+  tool_unavailable: "No tool available",
+  resource_unavailable: "No resource available",
+  refused: "Refused",
+  deadline: "Deadline passed"
+};
+var terminalLooks = {
+  result: ["completed", "Finished"],
+  failed: ["failed", "Failed"],
+  expired: ["not_run", "Expired"],
+  cancelled: ["stopped", "Stopped"]
+};
+function look2(detail) {
+  if (detail.state === "claimed") return ["running", "Taken"];
+  if (detail.state !== "requested") return terminalLooks[detail.state];
+  if (detail.runner?.state === "stranded") return ["blocking", "Stranded"];
+  if (detail.route?.consumer === "human") return ["blocking", "Waits for a person"];
+  return ["requested", "Requested"];
+}
+function workMark(detail) {
+  const [state, label] = look2(detail);
+  return statusMark({ state, label });
+}
+function waitsForPerson(detail) {
+  return look2(detail)[0] === "blocking";
+}
+function isOracleWork(type) {
+  return workService(type) === "oracle";
+}
+function routeName(route2) {
+  const name2 = route2.harness ?? route2.name;
+  return `${route2.consumer}${name2 ? ` (${name2})` : ""}`;
+}
+function routeText(route2) {
+  return route2 ? `route: ${routeName(route2)}` : "Core owns this work";
+}
+function expiresIn(detail, now) {
+  return Date.parse(detail.claim.expiresAt) - now;
+}
+function expiresSoon(detail, now) {
+  return Boolean(detail.claim) && expiresIn(detail, now) < detail.claim.claimSeconds * 1e3 / 4;
+}
+function claimWords(detail, now) {
+  const last = detail.lastReport ?? detail.claim.claimedAt;
+  return [
+    `last report ${duration2(Math.max(0, now - Date.parse(last)))} ago`,
+    `expires in ${duration2(Math.max(0, expiresIn(detail, now)))}`,
+    ...expiresSoon(detail, now) ? ["expires soon"] : []
+  ];
+}
+function routeSentence(route2) {
+  if (route2.consumer === "human") return "This work waits for a person.";
+  const where = {
+    builtin: `the built-in agent (${route2.harness})`,
+    external: `the external consumer ${route2.name}`,
+    session: "the host session",
+    human: ""
+  }[route2.consumer];
+  return `The route sends this work to ${where}. You can still take it.`;
+}
+function deadlineOf(detail) {
+  const { deadlineSeconds, requestedAt } = detail.work;
+  if (deadlineSeconds === null) return false;
+  const at2 = new Date(Date.parse(requestedAt) + deadlineSeconds * 1e3).toISOString();
+  return time(at2, clock(at2));
+}
+function workFacts(detail, now) {
+  const { work, claim } = detail;
+  return facts({
+    rows: [
+      ["State", workMark(detail)],
+      ["Route", detail.route ? routeName(detail.route) : "Core owns this work"],
+      ["Requested", html2`${work.requestedBy}, ${ago(work.requestedAt, now)}`],
+      ["Attempt", `${detail.attempt} of ${work.attempts}`],
+      ["Deadline", deadlineOf(detail)],
+      [
+        "Taken by",
+        claim ? html2`${claim.consumer} (${claim.kind}), until ${time(claim.expiresAt, clock(claim.expiresAt))}` : false
+      ],
+      ["Last report", claim ? detail.lastReport ? ago(detail.lastReport, now) : "None yet" : false],
+      ["Caused by", work.cause ? html2`<a href="/work/${work.cause}">${work.cause}</a>` : false]
+    ]
+  });
+}
+function codeBlock(value2) {
+  return html2`<pre class="sc-code">${JSON.stringify(value2, null, 2)}</pre>`;
+}
+function choice(n, label, attrs, look3 = "outline") {
+  return button({
+    label,
+    keyName: n,
+    keySpoken: false,
+    emphasis: look3 === "primary" || look3 === "unblocks" ? look3 : void 0,
+    quiet: look3 === "quiet",
+    attrs: { ...attrs, "data-option": true, "aria-label": `${n}: ${label}` }
+  });
+}
+function csrfField(context2) {
+  return html2`<input type="hidden" name="csrf" value="${context2.csrf}" />`;
+}
+function errorLine(state) {
+  if (!state.error) return "";
+  return html2`<p class="sc-error" role="alert" ${state.field ? html2`data-field="${state.field}"` : ""}>
+		${state.error}
+	</p>`;
+}
+function stopChoice2(n) {
+  return choice(n, "Stop this work\u2026", { type: "button", "data-act": "stop-work" }, "quiet");
+}
+function oracleHref(store, detail) {
+  if (detail.work.type === "oracle.permit") return "/permissions";
+  const item = needsYou(store).items.find((each) => each.workId === detail.work.workId);
+  if (!item) return "/";
+  return item.kind === "permission" ? "/permissions" : `/?item=${encodeURIComponent(item.key)}`;
+}
+function oracleMove(store, detail) {
+  return notice({
+    kind: "info",
+    content: html2`<p>
+			This work is a decision. Decide it in <a href="${oracleHref(store, detail)}">Needs you</a>. The decision
+			takes the work.
+		</p>`
+  });
+}
+function takeMove(context2, detail) {
+  const route2 = detail.route;
+  const you = waitsForPerson(detail);
+  return html2`<section class="sc-card" aria-labelledby="work-take-h">
+		<h2 id="work-take-h">Take this work</h2>
+		${detail.runner?.state === "stranded" ? notice({ kind: "warn", content: strandedText(detail.work.workId) }) : ""}
+		<p>${routeSentence(route2)}</p>
+		<form method="post" action="/work/${detail.work.workId}/take" class="sc-form">
+			${csrfField(context2)}
+			<div class="sc-row-btns" data-choose>
+				${choice(1, "Take this work", {}, you ? "unblocks" : "primary")} ${stopChoice2(2)}
+			</div>
+		</form>
+	</section>`;
+}
+function takeOverMove(context2, detail) {
+  const claim = detail.claim;
+  return html2`<section class="sc-card" aria-labelledby="work-take-h">
+		<h2 id="work-take-h">Take over</h2>
+		${notice({
+    kind: "info",
+    content: html2`<p>
+				${claim.consumer} has this work. The claim ends ${time(claim.expiresAt, clock(claim.expiresAt))}.
+			</p>`
+  })}
+		<form method="post" action="/work/${detail.work.workId}/take" class="sc-form">
+			${csrfField(context2)}
+			<input type="hidden" name="over" value="${claim.attempt}" />
+			<div class="sc-row-btns" data-choose>
+				${choice(1, "Take over", {
+    "data-ask-title": `Take over ${detail.work.workId}?`,
+    "data-ask-text": `Take this work over from ${claim.consumer}? Their claim ends. Checkmate refuses what they write after this.`,
+    "data-ask-yes": "Take over"
+  })}
+				${stopChoice2(2)}
+			</div>
+		</form>
+	</section>`;
+}
+function checkPanel(store, detail, types) {
+  const { workId, type } = detail.work;
+  const check2 = checkWork(store, workId, null, types);
+  const result = !check2.known ? html2`<p>This version has no completion check for ${type}. It cannot be finished here.</p>` : check2.reasons.length ? html2`<p>The completion check still needs:</p>
+					<ul class="sc-steps">
+						${check2.reasons.map((reason) => html2`<li>${reason}</li>`)}
+					</ul>` : html2`<p>The completion check passes now.</p>`;
+  return html2`<section class="sc-card" aria-labelledby="work-finish-check-h">
+		<h2 id="work-finish-check-h">To finish</h2>
+		${result}
+		<pre class="sc-code">export CHECKMATE_WORK="$(cat .checkmate/claims/${workId})"</pre>
+		<p>Commands in that shell record under this work.</p>
+	</section>`;
+}
+function reportForm(context2, detail, state, now) {
+  return html2`<section class="sc-card" aria-labelledby="work-report-h">
+		<h2 id="work-report-h">Report progress</h2>
+		${expiresSoon(detail, now) ? notice({
+    kind: "warn",
+    content: `The claim ends ${duration2(Math.max(0, expiresIn(detail, now)))} from now. Report to renew it.`
+  }) : ""}
+		<form method="post" action="/work/${detail.work.workId}/report" class="sc-form">
+			${csrfField(context2)}
+			<input type="hidden" name="seq" value="${detail.nextSeq}" />
+			${field({ id: "work-report-text", label: "What you are doing", control: textInput({ id: "work-report-text", name: "text", value: state.values.text ?? "", attrs: { maxlength: 500, autocomplete: "off" } }), help: "A report renews the claim." })}
+			<div class="sc-row-btns" data-choose>${choice(1, "Report", {})}</div>
+		</form>
+	</section>`;
+}
+function formFields(form, state) {
+  const fields = form ? form.fields : [replyField];
+  return fields.map(
+    (each) => field({
+      id: `work-finish-${each.name}`,
+      label: each.label,
+      control: textArea({
+        id: `work-finish-${each.name}`,
+        name: each.name,
+        rows: form ? 3 : 6,
+        value: state.values[each.name] ?? "",
+        attrs: { autocomplete: "off" }
+      }),
+      help: each.help
+    })
+  );
+}
+function finishAsk(workId) {
+  return {
+    "data-ask-title": `Finish ${workId}?`,
+    "data-ask-text": "Checkmate runs the completion check. When the check passes, the work ends with your reply.",
+    "data-ask-yes": "Finish work"
+  };
+}
+function finishForm(context2, detail, state) {
+  const { workId, type } = detail.work;
+  const form = workFormOf(type);
+  const intro = form ? html2`<ol class="sc-steps">
+				${form.steps.map((step) => html2`<li>${step}</li>`)}
+			</ol>` : html2`<p>
+				Checkmate has no form for ${type} yet. Do the work with the CLI under the claim. Then give the reply
+				that its completion check asks for.
+			</p>`;
+  return html2`<section class="sc-card" aria-labelledby="work-finish-h">
+		<h2 id="work-finish-h">Finish</h2>
+		${intro}
+		${state.reasons.length ? notice({
+    kind: "fail",
+    content: html2`<div>
+							<p>The completion check refused the finish. The claim stays yours.</p>
+							<ul class="sc-steps">
+								${state.reasons.map((reason) => html2`<li>${reason}</li>`)}
+							</ul>
+						</div>`
+  }) : ""}
+		<form method="post" action="/work/${workId}/finish" class="sc-form">
+			${csrfField(context2)} ${formFields(form, state)}
+			<div class="sc-row-btns" data-choose>${choice(2, "Finish work", finishAsk(workId), "primary")}</div>
+		</form>
+	</section>`;
+}
+function causeSelect(state) {
+  const chosen = state.values.cause || "refused";
+  return html2`<div class="sc-field">
+		<label class="sc-label" for="work-fail-cause">Cause</label>
+		<select id="work-fail-cause" name="cause">
+			${failCauses.map(
+    (cause) => html2`<option value="${cause}" ${cause === chosen ? html2`selected` : ""}>
+						${failLabels[cause]}
+					</option>`
+  )}
+		</select>
+	</div>`;
+}
+function failSummary(workId) {
+  return `Checkmate records that ${workId} failed, with this cause and these reasons. The work ends.`;
+}
+function failConfirm(context2, workId, state) {
+  const cause = state.values.cause;
+  return html2`<form method="post" action="/work/${workId}/fail" class="sc-form">
+		${csrfField(context2)}
+		<input type="hidden" name="cause" value="${cause}" />
+		<input type="hidden" name="reasons" value="${state.values.reasons ?? ""}" />
+		<div class="confirm-box">
+			<p class="sc-label">Confirm</p>
+			<p>${failSummary(workId)}</p>
+			<p>${failLabels[cause]}</p>
+			<blockquote>${state.values.reasons ?? ""}</blockquote>
+		</div>
+		<div class="sc-row-btns" data-choose>
+			${choice(3, "Fail work", { name: "confirmed", value: "1" }, "primary")}
+			${button({ label: "Back", attrs: { name: "back", value: "1", formnovalidate: true } })}
+		</div>
+	</form>`;
+}
+function failChoose(context2, workId, state) {
+  return html2`<form method="post" action="/work/${workId}/fail" class="sc-form" data-verdict-form>
+		${csrfField(context2)} ${causeSelect(state)}
+		${field({ id: "work-fail-reasons", label: "Reason", control: textArea({ id: "work-fail-reasons", name: "reasons", rows: 3, value: state.values.reasons ?? "", attrs: { required: true, "data-rationale": true, "data-missing": "Write at least one reason." } }), help: "Write one reason on each line. Give 1 to 10 reasons." })}
+		<div class="confirm-box" data-confirm hidden>
+			<p class="sc-label">Confirm</p>
+			<p data-confirm-summary></p>
+		</div>
+		<div class="sc-row-btns" data-choose>
+			${choice(3, "Fail work\u2026", {
+    name: "verdict",
+    value: "fail",
+    "data-needs-rationale": true,
+    "data-confirm-label": "Fail work",
+    "data-summary": failSummary(workId)
+  })}
+		</div>
+		<div class="sc-row-btns" data-choose data-confirm-buttons hidden>
+			${choice(3, "Fail work", { name: "confirmed", value: "1", "data-confirm-submit": true }, "primary")}
+			${button({ label: "Back", attrs: { type: "button", "data-confirm-back": true } })}
+		</div>
+	</form>`;
+}
+function failForm(context2, detail, state) {
+  const { workId } = detail.work;
+  return html2`<section class="sc-card" aria-labelledby="work-fail-h">
+		<h2 id="work-fail-h">Fail</h2>
+		${state.confirmFail ? failConfirm(context2, workId, state) : failChoose(context2, workId, state)}
+	</section>`;
+}
+function releaseForm(context2, detail, state) {
+  const { workId } = detail.work;
+  return html2`<section class="sc-card" aria-labelledby="work-release-h">
+		<h2 id="work-release-h">Give this work back</h2>
+		<form method="post" action="/work/${workId}/release" class="sc-form">
+			${csrfField(context2)}
+			${field({ id: "work-release-reason", label: "Reason (optional)", control: textInput({ id: "work-release-reason", name: "reason", value: state.values.reason ?? "", attrs: { maxlength: 500, autocomplete: "off" } }), help: "The work waits for a consumer again." })}
+			<div class="sc-row-btns" data-choose>${choice(4, "Give back", {}, "quiet")} ${stopChoice2(5)}</div>
+		</form>
+	</section>`;
+}
+function ownMove(store, context2, detail, state, types) {
+  const now = Date.now();
+  return html2`${checkPanel(store, detail, types)} ${reportForm(context2, detail, state, now)}
+	${finishForm(context2, detail, state)} ${failForm(context2, detail, state)} ${releaseForm(context2, detail, state)}`;
+}
+function terminalEvent(detail) {
+  return detail.events.find((event2) => terminalLooks[event2.step]);
+}
+function outcome(detail) {
+  const event2 = terminalEvent(detail);
+  if (!event2) return html2`<p>The work has expired. Checkmate records the expiry at the next check.</p>`;
+  const { step, who, detail: data } = event2;
+  const at2 = time(event2.at, clock(event2.at));
+  if (step === "result")
+    return html2`<p>Finished by ${who}, ${at2}.</p>
+			${codeBlock({ reply: data.reply, completed: data.completed })}`;
+  if (step === "failed")
+    return html2`<p>
+				${who} failed this work, ${at2}:
+				${failLabels[data.cause] ?? String(data.cause)}.
+			</p>
+			<ul class="sc-steps">
+				${data.reasons.map((reason) => html2`<li>${reason}</li>`)}
+			</ul>`;
+  if (step === "expired")
+    return html2`<p>
+			${data.limit === "deadline" ? "The deadline passed" : "The claim ended, and no attempt was left"}, ${at2}.
+		</p>`;
+  return html2`<p>Stopped by ${who}, ${at2}: ${data.reason}</p>`;
+}
+function outcomeMove(detail) {
+  return html2`<section class="sc-card" aria-labelledby="work-outcome-h">
+		<h2 id="work-outcome-h">Outcome</h2>
+		${outcome(detail)}
+	</section>`;
+}
+function move(store, context2, detail, state, types) {
+  const { type, workId } = detail.work;
+  if (isOracleWork(type)) return oracleMove(store, detail);
+  if (!isRouted(type)) return html2`<p>Core owns this work. A person does not take it.</p>`;
+  if (detail.state === "requested") return takeMove(context2, detail);
+  if (detail.state !== "claimed") return outcomeMove(detail);
+  const token = heldToken(store, store.workspace, workId, context2.actor);
+  if (!token) return takeOverMove(context2, detail);
+  return ownMove(store, context2, detail, state, types);
+}
+function items(detail) {
+  const list5 = detail.items ?? [];
+  if (!list5.length) return "renewed the claim";
+  return list5.map((item) => {
+    if (item.kind === "step") return `step ${item.step} ${item.status}`;
+    if (item.kind === "activity") return String(item.text);
+    if (item.kind === "process") return `process ${item.pid}`;
+    return "usage";
+  }).join("; ");
+}
+function requeuedWords(detail) {
+  if (detail.cause === "taken_over") return `taken over by ${detail.by}`;
+  if (detail.cause === "released") return `given back by ${detail.by}${detail.reason ? `: ${detail.reason}` : ""}`;
+  return "claim expired";
+}
+function eventDetail(event2) {
+  const detail = event2.detail;
+  if (event2.step === "claimed") return `${detail.kind}, until ${clock(detail.expiresAt)}`;
+  if (event2.step === "progress") return items(detail);
+  if (event2.step === "requeued") return requeuedWords(detail);
+  if (event2.step === "result") return "the completion check passed";
+  if (event2.step === "failed")
+    return `${failLabels[detail.cause] ?? detail.cause}: ${detail.reasons[0]}`;
+  if (event2.step === "expired") return detail.limit === "deadline" ? "deadline passed" : "claim expired";
+  if (event2.step === "cancelled") return String(detail.reason);
+  if (event2.step === "wait_ended") return "the wait ended";
+  return "";
+}
+function eventsTable(detail) {
+  return dataTable({
+    columns: ["Time", "Step", "Who", "Detail"],
+    rows: detail.events.map(
+      (event2) => tableRow({
+        cells: [
+          { content: time(event2.at, clock(event2.at)), attrs: { class: "is-mono" } },
+          event2.step,
+          event2.who ?? "Checkmate",
+          { content: eventDetail(event2), attrs: { class: "is-muted" } }
+        ]
+      })
+    ),
+    scroll: true,
+    attrs: { "aria-label": "Events of this work" }
+  });
+}
+function workPage(store, context2, workId, state = emptyWorkState(), types = workTypes) {
+  const detail = workDetail(store, workId);
+  const { work } = detail;
+  const title3 = `${work.type} \xB7 ${work.subject}`;
+  const routed = isRouted(work.type) && !isOracleWork(work.type);
+  const stoppable = routed && (detail.state === "requested" || detail.state === "claimed");
+  const crumbs = [
+    ["Activity", "/activity"],
+    [workId, null]
+  ];
+  return {
+    title: title3,
+    section: "activity",
+    subjects: [workId, work.subject],
+    status: state.status,
+    crumbs,
+    body: html2`${heading({ title: title3, crumbs })}
+			<div data-region="work-facts">
+				${state.notKept ? notice({
+      kind: "fail",
+      content: `Checkmate recorded your claim, but it could not keep the claim token in .checkmate/claims/${workId}. Take the work over to get a new token.`
+    }) : ""}
+				${workFacts(detail, Date.now())}
+				${fold({ key: `work-input:${workId}`, title: "Input", body: codeBlock(work.input) })}
+			</div>
+			<div data-region="work-move" data-stale-message="${workId} changed. Review it before you send.">
+				<div>
+					<div data-stale-slot></div>
+					${errorLine(state)} ${move(store, context2, detail, state, types)}
+				</div>
+			</div>
+			<div data-region="work-dialogs">${stoppable ? stopWorkDialog(context2, workId, title3) : ""}</div>
+			<section class="sc-sec" aria-labelledby="work-events-h" data-region="work-events">
+				<h2 class="sc-sec-h" id="work-events-h">Events<b>${detail.events.length}</b></h2>
+				${eventsTable(detail)}
+			</section>`
+  };
+}
+
 // plugin/src/ui/screens/activity.ts
 var spec = {
   path: "/activity",
@@ -35472,7 +36189,7 @@ function tableEntry(entry2) {
   });
 }
 function row(run2, n, now, shape) {
-  const items = options2(run2);
+  const items2 = options2(run2);
   const title3 = `${run2.planId} \xB7 ${run2.follow ? "Follow-up" : "Test"} ${run2.build}${run2.level && !run2.follow ? ` \xB7 ${run2.level}` : ""}${sentence2(run2) ? ` \xB7 ${sentence2(run2)}` : ""}`;
   const label = run2.follow ? `${run2.explorationId} follow-up` : run2.explorationId;
   if (shape === "table")
@@ -35484,9 +36201,9 @@ function row(run2, n, now, shape) {
       mark: statusMark({ state: run2.state }),
       shownId: run2.explorationId,
       title: title3,
-      meta: join21(meta(run2, now), " \xB7 "),
+      meta: join22(meta(run2, now), " \xB7 "),
       metaText: metaText(run2, now),
-      options: optionsBox(items)
+      options: optionsBox(items2)
     });
   return listRow({
     id: `run-${n}`,
@@ -35498,13 +36215,13 @@ function row(run2, n, now, shape) {
     idTitle: run2.explorationId,
     title: title3,
     titleText: title3,
-    meta: join21(meta(run2, now), " \xB7 "),
+    meta: join22(meta(run2, now), " \xB7 "),
     metaText: metaText(run2, now),
-    options: optionsBox(items)
+    options: optionsBox(items2)
   });
 }
-function join21(items, separator2) {
-  const shown2 = items.filter((item) => item !== null);
+function join22(items2, separator2) {
+  const shown2 = items2.filter((item) => item !== null);
   return html2`${shown2.map((item, index2) => index2 ? html2`${separator2}${item}` : item)}`;
 }
 function chatRow(turn3, n, now, shape) {
@@ -35529,7 +36246,7 @@ function chatRow(turn3, n, now, shape) {
       mark: mark2,
       shownId: turn3.id,
       title: title3,
-      meta: join21(meta2, " \xB7 "),
+      meta: join22(meta2, " \xB7 "),
       metaText: metaText2,
       options: ""
     });
@@ -35543,9 +36260,51 @@ function chatRow(turn3, n, now, shape) {
     idTitle: turn3.id,
     title: title3,
     titleText: title3,
-    meta: join21(meta2, " \xB7 "),
+    meta: join22(meta2, " \xB7 "),
     metaText: metaText2
   });
+}
+var shownWork3 = 100;
+function workRow(detail, n, now) {
+  const { work, claim } = detail;
+  const title3 = `${work.type} \xB7 ${work.subject}`;
+  const words5 = [
+    claim ? claim.consumer : routeText(detail.route),
+    html2`requested ${ago(work.requestedAt, now)}`,
+    ...claim ? claimWords(detail, now) : []
+  ];
+  const metaText2 = [
+    claim ? claim.consumer : routeText(detail.route),
+    `requested ${work.requestedAt}`,
+    ...claim ? claimWords(detail, now) : []
+  ].join(" \xB7 ");
+  return tableEntry({
+    id: `work-row-${n}`,
+    key: `work:${work.workId}`,
+    href: `/work/${work.workId}`,
+    label: work.workId,
+    mark: workMark(detail),
+    shownId: work.workId,
+    title: title3,
+    meta: join22(words5, " \xB7 "),
+    metaText: metaText2,
+    options: ""
+  });
+}
+function openWorkSection(open, oracle, now) {
+  if (!open.length && !oracle) return "";
+  const hidden5 = open.length - shownWork3;
+  return html2`<section class="sc-sec" aria-labelledby="work-h">
+		<h2 class="sc-sec-h" id="work-h">Open work<b>${open.length}</b></h2>
+		${open.length ? dataTable({
+    columns: ["State", "Work", "What", "Who and when"],
+    rows: open.slice(0, shownWork3).map((detail, n) => workRow(detail, n, now)),
+    scroll: true,
+    attrs: { "aria-label": "Open work" }
+  }) : ""}
+		${hidden5 > 0 ? html2`<p class="sc-note">${plural(hidden5, "more open work", "more open works")} not shown. Run checkmate work list --open to see all.</p>` : ""}
+		${oracle ? html2`<p class="sc-note">${plural(oracle, "decision waits", "decisions wait")} in <a href="/">Needs you</a>.</p>` : ""}
+	</section>`;
 }
 function activityPage(store, context2, params, defaults) {
   const state = listState(params, spec);
@@ -35568,6 +36327,7 @@ function activityPage(store, context2, params, defaults) {
   const shown2 = { ...state, page: Math.min(state.page, lastPage) };
   const page2 = { rows: entries2.slice((shown2.page - 1) * shown2.size, shown2.page * shown2.size) };
   const now = Date.now();
+  const { open, decisions: oracle } = openWorkDetails(store, new Date(now));
   const waiting = context2.queueCount;
   const running3 = page2.rows.filter((entry2) => entry2.running);
   const earlier = page2.rows.filter((entry2) => !entry2.running);
@@ -35587,15 +36347,17 @@ function activityPage(store, context2, params, defaults) {
     ...pageTrail(spec, shown2, total, "Activity"),
     body: html2`${heading({
       title: "Activity",
-      sub: "Tests, follow-ups, and chat messages. Open an entry to see its run or chat.",
+      sub: "Open work, tests, follow-ups, and chat messages. Open an entry to see its work, run, or chat.",
       actions: metrics({
         items: [
+          { value: open.length, name: "open work", waitsOnYou: open.some(waitsForPerson) },
           { value: running3.length, name: "running", waitsOnYou: false },
           { value: waiting, name: "wait on you", waitsOnYou: waiting > 0 }
         ]
       })
     })}
 			<div class="sc-stack is-loose" data-region="activity" data-list-region>
+				${openWorkSection(open, oracle, now)}
 				${running3.length ? html2`<section class="sc-sec" aria-labelledby="running-h">
 								<h2 class="sc-sec-h" id="running-h">Running now<b>${running3.length}</b></h2>
 								<div class="sc-list activity" role="list" aria-label="Running now" data-list>
@@ -41598,7 +42360,7 @@ function testerState(live, item) {
   if (live.running && live.paused && (item.state === "running" || item.state === "given"))
     return wordMark({ state: "paused", label: "Paused" });
   if (!item.state) return wordMark({ state: "not_started", label: "Not started" });
-  const look2 = {
+  const look3 = {
     given: "given",
     running: "running",
     ended: "finished",
@@ -41618,7 +42380,7 @@ function testerState(live, item) {
     stopped: "Stopped"
   };
   return wordMark({
-    state: look2[item.state] ?? "not_running",
+    state: look3[item.state] ?? "not_running",
     label: label[item.state] ?? item.state
   });
 }
@@ -41937,7 +42699,7 @@ function runChoices(live, others) {
 }
 function runOptions(live, run2, others) {
   const { stoppable, again } = runChoices(live, others);
-  const items = [
+  const items2 = [
     ...stoppable ? [{ option: stopOption(live.explorationId, 1), help: "Ends all testers of this test." }] : [],
     ...again ? [
       {
@@ -41946,15 +42708,15 @@ function runOptions(live, run2, others) {
       }
     ] : []
   ];
-  if (!items.length) return "";
+  if (!items2.length) return "";
   return html2`<section aria-labelledby="run-options-title" data-key="options:run">
 		<h3 class="sc-card-h" id="run-options-title">Options</h3>
 		<ul class="sc-ask-list">
-			${items.map((item) => html2`<li>${item.option}<span class="sc-help">${item.help}</span></li>`)}
+			${items2.map((item) => html2`<li>${item.option}<span class="sc-help">${item.help}</span></li>`)}
 		</ul>
 	</section>`;
 }
-function runActions(context2, live, run2, others, workspaceBuild, choice2) {
+function runActions(context2, live, run2, others, workspaceBuild, choice3) {
   const { stoppable, again } = runChoices(live, others);
   const testers = live.explorers.filter((item) => stoppableTester(live, item));
   const subject = {
@@ -41981,7 +42743,7 @@ function runActions(context2, live, run2, others, workspaceBuild, choice2) {
     dialogs: html2`<div data-region="exploration-dialogs">
 			${stoppable ? stopDialog(context2, subject) : ""}
 			${testers.map((item) => stopTesterDialog(context2, subject, item.explorer))}
-			${again ? testDialog(context2, live.planId, values, workspaceBuild, asList(choice2)) : ""}
+			${again ? testDialog(context2, live.planId, values, workspaceBuild, asList(choice3)) : ""}
 		</div>`
   };
 }
@@ -42250,7 +43012,7 @@ function entryField(id2, name2, label, help3, extra = {}, value2 = "") {
     helpId: `${id2}-help`
   });
 }
-function choice(name2, label, options4, checked) {
+function choice2(name2, label, options4, checked) {
   return html2`<fieldset class="sc-radios" role="radiogroup" data-choice="${name2}">
 		<legend class="sc-label">${label}</legend>
 		${options4.map(
@@ -42370,7 +43132,7 @@ function setupForm(context2, workspace2, invalidAddress, titled = false) {
 			${entryField("setup-environment", "environment", "Environment (optional)", "For example staging. A name that starts with prod is a production instance.", { "data-setup-field": true }, invalidAddress?.environment)}
 			<dl class="sc-facts" data-assumed-list></dl>
 		</div>
-		${choice(
+		${choice2(
     "operations",
     "Testers may change data",
     [
@@ -42453,7 +43215,7 @@ function newChangePage(context2, defaults, onHome) {
   })}
 		${entryField("change-plan", "plan", "Name of the plan", "Letters, digits, _ or -. Checkmate gives a name from the ticket.", { "data-plan-name": true })}
 		${entryField("change-build", "build", "Build", "The name of the build under test. Checkmate gives the short git commit, or the date and time.", { required: true, "data-missing": "Write the build name." }, defaults.build)}
-		${choice(
+		${choice2(
     "level",
     "Level",
     levelNames.map((level) => [level, level, levelNotes2[level]]),
@@ -42559,7 +43321,7 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
 							>
 								<h2 class="sc-card-h" id="options-title">Options</h2>
 								<ol class="sc-ask-list asks">
-									${choices2.map((choice2, index2) => html2`<li>${optionOf(context2, item, from, choice2, index2 + 1)}<span class="sc-help">${choice2.text}</span></li>`)}
+									${choices2.map((choice3, index2) => html2`<li>${optionOf(context2, item, from, choice3, index2 + 1)}<span class="sc-help">${choice3.text}</span></li>`)}
 								</ol>
 								<div class="sc-c-extra" data-extra="deny" ${refusal?.field ? "" : html2`hidden`}>
 									<form
@@ -42687,8 +43449,8 @@ function candidateJson(candidate) {
 }
 function pathName(candidate, path) {
   const [, list5, index2, ...rest] = path.split("/");
-  const items = list5 === "requirements" ? candidate.requirements : list5 === "tests" ? candidate.tests : candidate.gaps;
-  return [items[Number(index2)]?.id ?? index2, ...rest].join(".");
+  const items2 = list5 === "requirements" ? candidate.requirements : list5 === "tests" ? candidate.tests : candidate.gaps;
+  return [items2[Number(index2)]?.id ?? index2, ...rest].join(".");
 }
 function changeLines(before, after) {
   return jsonPatch(before, after).map((operation) => `${pathName(before, operation.path)}: ${JSON.stringify(operation.value ?? null)}`).join("\n");
@@ -42981,27 +43743,6 @@ function bulkBar({ planId, csrf }) {
   )}
 		${action2("clear", "Clear the selection")}
 	</div>`;
-}
-
-// plugin/src/ui/components/facts.ts
-function facts({ rows: rows3 }) {
-  const shown2 = rows3.filter(([, value2]) => value2 !== false);
-  return html2`<dl class="sc-facts">
-		${shown2.map(
-    ([label, value2]) => html2`<dt>${label}</dt>
-					<dd>${value2}</dd>`
-  )}
-	</dl>`;
-}
-function recordFacts({ rows: rows3 }) {
-  const shown2 = rows3.filter(([, value2]) => value2);
-  if (!shown2.length) return "";
-  return html2`<dl class="sc-facts">
-		${shown2.map(
-    ([label, value2]) => html2`<dt>${label}</dt>
-					<dd>${value2}</dd>`
-  )}
-	</dl>`;
 }
 
 // plugin/src/ui/components/tabs.ts
@@ -43375,10 +44116,10 @@ function planContext(store, planId, harness) {
     status: planStatus(store, planId, harness)
   };
 }
-function blockingTitle(items) {
-  const one3 = items.length === 1;
-  if (items.every((item) => item.kind === "gap")) return `open ${one3 ? "gap blocks" : "gaps block"} testing`;
-  if (items.every((item) => item.kind === "question")) return `${one3 ? "question blocks" : "questions block"} testing`;
+function blockingTitle(items2) {
+  const one3 = items2.length === 1;
+  if (items2.every((item) => item.kind === "gap")) return `open ${one3 ? "gap blocks" : "gaps block"} testing`;
+  if (items2.every((item) => item.kind === "question")) return `${one3 ? "question blocks" : "questions block"} testing`;
   return `${one3 ? "item blocks" : "items block"} testing`;
 }
 function planBanner(gaps, review) {
@@ -43848,8 +44589,8 @@ function unadoptedRunGap(store, planId, gapId) {
 }
 
 // plugin/src/ui/screens/run.ts
-function runFiles(store, items) {
-  return items.map((item) => ({
+function runFiles(store, items2) {
+  return items2.map((item) => ({
     name: item.name,
     mediaType: item.mediaType,
     size: item.size,
@@ -43857,8 +44598,8 @@ function runFiles(store, items) {
     text: shownAsText(item.mediaType, item.size) ? () => new TextDecoder().decode(evidenceBytes(store, item.id).bytes) : null
   }));
 }
-function runEvidence2(store, items) {
-  return evidenceList(runFiles(store, items));
+function runEvidence2(store, items2) {
+  return evidenceList(runFiles(store, items2));
 }
 function tone(result) {
   if (result === "failed") return "failed";
@@ -44658,50 +45399,50 @@ function evidenceViewer(store, review, item, view, index2) {
 
 // plugin/src/ui/screens/plan-review.ts
 var blockingLabel = "Questions that block testing";
-function groupsOf(items) {
+function groupsOf(items2) {
   const of = (label, chosen) => ({ label, items: chosen.sort(bySeverity) });
   const open = (item) => item.kind === "question" || item.kind === "gap";
-  const topics = [...new Set(items.filter((item) => open(item) && !item.blocking).map((item) => item.topic))];
+  const topics = [...new Set(items2.filter((item) => open(item) && !item.blocking).map((item) => item.topic))];
   return [
     of(
       "Permission requests",
-      items.filter((item) => item.kind === "permission")
+      items2.filter((item) => item.kind === "permission")
     ),
     of(
       blockingLabel,
-      items.filter((item) => open(item) && item.blocking)
+      items2.filter((item) => open(item) && item.blocking)
     ),
     of(
       "Is this a defect?",
-      items.filter((item) => item.kind === "finding")
+      items2.filter((item) => item.kind === "finding")
     ),
     ...severityOrder2.map(
       (severity) => of(
         `${severity} defects`,
-        items.filter((item) => item.kind === "defect" && item.severity === severity)
+        items2.filter((item) => item.kind === "defect" && item.severity === severity)
       )
     ),
     of(
       "Approvals",
-      items.filter((item) => item.kind === "approval")
+      items2.filter((item) => item.kind === "approval")
     ),
     ...topics.sort((a, b) => a === null ? 1 : b === null ? -1 : a.localeCompare(b)).map(
       (topic) => of(
         topic ? `Questions \xB7 ${topic}` : "Questions",
-        items.filter((item) => open(item) && !item.blocking && item.topic === topic)
+        items2.filter((item) => open(item) && !item.blocking && item.topic === topic)
       )
     ),
     of(
       "Answered questions",
-      items.filter((item) => item.kind === "answered")
+      items2.filter((item) => item.kind === "answered")
     ),
     of(
       "Deferred questions",
-      items.filter((item) => item.kind === "deferred")
+      items2.filter((item) => item.kind === "deferred")
     ),
     of(
       "Rejected findings",
-      items.filter((item) => item.kind === "rejected")
+      items2.filter((item) => item.kind === "rejected")
     )
   ].filter((group) => group.items.length);
 }
@@ -44712,11 +45453,11 @@ function rank(item) {
   const at2 = severityOrder2.indexOf(item.severity ?? "");
   return at2 === -1 ? severityOrder2.length : at2;
 }
-function ruleGroups(review, view, items) {
+function ruleGroups(review, view, items2) {
   const area = review.areas.find((each) => each.label === view.slice(5));
   if (!area) return [];
   return area.rules.flatMap((id2) => {
-    const own = items.filter((item) => item.rule === id2);
+    const own = items2.filter((item) => item.rule === id2);
     const text2 = review.map.rows.find((row2) => row2.rule.id === id2)?.rule.text ?? "";
     return own.length ? [{ label: `${id2} \xB7 ${text2}`, items: groupsOf(own).flatMap((group) => group.items) }] : [];
   });
@@ -44887,8 +45628,8 @@ function rulesList(context2, review) {
 }
 function panel(context2, review, view, current2, cost) {
   const head = viewHead(review, view);
-  const items = itemsOf(review, view);
-  const groups = view.startsWith("area:") ? ruleGroups(review, view, items) : groupsOf(items);
+  const items2 = itemsOf(review, view);
+  const groups = view.startsWith("area:") ? ruleGroups(review, view, items2) : groupsOf(items2);
   const title3 = viewTitle(review, view);
   const edit = view === "rules" && review.revision ? button({ label: "Edit the rules", href: `/plans/${review.planId}@${review.revision}/edit` }) : "";
   const add = view === "rules" && ruleEditable(review) ? actionButton("rule-add", "Add a rule\u2026", {
@@ -46204,9 +46945,9 @@ function settingsPage(current2, title3, subjects, body, status) {
 function none3(text2 = "none") {
   return html2`<span class="sc-muted">${text2}</span>`;
 }
-function words4(items) {
-  return items.length ? join18(
-    items.map((item) => html2`<code>${item}</code>`),
+function words4(items2) {
+  return items2.length ? join18(
+    items2.map((item) => html2`<code>${item}</code>`),
     " "
   ) : none3();
 }
@@ -46769,7 +47510,7 @@ function typeConsent(type, route2) {
 		/><span>Confirm</span></label
 	>`;
 }
-function routeText(route2) {
+function routeText2(route2) {
   const detail = route2.consumer === "builtin" ? route2.harness ? harnessLabels[route2.harness] : "workspace harness" : route2.consumer === "external" ? route2.name : void 0;
   return detail ? `${consumerLabels[route2.consumer]} \xB7 ${detail}` : consumerLabels[route2.consumer];
 }
@@ -46885,9 +47626,9 @@ function servicesPage(store, context2, form = null, section3 = "", warnings = []
   const shown2 = servicesSections.find((item) => item === form?.section) ?? servicesSections.find((item) => item === section3) ?? "qa";
   const typeRoutes = Object.keys(services.types).length;
   const summary = {
-    qa: routeText(services.qa),
-    factory: routeText(services.factory),
-    oracle: routeText(services.oracle),
+    qa: routeText2(services.qa),
+    factory: routeText2(services.factory),
+    oracle: routeText2(services.oracle),
     types: typeRoutes ? plural(typeRoutes, "type route") : "Each type takes the route of its service",
     next: nextText(services.next)
   };
@@ -46974,9 +47715,9 @@ var sourceLabel = { "built-in": "Built-in", custom: "Custom" };
 function sourcePill(source) {
   return wordMark({ state: source, label: sourceLabel[source], attrs: { "data-source": source } });
 }
-function codes(items) {
-  return items.length ? join18(
-    items.map((item) => html2`<code>${item}</code>`),
+function codes(items2) {
+  return items2.length ? join18(
+    items2.map((item) => html2`<code>${item}</code>`),
     " "
   ) : html2`<span class="sc-muted">none</span>`;
 }
@@ -47072,9 +47813,9 @@ function reachability(recipe) {
 		${recipe.reachable.map((check2) => html2`<li>${checkText(check2)}</li>`)}
 	</ul>`;
 }
-function fact(label, value2, look2 = "") {
+function fact(label, value2, look3 = "") {
   return html2`<dt>${label}</dt>
-		<dd class="${look2}">${value2}</dd>`;
+		<dd class="${look3}">${value2}</dd>`;
 }
 function pairs2(values) {
   const entries2 = Object.entries(values);
@@ -47236,8 +47977,8 @@ import { createServer } from "node:http";
 import { randomBytes as randomBytes5 } from "node:crypto";
 import { existsSync as existsSync11, readdirSync as readdirSync4, readFileSync as readFileSync14, realpathSync as realpathSync7, statSync as statSync7 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { join as join22, resolve as resolve7 } from "node:path";
-import { mkdirSync as mkdirSync11, rmSync as rmSync9, writeFileSync as writeFileSync6 } from "node:fs";
+import { join as join23, resolve as resolve7 } from "node:path";
+import { mkdirSync as mkdirSync11, rmSync as rmSync10, writeFileSync as writeFileSync6 } from "node:fs";
 var id = "[A-Za-z0-9][A-Za-z0-9_-]{0,95}";
 var chatId = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 var routes = {
@@ -47280,7 +48021,9 @@ var routes = {
   question: new RegExp(`^/explorations/(${id})/questions/(${id}/${id})$`),
   claim: new RegExp(`^/explorations/(${id})/claims/(${id}/${id})$`),
   claimEvidence: new RegExp(`^/explorations/(${id})/claims/(${id}/${id})/evidence/([0-9]{1,3})$`),
-  entryEvidence: new RegExp(`^/explorations/(${id})/entries/(${id}/${id})/evidence/([0-9]{1,3})$`)
+  entryEvidence: new RegExp(`^/explorations/(${id})/entries/(${id}/${id})/evidence/([0-9]{1,3})$`),
+  work: new RegExp(`^/work/(${id})$`),
+  workAction: new RegExp(`^/work/(${id})/(take|report|finish|fail|release|stop)$`)
 };
 var contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; script-src 'self'; connect-src 'self'; font-src https://fonts.gstatic.com; frame-ancestors 'none'; form-action 'self'";
 var previewPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
@@ -47471,11 +48214,11 @@ data: ${matched.join(",") || "*"}
       if (!isBusy(error)) (options4.log ?? console.error)(`Could not settle work: ${error.message}`);
     }
   }, 1e3);
-  const recipeFolder = join22(workspace2, ".checkmate", "recipes");
+  const recipeFolder = join23(workspace2, ".checkmate", "recipes");
   const recipeFiles2 = () => {
     try {
       return readdirSync4(recipeFolder).sort().map((name2) => {
-        const file = statSync7(join22(recipeFolder, name2), { throwIfNoEntry: false });
+        const file = statSync7(join23(recipeFolder, name2), { throwIfNoEntry: false });
         return `${name2}:${file?.size}:${file?.mtimeMs}`;
       }).join(",");
     } catch {
@@ -47782,6 +48525,8 @@ data: ${matched.join(",") || "*"}
     if (gap) return render(request3, gapPage(store, shown2, gap[1], Number(gap[2]), gap[3]));
     const run2 = routes.run.exec(pathname);
     if (run2) return render(request3, runPage(store, shown2, run2[1], searchParams));
+    const work = routes.work.exec(pathname);
+    if (work) return openWork2(request3, work[1]);
     return errorPage(request3, 404, "Page not found", `Checkmate has no page at ${pathname}. Start from Needs you.`);
   }
   function addressOf(targetId, entries2) {
@@ -48049,21 +48794,21 @@ data: ${matched.join(",") || "*"}
     if (!state.error && form.get("confirmed") !== "1")
       state.error = `Confirm the action for ${plural(picks.length, "item")}. Nothing is recorded.`;
     if (state.error) return refuse5(request3, page2, cookies);
-    const items = found.map((item) => item);
+    const items2 = found.map((item) => item);
     if (what === "claims") {
       const decision = claimDefaults(state.values);
-      for (const item of items)
+      for (const item of items2)
         decideClaim(store, actor, {
           planId: item.planId,
           claimId: item.id,
           verdict: decision.verdict,
           rationale: decision.rationale
         });
-      const flash2 = `${decision.verdict === "approved" ? "Accepted" : "Rejected"} ${plural(items.length, "claim")}`;
+      const flash2 = `${decision.verdict === "approved" ? "Accepted" : "Rejected"} ${plural(items2.length, "claim")}`;
       return redirect(request3.res, back, [...cookies, cookie("checkmate_toast", flash2, 60)]);
     }
     const answer3 = answerDefaults(state.values, actor);
-    for (const item of items)
+    for (const item of items2)
       answerGap(store, actor, {
         planId: item.planId,
         gapId: item.id,
@@ -48073,7 +48818,7 @@ data: ${matched.join(",") || "*"}
         rationale: answer3.rationale,
         ...item.explorationId ? {} : { expectSha256: planDetail(store, item.planId).sha256 }
       });
-    const flash = `${answer3.kind === "defer" ? "Deferred" : "Answered"} ${plural(items.length, "question")}`;
+    const flash = `${answer3.kind === "defer" ? "Deferred" : "Answered"} ${plural(items2.length, "question")}`;
     redirect(request3.res, back, [...cookies, cookie("checkmate_toast", flash, 60)]);
   }
   function recordHref(explorationId, key2, params) {
@@ -48091,13 +48836,13 @@ data: ${matched.join(",") || "*"}
         title: review.objective,
         href: `/plans/${plan.planId}`
       };
-      const items = review.items.map((item) => ({
+      const items2 = review.items.map((item) => ({
         kind: item.kind,
         id: `${plan.planId} \xB7 ${item.id}`,
         title: item.title,
         href: `/plans/${plan.planId}?view=all&item=${encodeURIComponent(item.key)}`
       }));
-      return [head, ...items].filter((entry2) => matches(`${entry2.id} ${entry2.title} ${entry2.kind}`));
+      return [head, ...items2].filter((entry2) => matches(`${entry2.id} ${entry2.title} ${entry2.kind}`));
     });
     const pages = [
       { kind: "page", id: "Activity", title: "Tests, follow-ups, and chats", href: "/activity" },
@@ -48880,18 +49625,18 @@ data: ${matched.join(",") || "*"}
     if (!address && !Object.keys(others).length)
       return reply2({ error: "Give a full address, for example http://localhost:3000." });
     try {
-      const choice2 = setupChoice(form, address ? url : "");
+      const choice3 = setupChoice(form, address ? url : "");
       const input = actionInput("setup", {
         ...address ? { url } : {},
         entries: Object.keys(others).length ? others : void 0,
         targetId: form.get("target")?.trim() || void 0,
         environment: form.get("environment")?.trim() || void 0,
-        operations: choice2.yes ? void 0 : [readOnlyOperation]
+        operations: choice3.yes ? void 0 : [readOnlyOperation]
       });
       const planned = setupAssumptions(store.workspace, { ...input, env });
       reply2({
         address: address ? address.host : Object.values(others).join(" "),
-        local: choice2.local,
+        local: choice3.local,
         targetId: planned.targetId,
         assumed: assumedRows(planned.assumed.filter((line) => !line.startsWith("target=")))
       });
@@ -48928,13 +49673,13 @@ data: ${matched.join(",") || "*"}
         cookies
       );
     }
-    const choice2 = setupChoice(form, url);
-    if (!choice2.chosen)
+    const choice3 = setupChoice(form, url);
+    if (!choice3.chosen)
       return refuse6(
         `${address?.host} is not a local address. Choose whether testers may change data there.`,
         "operations"
       );
-    if (!choice2.local && form.get("confirmed") !== "1")
+    if (!choice3.local && form.get("confirmed") !== "1")
       return refuse6(`Confirm that Checkmate may test ${address?.host}, an address that is not local.`, "url");
     const typedTarget = form.get("target")?.trim() || void 0;
     const environment = form.get("environment")?.trim() || void 0;
@@ -48944,7 +49689,7 @@ data: ${matched.join(",") || "*"}
         entries: Object.keys(others).length ? others : void 0,
         targetId: typedTarget,
         environment,
-        operations: choice2.yes ? void 0 : [readOnlyOperation]
+        operations: choice3.yes ? void 0 : [readOnlyOperation]
       });
       if (address) requireAnswer(await urlReachable(url), url);
       const reply2 = setupTarget(store, actor, { ...input, answered: address ? true : void 0, env });
@@ -49068,7 +49813,7 @@ data: ${matched.join(",") || "*"}
         cookie("checkmate_toast", `Started ${started.subject} on build ${build}`, 60)
       ]);
     } catch (error) {
-      if (kept && !hasRequest(store, planId)) rmSync9(resolve7(store.workspace, kept), { force: true });
+      if (kept && !hasRequest(store, planId)) rmSync10(resolve7(store.workspace, kept), { force: true });
       refuse6(engineText(error));
     }
   }
@@ -49332,6 +50077,169 @@ data: ${matched.join(",") || "*"}
       cookie("checkmate_toast", `Retired instance ${instanceId} of ${targetId}`, 60)
     ]);
   }
+  function knownWork(workId) {
+    try {
+      return workDetail(store, workId);
+    } catch {
+      return null;
+    }
+  }
+  function openWork2(request3, workId) {
+    if (!knownWork(workId))
+      return errorPage(
+        request3,
+        404,
+        "Work not found",
+        `Checkmate has no work ${workId}. Open Activity to see the open work.`
+      );
+    const state = { ...emptyWorkState(), notKept: request3.url.searchParams.get("token") === "not-kept" };
+    render(request3, workPage(store, context2(request3), workId, state, options4.workTypes));
+  }
+  function workDone(request3, workId, cookies, flash, where = `/work/${workId}`) {
+    redirect(request3.res, where, [...cookies, cookie("checkmate_toast", flash, 60)]);
+  }
+  function workAction(request3, form, workId, action2) {
+    const detail = knownWork(workId);
+    if (!detail)
+      return errorPage(
+        request3,
+        404,
+        "Work not found",
+        `Checkmate has no work ${workId}. Open Activity to see the open work.`
+      );
+    const { actor, cookies } = actorFrom(request3, form);
+    const state = {
+      ...emptyWorkState(),
+      status: 422,
+      values: values(form, [
+        "text",
+        "cause",
+        "reasons",
+        "reason",
+        "reply",
+        ...workFormOf(detail.work.type)?.fields.map((each) => each.name) ?? []
+      ])
+    };
+    const again = (error, field2 = null, status = 422) => refuse5(
+      request3,
+      () => workPage(store, context2(request3), workId, { ...state, error, field: field2, status }, options4.workTypes),
+      cookies
+    );
+    if (!actor) return again("Enter your name. Checkmate records it with the work.");
+    try {
+      if (action2 === "take" || action2 === "stop") requireTakeable(detail.work.type);
+    } catch (error) {
+      return again(engineText(error));
+    }
+    if (action2 === "take") return takeAction(request3, form, workId, actor, cookies, again);
+    if (action2 === "stop") return stopAction(request3, form, workId, actor, cookies, again);
+    const token = heldToken(store, store.workspace, workId, actor);
+    if (!token)
+      return again(`You hold no claim of ${workId} in this browser. Nothing is recorded. Load the page again.`);
+    if (action2 === "report") return reportAction(request3, form, workId, actor, token, cookies, again);
+    if (action2 === "finish")
+      return finishAction(request3, form, detail.work.type, workId, actor, token, cookies, state, again);
+    if (action2 === "fail") return failAction(request3, form, workId, actor, token, cookies, state, again);
+    return releaseAction(request3, form, workId, actor, token, cookies, again);
+  }
+  function attempt(again, change) {
+    try {
+      change();
+    } catch (error) {
+      again(engineText(error));
+    }
+  }
+  function takeAction(request3, form, workId, actor, cookies, again) {
+    const over = form.get("over");
+    attempt(again, () => {
+      const reply2 = takeWork(store, actor, { workId, over: over === null ? void 0 : Number(over) });
+      try {
+        keepClaimToken(store.workspace, workId, reply2.data.token);
+      } catch {
+        return redirect(request3.res, `/work/${workId}?token=not-kept`, cookies);
+      }
+      workDone(request3, workId, cookies, `Took ${workId}`);
+    });
+  }
+  function stopAction(request3, form, workId, actor, cookies, again) {
+    const reason = form.get("reason")?.trim() ?? "";
+    if (!reason) return again("Write the reason for the stop.", "reason");
+    attempt(again, () => {
+      cancelWork(store, actor, { workId, reason });
+      forgetClaimToken(store.workspace, workId);
+      workDone(request3, workId, cookies, `Stopped ${workId}`);
+    });
+  }
+  function reportAction(request3, form, workId, actor, token, cookies, again) {
+    const text2 = form.get("text")?.trim() ?? "";
+    attempt(again, () => {
+      const reply2 = reportWork(store, actor, {
+        token,
+        seq: Number(form.get("seq")),
+        items: text2 ? [{ kind: "activity", text: text2 }] : []
+      });
+      if (reply2.data.recorded === false)
+        return again(
+          "A later report exists. Checkmate did not record this one. Load the page again.",
+          null,
+          409
+        );
+      workDone(request3, workId, cookies, `Reported on ${workId}`);
+    });
+  }
+  function finishAction(request3, form, type, workId, actor, token, cookies, state, again) {
+    const fields = workFormOf(type);
+    const parsed = fields ? { reply: formReply(fields, state.values) } : jsonReply(state.values[replyField.name]);
+    if ("error" in parsed) return again(parsed.error, `work-finish-${replyField.name}`);
+    attempt(again, () => {
+      const reply2 = finishWork(store, actor, { token, reply: parsed.reply }, options4.workTypes);
+      if (reply2.status === "rejected")
+        return refuse5(
+          request3,
+          () => workPage(
+            store,
+            context2(request3),
+            workId,
+            { ...state, reasons: reply2.reasons },
+            options4.workTypes
+          ),
+          cookies
+        );
+      forgetClaimToken(store.workspace, workId);
+      workDone(request3, workId, cookies, `Finished ${workId}`);
+    });
+  }
+  function failAction(request3, form, workId, actor, token, cookies, state, again) {
+    const cause = failCauses.find((each) => each === form.get("cause"));
+    const reasons2 = state.values.reasons.split("\n").map((line) => line.trim()).filter(Boolean);
+    if (!cause) return again("Choose the cause of the failure.", "work-fail-cause");
+    if (!reasons2.length || reasons2.length > 10)
+      return again("Give 1 to 10 reasons, one on each line.", "work-fail-reasons");
+    if (form.get("back") || form.get("confirmed") !== "1")
+      return refuse5(
+        request3,
+        () => workPage(
+          store,
+          context2(request3),
+          workId,
+          { ...state, status: 200, confirmFail: !form.get("back") },
+          options4.workTypes
+        ),
+        cookies
+      );
+    attempt(again, () => {
+      failWork(store, actor, { token, cause, reasons: reasons2 });
+      forgetClaimToken(store.workspace, workId);
+      workDone(request3, workId, cookies, `Failed ${workId}`);
+    });
+  }
+  function releaseAction(request3, form, workId, actor, token, cookies, again) {
+    attempt(again, () => {
+      releaseWork(store, actor, { token, reason: form.get("reason") ?? void 0 });
+      forgetClaimToken(store.workspace, workId);
+      workDone(request3, workId, cookies, `Gave ${workId} back`);
+    });
+  }
   async function post(request3) {
     const origin2 = request3.req.headers.origin;
     if (origin2 !== void 0 && origin2 !== `http://${request3.req.headers.host}`)
@@ -49429,6 +50337,8 @@ data: ${matched.join(",") || "*"}
     if (added) return saveInstance(request3, form, added[1]);
     const retired = routes.retireInstance.exec(pathname);
     if (retired) return retire(request3, form, retired[1], retired[2]);
+    const working = routes.workAction.exec(pathname);
+    if (working) return workAction(request3, form, working[1], working[2]);
     return errorPage(request3, 404, "Page not found", `Checkmate has no form at ${pathname}.`);
   }
   async function handle(req, res) {
@@ -49677,20 +50587,20 @@ function specHandoff(store, actor, input) {
 
 // plugin/src/cli.ts
 import { mkdirSync as mkdirSync12, readFileSync as readFileSync16, writeFileSync as writeFileSync7 } from "node:fs";
-import { dirname as dirname4, join as join24, resolve as resolve9 } from "node:path";
+import { dirname as dirname4, join as join25, resolve as resolve9 } from "node:path";
 import { constants as constants2 } from "node:sqlite";
 
 // plugin/src/build.ts
 import { createHash as createHash2 } from "node:crypto";
 import { existsSync as existsSync12, readdirSync as readdirSync5, readFileSync as readFileSync15, realpathSync as realpathSync8, statSync as statSync8 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname3, isAbsolute as isAbsolute4, join as join23, resolve as resolve8, sep as sep4 } from "node:path";
+import { dirname as dirname3, isAbsolute as isAbsolute4, join as join24, resolve as resolve8, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var instructionFolders = ["agents", "contracts", "pi", "recipes", "references", "skills"];
 function filesUnder(folder) {
   if (!existsSync12(folder)) return [];
   return readdirSync5(folder).sort().flatMap((name2) => {
-    const path = join23(folder, name2);
+    const path = join24(folder, name2);
     return statSync8(path).isDirectory() ? filesUnder(path) : [path];
   });
 }
@@ -49698,7 +50608,7 @@ function buildDigest(bundle) {
   const root = dirname3(dirname3(bundle));
   const hash = createHash2("sha256").update(readFileSync15(bundle));
   for (const folder of instructionFolders) {
-    for (const path of filesUnder(join23(root, folder))) {
+    for (const path of filesUnder(join24(root, folder))) {
       hash.update(path.slice(root.length)).update(readFileSync15(path));
     }
   }
@@ -49721,10 +50631,10 @@ function versionLines(version3, bundle, env) {
   return env.CHECKMATE_HARNESS?.trim() === "pi" ? [...lines2, ...piCopyWarnings(bundle, env, process.cwd())] : lines2;
 }
 function piDeclarations(env, cwd) {
-  const agentDirectory = env.PI_CODING_AGENT_DIR?.trim() || join23(homedir3(), ".pi", "agent");
+  const agentDirectory = env.PI_CODING_AGENT_DIR?.trim() || join24(homedir3(), ".pi", "agent");
   const files3 = [
-    ["global", join23(agentDirectory, "settings.json")],
-    ["project", join23(cwd, ".pi", "settings.json")]
+    ["global", join24(agentDirectory, "settings.json")],
+    ["project", join24(cwd, ".pi", "settings.json")]
   ];
   return files3.flatMap(([scope, file]) => {
     if (!existsSync12(file)) return [];
@@ -49740,7 +50650,7 @@ function piDeclarations(env, cwd) {
 }
 function packageRootOf(file) {
   let folder = dirname3(file);
-  while (!existsSync12(join23(folder, "package.json")) && dirname3(folder) !== folder) folder = dirname3(folder);
+  while (!existsSync12(join24(folder, "package.json")) && dirname3(folder) !== folder) folder = dirname3(folder);
   return folder;
 }
 function piCopyWarnings(bundle, env, cwd) {
@@ -50033,7 +50943,7 @@ var commands = {
             `${result.planId}@${result.revision}`,
             result.build,
             result.coverage,
-            Object.entries(result.counts).map(([outcome, count2]) => `${outcome}=${count2}`),
+            Object.entries(result.counts).map(([outcome2, count2]) => `${outcome2}=${count2}`),
             ...claimedBy(result.work)
           ]),
           ...waiting.claims.map((claim) => [
@@ -52309,7 +53219,7 @@ function commandHelp(argv) {
   return { ...refused("invalid_request", "checkmate", unknownCommand(words5)), data: { usage: [] } };
 }
 function version() {
-  const manifest = JSON.parse(readFileSync16(join24(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
+  const manifest = JSON.parse(readFileSync16(join25(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
   return versionLines(manifest.version, import.meta.url, process.env).join("\n");
 }
 function readJson2(text2) {
@@ -52515,18 +53425,18 @@ async function main(argv) {
     return endInBackground(argv[4], argv[2], argv[5] === "--explorer" ? argv[6] : void 0, process.env);
   if (argv[0] === "explore" && argv[1] === "drive" && argv[3] === "--workspace")
     return argv[5] === "--follow" ? driveFollow(argv[4], argv[2], process.env) : driveExploration(argv[4], argv[2], process.env);
-  const outcome = run(argv, {
+  const outcome2 = run(argv, {
     cwd: process.cwd(),
     env: process.env,
     stdin: () => readFileSync16(0, "utf8")
   });
-  process.stdout.write(outcome.output + "\n");
-  process.exitCode = outcome.code;
+  process.stdout.write(outcome2.output + "\n");
+  process.exitCode = outcome2.code;
 }
 
 // plugin/src/action-tools.ts
 import { readFileSync as readFileSync17 } from "node:fs";
-import { join as join25 } from "node:path";
+import { join as join26 } from "node:path";
 var readActions = [
   "list_targets",
   "show_target",
@@ -52578,7 +53488,7 @@ function schemaFiles() {
   return (name2) => {
     const cached = files3.get(name2);
     if (cached) return cached;
-    const parsed = JSON.parse(readFileSync17(join25(pluginRoot, "contracts", name2), "utf8"));
+    const parsed = JSON.parse(readFileSync17(join26(pluginRoot, "contracts", name2), "utf8"));
     files3.set(name2, parsed);
     return parsed;
   };
@@ -53093,7 +54003,7 @@ var plan_delta_schema_default = {
 // cli/src/launcher.ts
 import { spawn as spawn7 } from "node:child_process";
 import { readFileSync as readFileSync18 } from "node:fs";
-import { join as join26, resolve as resolve10 } from "node:path";
+import { join as join27, resolve as resolve10 } from "node:path";
 var stages = ["setup", "plan", "revise", "execute"];
 var defaultTimeoutSeconds = 300;
 var minimumRules = ["Read", "Bash"];
@@ -53215,7 +54125,7 @@ function checkClaudeArgs2(claudeArgs2) {
   }
 }
 function workerArgs(pluginRoot2, allowedTools, claudeArgs2 = [], role = "", servers = []) {
-  const schema = readFileSync18(join26(pluginRoot2, "contracts", "response.schema.json"), "utf8");
+  const schema = readFileSync18(join27(pluginRoot2, "contracts", "response.schema.json"), "utf8");
   const args = [
     "-p",
     ...claudeArgs2,
@@ -53242,7 +54152,7 @@ function piWorkerArgs(pluginRoot2, role, env, model, servers = []) {
       ...servers.length ? ["--extension", "builtin:mcp", "--extension", piServerExtension(pluginRoot2)] : ["--no-mcp"],
       "--no-skills",
       "--extension",
-      join26(pluginRoot2, "pi", "checkmate-tools.mjs"),
+      join27(pluginRoot2, "pi", "checkmate-tools.mjs"),
       "--tools",
       tools.join(","),
       ...model.refused ? [] : effortArgs("pi", model.effort)
@@ -53420,7 +54330,7 @@ function toolNames(workspace2, execution) {
   );
 }
 function workerServers(workspace2, execution, pluginRoot2) {
-  const script = join26(pluginRoot2, "dist", "checkmate.js");
+  const script = join27(pluginRoot2, "dist", "checkmate.js");
   const { target_id, instance_id } = execution.run;
   const entries2 = withStore2(workspace2, (store) => findInstance(store, target_id, instance_id).entries);
   return attachedServers(
@@ -53432,7 +54342,7 @@ function workerServers(workspace2, execution, pluginRoot2) {
   );
 }
 function sessionValues(workspace2, run2) {
-  return { session: run2.tool_session, workFolder: join26(workspace2, ".checkmate", "tmp", run2.run_id) };
+  return { session: run2.tool_session, workFolder: join27(workspace2, ".checkmate", "tmp", run2.run_id) };
 }
 function dataLines(workspace2, profile, runId, marker, facts2) {
   return dataRules(workspace2, profile.reset, marker, facts2 ?? "").map(
@@ -53569,7 +54479,7 @@ var finalCommand = {
   execute: "run finish"
 };
 function nativePlanPrompt(stage, subject, pluginRoot2, rejected, observeRule) {
-  const skill = readFileSync18(join26(pluginRoot2, "skills", stage, "SKILL.md"), "utf8");
+  const skill = readFileSync18(join27(pluginRoot2, "skills", stage, "SKILL.md"), "utf8");
   const start = stage === "plan" ? "Read the plan request." : "Read the pending decisions.";
   const example = stage === "plan" ? plan_candidate_schema_default.examples[0] : plan_delta_schema_default.examples[0];
   return [
@@ -53586,9 +54496,9 @@ function nativePlanPrompt(stage, subject, pluginRoot2, rejected, observeRule) {
   ].join("\n\n");
 }
 function prompt(stage, subject, workspace2, pluginRoot2, timeoutSeconds, harness, round = 1, rejected = [], observeRule = "") {
-  const skill = join26(pluginRoot2, "skills", stage, "SKILL.md");
-  const workflow = join26(pluginRoot2, "references", "workflow.md");
-  const cliPath = join26(pluginRoot2, "dist", "checkmate.js");
+  const skill = join27(pluginRoot2, "skills", stage, "SKILL.md");
+  const workflow = join27(pluginRoot2, "references", "workflow.md");
+  const cliPath = join27(pluginRoot2, "dist", "checkmate.js");
   const cliCommand = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${cliPath.replaceAll("'", "'\\''")}'`;
   const deadline = new Date(Date.now() + timeoutSeconds * 1e3).toISOString();
   const instructions = harness === "pi" ? [
@@ -53745,7 +54655,7 @@ function contextLines(execution, workspace2, tools) {
 }
 function probePrompt(execution, workspace2, actor, pluginRoot2) {
   const { run: run2 } = execution;
-  const cli = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${join26(pluginRoot2, "dist", "checkmate.js").replaceAll("'", "'\\''")}'`;
+  const cli = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${join27(pluginRoot2, "dist", "checkmate.js").replaceAll("'", "'\\''")}'`;
   const runId = run2.run_id;
   return [
     "This is a delegated Checkmate exploration probe. The selected tests are done. Probe for defects that the plan does not check. Do not record passed or failed results. Do not close tests. Do not run run gate, run begin, or run finish.",
@@ -53772,7 +54682,7 @@ function requestLines(test, text2) {
 }
 function testPrompt(execution, workspace2, test, actor, pluginRoot2, rejections) {
   const { run: run2, profile, planRequest: planning } = execution;
-  const cli = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${join26(pluginRoot2, "dist", "checkmate.js").replaceAll("'", "'\\''")}'`;
+  const cli = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${join27(pluginRoot2, "dist", "checkmate.js").replaceAll("'", "'\\''")}'`;
   const runId = run2.run_id;
   const tools = toolStatus(workspace2, planning, profile);
   const marker = JSON.parse(run2.request).marker ?? `qa-${runId}`;
@@ -54054,7 +54964,7 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
   const cleanup2 = await closeToolSessions(workspace2, execution);
   const hasError = withStore2(
     workspace2,
-    (store) => [...runOutcomes(store, subject).values()].some((outcome) => outcome.outcome === "error")
+    (store) => [...runOutcomes(store, subject).values()].some((outcome2) => outcome2.outcome === "error")
   );
   const finished2 = withStore2(workspace2, (store) => runState(store, subject).finished);
   const expired = deadlineStopped || withStore2(
@@ -54299,7 +55209,7 @@ ${source.text}`)
       return { status: child.failure[0], subject: reference2, reasons: [child.failure[1]], operation: null };
     const raw = replyArray(child.result);
     requireCondition(raw?.length, "The specification reviewer did not return a JSON array with a review.");
-    const items = raw.map((value2) => {
+    const items2 = raw.map((value2) => {
       requireWellFormed(
         value2 && typeof value2 === "object" && !Array.isArray(value2),
         "Each specification review entry must be an object."
@@ -54314,10 +55224,10 @@ ${source.text}`)
       );
       return item;
     });
-    const review = items[0];
+    const review = items2[0];
     requireCondition(review.kind === "review", "The first entry must be the specification review.");
     requireText(review.rationale, "review rationale");
-    const findings = items.slice(1);
+    const findings = items2.slice(1);
     const questions = /* @__PURE__ */ new Set();
     for (const item of findings) {
       requireCondition(!questions.has(item.question ?? ""), "The reviewer returned the same question twice.");
@@ -54420,9 +55330,9 @@ ${source.text}`)
 }
 
 // cli/src/main.ts
-import { existsSync as existsSync13, mkdirSync as mkdirSync13, openSync as openSync4, readFileSync as readFileSync19, rmSync as rmSync10, writeFileSync as writeFileSync8 } from "node:fs";
+import { existsSync as existsSync13, mkdirSync as mkdirSync13, openSync as openSync4, readFileSync as readFileSync19, rmSync as rmSync11, writeFileSync as writeFileSync8 } from "node:fs";
 import { spawn as spawn8, spawnSync as spawnSync9 } from "node:child_process";
-import { join as join27 } from "node:path";
+import { join as join28 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // plugin/src/action-mcp.ts
@@ -54488,7 +55398,7 @@ var delegateUsage = "checkmate delegate <setup|plan|revise|execute> <targetId|pl
 var delegateSpecUsage = "checkmate delegate spec <planId@revision> [--timeout <seconds>]";
 var delegateHarnessUsage = "With Pi, omit --allow and --claude-arg. Claude requires --allow <rule> and accepts --claude-arg <arg>. CHECKMATE_HARNESS overrides the workspace harness. The default is Claude. delegate spec uses no tools and needs no --allow.";
 function version2() {
-  const manifest = join27(pluginRoot, ".claude-plugin", "plugin.json");
+  const manifest = join28(pluginRoot, ".claude-plugin", "plugin.json");
   return versionLines(
     JSON.parse(readFileSync19(manifest, "utf8")).version,
     import.meta.url,
@@ -54592,7 +55502,7 @@ function parseDelegate(tokens) {
   return parsed;
 }
 function resultFile(workspace2, stage, subject) {
-  return join27(workspace2, ".checkmate", "tmp", `delegate-${stage}-${subject}.json`);
+  return join28(workspace2, ".checkmate", "tmp", `delegate-${stage}-${subject}.json`);
 }
 function detachDelegate(tokens) {
   const rest = tokens.filter((token) => token !== "--detach");
@@ -54607,8 +55517,8 @@ function detachDelegate(tokens) {
       tokens.includes("--json")
     );
   const file = resultFile(workspace2, stage, subject);
-  mkdirSync13(join27(workspace2, ".checkmate", "tmp"), { recursive: true });
-  rmSync10(file, { force: true });
+  mkdirSync13(join28(workspace2, ".checkmate", "tmp"), { recursive: true });
+  rmSync11(file, { force: true });
   const quote = (text2) => `'${text2.replaceAll("'", "'\\''")}'`;
   const command = [process.execPath, fileURLToPath4(import.meta.url), "delegate", ...rest, "--json"].map(quote).join(" ");
   const child = spawn8(
@@ -54660,8 +55570,8 @@ function waitDelegate(tokens) {
   while (!existsSync13(file) && Date.now() < until && delegateAlive(file))
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
   if (!existsSync13(file) && !delegateAlive(file)) {
-    rmSync10(file + ".started", { force: true });
-    rmSync10(file + ".pid", { force: true });
+    rmSync11(file + ".started", { force: true });
+    rmSync11(file + ".pid", { force: true });
     print(
       {
         status: "operational_error",
@@ -54690,10 +55600,10 @@ function waitDelegate(tokens) {
     return;
   }
   const text2 = readFileSync19(file, "utf8");
-  rmSync10(file, { force: true });
-  rmSync10(file + ".started", { force: true });
-  rmSync10(file + ".pid", { force: true });
-  rmSync10(file + ".log", { force: true });
+  rmSync11(file, { force: true });
+  rmSync11(file + ".started", { force: true });
+  rmSync11(file + ".pid", { force: true });
+  rmSync11(file + ".log", { force: true });
   process.stdout.write(text2.endsWith("\n") ? text2 : text2 + "\n");
 }
 async function runDelegate(tokens) {

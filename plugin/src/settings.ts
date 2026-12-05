@@ -61,6 +61,7 @@ export const guardedTypes: readonly string[] = ['oracle.approve', 'oracle.accept
 export const aiOracleDisclaimer =
 	'With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.'
 export const defaultClaimSeconds = 120
+export const humanClaimSeconds = 28800
 export const defaultServices: Services = {
 	qa: { consumer: 'builtin' },
 	factory: { consumer: 'human' },
@@ -94,6 +95,13 @@ export function isRouted(type: string) {
 
 export function claimSecondsOf(store: Store, type: string) {
 	return isRouted(type) ? routeOf(store, type).claimSeconds : defaultClaimSeconds
+}
+
+export function humanClaimSecondsOf(store: Store, type: string) {
+	if (!isRouted(type)) return humanClaimSeconds
+	const route = routeOf(store, type)
+	const own = servicesSetting(store)[type.split('.')[0] as RoutedService].claimSeconds
+	return route.consumer === 'human' && own !== undefined ? own : humanClaimSeconds
 }
 
 export function routeOf(store: Store, type: string): Route {

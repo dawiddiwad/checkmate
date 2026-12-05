@@ -2901,7 +2901,7 @@
   }
 
   // plugin/src/ui/client/confirm-dialog.js
-  var confirmDialog = document.querySelector("[data-confirm]");
+  var confirmDialog = document.querySelector("dialog[data-confirm]");
   var confirmation = null;
   async function ask({ title, text, field = null, yes = "Confirm", no = "Cancel" }) {
     while (confirmation) await confirmation;

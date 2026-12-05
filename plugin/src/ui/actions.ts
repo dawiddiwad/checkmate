@@ -339,6 +339,25 @@ export function stopTesterDialog(context: Context, subject: Subject, explorer: s
 	)
 }
 
+export function stopWorkDialog(context: Context, workId: string, title: string) {
+	return shell(
+		'stop-work',
+		'Stop this work',
+		`${workId} has ended. Nothing was stopped.`,
+		`/work/${workId}/stop`,
+		context,
+		html`<p class="sc-note">
+				Stop ${title}? The work ends. A claim on it ends too, and Checkmate refuses what its consumer writes
+				after this.
+			</p>
+			${dialogField('act-stop-work-reason', 'Reason', 'reason', '', 'Write the reason for the stop.')}
+			<div class="sc-confirm-foot">
+				${button({ label: 'Keep the work', keyName: '1', attrs: { type: 'button', 'data-act-cancel': true, 'data-stop': true, 'data-key-n': '1' } })}
+				${button({ label: 'Stop the work', keyName: '2', emphasis: 'primary', attrs: { 'data-stop': true, 'data-key-n': '2' } })}
+			</div>`
+	)
+}
+
 export function actionButton(act: string, label: string, extra: Attrs = {}) {
 	return button({ label, attrs: { type: 'button', 'data-act': act, ...extra } })
 }

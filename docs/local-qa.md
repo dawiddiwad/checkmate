@@ -104,7 +104,7 @@ A retest worker for a test that the rejected run covers gets the rejected run ID
 
 Replace the example plan revision and run IDs with the current values. The `run-1` commands above use the same IDs as this example. For Pi, omit `--allow`. The old run remains unchanged. Accept the new result only after you inspect its evidence and retest verdicts.
 
-Activity lists tests, follow-ups, and chat messages. Open an entry to inspect its status.
+Activity lists open work, tests, follow-ups, and chat messages. Open an entry to inspect its status. Open a work to take it and finish it in the review UI. See [work in the review UI](reference.md#work-in-the-review-ui).
 
 A test that you start in a Claude Code session runs in that session. Checkmate starts no process for it. A follow-up that you start in the review UI waits until that session continues the test. Tell the session to continue, or run `checkmate explore next <explorationId>` there. When the session does not continue, stop the test on its page or in Activity. Checkmate records the stop and gives the session no more work. It cannot end the agents of the session. End them in the session.
 

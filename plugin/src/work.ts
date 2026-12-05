@@ -1,15 +1,24 @@
+import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { closeSync, mkdirSync, openSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Reply, Store } from './store.ts'
 import type { Actions, Work } from './types.ts'
-import { all, canonical, completed, digest, execute, one, ulid, write } from './store.ts'
-import { requireChoice, requireCondition, requireText, requireWellFormed, validate } from './contracts.ts'
+import type { Harness } from './pi.ts'
+import type { Env } from './sessions.ts'
+import { all, canonical, closeStore, completed, digest, execute, one, openStore, ulid, write } from './store.ts'
+import { Refusal, requireChoice, requireCondition, requireText, requireWellFormed, validate } from './contracts.ts'
+import { routeOf } from './settings.ts'
+import { checkmateScript } from './sessions.ts'
 
 export type WorkBody = Work
 export type WorkType = {
 	input: (value: unknown) => unknown
 	check: (store: Store, work: WorkBody, reply: unknown) => string[]
 	complete?: (store: Store, work: WorkBody, reply: unknown, operationId: string) => Record<string, unknown>
+	run?: (run: BuiltinRun) => Promise<void>
 }
+export type BuiltinRun = { workspace: string; work: WorkBody; token: string; harness: Harness; env: Env }
 export type WorkTypes = Record<string, WorkType>
 export const workTypes: WorkTypes = {}
 
@@ -233,8 +242,14 @@ export function insertWork(
 	return { body, recorded: true }
 }
 
-export function requestWork(store: Store, actor: string | undefined, input: WorkRequest, types: WorkTypes = workTypes) {
-	return write(
+export function requestWork(
+	store: Store,
+	actor: string | undefined,
+	input: WorkRequest,
+	types: WorkTypes = workTypes,
+	env: Env = process.env
+) {
+	const reply = write(
 		store,
 		{ actor, command: 'work request', subject: String(input.subject), input },
 		(operationId, at, writer) => {
@@ -246,21 +261,26 @@ export function requestWork(store: Store, actor: string | undefined, input: Work
 			}
 		}
 	)
+	if (reply.data.recorded) dispatchWork(store, reply.subject, env)
+	return reply
 }
 
 export function claimWork(store: Store, actor: string | undefined, input: NonNullable<Actions['claim_work']>): Reply {
 	const kind = requireChoice(input.kind ?? 'external', consumerKinds, 'consumer kind')
 	requireText(input.consumer, 'consumer')
 	requireWellFormed(input.consumer.length <= 100, 'The consumer name has more than 100 characters.')
-	const claimSeconds = input.claimSeconds ?? 120
-	requireWellFormed(isInteger(claimSeconds, 1, 86400), 'claimSeconds must be a whole number from 1 to 86400.')
+	requireWellFormed(
+		input.claimSeconds === undefined || isInteger(input.claimSeconds, 1, 86400),
+		'claimSeconds must be a whole number from 1 to 86400.'
+	)
 	const token = randomBytes(24).toString('base64url')
 	const reply = write(
 		store,
-		{ actor, command: 'work claim', subject: input.workId, input: { ...input, kind, claimSeconds } },
+		{ actor, command: 'work claim', subject: input.workId, input: { ...input, kind } },
 		(operationId, at) => {
 			const work = writePending(store, input.workId, new Date(at), operationId, at)
 			const { state } = work
+			const claimSeconds = input.claimSeconds ?? routeOf(store, work.body.type).claimSeconds
 			requireCondition(
 				state.state === 'requested',
 				state.state === 'claimed'
@@ -578,15 +598,21 @@ function unfinishedWork(store: Store) {
 	).map((row) => row.work_id)
 }
 
-export function settleWork(store: Store, actor = 'checkmate:work') {
+export function settleWork(store: Store, actor = 'checkmate:work', env: Env = process.env) {
 	const now = new Date()
 	const pending = unfinishedWork(store).filter((workId) => loadWork(store, workId, now).state.pending)
 	if (!pending.length) return 0
 	const reply = write(store, { actor, command: 'work settle', subject: 'work', input: {} }, (operationId, at) => {
-		const settled = unfinishedWork(store).filter((workId) => loadWork(store, workId, new Date(at)).state.pending)
+		const states = unfinishedWork(store).map((workId) => ({
+			workId,
+			pending: loadWork(store, workId, new Date(at)).state.pending,
+		}))
+		const settled = states.filter((work) => work.pending).map((work) => work.workId)
+		const requeued = states.filter((work) => work.pending === 'requeue').map((work) => work.workId)
 		for (const workId of settled) writePending(store, workId, new Date(at), operationId, at)
-		return { reply: completed('work', { settled }), subjects: settled }
+		return { reply: completed('work', { settled, requeued }), subjects: settled }
 	})
+	for (const workId of reply.data.requeued as string[]) dispatchWork(store, workId, env)
 	return (reply.data.settled as string[]).length
 }
 
@@ -654,4 +680,85 @@ export function nextWork(store: Store, filter: NonNullable<Actions['next_work']>
 			(!filter.types?.length || filter.types.includes(row.type))
 	)
 	return found ? { ...found.row, input: found.body.input } : null
+}
+
+export function startWorkRunner(workspace: string, workId: string, env: Env) {
+	const folder = join(workspace, '.checkmate', 'tmp')
+	mkdirSync(folder, { recursive: true })
+	const log = openSync(join(folder, `work-${workId}.log`), 'a')
+	const child = spawn(process.execPath, [checkmateScript(), 'work', 'run', workId, '--workspace', workspace], {
+		cwd: workspace,
+		env,
+		detached: true,
+		stdio: ['ignore', log, log],
+	})
+	child.unref()
+	closeSync(log)
+}
+
+export function dispatchWork(store: Store, workId: string, env: Env) {
+	const work = one<{ type: string }>(store, 'SELECT type FROM work WHERE work_id = ?', workId)
+	requireCondition(work, `Unknown work: ${workId}`)
+	if (routeOf(store, work.type).consumer === 'builtin') startWorkRunner(store.workspace, workId, env)
+}
+
+function claimBuiltin(workspace: string, workId: string, env: Env) {
+	const store = openStore(workspace)
+	try {
+		settleWork(store, 'checkmate:work', env)
+		const work = one<{ type: string }>(store, 'SELECT type FROM work WHERE work_id = ?', workId)
+		requireCondition(work, `Unknown work: ${workId}`)
+		const route = routeOf(store, work.type)
+		requireCondition(
+			route.consumer === 'builtin',
+			`Work ${workId} goes to the ${route.consumer} consumer. Only a work with a built-in route has a runner.`
+		)
+		const consumer = `${workService(work.type)}:${route.harness}`
+		const reply = claimWork(store, consumer, {
+			workId,
+			consumer,
+			kind: 'builtin',
+			claimSeconds: route.claimSeconds,
+		})
+		const body = loadWork(store, workId, new Date()).body
+		return { consumer, harness: route.harness!, body, token: reply.data.token as string }
+	} finally {
+		closeStore(store)
+	}
+}
+
+function failBuiltin(workspace: string, consumer: string, token: string, reason: string) {
+	const store = openStore(workspace)
+	try {
+		failWork(store, consumer, { token, cause: 'agent_unavailable', reasons: [reason] })
+	} catch (error) {
+		if (!(error instanceof Refusal)) throw error
+	} finally {
+		closeStore(store)
+	}
+}
+
+export async function runWork(workspace: string, workId: string, env: Env, types: WorkTypes = workTypes) {
+	const { consumer, harness, body, token } = claimBuiltin(workspace, workId, env)
+	const run = Object.hasOwn(types, body.type) ? types[body.type].run : undefined
+	if (!run)
+		failBuiltin(workspace, consumer, token, `Work type ${body.type} has no built-in consumer in this version.`)
+	else
+		try {
+			await run({
+				workspace,
+				work: body,
+				token,
+				harness,
+				env: { ...env, CHECKMATE_WORK: token, CHECKMATE_HARNESS: harness },
+			})
+		} catch (error) {
+			failBuiltin(workspace, consumer, token, error instanceof Error ? error.message : String(error))
+		}
+	const store = openStore(workspace)
+	try {
+		return showWork(store, workId)
+	} finally {
+		closeStore(store)
+	}
 }

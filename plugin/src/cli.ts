@@ -104,6 +104,7 @@ import {
 	consumerKinds,
 	failCauses,
 	guardWorkWrites,
+	runWork,
 	settleWork,
 	tokenWork,
 	workServices,
@@ -2922,7 +2923,7 @@ export function run(argv: string[], io: Io): Outcome {
 		const workCommand = name.startsWith('work ')
 		if (command.write && !workCommand && io.env.CHECKMATE_WORK) guardWorkWrites(store, io.env.CHECKMATE_WORK)
 		if (['run begin', 'explore start', 'test'].includes(name)) settleEnded(store)
-		if (command.write && workCommand) settleWork(store)
+		if (command.write && workCommand) settleWork(store, 'checkmate:work', io.env)
 		let reply = prepared ? prepared(store) : command.run!(store, args, context)
 		if (command.action) reply = actionRecovery(command.action, reply)
 		const code = exitCodeOf(name, args, reply)
@@ -3039,8 +3040,24 @@ export async function serveUi(tokens: string[]) {
 	}
 }
 
+async function runWorkCommand(tokens: string[]) {
+	const workId = tokens[0]
+	const at = tokens.indexOf('--workspace')
+	const workspace = resolve(process.cwd(), at === -1 ? '.' : (tokens[at + 1] ?? '.'))
+	let reply: Reply
+	try {
+		reply = await runWork(workspace, workId, process.env)
+	} catch (error) {
+		reply = refused('rejected', workId, error)
+	}
+	process.stdout.write(format(reply, true) + '\n')
+	process.exitCode = reply.status === 'completed' ? 0 : 1
+}
+
 export async function main(argv: string[]) {
 	if (argv[0] === 'ui' && !argv.includes('--help')) return serveUi(argv.slice(1))
+	if (argv[0] === 'work' && argv[1] === 'run' && argv[2] && !argv[2].startsWith('--'))
+		return runWorkCommand(argv.slice(2))
 	if (argv[0] === 'explore' && argv[1] === 'end' && argv[3] === '--workspace')
 		return endInBackground(argv[4], argv[2], argv[5] === '--explorer' ? argv[6] : undefined, process.env)
 	if (argv[0] === 'explore' && argv[1] === 'drive' && argv[3] === '--workspace')

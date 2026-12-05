@@ -1,13 +1,21 @@
 import type { Store } from '../../store.ts'
-import type { Profile } from '../../types.ts'
+import type { Profile, Services } from '../../types.ts'
 import type { EntryPoint, InstanceRecord } from '../../targets.ts'
 import { Refusal } from '../../contracts.ts'
 import {
+	aiOracleDisclaimer,
+	defaultClaimSeconds,
+	guardedTypes,
 	requestEffortText,
 	requestModelText,
+	routedServices,
+	routedTypes,
+	servicesSetting,
 	testerEffortText,
 	testerModelText,
+	workspaceHarness,
 	workspaceUiEnv,
+	type RoutedService,
 } from '../../settings.ts'
 import { testLevels } from '../../levels.ts'
 import { liveUi, requireChild } from '../../sessions.ts'
@@ -36,6 +44,7 @@ const settingsPages = [
 	{ path: '/settings/targets', label: 'Targets' },
 	{ path: '/settings/recipes', label: 'Recipes' },
 	{ path: '/settings/harness', label: 'Coding harness' },
+	{ path: '/settings/services', label: 'Services' },
 ]
 
 function settingsNav(current: string) {
@@ -630,4 +639,283 @@ export function harnessPage(
 			<div class="sc-stack" data-region="harness-section">${sections[shown]}</div>
 		</div>`
 	return settingsPage('/settings/harness', 'Coding harness', ['*'], body)
+}
+
+type Consumer = Services['qa']['consumer']
+type TypeRoute = Services['types'][string]
+const consumers: Consumer[] = ['builtin', 'session', 'external', 'human']
+const consumerLabels: Record<Consumer, string> = {
+	builtin: 'Built-in agent',
+	session: 'Host session',
+	external: 'External system',
+	human: 'Person',
+}
+const harnessLabels = { claude: 'Claude Code', pi: 'Pi' }
+const serviceTitles: Record<RoutedService, string> = { qa: 'QA', factory: 'Factory', oracle: 'Oracle' }
+const serviceHelp: Record<RoutedService, string> = {
+	qa: 'QA tests. It sets up targets, writes plans, explores, and executes runs.',
+	factory: 'Factory builds and fixes the product under test.',
+	oracle: 'The oracle decides. It answers questions, approves plans, accepts results, triages claims, and permits tools.',
+}
+const nextLinks = [
+	['reviseAfterAnswer', 'Revise after an answer', 'A recorded oracle answer requests qa.revise for the plan.'],
+	['fixAfterAcceptedClaim', 'Fix after an accepted claim', 'An accepted claim requests factory.fix.'],
+	[
+		'retestAfterBuild',
+		'Retest after a build',
+		'A factory.build or factory.fix result requests the retest of the open defects on the new build.',
+	],
+	['planAfterBuild', 'Plan after a build', 'A factory.build result requests qa.plan for a plan in plan mode.'],
+] as const
+const servicesSections = [...routedServices, 'types', 'next'] as const
+type ServicesSection = (typeof servicesSections)[number]
+const servicesTitles: Record<ServicesSection, string> = { ...serviceTitles, types: 'Work types', next: 'Next work' }
+
+export type ServicesForm = { section: string; services: Services; error: string }
+
+function consumerSelect(id: string, name: string, value: string | undefined, blank?: string) {
+	return html`<select id="${id}" name="${name}">
+		${blank === undefined ? '' : html`<option value="" ${value === undefined ? html`selected` : ''}>${blank}</option>`}
+		${consumers.map(
+			(consumer) =>
+				html`<option value="${consumer}" ${value === consumer ? html`selected` : ''}>
+					${consumerLabels[consumer]}
+				</option>`
+		)}
+	</select>`
+}
+
+function harnessSelect(id: string, name: string, value: string | undefined, workspace: string) {
+	return html`<select id="${id}" name="${name}">
+		<option value="" ${value === undefined ? html`selected` : ''}>Workspace harness (${workspace})</option>
+		${(['claude', 'pi'] as const).map(
+			(harness) =>
+				html`<option value="${harness}" ${value === harness ? html`selected` : ''}>
+					${harnessLabels[harness]}
+				</option>`
+		)}
+	</select>`
+}
+
+function nameInput(id: string, name: string, value: string | undefined) {
+	return textInput({
+		id,
+		name,
+		value: value ?? '',
+		attrs: { autocomplete: 'off', pattern: '[a-z0-9][a-z0-9\\-]{0,63}', placeholder: 'ci-runner' },
+	})
+}
+
+function check(name: string, label: string, checked: boolean, title = '') {
+	return html`<label class="sc-radio" title="${title}"
+		><input type="checkbox" name="${name}" value="on" ${checked ? html`checked` : ''} /><span>${label}</span></label
+	>`
+}
+
+function disclaimer(name: string, checked: boolean) {
+	return html`${notice({ kind: 'warn', content: aiOracleDisclaimer })}
+		<fieldset class="sc-radios">
+			<legend class="sc-label">Built-in AI oracle</legend>
+			${check(name, 'I confirm the disclaimer for a built-in oracle', checked)}
+		</fieldset>`
+}
+
+function routeText(route: TypeRoute) {
+	const detail =
+		route.consumer === 'builtin'
+			? route.harness
+				? harnessLabels[route.harness]
+				: 'workspace harness'
+			: route.consumer === 'external'
+				? route.name
+				: undefined
+	return detail ? `${consumerLabels[route.consumer]} · ${detail}` : consumerLabels[route.consumer]
+}
+
+function formError(form: ServicesForm | null, section: ServicesSection) {
+	return form?.section === section ? html`<p class="sc-error" role="alert">${form.error}</p>` : ''
+}
+
+function serviceSection(
+	context: Context,
+	service: RoutedService,
+	services: Services,
+	workspace: string,
+	form: ServicesForm | null
+) {
+	const route = services[service]
+	const id = `service-${service}`
+	return html`<section class="sc-card" aria-labelledby="${id}-h">
+		<h2 class="sc-card-h" id="${id}-h">${serviceTitles[service]}</h2>
+		<p class="sc-help">${serviceHelp[service]} A person can take any work, whatever its route says.</p>
+		<form method="post" action="/settings/services" class="sc-form">
+			<input type="hidden" name="csrf" value="${context.csrf}" />
+			<input type="hidden" name="section" value="${service}" />
+			${field({ id: `${id}-consumer`, label: 'Consumer', control: consumerSelect(`${id}-consumer`, 'consumer', route.consumer), help: 'Who claims the work of this service. A work type route in Work types wins over this route.' })}
+			${field({ id: `${id}-harness`, label: html`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id}-harness`, 'harness', route.harness, workspace), help: 'The host keeps the models, the credentials, and the permissions.' })}
+			${field({ id: `${id}-name`, label: html`Name <span class="sc-req">external system</span>`, control: nameInput(`${id}-name`, 'name', route.name), help: html`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.` })}
+			${field({ id: `${id}-claim`, label: 'Claim time in seconds', control: textInput({ id: `${id}-claim`, name: 'claimSeconds', value: route.claimSeconds === undefined ? '' : String(route.claimSeconds), attrs: { type: 'number', min: 1, max: 86400, placeholder: String(defaultClaimSeconds) } }), help: 'A claim expires when no report comes in this time.' })}
+			${
+				service === 'oracle'
+					? html`<p class="sc-help">
+								Approval and acceptance stay with a person until you give each of them a route in Work
+								types.
+							</p>
+							${disclaimer('confirmed', route.confirmed === 'ai-oracle')}`
+					: ''
+			}
+			${formError(form, service)}
+			<div class="sc-row-btns">
+				${formButton({ label: `Save the ${serviceTitles[service]} route`, emphasis: 'primary' })}
+			</div>
+		</form>
+	</section>`
+}
+
+function typesSection(context: Context, services: Services, workspace: string, form: ServicesForm | null) {
+	const rows = routedServices.flatMap((service) =>
+		routedTypes[service].map((type) => {
+			const route = services.types[type] as TypeRoute | undefined
+			const guarded = guardedTypes.includes(type)
+			const id = `type-${type.replace('.', '-')}`
+			return tableRow({
+				attrs: { 'data-type': type },
+				cells: [
+					html`<code>${type}</code>${guarded ? html` <span class="sc-req">guarded</span>` : ''}`,
+					consumerSelect(
+						`${id}-consumer`,
+						`${type}.consumer`,
+						route?.consumer,
+						guarded ? 'Person (guarded)' : 'Service route'
+					),
+					harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace),
+					nameInput(`${id}-name`, `${type}.name`, route?.name),
+				],
+			})
+		})
+	)
+	const confirmed = Object.values(services.types).some((route) => route.confirmed === 'ai-oracle')
+	return html`<section class="sc-card" aria-labelledby="service-types-h">
+		<h2 class="sc-card-h" id="service-types-h">Work types</h2>
+		<p class="sc-help">
+			A work type route wins over the route of its service. Guarded types do not take the route of the oracle.
+			They stay with a person until you set a route here.
+		</p>
+		<form method="post" action="/settings/services" class="sc-form">
+			<input type="hidden" name="csrf" value="${context.csrf}" />
+			<input type="hidden" name="section" value="types" />
+			${dataTable({ columns: ['Work type', 'Consumer', 'Harness', 'Name'], rows, scroll: true })}
+			${disclaimer('confirmed', confirmed)} ${formError(form, 'types')}
+			<div class="sc-row-btns">${formButton({ label: 'Save the work type routes', emphasis: 'primary' })}</div>
+		</form>
+	</section>`
+}
+
+function nextSection(context: Context, services: Services, form: ServicesForm | null) {
+	const { next } = services
+	return html`<section class="sc-card" aria-labelledby="service-next-h">
+		<h2 class="sc-card-h" id="service-next-h">Next work</h2>
+		<p class="sc-help">
+			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. Turn
+			on a link to request the next work automatically.
+		</p>
+		<form method="post" action="/settings/services" class="sc-form">
+			<input type="hidden" name="csrf" value="${context.csrf}" />
+			<input type="hidden" name="section" value="next" />
+			<fieldset class="sc-radios">
+				<legend class="sc-label">Links</legend>
+				${nextLinks.map(([name, label, help]) => check(name, label, next[name], help))}
+				${check('exploreAgain', 'Explore again', next.exploreAgain.on, 'A qa.explore result with rules that are not clean requests the next qa.explore.')}
+			</fieldset>
+			${field({ id: 'next-max-explorations', label: 'Explorations for each build', control: textInput({ id: 'next-max-explorations', name: 'maxExplorations', value: String(next.exploreAgain.maxExplorations), attrs: { type: 'number', min: 1, max: 20, required: true } }), help: 'Explore again stops at this number of explorations for one build.' })}
+			${formError(form, 'next')}
+			<div class="sc-row-btns">${formButton({ label: 'Save the links', emphasis: 'primary' })}</div>
+		</form>
+	</section>`
+}
+
+function nextText(next: Services['next']) {
+	const on = [...nextLinks.map(([name]) => next[name]), next.exploreAgain.on].filter(Boolean).length
+	return on ? plural(on, 'link') + ' on' : 'All links off'
+}
+
+export function servicesPage(store: Store, context: Context, form: ServicesForm | null = null, section = ''): Page {
+	const services = form?.services ?? servicesSetting(store)
+	const workspace = harnessLabels[workspaceHarness(store)]
+	const shown: ServicesSection =
+		servicesSections.find((item) => item === form?.section) ??
+		servicesSections.find((item) => item === section) ??
+		'qa'
+	const typeRoutes = Object.keys(services.types).length
+	const summary: Record<ServicesSection, string> = {
+		qa: routeText(services.qa),
+		factory: routeText(services.factory),
+		oracle: routeText(services.oracle),
+		types: typeRoutes ? plural(typeRoutes, 'type route') : 'Each type takes the route of its service',
+		next: nextText(services.next),
+	}
+	const sections: Record<ServicesSection, () => Html> = {
+		qa: () => serviceSection(context, 'qa', services, workspace, form),
+		factory: () => serviceSection(context, 'factory', services, workspace, form),
+		oracle: () => serviceSection(context, 'oracle', services, workspace, form),
+		types: () => typesSection(context, services, workspace, form),
+		next: () => nextSection(context, services, form),
+	}
+	const body = html`${heading({ title: 'Services', sub: 'Who takes the work of each service, and which next work Checkmate requests.' })}
+		<div class="sc-split is-list-first">
+			<ul class="sc-recipes is-list" aria-label="Services settings" data-region="services-sections">
+				${servicesSections.map((item) =>
+					listPageRow({
+						key: `section:${item}`,
+						href: `/settings/services?section=${item}`,
+						top: servicesTitles[item],
+						tags: '',
+						lines: [summary[item]],
+						open: item === shown,
+					})
+				)}
+			</ul>
+			<div class="sc-stack" data-region="services-section">${sections[shown]()}</div>
+		</div>`
+	return settingsPage('/settings/services', 'Services', ['*'], body, form ? 422 : undefined)
+}
+
+function routeFromForm(form: URLSearchParams, prefix: string, oracle: boolean, claim: boolean) {
+	const consumer = form.get(`${prefix}consumer`) ?? ''
+	const harness = form.get(`${prefix}harness`) ?? ''
+	const name = (form.get(`${prefix}name`) ?? '').trim()
+	const seconds = (form.get(`${prefix}claimSeconds`) ?? '').trim()
+	return {
+		consumer,
+		...(consumer === 'builtin' && harness ? { harness } : {}),
+		...(consumer === 'external' && name ? { name } : {}),
+		...(oracle && consumer === 'builtin' && form.get('confirmed') === 'on' ? { confirmed: 'ai-oracle' } : {}),
+		...(claim && seconds ? { claimSeconds: Number(seconds) } : {}),
+	}
+}
+
+export function servicesFromForm(current: Services, form: URLSearchParams): ServicesForm['services'] {
+	const section = form.get('section') ?? ''
+	if (routedServices.includes(section as RoutedService))
+		return { ...current, [section]: routeFromForm(form, '', section === 'oracle', true) } as Services
+	if (section === 'types') {
+		const types = routedServices.flatMap((service) =>
+			routedTypes[service]
+				.filter((type) => form.get(`${type}.consumer`))
+				.map((type) => [type, routeFromForm(form, `${type}.`, service === 'oracle', false)])
+		)
+		return { ...current, types: Object.fromEntries(types) } as Services
+	}
+	if (section === 'next')
+		return {
+			...current,
+			next: {
+				...Object.fromEntries(nextLinks.map(([name]) => [name, form.get(name) === 'on'])),
+				exploreAgain: {
+					on: form.get('exploreAgain') === 'on',
+					maxExplorations: Number(form.get('maxExplorations') ?? ''),
+				},
+			},
+		} as Services
+	return current
 }

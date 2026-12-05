@@ -1,6 +1,7 @@
 import type { Store } from './store.ts'
-import { completed, one, write } from './store.ts'
-import { requireChoice, requireWellFormed } from './contracts.ts'
+import type { Services } from './types.ts'
+import { canonical, completed, one, write } from './store.ts'
+import { requireChoice, requireCondition, requireWellFormed, validate } from './contracts.ts'
 import { effortLevels } from './model-catalog.ts'
 import type { Harness } from './pi.ts'
 import { piSavedModelEnv } from './pi.ts'
@@ -46,6 +47,119 @@ export function saveWorkspaceHarness(store: Store, actor: string | undefined, te
 			return { reply: completed('harness', { harness }), subjects: ['settings'] }
 		}
 	)
+}
+
+export const routedTypes = {
+	qa: ['qa.setup', 'qa.plan', 'qa.revise', 'qa.explore', 'qa.follow', 'qa.execute'],
+	factory: ['factory.build', 'factory.fix', 'factory.prepare', 'factory.cleanup'],
+	oracle: ['oracle.answer', 'oracle.approve', 'oracle.accept', 'oracle.triage', 'oracle.permit'],
+} as const
+export type RoutedService = keyof typeof routedTypes
+export const routedServices = Object.keys(routedTypes) as RoutedService[]
+export const guardedTypes: readonly string[] = ['oracle.approve', 'oracle.accept']
+export const aiOracleDisclaimer =
+	'With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.'
+export const defaultClaimSeconds = 120
+export const defaultServices: Services = {
+	qa: { consumer: 'builtin' },
+	factory: { consumer: 'human' },
+	oracle: { consumer: 'human' },
+	types: {},
+	next: {
+		reviseAfterAnswer: false,
+		fixAfterAcceptedClaim: false,
+		retestAfterBuild: false,
+		planAfterBuild: false,
+		exploreAgain: { on: false, maxExplorations: 3 },
+	},
+}
+
+export type Route = {
+	consumer: Services['qa']['consumer']
+	harness?: Harness
+	name?: string
+	claimSeconds: number
+}
+
+export function servicesSetting(store: Store): Services {
+	const saved = setting(store, 'services')
+	return saved === undefined ? defaultServices : (JSON.parse(saved) as Services)
+}
+
+export function routeOf(store: Store, type: string): Route {
+	const service = type.split('.')[0]
+	if (service === 'assistant')
+		return { consumer: 'builtin', harness: workspaceHarness(store), claimSeconds: defaultClaimSeconds }
+	requireCondition(
+		Object.hasOwn(routedTypes, service),
+		`Work type ${type} has no service. Use qa, factory, or oracle.`
+	)
+	const services = servicesSetting(store)
+	const own = services[service as RoutedService]
+	const route = services.types[type] ?? (guardedTypes.includes(type) ? { consumer: 'human' as const } : own)
+	return {
+		consumer: route.consumer,
+		...(route.consumer === 'builtin' ? { harness: route.harness ?? workspaceHarness(store) } : {}),
+		...(route.name === undefined ? {} : { name: route.name }),
+		claimSeconds: own.claimSeconds ?? defaultClaimSeconds,
+	}
+}
+
+function checkedRoute(where: string, route: Services['types'][string]) {
+	const oracle = where.startsWith('oracle')
+	requireWellFormed(
+		route.consumer !== 'external' || route.name !== undefined,
+		`The external route of ${where} needs a name.`,
+		'The name records the consumer as <service>:<name>.'
+	)
+	requireWellFormed(
+		route.consumer === 'external' || route.name === undefined,
+		`Only an external route has a name. Remove the name of ${where}.`
+	)
+	requireWellFormed(
+		route.consumer === 'builtin' || route.harness === undefined,
+		`Only a built-in route has a harness. Remove the harness of ${where}.`
+	)
+	if (oracle && route.consumer === 'builtin')
+		requireWellFormed(
+			route.confirmed === 'ai-oracle',
+			`The built-in oracle route of ${where} needs confirmed: "ai-oracle". ${aiOracleDisclaimer}`,
+			'Confirm the disclaimer to let a built-in agent decide as the oracle.'
+		)
+	else
+		requireWellFormed(
+			route.confirmed === undefined,
+			`Only a built-in oracle route has confirmed. Remove it from ${where}.`
+		)
+}
+
+export function checkedServices(value: unknown): Services {
+	const services = validate('services', value)
+	const known: readonly string[] = Object.values(routedTypes).flat()
+	for (const type of Object.keys(services.types)) {
+		requireWellFormed(
+			!type.startsWith('assistant.'),
+			`${type} has no route. Core owns the assistant.`,
+			'Remove the route of the assistant.'
+		)
+		requireWellFormed(
+			known.includes(type),
+			`${type} is not a work type that a route can name.`,
+			`Use one of: ${known.join(', ')}.`
+		)
+	}
+	for (const service of routedServices) checkedRoute(service, services[service])
+	for (const [type, route] of Object.entries(services.types)) checkedRoute(type, route)
+	return services
+}
+
+export function saveServices(store: Store, actor: string | undefined, value: unknown) {
+	return write(store, { actor, command: 'setting set', subject: 'services', input: value }, (operationId) => {
+		const services = checkedServices(value)
+		if (canonical(services) !== setting(store, 'services'))
+			insertSetting(store, 'services', canonical(services), operationId)
+		return { reply: completed('services', { services }), subjects: ['settings'] }
+	})
 }
 
 export function ruleTokens(text: string) {

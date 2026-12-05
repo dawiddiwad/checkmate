@@ -225,7 +225,7 @@ Checkmate derives the state of a work from its events and the clock. No command 
 | `expired`   | The deadline passed, or the last attempt expired. This state is final.               |
 | `cancelled` | A person stopped the work. This state is final.                                      |
 
-`work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`, 120 by default. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores a repeated `--seq`. `--items` reads a JSON array of progress items on standard input. One report is one progress event. A report without items renews the claim. A `process` item needs a built-in consumer.
+`work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`. The default is the claim time of the route of the service, or 120 seconds. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores a repeated `--seq`. `--items` reads a JSON array of progress items on standard input. One report is one progress event. A report without items renews the claim. A `process` item needs a built-in consumer.
 
 `work finish` runs the completion check of the work type. `--reply` reads the JSON reply on standard input. A check that fails returns `rejected` with reasons. The claim stays open, so repair and finish again. A repeated finish with the same token returns the stored reply. A finish with an old token is refused.
 
@@ -259,6 +259,28 @@ A route token sees and claims only the work that its route owns. Checkmate check
 | 500         | Checkmate could not read the route tokens. The text gives the cause. |
 
 [`test/e2e/http-consumer.mjs`](../test/e2e/http-consumer.mjs) is a sample consumer.
+
+### Routes
+
+A route names the consumer of a service or of one work type. Settings > Services in the review UI edits the routes. The setting is `services`. The [services schema](../plugin/contracts/services.schema.json) gives its shape.
+
+| Consumer   | What happens after the request                                                                 |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| `builtin`  | Checkmate starts a detached runner, `checkmate work run <workId>`. The runner claims the work. |
+| `session`  | The host session takes the work.                                                               |
+| `external` | Nothing. The external system polls and claims. Its route needs a `name`.                       |
+| `human`    | Nothing. A person takes the work.                                                              |
+
+- A work type route wins over the route of its service. The defaults are QA `builtin`, Factory `human`, and Oracle `human`.
+- `oracle.approve` and `oracle.accept` are guarded. The route of the oracle does not apply to them. They stay with a person until you give each of them a work type route.
+- A built-in oracle route needs `"confirmed": "ai-oracle"`. With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.
+- `assistant.turn` has no route. Checkmate refuses a route for it.
+- A person can take any work that has no live claim, whatever its route says.
+- `claimSeconds` of a service route is the default claim time of its work. `harness` of a built-in route is `claude` or `pi`. Without it, the runner uses the coding harness of the workspace. The host keeps the models, the credentials, and the permissions.
+
+The runner claims the work as `<service>:<harness>`, for example `qa:claude`, with the kind `builtin`. It gives the claim token to the built-in consumer of the work type in `CHECKMATE_WORK`. A work type that has no built-in consumer in this version fails with the cause `agent_unavailable`. When an expired claim of a built-in work goes back to `requested`, Checkmate starts a new runner. The runner writes its output to `.checkmate/tmp/work-<workId>.log`.
+
+`next` holds the links that request the next work automatically: `reviseAfterAnswer`, `fixAfterAcceptedClaim`, `retestAfterBuild`, `planAfterBuild`, and `exploreAgain` with `maxExplorations`. Each link is off by default. In this version no link requests work yet.
 
 ## Record and limits
 

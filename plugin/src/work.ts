@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Reply, Store } from './store.ts'
 import type { Actions, Work } from './types.ts'
@@ -21,7 +21,7 @@ import {
 	write,
 } from './store.ts'
 import { Refusal, requireChoice, requireCondition, requireText, requireWellFormed, validate } from './contracts.ts'
-import { claimSecondsOf, guardedTypes, isRouted, routeOf } from './settings.ts'
+import { claimSecondsOf, guardedTypes, humanClaimSecondsOf, isRouted, routeOf } from './settings.ts'
 import { checkmateScript } from './sessions.ts'
 import {
 	oracleAcceptInput,
@@ -67,6 +67,7 @@ export type WorkClaim = { attempt: number; consumer: string; kind: string; expir
 export type WorkState = {
 	state: 'requested' | 'claimed' | 'result' | 'failed' | 'expired' | 'cancelled'
 	attempt: number
+	spent: number
 	claim?: WorkClaim
 	pending?: 'requeue' | 'expire-claim' | 'expire-deadline'
 }
@@ -121,19 +122,25 @@ function workSubjects(body: Pick<WorkBody, 'workId' | 'type' | 'subject'>) {
 	return [body.workId, body.subject, 'inbox', ...(body.type === 'oracle.permit' ? ['permissions'] : [])]
 }
 
+const handOffs = ['taken_over', 'released']
+
 export function workState(body: WorkBody, events: WorkEvent[], now: Date): WorkState {
 	const claims = events.filter((event) => event.step === 'claimed')
 	const attempt = claims.length
+	const handedOff = events.filter(
+		(event) => event.step === 'requeued' && handOffs.includes(event.detail.cause as string)
+	).length
+	const spent = attempt - handedOff
 	const terminal = events.find((event) => terminalSteps.includes(event.step))
-	if (terminal) return { state: terminal.step as WorkState['state'], attempt }
+	if (terminal) return { state: terminal.step as WorkState['state'], attempt, spent }
 	if (
 		body.deadlineSeconds !== null &&
 		Date.parse(plusSeconds(body.requestedAt, body.deadlineSeconds)) <= now.getTime()
 	)
-		return { state: 'expired', attempt, pending: 'expire-deadline' }
+		return { state: 'expired', attempt, spent, pending: 'expire-deadline' }
 	const latest = claims.at(-1)
 	if (!latest || events.slice(events.indexOf(latest)).some((event) => event.step === 'requeued'))
-		return { state: 'requested', attempt }
+		return { state: 'requested', attempt, spent }
 	const number = latest.detail.claim as number
 	const expiresAt = events
 		.filter((event) => event === latest || (event.step === 'progress' && event.detail.claim === number))
@@ -146,9 +153,9 @@ export function workState(body: WorkBody, events: WorkEvent[], now: Date): WorkS
 		kind: latest.detail.kind as string,
 		expiresAt,
 	}
-	if (Date.parse(expiresAt) > now.getTime()) return { state: 'claimed', attempt, claim }
-	if (attempt < body.attempts) return { state: 'requested', attempt, claim, pending: 'requeue' }
-	return { state: 'expired', attempt, claim, pending: 'expire-claim' }
+	if (Date.parse(expiresAt) > now.getTime()) return { state: 'claimed', attempt, spent, claim }
+	if (spent < body.attempts) return { state: 'requested', attempt, spent, claim, pending: 'requeue' }
+	return { state: 'expired', attempt, spent, claim, pending: 'expire-claim' }
 }
 
 function workEvents(store: Store, workId: string): WorkEvent[] {
@@ -380,9 +387,63 @@ export function claimWork(store: Store, actor: string | undefined, input: NonNul
 				return {
 					consumer: input.consumer,
 					kind,
-					claimSeconds: input.claimSeconds ?? claimSecondsOf(store, body.type),
+					claimSeconds:
+						input.claimSeconds ??
+						(kind === 'human' ? humanClaimSecondsOf(store, body.type) : claimSecondsOf(store, body.type)),
 				}
 			})
+	)
+	return { ...reply, data: { ...reply.data, token } }
+}
+
+export function requireTakeable(type: string) {
+	requireCondition(
+		workService(type) !== 'oracle',
+		`Work type ${type} is a decision. A person does not take it.`,
+		'Decide it in Needs you. The decision takes the work.'
+	)
+	requireCondition(
+		isRouted(type),
+		`Work type ${type} has no route. Core owns the assistant, and a person does not take it.`
+	)
+}
+
+export function takeWork(store: Store, actor: string | undefined, input: { workId: string; over?: number }): Reply {
+	requireWellFormed(
+		input.over === undefined || isInteger(input.over, 1, Number.MAX_SAFE_INTEGER),
+		'over must be a whole number of 1 or more.'
+	)
+	const token = randomBytes(24).toString('base64url')
+	const reply = write(
+		store,
+		{ actor, command: 'work take', subject: input.workId, input },
+		(operationId, at, writer) => {
+			const { body, state } = writePending(store, input.workId, new Date(at), operationId, at)
+			requireTakeable(body.type)
+			if (state.state === 'claimed') {
+				requireCondition(
+					input.over === state.claim!.attempt,
+					`Work ${input.workId} is claimed by ${state.claim!.consumer}.`,
+					'Load the page again. Then take the work over.'
+				)
+				addEvent(
+					store,
+					input.workId,
+					{
+						step: 'requeued',
+						who: null,
+						detail: { claim: state.claim!.attempt, cause: 'taken_over', by: writer },
+					},
+					operationId,
+					at
+				)
+			}
+			return insertClaim(store, input.workId, token, operationId, at, (store, body) => ({
+				consumer: writer,
+				kind: 'human',
+				claimSeconds: humanClaimSecondsOf(store, body.type),
+			}))
+		}
 	)
 	return { ...reply, data: { ...reply.data, token } }
 }
@@ -441,6 +502,16 @@ export function liveClaim(store: Store, token: string, now = new Date()) {
 		body,
 		claim: { ...state.claim!, claimSeconds: detail.claimSeconds, tokenSha256: digest(token) },
 	}
+}
+
+export function requireClaimNumber(store: Store, token: string, expected: number, at: string) {
+	const { body, claim } = liveClaim(store, token, new Date(at))
+	requireCondition(
+		claim.attempt === expected,
+		`This form is for claim ${expected} of ${body.workId}. Claim ${claim.attempt} holds the work now.`,
+		'Load the page again. Then send the form again.'
+	)
+	return body.workId
 }
 
 export function guardWorkWrites(store: Store, token: string) {
@@ -649,6 +720,57 @@ export function failWork(store: Store, actor: string | undefined, input: NonNull
 					failure: { cause, reasons: input.reasons },
 					recorded: true,
 				}),
+				subjects: workSubjects(body),
+			}
+		}
+	)
+}
+
+function releasedOfToken(store: Store, token: string) {
+	const event = claimedEvent(store, token)
+	if (!event) return undefined
+	const { claim } = JSON.parse(event.detail) as { claim: number }
+	const released = one(
+		store,
+		`SELECT 1 FROM work_events WHERE work_id = ? AND step = 'requeued'
+			AND detail ->> '$.cause' = 'released' AND detail ->> '$.claim' = ?`,
+		event.work_id,
+		claim
+	)
+	return released ? event.work_id : undefined
+}
+
+export function releaseWork(store: Store, actor: string | undefined, input: { token: string; reason?: string }) {
+	const reason = input.reason?.trim() || null
+	requireWellFormed(
+		reason === null || (!/[\r\n]/.test(reason) && reason.length <= 500),
+		'A release reason is one line of at most 500 characters.'
+	)
+	const workId = tokenWork(store, input.token)
+	return write(
+		store,
+		{ actor, command: 'work release', subject: workId ?? 'work', input: { reason } },
+		(operationId, at) => {
+			const released = releasedOfToken(store, input.token)
+			if (released)
+				return {
+					reply: completed(released, { workId: released, state: 'requested', recorded: false }),
+					subjects: [],
+				}
+			const { body, claim } = liveClaim(store, input.token, new Date(at))
+			addEvent(
+				store,
+				body.workId,
+				{
+					step: 'requeued',
+					who: claim.consumer,
+					detail: { claim: claim.attempt, cause: 'released', by: claim.consumer, reason },
+				},
+				operationId,
+				at
+			)
+			return {
+				reply: completed(body.workId, { workId: body.workId, state: 'requested', recorded: true }),
 				subjects: workSubjects(body),
 			}
 		}
@@ -932,11 +1054,62 @@ export function showWork(store: Store, workId: string, now = new Date()) {
 		sha256,
 		state: state.state,
 		attempt: state.attempt,
+		spent: state.spent,
 		claim: state.state === 'claimed' ? state.claim : null,
 		pending: state.pending ?? null,
 		runner: runnerOf(store.workspace, workId, state),
 		events: events.map(shownEvent),
 	})
+}
+
+export function checkWork(store: Store, workId: string, reply: unknown, types: WorkTypes = workTypes) {
+	const { body } = loadWork(store, workId, new Date())
+	if (!Object.hasOwn(types, body.type)) return { known: false, reasons: [] }
+	try {
+		return { known: true, reasons: types[body.type].check(store, body, reply) }
+	} catch (error) {
+		return { known: true, reasons: [error instanceof Error ? error.message : String(error)] }
+	}
+}
+
+export type WorkDetail = ReturnType<typeof workDetail>
+
+export function workDetail(store: Store, workId: string, now = new Date()) {
+	const { body, events, state } = loadWork(store, workId, now)
+	const live = state.state === 'claimed' ? state.claim! : null
+	const claimed = live && events.find((event) => event.step === 'claimed' && event.detail.claim === live.attempt)
+	const reports = live
+		? events.filter((event) => event.step === 'progress' && event.detail.claim === live.attempt)
+		: []
+	return {
+		work: body,
+		state: state.state,
+		attempt: state.attempt,
+		spent: state.spent,
+		earlierRunner: earlierRunner(store.workspace, workId, state),
+		route: isRouted(body.type) ? routeOf(store, body.type) : null,
+		claim: live && {
+			...live,
+			claimedAt: claimed!.at,
+			claimSeconds: claimed!.detail.claimSeconds as number,
+		},
+		runner: runnerOf(store.workspace, workId, state),
+		events: events.map(shownEvent),
+		lastReport: reports.at(-1)?.at ?? null,
+		nextSeq: Math.max(0, ...reports.map((event) => event.detail.seq as number)) + 1,
+	}
+}
+
+export function openWorkDetails(store: Store, now = new Date()) {
+	const open = unfinishedWork(store)
+		.flatMap((workId) => readableWork(store, workId, now))
+		.filter(({ state }) => state.state === 'requested' || state.state === 'claimed')
+	return {
+		decisions: open.filter(({ body }) => workService(body.type) === 'oracle').length,
+		open: open
+			.filter(({ body }) => workService(body.type) !== 'oracle')
+			.map(({ body }) => workDetail(store, body.workId, now)),
+	}
 }
 
 function allWork(store: Store) {
@@ -1034,6 +1207,35 @@ export function runnerOf(workspace: string, workId: string, state: WorkState): R
 	}
 }
 
+function markerPid(path: string) {
+	try {
+		return (JSON.parse(readFileSync(path, 'utf8')) as { pid: number }).pid
+	} catch {
+		return null
+	}
+}
+
+export function earlierRunner(workspace: string, workId: string, state: WorkState) {
+	const before = state.state === 'claimed' ? state.claim!.attempt - 1 : state.attempt
+	let names: string[]
+	try {
+		names = readdirSync(runnersFolder(workspace))
+	} catch {
+		return null
+	}
+	for (const name of names) {
+		const [id, attempt] = name.split('.')
+		if (id !== workId || !/^[0-9]+$/.test(attempt ?? '') || Number(attempt) >= before) continue
+		const pid = markerPid(join(runnersFolder(workspace), name))
+		if (pid !== null && processAlive(pid)) return pid
+	}
+	return null
+}
+
+export function earlierRunnerText(workId: string, pid: number) {
+	return `The runner of an earlier claim of ${workId} still runs (process ${pid}). It can still act on the target until it ends.`
+}
+
 export function startWorkRunner(workspace: string, workId: string, attempt: number, env: Env) {
 	mkdirSync(runnersFolder(workspace), { recursive: true })
 	const marker = markerPath(workspace, workId, attempt)
@@ -1064,17 +1266,19 @@ export function startWorkRunner(workspace: string, workId: string, attempt: numb
 	return true
 }
 
-function builtinAttempt(store: Store, workId: string, now: Date) {
+function builtinState(store: Store, workId: string, now: Date) {
 	const { body, state } = loadWork(store, workId, now)
 	if (state.state !== 'requested' || !isRouted(body.type)) return undefined
-	return routeOf(store, body.type).consumer === 'builtin' ? state.attempt : undefined
+	return routeOf(store, body.type).consumer === 'builtin' ? state : undefined
 }
 
 function startRunnerOf(store: Store, workId: string, env: Env) {
-	const attempt = builtinAttempt(store, workId, new Date())
-	if (attempt === undefined) return null
+	const state = builtinState(store, workId, new Date())
+	if (state === undefined) return null
+	const earlier = earlierRunner(store.workspace, workId, state)
+	if (earlier !== null) return `waiting: ${earlierRunnerText(workId, earlier)}`
 	try {
-		return startWorkRunner(store.workspace, workId, attempt, env) ? 'started' : 'running'
+		return startWorkRunner(store.workspace, workId, state.attempt, env) ? 'started' : 'running'
 	} catch (error) {
 		return `not started: ${(error as Error).message}. The next work command or the review UI starts it.`
 	}

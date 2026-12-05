@@ -271,12 +271,16 @@ export function attachActions() {
 		const button = event.target.closest('[data-ask-title]')
 		if (!button || state.sending) return
 		event.preventDefault()
+		const form = button.form
+		form.dataset.asking = '1'
 		const answer = await ask({
 			title: button.dataset.askTitle,
 			text: button.dataset.askText,
 			yes: button.dataset.askYes,
 		})
+		delete form.dataset.asking
 		if (!answer) return tell('Nothing is recorded.')
-		button.form.requestSubmit(button)
+		if (!button.isConnected) return tell('The page changed. Nothing is recorded. Choose again.')
+		form.requestSubmit(button)
 	})
 }

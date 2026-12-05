@@ -592,6 +592,11 @@
       owner.querySelector("[data-choose] button")?.focus();
       return true;
     }
+    const asks = owner.querySelector("button[data-ask-title]");
+    if (asks) {
+      asks.click();
+      return true;
+    }
     owner.requestSubmit(owner.dataset.confirming ? owner.querySelector("[data-confirm-submit]") : void 0);
     return true;
   }
@@ -2376,7 +2381,7 @@
   }
   function dirty(region) {
     if (region.querySelector("dialog[open]")) return true;
-    if (region.querySelector("form[data-confirming]")) return true;
+    if (region.querySelector("form[data-confirming], form[data-asking]")) return true;
     if (region.querySelector(".sc-error")) return true;
     if (typingInside(region)) return true;
     for (const field of region.querySelectorAll("textarea, input, select")) {
@@ -2901,7 +2906,7 @@
   }
 
   // plugin/src/ui/client/confirm-dialog.js
-  var confirmDialog = document.querySelector("[data-confirm]");
+  var confirmDialog = document.querySelector("dialog[data-confirm]");
   var confirmation = null;
   async function ask({ title, text, field = null, yes = "Confirm", no = "Cancel" }) {
     while (confirmation) await confirmation;
@@ -3187,13 +3192,17 @@
       const button = event.target.closest("[data-ask-title]");
       if (!button || state.sending) return;
       event.preventDefault();
+      const form = button.form;
+      form.dataset.asking = "1";
       const answer = await ask({
         title: button.dataset.askTitle,
         text: button.dataset.askText,
         yes: button.dataset.askYes
       });
+      delete form.dataset.asking;
       if (!answer) return tell("Nothing is recorded.");
-      button.form.requestSubmit(button);
+      if (!button.isConnected) return tell("The page changed. Nothing is recorded. Choose again.");
+      form.requestSubmit(button);
     });
   }
 

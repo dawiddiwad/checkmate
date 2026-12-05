@@ -1,6 +1,8 @@
 import type { Store } from '../../store.ts'
 import type { RequestRecord } from '../../requests.ts'
 import { allRequests, isEnded } from '../../requests.ts'
+import type { WorkDetail } from '../../work.ts'
+import { openWorkDetails } from '../../work.ts'
 import type { Run } from '../activity.ts'
 import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
@@ -13,8 +15,9 @@ import { listRow, optionsBox } from '../components/list-row.ts'
 import { metrics } from '../components/metric.ts'
 import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
-import { asList, duration, html, money, plural, time } from '../html.ts'
+import { ago, asList, duration, html, money, plural, time } from '../html.ts'
 import { listHref, listState, pageTrail, pager } from '../lists.ts'
+import { claimWords, routeText, waitsForPerson, workMark } from './work.ts'
 
 const spec: ListSpec = {
 	path: '/activity',
@@ -178,6 +181,55 @@ function chatRow(turn: RequestRecord, n: number, now: number, shape: Shape) {
 
 type Shape = 'row' | 'table'
 
+const shownWork = 100
+
+function workRow(detail: WorkDetail, n: number, now: number) {
+	const { work, claim } = detail
+	const title = `${work.type} · ${work.subject}`
+	const words = [
+		claim ? claim.consumer : routeText(detail.route),
+		html`requested ${ago(work.requestedAt, now)}`,
+		...(claim ? claimWords(detail, now) : []),
+	]
+	const metaText = [
+		claim ? claim.consumer : routeText(detail.route),
+		`requested ${work.requestedAt}`,
+		...(claim ? claimWords(detail, now) : []),
+	].join(' · ')
+	return tableEntry({
+		id: `work-row-${n}`,
+		key: `work:${work.workId}`,
+		href: `/work/${work.workId}`,
+		label: work.workId,
+		mark: workMark(detail),
+		shownId: work.workId,
+		title,
+		meta: join(words, ' · '),
+		metaText,
+		options: '',
+	})
+}
+
+function openWorkSection(open: WorkDetail[], oracle: number, now: number) {
+	if (!open.length && !oracle) return ''
+	const hidden = open.length - shownWork
+	return html`<section class="sc-sec" aria-labelledby="work-h">
+		<h2 class="sc-sec-h" id="work-h">Open work<b>${open.length}</b></h2>
+		${
+			open.length
+				? dataTable({
+						columns: ['State', 'Work', 'What', 'Who and when'],
+						rows: open.slice(0, shownWork).map((detail, n) => workRow(detail, n, now)),
+						scroll: true,
+						attrs: { 'aria-label': 'Open work' },
+					})
+				: ''
+		}
+		${hidden > 0 ? html`<p class="sc-note">${plural(hidden, 'more open work', 'more open works')} not shown. Run checkmate work list --open to see all.</p>` : ''}
+		${oracle ? html`<p class="sc-note">${plural(oracle, 'decision waits', 'decisions wait')} in <a href="/">Needs you</a>.</p>` : ''}
+	</section>`
+}
+
 type Entry = { at: string; running: boolean; render: (n: number, now: number, shape: Shape) => Html; run: Run | null }
 
 export function activityPage(
@@ -206,6 +258,7 @@ export function activityPage(
 	const shown = { ...state, page: Math.min(state.page, lastPage) }
 	const page = { rows: entries.slice((shown.page - 1) * shown.size, shown.page * shown.size) }
 	const now = Date.now()
+	const { open, decisions: oracle } = openWorkDetails(store, new Date(now))
 	const waiting = context.queueCount
 	const running = page.rows.filter((entry) => entry.running)
 	const earlier = page.rows.filter((entry) => !entry.running)
@@ -225,15 +278,17 @@ export function activityPage(
 		...pageTrail(spec, shown, total, 'Activity'),
 		body: html`${heading({
 				title: 'Activity',
-				sub: 'Tests, follow-ups, and chat messages. Open an entry to see its run or chat.',
+				sub: 'Open work, tests, follow-ups, and chat messages. Open an entry to see its work, run, or chat.',
 				actions: metrics({
 					items: [
+						{ value: open.length, name: 'open work', waitsOnYou: open.some(waitsForPerson) },
 						{ value: running.length, name: 'running', waitsOnYou: false },
 						{ value: waiting, name: 'wait on you', waitsOnYou: waiting > 0 },
 					],
 				}),
 			})}
 			<div class="sc-stack is-loose" data-region="activity" data-list-region>
+				${openWorkSection(open, oracle, now)}
 				${
 					running.length
 						? html`<section class="sc-sec" aria-labelledby="running-h">

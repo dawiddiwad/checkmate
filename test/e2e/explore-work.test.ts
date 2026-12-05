@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from '../context.ts'
 import { actor, directory, store, target } from '../support.ts'
@@ -13,7 +13,7 @@ import { entries, openTest } from '../explorations.ts'
 import { closeStore, completed, openStore, ulid, write } from '../../plugin/src/store.ts'
 import { openPlan } from '../../plugin/src/plans.ts'
 import { saveRules } from '../../plugin/src/rules.ts'
-import { requestEnv, workItems } from '../../plugin/src/explorers.ts'
+import { requestEnv, startFollow, workItems } from '../../plugin/src/explorers.ts'
 import { endOwned } from '../../plugin/src/processes.ts'
 import { dataRules, owe, owedCleanups, settleCleanups } from '../../plugin/src/resets.ts'
 import { defaultClaimSeconds, defaultServices } from '../../plugin/src/settings.ts'
@@ -278,7 +278,8 @@ test('A finish without rules is refused and the work fails as refused, while the
 	const started = await start('b1')
 	const waited = await run('explore', 'wait', started.explorationId, '--timeout', '60')
 	assert.equal(waited.code, 1, waited.output)
-	const refusal = 'Plan cart has no rules. Derive the rules from its sources, then finish again.'
+	const refusal =
+		'Plan cart has no rules. Derive the rules from its sources, then finish again. A consumer that cannot save rules gives the reason in the reply as rulesReason.'
 	assert.deepEqual([waited.body.state, waited.body.reason], ['failed', refusal])
 	assert.equal(host.called().filter((call) => call.role === 'rules').length, 2, 'The repair round asks again.')
 	const shown = await ok('work', 'show', started.workId)
@@ -432,9 +433,11 @@ test('The completion checks of qa.explore and qa.follow refuse a plan with no ru
 	openTest(opened, 'checkout', 'x-1', 'b1')
 	const work = exploreWork('x-1')
 	assert.deepEqual(exploreCheck(opened, work, null), [
-		'Plan checkout has no rules. Derive the rules from its sources, then finish again.',
+		'Plan checkout has no rules. Derive the rules from its sources, then finish again. A consumer that cannot save rules gives the reason in the reply as rulesReason.',
 		'Exploration x-1 has no journal entry. Record an entry, or give the reason in the reply.',
 	])
+	// A person on the work page cannot save rules for a plan with no revision. The reasons finish the work.
+	assert.deepEqual(exploreCheck(opened, work, { reason: 'Nothing found.', rulesReason: 'No rule editor.' }), [])
 	write(opened, { actor, command: 'rules', subject: 'checkout', input: {} }, (operationId) => {
 		saveRules(
 			opened,
@@ -783,7 +786,7 @@ function bornOf(pid: number) {
 	return Date.parse(listed.stdout)
 }
 
-test('The end of a claim signals only a process that the claim started: not a sibling in the group of the runner, not a process with the mark in its arguments, not a recorded process that cannot be proven, and nothing when the processes cannot be listed — a teardown that signals a foreign process.', async ({
+test('The end of a claim signals only a process that the claim started: not a sibling in the group of the runner, not a process with the mark in its arguments, not a recorded process without the mark, and nothing when the processes cannot be listed — a teardown that signals a foreign process.', async ({
 	t,
 }) => {
 	const file = join(directory(t), 'owned', 'W1.1')
@@ -811,9 +814,9 @@ test('The end of a claim signals only a process that the claim started: not a si
 	// The runner ends as a manual runner does: it has no mark, and its children stay.
 	process.kill(job.runner, 'SIGTERM')
 	await gone([job.runner])
-	// The record gets the sibling with a sighting in the second of its start. That is no proof.
+	// The record gets the sibling as a process that the runner saw. It has no mark, so that is no proof.
 	const born = bornOf(job.sibling)
-	writeFileSync(file, JSON.stringify({ owner: mark, members: [{ pid: job.sibling, born, seen: born + 500 }] }))
+	writeFileSync(file, JSON.stringify({ owner: mark, seen: [{ pid: job.sibling, born, command: 'node' }] }))
 
 	// Without ps, the processes are not known. Nothing gets a signal and the record stays.
 	const path = process.env.PATH
@@ -827,12 +830,14 @@ test('The end of a claim signals only a process that the claim started: not a si
 	assert.match(blind.unknown ?? '', /ps .* failed/)
 	assert.ok(existsSync(file) && alive(job.child), 'A process ended while the processes were not known.')
 
-	assert.deepEqual(endOwned(file, 500), { left: [], unproven: [job.sibling] })
+	assert.deepEqual(endOwned(file, 500), { left: [], unproven: [{ pid: job.sibling, command: 'node' }] })
 	await gone([job.child], 3000)
 	assert.deepEqual([job.pid, job.sibling, job.decoy].filter(alive), [job.pid, job.sibling, job.decoy])
+	// The record stays while a process that the runner saw is alive.
+	assert.ok(existsSync(file))
 })
 
-test('The record of a killed runner lets another process end a detached descendant that started and lost its parent between two scans, and a recorded descendant without the mark — a descendant that survives recovery.', async ({
+test('The record of a killed runner lets another process end a detached descendant that started and lost its parent between two scans. A recorded descendant without the mark gets no signal, is reported, and keeps the record until it is gone — a descendant that survives recovery, or a record that goes while a process lives.', async ({
 	t,
 }) => {
 	const file = join(directory(t), 'owned', 'W1.1')
@@ -852,19 +857,139 @@ test('The record of a killed runner lets another process end a detached descenda
 		const keeper = node(${JSON.stringify(`${detach(', env: {}')}; ${stays}`)})
 		const [[marked], [bare]] = await Promise.all([once(fast.stdout, 'data'), once(keeper.stdout, 'data')])
 		refreshOwned()
-		setTimeout(() => {
-			refreshOwned()
-			console.log(JSON.stringify({ marked: Number(marked), bare: Number(bare), keeper: keeper.pid }))
-		}, 1300)
+		console.log(JSON.stringify({ marked: Number(marked), bare: Number(bare), keeper: keeper.pid }))
 		${stays}`
 	)
 	process.kill(runner.pid, 'SIGKILL')
 	process.kill(runner.keeper, 'SIGKILL')
 	await gone([runner.pid, runner.keeper])
 	assert.ok(alive(runner.marked) && alive(runner.bare), 'The detached processes did not outlive the runner.')
+	const first = endOwned(file, 500)
+	assert.deepEqual(
+		[first.left, first.unproven.map((item) => item.pid), first.unknown],
+		[[], [runner.bare], undefined]
+	)
+	await gone([runner.marked], 3000)
+	assert.ok(alive(runner.bare) && existsSync(file), 'A process without the mark got a signal, or its record went.')
+	process.kill(runner.bare, 'SIGKILL')
+	await gone([runner.bare])
 	assert.deepEqual(endOwned(file, 500), { left: [], unproven: [] })
-	await gone([runner.marked, runner.bare], 3000)
 	assert.equal(existsSync(file), false)
+})
+
+test('A list of processes that leaves out a process of the claim ends nothing and keeps the record — a record that goes while its process lives.', async ({
+	t,
+}) => {
+	const folder = directory(t)
+	const file = join(folder, 'owned', 'W1.1')
+	const mark = newMark()
+	const runner = await plain(
+		t,
+		`import { spawn } from 'node:child_process'
+		import { startOwning, ownerEnv, refreshOwned } from ${JSON.stringify(processesModule)}
+		startOwning(${JSON.stringify(file)}, '${mark}')
+		const child = spawn(process.execPath, ['-e', '${stays}'], { stdio: 'ignore', env: { ...process.env, ...ownerEnv() } })
+		setTimeout(() => {
+			refreshOwned()
+			console.log(JSON.stringify({ child: child.pid }))
+		}, 300)
+		${stays}`
+	)
+	process.kill(runner.pid, 'SIGKILL')
+	await gone([runner.pid])
+	// This ps gives each line of the real ps but the line of the child, and exits 0.
+	const real = spawnSync('which', ['ps'], { encoding: 'utf8' }).stdout.trim()
+	writeFileSync(join(folder, 'ps'), `#!/bin/sh\n${real} "$@" | grep -v "^ *${runner.child} "\n`, { mode: 0o755 })
+	const path = process.env.PATH
+	process.env.PATH = `${folder}:${path}`
+	let partial: ReturnType<typeof endOwned>
+	try {
+		partial = endOwned(file, 500)
+	} finally {
+		process.env.PATH = path
+	}
+	assert.deepEqual([partial.left, partial.unproven], [[], []])
+	assert.match(partial.unknown ?? '', new RegExp(`does not show ${runner.child}`))
+	assert.ok(alive(runner.child) && existsSync(file), 'A partial list ended a process or removed the record.')
+	assert.deepEqual(endOwned(file, 500), { left: [], unproven: [] })
+	await gone([runner.child], 3000)
+	assert.equal(existsSync(file), false)
+})
+
+test('A record for a claim that the work never had is reported and left: its processes get no signal — a planted record that ends a process.', async ({
+	t,
+}) => {
+	const { workspace, run, ok, start, route } = await prepared(t, { rules: [rule], recorder: [note] })
+	await route({ consumer: 'human' })
+	const started = await start('b1')
+	assert.equal((await ok('work', 'show', started.workId)).state, 'requested')
+	const mark = newMark()
+	const child = spawn(process.execPath, ['-e', stays], {
+		stdio: 'ignore',
+		env: { ...process.env, CHECKMATE_OWNER: mark },
+	})
+	killed(t, [child.pid!])
+	const file = join(workspace, '.checkmate', 'tmp', 'owned', `${started.workId}.1`)
+	mkdirSync(join(workspace, '.checkmate', 'tmp', 'owned'), { recursive: true })
+	writeFileSync(file, JSON.stringify({ owner: mark, seen: [] }))
+	const recovered = await run('work', 'recover')
+	assert.equal(recovered.code, 0, recovered.output)
+	assert.match(
+		recovered.body.reasons.join(' '),
+		/names claim 1 of work \S+, which does not exist\. Checkmate left the record/
+	)
+	assert.ok(alive(child.pid!) && existsSync(file), 'A record of no claim ended a process.')
+})
+
+test('A follow-up that the UI starts waits for the end of a test of the plan whose claim only the clock has expired: the expiry is stored and the old processes end first — a follow-up next to the tester of an expired claim.', async ({
+	t,
+}) => {
+	const ready = await prepared(t, { rules: [rule], recorder: [question] })
+	const { workspace, env, ok, start, route, host } = ready
+	await route({ consumer: 'builtin', claimSeconds: 2 })
+	const first = await start('b1')
+	assert.equal((await ok('explore', 'wait', first.explorationId, '--timeout', '60')).state, 'completed')
+	await ok(
+		'gap',
+		'answer',
+		'cart',
+		'a1/Q1',
+		'--kind',
+		'clarify',
+		'--value',
+		'The promotion replaces loyalty.',
+		'--source',
+		'oracle',
+		'--rationale',
+		'Product decision.'
+	)
+	host.reply({ rules: [rule], tester: '!sleep' })
+	// The calls of the first test are read here, so the next read gives the calls of the second test.
+	host.called()
+	const second = await start('b2')
+	const { runner, testers } = await processes(ready, second.explorationId)
+	killed(t, [runner, testers.a1])
+	process.kill(runner, 'SIGSTOP')
+	// A read shows the expiry and stores nothing.
+	await until(
+		async () => (await ok('work', 'show', second.workId)).pending === 'expire-claim',
+		'The claim did not expire.'
+	)
+	assert.ok(alive(runner) && alive(testers.a1))
+	host.reply({ recorder: [note] })
+	// The review UI calls this function in its own process.
+	const opened = openStore(workspace)
+	t.after(() => closeStore(opened))
+	const followed = startFollow(
+		opened,
+		'oracle',
+		{ explorationId: first.explorationId, allow: [], claudeArgs: [] },
+		env
+	)
+	assert.equal(followed.status, 'completed', followed.reasons.join(' '))
+	assert.deepEqual([runner, testers.a1].filter(alive), [])
+	assert.equal((await ok('work', 'show', second.workId)).pending, null)
+	assert.equal((await ok('explore', 'wait', first.explorationId, '--timeout', '60')).follow, 'completed')
 })
 
 test('A runner that is killed during the record leaves a recorder and its host; the next start ends both before it requests the work — a replacement tester next to an orphaned recorder.', async ({
@@ -1011,34 +1136,50 @@ test('A read ends no process. The recover command and a late stop end the proces
 	await gone([second.testers.a1], 3000)
 })
 
-test('Two processes that settle one cleanup at the same time run its command one time — a cleanup command that runs twice.', async ({
+test('One process owns a cleanup command while it can still run: a second settler starts no second command and reports it, also when the command ignores its stop signal after its time limit — a cleanup command that runs twice.', async ({
 	t,
 }) => {
 	const workspace = directory(t)
 	const opened = store(t, workspace)
 	const ran = join(workspace, 'ran.txt')
 	const hook = join(workspace, 'hook.mjs')
+	// The command ignores SIGTERM and stays for 4 seconds. Its time limit is 1 second.
 	writeFileSync(
 		hook,
 		`import { appendFileSync } from 'node:fs'
+		process.on('SIGTERM', () => {})
 		appendFileSync(${JSON.stringify(ran)}, 'ran\\n')
-		await new Promise((resolve) => setTimeout(resolve, 700))`
+		await new Promise((resolve) => setTimeout(resolve, 4000))`
 	)
-	owe(opened, 'x-1', { owner: 'checkmate', cleanup: [process.execPath, hook] } as Parameters<typeof owe>[2])
+	const reset = { owner: 'checkmate', cleanup: [process.execPath, hook], timeoutSeconds: 1 }
+	owe(opened, 'x-1', reset as Parameters<typeof owe>[2])
 	const settle = `import { closeStore, openStore } from ${JSON.stringify(resolve('plugin/src/store.ts'))}
 		import { settleCleanups } from ${JSON.stringify(resolve('plugin/src/resets.ts'))}
 		import ${JSON.stringify(resolve('plugin/src/oracle.ts'))}
 		const store = openStore(${JSON.stringify(workspace)})
 		const failures = settleCleanups(store, ['x-1'])
 		closeStore(store)
-		process.exit(failures.length)`
-	const settlers = [0, 1].map(() =>
-		spawn(process.execPath, ['--input-type=module', '-e', settle], { stdio: ['ignore', 'ignore', 'inherit'] })
-	)
-	const codes = await Promise.all(settlers.map(async (settler) => (await once(settler, 'exit'))[0]))
-	assert.deepEqual(codes, [0, 0])
+		console.log(JSON.stringify(failures))`
+	const settler = () => {
+		const child = spawn(process.execPath, ['--input-type=module', '-e', settle], {
+			stdio: ['ignore', 'pipe', 'inherit'],
+		})
+		let output = ''
+		child.stdout.on('data', (part) => (output += part))
+		return once(child, 'close').then(() => JSON.parse(output) as string[])
+	}
+	const owner = settler()
+	await until(() => existsSync(ran), 'The cleanup command did not start.')
+	// While the command runs, and again after the time limit plus 1.5 seconds, while it still runs.
+	const same = await settler()
+	await new Promise((resolve) => setTimeout(resolve, 2500))
+	const late = await settler()
+	for (const failures of [same, late])
+		assert.match(failures.join(' '), /^x-1: cleanup .* still runs: process \d+ runs it$/)
 	assert.equal(readFileSync(ran, 'utf8'), 'ran\n')
-	assert.deepEqual(owedCleanups(opened), [])
+	assert.equal(owedCleanups(opened).length, 1)
+	await owner
+	assert.equal(readFileSync(ran, 'utf8'), 'ran\n')
 })
 
 test('A cleanup that settles keeps a debt that another process added while its command ran — a stale list that erases the debt of a new test.', async ({

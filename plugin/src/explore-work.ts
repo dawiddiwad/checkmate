@@ -75,7 +75,8 @@ export function phaseWork(store: Store, explorationId: string, now = new Date())
 // A start for a consumer that is not built in planned no local run: it checked no host, no tool rules,
 // and prepared no data. The built-in consumer does not run it, also when the route changes later.
 export function consumerOnly(store: Store, work: WorkBody) {
-	const { explorationId } = work.input as WorkQaExplore | WorkQaFollow
+	const { explorationId } = work.input as Partial<WorkQaExplore | WorkQaFollow>
+	if (typeof explorationId !== 'string') return undefined
 	const events = explorationEvents(store, explorationId)
 	const plan = work.type === 'qa.follow' ? events.findLast((item) => item.step === 'follow')?.detail : startOf(events)
 	return plan?.path === 'consumer'
@@ -97,8 +98,10 @@ export function exploreCheck(store: Store, work: WorkBody, reply: unknown) {
 	const { explorationId } = work.input as WorkQaExplore
 	const planId = explorationRow(store, explorationId).plan_id
 	return [
-		...(rulesNeeded(store, planId)
-			? [`Plan ${planId} has no rules. Derive the rules from its sources, then finish again.`]
+		...(rulesNeeded(store, planId) && !text(reply, 'rulesReason')
+			? [
+					`Plan ${planId} has no rules. Derive the rules from its sources, then finish again. A consumer that cannot save rules gives the reason in the reply as rulesReason.`,
+				]
 			: []),
 		...(!journalEntryCount(store, explorationId) && !text(reply, 'reason')
 			? [`Exploration ${explorationId} has no journal entry. Record an entry, or give the reason in the reply.`]
@@ -122,7 +125,7 @@ export function exploreComplete(store: Store, work: WorkBody, reply: unknown, op
 				detail: {
 					recorded: recordedCount(events),
 					...(findingsRun ? { findingsRun } : {}),
-					...texts(reply, ['findingsReason', 'revisionReason', 'reason']),
+					...texts(reply, ['findingsReason', 'revisionReason', 'reason', 'rulesReason']),
 				},
 			},
 			operationId,

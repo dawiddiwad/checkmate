@@ -1,10 +1,12 @@
 import type { Profile } from './types.ts'
 import type { Store } from './store.ts'
 import { spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { requireCondition } from './contracts.ts'
 import { execute, one } from './store.ts'
+import { bornOf, markedProcesses } from './processes.ts'
 
 export type Reset = NonNullable<Profile['reset']>
 
@@ -128,8 +130,8 @@ export type OwedCleanup = {
 	command: string[]
 	workspace: string
 	timeoutSeconds: number
-	// The time until which one process runs the cleanup command of this debt. No other process runs it then.
-	settlingUntil?: number
+	// The process that runs the cleanup command of this debt now. No other process runs it then.
+	settling?: { token: string; pid: number; born: number | null }
 }
 
 export function owedCleanups(store: Store): OwedCleanup[] {
@@ -168,45 +170,64 @@ export function owe(store: Store, id: string, reset: Reset | null | undefined) {
 	changeOwed(store, (items) => [...items.filter((item) => item.id !== id), debt])
 }
 
-// Takes the right to run the cleanup command of one debt. Only one process gets it: the others see
-// settlingUntil. The right ends with the timeout of the command, so a settler that stopped does not hold
-// the debt for ever.
+const cleanupName = 'CHECKMATE_CLEANUP'
+
+// Why the cleanup command of a debt can still run: its settler lives, or a process has its mark, or the
+// processes cannot be listed. Undefined when it cannot run any more.
+function stillRuns(settling: NonNullable<OwedCleanup['settling']>) {
+	if (settling.born !== null && bornOf(settling.pid) === settling.born) return `process ${settling.pid} runs it`
+	try {
+		const left = markedProcesses(cleanupName, settling.token)
+		return left.length ? `process ${left.join(', ')} of it is still alive` : undefined
+	} catch (error) {
+		return `the processes are not known: ${(error as Error).message}`
+	}
+}
+
+// Takes the right to run the cleanup command of one debt. Only one process has it while the command can
+// still run. Returns the token of the right, or the reason why another process has it.
 function takeDebt(store: Store, debt: OwedCleanup) {
-	let taken = false
+	const mine = { token: randomBytes(16).toString('hex'), pid: process.pid, born: bornOf(process.pid) ?? null }
+	let held: string | undefined
 	changeOwed(store, (items) =>
 		items.map((item) => {
-			if (item.id !== debt.id || item.marker !== debt.marker || (item.settlingUntil ?? 0) > Date.now())
-				return item
-			taken = true
-			return { ...item, settlingUntil: Date.now() + (item.timeoutSeconds + 5) * 1000 }
+			if (item.id !== debt.id || item.marker !== debt.marker) return item
+			held = item.settling && stillRuns(item.settling)
+			return held ? item : { ...item, settling: mine }
 		})
 	)
-	return taken
+	return held === undefined ? { token: mine.token } : { held }
 }
 
 // Runs the owed cleanups of the given runs or explorations. A failed cleanup stays owed and is reported.
 // It never changes a test verdict. Each debt belongs to one run or exploration, and only that debt is
 // changed: this is bookkeeping of the store, not a write of a work, so it needs no claim.
-// One process runs the command of a debt at a time. A process that stops after the command and before it
-// removes the debt leaves the debt, so the command runs again later: a cleanup command must be safe to
-// run two times.
+//
+// One process owns the cleanup command of a debt while the command can still run. A command that does
+// not stop at its time limit keeps its owner, and no second command starts: the debt is reported. Only
+// the owner changes the debt. A process that stops after the command and before it removes the debt
+// leaves the debt, so the command runs again later: a cleanup command must be safe to run two times.
 export function settleCleanups(store: Store, ids: string[]) {
 	const failures: string[] = []
 	for (const item of owedCleanups(store).filter((entry) => ids.includes(entry.id))) {
-		if (!takeDebt(store, item)) continue
+		const taken = takeDebt(store, item)
+		if (taken.held !== undefined) {
+			failures.push(`${item.id}: cleanup ${item.command.join(' ')} still runs: ${taken.held}`)
+			continue
+		}
 		const result = spawnSync(item.command[0], item.command.slice(1), {
 			cwd: item.workspace,
 			encoding: 'utf8',
 			timeout: item.timeoutSeconds * 1000,
-			env: { ...process.env, CHECKMATE_MARKER: item.marker },
+			env: { ...process.env, CHECKMATE_MARKER: item.marker, [cleanupName]: taken.token },
 		})
-		const mine = (entry: OwedCleanup) => entry.id === item.id && entry.marker === item.marker
+		const mine = (entry: OwedCleanup) => entry.id === item.id && entry.settling?.token === taken.token
 		if (result.status !== 0) {
 			failures.push(`${item.id}: cleanup ${item.command.join(' ')} exited ${result.status}`)
 			changeOwed(store, (items) =>
 				items.map((entry) => {
 					if (!mine(entry)) return entry
-					const { settlingUntil: _released, ...debt } = entry
+					const { settling: _released, ...debt } = entry
 					return debt
 				})
 			)

@@ -41,8 +41,8 @@ import {
 	oraclePermitInput,
 	oracleTriageInput,
 } from './oracle.ts'
+import { endHeld, endOwned, ownerName, refreshOwned, startOwning, stopOwning } from './processes.ts'
 import type { Ended } from './processes.ts'
-import { endOwned, ownerName, refreshOwned, startOwning, stopOwning } from './processes.ts'
 import {
 	endFailed,
 	exploreCheck,
@@ -1264,7 +1264,6 @@ export function nextWork(store: Store, filter: NonNullable<Actions['next_work']>
 const strandedSeconds = 30
 const ownedRefreshTicks = 2
 const ownerOfName = 'CHECKMATE_OWNER_OF'
-const stopMilliseconds = 1500
 
 function runnersFolder(workspace: string) {
 	return join(workspace, '.checkmate', 'tmp', 'runners')
@@ -1410,7 +1409,11 @@ export function startRunnerOf(store: Store, workId: string, env: Env, reserved =
 	try {
 		return startWorkRunner(store.workspace, workId, state.attempt, env, reserved) ? 'started' : 'running'
 	} catch (error) {
-		return `not started: ${(error as Error).message}. The next work command or the review UI starts it.`
+		// A reserved runner keeps its reservation, so no other process starts it. A person starts it.
+		const next = reserved
+			? `Run checkmate work run ${workId}.`
+			: 'The next work command or the review UI starts it.'
+		return `not started: ${(error as Error).message}. ${next}`
 	}
 }
 
@@ -1439,60 +1442,98 @@ function ownedFolder(workspace: string) {
 	return join(workspace, '.checkmate', 'tmp', 'owned')
 }
 
-// True when the claim has ended for good: the work has a stored end, or another claim. An expiry that
-// only the clock shows is not enough: a report that holds the write lock can still renew the claim.
-// settleWork stores the expiry under the write lock.
-function claimOver(store: Store, workId: string, claim: number) {
-	const { state } = loadWork(store, workId, new Date())
-	return state.pending === undefined && !(state.state === 'claimed' && state.claim!.attempt === claim)
+// Whether a claim has ended for good: the work has a stored end, a stored requeue, or a later claim.
+// An expiry that only the clock shows is no end: a report that holds the write lock can still renew the
+// claim. settleWork stores the expiry under the write lock. Undefined when the work never had the claim.
+function claimEnded(store: Store, workId: string, claim: number) {
+	if (!one(store, 'SELECT 1 FROM work WHERE work_id = ?', workId)) return undefined
+	const { state, events } = loadWork(store, workId, new Date())
+	const claims = events.filter((event) => event.step === 'claimed').map((event) => event.detail.claim as number)
+	if (!claims.includes(claim)) return undefined
+	if (claim !== claims.at(-1)) return true
+	return state.pending === undefined && state.state !== 'claimed'
 }
 
-export type LostProcesses = Ended & { workId: string }
+export type ClaimProcesses = Ended & {
+	workId: string
+	claim: number
+	// Set when the record names a claim that never existed. Checkmate leaves such a record.
+	stray?: string
+}
 
-// Ends the processes of each claim that has ended for good. A live claim is never touched. Give a work
-// to end only the processes of its claims. Returns each claim that still has a process, or whose
-// processes are not known. An expiry that is not stored yet is no end: call settleWork first.
-export function endLostProcesses(store: Store, only?: string): LostProcesses[] {
+// The one function that ends the processes of a claim. It ends nothing until the exact claim has a
+// stored end. Each caller goes through it: the runner of the claim, a stop, a start, the review UI, and
+// checkmate work recover.
+export function endClaimProcesses(store: Store, workId: string, claim: number): ClaimProcesses {
+	const none = { workId, claim, left: [], unproven: [] }
+	const ended = claimEnded(store, workId, claim)
+	if (ended === undefined)
+		return { ...none, stray: `The record names claim ${claim} of work ${workId}, which does not exist.` }
+	if (!ended) return none
+	return { ...none, ...endOwned(join(ownedFolder(store.workspace), `${workId}.${claim}`)) }
+}
+
+function ownedRecords(store: Store) {
 	const folder = ownedFolder(store.workspace)
 	if (!existsSync(folder)) return []
 	return readdirSync(folder).flatMap((name) => {
 		const [, workId, claim] = /^([^.]+)\.(\d+)$/.exec(name) ?? []
-		if (!workId || (only !== undefined && workId !== only)) return []
-		if (!one(store, 'SELECT 1 FROM work WHERE work_id = ?', workId)) return []
-		if (!claimOver(store, workId, Number(claim))) return []
-		const ended = endOwned(join(folder, name))
-		return ended.left.length || ended.unproven.length || ended.unknown ? [{ workId, ...ended }] : []
+		return workId ? [{ workId, claim: Number(claim) }] : []
 	})
 }
 
-// Ends one process of the live claim of a work, with the processes under it. This is for the stop of one
-// tester: the claim stays live.
-export function endClaimProcess(store: Store, workId: string, pid: number): Ended {
-	const { state } = loadWork(store, workId, new Date())
-	if (state.state !== 'claimed') return { left: [], unproven: [] }
-	return endOwned(join(ownedFolder(store.workspace), `${workId}.${state.claim!.attempt}`), 5000, pid)
+function isLost(item: ClaimProcesses) {
+	return Boolean(item.left.length || item.unproven.length || item.unknown)
+}
+
+// Ends the processes of each claim that has ended for good. A live claim is never touched. Give a work
+// to end only the processes of its claims. Returns each claim that still has a process, whose processes
+// are not known, or whose record is stray. An expiry that is not stored yet is no end: call settleWork
+// first.
+export function endLostProcesses(store: Store, only?: string): ClaimProcesses[] {
+	return ownedRecords(store)
+		.filter((record) => only === undefined || record.workId === only)
+		.map((record) => endClaimProcesses(store, record.workId, record.claim))
+		.filter((item) => isLost(item) || item.stray)
+}
+
+// The claims that hold a new test: a claim that is not live and still has its record of processes. The
+// processes of such a claim are not known to be gone. This reads only, so a write can call it.
+export function heldByProcesses(store: Store) {
+	return ownedRecords(store).filter((record) => {
+		const ended = claimEnded(store, record.workId, record.claim)
+		if (ended === undefined) return false
+		if (ended) return true
+		// A claim that the clock has expired holds the test until its expiry is stored.
+		return loadWork(store, record.workId, new Date()).state.pending !== undefined
+	})
 }
 
 // True when a claim of the work still has a record of processes: they are not proven to have ended.
 export function hasOwnedProcesses(store: Store, workId: string) {
-	const folder = ownedFolder(store.workspace)
-	return existsSync(folder) && readdirSync(folder).some((name) => name.startsWith(`${workId}.`))
+	return ownedRecords(store).some((record) => record.workId === workId)
 }
 
-export function lostText(lost: LostProcesses[]) {
+export function lostText(lost: ClaimProcesses[]) {
 	return lost
 		.map((item) =>
 			[
 				item.left.length ? `processes ${item.left.join(', ')} of ${item.workId} are still alive` : '',
-				item.unproven.length
-					? `processes ${item.unproven.join(', ')} are in the record of ${item.workId}, but Checkmate cannot prove that the test started them, so it sent no signal`
-					: '',
+				...item.unproven.map(
+					({ pid, command }) =>
+						`process ${pid} (${command}) was a process of ${item.workId}, but Checkmate cannot prove it now, so it sent no signal. End it by hand`
+				),
 				item.unknown ? `the processes of ${item.workId} are not known: ${item.unknown}` : '',
+				item.stray ? `${item.stray} Checkmate left the record` : '',
 			]
 				.filter(Boolean)
 				.join('; ')
 		)
 		.join('. ')
+}
+
+export function isHeld(lost: ClaimProcesses[]) {
+	return lost.some(isLost)
 }
 
 function withStore<T>(workspace: string, use: (store: Store) => T) {
@@ -1554,30 +1595,49 @@ export async function runWork(
 		attempt !== undefined && env[ownerOfName] === `${workId}.${attempt}` && env[ownerName]
 			? env[ownerName]
 			: randomBytes(16).toString('hex')
-	const record = join(ownedFolder(workspace), `${workId}.${claim}`)
 	// The record exists before the first child starts, and each child gets the owner mark.
-	startOwning(record, owner)
+	startOwning(join(ownedFolder(workspace), `${workId}.${claim}`), owner)
 	const over = () => {
 		try {
 			return withStore(workspace, (store) => {
 				settleWork(store)
-				return claimOver(store, workId, claim)
+				return claimEnded(store, workId, claim) === true
 			})
 		} catch (error) {
 			if (!isBusy(error)) console.error(`Could not read the claim of ${workId}: ${(error as Error).message}`)
 			return false
 		}
 	}
+	// The run stops only after the end of the claim is stored. Then this process ends the children that
+	// it holds.
+	const controller = new AbortController()
+	controller.signal.addEventListener('abort', () => endHeld())
+	const fail = (reason: string) => {
+		try {
+			failBuiltin(workspace, consumer, token, reason)
+		} catch (error) {
+			console.error(`Could not fail ${workId}: ${(error as Error).message}`)
+		}
+	}
+	// A stop signal to the runner: it stores the end of its claim first, and the run then stops as after
+	// any other end. If the end cannot be stored, the runner ends only the children that it holds.
+	const onSignal = (signal: NodeJS.Signals) => {
+		fail(`The runner got ${signal}.`)
+		if (over()) return controller.abort()
+		console.error(`The claim of ${workId} has no stored end. The runner ends only the children that it holds.`)
+		endHeld()
+		setTimeout(() => process.exit(143), 7000)
+	}
+	process.on('SIGTERM', onSignal)
+	process.on('SIGINT', onSignal)
 	const run = Object.hasOwn(types, body.type) ? types[body.type].run : undefined
-	if (!run)
-		failBuiltin(workspace, consumer, token, `Work type ${body.type} has no built-in consumer in this version.`)
+	if (!run) fail(`Work type ${body.type} has no built-in consumer in this version.`)
 	else {
-		const controller = new AbortController()
 		let ticks = 0
 		const watch = setInterval(() => {
 			try {
 				if (ticks++ % ownedRefreshTicks === 0) refreshOwned()
-				// The run stops only when the claim has ended for good. An error of the read ends nothing.
+				// An error of the read ends nothing.
 				if (!claimLive(workspace, token) && over()) controller.abort()
 			} catch (error) {
 				if (!isBusy(error)) console.error(`Could not watch ${workId}: ${(error as Error).message}`)
@@ -1599,19 +1659,23 @@ export async function runWork(
 				stopped,
 			])
 		} catch (error) {
-			failBuiltin(workspace, consumer, token, error instanceof Error ? error.message : String(error))
+			fail(error instanceof Error ? error.message : String(error))
 		} finally {
 			clearInterval(watch)
 		}
 		// A run that returns with a live claim wrote no end. The runner fails the work, so the claim ends
 		// before any of its processes is ended.
-		if (!over()) failBuiltin(workspace, consumer, token, 'The built-in consumer ended without a result.')
-		controller.abort()
+		if (!over()) fail('The built-in consumer ended without a result.')
 	}
+	process.off('SIGTERM', onSignal)
+	process.off('SIGINT', onSignal)
 	// The processes of a claim are ended only after the claim has ended for good. If that is not known,
 	// they stay, and the record stays for the next work command or start.
-	if (over()) endOwned(record, stopMilliseconds)
-	else console.error(`The claim of ${workId} has no stored end. Its processes were not ended.`)
+	if (over()) {
+		controller.abort()
+		const ended = withStore(workspace, (store) => endClaimProcesses(store, workId, claim))
+		if (isLost(ended)) console.error(lostText([ended]))
+	} else console.error(`The claim of ${workId} has no stored end. Its processes were not ended.`)
 	stopOwning()
 	return withStore(workspace, (store) => showWork(store, workId))
 }

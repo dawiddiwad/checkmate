@@ -12833,37 +12833,23 @@ function defaultActor(workspace2, env) {
 import { spawnSync } from "node:child_process";
 import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync, renameSync, rmSync as rmSync2, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-function startOfGroup(pid) {
-  if (!Number.isInteger(pid) || pid <= 1) return void 0;
-  const result = spawnSync("ps", ["-p", String(pid), "-o", "pgid=", "-o", "lstart="], {
-    encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C" }
-  });
-  const [group, ...started] = (result.stdout ?? "").trim().split(/\s+/);
-  if (Number(group) !== pid) return void 0;
-  const born = Date.parse(started.join(" "));
-  return Number.isFinite(born) ? born : void 0;
+var held = /* @__PURE__ */ new Set();
+function hold(child) {
+  held.add(child);
+  child.once("close", () => held.delete(child));
+  child.once("error", () => held.delete(child));
 }
-function isRecordedGroup(pid, born) {
-  return born !== void 0 && startOfGroup(pid) === born;
+function signalHeld(child, signal) {
+  if (child.pid === void 0 || child.exitCode !== null || child.signalCode !== null) return;
+  child.kill(signal);
 }
-function signalRecordedGroup(pid, born, signal) {
-  if (!isRecordedGroup(pid, born)) {
-    process.stderr.write(`checkmate: not sending ${signal} to process group ${pid}: its start cannot be verified
-`);
-    return false;
-  }
-  const members = groupMembers(pid);
-  try {
-    process.kill(-pid, signal);
-    process.stderr.write(
-      `checkmate: sent ${signal} to process group ${pid} (leader started ${new Date(born).toISOString()}); members: ${members.join(" | ") || "none"}
-`
-    );
-    return true;
-  } catch {
-    return false;
-  }
+function endHeld(pid, graceMilliseconds = 5e3) {
+  const children = [...held].filter((child) => pid === void 0 || child.pid === pid);
+  for (const child of children) signalHeld(child, "SIGTERM");
+  if (children.length)
+    setTimeout(() => {
+      for (const child of children) signalHeld(child, "SIGKILL");
+    }, graceMilliseconds).unref();
 }
 var ownerName = "CHECKMATE_OWNER";
 var ProcessesUnknown = class extends Error {
@@ -12874,14 +12860,15 @@ function ps2(args) {
     env: { ...process.env, LC_ALL: "C" },
     maxBuffer: 256 * 1024 * 1024
   });
-  if (result.error || result.status !== 0 || !result.stdout)
+  const none4 = args.includes("-p") && result.status === 1 && !result.error;
+  if (!none4 && (result.error || result.status !== 0 || !result.stdout))
     throw new ProcessesUnknown(`ps ${args[0]} failed: ${result.error?.message ?? `status ${result.status}`}`);
-  return { lines: result.stdout.split("\n"), pid: result.pid };
+  return { lines: (result.stdout ?? "").split("\n"), pid: result.pid };
 }
-function environments(pids, commands2) {
+function environments(rows3, which) {
   const found = /* @__PURE__ */ new Map();
   if (existsSync2("/proc/self/environ")) {
-    for (const pid of pids) {
+    for (const { pid } of rows3) {
       try {
         found.set(pid, `\0${readFileSync(`/proc/${pid}/environ`, "utf8")}`);
       } catch {
@@ -12889,7 +12876,8 @@ function environments(pids, commands2) {
     }
     return found;
   }
-  for (const line of ps2(["-axEww", "-o", "pid=,command="]).lines) {
+  const commands2 = new Map(rows3.map((row2) => [row2.pid, row2.command]));
+  for (const line of ps2([...which, "-Eww", "-o", "pid=,command="]).lines) {
     const match = /^\s*(\d+)\s(.*)$/.exec(line);
     const command = match ? commands2.get(Number(match[1])) : void 0;
     if (match && command !== void 0 && match[2].startsWith(command))
@@ -12897,54 +12885,70 @@ function environments(pids, commands2) {
   }
   return found;
 }
-function table(owner) {
-  const listed2 = ps2(["-axww", "-o", "pid=,ppid=,stat=,lstart=,command="]);
+function table(name2, value2, pid) {
+  const which = pid === void 0 ? ["-ax"] : ["-p", String(pid)];
+  const listed2 = ps2([...which, "-ww", "-o", "pid=,ppid=,stat=,lstart=,command="]);
   const rows3 = [];
   for (const line of listed2.lines) {
     const found = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d+)\s+(.*)$/.exec(line);
-    if (!found || found[3].startsWith("Z") || Number(found[1]) === listed2.pid) continue;
+    if (!found || Number(found[1]) === listed2.pid) continue;
     const born = Date.parse(found[4]);
     if (!Number.isFinite(born)) throw new ProcessesUnknown(`ps gave no start time for process ${found[1]}`);
-    rows3.push({ pid: Number(found[1]), ppid: Number(found[2]), born, marked: false, command: found[5] });
+    rows3.push({
+      pid: Number(found[1]),
+      ppid: Number(found[2]),
+      born,
+      ended: found[3].startsWith("Z"),
+      command: found[5],
+      marked: false
+    });
   }
-  if (!rows3.some((row2) => row2.pid === process.pid)) throw new ProcessesUnknown("ps did not list this process");
+  if (pid === void 0 && !rows3.some((row2) => row2.pid === process.pid))
+    throw new ProcessesUnknown("ps did not list this process");
   const environment = environments(
-    rows3.map((row2) => row2.pid),
-    new Map(rows3.map((row2) => [row2.pid, row2.command]))
+    rows3.filter((row2) => !row2.ended),
+    which
   );
-  const mark2 = `\0${ownerName}=${owner}\0`;
-  return rows3.map(({ pid, ppid, born }) => ({
-    pid,
-    ppid,
-    born,
-    marked: `${environment.get(pid) ?? ""}\0`.includes(mark2)
-  }));
+  const mark2 = `\0${name2}=${value2}\0`;
+  for (const row2 of rows3) row2.marked = !row2.ended && `${environment.get(row2.pid) ?? ""}\0`.includes(mark2);
+  return rows3;
 }
-function membersOf(owned, rows3) {
-  const live = new Map(rows3.map((row2) => [row2.pid, row2]));
-  const same2 = (member) => live.get(member.pid)?.born === member.born;
-  const sure = (member) => Math.floor(member.seen / 1e3) * 1e3 > member.born;
-  const proven = /* @__PURE__ */ new Set();
-  for (const row2 of rows3) if (row2.marked) proven.add(row2.pid);
-  for (const member of owned.members) if (same2(member) && sure(member)) proven.add(member.pid);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const row2 of rows3) {
-      if (proven.has(row2.pid) || !proven.has(row2.ppid)) continue;
-      proven.add(row2.pid);
-      grew = true;
+function markedProcesses(name2, value2) {
+  return table(name2, value2).filter((row2) => row2.marked && row2.pid !== process.pid).map((row2) => row2.pid);
+}
+function bornOf(pid) {
+  try {
+    return table(ownerName, "", pid).find((row2) => row2.pid === pid)?.born;
+  } catch {
+    return void 0;
+  }
+}
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+function signalMarked(name2, value2, signal) {
+  const sent = [];
+  for (const pid of markedProcesses(name2, value2)) {
+    if (!table(name2, value2, pid).some((row2) => row2.marked)) continue;
+    try {
+      process.kill(pid, signal);
+      sent.push(pid);
+    } catch {
     }
   }
-  proven.delete(process.pid);
-  return {
-    proven: rows3.filter((row2) => proven.has(row2.pid)),
-    unproven: owned.members.filter((member) => same2(member) && !proven.has(member.pid))
-  };
+  if (sent.length) process.stderr.write(`checkmate: sent ${signal} to ${sent.join(" ")}
+`);
+  return sent;
 }
 function readOwned(file) {
   try {
     const owned = JSON.parse(readFileSync(file, "utf8"));
-    return typeof owned.owner === "string" && Array.isArray(owned.members) ? owned : void 0;
+    return typeof owned.owner === "string" && Array.isArray(owned.seen) ? owned : void 0;
   } catch {
     return void 0;
   }
@@ -12958,43 +12962,43 @@ var owning;
 function ownerEnv() {
   return owning ? { [ownerName]: owning.owner } : {};
 }
-var markBefore;
 function startOwning(file, owner) {
   mkdirSync2(dirname(file), { recursive: true });
-  writeOwned(file, { owner, members: [] });
-  if (!owning) markBefore = process.env[ownerName];
+  writeOwned(file, { owner, seen: [] });
   owning = { file, owner };
-  process.env[ownerName] = owner;
 }
 function stopOwning() {
-  if (!owning) return;
   owning = void 0;
-  if (markBefore === void 0) delete process.env[ownerName];
-  else process.env[ownerName] = markBefore;
+}
+function gone(seen, rows3) {
+  if (!alive(seen.pid)) return true;
+  const row2 = rows3.get(seen.pid);
+  return row2 ? row2.ended || row2.born !== seen.born : void 0;
 }
 function refreshOwned() {
   if (!owning) return;
   const owned = readOwned(owning.file);
   if (!owned || owned.owner !== owning.owner) return;
-  const seen = Date.now();
-  const { proven, unproven } = membersOf(owned, table(owned.owner));
-  writeOwned(owning.file, {
-    owner: owned.owner,
-    members: [...proven.map(({ pid, born }) => ({ pid, born, seen })), ...unproven]
-  });
+  const rows3 = table(ownerName, owned.owner).filter((row2) => !row2.ended);
+  const byPid = new Map(rows3.map((row2) => [row2.pid, row2]));
+  const ours = new Set(rows3.filter((row2) => row2.marked).map((row2) => row2.pid));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const row2 of rows3) {
+      if (ours.has(row2.pid) || !ours.has(row2.ppid)) continue;
+      ours.add(row2.pid);
+      grew = true;
+    }
+  }
+  ours.delete(process.pid);
+  const kept = owned.seen.filter((seen) => !ours.has(seen.pid) && gone(seen, byPid) !== true);
+  const now = rows3.filter((row2) => ours.has(row2.pid)).map(({ pid, born, command }) => ({ pid, born, command }));
+  writeOwned(owning.file, { owner: owned.owner, seen: [...kept, ...now] });
 }
 function waitUntil(done, milliseconds) {
   const until = Date.now() + milliseconds;
   while (!done() && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   return done();
-}
-function alive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === "EPERM";
-  }
 }
 function lockEnding(file) {
   const lock = `${file}.ending`;
@@ -13017,80 +13021,37 @@ function lockEnding(file) {
   }
   return void 0;
 }
-function endOwned(file, graceMilliseconds = 5e3, only, killMilliseconds = 2e3) {
+function endOwned(file, graceMilliseconds = 5e3, killMilliseconds = 2e3) {
   const owned = readOwned(file);
   if (!owned)
     return { left: [], unproven: [], unknown: existsSync2(file) ? `The record ${file} cannot be read.` : void 0 };
   const unlock = lockEnding(file);
   if (!unlock) return { left: [], unproven: [], unknown: "Another process ends these processes now." };
   try {
-    const members = () => {
-      const rows3 = table(owned.owner);
-      const found = membersOf(owned, rows3);
-      if (only === void 0) return found;
-      const under = /* @__PURE__ */ new Set([only]);
-      for (let grew = true; grew; ) {
-        grew = false;
-        for (const row2 of rows3) {
-          if (under.has(row2.pid) || !under.has(row2.ppid)) continue;
-          under.add(row2.pid);
-          grew = true;
-        }
-      }
-      return { proven: found.proven.filter((row2) => under.has(row2.pid)), unproven: [] };
-    };
-    const signal = (name2) => {
-      const { proven: proven2 } = members();
-      for (const row2 of proven2) {
-        try {
-          process.kill(row2.pid, name2);
-        } catch {
-        }
-      }
-      if (proven2.length)
-        process.stderr.write(`checkmate: sent ${name2} to ${proven2.map((row2) => row2.pid).join(" ")}
-`);
-      return proven2.length;
-    };
-    if (signal("SIGTERM") && !waitUntil(() => !members().proven.length, graceMilliseconds)) {
+    const marked = () => markedProcesses(ownerName, owned.owner);
+    const signal = (name2) => signalMarked(ownerName, owned.owner, name2).length;
+    if (signal("SIGTERM") && !waitUntil(() => !marked().length, graceMilliseconds)) {
       signal("SIGKILL");
-      waitUntil(() => !members().proven.length, killMilliseconds);
+      waitUntil(() => !marked().length, killMilliseconds);
     }
-    const { proven, unproven } = members();
-    for (const member of unproven)
-      process.stderr.write(
-        `checkmate: process ${member.pid} is in the record ${file}, but Checkmate cannot prove that the test started it. It got no signal. Examine it and end it by hand.
-`
-      );
-    if (only === void 0) {
-      if (proven.length) writeOwned(file, { owner: owned.owner, members: owned.members });
-      else rmSync2(file, { force: true });
-    }
-    return { left: proven.map((row2) => row2.pid), unproven: unproven.map((member) => member.pid) };
+    const rows3 = table(ownerName, owned.owner);
+    const byPid = new Map(rows3.map((row2) => [row2.pid, row2]));
+    const left = rows3.filter((row2) => row2.marked && row2.pid !== process.pid).map((row2) => row2.pid);
+    const stays = owned.seen.filter((seen) => seen.pid !== process.pid && !left.includes(seen.pid));
+    const unproven = stays.filter((seen) => gone(seen, byPid) === false);
+    const unlisted = stays.filter((seen) => gone(seen, byPid) === void 0).map((seen) => seen.pid);
+    if (!left.length && !unproven.length && !unlisted.length) rmSync2(file, { force: true });
+    return {
+      left,
+      unproven: unproven.map(({ pid, command }) => ({ pid, command })),
+      ...unlisted.length ? { unknown: `The list of processes does not show ${unlisted.join(", ")}, which the system still has.` } : {}
+    };
   } catch (error) {
     if (!(error instanceof ProcessesUnknown)) throw error;
     return { left: [], unproven: [], unknown: error.message };
   } finally {
     unlock();
   }
-}
-function endOwn(graceMilliseconds) {
-  return owning ? endOwned(owning.file, graceMilliseconds) : { left: [], unproven: [] };
-}
-var startedGroups = /* @__PURE__ */ new WeakMap();
-function trackGroup(child) {
-  if (child.pid !== void 0) startedGroups.set(child, startOfGroup(child.pid));
-}
-function signalChild(child, signal) {
-  if (child.pid === void 0 || child.exitCode !== null || child.signalCode !== null) return;
-  signalRecordedGroup(child.pid, startedGroups.get(child), signal);
-}
-function groupMembers(pgid) {
-  const result = spawnSync("ps", ["-g", String(pgid), "-o", "pid=,sess=,comm="], {
-    encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C" }
-  });
-  return (result.stdout ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
 // plugin/src/pi.ts
@@ -13393,6 +13354,7 @@ function piResult(output, error, status, signal) {
 
 // plugin/src/tool-servers.ts
 import { spawn } from "node:child_process";
+import { randomBytes as randomBytes2 } from "node:crypto";
 import { mkdirSync as mkdirSync3 } from "node:fs";
 import { join as join3 } from "node:path";
 import { createInterface } from "node:readline";
@@ -13762,6 +13724,7 @@ function evidenceKindOfFile(workspace2, toolNames2, extension) {
 
 // plugin/src/tool-servers.ts
 var stopGraceMilliseconds = 3e3;
+var serverMark = "CHECKMATE_TOOL_SERVER";
 var maestroTargetTools = ["inspect_screen", "run", "take_screenshot"];
 function mcpTargetTools(name2) {
   return name2 === "maestro-mcp" ? maestroTargetTools : [];
@@ -13845,17 +13808,25 @@ function serveToolServer(recipeName, workFolder2, session, workspace2, pinned2) 
   const cwd = filled(recipe.server.cwd, values);
   mkdirSync3(cwd, { recursive: true });
   const environment = Object.entries(recipe.environment).map(([name2, value2]) => [name2, filled(value2, values)]);
+  const mark2 = randomBytes2(16).toString("hex");
   const server = spawn(
     recipe.server.command,
     recipe.server.args.map((arg) => filled(arg, values)),
     {
       cwd,
-      env: { ...process.env, ...Object.fromEntries(environment) },
+      env: { ...process.env, ...Object.fromEntries(environment), [serverMark]: mark2 },
       detached: true,
       stdio: ["pipe", "pipe", "inherit"]
     }
   );
-  trackGroup(server);
+  const endLeft = (signal) => {
+    try {
+      signalMarked(serverMark, mark2, signal);
+    } catch (error) {
+      process.stderr.write(`checkmate tool-server: ${error.message}
+`);
+    }
+  };
   const maestro = recipe.name === "maestro-mcp";
   const lists = /* @__PURE__ */ new Set();
   const send2 = (line) => process.stdout.write(`${line}
@@ -13893,10 +13864,7 @@ function serveToolServer(recipeName, workFolder2, session, workspace2, pinned2) 
     process.exit(1);
   });
   server.on("exit", (code2) => {
-    try {
-      if (server.pid) process.kill(-server.pid, "SIGTERM");
-    } catch {
-    }
+    endLeft("SIGTERM");
     process.exit(code2 ?? 0);
   });
   let stopping = false;
@@ -13904,9 +13872,10 @@ function serveToolServer(recipeName, workFolder2, session, workspace2, pinned2) 
     if (stopping) return;
     stopping = true;
     server.stdin.end();
-    signalChild(server, "SIGTERM");
+    signalHeld(server, "SIGTERM");
     setTimeout(() => {
-      signalChild(server, "SIGKILL");
+      signalHeld(server, "SIGKILL");
+      endLeft("SIGKILL");
       process.exit(0);
     }, stopGraceMilliseconds);
   }
@@ -13930,7 +13899,7 @@ function actionOfTool(tool) {
 }
 
 // plugin/src/sessions.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
+import { randomBytes as randomBytes3 } from "node:crypto";
 import { spawn as spawn2, spawnSync as spawnSync3 } from "node:child_process";
 import {
   accessSync,
@@ -14109,7 +14078,7 @@ function tokenFile(path, renew) {
     const stored = readPrivateFile(path);
     if (stored !== void 0 && /^[0-9a-f]{64}$/.test(stored)) return stored;
   }
-  const made = randomBytes2(32).toString("hex");
+  const made = randomBytes3(32).toString("hex");
   writePrivateFile(path, made);
   return made;
 }
@@ -14127,7 +14096,7 @@ function readPrivateFile(path) {
 }
 function writePrivateFile(path, text3) {
   mkdirSync4(dirname2(path), { recursive: true });
-  const fresh = `${path}.${randomBytes2(6).toString("hex")}`;
+  const fresh = `${path}.${randomBytes3(6).toString("hex")}`;
   writeFileSync2(fresh, text3, { mode: 384, flag: "wx" });
   renameSync2(fresh, path);
 }
@@ -14397,28 +14366,7 @@ function replyArray(text3) {
   }
   return void 0;
 }
-var liveChildren = /* @__PURE__ */ new Set();
 var endGraceMilliseconds = 1500;
-function killGroup(child, signal) {
-  signalChild(child, signal);
-}
-function trackLaunched(child) {
-  trackGroup(child);
-  liveChildren.add(child);
-  child.once("close", () => liveChildren.delete(child));
-}
-function endLaunchedChildren() {
-  for (const child of liveChildren) killGroup(child, "SIGTERM");
-  return endOwn(endGraceMilliseconds);
-}
-function exitOnSignal() {
-  const end = () => {
-    endLaunchedChildren();
-    process.exit(143);
-  };
-  process.once("SIGTERM", end);
-  process.once("SIGINT", end);
-}
 function launchChild(executable, args, prompt2, cwd, env, seconds2, onStart, harness = "claude") {
   const commandArgs = harness === "pi" ? piLaunchArgs(executable, args, cwd, env) : args;
   if (!Array.isArray(commandArgs)) return Promise.resolve(commandArgs);
@@ -14426,7 +14374,7 @@ function launchChild(executable, args, prompt2, cwd, env, seconds2, onStart, har
   const limit = childOutputLimit(harness);
   return new Promise((resolvePromise) => {
     const child = spawn2(executable, commandArgs, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
-    trackLaunched(child);
+    hold(child);
     child.stdout.setEncoding("utf8");
     if (child.pid) onStart?.(child.pid);
     let output = "";
@@ -14439,8 +14387,8 @@ function launchChild(executable, args, prompt2, cwd, env, seconds2, onStart, har
     const stop = (reason) => {
       if (failure) return;
       failure = reason;
-      killGroup(child, "SIGTERM");
-      killTimer = setTimeout(() => killGroup(child, "SIGKILL"), endGraceMilliseconds);
+      signalHeld(child, "SIGTERM");
+      killTimer = setTimeout(() => signalHeld(child, "SIGKILL"), endGraceMilliseconds);
       killTimer.unref();
     };
     const timer = setTimeout(
@@ -14624,7 +14572,7 @@ Starting context: the person opened the chat from ${screen}. Use this when relev
 var defaultStopDelays = { terminate: 5e3, kill: endGraceMilliseconds };
 function streamClaude(claude, args, prompt2, cwd, env, onLine, delays = defaultStopDelays) {
   const child = spawn2(claude, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
-  trackLaunched(child);
+  hold(child);
   child.stdout.setEncoding("utf8");
   const timers = [];
   let errors = "";
@@ -14656,10 +14604,10 @@ function streamClaude(claude, args, prompt2, cwd, env, onLine, delays = defaultS
     finished: finished2,
     stop() {
       if (timers.length) return;
-      killGroup(child, "SIGINT");
+      signalHeld(child, "SIGINT");
       timers.push(
-        setTimeout(() => killGroup(child, "SIGTERM"), delays.terminate),
-        setTimeout(() => killGroup(child, "SIGKILL"), delays.terminate + delays.kill)
+        setTimeout(() => signalHeld(child, "SIGTERM"), delays.terminate),
+        setTimeout(() => signalHeld(child, "SIGKILL"), delays.terminate + delays.kill)
       );
     }
   };
@@ -14667,6 +14615,7 @@ function streamClaude(claude, args, prompt2, cwd, env, onLine, delays = defaultS
 
 // plugin/src/resets.ts
 import { spawnSync as spawnSync4 } from "node:child_process";
+import { randomBytes as randomBytes4 } from "node:crypto";
 import { existsSync as existsSync4, readFileSync as readFileSync4 } from "node:fs";
 import { isAbsolute, join as join5 } from "node:path";
 var readPrefixes = ["read_", "list_", "get_", "view_"];
@@ -14785,37 +14734,51 @@ function owe(store, id2, reset) {
   };
   changeOwed(store, (items2) => [...items2.filter((item) => item.id !== id2), debt]);
 }
+var cleanupName = "CHECKMATE_CLEANUP";
+function stillRuns(settling) {
+  if (settling.born !== null && bornOf(settling.pid) === settling.born) return `process ${settling.pid} runs it`;
+  try {
+    const left = markedProcesses(cleanupName, settling.token);
+    return left.length ? `process ${left.join(", ")} of it is still alive` : void 0;
+  } catch (error) {
+    return `the processes are not known: ${error.message}`;
+  }
+}
 function takeDebt(store, debt) {
-  let taken = false;
+  const mine = { token: randomBytes4(16).toString("hex"), pid: process.pid, born: bornOf(process.pid) ?? null };
+  let held2;
   changeOwed(
     store,
     (items2) => items2.map((item) => {
-      if (item.id !== debt.id || item.marker !== debt.marker || (item.settlingUntil ?? 0) > Date.now())
-        return item;
-      taken = true;
-      return { ...item, settlingUntil: Date.now() + (item.timeoutSeconds + 5) * 1e3 };
+      if (item.id !== debt.id || item.marker !== debt.marker) return item;
+      held2 = item.settling && stillRuns(item.settling);
+      return held2 ? item : { ...item, settling: mine };
     })
   );
-  return taken;
+  return held2 === void 0 ? { token: mine.token } : { held: held2 };
 }
 function settleCleanups(store, ids2) {
   const failures = [];
   for (const item of owedCleanups(store).filter((entry2) => ids2.includes(entry2.id))) {
-    if (!takeDebt(store, item)) continue;
+    const taken = takeDebt(store, item);
+    if (taken.held !== void 0) {
+      failures.push(`${item.id}: cleanup ${item.command.join(" ")} still runs: ${taken.held}`);
+      continue;
+    }
     const result = spawnSync4(item.command[0], item.command.slice(1), {
       cwd: item.workspace,
       encoding: "utf8",
       timeout: item.timeoutSeconds * 1e3,
-      env: { ...process.env, CHECKMATE_MARKER: item.marker }
+      env: { ...process.env, CHECKMATE_MARKER: item.marker, [cleanupName]: taken.token }
     });
-    const mine = (entry2) => entry2.id === item.id && entry2.marker === item.marker;
+    const mine = (entry2) => entry2.id === item.id && entry2.settling?.token === taken.token;
     if (result.status !== 0) {
       failures.push(`${item.id}: cleanup ${item.command.join(" ")} exited ${result.status}`);
       changeOwed(
         store,
         (items2) => items2.map((entry2) => {
           if (!mine(entry2)) return entry2;
-          const { settlingUntil: _released, ...debt } = entry2;
+          const { settling: _released, ...debt } = entry2;
           return debt;
         })
       );
@@ -16447,7 +16410,7 @@ import { basename as basename3, extname as extname2, join as join14 } from "node
 
 // plugin/src/work.ts
 import { spawn as spawn5 } from "node:child_process";
-import { randomBytes as randomBytes3 } from "node:crypto";
+import { randomBytes as randomBytes5 } from "node:crypto";
 import {
   closeSync as closeSync2,
   existsSync as existsSync9,
@@ -17609,19 +17572,19 @@ function storedRules(store, planId) {
 function plainRules(items2) {
   return items2.map(({ id: id2, text: text3, source, area }) => ({ id: id2, text: text3, source, ...area ? { area } : {} }));
 }
-function withHeldRules(derived, held) {
+function withHeldRules(derived, held2) {
   const known = new Set(derived.map((rule) => rule.id));
   return [
-    ...derived.map((rule) => held.find((item) => item.id === rule.id) ?? rule),
-    ...held.filter((rule) => !known.has(rule.id))
+    ...derived.map((rule) => held2.find((item) => item.id === rule.id) ?? rule),
+    ...held2.filter((rule) => !known.has(rule.id))
   ];
 }
 function planRules(store, planId) {
   const latest = one(store, "SELECT body FROM latest_plans WHERE plan_id = ?", planId);
   if (latest) {
-    const held = plainRules(JSON.parse(latest.body).requirements);
+    const held2 = plainRules(JSON.parse(latest.body).requirements);
     const stored = storedRules(store, planId);
-    return stored?.origin === "harvested" ? { rules: withHeldRules(stored.rules, held), origin: "harvested" } : { rules: held, origin: "revision" };
+    return stored?.origin === "harvested" ? { rules: withHeldRules(stored.rules, held2), origin: "harvested" } : { rules: held2, origin: "revision" };
   }
   const { request: request3 } = planRequest(store, planId);
   if (request3.requirements?.length) return { rules: plainRules(request3.requirements), origin: "request" };
@@ -17749,9 +17712,9 @@ function requireHeldRules(store, plan, patch) {
     );
 }
 function patchRules(store, operationId, planId, patch) {
-  const held = heldRules(store, planId);
+  const held2 = heldRules(store, planId);
   const stored = storedRules(store, planId);
-  requireWellFormed(!held || stored?.origin === "harvested", `Name the plan revision: ${planId}@<revision>`);
+  requireWellFormed(!held2 || stored?.origin === "harvested", `Name the plan revision: ${planId}@<revision>`);
   requireCondition(
     stored,
     `Plan ${planId} has no revision and no derived rules. There is nothing to edit.`,
@@ -17763,8 +17726,8 @@ function patchRules(store, operationId, planId, patch) {
   );
   for (const id2 of Object.keys(patch.requirements ?? {}))
     requireWellFormed(
-      !held?.ids.has(id2),
-      `Rule ${id2} has a stored test, so it belongs to revision ${held?.revision}. Correct it with checkmate plan edit ${planId}@${held?.revision} --patch.`
+      !held2?.ids.has(id2),
+      `Rule ${id2} has a stored test, so it belongs to revision ${held2?.revision}. Correct it with checkmate plan edit ${planId}@${held2?.revision} --patch.`
     );
   const rules = patchList(stored.rules, patch.requirements, "rule", (item, id2, change) => {
     requireWellFormed(!change.metadata, `A derived rule has no metadata: ${id2}`);
@@ -17786,9 +17749,9 @@ function patchRules(store, operationId, planId, patch) {
 }
 function rulesLine(store, planId) {
   const { rules, origin: origin2 } = planRules(store, planId);
-  const held = heldRules(store, planId);
-  if (origin2 === "harvested" && held)
-    return `${rules.length} rules were derived from the sources. ${rules.filter((rule) => held.ids.has(rule.id)).length} have a stored test and belong to revision ${held.revision}. Correct the others with checkmate plan edit ${planId} --patch.`;
+  const held2 = heldRules(store, planId);
+  if (origin2 === "harvested" && held2)
+    return `${rules.length} rules were derived from the sources. ${rules.filter((rule) => held2.ids.has(rule.id)).length} have a stored test and belong to revision ${held2.revision}. Correct the others with checkmate plan edit ${planId} --patch.`;
   if (origin2 !== "derived" && origin2 !== "corrected") return null;
   return `${rules.length} rules were derived from the sources${origin2 === "corrected" ? " and corrected" : ""}. Correct them with checkmate plan edit ${planId} --patch.`;
 }
@@ -20608,6 +20571,7 @@ function phaseWork(store, explorationId, now = /* @__PURE__ */ new Date()) {
 }
 function consumerOnly(store, work) {
   const { explorationId } = work.input;
+  if (typeof explorationId !== "string") return void 0;
   const events = explorationEvents(store, explorationId);
   const plan = work.type === "qa.follow" ? events.findLast((item) => item.step === "follow")?.detail : startOf(events);
   return plan?.path === "consumer" ? `Work ${work.workId} was requested for a consumer that is not built in. The built-in consumer cannot run it. Cancel it, then start a new test.` : void 0;
@@ -20623,7 +20587,9 @@ function exploreCheck(store, work, reply2) {
   const { explorationId } = work.input;
   const planId = explorationRow(store, explorationId).plan_id;
   return [
-    ...rulesNeeded(store, planId) ? [`Plan ${planId} has no rules. Derive the rules from its sources, then finish again.`] : [],
+    ...rulesNeeded(store, planId) && !text(reply2, "rulesReason") ? [
+      `Plan ${planId} has no rules. Derive the rules from its sources, then finish again. A consumer that cannot save rules gives the reason in the reply as rulesReason.`
+    ] : [],
     ...!journalEntryCount(store, explorationId) && !text(reply2, "reason") ? [`Exploration ${explorationId} has no journal entry. Record an entry, or give the reason in the reply.`] : []
   ];
 }
@@ -20643,7 +20609,7 @@ function exploreComplete(store, work, reply2, operationId, at3) {
         detail: {
           recorded: recordedCount(events),
           ...findingsRun ? { findingsRun } : {},
-          ...texts(reply2, ["findingsReason", "revisionReason", "reason"])
+          ...texts(reply2, ["findingsReason", "revisionReason", "reason", "rulesReason"])
         }
       },
       operationId,
@@ -22440,6 +22406,7 @@ function startReply(store, explorationId, launch, work, builtin = true) {
   });
 }
 function startExploration(store, actor, given, env, preferSavedModel = false) {
+  recoverEnded(store);
   if (!given.session) env = workspaceEnv(store, requestEnv(store, env));
   const change = changeOf(store.workspace, given);
   const input = {
@@ -22636,15 +22603,14 @@ function startOf(events) {
 }
 function noteChild(store, actor, explorationId, explorer) {
   return (pid) => {
-    const born = startOfGroup(pid);
+    const born = bornOf(pid);
     event(store, actor, explorationId, {
       step: "child",
       explorer,
       status: "started",
       detail: { pid, ...born ? { born } : {} }
     });
-    if (explorer && testerStopOf(explorationEvents(store, explorationId), explorer))
-      signalRecordedGroup(pid, born, "SIGTERM");
+    if (explorer && testerStopOf(explorationEvents(store, explorationId), explorer)) endHeld(pid);
   };
 }
 function failureHint(launch, call2, testerModel) {
@@ -22869,7 +22835,7 @@ function recordChild(store, actor, token, explorationId, explorer, session, env)
       stdio: ["ignore", "pipe", "inherit"],
       detached: true
     });
-    trackLaunched(child);
+    hold(child);
     let output = "";
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (text3) => output += text3);
@@ -23125,20 +23091,33 @@ function storeFindings(store, actor, explorationId) {
     return { runId: null, reason: error instanceof Error ? error.message : String(error) };
   }
 }
+function endStoppedTesters(store, explorationId, done) {
+  const events = explorationEvents(store, explorationId);
+  for (const item of events) {
+    const pid = item.detail.pid;
+    if (item.step !== "child" || !item.explorer || typeof pid !== "number" || done.has(pid)) continue;
+    if (!testerStopOf(events, item.explorer)) continue;
+    done.add(pid);
+    endHeld(pid);
+  }
+}
 async function driveWork(run2) {
-  exitOnSignal();
   const store = openStore(run2.workspace);
   const actor = run2.work.requestedBy;
   const work = { workId: run2.work.workId, token: run2.token };
   const { explorationId } = run2.work.input;
-  const tearDown = () => {
-    const { left } = endLaunchedChildren();
-    for (const pid of left) console.error(`Process ${pid} of ${work.workId} is still alive.`);
-    keepToolFolders(store, explorationId);
-  };
-  run2.signal.addEventListener("abort", tearDown, { once: true });
+  const keep = () => keepToolFolders(store, explorationId);
+  run2.signal.addEventListener("abort", keep, { once: true });
   claim = { token: run2.token, seq: 0, signal: run2.signal };
   let heartbeat;
+  const stopped = /* @__PURE__ */ new Set();
+  const stops = setInterval(() => {
+    try {
+      endStoppedTesters(store, explorationId, stopped);
+    } catch (error) {
+      logUnlessLost(store, error);
+    }
+  }, 500);
   try {
     guardWorkWrites(store, run2.token);
     const { claimSeconds } = liveClaim(store, run2.token).claim;
@@ -23155,15 +23134,10 @@ async function driveWork(run2) {
     if (!claimLost(store, run2.token)) throw error;
   } finally {
     clearInterval(heartbeat);
-    run2.signal.removeEventListener("abort", tearDown);
+    clearInterval(stops);
+    run2.signal.removeEventListener("abort", keep);
     store.work = void 0;
     claim = void 0;
-    if (claimLost(store, run2.token)) {
-      const ended = endLaunchedChildren();
-      const clean = !ended.left.length && !ended.unknown;
-      if (clean && run2.work.type === "qa.explore" && !runningStates.includes(explorationState(store, explorationId)))
-        settleCleanups(store, [explorationId]);
-    }
     closeStore(store);
   }
 }
@@ -23176,7 +23150,7 @@ async function driveExploration(store, actor, work, explorationId, env) {
       step: "supervisor",
       explorer: null,
       status: "started",
-      detail: { pid: process.pid, born: startOfGroup(process.pid) }
+      detail: { pid: process.pid, born: bornOf(process.pid) }
     });
     const started = startOf(explorationEvents(store, explorationId));
     if (!started) throw new Refusal("prohibited", `Exploration ${explorationId} has no start.`);
@@ -23329,6 +23303,7 @@ function startFollow(store, actor, input, env) {
   const key2 = `qa.follow:${id2}`;
   let harness = "claude";
   let reserved = false;
+  recoverEnded(store);
   const reply2 = write(store, { actor, command: "explore follow", subject: id2, input }, (operationId, at3, writer) => {
     const builtin = routeOf(store, "qa.follow").consumer === "builtin";
     const row2 = explorationRow(store, id2);
@@ -23427,7 +23402,7 @@ async function driveFollow(store, actor, work, explorationId, env) {
       step: "supervisor",
       explorer: null,
       status: "started",
-      detail: { pid: process.pid, born: startOfGroup(process.pid) }
+      detail: { pid: process.pid, born: bornOf(process.pid) }
     });
     const events = explorationEvents(store, explorationId);
     if (stopOf(events)) return;
@@ -23570,22 +23545,28 @@ function interruptedSupervisor(store, explorationId) {
   const work = phaseWork(store, explorationId);
   return (work.follow ?? work.explore) === "expired";
 }
+function recoverEnded(store) {
+  settleWork(store);
+  endLostProcesses(store);
+}
 function requireNoLostProcesses(store) {
-  const lost = endLostProcesses(store).filter((item) => item.left.length || item.unknown);
+  const held2 = heldByProcesses(store);
   requireCondition(
-    !lost.length,
-    `An ended test still has processes: ${lostText(lost)}. No replacement started.`,
-    "Run checkmate work recover to try again. End a process that stays by hand."
+    !held2.length,
+    `A test that has ended can still have processes: work ${held2.map((item) => item.workId).join(", ")}. No new test started.`,
+    "Run checkmate work recover. It ends the processes that it can prove and names the others."
   );
 }
 function requireFreePlan(store, planId, at3) {
-  const busy = listWork(store, { open: true, service: "qa", subject: planId }, new Date(at3)).find(
-    (work) => work.type === "qa.explore" || work.type === "qa.follow"
+  const now = new Date(at3);
+  const expiring = (workId) => showWork(store, workId, now).data.pending !== null;
+  const busy = listWork(store, { service: "qa", subject: planId }, now).find(
+    (work) => (work.type === "qa.explore" || work.type === "qa.follow") && (work.state === "requested" || work.state === "claimed" || expiring(work.workId))
   );
   requireCondition(
     !busy,
     `Plan ${planId} has a running test: work ${busy?.workId}. One test of a plan runs at a time.`,
-    `Wait for it, or stop it: checkmate work cancel ${busy?.workId} --reason "<why>".`
+    busy && expiring(busy.workId) ? `The claim of work ${busy.workId} expired. Run checkmate work recover, then start the test again.` : `Wait for it, or stop it: checkmate work cancel ${busy?.workId} --reason "<why>".`
   );
 }
 function recordStop(store, actor, input) {
@@ -23658,24 +23639,23 @@ function stopPending(events, explorer = null) {
   );
 }
 function endStopped(store, explorationId, explorer) {
+  if (explorer !== void 0) {
+    const pid = explorationEvents(store, explorationId).findLast(
+      (item) => item.step === "child" && item.explorer === explorer
+    )?.detail.pid;
+    if (typeof pid !== "number") return [];
+    const until = Date.now() + 8e3;
+    while (running(pid) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    return running(pid) ? [pid] : [];
+  }
   const works = all(
     store,
     "SELECT work_id FROM work WHERE type IN ('qa.explore', 'qa.follow') AND body ->> '$.input.explorationId' = ? ORDER BY rowid",
     explorationId
   ).map((row2) => row2.work_id);
-  if (explorer !== void 0) {
-    const child = explorationEvents(store, explorationId).findLast(
-      (item) => item.step === "child" && item.explorer === explorer
-    );
-    const workId = works.at(-1);
-    if (typeof child?.detail.pid !== "number" || !workId) return [];
-    const ended = endClaimProcess(store, workId, child.detail.pid);
-    if (ended.unknown) console.error(`The processes of tester ${explorer} are not known: ${ended.unknown}`);
-    return ended.left;
-  }
   settleWork(store);
   const lost = works.flatMap((workId) => endLostProcesses(store, workId));
-  if (lost.some((item) => item.unproven.length || item.unknown)) console.error(lostText(lost));
+  if (isHeld(lost)) console.error(lostText(lost));
   keepToolFolders(store, explorationId);
   return lost.flatMap((item) => item.left);
 }
@@ -24323,9 +24303,9 @@ function requestPermission(store, input) {
         operationId,
         at3
       );
-    const held = !force && !chatAllowed;
+    const held2 = !force && !chatAllowed;
     const holdSeconds = input.holdSeconds ?? permissionHoldSeconds;
-    const work = held ? insertWork(store, operationId, at3, writer, {
+    const work = held2 ? insertWork(store, operationId, at3, writer, {
       type: "oracle.permit",
       subject: input.askerId,
       input: { askerId: input.askerId, requestId: id2, who: input.who, tool: input.tool },
@@ -24334,9 +24314,9 @@ function requestPermission(store, input) {
       deadlineSeconds: holdSeconds,
       cause: null
     }).body.workId : null;
-    const deadline = held ? new Date(Date.parse(at3) + holdSeconds * 1e3).toISOString() : null;
+    const deadline = held2 ? new Date(Date.parse(at3) + holdSeconds * 1e3).toISOString() : null;
     return {
-      reply: completed(input.askerId, { id: id2, byRule: !held, deadline }),
+      reply: completed(input.askerId, { id: id2, byRule: !held2, deadline }),
       subjects: [
         fromRequest ? `request:${input.askerId}` : `exploration:${input.askerId}`,
         "permissions",
@@ -26391,9 +26371,9 @@ function syncOracleWork(store, _operation, operationId, at3, actor) {
   isolated(store, () => settlePending(store, operationId, at3, "oracle"));
   const { waits, problems } = currentWaits(store);
   const kept = keptWork(store, waitTypes, now);
-  const held = new Set(kept.map((work) => work.dedupeKey));
+  const held2 = new Set(kept.map((work) => work.dedupeKey));
   for (const wait of waits.values())
-    if (!held.has(wait.key))
+    if (!held2.has(wait.key))
       isolated(
         store,
         () => insertWork(store, operationId, at3, actor, {
@@ -26680,7 +26660,7 @@ function claimWork(store, actor, input) {
     input.claimSeconds === void 0 || isInteger(input.claimSeconds, 1, 86400),
     "claimSeconds must be a whole number from 1 to 86400."
   );
-  const token = randomBytes3(24).toString("base64url");
+  const token = randomBytes5(24).toString("base64url");
   const reply2 = write(
     store,
     { actor, command: "work claim", subject: input.workId, input: { ...input, kind } },
@@ -26711,7 +26691,7 @@ function takeWork(store, actor, input) {
     input.over === void 0 || isInteger(input.over, 1, Number.MAX_SAFE_INTEGER),
     "over must be a whole number of 1 or more."
   );
-  const token = randomBytes3(24).toString("base64url");
+  const token = randomBytes5(24).toString("base64url");
   const reply2 = write(
     store,
     { actor, command: "work take", subject: input.workId, input },
@@ -26746,7 +26726,7 @@ function takeWork(store, actor, input) {
   return { ...reply2, data: { ...reply2.data, token } };
 }
 function claimBuiltinWork(store, workId, startedFor) {
-  const token = randomBytes3(24).toString("base64url");
+  const token = randomBytes5(24).toString("base64url");
   const reply2 = write(
     store,
     {
@@ -27113,11 +27093,11 @@ function waitOf(type, ...identity) {
 function requireDecisionClaim(store, at3, wait) {
   const under = store.work?.(at3);
   if (under === void 0) return;
-  const held = loadWork(store, under, new Date(at3));
-  if (held.body.type === wait.type && held.body.dedupeKey === wait.key)
-    return requireRoutedDecision(store, wait.type, held.state.claim);
+  const held2 = loadWork(store, under, new Date(at3));
+  if (held2.body.type === wait.type && held2.body.dedupeKey === wait.key)
+    return requireRoutedDecision(store, wait.type, held2.state.claim);
   requireCondition(
-    workService(held.body.type) !== "oracle",
+    workService(held2.body.type) !== "oracle",
     `The claim token is for work ${under}. It cannot decide another wait.`,
     "Claim the work of this decision, or decide with no claim token."
   );
@@ -27359,7 +27339,6 @@ function nextWork(store, filter, now = /* @__PURE__ */ new Date()) {
 var strandedSeconds = 30;
 var ownedRefreshTicks = 2;
 var ownerOfName = "CHECKMATE_OWNER_OF";
-var stopMilliseconds = 1500;
 function runnersFolder(workspace2) {
   return join12(workspace2, ".checkmate", "tmp", "runners");
 }
@@ -27445,7 +27424,7 @@ function startWorkRunner(workspace2, workId, attempt, env, reserved = false) {
           // process of the claim too.
           env: {
             ...env,
-            [ownerName]: randomBytes3(16).toString("hex"),
+            [ownerName]: randomBytes5(16).toString("hex"),
             [ownerOfName]: `${workId}.${attempt}`
           },
           detached: true,
@@ -27478,7 +27457,8 @@ function startRunnerOf(store, workId, env, reserved = false) {
   try {
     return startWorkRunner(store.workspace, workId, state.attempt, env, reserved) ? "started" : "running";
   } catch (error) {
-    return `not started: ${error.message}. The next work command or the review UI starts it.`;
+    const next = reserved ? `Run checkmate work run ${workId}.` : "The next work command or the review UI starts it.";
+    return `not started: ${error.message}. ${next}`;
   }
 }
 function dispatchWork(store, env) {
@@ -27502,39 +27482,61 @@ function strandedText(workId) {
 function ownedFolder(workspace2) {
   return join12(workspace2, ".checkmate", "tmp", "owned");
 }
-function claimOver(store, workId, claim2) {
-  const { state } = loadWork(store, workId, /* @__PURE__ */ new Date());
-  return state.pending === void 0 && !(state.state === "claimed" && state.claim.attempt === claim2);
+function claimEnded(store, workId, claim2) {
+  if (!one(store, "SELECT 1 FROM work WHERE work_id = ?", workId)) return void 0;
+  const { state, events } = loadWork(store, workId, /* @__PURE__ */ new Date());
+  const claims = events.filter((event2) => event2.step === "claimed").map((event2) => event2.detail.claim);
+  if (!claims.includes(claim2)) return void 0;
+  if (claim2 !== claims.at(-1)) return true;
+  return state.pending === void 0 && state.state !== "claimed";
 }
-function endLostProcesses(store, only) {
+function endClaimProcesses(store, workId, claim2) {
+  const none4 = { workId, claim: claim2, left: [], unproven: [] };
+  const ended = claimEnded(store, workId, claim2);
+  if (ended === void 0)
+    return { ...none4, stray: `The record names claim ${claim2} of work ${workId}, which does not exist.` };
+  if (!ended) return none4;
+  return { ...none4, ...endOwned(join12(ownedFolder(store.workspace), `${workId}.${claim2}`)) };
+}
+function ownedRecords(store) {
   const folder = ownedFolder(store.workspace);
   if (!existsSync9(folder)) return [];
   return readdirSync3(folder).flatMap((name2) => {
     const [, workId, claim2] = /^([^.]+)\.(\d+)$/.exec(name2) ?? [];
-    if (!workId || only !== void 0 && workId !== only) return [];
-    if (!one(store, "SELECT 1 FROM work WHERE work_id = ?", workId)) return [];
-    if (!claimOver(store, workId, Number(claim2))) return [];
-    const ended = endOwned(join12(folder, name2));
-    return ended.left.length || ended.unproven.length || ended.unknown ? [{ workId, ...ended }] : [];
+    return workId ? [{ workId, claim: Number(claim2) }] : [];
   });
 }
-function endClaimProcess(store, workId, pid) {
-  const { state } = loadWork(store, workId, /* @__PURE__ */ new Date());
-  if (state.state !== "claimed") return { left: [], unproven: [] };
-  return endOwned(join12(ownedFolder(store.workspace), `${workId}.${state.claim.attempt}`), 5e3, pid);
+function isLost(item) {
+  return Boolean(item.left.length || item.unproven.length || item.unknown);
+}
+function endLostProcesses(store, only) {
+  return ownedRecords(store).filter((record) => only === void 0 || record.workId === only).map((record) => endClaimProcesses(store, record.workId, record.claim)).filter((item) => isLost(item) || item.stray);
+}
+function heldByProcesses(store) {
+  return ownedRecords(store).filter((record) => {
+    const ended = claimEnded(store, record.workId, record.claim);
+    if (ended === void 0) return false;
+    if (ended) return true;
+    return loadWork(store, record.workId, /* @__PURE__ */ new Date()).state.pending !== void 0;
+  });
 }
 function hasOwnedProcesses(store, workId) {
-  const folder = ownedFolder(store.workspace);
-  return existsSync9(folder) && readdirSync3(folder).some((name2) => name2.startsWith(`${workId}.`));
+  return ownedRecords(store).some((record) => record.workId === workId);
 }
 function lostText(lost) {
   return lost.map(
     (item) => [
       item.left.length ? `processes ${item.left.join(", ")} of ${item.workId} are still alive` : "",
-      item.unproven.length ? `processes ${item.unproven.join(", ")} are in the record of ${item.workId}, but Checkmate cannot prove that the test started them, so it sent no signal` : "",
-      item.unknown ? `the processes of ${item.workId} are not known: ${item.unknown}` : ""
+      ...item.unproven.map(
+        ({ pid, command }) => `process ${pid} (${command}) was a process of ${item.workId}, but Checkmate cannot prove it now, so it sent no signal. End it by hand`
+      ),
+      item.unknown ? `the processes of ${item.workId} are not known: ${item.unknown}` : "",
+      item.stray ? `${item.stray} Checkmate left the record` : ""
     ].filter(Boolean).join("; ")
   ).join(". ");
+}
+function isHeld(lost) {
+  return lost.some(isLost);
 }
 function withStore(workspace2, use) {
   const store = openStore(workspace2);
@@ -27579,25 +27581,40 @@ function claimForRun(workspace2, workId, attempt) {
 }
 async function runWork(workspace2, workId, env, types = workTypes, stopSeconds = 10, attempt) {
   const { consumer, harness, body, token, claim: claim2 } = claimForRun(workspace2, workId, attempt);
-  const owner = attempt !== void 0 && env[ownerOfName] === `${workId}.${attempt}` && env[ownerName] ? env[ownerName] : randomBytes3(16).toString("hex");
-  const record = join12(ownedFolder(workspace2), `${workId}.${claim2}`);
-  startOwning(record, owner);
+  const owner = attempt !== void 0 && env[ownerOfName] === `${workId}.${attempt}` && env[ownerName] ? env[ownerName] : randomBytes5(16).toString("hex");
+  startOwning(join12(ownedFolder(workspace2), `${workId}.${claim2}`), owner);
   const over = () => {
     try {
       return withStore(workspace2, (store) => {
         settleWork(store);
-        return claimOver(store, workId, claim2);
+        return claimEnded(store, workId, claim2) === true;
       });
     } catch (error) {
       if (!isBusy(error)) console.error(`Could not read the claim of ${workId}: ${error.message}`);
       return false;
     }
   };
+  const controller = new AbortController();
+  controller.signal.addEventListener("abort", () => endHeld());
+  const fail = (reason) => {
+    try {
+      failBuiltin(workspace2, consumer, token, reason);
+    } catch (error) {
+      console.error(`Could not fail ${workId}: ${error.message}`);
+    }
+  };
+  const onSignal = (signal) => {
+    fail(`The runner got ${signal}.`);
+    if (over()) return controller.abort();
+    console.error(`The claim of ${workId} has no stored end. The runner ends only the children that it holds.`);
+    endHeld();
+    setTimeout(() => process.exit(143), 7e3);
+  };
+  process.on("SIGTERM", onSignal);
+  process.on("SIGINT", onSignal);
   const run2 = Object.hasOwn(types, body.type) ? types[body.type].run : void 0;
-  if (!run2)
-    failBuiltin(workspace2, consumer, token, `Work type ${body.type} has no built-in consumer in this version.`);
+  if (!run2) fail(`Work type ${body.type} has no built-in consumer in this version.`);
   else {
-    const controller = new AbortController();
     let ticks = 0;
     const watch = setInterval(() => {
       try {
@@ -27623,15 +27640,19 @@ async function runWork(workspace2, workId, env, types = workTypes, stopSeconds =
         stopped
       ]);
     } catch (error) {
-      failBuiltin(workspace2, consumer, token, error instanceof Error ? error.message : String(error));
+      fail(error instanceof Error ? error.message : String(error));
     } finally {
       clearInterval(watch);
     }
-    if (!over()) failBuiltin(workspace2, consumer, token, "The built-in consumer ended without a result.");
-    controller.abort();
+    if (!over()) fail("The built-in consumer ended without a result.");
   }
-  if (over()) endOwned(record, stopMilliseconds);
-  else console.error(`The claim of ${workId} has no stored end. Its processes were not ended.`);
+  process.off("SIGTERM", onSignal);
+  process.off("SIGINT", onSignal);
+  if (over()) {
+    controller.abort();
+    const ended = withStore(workspace2, (store) => endClaimProcesses(store, workId, claim2));
+    if (isLost(ended)) console.error(lostText([ended]));
+  } else console.error(`The claim of ${workId} has no stored end. Its processes were not ended.`);
   stopOwning();
   return withStore(workspace2, (store) => showWork(store, workId));
 }
@@ -33172,10 +33193,10 @@ function createHooks(store, token, options4 = {}) {
   const activityMilliseconds2 = options4.activityMilliseconds ?? defaultActivityMilliseconds;
   const log = options4.log ?? ((line) => process.stderr.write(`checkmate ui: ${line}
 `));
-  const held = /* @__PURE__ */ new Map();
+  const held2 = /* @__PURE__ */ new Map();
   const lines2 = /* @__PURE__ */ new Map();
   function finish2(entry2, cause) {
-    held.delete(`${entry2.askerId}/${entry2.id}`);
+    held2.delete(`${entry2.askerId}/${entry2.id}`);
     clearTimeout(entry2.timer);
     let body = "";
     try {
@@ -33189,7 +33210,7 @@ function createHooks(store, token, options4 = {}) {
     answer(entry2.res, body);
   }
   function release() {
-    for (const entry2 of [...held.values()]) {
+    for (const entry2 of [...held2.values()]) {
       try {
         const request3 = permissionOf(store, entry2.askerId, entry2.id);
         if (!request3) finish2(entry2);
@@ -33213,14 +33234,14 @@ function createHooks(store, token, options4 = {}) {
       Math.max(0, wait)
     );
   }
-  function hold(askerId, id2, deadline, res) {
+  function hold2(askerId, id2, deadline, res) {
     const key2 = `${askerId}/${id2}`;
     const entry2 = { askerId, id: id2, res };
     entry2.timer = timeoutAt(entry2, Date.parse(deadline));
-    held.set(key2, entry2);
+    held2.set(key2, entry2);
     res.on("close", () => {
-      if (held.get(key2) !== entry2) return;
-      held.delete(key2);
+      if (held2.get(key2) !== entry2) return;
+      held2.delete(key2);
       clearTimeout(entry2.timer);
       try {
         closePermission(store, askerId, id2, "disconnected");
@@ -33248,7 +33269,7 @@ function createHooks(store, token, options4 = {}) {
         holdSeconds: Math.max(1, Math.ceil(holdMilliseconds / 1e3)),
         checkmate: checkmateScript()
       });
-      if (made.deadline) return hold(askerId, made.id, made.deadline, res);
+      if (made.deadline) return hold2(askerId, made.id, made.deadline, res);
       const request3 = permissionOf(store, askerId, made.id);
       answer(res, permissionAnswer(request3, request3.decision));
     } catch (error) {
@@ -33327,7 +33348,7 @@ function createHooks(store, token, options4 = {}) {
     },
     release,
     close() {
-      for (const entry2 of [...held.values()]) finish2(entry2, "ui-stopped");
+      for (const entry2 of [...held2.values()]) finish2(entry2, "ui-stopped");
       for (const [key2, line] of lines2) {
         clearTimeout(line.timer);
         const [explorationId, who] = key2.split("/");
@@ -33866,7 +33887,7 @@ function layout(context2, page2) {
 }
 
 // plugin/src/ui/lifecycle.ts
-import { createHmac, randomBytes as randomBytes4, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { createHmac, randomBytes as randomBytes6, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 import { mkdirSync as mkdirSync11, readFileSync as readFileSync14, realpathSync as realpathSync6, rmSync as rmSync9 } from "node:fs";
 import { request } from "node:http";
 import { join as join19 } from "node:path";
@@ -33933,7 +33954,7 @@ async function contactUi(workspace2, action2) {
   if (!marker) return null;
   const { port, pid, hookToken } = marker;
   const url = `http://127.0.0.1:${port}/`;
-  const nonce = randomBytes4(24).toString("hex");
+  const nonce = randomBytes6(24).toString("hex");
   const unverified = () => new Error(
     "Could not verify the Checkmate UI. Stop the earlier UI, or remove .checkmate/ui.json if no Checkmate UI runs."
   );
@@ -34515,7 +34536,6 @@ import { join as join20 } from "node:path";
 import { spawn as spawn6 } from "node:child_process";
 function streamPi(program, args, prompt2, cwd, env, extension, sessionId, onLine, delays) {
   const child = spawn6(program, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
-  trackGroup(child);
   child.stdout.setEncoding("utf8");
   let pending = "";
   let stderr = "";
@@ -34528,7 +34548,7 @@ function streamPi(program, args, prompt2, cwd, env, extension, sessionId, onLine
   const timers = [];
   const send2 = (value2) => child.stdin.write(`${JSON.stringify(value2)}
 `);
-  const kill = (signal) => signalChild(child, signal);
+  const kill = (signal) => signalHeld(child, signal);
   let closing = false;
   const shutdown = () => {
     if (closing) return;
@@ -35907,11 +35927,11 @@ var levelNotes = {
   normal: "2 testers and a verifier",
   deep: "3 testers and a verifier"
 };
-function shell(id2, title3, gone, action2, context2, body) {
+function shell(id2, title3, gone2, action2, context2, body) {
   return html2`<dialog
 		class="sc-confirm is-act"
 		data-act-dialog="${id2}"
-		data-gone="${gone}"
+		data-gone="${gone2}"
 		aria-labelledby="act-${id2}-title"
 	>
 		<h2 id="act-${id2}-title" data-act-title>${title3}</h2>
@@ -36605,12 +36625,12 @@ function claimOf(store, token) {
 function heldToken(store, workspace2, workId, actor) {
   const token = readPrivateFile(claimTokenPath(workspace2, workId));
   if (!token) return void 0;
-  const held = claimOf(store, token);
-  if (!held) {
+  const held2 = claimOf(store, token);
+  if (!held2) {
     forgetClaimToken(workspace2, workId, token);
     return void 0;
   }
-  return held.body.workId === workId && held.claim.consumer === actor ? { token, claim: held.claim.attempt } : void 0;
+  return held2.body.workId === workId && held2.claim.consumer === actor ? { token, claim: held2.claim.attempt } : void 0;
 }
 
 // plugin/src/ui/work-forms.ts
@@ -36624,14 +36644,22 @@ var workForms = {
     steps: [
       "Test the build of this work on its instance.",
       "Record each thing you find with checkmate explore log in a shell that has the claim token.",
-      "The plan needs rules before you finish. Add them in the rules of the plan page. A plan with no revision has no rule editor."
+      "The plan needs rules before you finish. Add them in the rules of the plan page. A plan with no revision has no rule editor: give the reason for no rules, and the next built-in test derives them."
     ],
-    fields: [noEntryReason]
+    fields: [
+      noEntryReason,
+      {
+        name: "rulesReason",
+        label: "Reason for no rules",
+        help: "Fill this in only when the plan has no rules and you cannot add them."
+      }
+    ]
   },
   "qa.follow": {
     steps: [
       "Test the oracle answers of this work.",
-      "Record each thing you find with checkmate explore log in a shell that has the claim token."
+      "Record each thing you find with checkmate explore log in a shell that has the claim token.",
+      "One entry is sufficient for the work. The check does not need one entry for each answer."
     ],
     fields: [noEntryReason]
   }
@@ -48966,7 +48994,7 @@ function runsPage(store, params) {
 
 // plugin/src/ui/server.ts
 import { createServer } from "node:http";
-import { randomBytes as randomBytes5 } from "node:crypto";
+import { randomBytes as randomBytes7 } from "node:crypto";
 import { existsSync as existsSync13, readdirSync as readdirSync5, readFileSync as readFileSync15, realpathSync as realpathSync7, statSync as statSync7 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { join as join23, resolve as resolve7 } from "node:path";
@@ -49138,7 +49166,7 @@ async function startUi(options4) {
     );
   });
   const watch = openReadOnlyStore(options4.workspace);
-  const csrf = randomBytes5(24).toString("hex");
+  const csrf = randomBytes7(24).toString("hex");
   const hookToken = workspaceHookToken(options4.workspace, options4.newHookToken);
   const hooks = createHooks(store, hookToken, options4);
   const workApi = createWorkApi(store, options4.workspace, options4.workTypes);
@@ -49779,10 +49807,10 @@ data: ${matched.join(",") || "*"}
       explorationId: claim2.explorationId
     })) : needsYou(store).items.filter((item) => item.kind === "question" || item.kind === "gap");
     const found = picks.map((key2) => waiting.find((item) => item.key === key2));
-    const gone = picks.filter((_2, index2) => !found[index2]);
+    const gone2 = picks.filter((_2, index2) => !found[index2]);
     if (!picks.length) state.error = "Select at least one item.";
-    else if (gone.length)
-      state.error = `${gone.map((key2) => key2.split(":").slice(1).join(" \xB7 ")).join(", ")} ${gone.length === 1 ? "does" : "do"} not wait for a decision now. Nothing is recorded. Clear the selection and select again.`;
+    else if (gone2.length)
+      state.error = `${gone2.map((key2) => key2.split(":").slice(1).join(" \xB7 ")).join(", ")} ${gone2.length === 1 ? "does" : "do"} not wait for a decision now. Nothing is recorded. Clear the selection and select again.`;
     else state.error = bulkProblem(what, state.values, actor);
     if (!state.error && form.get("confirmed") !== "1")
       state.error = `Confirm the action for ${plural(picks.length, "item")}. Nothing is recorded.`;
@@ -50207,7 +50235,7 @@ data: ${matched.join(",") || "*"}
     if (decision === "deny" && !reason) return refuse6("A denial needs a reason. Write it, then deny again.");
     if (!named.length || named.includes(null)) return refuse6("Select at least one request.");
     const answered = [];
-    const gone = [];
+    const gone2 = [];
     for (const found of named) {
       const [, explorationId, requestId2] = found;
       try {
@@ -50215,13 +50243,13 @@ data: ${matched.join(",") || "*"}
         });
         answered.push(`${explorationId}/${requestId2}`);
       } catch {
-        gone.push(`${explorationId}/${requestId2}`);
+        gone2.push(`${explorationId}/${requestId2}`);
       }
     }
     hooks.release();
-    if (!answered.length) return refuse6(`${gone.join(", ")} had an answer already, or closed. Nothing is recorded.`);
+    if (!answered.length) return refuse6(`${gone2.join(", ")} had an answer already, or closed. Nothing is recorded.`);
     const verb = decision === "allow" ? "Allowed once" : "Denied";
-    const rest = gone.length ? ` ${plural(gone.length, "request")} had an answer already.` : "";
+    const rest = gone2.length ? ` ${plural(gone2.length, "request")} had an answer already.` : "";
     redirect(request3.res, back, [
       ...cookies,
       cookie("checkmate_toast", `${verb}: ${plural(answered.length, "request")}.${rest}`, 60)
@@ -51121,10 +51149,10 @@ data: ${matched.join(",") || "*"}
     }
     if (action2 === "take") return takeAction(request3, form, workId, actor, cookies, again);
     if (action2 === "stop") return stopAction(request3, form, workId, actor, cookies, again);
-    const held = heldToken(store, store.workspace, workId, actor);
-    if (!held)
+    const held2 = heldToken(store, store.workspace, workId, actor);
+    if (!held2)
       return again(`You hold no claim of ${workId} in this browser. Nothing is recorded. Load the page again.`);
-    const token = { value: held.token, claim: Number(form.get("claim")) };
+    const token = { value: held2.token, claim: Number(form.get("claim")) };
     if (!Number.isInteger(token.claim) || token.claim < 1)
       return again(`This form names no claim of ${workId}. Nothing is recorded. Load the page again.`);
     if (action2 === "report") return reportAction(request3, form, workId, actor, token, cookies, again);
@@ -53778,7 +53806,7 @@ var commands = {
     run: (store) => {
       const lost = endLostProcesses(store);
       return {
-        status: lost.some((item) => item.left.length || item.unknown) ? "operational_error" : "completed",
+        status: isHeld(lost) ? "operational_error" : "completed",
         subject: "work",
         reasons: lost.length ? [lostText(lost)] : [],
         data: { lost }
@@ -54332,10 +54360,7 @@ function run(argv, io) {
       endLostProcesses(store);
       settleEnded(store);
     }
-    if (command.write && workCommand) {
-      settleWork(store);
-      endLostProcesses(store);
-    }
+    if (command.write && workCommand) settleWork(store);
     let reply2 = prepared ? prepared(store) : command.run(store, args, context2);
     if (command.write && workCommand) {
       if (name2 !== "work recover") endLostProcesses(store);
@@ -54459,6 +54484,12 @@ async function runWorkCommand(tokens) {
   try {
     requireWellFormed(attempt === void 0 || Number.isInteger(attempt), "Give --attempt as a whole number.");
     reply2 = await runWork(workspace2, workId, process.env, void 0, void 0, attempt);
+    const store = openStore(workspace2);
+    try {
+      settleEnded(store);
+    } finally {
+      closeStore(store);
+    }
   } catch (error) {
     reply2 = refused("rejected", workId, error);
   }
@@ -55269,13 +55300,12 @@ function launchWorker(executable, args, options4) {
       stdio: ["pipe", "pipe", "pipe"],
       detached: true
     });
-    trackGroup(child);
     const output = [];
     let outputBytes = 0;
     let errors = "";
     let failure;
     let killTimer;
-    const kill = (signal) => signalChild(child, signal);
+    const kill = (signal) => signalHeld(child, signal);
     const stop = (reason) => {
       failure ??= new Error(reason);
       kill("SIGTERM");

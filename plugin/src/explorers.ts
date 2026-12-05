@@ -11,8 +11,9 @@ import { addEvent, exploration, explorationEvents, insertExploration, workFolder
 import type { BuiltinRun } from './work.ts'
 import {
 	cancelWork,
-	endClaimProcess,
 	endLostProcesses,
+	heldByProcesses,
+	isHeld,
 	failWork,
 	finishWork,
 	guardWorkWrites,
@@ -74,8 +75,8 @@ import {
 } from './briefs.ts'
 import { checkedRules, ruleSources, rulesNeeded, saveRules } from './rules.ts'
 import { dataFlags, findInstance, targetRevision } from './targets.ts'
-import { dataRules, markerFor, owe, requireDataFor, runPrepare, settleCleanups } from './resets.ts'
-import { signalRecordedGroup, startOfGroup } from './processes.ts'
+import { dataRules, markerFor, owe, requireDataFor, runPrepare } from './resets.ts'
+import { bornOf, endHeld, hold } from './processes.ts'
 import { storeFindingsRun } from './findingsRun.ts'
 import { changeOf, changedFiles } from './change.ts'
 import { requireValidRecipes, testerEnvironment, testerTools, toolFolders } from './recipes.ts'
@@ -87,10 +88,8 @@ import {
 	authenticationFailed,
 	authenticationHint,
 	childEnv,
-	endLaunchedChildren,
 	usageOf,
 	childHook,
-	exitOnSignal,
 	installedPluginId,
 	replyArray,
 	launchChild,
@@ -99,7 +98,6 @@ import {
 	requireChild,
 	running,
 	storeDenyRules,
-	trackLaunched,
 	workDenyRules,
 } from './sessions.ts'
 import { spawn, spawnSync } from 'node:child_process'
@@ -490,6 +488,7 @@ export function startExploration(
 	env: Env,
 	preferSavedModel = false
 ) {
+	recoverEnded(store)
 	if (!given.session) env = workspaceEnv(store, requestEnv(store, env))
 	const change = changeOf(store.workspace, given)
 	const input = {
@@ -720,15 +719,15 @@ export function startOf(events: ExplorationEvent[]) {
 
 function noteChild(store: Store, actor: string, explorationId: string, explorer: string | null) {
 	return (pid: number) => {
-		const born = startOfGroup(pid)
+		const born = bornOf(pid)
 		event(store, actor, explorationId, {
 			step: 'child',
 			explorer,
 			status: 'started',
 			detail: { pid, ...(born ? { born } : {}) },
 		})
-		if (explorer && testerStopOf(explorationEvents(store, explorationId), explorer))
-			signalRecordedGroup(pid, born, 'SIGTERM')
+		// A tester that was stopped before it started ends now. This process holds it.
+		if (explorer && testerStopOf(explorationEvents(store, explorationId), explorer)) endHeld(pid)
 	}
 }
 
@@ -990,7 +989,7 @@ function recordChild(
 			stdio: ['ignore', 'pipe', 'inherit'],
 			detached: true,
 		})
-		trackLaunched(child)
+		hold(child)
 		let output = ''
 		child.stdout.setEncoding('utf8')
 		child.stdout.on('data', (text: string) => (output += text))
@@ -1275,22 +1274,38 @@ function storeFindings(store: Store, actor: string, explorationId: string) {
 	}
 }
 
+// Ends each tester that a person stopped. This process started the testers and holds them, so it is the
+// one process that ends a tester while the claim is live.
+function endStoppedTesters(store: Store, explorationId: string, done: Set<number>) {
+	const events = explorationEvents(store, explorationId)
+	for (const item of events) {
+		const pid = item.detail.pid
+		if (item.step !== 'child' || !item.explorer || typeof pid !== 'number' || done.has(pid)) continue
+		if (!testerStopOf(events, item.explorer)) continue
+		done.add(pid)
+		endHeld(pid)
+	}
+}
+
 export async function driveWork(run: BuiltinRun) {
-	exitOnSignal()
 	const store = openStore(run.workspace)
 	const actor = run.work.requestedBy
 	const work = { workId: run.work.workId, token: run.token }
 	const { explorationId } = run.work.input as { explorationId: string }
-	// The teardown ends every process that this claim started. It writes nothing: the claim may be lost.
-	// The runner aborts the signal only after the claim has ended for good.
-	const tearDown = () => {
-		const { left } = endLaunchedChildren()
-		for (const pid of left) console.error(`Process ${pid} of ${work.workId} is still alive.`)
-		keepToolFolders(store, explorationId)
-	}
-	run.signal.addEventListener('abort', tearDown, { once: true })
+	// The runner aborts the signal after the end of the claim is stored, and ends the children. This
+	// process writes nothing then.
+	const keep = () => keepToolFolders(store, explorationId)
+	run.signal.addEventListener('abort', keep, { once: true })
 	claim = { token: run.token, seq: 0, signal: run.signal }
 	let heartbeat: NodeJS.Timeout | undefined
+	const stopped = new Set<number>()
+	const stops = setInterval(() => {
+		try {
+			endStoppedTesters(store, explorationId, stopped)
+		} catch (error) {
+			logUnlessLost(store, error)
+		}
+	}, 500)
 	try {
 		guardWorkWrites(store, run.token)
 		const { claimSeconds } = liveClaim(store, run.token).claim
@@ -1304,25 +1319,14 @@ export async function driveWork(run: BuiltinRun) {
 		if (run.work.type === 'qa.follow') await driveFollow(store, actor, work, explorationId, run.env)
 		else await driveExploration(store, actor, work, explorationId, run.env)
 	} catch (error) {
+		// An error after the claim was lost is the lost claim. The runner reads how the claim ended.
 		if (!claimLost(store, run.token)) throw error
 	} finally {
 		clearInterval(heartbeat)
-		run.signal.removeEventListener('abort', tearDown)
+		clearInterval(stops)
+		run.signal.removeEventListener('abort', keep)
 		store.work = undefined
 		claim = undefined
-		// When the claim has ended, a child that is still in flight ends here. With a live claim the
-		// runner fails the work first. The cleanup of the data is owed by this exploration only. It runs
-		// when the work has ended and no process of the claim is left.
-		if (claimLost(store, run.token)) {
-			const ended = endLaunchedChildren()
-			const clean = !ended.left.length && !ended.unknown
-			if (
-				clean &&
-				run.work.type === 'qa.explore' &&
-				!runningStates.includes(explorationState(store, explorationId))
-			)
-				settleCleanups(store, [explorationId])
-		}
 		closeStore(store)
 	}
 }
@@ -1337,7 +1341,7 @@ async function driveExploration(store: Store, actor: string, work: ClaimedWork, 
 			step: 'supervisor',
 			explorer: null,
 			status: 'started',
-			detail: { pid: process.pid, born: startOfGroup(process.pid) },
+			detail: { pid: process.pid, born: bornOf(process.pid) },
 		})
 		const started = startOf(explorationEvents(store, explorationId))
 		if (!started) throw new Refusal('prohibited', `Exploration ${explorationId} has no start.`)
@@ -1529,6 +1533,7 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 	const key = `qa.follow:${id}`
 	let harness: Harness = 'claude'
 	let reserved = false
+	recoverEnded(store)
 	const reply = write(store, { actor, command: 'explore follow', subject: id, input }, (operationId, at, writer) => {
 		const builtin = routeOf(store, 'qa.follow').consumer === 'builtin'
 		const row = explorationRow(store, id)
@@ -1641,7 +1646,7 @@ async function driveFollow(store: Store, actor: string, work: ClaimedWork, explo
 			step: 'supervisor',
 			explorer: null,
 			status: 'started',
-			detail: { pid: process.pid, born: startOfGroup(process.pid) },
+			detail: { pid: process.pid, born: bornOf(process.pid) },
 		})
 		const events = explorationEvents(store, explorationId)
 		if (stopOf(events)) return
@@ -1805,28 +1810,40 @@ export function interruptedSupervisor(store: Store, explorationId: string) {
 	return (work.follow ?? work.explore) === 'expired'
 }
 
-// Before a start, no proven process of an ended claim stays. A live claim is never touched. A process
-// that Checkmate cannot prove to be of the test gets no signal and does not hold the start: the log and
-// checkmate work recover name it.
+// Before a start: stores each expiry and ends the processes of each claim that has ended. This writes
+// and waits, so it runs before the transaction of the start.
+function recoverEnded(store: Store) {
+	settleWork(store)
+	endLostProcesses(store)
+}
+
+// A start is refused while the processes of a claim that is not live are not known to be gone.
 function requireNoLostProcesses(store: Store) {
-	const lost = endLostProcesses(store).filter((item) => item.left.length || item.unknown)
+	const held = heldByProcesses(store)
 	requireCondition(
-		!lost.length,
-		`An ended test still has processes: ${lostText(lost)}. No replacement started.`,
-		'Run checkmate work recover to try again. End a process that stays by hand.'
+		!held.length,
+		`A test that has ended can still have processes: work ${held.map((item) => item.workId).join(', ')}. No new test started.`,
+		'Run checkmate work recover. It ends the processes that it can prove and names the others.'
 	)
 }
 
 // One test of a plan runs at a time: an exploration or a follow-up. The tests of one plan share the
-// target instance and the tool folders.
+// target instance and the tool folders. A claim that the clock has expired still holds the plan until
+// its expiry is stored.
 function requireFreePlan(store: Store, planId: string, at: string) {
-	const busy = listWork(store, { open: true, service: 'qa', subject: planId }, new Date(at)).find(
-		(work) => work.type === 'qa.explore' || work.type === 'qa.follow'
+	const now = new Date(at)
+	const expiring = (workId: string) => showWork(store, workId, now).data.pending !== null
+	const busy = listWork(store, { service: 'qa', subject: planId }, now).find(
+		(work) =>
+			(work.type === 'qa.explore' || work.type === 'qa.follow') &&
+			(work.state === 'requested' || work.state === 'claimed' || expiring(work.workId))
 	)
 	requireCondition(
 		!busy,
 		`Plan ${planId} has a running test: work ${busy?.workId}. One test of a plan runs at a time.`,
-		`Wait for it, or stop it: checkmate work cancel ${busy?.workId} --reason "<why>".`
+		busy && expiring(busy.workId)
+			? `The claim of work ${busy.workId} expired. Run checkmate work recover, then start the test again.`
+			: `Wait for it, or stop it: checkmate work cancel ${busy?.workId} --reason "<why>".`
 	)
 }
 
@@ -1913,29 +1930,28 @@ export function stopPending(events: ExplorationEvent[], explorer: string | null 
 	)
 }
 
-// Ends the processes of a stopped tester, or of every ended claim of the exploration. A tester of a
-// live claim is the one process that a stop ends while the claim is live. Returns the proven processes
+// After a stop: waits for a stopped tester, or ends the processes of every ended claim of the
+// exploration. The supervisor ends a stopped tester, because it holds the tester. Returns the processes
 // that are still alive.
 export function endStopped(store: Store, explorationId: string, explorer?: string) {
+	if (explorer !== undefined) {
+		const pid = explorationEvents(store, explorationId).findLast(
+			(item) => item.step === 'child' && item.explorer === explorer
+		)?.detail.pid
+		if (typeof pid !== 'number') return []
+		const until = Date.now() + 8000
+		while (running(pid) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+		return running(pid) ? [pid] : []
+	}
 	const works = all<{ work_id: string }>(
 		store,
 		"SELECT work_id FROM work WHERE type IN ('qa.explore', 'qa.follow') AND body ->> '$.input.explorationId' = ? ORDER BY rowid",
 		explorationId
 	).map((row) => row.work_id)
-	if (explorer !== undefined) {
-		const child = explorationEvents(store, explorationId).findLast(
-			(item) => item.step === 'child' && item.explorer === explorer
-		)
-		const workId = works.at(-1)
-		if (typeof child?.detail.pid !== 'number' || !workId) return []
-		const ended = endClaimProcess(store, workId, child.detail.pid)
-		if (ended.unknown) console.error(`The processes of tester ${explorer} are not known: ${ended.unknown}`)
-		return ended.left
-	}
 	// An expiry counts as an end only when it is stored.
 	settleWork(store)
 	const lost = works.flatMap((workId) => endLostProcesses(store, workId))
-	if (lost.some((item) => item.unproven.length || item.unknown)) console.error(lostText(lost))
+	if (isHeld(lost)) console.error(lostText(lost))
 	keepToolFolders(store, explorationId)
 	return lost.flatMap((item) => item.left)
 }

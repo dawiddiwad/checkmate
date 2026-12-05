@@ -103,6 +103,7 @@ import {
 	consumerKinds,
 	dispatchWork,
 	endLostProcesses,
+	isHeld,
 	lostText,
 	failCauses,
 	guardWorkWrites,
@@ -2370,7 +2371,7 @@ const commands: Record<string, Command> = {
 		run: (store) => {
 			const lost = endLostProcesses(store)
 			return {
-				status: lost.some((item) => item.left.length || item.unknown) ? 'operational_error' : 'completed',
+				status: isHeld(lost) ? 'operational_error' : 'completed',
 				subject: 'work',
 				reasons: lost.length ? [lostText(lost)] : [],
 				data: { lost },
@@ -3001,13 +3002,11 @@ export function run(argv: string[], io: Io): Outcome {
 			endLostProcesses(store)
 			settleEnded(store)
 		}
-		if (command.write && workCommand) {
-			settleWork(store)
-			endLostProcesses(store)
-		}
+		if (command.write && workCommand) settleWork(store)
 		let reply = prepared ? prepared(store) : command.run!(store, args, context)
 		if (command.write && workCommand) {
-			// A work command can end a claim, for example a cancel. Its processes end after it.
+			// A work command can end a claim, for example a cancel. Its processes end after it. The recover
+			// command did this itself, and its reply says what it found.
 			if (name !== 'work recover') endLostProcesses(store)
 			dispatchWork(store, io.env)
 		}
@@ -3136,6 +3135,13 @@ async function runWorkCommand(tokens: string[]) {
 	try {
 		requireWellFormed(attempt === undefined || Number.isInteger(attempt), 'Give --attempt as a whole number.')
 		reply = await runWork(workspace, workId, process.env, undefined, undefined, attempt)
+		// The cleanup of the data runs when the test has ended and none of its processes is left.
+		const store = openStore(workspace)
+		try {
+			settleEnded(store)
+		} finally {
+			closeStore(store)
+		}
 	} catch (error) {
 		reply = refused('rejected', workId, error)
 	}

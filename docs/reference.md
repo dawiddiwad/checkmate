@@ -368,7 +368,7 @@ The reply of these commands gives `workId`. The status of an exploration gives t
 
 One test of a plan runs at a time. The tests of a plan use the same target instance and the same tool folders. A start of a test and a start of a follow-up are refused while a test or a follow-up of the plan has open work. Wait for the work, or cancel it. Tests of different plans are not serialized.
 
-The completion check of `qa.explore` needs rules only when the plan has a source that Checkmate can read. A plan with no readable source can finish with no rules.
+The completion check of `qa.explore` needs rules only when the plan has a source that Checkmate can read. A plan with no readable source can finish with no rules. A consumer that cannot save rules, such as a person on the work page for a plan with no revision, gives `rulesReason` in the reply. The next built-in test of the plan then derives the rules. The completion check of `qa.follow` needs one journal entry of the work, or `reason` in the reply. It does not need one entry for each answer.
 
 The route of the work type decides the consumer: a work type route for `qa.explore` or `qa.follow`, else the route of the QA service. `claimSeconds` of the QA service route decides the claim time.
 
@@ -395,7 +395,7 @@ An external consumer can poll, claim, report, finish, and fail over HTTP. It can
 
 The supervisor records the person who requested the work as the actor of its writes. It reports its steps, the activity of the testers, the usage of the host, and its processes. Each report renews the claim. The supervisor also sends a report with no items at each quarter of the claim time. The supervisor and its recorders write under the claim, so each of their operations records the work ID. Before it finishes, the supervisor saves the first revision of the plan and the findings run under the claim. The journal entries stay when a work fails.
 
-A refused write is recorded as a rejected operation. That record is bookkeeping of the store: it changes no data of a work and needs no claim. The cleanup debt of a target is bookkeeping too. Each debt belongs to one run or exploration. Checkmate removes only that debt, in one transaction, after its cleanup command passes. One process at a time runs the cleanup command of a debt. The command runs after the processes of the test have ended. If Checkmate stops after the command and before it removes the debt, the command runs again later. Thus a cleanup command must be safe to run two times.
+A refused write is recorded as a rejected operation. That record is bookkeeping of the store: it changes no data of a work and needs no claim. The cleanup debt of a target is bookkeeping too. Each debt belongs to one run or exploration. Checkmate removes only that debt, in one transaction, after its cleanup command passes. One process owns the cleanup command of a debt while the command can still run, and only that process changes the debt. A command that does not stop at its time limit keeps its owner: no second command starts, and the next settlement reports that the cleanup still runs. The command runs after the processes of the test have ended. If Checkmate stops after the command and before it removes the debt, the command runs again later. Thus a cleanup command must be safe to run two times.
 
 #### The end state
 
@@ -420,41 +420,45 @@ When no session is recorded, the work fails with the cause `agent_unavailable`. 
 
 #### The processes of a claim
 
-Checkmate sends a signal only to a process that it can prove the claim started. A process ID, or the ID of a process group, is no proof: the operating system gives a free ID to the next process. Checkmate holds these rules for the processes of a built-in claim:
+A process ID is no identity: the operating system gives a free ID to the next process. Checkmate sends a signal in two cases only, and never to a process group:
 
-1. Each claim has an owner mark, which is a random value. The runner writes the mark to the record of the claim, `.checkmate/tmp/owned/<workId>.<claim>`, before it starts a process. Each process that the runner starts has the mark in its environment as `CHECKMATE_OWNER`, and each descendant inherits it. This includes each tester, the recorder and its host session, the rules session, the merger, the verifier, and each model query.
-2. A process is proven when one of these is true:
-   - Its environment has the owner mark of the claim. A mark in the arguments of a process is no proof.
-   - Its parent is proven.
-   - The record has its process ID and its start time, and the runner saw the process in a later second than its start. Each 2 seconds the runner writes the proven processes to the record.
-3. Checkmate sends SIGTERM, then SIGKILL, to each proven process by its own process ID. It never sends a signal to a process group. It reads the list of processes immediately before it sends the signals.
-4. A process in the record that cannot be proven gets no signal. Checkmate leaves it alive and reports it: in the error output, and in the reply of `checkmate work recover`.
-5. When Checkmate cannot read the list of processes, it sends no signal and keeps the record. It reports that the processes are not known.
-6. Checkmate ends the processes of a claim only when the claim has a stored end: a result, a failure, a cancel, a stored expiry, or a later claim. An expiry that only the clock shows is not sufficient. The stop of one tester is the one exception: it ends that tester and the processes below it while the claim is live.
-7. One process at a time ends the processes of a claim.
-8. The record stays until no proven process is left. Thus a runner that was killed leaves a record. A work command that writes, the review UI, `explore stop`, the next start, and `checkmate work recover` end the processes of each claim that has ended. A command that only reads, such as `work show`, ends no process.
-9. A start is refused while a proven process of an ended claim is alive, or while the processes of an ended claim are not known. The refusal names the processes. Run `checkmate work recover` to try again.
+- A process signals a child that it started itself and that has not exited. The system keeps the ID of such a child.
+- Checkmate signals a process that has the owner mark of a claim in its environment, after the claim has ended.
 
-Some processes can stay alive. Checkmate cannot find a process that has no mark in a readable environment, has no proven parent, and is not in the record. These are the known cases:
+Checkmate holds these rules for the processes of a built-in claim:
 
-- macOS hides the environment of its own system programs, such as `/bin/sh` and `/usr/bin/curl`. Such a process is proven only by its parent or by the record. If its parent exits in the 2 seconds before the runner records it, it stays alive.
-- A process that removes the mark from its environment, and whose parent exits before the runner records it, stays alive.
-- A runner that you start by hand with `checkmate work run` has no mark. Checkmate ends its children, and does not end the runner itself. The runner exits by itself when its claim ends.
+1. Each claim has an owner mark, which is a random value. The runner writes the mark to the record of the claim, `.checkmate/tmp/owned/<workId>.<claim>`, before it starts a process. The runner gives the mark to each process that it starts, as `CHECKMATE_OWNER` in the environment of that process, and each descendant inherits it. The runner does not change its own environment. Thus the mark of a process says: a process of this claim started me.
+2. One function ends the processes of a claim, and each caller uses it: the runner, a stop, a start, the review UI, and `checkmate work recover`. It does nothing until the exact claim has a stored end: a result, a failure, a cancel, a stored expiry, a stored requeue, or a later claim. An expiry that only the clock shows is not sufficient.
+3. That function sends SIGTERM, then SIGKILL, to each process that has the mark, by its own process ID. It reads the mark of each process again immediately before the signal. A mark in the arguments of a process is no proof.
+4. While a claim is live, only its runner ends a process, and only a child that the runner started itself: a tester that you stop with `explore stop --explorer`, and a child that passes its time limit. The processes that such a child started end with the claim.
+5. A runner that gets SIGTERM or SIGINT fails its work first. Then its processes end as after any other end. If the runner cannot store the failure, it ends only the children that it started itself, and it reports that.
+6. Each 2 seconds the runner writes to the record each process that has the mark, and each descendant of one. A recorded process that is alive and shows no mark gets no signal. Checkmate reports it with its process ID and its command.
+7. The record goes only when no process with the mark is left and each recorded process is known to be gone. When the list of processes cannot be read, or does not show a recorded process that the system still has, Checkmate sends no signal, keeps the record, and reports that the processes are not known.
+8. A record for a claim that the work never had is reported and left. Its processes get no signal.
+9. One process at a time ends the processes of a claim.
+10. A new test or follow-up does not start while a claim that is not live still has its record. Each start, from the CLI, the review UI, or a host tool, first stores each expiry and ends the processes of each ended claim. A plan stays held while a claim of its test has no stored end.
 
-Checkmate prefers a process that stays alive to a signal to a process of another program. When `checkmate work recover` reports a process that it cannot prove, examine the process and end it by hand.
+A work command that writes, the review UI, `explore stop`, each start, and `checkmate work recover` end the processes of each claim that has ended. A command that only reads, such as `work show`, ends no process.
+
+`checkmate work recover` ends the processes of each claim that has ended and prints what is left. It exits 1 when a process is left or when the processes are not known. When it reports a process that it cannot prove, examine the process and end it by hand. Then run the command again: the record goes, and a new test can start.
+
+These are the known limits:
+
+- The mark can be copied. A program that puts the mark of a claim into the environment of its own processes makes them processes of the claim for Checkmate. Checkmate does not defend against that.
+- Between the last read of a mark and the signal, a process can end and another process can get its ID. This time is very short.
+- macOS hides the environment of its own system programs, such as `/bin/sh` and `/usr/bin/curl`. Checkmate cannot prove such a process. If the runner recorded it, it is reported. If it started and lost its parent between two records, Checkmate does not know it.
+- A process that removes the mark from its environment is not proven, with the same result.
+- A runner that you start by hand with `checkmate work run` has no mark. Its children end. The runner itself gets no signal and exits by itself when its claim ends.
+
+Checkmate prefers a process that stays alive to a signal to a process of another program.
 
 When the claim of the supervisor has ended, for example after a cancel or an expiry, the supervisor stops:
 
 1. It starts no new tester, recorder, merger, verifier, or rules session, and no new model query.
-2. It ends each proven process of the claim.
-3. It keeps the tool folders in the work folder.
-4. It writes nothing more, and exits.
+2. It keeps the tool folders in the work folder.
+3. It writes nothing more, and exits. The runner then ends the processes of the claim.
 
-A supervisor that cannot read the state of its claim ends no process. It continues until it can read the state.
-
-When the supervisor finishes or fails the work, it ends each proven process that is still alive. A built-in consumer that returns with no result fails its work first, and ends its processes after that.
-
-`checkmate work recover` ends the processes of each claim that has ended and prints what is left. It exits 1 when a proven process is still alive or when the processes are not known.
+A runner that cannot read the state of its claim ends no process. It continues until it can read the state. A built-in consumer that returns with no result fails its work first, and its processes end after that.
 
 A work of an exploration has one attempt and no deadline. A supervisor that stops reporting leaves the work `expired` when its claim expires. Until then the exploration shows its last state. Checkmate does not run the exploration again. Start a new test: `explore start` for the same plan and build requests a new work with a new exploration.
 

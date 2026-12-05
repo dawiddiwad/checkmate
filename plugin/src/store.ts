@@ -25,7 +25,7 @@ export type Store = {
 export type Operation = { actor: string | undefined; command: string; subject: string; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '9'
+const schemaVersion = '10'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -337,7 +337,14 @@ CREATE TABLE work_events (
 `
 const views = `
 CREATE INDEX work_dedupe_key ON work (dedupe_key);
-CREATE INDEX work_events_work ON work_events (work_id);
+CREATE INDEX work_events_work ON work_events (work_id, step);
+CREATE INDEX approvals_subject ON approvals (subject_kind, subject_id);
+CREATE INDEX runs_plan ON runs (plan_id);
+CREATE INDEX explorations_plan ON explorations (plan_id);
+CREATE INDEX exploration_events_exploration ON exploration_events (exploration_id);
+CREATE INDEX journal_entries_exploration ON journal_entries (exploration_id);
+CREATE INDEX handoffs_plan ON handoffs (plan_id);
+CREATE INDEX work_type ON work (type, work_id, dedupe_key);
 CREATE VIEW latest_plans AS
 	SELECT p.* FROM plan_revisions p
 	WHERE p.revision = (SELECT max(revision) FROM plan_revisions WHERE plan_id = p.plan_id);
@@ -423,6 +430,8 @@ const openAttempts = 3
 const openRetryMilliseconds = 250
 
 export function openStore(workspace: string): Store {
+	if (!afterWrite)
+		throw new Error('No oracle work rule is loaded. Import plugin/src/oracle.ts before you open a store.')
 	for (let attempt = 1; ; attempt++) {
 		try {
 			return openStoreOnce(workspace)
@@ -520,6 +529,20 @@ export function execute(store: Store, sql: string, ...parameters: SQLInputValue[
 	store.db.prepare(sql).run(...parameters)
 }
 
+export type WriteHook = (
+	store: Store,
+	operation: { command: string; subject: string },
+	operationId: string,
+	at: string,
+	actor: string
+) => void
+
+let afterWrite: WriteHook | undefined
+
+export function onWrite(hook: WriteHook) {
+	afterWrite = hook
+}
+
 export function write(
 	store: Store,
 	operation: Operation,
@@ -535,6 +558,7 @@ export function write(
 		workId = store.work?.(at)
 		const { reply, subjects } = change(id, at, actor)
 		recordOperation(store, { ...operation, id, at, actor }, reply, subjects, workId)
+		afterWrite!(store, operation, id, at, actor)
 		store.db.exec('COMMIT')
 		return reply
 	} catch (error) {

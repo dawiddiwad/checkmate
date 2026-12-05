@@ -22,6 +22,8 @@ import { mergedClaims, runDetail } from '../../plugin/src/views.ts'
 import { fakeClaude } from '../claude.ts'
 import { binary as cli } from './packed-cli.ts'
 import { beginRun, checkAssertion, closeTest, finishRun } from '../../plugin/src/runs.ts'
+import { claimWork, failWork, openWork } from '../../plugin/src/work.ts'
+import { answerWait } from '../../plugin/src/oracle.ts'
 
 let browser: Browser
 
@@ -930,6 +932,109 @@ test('The number keys answer a question and accept a waiting run in Needs you �
 	assert.equal(await check.evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open), false)
 	await page.keyboard.press('ArrowLeft')
 	await page.waitForURL(/\/runs\/run-7$/)
+})
+
+test('Answer a question that an oracle consumer holds in Needs you — the row hides the holder, or the answer leaves the work open.', async ({
+	t,
+}) => {
+	const { workspace, url } = await prepared(t)
+	const workId = read(
+		workspace,
+		(db) => openWork(db, 'oracle').find((work) => work.dedupeKey === answerWait('checkout', 'G1').key)!.workId
+	)
+	must(workspace, ['work', 'claim', workId, '--consumer', 'oracle-bot', '--seconds', '3600'])
+	const { page } = await pageFor(t, url)
+	const focusOn = (selector: string) =>
+		page.waitForFunction((wanted) => document.activeElement?.matches(wanted), selector)
+	await page.goto(new URL('/plans/checkout?view=needs&item=g%3AG1', url).href)
+	await page
+		.locator('[data-drawer] .sc-notice', { hasText: 'oracle-bot holds this work until' })
+		.filter({ hasText: 'Your decision takes it over.' })
+		.waitFor()
+	await page.goto(new URL('/plans/checkout?view=needs&focus=list&at=g%3AG1', url).href)
+	const needs = page.getByRole('list', { name: 'Needs you' })
+	const row = needs.locator('[data-row][data-key="g:G1"]')
+	assert.match((await row.locator('.sc-c-meta').textContent()) ?? '', /taken by oracle-bot/)
+	assert.doesNotMatch(
+		(await needs.locator('[data-row][data-key="g:G2"] .sc-c-meta').textContent()) ?? '',
+		/taken by/,
+		'an unclaimed row shows no holder'
+	)
+	await focusOn('[data-row][data-key="g:G1"]')
+	await page.keyboard.press('1')
+	await page.locator('dialog[data-confirm][open]').waitFor()
+	await page.keyboard.press('Enter')
+	await row.waitFor({ state: 'detached' })
+	const steps = read(workspace, (db) =>
+		db.db
+			.prepare('SELECT step, detail FROM work_events WHERE work_id = ? ORDER BY rowid')
+			.all(workId)
+			.map((event) => [event.step, JSON.parse(String(event.detail))])
+	)
+	assert.deepEqual(
+		steps.map(([step]) => step),
+		['requested', 'claimed', 'requeued', 'claimed', 'result']
+	)
+	assert.deepEqual([steps[2][1].cause, steps[3][1].kind, steps[3][1].consumer], ['taken_over', 'human', 'oracle'])
+})
+
+test('Answer a question whose oracle work a consumer failed — the drawer hides the failure, or the person cannot decide.', async ({
+	t,
+}) => {
+	const { workspace, url } = await prepared(t)
+	const workId = read(workspace, (db) => {
+		const work = openWork(db, 'oracle').find((item) => item.dedupeKey === answerWait('checkout', 'G1').key)!
+		const token = claimWork(db, actor, { workId: work.workId, consumer: 'oracle-bot' }).data.token as string
+		failWork(db, actor, { token, cause: 'refused', reasons: ['The source does not say.'] })
+		return work.workId
+	})
+	const { page } = await pageFor(t, url)
+	await page.goto(new URL('/plans/checkout?view=needs&item=g%3AG1', url).href)
+	await page
+		.locator('[data-drawer] .sc-notice', { hasText: 'oracle-bot failed this work: The source does not say.' })
+		.filter({ hasText: 'Checkmate does not request it again. Decide it here.' })
+		.waitFor()
+	await page.goto(new URL('/plans/checkout?view=needs&focus=list&at=g%3AG1', url).href)
+	const row = page.getByRole('list', { name: 'Needs you' }).locator('[data-row][data-key="g:G1"]')
+	assert.match((await row.locator('.sc-c-meta').textContent()) ?? '', /failed by oracle-bot/)
+	await page.waitForFunction(() => document.activeElement?.matches('[data-row][data-key="g:G1"]'))
+	await page.keyboard.press('1')
+	await page.locator('dialog[data-confirm][open]').waitFor()
+	await page.keyboard.press('Enter')
+	await row.waitFor({ state: 'detached' })
+	const steps = read(workspace, (db) =>
+		db.db
+			.prepare('SELECT step FROM work_events WHERE work_id = ? ORDER BY rowid')
+			.all(workId)
+			.map((event) => event.step)
+	)
+	assert.deepEqual(steps, ['requested', 'claimed', 'failed', 'wait_ended'])
+	assert.equal(
+		read(workspace, (db) => db.db.prepare("SELECT count(*) AS n FROM decisions WHERE gap_id = 'G1'").get())?.n,
+		1
+	)
+})
+
+test('See a wait that has no oracle work in Needs you — the list drops it with no notice.', async ({ t }) => {
+	const { workspace, url } = await prepared(t)
+	read(workspace, (db) =>
+		db.db
+			.prepare(
+				`INSERT INTO work_events (work_id, at, step, who, status, detail, operation_id)
+				SELECT e.work_id, e.at, 'cancelled', NULL, 'stopped', '{}', e.operation_id FROM work_events e
+				JOIN work w ON w.work_id = e.work_id WHERE w.dedupe_key = ?`
+			)
+			.run(answerWait('checkout', 'G1').key)
+	)
+	const { page } = await pageFor(t, url)
+	await page.goto(new URL('/plans/checkout?view=needs', url).href)
+	await page
+		.locator('.sc-notice', { hasText: 'Checkmate could not make oracle work for some waits of this plan.' })
+		.filter({ hasText: 'Question G1 has no oracle work. The next write requests it.' })
+		.waitFor()
+	const needs = page.getByRole('list', { name: 'Needs you' })
+	await needs.locator('[data-row][data-key="g:G2"]').waitFor()
+	assert.equal(await needs.locator('[data-row][data-key="g:G1"]').count(), 0)
 })
 
 test('Stop the follow-up of a session test that its session does not continue — the test stays Following and the stop is refused.', async ({

@@ -8,6 +8,8 @@ import { dataFlags, operationAllowed, readinessHint } from './targets.ts'
 import { dataSummary, requireDataFor } from './resets.ts'
 import { observeFromValues } from './recipes.ts'
 import { all, canonical, completed, digest, execute, one, ulid, write } from './store.ts'
+import { decideWait } from './work.ts'
+import { answerWait, approveWait } from './oracle.ts'
 import { requireBuild, softProblems, uncoveredRequirements, unverifiedAssertions } from './contracts.ts'
 import type { PlanDraft, Test } from './contracts.ts'
 import {
@@ -988,6 +990,7 @@ export function answerGap(store: Store, actor: string | undefined, input: GapAns
 		const source = input.source ?? null
 		if (source !== null) requireText(source, 'source (--source)')
 		requireWellFormed(kind !== 'clarify' || source, 'A clarification needs a source (--source)')
+		decideWait(store, operationId, at, actor, 'gap answer', answerWait(input.planId, input.gapId))
 		if (input.gapId.includes('/')) {
 			planRequest(store, input.planId)
 			const entry = answerQuestion(store, actor, operationId, {
@@ -1450,6 +1453,14 @@ function decidePlan(store: Store, actor: string | undefined, input: Verdict, ver
 		latestCheck(store, reference.id, reference.revision)
 		expectDigest(revision.sha256, input.expectSha256, subject)
 		expectDecision(store, 'plan', subject, input.expectDecision)
+		decideWait(
+			store,
+			operationId,
+			at,
+			actor,
+			command,
+			approveWait(reference.id, reference.revision, revision.sha256)
+		)
 		return {
 			reply: recordApproval(store, actor, operationId, {
 				kind: 'plan',
@@ -1849,20 +1860,14 @@ export function finalizedResults(store: Store, planId: string) {
 }
 
 export function rejectedRuns(store: Store, planId: string) {
-	const rows = all<{ run_id: string; target_id: string; target_revision: number; sha256: string }>(
+	const rows = all<{ run_id: string }>(
 		store,
-		'SELECT r.run_id, r.target_id, r.target_revision, s.sha256 FROM runs r JOIN results s ON s.run_id = r.run_id WHERE r.plan_id = ?',
+		`SELECT r.run_id FROM runs r JOIN results s ON s.run_id = r.run_id
+		WHERE r.plan_id = ? AND s.sha256 || ':rejected' = (SELECT a.subject_sha256 || ':' || a.verdict FROM approvals a
+			WHERE a.subject_kind = 'result' AND a.subject_id = r.run_id ORDER BY a.rowid DESC LIMIT 1)`,
 		planId
 	)
-	const policies = new Map<string, 'required' | 'none'>()
-	const policy = (row: (typeof rows)[number]) => {
-		const key = `${row.target_id}@${row.target_revision}`
-		if (!policies.has(key))
-			policies.set(key, approvalPolicy(targetRevision(store, row.target_id, row.target_revision).profile).result)
-		return policies.get(key)!
-	}
-	const rejected = rows.filter((row) => approvalState(store, 'result', row.run_id, row.sha256, policy(row)).rejected)
-	return new Set(rejected.map((row) => row.run_id))
+	return new Set(rows.map((row) => row.run_id))
 }
 
 export function selectedOutcome(result: Result, testId: string) {

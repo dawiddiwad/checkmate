@@ -3,7 +3,7 @@ import type { Context } from './layout.ts'
 import { notice } from './components/notice.ts'
 import { button, formButton } from './components/button.ts'
 import { field, textArea, textInput } from './components/field.ts'
-import { actorLimit, html, short } from './html.ts'
+import { actorLimit, clock, html, short, time } from './html.ts'
 
 export type FormState = {
 	values: Record<string, string>
@@ -25,6 +25,37 @@ export type Verdict = {
 	intro?: Html | ''
 	extra?: Html
 	foot?: Html
+}
+
+type HeldWork = {
+	state: string
+	claim: { consumer: string; expiresAt: string } | null
+	failure: { by: string | null; reasons: string[] } | null
+}
+
+export function heldNotice(work: HeldWork | null) {
+	if (work?.state === 'failed')
+		return notice({
+			kind: 'warn',
+			content: html`<p>
+				${work.failure?.by ?? 'The consumer'} failed this work: ${work.failure?.reasons.join(' ') ?? ''}
+				Checkmate does not request it again. Decide it here.
+			</p>`,
+		})
+	if (work?.state === 'expired')
+		return notice({
+			kind: 'warn',
+			content: html`<p>No consumer finished this work. Checkmate does not request it again. Decide it here.</p>`,
+		})
+	if (!work?.claim) return ''
+	const claim = work.claim
+	return notice({
+		kind: 'info',
+		content: html`<p>
+			${claim.consumer} holds this work until ${time(claim.expiresAt, clock(claim.expiresAt))}. Your decision
+			takes it over.
+		</p>`,
+	})
 }
 
 export function emptyState(): FormState {

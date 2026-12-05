@@ -34,6 +34,7 @@ type ClaimRow = ReturnType<typeof mergedClaims>[number]
 type Detail = ReturnType<typeof claimDetails>[number]
 type QuestionRow = ReturnType<typeof mergedQuestions>[number]
 type Waiting = ReturnType<typeof needsYou>['items'][number]
+export type ShownWork = { claim: Waiting['claim']; failure: Waiting['failure']; state: Waiting['workState'] }
 
 export type Kind =
 	'permission' | 'finding' | 'defect' | 'rejected' | 'question' | 'answered' | 'deferred' | 'gap' | 'approval'
@@ -56,6 +57,7 @@ export type Item = {
 	question: QuestionRow | null
 	waiting: Waiting | null
 	permission: Permission | null
+	work: ShownWork | null
 }
 
 export type Area = { label: string; rules: string[]; cells: CellStatus[] }
@@ -88,7 +90,17 @@ export function latestClaimBuild(detail: Detail | null) {
 	return detail?.builds.findLast((on) => on.state !== 'not_retested') ?? detail?.builds.at(-1) ?? null
 }
 
-function claimItem(planId: string, claim: ClaimRow, detail: Detail | null, needs: boolean): Item {
+function shownWork(waiting: Waiting): ShownWork {
+	return { claim: waiting.claim, failure: waiting.failure, state: waiting.workState }
+}
+
+function workWords(work: ShownWork | null) {
+	if (work?.state === 'failed') return `failed by ${work.failure?.by ?? 'its consumer'}`
+	if (work?.state === 'expired') return 'not finished by its consumer'
+	return work?.claim ? `taken by ${work.claim.consumer}` : ''
+}
+
+function claimItem(claim: ClaimRow, detail: Detail | null, needs: boolean, work: ShownWork | null): Item {
 	const kind: Kind =
 		claim.state === 'rejected' ? 'rejected' : oracleStates.includes(claim.state) ? 'finding' : 'defect'
 	const latest = latestClaimBuild(detail)
@@ -124,10 +136,11 @@ function claimItem(planId: string, claim: ClaimRow, detail: Detail | null, needs
 		question: null,
 		waiting: null,
 		permission: null,
+		work,
 	}
 }
 
-function questionItem(question: QuestionRow, needs: boolean): Item {
+function questionItem(question: QuestionRow, needs: boolean, work: ShownWork | null): Item {
 	const open = question.answer === null
 	return {
 		key: `q:${question.id}`,
@@ -152,6 +165,7 @@ function questionItem(question: QuestionRow, needs: boolean): Item {
 		question,
 		waiting: null,
 		permission: null,
+		work,
 	}
 }
 
@@ -175,6 +189,7 @@ function waitingItem(planId: string, waiting: Waiting): Item {
 			question: null,
 			waiting,
 			permission: null,
+			work: shownWork(waiting),
 		}
 	const plan = waiting.kind === 'plan'
 	return {
@@ -195,10 +210,11 @@ function waitingItem(planId: string, waiting: Waiting): Item {
 		question: null,
 		waiting,
 		permission: null,
+		work: shownWork(waiting),
 	}
 }
 
-function permissionItem(item: Permission): Item {
+function permissionItem(item: Permission & { work: { claim: Waiting['claim'] } }): Item {
 	return {
 		key: `perm:${requestName(item)}`,
 		kind: 'permission',
@@ -217,19 +233,26 @@ function permissionItem(item: Permission): Item {
 		question: null,
 		waiting: null,
 		permission: item,
+		work: { claim: item.work.claim, failure: null, state: item.work.claim ? 'claimed' : 'requested' },
 	}
 }
 
 export function reviewOf(store: Store, planId: string, harness?: Context['harness']) {
 	const map = ruleMap(store, planId)
 	const details = new Map(claimDetails(store, planId).map((detail) => [detail.id, detail]))
-	const waiting = needsYou(store).items.filter((item) => item.planId === planId)
-	const waits = new Set(waiting.map((item) => `${item.kind}:${item.id}`))
+	const queue = needsYou(store)
+	const waiting = queue.items.filter((item) => item.planId === planId)
+	const waits = new Map(waiting.map((item) => [`${item.kind}:${item.id}`, shownWork(item)]))
 	const claims = mergedClaims(store, planId).map((claim) =>
-		claimItem(planId, claim, details.get(claim.id) ?? null, waits.has(`claim:${claim.id}`))
+		claimItem(
+			claim,
+			details.get(claim.id) ?? null,
+			waits.has(`claim:${claim.id}`),
+			waits.get(`claim:${claim.id}`) ?? null
+		)
 	)
 	const questions = mergedQuestions(store, planId).map((question) =>
-		questionItem(question, waits.has(`question:${question.id}`))
+		questionItem(question, waits.has(`question:${question.id}`), waits.get(`question:${question.id}`) ?? null)
 	)
 	const others = waiting.filter((item) => ['gap', 'plan', 'result'].includes(item.kind))
 	const known = new Set(map.rows.map((row) => row.rule.id))
@@ -261,6 +284,7 @@ export function reviewOf(store: Store, planId: string, harness?: Context['harnes
 		explorations,
 		running,
 		storable: storableDefects(store, planId).reduce((sum, item) => sum + item.claims.length, 0),
+		problems: queue.problems.filter((problem) => problem.planId === null || problem.planId === planId),
 		approvalRequired: approvalPolicy(target.profile).plan === 'required',
 	}
 }
@@ -446,6 +470,8 @@ export function itemRow(context: Context, review: Review, item: Item, id: string
 			: optionsOf(context, review, item)
 	const options = asked ? rowOptions(context, asked, list) : listed.length ? optionsBox(listed) : ''
 	const extra = extraOf(context, review, item)
+	const taken = workWords(item.work)
+	const meta = [taken, item.meta].filter(Boolean).join(' · ')
 	return listRow({
 		id,
 		key: item.key,
@@ -465,8 +491,8 @@ export function itemRow(context: Context, review: Review, item: Item, id: string
 		title: item.title,
 		titleText: item.title,
 		titleHref: opened,
-		meta: asked ? waitsFor(asked) : item.meta,
-		metaText: asked ? undefined : item.meta,
+		meta: asked ? html`${waitsFor(asked)}${taken ? ` · ${taken}` : ''}` : meta,
+		metaText: asked ? undefined : meta,
 		options,
 		extra,
 	})

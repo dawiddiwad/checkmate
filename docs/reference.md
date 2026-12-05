@@ -201,7 +201,7 @@ See [Factory workflows](factory.md) for the three complete paths and the ownersh
 
 ## Work
 
-A work is one unit that Checkmate hands to a service. Its type names the service, for example `qa.explore`. The [work envelope](../plugin/contracts/work.schema.json) does not change after the request. No command requests work in this version. The commands below read and handle work that exists.
+A work is one unit that Checkmate hands to a service. Its type names the service, for example `qa.explore`. The [work envelope](../plugin/contracts/work.schema.json) does not change after the request. Checkmate requests oracle work itself. No command requests work of another service in this version. The commands below read and handle work that exists.
 
 ```sh
 checkmate work list [--open] [--service <qa|factory|oracle|assistant>] [--subject <id>]
@@ -223,7 +223,7 @@ Checkmate derives the state of a work from its events and the clock. No command 
 | `result`    | The completion check passed. This state is final.                                    |
 | `failed`    | The consumer failed the work with a fixed cause. This state is final.                |
 | `expired`   | The deadline passed, or the last attempt expired. This state is final.               |
-| `cancelled` | A person stopped the work. This state is final.                                      |
+| `cancelled` | A person or Checkmate stopped the work. This state is final.                         |
 
 `work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`. The default is the claim time of the route of the service, or 120 seconds. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores a repeated `--seq`. `--items` reads a JSON array of progress items on standard input. One report is one progress event. A report without items renews the claim. A `process` item needs a built-in consumer.
 
@@ -272,7 +272,8 @@ A route names the consumer of a service or of one work type. Settings > Services
 | `human`    | Nothing. A person takes the work.                                                              |
 
 - A work type route wins over the route of its service. The defaults are QA `builtin`, Factory `human`, and Oracle `human`.
-- `oracle.approve` and `oracle.accept` are guarded. The route of the oracle does not apply to them. They stay with a person until you give each of them a work type route.
+- `oracle.approve` and `oracle.accept` are guarded. The route of the oracle does not apply to them. They stay with a person until you give each of them a work type route. A person can always decide them. A claim of another kind decides them only when the route of that type names its kind.
+- `plan promote` is guarded and has no route. Checkmate refuses it under a work claim.
 - A built-in oracle route needs `"confirmed": "ai-oracle"`. With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.
 - `assistant.turn` has no route. Checkmate refuses a route for it.
 - A person can take any work that has no live claim, whatever its route says.
@@ -288,6 +289,40 @@ Checkmate starts at most one runner for each attempt of a work. It marks the att
 `assistant.turn` has no route, so Checkmate starts no runner for it.
 
 `next` holds the links that request the next work automatically: `reviseAfterAnswer`, `fixAfterAcceptedClaim`, `retestAfterBuild`, `planAfterBuild`, and `exploreAgain` with `maxExplorations`. Each link is off by default. In this version no link requests work yet.
+
+### Oracle work
+
+Each of these five waits on the oracle is one `oracle.*` work. Other waits stay as they are: a paused session test, a planner request, and a setup request are not oracle work.
+
+| Type             | Subject                           | Input fields                          | Decision commands                |
+| ---------------- | --------------------------------- | ------------------------------------- | -------------------------------- |
+| `oracle.answer`  | plan ID                           | `planId`, `gapId`                     | `gap answer`                     |
+| `oracle.approve` | plan ID                           | `planId`, `revision`, `sha256`        | `plan approve`, `plan reject`    |
+| `oracle.accept`  | run ID                            | `runId`, `planId`, `sha256`           | `result accept`, `result reject` |
+| `oracle.triage`  | plan ID                           | `planId`, `claimId`                   | `claim accept`, `claim reject`   |
+| `oracle.permit`  | exploration ID or chat message ID | `askerId`, `requestId`, `who`, `tool` | `explore permit`                 |
+
+Checkmate requests the work in the transaction of the record that creates the wait. A decision command finishes the work in its own operation. The same decision in the review UI also finishes it. A decision with no claim token takes the work as a person. If a consumer holds a live claim, the decision takes the work over, and the old token stops working. A consumer that holds the claim sets `CHECKMATE_WORK` to its token and runs the decision command. `work finish` alone is refused and names the decision command.
+
+The claim token of an oracle work decides only the wait of that work. Each decision command checks this inside its write, before it records the decision. The check does not depend on the state of the other work: a decision on another wait under that token is refused when the other work is open, failed, expired, or missing, and nothing is written. A claim token of other work decides an unguarded wait as a person, and never a guarded one.
+
+A wait that ends with no decision cancels its work. When a work is cancelled and its wait is still open, the next write requests a new work. Checkmate does not request a failed or expired work again. Its wait stays in the inbox, and a person decides it with the same decision command or in the review UI. When that wait ends, Checkmate adds the event `wait_ended` to the failed or expired work. If the same wait opens again later, it is a new wait and gets new work. The key of `oracle.approve` includes the SHA-256 digest of the plan revision, so a plan that changes gets new approval work. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. The hold and the work end at the same time. Checkmate does not request it again.
+
+The dedupe key of an oracle work is its type and the SHA-256 digest of the identity fields of the wait, for example the plan ID and the gap ID. Two different waits cannot have the same key. A dedupe key is unique among the unfinished works of one type.
+
+`checkmate inbox` lists the waits with their oracle work. In `--json`, each item has `work.workId`, `work.state`, `work.claim`, and `work.failure`. The text output adds a column that says what happened to the work: `claimed:<consumer>`, or a sentence such as `oracle-bot failed this work: <reasons> Checkmate does not request it again. Decide it yourself.`
+
+If Checkmate cannot read the waits of one plan, the other plans are not affected. Their writes continue. The open work of that plan stays open. `checkmate inbox` shows a `problem` line with the plan ID and the reason, `--json` has `problems`, and the review UI shows the same notice in Needs you. An oracle work that cannot be read is handled the same way: the other waits are not affected, the work stays as it is, and the inbox shows its wait as a problem.
+
+A rejected plan revision is a finished decision, so it is not in the inbox. `checkmate status` and the plan page show the rejection and its rationale. The next step is `plan edit`, which a person starts.
+
+An external oracle uses these steps:
+
+```sh
+checkmate work next --service oracle
+checkmate work claim <workId> --consumer <name>
+CHECKMATE_WORK=<token> checkmate gap answer <planId> <gapId> --kind clarify --value "<answer>" --rationale "<why>"
+```
 
 ## Record and limits
 

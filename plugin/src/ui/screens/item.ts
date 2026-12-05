@@ -12,7 +12,7 @@ import { evidenceFiles, evidencePreview } from '../components/evidence-viewer.ts
 import { recordFacts } from '../components/facts.ts'
 import { wordMark } from '../components/status-mark.ts'
 import { size } from '../evidence.ts'
-import { keptText, returnFields } from '../forms.ts'
+import { heldNotice, keptText, returnFields } from '../forms.ts'
 import { planDetail } from '../../views.ts'
 import { html, plural, time, words } from '../html.ts'
 import { buildLabel, itemTag, latestClaimBuild, optionsOf, outside, reviewHref } from '../review.ts'
@@ -290,7 +290,7 @@ export function recordDrawer(
 			facts: item.claim || item.kind === 'approval' ? '' : questionFacts(review, item),
 			options,
 		}),
-		body,
+		body: item.kind === 'approval' ? body : html`${heldNotice(item.work)}${body}`,
 	})
 }
 

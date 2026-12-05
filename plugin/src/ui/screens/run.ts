@@ -1,5 +1,5 @@
 import type { Store } from '../../store.ts'
-import { evidenceBytes, planDetail, runDetail } from '../../views.ts'
+import { evidenceBytes, inbox, planDetail, runDetail } from '../../views.ts'
 import { decisionToken, planRevision, planRunGaps } from '../../plans.ts'
 import type { EvidenceFile } from '../evidence.ts'
 import type { FormState } from '../forms.ts'
@@ -14,7 +14,7 @@ import { downloadMenu } from '../components/menu.ts'
 import { notice } from '../components/notice.ts'
 import { statusCounts, statusMark } from '../components/status-mark.ts'
 import { shownAsText } from '../evidence.ts'
-import { emptyState, recordPanel, returnFields, verdictPanel } from '../forms.ts'
+import { emptyState, heldNotice, recordPanel, returnFields, verdictPanel } from '../forms.ts'
 import { costText, hasMetadata, html, join, metadataList, plural, short, time, words } from '../html.ts'
 import { runStatus } from '../lists.ts'
 import { navigator, reviewOf } from '../review.ts'
@@ -389,6 +389,10 @@ function retestList(detail: Detail) {
 	</div>`
 }
 
+function acceptanceClaim(store: Store, runId: string) {
+	return inbox(store).results.find((result) => result.runId === runId)?.work ?? null
+}
+
 export function decisionPanel(
 	store: Store,
 	context: Context,
@@ -450,7 +454,7 @@ export function decisionPanel(
 			staleMessage: `${detail.runId} has a new result. Review it before you decide.`,
 			extra,
 			foot,
-			intro: html`${retestList(detail)}${inconclusiveList(detail)}`,
+			intro: html`${heldNotice(acceptanceClaim(store, detail.runId))}${retestList(detail)}${inconclusiveList(detail)}`,
 		},
 		state ?? emptyState()
 	)

@@ -44,7 +44,12 @@ export function promotePlan(
 	actor: string | undefined,
 	input: { reference: string; runId: string; build: string; rationale: string }
 ) {
-	return write(store, { actor, command: 'plan promote', subject: input.reference, input }, (operationId) => {
+	return write(store, { actor, command: 'plan promote', subject: input.reference, input }, (operationId, at) => {
+		requireCondition(
+			store.work?.(at) === undefined,
+			'plan promote is guarded. It stays with a person, so it cannot run under a work claim.',
+			'Run plan promote with no claim token.'
+		)
 		const reference = revisionReference(requireText(input.reference, 'plan reference'), 'plan reference')
 		requireWellFormed(reference.revision !== null, 'Name the plan revision to promote.')
 		const build = requireBuild(input.build)

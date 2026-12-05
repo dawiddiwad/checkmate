@@ -23,6 +23,7 @@ import { bulkBar } from '../components/bulk-bar.ts'
 import { button } from '../components/button.ts'
 import { emptyLine } from '../components/empty-state.ts'
 import { groupHeader, listRow, optionsBox } from '../components/list-row.ts'
+import { notice as noticeBox } from '../components/notice.ts'
 import { crumbBar } from '../components/page-heading.ts'
 import { wordMark } from '../components/status-mark.ts'
 import { keptText, messages } from '../forms.ts'
@@ -361,9 +362,22 @@ function panel(context: Context, review: Review, view: string, current: string, 
 			</div>
 			<div class="sc-h-tools" data-actions>${tools}</div>
 		</header>
-		${view === 'needs' ? blockingOf(review, groups, view) : ''}
+		${view === 'needs' ? problemsOf(review) : ''} ${view === 'needs' ? blockingOf(review, groups, view) : ''}
 		${view === 'rules' ? rulesList(context, review) : listOf(context, review, view, groups, title)}
 	</section>`
+}
+
+function problemsOf(review: Review) {
+	if (!review.problems.length) return ''
+	return noticeBox({
+		kind: 'warn',
+		content: html`<div>
+			<p>Checkmate could not make oracle work for some waits of this plan. They are not in this list.</p>
+			<ul>
+				${review.problems.map((problem) => html`<li>${problem.reason}</li>`)}
+			</ul>
+		</div>`,
+	})
 }
 
 export function reviewPage(

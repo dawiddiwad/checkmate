@@ -5,6 +5,8 @@ import { interruptedSupervisor } from './explorers.ts'
 import { addRequestEvent, isRequestId, requestOf, requestStopped } from './requests.ts'
 import { requireChoice, requireCondition, requireWellFormed } from './contracts.ts'
 import { explorerActor } from './recorder.ts'
+import type { OpenWork } from './work.ts'
+import { decideWork, insertWork, latestWork, openWork, withdrawWork } from './work.ts'
 import { chatCommandAllowed } from '../pi/permission.mjs'
 
 export const permissionDecisions = ['allow', 'allow-kind', 'allow-tool', 'always', 'deny', 'stop'] as const
@@ -43,7 +45,7 @@ export type ForceRule = {
 	at: string
 	requestId: string
 }
-export type ClosedCause = 'timeout' | 'ui-stopped' | 'stopped' | 'interrupted' | 'disconnected'
+export type ClosedCause = 'timeout' | 'ui-stopped' | 'stopped' | 'interrupted' | 'disconnected' | 'withdrawn'
 export type PermissionRequestInput = {
 	askerId: string
 	who: string
@@ -51,6 +53,7 @@ export type PermissionRequestInput = {
 	input: unknown
 	suggestions: Suggestion[]
 	cwd?: string
+	holdSeconds?: number
 	// The Checkmate command line of this workspace, for a chat turn's own command.
 	checkmate?: string
 }
@@ -61,7 +64,10 @@ export const closedText: Record<ClosedCause, string> = {
 	stopped: 'the tester or the run stopped',
 	interrupted: 'the run supervisor stopped before the end',
 	disconnected: 'the asking session stopped waiting',
+	withdrawn: 'the oracle work ended with no answer',
 }
+
+export const permissionHoldSeconds = 590
 
 const maxText = 2000
 const requestStep = 'permission'
@@ -182,8 +188,24 @@ export function explorationPermissions(store: Store, askerId: string) {
 	return permissionsOf(rows(store, undefined, askerId))
 }
 
-export function openPermissions(store: Store, planId?: string) {
+function permitKey(askerId: string, requestId: string) {
+	return `oracle.permit:${askerId}/${requestId}`
+}
+
+function undecidedPermissions(store: Store, planId?: string) {
 	return permissionsOf(rows(store, planId, undefined)).filter((item) => !item.decision)
+}
+
+export function openPermissions(store: Store, planId?: string): Array<Permission & { work: OpenWork }> {
+	const open = new Map(
+		openWork(store, 'oracle')
+			.filter((work) => work.type === 'oracle.permit')
+			.map((work) => [work.dedupeKey, work])
+	)
+	return undecidedPermissions(store, planId).flatMap((item) => {
+		const work = open.get(permitKey(item.askerId, item.id))
+		return work ? [{ ...item, work }] : []
+	})
 }
 
 function ruleScope(store: Store, askerId: string) {
@@ -304,7 +326,7 @@ export function requestPermission(store: Store, input: PermissionRequestInput) {
 		command: fromRequest ? 'request permission' : 'explore permission',
 		subject: input.askerId,
 	}
-	return write(store, { ...operation, input: { who: input.who, tool: input.tool } }, (operationId, at) => {
+	return write(store, { ...operation, input: { who: input.who, tool: input.tool } }, (operationId, at, writer) => {
 		requireCondition(
 			fromRequest || !interruptedSupervisor(explorationEvents(store, input.askerId)),
 			`Exploration ${input.askerId} was interrupted. The permission request is closed.`
@@ -368,9 +390,25 @@ export function requestPermission(store: Store, input: PermissionRequestInput) {
 				operationId,
 				at
 			)
+		const held = !force && !chatAllowed
+		const work = held
+			? insertWork(store, operationId, at, writer, {
+					type: 'oracle.permit',
+					subject: input.askerId,
+					input: { askerId: input.askerId, requestId: id, who: input.who, tool: input.tool },
+					dedupeKey: permitKey(input.askerId, id),
+					attempts: 10,
+					deadlineSeconds: input.holdSeconds ?? permissionHoldSeconds,
+					cause: null,
+				}).body.workId
+			: null
 		return {
-			reply: completed(input.askerId, { id, byRule: Boolean(force) || chatAllowed }),
-			subjects: [fromRequest ? `request:${input.askerId}` : `exploration:${input.askerId}`, 'permissions'],
+			reply: completed(input.askerId, { id, byRule: !held }),
+			subjects: [
+				fromRequest ? `request:${input.askerId}` : `exploration:${input.askerId}`,
+				'permissions',
+				...(work ? [work] : []),
+			],
 		}
 	}).data as { id: string; byRule: boolean }
 }
@@ -398,7 +436,7 @@ export function decidePermission(
 			!request.decision,
 			`Permission request ${request.id} of ${request.askerId} has an answer already: ${request.decision?.text}. Nothing changed.`
 		)
-		const cause = permissionClosedCause(store, request)
+		const cause = permissionClosedCause(store, request, new Date(at))
 		requireCondition(
 			!cause,
 			`Permission request ${request.id} of ${request.askerId} closed because ${cause ? closedText[cause] : ''}. Nothing changed.`
@@ -431,9 +469,12 @@ export function decidePermission(
 			operationId,
 			at
 		)
+		const work = latestWork(store, permitKey(request.askerId, request.id), new Date(at))
+		requireCondition(work, `Permission request ${request.id} of ${request.askerId} has no oracle work.`)
+		decideWork(store, work.workId, operationId, at, who, { command: operation.command, decision: choice })
 		return {
 			reply: completed(request.askerId, { requestId: request.id, decision: choice, who: request.tester }),
-			subjects: subjectsOf(request),
+			subjects: [...subjectsOf(request), work.workId],
 		}
 	})
 	if (choice === 'stop') stop((reply.data.who as string | null) ?? undefined, reason)
@@ -453,16 +494,18 @@ export function closePermission(store: Store, askerId: string, requestId: string
 			const request = findPermission(store, askerId, requestId)
 			if (request.decision) return { reply: completed(askerId, { closed: false }), subjects: [] }
 			addDecision(store, request, 'closed', { by: 'checkmate', text: closedText[cause], cause }, operationId, at)
+			const work = latestWork(store, permitKey(askerId, requestId), new Date(at))
+			const withdrawn = work && withdrawWork(store, work.workId, operationId, at, 'checkmate', closedText[cause])
 			return {
 				reply: completed(askerId, { closed: true }),
-				subjects: subjectsOf(request),
+				subjects: [...subjectsOf(request), ...(withdrawn ? [withdrawn.workId] : [])],
 			}
 		}
 	).data.closed as boolean
 }
 
 export function closeOpenPermissions(store: Store, cause: ClosedCause) {
-	for (const item of openPermissions(store)) closePermission(store, item.askerId, item.id, cause)
+	for (const item of undecidedPermissions(store)) closePermission(store, item.askerId, item.id, cause)
 }
 
 function decisionBody(decision: Record<string, unknown>) {
@@ -517,7 +560,10 @@ function stoppedSince(store: Store, request: Permission) {
 	)
 }
 
-export function permissionClosedCause(store: Store, request: Permission): ClosedCause | undefined {
+export function permissionClosedCause(store: Store, request: Permission, now = new Date()): ClosedCause | undefined {
 	if (stoppedSince(store, request)) return 'stopped'
 	if (!request.fromRequest && interruptedSupervisor(explorationEvents(store, request.askerId))) return 'interrupted'
+	const work = latestWork(store, permitKey(request.askerId, request.id), now)
+	if (work?.state === 'expired') return 'timeout'
+	if (work?.state === 'cancelled' || work?.state === 'failed') return 'withdrawn'
 }

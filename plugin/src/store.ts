@@ -520,6 +520,20 @@ export function execute(store: Store, sql: string, ...parameters: SQLInputValue[
 	store.db.prepare(sql).run(...parameters)
 }
 
+export type WriteHook = (
+	store: Store,
+	operation: { command: string; subject: string },
+	operationId: string,
+	at: string,
+	actor: string
+) => void
+
+let afterWrite: WriteHook | undefined
+
+export function onWrite(hook: WriteHook) {
+	afterWrite = hook
+}
+
 export function write(
 	store: Store,
 	operation: Operation,
@@ -535,6 +549,8 @@ export function write(
 		workId = store.work?.(at)
 		const { reply, subjects } = change(id, at, actor)
 		recordOperation(store, { ...operation, id, at, actor }, reply, subjects, workId)
+		if (!afterWrite) throw new Error('No oracle work rule is loaded. Import plugin/src/oracle.ts.')
+		afterWrite(store, operation, id, at, actor)
 		store.db.exec('COMMIT')
 		return reply
 	} catch (error) {

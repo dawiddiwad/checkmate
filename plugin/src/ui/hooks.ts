@@ -12,6 +12,7 @@ import {
 	closePermission,
 	permissionAnswer,
 	permissionClosedCause,
+	permissionHoldSeconds,
 	permissionOf,
 	requestPermission,
 } from '../permissions.ts'
@@ -37,7 +38,7 @@ const route = new RegExp(`^/hooks/(permission|activity)/(${name})/(${name})$`)
 const maxBody = 4 * 1024 * 1024
 const lineLimit = 120
 const endedStates = ['completed', 'failed', 'stopped', 'interrupted']
-export const defaultHoldMilliseconds = 590_000
+export const defaultHoldMilliseconds = permissionHoldSeconds * 1000
 export const defaultActivityMilliseconds = 2000
 
 export function sameSecret(a: string, b: string) {
@@ -214,6 +215,7 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 				input,
 				suggestions,
 				cwd,
+				holdSeconds: Math.max(1, Math.ceil(holdMilliseconds / 1000)),
 				checkmate: checkmateScript(),
 			})
 			if (!made.byRule) return hold(askerId, made.id, res)

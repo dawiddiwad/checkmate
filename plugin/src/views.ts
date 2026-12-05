@@ -22,6 +22,8 @@ import {
 import { all, canonical, digest, one } from './store.ts'
 import { requireChoice, requireCondition, shellWord, uncoveredRequirements, unverifiedAssertions } from './contracts.ts'
 import { openPermissions } from './permissions.ts'
+import type { OpenWork } from './work.ts'
+import { openWork } from './work.ts'
 import {
 	approvalState,
 	dependencyBlock,
@@ -115,7 +117,7 @@ function planSummary(plan: Plan) {
 	return `${plan.tests.length} tests: ${count('ready')} ready, ${count('blocked')} blocked, ${count('deferred')} deferred; ${open} open gaps`
 }
 
-export function inbox(store: Store) {
+export function oracleWaits(store: Store) {
 	const pending = new Set(
 		all<{ plan_id: string; gap_id: string }>(
 			store,
@@ -135,6 +137,7 @@ export function inbox(store: Store) {
 				since: row.at,
 				runId: null as string | null,
 				explorationId: null as string | null,
+				key: `oracle.answer:${row.plan_id}:${gap.id}`,
 			})),
 		...planRunGaps(store, row.plan_id)
 			.filter((item) => !item.adopted)
@@ -147,6 +150,7 @@ export function inbox(store: Store) {
 				since: item.at,
 				runId: item.runId as string | null,
 				explorationId: null as string | null,
+				key: `oracle.answer:${row.plan_id}:${item.gap.id}`,
 			})),
 	])
 	const explored = exploredPlans(store)
@@ -162,6 +166,7 @@ export function inbox(store: Store) {
 				since: question.at,
 				runId: null as string | null,
 				explorationId: question.explorationId as string | null,
+				key: `oracle.answer:${planId}:${question.id}`,
 			}))
 	)
 	const allGaps = [...gaps.map((gap) => ({ ...gap, revision: gap.revision as number | null })), ...questions].sort(
@@ -178,18 +183,19 @@ export function inbox(store: Store) {
 				severity: claim.severity,
 				title: claim.title,
 				reason: claim.reason,
+				key: `oracle.triage:${planId}:${claim.id}`,
 			}))
 	)
 	const plans = revisions
-		.map((row) => ({ row, approval: approvalLabel(planApproval(store, row.plan, row.sha256)) }))
-		.filter(({ approval }) => approval === 'pending' || approval === 'rejected')
-		.map(({ row, approval }) => ({
+		.filter((row) => approvalLabel(planApproval(store, row.plan, row.sha256)) === 'pending')
+		.map((row) => ({
 			planId: row.plan_id,
 			revision: row.revision,
 			sha256: row.sha256,
-			approval,
+			approval: 'pending' as const,
 			since: row.at,
-			summary: `${approval === 'rejected' ? 'Rejected. Change the plan. ' : ''}${planSummary(row.plan)}`,
+			summary: planSummary(row.plan),
+			key: `oracle.approve:${row.plan_id}@${row.revision}`,
 		}))
 		.sort(bySince)
 	const results = revisions.flatMap((row) => {
@@ -209,11 +215,41 @@ export function inbox(store: Store) {
 					coverage: run.coverage!,
 					sha256: run.sha256!,
 					since: result.finishedAt,
+					key: `oracle.accept:${run.runId}`,
 				}
 			})
 	})
+	return { gaps: allGaps, plans, results, claims }
+}
+
+export type InboxWork = { workId: string; claim: { consumer: string; kind: string; expiresAt: string } | null }
+
+function inboxWork(work: OpenWork): InboxWork {
+	const claim = work.claim && {
+		consumer: work.claim.consumer,
+		kind: work.claim.kind,
+		expiresAt: work.claim.expiresAt,
+	}
+	return { workId: work.workId, claim }
+}
+
+export function inbox(store: Store) {
+	const open = new Map(openWork(store, 'oracle').map((work) => [work.dedupeKey, inboxWork(work)]))
+	const withWork = <T extends { key: string }>(items: T[]) =>
+		items.flatMap((item) => {
+			const work = open.get(item.key)
+			return work ? [{ ...item, work }] : []
+		})
+	const waits = oracleWaits(store)
+	const explored = exploredPlans(store)
 	const requests = requestedPlans(store).filter((request) => !explored.includes(request.planId))
-	return { gaps: allGaps, plans, results, claims, requests: requests.sort(bySince) }
+	return {
+		gaps: withWork(waits.gaps),
+		plans: withWork(waits.plans),
+		results: withWork(waits.results),
+		claims: withWork(waits.claims),
+		requests: requests.sort(bySince),
+	}
 }
 
 function selectedCounts(result: Result) {
@@ -1948,6 +1984,8 @@ export type QueueItem = {
 	explorationId: string | null
 	runId: string | null
 	revision: number | null
+	workId: string
+	claim: InboxWork['claim']
 }
 
 export function needsYou(store: Store) {
@@ -1965,6 +2003,8 @@ export function needsYou(store: Store) {
 		explorationId: gap.explorationId,
 		runId: gap.runId,
 		revision: gap.revision,
+		workId: gap.work.workId,
+		claim: gap.work.claim,
 	})
 	const claims = waiting.claims
 		.map((claim): QueueItem => ({
@@ -1980,6 +2020,8 @@ export function needsYou(store: Store) {
 			explorationId: claim.explorationId,
 			runId: null,
 			revision: null,
+			workId: claim.work.workId,
+			claim: claim.work.claim,
 		}))
 		.sort((a, b) => severityOrder.indexOf(a.severity!) - severityOrder.indexOf(b.severity!))
 	const plans = waiting.plans.map((plan): QueueItem => ({
@@ -1995,6 +2037,8 @@ export function needsYou(store: Store) {
 		explorationId: null,
 		runId: null,
 		revision: plan.revision,
+		workId: plan.work.workId,
+		claim: plan.work.claim,
 	}))
 	const results = waiting.results.map((result): QueueItem => ({
 		key: `run:${result.runId}`,
@@ -2009,6 +2053,8 @@ export function needsYou(store: Store) {
 		explorationId: null,
 		runId: result.runId,
 		revision: result.revision,
+		workId: result.work.workId,
+		claim: result.work.claim,
 	}))
 	const gaps = waiting.gaps.map(asked)
 	const permissions = openPermissions(store).map((item): QueueItem => ({
@@ -2024,6 +2070,7 @@ export function needsYou(store: Store) {
 		explorationId: item.fromRequest ? null : item.askerId,
 		runId: null,
 		revision: null,
+		...inboxWork(item.work),
 	}))
 	const items = [
 		...permissions,

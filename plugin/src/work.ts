@@ -23,6 +23,14 @@ import {
 import { Refusal, requireChoice, requireCondition, requireText, requireWellFormed, validate } from './contracts.ts'
 import { claimSecondsOf, isRouted, routeOf } from './settings.ts'
 import { checkmateScript } from './sessions.ts'
+import {
+	oracleAcceptInput,
+	oracleAnswerInput,
+	oracleApproveInput,
+	oracleCheck,
+	oraclePermitInput,
+	oracleTriageInput,
+} from './oracle.ts'
 
 export type WorkBody = Work
 export type WorkType = {
@@ -40,7 +48,13 @@ export type BuiltinRun = {
 	env: Env
 }
 export type WorkTypes = Record<string, WorkType>
-export const workTypes: WorkTypes = {}
+export const workTypes: WorkTypes = {
+	'oracle.answer': { input: oracleAnswerInput, check: oracleCheck },
+	'oracle.approve': { input: oracleApproveInput, check: oracleCheck },
+	'oracle.accept': { input: oracleAcceptInput, check: oracleCheck },
+	'oracle.triage': { input: oracleTriageInput, check: oracleCheck },
+	'oracle.permit': { input: oraclePermitInput, check: oracleCheck },
+}
 
 export type WorkEvent = {
 	at: string
@@ -99,6 +113,11 @@ function plusSeconds(at: string, seconds: number) {
 
 export function workService(type: string) {
 	return type.split('.')[0]
+}
+
+function workSubjects(body: Pick<WorkBody, 'workId' | 'type' | 'subject'>) {
+	if (workService(body.type) !== 'oracle') return [body.workId, body.subject]
+	return [body.workId, body.subject, 'inbox', ...(body.type === 'oracle.permit' ? ['permissions'] : [])]
 }
 
 export function workState(body: WorkBody, events: WorkEvent[], now: Date): WorkState {
@@ -277,7 +296,7 @@ export function requestWork(
 			const { state } = loadWork(store, body.workId, new Date(at))
 			return {
 				reply: completed(body.workId, { work: body, state: state.state, recorded }),
-				subjects: recorded ? [body.workId, body.subject] : [],
+				subjects: recorded ? workSubjects(body) : [],
 			}
 		}
 	)
@@ -324,7 +343,7 @@ function insertClaim(store: Store, workId: string, token: string, operationId: s
 			expiresAt,
 			input: work.body.input,
 		}),
-		subjects: [workId, work.body.subject],
+		subjects: workSubjects(work.body),
 	}
 }
 
@@ -502,7 +521,7 @@ export function reportWork(store: Store, actor: string | undefined, input: NonNu
 			)
 			return {
 				reply: completed(body.workId, { ...answer, expiresAt, recorded: true, items: kept }),
-				subjects: [body.workId, body.subject],
+				subjects: workSubjects(body),
 			}
 		}
 	)
@@ -574,7 +593,7 @@ export function finishWork(
 			addEvent(store, body.workId, { step: 'result', who: claim.consumer, detail }, operationId, at)
 			return {
 				reply: completed(body.workId, finishedData(body, detail, true)),
-				subjects: [body.workId, body.subject],
+				subjects: workSubjects(body),
 			}
 		}
 	)
@@ -624,7 +643,7 @@ export function failWork(store: Store, actor: string | undefined, input: NonNull
 					failure: { cause, reasons: input.reasons },
 					recorded: true,
 				}),
-				subjects: [body.workId, body.subject],
+				subjects: workSubjects(body),
 			}
 		}
 	)
@@ -643,37 +662,156 @@ export function cancelWork(store: Store, actor: string | undefined, input: NonNu
 			!terminalSteps.includes(state.state),
 			`Work ${body.workId} is ${state.state}. Only a work that is not finished can be cancelled.`
 		)
-		const claim = state.state === 'claimed' ? state.claim!.attempt : null
-		addEvent(
-			store,
-			body.workId,
-			{ step: 'cancelled', who: writer, detail: { reason: input.reason, claim } },
-			operationId,
-			at
-		)
+		const claim = writeCancelled(store, body.workId, state, operationId, at, writer, input.reason)
 		return {
 			reply: completed(body.workId, { workId: body.workId, state: 'cancelled', claim, recorded: true }),
-			subjects: [body.workId, body.subject],
+			subjects: workSubjects(body),
 		}
 	})
 }
 
-function unfinishedWork(store: Store) {
+function writeCancelled(
+	store: Store,
+	workId: string,
+	state: WorkState,
+	operationId: string,
+	at: string,
+	who: string,
+	reason: string
+) {
+	const claim = state.state === 'claimed' ? state.claim!.attempt : null
+	addEvent(store, workId, { step: 'cancelled', who, detail: { reason, claim } }, operationId, at)
+	return claim
+}
+
+export function withdrawWork(
+	store: Store,
+	workId: string,
+	operationId: string,
+	at: string,
+	actor: string,
+	reason: string
+) {
+	const { body, state } = writePending(store, workId, new Date(at), operationId, at)
+	if (terminalSteps.includes(state.state)) return null
+	writeCancelled(store, workId, state, operationId, at, actor, reason)
+	return { workId, subject: body.subject }
+}
+
+export function decideWork(
+	store: Store,
+	workId: string,
+	operationId: string,
+	at: string,
+	actor: string,
+	reply: unknown
+) {
+	const { body, events, state } = writePending(store, workId, new Date(at), operationId, at)
+	requireCondition(
+		state.state === 'requested' || state.state === 'claimed',
+		`Work ${workId} is ${state.state}. Only an open work takes a decision.`
+	)
+	if (store.work?.(at) === workId) {
+		const claimed = events.findLast((event) => event.step === 'claimed')!
+		const detail = { claim: state.claim!.attempt, tokenSha256: claimed.detail.tokenSha256, reply, completed: {} }
+		addEvent(store, workId, { step: 'result', who: state.claim!.consumer, detail }, operationId, at)
+		return { workId, subject: body.subject }
+	}
+	if (state.state === 'claimed')
+		addEvent(
+			store,
+			workId,
+			{ step: 'requeued', who: null, detail: { claim: state.claim!.attempt, cause: 'taken_over', by: actor } },
+			operationId,
+			at
+		)
+	const claim = state.attempt + 1
+	addEvent(
+		store,
+		workId,
+		{
+			step: 'claimed',
+			who: actor,
+			detail: { claim, consumer: actor, kind: 'human', tokenSha256: null, claimSeconds: 0, expiresAt: at },
+		},
+		operationId,
+		at
+	)
+	addEvent(
+		store,
+		workId,
+		{ step: 'result', who: actor, detail: { claim, tokenSha256: null, reply, completed: {} } },
+		operationId,
+		at
+	)
+	return { workId, subject: body.subject }
+}
+
+export type OpenWork = {
+	workId: string
+	type: string
+	subject: string
+	dedupeKey: string | null
+	input: unknown
+	requestedAt: string
+	claim: WorkClaim | null
+}
+
+export function openWork(store: Store, service: string, now = new Date()): OpenWork[] {
+	return unfinishedWork(store, service)
+		.map((workId) => loadWork(store, workId, now))
+		.filter(({ state }) => state.state === 'requested' || state.state === 'claimed')
+		.map(({ body, state }) => ({
+			workId: body.workId,
+			type: body.type,
+			subject: body.subject,
+			dedupeKey: body.dedupeKey,
+			input: body.input,
+			requestedAt: body.requestedAt,
+			claim: state.state === 'claimed' ? state.claim! : null,
+		}))
+}
+
+export function latestWork(store: Store, dedupeKey: string, now = new Date()) {
+	const row = one<{ work_id: string }>(
+		store,
+		'SELECT work_id FROM work WHERE dedupe_key = ? ORDER BY rowid DESC LIMIT 1',
+		dedupeKey
+	)
+	return row && { workId: row.work_id, state: loadWork(store, row.work_id, now).state.state }
+}
+
+function unfinishedWork(store: Store, service?: string) {
 	return all<{ work_id: string }>(
 		store,
-		`SELECT work_id FROM work w WHERE NOT EXISTS (SELECT 1 FROM work_events e
-			WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled')) ORDER BY rowid`
+		`SELECT work_id FROM work w WHERE (?1 IS NULL OR substr(type, 1, instr(type, '.') - 1) = ?1)
+			AND NOT EXISTS (SELECT 1 FROM work_events e
+			WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled')) ORDER BY rowid`,
+		service ?? null
 	).map((row) => row.work_id)
 }
 
+function pendingWork(store: Store, now: Date, service?: string) {
+	return unfinishedWork(store, service)
+		.map((workId) => loadWork(store, workId, now))
+		.filter((work) => work.state.pending)
+		.map((work) => work.body)
+}
+
+export function settlePending(store: Store, operationId: string, at: string, service?: string) {
+	const pending = pendingWork(store, new Date(at), service)
+	for (const body of pending) writePending(store, body.workId, new Date(at), operationId, at)
+	return pending
+}
+
 export function settleWork(store: Store, actor = 'checkmate:work') {
-	const now = new Date()
-	const pending = unfinishedWork(store).filter((workId) => loadWork(store, workId, now).state.pending)
-	if (!pending.length) return 0
+	if (!pendingWork(store, new Date()).length) return 0
 	const reply = write(store, { actor, command: 'work settle', subject: 'work', input: {} }, (operationId, at) => {
-		const settled = unfinishedWork(store).filter((workId) => loadWork(store, workId, new Date(at)).state.pending)
-		for (const workId of settled) writePending(store, workId, new Date(at), operationId, at)
-		return { reply: completed('work', { settled }), subjects: settled }
+		const settled = settlePending(store, operationId, at)
+		return {
+			reply: completed('work', { settled: settled.map((body) => body.workId) }),
+			subjects: [...new Set(settled.flatMap(workSubjects))],
+		}
 	})
 	return (reply.data.settled as string[]).length
 }

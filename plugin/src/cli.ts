@@ -3,6 +3,7 @@ import type { Plan, Profile } from './types.ts'
 import type { EntryPoint, InstanceRecord, RequestedTool, TargetRequest } from './targets.ts'
 import type { Approval, PlanTool } from './plans.ts'
 import type { EvidenceInput } from './runs.ts'
+import type { InboxWork } from './views.ts'
 import { busyReason, closeStore, completed, isBusy, openReadOnlyStore, openStore } from './store.ts'
 import {
 	Refusal,
@@ -368,6 +369,10 @@ function explorationLines(reply: Reply): Printed {
 	}
 }
 
+function claimedBy(work: InboxWork) {
+	return work.claim ? [`claimed:${work.claim.consumer}`] : []
+}
+
 function short(sha256: unknown) {
 	return typeof sha256 === 'string' ? sha256.slice(0, 8) : sha256
 }
@@ -423,8 +428,8 @@ const commands: Record<string, Command> = {
 					requests: waiting.requests.length,
 				},
 				lines: [
-					...waiting.gaps.map((gap) =>
-						gap.explorationId
+					...waiting.gaps.map((gap) => [
+						...(gap.explorationId
 							? [`${gap.planId}/${gap.gapId}`, 'question', gap.severity, gap.explorationId, gap.question]
 							: gap.runId
 								? [
@@ -434,13 +439,15 @@ const commands: Record<string, Command> = {
 										gap.runId,
 										gap.question,
 									]
-								: [`${gap.planId}@${gap.revision}/${gap.gapId}`, 'gap', gap.severity, gap.question]
-					),
+								: [`${gap.planId}@${gap.revision}/${gap.gapId}`, 'gap', gap.severity, gap.question]),
+						...claimedBy(gap.work),
+					]),
 					...waiting.plans.map((plan) => [
 						`${plan.planId}@${plan.revision}`,
 						'plan',
 						short(plan.sha256),
 						plan.summary,
+						...claimedBy(plan.work),
 					]),
 					...waiting.results.map((result) => [
 						result.runId,
@@ -449,6 +456,7 @@ const commands: Record<string, Command> = {
 						result.build,
 						result.coverage,
 						Object.entries(result.counts).map(([outcome, count]) => `${outcome}=${count}`),
+						...claimedBy(result.work),
 					]),
 					...waiting.claims.map((claim) => [
 						`${claim.planId}/${claim.claimId}`,
@@ -457,6 +465,7 @@ const commands: Record<string, Command> = {
 						claim.severity,
 						claim.title,
 						...(claim.reason ? [claim.reason] : []),
+						...claimedBy(claim.work),
 					]),
 					...waiting.requests.map((request) => [
 						request.planId,

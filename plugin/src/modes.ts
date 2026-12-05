@@ -13,7 +13,7 @@ import { requestEnv, startExploration } from './explorers.ts'
 import { selectedHarness } from './pi.ts'
 import { workspaceEnv } from './settings.ts'
 import { setupTarget, targetRevision } from './targets.ts'
-import { delegateCommand } from './views.ts'
+import { qaCommand } from './views.ts'
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { requireChild } from './sessions.ts'
@@ -141,7 +141,7 @@ export function runTest(
 	env: Env,
 	preferSavedModel = false
 ): Reply {
-	env = workspaceEnv(store, given.session ? env : requestEnv(store, env))
+	env = workspaceEnv(store, given.session ? env : requestEnv(store, env, 'qa.explore'))
 	const assumed: string[] = []
 	const build = given.build ?? defaultBuild(store.workspace)
 	if (given.build === undefined) assumed.push(`build=${build}`)
@@ -193,7 +193,7 @@ export function runTest(
 	const chosenBy = input.mode && input.mode !== 'auto' ? 'flag' : 'auto'
 	// A test that routes to a stored run starts only the run. A separate exploration needs --mode exploratory.
 	if (check.run && chosenBy === 'auto') {
-		const execute = `Execute the stored tests of ${check.run.runId}: ${given.session ? `/checkmate:execute ${check.run.runId}, or ` : ''}${delegateCommand(selectedHarness(env), 'execute', check.run.runId)}`
+		const execute = `Execute the stored tests of ${check.run.runId}: ${given.session ? `/checkmate:execute ${check.run.runId}, or ` : ''}${qaCommand('qa.execute', check.run.runId)}`
 		return completed(input.planId, {
 			planId: input.planId,
 			mode,
@@ -231,7 +231,7 @@ export function runTest(
 			next: [
 				...(check.run
 					? [
-							`Execute the stored tests of ${check.run.runId}: ${given.session ? `/checkmate:execute ${check.run.runId}, or ` : ''}${delegateCommand(selectedHarness(env), 'execute', check.run.runId)}`,
+							`Execute the stored tests of ${check.run.runId}: ${given.session ? `/checkmate:execute ${check.run.runId}, or ` : ''}${qaCommand('qa.execute', check.run.runId)}`,
 						]
 					: []),
 				...(explored.data.next as string[]),

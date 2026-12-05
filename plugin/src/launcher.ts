@@ -1,39 +1,27 @@
-import type { Profile, Reply, Status, Store } from '../../plugin/src/index.ts'
-import type { Test } from '../../plugin/src/contracts.ts'
-import {
-	Refusal,
-	closeStore,
-	findInstance,
-	isBusy,
-	rejectionLines,
-	planRevision,
-	openStore,
-	requirePermanentSelection,
-	runClock,
-	targetRevision,
-	validate,
-} from '../../plugin/src/index.ts'
-import type { Harness } from '../../plugin/src/pi.ts'
-import { piArgs, piResult, piSavedModelEnv, resolvePiModelArgs, selectedHarness } from '../../plugin/src/pi.ts'
-import { discoverModelCatalog, effortArgs, resolvedEffort } from '../../plugin/src/model-catalog.ts'
-import { migrationTests, notReadyReasons, planRequest, planTools } from '../../plugin/src/plans.ts'
-import { checkRequest, plannedRequest } from '../../plugin/src/routes.ts'
-import { signalHeld } from '../../plugin/src/processes.ts'
-import { savedModel, workspaceEnv, type SavedModel } from '../../plugin/src/settings.ts'
-import { childActionTools } from '../../plugin/src/action-tools.ts'
-import { claudeToolName, toolName } from '../../plugin/src/tool-names.ts'
-import planCandidateSchema from '../../plugin/contracts/plan-candidate.schema.json' with { type: 'json' }
-import planDeltaSchema from '../../plugin/contracts/plan-delta.schema.json' with { type: 'json' }
-import { dataRules, markerFor, runPrepare } from '../../plugin/src/resets.ts'
-import type { ChildCall } from '../../plugin/src/sessions.ts'
-import {
-	childOutputLimit,
-	executableOnPath,
-	pluginRoot as bundledPluginRoot,
-	usageOf,
-} from '../../plugin/src/sessions.ts'
-import { write } from '../../plugin/src/store.ts'
-import { entriesWords, entryNoun } from '../../plugin/src/targets.ts'
+import type { Status, Store } from './store.ts'
+import type { Profile } from './types.ts'
+import type { Test } from './contracts.ts'
+import type { BuiltinRun, WorkBody } from './work.ts'
+import type { Launch, RunRow } from './qa-work.ts'
+import { Refusal, validate } from './contracts.ts'
+import { closeStore, one, openReadOnlyStore, openStore, removeTemporaryDirectory } from './store.ts'
+import { findInstance } from './targets.ts'
+import { rejectionLines } from './views.ts'
+import type { Harness } from './pi.ts'
+import { piArgs, piResult, piSavedModelEnv, resolvePiModelArgs } from './pi.ts'
+import { discoverModelCatalog, effortArgs, resolvedEffort } from './model-catalog.ts'
+import { planRequest, planTools } from './plans.ts'
+import { checkRequest, plannedRequest } from './routes.ts'
+import { hold, ownerEnv, signalHeld } from './processes.ts'
+import { savedModel, workspaceEnv, type SavedModel } from './settings.ts'
+import { childActionTools } from './action-tools.ts'
+import { claudeToolName, toolName } from './tool-names.ts'
+import planCandidateSchema from '../contracts/plan-candidate.schema.json' with { type: 'json' }
+import planDeltaSchema from '../contracts/plan-delta.schema.json' with { type: 'json' }
+import { dataRules, markerFor, runPrepare } from './resets.ts'
+import type { ChildCall, Env } from './sessions.ts'
+import { childOutputLimit, executableOnPath, pluginRoot, usageOf } from './sessions.ts'
+import { entriesWords, entryNoun } from './targets.ts'
 import {
 	filled,
 	observeFromRule,
@@ -44,7 +32,7 @@ import {
 	recipeFilesFor,
 	type Recipe,
 	type SessionValues,
-} from '../../plugin/src/recipes.ts'
+} from './recipes.ts'
 import {
 	attachedServers,
 	claudeServerArgs,
@@ -53,21 +41,26 @@ import {
 	piServerExtension,
 	piServerTools,
 	type AttachedServer,
-} from '../../plugin/src/tool-servers.ts'
+} from './tool-servers.ts'
 import {
 	closeTest,
 	deadlineShare,
-	finishRun,
 	recordFinding,
 	runAssertions,
+	runClock,
 	runEvidence,
 	runFindings,
 	runOutcomes,
 	runState,
 	type CloseInput,
 	type RunState,
-} from '../../plugin/src/runs.ts'
-import type { PlanRequest } from '../../plugin/src/types.ts'
+} from './runs.ts'
+import type { Actions, PlanRequest } from './types.ts'
+import { failWork, finishWork, guardWorkWrites, liveClaim, reportWork, workTypes } from './work.ts'
+import type { WorkQaPlan } from './types.ts'
+import { shellWord } from './contracts.ts'
+import { entryText } from './briefs.ts'
+import { runProfile, startedRun } from './qa-work.ts'
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -76,63 +69,44 @@ export const stages = ['setup', 'plan', 'revise', 'execute'] as const
 export type Stage = (typeof stages)[number]
 export type WorkerResponse = { status: Status; subject: string; reasons: string[] }
 type WorkerUsage = Pick<ChildCall, 'observedModels' | 'costUsd' | 'costPartial'>
-export type ModelFallback = { model: string; reason: string }
-export type DelegateResponse = WorkerResponse & {
-	operation: string | null
-	command?: string
-	data?: Record<string, unknown>
-	usageWarning?: string
-	modelFallback?: ModelFallback
-} & WorkerUsage
-export type DelegateOptions = {
-	env?: NodeJS.ProcessEnv
-	nativeTools?: boolean
-	allowedTools: string[]
-	claudeArgs?: string[]
-	timeoutSeconds?: number
-	claude?: string
-	pi?: string
-	pluginRoot?: string
-}
 type WorkerOptions = {
 	cwd: string
 	prompt: string
 	timeoutSeconds: number
-	env?: Record<string, string | undefined>
-	harness?: Harness
+	env: Env
+	harness: Harness
 }
 type WorkerResult = { response: WorkerResponse; failure?: undefined } | { response?: undefined; failure: Error }
 type Launched = WorkerResult & { usage: WorkerUsage }
-// The model of the workers of one delegate call. An explicit host choice wins, and then saved is empty. Otherwise
-// saved is the saved model of the stage setting, or empty for the harness default. refused is set when the host
-// refused the saved model: the workers of the rest of the call then use the harness default.
+// The model of the workers of one work. An explicit host choice wins, and then saved is empty. Otherwise saved is
+// the saved model of the stage setting, or empty for the harness default. refused is set when the host refused the
+// saved model: the workers of the rest of the work then use the harness default.
 type WorkerModel = {
 	setting: SavedModel['setting']
 	saved: string
 	effort?: string
-	piEnv?: NodeJS.ProcessEnv
+	piEnv?: Env
 	refused?: string
 }
-type RunRow = {
-	run_id: string
-	plan_id: string
-	plan_revision: number
-	target_id: string
-	target_revision: number
-	instance_id: string
-	application_build: string
-	request: string
-	tool_session: string
-	deadline_seconds: number
-	retired: number
+type WorkItem = NonNullable<NonNullable<Actions['report_work']>['items']>[number]
+type FailCause = NonNullable<Actions['fail_work']>['cause']
+// What one stage run knows: its work, its worker actor, and the launch that the request fixed.
+type Stagework = {
+	workspace: string
+	work: WorkBody
+	stage: Stage
+	actor: string
+	harness: Harness
+	launch: Launch
+	env: Env
+	model: WorkerModel
 }
-type Verified = { operation: string; reply: Reply }
 
 const defaultTimeoutSeconds = 300
 
 export const minimumRules = ['Read', 'Bash']
 
-export const reservedClaudeArgs = [
+const reservedClaudeArgs = [
 	'-p',
 	'--print',
 	'--output-format',
@@ -144,20 +118,15 @@ export const reservedClaudeArgs = [
 	'--allowed-tools',
 ]
 
-const verifiedBy: Record<Stage, { command: string; key: string }> = {
-	setup: { command: 'target save', key: 'targetId' },
-	plan: { command: 'plan save', key: 'planId' },
-	revise: { command: 'plan revise', key: 'planId' },
-	execute: { command: 'run finish', key: 'runId' },
+const finalCommand: Record<Stage, string> = {
+	setup: 'target save',
+	plan: 'plan save',
+	revise: 'plan revise',
+	execute: 'run finish',
 }
 
-export function defaultPluginRoot() {
-	return bundledPluginRoot
-}
-
-export const unverifiedReason =
-	'The worker may have written already. Read `checkmate status` or `checkmate log` before you run delegate again.'
-const usageWarning = 'Checkmate could not record the delegated worker attempt.'
+// Only the runner of a built-in work sets this claim. Each store of the stage writes under it.
+let claim: { token: string; seq: number; signal: AbortSignal } | undefined
 
 function refuse(message: string, kind: 'malformed' | 'prohibited' = 'prohibited'): never {
 	throw new Refusal(kind, message)
@@ -260,13 +229,13 @@ export function readPiResponse(result: ChildCall) {
 	}
 }
 
-function checkClaudeArgs(claudeArgs: string[]) {
+export function checkStageArgs(claudeArgs: string[]) {
 	for (const arg of claudeArgs) {
 		const reserved = reservedClaudeArgs.find((flag) => arg === flag || arg.startsWith(`${flag}=`))
 		if (!reserved) continue
 		const instead = reserved.startsWith('--allowed')
 			? 'Use --allow <rule> for tools.'
-			: `delegate needs its own control of ${reserved}.`
+			: `QA work needs its own control of ${reserved}.`
 		refuse(`--claude-arg ${arg} is not permitted. ${instead}`, 'malformed')
 	}
 }
@@ -299,13 +268,7 @@ export function workerArgs(
 
 // A worker with an attached server loads the built-in MCP support of Pi and the extension that registers the server.
 // Pi then also connects the servers of the user's mcp.json, but --tools lists MCP tools, so it keeps only these.
-function piWorkerArgs(
-	pluginRoot: string,
-	role: string,
-	env: NodeJS.ProcessEnv,
-	model: WorkerModel,
-	servers: AttachedServer[] = []
-) {
+function piWorkerArgs(pluginRoot: string, role: string, env: Env, model: WorkerModel, servers: AttachedServer[] = []) {
 	const tools = ['read', 'bash', ...childActionTools(role).map(toolName), ...piServerTools(servers)]
 	return piArgs(
 		[
@@ -339,9 +302,10 @@ function hasFlag(args: string[], flag: string) {
 async function workerModel(
 	workspace: string,
 	harness: Harness,
-	env: NodeJS.ProcessEnv,
+	env: Env,
 	claudeArgs: string[],
-	saved: SavedModel
+	saved: SavedModel,
+	signal: AbortSignal
 ): Promise<WorkerModel> {
 	const { setting } = saved
 	if (harness === 'claude' ? hasFlag(claudeArgs, '--model') : env.CHECKMATE_PI_MODEL?.trim())
@@ -351,7 +315,7 @@ async function workerModel(
 	const model = harness === 'pi' ? (piEnv === env ? '' : saved.model) : saved.model
 	const chosen: WorkerModel = { setting, saved: model, ...(piEnv === env ? {} : { piEnv }) }
 	if (!saved.effort || hasFlag(claudeArgs, '--effort')) return chosen
-	const catalog = await discoverModelCatalog(harness, workspace, piEnv).catch(() => undefined)
+	const catalog = await discoverModelCatalog(harness, workspace, piEnv, false, signal).catch(() => undefined)
 	const effort =
 		catalog &&
 		(harness === 'pi'
@@ -366,49 +330,48 @@ async function workerModel(
 	return effort ? { ...chosen, effort } : chosen
 }
 
-function wroteSince(store: Store, rowid: number, actor: string) {
-	return one(store, 'SELECT 1 FROM operations WHERE rowid > ? AND actor = ?', rowid, actor) !== undefined
+// Whether the work wrote a record since rowid. The reports of the claim are not records of the stage.
+function wroteSince(store: Store, rowid: number, workId: string) {
+	return (
+		one(
+			store,
+			"SELECT 1 FROM operations WHERE rowid > ? AND work_id = ? AND command NOT LIKE 'work %'",
+			rowid,
+			workId
+		) !== undefined
+	)
 }
 
 // When the host refuses the saved model before the worker wrote anything, the worker runs once more on the harness
-// default, and so does every later worker of this delegate call. A worker that may have written is not run again.
-async function launchOnModel(model: WorkerModel, workspace: string, actor: string, launch: () => Promise<Launched>) {
+// default, and so does every later worker of this work. A worker that may have written is not run again.
+async function launchOnModel(model: WorkerModel, workspace: string, workId: string, launch: () => Promise<Launched>) {
 	const before = withStore(workspace, lastOperation)
 	const first = await launch()
 	if (!(first.failure instanceof ModelRefused) || !model.saved || model.refused) return first
-	if (withStore(workspace, (store) => wroteSince(store, before, actor))) return first
+	if (withStore(workspace, (store) => wroteSince(store, before, workId))) return first
 	model.refused = first.failure.message
 	const second = await launch()
 	return { ...second, usage: usageOf([first.usage, second.usage]) }
 }
 
-// The response says when the saved model could not be used, and which models ran instead.
+// The text that says when the saved model could not be used, and which models ran instead.
 function modelFallback(model: WorkerModel, usage: WorkerUsage) {
-	if (!model.refused) return null
+	if (!model.refused) return undefined
 	const ran = usage.observedModels?.length ? `: ${usage.observedModels.join(', ')}` : ''
 	const reason = model.refused.replace(/\.?$/, '.')
-	return {
-		reason: `The saved ${model.setting} model ${model.saved} could not be used: ${reason} The workers ran on the harness default model${ran}.`,
-		modelFallback: { model: model.saved, reason: model.refused },
-	}
-}
-
-function withFallback(response: DelegateResponse, model: WorkerModel, usage: WorkerUsage): DelegateResponse {
-	const fallback = modelFallback(model, usage)
-	if (!fallback) return response
-	return { ...response, reasons: [...response.reasons, fallback.reason], modelFallback: fallback.modelFallback }
+	return `The saved ${model.setting} model ${model.saved} could not be used: ${reason} The workers ran on the harness default model${ran}.`
 }
 
 function launchWorker(executable: string, args: string[], options: WorkerOptions): Promise<Launched> {
-	if (process.platform === 'win32') refuse('The launcher supports Linux and macOS process groups')
-	const limit = childOutputLimit(options.harness ?? 'claude')
+	if (process.platform === 'win32') refuse('The launcher supports Linux and macOS.')
+	const limit = childOutputLimit(options.harness)
 	return new Promise((resolvePromise) => {
 		const child = spawn(executable, args, {
 			cwd: options.cwd,
-			env: options.env ?? process.env,
+			env: options.env,
 			stdio: ['pipe', 'pipe', 'pipe'],
-			detached: true,
 		})
+		hold(child)
 		const output: Buffer[] = []
 		let outputBytes = 0
 		let errors = ''
@@ -420,9 +383,6 @@ function launchWorker(executable: string, args: string[], options: WorkerOptions
 			kill('SIGTERM')
 			killTimer ??= setTimeout(() => kill('SIGKILL'), 1500)
 		}
-		const interrupt = () => stop('Worker interrupted')
-		process.once('SIGINT', interrupt)
-		process.once('SIGTERM', interrupt)
 		const timer = setTimeout(() => stop('Worker deadline exceeded'), options.timeoutSeconds * 1000)
 		child.stdout.on('data', (bytes: Buffer) => {
 			const available = limit.bytes - outputBytes
@@ -441,8 +401,6 @@ function launchWorker(executable: string, args: string[], options: WorkerOptions
 		child.on('close', (code, signal) => {
 			clearTimeout(timer)
 			clearTimeout(killTimer)
-			process.removeListener('SIGINT', interrupt)
-			process.removeListener('SIGTERM', interrupt)
 			kill('SIGKILL')
 			let usage: WorkerUsage = {}
 			try {
@@ -475,50 +433,19 @@ function workerFailure(error: unknown) {
 	return error instanceof Error ? error : new Error('Unknown worker failure')
 }
 
-export async function worker(executable: string, args: string[], options: WorkerOptions): Promise<WorkerResponse> {
-	const result = await launchWorker(executable, args, options)
-	if (result.failure) throw result.failure
-	return result.response
-}
-
-function withStore<T>(workspace: string, read: (store: Store) => T) {
+// Each store of the stage writes under the claim of the work.
+function withStore<T>(workspace: string, use: (store: Store) => T) {
 	const store = openStore(workspace)
 	try {
-		return read(store)
+		if (claim) guardWorkWrites(store, claim.token)
+		return use(store)
 	} finally {
 		closeStore(store)
 	}
 }
 
-function one<T>(store: Store, sql: string, ...parameters: Array<string | number>) {
-	return store.db.prepare(sql).get(...parameters) as T | undefined
-}
-
 function lastOperation(store: Store) {
 	return one<{ rowid: number }>(store, 'SELECT coalesce(max(rowid), 0) AS rowid FROM operations')!.rowid
-}
-
-function pendingDecisions(store: Store, planId: string) {
-	return one<{ count: number }>(
-		store,
-		'SELECT count(*) AS count FROM decisions WHERE plan_id = ? AND applied_revision IS NULL',
-		planId
-	)!.count
-}
-
-// A revise is due while decisions are pending or checks still need migrating to the current shape.
-function reviseNeeded(store: Store, planId: string) {
-	return pendingDecisions(store, planId) > 0 || migrationTests(planRevision(store, planId).plan).length > 0
-}
-
-function runProfile(store: Store, run: RunRow) {
-	const row = one<{ body: string }>(
-		store,
-		'SELECT body FROM profiles WHERE target_id = ? AND revision = ?',
-		run.target_id,
-		run.target_revision
-	)!
-	return JSON.parse(row.body) as Profile
 }
 
 // The tools of the plan. A recipe applies to a tool of the same name and kind: an MCP tool of the host named maestro
@@ -558,94 +485,26 @@ function dataLines(workspace: string, profile: Profile, runId: string, marker: s
 	)
 }
 
-function startedRun(store: Store, runId: string) {
-	const run = one<RunRow>(
-		store,
-		`SELECT r.*, EXISTS (SELECT 1 FROM instance_retirements x WHERE x.target_id = r.target_id AND x.instance_id = r.instance_id) AS retired
-		FROM runs r WHERE r.run_id = ?`,
-		runId
-	)
-	if (!run) refuse(`Unknown run: ${runId}. Run \`checkmate run begin\` before delegate execute.`)
-	if (one(store, 'SELECT 1 FROM results WHERE run_id = ?', runId))
-		refuse(`Run ${runId} is finished. A finished run does not change.`)
-	return run
-}
-
-// A run keeps the target profile it began with. If the person has since changed how the target authenticates,
-// the children would test without the new reference, so the run must begin again.
-function requireCurrentAuthentication(store: Store, run: RunRow) {
-	const current = targetRevision(store, run.target_id).profile
-	const pinned = runProfile(store, run)
-	if (JSON.stringify(current.authentication) === JSON.stringify(pinned.authentication)) return
-	refuse(
-		`Target ${run.target_id} changed its authentication after run ${run.run_id} began: it now uses ${current.authentication.kind}, the run used ${pinned.authentication.kind}.`,
-		'prohibited'
-	)
-}
-
-function checkSubject(store: Store, stage: Stage, subject: string) {
-	if (stage === 'setup' && !one(store, 'SELECT 1 FROM target_requests WHERE target_id = ?', subject))
-		refuse(`Unknown target request: ${subject}. Run \`checkmate target open\` first.`)
-	if (stage === 'plan') {
-		if (!one(store, 'SELECT 1 FROM plan_requests WHERE plan_id = ?', subject))
-			refuse(`Unknown plan request: ${subject}. Run \`checkmate plan open\` first.`)
-		if (one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', subject))
-			refuse(`Plan ${subject} has revision 1. Use delegate revise for changes.`)
-	}
-	if (stage === 'revise') {
-		if (!one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', subject)) refuse(`Unknown plan: ${subject}`)
-		if (!reviseNeeded(store, subject))
-			refuse(
-				`Plan ${subject} has no pending decision and no check to migrate. Record one with \`checkmate gap answer\`.`
-			)
-	}
-	if (stage === 'execute') {
-		const run = startedRun(store, subject)
-		requireCurrentAuthentication(store, run)
-		requirePermanentSelection(store, subject)
-	}
-}
-
-// The reasons of the worker's last refused record command. They explain a reply that is not JSON.
-function lastRefusal(store: Store, stage: Stage, after: number, actor: string): string | null {
-	const { command } = verifiedBy[stage]
+// The reasons of the last refused record command of the work. They explain a reply that is not JSON.
+function lastRefusal(store: Store, stage: Stage, workId: string): string | null {
+	const command = finalCommand[stage]
 	const row = one<{ response: string }>(
 		store,
-		`SELECT response FROM operations WHERE rowid > ? AND actor = ? AND command = ? AND status != 'completed' ORDER BY rowid DESC LIMIT 1`,
-		after,
-		actor,
+		`SELECT response FROM operations WHERE work_id = ? AND command = ? AND status != 'completed' ORDER BY rowid DESC LIMIT 1`,
+		workId,
 		command
 	)
 	const reasons = row ? ((JSON.parse(row.response) as { reasons?: string[] }).reasons ?? []) : []
 	return reasons.length ? `${command} was refused: ${reasons.join(' ')}` : null
 }
 
-function verify(store: Store, stage: Stage, subject: string, after: number, actor: string): Verified | null {
-	const { command, key } = verifiedBy[stage]
-	const row = one<{ id: string; response: string }>(
-		store,
-		`SELECT id, response FROM operations WHERE rowid > ? AND actor = ? AND command = ? AND status != 'rejected' AND json_extract(arguments, '$.${key}') = ? ORDER BY rowid DESC LIMIT 1`,
-		after,
-		actor,
-		command,
-		subject
-	)
-	if (!row) return null
-	if (stage === 'plan' && !one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ? AND revision = 1', subject))
-		return null
-	if (stage === 'revise' && reviseNeeded(store, subject)) return null
-	if (stage === 'execute' && !one(store, 'SELECT 1 FROM results WHERE run_id = ?', subject)) return null
-	return { operation: row.id, reply: JSON.parse(row.response) as Reply }
-}
-
 type Execution = {
 	run: RunRow
 	profile: Profile
 	planRequest: PlanRequest
-	clock: ReturnType<typeof runClock>
 }
 
-// The stages that one worker does with one prompt. delegateByTest runs execute.
+// The stages that one worker does with one prompt. executeStage runs execute.
 type WorkerStage = Exclude<Stage, 'execute'>
 
 const presencePlanInstruction =
@@ -659,6 +518,17 @@ function planObserveRule(store: Store, subject: string) {
 		store.workspace,
 		planTools(request, target.profile).map((tool) => tool.name)
 	)
+}
+
+// The build and the instance of a qa.plan work, and what the planner does with a defect that the build shows at once.
+function planBrief(store: Store, work: WorkBody) {
+	if (work.type !== 'qa.plan') return []
+	const { planId, build, instance } = work.input as WorkQaPlan
+	const targetId = planRequest(store, planId).target.profile.targetId
+	return [
+		`Build: ${build}. Instance: ${instance}. Read its entries with \`checkmate target show ${targetId} --instance ${instance}\`.`,
+		`When the running build contradicts a value that a source states, open one exploration with \`checkmate explore open ${planId} --build ${shellWord(build)} --instance ${instance}\`. Log the defect with \`checkmate explore log <explorationId>\`: send a JSON array of entries on standard input. ${entryText(['defect'])}`,
+	]
 }
 
 function stagePrompt(stage: WorkerStage, subject: string, observeRule: string) {
@@ -704,19 +574,13 @@ function stagePrompt(stage: WorkerStage, subject: string, observeRule: string) {
 	]
 }
 
-const finalCommand: Record<Stage, string> = {
-	setup: 'target save',
-	plan: 'plan save',
-	revise: 'plan revise',
-	execute: 'run finish',
-}
-
 function nativePlanPrompt(
 	stage: 'plan' | 'revise',
 	subject: string,
 	pluginRoot: string,
 	rejected: string[],
-	observeRule: string
+	observeRule: string,
+	brief: string[]
 ) {
 	const skill = readFileSync(join(pluginRoot, 'skills', stage, 'SKILL.md'), 'utf8')
 	const start = stage === 'plan' ? 'Read the plan request.' : 'Read the pending decisions.'
@@ -730,6 +594,7 @@ function nativePlanPrompt(
 			? [
 					observeRule,
 					'Read the source files of the request with the read tool. Do not search the file system: do not use rg, grep, or find.',
+					...brief,
 				]
 			: []),
 		...(rejected.length ? [`Correct the previous refusal: ${rejected.join(' ')}`] : []),
@@ -746,7 +611,8 @@ function prompt(
 	harness: Harness,
 	round = 1,
 	rejected: string[] = [],
-	observeRule = ''
+	observeRule = '',
+	brief: string[] = []
 ) {
 	const skill = join(pluginRoot, 'skills', stage, 'SKILL.md')
 	const workflow = join(pluginRoot, 'references', 'workflow.md')
@@ -780,9 +646,10 @@ function prompt(
 		'Use native Checkmate tools for the actions this role exposes. Use the CLI for the other factory actions.',
 		`\`checkmate <command>\` means \`${cliCommand} <command>\`.`,
 		...stagePrompt(stage, subject, observeRule),
+		...brief,
 		...(round > 1
 			? [
-					`Correction. The earlier save was refused: ${rejected.join(' ') || 'no reason was given'} Read the refusal, fix only the refused part, and save again with \`checkmate ${verifiedBy[stage].command} ${subject}\`. Every requirement needs a test or an open gap.`,
+					`Correction. The earlier save was refused: ${rejected.join(' ') || 'no reason was given'} Read the refusal, fix only the refused part, and save again with \`checkmate ${finalCommand[stage]} ${subject}\`. Every requirement needs a test or an open gap.`,
 				]
 			: []),
 		`Deadline: ${timeoutSeconds} seconds from now (${deadline} UTC). Check the time with \`date -u\`.`,
@@ -820,7 +687,13 @@ function closeToolSession(workspace: string, recipe: Recipe, values: SessionValu
 	const name = `${recipe.capability[0].toUpperCase()}${recipe.capability.slice(1)} session ${values.session}`
 	const args = recipe.closeSession!.map((arg) => filled(arg, values))
 	return new Promise((resolveClose) => {
-		const child = spawn(recipe.name, args, { cwd: workspace, stdio: 'ignore', timeout: 5000 })
+		const child = spawn(recipe.name, args, {
+			cwd: workspace,
+			env: { ...process.env, ...ownerEnv() },
+			stdio: 'ignore',
+			timeout: 5000,
+		})
+		hold(child)
 		child.on('error', () => resolveClose(`${name} was not closed: the command is unavailable.`))
 		child.on('close', (code) => resolveClose(code === 0 ? null : `${name} was not closed: exit code ${code}.`))
 	})
@@ -828,46 +701,6 @@ function closeToolSession(workspace: string, recipe: Recipe, values: SessionValu
 
 function subjectMatches(reported: string, subject: string) {
 	return reported === subject || reported.startsWith(`${subject}@`)
-}
-
-function recordAttempt(
-	store: Store,
-	stage: Stage,
-	subject: string,
-	harness: Harness,
-	response: DelegateResponse,
-	usage: WorkerUsage,
-	execution: Execution | null
-) {
-	const kind = stage === 'setup' ? 'target' : stage === 'execute' ? 'run' : 'plan'
-	try {
-		write(
-			store,
-			{
-				actor: 'checkmate:delegate',
-				command: `delegate ${stage}`,
-				subject,
-				input: { subject, harness, ...(execution ? { attempt: execution.clock.attempt } : {}) },
-			},
-			() => ({
-				reply: {
-					status: response.status,
-					subject: response.subject,
-					reasons: [],
-					data: {
-						operation: response.operation,
-						...usage,
-						...(response.modelFallback ? { modelFallback: response.modelFallback } : {}),
-						...(execution ? { tools: toolNames(store.workspace, execution) } : {}),
-					},
-				},
-				subjects: [`${kind}:${subject}`, ...(execution ? [`plan:${execution.run.plan_id}`] : [])],
-			})
-		)
-		return true
-	} catch {
-		return false
-	}
 }
 
 const testAttempts = 2
@@ -1072,72 +905,48 @@ function nativeProbePrompt(execution: Execution, workspace: string) {
 	].join('\n\n')
 }
 
-async function runTestChild(
-	workspace: string,
-	options: DelegateOptions,
-	execution: Execution,
-	harness: Harness,
-	env: NodeJS.ProcessEnv,
-	model: WorkerModel,
-	test: Test,
-	remaining: number
-) {
-	const rejections = withStore(workspace, (store) => rejectionLines(store, execution.run.run_id, [test.id]))
+async function runTestChild(run: Stagework, execution: Execution, test: Test, remaining: number) {
+	const rejections = withStore(run.workspace, (store) => rejectionLines(store, execution.run.run_id, [test.id]))
 	return runChild(
-		workspace,
-		options,
+		run,
 		execution,
-		harness,
-		env,
-		model,
-		(actor, pluginRoot) =>
-			options.nativeTools
-				? nativeTestPrompt(execution, workspace, test, rejections)
-				: testPrompt(execution, workspace, test, actor, pluginRoot, rejections),
+		(actor, root) =>
+			run.launch.nativeTools
+				? nativeTestPrompt(execution, run.workspace, test, rejections)
+				: testPrompt(execution, run.workspace, test, actor, root, rejections),
 		remaining,
 		test.id
 	)
 }
 
 async function runChild(
-	workspace: string,
-	options: DelegateOptions,
+	run: Stagework,
 	execution: Execution,
-	harness: Harness,
-	env: NodeJS.ProcessEnv,
-	model: WorkerModel,
 	prompt: (actor: string, pluginRoot: string) => string,
 	remaining: number,
 	testId?: string
 ) {
-	const pluginRoot = options.pluginRoot ?? defaultPluginRoot()
-	const executable = harness === 'pi' ? (options.pi ?? 'pi') : (options.claude ?? 'claude')
-	const workerActor = `${harness}:execute`
+	const { workspace, harness, env, model, launch } = run
+	const executable = harness === 'pi' ? 'pi' : 'claude'
 	const role = testId ? 'execute' : 'probe'
 	const servers = workerServers(workspace, execution, pluginRoot)
 	const args = () =>
 		harness === 'pi'
 			? resolvePiModelArgs(executable, piWorkerArgs(pluginRoot, role, env, model, servers), workspace, env)
-			: workerArgs(
-					pluginRoot,
-					options.allowedTools,
-					[...(options.claudeArgs ?? []), ...claudeModelArgs(model)],
-					role,
-					servers
-				)
+			: workerArgs(pluginRoot, launch.allow, [...launch.claudeArgs, ...claudeModelArgs(model)], role, servers)
 	const beforeDeadline = Math.max(1, remaining - 30)
-	const requested = options.timeoutSeconds ?? testSeconds
-	const timeoutSeconds = testId && options.timeoutSeconds ? requested : Math.min(requested, beforeDeadline)
+	const requested = launch.timeoutSeconds ?? testSeconds
+	const timeoutSeconds = testId && launch.timeoutSeconds ? requested : Math.min(requested, beforeDeadline)
 	try {
-		const result = await launchOnModel(model, workspace, workerActor, () =>
+		const result = await launchOnModel(model, workspace, run.work.workId, () =>
 			launchWorker(executable, args(), {
 				cwd: workspace,
-				prompt: prompt(workerActor, pluginRoot),
+				prompt: prompt(run.actor, pluginRoot),
 				timeoutSeconds,
 				harness,
 				env: {
 					...env,
-					CHECKMATE_ACTOR: workerActor,
+					CHECKMATE_ACTOR: run.actor,
 					CHECKMATE_TOOL_ROLE: role,
 					CHECKMATE_TOOL_SUBJECT: execution.run.run_id,
 					CHECKMATE_TOOL_TEST: testId,
@@ -1208,55 +1017,42 @@ function resetBeforeTest(workspace: string, subject: string, profile: Profile, t
 	runPrepare(workspace, profile.reset, marker)
 }
 
-async function delegateByTest(
-	workspace: string,
-	subject: string,
-	options: DelegateOptions,
-	harness: Harness,
-	env: NodeJS.ProcessEnv,
-	model: WorkerModel,
-	execution: Execution
-): Promise<DelegateResponse> {
-	const workerActor = `${harness}:execute`
-	const usageCalls: WorkerUsage[] = []
+async function executeStage(run: Stagework) {
+	const { workspace, actor } = run
+	const subject = run.work.subject
+	const execution: Execution = withStore(workspace, (store) => {
+		const row = startedRun(store, subject)
+		return { run: row, profile: runProfile(store, row), planRequest: planRequest(store, row.plan_id).request }
+	})
 	const notes: string[] = []
 	let stopped: Error | undefined
-	let deadlineStopped = false
 	const order = withStore(workspace, (store) => testOrder(runState(store, subject)))
 	for (const testId of order) {
+		stopIfAborted()
 		const view = withStore(workspace, (store) => testView(store, subject, testId))
 		if (view.closed) continue
 		if (view.blocker)
-			closeWithin(workspace, workerActor, {
+			closeWithin(workspace, actor, {
 				runId: subject,
 				testId,
 				outcome: 'blocked',
 				reason: `Prerequisite ${view.blocker.dependency} is ${view.blocker.outcome}`,
 			})
-		else if (view.remaining <= view.reserveSeconds) {
-			deadlineStopped = true
-			closeWithin(workspace, workerActor, {
+		else if (view.remaining <= view.reserveSeconds)
+			closeWithin(workspace, actor, {
 				runId: subject,
 				testId,
 				outcome: 'not_run',
 				cause: 'deadline',
 				reason: 'The deadline is used up before this test ran.',
 			})
-		} else {
+		else {
 			resetBeforeTest(workspace, subject, execution.profile, view.test)
 			let note = 'The worker returned no result.'
 			for (let attempt = 1; attempt <= testAttempts; attempt++) {
-				const child = await runTestChild(
-					workspace,
-					options,
-					execution,
-					harness,
-					env,
-					model,
-					view.test,
-					view.remaining
-				)
-				usageCalls.push(child.usage)
+				const child = await runTestChild(run, execution, view.test, view.remaining)
+				stopIfAborted()
+				reportCall(run, 'test', testId, child)
 				note = child.note
 				if (child.failure) {
 					stopped = child.failure
@@ -1264,7 +1060,7 @@ async function delegateByTest(
 				}
 				const closed = withStore(workspace, (store) => {
 					if (runOutcomes(store, subject).has(testId)) return true
-					if (!options.nativeTools) return false
+					if (!run.launch.nativeTools) return false
 					const assertions = runAssertions(store, subject)
 					if (
 						!view.test.assertions.every(({ id }) => {
@@ -1273,16 +1069,16 @@ async function delegateByTest(
 						})
 					)
 						return false
-					return closeTest(store, workerActor, { runId: subject, testId }).status === 'completed'
+					return closeTest(store, actor, { runId: subject, testId }).status === 'completed'
 				})
 				if (closed) break
 			}
 			if (stopped) break
 			if (withStore(workspace, (store) => runOutcomes(store, subject).has(testId)))
-				recordMissingDefects(workspace, subject, testId, workerActor)
+				recordMissingDefects(workspace, subject, testId, actor)
 			else notes.push(`${testId}: ${note}`)
 			if (!withStore(workspace, (store) => runOutcomes(store, subject).has(testId)))
-				closeWithin(workspace, workerActor, {
+				closeWithin(workspace, actor, {
 					runId: subject,
 					testId,
 					outcome: 'error',
@@ -1304,134 +1100,52 @@ async function delegateByTest(
 	})
 	if (!stopped && !probeTime.permanent && probeTime.remaining > 120) {
 		const probe = await runChild(
-			workspace,
-			options,
+			run,
 			execution,
-			harness,
-			env,
-			model,
-			(actor, pluginRoot) =>
-				options.nativeTools
+			(probeActor, root) =>
+				run.launch.nativeTools
 					? nativeProbePrompt(execution, workspace)
-					: probePrompt(execution, workspace, actor, pluginRoot),
+					: probePrompt(execution, workspace, probeActor, root),
 			probeTime.remaining
 		)
-		usageCalls.push(probe.usage)
+		stopIfAborted()
+		reportCall(run, 'probe', undefined, probe)
 	}
-	if (stopped) {
-		const usage = usageOf(usageCalls)
-		const status = /deadline|interrupted/.test(stopped.message) ? 'interrupted' : 'operational_error'
-		const response = withFallback(
-			{ status, subject, reasons: [stopped.message, ...notes], operation: null, ...usage },
-			model,
-			usage
-		)
-		const recorded = withStore(workspace, (store) =>
-			recordAttempt(store, 'execute', subject, harness, response, usage, execution)
-		)
-		return recorded ? response : { ...response, usageWarning }
-	}
+	if (stopped) return fail(run, causeOf(stopped), [stopped.message, ...notes])
 	const cleanup = await closeToolSessions(workspace, execution)
-	const hasError = withStore(workspace, (store) =>
-		[...runOutcomes(store, subject).values()].some((outcome) => outcome.outcome === 'error')
-	)
-	const finished = withStore(workspace, (store) => runState(store, subject).finished)
-	const expired =
-		deadlineStopped ||
-		withStore(workspace, (store) =>
-			[...runOutcomes(store, subject).values()].some((item) => item.outcome === 'not_run')
-		)
-	const reply = finished
-		? { status: 'completed' as const, subject, reasons: ['The worker already finished the run.'] }
-		: withStore(workspace, (store) =>
-				finishRun(store, workerActor, {
-					runId: subject,
-					completion: expired ? 'interrupted' : hasError ? 'operational_error' : 'completed',
-					...(expired
-						? { cause: 'deadline', reason: 'The deadline is used up before every selected test ran.' }
-						: {}),
-					...cleanup,
-				})
-			)
-	const usage = usageOf(usageCalls)
-	const response = withFallback(
-		{ status: reply.status, subject, reasons: [...notes, ...reply.reasons], operation: null, ...usage },
-		model,
-		usage
-	)
-	const recorded = withStore(workspace, (store) =>
-		recordAttempt(store, 'execute', subject, harness, response, usage, execution)
-	)
-	return recorded ? response : { ...response, usageWarning }
+	stopIfAborted()
+	finish(run, { ...cleanup, notes, tools: toolNames(workspace, execution) })
 }
 
-export async function delegate(
-	workspace: string,
-	stage: Stage,
-	subject: string,
-	options: DelegateOptions
-): Promise<DelegateResponse> {
-	workspace = resolve(workspace)
-	if (!stages.includes(stage)) refuse(`Unknown stage: ${stage}. Use one of: ${stages.join(', ')}.`, 'malformed')
-	const { after, execution, harness, env, saved, observeRule } = withStore(workspace, (store) => {
-		const env = workspaceEnv(store, options.env ?? process.env)
-		const harness = selectedHarness(env)
-		if (harness === 'claude') {
-			if (!options.allowedTools.length)
-				refuse(`delegate needs --allow rules. Minimum: ${minimumRules.join(', ')}`, 'malformed')
-			checkClaudeArgs(options.claudeArgs ?? [])
-		} else if (options.allowedTools.length || options.claudeArgs?.length) {
-			refuse('Pi delegate does not accept --allow or --claude-arg.', 'malformed')
-		}
-		checkSubject(store, stage, subject)
-		const run = stage === 'execute' ? startedRun(store, subject) : null
-		return {
-			harness,
-			env,
-			observeRule: stage === 'plan' ? planObserveRule(store, subject) : '',
-			saved: savedModel(store, harness, stage === 'execute' ? 'tester' : 'request'),
-			after: lastOperation(store),
-			execution: run
-				? {
-						run,
-						profile: runProfile(store, run),
-						planRequest: planRequest(store, run.plan_id).request,
-						clock: runClock(store, run),
-					}
-				: null,
-		}
-	})
-	const model = await workerModel(workspace, harness, env, options.claudeArgs ?? [], saved)
-	if (stage === 'execute') return delegateByTest(workspace, subject, options, harness, env, model, execution!)
-	const pluginRoot = options.pluginRoot ?? defaultPluginRoot()
-	const workerActor = `${harness}:${stage}`
+async function workerStage(run: Stagework) {
+	const { workspace, work, stage, actor, harness, launch, env, model } = run
+	const subject = work.subject
+	const { observeRule, brief } = withStore(workspace, (store) => ({
+		observeRule: stage === 'plan' ? planObserveRule(store, subject) : '',
+		brief: planBrief(store, work),
+	}))
+	const executable = harness === 'pi' ? 'pi' : 'claude'
+	const timeoutSeconds = launch.timeoutSeconds ?? defaultTimeoutSeconds
+	const usages: WorkerUsage[] = []
 	let claimed: WorkerResponse | undefined
 	let failure: Error | undefined
-	let usage: WorkerUsage = {}
-	let attempted = false
-	const timeoutSeconds = options.timeoutSeconds ?? defaultTimeoutSeconds
 	// A plan or revise stage gets one corrective round when its save is refused. The refusal reasons go into the prompt.
 	// A plan gets its first attempt, one corrective round, and one fresh attempt when the saved draft has too few tests.
 	const maxRounds = 3
 	let rejected: string[] = []
 	let attempts = 0
 	for (let round = 1; round <= maxRounds; round++) {
+		let usage: WorkerUsage = {}
 		try {
-			const executable = harness === 'pi' ? (options.pi ?? 'pi') : (options.claude ?? 'claude')
 			const args = () =>
 				harness === 'pi'
 					? resolvePiModelArgs(executable, piWorkerArgs(pluginRoot, stage, env, model), workspace, env)
-					: workerArgs(
-							pluginRoot,
-							options.allowedTools,
-							[...(options.claudeArgs ?? []), ...claudeModelArgs(model)],
-							stage
-						)
+					: workerArgs(pluginRoot, launch.allow, [...launch.claudeArgs, ...claudeModelArgs(model)], stage)
 			const instructions =
-				options.nativeTools && (stage === 'plan' || stage === 'revise')
-					? nativePlanPrompt(stage, subject, pluginRoot, rejected, observeRule)
+				launch.nativeTools && (stage === 'plan' || stage === 'revise')
+					? nativePlanPrompt(stage, subject, pluginRoot, rejected, observeRule, brief)
 					: prompt(
-							stage,
+							stage as WorkerStage,
 							subject,
 							workspace,
 							pluginRoot,
@@ -1439,11 +1153,11 @@ export async function delegate(
 							harness,
 							round,
 							rejected,
-							observeRule
+							observeRule,
+							brief
 						)
-			attempted = true
 			attempts = round
-			const result = await launchOnModel(model, workspace, workerActor, () =>
+			const result = await launchOnModel(model, workspace, work.workId, () =>
 				launchWorker(executable, args(), {
 					cwd: workspace,
 					prompt: instructions,
@@ -1451,7 +1165,7 @@ export async function delegate(
 					harness,
 					env: {
 						...env,
-						CHECKMATE_ACTOR: workerActor,
+						CHECKMATE_ACTOR: actor,
 						CHECKMATE_TOOL_ROLE: stage,
 						CHECKMATE_TOOL_SUBJECT: subject,
 					},
@@ -1463,12 +1177,15 @@ export async function delegate(
 		} catch (error) {
 			failure = workerFailure(error)
 		}
+		stopIfAborted()
+		usages.push(usage)
+		reportCall(run, stage, undefined, { usage, failure })
 		// An unreadable reply can still follow a refused save, so only other failures stop the loop.
 		if (failure && !(failure instanceof InvalidPiResponse)) break
-		if (withStore(workspace, (store) => verify(store, stage, subject, after, workerActor)) !== null) break
+		if (!withStore(workspace, (store) => checkReasons(store, work)).length) break
 		// Retry only a refused save. A plan that already has revision 1 cannot take a second save.
 		// When the reply gives no reason, the refusal recorded by the save is the reason.
-		const refused = withStore(workspace, (store) => lastRefusal(store, stage, after, workerActor))
+		const refused = withStore(workspace, (store) => lastRefusal(store, stage, work.workId))
 		rejected = claimed?.reasons.length ? claimed.reasons : refused ? [refused] : []
 		const planned = withStore(workspace, (store) =>
 			one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', subject)
@@ -1483,61 +1200,147 @@ export async function delegate(
 		attempts > 1
 			? [`Planning ran ${attempts} times: an earlier draft had too few tests and was not saved as the plan.`]
 			: []
-	const receipt = (verified: Verified | null, refusal: string | null): DelegateResponse => {
-		if (verified && (!failure || failure instanceof InvalidPiResponse))
-			return {
-				status: verified.reply.status,
-				subject: verified.reply.subject,
-				reasons: verified.reply.reasons,
-				operation: verified.operation,
-				command: verifiedBy[stage].command,
-				data: verified.reply.data,
-			}
-		if (failure) {
-			const status = /deadline|interrupted/.test(failure.message) ? 'interrupted' : 'operational_error'
-			return {
-				status,
-				subject,
-				reasons: [failure.message, ...(refusal && !verified ? [refusal] : []), ...(verified ? [] : extra)],
-				operation: null,
-			}
-		}
-		if (claimed!.status === 'needs_decision' && claimed!.reasons.length)
-			return { status: 'needs_decision', subject, reasons: claimed!.reasons, operation: null }
-		const missing = `no ${verifiedBy[stage].command} for ${subject} was recorded`
-		return {
-			status: 'operational_error',
-			subject,
-			reasons: [`Worker returned ${claimed!.status}, but ${missing}`, ...claimed!.reasons, ...extra],
-			operation: null,
-		}
+	const reasons = withStore(workspace, (store) => checkReasons(store, work))
+	const fallback = modelFallback(model, usageOf(usages))
+	if (!reasons.length && (!failure || failure instanceof InvalidPiResponse))
+		return finish(run, { reasons: fallback ? [fallback] : [] })
+	if (failure) {
+		const refusal = withStore(workspace, (store) => lastRefusal(store, stage, work.workId))
+		return fail(run, causeOf(failure), [failure.message, ...(refusal ? [refusal] : []), ...extra])
 	}
+	if (claimed!.status === 'needs_decision' && claimed!.reasons.length)
+		return fail(run, 'tool_unavailable', claimed!.reasons)
+	return fail(run, 'refused', [...reasons, `The worker returned ${claimed!.status}.`, ...claimed!.reasons, ...extra])
+}
+
+function checkReasons(store: Store, work: WorkBody) {
+	return workTypes[work.type].check(store, work, null)
+}
+
+function causeOf(failure: Error) {
+	return /deadline/.test(failure.message) ? 'deadline' : 'agent_unavailable'
+}
+
+function stopIfAborted() {
+	claim?.signal.throwIfAborted()
+}
+
+function report(workspace: string, actor: string, items: WorkItem[]) {
+	if (!claim) return
+	const { token } = claim
+	const seq = ++claim.seq
+	withStore(workspace, (store) => reportWork(store, actor, { token, seq, items }))
+}
+
+// One step item and one usage item for each worker call.
+function reportCall(
+	run: Stagework,
+	step: string,
+	who: string | undefined,
+	call: { usage: WorkerUsage; failure?: Error }
+) {
+	const { observedModels, costUsd, costPartial } = call.usage
+	const fallback = modelFallback(run.model, call.usage)
+	report(run.workspace, run.actor, [
+		{ kind: 'step', step, ...(who ? { who } : {}), status: call.failure ? 'failed' : 'completed' },
+		{
+			kind: 'usage',
+			...(observedModels?.length ? { observedModels: observedModels.slice(-20) } : {}),
+			...(costUsd === undefined ? {} : { costUsd }),
+			...(costPartial === undefined ? {} : { costPartial }),
+			...(fallback ? { modelFallback: fallback } : {}),
+		},
+	])
+}
+
+function fail(run: Stagework, cause: FailCause, reasons: string[]) {
+	if (!claim) return
+	const { token } = claim
+	const given = reasons.filter((reason) => reason.trim()).slice(0, 10)
+	withStore(run.workspace, (store) =>
+		failWork(store, run.actor, { token, cause, reasons: given.length ? given : ['The worker gave no reason.'] })
+	)
+}
+
+// The finish of the work runs its completion check. A refused finish fails the work. After the finish of
+// qa.execute, the run has a result and its temporary directory goes. The runner settles the cleanup of
+// the run after it has ended the processes of the claim.
+function finish(run: Stagework, reply: Record<string, unknown>) {
+	if (!claim) return
+	const { token } = claim
+	const finished = withStore(run.workspace, (store) => {
+		try {
+			return finishWork(store, run.actor, { token, reply })
+		} catch (error) {
+			if (!(error instanceof Refusal)) throw error
+			return { status: 'rejected', reasons: [error.message] }
+		}
+	})
+	if (finished.status !== 'completed') return fail(run, 'refused', finished.reasons)
+	if (run.stage !== 'execute') return
+	const store = openReadOnlyStore(run.workspace)
 	try {
-		return withStore(workspace, (store) => {
-			const refusal = lastRefusal(store, stage, after, workerActor)
-			const response = withFallback(
-				receipt(verify(store, stage, subject, after, workerActor), refusal),
-				model,
-				usage
-			)
-			if (stage === 'plan' && response.status === 'completed')
-				response.reasons.push(...notReadyReasons(store, subject))
-			const recorded = !attempted || recordAttempt(store, stage, subject, harness, response, usage, null)
-			return { ...response, ...usage, ...(recorded ? {} : { usageWarning }) }
-		})
-	} catch (error) {
-		if (!isBusy(error)) throw error
-		return withFallback(
-			{
-				status: 'operational_error',
-				subject,
-				reasons: [...(failure ? [failure.message] : []), (error as Error).message, unverifiedReason, ...extra],
-				operation: null,
-				...usage,
-				...(attempted ? { usageWarning } : {}),
-			},
+		removeTemporaryDirectory(store, run.work.subject)
+	} finally {
+		closeStore(store)
+	}
+}
+
+function claimLost(workspace: string, token: string) {
+	const store = openStore(workspace)
+	try {
+		liveClaim(store, token)
+		return false
+	} catch {
+		return true
+	} finally {
+		closeStore(store)
+	}
+}
+
+// The run hook of qa.setup, qa.plan, qa.revise, and qa.execute. The runner claimed the work. Each write of
+// the stage is under that claim. When the runner aborts the signal, it has stored the end of the claim and
+// ends the children: this stops and writes nothing.
+export async function driveStage(run: BuiltinRun) {
+	const stage = run.work.type.slice('qa.'.length) as Stage
+	const launch = (run.work.input as { launch: Launch }).launch
+	const actor = `${run.harness}:${stage}`
+	claim = { token: run.token, seq: 0, signal: run.signal }
+	let heartbeat: NodeJS.Timeout | undefined
+	try {
+		const { env, saved, claimSeconds } = withStore(run.workspace, (store) => ({
+			env: workspaceEnv(store, run.env),
+			saved: savedModel(store, run.harness, stage === 'execute' ? 'tester' : 'request'),
+			claimSeconds: liveClaim(store, run.token).claim.claimSeconds,
+		}))
+		heartbeat = setInterval(() => {
+			try {
+				report(run.workspace, actor, [])
+			} catch (error) {
+				if (!claimLost(run.workspace, run.token)) console.error((error as Error).message)
+			}
+		}, claimSeconds * 250)
+		const model = await workerModel(run.workspace, run.harness, env, launch.claudeArgs, saved, run.signal)
+		stopIfAborted()
+		const stagework = {
+			workspace: run.workspace,
+			work: run.work,
+			stage,
+			actor,
+			harness: run.harness,
+			launch,
+			env,
 			model,
-			usage
-		)
+		}
+		if (stage === 'execute') await executeStage(stagework)
+		else await workerStage(stagework)
+	} catch (error) {
+		if (run.signal.aborted || claimLost(run.workspace, run.token)) return
+		fail({ workspace: run.workspace, actor } as Stagework, 'agent_unavailable', [
+			error instanceof Error ? error.message : String(error),
+		])
+	} finally {
+		clearInterval(heartbeat)
+		claim = undefined
 	}
 }

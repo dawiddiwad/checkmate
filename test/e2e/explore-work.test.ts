@@ -695,11 +695,11 @@ test('A harness that the QA route names wins over the environment of the request
 	const { workspace, route } = await prepared(t, { rules: [rule], recorder: [note] })
 	const opened = openStore(workspace)
 	t.after(() => closeStore(opened))
-	assert.equal(requestEnv(opened, { CHECKMATE_HARNESS: 'pi' }).CHECKMATE_HARNESS, 'pi')
-	assert.equal(requestEnv(opened, {}).CHECKMATE_HARNESS, undefined)
+	assert.equal(requestEnv(opened, { CHECKMATE_HARNESS: 'pi' }, 'qa.explore').CHECKMATE_HARNESS, 'pi')
+	assert.equal(requestEnv(opened, {}, 'qa.explore').CHECKMATE_HARNESS, undefined)
 	await route({ consumer: 'builtin', harness: 'pi' })
-	assert.equal(requestEnv(opened, { CHECKMATE_HARNESS: 'claude' }).CHECKMATE_HARNESS, 'pi')
-	assert.equal(requestEnv(opened, {}).CHECKMATE_HARNESS, 'pi')
+	assert.equal(requestEnv(opened, { CHECKMATE_HARNESS: 'claude' }, 'qa.explore').CHECKMATE_HARNESS, 'pi')
+	assert.equal(requestEnv(opened, {}, 'qa.explore').CHECKMATE_HARNESS, 'pi')
 })
 
 test('A stop of one tester of two keeps the work claimed; the stop of the second ends the exploration as stopped and cancels the work — a tester stop that cancels the whole test.', async ({

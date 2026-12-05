@@ -393,7 +393,7 @@ function requireChangedChecks(store: Store, plan: Plan, previous: Plan | undefin
 		requireWellFormed(
 			false,
 			`Planning did not produce tests after two attempts: ${covered} of ${plan.requirements.length} criteria have tests. Nothing was saved as the plan.`,
-			`Plan again: checkmate delegate plan ${plan.planId} --detach. Each criterion needs at least one test.`
+			`Plan again: checkmate qa plan ${plan.planId} --build <build>. Each criterion needs at least one test.`
 		)
 	if ((!problems.length && !uncovered.length) || priorSoftRefusal(store, plan.planId)) return
 	const controls = changed.filter((test) =>
@@ -434,7 +434,7 @@ function revisionChange(plan: Plan, sha256: string): Change {
 	const missing = uncoveredRequirements(plan)
 	const coverage = missing.length
 		? [
-				`${plan.requirements.length - missing.length} of ${plan.requirements.length} criteria have tests; ${missing.length} still need tests: run checkmate delegate revise ${plan.planId}`,
+				`${plan.requirements.length - missing.length} of ${plan.requirements.length} criteria have tests; ${missing.length} still need tests: run checkmate qa revise ${plan.planId}`,
 			]
 		: []
 	const warnings = [...dependencyWarnings(plan), ...coverage]
@@ -1641,14 +1641,14 @@ export function gate(store: Store, input: GateInput) {
 			if (compoundCheck(assertion.check) || combinedMatchers(assertion.expected ?? '')) {
 				reasons.push(`Assertion ${id}.${assertion.id} checks more than one value: ${assertion.check}`)
 				hints.push(
-					`Revise the plan so that each assertion checks one value: checkmate delegate revise ${plan.planId}.`
+					`Revise the plan so that each assertion checks one value: checkmate qa revise ${plan.planId}.`
 				)
 			}
 			if (unverifiedCheck(assertion)) {
 				reasons.push(
 					`Assertion ${id}.${assertion.id} is a deterministic check without an expected value: ${assertion.check}`
 				)
-				hints.push(`Migrate the checks to the current shape: checkmate delegate revise ${plan.planId}.`)
+				hints.push(`Migrate the checks to the current shape: checkmate qa revise ${plan.planId}.`)
 			}
 		}
 		if (test.readiness !== 'ready') {

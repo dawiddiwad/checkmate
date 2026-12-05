@@ -1,4 +1,4 @@
-import type { Harness } from './pi.ts'
+import type { QaType } from './qa-work.ts'
 import type { Plan, Result } from './types.ts'
 import type { Store } from './store.ts'
 import type { Charter, ExplorationEvent } from './explorations.ts'
@@ -62,7 +62,6 @@ import { findingsRunId } from './findingsRun.ts'
 import { owedLines } from './cleanups.ts'
 import { dataSummary } from './resets.ts'
 import { planRules, rulesLine } from './rules.ts'
-import { workspaceHarness } from './settings.ts'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -861,8 +860,8 @@ function planDataSummary(store: Store, planId: string) {
 	return dataSummary(store.workspace, targetRevision(store, row.target_id).profile.reset)
 }
 
-export function planStatus(store: Store, planId: string, harness = workspaceHarness(store)) {
-	const { follows, followActions, ...status } = loopStatus(store, planId, harness)
+export function planStatus(store: Store, planId: string) {
+	const { follows, followActions, ...status } = loopStatus(store, planId)
 	const next = [...follows, ...status.next]
 	const active = status.explorations.find((item) => runningExploration.includes(item.state))
 	const running = Boolean(active)
@@ -908,8 +907,8 @@ export function planStatus(store: Store, planId: string, harness = workspaceHarn
 	}
 }
 
-function loopStatus(store: Store, planId: string, harness: Harness) {
-	const base = checkStatus(store, planId, harness)
+function loopStatus(store: Store, planId: string) {
+	const base = checkStatus(store, planId)
 	const explorations = all<{ exploration_id: string }>(
 		store,
 		'SELECT exploration_id FROM explorations WHERE plan_id = ? ORDER BY rowid',
@@ -1127,9 +1126,7 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 				[...(unplanned ? ['Plan has no saved revision. Only an exploratory test can run.'] : []), ...why],
 				[
 					...(!incomplete || failed ? [`checkmate test ${planId} --allow Read --allow Bash`] : after),
-					...(unplanned
-						? [`For stored tests, plan the ticket first: ${delegateCommand(harness, 'plan', planId)}`]
-						: []),
+					...(unplanned ? [`For stored tests, plan the ticket first: ${qaCommand('qa.plan', planId)}`] : []),
 				]
 			),
 		}
@@ -1137,13 +1134,13 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 	return { ...base, ...extra }
 }
 
-function checkStatus(store: Store, planId: string, harness: Harness) {
+function checkStatus(store: Store, planId: string) {
 	if (!one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', planId)) {
 		planRequest(store, planId)
 		return {
 			planId,
 			revision: null,
-			...loop('needs_plan', 'planner', [], [delegateCommand(harness, 'plan', planId)]),
+			...loop('needs_plan', 'planner', [], [qaCommand('qa.plan', planId)]),
 			approval: null,
 			gaps: [],
 			pendingDecisions: [],
@@ -1254,17 +1251,14 @@ function checkStatus(store: Store, planId: string, harness: Harness) {
 				'qa',
 				openRuns.map((run) => `${run.runId} is started on build ${run.build} on instance ${run.instanceId}`),
 				// A started run whose process stopped is resumed first; resume rechecks it and runs no test action.
-				openRuns.flatMap((run) => [
-					`checkmate run resume ${run.runId}`,
-					delegateCommand(harness, 'execute', run.runId),
-				])
+				openRuns.flatMap((run) => [`checkmate run resume ${run.runId}`, qaCommand('qa.execute', run.runId)])
 			)
 		if (pendingDecisions.length)
 			return loop(
 				'needs_revision',
 				'planner',
 				pendingDecisions.map((item) => `${item.gapId} has a pending ${item.kind} decision`),
-				[delegateCommand(harness, 'revise', planId)]
+				[qaCommand('qa.revise', planId)]
 			)
 		if (approval === 'rejected')
 			return loop(
@@ -1464,9 +1458,9 @@ export function rejectionLines(store: Store, runId: string, testIds?: string[]) 
 	})
 }
 
-export function delegateCommand(harness: Harness, stage: 'setup' | 'plan' | 'revise' | 'execute', subject: string) {
-	const rules = harness === 'claude' ? ' --allow Read --allow Bash' : ''
-	return `checkmate delegate ${stage} ${subject}${rules}`
+// The command that requests a QA stage. The workspace tester rules are the default tool rules.
+export function qaCommand(type: QaType, subject: string) {
+	return `checkmate qa ${type.slice('qa.'.length)} ${subject}${type === 'qa.plan' ? ' --build <build>' : ''}`
 }
 
 function loopOf(store: Store, planId: string) {
@@ -1593,11 +1587,12 @@ export function runDetail(store: Store, runId: string) {
 	}))
 	const finished = runResult(store, runId)
 	const { attempt: _attempt, ...clock } = runClock(store, run.row, finished?.result.finishedAt)
-	const receipts = all<{ attempt: number | null; at: string; status: string }>(
+	// The end of each qa.execute work of the run that did not finish it.
+	const interrupted = all<{ attempt: number; at: string }>(
 		store,
-		`SELECT json_extract(arguments, '$.attempt') AS attempt, at, status FROM operations
-		WHERE command = 'delegate execute' AND actor = 'checkmate:delegate' AND json_extract(arguments, '$.subject') = ?
-		ORDER BY rowid`,
+		`SELECT w.body ->> '$.input.attempt' AS attempt, e.at FROM work w JOIN work_events e ON e.work_id = w.work_id
+		WHERE w.type = 'qa.execute' AND w.body ->> '$.input.runId' = ? AND e.step IN ('failed', 'cancelled', 'expired')
+		ORDER BY e.rowid`,
 		runId
 	)
 	const starts = all<{ attempt: number; started_at: string; actor: string }>(
@@ -1606,14 +1601,12 @@ export function runDetail(store: Store, runId: string) {
 		runId
 	)
 	const attempts = starts.map(({ attempt, started_at, actor }) => {
-		const receipt = receipts.findLast(
-			(row) => row.attempt === attempt || (row.attempt === null && starts.length === 1)
-		)
+		const ended = interrupted.findLast((row) => row.attempt === attempt)
 		return {
 			attempt,
 			startedAt: started_at,
 			actor,
-			...(receipt?.status === 'interrupted' ? { workerInterruptedAt: receipt.at } : {}),
+			...(ended ? { workerInterruptedAt: ended.at } : {}),
 		}
 	})
 	const tests = run.plan.tests

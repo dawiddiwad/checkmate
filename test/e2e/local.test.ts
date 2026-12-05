@@ -28,6 +28,11 @@ function command(workspace: string, env: NodeJS.ProcessEnv, ...args: string[]) {
 	return inputCommand(workspace, env, '', ...args)
 }
 
+// Requests a QA stage and waits for the end of its work.
+function qa(workspace: string, env: NodeJS.ProcessEnv, ...args: string[]) {
+	return command(workspace, env, 'qa', ...args, '--wait', '60')
+}
+
 function inputCommand(workspace: string, env: NodeJS.ProcessEnv, input: string, ...args: string[]) {
 	return invoke(binary, workspace, env, input, args)
 }
@@ -437,7 +442,7 @@ test('An unattended Pi explorer uses host MCP tools and reports a server that ne
 	t.diagnostic(status.body.warnings[0])
 })
 
-test('Delegate plan, apply an answer immediately, and record stored checks only from the assigned tester.', async ({
+test('Request plan, answer, and request revise as work, and record stored checks only from the assigned tester.', async ({
 	t,
 }) => {
 	const workspace = directory(t)
@@ -467,7 +472,7 @@ test('Delegate plan, apply an answer immediately, and record stored checks only 
 				},
 			},
 		],
-		['checkmate_delegate_work', { stage: 'plan', subject: 'ticket' }],
+		['checkmate_request_work', { type: 'qa.plan', subject: 'ticket', build: 'b1' }],
 		['checkmate_status', { planId: 'ticket' }],
 		[
 			'checkmate_answer_gap',
@@ -480,19 +485,21 @@ test('Delegate plan, apply an answer immediately, and record stored checks only 
 				rationale: 'The person answered.',
 			},
 		],
+		['checkmate_request_work', { type: 'qa.revise', subject: 'ticket' }],
 		['checkmate_begin_run', { runId: 'r1', reference: 'ticket', build: 'b1' }],
 		['checkmate_record_check', { runId: 'r1', testId: 'T1', assertionId: 'A1', observed: '200' }],
-		['checkmate_delegate_work', { stage: 'execute', subject: 'r1' }],
+		['checkmate_request_work', { type: 'qa.execute', subject: 'r1' }],
 	])
 	assert(!inventory.result.tools.some((tool: { name: string }) => tool.name === 'checkmate_record_check'))
-	const [setup, opened, planned, waiting, answered, began, denied, executed] = responses.map(
+	const [setup, opened, planned, waiting, answered, revised, began, denied, executed] = responses.map(
 		(response) => response.result.structuredContent
 	)
 	assert.equal(setup.status, 'completed', JSON.stringify(setup))
 	assert.equal(opened.status, 'completed', JSON.stringify(opened))
 	assert(['completed', 'needs_decision'].includes(planned.status), JSON.stringify(planned))
 	assert.equal(waiting.waitsOn, 'oracle', JSON.stringify(waiting))
-	assert.equal(answered.revision.status, 'completed', JSON.stringify(answered))
+	assert.equal(answered.status, 'completed', JSON.stringify(answered))
+	assert.equal(revised.status, 'completed', JSON.stringify(revised))
 	assert.equal(began.status, 'completed', JSON.stringify(began))
 	assert.equal(denied.refusal, 'prohibited', JSON.stringify(denied))
 	assert.equal(executed.status, 'completed', JSON.stringify(executed))
@@ -543,7 +550,7 @@ test('Run delegated Claude workers on the saved models — plan and revise use t
 		testerModel: 'tester-model',
 		testerEffort: 'low',
 	})
-	const [, , planned, answered, , executed] = await tools([
+	const [, , planned, answered, revised, , executed] = await tools([
 		['checkmate_setup', { url: app.baseUrl, targetId: 'shop', operations: ['read_health'] }],
 		[
 			'checkmate_open_plan',
@@ -556,7 +563,7 @@ test('Run delegated Claude workers on the saved models — plan and revise use t
 				},
 			},
 		],
-		['checkmate_delegate_work', { stage: 'plan', subject: 'ticket' }],
+		['checkmate_request_work', { type: 'qa.plan', subject: 'ticket', build: 'b1' }],
 		[
 			'checkmate_answer_gap',
 			{
@@ -568,12 +575,14 @@ test('Run delegated Claude workers on the saved models — plan and revise use t
 				rationale: 'The person answered.',
 			},
 		],
+		['checkmate_request_work', { type: 'qa.revise', subject: 'ticket' }],
 		['checkmate_begin_run', { runId: 'r1', reference: 'ticket', build: 'b1' }],
-		['checkmate_delegate_work', { stage: 'execute', subject: 'r1' }],
+		['checkmate_request_work', { type: 'qa.execute', subject: 'r1' }],
 	])
 	assert(['completed', 'needs_decision'].includes(planned.status), JSON.stringify(planned))
 	assert.deepEqual(planned.observedModels, ['request-model'], JSON.stringify(planned))
-	assert.equal(answered.revision.status, 'completed', JSON.stringify(answered))
+	assert.equal(answered.status, 'completed', JSON.stringify(answered))
+	assert.equal(revised.status, 'completed', JSON.stringify(revised))
 	assert.equal(executed.status, 'completed', JSON.stringify(executed))
 	assert.deepEqual(executed.observedModels, ['tester-model'])
 	// The catalog advertises the low effort for the tester model. The request effort is not set, so none is sent.
@@ -585,16 +594,11 @@ test('Run delegated Claude workers on the saved models — plan and revise use t
 	])
 
 	await tools([['checkmate_begin_run', { runId: 'r2', reference: 'ticket', build: 'b2' }]])
-	const explicit = await command(
+	const explicit = await qa(
 		workspace,
 		env,
-		'delegate',
 		'execute',
 		'r2',
-		'--allow',
-		'Read',
-		'--allow',
-		'Bash',
 		'--claude-arg',
 		'--model',
 		'--claude-arg',
@@ -613,7 +617,7 @@ test('Run delegated Claude workers on the saved models — plan and revise use t
 	})
 	const [, fallen] = await tools([
 		['checkmate_begin_run', { runId: 'r3', reference: 'ticket', build: 'b3' }],
-		['checkmate_delegate_work', { stage: 'execute', subject: 'r3' }],
+		['checkmate_request_work', { type: 'qa.execute', subject: 'r3' }],
 	])
 	assert.equal(fallen.status, 'completed', JSON.stringify(fallen))
 	// One refused launch decides it for the whole call: the probe starts on the harness default at once.
@@ -623,21 +627,18 @@ test('Run delegated Claude workers on the saved models — plan and revise use t
 		{ role: 'probe', model: null, effort: null },
 	])
 	assert.deepEqual(fallen.observedModels, ['default-model'])
-	assert.equal(fallen.modelFallback.model, 'unavailable-model')
-	assert.match(fallen.modelFallback.reason, /issue with the selected model/)
 	assert.match(
-		fallen.reasons.join(' '),
-		/The saved tester model unavailable-model could not be used: .*The workers ran on the harness default model: default-model\./
+		fallen.modelFallback,
+		/The saved tester model unavailable-model could not be used: .*issue with the selected model.*The workers ran on the harness default model: default-model\./
 	)
-	const attempt = await command(
+	// The usage is in the progress of the work, not in the reply of the worker.
+	const usage = await command(
 		workspace,
 		env,
 		'query',
-		"SELECT response FROM operations WHERE command = 'delegate execute' ORDER BY rowid DESC LIMIT 1"
+		`SELECT i.value AS item FROM work_events e, json_each(e.detail, '$.items') i WHERE e.work_id = '${fallen.workId}' AND i.value ->> '$.kind' = 'usage' AND i.value ->> '$.modelFallback' IS NOT NULL`
 	)
-	const recorded = JSON.parse(attempt.body.rows[0].response)
-	assert.equal(recorded.data.modelFallback.model, 'unavailable-model', attempt.output)
-	assert.deepEqual(recorded.data.observedModels, ['default-model'])
+	assert.match(JSON.parse(usage.body.rows[0].item).modelFallback, /unavailable-model/, usage.output)
 })
 
 test('Point run accept and run reject to the result command — a wrong command name leaves the record unchanged.', async ({
@@ -1218,7 +1219,7 @@ test('An applied plan edit with an open gap reports completed, with the gap as a
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. The quote is 240.\n2. The list is newest first.\n')
 	await ok([
 		'plan',
@@ -1298,15 +1299,6 @@ test('An applied plan edit with an open gap reports completed, with the gap as a
 	assert.match(edited.body.reasons.join('\n'), /warning: G1/)
 })
 
-test('Detach a delegate and wait for it — the reply says running until the work finishes.', async ({ t }) => {
-	const workspace = directory(t)
-	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
-	const started = await command(workspace, env, 'delegate', 'plan', 'ticket', '--detach')
-	assert.equal(started.body.status, 'running', started.output)
-	const waited = await command(workspace, env, 'delegate', 'wait', 'plan', 'ticket', '--timeout', '60')
-	assert.notEqual(waited.body.status, 'running', waited.output)
-})
-
 test('Refuse a plan built from one source when another named local file is missing from the request — a truncated plan.', async ({
 	t,
 }) => {
@@ -1341,7 +1333,7 @@ test('Refuse a plan built from one source when another named local file is missi
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\nThe acceptance criteria are in acceptance.md.\n')
 	writeFileSync(join(workspace, 'acceptance.md'), '1. The quote is 240.\n')
 	const refused = await command(
@@ -1409,7 +1401,7 @@ test('Plan open takes the plan ID from the ticket key, and a gap that covers sev
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(
 		join(workspace, 'ticket.md'),
 		'# BS-42\n\n1. The quote is 240.\n2. The list is newest first.\n3. The title is trimmed.\n'
@@ -1500,7 +1492,7 @@ test('Drop a criterion with no open question — scope drop records the drop, an
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. The quote is 240.\n2. The list is newest first.\n')
 	await ok([
 		'plan',
@@ -1611,7 +1603,7 @@ test('Drop a criterion that an open gap covers — the drop closes the gap with 
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. The quote is 240.\n2. The list is newest first.\n')
 	await ok([
 		'plan',
@@ -1764,7 +1756,7 @@ test('Drop a criterion by revise — a dropped criterion stayed ready and needed
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. The quote is 240.\n2. The list is newest first.\n')
 	await ok([
 		'plan',
@@ -1919,7 +1911,7 @@ test('Pre-allow only the Checkmate commands that a chat may run — a shell chai
 	]
 	const refused = [
 		`node "${cli}" run begin run-1 BS-42@1 --build b1`,
-		`node "${cli}" delegate execute run-1`,
+		`node "${cli}" qa execute run-1`,
 		`node "${cli}" status BS-42; rm -rf .checkmate`,
 		`node "${cli}" status $(id)`,
 		`node "/other/cli/src/main.ts" status`,
@@ -1985,7 +1977,7 @@ test('Revise a test whole — the code keeps an assertion ID whose check is unch
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. The quote is 240.\n2. The list is newest first.\n')
 	await ok([
 		'plan',
@@ -2120,7 +2112,7 @@ test('Revise a test whole — the code keeps an assertion ID whose check is unch
 	)
 })
 test('Read a worker reply with one JSON object among its words — a low-tier worker added a sentence around the JSON.', async () => {
-	const launcher = '../../cli/src/launcher.ts'
+	const launcher = '../../plugin/src/launcher.ts'
 	const { readPiResponse } = (await import(launcher)) as {
 		readPiResponse: (result: { result: unknown; failure?: [string, string] }) => { status: string; subject: string }
 	}
@@ -2852,19 +2844,10 @@ test('Refuse stdin and - as a plan or instance ID — a request on standard inpu
 
 test('Answer, revise, and approve the named revision — execution against the wrong revision.', async ({ t }) => {
 	const workspace = directory(t)
-	const { chmodSync, copyFileSync, mkdirSync } = await import('node:fs')
-	const { delimiter } = await import('node:path')
 	const bin = join(workspace, 'bin')
 	mkdirSync(bin)
-	copyFileSync(join(root, 'test/e2e/spec-host.mjs'), join(bin, 'pi'))
-	chmodSync(join(bin, 'pi'), 0o755)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240. Does the promotion replace loyalty?\n')
-	const env = {
-		...process.env,
-		PATH: `${bin}${delimiter}${process.env.PATH}`,
-		CHECKMATE_ACTOR: 'oracle',
-		CHECKMATE_HARNESS: 'pi',
-	}
+	const env: NodeJS.ProcessEnv = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
 	const ok = async (args: string[], value?: object) => {
 		const result = await inputCommand(workspace, env, value ? JSON.stringify(value) : '', ...args)
 		assert.equal(result.code, 0, result.output)
@@ -2931,26 +2914,19 @@ test('Answer, revise, and approve the named revision — execution against the w
 				],
 			},
 		],
-		gaps: [],
+		gaps: [
+			{
+				id: 'G1',
+				severity: 'blocking',
+				status: 'open',
+				requirementIds: ['R1'],
+				testIds: ['T1'],
+				question: 'Does the promotion replace loyalty?',
+				consequence: 'The combined quote is unclear.',
+				decisionId: null,
+			},
+		],
 	})
-	const review = await ok(['delegate', 'spec', 'ticket@1'])
-	assert.equal(review.status, 'needs_decision')
-	const first = await ok(['spec', 'status', 'ticket@1'])
-	assert.equal(first.ready, false)
-	assert.equal(first.findings[0].evidence, 'Does the promotion replace loyalty?')
-	const blocked = await command(
-		workspace,
-		env,
-		'spec',
-		'handoff',
-		'ticket@1',
-		'--expect-sha',
-		first.sha256,
-		'--rationale',
-		'Ready.'
-	)
-	assert.equal(blocked.code, 1, blocked.output)
-	assert.match(blocked.output, /Gap G1 is open/)
 	await ok([
 		'gap',
 		'answer',
@@ -2966,14 +2942,7 @@ test('Answer, revise, and approve the named revision — execution against the w
 		'Owner decision.',
 	])
 	await ok(['plan', 'revise', 'ticket'], { tests: {} })
-	const stale = await command(workspace, env, 'delegate', 'spec', 'ticket@1')
-	assert.equal(stale.code, 1, stale.output)
-	assert.match(stale.output, /stale/i)
-	await ok(['delegate', 'spec', 'ticket@2'])
 	await ok(['plan', 'approve', 'ticket@2', '--rationale', 'The owner approves.'])
-	const ready = await ok(['spec', 'status', 'ticket@2'])
-	assert.equal(ready.ready, true)
-	await ok(['spec', 'handoff', 'ticket@2', '--expect-sha', ready.sha256, '--rationale', 'Ready to build.'])
 	const counts = await ok([
 		'query',
 		'SELECT (SELECT count(*) FROM instances) AS instances, (SELECT count(*) FROM runs) AS runs, (SELECT count(*) FROM explorations) AS explorations, (SELECT count(*) FROM plan_builds) AS builds',
@@ -3163,17 +3132,7 @@ test('Answer, revise, and approve the named revision — execution against the w
 		QA_STAGE: 'permanent',
 		QA_APP_URL: app.baseUrl,
 	}
-	const executed = await command(
-		workspace,
-		permanentEnv,
-		'delegate',
-		'execute',
-		'permanent-1',
-		'--allow',
-		'Read',
-		'--allow',
-		'Bash'
-	)
+	const executed = await qa(workspace, permanentEnv, 'execute', 'permanent-1', '--allow', 'Read', '--allow', 'Bash')
 	assert.equal(executed.code, 0, executed.output)
 	const result = await run(['run', 'show', 'permanent-1'])
 	assert.deepEqual(
@@ -3183,7 +3142,7 @@ test('Answer, revise, and approve the named revision — execution against the w
 	assert.equal((await run(['query', 'SELECT count(*) AS n FROM explorations'])).rows[0].n, before.rows[0].n)
 })
 
-test('Delegate setup and plan and verify the record — prose or mismatched actor stands in for a receipt.', async ({
+test('Request setup and plan as QA work and verify the record — the reply of a worker stands in for a save.', async ({
 	t,
 }) => {
 	const workspace = directory(t)
@@ -3234,49 +3193,43 @@ test('Delegate setup and plan and verify the record — prose or mismatched acto
 		'--operations',
 		'read_catalog'
 	)
-	const setup = await ok('delegate', 'setup', 'shop', '--allow', 'Read')
-	assert.equal(setup.status, 'completed')
+	const setup = await ok('qa', 'setup', 'shop', '--wait', '60')
+	assert.deepEqual([setup.status, setup.type, setup.targetId, setup.revision], ['completed', 'qa.setup', 'shop', 1])
 	await ok('plan', 'open', 'ticket', '--target', 'shop@1', '--objective', 'Check the quote.', '--source', 'ticket.md')
 	env.QA_STAGE = 'plan'
 	env.QA_LIE = '1'
-	const liar = await command(workspace, env, 'delegate', 'plan', 'ticket', '--allow', 'Read')
+	const liar = await qa(workspace, env, 'plan', 'ticket', '--build', 'b1')
 	assert.equal(liar.code, 1, liar.output)
-	assert.match(liar.output, /no plan save/i)
+	assert.deepEqual([liar.body.status, liar.body.cause], ['operational_error', 'refused'], liar.output)
+	assert.match(liar.output, /No plan save for ticket is recorded under work/)
 	assert.equal((await ok('query', 'SELECT count(*) AS n FROM plan_revisions')).rows[0].n, 0)
 	const unplanned = await ok('status', 'ticket')
 	assert.equal(unplanned.revision, null)
 	assert.match(unplanned.why.join('\n'), /no saved revision/)
 	assert.ok(
-		unplanned.next.some((line: string) => /delegate plan ticket/.test(line)),
+		unplanned.next.some((line: string) => /qa plan ticket --build/.test(line)),
 		unplanned.next.join('\n')
 	)
-	const wrongWorkspace = directory(t)
-	const { cpSync } = await import('node:fs')
-	cpSync(join(workspace, '.checkmate'), join(wrongWorkspace, '.checkmate'), { recursive: true })
-	copyFileSync(join(workspace, 'ticket.md'), join(wrongWorkspace, 'ticket.md'))
-	const wrongActor = await command(
-		wrongWorkspace,
-		{ ...env, QA_LIE: 'actor' },
-		'delegate',
-		'plan',
-		'ticket',
-		'--allow',
-		'Read'
+	// The check reads the operations of the work, not the actor: a save under another actor counts.
+	env.QA_LIE = 'actor'
+	const plan = await qa(workspace, env, 'plan', 'ticket', '--build', 'b1')
+	assert.equal(plan.body.status, 'completed', plan.output)
+	assert.deepEqual(
+		[plan.body.planId, plan.body.revision, plan.body.build, plan.body.instance],
+		['ticket', 1, 'b1', 'local']
 	)
-	assert.equal(wrongActor.code, 1, wrongActor.output)
-	assert.match(wrongActor.output, /actor|no plan save/i)
-	env.QA_LIE = '0'
-	const plan = await ok('delegate', 'plan', 'ticket', '--allow', 'Read')
-	assert.equal(plan.status, 'completed')
-	assert.equal(plan.subject, 'ticket@1')
 	const records = await ok(
 		'query',
-		"SELECT command, actor, status FROM operations WHERE command IN ('target save', 'plan save') ORDER BY rowid"
+		"SELECT o.command, o.actor, o.status, o.work_id, w.type FROM operations o JOIN work w ON w.work_id = o.work_id WHERE o.command IN ('target save', 'plan save') ORDER BY o.rowid"
 	)
-	assert.deepEqual(records.rows, [
-		{ command: 'target save', actor: 'claude:setup', status: 'completed' },
-		{ command: 'plan save', actor: 'claude:plan', status: 'completed' },
-	])
+	assert.deepEqual(
+		records.rows.map((row: Record<string, string>) => [row.command, row.actor, row.status, row.type]),
+		[
+			['target save', 'claude:setup', 'completed', 'qa.setup'],
+			['plan save', 'impostor', 'completed', 'qa.plan'],
+		]
+	)
+	assert.equal(records.rows[1].work_id, plan.body.workId)
 })
 
 test('Stop only one tester and keep the others running — sibling workers killed.', async ({ t }) => {
@@ -3626,14 +3579,17 @@ test('Discover the packaged Claude plugin and invoke its entry — broken plugin
 		new RegExp(`^${packageManifest.version} build [0-9a-f]{12}\n`)
 	)
 	assert.equal(manifest.version, packageManifest.version)
-	assert.match(execFileSync(process.execPath, [entry, '--help'], { encoding: 'utf8' }), /delegate/)
+	assert.match(
+		execFileSync(process.execPath, [entry, '--help'], { encoding: 'utf8' }),
+		/checkmate qa execute <runId>/
+	)
 	const nested = await invoke(entry, workspace, { ...process.env, CHECKMATE_ACTOR: 'claude:execute' }, '', [
-		'delegate',
+		'qa',
 		'execute',
 		'run-1',
 	])
 	assert.equal(nested.code, 1)
-	assert.match(nested.output, /cannot start another delegate/)
+	assert.match(nested.output, /A worker cannot request QA work/)
 	const output = execFileSync(process.execPath, [entry, 'init', '--json'], { cwd: workspace, encoding: 'utf8' })
 	assert.equal(JSON.parse(output).status, 'completed')
 	assert(existsSync(join(workspace, '.checkmate/checkmate.db')))
@@ -3668,7 +3624,7 @@ if (args.includes('stream-json')) {
   const instructions = args[args.indexOf('--append-system-prompt') + 1]
   if (!input.includes('execute the fixture run') || !instructions.includes('When the person asks you to run or retest stored tests')) throw Error('Wrong request or workflow')
   run(['run','begin','ui-run','ticket@1','--build','fixed','--instance','local','--tests','T1'])
-  run(['delegate','execute','ui-run','--allow','Read','--allow','Bash'])
+  run(['qa','execute','ui-run','--wait','60'])
   console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'Run finished.',session_id:'fixture',duration_ms:1}))
 } else {
   fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r.json()).then(quote => {
@@ -3792,7 +3748,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 	)
 	const installed = join(project, 'node_modules/@xoxoai/checkmate')
 	const fullCli = join(installed, 'plugin/dist/checkmate.js')
-	assert.match(execFileSync(process.execPath, [fullCli, '--help'], { encoding: 'utf8' }), /checkmate delegate/)
+	assert.match(execFileSync(process.execPath, [fullCli, '--help'], { encoding: 'utf8' }), /checkmate qa execute/)
 	const realPi = execFileSync('which', ['pi'], { encoding: 'utf8' }).trim()
 	const piHome = directory(t)
 	const agent = join(piHome, 'agent')
@@ -3852,7 +3808,7 @@ invoke(['run', 'finish', 'pi-ui-run', '--completion', 'completed', '--cleanup', 
 					throw Error('The UI Pi prompt did not name its installed CLI path.')
 				assert.match(
 					execFileSync(process.execPath, [cliPath, '--help'], { encoding: 'utf8' }),
-					/checkmate delegate/
+					/checkmate qa execute/
 				)
 				uiCliPath = cliPath
 				if (uiExecutionStep === 0) {
@@ -3884,7 +3840,7 @@ invoke(['run', 'finish', 'pi-ui-run', '--completion', 'completed', '--cleanup', 
 								function: {
 									name: 'bash',
 									arguments: JSON.stringify({
-										command: `node ${shell(uiCliPath)} delegate execute pi-ui-run`,
+										command: `node ${shell(uiCliPath)} qa execute pi-ui-run --wait 60`,
 									}),
 								},
 							},
@@ -4018,7 +3974,7 @@ invoke(['run', 'finish', 'pi-ui-run', '--completion', 'completed', '--cleanup', 
 		const events = await piQuery('SELECT request_id, step, status, detail FROM request_events ORDER BY rowid')
 		const runs = await piQuery('SELECT run_id, application_build FROM runs')
 		const operations = await piQuery(
-			"SELECT command, actor, arguments, status FROM operations WHERE command IN ('run begin', 'run check', 'run finish', 'delegate execute', 'request permit') ORDER BY rowid"
+			"SELECT command, actor, arguments, status FROM operations WHERE command IN ('run begin', 'run check', 'run finish', 'qa execute', 'request permit') ORDER BY rowid"
 		)
 		throw Error(
 			`Pi UI chat did not reach state ${state}. Provider errors: ${providerErrors.join('; ')}; execution=${JSON.stringify({ uiExecutionStep, workerStep, requests: providerRequests.map((item) => ({ kind: item.kind, tail: JSON.stringify(item.body.messages).slice(-500) })), events: events.rows, runs: runs.rows, operations: operations.rows })}`
@@ -4029,7 +3985,7 @@ invoke(['run', 'finish', 'pi-ui-run', '--completion', 'completed', '--cleanup', 
 	assert.equal((await piQuery('SELECT count(*) AS n FROM runs')).rows[0].n, 0)
 	assert.equal(workerStep, 0)
 	assert.equal(providerRequests.filter((item) => item.kind === 'worker').length, 0)
-	assert.equal((await piQuery("SELECT count(*) AS n FROM operations WHERE command='delegate execute'")).rows[0].n, 0)
+	assert.equal((await piQuery("SELECT count(*) AS n FROM operations WHERE command='qa execute'")).rows[0].n, 0)
 	const chatId = setupChat.searchParams.get('chat')
 	assert(chatId, setupChat.href)
 	const executionChat = await postChat(
@@ -4215,7 +4171,7 @@ main().catch(e => { console.error(e.message); process.exitCode = 1 })
 				data.includes('execute the fixture run') &&
 				data.includes('You are the operator. You do not test.') &&
 				request.tools.some(
-					(tool: { function: { name: string } }) => tool.function.name === 'checkmate_delegate_work'
+					(tool: { function: { name: string } }) => tool.function.name === 'checkmate_request_work'
 				) &&
 				!request.tools.some(
 					(tool: { function: { name: string } }) => tool.function.name === 'checkmate_record_check'
@@ -4225,7 +4181,7 @@ main().catch(e => { console.error(e.message); process.exitCode = 1 })
 				'checkmate_begin_run',
 				{ runId: 'pi-run', reference: 'ticket', build: 'fixed', instance: 'local', tests: ['T1'] },
 			],
-			['checkmate_delegate_work', { stage: 'execute', subject: 'pi-run' }],
+			['checkmate_request_work', { type: 'qa.execute', subject: 'pi-run' }],
 		][calls - 1]
 		const delta = action
 			? {
@@ -4961,26 +4917,19 @@ fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r
 	await ok('target', 'instance', 'add', 'shop', 'local', '--entry', `web=${app.baseUrl}`)
 	await ok('plan', 'approve', 'ticket@1', '--rationale', 'Run the rule.')
 	await ok('run', 'begin', 'run-1', 'ticket@1', '--build', 'fixed', '--instance', 'local', '--tests', 'T1')
-	const missing = await invoke(entry, workspace, { ...env, PATH: '' }, '', [
-		'delegate',
-		'execute',
-		'run-1',
-		'--allow',
-		'Read',
-	])
+	const missing = await invoke(entry, workspace, { ...env, PATH: '' }, '', ['qa', 'execute', 'run-1', '--wait', '60'])
 	assert.equal(missing.code, 1, missing.output)
-	assert.match(missing.output, /Cannot start worker: ENOENT/)
+	assert.match(missing.output, /No claude executable on PATH\. Nothing changed\./)
 	assert.equal((await ok('query', 'SELECT count(*) AS n FROM runs')).rows[0].n, 1)
+	assert.equal((await ok('query', "SELECT count(*) AS n FROM work WHERE type = 'qa.execute'")).rows[0].n, 0)
 	const stopped = await invoke(entry, workspace, env, '', [
-		'delegate',
+		'qa',
 		'execute',
 		'run-1',
 		'--timeout',
 		'2',
-		'--allow',
-		'Read',
-		'--allow',
-		'Bash',
+		'--wait',
+		'60',
 	])
 	assert.equal(stopped.code, 1, stopped.output)
 	assert.equal(stopped.body.status, 'interrupted')
@@ -4994,13 +4943,11 @@ fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r
 	assert.equal(resumed.attempt, 2)
 	assert.equal(resumed.tests[0].recorded, 1)
 	const completed = await invoke(entry, workspace, { ...env, QA_FINISH: '1' }, '', [
-		'delegate',
+		'qa',
 		'execute',
 		'run-1',
-		'--allow',
-		'Read',
-		'--allow',
-		'Bash',
+		'--wait',
+		'60',
 	])
 	assert.equal(completed.code, 0, completed.output)
 	assert.equal(completed.body.status, 'completed')
@@ -5420,8 +5367,13 @@ test('Record each test with its own worker — a silent worker is retried once, 
 		FAKE_CHECKMATE_CLI: binary,
 		FAKE_RUN: 'run-1',
 	}
-	const delegated = await inputCommand(workspace, piEnv, '', 'delegate', 'execute', 'run-1')
-	assert.equal(delegated.body.status, 'operational_error', delegated.output)
+	const delegated = await qa(workspace, piEnv, 'execute', 'run-1')
+	// The work has a result. The run that it finished has errors.
+	assert.deepEqual(
+		[delegated.body.status, delegated.body.completion],
+		['completed', 'operational_error'],
+		delegated.output
+	)
 	const gated = await inputCommand(workspace, env, '', 'run', 'show', 'run-1', '--gate')
 	assert.equal(gated.code, 2, gated.output)
 	assert.equal(gated.body.gate.state, 'could_not_test')
@@ -5525,7 +5477,7 @@ test('Refuse a run on a plan that holds a compound assertion — a stored check 
 	const gated = await inputCommand(workspace, env, '', 'run', 'gate', 'ticket@1', '--build', 'b1')
 	assert.equal(gated.body.status, 'needs_decision', gated.output)
 	assert.match(gated.output, /checks more than one value/)
-	assert.match(gated.output, /delegate revise ticket/)
+	assert.match(gated.output, /qa revise ticket/)
 })
 
 test('Report a second Checkmate package that Pi declares — a stale copy loads beside this build without a warning.', async ({
@@ -5826,15 +5778,8 @@ test('Finish a run whose deadline is used up as interrupted with cause deadline 
 	await ok(['plan', 'approve', 'ticket@1', '--rationale', 'Run the rule.'])
 	await ok(['run', 'begin', 'run-1', 'ticket@1', '--build', 'b1', '--partial', 'ready_only', '--timeout', '1'])
 	await new Promise((resolve) => setTimeout(resolve, 2500))
-	const delegated = await inputCommand(
-		workspace,
-		{ ...env, CHECKMATE_HARNESS: 'pi' },
-		'',
-		'delegate',
-		'execute',
-		'run-1'
-	)
-	assert.equal(delegated.body.status, 'interrupted', delegated.output)
+	const delegated = await qa(workspace, { ...env, CHECKMATE_HARNESS: 'pi' }, 'execute', 'run-1')
+	assert.deepEqual([delegated.body.status, delegated.body.completion], ['completed', 'interrupted'], delegated.output)
 	const outcomes = await ok(['query', "SELECT test_id, outcome FROM outcomes WHERE run_id = 'run-1'"])
 	assert.deepEqual(outcomes.rows, [{ test_id: 'T1', outcome: 'not_run' }])
 })
@@ -5893,7 +5838,7 @@ test('Refuse a run on a legacy check, then migrate it by revise without a decisi
 	)
 	assert.equal(refused.body.status, 'needs_decision', refused.output)
 	assert.match(refused.body.reasons.join(' '), /T1\.A1 is a deterministic check without an expected value/)
-	assert.match(refused.body.hint, /checkmate delegate revise ticket/)
+	assert.match(refused.body.hint, /checkmate qa revise ticket/)
 	const migrated = await inputCommand(
 		workspace,
 		env,
@@ -6631,8 +6576,9 @@ test('Execute a run with a short deadline — the worker runs its test; no test 
 		'local',
 		'--tests',
 		'T1',
+		// Shorter than the 60 seconds that the launcher once kept back. Under 31 seconds, the worker gets 1 second.
 		'--timeout',
-		'30',
+		'45',
 	])
 	const bin = directory(t)
 	copyFileSync(join(root, 'test/e2e/per-test-host.mjs'), join(bin, 'pi'))
@@ -6646,7 +6592,7 @@ test('Execute a run with a short deadline — the worker runs its test; no test 
 		FAKE_CHECKMATE_CLI: binary,
 		FAKE_RUN: 'run-1',
 	}
-	const delegated = await inputCommand(workspace, piEnv, '', 'delegate', 'execute', 'run-1')
+	const delegated = await qa(workspace, piEnv, 'execute', 'run-1')
 	assert.equal(delegated.body.status, 'completed', delegated.output)
 	// Every child command runs from the workspace, whatever directory the child's shell is in.
 	assert.match(readFileSync(piEnv.FAKE_PI_PROMPTS, 'utf8'), /cd '[^']*' && node /)
@@ -6691,14 +6637,7 @@ test('Run delegated Pi workers on the saved tester model — no setting sends no
 	await ok(['plan', 'approve', 'ticket@1', '--rationale', 'Run the rule.'])
 	const execute = async (runId: string, extra: Record<string, string> = {}) => {
 		await ok(['run', 'begin', runId, 'ticket@1', '--build', 'fixed', '--instance', 'local', '--tests', 'T1'])
-		const delegated = await inputCommand(
-			workspace,
-			{ ...env, FAKE_RUN: runId, ...extra },
-			'',
-			'delegate',
-			'execute',
-			runId
-		)
+		const delegated = await qa(workspace, { ...env, FAKE_RUN: runId, ...extra }, 'execute', runId)
 		assert.equal(delegated.body.status, 'completed', delegated.output)
 		return delegated.body
 	}
@@ -6732,11 +6671,9 @@ test('Run delegated Pi workers on the saved tester model — no setting sends no
 		{ model: null, thinking: null },
 	])
 	assert.deepEqual(fallen.observedModels, ['fake/default-model'])
-	assert.equal(fallen.modelFallback.model, 'unavailable-model')
-	assert.match(fallen.modelFallback.reason, /Model "unavailable-model" not found/)
 	assert.match(
-		fallen.reasons.join(' '),
-		/The saved tester model unavailable-model could not be used: .*The workers ran on the harness default model: fake\/default-model\./
+		fallen.modelFallback,
+		/The saved tester model unavailable-model could not be used: .*Model "unavailable-model" not found.*The workers ran on the harness default model: fake\/default-model\./
 	)
 })
 
@@ -8651,7 +8588,7 @@ test('Run turns of two chats together and stop one — the other chat keeps work
 		assert.throws(() => process.kill(pid, 0), /ESRCH/, `child ${pid} still runs after the UI stopped`)
 })
 
-test('Give a Claude chat turn only Read and Bash, the saved-this-turn hook, and the delegate and explore rules it needs.', async () => {
+test('Give a Claude chat turn only Read and Bash, the saved-this-turn hook, and the QA work and explore rules it needs.', async () => {
 	const { chatAllowRules, requestArgs } = await import('../../plugin/src/sessions.ts')
 	const cli = '/workspace/cli/src/main.ts'
 	const args = requestArgs({
@@ -8669,8 +8606,8 @@ test('Give a Claude chat turn only Read and Bash, the saved-this-turn hook, and 
 	assert.match(settings.hooks.PostToolUse[0].hooks[0].command, /changes\.mjs/)
 	assert.ok(settings.hooks.PostToolUse[0].hooks[0].command.endsWith(`'${cli}'`))
 	const rules = chatAllowRules(cli)
-	assert.ok(rules.includes(`Bash(node "${cli}" delegate wait:*)`))
-	assert.ok(rules.includes(`Bash(node '${cli}' delegate revise:*)`))
+	assert.ok(rules.includes(`Bash(node "${cli}" work wait:*)`))
+	assert.ok(rules.includes(`Bash(node '${cli}' qa revise:*)`))
 	assert.ok(rules.includes(`Bash(node "${cli}" explore wait:*)`))
 	assert.ok(rules.includes(`Bash(node "${cli}" scope drop:*)`))
 	assert.equal(
@@ -8877,22 +8814,6 @@ test('A chat turn runs its Checkmate record commands without a prompt — a here
 	assert.equal(asked(`node '${cli}' scope drop SHOP-1 R4 --source conversation --rationale 'Dropped in chat.'`), true)
 })
 
-test('Refuse a detached claude delegate without --allow before it starts — the reply is not started and then refused.', async ({
-	t,
-}) => {
-	const workspace = directory(t)
-	execFileSync(process.execPath, [binary, 'init'], { cwd: workspace, encoding: 'utf8' })
-	const result = spawnSync(process.execPath, [binary, 'delegate', 'revise', 'SHOP-1', '--detach', '--json'], {
-		cwd: workspace,
-		encoding: 'utf8',
-		env: { ...process.env, CHECKMATE_HARNESS: 'claude', CHECKMATE_ACTOR: 'oracle' },
-	})
-	assert.match(result.stdout, /"status":"rejected"/, result.stdout + result.stderr)
-	assert.match(result.stdout, /delegate needs --allow rules\. Minimum: Read, Bash/)
-	assert.doesNotMatch(result.stdout, /"status":"running"/)
-	assert.equal(existsSync(join(workspace, '.checkmate', 'tmp', 'delegate-revise-SHOP-1.json.started')), false)
-})
-
 test('Retry a refused plan save once when the reply gives no reason — the retry carries the refusal from the record.', async ({
 	t,
 }) => {
@@ -8927,7 +8848,7 @@ test('Retry a refused plan save once when the reply gives no reason — the retr
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. The quote is 240.\n2. The list is newest first.\n')
 	await ok([
 		'plan',
@@ -8941,7 +8862,7 @@ test('Retry a refused plan save once when the reply gives no reason — the retr
 		'ticket.md',
 	])
 	env.QA_STAGE = 'plan-retry'
-	const planned = await command(workspace, env, 'delegate', 'plan', 'ticket', '--allow', 'Read')
+	const planned = await qa(workspace, env, 'plan', 'ticket', '--build', 'b1')
 	assert.equal(planned.code, 0, planned.output)
 	assert.equal(planned.body.status, 'completed', planned.output)
 	assert.equal(readFileSync(join(workspace, 'plan-attempts.txt'), 'utf8'), '2')
@@ -8980,7 +8901,7 @@ test('Refuse a plan open whose objective names another local file that is not a 
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. The quote is 240.\n')
 	writeFileSync(join(workspace, 'acceptance.md'), '2. The list is newest first.\n')
 	const refused = await command(
@@ -9192,7 +9113,7 @@ test('Refuse a refusal check with no positive control, and save it with one — 
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. DELETE of an unknown id returns 404.\n')
 	await ok(['plan', 'open', 'ticket', '--target', 'shop@1', '--objective', 'Check delete.', '--source', 'ticket.md'])
 	const test = (assertions: object[]) => ({
@@ -9372,14 +9293,7 @@ test('The per-test browser recipe acts only by element refs from a snapshot, wai
 		FAKE_RUN: 'run-1',
 	}
 	const children = join(directory(t), 'children.txt')
-	const delegated = await inputCommand(
-		workspace,
-		{ ...piEnv, FAKE_PI_ENV: children },
-		'',
-		'delegate',
-		'execute',
-		'run-1'
-	)
+	const delegated = await qa(workspace, { ...piEnv, FAKE_PI_ENV: children }, 'execute', 'run-1')
 	assert.equal(delegated.body.status, 'completed', delegated.output)
 	const recipe = readFileSync(prompts, 'utf8')
 	assert.match(recipe, /Act only by an element ref from the latest snapshot/)
@@ -9561,7 +9475,7 @@ test('An edit that removes a test is not refused for an older test without a con
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(
 		join(workspace, 'ticket.md'),
 		'# Ticket\n\n1. DELETE of an unknown id returns 404.\n2. The list is newest first.\n'
@@ -9715,7 +9629,7 @@ test('Refuse a range check that names no input value, and save the same range wi
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. Quantity is an integer from 1 to 10.\n')
 	await ok([
 		'plan',
@@ -9996,7 +9910,7 @@ test('A delegated run resets the data before each test that does not continue an
 		FAKE_CHECKMATE_CLI: binary,
 		FAKE_RUN: 'run-1',
 	}
-	await inputCommand(workspace, piEnv, '', 'delegate', 'execute', 'run-1')
+	await qa(workspace, piEnv, 'execute', 'run-1')
 	// The run begin reset (the plan's operations change data) plus one before T1 and one before T2. T3 continues T1, so it has none.
 	const resets = readFileSync(join(workspace, 'resets.log'), 'utf8').trim().split('\n')
 	assert.equal(resets.length, 3, resets.join(' | '))
@@ -10345,7 +10259,7 @@ test('A refusal check without a control is refused once, then saved as not ready
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. DELETE of an unknown id returns 404.\n')
 	await ok(['plan', 'open', 'ticket', '--target', 'shop@1', '--objective', 'Check delete.', '--source', 'ticket.md'])
 	const candidate = {
@@ -10416,7 +10330,7 @@ test('A required field needs a check that leaves it empty for each field; the te
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. Title and author are required.\n')
 	await ok([
 		'plan',
@@ -10497,7 +10411,7 @@ test('An uncovered requirement and an oversized test are refused once, then save
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(join(workspace, 'ticket.md'), '# Ticket\n\n1. The quote is 240.\n2. The list is newest first.\n')
 	await ok(['plan', 'open', 'ticket', '--target', 'shop@1', '--objective', 'Check.', '--source', 'ticket.md'])
 	const assertion = (id: string, check: string) => ({
@@ -11244,7 +11158,7 @@ test('A plan whose second attempt still has tests for fewer than half of its cri
 		'--operations',
 		'read_catalog',
 	])
-	await ok(['delegate', 'setup', 'shop', '--allow', 'Read'])
+	await ok(['qa', 'setup', 'shop', '--allow', 'Read', '--wait', '60'])
 	writeFileSync(
 		join(workspace, 'ticket.md'),
 		'# Ticket\n\n1. The quote is 240.\n2. The list is newest first.\n3. The title is trimmed.\n'
@@ -11262,24 +11176,6 @@ test('A plan whose second attempt still has tests for fewer than half of its cri
 	assert.equal(second.code, 1, second.output)
 	assert.match(second.output, /did not produce tests after two attempts/)
 	assert.equal((await ok(['query', 'SELECT count(*) AS n FROM plan_revisions'])).rows[0].n, 0)
-})
-
-test('delegate wait settles a detached delegate that stopped without a reply — it does not report running for ever.', async ({
-	t,
-}) => {
-	const workspace = directory(t)
-	const { spawnSync } = await import('node:child_process')
-	const { mkdirSync } = await import('node:fs')
-	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude' }
-	mkdirSync(join(workspace, '.checkmate', 'tmp'), { recursive: true })
-	const file = join(workspace, '.checkmate', 'tmp', 'delegate-plan-ticket.json')
-	const exited = spawnSync(process.execPath, ['-e', '0'])
-	writeFileSync(file + '.started', String(Date.now()))
-	writeFileSync(file + '.pid', String(exited.pid))
-	const waited = await command(workspace, env, 'delegate', 'wait', 'plan', 'ticket', '--timeout', '30')
-	assert.equal(waited.code, 1, waited.output)
-	assert.equal(waited.body.status, 'operational_error', waited.output)
-	assert.match(waited.output, /stopped before it wrote a reply/)
 })
 
 test('A retest carries the defect of its own run, even when a later run on another build passed the test.', async ({
@@ -11606,7 +11502,7 @@ test('A test that expects a refusal and has no 2xx control is not ready — the 
 	assert.equal(gated.status, 2, text)
 	assert.match(text, /not ready \(needs_control\): T1\.A1/)
 	assert.match(text, /add a check with a 2xx expected value and the request that succeeds on the same route/)
-	assert.match(text, /checkmate delegate revise ticket/)
+	assert.match(text, /checkmate qa revise ticket/)
 	assert.doesNotMatch(text, /without an expected value/)
 })
 
@@ -11734,16 +11630,14 @@ test("Give each per-test execute worker the oracle's run rejection of its own te
 				const shown = await seen(runId, args)
 				let reply
 				if (form === 'command')
-					reply = await inputCommand(
+					reply = await qa(
 						workspace,
 						{ ...env, CHECKMATE_HARNESS: harness },
-						'',
-						'delegate',
 						'execute',
 						runId,
 						...(harness === 'claude' ? ['--allow', 'Read', '--allow', 'Bash'] : [])
 					)
-				else reply = typed('checkmate_delegate_work', { stage: 'execute', subject: runId })
+				else reply = typed('checkmate_request_work', { type: 'qa.execute', subject: runId })
 				assert(existsSync(prompts), `${harness} ${form} ${runId}: ${JSON.stringify(reply).slice(0, 1500)}`)
 				const sent = readFileSync(prompts, 'utf8').split('\u0001').slice(1)
 				rmSync(prompts)
@@ -12169,7 +12063,7 @@ test('Name the entries of the instance and the observeFrom values of the target 
 	const lines = (text: string) => text.split('\n\n')
 	const afterPlan = async (plan: string) => {
 		writeFileSync(prompts, '')
-		await inputCommand(workspace, env, '', 'delegate', 'plan', plan)
+		await qa(workspace, env, 'plan', plan, '--build', 'b1')
 		return readFileSync(prompts, 'utf8')
 	}
 	await ok(['plan', 'open', 'phone-draft', '--target', 'phone@1', '--objective', 'Read.', '--source', 'ticket.md'])
@@ -12190,14 +12084,7 @@ test('Name the entries of the instance and the observeFrom values of the target 
 	const execEnv = { ...env, FAKE_RUN: 'run-1' }
 	copyFileSync(join(root, 'test/e2e/per-test-host.mjs'), join(bin, 'pi'))
 	writeFileSync(prompts, '')
-	await inputCommand(
-		workspace,
-		{ ...execEnv, FAKE_PI_LOG: join(directory(t), 'log') },
-		'',
-		'delegate',
-		'execute',
-		'run-1'
-	)
+	await qa(workspace, { ...execEnv, FAKE_PI_LOG: join(directory(t), 'log') }, 'execute', 'run-1')
 	const execute = readFileSync(prompts, 'utf8')
 	assert.match(execute, /Use the app and device entries for every action\./)
 	assert.doesNotMatch(execute, /url entry/)
@@ -12232,14 +12119,7 @@ test('Name the entries of the instance and the observeFrom values of the target 
 	await ok(['plan', 'approve', 'shop-plan@1', '--rationale', 'Run it.'])
 	await ok(['run', 'begin', 'run-2', 'shop-plan@1', '--build', 'b1', '--instance', 'local'])
 	writeFileSync(prompts, '')
-	await inputCommand(
-		workspace,
-		{ ...execEnv, FAKE_RUN: 'run-2', FAKE_PI_LOG: join(directory(t), 'log') },
-		'',
-		'delegate',
-		'execute',
-		'run-2'
-	)
+	await qa(workspace, { ...execEnv, FAKE_RUN: 'run-2', FAKE_PI_LOG: join(directory(t), 'log') }, 'execute', 'run-2')
 	assert.match(readFileSync(prompts, 'utf8'), /Use the url entry for every action\./)
 })
 
@@ -12517,10 +12397,9 @@ test('A delegated Claude worker drives a mobile app through the attached Maestro
 	copyFileSync(join(root, 'test/e2e/mcp-worker.mjs'), join(bin, 'claude'))
 	chmodSync(join(bin, 'claude'), 0o755)
 	const workerLog = join(directory(t), 'worker.jsonl')
-	const delegated = await command(
+	const delegated = await qa(
 		workspace,
 		{ ...env, CHECKMATE_HARNESS: 'claude', FAKE_WORKER_LOG: workerLog, FAKE_CHECKMATE_CLI: binary },
-		'delegate',
 		'execute',
 		'run-1',
 		'--allow',
@@ -12599,7 +12478,7 @@ test('A delegated Claude worker drives a mobile app through the attached Maestro
 	assert.deepEqual(outcome.rows, [{ outcome: 'passed' }])
 	const attempt = await ok([
 		'query',
-		"SELECT json_extract(response, '$.data.tools') AS tools FROM operations WHERE command = 'delegate execute'",
+		"SELECT json_extract(e.detail, '$.reply.tools') AS tools FROM work_events e JOIN work w ON w.work_id = e.work_id WHERE w.type = 'qa.execute' AND e.step = 'result'",
 	])
 	assert.deepEqual(JSON.parse(attempt.rows[0].tools), ['maestro-mcp'])
 	// A plan that names only the maestro tool gets the CLI recipe and no server.
@@ -12609,10 +12488,9 @@ test('A delegated Claude worker drives a mobile app through the attached Maestro
 	await ok(['plan', 'approve', 'cli-plan@1', '--rationale', 'Run the rule.'])
 	await ok(['run', 'begin', 'run-2', 'cli-plan@1', '--build', 'b1', '--instance', 'local'])
 	rmSync(workerLog)
-	await command(
+	await qa(
 		workspace,
 		{ ...env, CHECKMATE_HARNESS: 'claude', FAKE_WORKER_LOG: workerLog, FAKE_CHECKMATE_CLI: binary },
-		'delegate',
 		'execute',
 		'run-2',
 		'--allow',
@@ -12723,7 +12601,7 @@ test('A delegated Pi worker gets the Maestro MCP server through its extension �
 			mcpServers: { other: { command: join(bin, 'maestro'), args: ['other'], exposure: 'direct' } },
 		})
 	)
-	const delegated = await command(workspace, env, 'delegate', 'execute', 'run-1')
+	const delegated = await qa(workspace, env, 'execute', 'run-1')
 	assert.equal(delegated.body.status, 'completed', delegated.output)
 	assert.ok(offered.length, 'The Pi worker of T1 did not reach the provider')
 	for (const tool of maestroTargetTools) assert.ok(offered[0].includes(tool), `${tool} is missing in ${offered[0]}`)

@@ -237,7 +237,7 @@ function permissionItem(item: Permission & { work: { claim: Waiting['claim'] } }
 	}
 }
 
-export function reviewOf(store: Store, planId: string, harness?: Context['harness']) {
+export function reviewOf(store: Store, planId: string) {
 	const map = ruleMap(store, planId)
 	const details = new Map(claimDetails(store, planId).map((detail) => [detail.id, detail]))
 	const queue = needsYou(store)
@@ -266,7 +266,7 @@ export function reviewOf(store: Store, planId: string, harness?: Context['harnes
 	const explorations = planExplorations(store, planId)
 	const latest = planHasRevision(store, planId) ? planDetail(store, planId) : null
 	const running = explorations.find((item) => item.running) ?? null
-	const qa = planStatus(store, planId, harness).qa
+	const qa = planStatus(store, planId).qa
 	const answers = qa.follow.find((item) => item.available) ?? null
 	return {
 		phase: running ? phaseOf(explorationEvents(store, running.explorationId), running.state) : null,

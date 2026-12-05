@@ -89,7 +89,7 @@ import { levelNames, testLevels, type TestLevel } from './levels.ts'
 import { testModes } from './modes.ts'
 import { harvestExploration } from './harvest.ts'
 import { planPromotions, promotePlan } from './promotion.ts'
-import { specFinding, specHandoff, specReview, specStatus } from './spec.ts'
+import { requestQaWork, type QaType } from './qa-work.ts'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { constants } from 'node:sqlite'
@@ -110,6 +110,7 @@ import {
 	runWork,
 	settleWork,
 	tokenWork,
+	waitWork,
 	workServices,
 	type listWork,
 	type nextWork,
@@ -175,7 +176,7 @@ function integer(args: Args, name: string) {
 }
 
 function actionCommand(
-	action: Exclude<ActionName, 'delegate_work'>,
+	action: Exclude<ActionName, 'request_work'>,
 	read: (args: Args, context: Context) => unknown,
 	launch?: (args: Args) => { allow: string[]; claudeArgs: string[]; session: boolean }
 ) {
@@ -378,6 +379,66 @@ function claimedBy(work: InboxWork) {
 	if (work.state === 'expired')
 		return ['No consumer finished this work. Checkmate does not request it again. Decide it yourself.']
 	return work.claim ? [`claimed:${work.claim.consumer}`] : []
+}
+
+// The facts of a QA request and of a wait on a work.
+function workLines(reply: Reply): Printed {
+	const data = reply.data
+	return {
+		facts: {
+			work: data.workId,
+			type: data.type,
+			state: data.state,
+			cause: data.cause,
+			recorded: data.recorded,
+			route: data.route,
+			runner: data.runner ?? undefined,
+			model: data.observedModels,
+			costUsd: data.costUsd,
+			costPartial: data.costPartial || undefined,
+			modelFallback: data.modelFallback,
+		},
+		lines: ((data.next ?? []) as string[]).map((line) => ['next', line]),
+	}
+}
+
+// A QA stage: a request of its work, and with --wait, the wait for its end.
+function qaCommand(type: QaType, subject: string): Command {
+	return {
+		positionals: [subject],
+		flags: {
+			...(type === 'qa.plan' ? { build: 'value' as const, instance: 'value' as const } : {}),
+			allow: 'repeat',
+			'claude-arg': 'repeat',
+			timeout: { min: 1, max: 3600 },
+			wait: { min: 0, max: 3600 },
+		},
+		required: type === 'qa.plan' ? ['build'] : [],
+		write: true,
+		run: (store, args, { actor, env }) => {
+			const requested = requestQaWork(
+				store,
+				actor,
+				{
+					type,
+					subject: value(args, subject)!,
+					build: value(args, 'build'),
+					instance: value(args, 'instance'),
+					allow: list(args, 'allow') ?? [],
+					claudeArgs: list(args, 'claude-arg') ?? [],
+					timeoutSeconds: integer(args, 'timeout'),
+					nativeTools: false,
+				},
+				env
+			)
+			const seconds = integer(args, 'wait')
+			if (seconds === undefined) return requested
+			const { workId, recorded } = requested.data as { workId: string; recorded: boolean }
+			const waited = waitWork(store, workId, seconds)
+			return { ...waited, data: { ...waited.data, workId, recorded } }
+		},
+		print: workLines,
+	}
 }
 
 function short(sha256: unknown) {
@@ -2109,62 +2170,6 @@ const commands: Record<string, Command> = {
 			]),
 		}),
 	},
-	'spec finding': {
-		positionals: ['reference', 'gapId'],
-		flags: { kind: ['question', 'gap', 'defect'], source: 'value', evidence: 'value', 'expect-sha': 'value' },
-		required: ['kind', 'source', 'evidence', 'expect-sha'],
-		write: true,
-		run: (store, args, { actor }) =>
-			specFinding(store, actor, {
-				reference: value(args, 'reference')!,
-				gapId: value(args, 'gapId')!,
-				kind: value(args, 'kind')!,
-				source: value(args, 'source')!,
-				evidence: value(args, 'evidence')!,
-				sha256: value(args, 'expect-sha')!,
-			}),
-	},
-	'spec review': {
-		positionals: ['reference'],
-		flags: { source: 'value', evidence: 'value', rationale: 'value', 'expect-sha': 'value' },
-		required: ['source', 'evidence', 'rationale', 'expect-sha'],
-		write: true,
-		run: (store, args, { actor }) =>
-			specReview(store, actor, {
-				reference: value(args, 'reference')!,
-				source: value(args, 'source')!,
-				evidence: value(args, 'evidence')!,
-				rationale: value(args, 'rationale')!,
-				sha256: value(args, 'expect-sha')!,
-			}),
-	},
-	'spec status': {
-		positionals: ['reference'],
-		readOnly: true,
-		run: (store, args) => {
-			const status = specStatus(store, value(args, 'reference')!)
-			return {
-				status: status.ready ? 'completed' : 'needs_decision',
-				subject: value(args, 'reference')!,
-				reasons: status.reasons,
-				data: status,
-			}
-		},
-		print: (reply) => ({ facts: { ready: reply.data.ready, sha256: reply.data.sha256 } }),
-	},
-	'spec handoff': {
-		positionals: ['reference'],
-		flags: { rationale: 'value', 'expect-sha': 'value' },
-		required: ['rationale', 'expect-sha'],
-		write: true,
-		run: (store, args, { actor }) =>
-			specHandoff(store, actor, {
-				reference: value(args, 'reference')!,
-				rationale: value(args, 'rationale')!,
-				sha256: value(args, 'expect-sha')!,
-			}),
-		print: (reply) => ({ facts: { ready: reply.data.ready, sha256: reply.data.sha256 } }),
-	},
 	cleanup: {
 		positionals: ['ownerId'],
 		write: true,
@@ -2350,6 +2355,17 @@ const commands: Record<string, Command> = {
 			},
 		}),
 	},
+	'work wait': {
+		positionals: ['workId'],
+		flags: { timeout: { min: 1, max: 86400 } },
+		readOnly: true,
+		run: (store, args) => waitWork(store, value(args, 'workId')!, integer(args, 'timeout') ?? 3600),
+		print: workLines,
+	},
+	'qa setup': qaCommand('qa.setup', 'targetId'),
+	'qa plan': qaCommand('qa.plan', 'planId'),
+	'qa revise': qaCommand('qa.revise', 'planId'),
+	'qa execute': qaCommand('qa.execute', 'runId'),
 	'work cancel': {
 		action: 'cancel_work',
 		positionals: ['workId'],
@@ -2700,7 +2716,7 @@ function gateReasonLines(gate: GateReason | undefined, planId: string) {
 			lines.push([
 				'reason',
 				`not ready (${reason}): ${named.map((entry) => entry.slice(0, entry.length - reason.length - 1)).join(' ')}`,
-				`${fix}. Then revise with: checkmate delegate revise ${planId}`,
+				`${fix}. Then revise with: checkmate qa revise ${planId}`,
 			])
 	}
 	return lines

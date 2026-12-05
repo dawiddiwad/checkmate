@@ -14,8 +14,8 @@ Use `checkmate --help` for the complete command list from the installed version.
 | Correct the operations or endpoint of a web target | `checkmate setup --correct --target <targetId> --instance <instanceId> --url <url> [--operations <a,b>] [--environment <name>] [--build <build>]` |
 | Replace an instance                                | `checkmate target instance replace <targetId> <instanceId> --entry <name=value> [--environment <name>] [--build <build>]`                         |
 | Open a plan                                        | `checkmate plan open [planId] --target <targetId@revision> --objective <text> --source <file>`                                                    |
-| Delegate a stage                                   | `checkmate delegate <setup\|plan\|revise\|execute> <subject>`                                                                                     |
-| Review source requirements                         | `checkmate delegate spec <planId@revision>`                                                                                                       |
+| Request a QA stage                                 | `checkmate qa <setup\|plan\|revise\|execute> <subject>` (`qa plan` also takes `--build <build>`)                                                  |
+| Wait for the end of a work                         | `checkmate work wait <workId>`                                                                                                                    |
 | See the next owner and action                      | `checkmate status <planId>`                                                                                                                       |
 | Find work for the oracle                           | `checkmate inbox`                                                                                                                                 |
 | Read new record operations                         | `checkmate log --after <rowid> --json`                                                                                                            |
@@ -26,9 +26,9 @@ Use `checkmate --help` for the complete command list from the installed version.
 | Export a report                                    | `checkmate export run <runId> --format <md\|html\|json\|junit>`                                                                                   |
 | Start or stop the review UI                        | `checkmate ui` or `checkmate ui --stop`                                                                                                           |
 
-The examples omit optional `--actor` and `--workspace` flags. Claude Code delegation needs `--allow <rule>` for each required tool. Pi delegation uses `CHECKMATE_HARNESS=pi` and omits `--allow` and `--claude-arg`. The host enforces its own permissions.
+The examples omit optional `--actor` and `--workspace` flags. The built-in QA consumer gives Claude Code the tester rules of the workspace. `--allow <rule>` replaces them for one request. Pi stage work uses `CHECKMATE_HARNESS=pi` and omits `--allow` and `--claude-arg`. The host enforces its own permissions.
 
-Delegated workers use the models that you save on the Settings page of the review UI. The `delegate` command and the `delegate_work` tool use the same rules:
+The workers of the built-in QA consumer use the models that you save on the Settings page of the review UI. The `qa` commands and the `request_work` tool use the same rules:
 
 - Execute workers and probes use the tester model and the tester effort.
 - Setup, plan, and revise workers use the chat model and the chat effort.
@@ -36,7 +36,7 @@ Delegated workers use the models that you save on the Settings page of the revie
 - An explicit model of the caller takes precedence over the setting and its effort: `--claude-arg --model <id>` for Claude Code, or `CHECKMATE_PI_MODEL` for Pi.
 - Checkmate sends a saved effort only when the host catalog advertises that effort for the model.
 
-If the host refuses the saved model before the worker writes, the worker runs again on the harness default. The other workers of the same delegate call also use the harness default. The reply then has a reason and `modelFallback`, with the saved model and the refusal of the host. The recorded attempt has the same `modelFallback`. `observedModels` gives the models that ran.
+If the host refuses the saved model before the worker writes, the worker runs again on the harness default. The other workers of the same work also use the harness default. The usage in the progress of the work then has `modelFallback`, with the saved model and the refusal of the host. `checkmate work wait` gives `modelFallback`, and `observedModels` with the models that ran.
 
 ## Targets that are not web applications
 
@@ -49,7 +49,7 @@ checkmate setup --target shop-app --data environment --policy "The simulator is 
 
 Setup records the installed tools whose recipes fit the entries. A tool that needs an entry that you did not give is not recorded. Setup refuses an entry that no recipe declares, a value that does not match the pattern of its entry, and entries that no installed tool fits. The refusal names the entries that are missing. Setup runs the reachability checks that the recipes give. A recipe without a check leaves the instance not checked, and setup says so. A setup with only `--target` and a data flag records the data policy of a target that is set up and leaves its instances as they are.
 
-The prompts of delegated workers name the entries from the profile, for example "the app and device entries", and the plan prompt lists the `observeFrom` values of the target tools. `checkmate plan request <planId>` prints them.
+The prompts of the QA stage workers name the entries from the profile, for example "the app and device entries", and the plan prompt lists the `observeFrom` values of the target tools. `checkmate plan request <planId>` prints them.
 
 ## Add a project tool recipe
 
@@ -113,7 +113,7 @@ checkmate setup --target salesforce --entry org=my-sandbox --operations read_rec
 
 The Claude Code plugin serves Checkmate actions through its local MCP server. The Pi package registers the same actions as native tools. The host gives each tool its workspace and role. An action takes named arguments. Its result gives the recorded state or a refusal with reasons and a next action.
 
-Pi explorers use host tools and MCP servers for context when started by the extension or review UI, or when the CLI caller omits `--allow`. Their Checkmate actions are disabled. The tool policy limits built-in edits and writes to each tester's work folder. The review UI still asks about a call that its tool rules do not approve. Factory exploration with `--allow` and delegated stages use explicit tool sets.
+Pi explorers use host tools and MCP servers for context when started by the extension or review UI, or when the CLI caller omits `--allow`. Their Checkmate actions are disabled. The tool policy limits built-in edits and writes to each tester's work folder. The review UI still asks about a call that its tool rules do not approve. Factory exploration with `--allow` and QA stage work use explicit tool sets.
 
 | Work                        | Tools with the `checkmate_` prefix                                                                                        |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -121,10 +121,10 @@ Pi explorers use host tools and MCP servers for context when started by the exte
 | Plan and answer             | `open_plan`, `read_plan_request`, `save_plan`, `read_pending`, `revise_plan`, `edit_plan`, `answer_gap`                   |
 | Explore                     | `start_test`, `test_status`, `pause_test`, `follow_test`, `next_tester_steps`, `tester_steps_started`, `tester_step_done` |
 | Execute stored tests        | `begin_run`, `read_run`, `resume_run`, `record_check`, `close_test`, `record_finding`, `record_gap`                       |
-| Start an independent worker | `delegate_work`                                                                                                           |
+| Request QA stage work       | `request_work`                                                                                                            |
 | Review state                | `status`, `inbox`                                                                                                         |
 
-The operator opens requests and starts independent planners, revisers and testers. Only the assigned worker can save a plan or its revision, record a check, or close a test through a host tool. The launcher closes a test whose worker recorded all observed checks and records the final run outcome. A plan gap answer starts a reviser immediately. A question from exploration is recorded for follow-up testing. Give the person's exact answer.
+The operator opens requests and requests QA stage work for independent planners, revisers and testers. Only the assigned worker can save a plan or its revision, record a check, or close a test through a host tool. The built-in QA consumer closes a test whose worker recorded all observed checks. The finish of the `qa.execute` work records the final run outcome. A plan gap answer does not start a reviser. Request `qa.revise` after the answers. A question from exploration is recorded for follow-up testing. Give the person's exact answer.
 
 Use the returned target, plan, and instance IDs for subsequent actions. To correct a web target, use setup with the `correct` field. To replace an instance, supply its complete entry values. A target correction applies to a plan before its first stored run. The first run pins the corrected profile. An exploration or run uses the replacement instance's URL in place of a superseded URL from that instance's history. Previously recorded runs retain their pinned profile and instance.
 
@@ -197,11 +197,11 @@ Resume checks the current instance, profile, and gate. It records a new attempt 
 
 The promotion creates an immutable test snapshot. Later plan edits do not change it. `run permanent` requires an explicit `--build` and uses the most recent promotion by source revision if it remains valid. Use `--promotion` to require that exact snapshot. It starts no exploration and accepts no discovery findings. Checkmate refuses a wrong, stale, empty, rejected, or withdrawn promotion; it does not fall back to an older snapshot.
 
-See [Factory workflows](factory.md) for the three complete paths and the ownership rules.
+See [Factory workflows](factory.md) for the complete paths and the ownership rules.
 
 ## Work
 
-A work is one unit that Checkmate hands to a service. Its type names the service, for example `qa.explore`. The [work envelope](../plugin/contracts/work.schema.json) does not change after the request. Checkmate requests oracle work itself. No command requests work of another service in this version. The commands below read and handle work that exists.
+A work is one unit that Checkmate hands to a service. Its type names the service, for example `qa.explore`. The [work envelope](../plugin/contracts/work.schema.json) does not change after the request. Checkmate requests oracle work itself. The exploration commands and the `qa` commands request QA work. No command requests work of another service in this version. The commands below read and handle work that exists.
 
 ```sh
 checkmate work list [--open] [--service <qa|factory|oracle|assistant>] [--subject <id>]
@@ -211,6 +211,7 @@ checkmate work claim <workId> --consumer <name> [--kind <builtin|external|human|
 checkmate work report [--token <token>] --seq <n> [--items]
 checkmate work finish [--token <token>] [--reply]
 checkmate work fail [--token <token>] --cause <cause> --reason <text> [--reason <text>]
+checkmate work wait <workId> [--timeout <seconds>]
 checkmate work cancel <workId> --reason <text>
 checkmate work recover
 ```
@@ -230,7 +231,18 @@ Checkmate derives the state of a work from its events and the clock. No command 
 
 `work finish` runs the completion check of the work type. `--reply` reads the JSON reply on standard input. A check that fails returns `rejected` with reasons. The claim stays open, so repair and finish again. A repeated finish with the same token returns the stored reply. A finish with an old token is refused.
 
-The `work report`, `work finish`, and `work fail` commands read the token from `--token`, or else from `CHECKMATE_WORK`. Set `CHECKMATE_WORK` to the token when a consumer writes records under its claim. This applies to the commands of the plugin CLI and to the action tools. Each of these write commands then records the work ID in its operation. A token that is not live refuses the write before it changes a record. Checkmate checks the claim again inside the transaction of each write. `checkmate delegate` and the workers that it starts do not check `CHECKMATE_WORK` in this version.
+`work wait` waits for the end of a work and only reads. It reads the work every 500 ms until the work ends or `--timeout` passes. The default is 3600 seconds, the maximum is 86400. The reply gives `workId`, `type`, `subject`, `state`, and the usage that the consumer reported in its progress: `observedModels`, `costUsd`, `costPartial`, and `modelFallback`.
+
+| State of the work          | Status              | Reasons and data                                                                          | Exit code |
+| -------------------------- | ------------------- | ----------------------------------------------------------------------------------------- | --------- |
+| `result`                   | `completed`         | The `completed` detail of the work. The reasons of the reply, or `notReady` of `qa.plan`. | 0         |
+| `failed`, cause `deadline` | `interrupted`       | The reasons of the failure. `cause` in the data.                                          | 1         |
+| `failed`, other cause      | `operational_error` | The reasons of the failure. `cause` in the data.                                          | 1         |
+| `cancelled`                | `interrupted`       | Who cancelled the work, and the reason.                                                   | 1         |
+| `expired`                  | `interrupted`       | The claim that ended with no result, or no claim.                                         | 1         |
+| Open at the time limit     | `running`           | The hint is `Run checkmate work wait <workId> again.`                                     | 0         |
+
+The `work report`, `work finish`, and `work fail` commands read the token from `--token`, or else from `CHECKMATE_WORK`. Set `CHECKMATE_WORK` to the token when a consumer writes records under its claim. This applies to the commands of the plugin CLI and to the action tools. Each of these write commands then records the work ID in its operation. A token that is not live refuses the write before it changes a record. Checkmate checks the claim again inside the transaction of each write. The built-in QA consumer gives its token to each worker that it starts in `CHECKMATE_WORK`.
 
 Before each write command of `work`, Checkmate records the pending requeues and expiries. A read shows the derived state and writes nothing.
 
@@ -319,7 +331,7 @@ Checkmate starts at most one runner for each attempt of a work. It marks the att
 
 `assistant.turn` has no route, so Checkmate starts no runner for it.
 
-`next` holds the links that request the next work automatically: `reviseAfterAnswer`, `fixAfterAcceptedClaim`, `retestAfterBuild`, `planAfterBuild`, and `exploreAgain` with `maxExplorations`. Each link is off by default. In this version no link requests work yet.
+`next` holds the links that request the next work automatically: `reviseAfterAnswer`, `fixAfterAcceptedClaim`, `retestAfterBuild`, `planAfterBuild`, and `exploreAgain` with `maxExplorations`. Each link is off by default. In this version no link requests work yet. For example, an answer does not request `qa.revise`.
 
 ### Oracle work
 
@@ -463,6 +475,72 @@ A runner that cannot read the state of its claim ends no process. It continues u
 A work of an exploration has one attempt and no deadline. A supervisor that stops reporting leaves the work `expired` when its claim expires. Until then the exploration shows its last state. Checkmate does not run the exploration again. Start a new test: `explore start` for the same plan and build requests a new work with a new exploration.
 
 A suspended computer does not report. When the suspend is longer than the claim time, the work expires and the exploration is `interrupted`. To let a test continue after a longer suspend, set a longer `claimSeconds` on the QA route in Settings > Services.
+
+### Stage work
+
+The four QA stages are work: setup, plan, revise, and execute. A `qa` command or the `request_work` tool requests the work. The route of the work type decides the consumer: the built-in QA consumer, an external consumer, or a person on the work page. The subject is the plain ID. The dedupe key is `<type>:<subject>`.
+
+| Type         | Subject   | Input                                                                                                   | Completion check                                                                                                                                   | `completed` detail                                                                   |
+| ------------ | --------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `qa.setup`   | target ID | [`work-qa-setup`](../plugin/contracts/work-qa-setup.schema.json): `targetId`, `launch`                  | A `target save` of the target under this work that was not refused.                                                                                | `targetId`, `revision`, `operation`                                                  |
+| `qa.plan`    | plan ID   | [`work-qa-plan`](../plugin/contracts/work-qa-plan.schema.json): `planId`, `build`, `instance`, `launch` | A `plan save` of the plan under this work. Revision 1 exists. Each requirement has a test or an open gap.                                          | `planId`, `revision`, `operation`, `build`, `instance`, `notReady`, `explorationIds` |
+| `qa.revise`  | plan ID   | [`work-qa-revise`](../plugin/contracts/work-qa-revise.schema.json): `planId`, `launch`                  | A `plan revise` of the plan under this work. No decision is pending and no check needs a migration.                                                | `planId`, `revision`, `operation`                                                    |
+| `qa.execute` | run ID    | [`work-qa-execute`](../plugin/contracts/work-qa-execute.schema.json): `runId`, `attempt`, `launch`      | Each selected test of the run has an outcome in the current attempt. A finished run passes only when its `run finish` was written under this work. | The data of the run finish, and `runId`                                              |
+
+The check reads only the operations that have the work ID of this work, in the transaction of the finish. The reply of a consumer is no proof. `attempt` of `qa.execute` is the attempt of the run at the request.
+
+The finish of `qa.execute` also finishes the run in the same transaction, when the run is not finished. The completion is `interrupted` when a test is `not_run`, `operational_error` when a test is an `error`, and else `completed`. The reply of the finish can give `cleanup` and `cleanupReason`. The defaults are `not_applicable` and `The consumer reported no tool session.`. When the run was finished outside this work, the check refuses the finish. Cancel the work.
+
+#### Request stage work
+
+```sh
+checkmate qa setup <targetId>
+checkmate qa plan <planId> --build <build> [--instance <instanceId>]
+checkmate qa revise <planId>
+checkmate qa execute <runId>
+```
+
+Each `qa` command also takes `[--allow <rule>]... [--claude-arg <arg>]... [--timeout <seconds>] [--wait <seconds>]`. `--timeout` is the time limit of each worker call, from 1 to 3600 seconds. The default is 300. `--wait` waits up to 3600 seconds for the end, as `work wait` does. The reply of the wait then also gives `workId` and `recorded`.
+
+The request reads the subject after the write lock:
+
+- `qa setup` needs a target request. Run `checkmate target open` first.
+- `qa plan` needs a plan request with no revision, a build, and an active instance of the target that serves the build. With one active instance, `--instance` is optional. The recipes of the plan tools must be valid.
+- `qa revise` needs a plan revision with a pending decision or a check to migrate.
+- `qa execute` needs a started run that is not finished. The authentication of the target must be the same as at `run begin`. The promotion of a permanent run must be valid.
+
+A request is also refused when a worker sends it (`CHECKMATE_TOOL_ROLE` is set, or the actor is a worker actor such as `claude:plan`), and while the processes of an ended claim are left. When an open work has the same type and subject, the request starts nothing. It returns that work with `recorded: false`.
+
+With a built-in route, the request fixes the launch in `input.launch`: the harness, the tool rules, the host arguments, the time limit, and `nativeTools`. The harness is the `harness` of the route, else `CHECKMATE_HARNESS` of the requester, else the coding harness of the workspace. For Claude Code, the tool rules are the `--allow` rules, else the tester rules of the workspace on the Settings page. Pi refuses `--allow` and `--claude-arg`. The request then starts the common runner, `checkmate work run <workId>`. The `next` line of the reply is `checkmate work wait <workId>`.
+
+With any other route, the request has no `launch` and starts no runner. It refuses `--allow`, `--claude-arg`, and `--timeout`, because they have no effect. The built-in consumer does not run that work, also after a change of the route. The `next` line of the reply is `checkmate work show <workId>`.
+
+The `request_work` tool takes `type`, `subject`, `build` and `instance` for `qa.plan`, and `waitSeconds`. It uses the tester rules of the workspace and gives the workers the Checkmate host tools. With a built-in route, it waits up to `waitSeconds` (default 3600) and returns the reply of `work wait`. With any other route, it returns the request reply. A second call for the same subject returns the same open work and waits again. A worker session does not get this tool.
+
+A stage work has one attempt and no deadline. An expired claim ends the work. Checkmate does not run a stage again. Request new work. When a `qa.execute` work fails, is cancelled, or expires, the run stays started. Run `checkmate run resume <runId>`, then `checkmate qa execute <runId>`.
+
+#### The built-in consumer
+
+The runner claims the work as `qa:<harness>` and starts the workers. Each worker gets the claim token in `CHECKMATE_WORK`, so each write of the stage records the work ID. The actor of a worker is `<harness>:<stage>`, for example `claude:plan`. After each worker call, the consumer reports one `step` item and one `usage` item. The `usage` item gives `observedModels`, `costUsd`, `costPartial`, and `modelFallback`.
+
+- A plan or revise worker gets a corrective round when its save is refused.
+- The `qa.plan` worker gets the build and the instance. When the running build contradicts a value that a source states, it opens one exploration under the work and logs the claim there. `explorationIds` of the result names these explorations.
+- The execute consumer runs the tests in order, resets the data before each test, and gives each test two worker calls. It closes a test that has no result as `error`. Then it finishes the work, and the finish records the run outcome. After a `completed` finish it removes the temporary folder of the run and runs its cleanup.
+
+The work fails with the cause `deadline` when a worker passes its time limit, `agent_unavailable` when a worker fails, `tool_unavailable` when a worker returns `needs_decision`, and `refused` when the completion check refuses the finish.
+
+#### Another consumer or a person
+
+An external consumer or a person claims the work, sets `CHECKMATE_WORK` to the token, and runs the record commands of the stage. Then it runs `checkmate work finish`.
+
+| Type         | Record commands                                                                                                                                                                                  |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `qa.setup`   | `checkmate target save <targetId>`                                                                                                                                                               |
+| `qa.plan`    | `checkmate plan save <planId>`. For a contradiction in the running build: `checkmate explore open <planId> --build <build> --instance <instanceId>` and `checkmate explore log <explorationId>`. |
+| `qa.revise`  | `checkmate plan revise <planId>`                                                                                                                                                                 |
+| `qa.execute` | `checkmate run check` and `checkmate run close` for each selected test. Give `cleanup` and `cleanupReason` in the reply of `work finish`.                                                        |
+
+After the finish of `qa.execute` by another consumer, the next start or `checkmate cleanup <runId>` runs the cleanup command of the run. The work page in the review UI has a form for each stage type. The form writes the same records under the claim of the page, then finishes the work.
 
 ## Record and limits
 

@@ -8,7 +8,7 @@ Use this path when a person makes the decisions and an installed host does the p
 
 - Install Node.js 24.12.0 or later and the Checkmate CLI. Follow [Start Checkmate](start.md).
 - Start the application on a local URL that the workspace can reach.
-- Configure Claude Code or Pi if Checkmate will delegate planning or QA. A person can make oracle decisions without a model.
+- Configure Claude Code or Pi if the built-in QA consumer will plan or test. A person can make oracle decisions without a model.
 - Install Playwright CLI only if the tests use a browser. Playwright CLI uses an installed Chrome, or a browser that `playwright-cli install-browser` installs. To use another browser, name its executable in `.playwright/cli.config.json` under `browser.launchOptions.executablePath`. Setup checks that this executable runs.
 
 ## Start a change
@@ -61,11 +61,11 @@ checkmate gap answer checkout G1 --kind clarify \
 The answer is pending. It does not change the plan. Ask the planner to apply it, then inspect the new revision:
 
 ```sh
-checkmate delegate revise checkout --allow Read --allow Bash
+checkmate qa revise checkout --wait 3600
 checkmate status checkout
 ```
 
-For Pi, set `CHECKMATE_HARNESS=pi` when you run the CLI and omit `--allow`. For Claude Code, give `--allow` rules for every required tool. The host enforces the permissions.
+For Pi, set `CHECKMATE_HARNESS=pi` when you run the CLI and omit `--allow`. For Claude Code, the workers get the tester rules of the workspace from the Settings page. Give `--allow` rules to replace them for one request. The host enforces the permissions.
 
 Approve only the latest revision that you reviewed:
 
@@ -96,7 +96,7 @@ For a real defect, give its evidence to the factory. The factory fixes the appli
 ```sh
 checkmate run begin run-2 checkout@2 --build "$FIXED_BUILD" \
   --instance local --partial ready_only --retest-of run-1
-checkmate delegate execute run-2 --allow Read --allow Bash
+checkmate qa execute run-2 --wait 3600
 checkmate run show run-2
 ```
 
@@ -116,7 +116,7 @@ If a process stops, the run stays in the record. First read the reason and decid
 
 ```sh
 checkmate run resume run-1
-checkmate delegate execute run-1 --allow Read --allow Bash
+checkmate qa execute run-1 --wait 3600
 ```
 
 `resume` rechecks the instance, profile, and run gate. It records a new attempt and lists the open tests. It does not run test actions. If you cannot safely continue a test, close it with a reason:

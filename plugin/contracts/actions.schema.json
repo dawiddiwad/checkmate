@@ -752,17 +752,29 @@
 				}
 			}
 		},
-		"delegate_work": {
-			"description": "Start an independent worker for a plan request, pending decisions, or a stored run. Use the plan ID for plan and revise. Use the run ID for execute. Wait for the recorded outcome and report it. The operator does not test.",
+		"request_work": {
+			"description": "Request QA work for the built-in QA consumer, then wait for its end. qa.setup takes a target ID. qa.plan takes a plan ID, the build, and optionally the instance. qa.revise takes a plan ID. qa.execute takes a started run ID. A second call for the same subject returns the same open work and waits again. The operator does not test.",
 			"type": "object",
 			"additionalProperties": false,
-			"required": ["stage", "subject"],
+			"required": ["type", "subject"],
 			"properties": {
-				"stage": {
-					"enum": ["setup", "plan", "revise", "execute"]
+				"type": {
+					"enum": ["qa.setup", "qa.plan", "qa.revise", "qa.execute"]
 				},
 				"subject": {
 					"$ref": "#/definitions/id"
+				},
+				"build": {
+					"$ref": "build.schema.json"
+				},
+				"instance": {
+					"$ref": "#/definitions/id"
+				},
+				"waitSeconds": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 3600,
+					"description": "How long to wait for the end of the work. The default is 3600."
 				}
 			}
 		},

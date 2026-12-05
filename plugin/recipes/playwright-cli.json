@@ -51,7 +51,7 @@
 		"",
 		"In an exploration, use the `PLAYWRIGHT_CLI_SESSION` value that Checkmate gives you for every command. The tester brief gives the shell export when the host starts the tester.",
 		"",
-		"In an execute run, use the run's `toolSession` as the session for every command. `run begin` and `run resume` print it. A delegated prompt names it.",
+		"In an execute run, use the run's `toolSession` as the session for every command. `run begin` and `run resume` print it. The prompt of an execute worker names it.",
 		"",
 		"The shortest reliable sequence:",
 		"",

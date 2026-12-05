@@ -1,0 +1,16 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "work-qa-revise.schema.json",
+	"description": "The input of a qa.revise work: the plan whose pending decisions the QA consumer applies.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["planId"],
+	"properties": {
+		"planId": {
+			"$ref": "identifier.schema.json"
+		},
+		"launch": {
+			"$ref": "work-qa-setup.schema.json#/definitions/launch"
+		}
+	}
+}

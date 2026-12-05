@@ -5,8 +5,22 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, write
 import { join } from 'node:path'
 import type { Browser } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
-import { actor, directory, endProcessesIn, store } from '../support.ts'
+import {
+	actor,
+	begin,
+	candidate,
+	cli,
+	directory,
+	endProcessesIn,
+	planRequest,
+	profile,
+	promotionDelta,
+	ready,
+	store,
+} from '../support.ts'
 import { all, closeStore, openStore, type Store } from '../../plugin/src/store.ts'
+import { addInstance, openTarget } from '../../plugin/src/targets.ts'
+import { answerGap, openPlan } from '../../plugin/src/plans.ts'
 import { defaultServices, humanClaimSeconds, saveServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
 import {
@@ -658,4 +672,239 @@ test('A token file that cannot be removed does not fail a stop that is recorded'
 	assert.ok(existsSync(file))
 	forgetClaimToken(workspace, kept, readFileSync(file, 'utf8').trim())
 	assert.equal(existsSync(file), false)
+})
+
+function qaPrepared(t: TestContext) {
+	const workspace = directory(t)
+	t.after(() => endProcessesIn(workspace))
+	const opened = store(t, workspace)
+	const saved = cli(workspace, ['services', 'save', '--json'], services({ qa: { consumer: 'human' } }))
+	assert.equal(saved.code, 0, saved.output)
+	return { workspace, opened }
+}
+
+function qaRequest(workspace: string, args: string[]) {
+	const outcome = cli(workspace, ['qa', ...args, '--json'])
+	const reply = JSON.parse(outcome.output) as { status: string; workId: string; runner: string | null }
+	assert.equal(reply.status, 'completed', outcome.output)
+	assert.equal(reply.runner, null)
+	return reply.workId
+}
+
+async function qaUi(t: TestContext, workspace: string) {
+	const started = await startUi({ workspace })
+	t.after(() => started.close())
+	return started.url
+}
+
+function checkRows(opened: Store) {
+	return all<{ ref: string; work_id: string | null }>(
+		opened,
+		`SELECT a.test_id || '.' || a.assertion_id AS ref, o.work_id FROM assertion_results a
+			JOIN operations o ON o.id = a.operation_id ORDER BY a.rowid`
+	)
+}
+
+function executeWork(t: TestContext) {
+	const { workspace, opened } = qaPrepared(t)
+	ready(opened)
+	begin(opened, 'run-1', ['T1', 'T2'])
+	return { workspace, opened, workId: qaRequest(workspace, ['execute', 'run-1']) }
+}
+
+test('A person records each check and closes each test of a qa.execute work on its page, then finishes the run', async ({
+	t,
+}) => {
+	const { workspace, opened, workId } = executeWork(t)
+	const url = await qaUi(t, workspace)
+	const page = await browserPage(t, url)
+	await page.goto(new URL(`/work/${workId}`, url).href)
+	await page.keyboard.press('1')
+	await page.getByRole('heading', { name: 'Record a check' }).waitFor()
+	assert.doesNotMatch(await page.locator('main').innerText(), /Reply as JSON/)
+	const tests = page.locator('section[aria-labelledby="work-tests-h"]')
+	assert.match(
+		await tests.innerText(),
+		/T1 · Standard order total[\s\S]*Complete checkout and read the confirmation\./
+	)
+	assert.match(
+		await tests.innerText(),
+		/T1\.A2\s+1\s+The order has one item\.\s+Observe: the number of line items in the order/
+	)
+	const check = page.locator('form[action$="/check"]')
+	const close = page.locator('form[action$="/close"]')
+	const checks: Array<[string, string, string?]> = [
+		['T1.A1', 'The confirmation shows 400 PLN.', 'passed'],
+		['T1.A2', '1'],
+		['T2.A1', '200'],
+		['T2.A2', '240'],
+	]
+	for (const [reference, observed, result] of checks) {
+		const [testId] = reference.split('.')
+		await check.getByLabel('Assertion').selectOption(reference)
+		await check.getByLabel('Observed value').fill(observed)
+		if (result) await check.getByLabel('Result').selectOption(result)
+		await check.getByLabel('Evidence').fill(`Saw ${observed}`)
+		await page.getByRole('button', { name: '1: Record check' }).click()
+		await page
+			.getByRole('table', { name: `Assertions of ${testId}` })
+			.getByRole('row', { name: new RegExp(`^${reference.replace('.', '\\.')} .*Passed`) })
+			.waitFor()
+		if (!reference.endsWith('A2')) continue
+		await close.getByLabel('Test', { exact: true }).selectOption(testId)
+		await page.getByRole('button', { name: '2: Close test' }).click()
+		await page.getByRole('button', { name: 'Close test' }).last().click()
+		await page.getByText(`${testId === 'T1' ? 1 : 2} of 2 tests closed.`).waitFor()
+	}
+	assert.equal(await page.getByRole('heading', { name: 'Record a check' }).count(), 0)
+	await page.getByLabel('Cleanup', { exact: true }).selectOption('completed')
+	await page.getByLabel('Cleanup reason').fill('Closed the browser.')
+	await page.getByRole('button', { name: '2: Finish work' }).click()
+	await page.getByRole('button', { name: 'Finish work' }).last().click()
+	await page.getByRole('heading', { name: 'Outcome' }).waitFor()
+	assert.equal(workDetail(opened, workId).state, 'result')
+	assert.deepEqual(
+		checkRows(opened).map((row) => [row.ref, row.work_id]),
+		checks.map(([reference]) => [reference, workId])
+	)
+	const closes = all<{ outcome: string; work_id: string }>(
+		opened,
+		'SELECT c.outcome, o.work_id FROM outcomes c JOIN operations o ON o.id = c.operation_id ORDER BY c.rowid'
+	)
+	assert.deepEqual(
+		closes.map((row) => [row.outcome, row.work_id]),
+		[
+			['passed', workId],
+			['passed', workId],
+		]
+	)
+	const [result] = all<{ completion: string; body: string; work_id: string }>(
+		opened,
+		"SELECT r.completion, r.body, o.work_id FROM results r JOIN operations o ON o.id = r.operation_id WHERE r.run_id = 'run-1'"
+	)
+	assert.deepEqual([result.completion, result.work_id], ['completed', workId])
+	assert.deepEqual(JSON.parse(result.body).cleanup, { status: 'completed', reason: 'Closed the browser.' })
+})
+
+test('A check or close form of claim 1 writes nothing after a take over', async ({ t }) => {
+	const { workspace, opened, workId } = executeWork(t)
+	const url = await qaUi(t, workspace)
+	assert.equal((await postForm(url, `/work/${workId}/take`, {})).status, 303)
+	assert.equal((await postForm(url, `/work/${workId}/take`, { over: '1' })).status, 303)
+	const fields = { checkAssertion: 'T1.A2', checkObserved: '1', checkEvidence: 'One line item.' }
+	const stale = await postForm(url, `/work/${workId}/check`, { ...fields, claim: '1' })
+	assert.equal(stale.status, 422)
+	assert.match(stale.text, new RegExp(`This form is for claim 1 of ${workId}\\. Claim 2 holds the work now\\.`))
+	const staleClose = await postForm(url, `/work/${workId}/close`, {
+		closeTest: 'T1',
+		closeOutcome: 'blocked',
+		closeReason: 'No browser.',
+		claim: '1',
+	})
+	assert.equal(staleClose.status, 422)
+	assert.match(staleClose.text, /This form is for claim 1/)
+	assert.deepEqual(checkRows(opened), [])
+	assert.deepEqual(all(opened, 'SELECT * FROM outcomes'), [])
+	assert.equal((await postForm(url, `/work/${workId}/check`, { ...fields, claim: '2' })).status, 303)
+	assert.deepEqual(
+		checkRows(opened).map((row) => [row.ref, row.work_id]),
+		[['T1.A2', workId]]
+	)
+	const other = await getPage(url, `/work/${workId}`, 'erin')
+	assert.doesNotMatch(other.text, /Record a check|Close a test/)
+})
+
+test('A refused check shows the refusal and keeps the typed values', async ({ t }) => {
+	const { workspace, opened, workId } = executeWork(t)
+	const url = await qaUi(t, workspace)
+	assert.equal((await postForm(url, `/work/${workId}/take`, {})).status, 303)
+	const refused = await postForm(url, `/work/${workId}/check`, {
+		checkAssertion: 'T1.A1',
+		checkObserved: 'The confirmation shows 400 PLN.',
+		checkResult: 'passed',
+		checkReason: 'Seen on the page.',
+		claim: '1',
+	})
+	assert.equal(refused.status, 422)
+	assert.match(refused.text, /A passed result needs an observation/)
+	assert.match(refused.text, /<option value="T1\.A1" selected>/)
+	assert.match(refused.text, /value="The confirmation shows 400 PLN\."/)
+	assert.match(refused.text, /<option value="passed" selected>/)
+	assert.match(refused.text, /value="Seen on the page\."/)
+	assert.deepEqual(checkRows(opened), [])
+	assert.equal(workDetail(opened, workId).state, 'claimed')
+})
+
+test('The forms of qa.setup, qa.plan, and qa.revise finish only after the save under the claim token', async ({
+	t,
+}) => {
+	const { workspace, opened } = qaPrepared(t)
+	const value = profile()
+	const url = await qaUi(t, workspace)
+	async function stage(workId: string, steps: RegExp, save: string[], stdin: unknown, refusal: RegExp) {
+		assert.equal((await postForm(url, `/work/${workId}/take`, {})).status, 303)
+		const mine = await getPage(url, `/work/${workId}`)
+		assert.match(mine.text, steps)
+		assert.doesNotMatch(mine.text, /Reply as JSON/)
+		const refused = await postForm(url, `/work/${workId}/finish`, { claim: '1' })
+		assert.equal(refused.status, 422)
+		assert.match(refused.text, refusal)
+		assert.equal(workDetail(opened, workId).state, 'claimed')
+		const token = readFileSync(claimTokenPath(workspace, workId), 'utf8').trim()
+		const saved = cli(workspace, save, stdin, { CHECKMATE_WORK: token })
+		assert.equal(saved.code, 0, saved.output)
+		assert.equal((await postForm(url, `/work/${workId}/finish`, { claim: '1' })).status, 303)
+		assert.equal(workDetail(opened, workId).state, 'result')
+	}
+
+	openTarget(opened, actor, {
+		targetId: value.targetId,
+		entryPoints: value.entryPoints,
+		capabilities: value.capabilities,
+		allowedOperations: value.allowedOperations,
+	})
+	await stage(
+		qaRequest(workspace, ['setup', value.targetId]),
+		/Run checkmate target save checkout-local in a shell that has the claim token\./,
+		['target', 'save', value.targetId],
+		value,
+		/No target save for checkout-local is recorded under work/
+	)
+
+	addInstance(opened, actor, {
+		targetId: value.targetId,
+		instanceId: 'local',
+		instance: { entries: { web: 'http://127.0.0.1:4173' }, environment: 'local fixture' },
+	})
+	openPlan(opened, actor, { planId: 'checkout', target: `${value.targetId}@1`, request: planRequest() })
+	await stage(
+		qaRequest(workspace, ['plan', 'checkout', '--build', 'build-1']),
+		/Run checkmate explore open checkout --build build-1 --instance local\./,
+		['plan', 'save', 'checkout'],
+		candidate(),
+		/No plan save for checkout is recorded under work/
+	)
+
+	answerGap(opened, actor, {
+		planId: 'checkout',
+		gapId: 'G1',
+		kind: 'clarify',
+		value: 'Promotion replaces loyalty. Expected total is 240 PLN.',
+		source: 'decisions#promotion',
+		rationale: 'Product decision.',
+	})
+	answerGap(opened, actor, {
+		planId: 'checkout',
+		gapId: 'G2',
+		kind: 'defer',
+		value: 'Do not check refunds in this scope.',
+		rationale: 'Out of scope.',
+	})
+	await stage(
+		qaRequest(workspace, ['revise', 'checkout']),
+		/Run checkmate plan revise checkout in a shell that has the claim token\./,
+		['plan', 'revise', 'checkout'],
+		promotionDelta,
+		/No plan revise for checkout is recorded under work/
+	)
 })

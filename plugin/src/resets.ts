@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { requireCondition } from './contracts.ts'
 import { execute, one } from './store.ts'
-import { bornOf, markedProcesses } from './processes.ts'
+import { bornOf, markedProcesses, ownerEnv } from './processes.ts'
 
 export type Reset = NonNullable<Profile['reset']>
 
@@ -68,7 +68,7 @@ function runHook(workspace: string, command: string[], marker: string, reset: Re
 		encoding: 'utf8',
 		timeout: hookSeconds(reset) * 1000,
 		maxBuffer: 1024 * 1024,
-		env: { ...process.env, CHECKMATE_MARKER: marker },
+		env: { ...process.env, ...ownerEnv(), CHECKMATE_MARKER: marker },
 	})
 	if (result.status === 0)
 		return { ok: true as const, stdout: (result.stdout ?? '').slice(0, hookOutputBytes).trim() }

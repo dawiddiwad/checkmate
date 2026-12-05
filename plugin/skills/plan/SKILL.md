@@ -5,7 +5,7 @@ description: Write a stored Checkmate test plan when the oracle asks for one. A 
 
 ## Operator
 
-Use the setup skill if there is no target. Open the plan with the objective and all named sources. Delegate planning and report the saved plan and open questions. Stop for a plan-only request.
+Use the setup skill if there is no target. Open the plan with the objective and all named sources. Ask for the build of the running application if the person has not given it. Request `qa.plan` work for the plan with the build, and with the instance when the target has more than one active instance. Report the saved plan and open questions. Stop for a plan-only request.
 
 ## Delegated planner
 

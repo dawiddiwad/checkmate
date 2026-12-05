@@ -704,10 +704,10 @@ export const requestHookName = 'request'
 
 export function requestSystemPrompt(checkmate: string, harness: Harness = 'claude') {
 	const workflow = readFileSync(join(pluginRoot, 'references', 'chat-workflow.md'), 'utf8').replace(
-		'- Run `delegate execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.',
+		'- Run `qa execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.',
 		harness === 'pi'
-			? '- Run `delegate execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.'
-			: '- Use the configured Claude permissions for `delegate execute`. Do not widen them to work around a refusal.'
+			? '- Run `qa execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.'
+			: '- Use the configured Claude permissions for `qa execute`. Do not widen them to work around a refusal.'
 	)
 	return [
 		'This conversation comes from the Checkmate web UI.',
@@ -745,12 +745,12 @@ const chatReadCommands = [
 	'run gate',
 	'finding list',
 	'claim list',
-	'spec status',
 	'explore show',
 	'explore status',
 	'explore levels',
 	'explore permissions',
 	'explore wait',
+	'work wait',
 ]
 const chatRecordCommands = [
 	'gap answer',
@@ -765,8 +765,7 @@ const chatRecordCommands = [
 	'claim accept',
 	'claim reject',
 	'claim handoff',
-	'delegate revise',
-	'delegate wait',
+	'qa revise',
 	'scope drop',
 ]
 

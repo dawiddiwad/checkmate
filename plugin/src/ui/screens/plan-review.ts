@@ -388,7 +388,7 @@ export function reviewPage(
 	refusal: Refusal | null = null,
 	notice: string | null = null
 ): Page {
-	const review = reviewOf(store, planId, context.harness)
+	const review = reviewOf(store, planId)
 	const views = viewsOf(review)
 	const asked = params.get('view') ?? 'needs'
 	const current = views.includes(asked) ? asked : 'needs'

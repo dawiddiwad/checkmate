@@ -25,9 +25,9 @@ For a process exploration, use `{{tool test_status}}` with a bounded wait. Conti
 
 ## Decisions of the oracle
 
-Record an answer only when the person answered that question. Send their exact words and the source with `{{tool answer_gap}}`. Do not infer a formula or a value. For a slash ID, record the exploration answer, then use `{{tool follow_test}}` once for that exploration. For a plan gap, recording the answer starts a reviser. If status still shows `needs_revision` with a pending answer, delegate revise at once. When status says `waitsOn=oracle`, report the open questions and stop. Do not poll or answer them yourself.
+Record an answer only when the person answered that question. Send their exact words and the source with `{{tool answer_gap}}`. Do not infer a formula or a value. For a slash ID, record the exploration answer, then use `{{tool follow_test}}` once for that exploration. For a plan gap, a recorded answer does not change the plan. After the answers, call `{{tool request_work}}` with `{{field request_work.type}}` `qa.revise` and the plan ID as `{{field request_work.subject}}`. If status shows `needs_revision` with a pending answer, request the revise at once. When status says `waitsOn=oracle`, report the open questions and stop. Do not poll or answer them yourself.
 
-Only when the person asks, use the review UI to approve the plan, accept or reject a claim, or keep exploration claims as stored tests. Keep observations as tests only when the person asks, using the factory command `checkmate harvest <explorationId> --observations`. To drop a requirement with the person's decision, use the factory command `checkmate scope drop <planId> <requirementId> --source <source> --rationale <reason>`, then delegate revise. Never change a claim state by editing its record.
+Only when the person asks, use the review UI to approve the plan, accept or reject a claim, or keep exploration claims as stored tests. Keep observations as tests only when the person asks, using the factory command `checkmate harvest <explorationId> --observations`. To drop a requirement with the person's decision, use the factory command `checkmate scope drop <planId> <requirementId> --source <source> --rationale <reason>`, then request the revise. Never change a claim state by editing its record.
 
 ## Ask the person
 

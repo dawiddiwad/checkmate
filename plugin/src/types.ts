@@ -406,9 +406,12 @@ export type Actions = {
 		error?: Array<string>
 		reason?: string
 	}
-	delegate_work?: {
-		stage: 'setup' | 'plan' | 'revise' | 'execute'
+	request_work?: {
+		type: 'qa.setup' | 'qa.plan' | 'qa.revise' | 'qa.execute'
 		subject: string
+		build?: string
+		instance?: string
+		waitSeconds?: number
 	}
 	list_work?: {
 		open?: boolean
@@ -1062,6 +1065,18 @@ export type Verification = {
 	saw: string
 }
 
+export type WorkQaExecute = {
+	runId: string
+	attempt: number
+	launch?: {
+		harness: 'claude' | 'pi'
+		allow: Array<string>
+		claudeArgs: Array<string>
+		timeoutSeconds?: number
+		nativeTools: boolean
+	}
+}
+
 export type WorkQaExplore = {
 	explorationId: string
 	build: string
@@ -1073,6 +1088,41 @@ export type WorkQaExplore = {
 export type WorkQaFollow = {
 	explorationId: string
 	answers: Array<string>
+}
+
+export type WorkQaPlan = {
+	planId: string
+	build: string
+	instance: string
+	launch?: {
+		harness: 'claude' | 'pi'
+		allow: Array<string>
+		claudeArgs: Array<string>
+		timeoutSeconds?: number
+		nativeTools: boolean
+	}
+}
+
+export type WorkQaRevise = {
+	planId: string
+	launch?: {
+		harness: 'claude' | 'pi'
+		allow: Array<string>
+		claudeArgs: Array<string>
+		timeoutSeconds?: number
+		nativeTools: boolean
+	}
+}
+
+export type WorkQaSetup = {
+	targetId: string
+	launch?: {
+		harness: 'claude' | 'pi'
+		allow: Array<string>
+		claudeArgs: Array<string>
+		timeoutSeconds?: number
+		nativeTools: boolean
+	}
 }
 
 export type Work = {

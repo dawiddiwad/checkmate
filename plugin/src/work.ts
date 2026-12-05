@@ -56,6 +56,24 @@ import {
 	stopCancelled,
 } from './explore-work.ts'
 import { driveWork } from './explorers.ts'
+import {
+	executeCheck,
+	executeComplete,
+	executeInput,
+	planCheck,
+	planComplete,
+	planInput,
+	reviseCheck,
+	reviseComplete,
+	reviseInput,
+	setupCheck,
+	setupComplete,
+	setupInput,
+	stageHarness,
+	stageNotLocal,
+} from './qa-work.ts'
+import { driveStage } from './launcher.ts'
+import { usageOf } from './sessions.ts'
 
 export type WorkBody = Work
 export type WorkType = {
@@ -118,6 +136,38 @@ export const workTypes: WorkTypes = {
 		failed: endFailed,
 		harness: launchHarness,
 		notLocal: consumerOnly,
+	},
+	'qa.setup': {
+		input: setupInput,
+		check: setupCheck,
+		complete: setupComplete,
+		run: driveStage,
+		harness: stageHarness,
+		notLocal: stageNotLocal,
+	},
+	'qa.plan': {
+		input: planInput,
+		check: planCheck,
+		complete: planComplete,
+		run: driveStage,
+		harness: stageHarness,
+		notLocal: stageNotLocal,
+	},
+	'qa.revise': {
+		input: reviseInput,
+		check: reviseCheck,
+		complete: reviseComplete,
+		run: driveStage,
+		harness: stageHarness,
+		notLocal: stageNotLocal,
+	},
+	'qa.execute': {
+		input: executeInput,
+		check: executeCheck,
+		complete: executeComplete,
+		run: driveStage,
+		harness: stageHarness,
+		notLocal: stageNotLocal,
 	},
 }
 
@@ -1161,6 +1211,111 @@ export function showWork(store: Store, workId: string, now = new Date()) {
 		runner: runnerOf(store.workspace, workId, state),
 		events: events.map(shownEvent),
 	})
+}
+
+type UsageItem = { observedModels?: string[]; costUsd?: number; costPartial?: boolean; modelFallback?: string }
+
+// The usage that the consumer reported in the progress of a work, joined over its calls.
+export function workUsage(store: Store, workId: string) {
+	const items = all<{ item: string }>(
+		store,
+		`SELECT i.value AS item FROM work_events e, json_each(e.detail, '$.items') i
+			WHERE e.work_id = ? AND e.step = 'progress' AND i.value ->> '$.kind' = 'usage' ORDER BY e.rowid, i.key`,
+		workId
+	).map((row) => JSON.parse(row.item) as UsageItem)
+	const fallback = items.findLast((item) => item.modelFallback)?.modelFallback
+	return { ...usageOf(items), ...(fallback ? { modelFallback: fallback } : {}) }
+}
+
+// The reply of a wait on a work that has ended, or undefined while it is open.
+function endedWorkReply(store: Store, workId: string, now = new Date()): Reply | undefined {
+	const { body, events, state } = loadWork(store, workId, now)
+	const data = { workId, type: body.type, subject: body.subject, state: state.state }
+	if (state.state === 'result') {
+		const detail = events.find((event) => event.step === 'result')!.detail as {
+			reply: { reasons?: unknown } | null
+			completed: Record<string, unknown>
+		}
+		const reasons = Array.isArray(detail.completed.notReady)
+			? detail.completed.notReady
+			: Array.isArray(detail.reply?.reasons)
+				? detail.reply.reasons
+				: []
+		return {
+			...completed(workId, { ...data, ...detail.completed, ...workUsage(store, workId) }),
+			reasons: reasons as string[],
+		}
+	}
+	if (state.state === 'failed') {
+		const failed = events.find((event) => event.step === 'failed')!.detail as { cause: string; reasons: string[] }
+		return {
+			status: failed.cause === 'deadline' ? 'interrupted' : 'operational_error',
+			subject: workId,
+			reasons: failed.reasons,
+			data: { ...data, cause: failed.cause, ...workUsage(store, workId) },
+		}
+	}
+	if (state.state === 'cancelled') {
+		const cancelled = events.find((event) => event.step === 'cancelled')!
+		return {
+			status: 'interrupted',
+			subject: workId,
+			reasons: [`${cancelled.who ?? 'A person'} cancelled work ${workId}: ${String(cancelled.detail.reason)}`],
+			data: { ...data, ...workUsage(store, workId) },
+		}
+	}
+	if (state.state === 'expired') {
+		const consumer = state.claim?.consumer ?? events.findLast((event) => event.step === 'claimed')?.who
+		return {
+			status: 'interrupted',
+			subject: workId,
+			reasons: [
+				consumer
+					? `Work ${workId} expired: the claim of ${consumer} ended with no result.`
+					: `Work ${workId} expired before a consumer claimed it.`,
+			],
+			data: { ...data, ...workUsage(store, workId) },
+		}
+	}
+	return undefined
+}
+
+function runningWorkReply(store: Store, workId: string, seconds: number): Reply {
+	const { body, state } = loadWork(store, workId, new Date())
+	return {
+		status: 'running',
+		subject: workId,
+		reasons: [`Work ${workId} is ${state.state} after ${seconds} seconds.`],
+		hint: `Run checkmate work wait ${workId} again.`,
+		data: { workId, type: body.type, subject: body.subject, state: state.state, ...workUsage(store, workId) },
+	}
+}
+
+// The runner ends the processes of a claim after it stores the end of the claim. A wait gives the end
+// when they are gone, so that the next request is not refused for them. It waits for them at most this
+// long: a record that stays is for checkmate work recover.
+const processEndMilliseconds = 10000
+
+export type WaitClock = { until: number; endedAt?: number }
+
+// One read of a wait: the reply when the wait is over, else undefined. It only reads.
+export function readWait(store: Store, workId: string, seconds: number, clock: WaitClock): Reply | undefined {
+	const ended = endedWorkReply(store, workId)
+	const now = Date.now()
+	if (!ended) return now >= clock.until ? runningWorkReply(store, workId, seconds) : undefined
+	clock.endedAt ??= now
+	const limit = Math.min(clock.until, clock.endedAt + processEndMilliseconds)
+	return !hasOwnedProcesses(store, workId) || now >= limit ? ended : undefined
+}
+
+// Waits for the end of a work. It only reads.
+export function waitWork(store: Store, workId: string, seconds: number): Reply {
+	const clock = { until: Date.now() + seconds * 1000 }
+	for (;;) {
+		const reply = readWait(store, workId, seconds, clock)
+		if (reply) return reply
+		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+	}
 }
 
 export function checkWork(store: Store, workId: string, reply: unknown, types: WorkTypes = workTypes) {

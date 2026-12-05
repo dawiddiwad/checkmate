@@ -1,11 +1,10 @@
 import { Refusal } from './contracts.ts'
-import { signalChild, trackGroup } from './processes.ts'
+import { hold, ownerEnv, ownerName, signalHeld } from './processes.ts'
 import { piArgs, piEvent, piResult, resolvePiModelArgs } from './pi.ts'
 import type { Harness } from './pi.ts'
 import { claudeServerArgs, piServerEnv, piServerExtension, piServerTools, type AttachedServer } from './tool-servers.ts'
 import { claudeToolPrefix } from './tool-names.ts'
 import { randomBytes } from 'node:crypto'
-import type { ChildProcess } from 'node:child_process'
 import { spawn, spawnSync } from 'node:child_process'
 import {
 	accessSync,
@@ -397,7 +396,11 @@ export function childArgs(context: ChildContext, own: string[], allow: string[] 
 
 export function childEnv(env: Env, extra: Env = {}, hook?: ChildHook, context?: ChildContext, allow: string[] = []) {
 	const base = {
-		...Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('CHECKMATE_'))),
+		// The owner mark stays: it proves that the claim of this process, or of its parent, started the child.
+		...Object.fromEntries(
+			Object.entries(env).filter(([name]) => !name.startsWith('CHECKMATE_') || name === ownerName)
+		),
+		...ownerEnv(),
 		...extra,
 	}
 	if (context?.harness !== 'pi') return { ...base, ...(hook ? { [hookTokenName]: hook.token } : {}) }
@@ -581,32 +584,7 @@ export function replyArray(text: unknown): unknown[] | undefined {
 	return undefined
 }
 
-const liveChildren = new Set<ChildProcess>()
 const endGraceMilliseconds = 1500
-
-function killGroup(child: ChildProcess, signal: NodeJS.Signals) {
-	signalChild(child, signal)
-}
-
-export async function endLaunchedChildren() {
-	const ending = [...liveChildren]
-	const closed = Promise.all(ending.map((child) => new Promise((done) => child.once('close', done))))
-	for (const child of ending) killGroup(child, 'SIGTERM')
-	const grace = setTimeout(() => {
-		for (const child of ending) killGroup(child, 'SIGKILL')
-	}, endGraceMilliseconds)
-	await closed
-	clearTimeout(grace)
-}
-
-export function exitOnSignal() {
-	const end = async () => {
-		await endLaunchedChildren()
-		process.exit(143)
-	}
-	process.once('SIGTERM', end)
-	process.once('SIGINT', end)
-}
 
 export function launchChild(
 	executable: string,
@@ -624,9 +602,8 @@ export function launchChild(
 	const limit = childOutputLimit(harness)
 	return new Promise((resolvePromise) => {
 		const child = spawn(executable, commandArgs, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
-		trackGroup(child)
+		hold(child)
 		child.stdout.setEncoding('utf8')
-		liveChildren.add(child)
 		if (child.pid) onStart?.(child.pid)
 		let output = ''
 		let pending = ''
@@ -638,8 +615,8 @@ export function launchChild(
 		const stop = (reason: NonNullable<ChildCall['failure']>) => {
 			if (failure) return
 			failure = reason
-			killGroup(child, 'SIGTERM')
-			killTimer = setTimeout(() => killGroup(child, 'SIGKILL'), endGraceMilliseconds)
+			signalHeld(child, 'SIGTERM')
+			killTimer = setTimeout(() => signalHeld(child, 'SIGKILL'), endGraceMilliseconds)
 			killTimer.unref()
 		}
 		const timer = setTimeout(
@@ -700,7 +677,6 @@ export function launchChild(
 			failure ??= ['operational_error', `${harness} failed: ${'code' in error ? String(error.code) : 'unknown'}.`]
 		})
 		child.on('close', (status, signal) => {
-			liveChildren.delete(child)
 			clearTimeout(timer)
 			clearTimeout(killTimer)
 			const result = harness === 'pi' ? piResult : claudeResult
@@ -875,9 +851,8 @@ export function streamClaude(
 	delays: StopDelays = defaultStopDelays
 ): StreamedClaude {
 	const child = spawn(claude, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
-	trackGroup(child)
+	hold(child)
 	child.stdout.setEncoding('utf8')
-	liveChildren.add(child)
 	const timers: NodeJS.Timeout[] = []
 	let errors = ''
 	let pending = ''
@@ -897,7 +872,6 @@ export function streamClaude(
 	})
 	const finished = new Promise<StreamEnd>((resolvePromise) => {
 		child.on('close', (status, signal) => {
-			liveChildren.delete(child)
 			for (const timer of timers) clearTimeout(timer)
 			if (pending.trim()) onLine(pending)
 			resolvePromise({ status, signal, stderr: errors, error: spawnError })
@@ -908,10 +882,10 @@ export function streamClaude(
 		finished,
 		stop() {
 			if (timers.length) return
-			killGroup(child, 'SIGINT')
+			signalHeld(child, 'SIGINT')
 			timers.push(
-				setTimeout(() => killGroup(child, 'SIGTERM'), delays.terminate),
-				setTimeout(() => killGroup(child, 'SIGKILL'), delays.terminate + delays.kill)
+				setTimeout(() => signalHeld(child, 'SIGTERM'), delays.terminate),
+				setTimeout(() => signalHeld(child, 'SIGKILL'), delays.terminate + delays.kill)
 			)
 		},
 	}

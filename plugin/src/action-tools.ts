@@ -8,7 +8,7 @@ import type { Actions } from './types.ts'
 import { Refusal, refused } from './contracts.ts'
 import { explorationStatus } from './explorers.ts'
 import { settleEnded } from './cleanups.ts'
-import { guardWorkWrites } from './work.ts'
+import { guardWorkWrites, settleWork } from './work.ts'
 import { selectedHarness } from './pi.ts'
 import { ruleTokens, testerRulesText, workspaceEnv } from './settings.ts'
 import { pluginRoot, type Env } from './sessions.ts'
@@ -282,7 +282,10 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 					)
 			}
 		}
-		if (name === 'begin_run' || name === 'start_test') settleEnded(store)
+		if (name === 'begin_run' || name === 'start_test') {
+			settleEnded(store)
+			settleWork(store)
+		}
 		const reply = dispatchAction(store, name, parsed as NonNullable<Actions[typeof name]>, {
 			actor: defaultActor(workspace, env),
 			env,

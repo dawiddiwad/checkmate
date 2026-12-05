@@ -145,10 +145,11 @@ The skills `status`, `report`, and `ui` only read or export. They dispatch nothi
 }
 ```
 
-- `subject` is the plan, run, exploration, or target ID. It is the same value that the operation log has in `subjects`, so the live refresh of the UI works without a change.
+- `subject` is the plan, run, exploration, or target ID, with no prefix: `SHOP-12`. The operation log has prefixed subjects for the records (`plan:SHOP-12`, `exploration:x-4`). The operations of a work command carry the work ID and the plain subject. So a page that follows `plan:SHOP-12` does not refresh from a work event alone. Until slice 7, the exploration events refresh the page. Slice 7 decides how a page follows work events: a prefixed subject, or a subscription to the work ID.
 - `input` has one JSON Schema for each type in `plugin/contracts/`. It holds IDs and options. A consumer reads the records with the read tools. This keeps the event small and the record the single source.
 - The `work` row keeps the SHA-256 digest of this body.
 - `cause` is the `workId` that led to this work. Example: a `qa.explore` work causes an `oracle.permit` work.
+- The example shows the general envelope. A `qa.explore` or `qa.follow` request has `attempts: 1` and `deadlineSeconds: null`. A second attempt would repeat a paid exploration that nobody asked for, and the exploration record cannot tell two attempts apart. An expired claim leaves the work `expired`. A person starts a new test. A live claim covers a crash, and a person can cancel work that nobody claims, so no deadline is needed.
 
 **Lifecycle.** State is derived from the events and the clock. No status column exists, as for runs today.
 
@@ -200,20 +201,20 @@ stateDiagram-v2
 1. The consumer writes records with the current commands and tools: `plan save`, `explore log`, `run check`, `run close`, `gap answer`. Each call carries the claim token (`CHECKMATE_WORK` in the environment, `--work`, or the HTTP header). The contracts, the gates, and the refusals do not change.
 2. Each operation row gets the `work_id`. The role of the work type limits the tools, as `roles` in `P/action-tools.ts:36` does today with `CHECKMATE_TOOL_ROLE`.
 3. The consumer calls `finish`. Core runs the completion check of the type. A refusal returns the reasons and the claim stays open, so the consumer can repair. This is the repair round of today.
-4. When the check passes, core runs the deterministic steps of the type (for example `firstRevision` and `storeFindings` after an exploration), releases the leases, and writes `result` in the same transaction.
+4. When the check passes, core runs the deterministic steps of the type, releases the leases, and writes `result` in the same transaction. For `qa.explore` the step is the `done` event of the exploration. `firstRevision` and the findings run are not in this transaction: each is several write transactions today (`plan save`, the harvest, `run begin`, checks, `run finish`). The built-in consumer runs them under its claim before it calls `finish`, so each of their operations has the `work_id`. A consumer that is not built in does not get them. A later slice can make them one transaction and move them into the finish.
 
-| Type                                 | Completion check (from the code of today)                                                                               |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `qa.setup`                           | A `target save` under this work.                                                                                        |
-| `qa.plan`                            | A `plan save` under this work on the build of the work, and each rule has a test.                                       |
-| `qa.revise`                          | A `plan revise` under this work, and `reviseNeeded` is false.                                                           |
-| `qa.explore`                         | At least one accepted journal entry, or a stated reason for none. The plan has rules.                                   |
-| `qa.follow`                          | Each tested answer has an entry or a stated reason.                                                                     |
-| `qa.execute`                         | Each selected test has an outcome. Core then calls `finishRun`. Open tests are closed as `error`, as the launcher does. |
-| `factory.build`, `factory.fix`       | The reply has a build ID that the plan has not tested, and an instance that passes `instanceCheck`.                     |
-| `factory.prepare`, `factory.cleanup` | The reply has the status and, for prepare, the facts.                                                                   |
-| `assistant.turn`                     | The reply has the answer text.                                                                                          |
-| `oracle.*`                           | The decision command writes `result` in its own operation. `finish_work` alone is refused and names the command.        |
+| Type                                 | Completion check (from the code of today)                                                                                                                                    |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `qa.setup`                           | A `target save` under this work.                                                                                                                                             |
+| `qa.plan`                            | A `plan save` under this work on the build of the work, and each rule has a test.                                                                                            |
+| `qa.revise`                          | A `plan revise` under this work, and `reviseNeeded` is false.                                                                                                                |
+| `qa.explore`                         | At least one accepted journal entry, or a stated reason for none. The plan has rules, unless it has no source that Checkmate can read: such a plan can finish with no rules. |
+| `qa.follow`                          | The follow-up has at least one journal entry under this work, or a stated reason. The check is for the work as a whole: a journal entry has no link to an answer.            |
+| `qa.execute`                         | Each selected test has an outcome. Core then calls `finishRun`. Open tests are closed as `error`, as the launcher does.                                                      |
+| `factory.build`, `factory.fix`       | The reply has a build ID that the plan has not tested, and an instance that passes `instanceCheck`.                                                                          |
+| `factory.prepare`, `factory.cleanup` | The reply has the status and, for prepare, the facts.                                                                                                                        |
+| `assistant.turn`                     | The reply has the answer text.                                                                                                                                               |
+| `oracle.*`                           | The decision command writes `result` in its own operation. `finish_work` alone is refused and names the command.                                                             |
 
 ### 2.3 The three services and the assistant
 
@@ -254,7 +255,7 @@ flowchart TB
 | Write tests, assertions, and gaps before a build                      | Removed. Plan mode writes them after the build (`qa.plan`). Exploratory mode gets them from explorations.                                                |
 | Apply oracle answers in a new revision                                | `qa.revise`. A person or a pipeline requests it. Core requests it only when the link `reviseAfterAnswer` is on (2.4).                                    |
 | Review a ticket before a build (`delegate spec`, the `spec` commands) | Removed. See "Plan modes".                                                                                                                               |
-| First revision from an exploration (`firstRevision`)                  | Deterministic step of the `qa.explore` completion. No agent.                                                                                             |
+| First revision from an exploration (`firstRevision`)                  | Deterministic step that the built-in consumer of `qa.explore` runs under its claim before it finishes (2.2, step 4). No agent.                           |
 | `Role` value `planner` in `P/views.ts:375`                            | Removed. `needs_plan` and `needs_revision` wait on `qa`.                                                                                                 |
 | Skills `plan` and `revise`, actor `claude:plan`                       | Removed as skills. Their worker instructions become the briefs of `qa.plan` and `qa.revise`.                                                             |
 
@@ -364,6 +365,7 @@ Rules:
 - **A claim of a person lasts 8 hours.** When the effective route of the type is `human` (the type route, or the service route when the type has none) and its service has `claimSeconds`, the claim takes that value. An explicit claim time wins. A report renews it.
 - **The review UI keeps the claim token of a person** in `.checkmate/claims/<workId>` with mode 0600, as the route tokens are kept. The UI uses it only for the person that the claim names. A shell that exports it as `CHECKMATE_WORK` records under the work. A claim that has no token in the UI can only be taken over or stopped there.
 - The host still owns models, credentials, tools, and permissions. A route names a harness. It holds no key.
+- **The harness of an exploration is fixed at the request.** The request plans the launch for one harness: the model, the tool rules, and the host arguments. A harness that the QA route names wins. When the route names none, the request takes `CHECKMATE_HARNESS` of the requester, then the workspace setting. The Pi extension and the CLI set `CHECKMATE_HARNESS`. So with no harness on the route, an exploration that Pi requests runs on Pi when the workspace setting says Claude Code. The claim names the harness of the stored start. A follow-up resumes the sessions of the exploration, so it runs on the harness of the exploration, and a `harness` on a `qa.follow` route does not change it. Slice 6 decides whether a request from a host session keeps this override.
 - **Trust.** Each external route has one token in a local file in `.checkmate/` with mode 0600. There is no other authentication for now. The actor of a consumer is recorded as `qa:<name>`, `factory:<name>`, or the name of the person. The actor stays a record and is not a proof of identity.
 
 **Automatic next work.** By default core requests no work by itself. A person, a skill, or a pipeline requests each work. The status still shows the next step as text, as today. The `next` field turns on each link separately:
@@ -478,7 +480,7 @@ Schema version 10. Checkmate has no users: no migration, and no code that reads 
 | `leases`, `lease_events`            | `lease_id`, `work_id`, resource key; `step` is `requested`, `granted`, `released`     | State is derived.                                               |
 | `operations`                        | New column `work_id`.                                                                 | Links each record to its work.                                  |
 
-`explorations`, `runs`, and `requests` stay as the records of their subjects. Each gets its `work_id`.
+`explorations`, `runs`, and `requests` stay as the records of their subjects. A run and a request get a `work_id` column. An exploration gets none: its rows are immutable, an exploration can be opened before its work exists (`explore open`), and one exploration has more than one work (`qa.explore`, then each `qa.follow`). The link is `input.explorationId` of the work.
 
 ### 2.8 Telemetry
 
@@ -553,8 +555,9 @@ sequenceDiagram
   C->>O: shows in "Needs you"
   O->>C: explore permit
   C-->>Q: decision
+  Q->>C: first revision and findings run under the claim (built-in consumer only)
   Q->>C: finish_work
-  C->>C: completion check, first revision, findings run, release leases
+  C->>C: completion check, "done" event and result in one transaction, release leases
   C->>C: run the cleanup command when owed
   C-->>UI: result event, page refreshes
   C->>O: oracle.triage and oracle.answer for the open claims and questions
@@ -562,10 +565,19 @@ sequenceDiagram
   Note over C,F: A person requests factory.fix. Core requests it only when fixAfterAcceptedClaim is on.
   C->>F: factory.fix (the accepted claims with evidence)
   F-->>C: result: new build ID and instance. The plan now waits on QA for a retest.
-  Note over C,Q: The QA consumer stops reporting: the claim expires, the leases are released, the work returns to requested.
+  Note over C,Q: The QA consumer stops reporting: the claim expires and the leases are released. A work with an attempt left returns to requested. An exploration has one attempt, so it ends as expired.
 ```
 
 The built-in QA consumer keeps the supervisor, the testers, the recorder, the merger, and the verifier. They are its implementation. It reports them as `step` items.
+
+As built in slice 3:
+
+- **The end state.** An exploration ends as its work ends. `failed` work gives a `failed` exploration, `cancelled` gives `stopped`, and `expired` gives `interrupted`. The exploration state reads these three from the work, and the expiry from the claim. Each terminal work event and the matching exploration event are one transaction, through the `complete`, `failed`, and `cancelled` steps of the work type. This holds for each consumer kind.
+- **The processes of a claim.** A process ID is no identity, so Checkmate signals only two kinds of process, and never a group: a child that the signalling process started itself and that has not exited, and a process that has the owner mark of a claim in its environment. Each claim has a random owner mark. The runner writes it to `.checkmate/tmp/owned/<workId>.<claim>` before it starts a process and gives it to each process that it starts. One function ends the processes of a claim, and only after the exact claim has a stored end. A runner that gets a stop signal stores the failure of its work first. A recorded process without the mark is left alive and reported. The record goes only when each recorded process is known to be gone. A new test does not start while a claim that is not live has its record. The mark can be copied, and macOS hides the environment of its system programs: `docs/reference.md` lists these limits.
+- **The start context.** The request reserves the runner in its transaction, so only the requester starts it. The runner has the `PATH` and the host configuration that the request checked. A reserved runner that fails to start keeps its reservation: the reply of the request gives `checkmate work run <workId>`, and the work shows as stranded. Work that was requested for a consumer that is not built in is never run by the built-in consumer, also after a route change.
+- **Other consumers.** With a route that is not built in, a start needs no local harness, checks no host arguments, and runs no prepare command. The data rules of the start give the prepare command to the consumer. The lease design of 2.7 moves the prepare to the grant of a lease for each consumer.
+- **One test of a plan at a time.** Until leases exist, a start of a test or of a follow-up is refused while another test or follow-up of the plan has open work. Tests of different plans on one instance are not serialized: leases (slice 9) do that.
+- **HTTP.** The HTTP binding has no call for rules or journal entries. An external consumer records them with the CLI in the workspace under its token.
 
 ## 4. Migration plan
 

@@ -1,16 +1,18 @@
 // The MCP server of a recipe of kind mcp. A host starts `checkmate tool-server`, and it starts the server of the recipe
-// in the work folder, in a process group of its own. When the host closes it, it stops the group.
+// in the work folder, with a mark of its own in its environment. When the host closes it, it stops the server and each process that has the mark.
 // The built-in Maestro target limits calls to its device and to inline flows.
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { signalChild, trackGroup } from './processes.ts'
+import { signalHeld, signalMarked } from './processes.ts'
 import { filled, recipes, recipesFor, serverName, testerTools, type SessionValues } from './recipes.ts'
 
 export type AttachedServer = { name: string; command: string; args: string[]; tools: string[] }
 
 const stopGraceMilliseconds = 3000
+const serverMark = 'CHECKMATE_TOOL_SERVER'
 const maestroTargetTools = ['inspect_screen', 'run', 'take_screenshot']
 
 export function mcpTargetTools(name: string) {
@@ -129,17 +131,26 @@ export function serveToolServer(
 	const cwd = filled(recipe.server.cwd, values)
 	mkdirSync(cwd, { recursive: true })
 	const environment = Object.entries(recipe.environment).map(([name, value]) => [name, filled(value, values)])
+	// The server and each process that it starts have this mark in their environment.
+	const mark = randomBytes(16).toString('hex')
 	const server = spawn(
 		recipe.server.command,
 		recipe.server.args.map((arg) => filled(arg, values)),
 		{
 			cwd,
-			env: { ...process.env, ...Object.fromEntries(environment) },
+			env: { ...process.env, ...Object.fromEntries(environment), [serverMark]: mark },
 			detached: true,
 			stdio: ['pipe', 'pipe', 'inherit'],
 		}
 	)
-	trackGroup(server)
+	// Ends the processes that the server started and left. They have the mark of this server.
+	const endLeft = (signal: NodeJS.Signals) => {
+		try {
+			signalMarked(serverMark, mark, signal)
+		} catch (error) {
+			process.stderr.write(`checkmate tool-server: ${(error as Error).message}\n`)
+		}
+	}
 	const maestro = recipe.name === 'maestro-mcp'
 	const lists = new Set<unknown>()
 	const send = (line: string) => process.stdout.write(`${line}\n`)
@@ -176,9 +187,7 @@ export function serveToolServer(
 	})
 	// The leader can end before the processes that it started, for example a device driver.
 	server.on('exit', (code) => {
-		try {
-			if (server.pid) process.kill(-server.pid, 'SIGTERM')
-		} catch {}
+		endLeft('SIGTERM')
 		process.exit(code ?? 0)
 	})
 	let stopping = false
@@ -186,9 +195,10 @@ export function serveToolServer(
 		if (stopping) return
 		stopping = true
 		server.stdin.end()
-		signalChild(server, 'SIGTERM')
+		signalHeld(server, 'SIGTERM')
 		setTimeout(() => {
-			signalChild(server, 'SIGKILL')
+			signalHeld(server, 'SIGKILL')
+			endLeft('SIGKILL')
 			process.exit(0)
 		}, stopGraceMilliseconds)
 	}

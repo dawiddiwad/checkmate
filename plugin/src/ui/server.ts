@@ -4,6 +4,7 @@ import { closeStore, isBusy, openReadOnlyStore, openStore } from '../store.ts'
 import {
 	cancelWork,
 	dispatchWork,
+	endLostProcesses,
 	failCauses,
 	failWork,
 	finishWork,
@@ -438,7 +439,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			watch,
 			"SELECT DISTINCT exploration_id FROM exploration_events e WHERE step = 'supervisor' AND NOT EXISTS (SELECT 1 FROM exploration_events d WHERE d.exploration_id = e.exploration_id AND d.rowid > e.rowid AND d.step IN ('done', 'followed', 'stop'))"
 		)
-			.map((row) => `${row.exploration_id}:${explorationState(explorationEvents(watch, row.exploration_id))}`)
+			.map((row) => `${row.exploration_id}:${explorationState(watch, row.exploration_id)}`)
 			.join(',')
 	let supervisors = watchedStates()
 	const supervisorWatch = setInterval(() => {
@@ -452,6 +453,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	const workWatch = setInterval(() => {
 		try {
 			settleWork(store)
+			endLostProcesses(store)
 			const dispatched = dispatchWork(store, launchEnv())
 			const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join('\n')
 			if (failures && failures !== workFailures) (options.log ?? console.error)(failures)
@@ -1218,10 +1220,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		return hint ? `${message} ${hint}` : message
 	}
 
-	function runningOf(planId: string) {
-		return planExplorations(store, planId).find((item) => item.running)
-	}
-
 	function stoppingOf(planId: string) {
 		return planExplorations(store, planId).find((item) => stopPending(explorationEvents(store, item.explorationId)))
 	}
@@ -1345,8 +1343,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (until && !typedSince) return refuse('Until needs Since. Fill in Since, or leave Until empty.', 'until')
 		const chosen = instanceFrom(form, planRequest(store, planId).target.profile.targetId)
 		if (chosen.error) return refuse(chosen.error, 'instance')
-		const running = runningOf(planId)
-		if (running) return refuse(inProgress(planId, running))
 		const stopping = stoppingOf(planId)
 		if (stopping)
 			return refuse(
@@ -1379,6 +1375,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				launchEnv(),
 				true
 			)
+			if (started.data.recorded === false) return refuse(inProgress(planId, { explorationId: started.subject }))
 			redirect(request.res, `/explorations/${started.subject}`, [
 				...cookies,
 				cookie('checkmate_toast', `Started ${started.subject} on build ${build}`, 60),
@@ -1397,11 +1394,10 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (!actor) return refuse('Enter your name. Checkmate records it with the test.')
 		if (planOfExploration(explorationId) !== planId)
 			return refuse(`${explorationId} is not an exploration of ${planId}.`)
-		const running = runningOf(planId)
-		if (running) return refuse(inProgress(planId, running))
 		try {
 			const answers = unusedAnswers(store, explorationId).length
-			startFollow(store, actor, { explorationId, allow: [], claudeArgs: [] }, launchEnv())
+			const followed = startFollow(store, actor, { explorationId, allow: [], claudeArgs: [] }, launchEnv())
+			if (followed.data.recorded === false) return refuse(inProgress(planId, { explorationId }))
 			const session = explorationStatus(store, explorationId).path === 'session'
 			const flash = session
 				? `The follow-up of ${explorationId} waits for the session that started the test`

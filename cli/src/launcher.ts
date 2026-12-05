@@ -18,7 +18,7 @@ import { piArgs, piResult, piSavedModelEnv, resolvePiModelArgs, selectedHarness 
 import { discoverModelCatalog, effortArgs, resolvedEffort } from '../../plugin/src/model-catalog.ts'
 import { migrationTests, notReadyReasons, planRequest, planTools } from '../../plugin/src/plans.ts'
 import { checkRequest, plannedRequest } from '../../plugin/src/routes.ts'
-import { signalChild, trackGroup } from '../../plugin/src/processes.ts'
+import { signalHeld } from '../../plugin/src/processes.ts'
 import { savedModel, workspaceEnv, type SavedModel } from '../../plugin/src/settings.ts'
 import { childActionTools } from '../../plugin/src/action-tools.ts'
 import { claudeToolName, toolName } from '../../plugin/src/tool-names.ts'
@@ -409,13 +409,12 @@ function launchWorker(executable: string, args: string[], options: WorkerOptions
 			stdio: ['pipe', 'pipe', 'pipe'],
 			detached: true,
 		})
-		trackGroup(child)
 		const output: Buffer[] = []
 		let outputBytes = 0
 		let errors = ''
 		let failure: Error | undefined
 		let killTimer: ReturnType<typeof setTimeout> | undefined
-		const kill = (signal: NodeJS.Signals) => signalChild(child, signal)
+		const kill = (signal: NodeJS.Signals) => signalHeld(child, signal)
 		const stop = (reason: string) => {
 			failure ??= new Error(reason)
 			kill('SIGTERM')

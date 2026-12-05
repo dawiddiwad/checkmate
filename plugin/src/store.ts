@@ -565,6 +565,8 @@ export function write(
 		if (store.db.isTransaction) store.db.exec('ROLLBACK')
 		if (isBusy(error)) throw error
 		const reason = error instanceof Error ? error.message : String(error)
+		// The record of a refused write is bookkeeping of the store. It changes no data of a work, so it
+		// needs no live claim: a write that a lost claim refused is recorded too.
 		store.db.exec('BEGIN IMMEDIATE')
 		recordOperation(
 			store,

@@ -11,14 +11,22 @@ export const workForms: Record<string, WorkForm> = {
 		steps: [
 			'Test the build of this work on its instance.',
 			'Record each thing you find with checkmate explore log in a shell that has the claim token.',
-			'The plan needs rules before you finish. Add them in the rules of the plan page. A plan with no revision has no rule editor.',
+			'The plan needs rules before you finish. Add them in the rules of the plan page. A plan with no revision has no rule editor: give the reason for no rules, and the next built-in test derives them.',
 		],
-		fields: [noEntryReason],
+		fields: [
+			noEntryReason,
+			{
+				name: 'rulesReason',
+				label: 'Reason for no rules',
+				help: 'Fill this in only when the plan has no rules and you cannot add them.',
+			},
+		],
 	},
 	'qa.follow': {
 		steps: [
 			'Test the oracle answers of this work.',
 			'Record each thing you find with checkmate explore log in a shell that has the claim token.',
+			'One entry is sufficient for the work. The check does not need one entry for each answer.',
 		],
 		fields: [noEntryReason],
 	},

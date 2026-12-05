@@ -212,6 +212,7 @@ checkmate work report [--token <token>] --seq <n> [--items]
 checkmate work finish [--token <token>] [--reply]
 checkmate work fail [--token <token>] --cause <cause> --reason <text> [--reason <text>]
 checkmate work cancel <workId> --reason <text>
+checkmate work recover
 ```
 
 Checkmate derives the state of a work from its events and the clock. No command writes a state.
@@ -353,6 +354,115 @@ checkmate work next --service oracle
 checkmate work claim <workId> --consumer <name>
 CHECKMATE_WORK=<token> checkmate gap answer <planId> <gapId> --kind clarify --value "<answer>" --rationale "<why>"
 ```
+
+### Exploration work
+
+An exploration in new processes is work. A test in a Claude Code session (`--session`) requests no work.
+
+| Type         | Requested by                                                                                                 | Input                                                                                                                          | Completion check                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `qa.explore` | `explore start`, `explore finish`, `test`, the `start_test` tool, and a test that you start in the review UI | [`work-qa-explore`](../plugin/contracts/work-qa-explore.schema.json): `explorationId`, `build`, `instance`, `level`, `testers` | The plan has rules. The exploration has a journal entry, or the reply gives a `reason`. |
+| `qa.follow`  | `explore follow`, the `follow_test` tool, and a follow-up that you start in the review UI                    | [`work-qa-follow`](../plugin/contracts/work-qa-follow.schema.json): `explorationId`, `answers`                                 | The follow-up recorded a journal entry under this work, or the reply gives a `reason`.  |
+
+The reply of these commands gives `workId`. The status of an exploration gives the `workId` of its latest work. The dedupe key of `qa.explore` is the plan and the build. The dedupe key of `qa.follow` is the exploration. When an open work has the same key, the command starts nothing. It returns that exploration and its work with `recorded: false`. The review UI then shows that the test is in progress.
+
+One test of a plan runs at a time. The tests of a plan use the same target instance and the same tool folders. A start of a test and a start of a follow-up are refused while a test or a follow-up of the plan has open work. Wait for the work, or cancel it. Tests of different plans are not serialized.
+
+The completion check of `qa.explore` needs rules only when the plan has a source that Checkmate can read. A plan with no readable source can finish with no rules. A consumer that cannot save rules, such as a person on the work page for a plan with no revision, gives `rulesReason` in the reply. The next built-in test of the plan then derives the rules. The completion check of `qa.follow` needs one journal entry of the work, or `reason` in the reply. It does not need one entry for each answer.
+
+The route of the work type decides the consumer: a work type route for `qa.explore` or `qa.follow`, else the route of the QA service. `claimSeconds` of the QA service route decides the claim time.
+
+- With a built-in route, the command starts the common runner, `checkmate work run <workId>`, after it records the request. The reply gives the result in `runner`. The runner is the supervisor of the exploration. It claims the work as `qa:<harness>` with the kind `builtin`. Its claim lasts `claimSeconds` of the QA service route, 120 seconds by default.
+- With any other route, Checkmate starts no runner. The command needs no Claude Code and no Pi on this computer, and it does not check tool rules or host arguments. This is also true for `test` on a new plan. The exploration is `starting` until a consumer claims the work. Then it is `testing`. The `next` line of the reply is `checkmate work show <workId>`, and `path` is `consumer`.
+
+#### The start context of the runner
+
+The command that requests the work also starts its runner. It takes the right to start the runner inside the transaction of the request. No other process, such as the review UI or another work command, can start that runner. Thus the runner has the environment of the requester: the same `PATH` and host configuration that the request checked. The credentials stay with the host. When the requester stops before it starts the runner, the work is stranded. Run `checkmate work run <workId>` in the environment that you want.
+
+#### The harness
+
+The harness of an exploration is fixed at the request. When the built-in QA route names a `harness`, the exploration uses it. Without it, the harness is `CHECKMATE_HARNESS` of the requester, and then the coding harness of the workspace. The claim and the progress name the harness of the stored start, also when the route changes after the request. A follow-up resumes the sessions of the exploration, so it always runs on the harness of the exploration. A `harness` on a `qa.follow` route does not change this.
+
+#### The data of the target
+
+With a built-in route, Checkmate runs the prepare command of the target at the request, and owes the cleanup command. With any other route, Checkmate runs no prepare command and owes no cleanup: the request can wait a long time for its consumer. The data rules of the start then give the prepare command and the marker. The consumer runs the command before it tests.
+
+#### An external consumer
+
+An external consumer can poll, claim, report, finish, and fail over HTTP. It cannot save rules or journal entries over HTTP in this version. To record them, the consumer runs the CLI in the workspace with its token in `CHECKMATE_WORK`, for example `checkmate plan save` and `checkmate explore log`. A consumer with no access to the workspace can finish only a plan that has its rules, and it gives a `reason` for no entry.
+
+#### What the supervisor writes
+
+The supervisor records the person who requested the work as the actor of its writes. It reports its steps, the activity of the testers, the usage of the host, and its processes. Each report renews the claim. The supervisor also sends a report with no items at each quarter of the claim time. The supervisor and its recorders write under the claim, so each of their operations records the work ID. Before it finishes, the supervisor saves the first revision of the plan and the findings run under the claim. The journal entries stay when a work fails.
+
+A refused write is recorded as a rejected operation. That record is bookkeeping of the store: it changes no data of a work and needs no claim. The cleanup debt of a target is bookkeeping too. Each debt belongs to one run or exploration. Checkmate removes only that debt, in one transaction, after its cleanup command passes. One process owns the cleanup command of a debt while the command can still run, and only that process changes the debt. A command that does not stop at its time limit keeps its owner: no second command starts, and the next settlement reports that the cleanup still runs. The command runs after the processes of the test have ended. If Checkmate stops after the command and before it removes the debt, the command runs again later. Thus a cleanup command must be safe to run two times.
+
+#### The end state
+
+An exploration ends as its work ends. Checkmate holds these rules:
+
+1. The work decides the end. `failed` work gives a `failed` exploration, `cancelled` work gives `stopped`, and `expired` work gives `interrupted`. Checkmate reads the expiry from the claim of the work, not from a process ID.
+2. Each end is one transaction. The `result` event and the `done` or `followed` event are in one operation. So are the `failed` event and the failed `done` or `followed` event, and the `cancelled` event and the stop of the exploration. This is true for the built-in supervisor and for any other consumer.
+3. A terminal work does not change. `explore stop` is refused when the exploration has ended or is `interrupted`. The refused stop still ends the processes that the ended claim left.
+
+| Event                                     | Work        | Exploration   | Reason                                                                |
+| ----------------------------------------- | ----------- | ------------- | --------------------------------------------------------------------- |
+| The consumer finishes                     | `result`    | `completed`   |                                                                       |
+| The consumer fails, or `work fail`        | `failed`    | `failed`      | The reasons of the failure                                            |
+| `explore stop` without `--explorer`       | `cancelled` | `stopped`     | `Stopped by <actor>: <reason>`                                        |
+| `work cancel`                             | `cancelled` | `stopped`     | `Stopped by <actor>: <reason>`, with the reason of the cancel         |
+| `explore stop --explorer` for each tester | `cancelled` | `stopped`     | `Stopped by <actor>: <reason>` of the last stop                       |
+| The claim expires                         | `expired`   | `interrupted` | `The claim of the test expired: its consumer stopped before the end.` |
+
+A stop of one tester cancels nothing. The other testers continue, and the work stays claimed. When you stop the last tester, the supervisor cancels the work, and the cancel stops the exploration.
+
+When no session is recorded, the work fails with the cause `agent_unavailable`. When the plan still has no rules after a second attempt to derive them, the finish is refused, and the work fails with the cause `refused`.
+
+#### The processes of a claim
+
+A process ID is no identity: the operating system gives a free ID to the next process. Checkmate sends a signal in two cases only, and never to a process group:
+
+- A process signals a child that it started itself and that has not exited. The system keeps the ID of such a child.
+- Checkmate signals a process that has the owner mark of a claim in its environment, after the claim has ended.
+
+Checkmate holds these rules for the processes of a built-in claim:
+
+1. Each claim has an owner mark, which is a random value. The runner writes the mark to the record of the claim, `.checkmate/tmp/owned/<workId>.<claim>`, before it starts a process. The runner gives the mark to each process that it starts, as `CHECKMATE_OWNER` in the environment of that process, and each descendant inherits it. The runner does not change its own environment. Thus the mark of a process says: a process of this claim started me.
+2. One function ends the processes of a claim, and each caller uses it: the runner, a stop, a start, the review UI, and `checkmate work recover`. It does nothing until the exact claim has a stored end: a result, a failure, a cancel, a stored expiry, a stored requeue, or a later claim. An expiry that only the clock shows is not sufficient.
+3. That function sends SIGTERM, then SIGKILL, to each process that has the mark, by its own process ID. It reads the mark of each process again immediately before the signal. A mark in the arguments of a process is no proof.
+4. While a claim is live, only its runner ends a process, and only a child that the runner started itself: a tester that you stop with `explore stop --explorer`, and a child that passes its time limit. The processes that such a child started end with the claim.
+5. A runner that gets SIGTERM or SIGINT fails its work first. Then its processes end as after any other end. If the runner cannot store the failure, it ends only the children that it started itself, and it reports that.
+6. Each 2 seconds the runner writes to the record each process that has the mark, and each descendant of one. A recorded process that is alive and shows no mark gets no signal. Checkmate reports it with its process ID and its command.
+7. The record goes only when no process with the mark is left and each recorded process is known to be gone. When the list of processes cannot be read, or does not show a recorded process that the system still has, Checkmate sends no signal, keeps the record, and reports that the processes are not known.
+8. A record for a claim that the work never had is reported and left. Its processes get no signal.
+9. One process at a time ends the processes of a claim.
+10. A new test or follow-up does not start while a claim that is not live still has its record. Each start, from the CLI, the review UI, or a host tool, first stores each expiry and ends the processes of each ended claim. A plan stays held while a claim of its test has no stored end.
+
+A work command that writes, the review UI, `explore stop`, each start, and `checkmate work recover` end the processes of each claim that has ended. A command that only reads, such as `work show`, ends no process.
+
+`checkmate work recover` ends the processes of each claim that has ended and prints what is left. It exits 1 when a process is left or when the processes are not known. When it reports a process that it cannot prove, examine the process and end it by hand. Then run the command again: the record goes, and a new test can start.
+
+These are the known limits:
+
+- The mark can be copied. A program that puts the mark of a claim into the environment of its own processes makes them processes of the claim for Checkmate. Checkmate does not defend against that.
+- Between the last read of a mark and the signal, a process can end and another process can get its ID. This time is very short.
+- macOS hides the environment of its own system programs, such as `/bin/sh` and `/usr/bin/curl`. Checkmate cannot prove such a process. If the runner recorded it, it is reported. If it started and lost its parent between two records, Checkmate does not know it.
+- A process that removes the mark from its environment is not proven, with the same result.
+- A runner that you start by hand with `checkmate work run` has no mark. Its children end. The runner itself gets no signal and exits by itself when its claim ends.
+
+Checkmate prefers a process that stays alive to a signal to a process of another program.
+
+When the claim of the supervisor has ended, for example after a cancel or an expiry, the supervisor stops:
+
+1. It starts no new tester, recorder, merger, verifier, or rules session, and no new model query.
+2. It keeps the tool folders in the work folder.
+3. It writes nothing more, and exits. The runner then ends the processes of the claim.
+
+A runner that cannot read the state of its claim ends no process. It continues until it can read the state. A built-in consumer that returns with no result fails its work first, and its processes end after that.
+
+A work of an exploration has one attempt and no deadline. A supervisor that stops reporting leaves the work `expired` when its claim expires. Until then the exploration shows its last state. Checkmate does not run the exploration again. Start a new test: `explore start` for the same plan and build requests a new work with a new exploration.
+
+A suspended computer does not report. When the suspend is longer than the claim time, the work expires and the exploration is `interrupted`. To let a test continue after a longer suspend, set a longer `claimSeconds` on the QA route in Settings > Services.
 
 ## Record and limits
 

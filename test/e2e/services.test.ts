@@ -6,7 +6,7 @@ import { test, type TestContext } from '../context.ts'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { routeTokenPath } from '../../plugin/src/sessions.ts'
 import { startUi as startSourceUi } from '../../plugin/src/ui/server.ts'
-import { join } from 'node:path'
+import { join, resolve as resolvePath } from 'node:path'
 import { actor, directory, endProcessesIn, store } from '../support.ts'
 import { binary } from './packed-cli.ts'
 import { all, closeStore, openStore, type Store } from '../../plugin/src/store.ts'
@@ -453,6 +453,115 @@ test('The runner gives a built-in type its claim token and harness, and the type
 	assert.equal(crashed.data.state, 'failed')
 	const failure = (crashed.data.events as Array<{ step: string; detail: Record<string, unknown> }>).at(-1)!
 	assert.deepEqual(failure.detail.reasons, ['Pi stopped before its first turn.'])
+})
+
+test('A built-in type that returns without a result fails its work before the runner ends its processes — a child that gets SIGTERM while its claim is live.', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
+	const workId = request(opened, 'qa.sample')
+	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
+	// The child writes the last step of the work at the moment it gets SIGTERM.
+	const sawAtSignal = join(workspace, 'step.txt')
+	const child = `const { DatabaseSync } = require('node:sqlite')
+		process.on('SIGTERM', () => {
+			const db = new DatabaseSync(${JSON.stringify(join(workspace, '.checkmate', 'checkmate.db'))})
+			const last = db.prepare('SELECT step FROM work_events WHERE work_id = ? ORDER BY rowid DESC LIMIT 1').get('${workId}')
+			require('node:fs').writeFileSync(${JSON.stringify(sawAtSignal)}, last.step)
+			process.exit(0)
+		})
+		console.log('ready')
+		setInterval(() => {}, 1000)`
+	let pid = 0
+	t.after(() => {
+		try {
+			process.kill(pid, 'SIGKILL')
+		} catch {}
+	})
+	const reply = await runWork(
+		workspace,
+		workId,
+		{},
+		{
+			'qa.sample': {
+				...sample,
+				run: async (run) => {
+					const started = spawn(process.execPath, ['-e', child], {
+						env: { ...process.env, ...run.env },
+						stdio: ['ignore', 'pipe', 'inherit'],
+					})
+					pid = started.pid!
+					await once(started.stdout, 'data')
+				},
+			},
+		}
+	)
+	assert.equal(reply.data.state, 'failed')
+	const failure = (reply.data.events as Array<{ step: string; detail: Record<string, unknown> }>).at(-1)!
+	assert.deepEqual(failure.detail.reasons, ['The built-in consumer ended without a result.'])
+	assert.equal(readFileSync(sawAtSignal, 'utf8'), 'failed')
+})
+
+test('A runner that gets SIGTERM stores the end of its claim first, and its processes end after that — a child that gets SIGTERM while the work reads claimed.', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
+	const workId = request(opened, 'qa.sample')
+	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
+	// The child writes the last step of the work at the moment it gets SIGTERM.
+	const sawAtSignal = join(workspace, 'step.txt')
+	const child = `const { DatabaseSync } = require('node:sqlite')
+		process.on('SIGTERM', () => {
+			const db = new DatabaseSync(${JSON.stringify(join(workspace, '.checkmate', 'checkmate.db'))})
+			const last = db.prepare('SELECT step FROM work_events WHERE work_id = ? ORDER BY rowid DESC LIMIT 1').get('${workId}')
+			require('node:fs').writeFileSync(${JSON.stringify(sawAtSignal)}, last.step)
+			process.exit(0)
+		})
+		console.log('ready')
+		setInterval(() => {}, 1000)`
+	// The runner is a plain process that runs the common runner with one work type.
+	const runner = spawn(
+		process.execPath,
+		[
+			'--input-type=module',
+			'-e',
+			`import { spawn } from 'node:child_process'
+			import { once } from 'node:events'
+			import ${JSON.stringify(resolvePath('plugin/src/oracle.ts'))}
+			import { runWork } from ${JSON.stringify(resolvePath('plugin/src/work.ts'))}
+			const run = async (run) => {
+				const started = spawn(process.execPath, ['-e', ${JSON.stringify(child)}], { env: { ...process.env, ...run.env }, stdio: ['ignore', 'pipe', 'inherit'] })
+				await once(started.stdout, 'data')
+				console.log(String(started.pid))
+				await new Promise(() => {})
+			}
+			await runWork(${JSON.stringify(workspace)}, '${workId}', {}, { 'qa.sample': { input: (value) => value, check: () => [], run } }, 1)
+			process.exit(0)`,
+		],
+		{ stdio: ['ignore', 'pipe', 'inherit'] }
+	)
+	const [line] = (await once(runner.stdout, 'data')) as [Buffer]
+	const pid = Number(String(line))
+	t.after(() => {
+		for (const each of [pid, runner.pid!]) {
+			try {
+				process.kill(each, 'SIGKILL')
+			} catch {}
+		}
+	})
+	assert.equal(showWork(opened, workId).data.state, 'claimed')
+	runner.kill('SIGTERM')
+	await once(runner, 'exit')
+	assert.equal(readFileSync(sawAtSignal, 'utf8'), 'failed')
+	const shown = showWork(opened, workId)
+	assert.equal(shown.data.state, 'failed')
+	const failure = (shown.data.events as Array<{ step: string; detail: Record<string, unknown> }>).at(-1)!
+	assert.deepEqual(failure.detail.reasons, ['The runner got SIGTERM.'])
+	assert.equal(existsSync(join(workspace, '.checkmate', 'tmp', 'owned', `${workId}.1`)), false)
 })
 
 async function startUi(t: TestContext, workspace: string) {

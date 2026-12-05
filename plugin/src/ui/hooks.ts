@@ -4,7 +4,7 @@ import type { ClosedCause, Suggestion } from '../permissions.ts'
 import { timingSafeEqual } from 'node:crypto'
 import { checkmateScript, requestHookName } from '../sessions.ts'
 import { completed, one, write } from '../store.ts'
-import { addEvent, explorationEvents } from '../explorations.ts'
+import { addEvent } from '../explorations.ts'
 import { explorationState } from '../explorers.ts'
 import { explorerActor } from '../recorder.ts'
 import { isEnded, isRequestId, requestOf, requestStopped } from '../requests.ts'
@@ -278,7 +278,7 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 
 	function askerEnded(forRequest: boolean, askerId: string) {
 		if (forRequest) return requestStopped(store, askerId) || isEnded(requestOf(store, askerId)!)
-		return endedStates.includes(explorationState(explorationEvents(store, askerId)))
+		return endedStates.includes(explorationState(store, askerId))
 	}
 
 	return {

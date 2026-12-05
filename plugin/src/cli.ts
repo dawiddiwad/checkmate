@@ -76,9 +76,7 @@ import { externalRoutes, saveServices, servicesSetting, workspaceEnv, type Route
 import { decidePermission, explorationPermissions, permissionDecisions } from './permissions.ts'
 import { inputLine } from './ui/hooks.ts'
 import {
-	driveExploration,
 	endInBackground,
-	driveFollow,
 	explorationReport,
 	explorationStatus,
 	finishExploration,
@@ -104,6 +102,9 @@ import { allEvidence, listRecipes, recipeProblem, type ObserveValue } from './re
 import {
 	consumerKinds,
 	dispatchWork,
+	endLostProcesses,
+	isHeld,
+	lostText,
 	failCauses,
 	guardWorkWrites,
 	runWork,
@@ -1621,6 +1622,8 @@ const commands: Record<string, Command> = {
 					model: reply.data.model ?? undefined,
 					verifier: reply.data.verifier,
 					path: reply.data.path === 'session' ? 'session' : undefined,
+					work: reply.data.workId,
+					runner: reply.data.runner ?? undefined,
 					run: run?.runId,
 					tests: run?.tests,
 				},
@@ -1703,6 +1706,8 @@ const commands: Record<string, Command> = {
 				explorers: reply.data.explorers,
 				model: reply.data.model,
 				verifier: reply.data.verifier,
+				work: reply.data.workId,
+				runner: reply.data.runner ?? undefined,
 			},
 			lines: (reply.data.next as string[]).map((line) => ['next', line]),
 		}),
@@ -1730,6 +1735,8 @@ const commands: Record<string, Command> = {
 				build: reply.data.build,
 				level: reply.data.level,
 				verifier: reply.data.verifier,
+				work: reply.data.workId,
+				runner: reply.data.runner ?? undefined,
 			},
 			lines: (reply.data.next as string[]).map((line) => ['next', line]),
 		}),
@@ -1755,6 +1762,8 @@ const commands: Record<string, Command> = {
 				build: reply.data.build,
 				answers: reply.data.answers,
 				followSeconds: reply.data.followSeconds,
+				work: reply.data.workId,
+				runner: reply.data.runner ?? undefined,
 			},
 			lines: (reply.data.next as string[]).map((line) => ['next', line]),
 		}),
@@ -2355,6 +2364,20 @@ const commands: Record<string, Command> = {
 				context
 			),
 		print: (reply) => ({ facts: { state: reply.data.state, recorded: reply.data.recorded } }),
+	},
+	'work recover': {
+		positionals: [],
+		write: true,
+		run: (store) => {
+			const lost = endLostProcesses(store)
+			return {
+				status: isHeld(lost) ? 'operational_error' : 'completed',
+				subject: 'work',
+				reasons: lost.length ? [lostText(lost)] : [],
+				data: { lost },
+			}
+		},
+		print: (reply) => ({ facts: { claimsWithProcesses: (reply.data.lost as unknown[]).length } }),
 	},
 	'services show': {
 		positionals: [],
@@ -2973,10 +2996,20 @@ export function run(argv: string[], io: Io): Outcome {
 		store.via = requestOfEnv(io.env)
 		const workCommand = name.startsWith('work ')
 		if (command.write && !workCommand && io.env.CHECKMATE_WORK) guardWorkWrites(store, io.env.CHECKMATE_WORK)
-		if (['run begin', 'explore start', 'test'].includes(name)) settleEnded(store)
+		// The processes of an ended claim end before a cleanup of its data runs.
+		if (['run begin', 'explore start', 'test'].includes(name)) {
+			settleWork(store)
+			endLostProcesses(store)
+			settleEnded(store)
+		}
 		if (command.write && workCommand) settleWork(store)
 		let reply = prepared ? prepared(store) : command.run!(store, args, context)
-		if (command.write && workCommand) dispatchWork(store, io.env)
+		if (command.write && workCommand) {
+			// A work command can end a claim, for example a cancel. Its processes end after it. The recover
+			// command did this itself, and its reply says what it found.
+			if (name !== 'work recover') endLostProcesses(store)
+			dispatchWork(store, io.env)
+		}
 		if (command.action) reply = actionRecovery(command.action, reply)
 		const code = exitCodeOf(name, args, reply)
 		if (!json && typeof reply.data.content === 'string')
@@ -3102,6 +3135,13 @@ async function runWorkCommand(tokens: string[]) {
 	try {
 		requireWellFormed(attempt === undefined || Number.isInteger(attempt), 'Give --attempt as a whole number.')
 		reply = await runWork(workspace, workId, process.env, undefined, undefined, attempt)
+		// The cleanup of the data runs when the test has ended and none of its processes is left.
+		const store = openStore(workspace)
+		try {
+			settleEnded(store)
+		} finally {
+			closeStore(store)
+		}
 	} catch (error) {
 		reply = refused('rejected', workId, error)
 	}
@@ -3114,10 +3154,6 @@ export async function main(argv: string[]) {
 		return runWorkCommand(argv.slice(2))
 	if (argv[0] === 'explore' && argv[1] === 'end' && argv[3] === '--workspace')
 		return endInBackground(argv[4], argv[2], argv[5] === '--explorer' ? argv[6] : undefined, process.env)
-	if (argv[0] === 'explore' && argv[1] === 'drive' && argv[3] === '--workspace')
-		return argv[5] === '--follow'
-			? driveFollow(argv[4], argv[2], process.env)
-			: driveExploration(argv[4], argv[2], process.env)
 	const outcome = run(argv, {
 		cwd: process.cwd(),
 		env: process.env,

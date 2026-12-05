@@ -233,9 +233,25 @@ The `work report`, `work finish`, and `work fail` commands read the token from `
 
 Before each write command of `work`, Checkmate records the pending requeues and expiries. A read shows the derived state and writes nothing.
 
+### Work over HTTP
+
+An external system can take work through the UI server while `checkmate ui` runs. Send each call as `POST /api/actions/<action>` to the URL that `checkmate ui` printed. The body is the JSON input of the action. The reply is the JSON reply of the action, with HTTP status 200.
+
+| Action        | Input                                                      |
+| ------------- | ---------------------------------------------------------- |
+| `next_work`   | `service`, `types`. Add `?wait=<0-60>` to wait for a work. |
+| `claim_work`  | `workId`, `consumer` (the route name), `claimSeconds`.     |
+| `report_work` | `token`, `seq`, `items`.                                   |
+| `finish_work` | `token`, `reply`.                                          |
+| `fail_work`   | `token`, `cause`, `reasons`.                               |
+
+Each call needs `Authorization: Bearer <route token>` and no `Origin` header. Each external route of the `services` setting has one token in `.checkmate/routes/<name>.token` with mode 0600. `checkmate ui` makes each missing file when it starts. Restart the UI after you add an external route. Give the token to the external system. Add `.checkmate/routes/` to `.gitignore`.
+
+A route token sees and claims only the work that its route owns. A claim records the route name as the consumer, the kind `external`, and the actor `<service>:<name>`, for example `qa:ci-runner`. The claim token in `report_work`, `finish_work`, and `fail_work` works as it does in the CLI. Checkmate refuses a call without a valid route token with HTTP status 403, and an action that HTTP does not serve with HTTP status 404. [`test/e2e/http-consumer.mjs`](../test/e2e/http-consumer.mjs) is a sample consumer.
+
 ## Record and limits
 
-The record is `.checkmate/checkmate.db` in the workspace. Ignore `.checkmate/checkmate.db*`, `.checkmate/tmp/`, and `.checkmate/ui.json` in Git. Keep `.checkmate/recipes/` trackable. Export data when you need a file to share:
+The record is `.checkmate/checkmate.db` in the workspace. Ignore `.checkmate/checkmate.db*`, `.checkmate/tmp/`, `.checkmate/routes/`, and `.checkmate/ui.json` in Git. Keep `.checkmate/recipes/` trackable. Export data when you need a file to share:
 
 ```sh
 checkmate export plan <planId@revision> --format md --out plan.md

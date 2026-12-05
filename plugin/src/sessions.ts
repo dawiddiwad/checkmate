@@ -229,18 +229,32 @@ export function hookTokenPath(workspace: string) {
 	return join(workspace, '.checkmate', 'hook-token')
 }
 
-export function workspaceHookToken(workspace: string, renew = false) {
+// A secret in a local file with mode 0600. Checkmate makes it when the file is missing or not valid.
+function tokenFile(path: string, renew: boolean) {
 	if (!renew) {
 		try {
-			const stored = readFileSync(hookTokenPath(workspace), 'utf8').trim()
+			const stored = readFileSync(path, 'utf8').trim()
 			if (/^[0-9a-f]{64}$/.test(stored)) return stored
 		} catch {}
 	}
 	const made = randomBytes(32).toString('hex')
-	mkdirSync(join(workspace, '.checkmate'), { recursive: true })
-	writeFileSync(hookTokenPath(workspace), made, { mode: 0o600 })
-	chmodSync(hookTokenPath(workspace), 0o600)
+	mkdirSync(dirname(path), { recursive: true })
+	writeFileSync(path, made, { mode: 0o600 })
+	chmodSync(path, 0o600)
 	return made
+}
+
+export function workspaceHookToken(workspace: string, renew = false) {
+	return tokenFile(hookTokenPath(workspace), renew)
+}
+
+export function routeTokenPath(workspace: string, route: string) {
+	return join(workspace, '.checkmate', 'routes', `${route}.token`)
+}
+
+// The bearer token of one external route.
+export function workspaceRouteToken(workspace: string, route: string) {
+	return tokenFile(routeTokenPath(workspace, route), false)
 }
 
 export function childHook(workspace: string, explorationId: string, who: string): ChildHook | undefined {

@@ -13743,8 +13743,11 @@ function workspaceHookToken(workspace2, renew = false) {
 function routeTokenPath(workspace2, routeKey) {
   return join4(workspace2, ".checkmate", "routes", `${routeKey}.token`);
 }
-function workspaceRouteToken(workspace2, routeKey) {
-  return tokenFile(routeTokenPath(workspace2, routeKey), false);
+function workspaceRouteToken(workspace2, routeKey, renew = false) {
+  return tokenFile(routeTokenPath(workspace2, routeKey), renew);
+}
+function revokeRouteToken(workspace2, routeKey) {
+  rmSync2(routeTokenPath(workspace2, routeKey), { force: true });
 }
 function childHook(workspace2, explorationId, who) {
   const ui = liveUi(workspace2);
@@ -22317,22 +22320,51 @@ function checkedServices(value2) {
   for (const [type, route2] of Object.entries(services.types)) checkedRoute(type, route2);
   return services;
 }
-function externalRoutes(store) {
-  const services = servicesSetting(store);
+function externalOf(services) {
   return [...routedServices.map((key2) => [key2, services[key2]]), ...Object.entries(services.types)].filter(([, route2]) => route2.consumer === "external").map(([key2, route2]) => ({ key: key2, name: route2.name }));
 }
+function externalRoutes(store) {
+  return externalOf(servicesSetting(store));
+}
+function provisionRouteTokens(workspace2, before, after) {
+  const tokens = { issued: [], kept: [], revoked: [], failed: [] };
+  const attempt = (key2, list5, action2) => {
+    try {
+      action2();
+      list5.push(key2);
+    } catch (error) {
+      tokens.failed.push(`${key2}: ${error.message}`);
+    }
+  };
+  for (const old of before)
+    if (!after.some((route2) => route2.key === old.key))
+      attempt(old.key, tokens.revoked, () => revokeRouteToken(workspace2, old.key));
+  for (const route2 of after) {
+    const same2 = before.some((old) => old.key === route2.key && old.name === route2.name);
+    attempt(route2.key, same2 ? tokens.kept : tokens.issued, () => workspaceRouteToken(workspace2, route2.key, !same2));
+  }
+  return tokens;
+}
+function tokenFailureText(failed2) {
+  return `Checkmate saved the routes but could not write the token file of ${failed2.join("; ")}. Fix the file or the folder .checkmate/routes and save again.`;
+}
 function saveServices(store, actor, value2) {
+  let before = [];
+  let after = [];
   const reply2 = write(store, { actor, command: "setting set", subject: "services", input: value2 }, (operationId) => {
     const services = checkedServices(value2);
+    before = externalRoutes(store);
+    after = externalOf(services);
     if (canonical(services) !== setting(store, "services"))
       insertSetting(store, "services", canonical(services), operationId);
     return { reply: completed("services", { services }), subjects: ["settings"] };
   });
-  try {
-    for (const route2 of externalRoutes(store)) workspaceRouteToken(store.workspace, route2.key);
-  } catch {
-  }
-  return reply2;
+  const tokens = provisionRouteTokens(store.workspace, before, after);
+  return {
+    ...reply2,
+    reasons: tokens.failed.length ? [tokenFailureText(tokens.failed)] : reply2.reasons,
+    data: { ...reply2.data, tokens }
+  };
 }
 function ruleTokens(text2) {
   return text2.match(/(?:[^\s(]|\([^)]*(?:\)|$))+/g) ?? [];
@@ -29035,7 +29067,7 @@ async function recoverPiCosts(store, env) {
 // plugin/src/work.ts
 import { spawn as spawn5 } from "node:child_process";
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { closeSync as closeSync2, existsSync as existsSync10, mkdirSync as mkdirSync8, openSync as openSync3, readdirSync as readdirSync4, rmSync as rmSync6 } from "node:fs";
+import { closeSync as closeSync2, mkdirSync as mkdirSync8, openSync as openSync3, readFileSync as readFileSync11, rmSync as rmSync6, statSync as statSync6, writeFileSync as writeFileSync4 } from "node:fs";
 import { join as join16 } from "node:path";
 var workTypes = {};
 var workServices = ["qa", "factory", "oracle", "assistant"];
@@ -29147,7 +29179,7 @@ function insertClaim(store, workId, token, operationId, at2, claimOf) {
     state.state === "requested",
     state.state === "claimed" ? `Work ${workId} is claimed by ${state.claim.consumer}.` : `Work ${workId} is ${state.state}. Only a requested work can be claimed.`
   );
-  const { consumer, kind, claimSeconds, harness } = claimOf(store, work.body);
+  const { consumer, kind, claimSeconds, harness } = claimOf(store, work.body, state.attempt);
   const claim = state.attempt + 1;
   const expiresAt = plusSeconds(at2, claimSeconds);
   addEvent2(
@@ -29206,12 +29238,22 @@ function claimWork(store, actor, input) {
   );
   return { ...reply2, data: { ...reply2.data, token } };
 }
-function claimBuiltinWork(store, workId) {
+function claimBuiltinWork(store, workId, startedFor) {
   const token = randomBytes3(24).toString("base64url");
   const reply2 = write(
     store,
-    { actor: "checkmate:work", command: "work claim", subject: workId, input: { workId, kind: "builtin" } },
-    (operationId, at2) => insertClaim(store, workId, token, operationId, at2, (store2, body) => {
+    {
+      actor: "checkmate:work",
+      command: "work claim",
+      subject: workId,
+      input: { workId, kind: "builtin", attempt: startedFor ?? null }
+    },
+    (operationId, at2) => insertClaim(store, workId, token, operationId, at2, (store2, body, attempt) => {
+      requireCondition(
+        startedFor === void 0 || startedFor === attempt,
+        `Work ${workId} has ${attempt} claims. This runner was started after ${startedFor} claims.`,
+        "Checkmate starts a runner for the current attempt."
+      );
       const route2 = requireBuiltinRoute(store2, body);
       return {
         consumer: `${workService(body.type)}:${route2.harness}`,
@@ -29500,6 +29542,7 @@ function showWork(store, workId, now = /* @__PURE__ */ new Date()) {
     attempt: state.attempt,
     claim: state.state === "claimed" ? state.claim : null,
     pending: state.pending ?? null,
+    runner: runnerOf(store.workspace, workId, state),
     events: events.map(shownEvent)
   });
 }
@@ -29519,7 +29562,8 @@ function listed(store, workIds, now) {
         attempt: state.attempt,
         consumer: claim?.consumer ?? null,
         expiresAt: claim?.expiresAt ?? null,
-        requestedAt: body.requestedAt
+        requestedAt: body.requestedAt,
+        runner: runnerOf(store.workspace, workId, state)?.state ?? null
       },
       body
     };
@@ -29538,13 +29582,44 @@ function nextWork(store, filter, now = /* @__PURE__ */ new Date()) {
   );
   return found ? { ...found.row, input: found.body.input } : null;
 }
+var strandedSeconds = 30;
 function runnersFolder(workspace2) {
   return join16(workspace2, ".checkmate", "tmp", "runners");
 }
+function markerPath(workspace2, workId, attempt) {
+  return join16(runnersFolder(workspace2), `${workId}.${attempt}`);
+}
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+function runnerOf(workspace2, workId, state) {
+  if (state.state !== "requested") return null;
+  const path = markerPath(workspace2, workId, state.attempt);
+  const file = statSync6(path, { throwIfNoEntry: false });
+  if (!file) return null;
+  let pid = null;
+  try {
+    pid = JSON.parse(readFileSync11(path, "utf8")).pid;
+  } catch {
+  }
+  const old = Date.now() - file.mtimeMs > strandedSeconds * 1e3;
+  const stranded = pid === null ? old : !processAlive(pid);
+  return {
+    attempt: state.attempt,
+    pid,
+    startedAt: file.mtime.toISOString(),
+    state: stranded ? "stranded" : "starting",
+    recovery: `checkmate work run ${workId}`
+  };
+}
 function startWorkRunner(workspace2, workId, attempt, env) {
-  const folder = runnersFolder(workspace2);
-  mkdirSync8(folder, { recursive: true });
-  const marker = join16(folder, `${workId}.${attempt}`);
+  mkdirSync8(runnersFolder(workspace2), { recursive: true });
+  const marker = markerPath(workspace2, workId, attempt);
   try {
     closeSync2(openSync3(marker, "wx"));
   } catch (error) {
@@ -29556,15 +29631,11 @@ function startWorkRunner(workspace2, workId, attempt, env) {
     try {
       const child = spawn5(
         process.execPath,
-        [checkmateScript(), "work", "run", workId, "--workspace", workspace2],
-        {
-          cwd: workspace2,
-          env,
-          detached: true,
-          stdio: ["ignore", log, log]
-        }
+        [checkmateScript(), "work", "run", workId, "--attempt", String(attempt), "--workspace", workspace2],
+        { cwd: workspace2, env, detached: true, stdio: ["ignore", log, log] }
       );
       child.once("error", () => rmSync6(marker, { force: true }));
+      if (child.pid !== void 0) writeFileSync4(marker, JSON.stringify({ pid: child.pid }));
       child.unref();
     } finally {
       closeSync2(log);
@@ -29574,12 +29645,6 @@ function startWorkRunner(workspace2, workId, attempt, env) {
     throw error;
   }
   return true;
-}
-function forgetRunners(workspace2, workId) {
-  const folder = runnersFolder(workspace2);
-  if (!existsSync10(folder)) return;
-  for (const name2 of readdirSync4(folder))
-    if (name2.startsWith(`${workId}.`)) rmSync6(join16(folder, name2), { force: true });
 }
 function builtinAttempt(store, workId, now) {
   const { body, state } = loadWork(store, workId, now);
@@ -29598,12 +29663,20 @@ function startRunnerOf(store, workId, env) {
 function dispatchWork(store, env) {
   const started = [];
   const failed2 = [];
+  const stranded = [];
   for (const workId of unfinishedWork(store)) {
     const runner = startRunnerOf(store, workId, env);
     if (runner === "started") started.push(workId);
     else if (runner?.startsWith("not started")) failed2.push(`${workId}: ${runner}`);
+    else if (runner === "running" && isStranded(store, workId)) stranded.push(workId);
   }
-  return { started, failed: failed2 };
+  return { started, failed: failed2, stranded };
+}
+function isStranded(store, workId) {
+  return runnerOf(store.workspace, workId, loadWork(store, workId, /* @__PURE__ */ new Date()).state)?.state === "stranded";
+}
+function strandedText(workId) {
+  return `Work ${workId} waits: its runner stopped before it claimed. Run checkmate work run ${workId}.`;
 }
 function withStore(workspace2, use) {
   const store = openStore(workspace2);
@@ -29614,12 +29687,15 @@ function withStore(workspace2, use) {
   }
 }
 function claimLive(workspace2, token) {
+  const store = openReadOnlyStore(workspace2);
   try {
-    withStore(workspace2, (store) => liveClaim(store, token));
+    liveClaim(store, token);
     return true;
   } catch (error) {
     if (error instanceof Refusal) return false;
     throw error;
+  } finally {
+    closeStore(store);
   }
 }
 function failBuiltin(workspace2, consumer, token, reason) {
@@ -29631,26 +29707,31 @@ function failBuiltin(workspace2, consumer, token, reason) {
     }
   });
 }
-function claimForRun(workspace2, workId) {
+function claimForRun(workspace2, workId, attempt) {
   try {
-    const reply2 = withStore(workspace2, (store) => claimBuiltinWork(store, workId));
+    const reply2 = withStore(workspace2, (store) => claimBuiltinWork(store, workId, attempt));
     const data = reply2.data;
     const body = withStore(workspace2, (store) => loadWork(store, workId, /* @__PURE__ */ new Date()).body);
     return { ...data, body };
   } catch (error) {
-    if (error instanceof Refusal) forgetRunners(workspace2, workId);
+    if (error instanceof Refusal && attempt !== void 0)
+      rmSync6(markerPath(workspace2, workId, attempt), { force: true });
     throw error;
   }
 }
-async function runWork(workspace2, workId, env, types = workTypes, stopSeconds = 10) {
-  const { consumer, harness, body, token } = claimForRun(workspace2, workId);
+async function runWork(workspace2, workId, env, types = workTypes, stopSeconds = 10, attempt) {
+  const { consumer, harness, body, token } = claimForRun(workspace2, workId, attempt);
   const run2 = Object.hasOwn(types, body.type) ? types[body.type].run : void 0;
   if (!run2)
     failBuiltin(workspace2, consumer, token, `Work type ${body.type} has no built-in consumer in this version.`);
   else {
     const controller = new AbortController();
     const watch = setInterval(() => {
-      if (!claimLive(workspace2, token)) controller.abort();
+      try {
+        if (!claimLive(workspace2, token)) controller.abort();
+      } catch (error) {
+        if (!isBusy(error)) controller.abort();
+      }
     }, 1e3);
     const stopped = new Promise(
       (resolve13) => controller.signal.addEventListener("abort", () => setTimeout(resolve13, stopSeconds * 1e3).unref())
@@ -29871,7 +29952,7 @@ function runTest(store, actor, given, env, preferSavedModel = false) {
 }
 
 // plugin/src/agents.ts
-import { existsSync as existsSync11, mkdirSync as mkdirSync9, readFileSync as readFileSync11, rmSync as rmSync7, writeFileSync as writeFileSync4 } from "node:fs";
+import { existsSync as existsSync10, mkdirSync as mkdirSync9, readFileSync as readFileSync12, rmSync as rmSync7, writeFileSync as writeFileSync5 } from "node:fs";
 import { dirname as dirname2, join as join17 } from "node:path";
 var testerAgent = "checkmate:tester";
 var clerkAgent = "checkmate:clerk";
@@ -30097,7 +30178,7 @@ function lineOf(explorationId, action2) {
 function writeFile(store, path, text2) {
   const full = join17(store.workspace, path);
   mkdirSync9(dirname2(full), { recursive: true });
-  writeFileSync4(full, text2.endsWith("\n") ? text2 : `${text2}
+  writeFileSync5(full, text2.endsWith("\n") ? text2 : `${text2}
 `);
 }
 function answerNext(store, actor, explorationId, actions2, word) {
@@ -30328,7 +30409,7 @@ function nextActions(store, actor, explorationId) {
 }
 function readText2(store, path) {
   try {
-    return readFileSync11(join17(store.workspace, path), "utf8");
+    return readFileSync12(join17(store.workspace, path), "utf8");
   } catch {
     return void 0;
   }
@@ -30487,7 +30568,7 @@ function stepDone(store, actor, input) {
   );
   const artifact = step === "test" ? "report.md" : step === "follow" ? "follow-up-report.md" : void 0;
   requireCondition(
-    !(failed2 && tester && artifact && existsSync11(join17(store.workspace, workFolder(explorationId, name2), artifact))),
+    !(failed2 && tester && artifact && existsSync10(join17(store.workspace, workFolder(explorationId, name2), artifact))),
     `The tester saved ${artifact}. A completed test with a product defect is not an agent failure.`,
     "Record the completed step without failure. Checkmate records product defects from the tester report."
   );
@@ -31584,16 +31665,21 @@ function sleep(milliseconds) {
 }
 function createWorkApi(store, workspace2, types = workTypes) {
   let closed = false;
-  try {
-    for (const route2 of externalRoutes(store)) workspaceRouteToken(workspace2, route2.key);
-  } catch {
-  }
+  const routes2 = externalRoutes(store);
+  provisionRouteTokens(workspace2, routes2, routes2);
   function bearerRoute(req) {
     const bearer = req.headers.authorization;
     if (req.headers.origin !== void 0 || typeof bearer !== "string") return void 0;
-    return externalRoutes(store).find(
-      (route2) => sameSecret(bearer, `Bearer ${workspaceRouteToken(workspace2, route2.key)}`)
-    );
+    const failed2 = [];
+    for (const route2 of externalRoutes(store)) {
+      try {
+        if (sameSecret(bearer, `Bearer ${workspaceRouteToken(workspace2, route2.key)}`)) return route2;
+      } catch (error) {
+        failed2.push(`${route2.key}: ${error.message}`);
+      }
+    }
+    if (failed2.length) throw new Error(failed2.join("; "));
+    return void 0;
   }
   function owns(route2, type) {
     if (!isRouted(type)) return false;
@@ -32085,7 +32171,7 @@ function layout(context2, page2) {
 
 // plugin/src/ui/lifecycle.ts
 import { createHmac, randomBytes as randomBytes4, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
-import { mkdirSync as mkdirSync10, readFileSync as readFileSync12, realpathSync as realpathSync6, rmSync as rmSync8 } from "node:fs";
+import { mkdirSync as mkdirSync10, readFileSync as readFileSync13, realpathSync as realpathSync6, rmSync as rmSync8 } from "node:fs";
 import { request } from "node:http";
 import { join as join19 } from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
@@ -32116,7 +32202,7 @@ async function withUiStartupLock(workspace2, run2) {
 }
 function uiMarker(workspace2) {
   try {
-    const file = JSON.parse(readFileSync12(uiFilePath(workspace2), "utf8"));
+    const file = JSON.parse(readFileSync13(uiFilePath(workspace2), "utf8"));
     if (Number.isInteger(file.port) && file.port > 0 && file.port <= 65535 && Number.isSafeInteger(file.pid) && file.pid > 0)
       return file;
   } catch {
@@ -32157,7 +32243,7 @@ async function contactUi(workspace2, action2) {
   );
   let token = "";
   try {
-    token = readFileSync12(hookTokenPath(workspace2), "utf8").trim();
+    token = readFileSync13(hookTokenPath(workspace2), "utf8").trim();
   } catch {
   }
   const signed = /^[0-9a-f]{64}$/.test(token) && token === hookToken;
@@ -46171,7 +46257,14 @@ function nextText(next) {
   const on = [...nextLinks.map(([name2]) => next[name2]), next.exploreAgain.on].filter(Boolean).length;
   return on ? plural(on, "link") + " on" : "All links off";
 }
-function servicesPage(store, context2, form = null, section3 = "") {
+function servicesNotices(store, warnings) {
+  const stranded = listWork(store, { open: true }).filter((row2) => row2.runner === "stranded");
+  return html2`<div data-region="services-notices">
+		${warnings.length ? notice({ kind: "fail", content: html2`${warnings.map((text2) => html2`<p>${text2}</p>`)}` }) : ""}
+		${stranded.map((row2) => notice({ kind: "warn", content: html2`${strandedText(row2.workId)}` }))}
+	</div>`;
+}
+function servicesPage(store, context2, form = null, section3 = "", warnings = []) {
   const services = form?.services ?? servicesSetting(store);
   const workspace2 = harnessLabels[workspaceHarness(store)];
   const shown2 = servicesSections.find((item) => item === form?.section) ?? servicesSections.find((item) => item === section3) ?? "qa";
@@ -46191,6 +46284,7 @@ function servicesPage(store, context2, form = null, section3 = "") {
     next: () => nextSection(context2, services, form)
   };
   const body = html2`${heading({ title: "Services", sub: "Who takes the work of each service, and which next work Checkmate requests." })}
+		${servicesNotices(store, warnings)}
 		<div class="sc-split is-list-first">
 			<ul class="sc-recipes is-list" aria-label="Services settings" data-region="services-sections">
 				${servicesSections.map(
@@ -46525,10 +46619,10 @@ function runsPage(store, params) {
 // plugin/src/ui/server.ts
 import { createServer } from "node:http";
 import { randomBytes as randomBytes5 } from "node:crypto";
-import { existsSync as existsSync12, readdirSync as readdirSync5, readFileSync as readFileSync13, realpathSync as realpathSync7, statSync as statSync6 } from "node:fs";
+import { existsSync as existsSync11, readdirSync as readdirSync4, readFileSync as readFileSync14, realpathSync as realpathSync7, statSync as statSync7 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { join as join22, resolve as resolve7 } from "node:path";
-import { mkdirSync as mkdirSync11, rmSync as rmSync9, writeFileSync as writeFileSync5 } from "node:fs";
+import { mkdirSync as mkdirSync11, rmSync as rmSync9, writeFileSync as writeFileSync6 } from "node:fs";
 var id = "[A-Za-z0-9][A-Za-z0-9_-]{0,95}";
 var chatId = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 var routes = {
@@ -46586,18 +46680,18 @@ var maxForm = 256 * 1024;
 function directory(candidates, file) {
   for (const candidate of candidates) {
     const path = fileURLToPath2(new URL(candidate, import.meta.url));
-    if (existsSync12(path + file)) return path;
+    if (existsSync11(path + file)) return path;
   }
   throw new Error(`Checkmate UI files are missing: ${file} not found in ${candidates.join(", ")}`);
 }
 function assets() {
   const files3 = directory(["./assets/", "../src/ui/assets/", "../plugin/src/ui/assets/"], "favicon.svg");
-  const read = (name2) => readFileSync13(files3 + name2);
+  const read = (name2) => readFileSync14(files3 + name2);
   const client = directory(["./", "../../dist/"], "client.js");
   const styles2 = directory(["./", "../../dist/"], "style.css");
   return {
-    "/assets/style.css": { type: "text/css; charset=utf-8", body: readFileSync13(`${styles2}style.css`) },
-    "/assets/client.js": { type: "text/javascript; charset=utf-8", body: readFileSync13(`${client}client.js`) },
+    "/assets/style.css": { type: "text/css; charset=utf-8", body: readFileSync14(`${styles2}style.css`) },
+    "/assets/client.js": { type: "text/javascript; charset=utf-8", body: readFileSync14(`${client}client.js`) },
     "/assets/favicon.svg": { type: "image/svg+xml", body: read("favicon.svg") }
   };
 }
@@ -46754,7 +46848,8 @@ data: ${matched.join(",") || "*"}
   const workWatch = setInterval(() => {
     try {
       settleWork(store);
-      const failures = dispatchWork(store, launchEnv()).failed.join("\n");
+      const dispatched = dispatchWork(store, launchEnv());
+      const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join("\n");
       if (failures && failures !== workFailures) (options4.log ?? console.error)(failures);
       workFailures = failures;
     } catch (error) {
@@ -46764,8 +46859,8 @@ data: ${matched.join(",") || "*"}
   const recipeFolder = join22(workspace2, ".checkmate", "recipes");
   const recipeFiles2 = () => {
     try {
-      return readdirSync5(recipeFolder).sort().map((name2) => {
-        const file = statSync6(join22(recipeFolder, name2), { throwIfNoEntry: false });
+      return readdirSync4(recipeFolder).sort().map((name2) => {
+        const file = statSync7(join22(recipeFolder, name2), { throwIfNoEntry: false });
         return `${name2}:${file?.size}:${file?.mtimeMs}`;
       }).join(",");
     } catch {
@@ -48037,11 +48132,14 @@ data: ${matched.join(",") || "*"}
     const services = servicesFromForm(servicesSetting(store), form);
     const page2 = (error) => () => servicesPage(store, context2(request3), { section: section3, services, error });
     if (!actor) return refuse5(request3, page2("Enter your name. Checkmate records it with the setting."), cookies);
+    let saved;
     try {
-      saveServices(store, actor, services);
+      saved = saveServices(store, actor, services);
     } catch (error) {
       return refuse5(request3, page2(engineText(error)), cookies);
     }
+    if (saved.reasons.length)
+      return render(request3, servicesPage(store, context2(request3), null, section3, saved.reasons), cookies);
     redirect(request3.res, `/settings/services?section=${encodeURIComponent(section3)}`, [
       ...cookies,
       cookie("checkmate_toast", "Saved the services", 60)
@@ -48334,7 +48432,7 @@ data: ${matched.join(",") || "*"}
     try {
       if (kept) {
         mkdirSync11(resolve7(store.workspace, ".checkmate", "sources"), { recursive: true });
-        writeFileSync5(resolve7(store.workspace, kept), text2.endsWith("\n") ? text2 : `${text2}
+        writeFileSync6(resolve7(store.workspace, kept), text2.endsWith("\n") ? text2 : `${text2}
 `);
       }
       const started = runTest(
@@ -48963,30 +49061,30 @@ function specHandoff(store, actor, input) {
 }
 
 // plugin/src/cli.ts
-import { mkdirSync as mkdirSync12, readFileSync as readFileSync15, writeFileSync as writeFileSync6 } from "node:fs";
+import { mkdirSync as mkdirSync12, readFileSync as readFileSync16, writeFileSync as writeFileSync7 } from "node:fs";
 import { dirname as dirname4, join as join24, resolve as resolve9 } from "node:path";
 import { constants as constants2 } from "node:sqlite";
 
 // plugin/src/build.ts
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync13, readdirSync as readdirSync6, readFileSync as readFileSync14, realpathSync as realpathSync8, statSync as statSync7 } from "node:fs";
+import { existsSync as existsSync12, readdirSync as readdirSync5, readFileSync as readFileSync15, realpathSync as realpathSync8, statSync as statSync8 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname3, isAbsolute as isAbsolute4, join as join23, resolve as resolve8, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var instructionFolders = ["agents", "contracts", "pi", "recipes", "references", "skills"];
 function filesUnder(folder) {
-  if (!existsSync13(folder)) return [];
-  return readdirSync6(folder).sort().flatMap((name2) => {
+  if (!existsSync12(folder)) return [];
+  return readdirSync5(folder).sort().flatMap((name2) => {
     const path = join23(folder, name2);
-    return statSync7(path).isDirectory() ? filesUnder(path) : [path];
+    return statSync8(path).isDirectory() ? filesUnder(path) : [path];
   });
 }
 function buildDigest(bundle) {
   const root = dirname3(dirname3(bundle));
-  const hash = createHash2("sha256").update(readFileSync14(bundle));
+  const hash = createHash2("sha256").update(readFileSync15(bundle));
   for (const folder of instructionFolders) {
     for (const path of filesUnder(join23(root, folder))) {
-      hash.update(path.slice(root.length)).update(readFileSync14(path));
+      hash.update(path.slice(root.length)).update(readFileSync15(path));
     }
   }
   return hash.digest("hex").slice(0, 12);
@@ -49014,10 +49112,10 @@ function piDeclarations(env, cwd) {
     ["project", join23(cwd, ".pi", "settings.json")]
   ];
   return files3.flatMap(([scope, file]) => {
-    if (!existsSync13(file)) return [];
+    if (!existsSync12(file)) return [];
     let packages;
     try {
-      packages = JSON.parse(readFileSync14(file, "utf8")).packages;
+      packages = JSON.parse(readFileSync15(file, "utf8")).packages;
     } catch {
       return [];
     }
@@ -49027,7 +49125,7 @@ function piDeclarations(env, cwd) {
 }
 function packageRootOf(file) {
   let folder = dirname3(file);
-  while (!existsSync13(join23(folder, "package.json")) && dirname3(folder) !== folder) folder = dirname3(folder);
+  while (!existsSync12(join23(folder, "package.json")) && dirname3(folder) !== folder) folder = dirname3(folder);
   return folder;
 }
 function piCopyWarnings(bundle, env, cwd) {
@@ -50957,7 +51055,8 @@ var commands = {
         row2.subject,
         row2.state,
         row2.consumer,
-        row2.expiresAt
+        row2.expiresAt,
+        row2.runner === "stranded" ? `stranded: checkmate work run ${row2.workId}` : row2.runner
       ])
     })
   },
@@ -50969,8 +51068,11 @@ var commands = {
     print: (reply2) => {
       const work = reply2.data.work;
       const claim = reply2.data.claim;
+      const runner = reply2.data.runner;
       return {
         facts: {
+          runner: runner?.state,
+          recovery: runner?.state === "stranded" ? runner.recovery : void 0,
           type: work.type,
           subject: work.subject,
           state: reply2.data.state,
@@ -51106,6 +51208,34 @@ var commands = {
       context2
     ),
     print: (reply2) => ({ facts: { state: reply2.data.state, recorded: reply2.data.recorded } })
+  },
+  "services show": {
+    positionals: [],
+    readOnly: true,
+    run: (store) => completed("services", { services: servicesSetting(store), external: externalRoutes(store) }),
+    print: (reply2) => ({
+      lines: reply2.data.external.map((route2) => [
+        route2.key,
+        route2.name,
+        `.checkmate/routes/${route2.key}.token`
+      ])
+    })
+  },
+  "services save": {
+    positionals: [],
+    write: true,
+    stdin: true,
+    run: (store, _args, context2) => saveServices(store, context2.actor, context2.stdin()),
+    print: (reply2) => {
+      const tokens = reply2.data.tokens;
+      return {
+        facts: {
+          issued: tokens.issued.join(",") || void 0,
+          revoked: tokens.revoked.join(",") || void 0,
+          failed: tokens.failed.length || void 0
+        }
+      };
+    }
   },
   query: {
     positionals: ["sql"],
@@ -51275,7 +51405,7 @@ function observedValue(args) {
     "Give either --observed or --observed-file, not both.",
     "Use --observed-file when the value holds a dollar sign or a backtick."
   );
-  return readFileSync15(file, "utf8").replace(/\r?\n$/, "");
+  return readFileSync16(file, "utf8").replace(/\r?\n$/, "");
 }
 function printPlan(reply2) {
   const facts2 = { sha256: short3(reply2.data.sha256) };
@@ -51367,7 +51497,7 @@ function writeOutput(store, out, content) {
   const path = resolve9(store.workspace, out);
   mkdirSync12(dirname4(path), { recursive: true });
   try {
-    writeFileSync6(path, content, { flag: "wx" });
+    writeFileSync7(path, content, { flag: "wx" });
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "EEXIST")
       throw new Error(`Output file exists: ${out}. Choose a new path.`, { cause: error });
@@ -51549,7 +51679,7 @@ function commandHelp(argv) {
   return { ...refused("invalid_request", "checkmate", unknownCommand(words5)), data: { usage: [] } };
 }
 function version() {
-  const manifest = JSON.parse(readFileSync15(join24(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
+  const manifest = JSON.parse(readFileSync16(join24(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
   return versionLines(manifest.version, import.meta.url, process.env).join("\n");
 }
 function readJson2(text2) {
@@ -51736,9 +51866,12 @@ async function runWorkCommand(tokens) {
   const workId = tokens[0];
   const at2 = tokens.indexOf("--workspace");
   const workspace2 = resolve9(process.cwd(), at2 === -1 ? "." : tokens[at2 + 1] ?? ".");
+  const attemptAt = tokens.indexOf("--attempt");
+  const attempt = attemptAt === -1 ? void 0 : Number(tokens[attemptAt + 1]);
   let reply2;
   try {
-    reply2 = await runWork(workspace2, workId, process.env);
+    requireWellFormed(attempt === void 0 || Number.isInteger(attempt), "Give --attempt as a whole number.");
+    reply2 = await runWork(workspace2, workId, process.env, void 0, void 0, attempt);
   } catch (error) {
     reply2 = refused("rejected", workId, error);
   }
@@ -51755,14 +51888,14 @@ async function main(argv) {
   const outcome = run(argv, {
     cwd: process.cwd(),
     env: process.env,
-    stdin: () => readFileSync15(0, "utf8")
+    stdin: () => readFileSync16(0, "utf8")
   });
   process.stdout.write(outcome.output + "\n");
   process.exitCode = outcome.code;
 }
 
 // plugin/src/action-tools.ts
-import { readFileSync as readFileSync16 } from "node:fs";
+import { readFileSync as readFileSync17 } from "node:fs";
 import { join as join25 } from "node:path";
 var readActions = [
   "list_targets",
@@ -51815,7 +51948,7 @@ function schemaFiles() {
   return (name2) => {
     const cached = files3.get(name2);
     if (cached) return cached;
-    const parsed = JSON.parse(readFileSync16(join25(pluginRoot, "contracts", name2), "utf8"));
+    const parsed = JSON.parse(readFileSync17(join25(pluginRoot, "contracts", name2), "utf8"));
     files3.set(name2, parsed);
     return parsed;
   };
@@ -52329,7 +52462,7 @@ var plan_delta_schema_default = {
 
 // cli/src/launcher.ts
 import { spawn as spawn7 } from "node:child_process";
-import { readFileSync as readFileSync17 } from "node:fs";
+import { readFileSync as readFileSync18 } from "node:fs";
 import { join as join26, resolve as resolve10 } from "node:path";
 var stages = ["setup", "plan", "revise", "execute"];
 var defaultTimeoutSeconds = 300;
@@ -52452,7 +52585,7 @@ function checkClaudeArgs2(claudeArgs2) {
   }
 }
 function workerArgs(pluginRoot2, allowedTools, claudeArgs2 = [], role = "", servers = []) {
-  const schema = readFileSync17(join26(pluginRoot2, "contracts", "response.schema.json"), "utf8");
+  const schema = readFileSync18(join26(pluginRoot2, "contracts", "response.schema.json"), "utf8");
   const args = [
     "-p",
     ...claudeArgs2,
@@ -52806,7 +52939,7 @@ var finalCommand = {
   execute: "run finish"
 };
 function nativePlanPrompt(stage, subject, pluginRoot2, rejected, observeRule) {
-  const skill = readFileSync17(join26(pluginRoot2, "skills", stage, "SKILL.md"), "utf8");
+  const skill = readFileSync18(join26(pluginRoot2, "skills", stage, "SKILL.md"), "utf8");
   const start = stage === "plan" ? "Read the plan request." : "Read the pending decisions.";
   const example = stage === "plan" ? plan_candidate_schema_default.examples[0] : plan_delta_schema_default.examples[0];
   return [
@@ -52831,7 +52964,7 @@ function prompt(stage, subject, workspace2, pluginRoot2, timeoutSeconds, harness
   const instructions = harness === "pi" ? [
     "Follow the Checkmate stage instructions and workflow below before you start.",
     ...(stage === "setup" ? [workflow] : [skill, workflow]).map(
-      (path) => readFileSync17(path, "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").replaceAll(
+      (path) => readFileSync18(path, "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").replaceAll(
         'CHECKMATE_HOST_SESSION=1 node "${CLAUDE_PLUGIN_ROOT}/dist/checkmate.js"',
         () => cliCommand
       ).replaceAll("${CLAUDE_PLUGIN_ROOT}", () => pluginRoot2).replaceAll("claude:", "pi:").trim()
@@ -53657,7 +53790,7 @@ ${source.text}`)
 }
 
 // cli/src/main.ts
-import { existsSync as existsSync14, mkdirSync as mkdirSync13, openSync as openSync4, readFileSync as readFileSync18, rmSync as rmSync10, writeFileSync as writeFileSync7 } from "node:fs";
+import { existsSync as existsSync13, mkdirSync as mkdirSync13, openSync as openSync4, readFileSync as readFileSync19, rmSync as rmSync10, writeFileSync as writeFileSync8 } from "node:fs";
 import { spawn as spawn8, spawnSync as spawnSync9 } from "node:child_process";
 import { join as join27 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
@@ -53727,7 +53860,7 @@ var delegateHarnessUsage = "With Pi, omit --allow and --claude-arg. Claude requi
 function version2() {
   const manifest = join27(pluginRoot, ".claude-plugin", "plugin.json");
   return versionLines(
-    JSON.parse(readFileSync18(manifest, "utf8")).version,
+    JSON.parse(readFileSync19(manifest, "utf8")).version,
     import.meta.url,
     process.env
   ).join("\n");
@@ -53858,8 +53991,8 @@ function detachDelegate(tokens) {
     }
   );
   child.unref();
-  writeFileSync7(file + ".started", String(Date.now()));
-  writeFileSync7(file + ".pid", String(child.pid));
+  writeFileSync8(file + ".started", String(Date.now()));
+  writeFileSync8(file + ".pid", String(child.pid));
   print(
     {
       status: "running",
@@ -53872,8 +54005,8 @@ function detachDelegate(tokens) {
   );
 }
 function delegateAlive(file) {
-  if (!existsSync14(file + ".pid") || !existsSync14(file + ".started")) return false;
-  const pid = Number(readFileSync18(file + ".pid", "utf8"));
+  if (!existsSync13(file + ".pid") || !existsSync13(file + ".started")) return false;
+  const pid = Number(readFileSync19(file + ".pid", "utf8"));
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
@@ -53883,7 +54016,7 @@ function delegateAlive(file) {
   const ps2 = spawnSync9("ps", ["-p", String(pid), "-o", "lstart=,command="], { encoding: "utf8" });
   const line = ps2.stdout.trim();
   if (!line.includes("delegate")) return false;
-  const started = Number(readFileSync18(file + ".started", "utf8"));
+  const started = Number(readFileSync19(file + ".started", "utf8"));
   const processStarted = Date.parse(line.slice(0, 24));
   return Number.isNaN(processStarted) || processStarted >= started - 5e3;
 }
@@ -53894,9 +54027,9 @@ function waitDelegate(tokens) {
   const file = resultFile(workspace2, stage, subject);
   const limit = (seconds(parsed.values.timeout, "timeout") ?? 90) * 1e3;
   const until = Date.now() + limit;
-  while (!existsSync14(file) && Date.now() < until && delegateAlive(file))
+  while (!existsSync13(file) && Date.now() < until && delegateAlive(file))
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-  if (!existsSync14(file) && !delegateAlive(file)) {
+  if (!existsSync13(file) && !delegateAlive(file)) {
     rmSync10(file + ".started", { force: true });
     rmSync10(file + ".pid", { force: true });
     print(
@@ -53911,7 +54044,7 @@ function waitDelegate(tokens) {
     );
     return;
   }
-  if (!existsSync14(file)) {
+  if (!existsSync13(file)) {
     print(
       {
         status: "running",
@@ -53926,7 +54059,7 @@ function waitDelegate(tokens) {
     );
     return;
   }
-  const text2 = readFileSync18(file, "utf8");
+  const text2 = readFileSync19(file, "utf8");
   rmSync10(file, { force: true });
   rmSync10(file + ".started", { force: true });
   rmSync10(file + ".pid", { force: true });

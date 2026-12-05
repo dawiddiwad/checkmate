@@ -245,7 +245,7 @@ An external system can take work through the UI server while `checkmate ui` runs
 | `finish_work` | `token`, `reply`.                                          |
 | `fail_work`   | `token`, `cause`, `reasons`.                               |
 
-Each call needs `Authorization: Bearer <route token>` and no `Origin` header. Each external route of the `services` setting has one token in `.checkmate/routes/<key>.token`. The key is the entry of the route in the setting: a service, for example `qa`, or a work type, for example `qa.execute`. Two routes with the same name have two tokens. A save of the `services` setting, for example in Settings > Services, makes the token file of each new external route. `checkmate ui` also makes each missing token file when it starts. Give the token to the external system. Add `.checkmate/routes/` to `.gitignore`.
+Each call needs `Authorization: Bearer <route token>` and no `Origin` header. Each external route of the `services` setting has one token in `.checkmate/routes/<key>.token`. The key is the entry of the route in the setting: a service, for example `qa`, or a work type, for example `qa.execute`. Two routes with the same name have two tokens. A save of the `services` setting makes the token file of each new external route. When the save gives a route key to another external name, or takes the key away from an external consumer, Checkmate deletes the old token and writes a new one. The old token then stops working. A save that cannot write a token file says so: the reply has the reason, and Settings > Services shows it. The other routes keep their tokens. `checkmate ui` also makes each missing token file when it starts. Give the token to the external system. Add `.checkmate/routes/` to `.gitignore`.
 
 A token file must have mode 0600. Checkmate does not use a token from a file that the group or others can read or write. It writes a new token to a new file with mode 0600 and replaces the old file. Give the new token to the external system.
 
@@ -262,7 +262,7 @@ A route token sees and claims only the work that its route owns. Checkmate check
 
 ### Routes
 
-A route names the consumer of a service or of one work type. Settings > Services in the review UI edits the routes. The setting is `services`. The [services schema](../plugin/contracts/services.schema.json) gives its shape.
+A route names the consumer of a service or of one work type. Settings > Services in the review UI edits the routes. `checkmate services save` saves the whole setting from JSON on standard input, and `checkmate services show` prints it. The setting is `services`. The [services schema](../plugin/contracts/services.schema.json) gives its shape.
 
 | Consumer   | What happens after the request                                                                 |
 | ---------- | ---------------------------------------------------------------------------------------------- |
@@ -280,7 +280,12 @@ A route names the consumer of a service or of one work type. Settings > Services
 
 The runner claims the work as `<service>:<harness>`, for example `qa:claude`, with the kind `builtin`. Checkmate checks the route again inside the write of the claim. A claim with the kind `builtin` needs a built-in route. The runner gives the claim token to the built-in consumer of the work type in `CHECKMATE_WORK`, and an abort signal. The signal stops the consumer when the claim is no longer live, for example after a cancel or an expiry. The runner ends 10 seconds later. A work type that has no built-in consumer in this version fails with the cause `agent_unavailable`. The runner writes its output to `.checkmate/tmp/work-<workId>.log`.
 
-Checkmate starts at most one runner for each attempt of a work. It starts runners after a request, after each write command of `work`, and every second while the review UI runs. The review UI also records the pending requeues and expiries every second. A runner that cannot start leaves the work `requested`. The reply of the request says so in `runner`, and the next start tries again. `assistant.turn` has no route, so Checkmate starts no runner for it.
+Checkmate starts at most one runner for each attempt of a work. It marks the attempt in `.checkmate/tmp/runners/` and starts `checkmate work run <workId> --attempt <n>`. That runner claims only the attempt it was started for. Checkmate starts runners after a request, after each write command of `work`, and every second while the review UI runs. The review UI also records the pending requeues and expiries every second. The runner checks its claim on a read-only store.
+
+- A runner that cannot start leaves the attempt unmarked and the work `requested`. The reply of the request says so in `runner`. The next start tries again.
+- A runner that starts but stops before it claims leaves its attempt marked. Checkmate does not start that attempt again. `work list` and `work show` show the runner as `stranded`, Settings > Services shows a notice, and the review UI writes it to its log. Run `checkmate work run <workId>` to take the work. When a claim of a later attempt expires, Checkmate starts a runner for the next attempt as usual.
+
+`assistant.turn` has no route, so Checkmate starts no runner for it.
 
 `next` holds the links that request the next work automatically: `reviseAfterAnswer`, `fixAfterAcceptedClaim`, `retestAfterBuild`, `planAfterBuild`, and `exploreAgain` with `maxExplorations`. Each link is off by default. In this version no link requests work yet.
 

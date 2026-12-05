@@ -6,7 +6,7 @@ import type { WorkTypes } from '../work.ts'
 import { actionInput, actionRecovery } from '../actions.ts'
 import { Refusal, refused } from '../contracts.ts'
 import { busyReason, completed, isBusy } from '../store.ts'
-import { externalRoutes, isRouted, routeOf } from '../settings.ts'
+import { externalRoutes, isRouted, provisionRouteTokens, routeOf } from '../settings.ts'
 import { workspaceRouteToken } from '../sessions.ts'
 import {
 	claimWork,
@@ -61,17 +61,23 @@ function sleep(milliseconds: number) {
 
 export function createWorkApi(store: Store, workspace: string, types: WorkTypes = workTypes): WorkApi {
 	let closed = false
-	// Make the token files when the UI starts. A failure here shows on the first call, as HTTP status 500.
-	try {
-		for (const route of externalRoutes(store)) workspaceRouteToken(workspace, route.key)
-	} catch {}
+	// Make the token files when the UI starts. A route whose file fails shows the failure on a call that no route matches.
+	const routes = externalRoutes(store)
+	provisionRouteTokens(workspace, routes, routes)
 
 	function bearerRoute(req: IncomingMessage) {
 		const bearer = req.headers.authorization
 		if (req.headers.origin !== undefined || typeof bearer !== 'string') return undefined
-		return externalRoutes(store).find((route) =>
-			sameSecret(bearer, `Bearer ${workspaceRouteToken(workspace, route.key)}`)
-		)
+		const failed: string[] = []
+		for (const route of externalRoutes(store)) {
+			try {
+				if (sameSecret(bearer, `Bearer ${workspaceRouteToken(workspace, route.key)}`)) return route
+			} catch (error) {
+				failed.push(`${route.key}: ${(error as Error).message}`)
+			}
+		}
+		if (failed.length) throw new Error(failed.join('; '))
+		return undefined
 	}
 
 	function owns(route: Route, type: string) {

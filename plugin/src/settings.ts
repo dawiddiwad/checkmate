@@ -6,7 +6,7 @@ import { effortLevels } from './model-catalog.ts'
 import type { Harness } from './pi.ts'
 import { piSavedModelEnv } from './pi.ts'
 import type { Env } from './sessions.ts'
-import { piToolNames, workspaceRouteToken } from './sessions.ts'
+import { piToolNames, revokeRouteToken, workspaceRouteToken } from './sessions.ts'
 
 export const defaultTesterRules = 'Read Bash'
 
@@ -164,24 +164,63 @@ export function checkedServices(value: unknown): Services {
 	return services
 }
 
-export function externalRoutes(store: Store) {
-	const services = servicesSetting(store)
+function externalOf(services: Services) {
 	return [...routedServices.map((key) => [key, services[key]] as const), ...Object.entries(services.types)]
 		.filter(([, route]) => route.consumer === 'external')
 		.map(([key, route]) => ({ key, name: route.name! }))
 }
 
+export function externalRoutes(store: Store) {
+	return externalOf(servicesSetting(store))
+}
+
+export type RouteTokens = { issued: string[]; kept: string[]; revoked: string[]; failed: string[] }
+
+export function provisionRouteTokens(
+	workspace: string,
+	before: Array<{ key: string; name: string }>,
+	after: Array<{ key: string; name: string }>
+): RouteTokens {
+	const tokens: RouteTokens = { issued: [], kept: [], revoked: [], failed: [] }
+	const attempt = (key: string, list: string[], action: () => unknown) => {
+		try {
+			action()
+			list.push(key)
+		} catch (error) {
+			tokens.failed.push(`${key}: ${(error as Error).message}`)
+		}
+	}
+	for (const old of before)
+		if (!after.some((route) => route.key === old.key))
+			attempt(old.key, tokens.revoked, () => revokeRouteToken(workspace, old.key))
+	for (const route of after) {
+		const same = before.some((old) => old.key === route.key && old.name === route.name)
+		attempt(route.key, same ? tokens.kept : tokens.issued, () => workspaceRouteToken(workspace, route.key, !same))
+	}
+	return tokens
+}
+
+export function tokenFailureText(failed: string[]) {
+	return `Checkmate saved the routes but could not write the token file of ${failed.join('; ')}. Fix the file or the folder .checkmate/routes and save again.`
+}
+
 export function saveServices(store: Store, actor: string | undefined, value: unknown) {
+	let before: Array<{ key: string; name: string }> = []
+	let after: Array<{ key: string; name: string }> = []
 	const reply = write(store, { actor, command: 'setting set', subject: 'services', input: value }, (operationId) => {
 		const services = checkedServices(value)
+		before = externalRoutes(store)
+		after = externalOf(services)
 		if (canonical(services) !== setting(store, 'services'))
 			insertSetting(store, 'services', canonical(services), operationId)
 		return { reply: completed('services', { services }), subjects: ['settings'] }
 	})
-	try {
-		for (const route of externalRoutes(store)) workspaceRouteToken(store.workspace, route.key)
-	} catch {}
-	return reply
+	const tokens = provisionRouteTokens(store.workspace, before, after)
+	return {
+		...reply,
+		reasons: tokens.failed.length ? [tokenFailureText(tokens.failed)] : reply.reasons,
+		data: { ...reply.data, tokens },
+	}
 }
 
 export function ruleTokens(text: string) {

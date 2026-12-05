@@ -264,9 +264,13 @@ export function routeTokenPath(workspace: string, routeKey: string) {
 	return join(workspace, '.checkmate', 'routes', `${routeKey}.token`)
 }
 
-// The bearer token of one external route.
-export function workspaceRouteToken(workspace: string, routeKey: string) {
-	return tokenFile(routeTokenPath(workspace, routeKey), false)
+// The bearer token of one external route. renew replaces it with a new token.
+export function workspaceRouteToken(workspace: string, routeKey: string, renew = false) {
+	return tokenFile(routeTokenPath(workspace, routeKey), renew)
+}
+
+export function revokeRouteToken(workspace: string, routeKey: string) {
+	rmSync(routeTokenPath(workspace, routeKey), { force: true })
 }
 
 export function childHook(workspace: string, explorationId: string, who: string): ChildHook | undefined {

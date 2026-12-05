@@ -240,8 +240,10 @@ test('A route that loses the work while its call waits for the write lock cannot
 	assert.equal(one(opened, "SELECT 1 FROM work_events WHERE step = 'progress'"), undefined)
 
 	routes(opened, external)
+	const reissued = bearer(workspace, 'qa')
+	assert.notEqual(reissued.Authorization, qa.Authorization)
 	const reroutedAgain = await rerouteWhileLocked(opened.path, { qa: { consumer: 'human' } }, 1000)
-	const claim = await post(url, 'claim_work', { workId: second, consumer: 'qa' }, qa)
+	const claim = await post(url, 'claim_work', { workId: second, consumer: 'qa' }, reissued)
 	await reroutedAgain.committed
 	assert.equal(claim.body.status, 'rejected', claim.text)
 	assert.equal(showWork(opened, second).data.state, 'requested')

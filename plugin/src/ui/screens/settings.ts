@@ -18,6 +18,7 @@ import {
 	type RoutedService,
 } from '../../settings.ts'
 import { testLevels } from '../../levels.ts'
+import { listWork, strandedText } from '../../work.ts'
 import { liveUi, requireChild } from '../../sessions.ts'
 import { selectedHarness } from '../../pi.ts'
 import type { Env } from '../../sessions.ts'
@@ -865,7 +866,21 @@ function nextText(next: Services['next']) {
 	return on ? plural(on, 'link') + ' on' : 'All links off'
 }
 
-export function servicesPage(store: Store, context: Context, form: ServicesForm | null = null, section = ''): Page {
+function servicesNotices(store: Store, warnings: string[]) {
+	const stranded = listWork(store, { open: true }).filter((row) => row.runner === 'stranded')
+	return html`<div data-region="services-notices">
+		${warnings.length ? notice({ kind: 'fail', content: html`${warnings.map((text) => html`<p>${text}</p>`)}` }) : ''}
+		${stranded.map((row) => notice({ kind: 'warn', content: html`${strandedText(row.workId)}` }))}
+	</div>`
+}
+
+export function servicesPage(
+	store: Store,
+	context: Context,
+	form: ServicesForm | null = null,
+	section = '',
+	warnings: string[] = []
+): Page {
 	const services = form?.services ?? servicesSetting(store)
 	const workspace = harnessLabels[workspaceHarness(store)]
 	const shown: ServicesSection =
@@ -888,6 +903,7 @@ export function servicesPage(store: Store, context: Context, form: ServicesForm 
 		next: () => nextSection(context, services, form),
 	}
 	const body = html`${heading({ title: 'Services', sub: 'Who takes the work of each service, and which next work Checkmate requests.' })}
+		${servicesNotices(store, warnings)}
 		<div class="sc-split is-list-first">
 			<ul class="sc-recipes is-list" aria-label="Services settings" data-region="services-sections">
 				${servicesSections.map((item) =>

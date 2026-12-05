@@ -246,8 +246,8 @@ test('An expired claim of a built-in work starts one new runner for the next att
 	const workId = expiredClaim(opened)
 	await new Promise((resolve) => setTimeout(resolve, 1100))
 	assert.equal(settleWork(opened), 1)
-	assert.deepEqual(dispatchWork(opened, process.env), { started: [workId], failed: [] })
-	assert.deepEqual(dispatchWork(opened, process.env), { started: [], failed: [] })
+	assert.deepEqual(dispatchWork(opened, process.env), { started: [workId], failed: [], stranded: [] })
+	assert.deepEqual(dispatchWork(opened, process.env), { started: [], failed: [], stranded: [] })
 	await settled(workspace, workId)
 	assert.deepEqual(steps(opened, workId), requeuedSteps)
 })
@@ -353,7 +353,7 @@ test('Assistant work has no route: a request starts no runner and the runner ref
 	const opened = store(t, workspace)
 	const reply = requestWork(opened, actor, { type: 'assistant.sample', subject: 'chat-1', input: {} }, types)
 	assert.equal(reply.data.runner, null)
-	assert.deepEqual(dispatchWork(opened, process.env), { started: [], failed: [] })
+	assert.deepEqual(dispatchWork(opened, process.env), { started: [], failed: [], stranded: [] })
 	assert.match(
 		refusalOf(() => claimBuiltinWork(opened, reply.subject)),
 		/assistant\.sample has no route/
@@ -565,4 +565,191 @@ test('Settings > Services saves routes and links, and a built-in oracle needs th
 		closeStore(opened)
 	}
 	assert.deepEqual(errors, [])
+})
+
+async function until(check: () => boolean, what: string) {
+	const end = Date.now() + 15_000
+	while (!check()) {
+		assert.ok(Date.now() < end, what)
+		await new Promise((resolve) => setTimeout(resolve, 100))
+	}
+}
+
+function packed(workspace: string, args: string[], input?: string) {
+	const result = spawnSync(process.execPath, [binary, ...args, '--workspace', workspace, '--json'], {
+		cwd: workspace,
+		env: { ...process.env, CHECKMATE_ACTOR: actor },
+		encoding: 'utf8',
+		input,
+	})
+	return { code: result.status, body: JSON.parse(result.stdout) }
+}
+
+test('I3: a runner that stops before it claims is shown as stranded with its recovery, and no second runner starts', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	t.after(() => endProcessesIn(workspace))
+	const opened = store(t, workspace)
+	const dying = { ...process.env, NODE_OPTIONS: '--require=/nonexistent/checkmate-stop.cjs' }
+	const reply = requestWork(opened, actor, { type: 'qa.sample', subject: 'SHOP-12', input: {} }, types, dying)
+	assert.equal(reply.data.runner, 'started')
+	const workId = reply.subject
+	await until(
+		() =>
+			showWork(opened, workId).data.runner !== null &&
+			(showWork(opened, workId).data.runner as { state: string }).state === 'stranded',
+		'The runner was not shown as stranded'
+	)
+	assert.deepEqual(dispatchWork(opened, process.env), { started: [], failed: [], stranded: [workId] })
+	const listed = packed(workspace, ['work', 'list', '--open'])
+	assert.equal(listed.body.work[0].runner, 'stranded')
+	const shown = packed(workspace, ['work', 'show', workId])
+	assert.equal(shown.body.runner.recovery, `checkmate work run ${workId}`)
+	const ui = await startSourceUi({ workspace, defaultActor: actor })
+	t.after(() => ui.close())
+	const page = await (await fetch(new URL('/settings/services', ui.url))).text()
+	assert.match(
+		page,
+		new RegExp(`Work ${workId} waits: its runner stopped before it claimed\\. Run checkmate work run ${workId}\\.`)
+	)
+	assert.deepEqual(steps(opened, workId), ['requested:tester'])
+	const ran = spawnSync(process.execPath, [binary, 'work', 'run', workId, '--workspace', workspace], {
+		encoding: 'utf8',
+	})
+	assert.equal(ran.status, 0, ran.stdout)
+	assert.deepEqual(steps(opened, workId), ['requested:tester', 'claimed:qa:claude', 'failed:qa:claude'])
+})
+
+test('I2 and I5: a runner claims only the attempt it was started for and removes only its own marker', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
+	const workId = request(opened, 'qa.sample')
+	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
+	const runners = join(workspace, '.checkmate', 'tmp', 'runners')
+	mkdirSync(runners, { recursive: true })
+	for (const attempt of [0, 1]) writeFileSync(join(runners, `${workId}.${attempt}`), '{}')
+	assert.match(
+		refusalOf(() => claimBuiltinWork(opened, workId, 1)),
+		/has 0 claims\. This runner was started after 1 claims/
+	)
+	await assert.rejects(runWork(workspace, workId, {}, types, 10, 1), /This runner was started after 1 claims/)
+	assert.deepEqual(readdirSync(runners), [`${workId}.0`])
+	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
+	await assert.rejects(runWork(workspace, workId, {}, types), /goes to the human consumer/)
+	assert.deepEqual(readdirSync(runners), [`${workId}.0`])
+	assert.deepEqual(steps(opened, workId), ['requested:tester'])
+})
+
+const lockHolder = `
+import { DatabaseSync } from 'node:sqlite'
+const db = new DatabaseSync(process.argv[1])
+db.exec('BEGIN IMMEDIATE')
+console.log('locked')
+setTimeout(() => db.exec('ROLLBACK'), Number(process.argv[2]))
+`
+
+test('I4: the liveness check of a runner reads only, so a held write lock neither stops nor crashes the run', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
+	const workId = request(opened, 'qa.sample')
+	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
+	const saved = process.env.CHECKMATE_BUSY_TIMEOUT_MS
+	process.env.CHECKMATE_BUSY_TIMEOUT_MS = '50'
+	t.after(() => {
+		if (saved === undefined) delete process.env.CHECKMATE_BUSY_TIMEOUT_MS
+		else process.env.CHECKMATE_BUSY_TIMEOUT_MS = saved
+	})
+	let aborted = false
+	let abortedWhileLocked = true
+	const running: WorkTypes = {
+		'qa.sample': {
+			...sample,
+			run: async (run) => {
+				run.signal.addEventListener('abort', () => (aborted = true))
+				const holder = spawn(process.execPath, ['--input-type=module', '-e', lockHolder, opened.path, '2500'])
+				let out = ''
+				holder.stdout.on('data', (chunk) => (out += chunk))
+				while (!out.includes('locked')) await once(holder.stdout, 'data')
+				await once(holder, 'close')
+				abortedWhileLocked = aborted
+				const own = openStore(run.workspace)
+				try {
+					finishWork(own, 'qa:claude', { token: run.token, reply: {} }, running)
+				} finally {
+					closeStore(own)
+				}
+			},
+		},
+	}
+	const reply = await runWork(workspace, workId, {}, running)
+	assert.deepEqual([reply.data.state, abortedWhileLocked], ['result', false])
+})
+
+test('A token is revoked and reissued when its route key changes consumer, and token failures are reported for each route', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	const token = () => readFileSync(routeTokenPath(workspace, 'qa'), 'utf8')
+	saveServices(opened, actor, services({ qa: { consumer: 'external', name: 'first' } }))
+	const first = token()
+	saveServices(opened, actor, services({ qa: { consumer: 'external', name: 'first' } }))
+	assert.equal(token(), first)
+	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
+	assert.equal(existsSync(routeTokenPath(workspace, 'qa')), false)
+	saveServices(opened, actor, services({ qa: { consumer: 'external', name: 'second' } }))
+	const second = token()
+	assert.notEqual(second, first)
+	saveServices(opened, actor, services({ qa: { consumer: 'external', name: 'third' } }))
+	assert.notEqual(token(), second)
+
+	mkdirSync(routeTokenPath(workspace, 'factory'), { recursive: true })
+	const saved = saveServices(
+		opened,
+		actor,
+		services({ qa: { consumer: 'external', name: 'third' }, factory: { consumer: 'external', name: 'dev' } })
+	)
+	assert.equal(saved.status, 'completed')
+	assert.match(saved.reasons[0], /could not write the token file of factory: /)
+	assert.deepEqual((saved.data.tokens as { kept: string[] }).kept, ['qa'])
+	const ui = await startSourceUi({ workspace, defaultActor: actor })
+	t.after(() => ui.close())
+	const call = (bearer: string) =>
+		fetch(`${ui.url}api/actions/next_work`, {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${bearer}` },
+			body: '{}',
+		})
+	assert.equal((await call(token())).status, 200)
+	assert.equal((await call(first)).status, 500)
+	const cli = packed(workspace, ['services', 'save'], JSON.stringify(servicesSetting(opened)))
+	assert.match(cli.body.reasons[0], /could not write the token file of factory/)
+})
+
+test('Settings > Services shows a token file that cannot be written after the save', async ({ t }) => {
+	const workspace = directory(t)
+	t.after(() => endProcessesIn(workspace))
+	mkdirSync(routeTokenPath(workspace, 'qa.execute'), { recursive: true })
+	const url = await startUi(t, workspace)
+	assert(browser)
+	const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+	t.after(() => context.close())
+	context.setDefaultTimeout(5000)
+	await context.addCookies([{ name: 'checkmate_actor', value: 'oracle', url }])
+	const page = await context.newPage()
+	await page.goto(new URL('/settings/services?section=types', url).href)
+	await page.getByRole('combobox', { name: 'qa.execute consumer' }).selectOption('external')
+	await page.getByRole('textbox', { name: 'qa.execute external name' }).fill('ci-runner')
+	await page.getByRole('button', { name: 'Save the work type routes' }).click()
+	assert.match(
+		(await page.locator('[data-region="services-notices"]').textContent()) ?? '',
+		/could not write the token file of qa\.execute/
+	)
 })

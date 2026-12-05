@@ -71,7 +71,7 @@ import type { Claim } from './journal.ts'
 import { decideClaim, handOffClaims, logEntries, planClaims, readEntries } from './journal.ts'
 import { defaultRecorderTimeout, recordSession } from './recorder.ts'
 import { checkClaudeArgs, liveUi, pluginRoot } from './sessions.ts'
-import { workspaceEnv } from './settings.ts'
+import { externalRoutes, saveServices, servicesSetting, workspaceEnv, type RouteTokens } from './settings.ts'
 import { decidePermission, explorationPermissions, permissionDecisions } from './permissions.ts'
 import { inputLine } from './ui/hooks.ts'
 import {
@@ -111,6 +111,7 @@ import {
 	workServices,
 	type listWork,
 	type nextWork,
+	type RunnerState,
 	type WorkBody,
 	type WorkEvent,
 } from './work.ts'
@@ -2183,6 +2184,7 @@ const commands: Record<string, Command> = {
 				row.state,
 				row.consumer,
 				row.expiresAt,
+				row.runner === 'stranded' ? `stranded: checkmate work run ${row.workId}` : row.runner,
 			]),
 		}),
 	},
@@ -2194,8 +2196,11 @@ const commands: Record<string, Command> = {
 		print: (reply) => {
 			const work = reply.data.work as WorkBody
 			const claim = reply.data.claim as { consumer: string; expiresAt: string } | null
+			const runner = reply.data.runner as RunnerState | null
 			return {
 				facts: {
+					runner: runner?.state,
+					recovery: runner?.state === 'stranded' ? runner.recovery : undefined,
 					type: work.type,
 					subject: work.subject,
 					state: reply.data.state,
@@ -2333,6 +2338,34 @@ const commands: Record<string, Command> = {
 				context
 			),
 		print: (reply) => ({ facts: { state: reply.data.state, recorded: reply.data.recorded } }),
+	},
+	'services show': {
+		positionals: [],
+		readOnly: true,
+		run: (store) => completed('services', { services: servicesSetting(store), external: externalRoutes(store) }),
+		print: (reply) => ({
+			lines: (reply.data.external as Array<{ key: string; name: string }>).map((route) => [
+				route.key,
+				route.name,
+				`.checkmate/routes/${route.key}.token`,
+			]),
+		}),
+	},
+	'services save': {
+		positionals: [],
+		write: true,
+		stdin: true,
+		run: (store, _args, context) => saveServices(store, context.actor, context.stdin()),
+		print: (reply) => {
+			const tokens = reply.data.tokens as RouteTokens
+			return {
+				facts: {
+					issued: tokens.issued.join(',') || undefined,
+					revoked: tokens.revoked.join(',') || undefined,
+					failed: tokens.failed.length || undefined,
+				},
+			}
+		},
 	},
 	query: {
 		positionals: ['sql'],
@@ -3046,9 +3079,12 @@ async function runWorkCommand(tokens: string[]) {
 	const workId = tokens[0]
 	const at = tokens.indexOf('--workspace')
 	const workspace = resolve(process.cwd(), at === -1 ? '.' : (tokens[at + 1] ?? '.'))
+	const attemptAt = tokens.indexOf('--attempt')
+	const attempt = attemptAt === -1 ? undefined : Number(tokens[attemptAt + 1])
 	let reply: Reply
 	try {
-		reply = await runWork(workspace, workId, process.env)
+		requireWellFormed(attempt === undefined || Number.isInteger(attempt), 'Give --attempt as a whole number.')
+		reply = await runWork(workspace, workId, process.env, undefined, undefined, attempt)
 	} catch (error) {
 		reply = refused('rejected', workId, error)
 	}

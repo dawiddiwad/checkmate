@@ -1,7 +1,7 @@
 import type { Store } from '../store.ts'
 import { recoverPiCosts } from '../pi-session-costs.ts'
 import { closeStore, isBusy, openReadOnlyStore, openStore } from '../store.ts'
-import { dispatchWork, settleWork } from '../work.ts'
+import { dispatchWork, settleWork, strandedText } from '../work.ts'
 import type { Approval } from '../plans.ts'
 import {
 	adoptGaps,
@@ -431,7 +431,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	const workWatch = setInterval(() => {
 		try {
 			settleWork(store)
-			const failures = dispatchWork(store, launchEnv()).failed.join('\n')
+			const dispatched = dispatchWork(store, launchEnv())
+			const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join('\n')
 			if (failures && failures !== workFailures) (options.log ?? console.error)(failures)
 			workFailures = failures
 		} catch (error) {
@@ -1859,11 +1860,14 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const services = servicesFromForm(servicesSetting(store), form)
 		const page = (error: string) => () => servicesPage(store, context(request), { section, services, error })
 		if (!actor) return refuse(request, page('Enter your name. Checkmate records it with the setting.'), cookies)
+		let saved
 		try {
-			saveServices(store, actor, services)
+			saved = saveServices(store, actor, services)
 		} catch (error) {
 			return refuse(request, page(engineText(error)), cookies)
 		}
+		if (saved.reasons.length)
+			return render(request, servicesPage(store, context(request), null, section, saved.reasons), cookies)
 		redirect(request.res, `/settings/services?section=${encodeURIComponent(section)}`, [
 			...cookies,
 			cookie('checkmate_toast', 'Saved the services', 60),

@@ -104,7 +104,7 @@ export function activityLine(tool: string, input: unknown, cwd?: unknown) {
 	return line.length > lineLimit ? `${line.slice(0, lineLimit - 1)}…` : line
 }
 
-function readJson(req: IncomingMessage): Promise<unknown> {
+export function readJson(req: IncomingMessage): Promise<unknown> {
 	return new Promise((resolve) => {
 		const chunks: Buffer[] = []
 		let length = 0

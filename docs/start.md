@@ -1,6 +1,6 @@
 # Start Checkmate
 
-Checkmate records tests and decisions for one project in `.checkmate/checkmate.db`. Add `.checkmate/checkmate.db*`, `.checkmate/tmp/`, and `.checkmate/ui.json` to `.gitignore`. Keep `.checkmate/recipes/` trackable so you can share [project tool recipes](reference.md#add-a-project-tool-recipe).
+Checkmate records tests and decisions for one project in `.checkmate/checkmate.db`. Add `.checkmate/checkmate.db*`, `.checkmate/tmp/`, `.checkmate/routes/`, and `.checkmate/ui.json` to `.gitignore`. Keep `.checkmate/recipes/` trackable so you can share [project tool recipes](reference.md#add-a-project-tool-recipe).
 
 ## Requirements
 

@@ -753,10 +753,10 @@ function write(store, operation, change) {
     const id2 = ulid();
     const at3 = (/* @__PURE__ */ new Date()).toISOString();
     workId = store.work?.(at3);
-    const { reply, subjects } = change(id2, at3, actor);
-    recordOperation(store, { ...operation, id: id2, at: at3, actor }, reply, subjects, workId);
+    const { reply: reply2, subjects } = change(id2, at3, actor);
+    recordOperation(store, { ...operation, id: id2, at: at3, actor }, reply2, subjects, workId);
     store.db.exec("COMMIT");
-    return reply;
+    return reply2;
   } catch (error) {
     if (store.db.isTransaction) store.db.exec("ROLLBACK");
     if (isBusy(error)) throw error;
@@ -773,7 +773,7 @@ function write(store, operation, change) {
     throw error;
   }
 }
-function recordOperation(store, operation, reply, subjects, workId) {
+function recordOperation(store, operation, reply2, subjects, workId) {
   execute(
     store,
     "INSERT INTO operations (id, at, actor, command, arguments, status, response, subjects, via, work_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -782,8 +782,8 @@ function recordOperation(store, operation, reply, subjects, workId) {
     operation.actor,
     operation.command,
     canonical(operation.input ?? null),
-    reply.status,
-    canonical(reply),
+    reply2.status,
+    canonical(reply2),
     canonical(subjects),
     store.via ?? null,
     workId ?? null
@@ -12810,118 +12810,118 @@ function readRecipe(path, source) {
   if (typeof recipe !== "object" || recipe === null || Array.isArray(recipe))
     return invalidRecipe(path, ["Use a JSON object."]);
   const problems = [];
-  const refuse4 = (problem) => problems.push(problem);
+  const refuse5 = (problem) => problems.push(problem);
   for (const field2 of requiredRecipeFields)
-    if (!Object.hasOwn(recipe, field2)) refuse4(`give the required field ${field2}.`);
+    if (!Object.hasOwn(recipe, field2)) refuse5(`give the required field ${field2}.`);
   for (const field2 of ["tools", "refusedArguments", "entryArguments"])
     if (Object.hasOwn(recipe, field2))
-      refuse4(`${field2} is not a recipe field. Put tool limits in the target or skill.`);
+      refuse5(`${field2} is not a recipe field. Put tool limits in the target or skill.`);
   if (recipe.name !== void 0 && (!isIdentifier(recipe.name) || `${recipe.name}.json` !== file))
-    refuse4("name must match the file name without .json and use letters, numbers, dashes, or underscores.");
+    refuse5("name must match the file name without .json and use letters, numbers, dashes, or underscores.");
   if (recipe.capability !== void 0 && !isIdentifier(recipe.capability))
-    refuse4("capability must use 1 to 96 letters, digits, dashes, or underscores, starting with a letter or digit.");
-  if (recipe.kind !== void 0 && recipe.kind !== "cli" && recipe.kind !== "mcp") refuse4("kind must be cli or mcp.");
-  if (recipe.kind === "mcp") readServer(recipe, refuse4);
-  else if (recipe.kind === "cli" && recipe.server !== void 0) refuse4("server is only for a recipe of kind mcp.");
-  if (recipe.purpose !== void 0 && !isText(recipe.purpose)) refuse4("purpose must be a text.");
+    refuse5("capability must use 1 to 96 letters, digits, dashes, or underscores, starting with a letter or digit.");
+  if (recipe.kind !== void 0 && recipe.kind !== "cli" && recipe.kind !== "mcp") refuse5("kind must be cli or mcp.");
+  if (recipe.kind === "mcp") readServer(recipe, refuse5);
+  else if (recipe.kind === "cli" && recipe.server !== void 0) refuse5("server is only for a recipe of kind mcp.");
+  if (recipe.purpose !== void 0 && !isText(recipe.purpose)) refuse5("purpose must be a text.");
   if (recipe.detect !== void 0 && recipe.detect !== "path" && recipe.detect !== "runtime")
-    refuse4("detect must be path or runtime.");
+    refuse5("detect must be path or runtime.");
   const environment = recipe.environment;
   if (environment !== void 0) {
     if (typeof environment !== "object" || environment === null || Array.isArray(environment))
-      refuse4("environment must be an object of texts.");
+      refuse5("environment must be an object of texts.");
     else
       for (const [name2, value2] of Object.entries(environment)) {
         if (typeof value2 !== "string") {
-          refuse4(`environment.${name2} must be text.`);
+          refuse5(`environment.${name2} must be text.`);
           continue;
         }
         for (const [placeholder2, key2] of value2.matchAll(/\{([A-Za-z0-9][A-Za-z0-9_-]*)\}/g))
           if (key2 !== "session" && key2 !== "workFolder")
-            refuse4(
+            refuse5(
               `environment.${name2} cannot use ${placeholder2}. Use {session} or {workFolder}, or pass the entry as a tool argument.`
             );
       }
   }
-  if (recipe.entryPoints !== void 0) readEntryPoints(recipe.entryPoints, refuse4);
-  if (recipe.reachable !== void 0) readReachable(recipe, refuse4);
+  if (recipe.entryPoints !== void 0) readEntryPoints(recipe.entryPoints, refuse5);
+  if (recipe.reachable !== void 0) readReachable(recipe, refuse5);
   if (recipe.shellInstruction !== void 0 && !isText(recipe.shellInstruction))
-    refuse4("shellInstruction must be a text when it is given.");
+    refuse5("shellInstruction must be a text when it is given.");
   if (recipe.delegatedInstruction !== void 0 && !isText(recipe.delegatedInstruction))
-    refuse4("delegatedInstruction must be a text when it is given.");
+    refuse5("delegatedInstruction must be a text when it is given.");
   if (recipe.closeSession !== void 0 && (!Array.isArray(recipe.closeSession) || !recipe.closeSession.length || !recipe.closeSession.every(isText)))
-    refuse4("closeSession must be a list of arguments when it is given.");
+    refuse5("closeSession must be a list of arguments when it is given.");
   if (recipe.workspaceFolders !== void 0 && (!Array.isArray(recipe.workspaceFolders) || !recipe.workspaceFolders.every(
     (name2) => isText(name2) && /^[a-zA-Z0-9._-]+$/.test(name2) && ![".", "..", ".checkmate", ".git"].includes(name2.toLowerCase())
   )))
-    refuse4("workspaceFolders must list top-level tool folder names. Use a name other than .checkmate or .git.");
+    refuse5("workspaceFolders must list top-level tool folder names. Use a name other than .checkmate or .git.");
   const observeFrom = recipe.observeFrom;
   if (observeFrom !== void 0 && (typeof observeFrom !== "object" || observeFrom === null || Array.isArray(observeFrom) || !Object.keys(observeFrom).every(isValueName) || !Object.values(observeFrom).every((reading) => reading === "view" || reading === "state")))
-    refuse4("observeFrom must be an object that maps each value name to view or state.");
+    refuse5("observeFrom must be an object that maps each value name to view or state.");
   if (recipe.evidence !== void 0 && (!Array.isArray(recipe.evidence) || !recipe.evidence.every(isValueName)))
-    refuse4("evidence must be a list of evidence kind names.");
+    refuse5("evidence must be a list of evidence kind names.");
   const extensions = recipe.evidenceExtensions;
   if (extensions !== void 0 && (typeof extensions !== "object" || extensions === null || Array.isArray(extensions) || !Object.keys(extensions).every((extension) => /^\.[a-z0-9]{1,10}$/.test(extension)) || !Object.values(extensions).every(
     (kind) => Array.isArray(recipe.evidence) && recipe.evidence.includes(kind)
   )))
-    refuse4("evidenceExtensions must map each file extension, for example .mp4, to an evidence kind of the recipe.");
+    refuse5("evidenceExtensions must map each file extension, for example .mp4, to an evidence kind of the recipe.");
   const usage2 = recipe.usage;
   if (usage2 !== void 0 && (!Array.isArray(usage2) || !usage2.every((line) => typeof line === "string") || !usage2.some(isText)))
-    refuse4("usage must be a non-empty list of Markdown lines.");
+    refuse5("usage must be a non-empty list of Markdown lines.");
   if (problems.length) return invalidRecipe(path, [...new Set(problems)], recipe);
   return { source, path, recipe, jsonText };
 }
 function entryNames(recipe) {
   return Array.isArray(recipe.entryPoints) ? recipe.entryPoints.flatMap((point) => isIdentifier(point?.name) ? [point.name] : []) : [];
 }
-function readEntryPoints(value2, refuse4) {
+function readEntryPoints(value2, refuse5) {
   const entryPointProblem = "entryPoints must be a list of {name, kind (url, command, or value), purpose, pattern (optional regular expression)}.";
-  if (!Array.isArray(value2) || !value2.length) return refuse4(entryPointProblem);
+  if (!Array.isArray(value2) || !value2.length) return refuse5(entryPointProblem);
   const names = /* @__PURE__ */ new Set();
   for (const entry2 of value2) {
     if (typeof entry2 !== "object" || entry2 === null || !isIdentifier(entry2.name) || !["url", "command", "value"].includes(entry2.kind) || !isText(entry2.purpose) || Object.keys(entry2).some((key2) => !["name", "kind", "purpose", "pattern"].includes(key2))) {
-      refuse4(entryPointProblem);
+      refuse5(entryPointProblem);
       continue;
     }
-    if (names.has(entry2.name)) refuse4(`entryPoints names ${entry2.name} twice.`);
+    if (names.has(entry2.name)) refuse5(`entryPoints names ${entry2.name} twice.`);
     names.add(entry2.name);
     if (entry2.pattern !== void 0) {
       try {
         if (!isText(entry2.pattern)) throw Error("not a text");
         new RegExp(entry2.pattern);
       } catch {
-        refuse4(`the pattern of entry point ${entry2.name} is not a regular expression.`);
+        refuse5(`the pattern of entry point ${entry2.name} is not a regular expression.`);
       }
     }
   }
 }
-function readReachable(recipe, refuse4) {
+function readReachable(recipe, refuse5) {
   const problem = 'reachable must be a list of {check: "http", entry} or {check: "command", run (list of arguments), contains (optional list of texts)}.';
   const checks = recipe.reachable;
-  if (!Array.isArray(checks) || !checks.length) return refuse4(problem);
+  if (!Array.isArray(checks) || !checks.length) return refuse5(problem);
   const entries2 = entryNames(recipe);
   for (const check of checks) {
     if (typeof check !== "object" || check === null) {
-      refuse4(problem);
+      refuse5(problem);
       continue;
     }
     if (check.check === "http") {
       if (Object.keys(check).some((key2) => key2 !== "check" && key2 !== "entry") || !isText(check.entry))
-        refuse4(problem);
+        refuse5(problem);
       if (!entries2.includes(check.entry))
-        refuse4(`reachable names the entry ${check.entry}, which entryPoints does not give.`);
+        refuse5(`reachable names the entry ${check.entry}, which entryPoints does not give.`);
     } else if (check.check === "command") {
       if (Object.keys(check).some((key2) => !["check", "run", "contains"].includes(key2)) || !Array.isArray(check.run) || !check.run.length || !check.run.every(isText) || check.contains !== void 0 && (!Array.isArray(check.contains) || !check.contains.every(isText)))
-        refuse4(problem);
-    } else refuse4(problem);
+        refuse5(problem);
+    } else refuse5(problem);
   }
 }
-function readServer(recipe, refuse4) {
+function readServer(recipe, refuse5) {
   const server = recipe.server;
   if (typeof server !== "object" || server === null || Array.isArray(server) || Object.keys(server).some((key2) => !["command", "args", "cwd"].includes(key2)) || !isText(server.command) || !Array.isArray(server.args) || !server.args.every(isText) || !isText(server.cwd))
-    refuse4("server must be {command, args (list of arguments), cwd} for a recipe of kind mcp.");
+    refuse5("server must be {command, args (list of arguments), cwd} for a recipe of kind mcp.");
   if (recipe.closeSession !== void 0 || recipe.shellInstruction !== void 0)
-    refuse4("a recipe of kind mcp has no closeSession or shellInstruction: Checkmate stops its server.");
+    refuse5("a recipe of kind mcp has no closeSession or shellInstruction: Checkmate stops its server.");
 }
 function isValueName(value2) {
   return typeof value2 === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(value2);
@@ -13242,13 +13242,13 @@ function serveToolServer(recipeName, workFolder2, session, workspace2, pinned2) 
 `);
   }).on("close", stop);
   createInterface({ input: server.stdout }).on("line", (line) => {
-    const reply = message(line);
-    if (reply && !reply.method && lists.has(reply.id) && Array.isArray(reply.result?.tools)) {
-      lists.delete(reply.id);
-      reply.result.tools = reply.result.tools.filter(
+    const reply2 = message(line);
+    if (reply2 && !reply2.method && lists.has(reply2.id) && Array.isArray(reply2.result?.tools)) {
+      lists.delete(reply2.id);
+      reply2.result.tools = reply2.result.tools.filter(
         (tool) => maestroTargetTools.includes(tool.name ?? "")
       );
-      return send2(JSON.stringify(reply));
+      return send2(JSON.stringify(reply2));
     }
     send2(line);
   });
@@ -13302,10 +13302,14 @@ import { spawn as spawn2, spawnSync as spawnSync3 } from "node:child_process";
 import {
   accessSync,
   chmodSync,
+  closeSync,
   constants,
+  fstatSync,
   mkdirSync as mkdirSync3,
+  openSync,
   readFileSync as readFileSync2,
   realpathSync,
+  renameSync,
   rmSync as rmSync2,
   statSync,
   writeFileSync
@@ -13467,19 +13471,34 @@ function removeUiFile(workspace2, port) {
 function hookTokenPath(workspace2) {
   return join4(workspace2, ".checkmate", "hook-token");
 }
-function workspaceHookToken(workspace2, renew = false) {
+function tokenFile(path, renew) {
   if (!renew) {
     try {
-      const stored = readFileSync2(hookTokenPath(workspace2), "utf8").trim();
-      if (/^[0-9a-f]{64}$/.test(stored)) return stored;
+      const file = openSync(path, "r");
+      try {
+        const stored = readFileSync2(file, "utf8").trim();
+        if ((fstatSync(file).mode & 63) === 0 && /^[0-9a-f]{64}$/.test(stored)) return stored;
+      } finally {
+        closeSync(file);
+      }
     } catch {
     }
   }
   const made = randomBytes2(32).toString("hex");
-  mkdirSync3(join4(workspace2, ".checkmate"), { recursive: true });
-  writeFileSync(hookTokenPath(workspace2), made, { mode: 384 });
-  chmodSync(hookTokenPath(workspace2), 384);
+  mkdirSync3(dirname(path), { recursive: true });
+  const fresh = `${path}.${randomBytes2(6).toString("hex")}`;
+  writeFileSync(fresh, made, { mode: 384, flag: "wx" });
+  renameSync(fresh, path);
   return made;
+}
+function workspaceHookToken(workspace2, renew = false) {
+  return tokenFile(hookTokenPath(workspace2), renew);
+}
+function routeTokenPath(workspace2, routeKey2) {
+  return join4(workspace2, ".checkmate", "routes", `${routeKey2}.token`);
+}
+function workspaceRouteToken(workspace2, routeKey2) {
+  return tokenFile(routeTokenPath(workspace2, routeKey2), false);
 }
 function childHook(workspace2, explorationId, who) {
   const ui = liveUi(workspace2);
@@ -14012,7 +14031,7 @@ var readPrefixes = ["read_", "list_", "get_", "view_"];
 var defaultHookSeconds = 120;
 var hookOutputBytes = 8192;
 function changesData(operation) {
-  return !readPrefixes.some((prefix) => operation.startsWith(prefix));
+  return !readPrefixes.some((prefix2) => operation.startsWith(prefix2));
 }
 function markerFor(store, id2) {
   const row2 = one(store, "SELECT value FROM meta WHERE key = ?", "markerNonce");
@@ -14276,9 +14295,9 @@ function showTargetRequest(store, targetId) {
   return completed(targetId, { request: targetRequest(store, targetId) });
 }
 function saveTarget(store, actor, input) {
-  const reply = save(store, actor, input);
+  const reply2 = save(store, actor, input);
   removeTemporaryDirectory(store, `setup-${input.targetId}`);
-  return reply;
+  return reply2;
 }
 function save(store, actor, input) {
   return write(
@@ -15062,7 +15081,7 @@ function setupTarget(store, actor, input) {
   const host = hostSession(input.env);
   const recorded2 = { ...input, env: void 0 };
   let savedProfile = false;
-  const reply = write(store, { actor, command: "setup", subject: targetId, input: recorded2 }, (operationId) => {
+  const reply2 = write(store, { actor, command: "setup", subject: targetId, input: recorded2 }, (operationId) => {
     const known = currentRequest(store, targetId);
     requireCondition(
       !input.correct || known,
@@ -15186,7 +15205,7 @@ function setupTarget(store, actor, input) {
     };
   });
   if (savedProfile) removeTemporaryDirectory(store, `setup-${targetId}`);
-  return reply;
+  return reply2;
 }
 function entryList(entries2) {
   return listText(Object.entries(entries2).map(([name2, value2]) => `${name2}=${value2}`));
@@ -15209,7 +15228,7 @@ function recordData(store, actor, input) {
     'Give --reset "<command>", or --data environment|isolation with --policy "<text>".'
   );
   let savedProfile = false;
-  const reply = write(
+  const reply2 = write(
     store,
     { actor, command: "setup", subject: targetId, input: { ...input, env: void 0 } },
     (operationId) => {
@@ -15245,7 +15264,7 @@ function recordData(store, actor, input) {
     }
   );
   if (savedProfile) removeTemporaryDirectory(store, `setup-${targetId}`);
-  return reply;
+  return reply2;
 }
 
 // plugin/src/contracts.ts
@@ -15296,14 +15315,14 @@ function requireWellFormed(condition, message2, hint) {
 function same(a, b) {
   return canonical(a) === canonical(b);
 }
-function schemaProblems(name2, value2, prefix = name2) {
+function schemaProblems(name2, value2, prefix2 = name2) {
   const check = validators_exports[name2.replace(/-./g, (match) => match[1].toUpperCase())];
   if (check(value2)) return [];
   return unionErrors(check.errors ?? []).filter((error) => error.keyword !== "propertyNames").map((error) => ({
     field: String(
       error.instancePath.split("/")[1] ?? error.params.missingProperty ?? error.params.additionalProperty ?? ""
     ),
-    text: schemaError(`${prefix}${error.instancePath}`, error, value2),
+    text: schemaError(`${prefix2}${error.instancePath}`, error, value2),
     unknown: error.keyword === "additionalProperties",
     ...error.keyword === "enum" ? { choices: (error.params.allowedValues ?? []).map(String) } : {}
   }));
@@ -15692,10 +15711,10 @@ function dependencyCheck(plan, latest) {
   }
   for (const node of edges.keys()) visit(node);
 }
-function unusedId(prefix, used) {
+function unusedId(prefix2, used) {
   let number = 1;
-  while (used.includes(`${prefix}${number}`)) number++;
-  return `${prefix}${number}`;
+  while (used.includes(`${prefix2}${number}`)) number++;
+  return `${prefix2}${number}`;
 }
 var dependsOnAdvice = "Use dependsOn only when a test uses data that another test creates. Make the other tests independent.";
 function dependencyWarnings(plan) {
@@ -15846,12 +15865,12 @@ function ruleSources(store, planId) {
 function rulesNeeded(store, planId) {
   return !planRules(store, planId).rules.length && ruleSources(store, planId).some((source) => source.text !== null);
 }
-function checkedRules(reply, sources) {
-  if (!reply) return { rules: [], refusals: ["The reply has no JSON array of rules."] };
+function checkedRules(reply2, sources) {
+  if (!reply2) return { rules: [], refusals: ["The reply has no JSON array of rules."] };
   const rules = [];
   const refusals = [];
   const areas = /* @__PURE__ */ new Map();
-  for (const [index2, raw] of reply.entries()) {
+  for (const [index2, raw] of reply2.entries()) {
     const path = `rules[${index2}]`;
     const problems = schemaProblems("worker-rule", raw, path);
     if (problems.length) {
@@ -16447,9 +16466,9 @@ function freshIds(store, planId, actor, entries2) {
     const entry2 = raw;
     if (!entry2 || typeof entry2 !== "object" || typeof entry2.id !== "string" || entry2.supersedes !== void 0)
       continue;
-    const prefix = prefixes[entry2.kind];
-    if (!used.has(entry2.id) || !prefix || renamed.has(entry2.id)) continue;
-    const fresh = unusedId(prefix, taken);
+    const prefix2 = prefixes[entry2.kind];
+    if (!used.has(entry2.id) || !prefix2 || renamed.has(entry2.id)) continue;
+    const fresh = unusedId(prefix2, taken);
     renamed.set(entry2.id, fresh);
     taken.push(fresh);
   }
@@ -16826,7 +16845,7 @@ function decideClaim(store, actor, input) {
       `Use one of: ${claims.map((item) => item.id).join(", ") || "no claim yet"}.`
     );
     const sha256 = digest(canonical({ id: claim.id, reports: claim.reports, title: claim.title }));
-    const reply = recordApproval(store, actor2, operationId, {
+    const reply2 = recordApproval(store, actor2, operationId, {
       kind: "claim",
       subject: `${input.planId}:${claim.id}`,
       sha256,
@@ -16834,7 +16853,7 @@ function decideClaim(store, actor, input) {
       rationale: input.rationale
     });
     return {
-      reply: { ...reply, subject: input.planId, data: { ...reply.data, claimId: claim.id } },
+      reply: { ...reply2, subject: input.planId, data: { ...reply2.data, claimId: claim.id } },
       subjects: [`plan:${input.planId}`, `exploration:${claim.explorationId}`, "inbox"]
     };
   });
@@ -17668,9 +17687,9 @@ function scopeDrop(store, actor, input) {
   );
   const value2 = `Drop ${requirement.id} "${requirement.text}". ${input.rationale}`;
   if (covering.length) {
-    let reply;
+    let reply2;
     for (const gap of covering) {
-      reply = answerGap(store, actor, {
+      reply2 = answerGap(store, actor, {
         planId: input.planId,
         gapId: gap.id,
         kind: "clarify",
@@ -17678,9 +17697,9 @@ function scopeDrop(store, actor, input) {
         source: input.source,
         rationale: input.rationale
       });
-      if (reply.status !== "completed") return reply;
+      if (reply2.status !== "completed") return reply2;
     }
-    return reply;
+    return reply2;
   }
   const gapId = unusedId(
     "G",
@@ -18532,12 +18551,12 @@ function dependencyBlock(store, reference2, build) {
 function planChanges(before, after) {
   const lines2 = [];
   const show = (value2) => value2 === void 0 ? "(none)" : JSON.stringify(value2);
-  const fields = (prefix, a, b, skip = []) => {
+  const fields = (prefix2, a, b, skip = []) => {
     const x = a;
     const y = b;
     for (const key2 of [.../* @__PURE__ */ new Set([...Object.keys(x), ...Object.keys(y)])].sort())
       if (!skip.includes(key2) && !same(x[key2], y[key2]))
-        lines2.push(`${prefix} ${key2}: ${show(x[key2])} \u2192 ${show(y[key2])}`);
+        lines2.push(`${prefix2} ${key2}: ${show(x[key2])} \u2192 ${show(y[key2])}`);
   };
   const items = (old, next, label, skip = [], inner = () => {
   }) => {
@@ -19839,7 +19858,7 @@ function beginPermanentRun(store, actor, input) {
   );
 }
 function begin(store, actor, input, permanent) {
-  const reply = write(
+  const reply2 = write(
     store,
     {
       actor,
@@ -19952,9 +19971,9 @@ function begin(store, actor, input, permanent) {
       };
     }
   );
-  if (reply.status === "completed")
+  if (reply2.status === "completed")
     mkdirSync4(join9(store.workspace, evidenceDirectory(input.runId)), { recursive: true });
-  return reply;
+  return reply2;
 }
 function plannedTarget(store, text2) {
   const reference2 = revisionReference(requireText(text2, "plan reference"), "plan reference");
@@ -20144,7 +20163,7 @@ function structuredResult(input, test, assertion, observed, marker) {
 }
 function checkAssertion(store, actor, input) {
   let files3 = [];
-  const reply = write(store, { actor, command: "run check", subject: input.runId, input }, (operationId, at3) => {
+  const reply2 = write(store, { actor, command: "run check", subject: input.runId, input }, (operationId, at3) => {
     const run2 = startedRun(store, input.runId);
     if (run2.request.permanent) requirePermanentSelection(store, input.runId);
     const test = selectedTest(run2, input.testId);
@@ -20239,11 +20258,11 @@ function checkAssertion(store, actor, input) {
     };
   });
   removeFiles(files3);
-  return reply;
+  return reply2;
 }
 function closeTest(store, actor, input) {
   let files3 = [];
-  const reply = write(store, { actor, command: "run close", subject: input.runId, input }, (operationId, at3) => {
+  const reply2 = write(store, { actor, command: "run close", subject: input.runId, input }, (operationId, at3) => {
     const run2 = startedRun(store, input.runId);
     if (run2.request.permanent && input.outcome === void 0) requirePermanentSelection(store, input.runId);
     const test = selectedTest(run2, input.testId);
@@ -20295,7 +20314,7 @@ function closeTest(store, actor, input) {
     };
   });
   removeFiles(files3);
-  return reply;
+  return reply2;
 }
 function recordFinding(store, actor, input) {
   return write(store, { actor, command: "run finding", subject: input.runId, input }, (operationId) => {
@@ -20409,10 +20428,10 @@ function recordGap(store, actor, input) {
   });
 }
 function finishRun(store, actor, input) {
-  const reply = finish(store, actor, input);
+  const reply2 = finish(store, actor, input);
   removeTemporaryDirectory(store, input.runId);
   const cleanupFailures = settleCleanups(store, [input.runId]);
-  return cleanupFailures.length ? { ...reply, data: { ...reply.data, cleanupFailures } } : reply;
+  return cleanupFailures.length ? { ...reply2, data: { ...reply2.data, cleanupFailures } } : reply2;
 }
 function finish(store, actor, input) {
   return write(store, { actor, command: "run finish", subject: input.runId, input }, (operationId, at3) => {
@@ -22715,11 +22734,11 @@ function resolved(node, file) {
   const { $ref, ...own } = node;
   return [{ ...inner, ...own }, at3];
 }
-function fieldsOf(node, file, prefix) {
+function fieldsOf(node, file, prefix2) {
   return Object.entries(node.properties ?? {}).flatMap(([name2, child]) => {
     const [field2, at3] = resolved(child, file);
     const [items, itemsAt] = field2.items ? resolved(field2.items, at3) : [void 0, at3];
-    const path = `${prefix}${name2}`;
+    const path = `${prefix2}${name2}`;
     const type = field2.enum ? field2.enum.join("|") : items ? `${items.properties ? "object" : items.type ?? "entry"}[]` : field2.type ?? "value";
     const row2 = {
       path,
@@ -23070,7 +23089,7 @@ function newEntries(entries2, saved) {
 }
 function logReply(store, actor, explorationId, planId, entries2, missing, dropped, unknownRules, cwd) {
   try {
-    const reply = logEntries(store, actor, {
+    const reply2 = logEntries(store, actor, {
       explorationId,
       entries: freshIds(store, planId, actor, entries2),
       cwd,
@@ -23078,7 +23097,7 @@ function logReply(store, actor, explorationId, planId, entries2, missing, droppe
       droppedReferences: dropped,
       unknownRules
     });
-    return reply.data.refused.map(refusalText);
+    return reply2.data.refused.map(refusalText);
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     return [`${error.message}${error.hint ? ` ${error.hint}` : ""}`];
@@ -23346,7 +23365,7 @@ function recordLocked(store, operation, input, plan, env, cwd, started) {
     ...usageOf(calls),
     ...duration(calls)
   };
-  const reply = {
+  const reply2 = {
     status,
     subject: exploration2.exploration_id,
     reasons: reasons2,
@@ -23363,12 +23382,12 @@ function recordLocked(store, operation, input, plan, env, cwd, started) {
         step: "record",
         explorer: plan.explorer,
         status,
-        detail: { ...data, reasons: reasons2, ...reply.hint ? { hint: reply.hint } : {} }
+        detail: { ...data, reasons: reasons2, ...reply2.hint ? { hint: reply2.hint } : {} }
       },
       operationId,
       at3
     );
-    return { reply, subjects: [`exploration:${exploration2.exploration_id}`, `plan:${exploration2.plan_id}`] };
+    return { reply: reply2, subjects: [`exploration:${exploration2.exploration_id}`, `plan:${exploration2.plan_id}`] };
   });
 }
 
@@ -23723,10 +23742,10 @@ import { randomUUID as randomUUID4 } from "node:crypto";
 import {
   existsSync as existsSync8,
   mkdirSync as mkdirSync7,
-  openSync,
+  openSync as openSync2,
   readdirSync as readdirSync3,
   readFileSync as readFileSync10,
-  renameSync,
+  renameSync as renameSync2,
   rmdirSync as rmdirSync2,
   rmSync as rmSync5,
   statSync as statSync5
@@ -23943,7 +23962,7 @@ function keepToolFolders(store, explorationId) {
     const to = join12(store.workspace, workFolder(explorationId), name2);
     mkdirSync7(join12(to, ".."), { recursive: true });
     rmSync5(to, { recursive: true, force: true });
-    renameSync(from, to);
+    renameSync2(from, to);
   }
 }
 function removeWork(store, explorationId) {
@@ -23956,7 +23975,7 @@ function removeWork(store, explorationId) {
 function startSupervisor(store, explorationId, actor, env, extra = []) {
   const folder = join12(store.workspace, ".checkmate", "tmp");
   mkdirSync7(folder, { recursive: true });
-  const log = openSync(join12(folder, `explore-${explorationId}.log`), "a");
+  const log = openSync2(join12(folder, `explore-${explorationId}.log`), "a");
   const child = spawn4(
     process.execPath,
     [checkmateScript(), "explore", "drive", explorationId, "--workspace", store.workspace, ...extra],
@@ -23977,7 +23996,7 @@ function startExploration(store, actor, given, env, preferSavedModel = false) {
     change,
     scope: given.scope ?? (change ? changedFiles(store.workspace, change) : [])
   };
-  const reply = write(store, { actor, command: "explore start", subject: input.planId, input }, (operationId, at3) => {
+  const reply2 = write(store, { actor, command: "explore start", subject: input.planId, input }, (operationId, at3) => {
     if (input.explorationId)
       requireValidRecipes(
         store.workspace,
@@ -24052,8 +24071,8 @@ function startExploration(store, actor, given, env, preferSavedModel = false) {
       subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`]
     };
   });
-  if (!input.session) startSupervisor(store, reply.subject, actor, env);
-  return reply;
+  if (!input.session) startSupervisor(store, reply2.subject, actor, env);
+  return reply2;
 }
 function finishable(store, explorationId) {
   const row2 = explorationRow(store, explorationId);
@@ -24305,11 +24324,11 @@ function mergeInput(store, explorationId, after = 0) {
     earlier: later ? items.earlier : []
   };
 }
-function logMerge(store, explorationId, reply) {
-  if (!reply?.length) return [];
+function logMerge(store, explorationId, reply2) {
+  if (!reply2?.length) return [];
   const planId = explorationRow(store, explorationId).plan_id;
   try {
-    const entries2 = joinClaims(reply, planClaims(store, planId));
+    const entries2 = joinClaims(reply2, planClaims(store, planId));
     return logEntries(store, mergerActor, { explorationId, entries: entries2 }).data.refused.map(refusalText);
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
@@ -24338,7 +24357,7 @@ function mergeReports(store, actor, explorationId, launch, env, after = 0) {
       context2.harness
     );
   };
-  const log = (reply) => logMerge(store, explorationId, reply);
+  const log = (reply2) => logMerge(store, explorationId, reply2);
   const calls = [
     call2(
       ["--session-id", session],
@@ -24420,12 +24439,12 @@ function deriveRules(store, actor, explorationId, launch, env) {
     return { reply: completed(explorationId), subjects: [`exploration:${explorationId}`, `plan:${opened.plan_id}`] };
   });
 }
-function verifiedEntries(reply, ids2) {
+function verifiedEntries(reply2, ids2) {
   const observations = [];
   const refusals = [];
   const missing = new Set(ids2);
-  if (!reply) return { observations: [], refusals: ["Verification needs a JSON array."] };
-  for (const [index2, raw] of reply.entries()) {
+  if (!reply2) return { observations: [], refusals: ["Verification needs a JSON array."] };
+  for (const [index2, raw] of reply2.entries()) {
     const path = `verification[${index2}]`;
     const problems = schemaProblems("verification", raw, path);
     if (problems.length) {
@@ -24669,7 +24688,7 @@ function startFollow(store, actor, input, env) {
   const id2 = input.explorationId;
   let session = false;
   let harness = "claude";
-  const reply = write(store, { actor, command: "explore follow", subject: id2, input }, (operationId, at3) => {
+  const reply2 = write(store, { actor, command: "explore follow", subject: id2, input }, (operationId, at3) => {
     const row2 = explorationRow(store, id2);
     const events = explorationEvents(store, id2);
     const stored = startOf(events);
@@ -24726,8 +24745,8 @@ function startFollow(store, actor, input, env) {
       subjects: [`exploration:${id2}`, `plan:${row2.plan_id}`]
     };
   });
-  if (!session) startSupervisor(store, reply.subject, actor, { ...env, CHECKMATE_HARNESS: harness }, ["--follow"]);
-  return reply;
+  if (!session) startSupervisor(store, reply2.subject, actor, { ...env, CHECKMATE_HARNESS: harness }, ["--follow"]);
+  return reply2;
 }
 function followSessions(events) {
   const names = [...new Set(events.flatMap((item) => item.explorer ? [item.explorer] : []))];
@@ -25020,7 +25039,7 @@ function endInBackground(workspace2, explorationId, explorer, env) {
 function startEnding(store, explorationId, actor, explorer, env) {
   const folder = join12(store.workspace, ".checkmate", "tmp");
   mkdirSync7(folder, { recursive: true });
-  const log = openSync(join12(folder, `explore-${explorationId}.log`), "a");
+  const log = openSync2(join12(folder, `explore-${explorationId}.log`), "a");
   const child = spawn4(
     process.execPath,
     [
@@ -25039,15 +25058,15 @@ function startEnding(store, explorationId, actor, explorer, env) {
 function stopExploration(store, actor, input) {
   const id2 = input.explorationId;
   const explorer = input.explorer;
-  const reply = recordStop(store, actor, input);
+  const reply2 = recordStop(store, actor, input);
   const left = endStopped(store, id2, explorer);
   const kept = explorer === void 0 && existsSync8(join12(store.workspace, workFolder(id2))) ? workFolder(id2) : null;
   return {
-    ...reply,
+    ...reply2,
     status: left.length ? "operational_error" : "completed",
     reasons: left.map((pid) => `Process ${pid} is still alive.`),
     data: {
-      ...reply.data,
+      ...reply2.data,
       left,
       workFolder: kept,
       ...kept ? { note: "Reports that were not recorded stay in the work folder." } : {},
@@ -25337,10 +25356,10 @@ function words(segment) {
 }
 function allowedArguments(args, body) {
   if (body === null && args.at(-1) === "--help" && args.length <= 2) return true;
-  const starts = (prefix) => prefix.every((word, index2) => args[index2] === word);
-  if (readOnly.some((prefix) => starts(prefix)) && body === null) return true;
-  if (recordWrites.some((prefix) => starts(prefix)) && body === null) return true;
-  if (planBodies.some((prefix) => starts(prefix)) && body !== null) return true;
+  const starts = (prefix2) => prefix2.every((word, index2) => args[index2] === word);
+  if (readOnly.some((prefix2) => starts(prefix2)) && body === null) return true;
+  if (recordWrites.some((prefix2) => starts(prefix2)) && body === null) return true;
+  if (planBodies.some((prefix2) => starts(prefix2)) && body !== null) return true;
   return false;
 }
 function chatCommandAllowed(command, clis) {
@@ -25644,7 +25663,7 @@ function decidePermission(store, actor, input, stop) {
     subject: input.askerId,
     input: { requestId: input.requestId, decision: choice2 }
   };
-  const reply = write(store, operation, (operationId, at3, who) => {
+  const reply2 = write(store, operation, (operationId, at3, who) => {
     const request3 = findPermission(store, input.askerId, input.requestId);
     requireCondition(
       !request3.decision,
@@ -25683,8 +25702,8 @@ function decidePermission(store, actor, input, stop) {
       subjects: subjectsOf(request3)
     };
   });
-  if (choice2 === "stop") stop(reply.data.who ?? void 0, reason);
-  return reply;
+  if (choice2 === "stop") stop(reply2.data.who ?? void 0, reason);
+  return reply2;
 }
 function closePermission(store, askerId, requestId2, cause) {
   return write(
@@ -29409,14 +29428,14 @@ function recordDone(store, actor, explorationId, explorer, own, base2, failed2, 
       status: "started",
       detail: { ...base2, carried: recorded2.carried }
     });
-  const reply = addOutcome(store, actor, explorationId, {
+  const reply2 = addOutcome(store, actor, explorationId, {
     step: "record",
     explorer,
     status: recorded2.status,
     detail: { ...base2, ...recorded2.detail }
   });
   keepWorkFiles(store, actor, explorationId, explorer, phase.name);
-  return reply;
+  return reply2;
 }
 function lastStep(events, name2) {
   return events.findLast((item) => ownerOf(item) === name2 && item.step === "action")?.detail.step;
@@ -29488,9 +29507,9 @@ function stepDone(store, actor, input) {
   }
   const status = failed2 ? "operational_error" : "completed";
   const item = step === "study" && !failed2 ? { step: "turn", status: "started", detail: { ...base2, turn: "test" } } : step === "follow" ? { step: "follow-turn", status, detail: base2 } : { step: "end", status, detail: { ...base2, ...failed2 ? { turn: step } : {} } };
-  const reply = addOutcome(store, actor, explorationId, { ...item, explorer: name2 });
+  const reply2 = addOutcome(store, actor, explorationId, { ...item, explorer: name2 });
   if (failed2) keepWorkFiles(store, actor, explorationId, name2, phase.name);
-  return reply;
+  return reply2;
 }
 
 // plugin/src/work.ts
@@ -29605,7 +29624,7 @@ function claimWork(store, actor, input) {
   const claimSeconds = input.claimSeconds ?? 120;
   requireWellFormed(isInteger(claimSeconds, 1, 86400), "claimSeconds must be a whole number from 1 to 86400.");
   const token = randomBytes3(24).toString("base64url");
-  const reply = write(
+  const reply2 = write(
     store,
     { actor, command: "work claim", subject: input.workId, input: { ...input, kind, claimSeconds } },
     (operationId, at3) => {
@@ -29648,7 +29667,7 @@ function claimWork(store, actor, input) {
       };
     }
   );
-  return { ...reply, data: { ...reply.data, token } };
+  return { ...reply2, data: { ...reply2.data, token } };
 }
 function claimedEvent(store, token) {
   return one(
@@ -29797,8 +29816,8 @@ function finishWork(store, actor, input, types = workTypes) {
         Object.hasOwn(types, body.type),
         `Work type ${body.type} has no completion check in this version.`
       );
-      const reply = input.reply ?? null;
-      const reasons2 = types[body.type].check(store, body, reply);
+      const reply2 = input.reply ?? null;
+      const reasons2 = types[body.type].check(store, body, reply2);
       if (reasons2.length)
         return {
           reply: {
@@ -29809,8 +29828,8 @@ function finishWork(store, actor, input, types = workTypes) {
           },
           subjects: []
         };
-      const extra = types[body.type].complete?.(store, body, reply, operationId) ?? {};
-      const detail = { claim: claim.attempt, tokenSha256: claim.tokenSha256, reply, completed: extra };
+      const extra = types[body.type].complete?.(store, body, reply2, operationId) ?? {};
+      const detail = { claim: claim.attempt, tokenSha256: claim.tokenSha256, reply: reply2, completed: extra };
       addEvent2(store, body.workId, { step: "result", who: claim.consumer, detail }, operationId, at3);
       return {
         reply: completed(body.workId, finishedData(body, detail, true)),
@@ -29906,12 +29925,12 @@ function settleWork(store, actor = "checkmate:work") {
   const now = /* @__PURE__ */ new Date();
   const pending = unfinishedWork(store).filter((workId) => loadWork(store, workId, now).state.pending);
   if (!pending.length) return 0;
-  const reply = write(store, { actor, command: "work settle", subject: "work", input: {} }, (operationId, at3) => {
+  const reply2 = write(store, { actor, command: "work settle", subject: "work", input: {} }, (operationId, at3) => {
     const settled = unfinishedWork(store).filter((workId) => loadWork(store, workId, new Date(at3)).state.pending);
     for (const workId of settled) writePending(store, workId, new Date(at3), operationId, at3);
     return { reply: completed("work", { settled }), subjects: settled };
   });
-  return reply.data.settled.length;
+  return reply2.data.settled.length;
 }
 function shownEvent(event2) {
   const { tokenSha256: _token, ...detail } = event2.detail;
@@ -29967,10 +29986,10 @@ function nextWork(store, filter, now = /* @__PURE__ */ new Date()) {
 }
 
 // plugin/src/actions.ts
-function withRejections(store, reply) {
-  if (reply.status !== "completed") return reply;
-  const rejections = rejectionLines(store, reply.subject);
-  return rejections.length ? { ...reply, data: { ...reply.data, rejections } } : reply;
+function withRejections(store, reply2) {
+  if (reply2.status !== "completed") return reply2;
+  const rejections = rejectionLines(store, reply2.subject);
+  return rejections.length ? { ...reply2, data: { ...reply2.data, rejections } } : reply2;
 }
 var handlers = {
   setup: (store, input, { actor, env }) => setupTarget(store, actor, { ...input, env }),
@@ -30106,9 +30125,9 @@ function performAction(store, name2, input, context2) {
 function dispatchAction(store, name2, input, context2) {
   return handlers[name2](store, input, context2);
 }
-function actionRecovery(name2, reply) {
-  if (!["rejected", "invalid_request", "needs_decision", "operational_error", "interrupted"].includes(reply.status))
-    return reply;
+function actionRecovery(name2, reply2) {
+  if (!["rejected", "invalid_request", "needs_decision", "operational_error", "interrupted"].includes(reply2.status))
+    return reply2;
   const recheck = {
     replace_instance: "show_target",
     read_plan_request: "inbox",
@@ -30126,12 +30145,12 @@ function actionRecovery(name2, reply) {
     status: "inbox",
     follow_test: "test_status"
   };
-  const recovery = reply.hint ?? (typeof reply.data.next === "string" ? reply.data.next : void 0);
-  const next = recovery || reply.refusal === "malformed" ? name2 : recheck[name2] ?? name2;
+  const recovery = reply2.hint ?? (typeof reply2.data.next === "string" ? reply2.data.next : void 0);
+  const next = recovery || reply2.refusal === "malformed" ? name2 : recheck[name2] ?? name2;
   return {
-    ...reply,
+    ...reply2,
     data: {
-      ...reply.data,
+      ...reply2.data,
       nextAction: {
         action: next,
         instruction: recovery ?? (next !== name2 ? `Read the current record with ${toolName(next)} before retrying. Use the record ID in the request.` : "Resolve the condition in reasons before retrying. Ask the oracle for any missing decision.")
@@ -31005,6 +31024,172 @@ function createHooks(store, token, options4 = {}) {
         writeLine(explorationId, who, line);
       }
       lines2.clear();
+    }
+  };
+}
+
+// plugin/src/ui/work-api.ts
+var bound = /* @__PURE__ */ new Set(["next_work", "claim_work", "report_work", "finish_work", "fail_work"]);
+var prefix = "/api/actions/";
+var routeKey = /^(qa|factory|oracle)(\.[a-z][a-z-]*)?$/;
+var guarded = ["oracle.approve", "oracle.accept"];
+var maxWaitSeconds = 60;
+var pollMilliseconds2 = 500;
+function servicesSetting(store) {
+  const value2 = one(
+    store,
+    "SELECT value FROM workspace_settings WHERE name = 'services' ORDER BY rowid DESC LIMIT 1"
+  )?.value;
+  try {
+    const parsed = value2 === void 0 ? {} : JSON.parse(value2);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function asRoute(key2, value2) {
+  const route2 = value2;
+  return route2 && typeof route2 === "object" && typeof route2.consumer === "string" ? { ...route2, key: key2 } : void 0;
+}
+function workRoute(store, type) {
+  const setting2 = servicesSetting(store);
+  const types = setting2.types ?? {};
+  const service = workService(type);
+  const typeRoute = asRoute(type, types[type]);
+  if (guarded.includes(type)) return typeRoute ?? { key: type, consumer: "human" };
+  return typeRoute ?? asRoute(service, setting2[service]) ?? { key: service, consumer: service === "qa" ? "builtin" : "human" };
+}
+function externalRoutes(store) {
+  const setting2 = servicesSetting(store);
+  const entries2 = [
+    ...Object.entries(setting2).filter(([key2]) => key2 !== "types" && key2 !== "next"),
+    ...Object.entries(setting2.types ?? {})
+  ];
+  return entries2.map(([key2, value2]) => asRoute(key2, value2)).filter(
+    (route2) => route2?.consumer === "external" && typeof route2.name === "string" && routeKey.test(route2.key)
+  );
+}
+function refuse2(res, status, text2) {
+  res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(text2);
+}
+function reply(res, body) {
+  const text2 = JSON.stringify(body);
+  res.writeHead(200, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Content-Length": Buffer.byteLength(text2)
+  });
+  res.end(text2);
+}
+function sleep(milliseconds) {
+  return new Promise((resolve13) => setTimeout(resolve13, milliseconds));
+}
+function createWorkApi(store, workspace2, types = workTypes) {
+  let closed = false;
+  try {
+    for (const route2 of externalRoutes(store)) workspaceRouteToken(workspace2, route2.key);
+  } catch {
+  }
+  function routeOf(req) {
+    const bearer = req.headers.authorization;
+    if (req.headers.origin !== void 0 || typeof bearer !== "string") return void 0;
+    return externalRoutes(store).find(
+      (route2) => sameSecret(bearer, `Bearer ${workspaceRouteToken(workspace2, route2.key)}`)
+    );
+  }
+  function owns(route2, type) {
+    const owner = workRoute(store, type);
+    return owner.consumer === "external" && owner.key === route2.key;
+  }
+  function requireOwned(route2, workId) {
+    const type = showWork(store, workId).data.work.type;
+    if (!owns(route2, type))
+      throw new Refusal(
+        "prohibited",
+        `Work type ${type} is not routed to ${route2.key}.`,
+        "Claim only the work that next_work offers to this route."
+      );
+    return workId;
+  }
+  function next(route2, input) {
+    const found = listWork(store, { open: true, service: input.service }).find(
+      (row2) => row2.state === "requested" && owns(route2, row2.type) && (!input.types?.length || input.types.includes(row2.type))
+    );
+    if (!found) return null;
+    return { ...found, input: showWork(store, found.workId).data.work.input };
+  }
+  function write2(route2, name2, input) {
+    settleWork(store);
+    const actor = `${workService(route2.key)}:${route2.name}`;
+    if (name2 === "claim_work") {
+      const claim = actionInput(name2, input);
+      if (claim.consumer !== route2.name || (claim.kind ?? "external") !== "external")
+        throw new Refusal(
+          "prohibited",
+          `This token claims as the external consumer ${route2.name}.`,
+          `Give consumer ${route2.name} and kind external, or leave out kind.`
+        );
+      store.work = () => void requireOwned(route2, claim.workId);
+      try {
+        return claimWork(store, actor, { ...claim, kind: "external" });
+      } finally {
+        store.work = void 0;
+      }
+    }
+    const parsed = actionInput(name2, input);
+    store.work = () => {
+      const workId = tokenWork(store, parsed.token);
+      return workId === void 0 ? void 0 : requireOwned(route2, workId);
+    };
+    try {
+      if (name2 === "report_work") return reportWork(store, actor, parsed);
+      if (name2 === "finish_work")
+        return finishWork(store, actor, parsed, types);
+      return failWork(store, actor, parsed);
+    } finally {
+      store.work = void 0;
+    }
+  }
+  async function perform(route2, name2, body, url, res) {
+    if (name2 !== "next_work") return write2(route2, name2, body);
+    const input = actionInput(name2, body);
+    const wait = Number(url.searchParams.get("wait") ?? 0);
+    if (!Number.isInteger(wait) || wait < 0 || wait > maxWaitSeconds)
+      throw new Refusal("malformed", `wait must be a whole number from 0 to ${maxWaitSeconds}.`);
+    const until = Date.now() + wait * 1e3;
+    for (; ; ) {
+      const work = next(route2, input);
+      if (work || Date.now() >= until) return completed("work", { work });
+      await sleep(pollMilliseconds2);
+      if (closed || res.destroyed) return completed("work", { work: null });
+    }
+  }
+  async function handle(req, res, url) {
+    let route2;
+    try {
+      route2 = routeOf(req);
+    } catch (error) {
+      return refuse2(res, 500, `Checkmate could not read the route tokens: ${error.message}`);
+    }
+    if (!route2)
+      return refuse2(res, 403, "Refused: a work call needs the token of an external route and no Origin header.");
+    const name2 = url.pathname.slice(prefix.length);
+    if (!bound.has(name2)) return refuse2(res, 404, `Checkmate has no work action ${name2} over HTTP.`);
+    const body = await readJson(req);
+    let answer2;
+    try {
+      answer2 = await perform(route2, name2, body, url, res);
+    } catch (error) {
+      answer2 = isBusy(error) ? { status: "operational_error", subject: name2, reasons: [busyReason], data: {} } : refused("rejected", name2, error);
+    }
+    if (!res.destroyed) reply(res, actionRecovery(name2, answer2));
+  }
+  return {
+    handles: (pathname) => pathname.startsWith(prefix),
+    handle,
+    close() {
+      closed = true;
     }
   };
 }
@@ -32193,13 +32378,13 @@ function readStreamLine(line, harness = "claude") {
     if (event2.type === "agent_end" && !event2.willRetry) {
       const message2 = event2.messages?.at(-1);
       const error = message2?.role !== "assistant" || message2.stopReason !== "stop";
-      const reply = message2?.content?.flatMap((part) => part.type === "text" && part.text ? [part.text] : []).join("") ?? "";
+      const reply2 = message2?.content?.flatMap((part) => part.type === "text" && part.text ? [part.text] : []).join("") ?? "";
       return [
         {
           kind: "result",
           value: {
             is_error: error,
-            result: error ? piErrorText(message2?.errorMessage) || "Pi did not complete the response." : reply
+            result: error ? piErrorText(message2?.errorMessage) || "Pi did not complete the response." : reply2
           }
         }
       ];
@@ -32255,7 +32440,7 @@ function createRequester(store, options4) {
   const queue = [];
   const running3 = /* @__PURE__ */ new Map();
   let closing = false;
-  function guarded(action2) {
+  function guarded2(action2) {
     try {
       action2();
     } catch (error) {
@@ -32280,7 +32465,7 @@ function createRequester(store, options4) {
         denials: denialLines(result, options4.workspace)
       }
     };
-    guarded(() => {
+    guarded2(() => {
       const changes = changesOf(store, run2.id);
       const cost = run2.harness === "pi" ? { costUsd: end?.costUsd, costPartial: end?.costPartial, observedModels: end?.observedModels } : {
         ...claudeTurnCost(run2),
@@ -32306,7 +32491,7 @@ function createRequester(store, options4) {
         run2.broken = true;
         run2.child?.stop();
       } else if (found.kind === "session")
-        guarded(
+        guarded2(
           () => recordRequestEvent(
             store,
             run2.id,
@@ -32319,7 +32504,7 @@ function createRequester(store, options4) {
           )
         );
       else if (found.kind === "tool")
-        guarded(
+        guarded2(
           () => addRequestActivity(
             store,
             run2.id,
@@ -32372,7 +32557,7 @@ function createRequester(store, options4) {
     } catch (error) {
       const refusal = error;
       run2.reason = [refusal.message, refusal.hint].filter(Boolean).join(" ");
-      guarded(() => setRequestState(store, run2.id, "running"));
+      guarded2(() => setRequestState(store, run2.id, "running"));
       run2.done = Promise.resolve().then(() => finish2(run2, null));
       return;
     }
@@ -32419,7 +32604,7 @@ function createRequester(store, options4) {
       }),
       ...effort
     ];
-    guarded(() => setRequestState(store, run2.id, "running"));
+    guarded2(() => setRequestState(store, run2.id, "running"));
     const env = {
       ...options4.env,
       CHECKMATE_ACTOR: run2.actor,
@@ -32517,7 +32702,7 @@ This conversation is about plan ${reference2}. Use the plan and its records as t
     async close() {
       closing = true;
       for (const id2 of queue.splice(0))
-        guarded(
+        guarded2(
           () => setRequestState(store, id2, "interrupted", {
             reason: "The UI stopped before this turn started.",
             changes: []
@@ -35305,8 +35490,8 @@ function unpackTlds() {
   const result = tlds_default.split("|");
   tlds_2ch.split("|").forEach((item) => {
     const sep5 = item.indexOf(":");
-    const prefix = item.slice(0, sep5);
-    for (const suffix of item.slice(sep5 + 1)) result.push(prefix + suffix);
+    const prefix2 = item.slice(0, sep5);
+    for (const suffix of item.slice(sep5 + 1)) result.push(prefix2 + suffix);
   });
   return result;
 }
@@ -35567,14 +35752,14 @@ var LinkifyIt = class {
           continue;
         }
         if (fuzzyCandidate && schemaPrefix.index > fuzzyCandidate.index) break;
-        const prefix = schemaPrefix;
+        const prefix2 = schemaPrefix;
         schemaPrefix = void 0;
-        const len = this.testSchemaAt(text2, prefix.schema, prefix.lastIndex);
+        const len = this.testSchemaAt(text2, prefix2.schema, prefix2.lastIndex);
         if (len) {
           schemaCandidate = {
-            schema: prefix.schema,
-            index: prefix.index,
-            lastIndex: prefix.lastIndex + len
+            schema: prefix2.schema,
+            index: prefix2.index,
+            lastIndex: prefix2.lastIndex + len
           };
           break;
         }
@@ -45756,6 +45941,7 @@ async function startUi(options4) {
   const csrf = randomBytes5(24).toString("hex");
   const hookToken = workspaceHookToken(options4.workspace, options4.newHookToken);
   const hooks = createHooks(store, hookToken, options4);
+  const workApi = createWorkApi(store, options4.workspace, options4.workTypes);
   const env = { ...options4.env ?? process.env };
   const workspace2 = realpathSync7(options4.workspace);
   const pendingModels = /* @__PURE__ */ new Map();
@@ -46193,7 +46379,7 @@ data: ${matched.join(",") || "*"}
   function values(form, names) {
     return Object.fromEntries(names.map((name2) => [name2, form.get(name2) ?? ""]));
   }
-  function refuse4(request3, page2, cookies = []) {
+  function refuse5(request3, page2, cookies = []) {
     const shown2 = page2();
     render(request3, { ...shown2, status: shown2.status ?? 422 }, cookies);
   }
@@ -46212,7 +46398,7 @@ data: ${matched.join(",") || "*"}
       { planId, revision: revision2, id: gapId }
     );
     state.error = answerProblem(input, actor);
-    if (state.error) return refuse4(request3, page2, cookies);
+    if (state.error) return refuse5(request3, page2, cookies);
     try {
       answerGap(store, actor, {
         planId,
@@ -46236,7 +46422,7 @@ data: ${matched.join(",") || "*"}
         state.stale = html2`<strong>${gapId} was answered by ${pending.actor}.</strong> Your answer was not
 					recorded. Your text is kept below.`;
       else state.error = plainMessage(error);
-      return refuse4(request3, page2, cookies);
+      return refuse5(request3, page2, cookies);
     }
     const next = nextItem(`${input.kind === "defer" ? "Deferred" : "Answered"} ${planId} \xB7 ${gapId}`, cookies, form);
     redirect(request3.res, next.location, next.cookies);
@@ -46281,10 +46467,10 @@ data: ${matched.join(",") || "*"}
     if (asked2 && asked2.answer !== null && (asked2.decision !== "defer" || input.kind === "defer")) {
       state.stale = html2`<strong>${questionId} has an answer now: ${asked2.answer}</strong> Your answer was not
 				recorded. Your text is kept below.`;
-      return refuse4(request3, inQueue(request3, form, page2, state), cookies);
+      return refuse5(request3, inQueue(request3, form, page2, state), cookies);
     }
     state.error = answerProblem(input, actor);
-    if (state.error) return refuse4(request3, inQueue(request3, form, page2, state), cookies);
+    if (state.error) return refuse5(request3, inQueue(request3, form, page2, state), cookies);
     try {
       answerGap(store, actor, {
         planId,
@@ -46296,7 +46482,7 @@ data: ${matched.join(",") || "*"}
       });
     } catch (error) {
       state.error = plainMessage(error);
-      return refuse4(request3, inQueue(request3, form, page2, state), cookies);
+      return refuse5(request3, inQueue(request3, form, page2, state), cookies);
     }
     const next = nextItem(
       `${input.kind === "defer" ? "Deferred" : "Answered"} ${planId} \xB7 ${questionId}`,
@@ -46318,27 +46504,27 @@ data: ${matched.join(",") || "*"}
     );
     if (verdict !== "approved" && verdict !== "rejected") {
       state.error = "Choose Accept as a defect or Reject.";
-      return refuse4(request3, page2, cookies);
+      return refuse5(request3, page2, cookies);
     }
     const decided = mergedClaims(store, planId).find((item) => item.id === claimId)?.decision;
     if (decided) {
       const verdict2 = decided.verdict === "approved" ? "accepted" : "rejected";
       const what = `${claimId} was ${verdict2} by ${decided.actor}.`;
       state.stale = html2`<strong>${what}</strong> Your decision was not recorded. Your text is kept below.`;
-      return refuse4(request3, page2, cookies);
+      return refuse5(request3, page2, cookies);
     }
     const typed = state.values.rationale.trim();
     const quick = form.get("return") !== null;
     if (quick && verdict === "rejected" && !typed) {
       state.error = "Write a short reason for the reject.";
-      return refuse4(request3, page2, cookies);
+      return refuse5(request3, page2, cookies);
     }
     const rationale = typed || (quick ? "Accepted in the review UI. No reason was given." : "");
     try {
       decideClaim(store, actor, { planId, claimId, verdict, rationale });
     } catch (error) {
       state.error = plainMessage(error);
-      return refuse4(request3, page2, cookies);
+      return refuse5(request3, page2, cookies);
     }
     const next = nextItem(
       `${verdict === "approved" ? "Accepted" : "Rejected"} ${planId} \xB7 ${claimId}`,
@@ -46383,7 +46569,7 @@ data: ${matched.join(",") || "*"}
     else state.error = bulkProblem(what, state.values, actor);
     if (!state.error && form.get("confirmed") !== "1")
       state.error = `Confirm the action for ${plural(picks.length, "item")}. Nothing is recorded.`;
-    if (state.error) return refuse4(request3, page2, cookies);
+    if (state.error) return refuse5(request3, page2, cookies);
     const items = found.map((item) => item);
     if (what === "claims") {
       const decision = claimDefaults(state.values);
@@ -46508,14 +46694,14 @@ data: ${matched.join(",") || "*"}
   function ruleChange(request3, form, planId, change) {
     const back = reviewHref(planId, "rules");
     const { origin: origin2 } = planRules(store, planId);
-    const refuse5 = (message2, field2 = "") => actionRefusal(request3, back, message2, field2);
+    const refuse6 = (message2, field2 = "") => actionRefusal(request3, back, message2, field2);
     if (origin2 !== "derived" && origin2 !== "corrected" && origin2 !== "harvested")
-      return refuse5(`The rules of ${planId} do not come from the sources. Edit them in the plan editor.`);
+      return refuse6(`The rules of ${planId} do not come from the sources. Edit them in the plan editor.`);
     try {
       change();
     } catch (error) {
       const text2 = engineText(error);
-      refuse5(
+      refuse6(
         text2,
         /area/i.test(text2) ? form.get("newArea") ? "newArea" : "area" : /text/i.test(text2) ? "text" : ""
       );
@@ -46524,17 +46710,17 @@ data: ${matched.join(",") || "*"}
   function changeRule(request3, form, planId, ruleId) {
     const back = reviewHref(planId, "rules");
     const { actor, cookies } = actorFrom(request3, form);
-    const refuse5 = (message2, field2 = "") => actionRefusal(request3, back, message2, field2);
+    const refuse6 = (message2, field2 = "") => actionRefusal(request3, back, message2, field2);
     const text2 = form.get("text")?.trim() ?? "";
     const area = form.get("newArea")?.trim() || form.get("area")?.trim() || "";
-    if (!actor) return refuse5("Enter your name. Checkmate records it with the rule.");
-    if (!text2) return refuse5("Write the text of the rule.", "text");
-    if (!area) return refuse5("Name the area of the rule.", "area");
+    if (!actor) return refuse6("Enter your name. Checkmate records it with the rule.");
+    if (!text2) return refuse6("Write the text of the rule.", "text");
+    if (!area) return refuse6("Name the area of the rule.", "area");
     if (area.length > maxAreaCharacters)
-      return refuse5(`The area has more than ${maxAreaCharacters} characters.`, "newArea");
+      return refuse6(`The area has more than ${maxAreaCharacters} characters.`, "newArea");
     const { rules } = planRules(store, planId);
     if (ruleId && !rules.some((rule) => rule.id === ruleId))
-      return refuse5(`${planId} has no rule ${ruleId} now. Nothing is changed.`);
+      return refuse6(`${planId} has no rule ${ruleId} now. Nothing is changed.`);
     const id2 = ruleId ?? unusedId(
       "R",
       rules.map((rule) => rule.id)
@@ -46583,9 +46769,9 @@ data: ${matched.join(",") || "*"}
   }
   function testerChoicesFrom(form, name2) {
     const selected = {};
-    const prefix = `${name2}.`;
+    const prefix2 = `${name2}.`;
     for (const [field2, value2] of form) {
-      if (field2.startsWith(prefix) && value2.trim()) selected[field2.slice(prefix.length)] = value2.trim();
+      if (field2.startsWith(prefix2) && value2.trim()) selected[field2.slice(prefix2.length)] = value2.trim();
     }
     return selected;
   }
@@ -46596,18 +46782,18 @@ data: ${matched.join(",") || "*"}
     const build = form.get("build")?.trim() ?? "";
     const level = form.get("level")?.trim() || "normal";
     const [typedSince, until, repo] = ["since", "until", "repo"].map((name2) => form.get(name2)?.trim() || void 0);
-    const refuse5 = (message2, field2 = "") => actionRefusal(request3, back, message2, field2);
-    if (!actor) return refuse5("Enter your name. Checkmate records it with the test.");
+    const refuse6 = (message2, field2 = "") => actionRefusal(request3, back, message2, field2);
+    if (!actor) return refuse6("Enter your name. Checkmate records it with the test.");
     if (form.has("harness") && form.get("harness") !== selectedHarness(launchEnv()))
-      return refuse5("The coding harness changed. Reload the page and try again.");
-    if (until && !typedSince) return refuse5("Until needs Since. Fill in Since, or leave Until empty.", "until");
+      return refuse6("The coding harness changed. Reload the page and try again.");
+    if (until && !typedSince) return refuse6("Until needs Since. Fill in Since, or leave Until empty.", "until");
     const chosen = instanceFrom(form, planRequest(store, planId).target.profile.targetId);
-    if (chosen.error) return refuse5(chosen.error, "instance");
+    if (chosen.error) return refuse6(chosen.error, "instance");
     const running3 = runningOf(planId);
-    if (running3) return refuse5(inProgress(planId, running3));
+    if (running3) return refuse6(inProgress(planId, running3));
     const stopping = stoppingOf(planId);
     if (stopping)
-      return refuse5(
+      return refuse6(
         `A stop of ${stopping.explorationId} is in progress. Wait until it ends, then start the test.`
       );
     try {
@@ -46643,19 +46829,19 @@ data: ${matched.join(",") || "*"}
       ]);
     } catch (error) {
       const text2 = engineText(error);
-      refuse5(text2, /tool rules/.test(text2) ? "rules" : "");
+      refuse6(text2, /tool rules/.test(text2) ? "rules" : "");
     }
   }
   function startAnswers(request3, form, planId) {
     const back = `/plans/${planId}`;
     const { actor, cookies } = actorFrom(request3, form);
-    const refuse5 = (message2) => actionRefusal(request3, back, message2);
+    const refuse6 = (message2) => actionRefusal(request3, back, message2);
     const explorationId = form.get("exploration") ?? "";
-    if (!actor) return refuse5("Enter your name. Checkmate records it with the test.");
+    if (!actor) return refuse6("Enter your name. Checkmate records it with the test.");
     if (planOfExploration(explorationId) !== planId)
-      return refuse5(`${explorationId} is not an exploration of ${planId}.`);
+      return refuse6(`${explorationId} is not an exploration of ${planId}.`);
     const running3 = runningOf(planId);
-    if (running3) return refuse5(inProgress(planId, running3));
+    if (running3) return refuse6(inProgress(planId, running3));
     try {
       const answers = unusedAnswers(store, explorationId).length;
       startFollow(store, actor, { explorationId, allow: [], claudeArgs: [] }, launchEnv());
@@ -46663,14 +46849,14 @@ data: ${matched.join(",") || "*"}
       const flash = session ? `The follow-up of ${explorationId} waits for the session that started the test` : `Testing ${plural(answers, "answer")} of ${explorationId}`;
       redirect(request3.res, `/explorations/${explorationId}`, [...cookies, cookie("checkmate_toast", flash, 60)]);
     } catch (error) {
-      refuse5(engineText(error));
+      refuse6(engineText(error));
     }
   }
   function storeDefects(request3, form, planId) {
     const view = form.get("view") === "rules" ? "rules" : "all";
     const { actor, cookies } = actorFrom(request3, form);
-    const refuse5 = (message2) => actionRefusal(request3, reviewHref(planId, view), message2);
-    if (!actor) return refuse5("Enter your name. Checkmate records it with the tests.");
+    const refuse6 = (message2) => actionRefusal(request3, reviewHref(planId, view), message2);
+    if (!actor) return refuse6("Enter your name. Checkmate records it with the tests.");
     const attached = [];
     try {
       const storable = storableDefects(store, planId);
@@ -46684,12 +46870,12 @@ data: ${matched.join(",") || "*"}
         `${plural(count2, "defect")} can be stored now, not ${form.get("count")}. Nothing is stored. Close this dialog and read the count again.`
       );
       for (const { explorationId } of storable) {
-        const reply = harvestExploration(store, actor, { explorationId, observations: false });
-        attached.push(...reply.data.attached);
+        const reply2 = harvestExploration(store, actor, { explorationId, observations: false });
+        attached.push(...reply2.data.attached);
       }
     } catch (error) {
       const stored = attached.length ? ` ${plural(attached.length, "test")} stored before this refusal.` : "";
-      return refuse5(`${engineText(error)}${stored}`);
+      return refuse6(`${engineText(error)}${stored}`);
     }
     const list5 = attached.map((item) => `${item.test} \u2192 ${item.rule}`).join(", ");
     redirect(request3.res, reviewHref(planId, view), [
@@ -46700,8 +46886,8 @@ data: ${matched.join(",") || "*"}
   function stopRun(request3, form, explorationId, explorer) {
     const back = `/explorations/${explorationId}`;
     const { actor, cookies } = actorFrom(request3, form);
-    const refuse5 = (message2) => actionRefusal(request3, back, message2);
-    if (!actor) return refuse5("Enter your name. Checkmate records it with the stop.");
+    const refuse6 = (message2) => actionRefusal(request3, back, message2);
+    if (!actor) return refuse6("Enter your name. Checkmate records it with the stop.");
     try {
       recordStop(store, actor, {
         explorationId,
@@ -46711,7 +46897,7 @@ data: ${matched.join(",") || "*"}
       });
       startEnding(store, explorationId, actor, explorer, env);
     } catch (error) {
-      return refuse5(engineText(error));
+      return refuse6(engineText(error));
     }
     const session = explorationStatus(store, explorationId).path === "session";
     const flash = explorer ? `Stopping tester ${explorer} of ${explorationId}\u2026` : session ? `Stopped ${explorationId}. End its testers in the session` : `Stopping ${explorationId}\u2026`;
@@ -46743,7 +46929,7 @@ data: ${matched.join(",") || "*"}
     const from = sameSiteFrom(form.get("from"));
     const returnTo = form.get("return") ? safeBack(form.get("return")) : null;
     const name2 = `${explorationId}/${requestId2}`;
-    const refuse5 = (message2) => {
+    const refuse6 = (message2) => {
       const found = permissionOf(store, explorationId, requestId2);
       const page2 = found && !found.decision ? permissionPage(
         store,
@@ -46760,7 +46946,7 @@ data: ${matched.join(",") || "*"}
       if (page2) return render(request3, page2);
       actionRefusal(request3, returnTo ?? from ?? "/activity", message2);
     };
-    if (!actor) return refuse5("Enter your name. Checkmate records it with the answer.");
+    if (!actor) return refuse6("Enter your name. Checkmate records it with the answer.");
     try {
       decidePermission(
         store,
@@ -46779,7 +46965,7 @@ data: ${matched.join(",") || "*"}
       );
     } catch (error) {
       const found = permissionOf(store, explorationId, requestId2);
-      if (!found?.decision) return refuse5(engineText(error));
+      if (!found?.decision) return refuse6(engineText(error));
       const flash = `${name2} has an answer already: ${found.decision.text}. Nothing is recorded.`;
       return redirect(
         request3.res,
@@ -46800,14 +46986,14 @@ data: ${matched.join(",") || "*"}
   function permitMany(request3, form) {
     const { actor, cookies } = actorFrom(request3, form);
     const back = safeBack(form.get("return"));
-    const refuse5 = (message2) => actionRefusal(request3, back, message2);
+    const refuse6 = (message2) => actionRefusal(request3, back, message2);
     const decision = form.get("decision");
     const reason = form.get("reason")?.trim() ?? "";
     const named = form.getAll("pick").map((pick) => /^permission:[^:]+:(.+)\/(P[1-9][0-9]{0,8})$/.exec(pick));
-    if (!actor) return refuse5("Enter your name. Checkmate records it with the answers.");
-    if (decision !== "allow" && decision !== "deny") return refuse5("Choose Allow once or Deny.");
-    if (decision === "deny" && !reason) return refuse5("A denial needs a reason. Write it, then deny again.");
-    if (!named.length || named.includes(null)) return refuse5("Select at least one request.");
+    if (!actor) return refuse6("Enter your name. Checkmate records it with the answers.");
+    if (decision !== "allow" && decision !== "deny") return refuse6("Choose Allow once or Deny.");
+    if (decision === "deny" && !reason) return refuse6("A denial needs a reason. Write it, then deny again.");
+    if (!named.length || named.includes(null)) return refuse6("Select at least one request.");
     const answered = [];
     const gone = [];
     for (const found of named) {
@@ -46821,7 +47007,7 @@ data: ${matched.join(",") || "*"}
       }
     }
     hooks.release();
-    if (!answered.length) return refuse5(`${gone.join(", ")} had an answer already, or closed. Nothing is recorded.`);
+    if (!answered.length) return refuse6(`${gone.join(", ")} had an answer already, or closed. Nothing is recorded.`);
     const verb = decision === "allow" ? "Allowed once" : "Denied";
     const rest = gone.length ? ` ${plural(gone.length, "request")} had an answer already.` : "";
     redirect(request3.res, back, [
@@ -46904,16 +47090,16 @@ data: ${matched.join(",") || "*"}
     };
     const { actor, cookies } = actorFrom(request3, form);
     const back = path ? planDestination(id2) : id2 ? `/chats/${id2}` : safeBack(returned ?? "/chats");
-    const refuse5 = (message3) => actionRefusal(request3, back, message3);
-    if (!actor) return refuse5("Enter your name to send a message.");
+    const refuse6 = (message3) => actionRefusal(request3, back, message3);
+    if (!actor) return refuse6("Enter your name to send a message.");
     const message2 = form.get("text")?.trim() ?? "";
-    if (!message2) return refuse5("Write a message first.");
+    if (!message2) return refuse6("Write a message first.");
     const picked = form.get("harness");
-    if (picked !== null && picked !== "pi" && picked !== "claude") return refuse5("Choose a coding harness.");
+    if (picked !== null && picked !== "pi" && picked !== "claude") return refuse6("Choose a coding harness.");
     const fromFind = request3.url.pathname === "/requests";
     const workspaceHarness2 = selectedHarness(launchEnv());
     if (fromFind && picked !== null && picked !== workspaceHarness2)
-      return refuse5("The coding harness changed. Reload and try again.");
+      return refuse6("The coding harness changed. Reload and try again.");
     const screen = form.get("screen") ?? "";
     const chatId2 = id2 ?? (fromFind ? routes.chatPage.exec(new URL(safeBack(screen), "http://checkmate.local").pathname)?.[1] : void 0);
     const chat = chatId2 ? chatOf(store, chatId2) : null;
@@ -46922,7 +47108,7 @@ data: ${matched.join(",") || "*"}
       else planRequest(store, planId);
     }
     if (chatId2 && (!chat || (planId ? chat.planId !== planId : chat.context.planChat)))
-      return refuse5("This chat is no longer available here.");
+      return refuse6("This chat is no longer available here.");
     const harness = (fromFind ? null : picked) ?? chat?.turns.at(-1)?.harness ?? workspaceHarness2;
     const model = form.get("model") ?? void 0;
     const effort = form.get("effort") ?? void 0;
@@ -46934,7 +47120,7 @@ data: ${matched.join(",") || "*"}
       const conversation = requestOf(store, turn3).conversation;
       redirect(request3.res, path ? planDestination(conversation) : `/chats/${conversation}`, cookies);
     } catch (error) {
-      return refuse5(engineText(error));
+      return refuse6(engineText(error));
     }
   }
   function askText(request3, form) {
@@ -46953,23 +47139,23 @@ data: ${matched.join(",") || "*"}
     }
     const { actor, cookies } = actorFrom(request3, form);
     const back = safeBack(form.get("return") ?? "/requests");
-    const refuse5 = (message2) => actionRefusal(request3, back, message2);
-    if (!actor) return refuse5("Enter your name to send a message.");
+    const refuse6 = (message2) => actionRefusal(request3, back, message2);
+    if (!actor) return refuse6("Enter your name to send a message.");
     const text2 = form.get("text")?.trim() ?? "";
-    if (!text2) return refuse5("Write a message first.");
+    if (!text2) return refuse6("Write a message first.");
     if (form.has("harness") && form.get("harness") !== selectedHarness(launchEnv()))
-      return refuse5("The coding harness changed. Reload and try again.");
+      return refuse6("The coding harness changed. Reload and try again.");
     let context3;
     try {
       context3 = form.has("context") ? contextFromData(form.get("context") ?? "") : screenContext(store, form.get("screen") ?? "");
     } catch {
-      return refuse5("The context of the message is not valid.");
+      return refuse6("The context of the message is not valid.");
     }
     let id2;
     try {
       id2 = requester.ask(actor, text2, context3);
     } catch (error) {
-      return refuse5(engineText(error));
+      return refuse6(engineText(error));
     }
     redirect(request3.res, `/requests/${id2}`, cookies);
   }
@@ -47008,25 +47194,25 @@ data: ${matched.join(",") || "*"}
   function testerCount(request3) {
     const harness = selectedHarness(workspaceUiEnv(store, env));
     const query = request3.url.searchParams;
-    const reply = (status, body) => send(request3.res, status, "application/json; charset=utf-8", JSON.stringify(body), {
+    const reply2 = (status, body) => send(request3.res, status, "application/json; charset=utf-8", JSON.stringify(body), {
       "Cache-Control": "no-store"
     });
     if (query.get("harness") !== harness)
-      return reply(409, { error: "The coding harness changed. Reload the page." });
+      return reply2(409, { error: "The coding harness changed. Reload the page." });
     const level = query.get("level") ?? "";
-    if (!levelNames.includes(level)) return reply(422, { error: "Choose a test level." });
+    if (!levelNames.includes(level)) return reply2(422, { error: "Choose a test level." });
     try {
       const plan = query.get("plan");
       const target = query.get("target");
       const profile = plan ? planRequest(store, plan).target.profile : targetRevision(store, target ?? "").profile;
       const policy = testLevels[level];
-      return reply(200, {
+      return reply2(200, {
         count: profile.explore?.explorers ?? policy.explorers,
         model: testerModelText(store, harness) || (harness === "claude" ? policy.model : ""),
         effort: testerEffortText(store, harness)
       });
     } catch {
-      return reply(404, { error: "Choose a target or plan." });
+      return reply2(404, { error: "Choose a target or plan." });
     }
   }
   function catalogFor(harness, hostDefault = false) {
@@ -47080,10 +47266,10 @@ data: ${matched.join(",") || "*"}
     const { actor, cookies } = actorFrom(request3, form);
     const typed = form.get("model") ?? "";
     const page2 = (error) => () => harnessPage(store, context2(request3), env, null, { value: typed, error });
-    if (!actor) return refuse4(request3, page2("Enter your name. Checkmate records it with the setting."), cookies);
+    if (!actor) return refuse5(request3, page2("Enter your name. Checkmate records it with the setting."), cookies);
     const harness = selectedHarness(workspaceUiEnv(store, env));
     if (form.get("harness") !== harness)
-      return refuse4(
+      return refuse5(
         request3,
         () => harnessPage(store, context2(request3), env, null, {
           value: requestModelText(store, harness),
@@ -47094,7 +47280,7 @@ data: ${matched.join(",") || "*"}
     try {
       saveRequestModel(store, actor, typed, harness);
     } catch (error) {
-      return refuse4(request3, page2(engineText(error)), cookies);
+      return refuse5(request3, page2(engineText(error)), cookies);
     }
     redirect(request3.res, "/settings/harness?section=models", [
       ...cookies,
@@ -47111,9 +47297,9 @@ data: ${matched.join(",") || "*"}
     const tester = form.get("testerModel") ?? testerModelText(store, harness);
     const requested = form.get("requestModel") ?? requestModelText(store, harness);
     const page2 = (error) => () => harnessPage(store, context2(request3), env, null, { value: requested, error: "" }, { value: tester, error });
-    if (!actor) return refuse4(request3, page2("Enter your name. Checkmate records it with the setting."), cookies);
+    if (!actor) return refuse5(request3, page2("Enter your name. Checkmate records it with the setting."), cookies);
     if (form.get("harness") !== harness)
-      return refuse4(
+      return refuse5(
         request3,
         () => harnessPage(
           store,
@@ -47129,7 +47315,7 @@ data: ${matched.join(",") || "*"}
         cookies
       );
     if (!form.has("requestModel") || !form.has("testerModel"))
-      return refuse4(request3, page2("Reload the page to save both model choices."), cookies);
+      return refuse5(request3, page2("Reload the page to save both model choices."), cookies);
     try {
       saveModels(
         store,
@@ -47141,7 +47327,7 @@ data: ${matched.join(",") || "*"}
         form.get("testerEffort") ?? void 0
       );
     } catch (error) {
-      return refuse4(request3, page2(engineText(error)), cookies);
+      return refuse5(request3, page2(engineText(error)), cookies);
     }
     redirect(request3.res, "/settings/harness?section=models", [
       ...cookies,
@@ -47152,10 +47338,10 @@ data: ${matched.join(",") || "*"}
     const { actor, cookies } = actorFrom(request3, form);
     const typed = form.get("rules") ?? "";
     const page2 = (error) => () => harnessPage(store, context2(request3), env, { value: typed, error });
-    if (!actor) return refuse4(request3, page2("Enter your name. Checkmate records it with the setting."), cookies);
+    if (!actor) return refuse5(request3, page2("Enter your name. Checkmate records it with the setting."), cookies);
     const harness = selectedHarness(workspaceUiEnv(store, env));
     if (form.get("harness") !== harness)
-      return refuse4(
+      return refuse5(
         request3,
         () => harnessPage(store, context2(request3), env, {
           value: testerRulesText(store, harness),
@@ -47166,7 +47352,7 @@ data: ${matched.join(",") || "*"}
     try {
       saveTesterRules(store, actor, typed, harness);
     } catch (error) {
-      return refuse4(request3, page2(engineText(error)), cookies);
+      return refuse5(request3, page2(engineText(error)), cookies);
     }
     redirect(request3.res, "/settings/harness?section=rules", [
       ...cookies,
@@ -47192,9 +47378,9 @@ data: ${matched.join(",") || "*"}
     const url = (form.get("url") ?? "").trim();
     const others = otherEntryValues(form);
     const address = setupAddress(url);
-    const reply = (body) => send(request3.res, 200, "application/json; charset=utf-8", JSON.stringify(body));
+    const reply2 = (body) => send(request3.res, 200, "application/json; charset=utf-8", JSON.stringify(body));
     if (!address && !Object.keys(others).length)
-      return reply({ error: "Give a full address, for example http://localhost:3000." });
+      return reply2({ error: "Give a full address, for example http://localhost:3000." });
     try {
       const choice2 = setupChoice(form, address ? url : "");
       const input = actionInput("setup", {
@@ -47205,23 +47391,23 @@ data: ${matched.join(",") || "*"}
         operations: choice2.yes ? void 0 : [readOnlyOperation]
       });
       const planned = setupAssumptions(store.workspace, { ...input, env });
-      reply({
+      reply2({
         address: address ? address.host : Object.values(others).join(" "),
         local: choice2.local,
         targetId: planned.targetId,
         assumed: assumedRows(planned.assumed.filter((line) => !line.startsWith("target=")))
       });
     } catch (error) {
-      reply({ error: plainMessage(error) });
+      reply2({ error: plainMessage(error) });
     }
   }
   async function setUp(request3, form) {
     const back = "/setup";
     const { actor, cookies } = actorFrom(request3, form);
-    const refuse5 = (message2, field2 = "") => actionRefusal(request3, back, message2, field2);
+    const refuse6 = (message2, field2 = "") => actionRefusal(request3, back, message2, field2);
     const typedUrl = (form.get("url") ?? "").trim();
     const others = otherEntryValues(form);
-    if (!actor) return refuse5("Enter your name. Checkmate records it with the target.");
+    if (!actor) return refuse6("Enter your name. Checkmate records it with the target.");
     const address = setupAddress(typedUrl);
     const url = address ? typedUrl : "";
     if (!address && (typedUrl || !Object.keys(others).length)) {
@@ -47246,12 +47432,12 @@ data: ${matched.join(",") || "*"}
     }
     const choice2 = setupChoice(form, url);
     if (!choice2.chosen)
-      return refuse5(
+      return refuse6(
         `${address?.host} is not a local address. Choose whether testers may change data there.`,
         "operations"
       );
     if (!choice2.local && form.get("confirmed") !== "1")
-      return refuse5(`Confirm that Checkmate may test ${address?.host}, an address that is not local.`, "url");
+      return refuse6(`Confirm that Checkmate may test ${address?.host}, an address that is not local.`, "url");
     const typedTarget = form.get("target")?.trim() || void 0;
     const environment = form.get("environment")?.trim() || void 0;
     try {
@@ -47263,10 +47449,10 @@ data: ${matched.join(",") || "*"}
         operations: choice2.yes ? void 0 : [readOnlyOperation]
       });
       if (address) requireAnswer(await urlReachable(url), url);
-      const reply = setupTarget(store, actor, { ...input, answered: address ? true : void 0, env });
-      if (reply.status !== "completed") return refuse5(reply.reasons.join(" "), "target");
-      if (!reply.data.ready) {
-        const targetId = String(reply.data.targetId);
+      const reply2 = setupTarget(store, actor, { ...input, answered: address ? true : void 0, env });
+      if (reply2.status !== "completed") return refuse6(reply2.reasons.join(" "), "target");
+      if (!reply2.data.ready) {
+        const targetId = String(reply2.data.targetId);
         redirect(request3.res, `/settings/targets/${encodeURIComponent(targetId)}`, [
           ...cookies,
           cookie(
@@ -47277,13 +47463,13 @@ data: ${matched.join(",") || "*"}
         ]);
         return;
       }
-      redirect(request3.res, `/new?target=${encodeURIComponent(String(reply.data.targetId))}`, [
+      redirect(request3.res, `/new?target=${encodeURIComponent(String(reply2.data.targetId))}`, [
         ...cookies,
-        cookie("checkmate_toast", `Set up target ${reply.data.targetId}`, 60)
+        cookie("checkmate_toast", `Set up target ${reply2.data.targetId}`, 60)
       ]);
     } catch (error) {
       const text2 = engineText(error);
-      refuse5(
+      refuse6(
         text2,
         /\/targetId/.test(text2) ? "target" : /production/.test(text2) ? "environment" : /did not answer/.test(text2) ? "url" : ""
       );
@@ -47292,7 +47478,7 @@ data: ${matched.join(",") || "*"}
   function startChange(request3, form) {
     const back = "/new";
     const { actor, cookies } = actorFrom(request3, form);
-    const refuse5 = (message2, field2 = "") => actionRefusal(request3, back, message2, field2);
+    const refuse6 = (message2, field2 = "") => actionRefusal(request3, back, message2, field2);
     const text2 = form.get("text") ?? "";
     const typedFile = form.get("file")?.trim() ?? "";
     const planId = form.get("plan")?.trim() ?? "";
@@ -47301,29 +47487,29 @@ data: ${matched.join(",") || "*"}
     const level = form.get("level")?.trim() || "normal";
     const [since, until, repo] = ["since", "until", "repo"].map((name2) => form.get(name2)?.trim() || void 0);
     const allow = ruleTokens(form.get("rules") ?? "");
-    if (!actor) return refuse5("Enter your name. Checkmate records it with the plan and the test.");
+    if (!actor) return refuse6("Enter your name. Checkmate records it with the plan and the test.");
     if (form.has("harness") && form.get("harness") !== selectedHarness(launchEnv()))
-      return refuse5("The coding harness changed. Reload the page and try again.");
+      return refuse6("The coding harness changed. Reload the page and try again.");
     if (!typedFile && !text2.trim())
-      return refuse5("Give the ticket: the path of a file in the workspace, or the pasted text.", "file");
-    if (typedFile && text2.trim()) return refuse5("Give the file or the pasted text, not both.", "text");
+      return refuse6("Give the ticket: the path of a file in the workspace, or the pasted text.", "file");
+    if (typedFile && text2.trim()) return refuse6("Give the file or the pasted text, not both.", "text");
     let source = "";
     try {
       if (typedFile) source = ticketFile(store, typedFile);
     } catch (error) {
-      return refuse5(engineText(error), "file");
+      return refuse6(engineText(error), "file");
     }
     if (hasRequest(store, planId))
-      return refuse5(`A plan ${planId} exists already. Give another name, or test it from its page.`, "plan");
+      return refuse6(`A plan ${planId} exists already. Give another name, or test it from its page.`, "plan");
     if (!targetList(store).some((item) => item.targetId === targetId))
-      return refuse5("Choose a target, or set one up.", "target");
-    if (until && !since) return refuse5("Until needs Since. Fill in Since, or leave Until empty.", "until");
+      return refuse6("Choose a target, or set one up.", "target");
+    if (until && !since) return refuse6("Until needs Since. Fill in Since, or leave Until empty.", "until");
     const chosen = instanceFrom(form, targetId);
-    if (chosen.error) return refuse5(chosen.error, "instance");
+    if (chosen.error) return refuse6(chosen.error, "instance");
     const instance = activeInstances(targetId).find((item) => item.instanceId === chosen.instance) ?? activeInstances(targetId)[0];
     const address = instance && addressOf(targetId, instance.entries);
     if (address && URL.canParse(address) && !isLocalAddress(address) && form.get("confirmed") !== "1")
-      return refuse5(`Confirm that Checkmate may test ${hostOf(address)}, an address that is not local.`, "target");
+      return refuse6(`Confirm that Checkmate may test ${hostOf(address)}, an address that is not local.`, "target");
     const childEnv2 = launchEnv();
     const harness = selectedHarness(childEnv2);
     const kept = text2.trim() ? `.checkmate/sources/${planId}.md` : "";
@@ -47358,7 +47544,7 @@ data: ${matched.join(",") || "*"}
       );
     } catch (error) {
       const message2 = engineText(error);
-      return refuse5(message2, /tool rules/.test(message2) ? "rules" : "");
+      return refuse6(message2, /tool rules/.test(message2) ? "rules" : "");
     }
     try {
       if (kept) {
@@ -47385,7 +47571,7 @@ data: ${matched.join(",") || "*"}
       ]);
     } catch (error) {
       if (kept && !hasRequest(store, planId)) rmSync8(resolve7(store.workspace, kept), { force: true });
-      refuse5(engineText(error));
+      refuse6(engineText(error));
     }
   }
   function planOfExploration(explorationId) {
@@ -47401,16 +47587,16 @@ data: ${matched.join(",") || "*"}
     const sha = form.get("sha") ?? "";
     const token = form.get("decision") ?? "";
     state.stale = staleCheck(sha, token);
-    if (state.stale) return refuse4(request3, view, cookies);
-    if (form.get("back")) return refuse4(request3, () => ({ ...view(), status: 200 }), cookies);
+    if (state.stale) return refuse5(request3, view, cookies);
+    if (form.get("back")) return refuse5(request3, () => ({ ...view(), status: 200 }), cookies);
     if (!choices2.includes(state.values.verdict)) state.error = "Choose a decision.";
     else if (!actor) state.error = "Enter your name. Checkmate records it with your decision.";
     else if (!state.values.rationale.trim())
       state.error = "Write a rationale. Checkmate records it with your decision.";
-    if (state.error) return refuse4(request3, view, cookies);
+    if (state.error) return refuse5(request3, view, cookies);
     if (form.get("confirmed") !== "1") {
       state.confirm = true;
-      return refuse4(request3, () => ({ ...view(), status: 200 }), cookies);
+      return refuse5(request3, () => ({ ...view(), status: 200 }), cookies);
     }
     let flash;
     try {
@@ -47418,7 +47604,7 @@ data: ${matched.join(",") || "*"}
     } catch (error) {
       state.stale = staleCheck(sha, token);
       if (!state.stale) state.error = plainMessage(error);
-      return refuse4(request3, view, cookies);
+      return refuse5(request3, view, cookies);
     }
     const next = nextItem(flash, cookies, form);
     redirect(request3.res, next.location, next.cookies);
@@ -47485,7 +47671,7 @@ data: ${matched.join(",") || "*"}
     const planId = runDetail(store, runId).planId;
     const sha = form.get("sha") ?? "";
     const page2 = (message2) => () => runPage(store, context2(request3), runId, void 0, null, { gapId, message: message2 });
-    if (!actor) return refuse4(request3, page2("Enter your name. Checkmate records it with the change."), cookies);
+    if (!actor) return refuse5(request3, page2("Enter your name. Checkmate records it with the change."), cookies);
     const latest = planDetail(store, planId);
     let adopted;
     try {
@@ -47498,7 +47684,7 @@ data: ${matched.join(",") || "*"}
     } catch (error) {
       const message2 = latest.sha256 === sha ? plainMessage(error) : html2`<strong>${planId} changed after you opened this page.</strong> ${gapId} was not brought into
 							the plan. Review the plan, then send again.`;
-      return refuse4(request3, page2(message2), cookies);
+      return refuse5(request3, page2(message2), cookies);
     }
     redirect(request3.res, `/runs/${runId}?item=${encodeURIComponent(`gap:${gapId}`)}`, [
       ...cookies,
@@ -47557,7 +47743,7 @@ data: ${matched.join(",") || "*"}
     if (!actor) state.error ??= "Enter your name. Checkmate records it with the edit.";
     if (state.removed.length && !rationale)
       state.error ??= `The edit removes ${state.removed.join(", ")}. Write the reason in Reason for removal.`;
-    if (state.error) return refuse4(request3, page2, cookies);
+    if (state.error) return refuse5(request3, page2, cookies);
     let saved;
     try {
       saved = editPlan(store, actor, {
@@ -47570,7 +47756,7 @@ data: ${matched.join(",") || "*"}
       const latest = planDetail(store, planId);
       if (latest.latestRevision === revision2 && latest.sha256 === sha) {
         state.error = plainMessage(error);
-        return refuse4(request3, page2, cookies);
+        return refuse5(request3, page2, cookies);
       }
       const fresh = planCandidate(latest.plan);
       state.unsaved = ownChanges(form, fresh);
@@ -47581,7 +47767,7 @@ data: ${matched.join(",") || "*"}
       state.stale = html2`<strong>${planId} changed after you opened the editor.</strong> Your edits were not
 				saved. The editor shows ${planId}@${latest.latestRevision} as it is now. Your changes are listed above
 				it.`;
-      return refuse4(
+      return refuse5(
         request3,
         () => editPage(store, context2(request3), planId, latest.latestRevision, state),
         cookies
@@ -47607,7 +47793,7 @@ data: ${matched.join(",") || "*"}
     const again = () => {
       const kept = JSON.stringify(state);
       if (kept.length > 3e3)
-        return refuse4(request3, () => targetPage(store, context2(request3), targetId, null, state), cookies);
+        return refuse5(request3, () => targetPage(store, context2(request3), targetId, null, state), cookies);
       redirect(request3.res, `/settings/targets/${targetId}#add-instance`, [
         ...cookies,
         cookie("checkmate_instance", kept, 60)
@@ -47636,12 +47822,12 @@ data: ${matched.join(",") || "*"}
     const { actor, cookies } = actorFrom(request3, form);
     const page2 = (error) => () => targetPage(store, context2(request3), targetId, null, null, { instanceId, error });
     if (form.get("confirmed") !== "1")
-      return refuse4(request3, page2("Confirm that you want to retire the instance."), cookies);
-    if (!actor) return refuse4(request3, page2("Enter your name. Checkmate records it with the change."), cookies);
+      return refuse5(request3, page2("Confirm that you want to retire the instance."), cookies);
+    if (!actor) return refuse5(request3, page2("Enter your name. Checkmate records it with the change."), cookies);
     try {
       retireInstance(store, actor, { targetId, instanceId });
     } catch (error) {
-      return refuse4(request3, page2(plainMessage(error)), cookies);
+      return refuse5(request3, page2(plainMessage(error)), cookies);
     }
     redirect(request3.res, `/settings/targets/${targetId}#instance-${instanceId}`, [
       ...cookies,
@@ -47777,6 +47963,8 @@ data: ${matched.join(",") || "*"}
       }
       if (req.method === "POST" && hooks.handles(request3.url.pathname))
         return await hooks.handle(req, res, request3.url.pathname);
+      if (req.method === "POST" && workApi.handles(request3.url.pathname))
+        return await workApi.handle(req, res, request3.url);
       if (req.method === "GET" || req.method === "HEAD") return await get(request3);
       if (req.method === "POST") return await post(request3);
       send(res, 405, "text/plain; charset=utf-8", "Method not allowed.", { Allow: "GET, POST" });
@@ -47795,6 +47983,7 @@ data: ${matched.join(",") || "*"}
     closed = true;
     await requester.close();
     hooks.close();
+    workApi.close();
     clearInterval(poll);
     clearInterval(heartbeat);
     clearInterval(supervisorWatch);
@@ -48190,15 +48379,15 @@ function planRequestInput(args, stdin) {
   }
   return { objective, context: { sources: sources ?? [], ...instructions === void 0 ? {} : { instructions } } };
 }
-function leftOutLines(reply) {
-  const leftOut = reply.data.leftOut ?? [];
+function leftOutLines(reply2) {
+  const leftOut = reply2.data.leftOut ?? [];
   return leftOut.map((item) => [item.testId, "left_out", item.reason]);
 }
-function rejectionRows(reply) {
-  return (reply.data.rejections ?? []).map((line) => ["rejection", line]);
+function rejectionRows(reply2) {
+  return (reply2.data.rejections ?? []).map((line) => ["rejection", line]);
 }
-function explorationLines(reply) {
-  const status = reply.data;
+function explorationLines(reply2) {
+  const status = reply2.data;
   if (!status.explorers) return {};
   return {
     facts: {
@@ -48266,8 +48455,8 @@ var commands = {
   "recipe list": {
     positionals: [],
     workspaceRun: (_args, context2) => completed("recipes", listRecipes(context2.workspace)),
-    print: (reply) => {
-      const { recipes: recipes2, invalid } = reply.data;
+    print: (reply2) => {
+      const { recipes: recipes2, invalid } = reply2.data;
       return {
         lines: [
           ...recipes2.map(({ recipe, source, path }) => [recipe.name, source, path]),
@@ -48288,8 +48477,8 @@ var commands = {
       requireCondition(request3, "Saved changes need a chat request. Run this from a chat turn.");
       return completed("chat changes", { changes: changesOf(store, request3) });
     },
-    print: (reply) => {
-      const changes = reply.data.changes;
+    print: (reply2) => {
+      const changes = reply2.data.changes;
       return {
         lines: changes.length ? [["Saved this turn:"], ...changes.map((change) => [`- ${change.text}`])] : [["Saved this turn: nothing."]]
       };
@@ -48300,8 +48489,8 @@ var commands = {
     positionals: [],
     readOnly: true,
     run: (store, _args, context2) => performAction(store, "inbox", {}, context2),
-    print: (reply) => {
-      const waiting = reply.data;
+    print: (reply2) => {
+      const waiting = reply2.data;
       return {
         facts: {
           gaps: waiting.gaps.length,
@@ -48358,8 +48547,8 @@ var commands = {
     flags: { "fail-on-blocked": "switch" },
     readOnly: true,
     run: (store, args, context2) => performAction(store, "status", { planId: value(args, "planId") }, context2),
-    print: (reply) => {
-      const status = reply.data;
+    print: (reply2) => {
+      const status = reply2.data;
       return {
         facts: {
           state: status.state,
@@ -48373,7 +48562,7 @@ var commands = {
           ...status.why.map((line) => ["why", line]),
           ...status.rules ? [["rules", status.rules]] : [],
           ...status.next.map((line) => ["next", line]),
-          ...legacyLine(status.legacyChecks, reply.subject),
+          ...legacyLine(status.legacyChecks, reply2.subject),
           ...status.openRuns.map((run2) => [
             run2.runId,
             "started",
@@ -48435,14 +48624,14 @@ var commands = {
       allowedOperations: list4(args, "operations") ?? [],
       tools: (list4(args, "tool") ?? []).map(toolSpec)
     }),
-    print: (reply) => ({ facts: { recorded: reply.data.recorded } })
+    print: (reply2) => ({ facts: { recorded: reply2.data.recorded } })
   },
   "target request": {
     positionals: ["targetId"],
     readOnly: true,
     run: (store, args) => showTargetRequest(store, value(args, "targetId")),
-    print: (reply) => {
-      const request3 = reply.data.request;
+    print: (reply2) => {
+      const request3 = reply2.data.request;
       return {
         lines: [
           ...request3.entryPoints.map((entry2) => ["entryPoint", entry2.name, entry2.kind, entry2.purpose]),
@@ -48458,16 +48647,16 @@ var commands = {
     write: true,
     stdin: true,
     run: (store, args, { actor, stdin }) => saveTarget(store, actor, { targetId: value(args, "targetId"), profile: stdin() }),
-    print: (reply) => ({ facts: { sha256: short3(reply.data.sha256), recorded: reply.data.recorded } })
+    print: (reply2) => ({ facts: { sha256: short3(reply2.data.sha256), recorded: reply2.data.recorded } })
   },
   "target list": {
     action: "list_targets",
     positionals: [],
     readOnly: true,
     run: (store, _args, context2) => performAction(store, "list_targets", {}, context2),
-    print: (reply) => ({
-      facts: { count: reply.data.targets.length },
-      lines: reply.data.targets.map((target) => [
+    print: (reply2) => ({
+      facts: { count: reply2.data.targets.length },
+      lines: reply2.data.targets.map((target) => [
         target.revision === null ? target.targetId : `${target.targetId}@${target.revision}`,
         `capabilities=${cell3(target.capabilities)}`,
         `instances=${target.activeInstances}`
@@ -48485,13 +48674,13 @@ var commands = {
       { reference: value(args, "reference"), instance: value(args, "instance") },
       context2
     ),
-    print: (reply) => {
-      const profile = reply.data.profile;
-      const approvals = reply.data.approvals;
-      const instance = reply.data.instance;
+    print: (reply2) => {
+      const profile = reply2.data.profile;
+      const approvals = reply2.data.approvals;
+      const instance = reply2.data.instance;
       return {
         facts: {
-          sha256: short3(reply.data.sha256),
+          sha256: short3(reply2.data.sha256),
           ready: profile.readyForLiveExecution,
           instance: instance?.instanceId,
           retired: instance ? Boolean(instance.retired) : void 0
@@ -48513,7 +48702,7 @@ var commands = {
             tool.reachable ? "reachable" : "unreachable",
             tool.purpose
           ]),
-          ...reply.data.instances.map((item) => [
+          ...reply2.data.instances.map((item) => [
             "instance",
             item.instanceId,
             item.environment ?? "-"
@@ -48533,9 +48722,9 @@ var commands = {
       instanceId: value(args, "instanceId"),
       instance: instanceInput(args, stdin, text2)
     }),
-    print: (reply) => ({
-      facts: { recorded: reply.data.recorded },
-      lines: Object.entries(reply.data.entries).map(([name2, entry2]) => [
+    print: (reply2) => ({
+      facts: { recorded: reply2.data.recorded },
+      lines: Object.entries(reply2.data.entries).map(([name2, entry2]) => [
         "entry",
         name2,
         entry2
@@ -48558,7 +48747,7 @@ var commands = {
       },
       context2
     ),
-    print: (reply) => ({ facts: { instance: reply.data.instanceId, replaced: reply.data.replaced } })
+    print: (reply2) => ({ facts: { instance: reply2.data.instanceId, replaced: reply2.data.replaced } })
   },
   "target instance retire": {
     positionals: ["targetId", "instanceId"],
@@ -48567,10 +48756,10 @@ var commands = {
       targetId: value(args, "targetId"),
       instanceId: value(args, "instanceId")
     }),
-    print: (reply) => {
-      const started = reply.data.startedRuns ?? [];
+    print: (reply2) => {
+      const started = reply2.data.startedRuns ?? [];
       return {
-        facts: { recorded: reply.data.recorded },
+        facts: { recorded: reply2.data.recorded },
         lines: started.length ? [["warning", `Started runs use this instance: ${started.join(", ")}. Its sandbox may be gone.`]] : []
       };
     }
@@ -48582,9 +48771,9 @@ var commands = {
       const targetId = value(args, "targetId");
       return completed(targetId, { instances: instanceList(store, targetId) });
     },
-    print: (reply) => ({
-      facts: { count: reply.data.instances.length },
-      lines: reply.data.instances.map((instance) => [
+    print: (reply2) => ({
+      facts: { count: reply2.data.instances.length },
+      lines: reply2.data.instances.map((instance) => [
         instance.instanceId,
         instance.retired ? "retired" : "active",
         instance.environment ?? "-",
@@ -48611,13 +48800,13 @@ var commands = {
       },
       context2
     ),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        planId: reply.data.planId,
-        ...reply.data.planIdFrom ? { planIdFrom: reply.data.planIdFrom } : {},
-        target: reply.data.target,
-        recorded: reply.data.recorded,
-        plannedFrom: reply.data.sources.length ? reply.data.sources.join(", ") : "no source files"
+        planId: reply2.data.planId,
+        ...reply2.data.planIdFrom ? { planIdFrom: reply2.data.planIdFrom } : {},
+        target: reply2.data.target,
+        recorded: reply2.data.recorded,
+        plannedFrom: reply2.data.sources.length ? reply2.data.sources.join(", ") : "no source files"
       }
     })
   },
@@ -48626,8 +48815,8 @@ var commands = {
     positionals: ["planId"],
     readOnly: true,
     run: (store, args, context2) => performAction(store, "read_plan_request", { planId: value(args, "planId") }, context2),
-    print: (reply) => {
-      const data = reply.data;
+    print: (reply2) => {
+      const data = reply2.data;
       return {
         facts: { target: data.target, data: data.data.kind },
         lines: [
@@ -48651,7 +48840,7 @@ var commands = {
     write: true,
     stdin: true,
     run: (store, args, context2) => performAction(store, "save_plan", { planId: value(args, "planId"), candidate: context2.stdin() }, context2),
-    print: (reply) => ({ facts: { sha256: short3(reply.data.sha256) } })
+    print: (reply2) => ({ facts: { sha256: short3(reply2.data.sha256) } })
   },
   "plan promote": {
     positionals: ["reference"],
@@ -48664,12 +48853,12 @@ var commands = {
       build: value(args, "build"),
       rationale: value(args, "rationale")
     }),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        build: reply.data.build,
-        run: reply.data.runId,
-        tests: reply.data.tests,
-        recorded: reply.data.recorded
+        build: reply2.data.build,
+        run: reply2.data.runId,
+        tests: reply2.data.tests,
+        recorded: reply2.data.recorded
       }
     })
   },
@@ -48677,8 +48866,8 @@ var commands = {
     positionals: ["planId"],
     readOnly: true,
     run: (store, args) => completed(value(args, "planId"), { promotions: planPromotions(store, value(args, "planId")) }),
-    print: (reply) => ({
-      lines: reply.data.promotions.map((item) => [
+    print: (reply2) => ({
+      lines: reply2.data.promotions.map((item) => [
         `${item.planId}@${item.revision}`,
         `source=${item.sourceRevision}`,
         `build=${item.build}`,
@@ -48710,9 +48899,9 @@ var commands = {
       );
       return completed("plans", { plans });
     },
-    print: (reply) => ({
-      facts: { count: reply.data.plans.length },
-      lines: reply.data.plans.map(
+    print: (reply2) => ({
+      facts: { count: reply2.data.plans.length },
+      lines: reply2.data.plans.map(
         (plan) => plan.status === "requested" ? [plan.planId, "status=requested", `state=${plan.loop.state}`, `waitsOn=${plan.loop.waitsOn}`] : [
           `${plan.planId}@${plan.revision}`,
           `gaps=${cell3(plan.openBlockingGaps)}`,
@@ -48728,12 +48917,12 @@ var commands = {
     positionals: ["planId", "from", "to"],
     readOnly: true,
     run: (store, args) => diffPlan(store, { planId: value(args, "planId"), from: value(args, "from"), to: value(args, "to") }),
-    print: (reply) => {
-      const patch = reply.data.patch;
+    print: (reply2) => {
+      const patch = reply2.data.patch;
       return {
         facts: { operations: patch.length },
         lines: [
-          ...reply.data.changes.map((change) => ["change", change]),
+          ...reply2.data.changes.map((change) => ["change", change]),
           ...patch.map(
             (operation) => operation.op === "remove" ? [operation.op, operation.path] : [operation.op, operation.path, JSON.stringify(operation.value)]
           )
@@ -48752,7 +48941,7 @@ var commands = {
       source: value(args, "source"),
       rationale: value(args, "rationale")
     }),
-    print: (reply) => ({ facts: { recorded: reply.data.recorded ?? true } })
+    print: (reply2) => ({ facts: { recorded: reply2.data.recorded ?? true } })
   },
   "gap answer": {
     action: "answer_gap",
@@ -48774,13 +48963,13 @@ var commands = {
       },
       context2
     ),
-    print: (reply) => {
-      const adopted = reply.data.adopted;
+    print: (reply2) => {
+      const adopted = reply2.data.adopted;
       return {
         facts: {
-          decision: reply.data.decisionId,
-          answer: reply.data.answerId,
-          gap: reply.data.gapId,
+          decision: reply2.data.decisionId,
+          answer: reply2.data.answerId,
+          gap: reply2.data.gapId,
           from: adopted?.runId,
           revision: adopted?.revision,
           edit: adopted?.edit
@@ -48793,8 +48982,8 @@ var commands = {
     positionals: ["planId"],
     readOnly: true,
     run: (store, args, context2) => performAction(store, "read_pending", { planId: value(args, "planId") }, context2),
-    print: (reply) => {
-      const data = reply.data;
+    print: (reply2) => {
+      const data = reply2.data;
       return {
         facts: { sha256: short3(data.sha256), decisions: data.decisions.length },
         lines: [
@@ -48823,7 +49012,7 @@ var commands = {
       { planId: value(args, "planId"), delta: context2.stdin(), expectSha256: value(args, "expect-sha") },
       context2
     ),
-    print: (reply) => ({ facts: { sha256: short3(reply.data.sha256) } })
+    print: (reply2) => ({ facts: { sha256: short3(reply2.data.sha256) } })
   },
   "plan edit": {
     action: "edit_plan",
@@ -48842,8 +49031,8 @@ var commands = {
       },
       context2
     ),
-    print: (reply) => ({
-      facts: { sha256: short3(reply.data.sha256), edit: reply.data.edit, removed: reply.data.removed }
+    print: (reply2) => ({
+      facts: { sha256: short3(reply2.data.sha256), edit: reply2.data.edit, removed: reply2.data.removed }
     })
   },
   "plan adopt-gaps": {
@@ -48857,8 +49046,8 @@ var commands = {
       gapIds: list4(args, "gaps"),
       expectSha256: value(args, "expect-sha")
     }),
-    print: (reply) => ({
-      facts: { sha256: short3(reply.data.sha256), edit: reply.data.edit, adopted: reply.data.adopted }
+    print: (reply2) => ({
+      facts: { sha256: short3(reply2.data.sha256), edit: reply2.data.edit, adopted: reply2.data.adopted }
     })
   },
   "plan approve": verdictCommand(
@@ -48881,9 +49070,9 @@ var commands = {
       partial: value(args, "partial"),
       retestOf: value(args, "retest-of") ?? null
     }).reply,
-    print: (reply) => ({
-      facts: { sha256: short3(reply.data.sha256), tests: reply.data.tests },
-      lines: leftOutLines(reply)
+    print: (reply2) => ({
+      facts: { sha256: short3(reply2.data.sha256), tests: reply2.data.tests },
+      lines: leftOutLines(reply2)
     })
   },
   "run begin": {
@@ -48916,17 +49105,17 @@ var commands = {
       },
       context2
     ),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        instance: reply.data.instanceId,
-        tests: reply.data.tests,
-        startedAt: reply.data.startedAt,
-        toolSession: reply.data.toolSession,
-        deadlineSeconds: reply.data.deadlineSeconds,
-        deadline: reply.data.deadline,
-        evidenceDirectory: reply.data.evidenceDirectory
+        instance: reply2.data.instanceId,
+        tests: reply2.data.tests,
+        startedAt: reply2.data.startedAt,
+        toolSession: reply2.data.toolSession,
+        deadlineSeconds: reply2.data.deadlineSeconds,
+        deadline: reply2.data.deadline,
+        evidenceDirectory: reply2.data.evidenceDirectory
       },
-      lines: [...leftOutLines(reply), ...rejectionRows(reply)]
+      lines: [...leftOutLines(reply2), ...rejectionRows(reply2)]
     })
   },
   "run permanent": {
@@ -48942,19 +49131,19 @@ var commands = {
       promotion: value(args, "promotion"),
       timeoutSeconds: integer(args, "timeout")
     }),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        plan: reply.data.plan,
-        build: reply.data.build,
-        instance: reply.data.instanceId,
-        tests: reply.data.tests,
-        startedAt: reply.data.startedAt,
-        toolSession: reply.data.toolSession,
-        deadlineSeconds: reply.data.deadlineSeconds,
-        deadline: reply.data.deadline,
-        evidenceDirectory: reply.data.evidenceDirectory
+        plan: reply2.data.plan,
+        build: reply2.data.build,
+        instance: reply2.data.instanceId,
+        tests: reply2.data.tests,
+        startedAt: reply2.data.startedAt,
+        toolSession: reply2.data.toolSession,
+        deadlineSeconds: reply2.data.deadlineSeconds,
+        deadline: reply2.data.deadline,
+        evidenceDirectory: reply2.data.evidenceDirectory
       },
-      lines: leftOutLines(reply)
+      lines: leftOutLines(reply2)
     })
   },
   "run check": {
@@ -48980,11 +49169,11 @@ var commands = {
       absent: Boolean(args["absent"]),
       evidence: evidence2(args, context2)
     })),
-    print: (reply) => ({
-      facts: { [`${reply.data.testId}.${reply.data.assertionId}`]: reply.data.result },
+    print: (reply2) => ({
+      facts: { [`${reply2.data.testId}.${reply2.data.assertionId}`]: reply2.data.result },
       lines: [
-        ...reply.data.reason ? [["reason", reply.data.reason]] : [],
-        ...reply.data.evidenceIds.map((id2) => [id2, "evidence"])
+        ...reply2.data.reason ? [["reason", reply2.data.reason]] : [],
+        ...reply2.data.evidenceIds.map((id2) => [id2, "evidence"])
       ]
     })
   },
@@ -49000,9 +49189,9 @@ var commands = {
       reason: value(args, "reason"),
       evidence: evidence2(args, context2)
     })),
-    print: (reply) => ({
-      facts: { [String(reply.data.testId)]: reply.data.outcome },
-      lines: reply.data.reason ? [["reason", reply.data.reason]] : []
+    print: (reply2) => ({
+      facts: { [String(reply2.data.testId)]: reply2.data.outcome },
+      lines: reply2.data.reason ? [["reason", reply2.data.reason]] : []
     })
   },
   "run finding": {
@@ -49011,7 +49200,7 @@ var commands = {
     write: true,
     stdin: true,
     run: (store, args, context2) => performAction(store, "record_finding", { runId: value(args, "runId"), finding: context2.stdin() }, context2),
-    print: (reply) => ({ facts: { finding: reply.data.findingId, tests: reply.data.testIds } })
+    print: (reply2) => ({ facts: { finding: reply2.data.findingId, tests: reply2.data.testIds } })
   },
   "run gap": {
     action: "record_gap",
@@ -49019,7 +49208,7 @@ var commands = {
     write: true,
     stdin: true,
     run: (store, args, context2) => performAction(store, "record_gap", { runId: value(args, "runId"), gap: context2.stdin() }, context2),
-    print: (reply) => ({ facts: { gap: reply.data.gapId } })
+    print: (reply2) => ({ facts: { gap: reply2.data.gapId } })
   },
   "run finish": {
     action: "finish_run",
@@ -49046,9 +49235,9 @@ var commands = {
       },
       context2
     ),
-    print: (reply) => ({
-      facts: { coverage: reply.data.coverage, sha256: short3(reply.data.sha256) },
-      lines: Object.entries(reply.data.counts)
+    print: (reply2) => ({
+      facts: { coverage: reply2.data.coverage, sha256: short3(reply2.data.sha256) },
+      lines: Object.entries(reply2.data.counts)
     })
   },
   "run resume": {
@@ -49066,9 +49255,9 @@ var commands = {
       },
       context2
     ),
-    print: (reply) => {
-      if (reply.status !== "completed") return {};
-      const data = reply.data;
+    print: (reply2) => {
+      if (reply2.status !== "completed") return {};
+      const data = reply2.data;
       return {
         facts: {
           attempt: data.attempt,
@@ -49077,7 +49266,7 @@ var commands = {
           evidenceDirectory: data.evidenceDirectory
         },
         lines: [
-          ...rejectionRows(reply),
+          ...rejectionRows(reply2),
           ...data.closed.map((id2) => [id2, "error"]),
           ...data.tests.flatMap((test) => [
             [test.testId, "unclosed", test.warning],
@@ -49107,14 +49296,14 @@ var commands = {
       },
       context2
     ),
-    print: (reply) => {
-      const detail = reply.data;
+    print: (reply2) => {
+      const detail = reply2.data;
       return {
         facts: {
           state: detail.state,
-          gate: reply.data.gate?.state,
-          unverified: reply.data.gate?.unverified?.join(",") || void 0,
-          judgedByAgent: reply.data.gate?.judgedByAgent,
+          gate: reply2.data.gate?.state,
+          unverified: reply2.data.gate?.unverified?.join(",") || void 0,
+          judgedByAgent: reply2.data.gate?.judgedByAgent,
           mode: detail.request.permanent ? "permanent" : void 0,
           data: detail.data.kind,
           plan: `${detail.planId}@${detail.revision}`,
@@ -49126,7 +49315,7 @@ var commands = {
           acceptance: detail.result?.acceptance
         },
         lines: [
-          ...gateReasonLines(reply.data.gate, detail.planId),
+          ...gateReasonLines(reply2.data.gate, detail.planId),
           ...detail.data.policy ? [[`data policy: ${detail.data.policy}`]] : [],
           [
             "time",
@@ -49174,9 +49363,9 @@ var commands = {
     flags: { plan: "value", build: "value" },
     readOnly: true,
     run: (store, args) => completed("runs", { runs: runList(store, { planId: value(args, "plan"), build: value(args, "build") }) }),
-    print: (reply) => ({
-      facts: { count: reply.data.runs.length },
-      lines: reply.data.runs.map((run2) => [
+    print: (reply2) => ({
+      facts: { count: reply2.data.runs.length },
+      lines: reply2.data.runs.map((run2) => [
         run2.runId,
         `${run2.planId}@${run2.revision}`,
         run2.build,
@@ -49195,9 +49384,9 @@ var commands = {
     run: (store, args) => completed("findings", {
       findings: findingList(store, { planId: value(args, "plan"), open: Boolean(args.open) })
     }),
-    print: (reply) => ({
-      facts: { count: reply.data.findings.length },
-      lines: reply.data.findings.map((finding) => [
+    print: (reply2) => ({
+      facts: { count: reply2.data.findings.length },
+      lines: reply2.data.findings.map((finding) => [
         `${finding.runId}/${finding.findingId}`,
         `${finding.planId}@${finding.revision}`,
         finding.build,
@@ -49229,7 +49418,7 @@ var commands = {
       const { bytes, ...data } = evidence3;
       return completed(evidence3.id, { ...data, out });
     },
-    print: (reply) => ({ facts: { out: reply.data.out, size: reply.data.size, mediaType: reply.data.mediaType } })
+    print: (reply2) => ({ facts: { out: reply2.data.out, size: reply2.data.size, mediaType: reply2.data.mediaType } })
   },
   "export plan": exportCommand("reference", formats, exportPlan),
   "export run": exportCommand("runId", runFormats, exportRun),
@@ -49244,8 +49433,8 @@ var commands = {
       const claims = planClaims(store, planId).filter((claim) => args.all === true || claim.open);
       return completed(planId, { claims });
     },
-    print: (reply) => {
-      const claims = reply.data.claims;
+    print: (reply2) => {
+      const claims = reply2.data.claims;
       return {
         facts: { claims: claims.length },
         lines: claims.map((claim) => [
@@ -49272,7 +49461,7 @@ var commands = {
       to: value(args, "to"),
       undo: args.undo === true
     }),
-    print: (reply) => ({ facts: { claims: reply.data.claims, to: reply.data.to ?? void 0 } })
+    print: (reply2) => ({ facts: { claims: reply2.data.claims, to: reply2.data.to ?? void 0 } })
   },
   "claim accept": claimCommand("approved"),
   "claim reject": claimCommand("rejected"),
@@ -49284,15 +49473,15 @@ var commands = {
       explorationId: value(args, "explorationId"),
       observations: args.observations === true
     }),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        tests: reply.data.tests,
-        attached: reply.data.attached.map(
+        tests: reply2.data.tests,
+        attached: reply2.data.attached.map(
           (item) => `${item.test}:${item.rule}`
         ),
-        rules_with_tests: `${reply.data.rulesWithTests}/${reply.data.rules}`,
-        skipped: reply.data.skipped || void 0,
-        edit: reply.data.edit
+        rules_with_tests: `${reply2.data.rulesWithTests}/${reply2.data.rules}`,
+        skipped: reply2.data.skipped || void 0,
+        edit: reply2.data.edit
       }
     })
   },
@@ -49333,16 +49522,16 @@ var commands = {
       hookTimeout: integer(args, "hook-timeout"),
       resetPerTest: value(args, "reset-per-test")
     })),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        revision: reply.data.revision,
-        instance: reply.data.instanceId,
-        capabilities: reply.data.capabilities,
-        operations: reply.data.allowedOperations,
-        profile_ready: reply.data.ready,
-        instance_reachable: reply.data.instanceReachable ?? "not checked"
+        revision: reply2.data.revision,
+        instance: reply2.data.instanceId,
+        capabilities: reply2.data.capabilities,
+        operations: reply2.data.allowedOperations,
+        profile_ready: reply2.data.ready,
+        instance_reachable: reply2.data.instanceReachable ?? "not checked"
       },
-      lines: reply.data.next ? [[reply.data.next]] : []
+      lines: reply2.data.next ? [[reply2.data.next]] : []
     })
   },
   test: {
@@ -49410,25 +49599,25 @@ var commands = {
         session: Boolean(args.session)
       })
     ),
-    print: (reply) => {
-      const run2 = reply.data.run;
+    print: (reply2) => {
+      const run2 = reply2.data.run;
       return {
         facts: {
-          plan: reply.data.planId,
-          build: reply.data.build,
-          mode: reply.data.mode,
-          level: reply.data.level,
-          explorers: reply.data.explorers,
-          model: reply.data.model ?? void 0,
-          verifier: reply.data.verifier,
-          path: reply.data.path === "session" ? "session" : void 0,
+          plan: reply2.data.planId,
+          build: reply2.data.build,
+          mode: reply2.data.mode,
+          level: reply2.data.level,
+          explorers: reply2.data.explorers,
+          model: reply2.data.model ?? void 0,
+          verifier: reply2.data.verifier,
+          path: reply2.data.path === "session" ? "session" : void 0,
           run: run2?.runId,
           tests: run2?.tests
         },
         lines: [
-          ...reply.data.storedTests ? [["stored_tests", reply.data.storedTests]] : [],
-          ...reply.data.checkSkipped.map((line) => ["check_skipped", line]),
-          ...reply.data.next.map((line) => ["next", line])
+          ...reply2.data.storedTests ? [["stored_tests", reply2.data.storedTests]] : [],
+          ...reply2.data.checkSkipped.map((line) => ["check_skipped", line]),
+          ...reply2.data.next.map((line) => ["next", line])
         ]
       };
     }
@@ -49447,9 +49636,9 @@ var commands = {
       });
       return (store) => openExploration(store, actor, input);
     },
-    print: (reply) => ({
-      facts: { plan: reply.data.planId, build: reply.data.build, instance: reply.data.instanceId },
-      lines: reply.data.next.map((line) => ["next", line])
+    print: (reply2) => ({
+      facts: { plan: reply2.data.planId, build: reply2.data.build, instance: reply2.data.instanceId },
+      lines: reply2.data.next.map((line) => ["next", line])
     })
   },
   "explore start": {
@@ -49495,16 +49684,16 @@ var commands = {
         env
       );
     },
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        plan: reply.data.planId,
-        build: reply.data.build,
-        level: reply.data.level,
-        explorers: reply.data.explorers,
-        model: reply.data.model,
-        verifier: reply.data.verifier
+        plan: reply2.data.planId,
+        build: reply2.data.build,
+        level: reply2.data.level,
+        explorers: reply2.data.explorers,
+        model: reply2.data.model,
+        verifier: reply2.data.verifier
       },
-      lines: reply.data.next.map((line) => ["next", line])
+      lines: reply2.data.next.map((line) => ["next", line])
     })
   },
   "explore finish": {
@@ -49523,14 +49712,14 @@ var commands = {
       },
       env
     ),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        plan: reply.data.planId,
-        build: reply.data.build,
-        level: reply.data.level,
-        verifier: reply.data.verifier
+        plan: reply2.data.planId,
+        build: reply2.data.build,
+        level: reply2.data.level,
+        verifier: reply2.data.verifier
       },
-      lines: reply.data.next.map((line) => ["next", line])
+      lines: reply2.data.next.map((line) => ["next", line])
     })
   },
   "explore follow": {
@@ -49547,14 +49736,14 @@ var commands = {
       },
       { ...context2, launch: { allow: list4(args, "allow") ?? [], claudeArgs: list4(args, "claude-arg") ?? [] } }
     ),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        plan: reply.data.planId,
-        build: reply.data.build,
-        answers: reply.data.answers,
-        followSeconds: reply.data.followSeconds
+        plan: reply2.data.planId,
+        build: reply2.data.build,
+        answers: reply2.data.answers,
+        followSeconds: reply2.data.followSeconds
       },
-      lines: reply.data.next.map((line) => ["next", line])
+      lines: reply2.data.next.map((line) => ["next", line])
     })
   },
   "explore next": {
@@ -49562,8 +49751,8 @@ var commands = {
     positionals: ["explorationId"],
     write: true,
     run: (store, args, context2) => performAction(store, "next_tester_steps", { explorationId: value(args, "explorationId") }, context2),
-    print: (reply) => ({
-      lines: (reply.data.actions ?? []).map((item) => [item.line])
+    print: (reply2) => ({
+      lines: (reply2.data.actions ?? []).map((item) => [item.line])
     })
   },
   "explore done": {
@@ -49588,15 +49777,15 @@ var commands = {
       },
       context2
     ),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        name: reply.data.name,
-        event: reply.data.event,
-        state: reply.data.state,
-        saved: reply.data.saved,
-        refused: reply.data.refused
+        name: reply2.data.name,
+        event: reply2.data.event,
+        state: reply2.data.state,
+        saved: reply2.data.saved,
+        refused: reply2.data.refused
       },
-      lines: reply.data.next.map((line) => ["next", line])
+      lines: reply2.data.next.map((line) => ["next", line])
     })
   },
   "explore started": {
@@ -49609,13 +49798,13 @@ var commands = {
       { explorationId: value(args, "explorationId"), names: args.names },
       context2
     ),
-    print: (reply) => ({ facts: { started: reply.data.started } })
+    print: (reply2) => ({ facts: { started: reply2.data.started } })
   },
   "explore findings": {
     positionals: ["explorationId"],
     write: true,
     run: (store, args, { actor }) => storeExplorationFindings(store, actor, value(args, "explorationId")),
-    print: (reply) => ({ facts: { run: reply.data.runId ?? "-", reason: reply.data.reason ?? "-" } })
+    print: (reply2) => ({ facts: { run: reply2.data.runId ?? "-", reason: reply2.data.reason ?? "-" } })
   },
   "explore pause": {
     action: "pause_test",
@@ -49629,7 +49818,7 @@ var commands = {
       { explorationId: value(args, "explorationId"), reason: value(args, "reason") },
       context2
     ),
-    print: (reply) => ({ facts: { reason: reply.data.reason, waitsOn: reply.data.waitsOn } })
+    print: (reply2) => ({ facts: { reason: reply2.data.reason, waitsOn: reply2.data.waitsOn } })
   },
   "explore stop": {
     positionals: ["explorationId"],
@@ -49640,17 +49829,17 @@ var commands = {
       explorer: value(args, "explorer"),
       reason: value(args, "reason")
     }),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        explorer: reply.data.explorer ?? void 0,
-        was: reply.data.was,
-        reason: reply.data.reason || void 0,
-        workFolder: reply.data.workFolder ?? void 0,
-        note: reply.data.note
+        explorer: reply2.data.explorer ?? void 0,
+        was: reply2.data.was,
+        reason: reply2.data.reason || void 0,
+        workFolder: reply2.data.workFolder ?? void 0,
+        note: reply2.data.note
       },
       lines: [
-        ...(reply.data.left ?? []).map((pid) => ["alive", pid]),
-        ...reply.data.next.map((line) => ["next", line])
+        ...(reply2.data.left ?? []).map((pid) => ["alive", pid]),
+        ...reply2.data.next.map((line) => ["next", line])
       ]
     })
   },
@@ -49689,7 +49878,7 @@ var commands = {
         (explorer, reason) => stopExploration(store, actor, { explorationId, explorer, reason: reason || void 0 })
       );
     },
-    print: (reply) => ({ facts: { request: reply.data.requestId, decision: reply.data.decision } })
+    print: (reply2) => ({ facts: { request: reply2.data.requestId, decision: reply2.data.decision } })
   },
   "explore permissions": {
     positionals: ["explorationId"],
@@ -49698,8 +49887,8 @@ var commands = {
       const explorationId = value(args, "explorationId");
       return completed(explorationId, { permissions: explorationPermissions(store, explorationId) });
     },
-    print: (reply) => ({
-      lines: reply.data.permissions.map((item) => [
+    print: (reply2) => ({
+      lines: reply2.data.permissions.map((item) => [
         item.id,
         item.decision ? item.decision.text : "open",
         item.who,
@@ -49714,9 +49903,9 @@ var commands = {
     positionals: ["explorationId"],
     readOnly: true,
     run: (store, args, context2) => performAction(store, "test_status", { explorationId: value(args, "explorationId"), report: true }, context2),
-    print: (reply) => {
-      const report = reply.data;
-      const status = explorationLines(reply);
+    print: (reply2) => {
+      const report = reply2.data;
+      const status = explorationLines(reply2);
       return {
         facts: status.facts,
         lines: [
@@ -49769,8 +49958,8 @@ var commands = {
     positionals: [],
     readOnly: true,
     run: () => completed("levels", { levels: testLevels }),
-    print: (reply) => ({
-      lines: Object.entries(reply.data.levels).map(([name2, level]) => [
+    print: (reply2) => ({
+      lines: Object.entries(reply2.data.levels).map(([name2, level]) => [
         name2,
         `explorers=${level.explorers}`,
         `model=${level.model}`,
@@ -49790,18 +49979,18 @@ var commands = {
       entries: readEntries(text2()),
       cwd
     }),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        saved: reply.data.saved.length,
-        refused: reply.data.refused.length
+        saved: reply2.data.saved.length,
+        refused: reply2.data.refused.length
       },
       lines: [
-        ...reply.data.saved.map((item) => [
+        ...reply2.data.saved.map((item) => [
           item.id,
           "saved",
           item.kind
         ]),
-        ...reply.data.refused.map((item) => [
+        ...reply2.data.refused.map((item) => [
           `[${item.index}]`,
           "refused",
           item.reason
@@ -49832,19 +50021,19 @@ var commands = {
       workspaceEnv(store, env),
       cwd
     ),
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        explorer: reply.data.explorer,
-        session: reply.data.session,
-        recorder: reply.data.recorder,
-        saved: reply.data.saved,
-        refused: reply.data.refused,
-        evidenceMissing: reply.data.evidenceMissing || void 0,
-        referencesDropped: reply.data.referencesDropped || void 0,
-        costUsd: reply.data.costUsd,
-        durationMs: reply.data.durationMs
+        explorer: reply2.data.explorer,
+        session: reply2.data.session,
+        recorder: reply2.data.recorder,
+        saved: reply2.data.saved,
+        refused: reply2.data.refused,
+        evidenceMissing: reply2.data.evidenceMissing || void 0,
+        referencesDropped: reply2.data.referencesDropped || void 0,
+        costUsd: reply2.data.costUsd,
+        durationMs: reply2.data.durationMs
       },
-      lines: Object.entries(reply.data.added ?? {}).map(([kind, count2]) => [
+      lines: Object.entries(reply2.data.added ?? {}).map(([kind, count2]) => [
         "added",
         kind,
         count2
@@ -49872,8 +50061,8 @@ var commands = {
         })
       });
     },
-    print: (reply) => ({
-      lines: reply.data.operations.map((operation) => [
+    print: (reply2) => ({
+      lines: reply2.data.operations.map((operation) => [
         operation.id,
         operation.at,
         operation.actor,
@@ -49926,7 +50115,7 @@ var commands = {
         data: status
       };
     },
-    print: (reply) => ({ facts: { ready: reply.data.ready, sha256: reply.data.sha256 } })
+    print: (reply2) => ({ facts: { ready: reply2.data.ready, sha256: reply2.data.sha256 } })
   },
   "spec handoff": {
     positionals: ["reference"],
@@ -49938,7 +50127,7 @@ var commands = {
       rationale: value(args, "rationale"),
       sha256: value(args, "expect-sha")
     }),
-    print: (reply) => ({ facts: { ready: reply.data.ready, sha256: reply.data.sha256 } })
+    print: (reply2) => ({ facts: { ready: reply2.data.ready, sha256: reply2.data.sha256 } })
   },
   cleanup: {
     positionals: ["ownerId"],
@@ -49954,8 +50143,8 @@ var commands = {
       const failures = settleCleanups(store, [id2]);
       return failures.length ? refused("rejected", id2, new Error(failures.join(". "))) : completed(id2, { cleanup: "ran", owner: id2 });
     },
-    print: (reply) => ({
-      facts: { owner: reply.data.owner ?? reply.subject, cleanup: reply.data.cleanup ?? "failed" }
+    print: (reply2) => ({
+      facts: { owner: reply2.data.owner ?? reply2.subject, cleanup: reply2.data.cleanup ?? "failed" }
     })
   },
   "work list": {
@@ -49973,9 +50162,9 @@ var commands = {
       },
       context2
     ),
-    print: (reply) => ({
-      facts: { works: reply.data.work.length },
-      lines: reply.data.work.map((row2) => [
+    print: (reply2) => ({
+      facts: { works: reply2.data.work.length },
+      lines: reply2.data.work.map((row2) => [
         row2.workId,
         row2.type,
         row2.subject,
@@ -49990,19 +50179,19 @@ var commands = {
     positionals: ["workId"],
     readOnly: true,
     run: (store, args, context2) => performAction(store, "show_work", { workId: value(args, "workId") }, context2),
-    print: (reply) => {
-      const work = reply.data.work;
-      const claim = reply.data.claim;
+    print: (reply2) => {
+      const work = reply2.data.work;
+      const claim = reply2.data.claim;
       return {
         facts: {
           type: work.type,
           subject: work.subject,
-          state: reply.data.state,
-          attempt: reply.data.attempt,
+          state: reply2.data.state,
+          attempt: reply2.data.attempt,
           consumer: claim?.consumer,
           expiresAt: claim?.expiresAt
         },
-        lines: reply.data.events.map((event2) => [
+        lines: reply2.data.events.map((event2) => [
           event2.at,
           event2.step,
           event2.who,
@@ -50020,13 +50209,13 @@ var commands = {
       const input = { service: value(args, "service"), types: list4(args, "type") };
       const until = Date.now() + (integer(args, "wait") ?? 0) * 1e3;
       for (; ; ) {
-        const reply = performAction(store, "next_work", input, context2);
-        if (reply.data.work !== null || Date.now() >= until) return reply;
+        const reply2 = performAction(store, "next_work", input, context2);
+        if (reply2.data.work !== null || Date.now() >= until) return reply2;
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
       }
     },
-    print: (reply) => {
-      const work = reply.data.work;
+    print: (reply2) => {
+      const work = reply2.data.work;
       return { facts: { work: work?.workId ?? "none", type: work?.type, subject: work?.subject } };
     }
   },
@@ -50047,8 +50236,8 @@ var commands = {
       },
       context2
     ),
-    print: (reply) => ({
-      facts: { claim: reply.data.claim, expiresAt: reply.data.expiresAt, token: reply.data.token }
+    print: (reply2) => ({
+      facts: { claim: reply2.data.claim, expiresAt: reply2.data.expiresAt, token: reply2.data.token }
     })
   },
   "work report": {
@@ -50067,12 +50256,12 @@ var commands = {
         context2
       );
     },
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        claim: reply.data.claim,
-        seq: reply.data.seq,
-        expiresAt: reply.data.expiresAt,
-        recorded: reply.data.recorded
+        claim: reply2.data.claim,
+        seq: reply2.data.seq,
+        expiresAt: reply2.data.expiresAt,
+        recorded: reply2.data.recorded
       }
     })
   },
@@ -50091,7 +50280,7 @@ var commands = {
         context2
       );
     },
-    print: (reply) => ({ facts: { state: reply.data.state, recorded: reply.data.recorded } })
+    print: (reply2) => ({ facts: { state: reply2.data.state, recorded: reply2.data.recorded } })
   },
   "work fail": {
     action: "fail_work",
@@ -50109,11 +50298,11 @@ var commands = {
         context2
       );
     },
-    print: (reply) => ({
+    print: (reply2) => ({
       facts: {
-        state: reply.data.state,
-        cause: reply.data.failure?.cause,
-        recorded: reply.data.recorded
+        state: reply2.data.state,
+        cause: reply2.data.failure?.cause,
+        recorded: reply2.data.recorded
       }
     })
   },
@@ -50129,7 +50318,7 @@ var commands = {
       { workId: value(args, "workId"), reason: value(args, "reason") },
       context2
     ),
-    print: (reply) => ({ facts: { state: reply.data.state, recorded: reply.data.recorded } })
+    print: (reply2) => ({ facts: { state: reply2.data.state, recorded: reply2.data.recorded } })
   },
   query: {
     positionals: ["sql"],
@@ -50147,9 +50336,9 @@ var commands = {
       );
       return completed("query", { columns, rows: rows3 });
     },
-    print: (reply) => {
-      const columns = reply.data.columns;
-      const rows3 = reply.data.rows;
+    print: (reply2) => {
+      const columns = reply2.data.columns;
+      const rows3 = reply2.data.rows;
       return {
         facts: { rows: rows3.length },
         lines: [columns, ...rows3.map((row2) => columns.map((name2) => row2[name2]))]
@@ -50206,7 +50395,7 @@ function exportCommand(positional, choices2, render) {
       if (out === void 0) return completed(subject, { format: format3, content });
       return completed(subject, { format: format3, out: writeOutput(store, out, content) });
     },
-    print: (reply) => ({ facts: { out: reply.data.out } })
+    print: (reply2) => ({ facts: { out: reply2.data.out } })
   };
 }
 function claimCommand(verdict) {
@@ -50221,7 +50410,7 @@ function claimCommand(verdict) {
       verdict,
       rationale: value(args, "rationale")
     }),
-    print: (reply) => ({ facts: { claim: reply.data.claimId, verdict: reply.data.verdict } })
+    print: (reply2) => ({ facts: { claim: reply2.data.claimId, verdict: reply2.data.verdict } })
   };
 }
 function verdictCommand(positional, decide) {
@@ -50231,7 +50420,7 @@ function verdictCommand(positional, decide) {
     required: ["rationale"],
     write: true,
     run: (store, args, { actor }) => decide(store, actor, value(args, positional), value(args, "rationale"), value(args, "expect-sha")),
-    print: (reply) => ({ facts: { verdict: reply.data.verdict, sha256: short3(reply.data.sha256) } })
+    print: (reply2) => ({ facts: { verdict: reply2.data.verdict, sha256: short3(reply2.data.sha256) } })
   };
 }
 function showPlan(store, args) {
@@ -50301,11 +50490,11 @@ function observedValue(args) {
   );
   return readFileSync15(file, "utf8").replace(/\r?\n$/, "");
 }
-function printPlan(reply) {
-  const facts2 = { sha256: short3(reply.data.sha256) };
-  if (reply.data.fields) {
-    const fields = reply.data.fields;
-    const tests = reply.data.tests;
+function printPlan(reply2) {
+  const facts2 = { sha256: short3(reply2.data.sha256) };
+  if (reply2.data.fields) {
+    const fields = reply2.data.fields;
+    const tests = reply2.data.tests;
     return {
       facts: facts2,
       lines: tests.flatMap((test) => [
@@ -50318,7 +50507,7 @@ function printPlan(reply) {
       ])
     };
   }
-  const detail = reply.data;
+  const detail = reply2.data;
   const { plan } = detail;
   const coverage2 = new Map(plan.coverage.map((row2) => [row2.requirementId, row2.status]));
   return {
@@ -50406,34 +50595,34 @@ function cell3(field2) {
   if (typeof field2 === "object") return JSON.stringify(field2);
   return String(field2).replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\r/g, "\\r").replace(/\n/g, "\\n");
 }
-function compact(reply, printed, host) {
+function compact(reply2, printed, host) {
   const facts2 = Object.entries(printed.facts ?? {}).filter(([, field2]) => field2 !== void 0).map(([key2, field2]) => `${key2}=${cell3(field2)}`);
-  const warnings = reply.data.warnings ?? [];
+  const warnings = reply2.data.warnings ?? [];
   return [
-    [reply.status, reply.subject, ...reply.refusal ? [`refusal=${reply.refusal}`] : [], ...facts2].join(" "),
+    [reply2.status, reply2.subject, ...reply2.refusal ? [`refusal=${reply2.refusal}`] : [], ...facts2].join(" "),
     ...(printed.lines ?? []).map(
       (line) => (host && line[0] === "next" ? ["agent-only next", ...line.slice(1)] : line).map(cell3).join("	")
     ),
     ...warnings.map((warning) => `warning	${cell3(warning)}`),
-    ...(reply.data.assumed ?? []).map((value2) => `assumed: ${cell3(value2)}`),
-    ...reply.reasons.map((reason) => `reason: ${cell3(reason)}`),
-    ...reply.hint ? [`${host ? "agent-only hint" : "hint"}: ${cell3(reply.hint)}`] : []
+    ...(reply2.data.assumed ?? []).map((value2) => `assumed: ${cell3(value2)}`),
+    ...reply2.reasons.map((reason) => `reason: ${cell3(reason)}`),
+    ...reply2.hint ? [`${host ? "agent-only hint" : "hint"}: ${cell3(reply2.hint)}`] : []
   ].join("\n");
 }
-function format2(reply, json, print2, host = false) {
+function format2(reply2, json, print2, host = false) {
   if (json)
     return JSON.stringify({
-      status: reply.status,
-      subject: reply.subject,
-      reasons: reply.reasons,
-      ...reply.refusal ? { refusal: reply.refusal } : {},
-      ...reply.hint ? { hint: reply.hint } : {},
-      ...reply.data
+      status: reply2.status,
+      subject: reply2.subject,
+      reasons: reply2.reasons,
+      ...reply2.refusal ? { refusal: reply2.refusal } : {},
+      ...reply2.hint ? { hint: reply2.hint } : {},
+      ...reply2.data
     });
-  return compact(reply, print2 ? print2(reply) : {}, host);
+  return compact(reply2, print2 ? print2(reply2) : {}, host);
 }
-function formatReply(name2, reply, json, host) {
-  return format2(reply, json, commands[name2]?.print, host);
+function formatReply(name2, reply2, json, host) {
+  return format2(reply2, json, commands[name2]?.print, host);
 }
 var globalFlags = { workspace: "value", json: "switch" };
 function commandName(argv) {
@@ -50456,8 +50645,8 @@ function unknownCommand(words5) {
       `Use ${moved} <runId> --rationale "<why>". Run checkmate --help for the usage of each command.`
     );
   const groups = words5.map((_, i) => {
-    const prefix = words5.slice(0, words5.length - i).join(" ");
-    return Object.keys(commands).filter((name2) => name2.startsWith(`${prefix} `));
+    const prefix2 = words5.slice(0, words5.length - i).join(" ");
+    return Object.keys(commands).filter((name2) => name2.startsWith(`${prefix2} `));
   });
   const names = groups.find((group) => group.length) ?? [
     .../* @__PURE__ */ new Set([...Object.keys(commands).map((name2) => name2.split(" ")[0]), "ui"])
@@ -50565,10 +50754,10 @@ function commandHelp(argv) {
     argv.findIndex((word) => word.startsWith("--"))
   );
   for (let count2 = words5.length; count2 > 0; count2--) {
-    const prefix = words5.slice(0, count2).join(" ");
-    if (prefix === "ui") return completed("ui", { usage: [uiUsage.replace("Usage: ", ""), uiStopUsage] });
-    const names = Object.keys(commands).filter((name2) => name2 === prefix || name2.startsWith(`${prefix} `));
-    if (names.length) return completed(prefix, { usage: names.map((name2) => usage(name2).replace("Usage: ", "")) });
+    const prefix2 = words5.slice(0, count2).join(" ");
+    if (prefix2 === "ui") return completed("ui", { usage: [uiUsage.replace("Usage: ", ""), uiStopUsage] });
+    const names = Object.keys(commands).filter((name2) => name2 === prefix2 || name2.startsWith(`${prefix2} `));
+    if (names.length) return completed(prefix2, { usage: names.map((name2) => usage(name2).replace("Usage: ", "")) });
   }
   return { ...refused("invalid_request", "checkmate", unknownCommand(words5)), data: { usage: [] } };
 }
@@ -50601,11 +50790,11 @@ function run(argv, io) {
     return { code: 0, output: json ? format2(completed("checkmate", { usage: usage2 }), true) : usage2.join("\n") };
   }
   if (argv.includes("--help")) {
-    const reply = commandHelp(argv);
-    const code2 = reply.status === "completed" ? 0 : 1;
+    const reply2 = commandHelp(argv);
+    const code2 = reply2.status === "completed" ? 0 : 1;
     return {
       code: code2,
-      output: format2(reply, json, (help3) => ({ lines: help3.data.usage.map((line) => [line]) }))
+      output: format2(reply2, json, (help3) => ({ lines: help3.data.usage.map((line) => [line]) }))
     };
   }
   let name2 = "checkmate";
@@ -50614,9 +50803,9 @@ function run(argv, io) {
     name2 = commandName(argv);
     args = parse(name2, argv.slice(name2.split(" ").length));
   } catch (error) {
-    const reply = refused("invalid_request", name2, error);
+    const reply2 = refused("invalid_request", name2, error);
     const action2 = commands[name2]?.action;
-    return { code: 1, output: format2(action2 ? actionRecovery(action2, reply) : reply, json, void 0, host) };
+    return { code: 1, output: format2(action2 ? actionRecovery(action2, reply2) : reply2, json, void 0, host) };
   }
   const command = commands[name2];
   const subject = command.positionals.length && name2 !== "query" ? String(args[positionalName(command.positionals[0])] ?? name2) : name2;
@@ -50636,8 +50825,8 @@ function run(argv, io) {
       env: io.env
     };
     if (command.workspaceRun) {
-      const reply2 = command.workspaceRun(args, context2);
-      return { code: exitCodeOf(name2, args, reply2), output: format2(reply2, json, command.print, host) };
+      const reply3 = command.workspaceRun(args, context2);
+      return { code: exitCodeOf(name2, args, reply3), output: format2(reply3, json, command.print, host) };
     }
     const prepared = command.prepare?.(args, context2);
     store = command.readOnly ? openReadOnlyStore(workspace2) : openStore(workspace2);
@@ -50646,32 +50835,32 @@ function run(argv, io) {
     if (command.write && !workCommand && io.env.CHECKMATE_WORK) guardWorkWrites(store, io.env.CHECKMATE_WORK);
     if (["run begin", "explore start", "test"].includes(name2)) settleEnded(store);
     if (command.write && workCommand) settleWork(store);
-    let reply = prepared ? prepared(store) : command.run(store, args, context2);
-    if (command.action) reply = actionRecovery(command.action, reply);
-    const code2 = exitCodeOf(name2, args, reply);
-    if (!json && typeof reply.data.content === "string")
-      return { code: code2, output: reply.data.content.replace(/\n$/, "") };
-    return { code: code2, output: format2(reply, json, command.print, host) };
+    let reply2 = prepared ? prepared(store) : command.run(store, args, context2);
+    if (command.action) reply2 = actionRecovery(command.action, reply2);
+    const code2 = exitCodeOf(name2, args, reply2);
+    if (!json && typeof reply2.data.content === "string")
+      return { code: code2, output: reply2.data.content.replace(/\n$/, "") };
+    return { code: code2, output: format2(reply2, json, command.print, host) };
   } catch (error) {
-    const reply = isBusy(error) ? { status: "operational_error", subject, reasons: [error.message, busyReason], data: {} } : refused("rejected", subject, error);
+    const reply2 = isBusy(error) ? { status: "operational_error", subject, reasons: [error.message, busyReason], data: {} } : refused("rejected", subject, error);
     return {
       code: 1,
-      output: format2(command.action ? actionRecovery(command.action, reply) : reply, json, void 0, host)
+      output: format2(command.action ? actionRecovery(command.action, reply2) : reply2, json, void 0, host)
     };
   } finally {
     if (store) closeStore(store);
   }
 }
 var blockedOnDecisionExitCode = 3;
-function exitCodeOf(name2, args, reply) {
-  if (name2 === "run show" && args.gate && reply.status === "completed")
-    return reply.data.gate.code;
-  if (name2 === "status" && args["fail-on-blocked"] && reply.status === "completed") {
-    const status = reply.data;
+function exitCodeOf(name2, args, reply2) {
+  if (name2 === "run show" && args.gate && reply2.status === "completed")
+    return reply2.data.gate.code;
+  if (name2 === "status" && args["fail-on-blocked"] && reply2.status === "completed") {
+    const status = reply2.data;
     const blocking = status.gaps.some((gap) => gap.severity === "blocking");
     if (status.waitsOn === "oracle" || blocking) return blockedOnDecisionExitCode;
   }
-  return reply.status === "completed" || reply.status === "needs_decision" || reply.status === "running" ? 0 : 1;
+  return reply2.status === "completed" || reply2.status === "needs_decision" || reply2.status === "running" ? 0 : 1;
 }
 function uiOptions(tokens, cwd) {
   const values = {};
@@ -50749,7 +50938,7 @@ async function serveUi(tokens) {
         throw error;
       }
     });
-    process.stdout.write(format2(completed("ui", data), json, (reply) => ({ facts: reply.data })) + "\n");
+    process.stdout.write(format2(completed("ui", data), json, (reply2) => ({ facts: reply2.data })) + "\n");
   } catch (error) {
     process.stdout.write(format2(refused("rejected", "ui", error), json, void 0, host) + "\n");
     process.exitCode = 1;
@@ -50884,41 +51073,41 @@ var processWait = {
   action: "test_status",
   instruction: `Call ${call("test_status", "explorationId", "waitSeconds")} until the exploration ends or needs a decision.`
 };
-function hostReply(store, name2, reply) {
-  const id2 = reply.data.explorationId;
+function hostReply(store, name2, reply2) {
+  const id2 = reply2.data.explorationId;
   if (typeof id2 !== "string") return;
   const status = () => explorationStatus(store, id2);
-  const done = reply.status === "completed";
+  const done = reply2.status === "completed";
   const answered = (next2) => ({
     ...next2,
     instruction: `Get the answer from the person. Then call ${toolName(next2.action)}. ${untilFinished}`
   });
   let next;
-  let data = reply.data;
+  let data = reply2.data;
   if (name2 === "next_tester_steps" && done) {
-    const [first] = reply.data.actions;
+    const [first] = reply2.data.actions;
     next = first.action === "finished" ? finished : first.action === "wait" ? stepDone2 : stepsStarted2;
   } else if (name2 === "tester_steps_started" && done) next = stepDone2;
   else if (name2 === "tester_step_done" && done) {
-    const { event: event2, state, ...rest2 } = reply.data;
+    const { event: event2, state, ...rest2 } = reply2.data;
     data = { ...rest2, stepEvent: event2, stepState: state, explorationState: status().state };
     next = {
       action: "next_tester_steps",
-      instruction: `This records one step of ${String(reply.data.name)}. The exploration is not finished. Call ${call("next_tester_steps", "explorationId")} now. ${untilFinished}`
+      instruction: `This records one step of ${String(reply2.data.name)}. The exploration is not finished. Call ${call("next_tester_steps", "explorationId")} now. ${untilFinished}`
     };
   } else if ((name2 === "start_test" || name2 === "follow_test") && done)
     next = status().path === "session" ? nextSteps : processWait;
   else if (name2 === "pause_test" && done) next = answered(status().path === "session" ? nextSteps : processWait);
-  else if (name2 === "test_status" && reply.data.outcome === "timeout") next = processWait;
-  else if (name2 === "test_status" && reply.status === "needs_decision" && status().paused)
+  else if (name2 === "test_status" && reply2.data.outcome === "timeout") next = processWait;
+  else if (name2 === "test_status" && reply2.status === "needs_decision" && status().paused)
     next = answered(status().path === "session" ? nextSteps : processWait);
   if (!next) return;
   const { next: _commands, ...rest } = data;
-  const { hint: _hint, ...envelope } = reply;
+  const { hint: _hint, ...envelope } = reply2;
   return { ...envelope, data: { ...rest, nextAction: next } };
 }
-function actionOutput(reply) {
-  const { data, ...envelope } = reply;
+function actionOutput(reply2) {
+  const { data, ...envelope } = reply2;
   return { ...envelope, ...data };
 }
 async function startWorker(workspace2, env, allowedTools, stage, subject) {
@@ -50958,10 +51147,10 @@ async function callActionTool(tool, input, workspace2, env) {
   let store;
   try {
     const supplied = input;
-    const bound = env.CHECKMATE_TOOL_SUBJECT;
-    if (bound && (supplied?.runId ?? supplied?.planId ?? bound) !== bound)
+    const bound2 = env.CHECKMATE_TOOL_SUBJECT;
+    if (bound2 && (supplied?.runId ?? supplied?.planId ?? bound2) !== bound2)
       return actionOutput(
-        actionRecovery(name2, refused("rejected", tool, Error(`This session is assigned to ${bound}.`)))
+        actionRecovery(name2, refused("rejected", tool, Error(`This session is assigned to ${bound2}.`)))
       );
     const test = env.CHECKMATE_TOOL_TEST;
     const suppliedTest = input?.testId;
@@ -50997,26 +51186,26 @@ async function callActionTool(tool, input, workspace2, env) {
       }
     }
     if (name2 === "begin_run" || name2 === "start_test") settleEnded(store);
-    const reply = dispatchAction(store, name2, parsed, {
+    const reply2 = dispatchAction(store, name2, parsed, {
       actor: defaultActor(workspace2, env),
       env
     });
-    if (name2 === "answer_gap" && reply.status === "completed" && reply.data.decisionId) {
+    if (name2 === "answer_gap" && reply2.status === "completed" && reply2.data.decisionId) {
       const harness = selectedHarness(workspaceEnv(store, env));
       const tools = harness === "claude" ? ruleTokens(testerRulesText(store, harness)) : [];
       closeStore(store);
       store = void 0;
-      const revision2 = await startWorker(workspace2, env, tools, "revise", reply.subject);
+      const revision2 = await startWorker(workspace2, env, tools, "revise", reply2.subject);
       return actionOutput({
-        ...reply,
-        data: { ...reply.data, revision: actionOutput(actionRecovery("delegate_work", revision2)) }
+        ...reply2,
+        data: { ...reply2.data, revision: actionOutput(actionRecovery("delegate_work", revision2)) }
       });
     }
-    const hosted = hostReply(store, name2, reply);
-    return actionOutput(hosted ?? actionRecovery(name2, reply));
+    const hosted = hostReply(store, name2, reply2);
+    return actionOutput(hosted ?? actionRecovery(name2, reply2));
   } catch (error) {
-    const reply = isBusy(error) ? { status: "operational_error", subject: tool, reasons: [busyReason], data: {} } : refused("rejected", tool, error);
-    return actionOutput(actionRecovery(name2, reply));
+    const reply2 = isBusy(error) ? { status: "operational_error", subject: tool, reasons: [busyReason], data: {} } : refused("rejected", tool, error);
+    return actionOutput(actionRecovery(name2, reply2));
   } finally {
     if (store) closeStore(store);
   }
@@ -51365,7 +51554,7 @@ function defaultPluginRoot() {
 }
 var unverifiedReason = "The worker may have written already. Read `checkmate status` or `checkmate log` before you run delegate again.";
 var usageWarning = "Checkmate could not record the delegated worker attempt.";
-function refuse2(message2, kind = "prohibited") {
+function refuse3(message2, kind = "prohibited") {
   throw new Refusal(kind, message2);
 }
 function excerpt2(message2) {
@@ -51376,7 +51565,7 @@ function parseClaudeEnvelope(output) {
   try {
     return JSON.parse(output);
   } catch {
-    refuse2("Claude did not return a JSON envelope");
+    refuse3("Claude did not return a JSON envelope");
   }
 }
 function reportedCost2(value2) {
@@ -51401,11 +51590,11 @@ function claudeUsage(envelope) {
 }
 function readClaudeResponse(envelope) {
   if (typeof envelope !== "object" || envelope === null || !("type" in envelope) || !("subtype" in envelope))
-    refuse2("Invalid Claude envelope");
+    refuse3("Invalid Claude envelope");
   const { type, subtype, is_error, result, structured_output } = envelope;
   if (type !== "result" || subtype !== "success" || is_error === true)
-    refuse2(`Claude did not complete the stage${excerpt2(result)}`);
-  if (!structured_output) refuse2("Claude did not return structured output");
+    refuse3(`Claude did not complete the stage${excerpt2(result)}`);
+  if (!structured_output) refuse3("Claude did not return structured output");
   return validate("response", structured_output);
 }
 var InvalidPiResponse = class extends Error {
@@ -51457,7 +51646,7 @@ function checkClaudeArgs2(claudeArgs2) {
     const reserved = reservedClaudeArgs2.find((flag) => arg === flag || arg.startsWith(`${flag}=`));
     if (!reserved) continue;
     const instead = reserved.startsWith("--allowed") ? "Use --allow <rule> for tools." : `delegate needs its own control of ${reserved}.`;
-    refuse2(`--claude-arg ${arg} is not permitted. ${instead}`, "malformed");
+    refuse3(`--claude-arg ${arg} is not permitted. ${instead}`, "malformed");
   }
 }
 function workerArgs(pluginRoot2, allowedTools, claudeArgs2 = [], role = "", servers = []) {
@@ -51548,7 +51737,7 @@ function withFallback(response, model, usage2) {
   return { ...response, reasons: [...response.reasons, fallback.reason], modelFallback: fallback.modelFallback };
 }
 function launchWorker(executable, args, options4) {
-  if (process.platform === "win32") refuse2("The launcher supports Linux and macOS process groups");
+  if (process.platform === "win32") refuse3("The launcher supports Linux and macOS process groups");
   const limit = childOutputLimit(options4.harness ?? "claude");
   return new Promise((resolvePromise) => {
     const child = spawn6(executable, args, {
@@ -51692,33 +51881,33 @@ function startedRun2(store, runId) {
 		FROM runs r WHERE r.run_id = ?`,
     runId
   );
-  if (!run2) refuse2(`Unknown run: ${runId}. Run \`checkmate run begin\` before delegate execute.`);
+  if (!run2) refuse3(`Unknown run: ${runId}. Run \`checkmate run begin\` before delegate execute.`);
   if (one2(store, "SELECT 1 FROM results WHERE run_id = ?", runId))
-    refuse2(`Run ${runId} is finished. A finished run does not change.`);
+    refuse3(`Run ${runId} is finished. A finished run does not change.`);
   return run2;
 }
 function requireCurrentAuthentication(store, run2) {
   const current2 = targetRevision(store, run2.target_id).profile;
   const pinned2 = runProfile(store, run2);
   if (JSON.stringify(current2.authentication) === JSON.stringify(pinned2.authentication)) return;
-  refuse2(
+  refuse3(
     `Target ${run2.target_id} changed its authentication after run ${run2.run_id} began: it now uses ${current2.authentication.kind}, the run used ${pinned2.authentication.kind}.`,
     "prohibited"
   );
 }
 function checkSubject(store, stage, subject) {
   if (stage === "setup" && !one2(store, "SELECT 1 FROM target_requests WHERE target_id = ?", subject))
-    refuse2(`Unknown target request: ${subject}. Run \`checkmate target open\` first.`);
+    refuse3(`Unknown target request: ${subject}. Run \`checkmate target open\` first.`);
   if (stage === "plan") {
     if (!one2(store, "SELECT 1 FROM plan_requests WHERE plan_id = ?", subject))
-      refuse2(`Unknown plan request: ${subject}. Run \`checkmate plan open\` first.`);
+      refuse3(`Unknown plan request: ${subject}. Run \`checkmate plan open\` first.`);
     if (one2(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", subject))
-      refuse2(`Plan ${subject} has revision 1. Use delegate revise for changes.`);
+      refuse3(`Plan ${subject} has revision 1. Use delegate revise for changes.`);
   }
   if (stage === "revise") {
-    if (!one2(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", subject)) refuse2(`Unknown plan: ${subject}`);
+    if (!one2(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", subject)) refuse3(`Unknown plan: ${subject}`);
     if (!reviseNeeded(store, subject))
-      refuse2(
+      refuse3(
         `Plan ${subject} has no pending decision and no check to migrate. Record one with \`checkmate gap answer\`.`
       );
   }
@@ -52307,7 +52496,7 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
     workspace2,
     (store) => [...runOutcomes(store, subject).values()].some((item) => item.outcome === "not_run")
   );
-  const reply = finished2 ? { status: "completed", subject, reasons: ["The worker already finished the run."] } : withStore(
+  const reply2 = finished2 ? { status: "completed", subject, reasons: ["The worker already finished the run."] } : withStore(
     workspace2,
     (store) => finishRun(store, workerActor, {
       runId: subject,
@@ -52318,7 +52507,7 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
   );
   const usage2 = usageOf(usageCalls);
   const response = withFallback(
-    { status: reply.status, subject, reasons: [...notes, ...reply.reasons], operation: null, ...usage2 },
+    { status: reply2.status, subject, reasons: [...notes, ...reply2.reasons], operation: null, ...usage2 },
     model,
     usage2
   );
@@ -52330,16 +52519,16 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
 }
 async function delegate(workspace2, stage, subject, options4) {
   workspace2 = resolve10(workspace2);
-  if (!stages.includes(stage)) refuse2(`Unknown stage: ${stage}. Use one of: ${stages.join(", ")}.`, "malformed");
+  if (!stages.includes(stage)) refuse3(`Unknown stage: ${stage}. Use one of: ${stages.join(", ")}.`, "malformed");
   const { after, execution, harness, env, saved, observeRule } = withStore(workspace2, (store) => {
     const env2 = workspaceEnv(store, options4.env ?? process.env);
     const harness2 = selectedHarness(env2);
     if (harness2 === "claude") {
       if (!options4.allowedTools.length)
-        refuse2(`delegate needs --allow rules. Minimum: ${minimumRules.join(", ")}`, "malformed");
+        refuse3(`delegate needs --allow rules. Minimum: ${minimumRules.join(", ")}`, "malformed");
       checkClaudeArgs2(options4.claudeArgs ?? []);
     } else if (options4.allowedTools.length || options4.claudeArgs?.length) {
-      refuse2("Pi delegate does not accept --allow or --claude-arg.", "malformed");
+      refuse3("Pi delegate does not accept --allow or --claude-arg.", "malformed");
     }
     checkSubject(store, stage, subject);
     const run2 = stage === "execute" ? startedRun2(store, subject) : null;
@@ -52666,7 +52855,7 @@ ${source.text}`)
 }
 
 // cli/src/main.ts
-import { existsSync as existsSync13, mkdirSync as mkdirSync12, openSync as openSync2, readFileSync as readFileSync18, rmSync as rmSync9, writeFileSync as writeFileSync7 } from "node:fs";
+import { existsSync as existsSync13, mkdirSync as mkdirSync12, openSync as openSync3, readFileSync as readFileSync18, rmSync as rmSync9, writeFileSync as writeFileSync7 } from "node:fs";
 import { spawn as spawn7, spawnSync as spawnSync9 } from "node:child_process";
 import { join as join26 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
@@ -52717,12 +52906,12 @@ async function serveActions() {
         send2(id2, { error: { code: -32602, message: "Choose a Checkmate tool from tools/list" } });
         continue;
       }
-      const reply = await callActionTool(name2, params?.arguments ?? {}, workspace2, env);
+      const reply2 = await callActionTool(name2, params?.arguments ?? {}, workspace2, env);
       send2(id2, {
         result: {
-          content: [{ type: "text", text: JSON.stringify(reply) }],
-          structuredContent: reply,
-          isError: ["rejected", "invalid_request", "operational_error"].includes(reply.status)
+          content: [{ type: "text", text: JSON.stringify(reply2) }],
+          structuredContent: reply2,
+          isError: ["rejected", "invalid_request", "operational_error"].includes(reply2.status)
         }
       });
     } else send2(id2, { error: { code: -32601, message: "Unknown method" } });
@@ -52791,10 +52980,10 @@ function usageFields({ observedModels: observedModels2, costUsd, costPartial }) 
   ];
 }
 function recorded(response, json) {
-  const { operation, command, data, observedModels: observedModels2, costUsd, costPartial, usageWarning: usageWarning2, ...reply } = response;
+  const { operation, command, data, observedModels: observedModels2, costUsd, costPartial, usageWarning: usageWarning2, ...reply2 } = response;
   if (json)
-    return JSON.stringify({ ...reply, ...data, operation, observedModels: observedModels2, costUsd, costPartial, usageWarning: usageWarning2 });
-  const [first, ...rest] = formatReply(command, { ...reply, data }, false, hostSession(process.env)).split(
+    return JSON.stringify({ ...reply2, ...data, operation, observedModels: observedModels2, costUsd, costPartial, usageWarning: usageWarning2 });
+  const [first, ...rest] = formatReply(command, { ...reply2, data }, false, hostSession(process.env)).split(
     "\n"
   );
   return [[`${first} operation=${operation}`, ...usageFields(response)].join(" "), ...rest].join("\n");
@@ -52822,10 +53011,10 @@ function printHelp(json) {
   const output = json ? JSON.stringify({ status: "completed", subject: "delegate", reasons: [], usage: usage2 }) : ["completed delegate", ...usage2].join("\n");
   process.stdout.write(output + "\n");
 }
-function refuse3(status, subject, error, json) {
-  const { data, ...reply } = refused(status, subject, error);
-  const hint = reply.hint ?? (status === "invalid_request" ? `Usage: ${delegateUsage}` : void 0);
-  print({ ...reply, ...hint ? { hint } : {}, operation: null }, json);
+function refuse4(status, subject, error, json) {
+  const { data, ...reply2 } = refused(status, subject, error);
+  const hint = reply2.hint ?? (status === "invalid_request" ? `Usage: ${delegateUsage}` : void 0);
+  print({ ...reply2, ...hint ? { hint } : {}, operation: null }, json);
 }
 function parseDelegate(tokens) {
   const parsed = parse2(tokens, ["allow", "claude-arg", "timeout", "workspace"]);
@@ -52846,7 +53035,7 @@ function detachDelegate(tokens) {
   const [stage, subject] = parsed.positionals;
   const workspace2 = parsed.values.workspace ?? process.cwd();
   if (selectedHarness(process.env) === "claude" && !parsed.allow.length)
-    return refuse3(
+    return refuse4(
       "rejected",
       subject,
       `delegate needs --allow rules. Minimum: ${minimumRules.join(", ")}`,
@@ -52863,7 +53052,7 @@ function detachDelegate(tokens) {
     {
       cwd: workspace2,
       detached: true,
-      stdio: ["ignore", "ignore", openSync2(file + ".log", "w")]
+      stdio: ["ignore", "ignore", openSync3(file + ".log", "w")]
     }
   );
   child.unref();
@@ -52946,7 +53135,7 @@ async function runDelegate(tokens) {
   if (tokens[0] === "wait") return waitDelegate(tokens);
   if (tokens.includes("--detach")) return detachDelegate(tokens);
   if (/^(pi|claude):(setup|plan|revise|execute)$/.test(process.env.CHECKMATE_ACTOR ?? ""))
-    return refuse3(
+    return refuse4(
       "rejected",
       "delegate",
       "A delegated worker cannot start another delegate.",
@@ -52957,7 +53146,7 @@ async function runDelegate(tokens) {
     parsed = parseDelegate(tokens);
     if (parsed.help) return printHelp(parsed.json);
   } catch (error) {
-    return refuse3("invalid_request", "delegate", error, tokens.includes("--json"));
+    return refuse4("invalid_request", "delegate", error, tokens.includes("--json"));
   }
   const [stage, subject] = parsed.positionals;
   try {
@@ -52981,7 +53170,7 @@ async function runDelegate(tokens) {
     });
     print(response, parsed.json);
   } catch (error) {
-    if (!isBusy(error)) return refuse3("rejected", subject, error, parsed.json);
+    if (!isBusy(error)) return refuse4("rejected", subject, error, parsed.json);
     const reasons2 = [error.message, busyReason];
     print({ status: "operational_error", subject, reasons: reasons2, operation: null }, parsed.json);
   }

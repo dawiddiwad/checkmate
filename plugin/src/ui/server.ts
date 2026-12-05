@@ -107,6 +107,8 @@ import { heading } from './components/page-heading.ts'
 import { htmlType, imageTypes } from './evidence.ts'
 import { emptyState } from './forms.ts'
 import { createHooks, sameSecret } from './hooks.ts'
+import { createWorkApi } from './work-api.ts'
+import type { WorkTypes } from '../work.ts'
 import { actorLimit, html, plural } from './html.ts'
 import { layout } from './layout.ts'
 import { lifecyclePath, lifecycleProof } from './lifecycle.ts'
@@ -153,6 +155,7 @@ export type UiOptions = HookOptions & {
 	env?: Env
 	stopDelays?: StopDelays
 	catalogue?: boolean
+	workTypes?: WorkTypes
 }
 
 export type Ui = { url: string; close(): Promise<void> }
@@ -356,6 +359,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	const csrf = randomBytes(24).toString('hex')
 	const hookToken = workspaceHookToken(options.workspace, options.newHookToken)
 	const hooks = createHooks(store, hookToken, options)
+	const workApi = createWorkApi(store, options.workspace, options.workTypes)
 	const env = { ...(options.env ?? process.env) }
 	const workspace = realpathSync(options.workspace)
 	const pendingModels = new Map<string, ReturnType<typeof discoverModelCatalog>>()
@@ -2591,6 +2595,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			}
 			if (req.method === 'POST' && hooks.handles(request.url.pathname))
 				return await hooks.handle(req, res, request.url.pathname)
+			if (req.method === 'POST' && workApi.handles(request.url.pathname))
+				return await workApi.handle(req, res, request.url)
 			if (req.method === 'GET' || req.method === 'HEAD') return await get(request)
 			if (req.method === 'POST') return await post(request)
 			send(res, 405, 'text/plain; charset=utf-8', 'Method not allowed.', { Allow: 'GET, POST' })
@@ -2611,6 +2617,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		closed = true
 		await requester.close()
 		hooks.close()
+		workApi.close()
 		clearInterval(poll)
 		clearInterval(heartbeat)
 		clearInterval(supervisorWatch)

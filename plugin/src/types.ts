@@ -410,6 +410,69 @@ export type Actions = {
 		stage: 'setup' | 'plan' | 'revise' | 'execute'
 		subject: string
 	}
+	list_work?: {
+		open?: boolean
+		service?: 'qa' | 'factory' | 'oracle' | 'assistant'
+		subject?: string
+	}
+	show_work?: {
+		workId: string
+	}
+	next_work?: {
+		service?: 'qa' | 'factory' | 'oracle' | 'assistant'
+		types?: Array<string>
+	}
+	claim_work?: {
+		workId: string
+		consumer: string
+		kind?: 'builtin' | 'external' | 'human' | 'session'
+		claimSeconds?: number
+	}
+	report_work?: {
+		token: string
+		seq: number
+		items?: Array<
+			| {
+					kind: 'step'
+					step: string
+					who?: string
+					status: 'started' | 'completed' | 'failed' | 'skipped'
+			  }
+			| {
+					kind: 'activity'
+					who?: string
+					text: string
+			  }
+			| {
+					kind: 'usage'
+					observedModels?: Array<string>
+					costUsd?: number
+					costPartial?: boolean
+					modelFallback?: string
+			  }
+			| {
+					kind: 'process'
+					pid: number
+					born: string
+			  }
+			| {
+					kind: 'heartbeat'
+			  }
+		>
+	}
+	finish_work?: {
+		token: string
+		reply?: unknown
+	}
+	fail_work?: {
+		token: string
+		cause: 'agent_unavailable' | 'tool_unavailable' | 'resource_unavailable' | 'refused' | 'deadline'
+		reasons: Array<string>
+	}
+	cancel_work?: {
+		workId: string
+		reason: string
+	}
 }
 
 export type Build = string
@@ -957,6 +1020,19 @@ export type Verification = {
 	id: string
 	seen: boolean
 	saw: string
+}
+
+export type Work = {
+	workId: string
+	type: string
+	subject: string
+	input: unknown
+	cause: string | null
+	dedupeKey: string | null
+	requestedBy: string
+	requestedAt: string
+	deadlineSeconds: number | null
+	attempts: number
 }
 
 export type WorkerRule = {

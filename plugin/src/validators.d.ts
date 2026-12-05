@@ -41,4 +41,5 @@ export const revisionReference: Validator
 export const testLevel: Validator
 export const text: Validator
 export const verification: Validator
+export const work: Validator
 export const workerRule: Validator

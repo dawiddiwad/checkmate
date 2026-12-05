@@ -11,6 +11,7 @@ import type {
 	Profile,
 	Response,
 	Result,
+	Work,
 } from './types.ts'
 import type { Reply } from './store.ts'
 import { canonical, WorkspaceSchemaError } from './store.ts'
@@ -37,6 +38,7 @@ export type Documents = {
 	finding: Finding
 	result: Result
 	response: Response
+	work: Work
 }
 export type PlanDraft = Omit<Plan, 'coverage' | 'tests'> & { tests: Array<Omit<Test, 'readiness' | 'gapIds'>> }
 

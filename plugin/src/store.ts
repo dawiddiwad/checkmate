@@ -15,11 +15,11 @@ export type Reply = {
 	data: Record<string, unknown>
 }
 export type Change = { reply: Reply; subjects: string[] }
-export type Store = { db: DatabaseSync; workspace: string; path: string; via?: string }
+export type Store = { db: DatabaseSync; workspace: string; path: string; via?: string; work?: string }
 export type Operation = { actor: string | undefined; command: string; subject: string; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '8'
+const schemaVersion = '9'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -35,7 +35,8 @@ CREATE TABLE operations (
 	status TEXT NOT NULL,
 	response TEXT NOT NULL,
 	subjects TEXT NOT NULL,
-	via TEXT
+	via TEXT,
+	work_id TEXT
 ) STRICT;
 CREATE TABLE blobs (sha256 TEXT PRIMARY KEY, size INTEGER NOT NULL, bytes BLOB NOT NULL) STRICT;
 CREATE TABLE target_requests (
@@ -308,8 +309,29 @@ CREATE TABLE request_events (
 	detail TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference}
 ) STRICT;
+CREATE TABLE work (
+	work_id TEXT PRIMARY KEY,
+	type TEXT NOT NULL,
+	subject TEXT NOT NULL,
+	cause TEXT REFERENCES work(work_id),
+	dedupe_key TEXT,
+	sha256 TEXT NOT NULL,
+	body TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference}
+) STRICT;
+CREATE TABLE work_events (
+	work_id TEXT NOT NULL REFERENCES work(work_id),
+	at TEXT NOT NULL,
+	step TEXT NOT NULL,
+	who TEXT,
+	status TEXT NOT NULL,
+	detail TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference}
+) STRICT;
 `
 const views = `
+CREATE INDEX work_dedupe_key ON work (dedupe_key);
+CREATE INDEX work_events_work ON work_events (work_id);
 CREATE VIEW latest_plans AS
 	SELECT p.* FROM plan_revisions p
 	WHERE p.revision = (SELECT max(revision) FROM plan_revisions WHERE plan_id = p.plan_id);
@@ -531,7 +553,7 @@ function recordOperation(
 ) {
 	execute(
 		store,
-		'INSERT INTO operations (id, at, actor, command, arguments, status, response, subjects, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+		'INSERT INTO operations (id, at, actor, command, arguments, status, response, subjects, via, work_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
 		operation.id,
 		operation.at,
 		operation.actor,
@@ -540,7 +562,8 @@ function recordOperation(
 		reply.status,
 		canonical(reply),
 		canonical(subjects),
-		store.via ?? null
+		store.via ?? null,
+		store.work ?? null
 	)
 }
 

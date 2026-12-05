@@ -106,7 +106,8 @@ import {
 	isHeld,
 	lostText,
 	failCauses,
-	guardWorkWrites,
+	guardWrites,
+	requirePerson,
 	runWork,
 	settleWork,
 	tokenWork,
@@ -2358,7 +2359,6 @@ const commands: Record<string, Command> = {
 	'work wait': {
 		positionals: ['workId'],
 		flags: { timeout: { min: 1, max: 86400 } },
-		readOnly: true,
 		run: (store, args) => waitWork(store, value(args, 'workId')!, integer(args, 'timeout') ?? 3600),
 		print: workLines,
 	},
@@ -2957,6 +2957,8 @@ function readJson(text: string) {
 	}
 }
 
+const personCommands = /^(work (cancel|claim|recover)|qa |services save)/
+
 export function run(argv: string[], io: Io): Outcome {
 	if (argv[0] === '--version') return { code: 0, output: version() }
 	const json = argv.includes('--json')
@@ -2994,6 +2996,7 @@ export function run(argv: string[], io: Io): Outcome {
 	)
 	let store: Store | undefined
 	try {
+		if (personCommands.test(name)) requirePerson(name, io.env)
 		const actor = command.write ? (value(args, 'actor') ?? defaultActor(workspace, io.env)) : undefined
 		const context: Context = {
 			cwd: io.cwd,
@@ -3011,7 +3014,8 @@ export function run(argv: string[], io: Io): Outcome {
 		store = command.readOnly ? openReadOnlyStore(workspace) : openStore(workspace)
 		store.via = requestOfEnv(io.env)
 		const workCommand = name.startsWith('work ')
-		if (command.write && !workCommand && io.env.CHECKMATE_WORK) guardWorkWrites(store, io.env.CHECKMATE_WORK)
+		// A work command that acts under a claim takes the token itself.
+		if (command.write && !workCommand) guardWrites(store, io.env)
 		// The processes of an ended claim end before a cleanup of its data runs.
 		if (['run begin', 'explore start', 'test'].includes(name)) {
 			settleWork(store)
@@ -3150,6 +3154,7 @@ async function runWorkCommand(tokens: string[]) {
 	let reply: Reply
 	try {
 		requireWellFormed(attempt === undefined || Number.isInteger(attempt), 'Give --attempt as a whole number.')
+		requirePerson('work run', process.env, `${workId}.${attempt}`)
 		reply = await runWork(workspace, workId, process.env, undefined, undefined, attempt)
 		// The cleanup of the data runs when the test has ended and none of its processes is left.
 		const store = openStore(workspace)

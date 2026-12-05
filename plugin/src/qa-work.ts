@@ -3,9 +3,18 @@ import type { Profile, WorkQaExecute, WorkQaPlan, WorkQaSetup } from './types.ts
 import type { WorkBody } from './work.ts'
 import type { Harness } from './pi.ts'
 import type { Env } from './sessions.ts'
-import { completed, one, write } from './store.ts'
+import { all, completed, one, write } from './store.ts'
 import { requireBuild, requireCondition, requireWellFormed, uncoveredRequirements, validate } from './contracts.ts'
-import { endLostProcesses, insertWork, openDuplicate, reserveRunner, settleWork, startRunnerOf } from './work.ts'
+import {
+	endLostProcesses,
+	insertWork,
+	ofClaim,
+	openDuplicate,
+	reserveRunner,
+	settleWork,
+	showWork,
+	startRunnerOf,
+} from './work.ts'
 import { migrationTests, notReadyReasons, planRequest, planRevision, planTools } from './plans.ts'
 import { runInstance, targetRevision } from './targets.ts'
 import { requireValidRecipes } from './recipes.ts'
@@ -115,6 +124,18 @@ export function setupComplete(store: Store, work: WorkBody) {
 	return { targetId: work.subject, revision, operation: saved.id }
 }
 
+// The revision that a save of the work wrote. A later revision can come from a write outside the work.
+// A save that repeats a stored revision wrote none, so the current revision is its revision.
+function savedRevision(store: Store, planId: string, operationId: string) {
+	const saved = one<{ revision: number }>(
+		store,
+		'SELECT revision FROM plan_revisions WHERE plan_id = ? AND operation_id = ?',
+		planId,
+		operationId
+	)
+	return saved?.revision ?? planRevision(store, planId).plan.revision
+}
+
 export function planCheck(store: Store, work: WorkBody) {
 	if (!savedUnder(store, work, 'plan save', 'planId')) return [missing(work, 'plan save')]
 	if (!one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ? AND revision = 1', work.subject))
@@ -137,7 +158,7 @@ export function planComplete(store: Store, work: WorkBody) {
 	)!.ids
 	return {
 		planId: work.subject,
-		revision: planRevision(store, work.subject).plan.revision,
+		revision: savedRevision(store, work.subject, saved.id),
 		operation: saved.id,
 		build,
 		instance,
@@ -168,30 +189,32 @@ export function reviseCheck(store: Store, work: WorkBody) {
 
 export function reviseComplete(store: Store, work: WorkBody) {
 	const saved = savedUnder(store, work, 'plan revise', 'planId')!
-	return { planId: work.subject, revision: planRevision(store, work.subject).plan.revision, operation: saved.id }
+	return { planId: work.subject, revision: savedRevision(store, work.subject, saved.id), operation: saved.id }
 }
 
-// The operation that finished the run, and the work that it was written under.
-function runFinish(store: Store, runId: string) {
-	return one<{ work_id: string | null; response: string }>(
+// The tests of the run whose outcome counts for the work: an outcome that was written under the work, or
+// that the run had when the work was requested. While the work is open, no other write changes the run.
+function countedOutcomes(store: Store, work: WorkBody, runId: string) {
+	return all<{ test_id: string }>(
 		store,
-		'SELECT o.work_id, o.response FROM results r JOIN operations o ON o.id = r.operation_id WHERE r.run_id = ?',
-		runId
-	)
+		`SELECT o.test_id FROM outcomes o JOIN operations p ON p.id = o.operation_id
+			WHERE o.run_id = ? AND (p.work_id = ? OR p.rowid < (
+				SELECT q.rowid FROM work w JOIN operations q ON q.id = w.operation_id WHERE w.work_id = ?))`,
+		runId,
+		work.workId,
+		work.workId
+	).map((row) => row.test_id)
 }
 
 export function executeCheck(store: Store, work: WorkBody) {
-	const { runId } = work.input as WorkQaExecute
-	const finished = runFinish(store, runId)
-	if (finished)
-		return finished.work_id === work.workId
-			? []
-			: [
-					`Run ${runId} was finished outside work ${work.workId}. Stop the work: checkmate work cancel ${work.workId} --reason "<why>".`,
-				]
-	const outcomes = runOutcomes(store, runId)
-	const open = runState(store, runId).request.selectedTestIds.filter((testId) => !outcomes.has(testId))
-	return open.length ? [`Run ${runId} has selected tests with no outcome: ${open.join(', ')}.`] : []
+	const { runId, attempt } = work.input as WorkQaExecute
+	if (currentAttempt(store, runId) !== attempt)
+		return [`Run ${runId} is not in attempt ${attempt}, which work ${work.workId} was requested for.`]
+	const counted = countedOutcomes(store, work, runId)
+	const open = runState(store, runId).request.selectedTestIds.filter((testId) => !counted.includes(testId))
+	return open.length
+		? [`Run ${runId} has selected tests with no outcome under work ${work.workId}: ${open.join(', ')}.`]
+		: []
 }
 
 function replyText(reply: unknown, field: string) {
@@ -199,11 +222,10 @@ function replyText(reply: unknown, field: string) {
 	return typeof value === 'string' && value.trim() ? value : undefined
 }
 
-// Finishes the run in the transaction of the work finish, unless the work already finished it.
+// Finishes the run in the transaction of the work finish. A run that cannot be completed for a failed
+// cleanup or a test closed as error finishes as an operational error.
 export function executeComplete(store: Store, work: WorkBody, reply: unknown, operationId: string, at: string) {
 	const { runId } = work.input as WorkQaExecute
-	const finished = runFinish(store, runId)
-	if (finished) return { ...(JSON.parse(finished.response) as Reply).data, runId }
 	const outcomes = [...runOutcomes(store, runId).values()]
 	const notRun = outcomes.find((item) => item.outcome === 'not_run')
 	const cleanup = replyText(reply, 'cleanup')
@@ -213,7 +235,12 @@ export function executeComplete(store: Store, work: WorkBody, reply: unknown, op
 				cause: notRun.cause ?? 'deadline',
 				reason: notRun.reason ?? 'The deadline is used up before every selected test ran.',
 			}
-		: { completion: outcomes.some((item) => item.outcome === 'error') ? 'operational_error' : 'completed' }
+		: {
+				completion:
+					cleanup === 'failed' || outcomes.some((item) => item.outcome === 'error')
+						? 'operational_error'
+						: 'completed',
+			}
 	const change = recordFinish(store, operationId, at, {
 		runId,
 		...ending,
@@ -333,6 +360,18 @@ function requestReply(work: WorkBody, recorded: boolean, route: string, runner: 
 	})
 }
 
+// The reply of the request that made a work. It requests nothing, so a wait that continues cannot start a
+// second work when the first has ended.
+export function requestedQaWork(store: Store, workId: string, type: QaType, subject: string) {
+	const { work } = showWork(store, workId).data as { work: WorkBody }
+	requireCondition(
+		work.type === type && work.subject === subject,
+		`Work ${workId} is not the ${type} work of ${subject}.`
+	)
+	const local = Boolean((work.input as { launch?: Launch }).launch)
+	return requestReply(work, false, local ? 'builtin' : routeOf(store, type).consumer)
+}
+
 // Requests one QA stage. Every check that decides the request runs in its write transaction. The
 // requester starts the runner that the transaction reserved.
 export function requestQaWork(store: Store, actor: string | undefined, request: QaRequest, env: Env): Reply {
@@ -354,7 +393,7 @@ export function requestQaWork(store: Store, actor: string | undefined, request: 
 				}
 			}
 			requireCondition(
-				!env.CHECKMATE_TOOL_ROLE && !workerActor.test(env.CHECKMATE_ACTOR ?? ''),
+				!ofClaim(env) && !workerActor.test(env.CHECKMATE_ACTOR ?? ''),
 				'A worker cannot request QA work.'
 			)
 			const input = subjectInput(store, request)

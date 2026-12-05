@@ -68,9 +68,10 @@ export const workForms: Record<string, WorkForm> = {
 		fields: [],
 	},
 	'qa.execute': {
-		steps: () => [
+		steps: (work) => [
 			'Do the action of each test on the instance of the run.',
 			'Record a check for each assertion.',
+			`A failed check needs a defect finding before the finish. Record it with checkmate run finding ${work.subject} ${inShell}.`,
 			'Close each test. A test with no checks closes as error, blocked, or not run, with a reason.',
 			'Give the cleanup of the tool session. Then finish. The finish also finishes the run.',
 		],
@@ -78,7 +79,7 @@ export const workForms: Record<string, WorkForm> = {
 			{
 				name: 'cleanup',
 				label: 'Cleanup',
-				help: 'The state of the tool session after the run. Empty means not applicable.',
+				help: 'The state of the tool session after the run. Empty means not applicable. A failed cleanup finishes the run as an operational error.',
 				choices: cleanupStatuses,
 			},
 			{

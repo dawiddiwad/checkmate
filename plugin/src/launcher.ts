@@ -8,17 +8,17 @@ import { closeStore, one, openReadOnlyStore, openStore, removeTemporaryDirectory
 import { findInstance } from './targets.ts'
 import { rejectionLines } from './views.ts'
 import type { Harness } from './pi.ts'
-import { piArgs, piResult, piSavedModelEnv, resolvePiModelArgs } from './pi.ts'
+import { piArgs, piResult, piSavedModelEnv, resolvePiModelArgsHeld } from './pi.ts'
 import { discoverModelCatalog, effortArgs, resolvedEffort } from './model-catalog.ts'
 import { planRequest, planTools } from './plans.ts'
 import { checkRequest, plannedRequest } from './routes.ts'
-import { hold, ownerEnv, signalHeld } from './processes.ts'
+import { hold, runHeld, signalHeld } from './processes.ts'
 import { savedModel, workspaceEnv, type SavedModel } from './settings.ts'
 import { childActionTools } from './action-tools.ts'
 import { claudeToolName, toolName } from './tool-names.ts'
 import planCandidateSchema from '../contracts/plan-candidate.schema.json' with { type: 'json' }
 import planDeltaSchema from '../contracts/plan-delta.schema.json' with { type: 'json' }
-import { dataRules, markerFor, runPrepare } from './resets.ts'
+import { dataRules, markerFor, runPrepareHeld } from './resets.ts'
 import type { ChildCall, Env } from './sessions.ts'
 import { childOutputLimit, executableOnPath, pluginRoot, usageOf } from './sessions.ts'
 import { entriesWords, entryNoun } from './targets.ts'
@@ -362,8 +362,16 @@ function modelFallback(model: WorkerModel, usage: WorkerUsage) {
 	return `The saved ${model.setting} model ${model.saved} could not be used: ${reason} The workers ran on the harness default model${ran}.`
 }
 
-function launchWorker(executable: string, args: string[], options: WorkerOptions): Promise<Launched> {
+// Starts one agent of the claim. The claim is checked immediately before the start: the time before it,
+// for example the selection of a model, can be longer than the claim.
+function launchWorker(
+	workspace: string,
+	executable: string,
+	args: string[],
+	options: WorkerOptions
+): Promise<Launched> {
 	if (process.platform === 'win32') refuse('The launcher supports Linux and macOS.')
+	withStore(workspace, () => undefined)
 	const limit = childOutputLimit(options.harness)
 	return new Promise((resolvePromise) => {
 		const child = spawn(executable, args, {
@@ -669,13 +677,13 @@ function prompt(
 }
 
 // Each tool of the profile that keeps a session closes it, so that no tool session stays open after the run.
-async function closeToolSessions(workspace: string, execution: Execution) {
+async function closeToolSessions(workspace: string, execution: Execution, env: Env) {
 	const values = sessionValues(workspace, execution.run)
 	const closing = recipesFor(workspace, toolNames(workspace, execution)).filter((recipe) => recipe.closeSession)
 	if (!closing.length) return { cleanup: 'not_applicable', cleanupReason: 'No tool session was opened.' }
-	const failures = (await Promise.all(closing.map((recipe) => closeToolSession(workspace, recipe, values)))).filter(
-		(failure) => failure !== null
-	)
+	const failures = (
+		await Promise.all(closing.map((recipe) => closeToolSession(workspace, recipe, values, env)))
+	).filter((failure) => failure !== null)
 	if (failures.length) return { cleanup: 'failed', cleanupReason: failures.join(' ') }
 	return {
 		cleanup: 'completed',
@@ -683,20 +691,16 @@ async function closeToolSessions(workspace: string, execution: Execution) {
 	}
 }
 
-function closeToolSession(workspace: string, recipe: Recipe, values: SessionValues): Promise<string | null> {
+const closeMilliseconds = 5000
+
+// The close command is a held child with the environment of the claim.
+async function closeToolSession(workspace: string, recipe: Recipe, values: SessionValues, env: Env) {
 	const name = `${recipe.capability[0].toUpperCase()}${recipe.capability.slice(1)} session ${values.session}`
 	const args = recipe.closeSession!.map((arg) => filled(arg, values))
-	return new Promise((resolveClose) => {
-		const child = spawn(recipe.name, args, {
-			cwd: workspace,
-			env: { ...process.env, ...ownerEnv() },
-			stdio: 'ignore',
-			timeout: 5000,
-		})
-		hold(child)
-		child.on('error', () => resolveClose(`${name} was not closed: the command is unavailable.`))
-		child.on('close', (code) => resolveClose(code === 0 ? null : `${name} was not closed: exit code ${code}.`))
-	})
+	const ran = await runHeld(recipe.name, args, { cwd: workspace, env, milliseconds: closeMilliseconds })
+	if (!ran.started) return `${name} was not closed: the command is unavailable.`
+	if (ran.timedOut) return `${name} was not closed: the command did not end in ${closeMilliseconds / 1000} seconds.`
+	return ran.status === 0 ? null : `${name} was not closed: exit code ${ran.status}.`
 }
 
 function subjectMatches(reported: string, subject: string) {
@@ -930,33 +934,34 @@ async function runChild(
 	const executable = harness === 'pi' ? 'pi' : 'claude'
 	const role = testId ? 'execute' : 'probe'
 	const servers = workerServers(workspace, execution, pluginRoot)
-	const args = () =>
+	const args = async () =>
 		harness === 'pi'
-			? resolvePiModelArgs(executable, piWorkerArgs(pluginRoot, role, env, model, servers), workspace, env)
+			? resolvePiModelArgsHeld(executable, piWorkerArgs(pluginRoot, role, env, model, servers), workspace, env)
 			: workerArgs(pluginRoot, launch.allow, [...launch.claudeArgs, ...claudeModelArgs(model)], role, servers)
 	const beforeDeadline = Math.max(1, remaining - 30)
 	const requested = launch.timeoutSeconds ?? testSeconds
 	const timeoutSeconds = testId && launch.timeoutSeconds ? requested : Math.min(requested, beforeDeadline)
 	try {
-		const result = await launchOnModel(model, workspace, run.work.workId, () =>
-			launchWorker(executable, args(), {
+		const result = await launchOnModel(model, workspace, run.work.workId, async () =>
+			launchWorker(workspace, executable, await args(), {
 				cwd: workspace,
 				prompt: prompt(run.actor, pluginRoot),
 				timeoutSeconds,
 				harness,
+				// The values of the claim come last, so no value of a recipe replaces one.
 				env: {
-					...env,
-					CHECKMATE_ACTOR: run.actor,
-					CHECKMATE_TOOL_ROLE: role,
-					CHECKMATE_TOOL_SUBJECT: execution.run.run_id,
-					CHECKMATE_TOOL_TEST: testId,
-					CHECKMATE_MARKER: (JSON.parse(execution.run.request) as { marker?: string }).marker ?? '',
 					...testerEnvironment(
 						workspace,
 						sessionValues(workspace, execution.run),
 						toolNames(workspace, execution)
 					),
 					...(harness === 'pi' ? piServerEnv(servers) : {}),
+					...env,
+					CHECKMATE_ACTOR: run.actor,
+					CHECKMATE_TOOL_ROLE: role,
+					CHECKMATE_TOOL_SUBJECT: execution.run.run_id,
+					CHECKMATE_TOOL_TEST: testId,
+					CHECKMATE_MARKER: (JSON.parse(execution.run.request) as { marker?: string }).marker ?? '',
 				},
 			})
 		)
@@ -1009,12 +1014,15 @@ function closeWithin(workspace: string, actor: string, input: CloseInput) {
 
 // The reset command restores the seed data before each test, so one test's records do not change another test's counts.
 // A test that depends on an earlier test in this run continues that test's state, so it runs without a reset before it.
-function resetBeforeTest(workspace: string, subject: string, profile: Profile, test: Test) {
+async function resetBeforeTest(run: Stagework, profile: Profile, test: Test) {
+	const { workspace } = run
+	const subject = run.work.subject
 	if (profile.reset?.owner !== 'checkmate' || profile.reset.perTest === false) return
 	const request = withStore(workspace, (store) => runState(store, subject).request)
 	if (test.dependsOn.some((id) => request.selectedTestIds.includes(id))) return
 	const marker = request.marker ?? withStore(workspace, (store) => markerFor(store, subject))
-	runPrepare(workspace, profile.reset, marker)
+	await runPrepareHeld(workspace, profile.reset, marker, run.env)
+	stopIfAborted()
 }
 
 async function executeStage(run: Stagework) {
@@ -1047,7 +1055,7 @@ async function executeStage(run: Stagework) {
 				reason: 'The deadline is used up before this test ran.',
 			})
 		else {
-			resetBeforeTest(workspace, subject, execution.profile, view.test)
+			await resetBeforeTest(run, execution.profile, view.test)
 			let note = 'The worker returned no result.'
 			for (let attempt = 1; attempt <= testAttempts; attempt++) {
 				const child = await runTestChild(run, execution, view.test, view.remaining)
@@ -1112,7 +1120,7 @@ async function executeStage(run: Stagework) {
 		reportCall(run, 'probe', undefined, probe)
 	}
 	if (stopped) return fail(run, causeOf(stopped), [stopped.message, ...notes])
-	const cleanup = await closeToolSessions(workspace, execution)
+	const cleanup = await closeToolSessions(workspace, execution, run.env)
 	stopIfAborted()
 	finish(run, { ...cleanup, notes, tools: toolNames(workspace, execution) })
 }
@@ -1137,9 +1145,9 @@ async function workerStage(run: Stagework) {
 	for (let round = 1; round <= maxRounds; round++) {
 		let usage: WorkerUsage = {}
 		try {
-			const args = () =>
+			const args = async () =>
 				harness === 'pi'
-					? resolvePiModelArgs(executable, piWorkerArgs(pluginRoot, stage, env, model), workspace, env)
+					? resolvePiModelArgsHeld(executable, piWorkerArgs(pluginRoot, stage, env, model), workspace, env)
 					: workerArgs(pluginRoot, launch.allow, [...launch.claudeArgs, ...claudeModelArgs(model)], stage)
 			const instructions =
 				launch.nativeTools && (stage === 'plan' || stage === 'revise')
@@ -1157,8 +1165,8 @@ async function workerStage(run: Stagework) {
 							brief
 						)
 			attempts = round
-			const result = await launchOnModel(model, workspace, work.workId, () =>
-				launchWorker(executable, args(), {
+			const result = await launchOnModel(model, workspace, work.workId, async () =>
+				launchWorker(workspace, executable, await args(), {
 					cwd: workspace,
 					prompt: instructions,
 					timeoutSeconds,
@@ -1320,6 +1328,8 @@ export async function driveStage(run: BuiltinRun) {
 				if (!claimLost(run.workspace, run.token)) console.error((error as Error).message)
 			}
 		}, claimSeconds * 250)
+		// The place for the resources of the work. A work type that declares needs waits for its lease here,
+		// under the claim and before the first agent starts: awaitLease(store, actor, { token, signal }).
 		const model = await workerModel(run.workspace, run.harness, env, launch.claudeArgs, saved, run.signal)
 		stopIfAborted()
 		const stagework = {

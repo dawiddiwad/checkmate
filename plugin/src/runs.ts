@@ -2,7 +2,7 @@ import type { Actions, Gap, Plan, Result } from './types.ts'
 import actionSchema from '../contracts/actions.schema.json' with { type: 'json' }
 import type { Store } from './store.ts'
 import { all, canonical, completed, digest, execute, one, removeTemporaryDirectory, ulid, write } from './store.ts'
-import { decideWait } from './work.ts'
+import { decideWait, openQaWork } from './work.ts'
 import { acceptWait } from './oracle.ts'
 import type { AssertionResult, ResultTest, Test } from './contracts.ts'
 import type { RetestDefect } from './plans.ts'
@@ -209,14 +209,36 @@ export function requirePermanentSelection(store: Store, runId: string) {
 	)
 }
 
-function startedRun(store: Store, runId: string) {
+// The run of a write. While a qa.execute work is open for the run, only a write under that work changes
+// the run.
+function startedRun(store: Store, runId: string, at: string) {
 	const run = runState(store, runId)
 	requireCondition(
 		!run.finished,
 		`Run ${runId} is finished. A finished run does not change.`,
 		`Run checkmate status ${run.plan.planId} to see the next step.`
 	)
+	const workId = executeWork(store, runId, at)
+	requireCondition(
+		workId === undefined || store.work?.(at) === workId,
+		`Run ${runId} is under work ${workId}. Only a write under the claim of that work changes the run.`,
+		`Wait for the work with checkmate work wait ${workId}, or stop it with checkmate work cancel ${workId} --reason "<why>".`
+	)
 	return run
+}
+
+function executeWork(store: Store, runId: string, at: string) {
+	return openQaWork(store, 'qa.execute', runId, at)
+}
+
+// The finish of the work finishes its run, and a run does not get a new attempt under an open work.
+function requireNoExecuteWork(store: Store, runId: string, at: string) {
+	const workId = executeWork(store, runId, at)
+	requireCondition(
+		workId === undefined,
+		`Run ${runId} is under work ${workId}. The finish of that work finishes the run.`,
+		`Finish the work under its claim with checkmate work finish, or stop it with checkmate work cancel ${workId} --reason "<why>".`
+	)
 }
 
 function selectedTest(run: RunState, testId: string): Test {
@@ -727,7 +749,7 @@ function structuredResult(
 export function checkAssertion(store: Store, actor: string | undefined, input: CheckInput) {
 	let files: EvidenceFile[] = []
 	const reply = write(store, { actor, command: 'run check', subject: input.runId, input }, (operationId, at) => {
-		const run = startedRun(store, input.runId)
+		const run = startedRun(store, input.runId, at)
 		if (run.request.permanent) requirePermanentSelection(store, input.runId)
 		const test = selectedTest(run, input.testId)
 		const assertion = test.assertions.find((assertion) => assertion.id === input.assertionId)
@@ -845,7 +867,7 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 export function closeTest(store: Store, actor: string | undefined, input: CloseInput) {
 	let files: EvidenceFile[] = []
 	const reply = write(store, { actor, command: 'run close', subject: input.runId, input }, (operationId, at) => {
-		const run = startedRun(store, input.runId)
+		const run = startedRun(store, input.runId, at)
 		if (run.request.permanent && input.outcome === undefined) requirePermanentSelection(store, input.runId)
 		const test = selectedTest(run, input.testId)
 		requireOpen(store, input.runId, test.id)
@@ -903,8 +925,8 @@ export function closeTest(store: Store, actor: string | undefined, input: CloseI
 }
 
 export function recordFinding(store: Store, actor: string | undefined, input: { runId: string; finding: unknown }) {
-	return write(store, { actor, command: 'run finding', subject: input.runId, input }, (operationId) => {
-		const run = startedRun(store, input.runId)
+	return write(store, { actor, command: 'run finding', subject: input.runId, input }, (operationId, at) => {
+		const run = startedRun(store, input.runId, at)
 		const finding = validate('finding', input.finding)
 		requireCondition(
 			!run.request.permanent || finding.type === 'defect',
@@ -973,8 +995,8 @@ export function recordFinding(store: Store, actor: string | undefined, input: { 
 }
 
 export function recordGap(store: Store, actor: string | undefined, input: { runId: string; gap: unknown }) {
-	return write(store, { actor, command: 'run gap', subject: input.runId, input }, (operationId) => {
-		const run = startedRun(store, input.runId)
+	return write(store, { actor, command: 'run gap', subject: input.runId, input }, (operationId, at) => {
+		const run = startedRun(store, input.runId, at)
 		requireCondition(
 			!run.request.permanent,
 			'A permanent run does not discover gaps. Close the affected test as blocked with its reason.'
@@ -1027,14 +1049,15 @@ export function finishRun(store: Store, actor: string | undefined, input: Finish
 }
 
 function finish(store: Store, actor: string | undefined, input: FinishInput) {
-	return write(store, { actor, command: 'run finish', subject: input.runId, input }, (operationId, at) =>
-		recordFinish(store, operationId, at, input)
-	)
+	return write(store, { actor, command: 'run finish', subject: input.runId, input }, (operationId, at) => {
+		requireNoExecuteWork(store, input.runId, at)
+		return recordFinish(store, operationId, at, input)
+	})
 }
 
 // Finishes a run inside the transaction of the caller. The finish of a qa.execute work calls it.
 export function recordFinish(store: Store, operationId: string, at: string, input: FinishInput) {
-	const run = startedRun(store, input.runId)
+	const run = startedRun(store, input.runId, at)
 	const completion = requireChoice(input.completion, completions, 'completion (--completion)')
 	const reason =
 		completion === 'interrupted'
@@ -1283,7 +1306,8 @@ export function outcomeCounts(tests: ResultTest[]) {
 
 export function resumeRun(store: Store, actor: string | undefined, input: ResumeInput) {
 	return write(store, { actor, command: 'run resume', subject: input.runId, input }, (operationId, at, actor) => {
-		const run = startedRun(store, input.runId)
+		requireNoExecuteWork(store, input.runId, at)
+		const run = startedRun(store, input.runId, at)
 		const stalled = input.error ?? []
 		requireWellFormed(stalled.length > 0 || input.reason === undefined, '--reason applies only with --error')
 		const reason = stalled.length ? requireText(input.reason, 'reason (--reason) for --error') : null

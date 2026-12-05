@@ -753,7 +753,7 @@
 			}
 		},
 		"request_work": {
-			"description": "Request QA work for the built-in QA consumer, then wait for its end. qa.setup takes a target ID. qa.plan takes a plan ID, the build, and optionally the instance. qa.revise takes a plan ID. qa.execute takes a started run ID. A second call for the same subject returns the same open work and waits again. The operator does not test.",
+			"description": "Request QA work, then wait for its end. qa.setup takes a target ID. qa.plan takes a plan ID, the build, and optionally the instance. qa.revise takes a plan ID. qa.execute takes a started run ID. The request is not the result: only a reply with status completed and a workId says that the work is done. A reply with status running gives the workId and the route. If the route is builtin, call again with the same values and that workId: the call waits for that work and requests nothing. If the route is not builtin, another consumer does the work: report the handoff and stop. The operator does not test.",
 			"type": "object",
 			"additionalProperties": false,
 			"required": ["type", "subject"],
@@ -770,11 +770,15 @@
 				"instance": {
 					"$ref": "#/definitions/id"
 				},
+				"workId": {
+					"$ref": "#/definitions/id",
+					"description": "The work of an earlier reply. With it, the call waits for that work and requests nothing."
+				},
 				"waitSeconds": {
 					"type": "integer",
 					"minimum": 0,
 					"maximum": 3600,
-					"description": "How long to wait for the end of the work. The default is 3600."
+					"description": "How long to wait for the end of the work. The default is 3600 for the built-in route and 0 for any other route."
 				}
 			}
 		},

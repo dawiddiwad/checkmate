@@ -11,7 +11,7 @@
 //    immediately before it sends the signal.
 //
 // Checkmate never signals a process group. A process that it cannot prove is left alive and reported.
-import { spawnSync, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
@@ -28,6 +28,40 @@ export function hold(child: ChildProcess) {
 export function signalHeld(child: ChildProcess, signal: NodeJS.Signals) {
 	if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return
 	child.kill(signal)
+}
+
+export type Ran = { started: boolean; status: number | null; stdout: string; timedOut: boolean }
+
+// Runs a command to its end and does not block this process, so a runner keeps its claim and sees the end
+// of its claim while the command runs. The child is held. Past the time limit, this process ends it.
+export function runHeld(
+	program: string,
+	args: string[],
+	options: { cwd: string; env: NodeJS.ProcessEnv; input?: string; milliseconds: number; outputBytes?: number }
+): Promise<Ran> {
+	return new Promise((resolve) => {
+		const child = spawn(program, args, { cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'ignore'] })
+		hold(child)
+		const limit = options.outputBytes ?? 1024 * 1024
+		let stdout = ''
+		let started = true
+		let timedOut = false
+		const timer = setTimeout(() => {
+			timedOut = true
+			signalHeld(child, 'SIGKILL')
+		}, options.milliseconds)
+		child.stdout.setEncoding('utf8')
+		child.stdout.on('data', (part: string) => {
+			if (stdout.length < limit) stdout += part
+		})
+		child.stdin.on('error', () => {})
+		child.stdin.end(options.input ?? '')
+		child.once('error', () => (started = false))
+		child.once('close', (status) => {
+			clearTimeout(timer)
+			resolve({ started, status, stdout, timedOut })
+		})
+	})
 }
 
 // Ends each child that this process holds: SIGTERM, then SIGKILL after the grace time. With pid, it

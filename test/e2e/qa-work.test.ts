@@ -18,6 +18,8 @@ import { binary } from './packed-cli.ts'
 import { fixture } from '../fixture.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
+import { closeStore, openStore } from '../../plugin/src/store.ts'
+import { requestQaWork } from '../../plugin/src/qa-work.ts'
 
 type Row = Record<string, string | number | null>
 
@@ -73,7 +75,7 @@ function command(workspace: string, env: NodeJS.ProcessEnv, args: string[], inpu
 }
 
 // A workspace with a target on a local fixture and an opened plan. The workers are the fake host qa-host.mjs.
-async function prepared(t: TestContext) {
+async function prepared(t: TestContext, reset?: string) {
 	const workspace = directory(t)
 	t.after(() => endProcessesIn(workspace))
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
@@ -124,7 +126,16 @@ async function prepared(t: TestContext) {
 					.split('\n')
 					.map((line) => JSON.parse(line) as { role: string; work: string })
 			: []
-	await ok(['setup', '--url', app.baseUrl, '--target', 'shop', '--operations', 'read_catalog'])
+	await ok([
+		'setup',
+		'--url',
+		app.baseUrl,
+		'--target',
+		'shop',
+		'--operations',
+		'read_catalog',
+		...(reset ? ['--reset', reset] : []),
+	])
 	await ok([
 		'plan',
 		'open',
@@ -311,7 +322,7 @@ test('Q5: a person finishes qa.execute through the CLI — a finish with an open
 	const before = await count()
 	const early = await run(['work', 'finish'], '', token)
 	assert.equal(early.code, 1, early.output)
-	assert.match(early.output, /Run run-1 has selected tests with no outcome: T1\./)
+	assert.match(early.output, /Run run-1 has selected tests with no outcome under work \w+: T1\./)
 	assert.deepEqual(await count(), before)
 	assert.equal((await ok(['work', 'show', requested.workId])).state, 'claimed')
 	await ok(['run', 'close', 'run-1', 'T1'], '', token)
@@ -362,8 +373,7 @@ test('Q6 and Q7: a cancel ends the worker of a built-in qa.execute and leaves th
 	assert.equal(expired.status, 'interrupted', JSON.stringify(expired))
 	assert.equal(expired.state, 'expired')
 	assert.match(expired.reasons.join(' '), /expired: the claim of qa:claude ended with no result/)
-	// A work command stores the expiry, starts no second attempt, and ends the processes of the claim.
-	await ok(['work', 'recover'])
+	// The wait stored the expiry, started no second attempt, and ended the processes of the claim.
 	assert.ok(await ended(child), 'The worker of the expired claim still runs.')
 	const steps = await query(`SELECT step FROM work_events WHERE work_id = '${lost.workId}' ORDER BY rowid`)
 	assert.equal(steps.filter((row) => row.step === 'claimed').length, 1)
@@ -409,10 +419,10 @@ async function mcpCalls(workspace: string, env: NodeJS.ProcessEnv, calls: Array<
 		.map((line) => JSON.parse(line))
 }
 
-test('request_work requests the stage and returns the wait reply; a second call returns the same open work; a worker session does not get the tool.', async ({
+test('request_work requests the stage and returns the wait reply; a second call returns the same open work; a call with the work ID waits for that work and requests nothing; another route is a handoff; a worker session does not get the tool.', async ({
 	t,
 }) => {
-	const { workspace, env, ok, runReady, sleeper } = await prepared(t)
+	const { workspace, env, ok, query, route, runReady, sleeper } = await prepared(t)
 	await runReady()
 	const request = ['checkmate_request_work', { type: 'qa.execute', subject: 'run-1', waitSeconds: 1 }] as [
 		string,
@@ -426,6 +436,12 @@ test('request_work requests the stage and returns the wait reply; a second call 
 	assert.deepEqual([again.status, again.workId, again.recorded], ['running', running.workId, false])
 	await sleeper()
 	await ok(['work', 'cancel', running.workId, '--reason', 'Wrong worker.'])
+	const [, , waited] = await mcpCalls(workspace, env, [
+		['checkmate_request_work', { type: 'qa.execute', subject: 'run-1', workId: running.workId, waitSeconds: 30 }],
+	])
+	const ended = waited.result.structuredContent
+	assert.deepEqual([ended.status, ended.workId, ended.recorded], ['interrupted', running.workId, false])
+	assert.deepEqual(await query('SELECT count(*) AS works FROM work'), [{ works: 1 }])
 	await ok(['run', 'resume', 'run-1'])
 	const [, , done] = await mcpCalls(workspace, env, [
 		['checkmate_request_work', { type: 'qa.execute', subject: 'run-1', waitSeconds: 60 }],
@@ -436,6 +452,14 @@ test('request_work requests the stage and returns the wait reply; a second call 
 		['completed', 'qa.execute', 'result', 'completed', true],
 		JSON.stringify(result)
 	)
+	await ok(['run', 'begin', 'run-2', 'ticket@1', '--build', 'b2', '--tests', 'T1'])
+	await route({ consumer: 'human' })
+	const [, , other] = await mcpCalls(workspace, env, [
+		['checkmate_request_work', { type: 'qa.execute', subject: 'run-2' }],
+	])
+	const handoff = other.result.structuredContent
+	assert.deepEqual([handoff.status, handoff.route, handoff.recorded], ['running', 'human', true])
+	assert.match(handoff.reasons.join(' '), /waits for the human consumer\. Checkmate does not run it\./)
 	const [, workerInventory] = await mcpCalls(workspace, { ...env, CHECKMATE_TOOL_ROLE: 'execute' }, [])
 	assert.ok(
 		!workerInventory.result.tools.some((tool: { name: string }) => tool.name === 'checkmate_request_work'),
@@ -457,4 +481,155 @@ test('work wait says running at its time limit with exit code 0, and interrupted
 	assert.equal(cancelled.code, 1, cancelled.output)
 	assert.deepEqual([cancelled.body.status, cancelled.body.state], ['interrupted', 'cancelled'])
 	assert.match(cancelled.body.reasons.join(' '), /oracle cancelled work .*: Wrong build\./)
+})
+
+const check = ['run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-']
+
+test('Q1: a process of a claim with no claim token writes nothing, as a stage worker and as a marked process, and it cannot run a command of a person.', async ({
+	t,
+}) => {
+	const { ok, run, query, runReady } = await prepared(t)
+	await runReady()
+	const worked = await run(['qa', 'execute', 'run-1', '--wait', '60'], '', { QA_MODE: 'tokenless' })
+	assert.notEqual(worked.body.completion, 'completed', worked.output)
+	assert.deepEqual(
+		await query("SELECT command FROM operations WHERE command = 'run check' AND status = 'completed'"),
+		[]
+	)
+	const [refused] = await query("SELECT response FROM operations WHERE command = 'run check' AND status = 'rejected'")
+	assert.match(String(refused.response), /This process belongs to a claim, and it has no claim token\./)
+	await ok(['run', 'begin', 'run-2', 'ticket@1', '--build', 'b2', '--tests', 'T1'])
+	const second = ['run', 'check', 'run-2', 'T1', 'A1', '--observed', '240', '--evidence', '-']
+	for (const mark of [{ CHECKMATE_OWNER: 'a'.repeat(32) }, { CHECKMATE_TOOL_ROLE: 'execute' }]) {
+		const write = await run(second, 'HTTP 200: 240', mark)
+		assert.equal(write.code, 1, write.output)
+		assert.match(write.output, /This process belongs to a claim, and it has no claim token\./)
+	}
+	assert.deepEqual(await query("SELECT test_id FROM assertion_results WHERE run_id = 'run-2'"), [])
+	const requested = await ok(['qa', 'execute', 'run-2'], '', { QA_MODE: 'sleep' })
+	for (const words of [
+		['work', 'cancel', requested.workId, '--reason', 'I am the agent.'],
+		['work', 'recover'],
+		['qa', 'plan', 'ticket', '--build', 'b1'],
+		['services', 'save'],
+	]) {
+		const person = await run(words, '{}', { CHECKMATE_OWNER: 'a'.repeat(32), CHECKMATE_WORK: 'no-such-token' })
+		assert.equal(person.code, 1, person.output)
+		assert.match(person.output, /A process of a claim cannot run checkmate /)
+	}
+	assert.equal((await ok(['work', 'show', requested.workId])).state, 'claimed')
+})
+
+test('Q2: while a qa.execute work is open, a write to its run from outside the work is refused, and the work cannot finish on it.', async ({
+	t,
+}) => {
+	const { ok, run, query, route, runReady } = await prepared(t)
+	await runReady()
+	await route({ consumer: 'human' })
+	const requested = await ok(['qa', 'execute', 'run-1'])
+	const claimed = await ok(['work', 'claim', requested.workId, '--consumer', 'ada', '--kind', 'human'])
+	const token = { CHECKMATE_WORK: claimed.token }
+	const outside = await run(check, 'HTTP 200: 240')
+	assert.equal(outside.code, 1, outside.output)
+	assert.match(outside.output, new RegExp(`Run run-1 is under work ${requested.workId}\\.`))
+	assert.deepEqual(await query("SELECT test_id FROM assertion_results WHERE run_id = 'run-1'"), [])
+	const early = await run(['work', 'finish'], '', token)
+	assert.equal(early.code, 1, early.output)
+	await ok(check, 'HTTP 200: 240', token)
+	await ok(['run', 'close', 'run-1', 'T1'], '', token)
+	assert.equal((await ok(['work', 'finish'], '', token)).state, 'result')
+})
+
+test('Q5 and Q7: run finish and run resume are refused while a qa.execute work is open, also with its token; after a cancel the run is started, and a person finishes it as interrupted.', async ({
+	t,
+}) => {
+	const { ok, run, query, route, runReady } = await prepared(t)
+	await runReady()
+	await route({ consumer: 'human' })
+	const requested = await ok(['qa', 'execute', 'run-1'])
+	const claimed = await ok(['work', 'claim', requested.workId, '--consumer', 'ada', '--kind', 'human'])
+	const token = { CHECKMATE_WORK: claimed.token }
+	await ok(check, 'HTTP 200: 240', token)
+	await ok(['run', 'close', 'run-1', 'T1'], '', token)
+	const cleanup = ['--cleanup', 'not_applicable', '--cleanup-reason', 'No tool session was opened.']
+	const finish = ['run', 'finish', 'run-1', '--completion', 'completed', ...cleanup]
+	for (const [words, env] of [
+		[finish, token],
+		[finish, {}],
+		[['run', 'resume', 'run-1'], token],
+		[['run', 'resume', 'run-1'], {}],
+	] as Array<[string[], NodeJS.ProcessEnv]>) {
+		const refused = await run(words, '', env)
+		assert.equal(refused.code, 1, refused.output)
+		assert.match(refused.output, new RegExp(`Run run-1 is under work ${requested.workId}\\.`))
+	}
+	assert.deepEqual(await query("SELECT run_id FROM results WHERE run_id = 'run-1'"), [])
+	await ok(['work', 'cancel', requested.workId, '--reason', 'Wrong build.'])
+	assert.equal((await ok(['run', 'show', 'run-1'])).state, 'started')
+	const { body: interrupted } = await run([
+		'run',
+		'finish',
+		'run-1',
+		'--completion',
+		'interrupted',
+		'--cause',
+		'host_stopped',
+		'--reason',
+		'The work was cancelled.',
+		...cleanup,
+	])
+	assert.equal(interrupted.completion, 'interrupted', JSON.stringify(interrupted))
+})
+
+test('Q6: the reset before a test is a held child with the token and the mark of the claim, and the claim stays live while it runs.', async ({
+	t,
+}) => {
+	const { workspace, ok, route, query } = await prepared(t, 'node reset.mjs')
+	const seen = join(workspace, 'reset.json')
+	// The reset of the runner takes longer than the claim time. The reset of run begin has no mark and ends at once.
+	writeFileSync(
+		join(workspace, 'reset.mjs'),
+		`import { writeFileSync } from 'node:fs'
+if (process.env.CHECKMATE_OWNER) {
+	writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ work: process.env.CHECKMATE_WORK ?? null }))
+	await new Promise((resolve) => setTimeout(resolve, 7000))
+}
+`
+	)
+	await ok(['plan', 'save', 'ticket'], JSON.stringify(planBody))
+	await ok(['plan', 'approve', 'ticket@1', '--rationale', 'Run it.'])
+	await ok(['run', 'begin', 'run-1', 'ticket@1', '--build', 'b1', '--tests', 'T1'])
+	await route({ consumer: 'builtin', claimSeconds: 3 })
+	const done = await ok(['qa', 'execute', 'run-1', '--wait', '60'])
+	assert.deepEqual([done.status, done.completion], ['completed', 'completed'], JSON.stringify(done))
+	const { work } = JSON.parse(readFileSync(seen, 'utf8')) as { work: string | null }
+	assert.ok(work, 'The reset got no claim token.')
+	const steps = await query(`SELECT step FROM work_events WHERE work_id = '${done.workId}' ORDER BY rowid`)
+	assert.equal(steps.at(-1)!.step, 'result')
+})
+
+test('Q9: a wait on a work whose runner stopped before it claimed returns at once with the recovery command.', async ({
+	t,
+}) => {
+	const { workspace, env, run, runReady } = await prepared(t)
+	await runReady()
+	const opened = openStore(workspace)
+	const requested = requestQaWork(
+		opened,
+		'oracle',
+		{ type: 'qa.execute', subject: 'run-1', allow: [], claudeArgs: [], nativeTools: false },
+		{ ...env, NODE_OPTIONS: '--require=/nonexistent/checkmate-stop.cjs' }
+	)
+	closeStore(opened)
+	const workId = String(requested.data.workId)
+	const started = Date.now()
+	const waited = await run(['work', 'wait', workId, '--timeout', '40'])
+	assert.ok(Date.now() - started < 30000, 'The wait did not return before its time limit.')
+	assert.equal(waited.code, 1, waited.output)
+	assert.deepEqual(
+		[waited.body.status, waited.body.state, waited.body.runner],
+		['operational_error', 'requested', 'stranded']
+	)
+	assert.match(waited.body.reasons.join(' '), /its runner stopped before it claimed/)
+	assert.equal(waited.body.hint, `Run checkmate work run ${workId}.`)
 })

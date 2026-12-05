@@ -641,6 +641,42 @@ export function guardWorkWrites(store: Store, token: string) {
 	store.work = (at) => liveClaim(store, token, new Date(at)).body.workId
 }
 
+// A runner gives each process that it starts the owner mark of its claim, and each stage worker a role.
+// So a process with one of them is an agent of a claim, not a person.
+export function ofClaim(env: Env) {
+	return env[ownerName] !== undefined || env.CHECKMATE_TOOL_ROLE !== undefined
+}
+
+// The rule of the writes of a process. With a claim token, each write is under the live claim. An agent
+// of a claim that has no token writes nothing: it does not write as a person.
+export function guardWrites(store: Store, env: Env) {
+	if (env.CHECKMATE_WORK) return guardWorkWrites(store, env.CHECKMATE_WORK)
+	if (ofClaim(env))
+		store.work = () => {
+			throw new Refusal(
+				'prohibited',
+				'This process belongs to a claim, and it has no claim token.',
+				'Set CHECKMATE_WORK to the token of the claim.'
+			)
+		}
+}
+
+// The commands of a person. An agent of a claim cannot run them, with or without a token. The runner
+// that Checkmate started for a claim runs only that claim.
+export function requirePerson(name: string, env: Env, runs?: string) {
+	if (!ofClaim(env) || (runs !== undefined && env[ownerOfName] === runs)) return
+	throw new Refusal(
+		'prohibited',
+		`A process of a claim cannot run checkmate ${name}.`,
+		'A person runs this command in a shell of their own.'
+	)
+}
+
+// The open work of a QA type for a subject.
+export function openQaWork(store: Store, type: string, subject: string, at: string) {
+	return openDuplicate(store, type, `${type}:${subject}`, new Date(at))?.body.workId
+}
+
 function lastActivity(store: Store, workId: string, who: string) {
 	return one<{ at: string }>(
 		store,
@@ -1280,6 +1316,20 @@ function endedWorkReply(store: Store, workId: string, now = new Date()): Reply |
 	return undefined
 }
 
+// The reply of a wait on a work whose runner stopped before it claimed. No wait ends this state.
+function strandedWorkReply(store: Store, workId: string): Reply | undefined {
+	const { body, state } = loadWork(store, workId, new Date())
+	const runner = runnerOf(store.workspace, workId, state)
+	if (runner?.state !== 'stranded') return undefined
+	return {
+		status: 'operational_error',
+		subject: workId,
+		reasons: [strandedText(workId)],
+		hint: `Run ${runner.recovery}.`,
+		data: { workId, type: body.type, subject: body.subject, state: state.state, runner: runner.state },
+	}
+}
+
 function runningWorkReply(store: Store, workId: string, seconds: number): Reply {
 	const { body, state } = loadWork(store, workId, new Date())
 	return {
@@ -1292,23 +1342,30 @@ function runningWorkReply(store: Store, workId: string, seconds: number): Reply 
 }
 
 // The runner ends the processes of a claim after it stores the end of the claim. A wait gives the end
-// when they are gone, so that the next request is not refused for them. It waits for them at most this
-// long: a record that stays is for checkmate work recover.
+// when they are gone, so that the next request is not refused for them. It gives a live runner this long.
+// Then the wait ends them itself: their runner is gone.
 const processEndMilliseconds = 10000
 
 export type WaitClock = { until: number; endedAt?: number }
 
-// One read of a wait: the reply when the wait is over, else undefined. It only reads.
+// One read of a wait: the reply when the wait is over, else undefined. A wait is over at an end of the
+// work, at a stranded runner, and at its time limit. At an end, it stores an expiry that only the clock
+// knows.
 export function readWait(store: Store, workId: string, seconds: number, clock: WaitClock): Reply | undefined {
-	const ended = endedWorkReply(store, workId)
 	const now = Date.now()
-	if (!ended) return now >= clock.until ? runningWorkReply(store, workId, seconds) : undefined
+	if (!endedWorkReply(store, workId))
+		return (
+			strandedWorkReply(store, workId) ??
+			(now >= clock.until ? runningWorkReply(store, workId, seconds) : undefined)
+		)
+	if (clock.endedAt === undefined) settleWork(store)
 	clock.endedAt ??= now
-	const limit = Math.min(clock.until, clock.endedAt + processEndMilliseconds)
-	return !hasOwnedProcesses(store, workId) || now >= limit ? ended : undefined
+	if (!hasOwnedProcesses(store, workId)) return endedWorkReply(store, workId)
+	if (now < Math.min(clock.until, clock.endedAt + processEndMilliseconds)) return undefined
+	endLostProcesses(store, workId)
+	return endedWorkReply(store, workId)
 }
 
-// Waits for the end of a work. It only reads.
 export function waitWork(store: Store, workId: string, seconds: number): Reply {
 	const clock = { until: Date.now() + seconds * 1000 }
 	for (;;) {
@@ -1809,7 +1866,14 @@ export async function runWork(
 					token,
 					harness,
 					signal: controller.signal,
-					env: { ...env, CHECKMATE_WORK: token, CHECKMATE_HARNESS: harness, [ownerName]: owner },
+					// No child is the runner of the claim, so no child gets the name of the claim.
+					env: {
+						...env,
+						CHECKMATE_WORK: token,
+						CHECKMATE_HARNESS: harness,
+						[ownerName]: owner,
+						[ownerOfName]: undefined,
+					},
 				}),
 				stopped,
 			])

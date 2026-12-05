@@ -411,6 +411,7 @@ export type Actions = {
 		subject: string
 		build?: string
 		instance?: string
+		workId?: string
 		waitSeconds?: number
 	}
 	list_work?: {

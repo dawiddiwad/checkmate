@@ -3631,7 +3631,6 @@ if (args.includes('stream-json')) {
     if (quote.totalPLN !== 240 || !input.includes('ui-run')) throw Error('Wrong build or run')
     run(['run','check','ui-run','T1','A1','--observed','240','--evidence','-'], JSON.stringify(quote))
     run(['run','close','ui-run','T1'])
-    run(['run','finish','ui-run','--completion','completed','--cleanup','completed','--cleanup-reason','No test data.'])
     console.log(JSON.stringify({type:'result',subtype:'success',structured_output:{status:'completed',subject:'ui-run',reasons:[]}}))
   }).catch(e => { console.error(e); process.exitCode = 1 })
 }
@@ -3769,7 +3768,6 @@ if (response.status !== 200 || quote.totalPLN !== 240) throw Error('The fixed lo
 const invoke = (args, input = '') => execFileSync(process.execPath, [cli, ...args], { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] })
 invoke(['run', 'check', 'pi-ui-run', 'T1', 'A1', '--observed', String(quote.totalPLN), '--evidence', '-'], JSON.stringify({ status: response.status, quote }))
 invoke(['run', 'close', 'pi-ui-run', 'T1'])
-invoke(['run', 'finish', 'pi-ui-run', '--completion', 'completed', '--cleanup', 'completed', '--cleanup-reason', 'No test data.'])
 `
 	const workerCommand = `node --input-type=module -e ${shell(workerScript)}`
 	const provider = createServer(async (req, res) => {
@@ -4064,8 +4062,16 @@ invoke(['run', 'finish', 'pi-ui-run', '--completion', 'completed', '--cleanup', 
 		{ command: 'run begin', actor: `oracle via request ${piRequestId}` },
 		{ command: 'run check', actor: 'pi:execute' },
 		{ command: 'run close', actor: 'pi:execute' },
-		{ command: 'run finish', actor: 'pi:execute' },
 	])
+	// The finish of the work finishes the run. The worker does not.
+	assert.deepEqual(
+		(
+			await piQuery(
+				"SELECT o.command FROM results r JOIN operations o ON o.id = r.operation_id WHERE r.run_id='pi-ui-run'"
+			)
+		).rows,
+		[{ command: 'work finish' }]
+	)
 	assert.equal((await piQuery("SELECT count(*) AS n FROM operations WHERE command='request permit'")).rows[0].n, 2)
 	assert.deepEqual((await piQuery("SELECT DISTINCT actor FROM operations WHERE command='request permit'")).rows, [
 		{ actor: 'oracle' },
@@ -4079,7 +4085,7 @@ invoke(['run', 'finish', 'pi-ui-run', '--completion', 'completed', '--cleanup', 
 	assert.equal(
 		(
 			await piQuery(
-				"SELECT actor FROM operations WHERE command='run finish' AND json_extract(arguments, '$.runId')='pi-ui-run'"
+				"SELECT o.actor FROM results r JOIN operations o ON o.id = r.operation_id WHERE r.run_id='pi-ui-run'"
 			)
 		).rows[0].actor,
 		'pi:execute'
@@ -4892,7 +4898,6 @@ fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r
   if (!process.env.QA_FINISH) execFileSync(process.execPath, [plugin + '/dist/checkmate.js', 'run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-'], { input: JSON.stringify(quote), stdio: ['pipe', 'pipe', 'inherit'] })
   if (process.env.QA_FINISH) {
     execFileSync(process.execPath, [plugin + '/dist/checkmate.js', 'run', 'close', 'run-1', 'T1'])
-    execFileSync(process.execPath, [plugin + '/dist/checkmate.js', 'run', 'finish', 'run-1', '--completion', 'completed', '--cleanup', 'completed', '--cleanup-reason', 'No test data.'])
     console.log(JSON.stringify({type:'result',subtype:'success',structured_output:{status:'completed',subject:'run-1',reasons:[]}}))
     return
   }

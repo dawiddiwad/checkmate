@@ -7,8 +7,8 @@ import type { Actions } from './types.ts'
 import { Refusal, refused } from './contracts.ts'
 import { explorationStatus } from './explorers.ts'
 import { settleEnded } from './cleanups.ts'
-import { guardWorkWrites, readWait, settleWork } from './work.ts'
-import { requestQaWork } from './qa-work.ts'
+import { guardWrites, readWait, requirePerson, settleWork } from './work.ts'
+import { requestQaWork, requestedQaWork } from './qa-work.ts'
 import { pluginRoot, type Env } from './sessions.ts'
 import {
 	busyReason,
@@ -191,11 +191,11 @@ export function actionOutput(reply: Reply) {
 	return { ...envelope, ...data }
 }
 
-// Waits for the end of a work without blocking the event loop. It reads only.
+// Waits for the end of a work without blocking the event loop.
 async function waitForWork(workspace: string, workId: string, seconds: number): Promise<Reply> {
 	const clock = { until: Date.now() + seconds * 1000 }
 	for (;;) {
-		const store = openReadOnlyStore(workspace)
+		const store = openStore(workspace)
 		try {
 			const reply = readWait(store, workId, seconds, clock)
 			if (reply) return reply
@@ -242,21 +242,33 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 		const parsed = actionInput(name, input)
 		store = readActions.includes(name) ? openReadOnlyStore(workspace) : openStore(workspace)
 		store.via = requestOfEnv(env)
-		if (env.CHECKMATE_WORK && !readActions.includes(name)) guardWorkWrites(store, env.CHECKMATE_WORK)
+		if (!readActions.includes(name)) guardWrites(store, env)
 		if (name === 'request_work') {
-			const { waitSeconds, ...request } = parsed as NonNullable<Actions['request_work']>
-			const requested = requestQaWork(
-				store,
-				defaultActor(workspace, env),
-				{ ...request, allow: [], claudeArgs: [], nativeTools: true },
-				env
-			)
+			requirePerson(tool, env)
+			const { waitSeconds, workId: earlier, ...request } = parsed as NonNullable<Actions['request_work']>
+			const requested = earlier
+				? requestedQaWork(store, earlier, request.type, request.subject)
+				: requestQaWork(
+						store,
+						defaultActor(workspace, env),
+						{ ...request, allow: [], claudeArgs: [], nativeTools: true },
+						env
+					)
 			closeStore(store)
 			store = undefined
 			const { workId, recorded, route } = requested.data as { workId: string; recorded: boolean; route: string }
-			if (route !== 'builtin') return actionOutput(actionRecovery(name, requested))
-			const waited = await waitForWork(workspace, workId, waitSeconds ?? 3600)
-			return actionOutput(actionRecovery(name, { ...waited, data: { ...waited.data, workId, recorded } }))
+			const builtin = route === 'builtin'
+			const waited = await waitForWork(workspace, workId, waitSeconds ?? (builtin ? 3600 : 0))
+			// The request of a work for another consumer is a handoff. It is not the result of the stage.
+			const reply: Reply =
+				waited.status === 'running' && !builtin
+					? {
+							...waited,
+							reasons: [`Work ${workId} waits for the ${route} consumer. Checkmate does not run it.`],
+							hint: 'Report the handoff and the work ID. Then stop.',
+						}
+					: waited
+			return actionOutput(actionRecovery(name, { ...reply, data: { ...reply.data, workId, recorded, route } }))
 		}
 		if (name === 'test_status') {
 			const { explorationId, waitSeconds } = parsed as NonNullable<Actions['test_status']>

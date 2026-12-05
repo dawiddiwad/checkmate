@@ -231,7 +231,7 @@ Checkmate derives the state of a work from its events and the clock. No command 
 
 `work finish` runs the completion check of the work type. `--reply` reads the JSON reply on standard input. A check that fails returns `rejected` with reasons. The claim stays open, so repair and finish again. A repeated finish with the same token returns the stored reply. A finish with an old token is refused.
 
-`work wait` waits for the end of a work and only reads. It reads the work every 500 ms until the work ends or `--timeout` passes. The default is 3600 seconds, the maximum is 86400. The reply gives `workId`, `type`, `subject`, `state`, and the usage that the consumer reported in its progress: `observedModels`, `costUsd`, `costPartial`, and `modelFallback`.
+`work wait` waits for the end of a work. It reads the work every 500 ms until the work ends, its runner is stranded, or `--timeout` passes. At the end of the work, the wait stores an expiry that only the clock knows, and ends the processes of the claims of the work. So a wait also ends them when their runner is gone. The default is 3600 seconds, the maximum is 86400. The reply gives `workId`, `type`, `subject`, `state`, and the usage that the consumer reported in its progress: `observedModels`, `costUsd`, `costPartial`, and `modelFallback`.
 
 | State of the work          | Status              | Reasons and data                                                                          | Exit code |
 | -------------------------- | ------------------- | ----------------------------------------------------------------------------------------- | --------- |
@@ -240,6 +240,7 @@ Checkmate derives the state of a work from its events and the clock. No command 
 | `failed`, other cause      | `operational_error` | The reasons of the failure. `cause` in the data.                                          | 1         |
 | `cancelled`                | `interrupted`       | Who cancelled the work, and the reason.                                                   | 1         |
 | `expired`                  | `interrupted`       | The claim that ended with no result, or no claim.                                         | 1         |
+| Open, runner stranded      | `operational_error` | The runner stopped before it claimed. The hint is `Run checkmate work run <workId>.`      | 1         |
 | Open at the time limit     | `running`           | The hint is `Run checkmate work wait <workId> again.`                                     | 0         |
 
 The `work report`, `work finish`, and `work fail` commands read the token from `--token`, or else from `CHECKMATE_WORK`. Set `CHECKMATE_WORK` to the token when a consumer writes records under its claim. This applies to the commands of the plugin CLI and to the action tools. Each of these write commands then records the work ID in its operation. A token that is not live refuses the write before it changes a record. Checkmate checks the claim again inside the transaction of each write. The built-in QA consumer gives its token to each worker that it starts in `CHECKMATE_WORK`.
@@ -480,16 +481,18 @@ A suspended computer does not report. When the suspend is longer than the claim 
 
 The four QA stages are work: setup, plan, revise, and execute. A `qa` command or the `request_work` tool requests the work. The route of the work type decides the consumer: the built-in QA consumer, an external consumer, or a person on the work page. The subject is the plain ID. The dedupe key is `<type>:<subject>`.
 
-| Type         | Subject   | Input                                                                                                   | Completion check                                                                                                                                   | `completed` detail                                                                   |
-| ------------ | --------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `qa.setup`   | target ID | [`work-qa-setup`](../plugin/contracts/work-qa-setup.schema.json): `targetId`, `launch`                  | A `target save` of the target under this work that was not refused.                                                                                | `targetId`, `revision`, `operation`                                                  |
-| `qa.plan`    | plan ID   | [`work-qa-plan`](../plugin/contracts/work-qa-plan.schema.json): `planId`, `build`, `instance`, `launch` | A `plan save` of the plan under this work. Revision 1 exists. Each requirement has a test or an open gap.                                          | `planId`, `revision`, `operation`, `build`, `instance`, `notReady`, `explorationIds` |
-| `qa.revise`  | plan ID   | [`work-qa-revise`](../plugin/contracts/work-qa-revise.schema.json): `planId`, `launch`                  | A `plan revise` of the plan under this work. No decision is pending and no check needs a migration.                                                | `planId`, `revision`, `operation`                                                    |
-| `qa.execute` | run ID    | [`work-qa-execute`](../plugin/contracts/work-qa-execute.schema.json): `runId`, `attempt`, `launch`      | Each selected test of the run has an outcome in the current attempt. A finished run passes only when its `run finish` was written under this work. | The data of the run finish, and `runId`                                              |
+| Type         | Subject   | Input                                                                                                   | Completion check                                                                                                                                  | `completed` detail                                                                   |
+| ------------ | --------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `qa.setup`   | target ID | [`work-qa-setup`](../plugin/contracts/work-qa-setup.schema.json): `targetId`, `launch`                  | A `target save` of the target under this work that was not refused.                                                                               | `targetId`, `revision`, `operation`                                                  |
+| `qa.plan`    | plan ID   | [`work-qa-plan`](../plugin/contracts/work-qa-plan.schema.json): `planId`, `build`, `instance`, `launch` | A `plan save` of the plan under this work. Revision 1 exists. Each requirement has a test or an open gap.                                         | `planId`, `revision`, `operation`, `build`, `instance`, `notReady`, `explorationIds` |
+| `qa.revise`  | plan ID   | [`work-qa-revise`](../plugin/contracts/work-qa-revise.schema.json): `planId`, `launch`                  | A `plan revise` of the plan under this work. No decision is pending and no check needs a migration.                                               | `planId`, `revision`, `operation`                                                    |
+| `qa.execute` | run ID    | [`work-qa-execute`](../plugin/contracts/work-qa-execute.schema.json): `runId`, `attempt`, `launch`      | The run is in the attempt of the request. Each selected test has an outcome that was written under this work, or that the run had at the request. | The data of the run finish, and `runId`                                              |
 
 The check reads only the operations that have the work ID of this work, in the transaction of the finish. The reply of a consumer is no proof. `attempt` of `qa.execute` is the attempt of the run at the request.
 
-The finish of `qa.execute` also finishes the run in the same transaction, when the run is not finished. The completion is `interrupted` when a test is `not_run`, `operational_error` when a test is an `error`, and else `completed`. The reply of the finish can give `cleanup` and `cleanupReason`. The defaults are `not_applicable` and `The consumer reported no tool session.`. When the run was finished outside this work, the check refuses the finish. Cancel the work.
+While a `qa.execute` work is open, its run belongs to the work. A check, a close, a finding, or a gap of the run is accepted only under the claim of the work. `run finish` and `run resume` are refused, also under the claim: only the finish of the work finishes the run. An outcome that the run had before the request stays and counts.
+
+The finish of `qa.execute` finishes the run in the same transaction. The completion is `interrupted` when a test is `not_run`, `operational_error` when a test is an `error` or the cleanup is `failed`, and else `completed`. The reply of the finish can give `cleanup` and `cleanupReason`. The defaults are `not_applicable` and `The consumer reported no tool session.`. A failed check needs a defect finding before the finish. Record it under the claim with `checkmate run finding <runId>`.
 
 #### Request stage work
 
@@ -509,15 +512,25 @@ The request reads the subject after the write lock:
 - `qa revise` needs a plan revision with a pending decision or a check to migrate.
 - `qa execute` needs a started run that is not finished. The authentication of the target must be the same as at `run begin`. The promotion of a permanent run must be valid.
 
-A request is also refused when a worker sends it (`CHECKMATE_TOOL_ROLE` is set, or the actor is a worker actor such as `claude:plan`), and while the processes of an ended claim are left. When an open work has the same type and subject, the request starts nothing. It returns that work with `recorded: false`.
+A request is also refused when a process of a claim sends it, or the actor is a worker actor such as `claude:plan`, and while the processes of an ended claim are left. When an open work has the same type and subject, the request starts nothing. It returns that work with `recorded: false`.
 
 With a built-in route, the request fixes the launch in `input.launch`: the harness, the tool rules, the host arguments, the time limit, and `nativeTools`. The harness is the `harness` of the route, else `CHECKMATE_HARNESS` of the requester, else the coding harness of the workspace. For Claude Code, the tool rules are the `--allow` rules, else the tester rules of the workspace on the Settings page. Pi refuses `--allow` and `--claude-arg`. The request then starts the common runner, `checkmate work run <workId>`. The `next` line of the reply is `checkmate work wait <workId>`.
 
 With any other route, the request has no `launch` and starts no runner. It refuses `--allow`, `--claude-arg`, and `--timeout`, because they have no effect. The built-in consumer does not run that work, also after a change of the route. The `next` line of the reply is `checkmate work show <workId>`.
 
-The `request_work` tool takes `type`, `subject`, `build` and `instance` for `qa.plan`, and `waitSeconds`. It uses the tester rules of the workspace and gives the workers the Checkmate host tools. With a built-in route, it waits up to `waitSeconds` (default 3600) and returns the reply of `work wait`. With any other route, it returns the request reply. A second call for the same subject returns the same open work and waits again. A worker session does not get this tool.
+The `request_work` tool takes `type`, `subject`, `build` and `instance` for `qa.plan`, and `waitSeconds`. It uses the tester rules of the workspace and gives the workers the Checkmate host tools. It waits up to `waitSeconds` and returns the reply of `work wait`, with the `workId` and the `route`. The default is 3600 for the built-in route and 0 for any other route. The request is not the result of the stage: only the status `completed` says that the work is done. With the status `running` and the route `builtin`, call the tool again with the same values and the `workId` of the reply. The call then waits for that work and requests nothing. With the status `running` and any other route, another consumer does the work, and the reply says so. A process of a claim does not get this tool.
 
-A stage work has one attempt and no deadline. An expired claim ends the work. Checkmate does not run a stage again. Request new work. When a `qa.execute` work fails, is cancelled, or expires, the run stays started. Run `checkmate run resume <runId>`, then `checkmate qa execute <runId>`.
+A stage work has one attempt and no deadline. An expired claim ends the work. Checkmate does not run a stage again. Request new work. When a `qa.execute` work fails, is cancelled, or expires, the run is `started` and keeps its records. To continue it, run `checkmate run resume <runId>`, then `checkmate qa execute <runId>`. To end it, run `checkmate run finish <runId> --completion interrupted`. A finished run can be the source of `checkmate run begin --retest-of`.
+
+#### Processes of a claim
+
+The runner gives each process that it starts the owner mark of the claim in `CHECKMATE_OWNER`, and the claim token in `CHECKMATE_WORK`. A stage worker also has `CHECKMATE_TOOL_ROLE`. A process with the mark or the role is an agent of a claim, not a person:
+
+- With the token, each write is checked against the live claim inside the write.
+- With no token, each write is refused. The process does not write as a person.
+- With or without the token, it cannot run `work cancel`, `work claim`, `work recover`, `work run`, a `qa` command, or `services save`.
+
+The worker, the reset before a test, the close of a tool session, and the selection of a model are children that the runner holds. The runner checks the claim immediately before it starts each agent. Limit: a process that removes the mark and the role from its own environment is not known as an agent.
 
 #### The built-in consumer
 

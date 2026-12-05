@@ -1,13 +1,33 @@
 import type { Store } from './store.ts'
-import type { KeptWork } from './work.ts'
+import type { KeptWork, Wait } from './work.ts'
 import { onWrite } from './store.ts'
 import { requireWellFormed } from './contracts.ts'
 import type { WaitProblem } from './views.ts'
 import { oracleWaits } from './views.ts'
-import { decideWork, endWait, insertWork, keptWork, settlePending, withdrawWork } from './work.ts'
+import { endWait, insertWork, keptWork, settlePending, waitOf, withdrawWork } from './work.ts'
 
 type Field = 'text' | 'revision'
 type OracleWait = { type: string; subject: string; key: string; input: Record<string, unknown> }
+
+export function answerWait(planId: string, gapId: string): Wait {
+	return waitOf('oracle.answer', planId, gapId)
+}
+
+export function approveWait(planId: string, revision: number, sha256: string): Wait {
+	return waitOf('oracle.approve', planId, revision, sha256)
+}
+
+export function acceptWait(runId: string): Wait {
+	return waitOf('oracle.accept', runId)
+}
+
+export function triageWait(planId: string, claimId: string): Wait {
+	return waitOf('oracle.triage', planId, claimId)
+}
+
+export function permitWait(askerId: string, requestId: string): Wait {
+	return waitOf('oracle.permit', askerId, requestId)
+}
 
 const decisionCommands: Record<string, string[]> = {
 	'oracle.answer': ['gap answer'],
@@ -94,10 +114,6 @@ function currentWaits(store: Store) {
 	return { waits: new Map(found.map((wait) => [wait.key, wait])), problems: waits.problems }
 }
 
-function decidedBy(work: KeptWork, operation: { command: string; subject: string }) {
-	return decisionCommands[work.type].includes(operation.command) && work.subject === operation.subject.split('@')[0]
-}
-
 function isolated(store: Store, change: () => void) {
 	store.db.exec('SAVEPOINT oracle_work')
 	try {
@@ -114,15 +130,9 @@ function underivable(problems: WaitProblem[], work: KeptWork) {
 	return problems.some((problem) => problem.planId === null || problem.planId === planId)
 }
 
-export function syncOracleWork(
-	store: Store,
-	operation: { command: string; subject: string },
-	operationId: string,
-	at: string,
-	actor: string
-) {
+export function syncOracleWork(store: Store, _operation: unknown, operationId: string, at: string, actor: string) {
 	const now = new Date(at)
-	settlePending(store, operationId, at, 'oracle')
+	isolated(store, () => settlePending(store, operationId, at, 'oracle'))
 	const { waits, problems } = currentWaits(store)
 	const kept = keptWork(store, waitTypes, now)
 	const held = new Set(kept.map((work) => work.dedupeKey))
@@ -138,22 +148,20 @@ export function syncOracleWork(
 				})
 			)
 	for (const work of kept) {
-		if (waits.has(work.dedupeKey) || underivable(problems, work)) continue
-		if (work.state === 'failed' || work.state === 'expired')
-			isolated(store, () => endWait(store, work.workId, operationId, at))
-		else if (decidedBy(work, operation))
-			decideWork(store, work.workId, operationId, at, actor, { command: operation.command })
-		else
-			isolated(store, () =>
-				withdrawWork(
-					store,
-					work.workId,
-					operationId,
-					at,
-					actor,
-					'The wait ended with no decision under this work.'
-				)
-			)
+		if (work.state === 'unreadable' || waits.has(work.dedupeKey) || underivable(problems, work)) continue
+		const ended = work.state === 'failed' || work.state === 'expired'
+		isolated(store, () =>
+			ended
+				? endWait(store, work.workId, operationId, at)
+				: withdrawWork(
+						store,
+						work.workId,
+						operationId,
+						at,
+						actor,
+						'The wait ended with no decision under this work.'
+					)
+		)
 	}
 }
 

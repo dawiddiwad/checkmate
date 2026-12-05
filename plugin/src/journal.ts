@@ -1,6 +1,8 @@
 import type { Store } from './store.ts'
 import type { JournalVerdict } from './types.ts'
 import { all, canonical, completed, digest, execute, one, saveBlob, write } from './store.ts'
+import { decideWait } from './work.ts'
+import { triageWait } from './oracle.ts'
 import { Refusal, requireCondition, requireWellFormed, schemaProblems, unusedId } from './contracts.ts'
 import { recordApproval } from './plans.ts'
 import { explorationRules, outsideRule } from './rules.ts'
@@ -1112,7 +1114,7 @@ export function decideClaim(
 	input: { planId: string; claimId: string; verdict: 'approved' | 'rejected'; rationale: string }
 ) {
 	const command = input.verdict === 'approved' ? 'claim accept' : 'claim reject'
-	return write(store, { actor, command, subject: input.planId, input }, (operationId, _, actor) => {
+	return write(store, { actor, command, subject: input.planId, input }, (operationId, at, actor) => {
 		const claims = planClaims(store, input.planId)
 		const claim = claims.find((item) => item.id === input.claimId)
 		requireCondition(
@@ -1120,6 +1122,7 @@ export function decideClaim(
 			`Unknown claim ${input.claimId} of plan ${input.planId}.`,
 			`Use one of: ${claims.map((item) => item.id).join(', ') || 'no claim yet'}.`
 		)
+		decideWait(store, operationId, at, actor, command, triageWait(input.planId, input.claimId))
 		const sha256 = digest(canonical({ id: claim.id, reports: claim.reports, title: claim.title }))
 		const reply = recordApproval(store, actor, operationId, {
 			kind: 'claim',

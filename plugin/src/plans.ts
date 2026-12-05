@@ -8,6 +8,8 @@ import { dataFlags, operationAllowed, readinessHint } from './targets.ts'
 import { dataSummary, requireDataFor } from './resets.ts'
 import { observeFromValues } from './recipes.ts'
 import { all, canonical, completed, digest, execute, one, ulid, write } from './store.ts'
+import { decideWait } from './work.ts'
+import { answerWait, approveWait } from './oracle.ts'
 import { requireBuild, softProblems, uncoveredRequirements, unverifiedAssertions } from './contracts.ts'
 import type { PlanDraft, Test } from './contracts.ts'
 import {
@@ -988,6 +990,7 @@ export function answerGap(store: Store, actor: string | undefined, input: GapAns
 		const source = input.source ?? null
 		if (source !== null) requireText(source, 'source (--source)')
 		requireWellFormed(kind !== 'clarify' || source, 'A clarification needs a source (--source)')
+		decideWait(store, operationId, at, actor, 'gap answer', answerWait(input.planId, input.gapId))
 		if (input.gapId.includes('/')) {
 			planRequest(store, input.planId)
 			const entry = answerQuestion(store, actor, operationId, {
@@ -1450,6 +1453,14 @@ function decidePlan(store: Store, actor: string | undefined, input: Verdict, ver
 		latestCheck(store, reference.id, reference.revision)
 		expectDigest(revision.sha256, input.expectSha256, subject)
 		expectDecision(store, 'plan', subject, input.expectDecision)
+		decideWait(
+			store,
+			operationId,
+			at,
+			actor,
+			command,
+			approveWait(reference.id, reference.revision, revision.sha256)
+		)
 		return {
 			reply: recordApproval(store, actor, operationId, {
 				kind: 'plan',

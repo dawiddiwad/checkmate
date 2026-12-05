@@ -235,9 +235,14 @@ function requestInput(store: Store, input: WorkRequest, types: WorkTypes) {
 	return { cause, deadlineSeconds, attempts, dedupeKey }
 }
 
-function openDuplicate(store: Store, dedupeKey: string | null, now: Date) {
+function openDuplicate(store: Store, type: string, dedupeKey: string | null, now: Date) {
 	if (dedupeKey === null) return undefined
-	return all<{ work_id: string }>(store, 'SELECT work_id FROM work WHERE dedupe_key = ? ORDER BY rowid', dedupeKey)
+	return all<{ work_id: string }>(
+		store,
+		'SELECT work_id FROM work WHERE dedupe_key = ? AND type = ? ORDER BY rowid',
+		dedupeKey,
+		type
+	)
 		.map((row) => loadWork(store, row.work_id, now))
 		.find((work) => !terminalSteps.includes(work.state.state))
 }
@@ -251,7 +256,7 @@ export function insertWork(
 	types: WorkTypes = workTypes
 ): { body: WorkBody; recorded: boolean } {
 	const checked = requestInput(store, input, types)
-	const duplicate = openDuplicate(store, checked.dedupeKey, new Date(at))
+	const duplicate = openDuplicate(store, input.type, checked.dedupeKey, new Date(at))
 	if (duplicate) return { body: duplicate.body, recorded: false }
 	const body = validate('work', {
 		workId: ulid(),
@@ -699,28 +704,45 @@ export function withdrawWork(
 	return { workId, subject: body.subject }
 }
 
-function requireOwnDecision(store: Store, body: WorkBody, under: string) {
-	const held = one<{ type: string }>(store, 'SELECT type FROM work WHERE work_id = ?', under)!
+function requireRoutedDecision(store: Store, type: string, claim: WorkClaim) {
+	if (!guardedTypes.includes(type) || claim.kind === 'human') return
+	const route = routeOf(store, type)
 	requireCondition(
-		workService(held.type) !== 'oracle',
-		`The claim token is for work ${under}. It cannot decide work ${body.workId}.`,
+		route.consumer === claim.kind,
+		`${type} is guarded. Its route is ${route.consumer}, so a ${claim.kind} consumer cannot decide it.`,
+		`Give ${type} its own route in Settings > Services, or decide with no claim token, as a person.`
+	)
+}
+
+export type Wait = { type: string; key: string }
+
+export function waitOf(type: string, ...identity: Array<string | number>): Wait {
+	return { type, key: `${type}:${digest(canonical(identity))}` }
+}
+
+export function requireDecisionClaim(store: Store, at: string, wait: Wait) {
+	const under = store.work?.(at)
+	if (under === undefined) return
+	const held = loadWork(store, under, new Date(at))
+	if (held.body.type === wait.type && held.body.dedupeKey === wait.key)
+		return requireRoutedDecision(store, wait.type, held.state.claim!)
+	requireCondition(
+		workService(held.body.type) !== 'oracle',
+		`The claim token is for work ${under}. It cannot decide another wait.`,
 		'Claim the work of this decision, or decide with no claim token.'
 	)
 	requireCondition(
-		!guardedTypes.includes(body.type),
-		`${body.type} is guarded. A consumer decides it only under a claim of this work.`,
+		!guardedTypes.includes(wait.type),
+		`${wait.type} is guarded. A consumer decides it only under a claim of its own work.`,
 		'Decide with no claim token, as a person.'
 	)
 }
 
-function requireRoutedDecision(store: Store, body: WorkBody, claim: WorkClaim) {
-	if (!guardedTypes.includes(body.type) || claim.kind === 'human') return
-	const route = routeOf(store, body.type)
-	requireCondition(
-		route.consumer === claim.kind,
-		`${body.type} is guarded. Its route is ${route.consumer}, so a ${claim.kind} consumer cannot decide it.`,
-		`Give ${body.type} its own route in Settings > Services, or decide with no claim token, as a person.`
-	)
+export function decideWait(store: Store, operationId: string, at: string, actor: string, command: string, wait: Wait) {
+	requireDecisionClaim(store, at, wait)
+	const work = latestWork(store, wait, new Date(at))
+	if (work?.state === 'requested' || work?.state === 'claimed')
+		decideWork(store, work.workId, operationId, at, actor, { command })
 }
 
 export function decideWork(
@@ -736,10 +758,8 @@ export function decideWork(
 		state.state === 'requested' || state.state === 'claimed',
 		`Work ${workId} is ${state.state}. Only an open work takes a decision.`
 	)
-	const under = store.work?.(at)
-	if (under !== undefined && under !== workId) requireOwnDecision(store, body, under)
-	if (under === workId) {
-		requireRoutedDecision(store, body, state.claim!)
+	if (store.work?.(at) === workId) {
+		requireRoutedDecision(store, body.type, state.claim!)
 		const claimed = events.findLast((event) => event.step === 'claimed')!
 		const detail = { claim: state.claim!.attempt, tokenSha256: claimed.detail.tokenSha256, reply, completed: {} }
 		addEvent(store, workId, { step: 'result', who: state.claim!.consumer, detail }, operationId, at)
@@ -800,11 +820,12 @@ export function openWork(store: Store, service: string, now = new Date()): OpenW
 		}))
 }
 
-export function latestWork(store: Store, dedupeKey: string, now = new Date()) {
+export function latestWork(store: Store, wait: Wait, now = new Date()) {
 	const row = one<{ work_id: string }>(
 		store,
-		'SELECT work_id FROM work WHERE dedupe_key = ? ORDER BY rowid DESC LIMIT 1',
-		dedupeKey
+		'SELECT work_id FROM work WHERE dedupe_key = ? AND type = ? ORDER BY rowid DESC LIMIT 1',
+		wait.key,
+		wait.type
 	)
 	if (!row) return undefined
 	const { events, state } = loadWork(store, row.work_id, now)
@@ -818,27 +839,32 @@ export function latestWork(store: Store, dedupeKey: string, now = new Date()) {
 	}
 }
 
-export type KeptWork = Omit<OpenWork, 'dedupeKey'> & { dedupeKey: string; state: WorkState['state'] }
+export type KeptWork = {
+	workId: string
+	type: string
+	subject: string
+	dedupeKey: string
+	state: WorkState['state'] | 'unreadable'
+	input: unknown
+}
 
 export function keptWork(store: Store, types: string[], now: Date): KeptWork[] {
-	return all<{ work_id: string }>(
+	return all<{ work_id: string; type: string; subject: string; dedupe_key: string }>(
 		store,
-		`SELECT work_id FROM work w WHERE type IN (SELECT value FROM json_each(?)) AND dedupe_key IS NOT NULL
+		`SELECT work_id, type, subject, dedupe_key FROM work w
+			WHERE type IN (SELECT value FROM json_each(?)) AND dedupe_key IS NOT NULL
 			AND NOT EXISTS (SELECT 1 FROM work_events e
 			WHERE e.work_id = w.work_id AND e.step IN ('result', 'cancelled', 'wait_ended')) ORDER BY rowid`,
 		JSON.stringify(types)
-	)
-		.map((row) => loadWork(store, row.work_id, now))
-		.map(({ body, state }) => ({
-			workId: body.workId,
-			type: body.type,
-			subject: body.subject,
-			dedupeKey: body.dedupeKey!,
-			input: body.input,
-			requestedAt: body.requestedAt,
-			state: state.state,
-			claim: state.state === 'claimed' ? state.claim! : null,
-		}))
+	).map((row) => {
+		const kept = { workId: row.work_id, type: row.type, subject: row.subject, dedupeKey: row.dedupe_key }
+		try {
+			const { body, state } = loadWork(store, row.work_id, now)
+			return { ...kept, state: state.state, input: body.input }
+		} catch {
+			return { ...kept, state: 'unreadable' as const, input: null }
+		}
+	})
 }
 
 export function endWait(store: Store, workId: string, operationId: string, at: string) {
@@ -860,9 +886,17 @@ function unfinishedWork(store: Store, service?: string) {
 	return rows.map((row) => row.work_id)
 }
 
+function readableWork(store: Store, workId: string, now: Date) {
+	try {
+		return [loadWork(store, workId, now)]
+	} catch {
+		return []
+	}
+}
+
 function pendingWork(store: Store, now: Date, service?: string) {
 	return unfinishedWork(store, service)
-		.map((workId) => loadWork(store, workId, now))
+		.flatMap((workId) => readableWork(store, workId, now))
 		.filter((work) => work.state.pending)
 		.map((work) => work.body)
 }

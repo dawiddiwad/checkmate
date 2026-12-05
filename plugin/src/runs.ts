@@ -2,6 +2,8 @@ import type { Actions, Gap, Plan, Result } from './types.ts'
 import actionSchema from '../contracts/actions.schema.json' with { type: 'json' }
 import type { Store } from './store.ts'
 import { all, canonical, completed, digest, execute, one, removeTemporaryDirectory, ulid, write } from './store.ts'
+import { decideWait } from './work.ts'
+import { acceptWait } from './oracle.ts'
 import type { AssertionResult, ResultTest, Test } from './contracts.ts'
 import type { RetestDefect } from './plans.ts'
 import {
@@ -1407,6 +1409,7 @@ function decideResult(store: Store, actor: string | undefined, input: ResultVerd
 		requireCondition(result, `Run ${input.runId} is not finished. Finish it before you decide on its result.`)
 		expectDigest(result.sha256, input.expectSha256, input.runId)
 		expectDecision(store, 'result', input.runId, input.expectDecision)
+		decideWait(store, operationId, at, actor, command, acceptWait(input.runId))
 		return {
 			reply: recordApproval(store, actor, operationId, {
 				kind: 'result',

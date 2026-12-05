@@ -23,6 +23,7 @@ import { all, canonical, digest, one } from './store.ts'
 import { requireChoice, requireCondition, shellWord, uncoveredRequirements, unverifiedAssertions } from './contracts.ts'
 import { openPermissions } from './permissions.ts'
 import { latestWork } from './work.ts'
+import { acceptWait, answerWait, approveWait, triageWait } from './oracle.ts'
 import {
 	approvalState,
 	dependencyBlock,
@@ -88,12 +89,20 @@ export function approvalLabel(state: ApprovalState): ApprovalLabel {
 	return state.policy === 'required' ? 'pending' : 'not_required'
 }
 
-function latestRevisions(store: Store) {
+function latestRevisionRows(store: Store) {
 	return all<RevisionRow>(
 		store,
 		`SELECT p.plan_id, p.revision, p.sha256, p.body, o.at, o.actor FROM latest_plans p
 		JOIN operations o ON o.id = p.operation_id ORDER BY p.plan_id`
-	).map((row) => ({ ...row, plan: JSON.parse(row.body) as Plan }))
+	)
+}
+
+function parsedRevision(row: RevisionRow) {
+	return { ...row, plan: JSON.parse(row.body) as Plan }
+}
+
+function latestRevisions(store: Store) {
+	return latestRevisionRows(store).map(parsedRevision)
 }
 
 function requestedPlans(store: Store) {
@@ -114,13 +123,6 @@ function planSummary(plan: Plan) {
 	const count = (readiness: string) => plan.tests.filter((test) => test.readiness === readiness).length
 	const open = plan.gaps.filter((gap) => gap.status === 'open').length
 	return `${plan.tests.length} tests: ${count('ready')} ready, ${count('blocked')} blocked, ${count('deferred')} deferred; ${open} open gaps`
-}
-
-const keyLimit = 200
-
-export function oracleKey(type: string, name: string) {
-	const key = `${type}:${name}`
-	return key.length <= keyLimit ? key : `${type}:sha256:${digest(name)}`
 }
 
 type PlanRow = ReturnType<typeof latestRevisions>[number]
@@ -146,7 +148,7 @@ function planWaits(store: Store, planId: string, row: PlanRow | undefined, explo
 						since: row.at,
 						runId: null as string | null,
 						explorationId: null as string | null,
-						key: oracleKey('oracle.answer', `${planId}:${gap.id}`),
+						key: answerWait(planId, gap.id).key,
 					})),
 				...planRunGaps(store, planId)
 					.filter((item) => !item.adopted)
@@ -159,7 +161,7 @@ function planWaits(store: Store, planId: string, row: PlanRow | undefined, explo
 						since: item.at,
 						runId: item.runId as string | null,
 						explorationId: null as string | null,
-						key: oracleKey('oracle.answer', `${planId}:${item.gap.id}`),
+						key: answerWait(planId, item.gap.id).key,
 					})),
 			]
 		: []
@@ -175,7 +177,7 @@ function planWaits(store: Store, planId: string, row: PlanRow | undefined, explo
 					since: question.at,
 					runId: null as string | null,
 					explorationId: question.explorationId as string | null,
-					key: oracleKey('oracle.answer', `${planId}:${question.id}`),
+					key: answerWait(planId, question.id).key,
 				}))
 		: []
 	const claims = explored
@@ -189,7 +191,7 @@ function planWaits(store: Store, planId: string, row: PlanRow | undefined, explo
 					severity: claim.severity,
 					title: claim.title,
 					reason: claim.reason,
-					key: oracleKey('oracle.triage', `${planId}:${claim.id}`),
+					key: triageWait(planId, claim.id).key,
 				}))
 		: []
 	const plans =
@@ -202,7 +204,7 @@ function planWaits(store: Store, planId: string, row: PlanRow | undefined, explo
 						approval: 'pending' as const,
 						since: row.at,
 						summary: planSummary(row.plan),
-						key: oracleKey('oracle.approve', `${planId}@${row.revision}:${row.sha256}`),
+						key: approveWait(planId, row.revision, row.sha256).key,
 					},
 				]
 			: []
@@ -239,7 +241,7 @@ function resultWaits(store: Store, row: PlanRow) {
 				coverage: run.coverage,
 				sha256: run.sha256,
 				since: result.finishedAt,
-				key: oracleKey('oracle.accept', run.run_id),
+				key: acceptWait(run.run_id).key,
 			}
 		})
 }
@@ -255,11 +257,12 @@ export function oracleWaits(store: Store) {
 	const found: Waits = { gaps: [], plans: [], results: [], claims: [] }
 	const problems: WaitProblem[] = []
 	try {
-		const revisions = new Map(latestRevisions(store).map((row) => [row.plan_id, row]))
+		const revisions = new Map(latestRevisionRows(store).map((row) => [row.plan_id, row]))
 		const explored = new Set(exploredPlans(store))
 		for (const planId of [...new Set([...revisions.keys(), ...explored])].sort()) {
 			try {
-				const waits = planWaits(store, planId, revisions.get(planId), explored.has(planId))
+				const row = revisions.get(planId)
+				const waits = planWaits(store, planId, row && parsedRevision(row), explored.has(planId))
 				found.gaps.push(...waits.gaps)
 				found.plans.push(...waits.plans)
 				found.results.push(...waits.results)
@@ -287,8 +290,8 @@ export type InboxWork = {
 	failure: { by: string | null; reasons: string[] } | null
 }
 
-function shownWork(store: Store, key: string): InboxWork | null {
-	const work = latestWork(store, key)
+function shownWork(store: Store, type: string, key: string): InboxWork | null {
+	const work = latestWork(store, { type, key })
 	if (!work || work.state === 'result' || work.state === 'cancelled' || work.waitEnded) return null
 	const claim = work.claim && {
 		consumer: work.claim.consumer,
@@ -298,27 +301,44 @@ function shownWork(store: Store, key: string): InboxWork | null {
 	return { workId: work.workId, state: work.state, claim, failure: work.failure }
 }
 
+function openRequests(store: Store, problems: WaitProblem[]) {
+	try {
+		const explored = exploredPlans(store)
+		return requestedPlans(store)
+			.filter((request) => !explored.includes(request.planId))
+			.sort(bySince)
+	} catch (error) {
+		problems.push({ planId: null, reason: `The plan requests cannot be read. ${reasonOf(error)}` })
+		return []
+	}
+}
+
 export function inbox(store: Store) {
 	const waits = oracleWaits(store)
 	const problems = [...waits.problems]
-	const withWork = <T extends { key: string; planId: string }>(items: T[]) =>
+	const withWork = <T extends { key: string; planId: string }>(type: string, items: T[], name: (item: T) => string) =>
 		items.flatMap((item) => {
-			const work = shownWork(store, item.key)
-			if (!work)
+			try {
+				const work = shownWork(store, type, item.key)
+				if (work) return [{ ...item, work }]
 				problems.push({
 					planId: item.planId,
-					reason: `The wait ${item.key} has no oracle work. The next write requests it.`,
+					reason: `${name(item)} has no oracle work. The next write requests it.`,
 				})
-			return work ? [{ ...item, work }] : []
+			} catch (error) {
+				problems.push({
+					planId: item.planId,
+					reason: `${name(item)} has oracle work that cannot be read. ${reasonOf(error)}`,
+				})
+			}
+			return []
 		})
-	const explored = exploredPlans(store)
-	const requests = requestedPlans(store).filter((request) => !explored.includes(request.planId))
 	return {
-		gaps: withWork(waits.gaps),
-		plans: withWork(waits.plans),
-		results: withWork(waits.results),
-		claims: withWork(waits.claims),
-		requests: requests.sort(bySince),
+		gaps: withWork('oracle.answer', waits.gaps, (gap) => `Question ${gap.gapId}`),
+		plans: withWork('oracle.approve', waits.plans, (plan) => `Plan ${plan.planId}@${plan.revision}`),
+		results: withWork('oracle.accept', waits.results, (result) => `Result ${result.runId}`),
+		claims: withWork('oracle.triage', waits.claims, (claim) => `Claim ${claim.claimId}`),
+		requests: openRequests(store, problems),
 		problems,
 	}
 }

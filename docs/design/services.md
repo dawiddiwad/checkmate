@@ -187,13 +187,13 @@ stateDiagram-v2
 
 **Idempotency.**
 
-| Step     | Rule                                                                                                                                                                                        |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Request  | `dedupeKey` is unique among the works that are not finished. A second request with the same key returns the first work with `recorded: false`. This replaces the `runningOf(planId)` guard. |
-| Claim    | One `BEGIN IMMEDIATE` transaction. One live claim for each work. The reply gives a random claim token. The store keeps only its digest, and the operation log does not get the token.       |
-| Progress | Each has a `seq` number for its claim. A repeated `seq` is ignored.                                                                                                                         |
-| Records  | Each record command already refuses a duplicate or returns `recorded: false`. It now also needs the live claim token.                                                                       |
-| Finish   | One terminal event for each work. A repeated finish with the same token returns the stored reply. A finish with an old token is refused.                                                    |
+| Step     | Rule                                                                                                                                                                                                    |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Request  | `dedupeKey` is unique among the works of one type that are not finished. A second request with the same key returns the first work with `recorded: false`. This replaces the `runningOf(planId)` guard. |
+| Claim    | One `BEGIN IMMEDIATE` transaction. One live claim for each work. The reply gives a random claim token. The store keeps only its digest, and the operation log does not get the token.                   |
+| Progress | Each has a `seq` number for its claim. A repeated `seq` is ignored.                                                                                                                                     |
+| Records  | Each record command already refuses a duplicate or returns `recorded: false`. It now also needs the live claim token.                                                                                   |
+| Finish   | One terminal event for each work. A repeated finish with the same token returns the stored reply. A finish with an old token is refused.                                                                |
 
 **How a result is validated and recorded.** The rule of today stays: Checkmate does not believe the reply of a worker. It reads its own record (`verify` `L:624`).
 
@@ -305,12 +305,12 @@ Factory does not grant resources. Core does that with leases (2.6). By default c
 | `oracle.triage`  | A suspected or unresolved claim.         | `claim accept`, `claim reject`.   |
 | `oracle.permit`  | A permission request of a child session. | `explore permit`. Short deadline. |
 
-Core writes the oracle work in the same transaction as the record that creates the wait. The decision command finishes it. Only these five waits are oracle work. A paused session test keeps its operator path, and planner requests and setup requests keep their own lists. A rejected plan revision is a finished decision and has no oracle work. The plan page and `status` keep the rejection, its rationale, and the `plan edit` step that a person starts. A decision with no claim token takes the work as a person and takes over a live claim. The claim token of an oracle work decides only its own work. `oracle.permit` is not requested again after its deadline. A failed or expired oracle work is not requested again and stays with a person. When its wait ends, core adds the event `wait_ended` to it, so the same wait that opens again later gets new work. The inbox reads the waits with their oracle work. A plan whose waits cannot be read does not block the writes of other plans, and the inbox shows it as a problem. Promotion and scope changes stay commands that the oracle starts. Nobody dispatches them.
+Core writes the oracle work in the same transaction as the record that creates the wait. The decision command finishes it. Only these five waits are oracle work. A paused session test keeps its operator path, and planner requests and setup requests keep their own lists. A rejected plan revision is a finished decision and has no oracle work. The plan page and `status` keep the rejection, its rationale, and the `plan edit` step that a person starts. A decision with no claim token takes the work as a person and takes over a live claim. The claim token of an oracle work decides only the wait of that work, in every state of the other work. Each decision command checks this in its write before it records the decision. The key of an oracle work is its type and a digest of the identity fields of the wait. `oracle.permit` is not requested again after its deadline. A failed or expired oracle work is not requested again and stays with a person. When its wait ends, core adds the event `wait_ended` to it, so the same wait that opens again later gets new work. The inbox reads the waits with their oracle work. A plan whose waits cannot be read does not block the writes of other plans, and the inbox shows it as a problem. Promotion and scope changes stay commands that the oracle starts. Nobody dispatches them.
 
 **Who can be the Oracle** is a setting (2.4):
 
 - The default consumer is a person. A route can send oracle work to an external system.
-- `oracle.approve`, `oracle.accept`, and the command `plan promote` are **guarded**. The route of the service does not apply to them. They stay with a person until the user sets a route for each of them by name.
+- `oracle.approve` and `oracle.accept` are **guarded**. The route of the service does not apply to them. They stay with a person until the user sets a route for each of them by name. The command `plan promote` is also guarded. It has no route, and Checkmate refuses it under a work claim.
 - A built-in agent can be the oracle when the user chooses it. The Settings page and the `services` setting then show this disclaimer, and the user must confirm it: "With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides."
 - Each oracle decision keeps the actor and the consumer kind in its record, so a report can show which decisions an agent made.
 
@@ -463,7 +463,7 @@ Rules:
 
 ### 2.7 Store changes
 
-Schema version 9. Checkmate has no users: no migration, and no code that reads the old shape.
+Schema version 10. Checkmate has no users: no migration, and no code that reads the old shape.
 
 | Table                               | Columns                                                                               | Note                                                            |
 | ----------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |

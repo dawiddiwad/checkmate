@@ -6,7 +6,8 @@ import { addRequestEvent, isRequestId, requestOf, requestStopped } from './reque
 import { requireChoice, requireCondition, requireWellFormed } from './contracts.ts'
 import { explorerActor } from './recorder.ts'
 import type { OpenWork } from './work.ts'
-import { decideWork, insertWork, latestWork, openWork, withdrawWork } from './work.ts'
+import { decideWork, insertWork, latestWork, openWork, requireDecisionClaim, withdrawWork } from './work.ts'
+import { permitWait } from './oracle.ts'
 import { chatCommandAllowed } from '../pi/permission.mjs'
 
 export const permissionDecisions = ['allow', 'allow-kind', 'allow-tool', 'always', 'deny', 'stop'] as const
@@ -188,10 +189,6 @@ export function explorationPermissions(store: Store, askerId: string) {
 	return permissionsOf(rows(store, undefined, askerId))
 }
 
-function permitKey(askerId: string, requestId: string) {
-	return `oracle.permit:${askerId}/${requestId}`
-}
-
 function undecidedPermissions(store: Store, planId?: string) {
 	return permissionsOf(rows(store, planId, undefined)).filter((item) => !item.decision)
 }
@@ -203,7 +200,7 @@ export function openPermissions(store: Store, planId?: string): Array<Permission
 			.map((work) => [work.dedupeKey, work])
 	)
 	return undecidedPermissions(store, planId).flatMap((item) => {
-		const work = open.get(permitKey(item.askerId, item.id))
+		const work = open.get(permitWait(item.askerId, item.id).key)
 		return work ? [{ ...item, work }] : []
 	})
 }
@@ -397,7 +394,7 @@ export function requestPermission(store: Store, input: PermissionRequestInput) {
 					type: 'oracle.permit',
 					subject: input.askerId,
 					input: { askerId: input.askerId, requestId: id, who: input.who, tool: input.tool },
-					dedupeKey: permitKey(input.askerId, id),
+					dedupeKey: permitWait(input.askerId, id).key,
 					attempts: 10,
 					deadlineSeconds: holdSeconds,
 					cause: null,
@@ -434,6 +431,7 @@ export function decidePermission(
 	}
 	const reply = write(store, operation, (operationId, at, who) => {
 		const request = findPermission(store, input.askerId, input.requestId)
+		requireDecisionClaim(store, at, permitWait(request.askerId, request.id))
 		requireCondition(
 			!request.decision,
 			`Permission request ${request.id} of ${request.askerId} has an answer already: ${request.decision?.text}. Nothing changed.`
@@ -471,7 +469,7 @@ export function decidePermission(
 			operationId,
 			at
 		)
-		const work = latestWork(store, permitKey(request.askerId, request.id), new Date(at))
+		const work = latestWork(store, permitWait(request.askerId, request.id), new Date(at))
 		requireCondition(work, `Permission request ${request.id} of ${request.askerId} has no oracle work.`)
 		decideWork(store, work.workId, operationId, at, who, { command: operation.command, decision: choice })
 		return {
@@ -496,7 +494,7 @@ export function closePermission(store: Store, askerId: string, requestId: string
 			const request = findPermission(store, askerId, requestId)
 			if (request.decision) return { reply: completed(askerId, { closed: false }), subjects: [] }
 			addDecision(store, request, 'closed', { by: 'checkmate', text: closedText[cause], cause }, operationId, at)
-			const work = latestWork(store, permitKey(askerId, requestId), new Date(at))
+			const work = latestWork(store, permitWait(askerId, requestId), new Date(at))
 			const withdrawn = work && withdrawWork(store, work.workId, operationId, at, 'checkmate', closedText[cause])
 			return {
 				reply: completed(askerId, { closed: true }),
@@ -565,7 +563,7 @@ function stoppedSince(store: Store, request: Permission) {
 export function permissionClosedCause(store: Store, request: Permission, now = new Date()): ClosedCause | undefined {
 	if (stoppedSince(store, request)) return 'stopped'
 	if (!request.fromRequest && interruptedSupervisor(explorationEvents(store, request.askerId))) return 'interrupted'
-	const work = latestWork(store, permitKey(request.askerId, request.id), now)
+	const work = latestWork(store, permitWait(request.askerId, request.id), now)
 	if (work?.state === 'expired') return 'timeout'
 	if (work?.state === 'cancelled' || work?.state === 'failed') return 'withdrawn'
 }

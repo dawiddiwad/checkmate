@@ -23,6 +23,7 @@ import { fakeClaude } from '../claude.ts'
 import { binary as cli } from './packed-cli.ts'
 import { beginRun, checkAssertion, closeTest, finishRun } from '../../plugin/src/runs.ts'
 import { claimWork, failWork, openWork } from '../../plugin/src/work.ts'
+import { answerWait } from '../../plugin/src/oracle.ts'
 
 let browser: Browser
 
@@ -939,7 +940,7 @@ test('Answer a question that an oracle consumer holds in Needs you — the row h
 	const { workspace, url } = await prepared(t)
 	const workId = read(
 		workspace,
-		(db) => openWork(db, 'oracle').find((work) => work.dedupeKey === 'oracle.answer:checkout:G1')!.workId
+		(db) => openWork(db, 'oracle').find((work) => work.dedupeKey === answerWait('checkout', 'G1').key)!.workId
 	)
 	must(workspace, ['work', 'claim', workId, '--consumer', 'oracle-bot', '--seconds', '3600'])
 	const { page } = await pageFor(t, url)
@@ -982,7 +983,7 @@ test('Answer a question whose oracle work a consumer failed — the drawer hides
 }) => {
 	const { workspace, url } = await prepared(t)
 	const workId = read(workspace, (db) => {
-		const work = openWork(db, 'oracle').find((item) => item.dedupeKey === 'oracle.answer:checkout:G1')!
+		const work = openWork(db, 'oracle').find((item) => item.dedupeKey === answerWait('checkout', 'G1').key)!
 		const token = claimWork(db, actor, { workId: work.workId, consumer: 'oracle-bot' }).data.token as string
 		failWork(db, actor, { token, cause: 'refused', reasons: ['The source does not say.'] })
 		return work.workId
@@ -1017,15 +1018,19 @@ test('Answer a question whose oracle work a consumer failed — the drawer hides
 test('See a wait that has no oracle work in Needs you — the list drops it with no notice.', async ({ t }) => {
 	const { workspace, url } = await prepared(t)
 	read(workspace, (db) =>
-		db.db.exec(`INSERT INTO work_events (work_id, at, step, who, status, detail, operation_id)
-			SELECT e.work_id, e.at, 'cancelled', NULL, 'stopped', '{}', e.operation_id FROM work_events e
-			JOIN work w ON w.work_id = e.work_id WHERE w.dedupe_key = 'oracle.answer:checkout:G1'`)
+		db.db
+			.prepare(
+				`INSERT INTO work_events (work_id, at, step, who, status, detail, operation_id)
+				SELECT e.work_id, e.at, 'cancelled', NULL, 'stopped', '{}', e.operation_id FROM work_events e
+				JOIN work w ON w.work_id = e.work_id WHERE w.dedupe_key = ?`
+			)
+			.run(answerWait('checkout', 'G1').key)
 	)
 	const { page } = await pageFor(t, url)
 	await page.goto(new URL('/plans/checkout?view=needs', url).href)
 	await page
 		.locator('.sc-notice', { hasText: 'Checkmate could not make oracle work for some waits of this plan.' })
-		.filter({ hasText: 'The wait oracle.answer:checkout:G1 has no oracle work. The next write requests it.' })
+		.filter({ hasText: 'Question G1 has no oracle work. The next write requests it.' })
 		.waitFor()
 	const needs = page.getByRole('list', { name: 'Needs you' })
 	await needs.locator('[data-row][data-key="g:G2"]').waitFor()

@@ -135,11 +135,11 @@ var require_punycode = __commonJS({
       if (basic < 0) {
         basic = 0;
       }
-      for (let j = 0; j < basic; ++j) {
-        if (input.charCodeAt(j) >= 128) {
+      for (let j2 = 0; j2 < basic; ++j2) {
+        if (input.charCodeAt(j2) >= 128) {
           error("not-basic");
         }
-        output.push(input.charCodeAt(j));
+        output.push(input.charCodeAt(j2));
       }
       for (let index2 = basic > 0 ? basic + 1 : 0; index2 < inputLength; ) {
         const oldi = i;
@@ -747,12 +747,14 @@ function execute(store, sql, ...parameters) {
 function write(store, operation, change) {
   const actor = operation.actor?.trim();
   if (!actor) throw new Error("A write needs an actor. Use --actor <name> or set CHECKMATE_ACTOR.");
-  const id2 = ulid();
-  const at3 = (/* @__PURE__ */ new Date()).toISOString();
+  let workId;
   store.db.exec("BEGIN IMMEDIATE");
   try {
+    const id2 = ulid();
+    const at3 = (/* @__PURE__ */ new Date()).toISOString();
+    workId = store.work?.(at3);
     const { reply, subjects } = change(id2, at3, actor);
-    recordOperation(store, { ...operation, id: id2, at: at3, actor }, reply, subjects);
+    recordOperation(store, { ...operation, id: id2, at: at3, actor }, reply, subjects, workId);
     store.db.exec("COMMIT");
     return reply;
   } catch (error) {
@@ -764,13 +766,14 @@ function write(store, operation, change) {
       store,
       { ...operation, id: ulid(), at: (/* @__PURE__ */ new Date()).toISOString(), actor },
       { status: "rejected", subject: operation.subject, reasons: [reason], data: {} },
-      []
+      [],
+      workId
     );
     store.db.exec("COMMIT");
     throw error;
   }
 }
-function recordOperation(store, operation, reply, subjects) {
+function recordOperation(store, operation, reply, subjects, workId) {
   execute(
     store,
     "INSERT INTO operations (id, at, actor, command, arguments, status, response, subjects, via, work_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -783,7 +786,7 @@ function recordOperation(store, operation, reply, subjects) {
     canonical(reply),
     canonical(subjects),
     store.via ?? null,
-    store.work ?? null
+    workId ?? null
   );
 }
 function canonical(value2) {
@@ -1008,8 +1011,8 @@ var ze = re((ye) => {
   "use strict";
   Object.defineProperty(ye, "__esModule", { value: true });
   function xe(n) {
-    let t = n.length, N = 0, $ = 0, x;
-    for (; $ < t; ) N++, x = n.charCodeAt($++), x >= 55296 && x <= 56319 && $ < t && (x = n.charCodeAt($), (x & 64512) === 56320 && $++);
+    let t = n.length, N = 0, z = 0, x;
+    for (; z < t; ) N++, x = n.charCodeAt(z++), x >= 55296 && x <= 56319 && z < t && (x = n.charCodeAt(z), (x & 64512) === 56320 && z++);
     return N;
   }
   ye.default = xe;
@@ -1021,18 +1024,18 @@ var Ne = re((st, $e) => {
     if (t === N) return true;
     if (t && N && typeof t == "object" && typeof N == "object") {
       if (t.constructor !== N.constructor) return false;
-      var $, x, e;
+      var z, x, e;
       if (Array.isArray(t)) {
-        if ($ = t.length, $ != N.length) return false;
-        for (x = $; x-- !== 0; ) if (!n(t[x], N[x])) return false;
+        if (z = t.length, z != N.length) return false;
+        for (x = z; x-- !== 0; ) if (!n(t[x], N[x])) return false;
         return true;
       }
       if (t.constructor === RegExp) return t.source === N.source && t.flags === N.flags;
       if (t.valueOf !== Object.prototype.valueOf) return t.valueOf() === N.valueOf();
       if (t.toString !== Object.prototype.toString) return t.toString() === N.toString();
-      if (e = Object.keys(t), $ = e.length, $ !== Object.keys(N).length) return false;
-      for (x = $; x-- !== 0; ) if (!Object.prototype.hasOwnProperty.call(N, e[x])) return false;
-      for (x = $; x-- !== 0; ) {
+      if (e = Object.keys(t), z = e.length, z !== Object.keys(N).length) return false;
+      for (x = z; x-- !== 0; ) if (!Object.prototype.hasOwnProperty.call(N, e[x])) return false;
+      for (x = z; x-- !== 0; ) {
         var s = e[x];
         if (!n(t[s], N[s])) return false;
       }
@@ -1065,8 +1068,8 @@ var qe = re((C) => {
   function Fe(n) {
     let t = As.exec(n);
     if (!t) return false;
-    let N = +t[1], $ = +t[2], x = +t[3];
-    return $ >= 1 && $ <= 12 && x >= 1 && x <= ($ === 2 && Is(N) ? 29 : Os[$]);
+    let N = +t[1], z = +t[2], x = +t[3];
+    return z >= 1 && z <= 12 && x >= 1 && x <= (z === 2 && Is(N) ? 29 : Os[z]);
   }
   function be(n, t) {
     if (n && t) return n > t ? 1 : n < t ? -1 : 0;
@@ -1074,9 +1077,9 @@ var qe = re((C) => {
   var ke = /^(\d\d):(\d\d):(\d\d(?:\.\d+)?)(z|([+-])(\d\d)(?::?(\d\d))?)?$/i;
   function we(n) {
     return function(N) {
-      let $ = ke.exec(N);
-      if (!$) return false;
-      let x = +$[1], e = +$[2], s = +$[3], f = $[4], p = $[5] === "-" ? -1 : 1, h = +($[6] || 0), u = +($[7] || 0);
+      let z = ke.exec(N);
+      if (!z) return false;
+      let x = +z[1], e = +z[2], s = +z[3], f = z[4], p = z[5] === "-" ? -1 : 1, h = +(z[6] || 0), u = +(z[7] || 0);
       if (h > 23 || u > 59 || n && !f) return false;
       if (x <= 23 && e <= 59 && s < 60) return true;
       let d = e - u * p, l = x - h * p - (d < 0 ? 1 : 0);
@@ -1085,31 +1088,31 @@ var qe = re((C) => {
   }
   function ve(n, t) {
     if (!(n && t)) return;
-    let N = (/* @__PURE__ */ new Date("2020-01-01T" + n)).valueOf(), $ = (/* @__PURE__ */ new Date("2020-01-01T" + t)).valueOf();
-    if (N && $) return N - $;
+    let N = (/* @__PURE__ */ new Date("2020-01-01T" + n)).valueOf(), z = (/* @__PURE__ */ new Date("2020-01-01T" + t)).valueOf();
+    if (N && z) return N - z;
   }
   function Ee(n, t) {
     if (!(n && t)) return;
-    let N = ke.exec(n), $ = ke.exec(t);
-    if (N && $) return n = N[1] + N[2] + N[3], t = $[1] + $[2] + $[3], n > t ? 1 : n < t ? -1 : 0;
+    let N = ke.exec(n), z = ke.exec(t);
+    if (N && z) return n = N[1] + N[2] + N[3], t = z[1] + z[2] + z[3], n > t ? 1 : n < t ? -1 : 0;
   }
   var Pe = /t|\s/i;
   function Le(n) {
     let t = we(n);
-    return function($) {
-      let x = $.split(Pe);
+    return function(z) {
+      let x = z.split(Pe);
       return x.length === 2 && Fe(x[0]) && t(x[1]);
     };
   }
   function Ve(n, t) {
     if (!(n && t)) return;
-    let N = new Date(n).valueOf(), $ = new Date(t).valueOf();
-    if (N && $) return N - $;
+    let N = new Date(n).valueOf(), z = new Date(t).valueOf();
+    if (N && z) return N - z;
   }
   function Re(n, t) {
     if (!(n && t)) return;
-    let [N, $] = n.split(Pe), [x, e] = t.split(Pe), s = be(N, x);
-    if (s !== void 0) return s || ve($, e);
+    let [N, z] = n.split(Pe), [x, e] = t.split(Pe), s = be(N, x);
+    if (s !== void 0) return s || ve(z, e);
   }
   var xs = /\/|:/, zs = /^(?:[a-z][a-z0-9+\-.]*:)(?:\/?\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
   function $s(n) {
@@ -1140,11 +1143,11 @@ var qe = re((C) => {
   }
 });
 var it = ts;
-var D = { $schema: "http://json-schema.org/draft-07/schema#", $id: "actions.schema.json", type: "object", minProperties: 1, maxProperties: 1, additionalProperties: false, definitions: { text: { $ref: "text.schema.json" }, id: { $ref: "identifier.schema.json" }, url: { type: "string", format: "uri", pattern: "^https?://" }, evidence: { type: "array", description: 'Attach inline evidence as [{"text":"GET /quote returned HTTP 400","kind":"http_exchange"}]. For a screenshot or trace, give file instead of text. A file must be in the current run evidence directory and is consumed after a successful call.', items: { anyOf: [{ type: "object", additionalProperties: false, required: ["text"], properties: { text: { $ref: "text.schema.json" }, kind: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } } }, { type: "object", additionalProperties: false, required: ["file"], properties: { file: { $ref: "#/definitions/text" }, kind: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } } }] } } }, properties: { setup: { description: 'Set up or correct a target. For a web application give url. For another application give entries, for example {"app": "com.example.shop", "device": "<device ID>"}: the recipes of the installed tools say which entries a target needs, and the refusal names them. To record only the data policy of a target that is set up, give targetId with reset, or with data and policy. When the person says the app keeps no data, set data to environment and preserve their policy text. For a read-only target use an explicit read_ operation, for example read_quotes. The setup result already checks reachability.', type: "object", additionalProperties: false, properties: { url: { $ref: "#/definitions/url" }, entries: { type: "object", description: "Entries of the application by name. url is the short form of the entry web.", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { $ref: "instance.schema.json#/properties/entries/additionalProperties" }, minProperties: 1 }, targetId: { $ref: "#/definitions/id" }, instanceId: { $ref: "#/definitions/id" }, operations: { type: "array", items: { $ref: "#/definitions/id" }, minItems: 1, uniqueItems: true, description: "Operations the person permits. Use a specific read_ operation for a read-only API, such as read_quotes. The bare word read does not identify a read-only operation." }, environment: { $ref: "instance.schema.json#/properties/environment" }, build: { $ref: "build.schema.json" }, correct: { type: "boolean" }, reset: { $ref: "#/definitions/text" }, data: { enum: ["environment", "isolation"], description: "Use environment when the app keeps no data or the environment supplies clean data. Use isolation when the person describes how to keep test records separate. Give the policy text or file with either." }, policy: { $ref: "#/definitions/text" }, policyFile: { $ref: "#/definitions/text" }, cleanup: { $ref: "#/definitions/text" }, hookTimeout: { type: "integer", minimum: 1, maximum: 3600 }, resetPerTest: { enum: ["on", "off"] } } }, replace_instance: { description: "Replace an instance with corrected entries, environment, references or build. Existing runs keep their original instance. Use the returned instance ID for new work.", type: "object", additionalProperties: false, required: ["targetId", "instanceId", "instance"], properties: { targetId: { $ref: "#/definitions/id" }, instanceId: { $ref: "#/definitions/id" }, instance: { $ref: "instance.schema.json" } } }, list_targets: { description: "List configured targets and their active instances.", type: "object", additionalProperties: false, properties: {} }, show_target: { description: "Read a target profile and its instance entries. Use an instance ID from the current run or exploration.", type: "object", additionalProperties: false, properties: { reference: { $ref: "revision-reference.schema.json" }, instance: { $ref: "#/definitions/text" } }, required: ["reference"] }, open_plan: { description: "Register a plan request. Use a target ID. For a ticket file, give its path in request.context.sources. Omit planId to derive it from the first source. Omit tools to inherit the target profile; use a name string for a profile tool.", type: "object", additionalProperties: false, properties: { target: { $ref: "revision-reference.schema.json" }, planId: { type: "string", pattern: "^(?!stdin$)[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, request: { $ref: "plan-request.schema.json" } }, required: ["target", "request"] }, read_plan_request: { description: "Read the plan objective, rules, sources, target capabilities, operations and tools.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, save_plan: { description: "Save the first plan candidate. When the request gives requirements, omit candidate.requirements and use their IDs in tests and gaps. Each deterministic assertion has an observed item and expected value.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, candidate: { $ref: "plan-candidate.schema.json" } }, required: ["planId", "candidate"] }, edit_plan: { description: "Apply a focused patch or replace a candidate. Read the plan first and give the rationale.", type: "object", additionalProperties: false, properties: { reference: { $ref: "#/definitions/text" }, rationale: { $ref: "#/definitions/text" }, patch: { $ref: "plan-patch.schema.json" }, candidate: { $ref: "plan-candidate.schema.json" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["reference"], oneOf: [{ required: ["patch"] }, { required: ["candidate"] }] }, read_pending: { description: "Read unanswered gaps, applied tests and oracle decisions waiting to be applied.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, revise_plan: { description: "Apply recorded oracle answers as a plan delta.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, delta: { $ref: "plan-delta.schema.json" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["planId", "delta"] }, answer_gap: { description: "Record an explicit oracle answer to the named gap.", type: "object", additionalProperties: false, properties: { planId: { $ref: "identifier.schema.json", description: "The plan ID from status. Use that same plan ID for a plan gap or an exploration question. Do not give the exploration ID here." }, gapId: { type: "string", minLength: 1, pattern: "\\S", description: "The gap ID or exploration question ID shown by the plan status. Copy it exactly, including any slash." }, kind: { enum: ["clarify", "accept_assumption", "defer"] }, value: { type: "string", minLength: 1, pattern: "\\S", description: "The person\u2019s exact answer to this question. Ask when they have not answered. Do not supply an inference." }, source: { $ref: "#/definitions/text" }, rationale: { $ref: "#/definitions/text" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["planId", "gapId", "kind", "value", "rationale"] }, start_test: { description: "Start exploration or select a stored run. Use the named build. Leave level, tester count and deadlines at their defaults unless the person chooses them. For a new plan give its sources. If the reply says path session, dispatch the next tester steps with the Agent tool. Only process explorations use a wait.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, build: { $ref: "build.schema.json" }, mode: { enum: ["auto", "exploratory", "regression"] }, level: { $ref: "exploration.schema.json#/properties/level" }, explorers: { $ref: "exploration.schema.json#/properties/explorers" }, minutes: { $ref: "exploration.schema.json#/properties/minutes" }, instance: { $ref: "exploration.schema.json#/properties/instance" }, timeoutSeconds: { $ref: "exploration.schema.json#/properties/timeoutSeconds" }, objective: { $ref: "#/definitions/text" }, target: { $ref: "#/definitions/text" }, sources: { type: "array", items: { $ref: "#/definitions/text" } }, instructions: { $ref: "#/definitions/text" }, since: { $ref: "exploration.schema.json#/properties/since" }, until: { $ref: "exploration.schema.json#/properties/until" }, scope: { type: "array", items: { $ref: "#/definitions/text" } }, url: { $ref: "#/properties/setup/properties/url" }, entries: { $ref: "#/properties/setup/properties/entries" }, reset: { $ref: "#/properties/setup/properties/reset" }, data: { $ref: "#/properties/setup/properties/data" }, policy: { $ref: "#/properties/setup/properties/policy" }, policyFile: { $ref: "#/properties/setup/properties/policyFile" }, cleanup: { $ref: "#/properties/setup/properties/cleanup" }, hookTimeout: { $ref: "#/properties/setup/properties/hookTimeout" }, repo: { $ref: "exploration.schema.json#/properties/repo" } }, required: ["planId"] }, test_status: { description: "Read an exploration state and its findings when report is true. For a Claude session exploration, dispatch the next tester steps instead of polling.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, report: { type: "boolean" }, waitSeconds: { type: "integer", minimum: 1, maximum: 90, description: "Long poll only a process exploration. Omit for a Claude session exploration." } }, required: ["explorationId"] }, begin_run: { description: "Begin stored tests on the named build and instance. Include retestOf only for a build that fixes an earlier defect.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, reference: { $ref: "revision-reference.schema.json" }, build: { $ref: "build.schema.json" }, instance: { $ref: "#/definitions/text" }, tests: { type: "array", items: { $ref: "#/definitions/id" } }, partial: { enum: ["ready_only", "wait_for_resolution"] }, onNewBlocker: { enum: ["continue_independent", "return_to_oracle"] }, timeoutSeconds: { type: "integer", minimum: 1, maximum: 3600 }, retestOf: { $ref: "#/definitions/id" } }, required: ["runId", "reference", "build"] }, read_run: { description: "Read the selected tests, outcomes, instance and time remaining for a stored run.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, tests: { type: "array", items: { $ref: "#/definitions/id" } }, gate: { type: "boolean" }, includePlan: { type: "boolean", description: "Include the action, preconditions, dependencies and checks of each selected test." } }, required: ["runId"] }, record_check: { description: "Record the literal observed value or absence and evidence. For structured checks, code decides the result.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, testId: { $ref: "#/definitions/id" }, assertionId: { $ref: "#/definitions/id" }, result: { enum: ["passed", "failed", "inconclusive", "not_checked"], description: "Omit when the assertion has expected. Checkmate computes passed or failed. Use not_checked with a reason if you could not observe the value. For an agent observation without expected, give your judgment." }, observed: { $ref: "text.schema.json" }, absent: { type: "boolean" }, request: { $ref: "text.schema.json" }, reason: { $ref: "#/definitions/text" }, evidence: { $ref: "#/definitions/evidence" } }, required: ["runId", "testId", "assertionId"], not: { required: ["observed", "absent"], properties: { absent: { const: true } } } }, close_test: { description: "Close a stored test once its assertions are recorded or a blocker or tool failure is documented.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, testId: { $ref: "#/definitions/id" }, outcome: { enum: ["blocked", "not_run", "error"] }, cause: { enum: ["deadline"] }, reason: { $ref: "#/definitions/text" }, evidence: { $ref: "#/definitions/evidence" } }, required: ["runId", "testId"], dependencies: { outcome: ["reason"], reason: ["outcome"], cause: ["outcome"] }, if: { required: ["outcome"], properties: { outcome: { const: "error" } } }, then: { not: { required: ["cause"] } }, else: { properties: { evidence: { type: "array", maxItems: 0 } } } }, record_finding: { description: "Record a defect or potential issue with the assertion and evidence IDs, where applicable.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, finding: { $ref: "finding.schema.json" } }, required: ["runId", "finding"] }, record_gap: { description: "Record a question from execution that blocks or limits a check.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, gap: { $ref: "gap.schema.json" } }, required: ["runId", "gap"] }, finish_run: { description: "Finish a stored run after closing selected tests and recording cleanup.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, completion: { enum: ["completed", "interrupted", "operational_error"] }, cause: { enum: ["deadline", "host_stopped", "tool_unavailable"] }, reason: { $ref: "#/definitions/text" }, cleanup: { enum: ["completed", "failed", "not_applicable"] }, cleanupReason: { $ref: "#/definitions/text" } }, required: ["runId", "completion", "cleanup", "cleanupReason"] }, status: { description: "Read a plan status, gaps, results, and the person who acts next.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, inbox: { description: "Read the oracle inbox for gaps, plans, claims and results.", type: "object", additionalProperties: false, properties: {} }, next_tester_steps: { description: "Read the tasks for the Oracle to dispatch to the session tester or clerk.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" } }, required: ["explorationId"] }, tester_steps_started: { description: "Confirm which session tester or clerk tasks the host started.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, names: { type: "array", items: { $ref: "#/definitions/id" }, minItems: 1 } }, required: ["explorationId", "names"] }, tester_step_done: { description: "Record a completed session tester or clerk step after the host reports it finished.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, name: { $ref: "#/definitions/id" }, step: { enum: ["study", "test", "record", "follow", "rules", "merge", "verify"] }, activity: { $ref: "#/definitions/text" }, failure: { enum: ["agent_unavailable", "agent_interrupted", "host_error"], description: "Only when the Agent tool could not start, reach, or complete the agent. Omit after a completed reply, even if it reports an application defect or a blocked check." }, failureDetail: { type: "string", description: "Host error detail. Never give a product finding here." }, agentId: { type: "string", minLength: 1, pattern: "^[A-Za-z0-9_-]+$", description: "The assigned Agent tool receipt ID." } }, required: ["explorationId", "name", "step"], dependencies: { failureDetail: ["failure"] } }, follow_test: { type: "object", description: "Test the oracle answers that this exploration has not used yet. When the reply says path session, dispatch the next tester steps with the Agent tool.", additionalProperties: false, required: ["explorationId"], properties: { explorationId: { $ref: "#/definitions/id" }, timeoutSeconds: { type: "integer", minimum: 60, maximum: 7200 } } }, pause_test: { type: "object", description: "Pause a session exploration while the oracle supplies an answer.", additionalProperties: false, required: ["explorationId", "reason"], properties: { explorationId: { $ref: "#/definitions/id" }, reason: { $ref: "#/definitions/text" } } }, resume_run: { type: "object", description: "Reopen an interrupted run for execution after checking the gate and instance.", additionalProperties: false, required: ["runId"], properties: { runId: { $ref: "#/definitions/id" }, error: { type: "array", items: { $ref: "#/definitions/id" } }, reason: { $ref: "#/definitions/text" } } }, delegate_work: { description: "Start an independent worker for a plan request, pending decisions, or a stored run. Use the plan ID for plan and revise. Use the run ID for execute. Wait for the recorded outcome and report it. The operator does not test.", type: "object", additionalProperties: false, required: ["stage", "subject"], properties: { stage: { enum: ["setup", "plan", "revise", "execute"] }, subject: { $ref: "#/definitions/id" } } }, list_work: { type: "object", description: "List the works, oldest first, with their derived state.", additionalProperties: false, properties: { open: { type: "boolean" }, service: { enum: ["qa", "factory", "oracle", "assistant"] }, subject: { $ref: "#/definitions/text" } } }, show_work: { type: "object", description: "Read one work: its envelope, derived state, and events.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" } }, required: ["workId"] }, next_work: { type: "object", description: "Read the oldest work that waits for a claim. Does not claim it.", additionalProperties: false, properties: { service: { enum: ["qa", "factory", "oracle", "assistant"] }, types: { type: "array", maxItems: 20, items: { type: "string", pattern: "^(qa|factory|oracle|assistant)\\.[a-z][a-z-]*$" } } } }, claim_work: { type: "object", description: "Claim a requested work. The reply gives the claim token once.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" }, consumer: { type: "string", pattern: "\\S", maxLength: 100 }, kind: { enum: ["builtin", "external", "human", "session"] }, claimSeconds: { type: "integer", minimum: 1, maximum: 86400 } }, required: ["workId", "consumer"] }, report_work: { type: "object", description: "Report progress of a claimed work. Each accepted report renews the claim.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, seq: { type: "integer", minimum: 1 }, items: { type: "array", maxItems: 50, items: { anyOf: [{ type: "object", additionalProperties: false, properties: { kind: { const: "step" }, step: { $ref: "#/definitions/text" }, who: { $ref: "#/definitions/text" }, status: { enum: ["started", "completed", "failed", "skipped"] } }, required: ["kind", "step", "status"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "activity" }, who: { $ref: "#/definitions/text" }, text: { type: "string", pattern: "^[^\\r\\n]*\\S[^\\r\\n]*$", maxLength: 500 } }, required: ["kind", "text"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "usage" }, observedModels: { type: "array", maxItems: 20, items: { $ref: "#/definitions/text" } }, costUsd: { type: "number", minimum: 0 }, costPartial: { type: "boolean" }, modelFallback: { $ref: "#/definitions/text" } }, required: ["kind"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "process" }, pid: { type: "integer", minimum: 1 }, born: { $ref: "#/definitions/text" } }, required: ["kind", "pid", "born"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "heartbeat" } }, required: ["kind"] }] } } }, required: ["token", "seq"] }, finish_work: { type: "object", description: "Finish a claimed work. Checkmate runs the completion check of its type.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, reply: {} }, required: ["token"] }, fail_work: { type: "object", description: "Fail a claimed work with a cause and reasons.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, cause: { enum: ["agent_unavailable", "tool_unavailable", "resource_unavailable", "refused", "deadline"] }, reasons: { type: "array", minItems: 1, maxItems: 10, items: { $ref: "#/definitions/text" } } }, required: ["token", "cause", "reasons"] }, cancel_work: { type: "object", description: "Stop a work that is not finished.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" }, reason: { $ref: "#/definitions/text" } }, required: ["workId", "reason"] } } };
+var D = { $schema: "http://json-schema.org/draft-07/schema#", $id: "actions.schema.json", type: "object", minProperties: 1, maxProperties: 1, additionalProperties: false, definitions: { text: { $ref: "text.schema.json" }, id: { $ref: "identifier.schema.json" }, url: { type: "string", format: "uri", pattern: "^https?://" }, evidence: { type: "array", description: 'Attach inline evidence as [{"text":"GET /quote returned HTTP 400","kind":"http_exchange"}]. For a screenshot or trace, give file instead of text. A file must be in the current run evidence directory and is consumed after a successful call.', items: { anyOf: [{ type: "object", additionalProperties: false, required: ["text"], properties: { text: { $ref: "text.schema.json" }, kind: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } } }, { type: "object", additionalProperties: false, required: ["file"], properties: { file: { $ref: "#/definitions/text" }, kind: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } } }] } } }, properties: { setup: { description: 'Set up or correct a target. For a web application give url. For another application give entries, for example {"app": "com.example.shop", "device": "<device ID>"}: the recipes of the installed tools say which entries a target needs, and the refusal names them. To record only the data policy of a target that is set up, give targetId with reset, or with data and policy. When the person says the app keeps no data, set data to environment and preserve their policy text. For a read-only target use an explicit read_ operation, for example read_quotes. The setup result already checks reachability.', type: "object", additionalProperties: false, properties: { url: { $ref: "#/definitions/url" }, entries: { type: "object", description: "Entries of the application by name. url is the short form of the entry web.", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { $ref: "instance.schema.json#/properties/entries/additionalProperties" }, minProperties: 1 }, targetId: { $ref: "#/definitions/id" }, instanceId: { $ref: "#/definitions/id" }, operations: { type: "array", items: { $ref: "#/definitions/id" }, minItems: 1, uniqueItems: true, description: "Operations the person permits. Use a specific read_ operation for a read-only API, such as read_quotes. The bare word read does not identify a read-only operation." }, environment: { $ref: "instance.schema.json#/properties/environment" }, build: { $ref: "build.schema.json" }, correct: { type: "boolean" }, reset: { $ref: "#/definitions/text" }, data: { enum: ["environment", "isolation"], description: "Use environment when the app keeps no data or the environment supplies clean data. Use isolation when the person describes how to keep test records separate. Give the policy text or file with either." }, policy: { $ref: "#/definitions/text" }, policyFile: { $ref: "#/definitions/text" }, cleanup: { $ref: "#/definitions/text" }, hookTimeout: { type: "integer", minimum: 1, maximum: 3600 }, resetPerTest: { enum: ["on", "off"] } } }, replace_instance: { description: "Replace an instance with corrected entries, environment, references or build. Existing runs keep their original instance. Use the returned instance ID for new work.", type: "object", additionalProperties: false, required: ["targetId", "instanceId", "instance"], properties: { targetId: { $ref: "#/definitions/id" }, instanceId: { $ref: "#/definitions/id" }, instance: { $ref: "instance.schema.json" } } }, list_targets: { description: "List configured targets and their active instances.", type: "object", additionalProperties: false, properties: {} }, show_target: { description: "Read a target profile and its instance entries. Use an instance ID from the current run or exploration.", type: "object", additionalProperties: false, properties: { reference: { $ref: "revision-reference.schema.json" }, instance: { $ref: "#/definitions/text" } }, required: ["reference"] }, open_plan: { description: "Register a plan request. Use a target ID. For a ticket file, give its path in request.context.sources. Omit planId to derive it from the first source. Omit tools to inherit the target profile; use a name string for a profile tool.", type: "object", additionalProperties: false, properties: { target: { $ref: "revision-reference.schema.json" }, planId: { type: "string", pattern: "^(?!stdin$)[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, request: { $ref: "plan-request.schema.json" } }, required: ["target", "request"] }, read_plan_request: { description: "Read the plan objective, rules, sources, target capabilities, operations and tools.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, save_plan: { description: "Save the first plan candidate. When the request gives requirements, omit candidate.requirements and use their IDs in tests and gaps. Each deterministic assertion has an observed item and expected value.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, candidate: { $ref: "plan-candidate.schema.json" } }, required: ["planId", "candidate"] }, edit_plan: { description: "Apply a focused patch or replace a candidate. Read the plan first and give the rationale.", type: "object", additionalProperties: false, properties: { reference: { $ref: "#/definitions/text" }, rationale: { $ref: "#/definitions/text" }, patch: { $ref: "plan-patch.schema.json" }, candidate: { $ref: "plan-candidate.schema.json" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["reference"], oneOf: [{ required: ["patch"] }, { required: ["candidate"] }] }, read_pending: { description: "Read unanswered gaps, applied tests and oracle decisions waiting to be applied.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, revise_plan: { description: "Apply recorded oracle answers as a plan delta.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, delta: { $ref: "plan-delta.schema.json" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["planId", "delta"] }, answer_gap: { description: "Record an explicit oracle answer to the named gap.", type: "object", additionalProperties: false, properties: { planId: { $ref: "identifier.schema.json", description: "The plan ID from status. Use that same plan ID for a plan gap or an exploration question. Do not give the exploration ID here." }, gapId: { type: "string", minLength: 1, pattern: "\\S", description: "The gap ID or exploration question ID shown by the plan status. Copy it exactly, including any slash." }, kind: { enum: ["clarify", "accept_assumption", "defer"] }, value: { type: "string", minLength: 1, pattern: "\\S", description: "The person\u2019s exact answer to this question. Ask when they have not answered. Do not supply an inference." }, source: { $ref: "#/definitions/text" }, rationale: { $ref: "#/definitions/text" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["planId", "gapId", "kind", "value", "rationale"] }, start_test: { description: "Start exploration or select a stored run. Use the named build. Leave level, tester count and deadlines at their defaults unless the person chooses them. For a new plan give its sources. If the reply says path session, dispatch the next tester steps with the Agent tool. Only process explorations use a wait.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, build: { $ref: "build.schema.json" }, mode: { enum: ["auto", "exploratory", "regression"] }, level: { $ref: "exploration.schema.json#/properties/level" }, explorers: { $ref: "exploration.schema.json#/properties/explorers" }, minutes: { $ref: "exploration.schema.json#/properties/minutes" }, instance: { $ref: "exploration.schema.json#/properties/instance" }, timeoutSeconds: { $ref: "exploration.schema.json#/properties/timeoutSeconds" }, objective: { $ref: "#/definitions/text" }, target: { $ref: "#/definitions/text" }, sources: { type: "array", items: { $ref: "#/definitions/text" } }, instructions: { $ref: "#/definitions/text" }, since: { $ref: "exploration.schema.json#/properties/since" }, until: { $ref: "exploration.schema.json#/properties/until" }, scope: { type: "array", items: { $ref: "#/definitions/text" } }, url: { $ref: "#/properties/setup/properties/url" }, entries: { $ref: "#/properties/setup/properties/entries" }, reset: { $ref: "#/properties/setup/properties/reset" }, data: { $ref: "#/properties/setup/properties/data" }, policy: { $ref: "#/properties/setup/properties/policy" }, policyFile: { $ref: "#/properties/setup/properties/policyFile" }, cleanup: { $ref: "#/properties/setup/properties/cleanup" }, hookTimeout: { $ref: "#/properties/setup/properties/hookTimeout" }, repo: { $ref: "exploration.schema.json#/properties/repo" } }, required: ["planId"] }, test_status: { description: "Read an exploration state and its findings when report is true. For a Claude session exploration, dispatch the next tester steps instead of polling.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, report: { type: "boolean" }, waitSeconds: { type: "integer", minimum: 1, maximum: 90, description: "Long poll only a process exploration. Omit for a Claude session exploration." } }, required: ["explorationId"] }, begin_run: { description: "Begin stored tests on the named build and instance. Include retestOf only for a build that fixes an earlier defect.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, reference: { $ref: "revision-reference.schema.json" }, build: { $ref: "build.schema.json" }, instance: { $ref: "#/definitions/text" }, tests: { type: "array", items: { $ref: "#/definitions/id" } }, partial: { enum: ["ready_only", "wait_for_resolution"] }, onNewBlocker: { enum: ["continue_independent", "return_to_oracle"] }, timeoutSeconds: { type: "integer", minimum: 1, maximum: 3600 }, retestOf: { $ref: "#/definitions/id" } }, required: ["runId", "reference", "build"] }, read_run: { description: "Read the selected tests, outcomes, instance and time remaining for a stored run.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, tests: { type: "array", items: { $ref: "#/definitions/id" } }, gate: { type: "boolean" }, includePlan: { type: "boolean", description: "Include the action, preconditions, dependencies and checks of each selected test." } }, required: ["runId"] }, record_check: { description: "Record the literal observed value or absence and evidence. For structured checks, code decides the result.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, testId: { $ref: "#/definitions/id" }, assertionId: { $ref: "#/definitions/id" }, result: { enum: ["passed", "failed", "inconclusive", "not_checked"], description: "Omit when the assertion has expected. Checkmate computes passed or failed. Use not_checked with a reason if you could not observe the value. For an agent observation without expected, give your judgment." }, observed: { $ref: "text.schema.json" }, absent: { type: "boolean" }, request: { $ref: "text.schema.json" }, reason: { $ref: "#/definitions/text" }, evidence: { $ref: "#/definitions/evidence" } }, required: ["runId", "testId", "assertionId"], not: { required: ["observed", "absent"], properties: { absent: { const: true } } } }, close_test: { description: "Close a stored test once its assertions are recorded or a blocker or tool failure is documented.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, testId: { $ref: "#/definitions/id" }, outcome: { enum: ["blocked", "not_run", "error"] }, cause: { enum: ["deadline"] }, reason: { $ref: "#/definitions/text" }, evidence: { $ref: "#/definitions/evidence" } }, required: ["runId", "testId"], dependencies: { outcome: ["reason"], reason: ["outcome"], cause: ["outcome"] }, if: { required: ["outcome"], properties: { outcome: { const: "error" } } }, then: { not: { required: ["cause"] } }, else: { properties: { evidence: { type: "array", maxItems: 0 } } } }, record_finding: { description: "Record a defect or potential issue with the assertion and evidence IDs, where applicable.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, finding: { $ref: "finding.schema.json" } }, required: ["runId", "finding"] }, record_gap: { description: "Record a question from execution that blocks or limits a check.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, gap: { $ref: "gap.schema.json" } }, required: ["runId", "gap"] }, finish_run: { description: "Finish a stored run after closing selected tests and recording cleanup.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, completion: { enum: ["completed", "interrupted", "operational_error"] }, cause: { enum: ["deadline", "host_stopped", "tool_unavailable"] }, reason: { $ref: "#/definitions/text" }, cleanup: { enum: ["completed", "failed", "not_applicable"] }, cleanupReason: { $ref: "#/definitions/text" } }, required: ["runId", "completion", "cleanup", "cleanupReason"] }, status: { description: "Read a plan status, gaps, results, and the person who acts next.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, inbox: { description: "Read the oracle inbox for gaps, plans, claims and results.", type: "object", additionalProperties: false, properties: {} }, next_tester_steps: { description: "Read the tasks for the Oracle to dispatch to the session tester or clerk.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" } }, required: ["explorationId"] }, tester_steps_started: { description: "Confirm which session tester or clerk tasks the host started.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, names: { type: "array", items: { $ref: "#/definitions/id" }, minItems: 1 } }, required: ["explorationId", "names"] }, tester_step_done: { description: "Record a completed session tester or clerk step after the host reports it finished.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, name: { $ref: "#/definitions/id" }, step: { enum: ["study", "test", "record", "follow", "rules", "merge", "verify"] }, activity: { $ref: "#/definitions/text" }, failure: { enum: ["agent_unavailable", "agent_interrupted", "host_error"], description: "Only when the Agent tool could not start, reach, or complete the agent. Omit after a completed reply, even if it reports an application defect or a blocked check." }, failureDetail: { type: "string", description: "Host error detail. Never give a product finding here." }, agentId: { type: "string", minLength: 1, pattern: "^[A-Za-z0-9_-]+$", description: "The assigned Agent tool receipt ID." } }, required: ["explorationId", "name", "step"], dependencies: { failureDetail: ["failure"] } }, follow_test: { type: "object", description: "Test the oracle answers that this exploration has not used yet. When the reply says path session, dispatch the next tester steps with the Agent tool.", additionalProperties: false, required: ["explorationId"], properties: { explorationId: { $ref: "#/definitions/id" }, timeoutSeconds: { type: "integer", minimum: 60, maximum: 7200 } } }, pause_test: { type: "object", description: "Pause a session exploration while the oracle supplies an answer.", additionalProperties: false, required: ["explorationId", "reason"], properties: { explorationId: { $ref: "#/definitions/id" }, reason: { $ref: "#/definitions/text" } } }, resume_run: { type: "object", description: "Reopen an interrupted run for execution after checking the gate and instance.", additionalProperties: false, required: ["runId"], properties: { runId: { $ref: "#/definitions/id" }, error: { type: "array", items: { $ref: "#/definitions/id" } }, reason: { $ref: "#/definitions/text" } } }, delegate_work: { description: "Start an independent worker for a plan request, pending decisions, or a stored run. Use the plan ID for plan and revise. Use the run ID for execute. Wait for the recorded outcome and report it. The operator does not test.", type: "object", additionalProperties: false, required: ["stage", "subject"], properties: { stage: { enum: ["setup", "plan", "revise", "execute"] }, subject: { $ref: "#/definitions/id" } } }, list_work: { type: "object", description: "List the works, oldest first, with their derived state.", additionalProperties: false, properties: { open: { type: "boolean" }, service: { enum: ["qa", "factory", "oracle", "assistant"] }, subject: { $ref: "#/definitions/text" } } }, show_work: { type: "object", description: "Read one work: its envelope, derived state, and events.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" } }, required: ["workId"] }, next_work: { type: "object", description: "Read the oldest work that waits for a claim. Does not claim it.", additionalProperties: false, properties: { service: { enum: ["qa", "factory", "oracle", "assistant"] }, types: { type: "array", maxItems: 20, items: { type: "string", pattern: "^(qa|factory|oracle|assistant)\\.[a-z][a-z-]*$" } } } }, claim_work: { type: "object", description: "Claim a requested work. The reply gives the claim token once.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" }, consumer: { type: "string", pattern: "\\S", maxLength: 100 }, kind: { enum: ["builtin", "external", "human", "session"] }, claimSeconds: { type: "integer", minimum: 1, maximum: 86400 } }, required: ["workId", "consumer"] }, report_work: { type: "object", description: "Report progress of a claimed work. Each accepted report renews the claim.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, seq: { type: "integer", minimum: 1 }, items: { type: "array", maxItems: 50, items: { anyOf: [{ type: "object", additionalProperties: false, properties: { kind: { const: "step" }, step: { $ref: "#/definitions/text" }, who: { $ref: "#/definitions/text" }, status: { enum: ["started", "completed", "failed", "skipped"] } }, required: ["kind", "step", "status"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "activity" }, who: { $ref: "#/definitions/text" }, text: { type: "string", pattern: "^[^\\r\\n]*\\S[^\\r\\n]*$", maxLength: 500 } }, required: ["kind", "text"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "usage" }, observedModels: { type: "array", maxItems: 20, items: { $ref: "#/definitions/text" } }, costUsd: { type: "number", minimum: 0 }, costPartial: { type: "boolean" }, modelFallback: { $ref: "#/definitions/text" } }, required: ["kind"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "process" }, pid: { type: "integer", minimum: 1 }, born: { $ref: "#/definitions/text" } }, required: ["kind", "pid", "born"] }] } } }, required: ["token", "seq"] }, finish_work: { type: "object", description: "Finish a claimed work. Checkmate runs the completion check of its type.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, reply: {} }, required: ["token"] }, fail_work: { type: "object", description: "Fail a claimed work with a cause and reasons.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, cause: { enum: ["agent_unavailable", "tool_unavailable", "resource_unavailable", "refused", "deadline"] }, reasons: { type: "array", minItems: 1, maxItems: 10, items: { $ref: "#/definitions/text" } } }, required: ["token", "cause", "reasons"] }, cancel_work: { type: "object", description: "Stop a work that is not finished.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" }, reason: { $ref: "#/definitions/text" } }, required: ["workId", "reason"] } } };
 var he = { $schema: "http://json-schema.org/draft-07/schema#", $id: "test-level.schema.json", enum: ["smoke", "normal", "deep"] };
 var Es = { enum: ["environment", "isolation"], description: "Use environment when the app keeps no data or the environment supplies clean data. Use isolation when the person describes how to keep test records separate. Give the policy text or file with either." };
 var F = Object.prototype.hasOwnProperty;
-var I = ze().default;
+var j = ze().default;
 var L = Te().default;
 var Ke = qe().fullFormats.uri;
 var Ce = new RegExp("^https?://", "u");
@@ -1157,7 +1160,7 @@ var Rs = new RegExp("^[A-Za-z0-9_-]+$", "u");
 var Xe = new RegExp("^(qa|factory|oracle|assistant)\\.[a-z][a-z-]*$", "u");
 var _e = new RegExp("^[A-Za-z0-9_-]{32}$", "u");
 var Ks = new RegExp("^[^\\r\\n]*\\S[^\\r\\n]*$", "u");
-function Q(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function Q(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.entries === void 0) {
@@ -1195,7 +1198,7 @@ function Q(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
         for (let h in p) {
           let u = p[h];
           if (typeof u == "string") {
-            if (I(u) > 2e3) {
+            if (j(u) > 2e3) {
               let d = { instancePath: t + "/entries/" + h.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/entries/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 2e3 }, message: "must NOT have more than 2000 characters" };
               e === null ? e = [d] : e.push(d), s++;
             }
@@ -1216,7 +1219,7 @@ function Q(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
     if (n.environment !== void 0) {
       let p = n.environment;
       if (typeof p == "string") {
-        if (I(p) > 500) {
+        if (j(p) > 500) {
           let h = { instancePath: t + "/environment", schemaPath: "#/properties/environment/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -1232,7 +1235,7 @@ function Q(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
     if (n.build !== void 0) {
       let p = n.build;
       if (typeof p == "string") {
-        if (I(p) > 200) {
+        if (j(p) > 200) {
           let h = { instancePath: t + "/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -1256,11 +1259,11 @@ function Q(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
         for (let l = 0; l < h; l++) {
           let a = p[l];
           if (typeof a == "string") {
-            if (I(a) > 200) {
+            if (j(a) > 200) {
               let r = { instancePath: t + "/references/" + l, schemaPath: "#/properties/references/items/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
               e === null ? e = [r] : e.push(r), s++;
             }
-            if (I(a) < 1) {
+            if (j(a) < 1) {
               let r = { instancePath: t + "/references/" + l, schemaPath: "#/properties/references/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [r] : e.push(r), s++;
             }
@@ -1299,7 +1302,7 @@ function Q(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
 var Cs = { $schema: "http://json-schema.org/draft-07/schema#", $id: "plan-request.schema.json", type: "object", properties: { objective: { type: "string", minLength: 1 }, requirements: { type: "array", items: { type: "object", properties: { id: { $ref: "identifier.schema.json" }, text: { type: "string", minLength: 1 }, source: { type: "string", minLength: 1 }, area: { type: "string", minLength: 1, maxLength: 40 }, metadata: { $ref: "plan.schema.json#/definitions/metadata" } }, required: ["id", "text", "source"], additionalProperties: false }, minItems: 1, uniqueItems: true }, sourceContext: { type: "array", items: { type: "object", properties: { uri: { type: "string", minLength: 1 }, content: { type: "string", minLength: 1 } }, required: ["uri", "content"], additionalProperties: false }, minItems: 0, uniqueItems: true }, context: { type: "object", properties: { sources: { type: "array", items: { type: "string", minLength: 1 }, minItems: 0, uniqueItems: true }, instructions: { type: "string", minLength: 1 } }, required: ["sources"], additionalProperties: false }, tools: { type: "array", items: { anyOf: [{ type: "string", minLength: 1 }, { type: "object", properties: { name: { type: "string", minLength: 1 }, kind: { enum: ["cli", "mcp", "skill"] }, purpose: { type: "string", minLength: 1 } }, required: ["name", "kind", "purpose"], additionalProperties: false }] }, minItems: 0, uniqueItems: true } }, required: ["objective"], additionalProperties: false };
 var G = { type: "object", propertyNames: { pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$" }, additionalProperties: { type: ["string", "number", "boolean"], maxLength: 500 }, maxProperties: 20 };
 var U = new RegExp("^[A-Za-z][A-Za-z0-9_.-]{0,63}$", "u");
-function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.objective === void 0) {
@@ -1313,7 +1316,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
     if (n.objective !== void 0) {
       let h = n.objective;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/objective", schemaPath: "#/properties/objective/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -1364,7 +1367,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (r.text !== void 0) {
               let i = r.text;
               if (typeof i == "string") {
-                if (I(i) < 1) {
+                if (j(i) < 1) {
                   let o = { instancePath: t + "/requirements/" + a + "/text", schemaPath: "#/properties/requirements/items/properties/text/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [o] : e.push(o), s++;
                 }
@@ -1376,7 +1379,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (r.source !== void 0) {
               let i = r.source;
               if (typeof i == "string") {
-                if (I(i) < 1) {
+                if (j(i) < 1) {
                   let o = { instancePath: t + "/requirements/" + a + "/source", schemaPath: "#/properties/requirements/items/properties/source/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [o] : e.push(o), s++;
                 }
@@ -1388,11 +1391,11 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (r.area !== void 0) {
               let i = r.area;
               if (typeof i == "string") {
-                if (I(i) > 40) {
+                if (j(i) > 40) {
                   let o = { instancePath: t + "/requirements/" + a + "/area", schemaPath: "#/properties/requirements/items/properties/area/maxLength", keyword: "maxLength", params: { limit: 40 }, message: "must NOT have more than 40 characters" };
                   e === null ? e = [o] : e.push(o), s++;
                 }
-                if (I(i) < 1) {
+                if (j(i) < 1) {
                   let o = { instancePath: t + "/requirements/" + a + "/area", schemaPath: "#/properties/requirements/items/properties/area/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [o] : e.push(o), s++;
                 }
@@ -1426,7 +1429,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                     let c = { instancePath: t + "/requirements/" + a + "/metadata/" + o.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/type", keyword: "type", params: { type: G.additionalProperties.type }, message: "must be string,number,boolean" };
                     e === null ? e = [c] : e.push(c), s++;
                   }
-                  if (typeof m == "string" && I(m) > 500) {
+                  if (typeof m == "string" && j(m) > 500) {
                     let c = { instancePath: t + "/requirements/" + a + "/metadata/" + o.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
                     e === null ? e = [c] : e.push(c), s++;
                   }
@@ -1480,7 +1483,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (r.uri !== void 0) {
               let i = r.uri;
               if (typeof i == "string") {
-                if (I(i) < 1) {
+                if (j(i) < 1) {
                   let o = { instancePath: t + "/sourceContext/" + a + "/uri", schemaPath: "#/properties/sourceContext/items/properties/uri/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [o] : e.push(o), s++;
                 }
@@ -1492,7 +1495,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (r.content !== void 0) {
               let i = r.content;
               if (typeof i == "string") {
-                if (I(i) < 1) {
+                if (j(i) < 1) {
                   let o = { instancePath: t + "/sourceContext/" + a + "/content", schemaPath: "#/properties/sourceContext/items/properties/content/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [o] : e.push(o), s++;
                 }
@@ -1541,7 +1544,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             for (let r = 0; r < d; r++) {
               let i = u[r];
               if (typeof i == "string") {
-                if (I(i) < 1) {
+                if (j(i) < 1) {
                   let o = { instancePath: t + "/context/sources/" + r, schemaPath: "#/properties/context/properties/sources/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [o] : e.push(o), s++;
                 }
@@ -1574,7 +1577,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
         if (h.instructions !== void 0) {
           let u = h.instructions;
           if (typeof u == "string") {
-            if (I(u) < 1) {
+            if (j(u) < 1) {
               let d = { instancePath: t + "/context/instructions", schemaPath: "#/properties/context/properties/instructions/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [d] : e.push(d), s++;
             }
@@ -1599,7 +1602,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
         for (let a = 0; a < u; a++) {
           let r = h[a], i = s, o = false, m = s;
           if (typeof r == "string") {
-            if (I(r) < 1) {
+            if (j(r) < 1) {
               let c = { instancePath: t + "/tools/" + a, schemaPath: "#/properties/tools/items/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [c] : e.push(c), s++;
             }
@@ -1630,7 +1633,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
               if (r.name !== void 0) {
                 let y = r.name;
                 if (typeof y == "string") {
-                  if (I(y) < 1) {
+                  if (j(y) < 1) {
                     let P2 = { instancePath: t + "/tools/" + a + "/name", schemaPath: "#/properties/tools/items/anyOf/1/properties/name/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                     e === null ? e = [P2] : e.push(P2), s++;
                   }
@@ -1649,7 +1652,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
               if (r.purpose !== void 0) {
                 let y = r.purpose;
                 if (typeof y == "string") {
-                  if (I(y) < 1) {
+                  if (j(y) < 1) {
                     let P2 = { instancePath: t + "/tools/" + a + "/purpose", schemaPath: "#/properties/tools/items/anyOf/1/properties/purpose/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                     e === null ? e = [P2] : e.push(P2), s++;
                   }
@@ -1691,7 +1694,7 @@ function Y(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
   return Y.errors = e, s === 0;
 }
 var Gs = { $schema: "http://json-schema.org/draft-07/schema#", $id: "plan-candidate.schema.json", type: "object", properties: { requirements: { $ref: "plan.schema.json#/properties/requirements" }, tests: { type: "array", items: { type: "object", properties: { id: { $ref: "identifier.schema.json" }, title: { type: "string", minLength: 1, maxLength: 200 }, requirementIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true }, capability: { $ref: "identifier.schema.json" }, operations: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true }, dependsOn: { type: "array", items: { type: "string", pattern: "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, minItems: 0, uniqueItems: true }, preconditions: { type: "array", items: { type: "string", minLength: 1 }, minItems: 0, uniqueItems: true }, action: { type: "string", minLength: 1 }, assertions: { type: "array", items: { $ref: "plan.schema.json#/definitions/assertion" }, minItems: 0, uniqueItems: true }, metadata: { $ref: "plan.schema.json#/definitions/metadata" } }, required: ["id", "title", "requirementIds", "capability", "operations", "dependsOn", "preconditions", "action", "assertions"], additionalProperties: false }, minItems: 0, uniqueItems: true }, gaps: { type: "array", items: { $ref: "gap.schema.json" }, minItems: 0, uniqueItems: true } }, required: ["tests", "gaps"], additionalProperties: false, examples: [{ tests: [{ id: "T1", title: "Read the order total", requirementIds: ["R1"], capability: "browser", operations: ["read_orders"], dependsOn: [], preconditions: [], action: "Open the order confirmation.", assertions: [{ id: "A1", check: "The order total is 240 PLN.", checkKind: "deterministic", observe: "Order total", expected: "240 PLN" }], metadata: { type: "regression" } }], gaps: [] }] };
-function ae(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ae(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (Array.isArray(n)) {
     if (n.length < 1) {
@@ -1733,7 +1736,7 @@ function ae(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (l.text !== void 0) {
           let a = l.text;
           if (typeof a == "string") {
-            if (I(a) < 1) {
+            if (j(a) < 1) {
               let r = { instancePath: t + "/" + d + "/text", schemaPath: "#/items/properties/text/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [r] : e.push(r), s++;
             }
@@ -1745,7 +1748,7 @@ function ae(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (l.source !== void 0) {
           let a = l.source;
           if (typeof a == "string") {
-            if (I(a) < 1) {
+            if (j(a) < 1) {
               let r = { instancePath: t + "/" + d + "/source", schemaPath: "#/items/properties/source/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [r] : e.push(r), s++;
             }
@@ -1757,11 +1760,11 @@ function ae(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (l.area !== void 0) {
           let a = l.area;
           if (typeof a == "string") {
-            if (I(a) > 40) {
+            if (j(a) > 40) {
               let r = { instancePath: t + "/" + d + "/area", schemaPath: "#/items/properties/area/maxLength", keyword: "maxLength", params: { limit: 40 }, message: "must NOT have more than 40 characters" };
               e === null ? e = [r] : e.push(r), s++;
             }
-            if (I(a) < 1) {
+            if (j(a) < 1) {
               let r = { instancePath: t + "/" + d + "/area", schemaPath: "#/items/properties/area/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [r] : e.push(r), s++;
             }
@@ -1799,7 +1802,7 @@ function ae(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                 let o = { instancePath: t + "/" + d + "/metadata/" + r.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/definitions/metadata/additionalProperties/type", keyword: "type", params: { type: G.additionalProperties.type }, message: "must be string,number,boolean" };
                 e === null ? e = [o] : e.push(o), s++;
               }
-              if (typeof i == "string" && I(i) > 500) {
+              if (typeof i == "string" && j(i) > 500) {
                 let o = { instancePath: t + "/" + d + "/metadata/" + r.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/definitions/metadata/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
                 e === null ? e = [o] : e.push(o), s++;
               }
@@ -1831,7 +1834,7 @@ function ae(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 var es = { type: "object", properties: { id: { $ref: "identifier.schema.json" }, check: { type: "string", minLength: 1 }, checkKind: { enum: ["deterministic", "agent_observation"] }, observe: { type: "string", minLength: 1 }, expected: { type: "string", minLength: 1 }, request: { type: "string", pattern: "^(GET|POST|PUT|PATCH|DELETE) /" }, observeFrom: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } }, required: ["id", "check", "checkKind"], additionalProperties: false };
 var fe = new RegExp("^(GET|POST|PUT|PATCH|DELETE) /", "u");
 var J = new RegExp("^[a-z][a-z0-9_]{0,39}$", "u");
-function ne(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ne(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.id === void 0) {
@@ -1865,7 +1868,7 @@ function ne(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.check !== void 0) {
       let f = n.check;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/check", schemaPath: "#/properties/check/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -1884,7 +1887,7 @@ function ne(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.observe !== void 0) {
       let f = n.observe;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/observe", schemaPath: "#/properties/observe/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -1896,7 +1899,7 @@ function ne(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.expected !== void 0) {
       let f = n.expected;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/expected", schemaPath: "#/properties/expected/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -1937,7 +1940,7 @@ function ne(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 }
 var Ge = { $schema: "http://json-schema.org/draft-07/schema#", $id: "gap.schema.json", type: "object", properties: { id: { $ref: "identifier.schema.json" }, severity: { enum: ["blocking", "non_blocking"] }, status: { enum: ["open", "resolved", "deferred", "not_needed"] }, requirementIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, testIds: { type: "array", items: { type: "string", pattern: "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, minItems: 0, uniqueItems: true }, question: { type: "string", minLength: 1 }, consequence: { type: "string", minLength: 1 }, decisionId: { anyOf: [{ $ref: "identifier.schema.json" }, { type: "null" }] } }, required: ["id", "severity", "status", "requirementIds", "testIds", "question", "consequence", "decisionId"], additionalProperties: false };
 var te = new RegExp("^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$", "u");
-function E(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function E(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.id === void 0) {
@@ -2079,7 +2082,7 @@ function E(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
     if (n.question !== void 0) {
       let p = n.question;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/question", schemaPath: "#/properties/question/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -2091,7 +2094,7 @@ function E(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
     if (n.consequence !== void 0) {
       let p = n.consequence;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/consequence", schemaPath: "#/properties/consequence/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -2133,7 +2136,7 @@ function E(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
   }
   return E.errors = e, s === 0;
 }
-function M(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function M(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.tests === void 0) {
@@ -2214,11 +2217,11 @@ function M(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (a.title !== void 0) {
               let r = a.title;
               if (typeof r == "string") {
-                if (I(r) > 200) {
+                if (j(r) > 200) {
                   let i = { instancePath: t + "/tests/" + l + "/title", schemaPath: "#/properties/tests/items/properties/title/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
                   e === null ? e = [i] : e.push(i), s++;
                 }
-                if (I(r) < 1) {
+                if (j(r) < 1) {
                   let i = { instancePath: t + "/tests/" + l + "/title", schemaPath: "#/properties/tests/items/properties/title/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [i] : e.push(i), s++;
                 }
@@ -2357,7 +2360,7 @@ function M(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                 for (let c = 0; c < i; c++) {
                   let g = r[c];
                   if (typeof g == "string") {
-                    if (I(g) < 1) {
+                    if (j(g) < 1) {
                       let y = { instancePath: t + "/tests/" + l + "/preconditions/" + c, schemaPath: "#/properties/tests/items/properties/preconditions/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                       e === null ? e = [y] : e.push(y), s++;
                     }
@@ -2390,7 +2393,7 @@ function M(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (a.action !== void 0) {
               let r = a.action;
               if (typeof r == "string") {
-                if (I(r) < 1) {
+                if (j(r) < 1) {
                   let i = { instancePath: t + "/tests/" + l + "/action", schemaPath: "#/properties/tests/items/properties/action/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [i] : e.push(i), s++;
                 }
@@ -2446,7 +2449,7 @@ function M(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                     let m = { instancePath: t + "/tests/" + l + "/metadata/" + i.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/type", keyword: "type", params: { type: G.additionalProperties.type }, message: "must be string,number,boolean" };
                     e === null ? e = [m] : e.push(m), s++;
                   }
-                  if (typeof o == "string" && I(o) > 500) {
+                  if (typeof o == "string" && j(o) > 500) {
                     let m = { instancePath: t + "/tests/" + l + "/metadata/" + i.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
                     e === null ? e = [m] : e.push(m), s++;
                   }
@@ -2504,7 +2507,7 @@ function M(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
 }
 var Ue = { $schema: "http://json-schema.org/draft-07/schema#", $id: "plan-patch.schema.json", type: "object", properties: { requirements: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { text: { type: "string", minLength: 1 }, source: { type: "string", minLength: 1 }, area: { type: "string", minLength: 1, maxLength: 40 }, metadata: { $ref: "plan.schema.json#/definitions/metadata" } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] } }, tests: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { title: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/title" }, requirementIds: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/requirementIds" }, capability: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/capability" }, operations: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/operations" }, dependsOn: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn" }, preconditions: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/preconditions" }, action: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/action" }, assertions: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { check: { type: "string", minLength: 1 }, checkKind: { enum: ["deterministic", "agent_observation"] }, observe: { type: "string", minLength: 1 }, expected: { type: "string", minLength: 1 }, request: { type: "string", pattern: "^(GET|POST|PUT|PATCH|DELETE) /" }, observeFrom: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] }, minProperties: 1 }, metadata: { $ref: "plan.schema.json#/definitions/metadata" } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] } }, gaps: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { severity: { $ref: "gap.schema.json#/properties/severity" }, requirementIds: { $ref: "gap.schema.json#/properties/requirementIds" }, testIds: { $ref: "gap.schema.json#/properties/testIds" }, question: { $ref: "gap.schema.json#/properties/question" }, consequence: { $ref: "gap.schema.json#/properties/consequence" } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] } } }, additionalProperties: false, minProperties: 1 };
 var Us = { enum: ["blocking", "non_blocking"] };
-function pe(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function pe(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (Array.isArray(n)) {
     if (n.length < 1) {
@@ -2538,7 +2541,7 @@ function pe(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   }
   return pe.errors = e, s === 0;
 }
-function oe(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function oe(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (Array.isArray(n)) {
     if (n.length < 1) {
@@ -2572,7 +2575,7 @@ function oe(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   }
   return oe.errors = e, s === 0;
 }
-function me(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function me(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (Array.isArray(n)) {
     if (n.length < 0) {
@@ -2606,7 +2609,7 @@ function me(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   }
   return me.errors = e, s === 0;
 }
-function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function X(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (Object.keys(n).length < 1) {
@@ -2638,7 +2641,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
           }
         }
         for (let c in m) {
-          let g = m[c], y = s, P2 = false, j = s;
+          let g = m[c], y = s, P2 = false, _ = s;
           if (g && typeof g == "object" && !Array.isArray(g)) {
             if (Object.keys(g).length < 1) {
               let k = { instancePath: t + "/requirements/" + c.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/requirements/additionalProperties/anyOf/0/minProperties", keyword: "minProperties", params: { limit: 1 }, message: "must NOT have fewer than 1 properties" };
@@ -2651,7 +2654,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (g.text !== void 0) {
               let k = g.text;
               if (typeof k == "string") {
-                if (I(k) < 1) {
+                if (j(k) < 1) {
                   let v = { instancePath: t + "/requirements/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/text", schemaPath: "#/properties/requirements/additionalProperties/anyOf/0/properties/text/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [v] : e.push(v), s++;
                 }
@@ -2663,7 +2666,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (g.source !== void 0) {
               let k = g.source;
               if (typeof k == "string") {
-                if (I(k) < 1) {
+                if (j(k) < 1) {
                   let v = { instancePath: t + "/requirements/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/source", schemaPath: "#/properties/requirements/additionalProperties/anyOf/0/properties/source/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [v] : e.push(v), s++;
                 }
@@ -2675,11 +2678,11 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (g.area !== void 0) {
               let k = g.area;
               if (typeof k == "string") {
-                if (I(k) > 40) {
+                if (j(k) > 40) {
                   let v = { instancePath: t + "/requirements/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/area", schemaPath: "#/properties/requirements/additionalProperties/anyOf/0/properties/area/maxLength", keyword: "maxLength", params: { limit: 40 }, message: "must NOT have more than 40 characters" };
                   e === null ? e = [v] : e.push(v), s++;
                 }
-                if (I(k) < 1) {
+                if (j(k) < 1) {
                   let v = { instancePath: t + "/requirements/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/area", schemaPath: "#/properties/requirements/additionalProperties/anyOf/0/properties/area/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [v] : e.push(v), s++;
                 }
@@ -2713,7 +2716,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                     let b = { instancePath: t + "/requirements/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/metadata/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/type", keyword: "type", params: { type: G.additionalProperties.type }, message: "must be string,number,boolean" };
                     e === null ? e = [b] : e.push(b), s++;
                   }
-                  if (typeof w == "string" && I(w) > 500) {
+                  if (typeof w == "string" && j(w) > 500) {
                     let b = { instancePath: t + "/requirements/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/metadata/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
                     e === null ? e = [b] : e.push(b), s++;
                   }
@@ -2727,7 +2730,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             let k = { instancePath: t + "/requirements/" + c.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/requirements/additionalProperties/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
             e === null ? e = [k] : e.push(k), s++;
           }
-          var h = j === s;
+          var h = _ === s;
           if (P2 = P2 || h, !P2) {
             let k = s;
             if (g !== null) {
@@ -2769,7 +2772,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
           }
         }
         for (let c in m) {
-          let g = m[c], y = s, P2 = false, j = s;
+          let g = m[c], y = s, P2 = false, _ = s;
           if (g && typeof g == "object" && !Array.isArray(g)) {
             if (Object.keys(g).length < 1) {
               let k = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/minProperties", keyword: "minProperties", params: { limit: 1 }, message: "must NOT have fewer than 1 properties" };
@@ -2782,11 +2785,11 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (g.title !== void 0) {
               let k = g.title;
               if (typeof k == "string") {
-                if (I(k) > 200) {
+                if (j(k) > 200) {
                   let v = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/title", schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/title/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
                   e === null ? e = [v] : e.push(v), s++;
                 }
-                if (I(k) < 1) {
+                if (j(k) < 1) {
                   let v = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/title", schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/title/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [v] : e.push(v), s++;
                 }
@@ -2819,12 +2822,12 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                   let A = k[q];
                   if (typeof A == "string") {
                     if (!te.test(A)) {
-                      let _ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/dependsOn/" + q, schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn/items/pattern", keyword: "pattern", params: { pattern: "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
-                      e === null ? e = [_] : e.push(_), s++;
+                      let I = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/dependsOn/" + q, schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn/items/pattern", keyword: "pattern", params: { pattern: "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
+                      e === null ? e = [I] : e.push(I), s++;
                     }
                   } else {
-                    let _ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/dependsOn/" + q, schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    e === null ? e = [_] : e.push(_), s++;
+                    let I = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/dependsOn/" + q, schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    e === null ? e = [I] : e.push(I), s++;
                   }
                 }
                 let w = k.length, b;
@@ -2835,8 +2838,8 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                     if (typeof A == "string") {
                       if (typeof q[A] == "number") {
                         b = q[A];
-                        let _ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/dependsOn", schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn/uniqueItems", keyword: "uniqueItems", params: { i: w, j: b }, message: "must NOT have duplicate items (items ## " + b + " and " + w + " are identical)" };
-                        e === null ? e = [_] : e.push(_), s++;
+                        let I = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/dependsOn", schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn/uniqueItems", keyword: "uniqueItems", params: { i: w, j: b }, message: "must NOT have duplicate items (items ## " + b + " and " + w + " are identical)" };
+                        e === null ? e = [I] : e.push(I), s++;
                         break;
                       }
                       q[A] = w;
@@ -2859,13 +2862,13 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                 for (let q = 0; q < v; q++) {
                   let A = k[q];
                   if (typeof A == "string") {
-                    if (I(A) < 1) {
-                      let _ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/preconditions/" + q, schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/preconditions/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
-                      e === null ? e = [_] : e.push(_), s++;
+                    if (j(A) < 1) {
+                      let I = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/preconditions/" + q, schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/preconditions/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                      e === null ? e = [I] : e.push(I), s++;
                     }
                   } else {
-                    let _ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/preconditions/" + q, schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/preconditions/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    e === null ? e = [_] : e.push(_), s++;
+                    let I = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/preconditions/" + q, schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/preconditions/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    e === null ? e = [I] : e.push(I), s++;
                   }
                 }
                 let w = k.length, b;
@@ -2876,8 +2879,8 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                     if (typeof A == "string") {
                       if (typeof q[A] == "number") {
                         b = q[A];
-                        let _ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/preconditions", schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/preconditions/uniqueItems", keyword: "uniqueItems", params: { i: w, j: b }, message: "must NOT have duplicate items (items ## " + b + " and " + w + " are identical)" };
-                        e === null ? e = [_] : e.push(_), s++;
+                        let I = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/preconditions", schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/preconditions/uniqueItems", keyword: "uniqueItems", params: { i: w, j: b }, message: "must NOT have duplicate items (items ## " + b + " and " + w + " are identical)" };
+                        e === null ? e = [I] : e.push(I), s++;
                         break;
                       }
                       q[A] = w;
@@ -2892,7 +2895,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (g.action !== void 0) {
               let k = g.action;
               if (typeof k == "string") {
-                if (I(k) < 1) {
+                if (j(k) < 1) {
                   let v = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/action", schemaPath: "plan-candidate.schema.json#/properties/tests/items/properties/action/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [v] : e.push(v), s++;
                 }
@@ -2929,98 +2932,98 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                   let w = k[v], b = s, q = false, A = s;
                   if (w && typeof w == "object" && !Array.isArray(w)) {
                     if (Object.keys(w).length < 1) {
-                      let _ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/minProperties", keyword: "minProperties", params: { limit: 1 }, message: "must NOT have fewer than 1 properties" };
-                      e === null ? e = [_] : e.push(_), s++;
+                      let I = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/minProperties", keyword: "minProperties", params: { limit: 1 }, message: "must NOT have fewer than 1 properties" };
+                      e === null ? e = [I] : e.push(I), s++;
                     }
-                    for (let _ in w) if (!(_ === "check" || _ === "checkKind" || _ === "observe" || _ === "expected" || _ === "request" || _ === "observeFrom")) {
-                      let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: _ }, message: "must NOT have additional properties" };
-                      e === null ? e = [z] : e.push(z), s++;
+                    for (let I in w) if (!(I === "check" || I === "checkKind" || I === "observe" || I === "expected" || I === "request" || I === "observeFrom")) {
+                      let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: I }, message: "must NOT have additional properties" };
+                      e === null ? e = [$] : e.push($), s++;
                     }
                     if (w.check !== void 0) {
-                      let _ = w.check;
-                      if (typeof _ == "string") {
-                        if (I(_) < 1) {
-                          let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/check", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/check/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
-                          e === null ? e = [z] : e.push(z), s++;
+                      let I = w.check;
+                      if (typeof I == "string") {
+                        if (j(I) < 1) {
+                          let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/check", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/check/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                          e === null ? e = [$] : e.push($), s++;
                         }
                       } else {
-                        let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/check", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/check/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        e === null ? e = [z] : e.push(z), s++;
+                        let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/check", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/check/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        e === null ? e = [$] : e.push($), s++;
                       }
                     }
                     if (w.checkKind !== void 0) {
-                      let _ = w.checkKind;
-                      if (!(_ === "deterministic" || _ === "agent_observation")) {
-                        let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/checkKind", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/checkKind/enum", keyword: "enum", params: { allowedValues: Ue.properties.tests.additionalProperties.anyOf[0].properties.assertions.additionalProperties.anyOf[0].properties.checkKind.enum }, message: "must be equal to one of the allowed values" };
-                        e === null ? e = [z] : e.push(z), s++;
+                      let I = w.checkKind;
+                      if (!(I === "deterministic" || I === "agent_observation")) {
+                        let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/checkKind", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/checkKind/enum", keyword: "enum", params: { allowedValues: Ue.properties.tests.additionalProperties.anyOf[0].properties.assertions.additionalProperties.anyOf[0].properties.checkKind.enum }, message: "must be equal to one of the allowed values" };
+                        e === null ? e = [$] : e.push($), s++;
                       }
                     }
                     if (w.observe !== void 0) {
-                      let _ = w.observe;
-                      if (typeof _ == "string") {
-                        if (I(_) < 1) {
-                          let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/observe", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/observe/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
-                          e === null ? e = [z] : e.push(z), s++;
+                      let I = w.observe;
+                      if (typeof I == "string") {
+                        if (j(I) < 1) {
+                          let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/observe", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/observe/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                          e === null ? e = [$] : e.push($), s++;
                         }
                       } else {
-                        let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/observe", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/observe/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        e === null ? e = [z] : e.push(z), s++;
+                        let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/observe", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/observe/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        e === null ? e = [$] : e.push($), s++;
                       }
                     }
                     if (w.expected !== void 0) {
-                      let _ = w.expected;
-                      if (typeof _ == "string") {
-                        if (I(_) < 1) {
-                          let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/expected", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/expected/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
-                          e === null ? e = [z] : e.push(z), s++;
+                      let I = w.expected;
+                      if (typeof I == "string") {
+                        if (j(I) < 1) {
+                          let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/expected", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/expected/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                          e === null ? e = [$] : e.push($), s++;
                         }
                       } else {
-                        let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/expected", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/expected/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        e === null ? e = [z] : e.push(z), s++;
+                        let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/expected", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/expected/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        e === null ? e = [$] : e.push($), s++;
                       }
                     }
                     if (w.request !== void 0) {
-                      let _ = w.request;
-                      if (typeof _ == "string") {
-                        if (!fe.test(_)) {
-                          let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/request", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/request/pattern", keyword: "pattern", params: { pattern: "^(GET|POST|PUT|PATCH|DELETE) /" }, message: 'must match pattern "^(GET|POST|PUT|PATCH|DELETE) /"' };
-                          e === null ? e = [z] : e.push(z), s++;
+                      let I = w.request;
+                      if (typeof I == "string") {
+                        if (!fe.test(I)) {
+                          let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/request", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/request/pattern", keyword: "pattern", params: { pattern: "^(GET|POST|PUT|PATCH|DELETE) /" }, message: 'must match pattern "^(GET|POST|PUT|PATCH|DELETE) /"' };
+                          e === null ? e = [$] : e.push($), s++;
                         }
                       } else {
-                        let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/request", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/request/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        e === null ? e = [z] : e.push(z), s++;
+                        let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/request", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/request/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        e === null ? e = [$] : e.push($), s++;
                       }
                     }
                     if (w.observeFrom !== void 0) {
-                      let _ = w.observeFrom;
-                      if (typeof _ == "string") {
-                        if (!J.test(_)) {
-                          let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/observeFrom", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/observeFrom/pattern", keyword: "pattern", params: { pattern: "^[a-z][a-z0-9_]{0,39}$" }, message: 'must match pattern "^[a-z][a-z0-9_]{0,39}$"' };
-                          e === null ? e = [z] : e.push(z), s++;
+                      let I = w.observeFrom;
+                      if (typeof I == "string") {
+                        if (!J.test(I)) {
+                          let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/observeFrom", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/observeFrom/pattern", keyword: "pattern", params: { pattern: "^[a-z][a-z0-9_]{0,39}$" }, message: 'must match pattern "^[a-z][a-z0-9_]{0,39}$"' };
+                          e === null ? e = [$] : e.push($), s++;
                         }
                       } else {
-                        let z = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/observeFrom", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/observeFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        e === null ? e = [z] : e.push(z), s++;
+                        let $ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1") + "/observeFrom", schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/properties/observeFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        e === null ? e = [$] : e.push($), s++;
                       }
                     }
                   } else {
-                    let _ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                    e === null ? e = [_] : e.push(_), s++;
+                    let I = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                    e === null ? e = [I] : e.push(I), s++;
                   }
                   var l = A === s;
                   if (q = q || l, !q) {
-                    let _ = s;
+                    let I = s;
                     if (w !== null) {
                       let T = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
                       e === null ? e = [T] : e.push(T), s++;
                     }
-                    var l = _ === s;
+                    var l = I === s;
                     q = q || l;
                   }
                   if (q) s = b, e !== null && (b ? e.length = b : e = null);
                   else {
-                    let _ = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                    e === null ? e = [_] : e.push(_), s++;
+                    let I = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/assertions/additionalProperties/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                    e === null ? e = [I] : e.push(I), s++;
                   }
                 }
               } else {
@@ -3053,7 +3056,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                     let b = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/metadata/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/type", keyword: "type", params: { type: G.additionalProperties.type }, message: "must be string,number,boolean" };
                     e === null ? e = [b] : e.push(b), s++;
                   }
-                  if (typeof w == "string" && I(w) > 500) {
+                  if (typeof w == "string" && j(w) > 500) {
                     let b = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/metadata/" + v.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
                     e === null ? e = [b] : e.push(b), s++;
                   }
@@ -3067,7 +3070,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             let k = { instancePath: t + "/tests/" + c.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
             e === null ? e = [k] : e.push(k), s++;
           }
-          var r = j === s;
+          var r = _ === s;
           if (P2 = P2 || r, !P2) {
             let k = s;
             if (g !== null) {
@@ -3109,7 +3112,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
           }
         }
         for (let c in m) {
-          let g = m[c], y = s, P2 = false, j = s;
+          let g = m[c], y = s, P2 = false, _ = s;
           if (g && typeof g == "object" && !Array.isArray(g)) {
             if (Object.keys(g).length < 1) {
               let k = { instancePath: t + "/gaps/" + c.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/gaps/additionalProperties/anyOf/0/minProperties", keyword: "minProperties", params: { limit: 1 }, message: "must NOT have fewer than 1 properties" };
@@ -3138,12 +3141,12 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                   let A = k[q];
                   if (typeof A == "string") {
                     if (!te.test(A)) {
-                      let _ = { instancePath: t + "/gaps/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/testIds/" + q, schemaPath: "gap.schema.json#/properties/testIds/items/pattern", keyword: "pattern", params: { pattern: "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
-                      e === null ? e = [_] : e.push(_), s++;
+                      let I = { instancePath: t + "/gaps/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/testIds/" + q, schemaPath: "gap.schema.json#/properties/testIds/items/pattern", keyword: "pattern", params: { pattern: "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
+                      e === null ? e = [I] : e.push(I), s++;
                     }
                   } else {
-                    let _ = { instancePath: t + "/gaps/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/testIds/" + q, schemaPath: "gap.schema.json#/properties/testIds/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    e === null ? e = [_] : e.push(_), s++;
+                    let I = { instancePath: t + "/gaps/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/testIds/" + q, schemaPath: "gap.schema.json#/properties/testIds/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    e === null ? e = [I] : e.push(I), s++;
                   }
                 }
                 let w = k.length, b;
@@ -3154,8 +3157,8 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
                     if (typeof A == "string") {
                       if (typeof q[A] == "number") {
                         b = q[A];
-                        let _ = { instancePath: t + "/gaps/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/testIds", schemaPath: "gap.schema.json#/properties/testIds/uniqueItems", keyword: "uniqueItems", params: { i: w, j: b }, message: "must NOT have duplicate items (items ## " + b + " and " + w + " are identical)" };
-                        e === null ? e = [_] : e.push(_), s++;
+                        let I = { instancePath: t + "/gaps/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/testIds", schemaPath: "gap.schema.json#/properties/testIds/uniqueItems", keyword: "uniqueItems", params: { i: w, j: b }, message: "must NOT have duplicate items (items ## " + b + " and " + w + " are identical)" };
+                        e === null ? e = [I] : e.push(I), s++;
                         break;
                       }
                       q[A] = w;
@@ -3170,7 +3173,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (g.question !== void 0) {
               let k = g.question;
               if (typeof k == "string") {
-                if (I(k) < 1) {
+                if (j(k) < 1) {
                   let v = { instancePath: t + "/gaps/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/question", schemaPath: "gap.schema.json#/properties/question/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [v] : e.push(v), s++;
                 }
@@ -3182,7 +3185,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             if (g.consequence !== void 0) {
               let k = g.consequence;
               if (typeof k == "string") {
-                if (I(k) < 1) {
+                if (j(k) < 1) {
                   let v = { instancePath: t + "/gaps/" + c.replace(/~/g, "~0").replace(/\//g, "~1") + "/consequence", schemaPath: "gap.schema.json#/properties/consequence/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [v] : e.push(v), s++;
                 }
@@ -3195,7 +3198,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
             let k = { instancePath: t + "/gaps/" + c.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/gaps/additionalProperties/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
             e === null ? e = [k] : e.push(k), s++;
           }
-          var o = j === s;
+          var o = _ === s;
           if (P2 = P2 || o, !P2) {
             let k = s;
             if (g !== null) {
@@ -3223,7 +3226,7 @@ function X(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
   return X.errors = e, s === 0;
 }
 var He = { $schema: "http://json-schema.org/draft-07/schema#", $id: "plan-delta.schema.json", type: "object", properties: { requirements: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { type: "object", properties: { remove: { type: "boolean" }, text: { type: "string", minLength: 1 }, source: { type: "string", minLength: 1 }, area: { type: "string", minLength: 1, maxLength: 40 } }, additionalProperties: false, minProperties: 1 } }, tests: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { type: "object", properties: { remove: { type: "boolean" }, title: { type: "string", minLength: 1 }, requirementIds: { type: "array", items: { type: "string", minLength: 1 } }, capability: { type: "string", minLength: 1 }, operations: { type: "array", items: { type: "string", minLength: 1 } }, dependsOn: { type: "array", items: { type: "string", minLength: 1 } }, preconditions: { type: "array", items: { type: "string", minLength: 1 } }, action: { type: "string", minLength: 1 }, assertions: { type: "array", items: { type: "object", properties: { check: { type: "string", minLength: 1 }, checkKind: { type: "string", enum: ["deterministic", "agent_observation"] }, observe: { type: "string", minLength: 1 }, expected: { type: "string", minLength: 1 }, request: { type: "string", pattern: "^(GET|POST|PUT|PATCH|DELETE) /" }, observeFrom: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } }, required: ["check", "checkKind"], additionalProperties: false } } }, additionalProperties: false, minProperties: 1 } }, gaps: { type: "object", description: "Blocking gaps the revision raises for checks that need a decision before they can be migrated.", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { type: "object", properties: { question: { type: "string", minLength: 1 }, consequence: { type: "string", minLength: 1 }, testIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true } }, required: ["question", "consequence", "testIds"], additionalProperties: false } } }, required: ["tests"], additionalProperties: false, examples: [{ tests: { T1: { title: "Read the order total", requirementIds: ["R1"], capability: "browser", operations: ["read_orders"], dependsOn: [], preconditions: [], action: "Open the order confirmation.", assertions: [{ check: "The order total is 240 PLN.", checkKind: "deterministic", observe: "Order total", expected: "240 PLN" }] } } }] };
-function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.tests === void 0) {
@@ -3272,7 +3275,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (l.text !== void 0) {
               let a = l.text;
               if (typeof a == "string") {
-                if (I(a) < 1) {
+                if (j(a) < 1) {
                   let r = { instancePath: t + "/requirements/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/text", schemaPath: "#/properties/requirements/additionalProperties/properties/text/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [r] : e.push(r), s++;
                 }
@@ -3284,7 +3287,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (l.source !== void 0) {
               let a = l.source;
               if (typeof a == "string") {
-                if (I(a) < 1) {
+                if (j(a) < 1) {
                   let r = { instancePath: t + "/requirements/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/source", schemaPath: "#/properties/requirements/additionalProperties/properties/source/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [r] : e.push(r), s++;
                 }
@@ -3296,11 +3299,11 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (l.area !== void 0) {
               let a = l.area;
               if (typeof a == "string") {
-                if (I(a) > 40) {
+                if (j(a) > 40) {
                   let r = { instancePath: t + "/requirements/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/area", schemaPath: "#/properties/requirements/additionalProperties/properties/area/maxLength", keyword: "maxLength", params: { limit: 40 }, message: "must NOT have more than 40 characters" };
                   e === null ? e = [r] : e.push(r), s++;
                 }
-                if (I(a) < 1) {
+                if (j(a) < 1) {
                   let r = { instancePath: t + "/requirements/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/area", schemaPath: "#/properties/requirements/additionalProperties/properties/area/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [r] : e.push(r), s++;
                 }
@@ -3357,7 +3360,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (l.title !== void 0) {
               let a = l.title;
               if (typeof a == "string") {
-                if (I(a) < 1) {
+                if (j(a) < 1) {
                   let r = { instancePath: t + "/tests/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/title", schemaPath: "#/properties/tests/additionalProperties/properties/title/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [r] : e.push(r), s++;
                 }
@@ -3373,7 +3376,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                 for (let i = 0; i < r; i++) {
                   let o = a[i];
                   if (typeof o == "string") {
-                    if (I(o) < 1) {
+                    if (j(o) < 1) {
                       let m = { instancePath: t + "/tests/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/requirementIds/" + i, schemaPath: "#/properties/tests/additionalProperties/properties/requirementIds/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                       e === null ? e = [m] : e.push(m), s++;
                     }
@@ -3390,7 +3393,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (l.capability !== void 0) {
               let a = l.capability;
               if (typeof a == "string") {
-                if (I(a) < 1) {
+                if (j(a) < 1) {
                   let r = { instancePath: t + "/tests/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/capability", schemaPath: "#/properties/tests/additionalProperties/properties/capability/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [r] : e.push(r), s++;
                 }
@@ -3406,7 +3409,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                 for (let i = 0; i < r; i++) {
                   let o = a[i];
                   if (typeof o == "string") {
-                    if (I(o) < 1) {
+                    if (j(o) < 1) {
                       let m = { instancePath: t + "/tests/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/operations/" + i, schemaPath: "#/properties/tests/additionalProperties/properties/operations/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                       e === null ? e = [m] : e.push(m), s++;
                     }
@@ -3427,7 +3430,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                 for (let i = 0; i < r; i++) {
                   let o = a[i];
                   if (typeof o == "string") {
-                    if (I(o) < 1) {
+                    if (j(o) < 1) {
                       let m = { instancePath: t + "/tests/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/dependsOn/" + i, schemaPath: "#/properties/tests/additionalProperties/properties/dependsOn/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                       e === null ? e = [m] : e.push(m), s++;
                     }
@@ -3448,7 +3451,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                 for (let i = 0; i < r; i++) {
                   let o = a[i];
                   if (typeof o == "string") {
-                    if (I(o) < 1) {
+                    if (j(o) < 1) {
                       let m = { instancePath: t + "/tests/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/preconditions/" + i, schemaPath: "#/properties/tests/additionalProperties/properties/preconditions/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                       e === null ? e = [m] : e.push(m), s++;
                     }
@@ -3465,7 +3468,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (l.action !== void 0) {
               let a = l.action;
               if (typeof a == "string") {
-                if (I(a) < 1) {
+                if (j(a) < 1) {
                   let r = { instancePath: t + "/tests/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/action", schemaPath: "#/properties/tests/additionalProperties/properties/action/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [r] : e.push(r), s++;
                 }
@@ -3496,7 +3499,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                     if (o.check !== void 0) {
                       let m = o.check;
                       if (typeof m == "string") {
-                        if (I(m) < 1) {
+                        if (j(m) < 1) {
                           let c = { instancePath: t + "/tests/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + i + "/check", schemaPath: "#/properties/tests/additionalProperties/properties/assertions/items/properties/check/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                           e === null ? e = [c] : e.push(c), s++;
                         }
@@ -3519,7 +3522,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                     if (o.observe !== void 0) {
                       let m = o.observe;
                       if (typeof m == "string") {
-                        if (I(m) < 1) {
+                        if (j(m) < 1) {
                           let c = { instancePath: t + "/tests/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + i + "/observe", schemaPath: "#/properties/tests/additionalProperties/properties/assertions/items/properties/observe/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                           e === null ? e = [c] : e.push(c), s++;
                         }
@@ -3531,7 +3534,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                     if (o.expected !== void 0) {
                       let m = o.expected;
                       if (typeof m == "string") {
-                        if (I(m) < 1) {
+                        if (j(m) < 1) {
                           let c = { instancePath: t + "/tests/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions/" + i + "/expected", schemaPath: "#/properties/tests/additionalProperties/properties/assertions/items/properties/expected/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                           e === null ? e = [c] : e.push(c), s++;
                         }
@@ -3626,7 +3629,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (l.question !== void 0) {
               let a = l.question;
               if (typeof a == "string") {
-                if (I(a) < 1) {
+                if (j(a) < 1) {
                   let r = { instancePath: t + "/gaps/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/question", schemaPath: "#/properties/gaps/additionalProperties/properties/question/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [r] : e.push(r), s++;
                 }
@@ -3638,7 +3641,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (l.consequence !== void 0) {
               let a = l.consequence;
               if (typeof a == "string") {
-                if (I(a) < 1) {
+                if (j(a) < 1) {
                   let r = { instancePath: t + "/gaps/" + d.replace(/~/g, "~0").replace(/\//g, "~1") + "/consequence", schemaPath: "#/properties/gaps/additionalProperties/properties/consequence/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [r] : e.push(r), s++;
                 }
@@ -3696,7 +3699,7 @@ function ee(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   }
   return ee.errors = e, s === 0;
 }
-function le(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function le(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (Object.keys(n).length < 1) {
@@ -3723,7 +3726,7 @@ function le(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     for (let p in n) {
       let h = n[p];
       if (typeof h == "string") {
-        if (I(h) > 2e3) {
+        if (j(h) > 2e3) {
           let u = { instancePath: t + "/" + p.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "instance.schema.json#/properties/entries/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 2e3 }, message: "must NOT have more than 2000 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -3742,7 +3745,7 @@ function le(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   }
   return le.errors = e, s === 0;
 }
-function B(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function B(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (Array.isArray(n)) {
     let p = n.length;
@@ -3842,7 +3845,7 @@ function B(n, { instancePath: t = "", parentData: N, parentDataProperty: $, root
 }
 var je = { $schema: "http://json-schema.org/draft-07/schema#", $id: "finding.schema.json", type: "object", properties: { id: { $ref: "identifier.schema.json" }, type: { enum: ["defect", "potential_issue"] }, severity: { enum: ["low", "medium", "high", "critical"] }, assertionIds: { type: "array", items: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}\\.[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, minItems: 0, uniqueItems: true }, requirementIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, title: { type: "string", minLength: 1 }, expected: { type: "string", minLength: 1 }, observed: { type: "string", minLength: 1 }, reproduction: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1, uniqueItems: true }, evidenceIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, metadata: { $ref: "plan.schema.json#/definitions/metadata" } }, required: ["id", "type", "severity", "assertionIds", "requirementIds", "title", "expected", "observed", "reproduction", "evidenceIds"], additionalProperties: false };
 var ss = new RegExp("^[A-Za-z0-9][A-Za-z0-9_-]{0,95}\\.[A-Za-z0-9][A-Za-z0-9_-]{0,95}$", "u");
-function se(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function se(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.id === void 0) {
@@ -3992,7 +3995,7 @@ function se(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.title !== void 0) {
       let p = n.title;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/title", schemaPath: "#/properties/title/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -4004,7 +4007,7 @@ function se(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.expected !== void 0) {
       let p = n.expected;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/expected", schemaPath: "#/properties/expected/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -4016,7 +4019,7 @@ function se(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.observed !== void 0) {
       let p = n.observed;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/observed", schemaPath: "#/properties/observed/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -4036,7 +4039,7 @@ function se(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         for (let l = 0; l < h; l++) {
           let a = p[l];
           if (typeof a == "string") {
-            if (I(a) < 1) {
+            if (j(a) < 1) {
               let r = { instancePath: t + "/reproduction/" + l, schemaPath: "#/properties/reproduction/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [r] : e.push(r), s++;
             }
@@ -4124,7 +4127,7 @@ function se(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             let d = { instancePath: t + "/metadata/" + h.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/type", keyword: "type", params: { type: G.additionalProperties.type }, message: "must be string,number,boolean" };
             e === null ? e = [d] : e.push(d), s++;
           }
-          if (typeof u == "string" && I(u) > 500) {
+          if (typeof u == "string" && j(u) > 500) {
             let d = { instancePath: t + "/metadata/" + h.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
             e === null ? e = [d] : e.push(d), s++;
           }
@@ -4140,7 +4143,7 @@ function se(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   }
   return se.errors = e, s === 0;
 }
-function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (Object.keys(n).length > 1) {
@@ -4205,7 +4208,7 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             for (let i in r) {
               let o = r[i];
               if (typeof o == "string") {
-                if (I(o) > 2e3) {
+                if (j(o) > 2e3) {
                   let m = { instancePath: t + "/setup/entries/" + i.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "instance.schema.json#/properties/entries/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 2e3 }, message: "must NOT have more than 2000 characters" };
                   e === null ? e = [m] : e.push(m), s++;
                 }
@@ -4283,7 +4286,7 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (a.environment !== void 0) {
           let r = a.environment;
           if (typeof r == "string") {
-            if (I(r) > 500) {
+            if (j(r) > 500) {
               let i = { instancePath: t + "/setup/environment", schemaPath: "instance.schema.json#/properties/environment/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
               e === null ? e = [i] : e.push(i), s++;
             }
@@ -4299,7 +4302,7 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (a.build !== void 0) {
           let r = a.build;
           if (typeof r == "string") {
-            if (I(r) > 200) {
+            if (j(r) > 200) {
               let i = { instancePath: t + "/setup/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
               e === null ? e = [i] : e.push(i), s++;
             }
@@ -4789,7 +4792,7 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (a.gapId !== void 0) {
           let r = a.gapId;
           if (typeof r == "string") {
-            if (I(r) < 1) {
+            if (j(r) < 1) {
               let i = { instancePath: t + "/answer_gap/gapId", schemaPath: "#/properties/answer_gap/properties/gapId/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [i] : e.push(i), s++;
             }
@@ -4812,7 +4815,7 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (a.value !== void 0) {
           let r = a.value;
           if (typeof r == "string") {
-            if (I(r) < 1) {
+            if (j(r) < 1) {
               let i = { instancePath: t + "/answer_gap/value", schemaPath: "#/properties/answer_gap/properties/value/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [i] : e.push(i), s++;
             }
@@ -4892,7 +4895,7 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (a.build !== void 0) {
           let r = a.build;
           if (typeof r == "string") {
-            if (I(r) > 200) {
+            if (j(r) > 200) {
               let i = { instancePath: t + "/start_test/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
               e === null ? e = [i] : e.push(i), s++;
             }
@@ -5284,7 +5287,7 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (a.build !== void 0) {
           let r = a.build;
           if (typeof r == "string") {
-            if (I(r) > 200) {
+            if (j(r) > 200) {
               let i = { instancePath: t + "/begin_run/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
               e === null ? e = [i] : e.push(i), s++;
             }
@@ -5576,16 +5579,16 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
       if (u) {
         let c = s, g = s, y = s;
         if (a && typeof a == "object" && !Array.isArray(a)) {
-          let j;
-          if (a.cause === void 0 && (j = "cause")) {
+          let _;
+          if (a.cause === void 0 && (_ = "cause")) {
             let k = {};
             e === null ? e = [k] : e.push(k), s++;
           }
         }
         var d = y === s;
         if (d) {
-          let j = { instancePath: t + "/close_test", schemaPath: "#/properties/close_test/then/not", keyword: "not", params: {}, message: "must NOT be valid" };
-          e === null ? e = [j] : e.push(j), s++;
+          let _ = { instancePath: t + "/close_test", schemaPath: "#/properties/close_test/then/not", keyword: "not", params: {}, message: "must NOT be valid" };
+          e === null ? e = [_] : e.push(_), s++;
         } else s = g, e !== null && (g ? e.length = g : e = null);
         var u = c === s;
         i = u, m = "then";
@@ -6043,7 +6046,7 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (a.agentId !== void 0) {
           let r = a.agentId;
           if (typeof r == "string") {
-            if (I(r) < 1) {
+            if (j(r) < 1) {
               let i = { instancePath: t + "/tester_step_done/agentId", schemaPath: "#/properties/tester_step_done/properties/agentId/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [i] : e.push(i), s++;
             }
@@ -6387,7 +6390,7 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (a.consumer !== void 0) {
           let r = a.consumer;
           if (typeof r == "string") {
-            if (I(r) > 100) {
+            if (j(r) > 100) {
               let i = { instancePath: t + "/claim_work/consumer", schemaPath: "#/properties/claim_work/properties/consumer/maxLength", keyword: "maxLength", params: { limit: 100 }, message: "must NOT have more than 100 characters" };
               e === null ? e = [i] : e.push(i), s++;
             }
@@ -6491,8 +6494,8 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                   e === null ? e = [P2] : e.push(P2), s++;
                 }
                 for (let P2 in m) if (!(P2 === "kind" || P2 === "step" || P2 === "who" || P2 === "status")) {
-                  let j = { instancePath: t + "/report_work/items/" + o, schemaPath: "#/properties/report_work/properties/items/items/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: P2 }, message: "must NOT have additional properties" };
-                  e === null ? e = [j] : e.push(j), s++;
+                  let _ = { instancePath: t + "/report_work/items/" + o, schemaPath: "#/properties/report_work/properties/items/items/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: P2 }, message: "must NOT have additional properties" };
+                  e === null ? e = [_] : e.push(_), s++;
                 }
                 if (m.kind !== void 0 && m.kind !== "step") {
                   let P2 = { instancePath: t + "/report_work/items/" + o + "/kind", schemaPath: "#/properties/report_work/properties/items/items/anyOf/0/properties/kind/const", keyword: "const", params: { allowedValue: "step" }, message: "must be equal to constant" };
@@ -6502,31 +6505,31 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                   let P2 = m.step;
                   if (typeof P2 == "string") {
                     if (!Z.test(P2)) {
-                      let j = { instancePath: t + "/report_work/items/" + o + "/step", schemaPath: "#/definitions/text/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                      e === null ? e = [j] : e.push(j), s++;
+                      let _ = { instancePath: t + "/report_work/items/" + o + "/step", schemaPath: "#/definitions/text/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                      e === null ? e = [_] : e.push(_), s++;
                     }
                   } else {
-                    let j = { instancePath: t + "/report_work/items/" + o + "/step", schemaPath: "#/definitions/text/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    e === null ? e = [j] : e.push(j), s++;
+                    let _ = { instancePath: t + "/report_work/items/" + o + "/step", schemaPath: "#/definitions/text/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    e === null ? e = [_] : e.push(_), s++;
                   }
                 }
                 if (m.who !== void 0) {
                   let P2 = m.who;
                   if (typeof P2 == "string") {
                     if (!Z.test(P2)) {
-                      let j = { instancePath: t + "/report_work/items/" + o + "/who", schemaPath: "#/definitions/text/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                      e === null ? e = [j] : e.push(j), s++;
+                      let _ = { instancePath: t + "/report_work/items/" + o + "/who", schemaPath: "#/definitions/text/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                      e === null ? e = [_] : e.push(_), s++;
                     }
                   } else {
-                    let j = { instancePath: t + "/report_work/items/" + o + "/who", schemaPath: "#/definitions/text/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    e === null ? e = [j] : e.push(j), s++;
+                    let _ = { instancePath: t + "/report_work/items/" + o + "/who", schemaPath: "#/definitions/text/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    e === null ? e = [_] : e.push(_), s++;
                   }
                 }
                 if (m.status !== void 0) {
                   let P2 = m.status;
                   if (!(P2 === "started" || P2 === "completed" || P2 === "failed" || P2 === "skipped")) {
-                    let j = { instancePath: t + "/report_work/items/" + o + "/status", schemaPath: "#/properties/report_work/properties/items/items/anyOf/0/properties/status/enum", keyword: "enum", params: { allowedValues: D.properties.report_work.properties.items.items.anyOf[0].properties.status.enum }, message: "must be equal to one of the allowed values" };
-                    e === null ? e = [j] : e.push(j), s++;
+                    let _ = { instancePath: t + "/report_work/items/" + o + "/status", schemaPath: "#/properties/report_work/properties/items/items/anyOf/0/properties/status/enum", keyword: "enum", params: { allowedValues: D.properties.report_work.properties.items.items.anyOf[0].properties.status.enum }, message: "must be equal to one of the allowed values" };
+                    e === null ? e = [_] : e.push(_), s++;
                   }
                 }
               } else {
@@ -6568,7 +6571,7 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                   if (m.text !== void 0) {
                     let k = m.text;
                     if (typeof k == "string") {
-                      if (I(k) > 500) {
+                      if (j(k) > 500) {
                         let v = { instancePath: t + "/report_work/items/" + o + "/text", schemaPath: "#/properties/report_work/properties/items/items/anyOf/1/properties/text/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
                         e === null ? e = [v] : e.push(v), s++;
                       }
@@ -6613,12 +6616,12 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                           let A = w[q];
                           if (typeof A == "string") {
                             if (!Z.test(A)) {
-                              let _ = { instancePath: t + "/report_work/items/" + o + "/observedModels/" + q, schemaPath: "#/definitions/text/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
-                              e === null ? e = [_] : e.push(_), s++;
+                              let I = { instancePath: t + "/report_work/items/" + o + "/observedModels/" + q, schemaPath: "#/definitions/text/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "\\S"' };
+                              e === null ? e = [I] : e.push(I), s++;
                             }
                           } else {
-                            let _ = { instancePath: t + "/report_work/items/" + o + "/observedModels/" + q, schemaPath: "#/definitions/text/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                            e === null ? e = [_] : e.push(_), s++;
+                            let I = { instancePath: t + "/report_work/items/" + o + "/observedModels/" + q, schemaPath: "#/definitions/text/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            e === null ? e = [I] : e.push(I), s++;
                           }
                         }
                       } else {
@@ -6710,28 +6713,7 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                       e === null ? e = [q] : e.push(q), s++;
                     }
                     var l = w === s;
-                    if (g = g || l, !g) {
-                      let q = s;
-                      if (m && typeof m == "object" && !Array.isArray(m)) {
-                        if (m.kind === void 0) {
-                          let _ = { instancePath: t + "/report_work/items/" + o, schemaPath: "#/properties/report_work/properties/items/items/anyOf/4/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                          e === null ? e = [_] : e.push(_), s++;
-                        }
-                        for (let _ in m) if (_ !== "kind") {
-                          let z = { instancePath: t + "/report_work/items/" + o, schemaPath: "#/properties/report_work/properties/items/items/anyOf/4/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: _ }, message: "must NOT have additional properties" };
-                          e === null ? e = [z] : e.push(z), s++;
-                        }
-                        if (m.kind !== void 0 && m.kind !== "heartbeat") {
-                          let _ = { instancePath: t + "/report_work/items/" + o + "/kind", schemaPath: "#/properties/report_work/properties/items/items/anyOf/4/properties/kind/const", keyword: "const", params: { allowedValue: "heartbeat" }, message: "must be equal to constant" };
-                          e === null ? e = [_] : e.push(_), s++;
-                        }
-                      } else {
-                        let _ = { instancePath: t + "/report_work/items/" + o, schemaPath: "#/properties/report_work/properties/items/items/anyOf/4/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                        e === null ? e = [_] : e.push(_), s++;
-                      }
-                      var l = q === s;
-                      g = g || l;
-                    }
+                    g = g || l;
                   }
                 }
               }
@@ -6902,10 +6884,10 @@ function ts(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   return ts.errors = e, s === 0;
 }
 var at = rs;
-function rs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function rs(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (typeof n == "string") {
-    if (I(n) > 200) {
+    if (j(n) > 200) {
       let f = { instancePath: t, schemaPath: "#/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
       e === null ? e = [f] : e.push(f), s++;
     }
@@ -6921,7 +6903,7 @@ function rs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 }
 var nt = is;
 var Me = { $schema: "http://json-schema.org/draft-07/schema#", $id: "exploration.schema.json", type: "object", properties: { planId: { $ref: "identifier.schema.json" }, build: { $ref: "build.schema.json" }, mode: { enum: ["exploratory", "regression"] }, level: { $ref: "test-level.schema.json" }, explorers: { type: "integer", minimum: 1, maximum: 10 }, minutes: { type: "integer", minimum: 1, maximum: 240 }, instance: { $ref: "identifier.schema.json" }, timeoutSeconds: { type: "integer", minimum: 60, maximum: 7200 }, since: { $ref: "text.schema.json" }, until: { $ref: "text.schema.json" }, repo: { $ref: "text.schema.json" } }, required: ["planId", "build"], additionalProperties: false };
-function is(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function is(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.planId === void 0) {
@@ -6951,7 +6933,7 @@ function is(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.build !== void 0) {
       let f = n.build;
       if (typeof f == "string") {
-        if (I(f) > 200) {
+        if (j(f) > 200) {
           let p = { instancePath: t + "/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -7086,7 +7068,7 @@ function is(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 var pt = se;
 var ot = E;
 var mt = as;
-function as(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function as(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (typeof n == "string") {
     if (!O.test(n)) {
@@ -7102,7 +7084,7 @@ function as(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 var lt = Q;
 var ut = ns;
 var Be = { $schema: "http://json-schema.org/draft-07/schema#", $id: "journal-criterion.schema.json", description: "A rule or an acceptance criterion that the change must meet.", type: "object", properties: { kind: { const: "criterion" }, id: { $ref: "journal-entry.schema.json#/definitions/id" }, supersedes: { $ref: "journal-entry.schema.json#/definitions/supersedes" }, rule: { $ref: "journal-entry.schema.json#/definitions/rule" }, text: { description: "The rule.", type: "string", minLength: 1 }, source: { description: "Where the rule comes from, for example ticket.md#AC2 or a question ID.", type: "string", minLength: 1 }, verdict: { description: "ok when the observed behaviour meets the rule. wrong when the observed behaviour contradicts the rule. Omit it when the rule remains unverified.", enum: ["ok", "wrong"] }, saw: { description: "The specific product behaviour that the test session observed for this rule. Required for ok and wrong in a recorder reply.", type: "string", minLength: 1 }, area: { $ref: "journal-entry.schema.json#/definitions/area" } }, required: ["kind", "text"], additionalProperties: false };
-function ns(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ns(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.kind === void 0) {
@@ -7160,7 +7142,7 @@ function ns(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.text !== void 0) {
       let f = n.text;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/text", schemaPath: "#/properties/text/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -7172,7 +7154,7 @@ function ns(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.source !== void 0) {
       let f = n.source;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/source", schemaPath: "#/properties/source/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -7191,7 +7173,7 @@ function ns(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.saw !== void 0) {
       let f = n.saw;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/saw", schemaPath: "#/properties/saw/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -7203,7 +7185,7 @@ function ns(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.area !== void 0) {
       let f = n.area;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/area", schemaPath: "journal-entry.schema.json#/definitions/area/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -7221,7 +7203,7 @@ function ns(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 var dt = os;
 var We = { $schema: "http://json-schema.org/draft-07/schema#", $id: "journal-defect.schema.json", description: "A thing that is wrong on this build. With saw, value, or via, it is also the observation that shows it: do not log that observation again.", type: "object", properties: { kind: { const: "defect" }, id: { $ref: "journal-entry.schema.json#/definitions/id" }, supersedes: { $ref: "journal-entry.schema.json#/definitions/supersedes" }, rule: { $ref: "journal-entry.schema.json#/definitions/rule" }, title: { description: "What is wrong.", type: "string", minLength: 1 }, expected: { description: "The correct result and its source.", type: "string", minLength: 1 }, actual: { description: "What you saw.", type: "string", minLength: 1 }, severity: { description: "The severity.", enum: ["critical", "high", "medium", "low"] }, about: { $ref: "journal-entry.schema.json#/definitions/about" }, steps: { $ref: "journal-entry.schema.json#/definitions/steps" }, saw: { $ref: "journal-entry.schema.json#/definitions/saw" }, value: { $ref: "journal-entry.schema.json#/definitions/value" }, via: { $ref: "journal-entry.schema.json#/definitions/via" }, evidence: { description: "The file that shows the defect (a screenshot, a response, a log), or the text that you saw.", $ref: "journal-entry.schema.json#/definitions/evidence" }, links: { description: "The IDs of the observations, criteria, or questions that show it.", type: "array", items: { type: "string", minLength: 1 } }, suspected: { description: "true when you are not sure.", type: "boolean" }, question: { description: "The question that settles a suspected defect.", type: "string", minLength: 1 } }, required: ["kind", "title", "expected", "actual", "severity"], additionalProperties: false };
 var ps = { description: "The entry point that you used.", enum: ["ui", "api", "code", "other"] };
-function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function os(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.kind === void 0) {
@@ -7291,7 +7273,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.title !== void 0) {
       let h = n.title;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/title", schemaPath: "#/properties/title/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -7303,7 +7285,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.expected !== void 0) {
       let h = n.expected;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/expected", schemaPath: "#/properties/expected/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -7315,7 +7297,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.actual !== void 0) {
       let h = n.actual;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/actual", schemaPath: "#/properties/actual/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -7334,7 +7316,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.about !== void 0) {
       let h = n.about;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/about", schemaPath: "journal-entry.schema.json#/definitions/about/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -7346,7 +7328,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.steps !== void 0) {
       let h = n.steps, u = s, d = false, l = s;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let a = { instancePath: t + "/steps", schemaPath: "journal-entry.schema.json#/definitions/steps/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [a] : e.push(a), s++;
         }
@@ -7366,7 +7348,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
           for (let o = 0; o < i; o++) {
             let m = h[o];
             if (typeof m == "string") {
-              if (I(m) < 1) {
+              if (j(m) < 1) {
                 let c = { instancePath: t + "/steps/" + o, schemaPath: "journal-entry.schema.json#/definitions/steps/anyOf/1/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                 e === null ? e = [c] : e.push(c), s++;
               }
@@ -7391,7 +7373,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.saw !== void 0) {
       let h = n.saw;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/saw", schemaPath: "journal-entry.schema.json#/definitions/saw/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -7403,7 +7385,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.value !== void 0) {
       let h = n.value;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/value", schemaPath: "journal-entry.schema.json#/definitions/value/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -7422,7 +7404,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.evidence !== void 0) {
       let h = n.evidence, u = s, d = false, l = s;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let a = { instancePath: t + "/evidence", schemaPath: "journal-entry.schema.json#/definitions/evidence/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [a] : e.push(a), s++;
         }
@@ -7442,7 +7424,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
           for (let o = 0; o < i; o++) {
             let m = h[o];
             if (typeof m == "string") {
-              if (I(m) < 1) {
+              if (j(m) < 1) {
                 let c = { instancePath: t + "/evidence/" + o, schemaPath: "journal-entry.schema.json#/definitions/evidence/anyOf/1/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                 e === null ? e = [c] : e.push(c), s++;
               }
@@ -7471,7 +7453,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         for (let d = 0; d < u; d++) {
           let l = h[d];
           if (typeof l == "string") {
-            if (I(l) < 1) {
+            if (j(l) < 1) {
               let a = { instancePath: t + "/links/" + d, schemaPath: "#/properties/links/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [a] : e.push(a), s++;
             }
@@ -7492,7 +7474,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.question !== void 0) {
       let h = n.question;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/question", schemaPath: "#/properties/question/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -7509,7 +7491,7 @@ function os(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 }
 var ct = ms;
 var Hs = { $schema: "http://json-schema.org/draft-07/schema#", $id: "journal-entry.schema.json", description: "Checkmate saves each valid entry, and refuses each invalid entry alone. Nothing is deleted.", type: "object", properties: { kind: { description: "The kind.", enum: ["criterion", "observation", "defect", "question", "verdict", "note", "issue", "topic"] }, id: { $ref: "journal-entry.schema.json#/definitions/id" }, supersedes: { $ref: "journal-entry.schema.json#/definitions/supersedes" } }, required: ["kind"], examples: [[{ kind: "criterion", id: "C1", rule: "R2", text: "5 or more items get 10% off.", source: "ticket.md#AC2", verdict: "wrong" }, { kind: "observation", id: "O1", about: "C1", steps: "Add 4 pens in the cart", saw: "Total 40.00", value: "40.00", verdict: "ok", via: "ui" }, { kind: "defect", id: "D1", rule: "R2", title: "No discount at 5 items", expected: "45.00 (AC2)", actual: "Total 50.00", severity: "high", links: ["C1"], steps: "Add 5 pens in the cart", value: "50.00", via: "ui", evidence: "cart-5.png" }]], definitions: { id: { description: "Your ID, for example D1. Without it, Checkmate gives one.", $ref: "identifier.schema.json" }, supersedes: { description: "The ID of an earlier entry of the same kind. This entry replaces it and keeps its ID.", $ref: "identifier.schema.json" }, rule: { description: "The ID of the plan rule, for example R2, or outside.", $ref: "identifier.schema.json" }, about: { description: "A criterion ID, a question ID, a diff area, or free text.", type: "string", minLength: 1 }, area: { description: "A changed area, for example src/cart.js.", type: "string", minLength: 1 }, steps: { description: "What you did.", anyOf: [{ type: "string", minLength: 1 }, { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 }] }, saw: { description: "What you saw.", type: "string", minLength: 1 }, value: { description: "The exact value to compare on a later build, for example 45.00 or HTTP 409.", type: "string", minLength: 1 }, via: { description: "The entry point that you used.", enum: ["ui", "api", "code", "other"] }, evidence: { description: "A workspace file or the text that you saw, or an array of them.", anyOf: [{ type: "string", minLength: 1 }, { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 }] } } };
-function ms(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ms(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.kind === void 0) {
@@ -7555,7 +7537,7 @@ function ms(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 }
 var ht = ls;
 var Ms = { $schema: "http://json-schema.org/draft-07/schema#", $id: "journal-issue.schema.json", description: "One defect that one or more defect entries report. A defect that is in no issue is its own issue. On a later build, the status of the issue is the result of most verdicts on that build. With a tie, it is fixed and disputed. With one verdict, it is that result and single. An observation of the verifier with confirms or refutes on that build sets the status.", type: "object", properties: { kind: { const: "issue" }, id: { $ref: "journal-entry.schema.json#/definitions/id" }, supersedes: { $ref: "journal-entry.schema.json#/definitions/supersedes" }, title: { description: "What is wrong, in one line.", type: "string", minLength: 1 }, severity: { description: "The severity.", enum: ["critical", "high", "medium", "low"] }, reports: { description: "The full IDs of the defect entries that describe this defect, for example a1/D1.", type: "array", items: { type: "string", minLength: 1 }, minItems: 1 }, note: { description: "Why these reports are one defect.", type: "string", minLength: 1 } }, required: ["kind", "title", "severity", "reports"], additionalProperties: false, examples: [{ kind: "issue", title: "No discount at 5 items", severity: "high", reports: ["a1/D1", "a3/D2"], note: "The same total of 50.00 for 5 items." }] };
-function ls(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ls(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.kind === void 0) {
@@ -7609,7 +7591,7 @@ function ls(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.title !== void 0) {
       let f = n.title;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/title", schemaPath: "#/properties/title/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -7636,7 +7618,7 @@ function ls(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         for (let h = 0; h < p; h++) {
           let u = f[h];
           if (typeof u == "string") {
-            if (I(u) < 1) {
+            if (j(u) < 1) {
               let d = { instancePath: t + "/reports/" + h, schemaPath: "#/properties/reports/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [d] : e.push(d), s++;
             }
@@ -7653,7 +7635,7 @@ function ls(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.note !== void 0) {
       let f = n.note;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/note", schemaPath: "#/properties/note/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -7669,7 +7651,7 @@ function ls(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   return ls.errors = e, s === 0;
 }
 var ft = us;
-function us(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function us(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.kind === void 0) {
@@ -7715,7 +7697,7 @@ function us(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.text !== void 0) {
       let p = n.text;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/text", schemaPath: "#/properties/text/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -7727,7 +7709,7 @@ function us(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.about !== void 0) {
       let p = n.about;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/about", schemaPath: "journal-entry.schema.json#/definitions/about/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -7739,7 +7721,7 @@ function us(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.area !== void 0) {
       let p = n.area;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/area", schemaPath: "journal-entry.schema.json#/definitions/area/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -7751,7 +7733,7 @@ function us(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.evidence !== void 0) {
       let p = n.evidence, h = s, u = false, d = s;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let l = { instancePath: t + "/evidence", schemaPath: "journal-entry.schema.json#/definitions/evidence/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [l] : e.push(l), s++;
         }
@@ -7771,7 +7753,7 @@ function us(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
           for (let i = 0; i < r; i++) {
             let o = p[i];
             if (typeof o == "string") {
-              if (I(o) < 1) {
+              if (j(o) < 1) {
                 let m = { instancePath: t + "/evidence/" + i, schemaPath: "journal-entry.schema.json#/definitions/evidence/anyOf/1/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                 e === null ? e = [m] : e.push(m), s++;
               }
@@ -7802,7 +7784,7 @@ function us(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 var yt = ds;
 var Je = { $schema: "http://json-schema.org/draft-07/schema#", $id: "journal-observation.schema.json", description: "What you did and what you saw.", type: "object", properties: { kind: { const: "observation" }, id: { $ref: "journal-entry.schema.json#/definitions/id" }, supersedes: { $ref: "journal-entry.schema.json#/definitions/supersedes" }, about: { $ref: "journal-entry.schema.json#/definitions/about" }, steps: { $ref: "journal-entry.schema.json#/definitions/steps" }, saw: { $ref: "journal-entry.schema.json#/definitions/saw" }, value: { $ref: "journal-entry.schema.json#/definitions/value" }, repeats: { description: "The ID of an earlier observation that you did again.", type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_/-]{0,191}$" }, verdict: { description: "ok when the result is correct. wrong when it is not.", enum: ["ok", "wrong"] }, via: { $ref: "journal-entry.schema.json#/definitions/via" }, evidence: { $ref: "journal-entry.schema.json#/definitions/evidence" }, confirms: { description: "The ID of an issue or a defect that you did again and saw, for example a1/D3. On the build where it was found, it confirms the issue. On a later build, it sets the status of the issue on that build to not_fixed.", type: "string", minLength: 1 }, refutes: { description: "The ID of an issue or a defect that you did again and did not see. On the build where it was found, it refutes the issue. On a later build, it sets the status of the issue on that build to fixed.", type: "string", minLength: 1 } }, required: ["kind", "saw"], additionalProperties: false, examples: [{ kind: "observation", confirms: "a1/D3", steps: "Add 5 pens in the cart", saw: "Total 50.00, no discount", via: "ui", evidence: "evidence/cart-5.png" }] };
 var Bs = new RegExp("^[A-Za-z0-9][A-Za-z0-9_/-]{0,191}$", "u");
-function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.kind === void 0) {
@@ -7848,7 +7830,7 @@ function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.about !== void 0) {
       let h = n.about;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/about", schemaPath: "journal-entry.schema.json#/definitions/about/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -7860,7 +7842,7 @@ function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.steps !== void 0) {
       let h = n.steps, u = s, d = false, l = s;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let a = { instancePath: t + "/steps", schemaPath: "journal-entry.schema.json#/definitions/steps/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [a] : e.push(a), s++;
         }
@@ -7880,7 +7862,7 @@ function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
           for (let o = 0; o < i; o++) {
             let m = h[o];
             if (typeof m == "string") {
-              if (I(m) < 1) {
+              if (j(m) < 1) {
                 let c = { instancePath: t + "/steps/" + o, schemaPath: "journal-entry.schema.json#/definitions/steps/anyOf/1/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                 e === null ? e = [c] : e.push(c), s++;
               }
@@ -7905,7 +7887,7 @@ function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.saw !== void 0) {
       let h = n.saw;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/saw", schemaPath: "journal-entry.schema.json#/definitions/saw/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -7917,7 +7899,7 @@ function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.value !== void 0) {
       let h = n.value;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/value", schemaPath: "journal-entry.schema.json#/definitions/value/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -7955,7 +7937,7 @@ function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.evidence !== void 0) {
       let h = n.evidence, u = s, d = false, l = s;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let a = { instancePath: t + "/evidence", schemaPath: "journal-entry.schema.json#/definitions/evidence/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [a] : e.push(a), s++;
         }
@@ -7975,7 +7957,7 @@ function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
           for (let o = 0; o < i; o++) {
             let m = h[o];
             if (typeof m == "string") {
-              if (I(m) < 1) {
+              if (j(m) < 1) {
                 let c = { instancePath: t + "/evidence/" + o, schemaPath: "journal-entry.schema.json#/definitions/evidence/anyOf/1/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                 e === null ? e = [c] : e.push(c), s++;
               }
@@ -8000,7 +7982,7 @@ function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.confirms !== void 0) {
       let h = n.confirms;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/confirms", schemaPath: "#/properties/confirms/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -8012,7 +7994,7 @@ function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.refutes !== void 0) {
       let h = n.refutes;
       if (typeof h == "string") {
-        if (I(h) < 1) {
+        if (j(h) < 1) {
           let u = { instancePath: t + "/refutes", schemaPath: "#/properties/refutes/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -8028,7 +8010,7 @@ function ds(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   return ds.errors = e, s === 0;
 }
 var gt = cs;
-function cs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function cs(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.kind === void 0) {
@@ -8086,7 +8068,7 @@ function cs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.question !== void 0) {
       let f = n.question;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/question", schemaPath: "#/properties/question/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -8098,7 +8080,7 @@ function cs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.actual !== void 0) {
       let f = n.actual;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/actual", schemaPath: "#/properties/actual/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -8110,7 +8092,7 @@ function cs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.about !== void 0) {
       let f = n.about;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/about", schemaPath: "journal-entry.schema.json#/definitions/about/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -8131,7 +8113,7 @@ function cs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 }
 var kt = hs;
 var Ws = new RegExp("^\\S+( \\S+){0,2}$", "u");
-function hs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function hs(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.kind === void 0) {
@@ -8181,7 +8163,7 @@ function hs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.question !== void 0) {
       let f = n.question;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/question", schemaPath: "#/properties/question/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -8193,7 +8175,7 @@ function hs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.label !== void 0) {
       let f = n.label;
       if (typeof f == "string") {
-        if (I(f) > 40) {
+        if (j(f) > 40) {
           let p = { instancePath: t + "/label", schemaPath: "#/properties/label/maxLength", keyword: "maxLength", params: { limit: 40 }, message: "must NOT have more than 40 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -8217,7 +8199,7 @@ function hs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         for (let h = 0; h < p; h++) {
           let u = f[h];
           if (typeof u == "string") {
-            if (I(u) < 1) {
+            if (j(u) < 1) {
               let d = { instancePath: t + "/members/" + h, schemaPath: "#/properties/members/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [d] : e.push(d), s++;
             }
@@ -8239,7 +8221,7 @@ function hs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 }
 var wt = fs;
 var Js = { $schema: "http://json-schema.org/draft-07/schema#", $id: "journal-verdict.schema.json", description: "The result of a retest of an earlier defect on this build, or the reason it could not be retested.", type: "object", properties: { kind: { const: "verdict" }, id: { $ref: "journal-entry.schema.json#/definitions/id" }, supersedes: { $ref: "journal-entry.schema.json#/definitions/supersedes" }, defect: { description: "The ID of the earlier defect or issue.", type: "string", minLength: 1 }, result: { description: "Use fixed or not_fixed for an observed result. Use not_retested when the retest did not give an observed result.", enum: ["fixed", "not_fixed", "not_retested"] }, saw: { description: "What you saw, or the reason for not_retested.", type: "string", minLength: 1 }, evidence: { $ref: "journal-entry.schema.json#/definitions/evidence" } }, required: ["kind", "defect", "result"], additionalProperties: false };
-function fs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function fs(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.kind === void 0) {
@@ -8289,7 +8271,7 @@ function fs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.defect !== void 0) {
       let p = n.defect;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/defect", schemaPath: "#/properties/defect/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -8308,7 +8290,7 @@ function fs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.saw !== void 0) {
       let p = n.saw;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/saw", schemaPath: "#/properties/saw/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -8320,7 +8302,7 @@ function fs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.evidence !== void 0) {
       let p = n.evidence, h = s, u = false, d = s;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let l = { instancePath: t + "/evidence", schemaPath: "journal-entry.schema.json#/definitions/evidence/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [l] : e.push(l), s++;
         }
@@ -8340,7 +8322,7 @@ function fs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
           for (let i = 0; i < r; i++) {
             let o = p[i];
             if (typeof o == "string") {
-              if (I(o) < 1) {
+              if (j(o) < 1) {
                 let m = { instancePath: t + "/evidence/" + i, schemaPath: "journal-entry.schema.json#/definitions/evidence/anyOf/1/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                 e === null ? e = [m] : e.push(m), s++;
               }
@@ -8376,7 +8358,7 @@ var _t = ys;
 var Ie = { $schema: "http://json-schema.org/draft-07/schema#", $id: "plan.schema.json", type: "object", properties: { contractVersion: { const: "toolkit-2" }, planId: { $ref: "identifier.schema.json" }, revision: { type: "integer", minimum: 1 }, previousRevision: { anyOf: [{ type: "integer", minimum: 1 }, { type: "null" }] }, target: { type: "object", properties: { targetId: { $ref: "identifier.schema.json" }, revision: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, required: ["targetId", "revision", "sha256"], additionalProperties: false }, objective: { type: "string", minLength: 1 }, requirements: { type: "array", items: { type: "object", properties: { id: { $ref: "identifier.schema.json" }, text: { type: "string", minLength: 1 }, source: { type: "string", minLength: 1 }, area: { type: "string", minLength: 1, pattern: "\\S", maxLength: 40 }, metadata: { $ref: "#/definitions/metadata" } }, required: ["id", "text", "source"], additionalProperties: false }, minItems: 1, uniqueItems: true }, tests: { type: "array", items: { $ref: "#/definitions/test" }, minItems: 0, uniqueItems: true }, gaps: { type: "array", items: { $ref: "gap.schema.json" }, minItems: 0, uniqueItems: true }, assumptions: { type: "array", items: { type: "object", properties: { decisionId: { $ref: "identifier.schema.json" }, text: { type: "string", minLength: 1 } }, required: ["decisionId", "text"], additionalProperties: false }, minItems: 0, uniqueItems: true }, decisions: { type: "array", items: { type: "object", properties: { id: { $ref: "identifier.schema.json" }, gapId: { $ref: "identifier.schema.json" }, kind: { enum: ["clarify", "accept_assumption", "defer"] }, actor: { type: "string", minLength: 1 }, rationale: { type: "string", minLength: 1 }, value: { type: "string", minLength: 1 }, source: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] } }, required: ["id", "gapId", "kind", "actor", "rationale", "value", "source"], additionalProperties: false }, minItems: 0, uniqueItems: true }, removals: { description: "Each removal of tests: who removed which tests, why, in which revision, and the gaps that it closed. Earlier revisions keep the removed tests.", type: "array", items: { type: "object", properties: { revision: { type: "integer", minimum: 1 }, actor: { type: "string", minLength: 1 }, rationale: { type: "string", minLength: 1 }, testIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1 }, closedGaps: { type: "array", items: { type: "object", properties: { gapId: { $ref: "identifier.schema.json" }, reason: { type: "string", minLength: 1 } }, required: ["gapId", "reason"], additionalProperties: false } } }, required: ["revision", "actor", "rationale", "testIds", "closedGaps"], additionalProperties: false } }, coverage: { type: "array", items: { type: "object", properties: { requirementId: { $ref: "identifier.schema.json" }, testIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, status: { enum: ["planned", "blocked", "deferred"] } }, required: ["requirementId", "testIds", "status"], additionalProperties: false }, minItems: 1, uniqueItems: true } }, required: ["contractVersion", "planId", "revision", "previousRevision", "target", "objective", "requirements", "tests", "gaps", "assumptions", "decisions", "coverage"], additionalProperties: false, definitions: { test: { type: "object", properties: { id: { $ref: "identifier.schema.json" }, title: { type: "string", minLength: 1, maxLength: 200 }, requirementIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true }, capability: { $ref: "identifier.schema.json" }, operations: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true }, readiness: { enum: ["ready", "blocked", "deferred"] }, gapIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, dependsOn: { type: "array", items: { type: "string", pattern: "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, minItems: 0, uniqueItems: true }, preconditions: { type: "array", items: { type: "string", minLength: 1 }, minItems: 0, uniqueItems: true }, action: { type: "string", minLength: 1 }, assertions: { type: "array", items: { $ref: "#/definitions/assertion" }, minItems: 0, uniqueItems: true }, metadata: { $ref: "#/definitions/metadata" } }, required: ["id", "title", "requirementIds", "capability", "operations", "readiness", "gapIds", "dependsOn", "preconditions", "action", "assertions"], additionalProperties: false }, assertion: { type: "object", properties: { id: { $ref: "identifier.schema.json" }, check: { type: "string", minLength: 1 }, checkKind: { enum: ["deterministic", "agent_observation"] }, observe: { type: "string", minLength: 1 }, expected: { type: "string", minLength: 1 }, request: { type: "string", pattern: "^(GET|POST|PUT|PATCH|DELETE) /" }, observeFrom: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } }, required: ["id", "check", "checkKind"], additionalProperties: false }, metadata: { type: "object", propertyNames: { pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$" }, additionalProperties: { type: ["string", "number", "boolean"], maxLength: 500 }, maxProperties: 20 } } };
 var ue = new RegExp("^[a-f0-9]{64}$", "u");
 var Qe = { type: "object", properties: { id: { $ref: "identifier.schema.json" }, title: { type: "string", minLength: 1, maxLength: 200 }, requirementIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true }, capability: { $ref: "identifier.schema.json" }, operations: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true }, readiness: { enum: ["ready", "blocked", "deferred"] }, gapIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, dependsOn: { type: "array", items: { type: "string", pattern: "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, minItems: 0, uniqueItems: true }, preconditions: { type: "array", items: { type: "string", minLength: 1 }, minItems: 0, uniqueItems: true }, action: { type: "string", minLength: 1 }, assertions: { type: "array", items: { $ref: "#/definitions/assertion" }, minItems: 0, uniqueItems: true }, metadata: { $ref: "#/definitions/metadata" } }, required: ["id", "title", "requirementIds", "capability", "operations", "readiness", "gapIds", "dependsOn", "preconditions", "action", "assertions"], additionalProperties: false };
-function de(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function de(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.id === void 0) {
@@ -8410,7 +8392,7 @@ function de(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.check !== void 0) {
       let f = n.check;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/check", schemaPath: "#/properties/check/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -8429,7 +8411,7 @@ function de(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.observe !== void 0) {
       let f = n.observe;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/observe", schemaPath: "#/properties/observe/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -8441,7 +8423,7 @@ function de(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.expected !== void 0) {
       let f = n.expected;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/expected", schemaPath: "#/properties/expected/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -8480,7 +8462,7 @@ function de(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   }
   return de.errors = e, s === 0;
 }
-function ce(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ce(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.id === void 0) {
@@ -8546,11 +8528,11 @@ function ce(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.title !== void 0) {
       let p = n.title;
       if (typeof p == "string") {
-        if (I(p) > 200) {
+        if (j(p) > 200) {
           let h = { instancePath: t + "/title", schemaPath: "#/properties/title/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/title", schemaPath: "#/properties/title/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -8729,7 +8711,7 @@ function ce(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         for (let l = 0; l < h; l++) {
           let a = p[l];
           if (typeof a == "string") {
-            if (I(a) < 1) {
+            if (j(a) < 1) {
               let r = { instancePath: t + "/preconditions/" + l, schemaPath: "#/properties/preconditions/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [r] : e.push(r), s++;
             }
@@ -8762,7 +8744,7 @@ function ce(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.action !== void 0) {
       let p = n.action;
       if (typeof p == "string") {
-        if (I(p) < 1) {
+        if (j(p) < 1) {
           let h = { instancePath: t + "/action", schemaPath: "#/properties/action/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -8818,7 +8800,7 @@ function ce(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             let d = { instancePath: t + "/metadata/" + h.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/definitions/metadata/additionalProperties/type", keyword: "type", params: { type: G.additionalProperties.type }, message: "must be string,number,boolean" };
             e === null ? e = [d] : e.push(d), s++;
           }
-          if (typeof u == "string" && I(u) > 500) {
+          if (typeof u == "string" && j(u) > 500) {
             let d = { instancePath: t + "/metadata/" + h.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/definitions/metadata/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
             e === null ? e = [d] : e.push(d), s++;
           }
@@ -8834,7 +8816,7 @@ function ce(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   }
   return ce.errors = e, s === 0;
 }
-function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.contractVersion === void 0) {
@@ -9004,7 +8986,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.objective !== void 0) {
       let u = n.objective;
       if (typeof u == "string") {
-        if (I(u) < 1) {
+        if (j(u) < 1) {
           let d = { instancePath: t + "/objective", schemaPath: "#/properties/objective/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [d] : e.push(d), s++;
         }
@@ -9055,7 +9037,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (i.text !== void 0) {
               let o = i.text;
               if (typeof o == "string") {
-                if (I(o) < 1) {
+                if (j(o) < 1) {
                   let m = { instancePath: t + "/requirements/" + r + "/text", schemaPath: "#/properties/requirements/items/properties/text/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [m] : e.push(m), s++;
                 }
@@ -9067,7 +9049,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (i.source !== void 0) {
               let o = i.source;
               if (typeof o == "string") {
-                if (I(o) < 1) {
+                if (j(o) < 1) {
                   let m = { instancePath: t + "/requirements/" + r + "/source", schemaPath: "#/properties/requirements/items/properties/source/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [m] : e.push(m), s++;
                 }
@@ -9079,11 +9061,11 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (i.area !== void 0) {
               let o = i.area;
               if (typeof o == "string") {
-                if (I(o) > 40) {
+                if (j(o) > 40) {
                   let m = { instancePath: t + "/requirements/" + r + "/area", schemaPath: "#/properties/requirements/items/properties/area/maxLength", keyword: "maxLength", params: { limit: 40 }, message: "must NOT have more than 40 characters" };
                   e === null ? e = [m] : e.push(m), s++;
                 }
-                if (I(o) < 1) {
+                if (j(o) < 1) {
                   let m = { instancePath: t + "/requirements/" + r + "/area", schemaPath: "#/properties/requirements/items/properties/area/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [m] : e.push(m), s++;
                 }
@@ -9121,7 +9103,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                     let g = { instancePath: t + "/requirements/" + r + "/metadata/" + m.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/definitions/metadata/additionalProperties/type", keyword: "type", params: { type: G.additionalProperties.type }, message: "must be string,number,boolean" };
                     e === null ? e = [g] : e.push(g), s++;
                   }
-                  if (typeof c == "string" && I(c) > 500) {
+                  if (typeof c == "string" && j(c) > 500) {
                     let g = { instancePath: t + "/requirements/" + r + "/metadata/" + m.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/definitions/metadata/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
                     e === null ? e = [g] : e.push(g), s++;
                   }
@@ -9231,7 +9213,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (i.text !== void 0) {
               let o = i.text;
               if (typeof o == "string") {
-                if (I(o) < 1) {
+                if (j(o) < 1) {
                   let m = { instancePath: t + "/assumptions/" + r + "/text", schemaPath: "#/properties/assumptions/items/properties/text/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [m] : e.push(m), s++;
                 }
@@ -9335,7 +9317,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (i.actor !== void 0) {
               let o = i.actor;
               if (typeof o == "string") {
-                if (I(o) < 1) {
+                if (j(o) < 1) {
                   let m = { instancePath: t + "/decisions/" + r + "/actor", schemaPath: "#/properties/decisions/items/properties/actor/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [m] : e.push(m), s++;
                 }
@@ -9347,7 +9329,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (i.rationale !== void 0) {
               let o = i.rationale;
               if (typeof o == "string") {
-                if (I(o) < 1) {
+                if (j(o) < 1) {
                   let m = { instancePath: t + "/decisions/" + r + "/rationale", schemaPath: "#/properties/decisions/items/properties/rationale/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [m] : e.push(m), s++;
                 }
@@ -9359,7 +9341,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (i.value !== void 0) {
               let o = i.value;
               if (typeof o == "string") {
-                if (I(o) < 1) {
+                if (j(o) < 1) {
                   let m = { instancePath: t + "/decisions/" + r + "/value", schemaPath: "#/properties/decisions/items/properties/value/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [m] : e.push(m), s++;
                 }
@@ -9371,7 +9353,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (i.source !== void 0) {
               let o = i.source, m = s, c = false, g = s;
               if (typeof o == "string") {
-                if (I(o) < 1) {
+                if (j(o) < 1) {
                   let y = { instancePath: t + "/decisions/" + r + "/source", schemaPath: "#/properties/decisions/items/properties/source/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [y] : e.push(y), s++;
                 }
@@ -9383,8 +9365,8 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               if (c = c || h, !c) {
                 let y = s;
                 if (o !== null) {
-                  let j = { instancePath: t + "/decisions/" + r + "/source", schemaPath: "#/properties/decisions/items/properties/source/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
-                  e === null ? e = [j] : e.push(j), s++;
+                  let _ = { instancePath: t + "/decisions/" + r + "/source", schemaPath: "#/properties/decisions/items/properties/source/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+                  e === null ? e = [_] : e.push(_), s++;
                 }
                 var h = y === s;
                 c = c || h;
@@ -9458,7 +9440,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (a.actor !== void 0) {
               let r = a.actor;
               if (typeof r == "string") {
-                if (I(r) < 1) {
+                if (j(r) < 1) {
                   let i = { instancePath: t + "/removals/" + l + "/actor", schemaPath: "#/properties/removals/items/properties/actor/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [i] : e.push(i), s++;
                 }
@@ -9470,7 +9452,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (a.rationale !== void 0) {
               let r = a.rationale;
               if (typeof r == "string") {
-                if (I(r) < 1) {
+                if (j(r) < 1) {
                   let i = { instancePath: t + "/removals/" + l + "/rationale", schemaPath: "#/properties/removals/items/properties/rationale/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [i] : e.push(i), s++;
                 }
@@ -9538,7 +9520,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                     if (m.reason !== void 0) {
                       let c = m.reason;
                       if (typeof c == "string") {
-                        if (I(c) < 1) {
+                        if (j(c) < 1) {
                           let g = { instancePath: t + "/removals/" + l + "/closedGaps/" + o + "/reason", schemaPath: "#/properties/removals/items/properties/closedGaps/items/properties/reason/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                           e === null ? e = [g] : e.push(g), s++;
                         }
@@ -9618,12 +9600,12 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                   let P2 = o[y];
                   if (typeof P2 == "string") {
                     if (!O.test(P2)) {
-                      let j = { instancePath: t + "/coverage/" + r + "/testIds/" + y, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
-                      e === null ? e = [j] : e.push(j), s++;
+                      let _ = { instancePath: t + "/coverage/" + r + "/testIds/" + y, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
+                      e === null ? e = [_] : e.push(_), s++;
                     }
                   } else {
-                    let j = { instancePath: t + "/coverage/" + r + "/testIds/" + y, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    e === null ? e = [j] : e.push(j), s++;
+                    let _ = { instancePath: t + "/coverage/" + r + "/testIds/" + y, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    e === null ? e = [_] : e.push(_), s++;
                   }
                 }
                 let c = o.length, g;
@@ -9672,7 +9654,7 @@ function ys(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 }
 var jt = gs;
 var H = { $schema: "http://json-schema.org/draft-07/schema#", $id: "profile.schema.json", type: "object", properties: { contractVersion: { const: "toolkit-2" }, targetId: { $ref: "identifier.schema.json" }, revision: { type: "integer", minimum: 1 }, entryPoints: { type: "array", items: { type: "object", properties: { name: { $ref: "identifier.schema.json" }, kind: { enum: ["url", "command", "value"] }, purpose: { type: "string", minLength: 1 } }, required: ["name", "kind", "purpose"], additionalProperties: false }, minItems: 1, uniqueItems: true }, capabilities: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true }, tools: { type: "array", items: { type: "object", properties: { name: { type: "string", minLength: 1 }, kind: { enum: ["cli", "mcp", "skill"] }, purpose: { type: "string", minLength: 1 }, version: { type: "string", minLength: 1 }, executable: { type: "string", minLength: 1 }, reachable: { type: "boolean" } }, required: ["name", "kind", "purpose", "reachable"], additionalProperties: false }, minItems: 0, uniqueItems: true }, authentication: { type: "object", properties: { kind: { enum: ["none", "environment", "browser_session"] }, references: { type: "array", items: { type: "string", minLength: 1 }, minItems: 0, uniqueItems: true } }, required: ["kind", "references"], additionalProperties: false }, allowedOperations: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true }, startup: { type: "object", properties: { owner: { enum: ["factory", "checkmate"] }, command: { anyOf: [{ type: "array", items: { type: "string", minLength: 1 }, minItems: 1, uniqueItems: true }, { type: "null" }] } }, required: ["owner", "command"], additionalProperties: false }, cleanup: { type: "string", minLength: 1 }, reset: { type: "object", properties: { owner: { enum: ["checkmate", "environment", "isolation"] }, command: { anyOf: [{ type: "array", items: { type: "string", minLength: 1 }, minItems: 1 }, { type: "null" }] }, cleanup: { anyOf: [{ type: "array", items: { type: "string", minLength: 1 }, minItems: 1 }, { type: "null" }] }, policy: { anyOf: [{ type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"], additionalProperties: false }, { type: "object", properties: { path: { type: "string", minLength: 1 } }, required: ["path"], additionalProperties: false }, { type: "null" }] }, timeoutSeconds: { type: "integer", minimum: 1, maximum: 3600 }, perTest: { type: "boolean" } }, required: ["owner", "command"], additionalProperties: false }, readyForLiveExecution: { type: "boolean" }, explore: { type: "object", properties: { level: { $ref: "test-level.schema.json" }, explorers: { type: "integer", minimum: 1, maximum: 10 } }, additionalProperties: false }, approvals: { type: "object", properties: { plan: { enum: ["required", "none"] }, result: { enum: ["required", "none"] } }, required: ["plan", "result"], additionalProperties: false } }, required: ["contractVersion", "targetId", "revision", "entryPoints", "capabilities", "tools", "authentication", "allowedOperations", "startup", "cleanup", "readyForLiveExecution"], additionalProperties: false };
-function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.contractVersion === void 0) {
@@ -9799,7 +9781,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (o.purpose !== void 0) {
               let m = o.purpose;
               if (typeof m == "string") {
-                if (I(m) < 1) {
+                if (j(m) < 1) {
                   let c = { instancePath: t + "/entryPoints/" + i + "/purpose", schemaPath: "#/properties/entryPoints/items/properties/purpose/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [c] : e.push(c), s++;
                 }
@@ -9893,7 +9875,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (o.name !== void 0) {
               let m = o.name;
               if (typeof m == "string") {
-                if (I(m) < 1) {
+                if (j(m) < 1) {
                   let c = { instancePath: t + "/tools/" + i + "/name", schemaPath: "#/properties/tools/items/properties/name/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [c] : e.push(c), s++;
                 }
@@ -9912,7 +9894,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (o.purpose !== void 0) {
               let m = o.purpose;
               if (typeof m == "string") {
-                if (I(m) < 1) {
+                if (j(m) < 1) {
                   let c = { instancePath: t + "/tools/" + i + "/purpose", schemaPath: "#/properties/tools/items/properties/purpose/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [c] : e.push(c), s++;
                 }
@@ -9924,7 +9906,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (o.version !== void 0) {
               let m = o.version;
               if (typeof m == "string") {
-                if (I(m) < 1) {
+                if (j(m) < 1) {
                   let c = { instancePath: t + "/tools/" + i + "/version", schemaPath: "#/properties/tools/items/properties/version/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [c] : e.push(c), s++;
                 }
@@ -9936,7 +9918,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (o.executable !== void 0) {
               let m = o.executable;
               if (typeof m == "string") {
-                if (I(m) < 1) {
+                if (j(m) < 1) {
                   let c = { instancePath: t + "/tools/" + i + "/executable", schemaPath: "#/properties/tools/items/properties/executable/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [c] : e.push(c), s++;
                 }
@@ -10000,7 +9982,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             for (let o = 0; o < a; o++) {
               let m = l[o];
               if (typeof m == "string") {
-                if (I(m) < 1) {
+                if (j(m) < 1) {
                   let c = { instancePath: t + "/authentication/references/" + o, schemaPath: "#/properties/authentication/properties/references/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [c] : e.push(c), s++;
                 }
@@ -10101,7 +10083,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             for (let g = 0; g < o; g++) {
               let y = l[g];
               if (typeof y == "string") {
-                if (I(y) < 1) {
+                if (j(y) < 1) {
                   let P2 = { instancePath: t + "/startup/command/" + g, schemaPath: "#/properties/startup/properties/command/anyOf/0/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [P2] : e.push(P2), s++;
                 }
@@ -10154,7 +10136,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.cleanup !== void 0) {
       let d = n.cleanup;
       if (typeof d == "string") {
-        if (I(d) < 1) {
+        if (j(d) < 1) {
           let l = { instancePath: t + "/cleanup", schemaPath: "#/properties/cleanup/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [l] : e.push(l), s++;
         }
@@ -10196,7 +10178,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             for (let m = 0; m < o; m++) {
               let c = l[m];
               if (typeof c == "string") {
-                if (I(c) < 1) {
+                if (j(c) < 1) {
                   let g = { instancePath: t + "/reset/command/" + m, schemaPath: "#/properties/reset/properties/command/anyOf/0/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [g] : e.push(g), s++;
                 }
@@ -10236,7 +10218,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             for (let m = 0; m < o; m++) {
               let c = l[m];
               if (typeof c == "string") {
-                if (I(c) < 1) {
+                if (j(c) < 1) {
                   let g = { instancePath: t + "/reset/cleanup/" + m, schemaPath: "#/properties/reset/properties/cleanup/anyOf/0/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [g] : e.push(g), s++;
                 }
@@ -10279,7 +10261,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (l.text !== void 0) {
               let o = l.text;
               if (typeof o == "string") {
-                if (I(o) < 1) {
+                if (j(o) < 1) {
                   let m = { instancePath: t + "/reset/policy/text", schemaPath: "#/properties/reset/properties/policy/anyOf/0/properties/text/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [m] : e.push(m), s++;
                 }
@@ -10307,7 +10289,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               if (l.path !== void 0) {
                 let c = l.path;
                 if (typeof c == "string") {
-                  if (I(c) < 1) {
+                  if (j(c) < 1) {
                     let g = { instancePath: t + "/reset/policy/path", schemaPath: "#/properties/reset/properties/policy/anyOf/1/properties/path/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                     e === null ? e = [g] : e.push(g), s++;
                   }
@@ -10445,7 +10427,7 @@ function gs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 }
 var It = ks;
 var Qs = { $schema: "http://json-schema.org/draft-07/schema#", $id: "response.schema.json", type: "object", properties: { status: { enum: ["completed", "needs_decision", "interrupted", "operational_error", "rejected"] }, subject: { type: "string", minLength: 1 }, reasons: { type: "array", items: { type: "string", minLength: 1 }, minItems: 0, uniqueItems: true } }, required: ["status", "subject", "reasons"], additionalProperties: false };
-function ks(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ks(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.status === void 0) {
@@ -10474,7 +10456,7 @@ function ks(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.subject !== void 0) {
       let f = n.subject;
       if (typeof f == "string") {
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/subject", schemaPath: "#/properties/subject/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -10494,7 +10476,7 @@ function ks(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         for (let d = 0; d < p; d++) {
           let l = f[d];
           if (typeof l == "string") {
-            if (I(l) < 1) {
+            if (j(l) < 1) {
               let a = { instancePath: t + "/reasons/" + d, schemaPath: "#/properties/reasons/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [a] : e.push(a), s++;
             }
@@ -10533,7 +10515,7 @@ function ks(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 var At = ws;
 var V = { $schema: "http://json-schema.org/draft-07/schema#", $id: "result.schema.json", type: "object", properties: { contractVersion: { const: "toolkit-2" }, runId: { $ref: "identifier.schema.json" }, plan: { type: "object", properties: { planId: { $ref: "identifier.schema.json" }, revision: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, required: ["planId", "revision", "sha256"], additionalProperties: false }, target: { type: "object", properties: { targetId: { $ref: "identifier.schema.json" }, revision: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, required: ["targetId", "revision", "sha256"], additionalProperties: false }, instanceId: { $ref: "identifier.schema.json" }, applicationBuild: { $ref: "build.schema.json" }, selectedTestIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true }, retestOf: { anyOf: [{ $ref: "identifier.schema.json" }, { type: "null" }] }, startedAt: { type: "string", format: "date-time" }, finishedAt: { type: "string", format: "date-time" }, attempts: { type: "integer", minimum: 1 }, completion: { enum: ["completed", "interrupted", "operational_error"] }, completionCause: { enum: ["deadline", "host_stopped", "tool_unavailable", null] }, completionReason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, tests: { type: "array", items: { type: "object", properties: { testId: { $ref: "identifier.schema.json" }, outcome: { enum: ["passed", "failed", "inconclusive", "blocked", "not_run", "error"] }, cause: { enum: ["deadline"] }, reason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, assertions: { type: "array", items: { type: "object", properties: { assertionId: { $ref: "identifier.schema.json" }, check: { type: "string", minLength: 1 }, checkKind: { enum: ["deterministic", "agent_observation"] }, result: { enum: ["passed", "failed", "inconclusive", "not_checked"] }, observed: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, reason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, evidenceIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true } }, required: ["assertionId", "check", "checkKind", "result", "observed", "reason", "evidenceIds"], additionalProperties: false }, minItems: 0, uniqueItems: true } }, required: ["testId", "outcome", "reason", "assertions"], additionalProperties: false }, minItems: 1, uniqueItems: true }, findings: { type: "array", items: { type: "object", if: { properties: { type: { const: "defect" } } }, then: { properties: { evidenceIds: { type: "array", minItems: 1 }, testIds: { type: "array", minItems: 1 }, assertionIds: { type: "array", minItems: 1 } } }, properties: { id: { $ref: "identifier.schema.json" }, type: { enum: ["defect", "potential_issue"] }, severity: { enum: ["low", "medium", "high", "critical"] }, requirementIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, title: { type: "string", minLength: 1 }, expected: { type: "string", minLength: 1 }, observed: { type: "string", minLength: 1 }, reproduction: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1, uniqueItems: true }, evidenceIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, testIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, assertionIds: { type: "array", items: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}\\.[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, minItems: 0, uniqueItems: true }, metadata: { $ref: "plan.schema.json#/definitions/metadata" } }, required: ["id", "type", "severity", "requirementIds", "title", "expected", "observed", "reproduction", "evidenceIds", "testIds", "assertionIds"], additionalProperties: false }, minItems: 0, uniqueItems: true }, newGaps: { type: "array", items: { $ref: "gap.schema.json" }, minItems: 0, uniqueItems: true }, evidence: { type: "array", items: { type: "object", properties: { id: { $ref: "identifier.schema.json" }, testId: { $ref: "identifier.schema.json" }, assertionId: { anyOf: [{ $ref: "identifier.schema.json" }, { type: "null" }] }, kind: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" }, name: { type: "string", minLength: 1 }, mediaType: { type: "string", minLength: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, size: { type: "integer", minimum: 0 } }, required: ["id", "testId", "assertionId", "kind", "name", "mediaType", "sha256", "size"], additionalProperties: false }, minItems: 0, uniqueItems: true }, cleanup: { type: "object", properties: { status: { enum: ["completed", "failed", "not_applicable"] }, reason: { type: "string", minLength: 1 } }, required: ["status", "reason"], additionalProperties: false }, coverage: { type: "object", properties: { status: { enum: ["complete", "partial", "not_executed"] }, requirements: { type: "array", items: { type: "object", properties: { requirementId: { $ref: "identifier.schema.json" }, status: { enum: ["tested", "deferred", "uncovered"] }, testIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, reason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] } }, required: ["requirementId", "status", "testIds", "reason"], additionalProperties: false }, minItems: 1, uniqueItems: true } }, required: ["status", "requirements"], additionalProperties: false } }, required: ["contractVersion", "runId", "plan", "target", "instanceId", "applicationBuild", "selectedTestIds", "retestOf", "startedAt", "finishedAt", "attempts", "completion", "tests", "findings", "newGaps", "evidence", "cleanup", "coverage"], additionalProperties: false };
 var Ae = qe().fullFormats["date-time"];
-function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.contractVersion === void 0) {
@@ -10761,7 +10743,7 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.applicationBuild !== void 0) {
       let o = n.applicationBuild;
       if (typeof o == "string") {
-        if (I(o) > 200) {
+        if (j(o) > 200) {
           let m = { instancePath: t + "/applicationBuild", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [m] : e.push(m), s++;
         }
@@ -10786,12 +10768,12 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
           let P2 = o[y];
           if (typeof P2 == "string") {
             if (!O.test(P2)) {
-              let j = { instancePath: t + "/selectedTestIds/" + y, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/selectedTestIds/" + y, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
+              e === null ? e = [_] : e.push(_), s++;
             }
           } else {
-            let j = { instancePath: t + "/selectedTestIds/" + y, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-            e === null ? e = [j] : e.push(j), s++;
+            let _ = { instancePath: t + "/selectedTestIds/" + y, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            e === null ? e = [_] : e.push(_), s++;
           }
         }
         let c = o.length, g;
@@ -10822,8 +10804,8 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
       if (c = c || f, !c) {
         let y = s;
         if (o !== null) {
-          let j = { instancePath: t + "/retestOf", schemaPath: "#/properties/retestOf/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
-          e === null ? e = [j] : e.push(j), s++;
+          let _ = { instancePath: t + "/retestOf", schemaPath: "#/properties/retestOf/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+          e === null ? e = [_] : e.push(_), s++;
         }
         var f = y === s;
         c = c || f;
@@ -10886,7 +10868,7 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.completionReason !== void 0) {
       let o = n.completionReason, m = s, c = false, g = s;
       if (typeof o == "string") {
-        if (I(o) < 1) {
+        if (j(o) < 1) {
           let y = { instancePath: t + "/completionReason", schemaPath: "#/properties/completionReason/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [y] : e.push(y), s++;
         }
@@ -10898,8 +10880,8 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
       if (c = c || p, !c) {
         let y = s;
         if (o !== null) {
-          let j = { instancePath: t + "/completionReason", schemaPath: "#/properties/completionReason/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
-          e === null ? e = [j] : e.push(j), s++;
+          let _ = { instancePath: t + "/completionReason", schemaPath: "#/properties/completionReason/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+          e === null ? e = [_] : e.push(_), s++;
         }
         var p = y === s;
         c = c || p;
@@ -10922,29 +10904,29 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
           let P2 = o[y];
           if (P2 && typeof P2 == "object" && !Array.isArray(P2)) {
             if (P2.testId === void 0) {
-              let j = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/required", keyword: "required", params: { missingProperty: "testId" }, message: "must have required property 'testId'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/required", keyword: "required", params: { missingProperty: "testId" }, message: "must have required property 'testId'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
             if (P2.outcome === void 0) {
-              let j = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/required", keyword: "required", params: { missingProperty: "outcome" }, message: "must have required property 'outcome'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/required", keyword: "required", params: { missingProperty: "outcome" }, message: "must have required property 'outcome'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
             if (P2.reason === void 0) {
-              let j = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/required", keyword: "required", params: { missingProperty: "reason" }, message: "must have required property 'reason'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/required", keyword: "required", params: { missingProperty: "reason" }, message: "must have required property 'reason'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
             if (P2.assertions === void 0) {
-              let j = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/required", keyword: "required", params: { missingProperty: "assertions" }, message: "must have required property 'assertions'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/required", keyword: "required", params: { missingProperty: "assertions" }, message: "must have required property 'assertions'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
-            for (let j in P2) if (!(j === "testId" || j === "outcome" || j === "cause" || j === "reason" || j === "assertions")) {
-              let k = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: j }, message: "must NOT have additional properties" };
+            for (let _ in P2) if (!(_ === "testId" || _ === "outcome" || _ === "cause" || _ === "reason" || _ === "assertions")) {
+              let k = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: _ }, message: "must NOT have additional properties" };
               e === null ? e = [k] : e.push(k), s++;
             }
             if (P2.testId !== void 0) {
-              let j = P2.testId;
-              if (typeof j == "string") {
-                if (!O.test(j)) {
+              let _ = P2.testId;
+              if (typeof _ == "string") {
+                if (!O.test(_)) {
                   let k = { instancePath: t + "/tests/" + y + "/testId", schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
                   e === null ? e = [k] : e.push(k), s++;
                 }
@@ -10954,20 +10936,20 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               }
             }
             if (P2.outcome !== void 0) {
-              let j = P2.outcome;
-              if (!(j === "passed" || j === "failed" || j === "inconclusive" || j === "blocked" || j === "not_run" || j === "error")) {
+              let _ = P2.outcome;
+              if (!(_ === "passed" || _ === "failed" || _ === "inconclusive" || _ === "blocked" || _ === "not_run" || _ === "error")) {
                 let k = { instancePath: t + "/tests/" + y + "/outcome", schemaPath: "#/properties/tests/items/properties/outcome/enum", keyword: "enum", params: { allowedValues: V.properties.tests.items.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
                 e === null ? e = [k] : e.push(k), s++;
               }
             }
             if (P2.cause !== void 0 && P2.cause !== "deadline") {
-              let j = { instancePath: t + "/tests/" + y + "/cause", schemaPath: "#/properties/tests/items/properties/cause/enum", keyword: "enum", params: { allowedValues: V.properties.tests.items.properties.cause.enum }, message: "must be equal to one of the allowed values" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/tests/" + y + "/cause", schemaPath: "#/properties/tests/items/properties/cause/enum", keyword: "enum", params: { allowedValues: V.properties.tests.items.properties.cause.enum }, message: "must be equal to one of the allowed values" };
+              e === null ? e = [_] : e.push(_), s++;
             }
             if (P2.reason !== void 0) {
-              let j = P2.reason, k = s, v = false, w = s;
-              if (typeof j == "string") {
-                if (I(j) < 1) {
+              let _ = P2.reason, k = s, v = false, w = s;
+              if (typeof _ == "string") {
+                if (j(_) < 1) {
                   let b = { instancePath: t + "/tests/" + y + "/reason", schemaPath: "#/properties/tests/items/properties/reason/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [b] : e.push(b), s++;
                 }
@@ -10978,7 +10960,7 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               var h = w === s;
               if (v = v || h, !v) {
                 let b = s;
-                if (j !== null) {
+                if (_ !== null) {
                   let A = { instancePath: t + "/tests/" + y + "/reason", schemaPath: "#/properties/tests/items/properties/reason/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
                   e === null ? e = [A] : e.push(A), s++;
                 }
@@ -10992,15 +10974,15 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               }
             }
             if (P2.assertions !== void 0) {
-              let j = P2.assertions;
-              if (Array.isArray(j)) {
-                if (j.length < 0) {
+              let _ = P2.assertions;
+              if (Array.isArray(_)) {
+                if (_.length < 0) {
                   let b = { instancePath: t + "/tests/" + y + "/assertions", schemaPath: "#/properties/tests/items/properties/assertions/minItems", keyword: "minItems", params: { limit: 0 }, message: "must NOT have fewer than 0 items" };
                   e === null ? e = [b] : e.push(b), s++;
                 }
-                let k = j.length;
+                let k = _.length;
                 for (let b = 0; b < k; b++) {
-                  let q = j[b];
+                  let q = _[b];
                   if (q && typeof q == "object" && !Array.isArray(q)) {
                     if (q.assertionId === void 0) {
                       let A = { instancePath: t + "/tests/" + y + "/assertions/" + b, schemaPath: "#/properties/tests/items/properties/assertions/items/required", keyword: "required", params: { missingProperty: "assertionId" }, message: "must have required property 'assertionId'" };
@@ -11031,51 +11013,51 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                       e === null ? e = [A] : e.push(A), s++;
                     }
                     for (let A in q) if (!(A === "assertionId" || A === "check" || A === "checkKind" || A === "result" || A === "observed" || A === "reason" || A === "evidenceIds")) {
-                      let _ = { instancePath: t + "/tests/" + y + "/assertions/" + b, schemaPath: "#/properties/tests/items/properties/assertions/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: A }, message: "must NOT have additional properties" };
-                      e === null ? e = [_] : e.push(_), s++;
+                      let I = { instancePath: t + "/tests/" + y + "/assertions/" + b, schemaPath: "#/properties/tests/items/properties/assertions/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: A }, message: "must NOT have additional properties" };
+                      e === null ? e = [I] : e.push(I), s++;
                     }
                     if (q.assertionId !== void 0) {
                       let A = q.assertionId;
                       if (typeof A == "string") {
                         if (!O.test(A)) {
-                          let _ = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/assertionId", schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
-                          e === null ? e = [_] : e.push(_), s++;
+                          let I = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/assertionId", schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
+                          e === null ? e = [I] : e.push(I), s++;
                         }
                       } else {
-                        let _ = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/assertionId", schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        e === null ? e = [_] : e.push(_), s++;
+                        let I = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/assertionId", schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        e === null ? e = [I] : e.push(I), s++;
                       }
                     }
                     if (q.check !== void 0) {
                       let A = q.check;
                       if (typeof A == "string") {
-                        if (I(A) < 1) {
-                          let _ = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/check", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/check/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
-                          e === null ? e = [_] : e.push(_), s++;
+                        if (j(A) < 1) {
+                          let I = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/check", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/check/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                          e === null ? e = [I] : e.push(I), s++;
                         }
                       } else {
-                        let _ = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/check", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/check/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        e === null ? e = [_] : e.push(_), s++;
+                        let I = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/check", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/check/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        e === null ? e = [I] : e.push(I), s++;
                       }
                     }
                     if (q.checkKind !== void 0) {
                       let A = q.checkKind;
                       if (!(A === "deterministic" || A === "agent_observation")) {
-                        let _ = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/checkKind", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/checkKind/enum", keyword: "enum", params: { allowedValues: V.properties.tests.items.properties.assertions.items.properties.checkKind.enum }, message: "must be equal to one of the allowed values" };
-                        e === null ? e = [_] : e.push(_), s++;
+                        let I = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/checkKind", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/checkKind/enum", keyword: "enum", params: { allowedValues: V.properties.tests.items.properties.assertions.items.properties.checkKind.enum }, message: "must be equal to one of the allowed values" };
+                        e === null ? e = [I] : e.push(I), s++;
                       }
                     }
                     if (q.result !== void 0) {
                       let A = q.result;
                       if (!(A === "passed" || A === "failed" || A === "inconclusive" || A === "not_checked")) {
-                        let _ = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/result", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/result/enum", keyword: "enum", params: { allowedValues: V.properties.tests.items.properties.assertions.items.properties.result.enum }, message: "must be equal to one of the allowed values" };
-                        e === null ? e = [_] : e.push(_), s++;
+                        let I = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/result", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/result/enum", keyword: "enum", params: { allowedValues: V.properties.tests.items.properties.assertions.items.properties.result.enum }, message: "must be equal to one of the allowed values" };
+                        e === null ? e = [I] : e.push(I), s++;
                       }
                     }
                     if (q.observed !== void 0) {
-                      let A = q.observed, _ = s, z = false, T = s;
+                      let A = q.observed, I = s, $ = false, T = s;
                       if (typeof A == "string") {
-                        if (I(A) < 1) {
+                        if (j(A) < 1) {
                           let S2 = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/observed", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/observed/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                           e === null ? e = [S2] : e.push(S2), s++;
                         }
@@ -11084,25 +11066,25 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                         e === null ? e = [S2] : e.push(S2), s++;
                       }
                       var u = T === s;
-                      if (z = z || u, !z) {
+                      if ($ = $ || u, !$) {
                         let S2 = s;
                         if (A !== null) {
                           let R = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/observed", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/observed/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
                           e === null ? e = [R] : e.push(R), s++;
                         }
                         var u = S2 === s;
-                        z = z || u;
+                        $ = $ || u;
                       }
-                      if (z) s = _, e !== null && (_ ? e.length = _ : e = null);
+                      if ($) s = I, e !== null && (I ? e.length = I : e = null);
                       else {
                         let S2 = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/observed", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/observed/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
                         e === null ? e = [S2] : e.push(S2), s++;
                       }
                     }
                     if (q.reason !== void 0) {
-                      let A = q.reason, _ = s, z = false, T = s;
+                      let A = q.reason, I = s, $ = false, T = s;
                       if (typeof A == "string") {
-                        if (I(A) < 1) {
+                        if (j(A) < 1) {
                           let S2 = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/reason", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/reason/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                           e === null ? e = [S2] : e.push(S2), s++;
                         }
@@ -11111,16 +11093,16 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                         e === null ? e = [S2] : e.push(S2), s++;
                       }
                       var d = T === s;
-                      if (z = z || d, !z) {
+                      if ($ = $ || d, !$) {
                         let S2 = s;
                         if (A !== null) {
                           let R = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/reason", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/reason/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
                           e === null ? e = [R] : e.push(R), s++;
                         }
                         var d = S2 === s;
-                        z = z || d;
+                        $ = $ || d;
                       }
-                      if (z) s = _, e !== null && (_ ? e.length = _ : e = null);
+                      if ($) s = I, e !== null && (I ? e.length = I : e = null);
                       else {
                         let S2 = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/reason", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/reason/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
                         e === null ? e = [S2] : e.push(S2), s++;
@@ -11133,8 +11115,8 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                           let S2 = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/evidenceIds", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/evidenceIds/minItems", keyword: "minItems", params: { limit: 0 }, message: "must NOT have fewer than 0 items" };
                           e === null ? e = [S2] : e.push(S2), s++;
                         }
-                        let _ = A.length;
-                        for (let S2 = 0; S2 < _; S2++) {
+                        let I = A.length;
+                        for (let S2 = 0; S2 < I; S2++) {
                           let Oe = A[S2];
                           if (typeof Oe == "string") {
                             if (!O.test(Oe)) {
@@ -11146,17 +11128,17 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                             e === null ? e = [R] : e.push(R), s++;
                           }
                         }
-                        let z = A.length, T;
-                        if (z > 1) {
-                          e: for (; z--; ) for (T = z; T--; ) if (L(A[z], A[T])) {
-                            let S2 = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/evidenceIds", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/evidenceIds/uniqueItems", keyword: "uniqueItems", params: { i: z, j: T }, message: "must NOT have duplicate items (items ## " + T + " and " + z + " are identical)" };
+                        let $ = A.length, T;
+                        if ($ > 1) {
+                          e: for (; $--; ) for (T = $; T--; ) if (L(A[$], A[T])) {
+                            let S2 = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/evidenceIds", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/evidenceIds/uniqueItems", keyword: "uniqueItems", params: { i: $, j: T }, message: "must NOT have duplicate items (items ## " + T + " and " + $ + " are identical)" };
                             e === null ? e = [S2] : e.push(S2), s++;
                             break e;
                           }
                         }
                       } else {
-                        let _ = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/evidenceIds", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/evidenceIds/type", keyword: "type", params: { type: "array" }, message: "must be array" };
-                        e === null ? e = [_] : e.push(_), s++;
+                        let I = { instancePath: t + "/tests/" + y + "/assertions/" + b + "/evidenceIds", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/evidenceIds/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                        e === null ? e = [I] : e.push(I), s++;
                       }
                     }
                   } else {
@@ -11164,9 +11146,9 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                     e === null ? e = [A] : e.push(A), s++;
                   }
                 }
-                let v = j.length, w;
+                let v = _.length, w;
                 if (v > 1) {
-                  e: for (; v--; ) for (w = v; w--; ) if (L(j[v], j[w])) {
+                  e: for (; v--; ) for (w = v; w--; ) if (L(_[v], _[w])) {
                     let b = { instancePath: t + "/tests/" + y + "/assertions", schemaPath: "#/properties/tests/items/properties/assertions/uniqueItems", keyword: "uniqueItems", params: { i: v, j: w }, message: "must NOT have duplicate items (items ## " + w + " and " + v + " are identical)" };
                     e === null ? e = [b] : e.push(b), s++;
                     break e;
@@ -11178,8 +11160,8 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               }
             }
           } else {
-            let j = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-            e === null ? e = [j] : e.push(j), s++;
+            let _ = { instancePath: t + "/tests/" + y, schemaPath: "#/properties/tests/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            e === null ? e = [_] : e.push(_), s++;
           }
         }
         let c = o.length, g;
@@ -11204,13 +11186,13 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         }
         let m = o.length;
         for (let y = 0; y < m; y++) {
-          let P2 = o[y], j = s, k = true, v = s;
+          let P2 = o[y], _ = s, k = true, v = s;
           if (P2 && typeof P2 == "object" && !Array.isArray(P2) && P2.type !== void 0 && P2.type !== "defect") {
             let w = {};
             e === null ? e = [w] : e.push(w), s++;
           }
           var l = v === s;
-          if (s = j, e !== null && (j ? e.length = j : e = null), l) {
+          if (s = _, e !== null && (_ ? e.length = _ : e = null), l) {
             let w = s;
             if (P2 && typeof P2 == "object" && !Array.isArray(P2)) {
               if (P2.evidenceIds !== void 0) {
@@ -11336,27 +11318,27 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               let w = P2.requirementIds;
               if (Array.isArray(w)) {
                 if (w.length < 0) {
-                  let _ = { instancePath: t + "/findings/" + y + "/requirementIds", schemaPath: "#/properties/findings/items/properties/requirementIds/minItems", keyword: "minItems", params: { limit: 0 }, message: "must NOT have fewer than 0 items" };
-                  e === null ? e = [_] : e.push(_), s++;
+                  let I = { instancePath: t + "/findings/" + y + "/requirementIds", schemaPath: "#/properties/findings/items/properties/requirementIds/minItems", keyword: "minItems", params: { limit: 0 }, message: "must NOT have fewer than 0 items" };
+                  e === null ? e = [I] : e.push(I), s++;
                 }
                 let b = w.length;
-                for (let _ = 0; _ < b; _++) {
-                  let z = w[_];
-                  if (typeof z == "string") {
-                    if (!O.test(z)) {
-                      let T = { instancePath: t + "/findings/" + y + "/requirementIds/" + _, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
+                for (let I = 0; I < b; I++) {
+                  let $ = w[I];
+                  if (typeof $ == "string") {
+                    if (!O.test($)) {
+                      let T = { instancePath: t + "/findings/" + y + "/requirementIds/" + I, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
                       e === null ? e = [T] : e.push(T), s++;
                     }
                   } else {
-                    let T = { instancePath: t + "/findings/" + y + "/requirementIds/" + _, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    let T = { instancePath: t + "/findings/" + y + "/requirementIds/" + I, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     e === null ? e = [T] : e.push(T), s++;
                   }
                 }
                 let q = w.length, A;
                 if (q > 1) {
                   e: for (; q--; ) for (A = q; A--; ) if (L(w[q], w[A])) {
-                    let _ = { instancePath: t + "/findings/" + y + "/requirementIds", schemaPath: "#/properties/findings/items/properties/requirementIds/uniqueItems", keyword: "uniqueItems", params: { i: q, j: A }, message: "must NOT have duplicate items (items ## " + A + " and " + q + " are identical)" };
-                    e === null ? e = [_] : e.push(_), s++;
+                    let I = { instancePath: t + "/findings/" + y + "/requirementIds", schemaPath: "#/properties/findings/items/properties/requirementIds/uniqueItems", keyword: "uniqueItems", params: { i: q, j: A }, message: "must NOT have duplicate items (items ## " + A + " and " + q + " are identical)" };
+                    e === null ? e = [I] : e.push(I), s++;
                     break e;
                   }
                 }
@@ -11368,7 +11350,7 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (P2.title !== void 0) {
               let w = P2.title;
               if (typeof w == "string") {
-                if (I(w) < 1) {
+                if (j(w) < 1) {
                   let b = { instancePath: t + "/findings/" + y + "/title", schemaPath: "#/properties/findings/items/properties/title/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [b] : e.push(b), s++;
                 }
@@ -11380,7 +11362,7 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (P2.expected !== void 0) {
               let w = P2.expected;
               if (typeof w == "string") {
-                if (I(w) < 1) {
+                if (j(w) < 1) {
                   let b = { instancePath: t + "/findings/" + y + "/expected", schemaPath: "#/properties/findings/items/properties/expected/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [b] : e.push(b), s++;
                 }
@@ -11392,7 +11374,7 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             if (P2.observed !== void 0) {
               let w = P2.observed;
               if (typeof w == "string") {
-                if (I(w) < 1) {
+                if (j(w) < 1) {
                   let b = { instancePath: t + "/findings/" + y + "/observed", schemaPath: "#/properties/findings/items/properties/observed/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [b] : e.push(b), s++;
                 }
@@ -11405,35 +11387,35 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               let w = P2.reproduction;
               if (Array.isArray(w)) {
                 if (w.length < 1) {
-                  let _ = { instancePath: t + "/findings/" + y + "/reproduction", schemaPath: "#/properties/findings/items/properties/reproduction/minItems", keyword: "minItems", params: { limit: 1 }, message: "must NOT have fewer than 1 items" };
-                  e === null ? e = [_] : e.push(_), s++;
+                  let I = { instancePath: t + "/findings/" + y + "/reproduction", schemaPath: "#/properties/findings/items/properties/reproduction/minItems", keyword: "minItems", params: { limit: 1 }, message: "must NOT have fewer than 1 items" };
+                  e === null ? e = [I] : e.push(I), s++;
                 }
                 let b = w.length;
-                for (let _ = 0; _ < b; _++) {
-                  let z = w[_];
-                  if (typeof z == "string") {
-                    if (I(z) < 1) {
-                      let T = { instancePath: t + "/findings/" + y + "/reproduction/" + _, schemaPath: "#/properties/findings/items/properties/reproduction/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                for (let I = 0; I < b; I++) {
+                  let $ = w[I];
+                  if (typeof $ == "string") {
+                    if (j($) < 1) {
+                      let T = { instancePath: t + "/findings/" + y + "/reproduction/" + I, schemaPath: "#/properties/findings/items/properties/reproduction/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                       e === null ? e = [T] : e.push(T), s++;
                     }
                   } else {
-                    let T = { instancePath: t + "/findings/" + y + "/reproduction/" + _, schemaPath: "#/properties/findings/items/properties/reproduction/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    let T = { instancePath: t + "/findings/" + y + "/reproduction/" + I, schemaPath: "#/properties/findings/items/properties/reproduction/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     e === null ? e = [T] : e.push(T), s++;
                   }
                 }
                 let q = w.length, A;
                 if (q > 1) {
-                  let _ = {};
+                  let I = {};
                   for (; q--; ) {
-                    let z = w[q];
-                    if (typeof z == "string") {
-                      if (typeof _[z] == "number") {
-                        A = _[z];
+                    let $ = w[q];
+                    if (typeof $ == "string") {
+                      if (typeof I[$] == "number") {
+                        A = I[$];
                         let T = { instancePath: t + "/findings/" + y + "/reproduction", schemaPath: "#/properties/findings/items/properties/reproduction/uniqueItems", keyword: "uniqueItems", params: { i: q, j: A }, message: "must NOT have duplicate items (items ## " + A + " and " + q + " are identical)" };
                         e === null ? e = [T] : e.push(T), s++;
                         break;
                       }
-                      _[z] = q;
+                      I[$] = q;
                     }
                   }
                 }
@@ -11446,27 +11428,27 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               let w = P2.evidenceIds;
               if (Array.isArray(w)) {
                 if (w.length < 0) {
-                  let _ = { instancePath: t + "/findings/" + y + "/evidenceIds", schemaPath: "#/properties/findings/items/properties/evidenceIds/minItems", keyword: "minItems", params: { limit: 0 }, message: "must NOT have fewer than 0 items" };
-                  e === null ? e = [_] : e.push(_), s++;
+                  let I = { instancePath: t + "/findings/" + y + "/evidenceIds", schemaPath: "#/properties/findings/items/properties/evidenceIds/minItems", keyword: "minItems", params: { limit: 0 }, message: "must NOT have fewer than 0 items" };
+                  e === null ? e = [I] : e.push(I), s++;
                 }
                 let b = w.length;
-                for (let _ = 0; _ < b; _++) {
-                  let z = w[_];
-                  if (typeof z == "string") {
-                    if (!O.test(z)) {
-                      let T = { instancePath: t + "/findings/" + y + "/evidenceIds/" + _, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
+                for (let I = 0; I < b; I++) {
+                  let $ = w[I];
+                  if (typeof $ == "string") {
+                    if (!O.test($)) {
+                      let T = { instancePath: t + "/findings/" + y + "/evidenceIds/" + I, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
                       e === null ? e = [T] : e.push(T), s++;
                     }
                   } else {
-                    let T = { instancePath: t + "/findings/" + y + "/evidenceIds/" + _, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    let T = { instancePath: t + "/findings/" + y + "/evidenceIds/" + I, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     e === null ? e = [T] : e.push(T), s++;
                   }
                 }
                 let q = w.length, A;
                 if (q > 1) {
                   e: for (; q--; ) for (A = q; A--; ) if (L(w[q], w[A])) {
-                    let _ = { instancePath: t + "/findings/" + y + "/evidenceIds", schemaPath: "#/properties/findings/items/properties/evidenceIds/uniqueItems", keyword: "uniqueItems", params: { i: q, j: A }, message: "must NOT have duplicate items (items ## " + A + " and " + q + " are identical)" };
-                    e === null ? e = [_] : e.push(_), s++;
+                    let I = { instancePath: t + "/findings/" + y + "/evidenceIds", schemaPath: "#/properties/findings/items/properties/evidenceIds/uniqueItems", keyword: "uniqueItems", params: { i: q, j: A }, message: "must NOT have duplicate items (items ## " + A + " and " + q + " are identical)" };
+                    e === null ? e = [I] : e.push(I), s++;
                     break e;
                   }
                 }
@@ -11479,27 +11461,27 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               let w = P2.testIds;
               if (Array.isArray(w)) {
                 if (w.length < 0) {
-                  let _ = { instancePath: t + "/findings/" + y + "/testIds", schemaPath: "#/properties/findings/items/properties/testIds/minItems", keyword: "minItems", params: { limit: 0 }, message: "must NOT have fewer than 0 items" };
-                  e === null ? e = [_] : e.push(_), s++;
+                  let I = { instancePath: t + "/findings/" + y + "/testIds", schemaPath: "#/properties/findings/items/properties/testIds/minItems", keyword: "minItems", params: { limit: 0 }, message: "must NOT have fewer than 0 items" };
+                  e === null ? e = [I] : e.push(I), s++;
                 }
                 let b = w.length;
-                for (let _ = 0; _ < b; _++) {
-                  let z = w[_];
-                  if (typeof z == "string") {
-                    if (!O.test(z)) {
-                      let T = { instancePath: t + "/findings/" + y + "/testIds/" + _, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
+                for (let I = 0; I < b; I++) {
+                  let $ = w[I];
+                  if (typeof $ == "string") {
+                    if (!O.test($)) {
+                      let T = { instancePath: t + "/findings/" + y + "/testIds/" + I, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
                       e === null ? e = [T] : e.push(T), s++;
                     }
                   } else {
-                    let T = { instancePath: t + "/findings/" + y + "/testIds/" + _, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    let T = { instancePath: t + "/findings/" + y + "/testIds/" + I, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     e === null ? e = [T] : e.push(T), s++;
                   }
                 }
                 let q = w.length, A;
                 if (q > 1) {
                   e: for (; q--; ) for (A = q; A--; ) if (L(w[q], w[A])) {
-                    let _ = { instancePath: t + "/findings/" + y + "/testIds", schemaPath: "#/properties/findings/items/properties/testIds/uniqueItems", keyword: "uniqueItems", params: { i: q, j: A }, message: "must NOT have duplicate items (items ## " + A + " and " + q + " are identical)" };
-                    e === null ? e = [_] : e.push(_), s++;
+                    let I = { instancePath: t + "/findings/" + y + "/testIds", schemaPath: "#/properties/findings/items/properties/testIds/uniqueItems", keyword: "uniqueItems", params: { i: q, j: A }, message: "must NOT have duplicate items (items ## " + A + " and " + q + " are identical)" };
+                    e === null ? e = [I] : e.push(I), s++;
                     break e;
                   }
                 }
@@ -11512,35 +11494,35 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               let w = P2.assertionIds;
               if (Array.isArray(w)) {
                 if (w.length < 0) {
-                  let _ = { instancePath: t + "/findings/" + y + "/assertionIds", schemaPath: "#/properties/findings/items/properties/assertionIds/minItems", keyword: "minItems", params: { limit: 0 }, message: "must NOT have fewer than 0 items" };
-                  e === null ? e = [_] : e.push(_), s++;
+                  let I = { instancePath: t + "/findings/" + y + "/assertionIds", schemaPath: "#/properties/findings/items/properties/assertionIds/minItems", keyword: "minItems", params: { limit: 0 }, message: "must NOT have fewer than 0 items" };
+                  e === null ? e = [I] : e.push(I), s++;
                 }
                 let b = w.length;
-                for (let _ = 0; _ < b; _++) {
-                  let z = w[_];
-                  if (typeof z == "string") {
-                    if (!ss.test(z)) {
-                      let T = { instancePath: t + "/findings/" + y + "/assertionIds/" + _, schemaPath: "#/properties/findings/items/properties/assertionIds/items/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}\\.[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}\\.[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
+                for (let I = 0; I < b; I++) {
+                  let $ = w[I];
+                  if (typeof $ == "string") {
+                    if (!ss.test($)) {
+                      let T = { instancePath: t + "/findings/" + y + "/assertionIds/" + I, schemaPath: "#/properties/findings/items/properties/assertionIds/items/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}\\.[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}\\.[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
                       e === null ? e = [T] : e.push(T), s++;
                     }
                   } else {
-                    let T = { instancePath: t + "/findings/" + y + "/assertionIds/" + _, schemaPath: "#/properties/findings/items/properties/assertionIds/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    let T = { instancePath: t + "/findings/" + y + "/assertionIds/" + I, schemaPath: "#/properties/findings/items/properties/assertionIds/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     e === null ? e = [T] : e.push(T), s++;
                   }
                 }
                 let q = w.length, A;
                 if (q > 1) {
-                  let _ = {};
+                  let I = {};
                   for (; q--; ) {
-                    let z = w[q];
-                    if (typeof z == "string") {
-                      if (typeof _[z] == "number") {
-                        A = _[z];
+                    let $ = w[q];
+                    if (typeof $ == "string") {
+                      if (typeof I[$] == "number") {
+                        A = I[$];
                         let T = { instancePath: t + "/findings/" + y + "/assertionIds", schemaPath: "#/properties/findings/items/properties/assertionIds/uniqueItems", keyword: "uniqueItems", params: { i: q, j: A }, message: "must NOT have duplicate items (items ## " + A + " and " + q + " are identical)" };
                         e === null ? e = [T] : e.push(T), s++;
                         break;
                       }
-                      _[z] = q;
+                      I[$] = q;
                     }
                   }
                 }
@@ -11574,7 +11556,7 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                     let A = { instancePath: t + "/findings/" + y + "/metadata/" + b.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/type", keyword: "type", params: { type: G.additionalProperties.type }, message: "must be string,number,boolean" };
                     e === null ? e = [A] : e.push(A), s++;
                   }
-                  if (typeof q == "string" && I(q) > 500) {
+                  if (typeof q == "string" && j(q) > 500) {
                     let A = { instancePath: t + "/findings/" + y + "/metadata/" + b.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "plan.schema.json#/definitions/metadata/additionalProperties/maxLength", keyword: "maxLength", params: { limit: 500 }, message: "must NOT have more than 500 characters" };
                     e === null ? e = [A] : e.push(A), s++;
                   }
@@ -11636,45 +11618,45 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
           let P2 = o[y];
           if (P2 && typeof P2 == "object" && !Array.isArray(P2)) {
             if (P2.id === void 0) {
-              let j = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
             if (P2.testId === void 0) {
-              let j = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "testId" }, message: "must have required property 'testId'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "testId" }, message: "must have required property 'testId'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
             if (P2.assertionId === void 0) {
-              let j = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "assertionId" }, message: "must have required property 'assertionId'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "assertionId" }, message: "must have required property 'assertionId'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
             if (P2.kind === void 0) {
-              let j = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
             if (P2.name === void 0) {
-              let j = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
             if (P2.mediaType === void 0) {
-              let j = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "mediaType" }, message: "must have required property 'mediaType'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "mediaType" }, message: "must have required property 'mediaType'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
             if (P2.sha256 === void 0) {
-              let j = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "sha256" }, message: "must have required property 'sha256'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "sha256" }, message: "must have required property 'sha256'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
             if (P2.size === void 0) {
-              let j = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "size" }, message: "must have required property 'size'" };
-              e === null ? e = [j] : e.push(j), s++;
+              let _ = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "size" }, message: "must have required property 'size'" };
+              e === null ? e = [_] : e.push(_), s++;
             }
-            for (let j in P2) if (!(j === "id" || j === "testId" || j === "assertionId" || j === "kind" || j === "name" || j === "mediaType" || j === "sha256" || j === "size")) {
-              let k = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: j }, message: "must NOT have additional properties" };
+            for (let _ in P2) if (!(_ === "id" || _ === "testId" || _ === "assertionId" || _ === "kind" || _ === "name" || _ === "mediaType" || _ === "sha256" || _ === "size")) {
+              let k = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: _ }, message: "must NOT have additional properties" };
               e === null ? e = [k] : e.push(k), s++;
             }
             if (P2.id !== void 0) {
-              let j = P2.id;
-              if (typeof j == "string") {
-                if (!O.test(j)) {
+              let _ = P2.id;
+              if (typeof _ == "string") {
+                if (!O.test(_)) {
                   let k = { instancePath: t + "/evidence/" + y + "/id", schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
                   e === null ? e = [k] : e.push(k), s++;
                 }
@@ -11684,9 +11666,9 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               }
             }
             if (P2.testId !== void 0) {
-              let j = P2.testId;
-              if (typeof j == "string") {
-                if (!O.test(j)) {
+              let _ = P2.testId;
+              if (typeof _ == "string") {
+                if (!O.test(_)) {
                   let k = { instancePath: t + "/evidence/" + y + "/testId", schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
                   e === null ? e = [k] : e.push(k), s++;
                 }
@@ -11696,9 +11678,9 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               }
             }
             if (P2.assertionId !== void 0) {
-              let j = P2.assertionId, k = s, v = false, w = s;
-              if (typeof j == "string") {
-                if (!O.test(j)) {
+              let _ = P2.assertionId, k = s, v = false, w = s;
+              if (typeof _ == "string") {
+                if (!O.test(_)) {
                   let b = { instancePath: t + "/evidence/" + y + "/assertionId", schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
                   e === null ? e = [b] : e.push(b), s++;
                 }
@@ -11709,7 +11691,7 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               var r = w === s;
               if (v = v || r, !v) {
                 let b = s;
-                if (j !== null) {
+                if (_ !== null) {
                   let A = { instancePath: t + "/evidence/" + y + "/assertionId", schemaPath: "#/properties/evidence/items/properties/assertionId/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
                   e === null ? e = [A] : e.push(A), s++;
                 }
@@ -11723,9 +11705,9 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               }
             }
             if (P2.kind !== void 0) {
-              let j = P2.kind;
-              if (typeof j == "string") {
-                if (!J.test(j)) {
+              let _ = P2.kind;
+              if (typeof _ == "string") {
+                if (!J.test(_)) {
                   let k = { instancePath: t + "/evidence/" + y + "/kind", schemaPath: "#/properties/evidence/items/properties/kind/pattern", keyword: "pattern", params: { pattern: "^[a-z][a-z0-9_]{0,39}$" }, message: 'must match pattern "^[a-z][a-z0-9_]{0,39}$"' };
                   e === null ? e = [k] : e.push(k), s++;
                 }
@@ -11735,9 +11717,9 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               }
             }
             if (P2.name !== void 0) {
-              let j = P2.name;
-              if (typeof j == "string") {
-                if (I(j) < 1) {
+              let _ = P2.name;
+              if (typeof _ == "string") {
+                if (j(_) < 1) {
                   let k = { instancePath: t + "/evidence/" + y + "/name", schemaPath: "#/properties/evidence/items/properties/name/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [k] : e.push(k), s++;
                 }
@@ -11747,9 +11729,9 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               }
             }
             if (P2.mediaType !== void 0) {
-              let j = P2.mediaType;
-              if (typeof j == "string") {
-                if (I(j) < 1) {
+              let _ = P2.mediaType;
+              if (typeof _ == "string") {
+                if (j(_) < 1) {
                   let k = { instancePath: t + "/evidence/" + y + "/mediaType", schemaPath: "#/properties/evidence/items/properties/mediaType/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                   e === null ? e = [k] : e.push(k), s++;
                 }
@@ -11759,9 +11741,9 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               }
             }
             if (P2.sha256 !== void 0) {
-              let j = P2.sha256;
-              if (typeof j == "string") {
-                if (!ue.test(j)) {
+              let _ = P2.sha256;
+              if (typeof _ == "string") {
+                if (!ue.test(_)) {
                   let k = { instancePath: t + "/evidence/" + y + "/sha256", schemaPath: "#/properties/evidence/items/properties/sha256/pattern", keyword: "pattern", params: { pattern: "^[a-f0-9]{64}$" }, message: 'must match pattern "^[a-f0-9]{64}$"' };
                   e === null ? e = [k] : e.push(k), s++;
                 }
@@ -11771,19 +11753,19 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
               }
             }
             if (P2.size !== void 0) {
-              let j = P2.size;
-              if (!(typeof j == "number" && !(j % 1) && !isNaN(j) && isFinite(j))) {
+              let _ = P2.size;
+              if (!(typeof _ == "number" && !(_ % 1) && !isNaN(_) && isFinite(_))) {
                 let k = { instancePath: t + "/evidence/" + y + "/size", schemaPath: "#/properties/evidence/items/properties/size/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
                 e === null ? e = [k] : e.push(k), s++;
               }
-              if (typeof j == "number" && isFinite(j) && (j < 0 || isNaN(j))) {
+              if (typeof _ == "number" && isFinite(_) && (_ < 0 || isNaN(_))) {
                 let k = { instancePath: t + "/evidence/" + y + "/size", schemaPath: "#/properties/evidence/items/properties/size/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
                 e === null ? e = [k] : e.push(k), s++;
               }
             }
           } else {
-            let j = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-            e === null ? e = [j] : e.push(j), s++;
+            let _ = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            e === null ? e = [_] : e.push(_), s++;
           }
         }
         let c = o.length, g;
@@ -11824,7 +11806,7 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
         if (o.reason !== void 0) {
           let m = o.reason;
           if (typeof m == "string") {
-            if (I(m) < 1) {
+            if (j(m) < 1) {
               let c = { instancePath: t + "/cleanup/reason", schemaPath: "#/properties/cleanup/properties/reason/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
               e === null ? e = [c] : e.push(c), s++;
             }
@@ -11869,30 +11851,30 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
             }
             let c = m.length;
             for (let P2 = 0; P2 < c; P2++) {
-              let j = m[P2];
-              if (j && typeof j == "object" && !Array.isArray(j)) {
-                if (j.requirementId === void 0) {
+              let _ = m[P2];
+              if (_ && typeof _ == "object" && !Array.isArray(_)) {
+                if (_.requirementId === void 0) {
                   let k = { instancePath: t + "/coverage/requirements/" + P2, schemaPath: "#/properties/coverage/properties/requirements/items/required", keyword: "required", params: { missingProperty: "requirementId" }, message: "must have required property 'requirementId'" };
                   e === null ? e = [k] : e.push(k), s++;
                 }
-                if (j.status === void 0) {
+                if (_.status === void 0) {
                   let k = { instancePath: t + "/coverage/requirements/" + P2, schemaPath: "#/properties/coverage/properties/requirements/items/required", keyword: "required", params: { missingProperty: "status" }, message: "must have required property 'status'" };
                   e === null ? e = [k] : e.push(k), s++;
                 }
-                if (j.testIds === void 0) {
+                if (_.testIds === void 0) {
                   let k = { instancePath: t + "/coverage/requirements/" + P2, schemaPath: "#/properties/coverage/properties/requirements/items/required", keyword: "required", params: { missingProperty: "testIds" }, message: "must have required property 'testIds'" };
                   e === null ? e = [k] : e.push(k), s++;
                 }
-                if (j.reason === void 0) {
+                if (_.reason === void 0) {
                   let k = { instancePath: t + "/coverage/requirements/" + P2, schemaPath: "#/properties/coverage/properties/requirements/items/required", keyword: "required", params: { missingProperty: "reason" }, message: "must have required property 'reason'" };
                   e === null ? e = [k] : e.push(k), s++;
                 }
-                for (let k in j) if (!(k === "requirementId" || k === "status" || k === "testIds" || k === "reason")) {
+                for (let k in _) if (!(k === "requirementId" || k === "status" || k === "testIds" || k === "reason")) {
                   let v = { instancePath: t + "/coverage/requirements/" + P2, schemaPath: "#/properties/coverage/properties/requirements/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: k }, message: "must NOT have additional properties" };
                   e === null ? e = [v] : e.push(v), s++;
                 }
-                if (j.requirementId !== void 0) {
-                  let k = j.requirementId;
+                if (_.requirementId !== void 0) {
+                  let k = _.requirementId;
                   if (typeof k == "string") {
                     if (!O.test(k)) {
                       let v = { instancePath: t + "/coverage/requirements/" + P2 + "/requirementId", schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
@@ -11903,15 +11885,15 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                     e === null ? e = [v] : e.push(v), s++;
                   }
                 }
-                if (j.status !== void 0) {
-                  let k = j.status;
+                if (_.status !== void 0) {
+                  let k = _.status;
                   if (!(k === "tested" || k === "deferred" || k === "uncovered")) {
                     let v = { instancePath: t + "/coverage/requirements/" + P2 + "/status", schemaPath: "#/properties/coverage/properties/requirements/items/properties/status/enum", keyword: "enum", params: { allowedValues: V.properties.coverage.properties.requirements.items.properties.status.enum }, message: "must be equal to one of the allowed values" };
                     e === null ? e = [v] : e.push(v), s++;
                   }
                 }
-                if (j.testIds !== void 0) {
-                  let k = j.testIds;
+                if (_.testIds !== void 0) {
+                  let k = _.testIds;
                   if (Array.isArray(k)) {
                     if (k.length < 0) {
                       let q = { instancePath: t + "/coverage/requirements/" + P2 + "/testIds", schemaPath: "#/properties/coverage/properties/requirements/items/properties/testIds/minItems", keyword: "minItems", params: { limit: 0 }, message: "must NOT have fewer than 0 items" };
@@ -11922,12 +11904,12 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                       let A = k[q];
                       if (typeof A == "string") {
                         if (!O.test(A)) {
-                          let _ = { instancePath: t + "/coverage/requirements/" + P2 + "/testIds/" + q, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
-                          e === null ? e = [_] : e.push(_), s++;
+                          let I = { instancePath: t + "/coverage/requirements/" + P2 + "/testIds/" + q, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
+                          e === null ? e = [I] : e.push(I), s++;
                         }
                       } else {
-                        let _ = { instancePath: t + "/coverage/requirements/" + P2 + "/testIds/" + q, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        e === null ? e = [_] : e.push(_), s++;
+                        let I = { instancePath: t + "/coverage/requirements/" + P2 + "/testIds/" + q, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        e === null ? e = [I] : e.push(I), s++;
                       }
                     }
                     let w = k.length, b;
@@ -11943,10 +11925,10 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                     e === null ? e = [v] : e.push(v), s++;
                   }
                 }
-                if (j.reason !== void 0) {
-                  let k = j.reason, v = s, w = false, b = s;
+                if (_.reason !== void 0) {
+                  let k = _.reason, v = s, w = false, b = s;
                   if (typeof k == "string") {
-                    if (I(k) < 1) {
+                    if (j(k) < 1) {
                       let q = { instancePath: t + "/coverage/requirements/" + P2 + "/reason", schemaPath: "#/properties/coverage/properties/requirements/items/properties/reason/anyOf/0/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
                       e === null ? e = [q] : e.push(q), s++;
                     }
@@ -11958,8 +11940,8 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
                   if (w = w || i, !w) {
                     let q = s;
                     if (k !== null) {
-                      let _ = { instancePath: t + "/coverage/requirements/" + P2 + "/reason", schemaPath: "#/properties/coverage/properties/requirements/items/properties/reason/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
-                      e === null ? e = [_] : e.push(_), s++;
+                      let I = { instancePath: t + "/coverage/requirements/" + P2 + "/reason", schemaPath: "#/properties/coverage/properties/requirements/items/properties/reason/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+                      e === null ? e = [I] : e.push(I), s++;
                     }
                     var i = q === s;
                     w = w || i;
@@ -12000,7 +11982,7 @@ function ws(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   return ws.errors = e, s === 0;
 }
 var Ot = Ps;
-function Ps(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function Ps(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (typeof n == "string") {
     if (!ie.test(n)) {
@@ -12014,7 +11996,7 @@ function Ps(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   return Ps.errors = e, s === 0;
 }
 var xt = bs;
-function bs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function bs(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (!(n === "smoke" || n === "normal" || n === "deep")) {
     let f = { instancePath: t, schemaPath: "#/enum", keyword: "enum", params: { allowedValues: he.enum }, message: "must be equal to one of the allowed values" };
@@ -12023,7 +12005,7 @@ function bs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   return bs.errors = e, s === 0;
 }
 var zt = vs;
-function vs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function vs(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (typeof n == "string") {
     if (!Z.test(n)) {
@@ -12037,7 +12019,7 @@ function vs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   return vs.errors = e, s === 0;
 }
 var $t = qs;
-function qs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function qs(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.id === void 0) {
@@ -12093,7 +12075,7 @@ function qs(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
 var Nt = _s;
 var Ys = { $schema: "http://json-schema.org/draft-07/schema#", $id: "work.schema.json", type: "object", additionalProperties: false, required: ["workId", "type", "subject", "input", "cause", "dedupeKey", "requestedBy", "requestedAt", "deadlineSeconds", "attempts"], properties: { workId: { type: "string", pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" }, type: { type: "string", pattern: "^(qa|factory|oracle|assistant)\\.[a-z][a-z-]*$" }, subject: { type: "string", pattern: "\\S", maxLength: 200 }, input: {}, cause: { anyOf: [{ type: "string", pattern: "^[0-9A-HJKMNP-TV-Z]{26}$" }, { type: "null" }] }, dedupeKey: { anyOf: [{ type: "string", pattern: "\\S", maxLength: 200 }, { type: "null" }] }, requestedBy: { $ref: "text.schema.json" }, requestedAt: { type: "string", format: "date-time" }, deadlineSeconds: { anyOf: [{ type: "integer", minimum: 1, maximum: 2592e3 }, { type: "null" }] }, attempts: { type: "integer", minimum: 1, maximum: 10 } } };
 var Ye = new RegExp("^[0-9A-HJKMNP-TV-Z]{26}$", "u");
-function _s(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function _s(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.workId === void 0) {
@@ -12167,7 +12149,7 @@ function _s(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.subject !== void 0) {
       let u = n.subject;
       if (typeof u == "string") {
-        if (I(u) > 200) {
+        if (j(u) > 200) {
           let d = { instancePath: t + "/subject", schemaPath: "#/properties/subject/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [d] : e.push(d), s++;
         }
@@ -12210,7 +12192,7 @@ function _s(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.dedupeKey !== void 0) {
       let u = n.dedupeKey, d = s, l = false, a = s;
       if (typeof u == "string") {
-        if (I(u) > 200) {
+        if (j(u) > 200) {
           let r = { instancePath: t + "/dedupeKey", schemaPath: "#/properties/dedupeKey/anyOf/0/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [r] : e.push(r), s++;
         }
@@ -12318,7 +12300,7 @@ function _s(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
   return _s.errors = e, s === 0;
 }
 var Zt = js;
-function js(n, { instancePath: t = "", parentData: N, parentDataProperty: $, rootData: x = n } = {}) {
+function js(n, { instancePath: t = "", parentData: N, parentDataProperty: z, rootData: x = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.text === void 0) {
@@ -12364,11 +12346,11 @@ function js(n, { instancePath: t = "", parentData: N, parentDataProperty: $, roo
     if (n.area !== void 0) {
       let f = n.area;
       if (typeof f == "string") {
-        if (I(f) > 40) {
+        if (j(f) > 40) {
           let p = { instancePath: t + "/area", schemaPath: "plan.schema.json#/properties/requirements/items/properties/area/maxLength", keyword: "maxLength", params: { limit: 40 }, message: "must NOT have more than 40 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
-        if (I(f) < 1) {
+        if (j(f) < 1) {
           let p = { instancePath: t + "/area", schemaPath: "plan.schema.json#/properties/requirements/items/properties/area/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           e === null ? e = [p] : e.push(p), s++;
         }
@@ -19581,16 +19563,6 @@ var actions_schema_default = {
                   }
                 },
                 required: ["kind", "pid", "born"]
-              },
-              {
-                type: "object",
-                additionalProperties: false,
-                properties: {
-                  kind: {
-                    const: "heartbeat"
-                  }
-                },
-                required: ["kind"]
               }
             ]
           }
@@ -29702,10 +29674,16 @@ function liveClaim(store, token, now = /* @__PURE__ */ new Date()) {
     claim: { ...state.claim, claimSeconds: detail.claimSeconds, tokenSha256: digest(token) }
   };
 }
+function guardWorkWrites(store, token) {
+  liveClaim(store, token);
+  store.work = (at3) => liveClaim(store, token, new Date(at3)).body.workId;
+}
 function lastActivity(store, workId, who) {
   return one(
     store,
-    "SELECT at FROM work_events WHERE work_id = ? AND step = 'progress' AND who = ? AND detail ->> '$.kind' = 'activity' ORDER BY rowid DESC LIMIT 1",
+    `SELECT e.at FROM work_events e, json_each(e.detail, '$.items') i
+			WHERE e.work_id = ? AND e.step = 'progress' AND i.value ->> '$.kind' = 'activity'
+			AND coalesce(i.value ->> '$.who', e.who) = ? ORDER BY e.rowid DESC LIMIT 1`,
     workId,
     who
   )?.at;
@@ -29714,9 +29692,20 @@ function throttled(store, workId, who, at3) {
   const last = lastActivity(store, workId, who);
   return last !== void 0 && Date.parse(at3) - Date.parse(last) < activitySeconds * 1e3;
 }
+function keptItems(store, workId, consumer, items, at3) {
+  const reported = /* @__PURE__ */ new Set();
+  return items.filter((item) => {
+    if (item.kind !== "activity") return true;
+    const who = item.who ?? consumer;
+    if (reported.has(who)) return false;
+    reported.add(who);
+    return !throttled(store, workId, who, at3);
+  });
+}
 function reportWork(store, actor, input) {
   requireWellFormed(isInteger(input.seq, 1, Number.MAX_SAFE_INTEGER), "seq must be a whole number of 1 or more.");
-  for (const item of input.items ?? [])
+  const items = input.items ?? [];
+  for (const item of items)
     if (item.kind === "activity")
       requireWellFormed(
         /^[^\r\n]*\S[^\r\n]*$/.test(item.text) && item.text.length <= 500,
@@ -29728,6 +29717,10 @@ function reportWork(store, actor, input) {
     { actor, command: "work report", subject: workId ?? "work", input: { seq: input.seq, items: input.items } },
     (operationId, at3) => {
       const { body, claim } = liveClaim(store, input.token, new Date(at3));
+      requireCondition(
+        claim.kind === "builtin" || !items.some((item) => item.kind === "process"),
+        "A process item needs a built-in consumer."
+      );
       const highest = one(
         store,
         "SELECT max(detail ->> '$.seq') AS seq FROM work_events WHERE work_id = ? AND step = 'progress' AND detail ->> '$.claim' = ?",
@@ -29746,24 +29739,21 @@ function reportWork(store, actor, input) {
           subjects: []
         };
       const expiresAt = plusSeconds(at3, claim.claimSeconds);
-      const progress = (item) => addEvent2(
+      const kept = keptItems(store, body.workId, claim.consumer, items, at3);
+      addEvent2(
         store,
         body.workId,
         {
           step: "progress",
-          who: ("who" in item ? item.who : void 0) ?? claim.consumer,
-          status: "status" in item ? item.status : "reported",
-          detail: { ...item, claim: claim.attempt, seq: input.seq, expiresAt }
+          who: claim.consumer,
+          status: "reported",
+          detail: { claim: claim.attempt, seq: input.seq, expiresAt, items: kept }
         },
         operationId,
         at3
       );
-      const rows3 = (input.items ?? []).flatMap(
-        (item) => item.kind === "activity" && throttled(store, body.workId, item.who ?? claim.consumer, at3) ? [] : [progress(item)]
-      );
-      if (!rows3.length) rows3.push(progress({ kind: "heartbeat" }));
       return {
-        reply: completed(body.workId, { ...answer2, expiresAt, recorded: true, items: rows3 }),
+        reply: completed(body.workId, { ...answer2, expiresAt, recorded: true, items: kept }),
         subjects: [body.workId, body.subject]
       };
     }
@@ -29912,12 +29902,13 @@ function unfinishedWork(store) {
 			WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled')) ORDER BY rowid`
   ).map((row2) => row2.work_id);
 }
-function settleWork(store, actor = "checkmate:work", now = /* @__PURE__ */ new Date()) {
+function settleWork(store, actor = "checkmate:work") {
+  const now = /* @__PURE__ */ new Date();
   const pending = unfinishedWork(store).filter((workId) => loadWork(store, workId, now).state.pending);
   if (!pending.length) return 0;
   const reply = write(store, { actor, command: "work settle", subject: "work", input: {} }, (operationId, at3) => {
-    const settled = unfinishedWork(store).filter((workId) => loadWork(store, workId, now).state.pending);
-    for (const workId of settled) writePending(store, workId, now, operationId, at3);
+    const settled = unfinishedWork(store).filter((workId) => loadWork(store, workId, new Date(at3)).state.pending);
+    for (const workId of settled) writePending(store, workId, new Date(at3), operationId, at3);
     return { reply: completed("work", { settled }), subjects: settled };
   });
   return reply.data.settled.length;
@@ -34593,11 +34584,11 @@ Url.prototype.parse = function(url, slashesDenoteHost) {
         }
         if (!part.match(hostnamePartPattern)) {
           let newpart = "";
-          for (let j = 0, k = part.length; j < k; j++) {
-            if (part.charCodeAt(j) > 127) {
+          for (let j2 = 0, k = part.length; j2 < k; j2++) {
+            if (part.charCodeAt(j2) > 127) {
               newpart += "x";
             } else {
-              newpart += part[j];
+              newpart += part[j2];
             }
           }
           if (!newpart.match(hostnamePartPattern)) {
@@ -36577,9 +36568,9 @@ function isLinkClose$1(str) {
 function linkify$1(state) {
   const blockTokens = state.tokens;
   if (!state.md.options.linkify) return;
-  for (let j = 0, l = blockTokens.length; j < l; j++) {
-    if (blockTokens[j].type !== "inline" || !state.md.linkify.test(blockTokens[j].content)) continue;
-    const tokens = blockTokens[j].children;
+  for (let j2 = 0, l = blockTokens.length; j2 < l; j2++) {
+    if (blockTokens[j2].type !== "inline" || !state.md.linkify.test(blockTokens[j2].content)) continue;
+    const tokens = blockTokens[j2].children;
     const replacements = [];
     let htmlLinkLevel = 0;
     for (let i = tokens.length - 1; i >= 0; i--) {
@@ -36659,7 +36650,7 @@ function linkify$1(state) {
           replacementIndex++;
         } else newTokens[newTokenIndex++] = tokens[i];
       }
-      blockTokens[j].children = newTokens;
+      blockTokens[j2].children = newTokens;
     }
   }
 }
@@ -36733,7 +36724,7 @@ function applyReplacements(str, replacements) {
   return result + str.slice(lastPos);
 }
 function process_inlines(tokens, state) {
-  let j;
+  let j2;
   const stack = [];
   const heads = {
     single: -1,
@@ -36743,8 +36734,8 @@ function process_inlines(tokens, state) {
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
     const thisLevel = tokens[i].level;
-    for (j = stack.length - 1; j >= 0; j--) if (stack[j].level <= thisLevel) break;
-    truncateStack(stack, heads, j + 1);
+    for (j2 = stack.length - 1; j2 >= 0; j2--) if (stack[j2].level <= thisLevel) break;
+    truncateStack(stack, heads, j2 + 1);
     if (token.type !== "text") continue;
     const text2 = token.content;
     let pos = 0;
@@ -36759,18 +36750,18 @@ function process_inlines(tokens, state) {
       const isSingle = t[0] === "'";
       let lastChar = 32;
       if (t.index - 1 >= 0) lastChar = text2.charCodeAt(t.index - 1);
-      else for (j = i - 1; j >= 0; j--) {
-        if (tokens[j].type === "softbreak" || tokens[j].type === "hardbreak") break;
-        if (!tokens[j].content) continue;
-        lastChar = tokens[j].content.charCodeAt(tokens[j].content.length - 1);
+      else for (j2 = i - 1; j2 >= 0; j2--) {
+        if (tokens[j2].type === "softbreak" || tokens[j2].type === "hardbreak") break;
+        if (!tokens[j2].content) continue;
+        lastChar = tokens[j2].content.charCodeAt(tokens[j2].content.length - 1);
         break;
       }
       let nextChar = 32;
       if (pos < max) nextChar = text2.charCodeAt(pos);
-      else for (j = i + 1; j < tokens.length; j++) {
-        if (tokens[j].type === "softbreak" || tokens[j].type === "hardbreak") break;
-        if (!tokens[j].content) continue;
-        nextChar = tokens[j].content.charCodeAt(0);
+      else for (j2 = i + 1; j2 < tokens.length; j2++) {
+        if (tokens[j2].type === "softbreak" || tokens[j2].type === "hardbreak") break;
+        if (!tokens[j2].content) continue;
+        nextChar = tokens[j2].content.charCodeAt(0);
         break;
       }
       const isLastPunctChar = isMdAsciiPunct(lastChar) || isPunctCharCode(lastChar);
@@ -36797,9 +36788,9 @@ function process_inlines(tokens, state) {
         continue;
       }
       if (canClose) {
-        j = isSingle ? heads.single : heads.double;
-        if (j >= 0 && stack[j].level === thisLevel) {
-          const item = stack[j];
+        j2 = isSingle ? heads.single : heads.double;
+        if (j2 >= 0 && stack[j2].level === thisLevel) {
+          const item = stack[j2];
           let openQuote;
           let closeQuote;
           if (isSingle) {
@@ -36811,7 +36802,7 @@ function process_inlines(tokens, state) {
           }
           addReplacement(replacements, i, t.index, closeQuote);
           addReplacement(replacements, item.tokenIdx, item.contentPos, openQuote);
-          truncateStack(stack, heads, j);
+          truncateStack(stack, heads, j2);
           continue OUTER;
         }
       }
@@ -36856,9 +36847,9 @@ function text_join(state) {
   let curr, last;
   const blockTokens = state.tokens;
   const l = blockTokens.length;
-  for (let j = 0; j < l; j++) {
-    if (blockTokens[j].type !== "inline") continue;
-    const tokens = blockTokens[j].children;
+  for (let j2 = 0; j2 < l; j2++) {
+    if (blockTokens[j2].type !== "inline") continue;
+    const tokens = blockTokens[j2].children;
     const max = tokens.length;
     for (curr = 0; curr < max; curr++) {
       if (tokens[curr].type === "text_special") tokens[curr].type = "text";
@@ -38349,12 +38340,12 @@ function postProcess$1(state, delimiters) {
   }
   while (loneMarkers.length) {
     const i = loneMarkers.pop();
-    let j = i + 1;
-    while (j < state.tokens.length && state.tokens[j].type === "s_close") j++;
-    j--;
-    if (i !== j) {
-      token = state.tokens[j];
-      state.tokens[j] = state.tokens[i];
+    let j2 = i + 1;
+    while (j2 < state.tokens.length && state.tokens[j2].type === "s_close") j2++;
+    j2--;
+    if (i !== j2) {
+      token = state.tokens[j2];
+      state.tokens[j2] = state.tokens[i];
       state.tokens[i] = token;
     }
   }
@@ -41302,10 +41293,10 @@ function candidateFromForm(base2, form) {
       preconditions: lines(form.get(`t${i}.preconditions`) ?? test.preconditions.join("\n")),
       action: text2(`t${i}.action`, test.action),
       requirementIds: base2.requirements.filter((requirement) => covered.has(`${test.id} ${requirement.id}`)).map((requirement) => requirement.id),
-      assertions: test.assertions.map((assertion, j) => ({
+      assertions: test.assertions.map((assertion, j2) => ({
         ...assertion,
-        check: text2(`t${i}.a${j}.check`, assertion.check),
-        checkKind: checkKind(form.get(`t${i}.a${j}.kind`), assertion.checkKind)
+        check: text2(`t${i}.a${j2}.check`, assertion.check),
+        checkKind: checkKind(form.get(`t${i}.a${j2}.kind`), assertion.checkKind)
       }))
     })),
     gaps: base2.gaps
@@ -41321,7 +41312,7 @@ function emptyField(base2, form) {
       [`t${i}.title`, `${test.id} Title`],
       [`t${i}.capability`, `${test.id} Capability`],
       [`t${i}.action`, `${test.id} Action`],
-      ...test.assertions.map((assertion, j) => [`t${i}.a${j}.check`, `${assertion.id}`])
+      ...test.assertions.map((assertion, j2) => [`t${i}.a${j2}.check`, `${assertion.id}`])
     ])
   ];
   const found = fields.find(([name2]) => form.has(name2) && !form.get(name2).trim());
@@ -41408,14 +41399,14 @@ function testFields(test, i) {
 			<p class="sc-label">Assertions</p>
 			${test.assertions.length ? html2`<ul class="edit-asrs">
 							${test.assertions.map(
-    (assertion, j) => html2`<li>
-										<label class="aid" for="t${i}.a${j}.check">${assertion.id}</label>
-										<textarea id="t${i}.a${j}.check" name="t${i}.a${j}.check" rows="1">
+    (assertion, j2) => html2`<li>
+										<label class="aid" for="t${i}.a${j2}.check">${assertion.id}</label>
+										<textarea id="t${i}.a${j2}.check" name="t${i}.a${j2}.check" rows="1">
 ${assertion.check}</textarea>
-										<label class="sc-sr" for="t${i}.a${j}.kind"
+										<label class="sc-sr" for="t${i}.a${j2}.kind"
 											>Check kind of ${assertion.id}</label
 										>
-										<select id="t${i}.a${j}.kind" name="t${i}.a${j}.kind">
+										<select id="t${i}.a${j2}.kind" name="t${i}.a${j2}.kind">
 											${["deterministic", "agent_observation"].map(
       (kind) => html2`<option
 														value="${kind}"
@@ -50068,7 +50059,7 @@ var commands = {
     write: true,
     run: (store, args, context2) => {
       const token = value(args, "token") ?? context2.env.CHECKMATE_WORK;
-      store.work = tokenWork(store, token);
+      store.work = () => tokenWork(store, token);
       return performAction(
         store,
         "report_work",
@@ -50092,7 +50083,7 @@ var commands = {
     write: true,
     run: (store, args, context2) => {
       const token = value(args, "token") ?? context2.env.CHECKMATE_WORK;
-      store.work = tokenWork(store, token);
+      store.work = () => tokenWork(store, token);
       return performAction(
         store,
         "finish_work",
@@ -50110,7 +50101,7 @@ var commands = {
     write: true,
     run: (store, args, context2) => {
       const token = value(args, "token") ?? context2.env.CHECKMATE_WORK;
-      store.work = tokenWork(store, token);
+      store.work = () => tokenWork(store, token);
       return performAction(
         store,
         "fail_work",
@@ -50651,11 +50642,10 @@ function run(argv, io) {
     const prepared = command.prepare?.(args, context2);
     store = command.readOnly ? openReadOnlyStore(workspace2) : openStore(workspace2);
     store.via = requestOfEnv(io.env);
-    if (["run begin", "explore start", "test"].includes(name2)) settleEnded(store);
     const workCommand = name2.startsWith("work ");
+    if (command.write && !workCommand && io.env.CHECKMATE_WORK) guardWorkWrites(store, io.env.CHECKMATE_WORK);
+    if (["run begin", "explore start", "test"].includes(name2)) settleEnded(store);
     if (command.write && workCommand) settleWork(store);
-    if (command.write && !workCommand && io.env.CHECKMATE_WORK)
-      store.work = liveClaim(store, io.env.CHECKMATE_WORK).body.workId;
     let reply = prepared ? prepared(store) : command.run(store, args, context2);
     if (command.action) reply = actionRecovery(command.action, reply);
     const code2 = exitCodeOf(name2, args, reply);
@@ -50982,8 +50972,7 @@ async function callActionTool(tool, input, workspace2, env) {
     const parsed = actionInput(name2, input);
     store = readActions.includes(name2) ? openReadOnlyStore(workspace2) : openStore(workspace2);
     store.via = requestOfEnv(env);
-    if (env.CHECKMATE_WORK && !readActions.includes(name2))
-      store.work = liveClaim(store, env.CHECKMATE_WORK).body.workId;
+    if (env.CHECKMATE_WORK && !readActions.includes(name2)) guardWorkWrites(store, env.CHECKMATE_WORK);
     if (name2 === "delegate_work") {
       const request3 = parsed;
       const harness = selectedHarness(workspaceEnv(store, env));

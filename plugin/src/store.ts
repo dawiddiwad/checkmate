@@ -15,7 +15,13 @@ export type Reply = {
 	data: Record<string, unknown>
 }
 export type Change = { reply: Reply; subjects: string[] }
-export type Store = { db: DatabaseSync; workspace: string; path: string; via?: string; work?: string }
+export type Store = {
+	db: DatabaseSync
+	workspace: string
+	path: string
+	via?: string
+	work?: (at: string) => string | undefined
+}
 export type Operation = { actor: string | undefined; command: string; subject: string; input: unknown }
 
 export const contractVersion = 'toolkit-2'
@@ -521,12 +527,14 @@ export function write(
 ) {
 	const actor = operation.actor?.trim()
 	if (!actor) throw new Error('A write needs an actor. Use --actor <name> or set CHECKMATE_ACTOR.')
-	const id = ulid()
-	const at = new Date().toISOString()
+	let workId: string | undefined
 	store.db.exec('BEGIN IMMEDIATE')
 	try {
+		const id = ulid()
+		const at = new Date().toISOString()
+		workId = store.work?.(at)
 		const { reply, subjects } = change(id, at, actor)
-		recordOperation(store, { ...operation, id, at, actor }, reply, subjects)
+		recordOperation(store, { ...operation, id, at, actor }, reply, subjects, workId)
 		store.db.exec('COMMIT')
 		return reply
 	} catch (error) {
@@ -538,7 +546,8 @@ export function write(
 			store,
 			{ ...operation, id: ulid(), at: new Date().toISOString(), actor },
 			{ status: 'rejected', subject: operation.subject, reasons: [reason], data: {} },
-			[]
+			[],
+			workId
 		)
 		store.db.exec('COMMIT')
 		throw error
@@ -549,7 +558,8 @@ function recordOperation(
 	store: Store,
 	operation: Operation & { id: string; at: string; actor: string },
 	reply: Reply,
-	subjects: string[]
+	subjects: string[],
+	workId: string | undefined
 ) {
 	execute(
 		store,
@@ -563,7 +573,7 @@ function recordOperation(
 		canonical(reply),
 		canonical(subjects),
 		store.via ?? null,
-		store.work ?? null
+		workId ?? null
 	)
 }
 

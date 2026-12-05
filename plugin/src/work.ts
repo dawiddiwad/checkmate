@@ -330,10 +330,17 @@ export function liveClaim(store: Store, token: string, now = new Date()) {
 	}
 }
 
+export function guardWorkWrites(store: Store, token: string) {
+	liveClaim(store, token)
+	store.work = (at) => liveClaim(store, token, new Date(at)).body.workId
+}
+
 function lastActivity(store: Store, workId: string, who: string) {
 	return one<{ at: string }>(
 		store,
-		"SELECT at FROM work_events WHERE work_id = ? AND step = 'progress' AND who = ? AND detail ->> '$.kind' = 'activity' ORDER BY rowid DESC LIMIT 1",
+		`SELECT e.at FROM work_events e, json_each(e.detail, '$.items') i
+			WHERE e.work_id = ? AND e.step = 'progress' AND i.value ->> '$.kind' = 'activity'
+			AND coalesce(i.value ->> '$.who', e.who) = ? ORDER BY e.rowid DESC LIMIT 1`,
 		workId,
 		who
 	)?.at
@@ -344,9 +351,21 @@ function throttled(store: Store, workId: string, who: string, at: string) {
 	return last !== undefined && Date.parse(at) - Date.parse(last) < activitySeconds * 1000
 }
 
+function keptItems(store: Store, workId: string, consumer: string, items: WorkItem[], at: string) {
+	const reported = new Set<string>()
+	return items.filter((item) => {
+		if (item.kind !== 'activity') return true
+		const who = item.who ?? consumer
+		if (reported.has(who)) return false
+		reported.add(who)
+		return !throttled(store, workId, who, at)
+	})
+}
+
 export function reportWork(store: Store, actor: string | undefined, input: NonNullable<Actions['report_work']>) {
 	requireWellFormed(isInteger(input.seq, 1, Number.MAX_SAFE_INTEGER), 'seq must be a whole number of 1 or more.')
-	for (const item of input.items ?? [])
+	const items = input.items ?? []
+	for (const item of items)
 		if (item.kind === 'activity')
 			requireWellFormed(
 				/^[^\r\n]*\S[^\r\n]*$/.test(item.text) && item.text.length <= 500,
@@ -358,6 +377,10 @@ export function reportWork(store: Store, actor: string | undefined, input: NonNu
 		{ actor, command: 'work report', subject: workId ?? 'work', input: { seq: input.seq, items: input.items } },
 		(operationId, at) => {
 			const { body, claim } = liveClaim(store, input.token, new Date(at))
+			requireCondition(
+				claim.kind === 'builtin' || !items.some((item) => item.kind === 'process'),
+				'A process item needs a built-in consumer.'
+			)
 			const highest = one<{ seq: number | null }>(
 				store,
 				"SELECT max(detail ->> '$.seq') AS seq FROM work_events WHERE work_id = ? AND step = 'progress' AND detail ->> '$.claim' = ?",
@@ -376,27 +399,21 @@ export function reportWork(store: Store, actor: string | undefined, input: NonNu
 					subjects: [],
 				}
 			const expiresAt = plusSeconds(at, claim.claimSeconds)
-			const progress = (item: WorkItem) =>
-				addEvent(
-					store,
-					body.workId,
-					{
-						step: 'progress',
-						who: ('who' in item ? item.who : undefined) ?? claim.consumer,
-						status: 'status' in item ? item.status : 'reported',
-						detail: { ...item, claim: claim.attempt, seq: input.seq, expiresAt },
-					},
-					operationId,
-					at
-				)
-			const rows = (input.items ?? []).flatMap((item) =>
-				item.kind === 'activity' && throttled(store, body.workId, item.who ?? claim.consumer, at)
-					? []
-					: [progress(item)]
+			const kept = keptItems(store, body.workId, claim.consumer, items, at)
+			addEvent(
+				store,
+				body.workId,
+				{
+					step: 'progress',
+					who: claim.consumer,
+					status: 'reported',
+					detail: { claim: claim.attempt, seq: input.seq, expiresAt, items: kept },
+				},
+				operationId,
+				at
 			)
-			if (!rows.length) rows.push(progress({ kind: 'heartbeat' }))
 			return {
-				reply: completed(body.workId, { ...answer, expiresAt, recorded: true, items: rows }),
+				reply: completed(body.workId, { ...answer, expiresAt, recorded: true, items: kept }),
 				subjects: [body.workId, body.subject],
 			}
 		}
@@ -561,12 +578,13 @@ function unfinishedWork(store: Store) {
 	).map((row) => row.work_id)
 }
 
-export function settleWork(store: Store, actor = 'checkmate:work', now = new Date()) {
+export function settleWork(store: Store, actor = 'checkmate:work') {
+	const now = new Date()
 	const pending = unfinishedWork(store).filter((workId) => loadWork(store, workId, now).state.pending)
 	if (!pending.length) return 0
 	const reply = write(store, { actor, command: 'work settle', subject: 'work', input: {} }, (operationId, at) => {
-		const settled = unfinishedWork(store).filter((workId) => loadWork(store, workId, now).state.pending)
-		for (const workId of settled) writePending(store, workId, now, operationId, at)
+		const settled = unfinishedWork(store).filter((workId) => loadWork(store, workId, new Date(at)).state.pending)
+		for (const workId of settled) writePending(store, workId, new Date(at), operationId, at)
 		return { reply: completed('work', { settled }), subjects: settled }
 	})
 	return (reply.data.settled as string[]).length

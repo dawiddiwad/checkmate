@@ -478,13 +478,12 @@ Schema version 9. Checkmate has no users: no migration, and no code that reads t
 
 A consumer reports with `report_work`. One call carries one or more items.
 
-| Item kind   | Fields                                                                | Source today                                                          |
-| ----------- | --------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `step`      | `step`, `who`, `status` (`started`, `completed`, `failed`, `skipped`) | Events `launch`, `turn`, `record`, `rules`, `merge`, `verify`, `end`. |
-| `activity`  | `who`, one line of text                                               | `watchWork` (5 s) and the `PreToolUse` hook (2 s).                    |
-| `usage`     | `observedModels`, host-reported cost, `costPartial`, `modelFallback`  | `usageOf` `P/sessions.ts:90`, `recordAttempt` `L:834`.                |
-| `process`   | `pid`, `born`                                                         | `noteChild` `P/explorers.ts:538`. Built-in consumers only.            |
-| `heartbeat` | Nothing                                                               | New. It only renews the claim.                                        |
+| Item kind  | Fields                                                                | Source today                                                          |
+| ---------- | --------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `step`     | `step`, `who`, `status` (`started`, `completed`, `failed`, `skipped`) | Events `launch`, `turn`, `record`, `rules`, `merge`, `verify`, `end`. |
+| `activity` | `who`, one line of text                                               | `watchWork` (5 s) and the `PreToolUse` hook (2 s).                    |
+| `usage`    | `observedModels`, host-reported cost, `costPartial`, `modelFallback`  | `usageOf` `P/sessions.ts:90`, `recordAttempt` `L:834`.                |
+| `process`  | `pid`, `born`                                                         | `noteChild` `P/explorers.ts:538`. Built-in consumers only.            |
 
 How Checkmate logs and shows it:
 
@@ -493,7 +492,7 @@ How Checkmate logs and shows it:
 - The Activity page lists the works with their state, consumer, age of the last report, and held leases. A claim that is near its expiry shows a warning. The plan page and the exploration page read the same events.
 - `checkmate work show <workId>` and `work list --open` print the same view for a pipeline.
 - `costs.ts` reads the `usage` items of `work_events` in place of its three sources.
-- An external consumer reports only what it wants. The minimum is a heartbeat.
+- An external consumer reports only what it wants. The minimum is a report with no items.
 
 ## 3. Before and after: the user starts an exploration in the UI
 

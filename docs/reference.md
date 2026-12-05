@@ -225,11 +225,11 @@ Checkmate derives the state of a work from its events and the clock. No command 
 | `expired`   | The deadline passed, or the last attempt expired. This state is final.               |
 | `cancelled` | A person stopped the work. This state is final.                                      |
 
-`work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`, 120 by default. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores a repeated `--seq`. `--items` reads a JSON array of progress items on standard input. A report without items is a heartbeat.
+`work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`, 120 by default. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores a repeated `--seq`. `--items` reads a JSON array of progress items on standard input. One report is one progress event. A report without items renews the claim. A `process` item needs a built-in consumer.
 
 `work finish` runs the completion check of the work type. `--reply` reads the JSON reply on standard input. A check that fails returns `rejected` with reasons. The claim stays open, so repair and finish again. A repeated finish with the same token returns the stored reply. A finish with an old token is refused.
 
-The `work report`, `work finish`, and `work fail` commands read the token from `--token`, or else from `CHECKMATE_WORK`. Set `CHECKMATE_WORK` to the token when a consumer writes records under its claim. Each write command then records the work ID in its operation. A token that is not live refuses the write before it changes a record.
+The `work report`, `work finish`, and `work fail` commands read the token from `--token`, or else from `CHECKMATE_WORK`. Set `CHECKMATE_WORK` to the token when a consumer writes records under its claim. This applies to the commands of the plugin CLI and to the action tools. Each of these write commands then records the work ID in its operation. A token that is not live refuses the write before it changes a record. Checkmate checks the claim again inside the transaction of each write. `checkmate delegate` and the workers that it starts do not check `CHECKMATE_WORK` in this version.
 
 Before each write command of `work`, Checkmate records the pending requeues and expiries. A read shows the derived state and writes nothing.
 

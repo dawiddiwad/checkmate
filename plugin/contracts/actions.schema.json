@@ -934,16 +934,6 @@
 									}
 								},
 								"required": ["kind", "pid", "born"]
-							},
-							{
-								"type": "object",
-								"additionalProperties": false,
-								"properties": {
-									"kind": {
-										"const": "heartbeat"
-									}
-								},
-								"required": ["kind"]
 							}
 						]
 					}

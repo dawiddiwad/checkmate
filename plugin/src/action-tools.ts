@@ -8,7 +8,7 @@ import type { Actions } from './types.ts'
 import { Refusal, refused } from './contracts.ts'
 import { explorationStatus } from './explorers.ts'
 import { settleEnded } from './cleanups.ts'
-import { liveClaim } from './work.ts'
+import { guardWorkWrites } from './work.ts'
 import { selectedHarness } from './pi.ts'
 import { ruleTokens, testerRulesText, workspaceEnv } from './settings.ts'
 import { pluginRoot, type Env } from './sessions.ts'
@@ -254,8 +254,7 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 		const parsed = actionInput(name, input)
 		store = readActions.includes(name) ? openReadOnlyStore(workspace) : openStore(workspace)
 		store.via = requestOfEnv(env)
-		if (env.CHECKMATE_WORK && !readActions.includes(name))
-			store.work = liveClaim(store, env.CHECKMATE_WORK).body.workId
+		if (env.CHECKMATE_WORK && !readActions.includes(name)) guardWorkWrites(store, env.CHECKMATE_WORK)
 		if (name === 'delegate_work') {
 			const request = parsed as NonNullable<Actions['delegate_work']>
 			const harness = selectedHarness(workspaceEnv(store, env))

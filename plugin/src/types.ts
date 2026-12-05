@@ -455,9 +455,6 @@ export type Actions = {
 					pid: number
 					born: string
 			  }
-			| {
-					kind: 'heartbeat'
-			  }
 		>
 	}
 	finish_work?: {

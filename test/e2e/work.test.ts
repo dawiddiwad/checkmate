@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from '../context.ts'
-import { actor, cli, directory, json, store } from '../support.ts'
+import { actor, cli, directory, json, profile, store } from '../support.ts'
 import { binary } from './packed-cli.ts'
-import { all, one, type Store } from '../../plugin/src/store.ts'
+import { all, canonical, one, ulid, type Store } from '../../plugin/src/store.ts'
+import { openTarget } from '../../plugin/src/targets.ts'
 import {
 	cancelWork,
 	claimWork,
@@ -66,6 +68,39 @@ function sleep(milliseconds: number) {
 
 function later(at: string, milliseconds: number) {
 	return new Date(Date.parse(at) + milliseconds)
+}
+
+function packedCli(workspace: string, args: string[], env: Record<string, string> = {}) {
+	const child = spawn(process.execPath, [binary, ...args, '--workspace', workspace, '--json'], {
+		cwd: workspace,
+		env: { ...process.env, CHECKMATE_ACTOR: actor, ...env },
+	})
+	let stdout = ''
+	child.stdout.on('data', (chunk) => (stdout += chunk))
+	const closed = once(child, 'close').then(([code]) => ({ code: code as number, body: JSON.parse(stdout) }))
+	return { child, closed }
+}
+
+const lockHolder = `
+import { DatabaseSync } from 'node:sqlite'
+const db = new DatabaseSync(process.argv[1])
+db.exec('BEGIN IMMEDIATE')
+console.log('locked')
+setTimeout(() => {
+	console.log(String(Date.now()))
+	db.exec('ROLLBACK')
+}, Number(process.argv[2]))
+`
+
+async function holdLock(path: string, milliseconds: number) {
+	const child = spawn(process.execPath, ['--input-type=module', '-e', lockHolder, path, String(milliseconds)])
+	let stdout = ''
+	child.stdout.on('data', (chunk) => (stdout += chunk))
+	while (!stdout.includes('locked')) await once(child.stdout, 'data')
+	return async () => {
+		await once(child, 'close')
+		return Number(stdout.trim().split('\n').at(-1))
+	}
 }
 
 test('Request a work: the envelope and its requested event are stored, and a dedupe key returns the open work', async ({
@@ -180,17 +215,27 @@ test('An expired claim returns the work to the queue until the attempts run out'
 	assert.throws(() => reportWork(opened, actor, { token: first.token, seq: 1 }), /another claim holds the work/)
 	const after = later(second.expiresAt, 10)
 	assert.equal(nextWork(opened, {}, after), null)
-	assert.equal(settleWork(opened, 'checkmate:work', after), 1)
+	await sleep(after.getTime() - Date.now())
+	assert.equal(settleWork(opened), 1)
 	assert.deepEqual(steps(opened, workId), ['requested', 'claimed', 'requeued', 'claimed', 'expired'])
 	assert.deepEqual(
 		JSON.parse(one<{ detail: string }>(opened, "SELECT detail FROM work_events WHERE step = 'expired'")!.detail),
 		{ limit: 'claim', claim: 2 }
 	)
 	assert.equal(showWork(opened, workId, after).data.state, 'expired')
-	assert.equal(settleWork(opened, 'checkmate:work', after), 0)
+	assert.equal(settleWork(opened), 0)
 })
 
-test('Progress reports renew the claim, repeated seq is ignored, and activity is throttled', async ({ t }) => {
+function progressEvents(opened: Store) {
+	return all<{ who: string; status: string; detail: string }>(
+		opened,
+		"SELECT who, status, detail FROM work_events WHERE step = 'progress' ORDER BY rowid"
+	).map((row) => ({ who: row.who, status: row.status, detail: JSON.parse(row.detail) }))
+}
+
+test('A progress report is one event: it renews the claim, a repeated seq is ignored, and activity is throttled', async ({
+	t,
+}) => {
 	const opened = store(t)
 	const { workId } = request(opened)
 	const held = claim(opened, workId, { claimSeconds: 2 })
@@ -207,38 +252,74 @@ test('Progress reports renew the claim, repeated seq is ignored, and activity is
 	})
 	assert.equal(report.data.recorded, true)
 	assert.ok(Date.parse(report.data.expiresAt as string) > Date.parse(held.expiresAt))
-	const rows = report.data.items as Array<{ who: string; status: string; detail: { kind: string } }>
-	assert.deepEqual(
-		rows.map((row) => [row.detail.kind, row.who, row.status]),
-		[
-			['step', 'bot-a', 'started'],
-			['activity', 'bot-a', 'reported'],
-			['activity', 'tester-2', 'reported'],
-		]
-	)
+	const kept = [
+		{ kind: 'step', step: 'study', status: 'started' },
+		{ kind: 'activity', text: 'Reading the plan.' },
+		{ kind: 'activity', who: 'tester-2', text: 'Opening the page.' },
+	]
+	assert.deepEqual(report.data.items, kept)
+	assert.deepEqual(progressEvents(opened), [
+		{
+			who: 'bot-a',
+			status: 'reported',
+			detail: { claim: 1, seq: 1, expiresAt: report.data.expiresAt, items: kept },
+		},
+	])
 	assert.equal(showWork(opened, workId, later(held.expiresAt, 500)).data.state, 'claimed')
-	const progress = () =>
-		one<{ n: number }>(opened, "SELECT count(*) AS n FROM work_events WHERE step = 'progress'")!.n
-	assert.equal(progress(), 3)
-	const repeated = reportWork(opened, actor, { token: held.token, seq: 1, items: [{ kind: 'heartbeat' }] })
+	const repeated = reportWork(opened, actor, {
+		token: held.token,
+		seq: 1,
+		items: [{ kind: 'activity', text: 'Again.' }],
+	})
 	assert.equal(repeated.data.recorded, false)
 	assert.equal(repeated.data.expiresAt, report.data.expiresAt)
-	assert.equal(progress(), 3)
+	assert.equal(progressEvents(opened).length, 1)
 	const throttled = reportWork(opened, actor, {
 		token: held.token,
 		seq: 2,
-		items: [{ kind: 'activity', text: 'Too soon.' }],
+		items: [
+			{ kind: 'activity', text: 'Too soon.' },
+			{ kind: 'activity', who: 'tester-2', text: 'Too soon too.' },
+		],
 	})
-	assert.deepEqual(
-		(throttled.data.items as Array<{ detail: { kind: string } }>).map((row) => row.detail.kind),
-		['heartbeat']
-	)
+	assert.equal(throttled.data.recorded, true)
+	assert.deepEqual(throttled.data.items, [])
 	const empty = reportWork(opened, actor, { token: held.token, seq: 3 })
+	assert.deepEqual(empty.data.items, [])
 	assert.deepEqual(
-		(empty.data.items as Array<{ detail: { kind: string; seq: number } }>).map((row) => row.detail),
-		[{ kind: 'heartbeat', claim: 1, seq: 3, expiresAt: empty.data.expiresAt }]
+		progressEvents(opened).map((event) => [event.detail.seq, event.detail.items.length]),
+		[
+			[1, 3],
+			[2, 0],
+			[3, 0],
+		]
 	)
-	assert.equal(progress(), 5)
+})
+
+test('A process item needs a built-in consumer', async ({ t }) => {
+	const opened = store(t)
+	const external = claim(opened, request(opened).workId)
+	assert.throws(
+		() =>
+			reportWork(opened, actor, {
+				token: external.token,
+				seq: 1,
+				items: [
+					{ kind: 'step', step: 'study', status: 'started' },
+					{ kind: 'process', pid: 42, born: '2026-12-05T10:00:00.000Z' },
+				],
+			}),
+		/A process item needs a built-in consumer\./
+	)
+	assert.deepEqual(progressEvents(opened), [])
+	const builtin = claim(opened, request(opened, { subject: 'SHOP-13' }).workId, { kind: 'builtin' })
+	const item = { kind: 'process' as const, pid: 42, born: '2026-12-05T10:00:00.000Z' }
+	const stored = reportWork(opened, actor, { token: builtin.token, seq: 1, items: [item] })
+	assert.deepEqual(stored.data.items, [item])
+	assert.deepEqual(
+		progressEvents(opened).map((event) => event.detail.items),
+		[[item]]
+	)
 })
 
 test('Finish a work once: a failed check leaves the claim open, and a repeat returns the stored reply', async ({
@@ -402,12 +483,124 @@ test('CHECKMATE_WORK links a write to its live claim and refuses a write under a
 		one<{ work_id: string }>(opened, "SELECT work_id FROM operations WHERE command = 'target open'")!.work_id,
 		workId
 	)
+	const mismatched = cli(workspace, ['target', 'save', 'shop'], profile({ targetId: 'shop' }), {
+		CHECKMATE_WORK: held.token,
+	})
+	assert.equal(mismatched.code, 1, mismatched.output)
+	assert.deepEqual(
+		{
+			...one<{ status: string; work_id: string }>(
+				opened,
+				"SELECT status, work_id FROM operations WHERE command = 'target save'"
+			),
+		},
+		{ status: 'rejected', work_id: workId }
+	)
 	cancelWork(opened, actor, { workId, reason: 'Stopped.' })
 	const refused = open('shop-2', held.token)
 	assert.equal(refused.code, 1)
 	assert.match(refused.output, /is not live: cancelled/)
 	assert.equal(one(opened, "SELECT 1 FROM target_requests WHERE target_id = 'shop-2'"), undefined)
 	assert.equal(one<{ n: number }>(opened, "SELECT count(*) AS n FROM operations WHERE command = 'target open'")!.n, 1)
+})
+
+test('A report that waits for the write lock checks the claim at the time it gets the lock', async ({ t }) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	const { workId } = request(opened)
+	const held = claim(opened, workId, { claimSeconds: 3 })
+	const report = packedCli(workspace, ['work', 'report', '--token', held.token, '--seq', '1', '--items'])
+	await sleep(1000)
+	const holder = new DatabaseSync(opened.path)
+	holder.exec('BEGIN IMMEDIATE')
+	report.child.stdin.end('[]')
+	await sleep(Date.parse(held.expiresAt) + 500 - Date.now())
+	holder.exec('ROLLBACK')
+	holder.close()
+	const { code, body } = await report.closed
+	assert.equal(code, 1, JSON.stringify(body))
+	assert.ok(
+		body.reasons.some((reason: string) => /is not live/.test(reason)),
+		JSON.stringify(body)
+	)
+	assert.equal(one(opened, "SELECT 1 FROM work_events WHERE step = 'progress'"), undefined)
+})
+
+test('A claim that waits for the write lock gets its full time from when it gets the lock', async ({ t }) => {
+	const opened = store(t)
+	const { workId } = request(opened)
+	const released = await holdLock(opened.path, 1500)
+	const { expiresAt } = claim(opened, workId, { consumer: 'c', claimSeconds: 2 })
+	const releaseTime = await released()
+	assert.ok(
+		Date.parse(expiresAt) >= releaseTime + 2000 - 100,
+		`expiresAt ${expiresAt} is before ${new Date(releaseTime + 2000).toISOString()}`
+	)
+})
+
+test('A write under CHECKMATE_WORK is refused when the work is cancelled while it waits for the lock', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	const shop = profile()
+	openTarget(opened, actor, {
+		targetId: shop.targetId,
+		entryPoints: shop.entryPoints,
+		capabilities: shop.capabilities,
+		allowedOperations: shop.allowedOperations,
+	})
+	const { workId } = request(opened)
+	const held = claim(opened, workId)
+	const save = packedCli(workspace, ['target', 'save', shop.targetId], { CHECKMATE_WORK: held.token })
+	await sleep(1000)
+	const holder = new DatabaseSync(opened.path)
+	holder.exec('BEGIN IMMEDIATE')
+	save.child.stdin.end(JSON.stringify(shop))
+	await sleep(1000)
+	const operationId = ulid()
+	const at = new Date().toISOString()
+	holder
+		.prepare(
+			'INSERT INTO operations (id, at, actor, command, arguments, status, response, subjects, via, work_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)'
+		)
+		.run(
+			operationId,
+			at,
+			actor,
+			'work cancel',
+			canonical({ workId, reason: 'test' }),
+			'completed',
+			canonical({ status: 'completed', subject: workId, reasons: [], data: {} }),
+			canonical([workId])
+		)
+	holder
+		.prepare(
+			'INSERT INTO work_events (work_id, at, step, who, status, detail, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)'
+		)
+		.run(workId, at, 'cancelled', actor, 'stopped', canonical({ reason: 'test', claim: 1 }), operationId)
+	holder.exec('COMMIT')
+	holder.close()
+	const { code, body } = await save.closed
+	assert.equal(code, 1, JSON.stringify(body))
+	assert.ok(
+		body.reasons.some((reason: string) => /is not live: cancelled/.test(reason)),
+		JSON.stringify(body)
+	)
+	assert.equal(one(opened, 'SELECT 1 FROM profiles WHERE target_id = ?', shop.targetId), undefined)
+	assert.equal(
+		one<{ n: number }>(
+			opened,
+			"SELECT count(*) AS n FROM operations WHERE work_id = ? AND status = 'completed'",
+			workId
+		)!.n,
+		0
+	)
+	assert.equal(
+		one<{ work_id: string | null }>(opened, "SELECT work_id FROM operations WHERE command = 'target save'")!
+			.work_id,
+		null
+	)
 })
 
 test('Work commands list, show, offer, report, fail, and cancel through the CLI', async ({ t }) => {

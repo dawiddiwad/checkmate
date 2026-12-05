@@ -103,7 +103,7 @@ import { allEvidence, listRecipes, recipeProblem, type ObserveValue } from './re
 import {
 	consumerKinds,
 	failCauses,
-	liveClaim,
+	guardWorkWrites,
 	settleWork,
 	tokenWork,
 	workServices,
@@ -2259,7 +2259,7 @@ const commands: Record<string, Command> = {
 		write: true,
 		run: (store, args, context) => {
 			const token = value(args, 'token') ?? context.env.CHECKMATE_WORK
-			store.work = tokenWork(store, token)
+			store.work = () => tokenWork(store, token)
 			return performAction(
 				store,
 				'report_work',
@@ -2283,7 +2283,7 @@ const commands: Record<string, Command> = {
 		write: true,
 		run: (store, args, context) => {
 			const token = value(args, 'token') ?? context.env.CHECKMATE_WORK
-			store.work = tokenWork(store, token)
+			store.work = () => tokenWork(store, token)
 			return performAction(
 				store,
 				'finish_work',
@@ -2301,7 +2301,7 @@ const commands: Record<string, Command> = {
 		write: true,
 		run: (store, args, context) => {
 			const token = value(args, 'token') ?? context.env.CHECKMATE_WORK
-			store.work = tokenWork(store, token)
+			store.work = () => tokenWork(store, token)
 			return performAction(
 				store,
 				'fail_work',
@@ -2919,11 +2919,10 @@ export function run(argv: string[], io: Io): Outcome {
 		const prepared = command.prepare?.(args, context)
 		store = command.readOnly ? openReadOnlyStore(workspace) : openStore(workspace)
 		store.via = requestOfEnv(io.env)
-		if (['run begin', 'explore start', 'test'].includes(name)) settleEnded(store)
 		const workCommand = name.startsWith('work ')
+		if (command.write && !workCommand && io.env.CHECKMATE_WORK) guardWorkWrites(store, io.env.CHECKMATE_WORK)
+		if (['run begin', 'explore start', 'test'].includes(name)) settleEnded(store)
 		if (command.write && workCommand) settleWork(store)
-		if (command.write && !workCommand && io.env.CHECKMATE_WORK)
-			store.work = liveClaim(store, io.env.CHECKMATE_WORK).body.workId
 		let reply = prepared ? prepared(store) : command.run!(store, args, context)
 		if (command.action) reply = actionRecovery(command.action, reply)
 		const code = exitCodeOf(name, args, reply)

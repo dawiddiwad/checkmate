@@ -430,7 +430,7 @@ export function approvalPanel(
 
 function approvalClaim(store: Store, detail: Detail) {
 	const wait = inbox(store).plans.find((plan) => plan.planId === detail.planId && plan.revision === detail.revision)
-	return wait?.work.claim ?? null
+	return wait?.work ?? null
 }
 
 function planSummaryLine(plan: Plan) {

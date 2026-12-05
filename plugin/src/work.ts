@@ -21,7 +21,7 @@ import {
 	write,
 } from './store.ts'
 import { Refusal, requireChoice, requireCondition, requireText, requireWellFormed, validate } from './contracts.ts'
-import { claimSecondsOf, isRouted, routeOf } from './settings.ts'
+import { claimSecondsOf, guardedTypes, isRouted, routeOf } from './settings.ts'
 import { checkmateScript } from './sessions.ts'
 import {
 	oracleAcceptInput,
@@ -698,6 +698,30 @@ export function withdrawWork(
 	return { workId, subject: body.subject }
 }
 
+function requireOwnDecision(store: Store, body: WorkBody, under: string) {
+	const held = one<{ type: string }>(store, 'SELECT type FROM work WHERE work_id = ?', under)!
+	requireCondition(
+		workService(held.type) !== 'oracle',
+		`The claim token is for work ${under}. It cannot decide work ${body.workId}.`,
+		'Claim the work of this decision, or decide with no claim token.'
+	)
+	requireCondition(
+		!guardedTypes.includes(body.type),
+		`${body.type} is guarded. A consumer decides it only under a claim of this work.`,
+		'Decide with no claim token, as a person.'
+	)
+}
+
+function requireRoutedDecision(store: Store, body: WorkBody, claim: WorkClaim) {
+	if (!guardedTypes.includes(body.type) || claim.kind === 'human') return
+	const route = routeOf(store, body.type)
+	requireCondition(
+		route.consumer === claim.kind,
+		`${body.type} is guarded. Its route is ${route.consumer}, so a ${claim.kind} consumer cannot decide it.`,
+		`Give ${body.type} its own route in Settings > Services, or decide with no claim token, as a person.`
+	)
+}
+
 export function decideWork(
 	store: Store,
 	workId: string,
@@ -711,7 +735,10 @@ export function decideWork(
 		state.state === 'requested' || state.state === 'claimed',
 		`Work ${workId} is ${state.state}. Only an open work takes a decision.`
 	)
-	if (store.work?.(at) === workId) {
+	const under = store.work?.(at)
+	if (under !== undefined && under !== workId) requireOwnDecision(store, body, under)
+	if (under === workId) {
+		requireRoutedDecision(store, body, state.claim!)
 		const claimed = events.findLast((event) => event.step === 'claimed')!
 		const detail = { claim: state.claim!.attempt, tokenSha256: claimed.detail.tokenSha256, reply, completed: {} }
 		addEvent(store, workId, { step: 'result', who: state.claim!.consumer, detail }, operationId, at)
@@ -778,7 +805,15 @@ export function latestWork(store: Store, dedupeKey: string, now = new Date()) {
 		'SELECT work_id FROM work WHERE dedupe_key = ? ORDER BY rowid DESC LIMIT 1',
 		dedupeKey
 	)
-	return row && { workId: row.work_id, state: loadWork(store, row.work_id, now).state.state }
+	if (!row) return undefined
+	const { events, state } = loadWork(store, row.work_id, now)
+	const failed = events.find((event) => event.step === 'failed')
+	return {
+		workId: row.work_id,
+		state: state.state,
+		claim: state.state === 'claimed' ? state.claim! : null,
+		failure: failed ? { by: failed.who, reasons: failed.detail.reasons as string[] } : null,
+	}
 }
 
 function unfinishedWork(store: Store, service?: string) {

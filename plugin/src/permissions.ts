@@ -391,6 +391,7 @@ export function requestPermission(store: Store, input: PermissionRequestInput) {
 				at
 			)
 		const held = !force && !chatAllowed
+		const holdSeconds = input.holdSeconds ?? permissionHoldSeconds
 		const work = held
 			? insertWork(store, operationId, at, writer, {
 					type: 'oracle.permit',
@@ -398,19 +399,20 @@ export function requestPermission(store: Store, input: PermissionRequestInput) {
 					input: { askerId: input.askerId, requestId: id, who: input.who, tool: input.tool },
 					dedupeKey: permitKey(input.askerId, id),
 					attempts: 10,
-					deadlineSeconds: input.holdSeconds ?? permissionHoldSeconds,
+					deadlineSeconds: holdSeconds,
 					cause: null,
 				}).body.workId
 			: null
+		const deadline = held ? new Date(Date.parse(at) + holdSeconds * 1000).toISOString() : null
 		return {
-			reply: completed(input.askerId, { id, byRule: !held }),
+			reply: completed(input.askerId, { id, byRule: !held, deadline }),
 			subjects: [
 				fromRequest ? `request:${input.askerId}` : `exploration:${input.askerId}`,
 				'permissions',
 				...(work ? [work] : []),
 			],
 		}
-	}).data as { id: string; byRule: boolean }
+	}).data as { id: string; byRule: boolean; deadline: string | null }
 }
 
 export type DecideInput = { askerId: string; requestId: string; decision: string; reason?: string }

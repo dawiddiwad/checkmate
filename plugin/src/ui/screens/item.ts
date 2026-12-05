@@ -290,7 +290,7 @@ export function recordDrawer(
 			facts: item.claim || item.kind === 'approval' ? '' : questionFacts(review, item),
 			options,
 		}),
-		body: item.kind === 'approval' ? body : html`${heldNotice(item.workClaim)}${body}`,
+		body: item.kind === 'approval' ? body : html`${heldNotice(item.work)}${body}`,
 	})
 }
 

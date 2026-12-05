@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { test } from '../context.ts'
 import {
 	actor,
@@ -17,9 +18,11 @@ import {
 import { done, ended, launched, openTest, stacks } from '../explorations.ts'
 import { asking, bash, allOf, openOf, plainBody, waitOpen } from '../permissions.ts'
 import { all, completed, one, write, type Store } from '../../plugin/src/store.ts'
-import { answerGap, recordApproval } from '../../plugin/src/plans.ts'
+import { answerGap, approvePlan, recordApproval } from '../../plugin/src/plans.ts'
 import { checkAssertion, closeTest, finishRun } from '../../plugin/src/runs.ts'
-import { cancelWork, claimWork, guardWorkWrites, reportWork } from '../../plugin/src/work.ts'
+import { cancelWork, claimWork, failWork, guardWorkWrites, reportWork } from '../../plugin/src/work.ts'
+import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
+import { promotePlan } from '../../plugin/src/promotion.ts'
 import {
 	closeOpenPermissions,
 	decidePermission,
@@ -141,17 +144,17 @@ test('Saving a plan revision that waits on the oracle requests its oracle work i
 	for (const key of keys) assert.equal(works(opened, key).length, 1, key)
 	assert.equal(one<{ n: number }>(opened, 'SELECT count(*) AS n FROM work')!.n, 3)
 	const longPlan = `p${'l'.repeat(95)}`
-	const longQuestion = `Q${'q'.repeat(95)}`
+	const longTester = 'a'.repeat(450)
 	plan(opened, longPlan)
 	openTest(opened, longPlan, 'x-long', 'b1')
-	launched(opened, 'x-long', 'a1')
-	ended(opened, 'x-long', 'a1', [{ kind: 'question', id: longQuestion, question: 'What is the refund window?' }])
+	launched(opened, 'x-long', longTester)
+	ended(opened, 'x-long', longTester, [{ kind: 'question', id: 'Q1', question: 'What is the refund window?' }])
 	done(opened, 'x-long')
-	const longKey = `oracle.answer:${longPlan}:a1/${longQuestion}`
-	assert(
-		longKey.length > 200 && works(opened, longKey).length === 1,
-		`No work for a key of ${longKey.length} characters`
-	)
+	const asked = inbox(opened).gaps.find((gap) => gap.planId === longPlan && gap.explorationId === 'x-long')
+	assert(asked, 'The question of a tester with a long name has no oracle work.')
+	assert(asked.gapId.length > 400 && asked.key.length <= 200, `The key has ${asked.key.length} characters.`)
+	assert.deepEqual(steps(opened, asked.work.workId), ['requested'])
+	assert.deepEqual(inbox(opened).problems, [])
 })
 
 test('A person answers a gap: the answer work gets its claim and result in the operation of the answer', async ({
@@ -357,7 +360,7 @@ test('A held permission request is oracle.permit work: a permit finishes it, a c
 	const timedOut = await asking(ui, workspace, 'x-1', 'a2', bash('curl http://127.0.0.1/slow'))
 	assert.deepEqual(timedOut, { status: 200, body: '' })
 	assert.equal(permissionOf(opened, 'x-1', 'P2')?.decision?.cause, 'timeout')
-	assert.ok(['cancelled', 'expired'].includes(steps(opened, latest(opened, 'oracle.permit:x-1/P2')).at(-1)!))
+	assert.equal(steps(opened, latest(opened, 'oracle.permit:x-1/P2')).at(-1), 'expired')
 
 	const withdrawn = asking(ui, workspace, 'x-1', 'a3', bash('curl http://127.0.0.1/other'))
 	await waitOpen(workspace, 1)
@@ -416,4 +419,110 @@ test('Needs you lists a permission only while its work is open, with the claim o
 	)
 	closeOpenPermissions(opened, 'ui-stopped')
 	assert.equal(permissionOf(opened, 'x-1', made.id)?.decision?.cause, 'ui-stopped')
+})
+
+test('A claim token for one wait cannot decide another wait', async ({ t }) => {
+	const { workspace, opened } = planned(t)
+	const first = latest(opened, 'oracle.answer:checkout:G1')
+	const second = latest(opened, 'oracle.answer:checkout:G2')
+	const held = claimWork(opened, actor, { workId: first, consumer: 'bot-a' }).data.token as string
+	claimWork(opened, actor, { workId: second, consumer: 'bot-b' })
+	const refused = answer(workspace, 'G2', { CHECKMATE_WORK: held })
+	assert.notEqual(refused.code, 0, refused.output)
+	assert.match(refused.output, /The claim token is for work .* It cannot decide work/)
+	assert.equal(one(opened, 'SELECT 1 FROM decisions'), undefined)
+	assert.deepEqual(steps(opened, first), ['requested', 'claimed'])
+	assert.deepEqual(steps(opened, second), ['requested', 'claimed'])
+	assert.equal(answer(workspace, 'G1', { CHECKMATE_WORK: held }).code, 0)
+	assert.deepEqual(steps(opened, first), ['requested', 'claimed', 'result'])
+	assert.deepEqual(steps(opened, second), ['requested', 'claimed'])
+})
+
+test('A plan whose waits cannot be derived does not block other writes, keeps its work, and shows as a problem', async ({
+	t,
+}) => {
+	const { workspace, opened } = planned(t)
+	plan(opened, 'broken')
+	const kept = latest(opened, 'oracle.answer:broken:G1')
+	opened.db.exec('DROP TRIGGER plan_revisions_update')
+	opened.db.exec("UPDATE plan_revisions SET body = json_set(body, '$.gaps', json('null')) WHERE plan_id = 'broken'")
+	const answered = answer(workspace, 'G1')
+	assert.equal(answered.code, 0, answered.output)
+	assert.deepEqual(steps(opened, latest(opened, 'oracle.answer:checkout:G1')), ['requested', 'claimed', 'result'])
+	assert.deepEqual(steps(opened, kept), ['requested'])
+	const listed = json(workspace, ['inbox'])
+	assert.equal(listed.code, 0)
+	assert.deepEqual(
+		listed.body.gaps.map((gap: { planId: string; gapId: string }) => `${gap.planId}:${gap.gapId}`),
+		['checkout:G2']
+	)
+	assert.equal(listed.body.problems.length, 1)
+	assert.equal(listed.body.problems[0].planId, 'broken')
+	assert.match(cli(workspace, ['inbox']).output, /broken\tproblem\t/)
+	assert.equal(needsYou(opened).problems.length, 1)
+})
+
+test('A failed oracle work is not requested again: its wait stays in the inbox for a person', async ({ t }) => {
+	const { workspace, opened } = planned(t)
+	const workId = latest(opened, 'oracle.answer:checkout:G1')
+	const token = claimWork(opened, actor, { workId, consumer: 'bot-a' }).data.token as string
+	failWork(opened, actor, { token, cause: 'refused', reasons: ['The source does not say.'] })
+	noChange(opened)
+	assert.deepEqual(works(opened, 'oracle.answer:checkout:G1'), [workId])
+	const waiting = inbox(opened).gaps.find((gap) => gap.gapId === 'G1')!
+	assert.deepEqual(
+		[waiting.work.state, waiting.work.failure],
+		['failed', { by: 'bot-a', reasons: ['The source does not say.'] }]
+	)
+	assert.match(cli(workspace, ['inbox']).output, /failed:bot-a/)
+	assert.equal(answer(workspace, 'G1').code, 0)
+	assert.equal(
+		inbox(opened).gaps.some((gap) => gap.gapId === 'G1'),
+		false
+	)
+})
+
+test('A guarded approval is decided under a claim only by the consumer that its own route names, and plan promote runs under no claim', async ({
+	t,
+}) => {
+	const { opened } = planned(t)
+	const key = 'oracle.approve:checkout@1'
+	const approve = () => approvePlan(opened, actor, { reference: 'checkout@1', rationale: 'Reviewed.' })
+	const held = claimWork(opened, actor, { workId: latest(opened, key), consumer: 'bot-a' })
+	guardWorkWrites(opened, held.data.token as string)
+	assert.throws(approve, /oracle.approve is guarded. Its route is human/)
+	assert.equal(one(opened, "SELECT 1 FROM approvals WHERE subject_kind = 'plan'"), undefined)
+	assert.throws(
+		() =>
+			promotePlan(opened, actor, { reference: 'checkout@1', runId: 'run-1', build: 'b1', rationale: 'Passed.' }),
+		/plan promote is guarded/
+	)
+	opened.work = undefined
+	saveServices(opened, actor, {
+		...defaultServices,
+		types: { 'oracle.approve': { consumer: 'external', name: 'bot-a' } },
+	})
+	guardWorkWrites(opened, held.data.token as string)
+	approve()
+	opened.work = undefined
+	assert.deepEqual(steps(opened, latest(opened, key)), ['requested', 'claimed', 'result'])
+})
+
+test('A report on oracle work names the inbox, so the review UI shows the renewed claim', async ({ t }) => {
+	const { opened } = planned(t)
+	const workId = latest(opened, 'oracle.answer:checkout:G1')
+	const token = claimWork(opened, actor, { workId, consumer: 'bot-a' }).data.token as string
+	reportWork(opened, actor, { token, seq: 1 })
+	const subjects = one<{ subjects: string }>(
+		opened,
+		"SELECT subjects FROM operations WHERE command = 'work report' ORDER BY rowid DESC"
+	)!.subjects
+	assert.deepEqual(JSON.parse(subjects), [workId, 'checkout', 'inbox'])
+})
+
+test('A store opens only when the oracle work rule is loaded', async ({ t }) => {
+	const script = "import('./plugin/src/store.ts').then((store) => store.openStore(process.argv[1]))"
+	const opened = spawnSync(process.execPath, ['-e', script, directory(t)], { encoding: 'utf8' })
+	assert.notEqual(opened.status, 0)
+	assert.match(opened.stderr, /No oracle work rule is loaded/)
 })

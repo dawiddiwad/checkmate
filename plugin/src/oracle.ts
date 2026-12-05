@@ -2,8 +2,9 @@ import type { Store } from './store.ts'
 import type { OpenWork } from './work.ts'
 import { onWrite } from './store.ts'
 import { requireWellFormed } from './contracts.ts'
+import type { WaitProblem } from './views.ts'
 import { oracleWaits } from './views.ts'
-import { decideWork, insertWork, openWork, settlePending, withdrawWork } from './work.ts'
+import { decideWork, insertWork, latestWork, openWork, settlePending, withdrawWork } from './work.ts'
 
 type Field = 'text' | 'revision'
 type OracleWait = { type: string; subject: string; key: string; input: Record<string, unknown> }
@@ -61,9 +62,9 @@ export function oracleCheck(_store: Store, work: { type: string }) {
 	]
 }
 
-function currentWaits(store: Store): OracleWait[] {
+function currentWaits(store: Store) {
 	const waits = oracleWaits(store)
-	return [
+	const found: OracleWait[] = [
 		...waits.gaps.map((gap) => ({
 			type: 'oracle.answer',
 			subject: gap.planId,
@@ -89,10 +90,32 @@ function currentWaits(store: Store): OracleWait[] {
 			input: { planId: claim.planId, claimId: claim.claimId },
 		})),
 	]
+	return { waits: new Map(found.map((wait) => [wait.key, wait])), problems: waits.problems }
 }
 
 function decidedBy(work: OpenWork, operation: { command: string; subject: string }) {
 	return decisionCommands[work.type].includes(operation.command) && work.subject === operation.subject.split('@')[0]
+}
+
+function isolated(store: Store, change: () => void) {
+	store.db.exec('SAVEPOINT oracle_work')
+	try {
+		change()
+		store.db.exec('RELEASE oracle_work')
+	} catch {
+		store.db.exec('ROLLBACK TO oracle_work')
+		store.db.exec('RELEASE oracle_work')
+	}
+}
+
+function needsWork(store: Store, key: string, now: Date) {
+	const state = latestWork(store, key, now)?.state
+	return state === undefined || state === 'result' || state === 'cancelled'
+}
+
+function underivable(problems: WaitProblem[], work: OpenWork) {
+	const planId = (work.input as { planId: string }).planId
+	return problems.some((problem) => problem.planId === null || problem.planId === planId)
 }
 
 export function syncOracleWork(
@@ -102,25 +125,38 @@ export function syncOracleWork(
 	at: string,
 	actor: string
 ) {
+	const now = new Date(at)
 	settlePending(store, operationId, at, 'oracle')
-	const waits = new Map(currentWaits(store).map((wait) => [wait.key, wait]))
-	const open = openWork(store, 'oracle', new Date(at)).filter((work) => work.type !== 'oracle.permit')
-	const openKeys = new Set(open.map((work) => work.dedupeKey))
+	const { waits, problems } = currentWaits(store)
+	const open = openWork(store, 'oracle', now)
+	const held = new Set(open.map((work) => work.dedupeKey))
 	for (const wait of waits.values())
-		if (!openKeys.has(wait.key))
-			insertWork(store, operationId, at, actor, {
-				type: wait.type,
-				subject: wait.subject,
-				input: wait.input,
-				dedupeKey: wait.key,
-				attempts: 10,
-			})
+		if (!held.has(wait.key) && needsWork(store, wait.key, now))
+			isolated(store, () =>
+				insertWork(store, operationId, at, actor, {
+					type: wait.type,
+					subject: wait.subject,
+					input: wait.input,
+					dedupeKey: wait.key,
+					attempts: 10,
+				})
+			)
 	for (const work of open) {
-		if (waits.has(work.dedupeKey!)) continue
+		if (work.type === 'oracle.permit' || !work.dedupeKey) continue
+		if (waits.has(work.dedupeKey) || underivable(problems, work)) continue
 		if (decidedBy(work, operation))
 			decideWork(store, work.workId, operationId, at, actor, { command: operation.command })
 		else
-			withdrawWork(store, work.workId, operationId, at, actor, 'The wait ended with no decision under this work.')
+			isolated(store, () =>
+				withdrawWork(
+					store,
+					work.workId,
+					operationId,
+					at,
+					actor,
+					'The wait ended with no decision under this work.'
+				)
+			)
 	}
 }
 

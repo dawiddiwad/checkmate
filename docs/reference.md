@@ -272,7 +272,8 @@ A route names the consumer of a service or of one work type. Settings > Services
 | `human`    | Nothing. A person takes the work.                                                              |
 
 - A work type route wins over the route of its service. The defaults are QA `builtin`, Factory `human`, and Oracle `human`.
-- `oracle.approve` and `oracle.accept` are guarded. The route of the oracle does not apply to them. They stay with a person until you give each of them a work type route.
+- `oracle.approve` and `oracle.accept` are guarded. The route of the oracle does not apply to them. They stay with a person until you give each of them a work type route. A person can always decide them. A claim of another kind decides them only when the route of that type names its kind.
+- `plan promote` is guarded and has no route. Checkmate refuses it under a work claim.
 - A built-in oracle route needs `"confirmed": "ai-oracle"`. With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.
 - `assistant.turn` has no route. Checkmate refuses a route for it.
 - A person can take any work that has no live claim, whatever its route says.
@@ -291,7 +292,7 @@ Checkmate starts at most one runner for each attempt of a work. It marks the att
 
 ### Oracle work
 
-Each wait on the oracle is one `oracle.*` work.
+Each of these five waits on the oracle is one `oracle.*` work. Other waits stay as they are: a paused session test, a planner request, and a setup request are not oracle work.
 
 | Type             | Subject                           | Input fields                          | Decision commands                |
 | ---------------- | --------------------------------- | ------------------------------------- | -------------------------------- |
@@ -303,9 +304,17 @@ Each wait on the oracle is one `oracle.*` work.
 
 Checkmate requests the work in the transaction of the record that creates the wait. A decision command finishes the work in its own operation. The same decision in the review UI also finishes it. A decision with no claim token takes the work as a person. If a consumer holds a live claim, the decision takes the work over, and the old token stops working. A consumer that holds the claim sets `CHECKMATE_WORK` to its token and runs the decision command. `work finish` alone is refused and names the decision command.
 
-A wait that ends with no decision cancels its work. When a work is cancelled, failed, or expired and its wait is still open, the next write requests a new work. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. Checkmate does not request it again.
+The claim token of an oracle work decides only its own work. Checkmate checks this inside the write of the decision. A decision on another wait under that token is refused, and nothing is written.
 
-`checkmate inbox` lists only the waits that have open oracle work. In `--json`, each item has `work.workId` and `work.claim`. The text output adds a `claimed:<consumer>` column when a consumer holds the work. A rejected plan revision is not in the inbox. The planner revises the plan.
+A wait that ends with no decision cancels its work. When a work is cancelled and its wait is still open, the next write requests a new work. Checkmate does not request a failed or expired work again. Its wait stays in the inbox, and a person decides it. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. The hold and the work end at the same time. Checkmate does not request it again.
+
+The dedupe key of an oracle work has a maximum of 200 characters. Checkmate replaces a longer name with its SHA-256 digest.
+
+`checkmate inbox` lists the waits with their oracle work. In `--json`, each item has `work.workId`, `work.state`, `work.claim`, and `work.failure`. The text output adds a `claimed:<consumer>`, `failed:<consumer>`, or `expired` column.
+
+If Checkmate cannot read the waits of one plan, the other plans are not affected. Their writes continue. The open work of that plan stays open. `checkmate inbox` shows a `problem` line with the plan ID and the reason, `--json` has `problems`, and the review UI shows the same notice in Needs you.
+
+A rejected plan revision is a finished decision, so it is not in the inbox. `checkmate status` and the plan page show the rejection and its rationale. The next step is `plan edit`, which a person starts.
 
 An external oracle uses these steps:
 

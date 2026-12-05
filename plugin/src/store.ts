@@ -423,6 +423,8 @@ const openAttempts = 3
 const openRetryMilliseconds = 250
 
 export function openStore(workspace: string): Store {
+	if (!afterWrite)
+		throw new Error('No oracle work rule is loaded. Import plugin/src/oracle.ts before you open a store.')
 	for (let attempt = 1; ; attempt++) {
 		try {
 			return openStoreOnce(workspace)
@@ -549,8 +551,7 @@ export function write(
 		workId = store.work?.(at)
 		const { reply, subjects } = change(id, at, actor)
 		recordOperation(store, { ...operation, id, at, actor }, reply, subjects, workId)
-		if (!afterWrite) throw new Error('No oracle work rule is loaded. Import plugin/src/oracle.ts.')
-		afterWrite(store, operation, id, at, actor)
+		afterWrite!(store, operation, id, at, actor)
 		store.db.exec('COMMIT')
 		return reply
 	} catch (error) {

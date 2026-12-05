@@ -390,7 +390,7 @@ function retestList(detail: Detail) {
 }
 
 function acceptanceClaim(store: Store, runId: string) {
-	return inbox(store).results.find((result) => result.runId === runId)?.work.claim ?? null
+	return inbox(store).results.find((result) => result.runId === runId)?.work ?? null
 }
 
 export function decisionPanel(

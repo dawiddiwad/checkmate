@@ -27,8 +27,28 @@ export type Verdict = {
 	foot?: Html
 }
 
-export function heldNotice(claim: { consumer: string; expiresAt: string } | null) {
-	if (!claim) return ''
+type HeldWork = {
+	state: string
+	claim: { consumer: string; expiresAt: string } | null
+	failure: { by: string | null; reasons: string[] } | null
+}
+
+export function heldNotice(work: HeldWork | null) {
+	if (work?.state === 'failed')
+		return notice({
+			kind: 'warn',
+			content: html`<p>
+				${work.failure?.by ?? 'The consumer'} failed this work: ${work.failure?.reasons.join(' ') ?? ''}
+				Checkmate does not request it again. Decide it here.
+			</p>`,
+		})
+	if (work?.state === 'expired')
+		return notice({
+			kind: 'warn',
+			content: html`<p>No consumer finished this work. Checkmate does not request it again. Decide it here.</p>`,
+		})
+	if (!work?.claim) return ''
+	const claim = work.claim
 	return notice({
 		kind: 'info',
 		content: html`<p>

@@ -661,6 +661,8 @@ function busyTimeout(value2 = process.env.CHECKMATE_BUSY_TIMEOUT_MS) {
 var openAttempts = 3;
 var openRetryMilliseconds = 250;
 function openStore(workspace2) {
+  if (!afterWrite)
+    throw new Error("No oracle work rule is loaded. Import plugin/src/oracle.ts before you open a store.");
   for (let attempt = 1; ; attempt++) {
     try {
       return openStoreOnce(workspace2);
@@ -744,6 +746,10 @@ function all(store, sql, ...parameters) {
 function execute(store, sql, ...parameters) {
   store.db.prepare(sql).run(...parameters);
 }
+var afterWrite;
+function onWrite(hook) {
+  afterWrite = hook;
+}
 function write(store, operation, change) {
   const actor = operation.actor?.trim();
   if (!actor) throw new Error("A write needs an actor. Use --actor <name> or set CHECKMATE_ACTOR.");
@@ -755,6 +761,7 @@ function write(store, operation, change) {
     workId = store.work?.(at2);
     const { reply: reply2, subjects } = change(id2, at2, actor);
     recordOperation(store, { ...operation, id: id2, at: at2, actor }, reply2, subjects, workId);
+    afterWrite(store, operation, id2, at2, actor);
     store.db.exec("COMMIT");
     return reply2;
   } catch (error) {
@@ -18707,18 +18714,13 @@ function finalizedResults(store, planId) {
 function rejectedRuns(store, planId) {
   const rows3 = all(
     store,
-    "SELECT r.run_id, r.target_id, r.target_revision, s.sha256 FROM runs r JOIN results s ON s.run_id = r.run_id WHERE r.plan_id = ?",
+    `SELECT r.run_id FROM runs r JOIN results s ON s.run_id = r.run_id
+		JOIN (SELECT subject_id, subject_sha256, verdict, max(rowid) FROM approvals
+			WHERE subject_kind = 'result' GROUP BY subject_id) a ON a.subject_id = r.run_id
+		WHERE r.plan_id = ? AND a.subject_sha256 = s.sha256 AND a.verdict = 'rejected'`,
     planId
   );
-  const policies = /* @__PURE__ */ new Map();
-  const policy = (row2) => {
-    const key2 = `${row2.target_id}@${row2.target_revision}`;
-    if (!policies.has(key2))
-      policies.set(key2, approvalPolicy(targetRevision(store, row2.target_id, row2.target_revision).profile).result);
-    return policies.get(key2);
-  };
-  const rejected = rows3.filter((row2) => approvalState(store, "result", row2.run_id, row2.sha256, policy(row2)).rejected);
-  return new Set(rejected.map((row2) => row2.run_id));
+  return new Set(rows3.map((row2) => row2.run_id));
 }
 function selectedOutcome(result, testId) {
   if (!result.selectedTestIds.includes(testId)) return null;
@@ -25684,6 +25686,1009 @@ function explorationReport(store, explorationId) {
   };
 }
 
+// plugin/src/work.ts
+import { spawn as spawn5 } from "node:child_process";
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { closeSync as closeSync2, mkdirSync as mkdirSync8, openSync as openSync3, readFileSync as readFileSync11, rmSync as rmSync6, statSync as statSync6, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join13 } from "node:path";
+
+// plugin/src/oracle.ts
+var decisionCommands = {
+  "oracle.answer": ["gap answer"],
+  "oracle.approve": ["plan approve", "plan reject"],
+  "oracle.accept": ["result accept", "result reject"],
+  "oracle.triage": ["claim accept", "claim reject"],
+  "oracle.permit": ["explore permit"]
+};
+function isField(value2, field2) {
+  if (field2 === "revision") return Number.isInteger(value2) && value2 >= 1;
+  return typeof value2 === "string" && value2 !== "";
+}
+function checkedInput(type, value2, fields) {
+  const names = Object.keys(fields);
+  const record = value2 ?? {};
+  requireWellFormed(
+    typeof value2 === "object" && value2 !== null && !Array.isArray(value2) && Object.keys(record).length === names.length && names.every((name2) => Object.hasOwn(record, name2) && isField(record[name2], fields[name2])),
+    `The input of ${type} needs exactly these fields: ${names.join(", ")}.`
+  );
+  return Object.fromEntries(names.map((name2) => [name2, record[name2]]));
+}
+function oracleAnswerInput(value2) {
+  return checkedInput("oracle.answer", value2, { planId: "text", gapId: "text" });
+}
+function oracleApproveInput(value2) {
+  return checkedInput("oracle.approve", value2, { planId: "text", revision: "revision", sha256: "text" });
+}
+function oracleAcceptInput(value2) {
+  return checkedInput("oracle.accept", value2, { runId: "text", planId: "text", sha256: "text" });
+}
+function oracleTriageInput(value2) {
+  return checkedInput("oracle.triage", value2, { planId: "text", claimId: "text" });
+}
+function oraclePermitInput(value2) {
+  return checkedInput("oracle.permit", value2, { askerId: "text", requestId: "text", who: "text", tool: "text" });
+}
+function oracleCheck(_store, work) {
+  return [
+    `Oracle work is finished by its decision command: ${decisionCommands[work.type].join(", ")}. Run it under this claim.`
+  ];
+}
+function currentWaits(store) {
+  const waits = oracleWaits(store);
+  const found = [
+    ...waits.gaps.map((gap) => ({
+      type: "oracle.answer",
+      subject: gap.planId,
+      key: gap.key,
+      input: { planId: gap.planId, gapId: gap.gapId }
+    })),
+    ...waits.plans.map((plan) => ({
+      type: "oracle.approve",
+      subject: plan.planId,
+      key: plan.key,
+      input: { planId: plan.planId, revision: plan.revision, sha256: plan.sha256 }
+    })),
+    ...waits.results.map((result) => ({
+      type: "oracle.accept",
+      subject: result.runId,
+      key: result.key,
+      input: { runId: result.runId, planId: result.planId, sha256: result.sha256 }
+    })),
+    ...waits.claims.map((claim) => ({
+      type: "oracle.triage",
+      subject: claim.planId,
+      key: claim.key,
+      input: { planId: claim.planId, claimId: claim.claimId }
+    }))
+  ];
+  return { waits: new Map(found.map((wait) => [wait.key, wait])), problems: waits.problems };
+}
+function decidedBy(work, operation) {
+  return decisionCommands[work.type].includes(operation.command) && work.subject === operation.subject.split("@")[0];
+}
+function isolated(store, change) {
+  store.db.exec("SAVEPOINT oracle_work");
+  try {
+    change();
+    store.db.exec("RELEASE oracle_work");
+  } catch {
+    store.db.exec("ROLLBACK TO oracle_work");
+    store.db.exec("RELEASE oracle_work");
+  }
+}
+function needsWork(store, key2, now) {
+  const state = latestWork(store, key2, now)?.state;
+  return state === void 0 || state === "result" || state === "cancelled";
+}
+function underivable(problems, work) {
+  const planId = work.input.planId;
+  return problems.some((problem) => problem.planId === null || problem.planId === planId);
+}
+function syncOracleWork(store, operation, operationId, at2, actor) {
+  const now = new Date(at2);
+  settlePending(store, operationId, at2, "oracle");
+  const { waits, problems } = currentWaits(store);
+  const open = openWork(store, "oracle", now);
+  const held = new Set(open.map((work) => work.dedupeKey));
+  for (const wait of waits.values())
+    if (!held.has(wait.key) && needsWork(store, wait.key, now))
+      isolated(
+        store,
+        () => insertWork(store, operationId, at2, actor, {
+          type: wait.type,
+          subject: wait.subject,
+          input: wait.input,
+          dedupeKey: wait.key,
+          attempts: 10
+        })
+      );
+  for (const work of open) {
+    if (work.type === "oracle.permit" || !work.dedupeKey) continue;
+    if (waits.has(work.dedupeKey) || underivable(problems, work)) continue;
+    if (decidedBy(work, operation))
+      decideWork(store, work.workId, operationId, at2, actor, { command: operation.command });
+    else
+      isolated(
+        store,
+        () => withdrawWork(
+          store,
+          work.workId,
+          operationId,
+          at2,
+          actor,
+          "The wait ended with no decision under this work."
+        )
+      );
+  }
+}
+onWrite(syncOracleWork);
+
+// plugin/src/work.ts
+var workTypes = {
+  "oracle.answer": { input: oracleAnswerInput, check: oracleCheck },
+  "oracle.approve": { input: oracleApproveInput, check: oracleCheck },
+  "oracle.accept": { input: oracleAcceptInput, check: oracleCheck },
+  "oracle.triage": { input: oracleTriageInput, check: oracleCheck },
+  "oracle.permit": { input: oraclePermitInput, check: oracleCheck }
+};
+var workServices = ["qa", "factory", "oracle", "assistant"];
+var consumerKinds = ["builtin", "external", "human", "session"];
+var failCauses = [
+  "agent_unavailable",
+  "tool_unavailable",
+  "resource_unavailable",
+  "refused",
+  "deadline"
+];
+var typePattern = /^(qa|factory|oracle|assistant)\.[a-z][a-z-]*$/;
+var terminalSteps = ["result", "failed", "expired", "cancelled"];
+var stepStatus = {
+  requested: "open",
+  requeued: "open",
+  claimed: "started",
+  result: "completed",
+  failed: "failed",
+  expired: "expired",
+  cancelled: "stopped"
+};
+var activitySeconds = 2;
+function isInteger(value2, min, max) {
+  return Number.isInteger(value2) && value2 >= min && value2 <= max;
+}
+function plusSeconds(at2, seconds2) {
+  return new Date(Date.parse(at2) + seconds2 * 1e3).toISOString();
+}
+function workService(type) {
+  return type.split(".")[0];
+}
+function workSubjects(body) {
+  if (workService(body.type) !== "oracle") return [body.workId, body.subject];
+  return [body.workId, body.subject, "inbox", ...body.type === "oracle.permit" ? ["permissions"] : []];
+}
+function workState(body, events, now) {
+  const claims = events.filter((event2) => event2.step === "claimed");
+  const attempt = claims.length;
+  const terminal = events.find((event2) => terminalSteps.includes(event2.step));
+  if (terminal) return { state: terminal.step, attempt };
+  if (body.deadlineSeconds !== null && Date.parse(plusSeconds(body.requestedAt, body.deadlineSeconds)) <= now.getTime())
+    return { state: "expired", attempt, pending: "expire-deadline" };
+  const latest = claims.at(-1);
+  if (!latest || events.slice(events.indexOf(latest)).some((event2) => event2.step === "requeued"))
+    return { state: "requested", attempt };
+  const number = latest.detail.claim;
+  const expiresAt = events.filter((event2) => event2 === latest || event2.step === "progress" && event2.detail.claim === number).map((event2) => event2.detail.expiresAt).sort().at(-1);
+  const claim = {
+    attempt: number,
+    consumer: latest.detail.consumer,
+    kind: latest.detail.kind,
+    expiresAt
+  };
+  if (Date.parse(expiresAt) > now.getTime()) return { state: "claimed", attempt, claim };
+  if (attempt < body.attempts) return { state: "requested", attempt, claim, pending: "requeue" };
+  return { state: "expired", attempt, claim, pending: "expire-claim" };
+}
+function workEvents(store, workId) {
+  return all(
+    store,
+    "SELECT at, step, who, status, detail FROM work_events WHERE work_id = ? ORDER BY rowid",
+    workId
+  ).map((row2) => ({ ...row2, detail: JSON.parse(row2.detail) }));
+}
+function loadWork(store, workId, now) {
+  const row2 = one(store, "SELECT sha256, body FROM work WHERE work_id = ?", workId);
+  requireCondition(row2, `Unknown work: ${workId}`);
+  const body = JSON.parse(row2.body);
+  const events = workEvents(store, workId);
+  return { body, sha256: row2.sha256, events, state: workState(body, events, now) };
+}
+function addEvent2(store, workId, event2, operationId, at2) {
+  const status = event2.status ?? stepStatus[event2.step];
+  execute(
+    store,
+    "INSERT INTO work_events (work_id, at, step, who, status, detail, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    workId,
+    at2,
+    event2.step,
+    event2.who,
+    status,
+    canonical(event2.detail),
+    operationId
+  );
+  return { at: at2, step: event2.step, who: event2.who, status, detail: event2.detail };
+}
+function writePending(store, workId, now, operationId, at2) {
+  const { state } = loadWork(store, workId, now);
+  if (state.pending === "requeue")
+    addEvent2(
+      store,
+      workId,
+      { step: "requeued", who: null, detail: { claim: state.claim.attempt, cause: "claim_expired" } },
+      operationId,
+      at2
+    );
+  if (state.pending === "expire-claim")
+    addEvent2(
+      store,
+      workId,
+      { step: "expired", who: null, detail: { limit: "claim", claim: state.claim.attempt } },
+      operationId,
+      at2
+    );
+  if (state.pending === "expire-deadline")
+    addEvent2(store, workId, { step: "expired", who: null, detail: { limit: "deadline" } }, operationId, at2);
+  return loadWork(store, workId, now);
+}
+function requestInput(store, input, types) {
+  requireWellFormed(
+    typeof input.type === "string" && typePattern.test(input.type),
+    `Invalid work type: ${String(input.type)}. Use <qa|factory|oracle|assistant>.<name>.`
+  );
+  requireCondition(Object.hasOwn(types, input.type), `Work type ${input.type} is not known.`);
+  requireText(input.subject, "work subject");
+  requireWellFormed(input.subject.length <= 200, "The work subject has more than 200 characters.");
+  const cause = input.cause ?? null;
+  if (cause !== null)
+    requireCondition(one(store, "SELECT 1 FROM work WHERE work_id = ?", cause), `Unknown cause work: ${cause}`);
+  const deadlineSeconds = input.deadlineSeconds ?? null;
+  requireWellFormed(
+    deadlineSeconds === null || isInteger(deadlineSeconds, 1, 2592e3),
+    "deadlineSeconds must be a whole number from 1 to 2592000, or null."
+  );
+  const attempts = input.attempts ?? 2;
+  requireWellFormed(isInteger(attempts, 1, 10), "attempts must be a whole number from 1 to 10.");
+  const dedupeKey = input.dedupeKey ?? null;
+  if (dedupeKey !== null) requireText(dedupeKey, "dedupe key");
+  return { cause, deadlineSeconds, attempts, dedupeKey };
+}
+function openDuplicate(store, dedupeKey, now) {
+  if (dedupeKey === null) return void 0;
+  return all(store, "SELECT work_id FROM work WHERE dedupe_key = ? ORDER BY rowid", dedupeKey).map((row2) => loadWork(store, row2.work_id, now)).find((work) => !terminalSteps.includes(work.state.state));
+}
+function insertWork(store, operationId, at2, actor, input, types = workTypes) {
+  const checked = requestInput(store, input, types);
+  const duplicate = openDuplicate(store, checked.dedupeKey, new Date(at2));
+  if (duplicate) return { body: duplicate.body, recorded: false };
+  const body = validate("work", {
+    workId: ulid(),
+    type: input.type,
+    subject: input.subject,
+    input: types[input.type].input(input.input),
+    cause: checked.cause,
+    dedupeKey: checked.dedupeKey,
+    requestedBy: actor,
+    requestedAt: at2,
+    deadlineSeconds: checked.deadlineSeconds,
+    attempts: checked.attempts
+  });
+  const sha256 = digest(canonical(body));
+  execute(
+    store,
+    "INSERT INTO work (work_id, type, subject, cause, dedupe_key, sha256, body, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    body.workId,
+    body.type,
+    body.subject,
+    body.cause,
+    body.dedupeKey,
+    sha256,
+    canonical(body),
+    operationId
+  );
+  addEvent2(store, body.workId, { step: "requested", who: actor, detail: { sha256 } }, operationId, at2);
+  return { body, recorded: true };
+}
+function insertClaim(store, workId, token, operationId, at2, claimOf) {
+  const work = writePending(store, workId, new Date(at2), operationId, at2);
+  const { state } = work;
+  requireCondition(
+    state.state === "requested",
+    state.state === "claimed" ? `Work ${workId} is claimed by ${state.claim.consumer}.` : `Work ${workId} is ${state.state}. Only a requested work can be claimed.`
+  );
+  const { consumer, kind, claimSeconds, harness } = claimOf(store, work.body, state.attempt);
+  const claim = state.attempt + 1;
+  const expiresAt = plusSeconds(at2, claimSeconds);
+  addEvent2(
+    store,
+    workId,
+    {
+      step: "claimed",
+      who: consumer,
+      detail: { claim, consumer, kind, tokenSha256: digest(token), claimSeconds, expiresAt }
+    },
+    operationId,
+    at2
+  );
+  return {
+    reply: completed(workId, {
+      workId,
+      type: work.body.type,
+      subject: work.body.subject,
+      consumer,
+      ...harness ? { harness } : {},
+      claim,
+      expiresAt,
+      input: work.body.input
+    }),
+    subjects: workSubjects(work.body)
+  };
+}
+function requireBuiltinRoute(store, body) {
+  const route2 = routeOf(store, body.type);
+  requireCondition(
+    route2.consumer === "builtin",
+    `Work ${body.workId} goes to the ${route2.consumer} consumer. A built-in claim needs a built-in route.`
+  );
+  return route2;
+}
+function claimWork(store, actor, input) {
+  const kind = requireChoice(input.kind ?? "external", consumerKinds, "consumer kind");
+  requireText(input.consumer, "consumer");
+  requireWellFormed(input.consumer.length <= 100, "The consumer name has more than 100 characters.");
+  requireWellFormed(
+    input.claimSeconds === void 0 || isInteger(input.claimSeconds, 1, 86400),
+    "claimSeconds must be a whole number from 1 to 86400."
+  );
+  const token = randomBytes3(24).toString("base64url");
+  const reply2 = write(
+    store,
+    { actor, command: "work claim", subject: input.workId, input: { ...input, kind } },
+    (operationId, at2) => insertClaim(store, input.workId, token, operationId, at2, (store2, body) => {
+      if (kind === "builtin" && isRouted(body.type)) requireBuiltinRoute(store2, body);
+      return {
+        consumer: input.consumer,
+        kind,
+        claimSeconds: input.claimSeconds ?? claimSecondsOf(store2, body.type)
+      };
+    })
+  );
+  return { ...reply2, data: { ...reply2.data, token } };
+}
+function claimBuiltinWork(store, workId, startedFor) {
+  const token = randomBytes3(24).toString("base64url");
+  const reply2 = write(
+    store,
+    {
+      actor: "checkmate:work",
+      command: "work claim",
+      subject: workId,
+      input: { workId, kind: "builtin", attempt: startedFor ?? null }
+    },
+    (operationId, at2) => insertClaim(store, workId, token, operationId, at2, (store2, body, attempt) => {
+      requireCondition(
+        startedFor === void 0 || startedFor === attempt,
+        `Work ${workId} has ${attempt} claims. This runner was started after ${startedFor} claims.`,
+        "Checkmate starts a runner for the current attempt."
+      );
+      const route2 = requireBuiltinRoute(store2, body);
+      return {
+        consumer: `${workService(body.type)}:${route2.harness}`,
+        kind: "builtin",
+        claimSeconds: route2.claimSeconds,
+        harness: route2.harness
+      };
+    })
+  );
+  return { ...reply2, data: { ...reply2.data, token } };
+}
+function claimedEvent(store, token) {
+  return one(
+    store,
+    "SELECT work_id, detail FROM work_events WHERE step = 'claimed' AND detail ->> '$.tokenSha256' = ?",
+    digest(token)
+  );
+}
+function tokenWork(store, token) {
+  return token === void 0 ? void 0 : claimedEvent(store, token)?.work_id;
+}
+function liveClaim(store, token, now = /* @__PURE__ */ new Date()) {
+  const event2 = claimedEvent(store, token);
+  requireCondition(event2, "The claim token is not known.");
+  const detail = JSON.parse(event2.detail);
+  const { body, state } = loadWork(store, event2.work_id, now);
+  requireCondition(
+    state.state === "claimed" && state.claim?.attempt === detail.claim,
+    `The claim of ${event2.work_id} is not live: ${state.state === "claimed" ? "another claim holds the work" : state.state}.`
+  );
+  return {
+    body,
+    claim: { ...state.claim, claimSeconds: detail.claimSeconds, tokenSha256: digest(token) }
+  };
+}
+function guardWorkWrites(store, token) {
+  liveClaim(store, token);
+  store.work = (at2) => liveClaim(store, token, new Date(at2)).body.workId;
+}
+function lastActivity(store, workId, who) {
+  return one(
+    store,
+    `SELECT e.at FROM work_events e, json_each(e.detail, '$.items') i
+			WHERE e.work_id = ? AND e.step = 'progress' AND i.value ->> '$.kind' = 'activity'
+			AND coalesce(i.value ->> '$.who', e.who) = ? ORDER BY e.rowid DESC LIMIT 1`,
+    workId,
+    who
+  )?.at;
+}
+function throttled(store, workId, who, at2) {
+  const last = lastActivity(store, workId, who);
+  return last !== void 0 && Date.parse(at2) - Date.parse(last) < activitySeconds * 1e3;
+}
+function keptItems(store, workId, consumer, items, at2) {
+  const reported = /* @__PURE__ */ new Set();
+  return items.filter((item) => {
+    if (item.kind !== "activity") return true;
+    const who = item.who ?? consumer;
+    if (reported.has(who)) return false;
+    reported.add(who);
+    return !throttled(store, workId, who, at2);
+  });
+}
+function reportWork(store, actor, input) {
+  requireWellFormed(isInteger(input.seq, 1, Number.MAX_SAFE_INTEGER), "seq must be a whole number of 1 or more.");
+  const items = input.items ?? [];
+  for (const item of items)
+    if (item.kind === "activity")
+      requireWellFormed(
+        /^[^\r\n]*\S[^\r\n]*$/.test(item.text) && item.text.length <= 500,
+        "An activity text is one line of at most 500 characters."
+      );
+  const workId = tokenWork(store, input.token);
+  return write(
+    store,
+    { actor, command: "work report", subject: workId ?? "work", input: { seq: input.seq, items: input.items } },
+    (operationId, at2) => {
+      const { body, claim } = liveClaim(store, input.token, new Date(at2));
+      requireCondition(
+        claim.kind === "builtin" || !items.some((item) => item.kind === "process"),
+        "A process item needs a built-in consumer."
+      );
+      const highest = one(
+        store,
+        "SELECT max(detail ->> '$.seq') AS seq FROM work_events WHERE work_id = ? AND step = 'progress' AND detail ->> '$.claim' = ?",
+        body.workId,
+        claim.attempt
+      )?.seq;
+      const answer2 = { workId: body.workId, claim: claim.attempt, seq: input.seq };
+      if (highest !== null && highest !== void 0 && input.seq <= highest)
+        return {
+          reply: completed(body.workId, {
+            ...answer2,
+            expiresAt: claim.expiresAt,
+            recorded: false,
+            items: []
+          }),
+          subjects: []
+        };
+      const expiresAt = plusSeconds(at2, claim.claimSeconds);
+      const kept = keptItems(store, body.workId, claim.consumer, items, at2);
+      addEvent2(
+        store,
+        body.workId,
+        {
+          step: "progress",
+          who: claim.consumer,
+          status: "reported",
+          detail: { claim: claim.attempt, seq: input.seq, expiresAt, items: kept }
+        },
+        operationId,
+        at2
+      );
+      return {
+        reply: completed(body.workId, { ...answer2, expiresAt, recorded: true, items: kept }),
+        subjects: workSubjects(body)
+      };
+    }
+  );
+}
+function terminalOfToken(store, step, token) {
+  return one(
+    store,
+    "SELECT work_id, detail FROM work_events WHERE step = ? AND detail ->> '$.tokenSha256' = ?",
+    step,
+    digest(token)
+  );
+}
+function finishedData(body, detail, recorded2) {
+  return {
+    workId: body.workId,
+    type: body.type,
+    subject: body.subject,
+    state: "result",
+    reply: detail.reply,
+    completed: detail.completed,
+    recorded: recorded2
+  };
+}
+function finishWork(store, actor, input, types = workTypes) {
+  const workId = tokenWork(store, input.token);
+  return write(
+    store,
+    { actor, command: "work finish", subject: workId ?? "work", input: { reply: input.reply ?? null } },
+    (operationId, at2) => {
+      const finished2 = terminalOfToken(store, "result", input.token);
+      if (finished2) {
+        const { body: body2 } = loadWork(store, finished2.work_id, new Date(at2));
+        return {
+          reply: completed(body2.workId, finishedData(body2, JSON.parse(finished2.detail), false)),
+          subjects: []
+        };
+      }
+      const { body, claim } = liveClaim(store, input.token, new Date(at2));
+      requireCondition(
+        Object.hasOwn(types, body.type),
+        `Work type ${body.type} has no completion check in this version.`
+      );
+      const reply2 = input.reply ?? null;
+      const reasons2 = types[body.type].check(store, body, reply2);
+      if (reasons2.length)
+        return {
+          reply: {
+            status: "rejected",
+            subject: body.workId,
+            reasons: reasons2,
+            data: { workId: body.workId, claim: claim.attempt, recorded: false }
+          },
+          subjects: []
+        };
+      const extra = types[body.type].complete?.(store, body, reply2, operationId) ?? {};
+      const detail = { claim: claim.attempt, tokenSha256: claim.tokenSha256, reply: reply2, completed: extra };
+      addEvent2(store, body.workId, { step: "result", who: claim.consumer, detail }, operationId, at2);
+      return {
+        reply: completed(body.workId, finishedData(body, detail, true)),
+        subjects: workSubjects(body)
+      };
+    }
+  );
+}
+function failWork(store, actor, input) {
+  const cause = requireChoice(input.cause, failCauses, "failure cause");
+  requireWellFormed(
+    Array.isArray(input.reasons) && input.reasons.length >= 1 && input.reasons.length <= 10,
+    "Give 1 to 10 reasons."
+  );
+  for (const reason of input.reasons) requireText(reason, "failure reason");
+  const workId = tokenWork(store, input.token);
+  return write(
+    store,
+    { actor, command: "work fail", subject: workId ?? "work", input: { cause, reasons: input.reasons } },
+    (operationId, at2) => {
+      const failed2 = terminalOfToken(store, "failed", input.token);
+      if (failed2) {
+        const detail = JSON.parse(failed2.detail);
+        return {
+          reply: completed(failed2.work_id, {
+            workId: failed2.work_id,
+            state: "failed",
+            failure: { cause: detail.cause, reasons: detail.reasons },
+            recorded: false
+          }),
+          subjects: []
+        };
+      }
+      const { body, claim } = liveClaim(store, input.token, new Date(at2));
+      addEvent2(
+        store,
+        body.workId,
+        {
+          step: "failed",
+          who: claim.consumer,
+          detail: { claim: claim.attempt, tokenSha256: claim.tokenSha256, cause, reasons: input.reasons }
+        },
+        operationId,
+        at2
+      );
+      return {
+        reply: completed(body.workId, {
+          workId: body.workId,
+          state: "failed",
+          failure: { cause, reasons: input.reasons },
+          recorded: true
+        }),
+        subjects: workSubjects(body)
+      };
+    }
+  );
+}
+function cancelWork(store, actor, input) {
+  requireText(input.reason, "cancel reason");
+  return write(store, { actor, command: "work cancel", subject: input.workId, input }, (operationId, at2, writer) => {
+    const { body, state } = loadWork(store, input.workId, new Date(at2));
+    if (state.state === "cancelled")
+      return {
+        reply: completed(body.workId, { workId: body.workId, state: state.state, recorded: false }),
+        subjects: []
+      };
+    requireCondition(
+      !terminalSteps.includes(state.state),
+      `Work ${body.workId} is ${state.state}. Only a work that is not finished can be cancelled.`
+    );
+    const claim = writeCancelled(store, body.workId, state, operationId, at2, writer, input.reason);
+    return {
+      reply: completed(body.workId, { workId: body.workId, state: "cancelled", claim, recorded: true }),
+      subjects: workSubjects(body)
+    };
+  });
+}
+function writeCancelled(store, workId, state, operationId, at2, who, reason) {
+  const claim = state.state === "claimed" ? state.claim.attempt : null;
+  addEvent2(store, workId, { step: "cancelled", who, detail: { reason, claim } }, operationId, at2);
+  return claim;
+}
+function withdrawWork(store, workId, operationId, at2, actor, reason) {
+  const { body, state } = writePending(store, workId, new Date(at2), operationId, at2);
+  if (terminalSteps.includes(state.state)) return null;
+  writeCancelled(store, workId, state, operationId, at2, actor, reason);
+  return { workId, subject: body.subject };
+}
+function requireOwnDecision(store, body, under) {
+  const held = one(store, "SELECT type FROM work WHERE work_id = ?", under);
+  requireCondition(
+    workService(held.type) !== "oracle",
+    `The claim token is for work ${under}. It cannot decide work ${body.workId}.`,
+    "Claim the work of this decision, or decide with no claim token."
+  );
+  requireCondition(
+    !guardedTypes.includes(body.type),
+    `${body.type} is guarded. A consumer decides it only under a claim of this work.`,
+    "Decide with no claim token, as a person."
+  );
+}
+function requireRoutedDecision(store, body, claim) {
+  if (!guardedTypes.includes(body.type) || claim.kind === "human") return;
+  const route2 = routeOf(store, body.type);
+  requireCondition(
+    route2.consumer === claim.kind,
+    `${body.type} is guarded. Its route is ${route2.consumer}, so a ${claim.kind} consumer cannot decide it.`,
+    `Give ${body.type} its own route in Settings > Services, or decide with no claim token, as a person.`
+  );
+}
+function decideWork(store, workId, operationId, at2, actor, reply2) {
+  const { body, events, state } = writePending(store, workId, new Date(at2), operationId, at2);
+  requireCondition(
+    state.state === "requested" || state.state === "claimed",
+    `Work ${workId} is ${state.state}. Only an open work takes a decision.`
+  );
+  const under = store.work?.(at2);
+  if (under !== void 0 && under !== workId) requireOwnDecision(store, body, under);
+  if (under === workId) {
+    requireRoutedDecision(store, body, state.claim);
+    const claimed = events.findLast((event2) => event2.step === "claimed");
+    const detail = { claim: state.claim.attempt, tokenSha256: claimed.detail.tokenSha256, reply: reply2, completed: {} };
+    addEvent2(store, workId, { step: "result", who: state.claim.consumer, detail }, operationId, at2);
+    return { workId, subject: body.subject };
+  }
+  if (state.state === "claimed")
+    addEvent2(
+      store,
+      workId,
+      { step: "requeued", who: null, detail: { claim: state.claim.attempt, cause: "taken_over", by: actor } },
+      operationId,
+      at2
+    );
+  const claim = state.attempt + 1;
+  addEvent2(
+    store,
+    workId,
+    {
+      step: "claimed",
+      who: actor,
+      detail: { claim, consumer: actor, kind: "human", tokenSha256: null, claimSeconds: 0, expiresAt: at2 }
+    },
+    operationId,
+    at2
+  );
+  addEvent2(
+    store,
+    workId,
+    { step: "result", who: actor, detail: { claim, tokenSha256: null, reply: reply2, completed: {} } },
+    operationId,
+    at2
+  );
+  return { workId, subject: body.subject };
+}
+function openWork(store, service, now = /* @__PURE__ */ new Date()) {
+  return unfinishedWork(store, service).map((workId) => loadWork(store, workId, now)).filter(({ state }) => state.state === "requested" || state.state === "claimed").map(({ body, state }) => ({
+    workId: body.workId,
+    type: body.type,
+    subject: body.subject,
+    dedupeKey: body.dedupeKey,
+    input: body.input,
+    requestedAt: body.requestedAt,
+    claim: state.state === "claimed" ? state.claim : null
+  }));
+}
+function latestWork(store, dedupeKey, now = /* @__PURE__ */ new Date()) {
+  const row2 = one(
+    store,
+    "SELECT work_id FROM work WHERE dedupe_key = ? ORDER BY rowid DESC LIMIT 1",
+    dedupeKey
+  );
+  if (!row2) return void 0;
+  const { events, state } = loadWork(store, row2.work_id, now);
+  const failed2 = events.find((event2) => event2.step === "failed");
+  return {
+    workId: row2.work_id,
+    state: state.state,
+    claim: state.state === "claimed" ? state.claim : null,
+    failure: failed2 ? { by: failed2.who, reasons: failed2.detail.reasons } : null
+  };
+}
+function unfinishedWork(store, service) {
+  return all(
+    store,
+    `SELECT work_id FROM work w WHERE (?1 IS NULL OR substr(type, 1, instr(type, '.') - 1) = ?1)
+			AND NOT EXISTS (SELECT 1 FROM work_events e
+			WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled')) ORDER BY rowid`,
+    service ?? null
+  ).map((row2) => row2.work_id);
+}
+function pendingWork(store, now, service) {
+  return unfinishedWork(store, service).map((workId) => loadWork(store, workId, now)).filter((work) => work.state.pending).map((work) => work.body);
+}
+function settlePending(store, operationId, at2, service) {
+  const pending = pendingWork(store, new Date(at2), service);
+  for (const body of pending) writePending(store, body.workId, new Date(at2), operationId, at2);
+  return pending;
+}
+function settleWork(store, actor = "checkmate:work") {
+  if (!pendingWork(store, /* @__PURE__ */ new Date()).length) return 0;
+  const reply2 = write(store, { actor, command: "work settle", subject: "work", input: {} }, (operationId, at2) => {
+    const settled = settlePending(store, operationId, at2);
+    return {
+      reply: completed("work", { settled: settled.map((body) => body.workId) }),
+      subjects: [...new Set(settled.flatMap(workSubjects))]
+    };
+  });
+  return reply2.data.settled.length;
+}
+function shownEvent(event2) {
+  const { tokenSha256: _token, ...detail } = event2.detail;
+  return { ...event2, detail };
+}
+function showWork(store, workId, now = /* @__PURE__ */ new Date()) {
+  const { body, sha256, events, state } = loadWork(store, workId, now);
+  return completed(workId, {
+    workId,
+    work: body,
+    sha256,
+    state: state.state,
+    attempt: state.attempt,
+    claim: state.state === "claimed" ? state.claim : null,
+    pending: state.pending ?? null,
+    runner: runnerOf(store.workspace, workId, state),
+    events: events.map(shownEvent)
+  });
+}
+function allWork(store) {
+  return all(store, "SELECT work_id FROM work ORDER BY rowid").map((row2) => row2.work_id);
+}
+function listed(store, workIds, now) {
+  return workIds.map((workId) => {
+    const { body, state } = loadWork(store, workId, now);
+    const claim = state.state === "claimed" ? state.claim : void 0;
+    return {
+      row: {
+        workId: body.workId,
+        type: body.type,
+        subject: body.subject,
+        state: state.state,
+        attempt: state.attempt,
+        consumer: claim?.consumer ?? null,
+        expiresAt: claim?.expiresAt ?? null,
+        requestedAt: body.requestedAt,
+        runner: runnerOf(store.workspace, workId, state)?.state ?? null
+      },
+      body
+    };
+  });
+}
+function listWork(store, filter, now = /* @__PURE__ */ new Date()) {
+  if (filter.service !== void 0) requireChoice(filter.service, workServices, "service");
+  return listed(store, filter.open ? unfinishedWork(store) : allWork(store), now).map(({ row: row2 }) => row2).filter(
+    (row2) => (!filter.open || !terminalSteps.includes(row2.state)) && (filter.service === void 0 || workService(row2.type) === filter.service) && (filter.subject === void 0 || row2.subject === filter.subject)
+  );
+}
+function nextWork(store, filter, now = /* @__PURE__ */ new Date()) {
+  if (filter.service !== void 0) requireChoice(filter.service, workServices, "service");
+  const found = listed(store, unfinishedWork(store), now).find(
+    ({ row: row2 }) => row2.state === "requested" && (filter.service === void 0 || workService(row2.type) === filter.service) && (!filter.types?.length || filter.types.includes(row2.type))
+  );
+  return found ? { ...found.row, input: found.body.input } : null;
+}
+var strandedSeconds = 30;
+function runnersFolder(workspace2) {
+  return join13(workspace2, ".checkmate", "tmp", "runners");
+}
+function markerPath(workspace2, workId, attempt) {
+  return join13(runnersFolder(workspace2), `${workId}.${attempt}`);
+}
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+function runnerOf(workspace2, workId, state) {
+  if (state.state !== "requested") return null;
+  const path = markerPath(workspace2, workId, state.attempt);
+  const file = statSync6(path, { throwIfNoEntry: false });
+  if (!file) return null;
+  let pid = null;
+  try {
+    pid = JSON.parse(readFileSync11(path, "utf8")).pid;
+  } catch {
+  }
+  const old = Date.now() - file.mtimeMs > strandedSeconds * 1e3;
+  const stranded = pid === null ? old : !processAlive(pid);
+  return {
+    attempt: state.attempt,
+    pid,
+    startedAt: file.mtime.toISOString(),
+    state: stranded ? "stranded" : "starting",
+    recovery: `checkmate work run ${workId}`
+  };
+}
+function startWorkRunner(workspace2, workId, attempt, env) {
+  mkdirSync8(runnersFolder(workspace2), { recursive: true });
+  const marker = markerPath(workspace2, workId, attempt);
+  try {
+    closeSync2(openSync3(marker, "wx"));
+  } catch (error) {
+    if (error.code === "EEXIST") return false;
+    throw error;
+  }
+  try {
+    const log = openSync3(join13(workspace2, ".checkmate", "tmp", `work-${workId}.log`), "a");
+    try {
+      const child = spawn5(
+        process.execPath,
+        [checkmateScript(), "work", "run", workId, "--attempt", String(attempt), "--workspace", workspace2],
+        { cwd: workspace2, env, detached: true, stdio: ["ignore", log, log] }
+      );
+      child.once("error", () => rmSync6(marker, { force: true }));
+      if (child.pid !== void 0) writeFileSync4(marker, JSON.stringify({ pid: child.pid }));
+      child.unref();
+    } finally {
+      closeSync2(log);
+    }
+  } catch (error) {
+    rmSync6(marker, { force: true });
+    throw error;
+  }
+  return true;
+}
+function builtinAttempt(store, workId, now) {
+  const { body, state } = loadWork(store, workId, now);
+  if (state.state !== "requested" || !isRouted(body.type)) return void 0;
+  return routeOf(store, body.type).consumer === "builtin" ? state.attempt : void 0;
+}
+function startRunnerOf(store, workId, env) {
+  const attempt = builtinAttempt(store, workId, /* @__PURE__ */ new Date());
+  if (attempt === void 0) return null;
+  try {
+    return startWorkRunner(store.workspace, workId, attempt, env) ? "started" : "running";
+  } catch (error) {
+    return `not started: ${error.message}. The next work command or the review UI starts it.`;
+  }
+}
+function dispatchWork(store, env) {
+  const started = [];
+  const failed2 = [];
+  const stranded = [];
+  for (const workId of unfinishedWork(store)) {
+    const runner = startRunnerOf(store, workId, env);
+    if (runner === "started") started.push(workId);
+    else if (runner?.startsWith("not started")) failed2.push(`${workId}: ${runner}`);
+    else if (runner === "running" && isStranded(store, workId)) stranded.push(workId);
+  }
+  return { started, failed: failed2, stranded };
+}
+function isStranded(store, workId) {
+  return runnerOf(store.workspace, workId, loadWork(store, workId, /* @__PURE__ */ new Date()).state)?.state === "stranded";
+}
+function strandedText(workId) {
+  return `Work ${workId} waits: its runner stopped before it claimed. Run checkmate work run ${workId}.`;
+}
+function withStore(workspace2, use) {
+  const store = openStore(workspace2);
+  try {
+    return use(store);
+  } finally {
+    closeStore(store);
+  }
+}
+function claimLive(workspace2, token) {
+  const store = openReadOnlyStore(workspace2);
+  try {
+    liveClaim(store, token);
+    return true;
+  } catch (error) {
+    if (error instanceof Refusal) return false;
+    throw error;
+  } finally {
+    closeStore(store);
+  }
+}
+function failBuiltin(workspace2, consumer, token, reason) {
+  withStore(workspace2, (store) => {
+    try {
+      failWork(store, consumer, { token, cause: "agent_unavailable", reasons: [reason] });
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+    }
+  });
+}
+function claimForRun(workspace2, workId, attempt) {
+  try {
+    const reply2 = withStore(workspace2, (store) => claimBuiltinWork(store, workId, attempt));
+    const data = reply2.data;
+    const body = withStore(workspace2, (store) => loadWork(store, workId, /* @__PURE__ */ new Date()).body);
+    return { ...data, body };
+  } catch (error) {
+    if (error instanceof Refusal && attempt !== void 0)
+      rmSync6(markerPath(workspace2, workId, attempt), { force: true });
+    throw error;
+  }
+}
+async function runWork(workspace2, workId, env, types = workTypes, stopSeconds = 10, attempt) {
+  const { consumer, harness, body, token } = claimForRun(workspace2, workId, attempt);
+  const run2 = Object.hasOwn(types, body.type) ? types[body.type].run : void 0;
+  if (!run2)
+    failBuiltin(workspace2, consumer, token, `Work type ${body.type} has no built-in consumer in this version.`);
+  else {
+    const controller = new AbortController();
+    const watch = setInterval(() => {
+      try {
+        if (!claimLive(workspace2, token)) controller.abort();
+      } catch (error) {
+        if (!isBusy(error)) controller.abort();
+      }
+    }, 1e3);
+    const stopped = new Promise(
+      (resolve13) => controller.signal.addEventListener("abort", () => setTimeout(resolve13, stopSeconds * 1e3).unref())
+    );
+    try {
+      await Promise.race([
+        run2({
+          workspace: workspace2,
+          work: body,
+          token,
+          harness,
+          signal: controller.signal,
+          env: { ...env, CHECKMATE_WORK: token, CHECKMATE_HARNESS: harness }
+        }),
+        stopped
+      ]);
+    } catch (error) {
+      failBuiltin(workspace2, consumer, token, error instanceof Error ? error.message : String(error));
+    } finally {
+      clearInterval(watch);
+      controller.abort();
+    }
+  }
+  return withStore(workspace2, (store) => showWork(store, workId));
+}
+
 // plugin/pi/permission.mjs
 var readOnly = [
   ["inbox"],
@@ -25793,8 +26798,10 @@ var closedText = {
   "ui-stopped": "the UI stopped",
   stopped: "the tester or the run stopped",
   interrupted: "the run supervisor stopped before the end",
-  disconnected: "the asking session stopped waiting"
+  disconnected: "the asking session stopped waiting",
+  withdrawn: "the oracle work ended with no answer"
 };
+var permissionHoldSeconds = 590;
 var maxText = 2e3;
 var requestStep = "permission";
 var decisionStep = "permission-decision";
@@ -25893,8 +26900,20 @@ function permissionsOf(list5) {
 function explorationPermissions(store, askerId) {
   return permissionsOf(rows(store, void 0, askerId));
 }
-function openPermissions(store, planId) {
+function permitKey(askerId, requestId2) {
+  return `oracle.permit:${askerId}/${requestId2}`;
+}
+function undecidedPermissions(store, planId) {
   return permissionsOf(rows(store, planId, void 0)).filter((item) => !item.decision);
+}
+function openPermissions(store, planId) {
+  const open = new Map(
+    openWork(store, "oracle").filter((work) => work.type === "oracle.permit").map((work) => [work.dedupeKey, work])
+  );
+  return undecidedPermissions(store, planId).flatMap((item) => {
+    const work = open.get(permitKey(item.askerId, item.id));
+    return work ? [{ ...item, work }] : [];
+  });
 }
 function ruleScope(store, askerId) {
   const request3 = requestOf(store, askerId);
@@ -25983,7 +27002,7 @@ function requestPermission(store, input) {
     command: fromRequest ? "request permission" : "explore permission",
     subject: input.askerId
   };
-  return write(store, { ...operation, input: { who: input.who, tool: input.tool } }, (operationId, at2) => {
+  return write(store, { ...operation, input: { who: input.who, tool: input.tool } }, (operationId, at2, writer) => {
     requireCondition(
       fromRequest || !interruptedSupervisor(explorationEvents(store, input.askerId)),
       `Exploration ${input.askerId} was interrupted. The permission request is closed.`
@@ -26040,9 +27059,25 @@ function requestPermission(store, input) {
         operationId,
         at2
       );
+    const held = !force && !chatAllowed;
+    const holdSeconds = input.holdSeconds ?? permissionHoldSeconds;
+    const work = held ? insertWork(store, operationId, at2, writer, {
+      type: "oracle.permit",
+      subject: input.askerId,
+      input: { askerId: input.askerId, requestId: id2, who: input.who, tool: input.tool },
+      dedupeKey: permitKey(input.askerId, id2),
+      attempts: 10,
+      deadlineSeconds: holdSeconds,
+      cause: null
+    }).body.workId : null;
+    const deadline = held ? new Date(Date.parse(at2) + holdSeconds * 1e3).toISOString() : null;
     return {
-      reply: completed(input.askerId, { id: id2, byRule: Boolean(force) || chatAllowed }),
-      subjects: [fromRequest ? `request:${input.askerId}` : `exploration:${input.askerId}`, "permissions"]
+      reply: completed(input.askerId, { id: id2, byRule: !held, deadline }),
+      subjects: [
+        fromRequest ? `request:${input.askerId}` : `exploration:${input.askerId}`,
+        "permissions",
+        ...work ? [work] : []
+      ]
     };
   }).data;
 }
@@ -26062,7 +27097,7 @@ function decidePermission(store, actor, input, stop) {
       !request3.decision,
       `Permission request ${request3.id} of ${request3.askerId} has an answer already: ${request3.decision?.text}. Nothing changed.`
     );
-    const cause = permissionClosedCause(store, request3);
+    const cause = permissionClosedCause(store, request3, new Date(at2));
     requireCondition(
       !cause,
       `Permission request ${request3.id} of ${request3.askerId} closed because ${cause ? closedText[cause] : ""}. Nothing changed.`
@@ -26090,9 +27125,12 @@ function decidePermission(store, actor, input, stop) {
       operationId,
       at2
     );
+    const work = latestWork(store, permitKey(request3.askerId, request3.id), new Date(at2));
+    requireCondition(work, `Permission request ${request3.id} of ${request3.askerId} has no oracle work.`);
+    decideWork(store, work.workId, operationId, at2, who, { command: operation.command, decision: choice2 });
     return {
       reply: completed(request3.askerId, { requestId: request3.id, decision: choice2, who: request3.tester }),
-      subjects: subjectsOf(request3)
+      subjects: [...subjectsOf(request3), work.workId]
     };
   });
   if (choice2 === "stop") stop(reply2.data.who ?? void 0, reason);
@@ -26111,15 +27149,17 @@ function closePermission(store, askerId, requestId2, cause) {
       const request3 = findPermission(store, askerId, requestId2);
       if (request3.decision) return { reply: completed(askerId, { closed: false }), subjects: [] };
       addDecision(store, request3, "closed", { by: "checkmate", text: closedText[cause], cause }, operationId, at2);
+      const work = latestWork(store, permitKey(askerId, requestId2), new Date(at2));
+      const withdrawn = work && withdrawWork(store, work.workId, operationId, at2, "checkmate", closedText[cause]);
       return {
         reply: completed(askerId, { closed: true }),
-        subjects: subjectsOf(request3)
+        subjects: [...subjectsOf(request3), ...withdrawn ? [withdrawn.workId] : []]
       };
     }
   ).data.closed;
 }
 function closeOpenPermissions(store, cause) {
-  for (const item of openPermissions(store)) closePermission(store, item.askerId, item.id, cause);
+  for (const item of undecidedPermissions(store)) closePermission(store, item.askerId, item.id, cause);
 }
 function decisionBody(decision) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
@@ -26168,9 +27208,12 @@ function stoppedSince(store, request3) {
     request3.id
   ) !== void 0;
 }
-function permissionClosedCause(store, request3) {
+function permissionClosedCause(store, request3, now = /* @__PURE__ */ new Date()) {
   if (stoppedSince(store, request3)) return "stopped";
   if (!request3.fromRequest && interruptedSupervisor(explorationEvents(store, request3.askerId))) return "interrupted";
+  const work = latestWork(store, permitKey(request3.askerId, request3.id), now);
+  if (work?.state === "expired") return "timeout";
+  if (work?.state === "cancelled" || work?.state === "failed") return "withdrawn";
 }
 
 // plugin/src/cleanups.ts
@@ -26192,7 +27235,7 @@ function owedLines(store) {
 
 // plugin/src/views.ts
 import { existsSync as existsSync9 } from "node:fs";
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
 function approvalLabel(state) {
   if (state.approved) return "approved";
   if (state.rejected) return "rejected";
@@ -26223,91 +27266,170 @@ function planSummary(plan) {
   const open = plan.gaps.filter((gap) => gap.status === "open").length;
   return `${plan.tests.length} tests: ${count2("ready")} ready, ${count2("blocked")} blocked, ${count2("deferred")} deferred; ${open} open gaps`;
 }
-function inbox(store) {
+var keyLimit = 200;
+function oracleKey(type, name2) {
+  const key2 = `${type}:${name2}`;
+  return key2.length <= keyLimit ? key2 : `${type}:sha256:${digest(name2)}`;
+}
+function planWaits(store, planId, row2, explored) {
   const pending = new Set(
     all(
       store,
-      "SELECT plan_id, gap_id FROM decisions WHERE applied_revision IS NULL"
-    ).map((row2) => `${row2.plan_id}:${row2.gap_id}`)
+      "SELECT gap_id FROM decisions WHERE plan_id = ? AND applied_revision IS NULL",
+      planId
+    ).map((decision) => decision.gap_id)
   );
-  const revisions = latestRevisions(store);
-  const gaps = revisions.flatMap((row2) => [
-    ...row2.plan.gaps.filter((gap) => gap.status === "open" && !pending.has(`${row2.plan_id}:${gap.id}`)).map((gap) => ({
-      planId: row2.plan_id,
+  const planGaps = row2 ? [
+    ...row2.plan.gaps.filter((gap) => gap.status === "open" && !pending.has(gap.id)).map((gap) => ({
+      planId,
       revision: row2.revision,
       gapId: gap.id,
       question: gap.question,
       severity: gap.severity,
       since: row2.at,
       runId: null,
-      explorationId: null
+      explorationId: null,
+      key: oracleKey("oracle.answer", `${planId}:${gap.id}`)
     })),
-    ...planRunGaps(store, row2.plan_id).filter((item) => !item.adopted).map((item) => ({
-      planId: row2.plan_id,
+    ...planRunGaps(store, planId).filter((item) => !item.adopted).map((item) => ({
+      planId,
       revision: row2.revision,
       gapId: item.gap.id,
       question: item.gap.question,
       severity: item.gap.severity,
       since: item.at,
       runId: item.runId,
-      explorationId: null
+      explorationId: null,
+      key: oracleKey("oracle.answer", `${planId}:${item.gap.id}`)
     }))
-  ]);
-  const explored = exploredPlans(store);
-  const questions = explored.flatMap(
-    (planId) => mergedQuestions(store, planId).filter((question) => question.answer === null).map((question) => ({
+  ] : [];
+  const questions = explored ? mergedQuestions(store, planId).filter((question) => question.answer === null).map((question) => ({
+    planId,
+    revision: null,
+    gapId: question.id,
+    question: question.question,
+    severity: question.blocking ? "blocking" : "non_blocking",
+    since: question.at,
+    runId: null,
+    explorationId: question.explorationId,
+    key: oracleKey("oracle.answer", `${planId}:${question.id}`)
+  })) : [];
+  const claims = explored ? mergedClaims(store, planId).filter((claim) => claim.open && oracleStates.includes(claim.state)).map((claim) => ({
+    planId,
+    claimId: claim.id,
+    explorationId: claim.explorationId,
+    state: claim.state,
+    severity: claim.severity,
+    title: claim.title,
+    reason: claim.reason,
+    key: oracleKey("oracle.triage", `${planId}:${claim.id}`)
+  })) : [];
+  const plans = row2 && approvalLabel(planApproval(store, row2.plan, row2.sha256)) === "pending" ? [
+    {
       planId,
-      revision: null,
-      gapId: question.id,
-      question: question.question,
-      severity: question.blocking ? "blocking" : "non_blocking",
-      since: question.at,
-      runId: null,
-      explorationId: question.explorationId
-    }))
+      revision: row2.revision,
+      sha256: row2.sha256,
+      approval: "pending",
+      since: row2.at,
+      summary: planSummary(row2.plan),
+      key: oracleKey("oracle.approve", `${planId}@${row2.revision}`)
+    }
+  ] : [];
+  return { gaps: [...planGaps, ...questions], plans, results: row2 ? resultWaits(store, row2) : [], claims };
+}
+function undecidedRuns(store, planId) {
+  return all(
+    store,
+    `SELECT r.*, s.coverage, s.sha256 FROM runs r JOIN results s ON s.run_id = r.run_id
+		LEFT JOIN (SELECT subject_id, subject_sha256, max(rowid) FROM approvals
+			WHERE subject_kind = 'result' GROUP BY subject_id) a ON a.subject_id = r.run_id
+		WHERE r.plan_id = ? AND a.subject_sha256 IS NOT s.sha256 ORDER BY r.rowid`,
+    planId
   );
-  const allGaps = [...gaps.map((gap) => ({ ...gap, revision: gap.revision })), ...questions].sort(
-    bySince
-  );
-  const claims = explored.flatMap(
-    (planId) => mergedClaims(store, planId).filter((claim) => claim.open && oracleStates.includes(claim.state)).map((claim) => ({
-      planId,
-      claimId: claim.id,
-      explorationId: claim.explorationId,
-      state: claim.state,
-      severity: claim.severity,
-      title: claim.title,
-      reason: claim.reason
-    }))
-  );
-  const plans = revisions.map((row2) => ({ row: row2, approval: approvalLabel(planApproval(store, row2.plan, row2.sha256)) })).filter(({ approval }) => approval === "pending" || approval === "rejected").map(({ row: row2, approval }) => ({
-    planId: row2.plan_id,
-    revision: row2.revision,
-    sha256: row2.sha256,
-    approval,
-    since: row2.at,
-    summary: `${approval === "rejected" ? "Rejected. Change the plan. " : ""}${planSummary(row2.plan)}`
-  })).sort(bySince);
-  const results = revisions.flatMap((row2) => {
-    const runs = runList(store, { planId: row2.plan_id });
-    const record = planRecord(store, row2.plan);
-    const waited = /* @__PURE__ */ new Set([...record.supplied, ...record.defects.map((item) => item.runId)]);
-    return runs.filter((run2) => waited.has(run2.runId) && run2.acceptance === "pending").map((run2) => {
-      const result = record.results.find((item) => item.runId === run2.runId);
-      return {
-        runId: run2.runId,
-        planId: run2.planId,
-        revision: run2.revision,
-        build: run2.build,
-        counts: selectedCounts(result),
-        coverage: run2.coverage,
-        sha256: run2.sha256,
-        since: result.finishedAt
-      };
-    });
+}
+function resultWaits(store, row2) {
+  const undecided = undecidedRuns(store, row2.plan_id);
+  if (!undecided.length) return [];
+  const record = planRecord(store, row2.plan);
+  const waited = /* @__PURE__ */ new Set([...record.supplied, ...record.defects.map((item) => item.runId)]);
+  return undecided.filter((run2) => waited.has(run2.run_id)).filter((run2) => approvalLabel(resultAcceptance(store, run2, run2.sha256)) === "pending").map((run2) => {
+    const result = record.results.find((item) => item.runId === run2.run_id);
+    return {
+      runId: run2.run_id,
+      planId: run2.plan_id,
+      revision: run2.plan_revision,
+      build: run2.application_build,
+      counts: selectedCounts(result),
+      coverage: run2.coverage,
+      sha256: run2.sha256,
+      since: result.finishedAt,
+      key: oracleKey("oracle.accept", run2.run_id)
+    };
   });
+}
+function reasonOf(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function oracleWaits(store) {
+  const found = { gaps: [], plans: [], results: [], claims: [] };
+  const problems = [];
+  try {
+    const revisions = new Map(latestRevisions(store).map((row2) => [row2.plan_id, row2]));
+    const explored = new Set(exploredPlans(store));
+    for (const planId of [.../* @__PURE__ */ new Set([...revisions.keys(), ...explored])].sort()) {
+      try {
+        const waits = planWaits(store, planId, revisions.get(planId), explored.has(planId));
+        found.gaps.push(...waits.gaps);
+        found.plans.push(...waits.plans);
+        found.results.push(...waits.results);
+        found.claims.push(...waits.claims);
+      } catch (error) {
+        problems.push({ planId, reason: reasonOf(error) });
+      }
+    }
+  } catch (error) {
+    problems.push({ planId: null, reason: reasonOf(error) });
+  }
+  return {
+    gaps: found.gaps.sort(bySince),
+    plans: found.plans.sort(bySince),
+    results: found.results,
+    claims: found.claims,
+    problems
+  };
+}
+function shownWork(store, key2) {
+  const work = latestWork(store, key2);
+  if (!work || work.state === "result" || work.state === "cancelled") return null;
+  const claim = work.claim && {
+    consumer: work.claim.consumer,
+    kind: work.claim.kind,
+    expiresAt: work.claim.expiresAt
+  };
+  return { workId: work.workId, state: work.state, claim, failure: work.failure };
+}
+function inbox(store) {
+  const waits = oracleWaits(store);
+  const problems = [...waits.problems];
+  const withWork = (items) => items.flatMap((item) => {
+    const work = shownWork(store, item.key);
+    if (!work)
+      problems.push({
+        planId: item.planId,
+        reason: `The wait ${item.key} has no oracle work. The next write requests it.`
+      });
+    return work ? [{ ...item, work }] : [];
+  });
+  const explored = exploredPlans(store);
   const requests = requestedPlans(store).filter((request3) => !explored.includes(request3.planId));
-  return { gaps: allGaps, plans, results, claims, requests: requests.sort(bySince) };
+  return {
+    gaps: withWork(waits.gaps),
+    plans: withWork(waits.plans),
+    results: withWork(waits.results),
+    claims: withWork(waits.claims),
+    requests: requests.sort(bySince),
+    problems
+  };
 }
 function selectedCounts(result) {
   return outcomeCounts(result.tests.filter((test) => result.selectedTestIds.includes(test.testId)));
@@ -26464,7 +27586,7 @@ function mergedQuestions(store, planId) {
 }
 function explorationData(store, status) {
   const log = `.checkmate/tmp/explore-${status.explorationId}.log`;
-  return [...status.workFolder ? [status.workFolder] : [], ...existsSync9(join13(store.workspace, log)) ? [log] : []];
+  return [...status.workFolder ? [status.workFolder] : [], ...existsSync9(join14(store.workspace, log)) ? [log] : []];
 }
 function planHasRevision(store, planId) {
   return Boolean(one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId));
@@ -27703,7 +28825,11 @@ function needsYou(store) {
     state: "open",
     explorationId: gap.explorationId,
     runId: gap.runId,
-    revision: gap.revision
+    revision: gap.revision,
+    workId: gap.work.workId,
+    claim: gap.work.claim,
+    failure: gap.work.failure,
+    workState: gap.work.state
   });
   const claims = waiting.claims.map((claim) => ({
     key: `claim:${claim.planId}:${claim.claimId}`,
@@ -27717,7 +28843,11 @@ function needsYou(store) {
     state: claim.state,
     explorationId: claim.explorationId,
     runId: null,
-    revision: null
+    revision: null,
+    workId: claim.work.workId,
+    claim: claim.work.claim,
+    failure: claim.work.failure,
+    workState: claim.work.state
   })).sort((a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity));
   const plans = waiting.plans.map((plan) => ({
     key: `plan:${plan.planId}@${plan.revision}`,
@@ -27731,7 +28861,11 @@ function needsYou(store) {
     state: plan.approval,
     explorationId: null,
     runId: null,
-    revision: plan.revision
+    revision: plan.revision,
+    workId: plan.work.workId,
+    claim: plan.work.claim,
+    failure: plan.work.failure,
+    workState: plan.work.state
   }));
   const results = waiting.results.map((result) => ({
     key: `run:${result.runId}`,
@@ -27745,7 +28879,11 @@ function needsYou(store) {
     state: "pending",
     explorationId: null,
     runId: result.runId,
-    revision: result.revision
+    revision: result.revision,
+    workId: result.work.workId,
+    claim: result.work.claim,
+    failure: result.work.failure,
+    workState: result.work.state
   }));
   const gaps = waiting.gaps.map(asked2);
   const permissions = openPermissions(store).map((item) => ({
@@ -27760,7 +28898,11 @@ function needsYou(store) {
     state: "open",
     explorationId: item.fromRequest ? null : item.askerId,
     runId: null,
-    revision: null
+    revision: null,
+    workId: item.work.workId,
+    claim: item.work.claim,
+    failure: null,
+    workState: item.work.claim ? "claimed" : "requested"
   }));
   const items = [
     ...permissions,
@@ -27775,6 +28917,7 @@ function needsYou(store) {
   );
   return {
     items,
+    problems: waiting.problems,
     urgent: items.filter((item) => item.group !== "questions").length,
     running: explorations.filter((item) => item.running),
     failed: explorations.filter(
@@ -28137,7 +29280,12 @@ function planPromotions(store, planId) {
   }));
 }
 function promotePlan(store, actor, input) {
-  return write(store, { actor, command: "plan promote", subject: input.reference, input }, (operationId) => {
+  return write(store, { actor, command: "plan promote", subject: input.reference, input }, (operationId, at2) => {
+    requireCondition(
+      store.work?.(at2) === void 0,
+      "plan promote is guarded. It stays with a person, so it cannot run under a work claim.",
+      "Run plan promote with no claim token."
+    );
     const reference2 = revisionReference(requireText(input.reference, "plan reference"), "plan reference");
     requireWellFormed(reference2.revision !== null, "Name the plan revision to promote.");
     const build = requireBuild(input.build);
@@ -28313,8 +29461,8 @@ var tones = {
   not_executed: "muted"
 };
 var none = "\u2014";
-var join14 = (values) => values.length ? values.join(", ") : none;
-var pairs = (metadata = {}) => join14(Object.entries(metadata).map(([key2, value2]) => `${key2}=${value2}`));
+var join15 = (values) => values.length ? values.join(", ") : none;
+var pairs = (metadata = {}) => join15(Object.entries(metadata).map(([key2, value2]) => `${key2}=${value2}`));
 function markdownText(value2) {
   return value2.replace(/\\/g, "\\\\").replace(/([|[\]*_`])/g, "\\$1").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, " ");
 }
@@ -28458,7 +29606,7 @@ function runDocument(report) {
   const { result, sha256, acceptance, plan } = report;
   const planned = new Map(plan.tests.map((test) => [test.id, test]));
   const evidence3 = new Map(result.evidence.map((entry2) => [entry2.id, entry2]));
-  const files3 = (ids2) => join14(ids2.map((id2) => `${evidence3.get(id2)?.name ?? id2} (${id2})`));
+  const files3 = (ids2) => join15(ids2.map((id2) => `${evidence3.get(id2)?.name ?? id2} (${id2})`));
   const counts = outcomeCounts(result.tests.filter((test) => result.selectedTestIds.includes(test.testId)));
   const assertions = result.tests.flatMap((test) => test.assertions);
   const blocks = [
@@ -28508,7 +29656,7 @@ function runDocument(report) {
           `${item.runId}/${item.findingId}`,
           item.title,
           item.verdict,
-          join14(item.testIds)
+          join15(item.testIds)
         ])
       }
     ] : [],
@@ -28549,8 +29697,8 @@ function runDocument(report) {
     blocks.push({
       table: ["Field", "Value"],
       rows: [
-        ["Assertions", join14(finding.assertionIds)],
-        ["Requirements", join14(finding.requirementIds)],
+        ["Assertions", join15(finding.assertionIds)],
+        ["Requirements", join15(finding.requirementIds)],
         ["Expected", finding.expected],
         ["Observed", finding.observed],
         ["Evidence", files3(finding.evidenceIds)],
@@ -28569,8 +29717,8 @@ function runDocument(report) {
         gap.severity,
         gap.question,
         gap.consequence,
-        join14(gap.requirementIds),
-        join14(gap.testIds)
+        join15(gap.requirementIds),
+        join15(gap.testIds)
       ])
     });
   blocks.push({ heading: `Plan gaps and decisions (${plan.planId}@${plan.revision})` });
@@ -28631,7 +29779,7 @@ function runDocument(report) {
           row2.requirementId,
           requirement?.text ?? none,
           row2.status,
-          join14(row2.testIds),
+          join15(row2.testIds),
           row2.reason ?? none,
           pairs(requirement?.metadata)
         ];
@@ -28677,9 +29825,9 @@ function planReport(plan, sha256) {
         test.id,
         test.title,
         test.readiness,
-        join14(test.requirementIds),
-        join14(test.dependsOn),
-        join14(test.preconditions),
+        join15(test.requirementIds),
+        join15(test.dependsOn),
+        join15(test.preconditions),
         test.action,
         pairs(test.metadata)
       ])
@@ -28959,7 +30107,7 @@ function exportExploration(store, explorationId, format3) {
 import { createReadStream, realpathSync as realpathSync5 } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { basename as basename4, join as join15, resolve as resolve5 } from "node:path";
+import { basename as basename4, join as join16, resolve as resolve5 } from "node:path";
 import { createInterface as createInterface3 } from "node:readline";
 async function readUsage(path, workspace2, session) {
   const stream = createReadStream(path, { encoding: "utf8" });
@@ -29010,14 +30158,14 @@ async function recoverPiCosts(store, env) {
     workspace2,
     path.replace(/^~(?=$|[/\\])/, () => home)
   );
-  const agent = expand(env.PI_CODING_AGENT_DIR || join15(home, ".pi", "agent"));
+  const agent = expand(env.PI_CODING_AGENT_DIR || join16(home, ".pi", "agent"));
   const project = "--" + workspace2.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-") + "--";
-  const folder = env.PI_CODING_AGENT_SESSION_DIR ? expand(env.PI_CODING_AGENT_SESSION_DIR) : join15(agent, "sessions", project);
+  const folder = env.PI_CODING_AGENT_SESSION_DIR ? expand(env.PI_CODING_AGENT_SESSION_DIR) : join16(agent, "sessions", project);
   const files3 = await readdir(folder, { withFileTypes: true }).catch(() => []);
   const paths = /* @__PURE__ */ new Map();
   for (const file of files3) {
     const id2 = /_([0-9a-f-]{36})\.jsonl$/i.exec(file.name)?.[1];
-    if (file.isFile() && id2) paths.set(id2, join15(folder, file.name));
+    if (file.isFile() && id2) paths.set(id2, join16(folder, file.name));
   }
   const sessions = /* @__PURE__ */ new Map();
   function load(id2) {
@@ -29062,700 +30210,6 @@ async function recoverPiCosts(store, env) {
       return { reply: completed("explorations", { saved }), subjects: ["explorations"] };
     }
   );
-}
-
-// plugin/src/work.ts
-import { spawn as spawn5 } from "node:child_process";
-import { randomBytes as randomBytes3 } from "node:crypto";
-import { closeSync as closeSync2, mkdirSync as mkdirSync8, openSync as openSync3, readFileSync as readFileSync11, rmSync as rmSync6, statSync as statSync6, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join16 } from "node:path";
-var workTypes = {};
-var workServices = ["qa", "factory", "oracle", "assistant"];
-var consumerKinds = ["builtin", "external", "human", "session"];
-var failCauses = [
-  "agent_unavailable",
-  "tool_unavailable",
-  "resource_unavailable",
-  "refused",
-  "deadline"
-];
-var terminalSteps = ["result", "failed", "expired", "cancelled"];
-var stepStatus = {
-  requested: "open",
-  requeued: "open",
-  claimed: "started",
-  result: "completed",
-  failed: "failed",
-  expired: "expired",
-  cancelled: "stopped"
-};
-var activitySeconds = 2;
-function isInteger(value2, min, max) {
-  return Number.isInteger(value2) && value2 >= min && value2 <= max;
-}
-function plusSeconds(at2, seconds2) {
-  return new Date(Date.parse(at2) + seconds2 * 1e3).toISOString();
-}
-function workService(type) {
-  return type.split(".")[0];
-}
-function workState(body, events, now) {
-  const claims = events.filter((event2) => event2.step === "claimed");
-  const attempt = claims.length;
-  const terminal = events.find((event2) => terminalSteps.includes(event2.step));
-  if (terminal) return { state: terminal.step, attempt };
-  if (body.deadlineSeconds !== null && Date.parse(plusSeconds(body.requestedAt, body.deadlineSeconds)) <= now.getTime())
-    return { state: "expired", attempt, pending: "expire-deadline" };
-  const latest = claims.at(-1);
-  if (!latest || events.slice(events.indexOf(latest)).some((event2) => event2.step === "requeued"))
-    return { state: "requested", attempt };
-  const number = latest.detail.claim;
-  const expiresAt = events.filter((event2) => event2 === latest || event2.step === "progress" && event2.detail.claim === number).map((event2) => event2.detail.expiresAt).sort().at(-1);
-  const claim = {
-    attempt: number,
-    consumer: latest.detail.consumer,
-    kind: latest.detail.kind,
-    expiresAt
-  };
-  if (Date.parse(expiresAt) > now.getTime()) return { state: "claimed", attempt, claim };
-  if (attempt < body.attempts) return { state: "requested", attempt, claim, pending: "requeue" };
-  return { state: "expired", attempt, claim, pending: "expire-claim" };
-}
-function workEvents(store, workId) {
-  return all(
-    store,
-    "SELECT at, step, who, status, detail FROM work_events WHERE work_id = ? ORDER BY rowid",
-    workId
-  ).map((row2) => ({ ...row2, detail: JSON.parse(row2.detail) }));
-}
-function loadWork(store, workId, now) {
-  const row2 = one(store, "SELECT sha256, body FROM work WHERE work_id = ?", workId);
-  requireCondition(row2, `Unknown work: ${workId}`);
-  const body = JSON.parse(row2.body);
-  const events = workEvents(store, workId);
-  return { body, sha256: row2.sha256, events, state: workState(body, events, now) };
-}
-function addEvent2(store, workId, event2, operationId, at2) {
-  const status = event2.status ?? stepStatus[event2.step];
-  execute(
-    store,
-    "INSERT INTO work_events (work_id, at, step, who, status, detail, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    workId,
-    at2,
-    event2.step,
-    event2.who,
-    status,
-    canonical(event2.detail),
-    operationId
-  );
-  return { at: at2, step: event2.step, who: event2.who, status, detail: event2.detail };
-}
-function writePending(store, workId, now, operationId, at2) {
-  const { state } = loadWork(store, workId, now);
-  if (state.pending === "requeue")
-    addEvent2(
-      store,
-      workId,
-      { step: "requeued", who: null, detail: { claim: state.claim.attempt, cause: "claim_expired" } },
-      operationId,
-      at2
-    );
-  if (state.pending === "expire-claim")
-    addEvent2(
-      store,
-      workId,
-      { step: "expired", who: null, detail: { limit: "claim", claim: state.claim.attempt } },
-      operationId,
-      at2
-    );
-  if (state.pending === "expire-deadline")
-    addEvent2(store, workId, { step: "expired", who: null, detail: { limit: "deadline" } }, operationId, at2);
-  return loadWork(store, workId, now);
-}
-function insertClaim(store, workId, token, operationId, at2, claimOf) {
-  const work = writePending(store, workId, new Date(at2), operationId, at2);
-  const { state } = work;
-  requireCondition(
-    state.state === "requested",
-    state.state === "claimed" ? `Work ${workId} is claimed by ${state.claim.consumer}.` : `Work ${workId} is ${state.state}. Only a requested work can be claimed.`
-  );
-  const { consumer, kind, claimSeconds, harness } = claimOf(store, work.body, state.attempt);
-  const claim = state.attempt + 1;
-  const expiresAt = plusSeconds(at2, claimSeconds);
-  addEvent2(
-    store,
-    workId,
-    {
-      step: "claimed",
-      who: consumer,
-      detail: { claim, consumer, kind, tokenSha256: digest(token), claimSeconds, expiresAt }
-    },
-    operationId,
-    at2
-  );
-  return {
-    reply: completed(workId, {
-      workId,
-      type: work.body.type,
-      subject: work.body.subject,
-      consumer,
-      ...harness ? { harness } : {},
-      claim,
-      expiresAt,
-      input: work.body.input
-    }),
-    subjects: [workId, work.body.subject]
-  };
-}
-function requireBuiltinRoute(store, body) {
-  const route2 = routeOf(store, body.type);
-  requireCondition(
-    route2.consumer === "builtin",
-    `Work ${body.workId} goes to the ${route2.consumer} consumer. A built-in claim needs a built-in route.`
-  );
-  return route2;
-}
-function claimWork(store, actor, input) {
-  const kind = requireChoice(input.kind ?? "external", consumerKinds, "consumer kind");
-  requireText(input.consumer, "consumer");
-  requireWellFormed(input.consumer.length <= 100, "The consumer name has more than 100 characters.");
-  requireWellFormed(
-    input.claimSeconds === void 0 || isInteger(input.claimSeconds, 1, 86400),
-    "claimSeconds must be a whole number from 1 to 86400."
-  );
-  const token = randomBytes3(24).toString("base64url");
-  const reply2 = write(
-    store,
-    { actor, command: "work claim", subject: input.workId, input: { ...input, kind } },
-    (operationId, at2) => insertClaim(store, input.workId, token, operationId, at2, (store2, body) => {
-      if (kind === "builtin" && isRouted(body.type)) requireBuiltinRoute(store2, body);
-      return {
-        consumer: input.consumer,
-        kind,
-        claimSeconds: input.claimSeconds ?? claimSecondsOf(store2, body.type)
-      };
-    })
-  );
-  return { ...reply2, data: { ...reply2.data, token } };
-}
-function claimBuiltinWork(store, workId, startedFor) {
-  const token = randomBytes3(24).toString("base64url");
-  const reply2 = write(
-    store,
-    {
-      actor: "checkmate:work",
-      command: "work claim",
-      subject: workId,
-      input: { workId, kind: "builtin", attempt: startedFor ?? null }
-    },
-    (operationId, at2) => insertClaim(store, workId, token, operationId, at2, (store2, body, attempt) => {
-      requireCondition(
-        startedFor === void 0 || startedFor === attempt,
-        `Work ${workId} has ${attempt} claims. This runner was started after ${startedFor} claims.`,
-        "Checkmate starts a runner for the current attempt."
-      );
-      const route2 = requireBuiltinRoute(store2, body);
-      return {
-        consumer: `${workService(body.type)}:${route2.harness}`,
-        kind: "builtin",
-        claimSeconds: route2.claimSeconds,
-        harness: route2.harness
-      };
-    })
-  );
-  return { ...reply2, data: { ...reply2.data, token } };
-}
-function claimedEvent(store, token) {
-  return one(
-    store,
-    "SELECT work_id, detail FROM work_events WHERE step = 'claimed' AND detail ->> '$.tokenSha256' = ?",
-    digest(token)
-  );
-}
-function tokenWork(store, token) {
-  return token === void 0 ? void 0 : claimedEvent(store, token)?.work_id;
-}
-function liveClaim(store, token, now = /* @__PURE__ */ new Date()) {
-  const event2 = claimedEvent(store, token);
-  requireCondition(event2, "The claim token is not known.");
-  const detail = JSON.parse(event2.detail);
-  const { body, state } = loadWork(store, event2.work_id, now);
-  requireCondition(
-    state.state === "claimed" && state.claim?.attempt === detail.claim,
-    `The claim of ${event2.work_id} is not live: ${state.state === "claimed" ? "another claim holds the work" : state.state}.`
-  );
-  return {
-    body,
-    claim: { ...state.claim, claimSeconds: detail.claimSeconds, tokenSha256: digest(token) }
-  };
-}
-function guardWorkWrites(store, token) {
-  liveClaim(store, token);
-  store.work = (at2) => liveClaim(store, token, new Date(at2)).body.workId;
-}
-function lastActivity(store, workId, who) {
-  return one(
-    store,
-    `SELECT e.at FROM work_events e, json_each(e.detail, '$.items') i
-			WHERE e.work_id = ? AND e.step = 'progress' AND i.value ->> '$.kind' = 'activity'
-			AND coalesce(i.value ->> '$.who', e.who) = ? ORDER BY e.rowid DESC LIMIT 1`,
-    workId,
-    who
-  )?.at;
-}
-function throttled(store, workId, who, at2) {
-  const last = lastActivity(store, workId, who);
-  return last !== void 0 && Date.parse(at2) - Date.parse(last) < activitySeconds * 1e3;
-}
-function keptItems(store, workId, consumer, items, at2) {
-  const reported = /* @__PURE__ */ new Set();
-  return items.filter((item) => {
-    if (item.kind !== "activity") return true;
-    const who = item.who ?? consumer;
-    if (reported.has(who)) return false;
-    reported.add(who);
-    return !throttled(store, workId, who, at2);
-  });
-}
-function reportWork(store, actor, input) {
-  requireWellFormed(isInteger(input.seq, 1, Number.MAX_SAFE_INTEGER), "seq must be a whole number of 1 or more.");
-  const items = input.items ?? [];
-  for (const item of items)
-    if (item.kind === "activity")
-      requireWellFormed(
-        /^[^\r\n]*\S[^\r\n]*$/.test(item.text) && item.text.length <= 500,
-        "An activity text is one line of at most 500 characters."
-      );
-  const workId = tokenWork(store, input.token);
-  return write(
-    store,
-    { actor, command: "work report", subject: workId ?? "work", input: { seq: input.seq, items: input.items } },
-    (operationId, at2) => {
-      const { body, claim } = liveClaim(store, input.token, new Date(at2));
-      requireCondition(
-        claim.kind === "builtin" || !items.some((item) => item.kind === "process"),
-        "A process item needs a built-in consumer."
-      );
-      const highest = one(
-        store,
-        "SELECT max(detail ->> '$.seq') AS seq FROM work_events WHERE work_id = ? AND step = 'progress' AND detail ->> '$.claim' = ?",
-        body.workId,
-        claim.attempt
-      )?.seq;
-      const answer2 = { workId: body.workId, claim: claim.attempt, seq: input.seq };
-      if (highest !== null && highest !== void 0 && input.seq <= highest)
-        return {
-          reply: completed(body.workId, {
-            ...answer2,
-            expiresAt: claim.expiresAt,
-            recorded: false,
-            items: []
-          }),
-          subjects: []
-        };
-      const expiresAt = plusSeconds(at2, claim.claimSeconds);
-      const kept = keptItems(store, body.workId, claim.consumer, items, at2);
-      addEvent2(
-        store,
-        body.workId,
-        {
-          step: "progress",
-          who: claim.consumer,
-          status: "reported",
-          detail: { claim: claim.attempt, seq: input.seq, expiresAt, items: kept }
-        },
-        operationId,
-        at2
-      );
-      return {
-        reply: completed(body.workId, { ...answer2, expiresAt, recorded: true, items: kept }),
-        subjects: [body.workId, body.subject]
-      };
-    }
-  );
-}
-function terminalOfToken(store, step, token) {
-  return one(
-    store,
-    "SELECT work_id, detail FROM work_events WHERE step = ? AND detail ->> '$.tokenSha256' = ?",
-    step,
-    digest(token)
-  );
-}
-function finishedData(body, detail, recorded2) {
-  return {
-    workId: body.workId,
-    type: body.type,
-    subject: body.subject,
-    state: "result",
-    reply: detail.reply,
-    completed: detail.completed,
-    recorded: recorded2
-  };
-}
-function finishWork(store, actor, input, types = workTypes) {
-  const workId = tokenWork(store, input.token);
-  return write(
-    store,
-    { actor, command: "work finish", subject: workId ?? "work", input: { reply: input.reply ?? null } },
-    (operationId, at2) => {
-      const finished2 = terminalOfToken(store, "result", input.token);
-      if (finished2) {
-        const { body: body2 } = loadWork(store, finished2.work_id, new Date(at2));
-        return {
-          reply: completed(body2.workId, finishedData(body2, JSON.parse(finished2.detail), false)),
-          subjects: []
-        };
-      }
-      const { body, claim } = liveClaim(store, input.token, new Date(at2));
-      requireCondition(
-        Object.hasOwn(types, body.type),
-        `Work type ${body.type} has no completion check in this version.`
-      );
-      const reply2 = input.reply ?? null;
-      const reasons2 = types[body.type].check(store, body, reply2);
-      if (reasons2.length)
-        return {
-          reply: {
-            status: "rejected",
-            subject: body.workId,
-            reasons: reasons2,
-            data: { workId: body.workId, claim: claim.attempt, recorded: false }
-          },
-          subjects: []
-        };
-      const extra = types[body.type].complete?.(store, body, reply2, operationId) ?? {};
-      const detail = { claim: claim.attempt, tokenSha256: claim.tokenSha256, reply: reply2, completed: extra };
-      addEvent2(store, body.workId, { step: "result", who: claim.consumer, detail }, operationId, at2);
-      return {
-        reply: completed(body.workId, finishedData(body, detail, true)),
-        subjects: [body.workId, body.subject]
-      };
-    }
-  );
-}
-function failWork(store, actor, input) {
-  const cause = requireChoice(input.cause, failCauses, "failure cause");
-  requireWellFormed(
-    Array.isArray(input.reasons) && input.reasons.length >= 1 && input.reasons.length <= 10,
-    "Give 1 to 10 reasons."
-  );
-  for (const reason of input.reasons) requireText(reason, "failure reason");
-  const workId = tokenWork(store, input.token);
-  return write(
-    store,
-    { actor, command: "work fail", subject: workId ?? "work", input: { cause, reasons: input.reasons } },
-    (operationId, at2) => {
-      const failed2 = terminalOfToken(store, "failed", input.token);
-      if (failed2) {
-        const detail = JSON.parse(failed2.detail);
-        return {
-          reply: completed(failed2.work_id, {
-            workId: failed2.work_id,
-            state: "failed",
-            failure: { cause: detail.cause, reasons: detail.reasons },
-            recorded: false
-          }),
-          subjects: []
-        };
-      }
-      const { body, claim } = liveClaim(store, input.token, new Date(at2));
-      addEvent2(
-        store,
-        body.workId,
-        {
-          step: "failed",
-          who: claim.consumer,
-          detail: { claim: claim.attempt, tokenSha256: claim.tokenSha256, cause, reasons: input.reasons }
-        },
-        operationId,
-        at2
-      );
-      return {
-        reply: completed(body.workId, {
-          workId: body.workId,
-          state: "failed",
-          failure: { cause, reasons: input.reasons },
-          recorded: true
-        }),
-        subjects: [body.workId, body.subject]
-      };
-    }
-  );
-}
-function cancelWork(store, actor, input) {
-  requireText(input.reason, "cancel reason");
-  return write(store, { actor, command: "work cancel", subject: input.workId, input }, (operationId, at2, writer) => {
-    const { body, state } = loadWork(store, input.workId, new Date(at2));
-    if (state.state === "cancelled")
-      return {
-        reply: completed(body.workId, { workId: body.workId, state: state.state, recorded: false }),
-        subjects: []
-      };
-    requireCondition(
-      !terminalSteps.includes(state.state),
-      `Work ${body.workId} is ${state.state}. Only a work that is not finished can be cancelled.`
-    );
-    const claim = state.state === "claimed" ? state.claim.attempt : null;
-    addEvent2(
-      store,
-      body.workId,
-      { step: "cancelled", who: writer, detail: { reason: input.reason, claim } },
-      operationId,
-      at2
-    );
-    return {
-      reply: completed(body.workId, { workId: body.workId, state: "cancelled", claim, recorded: true }),
-      subjects: [body.workId, body.subject]
-    };
-  });
-}
-function unfinishedWork(store) {
-  return all(
-    store,
-    `SELECT work_id FROM work w WHERE NOT EXISTS (SELECT 1 FROM work_events e
-			WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled')) ORDER BY rowid`
-  ).map((row2) => row2.work_id);
-}
-function settleWork(store, actor = "checkmate:work") {
-  const now = /* @__PURE__ */ new Date();
-  const pending = unfinishedWork(store).filter((workId) => loadWork(store, workId, now).state.pending);
-  if (!pending.length) return 0;
-  const reply2 = write(store, { actor, command: "work settle", subject: "work", input: {} }, (operationId, at2) => {
-    const settled = unfinishedWork(store).filter((workId) => loadWork(store, workId, new Date(at2)).state.pending);
-    for (const workId of settled) writePending(store, workId, new Date(at2), operationId, at2);
-    return { reply: completed("work", { settled }), subjects: settled };
-  });
-  return reply2.data.settled.length;
-}
-function shownEvent(event2) {
-  const { tokenSha256: _token, ...detail } = event2.detail;
-  return { ...event2, detail };
-}
-function showWork(store, workId, now = /* @__PURE__ */ new Date()) {
-  const { body, sha256, events, state } = loadWork(store, workId, now);
-  return completed(workId, {
-    workId,
-    work: body,
-    sha256,
-    state: state.state,
-    attempt: state.attempt,
-    claim: state.state === "claimed" ? state.claim : null,
-    pending: state.pending ?? null,
-    runner: runnerOf(store.workspace, workId, state),
-    events: events.map(shownEvent)
-  });
-}
-function allWork(store) {
-  return all(store, "SELECT work_id FROM work ORDER BY rowid").map((row2) => row2.work_id);
-}
-function listed(store, workIds, now) {
-  return workIds.map((workId) => {
-    const { body, state } = loadWork(store, workId, now);
-    const claim = state.state === "claimed" ? state.claim : void 0;
-    return {
-      row: {
-        workId: body.workId,
-        type: body.type,
-        subject: body.subject,
-        state: state.state,
-        attempt: state.attempt,
-        consumer: claim?.consumer ?? null,
-        expiresAt: claim?.expiresAt ?? null,
-        requestedAt: body.requestedAt,
-        runner: runnerOf(store.workspace, workId, state)?.state ?? null
-      },
-      body
-    };
-  });
-}
-function listWork(store, filter, now = /* @__PURE__ */ new Date()) {
-  if (filter.service !== void 0) requireChoice(filter.service, workServices, "service");
-  return listed(store, filter.open ? unfinishedWork(store) : allWork(store), now).map(({ row: row2 }) => row2).filter(
-    (row2) => (!filter.open || !terminalSteps.includes(row2.state)) && (filter.service === void 0 || workService(row2.type) === filter.service) && (filter.subject === void 0 || row2.subject === filter.subject)
-  );
-}
-function nextWork(store, filter, now = /* @__PURE__ */ new Date()) {
-  if (filter.service !== void 0) requireChoice(filter.service, workServices, "service");
-  const found = listed(store, unfinishedWork(store), now).find(
-    ({ row: row2 }) => row2.state === "requested" && (filter.service === void 0 || workService(row2.type) === filter.service) && (!filter.types?.length || filter.types.includes(row2.type))
-  );
-  return found ? { ...found.row, input: found.body.input } : null;
-}
-var strandedSeconds = 30;
-function runnersFolder(workspace2) {
-  return join16(workspace2, ".checkmate", "tmp", "runners");
-}
-function markerPath(workspace2, workId, attempt) {
-  return join16(runnersFolder(workspace2), `${workId}.${attempt}`);
-}
-function processAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === "EPERM";
-  }
-}
-function runnerOf(workspace2, workId, state) {
-  if (state.state !== "requested") return null;
-  const path = markerPath(workspace2, workId, state.attempt);
-  const file = statSync6(path, { throwIfNoEntry: false });
-  if (!file) return null;
-  let pid = null;
-  try {
-    pid = JSON.parse(readFileSync11(path, "utf8")).pid;
-  } catch {
-  }
-  const old = Date.now() - file.mtimeMs > strandedSeconds * 1e3;
-  const stranded = pid === null ? old : !processAlive(pid);
-  return {
-    attempt: state.attempt,
-    pid,
-    startedAt: file.mtime.toISOString(),
-    state: stranded ? "stranded" : "starting",
-    recovery: `checkmate work run ${workId}`
-  };
-}
-function startWorkRunner(workspace2, workId, attempt, env) {
-  mkdirSync8(runnersFolder(workspace2), { recursive: true });
-  const marker = markerPath(workspace2, workId, attempt);
-  try {
-    closeSync2(openSync3(marker, "wx"));
-  } catch (error) {
-    if (error.code === "EEXIST") return false;
-    throw error;
-  }
-  try {
-    const log = openSync3(join16(workspace2, ".checkmate", "tmp", `work-${workId}.log`), "a");
-    try {
-      const child = spawn5(
-        process.execPath,
-        [checkmateScript(), "work", "run", workId, "--attempt", String(attempt), "--workspace", workspace2],
-        { cwd: workspace2, env, detached: true, stdio: ["ignore", log, log] }
-      );
-      child.once("error", () => rmSync6(marker, { force: true }));
-      if (child.pid !== void 0) writeFileSync4(marker, JSON.stringify({ pid: child.pid }));
-      child.unref();
-    } finally {
-      closeSync2(log);
-    }
-  } catch (error) {
-    rmSync6(marker, { force: true });
-    throw error;
-  }
-  return true;
-}
-function builtinAttempt(store, workId, now) {
-  const { body, state } = loadWork(store, workId, now);
-  if (state.state !== "requested" || !isRouted(body.type)) return void 0;
-  return routeOf(store, body.type).consumer === "builtin" ? state.attempt : void 0;
-}
-function startRunnerOf(store, workId, env) {
-  const attempt = builtinAttempt(store, workId, /* @__PURE__ */ new Date());
-  if (attempt === void 0) return null;
-  try {
-    return startWorkRunner(store.workspace, workId, attempt, env) ? "started" : "running";
-  } catch (error) {
-    return `not started: ${error.message}. The next work command or the review UI starts it.`;
-  }
-}
-function dispatchWork(store, env) {
-  const started = [];
-  const failed2 = [];
-  const stranded = [];
-  for (const workId of unfinishedWork(store)) {
-    const runner = startRunnerOf(store, workId, env);
-    if (runner === "started") started.push(workId);
-    else if (runner?.startsWith("not started")) failed2.push(`${workId}: ${runner}`);
-    else if (runner === "running" && isStranded(store, workId)) stranded.push(workId);
-  }
-  return { started, failed: failed2, stranded };
-}
-function isStranded(store, workId) {
-  return runnerOf(store.workspace, workId, loadWork(store, workId, /* @__PURE__ */ new Date()).state)?.state === "stranded";
-}
-function strandedText(workId) {
-  return `Work ${workId} waits: its runner stopped before it claimed. Run checkmate work run ${workId}.`;
-}
-function withStore(workspace2, use) {
-  const store = openStore(workspace2);
-  try {
-    return use(store);
-  } finally {
-    closeStore(store);
-  }
-}
-function claimLive(workspace2, token) {
-  const store = openReadOnlyStore(workspace2);
-  try {
-    liveClaim(store, token);
-    return true;
-  } catch (error) {
-    if (error instanceof Refusal) return false;
-    throw error;
-  } finally {
-    closeStore(store);
-  }
-}
-function failBuiltin(workspace2, consumer, token, reason) {
-  withStore(workspace2, (store) => {
-    try {
-      failWork(store, consumer, { token, cause: "agent_unavailable", reasons: [reason] });
-    } catch (error) {
-      if (!(error instanceof Refusal)) throw error;
-    }
-  });
-}
-function claimForRun(workspace2, workId, attempt) {
-  try {
-    const reply2 = withStore(workspace2, (store) => claimBuiltinWork(store, workId, attempt));
-    const data = reply2.data;
-    const body = withStore(workspace2, (store) => loadWork(store, workId, /* @__PURE__ */ new Date()).body);
-    return { ...data, body };
-  } catch (error) {
-    if (error instanceof Refusal && attempt !== void 0)
-      rmSync6(markerPath(workspace2, workId, attempt), { force: true });
-    throw error;
-  }
-}
-async function runWork(workspace2, workId, env, types = workTypes, stopSeconds = 10, attempt) {
-  const { consumer, harness, body, token } = claimForRun(workspace2, workId, attempt);
-  const run2 = Object.hasOwn(types, body.type) ? types[body.type].run : void 0;
-  if (!run2)
-    failBuiltin(workspace2, consumer, token, `Work type ${body.type} has no built-in consumer in this version.`);
-  else {
-    const controller = new AbortController();
-    const watch = setInterval(() => {
-      try {
-        if (!claimLive(workspace2, token)) controller.abort();
-      } catch (error) {
-        if (!isBusy(error)) controller.abort();
-      }
-    }, 1e3);
-    const stopped = new Promise(
-      (resolve13) => controller.signal.addEventListener("abort", () => setTimeout(resolve13, stopSeconds * 1e3).unref())
-    );
-    try {
-      await Promise.race([
-        run2({
-          workspace: workspace2,
-          work: body,
-          token,
-          harness,
-          signal: controller.signal,
-          env: { ...env, CHECKMATE_WORK: token, CHECKMATE_HARNESS: harness }
-        }),
-        stopped
-      ]);
-    } catch (error) {
-      failBuiltin(workspace2, consumer, token, error instanceof Error ? error.message : String(error));
-    } finally {
-      clearInterval(watch);
-      controller.abort();
-    }
-  }
-  return withStore(workspace2, (store) => showWork(store, workId));
 }
 
 // plugin/src/modes.ts
@@ -31206,6 +31660,30 @@ ${value2}</textarea>`;
 }
 
 // plugin/src/ui/forms.ts
+function heldNotice(work) {
+  if (work?.state === "failed")
+    return notice({
+      kind: "warn",
+      content: html2`<p>
+				${work.failure?.by ?? "The consumer"} failed this work: ${work.failure?.reasons.join(" ") ?? ""}
+				Checkmate does not request it again. Decide it here.
+			</p>`
+    });
+  if (work?.state === "expired")
+    return notice({
+      kind: "warn",
+      content: html2`<p>No consumer finished this work. Checkmate does not request it again. Decide it here.</p>`
+    });
+  if (!work?.claim) return "";
+  const claim = work.claim;
+  return notice({
+    kind: "info",
+    content: html2`<p>
+			${claim.consumer} holds this work until ${time(claim.expiresAt, clock(claim.expiresAt))}. Your decision
+			takes it over.
+		</p>`
+  });
+}
 function emptyState() {
   return { values: {}, error: null, stale: null, confirm: false };
 }
@@ -31394,7 +31872,7 @@ var route = new RegExp(`^/hooks/(permission|activity)/(${name})/(${name})$`);
 var maxBody = 4 * 1024 * 1024;
 var lineLimit = 120;
 var endedStates = ["completed", "failed", "stopped", "interrupted"];
-var defaultHoldMilliseconds = 59e4;
+var defaultHoldMilliseconds = permissionHoldSeconds * 1e3;
 var defaultActivityMilliseconds = 2e3;
 function sameSecret(a, b) {
   const x2 = Buffer.from(a);
@@ -31514,14 +31992,20 @@ function createHooks(store, token, options4 = {}) {
       }
     }
   }
-  function hold(askerId, id2, res) {
+  function timeoutAt(entry2, deadline) {
+    const wait = deadline - Date.now();
+    return setTimeout(
+      () => {
+        if (Date.now() < deadline) entry2.timer = timeoutAt(entry2, deadline);
+        else finish2(entry2, "timeout");
+      },
+      Math.max(0, wait)
+    );
+  }
+  function hold(askerId, id2, deadline, res) {
     const key2 = `${askerId}/${id2}`;
-    const entry2 = {
-      askerId,
-      id: id2,
-      res,
-      timer: setTimeout(() => finish2(entry2, "timeout"), holdMilliseconds)
-    };
+    const entry2 = { askerId, id: id2, res };
+    entry2.timer = timeoutAt(entry2, Date.parse(deadline));
     held.set(key2, entry2);
     res.on("close", () => {
       if (held.get(key2) !== entry2) return;
@@ -31550,9 +32034,10 @@ function createHooks(store, token, options4 = {}) {
         input,
         suggestions,
         cwd,
+        holdSeconds: Math.max(1, Math.ceil(holdMilliseconds / 1e3)),
         checkmate: checkmateScript()
       });
-      if (!made.byRule) return hold(askerId, made.id, res);
+      if (made.deadline) return hold(askerId, made.id, made.deadline, res);
       const request3 = permissionOf(store, askerId, made.id);
       answer(res, permissionAnswer(request3, request3.decision));
     } catch (error) {
@@ -33574,7 +34059,15 @@ var stateWords = {
 function latestClaimBuild(detail) {
   return detail?.builds.findLast((on) => on.state !== "not_retested") ?? detail?.builds.at(-1) ?? null;
 }
-function claimItem(planId, claim, detail, needs) {
+function shownWork2(waiting) {
+  return { claim: waiting.claim, failure: waiting.failure, state: waiting.workState };
+}
+function workWords(work) {
+  if (work?.state === "failed") return `failed by ${work.failure?.by ?? "its consumer"}`;
+  if (work?.state === "expired") return "not finished by its consumer";
+  return work?.claim ? `taken by ${work.claim.consumer}` : "";
+}
+function claimItem(claim, detail, needs, work) {
   const kind = claim.state === "rejected" ? "rejected" : oracleStates.includes(claim.state) ? "finding" : "defect";
   const latest = latestClaimBuild(detail);
   const meta2 = kind === "finding" ? `${claim.severity} \xB7 ${words2(claim.state)}` : kind === "rejected" ? `rejected by ${claim.decision?.actor ?? "someone"}` : [
@@ -33600,10 +34093,11 @@ function claimItem(planId, claim, detail, needs) {
     detail,
     question: null,
     waiting: null,
-    permission: null
+    permission: null,
+    work
   };
 }
-function questionItem(question, needs) {
+function questionItem(question, needs, work) {
   const open = question.answer === null;
   return {
     key: `q:${question.id}`,
@@ -33625,7 +34119,8 @@ function questionItem(question, needs) {
     detail: null,
     question,
     waiting: null,
-    permission: null
+    permission: null,
+    work
   };
 }
 function waitingItem(planId, waiting) {
@@ -33647,7 +34142,8 @@ function waitingItem(planId, waiting) {
       detail: null,
       question: null,
       waiting,
-      permission: null
+      permission: null,
+      work: shownWork2(waiting)
     };
   const plan = waiting.kind === "plan";
   return {
@@ -33667,7 +34163,8 @@ function waitingItem(planId, waiting) {
     detail: null,
     question: null,
     waiting,
-    permission: null
+    permission: null,
+    work: shownWork2(waiting)
   };
 }
 function permissionItem(item) {
@@ -33688,19 +34185,26 @@ function permissionItem(item) {
     detail: null,
     question: null,
     waiting: null,
-    permission: item
+    permission: item,
+    work: { claim: item.work.claim, failure: null, state: item.work.claim ? "claimed" : "requested" }
   };
 }
 function reviewOf(store, planId, harness) {
   const map = ruleMap(store, planId);
   const details = new Map(claimDetails(store, planId).map((detail) => [detail.id, detail]));
-  const waiting = needsYou(store).items.filter((item) => item.planId === planId);
-  const waits = new Set(waiting.map((item) => `${item.kind}:${item.id}`));
+  const queue = needsYou(store);
+  const waiting = queue.items.filter((item) => item.planId === planId);
+  const waits = new Map(waiting.map((item) => [`${item.kind}:${item.id}`, shownWork2(item)]));
   const claims = mergedClaims(store, planId).map(
-    (claim) => claimItem(planId, claim, details.get(claim.id) ?? null, waits.has(`claim:${claim.id}`))
+    (claim) => claimItem(
+      claim,
+      details.get(claim.id) ?? null,
+      waits.has(`claim:${claim.id}`),
+      waits.get(`claim:${claim.id}`) ?? null
+    )
   );
   const questions = mergedQuestions(store, planId).map(
-    (question) => questionItem(question, waits.has(`question:${question.id}`))
+    (question) => questionItem(question, waits.has(`question:${question.id}`), waits.get(`question:${question.id}`) ?? null)
   );
   const others = waiting.filter((item) => ["gap", "plan", "result"].includes(item.kind));
   const known = new Set(map.rows.map((row2) => row2.rule.id));
@@ -33732,6 +34236,7 @@ function reviewOf(store, planId, harness) {
     explorations,
     running: running3,
     storable: storableDefects(store, planId).reduce((sum, item) => sum + item.claims.length, 0),
+    problems: queue.problems.filter((problem) => problem.planId === null || problem.planId === planId),
     approvalRequired: approvalPolicy(target.profile).plan === "required"
   };
 }
@@ -33888,6 +34393,8 @@ function itemRow(context2, review, item, id2, view) {
   const listed2 = item.kind === "approval" ? [optionButton({ n: 1, label: "Decide", name: `Decide on ${item.id}`, href: `${opened}#decide` })] : optionsOf(context2, review, item);
   const options4 = asked2 ? rowOptions(context2, asked2, list5) : listed2.length ? optionsBox(listed2) : "";
   const extra = extraOf(context2, review, item);
+  const taken = workWords(item.work);
+  const meta2 = [taken, item.meta].filter(Boolean).join(" \xB7 ");
   return listRow({
     id: id2,
     key: item.key,
@@ -33907,8 +34414,8 @@ function itemRow(context2, review, item, id2, view) {
     title: item.title,
     titleText: item.title,
     titleHref: opened,
-    meta: asked2 ? waitsFor(asked2) : item.meta,
-    metaText: asked2 ? void 0 : item.meta,
+    meta: asked2 ? html2`${waitsFor(asked2)}${taken ? ` \xB7 ${taken}` : ""}` : meta2,
+    metaText: asked2 ? void 0 : meta2,
     options: options4,
     extra
   });
@@ -41906,6 +42413,7 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
   const rules = permissionRules(store, askerId);
   const choices2 = item.decision ? [] : choicesOf(item);
   const title3 = askHeading(item);
+  const work = openPermissions(store).find((open) => requestName(open) === name2)?.work;
   return {
     title: `${name2} \xB7 Permission request`,
     section: "home",
@@ -41957,6 +42465,7 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
 					<h2 class="sc-card-h" id="asked-title">What it asks</h2>
 					${asked(item)}
 				</section>
+				${choices2.length ? heldNotice(work ? { state: "requested", claim: work.claim, failure: null } : null) : ""}
 				${choices2.length ? html2`<section
 								class="sc-opt-section"
 								aria-labelledby="options-title"
@@ -42743,10 +43252,15 @@ function approvalPanel(store, context2, detail, state, extra = null) {
       },
       staleMessage: `${detail.planId} changed. Review it before you decide.`,
       ...extra ? { extra } : {},
-      intro: html2`<p class="sc-help">${planSummaryLine(detail.plan)}</p>`
+      intro: html2`${heldNotice(approvalClaim(store, detail))}
+				<p class="sc-help">${planSummaryLine(detail.plan)}</p>`
     },
     state ?? emptyState()
   );
+}
+function approvalClaim(store, detail) {
+  const wait = inbox(store).plans.find((plan) => plan.planId === detail.planId && plan.revision === detail.revision);
+  return wait?.work ?? null;
 }
 function planSummaryLine(plan) {
   const count2 = (readiness) => plan.tests.filter((test) => test.readiness === readiness).length;
@@ -43549,6 +44063,9 @@ function retestList(detail) {
 		</ul>
 	</div>`;
 }
+function acceptanceClaim(store, runId) {
+  return inbox(store).results.find((result) => result.runId === runId)?.work ?? null;
+}
 function decisionPanel(store, context2, detail, state, extra, foot) {
   const result = detail.result;
   if (!result)
@@ -43603,7 +44120,7 @@ function decisionPanel(store, context2, detail, state, extra, foot) {
       staleMessage: `${detail.runId} has a new result. Review it before you decide.`,
       extra,
       foot,
-      intro: html2`${retestList(detail)}${inconclusiveList(detail)}`
+      intro: html2`${heldNotice(acceptanceClaim(store, detail.runId))}${retestList(detail)}${inconclusiveList(detail)}`
     },
     state ?? emptyState()
   );
@@ -44020,7 +44537,7 @@ function recordDrawer(store, context2, review, item, view, refusal) {
       facts: item.claim || item.kind === "approval" ? "" : questionFacts(review, item),
       options: options4
     }),
-    body
+    body: item.kind === "approval" ? body : html2`${heldNotice(item.work)}${body}`
   });
 }
 function evidenceViewer(store, review, item, view, index2) {
@@ -44321,9 +44838,21 @@ function panel(context2, review, view, current2, cost) {
 			</div>
 			<div class="sc-h-tools" data-actions>${tools}</div>
 		</header>
-		${view === "needs" ? blockingOf(review, groups, view) : ""}
+		${view === "needs" ? problemsOf(review) : ""} ${view === "needs" ? blockingOf(review, groups, view) : ""}
 		${view === "rules" ? rulesList(context2, review) : listOf(context2, review, view, groups, title3)}
 	</section>`;
+}
+function problemsOf(review) {
+  if (!review.problems.length) return "";
+  return notice({
+    kind: "warn",
+    content: html2`<div>
+			<p>Checkmate could not make oracle work for some waits of this plan. They are not in this list.</p>
+			<ul>
+				${review.problems.map((problem) => html2`<li>${problem.reason}</li>`)}
+			</ul>
+		</div>`
+  });
 }
 function reviewPage(store, context2, planId, params, refusal = null, notice2 = null) {
   const review = reviewOf(store, planId, context2.harness);
@@ -49333,6 +49862,11 @@ function explorationLines(reply2) {
     ]
   };
 }
+function claimedBy(work) {
+  if (work.state === "failed") return [`failed:${work.failure?.by ?? "consumer"}`];
+  if (work.state === "expired") return ["expired"];
+  return work.claim ? [`claimed:${work.claim.consumer}`] : [];
+}
 function short3(sha256) {
   return typeof sha256 === "string" ? sha256.slice(0, 8) : sha256;
 }
@@ -49382,23 +49916,26 @@ var commands = {
           plans: waiting.plans.length,
           results: waiting.results.length,
           claims: waiting.claims.length || void 0,
-          requests: waiting.requests.length
+          requests: waiting.requests.length,
+          problems: waiting.problems.length || void 0
         },
         lines: [
-          ...waiting.gaps.map(
-            (gap) => gap.explorationId ? [`${gap.planId}/${gap.gapId}`, "question", gap.severity, gap.explorationId, gap.question] : gap.runId ? [
+          ...waiting.gaps.map((gap) => [
+            ...gap.explorationId ? [`${gap.planId}/${gap.gapId}`, "question", gap.severity, gap.explorationId, gap.question] : gap.runId ? [
               `${gap.planId}@${gap.revision}/${gap.gapId}`,
               "run_gap",
               gap.severity,
               gap.runId,
               gap.question
-            ] : [`${gap.planId}@${gap.revision}/${gap.gapId}`, "gap", gap.severity, gap.question]
-          ),
+            ] : [`${gap.planId}@${gap.revision}/${gap.gapId}`, "gap", gap.severity, gap.question],
+            ...claimedBy(gap.work)
+          ]),
           ...waiting.plans.map((plan) => [
             `${plan.planId}@${plan.revision}`,
             "plan",
             short3(plan.sha256),
-            plan.summary
+            plan.summary,
+            ...claimedBy(plan.work)
           ]),
           ...waiting.results.map((result) => [
             result.runId,
@@ -49406,7 +49943,8 @@ var commands = {
             `${result.planId}@${result.revision}`,
             result.build,
             result.coverage,
-            Object.entries(result.counts).map(([outcome, count2]) => `${outcome}=${count2}`)
+            Object.entries(result.counts).map(([outcome, count2]) => `${outcome}=${count2}`),
+            ...claimedBy(result.work)
           ]),
           ...waiting.claims.map((claim) => [
             `${claim.planId}/${claim.claimId}`,
@@ -49414,14 +49952,16 @@ var commands = {
             claim.state,
             claim.severity,
             claim.title,
-            ...claim.reason ? [claim.reason] : []
+            ...claim.reason ? [claim.reason] : [],
+            ...claimedBy(claim.work)
           ]),
           ...waiting.requests.map((request3) => [
             request3.planId,
             "requested",
             request3.target,
             request3.objective
-          ])
+          ]),
+          ...waiting.problems.map((problem) => [problem.planId ?? "workspace", "problem", problem.reason])
         ]
       };
     }

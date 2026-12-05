@@ -370,6 +370,8 @@ function explorationLines(reply: Reply): Printed {
 }
 
 function claimedBy(work: InboxWork) {
+	if (work.state === 'failed') return [`failed:${work.failure?.by ?? 'consumer'}`]
+	if (work.state === 'expired') return ['expired']
 	return work.claim ? [`claimed:${work.claim.consumer}`] : []
 }
 
@@ -426,6 +428,7 @@ const commands: Record<string, Command> = {
 					results: waiting.results.length,
 					claims: waiting.claims.length || undefined,
 					requests: waiting.requests.length,
+					problems: waiting.problems.length || undefined,
 				},
 				lines: [
 					...waiting.gaps.map((gap) => [
@@ -473,6 +476,7 @@ const commands: Record<string, Command> = {
 						request.target,
 						request.objective,
 					]),
+					...waiting.problems.map((problem) => [problem.planId ?? 'workspace', 'problem', problem.reason]),
 				],
 			}
 		},

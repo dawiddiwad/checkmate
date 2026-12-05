@@ -1849,20 +1849,15 @@ export function finalizedResults(store: Store, planId: string) {
 }
 
 export function rejectedRuns(store: Store, planId: string) {
-	const rows = all<{ run_id: string; target_id: string; target_revision: number; sha256: string }>(
+	const rows = all<{ run_id: string }>(
 		store,
-		'SELECT r.run_id, r.target_id, r.target_revision, s.sha256 FROM runs r JOIN results s ON s.run_id = r.run_id WHERE r.plan_id = ?',
+		`SELECT r.run_id FROM runs r JOIN results s ON s.run_id = r.run_id
+		JOIN (SELECT subject_id, subject_sha256, verdict, max(rowid) FROM approvals
+			WHERE subject_kind = 'result' GROUP BY subject_id) a ON a.subject_id = r.run_id
+		WHERE r.plan_id = ? AND a.subject_sha256 = s.sha256 AND a.verdict = 'rejected'`,
 		planId
 	)
-	const policies = new Map<string, 'required' | 'none'>()
-	const policy = (row: (typeof rows)[number]) => {
-		const key = `${row.target_id}@${row.target_revision}`
-		if (!policies.has(key))
-			policies.set(key, approvalPolicy(targetRevision(store, row.target_id, row.target_revision).profile).result)
-		return policies.get(key)!
-	}
-	const rejected = rows.filter((row) => approvalState(store, 'result', row.run_id, row.sha256, policy(row)).rejected)
-	return new Set(rejected.map((row) => row.run_id))
+	return new Set(rows.map((row) => row.run_id))
 }
 
 export function selectedOutcome(result: Result, testId: string) {

@@ -30,7 +30,7 @@ export type Hooks = {
 	close(): void
 }
 
-type Held = { askerId: string; id: string; res: ServerResponse; timer: NodeJS.Timeout }
+type Held = { askerId: string; id: string; res: ServerResponse; timer?: NodeJS.Timeout }
 type Line = { text: string; dirty: boolean; writtenAt: number; timer?: NodeJS.Timeout }
 
 const name = '[A-Za-z0-9][A-Za-z0-9_-]{0,95}'
@@ -176,14 +176,21 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 		}
 	}
 
-	function hold(askerId: string, id: string, res: ServerResponse) {
+	function timeoutAt(entry: Held, deadline: number) {
+		const wait = deadline - Date.now()
+		return setTimeout(
+			() => {
+				if (Date.now() < deadline) entry.timer = timeoutAt(entry, deadline)
+				else finish(entry, 'timeout')
+			},
+			Math.max(0, wait)
+		)
+	}
+
+	function hold(askerId: string, id: string, deadline: string, res: ServerResponse) {
 		const key = `${askerId}/${id}`
-		const entry: Held = {
-			askerId,
-			id,
-			res,
-			timer: setTimeout(() => finish(entry, 'timeout'), holdMilliseconds),
-		}
+		const entry: Held = { askerId, id, res }
+		entry.timer = timeoutAt(entry, Date.parse(deadline))
 		held.set(key, entry)
 		res.on('close', () => {
 			if (held.get(key) !== entry) return
@@ -218,7 +225,7 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 				holdSeconds: Math.max(1, Math.ceil(holdMilliseconds / 1000)),
 				checkmate: checkmateScript(),
 			})
-			if (!made.byRule) return hold(askerId, made.id, res)
+			if (made.deadline) return hold(askerId, made.id, made.deadline, res)
 			const request = permissionOf(store, askerId, made.id)!
 			answer(res, permissionAnswer(request, request.decision!))
 		} catch (error) {

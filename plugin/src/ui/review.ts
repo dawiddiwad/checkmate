@@ -34,7 +34,7 @@ type ClaimRow = ReturnType<typeof mergedClaims>[number]
 type Detail = ReturnType<typeof claimDetails>[number]
 type QuestionRow = ReturnType<typeof mergedQuestions>[number]
 type Waiting = ReturnType<typeof needsYou>['items'][number]
-type WorkClaim = Waiting['claim']
+export type ShownWork = { claim: Waiting['claim']; failure: Waiting['failure']; state: Waiting['workState'] }
 
 export type Kind =
 	'permission' | 'finding' | 'defect' | 'rejected' | 'question' | 'answered' | 'deferred' | 'gap' | 'approval'
@@ -57,7 +57,7 @@ export type Item = {
 	question: QuestionRow | null
 	waiting: Waiting | null
 	permission: Permission | null
-	workClaim: WorkClaim
+	work: ShownWork | null
 }
 
 export type Area = { label: string; rules: string[]; cells: CellStatus[] }
@@ -90,7 +90,17 @@ export function latestClaimBuild(detail: Detail | null) {
 	return detail?.builds.findLast((on) => on.state !== 'not_retested') ?? detail?.builds.at(-1) ?? null
 }
 
-function claimItem(claim: ClaimRow, detail: Detail | null, needs: boolean, workClaim: WorkClaim): Item {
+function shownWork(waiting: Waiting): ShownWork {
+	return { claim: waiting.claim, failure: waiting.failure, state: waiting.workState }
+}
+
+function workWords(work: ShownWork | null) {
+	if (work?.state === 'failed') return `failed by ${work.failure?.by ?? 'its consumer'}`
+	if (work?.state === 'expired') return 'not finished by its consumer'
+	return work?.claim ? `taken by ${work.claim.consumer}` : ''
+}
+
+function claimItem(claim: ClaimRow, detail: Detail | null, needs: boolean, work: ShownWork | null): Item {
 	const kind: Kind =
 		claim.state === 'rejected' ? 'rejected' : oracleStates.includes(claim.state) ? 'finding' : 'defect'
 	const latest = latestClaimBuild(detail)
@@ -126,11 +136,11 @@ function claimItem(claim: ClaimRow, detail: Detail | null, needs: boolean, workC
 		question: null,
 		waiting: null,
 		permission: null,
-		workClaim,
+		work,
 	}
 }
 
-function questionItem(question: QuestionRow, needs: boolean, workClaim: WorkClaim): Item {
+function questionItem(question: QuestionRow, needs: boolean, work: ShownWork | null): Item {
 	const open = question.answer === null
 	return {
 		key: `q:${question.id}`,
@@ -155,7 +165,7 @@ function questionItem(question: QuestionRow, needs: boolean, workClaim: WorkClai
 		question,
 		waiting: null,
 		permission: null,
-		workClaim,
+		work,
 	}
 }
 
@@ -179,7 +189,7 @@ function waitingItem(planId: string, waiting: Waiting): Item {
 			question: null,
 			waiting,
 			permission: null,
-			workClaim: waiting.claim,
+			work: shownWork(waiting),
 		}
 	const plan = waiting.kind === 'plan'
 	return {
@@ -200,11 +210,11 @@ function waitingItem(planId: string, waiting: Waiting): Item {
 		question: null,
 		waiting,
 		permission: null,
-		workClaim: waiting.claim,
+		work: shownWork(waiting),
 	}
 }
 
-function permissionItem(item: Permission & { work: { claim: WorkClaim } }): Item {
+function permissionItem(item: Permission & { work: { claim: Waiting['claim'] } }): Item {
 	return {
 		key: `perm:${requestName(item)}`,
 		kind: 'permission',
@@ -223,15 +233,16 @@ function permissionItem(item: Permission & { work: { claim: WorkClaim } }): Item
 		question: null,
 		waiting: null,
 		permission: item,
-		workClaim: item.work.claim,
+		work: { claim: item.work.claim, failure: null, state: item.work.claim ? 'claimed' : 'requested' },
 	}
 }
 
 export function reviewOf(store: Store, planId: string, harness?: Context['harness']) {
 	const map = ruleMap(store, planId)
 	const details = new Map(claimDetails(store, planId).map((detail) => [detail.id, detail]))
-	const waiting = needsYou(store).items.filter((item) => item.planId === planId)
-	const waits = new Map(waiting.map((item) => [`${item.kind}:${item.id}`, item.claim]))
+	const queue = needsYou(store)
+	const waiting = queue.items.filter((item) => item.planId === planId)
+	const waits = new Map(waiting.map((item) => [`${item.kind}:${item.id}`, shownWork(item)]))
 	const claims = mergedClaims(store, planId).map((claim) =>
 		claimItem(
 			claim,
@@ -273,6 +284,7 @@ export function reviewOf(store: Store, planId: string, harness?: Context['harnes
 		explorations,
 		running,
 		storable: storableDefects(store, planId).reduce((sum, item) => sum + item.claims.length, 0),
+		problems: queue.problems.filter((problem) => problem.planId === null || problem.planId === planId),
 		approvalRequired: approvalPolicy(target.profile).plan === 'required',
 	}
 }
@@ -458,7 +470,7 @@ export function itemRow(context: Context, review: Review, item: Item, id: string
 			: optionsOf(context, review, item)
 	const options = asked ? rowOptions(context, asked, list) : listed.length ? optionsBox(listed) : ''
 	const extra = extraOf(context, review, item)
-	const taken = item.workClaim ? `taken by ${item.workClaim.consumer}` : ''
+	const taken = workWords(item.work)
 	const meta = [taken, item.meta].filter(Boolean).join(' · ')
 	return listRow({
 		id,

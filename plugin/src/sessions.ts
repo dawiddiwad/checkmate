@@ -1,5 +1,6 @@
 import { Refusal } from './contracts.ts'
-import { signalChild, trackGroup } from './processes.ts'
+import type { Ended } from './processes.ts'
+import { endOwn, ownerEnv, ownerName, signalChild, trackGroup } from './processes.ts'
 import { piArgs, piEvent, piResult, resolvePiModelArgs } from './pi.ts'
 import type { Harness } from './pi.ts'
 import { claudeServerArgs, piServerEnv, piServerExtension, piServerTools, type AttachedServer } from './tool-servers.ts'
@@ -397,7 +398,11 @@ export function childArgs(context: ChildContext, own: string[], allow: string[] 
 
 export function childEnv(env: Env, extra: Env = {}, hook?: ChildHook, context?: ChildContext, allow: string[] = []) {
 	const base = {
-		...Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('CHECKMATE_'))),
+		// The owner mark stays: it proves that the claim of this process, or of its parent, started the child.
+		...Object.fromEntries(
+			Object.entries(env).filter(([name]) => !name.startsWith('CHECKMATE_') || name === ownerName)
+		),
+		...ownerEnv(),
 		...extra,
 	}
 	if (context?.harness !== 'pi') return { ...base, ...(hook ? { [hookTokenName]: hook.token } : {}) }
@@ -588,20 +593,22 @@ function killGroup(child: ChildProcess, signal: NodeJS.Signals) {
 	signalChild(child, signal)
 }
 
-export async function endLaunchedChildren() {
-	const ending = [...liveChildren]
-	const closed = Promise.all(ending.map((child) => new Promise((done) => child.once('close', done))))
-	for (const child of ending) killGroup(child, 'SIGTERM')
-	const grace = setTimeout(() => {
-		for (const child of ending) killGroup(child, 'SIGKILL')
-	}, endGraceMilliseconds)
-	await closed
-	clearTimeout(grace)
+export function trackLaunched(child: ChildProcess) {
+	trackGroup(child)
+	liveChildren.add(child)
+	child.once('close', () => liveChildren.delete(child))
+}
+
+// Ends every process that this process started. A child that has not exited gets SIGTERM for its group.
+// A runner of a claim then ends each process that it can prove to be of the claim, and waits for them.
+export function endLaunchedChildren(): Ended {
+	for (const child of liveChildren) killGroup(child, 'SIGTERM')
+	return endOwn(endGraceMilliseconds)
 }
 
 export function exitOnSignal() {
-	const end = async () => {
-		await endLaunchedChildren()
+	const end = () => {
+		endLaunchedChildren()
 		process.exit(143)
 	}
 	process.once('SIGTERM', end)
@@ -624,9 +631,8 @@ export function launchChild(
 	const limit = childOutputLimit(harness)
 	return new Promise((resolvePromise) => {
 		const child = spawn(executable, commandArgs, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
-		trackGroup(child)
+		trackLaunched(child)
 		child.stdout.setEncoding('utf8')
-		liveChildren.add(child)
 		if (child.pid) onStart?.(child.pid)
 		let output = ''
 		let pending = ''
@@ -700,7 +706,6 @@ export function launchChild(
 			failure ??= ['operational_error', `${harness} failed: ${'code' in error ? String(error.code) : 'unknown'}.`]
 		})
 		child.on('close', (status, signal) => {
-			liveChildren.delete(child)
 			clearTimeout(timer)
 			clearTimeout(killTimer)
 			const result = harness === 'pi' ? piResult : claudeResult
@@ -875,9 +880,8 @@ export function streamClaude(
 	delays: StopDelays = defaultStopDelays
 ): StreamedClaude {
 	const child = spawn(claude, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
-	trackGroup(child)
+	trackLaunched(child)
 	child.stdout.setEncoding('utf8')
-	liveChildren.add(child)
 	const timers: NodeJS.Timeout[] = []
 	let errors = ''
 	let pending = ''
@@ -897,7 +901,6 @@ export function streamClaude(
 	})
 	const finished = new Promise<StreamEnd>((resolvePromise) => {
 		child.on('close', (status, signal) => {
-			liveChildren.delete(child)
 			for (const timer of timers) clearTimeout(timer)
 			if (pending.trim()) onLine(pending)
 			resolvePromise({ status, signal, stderr: errors, error: spawnError })

@@ -13,6 +13,8 @@ import type {
 	Result,
 	Services,
 	Work,
+	WorkQaExplore,
+	WorkQaFollow,
 } from './types.ts'
 import type { Reply } from './store.ts'
 import { canonical, WorkspaceSchemaError } from './store.ts'
@@ -41,6 +43,8 @@ export type Documents = {
 	response: Response
 	services: Services
 	work: Work
+	'work-qa-explore': WorkQaExplore
+	'work-qa-follow': WorkQaFollow
 }
 export type PlanDraft = Omit<Plan, 'coverage' | 'tests'> & { tests: Array<Omit<Test, 'readiness' | 'gapIds'>> }
 

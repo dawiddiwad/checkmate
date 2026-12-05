@@ -2183,7 +2183,14 @@ test('Pick an active instance and refuse unsafe defaults — mutation scope or s
 		await app.close()
 		await staging.close()
 	})
-	const host = fakeClaude(t, { recorder: [{ kind: 'note', text: 'Checked the test instance.' }] }, 'pi')
+	const host = fakeClaude(
+		t,
+		{
+			rules: [{ text: 'The checkout is reachable.', source: 'ticket.md', area: 'Checkout' }],
+			recorder: [{ kind: 'note', text: 'Checked the test instance.' }],
+		},
+		'pi'
+	)
 	const env = { ...process.env, ...host.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
 	const unsafe = await command(
 		workspace,
@@ -2517,12 +2524,17 @@ test('Interrupt the supervisor and retry safely — orphan workers or duplicate 
 	const stoppedBy = Date.now() + 5000
 	while (alive(supervisor) && Date.now() < stoppedBy) await new Promise((resolve) => setTimeout(resolve, 50))
 	assert.equal(alive(supervisor), false)
-	const interrupted = await ok('explore', 'status', first.explorationId)
-	assert.equal(interrupted.state, 'interrupted')
+	// The claim of the killed supervisor is live until it expires. The stop cancels the work and ends
+	// the tester that the supervisor left.
+	assert.equal(alive(tester.pid), true)
 	await ok('explore', 'stop', first.explorationId, '--reason', 'Recover interrupted work.')
+	assert.equal((await ok('explore', 'status', first.explorationId)).state, 'stopped')
 
 	assert.equal(alive(tester.pid), false)
-	host.reply({ recorder: [{ kind: 'note', text: 'The retry completed.' }] })
+	host.reply({
+		rules: [{ text: 'The checkout responds.', source: 'ticket.md', area: 'Checkout' }],
+		recorder: [{ kind: 'note', text: 'The retry completed.' }],
+	})
 	const retry = await ok('test', 'cart', '--build', 'b1', '--level', 'smoke', '--allow', 'Read')
 	assert.notEqual(retry.explorationId, first.explorationId)
 	assert.equal((await ok('explore', 'wait', retry.explorationId, '--timeout', '60')).state, 'completed')
@@ -3342,7 +3354,7 @@ test('Show a safe provider failure and retained partial usage — secret visible
 	const clock = join(workspace, 'clock.cjs')
 	writeFileSync(
 		clock,
-		`if (process.argv.includes('drive')) { const original = global.setTimeout; global.setTimeout = (fn, delay, ...args) => original(fn, delay === 60000 ? 4000 : delay, ...args) }`
+		`if (process.argv.includes('work') && process.argv.includes('run')) { const original = global.setTimeout; global.setTimeout = (fn, delay, ...args) => original(fn, delay === 60000 ? 4000 : delay, ...args) }`
 	)
 	const env = {
 		...process.env,
@@ -3379,7 +3391,11 @@ test('Show a safe provider failure and retained partial usage — secret visible
 	assert.equal(error.body.state, 'failed')
 	assert.match(error.output, /API key|authentication|log in/i)
 	assert.doesNotMatch(error.output, /fixture-secret/)
-	host.reply({ tester: '!partial-sleep', recorder: [{ kind: 'note', text: 'Partial session recorded.' }] })
+	host.reply({
+		rules: [{ text: 'The checkout responds.', source: 'ticket.md', area: 'Checkout' }],
+		tester: '!partial-sleep',
+		recorder: [{ kind: 'note', text: 'Partial session recorded.' }],
+	})
 	const retry = await ok('test', 'cart', '--build', 'b2', '--level', 'smoke', '--timeout', '60', '--allow', 'Read')
 	assert.equal((await ok('explore', 'wait', retry.explorationId, '--timeout', '60')).state, 'completed')
 	const events = await ok(
@@ -7490,7 +7506,11 @@ export function replay(role, session, prompt) {
 	)
 	const explore = async () => {
 		const workspace = directory(t)
-		const host = fakeClaude(t, {}, 'pi')
+		const host = fakeClaude(
+			t,
+			{ rules: [{ text: 'An order can be created.', source: 'ticket.md', area: 'Orders' }] },
+			'pi'
+		)
 		const env = {
 			...process.env,
 			...host.env,
@@ -7638,7 +7658,16 @@ test('Test a mobile app with maestro: the tester gets the Maestro environment an
 }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The cart keeps its items after the app starts again.\n')
-	const host = fakeClaude(t, { recorder: [{ kind: 'note', text: 'Read the cart screen.' }] }, 'pi')
+	const host = fakeClaude(
+		t,
+		{
+			rules: [
+				{ text: 'The cart keeps its items after the app starts again.', source: 'ticket.md', area: 'Cart' },
+			],
+			recorder: [{ kind: 'note', text: 'Read the cart screen.' }],
+		},
+		'pi'
+	)
 	const env = { ...process.env, ...host.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
 	const ok = async (args: string[], value?: object) => {
 		const result = await inputCommand(workspace, env, value ? JSON.stringify(value) : '', ...args)
@@ -7785,7 +7814,14 @@ test('Name the usage text of each tool in the brief of a web target and keep its
 	writeFileSync(join(workspace, 'ticket.md'), 'The catalog is listed.\n')
 	const app = await fixture()
 	t.after(() => app.close())
-	const host = fakeClaude(t, { recorder: [{ kind: 'note', text: 'Listed the catalog.' }] }, 'pi')
+	const host = fakeClaude(
+		t,
+		{
+			rules: [{ text: 'The catalog is listed.', source: 'ticket.md', area: 'Catalog' }],
+			recorder: [{ kind: 'note', text: 'Listed the catalog.' }],
+		},
+		'pi'
+	)
 	const env = { ...process.env, ...host.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
 	const started = await command(
 		workspace,
@@ -12224,7 +12260,14 @@ test('Start a test of a mobile app from its entries on a store with no target �
 }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The keyboard preview can be switched.\n')
-	const host = fakeClaude(t, { recorder: [{ kind: 'note', text: 'Read the settings screen.' }] }, 'pi')
+	const host = fakeClaude(
+		t,
+		{
+			rules: [{ text: 'The keyboard preview can be switched.', source: 'ticket.md', area: 'Keyboard' }],
+			recorder: [{ kind: 'note', text: 'Read the settings screen.' }],
+		},
+		'pi'
+	)
 	const env = {
 		...process.env,
 		...host.env,
@@ -12719,7 +12762,14 @@ test('A tester gets one of two Maestro recipes — the MCP server in a new proce
 	t,
 }) => {
 	for (const harness of ['claude', 'pi'] as const) {
-		const host = fakeClaude(t, { recorder: [{ kind: 'note', text: 'Read the switch.' }] }, harness)
+		const host = fakeClaude(
+			t,
+			{
+				rules: [{ text: 'Character Preview is on by default.', source: 'ticket.md', area: 'Keyboard' }],
+				recorder: [{ kind: 'note', text: 'Read the switch.' }],
+			},
+			harness
+		)
 		const { ok, workspace } = await mobileRun(t, { ...host.env, CHECKMATE_HARNESS: harness })
 		const started = await ok([
 			'test',

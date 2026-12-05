@@ -1062,6 +1062,19 @@ export type Verification = {
 	saw: string
 }
 
+export type WorkQaExplore = {
+	explorationId: string
+	build: string
+	instance: string
+	level: 'smoke' | 'normal' | 'deep'
+	testers: number
+}
+
+export type WorkQaFollow = {
+	explorationId: string
+	answers: Array<string>
+}
+
 export type Work = {
 	workId: string
 	type: string

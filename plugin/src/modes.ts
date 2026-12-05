@@ -9,7 +9,7 @@ import { Refusal, requireWellFormed, unusedId, validate } from './contracts.ts'
 import { changeOf, changedFiles, upstreamBase } from './change.ts'
 import { openPlan, planRevision, readySelection } from './plans.ts'
 import { beginRun } from './runs.ts'
-import { startExploration } from './explorers.ts'
+import { requestEnv, startExploration } from './explorers.ts'
 import { selectedHarness } from './pi.ts'
 import { workspaceEnv } from './settings.ts'
 import { setupTarget, targetRevision } from './targets.ts'
@@ -17,6 +17,7 @@ import { delegateCommand } from './views.ts'
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { requireChild } from './sessions.ts'
+import { routeOf } from './settings.ts'
 
 export const testModes = actionSchema.properties.start_test.properties.mode.enum
 export const storedTestsNone = 'none, testers use earlier results when available'
@@ -140,7 +141,7 @@ export function runTest(
 	env: Env,
 	preferSavedModel = false
 ): Reply {
-	env = workspaceEnv(store, env)
+	env = workspaceEnv(store, given.session ? env : requestEnv(store, env))
 	const assumed: string[] = []
 	const build = given.build ?? defaultBuild(store.workspace)
 	if (given.build === undefined) assumed.push(`build=${build}`)
@@ -181,7 +182,9 @@ export function runTest(
 	if (newRequest) {
 		const change = changeOf(store.workspace, { ...input, since: input.since ?? base })
 		if (change && !input.scope) changedFiles(store.workspace, change)
-		if (!input.session) requireChild(env, selectedHarness(env))
+		// Only the built-in consumer needs a host on this machine. Another consumer brings its own.
+		if (!input.session && routeOf(store, 'qa.explore').consumer === 'builtin')
+			requireChild(env, selectedHarness(env))
 		openRequest(store, actor, input, env, assumed)
 	}
 	const mode = input.mode && input.mode !== 'auto' ? input.mode : autoMode(store, input.planId, input.build)

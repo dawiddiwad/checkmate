@@ -1,6 +1,6 @@
 import type { Reply, Store } from './store.ts'
 import { all, completed, one, write } from './store.ts'
-import { addEvent, explorationEvents } from './explorations.ts'
+import { addEvent } from './explorations.ts'
 import { interruptedSupervisor } from './explorers.ts'
 import { addRequestEvent, isRequestId, requestOf, requestStopped } from './requests.ts'
 import { requireChoice, requireCondition, requireWellFormed } from './contracts.ts'
@@ -325,7 +325,7 @@ export function requestPermission(store: Store, input: PermissionRequestInput) {
 	}
 	return write(store, { ...operation, input: { who: input.who, tool: input.tool } }, (operationId, at, writer) => {
 		requireCondition(
-			fromRequest || !interruptedSupervisor(explorationEvents(store, input.askerId)),
+			fromRequest || !interruptedSupervisor(store, input.askerId),
 			`Exploration ${input.askerId} was interrupted. The permission request is closed.`
 		)
 		const id = nextRequestId(store, input.askerId)
@@ -562,7 +562,7 @@ function stoppedSince(store: Store, request: Permission) {
 
 export function permissionClosedCause(store: Store, request: Permission, now = new Date()): ClosedCause | undefined {
 	if (stoppedSince(store, request)) return 'stopped'
-	if (!request.fromRequest && interruptedSupervisor(explorationEvents(store, request.askerId))) return 'interrupted'
+	if (!request.fromRequest && interruptedSupervisor(store, request.askerId)) return 'interrupted'
 	const work = latestWork(store, permitWait(request.askerId, request.id), now)
 	if (work?.state === 'expired') return 'timeout'
 	if (work?.state === 'cancelled' || work?.state === 'failed') return 'withdrawn'

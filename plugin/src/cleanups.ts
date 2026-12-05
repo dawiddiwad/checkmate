@@ -2,6 +2,7 @@ import type { Store } from './store.ts'
 import { owedCleanups, settleCleanups } from './resets.ts'
 import { runResult } from './runs.ts'
 import { explorationStatus } from './explorers.ts'
+import { hasOwnedProcesses } from './work.ts'
 
 const runningStates = ['starting', 'testing', 'recording', 'verifying', 'following']
 
@@ -14,7 +15,9 @@ export function settleEnded(store: Store) {
 		.filter((id) => {
 			if (runResult(store, id)) return true
 			try {
-				return !runningStates.includes(explorationStatus(store, id).state)
+				// The cleanup waits until no process of the test can use the data.
+				const { state, workId } = explorationStatus(store, id)
+				return !runningStates.includes(state) && !(workId && hasOwnedProcesses(store, workId))
 			} catch {
 				return false
 			}

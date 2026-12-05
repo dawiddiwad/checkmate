@@ -91,11 +91,23 @@ export function runPrepare(workspace: string, reset: Reset | null | undefined, m
 	return result.stdout
 }
 
-export function dataRules(workspace: string, reset: Reset | null | undefined, marker: string, facts = '') {
+// prepared is false when Checkmate did not run the prepare command: a consumer that is not built in
+// prepares the data itself, when it starts the test.
+export function dataRules(
+	workspace: string,
+	reset: Reset | null | undefined,
+	marker: string,
+	facts = '',
+	prepared = true
+) {
 	if (!reset) return ['Data: no data policy is recorded for this target. Do not change data.']
 	const lines: string[] = []
-	if (reset.owner === 'checkmate')
+	if (reset.owner === 'checkmate' && (prepared || !reset.command))
 		lines.push('Data: Checkmate resets the test data before the run. Do not reset it yourself.')
+	if (reset.owner === 'checkmate' && !prepared && reset.command)
+		lines.push(
+			`Data: Checkmate did not reset the test data. Before you test, run this command in the workspace: CHECKMATE_MARKER=${marker} ${reset.command.join(' ')}`
+		)
 	if (reset.owner === 'environment')
 		lines.push('Data: the environment gives this run fresh data. Checkmate does not reset it.')
 	if (reset.owner === 'isolation')
@@ -110,7 +122,15 @@ export function dataRules(workspace: string, reset: Reset | null | undefined, ma
 
 const owedKey = 'cleanupOwed'
 
-export type OwedCleanup = { id: string; marker: string; command: string[]; workspace: string; timeoutSeconds: number }
+export type OwedCleanup = {
+	id: string
+	marker: string
+	command: string[]
+	workspace: string
+	timeoutSeconds: number
+	// The time until which one process runs the cleanup command of this debt. No other process runs it then.
+	settlingUntil?: number
+}
 
 export function owedCleanups(store: Store): OwedCleanup[] {
 	const row = one<{ value: string }>(store, 'SELECT value FROM meta WHERE key = ?', owedKey)
@@ -121,41 +141,77 @@ function saveOwed(store: Store, items: OwedCleanup[]) {
 	execute(store, 'INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', owedKey, JSON.stringify(items))
 }
 
+// Reads the debts and writes them back in one transaction, so a debt that another process added in the
+// meantime is never lost.
+function changeOwed(store: Store, change: (items: OwedCleanup[]) => OwedCleanup[]) {
+	if (store.db.isTransaction) return saveOwed(store, change(owedCleanups(store)))
+	store.db.exec('BEGIN IMMEDIATE')
+	try {
+		saveOwed(store, change(owedCleanups(store)))
+		store.db.exec('COMMIT')
+	} catch (error) {
+		if (store.db.isTransaction) store.db.exec('ROLLBACK')
+		throw error
+	}
+}
+
 // A cleanup is owed from the start of a run or exploration until it has run. A dead process keeps the debt.
 export function owe(store: Store, id: string, reset: Reset | null | undefined) {
 	if (!reset?.cleanup) return
-	saveOwed(store, [
-		...owedCleanups(store).filter((item) => item.id !== id),
-		{
-			id,
-			marker: markerFor(store, id),
-			command: reset.cleanup,
-			workspace: store.workspace,
-			timeoutSeconds: hookSeconds(reset),
-		},
-	])
+	const debt = {
+		id,
+		marker: markerFor(store, id),
+		command: reset.cleanup,
+		workspace: store.workspace,
+		timeoutSeconds: hookSeconds(reset),
+	}
+	changeOwed(store, (items) => [...items.filter((item) => item.id !== id), debt])
+}
+
+// Takes the right to run the cleanup command of one debt. Only one process gets it: the others see
+// settlingUntil. The right ends with the timeout of the command, so a settler that stopped does not hold
+// the debt for ever.
+function takeDebt(store: Store, debt: OwedCleanup) {
+	let taken = false
+	changeOwed(store, (items) =>
+		items.map((item) => {
+			if (item.id !== debt.id || item.marker !== debt.marker || (item.settlingUntil ?? 0) > Date.now())
+				return item
+			taken = true
+			return { ...item, settlingUntil: Date.now() + (item.timeoutSeconds + 5) * 1000 }
+		})
+	)
+	return taken
 }
 
 // Runs the owed cleanups of the given runs or explorations. A failed cleanup stays owed and is reported.
-// It never changes a test verdict.
+// It never changes a test verdict. Each debt belongs to one run or exploration, and only that debt is
+// changed: this is bookkeeping of the store, not a write of a work, so it needs no claim.
+// One process runs the command of a debt at a time. A process that stops after the command and before it
+// removes the debt leaves the debt, so the command runs again later: a cleanup command must be safe to
+// run two times.
 export function settleCleanups(store: Store, ids: string[]) {
 	const failures: string[] = []
-	const kept: OwedCleanup[] = []
-	const owed = owedCleanups(store)
-	for (const item of owed.filter((entry) => !ids.includes(entry.id))) kept.push(item)
-	for (const item of owed.filter((entry) => ids.includes(entry.id))) {
+	for (const item of owedCleanups(store).filter((entry) => ids.includes(entry.id))) {
+		if (!takeDebt(store, item)) continue
 		const result = spawnSync(item.command[0], item.command.slice(1), {
 			cwd: item.workspace,
 			encoding: 'utf8',
 			timeout: item.timeoutSeconds * 1000,
 			env: { ...process.env, CHECKMATE_MARKER: item.marker },
 		})
+		const mine = (entry: OwedCleanup) => entry.id === item.id && entry.marker === item.marker
 		if (result.status !== 0) {
 			failures.push(`${item.id}: cleanup ${item.command.join(' ')} exited ${result.status}`)
-			kept.push(item)
-		}
+			changeOwed(store, (items) =>
+				items.map((entry) => {
+					if (!mine(entry)) return entry
+					const { settlingUntil: _released, ...debt } = entry
+					return debt
+				})
+			)
+		} else changeOwed(store, (items) => items.filter((entry) => !mine(entry)))
 	}
-	saveOwed(store, kept)
 	return failures
 }
 

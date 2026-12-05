@@ -455,6 +455,55 @@ test('The runner gives a built-in type its claim token and harness, and the type
 	assert.deepEqual(failure.detail.reasons, ['Pi stopped before its first turn.'])
 })
 
+test('A built-in type that returns without a result fails its work before the runner ends its processes — a child that gets SIGTERM while its claim is live.', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
+	const workId = request(opened, 'qa.sample')
+	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
+	// The child writes the last step of the work at the moment it gets SIGTERM.
+	const sawAtSignal = join(workspace, 'step.txt')
+	const child = `const { DatabaseSync } = require('node:sqlite')
+		process.on('SIGTERM', () => {
+			const db = new DatabaseSync(${JSON.stringify(join(workspace, '.checkmate', 'checkmate.db'))})
+			const last = db.prepare('SELECT step FROM work_events WHERE work_id = ? ORDER BY rowid DESC LIMIT 1').get('${workId}')
+			require('node:fs').writeFileSync(${JSON.stringify(sawAtSignal)}, last.step)
+			process.exit(0)
+		})
+		console.log('ready')
+		setInterval(() => {}, 1000)`
+	let pid = 0
+	t.after(() => {
+		try {
+			process.kill(pid, 'SIGKILL')
+		} catch {}
+	})
+	const reply = await runWork(
+		workspace,
+		workId,
+		{},
+		{
+			'qa.sample': {
+				...sample,
+				run: async (run) => {
+					const started = spawn(process.execPath, ['-e', child], {
+						env: { ...process.env, ...run.env },
+						stdio: ['ignore', 'pipe', 'inherit'],
+					})
+					pid = started.pid!
+					await once(started.stdout, 'data')
+				},
+			},
+		}
+	)
+	assert.equal(reply.data.state, 'failed')
+	const failure = (reply.data.events as Array<{ step: string; detail: Record<string, unknown> }>).at(-1)!
+	assert.deepEqual(failure.detail.reasons, ['The built-in consumer ended without a result.'])
+	assert.equal(readFileSync(sawAtSignal, 'utf8'), 'failed')
+})
+
 async function startUi(t: TestContext, workspace: string) {
 	const server = spawn(binary, ['ui', '--port', '0', '--json', '--workspace', workspace], {
 		cwd: workspace,

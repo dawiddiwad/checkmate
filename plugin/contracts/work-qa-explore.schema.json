@@ -1,0 +1,27 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "work-qa-explore.schema.json",
+	"description": "The input of a qa.explore work: the exploration that the built-in QA consumer runs.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["explorationId", "build", "instance", "level", "testers"],
+	"properties": {
+		"explorationId": {
+			"$ref": "identifier.schema.json"
+		},
+		"build": {
+			"$ref": "build.schema.json"
+		},
+		"instance": {
+			"$ref": "identifier.schema.json"
+		},
+		"level": {
+			"$ref": "exploration.schema.json#/properties/level"
+		},
+		"testers": {
+			"type": "integer",
+			"minimum": 0,
+			"maximum": 10
+		}
+	}
+}

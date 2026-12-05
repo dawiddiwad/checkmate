@@ -1,6 +1,16 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+	closeSync,
+	existsSync,
+	mkdirSync,
+	openSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import type { Reply, Store } from './store.ts'
 import type { Actions, Work } from './types.ts'
@@ -31,13 +41,48 @@ import {
 	oraclePermitInput,
 	oracleTriageInput,
 } from './oracle.ts'
+import type { Ended } from './processes.ts'
+import { endOwned, ownerName, refreshOwned, startOwning, stopOwning } from './processes.ts'
+import {
+	endFailed,
+	exploreCheck,
+	exploreComplete,
+	exploreInput,
+	followCheck,
+	followComplete,
+	followInput,
+	consumerOnly,
+	launchHarness,
+	stopCancelled,
+} from './explore-work.ts'
+import { driveWork } from './explorers.ts'
 
 export type WorkBody = Work
 export type WorkType = {
 	input: (value: unknown) => unknown
 	check: (store: Store, work: WorkBody, reply: unknown) => string[]
-	complete?: (store: Store, work: WorkBody, reply: unknown, operationId: string) => Record<string, unknown>
+	complete?: (
+		store: Store,
+		work: WorkBody,
+		reply: unknown,
+		operationId: string,
+		at: string
+	) => Record<string, unknown>
 	run?: (run: BuiltinRun) => Promise<void>
+	cancelled?: (store: Store, work: WorkBody, operationId: string, at: string, writer: string, reason: string) => void
+	// Runs in the transaction that records the failure, so the subject of the work ends with the work.
+	failed?: (
+		store: Store,
+		work: WorkBody,
+		operationId: string,
+		at: string,
+		reasons: string[],
+		detail: Record<string, unknown>
+	) => void
+	// The harness that the request of this work fixed. Without it, the route gives the harness.
+	harness?: (store: Store, work: WorkBody) => Harness | undefined
+	// The reason why the built-in consumer cannot run this work, when its request did not prepare a local run.
+	notLocal?: (store: Store, work: WorkBody) => string | undefined
 }
 export type BuiltinRun = {
 	workspace: string
@@ -54,6 +99,26 @@ export const workTypes: WorkTypes = {
 	'oracle.accept': { input: oracleAcceptInput, check: oracleCheck },
 	'oracle.triage': { input: oracleTriageInput, check: oracleCheck },
 	'oracle.permit': { input: oraclePermitInput, check: oracleCheck },
+	'qa.explore': {
+		input: exploreInput,
+		check: exploreCheck,
+		complete: exploreComplete,
+		run: driveWork,
+		cancelled: stopCancelled,
+		failed: endFailed,
+		harness: launchHarness,
+		notLocal: consumerOnly,
+	},
+	'qa.follow': {
+		input: followInput,
+		check: followCheck,
+		complete: followComplete,
+		run: driveWork,
+		cancelled: stopCancelled,
+		failed: endFailed,
+		harness: launchHarness,
+		notLocal: consumerOnly,
+	},
 }
 
 export type WorkEvent = {
@@ -166,6 +231,10 @@ function workEvents(store: Store, workId: string): WorkEvent[] {
 	).map((row) => ({ ...row, detail: JSON.parse(row.detail) }))
 }
 
+export function stateOfWork(store: Store, workId: string, now = new Date()) {
+	return loadWork(store, workId, now).state.state
+}
+
 function loadWork(store: Store, workId: string, now: Date) {
 	const row = one<{ sha256: string; body: string }>(store, 'SELECT sha256, body FROM work WHERE work_id = ?', workId)
 	requireCondition(row, `Unknown work: ${workId}`)
@@ -242,7 +311,7 @@ function requestInput(store: Store, input: WorkRequest, types: WorkTypes) {
 	return { cause, deadlineSeconds, attempts, dedupeKey }
 }
 
-function openDuplicate(store: Store, type: string, dedupeKey: string | null, now: Date) {
+export function openDuplicate(store: Store, type: string, dedupeKey: string | null, now: Date) {
 	if (dedupeKey === null) return undefined
 	return all<{ work_id: string }>(
 		store,
@@ -466,11 +535,14 @@ export function claimBuiltinWork(store: Store, workId: string, startedFor?: numb
 					'Checkmate starts a runner for the current attempt.'
 				)
 				const route = requireBuiltinRoute(store, body)
+				const notLocal = workTypes[body.type]?.notLocal?.(store, body)
+				requireCondition(!notLocal, notLocal ?? '')
+				const harness = workTypes[body.type]?.harness?.(store, body) ?? route.harness
 				return {
-					consumer: `${workService(body.type)}:${route.harness}`,
+					consumer: `${workService(body.type)}:${harness}`,
 					kind: 'builtin',
 					claimSeconds: route.claimSeconds,
-					harness: route.harness,
+					harness,
 				}
 			})
 	)
@@ -665,7 +737,7 @@ export function finishWork(
 					},
 					subjects: [],
 				}
-			const extra = types[body.type].complete?.(store, body, reply, operationId) ?? {}
+			const extra = types[body.type].complete?.(store, body, reply, operationId, at) ?? {}
 			const detail = { claim: claim.attempt, tokenSha256: claim.tokenSha256, reply, completed: extra }
 			addEvent(store, body.workId, { step: 'result', who: claim.consumer, detail }, operationId, at)
 			return {
@@ -676,7 +748,13 @@ export function finishWork(
 	)
 }
 
-export function failWork(store: Store, actor: string | undefined, input: NonNullable<Actions['fail_work']>) {
+// detail is what a built-in consumer knows about the failure. It goes to the failed step of the work type.
+export function failWork(
+	store: Store,
+	actor: string | undefined,
+	input: NonNullable<Actions['fail_work']>,
+	detail: Record<string, unknown> = {}
+) {
 	const cause = requireChoice(input.cause, failCauses, 'failure cause')
 	requireWellFormed(
 		Array.isArray(input.reasons) && input.reasons.length >= 1 && input.reasons.length <= 10,
@@ -713,6 +791,8 @@ export function failWork(store: Store, actor: string | undefined, input: NonNull
 				operationId,
 				at
 			)
+			if (Object.hasOwn(workTypes, body.type))
+				workTypes[body.type].failed?.(store, body, operationId, at, input.reasons, detail)
 			return {
 				reply: completed(body.workId, {
 					workId: body.workId,
@@ -777,20 +857,41 @@ export function releaseWork(store: Store, actor: string | undefined, input: { to
 	)
 }
 
+export function insertCancel(
+	store: Store,
+	operationId: string,
+	at: string,
+	writer: string,
+	input: NonNullable<Actions['cancel_work']>
+) {
+	const { body, state } = loadWork(store, input.workId, new Date(at))
+	if (state.state === 'cancelled') return { body, claim: null, recorded: false }
+	requireCondition(
+		!terminalSteps.includes(state.state),
+		`Work ${body.workId} is ${state.state}. Only a work that is not finished can be cancelled.`
+	)
+	const claim = state.state === 'claimed' ? state.claim!.attempt : null
+	addEvent(
+		store,
+		body.workId,
+		{ step: 'cancelled', who: writer, detail: { reason: input.reason, claim } },
+		operationId,
+		at
+	)
+	if (Object.hasOwn(workTypes, body.type))
+		workTypes[body.type].cancelled?.(store, body, operationId, at, writer, input.reason)
+	return { body, claim, recorded: true }
+}
+
 export function cancelWork(store: Store, actor: string | undefined, input: NonNullable<Actions['cancel_work']>) {
 	requireText(input.reason, 'cancel reason')
 	return write(store, { actor, command: 'work cancel', subject: input.workId, input }, (operationId, at, writer) => {
-		const { body, state } = loadWork(store, input.workId, new Date(at))
-		if (state.state === 'cancelled')
+		const { body, claim, recorded } = insertCancel(store, operationId, at, writer, input)
+		if (!recorded)
 			return {
-				reply: completed(body.workId, { workId: body.workId, state: state.state, recorded: false }),
+				reply: completed(body.workId, { workId: body.workId, state: 'cancelled', recorded: false }),
 				subjects: [],
 			}
-		requireCondition(
-			!terminalSteps.includes(state.state),
-			`Work ${body.workId} is ${state.state}. Only a work that is not finished can be cancelled.`
-		)
-		const claim = writeCancelled(store, body.workId, state, operationId, at, writer, input.reason)
 		return {
 			reply: completed(body.workId, { workId: body.workId, state: 'cancelled', claim, recorded: true }),
 			subjects: workSubjects(body),
@@ -1161,6 +1262,9 @@ export function nextWork(store: Store, filter: NonNullable<Actions['next_work']>
 }
 
 const strandedSeconds = 30
+const ownedRefreshTicks = 2
+const ownerOfName = 'CHECKMATE_OWNER_OF'
+const stopMilliseconds = 1500
 
 function runnersFolder(workspace: string) {
 	return join(workspace, '.checkmate', 'tmp', 'runners')
@@ -1236,31 +1340,56 @@ export function earlierRunnerText(workId: string, pid: number) {
 	return `The runner of an earlier claim of ${workId} still runs (process ${pid}). It can still act on the target until it ends.`
 }
 
-export function startWorkRunner(workspace: string, workId: string, attempt: number, env: Env) {
+// Takes the right to start the runner of one attempt. Only one process gets it.
+export function reserveRunner(workspace: string, workId: string, attempt: number) {
 	mkdirSync(runnersFolder(workspace), { recursive: true })
-	const marker = markerPath(workspace, workId, attempt)
 	try {
-		closeSync(openSync(marker, 'wx'))
+		closeSync(openSync(markerPath(workspace, workId, attempt), 'wx'))
+		return true
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
 		throw error
 	}
+}
+
+export function releaseRunner(workspace: string, workId: string, attempt: number) {
+	rmSync(markerPath(workspace, workId, attempt), { force: true })
+}
+
+// Starts the runner of one attempt. A requester that reserved the runner in its request transaction
+// passes reserved, so the runner always starts in the environment of the requester.
+export function startWorkRunner(workspace: string, workId: string, attempt: number, env: Env, reserved = false) {
+	if (!reserved && !reserveRunner(workspace, workId, attempt)) return false
+	const marker = markerPath(workspace, workId, attempt)
 	try {
 		const log = openSync(join(workspace, '.checkmate', 'tmp', `work-${workId}.log`), 'a')
 		try {
 			const child = spawn(
 				process.execPath,
 				[checkmateScript(), 'work', 'run', workId, '--attempt', String(attempt), '--workspace', workspace],
-				{ cwd: workspace, env, detached: true, stdio: ['ignore', log, log] }
+				{
+					cwd: workspace,
+					// The runner gets the owner mark of its claim at its start, so the runner is a proven
+					// process of the claim too.
+					env: {
+						...env,
+						[ownerName]: randomBytes(16).toString('hex'),
+						[ownerOfName]: `${workId}.${attempt}`,
+					},
+					detached: true,
+					stdio: ['ignore', log, log],
+				}
 			)
-			child.once('error', () => rmSync(marker, { force: true }))
+			// A requester that could not start its runner keeps the reservation. So no other process starts
+			// the runner in another environment: the work is stranded, and a person runs it.
+			child.once('error', () => reserved || rmSync(marker, { force: true }))
 			if (child.pid !== undefined) writeFileSync(marker, JSON.stringify({ pid: child.pid }))
 			child.unref()
 		} finally {
 			closeSync(log)
 		}
 	} catch (error) {
-		rmSync(marker, { force: true })
+		if (!reserved) rmSync(marker, { force: true })
 		throw error
 	}
 	return true
@@ -1269,16 +1398,17 @@ export function startWorkRunner(workspace: string, workId: string, attempt: numb
 function builtinState(store: Store, workId: string, now: Date) {
 	const { body, state } = loadWork(store, workId, now)
 	if (state.state !== 'requested' || !isRouted(body.type)) return undefined
+	if (workTypes[body.type]?.notLocal?.(store, body)) return undefined
 	return routeOf(store, body.type).consumer === 'builtin' ? state : undefined
 }
 
-function startRunnerOf(store: Store, workId: string, env: Env) {
+export function startRunnerOf(store: Store, workId: string, env: Env, reserved = false) {
 	const state = builtinState(store, workId, new Date())
 	if (state === undefined) return null
 	const earlier = earlierRunner(store.workspace, workId, state)
 	if (earlier !== null) return `waiting: ${earlierRunnerText(workId, earlier)}`
 	try {
-		return startWorkRunner(store.workspace, workId, state.attempt, env) ? 'started' : 'running'
+		return startWorkRunner(store.workspace, workId, state.attempt, env, reserved) ? 'started' : 'running'
 	} catch (error) {
 		return `not started: ${(error as Error).message}. The next work command or the review UI starts it.`
 	}
@@ -1303,6 +1433,66 @@ function isStranded(store: Store, workId: string) {
 
 export function strandedText(workId: string) {
 	return `Work ${workId} waits: its runner stopped before it claimed. Run checkmate work run ${workId}.`
+}
+
+function ownedFolder(workspace: string) {
+	return join(workspace, '.checkmate', 'tmp', 'owned')
+}
+
+// True when the claim has ended for good: the work has a stored end, or another claim. An expiry that
+// only the clock shows is not enough: a report that holds the write lock can still renew the claim.
+// settleWork stores the expiry under the write lock.
+function claimOver(store: Store, workId: string, claim: number) {
+	const { state } = loadWork(store, workId, new Date())
+	return state.pending === undefined && !(state.state === 'claimed' && state.claim!.attempt === claim)
+}
+
+export type LostProcesses = Ended & { workId: string }
+
+// Ends the processes of each claim that has ended for good. A live claim is never touched. Give a work
+// to end only the processes of its claims. Returns each claim that still has a process, or whose
+// processes are not known. An expiry that is not stored yet is no end: call settleWork first.
+export function endLostProcesses(store: Store, only?: string): LostProcesses[] {
+	const folder = ownedFolder(store.workspace)
+	if (!existsSync(folder)) return []
+	return readdirSync(folder).flatMap((name) => {
+		const [, workId, claim] = /^([^.]+)\.(\d+)$/.exec(name) ?? []
+		if (!workId || (only !== undefined && workId !== only)) return []
+		if (!one(store, 'SELECT 1 FROM work WHERE work_id = ?', workId)) return []
+		if (!claimOver(store, workId, Number(claim))) return []
+		const ended = endOwned(join(folder, name))
+		return ended.left.length || ended.unproven.length || ended.unknown ? [{ workId, ...ended }] : []
+	})
+}
+
+// Ends one process of the live claim of a work, with the processes under it. This is for the stop of one
+// tester: the claim stays live.
+export function endClaimProcess(store: Store, workId: string, pid: number): Ended {
+	const { state } = loadWork(store, workId, new Date())
+	if (state.state !== 'claimed') return { left: [], unproven: [] }
+	return endOwned(join(ownedFolder(store.workspace), `${workId}.${state.claim!.attempt}`), 5000, pid)
+}
+
+// True when a claim of the work still has a record of processes: they are not proven to have ended.
+export function hasOwnedProcesses(store: Store, workId: string) {
+	const folder = ownedFolder(store.workspace)
+	return existsSync(folder) && readdirSync(folder).some((name) => name.startsWith(`${workId}.`))
+}
+
+export function lostText(lost: LostProcesses[]) {
+	return lost
+		.map((item) =>
+			[
+				item.left.length ? `processes ${item.left.join(', ')} of ${item.workId} are still alive` : '',
+				item.unproven.length
+					? `processes ${item.unproven.join(', ')} are in the record of ${item.workId}, but Checkmate cannot prove that the test started them, so it sent no signal`
+					: '',
+				item.unknown ? `the processes of ${item.workId} are not known: ${item.unknown}` : '',
+			]
+				.filter(Boolean)
+				.join('; ')
+		)
+		.join('. ')
 }
 
 function withStore<T>(workspace: string, use: (store: Store) => T) {
@@ -1340,7 +1530,7 @@ function failBuiltin(workspace: string, consumer: string, token: string, reason:
 function claimForRun(workspace: string, workId: string, attempt: number | undefined) {
 	try {
 		const reply = withStore(workspace, (store) => claimBuiltinWork(store, workId, attempt))
-		const data = reply.data as { consumer: string; harness: Harness; token: string }
+		const data = reply.data as { consumer: string; harness: Harness; token: string; claim: number }
 		const body = withStore(workspace, (store) => loadWork(store, workId, new Date()).body)
 		return { ...data, body }
 	} catch (error) {
@@ -1358,17 +1548,39 @@ export async function runWork(
 	stopSeconds = 10,
 	attempt?: number
 ) {
-	const { consumer, harness, body, token } = claimForRun(workspace, workId, attempt)
+	const { consumer, harness, body, token, claim } = claimForRun(workspace, workId, attempt)
+	// The dispatcher gave this runner the owner mark of the claim. A runner that a person starts makes one.
+	const owner =
+		attempt !== undefined && env[ownerOfName] === `${workId}.${attempt}` && env[ownerName]
+			? env[ownerName]
+			: randomBytes(16).toString('hex')
+	const record = join(ownedFolder(workspace), `${workId}.${claim}`)
+	// The record exists before the first child starts, and each child gets the owner mark.
+	startOwning(record, owner)
+	const over = () => {
+		try {
+			return withStore(workspace, (store) => {
+				settleWork(store)
+				return claimOver(store, workId, claim)
+			})
+		} catch (error) {
+			if (!isBusy(error)) console.error(`Could not read the claim of ${workId}: ${(error as Error).message}`)
+			return false
+		}
+	}
 	const run = Object.hasOwn(types, body.type) ? types[body.type].run : undefined
 	if (!run)
 		failBuiltin(workspace, consumer, token, `Work type ${body.type} has no built-in consumer in this version.`)
 	else {
 		const controller = new AbortController()
+		let ticks = 0
 		const watch = setInterval(() => {
 			try {
-				if (!claimLive(workspace, token)) controller.abort()
+				if (ticks++ % ownedRefreshTicks === 0) refreshOwned()
+				// The run stops only when the claim has ended for good. An error of the read ends nothing.
+				if (!claimLive(workspace, token) && over()) controller.abort()
 			} catch (error) {
-				if (!isBusy(error)) controller.abort()
+				if (!isBusy(error)) console.error(`Could not watch ${workId}: ${(error as Error).message}`)
 			}
 		}, 1000)
 		const stopped = new Promise<void>((resolve) =>
@@ -1382,7 +1594,7 @@ export async function runWork(
 					token,
 					harness,
 					signal: controller.signal,
-					env: { ...env, CHECKMATE_WORK: token, CHECKMATE_HARNESS: harness },
+					env: { ...env, CHECKMATE_WORK: token, CHECKMATE_HARNESS: harness, [ownerName]: owner },
 				}),
 				stopped,
 			])
@@ -1390,8 +1602,16 @@ export async function runWork(
 			failBuiltin(workspace, consumer, token, error instanceof Error ? error.message : String(error))
 		} finally {
 			clearInterval(watch)
-			controller.abort()
 		}
+		// A run that returns with a live claim wrote no end. The runner fails the work, so the claim ends
+		// before any of its processes is ended.
+		if (!over()) failBuiltin(workspace, consumer, token, 'The built-in consumer ended without a result.')
+		controller.abort()
 	}
+	// The processes of a claim are ended only after the claim has ended for good. If that is not known,
+	// they stay, and the record stays for the next work command or start.
+	if (over()) endOwned(record, stopMilliseconds)
+	else console.error(`The claim of ${workId} has no stored end. Its processes were not ended.`)
+	stopOwning()
 	return withStore(workspace, (store) => showWork(store, workId))
 }

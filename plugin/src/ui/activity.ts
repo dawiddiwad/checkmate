@@ -274,6 +274,6 @@ export function allRuns(store: Store): Run[] {
 
 export function runningCount(store: Store) {
 	return all<{ exploration_id: string }>(store, 'SELECT exploration_id FROM explorations').filter((row) =>
-		isRunning(explorationState(explorationEvents(store, row.exploration_id)))
+		isRunning(explorationState(store, row.exploration_id))
 	).length
 }

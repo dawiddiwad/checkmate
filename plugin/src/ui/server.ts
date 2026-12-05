@@ -9,8 +9,10 @@ import {
 	finishWork,
 	releaseWork,
 	reportWork,
+	requireClaimNumber,
 	requireTakeable,
 	settleWork,
+	earlierRunnerText,
 	strandedText,
 	takeWork,
 	workDetail,
@@ -2583,14 +2585,35 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		}
 		if (action === 'take') return takeAction(request, form, workId, actor, cookies, again)
 		if (action === 'stop') return stopAction(request, form, workId, actor, cookies, again)
-		const token = heldToken(store, store.workspace, workId, actor)
-		if (!token)
+		const held = heldToken(store, store.workspace, workId, actor)
+		if (!held)
 			return again(`You hold no claim of ${workId} in this browser. Nothing is recorded. Load the page again.`)
+		const token = { value: held.token, claim: Number(form.get('claim')) }
+		if (!Number.isInteger(token.claim) || token.claim < 1)
+			return again(`This form names no claim of ${workId}. Nothing is recorded. Load the page again.`)
 		if (action === 'report') return reportAction(request, form, workId, actor, token, cookies, again)
-		if (action === 'finish')
+		if (action === 'finish') {
+			if (detail.earlierRunner !== null)
+				return again(
+					`${earlierRunnerText(workId, detail.earlierRunner)} Nothing is recorded. Finish after it ends.`,
+					null,
+					409
+				)
 			return finishAction(request, form, detail.work.type, workId, actor, token, cookies, state, again)
+		}
 		if (action === 'fail') return failAction(request, form, workId, actor, token, cookies, state, again)
 		return releaseAction(request, form, workId, actor, token, cookies, again)
+	}
+
+	type FormToken = { value: string; claim: number }
+
+	function underClaim<T>(token: FormToken, change: () => T) {
+		store.work = (at) => requireClaimNumber(store, token.value, token.claim, at)
+		try {
+			return change()
+		} finally {
+			store.work = undefined
+		}
 	}
 
 	type Again = (error: string | null, field?: string | null, status?: number) => void
@@ -2645,17 +2668,19 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		form: URLSearchParams,
 		workId: string,
 		actor: string,
-		token: string,
+		token: FormToken,
 		cookies: string[],
 		again: Again
 	) {
 		const text = form.get('text')?.trim() ?? ''
 		attempt(again, () => {
-			const reply = reportWork(store, actor, {
-				token,
-				seq: Number(form.get('seq')),
-				items: text ? [{ kind: 'activity', text }] : [],
-			})
+			const reply = underClaim(token, () =>
+				reportWork(store, actor, {
+					token: token.value,
+					seq: Number(form.get('seq')),
+					items: text ? [{ kind: 'activity', text }] : [],
+				})
+			)
 			if (reply.data.recorded === false)
 				return again(
 					'A later report exists. Checkmate did not record this one. Load the page again.',
@@ -2672,7 +2697,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		type: string,
 		workId: string,
 		actor: string,
-		token: string,
+		token: FormToken,
 		cookies: string[],
 		state: WorkPageState,
 		again: Again
@@ -2681,7 +2706,9 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const parsed = fields ? { reply: formReply(fields, state.values) } : jsonReply(state.values[replyField.name])
 		if ('error' in parsed) return again(parsed.error, `work-finish-${replyField.name}`)
 		attempt(again, () => {
-			const reply = finishWork(store, actor, { token, reply: parsed.reply }, options.workTypes)
+			const reply = underClaim(token, () =>
+				finishWork(store, actor, { token: token.value, reply: parsed.reply }, options.workTypes)
+			)
 			if (reply.status === 'rejected')
 				return refuse(
 					request,
@@ -2695,7 +2722,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 						),
 					cookies
 				)
-			forgetClaimToken(store.workspace, workId)
+			forgetClaimToken(store.workspace, workId, token.value)
 			workDone(request, workId, cookies, `Finished ${workId}`)
 		})
 	}
@@ -2705,7 +2732,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		form: URLSearchParams,
 		workId: string,
 		actor: string,
-		token: string,
+		token: FormToken,
 		cookies: string[],
 		state: WorkPageState,
 		again: Again
@@ -2732,8 +2759,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				cookies
 			)
 		attempt(again, () => {
-			failWork(store, actor, { token, cause, reasons })
-			forgetClaimToken(store.workspace, workId)
+			underClaim(token, () => failWork(store, actor, { token: token.value, cause, reasons }))
+			forgetClaimToken(store.workspace, workId, token.value)
 			workDone(request, workId, cookies, `Failed ${workId}`)
 		})
 	}
@@ -2743,13 +2770,15 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		form: URLSearchParams,
 		workId: string,
 		actor: string,
-		token: string,
+		token: FormToken,
 		cookies: string[],
 		again: Again
 	) {
 		attempt(again, () => {
-			releaseWork(store, actor, { token, reason: form.get('reason') ?? undefined })
-			forgetClaimToken(store.workspace, workId)
+			underClaim(token, () =>
+				releaseWork(store, actor, { token: token.value, reason: form.get('reason') ?? undefined })
+			)
+			forgetClaimToken(store.workspace, workId, token.value)
 			workDone(request, workId, cookies, `Gave ${workId} back`)
 		})
 	}

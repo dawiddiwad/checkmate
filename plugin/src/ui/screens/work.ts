@@ -5,7 +5,15 @@ import type { Context, Page } from '../layout.ts'
 import type { WorkForm } from '../work-forms.ts'
 import { isRouted } from '../../settings.ts'
 import { needsYou } from '../../views.ts'
-import { checkWork, failCauses, strandedText, workDetail, workService, workTypes } from '../../work.ts'
+import {
+	checkWork,
+	earlierRunnerText,
+	failCauses,
+	strandedText,
+	workDetail,
+	workService,
+	workTypes,
+} from '../../work.ts'
 import { stopWorkDialog } from '../actions.ts'
 import { button } from '../components/button.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
@@ -120,7 +128,8 @@ function workFacts(detail: WorkDetail, now: number) {
 			['State', workMark(detail)],
 			['Route', detail.route ? routeName(detail.route) : 'Core owns this work'],
 			['Requested', html`${work.requestedBy}, ${ago(work.requestedAt, now)}`],
-			['Attempt', `${detail.attempt} of ${work.attempts}`],
+			['Claims', detail.attempt ? String(detail.attempt) : false],
+			['Attempts used', `${detail.spent} of ${work.attempts}`],
 			['Deadline', deadlineOf(detail)],
 			[
 				'Taken by',
@@ -153,6 +162,10 @@ function choice(n: number, label: string, attrs: Record<string, string | boolean
 
 function csrfField(context: Context) {
 	return html`<input type="hidden" name="csrf" value="${context.csrf}" />`
+}
+
+function claimFields(context: Context, detail: WorkDetail) {
+	return html`${csrfField(context)}<input type="hidden" name="claim" value="${detail.claim!.attempt}" />`
 }
 
 function errorLine(state: WorkPageState) {
@@ -255,7 +268,7 @@ function reportForm(context: Context, detail: WorkDetail, state: WorkPageState, 
 				: ''
 		}
 		<form method="post" action="/work/${detail.work.workId}/report" class="sc-form">
-			${csrfField(context)}
+			${claimFields(context, detail)}
 			<input type="hidden" name="seq" value="${detail.nextSeq}" />
 			${field({ id: 'work-report-text', label: 'What you are doing', control: textInput({ id: 'work-report-text', name: 'text', value: state.values.text ?? '', attrs: { maxlength: 500, autocomplete: 'off' } }), help: 'A report renews the claim.' })}
 			<div class="sc-row-btns" data-choose>${choice(1, 'Report', {})}</div>
@@ -317,7 +330,7 @@ function finishForm(context: Context, detail: WorkDetail, state: WorkPageState) 
 				: ''
 		}
 		<form method="post" action="/work/${workId}/finish" class="sc-form">
-			${csrfField(context)} ${formFields(form, state)}
+			${claimFields(context, detail)} ${formFields(form, state)}
 			<div class="sc-row-btns" data-choose>${choice(2, 'Finish work', finishAsk(workId), 'primary')}</div>
 		</form>
 	</section>`
@@ -342,10 +355,11 @@ function failSummary(workId: string) {
 	return `Checkmate records that ${workId} failed, with this cause and these reasons. The work ends.`
 }
 
-function failConfirm(context: Context, workId: string, state: WorkPageState) {
+function failConfirm(context: Context, detail: WorkDetail, state: WorkPageState) {
+	const { workId } = detail.work
 	const cause = state.values.cause as (typeof failCauses)[number]
 	return html`<form method="post" action="/work/${workId}/fail" class="sc-form">
-		${csrfField(context)}
+		${claimFields(context, detail)}
 		<input type="hidden" name="cause" value="${cause}" />
 		<input type="hidden" name="reasons" value="${state.values.reasons ?? ''}" />
 		<div class="confirm-box">
@@ -361,9 +375,10 @@ function failConfirm(context: Context, workId: string, state: WorkPageState) {
 	</form>`
 }
 
-function failChoose(context: Context, workId: string, state: WorkPageState) {
+function failChoose(context: Context, detail: WorkDetail, state: WorkPageState) {
+	const { workId } = detail.work
 	return html`<form method="post" action="/work/${workId}/fail" class="sc-form" data-verdict-form>
-		${csrfField(context)} ${causeSelect(state)}
+		${claimFields(context, detail)} ${causeSelect(state)}
 		${field({ id: 'work-fail-reasons', label: 'Reason', control: textArea({ id: 'work-fail-reasons', name: 'reasons', rows: 3, value: state.values.reasons ?? '', attrs: { required: true, 'data-rationale': true, 'data-missing': 'Write at least one reason.' } }), help: 'Write one reason on each line. Give 1 to 10 reasons.' })}
 		<div class="confirm-box" data-confirm hidden>
 			<p class="sc-label">Confirm</p>
@@ -386,10 +401,9 @@ function failChoose(context: Context, workId: string, state: WorkPageState) {
 }
 
 function failForm(context: Context, detail: WorkDetail, state: WorkPageState) {
-	const { workId } = detail.work
 	return html`<section class="sc-card" aria-labelledby="work-fail-h">
 		<h2 id="work-fail-h">Fail</h2>
-		${state.confirmFail ? failConfirm(context, workId, state) : failChoose(context, workId, state)}
+		${state.confirmFail ? failConfirm(context, detail, state) : failChoose(context, detail, state)}
 	</section>`
 }
 
@@ -398,17 +412,26 @@ function releaseForm(context: Context, detail: WorkDetail, state: WorkPageState)
 	return html`<section class="sc-card" aria-labelledby="work-release-h">
 		<h2 id="work-release-h">Give this work back</h2>
 		<form method="post" action="/work/${workId}/release" class="sc-form">
-			${csrfField(context)}
+			${claimFields(context, detail)}
 			${field({ id: 'work-release-reason', label: 'Reason (optional)', control: textInput({ id: 'work-release-reason', name: 'reason', value: state.values.reason ?? '', attrs: { maxlength: 500, autocomplete: 'off' } }), help: 'The work waits for a consumer again.' })}
 			<div class="sc-row-btns" data-choose>${choice(4, 'Give back', {}, 'quiet')} ${stopChoice(5)}</div>
 		</form>
 	</section>`
 }
 
+function earlierRunnerNotice(detail: WorkDetail) {
+	return notice({
+		kind: 'warn',
+		content: `${earlierRunnerText(detail.work.workId, detail.earlierRunner!)} Do not act on the target yet. You can finish after it ends.`,
+	})
+}
+
 function ownMove(store: Store, context: Context, detail: WorkDetail, state: WorkPageState, types: WorkTypes) {
 	const now = Date.now()
-	return html`${checkPanel(store, detail, types)} ${reportForm(context, detail, state, now)}
-	${finishForm(context, detail, state)} ${failForm(context, detail, state)} ${releaseForm(context, detail, state)}`
+	const waits = detail.earlierRunner !== null
+	return html`${waits ? earlierRunnerNotice(detail) : ''} ${checkPanel(store, detail, types)}
+	${reportForm(context, detail, state, now)} ${waits ? '' : finishForm(context, detail, state)}
+	${failForm(context, detail, state)} ${releaseForm(context, detail, state)}`
 }
 
 function terminalEvent(detail: WorkDetail) {

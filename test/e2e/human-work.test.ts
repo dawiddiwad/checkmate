@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, statSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Browser } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
 import { actor, directory, endProcessesIn, store } from '../support.ts'
@@ -7,19 +10,22 @@ import { all, closeStore, openStore, type Store } from '../../plugin/src/store.t
 import { defaultServices, humanClaimSeconds, saveServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
 import {
+	claimBuiltinWork,
 	claimWork,
+	dispatchWork,
 	failWork,
 	finishWork,
 	guardWorkWrites,
 	releaseWork,
 	reportWork,
 	requestWork,
+	settleWork,
 	takeWork,
 	workDetail,
 	type WorkTypes,
 } from '../../plugin/src/work.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
-import { claimTokenPath } from '../../plugin/src/ui/work-claims.ts'
+import { claimTokenPath, forgetClaimToken } from '../../plugin/src/ui/work-claims.ts'
 
 let browser: Browser
 
@@ -350,11 +356,11 @@ test('Fail, give back, and stop a work from its page', async ({ t }) => {
 		assert.equal((await postForm(url, `/work/${workId}/take`, {})).status, 303)
 
 	const fields = { cause: 'tool_unavailable', reasons: 'The build server is down.\nNo shell on the host.' }
-	const asked = await postForm(url, `/work/${failing}/fail`, { ...fields, verdict: 'fail' })
+	const asked = await postForm(url, `/work/${failing}/fail`, { ...fields, claim: '1', verdict: 'fail' })
 	assert.equal(asked.status, 200)
 	assert.match(asked.text, /Checkmate records that .* failed, with this cause and these reasons/)
 	assert.equal(workDetail(opened, failing).state, 'claimed')
-	const failed = await postForm(url, `/work/${failing}/fail`, { ...fields, confirmed: '1' })
+	const failed = await postForm(url, `/work/${failing}/fail`, { ...fields, claim: '1', confirmed: '1' })
 	assert.equal(failed.status, 303)
 	const last = steps(opened, failing).at(-1)!
 	assert.deepEqual(
@@ -364,7 +370,10 @@ test('Fail, give back, and stop a work from its page', async ({ t }) => {
 	assert.equal(existsSync(claimTokenPath(workspace, failing)), false)
 	assert.match((await getPage(url, `/work/${failing}`)).text, /dana failed this work, [\s\S]*No tool available/)
 
-	assert.equal((await postForm(url, `/work/${released}/release`, { reason: 'Wrong person.' })).status, 303)
+	assert.equal(
+		(await postForm(url, `/work/${released}/release`, { claim: '1', reason: 'Wrong person.' })).status,
+		303
+	)
 	assert.equal(workDetail(opened, released).state, 'requested')
 	assert.equal(existsSync(claimTokenPath(workspace, released)), false)
 	assert.match((await getPage(url, `/work/${released}`)).text, /given back by dana: Wrong person\./)
@@ -441,15 +450,212 @@ test('A work type with no form takes its reply as JSON and refuses text that is 
 	assert.match(mine.text, /Checkmate has no form for factory\.build yet/)
 	assert.match(mine.text, /Reply as JSON/)
 	const before = steps(opened, workId).length
-	const invalid = await postForm(url, `/work/${workId}/finish`, { reply: '{"build":' })
+	const invalid = await postForm(url, `/work/${workId}/finish`, { claim: '1', reply: '{"build":' })
 	assert.equal(invalid.status, 422)
 	assert.match(invalid.text, /The reply is not valid JSON/)
 	assert.match(invalid.text, /\{&quot;build&quot;:<\/textarea>/)
 	assert.equal(steps(opened, workId).length, before)
-	const empty = await postForm(url, `/work/${workId}/finish`, { reply: '' })
+	const empty = await postForm(url, `/work/${workId}/finish`, { claim: '1', reply: '' })
 	assert.equal(empty.status, 422)
 	assert.match(empty.text, /The reply needs the build ID\./)
-	const done = await postForm(url, `/work/${workId}/finish`, { reply: '{"build":"b-2"}' })
+	const done = await postForm(url, `/work/${workId}/finish`, { claim: '1', reply: '{"build":"b-2"}' })
 	assert.equal(done.status, 303)
 	assert.deepEqual(steps(opened, workId).at(-1)!.detail.reply, { build: 'b-2' })
+})
+
+test('A stale form of an earlier claim cannot report on, finish, fail, or give back the replacement claim', async ({
+	t,
+}) => {
+	const { workspace, opened } = prepared(t)
+	const workId = request(opened)
+	const url = await ui(t, workspace)
+	assert.equal((await postForm(url, `/work/${workId}/take`, {})).status, 303)
+	assert.equal((await postForm(url, `/work/${workId}/release`, { claim: '1' })).status, 303)
+	assert.equal((await postForm(url, `/work/${workId}/take`, {})).status, 303)
+	const before = steps(opened, workId).length
+	const posts: Array<[string, Record<string, string>]> = [
+		['report', { seq: '1', text: 'Testing the checkout form' }],
+		['finish', { reply: '{"build":"b-2"}' }],
+		['fail', { cause: 'tool_unavailable', reasons: 'The build server is down.', confirmed: '1' }],
+		['release', { reason: 'Wrong person.' }],
+	]
+	for (const [action, fields] of posts) {
+		const stale = await postForm(url, `/work/${workId}/${action}`, { ...fields, claim: '1' })
+		assert.equal(stale.status, 422, action)
+		assert.match(stale.text, new RegExp(`This form is for claim 1 of ${workId}\\. Claim 2 holds the work now\\.`))
+	}
+	const unnamed = await postForm(url, `/work/${workId}/finish`, { reply: '{"build":"b-2"}' })
+	assert.equal(unnamed.status, 422)
+	assert.equal(steps(opened, workId).length, before)
+	assert.deepEqual([workDetail(opened, workId).state, workDetail(opened, workId).claim!.attempt], ['claimed', 2])
+
+	const reported = await postForm(url, `/work/${workId}/report`, { ...posts[0][1], claim: '2' })
+	assert.equal(reported.status, 303)
+	const finished = await postForm(url, `/work/${workId}/finish`, { ...posts[1][1], claim: '2' })
+	assert.equal(finished.status, 303)
+	assert.deepEqual(stepNames(opened, workId).slice(before), ['progress', 'result'])
+})
+
+test('Ctrl+Enter in the Finish form asks before it finishes, and a live report does not break the confirmation', async ({
+	t,
+}) => {
+	const { workspace, opened } = prepared(t)
+	const explore = request(opened, 'qa.explore')
+	const sampled = request(opened, 'qa.sample', 'SHOP-13')
+	const url = await ui(t, workspace)
+	const page = await browserPage(t, url)
+	const dialog = page.locator('dialog[open]')
+	await page.goto(new URL(`/work/${explore}`, url).href)
+	await page.keyboard.press('1')
+	await page.getByRole('heading', { name: 'Report progress' }).waitFor()
+	const reason = page.getByLabel('Reason for no journal entry')
+	await reason.fill('The build did not start.')
+	await reason.press('Control+Enter')
+	await dialog.waitFor()
+	assert.match(await dialog.innerText(), new RegExp(`Finish ${explore}\\?`))
+	assert.equal(workDetail(opened, explore).state, 'claimed')
+	const before = steps(opened, explore).length
+	await page.keyboard.press('Escape')
+	await page.getByText('Nothing is recorded.').waitFor()
+	assert.equal(await dialog.count(), 0)
+	assert.equal(workDetail(opened, explore).state, 'claimed')
+	assert.equal(steps(opened, explore).length, before)
+	await reason.press('Control+Enter')
+	await page.getByRole('button', { name: 'Finish work' }).last().click()
+	await page.getByRole('heading', { name: 'Outcome' }).waitFor()
+	assert.equal(workDetail(opened, explore).state, 'result')
+
+	await page.goto(new URL(`/work/${sampled}`, url).href)
+	await page.keyboard.press('1')
+	await page.getByRole('heading', { name: 'Report progress' }).waitFor()
+	await page.getByLabel('Reply as JSON').press('Control+Enter')
+	await dialog.waitFor()
+	const token = readFileSync(claimTokenPath(workspace, sampled), 'utf8').trim()
+	reportWork(opened, 'dana', { token, seq: 1, items: [{ kind: 'activity', text: 'Checked from a shell' }] })
+	await page.getByRole('cell', { name: 'Checked from a shell' }).waitFor()
+	await page.locator('[data-live-stale]', { hasText: `${sampled} changed. Review it before you send.` }).waitFor()
+	assert.equal(await dialog.count(), 1)
+	await page.getByRole('button', { name: 'Finish work' }).last().click()
+	await page.getByRole('heading', { name: 'Outcome' }).waitFor()
+	assert.equal(workDetail(opened, sampled).state, 'result')
+})
+
+test('After a take over, the runner of the earlier claim blocks Finish and a new runner until its process ends', async ({
+	t,
+}) => {
+	const { workspace, opened } = prepared(t)
+	const workId = request(opened, 'qa.sample')
+	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
+	claimBuiltinWork(opened, workId, 0)
+	const runner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' })
+	t.after(() => runner.kill())
+	const runners = join(workspace, '.checkmate', 'tmp', 'runners')
+	mkdirSync(runners, { recursive: true })
+	writeFileSync(join(runners, `${workId}.0`), JSON.stringify({ pid: runner.pid }))
+	const url = await ui(t, workspace)
+	assert.equal((await postForm(url, `/work/${workId}/take`, { over: '1' })).status, 303)
+	assert.equal(workDetail(opened, workId).earlierRunner, runner.pid)
+	const page = await getPage(url, `/work/${workId}`)
+	assert.match(
+		page.text,
+		new RegExp(`The runner of an earlier claim of ${workId} still runs \\(process ${runner.pid}\\)\\.`)
+	)
+	assert.doesNotMatch(page.text, /Finish work/)
+	const before = steps(opened, workId).length
+	const refused = await postForm(url, `/work/${workId}/finish`, { claim: '2', reply: '' })
+	assert.equal(refused.status, 409)
+	assert.match(refused.text, /Nothing is recorded\. Finish after it ends\./)
+	assert.equal(steps(opened, workId).length, before)
+	const reported = await postForm(url, `/work/${workId}/report`, { claim: '2', seq: '1', text: 'Waiting' })
+	assert.equal(reported.status, 303)
+
+	assert.equal((await postForm(url, `/work/${workId}/release`, { claim: '2' })).status, 303)
+	assert.equal(workDetail(opened, workId).state, 'requested')
+	assert.deepEqual(dispatchWork(opened, process.env).started, [])
+	assert.equal(existsSync(join(runners, `${workId}.2`)), false)
+
+	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
+	runner.kill()
+	await once(runner, 'exit')
+	assert.equal(workDetail(opened, workId).earlierRunner, null)
+	assert.equal((await postForm(url, `/work/${workId}/take`, {})).status, 303)
+	assert.match((await getPage(url, `/work/${workId}`)).text, /2: Finish work/)
+})
+
+function requestWithAttempts(opened: Store, attempts: number, subject: string) {
+	const reply = requestWork(opened, actor, { type: 'factory.build', subject, input: {}, attempts }, types)
+	assert.equal(reply.status, 'completed', reply.reasons.join(' '))
+	return reply.subject
+}
+
+async function expire(opened: Store) {
+	await new Promise((resolve) => setTimeout(resolve, 1100))
+	settleWork(opened)
+}
+
+function causes(opened: Store, workId: string) {
+	return steps(opened, workId).map((event) => `${event.step}:${event.detail.cause ?? ''}`)
+}
+
+test('A take over and a give back use no attempt, and an expired claim does', async ({ t }) => {
+	const { opened } = prepared(t)
+	saveServices(
+		opened,
+		actor,
+		services({ factory: { consumer: 'human', claimSeconds: 1 }, qa: { consumer: 'human' } })
+	)
+
+	const given = requestWithAttempts(opened, 1, 'SHOP-12')
+	releaseWork(opened, 'dana', { token: take(opened, given).token })
+	const next = claimWork(opened, actor, { workId: given, consumer: 'bot', kind: 'external', claimSeconds: 60 })
+	finishWork(opened, 'bot', { token: next.data.token as string, reply: { build: 'b-2' } }, types)
+	const detail = workDetail(opened, given)
+	assert.deepEqual([detail.state, detail.attempt, detail.spent], ['result', 2, 1])
+
+	const takenOver = requestWithAttempts(opened, 1, 'SHOP-13')
+	claimWork(opened, actor, { workId: takenOver, consumer: 'bot', kind: 'external', claimSeconds: 60 })
+	take(opened, takenOver, 'dana', 1)
+	await expire(opened)
+	assert.deepEqual(causes(opened, takenOver), [
+		'requested:',
+		'claimed:',
+		'requeued:taken_over',
+		'claimed:',
+		'expired:',
+	])
+
+	const twice = requestWithAttempts(opened, 2, 'SHOP-14')
+	releaseWork(opened, 'dana', { token: take(opened, twice).token })
+	claimWork(opened, actor, { workId: twice, consumer: 'bot', kind: 'external', claimSeconds: 1 })
+	await expire(opened)
+	assert.deepEqual([workDetail(opened, twice).state, workDetail(opened, twice).spent], ['requested', 1])
+	claimWork(opened, actor, { workId: twice, consumer: 'bot', kind: 'external', claimSeconds: 1 })
+	await expire(opened)
+	assert.deepEqual(causes(opened, twice), [
+		'requested:',
+		'claimed:',
+		'requeued:released',
+		'claimed:',
+		'requeued:claim_expired',
+		'claimed:',
+		'expired:',
+	])
+})
+
+test('A token file that cannot be removed does not fail a stop that is recorded', async ({ t }) => {
+	const { workspace, opened } = prepared(t)
+	const stopped = request(opened)
+	const kept = request(opened, 'factory.build', 'SHOP-13')
+	const url = await ui(t, workspace)
+	for (const workId of [stopped, kept]) assert.equal((await postForm(url, `/work/${workId}/take`, {})).status, 303)
+	rmSync(claimTokenPath(workspace, stopped))
+	mkdirSync(claimTokenPath(workspace, stopped))
+	assert.equal((await postForm(url, `/work/${stopped}/stop`, { reason: 'Not needed now.' })).status, 303)
+	assert.equal(workDetail(opened, stopped).state, 'cancelled')
+
+	const file = claimTokenPath(workspace, kept)
+	forgetClaimToken(workspace, kept, 'other-token')
+	assert.ok(existsSync(file))
+	forgetClaimToken(workspace, kept, readFileSync(file, 'utf8').trim())
+	assert.equal(existsSync(file), false)
 })

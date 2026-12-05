@@ -13,8 +13,11 @@ export function keepClaimToken(workspace: string, workId: string, token: string)
 	writePrivateFile(claimTokenPath(workspace, workId), token)
 }
 
-export function forgetClaimToken(workspace: string, workId: string) {
-	rmSync(claimTokenPath(workspace, workId), { force: true })
+export function forgetClaimToken(workspace: string, workId: string, token?: string) {
+	const path = claimTokenPath(workspace, workId)
+	try {
+		if (token === undefined || readPrivateFile(path) === token) rmSync(path, { force: true })
+	} catch {}
 }
 
 function claimOf(store: Store, token: string) {
@@ -31,8 +34,10 @@ export function heldToken(store: Store, workspace: string, workId: string, actor
 	if (!token) return undefined
 	const held = claimOf(store, token)
 	if (!held) {
-		forgetClaimToken(workspace, workId)
+		forgetClaimToken(workspace, workId, token)
 		return undefined
 	}
-	return held.body.workId === workId && held.claim.consumer === actor ? token : undefined
+	return held.body.workId === workId && held.claim.consumer === actor
+		? { token, claim: held.claim.attempt }
+		: undefined
 }

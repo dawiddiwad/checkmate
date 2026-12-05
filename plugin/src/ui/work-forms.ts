@@ -11,7 +11,7 @@ export const workForms: Record<string, WorkForm> = {
 		steps: [
 			'Test the build of this work on its instance.',
 			'Record each thing you find with checkmate explore log in a shell that has the claim token.',
-			'The plan needs rules before you finish. Add them on the plan page.',
+			'The plan needs rules before you finish. Add them in the rules of the plan page. A plan with no revision has no rule editor.',
 		],
 		fields: [noEntryReason],
 	},

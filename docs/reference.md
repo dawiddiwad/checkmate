@@ -225,7 +225,7 @@ Checkmate derives the state of a work from its events and the clock. No command 
 | `expired`   | The deadline passed, or the last attempt expired. This state is final.               |
 | `cancelled` | A person or Checkmate stopped the work. This state is final.                         |
 
-`work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`. The default is the claim time of the route of the service, or 120 seconds. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores a repeated `--seq`. `--items` reads a JSON array of progress items on standard input. One report is one progress event. A report without items renews the claim. A `process` item needs a built-in consumer.
+`work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`. The default is the claim time of the route of the service, or 120 seconds. A claim of the kind `human` has another default: 8 hours, or `claimSeconds` of the service when the effective route of the work type is `human`. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores a repeated `--seq`. `--items` reads a JSON array of progress items on standard input. One report is one progress event. A report without items renews the claim. A `process` item needs a built-in consumer.
 
 `work finish` runs the completion check of the work type. `--reply` reads the JSON reply on standard input. A check that fails returns `rejected` with reasons. The claim stays open, so repair and finish again. A repeated finish with the same token returns the stored reply. A finish with an old token is refused.
 
@@ -274,7 +274,11 @@ A person can consume each work type in the review UI. Activity lists the open wo
 | Give back | Ends your claim. The work goes back to `requested` and waits for the next consumer.                                                  |
 | Stop      | Cancels the work. A reason is necessary.                                                                                             |
 
-A take records the actor name of the review UI as the consumer. A human claim lasts 8 hours. When the route of the service names `human` and has `claimSeconds`, the claim lasts that time. Each claim uses one attempt of the work. A take over and a take after a give back are new claims. When the last claim expires, the work ends as `expired`.
+A take records the actor name of the review UI as the consumer. A human claim lasts 8 hours. When the effective route of the work type is `human` and its service has `claimSeconds`, the claim lasts that time. The effective route is the route of the type, or the route of the service when the type has none. A take over and a take after a give back are new claims with a new number. A claim that is taken over or given back does not use an attempt of the work. A claim that expires uses one. When a claim expires and no attempt is left, the work ends as `expired`.
+
+Each form of the work page acts only under the claim that the page showed. After a take over or a new take, load the page again.
+
+After a take over from a built-in runner, the runner needs some seconds to end. Until it has ended, the page shows a warning and does not offer Finish, and Checkmate starts no new runner for the work. Do not act on the target before the warning is gone.
 
 The review UI keeps the claim token in `.checkmate/claims/<workId>` with the mode `0600`. Checkmate does not show the token on the page or write it to the operation log. To write records under the claim from a shell in the workspace, run the line that the work page shows:
 

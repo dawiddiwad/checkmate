@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Reply, Store } from './store.ts'
 import type { Actions, Work } from './types.ts'
@@ -67,6 +67,7 @@ export type WorkClaim = { attempt: number; consumer: string; kind: string; expir
 export type WorkState = {
 	state: 'requested' | 'claimed' | 'result' | 'failed' | 'expired' | 'cancelled'
 	attempt: number
+	spent: number
 	claim?: WorkClaim
 	pending?: 'requeue' | 'expire-claim' | 'expire-deadline'
 }
@@ -121,19 +122,25 @@ function workSubjects(body: Pick<WorkBody, 'workId' | 'type' | 'subject'>) {
 	return [body.workId, body.subject, 'inbox', ...(body.type === 'oracle.permit' ? ['permissions'] : [])]
 }
 
+const handOffs = ['taken_over', 'released']
+
 export function workState(body: WorkBody, events: WorkEvent[], now: Date): WorkState {
 	const claims = events.filter((event) => event.step === 'claimed')
 	const attempt = claims.length
+	const handedOff = events.filter(
+		(event) => event.step === 'requeued' && handOffs.includes(event.detail.cause as string)
+	).length
+	const spent = attempt - handedOff
 	const terminal = events.find((event) => terminalSteps.includes(event.step))
-	if (terminal) return { state: terminal.step as WorkState['state'], attempt }
+	if (terminal) return { state: terminal.step as WorkState['state'], attempt, spent }
 	if (
 		body.deadlineSeconds !== null &&
 		Date.parse(plusSeconds(body.requestedAt, body.deadlineSeconds)) <= now.getTime()
 	)
-		return { state: 'expired', attempt, pending: 'expire-deadline' }
+		return { state: 'expired', attempt, spent, pending: 'expire-deadline' }
 	const latest = claims.at(-1)
 	if (!latest || events.slice(events.indexOf(latest)).some((event) => event.step === 'requeued'))
-		return { state: 'requested', attempt }
+		return { state: 'requested', attempt, spent }
 	const number = latest.detail.claim as number
 	const expiresAt = events
 		.filter((event) => event === latest || (event.step === 'progress' && event.detail.claim === number))
@@ -146,9 +153,9 @@ export function workState(body: WorkBody, events: WorkEvent[], now: Date): WorkS
 		kind: latest.detail.kind as string,
 		expiresAt,
 	}
-	if (Date.parse(expiresAt) > now.getTime()) return { state: 'claimed', attempt, claim }
-	if (attempt < body.attempts) return { state: 'requested', attempt, claim, pending: 'requeue' }
-	return { state: 'expired', attempt, claim, pending: 'expire-claim' }
+	if (Date.parse(expiresAt) > now.getTime()) return { state: 'claimed', attempt, spent, claim }
+	if (spent < body.attempts) return { state: 'requested', attempt, spent, claim, pending: 'requeue' }
+	return { state: 'expired', attempt, spent, claim, pending: 'expire-claim' }
 }
 
 function workEvents(store: Store, workId: string): WorkEvent[] {
@@ -495,6 +502,16 @@ export function liveClaim(store: Store, token: string, now = new Date()) {
 		body,
 		claim: { ...state.claim!, claimSeconds: detail.claimSeconds, tokenSha256: digest(token) },
 	}
+}
+
+export function requireClaimNumber(store: Store, token: string, expected: number, at: string) {
+	const { body, claim } = liveClaim(store, token, new Date(at))
+	requireCondition(
+		claim.attempt === expected,
+		`This form is for claim ${expected} of ${body.workId}. Claim ${claim.attempt} holds the work now.`,
+		'Load the page again. Then send the form again.'
+	)
+	return body.workId
 }
 
 export function guardWorkWrites(store: Store, token: string) {
@@ -1037,6 +1054,7 @@ export function showWork(store: Store, workId: string, now = new Date()) {
 		sha256,
 		state: state.state,
 		attempt: state.attempt,
+		spent: state.spent,
 		claim: state.state === 'claimed' ? state.claim : null,
 		pending: state.pending ?? null,
 		runner: runnerOf(store.workspace, workId, state),
@@ -1067,6 +1085,8 @@ export function workDetail(store: Store, workId: string, now = new Date()) {
 		work: body,
 		state: state.state,
 		attempt: state.attempt,
+		spent: state.spent,
+		earlierRunner: earlierRunner(store.workspace, workId, state),
 		route: isRouted(body.type) ? routeOf(store, body.type) : null,
 		claim: live && {
 			...live,
@@ -1187,6 +1207,35 @@ export function runnerOf(workspace: string, workId: string, state: WorkState): R
 	}
 }
 
+function markerPid(path: string) {
+	try {
+		return (JSON.parse(readFileSync(path, 'utf8')) as { pid: number }).pid
+	} catch {
+		return null
+	}
+}
+
+export function earlierRunner(workspace: string, workId: string, state: WorkState) {
+	const before = state.state === 'claimed' ? state.claim!.attempt - 1 : state.attempt
+	let names: string[]
+	try {
+		names = readdirSync(runnersFolder(workspace))
+	} catch {
+		return null
+	}
+	for (const name of names) {
+		const [id, attempt] = name.split('.')
+		if (id !== workId || !/^[0-9]+$/.test(attempt ?? '') || Number(attempt) >= before) continue
+		const pid = markerPid(join(runnersFolder(workspace), name))
+		if (pid !== null && processAlive(pid)) return pid
+	}
+	return null
+}
+
+export function earlierRunnerText(workId: string, pid: number) {
+	return `The runner of an earlier claim of ${workId} still runs (process ${pid}). It can still act on the target until it ends.`
+}
+
 export function startWorkRunner(workspace: string, workId: string, attempt: number, env: Env) {
 	mkdirSync(runnersFolder(workspace), { recursive: true })
 	const marker = markerPath(workspace, workId, attempt)
@@ -1217,17 +1266,19 @@ export function startWorkRunner(workspace: string, workId: string, attempt: numb
 	return true
 }
 
-function builtinAttempt(store: Store, workId: string, now: Date) {
+function builtinState(store: Store, workId: string, now: Date) {
 	const { body, state } = loadWork(store, workId, now)
 	if (state.state !== 'requested' || !isRouted(body.type)) return undefined
-	return routeOf(store, body.type).consumer === 'builtin' ? state.attempt : undefined
+	return routeOf(store, body.type).consumer === 'builtin' ? state : undefined
 }
 
 function startRunnerOf(store: Store, workId: string, env: Env) {
-	const attempt = builtinAttempt(store, workId, new Date())
-	if (attempt === undefined) return null
+	const state = builtinState(store, workId, new Date())
+	if (state === undefined) return null
+	const earlier = earlierRunner(store.workspace, workId, state)
+	if (earlier !== null) return `waiting: ${earlierRunnerText(workId, earlier)}`
 	try {
-		return startWorkRunner(store.workspace, workId, attempt, env) ? 'started' : 'running'
+		return startWorkRunner(store.workspace, workId, state.attempt, env) ? 'started' : 'running'
 	} catch (error) {
 		return `not started: ${(error as Error).message}. The next work command or the review UI starts it.`
 	}

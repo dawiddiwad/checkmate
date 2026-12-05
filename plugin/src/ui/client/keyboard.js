@@ -172,6 +172,11 @@ function sendKey(event) {
 		owner.querySelector('[data-choose] button')?.focus()
 		return true
 	}
+	const asks = owner.querySelector('button[data-ask-title]')
+	if (asks) {
+		asks.click()
+		return true
+	}
 	owner.requestSubmit(owner.dataset.confirming ? owner.querySelector('[data-confirm-submit]') : undefined)
 	return true
 }

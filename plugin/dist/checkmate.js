@@ -16045,7 +16045,7 @@ import { basename as basename3, extname as extname2, join as join14 } from "node
 // plugin/src/work.ts
 import { spawn as spawn5 } from "node:child_process";
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { closeSync as closeSync2, mkdirSync as mkdirSync8, openSync as openSync3, readFileSync as readFileSync9, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync4 } from "node:fs";
+import { closeSync as closeSync2, mkdirSync as mkdirSync8, openSync as openSync3, readdirSync as readdirSync3, readFileSync as readFileSync9, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync4 } from "node:fs";
 import { join as join12 } from "node:path";
 
 // plugin/src/model-catalog.ts
@@ -25654,16 +25654,21 @@ function workSubjects(body) {
   if (workService(body.type) !== "oracle") return [body.workId, body.subject];
   return [body.workId, body.subject, "inbox", ...body.type === "oracle.permit" ? ["permissions"] : []];
 }
+var handOffs = ["taken_over", "released"];
 function workState(body, events, now) {
   const claims = events.filter((event2) => event2.step === "claimed");
   const attempt = claims.length;
+  const handedOff = events.filter(
+    (event2) => event2.step === "requeued" && handOffs.includes(event2.detail.cause)
+  ).length;
+  const spent = attempt - handedOff;
   const terminal = events.find((event2) => terminalSteps.includes(event2.step));
-  if (terminal) return { state: terminal.step, attempt };
+  if (terminal) return { state: terminal.step, attempt, spent };
   if (body.deadlineSeconds !== null && Date.parse(plusSeconds(body.requestedAt, body.deadlineSeconds)) <= now.getTime())
-    return { state: "expired", attempt, pending: "expire-deadline" };
+    return { state: "expired", attempt, spent, pending: "expire-deadline" };
   const latest = claims.at(-1);
   if (!latest || events.slice(events.indexOf(latest)).some((event2) => event2.step === "requeued"))
-    return { state: "requested", attempt };
+    return { state: "requested", attempt, spent };
   const number = latest.detail.claim;
   const expiresAt = events.filter((event2) => event2 === latest || event2.step === "progress" && event2.detail.claim === number).map((event2) => event2.detail.expiresAt).sort().at(-1);
   const claim = {
@@ -25672,9 +25677,9 @@ function workState(body, events, now) {
     kind: latest.detail.kind,
     expiresAt
   };
-  if (Date.parse(expiresAt) > now.getTime()) return { state: "claimed", attempt, claim };
-  if (attempt < body.attempts) return { state: "requested", attempt, claim, pending: "requeue" };
-  return { state: "expired", attempt, claim, pending: "expire-claim" };
+  if (Date.parse(expiresAt) > now.getTime()) return { state: "claimed", attempt, spent, claim };
+  if (spent < body.attempts) return { state: "requested", attempt, spent, claim, pending: "requeue" };
+  return { state: "expired", attempt, spent, claim, pending: "expire-claim" };
 }
 function workEvents(store, workId) {
   return all(
@@ -25956,6 +25961,15 @@ function liveClaim(store, token, now = /* @__PURE__ */ new Date()) {
     body,
     claim: { ...state.claim, claimSeconds: detail.claimSeconds, tokenSha256: digest(token) }
   };
+}
+function requireClaimNumber(store, token, expected, at2) {
+  const { body, claim } = liveClaim(store, token, new Date(at2));
+  requireCondition(
+    claim.attempt === expected,
+    `This form is for claim ${expected} of ${body.workId}. Claim ${claim.attempt} holds the work now.`,
+    "Load the page again. Then send the form again."
+  );
+  return body.workId;
 }
 function guardWorkWrites(store, token) {
   liveClaim(store, token);
@@ -26407,6 +26421,7 @@ function showWork(store, workId, now = /* @__PURE__ */ new Date()) {
     sha256,
     state: state.state,
     attempt: state.attempt,
+    spent: state.spent,
     claim: state.state === "claimed" ? state.claim : null,
     pending: state.pending ?? null,
     runner: runnerOf(store.workspace, workId, state),
@@ -26431,6 +26446,8 @@ function workDetail(store, workId, now = /* @__PURE__ */ new Date()) {
     work: body,
     state: state.state,
     attempt: state.attempt,
+    spent: state.spent,
+    earlierRunner: earlierRunner(store.workspace, workId, state),
     route: isRouted(body.type) ? routeOf(store, body.type) : null,
     claim: live && {
       ...live,
@@ -26521,6 +26538,32 @@ function runnerOf(workspace2, workId, state) {
     recovery: `checkmate work run ${workId}`
   };
 }
+function markerPid(path) {
+  try {
+    return JSON.parse(readFileSync9(path, "utf8")).pid;
+  } catch {
+    return null;
+  }
+}
+function earlierRunner(workspace2, workId, state) {
+  const before = state.state === "claimed" ? state.claim.attempt - 1 : state.attempt;
+  let names;
+  try {
+    names = readdirSync3(runnersFolder(workspace2));
+  } catch {
+    return null;
+  }
+  for (const name2 of names) {
+    const [id2, attempt] = name2.split(".");
+    if (id2 !== workId || !/^[0-9]+$/.test(attempt ?? "") || Number(attempt) >= before) continue;
+    const pid = markerPid(join12(runnersFolder(workspace2), name2));
+    if (pid !== null && processAlive(pid)) return pid;
+  }
+  return null;
+}
+function earlierRunnerText(workId, pid) {
+  return `The runner of an earlier claim of ${workId} still runs (process ${pid}). It can still act on the target until it ends.`;
+}
 function startWorkRunner(workspace2, workId, attempt, env) {
   mkdirSync8(runnersFolder(workspace2), { recursive: true });
   const marker = markerPath(workspace2, workId, attempt);
@@ -26550,16 +26593,18 @@ function startWorkRunner(workspace2, workId, attempt, env) {
   }
   return true;
 }
-function builtinAttempt(store, workId, now) {
+function builtinState(store, workId, now) {
   const { body, state } = loadWork(store, workId, now);
   if (state.state !== "requested" || !isRouted(body.type)) return void 0;
-  return routeOf(store, body.type).consumer === "builtin" ? state.attempt : void 0;
+  return routeOf(store, body.type).consumer === "builtin" ? state : void 0;
 }
 function startRunnerOf(store, workId, env) {
-  const attempt = builtinAttempt(store, workId, /* @__PURE__ */ new Date());
-  if (attempt === void 0) return null;
+  const state = builtinState(store, workId, /* @__PURE__ */ new Date());
+  if (state === void 0) return null;
+  const earlier = earlierRunner(store.workspace, workId, state);
+  if (earlier !== null) return `waiting: ${earlierRunnerText(workId, earlier)}`;
   try {
-    return startWorkRunner(store.workspace, workId, attempt, env) ? "started" : "running";
+    return startWorkRunner(store.workspace, workId, state.attempt, env) ? "started" : "running";
   } catch (error) {
     return `not started: ${error.message}. The next work command or the review UI starts it.`;
   }
@@ -26663,7 +26708,7 @@ async function runWork(workspace2, workId, env, types = workTypes, stopSeconds =
 }
 
 // plugin/src/journal.ts
-import { existsSync as existsSync8, readdirSync as readdirSync3, readFileSync as readFileSync10, realpathSync as realpathSync4, statSync as statSync6 } from "node:fs";
+import { existsSync as existsSync8, readdirSync as readdirSync4, readFileSync as readFileSync10, realpathSync as realpathSync4, statSync as statSync6 } from "node:fs";
 import { isAbsolute as isAbsolute3, join as join13, relative as relative2, resolve as resolve4, sep as sep3 } from "node:path";
 var entryKinds = [
   "criterion",
@@ -26814,7 +26859,7 @@ var skippedFolders = ["node_modules", ".git", ".checkmate"];
 var isEvidenceText = (spec2) => /\s|:\/\//.test(spec2.trim()) || !/[/\\]|\.[A-Za-z][A-Za-z0-9]{0,4}$/.test(spec2);
 function folderItems(folder) {
   try {
-    return readdirSync3(folder, { withFileTypes: true });
+    return readdirSync4(folder, { withFileTypes: true });
   } catch {
     return [];
   }
@@ -35612,8 +35657,12 @@ function claimTokenPath(workspace2, workId) {
 function keepClaimToken(workspace2, workId, token) {
   writePrivateFile(claimTokenPath(workspace2, workId), token);
 }
-function forgetClaimToken(workspace2, workId) {
-  rmSync9(claimTokenPath(workspace2, workId), { force: true });
+function forgetClaimToken(workspace2, workId, token) {
+  const path = claimTokenPath(workspace2, workId);
+  try {
+    if (token === void 0 || readPrivateFile(path) === token) rmSync9(path, { force: true });
+  } catch {
+  }
 }
 function claimOf(store, token) {
   try {
@@ -35628,10 +35677,10 @@ function heldToken(store, workspace2, workId, actor) {
   if (!token) return void 0;
   const held = claimOf(store, token);
   if (!held) {
-    forgetClaimToken(workspace2, workId);
+    forgetClaimToken(workspace2, workId, token);
     return void 0;
   }
-  return held.body.workId === workId && held.claim.consumer === actor ? token : void 0;
+  return held.body.workId === workId && held.claim.consumer === actor ? { token, claim: held.claim.attempt } : void 0;
 }
 
 // plugin/src/ui/work-forms.ts
@@ -35645,7 +35694,7 @@ var workForms = {
     steps: [
       "Test the build of this work on its instance.",
       "Record each thing you find with checkmate explore log in a shell that has the claim token.",
-      "The plan needs rules before you finish. Add them on the plan page."
+      "The plan needs rules before you finish. Add them in the rules of the plan page. A plan with no revision has no rule editor."
     ],
     fields: [noEntryReason]
   },
@@ -35756,7 +35805,8 @@ function workFacts(detail, now) {
       ["State", workMark(detail)],
       ["Route", detail.route ? routeName(detail.route) : "Core owns this work"],
       ["Requested", html2`${work.requestedBy}, ${ago(work.requestedAt, now)}`],
-      ["Attempt", `${detail.attempt} of ${work.attempts}`],
+      ["Claims", detail.attempt ? String(detail.attempt) : false],
+      ["Attempts used", `${detail.spent} of ${work.attempts}`],
       ["Deadline", deadlineOf(detail)],
       [
         "Taken by",
@@ -35782,6 +35832,9 @@ function choice(n, label, attrs, look3 = "outline") {
 }
 function csrfField(context2) {
   return html2`<input type="hidden" name="csrf" value="${context2.csrf}" />`;
+}
+function claimFields(context2, detail) {
+  return html2`${csrfField(context2)}<input type="hidden" name="claim" value="${detail.claim.attempt}" />`;
 }
 function errorLine(state) {
   if (!state.error) return "";
@@ -35868,7 +35921,7 @@ function reportForm(context2, detail, state, now) {
     content: `The claim ends ${duration2(Math.max(0, expiresIn(detail, now)))} from now. Report to renew it.`
   }) : ""}
 		<form method="post" action="/work/${detail.work.workId}/report" class="sc-form">
-			${csrfField(context2)}
+			${claimFields(context2, detail)}
 			<input type="hidden" name="seq" value="${detail.nextSeq}" />
 			${field({ id: "work-report-text", label: "What you are doing", control: textInput({ id: "work-report-text", name: "text", value: state.values.text ?? "", attrs: { maxlength: 500, autocomplete: "off" } }), help: "A report renews the claim." })}
 			<div class="sc-row-btns" data-choose>${choice(1, "Report", {})}</div>
@@ -35921,7 +35974,7 @@ function finishForm(context2, detail, state) {
 						</div>`
   }) : ""}
 		<form method="post" action="/work/${workId}/finish" class="sc-form">
-			${csrfField(context2)} ${formFields(form, state)}
+			${claimFields(context2, detail)} ${formFields(form, state)}
 			<div class="sc-row-btns" data-choose>${choice(2, "Finish work", finishAsk(workId), "primary")}</div>
 		</form>
 	</section>`;
@@ -35942,10 +35995,11 @@ function causeSelect(state) {
 function failSummary(workId) {
   return `Checkmate records that ${workId} failed, with this cause and these reasons. The work ends.`;
 }
-function failConfirm(context2, workId, state) {
+function failConfirm(context2, detail, state) {
+  const { workId } = detail.work;
   const cause = state.values.cause;
   return html2`<form method="post" action="/work/${workId}/fail" class="sc-form">
-		${csrfField(context2)}
+		${claimFields(context2, detail)}
 		<input type="hidden" name="cause" value="${cause}" />
 		<input type="hidden" name="reasons" value="${state.values.reasons ?? ""}" />
 		<div class="confirm-box">
@@ -35960,9 +36014,10 @@ function failConfirm(context2, workId, state) {
 		</div>
 	</form>`;
 }
-function failChoose(context2, workId, state) {
+function failChoose(context2, detail, state) {
+  const { workId } = detail.work;
   return html2`<form method="post" action="/work/${workId}/fail" class="sc-form" data-verdict-form>
-		${csrfField(context2)} ${causeSelect(state)}
+		${claimFields(context2, detail)} ${causeSelect(state)}
 		${field({ id: "work-fail-reasons", label: "Reason", control: textArea({ id: "work-fail-reasons", name: "reasons", rows: 3, value: state.values.reasons ?? "", attrs: { required: true, "data-rationale": true, "data-missing": "Write at least one reason." } }), help: "Write one reason on each line. Give 1 to 10 reasons." })}
 		<div class="confirm-box" data-confirm hidden>
 			<p class="sc-label">Confirm</p>
@@ -35984,10 +36039,9 @@ function failChoose(context2, workId, state) {
 	</form>`;
 }
 function failForm(context2, detail, state) {
-  const { workId } = detail.work;
   return html2`<section class="sc-card" aria-labelledby="work-fail-h">
 		<h2 id="work-fail-h">Fail</h2>
-		${state.confirmFail ? failConfirm(context2, workId, state) : failChoose(context2, workId, state)}
+		${state.confirmFail ? failConfirm(context2, detail, state) : failChoose(context2, detail, state)}
 	</section>`;
 }
 function releaseForm(context2, detail, state) {
@@ -35995,16 +36049,24 @@ function releaseForm(context2, detail, state) {
   return html2`<section class="sc-card" aria-labelledby="work-release-h">
 		<h2 id="work-release-h">Give this work back</h2>
 		<form method="post" action="/work/${workId}/release" class="sc-form">
-			${csrfField(context2)}
+			${claimFields(context2, detail)}
 			${field({ id: "work-release-reason", label: "Reason (optional)", control: textInput({ id: "work-release-reason", name: "reason", value: state.values.reason ?? "", attrs: { maxlength: 500, autocomplete: "off" } }), help: "The work waits for a consumer again." })}
 			<div class="sc-row-btns" data-choose>${choice(4, "Give back", {}, "quiet")} ${stopChoice2(5)}</div>
 		</form>
 	</section>`;
 }
+function earlierRunnerNotice(detail) {
+  return notice({
+    kind: "warn",
+    content: `${earlierRunnerText(detail.work.workId, detail.earlierRunner)} Do not act on the target yet. You can finish after it ends.`
+  });
+}
 function ownMove(store, context2, detail, state, types) {
   const now = Date.now();
-  return html2`${checkPanel(store, detail, types)} ${reportForm(context2, detail, state, now)}
-	${finishForm(context2, detail, state)} ${failForm(context2, detail, state)} ${releaseForm(context2, detail, state)}`;
+  const waits = detail.earlierRunner !== null;
+  return html2`${waits ? earlierRunnerNotice(detail) : ""} ${checkPanel(store, detail, types)}
+	${reportForm(context2, detail, state, now)} ${waits ? "" : finishForm(context2, detail, state)}
+	${failForm(context2, detail, state)} ${releaseForm(context2, detail, state)}`;
 }
 function terminalEvent(detail) {
   return detail.events.find((event2) => terminalLooks[event2.step]);
@@ -47975,7 +48037,7 @@ function runsPage(store, params) {
 // plugin/src/ui/server.ts
 import { createServer } from "node:http";
 import { randomBytes as randomBytes5 } from "node:crypto";
-import { existsSync as existsSync11, readdirSync as readdirSync4, readFileSync as readFileSync14, realpathSync as realpathSync7, statSync as statSync7 } from "node:fs";
+import { existsSync as existsSync11, readdirSync as readdirSync5, readFileSync as readFileSync14, realpathSync as realpathSync7, statSync as statSync7 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { join as join23, resolve as resolve7 } from "node:path";
 import { mkdirSync as mkdirSync11, rmSync as rmSync10, writeFileSync as writeFileSync6 } from "node:fs";
@@ -48217,7 +48279,7 @@ data: ${matched.join(",") || "*"}
   const recipeFolder = join23(workspace2, ".checkmate", "recipes");
   const recipeFiles2 = () => {
     try {
-      return readdirSync4(recipeFolder).sort().map((name2) => {
+      return readdirSync5(recipeFolder).sort().map((name2) => {
         const file = statSync7(join23(recipeFolder, name2), { throwIfNoEntry: false });
         return `${name2}:${file?.size}:${file?.mtimeMs}`;
       }).join(",");
@@ -50133,14 +50195,32 @@ data: ${matched.join(",") || "*"}
     }
     if (action2 === "take") return takeAction(request3, form, workId, actor, cookies, again);
     if (action2 === "stop") return stopAction(request3, form, workId, actor, cookies, again);
-    const token = heldToken(store, store.workspace, workId, actor);
-    if (!token)
+    const held = heldToken(store, store.workspace, workId, actor);
+    if (!held)
       return again(`You hold no claim of ${workId} in this browser. Nothing is recorded. Load the page again.`);
+    const token = { value: held.token, claim: Number(form.get("claim")) };
+    if (!Number.isInteger(token.claim) || token.claim < 1)
+      return again(`This form names no claim of ${workId}. Nothing is recorded. Load the page again.`);
     if (action2 === "report") return reportAction(request3, form, workId, actor, token, cookies, again);
-    if (action2 === "finish")
+    if (action2 === "finish") {
+      if (detail.earlierRunner !== null)
+        return again(
+          `${earlierRunnerText(workId, detail.earlierRunner)} Nothing is recorded. Finish after it ends.`,
+          null,
+          409
+        );
       return finishAction(request3, form, detail.work.type, workId, actor, token, cookies, state, again);
+    }
     if (action2 === "fail") return failAction(request3, form, workId, actor, token, cookies, state, again);
     return releaseAction(request3, form, workId, actor, token, cookies, again);
+  }
+  function underClaim(token, change) {
+    store.work = (at2) => requireClaimNumber(store, token.value, token.claim, at2);
+    try {
+      return change();
+    } finally {
+      store.work = void 0;
+    }
   }
   function attempt(again, change) {
     try {
@@ -50173,11 +50253,14 @@ data: ${matched.join(",") || "*"}
   function reportAction(request3, form, workId, actor, token, cookies, again) {
     const text2 = form.get("text")?.trim() ?? "";
     attempt(again, () => {
-      const reply2 = reportWork(store, actor, {
+      const reply2 = underClaim(
         token,
-        seq: Number(form.get("seq")),
-        items: text2 ? [{ kind: "activity", text: text2 }] : []
-      });
+        () => reportWork(store, actor, {
+          token: token.value,
+          seq: Number(form.get("seq")),
+          items: text2 ? [{ kind: "activity", text: text2 }] : []
+        })
+      );
       if (reply2.data.recorded === false)
         return again(
           "A later report exists. Checkmate did not record this one. Load the page again.",
@@ -50192,7 +50275,10 @@ data: ${matched.join(",") || "*"}
     const parsed = fields ? { reply: formReply(fields, state.values) } : jsonReply(state.values[replyField.name]);
     if ("error" in parsed) return again(parsed.error, `work-finish-${replyField.name}`);
     attempt(again, () => {
-      const reply2 = finishWork(store, actor, { token, reply: parsed.reply }, options4.workTypes);
+      const reply2 = underClaim(
+        token,
+        () => finishWork(store, actor, { token: token.value, reply: parsed.reply }, options4.workTypes)
+      );
       if (reply2.status === "rejected")
         return refuse5(
           request3,
@@ -50205,7 +50291,7 @@ data: ${matched.join(",") || "*"}
           ),
           cookies
         );
-      forgetClaimToken(store.workspace, workId);
+      forgetClaimToken(store.workspace, workId, token.value);
       workDone(request3, workId, cookies, `Finished ${workId}`);
     });
   }
@@ -50228,15 +50314,18 @@ data: ${matched.join(",") || "*"}
         cookies
       );
     attempt(again, () => {
-      failWork(store, actor, { token, cause, reasons: reasons2 });
-      forgetClaimToken(store.workspace, workId);
+      underClaim(token, () => failWork(store, actor, { token: token.value, cause, reasons: reasons2 }));
+      forgetClaimToken(store.workspace, workId, token.value);
       workDone(request3, workId, cookies, `Failed ${workId}`);
     });
   }
   function releaseAction(request3, form, workId, actor, token, cookies, again) {
     attempt(again, () => {
-      releaseWork(store, actor, { token, reason: form.get("reason") ?? void 0 });
-      forgetClaimToken(store.workspace, workId);
+      underClaim(
+        token,
+        () => releaseWork(store, actor, { token: token.value, reason: form.get("reason") ?? void 0 })
+      );
+      forgetClaimToken(store.workspace, workId, token.value);
       workDone(request3, workId, cookies, `Gave ${workId} back`);
     });
   }
@@ -50592,14 +50681,14 @@ import { constants as constants2 } from "node:sqlite";
 
 // plugin/src/build.ts
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync12, readdirSync as readdirSync5, readFileSync as readFileSync15, realpathSync as realpathSync8, statSync as statSync8 } from "node:fs";
+import { existsSync as existsSync12, readdirSync as readdirSync6, readFileSync as readFileSync15, realpathSync as realpathSync8, statSync as statSync8 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname3, isAbsolute as isAbsolute4, join as join24, resolve as resolve8, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var instructionFolders = ["agents", "contracts", "pi", "recipes", "references", "skills"];
 function filesUnder(folder) {
   if (!existsSync12(folder)) return [];
-  return readdirSync5(folder).sort().flatMap((name2) => {
+  return readdirSync6(folder).sort().flatMap((name2) => {
     const path = join24(folder, name2);
     return statSync8(path).isDirectory() ? filesUnder(path) : [path];
   });

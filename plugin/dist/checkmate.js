@@ -278,7 +278,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 var contractVersion = "toolkit-2";
-var schemaVersion = "9";
+var schemaVersion = "10";
 var WorkspaceSchemaError = class extends Error {
 };
 var operationReference = "REFERENCES operations(id) DEFERRABLE INITIALLY DEFERRED";
@@ -589,7 +589,14 @@ CREATE TABLE work_events (
 `;
 var views = `
 CREATE INDEX work_dedupe_key ON work (dedupe_key);
-CREATE INDEX work_events_work ON work_events (work_id);
+CREATE INDEX work_events_work ON work_events (work_id, step);
+CREATE INDEX approvals_subject ON approvals (subject_kind, subject_id);
+CREATE INDEX runs_plan ON runs (plan_id);
+CREATE INDEX explorations_plan ON explorations (plan_id);
+CREATE INDEX exploration_events_exploration ON exploration_events (exploration_id);
+CREATE INDEX journal_entries_exploration ON journal_entries (exploration_id);
+CREATE INDEX handoffs_plan ON handoffs (plan_id);
+CREATE INDEX work_type ON work (type, work_id, dedupe_key);
 CREATE VIEW latest_plans AS
 	SELECT p.* FROM plan_revisions p
 	WHERE p.revision = (SELECT max(revision) FROM plan_revisions WHERE plan_id = p.plan_id);
@@ -18715,9 +18722,8 @@ function rejectedRuns(store, planId) {
   const rows3 = all(
     store,
     `SELECT r.run_id FROM runs r JOIN results s ON s.run_id = r.run_id
-		JOIN (SELECT subject_id, subject_sha256, verdict, max(rowid) FROM approvals
-			WHERE subject_kind = 'result' GROUP BY subject_id) a ON a.subject_id = r.run_id
-		WHERE r.plan_id = ? AND a.subject_sha256 = s.sha256 AND a.verdict = 'rejected'`,
+		WHERE r.plan_id = ? AND s.sha256 || ':rejected' = (SELECT a.subject_sha256 || ':' || a.verdict FROM approvals a
+			WHERE a.subject_kind = 'result' AND a.subject_id = r.run_id ORDER BY a.rowid DESC LIMIT 1)`,
     planId
   );
   return new Set(rows3.map((row2) => row2.run_id));
@@ -25700,6 +25706,7 @@ var decisionCommands = {
   "oracle.triage": ["claim accept", "claim reject"],
   "oracle.permit": ["explore permit"]
 };
+var waitTypes = ["oracle.answer", "oracle.approve", "oracle.accept", "oracle.triage"];
 function isField(value2, field2) {
   if (field2 === "revision") return Number.isInteger(value2) && value2 >= 1;
   return typeof value2 === "string" && value2 !== "";
@@ -25776,10 +25783,6 @@ function isolated(store, change) {
     store.db.exec("RELEASE oracle_work");
   }
 }
-function needsWork(store, key2, now) {
-  const state = latestWork(store, key2, now)?.state;
-  return state === void 0 || state === "result" || state === "cancelled";
-}
 function underivable(problems, work) {
   const planId = work.input.planId;
   return problems.some((problem) => problem.planId === null || problem.planId === planId);
@@ -25788,10 +25791,10 @@ function syncOracleWork(store, operation, operationId, at2, actor) {
   const now = new Date(at2);
   settlePending(store, operationId, at2, "oracle");
   const { waits, problems } = currentWaits(store);
-  const open = openWork(store, "oracle", now);
-  const held = new Set(open.map((work) => work.dedupeKey));
+  const kept = keptWork(store, waitTypes, now);
+  const held = new Set(kept.map((work) => work.dedupeKey));
   for (const wait of waits.values())
-    if (!held.has(wait.key) && needsWork(store, wait.key, now))
+    if (!held.has(wait.key))
       isolated(
         store,
         () => insertWork(store, operationId, at2, actor, {
@@ -25802,10 +25805,11 @@ function syncOracleWork(store, operation, operationId, at2, actor) {
           attempts: 10
         })
       );
-  for (const work of open) {
-    if (work.type === "oracle.permit" || !work.dedupeKey) continue;
+  for (const work of kept) {
     if (waits.has(work.dedupeKey) || underivable(problems, work)) continue;
-    if (decidedBy(work, operation))
+    if (work.state === "failed" || work.state === "expired")
+      isolated(store, () => endWait(store, work.workId, operationId, at2));
+    else if (decidedBy(work, operation))
       decideWork(store, work.workId, operationId, at2, actor, { command: operation.command });
     else
       isolated(
@@ -25849,7 +25853,8 @@ var stepStatus = {
   result: "completed",
   failed: "failed",
   expired: "expired",
-  cancelled: "stopped"
+  cancelled: "stopped",
+  wait_ended: "stopped"
 };
 var activitySeconds = 2;
 function isInteger(value2, min, max) {
@@ -26428,17 +26433,41 @@ function latestWork(store, dedupeKey, now = /* @__PURE__ */ new Date()) {
     workId: row2.work_id,
     state: state.state,
     claim: state.state === "claimed" ? state.claim : null,
-    failure: failed2 ? { by: failed2.who, reasons: failed2.detail.reasons } : null
+    failure: failed2 ? { by: failed2.who, reasons: failed2.detail.reasons } : null,
+    waitEnded: events.some((event2) => event2.step === "wait_ended")
   };
 }
-function unfinishedWork(store, service) {
+function keptWork(store, types, now) {
   return all(
     store,
-    `SELECT work_id FROM work w WHERE (?1 IS NULL OR substr(type, 1, instr(type, '.') - 1) = ?1)
+    `SELECT work_id FROM work w WHERE type IN (SELECT value FROM json_each(?)) AND dedupe_key IS NOT NULL
 			AND NOT EXISTS (SELECT 1 FROM work_events e
-			WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled')) ORDER BY rowid`,
-    service ?? null
-  ).map((row2) => row2.work_id);
+			WHERE e.work_id = w.work_id AND e.step IN ('result', 'cancelled', 'wait_ended')) ORDER BY rowid`,
+    JSON.stringify(types)
+  ).map((row2) => loadWork(store, row2.work_id, now)).map(({ body, state }) => ({
+    workId: body.workId,
+    type: body.type,
+    subject: body.subject,
+    dedupeKey: body.dedupeKey,
+    input: body.input,
+    requestedAt: body.requestedAt,
+    state: state.state,
+    claim: state.state === "claimed" ? state.claim : null
+  }));
+}
+function endWait(store, workId, operationId, at2) {
+  addEvent2(store, workId, { step: "wait_ended", who: null, detail: {} }, operationId, at2);
+}
+function unfinishedWork(store, service) {
+  const unfinished = `NOT EXISTS (SELECT 1 FROM work_events e
+		WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled')) ORDER BY rowid`;
+  const rows3 = service === void 0 ? all(store, `SELECT work_id FROM work w WHERE ${unfinished}`) : all(
+    store,
+    `SELECT work_id FROM work w WHERE type BETWEEN ? AND ? AND ${unfinished}`,
+    `${service}.`,
+    `${service}/`
+  );
+  return rows3.map((row2) => row2.work_id);
 }
 function pendingWork(store, now, service) {
   return unfinishedWork(store, service).map((workId) => loadWork(store, workId, now)).filter((work) => work.state.pending).map((work) => work.body);
@@ -27332,7 +27361,7 @@ function planWaits(store, planId, row2, explored) {
       approval: "pending",
       since: row2.at,
       summary: planSummary(row2.plan),
-      key: oracleKey("oracle.approve", `${planId}@${row2.revision}`)
+      key: oracleKey("oracle.approve", `${planId}@${row2.revision}:${row2.sha256}`)
     }
   ] : [];
   return { gaps: [...planGaps, ...questions], plans, results: row2 ? resultWaits(store, row2) : [], claims };
@@ -27341,9 +27370,9 @@ function undecidedRuns(store, planId) {
   return all(
     store,
     `SELECT r.*, s.coverage, s.sha256 FROM runs r JOIN results s ON s.run_id = r.run_id
-		LEFT JOIN (SELECT subject_id, subject_sha256, max(rowid) FROM approvals
-			WHERE subject_kind = 'result' GROUP BY subject_id) a ON a.subject_id = r.run_id
-		WHERE r.plan_id = ? AND a.subject_sha256 IS NOT s.sha256 ORDER BY r.rowid`,
+		WHERE r.plan_id = ? AND s.sha256 IS NOT (SELECT a.subject_sha256 FROM approvals a
+			WHERE a.subject_kind = 'result' AND a.subject_id = r.run_id ORDER BY a.rowid DESC LIMIT 1)
+		ORDER BY r.rowid`,
     planId
   );
 }
@@ -27400,7 +27429,7 @@ function oracleWaits(store) {
 }
 function shownWork(store, key2) {
   const work = latestWork(store, key2);
-  if (!work || work.state === "result" || work.state === "cancelled") return null;
+  if (!work || work.state === "result" || work.state === "cancelled" || work.waitEnded) return null;
   const claim = work.claim && {
     consumer: work.claim.consumer,
     kind: work.claim.kind,
@@ -49863,8 +49892,12 @@ function explorationLines(reply2) {
   };
 }
 function claimedBy(work) {
-  if (work.state === "failed") return [`failed:${work.failure?.by ?? "consumer"}`];
-  if (work.state === "expired") return ["expired"];
+  if (work.state === "failed")
+    return [
+      `${work.failure?.by ?? "The consumer"} failed this work: ${work.failure?.reasons.join(" ") ?? ""} Checkmate does not request it again. Decide it yourself.`
+    ];
+  if (work.state === "expired")
+    return ["No consumer finished this work. Checkmate does not request it again. Decide it yourself."];
   return work.claim ? [`claimed:${work.claim.consumer}`] : [];
 }
 function short3(sha256) {

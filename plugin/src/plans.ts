@@ -1852,9 +1852,8 @@ export function rejectedRuns(store: Store, planId: string) {
 	const rows = all<{ run_id: string }>(
 		store,
 		`SELECT r.run_id FROM runs r JOIN results s ON s.run_id = r.run_id
-		JOIN (SELECT subject_id, subject_sha256, verdict, max(rowid) FROM approvals
-			WHERE subject_kind = 'result' GROUP BY subject_id) a ON a.subject_id = r.run_id
-		WHERE r.plan_id = ? AND a.subject_sha256 = s.sha256 AND a.verdict = 'rejected'`,
+		WHERE r.plan_id = ? AND s.sha256 || ':rejected' = (SELECT a.subject_sha256 || ':' || a.verdict FROM approvals a
+			WHERE a.subject_kind = 'result' AND a.subject_id = r.run_id ORDER BY a.rowid DESC LIMIT 1)`,
 		planId
 	)
 	return new Set(rows.map((row) => row.run_id))

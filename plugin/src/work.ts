@@ -100,6 +100,7 @@ const stepStatus: Record<string, string> = {
 	failed: 'failed',
 	expired: 'expired',
 	cancelled: 'stopped',
+	wait_ended: 'stopped',
 }
 const activitySeconds = 2
 
@@ -813,17 +814,50 @@ export function latestWork(store: Store, dedupeKey: string, now = new Date()) {
 		state: state.state,
 		claim: state.state === 'claimed' ? state.claim! : null,
 		failure: failed ? { by: failed.who, reasons: failed.detail.reasons as string[] } : null,
+		waitEnded: events.some((event) => event.step === 'wait_ended'),
 	}
 }
 
-function unfinishedWork(store: Store, service?: string) {
+export type KeptWork = Omit<OpenWork, 'dedupeKey'> & { dedupeKey: string; state: WorkState['state'] }
+
+export function keptWork(store: Store, types: string[], now: Date): KeptWork[] {
 	return all<{ work_id: string }>(
 		store,
-		`SELECT work_id FROM work w WHERE (?1 IS NULL OR substr(type, 1, instr(type, '.') - 1) = ?1)
+		`SELECT work_id FROM work w WHERE type IN (SELECT value FROM json_each(?)) AND dedupe_key IS NOT NULL
 			AND NOT EXISTS (SELECT 1 FROM work_events e
-			WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled')) ORDER BY rowid`,
-		service ?? null
-	).map((row) => row.work_id)
+			WHERE e.work_id = w.work_id AND e.step IN ('result', 'cancelled', 'wait_ended')) ORDER BY rowid`,
+		JSON.stringify(types)
+	)
+		.map((row) => loadWork(store, row.work_id, now))
+		.map(({ body, state }) => ({
+			workId: body.workId,
+			type: body.type,
+			subject: body.subject,
+			dedupeKey: body.dedupeKey!,
+			input: body.input,
+			requestedAt: body.requestedAt,
+			state: state.state,
+			claim: state.state === 'claimed' ? state.claim! : null,
+		}))
+}
+
+export function endWait(store: Store, workId: string, operationId: string, at: string) {
+	addEvent(store, workId, { step: 'wait_ended', who: null, detail: {} }, operationId, at)
+}
+
+function unfinishedWork(store: Store, service?: string) {
+	const unfinished = `NOT EXISTS (SELECT 1 FROM work_events e
+		WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled')) ORDER BY rowid`
+	const rows =
+		service === undefined
+			? all<{ work_id: string }>(store, `SELECT work_id FROM work w WHERE ${unfinished}`)
+			: all<{ work_id: string }>(
+					store,
+					`SELECT work_id FROM work w WHERE type BETWEEN ? AND ? AND ${unfinished}`,
+					`${service}.`,
+					`${service}/`
+				)
+	return rows.map((row) => row.work_id)
 }
 
 function pendingWork(store: Store, now: Date, service?: string) {

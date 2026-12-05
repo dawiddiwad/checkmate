@@ -202,7 +202,7 @@ function planWaits(store: Store, planId: string, row: PlanRow | undefined, explo
 						approval: 'pending' as const,
 						since: row.at,
 						summary: planSummary(row.plan),
-						key: oracleKey('oracle.approve', `${planId}@${row.revision}`),
+						key: oracleKey('oracle.approve', `${planId}@${row.revision}:${row.sha256}`),
 					},
 				]
 			: []
@@ -213,9 +213,9 @@ function undecidedRuns(store: Store, planId: string) {
 	return all<RunRow & { coverage: string; sha256: string }>(
 		store,
 		`SELECT r.*, s.coverage, s.sha256 FROM runs r JOIN results s ON s.run_id = r.run_id
-		LEFT JOIN (SELECT subject_id, subject_sha256, max(rowid) FROM approvals
-			WHERE subject_kind = 'result' GROUP BY subject_id) a ON a.subject_id = r.run_id
-		WHERE r.plan_id = ? AND a.subject_sha256 IS NOT s.sha256 ORDER BY r.rowid`,
+		WHERE r.plan_id = ? AND s.sha256 IS NOT (SELECT a.subject_sha256 FROM approvals a
+			WHERE a.subject_kind = 'result' AND a.subject_id = r.run_id ORDER BY a.rowid DESC LIMIT 1)
+		ORDER BY r.rowid`,
 		planId
 	)
 }
@@ -289,7 +289,7 @@ export type InboxWork = {
 
 function shownWork(store: Store, key: string): InboxWork | null {
 	const work = latestWork(store, key)
-	if (!work || work.state === 'result' || work.state === 'cancelled') return null
+	if (!work || work.state === 'result' || work.state === 'cancelled' || work.waitEnded) return null
 	const claim = work.claim && {
 		consumer: work.claim.consumer,
 		kind: work.claim.kind,

@@ -370,8 +370,12 @@ function explorationLines(reply: Reply): Printed {
 }
 
 function claimedBy(work: InboxWork) {
-	if (work.state === 'failed') return [`failed:${work.failure?.by ?? 'consumer'}`]
-	if (work.state === 'expired') return ['expired']
+	if (work.state === 'failed')
+		return [
+			`${work.failure?.by ?? 'The consumer'} failed this work: ${work.failure?.reasons.join(' ') ?? ''} Checkmate does not request it again. Decide it yourself.`,
+		]
+	if (work.state === 'expired')
+		return ['No consumer finished this work. Checkmate does not request it again. Decide it yourself.']
 	return work.claim ? [`claimed:${work.claim.consumer}`] : []
 }
 

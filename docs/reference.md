@@ -306,11 +306,11 @@ Checkmate requests the work in the transaction of the record that creates the wa
 
 The claim token of an oracle work decides only its own work. Checkmate checks this inside the write of the decision. A decision on another wait under that token is refused, and nothing is written.
 
-A wait that ends with no decision cancels its work. When a work is cancelled and its wait is still open, the next write requests a new work. Checkmate does not request a failed or expired work again. Its wait stays in the inbox, and a person decides it. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. The hold and the work end at the same time. Checkmate does not request it again.
+A wait that ends with no decision cancels its work. When a work is cancelled and its wait is still open, the next write requests a new work. Checkmate does not request a failed or expired work again. Its wait stays in the inbox, and a person decides it with the same decision command or in the review UI. When that wait ends, Checkmate adds the event `wait_ended` to the failed or expired work. If the same wait opens again later, it is a new wait and gets new work. The key of `oracle.approve` includes the SHA-256 digest of the plan revision, so a plan that changes gets new approval work. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. The hold and the work end at the same time. Checkmate does not request it again.
 
 The dedupe key of an oracle work has a maximum of 200 characters. Checkmate replaces a longer name with its SHA-256 digest.
 
-`checkmate inbox` lists the waits with their oracle work. In `--json`, each item has `work.workId`, `work.state`, `work.claim`, and `work.failure`. The text output adds a `claimed:<consumer>`, `failed:<consumer>`, or `expired` column.
+`checkmate inbox` lists the waits with their oracle work. In `--json`, each item has `work.workId`, `work.state`, `work.claim`, and `work.failure`. The text output adds a column that says what happened to the work: `claimed:<consumer>`, or a sentence such as `oracle-bot failed this work: <reasons> Checkmate does not request it again. Decide it yourself.`
 
 If Checkmate cannot read the waits of one plan, the other plans are not affected. Their writes continue. The open work of that plan stays open. `checkmate inbox` shows a `problem` line with the plan ID and the reason, `--json` has `problems`, and the review UI shows the same notice in Needs you.
 

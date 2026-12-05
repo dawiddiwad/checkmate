@@ -2,6 +2,7 @@ import type { Store } from '../../store.ts'
 import type { Plan } from '../../types.ts'
 import type { QueueItem } from '../../views.ts'
 import {
+	inbox,
 	mergedClaims,
 	mergedQuestions,
 	needsYou,
@@ -29,7 +30,7 @@ import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
 import { statusCounts, statusMark } from '../components/status-mark.ts'
 import { jumpLinks } from '../components/tabs.ts'
-import { emptyState, gapPanel, recordPanel, verdictPanel } from '../forms.ts'
+import { emptyState, gapPanel, heldNotice, recordPanel, verdictPanel } from '../forms.ts'
 import { costText, glyph, hasMetadata, html, join, metadataList, plural, short, time, words } from '../html.ts'
 import { loopState, runStatus } from '../lists.ts'
 import type { Review } from '../review.ts'
@@ -420,10 +421,16 @@ export function approvalPanel(
 			},
 			staleMessage: `${detail.planId} changed. Review it before you decide.`,
 			...(extra ? { extra } : {}),
-			intro: html`<p class="sc-help">${planSummaryLine(detail.plan)}</p>`,
+			intro: html`${heldNotice(approvalClaim(store, detail))}
+				<p class="sc-help">${planSummaryLine(detail.plan)}</p>`,
 		},
 		state ?? emptyState()
 	)
+}
+
+function approvalClaim(store: Store, detail: Detail) {
+	const wait = inbox(store).plans.find((plan) => plan.planId === detail.planId && plan.revision === detail.revision)
+	return wait?.work.claim ?? null
 }
 
 function planSummaryLine(plan: Plan) {

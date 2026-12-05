@@ -3,7 +3,7 @@ import type { Context } from './layout.ts'
 import { notice } from './components/notice.ts'
 import { button, formButton } from './components/button.ts'
 import { field, textArea, textInput } from './components/field.ts'
-import { actorLimit, html, short } from './html.ts'
+import { actorLimit, clock, html, short, time } from './html.ts'
 
 export type FormState = {
 	values: Record<string, string>
@@ -25,6 +25,17 @@ export type Verdict = {
 	intro?: Html | ''
 	extra?: Html
 	foot?: Html
+}
+
+export function heldNotice(claim: { consumer: string; expiresAt: string } | null) {
+	if (!claim) return ''
+	return notice({
+		kind: 'info',
+		content: html`<p>
+			${claim.consumer} holds this work until ${time(claim.expiresAt, clock(claim.expiresAt))}. Your decision
+			takes it over.
+		</p>`,
+	})
 }
 
 export function emptyState(): FormState {

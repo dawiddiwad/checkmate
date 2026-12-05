@@ -22,6 +22,7 @@ import { mergedClaims, runDetail } from '../../plugin/src/views.ts'
 import { fakeClaude } from '../claude.ts'
 import { binary as cli } from './packed-cli.ts'
 import { beginRun, checkAssertion, closeTest, finishRun } from '../../plugin/src/runs.ts'
+import { openWork } from '../../plugin/src/work.ts'
 
 let browser: Browser
 
@@ -930,6 +931,50 @@ test('The number keys answer a question and accept a waiting run in Needs you �
 	assert.equal(await check.evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open), false)
 	await page.keyboard.press('ArrowLeft')
 	await page.waitForURL(/\/runs\/run-7$/)
+})
+
+test('Answer a question that an oracle consumer holds in Needs you — the row hides the holder, or the answer leaves the work open.', async ({
+	t,
+}) => {
+	const { workspace, url } = await prepared(t)
+	const workId = read(
+		workspace,
+		(db) => openWork(db, 'oracle').find((work) => work.dedupeKey === 'oracle.answer:checkout:G1')!.workId
+	)
+	must(workspace, ['work', 'claim', workId, '--consumer', 'oracle-bot', '--seconds', '3600'])
+	const { page } = await pageFor(t, url)
+	const focusOn = (selector: string) =>
+		page.waitForFunction((wanted) => document.activeElement?.matches(wanted), selector)
+	await page.goto(new URL('/plans/checkout?view=needs&item=g%3AG1', url).href)
+	await page
+		.locator('[data-drawer] .sc-notice', { hasText: 'oracle-bot holds this work until' })
+		.filter({ hasText: 'Your decision takes it over.' })
+		.waitFor()
+	await page.goto(new URL('/plans/checkout?view=needs&focus=list&at=g%3AG1', url).href)
+	const needs = page.getByRole('list', { name: 'Needs you' })
+	const row = needs.locator('[data-row][data-key="g:G1"]')
+	assert.match((await row.locator('.sc-c-meta').textContent()) ?? '', /taken by oracle-bot/)
+	assert.doesNotMatch(
+		(await needs.locator('[data-row][data-key="g:G2"] .sc-c-meta').textContent()) ?? '',
+		/taken by/,
+		'an unclaimed row shows no holder'
+	)
+	await focusOn('[data-row][data-key="g:G1"]')
+	await page.keyboard.press('1')
+	await page.locator('dialog[data-confirm][open]').waitFor()
+	await page.keyboard.press('Enter')
+	await row.waitFor({ state: 'detached' })
+	const steps = read(workspace, (db) =>
+		db.db
+			.prepare('SELECT step, detail FROM work_events WHERE work_id = ? ORDER BY rowid')
+			.all(workId)
+			.map((event) => [event.step, JSON.parse(String(event.detail))])
+	)
+	assert.deepEqual(
+		steps.map(([step]) => step),
+		['requested', 'claimed', 'requeued', 'claimed', 'result']
+	)
+	assert.deepEqual([steps[2][1].cause, steps[3][1].kind, steps[3][1].consumer], ['taken_over', 'human', 'oracle'])
 })
 
 test('Stop the follow-up of a session test that its session does not continue — the test stays Following and the stop is refused.', async ({

@@ -27,6 +27,7 @@ import {
 	saveTarget,
 } from '../plugin/src/index.ts'
 import { openExploration } from '../plugin/src/explorations.ts'
+import { claimWork, openWork } from '../plugin/src/work.ts'
 import { done, ended, event, launch, launched } from '../test/explorations.ts'
 
 export const human = 'qa-lead'
@@ -752,6 +753,17 @@ function seedAll(store: Store) {
 	seedSearch(store)
 	seedCheckoutRun(store)
 	seedStartedRun(store)
+	seedTakenWork(store)
+}
+
+function seedTakenWork(store: Store) {
+	const work = openWork(store, 'oracle').find((item) => item.dedupeKey === 'oracle.answer:checkout:G4')!
+	claimWork(store, 'oracle-bot', {
+		workId: work.workId,
+		consumer: 'oracle-bot',
+		kind: 'external',
+		claimSeconds: 86400,
+	})
 }
 
 export const showcasePlans: Array<{ planId: string; request: PlanRequest; tests: Array<[string, string, string]> }> = [

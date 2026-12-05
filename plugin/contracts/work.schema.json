@@ -46,7 +46,7 @@
 				{
 					"type": "string",
 					"pattern": "\\S",
-					"maxLength": 200
+					"maxLength": 400
 				},
 				{
 					"type": "null"

@@ -1,10 +1,11 @@
 import type { Store } from '../../store.ts'
-import { permissionOf, permissionRules } from '../../permissions.ts'
+import { openPermissions, permissionOf, permissionRules } from '../../permissions.ts'
 import type { Context, Page } from '../layout.ts'
 import type { PermissionRefusal } from '../permissions.ts'
 import { button, formButton } from '../components/button.ts'
 import { drawerHead } from '../components/drawer.ts'
 import { heading } from '../components/page-heading.ts'
+import { heldNotice } from '../forms.ts'
 import { statusMark } from '../components/status-mark.ts'
 import { ago, html, time } from '../html.ts'
 import {
@@ -47,6 +48,7 @@ export function permissionPage(
 	const rules = permissionRules(store, askerId)
 	const choices = item.decision ? [] : choicesOf(item)
 	const title = askHeading(item)
+	const work = openPermissions(store).find((open) => requestName(open) === name)?.work
 	return {
 		title: `${name} · Permission request`,
 		section: 'home',
@@ -106,6 +108,7 @@ export function permissionPage(
 					<h2 class="sc-card-h" id="asked-title">What it asks</h2>
 					${asked(item)}
 				</section>
+				${choices.length ? heldNotice(work?.claim ?? null) : ''}
 				${
 					choices.length
 						? html`<section

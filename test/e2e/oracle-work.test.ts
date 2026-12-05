@@ -140,6 +140,18 @@ test('Saving a plan revision that waits on the oracle requests its oracle work i
 	noChange(opened)
 	for (const key of keys) assert.equal(works(opened, key).length, 1, key)
 	assert.equal(one<{ n: number }>(opened, 'SELECT count(*) AS n FROM work')!.n, 3)
+	const longPlan = `p${'l'.repeat(95)}`
+	const longQuestion = `Q${'q'.repeat(95)}`
+	plan(opened, longPlan)
+	openTest(opened, longPlan, 'x-long', 'b1')
+	launched(opened, 'x-long', 'a1')
+	ended(opened, 'x-long', 'a1', [{ kind: 'question', id: longQuestion, question: 'What is the refund window?' }])
+	done(opened, 'x-long')
+	const longKey = `oracle.answer:${longPlan}:a1/${longQuestion}`
+	assert(
+		longKey.length > 200 && works(opened, longKey).length === 1,
+		`No work for a key of ${longKey.length} characters`
+	)
 })
 
 test('A person answers a gap: the answer work gets its claim and result in the operation of the answer', async ({

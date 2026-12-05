@@ -1,6 +1,7 @@
 import type { Store } from '../store.ts'
 import { recoverPiCosts } from '../pi-session-costs.ts'
-import { closeStore, openReadOnlyStore, openStore } from '../store.ts'
+import { closeStore, isBusy, openReadOnlyStore, openStore } from '../store.ts'
+import { dispatchWork, settleWork } from '../work.ts'
 import type { Approval } from '../plans.ts'
 import {
 	adoptGaps,
@@ -425,6 +426,17 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		supervisors = current
 		hooks.release()
 		for (const client of clients) client.res.write('data: *\n\n')
+	}, 1000)
+	let workFailures = ''
+	const workWatch = setInterval(() => {
+		try {
+			settleWork(store)
+			const failures = dispatchWork(store, launchEnv()).failed.join('\n')
+			if (failures && failures !== workFailures) (options.log ?? console.error)(failures)
+			workFailures = failures
+		} catch (error) {
+			if (!isBusy(error)) (options.log ?? console.error)(`Could not settle work: ${(error as Error).message}`)
+		}
 	}, 1000)
 	const recipeFolder = join(workspace, '.checkmate', 'recipes')
 	const recipeFiles = () => {
@@ -2650,6 +2662,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		clearInterval(poll)
 		clearInterval(heartbeat)
 		clearInterval(supervisorWatch)
+		clearInterval(workWatch)
 		clearInterval(recipeWatch)
 		for (const client of clients) client.res.end()
 		clients.clear()

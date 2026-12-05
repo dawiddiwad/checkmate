@@ -673,8 +673,8 @@ const servicesTitles: Record<ServicesSection, string> = { ...serviceTitles, type
 
 export type ServicesForm = { section: string; services: Services; error: string }
 
-function consumerSelect(id: string, name: string, value: string | undefined, blank?: string) {
-	return html`<select id="${id}" name="${name}">
+function consumerSelect(id: string, name: string, value: string | undefined, blank?: string, label?: string) {
+	return html`<select id="${id}" name="${name}" ${label ? html`aria-label="${label}"` : ''}>
 		${blank === undefined ? '' : html`<option value="" ${value === undefined ? html`selected` : ''}>${blank}</option>`}
 		${consumers.map(
 			(consumer) =>
@@ -685,8 +685,8 @@ function consumerSelect(id: string, name: string, value: string | undefined, bla
 	</select>`
 }
 
-function harnessSelect(id: string, name: string, value: string | undefined, workspace: string) {
-	return html`<select id="${id}" name="${name}">
+function harnessSelect(id: string, name: string, value: string | undefined, workspace: string, label?: string) {
+	return html`<select id="${id}" name="${name}" ${label ? html`aria-label="${label}"` : ''}>
 		<option value="" ${value === undefined ? html`selected` : ''}>Workspace harness (${workspace})</option>
 		${(['claude', 'pi'] as const).map(
 			(harness) =>
@@ -697,12 +697,17 @@ function harnessSelect(id: string, name: string, value: string | undefined, work
 	</select>`
 }
 
-function nameInput(id: string, name: string, value: string | undefined) {
+function nameInput(id: string, name: string, value: string | undefined, label?: string) {
 	return textInput({
 		id,
 		name,
 		value: value ?? '',
-		attrs: { autocomplete: 'off', pattern: '[a-z0-9][a-z0-9\\-]{0,63}', placeholder: 'ci-runner' },
+		attrs: {
+			autocomplete: 'off',
+			pattern: '[a-z0-9][a-z0-9\\-]{0,63}',
+			placeholder: 'ci-runner',
+			...(label ? { 'aria-label': label } : {}),
+		},
 	})
 }
 
@@ -718,6 +723,19 @@ function disclaimer(name: string, checked: boolean) {
 			<legend class="sc-label">Built-in AI oracle</legend>
 			${check(name, 'I confirm the disclaimer for a built-in oracle', checked)}
 		</fieldset>`
+}
+
+function typeConsent(type: string, route: TypeRoute | undefined) {
+	if (!type.startsWith('oracle.')) return ''
+	return html`<label class="sc-radio"
+		><input
+			type="checkbox"
+			name="${type}.confirmed"
+			value="on"
+			aria-label="${type}: I confirm the disclaimer for a built-in oracle"
+			${route?.confirmed === 'ai-oracle' ? html`checked` : ''}
+		/><span>Confirm</span></label
+	>`
 }
 
 function routeText(route: TypeRoute) {
@@ -786,15 +804,16 @@ function typesSection(context: Context, services: Services, workspace: string, f
 						`${id}-consumer`,
 						`${type}.consumer`,
 						route?.consumer,
-						guarded ? 'Person (guarded)' : 'Service route'
+						guarded ? 'Person (guarded)' : 'Service route',
+						`${type} consumer`
 					),
-					harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace),
-					nameInput(`${id}-name`, `${type}.name`, route?.name),
+					harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace, `${type} harness`),
+					nameInput(`${id}-name`, `${type}.name`, route?.name, `${type} external name`),
+					typeConsent(type, route),
 				],
 			})
 		})
 	)
-	const confirmed = Object.values(services.types).some((route) => route.confirmed === 'ai-oracle')
 	return html`<section class="sc-card" aria-labelledby="service-types-h">
 		<h2 class="sc-card-h" id="service-types-h">Work types</h2>
 		<p class="sc-help">
@@ -804,8 +823,12 @@ function typesSection(context: Context, services: Services, workspace: string, f
 		<form method="post" action="/settings/services" class="sc-form">
 			<input type="hidden" name="csrf" value="${context.csrf}" />
 			<input type="hidden" name="section" value="types" />
-			${dataTable({ columns: ['Work type', 'Consumer', 'Harness', 'Name'], rows, scroll: true })}
-			${disclaimer('confirmed', confirmed)} ${formError(form, 'types')}
+			${notice({ kind: 'warn', content: aiOracleDisclaimer })}
+			<p class="sc-help">
+				A built-in route of an oracle type needs its own confirmation in the AI oracle column.
+			</p>
+			${dataTable({ columns: ['Work type', 'Consumer', 'Harness', 'Name', 'AI oracle'], rows, scroll: true })}
+			${formError(form, 'types')}
 			<div class="sc-row-btns">${formButton({ label: 'Save the work type routes', emphasis: 'primary' })}</div>
 		</form>
 	</section>`
@@ -816,8 +839,8 @@ function nextSection(context: Context, services: Services, form: ServicesForm | 
 	return html`<section class="sc-card" aria-labelledby="service-next-h">
 		<h2 class="sc-card-h" id="service-next-h">Next work</h2>
 		<p class="sc-help">
-			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. Turn
-			on a link to request the next work automatically.
+			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. These
+			links are saved now. In this version no link requests work yet.
 		</p>
 		<form method="post" action="/settings/services" class="sc-form">
 			<input type="hidden" name="csrf" value="${context.csrf}" />
@@ -889,7 +912,9 @@ function routeFromForm(form: URLSearchParams, prefix: string, oracle: boolean, c
 		consumer,
 		...(consumer === 'builtin' && harness ? { harness } : {}),
 		...(consumer === 'external' && name ? { name } : {}),
-		...(oracle && consumer === 'builtin' && form.get('confirmed') === 'on' ? { confirmed: 'ai-oracle' } : {}),
+		...(oracle && consumer === 'builtin' && form.get(`${prefix}confirmed`) === 'on'
+			? { confirmed: 'ai-oracle' }
+			: {}),
 		...(claim && seconds ? { claimSeconds: Number(seconds) } : {}),
 	}
 }

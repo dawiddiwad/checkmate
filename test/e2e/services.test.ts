@@ -3,6 +3,8 @@ import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import type { Browser } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { actor, directory, endProcessesIn, store } from '../support.ts'
 import { binary } from './packed-cli.ts'
 import { all, closeStore, openStore, type Store } from '../../plugin/src/store.ts'
@@ -14,7 +16,10 @@ import {
 	servicesSetting,
 } from '../../plugin/src/settings.ts'
 import {
+	cancelWork,
+	claimBuiltinWork,
 	claimWork,
+	dispatchWork,
 	finishWork,
 	requestWork,
 	runWork,
@@ -36,7 +41,27 @@ const types: WorkTypes = {
 	'factory.sample': sample,
 	'oracle.answer': sample,
 	'oracle.approve': sample,
+	'assistant.sample': sample,
 }
+
+function refusalOf(action: () => unknown) {
+	try {
+		action()
+	} catch (error) {
+		return (error as Error).message
+	}
+	assert.fail('The action was not refused')
+}
+
+function expiredClaim(opened: Store) {
+	saveServices(opened, actor, services({ qa: { consumer: 'external', name: 'bot' } }))
+	const workId = request(opened, 'qa.sample')
+	claimWork(opened, actor, { workId, consumer: 'bot', claimSeconds: 1 })
+	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
+	return workId
+}
+
+const requeuedSteps = ['requested:tester', 'claimed:bot', 'requeued:null', 'claimed:qa:claude', 'failed:qa:claude']
 
 function services(change: Partial<Services>): Services {
 	return { ...defaultServices, ...change }
@@ -79,6 +104,10 @@ test('Route lookup: a type route wins, guarded oracle types stay with a person, 
 	assert.deepEqual(routeOf(opened, 'qa.explore'), { consumer: 'builtin', harness: 'claude', claimSeconds: 120 })
 	assert.deepEqual(routeOf(opened, 'factory.fix'), { consumer: 'human', claimSeconds: 120 })
 	assert.deepEqual(routeOf(opened, 'oracle.answer'), { consumer: 'human', claimSeconds: 120 })
+	assert.equal(
+		refusalOf(() => routeOf(opened, 'assistant.turn')),
+		'assistant.turn has no route. Core owns the assistant.'
+	)
 
 	saveServices(
 		opened,
@@ -174,7 +203,7 @@ test('A work with a built-in route starts the detached runner; it claims as the 
 	assert.equal(refused.status, 1)
 	assert.match(
 		JSON.parse(refused.stdout).reasons[1],
-		/goes to the human consumer\. Only a work with a built-in route has a runner/
+		/goes to the human consumer\. A built-in claim needs a built-in route/
 	)
 
 	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
@@ -183,24 +212,159 @@ test('A work with a built-in route starts the detached runner; it claims as the 
 	assert.deepEqual(steps(opened, second), ['requested:tester', 'claimed:qa:claude', 'failed:qa:claude'])
 })
 
-test('An expired claim of a built-in work starts a new runner when it is requeued', async ({ t }) => {
+test('An expired claim of a built-in work starts one new runner for the next attempt', async ({ t }) => {
 	const workspace = directory(t)
 	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
-	saveServices(opened, actor, services({ qa: { consumer: 'external', name: 'bot' } }))
-	const workId = request(opened, 'qa.sample')
-	claimWork(opened, actor, { workId, consumer: 'bot', claimSeconds: 1 })
-	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
+	const workId = expiredClaim(opened)
 	await new Promise((resolve) => setTimeout(resolve, 1100))
 	assert.equal(settleWork(opened), 1)
+	assert.deepEqual(dispatchWork(opened, process.env), { started: [workId], failed: [] })
+	assert.deepEqual(dispatchWork(opened, process.env), { started: [], failed: [] })
 	await settled(workspace, workId)
-	assert.deepEqual(steps(opened, workId), [
-		'requested:tester',
-		'claimed:bot',
-		'requeued:null',
-		'claimed:qa:claude',
-		'failed:qa:claude',
-	])
+	assert.deepEqual(steps(opened, workId), requeuedSteps)
+})
+
+test('A runner started by hand for an expired claim starts no second runner', async ({ t }) => {
+	const workspace = directory(t)
+	t.after(() => endProcessesIn(workspace))
+	const opened = store(t, workspace)
+	const workId = expiredClaim(opened)
+	await new Promise((resolve) => setTimeout(resolve, 1100))
+	const ran = spawnSync(process.execPath, [binary, 'work', 'run', workId, '--workspace', workspace], {
+		encoding: 'utf8',
+	})
+	assert.equal(ran.status, 0, ran.stdout + ran.stderr)
+	await new Promise((resolve) => setTimeout(resolve, 1000))
+	assert.deepEqual(steps(opened, workId), requeuedSteps)
+	assert.equal(existsSync(join(workspace, '.checkmate', 'tmp', `work-${workId}.log`)), false)
+})
+
+test('The review UI settles expired claims and starts the runner of a requeued built-in work', async ({ t }) => {
+	const workspace = directory(t)
+	t.after(() => endProcessesIn(workspace))
+	const opened = store(t, workspace)
+	const workId = expiredClaim(opened)
+	await startUi(t, workspace)
+	await settled(workspace, workId)
+	assert.deepEqual(steps(opened, workId), requeuedSteps)
+})
+
+test('A runner that cannot start leaves the work requested, and the next request or work command starts it', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	t.after(() => endProcessesIn(workspace))
+	const opened = store(t, workspace)
+	mkdirSync(join(workspace, '.checkmate'), { recursive: true })
+	writeFileSync(join(workspace, '.checkmate', 'tmp'), 'not a folder')
+	const first = requestWork(
+		opened,
+		actor,
+		{ type: 'qa.sample', subject: 'SHOP-12', input: {}, dedupeKey: 'k' },
+		types
+	)
+	assert.equal(first.status, 'completed')
+	assert.match(String(first.data.runner), /^not started: .*The next work command or the review UI starts it\.$/)
+	assert.equal(showWork(opened, first.subject).data.state, 'requested')
+	rmSync(join(workspace, '.checkmate', 'tmp'))
+	const again = requestWork(
+		opened,
+		actor,
+		{ type: 'qa.sample', subject: 'SHOP-12', input: {}, dedupeKey: 'k' },
+		types
+	)
+	assert.deepEqual([again.subject, again.data.recorded, again.data.runner], [first.subject, false, 'started'])
+	await settled(workspace, first.subject)
+	assert.deepEqual(steps(opened, first.subject), ['requested:tester', 'claimed:qa:claude', 'failed:qa:claude'])
+	assert.deepEqual(readdirSync(join(workspace, '.checkmate', 'tmp', 'runners')), [`${first.subject}.0`])
+})
+
+test('A built-in claim checks the route inside its write: a revoked built-in oracle route refuses it', async ({
+	t,
+}) => {
+	const opened = store(t)
+	const workId = request(opened, 'oracle.approve')
+	saveServices(
+		opened,
+		actor,
+		services({ types: { 'oracle.approve': { consumer: 'builtin', confirmed: 'ai-oracle' } } })
+	)
+	saveServices(opened, actor, defaultServices)
+	assert.match(
+		refusalOf(() => claimBuiltinWork(opened, workId)),
+		/goes to the human consumer\. A built-in claim needs a built-in route/
+	)
+	assert.match(
+		refusalOf(() => claimWork(opened, actor, { workId, consumer: 'oracle:claude', kind: 'builtin' })),
+		/A built-in claim needs a built-in route/
+	)
+	assert.deepEqual(steps(opened, workId), ['requested:tester'])
+	assert.equal(claimWork(opened, actor, { workId, consumer: 'dawid', kind: 'human' }).status, 'completed')
+})
+
+test('Assistant work has no route: a request starts no runner and the runner refuses it', async ({ t }) => {
+	const workspace = directory(t)
+	t.after(() => endProcessesIn(workspace))
+	const opened = store(t, workspace)
+	const reply = requestWork(opened, actor, { type: 'assistant.sample', subject: 'chat-1', input: {} }, types)
+	assert.equal(reply.data.runner, null)
+	assert.deepEqual(dispatchWork(opened, process.env), { started: [], failed: [] })
+	assert.match(
+		refusalOf(() => claimBuiltinWork(opened, reply.subject)),
+		/assistant\.sample has no route/
+	)
+	assert.equal(showWork(opened, reply.subject).data.state, 'requested')
+	assert.equal(existsSync(join(workspace, '.checkmate', 'tmp')), false)
+})
+
+test('The runner stops a built-in type when its claim ends', async ({ t }) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
+	const listening = request(opened, 'qa.sample')
+	const ignoring = request(opened, 'qa.sample', 'SHOP-13')
+	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
+	const cancelSoon = (workId: string) =>
+		setTimeout(() => {
+			const own = openStore(workspace)
+			try {
+				cancelWork(own, actor, { workId, reason: 'A person stopped it.' })
+			} finally {
+				closeStore(own)
+			}
+		}, 300)
+	let aborted = false
+	cancelSoon(listening)
+	const stopped = await runWork(
+		workspace,
+		listening,
+		{},
+		{
+			'qa.sample': {
+				...sample,
+				run: (run) =>
+					new Promise<void>((resolve) =>
+						run.signal.addEventListener('abort', () => {
+							aborted = true
+							resolve()
+						})
+					),
+			},
+		}
+	)
+	assert.deepEqual([stopped.data.state, aborted], ['cancelled', true])
+	cancelSoon(ignoring)
+	const started = Date.now()
+	const abandoned = await runWork(
+		workspace,
+		ignoring,
+		{},
+		{ 'qa.sample': { ...sample, run: () => new Promise<void>(() => undefined) } },
+		1
+	)
+	assert.equal(abandoned.data.state, 'cancelled')
+	assert.ok(Date.now() - started < 5000)
 })
 
 test('The runner gives a built-in type its claim token and harness, and the type finishes the work', async ({ t }) => {
@@ -315,10 +479,19 @@ test('Settings > Services saves routes and links, and a built-in oracle needs th
 	assert.match((await sections.textContent()) ?? '', /Oracle\s+Built-in agent · workspace harness/)
 
 	await page.goto(new URL('/settings/services?section=types', url).href)
-	await page.locator('select[name="qa.execute.consumer"]').selectOption('external')
-	await page.locator('input[name="qa.execute.name"]').fill('ci-runner')
+	await page.getByRole('combobox', { name: 'qa.execute consumer' }).selectOption('external')
+	await page.getByRole('textbox', { name: 'qa.execute external name' }).fill('ci-runner')
+	await page.getByRole('combobox', { name: 'oracle.answer consumer' }).selectOption('builtin')
+	await page.getByRole('checkbox', { name: 'oracle.answer: I confirm the disclaimer for a built-in oracle' }).check()
 	await page.getByRole('button', { name: 'Save the work type routes' }).click()
 	await page.waitForURL(/section=types$/)
+	await page.getByRole('combobox', { name: 'oracle.approve consumer' }).selectOption('builtin')
+	await page.getByRole('button', { name: 'Save the work type routes' }).click()
+	assert.match(
+		(await alert.textContent()) ?? '',
+		/The built-in oracle route of oracle\.approve needs confirmed: "ai-oracle"/
+	)
+	await page.goto(new URL('/settings/services?section=types', url).href)
 
 	await page.goto(new URL('/settings/services?section=next', url).href)
 	await page.getByText('Fix after an accepted claim').click()
@@ -333,7 +506,10 @@ test('Settings > Services saves routes and links, and a built-in oracle needs th
 		assert.deepEqual(servicesSetting(opened), {
 			...defaultServices,
 			oracle: { consumer: 'builtin', confirmed: 'ai-oracle' },
-			types: { 'qa.execute': { consumer: 'external', name: 'ci-runner' } },
+			types: {
+				'qa.execute': { consumer: 'external', name: 'ci-runner' },
+				'oracle.answer': { consumer: 'builtin', confirmed: 'ai-oracle' },
+			},
 			next: {
 				...defaultServices.next,
 				fixAfterAcceptedClaim: true,

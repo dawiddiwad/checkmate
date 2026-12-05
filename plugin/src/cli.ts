@@ -102,6 +102,7 @@ import { actionInput, actionRecovery, dispatchAction, performAction, type Action
 import { allEvidence, listRecipes, recipeProblem, type ObserveValue } from './recipes.ts'
 import {
 	consumerKinds,
+	dispatchWork,
 	failCauses,
 	guardWorkWrites,
 	runWork,
@@ -2923,8 +2924,9 @@ export function run(argv: string[], io: Io): Outcome {
 		const workCommand = name.startsWith('work ')
 		if (command.write && !workCommand && io.env.CHECKMATE_WORK) guardWorkWrites(store, io.env.CHECKMATE_WORK)
 		if (['run begin', 'explore start', 'test'].includes(name)) settleEnded(store)
-		if (command.write && workCommand) settleWork(store, 'checkmate:work', io.env)
+		if (command.write && workCommand) settleWork(store)
 		let reply = prepared ? prepared(store) : command.run!(store, args, context)
+		if (command.write && workCommand) dispatchWork(store, io.env)
 		if (command.action) reply = actionRecovery(command.action, reply)
 		const code = exitCodeOf(name, args, reply)
 		if (!json && typeof reply.data.content === 'string')
@@ -3050,8 +3052,7 @@ async function runWorkCommand(tokens: string[]) {
 	} catch (error) {
 		reply = refused('rejected', workId, error)
 	}
-	process.stdout.write(format(reply, true) + '\n')
-	process.exitCode = reply.status === 'completed' ? 0 : 1
+	process.stdout.write(format(reply, true) + '\n', () => process.exit(reply.status === 'completed' ? 0 : 1))
 }
 
 export async function main(argv: string[]) {

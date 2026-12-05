@@ -86,10 +86,17 @@ export function servicesSetting(store: Store): Services {
 	return saved === undefined ? defaultServices : (JSON.parse(saved) as Services)
 }
 
+export function isRouted(type: string) {
+	return type.split('.')[0] !== 'assistant'
+}
+
+export function claimSecondsOf(store: Store, type: string) {
+	return isRouted(type) ? routeOf(store, type).claimSeconds : defaultClaimSeconds
+}
+
 export function routeOf(store: Store, type: string): Route {
 	const service = type.split('.')[0]
-	if (service === 'assistant')
-		return { consumer: 'builtin', harness: workspaceHarness(store), claimSeconds: defaultClaimSeconds }
+	requireCondition(service !== 'assistant', `${type} has no route. Core owns the assistant.`)
 	requireCondition(
 		Object.hasOwn(routedTypes, service),
 		`Work type ${type} has no service. Use qa, factory, or oracle.`

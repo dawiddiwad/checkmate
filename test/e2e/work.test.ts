@@ -319,7 +319,9 @@ test('A process item needs a built-in consumer', async ({ t }) => {
 		/A process item needs a built-in consumer\./
 	)
 	assert.deepEqual(progressEvents(opened), [])
-	const builtin = claim(opened, request(opened, { subject: 'SHOP-13' }).workId, { kind: 'builtin' })
+	const builtinWork = request(opened, { subject: 'SHOP-13' }).workId
+	saveServices(opened, actor, defaultServices)
+	const builtin = claim(opened, builtinWork, { kind: 'builtin' })
 	const item = { kind: 'process' as const, pid: 42, born: '2026-12-05T10:00:00.000Z' }
 	const stored = reportWork(opened, actor, { token: builtin.token, seq: 1, items: [item] })
 	assert.deepEqual(stored.data.items, [item])

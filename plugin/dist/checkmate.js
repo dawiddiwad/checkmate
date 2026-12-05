@@ -22245,10 +22245,15 @@ function servicesSetting(store) {
   const saved = setting(store, "services");
   return saved === void 0 ? defaultServices : JSON.parse(saved);
 }
+function isRouted(type) {
+  return type.split(".")[0] !== "assistant";
+}
+function claimSecondsOf(store, type) {
+  return isRouted(type) ? routeOf(store, type).claimSeconds : defaultClaimSeconds;
+}
 function routeOf(store, type) {
   const service = type.split(".")[0];
-  if (service === "assistant")
-    return { consumer: "builtin", harness: workspaceHarness(store), claimSeconds: defaultClaimSeconds };
+  requireCondition(service !== "assistant", `${type} has no route. Core owns the assistant.`);
   requireCondition(
     Object.hasOwn(routedTypes, service),
     `Work type ${type} has no service. Use qa, factory, or oracle.`
@@ -29015,852 +29020,11 @@ async function recoverPiCosts(store, env) {
   );
 }
 
-// plugin/src/modes.ts
-import { spawnSync as spawnSync8 } from "node:child_process";
-import { resolve as resolve6 } from "node:path";
-var testModes = actions_schema_default.properties.start_test.properties.mode.enum;
-var storedTestsNone = "none, testers use earlier results when available";
-function hasRequest(store, planId) {
-  return Boolean(one(store, "SELECT 1 FROM plan_requests WHERE plan_id = ?", planId));
-}
-function autoMode(store, planId, build) {
-  const explored = one(store, "SELECT 1 FROM explorations WHERE plan_id = ?", planId);
-  const checked = one(store, "SELECT 1 FROM runs r JOIN results s ON s.run_id = r.run_id WHERE r.plan_id = ?", planId);
-  const revised = one(store, "SELECT 1 FROM latest_plans WHERE plan_id = ?", planId);
-  const ready = build && revised ? readySelection(store, planRevision(store, planId).plan, build).tests.length > 0 : false;
-  return explored || checked || ready ? "regression" : "exploratory";
-}
-function nextRunId(store) {
-  return unusedId(
-    "run-",
-    all(store, "SELECT run_id FROM runs").map((row2) => row2.run_id)
-  );
-}
-function gitBuild(workspace2) {
-  const head = spawnSync8("git", ["rev-parse", "--short", "HEAD"], { cwd: workspace2, encoding: "utf8" });
-  return head.status === 0 ? head.stdout.trim() || void 0 : void 0;
-}
-function dateBuild(now = /* @__PURE__ */ new Date()) {
-  return `local-${now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}`;
-}
-function defaultBuild(workspace2) {
-  return gitBuild(workspace2) ?? dateBuild();
-}
-function chosenTarget(store, actor, input, env, assumed) {
-  if (input.target) return input.target;
-  const targets = all(store, "SELECT target_id FROM profiles GROUP BY target_id").map(
-    (row2) => row2.target_id
-  );
-  if (targets.length === 1) {
-    assumed.push(`target=${targets[0]} (the only target)`);
-    return targets[0];
-  }
-  requireWellFormed(
-    !targets.length,
-    `The store has ${targets.length} targets: ${targets.join(", ")}. Name one with --target.`
-  );
-  requireWellFormed(
-    input.url || input.entries,
-    "The store has no target. Give the application with --url <url>, or with --entry <name>=<value> for an application that is not a web application.",
-    `checkmate test ${input.planId} --url <url> --source <ticket file>`
-  );
-  const set = setupTarget(store, actor, {
-    url: input.url,
-    entries: input.entries,
-    instanceId: input.instance,
-    reset: input.reset,
-    data: input.data,
-    policy: input.policy,
-    policyFile: input.policyFile,
-    cleanup: input.cleanup,
-    hookTimeout: input.hookTimeout,
-    env
-  });
-  assumed.push(...set.data.assumed ?? []);
-  return set.data.targetId;
-}
-function openRequest(store, actor, input, env, assumed) {
-  const sources = input.sources ?? [];
-  requireWellFormed(
-    input.objective || sources.length,
-    `Unknown plan: ${input.planId}. Give the ticket or the criteria file with --source.`,
-    `checkmate test ${input.planId} --source <ticket file>`
-  );
-  const targetId = chosenTarget(store, actor, input, env, assumed);
-  const objective = input.objective ?? `Test the change that ${sources.join(", ")} describes.`;
-  if (!input.objective) assumed.push(`objective=${objective}`);
-  const revision2 = targetRevision(store, targetId).revision;
-  const opened = openPlan(store, actor, {
-    planId: input.planId,
-    target: `${targetId}@${revision2}`,
-    request: {
-      objective,
-      context: { sources, ...input.instructions ? { instructions: input.instructions } : {} }
-    }
-  });
-  if (opened.status !== "completed") throw new Refusal("malformed", opened.reasons.join(" "));
-}
-function checkRun(store, actor, input) {
-  const latest = one(store, "SELECT revision FROM latest_plans WHERE plan_id = ?", input.planId);
-  if (!latest) return { run: null, skipped: [], storedTests: storedTestsNone };
-  const runId = nextRunId(store);
-  const begun = beginRun(store, actor, {
-    runId,
-    reference: `${input.planId}@${latest.revision}`,
-    build: input.build,
-    instance: input.instance,
-    partial: "ready_only"
-  });
-  if (begun.status !== "completed")
-    return { run: null, skipped: begun.reasons.filter((reason) => !/^Refused/.test(reason)) };
-  return {
-    run: { runId, tests: begun.data.tests },
-    skipped: [],
-    warnings: begun.data.warnings
-  };
-}
-function runTest(store, actor, given, env, preferSavedModel = false) {
-  env = workspaceEnv(store, env);
-  const assumed = [];
-  const build = given.build ?? defaultBuild(store.workspace);
-  if (given.build === void 0) assumed.push(`build=${build}`);
-  const input = { ...given, build };
-  const known = all(store, "SELECT DISTINCT plan_id FROM latest_plans").find(
-    (row2) => row2.plan_id.toLowerCase() === input.planId.toLowerCase()
-  );
-  if (known && known.plan_id !== input.planId) {
-    assumed.push(`plan=${known.plan_id} (the name ${input.planId} matches it, letter case aside)`);
-    input.planId = known.plan_id;
-  }
-  const newRequest = !hasRequest(store, input.planId);
-  if (newRequest) {
-    const sources = input.sources ?? [];
-    requireWellFormed(
-      input.objective || sources.length,
-      `Unknown plan: ${input.planId}. Give the ticket or the criteria file with --source.`,
-      `checkmate test ${input.planId} --source <ticket file>`
-    );
-    requireWellFormed(
-      sources.length,
-      "A plan request needs requirements or context sources",
-      `Give --source <ticket file>.`
-    );
-    validate("plan-request", {
-      objective: input.objective ?? `Test the change that ${sources.join(", ")} describes.`,
-      context: { sources, ...input.instructions ? { instructions: input.instructions } : {} }
-    });
-  }
-  const base2 = input.since ? void 0 : upstreamBase(resolve6(store.workspace, input.repo ?? "."));
-  if (!input.since)
-    assumed.push(
-      base2 ? `since=${base2} (the default branch of origin, behind the checked-out commit)` : "since=none (no diff is given: no --since, and no default branch of origin behind the checked-out commit)"
-    );
-  if (newRequest) {
-    const change = changeOf(store.workspace, { ...input, since: input.since ?? base2 });
-    if (change && !input.scope) changedFiles(store.workspace, change);
-    if (!input.session) requireChild(env, selectedHarness(env));
-    openRequest(store, actor, input, env, assumed);
-  }
-  const mode = input.mode && input.mode !== "auto" ? input.mode : autoMode(store, input.planId, input.build);
-  const check2 = mode === "regression" ? checkRun(store, actor, input) : { run: null, skipped: [] };
-  const chosenBy = input.mode && input.mode !== "auto" ? "flag" : "auto";
-  if (check2.run && chosenBy === "auto") {
-    const execute2 = `Execute the stored tests of ${check2.run.runId}: ${given.session ? `/checkmate:execute ${check2.run.runId}, or ` : ""}${delegateCommand(selectedHarness(env), "execute", check2.run.runId)}`;
-    return completed(input.planId, {
-      planId: input.planId,
-      mode,
-      chosenBy,
-      run: check2.run,
-      checkSkipped: check2.skipped,
-      ...check2.storedTests ? { storedTests: check2.storedTests } : {},
-      ...check2.warnings?.length ? { warnings: check2.warnings } : {},
-      assumed,
-      next: [execute2]
-    });
-  }
-  const explored = startExploration(
-    store,
-    actor,
-    { ...input, since: input.since ?? base2, mode },
-    env,
-    preferSavedModel
-  );
-  const charter = explored.data.charter;
-  return {
-    ...explored,
-    data: {
-      ...explored.data,
-      mode,
-      chosenBy,
-      scope: charter.scope,
-      run: check2.run,
-      checkSkipped: check2.skipped,
-      ...check2.storedTests ? { storedTests: check2.storedTests } : {},
-      ...check2.warnings?.length ? { warnings: check2.warnings } : {},
-      assumed,
-      next: [
-        ...check2.run ? [
-          `Execute the stored tests of ${check2.run.runId}: ${given.session ? `/checkmate:execute ${check2.run.runId}, or ` : ""}${delegateCommand(selectedHarness(env), "execute", check2.run.runId)}`
-        ] : [],
-        ...explored.data.next
-      ]
-    }
-  };
-}
-
-// plugin/src/agents.ts
-import { existsSync as existsSync10, mkdirSync as mkdirSync8, readFileSync as readFileSync11, rmSync as rmSync6, writeFileSync as writeFileSync4 } from "node:fs";
-import { dirname as dirname2, join as join16 } from "node:path";
-var testerAgent = "checkmate:tester";
-var clerkAgent = "checkmate:clerk";
-var doneSteps = ["study", "test", "record", "follow", "rules", "merge", "verify"];
-var clerkNames = ["rules", "merge", "verify"];
-var isStep = (item) => item.step !== "bind" && item.step !== "started";
-var ownerOf = (item) => item.explorer ?? item.detail.name;
-function agentOf(events, name2) {
-  return events.findLast((item) => ownerOf(item) === name2 && typeof item.detail.agent === "string")?.detail.agent;
-}
-function sessionLaunch(events, explorationId) {
-  const launch = startOf(events);
-  requireCondition(
-    launch?.path === "session",
-    `Exploration ${explorationId} does not run in a session. Its testers run as processes.`,
-    `Run checkmate explore wait ${explorationId}.`
-  );
-  const stop = stopOf(events);
-  const reason = stop?.detail.reason ? `: ${stop.detail.reason}` : "";
-  requireCondition(
-    !stop,
-    `Exploration ${explorationId} was stopped by ${stop?.detail.actor}${reason}.`,
-    "End its testers in this session. Give them no more work."
-  );
-  return launch;
-}
-function phaseOf2(events) {
-  const index2 = events.findLastIndex((item) => item.step === "follow");
-  if (index2 !== -1 && !events.slice(index2 + 1).some((item) => item.step === "followed"))
-    return {
-      follow: events[index2].detail,
-      events: events.slice(index2 + 1),
-      name: `follow-${events.filter((item) => item.step === "follow").length}`
-    };
-  if (events.some((item) => item.step === "done")) return null;
-  return { follow: null, events, name: "test" };
-}
-function followTesters(events, launch) {
-  return explorerNames(launch.explorers).map((explorer) => {
-    const own = events.filter((item) => item.explorer === explorer);
-    const agent = agentOf(own, explorer);
-    const skipped = !agent ? `${explorer} has no agent.` : own.findLast((item) => item.step === "end")?.detail.turn === "study" ? `The agent of ${explorer} ended in its study step.` : void 0;
-    return { explorer, skipped };
-  });
-}
-function testerDue(own, first) {
-  const last = own.filter(isStep).at(-1);
-  if (!last) return first;
-  if (last.step === "action") return "running";
-  if (last.step === "turn") return "test";
-  if (["end", "follow-turn"].includes(last.step) && last.status === "completed") return "record";
-  if (last.step === "repair") return "repair";
-  return "settled";
-}
-function stageDue(own, round, needed) {
-  const last = own.filter(isStep).at(-1);
-  if (!last) return needed() ? round : "settled";
-  if (last.step === "action") return "running";
-  if (last.step.endsWith("-round")) return last.detail.round;
-  return "settled";
-}
-function testerAction(store, explorationId, explorer, due, phase) {
-  const folder = workFolder(explorationId, explorer);
-  const own = phase.events.filter((item) => item.explorer === explorer);
-  const agent = agentOf(explorationEvents(store, explorationId), explorer);
-  const answer2 = `${folder}/entries.json`;
-  const action2 = (step, file, text2, extra, answered = false) => ({
-    action: step === "study" ? "start" : "message",
-    explorer,
-    name: explorer,
-    step,
-    to: step === "study" ? testerAgent : agent,
-    task: `${folder}/${file}`,
-    ...answered ? { answer: answer2 } : {},
-    text: text2,
-    extra
-  });
-  if (due === "follow")
-    return action2(
-      "follow",
-      "task-follow.md",
-      `${followBrief(phase.follow.questions, folder, phase.follow.seconds)}
-
-${followEntriesText(answer2)}`,
-      { round: 1, after: lastEntry(store) },
-      true
-    );
-  if (due === "record")
-    return action2(
-      "record",
-      "task-record.md",
-      recordTask(store, explorationId, explorer, answer2),
-      { round: 1, after: lastEntry(store) },
-      true
-    );
-  if (due === "repair") {
-    const repair = own.findLast((item) => item.step === "repair").detail.carried;
-    const first = own.findLast((item) => item.step === "action" && item.detail.round === 1);
-    return action2(
-      "record",
-      "task-repair.md",
-      repairPrompt(repair.refusals, answer2),
-      { round: 2, after: first.detail.after },
-      true
-    );
-  }
-  const opened = exploration(store, explorationId);
-  const launch = startOf(explorationEvents(store, explorationId));
-  const { session, dataPrefix } = launch.toolIdentities[explorer];
-  const brief = explorerBrief(
-    store.workspace,
-    { ...opened.charter, dataRules: launch.dataRules },
-    entryValues(store, explorationId),
-    dataPrefix,
-    folder,
-    {
-      study: launch.studySeconds,
-      test: launch.testSeconds
-    },
-    false
-  );
-  if (due === "test") return action2("test", "task-test.md", brief.test);
-  const tools = testerTools(
-    store.workspace,
-    opened.charter.tools.map((tool) => tool.name),
-    false
-  );
-  const shell3 = shellInstructions(store.workspace, { session, workFolder: join16(store.workspace, folder) }, tools);
-  return action2(
-    "study",
-    "task-study.md",
-    shell3.length ? `${brief.study}
-
-Your shell does not keep settings between commands. ${shell3.join(" ")}` : brief.study
-  );
-}
-function rulesAction(store, explorationId, round, phase) {
-  const folder = `${workFolder(explorationId)}/rules`;
-  const answer2 = `${folder}/answer.json`;
-  const own = phase.events.filter((item) => ownerOf(item) === "rules");
-  const action2 = (file, text2) => ({
-    action: round === "rules" ? "start" : "message",
-    explorer: null,
-    name: "rules",
-    step: "rules",
-    to: round === "rules" ? clerkAgent : agentOf(own, "rules"),
-    task: `${folder}/${file}`,
-    answer: answer2,
-    text: text2,
-    extra: { round }
-  });
-  if (round === "repair") {
-    const last = own.findLast((item) => item.step === "rules-round");
-    return action2("task-repair.md", rulesRepairPrompt(last.detail.refusals, answer2));
-  }
-  const opened = exploration(store, explorationId);
-  return action2("task.md", rulesPrompt(opened.charter.goal, ruleSources(store, opened.plan_id), answer2));
-}
-function mergeAction(store, explorationId, round, phase) {
-  const folder = `${workFolder(explorationId)}/merge`;
-  const answer2 = `${folder}/answer.json`;
-  const own = phase.events.filter((item) => ownerOf(item) === "merge");
-  const last = own.findLast((item) => item.step === "merge-round");
-  const action2 = (file, text2, extra) => ({
-    action: round === "merge" ? "start" : "message",
-    explorer: null,
-    name: "merge",
-    step: "merge",
-    to: round === "merge" ? clerkAgent : agentOf(own, "merge"),
-    task: `${folder}/${file}`,
-    answer: answer2,
-    text: text2,
-    extra: { round, ...extra }
-  });
-  if (round === "repair") return action2("task-repair.md", repairPrompt(last.detail.refusals, answer2));
-  if (round === "again")
-    return action2(
-      "task-again.md",
-      mergeAgainPrompt(last.detail.unplaced, answer2)
-    );
-  const input = mergeInput(store, explorationId, phase.follow?.after ?? 0);
-  return action2(
-    "task.md",
-    mergerPrompt(input.build, input.defects, input.groups, input.questions, input.earlier, answer2),
-    { reports: input.count }
-  );
-}
-function verifyAction(store, explorationId, round, phase) {
-  const folder = `${workFolder(explorationId)}/verify`;
-  const answer2 = `${folder}/answer.json`;
-  const own = phase.events.filter((item) => ownerOf(item) === "verify");
-  const action2 = (file, text2, extra) => ({
-    action: round === "verify" ? "start" : "message",
-    explorer: null,
-    name: "verify",
-    step: "verify",
-    to: round === "verify" ? testerAgent : agentOf(own, "verify"),
-    task: `${folder}/${file}`,
-    answer: answer2,
-    text: text2,
-    extra: { round, ...extra }
-  });
-  if (round === "repair") return action2("task-repair.md", verifierRepairPrompt(answer2));
-  const input = verifyInput(store, explorationId, phase.follow?.after ?? 0);
-  return action2(
-    "task.md",
-    verifierBrief(input.items, input.entries, input.operations, input.dataRules, input.dataPrefix, answer2),
-    {
-      ids: input.items.map((item) => item.id)
-    }
-  );
-}
-function promptOf2(action2) {
-  return action2.name === "merge" || action2.name === "rules" ? `Read ${action2.task} and write your answer to ${action2.answer}.` : `Read ${action2.task} and do what it says.`;
-}
-function descriptionOf(explorationId, action2) {
-  return `${explorationId} ${action2.name} ${action2.step}`;
-}
-function lineOf(explorationId, action2) {
-  const description = action2.action === "start" ? ` description="${descriptionOf(explorationId, action2)}"` : "";
-  return `${action2.action} ${action2.name} ${action2.step} agent=${action2.to}${description} prompt="${promptOf2(action2)}"`;
-}
-function writeFile(store, path, text2) {
-  const full = join16(store.workspace, path);
-  mkdirSync8(dirname2(full), { recursive: true });
-  writeFileSync4(full, text2.endsWith("\n") ? text2 : `${text2}
-`);
-}
-function answerNext(store, actor, explorationId, actions2, word) {
-  return write(
-    store,
-    { actor, command: "explore next", subject: explorationId, input: { explorationId } },
-    (operationId, at2) => {
-      for (const action2 of actions2) {
-        writeFile(store, action2.task, action2.text.trimEnd());
-        if (action2.answer) rmSync6(join16(store.workspace, action2.answer), { force: true });
-        addEvent(
-          store,
-          explorationId,
-          {
-            step: "action",
-            explorer: action2.explorer,
-            status: "started",
-            detail: {
-              name: action2.name,
-              step: action2.step,
-              to: action2.to,
-              task: action2.task,
-              prompt: promptOf2(action2),
-              ...action2.extra
-            }
-          },
-          operationId,
-          at2
-        );
-      }
-      const lines2 = actions2.length ? actions2.map((action2) => ({
-        action: action2.action,
-        name: action2.name,
-        step: action2.step,
-        agent: action2.to,
-        ...action2.action === "start" ? { description: descriptionOf(explorationId, action2) } : {},
-        prompt: promptOf2(action2),
-        line: lineOf(explorationId, action2)
-      })) : [{ action: word, line: word }];
-      const events = explorationEvents(store, explorationId);
-      const ended = [...events].reverse().find((item) => ["done", "followed"].includes(item.step));
-      const failed2 = word === "finished" && ended?.status !== "completed";
-      return {
-        reply: {
-          status: failed2 ? "operational_error" : "completed",
-          subject: explorationId,
-          reasons: failed2 ? [String(ended?.detail.reason ?? `Exploration ${explorationId} failed.`)] : [],
-          ...failed2 && ended?.detail.hint ? { hint: String(ended.detail.hint) } : actions2.length ? {
-            hint: `When you have sent these actions, run checkmate explore started ${explorationId} ${actions2.map((action2) => action2.name).join(" ")}.`
-          } : {},
-          data: { explorationId, actions: lines2 }
-        },
-        subjects: [`exploration:${explorationId}`]
-      };
-    }
-  );
-}
-function addOutcome(store, actor, explorationId, item, also = () => {
-}) {
-  return write(store, { actor, command: "explore done", subject: explorationId, input: item }, (operationId, at2) => {
-    also(operationId);
-    addEvent(store, explorationId, item, operationId, at2);
-    return {
-      reply: completed(explorationId, {
-        explorationId,
-        name: ownerOf({ ...item, at: at2 }),
-        event: item.step,
-        state: item.status,
-        ...item.detail,
-        next: [`checkmate explore next ${explorationId}`]
-      }),
-      subjects: [`exploration:${explorationId}`]
-    };
-  });
-}
-function finishPhase(store, actor, explorationId, phase, launch) {
-  const recorded2 = phase.events.filter((item) => item.step === "record" && item.status === "completed").length;
-  if (recorded2) removeWork(store, explorationId);
-  else keepToolFolders(store, explorationId);
-  if (!phase.follow) {
-    const revision2 = recorded2 ? firstRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId) : null;
-    addOutcome(store, actor, explorationId, {
-      step: "done",
-      explorer: null,
-      status: recorded2 ? "completed" : "failed",
-      detail: {
-        recorded: recorded2,
-        ...recorded2 ? {} : { reason: "No explorer session was recorded." },
-        ...revision2?.reason ? { revisionReason: revision2.reason } : {}
-      }
-    });
-    return;
-  }
-  const events = explorationEvents(store, explorationId);
-  const reached = phase.events.filter((item) => item.step === "follow-turn" && item.status === "completed").length;
-  const row2 = explorationRow(store, explorationId);
-  addOutcome(store, actor, explorationId, {
-    step: "followed",
-    explorer: null,
-    status: recorded2 ? "completed" : "failed",
-    detail: {
-      recorded: recorded2,
-      answers: phase.follow.answers,
-      skipped: [
-        ...followTesters(events, launch).flatMap((item) => item.skipped ? [item.skipped] : []),
-        ...phase.events.filter((item) => item.step === "follow-turn" && item.status !== "completed").map((item) => `The agent of ${item.explorer} could not be reached: ${String(item.detail.reason)}`)
-      ],
-      ...recorded2 ? {} : reached ? { reason: "No explorer session of the follow-up was recorded." } : {
-        reason: "No tester of the follow-up could be reached.",
-        hint: `The testers ran in a session that ended. Run checkmate test ${row2.plan_id} --build ${shellWord(row2.build)} --session again. The answers reach the new testers through the known-state file.`
-      }
-    }
-  });
-}
-function clearPause(store, actor, explorationId, events) {
-  if (pauseOf(events))
-    addOutcome(store, actor, explorationId, { step: "resume", explorer: null, status: "completed", detail: {} });
-}
-function pauseRun(store, actor, explorationId, reason) {
-  const events = explorationEvents(store, explorationId);
-  sessionLaunch(events, explorationId);
-  requireCondition(
-    phaseOf2(events),
-    `Exploration ${explorationId} has ended. There is nothing to pause.`,
-    `Run checkmate explore show ${explorationId}.`
-  );
-  requireWellFormed(reason.trim(), "Give the reason of the pause with --reason, in one line.");
-  return addOutcome(store, actor, explorationId, {
-    step: "pause",
-    explorer: null,
-    status: "started",
-    detail: { reason: reason.trim(), waitsOn: "oracle" }
-  });
-}
-function stepsStarted(store, actor, explorationId, names) {
-  const events = explorationEvents(store, explorationId);
-  sessionLaunch(events, explorationId);
-  requireValidRecipes(
-    store.workspace,
-    exploration(store, explorationId).charter.tools.map(({ name: name2 }) => name2)
-  );
-  clearPause(store, actor, explorationId, events);
-  const phase = phaseOf2(events);
-  const given = (name2) => {
-    const last = (phase?.events ?? []).filter((item) => ownerOf(item) === name2 && item.step !== "bind").at(-1);
-    return last?.step === "action" ? last : void 0;
-  };
-  const wrong = names.filter((name2) => !given(name2));
-  requireCondition(
-    !wrong.length,
-    `No given step waits to start for ${wrong.join(", ")} in exploration ${explorationId}.`,
-    runningSteps(phase?.events ?? []).length ? `The steps that run: ${runningSteps(phase.events).join(", ")}. Give only the names of the actions that you sent.` : `Run checkmate explore next ${explorationId}.`
-  );
-  return write(
-    store,
-    { actor, command: "explore started", subject: explorationId, input: { explorationId, names } },
-    (operationId, at2) => {
-      for (const name2 of names) {
-        const action2 = given(name2);
-        addEvent(
-          store,
-          explorationId,
-          {
-            step: "started",
-            explorer: action2.explorer,
-            status: "started",
-            detail: { name: name2, step: action2.detail.step }
-          },
-          operationId,
-          at2
-        );
-      }
-      return {
-        reply: completed(explorationId, { explorationId, started: names }),
-        subjects: [`exploration:${explorationId}`]
-      };
-    }
-  );
-}
-function nextActions(store, actor, explorationId) {
-  const events = explorationEvents(store, explorationId);
-  const launch = sessionLaunch(events, explorationId);
-  clearPause(store, actor, explorationId, events);
-  const phase = phaseOf2(events);
-  if (!phase) return answerNext(store, actor, explorationId, [], "finished");
-  if (!phase.follow) {
-    const owned = phase.events.filter((item) => ownerOf(item) === "rules" && item.explorer === null);
-    const planId = explorationRow(store, explorationId).plan_id;
-    const rules = stageDue(owned, "rules", () => launch.explorers > 0 && rulesNeeded(store, planId));
-    if (rules === "running") return answerNext(store, actor, explorationId, [], "wait");
-    if (rules !== "settled")
-      return answerNext(store, actor, explorationId, [rulesAction(store, explorationId, rules, phase)], "wait");
-  }
-  const testers = phase.follow ? followTesters(events, launch).flatMap((item) => item.skipped ? [] : [item.explorer]) : explorerNames(launch.explorers);
-  const steps2 = testers.map((explorer) => ({
-    explorer,
-    due: testerDue(
-      phase.events.filter((item) => item.explorer === explorer),
-      phase.follow ? "follow" : "study"
-    )
-  }));
-  if (steps2.some((item) => item.due !== "settled"))
-    return answerNext(
-      store,
-      actor,
-      explorationId,
-      steps2.filter((item) => !["running", "settled"].includes(item.due)).map((item) => testerAction(store, explorationId, item.explorer, item.due, phase)),
-      "wait"
-    );
-  const after = phase.follow?.after ?? 0;
-  if (phase.events.some((item) => item.step === "record" && item.status === "completed")) {
-    const owned = (name2) => phase.events.filter((item) => ownerOf(item) === name2 && item.explorer === null);
-    const merge = stageDue(owned("merge"), "merge", () => mergeInput(store, explorationId, after) !== null);
-    if (merge === "running") return answerNext(store, actor, explorationId, [], "wait");
-    if (merge !== "settled")
-      return answerNext(store, actor, explorationId, [mergeAction(store, explorationId, merge, phase)], "wait");
-    const verify2 = stageDue(
-      owned("verify"),
-      "verify",
-      () => launch.verifier && verifyInput(store, explorationId, after) !== null
-    );
-    if (verify2 === "running") return answerNext(store, actor, explorationId, [], "wait");
-    if (verify2 !== "settled")
-      return answerNext(store, actor, explorationId, [verifyAction(store, explorationId, verify2, phase)], "wait");
-  }
-  finishPhase(store, actor, explorationId, phase, launch);
-  return answerNext(store, actor, explorationId, [], "finished");
-}
-function readText2(store, path) {
-  try {
-    return readFileSync11(join16(store.workspace, path), "utf8");
-  } catch {
-    return void 0;
-  }
-}
-function rulesDone(store, actor, explorationId, own, base2, failed2) {
-  const round = own.at(-1).detail.round;
-  const plan = explorationRow(store, explorationId).plan_id;
-  const names = ruleSources(store, plan).filter((source) => source.text !== null).map((source) => source.name);
-  const answer2 = `${workFolder(explorationId)}/rules/answer.json`;
-  const checked = failed2 ? { rules: [], refusals: [] } : checkedRules(replyArray(readText2(store, answer2)), names);
-  if (!failed2 && round === "rules" && checked.refusals.length)
-    return addOutcome(store, actor, explorationId, {
-      step: "rules-round",
-      explorer: null,
-      status: "started",
-      detail: { name: "rules", ...base2, round: "repair", refusals: checked.refusals, rules: checked.rules }
-    });
-  const earlier = own.findLast((item) => item.step === "rules-round")?.detail.rules;
-  const rules = checked.rules.length ? checked.rules : earlier ?? [];
-  return addOutcome(
-    store,
-    actor,
-    explorationId,
-    {
-      step: "rules",
-      explorer: null,
-      status: rules.length ? "completed" : "operational_error",
-      detail: {
-        name: "rules",
-        ...base2,
-        rules: rules.length,
-        refused: checked.refusals.length,
-        ...failed2 || checked.refusals.length ? { reason: failed2 ?? checked.refusals.join(" ") } : {}
-      }
-    },
-    (operationId) => {
-      if (rules.length && rulesNeeded(store, plan)) saveRules(store, operationId, plan, rules, "derived");
-    }
-  );
-}
-function mergeDone(store, actor, explorationId, own, base2, failed2, after) {
-  const round = own.at(-1).detail.round;
-  const answer2 = `${workFolder(explorationId)}/merge/answer.json`;
-  const refusals = failed2 ? [] : logMerge(store, explorationId, replyArray(readText2(store, answer2)));
-  const outcome = (step, status, detail) => addOutcome(store, actor, explorationId, {
-    step,
-    explorer: null,
-    status,
-    detail: { name: "merge", ...base2, ...detail }
-  });
-  if (!failed2 && round === "merge" && refusals.length)
-    return outcome("merge-round", "started", { round: "repair", refusals });
-  const unplaced = failed2 || round === "again" ? [] : unplacedReports(store, explorationId, after);
-  if (unplaced.length)
-    return outcome("merge-round", "started", { round: "again", unplaced, refused: refusals.length });
-  const carried = round === "again" ? own.findLast((item) => item.step === "merge-round").detail.refused : 0;
-  const first = own.find((item) => item.step === "action");
-  return outcome("merge", failed2 ? "operational_error" : "completed", {
-    reports: first.detail.reports,
-    refused: carried + refusals.length
-  });
-}
-function verifyDone(store, actor, explorationId, own, base2, failed2) {
-  const round = own.at(-1).detail.round;
-  const first = own.find((item) => item.step === "action");
-  const ids2 = new Set(first.detail.ids);
-  const answer2 = `${workFolder(explorationId)}/verify/answer.json`;
-  const { observations, refusals } = verifiedEntries(replyArray(failed2 ? void 0 : readText2(store, answer2)), ids2);
-  const outcome = (step, status, detail) => addOutcome(store, actor, explorationId, {
-    step,
-    explorer: null,
-    status,
-    detail: { name: "verify", ...base2, ...detail }
-  });
-  if (!failed2 && !observations.length && round === "verify")
-    return outcome("verify-round", "started", { round: "repair" });
-  if (observations.length) logEntries(store, verifierActor, { explorationId, entries: observations });
-  return outcome(
-    "verify",
-    observations.length ? "completed" : failed2 && round === "verify" ? "operational_error" : "skipped",
-    {
-      items: ids2.size,
-      verified: observations.length,
-      ...refusals.length ? { reason: failed2 ?? refusals.join(" ") } : {}
-    }
-  );
-}
-function recordDone(store, actor, explorationId, explorer, own, base2, failed2, phase) {
-  const last = own.at(-1);
-  const recorded2 = recordAnswer(store, {
-    explorationId,
-    explorer,
-    answer: `${workFolder(explorationId, explorer)}/entries.json`,
-    after: last.detail.after,
-    round: last.detail.round,
-    carried: own.findLast((item) => item.step === "repair")?.detail.carried,
-    failed: failed2
-  });
-  if (recorded2.repair)
-    return addOutcome(store, actor, explorationId, {
-      step: "repair",
-      explorer,
-      status: "started",
-      detail: { ...base2, carried: recorded2.carried }
-    });
-  const reply2 = addOutcome(store, actor, explorationId, {
-    step: "record",
-    explorer,
-    status: recorded2.status,
-    detail: { ...base2, ...recorded2.detail }
-  });
-  keepWorkFiles(store, actor, explorationId, explorer, phase.name);
-  return reply2;
-}
-function lastStep(events, name2) {
-  return events.findLast((item) => ownerOf(item) === name2 && item.step === "action")?.detail.step;
-}
-function checkBinding(events, explorationId, name2, agent) {
-  const owners = [...new Set(events.flatMap((item) => ownerOf(item) ? [ownerOf(item)] : []))];
-  const other = owners.find((owner) => owner !== name2 && agentOf(events, owner) === agent);
-  requireCondition(
-    !other,
-    `Agent ${agent} is bound to ${other} in exploration ${explorationId}, not to ${name2}.`,
-    `Give the Agent receipt ID for the assigned task ${explorationId} ${name2}.`
-  );
-}
-function runningSteps(events) {
-  const owners = [...new Set(events.flatMap((item) => ownerOf(item) ? [ownerOf(item)] : []))];
-  return owners.flatMap((owner) => {
-    const last = events.filter((item) => ownerOf(item) === owner && isStep(item)).at(-1);
-    return last?.step === "action" ? [`${owner} ${String(last.detail.step)}`] : [];
-  });
-}
-function stepDone(store, actor, input) {
-  const { explorationId, name: name2, step, failed: failed2 } = input;
-  const events = explorationEvents(store, explorationId);
-  sessionLaunch(events, explorationId);
-  clearPause(store, actor, explorationId, events);
-  const phase = phaseOf2(events);
-  const own = (phase?.events ?? []).filter((item2) => ownerOf(item2) === name2 && isStep(item2));
-  const last = own.at(-1);
-  if (input.agent) checkBinding(events, explorationId, name2, input.agent);
-  const tester = !clerkNames.includes(name2);
-  if (tester && input.agent && last && last.step !== "action" && lastStep(own, name2) === step)
-    return addOutcome(store, actor, explorationId, {
-      step: "bind",
-      explorer: name2,
-      status: "completed",
-      detail: { agent: input.agent, step, ...input.activity ? { activity: input.activity } : {} }
-    });
-  const running3 = runningSteps(phase?.events ?? []);
-  requireCondition(
-    last?.step === "action" && last.detail.step === step,
-    `No ${step} step of ${name2} runs in exploration ${explorationId}.`,
-    running3.length ? `The steps that run: ${running3.join(", ")}. Correct the name or the step, and run explore done again.` : `Run checkmate explore next ${explorationId}, and carry out its actions.`
-  );
-  const artifact = step === "test" ? "report.md" : step === "follow" ? "follow-up-report.md" : void 0;
-  requireCondition(
-    !(failed2 && tester && artifact && existsSync10(join16(store.workspace, workFolder(explorationId, name2), artifact))),
-    `The tester saved ${artifact}. A completed test with a product defect is not an agent failure.`,
-    "Record the completed step without failure. Checkmate records product defects from the tester report."
-  );
-  const agent = input.agent ?? agentOf(tester ? events : own, name2);
-  requireWellFormed(agent || failed2, "Give --agent with the agent ID that the Agent tool returned.");
-  const base2 = {
-    ...agent ? { agent } : {},
-    activity: input.activity ?? (failed2 ? `${step} failed: ${failed2}` : `${step} ended`),
-    ...failed2 ? { reason: failed2 } : {}
-  };
-  if (name2 === "rules") return rulesDone(store, actor, explorationId, own, base2, failed2);
-  if (name2 === "merge") return mergeDone(store, actor, explorationId, own, base2, failed2, phase.follow?.after ?? 0);
-  if (name2 === "verify") return verifyDone(store, actor, explorationId, own, base2, failed2);
-  if (step === "record") return recordDone(store, actor, explorationId, name2, own, base2, failed2, phase);
-  if (step === "follow" && !failed2) {
-    addOutcome(store, actor, explorationId, {
-      step: "follow-turn",
-      explorer: name2,
-      status: "completed",
-      detail: base2
-    });
-    return recordDone(store, actor, explorationId, name2, own, base2, failed2, phase);
-  }
-  const status = failed2 ? "operational_error" : "completed";
-  const item = step === "study" && !failed2 ? { step: "turn", status: "started", detail: { ...base2, turn: "test" } } : step === "follow" ? { step: "follow-turn", status, detail: base2 } : { step: "end", status, detail: { ...base2, ...failed2 ? { turn: step } : {} } };
-  const reply2 = addOutcome(store, actor, explorationId, { ...item, explorer: name2 });
-  if (failed2) keepWorkFiles(store, actor, explorationId, name2, phase.name);
-  return reply2;
-}
-
 // plugin/src/work.ts
 import { spawn as spawn5 } from "node:child_process";
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { closeSync as closeSync2, mkdirSync as mkdirSync9, openSync as openSync3 } from "node:fs";
-import { join as join17 } from "node:path";
+import { closeSync as closeSync2, existsSync as existsSync10, mkdirSync as mkdirSync8, openSync as openSync3, readdirSync as readdirSync4, rmSync as rmSync6 } from "node:fs";
+import { join as join16 } from "node:path";
 var workTypes = {};
 var workServices = ["qa", "factory", "oracle", "assistant"];
 var consumerKinds = ["builtin", "external", "human", "session"];
@@ -29964,6 +29128,49 @@ function writePending(store, workId, now, operationId, at2) {
     addEvent2(store, workId, { step: "expired", who: null, detail: { limit: "deadline" } }, operationId, at2);
   return loadWork(store, workId, now);
 }
+function insertClaim(store, workId, token, operationId, at2, claimOf) {
+  const work = writePending(store, workId, new Date(at2), operationId, at2);
+  const { state } = work;
+  requireCondition(
+    state.state === "requested",
+    state.state === "claimed" ? `Work ${workId} is claimed by ${state.claim.consumer}.` : `Work ${workId} is ${state.state}. Only a requested work can be claimed.`
+  );
+  const { consumer, kind, claimSeconds, harness } = claimOf(store, work.body);
+  const claim = state.attempt + 1;
+  const expiresAt = plusSeconds(at2, claimSeconds);
+  addEvent2(
+    store,
+    workId,
+    {
+      step: "claimed",
+      who: consumer,
+      detail: { claim, consumer, kind, tokenSha256: digest(token), claimSeconds, expiresAt }
+    },
+    operationId,
+    at2
+  );
+  return {
+    reply: completed(workId, {
+      workId,
+      type: work.body.type,
+      subject: work.body.subject,
+      consumer,
+      ...harness ? { harness } : {},
+      claim,
+      expiresAt,
+      input: work.body.input
+    }),
+    subjects: [workId, work.body.subject]
+  };
+}
+function requireBuiltinRoute(store, body) {
+  const route2 = routeOf(store, body.type);
+  requireCondition(
+    route2.consumer === "builtin",
+    `Work ${body.workId} goes to the ${route2.consumer} consumer. A built-in claim needs a built-in route.`
+  );
+  return route2;
+}
 function claimWork(store, actor, input) {
   const kind = requireChoice(input.kind ?? "external", consumerKinds, "consumer kind");
   requireText(input.consumer, "consumer");
@@ -29976,46 +29183,31 @@ function claimWork(store, actor, input) {
   const reply2 = write(
     store,
     { actor, command: "work claim", subject: input.workId, input: { ...input, kind } },
-    (operationId, at2) => {
-      const work = writePending(store, input.workId, new Date(at2), operationId, at2);
-      const { state } = work;
-      const claimSeconds = input.claimSeconds ?? routeOf(store, work.body.type).claimSeconds;
-      requireCondition(
-        state.state === "requested",
-        state.state === "claimed" ? `Work ${input.workId} is claimed by ${state.claim.consumer}.` : `Work ${input.workId} is ${state.state}. Only a requested work can be claimed.`
-      );
-      const claim = state.attempt + 1;
-      const expiresAt = plusSeconds(at2, claimSeconds);
-      addEvent2(
-        store,
-        input.workId,
-        {
-          step: "claimed",
-          who: input.consumer,
-          detail: {
-            claim,
-            consumer: input.consumer,
-            kind,
-            tokenSha256: digest(token),
-            claimSeconds,
-            expiresAt
-          }
-        },
-        operationId,
-        at2
-      );
+    (operationId, at2) => insertClaim(store, input.workId, token, operationId, at2, (store2, body) => {
+      if (kind === "builtin" && isRouted(body.type)) requireBuiltinRoute(store2, body);
       return {
-        reply: completed(input.workId, {
-          workId: input.workId,
-          type: work.body.type,
-          subject: work.body.subject,
-          claim,
-          expiresAt,
-          input: work.body.input
-        }),
-        subjects: [input.workId, work.body.subject]
+        consumer: input.consumer,
+        kind,
+        claimSeconds: input.claimSeconds ?? claimSecondsOf(store2, body.type)
       };
-    }
+    })
+  );
+  return { ...reply2, data: { ...reply2.data, token } };
+}
+function claimBuiltinWork(store, workId) {
+  const token = randomBytes3(24).toString("base64url");
+  const reply2 = write(
+    store,
+    { actor: "checkmate:work", command: "work claim", subject: workId, input: { workId, kind: "builtin" } },
+    (operationId, at2) => insertClaim(store, workId, token, operationId, at2, (store2, body) => {
+      const route2 = requireBuiltinRoute(store2, body);
+      return {
+        consumer: `${workService(body.type)}:${route2.harness}`,
+        kind: "builtin",
+        claimSeconds: route2.claimSeconds,
+        harness: route2.harness
+      };
+    })
   );
   return { ...reply2, data: { ...reply2.data, token } };
 }
@@ -30271,21 +29463,15 @@ function unfinishedWork(store) {
 			WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled')) ORDER BY rowid`
   ).map((row2) => row2.work_id);
 }
-function settleWork(store, actor = "checkmate:work", env = process.env) {
+function settleWork(store, actor = "checkmate:work") {
   const now = /* @__PURE__ */ new Date();
   const pending = unfinishedWork(store).filter((workId) => loadWork(store, workId, now).state.pending);
   if (!pending.length) return 0;
   const reply2 = write(store, { actor, command: "work settle", subject: "work", input: {} }, (operationId, at2) => {
-    const states2 = unfinishedWork(store).map((workId) => ({
-      workId,
-      pending: loadWork(store, workId, new Date(at2)).state.pending
-    }));
-    const settled = states2.filter((work) => work.pending).map((work) => work.workId);
-    const requeued = states2.filter((work) => work.pending === "requeue").map((work) => work.workId);
+    const settled = unfinishedWork(store).filter((workId) => loadWork(store, workId, new Date(at2)).state.pending);
     for (const workId of settled) writePending(store, workId, new Date(at2), operationId, at2);
-    return { reply: completed("work", { settled, requeued }), subjects: settled };
+    return { reply: completed("work", { settled }), subjects: settled };
   });
-  for (const workId of reply2.data.requeued) dispatchWork(store, workId, env);
   return reply2.data.settled.length;
 }
 function shownEvent(event2) {
@@ -30340,81 +29526,984 @@ function nextWork(store, filter, now = /* @__PURE__ */ new Date()) {
   );
   return found ? { ...found.row, input: found.body.input } : null;
 }
-function startWorkRunner(workspace2, workId, env) {
-  const folder = join17(workspace2, ".checkmate", "tmp");
-  mkdirSync9(folder, { recursive: true });
-  const log = openSync3(join17(folder, `work-${workId}.log`), "a");
-  const child = spawn5(process.execPath, [checkmateScript(), "work", "run", workId, "--workspace", workspace2], {
-    cwd: workspace2,
-    env,
-    detached: true,
-    stdio: ["ignore", log, log]
-  });
-  child.unref();
-  closeSync2(log);
+function runnersFolder(workspace2) {
+  return join16(workspace2, ".checkmate", "tmp", "runners");
 }
-function dispatchWork(store, workId, env) {
-  const work = one(store, "SELECT type FROM work WHERE work_id = ?", workId);
-  requireCondition(work, `Unknown work: ${workId}`);
-  if (routeOf(store, work.type).consumer === "builtin") startWorkRunner(store.workspace, workId, env);
+function startWorkRunner(workspace2, workId, attempt, env) {
+  const folder = runnersFolder(workspace2);
+  mkdirSync8(folder, { recursive: true });
+  const marker = join16(folder, `${workId}.${attempt}`);
+  try {
+    closeSync2(openSync3(marker, "wx"));
+  } catch (error) {
+    if (error.code === "EEXIST") return false;
+    throw error;
+  }
+  try {
+    const log = openSync3(join16(workspace2, ".checkmate", "tmp", `work-${workId}.log`), "a");
+    try {
+      const child = spawn5(
+        process.execPath,
+        [checkmateScript(), "work", "run", workId, "--workspace", workspace2],
+        {
+          cwd: workspace2,
+          env,
+          detached: true,
+          stdio: ["ignore", log, log]
+        }
+      );
+      child.once("error", () => rmSync6(marker, { force: true }));
+      child.unref();
+    } finally {
+      closeSync2(log);
+    }
+  } catch (error) {
+    rmSync6(marker, { force: true });
+    throw error;
+  }
+  return true;
 }
-function claimBuiltin(workspace2, workId, env) {
+function forgetRunners(workspace2, workId) {
+  const folder = runnersFolder(workspace2);
+  if (!existsSync10(folder)) return;
+  for (const name2 of readdirSync4(folder))
+    if (name2.startsWith(`${workId}.`)) rmSync6(join16(folder, name2), { force: true });
+}
+function builtinAttempt(store, workId, now) {
+  const { body, state } = loadWork(store, workId, now);
+  if (state.state !== "requested" || !isRouted(body.type)) return void 0;
+  return routeOf(store, body.type).consumer === "builtin" ? state.attempt : void 0;
+}
+function startRunnerOf(store, workId, env) {
+  const attempt = builtinAttempt(store, workId, /* @__PURE__ */ new Date());
+  if (attempt === void 0) return null;
+  try {
+    return startWorkRunner(store.workspace, workId, attempt, env) ? "started" : "running";
+  } catch (error) {
+    return `not started: ${error.message}. The next work command or the review UI starts it.`;
+  }
+}
+function dispatchWork(store, env) {
+  const started = [];
+  const failed2 = [];
+  for (const workId of unfinishedWork(store)) {
+    const runner = startRunnerOf(store, workId, env);
+    if (runner === "started") started.push(workId);
+    else if (runner?.startsWith("not started")) failed2.push(`${workId}: ${runner}`);
+  }
+  return { started, failed: failed2 };
+}
+function withStore(workspace2, use) {
   const store = openStore(workspace2);
   try {
-    settleWork(store, "checkmate:work", env);
-    const work = one(store, "SELECT type FROM work WHERE work_id = ?", workId);
-    requireCondition(work, `Unknown work: ${workId}`);
-    const route2 = routeOf(store, work.type);
-    requireCondition(
-      route2.consumer === "builtin",
-      `Work ${workId} goes to the ${route2.consumer} consumer. Only a work with a built-in route has a runner.`
-    );
-    const consumer = `${workService(work.type)}:${route2.harness}`;
-    const reply2 = claimWork(store, consumer, {
-      workId,
-      consumer,
-      kind: "builtin",
-      claimSeconds: route2.claimSeconds
-    });
-    const body = loadWork(store, workId, /* @__PURE__ */ new Date()).body;
-    return { consumer, harness: route2.harness, body, token: reply2.data.token };
+    return use(store);
   } finally {
     closeStore(store);
+  }
+}
+function claimLive(workspace2, token) {
+  try {
+    withStore(workspace2, (store) => liveClaim(store, token));
+    return true;
+  } catch (error) {
+    if (error instanceof Refusal) return false;
+    throw error;
   }
 }
 function failBuiltin(workspace2, consumer, token, reason) {
-  const store = openStore(workspace2);
+  withStore(workspace2, (store) => {
+    try {
+      failWork(store, consumer, { token, cause: "agent_unavailable", reasons: [reason] });
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+    }
+  });
+}
+function claimForRun(workspace2, workId) {
   try {
-    failWork(store, consumer, { token, cause: "agent_unavailable", reasons: [reason] });
+    const reply2 = withStore(workspace2, (store) => claimBuiltinWork(store, workId));
+    const data = reply2.data;
+    const body = withStore(workspace2, (store) => loadWork(store, workId, /* @__PURE__ */ new Date()).body);
+    return { ...data, body };
   } catch (error) {
-    if (!(error instanceof Refusal)) throw error;
-  } finally {
-    closeStore(store);
+    if (error instanceof Refusal) forgetRunners(workspace2, workId);
+    throw error;
   }
 }
-async function runWork(workspace2, workId, env, types = workTypes) {
-  const { consumer, harness, body, token } = claimBuiltin(workspace2, workId, env);
+async function runWork(workspace2, workId, env, types = workTypes, stopSeconds = 10) {
+  const { consumer, harness, body, token } = claimForRun(workspace2, workId);
   const run2 = Object.hasOwn(types, body.type) ? types[body.type].run : void 0;
   if (!run2)
     failBuiltin(workspace2, consumer, token, `Work type ${body.type} has no built-in consumer in this version.`);
-  else
+  else {
+    const controller = new AbortController();
+    const watch = setInterval(() => {
+      if (!claimLive(workspace2, token)) controller.abort();
+    }, 1e3);
+    const stopped = new Promise(
+      (resolve13) => controller.signal.addEventListener("abort", () => setTimeout(resolve13, stopSeconds * 1e3).unref())
+    );
     try {
-      await run2({
-        workspace: workspace2,
-        work: body,
-        token,
-        harness,
-        env: { ...env, CHECKMATE_WORK: token, CHECKMATE_HARNESS: harness }
-      });
+      await Promise.race([
+        run2({
+          workspace: workspace2,
+          work: body,
+          token,
+          harness,
+          signal: controller.signal,
+          env: { ...env, CHECKMATE_WORK: token, CHECKMATE_HARNESS: harness }
+        }),
+        stopped
+      ]);
     } catch (error) {
       failBuiltin(workspace2, consumer, token, error instanceof Error ? error.message : String(error));
+    } finally {
+      clearInterval(watch);
+      controller.abort();
     }
-  const store = openStore(workspace2);
-  try {
-    return showWork(store, workId);
-  } finally {
-    closeStore(store);
   }
+  return withStore(workspace2, (store) => showWork(store, workId));
+}
+
+// plugin/src/modes.ts
+import { spawnSync as spawnSync8 } from "node:child_process";
+import { resolve as resolve6 } from "node:path";
+var testModes = actions_schema_default.properties.start_test.properties.mode.enum;
+var storedTestsNone = "none, testers use earlier results when available";
+function hasRequest(store, planId) {
+  return Boolean(one(store, "SELECT 1 FROM plan_requests WHERE plan_id = ?", planId));
+}
+function autoMode(store, planId, build) {
+  const explored = one(store, "SELECT 1 FROM explorations WHERE plan_id = ?", planId);
+  const checked = one(store, "SELECT 1 FROM runs r JOIN results s ON s.run_id = r.run_id WHERE r.plan_id = ?", planId);
+  const revised = one(store, "SELECT 1 FROM latest_plans WHERE plan_id = ?", planId);
+  const ready = build && revised ? readySelection(store, planRevision(store, planId).plan, build).tests.length > 0 : false;
+  return explored || checked || ready ? "regression" : "exploratory";
+}
+function nextRunId(store) {
+  return unusedId(
+    "run-",
+    all(store, "SELECT run_id FROM runs").map((row2) => row2.run_id)
+  );
+}
+function gitBuild(workspace2) {
+  const head = spawnSync8("git", ["rev-parse", "--short", "HEAD"], { cwd: workspace2, encoding: "utf8" });
+  return head.status === 0 ? head.stdout.trim() || void 0 : void 0;
+}
+function dateBuild(now = /* @__PURE__ */ new Date()) {
+  return `local-${now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}`;
+}
+function defaultBuild(workspace2) {
+  return gitBuild(workspace2) ?? dateBuild();
+}
+function chosenTarget(store, actor, input, env, assumed) {
+  if (input.target) return input.target;
+  const targets = all(store, "SELECT target_id FROM profiles GROUP BY target_id").map(
+    (row2) => row2.target_id
+  );
+  if (targets.length === 1) {
+    assumed.push(`target=${targets[0]} (the only target)`);
+    return targets[0];
+  }
+  requireWellFormed(
+    !targets.length,
+    `The store has ${targets.length} targets: ${targets.join(", ")}. Name one with --target.`
+  );
+  requireWellFormed(
+    input.url || input.entries,
+    "The store has no target. Give the application with --url <url>, or with --entry <name>=<value> for an application that is not a web application.",
+    `checkmate test ${input.planId} --url <url> --source <ticket file>`
+  );
+  const set = setupTarget(store, actor, {
+    url: input.url,
+    entries: input.entries,
+    instanceId: input.instance,
+    reset: input.reset,
+    data: input.data,
+    policy: input.policy,
+    policyFile: input.policyFile,
+    cleanup: input.cleanup,
+    hookTimeout: input.hookTimeout,
+    env
+  });
+  assumed.push(...set.data.assumed ?? []);
+  return set.data.targetId;
+}
+function openRequest(store, actor, input, env, assumed) {
+  const sources = input.sources ?? [];
+  requireWellFormed(
+    input.objective || sources.length,
+    `Unknown plan: ${input.planId}. Give the ticket or the criteria file with --source.`,
+    `checkmate test ${input.planId} --source <ticket file>`
+  );
+  const targetId = chosenTarget(store, actor, input, env, assumed);
+  const objective = input.objective ?? `Test the change that ${sources.join(", ")} describes.`;
+  if (!input.objective) assumed.push(`objective=${objective}`);
+  const revision2 = targetRevision(store, targetId).revision;
+  const opened = openPlan(store, actor, {
+    planId: input.planId,
+    target: `${targetId}@${revision2}`,
+    request: {
+      objective,
+      context: { sources, ...input.instructions ? { instructions: input.instructions } : {} }
+    }
+  });
+  if (opened.status !== "completed") throw new Refusal("malformed", opened.reasons.join(" "));
+}
+function checkRun(store, actor, input) {
+  const latest = one(store, "SELECT revision FROM latest_plans WHERE plan_id = ?", input.planId);
+  if (!latest) return { run: null, skipped: [], storedTests: storedTestsNone };
+  const runId = nextRunId(store);
+  const begun = beginRun(store, actor, {
+    runId,
+    reference: `${input.planId}@${latest.revision}`,
+    build: input.build,
+    instance: input.instance,
+    partial: "ready_only"
+  });
+  if (begun.status !== "completed")
+    return { run: null, skipped: begun.reasons.filter((reason) => !/^Refused/.test(reason)) };
+  return {
+    run: { runId, tests: begun.data.tests },
+    skipped: [],
+    warnings: begun.data.warnings
+  };
+}
+function runTest(store, actor, given, env, preferSavedModel = false) {
+  env = workspaceEnv(store, env);
+  const assumed = [];
+  const build = given.build ?? defaultBuild(store.workspace);
+  if (given.build === void 0) assumed.push(`build=${build}`);
+  const input = { ...given, build };
+  const known = all(store, "SELECT DISTINCT plan_id FROM latest_plans").find(
+    (row2) => row2.plan_id.toLowerCase() === input.planId.toLowerCase()
+  );
+  if (known && known.plan_id !== input.planId) {
+    assumed.push(`plan=${known.plan_id} (the name ${input.planId} matches it, letter case aside)`);
+    input.planId = known.plan_id;
+  }
+  const newRequest = !hasRequest(store, input.planId);
+  if (newRequest) {
+    const sources = input.sources ?? [];
+    requireWellFormed(
+      input.objective || sources.length,
+      `Unknown plan: ${input.planId}. Give the ticket or the criteria file with --source.`,
+      `checkmate test ${input.planId} --source <ticket file>`
+    );
+    requireWellFormed(
+      sources.length,
+      "A plan request needs requirements or context sources",
+      `Give --source <ticket file>.`
+    );
+    validate("plan-request", {
+      objective: input.objective ?? `Test the change that ${sources.join(", ")} describes.`,
+      context: { sources, ...input.instructions ? { instructions: input.instructions } : {} }
+    });
+  }
+  const base2 = input.since ? void 0 : upstreamBase(resolve6(store.workspace, input.repo ?? "."));
+  if (!input.since)
+    assumed.push(
+      base2 ? `since=${base2} (the default branch of origin, behind the checked-out commit)` : "since=none (no diff is given: no --since, and no default branch of origin behind the checked-out commit)"
+    );
+  if (newRequest) {
+    const change = changeOf(store.workspace, { ...input, since: input.since ?? base2 });
+    if (change && !input.scope) changedFiles(store.workspace, change);
+    if (!input.session) requireChild(env, selectedHarness(env));
+    openRequest(store, actor, input, env, assumed);
+  }
+  const mode = input.mode && input.mode !== "auto" ? input.mode : autoMode(store, input.planId, input.build);
+  const check2 = mode === "regression" ? checkRun(store, actor, input) : { run: null, skipped: [] };
+  const chosenBy = input.mode && input.mode !== "auto" ? "flag" : "auto";
+  if (check2.run && chosenBy === "auto") {
+    const execute2 = `Execute the stored tests of ${check2.run.runId}: ${given.session ? `/checkmate:execute ${check2.run.runId}, or ` : ""}${delegateCommand(selectedHarness(env), "execute", check2.run.runId)}`;
+    return completed(input.planId, {
+      planId: input.planId,
+      mode,
+      chosenBy,
+      run: check2.run,
+      checkSkipped: check2.skipped,
+      ...check2.storedTests ? { storedTests: check2.storedTests } : {},
+      ...check2.warnings?.length ? { warnings: check2.warnings } : {},
+      assumed,
+      next: [execute2]
+    });
+  }
+  const explored = startExploration(
+    store,
+    actor,
+    { ...input, since: input.since ?? base2, mode },
+    env,
+    preferSavedModel
+  );
+  const charter = explored.data.charter;
+  return {
+    ...explored,
+    data: {
+      ...explored.data,
+      mode,
+      chosenBy,
+      scope: charter.scope,
+      run: check2.run,
+      checkSkipped: check2.skipped,
+      ...check2.storedTests ? { storedTests: check2.storedTests } : {},
+      ...check2.warnings?.length ? { warnings: check2.warnings } : {},
+      assumed,
+      next: [
+        ...check2.run ? [
+          `Execute the stored tests of ${check2.run.runId}: ${given.session ? `/checkmate:execute ${check2.run.runId}, or ` : ""}${delegateCommand(selectedHarness(env), "execute", check2.run.runId)}`
+        ] : [],
+        ...explored.data.next
+      ]
+    }
+  };
+}
+
+// plugin/src/agents.ts
+import { existsSync as existsSync11, mkdirSync as mkdirSync9, readFileSync as readFileSync11, rmSync as rmSync7, writeFileSync as writeFileSync4 } from "node:fs";
+import { dirname as dirname2, join as join17 } from "node:path";
+var testerAgent = "checkmate:tester";
+var clerkAgent = "checkmate:clerk";
+var doneSteps = ["study", "test", "record", "follow", "rules", "merge", "verify"];
+var clerkNames = ["rules", "merge", "verify"];
+var isStep = (item) => item.step !== "bind" && item.step !== "started";
+var ownerOf = (item) => item.explorer ?? item.detail.name;
+function agentOf(events, name2) {
+  return events.findLast((item) => ownerOf(item) === name2 && typeof item.detail.agent === "string")?.detail.agent;
+}
+function sessionLaunch(events, explorationId) {
+  const launch = startOf(events);
+  requireCondition(
+    launch?.path === "session",
+    `Exploration ${explorationId} does not run in a session. Its testers run as processes.`,
+    `Run checkmate explore wait ${explorationId}.`
+  );
+  const stop = stopOf(events);
+  const reason = stop?.detail.reason ? `: ${stop.detail.reason}` : "";
+  requireCondition(
+    !stop,
+    `Exploration ${explorationId} was stopped by ${stop?.detail.actor}${reason}.`,
+    "End its testers in this session. Give them no more work."
+  );
+  return launch;
+}
+function phaseOf2(events) {
+  const index2 = events.findLastIndex((item) => item.step === "follow");
+  if (index2 !== -1 && !events.slice(index2 + 1).some((item) => item.step === "followed"))
+    return {
+      follow: events[index2].detail,
+      events: events.slice(index2 + 1),
+      name: `follow-${events.filter((item) => item.step === "follow").length}`
+    };
+  if (events.some((item) => item.step === "done")) return null;
+  return { follow: null, events, name: "test" };
+}
+function followTesters(events, launch) {
+  return explorerNames(launch.explorers).map((explorer) => {
+    const own = events.filter((item) => item.explorer === explorer);
+    const agent = agentOf(own, explorer);
+    const skipped = !agent ? `${explorer} has no agent.` : own.findLast((item) => item.step === "end")?.detail.turn === "study" ? `The agent of ${explorer} ended in its study step.` : void 0;
+    return { explorer, skipped };
+  });
+}
+function testerDue(own, first) {
+  const last = own.filter(isStep).at(-1);
+  if (!last) return first;
+  if (last.step === "action") return "running";
+  if (last.step === "turn") return "test";
+  if (["end", "follow-turn"].includes(last.step) && last.status === "completed") return "record";
+  if (last.step === "repair") return "repair";
+  return "settled";
+}
+function stageDue(own, round, needed) {
+  const last = own.filter(isStep).at(-1);
+  if (!last) return needed() ? round : "settled";
+  if (last.step === "action") return "running";
+  if (last.step.endsWith("-round")) return last.detail.round;
+  return "settled";
+}
+function testerAction(store, explorationId, explorer, due, phase) {
+  const folder = workFolder(explorationId, explorer);
+  const own = phase.events.filter((item) => item.explorer === explorer);
+  const agent = agentOf(explorationEvents(store, explorationId), explorer);
+  const answer2 = `${folder}/entries.json`;
+  const action2 = (step, file, text2, extra, answered = false) => ({
+    action: step === "study" ? "start" : "message",
+    explorer,
+    name: explorer,
+    step,
+    to: step === "study" ? testerAgent : agent,
+    task: `${folder}/${file}`,
+    ...answered ? { answer: answer2 } : {},
+    text: text2,
+    extra
+  });
+  if (due === "follow")
+    return action2(
+      "follow",
+      "task-follow.md",
+      `${followBrief(phase.follow.questions, folder, phase.follow.seconds)}
+
+${followEntriesText(answer2)}`,
+      { round: 1, after: lastEntry(store) },
+      true
+    );
+  if (due === "record")
+    return action2(
+      "record",
+      "task-record.md",
+      recordTask(store, explorationId, explorer, answer2),
+      { round: 1, after: lastEntry(store) },
+      true
+    );
+  if (due === "repair") {
+    const repair = own.findLast((item) => item.step === "repair").detail.carried;
+    const first = own.findLast((item) => item.step === "action" && item.detail.round === 1);
+    return action2(
+      "record",
+      "task-repair.md",
+      repairPrompt(repair.refusals, answer2),
+      { round: 2, after: first.detail.after },
+      true
+    );
+  }
+  const opened = exploration(store, explorationId);
+  const launch = startOf(explorationEvents(store, explorationId));
+  const { session, dataPrefix } = launch.toolIdentities[explorer];
+  const brief = explorerBrief(
+    store.workspace,
+    { ...opened.charter, dataRules: launch.dataRules },
+    entryValues(store, explorationId),
+    dataPrefix,
+    folder,
+    {
+      study: launch.studySeconds,
+      test: launch.testSeconds
+    },
+    false
+  );
+  if (due === "test") return action2("test", "task-test.md", brief.test);
+  const tools = testerTools(
+    store.workspace,
+    opened.charter.tools.map((tool) => tool.name),
+    false
+  );
+  const shell3 = shellInstructions(store.workspace, { session, workFolder: join17(store.workspace, folder) }, tools);
+  return action2(
+    "study",
+    "task-study.md",
+    shell3.length ? `${brief.study}
+
+Your shell does not keep settings between commands. ${shell3.join(" ")}` : brief.study
+  );
+}
+function rulesAction(store, explorationId, round, phase) {
+  const folder = `${workFolder(explorationId)}/rules`;
+  const answer2 = `${folder}/answer.json`;
+  const own = phase.events.filter((item) => ownerOf(item) === "rules");
+  const action2 = (file, text2) => ({
+    action: round === "rules" ? "start" : "message",
+    explorer: null,
+    name: "rules",
+    step: "rules",
+    to: round === "rules" ? clerkAgent : agentOf(own, "rules"),
+    task: `${folder}/${file}`,
+    answer: answer2,
+    text: text2,
+    extra: { round }
+  });
+  if (round === "repair") {
+    const last = own.findLast((item) => item.step === "rules-round");
+    return action2("task-repair.md", rulesRepairPrompt(last.detail.refusals, answer2));
+  }
+  const opened = exploration(store, explorationId);
+  return action2("task.md", rulesPrompt(opened.charter.goal, ruleSources(store, opened.plan_id), answer2));
+}
+function mergeAction(store, explorationId, round, phase) {
+  const folder = `${workFolder(explorationId)}/merge`;
+  const answer2 = `${folder}/answer.json`;
+  const own = phase.events.filter((item) => ownerOf(item) === "merge");
+  const last = own.findLast((item) => item.step === "merge-round");
+  const action2 = (file, text2, extra) => ({
+    action: round === "merge" ? "start" : "message",
+    explorer: null,
+    name: "merge",
+    step: "merge",
+    to: round === "merge" ? clerkAgent : agentOf(own, "merge"),
+    task: `${folder}/${file}`,
+    answer: answer2,
+    text: text2,
+    extra: { round, ...extra }
+  });
+  if (round === "repair") return action2("task-repair.md", repairPrompt(last.detail.refusals, answer2));
+  if (round === "again")
+    return action2(
+      "task-again.md",
+      mergeAgainPrompt(last.detail.unplaced, answer2)
+    );
+  const input = mergeInput(store, explorationId, phase.follow?.after ?? 0);
+  return action2(
+    "task.md",
+    mergerPrompt(input.build, input.defects, input.groups, input.questions, input.earlier, answer2),
+    { reports: input.count }
+  );
+}
+function verifyAction(store, explorationId, round, phase) {
+  const folder = `${workFolder(explorationId)}/verify`;
+  const answer2 = `${folder}/answer.json`;
+  const own = phase.events.filter((item) => ownerOf(item) === "verify");
+  const action2 = (file, text2, extra) => ({
+    action: round === "verify" ? "start" : "message",
+    explorer: null,
+    name: "verify",
+    step: "verify",
+    to: round === "verify" ? testerAgent : agentOf(own, "verify"),
+    task: `${folder}/${file}`,
+    answer: answer2,
+    text: text2,
+    extra: { round, ...extra }
+  });
+  if (round === "repair") return action2("task-repair.md", verifierRepairPrompt(answer2));
+  const input = verifyInput(store, explorationId, phase.follow?.after ?? 0);
+  return action2(
+    "task.md",
+    verifierBrief(input.items, input.entries, input.operations, input.dataRules, input.dataPrefix, answer2),
+    {
+      ids: input.items.map((item) => item.id)
+    }
+  );
+}
+function promptOf2(action2) {
+  return action2.name === "merge" || action2.name === "rules" ? `Read ${action2.task} and write your answer to ${action2.answer}.` : `Read ${action2.task} and do what it says.`;
+}
+function descriptionOf(explorationId, action2) {
+  return `${explorationId} ${action2.name} ${action2.step}`;
+}
+function lineOf(explorationId, action2) {
+  const description = action2.action === "start" ? ` description="${descriptionOf(explorationId, action2)}"` : "";
+  return `${action2.action} ${action2.name} ${action2.step} agent=${action2.to}${description} prompt="${promptOf2(action2)}"`;
+}
+function writeFile(store, path, text2) {
+  const full = join17(store.workspace, path);
+  mkdirSync9(dirname2(full), { recursive: true });
+  writeFileSync4(full, text2.endsWith("\n") ? text2 : `${text2}
+`);
+}
+function answerNext(store, actor, explorationId, actions2, word) {
+  return write(
+    store,
+    { actor, command: "explore next", subject: explorationId, input: { explorationId } },
+    (operationId, at2) => {
+      for (const action2 of actions2) {
+        writeFile(store, action2.task, action2.text.trimEnd());
+        if (action2.answer) rmSync7(join17(store.workspace, action2.answer), { force: true });
+        addEvent(
+          store,
+          explorationId,
+          {
+            step: "action",
+            explorer: action2.explorer,
+            status: "started",
+            detail: {
+              name: action2.name,
+              step: action2.step,
+              to: action2.to,
+              task: action2.task,
+              prompt: promptOf2(action2),
+              ...action2.extra
+            }
+          },
+          operationId,
+          at2
+        );
+      }
+      const lines2 = actions2.length ? actions2.map((action2) => ({
+        action: action2.action,
+        name: action2.name,
+        step: action2.step,
+        agent: action2.to,
+        ...action2.action === "start" ? { description: descriptionOf(explorationId, action2) } : {},
+        prompt: promptOf2(action2),
+        line: lineOf(explorationId, action2)
+      })) : [{ action: word, line: word }];
+      const events = explorationEvents(store, explorationId);
+      const ended = [...events].reverse().find((item) => ["done", "followed"].includes(item.step));
+      const failed2 = word === "finished" && ended?.status !== "completed";
+      return {
+        reply: {
+          status: failed2 ? "operational_error" : "completed",
+          subject: explorationId,
+          reasons: failed2 ? [String(ended?.detail.reason ?? `Exploration ${explorationId} failed.`)] : [],
+          ...failed2 && ended?.detail.hint ? { hint: String(ended.detail.hint) } : actions2.length ? {
+            hint: `When you have sent these actions, run checkmate explore started ${explorationId} ${actions2.map((action2) => action2.name).join(" ")}.`
+          } : {},
+          data: { explorationId, actions: lines2 }
+        },
+        subjects: [`exploration:${explorationId}`]
+      };
+    }
+  );
+}
+function addOutcome(store, actor, explorationId, item, also = () => {
+}) {
+  return write(store, { actor, command: "explore done", subject: explorationId, input: item }, (operationId, at2) => {
+    also(operationId);
+    addEvent(store, explorationId, item, operationId, at2);
+    return {
+      reply: completed(explorationId, {
+        explorationId,
+        name: ownerOf({ ...item, at: at2 }),
+        event: item.step,
+        state: item.status,
+        ...item.detail,
+        next: [`checkmate explore next ${explorationId}`]
+      }),
+      subjects: [`exploration:${explorationId}`]
+    };
+  });
+}
+function finishPhase(store, actor, explorationId, phase, launch) {
+  const recorded2 = phase.events.filter((item) => item.step === "record" && item.status === "completed").length;
+  if (recorded2) removeWork(store, explorationId);
+  else keepToolFolders(store, explorationId);
+  if (!phase.follow) {
+    const revision2 = recorded2 ? firstRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId) : null;
+    addOutcome(store, actor, explorationId, {
+      step: "done",
+      explorer: null,
+      status: recorded2 ? "completed" : "failed",
+      detail: {
+        recorded: recorded2,
+        ...recorded2 ? {} : { reason: "No explorer session was recorded." },
+        ...revision2?.reason ? { revisionReason: revision2.reason } : {}
+      }
+    });
+    return;
+  }
+  const events = explorationEvents(store, explorationId);
+  const reached = phase.events.filter((item) => item.step === "follow-turn" && item.status === "completed").length;
+  const row2 = explorationRow(store, explorationId);
+  addOutcome(store, actor, explorationId, {
+    step: "followed",
+    explorer: null,
+    status: recorded2 ? "completed" : "failed",
+    detail: {
+      recorded: recorded2,
+      answers: phase.follow.answers,
+      skipped: [
+        ...followTesters(events, launch).flatMap((item) => item.skipped ? [item.skipped] : []),
+        ...phase.events.filter((item) => item.step === "follow-turn" && item.status !== "completed").map((item) => `The agent of ${item.explorer} could not be reached: ${String(item.detail.reason)}`)
+      ],
+      ...recorded2 ? {} : reached ? { reason: "No explorer session of the follow-up was recorded." } : {
+        reason: "No tester of the follow-up could be reached.",
+        hint: `The testers ran in a session that ended. Run checkmate test ${row2.plan_id} --build ${shellWord(row2.build)} --session again. The answers reach the new testers through the known-state file.`
+      }
+    }
+  });
+}
+function clearPause(store, actor, explorationId, events) {
+  if (pauseOf(events))
+    addOutcome(store, actor, explorationId, { step: "resume", explorer: null, status: "completed", detail: {} });
+}
+function pauseRun(store, actor, explorationId, reason) {
+  const events = explorationEvents(store, explorationId);
+  sessionLaunch(events, explorationId);
+  requireCondition(
+    phaseOf2(events),
+    `Exploration ${explorationId} has ended. There is nothing to pause.`,
+    `Run checkmate explore show ${explorationId}.`
+  );
+  requireWellFormed(reason.trim(), "Give the reason of the pause with --reason, in one line.");
+  return addOutcome(store, actor, explorationId, {
+    step: "pause",
+    explorer: null,
+    status: "started",
+    detail: { reason: reason.trim(), waitsOn: "oracle" }
+  });
+}
+function stepsStarted(store, actor, explorationId, names) {
+  const events = explorationEvents(store, explorationId);
+  sessionLaunch(events, explorationId);
+  requireValidRecipes(
+    store.workspace,
+    exploration(store, explorationId).charter.tools.map(({ name: name2 }) => name2)
+  );
+  clearPause(store, actor, explorationId, events);
+  const phase = phaseOf2(events);
+  const given = (name2) => {
+    const last = (phase?.events ?? []).filter((item) => ownerOf(item) === name2 && item.step !== "bind").at(-1);
+    return last?.step === "action" ? last : void 0;
+  };
+  const wrong = names.filter((name2) => !given(name2));
+  requireCondition(
+    !wrong.length,
+    `No given step waits to start for ${wrong.join(", ")} in exploration ${explorationId}.`,
+    runningSteps(phase?.events ?? []).length ? `The steps that run: ${runningSteps(phase.events).join(", ")}. Give only the names of the actions that you sent.` : `Run checkmate explore next ${explorationId}.`
+  );
+  return write(
+    store,
+    { actor, command: "explore started", subject: explorationId, input: { explorationId, names } },
+    (operationId, at2) => {
+      for (const name2 of names) {
+        const action2 = given(name2);
+        addEvent(
+          store,
+          explorationId,
+          {
+            step: "started",
+            explorer: action2.explorer,
+            status: "started",
+            detail: { name: name2, step: action2.detail.step }
+          },
+          operationId,
+          at2
+        );
+      }
+      return {
+        reply: completed(explorationId, { explorationId, started: names }),
+        subjects: [`exploration:${explorationId}`]
+      };
+    }
+  );
+}
+function nextActions(store, actor, explorationId) {
+  const events = explorationEvents(store, explorationId);
+  const launch = sessionLaunch(events, explorationId);
+  clearPause(store, actor, explorationId, events);
+  const phase = phaseOf2(events);
+  if (!phase) return answerNext(store, actor, explorationId, [], "finished");
+  if (!phase.follow) {
+    const owned = phase.events.filter((item) => ownerOf(item) === "rules" && item.explorer === null);
+    const planId = explorationRow(store, explorationId).plan_id;
+    const rules = stageDue(owned, "rules", () => launch.explorers > 0 && rulesNeeded(store, planId));
+    if (rules === "running") return answerNext(store, actor, explorationId, [], "wait");
+    if (rules !== "settled")
+      return answerNext(store, actor, explorationId, [rulesAction(store, explorationId, rules, phase)], "wait");
+  }
+  const testers = phase.follow ? followTesters(events, launch).flatMap((item) => item.skipped ? [] : [item.explorer]) : explorerNames(launch.explorers);
+  const steps2 = testers.map((explorer) => ({
+    explorer,
+    due: testerDue(
+      phase.events.filter((item) => item.explorer === explorer),
+      phase.follow ? "follow" : "study"
+    )
+  }));
+  if (steps2.some((item) => item.due !== "settled"))
+    return answerNext(
+      store,
+      actor,
+      explorationId,
+      steps2.filter((item) => !["running", "settled"].includes(item.due)).map((item) => testerAction(store, explorationId, item.explorer, item.due, phase)),
+      "wait"
+    );
+  const after = phase.follow?.after ?? 0;
+  if (phase.events.some((item) => item.step === "record" && item.status === "completed")) {
+    const owned = (name2) => phase.events.filter((item) => ownerOf(item) === name2 && item.explorer === null);
+    const merge = stageDue(owned("merge"), "merge", () => mergeInput(store, explorationId, after) !== null);
+    if (merge === "running") return answerNext(store, actor, explorationId, [], "wait");
+    if (merge !== "settled")
+      return answerNext(store, actor, explorationId, [mergeAction(store, explorationId, merge, phase)], "wait");
+    const verify2 = stageDue(
+      owned("verify"),
+      "verify",
+      () => launch.verifier && verifyInput(store, explorationId, after) !== null
+    );
+    if (verify2 === "running") return answerNext(store, actor, explorationId, [], "wait");
+    if (verify2 !== "settled")
+      return answerNext(store, actor, explorationId, [verifyAction(store, explorationId, verify2, phase)], "wait");
+  }
+  finishPhase(store, actor, explorationId, phase, launch);
+  return answerNext(store, actor, explorationId, [], "finished");
+}
+function readText2(store, path) {
+  try {
+    return readFileSync11(join17(store.workspace, path), "utf8");
+  } catch {
+    return void 0;
+  }
+}
+function rulesDone(store, actor, explorationId, own, base2, failed2) {
+  const round = own.at(-1).detail.round;
+  const plan = explorationRow(store, explorationId).plan_id;
+  const names = ruleSources(store, plan).filter((source) => source.text !== null).map((source) => source.name);
+  const answer2 = `${workFolder(explorationId)}/rules/answer.json`;
+  const checked = failed2 ? { rules: [], refusals: [] } : checkedRules(replyArray(readText2(store, answer2)), names);
+  if (!failed2 && round === "rules" && checked.refusals.length)
+    return addOutcome(store, actor, explorationId, {
+      step: "rules-round",
+      explorer: null,
+      status: "started",
+      detail: { name: "rules", ...base2, round: "repair", refusals: checked.refusals, rules: checked.rules }
+    });
+  const earlier = own.findLast((item) => item.step === "rules-round")?.detail.rules;
+  const rules = checked.rules.length ? checked.rules : earlier ?? [];
+  return addOutcome(
+    store,
+    actor,
+    explorationId,
+    {
+      step: "rules",
+      explorer: null,
+      status: rules.length ? "completed" : "operational_error",
+      detail: {
+        name: "rules",
+        ...base2,
+        rules: rules.length,
+        refused: checked.refusals.length,
+        ...failed2 || checked.refusals.length ? { reason: failed2 ?? checked.refusals.join(" ") } : {}
+      }
+    },
+    (operationId) => {
+      if (rules.length && rulesNeeded(store, plan)) saveRules(store, operationId, plan, rules, "derived");
+    }
+  );
+}
+function mergeDone(store, actor, explorationId, own, base2, failed2, after) {
+  const round = own.at(-1).detail.round;
+  const answer2 = `${workFolder(explorationId)}/merge/answer.json`;
+  const refusals = failed2 ? [] : logMerge(store, explorationId, replyArray(readText2(store, answer2)));
+  const outcome = (step, status, detail) => addOutcome(store, actor, explorationId, {
+    step,
+    explorer: null,
+    status,
+    detail: { name: "merge", ...base2, ...detail }
+  });
+  if (!failed2 && round === "merge" && refusals.length)
+    return outcome("merge-round", "started", { round: "repair", refusals });
+  const unplaced = failed2 || round === "again" ? [] : unplacedReports(store, explorationId, after);
+  if (unplaced.length)
+    return outcome("merge-round", "started", { round: "again", unplaced, refused: refusals.length });
+  const carried = round === "again" ? own.findLast((item) => item.step === "merge-round").detail.refused : 0;
+  const first = own.find((item) => item.step === "action");
+  return outcome("merge", failed2 ? "operational_error" : "completed", {
+    reports: first.detail.reports,
+    refused: carried + refusals.length
+  });
+}
+function verifyDone(store, actor, explorationId, own, base2, failed2) {
+  const round = own.at(-1).detail.round;
+  const first = own.find((item) => item.step === "action");
+  const ids2 = new Set(first.detail.ids);
+  const answer2 = `${workFolder(explorationId)}/verify/answer.json`;
+  const { observations, refusals } = verifiedEntries(replyArray(failed2 ? void 0 : readText2(store, answer2)), ids2);
+  const outcome = (step, status, detail) => addOutcome(store, actor, explorationId, {
+    step,
+    explorer: null,
+    status,
+    detail: { name: "verify", ...base2, ...detail }
+  });
+  if (!failed2 && !observations.length && round === "verify")
+    return outcome("verify-round", "started", { round: "repair" });
+  if (observations.length) logEntries(store, verifierActor, { explorationId, entries: observations });
+  return outcome(
+    "verify",
+    observations.length ? "completed" : failed2 && round === "verify" ? "operational_error" : "skipped",
+    {
+      items: ids2.size,
+      verified: observations.length,
+      ...refusals.length ? { reason: failed2 ?? refusals.join(" ") } : {}
+    }
+  );
+}
+function recordDone(store, actor, explorationId, explorer, own, base2, failed2, phase) {
+  const last = own.at(-1);
+  const recorded2 = recordAnswer(store, {
+    explorationId,
+    explorer,
+    answer: `${workFolder(explorationId, explorer)}/entries.json`,
+    after: last.detail.after,
+    round: last.detail.round,
+    carried: own.findLast((item) => item.step === "repair")?.detail.carried,
+    failed: failed2
+  });
+  if (recorded2.repair)
+    return addOutcome(store, actor, explorationId, {
+      step: "repair",
+      explorer,
+      status: "started",
+      detail: { ...base2, carried: recorded2.carried }
+    });
+  const reply2 = addOutcome(store, actor, explorationId, {
+    step: "record",
+    explorer,
+    status: recorded2.status,
+    detail: { ...base2, ...recorded2.detail }
+  });
+  keepWorkFiles(store, actor, explorationId, explorer, phase.name);
+  return reply2;
+}
+function lastStep(events, name2) {
+  return events.findLast((item) => ownerOf(item) === name2 && item.step === "action")?.detail.step;
+}
+function checkBinding(events, explorationId, name2, agent) {
+  const owners = [...new Set(events.flatMap((item) => ownerOf(item) ? [ownerOf(item)] : []))];
+  const other = owners.find((owner) => owner !== name2 && agentOf(events, owner) === agent);
+  requireCondition(
+    !other,
+    `Agent ${agent} is bound to ${other} in exploration ${explorationId}, not to ${name2}.`,
+    `Give the Agent receipt ID for the assigned task ${explorationId} ${name2}.`
+  );
+}
+function runningSteps(events) {
+  const owners = [...new Set(events.flatMap((item) => ownerOf(item) ? [ownerOf(item)] : []))];
+  return owners.flatMap((owner) => {
+    const last = events.filter((item) => ownerOf(item) === owner && isStep(item)).at(-1);
+    return last?.step === "action" ? [`${owner} ${String(last.detail.step)}`] : [];
+  });
+}
+function stepDone(store, actor, input) {
+  const { explorationId, name: name2, step, failed: failed2 } = input;
+  const events = explorationEvents(store, explorationId);
+  sessionLaunch(events, explorationId);
+  clearPause(store, actor, explorationId, events);
+  const phase = phaseOf2(events);
+  const own = (phase?.events ?? []).filter((item2) => ownerOf(item2) === name2 && isStep(item2));
+  const last = own.at(-1);
+  if (input.agent) checkBinding(events, explorationId, name2, input.agent);
+  const tester = !clerkNames.includes(name2);
+  if (tester && input.agent && last && last.step !== "action" && lastStep(own, name2) === step)
+    return addOutcome(store, actor, explorationId, {
+      step: "bind",
+      explorer: name2,
+      status: "completed",
+      detail: { agent: input.agent, step, ...input.activity ? { activity: input.activity } : {} }
+    });
+  const running3 = runningSteps(phase?.events ?? []);
+  requireCondition(
+    last?.step === "action" && last.detail.step === step,
+    `No ${step} step of ${name2} runs in exploration ${explorationId}.`,
+    running3.length ? `The steps that run: ${running3.join(", ")}. Correct the name or the step, and run explore done again.` : `Run checkmate explore next ${explorationId}, and carry out its actions.`
+  );
+  const artifact = step === "test" ? "report.md" : step === "follow" ? "follow-up-report.md" : void 0;
+  requireCondition(
+    !(failed2 && tester && artifact && existsSync11(join17(store.workspace, workFolder(explorationId, name2), artifact))),
+    `The tester saved ${artifact}. A completed test with a product defect is not an agent failure.`,
+    "Record the completed step without failure. Checkmate records product defects from the tester report."
+  );
+  const agent = input.agent ?? agentOf(tester ? events : own, name2);
+  requireWellFormed(agent || failed2, "Give --agent with the agent ID that the Agent tool returned.");
+  const base2 = {
+    ...agent ? { agent } : {},
+    activity: input.activity ?? (failed2 ? `${step} failed: ${failed2}` : `${step} ended`),
+    ...failed2 ? { reason: failed2 } : {}
+  };
+  if (name2 === "rules") return rulesDone(store, actor, explorationId, own, base2, failed2);
+  if (name2 === "merge") return mergeDone(store, actor, explorationId, own, base2, failed2, phase.follow?.after ?? 0);
+  if (name2 === "verify") return verifyDone(store, actor, explorationId, own, base2, failed2);
+  if (step === "record") return recordDone(store, actor, explorationId, name2, own, base2, failed2, phase);
+  if (step === "follow" && !failed2) {
+    addOutcome(store, actor, explorationId, {
+      step: "follow-turn",
+      explorer: name2,
+      status: "completed",
+      detail: base2
+    });
+    return recordDone(store, actor, explorationId, name2, own, base2, failed2, phase);
+  }
+  const status = failed2 ? "operational_error" : "completed";
+  const item = step === "study" && !failed2 ? { step: "turn", status: "started", detail: { ...base2, turn: "test" } } : step === "follow" ? { step: "follow-turn", status, detail: base2 } : { step: "end", status, detail: { ...base2, ...failed2 ? { turn: step } : {} } };
+  const reply2 = addOutcome(store, actor, explorationId, { ...item, explorer: name2 });
+  if (failed2) keepWorkFiles(store, actor, explorationId, name2, phase.name);
+  return reply2;
 }
 
 // plugin/src/actions.ts
@@ -32019,7 +32108,7 @@ function layout(context2, page2) {
 
 // plugin/src/ui/lifecycle.ts
 import { createHmac, randomBytes as randomBytes4, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
-import { mkdirSync as mkdirSync10, readFileSync as readFileSync12, realpathSync as realpathSync6, rmSync as rmSync7 } from "node:fs";
+import { mkdirSync as mkdirSync10, readFileSync as readFileSync12, realpathSync as realpathSync6, rmSync as rmSync8 } from "node:fs";
 import { request } from "node:http";
 import { join as join19 } from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
@@ -32104,7 +32193,7 @@ async function contactUi(workspace2, action2) {
     });
   } catch (error) {
     if (error.code !== "ECONNREFUSED") throw unverified();
-    rmSync7(uiFilePath(workspace2), { force: true });
+    rmSync8(uiFilePath(workspace2), { force: true });
     return null;
   }
   const { status, body, proof } = response;
@@ -45945,8 +46034,8 @@ var nextLinks = [
 ];
 var servicesSections = [...routedServices, "types", "next"];
 var servicesTitles = { ...serviceTitles, types: "Work types", next: "Next work" };
-function consumerSelect(id2, name2, value2, blank) {
-  return html2`<select id="${id2}" name="${name2}">
+function consumerSelect(id2, name2, value2, blank, label) {
+  return html2`<select id="${id2}" name="${name2}" ${label ? html2`aria-label="${label}"` : ""}>
 		${blank === void 0 ? "" : html2`<option value="" ${value2 === void 0 ? html2`selected` : ""}>${blank}</option>`}
 		${consumers.map(
     (consumer) => html2`<option value="${consumer}" ${value2 === consumer ? html2`selected` : ""}>
@@ -45955,8 +46044,8 @@ function consumerSelect(id2, name2, value2, blank) {
   )}
 	</select>`;
 }
-function harnessSelect(id2, name2, value2, workspace2) {
-  return html2`<select id="${id2}" name="${name2}">
+function harnessSelect(id2, name2, value2, workspace2, label) {
+  return html2`<select id="${id2}" name="${name2}" ${label ? html2`aria-label="${label}"` : ""}>
 		<option value="" ${value2 === void 0 ? html2`selected` : ""}>Workspace harness (${workspace2})</option>
 		${["claude", "pi"].map(
     (harness) => html2`<option value="${harness}" ${value2 === harness ? html2`selected` : ""}>
@@ -45965,12 +46054,17 @@ function harnessSelect(id2, name2, value2, workspace2) {
   )}
 	</select>`;
 }
-function nameInput(id2, name2, value2) {
+function nameInput(id2, name2, value2, label) {
   return textInput({
     id: id2,
     name: name2,
     value: value2 ?? "",
-    attrs: { autocomplete: "off", pattern: "[a-z0-9][a-z0-9\\-]{0,63}", placeholder: "ci-runner" }
+    attrs: {
+      autocomplete: "off",
+      pattern: "[a-z0-9][a-z0-9\\-]{0,63}",
+      placeholder: "ci-runner",
+      ...label ? { "aria-label": label } : {}
+    }
   });
 }
 function check(name2, label, checked, title3 = "") {
@@ -45984,6 +46078,18 @@ function disclaimer(name2, checked) {
 			<legend class="sc-label">Built-in AI oracle</legend>
 			${check(name2, "I confirm the disclaimer for a built-in oracle", checked)}
 		</fieldset>`;
+}
+function typeConsent(type, route2) {
+  if (!type.startsWith("oracle.")) return "";
+  return html2`<label class="sc-radio"
+		><input
+			type="checkbox"
+			name="${type}.confirmed"
+			value="on"
+			aria-label="${type}: I confirm the disclaimer for a built-in oracle"
+			${route2?.confirmed === "ai-oracle" ? html2`checked` : ""}
+		/><span>Confirm</span></label
+	>`;
 }
 function routeText(route2) {
   const detail = route2.consumer === "builtin" ? route2.harness ? harnessLabels[route2.harness] : "workspace harness" : route2.consumer === "external" ? route2.name : void 0;
@@ -46031,15 +46137,16 @@ function typesSection(context2, services, workspace2, form) {
             `${id2}-consumer`,
             `${type}.consumer`,
             route2?.consumer,
-            guarded2 ? "Person (guarded)" : "Service route"
+            guarded2 ? "Person (guarded)" : "Service route",
+            `${type} consumer`
           ),
-          harnessSelect(`${id2}-harness`, `${type}.harness`, route2?.harness, workspace2),
-          nameInput(`${id2}-name`, `${type}.name`, route2?.name)
+          harnessSelect(`${id2}-harness`, `${type}.harness`, route2?.harness, workspace2, `${type} harness`),
+          nameInput(`${id2}-name`, `${type}.name`, route2?.name, `${type} external name`),
+          typeConsent(type, route2)
         ]
       });
     })
   );
-  const confirmed = Object.values(services.types).some((route2) => route2.confirmed === "ai-oracle");
   return html2`<section class="sc-card" aria-labelledby="service-types-h">
 		<h2 class="sc-card-h" id="service-types-h">Work types</h2>
 		<p class="sc-help">
@@ -46049,8 +46156,12 @@ function typesSection(context2, services, workspace2, form) {
 		<form method="post" action="/settings/services" class="sc-form">
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
 			<input type="hidden" name="section" value="types" />
-			${dataTable({ columns: ["Work type", "Consumer", "Harness", "Name"], rows: rows3, scroll: true })}
-			${disclaimer("confirmed", confirmed)} ${formError(form, "types")}
+			${notice({ kind: "warn", content: aiOracleDisclaimer })}
+			<p class="sc-help">
+				A built-in route of an oracle type needs its own confirmation in the AI oracle column.
+			</p>
+			${dataTable({ columns: ["Work type", "Consumer", "Harness", "Name", "AI oracle"], rows: rows3, scroll: true })}
+			${formError(form, "types")}
 			<div class="sc-row-btns">${formButton({ label: "Save the work type routes", emphasis: "primary" })}</div>
 		</form>
 	</section>`;
@@ -46060,8 +46171,8 @@ function nextSection(context2, services, form) {
   return html2`<section class="sc-card" aria-labelledby="service-next-h">
 		<h2 class="sc-card-h" id="service-next-h">Next work</h2>
 		<p class="sc-help">
-			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. Turn
-			on a link to request the next work automatically.
+			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. These
+			links are saved now. In this version no link requests work yet.
 		</p>
 		<form method="post" action="/settings/services" class="sc-form">
 			<input type="hidden" name="csrf" value="${context2.csrf}" />
@@ -46127,7 +46238,7 @@ function routeFromForm(form, prefix2, oracle, claim) {
     consumer,
     ...consumer === "builtin" && harness ? { harness } : {},
     ...consumer === "external" && name2 ? { name: name2 } : {},
-    ...oracle && consumer === "builtin" && form.get("confirmed") === "on" ? { confirmed: "ai-oracle" } : {},
+    ...oracle && consumer === "builtin" && form.get(`${prefix2}confirmed`) === "on" ? { confirmed: "ai-oracle" } : {},
     ...claim && seconds2 ? { claimSeconds: Number(seconds2) } : {}
   };
 }
@@ -46437,10 +46548,10 @@ function runsPage(store, params) {
 // plugin/src/ui/server.ts
 import { createServer } from "node:http";
 import { randomBytes as randomBytes5 } from "node:crypto";
-import { existsSync as existsSync11, readdirSync as readdirSync4, readFileSync as readFileSync13, realpathSync as realpathSync7, statSync as statSync6 } from "node:fs";
+import { existsSync as existsSync12, readdirSync as readdirSync5, readFileSync as readFileSync13, realpathSync as realpathSync7, statSync as statSync6 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { join as join22, resolve as resolve7 } from "node:path";
-import { mkdirSync as mkdirSync11, rmSync as rmSync8, writeFileSync as writeFileSync5 } from "node:fs";
+import { mkdirSync as mkdirSync11, rmSync as rmSync9, writeFileSync as writeFileSync5 } from "node:fs";
 var id = "[A-Za-z0-9][A-Za-z0-9_-]{0,95}";
 var chatId = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 var routes = {
@@ -46498,7 +46609,7 @@ var maxForm = 256 * 1024;
 function directory(candidates, file) {
   for (const candidate of candidates) {
     const path = fileURLToPath2(new URL(candidate, import.meta.url));
-    if (existsSync11(path + file)) return path;
+    if (existsSync12(path + file)) return path;
   }
   throw new Error(`Checkmate UI files are missing: ${file} not found in ${candidates.join(", ")}`);
 }
@@ -46662,10 +46773,21 @@ data: ${matched.join(",") || "*"}
     hooks.release();
     for (const client of clients) client.res.write("data: *\n\n");
   }, 1e3);
+  let workFailures = "";
+  const workWatch = setInterval(() => {
+    try {
+      settleWork(store);
+      const failures = dispatchWork(store, launchEnv()).failed.join("\n");
+      if (failures && failures !== workFailures) (options4.log ?? console.error)(failures);
+      workFailures = failures;
+    } catch (error) {
+      if (!isBusy(error)) (options4.log ?? console.error)(`Could not settle work: ${error.message}`);
+    }
+  }, 1e3);
   const recipeFolder = join22(workspace2, ".checkmate", "recipes");
   const recipeFiles2 = () => {
     try {
-      return readdirSync4(recipeFolder).sort().map((name2) => {
+      return readdirSync5(recipeFolder).sort().map((name2) => {
         const file = statSync6(join22(recipeFolder, name2), { throwIfNoEntry: false });
         return `${name2}:${file?.size}:${file?.mtimeMs}`;
       }).join(",");
@@ -48256,7 +48378,7 @@ data: ${matched.join(",") || "*"}
         cookie("checkmate_toast", `Started ${started.subject} on build ${build}`, 60)
       ]);
     } catch (error) {
-      if (kept && !hasRequest(store, planId)) rmSync8(resolve7(store.workspace, kept), { force: true });
+      if (kept && !hasRequest(store, planId)) rmSync9(resolve7(store.workspace, kept), { force: true });
       refuse6(engineText(error));
     }
   }
@@ -48674,6 +48796,7 @@ data: ${matched.join(",") || "*"}
     clearInterval(poll);
     clearInterval(heartbeat);
     clearInterval(supervisorWatch);
+    clearInterval(workWatch);
     clearInterval(recipeWatch);
     for (const client of clients) client.res.end();
     clients.clear();
@@ -48869,14 +48992,14 @@ import { constants as constants2 } from "node:sqlite";
 
 // plugin/src/build.ts
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync12, readdirSync as readdirSync5, readFileSync as readFileSync14, realpathSync as realpathSync8, statSync as statSync7 } from "node:fs";
+import { existsSync as existsSync13, readdirSync as readdirSync6, readFileSync as readFileSync14, realpathSync as realpathSync8, statSync as statSync7 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname3, isAbsolute as isAbsolute4, join as join23, resolve as resolve8, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var instructionFolders = ["agents", "contracts", "pi", "recipes", "references", "skills"];
 function filesUnder(folder) {
-  if (!existsSync12(folder)) return [];
-  return readdirSync5(folder).sort().flatMap((name2) => {
+  if (!existsSync13(folder)) return [];
+  return readdirSync6(folder).sort().flatMap((name2) => {
     const path = join23(folder, name2);
     return statSync7(path).isDirectory() ? filesUnder(path) : [path];
   });
@@ -48914,7 +49037,7 @@ function piDeclarations(env, cwd) {
     ["project", join23(cwd, ".pi", "settings.json")]
   ];
   return files3.flatMap(([scope, file]) => {
-    if (!existsSync12(file)) return [];
+    if (!existsSync13(file)) return [];
     let packages;
     try {
       packages = JSON.parse(readFileSync14(file, "utf8")).packages;
@@ -48927,7 +49050,7 @@ function piDeclarations(env, cwd) {
 }
 function packageRootOf(file) {
   let folder = dirname3(file);
-  while (!existsSync12(join23(folder, "package.json")) && dirname3(folder) !== folder) folder = dirname3(folder);
+  while (!existsSync13(join23(folder, "package.json")) && dirname3(folder) !== folder) folder = dirname3(folder);
   return folder;
 }
 function piCopyWarnings(bundle, env, cwd) {
@@ -51521,8 +51644,9 @@ function run(argv, io) {
     const workCommand = name2.startsWith("work ");
     if (command.write && !workCommand && io.env.CHECKMATE_WORK) guardWorkWrites(store, io.env.CHECKMATE_WORK);
     if (["run begin", "explore start", "test"].includes(name2)) settleEnded(store);
-    if (command.write && workCommand) settleWork(store, "checkmate:work", io.env);
+    if (command.write && workCommand) settleWork(store);
     let reply2 = prepared ? prepared(store) : command.run(store, args, context2);
+    if (command.write && workCommand) dispatchWork(store, io.env);
     if (command.action) reply2 = actionRecovery(command.action, reply2);
     const code2 = exitCodeOf(name2, args, reply2);
     if (!json && typeof reply2.data.content === "string")
@@ -51641,8 +51765,7 @@ async function runWorkCommand(tokens) {
   } catch (error) {
     reply2 = refused("rejected", workId, error);
   }
-  process.stdout.write(format2(reply2, true) + "\n");
-  process.exitCode = reply2.status === "completed" ? 0 : 1;
+  process.stdout.write(format2(reply2, true) + "\n", () => process.exit(reply2.status === "completed" ? 0 : 1));
 }
 async function main(argv) {
   if (argv[0] === "ui" && !argv.includes("--help")) return serveUi(argv.slice(1));
@@ -52416,10 +52539,10 @@ function wroteSince(store, rowid, actor) {
   return one2(store, "SELECT 1 FROM operations WHERE rowid > ? AND actor = ?", rowid, actor) !== void 0;
 }
 async function launchOnModel(model, workspace2, actor, launch) {
-  const before = withStore(workspace2, lastOperation);
+  const before = withStore2(workspace2, lastOperation);
   const first = await launch();
   if (!(first.failure instanceof ModelRefused) || !model.saved || model.refused) return first;
-  if (withStore(workspace2, (store) => wroteSince(store, before, actor))) return first;
+  if (withStore2(workspace2, (store) => wroteSince(store, before, actor))) return first;
   model.refused = first.failure.message;
   const second = await launch();
   return { ...second, usage: usageOf([first.usage, second.usage]) };
@@ -52514,7 +52637,7 @@ function launchWorker(executable, args, options4) {
 function workerFailure(error) {
   return error instanceof Error ? error : new Error("Unknown worker failure");
 }
-function withStore(workspace2, read) {
+function withStore2(workspace2, read) {
   const store = openStore(workspace2);
   try {
     return read(store);
@@ -52559,7 +52682,7 @@ function toolNames(workspace2, execution) {
 function workerServers(workspace2, execution, pluginRoot2) {
   const script = join26(pluginRoot2, "dist", "checkmate.js");
   const { target_id, instance_id } = execution.run;
-  const entries2 = withStore(workspace2, (store) => findInstance(store, target_id, instance_id).entries);
+  const entries2 = withStore2(workspace2, (store) => findInstance(store, target_id, instance_id).entries);
   return attachedServers(
     workspace2,
     toolNames(workspace2, execution),
@@ -52975,7 +53098,7 @@ function nativeProbePrompt(execution, workspace2) {
   ].join("\n\n");
 }
 async function runTestChild(workspace2, options4, execution, harness, env, model, test, remaining) {
-  const rejections = withStore(workspace2, (store) => rejectionLines(store, execution.run.run_id, [test.id]));
+  const rejections = withStore2(workspace2, (store) => rejectionLines(store, execution.run.run_id, [test.id]));
   return runChild(
     workspace2,
     options4,
@@ -53038,7 +53161,7 @@ async function runChild(workspace2, options4, execution, harness, env, model, pr
   }
 }
 function recordMissingDefects(workspace2, runId, testId, actor) {
-  withStore(workspace2, (store) => {
+  withStore2(workspace2, (store) => {
     if (runOutcomes(store, runId).get(testId)?.outcome !== "failed") return;
     const state = runState(store, runId);
     const test = state.plan.tests.find((item) => item.id === testId);
@@ -53068,13 +53191,13 @@ function recordMissingDefects(workspace2, runId, testId, actor) {
   });
 }
 function closeWithin(workspace2, actor, input) {
-  return withStore(workspace2, (store) => closeTest(store, actor, input));
+  return withStore2(workspace2, (store) => closeTest(store, actor, input));
 }
 function resetBeforeTest(workspace2, subject, profile, test) {
   if (profile.reset?.owner !== "checkmate" || profile.reset.perTest === false) return;
-  const request3 = withStore(workspace2, (store) => runState(store, subject).request);
+  const request3 = withStore2(workspace2, (store) => runState(store, subject).request);
   if (test.dependsOn.some((id2) => request3.selectedTestIds.includes(id2))) return;
-  const marker = request3.marker ?? withStore(workspace2, (store) => markerFor(store, subject));
+  const marker = request3.marker ?? withStore2(workspace2, (store) => markerFor(store, subject));
   runPrepare(workspace2, profile.reset, marker);
 }
 async function delegateByTest(workspace2, subject, options4, harness, env, model, execution) {
@@ -53083,9 +53206,9 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
   const notes = [];
   let stopped;
   let deadlineStopped = false;
-  const order = withStore(workspace2, (store) => testOrder(runState(store, subject)));
+  const order = withStore2(workspace2, (store) => testOrder(runState(store, subject)));
   for (const testId of order) {
-    const view = withStore(workspace2, (store) => testView(store, subject, testId));
+    const view = withStore2(workspace2, (store) => testView(store, subject, testId));
     if (view.closed) continue;
     if (view.blocker)
       closeWithin(workspace2, workerActor, {
@@ -53123,7 +53246,7 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
           stopped = child.failure;
           break;
         }
-        const closed = withStore(workspace2, (store) => {
+        const closed = withStore2(workspace2, (store) => {
           if (runOutcomes(store, subject).has(testId)) return true;
           if (!options4.nativeTools) return false;
           const assertions = runAssertions(store, subject);
@@ -53137,10 +53260,10 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
         if (closed) break;
       }
       if (stopped) break;
-      if (withStore(workspace2, (store) => runOutcomes(store, subject).has(testId)))
+      if (withStore2(workspace2, (store) => runOutcomes(store, subject).has(testId)))
         recordMissingDefects(workspace2, subject, testId, workerActor);
       else notes.push(`${testId}: ${note}`);
-      if (!withStore(workspace2, (store) => runOutcomes(store, subject).has(testId)))
+      if (!withStore2(workspace2, (store) => runOutcomes(store, subject).has(testId)))
         closeWithin(workspace2, workerActor, {
           runId: subject,
           testId,
@@ -53150,7 +53273,7 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
         });
     }
   }
-  const probeTime = withStore(workspace2, (store) => {
+  const probeTime = withStore2(workspace2, (store) => {
     const state = runState(store, subject);
     const clock2 = runClock(store, state.row);
     return {
@@ -53182,23 +53305,23 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
       model,
       usage3
     );
-    const recorded3 = withStore(
+    const recorded3 = withStore2(
       workspace2,
       (store) => recordAttempt(store, "execute", subject, harness, response2, usage3, execution)
     );
     return recorded3 ? response2 : { ...response2, usageWarning };
   }
   const cleanup2 = await closeToolSessions(workspace2, execution);
-  const hasError = withStore(
+  const hasError = withStore2(
     workspace2,
     (store) => [...runOutcomes(store, subject).values()].some((outcome) => outcome.outcome === "error")
   );
-  const finished2 = withStore(workspace2, (store) => runState(store, subject).finished);
-  const expired = deadlineStopped || withStore(
+  const finished2 = withStore2(workspace2, (store) => runState(store, subject).finished);
+  const expired = deadlineStopped || withStore2(
     workspace2,
     (store) => [...runOutcomes(store, subject).values()].some((item) => item.outcome === "not_run")
   );
-  const reply2 = finished2 ? { status: "completed", subject, reasons: ["The worker already finished the run."] } : withStore(
+  const reply2 = finished2 ? { status: "completed", subject, reasons: ["The worker already finished the run."] } : withStore2(
     workspace2,
     (store) => finishRun(store, workerActor, {
       runId: subject,
@@ -53213,7 +53336,7 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
     model,
     usage2
   );
-  const recorded2 = withStore(
+  const recorded2 = withStore2(
     workspace2,
     (store) => recordAttempt(store, "execute", subject, harness, response, usage2, execution)
   );
@@ -53222,7 +53345,7 @@ async function delegateByTest(workspace2, subject, options4, harness, env, model
 async function delegate(workspace2, stage, subject, options4) {
   workspace2 = resolve10(workspace2);
   if (!stages.includes(stage)) refuse3(`Unknown stage: ${stage}. Use one of: ${stages.join(", ")}.`, "malformed");
-  const { after, execution, harness, env, saved, observeRule } = withStore(workspace2, (store) => {
+  const { after, execution, harness, env, saved, observeRule } = withStore2(workspace2, (store) => {
     const env2 = workspaceEnv(store, options4.env ?? process.env);
     const harness2 = selectedHarness(env2);
     if (harness2 === "claude") {
@@ -53306,10 +53429,10 @@ async function delegate(workspace2, stage, subject, options4) {
       failure = workerFailure(error);
     }
     if (failure && !(failure instanceof InvalidPiResponse)) break;
-    if (withStore(workspace2, (store) => verify(store, stage, subject, after, workerActor)) !== null) break;
-    const refused2 = withStore(workspace2, (store) => lastRefusal(store, stage, after, workerActor));
+    if (withStore2(workspace2, (store) => verify(store, stage, subject, after, workerActor)) !== null) break;
+    const refused2 = withStore2(workspace2, (store) => lastRefusal(store, stage, after, workerActor));
     rejected = claimed?.reasons.length ? claimed.reasons : refused2 ? [refused2] : [];
-    const planned = withStore(
+    const planned = withStore2(
       workspace2,
       (store) => one2(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", subject)
     );
@@ -53349,7 +53472,7 @@ async function delegate(workspace2, stage, subject, options4) {
     };
   };
   try {
-    return withStore(workspace2, (store) => {
+    return withStore2(workspace2, (store) => {
       const refusal = lastRefusal(store, stage, after, workerActor);
       const response = withFallback(
         receipt(verify(store, stage, subject, after, workerActor), refusal),
@@ -53557,7 +53680,7 @@ ${source.text}`)
 }
 
 // cli/src/main.ts
-import { existsSync as existsSync13, mkdirSync as mkdirSync13, openSync as openSync4, readFileSync as readFileSync18, rmSync as rmSync9, writeFileSync as writeFileSync7 } from "node:fs";
+import { existsSync as existsSync14, mkdirSync as mkdirSync13, openSync as openSync4, readFileSync as readFileSync18, rmSync as rmSync10, writeFileSync as writeFileSync7 } from "node:fs";
 import { spawn as spawn8, spawnSync as spawnSync9 } from "node:child_process";
 import { join as join27 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
@@ -53745,7 +53868,7 @@ function detachDelegate(tokens) {
     );
   const file = resultFile(workspace2, stage, subject);
   mkdirSync13(join27(workspace2, ".checkmate", "tmp"), { recursive: true });
-  rmSync9(file, { force: true });
+  rmSync10(file, { force: true });
   const quote = (text2) => `'${text2.replaceAll("'", "'\\''")}'`;
   const command = [process.execPath, fileURLToPath4(import.meta.url), "delegate", ...rest, "--json"].map(quote).join(" ");
   const child = spawn8(
@@ -53772,7 +53895,7 @@ function detachDelegate(tokens) {
   );
 }
 function delegateAlive(file) {
-  if (!existsSync13(file + ".pid") || !existsSync13(file + ".started")) return false;
+  if (!existsSync14(file + ".pid") || !existsSync14(file + ".started")) return false;
   const pid = Number(readFileSync18(file + ".pid", "utf8"));
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -53794,11 +53917,11 @@ function waitDelegate(tokens) {
   const file = resultFile(workspace2, stage, subject);
   const limit = (seconds(parsed.values.timeout, "timeout") ?? 90) * 1e3;
   const until = Date.now() + limit;
-  while (!existsSync13(file) && Date.now() < until && delegateAlive(file))
+  while (!existsSync14(file) && Date.now() < until && delegateAlive(file))
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-  if (!existsSync13(file) && !delegateAlive(file)) {
-    rmSync9(file + ".started", { force: true });
-    rmSync9(file + ".pid", { force: true });
+  if (!existsSync14(file) && !delegateAlive(file)) {
+    rmSync10(file + ".started", { force: true });
+    rmSync10(file + ".pid", { force: true });
     print(
       {
         status: "operational_error",
@@ -53811,7 +53934,7 @@ function waitDelegate(tokens) {
     );
     return;
   }
-  if (!existsSync13(file)) {
+  if (!existsSync14(file)) {
     print(
       {
         status: "running",
@@ -53827,10 +53950,10 @@ function waitDelegate(tokens) {
     return;
   }
   const text2 = readFileSync18(file, "utf8");
-  rmSync9(file, { force: true });
-  rmSync9(file + ".started", { force: true });
-  rmSync9(file + ".pid", { force: true });
-  rmSync9(file + ".log", { force: true });
+  rmSync10(file, { force: true });
+  rmSync10(file + ".started", { force: true });
+  rmSync10(file + ".pid", { force: true });
+  rmSync10(file + ".log", { force: true });
   process.stdout.write(text2.endsWith("\n") ? text2 : text2 + "\n");
 }
 async function runDelegate(tokens) {

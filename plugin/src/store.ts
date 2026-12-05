@@ -25,7 +25,7 @@ export type Store = {
 export type Operation = { actor: string | undefined; command: string; subject: string; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '10'
+const schemaVersion = '11'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -334,8 +334,48 @@ CREATE TABLE work_events (
 	detail TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference}
 ) STRICT;
+CREATE TABLE resources (
+	target_id TEXT NOT NULL,
+	instance_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	resource_id TEXT NOT NULL,
+	body TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference},
+	PRIMARY KEY (target_id, instance_id, kind, resource_id),
+	FOREIGN KEY (target_id, instance_id) REFERENCES instances(target_id, instance_id)
+) STRICT;
+CREATE TABLE resource_retirements (
+	target_id TEXT NOT NULL,
+	instance_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	resource_id TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference},
+	PRIMARY KEY (target_id, instance_id, kind, resource_id),
+	FOREIGN KEY (target_id, instance_id, kind, resource_id)
+		REFERENCES resources(target_id, instance_id, kind, resource_id)
+) STRICT;
+CREATE TABLE leases (
+	lease_id TEXT PRIMARY KEY,
+	work_id TEXT NOT NULL REFERENCES work(work_id),
+	claim INTEGER NOT NULL,
+	target_id TEXT NOT NULL,
+	instance_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	marker_id TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference}
+) STRICT;
+CREATE TABLE lease_events (
+	lease_id TEXT NOT NULL REFERENCES leases(lease_id),
+	at TEXT NOT NULL,
+	step TEXT NOT NULL,
+	detail TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference}
+) STRICT;
 `
 const views = `
+CREATE INDEX leases_instance ON leases (target_id, instance_id);
+CREATE INDEX leases_work ON leases (work_id);
+CREATE INDEX lease_events_lease ON lease_events (lease_id, step);
 CREATE INDEX work_dedupe_key ON work (dedupe_key);
 CREATE INDEX work_events_work ON work_events (work_id, step);
 CREATE INDEX approvals_subject ON approvals (subject_kind, subject_id);

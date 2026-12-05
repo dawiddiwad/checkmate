@@ -48,6 +48,7 @@ import {
 	exploreCheck,
 	exploreComplete,
 	exploreInput,
+	exploreNeeds,
 	followCheck,
 	followComplete,
 	followInput,
@@ -74,6 +75,8 @@ import {
 } from './qa-work.ts'
 import { driveStage } from './launcher.ts'
 import { usageOf } from './sessions.ts'
+import type { LeaseNeed } from './leases.ts'
+import { claimLease, releaseLeasesOf, workLeases } from './leases.ts'
 
 export type WorkBody = Work
 export type WorkType = {
@@ -101,6 +104,8 @@ export type WorkType = {
 	harness?: (store: Store, work: WorkBody) => Harness | undefined
 	// The reason why the built-in consumer cannot run this work, when its request did not prepare a local run.
 	notLocal?: (store: Store, work: WorkBody) => string | undefined
+	// What the work needs before it can touch the target. A consumer asks for it with one lease call.
+	needs?: (store: Store, work: WorkBody) => LeaseNeed
 }
 export type BuiltinRun = {
 	workspace: string
@@ -126,6 +131,7 @@ export const workTypes: WorkTypes = {
 		failed: endFailed,
 		harness: launchHarness,
 		notLocal: consumerOnly,
+		needs: exploreNeeds,
 	},
 	'qa.follow': {
 		input: followInput,
@@ -136,6 +142,7 @@ export const workTypes: WorkTypes = {
 		failed: endFailed,
 		harness: launchHarness,
 		notLocal: consumerOnly,
+		needs: exploreNeeds,
 	},
 	'qa.setup': {
 		input: setupInput,
@@ -208,6 +215,7 @@ export const failCauses = [
 ] as const
 const typePattern = /^(qa|factory|oracle|assistant)\.[a-z][a-z-]*$/
 const terminalSteps = ['result', 'failed', 'expired', 'cancelled']
+const claimEndSteps = [...terminalSteps, 'requeued']
 const stepStatus: Record<string, string> = {
 	requested: 'open',
 	requeued: 'open',
@@ -232,7 +240,7 @@ export function workService(type: string) {
 	return type.split('.')[0]
 }
 
-function workSubjects(body: Pick<WorkBody, 'workId' | 'type' | 'subject'>) {
+export function workSubjects(body: Pick<WorkBody, 'workId' | 'type' | 'subject'>) {
 	if (workService(body.type) !== 'oracle') return [body.workId, body.subject]
 	return [body.workId, body.subject, 'inbox', ...(body.type === 'oracle.permit' ? ['permissions'] : [])]
 }
@@ -257,11 +265,17 @@ export function workState(body: WorkBody, events: WorkEvent[], now: Date): WorkS
 	if (!latest || events.slice(events.indexOf(latest)).some((event) => event.step === 'requeued'))
 		return { state: 'requested', attempt, spent }
 	const number = latest.detail.claim as number
-	const expiresAt = events
+	const renewed = events
 		.filter((event) => event === latest || (event.step === 'progress' && event.detail.claim === number))
 		.map((event) => event.detail.expiresAt as string)
 		.sort()
 		.at(-1)!
+	// A lease with a time limit ends its claim at that limit. No report moves the claim past it.
+	const limit = events
+		.filter((event) => event.step === 'lease' && event.detail.claim === number && event.detail.limitAt)
+		.map((event) => event.detail.limitAt as string)
+		.sort()[0]
+	const expiresAt = limit !== undefined && limit < renewed ? limit : renewed
 	const claim = {
 		attempt: number,
 		consumer: latest.detail.consumer as string,
@@ -293,7 +307,9 @@ function loadWork(store: Store, workId: string, now: Date) {
 	return { body, sha256: row.sha256, events, state: workState(body, events, now) }
 }
 
-function addEvent(
+// Each event of a work goes through here. An event that ends a claim gives back the leases of the work in
+// the same transaction: a result, a failure, an expiry, a cancel, and each requeue.
+export function addEvent(
 	store: Store,
 	workId: string,
 	event: Omit<WorkEvent, 'at' | 'status'> & { status?: string },
@@ -301,6 +317,7 @@ function addEvent(
 	at: string
 ) {
 	const status = event.status ?? stepStatus[event.step]
+	if (claimEndSteps.includes(event.step)) releaseLeasesOf(store, workId, event.step, operationId, at)
 	execute(
 		store,
 		'INSERT INTO work_events (work_id, at, step, who, status, detail, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -755,7 +772,13 @@ export function reportWork(store: Store, actor: string | undefined, input: NonNu
 				at
 			)
 			return {
-				reply: completed(body.workId, { ...answer, expiresAt, recorded: true, items: kept }),
+				reply: completed(body.workId, {
+					...answer,
+					// A lease with a time limit can end the claim before the renewed time.
+					expiresAt: loadWork(store, body.workId, new Date(at)).state.claim!.expiresAt,
+					recorded: true,
+					items: kept,
+				}),
 				subjects: workSubjects(body),
 			}
 		}
@@ -1246,6 +1269,7 @@ export function showWork(store: Store, workId: string, now = new Date()) {
 		pending: state.pending ?? null,
 		runner: runnerOf(store.workspace, workId, state),
 		events: events.map(shownEvent),
+		leases: workLeases(store, workId),
 	})
 }
 
@@ -1442,6 +1466,7 @@ function listed(store: Store, workIds: string[], now: Date) {
 				attempt: state.attempt,
 				consumer: claim?.consumer ?? null,
 				expiresAt: claim?.expiresAt ?? null,
+				lease: claim ? claimLease(store, workId, claim.attempt) : null,
 				requestedAt: body.requestedAt,
 				runner: runnerOf(store.workspace, workId, state)?.state ?? null,
 			},
@@ -1685,7 +1710,7 @@ export function endClaimProcesses(store: Store, workId: string, claim: number): 
 	return { ...none, ...endOwned(join(ownedFolder(store.workspace), `${workId}.${claim}`)) }
 }
 
-function ownedRecords(store: Store) {
+export function ownedRecords(store: Store) {
 	const folder = ownedFolder(store.workspace)
 	if (!existsSync(folder)) return []
 	return readdirSync(folder).flatMap((name) => {

@@ -1274,16 +1274,10 @@ test('A QA route to an external consumer needs no local host: a new test request
 	assert.deepEqual(await state(cancelled.explorationId), ['stopped', 'Stopped by oracle: Wrong build.'])
 })
 
-test('The data rules of a test that Checkmate did not prepare name the prepare command, and the harness of a claim is the one that the start fixed — a consumer that trusts a reset that did not run.', async ({
+test('An external consumer gets the facts of the prepare command from its lease, and the harness of a claim is the one that the start fixed — a consumer that trusts a reset that did not run.', async ({
 	t,
 }) => {
-	const { workspace, ok, start, route } = await prepared(t, { rules: [rule], tester: '!sleep' })
-	const reset = { owner: 'checkmate', command: ['./reset.sh', 'all'] } as Parameters<typeof dataRules>[1]
-	assert.match(
-		dataRules(workspace, reset, 'M1', '', false)[0],
-		/did not reset the test data.*CHECKMATE_MARKER=M1 \.\/reset\.sh all/
-	)
-	assert.match(dataRules(workspace, reset, 'M1')[0], /Checkmate resets the test data before the run/)
+	const { workspace, ok, query, start, route } = await prepared(t, { rules: [rule], tester: '!sleep' })
 	const started = await start('b1')
 	await route({ consumer: 'builtin', harness: 'pi' })
 	const opened = openStore(workspace)
@@ -1291,4 +1285,29 @@ test('The data rules of a test that Checkmate did not prepare name the prepare c
 	const body = showWork(opened, started.workId).data.work as WorkBody
 	assert.equal(launchHarness(opened, body), 'claude')
 	await ok('work', 'cancel', started.workId, '--reason', 'Done.')
+
+	writeFileSync(
+		join(workspace, 'prepare.mjs'),
+		"import { appendFileSync } from 'node:fs'\nappendFileSync('prepared.log', process.env.CHECKMATE_MARKER + '\\n')\nconsole.log('user=alice')\n"
+	)
+	await ok('setup', '--target', 'shop', '--reset', `${process.execPath} prepare.mjs`)
+	await route({ consumer: 'external', name: 'ci' })
+	const external = await start('b2')
+	assert.equal(existsSync(join(workspace, 'prepared.log')), false, 'The start ran the prepare command.')
+	const { token } = await ok('work', 'claim', external.workId, '--consumer', 'ci', '--kind', 'external')
+	const lease = await ok('lease', 'request', '--token', token)
+	assert.deepEqual([lease.lease, lease.facts], ['granted', 'user=alice'])
+	assert.equal(readFileSync(join(workspace, 'prepared.log'), 'utf8'), `${lease.marker}\n`)
+	const again = await ok('lease', 'request', '--token', token)
+	assert.deepEqual([again.lease, again.facts, again.recorded], ['granted', 'user=alice', false])
+	assert.equal(readFileSync(join(workspace, 'prepared.log'), 'utf8').split('\n').length, 2)
+	const [stored] = await query(
+		`SELECT e.detail FROM lease_events e JOIN leases l ON l.lease_id = e.lease_id WHERE l.work_id = '${external.workId}' AND e.step = 'prepared'`
+	)
+	assert.equal(JSON.parse(String(stored.detail)).facts, 'user=alice')
+	assert.match(
+		dataRules(workspace, { owner: 'checkmate', command: ['x'] }, 'M1')[0],
+		/Checkmate resets the test data/
+	)
+	await ok('work', 'cancel', external.workId, '--reason', 'Done.')
 })

@@ -20,6 +20,7 @@ import {
 	workService,
 	workTypes,
 } from '../work.ts'
+import { leaseStep, recoverInChild, releaseResources } from '../leases.ts'
 import { readJson, sameSecret } from './hooks.ts'
 
 // The HTTP binding of the work contract: POST /api/actions/<action> with the bearer token of an external route.
@@ -33,9 +34,18 @@ export type WorkApi = {
 // An external route is one entry of the services setting. Its key is the service (qa) or the work type (qa.execute).
 // The key, not the name, names the token, so two entries with one name have two tokens.
 type Route = { key: string; name: string }
-type Bound = 'next_work' | 'claim_work' | 'report_work' | 'finish_work' | 'fail_work'
+type Bound =
+	'next_work' | 'claim_work' | 'report_work' | 'finish_work' | 'fail_work' | 'lease_resource' | 'release_resource'
 
-const bound = new Set<ActionName>(['next_work', 'claim_work', 'report_work', 'finish_work', 'fail_work'])
+const bound = new Set<ActionName>([
+	'next_work',
+	'claim_work',
+	'report_work',
+	'finish_work',
+	'fail_work',
+	'lease_resource',
+	'release_resource',
+])
 const prefix = '/api/actions/'
 const maxWaitSeconds = 60
 const pollMilliseconds = 500
@@ -61,6 +71,17 @@ function sleep(milliseconds: number) {
 
 export function createWorkApi(store: Store, workspace: string, types: WorkTypes = workTypes): WorkApi {
 	let closed = false
+	const closing = new AbortController()
+	let recovering: Promise<void> | undefined
+
+	// The recovery ends lost processes and runs owed cleanup commands. It runs in a child, one at a time,
+	// and no request waits for it: the server answers each caller while a command runs.
+	function recoverSoon() {
+		if (closed) return
+		recovering ??= recoverInChild(workspace, closing.signal).finally(() => {
+			recovering = undefined
+		})
+	}
 	// Make the token files when the UI starts. A route whose file fails shows the failure on a call that no route matches.
 	const routes = externalRoutes(store)
 	provisionRouteTokens(workspace, routes, routes)
@@ -110,7 +131,7 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 
 	// store.work runs inside the write transaction, after the write lock. The route must own the work at that time,
 	// as the claim must be live: a settings change that waits for no lock cannot slip in between.
-	function write(route: Route, name: Exclude<Bound, 'next_work'>, input: unknown) {
+	function write(route: Route, name: Exclude<Bound, 'next_work' | 'lease_resource'>, input: unknown) {
 		settleWork(store)
 		const actor = `${workService(route.key)}:${route.name}`
 		if (name === 'claim_work') {
@@ -137,14 +158,47 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 			if (name === 'report_work') return reportWork(store, actor, parsed as NonNullable<Actions['report_work']>)
 			if (name === 'finish_work')
 				return finishWork(store, actor, parsed as NonNullable<Actions['finish_work']>, types)
+			if (name === 'release_resource')
+				return releaseResources(store, actor, parsed as NonNullable<Actions['release_resource']>)
 			return failWork(store, actor, parsed as NonNullable<Actions['fail_work']>)
 		} finally {
 			store.work = undefined
 		}
 	}
 
+	// The route and the claim are checked in each write of the lease. The prepare command runs as a child
+	// between the two writes, and a hold that a recovery can end starts the recovery: the caller asks again.
+	async function lease(route: Route, input: unknown) {
+		settleWork(store)
+		const parsed = actionInput('lease_resource', input)
+		const answer = await leaseStep(
+			store,
+			`${workService(route.key)}:${route.name}`,
+			{ token: parsed.token, signal: closing.signal },
+			(run) => {
+				store.work = () => {
+					const workId = tokenWork(store, parsed.token)
+					return workId === undefined ? undefined : requireOwned(route, workId)
+				}
+				try {
+					return run()
+				} finally {
+					store.work = undefined
+				}
+			}
+		)
+		if (answer.data.recoverable) recoverSoon()
+		return answer
+	}
+
 	async function perform(route: Route, name: Bound, body: unknown, url: URL, res: ServerResponse) {
-		if (name !== 'next_work') return write(route, name, body)
+		if (name === 'lease_resource') return lease(route, body)
+		if (name !== 'next_work') {
+			const answer = write(route, name, body)
+			// The end of a work can leave a cleanup owed. The recovery runs it.
+			if (name === 'finish_work' || name === 'fail_work') recoverSoon()
+			return answer
+		}
 		const input = actionInput(name, body)
 		const wait = Number(url.searchParams.get('wait') ?? 0)
 		if (!Number.isInteger(wait) || wait < 0 || wait > maxWaitSeconds)
@@ -186,6 +240,7 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 		handle,
 		close() {
 			closed = true
+			closing.abort()
 		},
 	}
 }

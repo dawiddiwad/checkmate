@@ -102,8 +102,8 @@
 					"$ref": "#/definitions/text"
 				},
 				"data": {
-					"enum": ["environment", "isolation"],
-					"description": "Use environment when the app keeps no data or the environment supplies clean data. Use isolation when the person describes how to keep test records separate. Give the policy text or file with either."
+					"enum": ["environment", "isolation", "factory"],
+					"description": "Use environment when the app keeps no data or the environment supplies clean data. Use isolation when the person describes how to keep test records separate. Give the policy text or file with either. Use factory when the person says that Factory resets the data; the policy is optional, and reset and cleanup do not go with it."
 				},
 				"policy": {
 					"$ref": "#/definitions/text"
@@ -1008,6 +1008,38 @@
 				}
 			},
 			"required": ["workId", "reason"]
+		},
+		"lease_resource": {
+			"type": "object",
+			"description": "Ask for the resources that a claimed work needs: its instance slot and its accounts. Checkmate grants all of them or none.",
+			"additionalProperties": false,
+			"properties": {
+				"token": {
+					"type": "string",
+					"pattern": "^[A-Za-z0-9_-]{32}$",
+					"description": "The claim token that the claim reply gave."
+				}
+			},
+			"required": ["token"]
+		},
+		"release_resource": {
+			"type": "object",
+			"description": "Give back the leases of a claimed work, or withdraw its request for them.",
+			"additionalProperties": false,
+			"properties": {
+				"token": {
+					"type": "string",
+					"pattern": "^[A-Za-z0-9_-]{32}$",
+					"description": "The claim token that the claim reply gave."
+				}
+			},
+			"required": ["token"]
+		},
+		"list_leases": {
+			"type": "object",
+			"description": "List who holds which resource, what waits for one, and the latest refusals.",
+			"additionalProperties": false,
+			"properties": {}
 		}
 	}
 }

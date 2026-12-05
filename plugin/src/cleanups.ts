@@ -4,6 +4,7 @@ import { owedCleanups, settleCleanups } from './resets.ts'
 import { runResult } from './runs.ts'
 import { explorationStatus } from './explorers.ts'
 import { hasOwnedProcesses } from './work.ts'
+import { endLostHooks, leaseInUse } from './leases.ts'
 
 const runningStates = ['starting', 'testing', 'recording', 'verifying', 'following']
 
@@ -15,22 +16,27 @@ function runWorkIds(store: Store, runId: string) {
 	).map((row) => row.work_id)
 }
 
-// A cleanup owed by a run or exploration that has ended is settled before the next run or exploration
-// starts on the workspace. A cleanup owed by a run that is started but not finished stays owed, and
-// the status names the command that settles it.
+// Settles what an ended test left. First the prepare hooks that have ended lose their processes. Then
+// each cleanup runs whose data is free: the debt of a grant when its lease has fully ended, and the debt
+// of a run or of a test in a session when that has ended. The settler checks the debt of a grant again in
+// the write that takes it. A cleanup owed by a run that is started but not finished stays owed, and the
+// status names the command that settles it.
 export function settleEnded(store: Store) {
+	endLostHooks(store)
 	const ended = owedCleanups(store)
-		.map((item) => item.id)
-		.filter((id) => {
-			if (runResult(store, id)) return !runWorkIds(store, id).some((workId) => hasOwnedProcesses(store, workId))
+		.filter((item) => {
+			if (item.leaseId) return !leaseInUse(store, item.leaseId)
+			if (runResult(store, item.id))
+				return !runWorkIds(store, item.id).some((workId) => hasOwnedProcesses(store, workId))
 			try {
 				// The cleanup waits until no process of the test can use the data.
-				const { state, workId } = explorationStatus(store, id)
+				const { state, workId } = explorationStatus(store, item.id)
 				return !runningStates.includes(state) && !(workId && hasOwnedProcesses(store, workId))
 			} catch {
 				return false
 			}
 		})
+		.map((item) => item.id)
 	return ended.length ? settleCleanups(store, ended) : []
 }
 

@@ -579,8 +579,7 @@ function runSections(detail: Detail, selected: string) {
 			<h2 class="sc-sec-h" id="overview">Overview</h2>
 			${strip(detail)}
 		</section>
-		${detail.warnings.map((warning) => notice({ kind: 'warn', content: warning }))} ${notPassed(detail, selected)}
-		${section('tests', 'Tests', tests, ['Result', 'Test', 'Name', 'Checks'])}
+		${notPassed(detail, selected)} ${section('tests', 'Tests', tests, ['Result', 'Test', 'Name', 'Checks'])}
 		${section('findings', 'Findings', found, ['Severity', 'Finding', 'Title', 'Kind'])}
 		${section('new-gaps', 'New gaps', gaps, ['State', 'Gap', 'Question', 'Kind'])}
 		${section('record', 'Record', record, ['State', 'Record', 'Detail'])}`

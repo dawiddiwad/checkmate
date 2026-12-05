@@ -1,0 +1,22 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "resource.schema.json",
+	"type": "object",
+	"properties": {
+		"references": {
+			"type": "array",
+			"items": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 200
+			},
+			"uniqueItems": true
+		},
+		"facts": {
+			"type": "string",
+			"maxLength": 2000,
+			"pattern": "\\S"
+		}
+	},
+	"additionalProperties": false
+}

@@ -3,6 +3,9 @@ import type { Claim } from '../../journal.ts'
 import { explorationReport } from '../../explorers.ts'
 import type { Permission } from '../../permissions.ts'
 import { explorationEvents } from '../../explorations.ts'
+import { explorationWork } from '../../explore-work.ts'
+import type { LeaseBoard } from '../../leases.ts'
+import { leaseBoard, leasesSubject } from '../../leases.ts'
 import { explorationPermissions, permissionRules } from '../../permissions.ts'
 import { defaultBuild } from '../../modes.ts'
 import { claimEvidence, entryEvidence, explorationLive, planExplorations } from '../../views.ts'
@@ -283,7 +286,15 @@ function strayLines(live: Live) {
 		)
 }
 
-function stateLine(store: Store, live: Live, run: Run) {
+type LeaseWait = LeaseBoard['waiting'][number]
+
+function leaseWaitOf(store: Store, explorationId: string) {
+	const workId = explorationWork(store, explorationId)
+	if (!workId) return null
+	return leaseBoard(store).waiting.find((item) => item.workId === workId) ?? null
+}
+
+function stateLine(store: Store, live: Live, run: Run, leaseWait: LeaseWait | null) {
 	if (live.stuck.length)
 		return notice({
 			kind: 'fail',
@@ -317,6 +328,14 @@ function stateLine(store: Store, live: Live, run: Run) {
 				><strong>Exploration ${live.explorationId} runs in the session that started it.</strong> Checkmate
 				starts no process for it. When this page does not change, ask that session to continue the test:
 				<code>checkmate explore next ${live.explorationId}</code>. You can also stop the test here.</span
+			>`,
+		})
+	if (live.running && leaseWait)
+		return notice({
+			kind: 'info',
+			content: html`<span data-key="lease-wait"
+				><strong>Waits for a lease.</strong> ${leaseWait.waitsFor[0] ?? ''} Testing starts when
+				<a href="/work/${leaseWait.workId}">work ${leaseWait.workId}</a> gets it.</span
 			>`,
 		})
 	if (live.running)
@@ -874,7 +893,7 @@ export function explorationPage(
 		viewer: true,
 		title: label ? `${explorationId} · ${label}` : `${title} · ${explorationId}`,
 		section: 'home',
-		subjects: [`exploration:${explorationId}`, `plan:${live.planId}`],
+		subjects: [`exploration:${explorationId}`, `plan:${live.planId}`, leasesSubject],
 		crumbs: [
 			['Plans', '/'],
 			[live.planId, `/plans/${live.planId}`],
@@ -903,7 +922,7 @@ export function explorationPage(
 			</header>
 			${phaseStrip(live, run)}
 			<div data-region="exploration-banner">
-				${stateLine(store, live, run)}${strayLines(live)}${stepAsks(open)}${rulesLines(permissionRules(store, explorationId))}
+				${stateLine(store, live, run, leaseWaitOf(store, explorationId))}${strayLines(live)}${stepAsks(open)}${rulesLines(permissionRules(store, explorationId))}
 				${live.warnings.map((warning) => notice({ kind: 'warn', content: warning }))}
 			</div>
 			${actions.dialogs}

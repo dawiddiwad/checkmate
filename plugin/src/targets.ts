@@ -48,6 +48,9 @@ export type TargetRequest = {
 	allowedOperations: string[]
 	tools: RequestedTool[]
 }
+// The lease kind of the slot of an instance. A resource kind and a lease rule cannot have this name.
+export const slotKind = 'slot'
+
 export type InstanceRecord = {
 	targetId: string
 	instanceId: string
@@ -56,6 +59,8 @@ export type InstanceRecord = {
 	references: string[]
 	// The build this instance serves, when the person declared it. Undeclared, any run may name any build.
 	build: string | null
+	// How many works can use the instance at one time, when the person declared it.
+	slots: number | null
 	addedAt: string
 	addedBy: string
 	retired: { at: string; actor: string } | null
@@ -256,6 +261,10 @@ function insertProfile(store: Store, operationId: string, input: { targetId: str
 			productionHint
 		)
 	}
+	requireCondition(
+		!Object.hasOwn(profile.leases ?? {}, slotKind),
+		`The lease kind ${slotKind} is the slot of an instance. Use another kind.`
+	)
 	const unreachable = profile.tools
 		.filter((tool) => !tool.reachable && request.tools.some((requested) => requested.name === tool.name))
 		.map((tool) => `Requested tool ${tool.name} (${tool.kind}) is not reachable`)
@@ -410,6 +419,7 @@ export function instanceCheck(entryPoints: EntryPoint[], value: unknown): Instan
 			: { environment: requireText(instance.environment, 'environment').trim() }),
 		references,
 		...(instance.build === undefined ? {} : { build: instance.build.trim() }),
+		...(instance.slots === undefined ? {} : { slots: instance.slots }),
 	}
 }
 
@@ -609,6 +619,7 @@ function instanceRecord(store: Store, targetId: string, row: InstanceRow): Insta
 		environment: body.environment ?? null,
 		references: body.references ?? [],
 		build: body.build ?? null,
+		slots: body.slots ?? null,
 		addedAt: row.at,
 		addedBy: row.actor,
 		retired: retired ? { at: retired.at, actor: retired.actor } : null,
@@ -887,11 +898,24 @@ export function dataOf(input: SetupInput): Profile['reset'] | undefined {
 		...(input.hookTimeout ? { timeoutSeconds: input.hookTimeout } : {}),
 		...(input.resetPerTest === 'off' ? { perTest: false } : {}),
 	}
+	if (input.data === 'factory') {
+		requireCondition(
+			!input.reset && !input.cleanup,
+			'--reset and --cleanup do not go with --data factory.',
+			'Factory resets the data. Give --data factory alone, or with --policy "<text>".'
+		)
+		return {
+			owner: 'factory',
+			command: null,
+			policy: input.policy ? { text: input.policy } : input.policyFile ? { path: input.policyFile } : null,
+			...hooks,
+		}
+	}
 	if (!input.data) {
 		requireCondition(
 			!Object.keys(hooks).length || input.reset,
 			'--cleanup, --hook-timeout and --reset-per-test apply to a reset or a data kind.',
-			'Give --reset "<command>" or --data environment|isolation with --policy.'
+			'Give --reset "<command>", or --data environment|isolation with --policy, or --data factory.'
 		)
 		return input.reset
 			? { owner: 'checkmate', command: resetCommand(input.reset), policy: null, ...hooks }
@@ -1264,8 +1288,10 @@ export function setupTarget(store: Store, actor: string | undefined, input: Setu
 		if (kind)
 			assumed.push(
 				kind.owner === 'checkmate'
-					? `data=reset command: Checkmate runs ${kind.command?.join(' ')} before each run and exploration.`
-					: `data=${kind.owner}: Checkmate does not reset data. ${kind.owner === 'isolation' ? 'Testers work by isolation under the data policy.' : 'The environment gives each run fresh data.'}`
+					? `data=reset command: Checkmate runs ${kind.command?.join(' ')} before each run, and at the lease grant of each exploration.`
+					: kind.owner === 'factory'
+						? 'data=factory: Factory resets the data. Each instance runs one test at a time.'
+						: `data=${kind.owner}: Checkmate does not reset data. ${kind.owner === 'isolation' ? 'Testers work by isolation under the data policy.' : 'The environment gives each run fresh data.'}`
 			)
 		return {
 			reply: completed(targetId, {
@@ -1288,7 +1314,7 @@ export function setupTarget(store: Store, actor: string | undefined, input: Setu
 						? {
 								next: host
 									? 'The target needs a data policy. Ask how test data is reset or isolated.'
-									: `Ask the person for the data policy. Give the command that restores the seed data: checkmate setup ${dataFlagsOf(entries, targetId)} --reset "<command>". Or give --data environment|isolation with --policy "<text>". Do not write them yourself.`,
+									: `Ask the person for the data policy. Give the command that restores the seed data: checkmate setup ${dataFlagsOf(entries, targetId)} --reset "<command>". Or give --data environment|isolation with --policy "<text>", or --data factory when Factory resets the data. Do not write them yourself.`,
 							}
 						: !latest.profile.readyForLiveExecution
 							? {
@@ -1329,7 +1355,7 @@ function recordData(store: Store, actor: string | undefined, input: SetupInput) 
 	requireCondition(
 		reset,
 		'Nothing to record.',
-		'Give --reset "<command>", or --data environment|isolation with --policy "<text>".'
+		'Give --reset "<command>", or --data environment|isolation with --policy "<text>", or --data factory.'
 	)
 	let savedProfile = false
 	const reply = write(
@@ -1369,4 +1395,36 @@ function recordData(store: Store, actor: string | undefined, input: SetupInput) 
 	)
 	if (savedProfile) removeTemporaryDirectory(store, `setup-${targetId}`)
 	return reply
+}
+
+export type LeaseRule = NonNullable<Profile['leases']>[string]
+
+// Sets or removes the lease rule of one resource kind. The next profile revision holds the change.
+export function saveLeaseRule(
+	store: Store,
+	actor: string | undefined,
+	input: { targetId: string; kind: string; rule: LeaseRule | null }
+) {
+	const command = input.rule ? 'target lease set' : 'target lease remove'
+	return write(store, { actor, command, subject: input.targetId, input }, (operationId) => {
+		const kind = requireIdentifier(input.kind, 'resource kind')
+		const latest = targetRevision(store, input.targetId)
+		const { [kind]: _old, ...others } = latest.profile.leases ?? {}
+		const leases = input.rule ? { ...others, [kind]: input.rule } : others
+		const data = { targetId: input.targetId, kind, leases }
+		if (canonical(leases) === canonical(latest.profile.leases ?? {}))
+			return {
+				reply: completed(input.targetId, { ...data, revision: latest.revision, recorded: false }),
+				subjects: [],
+			}
+		const { leases: _leases, ...profile } = latest.profile
+		const saved = insertProfile(store, operationId, {
+			targetId: input.targetId,
+			profile: { ...profile, revision: latest.revision + 1, ...(Object.keys(leases).length ? { leases } : {}) },
+		})
+		return {
+			reply: completed(input.targetId, { ...data, revision: latest.revision + 1, recorded: true }),
+			subjects: saved.subjects,
+		}
+	})
 }

@@ -337,25 +337,6 @@ export function runGaps(store: Store, runId: string): Gap[] {
 	)
 }
 
-export function runOverlapWarnings(store: Store, runId: string) {
-	return all<{ run_id: string; target_id: string; instance_id: string; tests: string }>(
-		store,
-		`SELECT other.run_id, other.target_id, other.instance_id,
-			group_concat(test.value, ', ' ORDER BY test.key) AS tests
-		FROM runs r JOIN runs other ON other.plan_id = r.plan_id
-			AND other.target_id = r.target_id AND other.instance_id = r.instance_id
-		JOIN json_each(r.request, '$.selectedTestIds') test
-		WHERE r.run_id = ? AND other.run_id <> r.run_id
-			AND NOT EXISTS (SELECT 1 FROM results WHERE run_id = other.run_id)
-			AND EXISTS (SELECT 1 FROM json_each(other.request, '$.selectedTestIds') WHERE value = test.value)
-			AND NOT EXISTS (
-				SELECT 1 FROM outcomes WHERE run_id IN (r.run_id, other.run_id) AND test_id = test.value
-			)
-		GROUP BY other.run_id ORDER BY other.rowid`,
-		runId
-	).map((row) => `Run ${row.run_id} also has open tests on ${row.target_id}/${row.instance_id}: ${row.tests}.`)
-}
-
 export function beginRun(store: Store, actor: string | undefined, input: BeginInput) {
 	return begin(store, actor, input)
 }
@@ -502,7 +483,6 @@ function begin(
 					deadlineSeconds: timeoutSeconds,
 					deadline: new Date(Date.parse(at) + timeoutSeconds * 1000).toISOString(),
 					evidenceDirectory: evidenceDirectory(runId),
-					warnings: runOverlapWarnings(store, runId),
 					...(selection ? { permanent: request.permanent, build: checked.build } : {}),
 				}),
 				subjects: [`run:${runId}`, `plan:${plan.planId}`],
@@ -1413,7 +1393,6 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				evidenceDirectory: evidenceDirectory(input.runId),
 				closed: stalled,
 				tests,
-				warnings: runOverlapWarnings(store, input.runId),
 			}),
 			subjects: stalled.length ? [`run:${input.runId}`, `plan:${run.plan.planId}`] : [`run:${input.runId}`],
 		}

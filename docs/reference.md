@@ -245,9 +245,20 @@ An external system can take work through the UI server while `checkmate ui` runs
 | `finish_work` | `token`, `reply`.                                          |
 | `fail_work`   | `token`, `cause`, `reasons`.                               |
 
-Each call needs `Authorization: Bearer <route token>` and no `Origin` header. Each external route of the `services` setting has one token in `.checkmate/routes/<name>.token` with mode 0600. `checkmate ui` makes each missing file when it starts. Restart the UI after you add an external route. Give the token to the external system. Add `.checkmate/routes/` to `.gitignore`.
+Each call needs `Authorization: Bearer <route token>` and no `Origin` header. Each external route of the `services` setting has one token in `.checkmate/routes/<key>.token`. The key is the entry of the route in the setting: a service, for example `qa`, or a work type, for example `qa.execute`. Two routes with the same name have two tokens. `checkmate ui` makes each missing token file when it starts. Restart the UI after you add an external route. Give the token to the external system. Add `.checkmate/routes/` to `.gitignore`.
 
-A route token sees and claims only the work that its route owns. A claim records the route name as the consumer, the kind `external`, and the actor `<service>:<name>`, for example `qa:ci-runner`. The claim token in `report_work`, `finish_work`, and `fail_work` works as it does in the CLI. Checkmate refuses a call without a valid route token with HTTP status 403, and an action that HTTP does not serve with HTTP status 404. [`test/e2e/http-consumer.mjs`](../test/e2e/http-consumer.mjs) is a sample consumer.
+A token file must have mode 0600. Checkmate does not use a token from a file that the group or others can read or write. It writes a new token to a new file with mode 0600 and replaces the old file. Give the new token to the external system.
+
+A route token sees and claims only the work that its route owns. Checkmate checks this again inside the transaction of each write, after it gets the write lock. A claim records the route name as the consumer, the kind `external`, and the actor `<service>:<name>`, for example `qa:ci-runner`. The claim token in `report_work`, `finish_work`, and `fail_work` works as it does in the CLI.
+
+| HTTP status | Meaning                                                              |
+| ----------- | -------------------------------------------------------------------- |
+| 200         | The reply of the action. Read its `status`.                          |
+| 403         | The call has no valid route token, or it has an `Origin` header.     |
+| 404         | HTTP does not serve this action.                                     |
+| 500         | Checkmate could not read the route tokens. The text gives the cause. |
+
+[`test/e2e/http-consumer.mjs`](../test/e2e/http-consumer.mjs) is a sample consumer.
 
 ## Record and limits
 

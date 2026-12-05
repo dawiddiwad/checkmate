@@ -29,21 +29,21 @@ export type WorkApi = {
 	close(): void
 }
 
-type Route = { consumer: string; name?: string }
+// A route is one entry of the services setting. Its key is the service (qa) or the work type (qa.execute).
+// The key, not the name, names the token, so two entries with one name have two tokens.
+type Route = { key: string; consumer: string; name?: string }
 type Bound = 'next_work' | 'claim_work' | 'report_work' | 'finish_work' | 'fail_work'
 
 const bound = new Set<ActionName>(['next_work', 'claim_work', 'report_work', 'finish_work', 'fail_work'])
-const path = /^\/api\/actions\/([a-z_]+)$/
-const routeName = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
-const builtinQa: Route = { consumer: 'builtin' }
-const person: Route = { consumer: 'human' }
+const prefix = '/api/actions/'
+const routeKey = /^(qa|factory|oracle)(\.[a-z][a-z-]*)?$/
 const guarded = ['oracle.approve', 'oracle.accept']
 const maxWaitSeconds = 60
 const pollMilliseconds = 500
 
 // The route lookup. This reads the `services` setting in the shape of the services design (2.4):
 // a type route wins over its service route, and a guarded oracle type takes only a type route.
-// The routes slice owns that setting. Replace workRoute and externalRouteNames with its route lookup.
+// The routes slice owns that setting. Replace workRoute and externalRoutes with its route lookup.
 function servicesSetting(store: Store) {
 	const value = one<{ value: string }>(
 		store,
@@ -57,31 +57,35 @@ function servicesSetting(store: Store) {
 	}
 }
 
-function asRoute(value: unknown): Route | undefined {
-	const route = value as Route | null | undefined
-	return route && typeof route === 'object' && typeof route.consumer === 'string' ? route : undefined
+function asRoute(key: string, value: unknown): Route | undefined {
+	const route = value as Omit<Route, 'key'> | null | undefined
+	return route && typeof route === 'object' && typeof route.consumer === 'string' ? { ...route, key } : undefined
 }
 
 export function workRoute(store: Store, type: string): Route {
 	const setting = servicesSetting(store)
 	const types = (setting.types ?? {}) as Record<string, unknown>
 	const service = workService(type)
-	if (guarded.includes(type)) return asRoute(types[type]) ?? person
-	return asRoute(types[type]) ?? asRoute(setting[service]) ?? (service === 'qa' ? builtinQa : person)
+	const typeRoute = asRoute(type, types[type])
+	if (guarded.includes(type)) return typeRoute ?? { key: type, consumer: 'human' }
+	return (
+		typeRoute ??
+		asRoute(service, setting[service]) ?? { key: service, consumer: service === 'qa' ? 'builtin' : 'human' }
+	)
 }
 
-export function externalRouteNames(store: Store) {
+export function externalRoutes(store: Store) {
 	const setting = servicesSetting(store)
-	const routes = [
-		...Object.entries(setting)
-			.filter(([key]) => key !== 'types' && key !== 'next')
-			.map(([, value]) => value),
-		...Object.values((setting.types ?? {}) as Record<string, unknown>),
-	].map(asRoute)
-	const names = routes
-		.filter((route) => route?.consumer === 'external' && typeof route.name === 'string')
-		.map((route) => route!.name!)
-	return [...new Set(names)].filter((name) => routeName.test(name))
+	const entries = [
+		...Object.entries(setting).filter(([key]) => key !== 'types' && key !== 'next'),
+		...Object.entries((setting.types ?? {}) as Record<string, unknown>),
+	]
+	return entries
+		.map(([key, value]) => asRoute(key, value))
+		.filter(
+			(route): route is Route & { name: string } =>
+				route?.consumer === 'external' && typeof route.name === 'string' && routeKey.test(route.key)
+		)
 }
 
 function refuse(res: ServerResponse, status: number, text: string) {
@@ -105,31 +109,36 @@ function sleep(milliseconds: number) {
 
 export function createWorkApi(store: Store, workspace: string, types: WorkTypes = workTypes): WorkApi {
 	let closed = false
-	for (const name of externalRouteNames(store)) workspaceRouteToken(workspace, name)
+	// Make the token files when the UI starts. A failure here shows on the first call, as HTTP status 500.
+	try {
+		for (const route of externalRoutes(store)) workspaceRouteToken(workspace, route.key)
+	} catch {}
 
 	function routeOf(req: IncomingMessage) {
 		const bearer = req.headers.authorization
 		if (req.headers.origin !== undefined || typeof bearer !== 'string') return undefined
-		return externalRouteNames(store).find((name) =>
-			sameSecret(bearer, `Bearer ${workspaceRouteToken(workspace, name)}`)
+		return externalRoutes(store).find((route) =>
+			sameSecret(bearer, `Bearer ${workspaceRouteToken(workspace, route.key)}`)
 		)
 	}
 
-	function owns(route: string, type: string) {
+	function owns(route: Route, type: string) {
 		const owner = workRoute(store, type)
-		return owner.consumer === 'external' && owner.name === route
+		return owner.consumer === 'external' && owner.key === route.key
 	}
 
-	function requireOwned(route: string, type: string) {
+	function requireOwned(route: Route, workId: string) {
+		const type = (showWork(store, workId).data.work as { type: string }).type
 		if (!owns(route, type))
 			throw new Refusal(
 				'prohibited',
-				`Work type ${type} is not routed to ${route}.`,
+				`Work type ${type} is not routed to ${route.key}.`,
 				'Claim only the work that next_work offers to this route.'
 			)
+		return workId
 	}
 
-	function next(route: string, input: NonNullable<Actions['next_work']>) {
+	function next(route: Route, input: NonNullable<Actions['next_work']>) {
 		const found = listWork(store, { open: true, service: input.service }).find(
 			(row) =>
 				row.state === 'requested' &&
@@ -140,32 +149,31 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 		return { ...found, input: (showWork(store, found.workId).data.work as { input: unknown }).input }
 	}
 
-	// The work of a claim token, so that the route and the actor are known before the write.
-	// An unknown token goes on to the action, which refuses it.
-	function tokenType(token: string) {
-		const workId = tokenWork(store, token)
-		return workId === undefined ? undefined : (showWork(store, workId).data.work as { type: string }).type
-	}
-
-	function write(route: string, name: Exclude<Bound, 'next_work'>, input: unknown) {
+	// store.work runs inside the write transaction, after the write lock. The route must own the work at that time,
+	// as the claim must be live: a settings change that waits for no lock cannot slip in between.
+	function write(route: Route & { name: string }, name: Exclude<Bound, 'next_work'>, input: unknown) {
 		settleWork(store)
+		const actor = `${workService(route.key)}:${route.name}`
 		if (name === 'claim_work') {
 			const claim = actionInput(name, input)
-			const type = (showWork(store, claim.workId).data.work as { type: string }).type
-			requireOwned(route, type)
-			if (claim.consumer !== route || (claim.kind ?? 'external') !== 'external')
+			if (claim.consumer !== route.name || (claim.kind ?? 'external') !== 'external')
 				throw new Refusal(
 					'prohibited',
-					`This token claims as the external consumer ${route}.`,
-					`Give consumer ${route} and kind external, or leave out kind.`
+					`This token claims as the external consumer ${route.name}.`,
+					`Give consumer ${route.name} and kind external, or leave out kind.`
 				)
-			return claimWork(store, `${workService(type)}:${route}`, { ...claim, kind: 'external' })
+			store.work = () => void requireOwned(route, claim.workId)
+			try {
+				return claimWork(store, actor, { ...claim, kind: 'external' })
+			} finally {
+				store.work = undefined
+			}
 		}
 		const parsed = actionInput(name, input)
-		const type = tokenType(parsed.token)
-		if (type !== undefined) requireOwned(route, type)
-		const actor = `${type === undefined ? 'route' : workService(type)}:${route}`
-		store.work = () => tokenWork(store, parsed.token)
+		store.work = () => {
+			const workId = tokenWork(store, parsed.token)
+			return workId === undefined ? undefined : requireOwned(route, workId)
+		}
 		try {
 			if (name === 'report_work') return reportWork(store, actor, parsed as NonNullable<Actions['report_work']>)
 			if (name === 'finish_work')
@@ -176,7 +184,7 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 		}
 	}
 
-	async function perform(route: string, name: Bound, body: unknown, url: URL, res: ServerResponse) {
+	async function perform(route: Route & { name: string }, name: Bound, body: unknown, url: URL, res: ServerResponse) {
 		if (name !== 'next_work') return write(route, name, body)
 		const input = actionInput(name, body)
 		const wait = Number(url.searchParams.get('wait') ?? 0)
@@ -191,29 +199,32 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 		}
 	}
 
+	async function handle(req: IncomingMessage, res: ServerResponse, url: URL) {
+		let route
+		try {
+			route = routeOf(req)
+		} catch (error) {
+			return refuse(res, 500, `Checkmate could not read the route tokens: ${(error as Error).message}`)
+		}
+		if (!route)
+			return refuse(res, 403, 'Refused: a work call needs the token of an external route and no Origin header.')
+		const name = url.pathname.slice(prefix.length) as ActionName
+		if (!bound.has(name)) return refuse(res, 404, `Checkmate has no work action ${name} over HTTP.`)
+		const body = await readJson(req)
+		let answer: Reply
+		try {
+			answer = await perform(route, name as Bound, body, url, res)
+		} catch (error) {
+			answer = isBusy(error)
+				? { status: 'operational_error', subject: name, reasons: [busyReason], data: {} }
+				: refused('rejected', name, error)
+		}
+		if (!res.destroyed) reply(res, actionRecovery(name, answer))
+	}
+
 	return {
-		handles: (pathname) => path.test(pathname),
-		async handle(req, res, url) {
-			const route = routeOf(req)
-			if (!route)
-				return refuse(
-					res,
-					403,
-					'Refused: a work call needs the token of an external route and no Origin header.'
-				)
-			const name = path.exec(url.pathname)![1] as ActionName
-			if (!bound.has(name)) return refuse(res, 404, `Checkmate has no work action ${name} over HTTP.`)
-			const body = await readJson(req)
-			let answer: Reply
-			try {
-				answer = await perform(route, name as Bound, body, url, res)
-			} catch (error) {
-				answer = isBusy(error)
-					? { status: 'operational_error', subject: name, reasons: [busyReason], data: {} }
-					: refused('rejected', name, error)
-			}
-			if (!res.destroyed) reply(res, actionRecovery(name, answer))
-		},
+		handles: (pathname) => pathname.startsWith(prefix),
+		handle,
 		close() {
 			closed = true
 		},

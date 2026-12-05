@@ -10,10 +10,14 @@ import { spawn, spawnSync } from 'node:child_process'
 import {
 	accessSync,
 	chmodSync,
+	closeSync,
 	constants,
+	fstatSync,
 	mkdirSync,
+	openSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -229,18 +233,25 @@ export function hookTokenPath(workspace: string) {
 	return join(workspace, '.checkmate', 'hook-token')
 }
 
-// A secret in a local file with mode 0600. Checkmate makes it when the file is missing or not valid.
+// A secret in a local file with mode 0600. Checkmate uses a stored secret only when the file allows no access to
+// group or others. Otherwise it makes a new secret in a new private file and renames it over the old one.
 function tokenFile(path: string, renew: boolean) {
 	if (!renew) {
 		try {
-			const stored = readFileSync(path, 'utf8').trim()
-			if (/^[0-9a-f]{64}$/.test(stored)) return stored
+			const file = openSync(path, 'r')
+			try {
+				const stored = readFileSync(file, 'utf8').trim()
+				if ((fstatSync(file).mode & 0o077) === 0 && /^[0-9a-f]{64}$/.test(stored)) return stored
+			} finally {
+				closeSync(file)
+			}
 		} catch {}
 	}
 	const made = randomBytes(32).toString('hex')
 	mkdirSync(dirname(path), { recursive: true })
-	writeFileSync(path, made, { mode: 0o600 })
-	chmodSync(path, 0o600)
+	const fresh = `${path}.${randomBytes(6).toString('hex')}`
+	writeFileSync(fresh, made, { mode: 0o600, flag: 'wx' })
+	renameSync(fresh, path)
 	return made
 }
 
@@ -248,13 +259,14 @@ export function workspaceHookToken(workspace: string, renew = false) {
 	return tokenFile(hookTokenPath(workspace), renew)
 }
 
-export function routeTokenPath(workspace: string, route: string) {
-	return join(workspace, '.checkmate', 'routes', `${route}.token`)
+// A route is named by its key in the services setting: a service such as qa, or a work type such as qa.execute.
+export function routeTokenPath(workspace: string, routeKey: string) {
+	return join(workspace, '.checkmate', 'routes', `${routeKey}.token`)
 }
 
 // The bearer token of one external route.
-export function workspaceRouteToken(workspace: string, route: string) {
-	return tokenFile(routeTokenPath(workspace, route), false)
+export function workspaceRouteToken(workspace: string, routeKey: string) {
+	return tokenFile(routeTokenPath(workspace, routeKey), false)
 }
 
 export function childHook(workspace: string, explorationId: string, who: string): ChildHook | undefined {

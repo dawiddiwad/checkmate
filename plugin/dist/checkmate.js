@@ -671,16 +671,16 @@ function openStore(workspace2) {
   }
 }
 function openStoreOnce(workspace2) {
-  const path2 = databasePath(workspace2);
+  const path = databasePath(workspace2);
   mkdirSync(join(workspace2, ".checkmate"), { recursive: true });
-  const db = new DatabaseSync(path2);
+  const db = new DatabaseSync(path);
   try {
     db.exec(`PRAGMA busy_timeout = ${busyTimeout()}`);
-    hasCurrentSchema(db, path2);
+    hasCurrentSchema(db, path);
     db.exec("PRAGMA journal_mode = WAL");
     db.exec("PRAGMA foreign_keys = ON");
     db.exec("BEGIN IMMEDIATE");
-    if (!hasCurrentSchema(db, path2)) {
+    if (!hasCurrentSchema(db, path)) {
       db.exec(tables + views);
       db.exec(triggersOf(tables));
       db.exec(`CREATE TRIGGER promoted_plan_update BEFORE UPDATE ON plan_revisions
@@ -696,14 +696,14 @@ function openStoreOnce(workspace2) {
     db.close();
     throw error;
   }
-  return { db, workspace: workspace2, path: path2 };
+  return { db, workspace: workspace2, path };
 }
 function openReadOnlyStore(workspace2) {
-  const path2 = databasePath(workspace2);
-  if (existsSync(path2)) {
-    const db = openReadOnlyDatabase(path2);
+  const path = databasePath(workspace2);
+  if (existsSync(path)) {
+    const db = openReadOnlyDatabase(path);
     try {
-      if (hasCurrentSchema(db, path2)) return { db, workspace: workspace2, path: path2 };
+      if (hasCurrentSchema(db, path)) return { db, workspace: workspace2, path };
     } catch (error) {
       db.close();
       throw error;
@@ -711,10 +711,10 @@ function openReadOnlyStore(workspace2) {
     db.close();
   }
   closeStore(openStore(workspace2));
-  return { db: openReadOnlyDatabase(path2), workspace: workspace2, path: path2 };
+  return { db: openReadOnlyDatabase(path), workspace: workspace2, path };
 }
-function openReadOnlyDatabase(path2) {
-  const db = new DatabaseSync(path2, { readOnly: true });
+function openReadOnlyDatabase(path) {
+  const db = new DatabaseSync(path, { readOnly: true });
   try {
     db.exec(`PRAGMA busy_timeout = ${busyTimeout()}`);
     return db;
@@ -723,13 +723,13 @@ function openReadOnlyDatabase(path2) {
     throw error;
   }
 }
-function hasCurrentSchema(db, path2) {
+function hasCurrentSchema(db, path) {
   const first = db.prepare("SELECT name, type FROM sqlite_schema ORDER BY name = 'meta' AND type = 'table' DESC LIMIT 1").get();
   if (!first) return false;
   const version3 = first.name === "meta" && first.type === "table" ? db.prepare("SELECT value FROM meta WHERE key = 'schemaVersion'").get()?.value : void 0;
   if (version3 === schemaVersion) return true;
   throw new WorkspaceSchemaError(
-    `Database ${path2} was created by an older version of Checkmate. Move the .checkmate folder aside, then run setup to start fresh.`
+    `Database ${path} was created by an older version of Checkmate. Move the .checkmate folder aside, then run setup to start fresh.`
   );
 }
 function closeStore(store) {
@@ -12785,30 +12785,30 @@ function isIdentifier(value2) {
 function isText(value2) {
   return typeof value2 === "string" && value2.trim() !== "";
 }
-function invalidRecipe(path2, problems, recipe) {
+function invalidRecipe(path, problems, recipe) {
   return {
     source: "custom",
-    name: basename(path2, ".json"),
-    path: path2,
+    name: basename(path, ".json"),
+    path,
     problems,
     ...recipe ? { entryNames: entryNames(recipe) } : {},
     ...isIdentifier(recipe?.name) ? { declaredName: recipe.name } : {}
   };
 }
-function readRecipe(path2, source) {
-  const file = basename(path2);
+function readRecipe(path, source) {
+  const file = basename(path);
   let recipe;
   let jsonText;
   try {
-    if (!lstatSync(path2, { throwIfNoEntry: false })?.isFile())
-      return invalidRecipe(path2, ["Use a regular JSON file."]);
-    jsonText = readFileSync(path2, "utf8");
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isFile())
+      return invalidRecipe(path, ["Use a regular JSON file."]);
+    jsonText = readFileSync(path, "utf8");
     recipe = JSON.parse(jsonText);
   } catch (error) {
-    return invalidRecipe(path2, [`Cannot read JSON: ${error.message}`]);
+    return invalidRecipe(path, [`Cannot read JSON: ${error.message}`]);
   }
   if (typeof recipe !== "object" || recipe === null || Array.isArray(recipe))
-    return invalidRecipe(path2, ["Use a JSON object."]);
+    return invalidRecipe(path, ["Use a JSON object."]);
   const problems = [];
   const refuse5 = (problem) => problems.push(problem);
   for (const field2 of requiredRecipeFields)
@@ -12868,8 +12868,8 @@ function readRecipe(path2, source) {
   const usage2 = recipe.usage;
   if (usage2 !== void 0 && (!Array.isArray(usage2) || !usage2.every((line) => typeof line === "string") || !usage2.some(isText)))
     refuse5("usage must be a non-empty list of Markdown lines.");
-  if (problems.length) return invalidRecipe(path2, [...new Set(problems)], recipe);
-  return { source, path: path2, recipe, jsonText };
+  if (problems.length) return invalidRecipe(path, [...new Set(problems)], recipe);
+  return { source, path, recipe, jsonText };
 }
 function entryNames(recipe) {
   return Array.isArray(recipe.entryPoints) ? recipe.entryPoints.flatMap((point) => isIdentifier(point?.name) ? [point.name] : []) : [];
@@ -12997,20 +12997,20 @@ function projectRecipeFolder(workspace2) {
 function customFolder(workspace2) {
   const checkmate = join2(workspace2, ".checkmate");
   const folder = projectRecipeFolder(workspace2);
-  for (const path2 of [checkmate, folder]) {
-    const entry2 = lstatSync(path2, { throwIfNoEntry: false });
-    if (entry2 && !entry2.isDirectory()) throw Error(`Tool recipes require a directory at ${path2}.`);
+  for (const path of [checkmate, folder]) {
+    const entry2 = lstatSync(path, { throwIfNoEntry: false });
+    if (entry2 && !entry2.isDirectory()) throw Error(`Tool recipes require a directory at ${path}.`);
   }
   return folder;
 }
 function catalogFiles(workspace2) {
-  builtIn ??= recipeFiles(join2(pluginRoot, "recipes")).map((path2) => {
-    const item = readRecipe(path2, "built-in");
+  builtIn ??= recipeFiles(join2(pluginRoot, "recipes")).map((path) => {
+    const item = readRecipe(path, "built-in");
     if ("problems" in item) throw Error(recipeProblem(item));
     return item;
   });
   const folder = customFolder(workspace2);
-  return [...builtIn, ...existsSync2(folder) ? recipeFiles(folder).map((path2) => readRecipe(path2, "custom")) : []];
+  return [...builtIn, ...existsSync2(folder) ? recipeFiles(folder).map((path) => readRecipe(path, "custom")) : []];
 }
 function listRecipes(workspace2) {
   return checkRecipes(catalogFiles(workspace2));
@@ -13075,7 +13075,7 @@ function serverName(recipe) {
   return recipe.name.replaceAll("-", "_");
 }
 function recipeFilesFor(workspace2, toolNames2) {
-  return requireValidRecipes(workspace2, toolNames2).filter(({ recipe }) => recipe.usage !== void 0 && toolNames2.includes(recipe.name)).map(({ path: path2 }) => path2);
+  return requireValidRecipes(workspace2, toolNames2).filter(({ recipe }) => recipe.usage !== void 0 && toolNames2.includes(recipe.name)).map(({ path }) => path);
 }
 function choices(workspace2, toolNames2, values) {
   const found = /* @__PURE__ */ new Map();
@@ -13302,10 +13302,14 @@ import { spawn as spawn2, spawnSync as spawnSync3 } from "node:child_process";
 import {
   accessSync,
   chmodSync,
+  closeSync,
   constants,
+  fstatSync,
   mkdirSync as mkdirSync3,
+  openSync,
   readFileSync as readFileSync2,
   realpathSync,
+  renameSync,
   rmSync as rmSync2,
   statSync,
   writeFileSync
@@ -13386,9 +13390,9 @@ function checkmateScript() {
 function claudeConfigDir(env) {
   return env.CLAUDE_CONFIG_DIR?.trim() || join4(homedir(), ".claude");
 }
-function realPath(path2) {
+function realPath(path) {
   try {
-    return realpathSync(path2);
+    return realpathSync(path);
   } catch {
     return void 0;
   }
@@ -13467,28 +13471,34 @@ function removeUiFile(workspace2, port) {
 function hookTokenPath(workspace2) {
   return join4(workspace2, ".checkmate", "hook-token");
 }
-function tokenFile(path2, renew) {
+function tokenFile(path, renew) {
   if (!renew) {
     try {
-      const stored = readFileSync2(path2, "utf8").trim();
-      if (/^[0-9a-f]{64}$/.test(stored)) return stored;
+      const file = openSync(path, "r");
+      try {
+        const stored = readFileSync2(file, "utf8").trim();
+        if ((fstatSync(file).mode & 63) === 0 && /^[0-9a-f]{64}$/.test(stored)) return stored;
+      } finally {
+        closeSync(file);
+      }
     } catch {
     }
   }
   const made = randomBytes2(32).toString("hex");
-  mkdirSync3(dirname(path2), { recursive: true });
-  writeFileSync(path2, made, { mode: 384 });
-  chmodSync(path2, 384);
+  mkdirSync3(dirname(path), { recursive: true });
+  const fresh = `${path}.${randomBytes2(6).toString("hex")}`;
+  writeFileSync(fresh, made, { mode: 384, flag: "wx" });
+  renameSync(fresh, path);
   return made;
 }
 function workspaceHookToken(workspace2, renew = false) {
   return tokenFile(hookTokenPath(workspace2), renew);
 }
-function routeTokenPath(workspace2, route2) {
-  return join4(workspace2, ".checkmate", "routes", `${route2}.token`);
+function routeTokenPath(workspace2, routeKey2) {
+  return join4(workspace2, ".checkmate", "routes", `${routeKey2}.token`);
 }
-function workspaceRouteToken(workspace2, route2) {
-  return tokenFile(routeTokenPath(workspace2, route2), false);
+function workspaceRouteToken(workspace2, routeKey2) {
+  return tokenFile(routeTokenPath(workspace2, routeKey2), false);
 }
 function childHook(workspace2, explorationId, who) {
   const ui = liveUi(workspace2);
@@ -13496,12 +13506,12 @@ function childHook(workspace2, explorationId, who) {
 }
 function hookSettings(hook) {
   const base2 = `http://127.0.0.1:${hook.port}/hooks`;
-  const entry2 = (path2, timeout) => [
+  const entry2 = (path, timeout) => [
     {
       hooks: [
         {
           type: "http",
-          url: `${base2}/${path2}/${hook.explorationId}/${hook.who}`,
+          url: `${base2}/${path}/${hook.explorationId}/${hook.who}`,
           timeout,
           headers: { Authorization: `Bearer $${hookTokenName}` },
           allowedEnvVars: [hookTokenName]
@@ -13530,15 +13540,15 @@ function piWorkTools(context2, names) {
   return context2.work ? ["edit", "write"].filter((name2) => context2.inheritPiTools || !names.includes(name2)) : [];
 }
 function piExtension(name2) {
-  const path2 = join4(pluginRoot, "pi", name2);
+  const path = join4(pluginRoot, "pi", name2);
   try {
-    accessSync(path2, constants.R_OK);
-    const extension = createRequire(import.meta.url)(path2);
+    accessSync(path, constants.R_OK);
+    const extension = createRequire(import.meta.url)(path);
     if (typeof extension.default !== "function") throw new Error("Missing extension entry point");
   } catch (error) {
     throw new Refusal("prohibited", `Cannot load the Pi extension ${name2}${excerpt(error.message)}`);
   }
-  return ["--extension", path2];
+  return ["--extension", path];
 }
 function serverTools(context2) {
   return (context2.servers ?? []).flatMap((server) => server.tools);
@@ -13610,10 +13620,10 @@ function childEnv(env, extra = {}, hook, context2, allow = []) {
 }
 function executableOnPath(name2, env) {
   for (const directory2 of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
-    const path2 = join4(directory2, name2);
+    const path = join4(directory2, name2);
     try {
-      accessSync(path2, constants.X_OK);
-      if (statSync(path2).isFile()) return path2;
+      accessSync(path, constants.X_OK);
+      if (statSync(path).isFile()) return path;
     } catch {
     }
   }
@@ -14021,7 +14031,7 @@ var readPrefixes = ["read_", "list_", "get_", "view_"];
 var defaultHookSeconds = 120;
 var hookOutputBytes = 8192;
 function changesData(operation) {
-  return !readPrefixes.some((prefix) => operation.startsWith(prefix));
+  return !readPrefixes.some((prefix2) => operation.startsWith(prefix2));
 }
 function markerFor(store, id2) {
   const row2 = one(store, "SELECT value FROM meta WHERE key = ?", "markerNonce");
@@ -14049,13 +14059,13 @@ function policyText(workspace2, reset) {
   const policy = reset?.policy;
   if (!policy) return null;
   if ("text" in policy) return policy.text;
-  const path2 = isAbsolute(policy.path) ? policy.path : join5(workspace2, policy.path);
+  const path = isAbsolute(policy.path) ? policy.path : join5(workspace2, policy.path);
   requireCondition(
-    existsSync3(path2),
+    existsSync3(path),
     `The data policy file ${policy.path} does not exist.`,
     "Give the file that holds the policy, or record the policy text with --policy."
   );
-  return readFileSync3(path2, "utf8").trim();
+  return readFileSync3(path, "utf8").trim();
 }
 function hookSeconds(reset) {
   return reset.timeoutSeconds ?? defaultHookSeconds;
@@ -14755,15 +14765,15 @@ function isLocalAddress(url) {
   const [first, second] = octets;
   return first === 127 || first === 10 || first === 192 && second === 168 || first === 172 && second >= 16 && second <= 31;
 }
-function toolVersion(path2) {
-  const run2 = spawnSync5(path2, ["--version"], { encoding: "utf8", timeout: 5e3 });
+function toolVersion(path) {
+  const run2 = spawnSync5(path, ["--version"], { encoding: "utf8", timeout: 5e3 });
   const line = run2.status === 0 ? run2.stdout.trim().split("\n")[0] : "";
   return /[0-9]+(\.[0-9]+)+/.exec(line)?.[0];
 }
 var browserConfig = join6(".playwright", "cli.config.json");
 function browserExecutable(workspace2) {
-  const path2 = join6(workspace2, browserConfig);
-  const config2 = existsSync4(path2) ? JSON.parse(readFileSync4(path2, "utf8")) : {};
+  const path = join6(workspace2, browserConfig);
+  const config2 = existsSync4(path) ? JSON.parse(readFileSync4(path, "utf8")) : {};
   const executable = config2.browser?.launchOptions?.executablePath;
   if (typeof executable !== "string" || executable === "") return void 0;
   const run2 = spawnSync5(executable, ["--version"], { timeout: 1e4 });
@@ -14929,8 +14939,8 @@ function fitEntries(workspace2, catalog2, entries2, detected, invalid) {
 }
 function detectedTools(catalog2, env) {
   return catalog2.flatMap((recipe) => {
-    const path2 = recipe.detect === "runtime" ? process.execPath : executableOnPath(toolExecutable(recipe), env);
-    return path2 ? [{ recipe, path: path2 }] : [];
+    const path = recipe.detect === "runtime" ? process.execPath : executableOnPath(toolExecutable(recipe), env);
+    return path ? [{ recipe, path }] : [];
   });
 }
 var noEntriesText = "Give the application: --url <url> for a web application, or --entry <name>=<value> for another one. To record the data policy of a target that is set up, give --target <id>.";
@@ -15051,8 +15061,8 @@ function setupTarget(store, actor, input) {
   const reset = dataOf(input);
   const where = entries2.web && Object.keys(entries2).length === 1 ? entries2.web : `the entries ${entryList(entries2)}`;
   const flags = entryFlags(entries2);
-  const tools = detected.map(({ recipe, path: path2 }) => {
-    const version3 = recipe.detect === "runtime" ? process.version.slice(1) : toolVersion(path2);
+  const tools = detected.map(({ recipe, path }) => {
+    const version3 = recipe.detect === "runtime" ? process.version.slice(1) : toolVersion(path);
     const executable = recipe.name === "playwright-cli" ? browserExecutable(store.workspace) : void 0;
     return {
       name: recipe.name,
@@ -15305,14 +15315,14 @@ function requireWellFormed(condition, message2, hint) {
 function same(a, b) {
   return canonical(a) === canonical(b);
 }
-function schemaProblems(name2, value2, prefix = name2) {
+function schemaProblems(name2, value2, prefix2 = name2) {
   const check = validators_exports[name2.replace(/-./g, (match) => match[1].toUpperCase())];
   if (check(value2)) return [];
   return unionErrors(check.errors ?? []).filter((error) => error.keyword !== "propertyNames").map((error) => ({
     field: String(
       error.instancePath.split("/")[1] ?? error.params.missingProperty ?? error.params.additionalProperty ?? ""
     ),
-    text: schemaError(`${prefix}${error.instancePath}`, error, value2),
+    text: schemaError(`${prefix2}${error.instancePath}`, error, value2),
     unknown: error.keyword === "additionalProperties",
     ...error.keyword === "enum" ? { choices: (error.params.allowedValues ?? []).map(String) } : {}
   }));
@@ -15347,17 +15357,17 @@ function typeList(types) {
 function valueAt(document, instancePath) {
   return instancePath.split("/").slice(1).reduce((value2, key2) => value2?.[key2], document);
 }
-function schemaError(path2, error, document) {
-  if (["pattern", "maxLength"].includes(error.keyword) && ["build", "applicationBuild"].includes(path2.split("/").at(-1)))
-    return buildText(path2, valueAt(document, error.instancePath));
-  if (error.keyword === "type") return `${path2} must be ${typeList([error.params.type ?? []].flat())}`;
+function schemaError(path, error, document) {
+  if (["pattern", "maxLength"].includes(error.keyword) && ["build", "applicationBuild"].includes(path.split("/").at(-1)))
+    return buildText(path, valueAt(document, error.instancePath));
+  if (error.keyword === "type") return `${path} must be ${typeList([error.params.type ?? []].flat())}`;
   if (error.keyword === "additionalProperties")
-    return `${path2} has unknown field "${error.params.additionalProperty}"`;
+    return `${path} has unknown field "${error.params.additionalProperty}"`;
   if (error.keyword === "required")
-    return `${path2} needs field "${error.params.missingProperty}"${error.params.missingProperty === "decisionId" ? " (use null for an open gap)" : ""}`;
-  if (error.keyword === "enum") return `${path2} must be one of: ${error.params.allowedValues?.join(", ")}`;
-  if (error.propertyName !== void 0) return `${path2} field name "${error.propertyName}" ${error.message}`;
-  return `${path2} ${error.message}`;
+    return `${path} needs field "${error.params.missingProperty}"${error.params.missingProperty === "decisionId" ? " (use null for an open gap)" : ""}`;
+  if (error.keyword === "enum") return `${path} must be one of: ${error.params.allowedValues?.join(", ")}`;
+  if (error.propertyName !== void 0) return `${path} field name "${error.propertyName}" ${error.message}`;
+  return `${path} ${error.message}`;
 }
 function slugId(text2) {
   return text2.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[^a-z0-9]+/, "").replace(/-+$/, "").slice(0, 96);
@@ -15701,10 +15711,10 @@ function dependencyCheck(plan, latest) {
   }
   for (const node of edges.keys()) visit(node);
 }
-function unusedId(prefix, used) {
+function unusedId(prefix2, used) {
   let number = 1;
-  while (used.includes(`${prefix}${number}`)) number++;
-  return `${prefix}${number}`;
+  while (used.includes(`${prefix2}${number}`)) number++;
+  return `${prefix2}${number}`;
 }
 var dependsOnAdvice = "Use dependsOn only when a test uses data that another test creates. Make the other tests independent.";
 function dependencyWarnings(plan) {
@@ -15811,9 +15821,9 @@ function explorationRules(store, explorationId) {
 }
 function sourceText(store, name2) {
   try {
-    const path2 = realpathSync2(resolve(store.workspace, name2.split("#")[0]));
-    if (!path2.startsWith(realpathSync2(store.workspace) + sep) || !statSync2(path2).isFile()) return null;
-    const text2 = readFileSync5(path2, "utf8");
+    const path = realpathSync2(resolve(store.workspace, name2.split("#")[0]));
+    if (!path.startsWith(realpathSync2(store.workspace) + sep) || !statSync2(path).isFile()) return null;
+    const text2 = readFileSync5(path, "utf8");
     return text2.length > maxSourceCharacters ? `${text2.slice(0, maxSourceCharacters)}
 (The rest of the file is left out.)` : text2;
   } catch {
@@ -15823,30 +15833,30 @@ function sourceText(store, name2) {
 function ticketFile(store, typed) {
   const name2 = typed.trim();
   const workspace2 = realpathSync2(store.workspace);
-  const inside = (path3) => path3.startsWith(workspace2 + sep);
+  const inside = (path2) => path2.startsWith(workspace2 + sep);
   const wanted = resolve(store.workspace, name2);
   requireCondition(
     wanted.startsWith(resolve(store.workspace) + sep) || inside(wanted),
     `The ticket ${name2} is outside the workspace.`,
     `Give a file inside ${workspace2}, or paste the text of the ticket.`
   );
-  let path2 = "";
+  let path = "";
   try {
-    path2 = realpathSync2(wanted);
+    path = realpathSync2(wanted);
   } catch {
   }
   requireCondition(
-    path2 !== "",
+    path !== "",
     `The ticket file ${name2} does not exist.`,
     "Check the path, or paste the text of the ticket."
   );
   requireCondition(
-    inside(path2),
+    inside(path),
     `The ticket ${name2} is outside the workspace.`,
     `Give a file inside ${workspace2}, or paste the text of the ticket.`
   );
-  requireCondition(statSync2(path2).isFile(), `The ticket ${name2} is not a file.`, "Give the path of a file.");
-  return path2.slice(workspace2.length + 1);
+  requireCondition(statSync2(path).isFile(), `The ticket ${name2} is not a file.`, "Give the path of a file.");
+  return path.slice(workspace2.length + 1);
 }
 function ruleSources(store, planId) {
   const { request: request3 } = planRequest(store, planId);
@@ -15861,8 +15871,8 @@ function checkedRules(reply2, sources) {
   const refusals = [];
   const areas = /* @__PURE__ */ new Map();
   for (const [index2, raw] of reply2.entries()) {
-    const path2 = `rules[${index2}]`;
-    const problems = schemaProblems("worker-rule", raw, path2);
+    const path = `rules[${index2}]`;
+    const problems = schemaProblems("worker-rule", raw, path);
     if (problems.length) {
       refusals.push(...problems.map(({ text: text2 }) => `${text2}.`));
       continue;
@@ -15870,7 +15880,7 @@ function checkedRules(reply2, sources) {
     const item = raw;
     const source = item.source.trim();
     if (!sources.some((name2) => source === name2 || source.startsWith(`${name2}#`))) {
-      refusals.push(`${path2}/source ${JSON.stringify(source)} must name one of ${sources.join(", ")}.`);
+      refusals.push(`${path}/source ${JSON.stringify(source)} must name one of ${sources.join(", ")}.`);
       continue;
     }
     const area = item.area.trim();
@@ -16109,8 +16119,8 @@ function evidenceFile(store, name2) {
   requireWellFormed(stats.size <= maxEvidenceBytes, `Evidence file exceeds 32 MiB: ${name2}`);
   return readFileSync6(real);
 }
-function insideWorkspace(store, path2) {
-  return realpathSync3(path2).startsWith(realpathSync3(store.workspace) + sep2);
+function insideWorkspace(store, path) {
+  return realpathSync3(path).startsWith(realpathSync3(store.workspace) + sep2);
 }
 var skippedFolders = ["node_modules", ".git", ".checkmate"];
 var isEvidenceText = (spec2) => /\s|:\/\//.test(spec2.trim()) || !/[/\\]|\.[A-Za-z][A-Za-z0-9]{0,4}$/.test(spec2);
@@ -16124,8 +16134,8 @@ function folderItems(folder) {
 function filesEndingWith(folder, segments, above = []) {
   return folderItems(folder).flatMap((item) => {
     if (item.isFile()) {
-      const path2 = [...above, item.name];
-      const tail = path2.slice(-segments.length);
+      const path = [...above, item.name];
+      const tail = path.slice(-segments.length);
       return tail.length === segments.length && tail.every((name2, index2) => name2 === segments[index2]) ? [join7(folder, item.name)] : [];
     }
     if (!item.isDirectory() || skippedFolders.includes(item.name)) return [];
@@ -16139,7 +16149,7 @@ function onlyFileEndingWith(cwd, spec2) {
   return matches.length === 1 ? matches[0] : void 0;
 }
 function evidenceOf(store, spec2, cwd, missing) {
-  const found = [resolve2(cwd, spec2), resolve2(store.workspace, spec2)].find((path2) => existsSync5(path2)) ?? (missing && !isEvidenceText(spec2) ? onlyFileEndingWith(cwd, spec2) : void 0);
+  const found = [resolve2(cwd, spec2), resolve2(store.workspace, spec2)].find((path) => existsSync5(path)) ?? (missing && !isEvidenceText(spec2) ? onlyFileEndingWith(cwd, spec2) : void 0);
   if (found && (!missing || insideWorkspace(store, found))) {
     const name2 = relative(store.workspace, found);
     return { path: name2, ...saveBlob(store, evidenceFile(store, name2)) };
@@ -16248,31 +16258,31 @@ function entryList2(entries2) {
     return wrapper.entries;
   return [entries2];
 }
-function checkedEntry(store, raw, path2, build, state, actor, cwd, rules, missing, recorded2) {
+function checkedEntry(store, raw, path, build, state, actor, cwd, rules, missing, recorded2) {
   if (raw instanceof Unreadable)
     throw new EntryRefusal(
-      path2,
-      `${path2} is not valid JSON (${raw.reason}): ${raw.text.slice(0, 80)}`,
+      path,
+      `${path} is not valid JSON (${raw.reason}): ${raw.text.slice(0, 80)}`,
       `${jsonHint} Send this entry again.`
     );
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
-    throw new EntryRefusal(path2, `${path2} is not a JSON object.`, 'Send each entry as a JSON object with "kind".', {
+    throw new EntryRefusal(path, `${path} is not a JSON object.`, 'Send each entry as a JSON object with "kind".', {
       kind: entryKinds.join("|")
     });
   const given = raw;
   const draft = { ...given };
   if (typeof draft.supersedes === "string" && draft.supersedes.startsWith(`${shortName(actor)}/`))
     draft.supersedes = bareOf(draft.supersedes);
-  const problems = schemaProblems("journal-entry", draft, path2);
+  const problems = schemaProblems("journal-entry", draft, path);
   const kind = String(draft.kind);
-  if (!problems.length) problems.push(...schemaProblems(`journal-${kind}`, draft, path2));
+  if (!problems.length) problems.push(...schemaProblems(`journal-${kind}`, draft, path));
   if (problems.length) {
     const fix = { ...given };
     for (const problem of problems)
       if (problem.unknown) delete fix[problem.field];
       else fix[problem.field] = problem.choices?.join("|") ?? `<${problem.field}>`;
     throw new EntryRefusal(
-      [...new Set(problems.map((problem) => `${path2}.${problem.field}`))].join(", "),
+      [...new Set(problems.map((problem) => `${path}.${problem.field}`))].join(", "),
       problems.map((problem) => problem.text).join(", "),
       fieldsHint,
       fix
@@ -16281,8 +16291,8 @@ function checkedEntry(store, raw, path2, build, state, actor, cwd, rules, missin
   const entry2 = { ...draft, build };
   if (recorded2 && entry2.kind === "criterion" && entry2.verdict && !entry2.saw?.trim())
     throw new EntryRefusal(
-      `${path2}.saw`,
-      `${path2}.saw is required for a criterion verdict in a recorder reply`,
+      `${path}.saw`,
+      `${path}.saw is required for a criterion verdict in a recorder reply`,
       "Give the specific product behaviour the session observed for this rule, or omit the verdict if the rule remains unverified."
     );
   if (entry2.rule !== void 0 && entry2.rule !== outsideRule && !rules.ids.has(entry2.rule)) {
@@ -16296,8 +16306,8 @@ function checkedEntry(store, raw, path2, build, state, actor, cwd, rules, missin
     if (earlier?.actor !== actor || earlier.kind !== kind || entry2.id !== void 0 && entry2.id !== bareOf(earlier.id)) {
       const { supersedes: _, ...fix } = given;
       throw new EntryRefusal(
-        `${path2}.supersedes`,
-        `${path2}.supersedes names no earlier ${kind}: ${entry2.supersedes}.`,
+        `${path}.supersedes`,
+        `${path}.supersedes names no earlier ${kind}: ${entry2.supersedes}.`,
         `Use the ID of an earlier ${kind}, and leave out "id".`,
         fix
       );
@@ -16308,8 +16318,8 @@ function checkedEntry(store, raw, path2, build, state, actor, cwd, rules, missin
     if (known.has(entry2.id)) {
       const free = unusedId(prefixes[entry2.kind], used);
       throw new EntryRefusal(
-        `${path2}.id`,
-        `${path2}.id ${entry2.id} is in use.`,
+        `${path}.id`,
+        `${path}.id ${entry2.id} is in use.`,
         `To replace that entry, give "supersedes": "${entry2.id}". Or use a new ID, for example ${free}.`,
         { ...given, id: free }
       );
@@ -16321,8 +16331,8 @@ function checkedEntry(store, raw, path2, build, state, actor, cwd, rules, missin
     const target = own && kinds3.includes(own.kind) ? own : kinds3.includes("defect") ? everyone().get(id2) : own;
     if (target && kinds3.includes(target.kind)) return storedRef(target, actor);
     throw new EntryRefusal(
-      `${path2}.${field2}`,
-      `${path2}.${field2} names no ${kinds3.join(" or ")}: ${id2}.`,
+      `${path}.${field2}`,
+      `${path}.${field2} names no ${kinds3.join(" or ")}: ${id2}.`,
       `Use the ID of an earlier ${kinds3.join(" or ")}.`,
       { ...given, [field2]: fix }
     );
@@ -16367,7 +16377,7 @@ function checkedEntry(store, raw, path2, build, state, actor, cwd, rules, missin
     return { ...rest, evidence: [evidence3].flat().map((spec2) => evidenceOf(store, spec2, cwd, missing)) };
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
-    throw new EntryRefusal(`${path2}.evidence`, error.message, error.hint ?? "", {
+    throw new EntryRefusal(`${path}.evidence`, error.message, error.hint ?? "", {
       ...given,
       evidence: "<a file in the workspace, or the text that you saw>"
     });
@@ -16456,9 +16466,9 @@ function freshIds(store, planId, actor, entries2) {
     const entry2 = raw;
     if (!entry2 || typeof entry2 !== "object" || typeof entry2.id !== "string" || entry2.supersedes !== void 0)
       continue;
-    const prefix = prefixes[entry2.kind];
-    if (!used.has(entry2.id) || !prefix || renamed.has(entry2.id)) continue;
-    const fresh = unusedId(prefix, taken);
+    const prefix2 = prefixes[entry2.kind];
+    if (!used.has(entry2.id) || !prefix2 || renamed.has(entry2.id)) continue;
+    const fresh = unusedId(prefix2, taken);
     renamed.set(entry2.id, fresh);
     taken.push(fresh);
   }
@@ -16673,8 +16683,8 @@ function pathsOf(entry2) {
 function likeness(a, b) {
   if (overlap(wordsOf(a), wordsOf(b)) < someWords) return void 0;
   if (!a.steps || !b.steps) return "some of the same words in title and actual";
-  const path2 = [...pathsOf(a)].find((item) => pathsOf(b).has(item));
-  if (path2) return `some of the same words, and the same path ${path2}`;
+  const path = [...pathsOf(a)].find((item) => pathsOf(b).has(item));
+  if (path) return `some of the same words, and the same path ${path}`;
   if (overlap(wordsIn(stepText(a)), wordsIn(stepText(b))) >= someWords) return "some of the same words and steps";
   return void 0;
 }
@@ -18541,12 +18551,12 @@ function dependencyBlock(store, reference2, build) {
 function planChanges(before, after) {
   const lines2 = [];
   const show = (value2) => value2 === void 0 ? "(none)" : JSON.stringify(value2);
-  const fields = (prefix, a, b, skip = []) => {
+  const fields = (prefix2, a, b, skip = []) => {
     const x = a;
     const y = b;
     for (const key2 of [.../* @__PURE__ */ new Set([...Object.keys(x), ...Object.keys(y)])].sort())
       if (!skip.includes(key2) && !same(x[key2], y[key2]))
-        lines2.push(`${prefix} ${key2}: ${show(x[key2])} \u2192 ${show(y[key2])}`);
+        lines2.push(`${prefix2} ${key2}: ${show(x[key2])} \u2192 ${show(y[key2])}`);
   };
   const items = (old, next, label, skip = [], inner = () => {
   }) => {
@@ -18593,20 +18603,20 @@ function planChanges(before, after) {
   }
   return lines2;
 }
-function jsonPatch(before, after, path2 = "") {
+function jsonPatch(before, after, path = "") {
   if (same(before, after)) return [];
   if (Array.isArray(before) && Array.isArray(after)) {
     const common = Math.min(before.length, after.length);
     const operations = [];
-    for (let i = 0; i < common; i++) operations.push(...jsonPatch(before[i], after[i], `${path2}/${i}`));
+    for (let i = 0; i < common; i++) operations.push(...jsonPatch(before[i], after[i], `${path}/${i}`));
     for (let i = common; i < after.length; i++)
-      operations.push({ op: "add", path: `${path2}/${i}`, value: after[i] });
-    for (let i = before.length - 1; i >= after.length; i--) operations.push({ op: "remove", path: `${path2}/${i}` });
+      operations.push({ op: "add", path: `${path}/${i}`, value: after[i] });
+    for (let i = before.length - 1; i >= after.length; i--) operations.push({ op: "remove", path: `${path}/${i}` });
     return operations;
   }
   if (isRecord(before) && isRecord(after)) {
     const operations = [];
-    const pointer = (key2) => `${path2}/${key2.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+    const pointer = (key2) => `${path}/${key2.replace(/~/g, "~0").replace(/\//g, "~1")}`;
     for (const key2 of Object.keys(before).sort())
       if (!(key2 in after)) operations.push({ op: "remove", path: pointer(key2) });
     for (const key2 of Object.keys(after).sort())
@@ -18614,7 +18624,7 @@ function jsonPatch(before, after, path2 = "") {
       else operations.push({ op: "add", path: pointer(key2), value: after[key2] });
     return operations;
   }
-  return [{ op: "replace", path: path2, value: after }];
+  return [{ op: "replace", path, value: after }];
 }
 function isRecord(value2) {
   return typeof value2 === "object" && value2 !== null && !Array.isArray(value2);
@@ -19643,14 +19653,14 @@ import { randomUUID } from "node:crypto";
 function plannedRequest(action2) {
   const match = /\b(GET|POST|PUT|PATCH|DELETE)\s+(\/[^\s,;)"'`]*)/.exec(action2);
   if (!match) return null;
-  const path2 = match[2].replaceAll("{{marker}}", "<id>").replace(/[.:]+$/, "");
-  return { method: match[1], path: path2 };
+  const path = match[2].replaceAll("{{marker}}", "<id>").replace(/[.:]+$/, "");
+  return { method: match[1], path };
 }
 function checkRequest(action2, named) {
   return (named ? plannedRequest(named) : null) ?? plannedRequest(action2);
 }
-function pathPattern(path2) {
-  const parts = path2.split(/(<[^>]+>|\{[^}]+\})/);
+function pathPattern(path) {
+  const parts = path.split(/(<[^>]+>|\{[^}]+\})/);
   const source = parts.map((part) => /^(<[^>]+>|\{[^}]+\})$/.test(part) ? "[^/]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("");
   return new RegExp(`^${source}$`);
 }
@@ -20016,9 +20026,9 @@ function readEvidence(store, runId, { file: name2, kind }, allowed2) {
   } catch {
     throw new Error(`Evidence directory ${directory2} does not exist`);
   }
-  const path2 = resolve3(store.workspace, name2);
+  const path = resolve3(store.workspace, name2);
   try {
-    real = realpathSync4(path2);
+    real = realpathSync4(path);
   } catch {
     throw new Refusal(
       "malformed",
@@ -20032,7 +20042,7 @@ function readEvidence(store, runId, { file: name2, kind }, allowed2) {
   requireWellFormed(stats.size <= maxEvidenceBytes2, `Evidence file exceeds 32 MiB: ${name2}`);
   const extension = extname2(name2).toLowerCase();
   return {
-    path: path2,
+    path,
     name: basename3(name2),
     kind: requireEvidenceKind(
       kind ?? evidenceKindOfFile(store.workspace, allowed2.tools, extension) ?? "observation",
@@ -20800,8 +20810,8 @@ function screenText(context2) {
   ];
   return parts.length ? parts.join(" and ") : context2.page ? `the ${context2.page} page` : null;
 }
-function requestActor(person2, requestId2) {
-  return `${person2} via request ${requestId2}`;
+function requestActor(person, requestId2) {
+  return `${person} via request ${requestId2}`;
 }
 function isRequestId(store, id2) {
   return one(store, "SELECT 1 FROM requests WHERE request_id = ?", id2) !== void 0;
@@ -21547,11 +21557,11 @@ function knownState(store, planId, build) {
 function writeKnownState(store, planId, explorationId, build) {
   if (!one(store, "SELECT 1 FROM explorations WHERE plan_id = ? AND exploration_id != ?", planId, explorationId))
     return null;
-  const path2 = `${workFolder(explorationId)}/known-state.md`;
+  const path = `${workFolder(explorationId)}/known-state.md`;
   const { text: text2, answerIds } = knownState(store, planId, build);
   mkdirSync5(join10(store.workspace, workFolder(explorationId)), { recursive: true });
-  writeFileSync2(join10(store.workspace, path2), text2);
-  return { path: path2, answerIds };
+  writeFileSync2(join10(store.workspace, path), text2);
+  return { path, answerIds };
 }
 function nextExplorationId(store) {
   const ids2 = all(store, "SELECT exploration_id FROM explorations").map(
@@ -22716,27 +22726,27 @@ var teamFields = ["confirms", "refutes"];
 var recordedKinds = ["criterion", "observation", "defect", "question", "verdict", "note"];
 function resolved(node, file) {
   if (!node.$ref) return [node, file];
-  const [path2, pointer] = node.$ref.split("#");
-  const target = path2 || file;
+  const [path, pointer] = node.$ref.split("#");
+  const target = path || file;
   let found = files[target];
   for (const key2 of (pointer ?? "").split("/").filter(Boolean)) found = found[key2];
   const [inner, at3] = resolved(found, target);
   const { $ref, ...own } = node;
   return [{ ...inner, ...own }, at3];
 }
-function fieldsOf(node, file, prefix) {
+function fieldsOf(node, file, prefix2) {
   return Object.entries(node.properties ?? {}).flatMap(([name2, child]) => {
     const [field2, at3] = resolved(child, file);
     const [items, itemsAt] = field2.items ? resolved(field2.items, at3) : [void 0, at3];
-    const path2 = `${prefix}${name2}`;
+    const path = `${prefix2}${name2}`;
     const type = field2.enum ? field2.enum.join("|") : items ? `${items.properties ? "object" : items.type ?? "entry"}[]` : field2.type ?? "value";
     const row2 = {
-      path: path2,
+      path,
       type,
       required: Boolean(node.required?.includes(name2)),
       description: field2.description ?? ""
     };
-    const nested = items?.properties ? fieldsOf(items, itemsAt, `${path2}[].`) : field2.properties ? fieldsOf(field2, at3, `${path2}.`) : [];
+    const nested = items?.properties ? fieldsOf(items, itemsAt, `${path}[].`) : field2.properties ? fieldsOf(field2, at3, `${path}.`) : [];
     return [row2, ...nested];
   });
 }
@@ -22903,7 +22913,7 @@ function explorerBrief(workspace2, charter, entries2, dataPrefix, workFolder2, s
       }),
       ...decisionInstructions
     ] : [],
-    ...charter.scope.length ? ["", "Changed files:", ...charter.scope.map((path2) => `- ${path2}`)] : [],
+    ...charter.scope.length ? ["", "Changed files:", ...charter.scope.map((path) => `- ${path}`)] : [],
     ...diff.length ? ["", ...diff] : [],
     ...charter.knownState ? [
       "",
@@ -23105,33 +23115,33 @@ function running2(pid) {
     return error.code === "EPERM";
   }
 }
-function lockHolder(path2) {
+function lockHolder(path) {
   try {
-    return Number(readFileSync9(path2, "utf8"));
+    return Number(readFileSync9(path, "utf8"));
   } catch {
     return void 0;
   }
 }
-function takeLock(path2, until) {
-  mkdirSync6(join11(path2, ".."), { recursive: true });
+function takeLock(path, until) {
+  mkdirSync6(join11(path, ".."), { recursive: true });
   for (; ; ) {
     try {
-      writeFileSync3(path2, String(process.pid), { flag: "wx" });
+      writeFileSync3(path, String(process.pid), { flag: "wx" });
       return true;
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
     }
-    const holder = lockHolder(path2);
-    if (holder && !running2(holder) && lockHolder(path2) === holder) {
-      rmSync4(path2, { force: true });
+    const holder = lockHolder(path);
+    if (holder && !running2(holder) && lockHolder(path) === holder) {
+      rmSync4(path, { force: true });
       continue;
     }
     if (Date.now() >= until) return false;
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
   }
 }
-function releaseLock(path2) {
-  if (lockHolder(path2) === process.pid) rmSync4(path2, { force: true });
+function releaseLock(path) {
+  if (lockHolder(path) === process.pid) rmSync4(path, { force: true });
 }
 function promptOf(store, exploration2, actor, earlier, answer2) {
   return recorderPrompt(
@@ -23147,9 +23157,9 @@ function recordTask(store, explorationId, explorer, answer2) {
   const actor = explorerActor(explorer);
   return promptOf(store, exploration2, actor, savedEntries(store, exploration2.plan_id, explorationId, actor), answer2);
 }
-function readText(path2) {
+function readText(path) {
   try {
-    return readFileSync9(path2, "utf8");
+    return readFileSync9(path, "utf8");
   } catch {
     return void 0;
   }
@@ -23732,10 +23742,10 @@ import { randomUUID as randomUUID4 } from "node:crypto";
 import {
   existsSync as existsSync8,
   mkdirSync as mkdirSync7,
-  openSync,
+  openSync as openSync2,
   readdirSync as readdirSync3,
   readFileSync as readFileSync10,
-  renameSync,
+  renameSync as renameSync2,
   rmdirSync as rmdirSync2,
   rmSync as rmSync5,
   statSync as statSync5
@@ -23923,8 +23933,8 @@ var keptFiles = ["plan.md", "questions.md", "report.md", "follow-up-report.md"];
 function keepWorkFiles(store, actor, explorationId, explorer, phase) {
   const folder = join12(store.workspace, workFolder(explorationId, explorer));
   const files3 = keptFiles.flatMap((name2) => {
-    const path2 = join12(folder, name2);
-    return existsSync8(path2) ? [{ name: name2, bytes: readFileSync10(path2) }] : [];
+    const path = join12(folder, name2);
+    return existsSync8(path) ? [{ name: name2, bytes: readFileSync10(path) }] : [];
   });
   if (!files3.length) return;
   const input = { explorer, phase, files: files3.map((file) => file.name) };
@@ -23952,7 +23962,7 @@ function keepToolFolders(store, explorationId) {
     const to = join12(store.workspace, workFolder(explorationId), name2);
     mkdirSync7(join12(to, ".."), { recursive: true });
     rmSync5(to, { recursive: true, force: true });
-    renameSync(from, to);
+    renameSync2(from, to);
   }
 }
 function removeWork(store, explorationId) {
@@ -23965,7 +23975,7 @@ function removeWork(store, explorationId) {
 function startSupervisor(store, explorationId, actor, env, extra = []) {
   const folder = join12(store.workspace, ".checkmate", "tmp");
   mkdirSync7(folder, { recursive: true });
-  const log = openSync(join12(folder, `explore-${explorationId}.log`), "a");
+  const log = openSync2(join12(folder, `explore-${explorationId}.log`), "a");
   const child = spawn4(
     process.execPath,
     [checkmateScript(), "explore", "drive", explorationId, "--workspace", store.workspace, ...extra],
@@ -24435,15 +24445,15 @@ function verifiedEntries(reply2, ids2) {
   const missing = new Set(ids2);
   if (!reply2) return { observations: [], refusals: ["Verification needs a JSON array."] };
   for (const [index2, raw] of reply2.entries()) {
-    const path2 = `verification[${index2}]`;
-    const problems = schemaProblems("verification", raw, path2);
+    const path = `verification[${index2}]`;
+    const problems = schemaProblems("verification", raw, path);
     if (problems.length) {
       refusals.push(...problems.map(({ text: text2 }) => `${text2}.`));
       continue;
     }
     const { id: id2, seen, saw } = raw;
     if (!missing.delete(id2)) {
-      refusals.push(`${path2}/id ${JSON.stringify(id2)} must name a requested problem once.`);
+      refusals.push(`${path}/id ${JSON.stringify(id2)} must name a requested problem once.`);
       continue;
     }
     observations.push({ kind: "observation", saw, [seen ? "confirms" : "refutes"]: id2 });
@@ -25029,7 +25039,7 @@ function endInBackground(workspace2, explorationId, explorer, env) {
 function startEnding(store, explorationId, actor, explorer, env) {
   const folder = join12(store.workspace, ".checkmate", "tmp");
   mkdirSync7(folder, { recursive: true });
-  const log = openSync(join12(folder, `explore-${explorationId}.log`), "a");
+  const log = openSync2(join12(folder, `explore-${explorationId}.log`), "a");
   const child = spawn4(
     process.execPath,
     [
@@ -25346,10 +25356,10 @@ function words(segment) {
 }
 function allowedArguments(args, body) {
   if (body === null && args.at(-1) === "--help" && args.length <= 2) return true;
-  const starts = (prefix) => prefix.every((word, index2) => args[index2] === word);
-  if (readOnly.some((prefix) => starts(prefix)) && body === null) return true;
-  if (recordWrites.some((prefix) => starts(prefix)) && body === null) return true;
-  if (planBodies.some((prefix) => starts(prefix)) && body !== null) return true;
+  const starts = (prefix2) => prefix2.every((word, index2) => args[index2] === word);
+  if (readOnly.some((prefix2) => starts(prefix2)) && body === null) return true;
+  if (recordWrites.some((prefix2) => starts(prefix2)) && body === null) return true;
+  if (planBodies.some((prefix2) => starts(prefix2)) && body !== null) return true;
   return false;
 }
 function chatCommandAllowed(command, clis) {
@@ -27391,11 +27401,11 @@ var evidenceTypes = {
   html: "text/html",
   json: "application/json"
 };
-function fileName(path2) {
-  return path2.slice(path2.lastIndexOf("/") + 1);
+function fileName(path) {
+  return path.slice(path.lastIndexOf("/") + 1);
 }
-function mediaTypeOf(path2) {
-  const extension = path2.slice(path2.lastIndexOf(".") + 1).toLowerCase();
+function mediaTypeOf(path) {
+  const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
   return evidenceTypes[extension] ?? "application/octet-stream";
 }
 function evidenceOf2(store, item, what) {
@@ -28558,8 +28568,8 @@ import { readdir } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
 import { basename as basename4, join as join15, resolve as resolve5 } from "node:path";
 import { createInterface as createInterface3 } from "node:readline";
-async function readUsage(path2, workspace2, session) {
-  const stream = createReadStream(path2, { encoding: "utf8" });
+async function readUsage(path, workspace2, session) {
+  const stream = createReadStream(path, { encoding: "utf8" });
   let usage2;
   try {
     for await (const line of createInterface3({ input: stream, crlfDelay: Infinity })) {
@@ -28603,9 +28613,9 @@ async function recoverPiCosts(store, env) {
   if (!phases2.length) return;
   const workspace2 = realpathSync5(store.workspace);
   const home = env.HOME || env.USERPROFILE || homedir2();
-  const expand = (path2) => resolve5(
+  const expand = (path) => resolve5(
     workspace2,
-    path2.replace(/^~(?=$|[/\\])/, () => home)
+    path.replace(/^~(?=$|[/\\])/, () => home)
   );
   const agent = expand(env.PI_CODING_AGENT_DIR || join15(home, ".pi", "agent"));
   const project = "--" + workspace2.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-") + "--";
@@ -28618,9 +28628,9 @@ async function recoverPiCosts(store, env) {
   }
   const sessions = /* @__PURE__ */ new Map();
   function load(id2) {
-    const path2 = paths.get(id2);
-    if (!path2) return;
-    if (!sessions.has(id2)) sessions.set(id2, readUsage(path2, workspace2, id2));
+    const path = paths.get(id2);
+    if (!path) return;
+    if (!sessions.has(id2)) sessions.set(id2, readUsage(path, workspace2, id2));
     return sessions.get(id2);
   }
   const costs = [];
@@ -29078,8 +29088,8 @@ function lineOf(explorationId, action2) {
   const description = action2.action === "start" ? ` description="${descriptionOf(explorationId, action2)}"` : "";
   return `${action2.action} ${action2.name} ${action2.step} agent=${action2.to}${description} prompt="${promptOf2(action2)}"`;
 }
-function writeFile(store, path2, text2) {
-  const full = join16(store.workspace, path2);
+function writeFile(store, path, text2) {
+  const full = join16(store.workspace, path);
   mkdirSync8(dirname2(full), { recursive: true });
   writeFileSync4(full, text2.endsWith("\n") ? text2 : `${text2}
 `);
@@ -29310,9 +29320,9 @@ function nextActions(store, actor, explorationId) {
   finishPhase(store, actor, explorationId, phase, launch);
   return answerNext(store, actor, explorationId, [], "finished");
 }
-function readText2(store, path2) {
+function readText2(store, path) {
   try {
-    return readFileSync11(join16(store.workspace, path2), "utf8");
+    return readFileSync11(join16(store.workspace, path), "utf8");
   } catch {
     return void 0;
   }
@@ -30785,8 +30795,8 @@ var secrets = [
   [/(\b[\w]*(?:token|password|passwd|secret|api_?key|apikey)[\w]*=)[^\s"']+/gi, "$1\u2026"]
 ];
 var lineKeys = ["command", "file_path", "notebook_path", "path", "pattern", "url", "query", "description"];
-function relative3(path2, cwd) {
-  return typeof cwd === "string" && cwd && path2.startsWith(`${cwd}/`) ? path2.slice(cwd.length + 1) : path2;
+function relative3(path, cwd) {
+  return typeof cwd === "string" && cwd && path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path;
 }
 var leadingDirectory = /^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/;
 var leadingAssignment = /^([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&]*)\s*(?:&&|;)?\s*/;
@@ -31020,10 +31030,8 @@ function createHooks(store, token, options4 = {}) {
 
 // plugin/src/ui/work-api.ts
 var bound = /* @__PURE__ */ new Set(["next_work", "claim_work", "report_work", "finish_work", "fail_work"]);
-var path = /^\/api\/actions\/([a-z_]+)$/;
-var routeName = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-var builtinQa = { consumer: "builtin" };
-var person = { consumer: "human" };
+var prefix = "/api/actions/";
+var routeKey = /^(qa|factory|oracle)(\.[a-z][a-z-]*)?$/;
 var guarded = ["oracle.approve", "oracle.accept"];
 var maxWaitSeconds = 60;
 var pollMilliseconds2 = 500;
@@ -31039,25 +31047,27 @@ function servicesSetting(store) {
     return {};
   }
 }
-function asRoute(value2) {
+function asRoute(key2, value2) {
   const route2 = value2;
-  return route2 && typeof route2 === "object" && typeof route2.consumer === "string" ? route2 : void 0;
+  return route2 && typeof route2 === "object" && typeof route2.consumer === "string" ? { ...route2, key: key2 } : void 0;
 }
 function workRoute(store, type) {
   const setting2 = servicesSetting(store);
   const types = setting2.types ?? {};
   const service = workService(type);
-  if (guarded.includes(type)) return asRoute(types[type]) ?? person;
-  return asRoute(types[type]) ?? asRoute(setting2[service]) ?? (service === "qa" ? builtinQa : person);
+  const typeRoute = asRoute(type, types[type]);
+  if (guarded.includes(type)) return typeRoute ?? { key: type, consumer: "human" };
+  return typeRoute ?? asRoute(service, setting2[service]) ?? { key: service, consumer: service === "qa" ? "builtin" : "human" };
 }
-function externalRouteNames(store) {
+function externalRoutes(store) {
   const setting2 = servicesSetting(store);
-  const routes2 = [
-    ...Object.entries(setting2).filter(([key2]) => key2 !== "types" && key2 !== "next").map(([, value2]) => value2),
-    ...Object.values(setting2.types ?? {})
-  ].map(asRoute);
-  const names = routes2.filter((route2) => route2?.consumer === "external" && typeof route2.name === "string").map((route2) => route2.name);
-  return [...new Set(names)].filter((name2) => routeName.test(name2));
+  const entries2 = [
+    ...Object.entries(setting2).filter(([key2]) => key2 !== "types" && key2 !== "next"),
+    ...Object.entries(setting2.types ?? {})
+  ];
+  return entries2.map(([key2, value2]) => asRoute(key2, value2)).filter(
+    (route2) => route2?.consumer === "external" && typeof route2.name === "string" && routeKey.test(route2.key)
+  );
 }
 function refuse2(res, status, text2) {
   res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
@@ -31077,25 +31087,30 @@ function sleep(milliseconds) {
 }
 function createWorkApi(store, workspace2, types = workTypes) {
   let closed = false;
-  for (const name2 of externalRouteNames(store)) workspaceRouteToken(workspace2, name2);
+  try {
+    for (const route2 of externalRoutes(store)) workspaceRouteToken(workspace2, route2.key);
+  } catch {
+  }
   function routeOf(req) {
     const bearer = req.headers.authorization;
     if (req.headers.origin !== void 0 || typeof bearer !== "string") return void 0;
-    return externalRouteNames(store).find(
-      (name2) => sameSecret(bearer, `Bearer ${workspaceRouteToken(workspace2, name2)}`)
+    return externalRoutes(store).find(
+      (route2) => sameSecret(bearer, `Bearer ${workspaceRouteToken(workspace2, route2.key)}`)
     );
   }
   function owns(route2, type) {
     const owner = workRoute(store, type);
-    return owner.consumer === "external" && owner.name === route2;
+    return owner.consumer === "external" && owner.key === route2.key;
   }
-  function requireOwned(route2, type) {
+  function requireOwned(route2, workId) {
+    const type = showWork(store, workId).data.work.type;
     if (!owns(route2, type))
       throw new Refusal(
         "prohibited",
-        `Work type ${type} is not routed to ${route2}.`,
+        `Work type ${type} is not routed to ${route2.key}.`,
         "Claim only the work that next_work offers to this route."
       );
+    return workId;
   }
   function next(route2, input) {
     const found = listWork(store, { open: true, service: input.service }).find(
@@ -31104,29 +31119,29 @@ function createWorkApi(store, workspace2, types = workTypes) {
     if (!found) return null;
     return { ...found, input: showWork(store, found.workId).data.work.input };
   }
-  function tokenType(token) {
-    const workId = tokenWork(store, token);
-    return workId === void 0 ? void 0 : showWork(store, workId).data.work.type;
-  }
   function write2(route2, name2, input) {
     settleWork(store);
+    const actor = `${workService(route2.key)}:${route2.name}`;
     if (name2 === "claim_work") {
       const claim = actionInput(name2, input);
-      const type2 = showWork(store, claim.workId).data.work.type;
-      requireOwned(route2, type2);
-      if (claim.consumer !== route2 || (claim.kind ?? "external") !== "external")
+      if (claim.consumer !== route2.name || (claim.kind ?? "external") !== "external")
         throw new Refusal(
           "prohibited",
-          `This token claims as the external consumer ${route2}.`,
-          `Give consumer ${route2} and kind external, or leave out kind.`
+          `This token claims as the external consumer ${route2.name}.`,
+          `Give consumer ${route2.name} and kind external, or leave out kind.`
         );
-      return claimWork(store, `${workService(type2)}:${route2}`, { ...claim, kind: "external" });
+      store.work = () => void requireOwned(route2, claim.workId);
+      try {
+        return claimWork(store, actor, { ...claim, kind: "external" });
+      } finally {
+        store.work = void 0;
+      }
     }
     const parsed = actionInput(name2, input);
-    const type = tokenType(parsed.token);
-    if (type !== void 0) requireOwned(route2, type);
-    const actor = `${type === void 0 ? "route" : workService(type)}:${route2}`;
-    store.work = () => tokenWork(store, parsed.token);
+    store.work = () => {
+      const workId = tokenWork(store, parsed.token);
+      return workId === void 0 ? void 0 : requireOwned(route2, workId);
+    };
     try {
       if (name2 === "report_work") return reportWork(store, actor, parsed);
       if (name2 === "finish_work")
@@ -31150,27 +31165,29 @@ function createWorkApi(store, workspace2, types = workTypes) {
       if (closed || res.destroyed) return completed("work", { work: null });
     }
   }
+  async function handle(req, res, url) {
+    let route2;
+    try {
+      route2 = routeOf(req);
+    } catch (error) {
+      return refuse2(res, 500, `Checkmate could not read the route tokens: ${error.message}`);
+    }
+    if (!route2)
+      return refuse2(res, 403, "Refused: a work call needs the token of an external route and no Origin header.");
+    const name2 = url.pathname.slice(prefix.length);
+    if (!bound.has(name2)) return refuse2(res, 404, `Checkmate has no work action ${name2} over HTTP.`);
+    const body = await readJson(req);
+    let answer2;
+    try {
+      answer2 = await perform(route2, name2, body, url, res);
+    } catch (error) {
+      answer2 = isBusy(error) ? { status: "operational_error", subject: name2, reasons: [busyReason], data: {} } : refused("rejected", name2, error);
+    }
+    if (!res.destroyed) reply(res, actionRecovery(name2, answer2));
+  }
   return {
-    handles: (pathname) => path.test(pathname),
-    async handle(req, res, url) {
-      const route2 = routeOf(req);
-      if (!route2)
-        return refuse2(
-          res,
-          403,
-          "Refused: a work call needs the token of an external route and no Origin header."
-        );
-      const name2 = path.exec(url.pathname)[1];
-      if (!bound.has(name2)) return refuse2(res, 404, `Checkmate has no work action ${name2} over HTTP.`);
-      const body = await readJson(req);
-      let answer2;
-      try {
-        answer2 = await perform(route2, name2, body, url, res);
-      } catch (error) {
-        answer2 = isBusy(error) ? { status: "operational_error", subject: name2, reasons: [busyReason], data: {} } : refused("rejected", name2, error);
-      }
-      if (!res.destroyed) reply(res, actionRecovery(name2, answer2));
-    },
+    handles: (pathname) => pathname.startsWith(prefix),
+    handle,
     close() {
       closed = true;
     }
@@ -31443,13 +31460,13 @@ function statusLink(page2, section3, href, label) {
   return html2`<a href="${href}" ${current2}>${label}</a>`;
 }
 function statusBar({ context: context2, page: page2 }) {
-  const path2 = page2.crumbs?.length ? page2.crumbs : [[page2.title, null]];
+  const path = page2.crumbs?.length ? page2.crumbs : [[page2.title, null]];
   const waiting = context2.queueCount;
   return html2`<footer class="sc-bar is-fixed" aria-label="Status bar">
 		${brand()}
 		<nav class="sc-sr" aria-label="Where you are" data-where>
 			<ol>
-				${path2.map(
+				${path.map(
     ([label, href]) => href ? html2`<li><a href="${href}">${label}</a></li>` : html2`<li aria-current="page">${label}</li>`
   )}
 			</ol>
@@ -31968,8 +31985,8 @@ function askTitle(item) {
 function askHeading(item) {
   return `${askerName(item)} asks to ${things[item.tool] ?? `use ${item.tool}`}`;
 }
-function breakAtSlashes(path2) {
-  return path2.split("/").map((part, index2) => index2 ? html2`/<wbr />${part}` : part);
+function breakAtSlashes(path) {
+  return path.split("/").map((part, index2) => index2 ? html2`/<wbr />${part}` : part);
 }
 function requestName(item) {
   return `${item.askerId}/${item.id}`;
@@ -32107,14 +32124,14 @@ function edits(input) {
 }
 function asked(item) {
   const input = item.input && typeof item.input === "object" ? item.input : {};
-  const path2 = ["file_path", "notebook_path", "path"].map((key2) => input[key2]).find((value2) => typeof value2 === "string");
+  const path = ["file_path", "notebook_path", "path"].map((key2) => input[key2]).find((value2) => typeof value2 === "string");
   const block2 = (label, text2) => html2`<p class="sc-label">${label}</p>
 			<pre class="sc-code" tabindex="0">${text2}</pre>`;
   if (typeof input.command === "string") return block2("Command", input.command);
-  if (typeof path2 === "string") {
+  if (typeof path === "string") {
     const body = item.tool === "Write" && typeof input.content === "string" ? block2("Content", cut2(input.content)) : item.tool === "Edit" || item.tool === "MultiEdit" || item.tool === "NotebookEdit" ? block2("Change", cut2(edits(input))) : "";
     return html2`<p class="sc-label">File</p>
-			<pre class="sc-code" tabindex="0">${path2}</pre>
+			<pre class="sc-code" tabindex="0">${path}</pre>
 			${body}`;
   }
   return block2("Input", JSON.stringify(item.input, null, 2));
@@ -34430,7 +34447,7 @@ function activityPage(store, context2, params, defaults) {
 function closeButton({ href }) {
   return button({ label: "Close", href, keyName: "Esc", quiet: true, attrs: { "data-close": true } });
 }
-function drawer({ back, key: key2, path: path2, slot, head, body }) {
+function drawer({ back, key: key2, path, slot, head, body }) {
   return html2`<aside
 		class="sc-drawer"
 		aria-labelledby="record-title"
@@ -34440,7 +34457,7 @@ function drawer({ back, key: key2, path: path2, slot, head, body }) {
 		data-key="${key2}"
 	>
 		<div class="sc-drawer-head">
-			<p class="sc-crumb">${path2}</p>
+			<p class="sc-crumb">${path}</p>
 			${closeButton({ href: back })}
 		</div>
 		<div class="sc-drawer-body">${slot} ${head} ${body}</div>
@@ -35473,8 +35490,8 @@ function unpackTlds() {
   const result = tlds_default.split("|");
   tlds_2ch.split("|").forEach((item) => {
     const sep5 = item.indexOf(":");
-    const prefix = item.slice(0, sep5);
-    for (const suffix of item.slice(sep5 + 1)) result.push(prefix + suffix);
+    const prefix2 = item.slice(0, sep5);
+    for (const suffix of item.slice(sep5 + 1)) result.push(prefix2 + suffix);
   });
   return result;
 }
@@ -35735,14 +35752,14 @@ var LinkifyIt = class {
           continue;
         }
         if (fuzzyCandidate && schemaPrefix.index > fuzzyCandidate.index) break;
-        const prefix = schemaPrefix;
+        const prefix2 = schemaPrefix;
         schemaPrefix = void 0;
-        const len = this.testSchemaAt(text2, prefix.schema, prefix.lastIndex);
+        const len = this.testSchemaAt(text2, prefix2.schema, prefix2.lastIndex);
         if (len) {
           schemaCandidate = {
-            schema: prefix.schema,
-            index: prefix.index,
-            lastIndex: prefix.lastIndex + len
+            schema: prefix2.schema,
+            index: prefix2.index,
+            lastIndex: prefix2.lastIndex + len
           };
           break;
         }
@@ -39987,7 +40004,7 @@ function newThread(context2, action2, selection, list5, screen = "", back = "") 
 	</section>`;
 }
 function planChat(store, context2, env, options4) {
-  const { path: path2, chats, chat, fresh } = options4;
+  const { path, chats, chat, fresh } = options4;
   const address = (key2 = "", value2 = "") => {
     const params = new URLSearchParams(options4.params);
     params.delete("chat");
@@ -39996,7 +40013,7 @@ function planChat(store, context2, env, options4) {
     if (key2) params.set(key2, value2);
     if (value2 === "list" && chat) params.set("at", `chat:${chat.id}`);
     const query = params.toString();
-    return query ? `${path2}?${query}` : path2;
+    return query ? `${path}?${query}` : path;
   };
   const list5 = address("chat", "list");
   const newChat = address("newChat", "1");
@@ -40005,13 +40022,13 @@ function planChat(store, context2, env, options4) {
     body: html2`<section
 			class="sc-chat-plan"
 			aria-label="Plan chats"
-			data-plan-chat="${path2.slice("/plans/".length).split("@")[0]}"
+			data-plan-chat="${path.slice("/plans/".length).split("@")[0]}"
 		>
 			${heading({
       title: "Plan chats",
       crumbs: [
         ["Plan", address()],
-        [decodeURIComponent(path2.slice("/plans/".length)), null]
+        [decodeURIComponent(path.slice("/plans/".length)), null]
       ]
     })}
 			${workspace(
@@ -40026,8 +40043,8 @@ function planChat(store, context2, env, options4) {
       chat ? thread(store, context2, env, chat, {
         list: list5,
         back: address("chat", chat.id),
-        action: `${path2}/chats/${encodeURIComponent(chat.id)}/turns`
-      }) : fresh ? newThread(context2, `${path2}/chats`, chatPreferences(store, env), list5, "", newChat) : void 0
+        action: `${path}/chats/${encodeURIComponent(chat.id)}/turns`
+      }) : fresh ? newThread(context2, `${path}/chats`, chatPreferences(store, env), list5, "", newChat) : void 0
     )}
 		</section>`
   };
@@ -40212,7 +40229,7 @@ function dataLine(reason, data) {
   return html2`${reason ?? "No reason is recorded."}
 	${data.length ? html2` Its data:
 				${join17(
-    data.map((path2) => html2`<code>${path2}</code>`),
+    data.map((path) => html2`<code>${path}</code>`),
     ", "
   )}.` : ""}`;
 }
@@ -40302,7 +40319,7 @@ function stoppedLine(store, live) {
 		>${reason ? html2`: ${reason}` : ""}`;
 }
 function workNote(live) {
-  const folder = live.data.find((path2) => path2.startsWith(".checkmate/work/"));
+  const folder = live.data.find((path) => path.startsWith(".checkmate/work/"));
   return folder ? html2` Reports that were not recorded stay in the work folder <code>${folder}</code>.` : html2``;
 }
 function failedLine(run2, live) {
@@ -40374,7 +40391,7 @@ function stateLine(store, live, run2) {
 				><strong>The run was interrupted: the supervisor stopped before the end.</strong>${workNote(live)}
 				${dataLine(
         null,
-        live.data.filter((path2) => !path2.startsWith(".checkmate/work/"))
+        live.data.filter((path) => !path.startsWith(".checkmate/work/"))
       )}</span
 			>`
     });
@@ -41489,8 +41506,8 @@ function emptyField(base2, form) {
 function candidateJson(candidate) {
   return JSON.stringify(candidate, null, 2);
 }
-function pathName(candidate, path2) {
-  const [, list5, index2, ...rest] = path2.split("/");
+function pathName(candidate, path) {
+  const [, list5, index2, ...rest] = path.split("/");
   const items = list5 === "requirements" ? candidate.requirements : list5 === "tests" ? candidate.tests : candidate.gaps;
   return [items[Number(index2)]?.id ?? index2, ...rest].join(".");
 }
@@ -41623,18 +41640,18 @@ function hidden4(context2, sha256, mode, orig) {
 		<input type="hidden" name="mode" value="${mode}" />
 		<input type="hidden" name="orig" value="${orig}" />`;
 }
-function actorLine(context2, state, path2, mode) {
+function actorLine(context2, state, path, mode) {
   if (context2.actor)
     return html2`<p class="sc-help">
 			Saving as <strong>${context2.actor}</strong>.
-			<a class="tap" href="/actor?back=${encodeURIComponent(path2)}">Change name</a>
+			<a class="tap" href="/actor?back=${encodeURIComponent(path)}">Change name</a>
 		</p>`;
   return html2`${field({ id: `actor-${mode}`, label: "Your name", control: textInput({ id: `actor-${mode}`, name: "actor", value: state.actor, attrs: { required: true, maxlength: actorLimit, autocomplete: "name" } }), help: "Checkmate records it with the edit." })}`;
 }
 function editPage(store, context2, planId, revision2, state = null) {
   const detail = planDetail(store, planId, revision2);
   const subject = `${planId}@${revision2}`;
-  const path2 = `/plans/${subject}/edit`;
+  const path = `/plans/${subject}/edit`;
   const title3 = `Edit ${subject}`;
   if (detail.revision !== detail.latestRevision)
     return {
@@ -41684,7 +41701,7 @@ function editPage(store, context2, planId, revision2, state = null) {
 				${formButton({ label: save2, emphasis: "primary" })}
 				${formButton({ label: "Cancel", href: `/plans/${subject}` })}
 			</div>
-			${actorLine(context2, shown2, path2, mode)}`;
+			${actorLine(context2, shown2, path, mode)}`;
   const body = html2`${heading({
     title: title3,
     sub: detail.plan.objective,
@@ -41696,7 +41713,7 @@ function editPage(store, context2, planId, revision2, state = null) {
 		${shown2.unsaved === null ? "" : unsavedPanel(shown2.unsaved)}
 		<div data-region="edit" data-stale-message="${planId} changed. Review it before you save.">
 			<div data-stale-slot>${status} ${messages2}</div>
-			<form method="post" action="${path2}" class="edit-form" data-edit-form>
+			<form method="post" action="${path}" class="edit-form" data-edit-form>
 				${hidden4(context2, detail.sha256, "form", shown2.orig)}
 				<section aria-labelledby="edit-requirements">
 					<h2 id="edit-requirements">
@@ -41719,7 +41736,7 @@ function editPage(store, context2, planId, revision2, state = null) {
 				<summary>Edit as JSON</summary>
 				<form
 					method="post"
-					action="${path2}"
+					action="${path}"
 					class="edit-form"
 					data-edit-form
 					data-test-ids="${detail.plan.tests.map((test) => test.id).join(" ")}"
@@ -45479,8 +45496,8 @@ function readCatalog(workspace2) {
     return { recipes: [], invalid: [], error: error.message };
   }
 }
-function fileName2(path2) {
-  return path2.split(/[\\/]/).at(-1);
+function fileName2(path) {
+  return path.split(/[\\/]/).at(-1);
 }
 function invalidHref(item) {
   return `/settings/invalid-recipes?file=${encodeURIComponent(fileName2(item.path))}`;
@@ -45600,11 +45617,11 @@ function pairs2(values) {
 				>${entries2.map(([key2, value2]) => html2`<span class="sc-chip">${key2}=${value2}</span>`)}</span
 			>` : html2`<span class="sc-muted">none</span>`;
 }
-function recipeFacts({ source, path: path2, recipe }) {
+function recipeFacts({ source, path, recipe }) {
   const server = recipe.server;
   return html2`<dl class="sc-facts">
 		${fact("Source", sourcePill(source))}
-		${source === "custom" ? fact("File", html2`<code>${path2}</code>`, "path") : ""}
+		${source === "custom" ? fact("File", html2`<code>${path}</code>`, "path") : ""}
 		${fact("Tool for", html2`<code>${recipe.capability}</code> · ${kindText2(recipe)}`)}
 		${fact("Detection", detection(recipe))}
 		${server ? fact("Server", html2`<code>${commandText([server.command, ...server.args])}</code> in <code>${server.cwd}</code>`) : ""}
@@ -45812,8 +45829,8 @@ var themes = ["system", "light", "dark"];
 var maxForm = 256 * 1024;
 function directory(candidates, file) {
   for (const candidate of candidates) {
-    const path2 = fileURLToPath2(new URL(candidate, import.meta.url));
-    if (existsSync11(path2 + file)) return path2;
+    const path = fileURLToPath2(new URL(candidate, import.meta.url));
+    if (existsSync11(path + file)) return path;
   }
   throw new Error(`Checkmate UI files are missing: ${file} not found in ${candidates.join(", ")}`);
 }
@@ -45902,8 +45919,8 @@ function plainMessage(error) {
   const schema = /^Invalid [\w-]+: (.+)$/.exec(message2);
   if (!schema || !/ must /.test(schema[1])) return message2;
   return schema[1].split(", ").map((problem) => {
-    const [path2, rule] = problem.split(/ must (.*)/);
-    const place = path2.split("/").slice(1).map(
+    const [path, rule] = problem.split(/ must (.*)/);
+    const place = path.split("/").slice(1).map(
       (part) => /^\d+$/.test(part) ? String(Number(part) + 1) : part.replace(/([a-z])([A-Z])/g, "$1 $2")
     ).join(" ");
     const what = place ? place[0].toUpperCase() + place.slice(1) : "The form";
@@ -45999,10 +46016,10 @@ data: ${matched.join(",") || "*"}
   const heartbeat = setInterval(() => {
     for (const client of clients) client.res.write(": heartbeat\n\n");
   }, 15e3);
-  function context2(request3, path2 = request3.url.pathname + request3.url.search) {
+  function context2(request3, path = request3.url.pathname + request3.url.search) {
     const theme = themes.includes(request3.cookies.checkmate_theme) ? request3.cookies.checkmate_theme : "system";
     return {
-      path: path2,
+      path,
       csrf,
       actor: request3.cookies.checkmate_actor?.trim().slice(0, actorLimit) || fallbackActor || null,
       theme,
@@ -46752,9 +46769,9 @@ data: ${matched.join(",") || "*"}
   }
   function testerChoicesFrom(form, name2) {
     const selected = {};
-    const prefix = `${name2}.`;
+    const prefix2 = `${name2}.`;
     for (const [field2, value2] of form) {
-      if (field2.startsWith(prefix) && value2.trim()) selected[field2.slice(prefix.length)] = value2.trim();
+      if (field2.startsWith(prefix2) && value2.trim()) selected[field2.slice(prefix2.length)] = value2.trim();
     }
     return selected;
   }
@@ -47016,7 +47033,7 @@ data: ${matched.join(",") || "*"}
     return `/plans/${planId}${planRevision2 ? `@${planRevision2}` : ""}?chat=${chat.id}`;
   }
   function openPlanPage(request3, page2, planId) {
-    const { pathname: path2, searchParams } = request3.url;
+    const { pathname: path, searchParams } = request3.url;
     const selected = searchParams.get("chat");
     const fresh = searchParams.get("newChat") === "1";
     if (selected === null && !fresh) return render(request3, page2);
@@ -47027,7 +47044,7 @@ data: ${matched.join(",") || "*"}
     const params = new URLSearchParams(searchParams);
     params.delete("chat");
     params.delete("newChat");
-    const back = params.size ? `${path2}?${params}` : path2;
+    const back = params.size ? `${path}?${params}` : path;
     const shown2 = context2(request3);
     if (chat) markChatRead(chat, shown2.actor);
     return render(request3, {
@@ -47035,7 +47052,7 @@ data: ${matched.join(",") || "*"}
       title: `Plan chats \xB7 ${planId}`,
       crumbs: [
         ["Plans", "/"],
-        [path2.slice("/plans/".length), back],
+        [path.slice("/plans/".length), back],
         ["Plan chats", null]
       ],
       drawer: false,
@@ -47044,7 +47061,7 @@ data: ${matched.join(",") || "*"}
         "chats",
         ...chats.flatMap((item) => item.turns.map((turn3) => `request:${turn3.id}`))
       ],
-      ...planChat(store, shown2, env, { path: path2, params, chats, chat, fresh })
+      ...planChat(store, shown2, env, { path, params, chats, chat, fresh })
     });
   }
   function openChat(request3, id2) {
@@ -47056,12 +47073,12 @@ data: ${matched.join(",") || "*"}
     if (page2) return render(request3, page2);
   }
   async function sendChat(request3, form, id2, plan) {
-    const path2 = plan?.[1] ?? null;
+    const path = plan?.[1] ?? null;
     const planId = plan?.[2];
     const planRevision2 = plan?.[3] ? Number(plan[3]) : void 0;
     const returned = form.get("return");
     const params = new URLSearchParams(
-      path2 && returned?.startsWith(`${path2}?`) ? returned.slice(path2.length + 1) : ""
+      path && returned?.startsWith(`${path}?`) ? returned.slice(path.length + 1) : ""
     );
     params.delete("chat");
     params.delete("newChat");
@@ -47069,10 +47086,10 @@ data: ${matched.join(",") || "*"}
       const query = new URLSearchParams(params);
       if (turnId) query.set("chat", turnId);
       else query.set("newChat", "1");
-      return `${path2}?${query}`;
+      return `${path}?${query}`;
     };
     const { actor, cookies } = actorFrom(request3, form);
-    const back = path2 ? planDestination(id2) : id2 ? `/chats/${id2}` : safeBack(returned ?? "/chats");
+    const back = path ? planDestination(id2) : id2 ? `/chats/${id2}` : safeBack(returned ?? "/chats");
     const refuse6 = (message3) => actionRefusal(request3, back, message3);
     if (!actor) return refuse6("Enter your name to send a message.");
     const message2 = form.get("text")?.trim() ?? "";
@@ -47101,7 +47118,7 @@ data: ${matched.join(",") || "*"}
       const scope = planId ? { planId, planRevision: planRevision2, record: null, planChat: true } : void 0;
       const turn3 = chatId2 ? requester.followChat(actor, chatId2, message2, choices2, scope) : requester.startChat(actor, message2, scope ?? screenContext(store, screen, true), choices2);
       const conversation = requestOf(store, turn3).conversation;
-      redirect(request3.res, path2 ? planDestination(conversation) : `/chats/${conversation}`, cookies);
+      redirect(request3.res, path ? planDestination(conversation) : `/chats/${conversation}`, cookies);
     } catch (error) {
       return refuse6(engineText(error));
     }
@@ -48173,16 +48190,16 @@ var instructionFolders = ["agents", "contracts", "pi", "recipes", "references", 
 function filesUnder(folder) {
   if (!existsSync12(folder)) return [];
   return readdirSync5(folder).sort().flatMap((name2) => {
-    const path2 = join22(folder, name2);
-    return statSync7(path2).isDirectory() ? filesUnder(path2) : [path2];
+    const path = join22(folder, name2);
+    return statSync7(path).isDirectory() ? filesUnder(path) : [path];
   });
 }
 function buildDigest(bundle) {
   const root = dirname3(dirname3(bundle));
   const hash = createHash2("sha256").update(readFileSync14(bundle));
   for (const folder of instructionFolders) {
-    for (const path2 of filesUnder(join22(root, folder))) {
-      hash.update(path2.slice(root.length)).update(readFileSync14(path2));
+    for (const path of filesUnder(join22(root, folder))) {
+      hash.update(path.slice(root.length)).update(readFileSync14(path));
     }
   }
   return hash.digest("hex").slice(0, 12);
@@ -48442,7 +48459,7 @@ var commands = {
       const { recipes: recipes2, invalid } = reply2.data;
       return {
         lines: [
-          ...recipes2.map(({ recipe, source, path: path2 }) => [recipe.name, source, path2]),
+          ...recipes2.map(({ recipe, source, path }) => [recipe.name, source, path]),
           ...invalid.map((item) => [item.name, "invalid", recipeProblem(item)])
         ]
       };
@@ -50560,10 +50577,10 @@ function legacyLine(checks, planId) {
   return checks.length > 0 ? [["legacy", checks.join(" "), `revise with: checkmate plan revise ${planId}`]] : [];
 }
 function writeOutput(store, out, content) {
-  const path2 = resolve9(store.workspace, out);
-  mkdirSync11(dirname4(path2), { recursive: true });
+  const path = resolve9(store.workspace, out);
+  mkdirSync11(dirname4(path), { recursive: true });
   try {
-    writeFileSync6(path2, content, { flag: "wx" });
+    writeFileSync6(path, content, { flag: "wx" });
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "EEXIST")
       throw new Error(`Output file exists: ${out}. Choose a new path.`, { cause: error });
@@ -50628,8 +50645,8 @@ function unknownCommand(words5) {
       `Use ${moved} <runId> --rationale "<why>". Run checkmate --help for the usage of each command.`
     );
   const groups = words5.map((_, i) => {
-    const prefix = words5.slice(0, words5.length - i).join(" ");
-    return Object.keys(commands).filter((name2) => name2.startsWith(`${prefix} `));
+    const prefix2 = words5.slice(0, words5.length - i).join(" ");
+    return Object.keys(commands).filter((name2) => name2.startsWith(`${prefix2} `));
   });
   const names = groups.find((group) => group.length) ?? [
     .../* @__PURE__ */ new Set([...Object.keys(commands).map((name2) => name2.split(" ")[0]), "ui"])
@@ -50737,10 +50754,10 @@ function commandHelp(argv) {
     argv.findIndex((word) => word.startsWith("--"))
   );
   for (let count2 = words5.length; count2 > 0; count2--) {
-    const prefix = words5.slice(0, count2).join(" ");
-    if (prefix === "ui") return completed("ui", { usage: [uiUsage.replace("Usage: ", ""), uiStopUsage] });
-    const names = Object.keys(commands).filter((name2) => name2 === prefix || name2.startsWith(`${prefix} `));
-    if (names.length) return completed(prefix, { usage: names.map((name2) => usage(name2).replace("Usage: ", "")) });
+    const prefix2 = words5.slice(0, count2).join(" ");
+    if (prefix2 === "ui") return completed("ui", { usage: [uiUsage.replace("Usage: ", ""), uiStopUsage] });
+    const names = Object.keys(commands).filter((name2) => name2 === prefix2 || name2.startsWith(`${prefix2} `));
+    if (names.length) return completed(prefix2, { usage: names.map((name2) => usage(name2).replace("Usage: ", "")) });
   }
   return { ...refused("invalid_request", "checkmate", unknownCommand(words5)), data: { usage: [] } };
 }
@@ -51006,8 +51023,8 @@ function inlineSchema(value2, file, read) {
   if (!value2 || typeof value2 !== "object") return value2;
   const node = value2;
   if (node.$ref) {
-    const [path2, pointer] = node.$ref.split("#");
-    const nextFile = path2 || file;
+    const [path, pointer] = node.$ref.split("#");
+    const nextFile = path || file;
     let target = read(nextFile);
     for (const key2 of (pointer ?? "").split("/").filter(Boolean)) target = target[key2];
     return inlineSchema(target, nextFile, read);
@@ -52012,7 +52029,7 @@ function prompt(stage, subject, workspace2, pluginRoot2, timeoutSeconds, harness
   const instructions = harness === "pi" ? [
     "Follow the Checkmate stage instructions and workflow below before you start.",
     ...(stage === "setup" ? [workflow] : [skill, workflow]).map(
-      (path2) => readFileSync17(path2, "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").replaceAll(
+      (path) => readFileSync17(path, "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").replaceAll(
         'CHECKMATE_HOST_SESSION=1 node "${CLAUDE_PLUGIN_ROOT}/dist/checkmate.js"',
         () => cliCommand
       ).replaceAll("${CLAUDE_PLUGIN_ROOT}", () => pluginRoot2).replaceAll("claude:", "pi:").trim()
@@ -52838,7 +52855,7 @@ ${source.text}`)
 }
 
 // cli/src/main.ts
-import { existsSync as existsSync13, mkdirSync as mkdirSync12, openSync as openSync2, readFileSync as readFileSync18, rmSync as rmSync9, writeFileSync as writeFileSync7 } from "node:fs";
+import { existsSync as existsSync13, mkdirSync as mkdirSync12, openSync as openSync3, readFileSync as readFileSync18, rmSync as rmSync9, writeFileSync as writeFileSync7 } from "node:fs";
 import { spawn as spawn7, spawnSync as spawnSync9 } from "node:child_process";
 import { join as join26 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
@@ -53035,7 +53052,7 @@ function detachDelegate(tokens) {
     {
       cwd: workspace2,
       detached: true,
-      stdio: ["ignore", "ignore", openSync2(file + ".log", "w")]
+      stdio: ["ignore", "ignore", openSync3(file + ".log", "w")]
     }
   );
   child.unref();

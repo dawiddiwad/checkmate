@@ -27,8 +27,25 @@ import {
 	saveTarget,
 } from '../plugin/src/index.ts'
 import { openExploration } from '../plugin/src/explorations.ts'
-import { claimWork, openWork } from '../plugin/src/work.ts'
+import {
+	cancelWork,
+	claimBuiltinWork,
+	claimWork,
+	failWork,
+	finishWork,
+	openWork,
+	settleWork,
+	takeWork,
+} from '../plugin/src/work.ts'
 import { answerWait } from '../plugin/src/oracle.ts'
+import { addResource, requestLeases } from '../plugin/src/leases.ts'
+import { defaultServices, saveServices } from '../plugin/src/settings.ts'
+import { startExploration } from '../plugin/src/explorers.ts'
+import { requestQaWork } from '../plugin/src/qa-work.ts'
+import { requestFactoryBuild, requestFactoryFix } from '../plugin/src/factory-work.ts'
+import { askRequest, requestOf, type RequestContext } from '../plugin/src/requests.ts'
+import { decidePermission, requestPermission } from '../plugin/src/permissions.ts'
+import { keepClaimToken } from '../plugin/src/work-claims.ts'
 import { done, ended, event, launch, launched } from '../test/explorations.ts'
 
 export const human = 'qa-lead'
@@ -1018,6 +1035,436 @@ export function seedShowcase(workspace: string, screenshot: Buffer = pageShot('c
 			seedStartedRun(store)
 			seedShowcasePlans(store, screenshot)
 		})
+	} finally {
+		closeStore(store)
+	}
+}
+
+const quoteRequest: PlanRequest = {
+	objective: 'Verify that a sales user can build and send a quote.',
+	requirements: [{ id: 'Q1', text: 'A sales user can send a quote to a lead.', source: 'ticket://CRM-88#send' }],
+	sourceContext: [{ uri: 'ticket://CRM-88', content: 'Sales users send quotes from the lead page.' }],
+}
+
+function crmProfile(): Profile {
+	return {
+		...profile(),
+		targetId: 'crm-local',
+		entryPoints: [{ name: 'web', kind: 'url', purpose: 'CRM web application.' }],
+		leases: { account: { per: 'work', required: true } },
+	}
+}
+
+function seedCrmTarget(store: Store) {
+	minutesAgo(600)
+	const value = crmProfile()
+	openTarget(store, agent, {
+		targetId: value.targetId,
+		entryPoints: value.entryPoints,
+		capabilities: value.capabilities,
+		allowedOperations: value.allowedOperations,
+	})
+	saveTarget(store, agent, { targetId: value.targetId, profile: value })
+	addInstance(store, agent, {
+		targetId: value.targetId,
+		instanceId: 'local',
+		instance: { entries: { web: 'http://127.0.0.1:4300' }, environment: 'Local CRM fixture', slots: 2 },
+	})
+	addInstance(store, agent, {
+		targetId: value.targetId,
+		instanceId: 'empty',
+		instance: { entries: { web: 'http://127.0.0.1:4301' }, environment: 'CRM with no accounts' },
+	})
+	addResource(store, agent, {
+		targetId: value.targetId,
+		instanceId: 'local',
+		kind: 'account',
+		resourceId: 'acc1',
+		resource: { facts: 'Sales user with one open lead.', references: ['CRM_SALES_LOGIN'] },
+	})
+}
+
+function leasedTest(store: Store, planId: string, instance: string, minutes: number) {
+	minutesAgo(minutes)
+	openPlan(store, agent, { planId, target: 'crm-local@1', request: quoteRequest })
+	const started = startExploration(
+		store,
+		human,
+		{ planId, build: 'crm-build-1', instance, level: 'smoke', allow: ['Read'], claudeArgs: [] },
+		process.env
+	).data as { workId: string; explorationId: string }
+	minutesAgo(minutes - 2)
+	const token = claimWork(store, 'ci', {
+		workId: started.workId,
+		consumer: 'ci',
+		kind: 'external',
+		claimSeconds: 86400,
+	}).data.token as string
+	requestLeases(store, 'ci', { token })
+	return started
+}
+
+function seedLeases(store: Store) {
+	seedCrmTarget(store)
+	const held = leasedTest(store, 'crm-quotes', 'local', 48)
+	const waiting = leasedTest(store, 'crm-leads', 'local', 44)
+	const refused = leasedTest(store, 'crm-export', 'empty', 40)
+	return { held, waiting, refused }
+}
+
+function openWorkOf(store: Store, service: string, dedupeKey: string) {
+	return openWork(store, service).find((item) => item.dedupeKey === dedupeKey)!.workId
+}
+
+function seedFailedOracleWork(store: Store) {
+	minutesAgo(90)
+	const workId = openWorkOf(store, 'oracle', answerWait('checkout', 'G2').key)
+	const token = claimWork(store, 'oracle-bot', {
+		workId,
+		consumer: 'oracle-bot',
+		kind: 'external',
+		claimSeconds: 3600,
+	}).data.token as string
+	minutesAgo(85)
+	failWork(store, 'oracle-bot', {
+		token,
+		cause: 'refused',
+		reasons: ['The pricing brief does not name a refund window.'],
+	})
+	return workId
+}
+
+function seedExpiredOracleWork(store: Store) {
+	const workId = openWork(store, 'oracle').find(
+		(item) => item.type === 'oracle.answer' && item.subject === 'coupons'
+	)!.workId
+	for (let attempt = 0; attempt < 10; attempt++) {
+		minutesAgo(400 - attempt * 10)
+		claimWork(store, 'oracle-bot', { workId, consumer: 'oracle-bot', kind: 'external', claimSeconds: 60 })
+	}
+	minutesAgo(250)
+	settleWork(store)
+	return workId
+}
+
+function planModeRequest(objective: string, build?: string): PlanRequest {
+	return {
+		objective,
+		requirements: [{ id: 'W1', text: objective, source: 'ticket://SHOP-500#rule' }],
+		sourceContext: [{ uri: 'ticket://SHOP-500', content: objective }],
+		mode: 'plan',
+		...(build ? { build } : {}),
+	}
+}
+
+const giftCardCandidate: PlanCandidate = {
+	tests: [
+		{
+			id: 'T1',
+			title: 'Pay with a gift card',
+			requirementIds: ['W1'],
+			capability: 'browser',
+			operations: ['create_fixture_order'],
+			dependsOn: [],
+			preconditions: ['A gift card with 100 PLN.'],
+			action: 'Pay a 60 PLN order with the gift card.',
+			assertions: [{ id: 'A1', check: 'The card keeps 40 PLN.', checkKind: 'agent_observation' }],
+		},
+	],
+	gaps: [
+		{
+			id: 'G1',
+			severity: 'blocking',
+			status: 'open',
+			requirementIds: ['W1'],
+			testIds: ['T1'],
+			question: 'Can a customer pay one order with two gift cards?',
+			consequence: 'The split payment is not tested.',
+			decisionId: null,
+		},
+	],
+}
+
+function qaRequest(type: 'qa.plan' | 'qa.execute', subject: string, instance?: string) {
+	return { type, subject, instance, allow: [], claudeArgs: [], nativeTools: false }
+}
+
+function seedPlanModes(store: Store) {
+	minutesAgo(240)
+	openPlan(store, agent, {
+		planId: 'catalog-import',
+		target: 'shop-local@1',
+		request: planModeRequest('Verify the catalog import of a supplier file.', 'catalog-build-1'),
+	})
+	minutesAgo(230)
+	openPlan(store, agent, {
+		planId: 'wishlist',
+		target: 'shop-local@1',
+		request: planModeRequest('Verify that a customer can keep a wishlist.', 'wishlist-build-1'),
+	})
+	const build = requestFactoryBuild(store, human, { planId: 'wishlist' }, {}).data.workId as string
+	minutesAgo(220)
+	openPlan(store, agent, {
+		planId: 'loyalty',
+		target: 'shop-local@1',
+		request: planModeRequest('Verify that orders earn loyalty points.', 'fixture-build-4'),
+	})
+	const plan = requestQaWork(store, human, qaRequest('qa.plan', 'loyalty', 'fix-4'), {}).data.workId as string
+	minutesAgo(200)
+	takeWork(store, 'dana', { workId: plan })
+	minutesAgo(180)
+	openPlan(store, agent, {
+		planId: 'gift-cards',
+		target: 'shop-local@1',
+		request: planModeRequest('Verify payment with a gift card.'),
+	})
+	savePlan(store, agent, { planId: 'gift-cards', candidate: giftCardCandidate })
+	minutesAgo(170)
+	answerGap(store, human, {
+		planId: 'gift-cards',
+		gapId: 'G1',
+		kind: 'clarify',
+		value: 'One gift card for each order.',
+		source: 'oracle://payments#gift-cards',
+		rationale: 'The payment provider takes one card.',
+	})
+	return { build, plan }
+}
+
+function take(store: Store, workId: string) {
+	const token = takeWork(store, human, { workId }).data.token as string
+	keepClaimToken(store.workspace, workId, token)
+	return token
+}
+
+const giftWrapRequest: PlanRequest = {
+	objective: 'Verify the gift wrap option and its fee.',
+	requirements: [
+		{ id: 'K1', text: 'Gift wrap adds 10 PLN to the order.', source: 'ticket://SHOP-77#fee' },
+		{ id: 'K2', text: 'The confirmation names the gift wrap.', source: 'ticket://SHOP-77#confirmation' },
+	],
+	sourceContext: [{ uri: 'ticket://SHOP-77', content: 'Gift wrap costs 10 PLN.' }],
+}
+
+const giftWrapCandidate: PlanCandidate = {
+	tests: [
+		{
+			id: 'T1',
+			title: 'Gift wrap fee',
+			requirementIds: ['K1'],
+			capability: 'http',
+			operations: ['create_fixture_order'],
+			dependsOn: [],
+			preconditions: ['Cart with one 300 PLN item.'],
+			action: 'Add gift wrap and read the quote.',
+			assertions: [
+				{
+					id: 'A1',
+					check: 'totalPLN equals 310.',
+					checkKind: 'deterministic',
+					observe: 'totalPLN in the quote',
+					expected: '310',
+				},
+			],
+		},
+		{
+			id: 'T2',
+			title: 'Gift wrap on the confirmation',
+			requirementIds: ['K2'],
+			capability: 'http',
+			operations: ['create_fixture_order'],
+			dependsOn: [],
+			preconditions: ['An order with gift wrap.'],
+			action: 'Read the order confirmation.',
+			assertions: [
+				{
+					id: 'A1',
+					check: 'The confirmation lists the gift wrap line.',
+					checkKind: 'deterministic',
+					observe: 'the gift wrap line of the confirmation',
+					expected: 'present',
+				},
+			],
+		},
+	],
+	gaps: [],
+}
+
+function failedRun(store: Store, runId: string, testId: string, observed: string, title: string) {
+	beginRun(store, agent, {
+		runId,
+		reference: 'gift-wrap@1',
+		tests: [testId],
+		build: 'fixture-build-2',
+		instance: 'local',
+	})
+	const failed = check(store, runId, `${testId}.A1`, undefined, observed, [`${testId}.json`, json({ observed })])
+	recordFinding(store, agent, {
+		runId,
+		finding: {
+			id: 'F1',
+			type: 'defect',
+			severity: 'medium',
+			assertionIds: [`${testId}.A1`],
+			requirementIds: [testId === 'T1' ? 'K1' : 'K2'],
+			title,
+			expected: giftWrapCandidate.tests.find((test) => test.id === testId)!.assertions[0].check,
+			observed: `The run observed ${observed}.`,
+			reproduction: ['Add LAMP-01 to the cart.', 'Choose gift wrap.', 'Place the order.'],
+			evidenceIds: failed.data.evidenceIds as string[],
+		},
+	})
+	closeTest(store, agent, { runId, testId })
+	finishRun(store, agent, {
+		runId,
+		completion: 'completed',
+		cleanup: 'completed',
+		cleanupReason: 'Nothing to clean.',
+	})
+}
+
+function seedFixes(store: Store) {
+	minutesAgo(340)
+	openPlan(store, agent, { planId: 'gift-wrap', target: 'shop-local@1', request: giftWrapRequest })
+	savePlan(store, agent, { planId: 'gift-wrap', candidate: giftWrapCandidate })
+	approvePlan(store, human, { reference: 'gift-wrap@1', rationale: 'Both checks are deterministic.' })
+	minutesAgo(330)
+	failedRun(store, 'run-10', 'T1', '300', 'Gift wrap adds no fee')
+	minutesAgo(320)
+	const delivered = requestFactoryFix(store, human, { planId: 'gift-wrap' }, {}).data.workId as string
+	minutesAgo(310)
+	const token = take(store, delivered)
+	minutesAgo(290)
+	finishWork(store, human, {
+		token,
+		reply: {
+			build: 'fixture-build-4',
+			instanceId: 'fix-4',
+			instance: { entries: { web: 'http://127.0.0.1:4184' }, environment: 'Fix of the gift wrap fee' },
+		},
+	})
+	minutesAgo(280)
+	failedRun(store, 'run-11', 'T2', 'absent', 'The confirmation has no gift wrap line')
+	minutesAgo(270)
+	const open = requestFactoryFix(store, human, { planId: 'gift-wrap' }, {}).data.workId as string
+	minutesAgo(265)
+	take(store, open)
+	return { delivered, open }
+}
+
+function seedRuns(store: Store) {
+	minutesAgo(16)
+	const execute = requestQaWork(store, human, qaRequest('qa.execute', 'run-8'), {}).data.workId as string
+	minutesAgo(12)
+	beginRun(store, agent, {
+		runId: 'run-9',
+		reference: 'account@7',
+		tests: ['T1'],
+		build: 'fixture-build-3',
+		instance: 'local',
+	})
+	return execute
+}
+
+function chatContext(planId: string | null = null): RequestContext {
+	return planId ? { planId, record: null, planChat: true } : { planId: null, record: null, page: 'plans' }
+}
+
+function ask(store: Store, text: string, context: RequestContext, chatId?: string | null) {
+	return requestOf(store, askRequest(store, human, { text, context, chatId }))!
+}
+
+function answer(store: Store, workId: string, text: string) {
+	const token = claimBuiltinWork(store, workId).data.token as string
+	finishWork(store, 'assistant:claude', { token, reply: { answer: text } })
+}
+
+function seedEndedTurns(store: Store) {
+	minutesAgo(26)
+	const first = ask(store, 'Which plans wait on me today?', chatContext(), null)
+	answer(store, first.workId, 'Two plans wait on you: checkout needs an answer to G2, and search waits for approval.')
+	minutesAgo(24)
+	const failed = ask(store, 'Summarize run-7 for the release notes.', chatContext(), first.conversation)
+	const token = claimBuiltinWork(store, failed.workId).data.token as string
+	failWork(store, 'assistant:claude', {
+		token,
+		cause: 'agent_unavailable',
+		reasons: ['Claude Code stopped: the session limit is reached.'],
+	})
+	minutesAgo(23)
+	const stopped = ask(store, 'Draft a bug report for F1.', chatContext(), first.conversation)
+	cancelWork(store, human, { workId: stopped.workId, reason: 'Stopped by you.' })
+	minutesAgo(10)
+	const planChat = ask(store, 'Why does G2 block the refund test?', chatContext('checkout'), null)
+	answer(store, planChat.workId, 'T3 has no assertion until the refund window is known. G2 asks for that window.')
+	return { ended: first.conversation, failed: failed.id, planChat: planChat.conversation }
+}
+
+function seedLiveTurns(store: Store) {
+	minutesAgo(0)
+	const running = ask(store, 'Compare run-3 and run-8 for the login plan.', chatContext(), null)
+	claimBuiltinWork(store, running.workId)
+	ask(store, 'Then list the failed checks of run-8.', chatContext(), running.conversation)
+	return { live: running.conversation, running: running.id }
+}
+
+function seedPermissionHistory(store: Store) {
+	minutesAgo(58)
+	const commands = ['npx playwright-cli open http://127.0.0.1:4173', 'curl -s http://127.0.0.1:4173/api/quote']
+	const ids = commands.map((command) => {
+		const made = requestPermission(store, {
+			askerId: 'x-2',
+			who: 'q1',
+			tool: 'Bash',
+			input: { command },
+			suggestions: [],
+			cwd: store.workspace,
+		})
+		decidePermission(store, human, { askerId: 'x-2', requestId: made.id, decision: 'allow' }, () => {})
+		return made.id
+	})
+	return `/permissions/x-2/${ids[0]}`
+}
+
+function seedServiceStates(store: Store) {
+	seedShowcasePlans(store, pageShot('confirmation'))
+	minutesAgo(800)
+	saveServices(store, human, { ...defaultServices, qa: { consumer: 'human' } })
+	const expired = seedExpiredOracleWork(store)
+	const fixes = seedFixes(store)
+	const modes = seedPlanModes(store)
+	const failed = seedFailedOracleWork(store)
+	const decided = seedPermissionHistory(store)
+	const leases = seedLeases(store)
+	const execute = seedRuns(store)
+	const chats = seedEndedTurns(store)
+	const live = seedLiveTurns(store)
+	return {
+		work: {
+			factoryBuild: modes.build,
+			qaPlan: modes.plan,
+			qaExecute: execute,
+			oracleAnswer: openWorkOf(store, 'oracle', answerWait('checkout', 'G4').key),
+			factoryFix: fixes.open,
+			factoryDelivered: fixes.delivered,
+			failed,
+			expired,
+			leaseWait: leases.waiting.workId,
+		},
+		explorations: { leaseWait: leases.waiting.explorationId },
+		chats: { ...chats, ...live },
+		permissions: { decided },
+	}
+}
+
+export type ServiceStates = ReturnType<typeof seedServiceStates>
+
+export function seedServices(workspace: string) {
+	const store = openStore(workspace)
+	try {
+		let seeded: ServiceStates | undefined
+		withDemoClock(() => (seeded = seedServiceStates(store)))
+		return seeded!
 	} finally {
 		closeStore(store)
 	}

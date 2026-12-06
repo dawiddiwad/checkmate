@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from '../context.ts'
-import { directory } from '../support.ts'
+import { actor, begin, check, directory, evidenceFile, ready as approvedPlan } from '../support.ts'
 import { binary } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { fixture } from '../fixture.ts'
@@ -13,6 +13,7 @@ import { defaultServices } from '../../plugin/src/settings.ts'
 import { requestFactoryBuild } from '../../plugin/src/factory-work.ts'
 import { requestFactoryCleanups } from '../../plugin/src/leases.ts'
 import { settleWork } from '../../plugin/src/work.ts'
+import { checkAssertion, closeTest, finishRun, recordFinding } from '../../plugin/src/runs.ts'
 
 type Row = Record<string, string | number | null>
 
@@ -374,6 +375,65 @@ test('F2: a factory.fix reply with a build that the plan has tested is rejected;
 	assert.deepEqual([status.state, status.waitsOn], ['needs_retest', 'qa'])
 	assert.deepEqual(status.why, [`Factory delivered build b2 on instance two (work ${workId}).`])
 	assert.deepEqual(status.next, ['checkmate test p1 --build b2 --instance two --allow Read --allow Bash'])
+})
+
+test('F2: factory fix on a plan whose only open defect is a run defect names the run; the delivered build puts the plan in needs_retest on QA with a retest of the run on the build and the instance.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, query, finish, app } = ready
+	const store = ready.opened()
+	approvedPlan(store)
+	begin(store, 'run-1', ['T1'])
+	const failed = check(store, 'run-1', 'T1.A1', 'failed', { observed: '380 PLN' })
+	checkAssertion(store, actor, {
+		runId: 'run-1',
+		testId: 'T1',
+		assertionId: 'A2',
+		observed: '1',
+		evidence: [{ file: evidenceFile(store, 'run-1', 'items.txt', '1 item') }],
+	})
+	recordFinding(store, actor, {
+		runId: 'run-1',
+		finding: {
+			id: 'F1',
+			type: 'defect',
+			severity: 'high',
+			assertionIds: ['T1.A1'],
+			requirementIds: ['R1'],
+			title: 'The total is wrong',
+			expected: '400 PLN',
+			observed: '380 PLN',
+			reproduction: ['Complete checkout.'],
+			evidenceIds: failed.data.evidenceIds as string[],
+		},
+	})
+	closeTest(store, actor, { runId: 'run-1', testId: 'T1' })
+	finishRun(store, actor, { runId: 'run-1', completion: 'completed', cleanup: 'completed', cleanupReason: 'Closed.' })
+	closeStore(store)
+	const open = await ok(['status', 'checkout'])
+	assert.deepEqual([open.state, open.waitsOn], ['defects_open', 'factory'])
+	const { workId } = await ok(['factory', 'fix', 'checkout'])
+	const [work] = await query(`SELECT body FROM work WHERE work_id = '${workId}'`)
+	assert.deepEqual(JSON.parse(String(work.body)).input, {
+		planId: 'checkout',
+		targetId: 'checkout-local',
+		claimIds: [],
+		runIds: ['run-1'],
+	})
+	const done = await finish(await ready.claim(workId, 'dev'), {
+		build: 'build-2',
+		instanceId: 'two',
+		instance: { entries: { web: app.baseUrl } },
+	})
+	assert.equal(done.code, 0, done.output)
+	assert.deepEqual(done.body.completed.runIds, ['run-1'])
+	const status = await ok(['status', 'checkout'])
+	assert.deepEqual([status.state, status.waitsOn], ['needs_retest', 'qa'])
+	assert.deepEqual(status.why, [`Factory delivered build build-2 on instance two (work ${workId}).`])
+	assert.deepEqual(status.next, [
+		'checkmate run begin <runId> checkout@2 --build build-2 --instance two --partial ready_only --retest-of run-1',
+	])
 })
 
 test('F3: Factory has no built-in agent — services save refuses a built-in factory route and a built-in factory.fix route, and a request refuses a stored built-in route in its write.', async ({

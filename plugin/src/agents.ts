@@ -3,7 +3,7 @@ import type { ExplorationEvent } from './explorations.ts'
 import type { Launch } from './explorers.ts'
 import type { Carried } from './recorder.ts'
 import type { Env } from './sessions.ts'
-import { completed, write } from './store.ts'
+import { completed, digest, write } from './store.ts'
 import { Refusal, requireCondition, requireWellFormed, shellWord } from './contracts.ts'
 import { addEvent, exploration, explorationEvents, workFolder } from './explorations.ts'
 import { explorationRow, logEntries } from './journal.ts'
@@ -47,23 +47,24 @@ import {
 	endClaimProcesses,
 	failWork,
 	finishWork,
-	guardWorkWrites,
 	insertClaim,
 	isHeld,
 	liveClaim,
 	loadWork,
 	lostText,
 	ofClaim,
+	openFences,
 	reportWork,
 	settleWork,
 	tokenClaim,
+	unfence,
 	workDetail,
 } from './work.ts'
 import { explorationWork, launchHarness, workEntryCount } from './explore-work.ts'
 import { claimLease, leaseResources, leaseRules, recover, workNeed } from './leases.ts'
-import { humanClaimSeconds } from './settings.ts'
+import { humanClaimSecondsOf, sessionSecondsOf } from './settings.ts'
 import { sessionTokenPath } from './work-claims.ts'
-import { readPrivateFile, writePrivateFile } from './sessions.ts'
+import { claudeSessionName, readPrivateFile, writePrivateFile } from './sessions.ts'
 import { createOwned, ownerName, readOwner } from './processes.ts'
 import { settleEnded } from './cleanups.ts'
 import { randomBytes } from 'node:crypto'
@@ -102,8 +103,9 @@ export type DoneInput = {
 	activity?: string
 }
 
-// The claim of the host session on the open work of its exploration. Each step runs under it.
-type SessionClaim = { workId: string; token: string; claim: number }
+// The claim of the host session on the open work of its exploration. Each step runs under it. host is the
+// digest of the ID of the host session that made the claim.
+type SessionClaim = { workId: string; token: string; claim: number; host: string }
 
 const isStep = (item: ExplorationEvent) => item.step !== 'bind' && item.step !== 'started'
 const ownerOf = (item: ExplorationEvent) => item.explorer ?? (item.detail.name as string | undefined)
@@ -405,7 +407,8 @@ function answerNext(
 	explorationId: string,
 	actions: Action[],
 	word: 'wait' | 'finished',
-	held?: SessionClaim
+	held?: SessionClaim,
+	seen = 0
 ) {
 	if (!actions.length) return nextReply(store, explorationId, actions, word)
 	return write(
@@ -413,6 +416,7 @@ function answerNext(
 		{ actor, command: 'explore next', subject: explorationId, input: { explorationId } },
 		(operationId, at) => {
 			if (held) requireLease(store, explorationId, held)
+			requireStillDue(store, explorationId, actions, seen)
 			for (const action of actions) {
 				writeFile(store, action.task, action.text.trimEnd())
 				if (action.answer) rmSync(join(store.workspace, action.answer), { force: true })
@@ -441,6 +445,21 @@ function answerNext(
 				subjects: [`exploration:${explorationId}`],
 			}
 		}
+	)
+}
+
+// The call computed its actions from the first seen events. Inside the write, no other call has given or
+// ended a step of the same agents since, and the phase is the same. So two calls at once never give one
+// task twice: the later call is refused and asks again.
+function requireStillDue(store: Store, explorationId: string, actions: Action[], seen: number) {
+	const names = new Set(actions.map((action) => action.name))
+	const later = explorationEvents(store, explorationId).slice(seen)
+	requireCondition(
+		!later.some(
+			(item) => names.has(ownerOf(item) ?? '') || ['follow', 'followed', 'done', 'stop'].includes(item.step)
+		),
+		`Another call changed the steps of exploration ${explorationId} first.`,
+		`Run checkmate explore next ${explorationId} again.`
 	)
 }
 
@@ -589,12 +608,20 @@ function clearPause(store: Store, actor: string | undefined, explorationId: stri
 }
 
 // Only the host session runs the steps of its test. A process of a claim is an agent: a tester or a tool.
+// Gives the ID of the host session.
 function requireHostSession(env: Env) {
 	requireCondition(
 		!ofClaim(env),
 		'A process of a claim cannot run the steps of a session test.',
 		'Only the host session runs checkmate explore next, started, done, and pause.'
 	)
+	const host = env[claudeSessionName]
+	requireCondition(
+		host,
+		'Only a Claude Code host session runs the steps of a session test.',
+		`Run the step in the Claude Code session that started the test. Claude Code gives its commands ${claudeSessionName}.`
+	)
+	return host
 }
 
 function isLive(store: Store, token: string) {
@@ -607,11 +634,11 @@ function isLive(store: Store, token: string) {
 	}
 }
 
-// The number of the live claim of kind session that the token holds, else undefined.
-function liveSession(store: Store, token: string) {
+// The number of the live claim of kind session of this host that the token holds, else undefined.
+function liveSession(store: Store, token: string, host: string) {
 	try {
 		const { claim } = liveClaim(store, token)
-		return claim.kind === 'session' ? claim.attempt : undefined
+		return claim.kind === 'session' && claim.hostSha256 === host ? claim.attempt : undefined
 	} catch (error) {
 		if (error instanceof Refusal) return undefined
 		throw error
@@ -622,11 +649,11 @@ function ownedFile(workspace: string, workId: string, claim: number) {
 	return join(workspace, '.checkmate', 'tmp', 'owned', `${workId}.${claim}`)
 }
 
-// The first step of the host session claims the work of the phase in one write. The claim lasts as long as
-// the claim of a person: a host session waits for the oracle while it is paused. The write also creates the
-// record of the owner mark and the token file, so a claim never exists without them. Checkmate keeps the
+// The first step of the host session claims the work of the phase in one write. The claim stores the digest
+// of the ID of the host session, and lasts one session period: each step renews it. The write also creates
+// the record of the owner mark and the token file, so a claim never exists without them. Checkmate keeps the
 // token in a private file of the session and never prints it.
-function claimSession(store: Store, actor: string | undefined, workId: string) {
+function claimSession(store: Store, actor: string | undefined, workId: string, host: string) {
 	const token = randomBytes(24).toString('base64url')
 	const tokenFile = sessionTokenPath(store.workspace, workId)
 	const made: string[] = []
@@ -638,7 +665,8 @@ function claimSession(store: Store, actor: string | undefined, workId: string) {
 				const claimed = insertClaim(store, workId, token, operationId, at, (store, body) => ({
 					consumer: `qa:${launchHarness(store, body) ?? 'claude'}`,
 					kind: 'session',
-					claimSeconds: humanClaimSeconds,
+					claimSeconds: sessionSecondsOf(store),
+					host,
 				}))
 				const owned = ownedFile(store.workspace, workId, claimed.reply.data.claim as number)
 				createOwned(owned, ownerName, randomBytes(16).toString('hex'))
@@ -654,10 +682,18 @@ function claimSession(store: Store, actor: string | undefined, workId: string) {
 	}
 }
 
-// After the claim of the session has ended: the processes with its mark end, its token is forgotten, and
-// the cleanup that its data owes runs. Gives the processes that are still alive.
+// After the claim of the session has ended: the processes with its mark end. When none is left, this call of
+// the session is its confirmation that its agents ended: the fence of the claim ends. Then its token is
+// forgotten, and the cleanup that its data owes runs. Gives the processes that are still alive.
 function endSession(store: Store, held: Pick<SessionClaim, 'workId' | 'claim'>) {
 	const ended = endClaimProcesses(store, held.workId, held.claim)
+	const fenced = openFences(store, held.workId).some((fence) => fence.claim === held.claim)
+	if (fenced && !isHeld([ended]))
+		try {
+			unfence(store, 'checkmate:work', held, 'acknowledged')
+		} catch (error) {
+			if (!(error instanceof Refusal)) throw error
+		}
 	rmSync(sessionTokenPath(store.workspace, held.workId), { force: true })
 	settleEnded(store)
 	return isHeld([ended]) ? lostText([ended]) : undefined
@@ -666,25 +702,35 @@ function endSession(store: Store, held: Pick<SessionClaim, 'workId' | 'claim'>) 
 // The claim that this session holds on the open work of the exploration. A step without it is refused,
 // with the state of the work and what to do. When the claim of this session has ended, its processes end
 // first.
-function heldClaim(store: Store, explorationId: string): SessionClaim {
+function heldClaim(store: Store, explorationId: string, host: string): SessionClaim {
 	const workId = explorationWork(store, explorationId)
 	requireCondition(
 		workId,
 		`Exploration ${explorationId} has no work.`,
 		`Run checkmate explore show ${explorationId}.`
 	)
-	const token = readPrivateFile(sessionTokenPath(store.workspace, workId))
+	const end = 'End the agents of this test in this session, and report it to the person.'
+	const pinned = loadWork(store, workId, new Date())
+		.events.filter((item) => item.step === 'claimed' && item.detail.kind === 'session')
+		.at(-1)
+	// Another host session does not read or use the token of the claim.
+	if (pinned && pinned.detail.hostSha256 !== digest(host))
+		throw new Refusal(
+			'prohibited',
+			`Work ${workId} is claimed by another session. This session does not hold the claim.`,
+			`${end} To end the test, run checkmate explore stop ${explorationId}.`
+		)
+	const token = pinned ? readPrivateFile(sessionTokenPath(store.workspace, workId)) : undefined
 	let left: string | undefined
 	if (token) {
 		settleWork(store)
-		const claim = liveSession(store, token)
-		if (claim !== undefined) return { workId, token, claim }
+		const claim = liveSession(store, token, digest(host))
+		if (claim !== undefined) return { workId, token, claim, host: digest(host) }
 		const own = tokenClaim(store, token)
 		if (own?.workId === workId) left = endSession(store, own)
 	}
 	const also = left ? ` Still alive: ${left}.` : ''
 	const { state, events } = loadWork(store, workId, new Date())
-	const end = 'End the agents of this test in this session, and report it to the person.'
 	if (state.state === 'requested')
 		throw new Refusal(
 			'prohibited',
@@ -739,18 +785,31 @@ function underClaim(
 	actor: string | undefined,
 	explorationId: string,
 	held: SessionClaim,
-	step: () => Reply
+	step: () => Reply,
+	check: () => void = () => {}
 ): Reply {
 	const before = explorationEvents(store, explorationId).length
 	const guard = store.work
 	let reply: Reply
 	let live: boolean
-	guardWorkWrites(store, held.token)
+	store.work = (at) => {
+		const { body, claim } = liveClaim(store, held.token, new Date(at))
+		requireCondition(
+			claim.kind === 'session' && claim.hostSha256 === held.host,
+			`Work ${body.workId} is claimed by another session. This session does not hold the claim.`
+		)
+		check()
+		return body.workId
+	}
 	try {
 		reply = step()
 		live = isLive(store, held.token)
-		if (live)
-			reportStep(store, actor, held, explorationEvents(store, explorationId).slice(before).flatMap(workItems))
+		// Each step renews the claim for one session period. A paused phase waits for the oracle, so its
+		// claim lasts the period of a person.
+		const events = explorationEvents(store, explorationId)
+		const { body } = loadWork(store, held.workId, new Date())
+		const seconds = pauseOf(events) ? humanClaimSecondsOf(store, body.type) : undefined
+		if (live) reportStep(store, actor, held, events.slice(before).flatMap(workItems), seconds)
 	} finally {
 		store.work = guard
 	}
@@ -761,10 +820,16 @@ function underClaim(
 }
 
 // Two steps of one session can report at once with the same seq. The later one reads the seq again.
-function reportStep(store: Store, actor: string | undefined, held: SessionClaim, items: ReturnType<typeof workItems>) {
+function reportStep(
+	store: Store,
+	actor: string | undefined,
+	held: SessionClaim,
+	items: ReturnType<typeof workItems>,
+	seconds?: number
+) {
 	for (let attempt = 0; attempt < 5; attempt++) {
 		const seq = workDetail(store, held.workId).nextSeq
-		if (reportWork(store, actor, { token: held.token, seq, items }).data.recorded !== false) return
+		if (reportWork(store, actor, { token: held.token, seq, items }, seconds).data.recorded !== false) return
 	}
 }
 
@@ -823,7 +888,7 @@ export function pauseRun(
 	reason: string,
 	env: Env
 ): Reply {
-	requireHostSession(env)
+	const host = requireHostSession(env)
 	const events = explorationEvents(store, explorationId)
 	sessionLaunch(events, explorationId)
 	requireCondition(
@@ -832,7 +897,7 @@ export function pauseRun(
 		`Run checkmate explore show ${explorationId}.`
 	)
 	requireWellFormed(reason.trim(), 'Give the reason of the pause with --reason, in one line.')
-	const held = heldClaim(store, explorationId)
+	const held = heldClaim(store, explorationId, host)
 	requireNotStopped(events, explorationId)
 	return underClaim(store, actor, explorationId, held, () =>
 		addOutcome(store, actor, explorationId, {
@@ -851,34 +916,36 @@ export function stepsStarted(
 	names: string[],
 	env: Env
 ): Reply {
-	requireHostSession(env)
+	const host = requireHostSession(env)
 	const events = explorationEvents(store, explorationId)
 	sessionLaunch(events, explorationId)
 	requireValidRecipes(
 		store.workspace,
 		exploration(store, explorationId).charter.tools.map(({ name }) => name)
 	)
-	const held = heldClaim(store, explorationId)
+	const held = heldClaim(store, explorationId, host)
 	requireNotStopped(events, explorationId)
 	return underClaim(store, actor, explorationId, held, () => {
 		clearPause(store, actor, explorationId, events)
-		const phase = phaseOf(events)
+		// The steps that wait to start are read inside the write, so a step starts once.
 		const given = (name: string) => {
+			const phase = phaseOf(explorationEvents(store, explorationId))
 			const last = (phase?.events ?? []).filter((item) => ownerOf(item) === name && item.step !== 'bind').at(-1)
 			return last?.step === 'action' ? last : undefined
 		}
-		const wrong = names.filter((name) => !given(name))
-		requireCondition(
-			!wrong.length,
-			`No given step waits to start for ${wrong.join(', ')} in exploration ${explorationId}.`,
-			runningSteps(phase?.events ?? []).length
-				? `The steps that run: ${runningSteps(phase!.events).join(', ')}. Give only the names of the actions that you sent.`
-				: `Run checkmate explore next ${explorationId}.`
-		)
 		return write(
 			store,
 			{ actor, command: 'explore started', subject: explorationId, input: { explorationId, names } },
 			(operationId, at) => {
+				const phase = phaseOf(explorationEvents(store, explorationId))
+				const wrong = names.filter((name) => !given(name))
+				requireCondition(
+					!wrong.length,
+					`No given step waits to start for ${wrong.join(', ')} in exploration ${explorationId}.`,
+					runningSteps(phase?.events ?? []).length
+						? `The steps that run: ${runningSteps(phase!.events).join(', ')}. Give only the names of the actions that you sent.`
+						: `Run checkmate explore next ${explorationId}.`
+				)
 				for (const name of names) {
 					const action = given(name)!
 					addEvent(
@@ -904,14 +971,15 @@ export function stepsStarted(
 }
 
 export function nextActions(store: Store, actor: string | undefined, explorationId: string, env: Env): Reply {
-	requireHostSession(env)
+	const host = requireHostSession(env)
 	const events = explorationEvents(store, explorationId)
 	const launch = sessionLaunch(events, explorationId)
 	const phase = phaseOf(events)
 	if (!phase) return nextReply(store, explorationId, [], 'finished')
 	const workId = explorationWork(store, explorationId)
-	if (workId && loadWork(store, workId, new Date()).state.state === 'requested') claimSession(store, actor, workId)
-	const held = heldClaim(store, explorationId)
+	if (workId && loadWork(store, workId, new Date()).state.state === 'requested')
+		claimSession(store, actor, workId, host)
+	const held = heldClaim(store, explorationId, host)
 	requireNotStopped(events, explorationId)
 	const mark = ownerMark(store.workspace, held)
 	return underClaim(
@@ -933,8 +1001,9 @@ function nextSteps(
 	held: SessionClaim,
 	mark: string
 ): Reply {
+	clearPause(store, actor, explorationId, explorationEvents(store, explorationId))
 	const events = explorationEvents(store, explorationId)
-	clearPause(store, actor, explorationId, events)
+	const seen = events.length
 	const phase = phaseOf(events)!
 	if (!phase.follow) {
 		const owned = phase.events.filter((item) => ownerOf(item) === 'rules' && item.explorer === null)
@@ -948,7 +1017,8 @@ function nextSteps(
 				explorationId,
 				[rulesAction(store, explorationId, rules, phase)],
 				'wait',
-				held
+				held,
+				seen
 			)
 	}
 	const testers = phase.follow
@@ -970,7 +1040,8 @@ function nextSteps(
 				.filter((item) => !['running', 'settled'].includes(item.due))
 				.map((item) => testerAction(store, explorationId, item.explorer, item.due, phase, mark)),
 			'wait',
-			held
+			held,
+			seen
 		)
 	const after = phase.follow?.after ?? 0
 	if (phase.events.some((item) => item.step === 'record' && item.status === 'completed')) {
@@ -984,7 +1055,8 @@ function nextSteps(
 				explorationId,
 				[mergeAction(store, explorationId, merge, phase)],
 				'wait',
-				held
+				held,
+				seen
 			)
 		const verify = stageDue(
 			owned('verify'),
@@ -999,7 +1071,8 @@ function nextSteps(
 				explorationId,
 				[verifyAction(store, explorationId, verify, phase, mark)],
 				'wait',
-				held
+				held,
+				seen
 			)
 	}
 	const refused = finishPhase(store, actor!, explorationId, phase, launch, held)
@@ -1189,15 +1262,46 @@ function runningSteps(events: ExplorationEvent[]) {
 }
 
 export function stepDone(store: Store, actor: string | undefined, input: DoneInput, env: Env): Reply {
-	requireHostSession(env)
+	const host = requireHostSession(env)
 	const events = explorationEvents(store, input.explorationId)
 	sessionLaunch(events, input.explorationId)
-	const held = heldClaim(store, input.explorationId)
+	const held = heldClaim(store, input.explorationId, host)
 	requireNotStopped(events, input.explorationId)
-	return underClaim(store, actor, input.explorationId, held, () => recordStep(store, actor, input, events))
+	// recordStep arms one check. The next write runs it after the write lock, so two calls at once record one
+	// step once: the later one is refused before it writes.
+	let due: (() => void) | undefined
+	const check = () => {
+		const armed = due
+		due = undefined
+		armed?.()
+	}
+	return underClaim(
+		store,
+		actor,
+		input.explorationId,
+		held,
+		() => recordStep(store, actor, input, events, (armed) => (due = armed)),
+		check
+	)
 }
 
-function recordStep(store: Store, actor: string | undefined, input: DoneInput, events: ExplorationEvent[]): Reply {
+function requireRunning(store: Store, explorationId: string, name: string, step: string) {
+	const phase = phaseOf(explorationEvents(store, explorationId))
+	const last = (phase?.events ?? []).filter((item) => ownerOf(item) === name && isStep(item)).at(-1)
+	requireCondition(
+		last?.step === 'action' && last.detail.step === step,
+		`The ${step} step of ${name} in exploration ${explorationId} was recorded by another call.`,
+		`Run checkmate explore next ${explorationId}.`
+	)
+}
+
+function recordStep(
+	store: Store,
+	actor: string | undefined,
+	input: DoneInput,
+	events: ExplorationEvent[],
+	arm: (check: () => void) => void
+): Reply {
 	const { explorationId, name, step, failed } = input
 	clearPause(store, actor, explorationId, events)
 	const phase = phaseOf(events)
@@ -1233,6 +1337,7 @@ function recordStep(store: Store, actor: string | undefined, input: DoneInput, e
 		activity: input.activity ?? (failed ? `${step} failed: ${failed}` : `${step} ended`),
 		...(failed ? { reason: failed } : {}),
 	}
+	arm(() => requireRunning(store, explorationId, name, step))
 	if (name === 'rules') return rulesDone(store, actor, explorationId, own, base, failed)
 	if (name === 'merge') return mergeDone(store, actor, explorationId, own, base, failed, phase!.follow?.after ?? 0)
 	if (name === 'verify') return verifyDone(store, actor, explorationId, own, base, failed)

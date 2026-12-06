@@ -1070,6 +1070,7 @@ export type Services = {
 		name?: string
 		confirmed?: 'ai-oracle'
 		claimSeconds?: number
+		sessionSeconds?: number
 	}
 	factory: {
 		consumer: 'builtin' | 'session' | 'external' | 'human'
@@ -1077,6 +1078,7 @@ export type Services = {
 		name?: string
 		confirmed?: 'ai-oracle'
 		claimSeconds?: number
+		sessionSeconds?: number
 	}
 	oracle: {
 		consumer: 'builtin' | 'session' | 'external' | 'human'
@@ -1084,6 +1086,7 @@ export type Services = {
 		name?: string
 		confirmed?: 'ai-oracle'
 		claimSeconds?: number
+		sessionSeconds?: number
 	}
 	types: Record<
 		string,

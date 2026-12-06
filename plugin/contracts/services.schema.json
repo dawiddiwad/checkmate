@@ -47,7 +47,8 @@
 				"harness": { "$ref": "#/definitions/harness" },
 				"name": { "$ref": "#/definitions/name" },
 				"confirmed": { "$ref": "#/definitions/confirmed" },
-				"claimSeconds": { "type": "integer", "minimum": 1, "maximum": 86400 }
+				"claimSeconds": { "type": "integer", "minimum": 1, "maximum": 86400 },
+				"sessionSeconds": { "type": "integer", "minimum": 60, "maximum": 86400 }
 			}
 		},
 		"typeRoute": {

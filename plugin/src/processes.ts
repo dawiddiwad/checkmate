@@ -363,7 +363,8 @@ export type Ended = {
 //
 // Call this only after the proof that the owner has ended: through endClaimProcesses in work.ts for a
 // claim, and through endHook in resets.ts for a hook.
-export function endOwned(file: string, graceMilliseconds = 5000, killMilliseconds = 2000): Ended {
+// With keep, the record stays also when no process is left: the fence of a session claim still needs it.
+export function endOwned(file: string, graceMilliseconds = 5000, killMilliseconds = 2000, keep = false): Ended {
 	const owned = readOwned(file)
 	if (!owned)
 		return { left: [], unproven: [], unknown: existsSync(file) ? `The record ${file} cannot be read.` : undefined }
@@ -383,7 +384,7 @@ export function endOwned(file: string, graceMilliseconds = 5000, killMillisecond
 		const stays = owned.seen.filter((seen) => seen.pid !== process.pid && !left.includes(seen.pid))
 		const unproven = stays.filter((seen) => gone(seen, byPid) === false)
 		const unlisted = stays.filter((seen) => gone(seen, byPid) === undefined).map((seen) => seen.pid)
-		if (!left.length && !unproven.length && !unlisted.length) rmSync(file, { force: true })
+		if (!keep && !left.length && !unproven.length && !unlisted.length) rmSync(file, { force: true })
 		return {
 			left,
 			unproven: unproven.map(({ pid, command }) => ({ pid, command })),

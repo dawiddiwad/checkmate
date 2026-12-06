@@ -281,7 +281,7 @@ function leasesSection(store: Store, board: LeaseBoard, now: number) {
 	if (!total) return ''
 	const heldRows = held.map((item, n) =>
 		leaseRow(`lease-held-${n}`, `lease:${item.leaseId}`, item.workId, [
-			html`${item.type} · ${item.subject}`,
+			html`${item.type} · ${item.subject}${item.session ? html`<br />host session ${item.session}` : ''}`,
 			html`${resourceWords(item)} of
 			${item.targetId}/${item.instanceId}${
 				item.holds === 'held' && !item.prepareWork

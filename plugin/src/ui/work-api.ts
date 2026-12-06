@@ -12,7 +12,7 @@ import {
 	claimWork,
 	failWork,
 	finishWork,
-	listWork,
+	nextWork,
 	reportWork,
 	settleWork,
 	showWork,
@@ -118,15 +118,9 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 		return workId
 	}
 
+	// The same rule as checkmate work next, limited to the types that this route owns.
 	function next(route: Route, input: NonNullable<Actions['next_work']>) {
-		const found = listWork(store, { open: true, service: input.service }).find(
-			(row) =>
-				row.state === 'requested' &&
-				owns(route, row.type) &&
-				(!input.types?.length || input.types.includes(row.type))
-		)
-		if (!found) return null
-		return { ...found, input: (showWork(store, found.workId).data.work as { input: unknown }).input }
+		return nextWork(store, input, new Date(), (type) => owns(route, type), types)
 	}
 
 	// store.work runs inside the write transaction, after the write lock. The route must own the work at that time,

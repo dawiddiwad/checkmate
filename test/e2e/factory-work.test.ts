@@ -560,7 +560,7 @@ test('F2: a redeploy is refused while a test uses the instance — a live lease 
 	assert.equal(refused.code, 1, refused.output)
 	assert.ok(
 		refused.body.reasons.includes(
-			`Instance shop/stage is in use, so its build cannot change now: Work ${qa.workId} holds a slot of shop/stage. Finish again when it is free, or deliver to a new instance ID.`
+			`Instance shop/stage is in use, so its build cannot change now: Work ${qa.workId} holds a slot of shop/stage. Wait for the work, or stop it: checkmate work cancel ${qa.workId} --reason "<why>". Finish again when it is free, or deliver to a new instance ID.`
 		),
 		refused.output
 	)

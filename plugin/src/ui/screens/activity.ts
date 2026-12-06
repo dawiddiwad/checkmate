@@ -20,7 +20,16 @@ import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
 import { ago, asList, duration, html, money, plural, time } from '../html.ts'
 import { listHref, listState, pageTrail, pager } from '../lists.ts'
-import { causeText, claimWords, resourceWords, routeText, unitWords, waitsForPerson, workMark } from './work.ts'
+import {
+	causeText,
+	claimWords,
+	preparingText,
+	resourceWords,
+	routeText,
+	unitWords,
+	waitsForPerson,
+	workMark,
+} from './work.ts'
 
 const spec: ListSpec = {
 	path: '/activity',
@@ -266,7 +275,7 @@ function leaseTable(label: string, columns: string[], rows: Html[]) {
 		${dataTable({ columns, rows, scroll: true, attrs: { 'aria-label': `${label} leases` } })}`
 }
 
-function leasesSection(board: LeaseBoard, now: number) {
+function leasesSection(store: Store, board: LeaseBoard, now: number) {
 	const { held, waiting, refused } = board
 	const total = held.length + waiting.length + refused.length
 	if (!total) return ''
@@ -274,7 +283,9 @@ function leasesSection(board: LeaseBoard, now: number) {
 		leaseRow(`lease-held-${n}`, `lease:${item.leaseId}`, item.workId, [
 			html`${item.type} · ${item.subject}`,
 			html`${resourceWords(item)} of
-			${item.targetId}/${item.instanceId}${item.holds === 'held' ? '' : html`<br />${item.text}`}`,
+			${item.targetId}/${item.instanceId}${item.holds === 'held' ? '' : html`<br />${item.text}`}${
+				preparingText(store, item) ? html`<br />${preparingText(store, item)}` : ''
+			}`,
 			muted(html`${item.consumer ?? 'unknown'} · ${item.grantedAt ? ago(item.grantedAt, now) : 'not granted'}`),
 		])
 	)
@@ -361,7 +372,7 @@ export function activityPage(
 				}),
 			})}
 			<div class="sc-stack is-loose" data-region="activity" data-list-region>
-				${openWorkSection(store, open, oracle, now)} ${leasesSection(leaseBoard(store), now)}
+				${openWorkSection(store, open, oracle, now)} ${leasesSection(store, leaseBoard(store), now)}
 				${
 					running.length
 						? html`<section class="sc-sec" aria-labelledby="running-h">

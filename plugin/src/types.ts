@@ -1065,7 +1065,7 @@ export type RevisionReference = string
 
 export type Services = {
 	qa: {
-		consumer: 'builtin' | 'session' | 'external' | 'human'
+		consumer: 'builtin' | 'external' | 'human'
 		harness?: 'claude' | 'pi'
 		name?: string
 		confirmed?: 'ai-oracle'
@@ -1073,7 +1073,7 @@ export type Services = {
 		sessionSeconds?: number
 	}
 	factory: {
-		consumer: 'builtin' | 'session' | 'external' | 'human'
+		consumer: 'builtin' | 'external' | 'human'
 		harness?: 'claude' | 'pi'
 		name?: string
 		confirmed?: 'ai-oracle'
@@ -1081,7 +1081,7 @@ export type Services = {
 		sessionSeconds?: number
 	}
 	oracle: {
-		consumer: 'builtin' | 'session' | 'external' | 'human'
+		consumer: 'builtin' | 'external' | 'human'
 		harness?: 'claude' | 'pi'
 		name?: string
 		confirmed?: 'ai-oracle'
@@ -1091,7 +1091,7 @@ export type Services = {
 	types: Record<
 		string,
 		{
-			consumer: 'builtin' | 'session' | 'external' | 'human'
+			consumer: 'builtin' | 'external' | 'human'
 			harness?: 'claude' | 'pi'
 			name?: string
 			confirmed?: 'ai-oracle'

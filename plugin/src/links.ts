@@ -14,6 +14,7 @@ import { planMode } from './plan-mode.ts'
 import { cleanRules } from './promotion.ts'
 import { autoMode } from './modes.ts'
 import { ownerName } from './processes.ts'
+import { selectedHarness } from './pi.ts'
 
 export const linkNames = [
 	'reviseAfterAnswer',
@@ -37,7 +38,7 @@ export type LinkRecord = {
 type Trigger = { operationId: string; at: string; cause: string | null; planId: string }
 type Requested = { workId: string; recorded: boolean }
 
-// The variables of a claim, a hook, or a proposal. A link is core: it requests as no claim, so its launch
+// The variables of a claim, a hook, or a chat turn. A link is core: it requests as no claim, so its launch
 // does not take them from the process of the trigger.
 const claimVariables = [
 	ownerName,
@@ -45,7 +46,6 @@ const claimVariables = [
 	'CHECKMATE_WORK',
 	'CHECKMATE_TOOL_ROLE',
 	'CHECKMATE_HOOK',
-	'CHECKMATE_PROPOSAL',
 	'CHECKMATE_REQUEST',
 	'CHECKMATE_ACTOR',
 ]
@@ -109,7 +109,7 @@ function runLink(store: Store, link: LinkName, trigger: Trigger, requests: (writ
 }
 
 // A recorded answer of the oracle requests qa.revise for the plan.
-export function reviseAfterAnswer(store: Store, trigger: Trigger) {
+export function reviseAfterAnswer(store: Store, trigger: Trigger, ended?: string) {
 	runLink(store, 'reviseAfterAnswer', trigger, (writer) => {
 		const request = {
 			type: 'qa.revise' as const,
@@ -125,7 +125,8 @@ export function reviseAfterAnswer(store: Store, trigger: Trigger) {
 			writer,
 			request,
 			linkEnv(),
-			trigger.cause
+			trigger.cause,
+			ended
 		)
 		return [{ workId: body.workId, recorded }]
 	})
@@ -206,8 +207,8 @@ function requestExploration(
 		mode: autoMode(store, trigger.planId, delivery.build),
 		...(launch ? { level: launch.level, explorers: launch.explorers } : {}),
 		allow: launch?.allow ?? [],
-		claudeArgs: [],
-		inheritPiTools: true,
+		claudeArgs: selectedHarness(env) === 'claude' ? (launch?.context.claudeArgs ?? []) : [],
+		inheritPiTools: launch && launch.path !== 'consumer' ? Boolean(launch.inheritPiTools) : true,
 	})
 	const { workId, recorded } = insertExplorationRequest(
 		store,
@@ -237,6 +238,12 @@ export function resultLinks(
 		const trigger = { operationId, at, cause: work.workId, planId }
 		runLink(store, 'retestAfterBuild', trigger, (writer) => requestRetest(store, trigger, writer, delivery))
 	}
+	if (
+		work.type === 'qa.revise' &&
+		servicesSetting(store).next.reviseAfterAnswer &&
+		one(store, 'SELECT 1 FROM decisions WHERE plan_id = ? AND applied_revision IS NULL', work.subject)
+	)
+		reviseAfterAnswer(store, { operationId, at, cause: work.workId, planId: work.subject }, work.workId)
 	if (work.type === 'factory.build') planAfterBuild(store, work, completed, operationId, at)
 	if (work.type === 'qa.explore') exploreAgain(store, work, operationId, at)
 }

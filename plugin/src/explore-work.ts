@@ -174,6 +174,7 @@ export function followCheck(store: Store, work: WorkBody, reply: unknown) {
 export function followComplete(store: Store, work: WorkBody, reply: unknown, operationId: string, at: string) {
 	const { explorationId, answers } = work.input as WorkQaFollow
 	const events = explorationEvents(store, explorationId)
+	const entries = workEntryCount(store, explorationId, work.workId)
 	const skipped = (reply as Reply)?.skipped
 	if (!stopOf(events))
 		addEvent(
@@ -185,14 +186,15 @@ export function followComplete(store: Store, work: WorkBody, reply: unknown, ope
 				status: 'completed',
 				detail: {
 					recorded: recordedCount(events.slice(events.findLastIndex((item) => item.step === 'follow') + 1)),
-					answers,
+					answers: entries ? answers : [],
+					...texts(reply, ['reason']),
 					skipped: Array.isArray(skipped) ? skipped.filter((item) => typeof item === 'string') : [],
 				},
 			},
 			operationId,
 			at
 		)
-	return { explorationId, entries: workEntryCount(store, explorationId, work.workId) }
+	return { explorationId, entries }
 }
 
 // A cancel of the work stops the exploration in the same transaction. The stop command writes its own

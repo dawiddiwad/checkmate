@@ -487,13 +487,8 @@ test('A work cancel during the record ends the recorder and its host before the 
 		recorderHost ??= host.called().find((call) => call.role === 'recorder')?.pid
 		return recorderHost !== undefined
 	}, 'The controlled recorder did not start.')
-	const listed = spawnSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout
 	const recorder = Number(
-		listed
-			.split('\n')
-			.find((line) => line.includes(` record ${started.explorationId} `))
-			?.trim()
-			.split(/\s+/)[0]
+		spawnSync('ps', ['-o', 'ppid=', '-p', String(recorderHost)], { encoding: 'utf8' }).stdout.trim()
 	)
 	assert.ok(recorder > 1, 'The recorder process was not found.')
 	const [supervisor] = await query(
@@ -760,7 +755,12 @@ test('A follow-up that the UI starts waits for the end of a test of the plan who
 	const { workspace, env, ok, start, route, host } = ready
 	await route({ consumer: 'builtin', claimSeconds: 2 })
 	const first = await start('b1')
-	assert.equal((await ok('explore', 'wait', first.explorationId, '--timeout', '60')).state, 'completed')
+	assert.equal((await ok('work', 'wait', first.workId, '--timeout', '60')).state, 'result')
+	// The first runner may already be ending its claim. The second test needs that teardown to finish.
+	await until(
+		() => !existsSync(join(workspace, '.checkmate', 'tmp', 'owned', `${first.workId}.1`)),
+		'The first runner did not end its claim processes.'
+	)
 	await ok(
 		'gap',
 		'answer',
@@ -1046,7 +1046,7 @@ test('The events of an exploration are record steps in the log of its work: no o
 		'00000000-0000-4000-8000-000000000000',
 	])
 	assert.equal(recorded.code, 1, recorded.output)
-	assert.match(recorded.output, /Exploration x-0 has no test\. A recorder records a session of a test\./)
+	assert.match(recorded.output, /Unknown command: record/i)
 	const again = store(t, workspace)
 	assert.deepEqual(explorationEvents(again, 'x-0'), [])
 	openTest(again, 'p', 'x-1', 'b2')
@@ -1076,4 +1076,84 @@ test('The events of an exploration are record steps in the log of its work: no o
 		{ kind: 'activity', who: 'a1', text: 'New top-level files in the workspace: browser-data.' },
 	])
 	assert.deepEqual(item('stop'), [{ kind: 'step', step: 'stop', who: 'a1', status: 'skipped' }])
+})
+
+test('An external follow-up with a reason and no entries leaves its answers available to test', async ({ t }) => {
+	const { workspace, env, ok, route, start } = await prepared(t, { rules: [rule], recorder: [question] })
+	const { explorationId } = await start('b1')
+	assert.equal((await ok('explore', 'wait', explorationId, '--timeout', '60')).state, 'completed')
+	const [asked] = (await ok('status', 'cart')).questions
+	await ok(
+		'gap',
+		'answer',
+		'cart',
+		asked.id,
+		'--kind',
+		'accept_assumption',
+		'--value',
+		'Yes.',
+		'--rationale',
+		'Pricing policy.'
+	)
+	await route({ consumer: 'external', name: 'ci' })
+	const { workId } = await ok('explore', 'follow', explorationId)
+	const { token } = await ok('work', 'claim', workId, '--consumer', 'ci')
+	const finish = await command(
+		workspace,
+		env,
+		['work', 'finish', '--token', token, '--reply'],
+		JSON.stringify({ reason: 'The site was unavailable.' })
+	)
+	assert.equal(finish.code, 0, finish.output)
+	assert.notEqual((await ok('explore', 'follow', explorationId)).workId, workId)
+})
+
+test('External work usage appears in the exploration and plan costs', async ({ t }) => {
+	const { workspace, env, ok, route } = await prepared(t, { rules: [rule] })
+	await route({ consumer: 'external', name: 'ci' })
+	const { explorationId, workId } = await ok(
+		'test',
+		'fresh',
+		'--source',
+		'ticket.md',
+		'--build',
+		'b1',
+		'--level',
+		'smoke'
+	)
+	const { token } = await ok('work', 'claim', workId, '--consumer', 'ci')
+	const report = await command(
+		workspace,
+		env,
+		['work', 'report', '--token', token, '--seq', '1', '--items'],
+		JSON.stringify([{ kind: 'usage', costUsd: 0.125 }])
+	)
+	assert.equal(report.code, 0, report.output)
+	assert.equal((await ok('explore', 'status', explorationId)).costUsd, 0.125)
+	const listed = await ok('plan', 'list')
+	assert.equal(listed.plans.find((plan: { planId: string }) => plan.planId === 'fresh').costUsd, 0.125)
+})
+
+test('Explore again keeps the preceding exploration tool and host arguments', async ({ t }) => {
+	const { workspace, env, ok, query, start } = await prepared(t, { rules: [rule], recorder: [question] })
+	const settings = await command(
+		workspace,
+		env,
+		['services', 'save'],
+		JSON.stringify({
+			...defaultServices,
+			next: { ...defaultServices.next, exploreAgain: { on: true, maxExplorations: 2 } },
+		})
+	)
+	assert.equal(settings.code, 0, settings.output)
+	const first = await start('b1', '--claude-arg', '--model', '--claude-arg', 'fixture-model')
+	await ok('work', 'wait', first.workId, '--timeout', '60')
+	const launches = (await query("SELECT detail FROM exploration_steps WHERE step = 'start' ORDER BY position")).map(
+		({ detail }) => JSON.parse(String(detail))
+	)
+	assert.equal(launches.length, 2)
+	assert.deepEqual(launches[1].allow, launches[0].allow)
+	assert.deepEqual(launches[1].context.claudeArgs, ['--model', 'fixture-model'])
+	const [next] = await query(`SELECT work_id FROM work WHERE cause = '${first.workId}' AND type = 'qa.explore'`)
+	await ok('work', 'wait', String(next.work_id), '--timeout', '60')
 })

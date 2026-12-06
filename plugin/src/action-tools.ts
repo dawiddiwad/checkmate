@@ -7,7 +7,7 @@ import type { Actions } from './types.ts'
 import { Refusal, refused } from './contracts.ts'
 import { explorationStatus } from './explorers.ts'
 import { settleEnded } from './cleanups.ts'
-import { guardWrites, readWait, settleWork } from './work.ts'
+import { guardWrites, readWait, settleWork, startLinkedRunners } from './work.ts'
 import { requestQaWork, requestedQaWork } from './qa-work.ts'
 import { pluginRoot, type Env } from './sessions.ts'
 import {
@@ -316,6 +316,7 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 			actor: defaultActor(workspace, env),
 			env,
 		})
+		if (name === 'answer_gap' && reply.status === 'completed') startLinkedRunners(store, env)
 		const hosted = hostReply(store, name, reply)
 		return actionOutput(hosted ?? actionRecovery(name, reply))
 	} catch (error) {

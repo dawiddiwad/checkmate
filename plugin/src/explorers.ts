@@ -3,7 +3,7 @@ import type { Actions, Exploration, Profile, Verification, WorkQaExplore } from 
 import type { ChildContext, ChildCall, Env } from './sessions.ts'
 import type { Charter, ExplorationEvent, OpenInput } from './explorations.ts'
 import type { TestLevel } from './levels.ts'
-import { explorationCost } from './costs.ts'
+import { explorationCost, explorationTotal } from './costs.ts'
 import { hostSession } from './actor.ts'
 import { all, authorizeBeforeEffects, closeStore, completed, one, openStore, saveBlob, write } from './store.ts'
 import { Refusal, shellWord, requireCondition, requireWellFormed, schemaProblems } from './contracts.ts'
@@ -72,7 +72,7 @@ import {
 import type { ModelCatalog } from './model-catalog.ts'
 import { discoverModelCatalog, effortArgs, resolvedEffort } from './model-catalog.ts'
 import { defaultLevel, testLevels } from './levels.ts'
-import { explorerActor, lastEntry, launchContext, defaultRecorderTimeout } from './recorder.ts'
+import { explorerActor, lastEntry, launchContext, defaultRecorderTimeout, recordChildArgs } from './recorder.ts'
 import {
 	explorerBrief,
 	followBrief,
@@ -275,7 +275,7 @@ export function launchPlan(
 		}
 	}
 	const harness = selectedHarness(env)
-	const inheritPiTools = harness === 'pi' && (input.inheritPiTools || hostSession(env) || !input.allow.length)
+	const inheritPiTools = harness === 'pi' && (input.inheritPiTools ?? (hostSession(env) || !input.allow.length))
 	const names = explorerNames(explorers)
 	for (const [name, model] of testerModels) {
 		requireWellFormed(names.includes(name), `Unknown tester ${name} for this exploration.`)
@@ -995,29 +995,17 @@ function recordChild(
 	session: string,
 	env: Env
 ) {
-	const args = [
-		checkmateScript(),
-		'record',
-		explorationId,
-		'--explorer',
-		explorer,
-		'--session',
-		session,
-		'--timeout',
-		String(defaultRecorderTimeout),
-		'--workspace',
-		store.workspace,
-		'--json',
-	]
 	stopIfAborted()
 	return new Promise<{ status: string; detail: Record<string, unknown> }>((resolve) => {
-		const child = spawn(process.execPath, args, {
+		const child = spawn(process.execPath, [checkmateScript(), ...recordChildArgs], {
 			cwd: store.workspace,
 			env: { ...env, CHECKMATE_ACTOR: actor, CHECKMATE_WORK: token },
-			stdio: ['ignore', 'pipe', 'inherit'],
+			stdio: ['pipe', 'pipe', 'inherit'],
 			detached: true,
 		})
 		hold(child)
+		child.stdin.on('error', () => {})
+		child.stdin.end(JSON.stringify({ explorationId, explorer, session, timeoutSeconds: defaultRecorderTimeout }))
 		let output = ''
 		child.stdout.setEncoding('utf8')
 		child.stdout.on('data', (text: string) => (output += text))
@@ -1524,11 +1512,9 @@ export function knownAnswersOn(
 
 export function usedAnswers(events: ExplorationEvent[]) {
 	const used = new Set<string>()
-	let pending: string[] = []
-	for (const item of events) {
-		if (item.step === 'follow') pending = item.detail.answers as string[]
-		if (item.step === 'followed' && item.status === 'completed') for (const id of pending) used.add(id)
-	}
+	for (const item of events)
+		if (item.step === 'followed' && item.status === 'completed')
+			for (const id of item.detail.answers as string[]) used.add(id)
 	return used
 }
 
@@ -1942,65 +1928,71 @@ function requireFreePlan(store: Store, planId: string, at: string) {
 export type StopRecord = { background?: boolean }
 
 export function recordStop(store: Store, actor: string | undefined, input: StopInput & StopRecord): Reply {
+	return write(
+		store,
+		{ actor, command: 'explore stop', subject: input.explorationId, input },
+		(operationId, at, who) => insertStop(store, input, operationId, at, who)
+	)
+}
+
+export function insertStop(store: Store, input: StopInput & StopRecord, operationId: string, at: string, who: string) {
 	const id = input.explorationId
 	const reason = input.reason?.trim() ?? ''
 	const explorer = input.explorer
-	return write(store, { actor, command: 'explore stop', subject: id, input }, (operationId, at, who) => {
-		const row = explorationRow(store, id)
-		const events = explorationEvents(store, id)
-		const state = explorationState(store, id)
+	const row = explorationRow(store, id)
+	const events = explorationEvents(store, id)
+	const state = stateOf(events, phaseWork(store, id, new Date(at)))
+	requireCondition(
+		explorer === undefined || startOf(events)?.path !== 'session',
+		`Exploration ${id} runs in a session. Checkmate cannot end one tester of a session.`,
+		`Stop the test: checkmate explore stop ${id}. Then end its testers in the session.`
+	)
+	requireCondition(
+		runningStates.includes(state),
+		`Exploration ${id} is ${state}. Only a running exploration can stop.`,
+		`Run checkmate explore show ${id}.`
+	)
+	if (explorer !== undefined) {
+		const launched = events.some((item) => item.step === 'launch' && item.explorer === explorer)
 		requireCondition(
-			explorer === undefined || startOf(events)?.path !== 'session',
-			`Exploration ${id} runs in a session. Checkmate cannot end one tester of a session.`,
-			`Stop the test: checkmate explore stop ${id}. Then end its testers in the session.`
+			launched,
+			`Exploration ${id} has no running tester named ${explorer}.`,
+			`Run checkmate explore status ${id} to read the testers.`
 		)
 		requireCondition(
-			runningStates.includes(state),
-			`Exploration ${id} is ${state}. Only a running exploration can stop.`,
-			`Run checkmate explore show ${id}.`
+			!testerStopOf(events, explorer) &&
+				!events.some((item) => item.step === 'end' && item.explorer === explorer),
+			`Tester ${explorer} of exploration ${id} has ended.`,
+			`Run checkmate explore status ${id}.`
 		)
-		if (explorer !== undefined) {
-			const launched = events.some((item) => item.step === 'launch' && item.explorer === explorer)
-			requireCondition(
-				launched,
-				`Exploration ${id} has no running tester named ${explorer}.`,
-				`Run checkmate explore status ${id} to read the testers.`
-			)
-			requireCondition(
-				!testerStopOf(events, explorer) &&
-					!events.some((item) => item.step === 'end' && item.explorer === explorer),
-				`Tester ${explorer} of exploration ${id} has ended.`,
-				`Run checkmate explore status ${id}.`
-			)
-		}
-		addEvent(
-			store,
-			id,
-			{
-				step: 'stop',
-				explorer: explorer ?? null,
-				status: 'completed',
-				detail: { actor: who, reason, was: state, ...(input.background ? { ending: true } : {}) },
-			},
-			operationId,
-			at
-		)
-		const work = explorer === undefined ? explorationWork(store, id) : undefined
-		const open = work && ['requested', 'claimed'].includes(showWork(store, work, new Date(at)).data.state as string)
-		if (open) insertCancel(store, operationId, at, who, { workId: work, reason: stopWords(who, reason) })
-		return {
-			reply: completed(id, {
-				explorationId: id,
-				planId: row.plan_id,
-				explorer: explorer ?? null,
-				was: state,
-				reason,
-				actor: who,
-				...(open ? { workId: work } : {}),
-			}),
-			subjects: [`exploration:${id}`, `plan:${row.plan_id}`, ...(open ? [`work:${work}`] : [])],
-		}
-	})
+	}
+	addEvent(
+		store,
+		id,
+		{
+			step: 'stop',
+			explorer: explorer ?? null,
+			status: 'completed',
+			detail: { actor: who, reason, was: state, ...(input.background ? { ending: true } : {}) },
+		},
+		operationId,
+		at
+	)
+	const work = explorer === undefined ? explorationWork(store, id) : undefined
+	const open = work && ['requested', 'claimed'].includes(showWork(store, work, new Date(at)).data.state as string)
+	if (open) insertCancel(store, operationId, at, who, { workId: work, reason: stopWords(who, reason) })
+	return {
+		reply: completed(id, {
+			explorationId: id,
+			planId: row.plan_id,
+			explorer: explorer ?? null,
+			was: state,
+			reason,
+			actor: who,
+			...(open ? { workId: work } : {}),
+		}),
+		subjects: [`exploration:${id}`, `plan:${row.plan_id}`, ...(open ? [`work:${work}`] : [])],
+	}
 }
 
 // A stop that ends its processes in the background is pending until its stop-end step. A stop with no
@@ -2294,7 +2286,7 @@ export function explorationStatus(store: Store, explorationId: string) {
 	const follow = followState(events, work)
 	const warnings = [...new Set(events.flatMap((item) => (item.detail.warnings ?? []) as string[]))]
 	return {
-		...explorationCost(events),
+		...explorationTotal(store, explorationId),
 		...(warnings.length ? { warnings } : {}),
 		explorationId: row.exploration_id,
 		workId: explorationWork(store, row.exploration_id) ?? null,

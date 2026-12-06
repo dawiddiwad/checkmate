@@ -43,7 +43,6 @@ const operatorCommands = [
 	['test'],
 	['explore', 'start'],
 	['explore', 'follow'],
-	['explore', 'finish'],
 	['explore', 'stop'],
 	['explore', 'permit'],
 	['run', 'begin'],

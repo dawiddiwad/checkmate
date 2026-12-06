@@ -58,7 +58,11 @@ export function setPlanMode(
 }
 
 function requireNoOpenQa(store: Store, planId: string, at: string) {
-	const work = openWork(store, 'qa', new Date(at)).find((item) => item.subject === planId)
+	const work = openWork(store, 'qa', new Date(at)).find((item) =>
+		item.type === 'qa.execute'
+			? one(store, 'SELECT 1 FROM runs WHERE run_id = ? AND plan_id = ?', item.subject, planId)
+			: item.subject === planId
+	)
 	requireCondition(
 		!work,
 		`Plan ${planId} has open QA work ${work?.workId} (${work?.type}). The mode cannot change while it is open.`,

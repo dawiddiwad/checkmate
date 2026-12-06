@@ -1684,7 +1684,10 @@ export function checkWork(store: Store, workId: string, reply: unknown, types: W
 export type WorkDetail = ReturnType<typeof workDetail>
 
 // A test in a host session goes to that session, whatever the QA route names.
-function shownRoute(store: Store, body: WorkBody): Route | null {
+function shownRoute(
+	store: Store,
+	body: WorkBody
+): Route | { key: string; consumer: 'session'; claimSeconds: number; harness?: never; name?: never } | null {
 	if (!isRouted(body.type)) return null
 	if (workTypes[body.type]?.sessionOnly?.(store, body))
 		return { key: 'qa', consumer: 'session', claimSeconds: sessionSecondsOf(store) }
@@ -2003,8 +2006,10 @@ export function dispatchWork(store: Store, env: Env, turns = false) {
 	const started: string[] = []
 	const failed: string[] = []
 	const stranded: string[] = []
+	const now = new Date()
 	for (const workId of unfinishedWork(store)) {
-		if (!turns && !isRouted(loadWork(store, workId, new Date()).body.type)) continue
+		const [work] = readableWork(store, workId, now)
+		if (!work || (!turns && !isRouted(work.body.type))) continue
 		const runner = startRunnerOf(store, workId, env)
 		if (runner === 'started') started.push(workId)
 		else if (runner?.startsWith('not started')) failed.push(`${workId}: ${runner}`)

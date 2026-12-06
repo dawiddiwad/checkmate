@@ -323,7 +323,7 @@ Checkmate derives the state of a work from its events and the clock. No command 
 | `expired`   | The deadline passed, or the last attempt expired. This state is final.               |
 | `cancelled` | A person or Checkmate stopped the work. This state is final.                         |
 
-`work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`. The default is the claim time of the route of the service, or 120 seconds. A claim of the kind `human` has another default: 8 hours, or `claimSeconds` of the service when the effective route of the work type is `human`. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores a repeated `--seq`. `--items` reads a JSON array of progress items on standard input. One report is one progress event. A report without items renews the claim. A `process` item needs a built-in consumer.
+`work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`. The default is the claim time of the route of the service, or 120 seconds. A claim of the kind `human` has another default: 8 hours, or `claimSeconds` of the service when the effective route of the work type is `human`. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores each `--seq` at or below the highest accepted sequence of that claim. `--items` reads a JSON array of progress items on standard input. One report is one progress event. A report without items renews the claim. A `process` item needs a built-in consumer.
 
 `work finish` runs the completion check of the work type. `--reply` reads the JSON reply on standard input. A check that fails returns `rejected` with reasons. The claim stays open, so repair and finish again. A repeated finish with the same token returns the stored reply. A finish with an old token is refused.
 
@@ -341,7 +341,7 @@ Checkmate derives the state of a work from its events and the clock. No command 
 
 The `work report`, `work finish`, `work fail`, `lease request`, and `lease release` commands take the token from `--token` or `CHECKMATE_WORK`. If you supply both, use the same token. Set `CHECKMATE_WORK` to the token when a consumer writes records under its claim. This applies to the commands of the plugin CLI and to the action tools. Each of these write commands then records the work ID in its operation. A token that is not live refuses the write before it changes a record. Checkmate checks the claim again inside the transaction of each write. The built-in QA consumer gives its token to each worker that it starts in `CHECKMATE_WORK`.
 
-Before each write command of `work`, Checkmate records the pending requeues and expiries. A read shows the derived state and writes nothing.
+Mutating work and lease commands settle pending requeues and expiries. An explicit-token action checks its claim before it can settle unrelated work. A read shows the derived state. `work wait` can store the expiry at the end of the wait.
 
 ### Work over HTTP
 
@@ -361,7 +361,7 @@ Each call needs `Authorization: Bearer <route token>` and no `Origin` header. Ea
 
 A token file must have mode 0600. Checkmate does not use a token from a file that the group or others can read or write. It writes a new token to a new file with mode 0600 and replaces the old file. Give the new token to the external system.
 
-A route token sees and claims only the work that its route owns. Checkmate checks this again inside the transaction of each write, after it gets the write lock. A claim records the route name as the consumer, the kind `external`, and the actor `<service>:<name>`, for example `qa:ci-runner`. The claim token in `report_work`, `finish_work`, `fail_work`, `lease_resource`, and `release_resource` works as it does in the CLI.
+A route token sees and claims only the work that its route owns. Checkmate compares the authenticated route name and key inside the transaction of each write, after it gets the write lock. If the route loses the work while prepare runs, the old route receives no grant. A claim records the route name as the consumer, the kind `external`, and the actor `<service>:<name>`, for example `qa:ci-runner`. The claim token in `report_work`, `finish_work`, `fail_work`, `lease_resource`, and `release_resource` works as it does in the CLI.
 
 | HTTP status | Meaning                                                              |
 | ----------- | -------------------------------------------------------------------- |
@@ -374,7 +374,7 @@ A route token sees and claims only the work that its route owns. Checkmate check
 
 ### Work in the review UI
 
-A person can consume each work type in the review UI. Activity lists the open work first. Open a work to see its page at `/work/<workId>`. The page shows the state, the route, the claim, the input, and the events of the work.
+A person can take QA and Factory work in the review UI. Activity lists the open work first. Open a work to see its page at `/work/<workId>`. The page shows the state, the route, the claim, the input, and the events of the work.
 
 | Action    | What it does                                                                                                                         |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -409,7 +409,6 @@ A route names the consumer of a service or of one work type. Settings > Services
 | Consumer   | What happens after the request                                                                 |
 | ---------- | ---------------------------------------------------------------------------------------------- |
 | `builtin`  | Checkmate starts a detached runner, `checkmate work run <workId>`. The runner claims the work. |
-| `session`  | The host session takes the work.                                                               |
 | `external` | Nothing. The external system polls and claims. Its route needs a `name`.                       |
 | `human`    | Nothing. A person takes the work.                                                              |
 
@@ -419,7 +418,7 @@ A route names the consumer of a service or of one work type. Settings > Services
 - `plan promote` and `plan mode` are guarded and have no route. The operator or the chat assistant can run them.
 - A built-in oracle route needs `"confirmed": "ai-oracle"`. With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.
 - `assistant.turn` has no route. Checkmate refuses a route for it.
-- A person can take any work that has no live claim, whatever its route says.
+- A person can take unclaimed QA or Factory work. Oracle decisions use their own commands and forms. A host session starts when a test explicitly uses `--session`.
 - `claimSeconds` of a service route is the default claim time of its work. `harness` of a built-in route is `claude` or `pi`. Without it, the runner uses the coding harness of the workspace. The host keeps the models, the credentials, and the permissions.
 
 The runner claims the work as `<service>:<harness>`, for example `qa:claude`, with the kind `builtin`. Checkmate checks the route again inside the write of the claim. A claim with the kind `builtin` needs a built-in route. The runner gives the claim token to the built-in consumer of the work type in `CHECKMATE_WORK`, and an abort signal. The signal stops the consumer when the claim is no longer live, for example after a cancel or an expiry. The runner ends 10 seconds later. A work type that has no built-in consumer in this version fails with the cause `agent_unavailable`. The runner writes its output to `.checkmate/tmp/work-<workId>.log`.
@@ -442,7 +441,7 @@ Checkmate starts at most one runner for each attempt of a work. It marks the att
 | `exploreAgain`          | The result of `qa.explore` of an exploratory plan whose rules are not clean. | The next `qa.explore` on the same build and instance, until the plan has `maxExplorations` explorations on that build.                        |
 
 - A link requests through the same checks as a person. Its actor is `checkmate:link:<name>`. The cause of the work is the trigger work.
-- A link requests one work for one trigger. A repeated trigger write requests nothing more.
+- A repeated trigger write requests nothing more. When an answer arrives after an open reviser saves its revision, completion requests one further revise if the answer is still pending and the link is on.
 - When a check refuses, the link requests nothing and records the reason. The trigger write still succeeds. The plan page lists the links of the plan with their reasons.
 - `work show` gives `link` for a work that a link requested. The work page shows "Requested by a link".
 - A link never decides for the oracle. It only requests work.
@@ -478,7 +477,7 @@ Checkmate requests the work in the transaction of the record that creates the wa
 
 The claim token of an oracle work decides only the wait of that work. Each decision command checks this inside its write, before it records the decision. The check does not depend on the state of the other work: a decision on another wait under that token is refused when the other work is open, failed, expired, or missing, and nothing is written. The operator and the chat assistant can decide any Oracle wait. A QA or Factory token cannot decide an Oracle wait.
 
-A wait that ends with no decision cancels its work. When a work is cancelled and its wait is still open, the next write requests a new work. Checkmate does not request a failed or expired work again. Its wait stays in the inbox, and a person decides it with the same decision command or in the review UI. When that wait ends, Checkmate adds the event `wait_ended` to the failed or expired work. If the same wait opens again later, it is a new wait and gets new work. The key of `oracle.approve` includes the SHA-256 digest of the plan revision, so a plan that changes gets new approval work. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. The hold and the work end at the same time. Checkmate does not request it again.
+A wait that ends with no decision cancels its work. When a work is cancelled and its wait is still open, the next write requests a new work. Failed or expired work stays with the wait until its route changes or the wait ends. A change to the route requests fresh work for a still-open wait. A person can also decide it with the same decision command or in the review UI. When that wait ends, Checkmate adds the event `wait_ended` to the failed or expired work. If the same wait opens again later, it is a new wait and gets new work. The key of `oracle.approve` includes the SHA-256 digest of the plan revision, so a plan that changes gets new approval work. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. The hold and the work end at the same time. A permission Stop also stops the tester or cancels the exploration or chat turn in the decision write.
 
 The dedupe key of an oracle work is its type and the SHA-256 digest of the identity fields of the wait, for example the plan ID and the gap ID. Two different waits cannot have the same key. A dedupe key is unique among the unfinished works of one type.
 

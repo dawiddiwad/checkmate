@@ -1,6 +1,6 @@
 # CLI and record reference
 
-This version uses schema version 12 of the workspace database. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
+This version uses schema version 13 of the workspace database. Schema version 13 removes the table `handoffs`: a claim shows its Factory fix work in `fix`. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
 
 Use `checkmate --help` for the complete command list from the installed version. Add `--json` for structured output. Add `--workspace <path>` to use another project directory.
 
@@ -16,6 +16,8 @@ Use `checkmate --help` for the complete command list from the installed version.
 | Open a plan                                        | `checkmate plan open [planId] --target <targetId@revision> --objective <text> --source <file> [--mode <exploratory\|plan>] [--build <build>]`     |
 | Change the mode of a plan                          | `checkmate plan mode <planId> <exploratory\|plan> --rationale <text>`                                                                             |
 | Request a QA stage                                 | `checkmate qa <setup\|plan\|revise\|execute> <subject>` (`qa plan` also takes `--build <build>`; the default is the build of the plan request)    |
+| Request a build from Factory                       | `checkmate factory build <planId> [--build <build>] [--source <text>]`                                                                            |
+| Request a fix from Factory                         | `checkmate factory fix <planId>` (each open defect) or `checkmate claim handoff <planId> <claimId...>` (chosen claims)                            |
 | Wait for the end of a work                         | `checkmate work wait <workId>`                                                                                                                    |
 | See the next owner and action                      | `checkmate status <planId>`                                                                                                                       |
 | Find work for the oracle                           | `checkmate inbox`                                                                                                                                 |
@@ -200,7 +202,14 @@ A plan in plan mode waits for its first build. An exploratory plan waits only wh
 - With a build in the request, the wait ends when an active instance of the target serves that build.
 - With no build in the request, the wait ends when the target has an active instance.
 
-While the plan waits, its state is `needs_build` and it waits on the factory. The `qa plan` request, `explore open`, the start of an exploration, and the start of a follow-up are refused with the reason, for example `Plan SHOP-12 waits for build b7. No active instance of shop serves it.` The hint and the `next` line of the status give the command that ends the wait: `checkmate target instance add <targetId> <name> --entry <entry>=<URL of build> --build <build>`.
+While the plan waits, its state is `needs_build` and it waits on the factory. The `qa plan` request, `explore open`, the start of an exploration, and the start of a follow-up are refused with the reason, for example `Plan SHOP-12 waits for build b7. No active instance of shop serves it.`
+
+Checkmate does not request the build by itself. The hint and the `next` lines of the status give two ways to end the wait:
+
+1. Request the build from Factory: `checkmate factory build <planId>`. See [Factory work](#factory-work). While the `factory.build` work is open, the reason adds `Factory work <workId> (factory.build) is <state>.`, and the first `next` line is `checkmate work show <workId>`. The JSON status of the wait gives the open work in `work`: `workId`, `state`, `consumer` (the consumer of a live claim, else null), and `route`.
+2. Register the build by hand: `Or register the build by hand: checkmate target instance add <targetId> <name> --entry <entry>=<URL of build> --build <build>`.
+
+The wait ends by the same rule for both ways: an active instance serves the build. The finish of `factory.build` records that instance.
 
 ## Status and decisions
 
@@ -208,22 +217,22 @@ While the plan waits, its state is `needs_build` and it waits on the factory. Th
 
 Common states:
 
-| State               | Owner   | Meaning                                                                                                                                                                                                            |
-| ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `needs_build`       | factory | The plan waits for its first build.                                                                                                                                                                                |
-| `needs_plan`        | QA      | A plan in plan mode has no plan yet. Request `qa plan`.                                                                                                                                                            |
-| `ready_to_test`     | QA      | A plan can start its first test or exploration. For an exploratory plan with an exploration, the rules are not clean: `why` gives the reasons. An open question that does not block testing is one of the reasons. |
-| `ready_to_promote`  | oracle  | The rules of an exploratory plan are clean on the latest build.                                                                                                                                                    |
-| `needs_answers`     | oracle  | A blocking gap or run gap is open.                                                                                                                                                                                 |
-| `needs_revision`    | QA      | An oracle answer needs a new plan revision. Request `qa revise`.                                                                                                                                                   |
-| `needs_approval`    | oracle  | The latest revision needs approval.                                                                                                                                                                                |
-| `ready_to_run`      | QA      | A test can start.                                                                                                                                                                                                  |
-| `run_in_progress`   | QA      | A run is started.                                                                                                                                                                                                  |
-| `defects_open`      | factory | QA recorded a defect that needs a fix. A defect of a run, also of a findings run, stays open until a retest run closes it.                                                                                         |
-| `needs_retest`      | QA      | A ready test needs a current result.                                                                                                                                                                               |
-| `awaits_acceptance` | oracle  | QA finished; the result needs a decision.                                                                                                                                                                          |
-| `accepted`          | none    | The oracle accepted the required results.                                                                                                                                                                          |
-| `passed`            | none    | An exploratory plan: the current revision is promoted, or each current rule passed on the latest build.                                                                                                            |
+| State               | Owner   | Meaning                                                                                                                                                                                                                                                               |
+| ------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `needs_build`       | factory | The plan waits for its first build. The `next` lines name the open `factory.build` work, or `checkmate factory build <planId>`, and the command that registers the build by hand.                                                                                     |
+| `needs_plan`        | QA      | A plan in plan mode has no plan yet. Request `qa plan`.                                                                                                                                                                                                               |
+| `ready_to_test`     | QA      | A plan can start its first test or exploration. For an exploratory plan with an exploration, the rules are not clean: `why` gives the reasons. An open question that does not block testing is one of the reasons.                                                    |
+| `ready_to_promote`  | oracle  | The rules of an exploratory plan are clean on the latest build.                                                                                                                                                                                                       |
+| `needs_answers`     | oracle  | A blocking gap or run gap is open.                                                                                                                                                                                                                                    |
+| `needs_revision`    | QA      | An oracle answer needs a new plan revision. Request `qa revise`.                                                                                                                                                                                                      |
+| `needs_approval`    | oracle  | The latest revision needs approval.                                                                                                                                                                                                                                   |
+| `ready_to_run`      | QA      | A test can start.                                                                                                                                                                                                                                                     |
+| `run_in_progress`   | QA      | A run is started.                                                                                                                                                                                                                                                     |
+| `defects_open`      | factory | QA recorded a defect that needs a fix. A defect of a run, also of a findings run, stays open until a retest run closes it. The `next` lines name `checkmate factory fix <planId>`. For an open claim, they also name `checkmate claim handoff <planId> <claimId...>`. |
+| `needs_retest`      | QA      | A ready test needs a current result. Or Factory delivered a build that the plan has not tested, while a defect is open: the reason names the build, the instance, and the work, and the `next` line retests on them.                                                  |
+| `awaits_acceptance` | oracle  | QA finished; the result needs a decision.                                                                                                                                                                                                                             |
+| `accepted`          | none    | The oracle accepted the required results.                                                                                                                                                                                                                             |
+| `passed`            | none    | An exploratory plan: the current revision is promoted, or each current rule passed on the latest build.                                                                                                                                                               |
 
 The owner is `waitsOn` in the status: `oracle`, `qa`, `factory`, or `none`. QA owns the rules, the tests, the observations, and the evidence, so `needs_plan` and `needs_revision` wait on `qa`. `checkmate plan list --waits-on <oracle|qa|factory|none>` lists the plans of one owner.
 
@@ -287,7 +296,7 @@ See [Factory workflows](factory.md) for the complete paths and the ownership rul
 
 ## Work
 
-A work is one unit that Checkmate hands to a service. Its type names the service, for example `qa.explore`. The [work envelope](../plugin/contracts/work.schema.json) does not change after the request. Checkmate requests oracle work itself. The exploration commands and the `qa` commands request QA work. No command requests work of another service in this version. The commands below read and handle work that exists.
+A work is one unit that Checkmate hands to a service. Its type names the service, for example `qa.explore`. The [work envelope](../plugin/contracts/work.schema.json) does not change after the request. Checkmate requests oracle work itself. The exploration commands and the `qa` commands request QA work. The `factory` commands and `claim handoff` request Factory work. A lease grant requests `factory.prepare`, and the recovery requests `factory.cleanup`. See [Factory work](#factory-work). The commands below read and handle work that exists.
 
 ```sh
 checkmate work list [--open] [--service <qa|factory|oracle|assistant>] [--subject <id>]
@@ -404,6 +413,7 @@ A route names the consumer of a service or of one work type. Settings > Services
 | `human`    | Nothing. A person takes the work.                                                              |
 
 - A work type route wins over the route of its service. The defaults are QA `builtin`, Factory `human`, and Oracle `human`.
+- Factory has no built-in agent. `services save` refuses a `builtin` route for `factory` or for a Factory work type: `Factory has no built-in agent in this version. Route <where> to an external consumer or to a person.` A stored setting can be older than this rule, so each Factory request also refuses a built-in route inside its write.
 - `oracle.approve` and `oracle.accept` are guarded. The route of the oracle does not apply to them. They stay with a person until you give each of them a work type route. A person can always decide them. A claim of another kind decides them only when the route of that type names its kind.
 - `plan promote` and `plan mode` are guarded and have no route. Checkmate refuses them under a work claim.
 - A built-in oracle route needs `"confirmed": "ai-oracle"`. With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.
@@ -486,7 +496,7 @@ The harness of an exploration is fixed at the request. When the built-in QA rout
 
 #### The data of the target
 
-The request runs no prepare command. The request can wait a long time for its consumer. Checkmate runs the prepare command of the target when it grants the leases of the `qa.explore` work, for each consumer. See [Leases](#leases). A consumer that is not built in calls `lease request` after its claim and before it tests.
+The request runs no prepare command. The request can wait a long time for its consumer. Checkmate runs the prepare command of the target when it grants the leases of the `qa.explore` work, for each consumer. With `reset.owner: factory`, the grant requests `factory.prepare` in place of the command. See [Leases](#leases). A consumer that is not built in calls `lease request` after its claim and before it tests.
 
 #### An external consumer
 
@@ -616,7 +626,7 @@ The runner gives each process that it starts the owner mark of the claim in `CHE
 
 - With the token, each write is checked against the live claim inside the write.
 - With no token, each write is refused. The process does not write as a person.
-- With or without the token, it cannot run `work cancel`, `work claim`, `work recover`, `work run`, a `qa` command, `services save`, `plan mode`, or `plan promote`.
+- With or without the token, it cannot run `work cancel`, `work claim`, `work recover`, `work run`, a `qa` command, a `factory` command, `claim handoff`, `services save`, `plan mode`, or `plan promote`.
 - The review UI refuses a QA request form (`Request plan`, `Request revision`, `Execute`) from a process of a claim: `A process of a claim cannot request QA work.` Checkmate finds the process at the other end of the loopback connection with `lsof`. It examines that process and each parent. A process with `CHECKMATE_OWNER` in its environment, or a process that a record in `.checkmate/tmp/owned/` names, is a process of a claim.
 
 The worker, the reset before a test, the close of a tool session, and the selection of a model are children that the runner holds. The runner checks the claim immediately before it starts each agent. Limit: a process that removes the mark and the role from its own environment is not known as an agent. The check of the review UI has more limits. It needs `lsof`. When `lsof` is missing or fails, the request continues. A process that left the parent chain of its claim and hides its environment is not found. The other forms of the review UI do not have this check yet.
@@ -644,6 +654,91 @@ An external consumer or a person claims the work, sets `CHECKMATE_WORK` to the t
 
 After the finish of `qa.execute` by another consumer, the next start or `checkmate cleanup <runId>` runs the cleanup command of the run. The work page in the review UI has a form for each stage type. The form writes the same records under the claim of the page, then finishes the work.
 
+### Factory work
+
+Factory is the development service. It builds and fixes the product under test. It can also prepare and clean the test data of a target. Checkmate has no built-in Factory agent. The default consumer is a person in the review UI. A route can send Factory work to an external system. Checkmate starts no process for Factory work and does not know the processes of Factory. See [Use Checkmate from a factory](factory.md#factory-work) for the workflow and for an external consumer.
+
+| Type              | Subject                      | Requested by                                            | Input                                                                                                                                      |
+| ----------------- | ---------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `factory.build`   | plan ID                      | `factory build`                                         | [`work-factory-build`](../plugin/contracts/work-factory-build.schema.json): `planId`, `targetId`, `build` or null, `source` or null        |
+| `factory.fix`     | plan ID                      | `factory fix`, `claim handoff`                          | [`work-factory-fix`](../plugin/contracts/work-factory-fix.schema.json): `planId`, `targetId`, `claimIds`, `runIds`                         |
+| `factory.prepare` | exploration ID (data marker) | The lease grant of a target with `reset.owner: factory` | [`work-factory-prepare`](../plugin/contracts/work-factory-prepare.schema.json): `targetId`, `instanceId`, `marker`, `leaseId`, `resources` |
+| `factory.cleanup` | exploration ID (data marker) | The recovery, after the release of that grant           | [`work-factory-cleanup`](../plugin/contracts/work-factory-cleanup.schema.json): `targetId`, `instanceId`, `marker`, `leaseId`              |
+
+| Type                           | Reply of the consumer                                                                                                                                                                     | Completion check                                                                                                                   |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `factory.build`, `factory.fix` | [`factory-delivery`](../plugin/contracts/factory-delivery.schema.json): `build`, `instanceId`, `instance` (as the body of `target instance add`), and optional `replaces`, an instance ID | See [The reply of a delivery](#the-reply-of-a-delivery).                                                                           |
+| `factory.prepare`              | [`factory-prepare-reply`](../plugin/contracts/factory-prepare-reply.schema.json): `status` (`completed` or `failed`), `facts`, `reason`                                                   | `completed` needs `facts`, a text of at most 8192 characters. Give an empty text when there are no facts. `failed` needs `reason`. |
+| `factory.cleanup`              | [`factory-cleanup-reply`](../plugin/contracts/factory-cleanup-reply.schema.json): `status` (`completed` or `failed`), `reason`                                                            | `failed` needs `reason`.                                                                                                           |
+
+Each Factory work has two attempts and no deadline. The dedupe keys are `factory.build:<planId>`, `factory.fix:<planId>:<digest of the claims and the runs>`, `factory.prepare:<slot lease ID>`, and `factory.cleanup:<slot lease ID>`. The cause of `factory.prepare` and `factory.cleanup` is the work that holds, or held, the lease. Checkmate requests no Factory work after a result: the links `fixAfterAcceptedClaim`, `retestAfterBuild`, and `planAfterBuild` are not built. The `request_work` tool does not request Factory work.
+
+#### Request Factory work
+
+```sh
+checkmate factory build <planId> [--build <build>] [--source <text>]
+checkmate factory fix <planId>
+checkmate claim handoff <planId> <claimId...>
+```
+
+Each of these is a command of a person. Checkmate does these checks inside the write of the request, after the write lock:
+
+- A process of a claim cannot request Factory work: `A process of a claim cannot request Factory work.`
+- The plan exists.
+- The route of the work type is not built in.
+
+The reply gives `workId`, `type`, `recorded`, `route` (the consumer kind of the route), and the `next` line `checkmate work show <workId>`. The commands have no `--wait`. Run `checkmate work wait <workId>` to wait for the end.
+
+`factory build` requests the build of a plan:
+
+- When the plan has an open `factory.build` work, the command records nothing. It returns that work with `recorded: false`.
+- The build is `--build`, else the build that the [first-build wait](#the-first-build-wait) names, else the build of the plan request. With none of them, the build is null, and Factory chooses the build.
+- When the wait names a build, `--build` must name the same build: `Plan <planId> waits for build <build>, not <other>.`
+- Checkmate refuses a build that the plan has tested (`Plan <planId> has tested build <build>.`) and a build that an active instance of the target serves (`Instance <targetId>/<instanceId> serves build <build>. Nothing to build.`).
+- `--source` is text for Factory, for example a branch, a commit, or a ticket. It is at most 2000 characters.
+
+`factory fix` requests the fix of each open defect of the plan that is in no open fix work: each open claim in the state `observed`, `confirmed`, or `accepted`, and each run with an open defect. When there is none, Checkmate refuses: `Plan <planId> has no open defect outside Factory work.`
+
+`claim handoff` requests the fix of the claims that you name. It records no run.
+
+- Each claim must exist (`Unknown claim <claimId> of plan <planId>.`).
+- Each claim must be `observed`, `confirmed`, or `accepted`: `Claim <claimId> is <state>. Factory fixes an observed, confirmed, or accepted claim.`
+- `claim handoff` has no `--to` and no `--undo`. To stop a fix, cancel its work: `checkmate work cancel <workId> --reason "<why>"`.
+
+A claim or a run is in one open `factory.fix` work at most. Checkmate refuses a claim or a run that another open fix work has: `Claim <claimId> is in open Factory work <workId>.` or `Run <runId> is in open Factory work <workId>.` When the chosen claims and runs are exactly those of an open fix work, the command records nothing. It returns that work with `recorded: false`.
+
+The claim view gives `fix` in place of the earlier `handoff`: the latest `factory.fix` work that names the claim and is open or has a result, as `{ workId, state, build }`. `state` is `requested`, `claimed`, or `result`. `build` is the delivered build after the result, else null. `checkmate claim list` prints `fix=<workId>:<state>`.
+
+#### The reply of a delivery
+
+The consumer of `factory.build` and `factory.fix` finishes the work with the build and the instance that serves it:
+
+```json
+{
+	"build": "shop-build-2",
+	"instanceId": "fix-2",
+	"instance": { "entries": { "web": "http://127.0.0.1:4174" } },
+	"replaces": "local"
+}
+```
+
+The completion check runs inside the write of the finish. It gives each reason that applies:
+
+- The reply fits the schema, and `build` is a valid build.
+- For `factory.build` with a named build in the input, `build` is that build.
+- The plan has not tested the build: `Plan <planId> has tested build <build>. Deliver a build that the plan has not tested.`
+- `instance.build`, when given, is `build`.
+- The instance passes the checks of `target instance add`: the instance ID, the entries of the profile, the production rule, an existing instance with another body, and a retired instance.
+- `replaces`, when given, is an active instance of the target, and it is not `instanceId`.
+
+A finish that fails the check writes nothing. The claim stays open, so correct the reply and finish again. When the check passes, the same write records the instance with the build, and retires the instance that `replaces` names. The instance row has the operation of the finish, and that operation has the work ID. The `completed` detail gives `planId`, `targetId`, `build`, `instanceId`, and `replaced` (the retired instance ID or null). For `factory.fix` it also gives `claimIds` and `runIds`.
+
+After the finish:
+
+- A `factory.build` that serves the build of the first-build wait ends the wait. A plan in plan mode then has the state `needs_plan` on QA.
+- When the plan has an open defect and Factory delivered a build that the plan has not tested, the state is `needs_retest` on QA. The reason is `Factory delivered build <build> on instance <instanceId> (work <workId>).` For an open claim, the `next` line is `checkmate test <planId> --build <build> --instance <instanceId> --allow Read --allow Bash`. For a run defect, it is the `run begin … --retest-of <runId>` line with `--build <build> --instance <instanceId>`. Checkmate uses the latest such delivery of `factory.build` or `factory.fix`.
+- Checkmate requests no retest. A person requests it.
+
 ### Leases
 
 A work holds its leases before it touches the target. A lease is one unit of a resource: a slot of the instance, or one resource of a kind, for example one test account. These work types need leases: `qa.explore`, `qa.follow`, `qa.plan`, and `qa.execute`. A `qa.plan` work and a `qa.execute` work need a slot of their instance and one account, and their grant prepares nothing. A `qa.setup` work and a `qa.revise` work touch no instance and ask for no lease. Checkmate derives the need from the work: the instance, the number of testers, and whether the grant prepares the data. The call gives only the claim token.
@@ -662,12 +757,12 @@ checkmate target lease remove <targetId> <kind>
 
 The field `lease` of the reply of `lease request` gives the result:
 
-| `lease`     | Meaning                                                                                                                                                                                                                                    |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `granted`   | The work holds each lease. The reply gives `marker`, `facts` (the output of the prepare command), `limitAt`, and each lease with its kind, resource ID, `references`, and facts. A repeated request gives the same grant and runs nothing. |
-| `waiting`   | Another work holds a resource, or an older request waits. `position` and `waitsFor` say why. Ask again after `retryAfterSeconds`. With `recoverable: true`, the hold ends when `checkmate work recover` runs.                              |
-| `preparing` | The work holds each lease, and another process runs the prepare command of this grant now. Do not use the target. Ask again after `retryAfterSeconds`.                                                                                     |
-| `refused`   | The reply status is `rejected`, and `reasons` say why. Checkmate cannot grant the lease as the target is set up now. Correct the setup, then ask again under the same claim.                                                               |
+| `lease`     | Meaning                                                                                                                                                                                                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`   | The work holds each lease. The reply gives `marker`, `facts` (the output of the prepare command, or the facts of the Factory reply), `limitAt`, and each lease with its kind, resource ID, `references`, and facts. A repeated request gives the same grant and runs nothing. |
+| `waiting`   | Another work holds a resource, or an older request waits. `position` and `waitsFor` say why. Ask again after `retryAfterSeconds`. With `recoverable: true`, the hold ends when `checkmate work recover` runs.                                                                 |
+| `preparing` | The work holds each lease, and the data is not prepared yet: another process runs the prepare command of this grant now, or the `factory.prepare` work of this grant is open (`waitsFor` names it). Do not use the target. Ask again after `retryAfterSeconds`.               |
+| `refused`   | The reply status is `rejected`, and `reasons` say why. Checkmate cannot grant the lease as the target is set up now. Correct the setup, then ask again under the same claim.                                                                                                  |
 
 Checkmate holds these rules:
 
@@ -677,10 +772,10 @@ Checkmate holds these rules:
 4. One resource has one holder. A rule in the `leases` field of the profile names a resource kind. With `--per work`, a work needs one resource of the kind. With `--per tester`, it needs one for each tester. A new test starts no more testers than the smallest pool of a `per tester` kind. The brief of each tester names its own resource. A kind is required by default: a work that needs more resources than the pool has is refused. A kind set with `--optional` and with no resource is left out of the grant. A retired resource is not granted again. The kind `slot` is reserved.
 5. A lease has no clock of its own. Each end of a claim releases its leases in the transaction of that end: a result, a failure, a cancel, an expiry, a take over, and a give back. `lease release` gives the leases back, or withdraws a waiting request, while the claim stays.
 6. `maxSeconds` ends the claim. The claim expires at the grant time plus the smallest `maxSeconds` of the granted kinds. The reply gives that time in `limitAt`. No report renews the claim past it.
-7. A resource is free only when its previous lease has no unsettled debt and no living hook process. In full: the lease has a stored release, the prepare hook of its grant has no process left, the processes of its claim are proven gone, and the cleanup that its grant owes has run and has no process left. `lease list` and `waitsFor` name the hold. Run `checkmate work recover`.
+7. A resource is free only when its previous lease has no unsettled debt and no living hook process. In full: the lease has a stored release, the prepare hook of its grant has no process left, the processes of its claim are proven gone, and the cleanup that its grant owes has run and has no process left. For a grant of a target with `reset.owner: factory`, a `factory.cleanup` work of its slot lease must also have a result or a cancel. `lease list` and `waitsFor` name the hold. Run `checkmate work recover`.
 8. A hook is one run of a prepare command or of a cleanup command. It has one owner, as a claim has. A write stores the owner. Each process of the hook has `CHECKMATE_HOOK` in its environment, and the hook has a record in `.checkmate/tmp/hooks/` until each of these processes is proven gone. Checkmate ends them with the same function that ends the processes of a claim. The grant stores its prepare command, so a later change of the profile does not change it. Only the owner stores the end of a hook, and only for its own grant or debt. An owner that lost its hook changes nothing.
 9. A cleanup debt belongs to the lease of its grant, not to the marker. A later grant never changes or skips the debt of an earlier grant, also when both are for the same exploration or the same claim: it waits until that cleanup has run. A cleanup command does not start while its lease is not released, the prepare hook of its grant has a process left, or the processes of its claim are not proven gone. Checkmate decides this in the write that takes the debt, after the write lock, and only for a debt that is still owed. This applies to each caller, also to `checkmate cleanup <id>`.
-10. Nothing touches a resource under the live claim of another work. A person can always see a held resource and free it: `lease list` names each hold and its reason, `work cancel` ends a work, `checkmate work recover` ends the processes and runs the cleanup, and `checkmate cleanup <id> --forget` drops a cleanup that cannot pass.
+10. Nothing touches a resource under the live claim of another work. A person can always see a held resource and free it: `lease list` names each hold and its reason, `work cancel` ends a work, `checkmate work recover` ends the processes and runs the cleanup, `checkmate cleanup <id> --forget` drops a cleanup that cannot pass, and `work cancel` of a `factory.cleanup` work drops a Factory cleanup.
 11. Checkmate stores each refusal with its reasons. `lease list`, `work show`, and the reply give them.
 
 A resource record holds names, facts, and `references` to host secrets. It never holds a secret.
@@ -697,7 +792,30 @@ The prepare command of the target:
 - The cleanup command is owed from the grant. It runs after the work has ended and its processes are gone. These commands run it: `work finish`, `work fail`, `work cancel`, `lease request`, and `checkmate work recover`. The built-in runner runs it when its work ends and while it waits for a lease. The review UI server starts `checkmate work recover` as a child after `finish_work` and `fail_work` over HTTP, and when a lease call over HTTP waits on a hold with `recoverable: true`. A cancel in the review UI runs no cleanup: the next of these commands does.
 - When the cleanup command has returned, Checkmate ends each process that it left, and only then is the cleanup done. A cleanup command can run two times after a crash. It must be safe to run two times.
 - `checkmate cleanup <id>` runs the owed cleanup of one run or exploration. `checkmate cleanup <id> --forget` removes the debt and runs nothing. Use it when the stored command can never pass. Remove the data by hand first. Both refuse while the data is in use.
-- With `reset.owner: factory`, Checkmate refuses the grant of a work that prepares. This version has no `factory.prepare` work.
+- With `reset.owner: factory`, Factory prepares and cleans the data in place of a command. See [Data reset by Factory](#data-reset-by-factory).
+
+#### Data reset by Factory
+
+A target with `reset.owner: factory` (`checkmate setup --data factory`) gives the reset of its data to Factory. Checkmate runs no prepare command and no cleanup command for it, and each instance has one slot. This applies to a work whose grant prepares the data: `qa.explore`.
+
+The prepare:
+
+- The write that grants the leases also requests one `factory.prepare` work. Its input names the instance, the marker, the slot lease, and the granted resources that are not the slot. The grant has no hook and no hook owner.
+- While that work is open, `lease request` replies `preparing`. `waitsFor` is `Factory prepares the data: work <workId> (factory.prepare) is <state>.`, `recoverable` is `false`, and `retryAfterSeconds` is 5. The work holds its leases. Do not use the target. A repeated request requests no second prepare.
+- Only the `lease request` of the live claim stores the end of the prepare. The finish of `factory.prepare` does not change a lease. So the consumer must ask again.
+- When the prepare work has a result with the status `completed`, the next request stores `prepared` with the facts, and replies `granted` with those `facts`.
+- Any other end gives the leases back: a result with the status `failed`, a failed work, an expired work, or a cancelled work. The next request stores `prepare_failed` with the reason, releases each lease of the grant, and replies `rejected` with `lease: 'refused'`. The hint is `Factory prepares the data of this target. Read work <workId>, then start the work again.`
+- When the lease ends while its prepare work is open, Checkmate cancels the prepare work in the same transaction. The actor is `checkmate:leases`, and the reason is `The lease of work <workId> ended.` Each end of a claim and `lease release` do this.
+- With a built-in route for `factory.prepare` in a stored setting, the lease request is refused with the text of the route rule.
+
+The cleanup:
+
+- A released Factory grant holds its resources until a `factory.cleanup` work of its slot lease has a result, with any status, or a cancel. This also applies after a refused prepare.
+- Checkmate requests `factory.cleanup` only when the data is not in use: the lease has a stored release, and no process record of the claim is left. These requests it: `checkmate work recover`, `work finish`, `work fail`, `work cancel`, `lease request`, the start of a test or a run, the end of the built-in runner, and the review UI each second. Each released grant gets one open cleanup work at a time.
+- A failed or expired cleanup work does not settle the grant. The next of these calls requests a new cleanup work.
+- While the cleanup work is open, `lease list`, `work show`, and `waitsFor` give: `Work <workId> gave back <resource>, and Factory has not cleaned the data of <markerId>: work <cleanupId> (factory.cleanup) is <state>. Factory finishes it. A person can take it in the review UI, or drop the cleanup: checkmate work cancel <cleanupId> --reason "<why>".` The hold is not recoverable: `checkmate work recover` does not do the work of Factory.
+- Before the request, they give: `Work <workId> gave back <resource>, and the Factory cleanup of <markerId> is not requested yet. Run checkmate work recover.` The hold is recoverable.
+- To free the slot, a person takes the cleanup work in the review UI and finishes it, or cancels it with `checkmate work cancel <cleanupId> --reason "<why>"`. Clean the data by hand before you cancel.
 
 `lease list` reads only. It gives the held leases, the waiting requests with `waitsFor`, and the latest refusals with their reasons. `work show` gives the leases of a work. `work list` gives `lease` for the live claim: `granted`, `waiting`, or null.
 
@@ -716,6 +834,8 @@ These are the known limits:
 - `checkmate work recover` cannot end a process that it cannot prove. It reports the process, and the resource stays held until a person ends the process and runs the command again. When it reports a record in `.checkmate/tmp/owned/` or `.checkmate/tmp/hooks/` that it cannot read, do this: find the processes of that work with `ps`, end each one, delete the record file, and run `checkmate work recover` again. Delete the record only when no process of the work is left.
 - A run holds a slot only while its `qa.execute` work has its claim. `run begin` runs the prepare command, and `run finish` runs the cleanup command, as before. These two commands run outside the lease: a `run begin` on an instance with one slot can reset the data while another work holds the slot, and the cleanup at `run finish` is not a debt of a lease. Do not begin a run on an instance while `lease list` shows a holder. A later version moves the prepare and the cleanup of a run to the grant and the end of the `qa.execute` lease. The reset before each test runs in the runner, as a process of the claim, under the slot.
 - A test in a Claude Code session (`--session`) is not work. Its start runs the prepare command and asks for no lease.
+- Checkmate does not know the processes of an external Factory. A cancel of `factory.prepare` ends the work in the record. The prepare can still run outside Checkmate. The Factory consumer must stop it.
+- With `reset.owner: factory`, only the grant of an exploration requests `factory.prepare`. The grant of `qa.execute` prepares nothing, and `run begin` and `run finish` run no Factory work. Give each run fresh data in another way.
 
 ## Record and limits
 

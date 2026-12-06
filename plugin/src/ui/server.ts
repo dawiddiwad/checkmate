@@ -129,7 +129,7 @@ import type { BulkState } from './bulk.ts'
 import type { FormState } from './forms.ts'
 import type { HookOptions } from './hooks.ts'
 import type { Html } from './html.ts'
-import type { Context, Page, Theme } from './layout.ts'
+import type { Context, Effects, Page, Theme } from './layout.ts'
 import type { EditState } from './screens/plan-edit.ts'
 import type { AdoptError } from './screens/run.ts'
 import type { InstanceForm } from './screens/settings.ts'
@@ -138,7 +138,7 @@ import { answerDefaults, bulkProblem, claimDefaults } from './bulk.ts'
 import { formButton } from './components/button.ts'
 import { heading } from './components/page-heading.ts'
 import { htmlType, imageTypes } from './evidence.ts'
-import { emptyState } from './forms.ts'
+import { emptyState, setupRow, setupSide } from './forms.ts'
 import { createHooks, sameSecret } from './hooks.ts'
 import { createWorkApi } from './work-api.ts'
 import type { WorkTypes } from '../work.ts'
@@ -267,7 +267,8 @@ const documentTypes: Record<string, string> = {
 	json: 'application/json; charset=utf-8',
 	junit: 'application/xml; charset=utf-8',
 }
-const themes: Theme[] = ['system', 'light', 'dark']
+const themes: Theme[] = ['crt', 'contrast']
+const effectsChoices: Effects[] = ['auto', 'on', 'off']
 const maxForm = 256 * 1024
 
 function directory(candidates: string[], file: string) {
@@ -508,12 +509,16 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	function context(request: Request, path = request.url.pathname + request.url.search): Context {
 		const theme = themes.includes(request.cookies.checkmate_theme as Theme)
 			? (request.cookies.checkmate_theme as Theme)
-			: 'system'
+			: 'crt'
+		const effects = effectsChoices.includes(request.cookies.checkmate_effects as Effects)
+			? (request.cookies.checkmate_effects as Effects)
+			: 'auto'
 		return {
 			path,
 			csrf,
 			actor: request.cookies.checkmate_actor?.trim().slice(0, actorLimit) || fallbackActor || null,
 			theme,
+			effects,
 			toast:
 				(request.req.headers['sec-fetch-mode'] ?? 'navigate') === 'navigate' ||
 				request.req.headers['x-checkmate-queue'] === '1'
@@ -549,7 +554,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			status,
 			back: '/',
 			body: html`${heading({ title, sub: message })}
-				<p class="sc-row-btns">
+				<p class="e84-actions">
 					${formButton({ label: 'Needs you', href: '/', emphasis: 'primary' })}
 					${formButton({ label: 'Plans', href: '/plans' })} ${formButton({ label: 'Runs', href: '/runs' })}
 				</p>`,
@@ -594,7 +599,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	function serveFile(request: Request, evidence: { name: string; mediaType: string; bytes: Uint8Array }) {
 		if (evidence.mediaType === htmlType && request.url.searchParams.get('preview') === '1') {
 			const theme = request.url.searchParams.get('theme') ?? request.cookies.checkmate_theme
-			const scheme = theme === 'dark' || theme === 'light' ? theme : 'light dark'
+			const scheme = theme === 'crt' || theme === 'contrast' ? 'dark' : 'light dark'
 			const [first, second] = evidence.bytes
 			const bigEndian = first === 0xfe && second === 0xff
 			const utf16 = bigEndian || (first === 0xff && second === 0xfe)
@@ -869,26 +874,36 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	function actorPage(shown: Context, back: string): Page {
 		return {
 			title: 'Your name',
+			frame: 'Your name',
 			section: null,
 			subjects: ['inbox'],
-			body: html`${heading({ title: 'Your name', sub: 'Checkmate records this name with each decision you make in this browser.' })}
-				<form method="post" action="/actor" class="sc-card narrow">
-					<input type="hidden" name="csrf" value="${csrf}" />
-					<input type="hidden" name="back" value="${back}" />
-					<label class="sc-label" for="actor-name">Name</label>
-					<input
-						id="actor-name"
-						name="actor"
-						required
-						maxlength="${actorLimit}"
-						autocomplete="name"
-						value="${shown.actor ?? ''}"
-					/>
-					<div class="sc-row-btns">
-						${formButton({ label: 'Save name', emphasis: 'primary' })}
-						${formButton({ label: 'Cancel', href: back })}
-					</div>
-				</form>`,
+			body: html`<p class="e84-lede">Checkmate records this name with each decision you make in this browser.</p>
+				<div class="e84-split e84-start__split">
+					<form method="post" action="/actor" class="e84-form e84-start">
+						<input type="hidden" name="csrf" value="${csrf}" />
+						<input type="hidden" name="back" value="${back}" />
+						<div class="e84-setup">
+							${setupRow({
+								id: 'actor-name',
+								label: 'Name',
+								control: html`<input
+									class="e84-input"
+									id="actor-name"
+									name="actor"
+									required
+									maxlength="${actorLimit}"
+									autocomplete="name"
+									value="${shown.actor ?? ''}"
+								/>`,
+							})}
+						</div>
+						<div class="e84-actions e84-start__actions">
+							${formButton({ label: 'Save name', emphasis: 'primary' })}
+							${formButton({ label: 'Cancel', href: back })}
+						</div>
+					</form>
+					${setupSide({ help: html`<p>Checkmate keeps the name in a cookie of this browser and records it with each decision.</p>` })}
+				</div>`,
 		}
 	}
 
@@ -1228,8 +1243,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			status: 422,
 			back,
 			body: html`${heading({ title: 'Nothing was done' })}
-				<p class="sc-error" role="alert" ${field ? html`data-field="${field}"` : ''}>${message}</p>
-				<p class="sc-row-btns">${formButton({ label: 'Go back', href: back, emphasis: 'primary' })}</p>`,
+				<p class="e84-field__error" role="alert" ${field ? html`data-field="${field}"` : ''}>${message}</p>
+				<p class="e84-actions">${formButton({ label: 'Go back', href: back, emphasis: 'primary' })}</p>`,
 		})
 	}
 
@@ -3027,9 +3042,13 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			)
 		const { pathname } = request.url
 		if (pathname === '/theme') {
-			const theme = form.get('theme') as Theme
+			const theme = form.get('theme') as Theme | null
+			const effects = form.get('effects') as Effects | null
 			return redirect(request.res, safeBack(form.get('back')), [
-				cookie('checkmate_theme', themes.includes(theme) ? theme : 'system'),
+				...(theme === null ? [] : [cookie('checkmate_theme', themes.includes(theme) ? theme : 'crt')]),
+				...(effects === null
+					? []
+					: [cookie('checkmate_effects', effectsChoices.includes(effects) ? effects : 'auto')]),
 			])
 		}
 		if (pathname === '/actor') {

@@ -12,7 +12,13 @@ Checkmate turns a ticket into tests that an agent can run. It records the open q
 
 The Human review UI shows what waits for you: the evidence, findings and gaps. You can also chat with your harness directly.
 
-[![The review UI on sample records: the plans list with rules on two builds, the checkout plan on Needs you, a finding with its screenshot and JSON evidence accepted as a defect, a gap answered, a chat turn that saves a gap answer, and a list of more features.](docs/media/ui/review.gif)](docs/media/ui/review.gif)
+<img width="1501" height="843" alt="Zrzut ekranu 2026-11-29 o 22 37 15" src="https://github.com/user-attachments/assets/deb63caf-2269-465c-9dd0-352efa5e0fcb" />
+
+<img width="1489" height="840" alt="Zrzut ekranu 2026-11-29 o 22 38 24" src="https://github.com/user-attachments/assets/51f0b5b0-6450-46d1-b131-40c2cf35fc9a" />
+
+<img width="1497" height="840" alt="Zrzut ekranu 2026-11-29 o 22 37 35" src="https://github.com/user-attachments/assets/b660eff3-3a15-41fc-93a6-874802ca7161" />
+
+<img width="1489" height="838" alt="Zrzut ekranu 2026-11-29 o 22 42 40" src="https://github.com/user-attachments/assets/22536b11-181d-45b4-bb5b-459696f891cc" />
 
 ## In one minute
 

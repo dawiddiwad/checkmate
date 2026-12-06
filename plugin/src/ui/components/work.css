@@ -1,0 +1,16 @@
+.e84-work__reasons > li {
+	display: grid;
+	grid-template-columns: 2ch minmax(0, 1fr);
+}
+.e84-work__reasons > li::before {
+	content: '·' / '';
+	color: var(--muted);
+}
+.e84-work__tests {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+[data-region='work-move'] [data-stale-slot]:empty {
+	display: none;
+}

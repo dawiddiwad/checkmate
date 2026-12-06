@@ -56,9 +56,9 @@ async function showHistory(link) {
 		if (!response.ok) return void location.assign(link.href)
 		const fragment = document.createRange().createContextualFragment(await response.text())
 		const list = link.closest('[data-history]')
-		const before = list.querySelectorAll('ol.history > li').length
+		const before = list.querySelectorAll('ol.e84-versions > li').length
 		list.replaceWith(fragment)
-		const entries = document.querySelectorAll('[data-history] ol.history > li')
+		const entries = document.querySelectorAll('[data-history] ol.e84-versions > li')
 		entries[before]?.querySelector('summary')?.focus()
 		announce(`Showing ${entries.length} revisions`)
 	} catch {

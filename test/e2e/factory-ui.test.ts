@@ -10,6 +10,7 @@ import { fakeClaude } from '../claude.ts'
 import { fixture } from '../fixture.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
+import { shortId } from '../../plugin/src/ui/html.ts'
 
 let browser: Browser
 
@@ -148,7 +149,7 @@ test('A person takes a factory.build work on the work page and finishes it with 
 	await open('cart', '--mode', 'plan', '--build', 'b7')
 	const { page, at } = await browserPage(t, url)
 	await page.goto(at('/plans/cart/request'))
-	assert.match(await block(page).innerText(), /Factory work[\s\S]*Needs build\s+waits on factory/)
+	assert.match(await block(page).innerText(), /Factory work[\s\S]*Needs build\s+waits on factory/i)
 	await block(page).getByRole('button', { name: 'Request build' }).click()
 	await page.waitForURL(/\/work\//)
 	const [work] = await works('factory.build')
@@ -192,7 +193,7 @@ test('A person takes a factory.build work on the work page and finishes it with 
 	const status = await ok(['status', 'cart'])
 	assert.deepEqual([status.state, status.waitsOn], ['needs_plan', 'qa'])
 	await page.goto(at('/plans/cart/request'))
-	assert.match(await block(page).innerText(), /QA work[\s\S]*Needs plan\s+waits on QA/)
+	assert.match(await block(page).innerText(), /QA work[\s\S]*Needs plan\s+waits on QA/i)
 })
 
 test('Stop on the work page cancels the work', async ({ t }) => {
@@ -247,15 +248,15 @@ test('A work that a link requested shows "Requested by a link" on its work page,
 	await page.goto(at(`/work/${fix.work_id}`))
 	assert.match(
 		await page.locator('main').innerText(),
-		/Requested by a link\s+fixAfterAcceptedClaim\. A link in Settings > Services requested this work/
+		/Requested by a link:?\s+Fix after an accepted claim\. A link in Settings › Services requested this work/i
 	)
 	await page.goto(at('/plans/p1/request'))
 	const links = page.locator('[data-region="links"]')
 	const text = await links.innerText()
-	assert.match(text, /Links\s*2/)
+	assert.match(text, /Links\s*2/i)
 	assert.match(
 		text,
-		/exploreAgain after [0-9A-Z]+: requested nothing. Plan p1 has 1 explorations on build b1, the limit of exploreAgain \(1\)\./
+		/Explore again\s+[0-9A-Z…]+\s+Requested nothing\. Plan p1 has 1 explorations on build b1, the limit of exploreAgain \(1\)\./i
 	)
-	assert.equal(await links.getByRole('link', { name: String(fix.work_id) }).count(), 1)
+	assert.equal(await links.getByRole('link', { name: shortId(String(fix.work_id)) }).count(), 1)
 })

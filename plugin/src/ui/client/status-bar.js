@@ -77,7 +77,7 @@ function fitHints() {
 	const drop = (fits) => {
 		for (const hint of order) {
 			if (fits()) return true
-			if (hint.dataset.cap !== '?') hint.hidden = true
+			hint.hidden = true
 		}
 		return fits()
 	}
@@ -117,10 +117,10 @@ export function showHints() {
 	const source = shown
 		.map(([cap, text]) =>
 			cap === '?'
-				? `<button type="button" class="sc-key-hint" data-cap="?" data-keys-open><kbd class="sc-key">?</kbd><span class="sc-key-text">${text}</span></button>`
-				: `<span class="sc-key-hint" data-cap="${cap}">${capsOf(cap)
-						.map((one) => `<kbd class="sc-key">${glyphHtml(one)}</kbd>`)
-						.join('')}${text}</span>`
+				? `<button type="button" class="e84-hint" data-cap="?" data-keys-open><kbd class="e84-key">?</kbd><span>${text}</span></button>`
+				: `<span class="e84-hint" data-cap="${cap}">${capsOf(cap)
+						.map((one) => `<kbd class="e84-key">${glyphHtml(one)}</kbd>`)
+						.join('')}<span>${text}</span></span>`
 		)
 		.join('')
 	if (hints.dataset.source !== source) {
@@ -138,8 +138,24 @@ export function announce(text) {
 	setTimeout(() => (announcer.textContent = text), 50)
 }
 
+function onWidth(element, fit) {
+	if (!element) return
+	let width = element.clientWidth
+	new window.ResizeObserver(() => {
+		if (element.clientWidth === width) return
+		width = element.clientWidth
+		fit()
+	}).observe(element)
+}
+
 export function attachStatusBar() {
 	window.addEventListener('resize', fitPath)
+	onWidth(hints, fitHints)
+	onWidth(document.querySelector('[data-where] ol'), fitPath)
+	document.fonts.ready.then(() => {
+		fitPath()
+		showHints()
+	})
 	window.addEventListener('resize', () => {
 		dockRoom()
 		showHints()

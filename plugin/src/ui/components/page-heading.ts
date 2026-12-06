@@ -5,12 +5,12 @@ export type Crumbs = Array<[string, string | null]>
 
 export function crumbBar({ crumbs }: { crumbs: Crumbs | undefined }) {
 	if (!crumbs?.length) return html``
-	return html`<p class="sc-crumb">
+	return html`<nav class="e84-crumb" aria-label="Path">
 		${crumbs.map(([label, href], index) => [
-			index ? html` › ` : '',
+			index ? html`<span class="e84-crumb__sep" aria-hidden="true"></span>` : '',
 			href ? html`<a href="${href}">${label}</a>` : html`<span aria-current="page">${label}</span>`,
 		])}
-	</p>`
+	</nav>`
 }
 
 export type Heading = {
@@ -23,12 +23,13 @@ export type Heading = {
 }
 
 export function heading({ title, sub = null, crumbs, meta = '', actions = '', extra = '' }: Heading) {
-	return html`<header class="sc-h">
-		<div class="sc-h-text">
+	return html`<header class="e84-heading">
+		<div class="e84-heading__text">
 			${crumbs ? crumbBar({ crumbs }) : ''}
-			<h1>${title}</h1>
-			${meta ? html`<div class="sc-h-meta">${meta}</div>` : ''} ${sub ? html`<p>${sub}</p>` : ''}
+			<div class="e84-heading__title" data-heading>${title}</div>
+			${meta ? html`<div class="e84-statline">${meta}</div>` : ''}
+			${sub ? html`<p class="e84-lede">${sub}</p>` : ''}
 		</div>
-		${actions ? html`<div class="sc-h-act">${actions}</div>` : ''} ${extra}
+		${actions ? html`<div class="e84-actions">${actions}</div>` : ''} ${extra}
 	</header>`
 }

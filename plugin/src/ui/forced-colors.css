@@ -1,9 +1,8 @@
 @media (forced-colors: active) {
-	.glyph {
-		forced-color-adjust: none;
-		background: CanvasText;
+	.e84-crt::after {
+		display: none;
 	}
-	:is(.sc-row, .sc-rail-row, .sc-plan, .sc-drawer-top, .sc-file, .sc-cell).is-sel {
+	.is-sel {
 		forced-color-adjust: none;
 		background: Highlight;
 		color: HighlightText;
@@ -13,8 +12,5 @@
 	.is-sel :is(*) {
 		color: HighlightText;
 		border-color: HighlightText;
-	}
-	.is-sel .glyph {
-		background: HighlightText;
 	}
 }

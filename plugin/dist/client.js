@@ -4,21 +4,12 @@
   function plural(count, one, many = `${one}s`) {
     return `${count} ${count === 1 ? one : many}`;
   }
-  var glyphNames = {
-    "\u25CF": "dot",
-    "\u25CB": "ring",
-    "\u2191": "up",
-    "\u2193": "down",
-    "\u2190": "left",
-    "\u2192": "right",
-    "\u25B8": "closed",
-    "\u25BE": "open"
-  };
+  var glyphText = { "\u25CF": "\u2588", "\u25CB": "\xB7", "\u25B8": "\u25BA", "\u25BE": "\u25BC" };
   var keyNames = { "\u2191": "Up", "\u2193": "Down", "\u2190": "Left", "\u2192": "Right" };
   function glyphHtml(text) {
     return text.replace(/[●○↑↓←→▸▾]/g, (symbol) => {
-      const name = keyNames[symbol] ? `<span class="sc-sr">${keyNames[symbol]}</span>` : "";
-      return `<span class="glyph g-${glyphNames[symbol]}" aria-hidden="true"></span>${name}`;
+      const name = keyNames[symbol] ? `<span class="e84-sr">${keyNames[symbol]}</span>` : "";
+      return `<span class="e84-glyph" aria-hidden="true">${glyphText[symbol] ?? symbol}</span>${name}`;
     });
   }
   function duration(ms) {
@@ -64,7 +55,7 @@
   function dockRoom() {
     const bulk2 = document.querySelector("[data-bulk]:not([hidden])")?.offsetHeight ?? 0;
     const message = document.querySelector("[data-say-strip]:not([hidden])")?.offsetHeight ?? 0;
-    const note = document.querySelector(".toast");
+    const note = document.querySelector("[data-toast]");
     if (note) note.hidden = false;
     let toast2 = note?.offsetHeight ?? 0;
     if (note && bulk2 && bulk2 + message + toast2 > window.innerHeight / 3) {
@@ -80,7 +71,7 @@
   function showToast(text) {
     document.querySelector("[data-toast]")?.remove();
     const note = document.createElement("div");
-    note.className = "toast";
+    note.className = "e84-notice e84-notice--toast";
     note.setAttribute("role", "status");
     note.dataset.toast = "";
     note.textContent = text;
@@ -153,7 +144,7 @@
       download.setAttribute("download", link.dataset.name ?? "");
     }
     for (const tools of viewer.querySelectorAll("[data-viewer-tools]"))
-      tools.hidden = tools.dataset.targeterTools !== kind;
+      tools.hidden = tools.dataset.viewerTools !== kind;
     viewerImage.hidden = kind !== "image";
     viewerText.hidden = kind !== "text";
     viewerNote.hidden = true;
@@ -505,7 +496,8 @@
         if (state.level === "nav") return row.getAttribute("aria-expanded") === "false" ? "expand" : "enter list";
         if (state.level === "detail") return row.dataset.href ? "view" : null;
         if (state.level === "viewer") return null;
-        if (row.classList.contains("is-many") || row.querySelector(":scope > .asks")) return "options";
+        if (row.classList.contains("is-many") || row.querySelector(":scope > .e84-row__options--asks"))
+          return "options";
         return row.dataset.href ? "open" : null;
       }
     },
@@ -574,11 +566,11 @@
     { caps: ["\u2190", "\u2192"], help: "Move the caret. The arrows do not move the highlight while you type." }
   ];
   function keyCaps(caps) {
-    return caps.map((cap) => `<kbd class="sc-key">${glyphHtml(cap)}</kbd>`).join("");
+    return caps.map((cap) => `<kbd class="e84-key">${glyphHtml(cap)}</kbd>`).join("");
   }
   function keysTable() {
-    const row = (entry) => `<tr><th scope="row"><span class="sc-keyset">${keyCaps(entry.caps)}</span></th><td>${entry.help}</td></tr>`;
-    return `<table class="sc-table sc-keys-table">${keyTable.map(row).join("")}<tr><th scope="row" colspan="2" class="sc-keys-sub">In a text field</th></tr>${fieldTable.map(row).join("")}</table><p class="sc-note">Tab moves between the regions: the top bar, the navigator, the list, the record, and the status bar. Inside a region the arrows move. Each action also works with the mouse.</p>`;
+    const row = (entry) => `<tr><th scope="row"><span class="e84-keyset">${keyCaps(entry.caps)}</span></th><td>${entry.help}</td></tr>`;
+    return `<table class="e84-table e84-keys">${keyTable.map(row).join("")}<tr><th scope="row" colspan="2" class="e84-keys__sub">In a text field</th></tr>${fieldTable.map(row).join("")}</table><p class="e84-note">F1 to F10 press the keys of the bar at the bottom. Tab moves between the regions: the navigator, the list, the record, and the status bar. Inside a region the arrows move. Each action also works with the mouse.</p>`;
   }
   function typingIn(target) {
     return target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
@@ -619,8 +611,18 @@
       form.requestSubmit();
     }
   }
+  function functionKey(event) {
+    const match = /^F(\d{1,2})$/.exec(event.key);
+    if (!match || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+    const key = document.querySelector(`[data-fkey="${match[1]}"]`);
+    if (!key) return false;
+    event.preventDefault();
+    key.click();
+    return true;
+  }
   function attachKeyboard() {
     document.querySelector("[data-keys-table]").innerHTML = keysTable();
+    document.addEventListener("keydown", (event) => functionKey(event), true);
     document.addEventListener("keydown", (event) => {
       if (trapViewer(event)) return;
       if (viewer && !viewer.hidden) {
@@ -668,7 +670,7 @@
         return;
       if (!inRecords && (event.key === "Enter" || event.key === " ")) return;
       const leavesFold = fold && event.key === "ArrowLeft";
-      if (!inRecords && !leavesFold && /^Arrow/.test(event.key) && target.closest?.("form, details, .menu-list"))
+      if (!inRecords && !leavesFold && /^Arrow/.test(event.key) && target.closest?.("form, details, .e84-menu__list"))
         return;
       const entry = keyTable.find((each) => each.test(event));
       if (!entry) return;
@@ -746,7 +748,7 @@
     const drop = (fits) => {
       for (const hint of order) {
         if (fits()) return true;
-        if (hint.dataset.cap !== "?") hint.hidden = true;
+        hint.hidden = true;
       }
       return fits();
     };
@@ -780,7 +782,7 @@
     const keys = list.find(([cap]) => cap === "?");
     const shown2 = list.length > 3 ? [...list.filter(([cap]) => cap !== "?").slice(0, keys ? 2 : 3), ...keys ? [keys] : []] : list;
     const source2 = shown2.map(
-      ([cap, text]) => cap === "?" ? `<button type="button" class="sc-key-hint" data-cap="?" data-keys-open><kbd class="sc-key">?</kbd><span class="sc-key-text">${text}</span></button>` : `<span class="sc-key-hint" data-cap="${cap}">${capsOf(cap).map((one) => `<kbd class="sc-key">${glyphHtml(one)}</kbd>`).join("")}${text}</span>`
+      ([cap, text]) => cap === "?" ? `<button type="button" class="e84-hint" data-cap="?" data-keys-open><kbd class="e84-key">?</kbd><span>${text}</span></button>` : `<span class="e84-hint" data-cap="${cap}">${capsOf(cap).map((one) => `<kbd class="e84-key">${glyphHtml(one)}</kbd>`).join("")}<span>${text}</span></span>`
     ).join("");
     if (hints.dataset.source !== source2) {
       hints.innerHTML = source2;
@@ -794,8 +796,23 @@
     announcer.textContent = "";
     setTimeout(() => announcer.textContent = text, 50);
   }
+  function onWidth(element, fit) {
+    if (!element) return;
+    let width = element.clientWidth;
+    new window.ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      fit();
+    }).observe(element);
+  }
   function attachStatusBar() {
     window.addEventListener("resize", fitPath);
+    onWidth(hints, fitHints);
+    onWidth(document.querySelector("[data-where] ol"), fitPath);
+    document.fonts.ready.then(() => {
+      fitPath();
+      showHints();
+    });
     window.addEventListener("resize", () => {
       dockRoom();
       showHints();
@@ -831,7 +848,7 @@
   }
   function expand(row, open2) {
     row.setAttribute("aria-expanded", open2 ? "true" : "false");
-    row.querySelector(".sc-rail-id").innerHTML = glyphHtml(open2 ? "\u25BE" : "\u25B8");
+    row.querySelector(".e84-rail__id").innerHTML = glyphHtml(open2 ? "\u25BE" : "\u25B8");
     for (const rule of areaRules(row)) rule.hidden = !open2;
   }
   function areaOf(row) {
@@ -874,9 +891,9 @@
     for (const row of document.querySelectorAll("[data-panel] [data-row]"))
       row.hidden = Boolean(build) && row.closest("[data-panel]").dataset.panel === view && !JSON.parse(row.dataset.builds ?? "[]").includes(build);
     const list = panel()?.querySelector("[data-list]");
-    for (const head of list?.querySelectorAll(".sc-group-h") ?? []) {
+    for (const head of list?.querySelectorAll(".e84-group") ?? []) {
       let count = 0;
-      for (let next = head.nextElementSibling; next && !next.matches(".sc-group-h"); next = next.nextElementSibling)
+      for (let next = head.nextElementSibling; next && !next.matches(".e84-group"); next = next.nextElementSibling)
         if (next.matches("[data-row]") && !next.hidden) count++;
       head.hidden = count === 0;
       const number = head.querySelector("span");
@@ -931,6 +948,8 @@
     for (const row of document.querySelectorAll("[data-nav]")) {
       row.setAttribute("aria-selected", row.dataset.target === view ? "true" : "false");
     }
+    const frame = panel()?.querySelector(":scope > template[data-frame]");
+    if (frame) document.querySelector("[data-frame-title]")?.replaceChildren(frame.content.cloneNode(true));
     const title = panel()?.dataset.title;
     if (title) document.title = `${title} \xB7 ${review.dataset.plan} \xB7 Checkmate`;
     applyPicks();
@@ -1184,7 +1203,7 @@
     if (state.level === "detail")
       return [
         ...state.drawer.querySelectorAll(
-          ".sc-drawer-top [data-option], .sc-opt-section [data-option], [data-choose]:not([hidden]) [data-option]"
+          ".e84-drawer__top [data-option], .e84-options__section [data-option], [data-choose]:not([hidden]) [data-option]"
         )
       ];
     const row = state.level === "list" ? current("list") : null;
@@ -1285,7 +1304,7 @@
     let message = form.querySelector("[data-send-error]");
     if (!message) {
       message = document.createElement("p");
-      message.className = "sc-error";
+      message.className = "e84-field__error";
       message.setAttribute("role", "alert");
       message.dataset.sendError = "";
       form.append(message);
@@ -1424,10 +1443,10 @@
     if (row.getBoundingClientRect().top < top) row.scrollIntoView({ block: "start" });
   }
   function padTitle(row) {
-    const options = row.querySelector(":scope > .sc-c-opts");
+    const options = row.querySelector(":scope > .e84-row__options");
     if (!options || window.getComputedStyle(options).position !== "absolute")
       return row.style.removeProperty("--title-pad");
-    const meta = row.querySelector(":scope > .sc-c-meta");
+    const meta = row.querySelector(":scope > .e84-row__meta");
     const beside = meta && window.getComputedStyle(meta).display !== "none" ? meta.offsetWidth + 12 : 0;
     row.style.setProperty("--title-pad", `${Math.max(0, options.offsetWidth + 12 - beside)}px`);
   }
@@ -1458,7 +1477,7 @@
       }
       const rows = rowsAt();
       mark(rows.find((row) => row.classList.contains("is-sel")) ?? rows[0], state.level);
-      const field = state.drawer?.querySelector(".sc-error") ? state.drawer.querySelector("[data-field-form] textarea") : null;
+      const field = state.drawer?.querySelector(".e84-field__error") ? state.drawer.querySelector("[data-field-form] textarea") : null;
       const asked = location.hash && state.drawer?.querySelector(`${CSS.escape(location.hash)} textarea`);
       const typing = field || asked;
       if (typing) {
@@ -1592,14 +1611,14 @@
     tell("This is the first page.");
   }
   function fitOptions(row) {
-    const opts = row.querySelector(":scope > .sc-c-opts[data-fit]");
+    const opts = row.querySelector(":scope > .e84-row__options[data-fit]");
     if (!opts) return;
     row.classList.remove("is-many");
     const absolute = window.getComputedStyle(opts).position === "absolute";
     opts.style.width = "max-content";
     const need = opts.offsetWidth;
     opts.style.removeProperty("width");
-    const title = row.querySelector(":scope > .sc-c-title");
+    const title = row.querySelector(":scope > .e84-row__title");
     const room = absolute ? row.clientWidth - 24 - (title?.offsetLeft ?? 0) - 80 : opts.clientWidth;
     row.classList.toggle("is-many", need > room + 1);
   }
@@ -1784,7 +1803,7 @@
     let message = field.form.querySelector("[data-field-error]");
     if (!message) {
       message = document.createElement("p");
-      message.className = "sc-error";
+      message.className = "e84-field__error";
       message.setAttribute("role", "alert");
       message.dataset.fieldError = "";
     }
@@ -1812,7 +1831,7 @@
       if (message.dataset.field === field.name) message.remove();
   }
   function placeAlert() {
-    const alert = [...document.querySelectorAll('main .sc-error[role="alert"]')].find(
+    const alert = [...document.querySelectorAll('main .e84-field__error[role="alert"]')].find(
       (element) => element.textContent.trim() && shown(element)
     );
     if (!alert) return false;
@@ -1824,7 +1843,7 @@
     const field = alert.dataset.field && document.getElementById(alert.dataset.field);
     if (field) {
       alert.id ||= `${field.id}-error`;
-      field.closest(".sc-field, li, td")?.append(alert);
+      field.closest(".e84-field, .e84-setup__row, li, td")?.append(alert);
       field.setAttribute("aria-invalid", "true");
       field.setAttribute(
         "aria-describedby",
@@ -1928,7 +1947,7 @@
       if (kept && (!field.value.trim() || field.value === field.defaultValue && kept !== field.value)) {
         field.value = kept;
         const note = document.createElement("p");
-        note.className = "sc-help draft-note";
+        note.className = "e84-field__help draft-note";
         note.textContent = "Draft kept.";
         field.after(note);
       }
@@ -1942,7 +1961,7 @@
         }
     });
     if (!CSS.supports("field-sizing", "content")) {
-      const areas = [...document.querySelectorAll(".edit-card textarea")];
+      const areas = [...document.querySelectorAll(".e84-edit__card textarea")];
       for (const area of areas) {
         fitHeight(area);
         area.addEventListener("input", () => fitHeight(area));
@@ -1965,7 +1984,8 @@
     const current2 = select.dataset.model === void 0 ? select.dataset.savedEffort ?? "" : select.value;
     const chosen = select.dataset.model === void 0 || select.dataset.model === identity ? current2 : "";
     select.dataset.model = identity;
-    select.parentElement.hidden = !levels.length;
+    const field = select.closest("[data-effort-field]") ?? select.parentElement;
+    field.hidden = !levels.length;
     select.disabled = !levels.length;
     select.replaceChildren(
       newOption(automatic ? `${label} (${automatic})` : label, ""),
@@ -2016,6 +2036,18 @@
     load();
   }
   var modelPanel = document.querySelector("[data-model-catalog]");
+  var helpPanel = document.querySelector("[data-item-help]");
+  function itemHelp(panel2) {
+    const title = panel2.querySelector("[data-item-help-title]");
+    const text = panel2.querySelector("[data-item-help-text]");
+    const first = [title.textContent, text.textContent];
+    document.addEventListener("focusin", (event) => {
+      const row = event.target.closest?.(".e84-setup__row");
+      const help = row && document.getElementById(event.target.getAttribute("aria-describedby") ?? "");
+      title.textContent = help ? row.querySelector(".e84-setup__label").textContent : first[0];
+      text.textContent = help ? help.textContent.replace(/\s+/g, " ").trim() : first[1];
+    });
+  }
   var testerModelState = /* @__PURE__ */ new WeakMap();
   function showTesterModels(details) {
     const state2 = testerModelState.get(details);
@@ -2119,6 +2151,7 @@
   }
   function attachModels() {
     if (modelPanel) modelCatalog(modelPanel);
+    if (helpPanel) itemHelp(helpPanel);
     document.addEventListener(
       "toggle",
       (event) => {
@@ -2168,10 +2201,20 @@
   function scrollChatToLatest(history) {
     const bottom = () => history.scrollTop = history.scrollHeight;
     bottom();
-    for (const image of history.querySelectorAll(".chat-turn:last-child [data-chat-content] img"))
+    for (const image of history.querySelectorAll("[data-chat-turn]:last-child [data-chat-content] img"))
       if (!image.complete) image.addEventListener("load", bottom, { once: true });
   }
+  function chatKey(event) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (typingIn(event.target) || document.querySelector("dialog[open]")) return;
+    const letter = event.key.toLowerCase();
+    const control = letter === "n" ? document.querySelector("[data-chat-new]") : letter === "s" ? document.querySelector("[data-chat-stop]") : null;
+    if (!control) return;
+    event.preventDefault();
+    control.click();
+  }
   function attachChat() {
+    if (chatPage) document.addEventListener("keydown", chatKey);
     const activePlanChat = document.querySelector('[data-navigator] [data-target="chats"][aria-selected="true"]');
     if (activePlanChat && window.matchMedia("(max-width: 900px)").matches) {
       const nav = activePlanChat.closest("[data-navigator]");
@@ -2303,7 +2346,7 @@
   function dirty(region) {
     if (region.querySelector("dialog[open]")) return true;
     if (region.querySelector("form[data-confirming], form[data-asking]")) return true;
-    if (region.querySelector(".sc-error")) return true;
+    if (region.querySelector(".e84-field__error")) return true;
     if (typingInside(region)) return true;
     for (const field of region.querySelectorAll("textarea, input, select")) {
       if (field.type === "hidden" || field.matches("[data-pick-box]")) continue;
@@ -2323,7 +2366,7 @@
     if (notice?.textContent === text) return;
     if (!notice) {
       notice = document.createElement("div");
-      notice.className = "sc-notice is-warn";
+      notice.className = "e84-notice e84-notice--warn";
       notice.setAttribute("role", "status");
       notice.dataset.liveStale = "";
       slot.prepend(notice);
@@ -2434,7 +2477,7 @@
       const kept = rows.find((row) => keyOf(row) === rowKey);
       if (kept) {
         const shift = kept.getBoundingClientRect().top - rowTop;
-        if (Math.abs(shift) > 1) window.scrollBy(0, shift);
+        if (Math.abs(shift) > 1) (document.querySelector("[data-scroll]") ?? window).scrollBy(0, shift);
         place(kept, "list");
         if ((kept.dataset.ask ?? "") !== rowAsk) {
           state.gone = `The request of ${rowLabel} changed.`;
@@ -2593,13 +2636,14 @@
     const link = document.createElement("a");
     link.href = "/chats";
     link.dataset.findAsk = "";
+    link.className = "e84-find__item e84-find__item--ask";
     link.setAttribute("role", "option");
     link.tabIndex = -1;
     const kind = document.createElement("span");
-    kind.className = "f";
+    kind.className = "e84-find__kind";
     kind.textContent = "ask";
     const title = document.createElement("span");
-    title.className = "t";
+    title.className = "e84-find__title";
     title.textContent = `Ask Checkmate: ${query}`;
     title.title = query;
     link.append(kind, title);
@@ -2614,16 +2658,17 @@
         item.setAttribute("role", "none");
         const link = document.createElement("a");
         link.href = entry.href;
+        link.className = "e84-find__item";
         link.setAttribute("role", "option");
         link.tabIndex = -1;
         const kind = document.createElement("span");
-        kind.className = "f";
+        kind.className = "e84-find__kind";
         kind.textContent = entry.kind;
         const id = document.createElement("span");
-        id.className = "k";
+        id.className = "e84-find__id";
         id.textContent = entry.id;
         const title = document.createElement("span");
-        title.className = "t";
+        title.className = "e84-find__title";
         title.textContent = entry.title;
         title.title = entry.title;
         link.append(kind, id, title);
@@ -3064,7 +3109,7 @@
       const send2 = () => fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)) });
       const alertText = (message) => {
         const text = document.createElement("p");
-        text.className = "sc-error";
+        text.className = "e84-field__error";
         text.setAttribute("role", "alert");
         text.textContent = message;
         return text;
@@ -3176,9 +3221,9 @@
       if (!response.ok) return void location.assign(link.href);
       const fragment = document.createRange().createContextualFragment(await response.text());
       const list = link.closest("[data-history]");
-      const before = list.querySelectorAll("ol.history > li").length;
+      const before = list.querySelectorAll("ol.e84-versions > li").length;
       list.replaceWith(fragment);
-      const entries = document.querySelectorAll("[data-history] ol.history > li");
+      const entries = document.querySelectorAll("[data-history] ol.e84-versions > li");
       entries[before]?.querySelector("summary")?.focus();
       announce(`Showing ${entries.length} revisions`);
     } catch {
@@ -3225,12 +3270,12 @@
 
   // plugin/src/ui/client/menu.js
   function placeMenu(menu) {
-    const list = menu.querySelector(".menu-list");
+    const list = menu.querySelector(".e84-menu__list");
     if (!list) return;
     const edge = 8;
     const box = menu.getBoundingClientRect();
     const top = edge;
-    const bottom = document.querySelector(".sc-bar").getBoundingClientRect().top - edge;
+    const bottom = document.querySelector(".e84-bar").getBoundingClientRect().top - edge;
     const above = Math.min(bottom, box.top - edge);
     const below = Math.max(top, box.bottom + edge);
     const roomAbove = Math.max(0, above - top);
@@ -3248,7 +3293,7 @@
     list.style.left = `${left}px`;
   }
   function placeOpenMenus(event) {
-    if (event.target.closest?.(".menu-list")) return;
+    if (event.target.closest?.(".e84-menu__list")) return;
     document.querySelectorAll("details[data-menu][open]").forEach(placeMenu);
   }
   function keepsMenusOpen(event) {
@@ -3272,34 +3317,60 @@
     });
   }
 
-  // plugin/src/ui/client/theme.js
-  function effectiveTheme() {
-    const set = document.documentElement.dataset.theme;
-    if (set) return set;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  // plugin/src/ui/client/scroll-mark.js
+  function hasMore(element) {
+    return element.scrollTop + element.clientHeight < element.scrollHeight - 1;
   }
-  function applyTheme(form, theme) {
-    document.documentElement.dataset.theme = theme;
-    const button = form.querySelector('button[name="theme"]');
-    button.value = theme === "dark" ? "light" : "dark";
-    button.dataset.current = theme;
-    for (const frame of document.querySelectorAll(".sc-evidence-frame")) {
-      const url = new URL(frame.src);
-      url.searchParams.set("theme", theme);
-      frame.src = url.href;
+  function attachScrollMark() {
+    const scroller = document.querySelector("[data-scroll]");
+    if (!scroller) return;
+    const frame = scroller.parentElement;
+    const inner = () => [...scroller.querySelectorAll("[data-scroll-inner]")];
+    const update = () => frame.classList.toggle("is-more", [scroller, ...inner()].some(hasMore));
+    frame.addEventListener("scroll", update, { capture: true, passive: true });
+    const sizes = new window.ResizeObserver(update);
+    const watch = () => {
+      for (const element of [scroller, ...scroller.children, ...inner()]) sizes.observe(element);
+    };
+    watch();
+    new window.MutationObserver(() => {
+      watch();
+      update();
+    }).observe(scroller, { childList: true });
+    update();
+  }
+
+  // plugin/src/ui/client/theme.js
+  function applySwitch(button) {
+    const root = document.documentElement;
+    if (button.name === "theme") {
+      root.dataset.theme = button.value;
+      const contrast = button.value === "contrast";
+      button.value = contrast ? "crt" : "contrast";
+      button.textContent = contrast ? "Theme:Contrast" : "Theme:CRT";
+      for (const frame of document.querySelectorAll(".e84-evidence__frame")) {
+        const url = new URL(frame.src);
+        url.searchParams.set("theme", root.dataset.theme);
+        frame.src = url.href;
+      }
+      return;
     }
+    root.dataset.effects = button.value;
+    const off = button.value === "off";
+    button.value = off ? "on" : "off";
+    button.textContent = off ? "FX:Off" : "FX:On";
   }
   function attachTheme() {
     document.addEventListener("submit", (event) => {
       const form = event.target;
       if (!form.matches("[data-theme-form]")) return;
       event.preventDefault();
-      const theme = effectiveTheme() === "dark" ? "light" : "dark";
+      const button = form.querySelector("button");
       const data = new URLSearchParams(new FormData(form));
-      data.set("theme", theme);
+      data.set(button.name, button.value);
       fetch(form.action, { method: "POST", body: data, redirect: "manual" }).catch(() => {
       });
-      applyTheme(form, theme);
+      applySwitch(button);
     });
   }
 
@@ -3321,6 +3392,7 @@
   attachLive();
   attachLists();
   attachMenus();
+  attachScrollMark();
   var docked = new window.ResizeObserver(() => dockRoom());
   for (const element of document.querySelectorAll("[data-bulk], [data-say-strip]")) docked.observe(element);
   dockRoom();

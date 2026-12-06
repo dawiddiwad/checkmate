@@ -27,7 +27,7 @@ function typingInside(region) {
 function dirty(region) {
 	if (region.querySelector('dialog[open]')) return true
 	if (region.querySelector('form[data-confirming], form[data-asking]')) return true
-	if (region.querySelector('.sc-error')) return true
+	if (region.querySelector('.e84-field__error')) return true
 	if (typingInside(region)) return true
 	for (const field of region.querySelectorAll('textarea, input, select')) {
 		if (field.type === 'hidden' || field.matches('[data-pick-box]')) continue
@@ -51,7 +51,7 @@ function staleNotice(region, replacement) {
 	if (notice?.textContent === text) return
 	if (!notice) {
 		notice = document.createElement('div')
-		notice.className = 'sc-notice is-warn'
+		notice.className = 'e84-notice e84-notice--warn'
 		notice.setAttribute('role', 'status')
 		notice.dataset.liveStale = ''
 		slot.prepend(notice)
@@ -174,7 +174,7 @@ function replaceRegion(region, fresh, previous) {
 		const kept = rows.find((row) => keyOf(row) === rowKey)
 		if (kept) {
 			const shift = kept.getBoundingClientRect().top - rowTop
-			if (Math.abs(shift) > 1) window.scrollBy(0, shift)
+			if (Math.abs(shift) > 1) (document.querySelector('[data-scroll]') ?? window).scrollBy(0, shift)
 			place(kept, 'list')
 			if ((kept.dataset.ask ?? '') !== rowAsk) {
 				state.gone = `The request of ${rowLabel} changed.`

@@ -242,8 +242,18 @@ function workRow(detail: WorkDetail, lease: 'granted' | 'waiting' | null, n: num
 	const href = `/work/${work.workId}`
 	const title = `${work.type} · ${work.subject}`
 	const holder = claim ? claim.consumer : routeText(detail.route)
-	const words = [holder, html`requested ${ago(work.requestedAt, now)}`, ...(claim ? claimWords(detail, now) : []), ...leaseWords(lease)]
-	const metaText = [holder, `requested ${work.requestedAt}`, ...(claim ? claimWords(detail, now) : []), ...leaseWords(lease)].join(' · ')
+	const words = [
+		holder,
+		html`requested ${ago(work.requestedAt, now)}`,
+		...(claim ? claimWords(detail, now) : []),
+		...leaseWords(lease),
+	]
+	const metaText = [
+		holder,
+		`requested ${work.requestedAt}`,
+		...(claim ? claimWords(detail, now) : []),
+		...leaseWords(lease),
+	].join(' · ')
 	return tableRow({
 		attrs: {
 			id: `work-row-${n}`,
@@ -338,7 +348,8 @@ function leasesGroup(board: LeaseBoard, now: number) {
 	const refusedRows = refused.map((item, n) =>
 		leaseRow(`lease-refused-${n}`, `lease:${item.leaseId}`, item.workId, [
 			html`${item.type} · ${item.subject}`,
-			html`<span class="e84-fail">${item.cause ? `${causeText(item.cause)}: ` : ''}</span>${item.reasons.join(' ')}`,
+			html`<span class="e84-fail">${item.cause ? `${causeText(item.cause)}: ` : ''}</span
+				>${item.reasons.join(' ')}`,
 			muted(item.endedAt ? ago(item.endedAt, now) : ''),
 		])
 	)

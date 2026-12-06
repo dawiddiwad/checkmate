@@ -535,24 +535,24 @@ export function qaAction(
 	const n = request.n ?? 1
 	const workId = openQaWork(store, request.type, request.subject, new Date().toISOString())
 	if (workId)
-		return html`<div class="sc-row-btns" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`
-	return html`<form method="post" action="${request.action}" class="sc-form">
+		return html`<div class="e84-actions" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`
+	return html`<form method="post" action="${request.action}" class="e84-form e84-qawork__form">
 		<input type="hidden" name="csrf" value="${context.csrf}" />
 		<input type="hidden" name="back" value="${request.back}" />
 		${fields}
-		<div class="sc-row-btns" data-choose>${qaChoice(n, request.label)}</div>
+		<div class="e84-actions" data-choose>${qaChoice(n, request.label)}</div>
 	</form>`
 }
 
 function openWorkChoice(n: number, workId: string) {
-	return html`<div class="sc-row-btns" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`
+	return html`<div class="e84-actions" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`
 }
 
 function factoryAction(context: Context, planId: string, kind: 'build' | 'fix', label: string, back: string) {
-	return html`<form method="post" action="/plans/${planId}/factory-${kind}" class="sc-form">
+	return html`<form method="post" action="/plans/${planId}/factory-${kind}" class="e84-form e84-qawork__form">
 		<input type="hidden" name="csrf" value="${context.csrf}" />
 		<input type="hidden" name="back" value="${back}" />
-		<div class="sc-row-btns" data-choose>${qaChoice(1, label)}</div>
+		<div class="e84-actions" data-choose>${qaChoice(1, label)}</div>
 	</form>`
 }
 
@@ -564,7 +564,7 @@ function fixWork(store: Store, context: Context, planId: string, status: Status,
 	const open = fixWorks(store, planId).filter((work) => work.state === 'requested' || work.state === 'claimed')
 	if (!asks && !open.length) return null
 	const retests = status.state === 'needs_retest' ? status.next.map((line) => html`<code>${line}</code>`) : ''
-	return html`${status.why.map((line) => html`<p>${line}</p>`)}${retests}
+	return html`${status.why.map((line) => html`<p class="e84-lower">${line}</p>`)}${retests}
 	${asks ? factoryAction(context, planId, 'fix', 'Request fix', back) : ''}
 	${open.map((work, index) => openWorkChoice(index + (asks ? 2 : 1), work.workId))}`
 }
@@ -590,19 +590,19 @@ function planFields(store: Store, planId: string) {
 
 function exploreAgain(store: Store, context: Context, planId: string, build: string, back: string) {
 	const instance = exploreAgainInstance(store, planId, build)
-	return html`<form method="post" action="/plans/${planId}/test" class="sc-form">
+	return html`<form method="post" action="/plans/${planId}/test" class="e84-form e84-qawork__form">
 		<input type="hidden" name="csrf" value="${context.csrf}" />
 		<input type="hidden" name="back" value="${back}" />
 		<input type="hidden" name="harness" value="${context.harness}" />
 		<input type="hidden" name="build" value="${build}" />
 		${instance ? html`<input type="hidden" name="instance" value="${instance}" />` : ''}
 		<input type="hidden" name="rules" value="${context.testerRules}" />
-		<div class="sc-row-btns" data-choose>${qaChoice(1, 'Explore again')}</div>
+		<div class="e84-actions" data-choose>${qaChoice(1, 'Explore again')}</div>
 	</form>`
 }
 
 function qaWorkBody(store: Store, context: Context, planId: string, status: Status, back: string) {
-	const why = status.why.map((line) => html`<p>${line}</p>`)
+	const why = status.why.map((line) => html`<p class="e84-lower">${line}</p>`)
 	const next = status.next.map((line) => html`<code>${line}</code>`)
 	const plan = (type: QaType, label: string, fields: Html | '' = '') =>
 		qaAction(
@@ -635,10 +635,10 @@ function qaWorkBody(store: Store, context: Context, planId: string, status: Stat
 	if (status.state === 'ready_to_test' && status.clean)
 		return html`${status.why
 				.filter((line) => !status.clean?.reasons.includes(line))
-				.map((line) => html`<p>${line}</p>`)}
-			<h3 class="sc-sub-h">Rules are not clean on build ${status.clean.build}</h3>
-			<ul class="sc-plain">
-				${status.clean.reasons.map((reason) => html`<li>${reason}</li>`)}
+				.map((line) => html`<p class="e84-lower">${line}</p>`)}
+			<h3 class="e84-subgroup">Rules are not clean on build ${status.clean.build}</h3>
+			<ul class="e84-qawork__reasons">
+				${status.clean.reasons.map((reason) => html`<li class="e84-lower">${reason}</li>`)}
 			</ul>
 			${exploreAgain(store, context, planId, status.clean.build, back)}`
 	return null
@@ -647,9 +647,14 @@ function qaWorkBody(store: Store, context: Context, planId: string, status: Stat
 function qaWork(store: Store, context: Context, planId: string, status: Status, back: string, region: string) {
 	const body = qaWorkBody(store, context, planId, status, back)
 	if (!body) return null
-	return html`<section class="next-line" aria-labelledby="qa-work" data-region="${region}">
-		<h2 class="sc-card-h" id="qa-work">${status.waitsOn === 'factory' ? 'Factory work' : 'QA work'}</h2>
-		${loopState(status)} ${body}
+	return html`<section
+		class="e84-frame e84-frame--single e84-frame--titled e84-qawork"
+		aria-labelledby="qa-work"
+		data-region="${region}"
+	>
+		<h2 class="e84-frame__title" id="qa-work">${status.waitsOn === 'factory' ? 'Factory work' : 'QA work'}</h2>
+		<div class="e84-statline">${loopState(status)}</div>
+		${body}
 	</section>`
 }
 

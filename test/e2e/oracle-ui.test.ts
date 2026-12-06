@@ -914,15 +914,15 @@ test('Answer a question that an oracle consumer holds in Needs you — the row h
 		page.waitForFunction((wanted) => document.activeElement?.matches(wanted), selector)
 	await page.goto(new URL('/plans/checkout?view=needs&item=g%3AG1', url).href)
 	await page
-		.locator('[data-drawer] .sc-notice', { hasText: 'oracle-bot holds this work until' })
+		.locator('[data-drawer] .e84-notice', { hasText: 'oracle-bot holds this work until' })
 		.filter({ hasText: 'Your decision takes it over.' })
 		.waitFor()
 	await page.goto(new URL('/plans/checkout?view=needs&focus=list&at=g%3AG1', url).href)
 	const needs = page.getByRole('list', { name: 'Needs you' })
 	const row = needs.locator('[data-row][data-key="g:G1"]')
-	assert.match((await row.locator('.sc-c-meta').textContent()) ?? '', /taken by oracle-bot/)
+	assert.match((await row.locator('.e84-row__meta').textContent()) ?? '', /taken by oracle-bot/)
 	assert.doesNotMatch(
-		(await needs.locator('[data-row][data-key="g:G2"] .sc-c-meta').textContent()) ?? '',
+		(await needs.locator('[data-row][data-key="g:G2"] .e84-row__meta').textContent()) ?? '',
 		/taken by/,
 		'an unclaimed row shows no holder'
 	)
@@ -957,12 +957,12 @@ test('Answer a question whose oracle work a consumer failed — the drawer hides
 	const { page } = await pageFor(t, url)
 	await page.goto(new URL('/plans/checkout?view=needs&item=g%3AG1', url).href)
 	await page
-		.locator('[data-drawer] .sc-notice', { hasText: 'oracle-bot failed this work: The source does not say.' })
+		.locator('[data-drawer] .e84-notice', { hasText: 'oracle-bot failed this work: The source does not say.' })
 		.filter({ hasText: 'Checkmate does not request it again. Decide it here.' })
 		.waitFor()
 	await page.goto(new URL('/plans/checkout?view=needs&focus=list&at=g%3AG1', url).href)
 	const row = page.getByRole('list', { name: 'Needs you' }).locator('[data-row][data-key="g:G1"]')
-	assert.match((await row.locator('.sc-c-meta').textContent()) ?? '', /failed by oracle-bot/)
+	assert.match((await row.locator('.e84-row__meta').textContent()) ?? '', /failed by oracle-bot/)
 	await page.waitForFunction(() => document.activeElement?.matches('[data-row][data-key="g:G1"]'))
 	await page.keyboard.press('1')
 	await page.locator('dialog[data-confirm][open]').waitFor()
@@ -995,7 +995,7 @@ test('See a wait that has no oracle work in Needs you — the list drops it with
 	const { page } = await pageFor(t, url)
 	await page.goto(new URL('/plans/checkout?view=needs', url).href)
 	await page
-		.locator('.sc-notice', { hasText: 'Checkmate could not make oracle work for some waits of this plan.' })
+		.locator('.e84-notice', { hasText: 'Checkmate could not make oracle work for some waits of this plan.' })
 		.filter({ hasText: 'Question G1 has no oracle work. The next write requests it.' })
 		.waitFor()
 	const needs = page.getByRole('list', { name: 'Needs you' })

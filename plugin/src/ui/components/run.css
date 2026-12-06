@@ -169,7 +169,7 @@ summary.e84-run-check__row:hover {
 .e84-crt .e84-run-decision.e84-frame--hot .e84-card__title {
 	text-shadow: var(--glow-cyan);
 }
-.e84-run-decision.e84-frame--hot [data-choose] .e84-btn--primary {
+.e84-run-decision.e84-frame--hot [data-choose] .e84-btn--primary:not(:disabled) {
 	background: var(--cyan);
 }
 .e84-run-decision__subject {

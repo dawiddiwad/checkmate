@@ -40480,7 +40480,7 @@ function keptText(state) {
 	</div>`;
 }
 function rationaleField(state, placeholder2, missing2 = "Write a rationale. Checkmate records it with your decision.") {
-  return html2`${field({ id: "rationale", label: "Rationale", control: textArea({ id: "rationale", name: "rationale", rows: 4, value: state.values.rationale ?? "", attrs: { required: true, "data-rationale": true, placeholder: placeholder2, "data-missing": missing2 } }) })}`;
+  return html2`${field({ id: "rationale", label: "Rationale", help: "The decision options are available when you write a rationale.", control: textArea({ id: "rationale", name: "rationale", rows: 4, value: state.values.rationale ?? "", attrs: { required: true, "data-rationale": true, placeholder: placeholder2, "data-missing": missing2 } }) })}`;
 }
 function confirmStep(context2, verdict, state) {
   const choice3 = state.values.verdict === verdict.reject.value ? verdict.reject : verdict.approve;
@@ -44854,8 +44854,10 @@ function workRow(detail, lease, n, now) {
   const href = `/work/${work.workId}`;
   const title2 = `${work.type} \xB7 ${work.subject}`;
   const holder = claim3 ? claim3.consumer : routeText(detail.route);
-  const rest = [...leaseWords(lease), ...claim3 ? claimWords(detail, now) : []].join(" \xB7 ");
-  const metaText = [holder, `requested ${work.requestedAt}`, ...rest ? [rest] : []].join(" \xB7 ");
+  const claimed = claim3 ? claimWords(detail, now) : [];
+  const expiry = claimed.filter((words5) => words5.startsWith("expires"));
+  const rest = [...leaseWords(lease), ...expiry.reverse(), ...claimed.filter((words5) => !expiry.includes(words5))];
+  const metaText = [holder, `requested ${work.requestedAt}`, ...rest].join(" \xB7 ");
   return tableRow({
     attrs: {
       id: `work-row-${n}`,
@@ -44874,7 +44876,7 @@ function workRow(detail, lease, n, now) {
       { content: html2`<span class="e84-activity__what">${title2}</span>`, attrs: { title: title2 } },
       {
         content: html2`<span class="e84-activity__who">${holder} · requested ${ago(work.requestedAt, now)}</span
-					>${rest ? html2`<span class="e84-activity__rest">${rest}</span>` : ""}`,
+					>${rest.length ? html2`<span class="e84-activity__rest">${rest.map((words5) => html2`<span>${words5}</span>`)}</span>` : ""}`,
         attrs: { title: metaText }
       }
     ]
@@ -55328,7 +55330,7 @@ function homePage(store) {
 			${banner} ${totals} ${frame({ title: "Keys", body: keys })}
 		</aside>`,
     body: html2`<div class="e84-plans" data-region="home">
-			<div class="e84-plans__list" role="list" aria-label="Plans" data-list>
+			<div class="e84-plans__list" role="list" aria-label="Plans" data-list data-scroll-inner>
 				${planRowHead}
 				${listed2.map(({ plan, review }, index2) => row(review, plan, runDefects.get(plan.planId) ?? 0, index2))}${newChangeRow(
       { index: reviews.length }

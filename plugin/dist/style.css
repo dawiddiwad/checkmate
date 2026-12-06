@@ -551,14 +551,13 @@ dialog::backdrop {
 .e84-frame__scroll > * {
 	flex-shrink: 0;
 }
-.e84-frame__scroll.is-more::after {
+.e84-frame.is-more::after {
 	content: '▼ More' / '';
-	position: sticky;
+	position: absolute;
+	right: var(--space-6);
 	bottom: 0;
-	z-index: 3;
-	align-self: flex-end;
-	flex-shrink: 0;
-	padding: 0 var(--space-2);
+	transform: translateY(calc(50% + 2 * var(--line)));
+	padding: 0 var(--pad-key);
 	background: var(--glass);
 	color: var(--muted);
 }
@@ -1157,7 +1156,6 @@ button.e84-hint:hover {
 	color: var(--muted);
 	box-shadow: none;
 	cursor: not-allowed;
-	text-decoration: line-through;
 	transform: none;
 	text-shadow: none;
 }
@@ -2272,7 +2270,15 @@ a.e84-chip:hover {
 	color: var(--ink);
 }
 .e84-cell--pass::before {
-	content: '█' / '';
+	content: '' / '';
+	display: block;
+	width: 1ch;
+	height: 0.75em;
+	border-left: 1ch solid;
+	box-sizing: border-box;
+}
+.e84-board--text .e84-cell--pass::before {
+	width: calc(1ch + 0.12em);
 }
 .e84-cell--run::before {
 	content: '▒' / '';
@@ -3444,25 +3450,31 @@ a.e84-chip:hover {
 .e84-activity .e84-list {
 	--e84-cols: 0 15ch 10ch minmax(0, 1fr) 26ch;
 }
-.e84-activity__what,
-.e84-activity__rest {
+.e84-activity__what {
 	display: block;
-	width: 0;
-	min-width: 100%;
+	width: 30ch;
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
-}
-.e84-activity__what {
-	width: 30ch;
-	min-width: 0;
 }
 .e84-activity__who {
 	display: block;
 	white-space: nowrap;
 }
 .e84-activity__rest {
+	display: flex;
+	flex-wrap: wrap;
+	width: 0;
+	min-width: 100%;
+	height: 1lh;
+	overflow: hidden;
 	color: var(--muted);
+}
+.e84-activity__rest > span {
+	white-space: nowrap;
+}
+.e84-activity__rest > span + span::before {
+	content: '\00a0·\00a0' / '';
 }
 .e84-activity__group > .e84-group {
 	margin: 0 calc(-1 * var(--e84-pad));
@@ -3839,7 +3851,7 @@ summary.e84-run-check__row:hover {
 .e84-crt .e84-run-decision.e84-frame--hot .e84-card__title {
 	text-shadow: var(--glow-cyan);
 }
-.e84-run-decision.e84-frame--hot [data-choose] .e84-btn--primary {
+.e84-run-decision.e84-frame--hot [data-choose] .e84-btn--primary:not(:disabled) {
 	background: var(--cyan);
 }
 .e84-run-decision__subject {
@@ -4248,14 +4260,21 @@ summary.e84-run-check__row:hover {
 
 /* components/plan-tile.css */
 .e84-frame__scroll > .e84-plans[data-region] {
-	flex: 1 0 auto;
+	flex: 1 1 0;
+	min-height: 0;
 	gap: 0;
 	margin-inline: calc(-1 * var(--e84-pad));
 }
 .e84-plans__list {
 	--e84-cols: 22px 16ch 180px minmax(0, 1fr) 150px 120px 56px 56px;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
+}
+.e84-plans__list > * {
+	flex-shrink: 0;
 }
 .e84-planrow__head > .e84-planrow__board {
 	display: block;
@@ -4378,9 +4397,7 @@ summary.e84-run-check__row:hover {
 	text-transform: none;
 }
 .e84-plans > .e84-frame__foot {
-	position: sticky;
-	bottom: 0;
-	background: var(--glass);
+	flex: none;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0 var(--space-4);
@@ -4397,6 +4414,11 @@ summary.e84-run-check__row:hover {
 @media (max-width: 900px) {
 	.e84-head {
 		flex-wrap: wrap;
+	}
+	.e84-frame__scroll > .e84-plans[data-region],
+	.e84-plans__list {
+		flex: 0 0 auto;
+		overflow: visible;
 	}
 }
 @media (max-width: 760px) {
@@ -5900,7 +5922,7 @@ main a:active {
 		border-color: CanvasText !important;
 	}
 	.e84-crt::after,
-	.e84-frame__scroll::after,
+	.e84-frame::after,
 	.e84-bar,
 	.e84-rail,
 	.e84-notice--toast,

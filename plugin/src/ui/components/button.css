@@ -138,7 +138,6 @@
 	color: var(--muted);
 	box-shadow: none;
 	cursor: not-allowed;
-	text-decoration: line-through;
 	transform: none;
 	text-shadow: none;
 }

@@ -205,71 +205,84 @@ export function defectsOutsideFix(store: Store, planId: string, now = new Date()
 	}
 }
 
-// Requests a fix. With claims, Factory fixes those claims. With none, Factory fixes each open defect of the plan that
-// no open fix work has: the claims and the runs with open defects. Every check runs in the write transaction.
+// The request of a fix inside a write transaction. A person and a link request through it. With claims, Factory
+// fixes those claims. With none, Factory fixes each open defect of the plan that no open fix work has: the claims
+// and the runs with open defects.
+export function insertFactoryFix(
+	store: Store,
+	operationId: string,
+	at: string,
+	writer: string,
+	request: { planId: string; claimIds?: string[] },
+	cause: string | null = null
+) {
+	const { planId } = request
+	const given = request.claimIds?.length ? [...new Set(request.claimIds)] : undefined
+	const { target } = planRequest(store, planId)
+	const route = requireFactoryRoute(store, 'factory.fix')
+	const open = fixWorks(store, planId, new Date(at)).filter(isOpen)
+	const inOpen = (field: 'claimIds' | 'runIds', id: string) => open.find((work) => work[field].includes(id))
+	let claimIds: string[]
+	let runIds: string[]
+	if (given) {
+		const claims = planClaims(store, planId)
+		for (const id of given) {
+			const claim = claims.find((item) => item.id === id)
+			requireCondition(
+				claim,
+				`Unknown claim ${id} of plan ${planId}.`,
+				`Use one of: ${claims.map((item) => item.id).join(', ') || 'no claim yet'}.`
+			)
+			requireCondition(
+				factoryStates.includes(claim.state),
+				`Claim ${id} is ${claim.state}. Factory fixes an observed, confirmed, or accepted claim.`
+			)
+			requireCondition(claim.open, `Claim ${id} is closed. Factory fixes an open claim.`)
+		}
+		claimIds = given
+		runIds = []
+	} else {
+		const outside = defectsOutsideFix(store, planId, new Date(at))
+		claimIds = outside.claimIds
+		runIds = outside.runIds
+		requireCondition(claimIds.length || runIds.length, `Plan ${planId} has no open defect outside Factory work.`)
+	}
+	const same = open.find((work) => sameSet(work.claimIds, claimIds) && sameSet(work.runIds, runIds))
+	if (same) return { body: loadWork(store, same.workId, new Date(at)).body, recorded: false, route: route.consumer }
+	for (const id of claimIds) {
+		const work = inOpen('claimIds', id)
+		requireCondition(!work, `Claim ${id} is in open Factory work ${work?.workId}.`)
+	}
+	for (const id of runIds) {
+		const work = inOpen('runIds', id)
+		requireCondition(!work, `Run ${id} is in open Factory work ${work?.workId}.`)
+	}
+	const input: WorkFactoryFix = { planId, targetId: target.profile.targetId, claimIds, runIds }
+	const { body } = insertWork(store, operationId, at, writer, {
+		type: 'factory.fix',
+		subject: planId,
+		input,
+		cause,
+		dedupeKey: fixKey(planId, claimIds, runIds),
+		...requestOptions,
+	})
+	return { body, recorded: true, route: route.consumer }
+}
+
+// Requests a fix as a person. Every check runs in the write transaction.
 export function requestFactoryFix(
 	store: Store,
 	actor: string | undefined,
 	request: { planId: string; claimIds?: string[] }
 ): Reply {
 	const { planId } = request
-	const given = request.claimIds?.length ? [...new Set(request.claimIds)] : undefined
-	const command = given ? 'claim handoff' : 'factory fix'
+	const command = request.claimIds?.length ? 'claim handoff' : 'factory fix'
 	return write(store, { actor, command, subject: planId, input: request }, (operationId, at, writer) => {
-		const { target } = planRequest(store, planId)
-		const route = requireFactoryRoute(store, 'factory.fix')
-		const open = fixWorks(store, planId, new Date(at)).filter(isOpen)
-		const inOpen = (field: 'claimIds' | 'runIds', id: string) => open.find((work) => work[field].includes(id))
-		let claimIds: string[]
-		let runIds: string[]
-		if (given) {
-			const claims = planClaims(store, planId)
-			for (const id of given) {
-				const claim = claims.find((item) => item.id === id)
-				requireCondition(
-					claim,
-					`Unknown claim ${id} of plan ${planId}.`,
-					`Use one of: ${claims.map((item) => item.id).join(', ') || 'no claim yet'}.`
-				)
-				requireCondition(
-					factoryStates.includes(claim.state),
-					`Claim ${id} is ${claim.state}. Factory fixes an observed, confirmed, or accepted claim.`
-				)
-				requireCondition(claim.open, `Claim ${id} is closed. Factory fixes an open claim.`)
-			}
-			claimIds = given
-			runIds = []
-		} else {
-			const outside = defectsOutsideFix(store, planId, new Date(at))
-			claimIds = outside.claimIds
-			runIds = outside.runIds
-			requireCondition(
-				claimIds.length || runIds.length,
-				`Plan ${planId} has no open defect outside Factory work.`
-			)
+		const { body, recorded, route } = insertFactoryFix(store, operationId, at, writer, request)
+		return {
+			reply: requestReply(body, recorded, route),
+			subjects: recorded ? [...workSubjects(body), `plan:${planId}`] : [],
 		}
-		const same = open.find((work) => sameSet(work.claimIds, claimIds) && sameSet(work.runIds, runIds))
-		if (same) {
-			const { body } = loadWork(store, same.workId, new Date(at))
-			return { reply: requestReply(body, false, route.consumer), subjects: [] }
-		}
-		for (const id of claimIds) {
-			const work = inOpen('claimIds', id)
-			requireCondition(!work, `Claim ${id} is in open Factory work ${work?.workId}.`)
-		}
-		for (const id of runIds) {
-			const work = inOpen('runIds', id)
-			requireCondition(!work, `Run ${id} is in open Factory work ${work?.workId}.`)
-		}
-		const input: WorkFactoryFix = { planId, targetId: target.profile.targetId, claimIds, runIds }
-		const { body } = insertWork(store, operationId, at, writer, {
-			type: 'factory.fix',
-			subject: planId,
-			input,
-			dedupeKey: fixKey(planId, claimIds, runIds),
-			...requestOptions,
-		})
-		return { reply: requestReply(body, true, route.consumer), subjects: [...workSubjects(body), `plan:${planId}`] }
 	})
 }
 

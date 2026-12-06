@@ -409,114 +409,125 @@ function begin(
 			subject: input.runId,
 			input: permanent ? { ...input, ...permanent } : input,
 		},
-		(operationId, at, actor) => {
-			const runId = requireIdentifier(input.runId, 'run ID')
-			const build = requireBuild(input.build)
-			requireCondition(
-				!one(store, 'SELECT 1 FROM runs WHERE run_id = ?', runId),
-				`Run ${runId} exists. Use a new run ID.`
-			)
-			const onNewBlocker = requireChoice(
-				input.onNewBlocker ?? 'continue_independent',
-				newBlockerPolicies,
-				'new blocker policy (--on-new-blocker)'
-			)
-			const timeoutSeconds = input.timeoutSeconds ?? 600
-			requireWellFormed(
-				Number.isInteger(timeoutSeconds) && timeoutSeconds > 0 && timeoutSeconds <= 3600,
-				`Invalid timeout: ${timeoutSeconds}. Use 1 to 3600 seconds.`
-			)
-			const selection = permanent ? permanentSelection(store, permanent.planId, permanent.promotion) : null
-			const requested = selection
-				? {
-						...input,
-						reference: selection.reference,
-						tests: selection.tests,
-						partial: 'wait_for_resolution',
-						permanent: selection.reference,
-					}
-				: input
-			const instance = runInstance(store, plannedTarget(store, requested.reference), input.instance, build)
-			const checked = gate(store, { ...requested, instance: instance.instanceId })
-			if (checked.reply.status !== 'completed') {
-				const reasons = [refusalReasons.prohibited, ...checked.reply.reasons]
-				return {
-					reply: { ...checked.reply, subject: runId, reasons, refusal: 'prohibited' as const },
-					subjects: [],
-				}
-			}
-			const { plan, sha256 } = checked.revision
-			requireValidRecipes(
-				store.workspace,
-				targetRevision(store, plan.target.targetId, plan.target.revision).profile.tools.map((tool) => tool.name)
-			)
-			const marker = markerFor(store, runId)
-			const request: RunRequest = {
-				selectedTestIds: checked.tests,
-				partialExecution: checked.partial,
-				onNewBlocker,
-				marker,
-				timeoutSeconds,
-				retestOf: input.retestOf ?? null,
-				...(findingsOf ? { findingsOf } : {}),
-				...(input.retestOf ? { retestDefects: checked.retestDefects } : {}),
-				...(selection
-					? {
-							permanent: {
-								reference: selection.reference,
-								sourceRevision: selection.sourceRevision,
-								resultSha256: selection.resultSha256,
-							},
-						}
-					: {}),
-			}
-			const toolSession = `cm-${randomUUID()}`
-			execute(
-				store,
-				'INSERT INTO runs (run_id, plan_id, plan_revision, plan_sha256, target_id, target_revision, instance_id, application_build, request, started_at, tool_session, deadline_seconds, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-				runId,
-				plan.planId,
-				plan.revision,
-				sha256,
-				plan.target.targetId,
-				checked.target.revision,
-				instance.instanceId,
-				checked.build,
-				canonical(request),
-				at,
-				toolSession,
-				timeoutSeconds,
-				operationId
-			)
-			addPlanBuild(store, plan.planId, checked.build, at, operationId)
-			execute(
-				store,
-				'INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, 1, ?, ?)',
-				runId,
-				at,
-				actor
-			)
-			return {
-				reply: completed(runId, {
-					runId,
-					plan: `${plan.planId}@${plan.revision}`,
-					instanceId: instance.instanceId,
-					tests: checked.tests,
-					leftOut: checked.reply.data.leftOut,
-					startedAt: at,
-					toolSession,
-					deadlineSeconds: timeoutSeconds,
-					deadline: new Date(Date.parse(at) + timeoutSeconds * 1000).toISOString(),
-					evidenceDirectory: evidenceDirectory(runId),
-					...(selection ? { permanent: request.permanent, build: checked.build } : {}),
-				}),
-				subjects: [`run:${runId}`, `plan:${plan.planId}`],
-			}
-		}
+		(operationId, at, actor) => insertRun(store, operationId, at, actor, input, permanent, findingsOf)
 	)
 	if (reply.status === 'completed')
 		mkdirSync(join(store.workspace, evidenceDirectory(input.runId)), { recursive: true })
 	return reply
+}
+
+// Begins a run inside a write transaction. A person and the link retestAfterBuild begin through it.
+export function insertRun(
+	store: Store,
+	operationId: string,
+	at: string,
+	actor: string,
+	input: BeginInput,
+	permanent?: { planId: string; promotion?: string },
+	findingsOf?: string
+) {
+	const runId = requireIdentifier(input.runId, 'run ID')
+	const build = requireBuild(input.build)
+	requireCondition(
+		!one(store, 'SELECT 1 FROM runs WHERE run_id = ?', runId),
+		`Run ${runId} exists. Use a new run ID.`
+	)
+	const onNewBlocker = requireChoice(
+		input.onNewBlocker ?? 'continue_independent',
+		newBlockerPolicies,
+		'new blocker policy (--on-new-blocker)'
+	)
+	const timeoutSeconds = input.timeoutSeconds ?? 600
+	requireWellFormed(
+		Number.isInteger(timeoutSeconds) && timeoutSeconds > 0 && timeoutSeconds <= 3600,
+		`Invalid timeout: ${timeoutSeconds}. Use 1 to 3600 seconds.`
+	)
+	const selection = permanent ? permanentSelection(store, permanent.planId, permanent.promotion) : null
+	const requested = selection
+		? {
+				...input,
+				reference: selection.reference,
+				tests: selection.tests,
+				partial: 'wait_for_resolution',
+				permanent: selection.reference,
+			}
+		: input
+	const instance = runInstance(store, plannedTarget(store, requested.reference), input.instance, build)
+	const checked = gate(store, { ...requested, instance: instance.instanceId })
+	if (checked.reply.status !== 'completed') {
+		const reasons = [refusalReasons.prohibited, ...checked.reply.reasons]
+		return {
+			reply: { ...checked.reply, subject: runId, reasons, refusal: 'prohibited' as const },
+			subjects: [],
+		}
+	}
+	const { plan, sha256 } = checked.revision
+	requireValidRecipes(
+		store.workspace,
+		targetRevision(store, plan.target.targetId, plan.target.revision).profile.tools.map((tool) => tool.name)
+	)
+	const marker = markerFor(store, runId)
+	const request: RunRequest = {
+		selectedTestIds: checked.tests,
+		partialExecution: checked.partial,
+		onNewBlocker,
+		marker,
+		timeoutSeconds,
+		retestOf: input.retestOf ?? null,
+		...(findingsOf ? { findingsOf } : {}),
+		...(input.retestOf ? { retestDefects: checked.retestDefects } : {}),
+		...(selection
+			? {
+					permanent: {
+						reference: selection.reference,
+						sourceRevision: selection.sourceRevision,
+						resultSha256: selection.resultSha256,
+					},
+				}
+			: {}),
+	}
+	const toolSession = `cm-${randomUUID()}`
+	execute(
+		store,
+		'INSERT INTO runs (run_id, plan_id, plan_revision, plan_sha256, target_id, target_revision, instance_id, application_build, request, started_at, tool_session, deadline_seconds, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+		runId,
+		plan.planId,
+		plan.revision,
+		sha256,
+		plan.target.targetId,
+		checked.target.revision,
+		instance.instanceId,
+		checked.build,
+		canonical(request),
+		at,
+		toolSession,
+		timeoutSeconds,
+		operationId
+	)
+	addPlanBuild(store, plan.planId, checked.build, at, operationId)
+	execute(
+		store,
+		'INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, 1, ?, ?)',
+		runId,
+		at,
+		actor
+	)
+	return {
+		reply: completed(runId, {
+			runId,
+			plan: `${plan.planId}@${plan.revision}`,
+			instanceId: instance.instanceId,
+			tests: checked.tests,
+			leftOut: checked.reply.data.leftOut,
+			startedAt: at,
+			toolSession,
+			deadlineSeconds: timeoutSeconds,
+			deadline: new Date(Date.parse(at) + timeoutSeconds * 1000).toISOString(),
+			evidenceDirectory: evidenceDirectory(runId),
+			...(selection ? { permanent: request.permanent, build: checked.build } : {}),
+		}),
+		subjects: [`run:${runId}`, `plan:${plan.planId}`],
+	}
 }
 
 function plannedTarget(store: Store, text: string) {

@@ -132,6 +132,25 @@ export function reviseAfterAnswer(store: Store, trigger: Trigger, ended?: string
 	})
 }
 
+// An ended revise can leave answers pending. Give those answers one further request.
+// If the ended work was itself that further request, only a newer answer can trigger another one.
+export function reviseEndLink(store: Store, workId: string, operationId: string, at: string) {
+	const pending = one<{ planId: string }>(
+		store,
+		`SELECT w.subject AS planId FROM work w
+		JOIN decisions d ON d.plan_id = w.subject
+		JOIN operations answer ON answer.id = d.operation_id
+		WHERE w.work_id = ? AND w.type = 'qa.revise' AND d.applied_revision IS NULL
+			AND (
+				NOT EXISTS (SELECT 1 FROM work prior WHERE prior.work_id = w.cause AND prior.type = w.type)
+				OR answer.rowid > (SELECT rowid FROM operations WHERE id = w.operation_id)
+			)
+		LIMIT 1`,
+		workId
+	)
+	if (pending) reviseAfterAnswer(store, { operationId, at, cause: workId, planId: pending.planId }, workId)
+}
+
 // An accepted claim requests factory.fix for that claim.
 export function fixAfterAcceptedClaim(store: Store, trigger: Trigger, claimId: string) {
 	runLink(store, 'fixAfterAcceptedClaim', trigger, (writer) => {
@@ -238,12 +257,6 @@ export function resultLinks(
 		const trigger = { operationId, at, cause: work.workId, planId }
 		runLink(store, 'retestAfterBuild', trigger, (writer) => requestRetest(store, trigger, writer, delivery))
 	}
-	if (
-		work.type === 'qa.revise' &&
-		servicesSetting(store).next.reviseAfterAnswer &&
-		one(store, 'SELECT 1 FROM decisions WHERE plan_id = ? AND applied_revision IS NULL', work.subject)
-	)
-		reviseAfterAnswer(store, { operationId, at, cause: work.workId, planId: work.subject }, work.workId)
 	if (work.type === 'factory.build') planAfterBuild(store, work, completed, operationId, at)
 	if (work.type === 'qa.explore') exploreAgain(store, work, operationId, at)
 }

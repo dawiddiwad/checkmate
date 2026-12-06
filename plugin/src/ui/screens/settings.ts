@@ -22,6 +22,8 @@ import { listWork, strandedText } from '../../work.ts'
 import { liveUi, requireChild } from '../../sessions.ts'
 import { selectedHarness } from '../../pi.ts'
 import type { Env } from '../../sessions.ts'
+import type { ResourceRecord } from '../../leases.ts'
+import { instanceSlots, leasesSubject, resourceList } from '../../leases.ts'
 import { instanceList, targetHistory, targetList, targetRequest, targetRevision } from '../../targets.ts'
 import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
@@ -257,8 +259,35 @@ function retireControl(context: Context, targetId: string, instance: InstanceRec
 	</details>`
 }
 
-function instancesList(context: Context, targetId: string, instances: InstanceRecord[], retire: RetireState) {
+function slotsText(declared: number | null, effective: number | null) {
+	const shown = effective === null ? 'no limit' : plural(effective, 'work at a time', 'works at a time')
+	if (declared === effective) return shown
+	return `${shown} (declared ${declared ?? 'none'}; the data reset allows one work at a time)`
+}
+
+function resourceLine(item: ResourceRecord) {
+	return html`<div>
+		<code>${item.kind} ${item.resourceId}</code
+		>${item.retired ? html` <span class="sc-muted">retired</span>` : ''}${
+			item.facts ? html` · ${item.facts}` : ''
+		}${item.references.length ? html` · references ${words(item.references)}` : ''}
+	</div>`
+}
+
+function resourcesText(items: ResourceRecord[]) {
+	return items.length ? html`${items.map(resourceLine)}` : none()
+}
+
+function instancesList(
+	store: Store,
+	context: Context,
+	targetId: string,
+	instances: InstanceRecord[],
+	retire: RetireState
+) {
 	if (!instances.length) return html`<p class="sc-empty is-line">No instance yet. Add one to start runs.</p>`
+	const slots = instanceSlots(store, targetId)
+	const resources = resourceList(store, targetId)
 	return instanceCards(
 		instances.map((instance) =>
 			instanceCard({
@@ -270,6 +299,14 @@ function instancesList(context: Context, targetId: string, instances: InstanceRe
 				rows: [
 					['Environment', instance.environment ?? none()],
 					['References', words(instance.references)],
+					[
+						'Slots',
+						slotsText(
+							instance.slots,
+							slots.find((item) => item.instanceId === instance.instanceId)?.effectiveSlots ?? null
+						),
+					],
+					['Resources', resourcesText(resources.filter((item) => item.instanceId === instance.instanceId))],
 				],
 			})
 		)
@@ -383,7 +420,7 @@ function targetDetail(
 					? html`<p class="sc-error" role="alert">${retire.error}</p>`
 					: ''
 			}
-			${instancesList(context, targetId, instances, retire)}
+			${instancesList(store, context, targetId, instances, retire)}
 		</section>
 		${shape}
 		<section aria-labelledby="history" data-region="target-history">
@@ -405,7 +442,7 @@ export function targetPage(
 	return settingsPage(
 		'/settings/targets',
 		targetId,
-		[`target:${targetId}`],
+		[`target:${targetId}`, leasesSubject],
 		targetsLayout(store, targetId, targetDetail(store, context, targetId, revision, form, retire)),
 		form?.error || retire ? 422 : undefined
 	)

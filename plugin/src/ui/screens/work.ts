@@ -4,6 +4,9 @@ import type { WorkDetail, WorkEvent, WorkTypes } from '../../work.ts'
 import type { Context, Page } from '../layout.ts'
 import type { WorkField, WorkForm } from '../work-forms.ts'
 import type { WorkQaExecute } from '../../types.ts'
+import type { LeaseBoard, LeaseState, ShownLease } from '../../leases.ts'
+import { leaseBoard, leasesSubject, workLeases } from '../../leases.ts'
+import { slotKind } from '../../targets.ts'
 import { isRouted } from '../../settings.ts'
 import { needsYou } from '../../views.ts'
 import { assertionResults, closeCauses, closeOutcomes, runAssertions, runOutcomes, runState } from '../../runs.ts'
@@ -25,7 +28,7 @@ import { fold } from '../components/fold.ts'
 import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
-import { ago, clock, duration, html, time, words } from '../html.ts'
+import { ago, clock, duration, html, plural, time, words } from '../html.ts'
 import { heldToken } from '../work-claims.ts'
 import { replyField, workFormOf } from '../work-forms.ts'
 
@@ -727,7 +730,96 @@ function eventDetail(event: WorkEvent) {
 	if (event.step === 'expired') return detail.limit === 'deadline' ? 'deadline passed' : 'claim expired'
 	if (event.step === 'cancelled') return String(detail.reason)
 	if (event.step === 'wait_ended') return 'the wait ended'
+	if (event.step === 'lease') return leaseEventWords(detail)
 	return ''
+}
+
+const leaseLooks: Record<LeaseState, [string, string]> = {
+	granted: ['running', 'Granted'],
+	waiting: ['waiting', 'Waiting'],
+	released: ['not_run', 'Released'],
+	refused: ['rejected', 'Refused'],
+}
+
+export function leaseMark(state: LeaseState) {
+	const [look, label] = leaseLooks[state]
+	return statusMark({ state: look, label })
+}
+
+export function resourceWords(item: { kind: string; resourceId: string | null }) {
+	if (item.kind === slotKind) return 'slot'
+	return item.resourceId ? `${item.kind} ${item.resourceId}` : item.kind
+}
+
+export function unitWords(units: Array<{ kind: string; count: number }>) {
+	return units.map((unit) => plural(unit.count, unit.kind)).join(', ')
+}
+
+const causeWords: Record<string, string> = {
+	result: 'the work finished',
+	failed: 'the work failed',
+	cancelled: 'the work was stopped',
+	expired: 'the claim expired',
+	requeued: 'the claim was given back or taken over',
+	released: 'the consumer gave it back',
+	need_changed: 'the work asked for other resources',
+	prepare_failed: 'the prepare command failed',
+}
+
+export function causeText(cause: string) {
+	return causeWords[cause] ?? cause
+}
+
+function leaseTimes(item: ShownLease) {
+	const parts = [
+		item.requestedAt ? html`asked ${time(item.requestedAt, clock(item.requestedAt))}` : null,
+		item.grantedAt ? html`granted ${time(item.grantedAt, clock(item.grantedAt))}` : null,
+		item.limitAt ? html`limit ${time(item.limitAt, clock(item.limitAt))}` : null,
+		item.endedAt ? html`ended ${time(item.endedAt, clock(item.endedAt))}` : null,
+	].filter((part) => part !== null)
+	return html`${parts.map((part, index) => (index ? html` · ${part}` : part))}`
+}
+
+function leaseNote(item: ShownLease, board: LeaseBoard) {
+	if (item.state === 'waiting') {
+		const waits = board.waiting.find((each) => each.workId === item.workId && each.claim === item.claim)
+		return waits?.waitsFor.length ? html`${waits.waitsFor.map((line) => html`<p>${line}</p>`)}` : ''
+	}
+	const cause = item.cause ? html`<p>Released: ${causeText(item.cause)}.</p>` : ''
+	return html`${cause}${item.reasons.map((reason) => html`<p>${reason}</p>`)}`
+}
+
+function leasesSection(store: Store, workId: string) {
+	const items = workLeases(store, workId)
+	if (!items.length) return ''
+	const board = leaseBoard(store)
+	return html`<section class="sc-sec" aria-labelledby="work-leases-h">
+		<h2 class="sc-sec-h" id="work-leases-h">Leases<b>${items.length}</b></h2>
+		${dataTable({
+			columns: ['State', 'Resource', 'Claim', 'Times', 'Why'],
+			rows: items.map((item) =>
+				tableRow({
+					attrs: { 'data-key': `lease:${item.leaseId}` },
+					cells: [
+						leaseMark(item.state),
+						html`${resourceWords(item)}
+							<span class="sc-muted">of ${item.targetId}/${item.instanceId}</span>`,
+						{ content: String(item.claim), attrs: { class: 'is-mono' } },
+						{ content: leaseTimes(item), attrs: { class: 'is-muted' } },
+						leaseNote(item, board),
+					],
+				})
+			),
+			scroll: true,
+			attrs: { 'aria-label': 'Leases of this work' },
+		})}
+	</section>`
+}
+
+function leaseEventWords(detail: Record<string, unknown>) {
+	const count = Array.isArray(detail.leases) ? detail.leases.length : 0
+	const limit = typeof detail.limitAt === 'string' ? `, until ${clock(detail.limitAt)}` : ''
+	return `${plural(count, 'lease')} granted${limit}`
 }
 
 function eventsTable(detail: WorkDetail) {
@@ -767,7 +859,7 @@ export function workPage(
 	return {
 		title,
 		section: 'activity',
-		subjects: [workId, work.subject],
+		subjects: [workId, work.subject, leasesSubject],
 		status: state.status,
 		crumbs,
 		body: html`${heading({ title, crumbs })}
@@ -783,6 +875,7 @@ export function workPage(
 				${workFacts(detail, Date.now())}
 				${fold({ key: `work-input:${workId}`, title: 'Input', body: codeBlock(work.input) })}
 			</div>
+			<div data-region="work-leases">${leasesSection(store, workId)}</div>
 			<div data-region="work-move" data-stale-message="${workId} changed. Review it before you send.">
 				<div>
 					<div data-stale-slot></div>

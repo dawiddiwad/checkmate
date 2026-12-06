@@ -1,4 +1,5 @@
-import type { Actions } from './types.ts'
+import type { Actions, Profile } from './types.ts'
+import type { InstanceRecord } from './targets.ts'
 import type { Reply, Store } from './store.ts'
 import type { Env } from './sessions.ts'
 import { Refusal, requireWellFormed, revisionReference, schemaProblems } from './contracts.ts'
@@ -34,6 +35,7 @@ import { nextActions, pauseRun, stepDone, stepsStarted } from './agents.ts'
 import { dataRules } from './resets.ts'
 import { toolName } from './tool-names.ts'
 import { cancelWork, claimWork, failWork, finishWork, listWork, nextWork, reportWork, showWork } from './work.ts'
+import { leaseBoard, leaseResources, releaseResources, withSlots } from './leases.ts'
 
 export type ActionName = keyof Actions
 
@@ -60,7 +62,22 @@ const handlers: {
 	setup: (store, input, { actor, env }) => setupTarget(store, actor, { ...input, env }),
 	replace_instance: (store, input, { actor }) => replaceInstance(store, actor, input),
 	list_targets: (store) => completed('targets', { targets: targetList(store) }),
-	show_target: (store, input) => showTarget(store, input.reference, input.instance),
+	show_target: (store, input) => {
+		const reply = showTarget(store, input.reference, input.instance)
+		const { profile, instances, instance } = reply.data as {
+			profile: Profile
+			instances: InstanceRecord[]
+			instance?: InstanceRecord
+		}
+		return {
+			...reply,
+			data: {
+				...reply.data,
+				instances: withSlots(profile.reset, instances),
+				...(instance ? { instance: withSlots(profile.reset, [instance])[0] } : {}),
+			},
+		}
+	},
 	open_plan: (store, input, { actor }) => {
 		const target = revisionReference(input.target, 'target')
 		const revision = targetRevision(store, target.id, target.revision).revision
@@ -168,6 +185,9 @@ const handlers: {
 	finish_work: (store, input, { actor }) => finishWork(store, actor, input),
 	fail_work: (store, input, { actor }) => failWork(store, actor, input),
 	cancel_work: (store, input, { actor }) => cancelWork(store, actor, input),
+	lease_resource: (store, input, { actor }) => leaseResources(store, actor, input),
+	release_resource: (store, input, { actor }) => releaseResources(store, actor, input),
+	list_leases: (store) => completed('leases', leaseBoard(store)),
 }
 
 export function actionInput<Name extends ActionName>(name: Name, input: unknown) {

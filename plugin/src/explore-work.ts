@@ -2,6 +2,7 @@ import type { Store } from './store.ts'
 import type { WorkQaExplore, WorkQaFollow } from './types.ts'
 import type { WorkBody, WorkState } from './work.ts'
 import type { Harness } from './pi.ts'
+import type { LeaseNeed } from './leases.ts'
 import { stateOfWork } from './work.ts'
 import type { ExplorationEvent } from './explorations.ts'
 import { one } from './store.ts'
@@ -88,6 +89,20 @@ export function consumerOnly(store: Store, work: WorkBody) {
 export function launchHarness(store: Store, work: WorkBody): Harness | undefined {
 	const { explorationId } = work.input as WorkQaExplore | WorkQaFollow
 	return startOf(explorationEvents(store, explorationId))?.context?.harness
+}
+
+// An exploration needs a slot of its instance and the accounts of its testers. Its grant prepares the data.
+// A follow-up continues on the data of its exploration, so its grant prepares nothing.
+export function exploreNeeds(store: Store, work: WorkBody): LeaseNeed {
+	const { explorationId } = work.input as WorkQaExplore | WorkQaFollow
+	const row = explorationRow(store, explorationId)
+	return {
+		targetId: row.target_id,
+		instanceId: row.instance_id,
+		testers: startOf(explorationEvents(store, explorationId))?.explorers ?? 1,
+		markerId: explorationId,
+		prepares: work.type === 'qa.explore',
+	}
 }
 
 export function exploreInput(value: unknown) {

@@ -44,7 +44,7 @@ When `target request`, `plan request`, or `run show` refuses with `Unknown ...`,
   checkmate setup --url <url>
   ```
 
-  For an application that is not a web application, give each entry that its tool needs, for example `checkmate setup --entry app=<app ID> --entry device=<device ID>`. The refusal names the entries that are missing. To record only the data policy of a target that is set up, run `checkmate setup --target <id> --reset "<command>"`, or `--data environment|isolation --policy "<text>"`.
+  For an application that is not a web application, give each entry that its tool needs, for example `checkmate setup --entry app=<app ID> --entry device=<device ID>`. The refusal names the entries that are missing. To record only the data policy of a target that is set up, run `checkmate setup --target <id> --reset "<command>"`, or `--data environment|isolation --policy "<text>"`, or `--data factory` when Factory resets the data.
 
   Report the `assumed:` lines. Use `target open` below only when the oracle names the operations, the tools, or other choices:
 
@@ -80,11 +80,9 @@ When `target request`, `plan request`, or `run show` refuses with `Unknown ...`,
 3. Run `checkmate run begin <runId> <planId@rev> --build <build> --instance <instanceId> --actor claude:execute` once, with the same selection. You can leave out `--instance` only when the target has one active instance. Add `--retest-of <runId>` for a retest. A retest must select each ready test with an open defect of the earlier run and each ready regression test. A gate without `--tests` selects them.
 4. When it does not print `completed`, no run exists. Stop and report the `reason:` lines.
 
-An overlap warning names the other run and the shared open tests on the instance.
-
 - After a rejected result: run `checkmate status <planId>` first. A `why` line `<runId> was rejected by <actor>: <rationale>` gives the reason of the oracle. Do the retest so that it addresses the rationale. When the rationale needs a plan change, stop and tell the oracle.
 - Stalled run: run `checkmate run resume <runId> --actor claude:execute`. It checks the instance, the latest target profile, and the gate. When it gives `rejected`, stop and report the reasons. When it gives `completed`, check only the assertions that it lists. The oracle decides about tests marked `Actions may have occurred`.
-- A data kind `environment` or `isolation`: Checkmate does not reset the data. Ask the oracle for the data policy before a test that changes data. Checkmate runs a reset command (`--reset`) only before a run begins or an exploration starts. `explore follow` does not run it again.
+- A data kind `environment` or `isolation`: Checkmate does not reset the data. Ask the oracle for the data policy before a test that changes data. Checkmate runs a reset command (`--reset`) only before a run begins, at the start of a session test, and when an exploration gets its lease. `explore follow` does not run it again.
 
 ## Report to the oracle
 

@@ -216,7 +216,7 @@ checkmate explore wait x-1 --timeout 540
 checkmate export run findings-x-1 --format junit --out junit.xml
 ```
 
-Replace `x-1` with the exploration ID in the `test` reply. Repeat `explore wait` while it prints `interrupted`. An exploration that can change data needs a data kind. Give `--reset "<command>"` with a command that restores the seed data, or `--data environment|isolation --policy "<text>"` when the environment or the testers' isolation keeps the data safe. Checkmate refuses the exploration without one. Checkmate refuses the exploration without a reset. Checkmate runs the recorded command before the exploration starts, and not again during `explore follow`: the first reset applies to the follow-ups.
+Replace `x-1` with the exploration ID in the `test` reply. Repeat `explore wait` while it prints `interrupted`. An exploration that can change data needs a data kind. Give `--reset "<command>"` with a command that restores the seed data, or `--data environment|isolation --policy "<text>"` when the environment or the testers' isolation keeps the data safe. Checkmate refuses the exploration without one. Checkmate runs the recorded command when the exploration gets its lease, before its testers start. It does not run it again for `explore follow`: the first reset applies to the follow-ups.
 
 The run ID is `findings-<explorationId>`. Each defect is one failed test. The other tests of the plan are not selected. The JUnit file marks each unselected test as `skipped` with its reason, for example the open gap that blocks it.
 
@@ -278,22 +278,25 @@ Older plans with check text only still run, but the gate reports them as checks 
 
 ## Data kinds, prepare, and cleanup
 
-A target records how its data stays safe. Setup asks for one of three kinds:
+A target records how its data stays safe. Setup asks for one of these kinds:
 
-| Kind                     | Setup                                  | What Checkmate does                                                                |
-| ------------------------ | -------------------------------------- | ---------------------------------------------------------------------------------- |
-| Reset command            | `--reset "<command>"`                  | Runs the command before each run and exploration.                                  |
-| Reset by the environment | `--data environment --policy "<text>"` | Runs nothing. The pipeline gives each run fresh data.                              |
-| Isolation                | `--data isolation --policy "<text>"`   | Runs nothing. Testers create their own records and use the users the policy names. |
+| Kind                     | Setup                                  | What Checkmate does                                                                                                                              |
+| ------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Reset command            | `--reset "<command>"`                  | Runs the command before each run, and at the lease grant of each exploration. Each instance runs one test at a time.                             |
+| Reset by the environment | `--data environment --policy "<text>"` | Runs nothing. The pipeline gives each run fresh data.                                                                                            |
+| Isolation                | `--data isolation --policy "<text>"`   | Runs nothing. Testers create their own records and use the users the policy names.                                                               |
+| Reset by Factory         | `--data factory [--policy "<text>"]`   | Runs nothing. Each instance runs one test at a time. This version refuses the lease of an exploration, because it has no `factory.prepare` work. |
+
+`--reset` and `--cleanup` do not go with `--data factory`.
 
 The policy is text, or `--policy-file <path>` for a file that you own. Checkmate reads the file each time it needs the policy. The policy is a binding rule for every tester, explorer, and execute child. The planner sees it too.
 
 Two optional hooks run with any kind:
 
-- `--reset "<command>"` is the prepare hook. It runs before each run begins and before each exploration starts. It does not run before `explore follow`.
-- `--cleanup "<command>"` runs when the run or exploration ends. It runs also after an interrupted run when the run is finished or resumed and finished. A cleanup that fails is listed in the finish reply as `cleanupFailures`. It does not change a test verdict.
+- `--reset "<command>"` is the prepare hook. It runs before each run begins. An exploration runs it when it gets its lease, before its testers start. A test in a Claude Code session (`--session`) runs it at its start. It does not run before `explore follow`. See [Leases](reference.md#leases).
+- `--cleanup "<command>"` runs when the run or exploration ends. For an exploration, the cleanup is owed from the lease grant, and runs after the processes of its work are gone. It runs also after an interrupted run when the run is finished or resumed and finished. A cleanup that fails is listed in the finish reply as `cleanupFailures`. It does not change a test verdict.
 
-Setup also takes `--hook-timeout <seconds>` (default 120). A prepare that fails or times out stops the run before any test, and the command output shows the reason.
+Setup also takes `--hook-timeout <seconds>` (default 120). A prepare that fails or times out stops the run before any test, and the command output shows the reason. For an exploration, it refuses the lease with the reason, and the exploration is `failed`.
 
 A reset command runs before each test that does not continue an earlier test of the same run, so one test's records do not change another test's counts. A test that depends on an earlier test in the run runs after it with no reset between. Setup takes `--reset-per-test off` for a reset that is too slow to run before each test. Then the reset runs only once, before the run.
 

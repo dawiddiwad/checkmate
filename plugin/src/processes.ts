@@ -80,7 +80,8 @@ export const ownerName = 'CHECKMATE_OWNER'
 type Row = { pid: number; ppid: number; born: number; ended: boolean; command: string; marked: boolean }
 // A process that the runner of the claim saw: one with the mark, or a descendant of one.
 export type Seen = { pid: number; born: number; command: string }
-type Owned = { owner: string; seen: Seen[] }
+// name is the mark of the owner in the environment of its processes, when it is not the mark of a claim.
+type Owned = { owner: string; seen: Seen[]; name?: string }
 
 // Thrown when the processes cannot be listed. Then nothing is known, so nothing is signalled or forgotten.
 export class ProcessesUnknown extends Error {}
@@ -225,6 +226,13 @@ export function startOwning(file: string, owner: string) {
 	owning = { file, owner }
 }
 
+// The record of an owner that is not the claim of this process: a hook. It is written before any process
+// of the owner starts. A hook has its own mark, so a process of it can also have the mark of a claim.
+export function startOwned(file: string, name: string, owner: string) {
+	mkdirSync(dirname(file), { recursive: true })
+	writeOwned(file, { owner, seen: [], name })
+}
+
 export function stopOwning() {
 	owning = undefined
 }
@@ -301,7 +309,8 @@ export type Ended = {
 // grace time. This process gets no signal. The record goes only when each process that the runner saw is
 // known to be gone and no process with the mark is left.
 //
-// Call this only through endClaimProcesses in work.ts, which first proves that the claim has ended.
+// Call this only after the proof that the owner has ended: through endClaimProcesses in work.ts for a
+// claim, and through endHook in resets.ts for a hook.
 export function endOwned(file: string, graceMilliseconds = 5000, killMilliseconds = 2000): Ended {
 	const owned = readOwned(file)
 	if (!owned)
@@ -309,13 +318,14 @@ export function endOwned(file: string, graceMilliseconds = 5000, killMillisecond
 	const unlock = lockEnding(file)
 	if (!unlock) return { left: [], unproven: [], unknown: 'Another process ends these processes now.' }
 	try {
-		const marked = () => markedProcesses(ownerName, owned.owner)
-		const signal = (name: NodeJS.Signals) => signalMarked(ownerName, owned.owner, name).length
+		const mark = owned.name ?? ownerName
+		const marked = () => markedProcesses(mark, owned.owner)
+		const signal = (name: NodeJS.Signals) => signalMarked(mark, owned.owner, name).length
 		if (signal('SIGTERM') && !waitUntil(() => !marked().length, graceMilliseconds)) {
 			signal('SIGKILL')
 			waitUntil(() => !marked().length, killMilliseconds)
 		}
-		const rows = table(ownerName, owned.owner)
+		const rows = table(mark, owned.owner)
 		const byPid = new Map(rows.map((row) => [row.pid, row]))
 		const left = rows.filter((row) => row.marked && row.pid !== process.pid).map((row) => row.pid)
 		const stays = owned.seen.filter((seen) => seen.pid !== process.pid && !left.includes(seen.pid))

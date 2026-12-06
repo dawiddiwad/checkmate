@@ -35,6 +35,7 @@ export const planDelta: Validator
 export const planPatch: Validator
 export const planRequest: Validator
 export const profile: Validator
+export const resource: Validator
 export const response: Validator
 export const result: Validator
 export const revisionReference: Validator

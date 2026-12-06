@@ -61,6 +61,9 @@ const workActions = new Set<ActionName>([
 	'finish_work',
 	'fail_work',
 	'cancel_work',
+	'lease_resource',
+	'release_resource',
+	'list_leases',
 ])
 
 function allowed(name: ActionName, env: Env) {

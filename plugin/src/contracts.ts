@@ -3,6 +3,7 @@ import type {
 	Exploration,
 	Gap,
 	Instance,
+	Resource,
 	Plan,
 	PlanCandidate,
 	PlanDelta,
@@ -42,6 +43,7 @@ export type Documents = {
 	plan: Plan
 	gap: Gap
 	instance: Instance
+	resource: Resource
 	finding: Finding
 	result: Result
 	response: Response

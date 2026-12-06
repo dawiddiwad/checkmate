@@ -138,7 +138,7 @@
 			"type": "object",
 			"properties": {
 				"owner": {
-					"enum": ["checkmate", "environment", "isolation"]
+					"enum": ["checkmate", "environment", "isolation", "factory"]
 				},
 				"command": {
 					"anyOf": [
@@ -240,6 +240,30 @@
 			},
 			"required": ["plan", "result"],
 			"additionalProperties": false
+		},
+		"leases": {
+			"type": "object",
+			"propertyNames": {
+				"$ref": "identifier.schema.json"
+			},
+			"additionalProperties": {
+				"type": "object",
+				"properties": {
+					"per": {
+						"enum": ["work", "tester"]
+					},
+					"required": {
+						"type": "boolean"
+					},
+					"maxSeconds": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 86400
+					}
+				},
+				"required": ["per", "required"],
+				"additionalProperties": false
+			}
 		}
 	},
 	"required": [

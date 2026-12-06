@@ -76,6 +76,7 @@ import {
 import { checkedRules, ruleSources, rulesNeeded, saveRules } from './rules.ts'
 import { dataFlags, findInstance, targetRevision } from './targets.ts'
 import { dataRules, markerFor, owe, requireDataFor, runPrepare } from './resets.ts'
+import { awaitLease, leaseRules, testerLimit } from './leases.ts'
 import { bornOf, endHeld, hold } from './processes.ts'
 import { storeFindingsRun } from './findingsRun.ts'
 import { changeOf, changedFiles } from './change.ts'
@@ -209,11 +210,13 @@ export function launchPlan(
 	savedModel = '',
 	preferSaved = false,
 	savedEffort = '',
-	local = true
+	local = true,
+	testerLimit = Infinity
 ): Omit<Launch, 'toolIdentities' | 'toolFoldersBefore'> {
 	const level = input.level ?? profile.explore?.level ?? defaultLevel
 	const row = testLevels[level]
-	const explorers = input.explorers ?? profile.explore?.explorers ?? row.explorers
+	// A work starts as many testers as the account pools of its instance can serve.
+	const explorers = Math.min(input.explorers ?? profile.explore?.explorers ?? row.explorers, testerLimit)
 	const testSeconds = input.minutes ? input.minutes * 60 : row.testSeconds
 	const testerModels = Object.entries(input.testerModels ?? {}).flatMap(([name, text]) => {
 		requireWellFormed(typeof text === 'string', `Give a model ID for tester ${name}.`)
@@ -547,13 +550,15 @@ export function startExploration(
 			savedModel,
 			preferSavedModel,
 			savedEffort,
-			local
+			local,
+			input.session ? Infinity : testerLimit(store, row.target_id, row.instance_id)
 		)
 		const marker = markerFor(store, opened.explorationId)
-		// Checkmate prepares the data only for a test that it runs here. Another consumer prepares its own.
-		const facts = local ? runPrepare(store.workspace, exploredProfile.reset, marker) : ''
-		if (local) owe(store, opened.explorationId, exploredProfile.reset)
-		const rules = dataRules(store.workspace, exploredProfile.reset, marker, facts, local)
+		// A test that is work gets its data at the grant of its lease: the prepare command runs there, for
+		// each consumer. A test in a host session has no work yet, so its start prepares the data.
+		const facts = input.session ? runPrepare(store.workspace, exploredProfile.reset, marker) : ''
+		if (input.session) owe(store, opened.explorationId, exploredProfile.reset)
+		const rules = dataRules(store.workspace, exploredProfile.reset, marker, facts)
 		if (launch.inheritPiTools && !launch.allow.length) launch.allow = ruleTokens(testerRulesText(store, 'pi'))
 		const toolUsers = [...explorerNames(launch.explorers), ...(launch.verifier ? ['verify'] : [])]
 		addEvent(
@@ -872,7 +877,13 @@ async function launchExplorers(
 		const { folder, grant, dataPrefix } = work
 		const brief = explorerBrief(
 			store.workspace,
-			{ ...opened.charter, dataRules: launch.dataRules },
+			{
+				...opened.charter,
+				dataRules: [
+					...(launch.dataRules ?? []),
+					...leaseRules(store, explorationId, explorerNames(launch.explorers).indexOf(explorer)),
+				],
+			},
 			entries,
 			dataPrefix,
 			folder,
@@ -1194,7 +1205,7 @@ export function verifyInput(store: Store, explorationId: string, after = 0) {
 		items,
 		entries: entryValues(store, explorationId),
 		operations: opened.charter.operations,
-		dataRules: launch.dataRules ?? [],
+		dataRules: [...(launch.dataRules ?? []), ...leaseRules(store, explorationId)],
 		dataPrefix: launch.toolIdentities.verify.dataPrefix,
 	}
 }
@@ -1317,6 +1328,7 @@ export async function driveWork(run: BuiltinRun) {
 				logUnlessLost(store, error)
 			}
 		}, claimSeconds * 250)
+		if (!(await holdLease(store, actor, run))) return
 		if (run.work.type === 'qa.follow') await driveFollow(store, actor, work, explorationId, run.env)
 		else await driveExploration(store, actor, work, explorationId, run.env)
 	} catch (error) {
@@ -1330,6 +1342,26 @@ export async function driveWork(run: BuiltinRun) {
 		claim = undefined
 		closeStore(store)
 	}
+}
+
+// The work touches the target only with its lease: a slot of the instance and the accounts of its testers.
+// While another work holds them, this work waits under its claim and reports why. A refused lease fails
+// the work.
+async function holdLease(store: Store, actor: string, run: BuiltinRun) {
+	let told = ''
+	const leased = await awaitLease(store, actor, {
+		token: run.token,
+		signal: run.signal,
+		waiting: (waitsFor) => {
+			const text = `Waits for a lease. ${waitsFor[0] ?? ''}`.trim().slice(0, 500)
+			if (text === told) return
+			told = text
+			report(store, actor, [{ kind: 'activity', text }])
+		},
+	})
+	if ('grant' in leased) return true
+	failWork(store, actor, { token: run.token, cause: 'resource_unavailable', reasons: leased.refused.slice(0, 10) })
+	return false
 }
 
 function hostHint(launch: Launch) {
@@ -1705,7 +1737,12 @@ async function driveFollow(store: Store, actor: string, work: ClaimedWork, explo
 							turn(
 								tester,
 								['--resume', session],
-								followBrief(plan.questions, folder, plan.seconds),
+								followBrief(
+									plan.questions,
+									folder,
+									plan.seconds,
+									leaseRules(store, explorationId, explorerNames(launch.explorers).indexOf(explorer))
+								),
 								'follow-up'
 							)
 					)

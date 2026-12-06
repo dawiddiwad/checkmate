@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A Claude Code stand-in for the workers of qa.plan and qa.execute. QA_MODE picks what it does:
+// A Claude Code stand-in for the workers of qa.setup, qa.plan, qa.revise and qa.execute. QA_MODE picks what it does:
 // save (default), lie (says completed and saves nothing), explore (opens an exploration and logs a defect
 // before it saves), tokenless (writes with no claim token), and sleep (writes its process ID to QA_PID and waits).
 import { execFileSync } from 'node:child_process'
@@ -33,12 +33,19 @@ const answer = (status) => {
 	process.exit(0)
 }
 if (process.env.QA_LOG)
-	appendFileSync(process.env.QA_LOG, JSON.stringify({ role, work: process.env.CHECKMATE_WORK }) + '\n')
+	appendFileSync(process.env.QA_LOG, JSON.stringify({ role, work: process.env.CHECKMATE_WORK, prompt }) + '\n')
 if (mode === 'sleep') {
 	writeFileSync(process.env.QA_PID, String(process.pid))
 	setInterval(() => {}, 1000)
 } else if (mode === 'lie' || role === 'probe') answer('completed')
-else if (role === 'execute') {
+else if (role === 'setup') {
+	// The profile is already right: the save repeats the stored revision.
+	cli(['target', 'save', subject], JSON.stringify(cli(['target', 'show', subject]).profile))
+	answer('completed')
+} else if (role === 'revise') {
+	cli(['plan', 'revise', subject], JSON.stringify({ tests: { T1: { title: 'Quote with loyalty' } } }))
+	answer('completed')
+} else if (role === 'execute') {
 	const testId = process.env.CHECKMATE_TOOL_TEST
 	try {
 		cli(['run', 'check', subject, testId, 'A1', '--observed', '240', '--evidence', '-'], 'HTTP 200: 240')

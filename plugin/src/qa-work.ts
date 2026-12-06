@@ -1,6 +1,7 @@
 import type { Reply, Store } from './store.ts'
 import type { Profile, WorkQaExecute, WorkQaPlan, WorkQaSetup } from './types.ts'
 import type { WorkBody } from './work.ts'
+import type { LeaseNeed } from './leases.ts'
 import type { Harness } from './pi.ts'
 import type { Env } from './sessions.ts'
 import { all, completed, one, write } from './store.ts'
@@ -77,6 +78,28 @@ export function reviseInput(value: unknown) {
 
 export function executeInput(value: unknown) {
 	return validate('work-qa-execute', value)
+}
+
+// A setup has no instance yet, and a revision does not touch the target. They ask for no lease.
+export function noNeeds(): undefined {
+	return undefined
+}
+
+// The planner looks at the application, so it needs a slot of its instance and one account. It prepares
+// no data.
+export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
+	const { planId, instance } = work.input as WorkQaPlan
+	const targetId = planRequest(store, planId).target.profile.targetId
+	return { targetId, instanceId: instance, testers: 1, markerId: planId, prepares: false }
+}
+
+// A run holds a slot of its instance and one account while its work executes it. run begin prepared the
+// data and owes the cleanup, so the grant prepares nothing.
+export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
+	const { runId } = work.input as WorkQaExecute
+	const run = one<RunRow>(store, 'SELECT * FROM runs WHERE run_id = ?', runId)
+	requireCondition(run, `Unknown run: ${runId}.`)
+	return { targetId: run.target_id, instanceId: run.instance_id, testers: 1, markerId: runId, prepares: false }
 }
 
 // The harness that the request fixed for the built-in consumer.

@@ -9,7 +9,7 @@ export type Actions = {
 		build?: string
 		correct?: boolean
 		reset?: string
-		data?: 'environment' | 'isolation'
+		data?: 'environment' | 'isolation' | 'factory'
 		policy?: string
 		policyFile?: string
 		cleanup?: string
@@ -24,6 +24,7 @@ export type Actions = {
 			environment?: string
 			build?: string
 			references?: Array<string>
+			slots?: number
 		}
 	}
 	list_targets?: Record<string, never>
@@ -270,7 +271,7 @@ export type Actions = {
 		url?: string
 		entries?: Record<string, string>
 		reset?: string
-		data?: 'environment' | 'isolation'
+		data?: 'environment' | 'isolation' | 'factory'
 		policy?: string
 		policyFile?: string
 		cleanup?: string
@@ -474,6 +475,13 @@ export type Actions = {
 		workId: string
 		reason: string
 	}
+	lease_resource?: {
+		token: string
+	}
+	release_resource?: {
+		token: string
+	}
+	list_leases?: Record<string, never>
 }
 
 export type Build = string
@@ -524,6 +532,7 @@ export type Instance = {
 	environment?: string
 	build?: string
 	references?: Array<string>
+	slots?: number
 }
 
 export type JournalCriterion = {
@@ -893,7 +902,7 @@ export type Profile = {
 	}
 	cleanup: string
 	reset?: {
-		owner: 'checkmate' | 'environment' | 'isolation'
+		owner: 'checkmate' | 'environment' | 'isolation' | 'factory'
 		command: Array<string> | null
 		cleanup?: Array<string> | null
 		policy?:
@@ -916,6 +925,19 @@ export type Profile = {
 		plan: 'required' | 'none'
 		result: 'required' | 'none'
 	}
+	leases?: Record<
+		string,
+		{
+			per: 'work' | 'tester'
+			required: boolean
+			maxSeconds?: number
+		}
+	>
+}
+
+export type Resource = {
+	references?: Array<string>
+	facts?: string
 }
 
 export type Response = {

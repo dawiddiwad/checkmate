@@ -3,6 +3,8 @@ import type { RequestRecord } from '../../requests.ts'
 import { allRequests, isEnded } from '../../requests.ts'
 import type { WorkDetail } from '../../work.ts'
 import { openWorkDetails } from '../../work.ts'
+import type { LeaseBoard } from '../../leases.ts'
+import { claimLease, leaseBoard } from '../../leases.ts'
 import type { Run } from '../activity.ts'
 import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
@@ -10,6 +12,7 @@ import type { ListSpec } from '../lists.ts'
 import { instanceChoice, stopDialog, stopOption, testAgainOption, testDialog } from '../actions.ts'
 import { allRuns } from '../activity.ts'
 import { emptyNotice } from '../components/empty-state.ts'
+import type { TableCell } from '../components/data-table.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { listRow, optionsBox } from '../components/list-row.ts'
 import { metrics } from '../components/metric.ts'
@@ -17,7 +20,7 @@ import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
 import { ago, asList, duration, html, money, plural, time } from '../html.ts'
 import { listHref, listState, pageTrail, pager } from '../lists.ts'
-import { claimWords, routeText, waitsForPerson, workMark } from './work.ts'
+import { causeText, claimWords, resourceWords, routeText, unitWords, waitsForPerson, workMark } from './work.ts'
 
 const spec: ListSpec = {
 	path: '/activity',
@@ -183,18 +186,24 @@ type Shape = 'row' | 'table'
 
 const shownWork = 100
 
-function workRow(detail: WorkDetail, n: number, now: number) {
+function leaseWords(lease: 'granted' | 'waiting' | null) {
+	return lease ? [`lease ${lease}`] : []
+}
+
+function workRow(detail: WorkDetail, lease: 'granted' | 'waiting' | null, n: number, now: number) {
 	const { work, claim } = detail
 	const title = `${work.type} · ${work.subject}`
 	const words = [
 		claim ? claim.consumer : routeText(detail.route),
 		html`requested ${ago(work.requestedAt, now)}`,
 		...(claim ? claimWords(detail, now) : []),
+		...leaseWords(lease),
 	]
 	const metaText = [
 		claim ? claim.consumer : routeText(detail.route),
 		`requested ${work.requestedAt}`,
 		...(claim ? claimWords(detail, now) : []),
+		...leaseWords(lease),
 	].join(' · ')
 	return tableEntry({
 		id: `work-row-${n}`,
@@ -210,7 +219,7 @@ function workRow(detail: WorkDetail, n: number, now: number) {
 	})
 }
 
-function openWorkSection(open: WorkDetail[], oracle: number, now: number) {
+function openWorkSection(store: Store, open: WorkDetail[], oracle: number, now: number) {
 	if (!open.length && !oracle) return ''
 	const hidden = open.length - shownWork
 	return html`<section class="sc-sec" aria-labelledby="work-h">
@@ -219,7 +228,16 @@ function openWorkSection(open: WorkDetail[], oracle: number, now: number) {
 			open.length
 				? dataTable({
 						columns: ['State', 'Work', 'What', 'Who and when'],
-						rows: open.slice(0, shownWork).map((detail, n) => workRow(detail, n, now)),
+						rows: open
+							.slice(0, shownWork)
+							.map((detail, n) =>
+								workRow(
+									detail,
+									detail.claim ? claimLease(store, detail.work.workId, detail.claim.attempt) : null,
+									n,
+									now
+								)
+							),
 						scroll: true,
 						attrs: { 'aria-label': 'Open work' },
 					})
@@ -227,6 +245,61 @@ function openWorkSection(open: WorkDetail[], oracle: number, now: number) {
 		}
 		${hidden > 0 ? html`<p class="sc-note">${plural(hidden, 'more open work', 'more open works')} not shown. Run checkmate work list --open to see all.</p>` : ''}
 		${oracle ? html`<p class="sc-note">${plural(oracle, 'decision waits', 'decisions wait')} in <a href="/">Needs you</a>.</p>` : ''}
+	</section>`
+}
+
+function leaseRow(id: string, key: string, workId: string, cells: TableCell[]) {
+	const href = `/work/${workId}`
+	return tableRow({
+		attrs: { id, 'data-row': true, 'data-key': key, 'data-href': href, 'data-label': workId },
+		cells: [{ content: html`<a href="${href}">${workId}</a>`, attrs: { class: 'is-mono' } }, ...cells],
+	})
+}
+
+function muted(content: Html | string) {
+	return { content, attrs: { class: 'is-muted' } }
+}
+
+function leaseTable(label: string, columns: string[], rows: Html[]) {
+	if (!rows.length) return ''
+	return html`<h3 class="sc-sub-h">${label}<span class="sc-count-n">${rows.length}</span></h3>
+		${dataTable({ columns, rows, scroll: true, attrs: { 'aria-label': `${label} leases` } })}`
+}
+
+function leasesSection(board: LeaseBoard, now: number) {
+	const { held, waiting, refused } = board
+	const total = held.length + waiting.length + refused.length
+	if (!total) return ''
+	const heldRows = held.map((item, n) =>
+		leaseRow(`lease-held-${n}`, `lease:${item.leaseId}`, item.workId, [
+			html`${item.type} · ${item.subject}`,
+			html`${resourceWords(item)} of
+			${item.targetId}/${item.instanceId}${item.holds === 'held' ? '' : html`<br />${item.text}`}`,
+			muted(html`${item.consumer ?? 'unknown'} · ${item.grantedAt ? ago(item.grantedAt, now) : 'not granted'}`),
+		])
+	)
+	const waitingRows = waiting.map((item, n) =>
+		leaseRow(`lease-waiting-${n}`, `lease-wait:${item.workId}:${item.claim}`, item.workId, [
+			html`${item.type} · ${item.subject}`,
+			html`${unitWords(item.units)} of ${item.targetId}/${item.instanceId}`,
+			html`${item.position === 1 ? 'next' : `position ${item.position}`}${
+				item.waitsFor[0] ? html` · ${item.waitsFor[0]}` : ''
+			}`,
+			muted(html`${item.consumer ?? 'unknown'} · ${item.since ? ago(item.since, now) : ''}`),
+		])
+	)
+	const refusedRows = refused.map((item, n) =>
+		leaseRow(`lease-refused-${n}`, `lease:${item.leaseId}`, item.workId, [
+			html`${item.type} · ${item.subject}`,
+			html`${item.cause ? `${causeText(item.cause)}: ` : ''}${item.reasons.join(' ')}`,
+			muted(item.endedAt ? ago(item.endedAt, now) : ''),
+		])
+	)
+	return html`<section class="sc-sec" aria-labelledby="leases-h">
+		<h2 class="sc-sec-h" id="leases-h">Leases<b>${total}</b></h2>
+		${leaseTable('Held', ['Work', 'What', 'Resource', 'Who and since'], heldRows)}
+		${leaseTable('Waiting', ['Work', 'What', 'Asks for', 'Why it waits', 'Who and since'], waitingRows)}
+		${leaseTable('Refused', ['Work', 'What', 'Reasons', 'When'], refusedRows)}
 	</section>`
 }
 
@@ -288,7 +361,7 @@ export function activityPage(
 				}),
 			})}
 			<div class="sc-stack is-loose" data-region="activity" data-list-region>
-				${openWorkSection(open, oracle, now)}
+				${openWorkSection(store, open, oracle, now)} ${leasesSection(leaseBoard(store), now)}
 				${
 					running.length
 						? html`<section class="sc-sec" aria-labelledby="running-h">

@@ -766,6 +766,8 @@ const chatRecordCommands = [
 	'claim reject',
 	'claim handoff',
 	'qa revise',
+	'factory build',
+	'factory fix',
 	'scope drop',
 ]
 

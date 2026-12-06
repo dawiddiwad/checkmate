@@ -1,0 +1,22 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "factory-prepare-reply.schema.json",
+	"description": "The reply of a factory.prepare work. completed gives the facts for the testers. failed gives the reason.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["status"],
+	"properties": {
+		"status": {
+			"enum": ["completed", "failed"]
+		},
+		"facts": {
+			"type": "string",
+			"maxLength": 8192
+		},
+		"reason": {
+			"type": "string",
+			"maxLength": 2000,
+			"pattern": "\\S"
+		}
+	}
+}

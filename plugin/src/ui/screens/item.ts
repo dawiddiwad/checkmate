@@ -144,7 +144,7 @@ function claimBody(
 				['Seen by', claim.actors.join(', ')],
 				['State', words(claim.state)],
 				['Decision', decided],
-				['Handed over', claim.handoff ? `To ${claim.handoff.to}, by ${claim.handoff.actor}` : null],
+				['Factory fix', claim.fix ? `Work ${claim.fix.workId} is ${claim.fix.state}` : null],
 			],
 		})}
 		${
@@ -162,7 +162,7 @@ function claimBody(
 				: ''
 		}
 		${
-			item.kind === 'defect' && !claim.handoff
+			item.kind === 'defect' && !claim.fix
 				? textForm(context, item, back, {
 						id: 'handoff',
 						action: `/plans/${review.planId}/handoff`,
@@ -283,7 +283,7 @@ export function recordDrawer(
 			label: item.id,
 			tags: html`${itemTag(item)}
 				${item.detail && item.kind !== 'rejected' ? wordMark({ state: 'build_state', label: buildStateWords[latestClaimBuild(item.detail)?.state ?? ''] ?? '' }) : ''}
-				${item.claim?.handoff ? wordMark({ state: 'handed_over', label: 'Handed over' }) : ''}
+				${item.claim?.fix ? wordMark({ state: 'handed_over', label: 'Handed over' }) : ''}
 				<span class="sc-c-id">${item.id}</span>
 				${when ? html`<span class="sc-c-id">${time(when)}</span>` : ''}`,
 			title: item.title,

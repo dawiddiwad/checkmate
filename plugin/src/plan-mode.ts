@@ -3,7 +3,9 @@ import { all, completed, execute, one, write } from './store.ts'
 import { Refusal, requireChoice, requireCondition, requireText } from './contracts.ts'
 import { planRequest } from './plans.ts'
 import { instanceAddCommand, instanceList, targetRevision } from './targets.ts'
-import { openWork } from './work.ts'
+import { openDuplicate, openWork } from './work.ts'
+import { buildKey } from './factory-work.ts'
+import { routeOf } from './settings.ts'
 import { explorationStates, runningExploration } from './views.ts'
 
 export const planModes = ['exploratory', 'plan'] as const
@@ -75,6 +77,19 @@ function requireNoOpenQa(store: Store, planId: string, at: string) {
 	)
 }
 
+// The open factory.build work of a plan, or null.
+function openBuildWork(store: Store, planId: string) {
+	const open = openDuplicate(store, 'factory.build', buildKey(planId), new Date())
+	if (!open) return null
+	const { state, body } = open
+	return {
+		workId: body.workId,
+		state: state.state,
+		consumer: state.state === 'claimed' ? state.claim!.consumer : null,
+		route: routeOf(store, body.type).consumer,
+	}
+}
+
 export function buildWait(store: Store, planId: string) {
 	if (one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', planId)) return null
 	if (one(store, 'SELECT 1 FROM explorations WHERE plan_id = ?', planId)) return null
@@ -87,20 +102,26 @@ export function buildWait(store: Store, planId: string) {
 	if (!waits) return null
 	const active = instanceList(store, targetId).filter((instance) => !instance.retired)
 	if (build === null ? active.length : active.some((instance) => instance.build === build)) return null
+	const work = openBuildWork(store, planId)
+	const reason =
+		build === null
+			? `Plan ${planId} waits for a build. Target ${targetId} has no active instance.`
+			: `Plan ${planId} waits for build ${build}. No active instance of ${targetId} serves it.`
 	return {
 		targetId,
 		build,
-		reason:
-			build === null
-				? `Plan ${planId} waits for a build. Target ${targetId} has no active instance.`
-				: `Plan ${planId} waits for build ${build}. No active instance of ${targetId} serves it.`,
-		next: instanceAddCommand(store, targetId, build),
+		work,
+		reason: work ? `${reason} Factory work ${work.workId} (factory.build) is ${work.state}.` : reason,
+		next: [
+			work ? `checkmate work show ${work.workId}` : `checkmate factory build ${planId}`,
+			`Or register the build by hand: ${instanceAddCommand(store, targetId, build)}`,
+		],
 	}
 }
 
 export function requireNoBuildWait(store: Store, planId: string) {
 	const wait = buildWait(store, planId)
-	if (wait) throw new Refusal('prohibited', wait.reason, wait.next)
+	if (wait) throw new Refusal('prohibited', wait.reason, `Run ${wait.next[0]}. ${wait.next[1]}`)
 }
 
 export function requireQaPlanFirst(store: Store, planId: string) {

@@ -76,6 +76,19 @@ import {
 	stageHarness,
 	stageNotLocal,
 } from './qa-work.ts'
+import {
+	buildCheck,
+	buildComplete,
+	buildInput,
+	cleanupCheck,
+	cleanupInput,
+	deliverySubjects,
+	fixCheck,
+	fixComplete,
+	fixInput,
+	prepareCheck,
+	prepareInput,
+} from './factory-work.ts'
 import { driveStage } from './launcher.ts'
 import { usageOf } from './sessions.ts'
 import type { LeaseNeed } from './leases.ts'
@@ -110,6 +123,8 @@ export type WorkType = {
 	// What the work needs before it can touch the target. A consumer asks for it with one lease call.
 	// Undefined when the work touches no instance: it asks for no lease.
 	needs?: (store: Store, work: WorkBody) => LeaseNeed | undefined
+	// The records that the finish changes besides the subject of the work, so that their pages refresh.
+	subjects?: (work: WorkBody) => string[]
 }
 export type BuiltinRun = {
 	workspace: string
@@ -184,6 +199,10 @@ export const workTypes: WorkTypes = {
 		notLocal: stageNotLocal,
 		needs: executeNeeds,
 	},
+	'factory.build': { input: buildInput, check: buildCheck, complete: buildComplete, subjects: deliverySubjects },
+	'factory.fix': { input: fixInput, check: fixCheck, complete: fixComplete, subjects: deliverySubjects },
+	'factory.prepare': { input: prepareInput, check: prepareCheck },
+	'factory.cleanup': { input: cleanupInput, check: cleanupCheck },
 }
 
 export type WorkEvent = {
@@ -307,7 +326,7 @@ export function stateOfWork(store: Store, workId: string, now = new Date()) {
 	return loadWork(store, workId, now).state.state
 }
 
-function loadWork(store: Store, workId: string, now: Date) {
+export function loadWork(store: Store, workId: string, now: Date) {
 	const row = one<{ sha256: string; body: string }>(store, 'SELECT sha256, body FROM work WHERE work_id = ?', workId)
 	requireCondition(row, `Unknown work: ${workId}`)
 	const body = JSON.parse(row.body) as WorkBody
@@ -859,7 +878,7 @@ export function finishWork(
 			addEvent(store, body.workId, { step: 'result', who: claim.consumer, detail }, operationId, at)
 			return {
 				reply: completed(body.workId, finishedData(body, detail, true)),
-				subjects: workSubjects(body),
+				subjects: [...workSubjects(body), ...(types[body.type].subjects?.(body) ?? [])],
 			}
 		}
 	)

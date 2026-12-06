@@ -16,6 +16,9 @@ export type Validator = ((value: unknown) => boolean) & {
 export const actions: Validator
 export const build: Validator
 export const exploration: Validator
+export const factoryCleanupReply: Validator
+export const factoryDelivery: Validator
+export const factoryPrepareReply: Validator
 export const finding: Validator
 export const gap: Validator
 export const identifier: Validator
@@ -44,6 +47,10 @@ export const testLevel: Validator
 export const text: Validator
 export const verification: Validator
 export const work: Validator
+export const workFactoryBuild: Validator
+export const workFactoryCleanup: Validator
+export const workFactoryFix: Validator
+export const workFactoryPrepare: Validator
 export const workQaExecute: Validator
 export const workQaExplore: Validator
 export const workQaFollow: Validator

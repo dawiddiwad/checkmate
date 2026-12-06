@@ -32,7 +32,8 @@ import {
 	rejectPlan,
 } from '../plans.ts'
 import { exportExploration, exportPlan, exportRun } from '../render.ts'
-import { decideClaim, explorationRow, handOffClaims } from '../journal.ts'
+import { decideClaim, explorationRow } from '../journal.ts'
+import { requestFactoryFix } from '../factory-work.ts'
 import { acceptResult, checkAssertion, closeTest, rejectResult } from '../runs.ts'
 import { declaredEntryPoints, recipes } from '../recipes.ts'
 import {
@@ -1190,20 +1191,26 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const { actor, cookies } = actorFrom(request, form)
 		const claimIds = form.getAll('claim')
 		const named = claimIds.length === 1 ? claimIds[0] : plural(claimIds.length, 'defect')
-		const undo = form.get('undo') === '1'
-		const to = form.get('to')?.trim() ?? ''
 		const back = safeBack(form.get('return') ?? `/plans/${planId}`)
 		const fail = (message: string) =>
 			redirect(request.res, back, [...cookies, cookie('checkmate_toast', message, 60)])
-		if (!undo && !to) return fail(`Name who takes ${named}. Nothing is recorded.`)
+		if (fromClaim(request)) return fail('A process of a claim cannot request Factory work. Nothing is recorded.')
+		if (form.get('undo') === '1')
+			return fail(`To stop the Factory fix of ${named}, cancel its work. Nothing is recorded.`)
+		let reply
 		try {
-			handOffClaims(store, actor, { planId, claimIds, ...(undo ? {} : { to }), undo })
+			reply = requestFactoryFix(store, actor, { planId, claimIds }, launchEnv())
 		} catch (error) {
 			return fail(`${plainMessage(error)} Nothing is recorded.`)
 		}
+		const { workId, recorded } = reply.data as { workId: string; recorded: boolean }
 		redirect(request.res, back, [
 			...cookies,
-			cookie('checkmate_toast', undo ? `${named} not handed over` : `Handed ${named} over to ${to}`, 60),
+			cookie(
+				'checkmate_toast',
+				recorded ? `Requested a Factory fix of ${named}: ${workId}` : `${workId} is open already`,
+				60
+			),
 		])
 	}
 

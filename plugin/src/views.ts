@@ -1029,7 +1029,7 @@ function loopStatus(store: Store, planId: string) {
 			severity: claim.severity,
 			title: claim.title,
 			reason: claim.reason,
-			handoff: claim.handoff,
+			fix: claim.fix,
 		}))
 	const questions = planQuestions(store, planId, keep).filter((question) => question.answer === null)
 	const mode = planMode(store, planId)
@@ -1095,7 +1095,7 @@ function loopStatus(store: Store, planId: string) {
 			),
 		}
 	const fixes = claims.filter((claim) => factoryStates.includes(claim.state))
-	const kept = fixes.filter((claim) => !claim.handoff).length
+	const kept = fixes.filter((claim) => !claim.fix).length
 	const last = explorations.at(-1)
 	const finished = explorations.filter((item) => item.state === 'completed').at(-1)
 	const after = [
@@ -1106,7 +1106,8 @@ function loopStatus(store: Store, planId: string) {
 			: []),
 		...(kept
 			? [
-					`${amount(kept, 'defect')} ${kept === 1 ? 'is' : 'are'} not handed over: checkmate claim handoff ${planId} <claimId...> --to "<who or what>"`,
+					`${amount(kept, 'defect')} ${kept === 1 ? 'is' : 'are'} in no Factory work. Request a fix of each open defect: checkmate factory fix ${planId}`,
+					`Or request a fix of chosen claims: checkmate claim handoff ${planId} <claimId...>`,
 				]
 			: []),
 		...(questions.length
@@ -1117,6 +1118,20 @@ function loopStatus(store: Store, planId: string) {
 		`Retest on the next build: checkmate test ${planId} --build <new build> --allow Read --allow Bash`,
 		...(finished && fixes.length ? [storedRunNext(store, finished.explorationId)] : []),
 	]
+	const delivered = fixes.length ? deliveredBuild(store, planId) : undefined
+	if (delivered)
+		return {
+			...base,
+			...extra,
+			...loop(
+				'needs_retest',
+				'qa',
+				[deliveredText(delivered)],
+				[
+					`checkmate test ${planId} --build ${shellWord(delivered.build)} --instance ${delivered.instanceId} --allow Read --allow Bash`,
+				]
+			),
+		}
 	if (fixes.length)
 		return { ...base, ...extra, ...loop('defects_open', 'factory', [amount(fixes.length, 'open claim')], after) }
 	if (explored)
@@ -1208,7 +1223,7 @@ function loopStatus(store: Store, planId: string) {
 
 function unplannedLoop(store: Store, planId: string) {
 	const wait = buildWait(store, planId)
-	if (wait) return loop('needs_build', 'factory', [wait.reason], [wait.next])
+	if (wait) return loop('needs_build', 'factory', [wait.reason], wait.next)
 	if (planMode(store, planId) === 'exploratory') return loop('needs_plan', 'qa', [], [])
 	const { request, target } = planRequest(store, planId)
 	const active = instanceList(store, target.profile.targetId).filter((instance) => !instance.retired)
@@ -1377,6 +1392,17 @@ function checkStatus(store: Store, planId: string) {
 			return loop('needs_answers', 'oracle', [amount(blocking.length, 'open blocking gap')], answer)
 		if (defects.length) {
 			const defective = runs.filter((run) => defects.some((defect) => defect.runId === run.runId))
+			const delivered = deliveredBuild(store, planId)
+			if (delivered)
+				return loop(
+					'needs_retest',
+					'qa',
+					[deliveredText(delivered)],
+					defective.map(
+						(run) =>
+							`checkmate run begin <runId> ${subject} --build ${shellWord(delivered.build)} --instance ${delivered.instanceId} --partial ready_only --retest-of ${run.runId}`
+					)
+				)
 			return loop(
 				'defects_open',
 				'factory',
@@ -1384,10 +1410,13 @@ function checkStatus(store: Store, planId: string) {
 					(run) =>
 						`${run.runId} has ${amount(defects.filter((defect) => defect.runId === run.runId).length, 'defect')} on build ${run.build}`
 				),
-				defective.map(
-					(run) =>
-						`Build a fix, then checkmate run begin <runId> ${subject} --build <new build>${instance(run.runId)} --partial ready_only --retest-of ${run.runId}`
-				)
+				[
+					`Request a fix of each open defect: checkmate factory fix ${planId}`,
+					...defective.map(
+						(run) =>
+							`Or build a fix by hand, then checkmate run begin <runId> ${subject} --build <new build>${instance(run.runId)} --partial ready_only --retest-of ${run.runId}`
+					),
+				]
 			)
 		}
 		if (gaps.length) return loop('needs_answers', 'oracle', [amount(gaps.length, 'open gap')], answer)
@@ -1532,6 +1561,32 @@ export function qaCommand(type: QaType, subject: string) {
 function loopOf(store: Store, planId: string) {
 	const { state, waitsOn } = planStatus(store, planId)
 	return { state, waitsOn }
+}
+
+// The runs of a plan with an open defect: the defects that keep the plan defects_open.
+export function openDefectRuns(store: Store, planId: string) {
+	if (!one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', planId)) return []
+	const { defects } = planRecord(store, planRevision(store, planId).plan)
+	return [...new Set(defects.map((defect) => defect.runId))]
+}
+
+// The latest build that Factory delivered for a plan and that the plan has not tested yet.
+export function deliveredBuild(store: Store, planId: string) {
+	const tested = new Set(buildOrder(store, planId).map((item) => item.build))
+	return all<{ work_id: string; build: string; instance_id: string }>(
+		store,
+		`SELECT w.work_id, e.detail ->> '$.completed.build' AS build, e.detail ->> '$.completed.instanceId' AS instance_id
+			FROM work w JOIN work_events e ON e.work_id = w.work_id AND e.step = 'result'
+			WHERE w.type IN ('factory.build', 'factory.fix') AND w.subject = ? ORDER BY e.rowid`,
+		planId
+	)
+		.filter((row) => !tested.has(row.build))
+		.map((row) => ({ workId: row.work_id, build: row.build, instanceId: row.instance_id }))
+		.at(-1)
+}
+
+function deliveredText(delivered: NonNullable<ReturnType<typeof deliveredBuild>>) {
+	return `Factory delivered build ${delivered.build} on instance ${delivered.instanceId} (work ${delivered.workId}).`
 }
 
 function planRecord(store: Store, plan: Plan) {

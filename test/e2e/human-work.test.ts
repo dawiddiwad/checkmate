@@ -39,7 +39,7 @@ import {
 	type WorkTypes,
 } from '../../plugin/src/work.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
-import { claimTokenPath, forgetClaimToken } from '../../plugin/src/ui/work-claims.ts'
+import { claimTokenPath, forgetClaimToken } from '../../plugin/src/work-claims.ts'
 
 let browser: Browser
 

@@ -431,7 +431,21 @@ Checkmate starts at most one runner for each attempt of a work. It marks the att
 
 `assistant.turn` has no route. Core runs it. See [Chat turns](#chat-turns).
 
-`next` holds the links that request the next work automatically: `reviseAfterAnswer`, `fixAfterAcceptedClaim`, `retestAfterBuild`, `planAfterBuild`, and `exploreAgain` with `maxExplorations`. Each link is off by default. In this version no link requests work yet. For example, an answer does not request `qa.revise`.
+`next` holds the links that request the next work automatically. Each link is off by default. A link that is on requests work in the write of its trigger, with nobody asking. When the route of that work is the built-in agent, the link starts paid agent work.
+
+| Link                    | Trigger                                                                      | Requests                                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reviseAfterAnswer`     | `gap answer` of a gap of the plan.                                           | `qa.revise` of the plan.                                                                                                                      |
+| `fixAfterAcceptedClaim` | The first `claim accept` of a claim.                                         | `factory.fix` of that claim.                                                                                                                  |
+| `retestAfterBuild`      | The result of `factory.fix`.                                                 | For its claims, a `qa.explore` on the delivered build and instance. For each of its runs, a retest run `<run>-retest-N` and its `qa.execute`. |
+| `planAfterBuild`        | The result of `factory.build` of a plan in plan mode that has no revision.   | `qa.plan` of the plan on the delivered build and instance.                                                                                    |
+| `exploreAgain`          | The result of `qa.explore` of an exploratory plan whose rules are not clean. | The next `qa.explore` on the same build and instance, until the plan has `maxExplorations` explorations on that build.                        |
+
+- A link requests through the same checks as a person. Its actor is `checkmate:link:<name>`. The cause of the work is the trigger work.
+- A link requests one work for one trigger. A repeated trigger write requests nothing more.
+- When a check refuses, the link requests nothing and records the reason. The trigger write still succeeds. The plan page lists the links of the plan with their reasons.
+- `work show` gives `link` for a work that a link requested. The work page shows "Requested by a link".
+- A link never decides for the oracle. It only requests work.
 
 ### Chat turns
 

@@ -208,3 +208,54 @@ test('Stop on the work page cancels the work', async ({ t }) => {
 	assert.equal(person.status, 303)
 	assert.equal((await ok(['work', 'show', workId])).state, 'cancelled')
 })
+
+test('A work that a link requested shows "Requested by a link" on its work page, and the plan page lists each link of the plan with its work or the reason it requested none', async ({
+	t,
+}) => {
+	const { ok, open, explore, claim, finish, works, url } = await factory(t, [
+		'--data',
+		'environment',
+		'--policy',
+		'The fixture keeps no records.',
+	])
+	const next = {
+		...defaultServices.next,
+		fixAfterAcceptedClaim: true,
+		exploreAgain: { on: true, maxExplorations: 1 },
+	}
+	const services = { ...defaultServices, qa: { consumer: 'external', name: 'ci' }, next }
+	await ok(['services', 'save'], JSON.stringify(services))
+	await open('p1')
+	const started = await explore('p1')
+	const token = await claim(started.workId)
+	const defect = {
+		kind: 'defect',
+		id: 'D1',
+		title: 'The quote is 250 PLN',
+		severity: 'high',
+		expected: 'The quote is 240 PLN.',
+		actual: 'The quote is 250 PLN.',
+		steps: ['Open the quote page.', 'Read the total.'],
+	}
+	await ok(['explore', 'log', started.explorationId], JSON.stringify([defect]))
+	const reply = { reason: 'Nothing more to record.', rulesReason: 'The ticket has no rules.' }
+	assert.equal((await finish(token, reply)).code, 0)
+	const [item] = (await ok(['claim', 'list', 'p1'])).claims as Array<{ id: string }>
+	await ok(['claim', 'accept', 'p1', item.id, '--rationale', 'A real defect.'])
+	const [fix] = await works('factory.fix')
+	const { page, at } = await browserPage(t, url)
+	await page.goto(at(`/work/${fix.work_id}`))
+	assert.match(
+		await page.locator('main').innerText(),
+		/Requested by a link\s+fixAfterAcceptedClaim\. A link in Settings > Services requested this work/
+	)
+	await page.goto(at('/plans/p1/request'))
+	const links = page.locator('[data-region="links"]')
+	const text = await links.innerText()
+	assert.match(text, /Links\s*2/)
+	assert.match(
+		text,
+		/exploreAgain after [0-9A-Z]+: requested nothing. Plan p1 has 1 explorations on build b1, the limit of exploreAgain \(1\)\./
+	)
+	assert.equal(await links.getByRole('link', { name: String(fix.work_id) }).count(), 1)
+})

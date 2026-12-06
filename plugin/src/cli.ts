@@ -115,6 +115,7 @@ import { allEvidence, listRecipes, recipeProblem, type ObserveValue } from './re
 import {
 	consumerKinds,
 	dispatchWork,
+	startLinkedRunners,
 	endLostProcesses,
 	isHeld,
 	lostText,
@@ -164,6 +165,9 @@ type Command = {
 }
 export type Io = { cwd: string; env: Record<string, string | undefined>; stdin: () => string }
 export type Outcome = { code: number; output: string }
+
+// The commands outside the work commands whose write can trigger a link.
+const linkTriggers = ['gap answer', 'claim accept', 'explore done']
 
 const testFields = [
 	'title',
@@ -3318,6 +3322,8 @@ export function run(argv: string[], io: Io): Outcome {
 			if (['work finish', 'work fail', 'work cancel', 'work unfence'].includes(name)) settleEnded(store)
 			dispatchWork(store, io.env)
 		}
+		// A trigger of a link can request work. Its runner starts after the write, as after a work command.
+		if (command.write && linkTriggers.includes(name)) startLinkedRunners(store, io.env)
 		if (command.action) reply = actionRecovery(command.action, reply)
 		const code = exitCodeOf(name, args, reply)
 		if (!json && typeof reply.data.content === 'string')

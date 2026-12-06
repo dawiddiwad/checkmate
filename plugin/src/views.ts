@@ -520,7 +520,7 @@ export function exploredPlans(store: Store) {
 	)
 }
 
-const runningExploration = ['starting', 'testing', 'recording', 'verifying', 'following']
+export const runningExploration = ['starting', 'testing', 'recording', 'verifying', 'following']
 
 function mergedUpTo(events: ExplorationEvent[]) {
 	if (events.find((item) => item.step === 'done')?.status !== 'completed') return 0

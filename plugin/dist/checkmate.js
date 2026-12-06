@@ -21906,6 +21906,7 @@ function setPlanMode(store, actor, input) {
     const previous = planMode(store, input.planId);
     const data = { planId: input.planId, mode, previous };
     if (mode === previous) return { reply: completed(input.planId, { ...data, recorded: false }), subjects: [] };
+    requireNoOpenQa(store, input.planId, at3);
     execute(
       store,
       "INSERT INTO plan_modes (plan_id, mode, rationale, actor, operation_id) VALUES (?, ?, ?, ?, ?)",
@@ -21917,6 +21918,20 @@ function setPlanMode(store, actor, input) {
     );
     return { reply: completed(input.planId, { ...data, recorded: true }), subjects: [`plan:${input.planId}`] };
   });
+}
+function requireNoOpenQa(store, planId, at3) {
+  const work = openWork(store, "qa", new Date(at3)).find((item) => item.subject === planId);
+  requireCondition(
+    !work,
+    `Plan ${planId} has open QA work ${work?.workId} (${work?.type}). The mode cannot change while it is open.`,
+    `Wait for it, or stop it: checkmate work cancel ${work?.workId} --reason "<why>"`
+  );
+  const running3 = explorationStates(store, planId).find((item) => runningExploration.includes(item.state));
+  requireCondition(
+    !running3,
+    `Plan ${planId} has a running exploration ${running3?.explorationId}. The mode cannot change while it runs.`,
+    `Wait for it, or stop it: checkmate explore stop ${running3?.explorationId} --reason "<why>"`
+  );
 }
 function buildWait(store, planId) {
   if (one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId)) return null;

@@ -77,7 +77,7 @@ Replace `checkout@2` with the latest revision. Status reports `needs_approval` u
 
 ## Test again and promote
 
-A plan from **New change** is in exploratory mode. After each test, Checkmate adds a stored test to the plan for each rule that got a verdict. Status lists what is not clean, for example a rule with no verdict, an open question, or an open claim. Test again on the current build until the rules are clean:
+A plan from **New change** is in exploratory mode. After each test, Checkmate adds a stored test to the plan for each rule that got a verdict. Status lists what is not clean, for example a rule with no verdict, an open question, an answer that no test on the build used, an open claim, or an open run defect. An open question that does not block testing keeps the state `ready_to_test`. A verdict counts only for the current text of its rule: after you change a rule, test it again. A defect of a run, also of the findings run of a test, stays open until a retest run closes it. Test again on the current build until the rules are clean:
 
 ```sh
 checkmate test checkout --build "$BUILD" --allow Read --allow Bash

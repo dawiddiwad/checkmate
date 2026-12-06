@@ -71,11 +71,11 @@ To change the mode, the oracle runs:
 checkmate plan mode SHOP-12 plan --rationale "Write the tests from the ticket after the build."
 ```
 
-Each change writes one decision row. A command that names the current mode records nothing and replies `recorded: false`. `plan mode` is guarded, as `plan promote` is. Checkmate refuses it under a work claim and for a process of a claim.
+Each change writes one decision row. A command that names the current mode records nothing and replies `recorded: false`. `plan mode` is guarded, as `plan promote` is. Checkmate refuses it under a work claim and for a process of a claim. Checkmate also refuses it while the plan has open QA work or a running exploration. Wait for the work, or stop it with `checkmate work cancel <workId> --reason "<why>"`.
 
 ### The first-build wait
 
-A plan in plan mode waits for its first build. An exploratory plan waits only when its request names a build and the profile has `startup.waitForBuild: true`. The wait applies while the plan has no revision and no exploration. Then its status is `needs_build`, and it waits on the factory. No `qa.plan` work and no exploration starts. The `next` line of the status gives the command that records the build:
+A plan in plan mode waits for its first build. An exploratory plan waits only when its request names a build and the profile has `startup.waitForBuild: true`. The wait applies while the plan has no revision and no exploration. Then its status is `needs_build`, and it waits on the factory. No `qa.plan` work and no exploration starts, and `explore open` is refused. The `next` line of the status gives the command that records the build:
 
 ```sh
 checkmate target instance add shop local --entry "web=http://127.0.0.1:4173" --build shop-build-1
@@ -114,16 +114,16 @@ Use this mode to test a change at once and to keep the tests that the exploratio
 
    Replace `<explorationId>` with the ID in the `test` reply.
 
-7. After each exploration, Checkmate edits the plan. The first exploration saves revision 1: the rules become requirements, each rule with a verdict gets a test, and each rule with no verdict gets an open gap. A question stays a question of the exploration. A later exploration adds a test for each rule that got a verdict and removes the open gap of that rule.
+7. After each exploration, Checkmate edits the plan. The first exploration saves revision 1: the rules become requirements, each rule with a verdict gets a test, and each rule with no verdict gets an open gap. A question stays a question of the exploration. A later exploration adds a test for each rule that got a verdict. It removes the gap that Checkmate wrote for that rule. A gap that a person wrote stays open.
 8. Read the status:
 
    ```sh
    checkmate status SHOP-12
    ```
 
-   While the rules are not clean, the state is `ready_to_test` and the plan waits on QA. Each `not clean` line gives one reason, for example `Rule R2 has no verdict on build shop-build-1.` The JSON output gives the reasons in `clean.reasons`.
+   While the rules are not clean, the state is `ready_to_test` and the plan waits on QA. Each `not clean` line gives one reason, for example `Rule R2 has no verdict on build shop-build-1.` The JSON output gives the reasons in `clean.reasons`. An open question that does not block testing is one of these reasons. The state stays `ready_to_test`.
 
-9. Answer each open question and gap with `checkmate gap answer`. For a question of an exploration, test the answer with `checkmate explore follow <explorationId>`. For a gap of the plan, apply the answer in a new revision with `checkmate qa revise SHOP-12 --wait 3600`.
+9. Answer each open question and gap with `checkmate gap answer`. For a question of an exploration, test the answer on the latest build: run `checkmate explore follow <explorationId>` for an exploration on that build, or explore that build again. For a gap of the plan, apply the answer in a new revision with `checkmate qa revise SHOP-12 --wait 3600`.
 10. Triage each claim that waits on the oracle with `checkmate claim accept` or `checkmate claim reject`. Give each real defect and its evidence to the factory.
 11. When the factory delivers a fixed build, record it on the instance:
 
@@ -158,13 +158,14 @@ Use this mode to test a change at once and to keep the tests that the exploratio
 The rules are clean on a build when all of these are true:
 
 - An exploration ran on the build, and the latest exploration on the build is `completed`.
-- No claim of the plan is open, and no question is open.
-- No answer waits for a follow-up on the build.
-- The plan has a revision and rules. No gap of the plan is open, no gap of a run waits for adoption, and no decision waits for a revision.
+- No claim of the plan is open, and no question of the plan is open, also from an exploration that did not complete.
+- An exploration or a follow-up on the build tested each answer of the plan.
+- No run of the plan has an open defect, also a findings run, and no run of the plan is started.
+- The plan has a revision and rules. The revision is approved when the target requires approval. No gap of the plan is open, no gap of a run waits for adoption, and no decision waits for a revision.
 - Each rule has a test, and each test is ready and has an assertion.
-- Each rule has a right verdict on the build, no wrong verdict, and each right verdict has the text of what the tester saw.
+- Each rule has a right verdict on the build for its current text, no wrong verdict, and each right verdict has the text of what the tester saw. A verdict on an earlier text of the rule does not count.
 
-The promotion also needs the latest revision, the latest build of the plan, an approved revision when the target requires approval, and no started run of the plan. A promotion row of an exploratory plan names the exploration and a digest of the rules, not a run. `plan promotions` shows `basis=exploration`.
+The promotion also needs the latest revision and the latest build of the plan. A promotion row of an exploratory plan names the exploration and a digest of the rules, not a run. `plan promotions` shows `basis=exploration`.
 
 ## Plan mode
 
@@ -252,7 +253,7 @@ Use this mode when QA must write the tests from the ticket after the first build
     checkmate plan promotions SHOP-12
     ```
 
-Explorations stay allowed in plan mode. An exploration of a plan in plan mode with no revision does not write the first revision: `qa plan` writes it. To explore a build, run `checkmate explore start "$PLAN" --build <build> --instance local --allow Read --allow Bash`. Resolve the open questions and claims of an exploration before promotion.
+A plan in plan mode with no revision takes only `qa plan`. Checkmate refuses an exploration of it: `Plan <planId> is in plan mode and has no plan yet. QA writes it first.` After the first revision, explorations are allowed. To explore a build, run `checkmate explore start "$PLAN" --build <build> --instance local --allow Read --allow Bash`. Resolve the open questions and claims of an exploration before promotion.
 
 The run gate requires the latest plan revision, the latest recorded build, a completed run on that revision and build, explicit result acceptance, evidence for every assertion, and a passing result for every test. Each rule must have a test. Resolve open gaps, questions, and claims first. One run must cover every test. Do not record another run or exploration before promotion. `plan promotions` shows `basis=run`.
 
@@ -332,7 +333,7 @@ checkmate export run findings-x-1 --format junit --out junit.xml
 
 Replace `x-1` with the exploration ID in the `test` reply. Repeat `explore wait` while it prints `interrupted`. An exploration that can change data needs a data kind. Give `--reset "<command>"` with a command that restores the seed data, or `--data environment|isolation --policy "<text>"` when the environment or the testers' isolation keeps the data safe. Checkmate refuses the exploration without one. Checkmate runs the recorded command when the exploration gets its lease, before its testers start. It does not run it again for `explore follow`: the first reset applies to the follow-ups.
 
-The run ID is `findings-<explorationId>`. Each defect is one failed test. The other tests of the plan are not selected. The JUnit file marks each unselected test as `skipped` with its reason, for example the open gap that blocks it.
+The run ID is `findings-<explorationId>`. Each defect is one failed test. The defect of a findings run stays open until a retest run on a build with the fix closes it. Until then the plan is `defects_open`, also after the claim is closed, and the clean-rules gate names the defect. The other tests of the plan are not selected. The JUnit file marks each unselected test as `skipped` with its reason, for example the open gap that blocks it.
 
 Before a pipeline starts the next step, check the owner:
 

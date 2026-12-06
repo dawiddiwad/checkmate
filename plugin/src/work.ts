@@ -39,7 +39,9 @@ import {
 	humanClaimSecondsOf,
 	isRouted,
 	routeOf,
+	sessionSecondsOf,
 } from './settings.ts'
+import type { Route } from './settings.ts'
 import { checkmateScript } from './sessions.ts'
 import {
 	oracleAcceptInput,
@@ -1586,6 +1588,14 @@ export function checkWork(store: Store, workId: string, reply: unknown, types: W
 
 export type WorkDetail = ReturnType<typeof workDetail>
 
+// A test in a host session goes to that session, whatever the QA route names.
+function shownRoute(store: Store, body: WorkBody): Route | null {
+	if (!isRouted(body.type)) return null
+	if (workTypes[body.type]?.sessionOnly?.(store, body))
+		return { key: 'qa', consumer: 'session', claimSeconds: sessionSecondsOf(store) }
+	return routeOf(store, body.type)
+}
+
 export function workDetail(store: Store, workId: string, now = new Date()) {
 	const { body, events, state } = loadWork(store, workId, now)
 	const live = state.state === 'claimed' ? state.claim! : null
@@ -1599,7 +1609,7 @@ export function workDetail(store: Store, workId: string, now = new Date()) {
 		attempt: state.attempt,
 		spent: state.spent,
 		earlierRunner: earlierRunner(store.workspace, workId, state),
-		route: isRouted(body.type) ? routeOf(store, body.type) : null,
+		route: shownRoute(store, body),
 		claim: live && {
 			...live,
 			claimedAt: claimed!.at,

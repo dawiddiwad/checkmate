@@ -168,13 +168,13 @@ export default (pi) => pi.on('session_start', async (_event, ctx) => {
 	const cli = await command(workspace, env, 'setup', '--url', 'not-a-url')
 	assert.deepEqual(cli.body.nextAction, main.refused.nextAction)
 	assert.equal(existsSync(join(workspace, '.checkmate/checkmate.db')), false)
-	const planner = inspectTools('plan')
-	assert.deepEqual(planner.tools.sort(), [
+	const planTools = inspectTools('plan')
+	assert.deepEqual(planTools.tools.sort(), [
 		'checkmate_read_plan_request',
 		'checkmate_save_plan',
 		'checkmate_show_target',
 	])
-	assert.match(planner.refused.reasons.join(' '), /unavailable/)
+	assert.match(planTools.refused.reasons.join(' '), /unavailable/)
 	assert.deepEqual(inspectTools('clerk').tools, [])
 })
 
@@ -1123,7 +1123,7 @@ test('Request setup and plan as QA work and verify the record — the reply of a
 	const { delimiter } = await import('node:path')
 	const bin = join(workspace, 'bin')
 	mkdirSync(bin)
-	copyFileSync(join(root, 'test/e2e/delegate-host.mjs'), join(bin, 'claude'))
+	copyFileSync(join(root, 'test/e2e/qa-stage-host.mjs'), join(bin, 'claude'))
 	chmodSync(join(bin, 'claude'), 0o755)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
 	const env = {

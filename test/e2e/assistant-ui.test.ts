@@ -208,7 +208,10 @@ test('A7: the chat shows each proposal under Proposed, you decide, with Confirm 
 	await until(() => requestOf(opened, 'R1')!.proposals[0].result !== null, 'The result of the confirmed proposal')
 	await page.reload()
 	await page.locator('[data-proposal-result]').first().waitFor()
-	assert.match(await page.locator('[data-proposal-result]').first().innerText(), /Confirmed by oracle/)
+	assert.match(
+		await page.locator('[data-proposal-result]').first().innerText(),
+		/Confirmed by oracle .*\. The command completed\./
+	)
 	assert.equal(await block.getByRole('button', { name: 'Confirm' }).count(), 1)
 	assert.deepEqual(errors, [])
 })

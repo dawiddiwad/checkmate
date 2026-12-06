@@ -31,9 +31,11 @@ function proposalOutcome({ proposal, href }: ShownProposal) {
 			Confirmed by ${decision.by} ${time(decision.at)}. Checkmate runs it now.
 		</p>`
 	const outcome =
-		result.status === 'completed' || result.status === 'needs_decision'
-			? result.status
-			: `refused: ${result.reasons.join(' ') || result.status}`
+		result.status === 'completed'
+			? 'The command completed'
+			: result.status === 'needs_decision'
+				? 'The command waits for a decision'
+				: `The command was refused: ${result.reasons.join(' ') || result.status}`
 	return html`<p class="sc-help" data-proposal-result="${result.status}">
 		Confirmed by ${decision.by} ${time(decision.at)}.
 		${outcome}.${href ? html` <a href="${href}">Open the record</a>` : ''}

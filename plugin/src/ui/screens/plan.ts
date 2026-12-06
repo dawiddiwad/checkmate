@@ -548,13 +548,15 @@ function factoryAction(context: Context, planId: string, kind: 'build' | 'fix', 
 	</form>`
 }
 
-// The Factory work of a plan with open defects: Request fix for the defects in no Factory work, and each open fix.
+// The Factory work of a plan with open defects or a delivery to retest: Request fix for the defects that Factory does
+// not have, and each open fix.
 function fixWork(store: Store, context: Context, planId: string, status: Status, back: string) {
 	const outside = defectsOutsideFix(store, planId)
 	const asks = outside.claimIds.length + outside.runIds.length > 0
 	const open = fixWorks(store, planId).filter((work) => work.state === 'requested' || work.state === 'claimed')
 	if (!asks && !open.length) return null
-	return html`${status.why.map((line) => html`<p>${line}</p>`)}
+	const retests = status.state === 'needs_retest' ? status.next.map((line) => html`<code>${line}</code>`) : ''
+	return html`${status.why.map((line) => html`<p>${line}</p>`)}${retests}
 	${asks ? factoryAction(context, planId, 'fix', 'Request fix', back) : ''}
 	${open.map((work, index) => openWorkChoice(index + (asks ? 2 : 1), work.workId))}`
 }
@@ -605,7 +607,8 @@ function qaWorkBody(store: Store, context: Context, planId: string, status: Stat
 		const work = buildWait(store, planId)?.work
 		return html`${why}${next}${work ? openWorkChoice(1, work.workId) : factoryAction(context, planId, 'build', 'Request build', back)}`
 	}
-	if (status.state === 'defects_open') return fixWork(store, context, planId, status, back)
+	if (status.state === 'defects_open' || status.state === 'needs_retest')
+		return fixWork(store, context, planId, status, back)
 	if (status.state === 'ready_to_promote') return html`${why}${next}`
 	if (status.state === 'needs_plan' && status.mode === 'plan')
 		return html`${why}${plan('qa.plan', 'Request plan', planFields(store, planId))}`

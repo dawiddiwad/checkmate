@@ -19421,6 +19421,7 @@ function requestFactoryBuild(store, actor, request3, env) {
   );
 }
 function fixWorks(store, planId, now = /* @__PURE__ */ new Date()) {
+  const tested = new Set(buildOrder(store, planId).map((item) => item.build));
   return all(
     store,
     "SELECT work_id FROM work WHERE type = 'factory.fix' AND subject = ? ORDER BY rowid",
@@ -19429,8 +19430,19 @@ function fixWorks(store, planId, now = /* @__PURE__ */ new Date()) {
     const { body, events, state } = loadWork(store, row2.work_id, now);
     const input = body.input;
     const result = events.find((event2) => event2.step === "result");
-    const build = result?.detail.completed?.build ?? null;
-    return { workId: body.workId, state: state.state, claimIds: input.claimIds, runIds: input.runIds, build };
+    const delivered = result?.detail.completed;
+    const instance = delivered && instanceList(store, input.targetId).find((item) => item.instanceId === delivered.instanceId);
+    return {
+      workId: body.workId,
+      state: state.state,
+      claimIds: input.claimIds,
+      runIds: input.runIds,
+      build: delivered?.build ?? null,
+      instanceId: delivered?.instanceId ?? null,
+      testable: Boolean(
+        delivered && !tested.has(delivered.build) && instance && !instance.retired && instance.build === delivered.build
+      )
+    };
   });
 }
 var isOpen = (work) => work.state === "requested" || work.state === "claimed";
@@ -19445,16 +19457,18 @@ function claimFixes(store, planId) {
         fixes.set(claimId, {
           workId: work.workId,
           state: work.state,
-          build: work.build
+          build: work.build,
+          instanceId: work.instanceId,
+          testable: work.testable
         });
   return fixes;
 }
 function defectsOutsideFix(store, planId, now = /* @__PURE__ */ new Date()) {
-  const open = fixWorks(store, planId, now).filter(isOpen);
-  const inOpen = (field2, id2) => open.some((work) => work[field2].includes(id2));
+  const kept = fixWorks(store, planId, now).filter((work) => isOpen(work) || work.testable);
+  const inFix = (field2, id2) => kept.some((work) => work[field2].includes(id2));
   return {
-    claimIds: mergedClaims(store, planId).filter((claim3) => claim3.open && factoryStates.includes(claim3.state) && !inOpen("claimIds", claim3.id)).map((claim3) => claim3.id),
-    runIds: openDefectRuns(store, planId).filter((runId) => !inOpen("runIds", runId))
+    claimIds: mergedClaims(store, planId).filter((claim3) => claim3.open && factoryStates.includes(claim3.state) && !inFix("claimIds", claim3.id)).map((claim3) => claim3.id),
+    runIds: openDefectRuns(store, planId).filter((runId) => !inFix("runIds", runId))
   };
 }
 function requestFactoryFix(store, actor, request3, env) {
@@ -28932,7 +28946,11 @@ function loopStatus(store, planId) {
       )
     };
   const fixes = claims.filter((claim3) => factoryStates.includes(claim3.state));
-  const kept = fixes.filter((claim3) => !claim3.fix).length;
+  const kept = fixes.length ? defectsOutsideFix(store, planId).claimIds.length : 0;
+  const delivered = testableDeliveries(store, planId, "claimIds", fixes.map((claim3) => claim3.claimId));
+  const retests2 = delivered.map(
+    (item) => `checkmate test ${planId} --build ${shellWord(item.build)} --instance ${item.instanceId} --allow Read --allow Bash`
+  );
   const last = explorations.at(-1);
   const finished2 = explorations.filter((item) => item.state === "completed").at(-1);
   const after = [
@@ -28943,28 +28961,27 @@ function loopStatus(store, planId) {
       `${amount(kept, "defect")} ${kept === 1 ? "is" : "are"} in no Factory work. Request a fix of each open defect: checkmate factory fix ${planId}`,
       `Or request a fix of chosen claims: checkmate claim handoff ${planId} <claimId...>`
     ] : [],
+    ...retests2,
     ...questions.length ? [
       `${amount(questions.length, "open question")} can be answered at any time and do not block: ${answerQuestion2}`
     ] : [],
     `Retest on the next build: checkmate test ${planId} --build <new build> --allow Read --allow Bash`,
     ...finished2 && fixes.length ? [storedRunNext(store, finished2.explorationId)] : []
   ];
-  const delivered = fixes.length ? deliveredBuild(store, planId) : void 0;
-  if (delivered)
+  const covered = (claimId) => delivered.some((item) => item.ids.includes(claimId));
+  if (fixes.length && fixes.every((claim3) => covered(claim3.claimId)))
+    return { ...base2, ...extra, ...loop("needs_retest", "qa", delivered.map(deliveredText), retests2) };
+  if (fixes.length)
     return {
       ...base2,
       ...extra,
       ...loop(
-        "needs_retest",
-        "qa",
-        [deliveredText(delivered)],
-        [
-          `checkmate test ${planId} --build ${shellWord(delivered.build)} --instance ${delivered.instanceId} --allow Read --allow Bash`
-        ]
+        "defects_open",
+        "factory",
+        [amount(fixes.length, "open claim"), ...delivered.map(deliveredText)],
+        after
       )
     };
-  if (fixes.length)
-    return { ...base2, ...extra, ...loop("defects_open", "factory", [amount(fixes.length, "open claim")], after) };
   if (explored)
     return {
       ...base2,
@@ -29209,27 +29226,34 @@ function checkStatus(store, planId) {
       return loop("needs_answers", "oracle", [amount(blocking.length, "open blocking gap")], answer2);
     if (defects.length) {
       const defective = runs.filter((run2) => defects.some((defect) => defect.runId === run2.runId));
-      const delivered = deliveredBuild(store, planId);
-      if (delivered)
-        return loop(
-          "needs_retest",
-          "qa",
-          [deliveredText(delivered)],
-          defective.map(
-            (run2) => `checkmate run begin <runId> ${subject} --build ${shellWord(delivered.build)} --instance ${delivered.instanceId} --partial ready_only --retest-of ${run2.runId}`
-          )
-        );
+      const delivered = testableDeliveries(
+        store,
+        planId,
+        "runIds",
+        defective.map((run2) => run2.runId)
+      );
+      const retests2 = delivered.flatMap(
+        (item) => item.ids.map(
+          (runId) => `checkmate run begin <runId> ${subject} --build ${shellWord(item.build)} --instance ${item.instanceId} --partial ready_only --retest-of ${runId}`
+        )
+      );
+      const outside2 = defective.filter((run2) => !delivered.some((item) => item.ids.includes(run2.runId)));
+      if (!outside2.length) return loop("needs_retest", "qa", delivered.map(deliveredText), retests2);
       return loop(
         "defects_open",
         "factory",
-        defective.map(
-          (run2) => `${run2.runId} has ${amount(defects.filter((defect) => defect.runId === run2.runId).length, "defect")} on build ${run2.build}`
-        ),
+        [
+          ...defective.map(
+            (run2) => `${run2.runId} has ${amount(defects.filter((defect) => defect.runId === run2.runId).length, "defect")} on build ${run2.build}`
+          ),
+          ...delivered.map(deliveredText)
+        ],
         [
           `Request a fix of each open defect: checkmate factory fix ${planId}`,
-          ...defective.map(
+          ...outside2.map(
             (run2) => `Or build a fix by hand, then checkmate run begin <runId> ${subject} --build <new build>${instance(run2.runId)} --partial ready_only --retest-of ${run2.runId}`
-          )
+          ),
+          ...retests2
         ]
       );
     }
@@ -29365,18 +29389,16 @@ function openDefectRuns(store, planId) {
   const { defects } = planRecord(store, planRevision(store, planId).plan);
   return [...new Set(defects.map((defect) => defect.runId))];
 }
-function deliveredBuild(store, planId) {
-  const tested = new Set(buildOrder(store, planId).map((item) => item.build));
-  return all(
-    store,
-    `SELECT w.work_id, e.detail ->> '$.completed.build' AS build, e.detail ->> '$.completed.instanceId' AS instance_id
-			FROM work w JOIN work_events e ON e.work_id = w.work_id AND e.step = 'result'
-			WHERE w.type IN ('factory.build', 'factory.fix') AND w.subject = ? ORDER BY e.rowid`,
-    planId
-  ).filter((row2) => !tested.has(row2.build)).map((row2) => ({ workId: row2.work_id, build: row2.build, instanceId: row2.instance_id })).at(-1);
+function testableDeliveries(store, planId, field2, open) {
+  return fixWorks(store, planId).filter((work) => work.testable).map((work) => ({
+    workId: work.workId,
+    build: work.build,
+    instanceId: work.instanceId,
+    ids: work[field2].filter((id2) => open.includes(id2))
+  })).filter((item) => item.ids.length);
 }
 function deliveredText(delivered) {
-  return `Factory delivered build ${delivered.build} on instance ${delivered.instanceId} (work ${delivered.workId}).`;
+  return `Factory delivered build ${delivered.build} on instance ${delivered.instanceId} for ${delivered.ids.join(", ")} (work ${delivered.workId}).`;
 }
 function planRecord(store, plan) {
   const results = finalizedResults(store, plan.planId);
@@ -51520,7 +51542,8 @@ function fixWork(store, context2, planId, status, back) {
   const asks = outside2.claimIds.length + outside2.runIds.length > 0;
   const open = fixWorks(store, planId).filter((work) => work.state === "requested" || work.state === "claimed");
   if (!asks && !open.length) return null;
-  return html2`${status.why.map((line) => html2`<p>${line}</p>`)}
+  const retests2 = status.state === "needs_retest" ? status.next.map((line) => html2`<code>${line}</code>`) : "";
+  return html2`${status.why.map((line) => html2`<p>${line}</p>`)}${retests2}
 	${asks ? factoryAction(context2, planId, "fix", "Request fix", back) : ""}
 	${open.map((work, index2) => openWorkChoice(index2 + (asks ? 2 : 1), work.workId))}`;
 }
@@ -51567,7 +51590,8 @@ function qaWorkBody(store, context2, planId, status, back) {
     const work = buildWait(store, planId)?.work;
     return html2`${why}${next}${work ? openWorkChoice(1, work.workId) : factoryAction(context2, planId, "build", "Request build", back)}`;
   }
-  if (status.state === "defects_open") return fixWork(store, context2, planId, status, back);
+  if (status.state === "defects_open" || status.state === "needs_retest")
+    return fixWork(store, context2, planId, status, back);
   if (status.state === "ready_to_promote") return html2`${why}${next}`;
   if (status.state === "needs_plan" && status.mode === "plan")
     return html2`${why}${plan("qa.plan", "Request plan", planFields(store, planId))}`;

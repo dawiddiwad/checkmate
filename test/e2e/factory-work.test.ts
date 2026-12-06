@@ -157,6 +157,36 @@ async function factory(t: TestContext, data: string[]) {
 
 type Factory = Awaited<ReturnType<typeof factory>>
 
+// A finished run of the plan checkout with a failed check and its defect.
+function defectiveRun(store: ReturnType<typeof openStore>, runId: string, instance = 'local') {
+	begin(store, runId, ['T1'], 'build-1', { instance })
+	const failed = check(store, runId, 'T1.A1', 'failed', { observed: '380 PLN' })
+	checkAssertion(store, actor, {
+		runId,
+		testId: 'T1',
+		assertionId: 'A2',
+		observed: '1',
+		evidence: [{ file: evidenceFile(store, runId, 'items.txt', '1 item') }],
+	})
+	recordFinding(store, actor, {
+		runId,
+		finding: {
+			id: 'F1',
+			type: 'defect',
+			severity: 'high',
+			assertionIds: ['T1.A1'],
+			requirementIds: ['R1'],
+			title: 'The total is wrong',
+			expected: '400 PLN',
+			observed: '380 PLN',
+			reproduction: ['Complete checkout.'],
+			evidenceIds: failed.data.evidenceIds as string[],
+		},
+	})
+	closeTest(store, actor, { runId, testId: 'T1' })
+	finishRun(store, actor, { runId, completion: 'completed', cleanup: 'completed', cleanupReason: 'Closed.' })
+}
+
 // A plan with an exploration on build b1 and three observed claims. The QA work is finished.
 async function claimed({ ok, open, explore, claim, finish }: Factory, planId: string) {
 	await open(planId)
@@ -284,16 +314,23 @@ test('F1 F7: claim handoff requests a fix of chosen claims and factory fix of ea
 		((await ok(['claim', 'list', 'p1'])).claims as Array<{ id: string; fix: unknown }>).find(
 			(item) => item.id === id
 		)!.fix
-	assert.deepEqual(await fixOf(first), { workId: handed.workId, state: 'requested', build: null })
+	const pending = { workId: handed.workId, build: null, instanceId: null, testable: false }
+	assert.deepEqual(await fixOf(first), { ...pending, state: 'requested' })
 	const token = await ready.claim(handed.workId, 'dev')
-	assert.deepEqual(await fixOf(first), { workId: handed.workId, state: 'claimed', build: null })
+	assert.deepEqual(await fixOf(first), { ...pending, state: 'claimed' })
 	const done = await ready.finish(token, {
 		build: 'b2',
 		instanceId: 'two',
 		instance: { entries: { [ready.entry]: ready.app.baseUrl } },
 	})
 	assert.equal(done.code, 0, done.output)
-	assert.deepEqual(await fixOf(first), { workId: handed.workId, state: 'result', build: 'b2' })
+	assert.deepEqual(await fixOf(first), {
+		workId: handed.workId,
+		state: 'result',
+		build: 'b2',
+		instanceId: 'two',
+		testable: true,
+	})
 
 	// A retest that found the claim fixed closes it. Factory fixes an open claim only.
 	const retest = await ready.explore('p1', 'b2', '--instance', 'two')
@@ -440,7 +477,9 @@ test('F2: a factory.fix reply with a build that the plan has tested is rejected;
 	assert.equal(done.code, 0, done.output)
 	const status = await ok(['status', 'p1'])
 	assert.deepEqual([status.state, status.waitsOn], ['needs_retest', 'qa'])
-	assert.deepEqual(status.why, [`Factory delivered build b2 on instance two (work ${workId}).`])
+	assert.deepEqual(status.why, [
+		`Factory delivered build b2 on instance two for ${done.body.completed.claimIds.join(', ')} (work ${workId}).`,
+	])
 	assert.deepEqual(status.next, ['checkmate test p1 --build b2 --instance two --allow Read --allow Bash'])
 })
 
@@ -451,32 +490,7 @@ test('F2: factory fix on a plan whose only open defect is a run defect names the
 	const { ok, query, finish, app } = ready
 	const store = ready.opened()
 	approvedPlan(store)
-	begin(store, 'run-1', ['T1'])
-	const failed = check(store, 'run-1', 'T1.A1', 'failed', { observed: '380 PLN' })
-	checkAssertion(store, actor, {
-		runId: 'run-1',
-		testId: 'T1',
-		assertionId: 'A2',
-		observed: '1',
-		evidence: [{ file: evidenceFile(store, 'run-1', 'items.txt', '1 item') }],
-	})
-	recordFinding(store, actor, {
-		runId: 'run-1',
-		finding: {
-			id: 'F1',
-			type: 'defect',
-			severity: 'high',
-			assertionIds: ['T1.A1'],
-			requirementIds: ['R1'],
-			title: 'The total is wrong',
-			expected: '400 PLN',
-			observed: '380 PLN',
-			reproduction: ['Complete checkout.'],
-			evidenceIds: failed.data.evidenceIds as string[],
-		},
-	})
-	closeTest(store, actor, { runId: 'run-1', testId: 'T1' })
-	finishRun(store, actor, { runId: 'run-1', completion: 'completed', cleanup: 'completed', cleanupReason: 'Closed.' })
+	defectiveRun(store, 'run-1')
 	closeStore(store)
 	const open = await ok(['status', 'checkout'])
 	assert.deepEqual([open.state, open.waitsOn], ['defects_open', 'factory'])
@@ -496,11 +510,31 @@ test('F2: factory fix on a plan whose only open defect is a run defect names the
 	assert.equal(done.code, 0, done.output)
 	assert.deepEqual(done.body.completed.runIds, ['run-1'])
 	const status = await ok(['status', 'checkout'])
+	const delivered = `Factory delivered build build-2 on instance two for run-1 (work ${workId}).`
+	const retest =
+		'checkmate run begin <runId> checkout@2 --build build-2 --instance two --partial ready_only --retest-of run-1'
 	assert.deepEqual([status.state, status.waitsOn], ['needs_retest', 'qa'])
-	assert.deepEqual(status.why, [`Factory delivered build build-2 on instance two (work ${workId}).`])
-	assert.deepEqual(status.next, [
-		'checkmate run begin <runId> checkout@2 --build build-2 --instance two --partial ready_only --retest-of run-1',
-	])
+	assert.deepEqual(status.why, [delivered])
+	assert.deepEqual(status.next, [retest])
+
+	// A defective run outside the fix gets no delivery line, and the plan waits on Factory for it.
+	const later = ready.opened()
+	defectiveRun(later, 'run-2')
+	closeStore(later)
+	const outside = await ok(['status', 'checkout'])
+	assert.deepEqual([outside.state, outside.waitsOn], ['defects_open', 'factory'])
+	assert.ok(outside.why.includes(delivered), outside.why.join('\n'))
+	assert.ok(outside.next.includes(retest), outside.next.join('\n'))
+	assert.ok(outside.next.includes('Request a fix of each open defect: checkmate factory fix checkout'))
+	assert.deepEqual(
+		outside.next.filter((line: string) => line.includes('run-2')),
+		[
+			'Or build a fix by hand, then checkmate run begin <runId> checkout@2 --build <new build> --instance local --partial ready_only --retest-of run-2',
+		]
+	)
+	const next = await ok(['factory', 'fix', 'checkout'])
+	const [body] = await query(`SELECT body FROM work WHERE work_id = '${next.workId}'`)
+	assert.deepEqual(JSON.parse(String(body.body)).input.runIds, ['run-2'])
 })
 
 test('F3: Factory has no built-in agent — services save refuses a built-in factory route and a built-in factory.fix route, and a request refuses a stored built-in route in its write.', async ({
@@ -894,4 +928,60 @@ test('F8: a hold is decided from the lease as it was granted — a Factory grant
 	const granted = await lease(next)
 	assert.equal(granted.body.lease, 'granted', granted.output)
 	assert.deepEqual(await slotsOf(second.workId), [null])
+})
+
+test('F9: retest guidance names only a delivery that QA can test, for the defects that it names — a fix of one claim leaves the other with Factory, a delivery of each puts the plan on QA, and a retired instance gives its claim back to Factory.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, query, finish, entry, app } = ready
+	const { first, second, third } = await claimed(ready, 'p1')
+	for (const id of [first, second]) await ok(['claim', 'accept', 'p1', id, '--rationale', 'A real defect.'])
+	await ok(['claim', 'reject', 'p1', third, '--rationale', 'The rounding is right.'])
+	const deliver = async (workId: string, build: string, instanceId: string) => {
+		const done = await finish(await ready.claim(workId, 'dev'), {
+			build,
+			instanceId,
+			instance: { entries: { [entry]: app.baseUrl } },
+		})
+		assert.equal(done.code, 0, done.output)
+	}
+	const inputOf = async (workId: string) =>
+		JSON.parse(String((await query(`SELECT body FROM work WHERE work_id = '${workId}'`))[0].body)).input
+	const test = (build: string, instanceId: string) =>
+		`checkmate test p1 --build ${build} --instance ${instanceId} --allow Read --allow Bash`
+
+	const one = await ok(['claim', 'handoff', 'p1', first])
+	await deliver(one.workId, 'b2', 'two')
+	const oneText = `Factory delivered build b2 on instance two for ${first} (work ${one.workId}).`
+	const partly = await ok(['status', 'p1'])
+	assert.deepEqual([partly.state, partly.waitsOn], ['defects_open', 'factory'])
+	assert.deepEqual(
+		partly.why.filter((line: string) => line.startsWith('Factory delivered')),
+		[oneText]
+	)
+	assert.ok(partly.next.includes(test('b2', 'two')), partly.next.join('\n'))
+	assert.ok(partly.next.some((line: string) => line.endsWith('checkmate factory fix p1')), partly.next.join('\n'))
+	const other = await ok(['factory', 'fix', 'p1'])
+	assert.deepEqual((await inputOf(other.workId)).claimIds, [second])
+
+	await deliver(other.workId, 'b3', 'three')
+	const otherText = `Factory delivered build b3 on instance three for ${second} (work ${other.workId}).`
+	const both = await ok(['status', 'p1'])
+	assert.deepEqual([both.state, both.waitsOn], ['needs_retest', 'qa'])
+	assert.deepEqual(both.why, [oneText, otherText])
+	assert.deepEqual(both.next, [test('b2', 'two'), test('b3', 'three')])
+	const outside = await ready.run(['factory', 'fix', 'p1'])
+	assert.equal(outside.code, 1, outside.output)
+
+	await ok(['target', 'instance', 'retire', 'shop', 'two'])
+	const retired = await ok(['status', 'p1'])
+	assert.deepEqual([retired.state, retired.waitsOn], ['defects_open', 'factory'])
+	assert.deepEqual(
+		[...retired.why, ...retired.next].filter((line: string) => line.includes('instance two')),
+		[]
+	)
+	assert.ok(retired.why.includes(otherText), retired.why.join('\n'))
+	const again = await ok(['factory', 'fix', 'p1'])
+	assert.deepEqual((await inputOf(again.workId)).claimIds, [first])
 })

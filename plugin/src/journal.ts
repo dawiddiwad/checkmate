@@ -685,7 +685,13 @@ export type BuildStatus = {
 }
 
 export type ClaimDecision = { verdict: 'approved' | 'rejected'; actor: string; rationale: string }
-export type ClaimFix = { workId: string; state: 'requested' | 'claimed' | 'result'; build: string | null }
+export type ClaimFix = {
+	workId: string
+	state: 'requested' | 'claimed' | 'result'
+	build: string | null
+	instanceId: string | null
+	testable: boolean
+}
 export type Claim = ReturnType<typeof claimList>[number]
 
 export function mostFrequent(values: Array<string | undefined>) {

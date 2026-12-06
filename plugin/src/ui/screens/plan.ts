@@ -20,7 +20,7 @@ import type { Context, Page } from '../layout.ts'
 import type { QaType } from '../../qa-work.ts'
 import { openQaWork } from '../../work.ts'
 import { instanceList } from '../../targets.ts'
-import { instanceChoice, instanceField } from '../actions.ts'
+import { exploreAgainInstance, instanceChoice, instanceField } from '../actions.ts'
 import { blockingBanner } from '../components/banner.ts'
 import { boardCell } from '../components/board.ts'
 import { button, formButton } from '../components/button.ts'
@@ -554,7 +554,7 @@ function planFields(store: Store, planId: string) {
 }
 
 function exploreAgain(store: Store, context: Context, planId: string, build: string, back: string) {
-	const instance = instanceChoice(store, planId)?.chosen
+	const instance = exploreAgainInstance(store, planId, build)
 	return html`<form method="post" action="/plans/${planId}/test" class="sc-form">
 		<input type="hidden" name="csrf" value="${context.csrf}" />
 		<input type="hidden" name="back" value="${back}" />

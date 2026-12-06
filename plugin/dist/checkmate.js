@@ -27935,13 +27935,15 @@ function unplannedLoop(store, planId) {
   if (wait) return loop("needs_build", "factory", [wait.reason], [wait.next]);
   if (planMode(store, planId) === "exploratory") return loop("needs_plan", "qa", [], []);
   const { request: request3, target } = planRequest(store, planId);
-  const active = instanceList(store, target.profile.targetId).filter((instance) => !instance.retired);
+  const active = instanceList(store, target.profile.targetId).filter((instance2) => !instance2.retired);
   const build = request3.build ?? (active.length === 1 ? active[0].build : void 0);
+  const serving = active.find((instance2) => build && instance2.build === build)?.instanceId;
+  const instance = active.length > 1 ? ` --instance ${serving ?? "<instanceId>"}` : "";
   return loop(
     "needs_plan",
     "qa",
     [`Plan ${planId} is in plan mode and has no plan yet.`],
-    [`checkmate qa plan ${planId} --build ${build ? shellWord(build) : "<build>"}`]
+    [`checkmate qa plan ${planId} --build ${build ? shellWord(build) : "<build>"}${instance}`]
   );
 }
 function checkStatus(store, planId) {
@@ -40611,16 +40613,27 @@ function dialogField(id2, label, name2, value2, missing2 = "") {
     }
   })}`;
 }
+function lastExploredInstance(store, planId) {
+  return one(
+    store,
+    "SELECT instance_id FROM explorations WHERE plan_id = ? ORDER BY rowid DESC LIMIT 1",
+    planId
+  )?.instance_id;
+}
 function instanceChoice(store, planId) {
   const targetId = planRequest(store, planId).target.profile.targetId;
   const active = instanceList(store, targetId).filter((instance) => !instance.retired).map((instance) => instance.instanceId);
   if (active.length < 2) return null;
-  const last = one(
-    store,
-    "SELECT instance_id FROM explorations WHERE plan_id = ? ORDER BY rowid DESC LIMIT 1",
-    planId
-  );
-  return { planId, instances: active, chosen: active.find((id2) => id2 === last?.instance_id) ?? "" };
+  const last = lastExploredInstance(store, planId);
+  return { planId, instances: active, chosen: active.find((id2) => id2 === last) ?? "" };
+}
+function exploreAgainInstance(store, planId, build) {
+  const targetId = planRequest(store, planId).target.profile.targetId;
+  const active = instanceList(store, targetId).filter((instance) => !instance.retired);
+  const serving = active.find((instance) => instance.build === build);
+  if (serving) return serving.instanceId;
+  const last = lastExploredInstance(store, planId);
+  return active.find((instance) => instance.instanceId === last && !instance.build)?.instanceId;
 }
 function instanceField(choice3, shown3) {
   return radioGroup({
@@ -50265,7 +50278,7 @@ function planFields(store, planId) {
 	${choice3 ? instanceField({ ...choice3, chosen: serving ?? choice3.chosen }, true) : ""}`;
 }
 function exploreAgain(store, context2, planId, build, back) {
-  const instance = instanceChoice(store, planId)?.chosen;
+  const instance = exploreAgainInstance(store, planId, build);
   return html2`<form method="post" action="/plans/${planId}/test" class="sc-form">
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<input type="hidden" name="back" value="${back}" />

@@ -200,7 +200,7 @@ test('M5: a plan in plan mode waits on the factory for the build of its request 
 	const ready = await ok(['status', 'cart'])
 	assert.deepEqual([ready.state, ready.waitsOn], ['needs_plan', 'qa'])
 	assert.deepEqual(ready.why, ['Plan cart is in plan mode and has no plan yet.'])
-	assert.equal(ready.next[0], 'checkmate qa plan cart --build b7')
+	assert.equal(ready.next[0], 'checkmate qa plan cart --build b7 --instance seven')
 	const requested = await ok(['qa', 'plan', 'cart', '--instance', 'seven'])
 	assert.equal(requested.recorded, true)
 	const [work] = await query('SELECT body FROM work')

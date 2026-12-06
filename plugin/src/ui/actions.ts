@@ -62,18 +62,31 @@ function dialogField(id: string, label: string, name: string, value: string, mis
 		})}`
 }
 
+function lastExploredInstance(store: Store, planId: string) {
+	return one<{ instance_id: string }>(
+		store,
+		'SELECT instance_id FROM explorations WHERE plan_id = ? ORDER BY rowid DESC LIMIT 1',
+		planId
+	)?.instance_id
+}
+
 export function instanceChoice(store: Store, planId: string): InstanceChoice | null {
 	const targetId = planRequest(store, planId).target.profile.targetId
 	const active = instanceList(store, targetId)
 		.filter((instance) => !instance.retired)
 		.map((instance) => instance.instanceId)
 	if (active.length < 2) return null
-	const last = one<{ instance_id: string }>(
-		store,
-		'SELECT instance_id FROM explorations WHERE plan_id = ? ORDER BY rowid DESC LIMIT 1',
-		planId
-	)
-	return { planId, instances: active, chosen: active.find((id) => id === last?.instance_id) ?? '' }
+	const last = lastExploredInstance(store, planId)
+	return { planId, instances: active, chosen: active.find((id) => id === last) ?? '' }
+}
+
+export function exploreAgainInstance(store: Store, planId: string, build: string) {
+	const targetId = planRequest(store, planId).target.profile.targetId
+	const active = instanceList(store, targetId).filter((instance) => !instance.retired)
+	const serving = active.find((instance) => instance.build === build)
+	if (serving) return serving.instanceId
+	const last = lastExploredInstance(store, planId)
+	return active.find((instance) => instance.instanceId === last && !instance.build)?.instanceId
 }
 
 export function instanceField(choice: InstanceChoice, shown: boolean) {

@@ -1213,11 +1213,13 @@ function unplannedLoop(store: Store, planId: string) {
 	const { request, target } = planRequest(store, planId)
 	const active = instanceList(store, target.profile.targetId).filter((instance) => !instance.retired)
 	const build = request.build ?? (active.length === 1 ? active[0].build : undefined)
+	const serving = active.find((instance) => build && instance.build === build)?.instanceId
+	const instance = active.length > 1 ? ` --instance ${serving ?? '<instanceId>'}` : ''
 	return loop(
 		'needs_plan',
 		'qa',
 		[`Plan ${planId} is in plan mode and has no plan yet.`],
-		[`checkmate qa plan ${planId} --build ${build ? shellWord(build) : '<build>'}`]
+		[`checkmate qa plan ${planId} --build ${build ? shellWord(build) : '<build>'}${instance}`]
 	)
 }
 

@@ -195,6 +195,18 @@ test('An explored exploratory plan shows why its rules are not clean and offers 
 	const status = planStatus(opened, 'SHOP-14')
 	assert.equal(status.state, 'ready_to_test')
 	assert.equal(status.clean?.clean, false)
+	const added = cli(workspace, [
+		'target',
+		'instance',
+		'add',
+		'checkout-local',
+		'b5box',
+		'--entry',
+		'web=http://127.0.0.1:4174',
+		'--build',
+		'b5',
+	])
+	assert.equal(added.code, 0, added.output)
 	const { page, url } = await browserPage(t, workspace)
 	await page.goto(url('/plans/SHOP-14/request'))
 	const block = qaWork(page)
@@ -205,6 +217,7 @@ test('An explored exploratory plan shows why its rules are not clean and offers 
 	)
 	const again = block.locator('form[action="/plans/SHOP-14/test"]')
 	assert.equal(await again.locator('input[name="build"]').inputValue(), 'b5')
+	assert.equal(await again.locator('input[name="instance"]').inputValue(), 'b5box')
 	assert.equal(await again.getByRole('button', { name: 'Explore again' }).count(), 1)
 	assert.deepEqual(work(opened), [])
 })

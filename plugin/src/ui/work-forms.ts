@@ -76,14 +76,14 @@ function statusField(help: string): WorkField {
 	return { name: 'status', label: 'Status', help, choices: ['completed', 'failed'] }
 }
 
-function statusReply(values: Record<string, string>, facts: boolean): FormReply {
+function statusReply(values: Record<string, string>): FormReply {
 	const status = values.status?.trim() ?? ''
 	const reason = values.reason?.trim() ?? ''
 	if (status !== 'completed' && status !== 'failed') return { error: 'Choose the status: completed or failed.' }
 	return {
 		reply: {
 			status,
-			...(facts && status === 'completed' ? { facts: values.facts?.trim() ?? '' } : {}),
+			...(status === 'completed' ? { facts: values.facts?.trim() ?? '' } : {}),
 			...(reason ? { reason } : {}),
 		},
 	}
@@ -221,22 +221,20 @@ export const workForms: Record<string, WorkForm> = {
 			{ name: 'facts', label: 'Facts for the testers', help: 'Empty means no facts. At most 8192 characters.' },
 			{ name: 'reason', label: 'Reason', help: 'Necessary for failed.' },
 		],
-		reply: (values) => statusReply(values, true),
+		reply: statusReply,
 	},
 	'factory.cleanup': {
 		steps: (work) => {
 			const { targetId, instanceId, marker } = work.input as WorkFactoryCleanup
 			return [
 				`Clean the test data of ${marker} on instance ${targetId}/${instanceId}.`,
-				'The resources of the grant stay held until this work ends.',
-				'Choose completed when the data is clean. Choose failed and give the reason when it is not. Both free the resources.',
+				'The resources of the grant stay held until the data is clean.',
+				'Finish when the data is clean. The finish frees the resources.',
+				'If you cannot clean the data, use Fail. The resources stay held, and Checkmate requests the cleanup again.',
 			]
 		},
-		fields: [
-			statusField('The result of the cleanup.'),
-			{ name: 'reason', label: 'Reason', help: 'Necessary for failed.' },
-		],
-		reply: (values) => statusReply(values, false),
+		fields: [],
+		reply: () => ({ reply: { status: 'completed' } }),
 	},
 }
 

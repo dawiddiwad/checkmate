@@ -503,8 +503,7 @@ export type Exploration = {
 }
 
 export type FactoryCleanupReply = {
-	status: 'completed' | 'failed'
-	reason?: string
+	status: 'completed'
 }
 
 export type FactoryDelivery = {

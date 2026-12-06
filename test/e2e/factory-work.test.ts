@@ -767,3 +767,64 @@ test('F5 F6: the debt of a Factory grant is its cleanup — no cleanup while a p
 	])
 	assert.equal((await query("SELECT count(*) AS n FROM work WHERE type = 'factory.prepare'"))[0].n, 3)
 })
+
+test('F5: a failed cleanup never frees the slot — a cleanup reply with status failed is refused and keeps the claim, a failed and an expired cleanup leave the hold and are requested again, and only a completed cleanup or the cancel of a person frees the slot.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'factory'])
+	const { ok, open, explore, claim, finish, lease, state, works } = ready
+	const prepared = async (token: string) => {
+		assert.equal((await lease(token)).body.lease, 'preparing')
+		const prepare = (await works('factory.prepare')).at(-1)!
+		assert.equal(
+			(await finish(await claim(String(prepare.work_id), 'dev'), { status: 'completed', facts: '' })).code,
+			0
+		)
+		assert.equal((await lease(token)).body.lease, 'granted')
+	}
+	const cleanups = async () => (await works('factory.cleanup')).map((row) => String(row.work_id))
+	await open('p1')
+	await open('p2')
+	const first = await explore('p1')
+	const token = await claim(first.workId)
+	await prepared(token)
+	assert.equal((await finish(token, JSON.parse(finished))).code, 0)
+	await ok(['work', 'recover'])
+	const [cleanup] = await cleanups()
+	const second = await explore('p2')
+	const next = await claim(second.workId)
+	assert.equal((await lease(next)).body.lease, 'waiting')
+
+	const dev = await claim(cleanup, 'dev')
+	const failed = await finish(dev, { status: 'failed', reason: 'The database is down.' })
+	assert.equal(failed.code, 1, failed.output)
+	assert.deepEqual(failed.body.reasons, [
+		'A cleanup that failed is not a result. Fail the work with checkmate work fail: the slot stays held, and Checkmate requests the cleanup again.',
+	])
+	assert.equal(await state(cleanup), 'claimed')
+	assert.equal((await lease(next)).body.lease, 'waiting')
+
+	await ok(['work', 'fail', '--token', dev, '--cause', 'refused', '--reason', 'The database is down.'])
+	assert.equal((await lease(next)).body.lease, 'waiting')
+	await ok(['work', 'recover'])
+	const [, again] = await cleanups()
+	assert.ok(again)
+	for (const attempt of [1, 2]) {
+		await claim(again, 'dev', 2)
+		await sleep(2500)
+		await ok(['work', 'recover'])
+		assert.equal((await lease(next)).body.lease, 'waiting', `attempt ${attempt}`)
+	}
+	assert.equal(await state(again), 'expired')
+	const [, , third] = await cleanups()
+	assert.ok(third)
+	assert.equal((await finish(await claim(third, 'dev'), { status: 'completed' })).code, 0)
+	await prepared(next)
+
+	assert.equal((await finish(next, JSON.parse(finished))).code, 0)
+	await ok(['work', 'recover'])
+	const last = (await cleanups()).at(-1)!
+	assert.equal((await ok(['lease', 'list'])).held.length, 1)
+	await ok(['work', 'cancel', last, '--reason', 'The data of p2 can stay.'])
+	assert.deepEqual((await ok(['lease', 'list'])).held, [])
+})

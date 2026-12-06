@@ -1,18 +1,13 @@
 {
 	"$schema": "http://json-schema.org/draft-07/schema#",
 	"$id": "factory-cleanup-reply.schema.json",
-	"description": "The reply of a factory.cleanup work. failed gives the reason.",
+	"description": "The reply of a factory.cleanup work: the data is clean. A cleanup that failed fails the work.",
 	"type": "object",
 	"additionalProperties": false,
 	"required": ["status"],
 	"properties": {
 		"status": {
-			"enum": ["completed", "failed"]
-		},
-		"reason": {
-			"type": "string",
-			"maxLength": 2000,
-			"pattern": "\\S"
+			"const": "completed"
 		}
 	}
 }

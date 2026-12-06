@@ -384,7 +384,7 @@ test('A factory.prepare work finished from its form gives the waiting QA lease i
 		await page.locator('section[aria-labelledby="work-finish-h"] ol').innerText(),
 		new RegExp(`Clean the test data of ${marker} on instance shop/local\\.`)
 	)
-	await page.getByLabel('Status', { exact: true }).selectOption('completed')
+	assert.equal(await page.getByLabel('Status', { exact: true }).count(), 0)
 	await finishWork(page)
 	await page.getByRole('heading', { name: 'Outcome' }).waitFor()
 	assert.deepEqual(JSON.parse(String((await works('factory.cleanup'))[0].body)).input.marker, marker)

@@ -352,9 +352,11 @@ export function prepareCheck(_store: Store, _work: WorkBody, reply: unknown) {
 	return []
 }
 
+// Only a clean result settles the debt of a grant. A cleanup that failed fails the work, so the debt stays.
 export function cleanupCheck(_store: Store, _work: WorkBody, reply: unknown) {
-	const problems = schemaProblems('factory-cleanup-reply', reply)
-	if (problems.length) return problems.map((problem) => problem.text)
-	const { status, reason } = reply as { status: string; reason?: string }
-	return status === 'failed' && reason === undefined ? ['A failed cleanup needs the reason.'] : []
+	if ((reply as { status?: unknown } | null)?.status === 'failed')
+		return [
+			'A cleanup that failed is not a result. Fail the work with checkmate work fail: the slot stays held, and Checkmate requests the cleanup again.',
+		]
+	return schemaProblems('factory-cleanup-reply', reply).map((problem) => problem.text)
 }

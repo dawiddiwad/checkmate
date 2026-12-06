@@ -41,6 +41,7 @@ import {
 import { findInstance, targetRevision, toolCheck } from './targets.ts'
 import { combinedMatchers } from './expectation.ts'
 import { permanentSelection } from './permanent.ts'
+import { planMode, planModeHistory } from './plan-mode.ts'
 
 export type PlanRevision = { plan: Plan; sha256: string }
 export type PlanTool = Omit<Profile['tools'][number], 'reachable'> & { reachable?: boolean }
@@ -176,7 +177,10 @@ export function openPlan(
 					existing.body === body,
 				`Plan ${planId} is open with another request. Use a new plan ID.`
 			)
-			return { reply: completed(planId, { ...data, recorded: false }), subjects: [] }
+			return {
+				reply: completed(planId, { ...data, mode: planMode(store, planId), recorded: false }),
+				subjects: [],
+			}
 		}
 		execute(
 			store,
@@ -187,7 +191,10 @@ export function openPlan(
 			body,
 			operationId
 		)
-		return { reply: completed(planId, { ...data, recorded: true }), subjects: [`plan:${planId}`, 'inbox'] }
+		return {
+			reply: completed(planId, { ...data, mode: planMode(store, planId), recorded: true }),
+			subjects: [`plan:${planId}`, 'inbox'],
+		}
 	})
 }
 
@@ -258,6 +265,9 @@ export function showPlanRequest(store: Store, planId: string) {
 	return completed(planId, {
 		planId,
 		target: `${target.profile.targetId}@${target.revision}`,
+		mode: planMode(store, planId),
+		modes: planModeHistory(store, planId),
+		...(request.build ? { build: request.build } : {}),
 		objective: request.objective,
 		requirements: request.requirements ?? [],
 		sourceContext: request.sourceContext ?? [],
@@ -670,6 +680,33 @@ export function planRunGaps(store: Store, planId: string): RunGap[] {
 	).map((row) => ({ runId: row.run_id, gap: JSON.parse(row.body), adopted: row.adopted === 1, at: row.at }))
 }
 
+export function openPlanGaps(store: Store, plan: Plan) {
+	const pendingDecisions = all<{ id: string; gap_id: string; kind: string }>(
+		store,
+		'SELECT id, gap_id, kind FROM decisions WHERE plan_id = ? AND applied_revision IS NULL ORDER BY rowid',
+		plan.planId
+	).map((row) => ({ id: row.id, gapId: row.gap_id, kind: row.kind }))
+	const gaps = [
+		...plan.gaps
+			.filter((gap) => gap.status === 'open' && !pendingDecisions.some((item) => item.gapId === gap.id))
+			.map((gap) => ({
+				gapId: gap.id,
+				severity: gap.severity,
+				question: gap.question,
+				runId: null as string | null,
+			})),
+		...planRunGaps(store, plan.planId)
+			.filter((item) => !item.adopted)
+			.map((item) => ({
+				gapId: item.gap.id,
+				severity: item.gap.severity,
+				question: item.gap.question,
+				runId: item.runId as string | null,
+			})),
+	]
+	return { gaps, pendingDecisions }
+}
+
 function editableRevision(store: Store, text: string, expectSha256: string | undefined) {
 	const reference = revisionReference(requireText(text, 'plan reference'), 'plan reference')
 	requireWellFormed(reference.revision !== null, `Name the plan revision: ${reference.id}@<revision>`)
@@ -696,11 +733,12 @@ export function storeEdit(
 	operationId: string,
 	base: PlanRevision,
 	value: unknown,
-	removal?: Removal
+	removal?: Removal,
+	reason?: 'promotion'
 ): Change {
 	const candidate = validate('plan-candidate', value)
 	const planId = base.plan.planId
-	const frozen = removal ? 'removal' : frozenRevision(store, planId, base.plan.revision)
+	const frozen = removal ? 'removal' : (reason ?? frozenRevision(store, planId, base.plan.revision))
 	const { coverage, tests, ...kept } = structuredClone(base.plan)
 	const draft: PlanDraft = {
 		...kept,

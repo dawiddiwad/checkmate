@@ -33,6 +33,7 @@ import { requireChild } from './sessions.ts'
 import { requestEnv, requireNoLostProcesses } from './explorers.ts'
 import { checkStageArgs, minimumRules } from './launcher.ts'
 import { qaCommand } from './views.ts'
+import { planMode, requireNoBuildWait } from './plan-mode.ts'
 
 export const qaTypes = ['qa.setup', 'qa.plan', 'qa.revise', 'qa.execute'] as const
 export type QaType = (typeof qaTypes)[number]
@@ -85,7 +86,7 @@ export function noNeeds(): undefined {
 	return undefined
 }
 
-// The planner looks at the application, so it needs a slot of its instance and one account. It prepares
+// The QA worker of qa.plan looks at the application, so it needs a slot of its instance and one account. It prepares
 // no data.
 export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
 	const { planId, instance } = work.input as WorkQaPlan
@@ -321,10 +322,16 @@ function subjectInput(store: Store, request: QaRequest) {
 	if (type === 'qa.plan') {
 		const { request: planned, target } = planRequest(store, subject)
 		requireCondition(
+			planMode(store, subject) === 'plan',
+			`Plan ${subject} is in exploratory mode. qa.plan writes the tests of a plan in plan mode.`,
+			`The oracle changes the mode: checkmate plan mode ${subject} plan --rationale "<why>"`
+		)
+		requireCondition(
 			!one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', subject),
 			`Plan ${subject} has revision 1. Use ${qaCommand('qa.revise', subject)} for changes.`
 		)
-		const build = requireBuild(request.build)
+		requireNoBuildWait(store, subject)
+		const build = requireBuild(request.build ?? planned.build)
 		const instance = runInstance(store, target.profile.targetId, request.instance, build)
 		requireValidRecipes(
 			store.workspace,

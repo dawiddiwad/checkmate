@@ -78,7 +78,7 @@ export type RunRequest = {
 	timeoutSeconds: number
 	retestOf: string | null
 	retestDefects?: RetestDefect[]
-	permanent?: { reference: string; sourceRevision: number; resultSha256: string }
+	permanent?: { reference: string; sourceRevision: number; resultSha256: string | null }
 	facts?: string
 	marker?: string
 }

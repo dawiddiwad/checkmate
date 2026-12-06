@@ -469,6 +469,7 @@ test('Request plan, answer, and request revise as work, and record stored checks
 				request: {
 					objective: 'Check health.',
 					requirements: [{ id: 'R1', text: 'The health endpoint answers.', source: 'ticket.md' }],
+					mode: 'plan',
 				},
 			},
 		],
@@ -560,6 +561,7 @@ test('Run delegated Claude workers on the saved models — plan and revise use t
 				request: {
 					objective: 'Check health.',
 					requirements: [{ id: 'R1', text: 'The health endpoint answers.', source: 'ticket.md' }],
+					mode: 'plan',
 				},
 			},
 		],
@@ -2288,7 +2290,8 @@ test('Keep incomplete criteria unverified — false green.', async ({ t }) => {
 	assert.equal(records.rows.length, 1)
 	assert.equal(JSON.parse(records.rows[0].body).verdict, undefined)
 	const status = await ok('status', 'cart')
-	assert.equal(status.state, 'nothing_to_run')
+	assert.equal(status.state, 'ready_to_test')
+	assert.ok(status.why.includes('Rule R1 has no test.'), status.why.join(' '))
 	const revision = await ok('plan', 'show', 'cart')
 	assert.ok(
 		revision.plan.gaps.some(
@@ -2890,6 +2893,8 @@ test('Answer, revise, and approve the named revision — execution against the w
 		'Check the quote.',
 		'--source',
 		'ticket.md',
+		'--mode',
+		'plan',
 	])
 	await ok(['plan', 'save', 'ticket'], {
 		requirements: [{ id: 'R1', text: 'The quote is 240.', source: 'ticket.md' }],
@@ -3195,7 +3200,19 @@ test('Request setup and plan as QA work and verify the record — the reply of a
 	)
 	const setup = await ok('qa', 'setup', 'shop', '--wait', '60')
 	assert.deepEqual([setup.status, setup.type, setup.targetId, setup.revision], ['completed', 'qa.setup', 'shop', 1])
-	await ok('plan', 'open', 'ticket', '--target', 'shop@1', '--objective', 'Check the quote.', '--source', 'ticket.md')
+	await ok(
+		'plan',
+		'open',
+		'ticket',
+		'--target',
+		'shop@1',
+		'--objective',
+		'Check the quote.',
+		'--source',
+		'ticket.md',
+		'--mode',
+		'plan'
+	)
 	env.QA_STAGE = 'plan'
 	env.QA_LIE = '1'
 	const liar = await qa(workspace, env, 'plan', 'ticket', '--build', 'b1')
@@ -3205,7 +3222,8 @@ test('Request setup and plan as QA work and verify the record — the reply of a
 	assert.equal((await ok('query', 'SELECT count(*) AS n FROM plan_revisions')).rows[0].n, 0)
 	const unplanned = await ok('status', 'ticket')
 	assert.equal(unplanned.revision, null)
-	assert.match(unplanned.why.join('\n'), /no saved revision/)
+	assert.deepEqual([unplanned.state, unplanned.waitsOn], ['needs_plan', 'qa'])
+	assert.match(unplanned.why.join('\n'), /is in plan mode and has no plan yet/)
 	assert.ok(
 		unplanned.next.some((line: string) => /qa plan ticket --build/.test(line)),
 		unplanned.next.join('\n')
@@ -8865,6 +8883,8 @@ test('Retry a refused plan save once when the reply gives no reason — the retr
 		'Check the quote.',
 		'--source',
 		'ticket.md',
+		'--mode',
+		'plan',
 	])
 	env.QA_STAGE = 'plan-retry'
 	const planned = await qa(workspace, env, 'plan', 'ticket', '--build', 'b1')
@@ -11003,7 +11023,9 @@ test('Start only the stored run when test routes to a plan with ready stored tes
 		'--objective',
 		'List the catalog.',
 		'--source',
-		'ticket.md'
+		'ticket.md',
+		'--mode',
+		'plan'
 	)
 	assert.equal(opened.code, 0, opened.output)
 	const saved = await inputCommand(
@@ -11568,7 +11590,19 @@ test("Give each per-test execute worker the oracle's run rejection of its own te
 				],
 			})
 			await ok(['setup', '--url', app.baseUrl, '--target', 'shop'])
-			await ok(['plan', 'open', 'ticket', '--target', 'shop@1', '--objective', 'Check.', '--source', 'ticket.md'])
+			await ok([
+				'plan',
+				'open',
+				'ticket',
+				'--target',
+				'shop@1',
+				'--objective',
+				'Check.',
+				'--source',
+				'ticket.md',
+				'--mode',
+				'plan',
+			])
 			await ok(
 				['plan', 'save', 'ticket'],
 				JSON.stringify({
@@ -12071,14 +12105,38 @@ test('Name the entries of the instance and the observeFrom values of the target 
 		await qa(workspace, env, 'plan', plan, '--build', 'b1')
 		return readFileSync(prompts, 'utf8')
 	}
-	await ok(['plan', 'open', 'phone-draft', '--target', 'phone@1', '--objective', 'Read.', '--source', 'ticket.md'])
+	await ok([
+		'plan',
+		'open',
+		'phone-draft',
+		'--target',
+		'phone@1',
+		'--objective',
+		'Read.',
+		'--source',
+		'ticket.md',
+		'--mode',
+		'plan',
+	])
 	const mobilePlan = await afterPlan('phone-draft')
 	assert.match(
 		mobilePlan,
 		/Set "observeFrom" to one of the values of the tools of this target: "screen" \(view: reads only what the tool shows now\), "relaunch" \(state: reads the stored state\)\./
 	)
 	assert.doesNotMatch(mobilePlan, /"api"|"reload"|Use "page"/)
-	await ok(['plan', 'open', 'shop-draft', '--target', 'shop@1', '--objective', 'Read.', '--source', 'ticket.md'])
+	await ok([
+		'plan',
+		'open',
+		'shop-draft',
+		'--target',
+		'shop@1',
+		'--objective',
+		'Read.',
+		'--source',
+		'ticket.md',
+		'--mode',
+		'plan',
+	])
 	const webPlan = await afterPlan('shop-draft')
 	assert.match(
 		webPlan,

@@ -1,9 +1,12 @@
 import type { Store } from './store.ts'
 import type { Gap, PlanCandidate, PlanRequest, Profile } from './types.ts'
-import { all, one } from './store.ts'
+import { all, completed, one, write } from './store.ts'
 import { compoundCheck } from './contracts.ts'
-import { planRequest, savePlan } from './plans.ts'
+import { planCandidate, planRequest, planRevision, savePlan, storeEdit } from './plans.ts'
 import { anyTestOperation } from './targets.ts'
+import { planRules } from './rules.ts'
+import { planMode } from './plan-mode.ts'
+import { promotedRevision } from './promotion.ts'
 
 // The test flow saves plan revision 1 when a plan has none. The record of the test
 // gives the rules, one checked test for each rule that the test checked, and the
@@ -61,17 +64,7 @@ export function saveFirstRevision(store: Store, actor: string | undefined, planI
 			gaps.push(unverifiedGap(rule))
 			continue
 		}
-		tests.push({
-			id: `T${rule.id}`,
-			title: rule.text.slice(0, 200),
-			requirementIds: [rule.id],
-			capability: capabilityOf(target.profile) ?? 'http',
-			operations: [operationOf(target.profile) ?? anyTestOperation],
-			dependsOn: [],
-			preconditions: [],
-			action: 'Perform the check of this rule on the running application, and record what you observe.',
-			assertions: [{ id: 'A1', check: rule.text, checkKind: 'agent_observation' }],
-		})
+		tests.push(ruleTest(rule, target.profile))
 	}
 	// Each tester numbers its own questions, so the IDs repeat. The gap IDs are numbered here.
 	for (const [index, entry] of entries.filter((item) => item.kind === 'question').entries()) {
@@ -92,16 +85,73 @@ export function saveFirstRevision(store: Store, actor: string | undefined, planI
 	})
 }
 
+function ruleTest(rule: Pick<Rule, 'id' | 'text'>, profile: Profile): PlanCandidate['tests'][number] {
+	return {
+		id: `T${rule.id}`,
+		title: rule.text.slice(0, 200),
+		requirementIds: [rule.id],
+		capability: capabilityOf(profile) ?? 'http',
+		operations: [operationOf(profile) ?? anyTestOperation],
+		dependsOn: [],
+		preconditions: [],
+		action: 'Perform the check of this rule on the running application, and record what you observe.',
+		assertions: [{ id: 'A1', check: rule.text, checkKind: 'agent_observation' }],
+	}
+}
+
+function checkedRules(store: Store, explorationId: string) {
+	return new Set(
+		journalOf(store, explorationId)
+			.filter((entry) => entry.kind === 'criterion' && (entry.verdict === 'ok' || entry.verdict === 'wrong'))
+			.map((entry) => entry.rule ?? '')
+	)
+}
+
+function addExploredTests(store: Store, actor: string | undefined, planId: string, explorationId: string) {
+	const input = { planId, explorationId }
+	write(store, { actor, command: 'plan explored', subject: planId, input }, (operationId) => {
+		const current = planRevision(store, planId)
+		const unchanged = { reply: completed(planId, { ...input, added: [] }), subjects: [] }
+		if (planMode(store, planId) !== 'exploratory' || promotedRevision(store, planId) === current.plan.revision)
+			return unchanged
+		const { target } = planRequest(store, planId)
+		const checked = checkedRules(store, explorationId)
+		const base = planCandidate(current.plan)
+		const requirements = [...base.requirements]
+		const tests = [...base.tests]
+		const added: string[] = []
+		for (const rule of planRules(store, planId).rules) {
+			if (!checked.has(rule.id) || compoundCheck(rule.text)) continue
+			if (tests.some((test) => test.requirementIds.includes(rule.id) || test.id === `T${rule.id}`)) continue
+			if (!requirements.some((item) => item.id === rule.id)) requirements.push({ ...rule })
+			tests.push(ruleTest(rule, target.profile))
+			added.push(`T${rule.id}`)
+		}
+		const covered = new Set(tests.flatMap((test) => test.requirementIds))
+		const gaps = base.gaps.filter(
+			(gap) => !(gap.status === 'open' && gap.id.startsWith('U') && covered.has(gap.id.slice(1)))
+		)
+		if (!added.length && gaps.length === base.gaps.length) return unchanged
+		const change = storeEdit(store, operationId, current, { requirements, tests, gaps })
+		return {
+			reply: { ...change.reply, data: { ...change.reply.data, ...input, added } },
+			subjects: change.subjects,
+		}
+	})
+}
+
 // Used by the test flow when a test is done. A refused revision does not fail the test:
 // the reason goes into the done record, and status says that the plan has no revision.
-export function firstRevision(
+export function exploredRevision(
 	store: Store,
 	actor: string | undefined,
 	planId: string,
 	explorationId: string
 ): { revision: boolean; reason?: string } {
 	try {
-		saveFirstRevision(store, actor, planId, explorationId)
+		if (one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', planId))
+			addExploredTests(store, actor, planId, explorationId)
+		else saveFirstRevision(store, actor, planId, explorationId)
 		return { revision: true }
 	} catch (error) {
 		return { revision: false, reason: error instanceof Error ? error.message : String(error) }

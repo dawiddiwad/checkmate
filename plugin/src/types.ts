@@ -60,6 +60,8 @@ export type Actions = {
 						purpose: string
 				  }
 			>
+			mode?: 'exploratory' | 'plan'
+			build?: string
 		}
 	}
 	read_plan_request?: {
@@ -791,6 +793,8 @@ export type PlanRequest = {
 				purpose: string
 		  }
 	>
+	mode?: 'exploratory' | 'plan'
+	build?: string
 }
 
 export type Plan = {
@@ -899,6 +903,7 @@ export type Profile = {
 	startup: {
 		owner: 'factory' | 'checkmate'
 		command: Array<string> | null
+		waitForBuild?: boolean
 	}
 	cleanup: string
 	reset?: {

@@ -43,7 +43,6 @@ function nextStep(review: Review) {
 }
 
 const roleWords: Record<string, string> = {
-	planner: 'the planner',
 	oracle: 'oracle',
 	qa: 'QA',
 	factory: 'the factory',

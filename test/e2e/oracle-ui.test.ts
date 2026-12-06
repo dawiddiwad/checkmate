@@ -213,7 +213,7 @@ test('13–16 packaged oracle answers update the next actor, and the UI reflects
 		env
 	)
 	const nextActor = must(workspace, ['status', 'ticket'], env)
-	assert.deepEqual([nextActor.state, nextActor.waitsOn], ['needs_revision', 'planner'])
+	assert.deepEqual([nextActor.state, nextActor.waitsOn], ['needs_revision', 'qa'])
 	assert.match(nextActor.next.join(' '), /qa revise ticket/)
 	must(workspace, ['plan', 'revise', 'ticket'], env, JSON.stringify({ tests: {} }))
 	assert.equal(must(workspace, ['status', 'ticket'], env).revision, 2)

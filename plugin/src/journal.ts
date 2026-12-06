@@ -883,6 +883,12 @@ export function planCriteria(store: Store, planId: string) {
 	}))
 }
 
+export function criteriaOnBuild(store: Store, planId: string, build: string, keep: (row: Row) => boolean) {
+	return journal(store, planId, undefined, keep).team.filter(
+		(entry) => entry.kind === 'criterion' && entry.build === build
+	)
+}
+
 export function criterionCounts(entries: Entry[]) {
 	return {
 		right: entries.filter((entry) => entry.verdict === 'ok').length,

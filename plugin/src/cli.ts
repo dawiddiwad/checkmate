@@ -90,6 +90,7 @@ import { levelNames, testLevels, type TestLevel } from './levels.ts'
 import { testModes } from './modes.ts'
 import { harvestExploration } from './harvest.ts'
 import { planPromotions, promotePlan } from './promotion.ts'
+import { planModes, setPlanMode } from './plan-mode.ts'
 import { requestQaWork, type QaType } from './qa-work.ts'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -311,14 +312,22 @@ function planRequestInput(args: Args, stdin: () => unknown) {
 	const objective = value(args, 'objective')
 	const sources = list(args, 'source')
 	const instructions = value(args, 'instructions')
+	const mode = value(args, 'mode')
+	const build = value(args, 'build')
+	const chosen = { ...(mode === undefined ? {} : { mode }), ...(build === undefined ? {} : { build }) }
 	if (objective === undefined) {
 		requireWellFormed(
 			!sources && instructions === undefined,
 			'Give --objective with --source and --instructions, or send the request on standard input'
 		)
-		return stdin()
+		const request = stdin()
+		return request && typeof request === 'object' && !Array.isArray(request) ? { ...request, ...chosen } : request
 	}
-	return { objective, context: { sources: sources ?? [], ...(instructions === undefined ? {} : { instructions }) } }
+	return {
+		objective,
+		context: { sources: sources ?? [], ...(instructions === undefined ? {} : { instructions }) },
+		...chosen,
+	}
 }
 
 function leftOutLines(reply: Reply) {
@@ -438,7 +447,6 @@ function qaCommand(type: QaType, subject: string): Command {
 			timeout: { min: 1, max: 3600 },
 			wait: { min: 0, max: 3600 },
 		},
-		required: type === 'qa.plan' ? ['build'] : [],
 		write: true,
 		run: (store, args, { actor, env }) => {
 			const requested = requestQaWork(
@@ -590,6 +598,10 @@ const commands: Record<string, Command> = {
 				},
 				lines: [
 					...(status.data.policy ? [[`data policy: ${status.data.policy}`]] : []),
+					['mode', status.mode],
+					...(status.clean && !status.clean.clean
+						? status.clean.reasons.map((line) => ['not clean', status.clean!.build, line])
+						: []),
 					...status.why.map((line) => ['why', line]),
 					...(status.rules ? [['rules', status.rules]] : []),
 					...status.next.map((line) => ['next', line]),
@@ -925,7 +937,14 @@ const commands: Record<string, Command> = {
 	'plan open': {
 		action: 'open_plan',
 		positionals: ['planId?'],
-		flags: { target: 'value', objective: 'value', source: 'repeat', instructions: 'value' },
+		flags: {
+			target: 'value',
+			objective: 'value',
+			source: 'repeat',
+			instructions: 'value',
+			mode: planModes,
+			build: 'value',
+		},
 		required: ['target'],
 		write: true,
 		stdin: true,
@@ -945,6 +964,7 @@ const commands: Record<string, Command> = {
 				planId: reply.data.planId,
 				...(reply.data.planIdFrom ? { planIdFrom: reply.data.planIdFrom } : {}),
 				target: reply.data.target,
+				mode: reply.data.mode,
 				recorded: reply.data.recorded,
 				plannedFrom: (reply.data.sources as string[]).length
 					? (reply.data.sources as string[]).join(', ')
@@ -972,7 +992,7 @@ const commands: Record<string, Command> = {
 				data: { kind: string; policy: string | null }
 			}
 			return {
-				facts: { target: data.target, data: data.data.kind },
+				facts: { target: data.target, mode: data.mode, build: data.build, data: data.data.kind },
 				lines: [
 					...(data.data.policy ? [['data policy', data.data.policy]] : []),
 					['objective', data.objective],
@@ -997,15 +1017,30 @@ const commands: Record<string, Command> = {
 			performAction(store, 'save_plan', { planId: value(args, 'planId'), candidate: context.stdin() }, context),
 		print: (reply) => ({ facts: { sha256: short(reply.data.sha256) } }),
 	},
+	'plan mode': {
+		positionals: ['planId', 'mode'],
+		flags: { rationale: 'value' },
+		required: ['rationale'],
+		write: true,
+		run: (store, args, { actor }) =>
+			setPlanMode(store, actor, {
+				planId: value(args, 'planId')!,
+				mode: value(args, 'mode')!,
+				rationale: value(args, 'rationale')!,
+			}),
+		print: (reply) => ({
+			facts: { mode: reply.data.mode, previous: reply.data.previous, recorded: reply.data.recorded },
+		}),
+	},
 	'plan promote': {
 		positionals: ['reference'],
 		flags: { run: 'value', build: 'value', rationale: 'value' },
-		required: ['run', 'build', 'rationale'],
+		required: ['build', 'rationale'],
 		write: true,
 		run: (store, args, { actor }) =>
 			promotePlan(store, actor, {
 				reference: value(args, 'reference')!,
-				runId: value(args, 'run')!,
+				runId: value(args, 'run'),
 				build: value(args, 'build')!,
 				rationale: value(args, 'rationale')!,
 			}),
@@ -1013,6 +1048,7 @@ const commands: Record<string, Command> = {
 			facts: {
 				build: reply.data.build,
 				run: reply.data.runId,
+				exploration: reply.data.explorationId,
 				tests: reply.data.tests,
 				recorded: reply.data.recorded,
 			},
@@ -1028,8 +1064,10 @@ const commands: Record<string, Command> = {
 				`${item.planId}@${item.revision}`,
 				`source=${item.sourceRevision}`,
 				`build=${item.build}`,
-				`run=${item.runId}`,
-				`sha256=${short(item.resultSha256)}`,
+				`basis=${item.basis}`,
+				...(item.runId === null
+					? [`exploration=${item.explorationId}`, `rules=${short(item.rulesSha256)}`]
+					: [`run=${item.runId}`, `sha256=${short(item.resultSha256)}`]),
 				`accepted=${item.accepted}`,
 				`tests=${item.tests.join(',')}`,
 				`actor=${item.actor}`,
@@ -3172,7 +3210,7 @@ function readJson(text: string) {
 	}
 }
 
-const personCommands = /^(work (cancel|claim|recover)|qa |services save)/
+const personCommands = /^(work (cancel|claim|recover)|qa |services save|plan (mode|promote)$)/
 
 export function run(argv: string[], io: Io): Outcome {
 	if (argv[0] === '--version') return { code: 0, output: version() }

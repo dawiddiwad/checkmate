@@ -149,6 +149,8 @@ async function prepared(t: TestContext, reset?: string) {
 			'Check the list.',
 			'--source',
 			'ticket.md',
+			'--mode',
+			'plan',
 		])
 		await route({ consumer: 'human' })
 		const holder = await ok(['qa', 'plan', 'other', '--build', 'b1'])
@@ -189,6 +191,8 @@ async function prepared(t: TestContext, reset?: string) {
 		'Check the quote.',
 		'--source',
 		'ticket.md',
+		'--mode',
+		'plan',
 	])
 	return {
 		workspace,
@@ -445,7 +449,7 @@ test('Q6 and Q7: a cancel ends the worker of a built-in qa.execute and leaves th
 	assert.deepEqual(await query("SELECT run_id FROM results WHERE run_id = 'run-2'"), [])
 })
 
-test('qa.plan: a planner that sees a defect at once opens an exploration and logs it; the result names the exploration, and the claim is listed.', async ({
+test('qa.plan: a QA worker that sees a defect at once opens an exploration and logs it; the result names the exploration, and the claim is listed.', async ({
 	t,
 }) => {
 	const { ok, query } = await prepared(t)
@@ -818,7 +822,7 @@ test('A qa.plan work waits under its claim while another work holds the slot of 
 			),
 		'The work did not report that it waits for a lease.'
 	)
-	assert.deepEqual(workers(), [], 'A planner started while another work held the slot.')
+	assert.deepEqual(workers(), [], 'A QA worker started while another work held the slot.')
 	await ok(['work', 'cancel', holder, '--reason', 'Done.'])
 	const done = await ok(['work', 'wait', requested.workId, '--timeout', '60'])
 	assert.equal(done.status, 'completed', JSON.stringify(done))

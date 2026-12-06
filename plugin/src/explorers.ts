@@ -32,7 +32,8 @@ import {
 import type { PhaseWork } from './explore-work.ts'
 import { explorationWork, journalEntryCount, phaseWork, workEntryCount } from './explore-work.ts'
 import type { Refused } from './journal.ts'
-import { firstRevision } from './testRevision.ts'
+import { exploredRevision } from './testRevision.ts'
+import { requireNoBuildWait } from './plan-mode.ts'
 import {
 	explorationRow,
 	joinClaims,
@@ -530,6 +531,7 @@ export function startExploration(
 			requireFreePlan(store, input.planId, at)
 			requireNoLostProcesses(store)
 		}
+		requireNoBuildWait(store, input.planId)
 		const opened = input.explorationId
 			? finishable(store, input.explorationId)
 			: insertExploration(store, input, operationId, at)
@@ -1440,7 +1442,7 @@ async function driveExploration(store: Store, actor: string, work: ClaimedWork, 
 		if (launch.verifier) await verifyClaims(store, actor, explorationId, launch, env)
 		removeWork(store, explorationId)
 		await deriveRules(store, actor, explorationId, launch, env)
-		const revision = firstRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
+		const revision = exploredRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
 		const findings = storeFindings(store, actor, explorationId)
 		const reply = {
 			...(journalEntryCount(store, explorationId) ? {} : { reason: 'The recorded sessions gave no entry.' }),
@@ -1608,6 +1610,7 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 			requireFreePlan(store, row.plan_id, at)
 			requireNoLostProcesses(store)
 		}
+		requireNoBuildWait(store, row.plan_id)
 		// A consumer that is not built in owns its host: the request checks no host arguments.
 		const local = session || builtin
 		if (local && harness === 'pi') {

@@ -828,3 +828,48 @@ test('F5: a failed cleanup never frees the slot — a cleanup reply with status 
 	await ok(['work', 'cancel', last, '--reason', 'The data of p2 can stay.'])
 	assert.deepEqual((await ok(['lease', 'list'])).held, [])
 })
+
+test('F8: a hold is decided from the lease as it was granted — a Factory grant keeps its one slot while Factory prepares and while its cleanup is owed, also after the data policy of the target changes.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'factory'])
+	const { ok, query, open, explore, claim, finish, lease, works } = ready
+	const environment = () =>
+		ok(['setup', '--target', 'shop', '--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const slotsOf = async (workId: string) =>
+		(
+			await query(
+				`SELECT e.detail FROM leases l JOIN lease_events e ON e.lease_id = l.lease_id AND e.step = 'granted' WHERE l.work_id = '${workId}' AND l.kind = 'slot'`
+			)
+		).map((row) => JSON.parse(String(row.detail)).slots)
+	await open('p1')
+	await open('p2')
+	const first = await explore('p1')
+	const token = await claim(first.workId)
+	assert.equal((await lease(token)).body.lease, 'preparing')
+	assert.deepEqual(await slotsOf(first.workId), [1])
+
+	await environment()
+	const second = await explore('p2')
+	const next = await claim(second.workId)
+	const waiting = await lease(next)
+	assert.equal(waiting.body.lease, 'waiting', waiting.output)
+
+	// Factory prepares the data, and the first work ends. Its cleanup is owed under the next profile change too.
+	await ok(['setup', '--target', 'shop', '--data', 'factory'])
+	const [prepare] = await works('factory.prepare')
+	assert.equal(
+		(await finish(await claim(String(prepare.work_id), 'dev'), { status: 'completed', facts: '' })).code,
+		0
+	)
+	assert.equal((await lease(token)).body.lease, 'granted')
+	assert.equal((await finish(token, JSON.parse(finished))).code, 0)
+	await ok(['work', 'recover'])
+	const [cleanup] = await works('factory.cleanup')
+	await environment()
+	assert.equal((await lease(next)).body.lease, 'waiting')
+	assert.equal((await finish(await claim(String(cleanup.work_id), 'dev'), { status: 'completed' })).code, 0)
+	const granted = await lease(next)
+	assert.equal(granted.body.lease, 'granted', granted.output)
+	assert.deepEqual(await slotsOf(second.workId), [null])
+})

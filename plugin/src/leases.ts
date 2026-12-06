@@ -492,6 +492,17 @@ function queue(store: Store, targetId: string, instanceId: string) {
 
 type Grant = { kind: string; resourceId: string | null }
 
+// The slots of an instance now: the profile of now, and each slot hold that keeps the slots that its grant
+// stored. So a grant with one slot holds the instance alone until it is settled, also after a profile change.
+function slotCapacity(store: Store, own: Request, held: Hold[]) {
+	const declared = findInstance(store, own.targetId, own.instanceId).slots
+	const limits = [
+		slotsOf(targetRevision(store, own.targetId).profile.reset, declared),
+		...held.filter((hold) => hold.lease.kind === slotKind).map((hold) => hold.lease.granted!.detail.slots),
+	].filter((limit) => typeof limit === 'number')
+	return limits.length ? Math.min(...limits) : null
+}
+
 // Decides one waiting request against the stored state: the oldest request on the instance goes first,
 // and it gets each unit that it asked for, or none.
 function availability(
@@ -514,8 +525,7 @@ function availability(
 			recoverable: false,
 		}
 	const held = holds(store, own)
-	const declared = findInstance(store, own.targetId, own.instanceId).slots
-	const slots = slotsOf(targetRevision(store, own.targetId).profile.reset, declared)
+	const slots = slotCapacity(store, own, held)
 	const reasons: string[] = []
 	const blocking: Hold[] = []
 	const grant: Grant[] = []
@@ -819,13 +829,14 @@ function decideRequest(
 	const prepare: FrozenPrepare | null =
 		need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null
 	const limitAt = plan.maxSeconds === null ? null : plusSeconds(at, plan.maxSeconds)
+	const slots = slotsOf(reset, findInstance(store, need.targetId, need.instanceId).slots)
 	const left = [...decided.grant]
 	for (const lease of waiting) {
 		const index = left.findIndex((grant) => grant.kind === lease.kind)
 		const [grant] = left.splice(index, 1)
 		const detail =
 			lease.kind === slotKind
-				? { resourceId: null, marker, limitAt, prepare, ...(factory ? { reset: 'factory' } : {}) }
+				? { resourceId: null, marker, limitAt, prepare, slots, ...(factory ? { reset: 'factory' } : {}) }
 				: { resourceId: grant.resourceId }
 		addEvent(store, lease.leaseId, 'granted', detail, operationId, at)
 	}

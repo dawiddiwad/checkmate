@@ -314,7 +314,7 @@ checkmate factory build SHOP-12
 - A second request while the work is open returns the same work with `recorded: false`.
 - Checkmate refuses a build that the plan has tested, and a build that an active instance serves.
 
-While the work is open, the status names it: `Factory work <workId> (factory.build) is <state>.` Factory finishes the work with the build and the new instance that serves it. Checkmate checks the reply and records the instance in the same write. The wait then ends. A plan in plan mode has the state `needs_plan` and waits on QA.
+While the work is open, the status names it: `Factory work <workId> (factory.build) is <state>.` Factory finishes the work with the build and the instance that serves it: a new instance, or an active instance that it redeploys. Checkmate checks the reply and records the delivery in the same write. The wait then ends. A plan in plan mode has the state `needs_plan` and waits on QA.
 
 ### The fix loop
 
@@ -328,8 +328,8 @@ While the work is open, the status names it: `Factory work <workId> (factory.bui
 
    `factory fix` takes each open defect of the plan that is in no open fix work and in no testable delivery: the claims and the runs with open defects. `claim handoff` takes only the claims that you name. A claim must be open, and `observed`, `confirmed`, or `accepted`. A claim or a run is in one open fix work at most. The claim view shows the work in `fix`, and `checkmate claim list` prints `fix=<workId>:<state>`.
 
-3. Factory fixes the defects, starts the fixed build on a new instance, and finishes the work with the build and the instance. The instance ID must be new. The build must be one that no instance of the target serves, and that the plan has not tested. The reply retires no instance. Retire an old instance with `checkmate target instance retire`.
-4. Checkmate records the instance in the finish write. The delivery is testable while its instance is active. When testable deliveries cover each open defect, the status is `needs_retest` on QA: `Factory delivered build shop-build-2 on instance fix-2 for C1, C2 (work <workId>).` When a defect is in no testable delivery, the status stays `defects_open` on Factory. It names each testable delivery with its retest line, and the lines that request a fix of the other defects.
+3. Factory fixes the defects, starts the fixed build, and finishes the work with the build and the instance. The build must be new: no instance of the target serves it or served it, and the plan has not tested it. The instance is new, or it is an active instance that Factory redeploys. See [Deliver each build to one instance](#deliver-each-build-to-one-instance). The reply retires no instance. Retire an old instance with `checkmate target instance retire`.
+4. Checkmate records the delivery in the finish write. The delivery is testable while its instance is active and serves its build. When testable deliveries cover each open defect, the status is `needs_retest` on QA: `Factory delivered build shop-build-2 on instance fix-2 for C1, C2 (work <workId>).` When a defect is in no testable delivery, the status stays `defects_open` on Factory. It names each testable delivery with its retest line, and the lines that request a fix of the other defects.
 5. Read the `next` lines and request the retest. Checkmate does not request it. For a claim:
 
    ```sh
@@ -338,7 +338,23 @@ While the work is open, the status names it: `Factory work <workId> (factory.bui
 
    For a run defect, the `next` line is `checkmate run begin <runId> SHOP-12@<revision> --build shop-build-2 --instance fix-2 --partial ready_only --retest-of <runId>`, for each run that the delivery names.
 
-When you retire the instance of a delivery, its defects go back to Factory. `checkmate factory fix` can request them again.
+When you retire the instance of a delivery, or a later delivery redeploys it, its defects go back to Factory. `checkmate factory fix` can request them again.
+
+### Deliver each build to one instance
+
+A pipeline can deploy each build to the same staging environment. Register the environment once as an instance, for example `staging`. Then deliver each build to it, and leave `instance` out of the reply:
+
+```json
+{ "build": "shop-build-3", "instanceId": "staging" }
+```
+
+Checkmate records the redeploy in the finish write. `staging` then serves `shop-build-3`. `target instance list` gives the earlier builds in `earlierBuilds`. A delivery that was testable on the earlier build of `staging` is not testable now, and the status names the retest on `shop-build-3`.
+
+A redeploy has these rules:
+
+- The build is new. Checkmate refuses a build that `staging` or another instance served before.
+- The instance is active. When the reply gives `instance`, its values must be the stored values.
+- No test uses the instance. Checkmate refuses the finish while a lease holds it, a cleanup of its data is owed, a run on it has no result, or an exploration on it is running. The reason names the use. The claim stays open, so finish again when the instance is free, or deliver to a new instance ID.
 
 To stop a fix, cancel its work: `checkmate work cancel <workId> --reason "<why>"`. Then request the fix again.
 

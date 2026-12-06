@@ -1,6 +1,6 @@
 # CLI and record reference
 
-This version uses schema version 13 of the workspace database. Schema version 13 removes the table `handoffs`: a claim shows its Factory fix work in `fix`. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
+This version uses schema version 14 of the workspace database. Schema version 14 adds the table `instance_builds`: one row for each redeploy of an instance by a Factory delivery. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
 
 Use `checkmate --help` for the complete command list from the installed version. Add `--json` for structured output. Add `--workspace <path>` to use another project directory.
 
@@ -154,7 +154,7 @@ Use the JSON Schemas as the contract:
 - [Journal entries](../plugin/contracts/journal-entry.schema.json). Checkmate validates each entry before it adds the build from the exploration.
 - [Extracted rules](../plugin/contracts/worker-rule.schema.json) and [verification results](../plugin/contracts/verification.schema.json). Checkmate records valid items and reports refused items by index. It assigns rule IDs.
 
-An instance can declare which build it serves. A run or exploration can start on that instance only for that build.
+An instance can declare which build it serves. A run or exploration can start on that instance only for that build. A Factory delivery can redeploy an instance to a new build. The instance then serves the build of its latest redeploy. `target instance list` and `target show` give the build that the instance serves now in `build`, and the builds that it served before in `earlierBuilds`, oldest first.
 
 Setup and testing commands validate input shapes before they change records or contact the application. The CLI, review forms, and host actions use the same contracts for those inputs. Run checks and test closings use the action contract before they record evidence or outcomes.
 
@@ -209,7 +209,7 @@ Checkmate does not request the build by itself. The hint and the `next` lines of
 1. Request the build from Factory: `checkmate factory build <planId>`. See [Factory work](#factory-work). While the `factory.build` work is open, the reason adds `Factory work <workId> (factory.build) is <state>.`, and the first `next` line is `checkmate work show <workId>`. The JSON status of the wait gives the open work in `work`: `workId`, `state`, `consumer` (the consumer of a live claim, else null), and `route`.
 2. Register the build by hand: `Or register the build by hand: checkmate target instance add <targetId> <name> --entry <entry>=<URL of build> --build <build>`.
 
-The wait ends by the same rule for both ways: an active instance serves the build. The finish of `factory.build` records that instance.
+The wait ends by the same rule for both ways: an active instance serves the build. The finish of `factory.build` records that instance, or the redeploy of an active instance to the build.
 
 ## Status and decisions
 
@@ -665,11 +665,11 @@ Factory is the development service. It builds and fixes the product under test. 
 | `factory.prepare` | exploration ID (data marker) | The lease grant of a target with `reset.owner: factory` | [`work-factory-prepare`](../plugin/contracts/work-factory-prepare.schema.json): `targetId`, `instanceId`, `marker`, `leaseId`, `resources` |
 | `factory.cleanup` | exploration ID (data marker) | The recovery, after the release of that grant           | [`work-factory-cleanup`](../plugin/contracts/work-factory-cleanup.schema.json): `targetId`, `instanceId`, `marker`, `leaseId`              |
 
-| Type                           | Reply of the consumer                                                                                                                                | Completion check                                                                                                                   |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `factory.build`, `factory.fix` | [`factory-delivery`](../plugin/contracts/factory-delivery.schema.json): `build`, `instanceId`, and `instance` (as the body of `target instance add`) | See [The reply of a delivery](#the-reply-of-a-delivery).                                                                           |
-| `factory.prepare`              | [`factory-prepare-reply`](../plugin/contracts/factory-prepare-reply.schema.json): `status` (`completed` or `failed`), `facts`, `reason`              | `completed` needs `facts`, a text of at most 8192 characters. Give an empty text when there are no facts. `failed` needs `reason`. |
-| `factory.cleanup`              | [`factory-cleanup-reply`](../plugin/contracts/factory-cleanup-reply.schema.json): `status`, which is `completed`                                     | A reply with `failed` is refused. Fail the work with `work fail`: the slot stays held, and Checkmate requests the cleanup again.   |
+| Type                           | Reply of the consumer                                                                                                                                                   | Completion check                                                                                                                   |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `factory.build`, `factory.fix` | [`factory-delivery`](../plugin/contracts/factory-delivery.schema.json): `build`, `instanceId`, and for a new instance `instance` (as the body of `target instance add`) | See [The reply of a delivery](#the-reply-of-a-delivery).                                                                           |
+| `factory.prepare`              | [`factory-prepare-reply`](../plugin/contracts/factory-prepare-reply.schema.json): `status` (`completed` or `failed`), `facts`, `reason`                                 | `completed` needs `facts`, a text of at most 8192 characters. Give an empty text when there are no facts. `failed` needs `reason`. |
+| `factory.cleanup`              | [`factory-cleanup-reply`](../plugin/contracts/factory-cleanup-reply.schema.json): `status`, which is `completed`                                                        | A reply with `failed` is refused. Fail the work with `work fail`: the slot stays held, and Checkmate requests the cleanup again.   |
 
 Each Factory work has two attempts and no deadline. The dedupe keys are `factory.build:<planId>`, `factory.fix:<planId>:<digest of the claims and the runs>`, `factory.prepare:<slot lease ID>`, and `factory.cleanup:<slot lease ID>`. The cause of `factory.prepare` and `factory.cleanup` is the work that holds, or held, the lease. Checkmate requests no Factory work after a result: the links `fixAfterAcceptedClaim`, `retestAfterBuild`, and `planAfterBuild` are not built. The `request_work` tool does not request Factory work.
 
@@ -712,7 +712,7 @@ The claim view gives `fix` in place of the earlier `handoff`: the latest `factor
 
 #### The reply of a delivery
 
-The consumer of `factory.build` and `factory.fix` finishes the work with the build and the new instance that serves it:
+The consumer of `factory.build` and `factory.fix` finishes the work with the build and the instance that serves it. The build is new. The instance is new, or it is an active instance that the delivery redeploys. For a new instance, give its entries in `instance`:
 
 ```json
 {
@@ -728,16 +728,17 @@ The completion check runs inside the write of the finish. It gives each reason t
 - For `factory.build` with a named build in the input, `build` is that build.
 - The plan has not tested the build: `Plan <planId> has tested build <build>. Deliver a build that the plan has not tested.`
 - `instance.build`, when given, is `build`.
-- The instance passes the checks of `target instance add`: the instance ID, the entries of the profile, the production rule, an existing instance with another body, and a retired instance.
-- The instance is new. An instance that exists is refused, also with the same values: `Instance <targetId>/<instanceId> exists. A delivery records a new instance. Use a new instance ID.`
-- The build is new for the target. A build that an instance of the target serves, active or retired, is refused: `Instance <targetId>/<instanceId> serves build <build> already. Deliver a build that is new.` This also applies to an instance that a person added after the request. For `factory.build`, the reason adds how to stop the work: `checkmate work cancel <workId> --reason "<why>"`.
+- The build is new for the target. A build that an instance of the target serves, active or retired, is refused: `Instance <targetId>/<instanceId> serves build <build> already. Deliver a build that is new.` This also applies to an instance that a person added after the request. For `factory.build`, the reason adds how to stop the work: `checkmate work cancel <workId> --reason "<why>"`. A build that an instance served before a redeploy is refused: `Instance <targetId>/<instanceId> served build <build> before. Deliver a build that is new.`
+- A new instance needs `instance`: `Instance <targetId>/<instanceId> does not exist. Give its entries in instance.` It passes the checks of `target instance add`: the instance ID, the entries of the profile, and the production rule.
+- An instance that exists is a redeploy. It must be active: `Instance <targetId>/<instanceId> is retired. Deliver to an active instance or use a new instance ID.` Leave `instance` out. When you give `instance`, its values must be the stored values, apart from the build: `Instance <targetId>/<instanceId> exists with other values. An instance does not change. Leave instance out to redeploy, or use a new instance ID.`
+- A redeploy needs an instance that no test uses. Each use gives one reason: `Instance <targetId>/<instanceId> is in use, so its build cannot change now: <use>. Finish again when it is free, or deliver to a new instance ID.` A use is a hold on the instance, as `lease list` gives it (a live lease, a prepare that can still run, processes that are not proven gone, an owed cleanup, or a Factory cleanup that is not done), `run <runId> is started` for a run with no result, or `exploration <explorationId> is running`.
 
-A finish that fails the check writes nothing. The claim stays open, so correct the reply and finish again. When the check passes, the same write records the new instance with the build. The instance row has the operation of the finish, and that operation has the work ID. The reply retires no instance: retire an old instance with `target instance retire`. The `completed` detail gives `planId`, `targetId`, `build`, and `instanceId`. For `factory.fix` it also gives `claimIds` and `runIds`.
+A finish that fails the check writes nothing. The claim stays open, so correct the reply, or wait until the instance is free, and finish again. When the check passes, the same write records the delivery. A new instance gets its instance row with the build. A redeploy gets one `instance_builds` row with the build, and changes no other instance and no plan. Each row has the operation of the finish, and that operation has the work ID. The reply retires no instance: retire an old instance with `target instance retire`. The `completed` detail gives `planId`, `targetId`, `build`, `instanceId`, and `redeployed` (true for a redeploy). For `factory.fix` it also gives `claimIds` and `runIds`.
 
 After the finish:
 
 - A `factory.build` that serves the build of the first-build wait ends the wait. A plan in plan mode then has the state `needs_plan` on QA.
-- A `factory.fix` delivery is testable when the plan has not tested its build, and its instance is active and serves the build. A `factory.build` delivery gives no retest guidance.
+- A `factory.fix` delivery is testable when the plan has not tested its build, and its instance is active and serves the build. A later redeploy of the instance ends this: the later delivery is testable, and the defects of the earlier delivery go back to Factory. A `factory.build` delivery gives no retest guidance.
 - Each testable delivery covers the open defects that its work names: the claims, or the runs. The reason is `Factory delivered build <build> on instance <instanceId> for <claim or run IDs> (work <workId>).` For a claim, the `next` line is `checkmate test <planId> --build <build> --instance <instanceId> --allow Read --allow Bash`. For a run defect, it is the `run begin … --retest-of <runId>` line with `--build <build> --instance <instanceId>`, one for each run that the delivery names.
 - When a testable delivery covers each open defect, the state is `needs_retest` on QA, with one reason and one retest line for each delivery.
 - Else the state stays `defects_open` on Factory. It gives the reason and the retest line of each testable delivery, and the lines that request a fix of the other defects.

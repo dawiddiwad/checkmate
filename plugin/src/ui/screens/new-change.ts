@@ -4,9 +4,10 @@ import type { Attrs, Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
 import { testerModels, testerToolHelp } from '../actions.ts'
 import { button } from '../components/button.ts'
-import { field, textArea, textInput } from '../components/field.ts'
+import { frame } from '../components/frame.ts'
+import { textArea, textInput } from '../components/field.ts'
 import { key } from '../components/key.ts'
-import { heading } from '../components/page-heading.ts'
+import { choiceRow, setupRow, setupSide } from '../forms.ts'
 import { html } from '../html.ts'
 
 export type NewInstance = { id: string; address: string | null; local: boolean }
@@ -24,8 +25,16 @@ const levelNotes: Record<string, string> = {
 	deep: '3 testers and a verifier',
 }
 
-function entryField(id: string, name: string, label: string, help: string, extra: Attrs = {}, value = '') {
-	return field({
+function entryField(
+	id: string,
+	name: string,
+	label: string,
+	help: string,
+	extra: Attrs = {},
+	value = '',
+	stack = false
+) {
+	return setupRow({
 		id,
 		label,
 		control: textInput({
@@ -36,59 +45,86 @@ function entryField(id: string, name: string, label: string, help: string, extra
 		}),
 		help,
 		helpId: `${id}-help`,
+		stack,
 	})
 }
 
-function choice(name: string, label: string, options: Array<[string, string, string]>, checked: string) {
-	return html`<fieldset class="sc-radios" role="radiogroup" data-choice="${name}">
-		<legend class="sc-label">${label}</legend>
-		${options.map(
-			([value, text, note], index) =>
-				html`<label class="sc-radio" title="${note}"
-					><input
-						type="radio"
-						name="${name}"
-						value="${value}"
-						${value === checked ? html`checked` : ''}
-					/>${key({ name: index + 1 })}<span>${text}</span></label
-				>`
-		)}
-	</fieldset>`
+function choice(
+	name: string,
+	label: string,
+	options: Array<[string, string, string]>,
+	checked: string,
+	after: Html | '' = ''
+) {
+	return choiceRow(
+		html`<fieldset class="e84-radios" role="radiogroup" data-choice="${name}">
+			<legend>${label}</legend>
+			<div class="e84-radios__list">
+				${options.map(
+					([value, text, note], index) =>
+						html`<label class="e84-radio" title="${note}"
+							><input
+								type="radio"
+								name="${name}"
+								value="${value}"
+								${value === checked ? html`checked` : ''}
+							/><span class="e84-radio__dot" aria-hidden="true"></span>${key({ name: index + 1 })}<span
+								class="e84-radio__label"
+								>${text}</span
+							></label
+						>`
+				)}
+			</div>
+		</fieldset>
+		${after}`
+	)
 }
 
 function instanceChoice(target: NewTarget, shown: boolean) {
-	return html`<fieldset
-		class="sc-radios"
-		role="radiogroup"
-		data-choice="instance"
-		data-instances="${target.targetId}"
-		${shown ? '' : html`hidden disabled`}
-	>
-		<legend class="sc-label">Instance</legend>
-		${target.instances.map(
-			(instance, index) =>
-				html`<label class="sc-radio" title="${instance.id}"
-					><input
-						type="radio"
-						name="instance"
-						value="${instance.id}"
-						${instance.local ? '' : html`data-nonlocal data-address="${instance.address ?? ''}"`}
-					/>${key({ name: index + 1 })}<span>${instance.id}</span></label
-				>`
-		)}
-	</fieldset>`
+	return choiceRow(
+		html`<fieldset
+			class="e84-radios"
+			role="radiogroup"
+			data-choice="instance"
+			data-instances="${target.targetId}"
+			${shown ? '' : html`hidden disabled`}
+		>
+			<legend>Instance</legend>
+			<div class="e84-radios__list">
+				${target.instances.map(
+					(instance, index) =>
+						html`<label class="e84-radio" title="${instance.id}"
+							><input
+								type="radio"
+								name="instance"
+								value="${instance.id}"
+								${instance.local ? '' : html`data-nonlocal data-address="${instance.address ?? ''}"`}
+							/><span class="e84-radio__dot" aria-hidden="true"></span>${key({ name: index + 1 })}<span
+								class="e84-radio__label"
+								>${instance.id}</span
+							></label
+						>`
+				)}
+			</div>
+		</fieldset>`
+	)
 }
 
 function shell(context: Context, action: string, body: Html, submit: string) {
-	return html`<form method="post" action="${action}" class="sc-card narrow start-form" data-act-form data-page-form>
+	return html`<form method="post" action="${action}" class="e84-form e84-start" data-act-form data-page-form>
 		<input type="hidden" name="csrf" value="${context.csrf}" />
-		<div data-act-error aria-live="polite"></div>
+		<div class="e84-start__error" data-act-error aria-live="polite"></div>
 		${body}
-		<div class="sc-row-btns">
+		<div class="e84-actions e84-start__actions">
 			${button({ label: `${submit}`, keyName: 'Enter', emphasis: 'primary' })}
 			${button({ label: 'Cancel', href: '/', keyName: 'Esc', attrs: { 'data-page-cancel': true } })}
 		</div>
 	</form>`
+}
+
+function startPage(lede: string, form: Html, help: Html, keys: Array<[string, string]>) {
+	return html`<p class="e84-lede">${lede}</p>
+		<div class="e84-split e84-start__split">${form} ${setupSide({ help, keys })}</div>`
 }
 
 const assumedLabels: Record<string, string> = {
@@ -114,14 +150,16 @@ export function assumedRows(lines: string[]) {
 function otherEntryFields(workspace: string, submitted?: Record<string, string>) {
 	const others = [...declaredEntryPoints(recipes(workspace)).values()].filter((entry) => entry.name !== 'web')
 	if (!others.length) return ''
-	return html`<div class="sc-field">
-		<details
-			class="sc-fold"
-			data-more
-			${others.some((entry) => submitted?.[`entry.${entry.name}`]) ? html`open` : ''}
-		>
-			<summary>Not a web application?</summary>
-			<p class="sc-help">Give the entries that the tool of the application needs, and leave the address empty.</p>
+	return html`<details
+		class="e84-details e84-start__more"
+		data-more
+		${others.some((entry) => submitted?.[`entry.${entry.name}`]) ? html`open` : ''}
+	>
+		<summary>Not a web application?</summary>
+		<p class="e84-setup__desc">
+			Give the entries that the tool of the application needs, and leave the address empty.
+		</p>
+		<div class="e84-setup">
 			${others.map((entry) =>
 				entryField(
 					`setup-entry-${entry.name}`,
@@ -132,9 +170,21 @@ function otherEntryFields(workspace: string, submitted?: Record<string, string>)
 					submitted?.[`entry.${entry.name}`]
 				)
 			)}
-		</details>
-	</div>`
+		</div>
+	</details>`
 }
+
+const setupKeys: Array<[string, string]> = [
+	['↑↓', 'field'],
+	['1–2', 'choose'],
+	['↵', 'set up the target'],
+	['Esc', 'cancel'],
+]
+
+const setupHelp = html`<p>Give the address of the application to test. Checkmate makes a target from it.</p>
+	<p class="e84-muted">
+		Testers may change data sets what the testers may do: any action of a test user, or only read.
+	</p>`
 
 export function setupForm(
 	context: Context,
@@ -142,51 +192,59 @@ export function setupForm(
 	invalidAddress?: Record<string, string>,
 	titled = false
 ) {
-	const title = titled
-		? html`<h2 class="sc-card-h">New target</h2>
-				<p class="sc-help">Give the address of the application to test.</p>`
-		: ''
-	const body = html`${title}${entryField(
-			'setup-url',
-			'url',
-			'Address of the application',
-			'The web address that the testers open, for example http://localhost:3000.',
-			{
-				required: true,
-				autofocus: true,
-				inputmode: 'url',
-				'data-setup-url': true,
-				'data-missing': 'Give the address of the application,\n\t\t\tfor example http://localhost:3000.',
-			},
-			invalidAddress?.url
-		)}
-		${invalidAddress ? html`<p class="sc-error" role="alert" data-field="url" data-refusal>Give the address of the application, for example http://localhost:3000.</p>` : ''}
-		${otherEntryFields(workspace, invalidAddress)}
-		<div
-			class="setup-assumed"
-			data-assumed
-			${invalidAddress?.target || invalidAddress?.environment ? '' : html`hidden`}
-		>
-			<h2 class="sc-card-h">What Checkmate will assume</h2>
-			<p class="sc-help">
-				Checkmate sets up the target from these values. Change the name or the environment here.
-			</p>
-			${entryField('setup-target', 'target', 'Target name', 'Letters, digits, _ or -.', { 'data-setup-field': true, 'data-touched': invalidAddress?.target ? '1' : null }, invalidAddress?.target)}
-			${entryField('setup-environment', 'environment', 'Environment (optional)', 'For example staging. A name that starts with prod is a production instance.', { 'data-setup-field': true }, invalidAddress?.environment)}
-			<dl class="sc-facts" data-assumed-list></dl>
+	const body = html`<div class="e84-setup">
+			${entryField(
+				'setup-url',
+				'url',
+				'Address of the application',
+				'The web address that the testers open, for example http://localhost:3000.',
+				{
+					required: true,
+					autofocus: true,
+					inputmode: 'url',
+					'data-setup-url': true,
+					'data-missing': 'Give the address of the application,\n\t\t\tfor example http://localhost:3000.',
+				},
+				invalidAddress?.url
+			)}
+			${invalidAddress ? html`<p class="e84-field__error" role="alert" data-field="url" data-refusal>Give the address of the application, for example http://localhost:3000.</p>` : ''}
 		</div>
-		${choice(
-			'operations',
-			'Testers may change data',
-			[
-				['yes', 'Yes', 'Testers may do any action that the application offers to a test user.'],
-				['no', 'No', 'Testers only read.'],
-			],
-			invalidAddress?.operations ?? ''
-		)}
-		<p class="sc-help" data-operations-help>Type the address, or the entries, first.</p>
+		${otherEntryFields(workspace, invalidAddress)}
+		${frame({
+			title: 'What Checkmate will assume',
+			body: html`<p class="e84-setup__desc">
+					Checkmate sets up the target from these values. Change the name or the environment here.
+				</p>
+				<div class="e84-setup">
+					${entryField('setup-target', 'target', 'Target name', 'Letters, digits, _ or -.', { 'data-setup-field': true, 'data-touched': invalidAddress?.target ? '1' : null }, invalidAddress?.target)}
+					${entryField('setup-environment', 'environment', 'Environment (optional)', 'For example staging. A name that starts with prod is a production instance.', { 'data-setup-field': true }, invalidAddress?.environment)}
+				</div>
+				<dl class="e84-facts" data-assumed-list></dl>`,
+			attrs: {
+				'data-assumed': true,
+				hidden: !(invalidAddress?.target || invalidAddress?.environment),
+			},
+		})}
+		<div class="e84-setup">
+			${choice(
+				'operations',
+				'Testers may change data',
+				[
+					['yes', 'Yes', 'Testers may do any action that the application offers to a test user.'],
+					['no', 'No', 'Testers only read.'],
+				],
+				invalidAddress?.operations ?? ''
+			)}
+			<p class="e84-setup__desc" data-operations-help>Type the address, or the entries, first.</p>
+		</div>
 		<input type="hidden" name="confirmed" value="" />`
-	return shell(context, '/setup', body, 'Set up the target')
+	const form = shell(context, '/setup', body, 'Set up the target')
+	if (!titled) return form
+	return html`<section class="e84-frame e84-frame--titled e84-start__frame" aria-labelledby="setup-title">
+		<h2 class="e84-frame__title" id="setup-title">New target</h2>
+		<p class="e84-lede">Give the address of the application to test.</p>
+		${form}
+	</section>`
 }
 
 export function firstRunPage(
@@ -198,6 +256,7 @@ export function firstRunPage(
 ): Page {
 	return {
 		title: 'New target',
+		frame: onHome ? 'Set up the application' : 'New target',
 		status: invalidAddress ? 422 : 200,
 		section: 'home',
 		subjects: ['inbox', 'settings'],
@@ -208,102 +267,140 @@ export function firstRunPage(
 					['New target', null],
 				],
 		back: onHome ? null : back,
-		body: html`<div class="sc-page">
-			${heading({ title: onHome ? 'Set up the application' : 'New target', sub: onHome ? 'Checkmate has no target yet. Give the address of the application to test.' : 'Give the address of the application to test.' })}
-			${setupForm(context, workspace, invalidAddress)}
-		</div>`,
+		body: startPage(
+			onHome
+				? 'Checkmate has no target yet. Give the address of the application to test.'
+				: 'Give the address of the application to test.',
+			setupForm(context, workspace, invalidAddress),
+			setupHelp,
+			setupKeys
+		),
 	}
+}
+
+const changeKeys: Array<[string, string]> = [
+	['↑↓', 'field'],
+	['1–3', 'level'],
+	['↵', 'start the test'],
+	['Esc', 'cancel'],
+]
+
+const changeHelp = html`<p>Give the ticket of a change. Checkmate makes a plan from it and starts the first test.</p>
+	<p class="e84-muted">Level sets how deep the first test goes: smoke is the shortest, deep is the longest.</p>`
+
+function targetRow(defaults: NewChangeDefaults, chosen: NewTarget) {
+	if (defaults.targets.length > 1)
+		return setupRow({
+			id: 'change-target',
+			label: 'Target',
+			control: html`<select
+				id="change-target"
+				name="target"
+				aria-describedby="change-target-help"
+				data-new-target
+			>
+				${defaults.targets.map(
+					(target) =>
+						html`<option
+							value="${target.targetId}"
+							${target.targetId === chosen.targetId ? html`selected` : ''}
+							${target.address ? html`data-address="${target.address}"` : ''}
+							${target.local ? '' : html`data-nonlocal`}
+						>
+							${target.targetId}
+						</option>`
+				)}
+			</select>`,
+			help: html`The application to test. <a href="/setup" data-new-target-link>New target</a>`,
+			helpId: 'change-target-help',
+		})
+	return html`<div class="e84-setup__row">
+		<span class="e84-setup__label">Target</span>
+		<p class="e84-setup__value" data-new-target-note>
+			<input
+				type="hidden"
+				name="target"
+				value="${chosen.targetId}"
+				${chosen.local ? '' : html`data-nonlocal data-address="${chosen.address ?? ''}"`}
+			/><strong>${chosen.targetId}</strong>
+			<a class="e84-muted" href="/setup" data-new-target-link>New target</a>
+		</p>
+	</div>`
 }
 
 export function newChangePage(context: Context, defaults: NewChangeDefaults, onHome: boolean): Page {
 	const chosen = defaults.targets.find((target) => target.targetId === defaults.target) ?? defaults.targets[0]
-	const targets =
-		defaults.targets.length > 1
-			? html`<div class="sc-field">
-					<label class="sc-label" for="change-target">Target</label>
-					<select id="change-target" name="target" aria-describedby="change-target-help" data-new-target>
-						${defaults.targets.map(
-							(target) =>
-								html`<option
-									value="${target.targetId}"
-									${target.targetId === chosen.targetId ? html`selected` : ''}
-									${target.address ? html`data-address="${target.address}"` : ''}
-									${target.local ? '' : html`data-nonlocal`}
-								>
-									${target.targetId}
-								</option>`
-						)}
-					</select>
-					<p class="sc-help" id="change-target-help">
-						The application to test. <a class="tap" href="/setup" data-new-target-link>New target</a>
-					</p>
-				</div>`
-			: html`<input
-						type="hidden"
-						name="target"
-						value="${chosen.targetId}"
-						${chosen.local ? '' : html`data-nonlocal data-address="${chosen.address ?? ''}"`}
-					/>
-					<p class="sc-help" data-new-target-note>
-						Target <strong>${chosen.targetId}</strong>.
-						<a class="tap" href="/setup" data-new-target-link>New target</a>
-					</p>`
 	const instances = defaults.targets
 		.filter((target) => target.instances.length)
 		.map((target) => instanceChoice(target, target.targetId === chosen.targetId))
-	const body = html`${targets} ${instances}
-		${entryField(
-			'change-file',
-			'file',
-			'Ticket file',
-			'The path of a file inside the workspace, for example docs/ticket.md. Or paste the ticket below.',
-			{ 'data-ticket-file': true, autofocus: true },
-			''
-		)}
-		${field({
-			id: 'change-text',
-			label: 'Ticket text',
-			control: textArea({
+	const body = html`<div class="e84-setup">
+			${targetRow(defaults, chosen)} ${instances}
+			${entryField(
+				'change-file',
+				'file',
+				'Ticket file',
+				'The path of a file inside the workspace, for example docs/ticket.md. Or paste the ticket below.',
+				{ 'data-ticket-file': true, autofocus: true },
+				'',
+				true
+			)}
+			${setupRow({
 				id: 'change-text',
-				name: 'text',
-				rows: 6,
-				attrs: { 'aria-describedby': 'change-text-help', 'data-ticket-text': true },
-			}),
-			help: html`Paste the ticket when you have no file. Checkmate keeps it in <code>.checkmate/sources/</code>.`,
-			helpId: 'change-text-help',
-		})}
-		${entryField('change-plan', 'plan', 'Name of the plan', 'Letters, digits, _ or -. Checkmate gives a name from the ticket.', { 'data-plan-name': true })}
-		${entryField('change-build', 'build', 'Build', 'The name of the build under test. Checkmate gives the short git commit, or the date and time.', { required: true, 'data-missing': 'Write the build name.' }, defaults.build)}
-		${choice(
-			'mode',
-			'Mode',
-			[
-				['exploratory', 'Explore now', modeNotes.exploratory],
-				['plan', 'Plan after the build', modeNotes.plan],
-			],
-			'exploratory'
-		)}
-		<p class="sc-help" data-mode-help data-exploratory="${modeNotes.exploratory}" data-plan="${modeNotes.plan}">
-			${modeNotes.exploratory}
-		</p>
-		${choice(
-			'level',
-			'Level',
-			levelNames.map((level) => [level, level, levelNotes[level]] as [string, string, string]),
-			'normal'
-		)}
-		<input type="hidden" name="harness" value="${context.harness}" />
-		${entryField('change-rules', 'rules', 'Testers may use without asking', testerToolHelp(context.harness), {}, context.testerRules)}
-		${testerModels(context)}
-		<details class="sc-fold" data-more>
-			<summary>More</summary>
-			${entryField('change-since', 'since', 'Since (git ref)', 'Without it, Checkmate uses the default branch of origin.')}
-			${entryField('change-until', 'until', 'Until (git ref)', 'Needs Since.')}
-			${entryField('change-repo', 'repo', 'Repository folder', 'A folder inside the workspace. Without it, the workspace.')}
-		</details>
+				label: 'Ticket text',
+				control: textArea({
+					id: 'change-text',
+					name: 'text',
+					rows: 3,
+					attrs: { 'aria-describedby': 'change-text-help', 'data-ticket-text': true },
+				}),
+				help: html`Paste the ticket when you have no file. Checkmate keeps it in
+					<code>.checkmate/sources/</code>.`,
+				helpId: 'change-text-help',
+				stack: true,
+			})}
+			${entryField('change-plan', 'plan', 'Name of the plan', 'Letters, digits, _ or -. Checkmate gives a name from the ticket.', { 'data-plan-name': true })}
+			${entryField('change-build', 'build', 'Build', 'The name of the build under test. Checkmate gives the short git commit, or the date and time.', { required: true, 'data-missing': 'Write the build name.' }, defaults.build)}
+			${choice(
+				'mode',
+				'Mode',
+				[
+					['exploratory', 'Explore now', modeNotes.exploratory],
+					['plan', 'Plan after the build', modeNotes.plan],
+				],
+				'exploratory',
+				html`<p
+					class="e84-setup__help"
+					data-mode-help
+					data-exploratory="${modeNotes.exploratory}"
+					data-plan="${modeNotes.plan}"
+				>
+					${modeNotes.exploratory}
+				</p>`
+			)}
+			${choice(
+				'level',
+				'Level',
+				levelNames.map((level) => [level, level, levelNotes[level]] as [string, string, string]),
+				'normal'
+			)}
+			<input type="hidden" name="harness" value="${context.harness}" />
+			${entryField('change-rules', 'rules', 'Testers may use without asking', testerToolHelp(context.harness), {}, context.testerRules)}
+		</div>
+		<div class="e84-start__folds">
+			${testerModels(context)}
+			<details class="e84-details e84-start__more" data-more>
+				<summary>More</summary>
+				<div class="e84-setup">
+					${entryField('change-since', 'since', 'Since (git ref)', 'Without it, Checkmate uses the default branch of origin.')}
+					${entryField('change-until', 'until', 'Until (git ref)', 'Needs Since.')}
+					${entryField('change-repo', 'repo', 'Repository folder', 'A folder inside the workspace. Without it, the workspace.')}
+				</div>
+			</details>
+		</div>
 		<input type="hidden" name="confirmed" value="" />`
 	return {
 		title: 'New change',
+		frame: 'New change',
 		section: 'home',
 		subjects: ['inbox', 'settings'],
 		crumbs: onHome
@@ -313,9 +410,11 @@ export function newChangePage(context: Context, defaults: NewChangeDefaults, onH
 					['New change', null],
 				],
 		back: onHome ? null : '/',
-		body: html`<div class="sc-page">
-			${heading({ title: 'New change', sub: 'Give the ticket of a change. Checkmate makes a plan from it and starts the first test.' })}
-			${shell(context, '/new', body, 'Start the test')}
-		</div>`,
+		body: startPage(
+			'Give the ticket of a change. Checkmate makes a plan from it and starts the first test.',
+			shell(context, '/new', body, 'Start the test'),
+			changeHelp,
+			changeKeys
+		),
 	}
 }

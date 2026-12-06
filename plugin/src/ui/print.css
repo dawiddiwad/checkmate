@@ -1,54 +1,60 @@
 @media print {
-	:root {
-		color-scheme: light;
-	}
-	.sc-bar,
-	.sc-rail,
-	.toast,
-	.sc-bulk,
-	.sc-saystrip,
-	.skip,
-	.sc-opts,
-	[data-close],
-	.sc-file-k:last-child,
-	.sc-form,
-	.sc-opt-form,
-	.sc-c-opts,
-	.sc-c-cb {
-		display: none !important;
-	}
-	body,
-	.sc-shell,
-	main,
-	.sc-drawer,
-	.sc-drawer * {
+	html,
+	.e84-app,
+	.e84-bezel,
+	.e84-glass,
+	.e84-drawer {
 		background: Canvas !important;
 		color: CanvasText !important;
+	}
+	.e84-app * {
+		color: CanvasText !important;
+		text-shadow: none !important;
 		box-shadow: none !important;
+		border-color: CanvasText !important;
 	}
-	.sc-shell.has-drawer {
-		padding: 0;
-	}
-	.has-drawer :is(.sc-rail, [data-panel]) {
+	.e84-crt::after,
+	.e84-bar,
+	.e84-rail,
+	.e84-notice--toast,
+	.e84-bulk,
+	.e84-saystrip,
+	.e84-skip,
+	.e84-options,
+	[data-close],
+	.e84-form,
+	.e84-option-form,
+	.e84-row__options,
+	.e84-row__check {
 		display: none !important;
 	}
-	.has-drawer .sc-body {
-		display: block;
+	.e84-bezel {
+		padding: 0;
 	}
-	.sc-drawer {
+	.e84-glass,
+	.e84-main,
+	.e84-frame,
+	.e84-frame__scroll {
+		display: block;
+		height: auto;
+		overflow: visible;
+		border: 0;
+		padding: 0;
+	}
+	.has-drawer :is(.e84-rail, [data-panel]) {
+		display: none !important;
+	}
+	.e84-drawer {
 		position: static;
 		width: auto;
 		max-width: none;
 		overflow: visible;
 		border: 0;
 	}
-	.sc-drawer * {
+	.e84-drawer * {
 		overflow: visible !important;
 		max-height: none !important;
 		white-space: normal !important;
 		text-overflow: clip !important;
-	}
-	.sc-file {
-		border: 0;
 	}
 }

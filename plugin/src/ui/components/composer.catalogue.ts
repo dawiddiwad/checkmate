@@ -1,4 +1,5 @@
 import type { Html } from '../html.ts'
+import { html } from '../html.ts'
 import { composer } from './composer.ts'
 
 export const examples: Array<[string, Html | string]> = [
@@ -11,12 +12,13 @@ export const examples: Array<[string, Html | string]> = [
 		}),
 	],
 	[
-		'composer Pi with provider',
+		'composer Pi with provider and context',
 		composer({
 			csrf: 'catalogue',
 			action: '#',
 			selection: { harness: 'pi', model: 'gpt-5', provider: 'openai', effort: 'high', modelId: 'openai/gpt-5' },
 			back: '#',
+			attached: html`Plan <a href="#">checkout@2</a>`,
 		}),
 	],
 ]

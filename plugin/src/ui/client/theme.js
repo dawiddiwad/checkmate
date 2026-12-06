@@ -1,19 +1,21 @@
-function effectiveTheme() {
-	const set = document.documentElement.dataset.theme
-	if (set) return set
-	return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-}
-
-function applyTheme(form, theme) {
-	document.documentElement.dataset.theme = theme
-	const button = form.querySelector('button[name="theme"]')
-	button.value = theme === 'dark' ? 'light' : 'dark'
-	button.dataset.current = theme
-	for (const frame of document.querySelectorAll('.sc-evidence-frame')) {
-		const url = new URL(frame.src)
-		url.searchParams.set('theme', theme)
-		frame.src = url.href
+function applySwitch(button) {
+	const root = document.documentElement
+	if (button.name === 'theme') {
+		root.dataset.theme = button.value
+		const contrast = button.value === 'contrast'
+		button.value = contrast ? 'crt' : 'contrast'
+		button.textContent = contrast ? 'Theme:Contrast' : 'Theme:CRT'
+		for (const frame of document.querySelectorAll('.e84-evidence__frame')) {
+			const url = new URL(frame.src)
+			url.searchParams.set('theme', root.dataset.theme)
+			frame.src = url.href
+		}
+		return
 	}
+	root.dataset.effects = button.value
+	const off = button.value === 'off'
+	button.value = off ? 'on' : 'off'
+	button.textContent = off ? 'FX:Off' : 'FX:On'
 }
 
 export function attachTheme() {
@@ -21,10 +23,10 @@ export function attachTheme() {
 		const form = event.target
 		if (!form.matches('[data-theme-form]')) return
 		event.preventDefault()
-		const theme = effectiveTheme() === 'dark' ? 'light' : 'dark'
+		const button = form.querySelector('button')
 		const data = new URLSearchParams(new FormData(form))
-		data.set('theme', theme)
+		data.set(button.name, button.value)
 		fetch(form.action, { method: 'POST', body: data, redirect: 'manual' }).catch(() => {})
-		applyTheme(form, theme)
+		applySwitch(button)
 	})
 }

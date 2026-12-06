@@ -1,130 +1,196 @@
-# The Scoresheet design system
+# The Sodium '84 design system
 
-The Scoresheet (A) is the design system of the Checkmate review UI. Its values are in `plugin/src/ui/tokens.css`. Each component has its stylesheet in `plugin/src/ui/components/`. The classes start with `sc-`.
+Sodium '84 (E) is the design system of the Checkmate review UI. Its values are in `plugin/src/ui/tokens.css`. Each component has its stylesheet in `plugin/src/ui/components/`. The classes start with `e84-`.
 
 ## Idea
 
-A chess scoresheet records every move in plain ink. Only one move is yours to play. The UI is a calm, exact record of what the testers did, with one clear mark for what needs a person.
+The UI is an amber terminal from 1984. The page is a piece of glass in a dark bezel. All text is VT323 amber. DOS frames give the structure. One colour breaks the amber: cyan. Cyan means that a person is needed.
+
+The effects are a costume. Bloom, scanlines, the vignette, the flicker, and the logo split do not carry information. The layout, the glyphs, and the colour roles stay the same with the effects off.
 
 ## Rules
 
-1. **One colour means "you".** Use `--signal` only for what waits on a person. Use `--pass` only for passed and accepted. Everything else is ink.
-2. **Words in sans, data in mono.** Use IBM Plex Sans for words. Use IBM Plex Mono for IDs, counts, builds, paths, times, and keys.
-3. **Shape before colour.** Every status has its own mark (`sc-mark`). It reads in grey, in dark mode, and for colour-blind people.
-4. **One primary action per view.** Fill the next move: `sc-btn is-you` when it unblocks testing, `sc-btn is-primary` in other cases. Other actions are outlined or quiet.
-5. **Quiet selection.** The selected row (`is-sel`) gets `--surface-2` and a 3 px `--ink` bar. The row that is open in the drawer (`is-open`) gets a 1 px `--ink` outline. A row that blocks testing (`is-block`) keeps a 3 px `--signal` bar. In the nav rail, the current view gets the 3 px `--ink` bar and the selected row gets `--surface-2`.
-6. **Square and flat.** Corners are 0. Depth is a 1 px `--hair` line. There are no shadows.
-7. **Say less.** Use sentence case. Show the number first, then the word. Only the brand word and keys are uppercase.
-8. **One bar, at the bottom.** The status bar (`sc-bar`) is the only bar.
-9. **Gaps, not margins.** A container sets the space between its children with `gap`. Components have no outer margin. Every gap and padding is a `--space` token. Use 4 px between the lines of one item, 8 px from a label to its control and help, 12 px from a section heading to its content, 16 px between fields, and 24 px between sections. The main area has 32 px padding.
-10. **Most urgent first.** Lists put what blocks testing first, then findings and defects by severity, then approvals and open questions. Answered, deferred, and rejected items come last.
+1. **One font, one case.** Use VT323 for everything, at 22 px or larger. The UI shows text in upper case. Write source text in normal case.
+2. **Cyan means you.** Use `--needs-you` only for what waits on a person. Do not use cyan for decoration, links, or focus rings. The blocking banner is the one cyan fill at rest. Answer is the one cyan key.
+3. **Frames carry structure.** A panel has a 4 px double frame in `--amber`. A group has a 1 px single frame in `--rule`. The title sits on the frame line.
+4. **Glyph first, colour second.** Each status has a bracket glyph and a word, for example `[X] Failed`. The stylesheet draws the glyph. Do not type a status glyph in markup.
+5. **Dialogs cast a hard shadow.** Use `--block-shadow` on dialogs and `--block-shadow-sm` on filled buttons. Use blur only for bloom.
+6. **Shade with blocks.** Draw progress and coverage with `▓` and `░`. Draw boards with `█ X ▒ ? ·`. Do not draw a bar with a gradient.
+7. **Bloom on text, split on the logo only.** Text has `--glow-amber` when the effects are on. Filled areas do not glow. Only `e84-logo` has `--glow-logo`.
+8. **No top bar.** The prompt line and the F-key bar at the bottom are the only bar.
+9. **One line per item.** A list row has one line. Only the selected row can grow.
+10. **Most urgent first.** Lists put permission requests first, then what blocks testing, then findings by severity, then approvals and open questions. Answered, deferred, and rejected items come last.
 
 ## Tokens
 
-`plugin/src/ui/tokens.css` is the only place for colour, space, size, and font values. Two light values are darker than in the Scoresheet files so that every text and control border meets the contrast rules: `--signal` is `#be400c` (the files give `#c2410c`, 4.46:1 on `--surface-2`) and `--edge` is `#85888d` (the files give `#8c8f94`, 2.97:1 on `--surface` and 2.79:1 on `--surface-2`). `npm run lint:check` fails on a raw colour in another stylesheet. It also fails on a raw length in `gap`, `padding`, or `margin`. Use a `--space` token there. Light values are in `:root`. Dark values are in `:root[data-theme='dark']` and in the `prefers-color-scheme` block, with the same names.
+`plugin/src/ui/tokens.css` is the only place for colour, space, size, and font values. `npm run lint:check` fails on a raw colour in another stylesheet. It also fails on a raw length in `gap`, `padding`, or `margin`. Use a `--space`, `--pad`, or `--line` token there.
 
-| Group      | Tokens                                                                                                  |
-| ---------- | ------------------------------------------------------------------------------------------------------- |
-| Ground     | `--ground`, `--surface`, `--surface-2`, `--row-hover`                                                   |
-| Text       | `--ink`, `--muted`, `--on-ink`                                                                          |
-| Lines      | `--hair`, `--edge`, `--edge-soft`                                                                       |
-| Needs you  | `--signal`, `--signal-soft`, `--on-signal`                                                              |
-| Result     | `--pass`, `--pass-soft`, `--on-pass`, `--fail`, `--fail-soft`                                           |
-| Focus      | `--focus`                                                                                               |
-| Overlay    | `--scrim`                                                                                               |
-| Space      | `--space-1` (4 px) to `--space-8` (64 px)                                                               |
-| Size       | `--bar-h`, `--ctl`, `--ctl-lg`, `--row-h`, `--rail-w`, `--drawer-w`, `--mark`, `--cell-sm`, `--cell-lg` |
-| Line width | `--hairline`, `--rule`, `--bar`, `--stroke`, `--focus-w`, `--focus-gap`                                 |
-| Font       | `--font-sans`, `--font-mono`                                                                            |
+| Group  | Tokens                                                                                                                                                                            |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ground | `--glass`, `--bezel`, `--panel`, `--hover`                                                                                                                                        |
+| Hue    | `--amber`, `--ember`, `--cyan`, `--flare`, `--magenta`                                                                                                                            |
+| Role   | `--ink`, `--muted`, `--needs-you`, `--fail`, `--pass`, `--on-fill`, `--rule`, `--rule-faint`, `--focus`                                                                           |
+| Effect | `--scanline`, `--vignette`, `--glow-amber`, `--glow-cyan`, `--glow-flare`, `--glow-logo`, `--glow-wire`, `--block-shadow`, `--block-shadow-sm`, `--shadow-ink`, `--clear`         |
+| Space  | `--space-1` (4 px), `--space-2` (6 px), `--space-3` (10 px), `--space-4` (14 px), `--space-5` (16 px), `--space-6` (24 px), `--space-7` (40 px), `--space-8` (56 px)              |
+| Pad    | `--line` (1 px), `--pad-hair`, `--pad-key`, `--pad-bar`, `--pad-title`, `--pad-frame`, `--pad-frame-lg`, `--pad-dialog`, `--pad-hero`, `--pad-main`, `--pad-head`, `--pad-select` |
+| Size   | `--bezel-pad`, `--row-h`, `--plan-row-h`, `--control-h`, `--control-h-lg`, `--fkey-h`, `--cell-sm`, `--cell-lg`, `--rail-w`, `--drawer-w`, `--side-w`, `--cursor-w`               |
+| Border | `--frame-double`, `--frame-single`, `--focus-ring`, `--radius-0`, `--radius-glass`                                                                                                |
+| Font   | `--font-mono`, `--font-sans` (the same stack)                                                                                                                                     |
 
-The UI loads IBM Plex Sans and IBM Plex Mono from Google Fonts. The font stacks fall back to system fonts, so the UI still renders offline.
+The `--pad` tokens hold the fixed distances of the frames, for example the 18 px between a frame line and its content.
+
+The UI loads VT323 from Google Fonts. The font stack falls back to Courier New, so the UI still renders offline.
+
+## Themes and effects
+
+There are two themes. `crt` is the design. `contrast` gives each text a contrast ratio of 7:1 or more and each border 3:1 or more. The `data-theme` attribute of `<html>` sets the theme. The `checkmate_theme` cookie stores it.
+
+The effects have their own switch. `data-effects="off"` on `<html>` removes bloom, scanlines, the vignette, the logo split, and the flicker. `data-effects="on"` keeps them. Without the attribute, the UI follows `prefers-reduced-motion`: it starts with the effects off for a person who asks for reduced motion. The `checkmate_effects` cookie stores the choice.
+
+The prompt line has the two switches: `Theme:CRT` or `Theme:Contrast`, and `FX:On` or `FX:Off`.
+
+## Colour roles
+
+| Role          | Token                    | Use                                           |
+| ------------- | ------------------------ | --------------------------------------------- |
+| Screen ground | `--glass`                | Everything inside the bezel                   |
+| Page ground   | `--bezel`                | Around the glass. No text.                    |
+| Field ground  | `--panel`                | Inputs, text areas, code blocks               |
+| Hover ground  | `--hover`                | A row, a rail item, or a tile under the mouse |
+| Text          | `--ink` (`--amber`)      | Text, frames, and the selection fill          |
+| Secondary     | `--muted` (`--ember`)    | IDs, labels, group headers, single frames     |
+| Needs you     | `--needs-you` (`--cyan`) | Only what waits on a person                   |
+| Failed        | `--fail` (`--flare`)     | Failed, defect, critical                      |
+
+Text on an amber, cyan, flare, or ember fill has `--on-fill`.
 
 ## Breakpoints
 
-A stylesheet uses three viewport widths in `@media`: 760 px, 900 px, and 1280 px. `npm run lint:check` fails on another width.
+The design is for a desktop screen from 1280 px to 1440 px wide. A stylesheet uses four viewport widths in `@media`: 760 px, 900 px, 1279 px, and 1280 px. `npm run lint:check` fails on another width.
 
-| Width                           | Change                                                                                   |
-| ------------------------------- | ---------------------------------------------------------------------------------------- |
-| 1279 px and narrower            | The status bar puts its secondary views in More. The plan tile hides its board.          |
-| 1280 px and wider (`min-width`) | An open drawer moves the main area aside.                                                |
-| 900 px and narrower             | The nav rail is above the main area. Chats shows the list or the conversation, not both. |
-| 760 px and narrower             | The components use their narrow layout.                                                  |
+| Width                           | Change                                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 1279 px and narrower            | The prompt line shows short counts.                                                                          |
+| 1280 px and wider (`min-width`) | An open drawer moves the main frame aside.                                                                   |
+| 900 px and narrower             | The glass fills the window and the page scrolls. The nav rail is above the main frame. The drawer is a page. |
+| 760 px and narrower             | The components use their narrow layout. The F-key bar has two rows.                                          |
 
-The status bar also has a rule at 400 px, because the actor name does not fit on a small phone. `componentBreakpoints` in `scripts/check-styles.ts` lists it. Do not add an entry for new work. Use a container query when a component depends on the width of its container.
+Use a container query when a component depends on the width of its container.
 
-A scroll container that holds an absolutely positioned child, for example an `sc-sr` label, has `position: relative`. Without it, the child widens the page.
+## Page shell
+
+`layout.ts` builds each page: `body.e84-app.e84-bezel`, then `.e84-glass.e84-crt`, then `.e84-main` with the optional nav rail and the main frame. The prompt line (`e84-prompt`) and the F-key bar (`e84-fbar`) come after `.e84-main`.
+
+- The main frame is `main.e84-frame`. Its `h1.e84-frame__title` shows the `frame` of the page, or the path of the page.
+- `.e84-frame__scroll` holds the page body. It is the scroll container of the page. It has the side padding `--e84-pad`.
+- A frame with a floating title has no `overflow` value of `hidden`. Put the overflow on an inner element.
+- `e84-bleed` lets a child reach the frame line.
 
 ## Status language
 
-| State                | Class                 | Word                   |
-| -------------------- | --------------------- | ---------------------- |
-| Testing, running     | `sc-mark is-run`      | Testing                |
-| Passed, accepted     | `sc-mark is-pass`     | Passed, Accepted       |
-| Failed, defect       | `sc-mark is-fail`     | Failed, Defect         |
-| Blocks, waits on you | `sc-mark is-you`      | Blocks, Needs approval |
-| Approve              | `sc-mark is-approve`  | Approve                |
-| Finding, triage      | `sc-mark is-triage`   | Finding, Needs triage  |
-| Question, open       | `sc-mark is-question` | Question, Open         |
-| Not run              | `sc-mark is-none`     | Not run                |
-| Stopped, interrupted | `sc-mark is-stop`     | Stopped                |
-| Critical             | `sc-mark is-crit`     | Critical               |
+| State                | Glyph  | Class                | Word                   |
+| -------------------- | ------ | -------------------- | ---------------------- |
+| Testing, running     | `[~]`  | `e84-mark--testing`  | Testing                |
+| Passed, accepted     | `[█]`  | `e84-mark--accepted` | Passed, Accepted       |
+| Failed, defect       | `[X]`  | `e84-mark--failed`   | Failed, Defect         |
+| Blocks, waits on you | `[!]`  | `e84-mark--blocks`   | Blocks, Needs approval |
+| Approve              | `[!]`  | `e84-mark--approve`  | Approve                |
+| Finding, triage      | `[?]`  | `e84-mark--triage`   | Finding, Needs triage  |
+| Question, open       | `[Q]`  | `e84-mark--question` | Question, Open         |
+| Not run              | `[ ]`  | `e84-mark--notrun`   | Not run                |
+| Stopped, interrupted | `[-]`  | `e84-mark--stopped`  | Stopped                |
+| Critical             | `[XX]` | `e84-mark--critical` | Critical               |
 
-Board cells: `sc-cell k-pass`, `k-fail` (×), `k-run` (hatch), `k-q` (?), and `k-none`.
+Blocks and Approve share `[!]`. The group header and the word tell them apart. A list that mixes kinds shows the word (`e84-list--words`).
+
+Board cells: `e84-cell--pass` (`█`), `e84-cell--fail` (`X`), `e84-cell--run` (`▒`), `e84-cell--you` (`?`), and `e84-cell--none` (`·`).
+
+Call `statusMark`, `statusWord`, `wordMark`, `markGlyph`, or `boardCell`. Do not write these classes by hand.
+
+## State classes
+
+The client sets these classes. A stylesheet reads them. Do not use them for a look that the server knows.
+
+| Class        | Meaning                                              |
+| ------------ | ---------------------------------------------------- |
+| `is-sel`     | The row that the arrow keys highlight. An amber bar. |
+| `is-open`    | The row that is open in the drawer. `◄ Examine`.     |
+| `is-many`    | The options of the row do not fit on its line.       |
+| `is-picked`  | The row is in the selection for a bulk action.       |
+| `is-off`     | The live connection is down.                         |
+| `is-keys-on` | The nav rail shows the keys of the builds.           |
 
 ## Components
 
 Each component is one function in `plugin/src/ui/components/<name>.ts`, with its rules in `<name>.css` and its catalogue examples in `<name>.catalogue.ts`.
 
-| Component      | Function                                       | Classes                                       |
-| -------------- | ---------------------------------------------- | --------------------------------------------- |
-| Status mark    | `statusMark`, `wordMark`, `statusCounts`       | `sc-mark is-*`, `sc-word`                     |
-| Board          | `boardCell`, `board`, `boardKey`, `resultCell` | `sc-cell k-*`, `sc-plan-board`, `sc-legend`   |
-| Button         | `button`, `optionButton`, `formButton`         | `sc-btn`, `is-primary`, `is-you`, `is-lg`     |
-| Key            | `key`                                          | `sc-key`, `sc-key-hint`                       |
-| List row       | `listRow`, `groupHeader`, `listPageRow`        | `sc-list`, `sc-row`, `sc-group-h`             |
-| Plan tile      | `planTile`, `newChangeTile`                    | `sc-plans`, `sc-plan`                         |
-| Metric         | `metrics`                                      | `sc-metrics`, `sc-metric is-hot`              |
-| Banner         | `blockingBanner`                               | `sc-banner`                                   |
-| Notice         | `notice`                                       | `sc-notice is-error`                          |
-| Nav rail       | `navRail`, `railRow`                           | `sc-rail`                                     |
-| Status bar     | `statusBar`                                    | `sc-bar`                                      |
-| Brand          | `brand`                                        | `sc-brand`                                    |
-| Drawer         | `drawer`, `drawerHead`                         | `sc-drawer`, `sc-opts`                        |
-| Page heading   | `heading`, `crumbBar`                          | `sc-h`, `sc-h-meta`, `sc-h-act`, `sc-crumb`   |
-| Facts          | `facts`, `recordFacts`                         | `sc-facts`                                    |
-| Field          | `field`, `textInput`, `textArea`               | `sc-field`, `sc-label`, `sc-input`, `sc-help` |
-| Radio group    | `radioGroup`                                   | `sc-radios`, `sc-radio`                       |
-| Data table     | `dataTable`, `tableRow`                        | `sc-table`, `sc-table-wrap`                   |
-| Tabs           | `pageTabs`, `jumpLinks`                        | `sc-tabs`, `sc-tab`                           |
-| Fold           | `fold`                                         | `sc-fold`                                     |
-| Empty state    | `emptyNotice`, `emptyLine`                     | `sc-empty`                                    |
-| Menu           | `downloadMenu`                                 | `menu`, `sc-btn`                              |
-| Find palette   | `findPalette`                                  | `sc-find`                                     |
-| Confirm dialog | `confirmDialog`                                | `sc-confirm`                                  |
-| Keys help      | `keysHelp`                                     | `sc-confirm is-keys`                          |
-| Bulk bar       | `bulkBar`                                      | `sc-bulk`                                     |
-| Evidence       | `evidenceFiles`, `evidencePreview`             | `sc-files`, `sc-file`                         |
-| Chat turn      | `chatTurn`                                     | `sc-turn`, `sc-turn-saved`                    |
-| Composer       | `composer`                                     | `sc-composer`                                 |
-| Tester card    | `testerCard`, `timeline`                       | `sc-tcard`, `sc-timeline`, `sc-event`         |
-| Instance card  | `instanceCard`, `instanceCards`                | `sc-instances`, `sc-instance`                 |
+| Component      | Function                                       | Classes                                                             |
+| -------------- | ---------------------------------------------- | ------------------------------------------------------------------- |
+| Frame          | `frame`, `sectionHeading`                      | `e84-frame`, `e84-frame--single`, `e84-frame__title`, `e84-section` |
+| Status mark    | `statusMark`, `wordMark`, `statusCounts`       | `e84-status`, `e84-mark--*`, `e84-word`                             |
+| Board          | `boardCell`, `board`, `boardKey`, `resultCell` | `e84-board`, `e84-cell--*`, `e84-legend`                            |
+| Button         | `button`, `optionButton`, `formButton`         | `e84-btn`, `--primary`, `--needs-you`, `--danger`, `--quiet`        |
+| Key            | `key`                                          | `e84-key`, `e84-hint`, `e84-hints`                                  |
+| List row       | `listRow`, `groupHeader`, `listPageRow`        | `e84-list`, `e84-group`, `e84-row`, `e84-recipe`                    |
+| Plan row       | `planTile`, `newChangeTile`                    | `e84-planrow`, `e84-plan`                                           |
+| Metric         | `metrics`                                      | `e84-metric`, `e84-metric--hot`                                     |
+| Banner         | `blockingBanner`                               | `e84-banner`, `e84-banner--bar`                                     |
+| Notice         | `notice`                                       | `e84-notice`, `--info`, `--warn`, `--error`, `--toast`              |
+| Nav rail       | `navRail`, `railRow`                           | `e84-rail`, `e84-rail__item`                                        |
+| Status bar     | `statusBar`                                    | `e84-prompt`, `e84-fbar`, `e84-fkey`                                |
+| Brand          | `brand`, `logo`                                | `e84-brand`, `e84-logo`                                             |
+| Drawer         | `drawer`, `drawerHead`                         | `e84-drawer`, `e84-options`                                         |
+| Page heading   | `heading`, `crumbBar`                          | `e84-heading`, `e84-statline`, `e84-actions`, `e84-crumb`           |
+| Facts          | `facts`, `recordFacts`                         | `e84-facts`                                                         |
+| Field          | `field`, `textInput`, `textArea`               | `e84-field`, `e84-input`, `e84-setup`, `e84-toggle`, `e84-check`    |
+| Radio group    | `radioGroup`                                   | `e84-radios`, `e84-radio`                                           |
+| Data table     | `dataTable`, `tableRow`                        | `e84-table`, `e84-tablewrap`, `e84-filters`, `e84-pager`            |
+| Tabs           | `pageTabs`, `jumpLinks`                        | `e84-tabs`, `e84-tabs--bios`, `e84-tab`                             |
+| Fold           | `fold`                                         | `e84-fold`                                                          |
+| Empty state    | `emptyNotice`, `emptyLine`                     | `e84-empty`                                                         |
+| Menu           | `downloadMenu`                                 | `e84-menu`                                                          |
+| Find palette   | `findPalette`                                  | `e84-find`                                                          |
+| Confirm dialog | `confirmDialog`                                | `e84-dialog`, `e84-dialog--danger`                                  |
+| Keys help      | `keysHelp`                                     | `e84-dialog--keys`, `e84-keys`                                      |
+| Bulk bar       | `bulkBar`                                      | `e84-bulk`                                                          |
+| Evidence       | `evidenceFiles`, `evidencePreview`             | `e84-evidence`, `e84-files`, `e84-file`                             |
+| Chat turn      | `chatTurn`                                     | `e84-turn`, `e84-chatlist`, `e84-chatitem`                          |
+| Composer       | `composer`                                     | `e84-composer`                                                      |
+| Tester card    | `testerCard`, `timeline`                       | `e84-tcard`, `e84-phases`, `e84-timeline`, `e84-step`               |
+| Instance card  | `instanceCard`, `instanceCards`                | `e84-target`, `e84-instances`, `e84-instance`                       |
+
+## Text
+
+- Long text is in normal case: answers, descriptions, help, finding text, quotes, and code. Use `e84-lower`, `e84-prose`, `e84-note`, `e84-lede`, or `e84-field__help`.
+- Titles are 30 px: the frame title, `e84-heading__title`, and `e84-drawer__question`. Other text is 22 px.
+- Show the number first, then the word. Metrics have two digits (`04`). Use `—` for a value that is not known.
+
+## Setup pages
+
+Settings, a new change, a new target, and your name are setup pages. A setup page looks like a BIOS setup utility.
+
+- The tab strip is `e84-tabs--bios`.
+- Each setting is a row (`e84-setup__row`): the label with a dotted leader, the control, and a short help.
+- Each row has a real `label` and a real control.
+- A side panel (`e84-setuphelp`) shows the help of the page and the keys.
+- Each group has its own Save button.
 
 ## Work and record
 
 A page shows the open work first and the record after it.
 
 - The plan page shows the banner, the objective, the open questions, and the runs. A plan that waits for approval shows its decision there.
-- The other sections are the record: approval, rules, tests, requirements, claims, answered questions, decisions, explorations, and versions. Each is a closed fold. A plan that waits for approval opens the folds that the approver must read.
+- The other sections are the record: approval, rules, tests, requirements, claims, answered questions, decisions, explorations, and versions. A plan that waits for approval opens the sections that the approver must read.
 - A section with no entries does not show. Its tab does not show.
-- A highlight does not change the height of a row. In a main area of 800 px and wider, the options of a row are on its line.
-- The tables of one page share their column widths (`sc-table is-record`).
+- The selected row shows its options on a line below its title.
 
 ## Keys
 
-Every action has a key, shown as a cap before its word. The status bar shows at most three key hints.
+Every action has a key, shown in brackets before its word. The prompt line shows at most three key hints.
 
+- F1 to F10 press the keys of the F-key bar: 1 Help, 2 Plans, 3 Runs, 4 Chats, 5 Modem, 6 Log, 7 Find, 8 Answer, 9 Setup, 10 Quit. Modem is the activity page. Answer opens what waits on you. Quit leaves the current view.
 - The arrows move. Up and Down move the highlight. Right goes one step deeper. Left goes one step back.
-- The numbers decide. A number chooses the option with that cap. The options belong to the highlighted record, or to the open record in the drawer.
+- The numbers decide. A number chooses the option with that key. The options belong to the highlighted record, or to the open record in the drawer.
 - A record is decided where it is. A question, a finding, a run, and a plan each have their decision in the row or in the drawer. The full run or plan is one link away.
 - An option that records a decision with one key asks first. The question shows the text that Checkmate records. Enter records it, and Esc records nothing. An option that only defers does not ask.
 - On a page that waits for a decision, the decisions have the numbers. A number goes to the rationale when the decision needs one. Ctrl+Enter in the rationale goes to the numbered decisions.
@@ -133,6 +199,8 @@ Every action has a key, shown as a cap before its word. The status bar shows at 
 
 ## Accessibility
 
-- Text and background pairs meet a 4.5:1 contrast ratio, and 3:1 for text of 24 px and larger. Control borders meet 3:1.
-- Every interactive element shows the 2 px `--focus` ring on `:focus-visible`. `--focus` has the value of `--ink`. Rows that the arrow keys move through (`[data-row]`, `[data-nav]`, `[data-sub]`, `[data-vfile]`) show `is-sel` instead.
-- A status never relies on colour alone. It always has a mark and a word.
+- In the `crt` theme, text and background pairs meet a 4.5:1 contrast ratio. In the `contrast` theme, they meet 7:1. Control borders meet 3:1. `--rule-faint` is a decorative line and carries no information.
+- Every interactive element shows the dotted 2 px `--focus` ring on `:focus-visible`. Inside a fill, the ring is dark. Rows that the arrow keys move through (`[data-row]`, `[data-nav]`, `[data-sub]`, `[data-vfile]`) show `is-sel` instead.
+- A status never relies on colour alone. It always has a glyph and a word.
+- The stylesheet draws the glyphs and the frame characters. A screen reader reads the words only.
+- The cursor can blink. The blink and the flicker stop under `prefers-reduced-motion`.

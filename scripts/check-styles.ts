@@ -6,15 +6,13 @@ const named =
 		' '
 	)
 const rawColour = new RegExp(
-	`#[0-9a-f]{3,8}\\b|\\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\\(|\\b(?:${named.join('|')})\\b`,
+	`#[0-9a-f]{3,8}\\b|\\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\\(|(?<![\\w-])(?:${named.join('|')})(?![\\w-])`,
 	'i'
 )
 const spacingProperty = /^(?:(?:row-|column-)?gap|(?:padding|margin)(?:-[a-z-]+)?)$/
 const rawLength = /(?<![\w.-])-?(?:\d+\.?\d*|\.\d+)(?:px|rem|em)\b/g
 const breakpoints = ['760px', '900px', '1279px', '1280px']
-const componentBreakpoints: Record<string, string[]> = {
-	'components/status-bar.css': ['400px'],
-}
+const componentBreakpoints: Record<string, string[]> = {}
 const files = readdirSync(ui, { recursive: true })
 	.map(String)
 	.filter((name) => name.endsWith('.css') && name !== 'tokens.css')

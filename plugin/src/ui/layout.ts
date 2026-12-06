@@ -7,7 +7,8 @@ import { keysHelp } from './components/keys-help.ts'
 import { statusBar } from './components/status-bar.ts'
 import { html } from './html.ts'
 
-export type Theme = 'system' | 'light' | 'dark'
+export type Theme = 'crt' | 'contrast'
+export type Effects = 'auto' | 'on' | 'off'
 export type Section = 'home' | 'activity' | 'runs' | 'log' | 'settings' | 'chats' | null
 
 export type Context = {
@@ -16,6 +17,7 @@ export type Context = {
 	csrf: string
 	actor: string | null
 	theme: Theme
+	effects: Effects
 	toast: string | null
 	queueCount: number
 	permissions: number
@@ -39,7 +41,10 @@ export type Page = {
 	body: Html
 	status?: number
 	crumbs?: Array<[string, string | null]>
+	frame?: Html | string
 	nav?: Html
+	head?: Html
+	side?: Html
 	back?: string | null
 	address?: string
 	viewer?: boolean
@@ -56,36 +61,49 @@ function cut(text: string) {
 	return text.length > 120 ? `${text.slice(0, 119)}…` : text
 }
 
+function frameTitle(page: Page) {
+	if (page.frame !== undefined) return page.frame
+	const labels = page.crumbs?.map(([label]) => label) ?? []
+	return labels.length ? labels.join('\\') : page.title
+}
+
 export function layout(context: Context, page: Page) {
-	const theme = context.theme === 'system' ? '' : html` data-theme="${context.theme}"`
+	const effects = context.effects === 'auto' ? '' : html` data-effects="${context.effects}"`
 	const back = parentOf(page)
-	const main = html`<main id="main" class="sc-main${page.nav ? '' : ' is-wide'}" tabindex="-1">${page.body}</main>`
 	return html`<!doctype html>
-		<html lang="en" ${theme}>
+		<html lang="en" data-theme="${context.theme}" ${effects}>
 			<head>
 				<meta charset="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1" />
-				<meta name="color-scheme" content="light dark" />
+				<meta name="color-scheme" content="dark" />
 				<title>${page.title} · Checkmate</title>
 				<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
 				<link rel="stylesheet" href="/assets/style.css" />
 				<script src="/assets/client.js" defer></script>
 			</head>
 			<body
-				class="sc-app"
+				class="e84-app e84-bezel"
 				data-subjects="${page.subjects.join(',')}"
 				data-cursor="${context.cursor}"
 				${back ? html`data-back="${back}"` : ''}
 				${page.address ? html`data-address="${page.address}"` : ''}
 			>
-				<a class="skip" href="#main">Skip to content</a>
-				<div class="sc-shell${page.drawer ? ' has-drawer' : ''}">
-					${page.nav ? html`<div class="sc-body">${page.nav}${main}</div>` : main}
+				<a class="e84-skip" href="#main">Skip to content</a>
+				<div class="e84-glass e84-crt">
+					${page.head ?? ''}
+					<div class="e84-main${page.head ? ' e84-main--hero' : ''}${page.drawer ? ' has-drawer' : ''}">
+						${page.nav ?? ''}
+						<main id="main" class="e84-frame e84-frame--fill" tabindex="-1">
+							<h1 class="e84-frame__title" data-frame-title>${frameTitle(page)}</h1>
+							<div class="e84-frame__scroll" data-scroll>${page.body}</div>
+						</main>
+						${page.side ?? ''}
+					</div>
+					<div class="e84-saystrip" role="status" data-say-strip hidden></div>
+					${context.toast ? html`<div class="e84-notice e84-notice--toast" role="status" data-toast title="${context.toast}">${cut(context.toast)}</div>` : ''}
+					${statusBar({ context, page })}
 				</div>
-				${statusBar({ context, page })}
-				<div class="sc-saystrip" role="status" data-say-strip hidden></div>
-				${context.toast ? html`<div class="toast" role="status" data-toast title="${context.toast}">${cut(context.toast)}</div>` : ''}
-				<div class="sc-sr" aria-live="polite" data-announcer></div>
+				<div class="e84-sr" aria-live="polite" data-announcer></div>
 				${keysHelp()} ${findPalette({ harness: context.harness })} ${confirmDialog()}
 				${page.viewer ? evidenceOverlay : ''}
 			</body>

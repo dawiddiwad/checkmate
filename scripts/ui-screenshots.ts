@@ -20,14 +20,12 @@ seedDemo(workspace)
 const ui = await startUi({ workspace })
 const browser = await chromium.launch({ executablePath })
 
-async function open(scheme: 'light' | 'dark', width: number, height = 900) {
-	const context = await browser.newContext({
-		viewport: { width, height },
-		deviceScaleFactor: 2,
-		colorScheme: scheme,
-		reducedMotion: 'reduce',
-	})
-	await context.addCookies([{ name: 'checkmate_actor', value: human, url: ui.url }])
+async function open(theme: 'crt' | 'contrast', width: number, height = 900) {
+	const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 })
+	await context.addCookies([
+		{ name: 'checkmate_actor', value: human, url: ui.url },
+		{ name: 'checkmate_theme', value: theme, url: ui.url },
+	])
 	return context.newPage()
 }
 
@@ -40,7 +38,7 @@ async function shot(page: Page, path: string, name: string, fullPage = true) {
 }
 
 try {
-	const page = await open('light', 1280)
+	const page = await open('crt', 1280)
 	await shot(page, '/', 'plans')
 	await shot(page, '/plans/checkout', 'needs')
 	await shot(page, '/plans/checkout@2', 'plan-detail')
@@ -59,20 +57,20 @@ try {
 	await page.getByText('Download report').click()
 	await page.screenshot({ path: join(directory, 'run-download.png'), fullPage: false })
 	console.log(join(directory, 'run-download.png'))
-	const phone = await open('light', 390, 844)
+	const phone = await open('crt', 390, 844)
 	await shot(phone, '/runs/run-7', 'run-phone')
 	await shot(phone, '/', 'plans-phone')
 	await shot(phone, '/plans/search@1/edit', 'plan-edit-phone')
-	const dark = await open('dark', 1280)
-	await shot(dark, '/', 'plans-dark')
-	await shot(dark, '/plans/checkout', 'needs-dark')
-	await shot(dark, '/plans/checkout@2', 'plan-dark', false)
-	await shot(dark, '/runs/run-7', 'run-dark')
-	await dark.evaluate(() => document.querySelector('#findings')?.scrollIntoView({ block: 'start' }))
-	await dark.screenshot({ path: join(directory, 'run-gap-dark.png') })
-	console.log(join(directory, 'run-gap-dark.png'))
-	await shot(dark, '/settings/targets', 'settings-targets-dark')
-	await shot(dark, '/settings/targets/shop-local', 'settings-target-dark', false)
+	const contrast = await open('contrast', 1280)
+	await shot(contrast, '/', 'plans-contrast')
+	await shot(contrast, '/plans/checkout', 'needs-contrast')
+	await shot(contrast, '/plans/checkout@2', 'plan-contrast', false)
+	await shot(contrast, '/runs/run-7', 'run-contrast')
+	await contrast.evaluate(() => document.querySelector('#findings')?.scrollIntoView({ block: 'start' }))
+	await contrast.screenshot({ path: join(directory, 'run-gap-contrast.png') })
+	console.log(join(directory, 'run-gap-contrast.png'))
+	await shot(contrast, '/settings/targets', 'settings-targets-contrast')
+	await shot(contrast, '/settings/targets/shop-local', 'settings-target-contrast', false)
 } finally {
 	await browser.close()
 	await ui.close()

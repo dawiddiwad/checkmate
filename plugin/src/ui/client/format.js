@@ -2,23 +2,14 @@ export function plural(count, one, many = `${one}s`) {
 	return `${count} ${count === 1 ? one : many}`
 }
 
-const glyphNames = {
-	'●': 'dot',
-	'○': 'ring',
-	'↑': 'up',
-	'↓': 'down',
-	'←': 'left',
-	'→': 'right',
-	'▸': 'closed',
-	'▾': 'open',
-}
+const glyphText = { '●': '█', '○': '·', '▸': '►', '▾': '▼' }
 
 const keyNames = { '↑': 'Up', '↓': 'Down', '←': 'Left', '→': 'Right' }
 
 export function glyphHtml(text) {
 	return text.replace(/[●○↑↓←→▸▾]/g, (symbol) => {
-		const name = keyNames[symbol] ? `<span class="sc-sr">${keyNames[symbol]}</span>` : ''
-		return `<span class="glyph g-${glyphNames[symbol]}" aria-hidden="true"></span>${name}`
+		const name = keyNames[symbol] ? `<span class="e84-sr">${keyNames[symbol]}</span>` : ''
+		return `<span class="e84-glyph" aria-hidden="true">${glyphText[symbol] ?? symbol}</span>${name}`
 	})
 }
 

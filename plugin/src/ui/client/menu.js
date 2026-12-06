@@ -1,10 +1,10 @@
 function placeMenu(menu) {
-	const list = menu.querySelector('.menu-list')
+	const list = menu.querySelector('.e84-menu__list')
 	if (!list) return
 	const edge = 8
 	const box = menu.getBoundingClientRect()
 	const top = edge
-	const bottom = document.querySelector('.sc-bar').getBoundingClientRect().top - edge
+	const bottom = document.querySelector('.e84-bar').getBoundingClientRect().top - edge
 	const above = Math.min(bottom, box.top - edge)
 	const below = Math.max(top, box.bottom + edge)
 	const roomAbove = Math.max(0, above - top)
@@ -23,7 +23,7 @@ function placeMenu(menu) {
 }
 
 function placeOpenMenus(event) {
-	if (event.target.closest?.('.menu-list')) return
+	if (event.target.closest?.('.e84-menu__list')) return
 	document.querySelectorAll('details[data-menu][open]').forEach(placeMenu)
 }
 

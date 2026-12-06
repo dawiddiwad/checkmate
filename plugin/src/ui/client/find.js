@@ -30,13 +30,14 @@ function askRow(query) {
 	const link = document.createElement('a')
 	link.href = '/chats'
 	link.dataset.findAsk = ''
+	link.className = 'e84-find__item e84-find__item--ask'
 	link.setAttribute('role', 'option')
 	link.tabIndex = -1
 	const kind = document.createElement('span')
-	kind.className = 'f'
+	kind.className = 'e84-find__kind'
 	kind.textContent = 'ask'
 	const title = document.createElement('span')
-	title.className = 't'
+	title.className = 'e84-find__title'
 	title.textContent = `Ask Checkmate: ${query}`
 	title.title = query
 	link.append(kind, title)
@@ -52,16 +53,17 @@ function findResults(results, query) {
 			item.setAttribute('role', 'none')
 			const link = document.createElement('a')
 			link.href = entry.href
+			link.className = 'e84-find__item'
 			link.setAttribute('role', 'option')
 			link.tabIndex = -1
 			const kind = document.createElement('span')
-			kind.className = 'f'
+			kind.className = 'e84-find__kind'
 			kind.textContent = entry.kind
 			const id = document.createElement('span')
-			id.className = 'k'
+			id.className = 'e84-find__id'
 			id.textContent = entry.id
 			const title = document.createElement('span')
-			title.className = 't'
+			title.className = 'e84-find__title'
 			title.textContent = entry.title
 			title.title = entry.title
 			link.append(kind, id, title)

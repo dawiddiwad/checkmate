@@ -3,19 +3,23 @@ import type { PlanListRow } from '../../views.ts'
 import { findingList, planList } from '../../views.ts'
 import type { Page } from '../layout.ts'
 import type { Review } from '../review.ts'
-import { board, boardKey } from '../components/board.ts'
+import { basename } from 'node:path'
+import { blockingBanner } from '../components/banner.ts'
+import { boardKey } from '../components/board.ts'
+import { logo } from '../components/brand.ts'
+import { frame } from '../components/frame.ts'
+import { key } from '../components/key.ts'
 import { metrics } from '../components/metric.ts'
-import { heading } from '../components/page-heading.ts'
-import { newChangeTile, planTile } from '../components/plan-tile.ts'
+import { newChangeRow, planBoard, planRow, planRowHead } from '../components/plan-tile.ts'
 import { statusMark, wordMark } from '../components/status-mark.ts'
 import { costText, duration, html, plural, words } from '../html.ts'
 import { boardColumns, buildLabel, reviewHref, reviewOf, verdictLine } from '../review.ts'
 
-function planBoard(review: Review) {
+function boardOf(review: Review) {
 	const builds = review.map.builds.slice(-2)
 	const from = review.map.builds.length - builds.length
 	const cols = boardColumns(review)
-	return board({
+	return planBoard({
 		label: `Rules against the last ${plural(builds.length, 'build')}`,
 		columns: cols.map((column) => ({ label: column.label, title: column.title })),
 		builds: builds.map((build, index) => ({
@@ -60,7 +64,12 @@ function buildSummary(verdict: ReturnType<typeof verdictLine>, tested: boolean) 
 	return tested ? 'Nothing open' : 'No build tested yet'
 }
 
-function tile(review: Review, plan: PlanListRow, runDefects: number, index: number) {
+function coverOf(review: Review) {
+	const cells = review.map.rows.map((row) => row.cells.at(-1)?.status ?? 'not_checked')
+	return { checked: cells.filter((status) => status !== 'not_checked').length, total: cells.length }
+}
+
+function row(review: Review, plan: PlanListRow, runDefects: number, index: number) {
 	const { loop, costUsd, costPartial } = plan
 	const verdict = verdictLine(review)
 	const latest = review.map.builds.at(-1)
@@ -79,7 +88,7 @@ function tile(review: Review, plan: PlanListRow, runDefects: number, index: numb
 					>${duration(Date.now() - Date.parse(review.running.startedAt))}</span
 				>`
 		: null
-	return planTile({
+	return planRow({
 		index,
 		planId: review.planId,
 		href: reviewHref(review.planId, 'needs'),
@@ -89,17 +98,23 @@ function tile(review: Review, plan: PlanListRow, runDefects: number, index: numb
 		objective: review.objective,
 		summary: buildSummary(verdict, Boolean(latest)),
 		cost: costUsd === null ? null : costText(costUsd, costPartial),
-		board: planBoard(review),
-		metrics: metrics({
-			items: [
-				{ value: verdict.blocking, name: 'block testing', waitsOnYou: verdict.blocking > 0 },
-				{ value: verdict.findings, name: 'to look at', waitsOnYou: false },
-				{ value: verdict.defects + runDefects, name: 'defects', waitsOnYou: false },
-			],
-		}),
+		board: boardOf(review),
+		cover: coverOf(review),
+		blocking: verdict.blocking,
+		findings: verdict.findings,
+		defects: verdict.defects + runDefects,
 		next: nextStep(review),
 	})
 }
+
+const keys = html`<div class="e84-hints">
+	<span class="e84-hint">${key({ name: '↑' })}${key({ name: '↓' })} Move</span>
+	<span class="e84-hint">${key({ name: '↵' })} Open</span>
+	<span class="e84-hint">${key({ name: '1' })} Next step</span>
+	<span class="e84-hint"><kbd class="e84-key e84-key--hot">8</kbd> Answer</span>
+	<span class="e84-hint">${key({ name: '/' })} Find</span>
+	<span class="e84-hint">${key({ name: '?' })} Keys</span>
+</div>`
 
 export function homePage(store: Store): Page {
 	const runDefects = new Map<string, number>()
@@ -126,24 +141,49 @@ export function homePage(store: Store): Page {
 	)
 	const plans = listed.map((each) => each.plan)
 	const reviews = listed.map((each) => each.review)
-	const blocking = reviews.reduce((sum, review) => sum + verdictLine(review).blocking, 0)
+	const blocked = listed.filter((each) => each.blocking > 0)
+	const blocking = blocked.reduce((sum, each) => sum + each.blocking, 0)
 	const testing = reviews.filter((review) => review.running).length
-	const subtitle = html`${plural(plans.length, 'plan')} · ${testing} testing
-	now${
-		blocking > 0
-			? html` ·
-					<b class="sc-hot"
-						>${plural(blocking, 'question')} ${blocking === 1 ? 'blocks' : 'block'} testing</b
-					>`
-			: ''
-	}`
-	const body = html`<div class="sc-plans" role="list" aria-label="Plans" data-list>
-		${listed.map(({ plan, review }, index) => tile(review, plan, runDefects.get(plan.planId) ?? 0, index))}${newChangeTile(
-			{ index: reviews.length }
-		)}
-	</div>`
+	const waiting = reviews.reduce((sum, review) => sum + review.items.filter((item) => item.needs).length, 0)
+	const defects = listed.reduce(
+		(sum, each) => sum + verdictLine(each.review).defects + (runDefects.get(each.plan.planId) ?? 0),
+		0
+	)
+	const costs = plans.filter((plan) => plan.costUsd !== null)
+	const cost = costs.reduce((sum, plan) => sum + (plan.costUsd ?? 0), 0)
+	const banner = blocked.length
+		? blockingBanner({
+				count: blocking,
+				title: `${blocking === 1 ? 'Question blocks' : 'Questions block'} testing`,
+				text: `in ${plural(blocked.length, 'plan')}`,
+				action: 'Answer',
+				href: reviewHref(blocked[0].plan.planId, 'needs', '&focus=list'),
+				form: 'dialog',
+			})
+		: ''
+	const totals = frame({
+		title: 'Totals',
+		body: html`${metrics({
+			items: [
+				{ value: waiting, name: waiting === 1 ? 'item needs you' : 'items need you', waitsOnYou: waiting > 0 },
+				{ value: defects, name: defects === 1 ? 'open defect' : 'open defects', waitsOnYou: false },
+				{ value: testing, name: 'testing now', waitsOnYou: false },
+			],
+		})}${
+			costs.length
+				? html`<div class="e84-muted" title="Reported cost across all plans">
+						${costText(
+							cost,
+							costs.some((plan) => plan.costPartial)
+						)}
+						spent
+					</div>`
+				: ''
+		}`,
+	})
 	return {
 		title: 'Plans',
+		frame: 'Plans — what waits on you first',
 		section: 'home',
 		subjects: [
 			'inbox',
@@ -152,8 +192,23 @@ export function homePage(store: Store): Page {
 		],
 		crumbs: [['Plans', null]],
 		back: null,
-		body: html`<div data-region="home">
-			${heading({ title: 'Plans', sub: plans.length ? subtitle : null, extra: boardKey })} ${body}
+		head: html`<header class="e84-head" data-region="home-head">
+			${logo()}
+			<span class="e84-muted"
+				>Workspace ${basename(store.workspace)} · ${plural(plans.length, 'plan')} · ${testing} testing now</span
+			>
+		</header>`,
+		side: html`<aside class="e84-col e84-col--side" aria-label="Summary" data-region="home-side">
+			${banner} ${totals} ${frame({ title: 'Keys', body: keys })}
+		</aside>`,
+		body: html`<div class="e84-plans" data-region="home">
+			<div class="e84-plans__list" role="list" aria-label="Plans" data-list>
+				${planRowHead}
+				${listed.map(({ plan, review }, index) => row(review, plan, runDefects.get(plan.planId) ?? 0, index))}${newChangeRow(
+					{ index: reviews.length }
+				)}
+			</div>
+			<div class="e84-frame__foot"><span>Board:</span> ${boardKey}</div>
 		</div>`,
 	}
 }

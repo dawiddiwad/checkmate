@@ -1,103 +1,91 @@
-.sc-mark {
-	--mark-edge: var(--edge);
-	--mark-fill: transparent;
-	--mark-size: var(--mark);
+.e84-status {
 	display: inline-flex;
-	align-items: center;
-	gap: var(--space-2);
-	height: 20px;
-	flex: none;
+	align-items: baseline;
 	white-space: nowrap;
-	color: var(--muted);
-	font: 500 13px/20px var(--font-sans);
 }
-.sc-mark::before {
-	content: '';
-	flex: none;
-	width: var(--mark-size);
-	height: var(--mark-size);
-	border: var(--stroke) solid var(--mark-edge);
-	background: var(--mark-fill);
-	background-origin: border-box;
+.e84-mark {
+	display: inline-block;
+	min-width: 3ch;
+	white-space: pre;
 }
-.sc-mark.is-run {
+.e84-mark--testing {
 	color: var(--ink);
-	--mark-edge: var(--ink);
-	--mark-fill: repeating-linear-gradient(135deg, var(--ink) 0 1.5px, transparent 1.5px 4px);
 }
-.sc-mark.is-pass {
+.e84-mark--testing::before {
+	content: '[~]' / '';
+}
+.e84-mark--accepted {
 	color: var(--pass);
-	--mark-edge: var(--pass);
-	--mark-fill: var(--pass);
 }
-.sc-mark.is-fail {
+.e84-mark--accepted::before {
+	content: '[█]' / '';
+}
+.e84-mark--failed {
 	color: var(--fail);
-	--mark-edge: transparent;
-	--mark-fill:
-		linear-gradient(45deg, transparent 42%, var(--fail) 42% 58%, transparent 58%),
-		linear-gradient(-45deg, transparent 42%, var(--fail) 42% 58%, transparent 58%);
 }
-.sc-mark.is-you {
-	color: var(--signal);
-	font-weight: 600;
-	--mark-edge: var(--signal);
-	--mark-fill:
-		linear-gradient(var(--on-signal), var(--on-signal)) 50% 38% / 17% 34% no-repeat,
-		linear-gradient(var(--on-signal), var(--on-signal)) 50% 81% / 17% 14% no-repeat, var(--signal);
+.e84-mark--failed::before {
+	content: '[X]' / '';
 }
-.sc-mark.is-triage {
-	color: var(--signal);
-	font-weight: 500;
-	--mark-edge: var(--signal);
-	--mark-fill:
-		linear-gradient(var(--signal), var(--signal)) 50% 38% / 17% 34% no-repeat,
-		linear-gradient(var(--signal), var(--signal)) 50% 81% / 17% 14% no-repeat;
+.e84-mark--blocks,
+.e84-mark--approve,
+.e84-mark--triage,
+.e84-mark--question {
+	color: var(--needs-you);
 }
-.sc-mark.is-approve {
-	color: var(--ink);
-	--mark-edge: var(--ink);
-	--mark-fill: linear-gradient(var(--ink), var(--ink)) 50% 50% / 4px 4px no-repeat;
+.e84-mark--blocks::before,
+.e84-mark--approve::before {
+	content: '[!]' / '';
 }
-.sc-mark.is-question {
+.e84-mark--triage::before {
+	content: '[?]' / '';
+}
+.e84-mark--question::before {
+	content: '[Q]' / '';
+}
+.e84-mark--notrun,
+.e84-mark--stopped {
 	color: var(--muted);
-	--mark-edge: var(--edge);
 }
-.sc-mark.is-stop {
-	color: var(--muted);
-	--mark-edge: var(--edge);
-	--mark-fill: linear-gradient(var(--muted), var(--muted)) 50% 50% / 50% 1.5px no-repeat;
+.e84-mark--notrun::before {
+	content: '[ ]' / '';
 }
-.sc-mark.is-none {
-	color: var(--muted);
-	--mark-edge: var(--edge-soft);
+.e84-mark--stopped::before {
+	content: '[-]' / '';
 }
-.sc-mark.is-crit {
-	padding: 0 var(--space-2);
-	background: var(--fail);
-	color: var(--on-signal);
-	font-weight: 600;
+.e84-mark--critical {
+	background: var(--flare);
+	color: var(--on-fill);
 }
-.sc-mark.is-crit::before {
+.e84-mark--critical::before {
+	content: '[XX]' / '';
+}
+.e84-mark__word {
+	margin-left: var(--space-2);
+}
+.e84-mark__word:empty {
 	display: none;
 }
-.sc-row .sc-mark,
-.sc-notice .sc-mark {
-	--mark-size: var(--mark-sm);
+.e84-status--glyph .e84-mark__word {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
 }
-.sc-word {
-	display: inline-flex;
-	align-items: center;
-	height: 20px;
-	white-space: nowrap;
+.e84-word {
 	color: var(--muted);
-	font: 500 13px/20px var(--font-mono);
+	white-space: nowrap;
 }
-.sc-counts {
-	display: inline-flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--space-3);
+.e84-crt :is(.e84-mark--blocks, .e84-mark--approve, .e84-mark--triage, .e84-mark--question) {
+	text-shadow: var(--glow-cyan);
 }
-.sc-counts .sc-mark {
-	font-family: var(--font-mono);
+.e84-crt .e84-mark--failed {
+	text-shadow: var(--glow-flare);
+}
+.e84-crt .e84-mark--critical {
+	text-shadow: none;
+}
+.is-sel .e84-mark:not(.e84-mark--critical),
+.is-sel .e84-word {
+	color: inherit;
 }

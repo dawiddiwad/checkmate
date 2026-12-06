@@ -395,7 +395,7 @@ test('16 review requires a rejection reason, accepts another finding, and hands 
 	await page.waitForURL((address) => address.searchParams.has('item'))
 	const key = new URL(page.url()).searchParams.get('item')!
 	assert.deepEqual(await page.locator('[data-drawer] ol li').allTextContents(), reproduction)
-	await page.locator('[data-drawer] .sc-drawer-top [data-option]', { hasText: 'No' }).click()
+	await page.locator('[data-drawer] .e84-drawer__top [data-option]', { hasText: 'No' }).click()
 	const reason = page.locator('[data-drawer] #reject-text')
 	await reason.waitFor()
 	await page.locator('[data-drawer]').getByRole('button', { name: 'Reject' }).click()
@@ -503,15 +503,15 @@ test('18 keyboard review opens persisted finding evidence and returns to the cla
 	await page.waitForURL((address) => address.searchParams.get('item') === key)
 	await page.getByText('Promotion quote is wrong').first().waitFor()
 	await page.locator('[data-drawer] [data-sub][data-label="quote.txt"]').click()
-	await page.locator('.sc-viewer').waitFor()
-	assert.match((await page.locator('.sc-viewer').textContent()) ?? '', /HTTP 200: totalPLN=220/)
+	await page.locator('.e84-viewer').waitFor()
+	assert.match((await page.locator('.e84-viewer').textContent()) ?? '', /HTTP 200: totalPLN=220/)
 	await page.keyboard.press('Escape')
 	await page.locator('[data-drawer]').waitFor()
 	// A running test with no tester shows its empty state as one line across the list.
 	await page.goto(new URL('/explorations/no-tester-yet', ui.url).href)
-	const empty = page.locator('.sc-list > .sc-empty')
+	const empty = page.locator('.e84-list > .e84-empty')
 	await empty.waitFor()
-	const list = await page.locator('.sc-list').first().boundingBox()
+	const list = await page.locator('.e84-list').first().boundingBox()
 	const line = await empty.boundingBox()
 	assert(list && line)
 	assert(line.width > list.width - 4, `The empty state is ${line.width}px wide in a list ${list.width}px wide.`)
@@ -725,36 +725,39 @@ test('42 the packaged UI restarts and accepts a form using persisted record stat
 	const { page } = await pageFor(t, first.url)
 	await page.goto(new URL('/', first.url).href)
 	await page.locator('[data-live]:not([hidden])').first().waitFor()
-	assert.equal(await page.locator('.sc-plan').first().getAttribute('data-key'), 'plan:checkout')
+	assert.equal(await page.locator('.e84-planrow[data-key]').first().getAttribute('data-key'), 'plan:checkout')
 	await page.goto(new URL('/?at=plan%3Asearch', first.url).href)
 	await page.locator('[data-live]:not([hidden])').first().waitFor()
 	const blocked = page.locator('[data-key="plan:checkout"]')
 	assert.equal(await blocked.evaluate((tile) => tile.classList.contains('is-sel')), false)
-	const filled = await blocked.locator('.sc-plan-act .sc-btn').evaluate((button) => ({
-		you: button.classList.contains('is-you'),
+	const filled = await blocked.locator('.e84-planrow__act .e84-btn').evaluate((button) => ({
+		you: button.classList.contains('e84-btn--needs-you'),
 		background: getComputedStyle(button).backgroundColor,
-		surface: getComputedStyle(button.closest('.sc-plan')!).backgroundColor,
+		surface: getComputedStyle(button.closest('.e84-planrow')!).backgroundColor,
 	}))
 	assert.ok(
 		filled.you && filled.background !== filled.surface,
 		`a blocked plan keeps its filled button: ${JSON.stringify(filled)}`
 	)
-	assert.equal(await page.locator('[data-key="plan:search"] .sc-plan-act .sc-btn.is-you').count(), 0)
-	for (const waits of await page.locator('.sc-plan-waits').all()) {
+	assert.equal(
+		await page.locator('[data-key="plan:search"] .e84-planrow__act .e84-btn.e84-btn--needs-you').count(),
+		0
+	)
+	for (const waits of await page.locator('.e84-planrow__waits:visible').all()) {
 		assert.match((await waits.textContent()) ?? '', /^· waits on \S/)
 		assert.ok(
 			await waits.evaluate((element) => element.scrollWidth <= element.clientWidth && element.clientWidth > 0),
 			'the waits on part of a plan head is not cut'
 		)
 	}
-	const arrows = page.locator('[data-hints] .sc-key-hint[data-cap="↑↓"] kbd')
+	const arrows = page.locator('[data-hints] .e84-hint[data-cap="↑↓"] kbd')
 	await arrows.first().waitFor()
 	assert.equal(await arrows.count(), 2)
 	for (const cap of await arrows.all())
 		assert.ok(
 			await cap.evaluate((kbd) => {
 				const box = kbd.getBoundingClientRect()
-				const glyph = kbd.querySelector('.glyph')!.getBoundingClientRect()
+				const glyph = kbd.querySelector('.e84-glyph')!.getBoundingClientRect()
 				return (
 					glyph.left >= box.left &&
 					glyph.right <= box.right &&
@@ -765,7 +768,7 @@ test('42 the packaged UI restarts and accepts a form using persisted record stat
 			'each arrow sits inside its own key cap'
 		)
 	await page.goto(new URL('/runs/run-7?item=finding%3AF1', first.url).href)
-	assert.deepEqual(await page.locator('ol.sc-steps li:visible').allTextContents(), [
+	assert.deepEqual(await page.locator('ol.e84-steps li:visible').allTextContents(), [
 		'Sign in as anna@example.test.',
 		'Add LAMP-01 (400 PLN) to the cart.',
 		'Apply the code SPRING40.',
@@ -776,18 +779,18 @@ test('42 the packaged UI restarts and accepts a form using persisted record stat
 	t.after(endSeededProcesses)
 	const wide = await startUi(t, volume)
 	await page.goto(new URL('/', wide.url).href)
-	const codes = (plan: string) => page.locator(`[data-key="plan:${plan}"] .sc-plan-cols span`).allTextContents()
-	assert.deepEqual(await codes('checkout'), ['', 'R1', 'R2', 'R3', 'R4', 'Out'])
+	const codes = (plan: string) => page.locator(`[data-key="plan:${plan}"] .e84-board__cols span`).allTextContents()
+	assert.deepEqual(await codes('checkout'), ['R1', 'R2', 'R3', 'R4', 'Out'])
 	const areas = await codes('coupons')
 	assert.equal(areas.at(-1), 'Out')
 	assert.ok(
-		areas.slice(1, -1).every((code) => code.length === 2),
+		areas.slice(0, -1).every((code) => code.length === 2),
 		`area codes are two letters: ${areas}`
 	)
 	await page.goto(new URL('/plans/login?view=all', wide.url).href)
 	assert.deepEqual(
 		await page
-			.locator('[data-panel="all"] .sc-group-h')
+			.locator('[data-panel="all"] .e84-group')
 			.evaluateAll((heads) => heads.map((head) => head.firstChild!.textContent!.trim())),
 		[
 			'Questions that block testing',
@@ -841,11 +844,13 @@ test('The number keys answer a question and accept a waiting run in Needs you �
 	await page.goto(new URL('/plans/checkout?view=needs&focus=list&at=g%3AG2', ui.url).href)
 	await focusOn('[data-row][data-key="g:G2"]')
 	const row = page.locator('#row-needs-0')
-	const highlighted = await row.boundingBox()
+	const options = row.locator('[data-option]').first()
+	assert.ok(await options.isVisible(), 'the highlighted row shows its options')
 	await page.keyboard.press('ArrowDown')
 	const plain = await row.boundingBox()
+	assert.equal(plain?.height, 28, 'a row without the highlight has one line')
+	assert.equal(await options.isVisible(), false, 'a row without the highlight hides its options')
 	await page.keyboard.press('ArrowUp')
-	assert.equal(highlighted?.height, plain?.height, 'a row keeps its height when it gets the highlight')
 	await page.keyboard.press('1')
 	await page.locator('dialog[data-confirm][open]').waitFor()
 	assert.match((await page.locator('[data-confirm-text]').textContent()) ?? '', /Right as built/)
@@ -879,12 +884,12 @@ test('The number keys answer a question and accept a waiting run in Needs you �
 	assert.equal(decision?.verdict, 'approved')
 	assert.equal(decision?.rationale, 'The failure is the known stacking defect.')
 	await page.goto(new URL('/plans/checkout@2', ui.url).href)
-	await page.locator('#questions').waitFor()
+	await page.locator('#gaps').waitFor()
 	assert.equal(await page.locator('#rules').isVisible(), false, 'the record of an approved plan is folded')
-	await page.locator('.sc-tabs a[href="#rules"]').click()
+	await page.locator('.e84-tabs a[href="#rules"]').click()
 	await page.locator('#rules').waitFor()
 	await page.goto(new URL('/runs/run-7?item=test%3AT4', ui.url).href)
-	const check = page.locator('summary.asr-row').first()
+	const check = page.locator('summary.e84-run-check__row').first()
 	await check.evaluate((summary) => ((summary.parentElement as HTMLDetailsElement).open = false))
 	await check.focus()
 	await page.keyboard.press('ArrowRight')
@@ -1096,7 +1101,7 @@ test('Show built-in and custom tool recipes read-only in the review UI — a cus
 		await sources(),
 		builtIn.map((name) => [name, 'built-in'])
 	)
-	const empty = page.locator('[data-region="recipes"] .sc-empty')
+	const empty = page.locator('[data-region="recipes"] .e84-empty')
 	assert.match((await empty.textContent()) ?? '', /No custom recipe yet\.[\s\S]*Drop a recipe JSON file in/)
 	assert.equal(await page.locator('main form, main button').count(), 0)
 
@@ -1131,8 +1136,8 @@ test('Show built-in and custom tool recipes read-only in the review UI — a cus
 
 	await page.locator('[data-label="acme"]').click()
 	await page.waitForURL(/\/settings\/recipes\/acme$/)
-	const facts = await page.locator('#recipe + .sc-facts').innerText()
-	assert.equal(await page.locator('#recipe + .sc-facts [data-source]').getAttribute('data-source'), 'custom')
+	const facts = await page.locator('#recipe + .e84-facts').innerText()
+	assert.equal(await page.locator('#recipe + .e84-facts [data-source]').getAttribute('data-source'), 'custom')
 	assert.ok(facts.includes(path), facts)
 	assert.match(facts, /inventory · command-line tool/)
 	assert.match(facts, /acme on PATH/)
@@ -1153,8 +1158,8 @@ test('Show built-in and custom tool recipes read-only in the review UI — a cus
 	assert.equal(await page.locator('[data-json]').textContent(), JSON.stringify(withoutUsage))
 
 	await page.goto(new URL('/settings/recipes/node', url).href)
-	const nodeFacts = await page.locator('#recipe + .sc-facts').innerText()
-	assert.equal(await page.locator('#recipe + .sc-facts [data-source]').getAttribute('data-source'), 'built-in')
+	const nodeFacts = await page.locator('#recipe + .e84-facts').innerText()
+	assert.equal(await page.locator('#recipe + .e84-facts [data-source]').getAttribute('data-source'), 'built-in')
 	assert.match(nodeFacts, /The Node\.js that runs Checkmate/)
 	assert.doesNotMatch(nodeFacts, /FILE/)
 	const nodeUsage = (await page.locator('[data-usage]').textContent()) ?? ''
@@ -1172,7 +1177,7 @@ test('Show built-in and custom tool recipes read-only in the review UI — a cus
 		['acme', 'custom'],
 		['bad.json', 'invalid'],
 	])
-	assert.equal(await page.locator('.sc-notice').count(), 0)
+	assert.equal(await page.locator('.e84-notice').count(), 0)
 	assert.match((await bad.textContent()) ?? '', /bad\.json is not valid: Cannot read JSON: .*<img src=x/)
 	await bad.click()
 	await page.waitForURL(/\/settings\/invalid-recipes\?file=bad\.json$/)
@@ -1185,21 +1190,21 @@ test('Show built-in and custom tool recipes read-only in the review UI — a cus
 	)
 	assert.match(error, /<img src=x/)
 	assert.ok(
-		(await page.locator('main .sc-facts').innerText()).includes(
+		(await page.locator('main .e84-facts').innerText()).includes(
 			join(workspace, '.checkmate', 'recipes', 'bad.json')
 		)
 	)
 	assert.equal(await page.locator('main img, main form, main button').count(), 0)
 	assert.equal(await page.evaluate(() => document.body.dataset.injected ?? null), null)
 	assert.equal((await fetch(new URL('/settings/invalid-recipes?file=acme.json', url))).status, 404)
-	assert.match(await page.locator('main .sc-facts').innerText(), /Edit this JSON file to fix the listed problems/)
+	assert.match(await page.locator('main .e84-facts').innerText(), /Edit this JSON file to fix the listed problems/)
 	await page.goto(new URL('/settings/recipes', url).href)
 	await page.locator('[data-live]:not(.down):not([hidden])').waitFor()
 	writeFileSync(join(folder, 'bad.json'), JSON.stringify({ ...recipe, name: 'bad' }))
 	await page.locator('[data-label="bad"] [data-source="custom"]').waitFor()
 	rmSync(join(folder, 'bad.json'))
 	rmSync(path)
-	await page.locator('[data-region="recipes"] .sc-empty').waitFor()
+	await page.locator('[data-region="recipes"] .e84-empty').waitFor()
 })
 
 test('The dev-only component catalogue shows every component in light and dark without console errors, and checkmate ui does not serve it.', async ({
@@ -1215,7 +1220,7 @@ test('The dev-only component catalogue shows every component in light and dark w
 	const ui = await startSourceUi({ workspace: directory(t), catalogue: true })
 	t.after(() => ui.close())
 	assert(browser)
-	for (const theme of ['light', 'dark']) {
+	for (const theme of ['crt', 'contrast']) {
 		const context = await browser.newContext({
 			viewport: { width: 1280, height: 900 },
 			reducedMotion: 'reduce',

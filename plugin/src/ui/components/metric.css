@@ -1,24 +1,42 @@
-.sc-metrics {
-	display: grid;
-	grid-template-columns: repeat(3, 88px);
-	gap: var(--space-2);
-}
-.sc-metric {
+.e84-metrics {
 	display: flex;
 	flex-direction: column;
-	min-width: 0;
 }
-.sc-metric-n {
-	font: 500 24px/28px var(--font-mono);
+.e84-metric {
+	display: inline-flex;
+	flex-direction: column;
+	min-width: 4ch;
+}
+.e84-metric__n {
+	font-size: 30px;
+	line-height: 32px;
 	color: var(--ink);
 }
-.sc-metric-l {
-	font: 400 12px/16px var(--font-sans);
+.e84-metric--xl .e84-metric__n {
+	font-size: 64px;
+	line-height: 51px;
+}
+.e84-metric__label {
 	color: var(--muted);
 }
-.sc-metric.is-hot .sc-metric-n {
-	color: var(--signal);
+.e84-metric--hot .e84-metric__n {
+	color: var(--needs-you);
 }
-.sc-metric.is-zero .sc-metric-n {
-	color: var(--edge);
+.e84-crt .e84-metric--hot .e84-metric__n {
+	text-shadow: var(--glow-cyan);
+}
+.e84-metric--zero .e84-metric__n {
+	color: var(--muted);
+}
+.e84-metric--inline {
+	flex-direction: row;
+	gap: var(--space-3);
+	align-items: baseline;
+}
+.e84-metric--inline .e84-metric__n {
+	font-size: 22px;
+	line-height: 26px;
+}
+.e84-meter {
+	white-space: nowrap;
 }

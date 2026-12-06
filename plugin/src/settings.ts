@@ -124,8 +124,13 @@ export function routeOf(store: Store, type: string): Route {
 	}
 }
 
+export function noBuiltinFactoryText(where: string) {
+	return `Factory has no built-in agent in this version. Route ${where} to an external consumer or to a person.`
+}
+
 function checkedRoute(where: string, route: Services['types'][string]) {
 	const oracle = where.startsWith('oracle')
+	requireWellFormed(!where.startsWith('factory') || route.consumer !== 'builtin', noBuiltinFactoryText(where))
 	requireWellFormed(
 		route.consumer !== 'external' || route.name !== undefined,
 		`The external route of ${where} needs a name.`,

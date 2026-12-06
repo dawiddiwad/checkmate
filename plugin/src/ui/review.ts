@@ -111,7 +111,7 @@ function claimItem(claim: ClaimRow, detail: Detail | null, needs: boolean, work:
 				? `rejected by ${claim.decision?.actor ?? 'someone'}`
 				: [
 						latest ? stateWords[latest.state] : null,
-						claim.handoff ? `handed over to ${claim.handoff.to}` : null,
+						claim.fix ? `Factory fix ${claim.fix.workId} is ${claim.fix.state}` : null,
 						`×${claim.reporters}`,
 					]
 						.filter(Boolean)
@@ -379,13 +379,8 @@ export function optionsOf(context: Context, review: Review, item: Item): Html[] 
 		]
 	if (item.kind === 'defect')
 		return [
-			item.claim?.handoff
-				? html`<form method="post" action="/plans/${review.planId}/handoff" class="sc-opt-form">
-						${hiddenFields(context, item, [
-							['claim', item.id],
-							['undo', '1'],
-						])}${optionButton({ n: 1, label: 'Undo hand-over', name: 'Undo the hand-over' })}
-					</form>`
+			item.claim?.fix
+				? html`<a href="/work/${item.claim.fix.workId}">Factory fix ${item.claim.fix.workId}</a>`
 				: reveal(1, 'Hand over', 'handoff', item, 'Mark as handed over'),
 			button({
 				label: 'Copy for the developer',
@@ -439,7 +434,7 @@ export function extraOf(context: Context, review: Review, item: Item) {
 		</div>`
 	if (item.kind === 'finding')
 		return form('reject', 'Why is it not a defect?', 'rationale', [['verdict', 'rejected']])
-	if (item.kind === 'defect' && !item.claim?.handoff)
+	if (item.kind === 'defect' && !item.claim?.fix)
 		return form('handoff', 'Hand over to whom?', 'to', [['claim', item.id]], `/plans/${review.planId}/handoff`)
 	if (item.kind === 'question' || item.kind === 'gap' || item.kind === 'deferred')
 		return form('answer', 'How it should be, in one sentence', 'value', [

@@ -433,11 +433,12 @@ export function addInstance(
 	)
 }
 
-function insertInstance(
+// The checks of a new instance, shared by target instance add and the finish of Factory work. It returns
+// the checked instance, and whether the same instance is stored already.
+export function checkedInstance(
 	store: Store,
-	operationId: string,
 	input: { targetId: string; instanceId: string; instance: unknown }
-): Change {
+): { instanceId: string; instance: Instance; subject: string; stored: boolean } {
 	const request = targetRequest(store, input.targetId)
 	requireNotInputWord(
 		input.instanceId,
@@ -473,8 +474,17 @@ function insertInstance(
 			existing.body === canonical(instance),
 			`Instance ${subject} exists. An instance does not change. Use a new instance ID.`
 		)
-		return { reply: completed(subject, { ...instance, instanceId, recorded: false }), subjects: [] }
 	}
+	return { instanceId, instance, subject, stored: Boolean(existing) }
+}
+
+export function insertInstance(
+	store: Store,
+	operationId: string,
+	input: { targetId: string; instanceId: string; instance: unknown }
+): Change {
+	const { instanceId, instance, subject, stored } = checkedInstance(store, input)
+	if (stored) return { reply: completed(subject, { ...instance, instanceId, recorded: false }), subjects: [] }
 	execute(
 		store,
 		'INSERT INTO instances (target_id, instance_id, body, operation_id) VALUES (?, ?, ?, ?)',
@@ -499,7 +509,11 @@ export function retireInstance(
 	)
 }
 
-function insertRetirement(store: Store, operationId: string, input: { targetId: string; instanceId: string }): Change {
+export function insertRetirement(
+	store: Store,
+	operationId: string,
+	input: { targetId: string; instanceId: string }
+): Change {
 	const instance = findInstance(store, input.targetId, input.instanceId)
 	const subject = `${input.targetId}/${input.instanceId}`
 	if (instance.retired)

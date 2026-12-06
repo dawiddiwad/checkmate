@@ -25,7 +25,7 @@ export type Store = {
 export type Operation = { actor: string | undefined; command: string; subject: string; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '12'
+const schemaVersion = '13'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -296,14 +296,6 @@ CREATE TABLE plan_builds (
 	operation_id TEXT NOT NULL ${operationReference},
 	PRIMARY KEY (plan_id, build)
 ) STRICT;
-CREATE TABLE handoffs (
-	plan_id TEXT NOT NULL REFERENCES plan_requests(plan_id),
-	claim_id TEXT NOT NULL,
-	target TEXT,
-	actor TEXT NOT NULL,
-	at TEXT NOT NULL,
-	operation_id TEXT NOT NULL ${operationReference}
-) STRICT;
 CREATE TABLE workspace_settings (
 	name TEXT NOT NULL,
 	value TEXT NOT NULL,
@@ -394,7 +386,6 @@ CREATE INDEX runs_plan ON runs (plan_id);
 CREATE INDEX explorations_plan ON explorations (plan_id);
 CREATE INDEX exploration_events_exploration ON exploration_events (exploration_id);
 CREATE INDEX journal_entries_exploration ON journal_entries (exploration_id);
-CREATE INDEX handoffs_plan ON handoffs (plan_id);
 CREATE INDEX plan_modes_plan ON plan_modes (plan_id);
 CREATE INDEX work_type ON work (type, work_id, dedupe_key);
 CREATE VIEW latest_plans AS

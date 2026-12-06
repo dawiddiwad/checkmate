@@ -502,6 +502,30 @@ export type Exploration = {
 	repo?: string
 }
 
+export type FactoryCleanupReply = {
+	status: 'completed' | 'failed'
+	reason?: string
+}
+
+export type FactoryDelivery = {
+	build: string
+	instanceId: string
+	instance: {
+		entries: Record<string, string>
+		environment?: string
+		build?: string
+		references?: Array<string>
+		slots?: number
+	}
+	replaces?: string
+}
+
+export type FactoryPrepareReply = {
+	status: 'completed' | 'failed'
+	facts?: string
+	reason?: string
+}
+
 export type Finding = {
 	id: string
 	type: 'defect' | 'potential_issue'
@@ -1092,6 +1116,38 @@ export type Verification = {
 	id: string
 	seen: boolean
 	saw: string
+}
+
+export type WorkFactoryBuild = {
+	planId: string
+	targetId: string
+	build: string | null
+	source: string | null
+}
+
+export type WorkFactoryCleanup = {
+	targetId: string
+	instanceId: string
+	marker: string
+	leaseId: string
+}
+
+export type WorkFactoryFix = {
+	planId: string
+	targetId: string
+	claimIds: Array<string>
+	runIds: Array<string>
+}
+
+export type WorkFactoryPrepare = {
+	targetId: string
+	instanceId: string
+	marker: string
+	leaseId: string
+	resources: Array<{
+		kind: string
+		resourceId: string
+	}>
 }
 
 export type WorkQaExecute = {

@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Browser, Page } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
-import { directory, endProcessesIn } from '../support.ts'
+import { directory } from '../support.ts'
 import { binary } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { fixture } from '../fixture.ts'
@@ -49,7 +49,6 @@ function command(workspace: string, env: NodeJS.ProcessEnv, args: string[], inpu
 // The instance empty has no account, so a work on it is refused. The external consumer ci holds the claims.
 async function leased(t: TestContext) {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
 	writeFileSync(join(workspace, 'prepare.mjs'), prepareScript)
 	const app = await fixture()

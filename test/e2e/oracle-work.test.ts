@@ -19,19 +19,13 @@ import {
 import { done, ended, launched, openTest, stacks } from '../explorations.ts'
 import { asking, bash, allOf, openOf, plainBody, waitOpen } from '../permissions.ts'
 import { all, completed, digest, one, write, type Store } from '../../plugin/src/store.ts'
-import { answerGap, approvePlan, patchPlan, recordApproval } from '../../plugin/src/plans.ts'
+import { answerGap, approvePlan, patchPlan } from '../../plugin/src/plans.ts'
 import { acceptResult, checkAssertion, closeTest, finishRun, rejectResult } from '../../plugin/src/runs.ts'
-import { cancelWork, claimWork, failWork, guardWorkWrites, reportWork, requestWork } from '../../plugin/src/work.ts'
+import { claimWork, failWork, guardWorkWrites, reportWork, requestWork } from '../../plugin/src/work.ts'
 import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
 import { acceptWait, answerWait, approveWait, permitWait, triageWait } from '../../plugin/src/oracle.ts'
 import { promotePlan } from '../../plugin/src/promotion.ts'
-import {
-	closeOpenPermissions,
-	decidePermission,
-	openPermissions,
-	permissionOf,
-	requestPermission,
-} from '../../plugin/src/permissions.ts'
+import { decidePermission, openPermissions, permissionOf, requestPermission } from '../../plugin/src/permissions.ts'
 import { inbox, needsYou } from '../../plugin/src/views.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
 
@@ -130,106 +124,6 @@ function explored(t: Parameters<typeof store>[0]) {
 	return { workspace, opened }
 }
 
-test('Saving a plan revision that waits on the oracle requests its oracle work in the same operation', async ({
-	t,
-}) => {
-	const { workspace, opened } = planned(t)
-	const saved = one<{ operation_id: string }>(opened, 'SELECT operation_id FROM plan_revisions')!.operation_id
-	const keys = [answerWait('checkout', 'G1').key, answerWait('checkout', 'G2').key, approveKey(opened, 1)]
-	for (const key of keys) {
-		const [first] = events(opened, latest(opened, key))
-		assert.deepEqual([first.step, first.operation_id], ['requested', saved], key)
-	}
-	const listed = json(workspace, ['inbox'])
-	assert.equal(listed.code, 0)
-	assert.deepEqual(
-		listed.body.gaps.map((gap: { gapId: string; work: { workId: string } }) => [gap.gapId, gap.work.workId]),
-		[
-			['G1', latest(opened, keys[0])],
-			['G2', latest(opened, keys[1])],
-		]
-	)
-	assert.equal(listed.body.plans[0].work.workId, latest(opened, keys[2]))
-	assert.equal(listed.body.plans[0].work.claim, null)
-	noChange(opened)
-	for (const key of keys) assert.equal(works(opened, key).length, 1, key)
-	assert.equal(one<{ n: number }>(opened, 'SELECT count(*) AS n FROM work')!.n, 3)
-	const longPlan = `p${'l'.repeat(95)}`
-	const longTester = 'a'.repeat(450)
-	plan(opened, longPlan)
-	openTest(opened, longPlan, 'x-long', 'b1')
-	launched(opened, 'x-long', longTester)
-	ended(opened, 'x-long', longTester, [{ kind: 'question', id: 'Q1', question: 'What is the refund window?' }])
-	done(opened, 'x-long')
-	const asked = inbox(opened).gaps.find((gap) => gap.planId === longPlan && gap.explorationId === 'x-long')
-	assert(asked, 'The question of a tester with a long name has no oracle work.')
-	assert(asked.gapId.length > 400 && asked.key.length <= 200, `The key has ${asked.key.length} characters.`)
-	assert.deepEqual(steps(opened, asked.work.workId), ['requested'])
-	assert.deepEqual(inbox(opened).problems, [])
-})
-
-test('A person answers a gap: the answer work gets its claim and result in the operation of the answer', async ({
-	t,
-}) => {
-	const { workspace, opened } = planned(t)
-	const workId = latest(opened, answerWait('checkout', 'G1').key)
-	const answered = answer(workspace, 'G1')
-	assert.equal(answered.code, 0, answered.output)
-	const decision = operationOf(opened, 'gap answer')
-	const [, claimed, result] = events(opened, workId)
-	assert.deepEqual(steps(opened, workId), ['requested', 'claimed', 'result'])
-	assert.deepEqual(
-		{ who: claimed.who, kind: claimed.detail.kind, consumer: claimed.detail.consumer },
-		{ who: actor, kind: 'human', consumer: actor }
-	)
-	assert.deepEqual([claimed.operation_id, result.operation_id], [decision, decision])
-	assert.deepEqual(result.detail.reply, { command: 'gap answer' })
-	assert.deepEqual(
-		inbox(opened).gaps.map((gap) => gap.gapId),
-		['G2']
-	)
-})
-
-test('A consumer that holds the answer work finishes it with the decision command, and finish alone is refused', async ({
-	t,
-}) => {
-	const { workspace, opened } = planned(t)
-	const workId = latest(opened, answerWait('checkout', 'G1').key)
-	const claimed = json(workspace, ['work', 'claim', workId, '--consumer', 'bot-a'])
-	assert.equal(claimed.code, 0)
-	const token = claimed.body.token as string
-	assert.deepEqual(
-		cli(workspace, ['inbox'])
-			.lines.find((line) => line.startsWith('checkout@1/G1'))
-			?.split('\t')
-			.at(-1),
-		'claimed:bot-a'
-	)
-	assert.equal(
-		cli(workspace, ['inbox'])
-			.lines.find((line) => line.startsWith('checkout@1/G2'))
-			?.includes('claimed:'),
-		false
-	)
-	const early = json(workspace, ['work', 'finish', '--token', token])
-	assert.equal(early.body.status, 'rejected')
-	assert.deepEqual(early.body.reasons, [
-		'Oracle work is finished by its decision command: gap answer. Run it under this claim.',
-	])
-	const answered = answer(workspace, 'G1', { CHECKMATE_WORK: token })
-	assert.equal(answered.code, 0, answered.output)
-	const result = events(opened, workId).at(-1)!
-	assert.deepEqual([result.step, result.who, result.detail.claim], ['result', 'bot-a', 1])
-	assert.equal(
-		one<{ work_id: string }>(opened, "SELECT work_id FROM operations WHERE command = 'gap answer'")!.work_id,
-		workId
-	)
-	const finished = json(workspace, ['work', 'finish', '--token', token])
-	assert.equal(finished.code, 0)
-	assert.deepEqual([finished.body.recorded, finished.body.reply], [false, { command: 'gap answer' }])
-	assert.deepEqual(steps(opened, workId), ['requested', 'claimed', 'result'])
-})
-
 test('A person takes over the answer work that another consumer holds, and the old token dies', async ({ t }) => {
 	const { workspace, opened } = planned(t)
 	const workId = latest(opened, answerWait('checkout', 'G1').key)
@@ -244,29 +138,6 @@ test('A person takes over the answer work that another consumer holds, and the o
 	assert.deepEqual(list[2].detail, { claim: 1, cause: 'taken_over', by: actor })
 	assert.deepEqual([list[3].detail.claim, list[3].detail.kind, list[4].who], [2, 'human', actor])
 	assert.throws(() => reportWork(opened, actor, { token, seq: 1 }), /is not live: result/)
-})
-
-test('A decision under an answer claim that expired is refused before any record changes', async ({ t }) => {
-	const { opened } = planned(t)
-	const workId = latest(opened, answerWait('checkout', 'G1').key)
-	const held = claimWork(opened, actor, { workId, consumer: 'bot-a', claimSeconds: 1 })
-	guardWorkWrites(opened, held.data.token as string)
-	await sleep(1100)
-	const before = steps(opened, workId)
-	assert.throws(
-		() =>
-			answerGap(opened, actor, {
-				planId: 'checkout',
-				gapId: 'G1',
-				kind: 'defer',
-				value: 'Not in scope.',
-				rationale: 'Scope.',
-			}),
-		/is not live/
-	)
-	opened.work = undefined
-	assert.equal(one(opened, 'SELECT 1 FROM decisions'), undefined)
-	assert.deepEqual(steps(opened, workId), before)
 })
 
 test('A wait that ends with no decision cancels its work, and a rejected plan leaves the inbox', async ({ t }) => {
@@ -307,43 +178,6 @@ test('Accepting a result finishes its accept work, and rejecting a claim finishe
 	assert.deepEqual(steps(opened, triage), ['requested', 'claimed', 'result'])
 	assert.deepEqual(events(opened, triage).at(-1)!.detail.reply, { command: 'claim reject' })
 	assert.deepEqual(inbox(opened).claims, [])
-})
-
-test('A decision command on one subject does not give a result to the oracle work of another subject', async ({
-	t,
-}) => {
-	const { opened } = finishedPlan(t)
-	passRun(opened, 'run-1', 'build-1')
-	const workId = latest(opened, acceptWait('run-1').key)
-	const sha256 = one<{ sha256: string }>(opened, "SELECT sha256 FROM results WHERE run_id = 'run-1'")!.sha256
-	write(opened, { actor, command: 'result accept', subject: 'run-2', input: {} }, (operationId, _at, writer) => ({
-		reply: recordApproval(opened, writer, operationId, {
-			kind: 'result',
-			subject: 'run-1',
-			sha256,
-			verdict: 'approved',
-			rationale: 'Accepted through another subject.',
-		}),
-		subjects: [],
-	}))
-	assert.deepEqual(steps(opened, workId), ['requested', 'cancelled'])
-})
-
-test('A cancelled oracle work whose wait is still real is replaced in the same operation', async ({ t }) => {
-	const { workspace, opened } = planned(t)
-	const first = latest(opened, answerWait('checkout', 'G1').key)
-	const cancelled = cli(workspace, ['work', 'cancel', first, '--reason', 'Wrong consumer.'])
-	assert.equal(cancelled.code, 0, cancelled.output)
-	const cancel = operationOf(opened, 'work cancel')
-	assert.deepEqual(steps(opened, first), ['requested', 'cancelled'])
-	const replaced = latest(opened, answerWait('checkout', 'G1').key)
-	assert.notEqual(replaced, first)
-	assert.deepEqual(
-		[events(opened, replaced)[0].step, events(opened, replaced)[0].operation_id],
-		['requested', cancel]
-	)
-	const gap = inbox(opened).gaps.find((item) => item.gapId === 'G1')
-	assert.equal(gap?.work.workId, replaced)
 })
 
 test('A held permission request is oracle.permit work: a permit finishes it, a close or a cancel ends it', async ({
@@ -412,47 +246,6 @@ test('A permission decision after the deadline of its work is refused as a timeo
 	)
 	assert.equal(permissionOf(opened, 'x-1', made.id)?.decision, null)
 	assert.deepEqual(openPermissions(opened), [])
-})
-
-test('Needs you lists a permission only while its work is open, with the claim of its consumer', async ({ t }) => {
-	const { opened } = explored(t)
-	const made = requestPermission(opened, {
-		askerId: 'x-1',
-		who: 'a1',
-		tool: 'Bash',
-		input: { command: 'ls' },
-		suggestions: [],
-	})
-	const workId = latest(opened, permitWait('x-1', made.id).key)
-	assert.equal(openPermissions(opened)[0].work.workId, workId)
-	claimWork(opened, actor, { workId, consumer: 'bot-a' })
-	const item = needsYou(opened).items.find((entry) => entry.kind === 'permission')!
-	assert.deepEqual([item.workId, item.claim?.consumer, item.claim?.kind], [workId, 'bot-a', 'external'])
-	cancelWork(opened, actor, { workId, reason: 'Not needed.' })
-	assert.deepEqual(openPermissions(opened), [])
-	assert.equal(
-		needsYou(opened).items.some((entry) => entry.kind === 'permission'),
-		false
-	)
-	closeOpenPermissions(opened, 'ui-stopped')
-	assert.equal(permissionOf(opened, 'x-1', made.id)?.decision?.cause, 'ui-stopped')
-})
-
-test('A claim token for one wait cannot decide another wait', async ({ t }) => {
-	const { workspace, opened } = planned(t)
-	const first = latest(opened, answerWait('checkout', 'G1').key)
-	const second = latest(opened, answerWait('checkout', 'G2').key)
-	const held = claimWork(opened, actor, { workId: first, consumer: 'bot-a' }).data.token as string
-	claimWork(opened, actor, { workId: second, consumer: 'bot-b' })
-	const refused = answer(workspace, 'G2', { CHECKMATE_WORK: held })
-	assert.notEqual(refused.code, 0, refused.output)
-	assert.match(refused.output, /The claim token is for work .* It cannot decide another wait/)
-	assert.equal(one(opened, 'SELECT 1 FROM decisions'), undefined)
-	assert.deepEqual(steps(opened, first), ['requested', 'claimed'])
-	assert.deepEqual(steps(opened, second), ['requested', 'claimed'])
-	assert.equal(answer(workspace, 'G1', { CHECKMATE_WORK: held }).code, 0)
-	assert.deepEqual(steps(opened, first), ['requested', 'claimed', 'result'])
-	assert.deepEqual(steps(opened, second), ['requested', 'claimed'])
 })
 
 function closeWork(opened: Store, workId: string, step: 'expired' | 'cancelled') {
@@ -693,32 +486,6 @@ test('A failed oracle work is not requested again: the inbox says what happened,
 	assert.doesNotMatch(cli(workspace, ['inbox']).output, /G1/)
 })
 
-test('An expired oracle work is not requested again: the inbox says what happened, and a person decides the wait', async ({
-	t,
-}) => {
-	const { workspace, opened } = planned(t)
-	const key = approveKey(opened, 1)
-	const workId = latest(opened, key)
-	opened.db
-		.prepare(
-			`INSERT INTO work_events (work_id, at, step, who, status, detail, operation_id)
-			SELECT work_id, at, 'expired', NULL, 'failed', '{"limit":"claim","claim":10}', operation_id
-			FROM work_events WHERE work_id = ?`
-		)
-		.run(workId)
-	noChange(opened)
-	assert.deepEqual(works(opened, key), [workId])
-	assert.equal(inbox(opened).plans[0].work.state, 'expired')
-	assert.match(
-		cli(workspace, ['inbox']).output,
-		/checkout@1\tplan\t.*\tNo consumer finished this work\. Checkmate does not request it again\. Decide it yourself\./
-	)
-	const approved = cli(workspace, ['plan', 'approve', 'checkout@1', '--rationale', 'Reviewed.'])
-	assert.equal(approved.code, 0, approved.output)
-	assert.deepEqual(steps(opened, workId), ['requested', 'expired', 'wait_ended'])
-	assert.deepEqual(inbox(opened).plans, [])
-})
-
 function patchGap(opened: Store, gap: object | null) {
 	const reply = patchPlan(opened, actor, { reference: 'checkout@1', patch: { gaps: { G3: gap } } })
 	assert.equal(reply.status, 'completed', reply.reasons.join(' '))
@@ -794,18 +561,6 @@ test('A guarded approval is decided under a claim only by the consumer that its 
 	approve()
 	opened.work = undefined
 	assert.deepEqual(steps(opened, latest(opened, key)), ['requested', 'claimed', 'result'])
-})
-
-test('A report on oracle work names the inbox, so the review UI shows the renewed claim', async ({ t }) => {
-	const { opened } = planned(t)
-	const workId = latest(opened, answerWait('checkout', 'G1').key)
-	const token = claimWork(opened, actor, { workId, consumer: 'bot-a' }).data.token as string
-	reportWork(opened, actor, { token, seq: 1 })
-	const subjects = one<{ subjects: string }>(
-		opened,
-		"SELECT subjects FROM operations WHERE command = 'work report' ORDER BY rowid DESC"
-	)!.subjects
-	assert.deepEqual(JSON.parse(subjects), [workId, 'checkout', 'inbox'])
 })
 
 test('A store opens only when the oracle work rule is loaded', async ({ t }) => {

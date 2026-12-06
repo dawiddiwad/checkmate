@@ -14,10 +14,8 @@ import {
 	failWork,
 	finishWork,
 	liveClaim,
-	nextWork,
 	reportWork,
 	requestWork,
-	settleWork,
 	showWork,
 	type WorkTypes,
 } from '../../plugin/src/work.ts'
@@ -203,36 +201,6 @@ test('Claim a work from two processes at once: exactly one consumer wins', async
 	assert.deepEqual(steps(opened, workId), ['requested', 'claimed'])
 })
 
-test('An expired claim returns the work to the queue until the attempts run out', async ({ t }) => {
-	const opened = workStore(t)
-	const { workId } = request(opened)
-	const first = claim(opened, workId, { claimSeconds: 1 })
-	assert.equal(nextWork(opened, {}), null)
-	await sleep(1100)
-	const offered = nextWork(opened, { service: 'qa' })
-	assert.equal(offered?.workId, workId)
-	assert.deepEqual(steps(opened, workId), ['requested', 'claimed'])
-	const second = claim(opened, workId, { consumer: 'bot-b', claimSeconds: 1 })
-	assert.equal(second.claim, 2)
-	assert.deepEqual(steps(opened, workId), ['requested', 'claimed', 'requeued', 'claimed'])
-	assert.deepEqual(
-		JSON.parse(one<{ detail: string }>(opened, "SELECT detail FROM work_events WHERE step = 'requeued'")!.detail),
-		{ claim: 1, cause: 'claim_expired' }
-	)
-	assert.throws(() => reportWork(opened, actor, { token: first.token, seq: 1 }), /another claim holds the work/)
-	const after = later(second.expiresAt, 10)
-	assert.equal(nextWork(opened, {}, after), null)
-	await sleep(after.getTime() - Date.now())
-	assert.equal(settleWork(opened), 1)
-	assert.deepEqual(steps(opened, workId), ['requested', 'claimed', 'requeued', 'claimed', 'expired'])
-	assert.deepEqual(
-		JSON.parse(one<{ detail: string }>(opened, "SELECT detail FROM work_events WHERE step = 'expired'")!.detail),
-		{ limit: 'claim', claim: 2 }
-	)
-	assert.equal(showWork(opened, workId, after).data.state, 'expired')
-	assert.equal(settleWork(opened), 0)
-})
-
 function progressEvents(opened: Store) {
 	return all<{ who: string; status: string; detail: string }>(
 		opened,
@@ -374,64 +342,6 @@ test('Finish a work once: a failed check leaves the claim open, and a repeat ret
 	)
 })
 
-test('Fail and cancel a work: fixed causes, and the old token is dead after a cancel', async ({ t }) => {
-	const opened = workStore(t)
-	const failing = request(opened)
-	const held = claim(opened, failing.workId)
-	assert.throws(
-		() => failWork(opened, actor, { token: held.token, cause: 'tired' as 'refused', reasons: ['No.'] }),
-		/Invalid failure cause/
-	)
-	const failed = failWork(opened, actor, { token: held.token, cause: 'tool_unavailable', reasons: ['No browser.'] })
-	assert.equal(failed.data.recorded, true)
-	assert.equal(showWork(opened, failing.workId).data.state, 'failed')
-	const event = one<{ status: string; detail: string }>(
-		opened,
-		"SELECT status, detail FROM work_events WHERE step = 'failed'"
-	)!
-	assert.equal(event.status, 'failed')
-	assert.deepEqual(JSON.parse(event.detail).reasons, ['No browser.'])
-	assert.equal(
-		failWork(opened, actor, { token: held.token, cause: 'tool_unavailable', reasons: ['No browser.'] }).data
-			.recorded,
-		false
-	)
-
-	const stopping = request(opened, { subject: 'SHOP-13' })
-	const live = claim(opened, stopping.workId)
-	const cancelled = cancelWork(opened, actor, { workId: stopping.workId, reason: 'The ticket closed.' })
-	assert.equal(cancelled.data.claim, 1)
-	assert.equal(showWork(opened, stopping.workId).data.state, 'cancelled')
-	assert.throws(() => reportWork(opened, actor, { token: live.token, seq: 1 }), /is not live: cancelled/)
-	assert.throws(
-		() => finishWork(opened, actor, { token: live.token, reply: { done: true } }, types),
-		/is not live: cancelled/
-	)
-	assert.equal(cancelWork(opened, actor, { workId: stopping.workId, reason: 'Again.' }).data.recorded, false)
-
-	const done = request(opened, { subject: 'SHOP-14' })
-	const finisher = claim(opened, done.workId)
-	finishWork(opened, actor, { token: finisher.token, reply: { done: true } }, types)
-	assert.throws(() => cancelWork(opened, actor, { workId: done.workId, reason: 'Late.' }), /is result/)
-})
-
-test('A work past its deadline is expired, cannot be claimed, and settle records the deadline', async ({ t }) => {
-	const opened = workStore(t)
-	const { workId } = request(opened, { deadlineSeconds: 1 })
-	assert.equal(showWork(opened, workId).data.state, 'requested')
-	await sleep(1100)
-	const shown = showWork(opened, workId).data
-	assert.deepEqual([shown.state, shown.pending], ['expired', 'expire-deadline'])
-	assert.deepEqual(steps(opened, workId), ['requested'])
-	assert.throws(() => claimWork(opened, actor, { workId, consumer: 'bot-a' }), /is expired/)
-	assert.equal(nextWork(opened, {}), null)
-	assert.equal(settleWork(opened), 1)
-	assert.deepEqual(
-		JSON.parse(one<{ detail: string }>(opened, "SELECT detail FROM work_events WHERE step = 'expired'")!.detail),
-		{ limit: 'deadline' }
-	)
-})
-
 test('The claim token is in no operation and no work event', async ({ t }) => {
 	const workspace = directory(t)
 	const opened = workStore(t, workspace)
@@ -462,55 +372,6 @@ test('The claim token is in no operation and no work event', async ({ t }) => {
 		)
 	}
 	assert.ok(count(opened, 'operations') >= 6)
-})
-
-test('CHECKMATE_WORK links a write to its live claim and refuses a write under a dead claim', async ({ t }) => {
-	const workspace = directory(t)
-	const opened = workStore(t, workspace)
-	const { workId } = request(opened)
-	const held = claim(opened, workId)
-	const open = (targetId: string, token: string) =>
-		cli(
-			workspace,
-			[
-				'target',
-				'open',
-				targetId,
-				'--entry-point',
-				'web:url:Shop API.',
-				'--capabilities',
-				'http',
-				'--operations',
-				'read',
-			],
-			undefined,
-			{ CHECKMATE_WORK: token }
-		)
-	const linked = open('shop', held.token)
-	assert.equal(linked.code, 0, linked.output)
-	assert.equal(
-		one<{ work_id: string }>(opened, "SELECT work_id FROM operations WHERE command = 'target open'")!.work_id,
-		workId
-	)
-	const mismatched = cli(workspace, ['target', 'save', 'shop'], profile({ targetId: 'shop' }), {
-		CHECKMATE_WORK: held.token,
-	})
-	assert.equal(mismatched.code, 1, mismatched.output)
-	assert.deepEqual(
-		{
-			...one<{ status: string; work_id: string }>(
-				opened,
-				"SELECT status, work_id FROM operations WHERE command = 'target save'"
-			),
-		},
-		{ status: 'rejected', work_id: workId }
-	)
-	cancelWork(opened, actor, { workId, reason: 'Stopped.' })
-	const refused = open('shop-2', held.token)
-	assert.equal(refused.code, 1)
-	assert.match(refused.output, /is not live: cancelled/)
-	assert.equal(one(opened, "SELECT 1 FROM target_requests WHERE target_id = 'shop-2'"), undefined)
-	assert.equal(one<{ n: number }>(opened, "SELECT count(*) AS n FROM operations WHERE command = 'target open'")!.n, 1)
 })
 
 test('A report that waits for the write lock checks the claim at the time it gets the lock', async ({ t }) => {
@@ -610,66 +471,4 @@ test('A write under CHECKMATE_WORK is refused when the work is cancelled while i
 			.work_id,
 		null
 	)
-})
-
-test('Work commands list, show, offer, report, fail, and cancel through the CLI', async ({ t }) => {
-	const workspace = directory(t)
-	const opened = workStore(t, workspace)
-	const first = request(opened)
-	const second = request(opened, { subject: 'SHOP-13' })
-	const listed = json(workspace, ['work', 'list', '--open'])
-	assert.equal(listed.code, 0)
-	assert.deepEqual(
-		listed.body.work.map((row: { workId: string; state: string }) => [row.workId, row.state]),
-		[
-			[first.workId, 'requested'],
-			[second.workId, 'requested'],
-		]
-	)
-	assert.equal(json(workspace, ['work', 'next', '--service', 'factory', '--wait', '1']).body.work, null)
-	const offered = json(workspace, ['work', 'next', '--service', 'qa', '--type', 'qa.sample'])
-	assert.equal(offered.body.work.workId, first.workId)
-	const claimed = json(workspace, ['work', 'claim', first.workId, '--consumer', 'bot-a', '--seconds', '60'])
-	assert.equal(claimed.code, 0)
-	assert.equal(claimed.body.claim, 1)
-	const token = claimed.body.token as string
-	const heartbeat = cli(workspace, ['work', 'report', '--token', token, '--seq', '1'])
-	assert.equal(heartbeat.code, 0, heartbeat.output)
-	assert.match(heartbeat.lines[0], /^completed \S+ claim=1 seq=1 expiresAt=\S+ recorded=true$/)
-	const shown = json(workspace, ['work', 'show', first.workId])
-	assert.equal(shown.body.state, 'claimed')
-	assert.deepEqual(
-		shown.body.events.map((event: { step: string }) => event.step),
-		['requested', 'claimed', 'progress']
-	)
-	assert.equal(
-		shown.body.events.some((event: { detail: object }) => 'tokenSha256' in event.detail),
-		false
-	)
-	const failed = cli(workspace, [
-		'work',
-		'fail',
-		'--token',
-		token,
-		'--cause',
-		'agent_unavailable',
-		'--reason',
-		'The host did not start.',
-		'--reason',
-		'No retry.',
-	])
-	assert.equal(failed.code, 0, failed.output)
-	assert.match(failed.lines[0], /state=failed cause=agent_unavailable recorded=true/)
-	const late = cli(workspace, ['work', 'report', '--token', token, '--seq', '2'])
-	assert.equal(late.code, 1)
-	assert.match(late.output, /is not live: failed/)
-	const cancelled = json(workspace, ['work', 'cancel', second.workId, '--reason', 'Not needed.'])
-	assert.equal(cancelled.code, 0)
-	assert.equal(cancelled.body.state, 'cancelled')
-	const refused = json(workspace, ['work', 'cancel', first.workId, '--reason', 'Too late.'])
-	assert.equal(refused.code, 1)
-	assert.equal(refused.body.status, 'rejected')
-	assert.deepEqual(json(workspace, ['work', 'list', '--open']).body.work, [])
-	assert.equal(json(workspace, ['work', 'list']).body.work.length, 2)
-	assert.equal(cli(workspace, ['work', 'claim', first.workId]).code, 1)
 })

@@ -2,8 +2,7 @@ import type { TestContext } from './context.ts'
 import type { PlanCandidate, PlanRequest, Profile } from '../plugin/src/types.ts'
 import type { Store } from '../plugin/src/store.ts'
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,58 +29,34 @@ export async function sandbox(t?: TestContext) {
 	return directory(t)
 }
 
-export function endProcessesIn(workspace: string) {
-	const pids =
-		process.platform === 'darwin'
-			? (
-					spawnSync('/usr/sbin/lsof', ['-nP', '-a', '-d', 'cwd', '-t', workspace], {
-						encoding: 'utf8',
-					}).stdout ?? ''
-				)
-					.trim()
-					.split(/\s+/)
-			: readdirSync('/proc').filter((pid) => {
-					try {
-						return realpathSync(`/proc/${pid}/cwd`) === workspace
-					} catch {
-						return false
-					}
-				})
-	for (const pid of pids.filter((pid) => /^[1-9]\d*$/.test(pid))) {
-		try {
-			process.kill(-Number(pid), 'SIGKILL')
-		} catch {}
-		try {
-			process.kill(Number(pid), 'SIGKILL')
-		} catch {}
-	}
-}
-// Setup records each recipe tool that is on PATH, and asks for a Chrome config when a browser tool is there.
-// A browser or mobile tool beside npm or node on a developer PATH would then change every setup, so the e2e
-// files link the other tools into one folder. A test that needs such a tool adds its own stub.
 export function pathWithoutRecipeTools() {
 	const folder = directory()
-	const linked = new Set<string>()
-	for (const dir of (process.env.PATH ?? '').split(delimiter)) {
-		let names: string[] = []
+	const excluded = new Set(['playwright-cli', 'maestro', 'claude'])
+	const paths: string[] = []
+	for (const source of (process.env.PATH ?? '').split(delimiter)) {
+		let names: string[]
 		try {
-			names = readdirSync(dir)
-		} catch {}
-		for (const name of names) {
-			if (name === 'playwright-cli' || name === 'maestro' || linked.has(name)) continue
-			linked.add(name)
-			symlinkSync(join(dir, name), join(folder, name))
+			names = readdirSync(source)
+		} catch {
+			continue
 		}
+		if (!names.some((name) => excluded.has(name))) {
+			paths.push(source)
+			continue
+		}
+		const filtered = join(folder, String(paths.length))
+		mkdirSync(filtered)
+		for (const name of names) {
+			if (!excluded.has(name)) symlinkSync(join(source, name), join(filtered, name))
+		}
+		paths.push(filtered)
 	}
-	return folder
+	return { path: paths.join(delimiter), folder }
 }
 
 export function directory(t?: TestContext) {
 	const path = mkdtempSync(join(tmpdir(), 'checkmate-test-'))
-	t?.after(() => {
-		endProcessesIn(realpathSync(path))
-		rmSync(path, { recursive: true, force: true })
-	})
+	t?.removeWorkspace(path)
 	return path
 }
 

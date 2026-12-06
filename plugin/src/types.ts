@@ -509,7 +509,7 @@ export type FactoryCleanupReply = {
 export type FactoryDelivery = {
 	build: string
 	instanceId: string
-	instance: {
+	instance?: {
 		entries: Record<string, string>
 		environment?: string
 		build?: string

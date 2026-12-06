@@ -508,6 +508,11 @@ function holdText({ lease, why, detail, cleanup, prepare }: Hold) {
 	return `Work ${lease.workId} gave back ${resourceText(lease)}, but the cleanup of ${lease.markerId} is owed. Run checkmate work recover. If the cleanup command fails, correct it and run checkmate cleanup ${lease.markerId}, or drop the debt: checkmate cleanup ${lease.markerId} --forget.`
 }
 
+// What holds an instance now, one sentence for each hold. A delivery does not redeploy an instance that is held.
+export function instanceHolds(store: Store, targetId: string, instanceId: string) {
+	return holds(store, { targetId, instanceId }).map(holdText)
+}
+
 function sameRequest(a: Pick<Lease, 'workId' | 'claim'>, b: Pick<Lease, 'workId' | 'claim'>) {
 	return a.workId === b.workId && a.claim === b.claim
 }

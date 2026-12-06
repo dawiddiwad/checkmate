@@ -3,15 +3,18 @@ import type { FactoryDelivery, WorkFactoryBuild, WorkFactoryFix } from './types.
 import type { WorkBody } from './work.ts'
 import type { ClaimFix } from './journal.ts'
 import type { Env } from './sessions.ts'
-import { all, canonical, completed, digest, write } from './store.ts'
+import { all, canonical, completed, digest, execute, write } from './store.ts'
 import { requireBuild, requireCondition, schemaProblems, validate } from './contracts.ts'
 import { insertWork, loadWork, ofClaim, openDuplicate, workSubjects } from './work.ts'
 import { noBuiltinFactoryText, routeOf } from './settings.ts'
 import { buildOrder, factoryStates, planClaims } from './journal.ts'
 import { planRequest } from './plans.ts'
-import { checkedInstance, insertInstance, instanceList } from './targets.ts'
+import type { InstanceRecord } from './targets.ts'
+import { checkedInstance, insertInstance, instanceList, sameInstanceValues, startedRuns } from './targets.ts'
+import { instanceHolds } from './leases.ts'
+import { explorationStatus } from './explorers.ts'
 import { buildWait } from './plan-mode.ts'
-import { mergedClaims, openDefectRuns } from './views.ts'
+import { mergedClaims, openDefectRuns, runningExploration } from './views.ts'
 
 export type FixWork = {
 	workId: string
@@ -283,12 +286,15 @@ function messageOf(error: unknown) {
 	return error instanceof Error ? error.message : String(error)
 }
 
-// The checks of a delivered build. A delivery records a new instance with a build that no instance of the target
-// serves. A bad reply gives reasons and never throws.
+// The checks of a delivered build. The build is new: the plan has not tested it, and no instance of the target
+// serves it or served it. The instance is new, or it is an active instance with the same values that nothing uses:
+// then the delivery redeploys it. A bad reply gives reasons and never throws.
 function deliveryCheck(store: Store, work: WorkBody, expected: string | null, reply: unknown) {
 	const { planId, targetId } = work.input as WorkFactoryBuild | WorkFactoryFix
 	if (reply === null)
-		return ['Give the build and its instance in the reply: build, instanceId, and instance with its entries.']
+		return [
+			'Give the build and its instance in the reply: build, instanceId, and for a new instance, instance with its entries.',
+		]
 	const problems = schemaProblems('factory-delivery', reply)
 	if (problems.length) return problems.map((problem) => problem.text)
 	const delivery = reply as FactoryDelivery
@@ -303,22 +309,25 @@ function deliveryCheck(store: Store, work: WorkBody, expected: string | null, re
 		reasons.push(`Work ${work.workId} asks for build ${expected}. The reply gives build ${build}.`)
 	if (buildOrder(store, planId).some((item) => item.build === build))
 		reasons.push(`Plan ${planId} has tested build ${build}. Deliver a build that the plan has not tested.`)
-	if (delivery.instance.build !== undefined && delivery.instance.build.trim() !== build)
+	if (delivery.instance?.build !== undefined && delivery.instance.build.trim() !== build)
 		reasons.push(`The instance serves build ${delivery.instance.build}. The reply gives build ${build}.`)
-	try {
-		const { stored } = checkedInstance(store, {
-			targetId,
-			instanceId: delivery.instanceId,
-			instance: { ...delivery.instance, build },
-		})
-		if (stored)
-			reasons.push(
-				`Instance ${targetId}/${delivery.instanceId} exists. A delivery records a new instance. Use a new instance ID.`
-			)
-	} catch (error) {
-		reasons.push(messageOf(error))
-	}
-	const serving = instanceList(store, targetId).find((instance) => instance.build === build)
+	const instances = instanceList(store, targetId)
+	const existing = instances.find((instance) => instance.instanceId === delivery.instanceId)
+	if (existing) reasons.push(...redeployProblems(store, existing, delivery))
+	else if (!delivery.instance)
+		reasons.push(`Instance ${targetId}/${delivery.instanceId} does not exist. Give its entries in instance.`)
+	else
+		try {
+			checkedInstance(store, {
+				targetId,
+				instanceId: delivery.instanceId,
+				instance: { ...delivery.instance, build },
+			})
+		} catch (error) {
+			reasons.push(messageOf(error))
+		}
+	const serving = instances.find((instance) => instance.build === build)
+	const before = instances.find((instance) => instance.earlierBuilds.includes(build))
 	if (serving)
 		reasons.push(
 			`Instance ${targetId}/${serving.instanceId} serves build ${build} already. Deliver a build that is new.${
@@ -327,20 +336,68 @@ function deliveryCheck(store: Store, work: WorkBody, expected: string | null, re
 					: ''
 			}`
 		)
+	else if (before)
+		reasons.push(
+			`Instance ${targetId}/${before.instanceId} served build ${build} before. Deliver a build that is new.`
+		)
 	return reasons
 }
 
-// Records the delivered instance with the build in the finish write.
+// Why a delivery cannot redeploy an existing instance: it is retired, the reply gives other values, or a test uses
+// it. A use is a hold of a lease, a started run with no result, or a running exploration.
+function redeployProblems(store: Store, instance: InstanceRecord, delivery: FactoryDelivery) {
+	const { targetId, instanceId } = instance
+	const subject = `${targetId}/${instanceId}`
+	if (instance.retired)
+		return [`Instance ${subject} is retired. Deliver to an active instance or use a new instance ID.`]
+	const reasons: string[] = []
+	if (delivery.instance)
+		try {
+			if (!sameInstanceValues(store, targetId, instanceId, delivery.instance))
+				reasons.push(
+					`Instance ${subject} exists with other values. An instance does not change. Leave instance out to redeploy, or use a new instance ID.`
+				)
+		} catch (error) {
+			reasons.push(messageOf(error))
+		}
+	const exploring = all<{ exploration_id: string }>(
+		store,
+		'SELECT exploration_id FROM explorations WHERE target_id = ? AND instance_id = ? ORDER BY rowid',
+		targetId,
+		instanceId
+	)
+		.map((row) => explorationStatus(store, row.exploration_id))
+		.filter((status) => runningExploration.includes(status.state))
+	const uses = [
+		...instanceHolds(store, targetId, instanceId).map((text) => text.replace(/\.$/, '')),
+		...startedRuns(store, targetId, instanceId).map((runId) => `run ${runId} is started`),
+		...exploring.map((status) => `exploration ${status.explorationId} is running`),
+	]
+	for (const use of uses)
+		reasons.push(
+			`Instance ${subject} is in use, so its build cannot change now: ${use}. Finish again when it is free, or deliver to a new instance ID.`
+		)
+	return reasons
+}
+
+// Records the delivery in the finish write: a new instance with the build, or a redeploy of an existing instance.
 function deliver(store: Store, work: WorkBody, reply: unknown, operationId: string) {
 	const { planId, targetId } = work.input as WorkFactoryBuild | WorkFactoryFix
 	const delivery = reply as FactoryDelivery
 	const build = requireBuild(delivery.build, 'build')
-	insertInstance(store, operationId, {
-		targetId,
-		instanceId: delivery.instanceId,
-		instance: { ...delivery.instance, build },
-	})
-	return { planId, targetId, build, instanceId: delivery.instanceId }
+	const { instanceId } = delivery
+	const redeployed = instanceList(store, targetId).some((instance) => instance.instanceId === instanceId)
+	if (redeployed)
+		execute(
+			store,
+			'INSERT INTO instance_builds (target_id, instance_id, build, operation_id) VALUES (?, ?, ?, ?)',
+			targetId,
+			instanceId,
+			build,
+			operationId
+		)
+	else insertInstance(store, operationId, { targetId, instanceId, instance: { ...delivery.instance, build } })
+	return { planId, targetId, build, instanceId, redeployed }
 }
 
 export function buildCheck(store: Store, work: WorkBody, reply: unknown) {

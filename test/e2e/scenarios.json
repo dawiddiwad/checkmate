@@ -463,5 +463,23 @@
 		"name": "Keep permission open after a built-in Oracle claim expires",
 		"status": "covered",
 		"test": "An expired built-in Oracle claim leaves its permission open until the request deadline"
+	},
+	{
+		"number": 77,
+		"name": "Request QA revision after a built-in Oracle gap answer",
+		"status": "covered",
+		"test": "A built-in Oracle gap answer requests its linked QA revision"
+	},
+	{
+		"number": 78,
+		"name": "Replace a live Oracle claim on a route change",
+		"status": "covered",
+		"test": "A route change replaces a live built-in approval in the settings write"
+	},
+	{
+		"number": 79,
+		"name": "Start Oracle work after a CLI run finish",
+		"status": "covered",
+		"test": "A CLI run finish dispatches the built-in result Oracle with no UI"
 	}
 ]

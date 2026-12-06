@@ -122,7 +122,7 @@ function answer(workspace: string, gapId: string, env: Record<string, string> = 
 	)
 }
 
-function passRun(opened: Store, runId: string, build: string) {
+function recordPassingRun(opened: Store, runId: string, build: string) {
 	begin(opened, runId, ['T1'], build)
 	check(opened, runId, 'T1.A1', 'passed', { observed: '400 PLN' })
 	checkAssertion(opened, actor, {
@@ -133,6 +133,10 @@ function passRun(opened: Store, runId: string, build: string) {
 		evidence: [{ file: evidenceFile(opened, runId, 'items.txt', '1 item') }],
 	})
 	closeTest(opened, actor, { runId, testId: 'T1' })
+}
+
+function passRun(opened: Store, runId: string, build: string) {
+	recordPassingRun(opened, runId, build)
 	finishRun(opened, actor, { runId, completion: 'completed', cleanup: 'completed', cleanupReason: 'Closed.' })
 }
 
@@ -479,6 +483,92 @@ test('A CLI plan save dispatches the confirmed approval route with no UI', async
 	const workId = latest(opened, approveKey(opened, 1))
 	assert.equal((await packedWork(workspace, host.env, 'wait', workId, '--timeout', '10')).state, 'result')
 	assertOracleDecision(opened, workId, 'plan approve')
+})
+
+test('A built-in Oracle gap answer requests its linked QA revision', async ({ t }) => {
+	const { workspace, opened } = planned(t)
+	saveServices(opened, actor, {
+		...defaultServices,
+		qa: { consumer: 'external', name: 'reviser' },
+		types: { 'oracle.answer': { consumer: 'builtin', confirmed: 'ai-oracle', harness: 'claude' } },
+		next: { ...defaultServices.next, reviseAfterAnswer: true },
+	})
+	const workId = latest(opened, answerWait('checkout', 'G1').key)
+	const host = oracleHost(t, 'checkout', [
+		['gap', 'answer', 'checkout', 'G1', '--kind', 'defer', '--value', 'Later', '--rationale', decisionReason],
+	])
+	assert.equal((await packedWork(workspace, host.env, 'run', workId)).state, 'result')
+	assertOracleDecision(opened, workId, 'gap answer')
+	const link = one<{ work_id: string | null; reason: string | null; type: string | null }>(
+		opened,
+		'SELECT l.work_id, l.reason, w.type FROM work_links l LEFT JOIN work w USING (work_id) WHERE l.cause = ?',
+		workId
+	)!
+	assert.equal(link.reason, null)
+	assert(link.work_id)
+	assert.equal(link.type, 'qa.revise')
+	assert.equal(events(opened, link.work_id)[0].operation_id, operationOf(opened, 'gap answer'))
+})
+
+test('A route change replaces a live built-in approval in the settings write', async ({ t }) => {
+	const { workspace, opened } = planned(t)
+	const key = approveKey(opened, 1)
+	const old = latest(opened, key)
+	routeBuiltin(opened, 'oracle.approve')
+	const route = { ...defaultServices, types: { 'oracle.approve': { consumer: 'external', name: 'reviewer' } } }
+	const host = fakeClaude(t, {
+		oracle: {
+			before: [
+				{
+					argv: ['services', 'save', '--actor', 'operator'],
+					env: { CHECKMATE_WORK: null },
+					stdin: JSON.stringify(route),
+				},
+			],
+			run: [['plan', 'approve', 'checkout@1', '--rationale', decisionReason]],
+			response: { status: 'completed', subject: 'checkout', reasons: [] },
+		},
+	})
+	await packedWork(workspace, host.env, 'run', old)
+	const fresh = latest(opened, key)
+	assert.notEqual(fresh, old)
+	const cancelled = events(opened, old).find((event) => event.step === 'cancelled')
+	assert(cancelled)
+	assert.equal(cancelled.operation_id, operationOf(opened, 'setting set'))
+	assert.equal(events(opened, fresh)[0].operation_id, cancelled.operation_id)
+	assert.equal((await packedWork(workspace, host.env, 'claim', fresh, '--consumer', 'reviewer')).claim, 1)
+	assert.deepEqual(steps(opened, fresh), ['requested', 'claimed'])
+})
+
+test('A CLI run finish dispatches the built-in result Oracle with no UI', async ({ t }) => {
+	const { workspace, opened } = finishedPlan(t)
+	recordPassingRun(opened, 'run-1', 'build-1')
+	routeBuiltin(opened, 'oracle.accept')
+	const host = oracleHost(t, 'run-1', [['result', 'accept', 'run-1', '--rationale', decisionReason]])
+	const finish = spawnSync(
+		process.execPath,
+		[
+			binary,
+			'run',
+			'finish',
+			'run-1',
+			'--completion',
+			'completed',
+			'--cleanup',
+			'completed',
+			'--cleanup-reason',
+			'Closed.',
+		],
+		{ cwd: workspace, env: { ...process.env, CHECKMATE_ACTOR: actor, ...host.env }, encoding: 'utf8' }
+	)
+	assert.equal(finish.status, 0, finish.stdout + finish.stderr)
+	const workId = latest(opened, acceptWait('run-1').key)
+	assert(
+		showWork(opened, workId).data.runner || steps(opened, workId).includes('claimed'),
+		'Oracle runner did not start'
+	)
+	assert.equal((await packedWork(workspace, host.env, 'wait', workId, '--timeout', '10')).state, 'result')
+	assertOracleDecision(opened, workId, 'result accept')
 })
 
 test('An Oracle host records its usage when a person decides first', async ({ t }) => {
@@ -1044,13 +1134,18 @@ test('A guarded approval follows its own route, and a consumer claim cannot prom
 		types: { 'oracle.approve': { consumer: 'external', name: 'bot-b' } },
 	})
 	guardWorkWrites(opened, held.data.token as string)
+	assert.throws(approve, /The claim of .* is not live: cancelled/)
+	opened.work = undefined
+	const wrong = claimWork(opened, actor, { workId: latest(opened, key), consumer: 'bot-a' })
+	guardWorkWrites(opened, wrong.data.token as string)
 	assert.throws(approve, /Its route is external, so bot-a cannot decide it/)
 	opened.work = undefined
 	saveServices(opened, actor, {
 		...defaultServices,
 		types: { 'oracle.approve': { consumer: 'external', name: 'bot-a' } },
 	})
-	guardWorkWrites(opened, held.data.token as string)
+	const right = claimWork(opened, actor, { workId: latest(opened, key), consumer: 'bot-a' })
+	guardWorkWrites(opened, right.data.token as string)
 	approve()
 	opened.work = undefined
 	assert.deepEqual(steps(opened, latest(opened, key)), ['requested', 'claimed', 'result'])

@@ -1,7 +1,7 @@
 [
   {
     "screen": "chat-live",
-    "route": "/chats/bd10764e-50c4-4a40-b362-5144ee20d47b",
+    "route": "/chats/dc9ba4a2-091e-4d1a-b06c-1476d776c7a6",
     "design": "ScreenPlanChats",
     "files": {
       "crt": "chat-live--crt.png",
@@ -240,6 +240,16 @@
     }
   },
   {
+    "screen": "plan-links",
+    "route": "/plans/gift-cards@1#links",
+    "design": "ScreenPlanOverview",
+    "files": {
+      "crt": "plan-links--crt.png",
+      "contrast": "plan-links--contrast.png",
+      "plain": "plan-links--plain.png"
+    }
+  },
+  {
     "screen": "plan-defects-fix",
     "route": "/plans/gift-wrap@1",
     "design": "ScreenPlanOverview",
@@ -261,7 +271,7 @@
   },
   {
     "screen": "plan-chat",
-    "route": "/plans/checkout?chat=25711d92-7995-43f2-85c1-4749fe197e64",
+    "route": "/plans/checkout?chat=d25a0d47-959e-4b3d-b6f8-830b6a2bf1a8",
     "design": "ScreenPlanChats",
     "files": {
       "crt": "plan-chat--crt.png",
@@ -271,7 +281,7 @@
   },
   {
     "screen": "chat-ended",
-    "route": "/chats/f7d6a7ef-d192-4e8a-ab9f-26ac8cfef077",
+    "route": "/chats/70fcfcf7-6e6a-42cd-a7df-f878295e7831",
     "design": "ScreenPlanChats",
     "files": {
       "crt": "chat-ended--crt.png",
@@ -480,8 +490,18 @@
     }
   },
   {
+    "screen": "settings-services-next",
+    "route": "/settings/services?section=next",
+    "design": "none — SetupRow BIOS page",
+    "files": {
+      "crt": "settings-services-next--crt.png",
+      "contrast": "settings-services-next--contrast.png",
+      "plain": "settings-services-next--plain.png"
+    }
+  },
+  {
     "screen": "work-human-route",
-    "route": "/work/01M95MG2NCFMX5EZBC241VQP8G",
+    "route": "/work/01M95ND8VG1GDP7S96CY962QG6",
     "design": "none — ScreenItem / ScreenNewRequest pattern",
     "files": {
       "crt": "work-human-route--crt.png",
@@ -491,7 +511,7 @@
   },
   {
     "screen": "work-taken",
-    "route": "/work/01M95MG2NCFMX5EZBC241VQP8K",
+    "route": "/work/01M95ND8VG1GDP7S96CY962QG9",
     "design": "none — ScreenItem / ScreenNewRequest pattern",
     "files": {
       "crt": "work-taken--crt.png",
@@ -501,7 +521,7 @@
   },
   {
     "screen": "work-oracle-answer",
-    "route": "/work/01M95KD9BNN5FMFS5AZFA2EKSV",
+    "route": "/work/01M95MAFJ7AGS15V6E1HBQNF1J",
     "design": "none — ScreenItem / ScreenNewRequest pattern",
     "files": {
       "crt": "work-oracle-answer--crt.png",
@@ -511,7 +531,7 @@
   },
   {
     "screen": "work-qa-execute",
-    "route": "/work/01M95MG2NCFMX5EZBC241VQP9X",
+    "route": "/work/01M95ND8VG1GDP7S96CY962QHP",
     "design": "none — ScreenItem / ScreenNewRequest pattern",
     "files": {
       "crt": "work-qa-execute--crt.png",
@@ -521,7 +541,7 @@
   },
   {
     "screen": "work-factory-fix",
-    "route": "/work/01M95MG2NCFMX5EZBC241VQP8B",
+    "route": "/work/01M95ND8VG1GDP7S96CY962QG1",
     "design": "none — ScreenItem / ScreenNewRequest pattern",
     "files": {
       "crt": "work-factory-fix--crt.png",
@@ -531,7 +551,7 @@
   },
   {
     "screen": "work-factory-delivered",
-    "route": "/work/01M95MG2NCFMX5EZBC241VQP80",
+    "route": "/work/01M95ND8VG1GDP7S96CY962QFP",
     "design": "none — ScreenItem / ScreenNewRequest pattern",
     "files": {
       "crt": "work-factory-delivered--crt.png",
@@ -541,7 +561,7 @@
   },
   {
     "screen": "work-failed",
-    "route": "/work/01M92VD3Z9TRYVXBQKHMWSNZTC",
+    "route": "/work/01M92WAA9XK5E1CDC3WN5BXN9C",
     "design": "none — ScreenItem / ScreenNewRequest pattern",
     "files": {
       "crt": "work-failed--crt.png",
@@ -551,7 +571,7 @@
   },
   {
     "screen": "work-expired",
-    "route": "/work/01M95MG2NCFMX5EZBC241VQP6D",
+    "route": "/work/01M95ND8VG1GDP7S96CY962QE3",
     "design": "none — ScreenItem / ScreenNewRequest pattern",
     "files": {
       "crt": "work-expired--crt.png",
@@ -561,7 +581,7 @@
   },
   {
     "screen": "work-lease-wait",
-    "route": "/work/01M95MG2NCFMX5EZBC241VQP9H",
+    "route": "/work/01M95ND8VG1GDP7S96CY962QHA",
     "design": "none — ScreenItem / ScreenNewRequest pattern",
     "files": {
       "crt": "work-lease-wait--crt.png",
@@ -571,12 +591,22 @@
   },
   {
     "screen": "work-fenced",
-    "route": "/work/01M95MG2NCFMX5EZBC241VQPAG",
+    "route": "/work/01M95ND8VG1GDP7S96CY962QJ9",
     "design": "none — ScreenItem / ScreenNewRequest pattern",
     "files": {
       "crt": "work-fenced--crt.png",
       "contrast": "work-fenced--contrast.png",
       "plain": "work-fenced--plain.png"
+    }
+  },
+  {
+    "screen": "work-link",
+    "route": "/work/01M95ND8VG1GDP7S96CY962QGJ",
+    "design": "none — ScreenItem / ScreenNewRequest pattern",
+    "files": {
+      "crt": "work-link--crt.png",
+      "contrast": "work-link--contrast.png",
+      "plain": "work-link--plain.png"
     }
   }
 ]

@@ -54,7 +54,7 @@ export function explorationWork(store: Store, explorationId: string) {
 }
 
 // The state of the work of each phase of an exploration. A phase ends as its work ends: the work is the
-// one record of failure, cancel and expiry. An exploration in a session has no work.
+// one record of failure, cancel and expiry.
 export type PhaseWork = { explore?: WorkState['state']; follow?: WorkState['state'] }
 
 export function phaseWork(store: Store, explorationId: string, now = new Date()): PhaseWork {
@@ -74,11 +74,14 @@ export function phaseWork(store: Store, explorationId: string, now = new Date())
 }
 
 // A start for a consumer that is not built in planned no local run: it checked no host, no tool rules,
-// and prepared no data. The built-in consumer does not run it, also when the route changes later.
+// and prepared no data. The built-in consumer does not run it, also when the route changes later. A test
+// in a host session is the work of that session: the session claims it with its first step.
 export function consumerOnly(store: Store, work: WorkBody) {
 	const { explorationId } = work.input as Partial<WorkQaExplore | WorkQaFollow>
 	if (typeof explorationId !== 'string') return undefined
 	const events = explorationEvents(store, explorationId)
+	if (startOf(events)?.path === 'session')
+		return `Work ${work.workId} waits for its host session. The built-in consumer does not run a test of a session. Run checkmate explore next ${explorationId} in that session, or cancel the work.`
 	const plan = work.type === 'qa.follow' ? events.findLast((item) => item.step === 'follow')?.detail : startOf(events)
 	return plan?.path === 'consumer'
 		? `Work ${work.workId} was requested for a consumer that is not built in. The built-in consumer cannot run it. Cancel it, then start a new test.`

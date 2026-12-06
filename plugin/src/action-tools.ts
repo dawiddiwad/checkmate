@@ -144,6 +144,10 @@ const stepsStarted: NextAction = {
 	action: 'tester_steps_started',
 	instruction: `Dispatch these actions with the Agent tool. Then call ${call('tester_steps_started', 'explorationId', 'names')} with the names that you started.`,
 }
+const leaseWait = (seconds: number): NextAction => ({
+	action: 'next_tester_steps',
+	instruction: `The test waits for a lease. Start no agent. Wait ${seconds} seconds, then call ${call('next_tester_steps', 'explorationId')} again. ${untilFinished}`,
+})
 const finished: NextAction = {
 	action: 'test_status',
 	instruction: `The exploration is finished. Call ${call('test_status', 'explorationId', 'report')} with report true.`,
@@ -167,8 +171,15 @@ function hostReply(store: Store, name: ActionName, reply: Reply): Reply | undefi
 	let next: NextAction | undefined
 	let data = reply.data
 	if (name === 'next_tester_steps' && done) {
-		const [first] = reply.data.actions as Array<{ action: string }>
-		next = first.action === 'finished' ? finished : first.action === 'wait' ? stepDone : stepsStarted
+		const [first] = reply.data.actions as Array<{ action: string; retryAfterSeconds?: number }>
+		next =
+			first.action === 'finished'
+				? finished
+				: first.retryAfterSeconds !== undefined
+					? leaseWait(first.retryAfterSeconds)
+					: first.action === 'wait'
+						? stepDone
+						: stepsStarted
 	} else if (name === 'tester_steps_started' && done) next = stepDone
 	else if (name === 'tester_step_done' && done) {
 		const { event, state, ...rest } = reply.data

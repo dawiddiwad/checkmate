@@ -2578,6 +2578,8 @@ test('Wait on a paused exploration — the driver burns the timeout instead of a
 		'broken',
 		'--session'
 	)
+	// The first step claims the work of the session. A pause runs under that claim.
+	await ok('explore', 'next', started.explorationId)
 	await ok('explore', 'pause', started.explorationId, '--reason', 'Shipping rule needs a decision.')
 	const began = Date.now()
 	const waited = await ok('explore', 'wait', started.explorationId, '--timeout', '60')

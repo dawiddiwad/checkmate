@@ -184,6 +184,20 @@ function stopChoice(n: number) {
 	return choice(n, 'Stop this work…', { type: 'button', 'data-act': 'stop-work' }, 'quiet')
 }
 
+// A chat turn belongs to its chat. A person stops it here, and does not take it.
+function turnMove(detail: WorkDetail) {
+	const { chatId, requestId } = detail.work.input as { chatId: string; requestId: string }
+	const open = detail.state === 'requested' || detail.state === 'claimed'
+	return html`<section class="sc-card" aria-labelledby="work-turn-h">
+		<h2 id="work-turn-h">Chat turn</h2>
+		<p>
+			Core owns this work. A person does not take it.
+			<a href="/chats/${chatId}/messages/${requestId}">Open turn ${requestId} in its chat</a>
+		</p>
+		${open ? html`<div class="sc-row-btns" data-choose>${stopChoice(1)}</div>` : outcome(detail)}
+	</section>`
+}
+
 function oracleHref(store: Store, detail: WorkDetail) {
 	if (detail.work.type === 'oracle.permit') return '/permissions'
 	const item = needsYou(store).items.find((each) => each.workId === detail.work.workId)
@@ -704,6 +718,7 @@ function outcomeMove(detail: WorkDetail) {
 function move(store: Store, context: Context, detail: WorkDetail, state: WorkPageState, types: WorkTypes) {
 	const { type, workId } = detail.work
 	if (isOracleWork(type)) return oracleMove(store, detail)
+	if (type === 'assistant.turn') return turnMove(detail)
 	if (!isRouted(type)) return html`<p>Core owns this work. A person does not take it.</p>`
 	if (detail.state === 'requested') return takeMove(context, detail)
 	if (detail.state !== 'claimed') return outcomeMove(detail)
@@ -875,7 +890,8 @@ export function workPage(
 	const { work } = detail
 	const title = `${work.type} · ${work.subject}`
 	const routed = isRouted(work.type) && !isOracleWork(work.type)
-	const stoppable = routed && (detail.state === 'requested' || detail.state === 'claimed')
+	const stoppable =
+		(routed || work.type === 'assistant.turn') && (detail.state === 'requested' || detail.state === 'claimed')
 	const crumbs: Array<[string, string | null]> = [
 		['Activity', '/activity'],
 		[workId, null],

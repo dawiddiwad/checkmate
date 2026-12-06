@@ -30,3 +30,41 @@ export function defaultActor(workspace: string, env: Record<string, string | und
 		return undefined
 	}
 }
+
+// The commands of a person. An agent of a claim cannot run them, with or without a token.
+export const personCommands = [
+	'work cancel',
+	'work claim',
+	'work recover',
+	'qa setup',
+	'qa plan',
+	'qa revise',
+	'qa execute',
+	'factory build',
+	'factory fix',
+	'claim handoff',
+	'services save',
+	'plan mode',
+	'plan promote',
+	'test',
+	'explore start',
+	'explore follow',
+	'explore finish',
+	'explore stop',
+	'explore permit',
+	'run begin',
+	'run resume',
+	'scope drop',
+	'harvest',
+]
+export const oracleDecisions = [
+	'gap answer',
+	'claim accept',
+	'claim reject',
+	'plan approve',
+	'plan reject',
+	'result accept',
+	'result reject',
+]
+// What is reserved for a person, the assistant prepares and the person confirms.
+export const assistantProposes = [...personCommands, ...oracleDecisions]

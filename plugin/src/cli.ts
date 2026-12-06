@@ -66,8 +66,9 @@ import {
 import { exportExploration, exportPlan, exportRun, explorationFormats, formats, runFormats } from './render.ts'
 import { startUi } from './ui/server.ts'
 import { contactUi, withUiStartupLock } from './ui/lifecycle.ts'
-import { defaultActor, hostSession, requestOfEnv } from './actor.ts'
-import { changesOf } from './requests.ts'
+import { assistantProposes, defaultActor, hostSession, personCommands, requestOfEnv } from './actor.ts'
+import { changesOf, proposalText } from './requests.ts'
+import { proposeCommand } from './assistant.ts'
 import { explorationModes, openExploration } from './explorations.ts'
 import type { Claim } from './journal.ts'
 import { decideClaim, logEntries, planClaims, readEntries } from './journal.ts'
@@ -3091,13 +3092,14 @@ function unknownCommand(words: string[]) {
 	)
 }
 
+function flagKinds(name: string): Record<string, FlagKind> {
+	const command = commands[name]
+	return { ...globalFlags, ...command.flags, ...(command.write ? { actor: 'value' as const } : {}) }
+}
+
 function parse(name: string, tokens: string[]) {
 	const command = commands[name]
-	const flags: Record<string, FlagKind> = {
-		...globalFlags,
-		...command.flags,
-		...(command.write ? { actor: 'value' as const } : {}),
-	}
+	const flags = flagKinds(name)
 	const wrong = (message: string) => new Refusal('malformed', message, usage(name))
 	const args: Args = {}
 	const positionals: string[] = []
@@ -3229,7 +3231,34 @@ function readJson(text: string) {
 	}
 }
 
-const personCommands = /^(work (cancel|claim|recover)|qa |factory |claim handoff$|services save|plan (mode|promote)$)/
+// The argv of a proposal, without the options that the confirm sets itself: the wait, the workspace, the
+// actor, and the output format. The options are read as the parser reads them, so the value of another
+// option is never dropped.
+function proposalArgv(name: string, argv: string[]) {
+	const flags = flagKinds(name)
+	const words = name.split(' ').length
+	const kept = argv.slice(0, words)
+	for (let index = words; index < argv.length; index++) {
+		const word = argv[index]
+		const kind = word.startsWith('--') ? flags[word.slice(2)] : undefined
+		const taken = kind !== undefined && kind !== 'switch' ? [word, argv[++index]] : [word]
+		if (!['--wait', '--workspace', '--actor', '--json'].includes(kind === undefined ? '' : word))
+			kept.push(...taken)
+	}
+	return kept.filter((word) => word !== undefined)
+}
+
+function propose(store: Store, name: string, argv: string[], args: Args, io: Io, actor: string) {
+	const command = commands[name]
+	const reads = command.stdin === true || argv.includes('-')
+	const subject = command.positionals.length ? String(args[positionalName(command.positionals[0])] ?? '') : ''
+	return proposeCommand(store, io.env, actor, {
+		command: name,
+		argv: proposalArgv(name, argv),
+		stdin: reads ? io.stdin() : null,
+		...(subject ? proposalText(store, name, subject, args) : { description: name, fields: [] }),
+	})
+}
 
 export function run(argv: string[], io: Io): Outcome {
 	if (argv[0] === '--version') return { code: 0, output: version() }
@@ -3268,8 +3297,15 @@ export function run(argv: string[], io: Io): Outcome {
 	)
 	let store: Store | undefined
 	try {
-		if (personCommands.test(name)) requirePerson(name, io.env)
 		const actor = command.write ? (value(args, 'actor') ?? defaultActor(workspace, io.env)) : undefined
+		if (assistantProposes.includes(name) && io.env.CHECKMATE_WORK) {
+			store = openStore(workspace)
+			const proposed = propose(store, name, argv, args, io, actor ?? '')
+			if (proposed) return { code: 0, output: format(proposed, json, undefined, host) }
+			closeStore(store)
+			store = undefined
+		}
+		if (personCommands.includes(name)) requirePerson(name, io.env)
 		const context: Context = {
 			cwd: io.cwd,
 			actor,

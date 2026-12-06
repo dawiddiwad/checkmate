@@ -188,9 +188,31 @@ async function streamRequest(reply) {
 		const answer = await askHooks(asking)
 		if (answer.includes('"behavior":"deny"')) denials.push({ tool_name: asking.name, tool_input: asking.input })
 	}
-	for (const argv of spec.run ?? []) {
-		const done = require('node:child_process').spawnSync(process.execPath, [process.env.FAKE_CHECKMATE_CLI, ...argv, '--workspace', process.cwd()], { encoding: 'utf8', env: process.env })
+	for (const item of spec.run ?? []) {
+		const argv = Array.isArray(item) ? item : item.argv
+		const env = { ...process.env }
+		for (const [name, value] of Object.entries(item.env ?? {})) value === null ? delete env[name] : (env[name] = value)
+		const done = require('node:child_process').spawnSync(process.execPath, [process.env.FAKE_CHECKMATE_CLI, ...argv, '--workspace', process.cwd()], { encoding: 'utf8', env, input: item.stdin ?? '' })
 		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'ran ' + argv.join(' ') + ' ' + done.status + '\\n')
+		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'said ' + JSON.stringify((done.stdout + done.stderr).trim()) + '\\n')
+	}
+	if (spec.spawn) {
+		// A detached child with the owner mark, and a child in the group of this host without the mark.
+		const { spawn } = require('node:child_process')
+		const sleep = ['-e', 'setTimeout(() => {}, 60000)']
+		const marked = spawn(process.execPath, sleep, { detached: true, stdio: 'ignore', env: process.env })
+		const unmarked = { ...process.env }
+		delete unmarked.CHECKMATE_OWNER
+		const sibling = spawn(process.execPath, sleep, { stdio: 'ignore', env: unmarked })
+		marked.unref()
+		sibling.unref()
+		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'spawned ' + marked.pid + ' ' + sibling.pid + '\\n')
+		process.on('SIGTERM', () => {
+			delete unmarked.CHECKMATE_WORK
+			const read = require('node:child_process').spawnSync(process.execPath, [process.env.FAKE_CHECKMATE_CLI, 'query', "SELECT count(*) AS n FROM work_events WHERE step = 'cancelled'", '--json', '--workspace', process.cwd()], { encoding: 'utf8', env: unmarked })
+			appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'signalled cancelled=' + JSON.parse(read.stdout).rows[0].n + '\\n')
+			process.exit(143)
+		})
 	}
 	if (spec.hang) {
 		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'hanging\\n')

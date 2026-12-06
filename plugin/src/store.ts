@@ -25,7 +25,7 @@ export type Store = {
 export type Operation = { actor: string | undefined; command: string; subject: string; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '14'
+const schemaVersion = '15'
 
 export class WorkspaceSchemaError extends Error {}
 

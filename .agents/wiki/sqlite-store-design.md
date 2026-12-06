@@ -2,7 +2,7 @@
 
 > **Agent only:** This file contains repository or workflow instructions for coding agents.
 
-Status: implemented. This is the original design record for implementers. The user manual is in `docs/`. Contract version: `toolkit-2`. Schema version of this design: 2. The current schema version is 14; `plugin/src/store.ts` has the current tables. All open questions of the first draft are resolved in section 3. Later changes are noted in the sections.
+Status: implemented. This is the original design record for implementers. The user manual is in `docs/`. Contract version: `toolkit-2`. Schema version of this design: 2. The current schema version is 15; `plugin/src/store.ts` has the current tables. All open questions of the first draft are resolved in section 3. Later changes are noted in the sections.
 
 ## 1. Goals
 
@@ -81,7 +81,7 @@ All tables use `STRICT`. Foreign keys are on. The database uses WAL mode and `bu
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
--- contractVersion = toolkit-2, schemaVersion = 2 at this design, 12 now (other versions are refused)
+-- contractVersion = toolkit-2, schemaVersion = 2 at this design, 15 now (other versions are refused)
 
 CREATE TABLE operations (
   id TEXT PRIMARY KEY,            -- ULID

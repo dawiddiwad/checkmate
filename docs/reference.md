@@ -1,6 +1,6 @@
 # CLI and record reference
 
-This version uses schema version 14 of the workspace database. Schema version 14 adds the table `instance_builds`: one row for each redeploy of an instance by a Factory delivery. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
+This version uses schema version 15 of the workspace database. Schema version 15 keeps each chat turn as `assistant.turn` work and each proposal of the assistant as an event of its turn. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
 
 Use `checkmate --help` for the complete command list from the installed version. Add `--json` for structured output. Add `--workspace <path>` to use another project directory.
 
@@ -428,9 +428,35 @@ Checkmate starts at most one runner for each attempt of a work. It marks the att
 - A runner that cannot start leaves the attempt unmarked and the work `requested`. The reply of the request says so in `runner`. The next start tries again.
 - A runner that starts but stops before it claims leaves its attempt marked. Checkmate does not start that attempt again. `work list` and `work show` show the runner as `stranded`, Settings > Services shows a notice, and the review UI writes it to its log. Run `checkmate work run <workId>` to take the work. When a claim of a later attempt expires, Checkmate starts a runner for the next attempt as usual.
 
-`assistant.turn` has no route, so Checkmate starts no runner for it.
+`assistant.turn` has no route. Core runs it. See [Chat turns](#chat-turns).
 
 `next` holds the links that request the next work automatically: `reviseAfterAnswer`, `fixAfterAcceptedClaim`, `retestAfterBuild`, `planAfterBuild`, and `exploreAgain` with `maxExplorations`. Each link is off by default. In this version no link requests work yet. For example, an answer does not request `qa.revise`.
+
+### Chat turns
+
+Each message in Chats is one `assistant.turn` work. The message and its work are one write. The subject of the work is the chat ID, and its dedupe key is `assistant.turn:<requestId>`. The work has one attempt and no deadline. `checkmate work show <workId>` and `checkmate work wait <workId>` give the answer.
+
+- The review UI starts the runner of the turn after the message. The runner claims the turn as `assistant:<harness>`.
+- At most 3 turns run at one time. A chat runs one turn at a time, in order. A turn runs while its claim has no stored end, also after its claim time, and while a process of its claim is left. The claim write checks this rule. A turn that waits starts when the rule passes, while the review UI runs. A command of the CLI does not start a turn, and `work next` does not offer one.
+- The state of a turn comes from its work: `requested` is waiting, `claimed` is running, `result` is answered, `failed` is failed, `cancelled` is stopped, and `expired` is interrupted. Checkmate does not run a turn again.
+- Stop cancels the work of the turn. A turn continues when the review UI stops.
+- A person cannot take or claim a turn.
+
+The assistant is an agent of its turn, not a person. Its writes have the work ID of the turn, so "Saved this turn" lists them. It does not decide for the oracle and does not start or stop work. These commands are reserved for a person: `gap answer`, `claim accept`, `claim reject`, `plan approve`, `plan reject`, `result accept`, `result reject`, `work cancel`, `work claim`, `work recover`, `qa setup`, `qa plan`, `qa revise`, `qa execute`, `factory build`, `factory fix`, `claim handoff`, `services save`, `plan mode`, `plan promote`, `test`, `explore start`, `explore follow`, `explore finish`, `explore stop`, `explore permit`, `run begin`, `run resume`, `scope drop`, and `harvest`.
+
+Under the claim of a turn, such a command runs nothing. Checkmate keeps it as a proposal of the turn, for example `P1`, and replies with the status `needs_decision` and exit code 0. The proposal keeps the arguments without `--wait`, `--workspace`, `--actor`, and `--json`, and the standard input. The arguments and the standard input are each up to 64 KB. A proposal to answer a gap shows the gap question and the proposed answer as two separate fields.
+
+The chat shows each proposal under "Proposed, you decide".
+
+- Confirm runs the command as you, with no claim, and shows its result.
+- Dismiss closes the proposal. Nothing runs.
+- Each proposal is decided once.
+- Confirm the proposals of a turn in order. A confirm is refused while an earlier proposal of the turn is not decided: `Decide P1 first.` Dismiss has no order.
+- The chat shows the input of a proposal in full. It replaces each control character and each character that changes the direction of text with the replacement character U+FFFD.
+- The review UI refuses each form from a process of a claim.
+- When the review UI cannot check the process that sent a form, for example because `lsof` is not found, it refuses a Confirm and a Dismiss of a proposal. It accepts the other forms from that process.
+
+A decision of the oracle under the claim of a turn is refused in its write: `The assistant does not decide for the oracle.` The host tools `start_test`, `follow_test`, `begin_run`, and `resume_run` are refused for a process of a claim.
 
 ### Oracle work
 
@@ -575,6 +601,7 @@ These are the known limits:
 - Between the last read of a mark and the signal, a process can end and another process can get its ID. This time is very short.
 - macOS hides the environment of its own system programs, such as `/bin/sh` and `/usr/bin/curl`. Checkmate cannot prove such a process. If the runner recorded it, it is reported. If it started and lost its parent between two records, Checkmate does not know it.
 - A process that removes the mark from its environment is not proven, with the same result.
+- A process that removes the mark from its own environment is not known as an agent. The CLI and the review UI take it for a person. The broad allow rules of your harness can let the assistant do this with no prompt. Keep the allow rules of the assistant narrow.
 - A runner that you start by hand with `checkmate work run` has no mark. Its children end. The runner itself gets no signal and exits by itself when its claim ends.
 
 Checkmate prefers a process that stays alive to a signal to a process of another program.

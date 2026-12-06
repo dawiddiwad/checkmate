@@ -509,11 +509,7 @@ export function retireInstance(
 	)
 }
 
-function insertRetirement(
-	store: Store,
-	operationId: string,
-	input: { targetId: string; instanceId: string }
-): Change {
+function insertRetirement(store: Store, operationId: string, input: { targetId: string; instanceId: string }): Change {
 	const instance = findInstance(store, input.targetId, input.instanceId)
 	const subject = `${input.targetId}/${input.instanceId}`
 	if (instance.retired)

@@ -1097,7 +1097,12 @@ function loopStatus(store: Store, planId: string) {
 		}
 	const fixes = claims.filter((claim) => factoryStates.includes(claim.state))
 	const kept = fixes.length ? defectsOutsideFix(store, planId).claimIds.length : 0
-	const delivered = testableDeliveries(store, planId, 'claimIds', fixes.map((claim) => claim.claimId))
+	const delivered = testableDeliveries(
+		store,
+		planId,
+		'claimIds',
+		fixes.map((claim) => claim.claimId)
+	)
 	const retests = delivered.map(
 		(item) =>
 			`checkmate test ${planId} --build ${shellWord(item.build)} --instance ${item.instanceId} --allow Read --allow Bash`

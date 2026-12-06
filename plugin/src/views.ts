@@ -2335,7 +2335,7 @@ export function needsYou(store: Store) {
 		workState: result.work.state,
 	}))
 	const gaps = waiting.gaps.map(asked)
-	const permissions = openPermissions(store).map((item): QueueItem => ({
+	const permissions = openPermissions(store, undefined, waiting.problems).map((item): QueueItem => ({
 		key: `permission:${item.planId}:${item.askerId}/${item.id}`,
 		group: 'permissions',
 		kind: 'permission',

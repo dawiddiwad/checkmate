@@ -1,7 +1,17 @@
 import type { Actions, Instance, Profile } from './types.ts'
 import type { Change, Store } from './store.ts'
 import { hostSession } from './actor.ts'
-import { all, canonical, completed, digest, execute, one, removeTemporaryDirectory, write } from './store.ts'
+import {
+	all,
+	authorizeBeforeEffects,
+	canonical,
+	completed,
+	digest,
+	execute,
+	one,
+	removeTemporaryDirectory,
+	write,
+} from './store.ts'
 import {
 	Refusal,
 	profileCheck,
@@ -1071,12 +1081,15 @@ function detectedTools(catalog: Recipe[], env: SetupInput['env']) {
 const noEntriesText =
 	'Give the application: --url <url> for a web application, or --entry <name>=<value> for another one. To record the data policy of a target that is set up, give --target <id>.'
 
+function setupTargetId(input: SetupInput, entries: Record<string, string>) {
+	return input.targetId ?? (entries.web ? urlTargetId(entries.web) : slugId(Object.values(entries)[0]) || 'app')
+}
+
 export function setupAssumptions(workspace: string, input: SetupInput) {
 	const assumed: string[] = []
 	const entries = givenEntries(input)
 	requireCondition(Object.keys(entries).length, 'Missing application entries.', noEntriesText)
-	const targetId =
-		input.targetId ?? (entries.web ? urlTargetId(entries.web) : slugId(Object.values(entries)[0]) || 'app')
+	const targetId = setupTargetId(input, entries)
 	if (!input.targetId)
 		assumed.push(
 			`target=${targetId} (${entries.web ? 'the host of the URL' : `the value of the entry ${Object.keys(entries)[0]}`})`
@@ -1195,7 +1208,13 @@ function instanceChange(stored: Instance, wanted: Instance) {
 
 // One transaction holds the request, the profile revision, and the instance. A refusal saves none of them.
 export function setupTarget(store: Store, actor: string | undefined, input: SetupInput) {
-	if (!Object.keys(givenEntries(input)).length) return recordData(store, actor, input)
+	const given = givenEntries(input)
+	const hasEntries = Object.keys(given).length > 0
+	authorizeBeforeEffects(store, {
+		command: 'setup',
+		subject: hasEntries ? setupTargetId(input, given) : (input.targetId ?? 'setup'),
+	})
+	if (!hasEntries) return recordData(store, actor, input)
 	const setup = setupAssumptions(store.workspace, input)
 	const { entries, entryPoints, targetId, instanceId, detected, capabilities, allowedOperations, assumed } = setup
 	const saved = one<{ body: string }>(

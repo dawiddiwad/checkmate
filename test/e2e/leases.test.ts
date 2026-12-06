@@ -640,6 +640,11 @@ test('L3: a lease with maxSeconds ends its claim — no report keeps the claim p
 	assert.equal(late.code, 1, late.output)
 	assert.match(late.body.reasons.join(' '), /is not live: expired/)
 	assert.equal((await ok('work', 'show', work.workId)).state, 'expired')
+	assert.equal(
+		(await steps(work.workId)).some((row) => row.step === 'released'),
+		false
+	)
+	await ok('work', 'recover')
 	const released = (await steps(work.workId)).filter((row) => row.step === 'released')
 	assert.deepEqual(
 		released.map((row) => [row.kind, JSON.parse(String(row.detail)).cause]),

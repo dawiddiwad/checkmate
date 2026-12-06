@@ -28,7 +28,7 @@ import {
 	runState,
 	runLeaseReason,
 } from './runs.ts'
-import { routeOf, ruleTokens, testerRulesText, workspaceEnv } from './settings.ts'
+import { routeOf, ruleTokens, servicesSetting, testerRulesText, workspaceEnv } from './settings.ts'
 import { selectedHarness } from './pi.ts'
 import { requireChild } from './sessions.ts'
 import { requestEnv, requireNoLostProcesses } from './explorers.ts'
@@ -222,8 +222,19 @@ export function reviseNeeded(store: Store, planId: string) {
 }
 
 export function reviseCheck(store: Store, work: WorkBody) {
-	if (!savedUnder(store, work, 'plan revise', 'planId')) return [missing(work, 'plan revise')]
-	return reviseNeeded(store, work.subject)
+	const saved = savedUnder(store, work, 'plan revise', 'planId')
+	if (!saved) return [missing(work, 'plan revise')]
+	const pending = servicesSetting(store).next.reviseAfterAnswer
+		? one(
+				store,
+				`SELECT 1 FROM decisions d JOIN operations o ON o.id = d.operation_id
+			WHERE d.plan_id = ? AND d.applied_revision IS NULL
+				AND o.rowid <= (SELECT rowid FROM operations WHERE id = ?)`,
+				work.subject,
+				saved.id
+			)
+		: pendingDecisions(store, work.subject)
+	return pending || migrationTests(planRevision(store, work.subject).plan).length
 		? [`Plan ${work.subject} still has a pending decision or a check to migrate. Revise it again.`]
 		: []
 }
@@ -426,7 +437,8 @@ export function insertQaRequest(
 	writer: string,
 	request: QaRequest,
 	env: Env,
-	cause: string | null = null
+	cause: string | null = null,
+	ended?: string
 ) {
 	const { type, subject } = request
 	const key = `${type}:${subject}`
@@ -436,7 +448,7 @@ export function insertQaRequest(
 		return { body: open.body, recorded: false, route: local ? 'builtin' : routeOf(store, type).consumer }
 	}
 	const input = subjectInput(store, request)
-	requireNoLostProcesses(store)
+	requireNoLostProcesses(store, ended)
 	const route = routeOf(store, type)
 	const builtin = route.consumer === 'builtin'
 	if (!builtin)

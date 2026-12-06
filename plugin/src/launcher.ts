@@ -550,7 +550,7 @@ function stagePrompt(stage: WorkerStage, subject: string, observeRule: string) {
 	if (stage === 'setup')
 		return [
 			`Target: ${subject}. Read the setup request with \`checkmate target request ${subject}\`.`,
-			`Read the instances with \`checkmate target instance list ${subject}\`. Check the target through an active instance.`,
+			`Read the instances with \`checkmate target instance list ${subject}\`. If an instance is active, check the target through it.`,
 			`Save the profile with \`checkmate target save ${subject}\`.`,
 		]
 	if (stage === 'plan')

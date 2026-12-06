@@ -1978,7 +1978,8 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 	)
 	const piQuery = async (sql: string) => okPi('query', sql)
 	const waitForRequestState = async (state: string) => {
-		for (let attempt = 0; attempt < 100; attempt++) {
+		const deadline = Date.now() + 60000
+		while (Date.now() < deadline) {
 			const latest = (await turnStates(piWorkspace, piEnv)).at(-1)
 			if (latest?.state === state) return latest.id
 			await new Promise((resolve) => setTimeout(resolve, 100))

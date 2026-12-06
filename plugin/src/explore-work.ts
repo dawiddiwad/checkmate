@@ -88,6 +88,14 @@ export function consumerOnly(store: Store, work: WorkBody) {
 		: undefined
 }
 
+// A test in a host session is the work of that session. Only the session claims it, or a person takes it.
+export function sessionOnly(store: Store, work: WorkBody) {
+	const { explorationId } = work.input as Partial<WorkQaExplore | WorkQaFollow>
+	if (typeof explorationId !== 'string' || startOf(explorationEvents(store, explorationId))?.path !== 'session')
+		return undefined
+	return `Work ${work.workId} is the work of a test in a host session. Only that session claims it, with checkmate explore next ${explorationId}. A person can take it.`
+}
+
 // The harness that the start of the exploration fixed. A follow-up resumes the sessions of that harness.
 export function launchHarness(store: Store, work: WorkBody): Harness | undefined {
 	const { explorationId } = work.input as WorkQaExplore | WorkQaFollow
@@ -121,7 +129,7 @@ export function exploreCheck(store: Store, work: WorkBody, reply: unknown) {
 					`Plan ${planId} has no rules. Derive the rules from its sources, then finish again. A consumer that cannot save rules gives the reason in the reply as rulesReason.`,
 				]
 			: []),
-		...(!journalEntryCount(store, explorationId) && !text(reply, 'reason')
+		...(!workEntryCount(store, explorationId, work.workId) && !text(reply, 'reason')
 			? [`Exploration ${explorationId} has no journal entry. Record an entry, or give the reason in the reply.`]
 			: []),
 	]

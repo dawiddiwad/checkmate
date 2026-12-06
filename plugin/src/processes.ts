@@ -12,7 +12,7 @@
 //
 // Checkmate never signals a process group. A process that it cannot prove is left alive and reported.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 // The children that this process started and that have not closed.
@@ -266,6 +266,23 @@ export function startOwning(file: string, owner: string) {
 export function startOwned(file: string, name: string, owner: string) {
 	mkdirSync(dirname(file), { recursive: true })
 	writeOwned(file, { owner, seen: [], name })
+}
+
+// Creates the record of a claim only when it does not exist, so one claim never has two owner marks.
+export function createOwned(file: string, name: string, owner: string) {
+	mkdirSync(dirname(file), { recursive: true })
+	const next = `${file}.${process.pid}.tmp`
+	const owned: Owned = { owner, seen: [], name }
+	writeFileSync(next, JSON.stringify(owned))
+	try {
+		linkSync(next, file)
+	} finally {
+		rmSync(next, { force: true })
+	}
+}
+
+export function readOwner(file: string) {
+	return readOwned(file)?.owner
 }
 
 export function stopOwning() {

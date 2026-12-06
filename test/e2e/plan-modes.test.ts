@@ -2,11 +2,10 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { test, type TestContext } from '../context.ts'
+import { test, type SeededContext } from './seeded-workspace.ts'
 import { actor, approved, begin, directory, json, plan, revised, store, target } from '../support.ts'
-import { binary } from './packed-cli.ts'
+import { binary, fixtureCommand, fixtureResult, queryRows } from './packed-cli.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
-import { fixture } from '../fixture.ts'
 import { coupon, done, ended, openTest, stacks } from '../explorations.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import { answerGap, rejectPlan } from '../../plugin/src/plans.ts'
@@ -60,15 +59,17 @@ function command(workspace: string, env: NodeJS.ProcessEnv, args: string[], inpu
 }
 
 // A workspace with the target shop on a local fixture. The explorers are the controlled fake host.
-async function prepared(t: TestContext, replies: FakeReplies = {}) {
+async function prepared(t: SeededContext, replies: FakeReplies = {}) {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), '1. The quote is 240 PLN.\n2. The list is newest first.\n')
-	const app = await fixture()
-	t.after(() => app.close())
 	const host = fakeClaude(t, replies)
 	const env = { ...process.env, ...host.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude' }
-	const run = (args: string[], input = '', extra: NodeJS.ProcessEnv = {}) =>
-		command(workspace, { ...env, ...extra }, args, input)
+	const run = async (args: string[], input = '', extra: NodeJS.ProcessEnv = {}) =>
+		Object.keys(extra).length ||
+		['test', 'explore', 'qa', 'setup'].includes(args[0]) ||
+		(args[0] === 'work' && args[1] === 'wait')
+			? command(workspace, { ...env, ...extra }, args, input)
+			: fixtureResult(workspace, env, args, input)
 	const ok = async (args: string[], input = '', extra: NodeJS.ProcessEnv = {}) => {
 		const result = await run(args, input, extra)
 		assert.equal(result.code, 0, result.output)
@@ -80,10 +81,16 @@ async function prepared(t: TestContext, replies: FakeReplies = {}) {
 		assert.match(result.output, reason)
 		return result.body
 	}
-	const query = async (sql: string) => (await ok(['query', sql])).rows as Row[]
-	const humanQa = () => ok(['services', 'save'], JSON.stringify({ ...defaultServices, qa: { consumer: 'human' } }))
+	const query = (sql: string) => queryRows(workspace, sql) as Row[]
+	const humanQa = () =>
+		fixtureCommand(
+			workspace,
+			env,
+			['services', 'save'],
+			JSON.stringify({ ...defaultServices, qa: { consumer: 'human' } })
+		)
 	const open = (planId: string, ...more: string[]) =>
-		ok([
+		fixtureCommand(workspace, env, [
 			'plan',
 			'open',
 			planId,
@@ -97,21 +104,24 @@ async function prepared(t: TestContext, replies: FakeReplies = {}) {
 		])
 	const explore = async (planId: string, build: string) => {
 		const started = await ok(['test', planId, '--build', build, '--level', 'smoke', '--allow', 'Read'])
-		assert.equal((await ok(['explore', 'wait', started.explorationId, '--timeout', '60'])).state, 'completed')
+		assert.equal((await ok(['work', 'wait', started.workId, '--timeout', '60'])).status, 'completed')
 		return started.explorationId as string
 	}
 	const revision = async (planId: string) => (await ok(['plan', 'show', planId])).plan.revision as number
-	await ok([
-		'setup',
-		'--url',
-		app.baseUrl,
-		'--target',
-		'shop',
-		'--data',
-		'environment',
-		'--policy',
-		'The test fixture keeps no records.',
-	])
+	const app = await t.seed(workspace, ['plan-modes'], async (seed, url) => {
+		const setup = await command(seed, env, [
+			'setup',
+			'--url',
+			url,
+			'--target',
+			'shop',
+			'--data',
+			'environment',
+			'--policy',
+			'The test fixture keeps no records.',
+		])
+		assert.equal(setup.code, 0, setup.output)
+	})
 	return { workspace, app, host, run, ok, refused, query, humanQa, open, explore, revision }
 }
 
@@ -250,7 +260,7 @@ test('Exploratory loop: the plan edit after each exploration adds the test of a 
 	await open('cart')
 	const first = await ok(['test', 'cart', '--build', 'b1', '--level', 'smoke', '--allow', 'Read'])
 	assert.equal(first.mode, 'exploratory')
-	assert.equal((await ok(['explore', 'wait', first.explorationId, '--timeout', '60'])).state, 'completed')
+	assert.equal((await ok(['work', 'wait', first.workId, '--timeout', '60'])).status, 'completed')
 	const unclean = await ok(['status', 'cart'])
 	assert.deepEqual([unclean.state, unclean.waitsOn, unclean.mode], ['ready_to_test', 'qa', 'exploratory'])
 	assert.equal(unclean.clean.clean, false)
@@ -268,7 +278,7 @@ test('Exploratory loop: the plan edit after each exploration adds the test of a 
 	host.reply({ rules: [quote, list], recorder: [quoteSeen, listSeen] })
 	const second = await ok(['test', 'cart', '--build', 'b1', '--level', 'smoke', '--allow', 'Read'])
 	assert.deepEqual([second.mode, second.chosenBy, second.run], ['exploratory', 'auto', null])
-	assert.equal((await ok(['explore', 'wait', second.explorationId, '--timeout', '60'])).state, 'completed')
+	assert.equal((await ok(['work', 'wait', second.workId, '--timeout', '60'])).status, 'completed')
 	const edited = (await ok(['plan', 'show', 'cart'])).plan
 	assert.deepEqual(
 		edited.tests.map((item: { id: string }) => item.id),

@@ -1,7 +1,8 @@
 import type { TestContext } from './context.ts'
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { directory, root } from './support.ts'
+import { directory } from './support.ts'
+import { binary } from './e2e/packed-cli.ts'
 
 const script = `#!/usr/bin/env node
 const { appendFileSync, readFileSync, writeFileSync } = require('node:fs')
@@ -208,9 +209,11 @@ async function streamRequest(reply) {
 		sibling.unref()
 		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'spawned ' + marked.pid + ' ' + sibling.pid + '\\n')
 		process.on('SIGTERM', () => {
-			delete unmarked.CHECKMATE_WORK
-			const read = require('node:child_process').spawnSync(process.execPath, [process.env.FAKE_CHECKMATE_CLI, 'query', "SELECT count(*) AS n FROM work_events WHERE step = 'cancelled'", '--json', '--workspace', process.cwd()], { encoding: 'utf8', env: unmarked })
-			appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'signalled cancelled=' + JSON.parse(read.stdout).rows[0].n + '\\n')
+			const { DatabaseSync } = require('node:sqlite')
+			const store = new DatabaseSync(join(process.cwd(), '.checkmate', 'checkmate.db'), { readOnly: true })
+			const { n } = store.prepare("SELECT count(*) AS n FROM work_events WHERE step = 'cancelled'").get()
+			store.close()
+			appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'signalled cancelled=' + n + '\\n')
 			process.exit(143)
 		})
 	}
@@ -245,19 +248,20 @@ export function fakeClaude(t: TestContext, replies: FakeReplies = {}, harness: '
 	const bin = directory(t)
 	writeFileSync(join(bin, harness), script)
 	chmodSync(join(bin, harness), 0o755)
-	const config = directory(t)
-	const call = join(directory(t), 'calls.jsonl')
-	const answers = join(directory(t), 'replies.json')
+	const config = join(bin, 'config')
+	mkdirSync(config)
+	const call = join(bin, 'calls.jsonl')
+	const answers = join(bin, 'replies.json')
 	const reply = (next: FakeReplies) => writeFileSync(answers, JSON.stringify(next))
 	reply(replies)
-	const answered = join(directory(t), 'answers.txt')
+	const answered = join(bin, 'answers.txt')
 	const env: Record<string, string> = {
 		FAKE_CLAUDE_ANSWERS: answered,
 		PATH: `${bin}${delimiter}${process.env.PATH}`,
 		CLAUDE_CONFIG_DIR: config,
 		FAKE_CLAUDE_CALL: call,
 		FAKE_CLAUDE_REPLIES: answers,
-		FAKE_CHECKMATE_CLI: join(root, 'plugin', 'bin', 'checkmate.ts'),
+		FAKE_CHECKMATE_CLI: binary,
 	}
 	const called = () => {
 		const lines = existsSync(call) ? readFileSync(call, 'utf8').trim().split('\n') : []

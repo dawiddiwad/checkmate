@@ -23,7 +23,7 @@ export function packageReadme(markdown: string, version: string) {
 }
 
 async function buildCli() {
-	await import('./build-plugin.ts')
+	if (!process.argv.includes('--use-built-plugin')) await import('./build-plugin.ts')
 	await rm(`${root}cli/plugin`, { recursive: true, force: true })
 	await cp(`${root}plugin`, `${root}cli/plugin`, { recursive: true })
 	const version = JSON.parse(await readFile(`${root}cli/package.json`, 'utf8')).version

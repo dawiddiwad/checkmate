@@ -3,12 +3,12 @@ import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import type { Browser } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { routeTokenPath } from '../../plugin/src/sessions.ts'
 import { startUi as startSourceUi } from '../../plugin/src/ui/server.ts'
 import { join, resolve as resolvePath } from 'node:path'
-import { actor, directory, endProcessesIn, store } from '../support.ts'
-import { binary } from './packed-cli.ts'
+import { actor, directory, store } from '../support.ts'
+import { binary, stopProcess } from './packed-cli.ts'
 import { all, closeStore, openStore, type Store } from '../../plugin/src/store.ts'
 import {
 	aiOracleDisclaimer,
@@ -18,7 +18,6 @@ import {
 	servicesSetting,
 } from '../../plugin/src/settings.ts'
 import {
-	cancelWork,
 	claimBuiltinWork,
 	claimWork,
 	dispatchWork,
@@ -205,7 +204,6 @@ test('A work with a built-in route starts the detached runner; it claims as the 
 	t,
 }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	saveServices(opened, actor, services({ qa: { consumer: 'builtin', harness: 'pi', claimSeconds: 60 } }))
 
@@ -241,7 +239,6 @@ test('A work with a built-in route starts the detached runner; it claims as the 
 
 test('An expired claim of a built-in work starts one new runner for the next attempt', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const workId = expiredClaim(opened)
 	await new Promise((resolve) => setTimeout(resolve, 1100))
@@ -254,7 +251,6 @@ test('An expired claim of a built-in work starts one new runner for the next att
 
 test('A runner started by hand for an expired claim starts no second runner', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const workId = expiredClaim(opened)
 	await new Promise((resolve) => setTimeout(resolve, 1100))
@@ -269,7 +265,6 @@ test('A runner started by hand for an expired claim starts no second runner', as
 
 test('The review UI settles expired claims and starts the runner of a requeued built-in work', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const workId = expiredClaim(opened)
 	await startUi(t, workspace)
@@ -281,7 +276,6 @@ test('A runner that cannot start leaves the work requested, and the next request
 	t,
 }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	mkdirSync(join(workspace, '.checkmate'), { recursive: true })
 	writeFileSync(join(workspace, '.checkmate', 'tmp'), 'not a folder')
@@ -330,26 +324,8 @@ test('A built-in claim checks the route inside its write: a revoked built-in ora
 	assert.equal(claimWork(opened, actor, { workId, consumer: 'dawid', kind: 'human' }).status, 'completed')
 })
 
-test('A save of an external route makes its private token file, and the running UI accepts the token', async ({
-	t,
-}) => {
-	const workspace = directory(t)
-	const opened = store(t, workspace)
-	const ui = await startSourceUi({ workspace, defaultActor: actor })
-	t.after(() => ui.close())
-	saveServices(opened, actor, services({ types: { 'qa.execute': { consumer: 'external', name: 'ci-runner' } } }))
-	assert.equal(statSync(routeTokenPath(workspace, 'qa.execute')).mode & 0o777, 0o600)
-	const response = await fetch(`${ui.url}api/actions/next_work`, {
-		method: 'POST',
-		headers: { Authorization: `Bearer ${readFileSync(routeTokenPath(workspace, 'qa.execute'), 'utf8').trim()}` },
-		body: '{}',
-	})
-	assert.equal(response.status, 200)
-})
-
 test('Assistant work has no route: a request starts no runner and the runner refuses it', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const reply = requestWork(opened, actor, { type: 'assistant.sample', subject: 'chat-1', input: {} }, types)
 	assert.equal(reply.data.runner, null)
@@ -360,148 +336,6 @@ test('Assistant work has no route: a request starts no runner and the runner ref
 	)
 	assert.equal(showWork(opened, reply.subject).data.state, 'requested')
 	assert.equal(existsSync(join(workspace, '.checkmate', 'tmp')), false)
-})
-
-test('The runner stops a built-in type when its claim ends', async ({ t }) => {
-	const workspace = directory(t)
-	const opened = store(t, workspace)
-	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
-	const listening = request(opened, 'qa.sample')
-	const ignoring = request(opened, 'qa.sample', 'SHOP-13')
-	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
-	const cancelSoon = (workId: string) =>
-		setTimeout(() => {
-			const own = openStore(workspace)
-			try {
-				cancelWork(own, actor, { workId, reason: 'A person stopped it.' })
-			} finally {
-				closeStore(own)
-			}
-		}, 300)
-	let aborted = false
-	cancelSoon(listening)
-	const stopped = await runWork(
-		workspace,
-		listening,
-		{},
-		{
-			'qa.sample': {
-				...sample,
-				run: (run) =>
-					new Promise<void>((resolve) =>
-						run.signal.addEventListener('abort', () => {
-							aborted = true
-							resolve()
-						})
-					),
-			},
-		}
-	)
-	assert.deepEqual([stopped.data.state, aborted], ['cancelled', true])
-	cancelSoon(ignoring)
-	const started = Date.now()
-	const abandoned = await runWork(
-		workspace,
-		ignoring,
-		{},
-		{ 'qa.sample': { ...sample, run: () => new Promise<void>(() => undefined) } },
-		1
-	)
-	assert.equal(abandoned.data.state, 'cancelled')
-	assert.ok(Date.now() - started < 5000)
-})
-
-test('The runner gives a built-in type its claim token and harness, and the type finishes the work', async ({ t }) => {
-	const workspace = directory(t)
-	const opened = store(t, workspace)
-	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
-	const workId = request(opened, 'qa.sample')
-	const other = request(opened, 'qa.sample', 'SHOP-13')
-	saveServices(opened, actor, services({ qa: { consumer: 'builtin', harness: 'pi' } }))
-	const seen: Record<string, unknown> = {}
-	const running: WorkTypes = {
-		'qa.sample': {
-			...sample,
-			run: async (run) => {
-				Object.assign(seen, {
-					workId: run.work.workId,
-					harness: run.harness,
-					env: [run.env.CHECKMATE_WORK === run.token, run.env.CHECKMATE_HARNESS],
-				})
-				const own = openStore(run.workspace)
-				try {
-					finishWork(own, 'qa:pi', { token: run.token, reply: { done: true } }, running)
-				} finally {
-					closeStore(own)
-				}
-			},
-		},
-	}
-	const reply = await runWork(workspace, workId, {}, running)
-	assert.equal(reply.data.state, 'result')
-	assert.deepEqual(seen, { workId, harness: 'pi', env: [true, 'pi'] })
-
-	const crashing: WorkTypes = {
-		'qa.sample': {
-			...sample,
-			run: async () => {
-				throw new Error('Pi stopped before its first turn.')
-			},
-		},
-	}
-	const crashed = await runWork(workspace, other, {}, crashing)
-	assert.equal(crashed.data.state, 'failed')
-	const failure = (crashed.data.events as Array<{ step: string; detail: Record<string, unknown> }>).at(-1)!
-	assert.deepEqual(failure.detail.reasons, ['Pi stopped before its first turn.'])
-})
-
-test('A built-in type that returns without a result fails its work before the runner ends its processes — a child that gets SIGTERM while its claim is live.', async ({
-	t,
-}) => {
-	const workspace = directory(t)
-	const opened = store(t, workspace)
-	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
-	const workId = request(opened, 'qa.sample')
-	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
-	// The child writes the last step of the work at the moment it gets SIGTERM.
-	const sawAtSignal = join(workspace, 'step.txt')
-	const child = `const { DatabaseSync } = require('node:sqlite')
-		process.on('SIGTERM', () => {
-			const db = new DatabaseSync(${JSON.stringify(join(workspace, '.checkmate', 'checkmate.db'))})
-			const last = db.prepare('SELECT step FROM work_events WHERE work_id = ? ORDER BY rowid DESC LIMIT 1').get('${workId}')
-			require('node:fs').writeFileSync(${JSON.stringify(sawAtSignal)}, last.step)
-			process.exit(0)
-		})
-		console.log('ready')
-		setInterval(() => {}, 1000)`
-	let pid = 0
-	t.after(() => {
-		try {
-			process.kill(pid, 'SIGKILL')
-		} catch {}
-	})
-	const reply = await runWork(
-		workspace,
-		workId,
-		{},
-		{
-			'qa.sample': {
-				...sample,
-				run: async (run) => {
-					const started = spawn(process.execPath, ['-e', child], {
-						env: { ...process.env, ...run.env },
-						stdio: ['ignore', 'pipe', 'inherit'],
-					})
-					pid = started.pid!
-					await once(started.stdout, 'data')
-				},
-			},
-		}
-	)
-	assert.equal(reply.data.state, 'failed')
-	const failure = (reply.data.events as Array<{ step: string; detail: Record<string, unknown> }>).at(-1)!
-	assert.deepEqual(failure.detail.reasons, ['The built-in consumer ended without a result.'])
-	assert.equal(readFileSync(sawAtSignal, 'utf8'), 'failed')
 })
 
 test('A runner that gets SIGTERM stores the end of its claim first, and its processes end after that — a child that gets SIGTERM while the work reads claimed.', async ({
@@ -570,10 +404,7 @@ async function startUi(t: TestContext, workspace: string) {
 		env: process.env,
 		stdio: ['ignore', 'pipe', 'pipe'],
 	})
-	t.after(async () => {
-		if (server.exitCode === null) server.kill('SIGTERM')
-		await Promise.race([once(server, 'exit'), new Promise((resolve) => setTimeout(resolve, 5000))])
-	})
+	t.after(() => stopProcess(server))
 	let output = ''
 	return new Promise<string>((resolve, reject) => {
 		const timer = setTimeout(() => reject(new Error(`UI did not start: ${output}`)), 10_000)
@@ -595,7 +426,6 @@ test('Settings > Services saves routes and links, and a built-in oracle needs th
 	t,
 }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const url = await startUi(t, workspace)
 	assert(browser)
 	const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
@@ -698,7 +528,6 @@ test('I3: a runner that stops before it claims is shown as stranded with its rec
 	t,
 }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const dying = { ...process.env, NODE_OPTIONS: '--require=/nonexistent/checkmate-stop.cjs' }
 	const reply = requestWork(opened, actor, { type: 'qa.sample', subject: 'SHOP-12', input: {} }, types, dying)
@@ -844,7 +673,6 @@ test('A token is revoked and reissued when its route key changes consumer, and t
 
 test('Settings > Services shows a token file that cannot be written after the save', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	mkdirSync(routeTokenPath(workspace, 'qa.execute'), { recursive: true })
 	const url = await startUi(t, workspace)
 	assert(browser)

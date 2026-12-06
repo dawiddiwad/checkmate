@@ -252,11 +252,20 @@ test('L2 L6: a second work on an instance whose reset is a command waits for the
 	assert.equal(waiting.code, 0, waiting.output)
 	assert.equal(waiting.body.lease, 'waiting')
 	assert.equal(waiting.body.position, 1)
-	assert.deepEqual(waiting.body.waitsFor, [`Work ${first.workId} holds a slot of shop/local.`])
+	assert.deepEqual(waiting.body.waitsFor, [
+		`Work ${first.workId} holds a slot of shop/local. Wait for the work, or stop it: checkmate work cancel ${first.workId} --reason "<why>".`,
+	])
 	const board = await ok('lease', 'list')
 	assert.deepEqual(
 		board.waiting.map((item: { workId: string; waitsFor: string[] }) => [item.workId, item.waitsFor]),
-		[[second.workId, [`Work ${first.workId} holds a slot of shop/local.`]]]
+		[
+			[
+				second.workId,
+				[
+					`Work ${first.workId} holds a slot of shop/local. Wait for the work, or stop it: checkmate work cancel ${first.workId} --reason "<why>".`,
+				],
+			],
+		]
 	)
 	assert.deepEqual(
 		(await ok('work', 'list', '--open')).work.map((row: { workId: string; lease: string | null }) => [
@@ -305,7 +314,9 @@ test('L1: a request is granted all or nothing — a free slot with one of two fr
 	)
 	const waiting = await lease(await claim(large.workId))
 	assert.equal(waiting.body.lease, 'waiting', waiting.output)
-	assert.deepEqual(waiting.body.waitsFor, [`Work ${small.workId} holds account acc1 of shop/local.`])
+	assert.deepEqual(waiting.body.waitsFor, [
+		`Work ${small.workId} holds account acc1 of shop/local. Wait for the work, or stop it: checkmate work cancel ${small.workId} --reason "<why>".`,
+	])
 	const rows = await steps(large.workId)
 	assert.deepEqual(
 		rows.map((row) => [row.kind, row.step]),
@@ -475,7 +486,9 @@ test('L5: the oldest waiting request is decided first — a request that asks ag
 	assert.deepEqual([again.body.lease, again.body.position], ['waiting', 2])
 	await granted(bToken)
 	const behind = await lease(cToken)
-	assert.deepEqual(behind.body.waitsFor, [`Work ${b.workId} holds a slot of shop/local.`])
+	assert.deepEqual(behind.body.waitsFor, [
+		`Work ${b.workId} holds a slot of shop/local. Wait for the work, or stop it: checkmate work cancel ${b.workId} --reason "<why>".`,
+	])
 })
 
 test('L5 L3: a waiting request whose claim expires leaves the queue.', async ({ t }) => {
@@ -643,7 +656,10 @@ test('L2: an instance with slots 2 and an isolation policy grants two works, and
 	assert.equal(waiting.body.lease, 'waiting', waiting.output)
 	assert.deepEqual(
 		waiting.body.waitsFor,
-		works.map((work) => `Work ${work.workId} holds a slot of shop/pair.`)
+		works.map(
+			(work) =>
+				`Work ${work.workId} holds a slot of shop/pair. Wait for the work, or stop it: checkmate work cancel ${work.workId} --reason "<why>".`
+		)
 	)
 })
 
@@ -712,7 +728,9 @@ test('A follow-up on a target whose reset belongs to Factory prepares nothing: i
 	const second = await explore('p2')
 	const waiting = await lease(await claim(second.workId))
 	assert.equal(waiting.body.lease, 'waiting', waiting.output)
-	assert.deepEqual(waiting.body.waitsFor, [`Work ${follow.workId} holds a slot of shop/local.`])
+	assert.deepEqual(waiting.body.waitsFor, [
+		`Work ${follow.workId} holds a slot of shop/local. Wait for the work, or stop it: checkmate work cancel ${follow.workId} --reason "<why>".`,
+	])
 })
 
 test('A retired resource is not granted, and the setup refuses a reset or a cleanup with the data kind factory.', async ({

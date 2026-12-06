@@ -7,6 +7,9 @@ import { completed, one, write } from '../store.ts'
 import { addEvent } from '../explorations.ts'
 import { explorationState } from '../explorers.ts'
 import { explorerActor } from '../recorder.ts'
+import { explorationWork } from '../explore-work.ts'
+import { stateOfWork } from '../work.ts'
+import { requireCondition } from '../contracts.ts'
 import { isEnded, isRequestId, requestOf, requestStopped } from '../requests.ts'
 import {
 	closePermission,
@@ -239,6 +242,18 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 		line.dirty = false
 		line.writtenAt = Date.now()
 		const operation = { actor: explorerActor(who), command: 'explore activity', subject: explorationId }
+		// An activity line belongs to the live claim of the work of the exploration. The write records the work
+		// ID and checks the claim after the write lock. With no live claim, nothing is written.
+		const workId = explorationWork(store, explorationId)
+		if (!workId || stateOfWork(store, workId) !== 'claimed') return
+		const guard = store.work
+		store.work = (at) => {
+			requireCondition(
+				stateOfWork(store, workId, new Date(at)) === 'claimed',
+				`Work ${workId} has no live claim.`
+			)
+			return workId
+		}
 		try {
 			write(store, { ...operation, input: { who } }, (operationId, at) => {
 				addEvent(
@@ -252,6 +267,8 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 			})
 		} catch (error) {
 			log(`could not record the activity of ${who} in ${explorationId}: ${(error as Error).message}`)
+		} finally {
+			store.work = guard
 		}
 	}
 

@@ -768,7 +768,7 @@ test('A qa.execute work waits under its claim while another work holds the slot 
 	await runReady()
 	const holder = await holdSlot()
 	const requested = await ok(['qa', 'execute', 'run-1'])
-	const waits = `Waits for a lease. Work ${holder} holds a slot of shop/local.`
+	const waits = `Waits for a lease. Work ${holder} holds a slot of shop/local. Wait for the work, or stop it: checkmate work cancel ${holder} --reason "<why>".`
 	await until(
 		async () => (await activities(requested.workId)).includes(waits),
 		'The work did not report that it waits for a lease.'
@@ -871,7 +871,7 @@ test('A qa.plan work waits under its claim while another work holds the slot of 
 	await until(
 		async () =>
 			(await activities(requested.workId)).includes(
-				`Waits for a lease. Work ${holder} holds a slot of shop/local.`
+				`Waits for a lease. Work ${holder} holds a slot of shop/local. Wait for the work, or stop it: checkmate work cancel ${holder} --reason "<why>".`
 			),
 		'The work did not report that it waits for a lease.'
 	)

@@ -115,12 +115,15 @@ import {
 	guardWrites,
 	requirePerson,
 	runWork,
+	settleFences,
 	settleWork,
 	tokenWork,
+	unfenceWork,
 	waitWork,
 	workServices,
 	type listWork,
 	type nextWork,
+	type HostSession,
 	type RunnerState,
 	type WorkBody,
 	type WorkEvent,
@@ -2397,9 +2400,12 @@ const commands: Record<string, Command> = {
 			const work = reply.data.work as WorkBody
 			const claim = reply.data.claim as { consumer: string; expiresAt: string } | null
 			const runner = reply.data.runner as RunnerState | null
+			const host = reply.data.hostSession as HostSession | null
 			return {
 				facts: {
 					runner: runner?.state,
+					session: host?.state,
+					sessionText: host?.text,
 					recovery: runner?.state === 'stranded' ? runner.recovery : undefined,
 					type: work.type,
 					subject: work.subject,
@@ -2571,10 +2577,20 @@ const commands: Record<string, Command> = {
 			),
 		print: (reply) => ({ facts: { state: reply.data.state, recorded: reply.data.recorded } }),
 	},
+	'work unfence': {
+		positionals: ['workId'],
+		flags: { reason: 'value' },
+		required: ['reason'],
+		write: true,
+		run: (store, args, { actor, env }) =>
+			unfenceWork(store, actor, value(args, 'workId')!, value(args, 'reason')!, env),
+		print: (reply) => ({ facts: { claims: (reply.data.claims as number[]).join(',') } }),
+	},
 	'work recover': {
 		positionals: [],
 		write: true,
 		run: (store) => {
+			settleFences(store)
 			const lost = endLostProcesses(store)
 			const failures = settleEnded(store)
 			return {
@@ -2648,6 +2664,7 @@ const commands: Record<string, Command> = {
 						lease.workId,
 						lease.kind,
 						lease.resourceId ?? '-',
+						...(lease.session ? [`session=${lease.session}`] : []),
 						lease.text,
 					]),
 					...board.waiting.map((request) => [
@@ -3336,7 +3353,7 @@ export function run(argv: string[], io: Io): Outcome {
 			// A work command can end a claim, for example a cancel. Its processes end after it. A command that
 			// ends the work then runs the cleanup that its data owes. The recover command did both itself.
 			if (name !== 'work recover') endLostProcesses(store)
-			if (['work finish', 'work fail', 'work cancel'].includes(name)) settleEnded(store)
+			if (['work finish', 'work fail', 'work cancel', 'work unfence'].includes(name)) settleEnded(store)
 			dispatchWork(store, io.env)
 		}
 		if (command.action) reply = actionRecovery(command.action, reply)

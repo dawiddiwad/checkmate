@@ -33,9 +33,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/punycode.js/punycode.js
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/punycode.js/punycode.js
 var require_punycode = __commonJS({
-  "node_modules/punycode.js/punycode.js"(exports, module) {
+  "../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/punycode.js/punycode.js"(exports, module) {
     "use strict";
     var maxInt = 2147483647;
     var base2 = 36;
@@ -12539,7 +12539,7 @@ function B(n, { instancePath: t = "", parentData: z, parentDataProperty: $, root
       let p = { instancePath: t, schemaPath: "#/required", keyword: "required", params: { missingProperty: "consumer" }, message: "must have required property 'consumer'" };
       e === null ? e = [p] : e.push(p), s++;
     }
-    for (let p in n) if (!(p === "consumer" || p === "harness" || p === "name" || p === "confirmed" || p === "claimSeconds")) {
+    for (let p in n) if (!(p === "consumer" || p === "harness" || p === "name" || p === "confirmed" || p === "claimSeconds" || p === "sessionSeconds")) {
       let i = { instancePath: t, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: p }, message: "must NOT have additional properties" };
       e === null ? e = [i] : e.push(i), s++;
     }
@@ -12586,6 +12586,23 @@ function B(n, { instancePath: t = "", parentData: z, parentDataProperty: $, root
         }
         if (p < 1 || isNaN(p)) {
           let i = { instancePath: t + "/claimSeconds", schemaPath: "#/properties/claimSeconds/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+          e === null ? e = [i] : e.push(i), s++;
+        }
+      }
+    }
+    if (n.sessionSeconds !== void 0) {
+      let p = n.sessionSeconds;
+      if (!(typeof p == "number" && !(p % 1) && !isNaN(p) && isFinite(p))) {
+        let i = { instancePath: t + "/sessionSeconds", schemaPath: "#/properties/sessionSeconds/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+        e === null ? e = [i] : e.push(i), s++;
+      }
+      if (typeof p == "number" && isFinite(p)) {
+        if (p > 86400 || isNaN(p)) {
+          let i = { instancePath: t + "/sessionSeconds", schemaPath: "#/properties/sessionSeconds/maximum", keyword: "maximum", params: { comparison: "<=", limit: 86400 }, message: "must be <= 86400" };
+          e === null ? e = [i] : e.push(i), s++;
+        }
+        if (p < 60 || isNaN(p)) {
+          let i = { instancePath: t + "/sessionSeconds", schemaPath: "#/properties/sessionSeconds/minimum", keyword: "minimum", params: { comparison: ">=", limit: 60 }, message: "must be >= 60" };
           e === null ? e = [i] : e.push(i), s++;
         }
       }
@@ -14822,7 +14839,7 @@ function lockEnding(file) {
   }
   return void 0;
 }
-function endOwned(file, graceMilliseconds = 5e3, killMilliseconds = 2e3) {
+function endOwned(file, graceMilliseconds = 5e3, killMilliseconds = 2e3, keep = false) {
   const owned = readOwned(file);
   if (!owned)
     return { left: [], unproven: [], unknown: existsSync2(file) ? `The record ${file} cannot be read.` : void 0 };
@@ -14842,7 +14859,7 @@ function endOwned(file, graceMilliseconds = 5e3, killMilliseconds = 2e3) {
     const stays = owned.seen.filter((seen) => seen.pid !== process.pid && !left.includes(seen.pid));
     const unproven = stays.filter((seen) => gone(seen, byPid) === false);
     const unlisted = stays.filter((seen) => gone(seen, byPid) === void 0).map((seen) => seen.pid);
-    if (!left.length && !unproven.length && !unlisted.length) rmSync2(file, { force: true });
+    if (!keep && !left.length && !unproven.length && !unlisted.length) rmSync2(file, { force: true });
     return {
       left,
       unproven: unproven.map(({ pid, command }) => ({ pid, command })),
@@ -15740,6 +15757,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname as dirname2, join as join5 } from "node:path";
 import { fileURLToPath } from "node:url";
 var hookTokenName = "CHECKMATE_HOOK_TOKEN";
+var claudeSessionName = "CLAUDE_CODE_SESSION_ID";
 var checkmateActionTools = `${claudeToolPrefix}*`;
 var permissionTimeoutSeconds = 600;
 var activityTimeoutSeconds = 5;
@@ -18661,6 +18679,7 @@ var guardedTypes = ["oracle.approve", "oracle.accept"];
 var aiOracleDisclaimer = "With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.";
 var defaultClaimSeconds = 120;
 var humanClaimSeconds = 28800;
+var defaultSessionSeconds = 1200;
 var defaultServices = {
   qa: { consumer: "builtin" },
   factory: { consumer: "human" },
@@ -18683,6 +18702,9 @@ function isRouted(type) {
 }
 function claimSecondsOf(store, type) {
   return isRouted(type) ? routeOf(store, type).claimSeconds : defaultClaimSeconds;
+}
+function sessionSecondsOf(store) {
+  return servicesSetting(store).qa.sessionSeconds ?? defaultSessionSeconds;
 }
 function humanClaimSecondsOf(store, type) {
   if (!isRouted(type)) return humanClaimSeconds;
@@ -18756,6 +18778,11 @@ function checkedServices(value2) {
     );
   }
   for (const service of routedServices) checkedRoute(service, services[service]);
+  for (const service of routedServices)
+    requireWellFormed(
+      service === "qa" || services[service].sessionSeconds === void 0,
+      `Only the QA service has a session period. Remove sessionSeconds of ${service}.`
+    );
   for (const [type, route2] of Object.entries(services.types)) checkedRoute(type, route2);
   return services;
 }
@@ -22266,6 +22293,7 @@ function slotOf(store, lease) {
 }
 function holds(store, instance) {
   const records = ownedRecords(store);
+  const fences = openFences(store);
   const debts = owedCleanups(store).flatMap((item) => item.leaseId ? [item.leaseId] : []);
   const named = [...debts, ...openHooks(store.workspace, "prepare")];
   const rows3 = leases(
@@ -22279,12 +22307,14 @@ function holds(store, instance) {
     instance?.targetId ?? null,
     instance?.targetId ?? null,
     instance?.instanceId ?? null,
-    JSON.stringify(records.map((record) => record.workId)),
+    JSON.stringify([...records, ...fences].map((record) => record.workId)),
     JSON.stringify(named)
   );
   return rows3.flatMap((lease) => {
     const slot = slotOf(store, lease);
     if (!lease.released) return [{ lease, why: "held", prepare: slot && prepareWork(store, slot, /* @__PURE__ */ new Date()) }];
+    const fence3 = fences.find((item) => item.workId === lease.workId && item.claim === lease.claim);
+    if (fence3) return [{ lease, why: "fence", detail: fence3.cause }];
     const prepare2 = slot && prepareLives(store, slot);
     if (prepare2) return [{ lease, why: "prepare", detail: prepare2 }];
     if (records.some((record) => record.workId === lease.workId && record.claim === lease.claim))
@@ -22303,6 +22333,8 @@ function leaseInUse2(store, leaseId) {
   const prepare2 = prepareLives(store, slot);
   if (prepare2)
     return `the prepare command of work ${slot.workId} can still run: ${prepare2}. Run checkmate work recover.`;
+  if (openFences(store, slot.workId).some((fence3) => fence3.claim === slot.claim))
+    return `the host session of work ${slot.workId} has not confirmed that its agents ended. To free it now: checkmate work unfence ${slot.workId} --reason "<why>".`;
   if (ownedRecords(store).some((record) => record.workId === slot.workId && record.claim === slot.claim))
     return `the processes of work ${slot.workId} are not proven gone. Run checkmate work recover.`;
   return void 0;
@@ -22326,7 +22358,10 @@ function holdText({ lease, why, detail, cleanup: cleanup2, prepare: prepare2 }) 
     return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare2.workId} (factory.prepare) ended as ${prepare2.state}. The next lease request of work ${lease.workId} gives the slot back. To free it now: checkmate work cancel ${lease.workId} --reason "<why>".`;
   if (why === "held" && prepare2)
     return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare2.workId} (factory.prepare) is ${prepare2.state}.`;
-  if (why === "held") return `Work ${lease.workId} holds ${resourceText(lease)}.`;
+  if (why === "held")
+    return `Work ${lease.workId} holds ${resourceText(lease)}. Wait for the work, or stop it: checkmate work cancel ${lease.workId} --reason "<why>".`;
+  if (why === "fence")
+    return `Work ${lease.workId} gave back ${resourceText(lease)}, but the host session has not confirmed that its agents ended. The claim ended: ${detail}. The next step of that session confirms it, or the hold ends one session period after the end. To free it now: checkmate work unfence ${lease.workId} --reason "<why>".`;
   if (why === "prepare")
     return `Work ${lease.workId} gave back ${resourceText(lease)}, but its prepare command can still run: ${detail}. Run checkmate work recover.`;
   if (why === "processes")
@@ -22393,7 +22428,7 @@ function availability(store, own, units) {
     position: 1,
     // A hold that is not a live lease ends when the recovery ends the processes and runs the cleanup. The
     // recovery does not do the open cleanup work of Factory.
-    recoverable: blocking.some((hold2) => hold2.why !== "held" && !hold2.cleanup)
+    recoverable: blocking.some((hold2) => hold2.why !== "held" && hold2.why !== "fence" && !hold2.cleanup)
   };
 }
 function unitsOf(rows3) {
@@ -22627,6 +22662,7 @@ function decideRequest(store, body, claim3, operationId, at2) {
 }
 function recover(store) {
   settleWork(store);
+  settleFences(store);
   endLostProcesses(store);
   settleEnded(store);
 }
@@ -22961,6 +22997,7 @@ function leaseBoard(store) {
     ...shown(store, hold2.lease),
     holds: hold2.why,
     text: holdText(hold2),
+    session: hostSessionState(store, hold2.lease.workId)?.state ?? null,
     prepareWork: hold2.prepare?.workId ?? null
   }));
   const waitingLeases = leases(store, waitingRows);
@@ -24231,6 +24268,10 @@ function sessionOnly(store, work) {
   if (typeof explorationId !== "string" || startOf(explorationEvents(store, explorationId))?.path !== "session")
     return void 0;
   return `Work ${work.workId} is the work of a test in a host session. Only that session claims it, with checkmate explore next ${explorationId}. A person can take it.`;
+}
+function explorePaused(store, work) {
+  const { explorationId } = work.input;
+  return typeof explorationId === "string" && pauseOf(explorationEvents(store, explorationId)) !== null;
 }
 function launchHarness(store, work) {
   const { explorationId } = work.input;
@@ -27770,10 +27811,30 @@ function endStopped(store, explorationId, explorer) {
   keepToolFolders(store, explorationId);
   return lost.flatMap((item) => item.left);
 }
+function stopEnd(store, explorationId, explorer) {
+  return (at2) => {
+    const events = explorationEvents(store, explorationId);
+    requireCondition(
+      events.some((item) => item.step === "stop" && item.explorer === (explorer ?? null)),
+      `Exploration ${explorationId} has no stored stop${explorer ? ` of ${explorer}` : ""}.`,
+      `Run checkmate explore stop ${explorationId}.`
+    );
+    const workId = explorationWork(store, explorationId);
+    if (workId && explorer === void 0)
+      requireCondition(
+        stateOfWork(store, workId, new Date(at2)) !== "claimed",
+        `Work ${workId} of exploration ${explorationId} still has a live claim.`
+      );
+    return workId;
+  };
+}
 function endInBackground(workspace2, explorationId, explorer, env) {
   const store = openStore(workspace2);
   try {
+    const guard = stopEnd(store, explorationId, explorer);
+    guard((/* @__PURE__ */ new Date()).toISOString());
     const left = endStopped(store, explorationId, explorer);
+    store.work = guard;
     event(store, env.CHECKMATE_ACTOR ?? "checkmate", explorationId, {
       step: "stop-end",
       explorer: explorer ?? null,
@@ -27781,6 +27842,7 @@ function endInBackground(workspace2, explorationId, explorer, env) {
       detail: { left }
     });
   } finally {
+    store.work = void 0;
     closeStore(store);
   }
 }
@@ -31120,13 +31182,14 @@ function nextReply(store, explorationId, actions2, word) {
     data: { explorationId, actions: lines2 }
   };
 }
-function answerNext(store, actor, explorationId, actions2, word, held2) {
+function answerNext(store, actor, explorationId, actions2, word, held2, seen = 0) {
   if (!actions2.length) return nextReply(store, explorationId, actions2, word);
   return write(
     store,
     { actor, command: "explore next", subject: explorationId, input: { explorationId } },
     (operationId, at2) => {
       if (held2) requireLease(store, explorationId, held2);
+      requireStillDue(store, explorationId, actions2, seen);
       for (const action2 of actions2) {
         writeFile(store, action2.task, action2.text.trimEnd());
         if (action2.answer) rmSync8(join14(store.workspace, action2.answer), { force: true });
@@ -31155,6 +31218,17 @@ function answerNext(store, actor, explorationId, actions2, word, held2) {
         subjects: [`exploration:${explorationId}`]
       };
     }
+  );
+}
+function requireStillDue(store, explorationId, actions2, seen) {
+  const names = new Set(actions2.map((action2) => action2.name));
+  const later = explorationEvents(store, explorationId).slice(seen);
+  requireCondition(
+    !later.some(
+      (item) => names.has(ownerOf(item) ?? "") || ["follow", "followed", "done", "stop"].includes(item.step)
+    ),
+    `Another call changed the steps of exploration ${explorationId} first.`,
+    `Run checkmate explore next ${explorationId} again.`
   );
 }
 function requireLease(store, explorationId, held2) {
@@ -31266,6 +31340,13 @@ function requireHostSession(env) {
     "A process of a claim cannot run the steps of a session test.",
     "Only the host session runs checkmate explore next, started, done, and pause."
   );
+  const host = env[claudeSessionName];
+  requireCondition(
+    host,
+    "Only a Claude Code host session runs the steps of a session test.",
+    `Run the step in the Claude Code session that started the test. Claude Code gives its commands ${claudeSessionName}.`
+  );
+  return host;
 }
 function isLive(store, token) {
   try {
@@ -31276,10 +31357,10 @@ function isLive(store, token) {
     throw error;
   }
 }
-function liveSession(store, token) {
+function liveSession(store, token, host) {
   try {
     const { claim: claim3 } = liveClaim(store, token);
-    return claim3.kind === "session" ? claim3.attempt : void 0;
+    return claim3.kind === "session" && claim3.hostSha256 === host ? claim3.attempt : void 0;
   } catch (error) {
     if (error instanceof Refusal) return void 0;
     throw error;
@@ -31288,7 +31369,7 @@ function liveSession(store, token) {
 function ownedFile(workspace2, workId, claim3) {
   return join14(workspace2, ".checkmate", "tmp", "owned", `${workId}.${claim3}`);
 }
-function claimSession(store, actor, workId) {
+function claimSession(store, actor, workId, host) {
   const token = randomBytes5(24).toString("base64url");
   const tokenFile2 = sessionTokenPath(store.workspace, workId);
   const made = [];
@@ -31300,7 +31381,8 @@ function claimSession(store, actor, workId) {
         const claimed = insertClaim(store, workId, token, operationId, at2, (store2, body) => ({
           consumer: `qa:${launchHarness(store2, body) ?? "claude"}`,
           kind: "session",
-          claimSeconds: humanClaimSeconds
+          claimSeconds: sessionSecondsOf(store2),
+          host
         }));
         const owned = ownedFile(store.workspace, workId, claimed.reply.data.claim);
         createOwned(owned, ownerName, randomBytes5(16).toString("hex"));
@@ -31317,29 +31399,43 @@ function claimSession(store, actor, workId) {
 }
 function endSession(store, held2) {
   const ended = endClaimProcesses(store, held2.workId, held2.claim);
+  const fenced = openFences(store, held2.workId).some((fence3) => fence3.claim === held2.claim);
+  if (fenced && !isHeld([ended]))
+    try {
+      unfence(store, "checkmate:work", held2, "acknowledged");
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+    }
   rmSync8(sessionTokenPath(store.workspace, held2.workId), { force: true });
   settleEnded(store);
   return isHeld([ended]) ? lostText([ended]) : void 0;
 }
-function heldClaim(store, explorationId) {
+function heldClaim(store, explorationId, host) {
   const workId = explorationWork(store, explorationId);
   requireCondition(
     workId,
     `Exploration ${explorationId} has no work.`,
     `Run checkmate explore show ${explorationId}.`
   );
-  const token = readPrivateFile(sessionTokenPath(store.workspace, workId));
+  const end = "End the agents of this test in this session, and report it to the person.";
+  const pinned2 = loadWork(store, workId, /* @__PURE__ */ new Date()).events.filter((item) => item.step === "claimed" && item.detail.kind === "session").at(-1);
+  if (pinned2 && pinned2.detail.hostSha256 !== digest(host))
+    throw new Refusal(
+      "prohibited",
+      `Work ${workId} is claimed by another session. This session does not hold the claim.`,
+      `${end} To end the test, run checkmate explore stop ${explorationId}.`
+    );
+  const token = pinned2 ? readPrivateFile(sessionTokenPath(store.workspace, workId)) : void 0;
   let left;
   if (token) {
     settleWork(store);
-    const claim3 = liveSession(store, token);
-    if (claim3 !== void 0) return { workId, token, claim: claim3 };
+    const claim3 = liveSession(store, token, digest(host));
+    if (claim3 !== void 0) return { workId, token, claim: claim3, host: digest(host) };
     const own = tokenClaim(store, token);
     if (own?.workId === workId) left = endSession(store, own);
   }
   const also = left ? ` Still alive: ${left}.` : "";
   const { state, events } = loadWork(store, workId, /* @__PURE__ */ new Date());
-  const end = "End the agents of this test in this session, and report it to the person.";
   if (state.state === "requested")
     throw new Refusal(
       "prohibited",
@@ -31382,17 +31478,28 @@ function ownerMark(workspace2, held2) {
   );
   return owner;
 }
-function underClaim(store, actor, explorationId, held2, step) {
+function underClaim(store, actor, explorationId, held2, step, check2 = () => {
+}) {
   const before = explorationEvents(store, explorationId).length;
   const guard = store.work;
   let reply2;
   let live;
-  guardWorkWrites(store, held2.token);
+  store.work = (at2) => {
+    const { body, claim: claim3 } = liveClaim(store, held2.token, new Date(at2));
+    requireCondition(
+      claim3.kind === "session" && claim3.hostSha256 === held2.host,
+      `Work ${body.workId} is claimed by another session. This session does not hold the claim.`
+    );
+    check2();
+    return body.workId;
+  };
   try {
     reply2 = step();
     live = isLive(store, held2.token);
-    if (live)
-      reportStep(store, actor, held2, explorationEvents(store, explorationId).slice(before).flatMap(workItems));
+    const events = explorationEvents(store, explorationId);
+    const { body } = loadWork(store, held2.workId, /* @__PURE__ */ new Date());
+    const seconds = pauseOf(events) ? humanClaimSecondsOf(store, body.type) : void 0;
+    if (live) reportStep(store, actor, held2, events.slice(before).flatMap(workItems), seconds);
   } finally {
     store.work = guard;
   }
@@ -31401,10 +31508,10 @@ function underClaim(store, actor, explorationId, held2, step) {
   if (!left) return reply2;
   return { ...reply2, reasons: [...reply2.reasons, `${left}.`], data: { ...reply2.data, left } };
 }
-function reportStep(store, actor, held2, items2) {
+function reportStep(store, actor, held2, items2, seconds) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const seq = workDetail(store, held2.workId).nextSeq;
-    if (reportWork(store, actor, { token: held2.token, seq, items: items2 }).data.recorded !== false) return;
+    if (reportWork(store, actor, { token: held2.token, seq, items: items2 }, seconds).data.recorded !== false) return;
   }
 }
 function sessionLease(store, actor, explorationId, phase, held2) {
@@ -31444,7 +31551,7 @@ function sessionLease(store, actor, explorationId, phase, held2) {
   };
 }
 function pauseRun(store, actor, explorationId, reason, env) {
-  requireHostSession(env);
+  const host = requireHostSession(env);
   const events = explorationEvents(store, explorationId);
   sessionLaunch(events, explorationId);
   requireCondition(
@@ -31453,7 +31560,7 @@ function pauseRun(store, actor, explorationId, reason, env) {
     `Run checkmate explore show ${explorationId}.`
   );
   requireWellFormed(reason.trim(), "Give the reason of the pause with --reason, in one line.");
-  const held2 = heldClaim(store, explorationId);
+  const held2 = heldClaim(store, explorationId, host);
   requireNotStopped(events, explorationId);
   return underClaim(
     store,
@@ -31469,32 +31576,33 @@ function pauseRun(store, actor, explorationId, reason, env) {
   );
 }
 function stepsStarted(store, actor, explorationId, names, env) {
-  requireHostSession(env);
+  const host = requireHostSession(env);
   const events = explorationEvents(store, explorationId);
   sessionLaunch(events, explorationId);
   requireValidRecipes(
     store.workspace,
     exploration(store, explorationId).charter.tools.map(({ name: name2 }) => name2)
   );
-  const held2 = heldClaim(store, explorationId);
+  const held2 = heldClaim(store, explorationId, host);
   requireNotStopped(events, explorationId);
   return underClaim(store, actor, explorationId, held2, () => {
     clearPause(store, actor, explorationId, events);
-    const phase = phaseOf2(events);
     const given = (name2) => {
+      const phase = phaseOf2(explorationEvents(store, explorationId));
       const last = (phase?.events ?? []).filter((item) => ownerOf(item) === name2 && item.step !== "bind").at(-1);
       return last?.step === "action" ? last : void 0;
     };
-    const wrong = names.filter((name2) => !given(name2));
-    requireCondition(
-      !wrong.length,
-      `No given step waits to start for ${wrong.join(", ")} in exploration ${explorationId}.`,
-      runningSteps(phase?.events ?? []).length ? `The steps that run: ${runningSteps(phase.events).join(", ")}. Give only the names of the actions that you sent.` : `Run checkmate explore next ${explorationId}.`
-    );
     return write(
       store,
       { actor, command: "explore started", subject: explorationId, input: { explorationId, names } },
       (operationId, at2) => {
+        const phase = phaseOf2(explorationEvents(store, explorationId));
+        const wrong = names.filter((name2) => !given(name2));
+        requireCondition(
+          !wrong.length,
+          `No given step waits to start for ${wrong.join(", ")} in exploration ${explorationId}.`,
+          runningSteps(phase?.events ?? []).length ? `The steps that run: ${runningSteps(phase.events).join(", ")}. Give only the names of the actions that you sent.` : `Run checkmate explore next ${explorationId}.`
+        );
         for (const name2 of names) {
           const action2 = given(name2);
           addEvent3(
@@ -31519,14 +31627,15 @@ function stepsStarted(store, actor, explorationId, names, env) {
   });
 }
 function nextActions(store, actor, explorationId, env) {
-  requireHostSession(env);
+  const host = requireHostSession(env);
   const events = explorationEvents(store, explorationId);
   const launch = sessionLaunch(events, explorationId);
   const phase = phaseOf2(events);
   if (!phase) return nextReply(store, explorationId, [], "finished");
   const workId = explorationWork(store, explorationId);
-  if (workId && loadWork(store, workId, /* @__PURE__ */ new Date()).state.state === "requested") claimSession(store, actor, workId);
-  const held2 = heldClaim(store, explorationId);
+  if (workId && loadWork(store, workId, /* @__PURE__ */ new Date()).state.state === "requested")
+    claimSession(store, actor, workId, host);
+  const held2 = heldClaim(store, explorationId, host);
   requireNotStopped(events, explorationId);
   const mark2 = ownerMark(store.workspace, held2);
   return underClaim(
@@ -31538,8 +31647,9 @@ function nextActions(store, actor, explorationId, env) {
   );
 }
 function nextSteps(store, actor, explorationId, launch, held2, mark2) {
+  clearPause(store, actor, explorationId, explorationEvents(store, explorationId));
   const events = explorationEvents(store, explorationId);
-  clearPause(store, actor, explorationId, events);
+  const seen = events.length;
   const phase = phaseOf2(events);
   if (!phase.follow) {
     const owned = phase.events.filter((item) => ownerOf(item) === "rules" && item.explorer === null);
@@ -31553,7 +31663,8 @@ function nextSteps(store, actor, explorationId, launch, held2, mark2) {
         explorationId,
         [rulesAction(store, explorationId, rules, phase)],
         "wait",
-        held2
+        held2,
+        seen
       );
   }
   const testers = phase.follow ? followTesters(events, launch).flatMap((item) => item.skipped ? [] : [item.explorer]) : explorerNames(launch.explorers);
@@ -31571,7 +31682,8 @@ function nextSteps(store, actor, explorationId, launch, held2, mark2) {
       explorationId,
       steps3.filter((item) => !["running", "settled"].includes(item.due)).map((item) => testerAction(store, explorationId, item.explorer, item.due, phase, mark2)),
       "wait",
-      held2
+      held2,
+      seen
     );
   const after = phase.follow?.after ?? 0;
   if (phase.events.some((item) => item.step === "record" && item.status === "completed")) {
@@ -31585,7 +31697,8 @@ function nextSteps(store, actor, explorationId, launch, held2, mark2) {
         explorationId,
         [mergeAction(store, explorationId, merge, phase)],
         "wait",
-        held2
+        held2,
+        seen
       );
     const verify = stageDue(
       owned("verify"),
@@ -31600,7 +31713,8 @@ function nextSteps(store, actor, explorationId, launch, held2, mark2) {
         explorationId,
         [verifyAction(store, explorationId, verify, phase, mark2)],
         "wait",
-        held2
+        held2,
+        seen
       );
   }
   const refused2 = finishPhase(store, actor, explorationId, phase, launch, held2);
@@ -31744,14 +31858,36 @@ function runningSteps(events) {
   });
 }
 function stepDone(store, actor, input, env) {
-  requireHostSession(env);
+  const host = requireHostSession(env);
   const events = explorationEvents(store, input.explorationId);
   sessionLaunch(events, input.explorationId);
-  const held2 = heldClaim(store, input.explorationId);
+  const held2 = heldClaim(store, input.explorationId, host);
   requireNotStopped(events, input.explorationId);
-  return underClaim(store, actor, input.explorationId, held2, () => recordStep(store, actor, input, events));
+  let due;
+  const check2 = () => {
+    const armed = due;
+    due = void 0;
+    armed?.();
+  };
+  return underClaim(
+    store,
+    actor,
+    input.explorationId,
+    held2,
+    () => recordStep(store, actor, input, events, (armed) => due = armed),
+    check2
+  );
 }
-function recordStep(store, actor, input, events) {
+function requireRunning(store, explorationId, name2, step) {
+  const phase = phaseOf2(explorationEvents(store, explorationId));
+  const last = (phase?.events ?? []).filter((item) => ownerOf(item) === name2 && isStep(item)).at(-1);
+  requireCondition(
+    last?.step === "action" && last.detail.step === step,
+    `The ${step} step of ${name2} in exploration ${explorationId} was recorded by another call.`,
+    `Run checkmate explore next ${explorationId}.`
+  );
+}
+function recordStep(store, actor, input, events, arm) {
   const { explorationId, name: name2, step, failed: failed2 } = input;
   clearPause(store, actor, explorationId, events);
   const phase = phaseOf2(events);
@@ -31785,6 +31921,7 @@ function recordStep(store, actor, input, events) {
     activity: input.activity ?? (failed2 ? `${step} failed: ${failed2}` : `${step} ended`),
     ...failed2 ? { reason: failed2 } : {}
   };
+  arm(() => requireRunning(store, explorationId, name2, step));
   if (name2 === "rules") return rulesDone(store, actor, explorationId, own, base2, failed2);
   if (name2 === "merge") return mergeDone(store, actor, explorationId, own, base2, failed2, phase.follow?.after ?? 0);
   if (name2 === "verify") return verifyDone(store, actor, explorationId, own, base2, failed2);
@@ -34235,6 +34372,16 @@ function createHooks(store, token, options4 = {}) {
     line.dirty = false;
     line.writtenAt = Date.now();
     const operation = { actor: explorerActor(who), command: "explore activity", subject: explorationId };
+    const workId = explorationWork(store, explorationId);
+    if (!workId || stateOfWork(store, workId) !== "claimed") return;
+    const guard = store.work;
+    store.work = (at2) => {
+      requireCondition(
+        stateOfWork(store, workId, new Date(at2)) === "claimed",
+        `Work ${workId} has no live claim.`
+      );
+      return workId;
+    };
     try {
       write(store, { ...operation, input: { who } }, (operationId, at2) => {
         addEvent3(
@@ -34248,6 +34395,8 @@ function createHooks(store, token, options4 = {}) {
       });
     } catch (error) {
       log(`could not record the activity of ${who} in ${explorationId}: ${error.message}`);
+    } finally {
+      store.work = guard;
     }
   }
   function activity(explorationId, who, body) {
@@ -34718,6 +34867,7 @@ var workTypes = {
     harness: launchHarness,
     notLocal: consumerOnly,
     sessionOnly,
+    paused: explorePaused,
     needs: exploreNeeds
   },
   "qa.follow": {
@@ -34730,6 +34880,7 @@ var workTypes = {
     harness: launchHarness,
     notLocal: consumerOnly,
     sessionOnly,
+    paused: explorePaused,
     needs: exploreNeeds
   },
   "qa.setup": {
@@ -34834,7 +34985,7 @@ function workState(body, events, now) {
   if (!latest || events.slice(events.indexOf(latest)).some((event2) => event2.step === "requeued"))
     return { state: "requested", attempt, spent };
   const number = latest.detail.claim;
-  const renewed = events.filter((event2) => event2 === latest || event2.step === "progress" && event2.detail.claim === number).map((event2) => event2.detail.expiresAt).sort().at(-1);
+  const renewed = events.filter((event2) => event2 === latest || event2.step === "progress" && event2.detail.claim === number).map((event2) => event2.detail.expiresAt).at(-1);
   const limit = events.filter((event2) => event2.step === "lease" && event2.detail.claim === number && event2.detail.limitAt).map((event2) => event2.detail.limitAt).sort()[0];
   const expiresAt = limit !== void 0 && limit < renewed ? limit : renewed;
   const claim3 = {
@@ -34972,7 +35123,7 @@ function insertClaim(store, workId, token, operationId, at2, claimOf2) {
     state.state === "requested",
     state.state === "claimed" ? `Work ${workId} is claimed by ${state.claim.consumer}.` : `Work ${workId} is ${state.state}. Only a requested work can be claimed.`
   );
-  const { consumer, kind, claimSeconds, harness } = claimOf2(store, work.body, state.attempt, at2);
+  const { consumer, kind, claimSeconds, harness, host } = claimOf2(store, work.body, state.attempt, at2);
   const claim3 = state.attempt + 1;
   const expiresAt = plusSeconds2(at2, claimSeconds);
   addEvent(
@@ -34981,7 +35132,15 @@ function insertClaim(store, workId, token, operationId, at2, claimOf2) {
     {
       step: "claimed",
       who: consumer,
-      detail: { claim: claim3, consumer, kind, tokenSha256: digest(token), claimSeconds, expiresAt }
+      detail: {
+        claim: claim3,
+        consumer,
+        kind,
+        tokenSha256: digest(token),
+        ...host === void 0 ? {} : { hostSha256: digest(host) },
+        claimSeconds,
+        expiresAt
+      }
     },
     operationId,
     at2
@@ -35025,8 +35184,13 @@ function claimWork(store, actor, input) {
         isRouted(body.type),
         `Work type ${body.type} has no route. Core owns the assistant, and only its runner claims it.`
       );
+      requireCondition(
+        kind !== "session",
+        "Only a host session makes a claim of the kind session.",
+        "Run checkmate explore next <explorationId> in that session."
+      );
       if (kind === "builtin") requireBuiltinRoute(store2, body);
-      const only = kind === "session" || kind === "human" ? void 0 : workTypes[body.type]?.sessionOnly?.(store2, body);
+      const only = kind === "human" ? void 0 : workTypes[body.type]?.sessionOnly?.(store2, body);
       requireCondition(!only, only ?? "");
       return {
         consumer: input.consumer,
@@ -35156,7 +35320,12 @@ function liveClaim(store, token, now = /* @__PURE__ */ new Date()) {
   );
   return {
     body,
-    claim: { ...state.claim, claimSeconds: detail.claimSeconds, tokenSha256: digest(token) }
+    claim: {
+      ...state.claim,
+      claimSeconds: detail.claimSeconds,
+      tokenSha256: digest(token),
+      hostSha256: detail.hostSha256
+    }
   };
 }
 function requireClaimNumber(store, token, expected, at2) {
@@ -35221,7 +35390,7 @@ function keptItems(store, workId, consumer, items2, at2) {
     return !throttled(store, workId, who, at2);
   });
 }
-function reportWork(store, actor, input) {
+function reportWork(store, actor, input, seconds) {
   requireWellFormed(isInteger(input.seq, 1, Number.MAX_SAFE_INTEGER), "seq must be a whole number of 1 or more.");
   const items2 = input.items ?? [];
   for (const item of items2)
@@ -35257,7 +35426,7 @@ function reportWork(store, actor, input) {
           }),
           subjects: []
         };
-      const expiresAt = plusSeconds2(at2, claim3.claimSeconds);
+      const expiresAt = plusSeconds2(at2, seconds ?? claim3.claimSeconds);
       const kept = keptItems(store, body.workId, claim3.consumer, items2, at2);
       addEvent(
         store,
@@ -35462,6 +35631,14 @@ function insertCancel(store, operationId, at2, writer, input) {
   if (Object.hasOwn(workTypes, body.type))
     workTypes[body.type].cancelled?.(store, body, operationId, at2, writer, input.reason);
   return { body, claim: claim3, recorded: true };
+}
+function unfenceWork(store, actor, workId, reason, env) {
+  requirePerson("work unfence", env);
+  requireText(reason, "unfence reason");
+  const fences = openFences(store, workId);
+  requireCondition(fences.length, `Work ${workId} has no fenced session claim.`);
+  for (const fence3 of fences) unfence(store, actor, fence3, "person", reason);
+  return completed(workId, { workId, claims: fences.map((fence3) => fence3.claim) });
 }
 function cancelWork(store, actor, input) {
   requireText(input.reason, "cancel reason");
@@ -35674,6 +35851,7 @@ function showWork(store, workId, now = /* @__PURE__ */ new Date()) {
     claim: state.state === "claimed" ? state.claim : null,
     pending: state.pending ?? null,
     runner: runnerOf(store.workspace, workId, state),
+    hostSession: hostSessionState(store, workId, now),
     events: events.map(shownEvent),
     leases: workLeases(store, workId)
   });
@@ -35799,9 +35977,40 @@ function workDetail(store, workId, now = /* @__PURE__ */ new Date()) {
       claimSeconds: claimed.detail.claimSeconds
     },
     runner: runnerOf(store.workspace, workId, state),
+    hostSession: hostSessionState(store, workId, now),
     events: events.map(shownEvent),
     lastReport: reports.at(-1)?.at ?? null,
     nextSeq: Math.max(0, ...reports.map((event2) => event2.detail.seq)) + 1
+  };
+}
+function hostSessionState(store, workId, now = /* @__PURE__ */ new Date()) {
+  const fence3 = openFences(store, workId).at(-1);
+  if (fence3) {
+    const until = plusSeconds2(fence3.endedAt, fence3.seconds);
+    return {
+      state: fence3.cause === "expired" ? "expired" : "fenced",
+      since: fence3.endedAt,
+      text: `The session claim ended: ${fence3.cause}. Its leases stay held until the host session confirms that its agents ended, or until ${until}. To free them now: checkmate work unfence ${workId} --reason "<why>".`
+    };
+  }
+  const { body, events, state } = loadWork(store, workId, now);
+  if (state.claim?.kind !== "session") return null;
+  if (state.state !== "claimed")
+    return {
+      state: "expired",
+      since: state.claim.expiresAt,
+      text: `The host session made no call before ${state.claim.expiresAt}. The claim is expired.`
+    };
+  if (workTypes[body.type]?.paused?.(store, body))
+    return {
+      state: "paused",
+      since: events.at(-1).at,
+      text: `Paused. The test waits for the oracle. The claim runs until ${state.claim.expiresAt}.`
+    };
+  return {
+    state: "silent",
+    since: events.at(-1).at,
+    text: `The host session made its last call at ${events.at(-1).at}. The claim expires at ${state.claim.expiresAt} unless it calls again.`
   };
 }
 function openWorkDetails(store, now = /* @__PURE__ */ new Date()) {
@@ -35841,11 +36050,11 @@ function listWork(store, filter, now = /* @__PURE__ */ new Date()) {
     (row2) => (!filter.open || !terminalSteps.includes(row2.state)) && (filter.service === void 0 || workService(row2.type) === filter.service) && (filter.subject === void 0 || row2.subject === filter.subject)
   );
 }
-function nextWork(store, filter, now = /* @__PURE__ */ new Date()) {
+function nextWork(store, filter, now = /* @__PURE__ */ new Date(), owns = () => true, types = workTypes) {
   if (filter.service !== void 0) requireChoice(filter.service, workServices, "service");
   const found = listed(store, unfinishedWork(store), now).find(
     ({ row: row2, body }) => row2.state === "requested" && // No consumer claims a type that has no route, such as a chat turn.
-    isRouted(row2.type) && !workTypes[row2.type]?.sessionOnly?.(store, body) && (filter.service === void 0 || workService(row2.type) === filter.service) && (!filter.types?.length || filter.types.includes(row2.type))
+    isRouted(row2.type) && owns(row2.type) && !types[row2.type]?.sessionOnly?.(store, body) && (filter.service === void 0 || workService(row2.type) === filter.service) && (!filter.types?.length || filter.types.includes(row2.type))
   );
   return found ? { ...found.row, input: found.body.input } : null;
 }
@@ -36014,7 +36223,90 @@ function endClaimProcesses(store, workId, claim3) {
   if (ended === void 0)
     return { ...none4, stray: `The record names claim ${claim3} of work ${workId}, which does not exist.` };
   if (!ended) return none4;
-  return { ...none4, ...endOwned(join18(ownedFolder(store.workspace), `${workId}.${claim3}`)) };
+  const keep = openFences(store, workId).some((fence3) => fence3.claim === claim3);
+  const file = join18(ownedFolder(store.workspace), `${workId}.${claim3}`);
+  return { ...none4, ...endOwned(file, void 0, void 0, keep) };
+}
+function openFences(store, workId) {
+  const claims = all(
+    store,
+    `SELECT work_id, detail FROM work_events WHERE step = 'claimed' AND detail ->> '$.kind' = 'session'
+			AND (? IS NULL OR work_id = ?) ORDER BY rowid`,
+    workId ?? null,
+    workId ?? null
+  );
+  return claims.flatMap((row2) => {
+    const detail = JSON.parse(row2.detail);
+    const events = workEvents(store, row2.work_id);
+    const start = events.findIndex((event2) => event2.step === "claimed" && event2.detail.claim === detail.claim);
+    const after = events.slice(start + 1);
+    if (after.some((event2) => event2.step === "unfenced" && event2.detail.claim === detail.claim)) return [];
+    const end = after.find(
+      (event2) => ["result", "failed", "cancelled", "expired", "claimed"].includes(event2.step) || event2.step === "requeued" && event2.detail.claim === detail.claim
+    );
+    if (!end || end.step === "result" || end.step === "failed") return [];
+    const cause = end.step === "requeued" ? String(end.detail.cause) : end.step === "claimed" ? "taken_over" : end.step;
+    return [{ workId: row2.work_id, claim: detail.claim, cause, endedAt: end.at, seconds: detail.claimSeconds }];
+  });
+}
+function unfence(store, actor, fence3, cause, reason) {
+  const { workId, claim: claim3 } = fence3;
+  const guard = store.work;
+  store.work = () => workId;
+  let reply2;
+  try {
+    reply2 = write(
+      store,
+      {
+        actor,
+        command: "work unfence",
+        subject: workId,
+        input: { workId, claim: claim3, cause, reason: reason ?? null }
+      },
+      (operationId, at2, writer) => {
+        const open = openFences(store, workId).find((item) => item.claim === claim3);
+        requireCondition(open, `Claim ${claim3} of work ${workId} has no open fence.`);
+        if (cause === "period")
+          requireCondition(
+            Date.parse(open.endedAt) + open.seconds * 1e3 <= Date.parse(at2),
+            `The fence of claim ${claim3} of work ${workId} is younger than one session period.`
+          );
+        addEvent(
+          store,
+          workId,
+          {
+            step: "unfenced",
+            who: writer,
+            status: "completed",
+            detail: { claim: claim3, cause, ...reason ? { reason } : {} }
+          },
+          operationId,
+          at2
+        );
+        const { body } = loadWork(store, workId, new Date(at2));
+        return {
+          reply: completed(workId, { workId, claim: claim3, cause }),
+          subjects: [...workSubjects(body), "leases"]
+        };
+      }
+    );
+  } finally {
+    store.work = guard;
+  }
+  endClaimProcesses(store, workId, claim3);
+  return reply2;
+}
+function settleFences(store) {
+  const now = Date.now();
+  for (const fence3 of openFences(store)) {
+    if (Date.parse(fence3.endedAt) + fence3.seconds * 1e3 > now) continue;
+    if (isLost(endClaimProcesses(store, fence3.workId, fence3.claim))) continue;
+    try {
+      unfence(store, "checkmate:work", fence3, "period");
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+    }
+  }
 }
 function ownedRecords(store) {
   const folder = ownedFolder(store.workspace);
@@ -36031,7 +36323,9 @@ function endLostProcesses(store, only) {
   return ownedRecords(store).filter((record) => only === void 0 || record.workId === only).map((record) => endClaimProcesses(store, record.workId, record.claim)).filter((item) => isLost(item) || item.stray);
 }
 function heldByProcesses(store) {
+  const fences = openFences(store);
   return ownedRecords(store).filter((record) => {
+    if (fences.some((fence3) => fence3.workId === record.workId && fence3.claim === record.claim)) return false;
     const ended = claimEnded(store, record.workId, record.claim);
     if (ended === void 0) return false;
     if (ended) return true;
@@ -40494,11 +40788,7 @@ function createWorkApi(store, workspace2, types = workTypes) {
     return workId;
   }
   function next(route2, input) {
-    const found = listWork(store, { open: true, service: input.service }).find(
-      (row2) => row2.state === "requested" && owns(route2, row2.type) && (!input.types?.length || input.types.includes(row2.type))
-    );
-    if (!found) return null;
-    return { ...found, input: showWork(store, found.workId).data.work.input };
+    return nextWork(store, input, /* @__PURE__ */ new Date(), (type) => owns(route2, type), types);
   }
   function write2(route2, name2, input) {
     settleWork(store);
@@ -43577,6 +43867,10 @@ function workFacts(detail, now) {
         claim3 ? html2`${claim3.consumer} (${claim3.kind}), until ${time(claim3.expiresAt, clock(claim3.expiresAt))}` : false
       ],
       ["Last report", claim3 ? detail.lastReport ? ago(detail.lastReport, now) : "None yet" : false],
+      [
+        "Host session",
+        detail.hostSession ? html2`<b>${detail.hostSession.state}</b>. ${detail.hostSession.text}` : false
+      ],
       ["Caused by", work.cause ? html2`<a href="/work/${work.cause}">${work.cause}</a>` : false]
     ]
   });
@@ -44457,7 +44751,7 @@ function leasesSection2(store, board2, now) {
   if (!total) return "";
   const heldRows = held2.map(
     (item, n) => leaseRow(`lease-held-${n}`, `lease:${item.leaseId}`, item.workId, [
-      html2`${item.type} · ${item.subject}`,
+      html2`${item.type} · ${item.subject}${item.session ? html2`<br />host session ${item.session}` : ""}`,
       html2`${resourceWords(item)} of
 			${item.targetId}/${item.instanceId}${item.holds === "held" && !item.prepareWork ? "" : html2`<br />${holdWithLink(item.text, item.prepareWork)}`}`,
       muted(html2`${item.consumer ?? "unknown"} · ${item.grantedAt ? ago(item.grantedAt, now) : "not granted"}`)
@@ -44595,7 +44889,7 @@ function drawerHead({ label, tags: tags3, title: title3, titleText, facts: facts
 	</section>`;
 }
 
-// node_modules/mdurl/index.mjs
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/mdurl/index.mjs
 var mdurl_exports = {};
 __export(mdurl_exports, {
   decode: () => decode_default,
@@ -44604,7 +44898,7 @@ __export(mdurl_exports, {
   parse: () => parse_default
 });
 
-// node_modules/mdurl/lib/decode.mjs
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/mdurl/lib/decode.mjs
 var decodeCache = {};
 function getDecodeCache(exclude) {
   let cache = decodeCache[exclude];
@@ -44687,7 +44981,7 @@ decode.defaultChars = ";/?:@&=+$,#";
 decode.componentChars = "";
 var decode_default = decode;
 
-// node_modules/mdurl/lib/encode.mjs
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/mdurl/lib/encode.mjs
 var encodeCache = {};
 function getEncodeCache(exclude) {
   let cache = encodeCache[exclude];
@@ -44751,7 +45045,7 @@ encode.defaultChars = ";/?:@&=+$,-_.!~*'()#";
 encode.componentChars = "-_.!~*'()";
 var encode_default = encode;
 
-// node_modules/mdurl/lib/format.mjs
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/mdurl/lib/format.mjs
 function format(url) {
   let result = "";
   result += url.protocol || "";
@@ -44769,7 +45063,7 @@ function format(url) {
   return result;
 }
 
-// node_modules/mdurl/lib/parse.mjs
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/mdurl/lib/parse.mjs
 function Url() {
   this.protocol = null;
   this.slashes = null;
@@ -44951,7 +45245,7 @@ Url.prototype.parseHost = function(host) {
 };
 var parse_default = urlParse;
 
-// node_modules/uc.micro/build/index.mjs
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/uc.micro/build/index.mjs
 var build_exports = {};
 __export(build_exports, {
   Any: () => Any,
@@ -44968,7 +45262,7 @@ var P = /[!-#%-\*,-\/:;\?@\[-\]_\{\}\xA1\xA7\xAB\xB6\xB7\xBB\xBF\u037E\u0387\u05
 var S = /[\$\+<->\^`\|~\xA2-\xA6\xA8\xA9\xAC\xAE-\xB1\xB4\xB8\xD7\xF7\u02C2-\u02C5\u02D2-\u02DF\u02E5-\u02EB\u02ED\u02EF-\u02FF\u0375\u0384\u0385\u03F6\u0482\u058D-\u058F\u0606-\u0608\u060B\u060E\u060F\u06DE\u06E9\u06FD\u06FE\u07F6\u07FE\u07FF\u0888\u09F2\u09F3\u09FA\u09FB\u0AF1\u0B70\u0BF3-\u0BFA\u0C7F\u0D4F\u0D79\u0E3F\u0F01-\u0F03\u0F13\u0F15-\u0F17\u0F1A-\u0F1F\u0F34\u0F36\u0F38\u0FBE-\u0FC5\u0FC7-\u0FCC\u0FCE\u0FCF\u0FD5-\u0FD8\u109E\u109F\u1390-\u1399\u166D\u17DB\u1940\u19DE-\u19FF\u1B61-\u1B6A\u1B74-\u1B7C\u1FBD\u1FBF-\u1FC1\u1FCD-\u1FCF\u1FDD-\u1FDF\u1FED-\u1FEF\u1FFD\u1FFE\u2044\u2052\u207A-\u207C\u208A-\u208C\u20A0-\u20C1\u2100\u2101\u2103-\u2106\u2108\u2109\u2114\u2116-\u2118\u211E-\u2123\u2125\u2127\u2129\u212E\u213A\u213B\u2140-\u2144\u214A-\u214D\u214F\u218A\u218B\u2190-\u2307\u230C-\u2328\u232B-\u2429\u2440-\u244A\u249C-\u24E9\u2500-\u2767\u2794-\u27C4\u27C7-\u27E5\u27F0-\u2982\u2999-\u29D7\u29DC-\u29FB\u29FE-\u2B73\u2B76-\u2BFF\u2CE5-\u2CEA\u2E50\u2E51\u2E80-\u2E99\u2E9B-\u2EF3\u2F00-\u2FD5\u2FF0-\u2FFF\u3004\u3012\u3013\u3020\u3036\u3037\u303E\u303F\u309B\u309C\u3190\u3191\u3196-\u319F\u31C0-\u31E5\u31EF\u3200-\u321E\u322A-\u3247\u3250\u3260-\u327F\u328A-\u32B0\u32C0-\u33FF\u4DC0-\u4DFF\uA490-\uA4C6\uA700-\uA716\uA720\uA721\uA789\uA78A\uA828-\uA82B\uA836-\uA839\uAA77-\uAA79\uAB5B\uAB6A\uAB6B\uFB29\uFBB2-\uFBD2\uFD40-\uFD4F\uFD90\uFD91\uFDC8-\uFDCF\uFDFC-\uFDFF\uFE62\uFE64-\uFE66\uFE69\uFF04\uFF0B\uFF1C-\uFF1E\uFF3E\uFF40\uFF5C\uFF5E\uFFE0-\uFFE6\uFFE8-\uFFEE\uFFFC\uFFFD]|\uD800[\uDD37-\uDD3F\uDD79-\uDD89\uDD8C-\uDD8E\uDD90-\uDD9C\uDDA0\uDDD0-\uDDFC]|\uD802[\uDC77\uDC78\uDEC8]|\uD803[\uDD8E\uDD8F\uDED1-\uDED8]|\uD805\uDF3F|\uD807[\uDFD5-\uDFF1]|\uD81A[\uDF3C-\uDF3F\uDF45]|\uD82F\uDC9C|\uD833[\uDC00-\uDCEF\uDCFA-\uDCFC\uDD00-\uDEB3\uDEBA-\uDED0\uDEE0-\uDEF0\uDF50-\uDFC3]|\uD834[\uDC00-\uDCF5\uDD00-\uDD26\uDD29-\uDD64\uDD6A-\uDD6C\uDD83\uDD84\uDD8C-\uDDA9\uDDAE-\uDDEA\uDE00-\uDE41\uDE45\uDF00-\uDF56]|\uD835[\uDEC1\uDEDB\uDEFB\uDF15\uDF35\uDF4F\uDF6F\uDF89\uDFA9\uDFC3]|\uD836[\uDC00-\uDDFF\uDE37-\uDE3A\uDE6D-\uDE74\uDE76-\uDE83\uDE85\uDE86]|\uD838[\uDD4F\uDEFF]|\uD83B[\uDCAC\uDCB0\uDD2E\uDEF0\uDEF1]|\uD83C[\uDC00-\uDC2B\uDC30-\uDC93\uDCA0-\uDCAE\uDCB1-\uDCBF\uDCC1-\uDCCF\uDCD1-\uDCF5\uDD0D-\uDDAD\uDDE6-\uDE02\uDE10-\uDE3B\uDE40-\uDE48\uDE50\uDE51\uDE60-\uDE65\uDF00-\uDFFF]|\uD83D[\uDC00-\uDED8\uDEDC-\uDEEC\uDEF0-\uDEFC\uDF00-\uDFD9\uDFE0-\uDFEB\uDFF0]|\uD83E[\uDC00-\uDC0B\uDC10-\uDC47\uDC50-\uDC59\uDC60-\uDC87\uDC90-\uDCAD\uDCB0-\uDCBB\uDCC0\uDCC1\uDCD0-\uDCD8\uDD00-\uDE57\uDE60-\uDE6D\uDE70-\uDE7C\uDE80-\uDE8A\uDE8E-\uDEC6\uDEC8\uDECD-\uDEDC\uDEDF-\uDEEA\uDEEF-\uDEF8\uDF00-\uDF92\uDF94-\uDFEF\uDFFA]/;
 var Z2 = /[ \xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/;
 
-// node_modules/entities/dist/decode-codepoint.js
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/entities/dist/decode-codepoint.js
 var c1 = [
   8364,
   0,
@@ -45019,7 +45313,7 @@ function codePointToString(codePoint) {
   return codePoint - 1 >>> 0 < 127 || codePoint - 160 >>> 0 < 55136 ? String.fromCharCode(codePoint) : String.fromCodePoint(replaceCodePoint(codePoint));
 }
 
-// node_modules/entities/dist/internal/decode-shared.js
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/entities/dist/internal/decode-shared.js
 var BASE91_INVERSE = /* @__PURE__ */ (() => {
   const table3 = new Uint8Array(127);
   let code2 = 0;
@@ -45124,10 +45418,10 @@ function decodeTrieDict(input, resultLength, atomCount, dict1AtomCount, ngramCou
   return out;
 }
 
-// node_modules/entities/dist/generated/decode-data-html.js
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/entities/dist/generated/decode-data-html.js
 var htmlDecodeTree = /* @__PURE__ */ decodeTrieDict("!}.&u%}'&}*'~!6*)%&,~!J~!J~%L~y<~!R,~~%Lu~~#GD~~#|)1#%}^%}2%+#.##%##%}&%##%'#%##&%#%#'%#&#%#&#'#%%#&#%##%#)%''%&%#%#'%#%%#%%}%%%#%#&(23#%%#&-%0%('1#(##%#'##+%'*.:1}#%#6-+(%'%%#%%%}#L'2351&('%}&/N'(0(/*-%(%%}#'+&T%7.2}#&%&#%#36/5##%&%%#&#%%#))2%%##%&&'0~!#*+&'%1~!%).'3q?&%'1~!.##%6(~!+%%%(Gw'rT~!E#<nA%#jZ~!H%(~!42##~!*31&~!G%U~#)5~#`3~!J~!Z~%]~%Y~%C~!q~!u~#kz~%#~!6'~!D~!U~!?~#T~!c%~!G#'~%7|~!G~!J~!G&~#pb~(Df}#%}*&}#%##%##%##&#-}&'#'&%#.++}%mI,#,@&(}*%}*'%&##&#%##%}&0}#.},U},%}+%}&%}#%##&}B%(}(%}+%)})%##%#&}&%##%&}<%}>%#%&}*%}(%}9%}/%})%}*%}*%}?&}&%}3%}&*#%})%#%#)}#&#-#+*%E%%'%'#%}#*V##&##I}#&&##%&%#&&Qf%%))w/0+&%#(#.%-''''++++7}>%4'',##1,#%#&%##&#'##&#*#9)%&%}#*}%,#+P(%A&%#'&##wSD',9E00#y#@}(+}&%&>~!#~!X}#*}(&&}(&}(,%}%&#+&}#&}I%#%}%)#(},'%#*}4%%#%}(''}#/##(##),%-##%%)#&}(.}&%#&}%%}*&#%},&&}&%}#%*'#%})%}D&}&%}-&}6&#&}-,%}#%})-(~+`~,=?~I9'9%~!,#%})%})%}@%}?%}(~!?~#<~#pP~#BG~#=1#%K+~#?#~%;)~#A~#mF1~#A'~'X%'~#lR~#N~'N~#r~#m#-~#i'?%#'%~#B%##%,%#~#_%#0%~#]732~,w~2+#:&#%&'0%&>%}#>##F+)#%&&#(+_}4&}-%}(&}@&}O7Fdf0@+/v4}&WU##&/0#&'('B#%}.%}'+#%}#%%&#&%#%##+#&#)#6#'#.},%}c%},%#%##%&#&%#&~#>'*-.%##%##%}#%%}%'~#)D1}#%*&~#_%%'(~#S2%'.}#~#=##*'*-%}&'%'##&&~'E%.#&~#M4}%%##&'%#~#O1##%&#'+~#<B%##%%'%+~#;#@%}#&%#&&%#(~#H1}'%'##&&~#?A}&'~#D#%32}'&&&&~#[}'(#%}'~#;C})&}%%#%~#=&%,3}%'(#%%~#^'#&&)#%'~#Y%-~#d-%'~#^%%&#&&&}#~#b~2t*&'~&(~&@~0%~e~3}%*''0})&}+~!9##-}#%-hD*)1fC#%/&/fB#40~!+#)*4~!+~!K'&:~!/*7~!.#~!H~!L':~%x&~!H#~!*~%1~!I#~!+A~#p'~!F~~#-#~,,(~.Z~!V~%;'B'mq-W~!N~%I%#&&#&}#%},%%}'%}+X#%}#&}(%}'%}<%}#%}%%'}'%}:~![)9@~%>~#UA%-%##&~!C%~!-.9:~!1~!-^2/:a~!y,D*J#-5)/4~%23,~#G~!L1~!0X3`~!2+~!!0-~&E~!W~!o,>Y&]~%cZx_&~#O*9#A#'#+I'%#)~!0B*-5A+-((F&*M#)(-7-5+'-3a5Vi~!Y~!?+[)%3),ERHm~!+:D,VG.+)?fB%%*(%)'(#&80%1'8`K8?`+'Z#&O&'H5#*9)A%%5&3))0%39+.*7#()&&*=4@**L)<'_&*+..;(#*+)./&0#3)%')-8(4ixD(&.}%,('aI:,)%,k2231T)I'#/-W7,/'Q#.'Y24+h')37</31&83##&0#),H(?'&?/1##%#&&#%''-%&&&#(&''&#.-'%#%%(,')*'&#&#'##%(%(#%('#&##%%%%('%#%#%%#%#&%##h>w+v<ayvyvcg.uuhKr}g/v|g>u9i[~>g5uI~=RvdwEg;v/g;uk!!TTSx]@RT!U!#!@VBRUU!'UTe-d0c`e&gSdicedFcrdTaqb.kYcAohdYd@a3e+d}dMdtd.aJ#bqcK`dle/e.e'dwdPdodddjbEb}ogd^ofdpduc6j?l%d{drdqc)d7bacOdQ%T#Y)X.sR[yH>6Vyv3[xwLu>vo'!*.[yBacahoj>6Rew3[xqdZa#!a&#^(X-[yG>6Vyu3[xvg3sEr|g.u/Ri9db0T#^(Xa)!-[y;>6Vylg4wKs{JwNZt3@3r=c4Z([xlg;wKt!cpq's@v7A'*a(a+!-a#[y<3Dt?3Dt'>6Vym3[xmg9rxsNJwLZt4~?r?db1T#`-!(Xa,!0[yS>6Vz%NuQs.g4wKtnJwNZtS@3r>c4Z([y%g;wKtrdga8!a(!#&T*Y-Xa#!a0<or[yc3Dtq>6Vz43[y3JwNZtf@3s!Ju}!%Dti:pm3c_%X#tjB5pkd6q!r]u?voC'*-a.a2!0a&a+[yI3DtI3Ds~3DtH>6Vyw3[xx;:s#~<5pKJwNZtE@3r~d`a)!a2T#a.(!+U.X1[yT3Dt`3Dtv>6Vz&3[y&g9rxwzcxstPu.<rAJwLZtT~?r@dZa%!a.&^*Za(/Reu[ya>6Vz23[y1g3sEr}wkg{NuQRg{ci(U#5@b`~,cg#U(2WnH5wugcRh7dX#T(Y,a'Ta!!a,[yZ<]mj>6Vz,3[y+Pv#5ReZKu+=,%!H}7ABwkaS?Rh:BcW(X#<]mrj:ubv/ARekdg%!(!a.*Ta(Y.X1!#sP>Rl*Dt6[y>>6Vyo3Wf*jOvuumvuRgRJuq*!:9<B@bX~3jVv&v@s@5Re[d/rQt{uAvo&a&a*)a2!,0Wf!3Dt0=Bs'>6Re}3[xy~<5s%JwJZt1~Gs)c;&!#2sJkNuXvzq7rxu,Re8dka4!a8(aEZ+a@Y.X1Xa)[yd=Bs(3DtP>6Vz53[y4cX#X&Re:avRe9~<5s&JwJZtQ~Gs*i^rzvdRg+Jv{%!2sbB@bX}kdga,!Za?&^*T1/!a'Dt+[y6>6Vyf3Wf%g/u;s4hGu6?Rh-JvZ,!c%#&RoX54Rivj7uyvf8RgTKvZB%*!2sGh<vu5Rgq<=C::9bb~#dZ#T&Ta6Y.X*Dt>[y93Wf)coZ(T,6VyifluvRgC@95@B@bX~/hFu34cC#T,k/unq8w8Q5RkUklwQuzunq8w8Q5Rk8d/rJu?v8w9)-&!a0a;a&aIWejg3sEr/h1s<DtDJvyZqY5aws3Jvy!&Wei~Hr1:au5@Bag>23E~5c:Z&bX};kKv?w&unuVu5Rjc;>bs)#~@:Rh.=ay<a]C;b`}Vd6s/t{uAvoaxa()!a,a7%-a#a2Dt,[yF2Wo[>6Vyt3[xuNuPRi&NuPwpi#RoWh?vf8Ri%Jv]!%Ri:KvxD!.'2WeAjZu`q9rxu,Re7woeAg-unLq(qA_/*2Wg_g3u5q^9:4E}/jTrxrzv=Wkkd~0UX#^^Xa-a1a5T&a=U1a'*aEa]!a*aPaA-adok[y54Rn>;:p3~Dp5g9rpsFNvZqjg3uJp4~<5p0Pw;5qlJwNZt*@3p1Pw:5p/Ou!5p2JvG'!6Vye=<qnJvh_[xhg3v,Rh3kOwOw-sDuev/Re^dha[a%!%!a+#Ta7)-5TaCaO!aka!a)sf[yb2>Rl!9ARiq5E}Qg=ucRkBE|oJrJ_@Wk~@Wk{JrJ_@Wk|@WkyJrJ_@Wk}@WkzJvO_[y2g-vMRmiKuYC!)&>Ri;>Ri<@3RkNc](X#@9Rk=g5vuRmhKvDB!+'=]meg3u4Rmgd)#Y'Vz3CARmfd`a+!%T'!+#Ta1Ta6TaM-sTDt9[yA9sYd'%Y#s[[xpj:ueunaXRgEjRq,v-vuqdd2'`#6Rev<32@5>:2<E}5xIo9a*X#Y(;5RePJvD_g>vyRgNj8w)v8<wggs:RgXiZt|vjx,hSq3ah!-(~@:Ro/Ou!5RhWj^v(pyw8unRhUdx-UY#^Ua.a3a70!)%UX1TaDa)'omRiRRhE[y:3Dsz=Br,>6Vyj3[xkg6ruwjcqsrPw;5r*Ku]D'Zt-@3r(~?r.i[vwv]dU1a--U#`a4(g/vsRhPOu!5RhLj:rmu9Wo!~@:wdh@g/vsRiTjXuvvNr}:RhBj^v(pyw8unRn]dz1UYa'a+^Y(!aETZalaRY.Ta?a4[yDJw1!#qLsW>6Vyrfzq-pLflpwRe|Js>%!Dt@3Dt&Jvy_[xs~HrnjMuwpsw'RecKu+D#'!t<~Grl~?rjg5u-x,gwp{ah!-(~@:Rg~Ou!5Rh'jXuvvNr}:Rh#cW#X/c;&!#2sLi[v7u7RgpJv)(!iLrxu,Re6j7v@s@5Se[e7d`aW!Za(a`T.a#!a3!&aDa-!9)Dt_=6s+3[x~~DR|h~DS6avhGun5RkZj3w)v-]mkKunB!&*]kb97R|i<ARk<c:Z(6Vy}Juh'!wziMRoS:F|vkLuauJv5vtvQRh1d='T+Y#VyO~DR|jcF#T'7R|g97R|kJv3'!ay<Rj,Jvh&!:ReXcsa6*a+#a#_aIRf9aLRf?c,Z&Rf5Rf7c.Z&Rf;Rf>cQ#%T'p-Rf8Rf=ct#%'(*!,p,Rf4p+Rf6Rf:Rf<d~'Ua%U*^UYa(!a,-!#a4YaTalaEX0a8a<Weo3Dt/3Dsx=Br93Wen~Dr;~<5p<JwNZt2@3p=Pw:5p;Ou!5r3c7&!#:p>3Ds}KvGB)_6Vyk2sM=<r7x'eovA(!hFu1ARf}cV#X&@r5j6rvwQa^Rf3c=Za'wkghJv__g;unRggA53B9=b^}%j6uduo5Jq;!(hIv%2Re`Ou4ARe_e%a#^^^Xa&!a*a2!&a6YaP!*ad!#a:aE/5Rn?[y@>6Vyp;:pE~DrY~<5pBJwNZt8@3pCh=rt3rWPw:5pAJup_[xoNuPpF9c!#'45pD5ARn)d8#X'X*3@rU72s]h>v<<sSjJpqvewOJq/(!hNw'5ReBk0s2u3w/w'5ReE5@Jq.!a+JQ!&WeU23d(#Y&RjG5]jBk!u7w&u0udARjEe#+^^^Ub#!a2/a`Z(agT1!a-a;|@TaG!aS[yV=Re~fow'RguNuPRe?bz#'>RoUWeL>:Cbb|?JwPZtVg6ruRmzJvD'!6Vz(g/vmRh~Jvy_[y(g9voRgyx*cy(#2>Ri2B9b]~9kIw9u7rluJu3Rg]dI#a%UY'@=p%CAx.gQZ&RhwwygtRm{x5g_Z'+ABqR9Woa=Bp&dV#^*Xa'!&@o{g4v]Rk;Jv{!%Rk[wkkiA5RkiwwfUB=x,fUuqC&*!>RfTg8v0RfV~ARfSd;rJsAuAv9wR'ae+/aO!a@aza/a#[yQ@Wg!2Wemg3sEr0JvB_g>uvReWg2v+Re=KupB_+[y!2AbY~-~Hr2AJwD!(h<~El>h<~El?Kun@+_:9b`}Kg-v/Ri3g;vtwyk_9]k_d=&T#*U.6qh@Ab`|K9:H|CJv[!&3Dtex'fDwC%!Rf[9WlMd[(^X,!a%Z06Vz!@WgBg=v~Rgvg,QRe@awd,#Y+jTv|Q~EfWj]uNr|~FRfXdy#Y&^Ua%!aO.!(a)Ua;=!a@aKap!a-,a!Ta]a[rSa]p?[y82sK=Bq~;:p:~<5p8Pw:5p7d'#Y'Wf(;RnRi[u4w&RgJJvG'!6Vyh=<r#ijuuv/sIKuYD'ZtG@3p9~Gr&d2#`(g<vtRgFj`u5w&rqpxRf2CJuY!+:wfnTOu!5Rg}jNs1ucv&RfwJvA!&3@q|BDcC#T,k/unq8w8Q5RkTklwQuzunq8w8Q5Rk9dga#!a'!a=#a0!:+Tb*b@aO.a4!aba8aFJv^}?!VyR~Dr<g;u%Rn.~<5p[x'e`wNZtR@3p]Pw:5pZhNvjBp.woe_g5u-r4JwF!%DtO3:ooc7&!#:p^3DtpLuGw(!+%)Dtk6Vz#2sd=<r8d'#Y([y#<x3gJt`w@!)%}MRiowzikRij=]ilxAf3,U(#B2Rf#g0v-Rm[ck{`U#]giKv3>)!&6Ri154s,KuGB_%@r68r:dJ|t`#X(9<E|u2@H|rx3gJu?w'!+'1Nu7Reg4=H~+9<wxgY95Rm]xLggZ-`(X}U2:Ri4h<uOawRmsJv__5@bb{jbV~3dka#a'a]!,#a+U=a>b6a3b%!/aKa/)!arwve^VyJ;:pR~DpTg3uJpS~<5pOPw;5qmPw:5pNOu!5pQJvG'!6Vyx=<qoJvA!{~Jup!%@qk7Rn/KvyD!}''[xz;>wkh'?Rh,x8gyt`w5D!&),(SgyccRgztJ@3pPB5p#d'(Y#<]mmifubw&RgoJvE&!82s^JvF&!8Rf,ADb]~;x=h'rNu]vK!,%'*0RnORh)4Rh*AqQg-vaRnNg;wHwkh'ba~4cE#Ta*x3gctyw@'!+%RnFRnD<4Rn@hFvK5RnCxWg[#`&a0Ua()`1Rm75Rg[c]%X#qi8Rg^NvdRj>BwzgZauwji7Rm6A4wgg]d1#&(*,.0a#Rm;Rm<Rm=Rm>Rm?Rm@RmARmBe%#^^^Xaea?aC/b+(,!a+a#!a/!>a&Ta<aKbD!2wphBRnk[yPw}hE|.=Br-3Dtm>6Vy~g6urRf.x,hPrNav!%'RnqRo%Ro#Nu;q[Pw;5r+JwNZtM@3r)d'#Y'Weh;xChL#`&RnmRnoKu}>%(!Rne~Bs-;2wjcussJv+'!aYSO}6@B<5?ba~8LrNvj!.%*ROwungw~ng~:9;Ri^>wtnig;wHRnixDh@|(UZ.x1h@|)!#:2<H|*xHn]#-UX'3Ro)z=iT}6ARns=Bwsn_wpnaRncw]aR(#UXa&Ua*a/=]iPd'#Y&Ro'WnXf{QRm2hNvj]nZd`'T~&1`{|`#9b]{}c:'!#Wl{>@=be}]?cl{{U#:5Abb}Jds#^YaF!a*b4a#a3aPa>&Tb!bH!*a_!Eau?/a&RjY<]gj>6Vz*;:pe~DrZg,QRj1JwNZtX@wihspcJvZ&!VyX9WmOJu|!|N2WmHJvh&!]ht~Bpbcn&T(!#RmQ<s7Nu;padH#X'`+WmJ@>RmKCARhnKup=!)&Wf+:RhqNuPpf9c!#'45pd5AwghpARn(Ls@w!%,)!RmP@Wfe<E|IJva!&WmNg8vsRmLd`*.`#Y'Xa!axRn*]hrA8Rhug5s@rXg8u!RmMd8#X'X*3@rV72smdI*#UY&RmICARho~GsgxVgd)Ta'U-Y&Xa!T#RnEWnA@Wffg1uDRi0hFvK5RnBxGnG&#`%owp)@wsf+bX}Ze-*1!a*^^^Ua|!#a.aq&Ya2!a>.a6!a:aO`aJDtL[y`@Wg#>6Vz12@wzoYRoZNuPRi!NuPRhzg=ucRi,@=b`{Yg=ucRi-ACJvB!&Sh[ebSh]ebi`wUuFRm4Jw2_[y0JvB!.<Ju(!&SoG}6Shd}6<Ju(!&SoH}6She}6Kur@._g5vHRieJvx!{L2G{Kx6gd'T#?Rh82Wi5cZ#X(g1w)Rm5dW-Y(Ta#!a)!#aYa=wnfE=su2>>bU{0j9udv:<svj8uQv-7RgHdE%#^'sq9sp=>Bb_{TJv`!&g/r|snj6v(us5d,#Y(56H}[978H}]Jw5!&g1rushJvB!+j;v{u5?zDhd}6}bj;v{u5?zDhe}6}ce*#`(^^^a[aea!=!a6a*aoXb1a.!aAbL!b>,b'aL!aV@Wf|2Wlg3[y/JwNZt^@3piPw:5pgJunZou3@rsJva&!Vy_g<v~Rm#JvG'!6Vz0=<r{Ju{%!:pj@WfsiXuJu3Rm:JvZ&!WfA~Bph@c4Z&Dtwax5rubx(#:awRk1@d,#Y&RfjRfid1#,Y(@Wfp2Wlrg5s@ryKu[@!,'=]ig9wlk?Rk>g5u-rqJvy'!@9RkQcH(T#=>Ri~@<wkj(Wj(KuZB*!&<7rw@9RkRcH(T#=>Ri}@<wkj)Wj)dg(Ta2Xa9X#`-!a*CARhg@@=I}d9x;c~#X%so=<sj>2@@=aybb}XjWv0Q~EfEj3vLv;<d,#Y(56H}`978H}_dgaPaFa'a/!#a3Y0a_a;a|!1(a7-[yE3[xt;:pJNvZrrg3uJrvJwNZt=@3pIh=rt3rxPw:5pGOu!5rpJvG'!6Vys=<rz@c4Z&Dt(ax5rtJvZ!&~BpH@wsfNg-vaRlNci*U#=<wei<F}a5@Jq.!a*JQ!%@qZ23d(#Y&RjH5]jCk!u7w&u0udARjFd/prq=tyvpaEa(a:.!a1aZ(@@=I}:9wpd%=<sX55w_h}@@=I{t=ay<aU@@=I}T=ay<2@@=I})?C9:9au@9Cb]}DP~=x-fAZ(2Wl1=ay<aU@@=I}>5@d##Y+jTv|vV~EfFj]uNpn~FRfGdgaK!Z2&!a8a-Tb({E!acTbM*!a(DtY[yYd'%Y#sl[y*hHvh>Re5x2c{Z}.j4uCvcawRiMd+#X+_x&d!},<5RkX;2Hzw@x,gavfB-!{CcF&T#Roe;RodwWbBg5urRgaKvHC*_6Vz+<4opieuew&Rmq@d]&Y)X,T#X0Rh}<BqP=4qS9:ReMg/ujReNJw0!/<Jui%!bd{kawwnemRelAxUa?a3#*.&UX(Ya+a/RhvRnQ<o}9Wmtd-#Y&RgSRmw9;Rmxay=Rmyg-vaRmuxEhSrNu,v-voC!%(aR.a(a7+1Ro1>Ro5CE{A9b]{@;5x#eO{:g;urRi+KrNA!%(Ro3>Ro79;Ri_Ku@>{;&!x%gX|{KunA_+g5QRj/g3u5Rj#g>uERj%wio/xRhS&!,!#^1U}wba{8>>@=be}qC@:D5ba{7Ku+A&!}x?ba}t>>@=be}se(aA^^^Uat!b0#{pa+awUazbGa#aLb9bgaWac'a5TbS=Br!d1#`%scp_Jvl!#rT>Re0JvX&!VyN=H{Fcm#U&:pY=ReaJv2&!]h0=]nUJvG'!6Vy|=<r%JrM_=]h2@Wlud'#)U'Wf'b]{i=]h/Jvh!&~BpWg=v]RnMx+ny#'Nu;pVwjnu=]nwxJnx,T#`&Reqwjnt=]nvieu9vrRjLLuYwP(#+!th@wih5pX~Gr'g5v/Rh4KunA'!-CARnP@wwiN:Rm_9x'cvw>!|l=<saKvAA!0&3@q}>w^e1bp#&Re2Re3BDx7gH#T|f5H|eKuZ>!%(:qNAH{]Jv6!+3B2B9=b^{X<5<B92:E{ZLvhwA(a;a%!igQuyRmad+#Y}m@3Rh5d8#X'X*:AqUAHzmaxwbh<aXRnVcF}RT#Nw&cj#U(BWnug/vsRntdka)(a3+.Zb7aYYan1!bVa@Xa}[y^@b[{G=H{+hFu73Rj&Pv#5ReQcK%T#sig1v{Rj'Ku+D#'!t]~Grm~?rkKuMB!01d5#`'Vy.ta3Dtu~Hroc8#'{^45s85AwZbP&!#Rn!wghxWn#KvEA!)&2RlA2RlBx:h|#(T,=]j09Wobz>x]z/@awRoTd+#Y(az]hFhCrm4d,#Y+jTv|Q~EfMj]uNr|~FRfOdCa!Xa9_X#@<plJvf!%b`{(9;Rgwc;.!#2x7cw#T|UDb]|T5Ju={(!=@E{&Jv)&!Ab`{'awJvf!~*>>@=be{#KuY>!+&4Ezyi[ugv&RjIdea+T)#UXa&T-T&a!Rh9auRmW=]kLg5vuRn+g3u4Rn-Ow6ARn,hHus5xNk?#UX(U~)/g8v0RkD~AwkkF?Ri.OuNBwkkA?Ri/d|a2`a*^UYa.!aBTZaTa'Xa;!(!2!-a#b2[yC>6Vyq3[xr2Wi?g1rusVh%s?DtF~<5rbJs;%!DtBfswKtCj[uvuSsEu3RgVx3o:u+wN'*Zt;@3rd~Grh~?rfg8w)Lq)qE&-a%!>bI|`jWv0vV~EfCjTv|vV~Ef@j]uNpn~FRfBcK#T']gWNu7x,k7q4ai(0!hHv8<RhmkMu9vrsBuev/RhlCJvB!,g<v{wchh~@:Rhji[vrv{wchi~@:RhkdS&a5UY#Ta!RgPwwiI5BwciI~@:Rh`x'iJvj'!5]iJPu8Bwch]~@:Rhach)U#h3rp]gLh@t|Ax,hTq3ah!-(~@:Ro0Ou!5RhXj^v(pyw8unRhVd|)`,^UYas!a?/a2Z'a^Ta{Tb7Ta(a#!a,Wf&9sZ3DtAadamov=Bqt3[xig8vsRm~>waiL2b`{QJv*_Ouv2qgj<v]v2BqfdR'X*X#Y-@3qr~Gqv~?p6hHv-]glPup5Lq+q?_%*b_{qF{n9b^{rOu4ARhpKvCD!+&~Bqp:5Dbb}nwoiKl&unuTuBv]v+ueunaXRf0=Jvh!0nKufu8v1w&w7q%w&uHrz:Rgnj5w,uxDJq/(!hNw'5ReCk0s2u3w/w'5ReFd>Za&!*UaA=<wkgsRnSJv^!%Refifw3vyRgOKu_B'!,<]gkiiu:w&Rh<=C@a^<B57@2F{[<B5@aW:=3away9A5aW=<B=C@a^<B57@2F{Ie-#`(^^^bCara.b8aza6!/bZ,!adTbnTbOb+aFaS!aAT9@Wf~2Wli3Dtl2@d,#Y&RfnRfmJwJZtN~GqyJva&!VyMg<v~Rm%iXuJu3Rm9Jv[_=]ih9wlkDRkCd1#`(@Wg>2Wls3cH#T(@<Rj*=>Ri|b~'#23s9h<~El.d'#Y&Dtxi^rzvdRl#d*#U%(o|B2s`hJwSaxRmDKv4B&!1:Rmdd5#`'Vx}to~Hq{x'f1v3(!BA5ba|bJv_&!Wfug1v]ReIdO+U/Y#&G}-8wze=Rh{g1v]ReHg/uQRf/by#)ibQwERl/cH#T(@<Rj+=>Ri{cNu+vlax-!(#a0qa9<Rii2;;bU{H;x<i=&X#Rk`<4wwi=C9H~8xAI(Y#<azRi@45wXI<B9;5bb~7dL(X#Xa(+!aL6Vy{g5QqOau:5au2@ay547EzbxOcU(UX-T#Ta#:Cbb|A?wjh/b_|SOw6ARgtihr}u7Rhy<d1#T)X1@@=I|~=ay<2@@=aybb}Sj3vLv;<d,#Y(56H}A978H}@dGpvs@uAu`vcw9*!aFa+ai%(b!aXa8.a?a[ozWey=sU2@G}Nch&U#Rf_WexKu+D#'!t:~Gr`~?r^j]uNr|~FRg*j^psurwJt|RmcKv)@&!)7Rkv~Br[@wxfO:Rl3co#U'6Rezj_q#vIuavjRltwzeyh@vr5JqD0!>aY?C9:9au@9Cb]}9cl#U*5;5<H||jbuus1ucv&Rfvg1v~d/pppzqFr^a--a~!aMat1(hFv;Wiz@@=Izoj5uuv-7Rix~Cw`fk2WlVcZ#X,k)u3vWs@u2]ktg;wEx'fBq(_2Wg/jTv|vV~EfoJv]!15x'hzqG!(P~EfU~CRl_j6v(us5x4i-#T(2WmZ?C2F|d>Kq<aj1!*jTqIsBv=Wl`~Cw`fi2WlWj`v0u*~>RlR=c>Z,k#u3vWs@u2]kr<c1Z+jTqIsBv=Wla~Cw`fm2WlXdmb3!a{(arZa`bkTa%TbQTa-a9+c'!aM!/[yL=Bqug.w'RifhFvyDRj.g>vgwyk^9]k^Jv3_@WfbAARkhJw2_[x|JvB_wkoIRoKwkoJRoLd'(Y#<]gm=<9<H|yd'%_X#skDtb3awwqkgNulRkgdB#^',9:p'hJwSaxRmEBwVb8@4=H|qLu+w50&!)@3qs~?pU>Awwn;;Rn=c:Z'ARn<=<qwKvC@!/&~BqqJv6!&]eVb^z^xRge'/a%+^`#Sge}6<4Rn3=]n0Pw2>Rn8Jw0!&>Rn:>Rn6cY#a7+!a&=<wkaNw~h3z_c5Z{=wjh#=]nLKv^D!&)Vyz=bW|swYb<WetcG#T(2wxa@qVx@gD#Y&b^|V5JwG&!5bb|pg/w&RgD@x=kHs=uAvn!a%%/'+RmSRh694Ro`g-vaRmRhHv-]mlxCcS#`&ba~.5cD#Ta)P~=d,#Y(56H{>978H{Dd_#{2^Y%_+qbbb{6g3sERhsbU{?dfa.,`a(Xa<!aiX#(55RiG54RiHcI#T'WiU3RiVNvdwtfcRlKNvdd,#Y&RlHRlExQgf.1*^T'X#Sgf}6Wn4=]hfPrk>Rn7Jw0!&>Rn5>Rn9Lunw?&a2!,5<oq@@wqfdRlJj5Q~=d,#Y(~ARfcOuN]fdDKw;ay(}i!547E}j?cI#T(@5bV}iCbV}hdv(^^Tb?a40,b##Tbo!a*bR!a<b|a/!aKai!aU[yK=]o^g:v>ReGJwPZtK<7Rh+h<~El,Pv#5ReR@awwxjCg,ulRjDJv6&!]j!z?aQeeg>w=Sh<eeJw;!&axEzOg,Qosc!#*:wkeJ]eJ>x'h-u(!%Ro.w~h.zPdNZ(X,Ya![x{;9ReY;wkgxRiF:x?ap#Y&RmUg<s2Rkod]+UY0TZ'!a&A9sw<=bczLNvuw{gqzNhJwSaxRmCKuLay!#&s_Rf-55b^{uJvZa!!c%#(55Ri654wmiu5RiuawLu,vp!+}^%b_}Y9;wkgxba}o>A9:=b^}zKuh=a''!3awRk3c*'!#aHRk6c+Z&Rk5Rk4Jv)&!awRjSawd9*`#0?C2@EzMj8u<uJ5RmbjQrquJu3x,k>uq@_+=ayb^|W~ARkEOuN]k@7dhzV^X/X&a-#zRzSb`zXcJzTT#2WkVKvDBzW!%FzY9;5bbzWjQrquJu3Jw3%!b`zU=ayb^zQd:#X(T-a!6Vyywxh}=b]{Jg=u1RiAdGp~qHtzv!w(wA+a+a;<!aJaYai'anasb(=azRmV:Cbb{MLq2vb!%')RjuRjrRjtRjqx3jnqCw3!%')Rk(Rk+Rk&Rk)Lq2vb!%')Rj{RjxRjzRjwLq2vb!%')RjsRjpRjfRjex3jcqCw3!%')Rk'Rk*RjkRjl9<CbbzfOu4ARhxLq2vb!%')RjyRjvRjhRjgx=joq*uKvb!%')+-Rk.Rk%Rj~Rk-Rk#Rj}x=jdq*uKvb!%')+-Rk,Rk!Rj|RjmRjjRjidAq&qKs@uAv8Aa.'*-a@a&0!aM@a5[y73Dsy3Ds|3Dt):wxgI2sHJwJZt.~Gqxwsf0ikrzt}Rl0Jvy_[xj~HqzKv_A|D!&WfP8axRoVcf,U#k(v]v+ueunaXRf1Ju}'!g8u#Ri=jQw!sCunLprq>!,')~<5qeGzq9F{W=c##%s5au:5aU3CBE|;d4#X(D!a&6Vygx(b;#(=]ed?C2F{N<capoq2r[a&!aPa9,'Pw;5s:@@=I|,55w_h|@@=IzcP~=x'fCqB_2Wl2>aU@@=I|1OuNBc1Z+jTqIsBv=Wlc~Cw`fl2WlZ~AcTa%!Z+jTqIsBv=Wlb~Cw`fh2WlYk+uNqJsBv=WlSg,u3dca3#UXaMYa)TaB-=cM|7T#<bI}l5@B932:aV2G{BOuNBJq:|M!5Ezt=<B=C@a^<B57@2F{v>cB{/T#=ay<bI{3Jv6!a.6BKq0ah&+!5E}HP~Ef{978BaU@@=Iza<7d#.Y#978BaU@@=IzH~AJq0!(@@=IzG978BaU@@=IzFe,aU*Y&^^^bvJb,b:bFad!a,c2Ta>aL.bo6!a#CbTa'T#Re{2Wlh2@G{yg6t~Ro_NvdRfticuRQRllJv3&!x&c|zs@Jw3!%RflwpfkRlpKuL;%(!Re<@G|C2GzdhIvuBwgjAg-u0RjAKQB%!(GzZ@G|5NuuRl7d='T+Y#Vy[g<v~Rm!==G|>JvA!)@wma=]m1ifuaw&RmnLs@vT'!|/+[y,g:v>ReTJw1!#qX=x!eC{bLu+wT&)ZtZauq_~Graci&U#F|89:r_Lupvq!.)&2RlG8RfaC=x!eF{_h?rpWlmd&'!#X|&]k::xJey#`'T|+<E|&2@H|%dE#(^,g;u.RiEg6vjRiC9xCkA{O|zY#g=ucRmXKs0@!&*@G|m@awRknJuh!,3d(}gY}eJvj!%Rm):Jw3!%Rm+Rm-Ls0w(&!a(a#@b[|6cZ#X'7RkxWgAOu4ARn'dH'U#Y*Vz-Wm'CARm}d]*#a%^a*T'aK!a<9bV{PC=p*Jw4!&SgxcbB5r]idw(wBRmF7xFkt#&`(Rm/Rm8E|!JuY_9:Rl5=wrgr2:bbxd@xXfB(a*#T+!.X0X1Ta/a'T&RlDRfL>RlyARl9b[z[>RfZ:RlL:RfRwlg/ARl;9;RlxKv,A/!%7s69<74=BA5ba{-8Bde#`a<XaKYa1,a'P~=wxfB2bZ}}?C972@@=I}r8@55B9;5bb}G978B2@@=aybb}3j3vLv;<Jw3&!>Rfk=ayb^}4~Ad1#`*@@=aybb{w2@>==<bbz]dx+UY#^UaF!a9!bB'Ya1.!ajXa#%olRhD[y=3Dt#Ov5BrHKuMB%!(Rf^Wep~HrJwkiQjKr|~FRg)Ku+D#'!t5~GrF~?rDdV)UY,Z/_7RkuG{<~BrBg,rlsO:235B@bX}|d?a1!#`(6Vyn5@d##Y+jTv|vV~EfIj]uNpn~FRfH7Lq2vb1!a9-978BaU@@=Iz9978BbU}#~AJq0!(@@=Iz8978BaU@@=Iz7~AJQ|}!978BbU}!JvkaK!AdUa21-U#`a+(g/vsRn~Ou!5RPj:rmu9WhOjXuvvNr}:RhAj^v(pyw8unRn[kPr}p|u7vwv]RiSBd;pppzq@qHQa?(b.!a.a`@.|xa(hFv;Wiyj5uuv-7Riw~Cw`fg2WlU978BbU|wOuNBJqG!(P~EfD~CRlQcZ#X,k)u3vWs@u2]ksg;wEx'f@q1_2Wg.j]uNpn~FRfqJv]!15x'h{qG!(@@=IzK~CRl^j6v(us5x4i,#T(2WmY?C2F{1>Kq<aj1!*jTqIsBv=Wld~Cw`fj2Wl[j`v0u*~>RlT=c>Z,k#u3vWs@u2]kq<c1Z+jTqIsBv=Wle~Cw`fn2Wl]dn1#c(a(b^a2!b/bAT(bj!aDa7bu,a_a{c0!2T0g:v>ReD2@G{42@G{5~DpM~<5rc=Bx6i>{RT#RnI@zCx]y]z:2Jv[!zr5Awyk]9]k]dD(Y+X#6Vz.g=wKtgwhaCwgmTWj2Lu,w%_+/[y-B;b^xeg3u3Rj-2@bX{*KrJ<!+'@Wg(g?QRlC@Jv`!%b[zIwsfII}8JQ_@w|kW|=Jv(%!AqcOuNBJvEzh!bYzjLs@wP#(0!oy@>RkdJwMZtc3Dtd@BcG#T'9bWxg2@2Fznd*#Y+;2x'c}w<zizixNgwa#Z'U+!/!a'!a+w~g~z6wcn{Rn}wcnzRn|5Rh%=]nJg5vuRmvNvdRlvcprJu}w*az*a#!%.a.'Bot9qT]kj@Wg'ay2Gzv@Jv`!%b[zEwsfHI}1;ck#Ux`<Cbbx_Lu+w!a&0*!wko*wwo,So,}6Juqxf!E}PigQuyRm`d3(`#8>Rn%:A5B;bZ~%KvhCa!a2!x>k7#Uxb@b{#xaRk7Jw0!)>wwhlShl}6>wwhmShm}6CJvB!.x'hhvj{!!5Bwkhhbaz}x'hivjz~!5Bwkhibaz|xEhTrNu,v-vpD!a%&/)a3a.,%Ro2t[CE{)@3re9b]{%wjo09:rgc:Z&Ro6=<riifuaw&RmoKrNA!%(Ro4>Ro89;Ri`dSaL'UYzxZb)7Rka3xRhT&!,!#^1U}vbaz{>>@=be}yC@:D5bazzKu+A&!}{?ba}y>>@=be}wxBh[t`u~vJvr!%a!a()a,a0a4RoC=]o;Ju(!%RoGRhdwjh`=]oAg>w#Ro?g5vuRo=NvdRl|Ku]C.!&;RoEJvB!%RoORoMBx'h[v+_?w~h`}~5?w~hd~!xKh]oiptu-utv.vp!#%&a30a@a'a+(a/aOp(o~p!RoDJu(!%RoHRhewjha=]oBNvdRl}g>w#Ro@g5vuRo>c[#X']o<CauRoRAd-#Y':RkpauRoQKu]C.!&;RoFJvB!%RoNRoPBx'h]v+_?w~ha}t5?w~he}ue!/UbhYacXaW^Tc&a;b:a-c/#b&aja1(!cL+!bKbt!bmcRc9aIc?8[yW3Dtt94Rg`Jv}!&SiRMzBhEebShEMNuPRe>x7gL#TzuwjirRipc<Z&>on;>z=h-MSh.Mwqczx'a7vj&!>Re4@=ResJt__NuPRi*NuPRi)j]uNr|~FRfzKrJ>_+@Wfy@Wf]2WocKrJ<!+'@Wg%g/QRl@@Jv`!&awRl<wsfFIzgLu(w*!.*&ShBMwvhIRhI9;RhNx1hK'!#Sn]Mx1hK~0!#:2<H~7cNu+w7D*'1ZtW>Rn1~?rOc:Z&Rn2=<rQ<7wjh&=BSnLMc]#X(6Vz)w[b=a!U#9wzgMc3#&(RgMRitRis<x,gKt`ax!&+SioM=BSilMc3#&(RgKRinRimKurB,!&SiQMzBhDebShDM6BJQ!(P~Efx978B2@@=I}WLrJw!!,a*&@G}O@9wkibRid@@x'fKwC!&SlDMSfLMjUv~Q~EfKKv3@a+!(hFv-]mpx/hYZ(C5RiWz<o/MwkhY?So/M@x,gbvfB*&!SgEM:SoeeehFu3:Rgbda(,^TZa)X/7Sg[eb:2RgI~BrMC@wgkc:wwkcRerx3h(uUvK!&*,SnOM4Sh*MArRg;wHRh(x=h;rJvPwI!a4',a'0@Wg&=BSh/Mg>w=Rh=g3w*wwgGRgGcW(X#;Sg}M2Gzk@Jv`!&awRl=wsfGIz`dKZ*T'Y-:RhR7RhQg5u-p`j6v(us5d,#Y+~Awkia?RicOuNBwkibba}Ld6p~tyu_vbAa'a+!a/'a3aEa8a!>Sh,ebJv{!&Sh@ebSaReb9;SgwebNuPRi(NvdRl)NuPRi'hHu^<Rm^Jvv_@Wl(g;u1Si/ebKu'B&!*Sh?eb@Wl'z@aPeb95Si.ebcpputyvjB)!,&a+0a%ShAMWeK@G}C@WfJ9;RhMwvhH9w{ia}ix,hJvRA1(!zAn[MRhHx1hJ~*!#hFv(BSn[MBJQ!(@@=I~'978B2@@=I}2db.Ua<'X}+T#a0XaG2G}E;wkg|wuh!Rh!x,hZu,@)!&So0MVy)C5RiXACJvB!&5RiY5RiZg8w)cG}*T#2@bU}=KsA>(!a.3wkhZba~(x,h^u(A!&(SoCMRhb5Bz=h[eb?w~hb~6x,h_u(A!&(SoDMRhc5Bz=h]eb?w~hc~6e)aA1T#T,^^^c-bMb&blcPaP(a/!0!bA=b5c@a(!bfbrc#2afwmhARnjwchORnp2Wlf3DtsNvdRl-2@wpa<]m0bx(#:awRk2@Jw3!%RfhwpfgRlnKQB%!(G{V@G|'NuuRl6d='T+Y#VyUg<v~Rl~==G|<Jv+'!aYShC}6@B<5?ba~8@Jw3'!g2QRljhLrpWlOd+#Y'g.w'rIg>w*wgj@g-u0Rj@Lu+wT&)ZtUauq]~GrGci&U#F|39:rELrNvj!.%*RhCwunfw~nf~:9;Ri]>wtnhg;wHRnhx3hDs@v~!/+'@Wfr@9RkSNu&Rlo=@<5GzoKs0@_+@Wl+@awRkmJuh!-3d(}pY#qWJvj!%Rm(:Jw3!%Rm,Rm*de&!1U-U#`)Re;@G|.@9Ri82@wjfvRlq=@<5GzpLvOvr!).&2RlF8Rf`C=x!eE{.Jw3_g2QRlkhLrpWlPde(!#U{s,UXa*Ta'[y'g:v>ReS;x0PZ&RnlRnn~HrKJw1}f!=x!eB|2w]aP(#Xa&a*Ta.Ua2a7=]iOd'#Y&Ro&WnWg;u.RiDg6vjRiBNvdRlzhNvj]nYJuW_2Wm3x)kFze{9d])!a.!,Y01!#&aC!a3RndC=ox~BrC@2b^{pg,rlse7x'ksuq!%Rm.E{xidw(wBRmGx9o+)X#wwo-So-}69:Rl4@xSf@a#XZ'X)X,Ta(/ARl8b[xc>RfY:RlI:RfQwlg.ARl:9;Rlwdn'#^XafaQa1X1TaHTa)@b[{zcZ#X'7RkwWg@Ou4ARn&x)kG#{,g7u/RkGdH'U#Y*Vz'Wm&CARm|bx#(A]gUbUzJj9Q~=d,#Y(56H}l978H{U7d,0#U*2>ABb_xZ978BbU{e~AJQ{g!978BbU{hxMh?ad{oUYZ.x1h?{l!#:2<H{mx3n[t{vl!,&a%3Ro(z=iS}6ARnr=Bwsn^wvn`Rnbd`*T}B0!#^X'BG{c9b]{a>>@=be}F?JvS!&BG{d7BG}(Bde#`a1X,Ya@!a'P~=wxf@2bZ}I56B2@@=aybb}08@55B9;5bb}<j3vLv;<Jw3&!>Rfg=ayb^}&OuNBKuLA!)a!P~=x#fD{f2@>==<bbzl?C972@@=Ix^d6rSu,v7w*C(0a)a6#B+a%!sQ[y?3Dt%3[xn~<5rLOu!5p@Ku+D#'!t7~GrP~?rNKvlaya7'!h+v-5qMg=t|cd,U#5AAaa5Abb{S@52B5@a[@52B5Gx[iXueu;d<#`a(!/549C;ag>23ExY5@Dah89b^~689Jv)!~2b[~1Lv'w(%*!a#bX|aPrmawRe]keu7uhv-q6rxu,q`xTo]/a5aU!bNaDXbi!b-!ao!b<bwA!#5@B932:aV2G|:d-)Y#hJrL>RhG<7@C5<H|_=Cau:5aj5@B932:bJ|ng>vIbs)#?C2F|9jPv0w.vISh-MKvUaz(.!9ABbb|[5;5<H|Eg>unwfh;9:4E|YjQsBt|vjx'hYq3!(?C2F|J:2<BaY?C2F|GOu!5x,g|p{ah!-(?C2F|c9:4E|OjXuvvNr}:Rh&i[w*t|cd+U#jJvsu)vsSn~Mkfrmu9p}u7vwv]So!McW#Xa!ax5@A5aY:5;5<H|>kJv~vYrquJu3x4ib#T)2@SmZM?C2F|Bj:rmu9@xPhI(a*a#U#`a3-5Abb|L~@:RhK9:4E|0@52B5G|#C::aY?C2F|-:2<BaY?C2F|.5Jvk!a)javYrquJu3x4ia#T)2@SmYM?C2F|HAxPhH(!a#U#`a*-5Abb|4~@:RhJ9:4E|R@52B5G|F:2<BaY?C2F|Sc^#Xa2j=Qq5CJvB!-g<v{z;hhM?C2F|Zi[vrv{z;hiM?C2F|XKsA>!a)-g<v{z;h[eb?C2F|]i[vrv{z;h]eb?C2F|^iZu.vix,hZq3ah!.(?C2F|QOu!5ShXM:2<BaY?C2F|P", 13494, 2713, 49, 25, 61);
 
-// node_modules/entities/dist/internal/bin-trie-flags.js
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/entities/dist/internal/bin-trie-flags.js
 var BinTrieFlags;
 (function(BinTrieFlags2) {
   BinTrieFlags2[BinTrieFlags2["VALUE_LENGTH"] = 49152] = "VALUE_LENGTH";
@@ -45137,7 +45431,7 @@ var BinTrieFlags;
   BinTrieFlags2[BinTrieFlags2["VALUE_MASK"] = 8191] = "VALUE_MASK";
 })(BinTrieFlags || (BinTrieFlags = {}));
 
-// node_modules/entities/dist/decode.js
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/entities/dist/decode.js
 var CharCodes;
 (function(CharCodes2) {
   CharCodes2[CharCodes2["AMP"] = 38] = "AMP";
@@ -45411,7 +45705,7 @@ function decodeHTMLStrict(htmlString) {
   return decodeWithTrie(htmlString, true, false);
 }
 
-// node_modules/entities/dist/index.js
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/entities/dist/index.js
 var EntityLevel;
 (function(EntityLevel2) {
   EntityLevel2[EntityLevel2["XML"] = 0] = "XML";
@@ -45426,7 +45720,7 @@ var EncodingMode;
   EncodingMode2[EncodingMode2["Text"] = 4] = "Text";
 })(EncodingMode || (EncodingMode = {}));
 
-// node_modules/linkify-it/build/index.mjs
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/linkify-it/build/index.mjs
 var REBuilder = class {
   src_Any = Any.source;
   src_Cc = Cc.source;
@@ -45948,7 +46242,7 @@ var LinkifyIt = class {
   }
 };
 
-// node_modules/markdown-it/dist/markdown-it.mjs
+// ../../../../../../orca/workspaces/checkmate/services-session-assistant/node_modules/markdown-it/dist/markdown-it.mjs
 var import_punycode = __toESM(require_punycode(), 1);
 var __defProp2 = Object.defineProperty;
 var __exportAll = (all2, no_symbols) => {
@@ -56011,6 +56305,7 @@ function serviceSection(context2, service, services, workspace2, form) {
 			${field({ id: `${id2}-consumer`, label: "Consumer", control: consumerSelect(`${id2}-consumer`, "consumer", route2.consumer, service), help: "Who claims the work of this service. A work type route in Work types wins over this route." })}
 			${service === "factory" ? "" : field({ id: `${id2}-harness`, label: html2`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id2}-harness`, "harness", route2.harness, workspace2), help: "The host keeps the models, the credentials, and the permissions." })}
 			${field({ id: `${id2}-name`, label: html2`Name <span class="sc-req">external system</span>`, control: nameInput(`${id2}-name`, "name", route2.name), help: html2`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.` })}
+			${service === "qa" ? field({ id: `${id2}-session`, label: "Session period in seconds", control: textInput({ id: `${id2}-session`, name: "sessionSeconds", value: route2.sessionSeconds === void 0 ? "" : String(route2.sessionSeconds), attrs: { type: "number", min: 60, max: 86400, placeholder: String(defaultSessionSeconds) } }), help: "A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600." }) : ""}
 			${field({ id: `${id2}-claim`, label: "Claim time in seconds", control: textInput({ id: `${id2}-claim`, name: "claimSeconds", value: route2.claimSeconds === void 0 ? "" : String(route2.claimSeconds), attrs: { type: "number", min: 1, max: 86400, placeholder: String(defaultClaimSeconds) } }), help: "A claim expires when no report comes in this time." })}
 			${service === "oracle" ? html2`<p class="sc-help">
 								Approval and acceptance stay with a person until you give each of them a route in Work
@@ -56146,12 +56441,14 @@ function routeFromForm(form, prefix2, oracle, claim3) {
   const harness = form.get(`${prefix2}harness`) ?? "";
   const name2 = (form.get(`${prefix2}name`) ?? "").trim();
   const seconds = (form.get(`${prefix2}claimSeconds`) ?? "").trim();
+  const session = (form.get(`${prefix2}sessionSeconds`) ?? "").trim();
   return {
     consumer,
     ...consumer === "builtin" && harness ? { harness } : {},
     ...consumer === "external" && name2 ? { name: name2 } : {},
     ...oracle && consumer === "builtin" && form.get(`${prefix2}confirmed`) === "on" ? { confirmed: "ai-oracle" } : {},
-    ...claim3 && seconds ? { claimSeconds: Number(seconds) } : {}
+    ...claim3 && seconds ? { claimSeconds: Number(seconds) } : {},
+    ...claim3 && session ? { sessionSeconds: Number(session) } : {}
   };
 }
 function servicesFromForm(current, form) {
@@ -61415,9 +61712,12 @@ var commands = {
       const work = reply2.data.work;
       const claim3 = reply2.data.claim;
       const runner = reply2.data.runner;
+      const host = reply2.data.hostSession;
       return {
         facts: {
           runner: runner?.state,
+          session: host?.state,
+          sessionText: host?.text,
           recovery: runner?.state === "stranded" ? runner.recovery : void 0,
           type: work.type,
           subject: work.subject,
@@ -61586,10 +61886,19 @@ var commands = {
     ),
     print: (reply2) => ({ facts: { state: reply2.data.state, recorded: reply2.data.recorded } })
   },
+  "work unfence": {
+    positionals: ["workId"],
+    flags: { reason: "value" },
+    required: ["reason"],
+    write: true,
+    run: (store, args, { actor, env }) => unfenceWork(store, actor, value(args, "workId"), value(args, "reason"), env),
+    print: (reply2) => ({ facts: { claims: reply2.data.claims.join(",") } })
+  },
   "work recover": {
     positionals: [],
     write: true,
     run: (store) => {
+      settleFences(store);
       const lost = endLostProcesses(store);
       const failures = settleEnded(store);
       return {
@@ -61663,6 +61972,7 @@ var commands = {
             lease.workId,
             lease.kind,
             lease.resourceId ?? "-",
+            ...lease.session ? [`session=${lease.session}`] : [],
             lease.text
           ]),
           ...board2.waiting.map((request3) => [
@@ -62262,7 +62572,7 @@ function run(argv, io) {
     let reply2 = prepared ? prepared(store) : command.run(store, args, context2);
     if (command.write && workCommand) {
       if (name2 !== "work recover") endLostProcesses(store);
-      if (["work finish", "work fail", "work cancel"].includes(name2)) settleEnded(store);
+      if (["work finish", "work fail", "work cancel", "work unfence"].includes(name2)) settleEnded(store);
       dispatchWork(store, io.env);
     }
     if (command.action) reply2 = actionRecovery(command.action, reply2);

@@ -870,9 +870,18 @@ export function newFields<C extends object>(name: string, change: C, required: s
 	return { ...defaults, ...change } as Required<C>
 }
 
-export function savePlan(store: Store, actor: string | undefined, input: { planId: string; candidate: unknown }) {
+export function savePlan(
+	store: Store,
+	actor: string | undefined,
+	input: { planId: string; candidate: unknown; fromExploration?: true }
+) {
 	return write(store, { actor, command: 'plan save', subject: input.planId, input }, (operationId) => {
 		const { request, target } = planRequest(store, input.planId)
+		requireCondition(
+			!input.fromExploration || planMode(store, input.planId) === 'exploratory',
+			`Plan ${input.planId} is in plan mode. An exploration does not write its first revision.`,
+			`Request the plan: checkmate qa plan ${input.planId}`
+		)
 		requireCondition(
 			!one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', input.planId),
 			`Plan ${input.planId} has revision 1. Use plan edit, or gap answer and plan revise, to change it.`

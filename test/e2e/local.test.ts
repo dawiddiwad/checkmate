@@ -913,8 +913,8 @@ test('Keep a defect stored while a question about its rule waits — the finding
 	assert.deepEqual(observed.preconditions, [`Make new test data that starts with {{marker}}-${observed.id}.`])
 	assert.deepEqual(
 		observed.gapIds,
-		['UR1', 'Q1'],
-		'Status must still name the waiting question and the unchecked rule'
+		['UR1'],
+		'The plan must still name the unchecked rule. The question stays a question of the exploration.'
 	)
 	await ok('export', 'run', `findings-${start.explorationId}`, '--format', 'junit', '--out', 'findings.xml')
 	assert.match(readFileSync(join(workspace, 'findings.xml'), 'utf8'), /<failure/)

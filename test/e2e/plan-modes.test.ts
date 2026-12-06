@@ -446,3 +446,35 @@ test('The clean rules name each open claim, open question, open gap, pending dec
 		false
 	)
 })
+
+test('An exploration of a plan in plan mode writes no first revision: the plan still waits on QA for qa plan, and the result of the exploration says why.', async ({
+	t,
+}) => {
+	const { ok, query, open } = await prepared(t, { rules: [quote, list], recorder: [quoteSeen, listSeen] })
+	await open('cart', '--mode', 'plan')
+	const started = await ok([
+		'test',
+		'cart',
+		'--build',
+		'b1',
+		'--mode',
+		'exploratory',
+		'--level',
+		'smoke',
+		'--allow',
+		'Read',
+	])
+	assert.equal((await ok(['explore', 'wait', started.explorationId, '--timeout', '60'])).state, 'completed')
+	assert.deepEqual(await query("SELECT revision FROM plan_revisions WHERE plan_id = 'cart'"), [])
+	const [saved] = await query(
+		"SELECT status, response FROM operations WHERE command = 'plan save' ORDER BY rowid DESC LIMIT 1"
+	)
+	assert.equal(saved.status, 'rejected')
+	assert.match(
+		String(saved.response),
+		/Plan cart is in plan mode\. An exploration does not write its first revision\./
+	)
+	const status = await ok(['status', 'cart'])
+	assert.deepEqual([status.state, status.waitsOn, status.mode], ['needs_plan', 'qa', 'plan'])
+	assert.match(status.next.join('\n'), /checkmate qa plan cart/)
+})

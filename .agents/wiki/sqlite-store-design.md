@@ -2,7 +2,7 @@
 
 > **Agent only:** This file contains repository or workflow instructions for coding agents.
 
-Status: implemented. This is the original design record for implementers. The user manual is in `docs/`. Contract version: `toolkit-2`. Schema version: 2. All open questions of the first draft are resolved in section 3. Later changes are noted in the sections.
+Status: implemented. This is the original design record for implementers. The user manual is in `docs/`. Contract version: `toolkit-2`. Schema version of this design: 2. The current schema version is 12; `plugin/src/store.ts` has the current tables. All open questions of the first draft are resolved in section 3. Later changes are noted in the sections.
 
 ## 1. Goals
 
@@ -81,7 +81,7 @@ All tables use `STRICT`. Foreign keys are on. The database uses WAL mode and `bu
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
--- contractVersion = toolkit-2, schemaVersion = 2 (other versions are refused)
+-- contractVersion = toolkit-2, schemaVersion = 2 at this design, 12 now (other versions are refused)
 
 CREATE TABLE operations (
   id TEXT PRIMARY KEY,            -- ULID
@@ -243,6 +243,22 @@ CREATE TABLE results (
 ) STRICT;
 ```
 
+Later schema versions add tables. Schema version 12 adds `plan_modes` and changes `plan_promotions`:
+
+```sql
+CREATE TABLE plan_modes (
+  plan_id TEXT NOT NULL REFERENCES plan_requests(plan_id),
+  mode TEXT NOT NULL CHECK (mode IN ('exploratory', 'plan')),
+  rationale TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  operation_id TEXT NOT NULL REFERENCES operations(id)
+) STRICT;
+
+-- plan_promotions: run_id and result_sha256 can be NULL.
+-- New columns: exploration_id TEXT REFERENCES explorations(exploration_id), rules_sha256 TEXT.
+-- A row has exactly one basis: a run (run_id, result_sha256) or an exploration (exploration_id, rules_sha256).
+```
+
 ### Snapshots and views
 
 A plan revision and a result are complete canonical JSON snapshots. The snapshot is the authority. Checkmate does not keep a second copy of tests or gaps in other tables. Read views use SQLite JSON functions:
@@ -336,9 +352,9 @@ Checkmate uses the first row that applies:
 ### Create
 
 1. The factory runs `checkmate plan open <planId> --target <targetId@rev>` with the request in a heredoc on stdin, or with `--objective`, `--source`, and `--instructions` for a request with sources only. The request has the objective, and requirements or context sources. It can have source context, instructions, and plan tools. Checkmate records the plan request.
-2. The plan skill reads the request with `checkmate plan request <planId>`.
-3. When the request has only sources, the skill reads them with the plan tools and writes the requirements. Each requirement cites a context source.
-4. The skill sends a candidate to `checkmate plan save <planId>`.
+2. The QA worker of `qa.plan` reads the request with `checkmate plan request <planId>`.
+3. When the request has only sources, the worker reads them with the plan tools and writes the requirements. Each requirement cites a context source.
+4. The worker sends a candidate to `checkmate plan save <planId>`.
 5. Checkmate sets readiness and coverage, checks the candidate, and stores revision 1.
 
 The rules from `toolkit-1` stay: `plan revise` does not change requirements, the first revision has no decisions or assumptions, and a ready test needs one or more assertions, a capability of the target, and permitted operations.
@@ -352,8 +368,8 @@ The oracle can change the latest revision with `checkmate plan edit <planId@rev>
 The decision and its implementation are separate steps. The oracle has the authority. The agent implements.
 
 1. The oracle runs `checkmate gap answer <planId> <gapId> --kind <kind> --value <text> --source <uri> --rationale <text>`, or a human answers in the UI. Checkmate records a decision against the latest revision. The gap must be open in that revision, or be a gap of a run of the plan that the plan does not have yet. Checkmate adopts such a run gap first.
-2. The revise skill runs `checkmate plan pending <planId>`. The output shows the pending decisions and only the gaps and tests that they affect.
-3. The skill sends only the changes to `checkmate plan revise <planId>`.
+2. The QA worker of `qa.revise` runs `checkmate plan pending <planId>`. The output shows the pending decisions and only the gaps and tests that they affect.
+3. The worker sends only the changes to `checkmate plan revise <planId>`.
 
 ```json
 {
@@ -624,7 +640,7 @@ A later `checkmate merge <other.db>` attaches the other database and inserts mis
 The skills keep their stages. The instructions change:
 
 - Skills read through `plan show`, `plan request`, `plan pending`, and `run resume`. They do not read files.
-- `revise` writes a delta. It does not write a full plan.
+- The QA worker of `qa.revise` writes a delta. It does not write a full plan.
 - `execute` runs `run check` after each assertion and `run close` after each test. It does not write one observation at the end.
 - `report` runs `export`.
 - A delegated stage writes to the database through the same commands. The parent does not publish a candidate. The parent reads the operation log and the result.

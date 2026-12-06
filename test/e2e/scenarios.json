@@ -268,5 +268,56 @@
 		"name": "Drop and use a project tool recipe from the packed CLI",
 		"status": "covered",
 		"test": "Drop and use a project tool recipe from the packed CLI"
+	},
+	{
+		"number": 44,
+		"name": "Choose the mode of a plan and request qa.plan only in plan mode — QA work starts on the wrong kind of plan.",
+		"status": "partial",
+		"reason": "The mode is read inside each write after the write lock, but no test runs two writes at once, so the race between a mode change and a qa.plan request, a promotion, a plan edit, or an exploration start is not exercised.",
+		"test": "M1 and M6: qa plan on an exploratory plan is refused and writes no work; after plan mode plan it is accepted."
+	},
+	{
+		"number": 45,
+		"name": "Change the mode as a guarded oracle decision — an agent of a claim changes the mode or promotes.",
+		"status": "covered",
+		"test": "M2 and M8: plan mode is a guarded oracle decision — one row for each change, a repeat records nothing, and an agent of a claim cannot change the mode or promote."
+	},
+	{
+		"number": 46,
+		"name": "Wait for the first build of a plan — QA work starts before the build exists.",
+		"status": "covered",
+		"test": "M5: a plan in plan mode waits on the factory for the build of its request — no qa plan and no exploration starts — and waits on QA when an instance serves the build."
+	},
+	{
+		"number": 47,
+		"name": "Wait for the build of an exploratory plan only when the profile asks — an exploration waits or starts against the policy.",
+		"status": "covered",
+		"test": "M5: an exploratory plan waits for the build of its request only when the profile says startup.waitForBuild."
+	},
+	{
+		"number": 48,
+		"name": "Explore until the rules are clean and promote with no run — a plan with unchecked rules becomes permanent.",
+		"status": "covered",
+		"test": "Exploratory loop: the plan edit after each exploration adds the test of a rule with a verdict, the status shows what is not clean, and the clean rules promote with no run.",
+		"limit": "The packaged suite uses controlled fake hosts; no real Claude Code or Pi harness runs a plan-mode or exploratory-loop case."
+	},
+	{
+		"number": 49,
+		"name": "Promote through one gate for each mode — a run promotes an exploratory plan, or a plan in plan mode skips its run.",
+		"status": "covered",
+		"test": "M3: one gate for each mode — a plan in plan mode needs --run, and the run gate still promotes it; test routes a plan in plan mode with ready tests to the run."
+	},
+	{
+		"number": 50,
+		"name": "Name each reason why the rules are not clean — the oracle cannot see what blocks a promotion.",
+		"status": "covered",
+		"test": "The clean rules name each open claim, open question, open gap, pending decision, wrong verdict, and an exploration that is not completed."
+	},
+	{
+		"number": 51,
+		"name": "Give each stage worker its brief and its actor — a removed skill or a wrong actor writes the plan.",
+		"status": "covered",
+		"test": "qa.plan and qa.revise: each worker reads its brief file, names no skill, and writes as claude:qa.plan or claude:qa.revise.",
+		"limit": "The packaged suite uses controlled fake hosts; no real Claude Code or Pi harness runs a stage worker."
 	}
 ]

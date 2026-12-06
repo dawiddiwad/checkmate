@@ -24,7 +24,7 @@ Use this path when a person makes the decisions and an installed host does the p
 4. If no target exists, enter the app URL in **Set up the application** and submit the form. The new-change form then opens.
 5. Otherwise, choose **New change**.
 6. Enter the ticket file or paste the ticket text.
-7. Review the plan name, build ID, and test level.
+7. Review the plan name, build ID, mode, and test level. The default mode, **Explore now**, tests at once. **Plan after the build** waits for the build, then QA writes the rules and the tests.
 8. Open Settings and choose a configured harness if the default is not correct.
 9. Select **Start the test**.
 
@@ -34,7 +34,7 @@ If setup says the app is unreachable, start it or correct the URL, then submit t
 
 ## Answer a gap and continue
 
-A test saves plan revision 1 when the plan has no revision. The rules of the sources become its requirements, each checked rule becomes a test, and each open question becomes a gap. Status then names the gaps that wait for you.
+A test saves plan revision 1 when the plan has no revision. The rules of the sources become its requirements, each checked rule becomes a test, and each rule that the test did not check becomes an open gap. An open question stays a question of the test. Status then names the questions and gaps that wait for you.
 
 Run the inbox to find work that waits for the oracle:
 
@@ -58,7 +58,7 @@ checkmate gap answer checkout G1 --kind clarify \
   --rationale "Product owner decision."
 ```
 
-The answer is pending. It does not change the plan. Ask the planner to apply it, then inspect the new revision:
+The answer is pending. It does not change the plan. Ask QA to apply it in a new revision, then inspect the new revision:
 
 ```sh
 checkmate qa revise checkout --wait 3600
@@ -73,7 +73,24 @@ Approve only the latest revision that you reviewed:
 checkmate plan approve checkout@2 --rationale "The tests match the ticket and answers."
 ```
 
-Replace `checkout@2` with the latest revision. Status reports `needs_approval` until the required approval exists. If the target does not require plan approval, QA can run the ready tests without this step.
+Replace `checkout@2` with the latest revision. Status reports `needs_approval` until the required approval exists. If the target does not require plan approval, skip this step.
+
+## Test again and promote
+
+A plan from **New change** is in exploratory mode. After each test, Checkmate adds a stored test to the plan for each rule that got a verdict. Status lists what is not clean, for example a rule with no verdict, an open question, or an open claim. Test again on the current build until the rules are clean:
+
+```sh
+checkmate test checkout --build "$BUILD" --allow Read --allow Bash
+checkmate status checkout
+```
+
+When status reports `ready_to_promote`, promote the tests. Use the revision and the build that status names. No run is needed:
+
+```sh
+checkmate plan promote checkout@3 --build "$BUILD" --rationale "The rules are clean."
+```
+
+The promoted tests are permanent. See [Run the promoted tests](factory.md#run-the-promoted-tests).
 
 ## Review a result and retry
 

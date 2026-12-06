@@ -9,8 +9,9 @@ import { planMode } from './plan-mode.ts'
 import { promotedRevision } from './promotion.ts'
 
 // The test flow saves plan revision 1 when a plan has none. The record of the test
-// gives the rules, one checked test for each rule that the test checked, and the
-// open questions as gaps. The same plan validation as `plan save` applies.
+// gives the rules, one checked test for each rule that the test checked, and a gap for
+// each rule that it did not check. An open question stays a question of the exploration:
+// the oracle answers it once. The same plan validation as `plan save` applies.
 
 type Rule = { id: string; text: string; source: string; area: string }
 type JournalEntry = {
@@ -18,8 +19,6 @@ type JournalEntry = {
 	id?: string
 	rule?: string
 	verdict?: string
-	question?: string
-	blocking?: boolean
 }
 
 function latestRules(store: Store, planId: string): Rule[] {
@@ -66,22 +65,10 @@ export function saveFirstRevision(store: Store, actor: string | undefined, planI
 		}
 		tests.push(ruleTest(rule, target.profile))
 	}
-	// Each tester numbers its own questions, so the IDs repeat. The gap IDs are numbered here.
-	for (const [index, entry] of entries.filter((item) => item.kind === 'question').entries()) {
-		gaps.push({
-			id: `Q${index + 1}`,
-			severity: entry.blocking ? 'blocking' : 'non_blocking',
-			status: 'open',
-			requirementIds: rules.some((rule) => rule.id === entry.rule) ? [entry.rule!] : [],
-			testIds: [],
-			question: entry.question!,
-			consequence: 'The plan waits for the answer before the tests that this question affects can run.',
-			decisionId: null,
-		})
-	}
 	savePlan(store, actor, {
 		planId,
 		candidate: candidateFor(request, rules, tests, gaps),
+		fromExploration: true,
 	})
 }
 

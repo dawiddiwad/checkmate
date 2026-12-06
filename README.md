@@ -16,11 +16,10 @@ The Human review UI shows what waits for you: the evidence, findings and gaps. Y
 
 ## In one minute
 
-- The **planner** turns a ticket into rules, tests, and open gaps.
-- The **oracle** answers gaps, approves plans, and accepts results. It is an agent or a person.
-- **QA** tests each build. Code compares each check with its expected value.
+- **QA** turns a ticket into rules, tests, and open gaps, and tests each build. Code compares each check with its expected value.
+- The **oracle** answers gaps, approves plans, accepts results, and promotes tests. It is an agent or a person.
 - The **factory** builds the code and starts the app.
-- Checkmate starts the planner and the testers through Claude Code or Pi. It does not change code or start the app.
+- Checkmate starts the QA workers and the testers through Claude Code or Pi. It does not change code or start the app.
 - The QA record is kept in one SQLite file, `.checkmate/checkmate.db`. Share [project tool recipes](docs/reference.md#add-a-project-tool-recipe) in Git.
 
 ## Core Idea
@@ -52,7 +51,7 @@ Front-loading QA like this has clear benefits:
 ## Limitations
 
 - **CLI runs with `--allow` don't inherit host tools:** In the Claude Code plugin, testers inherit the tools of your host session, including its integrations (such as a Jira MCP server); only the clerk is limited to `Read` and `Write`. In Pi, explorers use the tools and MCP servers configured in your host. In a CLI run that passes `--allow`, explorers only get the tools you explicitly pass and cannot ask for more.
-- **Plan first, unless you accept the above limitations:** Because of those tool limits, start by running the **planner**. It runs directly in your host environment, so it can read Jira tickets and other external sources before handing tasks off to explorers and testers.
+- **Give the sources first, unless you accept the above limitations:** Because of those tool limits, read Jira tickets and other external sources in your host session, and give them to the plan as sources before the explorers and testers start.
 
 ## Solo mode: Claude Code or Pi
 
@@ -83,9 +82,11 @@ checkmate setup --url http://127.0.0.1:4173 --target shop \
   --data environment --policy "Each run gets fresh data."
 checkmate plan open checkout --target shop@1 \
   --objective "Verify checkout totals." --source JIRA-123
-checkmate qa plan checkout --build shop-build-1 --wait 3600
+checkmate test checkout --build shop-build-1 --allow Read --allow Bash
 checkmate status checkout
 ```
+
+The plan explores at once. Explore again until the rules are clean, then promote the tests. To write the tests from the ticket after a build, open the plan with `--mode plan`. See [Choose the mode of a plan](docs/factory.md#choose-the-mode-of-a-plan).
 
 For pipelines, see [Exit codes](docs/factory.md#exit-codes-for-a-pipeline). Both modes need Node.js 24.12.0 or later, and Claude Code or Pi: [Requirements](docs/start.md#requirements).
 

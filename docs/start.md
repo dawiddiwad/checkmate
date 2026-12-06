@@ -38,7 +38,7 @@ Checkmate does not start the application. The host controls models, credentials,
 4. Open the URL in the command output.
 5. If no target exists, enter the app URL in **Set up the application** and submit the form. The new-change form then opens.
 6. Otherwise, choose **New change**.
-7. Enter the ticket file or paste the ticket text. Review the plan name, build ID, and test level.
+7. Enter the ticket file or paste the ticket text. Review the plan name, build ID, mode, and test level. Keep the default mode, **Explore now**, to test at once.
 8. Open Settings and choose a configured harness if the default is not correct.
 9. Select **Start the test**.
 

@@ -804,6 +804,13 @@ test('Show disputed/failed retest without closing a claim — unresolved defect 
 		'Read'
 	)
 	assert.equal((await ok('explore', 'wait', first.explorationId, '--timeout', '60')).state, 'completed')
+	const owned = join(workspace, '.checkmate', 'tmp', 'owned')
+	mkdirSync(owned, { recursive: true })
+	writeFileSync(join(owned, `${first.workId}.1`), JSON.stringify({ owner: 'fixture', seen: [] }))
+	const ending = await command(workspace, env, 'explore', 'wait', first.explorationId, '--timeout', '1')
+	assert.equal(ending.code, 1, ending.output)
+	assert.match(ending.body.reasons.join(' '), /processes of work .* have not settled/)
+	await ok('work', 'recover')
 	env.QA_RETEST = '1'
 	const second = await ok(
 		'test',

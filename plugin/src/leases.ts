@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import type { Profile, Resource } from './types.ts'
 import type { Reply, Store } from './store.ts'
 import type { HookResult } from './resets.ts'
@@ -20,7 +20,8 @@ import {
 	owedCleanups,
 	ownerLives,
 	startHook,
-	runPrepareHook,
+	runHook,
+	runHookInChild,
 } from './resets.ts'
 import { settleEnded } from './cleanups.ts'
 import { hold, ownerEnv, signalHeld } from './processes.ts'
@@ -35,6 +36,7 @@ import {
 	openDuplicate,
 	openFences,
 	ownedRecords,
+	recordWorkFailure,
 	settleFences,
 	settlePending,
 	settleWork,
@@ -45,14 +47,10 @@ import {
 } from './work.ts'
 import { cleanupKey, prepareKey, requireFactoryRoute } from './factory-work.ts'
 
-// What a work needs before it can touch the target. The work type gives it from the records of the work.
-// markerId is the run or the exploration that the data marker names. prepares is false when the work
-// continues on the data of an earlier work, as a follow-up does. reset is the data reset of the profile that
-// the work is pinned to. The grant decides its prepare, its debt, and the slots of the instance from it alone,
-// so a later change of the profile never lets a pinned work prepare outside a lease.
 export type LeaseNeed = {
 	targetId: string
 	instanceId: string
+	build: string
 	testers: number
 	markerId: string
 	prepares: boolean
@@ -60,12 +58,11 @@ export type LeaseNeed = {
 }
 
 export const leaseRetrySeconds = 5
-const recoverSeconds = 120
 export const leasesSubject = 'leases'
 
 const leasesActor = 'checkmate:leases'
 
-type Step = { at: string; detail: Record<string, unknown> } | null
+type Step = { at: string; operationId: string; detail: Record<string, unknown> } | null
 // The prepare command of a grant, frozen at the grant on its slot lease.
 type FrozenPrepare = { command: string[]; seconds: number }
 export type Lease = {
@@ -97,6 +94,7 @@ type Hold = {
 	detail?: string
 	// The open factory.cleanup work of a Factory grant, or null when none is requested.
 	cleanup?: OpenCleanup | null
+	fenceUntil?: number
 	// The factory.prepare work of a live Factory grant with no prepared data.
 	prepare?: PrepareWork
 }
@@ -106,7 +104,7 @@ const steps = ['requested', 'granted', 'preparing', 'prepared', 'prepare_failed'
 const stepColumns = steps
 	.map(
 		(step) =>
-			`(SELECT json_object('at', e.at, 'detail', json(e.detail)) FROM lease_events e
+			`(SELECT json_object('at', e.at, 'operationId', e.operation_id, 'detail', json(e.detail)) FROM lease_events e
 				WHERE e.lease_id = l.lease_id AND e.step = '${step}' ORDER BY e.rowid DESC LIMIT 1) AS ${step}`
 	)
 	.join(', ')
@@ -412,7 +410,7 @@ function openCleanup(store: Store, slot: Lease, now: Date): OpenCleanup | null {
 
 // Two leases of one claim are of one grant when one write granted them.
 function sameGrant(a: Lease, b: Lease) {
-	return a.granted?.at === b.granted?.at
+	return a.granted?.operationId === b.granted?.operationId
 }
 
 // The slot lease of the grant of a lease. It names the grant: the hook and the debt of a grant have its ID.
@@ -449,9 +447,16 @@ function holds(store: Store, instance?: { targetId: string; instanceId: string }
 	return rows.flatMap((lease): Hold[] => {
 		const slot = slotOf(store, lease)
 		if (!lease.released) return [{ lease, why: 'held', prepare: slot && prepareWork(store, slot, new Date()) }]
-		// A fence comes first: only the host session or a person ends it, and it names how.
 		const fence = fences.find((item) => item.workId === lease.workId && item.claim === lease.claim)
-		if (fence) return [{ lease, why: 'fence', detail: fence.cause }]
+		if (fence)
+			return [
+				{
+					lease,
+					why: 'fence',
+					detail: fence.cause,
+					fenceUntil: Date.parse(fence.endedAt) + fence.seconds * 1000,
+				},
+			]
 		const prepare = slot && prepareLives(store, slot)
 		if (prepare) return [{ lease, why: 'prepare', detail: prepare }]
 		if (records.some((record) => record.workId === lease.workId && record.claim === lease.claim))
@@ -531,6 +536,19 @@ function sameRequest(a: Pick<Lease, 'workId' | 'claim'>, b: Pick<Lease, 'workId'
 	return a.workId === b.workId && a.claim === b.claim
 }
 
+export function instanceRequiresLease(store: Store, targetId: string, instanceId: string, reset: Profile['reset']) {
+	const profile = targetRevision(store, targetId).profile
+	const instance = findInstance(store, targetId, instanceId)
+	return (
+		slotsOf(reset, instance.slots) !== null ||
+		slotsOf(profile.reset, instance.slots) !== null ||
+		Object.keys(profile.leases ?? {}).length > 0 ||
+		holds(store, { targetId, instanceId }).some(
+			({ lease }) => lease.kind !== slotKind || typeof lease.granted?.detail.slots === 'number'
+		)
+	)
+}
+
 // The requests that wait on one instance, oldest first.
 function queue(store: Store, targetId: string, instanceId: string) {
 	const waiting = leases(store, `l.target_id = ? AND l.instance_id = ? AND ${waitingRows}`, targetId, instanceId)
@@ -545,6 +563,7 @@ function slotCapacity(store: Store, own: Request, reset: Profile['reset'], held:
 	const declared = findInstance(store, own.targetId, own.instanceId).slots
 	const limits = [
 		slotsOf(reset, declared),
+		slotsOf(targetRevision(store, own.targetId).profile.reset, declared),
 		...held.filter((hold) => hold.lease.kind === slotKind).map((hold) => hold.lease.granted!.detail.slots),
 	].filter((limit) => typeof limit === 'number')
 	return limits.length ? Math.min(...limits) : null
@@ -556,8 +575,9 @@ function availability(
 	store: Store,
 	own: Request,
 	units: Unit[],
-	reset: Profile['reset']
-): { grant: Grant[] } | { wait: string[]; position: number; recoverable: boolean } {
+	reset: Profile['reset'],
+	now: number
+): { grant: Grant[]; slots: number | null } | { wait: string[]; position: number; recoverable: boolean } {
 	const waiting = queue(store, own.targetId, own.instanceId)
 	const ahead = waiting.slice(
 		0,
@@ -595,13 +615,15 @@ function availability(
 				`Instance ${own.targetId}/${own.instanceId} has ${free.length} of the kind ${unit.kind}, and the work needs ${unit.count}.`
 			)
 	}
-	if (!reasons.length && !blocking.length) return { grant }
+	if (!reasons.length && !blocking.length) return { grant, slots }
 	return {
 		wait: [...new Set([...blocking.map(holdText), ...reasons])],
 		position: 1,
 		// A hold that is not a live lease ends when the recovery ends the processes and runs the cleanup. The
 		// recovery does not do the open cleanup work of Factory.
-		recoverable: blocking.some((hold) => hold.why !== 'held' && hold.why !== 'fence' && !hold.cleanup),
+		recoverable: blocking.some((hold) =>
+			hold.why === 'fence' ? hold.fenceUntil! <= now : hold.why !== 'held' && !hold.cleanup
+		),
 	}
 }
 
@@ -638,10 +660,12 @@ export function readySlot(store: Store, workId: string, targetId: string, instan
 	})
 }
 
-// The facts of the latest prepare for a marker ID: what the prepare command of a grant printed.
+function latestSlot(store: Store, markerId: string) {
+	return leases(store, `l.marker_id = ? AND l.kind = ? AND ${has('granted')}`, markerId, slotKind).at(-1)
+}
+
 export function preparedFacts(store: Store, markerId: string) {
-	return leases(store, `l.marker_id = ? AND ${has('prepared')}`, markerId).at(-1)?.prepared?.detail.facts as
-		string | undefined
+	return latestSlot(store, markerId)?.prepared?.detail.facts as string | undefined
 }
 
 // What the work needs, or undefined when it touches no instance and asks for no lease.
@@ -832,11 +856,24 @@ function plusSeconds(at: string, seconds: number) {
 function decideRequest(
 	store: Store,
 	body: WorkBody,
-	claim: { attempt: number; consumer: string },
+	claim: ReturnType<typeof liveClaim>['claim'],
 	operationId: string,
 	at: string
 ): Reply {
 	const need = needOf(store, body)
+	const instance = findInstance(store, need.targetId, need.instanceId)
+	if (instance.build !== null && instance.build !== need.build) {
+		const reasons = [
+			`Instance ${need.targetId}/${need.instanceId} serves build ${instance.build}. This work needs build ${need.build}.`,
+		]
+		recordWorkFailure(store, body, claim, 'resource_unavailable', reasons, operationId, at)
+		return {
+			status: 'rejected',
+			subject: body.workId,
+			reasons,
+			data: { workId: body.workId, claim: claim.attempt, lease: 'refused', state: 'failed', recorded: true },
+		}
+	}
 	const own: Request = { workId: body.workId, claim: claim.attempt, ...need }
 	const mine = claimLeases(store, body.workId, claim.attempt)
 	const granted = mine.filter((lease) => leaseState(lease) === 'granted')
@@ -879,7 +916,7 @@ function decideRequest(
 			data: { ...answer, lease: 'refused', recorded: true },
 		}
 	}
-	const decided = availability(store, own, plan.units, need.reset)
+	const decided = availability(store, own, plan.units, need.reset, Date.parse(at))
 	if ('wait' in decided)
 		return completed(body.workId, {
 			...answer,
@@ -895,7 +932,7 @@ function decideRequest(
 	const prepare: FrozenPrepare | null =
 		need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null
 	const limitAt = plan.maxSeconds === null ? null : plusSeconds(at, plan.maxSeconds)
-	const slots = slotsOf(reset, findInstance(store, need.targetId, need.instanceId).slots)
+	const { slots } = decided
 	const left = [...decided.grant]
 	for (const lease of waiting) {
 		const index = left.findIndex((grant) => grant.kind === lease.kind)
@@ -903,7 +940,7 @@ function decideRequest(
 		const detail =
 			lease.kind === slotKind
 				? { resourceId: null, marker, limitAt, prepare, slots, ...(factory ? { reset: 'factory' } : {}) }
-				: { resourceId: grant.resourceId }
+				: { resourceId: grant.resourceId, perTester: plan.profile.leases?.[lease.kind]?.per === 'tester' }
 		addEvent(store, lease.leaseId, 'granted', detail, operationId, at)
 	}
 	// The cleanup is owed from the grant, so a consumer that stops after the grant leaves the debt. The debt of a
@@ -1075,39 +1112,8 @@ export function leaseResources(store: Store, actor: string | undefined, input: {
 	const prepare = reply.data.prepare as Prepare | null | undefined
 	if (reply.status !== 'completed' || !prepare) return reply
 	startHook(store.workspace, prepare.leaseId, 'prepare', prepare.token)
-	const result = prepareInChild(store.workspace, prepare)
+	const result = runHookInChild({ ...prepare, workspace: store.workspace, phase: 'prepare' })
 	return endOfPrepare(store, prepare, recordPrepared(store, actor, input, prepare, result))
-}
-
-type PrepareJob = Pick<Prepare, 'command' | 'marker' | 'seconds' | 'token' | 'leaseId'> & { workspace: string }
-
-// A command cannot wait for a child and still see its end, so the CLI waits for a child process that runs
-// runPrepareHook: the same path, time limit, and end as a built-in consumer. The child gives the result.
-function prepareInChild(workspace: string, prepare: Prepare): HookResult {
-	const { command, marker, seconds, token, leaseId } = prepare
-	const job: PrepareJob = { workspace, command, marker, seconds, token, leaseId }
-	const ran = spawnSync(process.execPath, [checkmateScript(), ...prepareChildArgs], {
-		cwd: workspace,
-		input: JSON.stringify(job),
-		encoding: 'utf8',
-		stdio: ['pipe', 'pipe', 'inherit'],
-	})
-	try {
-		return JSON.parse(ran.stdout) as HookResult
-	} catch {
-		return { ok: false, reason: `The prepare command ${command.join(' ')} did not start.` }
-	}
-}
-
-export const prepareChildArgs = ['lease', 'prepare', '--child']
-
-// The child of prepareInChild. It reads the job on standard input and writes the result.
-export async function prepareChild(input: string) {
-	const job = JSON.parse(input) as PrepareJob
-	const never = new AbortController().signal
-	const { workspace, command, marker, seconds, token, leaseId } = job
-	const result = await runPrepareHook(workspace, command, marker, never, seconds, token, leaseId)
-	process.stdout.write(JSON.stringify(result))
 }
 
 // The owner of a prepare hook that gave no prepared target ends the processes of the hook itself: the
@@ -1141,12 +1147,8 @@ export function recoverInChild(workspace: string, signal: AbortSignal) {
 		})
 		hold(child)
 		const stop = () => signalHeld(child, 'SIGTERM')
-		// The wait for a recovery has a limit, so a cleanup command that hangs does not stop the requests of
-		// this consumer. The hung command keeps its debt, and lease list names it.
-		const timer = setTimeout(stop, recoverSeconds * 1000)
 		signal.addEventListener('abort', stop, { once: true })
 		const end = () => {
-			clearTimeout(timer)
 			signal.removeEventListener('abort', stop)
 			resolve()
 		}
@@ -1180,7 +1182,8 @@ export async function leaseStep(
 	const prepare = reply.data.prepare as Prepare | null | undefined
 	if (reply.status !== 'completed' || !prepare) return reply
 	startHook(store.workspace, prepare.leaseId, 'prepare', prepare.token)
-	const result = await runPrepareHook(
+	const result = await runHook(
+		'prepare',
 		store.workspace,
 		prepare.command,
 		prepare.marker,
@@ -1324,18 +1327,15 @@ export function requestFactoryCleanups(store: Store): string[] {
 // The lines that a tester gets about its leases: the facts of the prepare command and its own account.
 // A tester gets the account of its own number. A reader with no number gets the first one.
 export function leaseRules(store: Store, markerId: string, tester = 0) {
-	const latest = leases(store, `l.marker_id = ? AND ${has('granted')}`, markerId).at(-1)
+	const latest = latestSlot(store, markerId)
 	if (!latest) return []
-	const rows = claimLeases(store, latest.workId, latest.claim).filter((lease) => lease.granted)
-	const perTester = Object.entries(targetRevision(store, latest.targetId).profile.leases ?? {})
-		.filter(([, rule]) => rule.per === 'tester')
-		.map(([kind]) => kind)
-	// A follow-up prepares nothing, so the facts are those of the latest grant that prepared the data.
-	const facts = preparedFacts(store, markerId)
+	const rows = claimLeases(store, latest.workId, latest.claim).filter((lease) => sameGrant(lease, latest))
+	const facts = latest.prepared?.detail.facts as string | undefined
 	const lines = facts ? [`Facts for this run (from the prepare command, not secrets): ${facts}`] : []
 	for (const kind of new Set(rows.filter((lease) => lease.kind !== slotKind).map((lease) => lease.kind))) {
 		const ofKind = rows.filter((lease) => lease.kind === kind)
-		const own = perTester.includes(kind) ? [ofKind[tester] ?? ofKind[0]] : ofKind
+		const perTester = ofKind[0].granted!.detail.perTester ?? ofKind.length > 1
+		const own = perTester ? [ofKind[tester] ?? ofKind[0]] : ofKind
 		for (const item of own.map((lease) => resourceOf(store, lease)))
 			lines.push(
 				[
@@ -1419,7 +1419,8 @@ export function leaseBoard(store: Store) {
 				store,
 				lease,
 				unitsOf(rows),
-				needOf(store, loadWork(store, lease.workId, new Date()).body).reset
+				needOf(store, loadWork(store, lease.workId, new Date()).body).reset,
+				Date.now()
 			)
 			return {
 				...workOf(store, lease.workId),

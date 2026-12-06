@@ -853,11 +853,12 @@ function sessionLease(
 	}
 	const leased = leaseResources(store, actor, { token: held.token })
 	if (leased.status !== 'completed') {
-		failWork(store, actor, {
-			token: held.token,
-			cause: 'resource_unavailable',
-			reasons: leased.reasons.slice(0, 10),
-		})
+		if (leased.data.state !== 'failed')
+			failWork(store, actor, {
+				token: held.token,
+				cause: 'resource_unavailable',
+				reasons: leased.reasons.slice(0, 10),
+			})
 		return nextReply(store, explorationId, [], 'finished')
 	}
 	if (leased.data.lease === 'granted') return undefined

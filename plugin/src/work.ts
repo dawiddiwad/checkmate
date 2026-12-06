@@ -106,7 +106,7 @@ import { driveTurn, turnCheck, turnComplete, turnHarness, turnInput, turnWaits }
 import { usageOf } from './sessions.ts'
 import type { LeaseNeed } from './leases.ts'
 import { claimLease, releaseLeasesOf, workLeases } from './leases.ts'
-import { linkEnv, linkOfWork, resultLinks } from './links.ts'
+import { linkEnv, linkOfWork, resultLinks, reviseEndLink } from './links.ts'
 
 export type WorkBody = Work
 export type WorkType = {
@@ -463,6 +463,7 @@ export function addEvent(
 		canonical(event.detail),
 		operationId
 	)
+	if (terminalSteps.includes(event.step)) reviseEndLink(store, workId, operationId, at)
 	return { at, step: event.step, who: event.who, status, detail: event.detail }
 }
 
@@ -1684,7 +1685,10 @@ export function checkWork(store: Store, workId: string, reply: unknown, types: W
 export type WorkDetail = ReturnType<typeof workDetail>
 
 // A test in a host session goes to that session, whatever the QA route names.
-function shownRoute(store: Store, body: WorkBody): Route | null {
+function shownRoute(
+	store: Store,
+	body: WorkBody
+): Route | { key: string; consumer: 'session'; claimSeconds: number; harness?: never; name?: never } | null {
 	if (!isRouted(body.type)) return null
 	if (workTypes[body.type]?.sessionOnly?.(store, body))
 		return { key: 'qa', consumer: 'session', claimSeconds: sessionSecondsOf(store) }
@@ -2003,8 +2007,10 @@ export function dispatchWork(store: Store, env: Env, turns = false) {
 	const started: string[] = []
 	const failed: string[] = []
 	const stranded: string[] = []
+	const now = new Date()
 	for (const workId of unfinishedWork(store)) {
-		if (!turns && !isRouted(loadWork(store, workId, new Date()).body.type)) continue
+		const [work] = readableWork(store, workId, now)
+		if (!work || (!turns && !isRouted(work.body.type))) continue
 		const runner = startRunnerOf(store, workId, env)
 		if (runner === 'started') started.push(workId)
 		else if (runner?.startsWith('not started')) failed.push(`${workId}: ${runner}`)
@@ -2183,7 +2189,14 @@ function isLost(item: ClaimProcesses) {
 export function endLostProcesses(store: Store, only?: string): ClaimProcesses[] {
 	return ownedRecords(store)
 		.filter((record) => only === undefined || record.workId === only)
-		.map((record) => endClaimProcesses(store, record.workId, record.claim))
+		.map((record): ClaimProcesses => {
+			try {
+				return endClaimProcesses(store, record.workId, record.claim)
+			} catch (error) {
+				if (isBusy(error)) throw error
+				return { ...record, left: [], unproven: [], unknown: (error as Error).message }
+			}
+		})
 		.filter((item) => isLost(item) || item.stray)
 }
 

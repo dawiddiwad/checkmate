@@ -276,7 +276,12 @@ test('A2: a consumer that asks for the next work gets routed work, not a waiting
 test('A3: the state of a turn follows its work — answered, failed with a reason and a hint, stopped, and interrupted by an expired claim; a second attempt never runs, and no state event is written', async ({
 	t,
 }) => {
-	const { workspace, opened, host, env } = prepared(t, { request: { result: 'The plan has two open gaps.' } })
+	const { workspace, opened, host, env } = prepared(t, {
+		request: {
+			result: 'The plan has two open gaps.',
+			tools: [{ name: 'Read', input: { file_path: 'ticket.md' } }],
+		},
+	})
 	const answered = turn(opened, env, 'What is open?')
 	assert.equal(stateOf(opened, answered.requestId), 'waiting')
 	assert.equal(startRunnerOf(opened, answered.workId, env), 'started')
@@ -285,6 +290,13 @@ test('A3: the state of a turn follows its work — answered, failed with a reaso
 	const shown = await command(workspace, env, ['work', 'show', answered.workId])
 	assert.equal(shown.body.state, 'result', shown.output)
 	assert.equal(shown.body.events.at(-1).detail.reply.answer, 'The plan has two open gaps.')
+	assert.equal(requestOf(opened, answered.requestId)!.activity.length, 1)
+	assert.equal(
+		shown.body.events.flatMap((event: { detail: { items?: Array<{ kind: string }> } }) =>
+			(event.detail.items ?? []).filter((item) => item.kind === 'activity')
+		).length,
+		0
+	)
 	const waited = await command(workspace, env, ['work', 'wait', answered.workId, '--timeout', '5'])
 	assert.deepEqual([waited.code, waited.body.answer], [0, 'The plan has two open gaps.'], waited.output)
 
@@ -555,5 +567,24 @@ test('A9: expired and released turn tokens cannot write settings or retry a clea
 			"SELECT work_id FROM operations WHERE command = 'cleanup retry' AND status = 'completed'"
 		)?.work_id,
 		live.workId
+	)
+})
+
+test('A refused explicit-token work command does not settle another expired claim', async ({ t }) => {
+	const { workspace, opened, env } = prepared(t)
+	const earlier = turn(opened, env, 'Wait for expiry.')
+	claimBuiltinWork(opened, earlier.workId)
+	opened.db.exec('DROP TRIGGER work_events_update')
+	opened.db
+		.prepare(
+			"UPDATE work_events SET detail = json_set(detail, '$.expiresAt', '2000-01-01T00:00:00.000Z') WHERE work_id = ? AND step = 'claimed'"
+		)
+		.run(earlier.workId)
+	const refused = await command(workspace, env, ['work', 'report', '--token', 'x'.repeat(32), '--seq', '1'])
+	assert.equal(refused.code, 1, refused.output)
+	assert.match(refused.body.reasons.join(' '), /claim token is not known/i)
+	assert.equal(
+		one(opened, "SELECT 1 FROM work_events WHERE work_id = ? AND step = 'expired'", earlier.workId),
+		undefined
 	)
 })

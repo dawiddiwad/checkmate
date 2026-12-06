@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { createServer, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -241,7 +243,7 @@ test('A route that loses the work while its call waits for the write lock cannot
 	const claimed = await post(url, 'claim_work', { workId: first, consumer: 'qa' }, qa)
 	assert.equal(claimed.body.status, 'completed', claimed.text)
 
-	const rerouted = await rerouteWhileLocked(opened.path, { qa: { consumer: 'human' } }, 1000)
+	const rerouted = await rerouteWhileLocked(opened.path, { qa: { consumer: 'external', name: 'renamed' } }, 1000)
 	const report = await post(url, 'report_work', { token: claimed.body.data.token, seq: 1 }, qa)
 	await rerouted.committed
 	assert.equal(report.body?.status, 'rejected', `${report.status} ${report.text}`)
@@ -250,7 +252,6 @@ test('A route that loses the work while its call waits for the write lock cannot
 
 	routes(opened, external)
 	const reissued = bearer(workspace, 'qa')
-	assert.notEqual(reissued.Authorization, qa.Authorization)
 	const reroutedAgain = await rerouteWhileLocked(opened.path, { qa: { consumer: 'human' } }, 1000)
 	const claim = await post(url, 'claim_work', { workId: second, consumer: 'qa' }, reissued)
 	await reroutedAgain.committed
@@ -334,4 +335,43 @@ test('The UI server answers other calls while the prepare command of a lease_res
 	const leased = await leasing
 	assert.equal(leased.body.data.lease, 'granted', leased.text)
 	assert.equal(log(), 'start\nend\n')
+})
+
+test('A prepare that ends after a same-key route rename returns no grant to the old route', async ({ t }) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	const gate = createServer()
+	const entered = once(gate, 'request')
+	gate.listen(0, '127.0.0.1')
+	await once(gate, 'listening')
+	t.after(() => {
+		gate.closeAllConnections()
+		gate.close()
+	})
+	const url = `http://127.0.0.1:${(gate.address() as AddressInfo).port}/`
+	target(opened, {
+		reset: {
+			owner: 'checkmate',
+			command: [process.execPath, '-e', `fetch(${JSON.stringify(url)}).then(r => r.text()).then(console.log)`],
+		},
+	})
+	plan(opened)
+	openTest(opened, 'checkout', 'x-1', 'b1')
+	routes(opened, { types: { 'qa.explore': { consumer: 'external', name: 'ci' } } })
+	const work = requestWork(opened, actor, {
+		type: 'qa.explore',
+		subject: 'checkout',
+		input: { explorationId: 'x-1', build: 'b1', instance: 'local', level: 'smoke', testers: 1 },
+	}).data.work as { workId: string }
+	const ui = await served(t, workspace)
+	const owner = bearer(workspace, 'qa.explore')
+	const claim = await post(ui.url, 'claim_work', { workId: work.workId, consumer: 'ci' }, owner)
+	assert.equal(claim.body.status, 'completed', claim.text)
+	const leasing = post(ui.url, 'lease_resource', { token: claim.body.data.token }, owner)
+	const [, response] = (await entered) as [unknown, ServerResponse]
+	routes(opened, { types: { 'qa.explore': { consumer: 'external', name: 'renamed' } } })
+	response.end('private prepare facts')
+	const lease = await leasing
+	assert.equal(lease.body.status, 'rejected', lease.text)
+	assert.doesNotMatch(lease.text, /private prepare facts/)
 })

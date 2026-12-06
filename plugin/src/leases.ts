@@ -4,7 +4,7 @@ import type { Reply, Store } from './store.ts'
 import type { HookResult } from './resets.ts'
 import type { WorkBody } from './work.ts'
 import { all, canonical, completed, execute, one, ulid, write } from './store.ts'
-import { requireCondition, requireIdentifier, validate } from './contracts.ts'
+import { Refusal, requireCondition, requireIdentifier, validate } from './contracts.ts'
 import type { InstanceRecord } from './targets.ts'
 import { findInstance, instanceList, slotKind, targetRevision } from './targets.ts'
 import type { HookOwner } from './resets.ts'
@@ -1064,30 +1064,35 @@ export function recordPrepared(
 				subjects,
 			}
 		}
-		if (!result.ok) {
-			fail(result.reason)
+		const failed = (reason: string) => {
+			fail(reason)
 			for (const lease of grant)
 				addEvent(
 					store,
 					lease.leaseId,
 					'released',
-					{ cause: 'prepare_failed', reasons: [result.reason] },
+					{ cause: 'prepare_failed', reasons: [reason] },
 					operationId,
 					at
 				)
-			return { reply: refusedPrepare(slot.workId, [result.reason]), subjects }
+			return { reply: refusedPrepare(slot.workId, [reason]), subjects }
 		}
-		// A claim that the clock has ended gets no prepared target. The end is stored, so the slot does not
-		// wait on this owner.
-		const live = heldBy(store, input.token, slot, at)
-		if (!live) {
+		if (!result.ok) return failed(result.reason)
+		// A renamed or replaced route cannot receive the grant. Keep the end of the hook durable.
+		try {
+			guard?.(at)
+		} catch (error) {
+			if (!(error instanceof Refusal)) throw error
+			return failed(error.message)
+		}
+		const body = heldBy(store, input.token, slot, at)
+		if (!body) {
 			fail('The claim ended before the prepare command ended.')
 			return {
 				reply: refusedPrepare(slot.workId, [`The claim of ${slot.workId} is not live now.`]),
 				subjects,
 			}
 		}
-		const body = live
 		addEvent(store, slot.leaseId, 'prepared', { token: prepare.token, facts: result.stdout }, operationId, at)
 		const rows = claimLeases(store, slot.workId, slot.claim).filter((lease) => leaseState(lease) === 'granted')
 		return {

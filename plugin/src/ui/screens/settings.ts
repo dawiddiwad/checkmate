@@ -682,10 +682,9 @@ export function harnessPage(
 
 type Consumer = Services['qa']['consumer']
 type TypeRoute = Services['types'][string]
-const consumers: Consumer[] = ['builtin', 'session', 'external', 'human']
+const consumers: Consumer[] = ['builtin', 'external', 'human']
 const consumerLabels: Record<Consumer, string> = {
 	builtin: 'Built-in agent',
-	session: 'Host session',
 	external: 'External system',
 	human: 'Person',
 }

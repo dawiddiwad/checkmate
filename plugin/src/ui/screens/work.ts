@@ -1,5 +1,4 @@
 import type { Store } from '../../store.ts'
-import type { Route } from '../../settings.ts'
 import type { WorkDetail, WorkEvent, WorkTypes } from '../../work.ts'
 import type { Context, Page } from '../layout.ts'
 import type { WorkField, WorkForm } from '../work-forms.ts'
@@ -82,13 +81,15 @@ export function isOracleWork(type: string) {
 	return workService(type) === 'oracle'
 }
 
-function routeName(route: Route) {
+type ShownRoute = NonNullable<WorkDetail['route']>
+
+function routeName(route: ShownRoute) {
 	if (route.consumer === 'session') return 'host session'
 	const name = route.harness ?? route.name
 	return `${route.consumer}${name ? ` (${name})` : ''}`
 }
 
-export function routeText(route: Route | null) {
+export function routeText(route: WorkDetail['route']) {
 	return route ? `route: ${routeName(route)}` : 'Core owns this work'
 }
 
@@ -109,7 +110,7 @@ export function claimWords(detail: WorkDetail, now: number) {
 	]
 }
 
-function routeSentence(route: Route) {
+function routeSentence(route: ShownRoute) {
 	if (route.consumer === 'human') return 'This work waits for a person.'
 	const where = {
 		builtin: `the built-in agent (${route.harness})`,

@@ -1606,11 +1606,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 					decision: form.get('decision') ?? '',
 					reason: form.get('reason') ?? undefined,
 				},
-				(explorer, reason) => {
-					if (requestOf(store, explorationId)) return stopTurn(actor, explorationId, reason)
-					recordStop(store, actor, { explorationId, explorer, reason: reason || undefined, background: true })
-					startEnding(store, explorationId, actor, explorer, env)
-				}
+				env
 			)
 		} catch (error) {
 			const found = permissionOf(store, explorationId, requestId)
@@ -1649,7 +1645,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		for (const found of named) {
 			const [, explorationId, requestId] = found!
 			try {
-				decidePermission(store, actor, { askerId: explorationId, requestId, decision, reason }, () => {})
+				decidePermission(store, actor, { askerId: explorationId, requestId, decision, reason })
 				answered.push(`${explorationId}/${requestId}`)
 			} catch {
 				gone.push(`${explorationId}/${requestId}`)

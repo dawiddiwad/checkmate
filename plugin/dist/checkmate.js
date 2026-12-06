@@ -278,7 +278,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 var contractVersion = "toolkit-2";
-var schemaVersion = "18";
+var schemaVersion = "19";
 var WorkspaceSchemaError = class extends Error {
 };
 var operationReference = "REFERENCES operations(id) DEFERRABLE INITIALLY DEFERRED";
@@ -12557,7 +12557,7 @@ function Zs(n, { instancePath: t = "", parentData: z, parentDataProperty: $, roo
   return Zs.errors = e, s === 0;
 }
 var lr = Ds;
-var Ts = { enum: ["builtin", "session", "external", "human"] };
+var Ts = { enum: ["builtin", "external", "human"] };
 var Ls = { enum: ["claude", "pi"] };
 var Ss = new RegExp("^[a-z0-9][a-z0-9-]{0,63}$", "u");
 function B(n, { instancePath: t = "", parentData: z, parentDataProperty: $, rootData: O = n } = {}) {
@@ -12573,7 +12573,7 @@ function B(n, { instancePath: t = "", parentData: z, parentDataProperty: $, root
     }
     if (n.consumer !== void 0) {
       let p = n.consumer;
-      if (!(p === "builtin" || p === "session" || p === "external" || p === "human")) {
+      if (!(p === "builtin" || p === "external" || p === "human")) {
         let i = { instancePath: t + "/consumer", schemaPath: "#/definitions/consumer/enum", keyword: "enum", params: { allowedValues: Ts.enum }, message: "must be equal to one of the allowed values" };
         e === null ? e = [i] : e.push(i), s++;
       }
@@ -12654,7 +12654,7 @@ function we(n, { instancePath: t = "", parentData: z, parentDataProperty: $, roo
     }
     if (n.consumer !== void 0) {
       let p = n.consumer;
-      if (!(p === "builtin" || p === "session" || p === "external" || p === "human")) {
+      if (!(p === "builtin" || p === "external" || p === "human")) {
         let i = { instancePath: t + "/consumer", schemaPath: "#/definitions/consumer/enum", keyword: "enum", params: { allowedValues: Ts.enum }, message: "must be equal to one of the allowed values" };
         e === null ? e = [i] : e.push(i), s++;
       }
@@ -17648,11 +17648,14 @@ function detectedTools(catalog2, env) {
   });
 }
 var noEntriesText = "Give the application: --url <url> for a web application, or --entry <name>=<value> for another one. To record the data policy of a target that is set up, give --target <id>.";
+function setupTargetId(input, entries2) {
+  return input.targetId ?? (entries2.web ? urlTargetId(entries2.web) : slugId(Object.values(entries2)[0]) || "app");
+}
 function setupAssumptions(workspace2, input) {
   const assumed = [];
   const entries2 = givenEntries(input);
   requireCondition(Object.keys(entries2).length, "Missing application entries.", noEntriesText);
-  const targetId = input.targetId ?? (entries2.web ? urlTargetId(entries2.web) : slugId(Object.values(entries2)[0]) || "app");
+  const targetId = setupTargetId(input, entries2);
   if (!input.targetId)
     assumed.push(
       `target=${targetId} (${entries2.web ? "the host of the URL" : `the value of the entry ${Object.keys(entries2)[0]}`})`
@@ -17749,7 +17752,13 @@ function instanceChange(stored, wanted) {
   return `changed: ${changed.join(", ")}`;
 }
 function setupTarget(store, actor, input) {
-  if (!Object.keys(givenEntries(input)).length) return recordData(store, actor, input);
+  const given = givenEntries(input);
+  const hasEntries = Object.keys(given).length > 0;
+  authorizeBeforeEffects(store, {
+    command: "setup",
+    subject: hasEntries ? setupTargetId(input, given) : input.targetId ?? "setup"
+  });
+  if (!hasEntries) return recordData(store, actor, input);
   const setup = setupAssumptions(store.workspace, input);
   const { entries: entries2, entryPoints: entryPoints2, targetId, instanceId, detected, capabilities, allowedOperations, assumed } = setup;
   const saved = one(
@@ -18724,319 +18733,6 @@ async function discoverModelCatalog(harness, workspace2, env, retryForEffort = f
   });
 }
 
-// plugin/src/settings.ts
-var defaultTesterRules = "Read Bash";
-function setting(store, name2) {
-  return one(
-    store,
-    "SELECT value FROM workspace_settings WHERE name = ? ORDER BY rowid DESC LIMIT 1",
-    name2
-  )?.value;
-}
-function insertSetting(store, name2, value2, operationId) {
-  store.db.prepare("INSERT INTO workspace_settings (name, value, operation_id) VALUES (?, ?, ?)").run(name2, value2, operationId);
-}
-function workspaceHarness(store) {
-  return setting(store, "harness") === "pi" ? "pi" : "claude";
-}
-function workspaceEnv(store, env) {
-  return env.CHECKMATE_HARNESS?.trim() ? env : { ...env, CHECKMATE_HARNESS: workspaceHarness(store) };
-}
-function workspaceUiEnv(store, env) {
-  const saved = setting(store, "harness");
-  return saved === "claude" || saved === "pi" ? { ...env, CHECKMATE_HARNESS: saved } : env;
-}
-function saveWorkspaceHarness(store, actor, text3) {
-  return write(
-    store,
-    { actor, command: "setting set", subject: "harness", input: { harness: text3 } },
-    (operationId) => {
-      const harness = requireChoice(text3, ["claude", "pi"], "agent harness");
-      insertSetting(store, "harness", harness, operationId);
-      return { reply: completed("harness", { harness }), subjects: ["settings"] };
-    }
-  );
-}
-var routedTypes = {
-  qa: ["qa.setup", "qa.plan", "qa.revise", "qa.explore", "qa.follow", "qa.execute"],
-  factory: ["factory.build", "factory.fix", "factory.prepare", "factory.cleanup"],
-  oracle: ["oracle.answer", "oracle.approve", "oracle.accept", "oracle.triage", "oracle.permit"]
-};
-var routedServices = Object.keys(routedTypes);
-var routeTypePattern = /^(qa|factory|oracle)\.[a-z][a-z-]*$/;
-var guardedTypes = ["oracle.approve", "oracle.accept"];
-var aiOracleDisclaimer = "With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.";
-var defaultClaimSeconds = 120;
-var humanClaimSeconds = 28800;
-var defaultSessionSeconds = 1200;
-var defaultServices = {
-  qa: { consumer: "builtin" },
-  factory: { consumer: "human" },
-  oracle: { consumer: "human" },
-  types: {},
-  next: {
-    reviseAfterAnswer: false,
-    fixAfterAcceptedClaim: false,
-    retestAfterBuild: false,
-    planAfterBuild: false,
-    exploreAgain: { on: false, maxExplorations: 3 }
-  }
-};
-function servicesSetting(store) {
-  const saved = setting(store, "services");
-  return saved === void 0 ? defaultServices : JSON.parse(saved);
-}
-function isRouted(type) {
-  return type.split(".")[0] !== "assistant";
-}
-function claimSecondsOf(store, type) {
-  return isRouted(type) ? routeOf(store, type).claimSeconds : defaultClaimSeconds;
-}
-function sessionSecondsOf(store) {
-  return servicesSetting(store).qa.sessionSeconds ?? defaultSessionSeconds;
-}
-function humanClaimSecondsOf(store, type) {
-  if (!isRouted(type)) return humanClaimSeconds;
-  const route2 = routeOf(store, type);
-  const own = servicesSetting(store)[type.split(".")[0]].claimSeconds;
-  return route2.consumer === "human" && own !== void 0 ? own : humanClaimSeconds;
-}
-function routeOf(store, type) {
-  const service = type.split(".")[0];
-  requireCondition(service !== "assistant", `${type} has no route. Core owns the assistant.`);
-  requireCondition(
-    Object.hasOwn(routedTypes, service),
-    `Work type ${type} has no service. Use qa, factory, or oracle.`
-  );
-  const services = servicesSetting(store);
-  const own = services[service];
-  const typeRoute = services.types[type] ?? (guardedTypes.includes(type) ? { consumer: "human" } : void 0);
-  const route2 = typeRoute ?? own;
-  return {
-    key: typeRoute ? type : service,
-    consumer: route2.consumer,
-    ...route2.consumer === "builtin" ? { harness: route2.harness ?? workspaceHarness(store) } : {},
-    ...route2.name === void 0 ? {} : { name: route2.name },
-    claimSeconds: own.claimSeconds ?? defaultClaimSeconds
-  };
-}
-function noBuiltinFactoryText(where) {
-  return `Factory has no built-in agent in this version. Route ${where} to an external consumer or to a person.`;
-}
-function checkedRoute(where, route2) {
-  const oracle = where.startsWith("oracle");
-  requireWellFormed(!where.startsWith("factory") || route2.consumer !== "builtin", noBuiltinFactoryText(where));
-  requireWellFormed(
-    route2.consumer !== "external" || route2.name !== void 0,
-    `The external route of ${where} needs a name.`,
-    "The name records the consumer as <service>:<name>."
-  );
-  requireWellFormed(
-    route2.consumer === "external" || route2.name === void 0,
-    `Only an external route has a name. Remove the name of ${where}.`
-  );
-  requireWellFormed(
-    route2.consumer === "builtin" || route2.harness === void 0,
-    `Only a built-in route has a harness. Remove the harness of ${where}.`
-  );
-  if (oracle && route2.consumer === "builtin")
-    requireWellFormed(
-      route2.confirmed === "ai-oracle",
-      `The built-in oracle route of ${where} needs confirmed: "ai-oracle". ${aiOracleDisclaimer}`,
-      "Confirm the disclaimer to let a built-in agent decide as the oracle."
-    );
-  else
-    requireWellFormed(
-      route2.confirmed === void 0,
-      `Only a built-in oracle route has confirmed. Remove it from ${where}.`
-    );
-}
-function checkedServices(value2) {
-  const services = validate("services", value2);
-  const known = Object.values(routedTypes).flat();
-  for (const type of Object.keys(services.types)) {
-    requireWellFormed(
-      !type.startsWith("assistant."),
-      `${type} has no route. Core owns the assistant.`,
-      "Remove the route of the assistant."
-    );
-    requireWellFormed(
-      routeTypePattern.test(type),
-      `${type} is not a work type that a route can name.`,
-      `Use <qa|factory|oracle>.<name>, for example ${known.join(", ")}.`
-    );
-  }
-  for (const service of routedServices) checkedRoute(service, services[service]);
-  for (const service of routedServices)
-    requireWellFormed(
-      service === "qa" || services[service].sessionSeconds === void 0,
-      `Only the QA service has a session period. Remove sessionSeconds of ${service}.`
-    );
-  for (const [type, route2] of Object.entries(services.types)) checkedRoute(type, route2);
-  return services;
-}
-function externalOf(services) {
-  return [...routedServices.map((key2) => [key2, services[key2]]), ...Object.entries(services.types)].filter(([, route2]) => route2.consumer === "external").map(([key2, route2]) => ({ key: key2, name: route2.name }));
-}
-function externalRoutes(store) {
-  return externalOf(servicesSetting(store));
-}
-function provisionRouteTokens(workspace2, before, after) {
-  const tokens = { issued: [], kept: [], revoked: [], failed: [] };
-  const attempt = (key2, list5, action2) => {
-    try {
-      action2();
-      list5.push(key2);
-    } catch (error) {
-      tokens.failed.push(`${key2}: ${error.message}`);
-    }
-  };
-  for (const old of before)
-    if (!after.some((route2) => route2.key === old.key))
-      attempt(old.key, tokens.revoked, () => revokeRouteToken(workspace2, old.key));
-  for (const route2 of after) {
-    const same2 = before.some((old) => old.key === route2.key && old.name === route2.name);
-    attempt(route2.key, same2 ? tokens.kept : tokens.issued, () => workspaceRouteToken(workspace2, route2.key, !same2));
-  }
-  return tokens;
-}
-function tokenFailureText(failed2) {
-  return `Checkmate saved the routes but could not write the token file of ${failed2.join("; ")}. Fix the file or the folder .checkmate/routes and save again.`;
-}
-function saveServices(store, actor, value2) {
-  let before = [];
-  let after = [];
-  const reply2 = write(store, { actor, command: "setting set", subject: "services", input: value2 }, (operationId) => {
-    const services = checkedServices(value2);
-    before = externalRoutes(store);
-    after = externalOf(services);
-    if (canonical(services) !== setting(store, "services"))
-      insertSetting(store, "services", canonical(services), operationId);
-    return { reply: completed("services", { services }), subjects: ["settings"] };
-  });
-  const tokens = provisionRouteTokens(store.workspace, before, after);
-  return {
-    ...reply2,
-    reasons: tokens.failed.length ? [tokenFailureText(tokens.failed)] : reply2.reasons,
-    data: { ...reply2.data, tokens }
-  };
-}
-function ruleTokens(text3) {
-  return text3.match(/(?:[^\s(]|\([^)]*(?:\)|$))+/g) ?? [];
-}
-function testerRulesText(store, harness = "claude") {
-  return setting(store, harness === "pi" ? "piTesterRules" : "testerRules") ?? defaultTesterRules;
-}
-function saveTesterRules(store, actor, text3, harness = "claude") {
-  const rules = ruleTokens(text3);
-  const name2 = harness === "pi" ? "piTesterRules" : "testerRules";
-  return write(store, { actor, command: "setting set", subject: name2, input: { rules } }, (operationId) => {
-    requireWellFormed(
-      rules.length,
-      "Give at least one tool rule, for example Read Bash.",
-      "The engine needs at least one rule today. With the rule, a tester does not ask you. Without it, each call asks you in the review UI."
-    );
-    if (harness === "pi") piToolNames(rules);
-    insertSetting(store, name2, rules.join(" "), operationId);
-    return { reply: completed(name2, { rules }), subjects: ["settings"] };
-  });
-}
-var modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,511}$/;
-var piModelPattern = /^[^\p{Cc}\p{Cs}]{1,512}$/u;
-function piRequestModel(store) {
-  const value2 = setting(store, "piRequestModel") ?? "";
-  return value2.startsWith("{") ? JSON.parse(value2) : { model: value2, providerQualified: false };
-}
-function requestModelText(store, harness = "claude") {
-  return harness === "pi" ? piRequestModel(store).model : setting(store, "requestModel") ?? "";
-}
-function piRequestModelEnv(store, env) {
-  const { model, providerQualified } = piRequestModel(store);
-  return piSavedModelEnv(env, model, providerQualified);
-}
-function testerModelText(store, harness = "claude") {
-  return setting(store, harness === "pi" ? "piTesterModel" : "testerModel") ?? "";
-}
-function savedModel(store, harness, setting2) {
-  const effort = setting2 === "request" ? requestEffortText(store, harness) : testerEffortText(store, harness);
-  if (setting2 === "tester") {
-    const model = testerModelText(store, harness);
-    return { setting: setting2, model, providerQualified: model.includes("/"), effort };
-  }
-  if (harness === "pi") return { setting: setting2, ...piRequestModel(store), effort };
-  return { setting: setting2, model: requestModelText(store), providerQualified: false, effort };
-}
-function effortSetting(kind, harness) {
-  if (harness === "pi") return kind === "request" ? "piRequestEffort" : "piTesterEffort";
-  return kind === "request" ? "requestEffort" : "testerEffort";
-}
-function requestEffortText(store, harness = "claude") {
-  return setting(store, effortSetting("request", harness)) ?? "";
-}
-function testerEffortText(store, harness = "claude") {
-  return setting(store, effortSetting("tester", harness)) ?? "";
-}
-function requireEffort(harness, effort) {
-  requireWellFormed(
-    typeof effort === "string" && (!effort || effortLevels[harness].includes(effort)),
-    "Choose a reasoning effort supported by the coding harness."
-  );
-}
-function saveRequestModel(store, actor, text3, harness = "claude") {
-  const model = text3.trim();
-  const name2 = harness === "pi" ? "piRequestModel" : "requestModel";
-  return write(store, { actor, command: "setting set", subject: name2, input: { model } }, (operationId) => {
-    requireModel(harness, model);
-    const value2 = harness === "pi" ? JSON.stringify({ model, providerQualified: false }) : model;
-    if (value2 !== setting(store, name2)) {
-      insertSetting(store, name2, value2, operationId);
-      if (requestEffortText(store, harness))
-        insertSetting(store, effortSetting("request", harness), "", operationId);
-    }
-    return { reply: completed(name2, { model }), subjects: ["settings"] };
-  });
-}
-function saveModels(store, actor, harness, request3, tester, requestEffort, testerEffort) {
-  const requestModel = request3.trim();
-  const testerModel = tester.trim();
-  const input = { harness, requestModel, testerModel, requestEffort, testerEffort };
-  return write(store, { actor, command: "setting set", subject: "models", input }, (operationId) => {
-    requireModel(harness, requestModel);
-    requireModel(harness, testerModel);
-    const requestChanged = requestModel !== requestModelText(store, harness);
-    const testerChanged = testerModel !== testerModelText(store, harness);
-    for (const [kind, choice3, changed] of [
-      ["request", requestEffort, requestChanged],
-      ["tester", testerEffort, testerChanged]
-    ]) {
-      if (choice3 === void 0 && !changed) continue;
-      const effort = choice3?.trim() ?? "";
-      requireEffort(harness, effort);
-      const name2 = effortSetting(kind, harness);
-      if (effort !== (setting(store, name2) ?? "")) insertSetting(store, name2, effort, operationId);
-    }
-    if (requestChanged) {
-      const name2 = harness === "pi" ? "piRequestModel" : "requestModel";
-      insertSetting(store, name2, modelValue(name2, requestModel), operationId);
-    }
-    if (testerChanged) {
-      const name2 = harness === "pi" ? "piTesterModel" : "testerModel";
-      insertSetting(store, name2, testerModel, operationId);
-    }
-    return { reply: completed("models", input), subjects: ["settings"] };
-  });
-}
-function modelValue(name2, model) {
-  return name2 === "piRequestModel" ? JSON.stringify({ model, providerQualified: model.includes("/") }) : model;
-}
-function requireModel(harness, model) {
-  requireWellFormed(
-    !model || (harness === "pi" ? piModelPattern : modelPattern).test(model),
-    `${model} is not a model alias or ID.`,
-    harness === "pi" ? "Give a Pi model ID. Leave the field empty to use the model configured in Pi." : "Use letters, digits, and the characters . : / [ ] - . Use an empty field for the default model."
-  );
-}
-
 // plugin/src/requests.ts
 import { randomUUID } from "node:crypto";
 var maxRequestText = 4e3;
@@ -19555,7 +19251,9 @@ function explorationCost(events) {
   }
   return costOf2(total);
 }
-function groupedCosts(store, group, planId) {
+function groupedCosts(store, group, planId, explorationId) {
+  const filter = `${planId === void 0 ? "" : " AND x.plan_id = ?"}${explorationId === void 0 ? "" : " AND e.exploration_id = ?"}`;
+  const ids2 = [planId, explorationId].filter((id2) => id2 !== void 0);
   const reported = "json_type(e.detail, '$.costUsd') IN ('integer', 'real')";
   const rows3 = all(
     store,
@@ -19567,10 +19265,10 @@ function groupedCosts(store, group, planId) {
 		JOIN explorations x ON x.exploration_id = e.exploration_id
 		LEFT JOIN work_event_costs xc ON xc.source_operation_id = e.operation_id
 			AND xc.step = e.step AND xc.who = coalesce(e.explorer, '')
-		WHERE e.step IN (${steps.map(() => "?").join(", ")})${planId === void 0 ? "" : " AND x.plan_id = ?"}
+		WHERE e.step IN (${steps.map(() => "?").join(", ")})${filter}
 		ORDER BY e.position`,
     ...steps,
-    ...planId === void 0 ? [] : [planId]
+    ...ids2
   );
   const totals = /* @__PURE__ */ new Map();
   const totalFor = (key2) => {
@@ -19580,6 +19278,28 @@ function groupedCosts(store, group, planId) {
   };
   for (const row2 of rows3)
     addCost(totalFor(row2.key), row2.status, Boolean(row2.attempted), row2.amount, row2.partial === 1);
+  const usage2 = all(
+    store,
+    `SELECT ${group === "plan" ? "x.plan_id" : "e.exploration_id"} AS key, i.value AS item
+		FROM exploration_steps e JOIN explorations x ON x.exploration_id = e.exploration_id,
+			json_each(e.detail, '$.items') i
+		WHERE e.step = 'progress' AND i.value ->> '$.kind' = 'usage'
+			AND NOT (
+				e.detail ->> '$.items[0].kind' = 'step' AND e.detail ->> '$.items[0].step' IN (SELECT value FROM json_each(?))
+				AND EXISTS (
+					SELECT 1 FROM work_events c WHERE c.work_id = e.work_id AND c.step = 'claimed'
+						AND c.detail ->> '$.claim' = e.detail ->> '$.claim' AND c.detail ->> '$.kind' = 'builtin'
+				)
+			)
+			${filter}
+		ORDER BY e.position, i.key`,
+    JSON.stringify(steps),
+    ...ids2
+  );
+  for (const { key: key2, item } of usage2) {
+    const cost = JSON.parse(item);
+    addCost(totalFor(key2), "completed", true, cost.costUsd, cost.costPartial === true);
+  }
   if (group === "plan") {
     for (const chat of planChatsForCosts(store, planId)) {
       if (!chat.planId || !chat.turns.some((turn3) => turn3.startedAt)) continue;
@@ -19595,6 +19315,9 @@ function groupedCosts(store, group, planId) {
       );
   }
   return new Map([...totals].map(([key2, total]) => [key2, costOf2(total)]));
+}
+function explorationTotal(store, explorationId) {
+  return groupedCosts(store, "exploration", void 0, explorationId).get(explorationId) ?? noModelCost;
 }
 function planCosts(store) {
   return groupedCosts(store, "plan");
@@ -20401,28 +20124,34 @@ function recordPrepared(store, actor, input, prepare2, result) {
         subjects
       };
     }
-    if (!result.ok) {
-      fail2(result.reason);
+    const failed2 = (reason) => {
+      fail2(reason);
       for (const lease of grant)
         addEvent2(
           store,
           lease.leaseId,
           "released",
-          { cause: "prepare_failed", reasons: [result.reason] },
+          { cause: "prepare_failed", reasons: [reason] },
           operationId,
           at2
         );
-      return { reply: refusedPrepare(slot.workId, [result.reason]), subjects };
+      return { reply: refusedPrepare(slot.workId, [reason]), subjects };
+    };
+    if (!result.ok) return failed2(result.reason);
+    try {
+      guard?.(at2);
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      return failed2(error.message);
     }
-    const live = heldBy(store, input.token, slot, at2);
-    if (!live) {
+    const body = heldBy(store, input.token, slot, at2);
+    if (!body) {
       fail2("The claim ended before the prepare command ended.");
       return {
         reply: refusedPrepare(slot.workId, [`The claim of ${slot.workId} is not live now.`]),
         subjects
       };
     }
-    const body = live;
     addEvent2(store, slot.leaseId, "prepared", { token: prepare2.token, facts: result.stdout }, operationId, at2);
     const rows3 = claimLeases(store, slot.workId, slot.claim).filter((lease) => leaseState(lease) === "granted");
     return {
@@ -21107,7 +20836,9 @@ function setPlanMode(store, actor, input) {
   });
 }
 function requireNoOpenQa(store, planId, at2) {
-  const work = openWork(store, "qa", new Date(at2)).find((item) => item.subject === planId);
+  const work = openWork(store, "qa", new Date(at2)).find(
+    (item) => item.type === "qa.execute" ? one(store, "SELECT 1 FROM runs WHERE run_id = ? AND plan_id = ?", item.subject, planId) : item.subject === planId
+  );
   requireCondition(
     !work,
     `Plan ${planId} has open QA work ${work?.workId} (${work?.type}). The mode cannot change while it is open.`,
@@ -24347,6 +24078,7 @@ function followCheck(store, work, reply2) {
 function followComplete(store, work, reply2, operationId, at2) {
   const { explorationId, answers } = work.input;
   const events = explorationEvents(store, explorationId);
+  const entries2 = workEntryCount(store, explorationId, work.workId);
   const skipped = reply2?.skipped;
   if (!stopOf(events))
     addEvent3(
@@ -24358,14 +24090,15 @@ function followComplete(store, work, reply2, operationId, at2) {
         status: "completed",
         detail: {
           recorded: recordedCount(events.slice(events.findLastIndex((item) => item.step === "follow") + 1)),
-          answers,
+          answers: entries2 ? answers : [],
+          ...texts(reply2, ["reason"]),
           skipped: Array.isArray(skipped) ? skipped.filter((item) => typeof item === "string") : []
         }
       },
       operationId,
       at2
     );
-  return { explorationId, entries: workEntryCount(store, explorationId, work.workId) };
+  return { explorationId, entries: entries2 };
 }
 function stopCancelled(store, work, operationId, at2, writer, reason) {
   const { explorationId } = work.input;
@@ -26024,7 +25757,7 @@ function prepare(store, input, env) {
     throw new Refusal(
       "prohibited",
       "A recorder cannot start another recorder. CHECKMATE_RECORDER is set. Nothing changed.",
-      "Run checkmate record from outside the recorder session, after the test session."
+      "The exploration supervisor starts its recorder."
     );
   const explorer = requireIdentifier(input.explorer, "explorer (--explorer)");
   requireWellFormed(
@@ -26175,7 +25908,7 @@ function recordLocked(store, operation, input, plan, env, cwd, started) {
     subject: exploration2.exploration_id,
     reasons: reasons2,
     ...status === "completed" ? {} : calls.some(authenticationFailed) ? { hint: plan.harness === "pi" ? piAuthenticationHint : authenticationHint } : {
-      hint: `The entries that Checkmate logged stay. To read what the recorder did, run ${plan.harness === "pi" ? "pi --session" : "claude --resume"} ${plan.recorder}. Then run the same record command again.`
+      hint: `The entries that Checkmate logged stay. To read what the recorder did, run ${plan.harness === "pi" ? "pi --session" : "claude --resume"} ${plan.recorder}. The exploration report shows the entries that the recorder saved.`
     },
     data
   };
@@ -26194,6 +25927,26 @@ function recordLocked(store, operation, input, plan, env, cwd, started) {
     );
     return { reply: reply2, subjects: [`exploration:${exploration2.exploration_id}`, `plan:${exploration2.plan_id}`] };
   });
+}
+var recordChildArgs = ["explore", "record-child"];
+function supervisedRecord(input, env, cwd) {
+  requireCondition(env.CHECKMATE_WORK, "A recorder needs the live claim of its exploration.");
+  const store = openStore(cwd, true);
+  store.via = requestOfEnv(env);
+  try {
+    const token = env.CHECKMATE_WORK;
+    guardWorkWrites(store, token);
+    store.authorize = (at2, operation) => {
+      const { body } = liveClaim(store, token, new Date(at2));
+      requireCondition(
+        (body.type === "qa.explore" || body.type === "qa.follow") && body.input.explorationId === operation.subject,
+        "A recorder needs the live claim of its exploration."
+      );
+    };
+    return recordSession(store, env.CHECKMATE_ACTOR, input, env, cwd);
+  } finally {
+    closeStore(store);
+  }
 }
 
 // plugin/src/change.ts
@@ -26360,7 +26113,7 @@ function launchPlan(profile, input, env, savedModel2 = "", preferSaved = false, 
     };
   }
   const harness = selectedHarness(env);
-  const inheritPiTools = harness === "pi" && (input.inheritPiTools || hostSession(env) || !input.allow.length);
+  const inheritPiTools = harness === "pi" && (input.inheritPiTools ?? (hostSession(env) || !input.allow.length));
   const names2 = explorerNames(explorers);
   for (const [name2, model2] of testerModels2) {
     requireWellFormed(names2.includes(name2), `Unknown tester ${name2} for this exploration.`);
@@ -26949,29 +26702,18 @@ function recordReply(output) {
   return { status: "operational_error", detail: {} };
 }
 function recordChild(store, actor, token, explorationId, explorer, session, env) {
-  const args = [
-    checkmateScript(),
-    "record",
-    explorationId,
-    "--explorer",
-    explorer,
-    "--session",
-    session,
-    "--timeout",
-    String(defaultRecorderTimeout),
-    "--workspace",
-    store.workspace,
-    "--json"
-  ];
   stopIfAborted();
   return new Promise((resolve12) => {
-    const child = spawn7(process.execPath, args, {
+    const child = spawn7(process.execPath, [checkmateScript(), ...recordChildArgs], {
       cwd: store.workspace,
       env: { ...env, CHECKMATE_ACTOR: actor, CHECKMATE_WORK: token },
-      stdio: ["ignore", "pipe", "inherit"],
+      stdio: ["pipe", "pipe", "inherit"],
       detached: true
     });
     hold(child);
+    child.stdin.on("error", () => {
+    });
+    child.stdin.end(JSON.stringify({ explorationId, explorer, session, timeoutSeconds: defaultRecorderTimeout }));
     let output = "";
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (text3) => output += text3);
@@ -27405,11 +27147,9 @@ function knownAnswersOn(store, explorations, build) {
 }
 function usedAnswers(events) {
   const used = /* @__PURE__ */ new Set();
-  let pending = [];
-  for (const item of events) {
-    if (item.step === "follow") pending = item.detail.answers;
-    if (item.step === "followed" && item.status === "completed") for (const id2 of pending) used.add(id2);
-  }
+  for (const item of events)
+    if (item.step === "followed" && item.status === "completed")
+      for (const id2 of item.detail.answers) used.add(id2);
   return used;
 }
 function unusedAnswers(store, explorationId) {
@@ -27755,64 +27495,69 @@ function requireFreePlan(store, planId, at2) {
   );
 }
 function recordStop(store, actor, input) {
+  return write(
+    store,
+    { actor, command: "explore stop", subject: input.explorationId, input },
+    (operationId, at2, who) => insertStop(store, input, operationId, at2, who)
+  );
+}
+function insertStop(store, input, operationId, at2, who) {
   const id2 = input.explorationId;
   const reason = input.reason?.trim() ?? "";
   const explorer = input.explorer;
-  return write(store, { actor, command: "explore stop", subject: id2, input }, (operationId, at2, who) => {
-    const row2 = explorationRow(store, id2);
-    const events = explorationEvents(store, id2);
-    const state = explorationState(store, id2);
+  const row2 = explorationRow(store, id2);
+  const events = explorationEvents(store, id2);
+  const state = stateOf(events, phaseWork(store, id2, new Date(at2)));
+  requireCondition(
+    explorer === void 0 || startOf(events)?.path !== "session",
+    `Exploration ${id2} runs in a session. Checkmate cannot end one tester of a session.`,
+    `Stop the test: checkmate explore stop ${id2}. Then end its testers in the session.`
+  );
+  requireCondition(
+    runningStates.includes(state),
+    `Exploration ${id2} is ${state}. Only a running exploration can stop.`,
+    `Run checkmate explore show ${id2}.`
+  );
+  if (explorer !== void 0) {
+    const launched = events.some((item) => item.step === "launch" && item.explorer === explorer);
     requireCondition(
-      explorer === void 0 || startOf(events)?.path !== "session",
-      `Exploration ${id2} runs in a session. Checkmate cannot end one tester of a session.`,
-      `Stop the test: checkmate explore stop ${id2}. Then end its testers in the session.`
+      launched,
+      `Exploration ${id2} has no running tester named ${explorer}.`,
+      `Run checkmate explore status ${id2} to read the testers.`
     );
     requireCondition(
-      runningStates.includes(state),
-      `Exploration ${id2} is ${state}. Only a running exploration can stop.`,
-      `Run checkmate explore show ${id2}.`
+      !testerStopOf(events, explorer) && !events.some((item) => item.step === "end" && item.explorer === explorer),
+      `Tester ${explorer} of exploration ${id2} has ended.`,
+      `Run checkmate explore status ${id2}.`
     );
-    if (explorer !== void 0) {
-      const launched = events.some((item) => item.step === "launch" && item.explorer === explorer);
-      requireCondition(
-        launched,
-        `Exploration ${id2} has no running tester named ${explorer}.`,
-        `Run checkmate explore status ${id2} to read the testers.`
-      );
-      requireCondition(
-        !testerStopOf(events, explorer) && !events.some((item) => item.step === "end" && item.explorer === explorer),
-        `Tester ${explorer} of exploration ${id2} has ended.`,
-        `Run checkmate explore status ${id2}.`
-      );
-    }
-    addEvent3(
-      store,
-      id2,
-      {
-        step: "stop",
-        explorer: explorer ?? null,
-        status: "completed",
-        detail: { actor: who, reason, was: state, ...input.background ? { ending: true } : {} }
-      },
-      operationId,
-      at2
-    );
-    const work = explorer === void 0 ? explorationWork(store, id2) : void 0;
-    const open = work && ["requested", "claimed"].includes(showWork(store, work, new Date(at2)).data.state);
-    if (open) insertCancel(store, operationId, at2, who, { workId: work, reason: stopWords(who, reason) });
-    return {
-      reply: completed(id2, {
-        explorationId: id2,
-        planId: row2.plan_id,
-        explorer: explorer ?? null,
-        was: state,
-        reason,
-        actor: who,
-        ...open ? { workId: work } : {}
-      }),
-      subjects: [`exploration:${id2}`, `plan:${row2.plan_id}`, ...open ? [`work:${work}`] : []]
-    };
-  });
+  }
+  addEvent3(
+    store,
+    id2,
+    {
+      step: "stop",
+      explorer: explorer ?? null,
+      status: "completed",
+      detail: { actor: who, reason, was: state, ...input.background ? { ending: true } : {} }
+    },
+    operationId,
+    at2
+  );
+  const work = explorer === void 0 ? explorationWork(store, id2) : void 0;
+  const open = work && ["requested", "claimed"].includes(showWork(store, work, new Date(at2)).data.state);
+  if (open) insertCancel(store, operationId, at2, who, { workId: work, reason: stopWords(who, reason) });
+  return {
+    reply: completed(id2, {
+      explorationId: id2,
+      planId: row2.plan_id,
+      explorer: explorer ?? null,
+      was: state,
+      reason,
+      actor: who,
+      ...open ? { workId: work } : {}
+    }),
+    subjects: [`exploration:${id2}`, `plan:${row2.plan_id}`, ...open ? [`work:${work}`] : []]
+  };
 }
 function stopPending(events, explorer = null) {
   const stop = events.findLast((item) => item.step === "stop" && item.explorer === explorer);
@@ -28043,7 +27788,7 @@ function explorationStatus(store, explorationId) {
   const follow = followState(events, work);
   const warnings = [...new Set(events.flatMap((item) => item.detail.warnings ?? []))];
   return {
-    ...explorationCost(events),
+    ...explorationTotal(store, explorationId),
     ...warnings.length ? { warnings } : {},
     explorationId: row2.exploration_id,
     workId: explorationWork(store, row2.exploration_id) ?? null,
@@ -28201,7 +27946,6 @@ var operatorCommands = [
   ["test"],
   ["explore", "start"],
   ["explore", "follow"],
-  ["explore", "finish"],
   ["explore", "stop"],
   ["explore", "permit"],
   ["run", "begin"],
@@ -28406,13 +28150,32 @@ function explorationPermissions(store, askerId) {
 function undecidedPermissions(store, planId) {
   return permissionsOf(rows(store, planId, void 0)).filter((item) => !item.decision);
 }
-function openPermissions(store, planId) {
-  const open = new Map(
-    openWork(store, "oracle").filter((work) => work.type === "oracle.permit").map((work) => [work.dedupeKey, work])
-  );
-  return undecidedPermissions(store, planId).flatMap((item) => {
-    const work = open.get(permitWait(item.askerId, item.id).key);
-    return work ? [{ ...item, work }] : [];
+function openPermissions(store, planId, problems) {
+  const now = /* @__PURE__ */ new Date();
+  return undecidedPermissions(store, planId).flatMap((permission) => {
+    const workId = waitWorkId(store, permitWait(permission.askerId, permission.id));
+    if (!workId) return [];
+    try {
+      const { body, state } = loadWork(store, workId, now);
+      if (state.state !== "requested" && state.state !== "claimed") return [];
+      const { type, subject, dedupeKey, input, requestedAt } = body;
+      const work = {
+        workId,
+        type,
+        subject,
+        dedupeKey,
+        input,
+        requestedAt,
+        claim: state.state === "claimed" ? state.claim : null
+      };
+      return [{ ...permission, work }];
+    } catch (error) {
+      problems?.push({
+        planId: permission.planId,
+        reason: `Permission ${permission.askerId}/${permission.id} has oracle work that cannot be read. ${error.message}`
+      });
+      return [];
+    }
   });
 }
 function ruleScope(store, askerId) {
@@ -28582,7 +28345,7 @@ function requestPermission(store, input) {
     };
   }).data;
 }
-function decidePermission(store, actor, input, stop) {
+function decidePermission(store, actor, input, env = process.env) {
   const choice3 = requireChoice(input.decision, permissionDecisions, "decision");
   const reason = input.reason?.trim() ?? "";
   requireWellFormed(choice3 !== "deny" || reason, "A denial needs a reason.", "Give the reason with --reason <text>.");
@@ -28592,6 +28355,7 @@ function decidePermission(store, actor, input, stop) {
     subject: input.askerId,
     input: { requestId: input.requestId, decision: choice3 }
   };
+  let end;
   const reply2 = write(store, operation, (operationId, at2, who) => {
     const request3 = findPermission(store, input.askerId, input.requestId);
     requireDecisionClaim(store, at2, permitWait(request3.askerId, request3.id));
@@ -28630,12 +28394,37 @@ function decidePermission(store, actor, input, stop) {
     const work = latestWork(store, permitWait(request3.askerId, request3.id), new Date(at2));
     requireCondition(work, `Permission request ${request3.id} of ${request3.askerId} has no oracle work.`);
     decideWork(store, work.workId, operationId, at2, who, { command: operation.command, decision: choice3 });
+    const subjects = [...subjectsOf(request3), `work:${work.workId}`];
+    if (choice3 === "stop" && request3.fromRequest) {
+      const workId = turnWork(store, request3.askerId);
+      const cancelled = insertCancel(store, operationId, at2, who, { workId, reason: reason || "Stopped by you." });
+      subjects.push(`work:${workId}`, "requests");
+      if (cancelled.claim !== null) {
+        const claim3 = cancelled.claim;
+        end = () => {
+          endClaimProcesses(store, workId, claim3);
+        };
+      }
+    } else if (choice3 === "stop") {
+      const explorationId = request3.askerId;
+      const session = startOf(explorationEvents(store, explorationId))?.path === "session";
+      const explorer = session ? void 0 : request3.tester ?? void 0;
+      const stopped2 = insertStop(
+        store,
+        { explorationId, explorer, reason, background: true },
+        operationId,
+        at2,
+        who
+      );
+      subjects.push(...stopped2.subjects);
+      end = () => startEnding(store, explorationId, who, explorer, env);
+    }
     return {
       reply: completed(request3.askerId, { requestId: request3.id, decision: choice3, who: request3.tester }),
-      subjects: [...subjectsOf(request3), `work:${work.workId}`]
+      subjects
     };
   });
-  if (choice3 === "stop") stop(reply2.data.who ?? void 0, reason);
+  end?.();
   return reply2;
 }
 function closePermission(store, askerId, requestId2, cause) {
@@ -28650,8 +28439,13 @@ function closePermission(store, askerId, requestId2, cause) {
     (operationId, at2) => {
       const request3 = findPermission(store, askerId, requestId2);
       if (request3.decision) return { reply: completed(askerId, { closed: false }), subjects: [] };
+      let work;
+      try {
+        work = latestWork(store, permitWait(askerId, requestId2), new Date(at2));
+      } catch {
+        return { reply: completed(askerId, { closed: false }), subjects: [] };
+      }
       addDecision(store, request3, "closed", { by: "checkmate", text: closedText[cause], cause }, operationId, at2);
-      const work = latestWork(store, permitWait(askerId, requestId2), new Date(at2));
       const withdrawn = work && withdrawWork(store, work.workId, operationId, at2, "checkmate", closedText[cause]);
       return {
         reply: completed(askerId, { closed: true }),
@@ -30514,7 +30308,7 @@ function needsYou(store) {
     workState: result.work.state
   }));
   const gaps = waiting.gaps.map(asked2);
-  const permissions = openPermissions(store).map((item) => ({
+  const permissions = openPermissions(store, void 0, waiting.problems).map((item) => ({
     key: `permission:${item.planId}:${item.askerId}/${item.id}`,
     group: "permissions",
     kind: "permission",
@@ -30652,7 +30446,7 @@ var decisionCommands = {
   "oracle.approve": ["plan approve", "plan reject"],
   "oracle.accept": ["result accept", "result reject"],
   "oracle.triage": ["claim accept", "claim reject"],
-  "oracle.permit": ["explore permit"]
+  "oracle.permit": ["explore permit", "request permit"]
 };
 var waitTypes = ["oracle.answer", "oracle.approve", "oracle.accept", "oracle.triage"];
 function isField(value2, field2) {
@@ -30854,6 +30648,13 @@ function underivable(problems, work) {
   const planId = work.input.planId;
   return problems.some((problem) => problem.planId === null || problem.planId === planId);
 }
+function reopenOracleWaits(store, changed, operationId, at2) {
+  const types = waitTypes.filter((type) => changed.includes(type));
+  if (!types.length) return;
+  settlePending(store, operationId, at2, "oracle");
+  for (const work of keptWork(store, types, new Date(at2)))
+    if (work.state === "failed" || work.state === "expired") endWait(store, work.workId, operationId, at2);
+}
 function syncOracleWork(store, _operation, operationId, at2, actor) {
   const now = new Date(at2);
   isolated(store, () => settlePending(store, operationId, at2, "oracle"));
@@ -30892,6 +30693,344 @@ function syncOracleWork(store, _operation, operationId, at2, actor) {
   execute(store, "DELETE FROM oracle_scope");
 }
 onWrite(syncOracleWork, watchChanges);
+
+// plugin/src/settings.ts
+var defaultTesterRules = "Read Bash";
+function setting(store, name2) {
+  return one(
+    store,
+    "SELECT value FROM workspace_settings WHERE name = ? ORDER BY rowid DESC LIMIT 1",
+    name2
+  )?.value;
+}
+function insertSetting(store, name2, value2, operationId) {
+  store.db.prepare("INSERT INTO workspace_settings (name, value, operation_id) VALUES (?, ?, ?)").run(name2, value2, operationId);
+}
+function workspaceHarness(store) {
+  return setting(store, "harness") === "pi" ? "pi" : "claude";
+}
+function workspaceEnv(store, env) {
+  return env.CHECKMATE_HARNESS?.trim() ? env : { ...env, CHECKMATE_HARNESS: workspaceHarness(store) };
+}
+function workspaceUiEnv(store, env) {
+  const saved = setting(store, "harness");
+  return saved === "claude" || saved === "pi" ? { ...env, CHECKMATE_HARNESS: saved } : env;
+}
+function saveWorkspaceHarness(store, actor, text3) {
+  return write(
+    store,
+    { actor, command: "setting set", subject: "harness", input: { harness: text3 } },
+    (operationId, at2) => {
+      const harness = requireChoice(text3, ["claude", "pi"], "agent harness");
+      const previous = oracleRoutes(store);
+      insertSetting(store, "harness", harness, operationId);
+      retryChangedOracleRoutes(store, previous, operationId, at2);
+      return { reply: completed("harness", { harness }), subjects: ["settings"] };
+    }
+  );
+}
+var routedTypes = {
+  qa: ["qa.setup", "qa.plan", "qa.revise", "qa.explore", "qa.follow", "qa.execute"],
+  factory: ["factory.build", "factory.fix", "factory.prepare", "factory.cleanup"],
+  oracle: ["oracle.answer", "oracle.approve", "oracle.accept", "oracle.triage", "oracle.permit"]
+};
+var routedServices = Object.keys(routedTypes);
+var routeTypePattern = /^(qa|factory|oracle)\.[a-z][a-z-]*$/;
+var guardedTypes = ["oracle.approve", "oracle.accept"];
+var aiOracleDisclaimer = "With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.";
+var defaultClaimSeconds = 120;
+var humanClaimSeconds = 28800;
+var defaultSessionSeconds = 1200;
+var defaultServices = {
+  qa: { consumer: "builtin" },
+  factory: { consumer: "human" },
+  oracle: { consumer: "human" },
+  types: {},
+  next: {
+    reviseAfterAnswer: false,
+    fixAfterAcceptedClaim: false,
+    retestAfterBuild: false,
+    planAfterBuild: false,
+    exploreAgain: { on: false, maxExplorations: 3 }
+  }
+};
+function servicesSetting(store) {
+  const saved = setting(store, "services");
+  return saved === void 0 ? defaultServices : JSON.parse(saved);
+}
+function isRouted(type) {
+  return type.split(".")[0] !== "assistant";
+}
+function claimSecondsOf(store, type) {
+  return isRouted(type) ? routeOf(store, type).claimSeconds : defaultClaimSeconds;
+}
+function sessionSecondsOf(store) {
+  return servicesSetting(store).qa.sessionSeconds ?? defaultSessionSeconds;
+}
+function humanClaimSecondsOf(store, type) {
+  if (!isRouted(type)) return humanClaimSeconds;
+  const route2 = routeOf(store, type);
+  const own = servicesSetting(store)[type.split(".")[0]].claimSeconds;
+  return route2.consumer === "human" && own !== void 0 ? own : humanClaimSeconds;
+}
+function routeOf(store, type) {
+  const service = type.split(".")[0];
+  requireCondition(service !== "assistant", `${type} has no route. Core owns the assistant.`);
+  requireCondition(
+    Object.hasOwn(routedTypes, service),
+    `Work type ${type} has no service. Use qa, factory, or oracle.`
+  );
+  const services = servicesSetting(store);
+  const own = services[service];
+  const typeRoute = services.types[type] ?? (guardedTypes.includes(type) ? { consumer: "human" } : void 0);
+  const route2 = typeRoute ?? own;
+  return {
+    key: typeRoute ? type : service,
+    consumer: route2.consumer,
+    ...route2.consumer === "builtin" ? { harness: route2.harness ?? workspaceHarness(store) } : {},
+    ...route2.name === void 0 ? {} : { name: route2.name },
+    claimSeconds: own.claimSeconds ?? defaultClaimSeconds
+  };
+}
+function noBuiltinFactoryText(where) {
+  return `Factory has no built-in agent in this version. Route ${where} to an external consumer or to a person.`;
+}
+function checkedRoute(where, route2) {
+  const oracle = where.startsWith("oracle");
+  requireWellFormed(!where.startsWith("factory") || route2.consumer !== "builtin", noBuiltinFactoryText(where));
+  requireWellFormed(
+    route2.consumer !== "external" || route2.name !== void 0,
+    `The external route of ${where} needs a name.`,
+    "The name records the consumer as <service>:<name>."
+  );
+  requireWellFormed(
+    route2.consumer === "external" || route2.name === void 0,
+    `Only an external route has a name. Remove the name of ${where}.`
+  );
+  requireWellFormed(
+    route2.consumer === "builtin" || route2.harness === void 0,
+    `Only a built-in route has a harness. Remove the harness of ${where}.`
+  );
+  if (oracle && route2.consumer === "builtin")
+    requireWellFormed(
+      route2.confirmed === "ai-oracle",
+      `The built-in oracle route of ${where} needs confirmed: "ai-oracle". ${aiOracleDisclaimer}`,
+      "Confirm the disclaimer to let a built-in agent decide as the oracle."
+    );
+  else
+    requireWellFormed(
+      route2.confirmed === void 0,
+      `Only a built-in oracle route has confirmed. Remove it from ${where}.`
+    );
+}
+function checkedServices(value2) {
+  const services = validate("services", value2);
+  const known = Object.values(routedTypes).flat();
+  for (const type of Object.keys(services.types)) {
+    requireWellFormed(
+      !type.startsWith("assistant."),
+      `${type} has no route. Core owns the assistant.`,
+      "Remove the route of the assistant."
+    );
+    requireWellFormed(
+      routeTypePattern.test(type),
+      `${type} is not a work type that a route can name.`,
+      `Use <qa|factory|oracle>.<name>, for example ${known.join(", ")}.`
+    );
+  }
+  for (const service of routedServices) checkedRoute(service, services[service]);
+  for (const service of routedServices)
+    requireWellFormed(
+      service === "qa" || services[service].sessionSeconds === void 0,
+      `Only the QA service has a session period. Remove sessionSeconds of ${service}.`
+    );
+  for (const [type, route2] of Object.entries(services.types)) checkedRoute(type, route2);
+  return services;
+}
+function externalOf(services) {
+  return [...routedServices.map((key2) => [key2, services[key2]]), ...Object.entries(services.types)].filter(([, route2]) => route2.consumer === "external").map(([key2, route2]) => ({ key: key2, name: route2.name }));
+}
+function externalRoutes(store) {
+  return externalOf(servicesSetting(store));
+}
+function provisionRouteTokens(workspace2, before, after) {
+  const tokens = { issued: [], kept: [], revoked: [], failed: [] };
+  const attempt = (key2, list5, action2) => {
+    try {
+      action2();
+      list5.push(key2);
+    } catch (error) {
+      tokens.failed.push(`${key2}: ${error.message}`);
+    }
+  };
+  for (const old of before)
+    if (!after.some((route2) => route2.key === old.key))
+      attempt(old.key, tokens.revoked, () => revokeRouteToken(workspace2, old.key));
+  for (const route2 of after) {
+    const same2 = before.some((old) => old.key === route2.key && old.name === route2.name);
+    attempt(route2.key, same2 ? tokens.kept : tokens.issued, () => workspaceRouteToken(workspace2, route2.key, !same2));
+  }
+  return tokens;
+}
+function tokenFailureText(failed2) {
+  return `Checkmate saved the routes but could not write the token file of ${failed2.join("; ")}. Fix the file or the folder .checkmate/routes and save again.`;
+}
+function oracleRoutes(store) {
+  return routedTypes.oracle.map((type) => {
+    const { key: key2, consumer, name: name2, harness } = routeOf(store, type);
+    return canonical({ key: key2, consumer, name: name2, harness });
+  });
+}
+function retryChangedOracleRoutes(store, before, operationId, at2) {
+  const after = oracleRoutes(store);
+  reopenOracleWaits(
+    store,
+    routedTypes.oracle.filter((_, index2) => before[index2] !== after[index2]),
+    operationId,
+    at2
+  );
+}
+function saveServices(store, actor, value2) {
+  let before = [];
+  let after = [];
+  const reply2 = write(
+    store,
+    { actor, command: "setting set", subject: "services", input: value2 },
+    (operationId, at2) => {
+      const services = checkedServices(value2);
+      before = externalRoutes(store);
+      after = externalOf(services);
+      const encoded = canonical(services);
+      if (encoded !== setting(store, "services")) {
+        const previous = oracleRoutes(store);
+        insertSetting(store, "services", encoded, operationId);
+        retryChangedOracleRoutes(store, previous, operationId, at2);
+      }
+      return { reply: completed("services", { services }), subjects: ["settings"] };
+    }
+  );
+  const tokens = provisionRouteTokens(store.workspace, before, after);
+  return {
+    ...reply2,
+    reasons: tokens.failed.length ? [tokenFailureText(tokens.failed)] : reply2.reasons,
+    data: { ...reply2.data, tokens }
+  };
+}
+function ruleTokens(text3) {
+  return text3.match(/(?:[^\s(]|\([^)]*(?:\)|$))+/g) ?? [];
+}
+function testerRulesText(store, harness = "claude") {
+  return setting(store, harness === "pi" ? "piTesterRules" : "testerRules") ?? defaultTesterRules;
+}
+function saveTesterRules(store, actor, text3, harness = "claude") {
+  const rules = ruleTokens(text3);
+  const name2 = harness === "pi" ? "piTesterRules" : "testerRules";
+  return write(store, { actor, command: "setting set", subject: name2, input: { rules } }, (operationId) => {
+    requireWellFormed(
+      rules.length,
+      "Give at least one tool rule, for example Read Bash.",
+      "The engine needs at least one rule today. With the rule, a tester does not ask you. Without it, each call asks you in the review UI."
+    );
+    if (harness === "pi") piToolNames(rules);
+    insertSetting(store, name2, rules.join(" "), operationId);
+    return { reply: completed(name2, { rules }), subjects: ["settings"] };
+  });
+}
+var modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,511}$/;
+var piModelPattern = /^[^\p{Cc}\p{Cs}]{1,512}$/u;
+function piRequestModel(store) {
+  const value2 = setting(store, "piRequestModel") ?? "";
+  return value2.startsWith("{") ? JSON.parse(value2) : { model: value2, providerQualified: false };
+}
+function requestModelText(store, harness = "claude") {
+  return harness === "pi" ? piRequestModel(store).model : setting(store, "requestModel") ?? "";
+}
+function piRequestModelEnv(store, env) {
+  const { model, providerQualified } = piRequestModel(store);
+  return piSavedModelEnv(env, model, providerQualified);
+}
+function testerModelText(store, harness = "claude") {
+  return setting(store, harness === "pi" ? "piTesterModel" : "testerModel") ?? "";
+}
+function savedModel(store, harness, setting2) {
+  const effort = setting2 === "request" ? requestEffortText(store, harness) : testerEffortText(store, harness);
+  if (setting2 === "tester") {
+    const model = testerModelText(store, harness);
+    return { setting: setting2, model, providerQualified: model.includes("/"), effort };
+  }
+  if (harness === "pi") return { setting: setting2, ...piRequestModel(store), effort };
+  return { setting: setting2, model: requestModelText(store), providerQualified: false, effort };
+}
+function effortSetting(kind, harness) {
+  if (harness === "pi") return kind === "request" ? "piRequestEffort" : "piTesterEffort";
+  return kind === "request" ? "requestEffort" : "testerEffort";
+}
+function requestEffortText(store, harness = "claude") {
+  return setting(store, effortSetting("request", harness)) ?? "";
+}
+function testerEffortText(store, harness = "claude") {
+  return setting(store, effortSetting("tester", harness)) ?? "";
+}
+function requireEffort(harness, effort) {
+  requireWellFormed(
+    typeof effort === "string" && (!effort || effortLevels[harness].includes(effort)),
+    "Choose a reasoning effort supported by the coding harness."
+  );
+}
+function saveRequestModel(store, actor, text3, harness = "claude") {
+  const model = text3.trim();
+  const name2 = harness === "pi" ? "piRequestModel" : "requestModel";
+  return write(store, { actor, command: "setting set", subject: name2, input: { model } }, (operationId) => {
+    requireModel(harness, model);
+    const value2 = harness === "pi" ? JSON.stringify({ model, providerQualified: false }) : model;
+    if (value2 !== setting(store, name2)) {
+      insertSetting(store, name2, value2, operationId);
+      if (requestEffortText(store, harness))
+        insertSetting(store, effortSetting("request", harness), "", operationId);
+    }
+    return { reply: completed(name2, { model }), subjects: ["settings"] };
+  });
+}
+function saveModels(store, actor, harness, request3, tester, requestEffort, testerEffort) {
+  const requestModel = request3.trim();
+  const testerModel = tester.trim();
+  const input = { harness, requestModel, testerModel, requestEffort, testerEffort };
+  return write(store, { actor, command: "setting set", subject: "models", input }, (operationId) => {
+    requireModel(harness, requestModel);
+    requireModel(harness, testerModel);
+    const requestChanged = requestModel !== requestModelText(store, harness);
+    const testerChanged = testerModel !== testerModelText(store, harness);
+    for (const [kind, choice3, changed] of [
+      ["request", requestEffort, requestChanged],
+      ["tester", testerEffort, testerChanged]
+    ]) {
+      if (choice3 === void 0 && !changed) continue;
+      const effort = choice3?.trim() ?? "";
+      requireEffort(harness, effort);
+      const name2 = effortSetting(kind, harness);
+      if (effort !== (setting(store, name2) ?? "")) insertSetting(store, name2, effort, operationId);
+    }
+    if (requestChanged) {
+      const name2 = harness === "pi" ? "piRequestModel" : "requestModel";
+      insertSetting(store, name2, modelValue(name2, requestModel), operationId);
+    }
+    if (testerChanged) {
+      const name2 = harness === "pi" ? "piTesterModel" : "testerModel";
+      insertSetting(store, name2, testerModel, operationId);
+    }
+    return { reply: completed("models", input), subjects: ["settings"] };
+  });
+}
+function modelValue(name2, model) {
+  return name2 === "piRequestModel" ? JSON.stringify({ model, providerQualified: model.includes("/") }) : model;
+}
+function requireModel(harness, model) {
+  requireWellFormed(
+    !model || (harness === "pi" ? piModelPattern : modelPattern).test(model),
+    `${model} is not a model alias or ID.`,
+    harness === "pi" ? "Give a Pi model ID. Leave the field empty to use the model configured in Pi." : "Use letters, digits, and the characters . : / [ ] - . Use an empty field for the default model."
+  );
+}
 
 // plugin/src/action-tools.ts
 import { readFileSync as readFileSync11 } from "node:fs";
@@ -32600,6 +32739,7 @@ async function callActionTool(tool, input, workspace2, env) {
       actor: defaultActor(workspace2, env),
       env
     });
+    if (name2 === "answer_gap" && reply2.status === "completed") startLinkedRunners(store, env);
     const hosted = hostReply(store, name2, reply2);
     return actionOutput(hosted ?? actionRecovery(name2, reply2));
   } catch (error) {
@@ -33275,7 +33415,7 @@ function stagePrompt(stage, subject, observeRule) {
   if (stage === "setup")
     return [
       `Target: ${subject}. Read the setup request with \`checkmate target request ${subject}\`.`,
-      `Read the instances with \`checkmate target instance list ${subject}\`. Check the target through an active instance.`,
+      `Read the instances with \`checkmate target instance list ${subject}\`. If an instance is active, check the target through it.`,
       `Save the profile with \`checkmate target save ${subject}\`.`
     ];
   if (stage === "plan")
@@ -34094,8 +34234,17 @@ function reviseNeeded(store, planId) {
   return pendingDecisions(store, planId) > 0 || migrationTests(planRevision(store, planId).plan).length > 0;
 }
 function reviseCheck(store, work) {
-  if (!savedUnder(store, work, "plan revise", "planId")) return [missing(work, "plan revise")];
-  return reviseNeeded(store, work.subject) ? [`Plan ${work.subject} still has a pending decision or a check to migrate. Revise it again.`] : [];
+  const saved = savedUnder(store, work, "plan revise", "planId");
+  if (!saved) return [missing(work, "plan revise")];
+  const pending = servicesSetting(store).next.reviseAfterAnswer ? one(
+    store,
+    `SELECT 1 FROM decisions d JOIN operations o ON o.id = d.operation_id
+			WHERE d.plan_id = ? AND d.applied_revision IS NULL
+				AND o.rowid <= (SELECT rowid FROM operations WHERE id = ?)`,
+    work.subject,
+    saved.id
+  ) : pendingDecisions(store, work.subject);
+  return pending || migrationTests(planRevision(store, work.subject).plan).length ? [`Plan ${work.subject} still has a pending decision or a check to migrate. Revise it again.`] : [];
 }
 function reviseComplete(store, work) {
   const saved = savedUnder(store, work, "plan revise", "planId");
@@ -34259,7 +34408,7 @@ function requestedQaWork(store, workId, type, subject) {
   const local = Boolean(work.input.launch);
   return requestReply2(work, false, local ? "builtin" : routeOf(store, type).consumer);
 }
-function insertQaRequest(store, operationId, at2, writer, request3, env, cause = null) {
+function insertQaRequest(store, operationId, at2, writer, request3, env, cause = null, ended) {
   const { type, subject } = request3;
   const key2 = `${type}:${subject}`;
   const open = openDuplicate(store, type, key2, new Date(at2));
@@ -34268,7 +34417,7 @@ function insertQaRequest(store, operationId, at2, writer, request3, env, cause =
     return { body: open.body, recorded: false, route: local ? "builtin" : routeOf(store, type).consumer };
   }
   const input = subjectInput(store, request3);
-  requireNoLostProcesses(store);
+  requireNoLostProcesses(store, ended);
   const route2 = routeOf(store, type);
   const builtin = route2.consumer === "builtin";
   if (!builtin)
@@ -35023,7 +35172,6 @@ async function driveTurn(run2) {
         else if (found.kind === "tool") {
           const text3 = activityLine2(found.name, found.input, found.cwd ?? run2.workspace);
           logged(() => addRequestActivity(store, request3.id, text3));
-          logged(() => report3([{ kind: "activity", text: text3.replace(/[\r\n]+/g, " ").slice(0, 500) }]));
         } else if (found.kind === "result") {
           turn3.result = found.value;
           if (turn3.harness === "claude") {
@@ -35073,7 +35221,6 @@ var claimVariables = [
   "CHECKMATE_WORK",
   "CHECKMATE_TOOL_ROLE",
   "CHECKMATE_HOOK",
-  "CHECKMATE_PROPOSAL",
   "CHECKMATE_REQUEST",
   "CHECKMATE_ACTOR"
 ];
@@ -35122,7 +35269,7 @@ function runLink(store, link2, trigger, requests) {
     record(store, link2, trigger, { reason: reasonOf2(error) });
   }
 }
-function reviseAfterAnswer(store, trigger) {
+function reviseAfterAnswer(store, trigger, ended) {
   runLink(store, "reviseAfterAnswer", trigger, (writer) => {
     const request3 = {
       type: "qa.revise",
@@ -35138,10 +35285,27 @@ function reviseAfterAnswer(store, trigger) {
       writer,
       request3,
       linkEnv(),
-      trigger.cause
+      trigger.cause,
+      ended
     );
     return [{ workId: body.workId, recorded }];
   });
+}
+function reviseEndLink(store, workId, operationId, at2) {
+  const pending = one(
+    store,
+    `SELECT w.subject AS planId FROM work w
+		JOIN decisions d ON d.plan_id = w.subject
+		JOIN operations answer ON answer.id = d.operation_id
+		WHERE w.work_id = ? AND w.type = 'qa.revise' AND d.applied_revision IS NULL
+			AND (
+				NOT EXISTS (SELECT 1 FROM work prior WHERE prior.work_id = w.cause AND prior.type = w.type)
+				OR answer.rowid > (SELECT rowid FROM operations WHERE id = w.operation_id)
+			)
+		LIMIT 1`,
+    workId
+  );
+  if (pending) reviseAfterAnswer(store, { operationId, at: at2, cause: workId, planId: pending.planId }, workId);
 }
 function fixAfterAcceptedClaim(store, trigger, claimId) {
   runLink(store, "fixAfterAcceptedClaim", trigger, (writer) => {
@@ -35199,8 +35363,8 @@ function requestExploration(store, trigger, writer, delivery, earlier, ended) {
     mode: autoMode(store, trigger.planId, delivery.build),
     ...launch ? { level: launch.level, explorers: launch.explorers } : {},
     allow: launch?.allow ?? [],
-    claudeArgs: [],
-    inheritPiTools: true
+    claudeArgs: selectedHarness(env) === "claude" ? launch?.context.claudeArgs ?? [] : [],
+    inheritPiTools: launch && launch.path !== "consumer" ? Boolean(launch.inheritPiTools) : true
   });
   const { workId, recorded } = insertExplorationRequest(
     store,
@@ -35536,6 +35700,7 @@ function addEvent(store, workId, event2, operationId, at2) {
     canonical(event2.detail),
     operationId
   );
+  if (terminalSteps.includes(event2.step)) reviseEndLink(store, workId, operationId, at2);
   return { at: at2, step: event2.step, who: event2.who, status, detail: event2.detail };
 }
 function addRecordEvent(store, workId, event2, operationId, at2) {
@@ -36745,8 +36910,10 @@ function dispatchWork(store, env, turns = false) {
   const started = [];
   const failed2 = [];
   const stranded = [];
+  const now = /* @__PURE__ */ new Date();
   for (const workId of unfinishedWork(store)) {
-    if (!turns && !isRouted(loadWork(store, workId, /* @__PURE__ */ new Date()).body.type)) continue;
+    const [work] = readableWork(store, workId, now);
+    if (!work || !turns && !isRouted(work.body.type)) continue;
     const runner = startRunnerOf(store, workId, env);
     if (runner === "started") started.push(workId);
     else if (runner?.startsWith("not started")) failed2.push(`${workId}: ${runner}`);
@@ -36874,7 +37041,14 @@ function isLost(item) {
   return Boolean(item.left.length || item.unproven.length || item.unknown);
 }
 function endLostProcesses(store, only) {
-  return ownedRecords(store).filter((record2) => only === void 0 || record2.workId === only).map((record2) => endClaimProcesses(store, record2.workId, record2.claim)).filter((item) => isLost(item) || item.stray);
+  return ownedRecords(store).filter((record2) => only === void 0 || record2.workId === only).map((record2) => {
+    try {
+      return endClaimProcesses(store, record2.workId, record2.claim);
+    } catch (error) {
+      if (isBusy(error)) throw error;
+      return { ...record2, left: [], unproven: [], unknown: error.message };
+    }
+  }).filter((item) => isLost(item) || item.stray);
 }
 function heldByProcesses(store) {
   const fences = openFences(store);
@@ -41106,14 +41280,14 @@ function heldNotice(work) {
     return notice({
       kind: "warn",
       content: html2`<p>
-				${work.failure?.by ?? "The consumer"} failed this work: ${work.failure?.reasons.join(" ") ?? ""}
-				Checkmate does not request it again. Decide it here.
+				${work.failure?.by ?? "The consumer"} failed this work: ${work.failure?.reasons.join(" ") ?? ""} Decide
+				it here or change its route.
 			</p>`
     });
   if (work?.state === "expired")
     return notice({
       kind: "warn",
-      content: html2`<p>No consumer finished this work. Checkmate does not request it again. Decide it here.</p>`
+      content: html2`<p>No consumer finished this work. Decide it here or change its route.</p>`
     });
   if (!work?.claim) return "";
   const claim3 = work.claim;
@@ -41364,7 +41538,7 @@ function createWorkApi(store, workspace2, types = workTypes) {
   function owns(route2, type) {
     if (!isRouted(type)) return false;
     const owner = routeOf(store, type);
-    return owner.consumer === "external" && owner.key === route2.key;
+    return owner.consumer === "external" && owner.key === route2.key && owner.name === route2.name;
   }
   function requireOwned(route2, workId) {
     const type = showWork(store, workId).data.work.type;
@@ -41380,7 +41554,6 @@ function createWorkApi(store, workspace2, types = workTypes) {
     return nextWork(store, input, /* @__PURE__ */ new Date(), (type) => owns(route2, type), types);
   }
   function write2(route2, name2, input) {
-    settleWork(store);
     const actor = `${workService(route2.key)}:${route2.name}`;
     if (name2 === "claim_work") {
       const claim3 = actionInput(name2, input);
@@ -41414,7 +41587,6 @@ function createWorkApi(store, workspace2, types = workTypes) {
     }
   }
   async function lease(route2, input) {
-    settleWork(store);
     const parsed = actionInput("lease_resource", input);
     const answer2 = await leaseStep(
       store,
@@ -41439,7 +41611,10 @@ function createWorkApi(store, workspace2, types = workTypes) {
     if (name2 === "lease_resource") return lease(route2, body);
     if (name2 !== "next_work") {
       const answer2 = write2(route2, name2, body);
-      if (name2 === "finish_work" || name2 === "fail_work") recoverSoon();
+      if (answer2.status === "completed" && answer2.data.recorded !== false) {
+        settleWork(store);
+        if (name2 === "finish_work" || name2 === "fail_work") recoverSoon();
+      }
       return answer2;
     }
     const input = actionInput(name2, body);
@@ -54925,7 +55100,7 @@ function problemsOf(review) {
   return notice({
     kind: "warn",
     content: html2`<div>
-			<p>Checkmate could not make oracle work for some waits of this plan. They are not in this list.</p>
+			<p>Some waits of this plan need attention.</p>
 			<ul>
 				${review.problems.map((problem) => html2`<li>${problem.reason}</li>`)}
 			</ul>
@@ -55147,6 +55322,7 @@ function tile(review, plan, runDefects, index2) {
   });
 }
 function homePage(store) {
+  const { problems } = needsYou(store);
   const runDefects = /* @__PURE__ */ new Map();
   for (const { planId } of findingList(store, { open: true }))
     runDefects.set(planId, (runDefects.get(planId) ?? 0) + 1);
@@ -55189,7 +55365,11 @@ function homePage(store) {
     crumbs: [["Plans", null]],
     back: null,
     body: html2`<div data-region="home">
-			${heading({ title: "Plans", sub: plans.length ? subtitle : null, extra: boardKey })} ${body}
+			${heading({ title: "Plans", sub: plans.length ? subtitle : null, extra: boardKey })}
+			${problems.length ? html2`<ul class="sc-note">
+							${problems.map(({ reason }) => html2`<li>${reason}</li>`)}
+						</ul>` : ""}
+			${body}
 		</div>`
   };
 }
@@ -56704,10 +56884,9 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 		</div>`;
   return settingsPage("/settings/harness", "Coding harness", ["*"], body);
 }
-var consumers = ["builtin", "session", "external", "human"];
+var consumers = ["builtin", "external", "human"];
 var consumerLabels = {
   builtin: "Built-in agent",
-  session: "Host session",
   external: "External system",
   human: "Person"
 };
@@ -58530,11 +58709,7 @@ data: ${matched.join(",") || "*"}
           decision: form.get("decision") ?? "",
           reason: form.get("reason") ?? void 0
         },
-        (explorer, reason) => {
-          if (requestOf(store, explorationId)) return stopTurn(actor, explorationId, reason);
-          recordStop(store, actor, { explorationId, explorer, reason: reason || void 0, background: true });
-          startEnding(store, explorationId, actor, explorer, env);
-        }
+        env
       );
     } catch (error) {
       const found = permissionOf(store, explorationId, requestId2);
@@ -58572,8 +58747,7 @@ data: ${matched.join(",") || "*"}
     for (const found of named) {
       const [, explorationId, requestId2] = found;
       try {
-        decidePermission(store, actor, { askerId: explorationId, requestId: requestId2, decision, reason }, () => {
-        });
+        decidePermission(store, actor, { askerId: explorationId, requestId: requestId2, decision, reason });
         answered.push(`${explorationId}/${requestId2}`);
       } catch {
         gone2.push(`${explorationId}/${requestId2}`);
@@ -60242,10 +60416,9 @@ function explorationLines(reply2) {
 function claimedBy(work) {
   if (work.state === "failed")
     return [
-      `${work.failure?.by ?? "The consumer"} failed this work: ${work.failure?.reasons.join(" ") ?? ""} Checkmate does not request it again. Decide it yourself.`
+      `${work.failure?.by ?? "The consumer"} failed this work: ${work.failure?.reasons.join(" ") ?? ""} Decide it yourself or change its route.`
     ];
-  if (work.state === "expired")
-    return ["No consumer finished this work. Checkmate does not request it again. Decide it yourself."];
+  if (work.state === "expired") return ["No consumer finished this work. Decide it yourself or change its route."];
   return work.claim ? [`claimed:${work.claim.consumer}`] : [];
 }
 function workLines(reply2) {
@@ -61813,7 +61986,7 @@ var commands = {
       permissionDecisions.filter((name2) => args[name2] === true).length === 1,
       "Give one of --allow, --allow-kind, --allow-tool, --always, --deny, --stop."
     ),
-    run: (store, args, { actor }) => {
+    run: (store, args, { actor, env }) => {
       requireCondition(
         liveUi(store.workspace),
         "No UI server runs for this folder, so no tester waits for an answer. Nothing changed.",
@@ -61829,7 +62002,7 @@ var commands = {
           decision: permissionDecisions.find((name2) => args[name2] === true),
           reason: value(args, "reason")
         },
-        (explorer, reason) => stopExploration(store, actor, { explorationId, explorer, reason: reason || void 0 })
+        env
       );
     },
     print: (reply2) => ({ facts: { request: reply2.data.requestId, decision: reply2.data.decision } })
@@ -61950,48 +62123,6 @@ var commands = {
           item.reason
         ])
       ]
-    })
-  },
-  record: {
-    positionals: ["explorationId"],
-    flags: {
-      explorer: "value",
-      session: "value",
-      timeout: { min: 1, max: 86400 },
-      "claude-arg": "repeat"
-    },
-    required: ["explorer", "session"],
-    write: true,
-    run: (store, args, { actor, cwd, env }) => recordSession(
-      store,
-      actor,
-      {
-        explorationId: value(args, "explorationId"),
-        explorer: value(args, "explorer"),
-        session: value(args, "session"),
-        timeoutSeconds: integer(args, "timeout") ?? defaultRecorderTimeout,
-        claudeArgs: checkClaudeArgs(list4(args, "claude-arg") ?? [])
-      },
-      workspaceEnv(store, env),
-      cwd
-    ),
-    print: (reply2) => ({
-      facts: {
-        explorer: reply2.data.explorer,
-        session: reply2.data.session,
-        recorder: reply2.data.recorder,
-        saved: reply2.data.saved,
-        refused: reply2.data.refused,
-        evidenceMissing: reply2.data.evidenceMissing || void 0,
-        referencesDropped: reply2.data.referencesDropped || void 0,
-        costUsd: reply2.data.costUsd,
-        durationMs: reply2.data.durationMs
-      },
-      lines: Object.entries(reply2.data.added ?? {}).map(([kind, count2]) => [
-        "added",
-        kind,
-        count2
-      ])
     })
   },
   log: {
@@ -62650,7 +62781,7 @@ function gateReasonLines(gate2, planId) {
     lines2.push([
       "reason",
       `deterministic checks without an expected value: ${legacy.join(" ")}`,
-      `revise with: checkmate plan revise ${planId}`
+      `revise with: checkmate qa revise ${planId}`
     ]);
   for (const [reason, fix] of Object.entries(softFixes)) {
     const named = gate2.unverified.filter((entry2) => entry2.endsWith(` ${reason}`));
@@ -62664,7 +62795,7 @@ function gateReasonLines(gate2, planId) {
   return lines2;
 }
 function legacyLine(checks, planId) {
-  return checks.length > 0 ? [["legacy", checks.join(" "), `revise with: checkmate plan revise ${planId}`]] : [];
+  return checks.length > 0 ? [["legacy", checks.join(" "), `revise with: checkmate qa revise ${planId}`]] : [];
 }
 function writeOutput(store, out, content) {
   const path = resolve10(store.workspace, out);
@@ -62920,19 +63051,21 @@ function run(argv, io) {
     store.via = requestOfEnv(io.env);
     const workCommand = name2.startsWith("work ") || name2.startsWith("lease ");
     if (command.write && !command.flags?.token || name2 === "init") guardWrites(store, io.env);
-    if (["setup", "init", "run begin", "explore start", "test"].includes(name2))
+    if (["init", "run begin", "explore start", "test"].includes(name2))
       authorizeBeforeEffects(store, { command: name2, subject });
     if (["run begin", "explore start", "test"].includes(name2)) {
       settleWork(store);
       endLostProcesses(store);
       settleEnded(store);
     }
-    if (command.write && workCommand && name2 !== "work recover") {
+    const explicitClaim = command.flags?.token !== void 0;
+    if (command.write && workCommand && name2 !== "work recover" && !explicitClaim) {
       authorizeBeforeEffects(store, { command: name2, subject });
       settleWork(store);
     }
     let reply2 = prepared2 ? prepared2(store) : command.run(store, args, context2);
-    if (command.write && workCommand) {
+    if (command.write && workCommand && (!explicitClaim || reply2.status === "completed")) {
+      if (explicitClaim && reply2.data.recorded !== false) settleWork(store);
       if (name2 !== "work recover") endLostProcesses(store);
       if (["work finish", "work fail", "work cancel", "work unfence"].includes(name2)) settleEnded(store);
       dispatchWork(store, io.env);
@@ -63081,6 +63214,17 @@ async function main(argv) {
   if (argv[0] === "work" && argv[1] === "run" && argv[2] && !argv[2].startsWith("--"))
     return runWorkCommand(argv.slice(2));
   if (argv.join(" ") === hookChildArgs.join(" ")) return hookChild(readFileSync19(0, "utf8"));
+  if (argv.join(" ") === recordChildArgs.join(" ")) {
+    let reply2;
+    try {
+      reply2 = supervisedRecord(readJson2(readFileSync19(0, "utf8")), process.env, process.cwd());
+    } catch (error) {
+      reply2 = refused("rejected", "record", error);
+    }
+    process.stdout.write(format2(reply2, true) + "\n");
+    process.exitCode = reply2.status === "completed" ? 0 : 1;
+    return;
+  }
   if (argv[0] === "explore" && argv[1] === "end" && argv[3] === "--workspace")
     return endInBackground(argv[4], argv[2], argv[5] === "--explorer" ? argv[6] : void 0, process.env);
   const outcome2 = run(argv, {

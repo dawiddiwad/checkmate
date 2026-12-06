@@ -38,7 +38,6 @@ const route = new RegExp(`^/hooks/(permission|activity)/(${name})/(${name})$`)
 const maxBody = 4 * 1024 * 1024
 const lineLimit = 120
 const endedStates = ['completed', 'failed', 'stopped', 'interrupted']
-export const defaultHoldMilliseconds = permissionHoldSeconds * 1000
 export const defaultActivityMilliseconds = 2000
 
 export function sameSecret(a: string, b: string) {
@@ -139,7 +138,7 @@ function answer(res: ServerResponse, body: string) {
 }
 
 export function createHooks(store: Store, token: string, options: HookOptions = {}): Hooks {
-	const holdMilliseconds = options.holdMilliseconds ?? defaultHoldMilliseconds
+	const holdMilliseconds = options.holdMilliseconds ?? permissionHoldSeconds * 1000
 	const activityMilliseconds = options.activityMilliseconds ?? defaultActivityMilliseconds
 	const log = options.log ?? ((line: string) => process.stderr.write(`checkmate ui: ${line}\n`))
 	const held = new Map<string, Held>()

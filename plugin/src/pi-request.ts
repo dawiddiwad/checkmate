@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process'
-import { signalHeld } from '../processes.ts'
-import type { PiEvent } from '../pi.ts'
-import { piTurnUsage } from '../pi.ts'
-import type { Env, StopDelays, StreamEnd, StreamedClaude } from '../sessions.ts'
+import { hold, signalHeld } from './processes.ts'
+import type { PiEvent } from './pi.ts'
+import { piTurnUsage } from './pi.ts'
+import type { Env, StopDelays, StreamEnd, StreamedClaude } from './sessions.ts'
 
 export function streamPi(
 	program: string,
@@ -16,6 +16,7 @@ export function streamPi(
 	delays: StopDelays
 ): StreamedClaude {
 	const child = spawn(program, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+	hold(child)
 	child.stdout.setEncoding('utf8')
 	let pending = ''
 	let stderr = ''

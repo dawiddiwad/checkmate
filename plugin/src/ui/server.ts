@@ -1,4 +1,5 @@
-import type { Store } from '../store.ts'
+import { spawn } from 'node:child_process'
+import type { Reply, Store } from '../store.ts'
 import { recoverPiCosts } from '../pi-session-costs.ts'
 import { closeStore, isBusy, openReadOnlyStore, openStore } from '../store.ts'
 import {
@@ -13,6 +14,7 @@ import {
 	requireClaimNumber,
 	requireTakeable,
 	settleWork,
+	startRunnerOf,
 	earlierRunnerText,
 	strandedText,
 	takeWork,
@@ -82,12 +84,25 @@ import {
 	testerRulesText,
 	workspaceUiEnv,
 } from '../settings.ts'
-import type { Chat, RequestContext } from '../requests.ts'
-import { chatOf, isUnread, listedChats, markRequestRead, requestOf, requestStatus, staleRequests } from '../requests.ts'
+import type { Chat, Proposal, RequestContext } from '../requests.ts'
+import {
+	chatOf,
+	decideProposal,
+	isEnded,
+	isUnread,
+	listedChats,
+	markRequestRead,
+	recordProposalResult,
+	requestOf,
+	requestStatus,
+	startConversation,
+	turnWork,
+} from '../requests.ts'
+import type { ChatOptions } from '../assistant.ts'
+import { requestTurn } from '../assistant.ts'
 import { planRequest } from '../plans.ts'
 import type { Env } from '../sessions.ts'
-import type { StopDelays } from '../sessions.ts'
-import { liveUi, removeUiFile, requireChild, workspaceHookToken, writeUiFile } from '../sessions.ts'
+import { checkmateScript, liveUi, removeUiFile, requireChild, workspaceHookToken, writeUiFile } from '../sessions.ts'
 import { selectedHarness } from '../pi.ts'
 import type { Harness } from '../pi.ts'
 import { chatModelOrder, discoverModelCatalog } from '../model-catalog.ts'
@@ -135,7 +150,6 @@ import { actorLimit, html, plural } from './html.ts'
 import { layout } from './layout.ts'
 import { lifecyclePath, lifecycleProof } from './lifecycle.ts'
 import { nextOpen, requestHref } from './permissions.ts'
-import { createRequester } from './requester.ts'
 import { screenContext } from './requests.ts'
 import { reviewHref, reviewOf } from './review.ts'
 import { activityPage } from './screens/activity.ts'
@@ -190,7 +204,6 @@ export type UiOptions = HookOptions & {
 	newHookToken?: boolean
 	defaultActor?: string
 	env?: Env
-	stopDelays?: StopDelays
 	catalogue?: boolean
 	workTypes?: WorkTypes
 }
@@ -225,6 +238,7 @@ const routes = {
 	chatTurn: new RegExp(`^/chats/(${chatId})/turns$`),
 	planChatPost: new RegExp(`^(/plans/(${id})(?:@([1-9][0-9]{0,8}))?)/chats(?:/(${chatId})/turns)?$`),
 	stopRequest: /^\/requests\/(R[1-9][0-9]{0,8})\/stop$/,
+	proposal: /^\/requests\/(R[1-9][0-9]{0,8})\/proposals\/(P[1-9][0-9]{0,8})\/(confirm|dismiss)$/,
 	permitMany: /^\/permissions\/bulk$/,
 	stopRun: new RegExp(`^/explorations/(${id})/stop$`),
 	stopTester: new RegExp(`^/explorations/(${id})/explorers/(${id})/stop$`),
@@ -406,14 +420,23 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	const workspace = realpathSync(options.workspace)
 	const pendingModels = new Map<string, ReturnType<typeof discoverModelCatalog>>()
 	const launchEnv = () => workspaceUiEnv(store, env)
-	const requester = createRequester(store, {
-		workspace: options.workspace,
-		env,
-		hookPort: () => port,
-		hookToken,
-		delays: options.stopDelays,
-		log: options.log,
-	})
+	// A chat turn is assistant.turn work. Its runner starts at once; the timer starts a turn that waits.
+	function askTurn(
+		actor: string,
+		input: { text: string; context: RequestContext; chatId?: string | null; selection?: ChatOptions }
+	) {
+		const requestId = requestTurn(store, actor, env, input)
+		const runner = startRunnerOf(store, turnWork(store, requestId)!, launchEnv())
+		if (runner?.startsWith('not started')) (options.log ?? console.error)(runner)
+		return requestId
+	}
+
+	function stopTurn(actor: string, requestId: string, reason: string) {
+		const found = requestOf(store, requestId)
+		if (!found || isEnded(found)) return
+		const why = reason || (found.state === 'waiting' ? 'Stopped before it started.' : 'Stopped by you.')
+		cancelWork(store, actor, { workId: found.workId, reason: why })
+	}
 	const fallbackActor = options.defaultActor ?? defaultActor(options.workspace, process.env) ?? ''
 	const clients = new Set<Client>()
 	let port = 0
@@ -1615,7 +1638,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 					reason: form.get('reason') ?? undefined,
 				},
 				(explorer, reason) => {
-					if (requestOf(store, explorationId)) return requester.stop(actor, explorationId, reason)
+					if (requestOf(store, explorationId)) return stopTurn(actor, explorationId, reason)
 					recordStop(store, actor, { explorationId, explorer, reason: reason || undefined, background: true })
 					startEnding(store, explorationId, actor, explorer, env)
 				}
@@ -1754,6 +1777,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const back = path ? planDestination(id) : id ? `/chats/${id}` : safeBack(returned ?? '/chats')
 		const refuse = (message: string) => actionRefusal(request, back, message)
 		if (!actor) return refuse('Enter your name to send a message.')
+		if (fromClaim(request)) return refuse('A process of a claim cannot ask the assistant. Nothing is recorded.')
 		const message = form.get('text')?.trim() ?? ''
 		if (!message) return refuse('Write a message first.')
 		const picked = form.get('harness')
@@ -1785,8 +1809,18 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				? { planId, planRevision, record: null, planChat: true }
 				: undefined
 			const turn = chatId
-				? requester.followChat(actor, chatId, message, choices, scope)
-				: requester.startChat(actor, message, scope ?? screenContext(store, screen, true), choices)
+				? askTurn(actor, {
+						text: message,
+						context: scope ?? { planId: null, record: null },
+						chatId,
+						selection: choices,
+					})
+				: askTurn(actor, {
+						text: message,
+						context: scope ?? screenContext(store, screen, true),
+						chatId: null,
+						selection: choices,
+					})
 			const conversation = requestOf(store, turn)!.conversation
 			redirect(request.res, path ? planDestination(conversation) : `/chats/${conversation}`, cookies)
 		} catch (error) {
@@ -1814,6 +1848,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (!actor) return refuse('Enter your name to send a message.')
 		const text = form.get('text')?.trim() ?? ''
 		if (!text) return refuse('Write a message first.')
+		if (fromClaim(request)) return refuse('A process of a claim cannot ask the assistant. Nothing is recorded.')
 		if (form.has('harness') && form.get('harness') !== selectedHarness(launchEnv()))
 			return refuse('The coding harness changed. Reload and try again.')
 		let context
@@ -1826,7 +1861,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		}
 		let id
 		try {
-			id = requester.ask(actor, text, context)
+			id = askTurn(actor, { text, context })
 		} catch (error) {
 			return refuse(engineText(error))
 		}
@@ -1862,10 +1897,89 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				? returned
 				: `/requests/${requestId}`
 		if (!actor) return actionRefusal(request, back, 'Enter your name. Checkmate records it with the stop.')
+		if (fromClaim(request))
+			return actionRefusal(request, back, 'A process of a claim cannot stop a chat turn. Nothing is recorded.')
 		const flash =
 			found?.state === 'running' || found?.state === 'waiting' ? 'Stopping this turn…' : 'This turn has ended.'
-		requester.stop(actor, requestId, form.get('reason')?.trim() ?? '')
+		try {
+			stopTurn(actor, requestId, form.get('reason')?.trim() ?? '')
+		} catch (error) {
+			return actionRefusal(request, back, engineText(error))
+		}
 		hooks.release()
+		redirect(request.res, back, [...cookies, cookie('checkmate_toast', flash, 60)])
+	}
+
+	// The environment of a confirmed command: the UI server as the person, with no claim.
+	function personEnv(actor: string) {
+		const { CHECKMATE_WORK, CHECKMATE_OWNER, CHECKMATE_OWNER_OF, CHECKMATE_REQUEST, CHECKMATE_TOOL_ROLE, ...rest } =
+			launchEnv()
+		void [CHECKMATE_WORK, CHECKMATE_OWNER, CHECKMATE_OWNER_OF, CHECKMATE_REQUEST, CHECKMATE_TOOL_ROLE]
+		return { ...rest, CHECKMATE_ACTOR: actor }
+	}
+
+	// Runs a confirmed proposal as the person, in a child. The server does not wait for it. The gates of the
+	// command decide in its own write. When it exits, the server stores its result.
+	function runProposal(requestId: string, proposal: Proposal, actor: string) {
+		const child = spawn(
+			process.execPath,
+			[checkmateScript(), ...proposal.argv, '--json', '--workspace', store.workspace],
+			{ cwd: store.workspace, env: personEnv(actor), stdio: ['pipe', 'pipe', 'ignore'] }
+		)
+		let output = ''
+		child.stdout.setEncoding('utf8')
+		child.stdout.on('data', (part: string) => {
+			if (output.length < 1024 * 1024) output += part
+		})
+		child.stdin.on('error', () => {})
+		child.stdin.end(proposal.stdin ?? '')
+		const store_ = (code: number | null, reply: Partial<Reply>) => {
+			try {
+				recordProposalResult(store, requestId, proposal.id, {
+					code,
+					status: typeof reply.status === 'string' ? reply.status : 'operational_error',
+					reasons: Array.isArray(reply.reasons) ? reply.reasons.map(String) : [],
+					subject: typeof reply.subject === 'string' ? reply.subject : null,
+					workId: typeof reply.data?.workId === 'string' ? reply.data.workId : null,
+				})
+			} catch (error) {
+				;(options.log ?? console.error)(
+					`Could not record the result of ${proposal.id}: ${(error as Error).message}`
+				)
+			}
+		}
+		child.once('error', (error) => store_(null, { reasons: [`The command did not start: ${error.message}`] }))
+		child.once('close', (code) => {
+			let reply: Partial<Reply> = { reasons: ['The command printed no reply.'] }
+			try {
+				reply = JSON.parse(output) as Reply
+			} catch {}
+			store_(code, reply)
+		})
+	}
+
+	function decideProposalForm(
+		request: Request,
+		form: URLSearchParams,
+		requestId: string,
+		proposalId: string,
+		decision: 'confirmed' | 'dismissed'
+	) {
+		const { actor, cookies } = actorFrom(request, form)
+		const found = requestOf(store, requestId)
+		const back = safeBack(form.get('return') ?? (found ? `/chats/${found.conversation}` : '/chats'))
+		const refuse = (message: string) => actionRefusal(request, back, message)
+		if (!actor) return refuse('Enter your name. Checkmate records it with the decision.')
+		if (fromClaim(request)) return refuse('A process of a claim cannot decide a proposal. Nothing is recorded.')
+		let proposal: Proposal
+		try {
+			proposal = decideProposal(store, actor, requestId, proposalId, decision)
+		} catch (error) {
+			return refuse(engineText(error))
+		}
+		if (decision === 'confirmed') runProposal(requestId, proposal, actor)
+		const flash =
+			decision === 'confirmed' ? `Confirmed ${proposalId}. Checkmate runs it now.` : `Dismissed ${proposalId}.`
 		redirect(request.res, back, [...cookies, cookie('checkmate_toast', flash, 60)])
 	}
 
@@ -1873,7 +1987,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const { actor, cookies } = actorFrom(request, form)
 		const back = safeBack(form.get('return') ?? '/requests')
 		if (!actor) return actionRefusal(request, back, 'Enter your name. Checkmate records it with the change.')
-		requester.newConversation(actor)
+		startConversation(store, actor)
 		redirect(request.res, back, [
 			...cookies,
 			cookie('checkmate_toast', 'The next request starts a new conversation.', 60),
@@ -2705,7 +2819,9 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			)
 		if (!actor) return again('Enter your name. Checkmate records it with the work.')
 		try {
-			if (action === 'take' || action === 'stop') requireTakeable(detail.work.type)
+			// A chat turn is not taken, but a person stops it as any other work.
+			if (action === 'take' || (action === 'stop' && detail.work.type !== 'assistant.turn'))
+				requireTakeable(detail.work.type)
 		} catch (error) {
 			return again(engineText(error))
 		}
@@ -3053,6 +3169,15 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (pathname === '/requests/conversation') return newConversation(request, form)
 		const stoppingRequest = routes.stopRequest.exec(pathname)
 		if (stoppingRequest) return stopRequest(request, form, stoppingRequest[1])
+		const proposing = routes.proposal.exec(pathname)
+		if (proposing)
+			return decideProposalForm(
+				request,
+				form,
+				proposing[1],
+				proposing[2],
+				proposing[3] === 'confirm' ? 'confirmed' : 'dismissed'
+			)
 		if (pathname === '/setup/assumed') return previewSetup(request, form)
 		if (pathname === '/setup') return await setUp(request, form)
 		if (pathname === '/new') return startChange(request, form)
@@ -3164,7 +3289,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	async function close() {
 		if (closed) return
 		closed = true
-		await requester.close()
 		hooks.close()
 		workApi.close()
 		clearInterval(poll)
@@ -3198,7 +3322,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		port = typeof address === 'object' && address ? address.port : 0
 		if (!liveUi(options.workspace)) {
 			closeOpenPermissions(store, 'ui-stopped')
-			staleRequests(store)
 		}
 		writeUiFile(options.workspace, { port, pid: process.pid, hookToken })
 	} catch (error) {

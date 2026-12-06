@@ -66,8 +66,9 @@ import {
 import { exportExploration, exportPlan, exportRun, explorationFormats, formats, runFormats } from './render.ts'
 import { startUi } from './ui/server.ts'
 import { contactUi, withUiStartupLock } from './ui/lifecycle.ts'
-import { defaultActor, hostSession, requestOfEnv } from './actor.ts'
-import { changesOf } from './requests.ts'
+import { assistantProposes, defaultActor, hostSession, personCommands, requestOfEnv } from './actor.ts'
+import { changesOf, describeChange } from './requests.ts'
+import { proposeCommand } from './assistant.ts'
 import { explorationModes, openExploration } from './explorations.ts'
 import type { Claim } from './journal.ts'
 import { decideClaim, logEntries, planClaims, readEntries } from './journal.ts'
@@ -3229,7 +3230,31 @@ function readJson(text: string) {
 	}
 }
 
-const personCommands = /^(work (cancel|claim|recover)|qa |factory |claim handoff$|services save|plan (mode|promote)$)/
+// The argv of a proposal, without the words that the confirm sets itself: the wait, the workspace, the
+// actor, and the output format.
+function proposalArgv(argv: string[]) {
+	const kept: string[] = []
+	for (let index = 0; index < argv.length; index++) {
+		const word = argv[index]
+		const flag = word.split('=')[0]
+		if (['--wait', '--timeout', '--workspace', '--actor'].includes(flag)) {
+			if (!word.includes('=') && !argv[index + 1]?.startsWith('--')) index++
+		} else if (word !== '--json') kept.push(word)
+	}
+	return kept
+}
+
+function propose(store: Store, name: string, argv: string[], args: Args, io: Io, actor: string) {
+	const command = commands[name]
+	const reads = command.stdin === true || argv.includes('-')
+	const subject = command.positionals.length ? String(args[positionalName(command.positionals[0])] ?? '') : ''
+	return proposeCommand(store, io.env, actor, {
+		command: name,
+		argv: proposalArgv(argv),
+		stdin: reads ? io.stdin() : null,
+		description: subject ? describeChange(name, subject, args) : name,
+	})
+}
 
 export function run(argv: string[], io: Io): Outcome {
 	if (argv[0] === '--version') return { code: 0, output: version() }
@@ -3268,8 +3293,15 @@ export function run(argv: string[], io: Io): Outcome {
 	)
 	let store: Store | undefined
 	try {
-		if (personCommands.test(name)) requirePerson(name, io.env)
 		const actor = command.write ? (value(args, 'actor') ?? defaultActor(workspace, io.env)) : undefined
+		if (assistantProposes.includes(name) && io.env.CHECKMATE_WORK) {
+			store = openStore(workspace)
+			const proposed = propose(store, name, argv, args, io, actor ?? '')
+			if (proposed) return { code: 0, output: format(proposed, json, undefined, host) }
+			closeStore(store)
+			store = undefined
+		}
+		if (personCommands.includes(name)) requirePerson(name, io.env)
 		const context: Context = {
 			cwd: io.cwd,
 			actor,

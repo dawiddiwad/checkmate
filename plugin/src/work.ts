@@ -31,7 +31,14 @@ import {
 	write,
 } from './store.ts'
 import { Refusal, requireChoice, requireCondition, requireText, requireWellFormed, validate } from './contracts.ts'
-import { claimSecondsOf, guardedTypes, humanClaimSecondsOf, isRouted, routeOf } from './settings.ts'
+import {
+	claimSecondsOf,
+	defaultClaimSeconds,
+	guardedTypes,
+	humanClaimSecondsOf,
+	isRouted,
+	routeOf,
+} from './settings.ts'
 import { checkmateScript } from './sessions.ts'
 import {
 	oracleAcceptInput,
@@ -90,6 +97,7 @@ import {
 	prepareInput,
 } from './factory-work.ts'
 import { driveStage } from './launcher.ts'
+import { driveTurn, turnCheck, turnComplete, turnHarness, turnInput, turnWaits } from './assistant.ts'
 import { usageOf } from './sessions.ts'
 import type { LeaseNeed } from './leases.ts'
 import { claimLease, releaseLeasesOf, workLeases } from './leases.ts'
@@ -120,6 +128,8 @@ export type WorkType = {
 	harness?: (store: Store, work: WorkBody) => Harness | undefined
 	// The reason why the built-in consumer cannot run this work, when its request did not prepare a local run.
 	notLocal?: (store: Store, work: WorkBody) => string | undefined
+	// The reason why the built-in consumer cannot claim this work now. The claim write checks it again.
+	notNow?: (store: Store, work: WorkBody, now: Date) => string | undefined
 	// What the work needs before it can touch the target. A consumer asks for it with one lease call.
 	// Undefined when the work touches no instance: it asks for no lease.
 	needs?: (store: Store, work: WorkBody) => LeaseNeed | undefined
@@ -203,6 +213,14 @@ export const workTypes: WorkTypes = {
 	'factory.fix': { input: fixInput, check: fixCheck, complete: fixComplete, subjects: deliverySubjects },
 	'factory.prepare': { input: prepareInput, check: prepareCheck },
 	'factory.cleanup': { input: cleanupInput, check: cleanupCheck },
+	'assistant.turn': {
+		input: turnInput,
+		check: turnCheck,
+		complete: turnComplete,
+		run: driveTurn,
+		harness: turnHarness,
+		notNow: turnWaits,
+	},
 }
 
 export type WorkEvent = {
@@ -268,6 +286,8 @@ export function workService(type: string) {
 }
 
 export function workSubjects(body: Pick<WorkBody, 'workId' | 'type' | 'subject'>) {
+	// A chat turn changes the chat pages, which follow the requests.
+	if (workService(body.type) === 'assistant') return [body.workId, body.subject, 'requests']
 	if (workService(body.type) !== 'oracle') return [body.workId, body.subject]
 	return [body.workId, body.subject, 'inbox', ...(body.type === 'oracle.permit' ? ['permissions'] : [])]
 }
@@ -482,7 +502,8 @@ export function requestWork(
 type ClaimOf = (
 	store: Store,
 	body: WorkBody,
-	attempt: number
+	attempt: number,
+	at: string
 ) => { consumer: string; kind: string; claimSeconds: number; harness?: Harness }
 
 function insertClaim(store: Store, workId: string, token: string, operationId: string, at: string, claimOf: ClaimOf) {
@@ -494,7 +515,7 @@ function insertClaim(store: Store, workId: string, token: string, operationId: s
 			? `Work ${workId} is claimed by ${state.claim!.consumer}.`
 			: `Work ${workId} is ${state.state}. Only a requested work can be claimed.`
 	)
-	const { consumer, kind, claimSeconds, harness } = claimOf(store, work.body, state.attempt)
+	const { consumer, kind, claimSeconds, harness } = claimOf(store, work.body, state.attempt, at)
 	const claim = state.attempt + 1
 	const expiresAt = plusSeconds(at, claimSeconds)
 	addEvent(
@@ -546,7 +567,11 @@ export function claimWork(store: Store, actor: string | undefined, input: NonNul
 		{ actor, command: 'work claim', subject: input.workId, input: { ...input, kind } },
 		(operationId, at) =>
 			insertClaim(store, input.workId, token, operationId, at, (store, body) => {
-				if (kind === 'builtin' && isRouted(body.type)) requireBuiltinRoute(store, body)
+				requireCondition(
+					isRouted(body.type),
+					`Work type ${body.type} has no route. Core owns the assistant, and only its runner claims it.`
+				)
+				if (kind === 'builtin') requireBuiltinRoute(store, body)
 				return {
 					consumer: input.consumer,
 					kind,
@@ -622,12 +647,13 @@ export function claimBuiltinWork(store: Store, workId: string, startedFor?: numb
 			input: { workId, kind: 'builtin', attempt: startedFor ?? null },
 		},
 		(operationId, at) =>
-			insertClaim(store, workId, token, operationId, at, (store, body, attempt) => {
+			insertClaim(store, workId, token, operationId, at, (store, body, attempt, at) => {
 				requireCondition(
 					startedFor === undefined || startedFor === attempt,
 					`Work ${workId} has ${attempt} claims. This runner was started after ${startedFor} claims.`,
 					'Checkmate starts a runner for the current attempt.'
 				)
+				if (!isRouted(body.type)) return coreClaim(store, body, at)
 				const route = requireBuiltinRoute(store, body)
 				const notLocal = workTypes[body.type]?.notLocal?.(store, body)
 				requireCondition(!notLocal, notLocal ?? '')
@@ -641,6 +667,22 @@ export function claimBuiltinWork(store: Store, workId: string, startedFor?: numb
 			})
 	)
 	return { ...reply, data: { ...reply.data, token } }
+}
+
+// Core runs the work that has no route, such as a chat turn. The rule of its type says when it can run,
+// at the time of the claim write.
+function coreClaim(store: Store, body: WorkBody, at: string) {
+	const type = workTypes[body.type]
+	requireCondition(type?.run, `Work type ${body.type} has no route and no built-in consumer in this version.`)
+	const waits = type.notNow?.(store, body, new Date(at))
+	requireCondition(!waits, waits ?? '')
+	const harness = type.harness?.(store, body) ?? 'claude'
+	return {
+		consumer: `${workService(body.type)}:${harness}`,
+		kind: 'builtin',
+		claimSeconds: defaultClaimSeconds,
+		harness,
+	}
 }
 
 function claimedEvent(store: Store, token: string) {
@@ -1083,6 +1125,11 @@ export function requireDecisionClaim(store: Store, at: string, wait: Wait) {
 	const under = store.work?.(at)
 	if (under === undefined) return
 	const held = loadWork(store, under, new Date(at))
+	requireCondition(
+		workService(held.body.type) !== 'assistant',
+		`The assistant does not decide for the oracle. The claim token is for work ${under}.`,
+		'The assistant proposes the decision. A person confirms it in the chat.'
+	)
 	if (held.body.type === wait.type && held.body.dedupeKey === wait.key)
 		return requireRoutedDecision(store, wait.type, held.state.claim!)
 	requireCondition(
@@ -1660,7 +1707,11 @@ export function startWorkRunner(workspace: string, workId: string, attempt: numb
 
 function builtinState(store: Store, workId: string, now: Date) {
 	const { body, state } = loadWork(store, workId, now)
-	if (state.state !== 'requested' || !isRouted(body.type)) return undefined
+	if (state.state !== 'requested') return undefined
+	if (!isRouted(body.type)) {
+		const type = workTypes[body.type]
+		return type?.run && !type.notNow?.(store, body, now) ? state : undefined
+	}
 	if (workTypes[body.type]?.notLocal?.(store, body)) return undefined
 	return routeOf(store, body.type).consumer === 'builtin' ? state : undefined
 }

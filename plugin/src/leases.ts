@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import type { Profile, Resource } from './types.ts'
 import type { Reply, Store } from './store.ts'
 import type { HookResult } from './resets.ts'
@@ -19,9 +19,8 @@ import {
 	owe,
 	owedCleanups,
 	ownerLives,
-	runPrepareHook,
 	startHook,
-	runPrepareHookAsync,
+	runPrepareHook,
 } from './resets.ts'
 import { settleEnded } from './cleanups.ts'
 import { hold, ownerEnv, signalHeld } from './processes.ts'
@@ -48,13 +47,16 @@ import { cleanupKey, prepareKey, requireFactoryRoute } from './factory-work.ts'
 
 // What a work needs before it can touch the target. The work type gives it from the records of the work.
 // markerId is the run or the exploration that the data marker names. prepares is false when the work
-// continues on the data of an earlier work, as a follow-up does.
+// continues on the data of an earlier work, as a follow-up does. reset is the data reset of the profile that
+// the work is pinned to. The grant decides its prepare, its debt, and the slots of the instance from it alone,
+// so a later change of the profile never lets a pinned work prepare outside a lease.
 export type LeaseNeed = {
 	targetId: string
 	instanceId: string
 	testers: number
 	markerId: string
 	prepares: boolean
+	reset: Profile['reset']
 }
 
 export const leaseRetrySeconds = 5
@@ -428,7 +430,7 @@ function slotOf(store: Store, lease: Lease) {
 function holds(store: Store, instance?: { targetId: string; instanceId: string }): Hold[] {
 	const records = ownedRecords(store)
 	const fences = openFences(store)
-	const debts = owedCleanups(store).flatMap((item) => (item.leaseId ? [item.leaseId] : []))
+	const debts = owedCleanups(store).map((item) => item.leaseId)
 	const named = [...debts, ...openHooks(store.workspace, 'prepare')]
 	const rows = leases(
 		store,
@@ -539,10 +541,10 @@ type Grant = { kind: string; resourceId: string | null }
 
 // The slots of an instance now: the profile of now, and each slot hold that keeps the slots that its grant
 // stored. So a grant with one slot holds the instance alone until it is settled, also after a profile change.
-function slotCapacity(store: Store, own: Request, held: Hold[]) {
+function slotCapacity(store: Store, own: Request, reset: Profile['reset'], held: Hold[]) {
 	const declared = findInstance(store, own.targetId, own.instanceId).slots
 	const limits = [
-		slotsOf(targetRevision(store, own.targetId).profile.reset, declared),
+		slotsOf(reset, declared),
 		...held.filter((hold) => hold.lease.kind === slotKind).map((hold) => hold.lease.granted!.detail.slots),
 	].filter((limit) => typeof limit === 'number')
 	return limits.length ? Math.min(...limits) : null
@@ -553,7 +555,8 @@ function slotCapacity(store: Store, own: Request, held: Hold[]) {
 function availability(
 	store: Store,
 	own: Request,
-	units: Unit[]
+	units: Unit[],
+	reset: Profile['reset']
 ): { grant: Grant[] } | { wait: string[]; position: number; recoverable: boolean } {
 	const waiting = queue(store, own.targetId, own.instanceId)
 	const ahead = waiting.slice(
@@ -570,7 +573,7 @@ function availability(
 			recoverable: false,
 		}
 	const held = holds(store, own)
-	const slots = slotCapacity(store, own, held)
+	const slots = slotCapacity(store, own, reset, held)
 	const reasons: string[] = []
 	const blocking: Hold[] = []
 	const grant: Grant[] = []
@@ -616,6 +619,29 @@ export function claimLease(store: Store, workId: string, claim: number): 'grante
 	const states = claimLeases(store, workId, claim).map(leaseState)
 	if (states.includes('granted')) return 'granted'
 	return states.includes('waiting') ? 'waiting' : null
+}
+
+// True when a claim of the work holds a slot of the instance that it can use now: granted, not released, and
+// with its prepare ended when the grant has one. A write under the claim reads it after the write lock.
+export function readySlot(store: Store, workId: string, targetId: string, instanceId: string) {
+	return leases(
+		store,
+		'l.work_id = ? AND l.kind = ? AND l.target_id = ? AND l.instance_id = ?',
+		workId,
+		slotKind,
+		targetId,
+		instanceId
+	).some((slot) => {
+		if (leaseState(slot) !== 'granted') return false
+		const prepares = isFactoryGrant(slot) || Boolean(slot.granted!.detail.prepare)
+		return !prepares || Boolean(slot.prepared)
+	})
+}
+
+// The facts of the latest prepare for a marker ID: what the prepare command of a grant printed.
+export function preparedFacts(store: Store, markerId: string) {
+	return leases(store, `l.marker_id = ? AND ${has('prepared')}`, markerId).at(-1)?.prepared?.detail.facts as
+		string | undefined
 }
 
 // What the work needs, or undefined when it touches no instance and asks for no lease.
@@ -853,7 +879,7 @@ function decideRequest(
 			data: { ...answer, lease: 'refused', recorded: true },
 		}
 	}
-	const decided = availability(store, own, plan.units)
+	const decided = availability(store, own, plan.units, need.reset)
 	if ('wait' in decided)
 		return completed(body.workId, {
 			...answer,
@@ -864,7 +890,7 @@ function decideRequest(
 			retryAfterSeconds: leaseRetrySeconds,
 		})
 	const marker = markerFor(store, need.markerId)
-	const reset = plan.profile.reset
+	const { reset } = need
 	const factory = need.prepares && reset?.owner === 'factory'
 	const prepare: FrozenPrepare | null =
 		need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null
@@ -1039,8 +1065,8 @@ export function recordPrepared(
 	}
 }
 
-// The lease call of a consumer that is one command: the CLI. The prepare command runs in this process,
-// before the reply. A server must not use this call: it stops the process while a command runs.
+// The lease call of a consumer that is one command: the CLI. It waits for the prepare command before the
+// reply. A server must not use this call: it stops the process while a command runs.
 export function leaseResources(store: Store, actor: string | undefined, input: { token: string }): Reply {
 	// The claim is checked before the recovery, which can run commands.
 	liveClaim(store, input.token)
@@ -1049,8 +1075,39 @@ export function leaseResources(store: Store, actor: string | undefined, input: {
 	const prepare = reply.data.prepare as Prepare | null | undefined
 	if (reply.status !== 'completed' || !prepare) return reply
 	startHook(store.workspace, prepare.leaseId, 'prepare', prepare.token)
-	const result = runPrepareHook(store.workspace, prepare.command, prepare.marker, prepare.seconds, prepare.token)
+	const result = prepareInChild(store.workspace, prepare)
 	return endOfPrepare(store, prepare, recordPrepared(store, actor, input, prepare, result))
+}
+
+type PrepareJob = Pick<Prepare, 'command' | 'marker' | 'seconds' | 'token' | 'leaseId'> & { workspace: string }
+
+// A command cannot wait for a child and still see its end, so the CLI waits for a child process that runs
+// runPrepareHook: the same path, time limit, and end as a built-in consumer. The child gives the result.
+function prepareInChild(workspace: string, prepare: Prepare): HookResult {
+	const { command, marker, seconds, token, leaseId } = prepare
+	const job: PrepareJob = { workspace, command, marker, seconds, token, leaseId }
+	const ran = spawnSync(process.execPath, [checkmateScript(), ...prepareChildArgs], {
+		cwd: workspace,
+		input: JSON.stringify(job),
+		encoding: 'utf8',
+		stdio: ['pipe', 'pipe', 'inherit'],
+	})
+	try {
+		return JSON.parse(ran.stdout) as HookResult
+	} catch {
+		return { ok: false, reason: `The prepare command ${command.join(' ')} did not start.` }
+	}
+}
+
+export const prepareChildArgs = ['lease', 'prepare', '--child']
+
+// The child of prepareInChild. It reads the job on standard input and writes the result.
+export async function prepareChild(input: string) {
+	const job = JSON.parse(input) as PrepareJob
+	const never = new AbortController().signal
+	const { workspace, command, marker, seconds, token, leaseId } = job
+	const result = await runPrepareHook(workspace, command, marker, never, seconds, token, leaseId)
+	process.stdout.write(JSON.stringify(result))
 }
 
 // The owner of a prepare hook that gave no prepared target ends the processes of the hook itself: the
@@ -1123,13 +1180,14 @@ export async function leaseStep(
 	const prepare = reply.data.prepare as Prepare | null | undefined
 	if (reply.status !== 'completed' || !prepare) return reply
 	startHook(store.workspace, prepare.leaseId, 'prepare', prepare.token)
-	const result = await runPrepareHookAsync(
+	const result = await runPrepareHook(
 		store.workspace,
 		prepare.command,
 		prepare.marker,
 		input.signal,
 		prepare.seconds,
-		prepare.token
+		prepare.token,
+		prepare.leaseId
 	)
 	return endOfPrepare(
 		store,
@@ -1273,8 +1331,7 @@ export function leaseRules(store: Store, markerId: string, tester = 0) {
 		.filter(([, rule]) => rule.per === 'tester')
 		.map(([kind]) => kind)
 	// A follow-up prepares nothing, so the facts are those of the latest grant that prepared the data.
-	const facts = leases(store, `l.marker_id = ? AND ${has('prepared')}`, markerId).at(-1)?.prepared?.detail.facts as
-		string | undefined
+	const facts = preparedFacts(store, markerId)
 	const lines = facts ? [`Facts for this run (from the prepare command, not secrets): ${facts}`] : []
 	for (const kind of new Set(rows.filter((lease) => lease.kind !== slotKind).map((lease) => lease.kind))) {
 		const ofKind = rows.filter((lease) => lease.kind === kind)
@@ -1358,7 +1415,12 @@ export function leaseBoard(store: Store) {
 		.filter((lease, index) => waitingLeases.findIndex((other) => sameRequest(other, lease)) === index)
 		.map((lease) => {
 			const rows = waitingLeases.filter((other) => sameRequest(other, lease))
-			const decided = availability(store, lease, unitsOf(rows))
+			const decided = availability(
+				store,
+				lease,
+				unitsOf(rows),
+				needOf(store, loadWork(store, lease.workId, new Date()).body).reset
+			)
 			return {
 				...workOf(store, lease.workId),
 				claim: lease.claim,

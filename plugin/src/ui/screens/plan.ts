@@ -23,9 +23,11 @@ import { defectsOutsideFix, fixWorks } from '../../factory-work.ts'
 import { buildWait } from '../../plan-mode.ts'
 import { instanceList } from '../../targets.ts'
 import { exploreAgainInstance, instanceChoice, instanceField } from '../actions.ts'
+import { planLinks } from '../../links.ts'
 import { blockingBanner } from '../components/banner.ts'
 import { boardCell } from '../components/board.ts'
 import { button, formButton } from '../components/button.ts'
+import { linkLabel } from './settings.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { emptyNotice } from '../components/empty-state.ts'
 import { facts } from '../components/facts.ts'
@@ -690,6 +692,39 @@ function nextLine(store: Store, context: Context, subject: string, gaps: Gap[], 
 	</div>`
 }
 
+// The links of Settings > Services that acted for the plan: the work that each requested, or why it requested none.
+function linksList(store: Store, planId: string) {
+	const records = planLinks(store, planId)
+	const workLink = (workId: string) => html`<a href="/work/${workId}" title="${workId}">${shortId(workId)}</a>`
+	const body = dataTable({
+		columns: ['Link', 'After', 'Result'],
+		rows: records.map((item) =>
+			tableRow({
+				cells: [
+					{ content: linkLabel(item.link), attrs: { class: 'e84-nowrap' } },
+					{ content: item.cause ? workLink(item.cause) : '—', attrs: { class: 'e84-nowrap' } },
+					item.workId
+						? html`Requested ${workLink(item.workId)}`
+						: html`Requested nothing. <span class="e84-lower">${item.reason}</span>`,
+				],
+			})
+		),
+	})
+	return { records, body }
+}
+
+function linksSection(store: Store, planId: string) {
+	const { records, body } = linksList(store, planId)
+	return recordSection(
+		'links',
+		'Links',
+		records.length,
+		body,
+		records.some((item) => !item.workId),
+		'links'
+	)
+}
+
 function recordSection(
 	id: string,
 	title: string,
@@ -918,6 +953,7 @@ export function planPage(
 				)}
 				${questionsSection(planId, found, 'record')}
 				${recordSection('decisions', 'Decisions', plan.decisions.length, decisionsList(plan), approving)}
+				${linksSection(store, planId)}
 			</div>
 		</section>
 		<p class="e84-note" data-region="plan-cost">
@@ -1016,6 +1052,7 @@ export function requestPage(store: Store, context: Context, planId: string): Pag
 		],
 	})
 	const review = reviewOf(store, planId)
+	const links = linksList(store, planId)
 	const next =
 		qaWork(store, context, planId, found.status, `/plans/${planId}/request`, 'request-next') ??
 		html`<section
@@ -1054,6 +1091,7 @@ export function requestPage(store: Store, context: Context, planId: string): Pag
 			)}
 			${section('questions', 'Questions', found.questions.length, questionsList(planId, found.questions), 'questions')}
 			${section('explorations', 'Explorations', found.explorations.length, explorationsTable(found.explorations), 'explorations')}
+			${section('links', 'Links', links.records.length, links.body, 'links')}
 			${section('tests', 'Stored tests', 0, storedTestsEmpty(planId, completed), 'tests')}
 		</div>`
 	return {

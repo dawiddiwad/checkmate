@@ -856,7 +856,7 @@ test('One process owns a cleanup command while it can still run: a second settle
 		cleanup: ['/bin/sh', '-c', hook, 'hook', timedOut, ran, release],
 		timeoutSeconds: 1,
 	}
-	owe(opened, 'x-1', reset as Parameters<typeof owe>[2])
+	owe(opened, 'x-1', reset as Parameters<typeof owe>[2], 'lease-1')
 	const settle = `import { closeStore, openStore } from ${JSON.stringify(resolve('plugin/src/store.ts'))}
 		import { settleCleanups } from ${JSON.stringify(resolve('plugin/src/resets.ts'))}
 		import ${JSON.stringify(resolve('plugin/src/oracle.ts'))}
@@ -894,11 +894,11 @@ test('A cleanup that settles keeps a debt that another process added while its c
 		`import { DatabaseSync } from 'node:sqlite'
 		const db = new DatabaseSync(${JSON.stringify(join(workspace, '.checkmate', 'checkmate.db'))})
 		const owed = JSON.parse(db.prepare("SELECT value FROM meta WHERE key = 'cleanupOwed'").get().value)
-		owed.push({ ...owed[0], id: 'x-2', command: ['false'] })
+		owed.push({ ...owed[0], id: 'x-2', leaseId: 'lease-2', command: ['false'] })
 		db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('cleanupOwed', ?)").run(JSON.stringify(owed))`
 	)
 	const reset = { owner: 'checkmate', cleanup: [process.execPath, adds] } as Parameters<typeof owe>[2]
-	owe(opened, 'x-1', reset)
+	owe(opened, 'x-1', reset, 'lease-1')
 	assert.deepEqual(settleCleanups(opened, ['x-1']), [])
 	assert.deepEqual(
 		owedCleanups(opened).map((item) => item.id),

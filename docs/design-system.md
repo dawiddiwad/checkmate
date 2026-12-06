@@ -207,6 +207,8 @@ The service pages show work, leases, and routes. The design has no screen for th
 - The work page frame shows the work type and the subject, for example `ORACLE.ANSWER · CHECKOUT`. The work ID is a fact.
 - Activity shows the open work and the leases before the runs. Each is a data table under a group header. The leases have the subgroups Held, Waiting, and Refused. In an open work row, who and when are on one line. Other facts are on one dimmed second line.
 - Settings › Services is a setup page. QA, Factory, Oracle, Work types, and Next work each have their own Save button.
+- Next work shows each link as a toggle row. When a link is on, a warning notice names the links that are on and says that a link starts paid agent work. When all links are off, an info notice says so.
+- A work that a link requested shows the fact Requested by a link, with the link label. The plan record has a Links section: a data table of each link, the work after which it ran, and the work it requested or why it requested none.
 - The QA work and Factory work of a plan are a single frame with the loop state, the reasons, and numbered options. A request that is open shows Open work instead of the request button.
 - A work that someone holds, that failed, or that expired shows a notice on the record that it decides.
 

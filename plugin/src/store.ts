@@ -14,7 +14,9 @@ export type Reply = {
 	hint?: string
 	data: Record<string, unknown>
 }
-export type Change = { reply: Reply; subjects: string[] }
+// after runs in the same transaction once the operation row exists, so it reads what the change wrote, such as
+// an instance, as a later write reads it.
+export type Change = { reply: Reply; subjects: string[]; after?: () => void }
 export type Store = {
 	db: DatabaseSync
 	workspace: string
@@ -22,12 +24,14 @@ export type Store = {
 	via?: string
 	work?: (at: string) => string | undefined
 	authorize?: (at: string, operation: WriteTarget) => void
+	// What the open write does after its commit: a file that must exist only when the write is stored.
+	committed?: Array<() => void>
 }
 export type WriteTarget = { command: string; subject: string; input?: unknown }
 export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '17'
+const schemaVersion = '18'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -329,6 +333,16 @@ CREATE TABLE work_events (
 	detail TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference}
 ) STRICT;
+CREATE TABLE work_links (
+	link_id TEXT PRIMARY KEY,
+	link TEXT NOT NULL,
+	cause TEXT REFERENCES work(work_id),
+	plan_id TEXT NOT NULL,
+	work_id TEXT REFERENCES work(work_id),
+	reason TEXT,
+	operation_id TEXT NOT NULL ${operationReference},
+	CHECK ((work_id IS NULL) <> (reason IS NULL))
+) STRICT;
 CREATE TABLE resources (
 	target_id TEXT NOT NULL,
 	instance_id TEXT NOT NULL,
@@ -382,6 +396,8 @@ CREATE INDEX work_exploration ON work (body ->> '$.input.explorationId') WHERE t
 CREATE INDEX journal_entries_exploration ON journal_entries (exploration_id);
 CREATE INDEX plan_modes_plan ON plan_modes (plan_id);
 CREATE INDEX work_type ON work (type, work_id, dedupe_key);
+CREATE INDEX work_links_plan ON work_links (plan_id);
+CREATE INDEX work_links_work ON work_links (work_id);
 CREATE VIEW exploration_steps AS
 	SELECT w.body ->> '$.input.explorationId' AS exploration_id, e.rowid AS position, e.work_id, e.at, e.step,
 		e.who AS explorer, e.status, e.detail, e.operation_id
@@ -617,17 +633,23 @@ export function write(
 		prepared.add(store)
 	}
 	store.db.exec('BEGIN IMMEDIATE')
+	store.committed = []
 	try {
 		const id = ulid()
 		const at = new Date().toISOString()
 		workId = store.work?.(at)
 		store.authorize?.(at, operation)
-		const { reply, subjects } = change(id, at, actor)
+		const { reply, subjects, after } = change(id, at, actor)
 		recordOperation(store, { ...operation, id, at, actor }, reply, subjects, workId)
+		after?.()
 		afterWrite!(store, operation, id, at, actor)
 		store.db.exec('COMMIT')
+		const committed = store.committed
+		store.committed = undefined
+		for (const effect of committed) effect()
 		return reply
 	} catch (error) {
+		store.committed = undefined
 		if (store.db.isTransaction) store.db.exec('ROLLBACK')
 		if (isBusy(error)) throw error
 		const reason = error instanceof Error ? error.message : String(error)

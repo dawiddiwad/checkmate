@@ -8,7 +8,8 @@ import { dataFlags, operationAllowed, readinessHint } from './targets.ts'
 import { dataSummary, requireDataFor } from './resets.ts'
 import { observeFromValues } from './recipes.ts'
 import { all, canonical, completed, digest, execute, one, ulid, write } from './store.ts'
-import { decideWait } from './work.ts'
+import { decideWait, waitWorkId } from './work.ts'
+import { reviseAfterAnswer } from './links.ts'
 import { answerWait, approveWait } from './oracle.ts'
 import { requireBuild, softProblems, uncoveredRequirements, unverifiedAssertions } from './contracts.ts'
 import type { PlanDraft, Test } from './contracts.ts'
@@ -1055,7 +1056,8 @@ export function answerGap(store: Store, actor: string | undefined, input: GapAns
 		const source = input.source ?? null
 		if (source !== null) requireText(source, 'source (--source)')
 		requireWellFormed(kind !== 'clarify' || source, 'A clarification needs a source (--source)')
-		decideWait(store, operationId, at, actor, 'gap answer', answerWait(input.planId, input.gapId))
+		const wait = answerWait(input.planId, input.gapId)
+		decideWait(store, operationId, at, actor, 'gap answer', wait)
 		if (input.gapId.includes('/')) {
 			planRequest(store, input.planId)
 			const entry = answerQuestion(store, actor, operationId, {
@@ -1103,6 +1105,12 @@ export function answerGap(store: Store, actor: string | undefined, input: GapAns
 			actor,
 			operationId
 		)
+		reviseAfterAnswer(store, {
+			operationId,
+			at,
+			cause: waitWorkId(store, wait),
+			planId: input.planId,
+		})
 		return {
 			reply: completed(input.planId, {
 				decisionId: id,

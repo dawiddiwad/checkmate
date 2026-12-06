@@ -781,6 +781,11 @@ const nextLinks = [
 	['planAfterBuild', 'Plan after a build', 'A factory.build result requests qa.plan for a plan in plan mode.'],
 ] as const
 const servicesSections = [...routedServices, 'types', 'next'] as const
+
+export function linkLabel(link: string) {
+	if (link === 'exploreAgain') return 'Explore again'
+	return nextLinks.find(([name]) => name === link)?.[1] ?? link
+}
 type ServicesSection = (typeof servicesSections)[number]
 const servicesTitles: Record<ServicesSection, string> = { ...serviceTitles, types: 'Work types', next: 'Next work' }
 
@@ -1012,17 +1017,35 @@ function typesSection(context: Context, services: Services, workspace: string, f
 	)
 }
 
+function onLinks(next: Services['next']) {
+	return [
+		...nextLinks.filter(([name]) => next[name]).map(([, label]) => label),
+		...(next.exploreAgain.on ? [`Explore again (up to ${next.exploreAgain.maxExplorations} for each build)`] : []),
+	]
+}
+
 function nextSection(context: Context, services: Services, form: ServicesForm | null) {
 	const { next } = services
+	const on = onLinks(next)
 	const linkRow = (name: string, label: string, on: boolean, help: string) =>
 		servicesRow(`next-${name}`, label, toggle(`next-${name}`, name, on), help)
 	return titledFrame(
 		'service-next-h',
 		'Next work',
 		html`<p class="e84-setup__desc e84-lower">
-				By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work.
-				These links are saved now. In this version no link requests work yet.
+				By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. A
+				link that is on requests its next work in the write of its trigger, through the route of that work. A
+				link that cannot request records why on the plan page.
 			</p>
+			${notice({
+				kind: on.length ? 'warn' : 'info',
+				content: on.length
+					? html`<p class="e84-lower">
+							<strong>On: ${on.join(', ')}.</strong> A link starts paid agent work with nobody asking,
+							when the route of its work is the built-in agent.
+						</p>`
+					: html`<p class="e84-lower">All links are off. Nothing requests work automatically.</p>`,
+			})}
 			${sectionForm(
 				context,
 				'next',

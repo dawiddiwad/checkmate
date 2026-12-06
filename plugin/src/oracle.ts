@@ -29,7 +29,7 @@ export function permitWait(askerId: string, requestId: string): Wait {
 	return waitOf('oracle.permit', askerId, requestId)
 }
 
-const decisionCommands: Record<string, string[]> = {
+export const decisionCommands: Record<string, string[]> = {
 	'oracle.answer': ['gap answer'],
 	'oracle.approve': ['plan approve', 'plan reject'],
 	'oracle.accept': ['result accept', 'result reject'],
@@ -300,7 +300,7 @@ export function syncOracleWork(store: Store, _operation: unknown, operationId: s
 			)
 	for (const work of kept) {
 		if (work.state === 'unreadable' || waits.has(work.dedupeKey) || underivable(problems, work)) continue
-		const ended = work.state === 'failed' || work.state === 'expired'
+		const ended = work.state === 'failed' || work.state === 'expired' || work.state === 'cancelled'
 		isolated(store, () =>
 			ended
 				? endWait(store, work.workId, operationId, at)

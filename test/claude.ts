@@ -42,6 +42,8 @@ const resumed = after('--resume') ?? after('--session') ?? after('--fork')
 const streamed = args.includes('stream-json')
 const role = streamed
 	? 'request'
+	: process.env.CHECKMATE_TOOL_ROLE === 'oracle'
+	? 'oracle'
 	: (args.includes('--fork-session') || args.includes('--fork'))
 	? 'recorder'
 	: /^Write the rules /.test(prompt)
@@ -70,7 +72,7 @@ if (process.env.FAKE_FOLLOW_STRAY && role === 'follower') writeFileSync('follow-
 appendFileSync(process.env.FAKE_CLAUDE_CALL, JSON.stringify({ role, args, prompt, cwd: process.cwd(), env, maestro, work, session, toolSession: process.env.PLAYWRIGHT_CLI_SESSION, pid: process.pid, actor: process.env.CHECKMATE_ACTOR }) + '\\n')
 const replies = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_REPLIES, 'utf8'))
 const chosen = replies[role]
-const reply = chosen && typeof chosen === 'object' && !Array.isArray(chosen) ? chosen[resumed ?? ''] ?? chosen['*'] ?? (streamed ? chosen : undefined) : chosen
+const reply = chosen && typeof chosen === 'object' && !Array.isArray(chosen) ? chosen[resumed ?? ''] ?? chosen['*'] ?? (streamed || role === 'oracle' ? chosen : undefined) : chosen
 const replayPath = role === 'rules' ? process.env.FAKE_RULES_REPLAY : (role === 'tester' || role === 'recorder') ? process.env.FAKE_CLAUDE_REPLAY : undefined
 if (replayPath) {
 	import(require('node:url').pathToFileURL(replayPath).href)
@@ -79,6 +81,18 @@ if (replayPath) {
 		.catch((error) => { process.stderr.write(String(error)); process.exitCode = 1 })
 } else if (streamed) {
 	streamRequest(reply).then(() => process.exit(0))
+} else if (role === 'oracle') {
+	runCommands(reply.before ?? [])
+	import(require('node:url').pathToFileURL(process.env.FAKE_CHECKMATE_CLI).href)
+		.then(async ({ actionToolDefinitions, callActionTool }) => {
+			const [tool] = actionToolDefinitions(process.env)
+			for (const argv of reply.run ?? []) {
+				const result = await callActionTool(tool.name, { argv }, process.cwd(), process.env)
+				appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, JSON.stringify(result) + '\\n')
+			}
+			finish(JSON.stringify(reply.response))
+		})
+		.catch((error) => { process.stderr.write(String(error)); process.exitCode = 1 })
 } else if (reply === '!fail') {
 	process.stderr.write('API error: overloaded\\n')
 	process.exit(2)
@@ -128,7 +142,7 @@ function finish(result) {
 		return
 	}
 	process.stdout.write(
-		JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result, session_id: session, total_cost_usd: 0.25, duration_ms: 1000 })
+		JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result, session_id: session, total_cost_usd: 0.25, duration_ms: 1000, ...(role === 'oracle' ? { structured_output: reply.response } : {}) })
 	)
 }
 async function askHooks(asking) {
@@ -189,14 +203,7 @@ async function streamRequest(reply) {
 		const answer = await askHooks(asking)
 		if (answer.includes('"behavior":"deny"')) denials.push({ tool_name: asking.name, tool_input: asking.input })
 	}
-	for (const item of spec.run ?? []) {
-		const argv = Array.isArray(item) ? item : item.argv
-		const env = { ...process.env }
-		for (const [name, value] of Object.entries(item.env ?? {})) value === null ? delete env[name] : (env[name] = value)
-		const done = require('node:child_process').spawnSync(process.execPath, [process.env.FAKE_CHECKMATE_CLI, ...argv, '--workspace', process.cwd()], { encoding: 'utf8', env, input: item.stdin ?? '' })
-		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'ran ' + argv.join(' ') + ' ' + done.status + '\\n')
-		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'said ' + JSON.stringify((done.stdout + done.stderr).trim()) + '\\n')
-	}
+	runCommands(spec.run ?? [])
 	if (spec.spawn) {
 		// A detached child with the owner mark, and a child in the group of this host without the mark.
 		const { spawn } = require('node:child_process')
@@ -224,6 +231,16 @@ async function streamRequest(reply) {
 	if (spec.noResult) return
 	emit({ type: 'result', subtype: spec.isError ? 'error_during_execution' : 'success', is_error: Boolean(spec.isError), result: spec.result ?? 'Done.', session_id: session, total_cost_usd: spec.cost ?? 0.06, model_usage_since_last_result: spec.currentUsage, duration_ms: 1000, permission_denials: denials })
 }
+function runCommands(commands) {
+	for (const item of commands) {
+		const argv = Array.isArray(item) ? item : item.argv
+		const env = { ...process.env }
+		for (const [name, value] of Object.entries(item.env ?? {})) value === null ? delete env[name] : (env[name] = value)
+		const done = require('node:child_process').spawnSync(process.execPath, [process.env.FAKE_CHECKMATE_CLI, ...argv, '--workspace', process.cwd()], { encoding: 'utf8', env, input: item.stdin ?? '' })
+		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'ran ' + argv.join(' ') + ' ' + done.status + '\\n')
+		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'said ' + JSON.stringify((done.stdout + done.stderr).trim()) + '\\n')
+	}
+}
 `
 
 export type FakeReplies = Partial<
@@ -239,6 +256,7 @@ export type FakeReplies = Partial<
 		| 'rules-repair'
 		| 'piUsage'
 		| 'request'
+		| 'oracle'
 		| 'models',
 		unknown
 	>

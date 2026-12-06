@@ -503,7 +503,14 @@ test('S6: the exploration ends as its work ends, in one transaction: completed w
 	assert.deepEqual(follow.next, [`checkmate explore next ${completed.explorationId}`])
 	const [followWork] = await query(`SELECT type FROM work WHERE work_id = '${follow.workId}'`)
 	assert.equal(followWork.type, 'qa.follow')
-	assert.equal((await drive(completed.explorationId)).code, 0)
+	assert.equal(
+		(
+			await drive(completed.explorationId, [
+				{ kind: 'question', id: 'Q2', question: 'Does the discount apply to a second item?' },
+			])
+		).code,
+		0
+	)
 	assert.deepEqual(await ends(completed.explorationId, follow.workId, 'followed'), ['completed', 'result'])
 	assert.equal((await ok('explore', 'status', completed.explorationId)).follow, 'completed')
 
@@ -546,11 +553,11 @@ test('S6: the exploration ends as its work ends, in one transaction: completed w
 		'gap',
 		'answer',
 		'cart',
-		'a1/Q1',
+		'a1/Q2',
 		'--kind',
 		'clarify',
 		'--value',
-		'The loyalty discount stays.',
+		'The discount applies to both items.',
 		'--source',
 		'oracle',
 		'--rationale',

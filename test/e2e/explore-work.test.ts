@@ -840,20 +840,20 @@ test('A read ends no process. The recover command and a late stop end the proces
 	await gone([second.testers.a1], 3000)
 })
 
-test('One process owns a cleanup command while it can still run: a second settler starts no second command and reports it, also when the command ignores its stop signal after its time limit — a cleanup command that runs twice.', async ({
+test('A bounded cleanup ends a command that ignores SIGTERM, and a second settler cannot run it while its owner is alive.', async ({
 	t,
 }) => {
 	const workspace = directory(t)
 	const opened = store(t, workspace)
 	const ran = join(workspace, 'ran.txt')
 	const timedOut = join(workspace, 'timed-out')
-	const release = join(workspace, 'release-hook')
+	const pid = join(workspace, 'cleanup.pid')
 	// A shell sets its trap at once. A node hook sets its handler only after node starts, which can take longer
 	// than the time limit on a loaded machine: the signal then ends the hook instead of being ignored.
-	const hook = `trap 'touch "$1"' TERM; echo ran >> "$2"; while [ ! -e "$3" ]; do sleep 0.05; done`
+	const hook = `trap 'touch "$1"' TERM; echo $$ > "$3"; echo ran >> "$2"; while :; do sleep 0.05; done`
 	const reset = {
 		owner: 'checkmate',
-		cleanup: ['/bin/sh', '-c', hook, 'hook', timedOut, ran, release],
+		cleanup: ['/bin/sh', '-c', hook, 'hook', timedOut, ran, pid],
 		timeoutSeconds: 1,
 	}
 	owe(opened, 'x-1', reset as Parameters<typeof owe>[2], 'lease-1')
@@ -868,16 +868,25 @@ test('One process owns a cleanup command while it can still run: a second settle
 		cwd: workspace,
 		stdio: ['ignore', 'pipe', 'inherit'],
 	})
+	let output = ''
+	child.stdout.on('data', (part) => (output += part))
 	const owner = once(child, 'close')
 	try {
 		await until(() => existsSync(timedOut), 'The cleanup command did not receive its timeout signal.')
 		const failures = settleCleanups(opened, ['x-1'])
 		assert.match(failures.join(' '), /^x-1: cleanup .* still runs: process \d+ runs it$/)
-		assert.equal(owedCleanups(opened).length, 1)
-	} finally {
-		writeFileSync(release, '')
+		await until(() => child.exitCode !== null, 'The cleanup did not return after its time limit.', 12000)
 		const [code] = await owner
 		assert.equal(code, 0)
+		assert.match(output, /timed out after 1 seconds/)
+		assert.equal(alive(Number(readFileSync(pid, 'utf8'))), false)
+		assert.equal(owedCleanups(opened).length, 1)
+	} finally {
+		if (existsSync(pid)) {
+			const running = Number(readFileSync(pid, 'utf8'))
+			if (alive(running)) process.kill(running, 'SIGKILL')
+		}
+		await owner
 	}
 	assert.equal(readFileSync(ran, 'utf8'), 'ran\n')
 })

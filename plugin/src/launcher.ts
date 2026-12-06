@@ -1235,7 +1235,7 @@ async function workerStage(run: Stagework) {
 }
 
 function checkReasons(store: Store, work: WorkBody) {
-	return workTypes[work.type].check(store, work, null)
+	return workTypes[work.type].check(store, work, null, new Date())
 }
 
 function causeOf(failure: Error) {

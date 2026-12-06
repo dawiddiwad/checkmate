@@ -12,6 +12,7 @@ import {
 	reportWork,
 	requireClaimNumber,
 	requireTakeable,
+	settleFences,
 	settleWork,
 	startRunnerOf,
 	earlierRunnerText,
@@ -466,6 +467,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	const workWatch = setInterval(() => {
 		try {
 			settleWork(store)
+			settleFences(store)
 			endLostProcesses(store)
 			// It runs no command, so it is safe in the server. The data is free only after the processes are gone.
 			requestFactoryCleanups(store)

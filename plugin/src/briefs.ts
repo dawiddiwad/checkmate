@@ -209,6 +209,7 @@ export function followBrief(
 		'Test the points that these answers decide, on the same build.',
 		...(leaseRules
 			? [
+					'Use the prepare facts of this turn. The data of an earlier turn may have been removed.',
 					'A leased resource that an earlier turn gave you is not yours now. Do not use it. These lines are for this turn:',
 					...(leaseRules.some((line) => line.startsWith('Leased '))
 						? leaseRules

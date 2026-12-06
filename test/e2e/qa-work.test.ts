@@ -809,6 +809,29 @@ else {
 const dataLog = (workspace: string) =>
 	existsSync(join(workspace, 'data.log')) ? readFileSync(join(workspace, 'data.log'), 'utf8').trim().split('\n') : []
 
+test('A hook-free account limit blocks hand-driven run records until qa.execute holds its lease.', async ({ t }) => {
+	const { ok, run, route, runReady, holdSlot } = await prepared(t)
+	await runReady()
+	await ok(['target', 'lease', 'set', 'shop', 'account', '--per', 'work'])
+	await ok(['target', 'resource', 'add', 'shop', 'local', 'account', 'one'])
+	const holder = await holdSlot()
+	const args = ['run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-']
+	const outside = await run(args, 'HTTP 200: 240')
+	assert.equal(outside.code, 1, outside.output)
+	assert.match(outside.output, /requires a ready lease/)
+	await route({ consumer: 'human' })
+	const work = await ok(['qa', 'execute', 'run-1'])
+	const { token } = await ok(['work', 'claim', work.workId, '--consumer', 'ada', '--kind', 'human'])
+	const env = { CHECKMATE_WORK: token }
+	assert.equal((await ok(['lease', 'request'], '', env)).lease, 'waiting')
+	const unleased = await run(args, 'HTTP 200: 240', env)
+	assert.equal(unleased.code, 1, unleased.output)
+	assert.match(unleased.output, /requires a ready lease/)
+	await ok(['work', 'cancel', holder, '--reason', 'The account is free.'])
+	assert.equal((await ok(['lease', 'request'], '', env)).lease, 'granted')
+	await ok(args, 'HTTP 200: 240', env)
+})
+
 test('A run that a person drives by hand on a target with a reset command records a test only under the claim of its qa.execute work with its lease: run begin prepares nothing, the grant prepares, the cleanup runs after the release, and the next work after a cancel prepares again and owes again — a run that tests on data that another holder resets, or on data that its cleanup removed.', async ({
 	t,
 }) => {

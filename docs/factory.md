@@ -329,8 +329,8 @@ While the work is open, the status names it: `Factory work <workId> (factory.bui
    `factory fix` takes each open defect of the plan that is in no open fix work and in no testable delivery: the claims and the runs with open defects. `claim handoff` takes only the claims that you name. A claim must be open, and `observed`, `confirmed`, or `accepted`. A claim or a run is in one open fix work at most. The claim view shows the work in `fix`, and `checkmate claim list` prints `fix=<workId>:<state>`.
 
 3. Factory fixes the defects, starts the fixed build, and finishes the work with the build and the instance. The build must be new: no instance of the target serves it or served it, and the plan has not tested it. The instance is new, or it is an active instance that Factory redeploys. See [Deliver each build to one instance](#deliver-each-build-to-one-instance). The reply retires no instance. Retire an old instance with `checkmate target instance retire`.
-4. Checkmate records the delivery in the finish write. The delivery is testable while its instance is active and serves its build. When testable deliveries cover each open defect, the status is `needs_retest` on QA: `Factory delivered build shop-build-2 on instance fix-2 for C1, C2 (work <workId>).` When a defect is in no testable delivery, the status stays `defects_open` on Factory. It names each testable delivery with its retest line, and the lines that request a fix of the other defects.
-5. Read the `next` lines and request the retest. Checkmate does not request it. For a claim:
+4. Checkmate records the delivery in the finish write. The delivery is testable while its instance is active and serves its build, until the plan records evidence on that build. If a retest ends without evidence, test the same delivery again. The open defects stay out of new fix requests. When testable deliveries cover each open defect, the status is `needs_retest` on QA: `Factory delivered build shop-build-2 on instance fix-2 for C1, C2 (work <workId>).` When a defect is in no testable delivery, the status stays `defects_open` on Factory. It names each testable delivery with its retest line, and the lines that request a fix of the other defects.
+5. Read the `next` lines and request the retest. If `retestAfterBuild` is on, Checkmate requests it after the delivery. To request a retest for a claim by hand:
 
    ```sh
    checkmate test SHOP-12 --build shop-build-2 --instance fix-2 --allow Read --allow Bash
@@ -354,7 +354,7 @@ A redeploy has these rules:
 
 - The build is new. Checkmate refuses a build that `staging` or another instance served before.
 - The instance is active. When the reply gives `instance`, its values must be the stored values.
-- No test uses the instance. Checkmate refuses the finish while a lease holds it, a cleanup of its data is owed, a run on it has no result, or an exploration on it is running. The reason names the use. The claim stays open, so finish again when the instance is free, or deliver to a new instance ID.
+- No test uses the instance. Checkmate refuses the finish while a lease holds it, a cleanup of its data is owed, a run on it has no result, an exploration on it is running, or open QA work needs the instance. The reason names the use. The claim stays open, so finish again when the instance is free, or deliver to a new instance ID.
 
 To stop a fix, cancel its work: `checkmate work cancel <workId> --reason "<why>"`. Then request the fix again.
 
@@ -604,4 +604,4 @@ The slot of a Factory grant stays one slot until its hold ends, also when you ch
 Know these limits:
 
 - Checkmate does not know the processes of an external Factory. After a cancel of the prepare work, the Factory consumer must stop its own prepare.
-- Only the grant of an exploration requests `factory.prepare`. A run gets no Factory prepare and no Factory cleanup. Give each run fresh data in another way.
+- Each grant that prepares data requests `factory.prepare`. This includes explorations, their follow-ups, and run execution. Each grant incurs its own Factory cleanup.

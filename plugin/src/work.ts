@@ -112,7 +112,7 @@ export type WorkBody = Work
 export type WorkType = {
 	writes?: readonly string[]
 	input: (value: unknown) => unknown
-	check: (store: Store, work: WorkBody, reply: unknown) => string[]
+	check: (store: Store, work: WorkBody, reply: unknown, now: Date) => string[]
 	complete?: (
 		store: Store,
 		work: WorkBody,
@@ -1059,7 +1059,7 @@ export function finishWork(
 				`Work type ${body.type} has no completion check in this version.`
 			)
 			const reply = input.reply ?? null
-			const reasons = types[body.type].check(store, body, reply)
+			const reasons = types[body.type].check(store, body, reply, new Date(at))
 			if (reasons.length)
 				return {
 					reply: {
@@ -1083,6 +1083,30 @@ export function finishWork(
 }
 
 // detail is what a built-in consumer knows about the failure. It goes to the failed step of the work type.
+export function recordWorkFailure(
+	store: Store,
+	body: WorkBody,
+	claim: ReturnType<typeof liveClaim>['claim'],
+	cause: (typeof failCauses)[number],
+	reasons: string[],
+	operationId: string,
+	at: string,
+	detail: Record<string, unknown> = {}
+) {
+	addEvent(
+		store,
+		body.workId,
+		{
+			step: 'failed',
+			who: claim.consumer,
+			detail: { claim: claim.attempt, tokenSha256: claim.tokenSha256, cause, reasons },
+		},
+		operationId,
+		at
+	)
+	workTypes[body.type]?.failed?.(store, body, operationId, at, reasons, detail)
+}
+
 export function failWork(
 	store: Store,
 	actor: string | undefined,
@@ -1114,19 +1138,7 @@ export function failWork(
 				}
 			}
 			const { body, claim } = liveClaim(store, input.token, new Date(at))
-			addEvent(
-				store,
-				body.workId,
-				{
-					step: 'failed',
-					who: claim.consumer,
-					detail: { claim: claim.attempt, tokenSha256: claim.tokenSha256, cause, reasons: input.reasons },
-				},
-				operationId,
-				at
-			)
-			if (Object.hasOwn(workTypes, body.type))
-				workTypes[body.type].failed?.(store, body, operationId, at, input.reasons, detail)
+			recordWorkFailure(store, body, claim, cause, input.reasons, operationId, at, detail)
 			return {
 				reply: completed(body.workId, {
 					workId: body.workId,
@@ -1659,10 +1671,11 @@ export function waitWork(store: Store, workId: string, seconds: number): Reply {
 }
 
 export function checkWork(store: Store, workId: string, reply: unknown, types: WorkTypes = workTypes) {
-	const { body } = loadWork(store, workId, new Date())
+	const now = new Date()
+	const { body } = loadWork(store, workId, now)
 	if (!Object.hasOwn(types, body.type)) return { known: false, reasons: [] }
 	try {
-		return { known: true, reasons: types[body.type].check(store, body, reply) }
+		return { known: true, reasons: types[body.type].check(store, body, reply, now) }
 	} catch (error) {
 		return { known: true, reasons: [error instanceof Error ? error.message : String(error)] }
 	}

@@ -261,6 +261,8 @@ function messageOf(error: unknown) {
 // The checks of a delivered build. A bad reply gives reasons and never throws.
 function deliveryCheck(store: Store, work: WorkBody, expected: string | null, reply: unknown) {
 	const { planId, targetId } = work.input as WorkFactoryBuild | WorkFactoryFix
+	if (reply === null)
+		return ['Give the build and its instance in the reply: build, instanceId, and instance with its entries.']
 	const problems = schemaProblems('factory-delivery', reply)
 	if (problems.length) return problems.map((problem) => problem.text)
 	const delivery = reply as FactoryDelivery

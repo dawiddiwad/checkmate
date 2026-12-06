@@ -239,7 +239,11 @@ export function dataHooks(reset: Profile['reset']) {
 // the run has a cleanup that the grant owes.
 function testedRun(store: Store, runId: string, at: string) {
 	const run = startedRun(store, runId, at)
-	if (run.request.findingsOf || !dataHooks(targetRevision(store, run.row.target_id).profile.reset)) return run
+	if (
+		run.request.findingsOf ||
+		!dataHooks(targetRevision(store, run.row.target_id, run.row.target_revision).profile.reset)
+	)
+		return run
 	const under = store.work?.(at)
 	requireCondition(
 		under !== undefined && readySlot(store, under, run.row.target_id, run.row.instance_id),

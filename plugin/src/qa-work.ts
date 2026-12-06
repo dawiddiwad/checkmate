@@ -88,19 +88,33 @@ export function noNeeds(): undefined {
 // no data.
 export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
 	const { planId, instance } = work.input as WorkQaPlan
-	const targetId = planRequest(store, planId).target.profile.targetId
-	return { targetId, instanceId: instance, testers: 1, markerId: planId, prepares: false }
+	const { profile } = planRequest(store, planId).target
+	return {
+		targetId: profile.targetId,
+		instanceId: instance,
+		testers: 1,
+		markerId: planId,
+		prepares: false,
+		reset: profile.reset,
+	}
 }
 
-// A run holds a slot of its instance and one account while its work executes it. The grant prepares the data
-// of the run and owes its cleanup. A resumed run with a recorded outcome keeps its data: a second prepare would
-// reset the data of the tests that the earlier attempt closed.
+// A run holds a slot of its instance and one account while its work executes it. Each grant prepares the data of
+// the run and owes its cleanup: the free rule runs the cleanup of the earlier grant before a later grant, so
+// no grant continues on data that a cleanup removed. The data reset is the one of the profile that the run is
+// pinned to.
 export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 	const { runId } = work.input as WorkQaExecute
 	const run = one<RunRow>(store, 'SELECT * FROM runs WHERE run_id = ?', runId)
 	requireCondition(run, `Unknown run: ${runId}.`)
-	const prepares = runOutcomes(store, runId).size === 0
-	return { targetId: run.target_id, instanceId: run.instance_id, testers: 1, markerId: runId, prepares }
+	return {
+		targetId: run.target_id,
+		instanceId: run.instance_id,
+		testers: 1,
+		markerId: runId,
+		prepares: true,
+		reset: runProfile(store, run).reset,
+	}
 }
 
 // The harness that the request fixed for the built-in consumer.

@@ -16506,7 +16506,7 @@ function runHook(workspace2, command, marker, seconds, phase, mark2 = {}) {
 function runPrepareHook(workspace2, command, marker, seconds, token) {
   return runHook(workspace2, command, marker, seconds, "prepare", { [hookName]: token });
 }
-function runPrepareHookAsync(workspace2, command, marker, signal, seconds, token, env = { ...process.env, ...ownerEnv() }) {
+function runPrepareHookAsync(workspace2, command, marker, signal, seconds, token, key2, env = { ...process.env, ...ownerEnv() }) {
   return new Promise((resolve12) => {
     const child = spawn4(command[0], command.slice(1), {
       cwd: workspace2,
@@ -16517,7 +16517,7 @@ function runPrepareHookAsync(workspace2, command, marker, signal, seconds, token
     let stdout = "";
     let started = true;
     let timedOut = false;
-    const stop = () => signalHeld(child, "SIGTERM");
+    const stop = () => endHook(workspace2, key2, "prepare");
     const timer = setTimeout(() => {
       timedOut = true;
       stop();
@@ -16593,9 +16593,6 @@ function openHooks(workspace2, phase) {
   if (!existsSync4(folder)) return [];
   return readdirSync2(folder).flatMap((name2) => name2.endsWith(`.${phase}`) ? [name2.slice(0, -phase.length - 1)] : []);
 }
-function debtKey(debt) {
-  return debt.leaseId ?? debt.id;
-}
 function owedCleanups(store) {
   const row2 = one(store, "SELECT value FROM meta WHERE key = ?", owedKey);
   return row2 ? JSON.parse(row2.value) : [];
@@ -16618,13 +16615,13 @@ function owe(store, id2, reset, leaseId) {
   if (!reset?.cleanup) return;
   const debt = {
     id: id2,
-    ...leaseId ? { leaseId } : {},
+    leaseId,
     marker: markerFor(store, id2),
     command: reset.cleanup,
     workspace: store.workspace,
     timeoutSeconds: hookSeconds(reset)
   };
-  changeOwed(store, (items2) => [...items2.filter((item) => debtKey(item) !== debtKey(debt)), debt]);
+  changeOwed(store, (items2) => [...items2.filter((item) => item.leaseId !== debt.leaseId), debt]);
 }
 var leaseInUse;
 function gateCleanups(gate2) {
@@ -16634,7 +16631,7 @@ function settlerText(debt) {
   return debt.settling && ownerLives(debt.settling) ? `still runs: process ${debt.settling.pid} runs it` : void 0;
 }
 function inUseText(store, debt) {
-  const used = debt.leaseId && leaseInUse(store, debt.leaseId);
+  const used = leaseInUse(store, debt.leaseId);
   return used ? `did not start: ${used}` : void 0;
 }
 var leftText = "still runs: its processes are not proven gone. Run checkmate work recover.";
@@ -16644,7 +16641,7 @@ function takeDebt(store, key2, operation) {
   const take = () => changeOwed(
     store,
     (items2) => items2.map((item) => {
-      if (debtKey(item) !== key2) return item;
+      if (item.leaseId !== key2) return item;
       const held2 = settlerText(item) ?? inUseText(store, item);
       if (held2) {
         taken = { held: held2 };
@@ -16666,7 +16663,7 @@ function forgetCleanup(store, id2) {
   let held2;
   changeOwed(store, (items2) => {
     held2 = items2.filter((item) => item.id === id2).map(
-      (item) => settlerText(item) ?? (hookOpen(store.workspace, debtKey(item), "cleanup") ? leftText : inUseText(store, item))
+      (item) => settlerText(item) ?? (hookOpen(store.workspace, item.leaseId, "cleanup") ? leftText : inUseText(store, item))
     ).find(Boolean);
     return held2 ? items2 : items2.filter((item) => item.id !== id2);
   });
@@ -16675,7 +16672,7 @@ function forgetCleanup(store, id2) {
 function settleCleanups(store, ids2, operation) {
   const failures = [];
   for (const listed2 of owedCleanups(store).filter((entry2) => ids2.includes(entry2.id))) {
-    const key2 = debtKey(listed2);
+    const key2 = listed2.leaseId;
     const fail2 = (text3) => failures.push(`${listed2.id}: cleanup ${listed2.command.join(" ")} ${text3}`);
     const taken = takeDebt(store, key2, operation);
     if (!taken) continue;
@@ -16696,7 +16693,7 @@ function settleCleanups(store, ids2, operation) {
       env: { ...process.env, CHECKMATE_MARKER: debt.marker, [hookName]: token }
     });
     const left = endHook(store.workspace, key2, "cleanup");
-    const mine = (entry2) => debtKey(entry2) === key2 && entry2.settling?.token === token;
+    const mine = (entry2) => entry2.leaseId === key2 && entry2.settling?.token === token;
     if (left) fail2(`still runs: ${left}`);
     else if (result.status !== 0) {
       fail2(`exited ${result.status}`);
@@ -18418,7 +18415,7 @@ function resultCoverage(plan, tests, newGaps) {
 
 // plugin/src/plans.ts
 import { existsSync as existsSync12, readFileSync as readFileSync15 } from "node:fs";
-import { basename as basename3, extname as extname2, join as join20 } from "node:path";
+import { basename as basename3, extname as extname2, join as join19 } from "node:path";
 
 // plugin/src/work.ts
 import { spawn as spawn10 } from "node:child_process";
@@ -18434,7 +18431,7 @@ import {
   statSync as statSync5,
   writeFileSync as writeFileSync6
 } from "node:fs";
-import { join as join18 } from "node:path";
+import { join as join17 } from "node:path";
 
 // plugin/src/model-catalog.ts
 import { execFile, spawn as spawn5 } from "node:child_process";
@@ -19570,6 +19567,2100 @@ var exploration_schema_default = {
 
 // plugin/src/leases.ts
 import { spawn as spawn6 } from "node:child_process";
+
+// plugin/src/cleanups.ts
+function settleEnded(store) {
+  endLostHooks(store);
+  const ended = owedCleanups(store).filter((item) => !leaseInUse2(store, item.leaseId)).map((item) => item.id);
+  const failures = ended.length ? settleCleanups(store, ended) : [];
+  requestFactoryCleanups(store);
+  return failures;
+}
+function owedLines(store) {
+  return owedCleanups(store).map((item) => `Cleanup owed by ${item.id}: checkmate cleanup ${item.id}`);
+}
+
+// plugin/src/leases.ts
+var leaseRetrySeconds = 5;
+var recoverSeconds = 120;
+var leasesSubject = "leases";
+var leasesActor = "checkmate:leases";
+var steps2 = ["requested", "granted", "preparing", "prepared", "prepare_failed", "released", "refused"];
+var stepColumns = steps2.map(
+  (step) => `(SELECT json_object('at', e.at, 'detail', json(e.detail)) FROM lease_events e
+				WHERE e.lease_id = l.lease_id AND e.step = '${step}' ORDER BY e.rowid DESC LIMIT 1) AS ${step}`
+).join(", ");
+var has = (step) => `EXISTS (SELECT 1 FROM lease_events e WHERE e.lease_id = l.lease_id AND e.step = '${step}')`;
+var waitingRows = `NOT ${has("granted")} AND NOT ${has("released")} AND NOT ${has("refused")}`;
+function leases(store, where, ...parameters) {
+  return all(
+    store,
+    `SELECT l.rowid AS position, l.lease_id, l.work_id, l.claim, l.target_id, l.instance_id, l.kind,
+			l.marker_id, ${stepColumns} FROM leases l WHERE ${where} ORDER BY l.rowid`,
+    ...parameters
+  ).map((row2) => ({
+    leaseId: row2.lease_id,
+    workId: row2.work_id,
+    claim: row2.claim,
+    targetId: row2.target_id,
+    instanceId: row2.instance_id,
+    kind: row2.kind,
+    markerId: row2.marker_id,
+    order: row2.position,
+    requested: row2.requested ? JSON.parse(row2.requested) : null,
+    granted: row2.granted ? JSON.parse(row2.granted) : null,
+    preparing: row2.preparing ? JSON.parse(row2.preparing) : null,
+    prepared: row2.prepared ? JSON.parse(row2.prepared) : null,
+    prepare_failed: row2.prepare_failed ? JSON.parse(row2.prepare_failed) : null,
+    released: row2.released ? JSON.parse(row2.released) : null,
+    refused: row2.refused ? JSON.parse(row2.refused) : null
+  }));
+}
+function leaseState(lease) {
+  if (lease.refused) return "refused";
+  if (lease.released) return "released";
+  return lease.granted ? "granted" : "waiting";
+}
+function addEvent2(store, leaseId, step, detail, operationId, at2) {
+  execute(
+    store,
+    "INSERT INTO lease_events (lease_id, at, step, detail, operation_id) VALUES (?, ?, ?, ?, ?)",
+    leaseId,
+    at2,
+    step,
+    canonical(detail),
+    operationId
+  );
+}
+function resourceList(store, targetId, instanceId) {
+  return all(
+    store,
+    `SELECT r.instance_id, r.kind, r.resource_id, r.body, EXISTS (SELECT 1 FROM resource_retirements x
+				WHERE x.target_id = r.target_id AND x.instance_id = r.instance_id AND x.kind = r.kind
+				AND x.resource_id = r.resource_id) AS retired
+			FROM resources r WHERE r.target_id = ? AND (? IS NULL OR r.instance_id = ?) ORDER BY r.rowid`,
+    targetId,
+    instanceId ?? null,
+    instanceId ?? null
+  ).map((row2) => {
+    const body = JSON.parse(row2.body);
+    return {
+      targetId,
+      instanceId: row2.instance_id,
+      kind: row2.kind,
+      resourceId: row2.resource_id,
+      references: body.references ?? [],
+      facts: body.facts ?? null,
+      retired: Boolean(row2.retired)
+    };
+  });
+}
+function pool(store, targetId, instanceId, kind) {
+  return resourceList(store, targetId, instanceId).filter((item) => item.kind === kind && !item.retired);
+}
+function addResource(store, actor, input) {
+  return write(store, { actor, command: "target resource add", subject: input.targetId, input }, (operationId) => {
+    const instance = findInstance(store, input.targetId, input.instanceId);
+    const kind = requireIdentifier(input.kind, "resource kind");
+    const resourceId = requireIdentifier(input.resourceId, "resource ID");
+    const subject = `${input.targetId}/${input.instanceId}/${kind}/${resourceId}`;
+    requireCondition(kind !== slotKind, `The kind ${slotKind} is the slot of an instance. Use another kind.`);
+    requireCondition(!instance.retired, `Instance ${input.targetId}/${input.instanceId} is retired.`);
+    const body = canonical(validate("resource", input.resource));
+    const existing = resourceList(store, input.targetId, input.instanceId).find(
+      (item) => item.kind === kind && item.resourceId === resourceId
+    );
+    if (existing) {
+      requireCondition(!existing.retired, `Resource ${subject} is retired. Use a new resource ID.`);
+      const stored = one(
+        store,
+        "SELECT body FROM resources WHERE target_id = ? AND instance_id = ? AND kind = ? AND resource_id = ?",
+        input.targetId,
+        input.instanceId,
+        kind,
+        resourceId
+      ).body;
+      requireCondition(
+        stored === body,
+        `Resource ${subject} exists. A resource does not change. Retire it and use a new resource ID.`
+      );
+      return { reply: completed(subject, { kind, resourceId, recorded: false }), subjects: [] };
+    }
+    execute(
+      store,
+      "INSERT INTO resources (target_id, instance_id, kind, resource_id, body, operation_id) VALUES (?, ?, ?, ?, ?, ?)",
+      input.targetId,
+      input.instanceId,
+      kind,
+      resourceId,
+      body,
+      operationId
+    );
+    return {
+      reply: completed(subject, { kind, resourceId, recorded: true }),
+      subjects: [`target:${input.targetId}`, leasesSubject]
+    };
+  });
+}
+function retireResource(store, actor, input) {
+  return write(store, { actor, command: "target resource retire", subject: input.targetId, input }, (operationId) => {
+    const subject = `${input.targetId}/${input.instanceId}/${input.kind}/${input.resourceId}`;
+    const existing = resourceList(store, input.targetId, input.instanceId).find(
+      (item) => item.kind === input.kind && item.resourceId === input.resourceId
+    );
+    requireCondition(
+      existing,
+      `Unknown resource: ${subject}. Run checkmate target resource list ${input.targetId}.`
+    );
+    if (existing.retired) return { reply: completed(subject, { recorded: false }), subjects: [] };
+    execute(
+      store,
+      "INSERT INTO resource_retirements (target_id, instance_id, kind, resource_id, operation_id) VALUES (?, ?, ?, ?, ?)",
+      input.targetId,
+      input.instanceId,
+      input.kind,
+      input.resourceId,
+      operationId
+    );
+    return { reply: completed(subject, { recorded: true }), subjects: [`target:${input.targetId}`, leasesSubject] };
+  });
+}
+function slotsOf(reset, declared) {
+  if (reset?.owner === "factory") return 1;
+  if (reset?.owner === "checkmate" && (reset.command || reset.cleanup)) return 1;
+  return declared;
+}
+function withSlots(reset, instances) {
+  return instances.map((instance) => ({ ...instance, effectiveSlots: slotsOf(reset, instance.slots) }));
+}
+function instanceSlots(store, targetId) {
+  const latest = one(
+    store,
+    "SELECT body FROM profiles WHERE target_id = ? ORDER BY revision DESC LIMIT 1",
+    targetId
+  );
+  return withSlots(latest ? JSON.parse(latest.body).reset : void 0, instanceList(store, targetId));
+}
+function testerLimit(store, targetId, instanceId) {
+  const rules = Object.entries(targetRevision(store, targetId).profile.leases ?? {});
+  const sizes = rules.filter(([, rule]) => rule.per === "tester").map(([kind]) => pool(store, targetId, instanceId, kind).length).filter((size2) => size2 > 0);
+  return sizes.length ? Math.min(...sizes) : Infinity;
+}
+function planOf(store, need) {
+  const profile = targetRevision(store, need.targetId).profile;
+  const instance = findInstance(store, need.targetId, need.instanceId);
+  const where = `${need.targetId}/${need.instanceId}`;
+  const refusals = [];
+  if (instance.retired) refusals.push(`Instance ${where} is retired.`);
+  const units = [{ kind: slotKind, count: 1 }];
+  const limits = [];
+  for (const [kind, rule] of Object.entries(profile.leases ?? {})) {
+    const size2 = pool(store, need.targetId, need.instanceId, kind).length;
+    const count2 = rule.per === "tester" ? Math.max(1, need.testers) : 1;
+    if (!size2 && !rule.required) continue;
+    if (size2 < count2) {
+      refusals.push(
+        `The work needs ${count2} of the kind ${kind}, and instance ${where} has ${size2}. Add one: checkmate target resource add ${need.targetId} ${need.instanceId} ${kind} <id>.`
+      );
+      continue;
+    }
+    units.push({ kind, count: count2 });
+    if (rule.maxSeconds !== void 0) limits.push(rule.maxSeconds);
+  }
+  return { profile, units, refusals, maxSeconds: limits.length ? Math.min(...limits) : null };
+}
+function prepareLives(store, slot) {
+  if (hookOpen(store.workspace, slot.leaseId, "prepare")) return "its processes are not proven gone";
+  const owner = slot.preparing?.detail;
+  const ended = !owner || slot.prepared || slot.prepare_failed?.detail.token === owner.token;
+  return !ended && ownerLives(owner) ? `process ${owner.pid} runs it` : void 0;
+}
+var openPrepare = () => `EXISTS (SELECT 1 FROM leases s JOIN lease_events p ON p.lease_id = s.lease_id AND p.step = 'preparing'
+	WHERE s.work_id = l.work_id AND s.claim = l.claim AND s.kind = '${slotKind}'
+	AND NOT EXISTS (SELECT 1 FROM lease_events d WHERE d.lease_id = s.lease_id AND d.step = 'prepared'))`;
+var factoryGrant = (slot) => `EXISTS (SELECT 1 FROM lease_events g WHERE g.lease_id = ${slot}.lease_id AND g.step = 'granted'
+		AND g.detail ->> '$.reset' = 'factory')`;
+var unsettled = (slot) => `NOT EXISTS (SELECT 1 FROM work w JOIN work_events e ON e.work_id = w.work_id
+		WHERE w.type = 'factory.cleanup' AND w.dedupe_key = 'factory.cleanup:' || ${slot}.lease_id
+		AND e.step IN ('result', 'cancelled'))`;
+function isFactoryGrant(slot) {
+  return slot.granted?.detail.reset === "factory";
+}
+function factoryUnsettled(store, slot) {
+  if (!isFactoryGrant(slot)) return false;
+  return Boolean(one(store, `SELECT 1 FROM leases s WHERE s.lease_id = ? AND ${unsettled("s")}`, slot.leaseId));
+}
+function latestPrepare(store, slot) {
+  return one(
+    store,
+    "SELECT work_id FROM work WHERE type = 'factory.prepare' AND dedupe_key = ? ORDER BY rowid DESC LIMIT 1",
+    prepareKey(slot.leaseId)
+  )?.work_id;
+}
+function prepareWork(store, slot, now) {
+  if (!isFactoryGrant(slot) || slot.prepared) return void 0;
+  const workId = latestPrepare(store, slot);
+  if (!workId) return void 0;
+  const { events, state } = loadWork(store, workId, now);
+  const reply2 = events.find((event2) => event2.step === "result")?.detail.reply;
+  const open = state.state === "requested" || state.state === "claimed";
+  return { workId, state: state.state, ended: !open && reply2?.status !== "completed" };
+}
+function openCleanup(store, slot, now) {
+  const open = openDuplicate(store, "factory.cleanup", cleanupKey(slot.leaseId), now);
+  return open ? { workId: open.body.workId, state: open.state.state } : null;
+}
+function sameGrant(a, b) {
+  return a.granted?.at === b.granted?.at;
+}
+function slotOf(store, lease) {
+  if (lease.kind === slotKind) return lease;
+  return claimLeases(store, lease.workId, lease.claim).find(
+    (other) => other.kind === slotKind && sameGrant(other, lease)
+  );
+}
+function holds(store, instance) {
+  const records = ownedRecords(store);
+  const fences = openFences(store);
+  const debts = owedCleanups(store).map((item) => item.leaseId);
+  const named = [...debts, ...openHooks(store.workspace, "prepare")];
+  const rows3 = leases(
+    store,
+    `(? IS NULL OR (l.target_id = ? AND l.instance_id = ?)) AND ${has("granted")}
+			AND (NOT ${has("released")} OR l.work_id IN (SELECT value FROM json_each(?)) OR ${openPrepare()}
+			OR EXISTS (SELECT 1 FROM leases s WHERE s.work_id = l.work_id AND s.claim = l.claim
+				AND s.lease_id IN (SELECT value FROM json_each(?)))
+			OR EXISTS (SELECT 1 FROM leases s WHERE s.work_id = l.work_id AND s.claim = l.claim
+				AND s.kind = '${slotKind}' AND ${factoryGrant("s")} AND ${unsettled("s")}))`,
+    instance?.targetId ?? null,
+    instance?.targetId ?? null,
+    instance?.instanceId ?? null,
+    JSON.stringify([...records, ...fences].map((record2) => record2.workId)),
+    JSON.stringify(named)
+  );
+  return rows3.flatMap((lease) => {
+    const slot = slotOf(store, lease);
+    if (!lease.released) return [{ lease, why: "held", prepare: slot && prepareWork(store, slot, /* @__PURE__ */ new Date()) }];
+    const fence3 = fences.find((item) => item.workId === lease.workId && item.claim === lease.claim);
+    if (fence3) return [{ lease, why: "fence", detail: fence3.cause }];
+    const prepare2 = slot && prepareLives(store, slot);
+    if (prepare2) return [{ lease, why: "prepare", detail: prepare2 }];
+    if (records.some((record2) => record2.workId === lease.workId && record2.claim === lease.claim))
+      return [{ lease, why: "processes" }];
+    if (slot && debts.includes(slot.leaseId)) return [{ lease, why: "cleanup" }];
+    if (slot && factoryUnsettled(store, slot))
+      return [{ lease, why: "factory", cleanup: openCleanup(store, slot, /* @__PURE__ */ new Date()) }];
+    return [];
+  });
+}
+function leaseInUse2(store, leaseId) {
+  const slot = leases(store, "l.lease_id = ?", leaseId)[0];
+  if (!slot) return void 0;
+  if (!slot.released && !slot.refused)
+    return `work ${slot.workId} holds a lease on the data of ${slot.markerId}. Wait for the work, or stop it: checkmate work cancel ${slot.workId} --reason "<why>". Then run checkmate work recover.`;
+  const prepare2 = prepareLives(store, slot);
+  if (prepare2)
+    return `the prepare command of work ${slot.workId} can still run: ${prepare2}. Run checkmate work recover.`;
+  if (openFences(store, slot.workId).some((fence3) => fence3.claim === slot.claim))
+    return `the host session of work ${slot.workId} has not confirmed that its agents ended. To free it now: checkmate work unfence ${slot.workId} --reason "<why>".`;
+  if (ownedRecords(store).some((record2) => record2.workId === slot.workId && record2.claim === slot.claim))
+    return `the processes of work ${slot.workId} are not proven gone. Run checkmate work recover.`;
+  return void 0;
+}
+gateCleanups(leaseInUse2);
+function endLostHooks(store) {
+  for (const key2 of openHooks(store.workspace, "prepare")) {
+    const slot = leases(store, "l.lease_id = ?", key2)[0];
+    const owner = slot?.preparing?.detail;
+    const live = slot && leaseState(slot) === "granted" && (slot.prepared || owner && ownerLives(owner));
+    if (!live) endHook(store.workspace, key2, "prepare");
+  }
+}
+function resourceText(lease) {
+  return lease.kind === slotKind ? `a slot of ${lease.targetId}/${lease.instanceId}` : `${lease.kind} ${String(lease.granted?.detail.resourceId)} of ${lease.targetId}/${lease.instanceId}`;
+}
+function holdText({ lease, why, detail, cleanup: cleanup2, prepare: prepare2 }) {
+  if (why === "factory")
+    return cleanup2 ? `Work ${lease.workId} gave back ${resourceText(lease)}, and Factory has not cleaned the data of ${lease.markerId}: work ${cleanup2.workId} (factory.cleanup) is ${cleanup2.state}. Factory finishes it. A person can take it in the review UI, or drop the cleanup: checkmate work cancel ${cleanup2.workId} --reason "<why>".` : `Work ${lease.workId} gave back ${resourceText(lease)}, and the Factory cleanup of ${lease.markerId} is not requested yet. Run checkmate work recover.`;
+  if (why === "held" && prepare2?.ended)
+    return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare2.workId} (factory.prepare) ended as ${prepare2.state}. The next lease request of work ${lease.workId} gives the slot back. To free it now: checkmate work cancel ${lease.workId} --reason "<why>".`;
+  if (why === "held" && prepare2)
+    return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare2.workId} (factory.prepare) is ${prepare2.state}.`;
+  if (why === "held")
+    return `Work ${lease.workId} holds ${resourceText(lease)}. Wait for the work, or stop it: checkmate work cancel ${lease.workId} --reason "<why>".`;
+  if (why === "fence")
+    return `Work ${lease.workId} gave back ${resourceText(lease)}, but the host session has not confirmed that its agents ended. The claim ended: ${detail}. The next step of that session confirms it, or the hold ends one session period after the end. To free it now: checkmate work unfence ${lease.workId} --reason "<why>".`;
+  if (why === "prepare")
+    return `Work ${lease.workId} gave back ${resourceText(lease)}, but its prepare command can still run: ${detail}. Run checkmate work recover.`;
+  if (why === "processes")
+    return `Work ${lease.workId} gave back ${resourceText(lease)}, but its processes are not proven gone. Run checkmate work recover.`;
+  return `Work ${lease.workId} gave back ${resourceText(lease)}, but the cleanup of ${lease.markerId} is owed. Run checkmate work recover. If the cleanup command fails, correct it and run checkmate cleanup ${lease.markerId}, or drop the debt: checkmate cleanup ${lease.markerId} --forget.`;
+}
+function instanceHolds(store, targetId, instanceId) {
+  return holds(store, { targetId, instanceId }).map(holdText);
+}
+function sameRequest(a, b) {
+  return a.workId === b.workId && a.claim === b.claim;
+}
+function queue(store, targetId, instanceId) {
+  const waiting = leases(store, `l.target_id = ? AND l.instance_id = ? AND ${waitingRows}`, targetId, instanceId);
+  return waiting.filter((lease, index2) => waiting.findIndex((other) => sameRequest(other, lease)) === index2);
+}
+function slotCapacity(store, own, reset, held2) {
+  const declared = findInstance(store, own.targetId, own.instanceId).slots;
+  const limits = [
+    slotsOf(reset, declared),
+    ...held2.filter((hold2) => hold2.lease.kind === slotKind).map((hold2) => hold2.lease.granted.detail.slots)
+  ].filter((limit) => typeof limit === "number");
+  return limits.length ? Math.min(...limits) : null;
+}
+function availability(store, own, units, reset) {
+  const waiting = queue(store, own.targetId, own.instanceId);
+  const ahead = waiting.slice(
+    0,
+    Math.max(
+      0,
+      waiting.findIndex((lease) => sameRequest(lease, own))
+    )
+  );
+  if (ahead.length)
+    return {
+      wait: ahead.map((lease) => `Work ${lease.workId} asked first and waits.`),
+      position: ahead.length + 1,
+      recoverable: false
+    };
+  const held2 = holds(store, own);
+  const slots = slotCapacity(store, own, reset, held2);
+  const reasons2 = [];
+  const blocking = [];
+  const grant = [];
+  for (const unit of units) {
+    const busy = held2.filter((hold2) => hold2.lease.kind === unit.kind);
+    if (unit.kind === slotKind) {
+      if (slots !== null && busy.length >= slots) blocking.push(...busy);
+      else grant.push({ kind: slotKind, resourceId: null });
+      continue;
+    }
+    const free = pool(store, own.targetId, own.instanceId, unit.kind).map((item) => item.resourceId).filter((id2) => !busy.some((hold2) => hold2.lease.granted?.detail.resourceId === id2));
+    if (free.length >= unit.count)
+      grant.push(...free.slice(0, unit.count).map((id2) => ({ kind: unit.kind, resourceId: id2 })));
+    else if (busy.length) blocking.push(...busy);
+    else
+      reasons2.push(
+        `Instance ${own.targetId}/${own.instanceId} has ${free.length} of the kind ${unit.kind}, and the work needs ${unit.count}.`
+      );
+  }
+  if (!reasons2.length && !blocking.length) return { grant };
+  return {
+    wait: [.../* @__PURE__ */ new Set([...blocking.map(holdText), ...reasons2])],
+    position: 1,
+    // A hold that is not a live lease ends when the recovery ends the processes and runs the cleanup. The
+    // recovery does not do the open cleanup work of Factory.
+    recoverable: blocking.some((hold2) => hold2.why !== "held" && hold2.why !== "fence" && !hold2.cleanup)
+  };
+}
+function unitsOf(rows3) {
+  const kinds3 = [...new Set(rows3.map((lease) => lease.kind))];
+  return kinds3.map((kind) => ({ kind, count: rows3.filter((lease) => lease.kind === kind).length }));
+}
+function claimLeases(store, workId, claim3) {
+  return leases(store, "l.work_id = ? AND l.claim = ?", workId, claim3);
+}
+function claimLease(store, workId, claim3) {
+  const states2 = claimLeases(store, workId, claim3).map(leaseState);
+  if (states2.includes("granted")) return "granted";
+  return states2.includes("waiting") ? "waiting" : null;
+}
+function readySlot(store, workId, targetId, instanceId) {
+  return leases(
+    store,
+    "l.work_id = ? AND l.kind = ? AND l.target_id = ? AND l.instance_id = ?",
+    workId,
+    slotKind,
+    targetId,
+    instanceId
+  ).some((slot) => {
+    if (leaseState(slot) !== "granted") return false;
+    const prepares = isFactoryGrant(slot) || Boolean(slot.granted.detail.prepare);
+    return !prepares || Boolean(slot.prepared);
+  });
+}
+function preparedFacts(store, markerId) {
+  return leases(store, `l.marker_id = ? AND ${has("prepared")}`, markerId).at(-1)?.prepared?.detail.facts;
+}
+function workNeed(store, body) {
+  return Object.hasOwn(workTypes, body.type) ? workTypes[body.type].needs?.(store, body) : void 0;
+}
+function needOf(store, body) {
+  const need = workNeed(store, body);
+  requireCondition(need, `Work ${body.workId} of the type ${body.type} asks for no resource.`);
+  return need;
+}
+function resourceOf(store, lease) {
+  const resourceId = lease.granted?.detail.resourceId ?? null;
+  const record2 = resourceList(store, lease.targetId, lease.instanceId).find(
+    (item) => item.kind === lease.kind && item.resourceId === resourceId
+  );
+  return {
+    leaseId: lease.leaseId,
+    kind: lease.kind,
+    resourceId,
+    references: record2?.references ?? [],
+    facts: record2?.facts ?? null
+  };
+}
+function grantData(store, body, rows3, need) {
+  const slot = rows3.find((lease) => lease.kind === slotKind);
+  return {
+    workId: body.workId,
+    claim: slot.claim,
+    targetId: need.targetId,
+    instanceId: need.instanceId,
+    marker: slot.granted.detail.marker,
+    leases: rows3.map((lease) => resourceOf(store, lease)),
+    facts: slot.prepared?.detail.facts ?? "",
+    limitAt: slot.granted.detail.limitAt ?? null
+  };
+}
+function heldReply(store, body, rows3, need, recorded, operationId, at2) {
+  const slot = rows3.find((lease) => lease.kind === slotKind);
+  const data = grantData(store, body, rows3, need);
+  if (isFactoryGrant(slot) && !slot.prepared)
+    return factoryPrepared(store, body, rows3, slot, data, recorded, operationId, at2);
+  const frozen = slot.granted.detail.prepare;
+  if (!frozen || slot.prepared) return completed(body.workId, { lease: "granted", ...data, prepare: null, recorded });
+  const lives = prepareLives(store, slot);
+  if (lives) {
+    const owner2 = slot.preparing?.detail;
+    const running3 = Boolean(owner2 && ownerLives(owner2));
+    return completed(body.workId, {
+      lease: "preparing",
+      ...data,
+      waitsFor: [
+        running3 ? `The prepare command of this grant runs now: ${lives}.` : `An earlier prepare command of this grant stored no end: ${lives}. Run checkmate work recover.`
+      ],
+      position: 1,
+      // The recovery ends the processes of a hook whose owner is gone. Then the next request runs the command.
+      recoverable: !running3,
+      retryAfterSeconds: leaseRetrySeconds,
+      recorded
+    });
+  }
+  const owner = hookOwner();
+  addEvent2(store, slot.leaseId, "preparing", owner, operationId, at2);
+  const prepare2 = { ...frozen, leaseId: slot.leaseId, token: owner.token, marker: data.marker };
+  return completed(body.workId, { lease: "preparing", ...data, prepare: prepare2, recorded: true });
+}
+function prepareEnd(workId, state, events) {
+  const end = events.find((event2) => event2.step === state)?.detail ?? {};
+  if (state === "result")
+    return `Factory could not prepare the data (work ${workId}): ${String(end.reply.reason)}`;
+  if (state === "failed")
+    return `Factory could not prepare the data (work ${workId}): ${end.reasons.join(" ")}`;
+  if (state === "cancelled") return `Work ${workId} (factory.prepare) was cancelled: ${String(end.reason)}`;
+  return `Work ${workId} (factory.prepare) expired before Factory prepared the data.`;
+}
+function factoryPrepared(store, body, rows3, slot, data, recorded, operationId, at2) {
+  const workId = latestPrepare(store, slot);
+  const { events, state } = loadWork(store, workId, new Date(at2));
+  if (state.state === "requested" || state.state === "claimed")
+    return completed(body.workId, {
+      lease: "preparing",
+      ...data,
+      waitsFor: [`Factory prepares the data: work ${workId} (factory.prepare) is ${state.state}.`],
+      position: 1,
+      recoverable: false,
+      retryAfterSeconds: leaseRetrySeconds,
+      recorded
+    });
+  const reply2 = events.find((event2) => event2.step === "result")?.detail.reply;
+  if (state.state === "result" && reply2?.status === "completed") {
+    const facts2 = reply2.facts ?? "";
+    addEvent2(store, slot.leaseId, "prepared", { facts: facts2, work: workId }, operationId, at2);
+    return completed(body.workId, { lease: "granted", ...data, facts: facts2, prepare: null, recorded: true });
+  }
+  const reason = prepareEnd(workId, state.state, events);
+  addEvent2(store, slot.leaseId, "prepare_failed", { reason, work: workId }, operationId, at2);
+  releaseRows(
+    store,
+    rows3.filter((lease) => sameGrant(lease, slot)),
+    "prepare_failed",
+    operationId,
+    at2,
+    [reason]
+  );
+  return {
+    status: "rejected",
+    subject: body.workId,
+    reasons: [reason],
+    hint: `Factory prepares the data of this target. Read work ${workId}, then start the work again.`,
+    data: { workId: body.workId, lease: "refused", recorded: true }
+  };
+}
+function requestPrepare(store, body, need, slotId, marker, grant, operationId, at2) {
+  requireFactoryRoute(store, "factory.prepare");
+  insertWork(store, operationId, at2, leasesActor, {
+    type: "factory.prepare",
+    subject: need.markerId,
+    input: {
+      targetId: need.targetId,
+      instanceId: need.instanceId,
+      marker,
+      leaseId: slotId,
+      resources: grant.flatMap(
+        (item) => item.kind === slotKind ? [] : [{ kind: item.kind, resourceId: item.resourceId }]
+      )
+    },
+    cause: body.workId,
+    dedupeKey: prepareKey(slotId),
+    deadlineSeconds: null,
+    attempts: 2
+  });
+}
+function plusSeconds(at2, seconds) {
+  return new Date(Date.parse(at2) + seconds * 1e3).toISOString();
+}
+function decideRequest(store, body, claim3, operationId, at2) {
+  const need = needOf(store, body);
+  const own = { workId: body.workId, claim: claim3.attempt, ...need };
+  const mine = claimLeases(store, body.workId, claim3.attempt);
+  const granted = mine.filter((lease) => leaseState(lease) === "granted");
+  if (granted.length) return heldReply(store, body, granted, need, false, operationId, at2);
+  const plan = planOf(store, need);
+  let waiting = mine.filter((lease) => leaseState(lease) === "waiting");
+  if (waiting.length && canonical(unitsOf(waiting)) !== canonical(plan.units)) {
+    for (const lease of waiting)
+      addEvent2(store, lease.leaseId, "released", { cause: "need_changed" }, operationId, at2);
+    waiting = [];
+  }
+  if (!waiting.length) {
+    for (const unit of plan.units)
+      for (let index2 = 0; index2 < unit.count; index2++) {
+        const leaseId = ulid();
+        execute(
+          store,
+          "INSERT INTO leases (lease_id, work_id, claim, target_id, instance_id, kind, marker_id, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          leaseId,
+          body.workId,
+          claim3.attempt,
+          need.targetId,
+          need.instanceId,
+          unit.kind,
+          need.markerId,
+          operationId
+        );
+        addEvent2(store, leaseId, "requested", { consumer: claim3.consumer }, operationId, at2);
+      }
+    waiting = claimLeases(store, body.workId, claim3.attempt).filter((lease) => leaseState(lease) === "waiting");
+  }
+  const answer2 = { workId: body.workId, claim: claim3.attempt, targetId: need.targetId, instanceId: need.instanceId };
+  if (plan.refusals.length) {
+    for (const lease of waiting)
+      addEvent2(store, lease.leaseId, "refused", { reasons: plan.refusals }, operationId, at2);
+    return {
+      status: "rejected",
+      subject: body.workId,
+      reasons: plan.refusals,
+      data: { ...answer2, lease: "refused", recorded: true }
+    };
+  }
+  const decided = availability(store, own, plan.units, need.reset);
+  if ("wait" in decided)
+    return completed(body.workId, {
+      ...answer2,
+      lease: "waiting",
+      position: decided.position,
+      waitsFor: decided.wait,
+      recoverable: decided.recoverable,
+      retryAfterSeconds: leaseRetrySeconds
+    });
+  const marker = markerFor(store, need.markerId);
+  const { reset } = need;
+  const factory = need.prepares && reset?.owner === "factory";
+  const prepare2 = need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null;
+  const limitAt = plan.maxSeconds === null ? null : plusSeconds(at2, plan.maxSeconds);
+  const slots = slotsOf(reset, findInstance(store, need.targetId, need.instanceId).slots);
+  const left = [...decided.grant];
+  for (const lease of waiting) {
+    const index2 = left.findIndex((grant2) => grant2.kind === lease.kind);
+    const [grant] = left.splice(index2, 1);
+    const detail = lease.kind === slotKind ? { resourceId: null, marker, limitAt, prepare: prepare2, slots, ...factory ? { reset: "factory" } : {} } : { resourceId: grant.resourceId };
+    addEvent2(store, lease.leaseId, "granted", detail, operationId, at2);
+  }
+  const slotId = waiting.find((lease) => lease.kind === slotKind).leaseId;
+  if (factory) requestPrepare(store, body, need, slotId, marker, decided.grant, operationId, at2);
+  else if (need.prepares) owe(store, need.markerId, reset, slotId);
+  addEvent(
+    store,
+    body.workId,
+    {
+      step: "lease",
+      who: claim3.consumer,
+      status: "granted",
+      detail: { claim: claim3.attempt, leases: waiting.map((lease) => lease.leaseId), limitAt }
+    },
+    operationId,
+    at2
+  );
+  const held2 = claimLeases(store, body.workId, claim3.attempt).filter((lease) => leaseState(lease) === "granted");
+  return heldReply(store, body, held2, need, true, operationId, at2);
+}
+function recover(store) {
+  settleWork(store);
+  settleFences(store);
+  endLostProcesses(store);
+  settleEnded(store);
+}
+function requestLeases(store, actor, input) {
+  const workId = tokenWork(store, input.token);
+  return write(
+    store,
+    { actor, command: "lease request", subject: workId ?? "work", input: {} },
+    (operationId, at2) => {
+      const { body, claim: claim3 } = liveClaim(store, input.token, new Date(at2));
+      const settled = settlePending(store, operationId, at2);
+      const reply2 = decideRequest(store, body, claim3, operationId, at2);
+      const changed = reply2.data.recorded === true || settled.length > 0;
+      return {
+        reply: reply2,
+        subjects: changed ? [.../* @__PURE__ */ new Set([...workSubjects(body), ...settled.flatMap(workSubjects), leasesSubject])] : []
+      };
+    }
+  );
+}
+function heldBy(store, token, slot, at2) {
+  try {
+    const { body, claim: claim3 } = liveClaim(store, token, new Date(at2));
+    return body.workId === slot.workId && claim3.attempt === slot.claim ? body : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function refusedPrepare(workId, reasons2) {
+  return {
+    status: "rejected",
+    subject: workId,
+    reasons: reasons2,
+    hint: "Run the prepare command by hand, read its output, and fix it. Then start the work again.",
+    data: { workId, lease: "refused", recorded: true }
+  };
+}
+function recordPrepared(store, actor, input, prepare2, result) {
+  const workId = tokenWork(store, input.token);
+  const guard = store.work;
+  store.work = void 0;
+  try {
+    return write(
+      store,
+      { actor, command: "lease prepare", subject: workId ?? "work", input: { ok: result.ok } },
+      recordEnd
+    );
+  } finally {
+    store.work = guard;
+  }
+  function recordEnd(operationId, at2) {
+    const slot = leases(store, "l.lease_id = ?", prepare2.leaseId)[0];
+    requireCondition(slot, `Unknown lease: ${prepare2.leaseId}`);
+    requireCondition(
+      slot.preparing?.detail.token === prepare2.token && slot.prepare_failed?.detail.token !== prepare2.token,
+      `Another process owns the prepare command of work ${slot.workId} now.`
+    );
+    const grant = claimLeases(store, slot.workId, slot.claim).filter((lease) => sameGrant(lease, slot));
+    const subjects = [slot.workId, leasesSubject];
+    const fail2 = (reason) => addEvent2(store, slot.leaseId, "prepare_failed", { token: prepare2.token, reason }, operationId, at2);
+    if (slot.released) {
+      fail2(result.ok ? "The grant ended before the prepare command ended." : result.reason);
+      return {
+        reply: refusedPrepare(slot.workId, [
+          `Work ${slot.workId} holds no lease now. Its grant ended while the prepare command ran.`
+        ]),
+        subjects
+      };
+    }
+    if (!result.ok) {
+      fail2(result.reason);
+      for (const lease of grant)
+        addEvent2(
+          store,
+          lease.leaseId,
+          "released",
+          { cause: "prepare_failed", reasons: [result.reason] },
+          operationId,
+          at2
+        );
+      return { reply: refusedPrepare(slot.workId, [result.reason]), subjects };
+    }
+    const live = heldBy(store, input.token, slot, at2);
+    if (!live) {
+      fail2("The claim ended before the prepare command ended.");
+      return {
+        reply: refusedPrepare(slot.workId, [`The claim of ${slot.workId} is not live now.`]),
+        subjects
+      };
+    }
+    const body = live;
+    addEvent2(store, slot.leaseId, "prepared", { token: prepare2.token, facts: result.stdout }, operationId, at2);
+    const rows3 = claimLeases(store, slot.workId, slot.claim).filter((lease) => leaseState(lease) === "granted");
+    return {
+      reply: completed(body.workId, {
+        lease: "granted",
+        ...grantData(store, body, rows3, needOf(store, body)),
+        prepare: null,
+        recorded: true
+      }),
+      subjects: [...workSubjects(body), leasesSubject]
+    };
+  }
+}
+function leaseResources(store, actor, input) {
+  liveClaim(store, input.token);
+  recover(store);
+  const reply2 = requestLeases(store, actor, input);
+  const prepare2 = reply2.data.prepare;
+  if (reply2.status !== "completed" || !prepare2) return reply2;
+  startHook(store.workspace, prepare2.leaseId, "prepare", prepare2.token);
+  const result = runPrepareHook(store.workspace, prepare2.command, prepare2.marker, prepare2.seconds, prepare2.token);
+  return endOfPrepare(store, prepare2, recordPrepared(store, actor, input, prepare2, result));
+}
+function endOfPrepare(store, prepare2, reply2) {
+  if (reply2.status !== "completed") endHook(store.workspace, prepare2.leaseId, "prepare");
+  return reply2;
+}
+function recoverInChild(workspace2, signal) {
+  return new Promise((resolve12) => {
+    const child = spawn6(process.execPath, [checkmateScript(), "work", "recover", "--workspace", workspace2], {
+      cwd: workspace2,
+      stdio: "ignore",
+      env: { ...process.env, ...ownerEnv(), CHECKMATE_WORK: void 0 }
+    });
+    hold(child);
+    const stop = () => signalHeld(child, "SIGTERM");
+    const timer = setTimeout(stop, recoverSeconds * 1e3);
+    signal.addEventListener("abort", stop, { once: true });
+    const end = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      resolve12();
+    };
+    child.once("error", end);
+    child.once("close", end);
+  });
+}
+function sleep(milliseconds, signal) {
+  return new Promise((resolve12) => {
+    const timer = setTimeout(done, milliseconds);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve12();
+    }
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+async function leaseStep(store, actor, input, inWrite = (write2) => write2()) {
+  const reply2 = inWrite(() => requestLeases(store, actor, input));
+  const prepare2 = reply2.data.prepare;
+  if (reply2.status !== "completed" || !prepare2) return reply2;
+  startHook(store.workspace, prepare2.leaseId, "prepare", prepare2.token);
+  const result = await runPrepareHookAsync(
+    store.workspace,
+    prepare2.command,
+    prepare2.marker,
+    input.signal,
+    prepare2.seconds,
+    prepare2.token,
+    prepare2.leaseId
+  );
+  return endOfPrepare(
+    store,
+    prepare2,
+    inWrite(() => recordPrepared(store, actor, input, prepare2, result))
+  );
+}
+async function awaitLease(store, actor, input) {
+  for (; ; ) {
+    input.signal.throwIfAborted();
+    const reply2 = await leaseStep(store, actor, input);
+    if (reply2.status !== "completed") return { refused: reply2.reasons };
+    if (reply2.data.lease === "granted") return { grant: reply2.data };
+    input.waiting?.(reply2.data.waitsFor, reply2.data.position);
+    if (reply2.data.recoverable) await recoverInChild(store.workspace, input.signal);
+    await sleep(leaseRetrySeconds * 1e3, input.signal);
+  }
+}
+function releaseRows(store, rows3, cause, operationId, at2, reasons2) {
+  const open = rows3.filter((lease) => !lease.released && !lease.refused);
+  for (const lease of open) {
+    addEvent2(store, lease.leaseId, "released", reasons2 ? { cause, reasons: reasons2 } : { cause }, operationId, at2);
+    if (lease.kind !== slotKind || !isFactoryGrant(lease)) continue;
+    const prepare2 = openDuplicate(store, "factory.prepare", prepareKey(lease.leaseId), new Date(at2));
+    if (prepare2)
+      withdrawWork(
+        store,
+        prepare2.body.workId,
+        operationId,
+        at2,
+        leasesActor,
+        `The lease of work ${lease.workId} ended.`
+      );
+  }
+  return open.length;
+}
+function releaseLeasesOf(store, workId, cause, operationId, at2) {
+  return releaseRows(store, leases(store, "l.work_id = ?", workId), cause, operationId, at2);
+}
+function releaseResources(store, actor, input) {
+  const workId = tokenWork(store, input.token);
+  return write(
+    store,
+    { actor, command: "lease release", subject: workId ?? "work", input: {} },
+    (operationId, at2) => {
+      const { body, claim: claim3 } = liveClaim(store, input.token, new Date(at2));
+      const released = releaseRows(
+        store,
+        claimLeases(store, body.workId, claim3.attempt),
+        "released",
+        operationId,
+        at2
+      );
+      return {
+        reply: completed(body.workId, {
+          workId: body.workId,
+          claim: claim3.attempt,
+          released,
+          recorded: released > 0
+        }),
+        subjects: released ? [...workSubjects(body), leasesSubject] : []
+      };
+    }
+  );
+}
+function cleanupsDue(store, now) {
+  return leases(
+    store,
+    `l.kind = ? AND ${has("released")} AND ${factoryGrant("l")} AND ${unsettled("l")}`,
+    slotKind
+  ).filter((slot) => !openCleanup(store, slot, now) && !leaseInUse2(store, slot.leaseId));
+}
+function requestFactoryCleanups(store) {
+  if (!cleanupsDue(store, /* @__PURE__ */ new Date()).length) return [];
+  const guard = store.work;
+  store.work = void 0;
+  try {
+    const reply2 = write(
+      store,
+      { actor: leasesActor, command: "lease cleanup", subject: leasesSubject, input: {} },
+      (operationId, at2, writer) => {
+        const requested = cleanupsDue(store, new Date(at2)).map(
+          (slot) => insertWork(store, operationId, at2, writer, {
+            type: "factory.cleanup",
+            subject: slot.markerId,
+            input: {
+              targetId: slot.targetId,
+              instanceId: slot.instanceId,
+              marker: slot.granted.detail.marker,
+              leaseId: slot.leaseId
+            },
+            cause: slot.workId,
+            dedupeKey: cleanupKey(slot.leaseId),
+            deadlineSeconds: null,
+            attempts: 2
+          }).body
+        );
+        return {
+          reply: completed(leasesSubject, { requested: requested.map((body) => body.workId) }),
+          subjects: requested.length ? [...requested.flatMap(workSubjects), leasesSubject] : []
+        };
+      }
+    );
+    return reply2.data.requested;
+  } finally {
+    store.work = guard;
+  }
+}
+function leaseRules(store, markerId, tester = 0) {
+  const latest = leases(store, `l.marker_id = ? AND ${has("granted")}`, markerId).at(-1);
+  if (!latest) return [];
+  const rows3 = claimLeases(store, latest.workId, latest.claim).filter((lease) => lease.granted);
+  const perTester = Object.entries(targetRevision(store, latest.targetId).profile.leases ?? {}).filter(([, rule]) => rule.per === "tester").map(([kind]) => kind);
+  const facts2 = preparedFacts(store, markerId);
+  const lines2 = facts2 ? [`Facts for this run (from the prepare command, not secrets): ${facts2}`] : [];
+  for (const kind of new Set(rows3.filter((lease) => lease.kind !== slotKind).map((lease) => lease.kind))) {
+    const ofKind2 = rows3.filter((lease) => lease.kind === kind);
+    const own = perTester.includes(kind) ? [ofKind2[tester] ?? ofKind2[0]] : ofKind2;
+    for (const item of own.map((lease) => resourceOf(store, lease)))
+      lines2.push(
+        [
+          `Leased ${kind}: ${item.resourceId}. Use only this ${kind}. No other test uses it now.`,
+          item.facts ? `Facts: ${item.facts}` : "",
+          item.references.length ? `Its secrets are with the host, under: ${item.references.join(", ")}.` : ""
+        ].filter(Boolean).join(" ")
+      );
+  }
+  return lines2;
+}
+function workOf(store, workId) {
+  const row2 = one(
+    store,
+    "SELECT type, subject FROM work WHERE work_id = ?",
+    workId
+  );
+  return { workId, type: row2.type, subject: row2.subject };
+}
+function shown(store, lease) {
+  return {
+    ...workOf(store, lease.workId),
+    leaseId: lease.leaseId,
+    claim: lease.claim,
+    consumer: lease.requested?.detail.consumer ?? null,
+    targetId: lease.targetId,
+    instanceId: lease.instanceId,
+    kind: lease.kind,
+    resourceId: lease.granted?.detail.resourceId ?? null,
+    state: leaseState(lease),
+    requestedAt: lease.requested?.at ?? null,
+    grantedAt: lease.granted?.at ?? null,
+    limitAt: lease.granted?.detail.limitAt ?? null,
+    endedAt: lease.released?.at ?? lease.refused?.at ?? null,
+    cause: lease.released?.detail.cause ?? null,
+    reasons: lease.refused?.detail.reasons ?? lease.released?.detail.reasons ?? []
+  };
+}
+function workLeases(store, workId) {
+  const held2 = holds(store).filter((hold2) => hold2.lease.workId === workId);
+  return leases(store, "l.work_id = ?", workId).map((lease) => {
+    const hold2 = held2.find((item) => item.lease.leaseId === lease.leaseId);
+    return {
+      ...shown(store, lease),
+      hold: hold2 ? holdText(hold2) : null,
+      prepareWork: hold2?.prepare?.workId ?? null
+    };
+  });
+}
+var refusalsShown = 10;
+function leaseBoard(store) {
+  const held2 = holds(store).map((hold2) => ({
+    ...shown(store, hold2.lease),
+    holds: hold2.why,
+    text: holdText(hold2),
+    session: hostSessionState(store, hold2.lease.workId)?.state ?? null,
+    prepareWork: hold2.prepare?.workId ?? null
+  }));
+  const waitingLeases = leases(store, waitingRows);
+  const waiting = waitingLeases.filter((lease, index2) => waitingLeases.findIndex((other) => sameRequest(other, lease)) === index2).map((lease) => {
+    const rows3 = waitingLeases.filter((other) => sameRequest(other, lease));
+    const decided = availability(
+      store,
+      lease,
+      unitsOf(rows3),
+      needOf(store, loadWork(store, lease.workId, /* @__PURE__ */ new Date()).body).reset
+    );
+    return {
+      ...workOf(store, lease.workId),
+      claim: lease.claim,
+      consumer: lease.requested?.detail.consumer ?? null,
+      targetId: lease.targetId,
+      instanceId: lease.instanceId,
+      units: unitsOf(rows3),
+      since: lease.requested?.at ?? null,
+      position: "wait" in decided ? decided.position : 1,
+      recoverable: "wait" in decided && decided.recoverable,
+      waitsFor: "wait" in decided ? decided.wait : []
+    };
+  });
+  const ended = leases(
+    store,
+    `${has("refused")} OR EXISTS (SELECT 1 FROM lease_events e WHERE e.lease_id = l.lease_id
+			AND e.step = 'released' AND e.detail ->> '$.cause' = 'prepare_failed')`
+  );
+  const refused2 = ended.filter((lease, index2) => ended.findIndex((other) => sameRequest(other, lease)) === index2).slice(-refusalsShown).reverse().map((lease) => shown(store, lease));
+  return { held: held2, waiting, refused: refused2 };
+}
+
+// plugin/src/factory-work.ts
+var requestOptions = { deadlineSeconds: null, attempts: 2 };
+function buildInput(value2) {
+  return validate("work-factory-build", value2);
+}
+function fixInput(value2) {
+  return validate("work-factory-fix", value2);
+}
+function prepareInput(value2) {
+  return validate("work-factory-prepare", value2);
+}
+function cleanupInput(value2) {
+  return validate("work-factory-cleanup", value2);
+}
+function buildKey(planId) {
+  return `factory.build:${planId}`;
+}
+function prepareKey(leaseId) {
+  return `factory.prepare:${leaseId}`;
+}
+function cleanupKey(leaseId) {
+  return `factory.cleanup:${leaseId}`;
+}
+function fixKey(planId, claimIds, runIds) {
+  const chosen = canonical({ claimIds: [...claimIds].sort(), runIds: [...runIds].sort() });
+  return `factory.fix:${planId}:${digest(chosen).slice(0, 16)}`;
+}
+function requireFactoryRoute(store, type) {
+  const route2 = routeOf(store, type);
+  requireCondition(route2.consumer !== "builtin", noBuiltinFactoryText(route2.key));
+  return route2;
+}
+function requestReply(body, recorded, route2) {
+  return completed(body.subject, {
+    workId: body.workId,
+    type: body.type,
+    recorded,
+    route: route2,
+    next: [`checkmate work show ${body.workId}`]
+  });
+}
+function decidedBuild(store, planId, given, requested) {
+  const wait = buildWait(store, planId);
+  const chosen = given === void 0 ? void 0 : requireBuild(given);
+  if (wait?.build && chosen !== void 0)
+    requireCondition(
+      chosen === wait.build,
+      `Plan ${planId} waits for build ${wait.build}, not ${chosen}.`,
+      `Request the awaited build: checkmate factory build ${planId}`
+    );
+  const build = chosen ?? wait?.build ?? requested ?? null;
+  if (build === null) return null;
+  const { targetId } = planRequest(store, planId).target.profile;
+  requireCondition(
+    !buildOrder(store, planId).some((item) => item.build === build),
+    `Plan ${planId} has tested build ${build}.`
+  );
+  const serving = instanceList(store, targetId).find((instance) => !instance.retired && instance.build === build);
+  requireCondition(!serving, `Instance ${targetId}/${serving?.instanceId} serves build ${build}. Nothing to build.`);
+  return build;
+}
+function requestFactoryBuild(store, actor, request3) {
+  const { planId } = request3;
+  return write(
+    store,
+    { actor, command: "factory build", subject: planId, input: request3 },
+    (operationId, at2, writer) => {
+      const open = openDuplicate(store, "factory.build", buildKey(planId), new Date(at2));
+      if (open)
+        return { reply: requestReply(open.body, false, routeOf(store, "factory.build").consumer), subjects: [] };
+      const { target, request: planned } = planRequest(store, planId);
+      const route2 = requireFactoryRoute(store, "factory.build");
+      const build = decidedBuild(store, planId, request3.build, planned.build);
+      const input = {
+        planId,
+        targetId: target.profile.targetId,
+        build,
+        source: request3.source?.trim() || null
+      };
+      const { body } = insertWork(store, operationId, at2, writer, {
+        type: "factory.build",
+        subject: planId,
+        input,
+        dedupeKey: buildKey(planId),
+        ...requestOptions
+      });
+      return {
+        reply: requestReply(body, true, route2.consumer),
+        subjects: [...workSubjects(body), `plan:${planId}`]
+      };
+    }
+  );
+}
+function fixWorks(store, planId, now = /* @__PURE__ */ new Date()) {
+  const tested = new Set(buildOrder(store, planId).map((item) => item.build));
+  return all(
+    store,
+    "SELECT work_id FROM work WHERE type = 'factory.fix' AND subject = ? ORDER BY rowid",
+    planId
+  ).map((row2) => {
+    const { body, events, state } = loadWork(store, row2.work_id, now);
+    const input = body.input;
+    const result = events.find((event2) => event2.step === "result");
+    const delivered = result?.detail.completed;
+    const instance = delivered && instanceList(store, input.targetId).find((item) => item.instanceId === delivered.instanceId);
+    return {
+      workId: body.workId,
+      state: state.state,
+      claimIds: input.claimIds,
+      runIds: input.runIds,
+      build: delivered?.build ?? null,
+      instanceId: delivered?.instanceId ?? null,
+      testable: Boolean(
+        delivered && !tested.has(delivered.build) && instance && !instance.retired && instance.build === delivered.build
+      )
+    };
+  });
+}
+var isOpen = (work) => work.state === "requested" || work.state === "claimed";
+function sameSet2(a, b) {
+  return canonical([...a].sort()) === canonical([...b].sort());
+}
+function claimFixes(store, planId) {
+  const fixes = /* @__PURE__ */ new Map();
+  for (const work of fixWorks(store, planId))
+    if (isOpen(work) || work.state === "result")
+      for (const claimId of work.claimIds)
+        fixes.set(claimId, {
+          workId: work.workId,
+          state: work.state,
+          build: work.build,
+          instanceId: work.instanceId,
+          testable: work.testable
+        });
+  return fixes;
+}
+function defectsOutsideFix(store, planId, now = /* @__PURE__ */ new Date()) {
+  const kept = fixWorks(store, planId, now).filter((work) => isOpen(work) || work.testable);
+  const inFix = (field2, id2) => kept.some((work) => work[field2].includes(id2));
+  return {
+    claimIds: mergedClaims(store, planId).filter((claim3) => claim3.open && factoryStates.includes(claim3.state) && !inFix("claimIds", claim3.id)).map((claim3) => claim3.id),
+    runIds: openDefectRuns(store, planId).filter((runId) => !inFix("runIds", runId))
+  };
+}
+function insertFactoryFix(store, operationId, at2, writer, request3, cause = null) {
+  const { planId } = request3;
+  const given = request3.claimIds?.length ? [...new Set(request3.claimIds)] : void 0;
+  const { target } = planRequest(store, planId);
+  const route2 = requireFactoryRoute(store, "factory.fix");
+  const open = fixWorks(store, planId, new Date(at2)).filter(isOpen);
+  const inOpen = (field2, id2) => open.find((work) => work[field2].includes(id2));
+  let claimIds;
+  let runIds;
+  if (given) {
+    const claims = planClaims(store, planId);
+    for (const id2 of given) {
+      const claim3 = claims.find((item) => item.id === id2);
+      requireCondition(
+        claim3,
+        `Unknown claim ${id2} of plan ${planId}.`,
+        `Use one of: ${claims.map((item) => item.id).join(", ") || "no claim yet"}.`
+      );
+      requireCondition(
+        factoryStates.includes(claim3.state),
+        `Claim ${id2} is ${claim3.state}. Factory fixes an observed, confirmed, or accepted claim.`
+      );
+      requireCondition(claim3.open, `Claim ${id2} is closed. Factory fixes an open claim.`);
+    }
+    claimIds = given;
+    runIds = [];
+  } else {
+    const outside2 = defectsOutsideFix(store, planId, new Date(at2));
+    claimIds = outside2.claimIds;
+    runIds = outside2.runIds;
+    requireCondition(claimIds.length || runIds.length, `Plan ${planId} has no open defect outside Factory work.`);
+  }
+  const same2 = open.find((work) => sameSet2(work.claimIds, claimIds) && sameSet2(work.runIds, runIds));
+  if (same2) return { body: loadWork(store, same2.workId, new Date(at2)).body, recorded: false, route: route2.consumer };
+  for (const id2 of claimIds) {
+    const work = inOpen("claimIds", id2);
+    requireCondition(!work, `Claim ${id2} is in open Factory work ${work?.workId}.`);
+  }
+  for (const id2 of runIds) {
+    const work = inOpen("runIds", id2);
+    requireCondition(!work, `Run ${id2} is in open Factory work ${work?.workId}.`);
+  }
+  const input = { planId, targetId: target.profile.targetId, claimIds, runIds };
+  const { body } = insertWork(store, operationId, at2, writer, {
+    type: "factory.fix",
+    subject: planId,
+    input,
+    cause,
+    dedupeKey: fixKey(planId, claimIds, runIds),
+    ...requestOptions
+  });
+  return { body, recorded: true, route: route2.consumer };
+}
+function requestFactoryFix(store, actor, request3) {
+  const { planId } = request3;
+  const command = request3.claimIds?.length ? "claim handoff" : "factory fix";
+  return write(store, { actor, command, subject: planId, input: request3 }, (operationId, at2, writer) => {
+    const { body, recorded, route: route2 } = insertFactoryFix(store, operationId, at2, writer, request3);
+    return {
+      reply: requestReply(body, recorded, route2),
+      subjects: recorded ? [...workSubjects(body), `plan:${planId}`] : []
+    };
+  });
+}
+function messageOf(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function deliveryCheck(store, work, expected, reply2) {
+  const { planId, targetId } = work.input;
+  if (reply2 === null)
+    return [
+      "Give the build and its instance in the reply: build, instanceId, and for a new instance, instance with its entries."
+    ];
+  const problems = schemaProblems("factory-delivery", reply2);
+  if (problems.length) return problems.map((problem) => problem.text);
+  const delivery = reply2;
+  let build;
+  try {
+    build = requireBuild(delivery.build, "build");
+  } catch (error) {
+    return [messageOf(error)];
+  }
+  const reasons2 = [];
+  if (expected !== null && build !== expected)
+    reasons2.push(`Work ${work.workId} asks for build ${expected}. The reply gives build ${build}.`);
+  if (buildOrder(store, planId).some((item) => item.build === build))
+    reasons2.push(`Plan ${planId} has tested build ${build}. Deliver a build that the plan has not tested.`);
+  if (delivery.instance?.build !== void 0 && delivery.instance.build.trim() !== build)
+    reasons2.push(`The instance serves build ${delivery.instance.build}. The reply gives build ${build}.`);
+  const instances = instanceList(store, targetId);
+  const existing = instances.find((instance) => instance.instanceId === delivery.instanceId);
+  if (existing) reasons2.push(...redeployProblems(store, existing, delivery));
+  else if (!delivery.instance)
+    reasons2.push(`Instance ${targetId}/${delivery.instanceId} does not exist. Give its entries in instance.`);
+  else
+    try {
+      checkedInstance(store, {
+        targetId,
+        instanceId: delivery.instanceId,
+        instance: { ...delivery.instance, build }
+      });
+    } catch (error) {
+      reasons2.push(messageOf(error));
+    }
+  const serving = instances.find((instance) => instance.build === build);
+  const before = instances.find((instance) => instance.earlierBuilds.includes(build));
+  if (serving)
+    reasons2.push(
+      `Instance ${targetId}/${serving.instanceId} serves build ${build} already. Deliver a build that is new.${work.type === "factory.build" ? ` If the build is there, stop the work: checkmate work cancel ${work.workId} --reason "<why>".` : ""}`
+    );
+  else if (before)
+    reasons2.push(
+      `Instance ${targetId}/${before.instanceId} served build ${build} before. Deliver a build that is new.`
+    );
+  return reasons2;
+}
+function redeployProblems(store, instance, delivery) {
+  const { targetId, instanceId } = instance;
+  const subject = `${targetId}/${instanceId}`;
+  if (instance.retired)
+    return [`Instance ${subject} is retired. Deliver to an active instance or use a new instance ID.`];
+  const reasons2 = [];
+  if (delivery.instance)
+    try {
+      if (!sameInstanceValues(store, targetId, instanceId, delivery.instance))
+        reasons2.push(
+          `Instance ${subject} exists with other values. An instance does not change. Leave instance out to redeploy, or use a new instance ID.`
+        );
+    } catch (error) {
+      reasons2.push(messageOf(error));
+    }
+  const exploring = all(
+    store,
+    "SELECT exploration_id FROM explorations WHERE target_id = ? AND instance_id = ? ORDER BY rowid",
+    targetId,
+    instanceId
+  ).map((row2) => explorationStatus(store, row2.exploration_id)).filter((status) => runningExploration.includes(status.state));
+  const uses = [
+    ...instanceHolds(store, targetId, instanceId).map((text3) => text3.replace(/\.$/, "")),
+    ...startedRuns(store, targetId, instanceId).map((runId) => `run ${runId} is started`),
+    ...exploring.map((status) => `exploration ${status.explorationId} is running`)
+  ];
+  for (const use of uses)
+    reasons2.push(
+      `Instance ${subject} is in use, so its build cannot change now: ${use}. Finish again when it is free, or deliver to a new instance ID.`
+    );
+  return reasons2;
+}
+function deliver(store, work, reply2, operationId) {
+  const { planId, targetId } = work.input;
+  const delivery = reply2;
+  const build = requireBuild(delivery.build, "build");
+  const { instanceId } = delivery;
+  const redeployed = instanceList(store, targetId).some((instance) => instance.instanceId === instanceId);
+  if (redeployed)
+    execute(
+      store,
+      "INSERT INTO instance_builds (target_id, instance_id, build, operation_id) VALUES (?, ?, ?, ?)",
+      targetId,
+      instanceId,
+      build,
+      operationId
+    );
+  else insertInstance(store, operationId, { targetId, instanceId, instance: { ...delivery.instance, build } });
+  return { planId, targetId, build, instanceId, redeployed };
+}
+function buildCheck(store, work, reply2) {
+  return deliveryCheck(store, work, work.input.build, reply2);
+}
+function buildComplete(store, work, reply2, operationId) {
+  return deliver(store, work, reply2, operationId);
+}
+function fixCheck(store, work, reply2) {
+  return deliveryCheck(store, work, null, reply2);
+}
+function fixComplete(store, work, reply2, operationId) {
+  const { claimIds, runIds } = work.input;
+  return { ...deliver(store, work, reply2, operationId), claimIds, runIds };
+}
+function deliverySubjects(work) {
+  const { planId, targetId } = work.input;
+  return [`plan:${planId}`, `target:${targetId}`];
+}
+function prepareCheck(_store, _work, reply2) {
+  if (reply2 === null) return ["Give the status of the prepare in the reply, and the facts for the testers."];
+  const problems = schemaProblems("factory-prepare-reply", reply2);
+  if (problems.length) return problems.map((problem) => problem.text);
+  const { status, facts: facts2, reason } = reply2;
+  if (status === "completed" && facts2 === void 0)
+    return ["A completed prepare needs facts for the testers. Give an empty text when there are none."];
+  if (status === "failed" && reason === void 0) return ["A failed prepare needs the reason."];
+  return [];
+}
+function cleanupCheck(_store, _work, reply2) {
+  if (reply2?.status === "failed")
+    return [
+      "A cleanup that failed is not a result. Fail the work with checkmate work fail: the slot stays held, and Checkmate requests the cleanup again."
+    ];
+  if (reply2 === null) return ['Give the reply { "status": "completed" } when the data is clean.'];
+  return schemaProblems("factory-cleanup-reply", reply2).map((problem) => problem.text);
+}
+
+// plugin/src/plan-mode.ts
+var planModes = ["exploratory", "plan"];
+function planMode(store, planId) {
+  const decided = one(
+    store,
+    "SELECT mode FROM plan_modes WHERE plan_id = ? ORDER BY rowid DESC LIMIT 1",
+    planId
+  );
+  return decided?.mode ?? planRequest(store, planId).request.mode ?? "exploratory";
+}
+function planModeHistory(store, planId) {
+  const { request: request3 } = planRequest(store, planId);
+  const decisions = all(
+    store,
+    `SELECT m.mode, m.rationale, m.actor, o.at FROM plan_modes m JOIN operations o ON o.id = m.operation_id
+		WHERE m.plan_id = ? ORDER BY m.rowid`,
+    planId
+  );
+  return { requested: request3.mode ?? "exploratory", decisions };
+}
+function setPlanMode(store, actor, input) {
+  return write(store, { actor, command: "plan mode", subject: input.planId, input }, (operationId, at2, writer) => {
+    const mode = requireChoice(input.mode, planModes, "plan mode");
+    const rationale = requireText(input.rationale, "rationale (--rationale)");
+    planRequest(store, input.planId);
+    const previous = planMode(store, input.planId);
+    const data = { planId: input.planId, mode, previous };
+    if (mode === previous) return { reply: completed(input.planId, { ...data, recorded: false }), subjects: [] };
+    requireNoOpenQa(store, input.planId, at2);
+    execute(
+      store,
+      "INSERT INTO plan_modes (plan_id, mode, rationale, actor, operation_id) VALUES (?, ?, ?, ?, ?)",
+      input.planId,
+      mode,
+      rationale,
+      writer,
+      operationId
+    );
+    return { reply: completed(input.planId, { ...data, recorded: true }), subjects: [`plan:${input.planId}`] };
+  });
+}
+function requireNoOpenQa(store, planId, at2) {
+  const work = openWork(store, "qa", new Date(at2)).find((item) => item.subject === planId);
+  requireCondition(
+    !work,
+    `Plan ${planId} has open QA work ${work?.workId} (${work?.type}). The mode cannot change while it is open.`,
+    `Wait for it, or stop it: checkmate work cancel ${work?.workId} --reason "<why>"`
+  );
+  const running3 = explorationStates(store, planId).find((item) => runningExploration.includes(item.state));
+  requireCondition(
+    !running3,
+    `Plan ${planId} has a running exploration ${running3?.explorationId}. The mode cannot change while it runs.`,
+    `Wait for it, or stop it: checkmate explore stop ${running3?.explorationId} --reason "<why>"`
+  );
+}
+function openBuildWork(store, planId) {
+  const open = openDuplicate(store, "factory.build", buildKey(planId), /* @__PURE__ */ new Date());
+  if (!open) return null;
+  const { state, body } = open;
+  return {
+    workId: body.workId,
+    state: state.state,
+    consumer: state.state === "claimed" ? state.claim.consumer : null,
+    route: routeOf(store, body.type).consumer
+  };
+}
+function buildWait(store, planId) {
+  if (one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId)) return null;
+  if (one(store, "SELECT 1 FROM explorations WHERE plan_id = ?", planId)) return null;
+  const { request: request3, target } = planRequest(store, planId);
+  const targetId = target.profile.targetId;
+  const build = request3.build ?? null;
+  const waits = planMode(store, planId) === "plan" || build !== null && targetRevision(store, targetId).profile.startup.waitForBuild === true;
+  if (!waits) return null;
+  const active = instanceList(store, targetId).filter((instance) => !instance.retired);
+  if (build === null ? active.length : active.some((instance) => instance.build === build)) return null;
+  const work = openBuildWork(store, planId);
+  const reason = build === null ? `Plan ${planId} waits for a build. Target ${targetId} has no active instance.` : `Plan ${planId} waits for build ${build}. No active instance of ${targetId} serves it.`;
+  return {
+    targetId,
+    build,
+    work,
+    reason: work ? `${reason} Factory work ${work.workId} (factory.build) is ${work.state}.` : reason,
+    next: [
+      work ? `checkmate work show ${work.workId}` : `checkmate factory build ${planId}`,
+      `Or register the build by hand: ${instanceAddCommand(store, targetId, build)}`
+    ]
+  };
+}
+function requireNoBuildWait(store, planId) {
+  const wait = buildWait(store, planId);
+  if (wait) throw new Refusal("prohibited", wait.reason, `Run ${wait.next[0]}. ${wait.next[1]}`);
+}
+function requireQaPlanFirst(store, planId) {
+  if (planMode(store, planId) !== "plan" || one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId))
+    return;
+  throw new Refusal(
+    "prohibited",
+    `Plan ${planId} is in plan mode and has no plan yet. QA writes it first.`,
+    `checkmate qa plan ${planId}, or the oracle changes the mode: checkmate plan mode ${planId} exploratory --rationale "<why>"`
+  );
+}
+
+// plugin/src/rules.ts
+import { readFileSync as readFileSync6, realpathSync as realpathSync2, statSync as statSync2 } from "node:fs";
+import { resolve, sep } from "node:path";
+var outsideRule = "outside";
+var defaultArea = "Rules";
+var maxAreaCharacters = 40;
+var maxSourceCharacters = 4e4;
+function ruleTextSha256(text3) {
+  return digest(text3);
+}
+function storedRules(store, planId) {
+  const row2 = one(
+    store,
+    "SELECT origin, body FROM plan_rules WHERE plan_id = ? ORDER BY rowid DESC LIMIT 1",
+    planId
+  );
+  return row2 ? { rules: JSON.parse(row2.body), origin: row2.origin } : null;
+}
+function plainRules(items2) {
+  return items2.map(({ id: id2, text: text3, source, area }) => ({ id: id2, text: text3, source, ...area ? { area } : {} }));
+}
+function withHeldRules(derived, held2) {
+  const known = new Set(derived.map((rule) => rule.id));
+  return [
+    ...derived.map((rule) => held2.find((item) => item.id === rule.id) ?? rule),
+    ...held2.filter((rule) => !known.has(rule.id))
+  ];
+}
+function planRules(store, planId) {
+  const latest = one(store, "SELECT body FROM latest_plans WHERE plan_id = ?", planId);
+  if (latest) {
+    const held2 = plainRules(JSON.parse(latest.body).requirements);
+    const stored = storedRules(store, planId);
+    return stored?.origin === "harvested" ? { rules: withHeldRules(stored.rules, held2), origin: "harvested" } : { rules: held2, origin: "revision" };
+  }
+  const { request: request3 } = planRequest(store, planId);
+  if (request3.requirements?.length) return { rules: plainRules(request3.requirements), origin: "request" };
+  return storedRules(store, planId) ?? { rules: [], origin: null };
+}
+function explorationRules(store, explorationId) {
+  const row2 = one(
+    store,
+    "SELECT plan_id, charter FROM explorations WHERE exploration_id = ?",
+    explorationId
+  );
+  if (!row2) return [];
+  const given = JSON.parse(row2.charter).requirements;
+  if (given.length) return given;
+  return (storedRules(store, row2.plan_id)?.rules ?? []).map(({ id: id2, text: text3 }) => ({ id: id2, text: text3 }));
+}
+function sourceText(store, name2) {
+  try {
+    const path = realpathSync2(resolve(store.workspace, name2.split("#")[0]));
+    if (!path.startsWith(realpathSync2(store.workspace) + sep) || !statSync2(path).isFile()) return null;
+    const text3 = readFileSync6(path, "utf8");
+    return text3.length > maxSourceCharacters ? `${text3.slice(0, maxSourceCharacters)}
+(The rest of the file is left out.)` : text3;
+  } catch {
+    return null;
+  }
+}
+function ticketFile(store, typed) {
+  const name2 = typed.trim();
+  const workspace2 = realpathSync2(store.workspace);
+  const inside = (path2) => path2.startsWith(workspace2 + sep);
+  const wanted = resolve(store.workspace, name2);
+  requireCondition(
+    wanted.startsWith(resolve(store.workspace) + sep) || inside(wanted),
+    `The ticket ${name2} is outside the workspace.`,
+    `Give a file inside ${workspace2}, or paste the text of the ticket.`
+  );
+  let path = "";
+  try {
+    path = realpathSync2(wanted);
+  } catch {
+  }
+  requireCondition(
+    path !== "",
+    `The ticket file ${name2} does not exist.`,
+    "Check the path, or paste the text of the ticket."
+  );
+  requireCondition(
+    inside(path),
+    `The ticket ${name2} is outside the workspace.`,
+    `Give a file inside ${workspace2}, or paste the text of the ticket.`
+  );
+  requireCondition(statSync2(path).isFile(), `The ticket ${name2} is not a file.`, "Give the path of a file.");
+  return path.slice(workspace2.length + 1);
+}
+function ruleSources(store, planId) {
+  const { request: request3 } = planRequest(store, planId);
+  return (request3.context?.sources ?? []).map((name2) => ({ name: name2, text: sourceText(store, name2) }));
+}
+function rulesNeeded(store, planId) {
+  return !planRules(store, planId).rules.length && ruleSources(store, planId).some((source) => source.text !== null);
+}
+function checkedRules(reply2, sources2) {
+  if (!reply2) return { rules: [], refusals: ["The reply has no JSON array of rules."] };
+  const rules = [];
+  const refusals = [];
+  const areas = /* @__PURE__ */ new Map();
+  for (const [index2, raw] of reply2.entries()) {
+    const path = `rules[${index2}]`;
+    const problems = schemaProblems("worker-rule", raw, path);
+    if (problems.length) {
+      refusals.push(...problems.map(({ text: text3 }) => `${text3}.`));
+      continue;
+    }
+    const item = raw;
+    const source = item.source.trim();
+    if (!sources2.some((name2) => source === name2 || source.startsWith(`${name2}#`))) {
+      refusals.push(`${path}/source ${JSON.stringify(source)} must name one of ${sources2.join(", ")}.`);
+      continue;
+    }
+    const area = item.area.trim();
+    const key2 = area.toLowerCase();
+    if (!areas.has(key2)) areas.set(key2, area);
+    rules.push({ id: `R${rules.length + 1}`, text: item.text.trim(), source, area: areas.get(key2) });
+  }
+  if (!rules.length && !refusals.length) refusals.push("The reply has no rule.");
+  return { rules, refusals };
+}
+function saveRules(store, operationId, planId, rules, origin2) {
+  execute(
+    store,
+    "INSERT INTO plan_rules (plan_id, origin, body, operation_id) VALUES (?, ?, ?, ?)",
+    planId,
+    origin2,
+    canonical(rules),
+    operationId
+  );
+}
+function heldRules(store, planId) {
+  const latest = one(
+    store,
+    "SELECT revision, body FROM latest_plans WHERE plan_id = ?",
+    planId
+  );
+  if (!latest) return null;
+  const rules = plainRules(JSON.parse(latest.body).requirements);
+  return { revision: latest.revision, rules, ids: new Set(rules.map((rule) => rule.id)) };
+}
+function storedTestCounts(store, planId) {
+  const latest = one(store, "SELECT body FROM latest_plans WHERE plan_id = ?", planId);
+  const counts = /* @__PURE__ */ new Map();
+  const tests = latest ? JSON.parse(latest.body).tests : [];
+  for (const test of tests)
+    if (test.metadata?.origin === "harvest")
+      for (const id2 of test.requirementIds) counts.set(id2, (counts.get(id2) ?? 0) + 1);
+  return counts;
+}
+function requireHeldRules(store, plan, patch) {
+  const stored = storedRules(store, plan.planId);
+  if (stored?.origin !== "harvested") return;
+  for (const id2 of Object.keys(patch.requirements ?? {}))
+    requireWellFormed(
+      plan.requirements.some((rule) => rule.id === id2) || !stored.rules.some((rule) => rule.id === id2),
+      `Rule ${id2} has no stored test, so it is not in revision ${plan.revision}. Correct it with checkmate plan edit ${plan.planId} --patch.`
+    );
+}
+function patchRules(store, operationId, planId, patch) {
+  const held2 = heldRules(store, planId);
+  const stored = storedRules(store, planId);
+  requireWellFormed(!held2 || stored?.origin === "harvested", `Name the plan revision: ${planId}@<revision>`);
+  requireCondition(
+    stored,
+    `Plan ${planId} has no revision and no derived rules. There is nothing to edit.`,
+    `Run checkmate test ${planId} to derive the rules from the sources.`
+  );
+  requireWellFormed(
+    !patch.tests && !patch.gaps,
+    `A patch of the derived rules of plan ${planId} has only "requirements".`
+  );
+  for (const id2 of Object.keys(patch.requirements ?? {}))
+    requireWellFormed(
+      !held2?.ids.has(id2),
+      `Rule ${id2} has a stored test, so it belongs to revision ${held2?.revision}. Correct it with checkmate plan edit ${planId}@${held2?.revision} --patch.`
+    );
+  const rules = patchList(stored.rules, patch.requirements, "rule", (item, id2, change) => {
+    requireWellFormed(!change.metadata, `A derived rule has no metadata: ${id2}`);
+    return item ? { ...item, ...change } : { id: id2, ...newFields(`rule ${id2}`, change, ["text", "source"]) };
+  });
+  requireWellFormed(rules.length, `Keep at least one rule of plan ${planId}.`);
+  for (const rule of rules) requireWellFormed(rule.text.trim(), `The rule ${rule.id} needs text.`);
+  const origin2 = stored.origin === "harvested" ? "harvested" : "corrected";
+  saveRules(store, operationId, planId, rules, origin2);
+  return {
+    reply: {
+      status: "completed",
+      subject: planId,
+      reasons: [],
+      data: { planId, edit: "rules", origin: origin2, rules: rules.map((rule) => rule.id) }
+    },
+    subjects: [`plan:${planId}`, "inbox"]
+  };
+}
+function rulesLine(store, planId) {
+  const { rules, origin: origin2 } = planRules(store, planId);
+  const held2 = heldRules(store, planId);
+  if (origin2 === "harvested" && held2)
+    return `${rules.length} rules were derived from the sources. ${rules.filter((rule) => held2.ids.has(rule.id)).length} have a stored test and belong to revision ${held2.revision}. Correct the others with checkmate plan edit ${planId} --patch.`;
+  if (origin2 !== "derived" && origin2 !== "corrected") return null;
+  return `${rules.length} rules were derived from the sources${origin2 === "corrected" ? " and corrected" : ""}. Correct them with checkmate plan edit ${planId} --patch.`;
+}
+
+// plugin/src/explorations.ts
+import { mkdirSync as mkdirSync5, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join7 } from "node:path";
+var explorationModes = exploration_schema_default.properties.mode.enum;
+function latestRevision(store, planId) {
+  const row2 = one(
+    store,
+    "SELECT revision, body FROM latest_plans WHERE plan_id = ?",
+    planId
+  );
+  return row2 ? { revision: row2.revision, plan: JSON.parse(row2.body) } : null;
+}
+function charterOf(store, planId, plan, scope, change, instanceId, knownState2) {
+  const { request: request3, target: pinned2 } = planRequest(store, planId);
+  const target = executionTarget(store, planId, pinned2.profile.targetId, pinned2.revision);
+  const correct = correctedEntryText(store, target.profile.targetId, instanceId);
+  return {
+    goal: correct(request3.objective),
+    requirements: planRules(store, planId).rules.map(({ id: id2, text: text3 }) => ({ id: id2, text: text3 })),
+    decisions: plan?.gaps.flatMap((gap) => {
+      if (gap.status !== "resolved" && gap.status !== "deferred") return [];
+      const decision = plan.decisions.find(({ id: id2 }) => id2 === gap.decisionId);
+      if (!decision) return [];
+      const { gapId, kind, value: value2, source } = decision;
+      return [{ gapId, kind, question: gap.question, value: value2, source }];
+    }) ?? [],
+    sources: request3.context?.sources ?? [],
+    instructions: request3.context?.instructions ? correct(request3.context.instructions) : null,
+    capabilities: target.profile.capabilities,
+    operations: target.profile.allowedOperations,
+    tools: planTools(request3, target.profile).map(({ name: name2, purpose }) => ({ name: name2, purpose })),
+    scope,
+    change,
+    knownState: knownState2?.path ?? null,
+    ...knownState2?.answerIds.length ? { knownAnswerIds: knownState2.answerIds } : {}
+  };
+}
+function workFolder(explorationId, explorer) {
+  return `.checkmate/work/${explorationId}${explorer ? `/${explorer}` : ""}`;
+}
+var maxKnownLines = 150;
+var isEntryId = (word) => /^([A-Za-z0-9_-]+\/)?[A-Z]+[0-9]+$/.test(word);
+var withBlankEnd = (lines2) => lines2.at(-1) === "" ? lines2 : [...lines2, ""];
+function knownState(store, planId, build) {
+  const state = journal(store, planId);
+  const claims = planClaims(store, planId).filter((claim3) => claim3.build !== build);
+  const lastSeen = (claim3) => Object.entries(claim3.statuses).filter(([, on]) => on.status === "not_fixed").map(([seen]) => seen).at(-1) ?? claim3.build;
+  const open = claims.filter((claim3) => claim3.open);
+  const fixed = claims.filter((claim3) => !claim3.open && claim3.state !== "rejected");
+  const rejected = claims.filter((claim3) => claim3.state === "rejected");
+  const answers = planQuestions(store, planId).filter((question) => question.answer !== null);
+  const observed = state.team.filter((entry2) => ["observation", "defect"].includes(entry2.kind));
+  const mentioned = new Set(
+    observed.flatMap((entry2) => [...(entry2.about ?? "").split(/[\s,;]+/), ...entry2.links ?? []])
+  );
+  const criteria = state.team.filter((entry2) => entry2.kind === "criterion");
+  const areas = [
+    ...new Set(
+      state.team.flatMap((entry2) => [
+        ...entry2.area ? [entry2.area] : [],
+        ...entry2.kind === "observation" && entry2.about && !entry2.about.split(/[\s,;]+/).every(isEntryId) ? [entry2.about] : []
+      ])
+    )
+  ];
+  const fixedOn = (claim3) => Object.entries(claim3.statuses).filter(([, on]) => on.status === "fixed").map(([seen]) => seen).at(-1) ?? claim3.build;
+  const newestFirst = [...fixed].sort((a, b) => state.builds.indexOf(fixedOn(b)) - state.builds.indexOf(fixedOn(a)));
+  const block2 = (claim3, seen) => [
+    `### ${claim3.id}: ${claim3.title} (${claim3.severity})`,
+    seen,
+    `- Steps: ${[claim3.steps ?? "not given"].flat().join(" ")}`,
+    `- Expected: ${claim3.expected}`,
+    `- Actual: ${claim3.actual}`,
+    ""
+  ];
+  const render = (full2) => {
+    const shortened2 = newestFirst.length - full2;
+    return [
+      "# Results of earlier builds",
+      "",
+      "Retest every problem below, open and fixed. In your report, give one line for each problem, with its ID: still present, fixed, or not retested and the reason.",
+      "",
+      "## Open problems",
+      "",
+      ...open.length ? open.flatMap((claim3) => block2(claim3, `- Last seen on build: ${lastSeen(claim3)}`)) : ["None.", ""],
+      "## Decisions of the product owner",
+      "",
+      ...answers.length || rejected.length ? [
+        ...answers.map((question) => ({
+          text: `- ${question.question} Answer: ${question.answer}`,
+          answerId: question.answerId
+        })),
+        ...rejected.map(
+          (claim3) => `- Not a defect: ${claim3.title}. ${claim3.decision?.rationale ?? ""}`.trim()
+        )
+      ] : ["None."],
+      "",
+      "## Problems reported as fixed",
+      "",
+      ...newestFirst.length ? withBlankEnd([
+        "Check that each one does not come back. The newest fix is first.",
+        "",
+        ...newestFirst.slice(0, full2).flatMap((claim3) => block2(claim3, `- Reported fixed on build: ${fixedOn(claim3)}`)),
+        ...newestFirst.slice(full2).map(
+          (claim3) => `- ${claim3.id}: ${claim3.title} (reported fixed on build ${fixedOn(claim3)})`
+        ),
+        ...shortened2 ? [`${shortened2} older fixed problems are shortened to their title.`] : []
+      ]) : ["None.", ""],
+      "## Areas tested before",
+      "",
+      ...areas.length ? areas.map((area) => `- ${area}`) : ["None recorded."],
+      "",
+      "## Rules not tested yet",
+      "",
+      ...(() => {
+        const untested = criteria.filter((criterion) => !mentioned.has(criterion.id));
+        return untested.length ? untested.map((criterion) => `- ${criterion.text}`) : ["None recorded."];
+      })()
+    ];
+  };
+  let full = newestFirst.length;
+  let lines2 = render(full);
+  while (lines2.length > maxKnownLines && full > 0) lines2 = render(--full);
+  if (lines2.length > maxKnownLines) lines2 = [...lines2.slice(0, maxKnownLines - 1), "More results are left out."];
+  return {
+    text: lines2.map((line) => typeof line === "string" ? line : line.text).join("\n") + "\n",
+    answerIds: lines2.flatMap((line) => typeof line !== "string" && line.answerId ? [line.answerId] : [])
+  };
+}
+function writeKnownState(store, planId, explorationId, build) {
+  if (!one(store, "SELECT 1 FROM explorations WHERE plan_id = ? AND exploration_id != ?", planId, explorationId))
+    return null;
+  const path = `${workFolder(explorationId)}/known-state.md`;
+  const { text: text3, answerIds } = knownState(store, planId, build);
+  mkdirSync5(join7(store.workspace, workFolder(explorationId)), { recursive: true });
+  writeFileSync3(join7(store.workspace, path), text3);
+  return { path, answerIds };
+}
+function nextExplorationId(store) {
+  const ids2 = all(store, "SELECT exploration_id FROM explorations").map(
+    (row2) => row2.exploration_id
+  );
+  return unusedId("x-", ids2);
+}
+function insertExploration(store, input, operationId, at2) {
+  const { planId, build } = input;
+  const { target: pinned2 } = planRequest(store, planId);
+  const target = executionTarget(store, planId, pinned2.profile.targetId, pinned2.revision);
+  const mode = input.mode ?? "exploratory";
+  requireValidRecipes(
+    store.workspace,
+    planTools(planRequest(store, planId).request, target.profile).map((tool) => tool.name)
+  );
+  const instance = runInstance(store, target.profile.targetId, input.instance, build);
+  const explorationId = input.explorationId ?? nextExplorationId(store);
+  const revision = latestRevision(store, planId);
+  const charter = charterOf(
+    store,
+    planId,
+    revision?.plan,
+    input.scope ?? [],
+    input.change ?? null,
+    instance.instanceId,
+    writeKnownState(store, planId, explorationId, build)
+  );
+  execute(
+    store,
+    "INSERT INTO explorations (exploration_id, plan_id, plan_revision, target_id, target_revision, instance_id, build, mode, charter, started_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    explorationId,
+    planId,
+    revision?.revision ?? null,
+    target.profile.targetId,
+    target.revision,
+    instance.instanceId,
+    build,
+    mode,
+    canonical(charter),
+    at2,
+    operationId
+  );
+  addPlanBuild(store, planId, build, at2, operationId);
+  return { explorationId, planId, build, mode, instanceId: instance.instanceId, charter };
+}
+function openExploration(store, actor, input) {
+  return write(store, { actor, command: "explore open", subject: input.planId, input }, (operationId, at2) => {
+    requireNoBuildWait(store, input.planId);
+    const opened = insertExploration(store, input, operationId, at2);
+    return {
+      reply: completed(opened.explorationId, {
+        ...opened,
+        next: [`Log each entry: checkmate explore log ${opened.explorationId}`]
+      }),
+      subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`]
+    };
+  });
+}
+function explorationWork(store, explorationId) {
+  return one(
+    store,
+    "SELECT work_id FROM work WHERE type IN ('qa.explore', 'qa.follow') AND body ->> '$.input.explorationId' = ? ORDER BY rowid DESC LIMIT 1",
+    explorationId
+  )?.work_id;
+}
+function addEvent3(store, explorationId, event2, operationId, at2, workId = explorationWork(store, explorationId)) {
+  requireCondition(workId, `Exploration ${explorationId} has no work. Start a test of it first.`);
+  addRecordEvent(
+    store,
+    workId,
+    { step: event2.step, who: event2.explorer, status: event2.status, detail: event2.detail },
+    operationId,
+    at2
+  );
+}
+function explorationEvents(store, explorationId) {
+  return all(
+    store,
+    `SELECT e.at, e.step, e.explorer, e.status,
+			CASE WHEN c.cost_usd IS NULL OR json_type(e.detail, '$.costUsd') IN ('integer','real') THEN e.detail
+				WHEN c.partial THEN json_set(e.detail, '$.costUsd', c.cost_usd, '$.costPartial', json('true'))
+				ELSE json_set(e.detail, '$.costUsd', c.cost_usd) END AS detail
+		FROM exploration_steps e LEFT JOIN work_event_costs c
+			ON c.source_operation_id = e.operation_id AND c.step = e.step AND c.who = coalesce(e.explorer, '')
+		WHERE e.exploration_id = ? AND e.step NOT IN (SELECT value FROM json_each(?)) ORDER BY e.position`,
+    explorationId,
+    JSON.stringify(workSteps)
+  ).map((row2) => ({ ...row2, detail: JSON.parse(row2.detail) }));
+}
+function exploration(store, explorationId) {
+  const row2 = explorationRow(store, explorationId);
+  const charter = JSON.parse(row2.charter);
+  return { ...row2, charter: { ...charter, requirements: explorationRules(store, explorationId) } };
+}
+
+// plugin/src/harvest.ts
+var harvestedStates = ["observed", "confirmed", "accepted"];
+function stepsText(steps3, fallback) {
+  const text3 = [steps3 ?? []].flat().join(" ").trim();
+  return text3 || fallback;
+}
+function linkedCriterion(entry2, criteria) {
+  const ids2 = [...entry2?.links ?? [], ...(entry2?.about ?? "").split(/[\s,;]+/)];
+  return ids2.map((id2) => criteria.get(id2)).find(Boolean);
+}
+function checksOf(expected) {
+  const clauses = expected.split(/\band\b|;/i).map((clause) => clause.trim()).filter(Boolean);
+  return (clauses.length ? clauses : [expected]).map((clause) => clause.endsWith(".") ? clause : `${clause}.`);
+}
+function drafts(store, explorationId, observations) {
+  const row2 = explorationRow(store, explorationId);
+  const state = journal(store, row2.plan_id);
+  const own = state.team.filter((entry2) => entry2.explorationId === explorationId);
+  const byId = new Map(state.team.map((entry2) => [entry2.id, entry2]));
+  const criteria = new Map(state.team.filter((entry2) => entry2.kind === "criterion").map((entry2) => [entry2.id, entry2]));
+  const fromClaims = planClaims(store, row2.plan_id).filter((claim3) => claim3.explorationId === explorationId && harvestedStates.includes(claim3.state)).map((claim3) => {
+    const report3 = byId.get(claim3.reports[0]);
+    const criterion = linkedCriterion(report3, criteria);
+    return {
+      from: claim3.id,
+      title: claim3.title,
+      rule: claim3.rule ?? void 0,
+      requirement: criterion?.text ?? claim3.expected,
+      source: criterion?.source ?? `exploration:${explorationId}/${claim3.id}`,
+      action: stepsText(claim3.steps ?? void 0, claim3.title),
+      checks: checksOf(claim3.expected),
+      via: report3?.via,
+      basis: "claim"
+    };
+  });
+  const fromObservations = observations ? own.filter((entry2) => entry2.kind === "observation" && entry2.verdict === "ok" && entry2.steps).map((entry2) => {
+    const criterion = linkedCriterion(entry2, criteria);
+    return {
+      from: entry2.id,
+      rule: criterion?.rule,
+      title: `Observed: ${entry2.about ?? entry2.saw}`.slice(0, 200),
+      requirement: criterion?.text ?? entry2.saw,
+      source: criterion?.source ?? `exploration:${explorationId}/${entry2.id}`,
+      action: stepsText(entry2.steps, entry2.saw),
+      checks: [entry2.value !== void 0 ? `The result is ${entry2.value}.` : entry2.saw],
+      via: entry2.via,
+      basis: "observed"
+    };
+  }) : [];
+  return [...fromClaims, ...fromObservations];
+}
+function harvestedSources(tests) {
+  return new Set(tests.map((test) => test.metadata?.harvestedFrom).filter(Boolean));
+}
+function notHarvested(items2, known, explorationId) {
+  return items2.filter((item) => !known.has(`${explorationId}/${item.from}`));
+}
+function storableDefects(store, planId) {
+  const latest = one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId) ? planRevision(store, planId) : null;
+  const known = harvestedSources(latest?.plan.tests ?? []);
+  return all(
+    store,
+    "SELECT exploration_id FROM explorations WHERE plan_id = ? ORDER BY rowid",
+    planId
+  ).map(({ exploration_id }) => ({
+    explorationId: exploration_id,
+    claims: notHarvested(drafts(store, exploration_id, false), known, exploration_id).map((item) => item.from)
+  })).filter((item) => item.claims.length);
+}
+function capabilityOf(via, capabilities) {
+  const wanted = via === "ui" ? "browser" : via === "api" ? "http" : void 0;
+  return wanted && capabilities.includes(wanted) ? wanted : capabilities[0];
+}
+function harvested(base2, rules, items2, explorationId, build, capabilities, operations) {
+  const fresh = notHarvested(items2, harvestedSources(base2.tests), explorationId);
+  const requirements = [...base2.requirements];
+  const tests = [...base2.tests];
+  const added = [];
+  for (const item of fresh) {
+    const named = item.rule === outsideRule ? void 0 : rules.find((rule) => rule.id === item.rule);
+    const cited = named ?? requirements.find((entry2) => entry2.text === item.requirement) ?? rules.find((rule) => rule.text === item.requirement);
+    let requirement = requirements.find((entry2) => entry2.id === cited?.id);
+    if (!requirement && cited) {
+      requirement = { ...cited };
+      requirements.push(requirement);
+    }
+    if (!requirement) {
+      requirement = {
+        id: unusedId(
+          "HR",
+          requirements.map((entry2) => entry2.id)
+        ),
+        text: item.requirement,
+        source: item.source
+      };
+      requirements.push(requirement);
+    }
+    const id2 = unusedId(
+      "H",
+      tests.map((test) => test.id)
+    );
+    tests.push({
+      id: id2,
+      title: item.title.slice(0, 200),
+      requirementIds: [requirement.id],
+      capability: capabilityOf(item.via, capabilities),
+      operations,
+      dependsOn: [],
+      preconditions: [`Make new test data that starts with ${markerPlaceholder}-${id2}.`],
+      action: item.action,
+      assertions: [
+        ...item.checks.map((check2, index2) => ({
+          id: `A${index2 + 1}`,
+          check: check2,
+          // Harvested checks have no expected value, so the agent judges them.
+          checkKind: "agent_observation"
+        }))
+      ],
+      metadata: {
+        type: "regression",
+        origin: "harvest",
+        basis: item.basis,
+        harvestedFrom: `${explorationId}/${item.from}`,
+        build
+      }
+    });
+    added.push({ test: id2, rule: requirement.id });
+  }
+  return { candidate: { ...base2, requirements, tests }, added, skipped: items2.length - fresh.length };
+}
+function harvestExploration(store, actor, input) {
+  return write(store, { actor, command: "harvest", subject: input.explorationId, input }, (operationId) => {
+    const row2 = explorationRow(store, input.explorationId);
+    requireQaPlanFirst(store, row2.plan_id);
+    const { request: request3, target } = planRequest(store, row2.plan_id);
+    const items2 = drafts(store, row2.exploration_id, input.observations);
+    requireCondition(
+      items2.length,
+      `Exploration ${row2.exploration_id} has nothing to harvest: no claim that is observed, confirmed, or accepted${input.observations ? ", and no observation with verdict ok and steps" : ""}.`,
+      input.observations ? void 0 : "Add --observations to harvest the observations with verdict ok and steps."
+    );
+    const hasRevision = one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", row2.plan_id);
+    const latest = hasRevision ? planRevision(store, row2.plan_id) : null;
+    const base2 = latest ? planCandidate(latest.plan) : { requirements: [], tests: [], gaps: [] };
+    const before = planRules(store, row2.plan_id);
+    const result = harvested(
+      base2,
+      before.rules,
+      items2,
+      row2.exploration_id,
+      row2.build,
+      target.profile.capabilities,
+      target.profile.allowedOperations
+    );
+    requireCondition(
+      result.added.length,
+      `Each item of ${row2.exploration_id} is harvested already into ${row2.plan_id}.`,
+      `Run checkmate plan show ${row2.plan_id} to read the harvested tests.`
+    );
+    const change = latest ? storeEdit(store, operationId, latest, result.candidate) : storeRevision(
+      store,
+      {
+        contractVersion: "toolkit-2",
+        planId: row2.plan_id,
+        revision: 1,
+        previousRevision: null,
+        target: { targetId: target.profile.targetId, revision: target.revision, sha256: target.sha256 },
+        objective: request3.objective,
+        requirements: result.candidate.requirements,
+        tests: result.candidate.tests,
+        gaps: [],
+        assumptions: [],
+        decisions: []
+      },
+      operationId
+    );
+    if (!latest && before.rules.length && before.origin !== "harvested")
+      saveRules(store, operationId, row2.plan_id, before.rules, "harvested");
+    const { plan } = planRevision(store, row2.plan_id);
+    const stocked = new Set(plan.tests.flatMap((item) => item.requirementIds));
+    const rules = planRules(store, row2.plan_id).rules;
+    return {
+      reply: {
+        ...change.reply,
+        data: {
+          ...change.reply.data,
+          explorationId: row2.exploration_id,
+          tests: result.added.map((item) => item.test),
+          attached: result.added,
+          skipped: result.skipped,
+          rules: rules.length,
+          rulesWithTests: rules.filter((rule) => stocked.has(rule.id)).length
+        }
+      },
+      subjects: [...change.subjects, `exploration:${row2.exploration_id}`]
+    };
+  });
+}
 
 // plugin/contracts/actions.schema.json
 var actions_schema_default = {
@@ -20726,8 +22817,8 @@ function permanentSelection(store, planId, requested) {
 }
 
 // plugin/src/runs.ts
-import { mkdirSync as mkdirSync5, readFileSync as readFileSync6, realpathSync as realpathSync2, rmSync as rmSync4, statSync as statSync2 } from "node:fs";
-import { basename as basename2, extname, isAbsolute as isAbsolute2, join as join7, resolve, sep } from "node:path";
+import { mkdirSync as mkdirSync6, readFileSync as readFileSync7, realpathSync as realpathSync3, rmSync as rmSync4, statSync as statSync3 } from "node:fs";
+import { basename as basename2, extname, isAbsolute as isAbsolute2, join as join8, resolve as resolve2, sep as sep2 } from "node:path";
 import { randomUUID as randomUUID2 } from "node:crypto";
 
 // plugin/src/routes.ts
@@ -20836,7 +22927,8 @@ function dataHooks(reset) {
 }
 function testedRun(store, runId, at2) {
   const run2 = startedRun(store, runId, at2);
-  if (run2.request.findingsOf || !dataHooks(targetRevision(store, run2.row.target_id).profile.reset)) return run2;
+  if (run2.request.findingsOf || !dataHooks(targetRevision(store, run2.row.target_id, run2.row.target_revision).profile.reset))
+    return run2;
   const under = store.work?.(at2);
   requireCondition(
     under !== void 0 && readySlot(store, under, run2.row.target_id, run2.row.instance_id),
@@ -20966,7 +23058,7 @@ function begin(store, actor, input, permanent, findingsOf) {
     (operationId, at2, actor2) => insertRun(store, operationId, at2, actor2, input, permanent, findingsOf)
   );
   if (reply2.status === "completed")
-    mkdirSync5(join7(store.workspace, evidenceDirectory(input.runId)), { recursive: true });
+    mkdirSync6(join8(store.workspace, evidenceDirectory(input.runId)), { recursive: true });
   return reply2;
 }
 function insertRun(store, operationId, at2, actor, input, permanent, findingsOf) {
@@ -21116,13 +23208,13 @@ function readEvidence(store, runId, { file: name2, kind }, allowed2) {
   let root;
   let real;
   try {
-    root = realpathSync2(join7(store.workspace, directory2));
+    root = realpathSync3(join8(store.workspace, directory2));
   } catch {
     throw new Error(`Evidence directory ${directory2} does not exist`);
   }
-  const path = resolve(store.workspace, name2);
+  const path = resolve2(store.workspace, name2);
   try {
-    real = realpathSync2(path);
+    real = realpathSync3(path);
   } catch {
     throw new Refusal(
       "malformed",
@@ -21130,8 +23222,8 @@ function readEvidence(store, runId, { file: name2, kind }, allowed2) {
       `Give inline evidence ({text, kind}), or capture a fresh file in ${directory2}. A file is consumed on success.`
     );
   }
-  requireWellFormed(real.startsWith(root + sep), `Evidence file must be inside ${directory2}: ${name2}`);
-  const stats = statSync2(real);
+  requireWellFormed(real.startsWith(root + sep2), `Evidence file must be inside ${directory2}: ${name2}`);
+  const stats = statSync3(real);
   requireWellFormed(stats.isFile(), `Evidence must be a file: ${name2}`);
   requireWellFormed(stats.size <= maxEvidenceBytes, `Evidence file exceeds 32 MiB: ${name2}`);
   const extension = extname(name2).toLowerCase();
@@ -21143,7 +23235,7 @@ function readEvidence(store, runId, { file: name2, kind }, allowed2) {
       allowed2
     ),
     mediaType: mediaTypes[extension] ?? "application/octet-stream",
-    bytes: readFileSync6(real)
+    bytes: readFileSync7(real)
   };
 }
 function storeEvidence(store, runId, testId, assertionId, files3, operationId) {
@@ -21887,2112 +23979,6 @@ function resultAcceptance(store, run2, sha256) {
   return approvalState(store, "result", run2.run_id, sha256, policy);
 }
 
-// plugin/src/cleanups.ts
-var runningStates = ["starting", "testing", "recording", "verifying", "following"];
-function runWorkIds(store, runId) {
-  return all(
-    store,
-    "SELECT work_id FROM work WHERE type = 'qa.execute' AND body ->> '$.input.runId' = ?",
-    runId
-  ).map((row2) => row2.work_id);
-}
-function settleEnded(store) {
-  endLostHooks(store);
-  const ended = owedCleanups(store).filter((item) => {
-    if (item.leaseId) return !leaseInUse2(store, item.leaseId);
-    if (runResult(store, item.id))
-      return !runWorkIds(store, item.id).some((workId) => hasOwnedProcesses(store, workId));
-    try {
-      const { state, workId } = explorationStatus(store, item.id);
-      return !runningStates.includes(state) && !(workId && hasOwnedProcesses(store, workId));
-    } catch {
-      return false;
-    }
-  }).map((item) => item.id);
-  const failures = ended.length ? settleCleanups(store, ended) : [];
-  requestFactoryCleanups(store);
-  return failures;
-}
-function owedLines(store) {
-  return owedCleanups(store).map((item) => `Cleanup owed by ${item.id}: checkmate cleanup ${item.id}`);
-}
-
-// plugin/src/leases.ts
-var leaseRetrySeconds = 5;
-var recoverSeconds = 120;
-var leasesSubject = "leases";
-var leasesActor = "checkmate:leases";
-var steps2 = ["requested", "granted", "preparing", "prepared", "prepare_failed", "released", "refused"];
-var stepColumns = steps2.map(
-  (step) => `(SELECT json_object('at', e.at, 'detail', json(e.detail)) FROM lease_events e
-				WHERE e.lease_id = l.lease_id AND e.step = '${step}' ORDER BY e.rowid DESC LIMIT 1) AS ${step}`
-).join(", ");
-var has = (step) => `EXISTS (SELECT 1 FROM lease_events e WHERE e.lease_id = l.lease_id AND e.step = '${step}')`;
-var waitingRows = `NOT ${has("granted")} AND NOT ${has("released")} AND NOT ${has("refused")}`;
-function leases(store, where, ...parameters) {
-  return all(
-    store,
-    `SELECT l.rowid AS position, l.lease_id, l.work_id, l.claim, l.target_id, l.instance_id, l.kind,
-			l.marker_id, ${stepColumns} FROM leases l WHERE ${where} ORDER BY l.rowid`,
-    ...parameters
-  ).map((row2) => ({
-    leaseId: row2.lease_id,
-    workId: row2.work_id,
-    claim: row2.claim,
-    targetId: row2.target_id,
-    instanceId: row2.instance_id,
-    kind: row2.kind,
-    markerId: row2.marker_id,
-    order: row2.position,
-    requested: row2.requested ? JSON.parse(row2.requested) : null,
-    granted: row2.granted ? JSON.parse(row2.granted) : null,
-    preparing: row2.preparing ? JSON.parse(row2.preparing) : null,
-    prepared: row2.prepared ? JSON.parse(row2.prepared) : null,
-    prepare_failed: row2.prepare_failed ? JSON.parse(row2.prepare_failed) : null,
-    released: row2.released ? JSON.parse(row2.released) : null,
-    refused: row2.refused ? JSON.parse(row2.refused) : null
-  }));
-}
-function leaseState(lease) {
-  if (lease.refused) return "refused";
-  if (lease.released) return "released";
-  return lease.granted ? "granted" : "waiting";
-}
-function addEvent2(store, leaseId, step, detail, operationId, at2) {
-  execute(
-    store,
-    "INSERT INTO lease_events (lease_id, at, step, detail, operation_id) VALUES (?, ?, ?, ?, ?)",
-    leaseId,
-    at2,
-    step,
-    canonical(detail),
-    operationId
-  );
-}
-function resourceList(store, targetId, instanceId) {
-  return all(
-    store,
-    `SELECT r.instance_id, r.kind, r.resource_id, r.body, EXISTS (SELECT 1 FROM resource_retirements x
-				WHERE x.target_id = r.target_id AND x.instance_id = r.instance_id AND x.kind = r.kind
-				AND x.resource_id = r.resource_id) AS retired
-			FROM resources r WHERE r.target_id = ? AND (? IS NULL OR r.instance_id = ?) ORDER BY r.rowid`,
-    targetId,
-    instanceId ?? null,
-    instanceId ?? null
-  ).map((row2) => {
-    const body = JSON.parse(row2.body);
-    return {
-      targetId,
-      instanceId: row2.instance_id,
-      kind: row2.kind,
-      resourceId: row2.resource_id,
-      references: body.references ?? [],
-      facts: body.facts ?? null,
-      retired: Boolean(row2.retired)
-    };
-  });
-}
-function pool(store, targetId, instanceId, kind) {
-  return resourceList(store, targetId, instanceId).filter((item) => item.kind === kind && !item.retired);
-}
-function addResource(store, actor, input) {
-  return write(store, { actor, command: "target resource add", subject: input.targetId, input }, (operationId) => {
-    const instance = findInstance(store, input.targetId, input.instanceId);
-    const kind = requireIdentifier(input.kind, "resource kind");
-    const resourceId = requireIdentifier(input.resourceId, "resource ID");
-    const subject = `${input.targetId}/${input.instanceId}/${kind}/${resourceId}`;
-    requireCondition(kind !== slotKind, `The kind ${slotKind} is the slot of an instance. Use another kind.`);
-    requireCondition(!instance.retired, `Instance ${input.targetId}/${input.instanceId} is retired.`);
-    const body = canonical(validate("resource", input.resource));
-    const existing = resourceList(store, input.targetId, input.instanceId).find(
-      (item) => item.kind === kind && item.resourceId === resourceId
-    );
-    if (existing) {
-      requireCondition(!existing.retired, `Resource ${subject} is retired. Use a new resource ID.`);
-      const stored = one(
-        store,
-        "SELECT body FROM resources WHERE target_id = ? AND instance_id = ? AND kind = ? AND resource_id = ?",
-        input.targetId,
-        input.instanceId,
-        kind,
-        resourceId
-      ).body;
-      requireCondition(
-        stored === body,
-        `Resource ${subject} exists. A resource does not change. Retire it and use a new resource ID.`
-      );
-      return { reply: completed(subject, { kind, resourceId, recorded: false }), subjects: [] };
-    }
-    execute(
-      store,
-      "INSERT INTO resources (target_id, instance_id, kind, resource_id, body, operation_id) VALUES (?, ?, ?, ?, ?, ?)",
-      input.targetId,
-      input.instanceId,
-      kind,
-      resourceId,
-      body,
-      operationId
-    );
-    return {
-      reply: completed(subject, { kind, resourceId, recorded: true }),
-      subjects: [`target:${input.targetId}`, leasesSubject]
-    };
-  });
-}
-function retireResource(store, actor, input) {
-  return write(store, { actor, command: "target resource retire", subject: input.targetId, input }, (operationId) => {
-    const subject = `${input.targetId}/${input.instanceId}/${input.kind}/${input.resourceId}`;
-    const existing = resourceList(store, input.targetId, input.instanceId).find(
-      (item) => item.kind === input.kind && item.resourceId === input.resourceId
-    );
-    requireCondition(
-      existing,
-      `Unknown resource: ${subject}. Run checkmate target resource list ${input.targetId}.`
-    );
-    if (existing.retired) return { reply: completed(subject, { recorded: false }), subjects: [] };
-    execute(
-      store,
-      "INSERT INTO resource_retirements (target_id, instance_id, kind, resource_id, operation_id) VALUES (?, ?, ?, ?, ?)",
-      input.targetId,
-      input.instanceId,
-      input.kind,
-      input.resourceId,
-      operationId
-    );
-    return { reply: completed(subject, { recorded: true }), subjects: [`target:${input.targetId}`, leasesSubject] };
-  });
-}
-function slotsOf(reset, declared) {
-  if (reset?.owner === "factory") return 1;
-  if (reset?.owner === "checkmate" && (reset.command || reset.cleanup)) return 1;
-  return declared;
-}
-function withSlots(reset, instances) {
-  return instances.map((instance) => ({ ...instance, effectiveSlots: slotsOf(reset, instance.slots) }));
-}
-function instanceSlots(store, targetId) {
-  const latest = one(
-    store,
-    "SELECT body FROM profiles WHERE target_id = ? ORDER BY revision DESC LIMIT 1",
-    targetId
-  );
-  return withSlots(latest ? JSON.parse(latest.body).reset : void 0, instanceList(store, targetId));
-}
-function testerLimit(store, targetId, instanceId) {
-  const rules = Object.entries(targetRevision(store, targetId).profile.leases ?? {});
-  const sizes = rules.filter(([, rule]) => rule.per === "tester").map(([kind]) => pool(store, targetId, instanceId, kind).length).filter((size2) => size2 > 0);
-  return sizes.length ? Math.min(...sizes) : Infinity;
-}
-function planOf(store, need) {
-  const profile = targetRevision(store, need.targetId).profile;
-  const instance = findInstance(store, need.targetId, need.instanceId);
-  const where = `${need.targetId}/${need.instanceId}`;
-  const refusals = [];
-  if (instance.retired) refusals.push(`Instance ${where} is retired.`);
-  const units = [{ kind: slotKind, count: 1 }];
-  const limits = [];
-  for (const [kind, rule] of Object.entries(profile.leases ?? {})) {
-    const size2 = pool(store, need.targetId, need.instanceId, kind).length;
-    const count2 = rule.per === "tester" ? Math.max(1, need.testers) : 1;
-    if (!size2 && !rule.required) continue;
-    if (size2 < count2) {
-      refusals.push(
-        `The work needs ${count2} of the kind ${kind}, and instance ${where} has ${size2}. Add one: checkmate target resource add ${need.targetId} ${need.instanceId} ${kind} <id>.`
-      );
-      continue;
-    }
-    units.push({ kind, count: count2 });
-    if (rule.maxSeconds !== void 0) limits.push(rule.maxSeconds);
-  }
-  return { profile, units, refusals, maxSeconds: limits.length ? Math.min(...limits) : null };
-}
-function prepareLives(store, slot) {
-  if (hookOpen(store.workspace, slot.leaseId, "prepare")) return "its processes are not proven gone";
-  const owner = slot.preparing?.detail;
-  const ended = !owner || slot.prepared || slot.prepare_failed?.detail.token === owner.token;
-  return !ended && ownerLives(owner) ? `process ${owner.pid} runs it` : void 0;
-}
-var openPrepare = () => `EXISTS (SELECT 1 FROM leases s JOIN lease_events p ON p.lease_id = s.lease_id AND p.step = 'preparing'
-	WHERE s.work_id = l.work_id AND s.claim = l.claim AND s.kind = '${slotKind}'
-	AND NOT EXISTS (SELECT 1 FROM lease_events d WHERE d.lease_id = s.lease_id AND d.step = 'prepared'))`;
-var factoryGrant = (slot) => `EXISTS (SELECT 1 FROM lease_events g WHERE g.lease_id = ${slot}.lease_id AND g.step = 'granted'
-		AND g.detail ->> '$.reset' = 'factory')`;
-var unsettled = (slot) => `NOT EXISTS (SELECT 1 FROM work w JOIN work_events e ON e.work_id = w.work_id
-		WHERE w.type = 'factory.cleanup' AND w.dedupe_key = 'factory.cleanup:' || ${slot}.lease_id
-		AND e.step IN ('result', 'cancelled'))`;
-function isFactoryGrant(slot) {
-  return slot.granted?.detail.reset === "factory";
-}
-function factoryUnsettled(store, slot) {
-  if (!isFactoryGrant(slot)) return false;
-  return Boolean(one(store, `SELECT 1 FROM leases s WHERE s.lease_id = ? AND ${unsettled("s")}`, slot.leaseId));
-}
-function latestPrepare(store, slot) {
-  return one(
-    store,
-    "SELECT work_id FROM work WHERE type = 'factory.prepare' AND dedupe_key = ? ORDER BY rowid DESC LIMIT 1",
-    prepareKey(slot.leaseId)
-  )?.work_id;
-}
-function prepareWork(store, slot, now) {
-  if (!isFactoryGrant(slot) || slot.prepared) return void 0;
-  const workId = latestPrepare(store, slot);
-  if (!workId) return void 0;
-  const { events, state } = loadWork(store, workId, now);
-  const reply2 = events.find((event2) => event2.step === "result")?.detail.reply;
-  const open = state.state === "requested" || state.state === "claimed";
-  return { workId, state: state.state, ended: !open && reply2?.status !== "completed" };
-}
-function openCleanup(store, slot, now) {
-  const open = openDuplicate(store, "factory.cleanup", cleanupKey(slot.leaseId), now);
-  return open ? { workId: open.body.workId, state: open.state.state } : null;
-}
-function sameGrant(a, b) {
-  return a.granted?.at === b.granted?.at;
-}
-function slotOf(store, lease) {
-  if (lease.kind === slotKind) return lease;
-  return claimLeases(store, lease.workId, lease.claim).find(
-    (other) => other.kind === slotKind && sameGrant(other, lease)
-  );
-}
-function holds(store, instance) {
-  const records = ownedRecords(store);
-  const fences = openFences(store);
-  const debts = owedCleanups(store).flatMap((item) => item.leaseId ? [item.leaseId] : []);
-  const named = [...debts, ...openHooks(store.workspace, "prepare")];
-  const rows3 = leases(
-    store,
-    `(? IS NULL OR (l.target_id = ? AND l.instance_id = ?)) AND ${has("granted")}
-			AND (NOT ${has("released")} OR l.work_id IN (SELECT value FROM json_each(?)) OR ${openPrepare()}
-			OR EXISTS (SELECT 1 FROM leases s WHERE s.work_id = l.work_id AND s.claim = l.claim
-				AND s.lease_id IN (SELECT value FROM json_each(?)))
-			OR EXISTS (SELECT 1 FROM leases s WHERE s.work_id = l.work_id AND s.claim = l.claim
-				AND s.kind = '${slotKind}' AND ${factoryGrant("s")} AND ${unsettled("s")}))`,
-    instance?.targetId ?? null,
-    instance?.targetId ?? null,
-    instance?.instanceId ?? null,
-    JSON.stringify([...records, ...fences].map((record2) => record2.workId)),
-    JSON.stringify(named)
-  );
-  return rows3.flatMap((lease) => {
-    const slot = slotOf(store, lease);
-    if (!lease.released) return [{ lease, why: "held", prepare: slot && prepareWork(store, slot, /* @__PURE__ */ new Date()) }];
-    const fence3 = fences.find((item) => item.workId === lease.workId && item.claim === lease.claim);
-    if (fence3) return [{ lease, why: "fence", detail: fence3.cause }];
-    const prepare2 = slot && prepareLives(store, slot);
-    if (prepare2) return [{ lease, why: "prepare", detail: prepare2 }];
-    if (records.some((record2) => record2.workId === lease.workId && record2.claim === lease.claim))
-      return [{ lease, why: "processes" }];
-    if (slot && debts.includes(slot.leaseId)) return [{ lease, why: "cleanup" }];
-    if (slot && factoryUnsettled(store, slot))
-      return [{ lease, why: "factory", cleanup: openCleanup(store, slot, /* @__PURE__ */ new Date()) }];
-    return [];
-  });
-}
-function leaseInUse2(store, leaseId) {
-  const slot = leases(store, "l.lease_id = ?", leaseId)[0];
-  if (!slot) return void 0;
-  if (!slot.released && !slot.refused)
-    return `work ${slot.workId} holds a lease on the data of ${slot.markerId}. Wait for the work, or stop it: checkmate work cancel ${slot.workId} --reason "<why>". Then run checkmate work recover.`;
-  const prepare2 = prepareLives(store, slot);
-  if (prepare2)
-    return `the prepare command of work ${slot.workId} can still run: ${prepare2}. Run checkmate work recover.`;
-  if (openFences(store, slot.workId).some((fence3) => fence3.claim === slot.claim))
-    return `the host session of work ${slot.workId} has not confirmed that its agents ended. To free it now: checkmate work unfence ${slot.workId} --reason "<why>".`;
-  if (ownedRecords(store).some((record2) => record2.workId === slot.workId && record2.claim === slot.claim))
-    return `the processes of work ${slot.workId} are not proven gone. Run checkmate work recover.`;
-  return void 0;
-}
-gateCleanups(leaseInUse2);
-function endLostHooks(store) {
-  for (const key2 of openHooks(store.workspace, "prepare")) {
-    const slot = leases(store, "l.lease_id = ?", key2)[0];
-    const owner = slot?.preparing?.detail;
-    const live = slot && leaseState(slot) === "granted" && (slot.prepared || owner && ownerLives(owner));
-    if (!live) endHook(store.workspace, key2, "prepare");
-  }
-}
-function resourceText(lease) {
-  return lease.kind === slotKind ? `a slot of ${lease.targetId}/${lease.instanceId}` : `${lease.kind} ${String(lease.granted?.detail.resourceId)} of ${lease.targetId}/${lease.instanceId}`;
-}
-function holdText({ lease, why, detail, cleanup: cleanup2, prepare: prepare2 }) {
-  if (why === "factory")
-    return cleanup2 ? `Work ${lease.workId} gave back ${resourceText(lease)}, and Factory has not cleaned the data of ${lease.markerId}: work ${cleanup2.workId} (factory.cleanup) is ${cleanup2.state}. Factory finishes it. A person can take it in the review UI, or drop the cleanup: checkmate work cancel ${cleanup2.workId} --reason "<why>".` : `Work ${lease.workId} gave back ${resourceText(lease)}, and the Factory cleanup of ${lease.markerId} is not requested yet. Run checkmate work recover.`;
-  if (why === "held" && prepare2?.ended)
-    return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare2.workId} (factory.prepare) ended as ${prepare2.state}. The next lease request of work ${lease.workId} gives the slot back. To free it now: checkmate work cancel ${lease.workId} --reason "<why>".`;
-  if (why === "held" && prepare2)
-    return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare2.workId} (factory.prepare) is ${prepare2.state}.`;
-  if (why === "held")
-    return `Work ${lease.workId} holds ${resourceText(lease)}. Wait for the work, or stop it: checkmate work cancel ${lease.workId} --reason "<why>".`;
-  if (why === "fence")
-    return `Work ${lease.workId} gave back ${resourceText(lease)}, but the host session has not confirmed that its agents ended. The claim ended: ${detail}. The next step of that session confirms it, or the hold ends one session period after the end. To free it now: checkmate work unfence ${lease.workId} --reason "<why>".`;
-  if (why === "prepare")
-    return `Work ${lease.workId} gave back ${resourceText(lease)}, but its prepare command can still run: ${detail}. Run checkmate work recover.`;
-  if (why === "processes")
-    return `Work ${lease.workId} gave back ${resourceText(lease)}, but its processes are not proven gone. Run checkmate work recover.`;
-  return `Work ${lease.workId} gave back ${resourceText(lease)}, but the cleanup of ${lease.markerId} is owed. Run checkmate work recover. If the cleanup command fails, correct it and run checkmate cleanup ${lease.markerId}, or drop the debt: checkmate cleanup ${lease.markerId} --forget.`;
-}
-function instanceHolds(store, targetId, instanceId) {
-  return holds(store, { targetId, instanceId }).map(holdText);
-}
-function sameRequest(a, b) {
-  return a.workId === b.workId && a.claim === b.claim;
-}
-function queue(store, targetId, instanceId) {
-  const waiting = leases(store, `l.target_id = ? AND l.instance_id = ? AND ${waitingRows}`, targetId, instanceId);
-  return waiting.filter((lease, index2) => waiting.findIndex((other) => sameRequest(other, lease)) === index2);
-}
-function slotCapacity(store, own, held2) {
-  const declared = findInstance(store, own.targetId, own.instanceId).slots;
-  const limits = [
-    slotsOf(targetRevision(store, own.targetId).profile.reset, declared),
-    ...held2.filter((hold2) => hold2.lease.kind === slotKind).map((hold2) => hold2.lease.granted.detail.slots)
-  ].filter((limit) => typeof limit === "number");
-  return limits.length ? Math.min(...limits) : null;
-}
-function availability(store, own, units) {
-  const waiting = queue(store, own.targetId, own.instanceId);
-  const ahead = waiting.slice(
-    0,
-    Math.max(
-      0,
-      waiting.findIndex((lease) => sameRequest(lease, own))
-    )
-  );
-  if (ahead.length)
-    return {
-      wait: ahead.map((lease) => `Work ${lease.workId} asked first and waits.`),
-      position: ahead.length + 1,
-      recoverable: false
-    };
-  const held2 = holds(store, own);
-  const slots = slotCapacity(store, own, held2);
-  const reasons2 = [];
-  const blocking = [];
-  const grant = [];
-  for (const unit of units) {
-    const busy = held2.filter((hold2) => hold2.lease.kind === unit.kind);
-    if (unit.kind === slotKind) {
-      if (slots !== null && busy.length >= slots) blocking.push(...busy);
-      else grant.push({ kind: slotKind, resourceId: null });
-      continue;
-    }
-    const free = pool(store, own.targetId, own.instanceId, unit.kind).map((item) => item.resourceId).filter((id2) => !busy.some((hold2) => hold2.lease.granted?.detail.resourceId === id2));
-    if (free.length >= unit.count)
-      grant.push(...free.slice(0, unit.count).map((id2) => ({ kind: unit.kind, resourceId: id2 })));
-    else if (busy.length) blocking.push(...busy);
-    else
-      reasons2.push(
-        `Instance ${own.targetId}/${own.instanceId} has ${free.length} of the kind ${unit.kind}, and the work needs ${unit.count}.`
-      );
-  }
-  if (!reasons2.length && !blocking.length) return { grant };
-  return {
-    wait: [.../* @__PURE__ */ new Set([...blocking.map(holdText), ...reasons2])],
-    position: 1,
-    // A hold that is not a live lease ends when the recovery ends the processes and runs the cleanup. The
-    // recovery does not do the open cleanup work of Factory.
-    recoverable: blocking.some((hold2) => hold2.why !== "held" && hold2.why !== "fence" && !hold2.cleanup)
-  };
-}
-function unitsOf(rows3) {
-  const kinds3 = [...new Set(rows3.map((lease) => lease.kind))];
-  return kinds3.map((kind) => ({ kind, count: rows3.filter((lease) => lease.kind === kind).length }));
-}
-function claimLeases(store, workId, claim3) {
-  return leases(store, "l.work_id = ? AND l.claim = ?", workId, claim3);
-}
-function claimLease(store, workId, claim3) {
-  const states2 = claimLeases(store, workId, claim3).map(leaseState);
-  if (states2.includes("granted")) return "granted";
-  return states2.includes("waiting") ? "waiting" : null;
-}
-function readySlot(store, workId, targetId, instanceId) {
-  return leases(
-    store,
-    "l.work_id = ? AND l.kind = ? AND l.target_id = ? AND l.instance_id = ?",
-    workId,
-    slotKind,
-    targetId,
-    instanceId
-  ).some((slot) => {
-    if (leaseState(slot) !== "granted") return false;
-    const prepares = isFactoryGrant(slot) || Boolean(slot.granted.detail.prepare);
-    return !prepares || Boolean(slot.prepared);
-  });
-}
-function preparedFacts(store, markerId) {
-  return leases(store, `l.marker_id = ? AND ${has("prepared")}`, markerId).at(-1)?.prepared?.detail.facts;
-}
-function workNeed(store, body) {
-  return Object.hasOwn(workTypes, body.type) ? workTypes[body.type].needs?.(store, body) : void 0;
-}
-function needOf(store, body) {
-  const need = workNeed(store, body);
-  requireCondition(need, `Work ${body.workId} of the type ${body.type} asks for no resource.`);
-  return need;
-}
-function resourceOf(store, lease) {
-  const resourceId = lease.granted?.detail.resourceId ?? null;
-  const record2 = resourceList(store, lease.targetId, lease.instanceId).find(
-    (item) => item.kind === lease.kind && item.resourceId === resourceId
-  );
-  return {
-    leaseId: lease.leaseId,
-    kind: lease.kind,
-    resourceId,
-    references: record2?.references ?? [],
-    facts: record2?.facts ?? null
-  };
-}
-function grantData(store, body, rows3, need) {
-  const slot = rows3.find((lease) => lease.kind === slotKind);
-  return {
-    workId: body.workId,
-    claim: slot.claim,
-    targetId: need.targetId,
-    instanceId: need.instanceId,
-    marker: slot.granted.detail.marker,
-    leases: rows3.map((lease) => resourceOf(store, lease)),
-    facts: slot.prepared?.detail.facts ?? "",
-    limitAt: slot.granted.detail.limitAt ?? null
-  };
-}
-function heldReply(store, body, rows3, need, recorded, operationId, at2) {
-  const slot = rows3.find((lease) => lease.kind === slotKind);
-  const data = grantData(store, body, rows3, need);
-  if (isFactoryGrant(slot) && !slot.prepared)
-    return factoryPrepared(store, body, rows3, slot, data, recorded, operationId, at2);
-  const frozen = slot.granted.detail.prepare;
-  if (!frozen || slot.prepared) return completed(body.workId, { lease: "granted", ...data, prepare: null, recorded });
-  const lives = prepareLives(store, slot);
-  if (lives) {
-    const owner2 = slot.preparing?.detail;
-    const running3 = Boolean(owner2 && ownerLives(owner2));
-    return completed(body.workId, {
-      lease: "preparing",
-      ...data,
-      waitsFor: [
-        running3 ? `The prepare command of this grant runs now: ${lives}.` : `An earlier prepare command of this grant stored no end: ${lives}. Run checkmate work recover.`
-      ],
-      position: 1,
-      // The recovery ends the processes of a hook whose owner is gone. Then the next request runs the command.
-      recoverable: !running3,
-      retryAfterSeconds: leaseRetrySeconds,
-      recorded
-    });
-  }
-  const owner = hookOwner();
-  addEvent2(store, slot.leaseId, "preparing", owner, operationId, at2);
-  const prepare2 = { ...frozen, leaseId: slot.leaseId, token: owner.token, marker: data.marker };
-  return completed(body.workId, { lease: "preparing", ...data, prepare: prepare2, recorded: true });
-}
-function prepareEnd(workId, state, events) {
-  const end = events.find((event2) => event2.step === state)?.detail ?? {};
-  if (state === "result")
-    return `Factory could not prepare the data (work ${workId}): ${String(end.reply.reason)}`;
-  if (state === "failed")
-    return `Factory could not prepare the data (work ${workId}): ${end.reasons.join(" ")}`;
-  if (state === "cancelled") return `Work ${workId} (factory.prepare) was cancelled: ${String(end.reason)}`;
-  return `Work ${workId} (factory.prepare) expired before Factory prepared the data.`;
-}
-function factoryPrepared(store, body, rows3, slot, data, recorded, operationId, at2) {
-  const workId = latestPrepare(store, slot);
-  const { events, state } = loadWork(store, workId, new Date(at2));
-  if (state.state === "requested" || state.state === "claimed")
-    return completed(body.workId, {
-      lease: "preparing",
-      ...data,
-      waitsFor: [`Factory prepares the data: work ${workId} (factory.prepare) is ${state.state}.`],
-      position: 1,
-      recoverable: false,
-      retryAfterSeconds: leaseRetrySeconds,
-      recorded
-    });
-  const reply2 = events.find((event2) => event2.step === "result")?.detail.reply;
-  if (state.state === "result" && reply2?.status === "completed") {
-    const facts2 = reply2.facts ?? "";
-    addEvent2(store, slot.leaseId, "prepared", { facts: facts2, work: workId }, operationId, at2);
-    return completed(body.workId, { lease: "granted", ...data, facts: facts2, prepare: null, recorded: true });
-  }
-  const reason = prepareEnd(workId, state.state, events);
-  addEvent2(store, slot.leaseId, "prepare_failed", { reason, work: workId }, operationId, at2);
-  releaseRows(
-    store,
-    rows3.filter((lease) => sameGrant(lease, slot)),
-    "prepare_failed",
-    operationId,
-    at2,
-    [reason]
-  );
-  return {
-    status: "rejected",
-    subject: body.workId,
-    reasons: [reason],
-    hint: `Factory prepares the data of this target. Read work ${workId}, then start the work again.`,
-    data: { workId: body.workId, lease: "refused", recorded: true }
-  };
-}
-function requestPrepare(store, body, need, slotId, marker, grant, operationId, at2) {
-  requireFactoryRoute(store, "factory.prepare");
-  insertWork(store, operationId, at2, leasesActor, {
-    type: "factory.prepare",
-    subject: need.markerId,
-    input: {
-      targetId: need.targetId,
-      instanceId: need.instanceId,
-      marker,
-      leaseId: slotId,
-      resources: grant.flatMap(
-        (item) => item.kind === slotKind ? [] : [{ kind: item.kind, resourceId: item.resourceId }]
-      )
-    },
-    cause: body.workId,
-    dedupeKey: prepareKey(slotId),
-    deadlineSeconds: null,
-    attempts: 2
-  });
-}
-function plusSeconds(at2, seconds) {
-  return new Date(Date.parse(at2) + seconds * 1e3).toISOString();
-}
-function decideRequest(store, body, claim3, operationId, at2) {
-  const need = needOf(store, body);
-  const own = { workId: body.workId, claim: claim3.attempt, ...need };
-  const mine = claimLeases(store, body.workId, claim3.attempt);
-  const granted = mine.filter((lease) => leaseState(lease) === "granted");
-  if (granted.length) return heldReply(store, body, granted, need, false, operationId, at2);
-  const plan = planOf(store, need);
-  let waiting = mine.filter((lease) => leaseState(lease) === "waiting");
-  if (waiting.length && canonical(unitsOf(waiting)) !== canonical(plan.units)) {
-    for (const lease of waiting)
-      addEvent2(store, lease.leaseId, "released", { cause: "need_changed" }, operationId, at2);
-    waiting = [];
-  }
-  if (!waiting.length) {
-    for (const unit of plan.units)
-      for (let index2 = 0; index2 < unit.count; index2++) {
-        const leaseId = ulid();
-        execute(
-          store,
-          "INSERT INTO leases (lease_id, work_id, claim, target_id, instance_id, kind, marker_id, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-          leaseId,
-          body.workId,
-          claim3.attempt,
-          need.targetId,
-          need.instanceId,
-          unit.kind,
-          need.markerId,
-          operationId
-        );
-        addEvent2(store, leaseId, "requested", { consumer: claim3.consumer }, operationId, at2);
-      }
-    waiting = claimLeases(store, body.workId, claim3.attempt).filter((lease) => leaseState(lease) === "waiting");
-  }
-  const answer2 = { workId: body.workId, claim: claim3.attempt, targetId: need.targetId, instanceId: need.instanceId };
-  if (plan.refusals.length) {
-    for (const lease of waiting)
-      addEvent2(store, lease.leaseId, "refused", { reasons: plan.refusals }, operationId, at2);
-    return {
-      status: "rejected",
-      subject: body.workId,
-      reasons: plan.refusals,
-      data: { ...answer2, lease: "refused", recorded: true }
-    };
-  }
-  const decided = availability(store, own, plan.units);
-  if ("wait" in decided)
-    return completed(body.workId, {
-      ...answer2,
-      lease: "waiting",
-      position: decided.position,
-      waitsFor: decided.wait,
-      recoverable: decided.recoverable,
-      retryAfterSeconds: leaseRetrySeconds
-    });
-  const marker = markerFor(store, need.markerId);
-  const reset = plan.profile.reset;
-  const factory = need.prepares && reset?.owner === "factory";
-  const prepare2 = need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null;
-  const limitAt = plan.maxSeconds === null ? null : plusSeconds(at2, plan.maxSeconds);
-  const slots = slotsOf(reset, findInstance(store, need.targetId, need.instanceId).slots);
-  const left = [...decided.grant];
-  for (const lease of waiting) {
-    const index2 = left.findIndex((grant2) => grant2.kind === lease.kind);
-    const [grant] = left.splice(index2, 1);
-    const detail = lease.kind === slotKind ? { resourceId: null, marker, limitAt, prepare: prepare2, slots, ...factory ? { reset: "factory" } : {} } : { resourceId: grant.resourceId };
-    addEvent2(store, lease.leaseId, "granted", detail, operationId, at2);
-  }
-  const slotId = waiting.find((lease) => lease.kind === slotKind).leaseId;
-  if (factory) requestPrepare(store, body, need, slotId, marker, decided.grant, operationId, at2);
-  else if (need.prepares) owe(store, need.markerId, reset, slotId);
-  addEvent(
-    store,
-    body.workId,
-    {
-      step: "lease",
-      who: claim3.consumer,
-      status: "granted",
-      detail: { claim: claim3.attempt, leases: waiting.map((lease) => lease.leaseId), limitAt }
-    },
-    operationId,
-    at2
-  );
-  const held2 = claimLeases(store, body.workId, claim3.attempt).filter((lease) => leaseState(lease) === "granted");
-  return heldReply(store, body, held2, need, true, operationId, at2);
-}
-function recover(store) {
-  settleWork(store);
-  settleFences(store);
-  endLostProcesses(store);
-  settleEnded(store);
-}
-function requestLeases(store, actor, input) {
-  const workId = tokenWork(store, input.token);
-  return write(
-    store,
-    { actor, command: "lease request", subject: workId ?? "work", input: {} },
-    (operationId, at2) => {
-      const { body, claim: claim3 } = liveClaim(store, input.token, new Date(at2));
-      const settled = settlePending(store, operationId, at2);
-      const reply2 = decideRequest(store, body, claim3, operationId, at2);
-      const changed = reply2.data.recorded === true || settled.length > 0;
-      return {
-        reply: reply2,
-        subjects: changed ? [.../* @__PURE__ */ new Set([...workSubjects(body), ...settled.flatMap(workSubjects), leasesSubject])] : []
-      };
-    }
-  );
-}
-function heldBy(store, token, slot, at2) {
-  try {
-    const { body, claim: claim3 } = liveClaim(store, token, new Date(at2));
-    return body.workId === slot.workId && claim3.attempt === slot.claim ? body : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function refusedPrepare(workId, reasons2) {
-  return {
-    status: "rejected",
-    subject: workId,
-    reasons: reasons2,
-    hint: "Run the prepare command by hand, read its output, and fix it. Then start the work again.",
-    data: { workId, lease: "refused", recorded: true }
-  };
-}
-function recordPrepared(store, actor, input, prepare2, result) {
-  const workId = tokenWork(store, input.token);
-  const guard = store.work;
-  store.work = void 0;
-  try {
-    return write(
-      store,
-      { actor, command: "lease prepare", subject: workId ?? "work", input: { ok: result.ok } },
-      recordEnd
-    );
-  } finally {
-    store.work = guard;
-  }
-  function recordEnd(operationId, at2) {
-    const slot = leases(store, "l.lease_id = ?", prepare2.leaseId)[0];
-    requireCondition(slot, `Unknown lease: ${prepare2.leaseId}`);
-    requireCondition(
-      slot.preparing?.detail.token === prepare2.token && slot.prepare_failed?.detail.token !== prepare2.token,
-      `Another process owns the prepare command of work ${slot.workId} now.`
-    );
-    const grant = claimLeases(store, slot.workId, slot.claim).filter((lease) => sameGrant(lease, slot));
-    const subjects = [slot.workId, leasesSubject];
-    const fail2 = (reason) => addEvent2(store, slot.leaseId, "prepare_failed", { token: prepare2.token, reason }, operationId, at2);
-    if (slot.released) {
-      fail2(result.ok ? "The grant ended before the prepare command ended." : result.reason);
-      return {
-        reply: refusedPrepare(slot.workId, [
-          `Work ${slot.workId} holds no lease now. Its grant ended while the prepare command ran.`
-        ]),
-        subjects
-      };
-    }
-    if (!result.ok) {
-      fail2(result.reason);
-      for (const lease of grant)
-        addEvent2(
-          store,
-          lease.leaseId,
-          "released",
-          { cause: "prepare_failed", reasons: [result.reason] },
-          operationId,
-          at2
-        );
-      return { reply: refusedPrepare(slot.workId, [result.reason]), subjects };
-    }
-    const live = heldBy(store, input.token, slot, at2);
-    if (!live) {
-      fail2("The claim ended before the prepare command ended.");
-      return {
-        reply: refusedPrepare(slot.workId, [`The claim of ${slot.workId} is not live now.`]),
-        subjects
-      };
-    }
-    const body = live;
-    addEvent2(store, slot.leaseId, "prepared", { token: prepare2.token, facts: result.stdout }, operationId, at2);
-    const rows3 = claimLeases(store, slot.workId, slot.claim).filter((lease) => leaseState(lease) === "granted");
-    return {
-      reply: completed(body.workId, {
-        lease: "granted",
-        ...grantData(store, body, rows3, needOf(store, body)),
-        prepare: null,
-        recorded: true
-      }),
-      subjects: [...workSubjects(body), leasesSubject]
-    };
-  }
-}
-function leaseResources(store, actor, input) {
-  liveClaim(store, input.token);
-  recover(store);
-  const reply2 = requestLeases(store, actor, input);
-  const prepare2 = reply2.data.prepare;
-  if (reply2.status !== "completed" || !prepare2) return reply2;
-  startHook(store.workspace, prepare2.leaseId, "prepare", prepare2.token);
-  const result = runPrepareHook(store.workspace, prepare2.command, prepare2.marker, prepare2.seconds, prepare2.token);
-  return endOfPrepare(store, prepare2, recordPrepared(store, actor, input, prepare2, result));
-}
-function endOfPrepare(store, prepare2, reply2) {
-  if (reply2.status !== "completed") endHook(store.workspace, prepare2.leaseId, "prepare");
-  return reply2;
-}
-function recoverInChild(workspace2, signal) {
-  return new Promise((resolve12) => {
-    const child = spawn6(process.execPath, [checkmateScript(), "work", "recover", "--workspace", workspace2], {
-      cwd: workspace2,
-      stdio: "ignore",
-      env: { ...process.env, ...ownerEnv(), CHECKMATE_WORK: void 0 }
-    });
-    hold(child);
-    const stop = () => signalHeld(child, "SIGTERM");
-    const timer = setTimeout(stop, recoverSeconds * 1e3);
-    signal.addEventListener("abort", stop, { once: true });
-    const end = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", stop);
-      resolve12();
-    };
-    child.once("error", end);
-    child.once("close", end);
-  });
-}
-function sleep(milliseconds, signal) {
-  return new Promise((resolve12) => {
-    const timer = setTimeout(done, milliseconds);
-    function done() {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve12();
-    }
-    signal.addEventListener("abort", done, { once: true });
-  });
-}
-async function leaseStep(store, actor, input, inWrite = (write2) => write2()) {
-  const reply2 = inWrite(() => requestLeases(store, actor, input));
-  const prepare2 = reply2.data.prepare;
-  if (reply2.status !== "completed" || !prepare2) return reply2;
-  startHook(store.workspace, prepare2.leaseId, "prepare", prepare2.token);
-  const result = await runPrepareHookAsync(
-    store.workspace,
-    prepare2.command,
-    prepare2.marker,
-    input.signal,
-    prepare2.seconds,
-    prepare2.token
-  );
-  return endOfPrepare(
-    store,
-    prepare2,
-    inWrite(() => recordPrepared(store, actor, input, prepare2, result))
-  );
-}
-async function awaitLease(store, actor, input) {
-  for (; ; ) {
-    input.signal.throwIfAborted();
-    const reply2 = await leaseStep(store, actor, input);
-    if (reply2.status !== "completed") return { refused: reply2.reasons };
-    if (reply2.data.lease === "granted") return { grant: reply2.data };
-    input.waiting?.(reply2.data.waitsFor, reply2.data.position);
-    if (reply2.data.recoverable) await recoverInChild(store.workspace, input.signal);
-    await sleep(leaseRetrySeconds * 1e3, input.signal);
-  }
-}
-function releaseRows(store, rows3, cause, operationId, at2, reasons2) {
-  const open = rows3.filter((lease) => !lease.released && !lease.refused);
-  for (const lease of open) {
-    addEvent2(store, lease.leaseId, "released", reasons2 ? { cause, reasons: reasons2 } : { cause }, operationId, at2);
-    if (lease.kind !== slotKind || !isFactoryGrant(lease)) continue;
-    const prepare2 = openDuplicate(store, "factory.prepare", prepareKey(lease.leaseId), new Date(at2));
-    if (prepare2)
-      withdrawWork(
-        store,
-        prepare2.body.workId,
-        operationId,
-        at2,
-        leasesActor,
-        `The lease of work ${lease.workId} ended.`
-      );
-  }
-  return open.length;
-}
-function releaseLeasesOf(store, workId, cause, operationId, at2) {
-  return releaseRows(store, leases(store, "l.work_id = ?", workId), cause, operationId, at2);
-}
-function releaseResources(store, actor, input) {
-  const workId = tokenWork(store, input.token);
-  return write(
-    store,
-    { actor, command: "lease release", subject: workId ?? "work", input: {} },
-    (operationId, at2) => {
-      const { body, claim: claim3 } = liveClaim(store, input.token, new Date(at2));
-      const released = releaseRows(
-        store,
-        claimLeases(store, body.workId, claim3.attempt),
-        "released",
-        operationId,
-        at2
-      );
-      return {
-        reply: completed(body.workId, {
-          workId: body.workId,
-          claim: claim3.attempt,
-          released,
-          recorded: released > 0
-        }),
-        subjects: released ? [...workSubjects(body), leasesSubject] : []
-      };
-    }
-  );
-}
-function cleanupsDue(store, now) {
-  return leases(
-    store,
-    `l.kind = ? AND ${has("released")} AND ${factoryGrant("l")} AND ${unsettled("l")}`,
-    slotKind
-  ).filter((slot) => !openCleanup(store, slot, now) && !leaseInUse2(store, slot.leaseId));
-}
-function requestFactoryCleanups(store) {
-  if (!cleanupsDue(store, /* @__PURE__ */ new Date()).length) return [];
-  const guard = store.work;
-  store.work = void 0;
-  try {
-    const reply2 = write(
-      store,
-      { actor: leasesActor, command: "lease cleanup", subject: leasesSubject, input: {} },
-      (operationId, at2, writer) => {
-        const requested = cleanupsDue(store, new Date(at2)).map(
-          (slot) => insertWork(store, operationId, at2, writer, {
-            type: "factory.cleanup",
-            subject: slot.markerId,
-            input: {
-              targetId: slot.targetId,
-              instanceId: slot.instanceId,
-              marker: slot.granted.detail.marker,
-              leaseId: slot.leaseId
-            },
-            cause: slot.workId,
-            dedupeKey: cleanupKey(slot.leaseId),
-            deadlineSeconds: null,
-            attempts: 2
-          }).body
-        );
-        return {
-          reply: completed(leasesSubject, { requested: requested.map((body) => body.workId) }),
-          subjects: requested.length ? [...requested.flatMap(workSubjects), leasesSubject] : []
-        };
-      }
-    );
-    return reply2.data.requested;
-  } finally {
-    store.work = guard;
-  }
-}
-function leaseRules(store, markerId, tester = 0) {
-  const latest = leases(store, `l.marker_id = ? AND ${has("granted")}`, markerId).at(-1);
-  if (!latest) return [];
-  const rows3 = claimLeases(store, latest.workId, latest.claim).filter((lease) => lease.granted);
-  const perTester = Object.entries(targetRevision(store, latest.targetId).profile.leases ?? {}).filter(([, rule]) => rule.per === "tester").map(([kind]) => kind);
-  const facts2 = preparedFacts(store, markerId);
-  const lines2 = facts2 ? [`Facts for this run (from the prepare command, not secrets): ${facts2}`] : [];
-  for (const kind of new Set(rows3.filter((lease) => lease.kind !== slotKind).map((lease) => lease.kind))) {
-    const ofKind2 = rows3.filter((lease) => lease.kind === kind);
-    const own = perTester.includes(kind) ? [ofKind2[tester] ?? ofKind2[0]] : ofKind2;
-    for (const item of own.map((lease) => resourceOf(store, lease)))
-      lines2.push(
-        [
-          `Leased ${kind}: ${item.resourceId}. Use only this ${kind}. No other test uses it now.`,
-          item.facts ? `Facts: ${item.facts}` : "",
-          item.references.length ? `Its secrets are with the host, under: ${item.references.join(", ")}.` : ""
-        ].filter(Boolean).join(" ")
-      );
-  }
-  return lines2;
-}
-function workOf(store, workId) {
-  const row2 = one(
-    store,
-    "SELECT type, subject FROM work WHERE work_id = ?",
-    workId
-  );
-  return { workId, type: row2.type, subject: row2.subject };
-}
-function shown(store, lease) {
-  return {
-    ...workOf(store, lease.workId),
-    leaseId: lease.leaseId,
-    claim: lease.claim,
-    consumer: lease.requested?.detail.consumer ?? null,
-    targetId: lease.targetId,
-    instanceId: lease.instanceId,
-    kind: lease.kind,
-    resourceId: lease.granted?.detail.resourceId ?? null,
-    state: leaseState(lease),
-    requestedAt: lease.requested?.at ?? null,
-    grantedAt: lease.granted?.at ?? null,
-    limitAt: lease.granted?.detail.limitAt ?? null,
-    endedAt: lease.released?.at ?? lease.refused?.at ?? null,
-    cause: lease.released?.detail.cause ?? null,
-    reasons: lease.refused?.detail.reasons ?? lease.released?.detail.reasons ?? []
-  };
-}
-function workLeases(store, workId) {
-  const held2 = holds(store).filter((hold2) => hold2.lease.workId === workId);
-  return leases(store, "l.work_id = ?", workId).map((lease) => {
-    const hold2 = held2.find((item) => item.lease.leaseId === lease.leaseId);
-    return {
-      ...shown(store, lease),
-      hold: hold2 ? holdText(hold2) : null,
-      prepareWork: hold2?.prepare?.workId ?? null
-    };
-  });
-}
-var refusalsShown = 10;
-function leaseBoard(store) {
-  const held2 = holds(store).map((hold2) => ({
-    ...shown(store, hold2.lease),
-    holds: hold2.why,
-    text: holdText(hold2),
-    session: hostSessionState(store, hold2.lease.workId)?.state ?? null,
-    prepareWork: hold2.prepare?.workId ?? null
-  }));
-  const waitingLeases = leases(store, waitingRows);
-  const waiting = waitingLeases.filter((lease, index2) => waitingLeases.findIndex((other) => sameRequest(other, lease)) === index2).map((lease) => {
-    const rows3 = waitingLeases.filter((other) => sameRequest(other, lease));
-    const decided = availability(store, lease, unitsOf(rows3));
-    return {
-      ...workOf(store, lease.workId),
-      claim: lease.claim,
-      consumer: lease.requested?.detail.consumer ?? null,
-      targetId: lease.targetId,
-      instanceId: lease.instanceId,
-      units: unitsOf(rows3),
-      since: lease.requested?.at ?? null,
-      position: "wait" in decided ? decided.position : 1,
-      recoverable: "wait" in decided && decided.recoverable,
-      waitsFor: "wait" in decided ? decided.wait : []
-    };
-  });
-  const ended = leases(
-    store,
-    `${has("refused")} OR EXISTS (SELECT 1 FROM lease_events e WHERE e.lease_id = l.lease_id
-			AND e.step = 'released' AND e.detail ->> '$.cause' = 'prepare_failed')`
-  );
-  const refused2 = ended.filter((lease, index2) => ended.findIndex((other) => sameRequest(other, lease)) === index2).slice(-refusalsShown).reverse().map((lease) => shown(store, lease));
-  return { held: held2, waiting, refused: refused2 };
-}
-
-// plugin/src/factory-work.ts
-var requestOptions = { deadlineSeconds: null, attempts: 2 };
-function buildInput(value2) {
-  return validate("work-factory-build", value2);
-}
-function fixInput(value2) {
-  return validate("work-factory-fix", value2);
-}
-function prepareInput(value2) {
-  return validate("work-factory-prepare", value2);
-}
-function cleanupInput(value2) {
-  return validate("work-factory-cleanup", value2);
-}
-function buildKey(planId) {
-  return `factory.build:${planId}`;
-}
-function prepareKey(leaseId) {
-  return `factory.prepare:${leaseId}`;
-}
-function cleanupKey(leaseId) {
-  return `factory.cleanup:${leaseId}`;
-}
-function fixKey(planId, claimIds, runIds) {
-  const chosen = canonical({ claimIds: [...claimIds].sort(), runIds: [...runIds].sort() });
-  return `factory.fix:${planId}:${digest(chosen).slice(0, 16)}`;
-}
-function requireFactoryRoute(store, type) {
-  const route2 = routeOf(store, type);
-  requireCondition(route2.consumer !== "builtin", noBuiltinFactoryText(route2.key));
-  return route2;
-}
-function requestReply(body, recorded, route2) {
-  return completed(body.subject, {
-    workId: body.workId,
-    type: body.type,
-    recorded,
-    route: route2,
-    next: [`checkmate work show ${body.workId}`]
-  });
-}
-function decidedBuild(store, planId, given, requested) {
-  const wait = buildWait(store, planId);
-  const chosen = given === void 0 ? void 0 : requireBuild(given);
-  if (wait?.build && chosen !== void 0)
-    requireCondition(
-      chosen === wait.build,
-      `Plan ${planId} waits for build ${wait.build}, not ${chosen}.`,
-      `Request the awaited build: checkmate factory build ${planId}`
-    );
-  const build = chosen ?? wait?.build ?? requested ?? null;
-  if (build === null) return null;
-  const { targetId } = planRequest(store, planId).target.profile;
-  requireCondition(
-    !buildOrder(store, planId).some((item) => item.build === build),
-    `Plan ${planId} has tested build ${build}.`
-  );
-  const serving = instanceList(store, targetId).find((instance) => !instance.retired && instance.build === build);
-  requireCondition(!serving, `Instance ${targetId}/${serving?.instanceId} serves build ${build}. Nothing to build.`);
-  return build;
-}
-function requestFactoryBuild(store, actor, request3) {
-  const { planId } = request3;
-  return write(
-    store,
-    { actor, command: "factory build", subject: planId, input: request3 },
-    (operationId, at2, writer) => {
-      const open = openDuplicate(store, "factory.build", buildKey(planId), new Date(at2));
-      if (open)
-        return { reply: requestReply(open.body, false, routeOf(store, "factory.build").consumer), subjects: [] };
-      const { target, request: planned } = planRequest(store, planId);
-      const route2 = requireFactoryRoute(store, "factory.build");
-      const build = decidedBuild(store, planId, request3.build, planned.build);
-      const input = {
-        planId,
-        targetId: target.profile.targetId,
-        build,
-        source: request3.source?.trim() || null
-      };
-      const { body } = insertWork(store, operationId, at2, writer, {
-        type: "factory.build",
-        subject: planId,
-        input,
-        dedupeKey: buildKey(planId),
-        ...requestOptions
-      });
-      return {
-        reply: requestReply(body, true, route2.consumer),
-        subjects: [...workSubjects(body), `plan:${planId}`]
-      };
-    }
-  );
-}
-function fixWorks(store, planId, now = /* @__PURE__ */ new Date()) {
-  const tested = new Set(buildOrder(store, planId).map((item) => item.build));
-  return all(
-    store,
-    "SELECT work_id FROM work WHERE type = 'factory.fix' AND subject = ? ORDER BY rowid",
-    planId
-  ).map((row2) => {
-    const { body, events, state } = loadWork(store, row2.work_id, now);
-    const input = body.input;
-    const result = events.find((event2) => event2.step === "result");
-    const delivered = result?.detail.completed;
-    const instance = delivered && instanceList(store, input.targetId).find((item) => item.instanceId === delivered.instanceId);
-    return {
-      workId: body.workId,
-      state: state.state,
-      claimIds: input.claimIds,
-      runIds: input.runIds,
-      build: delivered?.build ?? null,
-      instanceId: delivered?.instanceId ?? null,
-      testable: Boolean(
-        delivered && !tested.has(delivered.build) && instance && !instance.retired && instance.build === delivered.build
-      )
-    };
-  });
-}
-var isOpen = (work) => work.state === "requested" || work.state === "claimed";
-function sameSet2(a, b) {
-  return canonical([...a].sort()) === canonical([...b].sort());
-}
-function claimFixes(store, planId) {
-  const fixes = /* @__PURE__ */ new Map();
-  for (const work of fixWorks(store, planId))
-    if (isOpen(work) || work.state === "result")
-      for (const claimId of work.claimIds)
-        fixes.set(claimId, {
-          workId: work.workId,
-          state: work.state,
-          build: work.build,
-          instanceId: work.instanceId,
-          testable: work.testable
-        });
-  return fixes;
-}
-function defectsOutsideFix(store, planId, now = /* @__PURE__ */ new Date()) {
-  const kept = fixWorks(store, planId, now).filter((work) => isOpen(work) || work.testable);
-  const inFix = (field2, id2) => kept.some((work) => work[field2].includes(id2));
-  return {
-    claimIds: mergedClaims(store, planId).filter((claim3) => claim3.open && factoryStates.includes(claim3.state) && !inFix("claimIds", claim3.id)).map((claim3) => claim3.id),
-    runIds: openDefectRuns(store, planId).filter((runId) => !inFix("runIds", runId))
-  };
-}
-function insertFactoryFix(store, operationId, at2, writer, request3, cause = null) {
-  const { planId } = request3;
-  const given = request3.claimIds?.length ? [...new Set(request3.claimIds)] : void 0;
-  const { target } = planRequest(store, planId);
-  const route2 = requireFactoryRoute(store, "factory.fix");
-  const open = fixWorks(store, planId, new Date(at2)).filter(isOpen);
-  const inOpen = (field2, id2) => open.find((work) => work[field2].includes(id2));
-  let claimIds;
-  let runIds;
-  if (given) {
-    const claims = planClaims(store, planId);
-    for (const id2 of given) {
-      const claim3 = claims.find((item) => item.id === id2);
-      requireCondition(
-        claim3,
-        `Unknown claim ${id2} of plan ${planId}.`,
-        `Use one of: ${claims.map((item) => item.id).join(", ") || "no claim yet"}.`
-      );
-      requireCondition(
-        factoryStates.includes(claim3.state),
-        `Claim ${id2} is ${claim3.state}. Factory fixes an observed, confirmed, or accepted claim.`
-      );
-      requireCondition(claim3.open, `Claim ${id2} is closed. Factory fixes an open claim.`);
-    }
-    claimIds = given;
-    runIds = [];
-  } else {
-    const outside2 = defectsOutsideFix(store, planId, new Date(at2));
-    claimIds = outside2.claimIds;
-    runIds = outside2.runIds;
-    requireCondition(claimIds.length || runIds.length, `Plan ${planId} has no open defect outside Factory work.`);
-  }
-  const same2 = open.find((work) => sameSet2(work.claimIds, claimIds) && sameSet2(work.runIds, runIds));
-  if (same2) return { body: loadWork(store, same2.workId, new Date(at2)).body, recorded: false, route: route2.consumer };
-  for (const id2 of claimIds) {
-    const work = inOpen("claimIds", id2);
-    requireCondition(!work, `Claim ${id2} is in open Factory work ${work?.workId}.`);
-  }
-  for (const id2 of runIds) {
-    const work = inOpen("runIds", id2);
-    requireCondition(!work, `Run ${id2} is in open Factory work ${work?.workId}.`);
-  }
-  const input = { planId, targetId: target.profile.targetId, claimIds, runIds };
-  const { body } = insertWork(store, operationId, at2, writer, {
-    type: "factory.fix",
-    subject: planId,
-    input,
-    cause,
-    dedupeKey: fixKey(planId, claimIds, runIds),
-    ...requestOptions
-  });
-  return { body, recorded: true, route: route2.consumer };
-}
-function requestFactoryFix(store, actor, request3) {
-  const { planId } = request3;
-  const command = request3.claimIds?.length ? "claim handoff" : "factory fix";
-  return write(store, { actor, command, subject: planId, input: request3 }, (operationId, at2, writer) => {
-    const { body, recorded, route: route2 } = insertFactoryFix(store, operationId, at2, writer, request3);
-    return {
-      reply: requestReply(body, recorded, route2),
-      subjects: recorded ? [...workSubjects(body), `plan:${planId}`] : []
-    };
-  });
-}
-function messageOf(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-function deliveryCheck(store, work, expected, reply2) {
-  const { planId, targetId } = work.input;
-  if (reply2 === null)
-    return [
-      "Give the build and its instance in the reply: build, instanceId, and for a new instance, instance with its entries."
-    ];
-  const problems = schemaProblems("factory-delivery", reply2);
-  if (problems.length) return problems.map((problem) => problem.text);
-  const delivery = reply2;
-  let build;
-  try {
-    build = requireBuild(delivery.build, "build");
-  } catch (error) {
-    return [messageOf(error)];
-  }
-  const reasons2 = [];
-  if (expected !== null && build !== expected)
-    reasons2.push(`Work ${work.workId} asks for build ${expected}. The reply gives build ${build}.`);
-  if (buildOrder(store, planId).some((item) => item.build === build))
-    reasons2.push(`Plan ${planId} has tested build ${build}. Deliver a build that the plan has not tested.`);
-  if (delivery.instance?.build !== void 0 && delivery.instance.build.trim() !== build)
-    reasons2.push(`The instance serves build ${delivery.instance.build}. The reply gives build ${build}.`);
-  const instances = instanceList(store, targetId);
-  const existing = instances.find((instance) => instance.instanceId === delivery.instanceId);
-  if (existing) reasons2.push(...redeployProblems(store, existing, delivery));
-  else if (!delivery.instance)
-    reasons2.push(`Instance ${targetId}/${delivery.instanceId} does not exist. Give its entries in instance.`);
-  else
-    try {
-      checkedInstance(store, {
-        targetId,
-        instanceId: delivery.instanceId,
-        instance: { ...delivery.instance, build }
-      });
-    } catch (error) {
-      reasons2.push(messageOf(error));
-    }
-  const serving = instances.find((instance) => instance.build === build);
-  const before = instances.find((instance) => instance.earlierBuilds.includes(build));
-  if (serving)
-    reasons2.push(
-      `Instance ${targetId}/${serving.instanceId} serves build ${build} already. Deliver a build that is new.${work.type === "factory.build" ? ` If the build is there, stop the work: checkmate work cancel ${work.workId} --reason "<why>".` : ""}`
-    );
-  else if (before)
-    reasons2.push(
-      `Instance ${targetId}/${before.instanceId} served build ${build} before. Deliver a build that is new.`
-    );
-  return reasons2;
-}
-function redeployProblems(store, instance, delivery) {
-  const { targetId, instanceId } = instance;
-  const subject = `${targetId}/${instanceId}`;
-  if (instance.retired)
-    return [`Instance ${subject} is retired. Deliver to an active instance or use a new instance ID.`];
-  const reasons2 = [];
-  if (delivery.instance)
-    try {
-      if (!sameInstanceValues(store, targetId, instanceId, delivery.instance))
-        reasons2.push(
-          `Instance ${subject} exists with other values. An instance does not change. Leave instance out to redeploy, or use a new instance ID.`
-        );
-    } catch (error) {
-      reasons2.push(messageOf(error));
-    }
-  const exploring = all(
-    store,
-    "SELECT exploration_id FROM explorations WHERE target_id = ? AND instance_id = ? ORDER BY rowid",
-    targetId,
-    instanceId
-  ).map((row2) => explorationStatus(store, row2.exploration_id)).filter((status) => runningExploration.includes(status.state));
-  const uses = [
-    ...instanceHolds(store, targetId, instanceId).map((text3) => text3.replace(/\.$/, "")),
-    ...startedRuns(store, targetId, instanceId).map((runId) => `run ${runId} is started`),
-    ...exploring.map((status) => `exploration ${status.explorationId} is running`)
-  ];
-  for (const use of uses)
-    reasons2.push(
-      `Instance ${subject} is in use, so its build cannot change now: ${use}. Finish again when it is free, or deliver to a new instance ID.`
-    );
-  return reasons2;
-}
-function deliver(store, work, reply2, operationId) {
-  const { planId, targetId } = work.input;
-  const delivery = reply2;
-  const build = requireBuild(delivery.build, "build");
-  const { instanceId } = delivery;
-  const redeployed = instanceList(store, targetId).some((instance) => instance.instanceId === instanceId);
-  if (redeployed)
-    execute(
-      store,
-      "INSERT INTO instance_builds (target_id, instance_id, build, operation_id) VALUES (?, ?, ?, ?)",
-      targetId,
-      instanceId,
-      build,
-      operationId
-    );
-  else insertInstance(store, operationId, { targetId, instanceId, instance: { ...delivery.instance, build } });
-  return { planId, targetId, build, instanceId, redeployed };
-}
-function buildCheck(store, work, reply2) {
-  return deliveryCheck(store, work, work.input.build, reply2);
-}
-function buildComplete(store, work, reply2, operationId) {
-  return deliver(store, work, reply2, operationId);
-}
-function fixCheck(store, work, reply2) {
-  return deliveryCheck(store, work, null, reply2);
-}
-function fixComplete(store, work, reply2, operationId) {
-  const { claimIds, runIds } = work.input;
-  return { ...deliver(store, work, reply2, operationId), claimIds, runIds };
-}
-function deliverySubjects(work) {
-  const { planId, targetId } = work.input;
-  return [`plan:${planId}`, `target:${targetId}`];
-}
-function prepareCheck(_store, _work, reply2) {
-  if (reply2 === null) return ["Give the status of the prepare in the reply, and the facts for the testers."];
-  const problems = schemaProblems("factory-prepare-reply", reply2);
-  if (problems.length) return problems.map((problem) => problem.text);
-  const { status, facts: facts2, reason } = reply2;
-  if (status === "completed" && facts2 === void 0)
-    return ["A completed prepare needs facts for the testers. Give an empty text when there are none."];
-  if (status === "failed" && reason === void 0) return ["A failed prepare needs the reason."];
-  return [];
-}
-function cleanupCheck(_store, _work, reply2) {
-  if (reply2?.status === "failed")
-    return [
-      "A cleanup that failed is not a result. Fail the work with checkmate work fail: the slot stays held, and Checkmate requests the cleanup again."
-    ];
-  if (reply2 === null) return ['Give the reply { "status": "completed" } when the data is clean.'];
-  return schemaProblems("factory-cleanup-reply", reply2).map((problem) => problem.text);
-}
-
-// plugin/src/plan-mode.ts
-var planModes = ["exploratory", "plan"];
-function planMode(store, planId) {
-  const decided = one(
-    store,
-    "SELECT mode FROM plan_modes WHERE plan_id = ? ORDER BY rowid DESC LIMIT 1",
-    planId
-  );
-  return decided?.mode ?? planRequest(store, planId).request.mode ?? "exploratory";
-}
-function planModeHistory(store, planId) {
-  const { request: request3 } = planRequest(store, planId);
-  const decisions = all(
-    store,
-    `SELECT m.mode, m.rationale, m.actor, o.at FROM plan_modes m JOIN operations o ON o.id = m.operation_id
-		WHERE m.plan_id = ? ORDER BY m.rowid`,
-    planId
-  );
-  return { requested: request3.mode ?? "exploratory", decisions };
-}
-function setPlanMode(store, actor, input) {
-  return write(store, { actor, command: "plan mode", subject: input.planId, input }, (operationId, at2, writer) => {
-    const mode = requireChoice(input.mode, planModes, "plan mode");
-    const rationale = requireText(input.rationale, "rationale (--rationale)");
-    planRequest(store, input.planId);
-    const previous = planMode(store, input.planId);
-    const data = { planId: input.planId, mode, previous };
-    if (mode === previous) return { reply: completed(input.planId, { ...data, recorded: false }), subjects: [] };
-    requireNoOpenQa(store, input.planId, at2);
-    execute(
-      store,
-      "INSERT INTO plan_modes (plan_id, mode, rationale, actor, operation_id) VALUES (?, ?, ?, ?, ?)",
-      input.planId,
-      mode,
-      rationale,
-      writer,
-      operationId
-    );
-    return { reply: completed(input.planId, { ...data, recorded: true }), subjects: [`plan:${input.planId}`] };
-  });
-}
-function requireNoOpenQa(store, planId, at2) {
-  const work = openWork(store, "qa", new Date(at2)).find((item) => item.subject === planId);
-  requireCondition(
-    !work,
-    `Plan ${planId} has open QA work ${work?.workId} (${work?.type}). The mode cannot change while it is open.`,
-    `Wait for it, or stop it: checkmate work cancel ${work?.workId} --reason "<why>"`
-  );
-  const running3 = explorationStates(store, planId).find((item) => runningExploration.includes(item.state));
-  requireCondition(
-    !running3,
-    `Plan ${planId} has a running exploration ${running3?.explorationId}. The mode cannot change while it runs.`,
-    `Wait for it, or stop it: checkmate explore stop ${running3?.explorationId} --reason "<why>"`
-  );
-}
-function openBuildWork(store, planId) {
-  const open = openDuplicate(store, "factory.build", buildKey(planId), /* @__PURE__ */ new Date());
-  if (!open) return null;
-  const { state, body } = open;
-  return {
-    workId: body.workId,
-    state: state.state,
-    consumer: state.state === "claimed" ? state.claim.consumer : null,
-    route: routeOf(store, body.type).consumer
-  };
-}
-function buildWait(store, planId) {
-  if (one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId)) return null;
-  if (one(store, "SELECT 1 FROM explorations WHERE plan_id = ?", planId)) return null;
-  const { request: request3, target } = planRequest(store, planId);
-  const targetId = target.profile.targetId;
-  const build = request3.build ?? null;
-  const waits = planMode(store, planId) === "plan" || build !== null && targetRevision(store, targetId).profile.startup.waitForBuild === true;
-  if (!waits) return null;
-  const active = instanceList(store, targetId).filter((instance) => !instance.retired);
-  if (build === null ? active.length : active.some((instance) => instance.build === build)) return null;
-  const work = openBuildWork(store, planId);
-  const reason = build === null ? `Plan ${planId} waits for a build. Target ${targetId} has no active instance.` : `Plan ${planId} waits for build ${build}. No active instance of ${targetId} serves it.`;
-  return {
-    targetId,
-    build,
-    work,
-    reason: work ? `${reason} Factory work ${work.workId} (factory.build) is ${work.state}.` : reason,
-    next: [
-      work ? `checkmate work show ${work.workId}` : `checkmate factory build ${planId}`,
-      `Or register the build by hand: ${instanceAddCommand(store, targetId, build)}`
-    ]
-  };
-}
-function requireNoBuildWait(store, planId) {
-  const wait = buildWait(store, planId);
-  if (wait) throw new Refusal("prohibited", wait.reason, `Run ${wait.next[0]}. ${wait.next[1]}`);
-}
-function requireQaPlanFirst(store, planId) {
-  if (planMode(store, planId) !== "plan" || one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId))
-    return;
-  throw new Refusal(
-    "prohibited",
-    `Plan ${planId} is in plan mode and has no plan yet. QA writes it first.`,
-    `checkmate qa plan ${planId}, or the oracle changes the mode: checkmate plan mode ${planId} exploratory --rationale "<why>"`
-  );
-}
-
-// plugin/src/rules.ts
-import { readFileSync as readFileSync7, realpathSync as realpathSync3, statSync as statSync3 } from "node:fs";
-import { resolve as resolve2, sep as sep2 } from "node:path";
-var outsideRule = "outside";
-var defaultArea = "Rules";
-var maxAreaCharacters = 40;
-var maxSourceCharacters = 4e4;
-function ruleTextSha256(text3) {
-  return digest(text3);
-}
-function storedRules(store, planId) {
-  const row2 = one(
-    store,
-    "SELECT origin, body FROM plan_rules WHERE plan_id = ? ORDER BY rowid DESC LIMIT 1",
-    planId
-  );
-  return row2 ? { rules: JSON.parse(row2.body), origin: row2.origin } : null;
-}
-function plainRules(items2) {
-  return items2.map(({ id: id2, text: text3, source, area }) => ({ id: id2, text: text3, source, ...area ? { area } : {} }));
-}
-function withHeldRules(derived, held2) {
-  const known = new Set(derived.map((rule) => rule.id));
-  return [
-    ...derived.map((rule) => held2.find((item) => item.id === rule.id) ?? rule),
-    ...held2.filter((rule) => !known.has(rule.id))
-  ];
-}
-function planRules(store, planId) {
-  const latest = one(store, "SELECT body FROM latest_plans WHERE plan_id = ?", planId);
-  if (latest) {
-    const held2 = plainRules(JSON.parse(latest.body).requirements);
-    const stored = storedRules(store, planId);
-    return stored?.origin === "harvested" ? { rules: withHeldRules(stored.rules, held2), origin: "harvested" } : { rules: held2, origin: "revision" };
-  }
-  const { request: request3 } = planRequest(store, planId);
-  if (request3.requirements?.length) return { rules: plainRules(request3.requirements), origin: "request" };
-  return storedRules(store, planId) ?? { rules: [], origin: null };
-}
-function explorationRules(store, explorationId) {
-  const row2 = one(
-    store,
-    "SELECT plan_id, charter FROM explorations WHERE exploration_id = ?",
-    explorationId
-  );
-  if (!row2) return [];
-  const given = JSON.parse(row2.charter).requirements;
-  if (given.length) return given;
-  return (storedRules(store, row2.plan_id)?.rules ?? []).map(({ id: id2, text: text3 }) => ({ id: id2, text: text3 }));
-}
-function sourceText(store, name2) {
-  try {
-    const path = realpathSync3(resolve2(store.workspace, name2.split("#")[0]));
-    if (!path.startsWith(realpathSync3(store.workspace) + sep2) || !statSync3(path).isFile()) return null;
-    const text3 = readFileSync7(path, "utf8");
-    return text3.length > maxSourceCharacters ? `${text3.slice(0, maxSourceCharacters)}
-(The rest of the file is left out.)` : text3;
-  } catch {
-    return null;
-  }
-}
-function ticketFile(store, typed) {
-  const name2 = typed.trim();
-  const workspace2 = realpathSync3(store.workspace);
-  const inside = (path2) => path2.startsWith(workspace2 + sep2);
-  const wanted = resolve2(store.workspace, name2);
-  requireCondition(
-    wanted.startsWith(resolve2(store.workspace) + sep2) || inside(wanted),
-    `The ticket ${name2} is outside the workspace.`,
-    `Give a file inside ${workspace2}, or paste the text of the ticket.`
-  );
-  let path = "";
-  try {
-    path = realpathSync3(wanted);
-  } catch {
-  }
-  requireCondition(
-    path !== "",
-    `The ticket file ${name2} does not exist.`,
-    "Check the path, or paste the text of the ticket."
-  );
-  requireCondition(
-    inside(path),
-    `The ticket ${name2} is outside the workspace.`,
-    `Give a file inside ${workspace2}, or paste the text of the ticket.`
-  );
-  requireCondition(statSync3(path).isFile(), `The ticket ${name2} is not a file.`, "Give the path of a file.");
-  return path.slice(workspace2.length + 1);
-}
-function ruleSources(store, planId) {
-  const { request: request3 } = planRequest(store, planId);
-  return (request3.context?.sources ?? []).map((name2) => ({ name: name2, text: sourceText(store, name2) }));
-}
-function rulesNeeded(store, planId) {
-  return !planRules(store, planId).rules.length && ruleSources(store, planId).some((source) => source.text !== null);
-}
-function checkedRules(reply2, sources2) {
-  if (!reply2) return { rules: [], refusals: ["The reply has no JSON array of rules."] };
-  const rules = [];
-  const refusals = [];
-  const areas = /* @__PURE__ */ new Map();
-  for (const [index2, raw] of reply2.entries()) {
-    const path = `rules[${index2}]`;
-    const problems = schemaProblems("worker-rule", raw, path);
-    if (problems.length) {
-      refusals.push(...problems.map(({ text: text3 }) => `${text3}.`));
-      continue;
-    }
-    const item = raw;
-    const source = item.source.trim();
-    if (!sources2.some((name2) => source === name2 || source.startsWith(`${name2}#`))) {
-      refusals.push(`${path}/source ${JSON.stringify(source)} must name one of ${sources2.join(", ")}.`);
-      continue;
-    }
-    const area = item.area.trim();
-    const key2 = area.toLowerCase();
-    if (!areas.has(key2)) areas.set(key2, area);
-    rules.push({ id: `R${rules.length + 1}`, text: item.text.trim(), source, area: areas.get(key2) });
-  }
-  if (!rules.length && !refusals.length) refusals.push("The reply has no rule.");
-  return { rules, refusals };
-}
-function saveRules(store, operationId, planId, rules, origin2) {
-  execute(
-    store,
-    "INSERT INTO plan_rules (plan_id, origin, body, operation_id) VALUES (?, ?, ?, ?)",
-    planId,
-    origin2,
-    canonical(rules),
-    operationId
-  );
-}
-function heldRules(store, planId) {
-  const latest = one(
-    store,
-    "SELECT revision, body FROM latest_plans WHERE plan_id = ?",
-    planId
-  );
-  if (!latest) return null;
-  const rules = plainRules(JSON.parse(latest.body).requirements);
-  return { revision: latest.revision, rules, ids: new Set(rules.map((rule) => rule.id)) };
-}
-function storedTestCounts(store, planId) {
-  const latest = one(store, "SELECT body FROM latest_plans WHERE plan_id = ?", planId);
-  const counts = /* @__PURE__ */ new Map();
-  const tests = latest ? JSON.parse(latest.body).tests : [];
-  for (const test of tests)
-    if (test.metadata?.origin === "harvest")
-      for (const id2 of test.requirementIds) counts.set(id2, (counts.get(id2) ?? 0) + 1);
-  return counts;
-}
-function requireHeldRules(store, plan, patch) {
-  const stored = storedRules(store, plan.planId);
-  if (stored?.origin !== "harvested") return;
-  for (const id2 of Object.keys(patch.requirements ?? {}))
-    requireWellFormed(
-      plan.requirements.some((rule) => rule.id === id2) || !stored.rules.some((rule) => rule.id === id2),
-      `Rule ${id2} has no stored test, so it is not in revision ${plan.revision}. Correct it with checkmate plan edit ${plan.planId} --patch.`
-    );
-}
-function patchRules(store, operationId, planId, patch) {
-  const held2 = heldRules(store, planId);
-  const stored = storedRules(store, planId);
-  requireWellFormed(!held2 || stored?.origin === "harvested", `Name the plan revision: ${planId}@<revision>`);
-  requireCondition(
-    stored,
-    `Plan ${planId} has no revision and no derived rules. There is nothing to edit.`,
-    `Run checkmate test ${planId} to derive the rules from the sources.`
-  );
-  requireWellFormed(
-    !patch.tests && !patch.gaps,
-    `A patch of the derived rules of plan ${planId} has only "requirements".`
-  );
-  for (const id2 of Object.keys(patch.requirements ?? {}))
-    requireWellFormed(
-      !held2?.ids.has(id2),
-      `Rule ${id2} has a stored test, so it belongs to revision ${held2?.revision}. Correct it with checkmate plan edit ${planId}@${held2?.revision} --patch.`
-    );
-  const rules = patchList(stored.rules, patch.requirements, "rule", (item, id2, change) => {
-    requireWellFormed(!change.metadata, `A derived rule has no metadata: ${id2}`);
-    return item ? { ...item, ...change } : { id: id2, ...newFields(`rule ${id2}`, change, ["text", "source"]) };
-  });
-  requireWellFormed(rules.length, `Keep at least one rule of plan ${planId}.`);
-  for (const rule of rules) requireWellFormed(rule.text.trim(), `The rule ${rule.id} needs text.`);
-  const origin2 = stored.origin === "harvested" ? "harvested" : "corrected";
-  saveRules(store, operationId, planId, rules, origin2);
-  return {
-    reply: {
-      status: "completed",
-      subject: planId,
-      reasons: [],
-      data: { planId, edit: "rules", origin: origin2, rules: rules.map((rule) => rule.id) }
-    },
-    subjects: [`plan:${planId}`, "inbox"]
-  };
-}
-function rulesLine(store, planId) {
-  const { rules, origin: origin2 } = planRules(store, planId);
-  const held2 = heldRules(store, planId);
-  if (origin2 === "harvested" && held2)
-    return `${rules.length} rules were derived from the sources. ${rules.filter((rule) => held2.ids.has(rule.id)).length} have a stored test and belong to revision ${held2.revision}. Correct the others with checkmate plan edit ${planId} --patch.`;
-  if (origin2 !== "derived" && origin2 !== "corrected") return null;
-  return `${rules.length} rules were derived from the sources${origin2 === "corrected" ? " and corrected" : ""}. Correct them with checkmate plan edit ${planId} --patch.`;
-}
-
-// plugin/src/explorations.ts
-import { mkdirSync as mkdirSync6, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join8 } from "node:path";
-var explorationModes = exploration_schema_default.properties.mode.enum;
-function latestRevision(store, planId) {
-  const row2 = one(
-    store,
-    "SELECT revision, body FROM latest_plans WHERE plan_id = ?",
-    planId
-  );
-  return row2 ? { revision: row2.revision, plan: JSON.parse(row2.body) } : null;
-}
-function charterOf(store, planId, plan, scope, change, instanceId, knownState2) {
-  const { request: request3, target: pinned2 } = planRequest(store, planId);
-  const target = executionTarget(store, planId, pinned2.profile.targetId, pinned2.revision);
-  const correct = correctedEntryText(store, target.profile.targetId, instanceId);
-  return {
-    goal: correct(request3.objective),
-    requirements: planRules(store, planId).rules.map(({ id: id2, text: text3 }) => ({ id: id2, text: text3 })),
-    decisions: plan?.gaps.flatMap((gap) => {
-      if (gap.status !== "resolved" && gap.status !== "deferred") return [];
-      const decision = plan.decisions.find(({ id: id2 }) => id2 === gap.decisionId);
-      if (!decision) return [];
-      const { gapId, kind, value: value2, source } = decision;
-      return [{ gapId, kind, question: gap.question, value: value2, source }];
-    }) ?? [],
-    sources: request3.context?.sources ?? [],
-    instructions: request3.context?.instructions ? correct(request3.context.instructions) : null,
-    capabilities: target.profile.capabilities,
-    operations: target.profile.allowedOperations,
-    tools: planTools(request3, target.profile).map(({ name: name2, purpose }) => ({ name: name2, purpose })),
-    scope,
-    change,
-    knownState: knownState2?.path ?? null,
-    ...knownState2?.answerIds.length ? { knownAnswerIds: knownState2.answerIds } : {}
-  };
-}
-function workFolder(explorationId, explorer) {
-  return `.checkmate/work/${explorationId}${explorer ? `/${explorer}` : ""}`;
-}
-var maxKnownLines = 150;
-var isEntryId = (word) => /^([A-Za-z0-9_-]+\/)?[A-Z]+[0-9]+$/.test(word);
-var withBlankEnd = (lines2) => lines2.at(-1) === "" ? lines2 : [...lines2, ""];
-function knownState(store, planId, build) {
-  const state = journal(store, planId);
-  const claims = planClaims(store, planId).filter((claim3) => claim3.build !== build);
-  const lastSeen = (claim3) => Object.entries(claim3.statuses).filter(([, on]) => on.status === "not_fixed").map(([seen]) => seen).at(-1) ?? claim3.build;
-  const open = claims.filter((claim3) => claim3.open);
-  const fixed = claims.filter((claim3) => !claim3.open && claim3.state !== "rejected");
-  const rejected = claims.filter((claim3) => claim3.state === "rejected");
-  const answers = planQuestions(store, planId).filter((question) => question.answer !== null);
-  const observed = state.team.filter((entry2) => ["observation", "defect"].includes(entry2.kind));
-  const mentioned = new Set(
-    observed.flatMap((entry2) => [...(entry2.about ?? "").split(/[\s,;]+/), ...entry2.links ?? []])
-  );
-  const criteria = state.team.filter((entry2) => entry2.kind === "criterion");
-  const areas = [
-    ...new Set(
-      state.team.flatMap((entry2) => [
-        ...entry2.area ? [entry2.area] : [],
-        ...entry2.kind === "observation" && entry2.about && !entry2.about.split(/[\s,;]+/).every(isEntryId) ? [entry2.about] : []
-      ])
-    )
-  ];
-  const fixedOn = (claim3) => Object.entries(claim3.statuses).filter(([, on]) => on.status === "fixed").map(([seen]) => seen).at(-1) ?? claim3.build;
-  const newestFirst = [...fixed].sort((a, b) => state.builds.indexOf(fixedOn(b)) - state.builds.indexOf(fixedOn(a)));
-  const block2 = (claim3, seen) => [
-    `### ${claim3.id}: ${claim3.title} (${claim3.severity})`,
-    seen,
-    `- Steps: ${[claim3.steps ?? "not given"].flat().join(" ")}`,
-    `- Expected: ${claim3.expected}`,
-    `- Actual: ${claim3.actual}`,
-    ""
-  ];
-  const render = (full2) => {
-    const shortened2 = newestFirst.length - full2;
-    return [
-      "# Results of earlier builds",
-      "",
-      "Retest every problem below, open and fixed. In your report, give one line for each problem, with its ID: still present, fixed, or not retested and the reason.",
-      "",
-      "## Open problems",
-      "",
-      ...open.length ? open.flatMap((claim3) => block2(claim3, `- Last seen on build: ${lastSeen(claim3)}`)) : ["None.", ""],
-      "## Decisions of the product owner",
-      "",
-      ...answers.length || rejected.length ? [
-        ...answers.map((question) => ({
-          text: `- ${question.question} Answer: ${question.answer}`,
-          answerId: question.answerId
-        })),
-        ...rejected.map(
-          (claim3) => `- Not a defect: ${claim3.title}. ${claim3.decision?.rationale ?? ""}`.trim()
-        )
-      ] : ["None."],
-      "",
-      "## Problems reported as fixed",
-      "",
-      ...newestFirst.length ? withBlankEnd([
-        "Check that each one does not come back. The newest fix is first.",
-        "",
-        ...newestFirst.slice(0, full2).flatMap((claim3) => block2(claim3, `- Reported fixed on build: ${fixedOn(claim3)}`)),
-        ...newestFirst.slice(full2).map(
-          (claim3) => `- ${claim3.id}: ${claim3.title} (reported fixed on build ${fixedOn(claim3)})`
-        ),
-        ...shortened2 ? [`${shortened2} older fixed problems are shortened to their title.`] : []
-      ]) : ["None.", ""],
-      "## Areas tested before",
-      "",
-      ...areas.length ? areas.map((area) => `- ${area}`) : ["None recorded."],
-      "",
-      "## Rules not tested yet",
-      "",
-      ...(() => {
-        const untested = criteria.filter((criterion) => !mentioned.has(criterion.id));
-        return untested.length ? untested.map((criterion) => `- ${criterion.text}`) : ["None recorded."];
-      })()
-    ];
-  };
-  let full = newestFirst.length;
-  let lines2 = render(full);
-  while (lines2.length > maxKnownLines && full > 0) lines2 = render(--full);
-  if (lines2.length > maxKnownLines) lines2 = [...lines2.slice(0, maxKnownLines - 1), "More results are left out."];
-  return {
-    text: lines2.map((line) => typeof line === "string" ? line : line.text).join("\n") + "\n",
-    answerIds: lines2.flatMap((line) => typeof line !== "string" && line.answerId ? [line.answerId] : [])
-  };
-}
-function writeKnownState(store, planId, explorationId, build) {
-  if (!one(store, "SELECT 1 FROM explorations WHERE plan_id = ? AND exploration_id != ?", planId, explorationId))
-    return null;
-  const path = `${workFolder(explorationId)}/known-state.md`;
-  const { text: text3, answerIds } = knownState(store, planId, build);
-  mkdirSync6(join8(store.workspace, workFolder(explorationId)), { recursive: true });
-  writeFileSync3(join8(store.workspace, path), text3);
-  return { path, answerIds };
-}
-function nextExplorationId(store) {
-  const ids2 = all(store, "SELECT exploration_id FROM explorations").map(
-    (row2) => row2.exploration_id
-  );
-  return unusedId("x-", ids2);
-}
-function insertExploration(store, input, operationId, at2) {
-  const { planId, build } = input;
-  const { target: pinned2 } = planRequest(store, planId);
-  const target = executionTarget(store, planId, pinned2.profile.targetId, pinned2.revision);
-  const mode = input.mode ?? "exploratory";
-  requireValidRecipes(
-    store.workspace,
-    planTools(planRequest(store, planId).request, target.profile).map((tool) => tool.name)
-  );
-  const instance = runInstance(store, target.profile.targetId, input.instance, build);
-  const explorationId = input.explorationId ?? nextExplorationId(store);
-  const revision = latestRevision(store, planId);
-  const charter = charterOf(
-    store,
-    planId,
-    revision?.plan,
-    input.scope ?? [],
-    input.change ?? null,
-    instance.instanceId,
-    writeKnownState(store, planId, explorationId, build)
-  );
-  execute(
-    store,
-    "INSERT INTO explorations (exploration_id, plan_id, plan_revision, target_id, target_revision, instance_id, build, mode, charter, started_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    explorationId,
-    planId,
-    revision?.revision ?? null,
-    target.profile.targetId,
-    target.revision,
-    instance.instanceId,
-    build,
-    mode,
-    canonical(charter),
-    at2,
-    operationId
-  );
-  addPlanBuild(store, planId, build, at2, operationId);
-  return { explorationId, planId, build, mode, instanceId: instance.instanceId, charter };
-}
-function openExploration(store, actor, input) {
-  return write(store, { actor, command: "explore open", subject: input.planId, input }, (operationId, at2) => {
-    requireNoBuildWait(store, input.planId);
-    const opened = insertExploration(store, input, operationId, at2);
-    return {
-      reply: completed(opened.explorationId, {
-        ...opened,
-        next: [`Log each entry: checkmate explore log ${opened.explorationId}`]
-      }),
-      subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`]
-    };
-  });
-}
-function explorationWork(store, explorationId) {
-  return one(
-    store,
-    "SELECT work_id FROM work WHERE type IN ('qa.explore', 'qa.follow') AND body ->> '$.input.explorationId' = ? ORDER BY rowid DESC LIMIT 1",
-    explorationId
-  )?.work_id;
-}
-function addEvent3(store, explorationId, event2, operationId, at2, workId = explorationWork(store, explorationId)) {
-  requireCondition(workId, `Exploration ${explorationId} has no work. Start a test of it first.`);
-  addRecordEvent(
-    store,
-    workId,
-    { step: event2.step, who: event2.explorer, status: event2.status, detail: event2.detail },
-    operationId,
-    at2
-  );
-}
-function explorationEvents(store, explorationId) {
-  return all(
-    store,
-    `SELECT e.at, e.step, e.explorer, e.status,
-			CASE WHEN c.cost_usd IS NULL OR json_type(e.detail, '$.costUsd') IN ('integer','real') THEN e.detail
-				WHEN c.partial THEN json_set(e.detail, '$.costUsd', c.cost_usd, '$.costPartial', json('true'))
-				ELSE json_set(e.detail, '$.costUsd', c.cost_usd) END AS detail
-		FROM exploration_steps e LEFT JOIN work_event_costs c
-			ON c.source_operation_id = e.operation_id AND c.step = e.step AND c.who = coalesce(e.explorer, '')
-		WHERE e.exploration_id = ? AND e.step NOT IN (SELECT value FROM json_each(?)) ORDER BY e.position`,
-    explorationId,
-    JSON.stringify(workSteps)
-  ).map((row2) => ({ ...row2, detail: JSON.parse(row2.detail) }));
-}
-function exploration(store, explorationId) {
-  const row2 = explorationRow(store, explorationId);
-  const charter = JSON.parse(row2.charter);
-  return { ...row2, charter: { ...charter, requirements: explorationRules(store, explorationId) } };
-}
-
-// plugin/src/harvest.ts
-var harvestedStates = ["observed", "confirmed", "accepted"];
-function stepsText(steps3, fallback) {
-  const text3 = [steps3 ?? []].flat().join(" ").trim();
-  return text3 || fallback;
-}
-function linkedCriterion(entry2, criteria) {
-  const ids2 = [...entry2?.links ?? [], ...(entry2?.about ?? "").split(/[\s,;]+/)];
-  return ids2.map((id2) => criteria.get(id2)).find(Boolean);
-}
-function checksOf(expected) {
-  const clauses = expected.split(/\band\b|;/i).map((clause) => clause.trim()).filter(Boolean);
-  return (clauses.length ? clauses : [expected]).map((clause) => clause.endsWith(".") ? clause : `${clause}.`);
-}
-function drafts(store, explorationId, observations) {
-  const row2 = explorationRow(store, explorationId);
-  const state = journal(store, row2.plan_id);
-  const own = state.team.filter((entry2) => entry2.explorationId === explorationId);
-  const byId = new Map(state.team.map((entry2) => [entry2.id, entry2]));
-  const criteria = new Map(state.team.filter((entry2) => entry2.kind === "criterion").map((entry2) => [entry2.id, entry2]));
-  const fromClaims = planClaims(store, row2.plan_id).filter((claim3) => claim3.explorationId === explorationId && harvestedStates.includes(claim3.state)).map((claim3) => {
-    const report3 = byId.get(claim3.reports[0]);
-    const criterion = linkedCriterion(report3, criteria);
-    return {
-      from: claim3.id,
-      title: claim3.title,
-      rule: claim3.rule ?? void 0,
-      requirement: criterion?.text ?? claim3.expected,
-      source: criterion?.source ?? `exploration:${explorationId}/${claim3.id}`,
-      action: stepsText(claim3.steps ?? void 0, claim3.title),
-      checks: checksOf(claim3.expected),
-      via: report3?.via,
-      basis: "claim"
-    };
-  });
-  const fromObservations = observations ? own.filter((entry2) => entry2.kind === "observation" && entry2.verdict === "ok" && entry2.steps).map((entry2) => {
-    const criterion = linkedCriterion(entry2, criteria);
-    return {
-      from: entry2.id,
-      rule: criterion?.rule,
-      title: `Observed: ${entry2.about ?? entry2.saw}`.slice(0, 200),
-      requirement: criterion?.text ?? entry2.saw,
-      source: criterion?.source ?? `exploration:${explorationId}/${entry2.id}`,
-      action: stepsText(entry2.steps, entry2.saw),
-      checks: [entry2.value !== void 0 ? `The result is ${entry2.value}.` : entry2.saw],
-      via: entry2.via,
-      basis: "observed"
-    };
-  }) : [];
-  return [...fromClaims, ...fromObservations];
-}
-function harvestedSources(tests) {
-  return new Set(tests.map((test) => test.metadata?.harvestedFrom).filter(Boolean));
-}
-function notHarvested(items2, known, explorationId) {
-  return items2.filter((item) => !known.has(`${explorationId}/${item.from}`));
-}
-function storableDefects(store, planId) {
-  const latest = one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId) ? planRevision(store, planId) : null;
-  const known = harvestedSources(latest?.plan.tests ?? []);
-  return all(
-    store,
-    "SELECT exploration_id FROM explorations WHERE plan_id = ? ORDER BY rowid",
-    planId
-  ).map(({ exploration_id }) => ({
-    explorationId: exploration_id,
-    claims: notHarvested(drafts(store, exploration_id, false), known, exploration_id).map((item) => item.from)
-  })).filter((item) => item.claims.length);
-}
-function capabilityOf(via, capabilities) {
-  const wanted = via === "ui" ? "browser" : via === "api" ? "http" : void 0;
-  return wanted && capabilities.includes(wanted) ? wanted : capabilities[0];
-}
-function harvested(base2, rules, items2, explorationId, build, capabilities, operations) {
-  const fresh = notHarvested(items2, harvestedSources(base2.tests), explorationId);
-  const requirements = [...base2.requirements];
-  const tests = [...base2.tests];
-  const added = [];
-  for (const item of fresh) {
-    const named = item.rule === outsideRule ? void 0 : rules.find((rule) => rule.id === item.rule);
-    const cited = named ?? requirements.find((entry2) => entry2.text === item.requirement) ?? rules.find((rule) => rule.text === item.requirement);
-    let requirement = requirements.find((entry2) => entry2.id === cited?.id);
-    if (!requirement && cited) {
-      requirement = { ...cited };
-      requirements.push(requirement);
-    }
-    if (!requirement) {
-      requirement = {
-        id: unusedId(
-          "HR",
-          requirements.map((entry2) => entry2.id)
-        ),
-        text: item.requirement,
-        source: item.source
-      };
-      requirements.push(requirement);
-    }
-    const id2 = unusedId(
-      "H",
-      tests.map((test) => test.id)
-    );
-    tests.push({
-      id: id2,
-      title: item.title.slice(0, 200),
-      requirementIds: [requirement.id],
-      capability: capabilityOf(item.via, capabilities),
-      operations,
-      dependsOn: [],
-      preconditions: [`Make new test data that starts with ${markerPlaceholder}-${id2}.`],
-      action: item.action,
-      assertions: [
-        ...item.checks.map((check2, index2) => ({
-          id: `A${index2 + 1}`,
-          check: check2,
-          // Harvested checks have no expected value, so the agent judges them.
-          checkKind: "agent_observation"
-        }))
-      ],
-      metadata: {
-        type: "regression",
-        origin: "harvest",
-        basis: item.basis,
-        harvestedFrom: `${explorationId}/${item.from}`,
-        build
-      }
-    });
-    added.push({ test: id2, rule: requirement.id });
-  }
-  return { candidate: { ...base2, requirements, tests }, added, skipped: items2.length - fresh.length };
-}
-function harvestExploration(store, actor, input) {
-  return write(store, { actor, command: "harvest", subject: input.explorationId, input }, (operationId) => {
-    const row2 = explorationRow(store, input.explorationId);
-    requireQaPlanFirst(store, row2.plan_id);
-    const { request: request3, target } = planRequest(store, row2.plan_id);
-    const items2 = drafts(store, row2.exploration_id, input.observations);
-    requireCondition(
-      items2.length,
-      `Exploration ${row2.exploration_id} has nothing to harvest: no claim that is observed, confirmed, or accepted${input.observations ? ", and no observation with verdict ok and steps" : ""}.`,
-      input.observations ? void 0 : "Add --observations to harvest the observations with verdict ok and steps."
-    );
-    const hasRevision = one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", row2.plan_id);
-    const latest = hasRevision ? planRevision(store, row2.plan_id) : null;
-    const base2 = latest ? planCandidate(latest.plan) : { requirements: [], tests: [], gaps: [] };
-    const before = planRules(store, row2.plan_id);
-    const result = harvested(
-      base2,
-      before.rules,
-      items2,
-      row2.exploration_id,
-      row2.build,
-      target.profile.capabilities,
-      target.profile.allowedOperations
-    );
-    requireCondition(
-      result.added.length,
-      `Each item of ${row2.exploration_id} is harvested already into ${row2.plan_id}.`,
-      `Run checkmate plan show ${row2.plan_id} to read the harvested tests.`
-    );
-    const change = latest ? storeEdit(store, operationId, latest, result.candidate) : storeRevision(
-      store,
-      {
-        contractVersion: "toolkit-2",
-        planId: row2.plan_id,
-        revision: 1,
-        previousRevision: null,
-        target: { targetId: target.profile.targetId, revision: target.revision, sha256: target.sha256 },
-        objective: request3.objective,
-        requirements: result.candidate.requirements,
-        tests: result.candidate.tests,
-        gaps: [],
-        assumptions: [],
-        decisions: []
-      },
-      operationId
-    );
-    if (!latest && before.rules.length && before.origin !== "harvested")
-      saveRules(store, operationId, row2.plan_id, before.rules, "harvested");
-    const { plan } = planRevision(store, row2.plan_id);
-    const stocked = new Set(plan.tests.flatMap((item) => item.requirementIds));
-    const rules = planRules(store, row2.plan_id).rules;
-    return {
-      reply: {
-        ...change.reply,
-        data: {
-          ...change.reply.data,
-          explorationId: row2.exploration_id,
-          tests: result.added.map((item) => item.test),
-          attached: result.added,
-          skipped: result.skipped,
-          rules: rules.length,
-          rulesWithTests: rules.filter((rule) => stocked.has(rule.id)).length
-        }
-      },
-      subjects: [...change.subjects, `exploration:${row2.exploration_id}`]
-    };
-  });
-}
-
 // plugin/src/findingsRun.ts
 function findingsRunId(explorationId) {
   return `findings-${explorationId}`;
@@ -24160,7 +24146,8 @@ function exploreNeeds(store, work) {
     instanceId: row2.instance_id,
     testers: startOf(explorationEvents(store, explorationId))?.explorers ?? 1,
     markerId: explorationId,
-    prepares: work.type === "qa.explore"
+    prepares: work.type === "qa.explore",
+    reset: targetRevision(store, row2.target_id, row2.target_revision).profile.reset
   };
 }
 function exploreInput(value2) {
@@ -26134,7 +26121,7 @@ var pollMilliseconds = 500;
 var activityMilliseconds = 5e3;
 var mergerActor = "qa:merge";
 var verifierActor = "qa:verify";
-var runningStates2 = ["starting", "testing", "recording", "verifying", "following"];
+var runningStates = ["starting", "testing", "recording", "verifying", "following"];
 var stepItems = ["launch", "turn", "end", "rules", "record", "merge", "verify", "follow-turn"];
 var itemStatus = {
   started: "started",
@@ -27630,7 +27617,7 @@ function recordStop(store, actor, input) {
       `Stop the test: checkmate explore stop ${id2}. Then end its testers in the session.`
     );
     requireCondition(
-      runningStates2.includes(state),
+      runningStates.includes(state),
       `Exploration ${id2} is ${state}. Only a running exploration can stop.`,
       `Run checkmate explore show ${id2}.`
     );
@@ -32777,7 +32764,7 @@ var plan_delta_schema_default = {
 
 // plugin/src/launcher.ts
 import { spawn as spawn8 } from "node:child_process";
-import { readFileSync as readFileSync12 } from "node:fs";
+import { mkdirSync as mkdirSync10, readFileSync as readFileSync12 } from "node:fs";
 import { join as join15, resolve as resolve5 } from "node:path";
 var defaultTimeoutSeconds = 300;
 var minimumRules = ["Read", "Bash"];
@@ -33509,6 +33496,7 @@ async function executeStage(run2) {
     const row2 = startedRun2(store, subject);
     return { run: row2, profile: runProfile(store, row2), planRequest: planRequest(store, row2.plan_id).request };
   });
+  mkdirSync10(join15(workspace2, evidenceDirectory(subject)), { recursive: true });
   const notes = [];
   let stopped;
   const order = withStore(workspace2, (store) => testOrder(runState(store, subject)));
@@ -33839,15 +33827,28 @@ function noNeeds() {
 }
 function planNeeds(store, work) {
   const { planId, instance } = work.input;
-  const targetId = planRequest(store, planId).target.profile.targetId;
-  return { targetId, instanceId: instance, testers: 1, markerId: planId, prepares: false };
+  const { profile } = planRequest(store, planId).target;
+  return {
+    targetId: profile.targetId,
+    instanceId: instance,
+    testers: 1,
+    markerId: planId,
+    prepares: false,
+    reset: profile.reset
+  };
 }
 function executeNeeds(store, work) {
   const { runId } = work.input;
   const run2 = one(store, "SELECT * FROM runs WHERE run_id = ?", runId);
   requireCondition(run2, `Unknown run: ${runId}.`);
-  const prepares = runOutcomes(store, runId).size === 0;
-  return { targetId: run2.target_id, instanceId: run2.instance_id, testers: 1, markerId: runId, prepares };
+  return {
+    targetId: run2.target_id,
+    instanceId: run2.instance_id,
+    testers: 1,
+    markerId: runId,
+    prepares: true,
+    reset: runProfile(store, run2).reset
+  };
 }
 function stageHarness(_store, work) {
   return work.input.launch?.harness;
@@ -34898,8 +34899,6 @@ async function driveTurn(run2) {
 }
 
 // plugin/src/links.ts
-import { mkdirSync as mkdirSync10 } from "node:fs";
-import { join as join17 } from "node:path";
 var claimVariables = [
   ownerName,
   "CHECKMATE_OWNER_OF",
@@ -34942,7 +34941,13 @@ function runLink(store, link2, trigger, requests) {
   try {
     const requested = requests(linkActor(link2));
     store.db.exec("RELEASE link");
-    for (const item of requested) record(store, link2, trigger, { workId: item.workId });
+    for (const item of requested)
+      record(
+        store,
+        link2,
+        trigger,
+        item.recorded ? { workId: item.workId } : { reason: `Work ${item.workId} was already open, so the link requested nothing.` }
+      );
   } catch (error) {
     store.db.exec("ROLLBACK TO link");
     store.db.exec("RELEASE link");
@@ -35002,7 +35007,6 @@ function requestRetest(store, trigger, writer, delivery) {
       retestOf
     });
     if (begun.reply.status !== "completed") throw new Refusal("prohibited", begun.reply.reasons.join(" "));
-    mkdirSync10(join17(store.workspace, evidenceDirectory(runId)), { recursive: true });
     const request3 = { type: "qa.execute", subject: runId, allow: [], claudeArgs: [], nativeTools: false };
     const { body, recorded } = insertQaRequest(
       store,
@@ -36433,10 +36437,10 @@ var strandedSeconds = 30;
 var ownedRefreshTicks = 2;
 var ownerOfName = "CHECKMATE_OWNER_OF";
 function runnersFolder(workspace2) {
-  return join18(workspace2, ".checkmate", "tmp", "runners");
+  return join17(workspace2, ".checkmate", "tmp", "runners");
 }
 function markerPath(workspace2, workId, attempt) {
-  return join18(runnersFolder(workspace2), `${workId}.${attempt}`);
+  return join17(runnersFolder(workspace2), `${workId}.${attempt}`);
 }
 function processAlive(pid) {
   try {
@@ -36484,7 +36488,7 @@ function earlierRunner(workspace2, workId, state) {
   for (const name2 of names2) {
     const [id2, attempt] = name2.split(".");
     if (id2 !== workId || !/^[0-9]+$/.test(attempt ?? "") || Number(attempt) >= before) continue;
-    const pid = markerPid(join18(runnersFolder(workspace2), name2));
+    const pid = markerPid(join17(runnersFolder(workspace2), name2));
     if (pid !== null && processAlive(pid)) return pid;
   }
   return null;
@@ -36506,7 +36510,7 @@ function startWorkRunner(workspace2, workId, attempt, env, reserved = false) {
   if (!reserved && !reserveRunner(workspace2, workId, attempt)) return false;
   const marker = markerPath(workspace2, workId, attempt);
   try {
-    const log = openSync3(join18(workspace2, ".checkmate", "tmp", `work-${workId}.log`), "a");
+    const log = openSync3(join17(workspace2, ".checkmate", "tmp", `work-${workId}.log`), "a");
     try {
       const child = spawn10(
         process.execPath,
@@ -36586,7 +36590,7 @@ function strandedText(workId) {
   return `Work ${workId} waits: its runner stopped before it claimed. Run checkmate work run ${workId}.`;
 }
 function ownedFolder(workspace2) {
-  return join18(workspace2, ".checkmate", "tmp", "owned");
+  return join17(workspace2, ".checkmate", "tmp", "owned");
 }
 function claimEnded(store, workId, claim3) {
   if (!one(store, "SELECT 1 FROM work WHERE work_id = ?", workId)) return void 0;
@@ -36603,7 +36607,7 @@ function endClaimProcesses(store, workId, claim3) {
     return { ...none4, stray: `The record names claim ${claim3} of work ${workId}, which does not exist.` };
   if (!ended) return none4;
   const keep = openFences(store, workId).some((fence3) => fence3.claim === claim3);
-  const file = join18(ownedFolder(store.workspace), `${workId}.${claim3}`);
+  const file = join17(ownedFolder(store.workspace), `${workId}.${claim3}`);
   return { ...none4, ...endOwned(file, void 0, void 0, keep) };
 }
 function openFences(store, workId) {
@@ -36776,7 +36780,7 @@ function claimForRun(workspace2, workId, env, attempt) {
 async function runWork(workspace2, workId, env, types = workTypes, stopSeconds = 10, attempt) {
   const { consumer, harness, body, token, claim: claim3 } = claimForRun(workspace2, workId, env, attempt);
   const owner = attempt !== void 0 && env[ownerOfName] === `${workId}.${attempt}` && env[ownerName] ? env[ownerName] : randomBytes6(16).toString("hex");
-  startOwning(join18(ownedFolder(workspace2), `${workId}.${claim3}`), owner);
+  startOwning(join17(ownedFolder(workspace2), `${workId}.${claim3}`), owner);
   const over = () => {
     try {
       return withStore2(workspace2, (store) => {
@@ -36865,7 +36869,7 @@ async function runWork(workspace2, workId, env, types = workTypes, stopSeconds =
 
 // plugin/src/journal.ts
 import { existsSync as existsSync11, readdirSync as readdirSync5, readFileSync as readFileSync14, realpathSync as realpathSync4, statSync as statSync6 } from "node:fs";
-import { isAbsolute as isAbsolute3, join as join19, relative as relative3, resolve as resolve6, sep as sep3 } from "node:path";
+import { isAbsolute as isAbsolute3, join as join18, relative as relative3, resolve as resolve6, sep as sep3 } from "node:path";
 var entryKinds = [
   "criterion",
   "observation",
@@ -37025,10 +37029,10 @@ function filesEndingWith(folder, segments, above = []) {
     if (item.isFile()) {
       const path = [...above, item.name];
       const tail = path.slice(-segments.length);
-      return tail.length === segments.length && tail.every((name2, index2) => name2 === segments[index2]) ? [join19(folder, item.name)] : [];
+      return tail.length === segments.length && tail.every((name2, index2) => name2 === segments[index2]) ? [join18(folder, item.name)] : [];
     }
     if (!item.isDirectory() || skippedFolders.includes(item.name)) return [];
-    return filesEndingWith(join19(folder, item.name), segments, [...above, item.name]);
+    return filesEndingWith(join18(folder, item.name), segments, [...above, item.name]);
   });
 }
 function onlyFileEndingWith(cwd, spec2) {
@@ -37718,7 +37722,7 @@ function suggestedPlanId(workspace2, sources2) {
   );
   let text3;
   try {
-    text3 = readFileSync15(join20(workspace2, source), "utf8");
+    text3 = readFileSync15(join19(workspace2, source), "utf8");
   } catch {
     text3 = "";
   }
@@ -37730,14 +37734,14 @@ function requireUnnamedSources(workspace2, sources2, objective) {
   const mentions = [["The objective", objective]];
   for (const source of sources2) {
     try {
-      mentions.push([source, readFileSync15(join20(workspace2, source), "utf8")]);
+      mentions.push([source, readFileSync15(join19(workspace2, source), "utf8")]);
     } catch {
     }
   }
   for (const [origin2, text3] of mentions) {
     for (const match of text3.matchAll(/[A-Za-z0-9_./-]+\.(?:md|txt|json|csv|ya?ml|feature|html)\b/g)) {
       const file = match[0].replace(/^\.\//, "");
-      if (named.has(file) || !existsSync12(join20(workspace2, file)) || file === origin2) continue;
+      if (named.has(file) || !existsSync12(join19(workspace2, file)) || file === origin2) continue;
       const all2 = [...sources2, file];
       requireWellFormed(
         false,
@@ -38432,7 +38436,7 @@ function savePlan(store, actor, input) {
 function sourceCriteria(workspace2, request3) {
   return (request3.context?.sources ?? []).flatMap((source) => {
     try {
-      return readFileSync15(join20(workspace2, source), "utf8").split("\n").flatMap((line) => {
+      return readFileSync15(join19(workspace2, source), "utf8").split("\n").flatMap((line) => {
         const match = /^\s*(?:\d+[.)]|[-*])\s+(.+?)\s*$/.exec(line);
         return match ? [match[1]] : [];
       });
@@ -39742,8 +39746,8 @@ var tones = {
   not_executed: "muted"
 };
 var none = "\u2014";
-var join21 = (values) => values.length ? values.join(", ") : none;
-var pairs = (metadata = {}) => join21(Object.entries(metadata).map(([key2, value2]) => `${key2}=${value2}`));
+var join20 = (values) => values.length ? values.join(", ") : none;
+var pairs = (metadata = {}) => join20(Object.entries(metadata).map(([key2, value2]) => `${key2}=${value2}`));
 function markdownText(value2) {
   return value2.replace(/\\/g, "\\\\").replace(/([|[\]*_`])/g, "\\$1").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, " ");
 }
@@ -39887,7 +39891,7 @@ function runDocument(report3) {
   const { result, sha256, acceptance, plan } = report3;
   const planned = new Map(plan.tests.map((test) => [test.id, test]));
   const evidence2 = new Map(result.evidence.map((entry2) => [entry2.id, entry2]));
-  const files3 = (ids2) => join21(ids2.map((id2) => `${evidence2.get(id2)?.name ?? id2} (${id2})`));
+  const files3 = (ids2) => join20(ids2.map((id2) => `${evidence2.get(id2)?.name ?? id2} (${id2})`));
   const counts = outcomeCounts(result.tests.filter((test) => result.selectedTestIds.includes(test.testId)));
   const assertions = result.tests.flatMap((test) => test.assertions);
   const blocks = [
@@ -39937,7 +39941,7 @@ function runDocument(report3) {
           `${item.runId}/${item.findingId}`,
           item.title,
           item.verdict,
-          join21(item.testIds)
+          join20(item.testIds)
         ])
       }
     ] : [],
@@ -39978,8 +39982,8 @@ function runDocument(report3) {
     blocks.push({
       table: ["Field", "Value"],
       rows: [
-        ["Assertions", join21(finding.assertionIds)],
-        ["Requirements", join21(finding.requirementIds)],
+        ["Assertions", join20(finding.assertionIds)],
+        ["Requirements", join20(finding.requirementIds)],
         ["Expected", finding.expected],
         ["Observed", finding.observed],
         ["Evidence", files3(finding.evidenceIds)],
@@ -39998,8 +40002,8 @@ function runDocument(report3) {
         gap.severity,
         gap.question,
         gap.consequence,
-        join21(gap.requirementIds),
-        join21(gap.testIds)
+        join20(gap.requirementIds),
+        join20(gap.testIds)
       ])
     });
   blocks.push({ heading: `Plan gaps and decisions (${plan.planId}@${plan.revision})` });
@@ -40060,7 +40064,7 @@ function runDocument(report3) {
           row2.requirementId,
           requirement?.text ?? none,
           row2.status,
-          join21(row2.testIds),
+          join20(row2.testIds),
           row2.reason ?? none,
           pairs(requirement?.metadata)
         ];
@@ -40106,9 +40110,9 @@ function planReport(plan, sha256) {
         test.id,
         test.title,
         test.readiness,
-        join21(test.requirementIds),
-        join21(test.dependsOn),
-        join21(test.preconditions),
+        join20(test.requirementIds),
+        join20(test.dependsOn),
+        join20(test.preconditions),
         test.action,
         pairs(test.metadata)
       ])
@@ -40388,7 +40392,7 @@ function exportExploration(store, explorationId, format3) {
 import { createReadStream, realpathSync as realpathSync5 } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { basename as basename4, join as join22, resolve as resolve7 } from "node:path";
+import { basename as basename4, join as join21, resolve as resolve7 } from "node:path";
 import { createInterface as createInterface3 } from "node:readline";
 async function readUsage(path, workspace2, session) {
   const stream = createReadStream(path, { encoding: "utf8" });
@@ -40439,14 +40443,14 @@ async function recoverPiCosts(store, env) {
     workspace2,
     path.replace(/^~(?=$|[/\\])/, () => home)
   );
-  const agent = expand(env.PI_CODING_AGENT_DIR || join22(home, ".pi", "agent"));
+  const agent = expand(env.PI_CODING_AGENT_DIR || join21(home, ".pi", "agent"));
   const project = "--" + workspace2.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-") + "--";
-  const folder = env.PI_CODING_AGENT_SESSION_DIR ? expand(env.PI_CODING_AGENT_SESSION_DIR) : join22(agent, "sessions", project);
+  const folder = env.PI_CODING_AGENT_SESSION_DIR ? expand(env.PI_CODING_AGENT_SESSION_DIR) : join21(agent, "sessions", project);
   const files3 = await readdir(folder, { withFileTypes: true }).catch(() => []);
   const paths = /* @__PURE__ */ new Map();
   for (const file of files3) {
     const id2 = /_([0-9a-f-]{36})\.jsonl$/i.exec(file.name)?.[1];
-    if (file.isFile() && id2) paths.set(id2, join22(folder, file.name));
+    if (file.isFile() && id2) paths.set(id2, join21(folder, file.name));
   }
   const sessions = /* @__PURE__ */ new Map();
   function load(id2) {
@@ -40518,7 +40522,7 @@ function attributes(values = {}) {
     html: Object.entries(values).filter(([, value2]) => value2 !== false && value2 !== null && value2 !== void 0).map(([name2, value2]) => value2 === true ? name2 : `${name2}="${escape(String(value2))}"`).join(" ")
   };
 }
-function join23(items2, separator2) {
+function join22(items2, separator2) {
   return html2`${items2.flatMap((item, i) => i ? [separator2, item] : [item])}`;
 }
 function money(costUsd) {
@@ -41704,7 +41708,7 @@ function layout(context2, page2) {
 import { createHmac, randomBytes as randomBytes7, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 import { mkdirSync as mkdirSync12, readFileSync as readFileSync16, realpathSync as realpathSync6, rmSync as rmSync10 } from "node:fs";
 import { request } from "node:http";
-import { join as join24 } from "node:path";
+import { join as join23 } from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 var lifecyclePath = "/internal/ui-lifecycle";
@@ -41712,9 +41716,9 @@ function lifecycleProof(token, workspace2, pid, action2, nonce, body) {
   return createHmac("sha256", token).update(JSON.stringify([workspace2, pid, action2, nonce, body])).digest("hex");
 }
 async function withUiStartupLock(workspace2, run2) {
-  const folder = join24(workspace2, ".checkmate", "tmp");
+  const folder = join23(workspace2, ".checkmate", "tmp");
   mkdirSync12(folder, { recursive: true });
-  const lock = new DatabaseSync2(join24(folder, "ui-startup.sqlite"));
+  const lock = new DatabaseSync2(join23(folder, "ui-startup.sqlite"));
   try {
     const deadline = Date.now() + 15e3;
     for (; ; ) {
@@ -45033,7 +45037,7 @@ function row(run2, n, now, shape) {
       mark: statusMark({ state: run2.state }),
       shownId: run2.explorationId,
       title: title3,
-      meta: join25(meta(run2, now), " \xB7 "),
+      meta: join24(meta(run2, now), " \xB7 "),
       metaText: metaText(run2, now),
       options: optionsBox(items2)
     });
@@ -45047,12 +45051,12 @@ function row(run2, n, now, shape) {
     idTitle: run2.explorationId,
     title: title3,
     titleText: title3,
-    meta: join25(meta(run2, now), " \xB7 "),
+    meta: join24(meta(run2, now), " \xB7 "),
     metaText: metaText(run2, now),
     options: optionsBox(items2)
   });
 }
-function join25(items2, separator2) {
+function join24(items2, separator2) {
   const shown3 = items2.filter((item) => item !== null);
   return html2`${shown3.map((item, index2) => index2 ? html2`${separator2}${item}` : item)}`;
 }
@@ -45078,7 +45082,7 @@ function chatRow(turn3, n, now, shape) {
       mark: mark2,
       shownId: turn3.id,
       title: title3,
-      meta: join25(meta2, " \xB7 "),
+      meta: join24(meta2, " \xB7 "),
       metaText: metaText2,
       options: ""
     });
@@ -45092,7 +45096,7 @@ function chatRow(turn3, n, now, shape) {
     idTitle: turn3.id,
     title: title3,
     titleText: title3,
-    meta: join25(meta2, " \xB7 "),
+    meta: join24(meta2, " \xB7 "),
     metaText: metaText2
   });
 }
@@ -45123,7 +45127,7 @@ function workRow(detail, lease, n, now) {
     mark: workMark(detail),
     shownId: work.workId,
     title: title3,
-    meta: join25(words5, " \xB7 "),
+    meta: join24(words5, " \xB7 "),
     metaText: metaText2,
     options: ""
   });
@@ -51060,7 +51064,7 @@ function claimEvidenceList2(store, planId, claim3) {
 function dataLine(reason, data) {
   return html2`${reason ?? "No reason is recorded."}
 	${data.length ? html2` Its data:
-				${join23(
+				${join22(
     data.map((path) => html2`<code>${path}</code>`),
     ", "
   )}.` : ""}`;
@@ -51870,7 +51874,7 @@ function logRow(row2) {
       { content: row2.command, attrs: { class: "is-mono" } },
       html2`${statusMark({ state: row2.status === "rejected" ? "rejected_operation" : row2.status, label: words2(row2.status) })}${row2.status === "rejected" ? html2`<p class="sc-note">${reasons(row2.response).join(" ")}</p>` : ""}`,
       html2`${row2.actor}${via}`,
-      subjects.length ? join23(subjects.map(subjectLink), " ") : html2`<span class="sc-muted">no subject</span>`,
+      subjects.length ? join22(subjects.map(subjectLink), " ") : html2`<span class="sc-muted">no subject</span>`,
       { content: row2.id, attrs: { class: "is-mono is-muted" } }
     ]
   });
@@ -52659,7 +52663,7 @@ function bulkBar({ planId, csrf }) {
 		hidden
 	>
 		<span class="sc-crumb" data-bulk-count aria-live="polite"></span>
-		${join23(
+		${join22(
     actions.map((name2) => action2(name2)),
     " "
   )}
@@ -52692,7 +52696,7 @@ function testLink(planId, revision, reference2) {
   return owner ? html2`<a class="sc-mono" href="/plans/${owner}#${id2}">${reference2}</a>` : html2`<a class="sc-mono" href="/plans/${planId}@${revision}#${id2}">${reference2}</a>`;
 }
 function ids(values, link2) {
-  return values.length ? join23(values.map(link2), ", ") : html2`<span class="sc-muted">none</span>`;
+  return values.length ? join22(values.map(link2), ", ") : html2`<span class="sc-muted">none</span>`;
 }
 function removeTest(context2, detail, test) {
   const subject = `${detail.planId}@${detail.revision}`;
@@ -53683,7 +53687,7 @@ function findingRefs(detail, reference2) {
   const findings = detail.findings.filter((finding) => finding.assertionIds.includes(reference2));
   if (!findings.length) return "";
   return html2` ·
-	${join23(
+	${join22(
     findings.map(
       (finding) => html2`<a href="${runItemHref(detail.runId, `finding:${finding.id}`)}" data-go>finding ${finding.id}</a>`
     ),
@@ -53809,7 +53813,7 @@ function findingCard(store, detail, finding) {
 						</div>` : ""}
 			<p class="sc-muted sc-note">
 				Assertions
-				${join23(
+				${join22(
     finding.assertionIds.map((id2) => assertionLink(detail.runId, id2)),
     ", "
   )}${finding.requirementIds.length ? ` \xB7 requirements ${finding.requirementIds.join(", ")}` : ""}
@@ -53945,7 +53949,7 @@ function inconclusiveList(detail) {
     kind: "warn",
     content: html2`<p>
 			${plural(rows3.length, "check")} ${rows3.length === 1 ? "is" : "are"} inconclusive:
-			${join23(
+			${join22(
       rows3.map((row2) => html2`${assertionLink(detail.runId, row2.reference)} ${row2.reason}`),
       "; "
     )}
@@ -56024,7 +56028,7 @@ function none3(text3 = "none") {
   return html2`<span class="sc-muted">${text3}</span>`;
 }
 function words4(items2) {
-  return items2.length ? join23(
+  return items2.length ? join22(
     items2.map((item) => html2`<code>${item}</code>`),
     " "
   ) : none3();
@@ -56840,7 +56844,7 @@ function sourcePill(source) {
   return wordMark({ state: source, label: sourceLabel[source], attrs: { "data-source": source } });
 }
 function codes(items2) {
-  return items2.length ? join23(
+  return items2.length ? join22(
     items2.map((item) => html2`<code>${item}</code>`),
     " "
   ) : html2`<span class="sc-muted">none</span>`;
@@ -57101,7 +57105,7 @@ import { createServer } from "node:http";
 import { randomBytes as randomBytes8 } from "node:crypto";
 import { existsSync as existsSync13, readdirSync as readdirSync6, readFileSync as readFileSync17, realpathSync as realpathSync7, statSync as statSync7 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { join as join26, resolve as resolve8 } from "node:path";
+import { join as join25, resolve as resolve8 } from "node:path";
 import { mkdirSync as mkdirSync13, rmSync as rmSync11, writeFileSync as writeFileSync7 } from "node:fs";
 var id = "[A-Za-z0-9][A-Za-z0-9_-]{0,95}";
 var chatId = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
@@ -57337,11 +57341,11 @@ data: ${matched.join(",") || "*"}
       if (!isBusy(error)) (options4.log ?? console.error)(`Could not settle work: ${error.message}`);
     }
   }, 1e3);
-  const recipeFolder = join26(workspace2, ".checkmate", "recipes");
+  const recipeFolder = join25(workspace2, ".checkmate", "recipes");
   const recipeFiles2 = () => {
     try {
       return readdirSync6(recipeFolder).sort().map((name2) => {
-        const file = statSync7(join26(recipeFolder, name2), { throwIfNoEntry: false });
+        const file = statSync7(join25(recipeFolder, name2), { throwIfNoEntry: false });
         return `${name2}:${file?.size}:${file?.mtimeMs}`;
       }).join(",");
     } catch {
@@ -59757,20 +59761,20 @@ data: ${matched.join(",") || "*"}
 
 // plugin/src/cli.ts
 import { mkdirSync as mkdirSync14, readFileSync as readFileSync19, writeFileSync as writeFileSync8 } from "node:fs";
-import { dirname as dirname5, join as join28, resolve as resolve10 } from "node:path";
+import { dirname as dirname5, join as join27, resolve as resolve10 } from "node:path";
 import { constants as constants2 } from "node:sqlite";
 
 // plugin/src/build.ts
 import { createHash as createHash2 } from "node:crypto";
 import { existsSync as existsSync14, readdirSync as readdirSync7, readFileSync as readFileSync18, realpathSync as realpathSync8, statSync as statSync8 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname4, isAbsolute as isAbsolute4, join as join27, resolve as resolve9, sep as sep4 } from "node:path";
+import { dirname as dirname4, isAbsolute as isAbsolute4, join as join26, resolve as resolve9, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var instructionFolders = ["agents", "contracts", "pi", "recipes", "references", "skills"];
 function filesUnder(folder) {
   if (!existsSync14(folder)) return [];
   return readdirSync7(folder).sort().flatMap((name2) => {
-    const path = join27(folder, name2);
+    const path = join26(folder, name2);
     return statSync8(path).isDirectory() ? filesUnder(path) : [path];
   });
 }
@@ -59778,7 +59782,7 @@ function buildDigest(bundle) {
   const root = dirname4(dirname4(bundle));
   const hash = createHash2("sha256").update(readFileSync18(bundle));
   for (const folder of instructionFolders) {
-    for (const path of filesUnder(join27(root, folder))) {
+    for (const path of filesUnder(join26(root, folder))) {
       hash.update(path.slice(root.length)).update(readFileSync18(path));
     }
   }
@@ -59801,10 +59805,10 @@ function versionLines(version3, bundle, env) {
   return env.CHECKMATE_HARNESS?.trim() === "pi" ? [...lines2, ...piCopyWarnings(bundle, env, process.cwd())] : lines2;
 }
 function piDeclarations(env, cwd) {
-  const agentDirectory = env.PI_CODING_AGENT_DIR?.trim() || join27(homedir3(), ".pi", "agent");
+  const agentDirectory = env.PI_CODING_AGENT_DIR?.trim() || join26(homedir3(), ".pi", "agent");
   const files3 = [
-    ["global", join27(agentDirectory, "settings.json")],
-    ["project", join27(cwd, ".pi", "settings.json")]
+    ["global", join26(agentDirectory, "settings.json")],
+    ["project", join26(cwd, ".pi", "settings.json")]
   ];
   return files3.flatMap(([scope, file]) => {
     if (!existsSync14(file)) return [];
@@ -59820,7 +59824,7 @@ function piDeclarations(env, cwd) {
 }
 function packageRootOf(file) {
   let folder = dirname4(file);
-  while (!existsSync14(join27(folder, "package.json")) && dirname4(folder) !== folder) folder = dirname4(folder);
+  while (!existsSync14(join26(folder, "package.json")) && dirname4(folder) !== folder) folder = dirname4(folder);
   return folder;
 }
 function piCopyWarnings(bundle, env, cwd) {
@@ -62673,7 +62677,7 @@ function commandHelp(argv) {
   return { ...refused("invalid_request", "checkmate", unknownCommand(words5)), data: { usage: [] } };
 }
 function version() {
-  const manifest = JSON.parse(readFileSync19(join28(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
+  const manifest = JSON.parse(readFileSync19(join27(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
   return versionLines(manifest.version, import.meta.url, process.env).join("\n");
 }
 function readJson2(text3) {
@@ -62917,7 +62921,7 @@ async function main(argv) {
 
 // cli/src/main.ts
 import { readFileSync as readFileSync20 } from "node:fs";
-import { join as join29 } from "node:path";
+import { join as join28 } from "node:path";
 
 // plugin/src/action-mcp.ts
 import { createInterface as createInterface4 } from "node:readline";
@@ -62979,7 +62983,7 @@ async function serveActions() {
 
 // cli/src/main.ts
 function version2() {
-  const manifest = join29(pluginRoot, ".claude-plugin", "plugin.json");
+  const manifest = join28(pluginRoot, ".claude-plugin", "plugin.json");
   return versionLines(
     JSON.parse(readFileSync20(manifest, "utf8")).version,
     import.meta.url,

@@ -509,12 +509,17 @@ test('A9: expired and released turn tokens cannot write settings or retry a clea
 	target(opened)
 	plan(opened)
 	const marker = join(workspace, 'cleanup-ran')
-	owe(opened, 'run-old', {
-		owner: 'environment',
-		command: null,
-		policy: { text: 'Fixture data.' },
-		cleanup: [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'done')`],
-	})
+	owe(
+		opened,
+		'run-old',
+		{
+			owner: 'environment',
+			command: null,
+			policy: { text: 'Fixture data.' },
+			cleanup: [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'done')`],
+		},
+		'lease-old'
+	)
 	const expired = turn(opened, env, 'Expire.')
 	const expiredToken = claimBuiltinWork(opened, expired.workId).data.token as string
 	later(200, () => settleWork(opened))

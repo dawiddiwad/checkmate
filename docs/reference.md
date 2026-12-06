@@ -721,7 +721,7 @@ Factory is the development service. It builds and fixes the product under test. 
 | `factory.prepare`              | [`factory-prepare-reply`](../plugin/contracts/factory-prepare-reply.schema.json): `status` (`completed` or `failed`), `facts`, `reason`                                 | `completed` needs `facts`, a text of at most 8192 characters. Give an empty text when there are no facts. `failed` needs `reason`. |
 | `factory.cleanup`              | [`factory-cleanup-reply`](../plugin/contracts/factory-cleanup-reply.schema.json): `status`, which is `completed`                                                        | A reply with `failed` is refused. Fail the work with `work fail`: the slot stays held, and Checkmate requests the cleanup again.   |
 
-Each Factory work has two attempts and no deadline. The dedupe keys are `factory.build:<planId>`, `factory.fix:<planId>:<digest of the claims and the runs>`, `factory.prepare:<slot lease ID>`, and `factory.cleanup:<slot lease ID>`. The cause of `factory.prepare` and `factory.cleanup` is the work that holds, or held, the lease. Checkmate requests no Factory work after a result: the links `fixAfterAcceptedClaim`, `retestAfterBuild`, and `planAfterBuild` are not built. The `request_work` tool does not request Factory work.
+Each Factory work has two attempts and no deadline. The dedupe keys are `factory.build:<planId>`, `factory.fix:<planId>:<digest of the claims and the runs>`, `factory.prepare:<slot lease ID>`, and `factory.cleanup:<slot lease ID>`. The cause of `factory.prepare` and `factory.cleanup` is the work that holds, or held, the lease. With all links off, Checkmate requests no work after a Factory result. The links `fixAfterAcceptedClaim`, `retestAfterBuild`, and `planAfterBuild` request it when they are on: see [Services](#services). The `request_work` tool does not request Factory work.
 
 #### Request Factory work
 
@@ -792,11 +792,11 @@ After the finish:
 - When a testable delivery covers each open defect, the state is `needs_retest` on QA, with one reason and one retest line for each delivery.
 - Else the state stays `defects_open` on Factory. It gives the reason and the retest line of each testable delivery, and the lines that request a fix of the other defects.
 - After a person retires the instance of a delivery, the delivery is not testable. Its defects are open for Factory again, and `factory fix` can request them.
-- Checkmate requests no retest. A person requests it.
+- With `retestAfterBuild` off, Checkmate requests no retest, and a person requests it. With it on, a `factory.fix` result requests the retest of the claims and the runs that the fix names.
 
 ### Leases
 
-A work holds its leases before it touches the target. A lease is one unit of a resource: a slot of the instance, or one resource of a kind, for example one test account. These work types need leases: `qa.explore`, `qa.follow`, `qa.plan`, and `qa.execute`. A `qa.plan` work and a `qa.execute` work need a slot of their instance and one account, and their grant prepares nothing. A `qa.setup` work and a `qa.revise` work touch no instance and ask for no lease. Checkmate derives the need from the work: the instance, the number of testers, and whether the grant prepares the data. The call gives only the claim token.
+A work holds its leases before it touches the target. A lease is one unit of a resource: a slot of the instance, or one resource of a kind, for example one test account. These work types need leases: `qa.explore`, `qa.follow`, `qa.plan`, and `qa.execute`. A `qa.plan` work and a `qa.execute` work need a slot of their instance and one account. The grant of a `qa.plan` work prepares nothing. The grant of a `qa.execute` work prepares the data of its run. A `qa.setup` work and a `qa.revise` work touch no instance and ask for no lease. Checkmate derives the need from the work: the instance, the number of testers, whether the grant prepares the data, and the data reset of the profile that the run or exploration is pinned to. A later change of the profile does not change the prepare, the cleanup, or the slots of that work. The call gives only the claim token.
 
 ```sh
 checkmate lease request [--token <token>]
@@ -837,7 +837,7 @@ A resource record holds names, facts, and `references` to host secrets. It never
 
 The prepare command of the target:
 
-- Checkmate runs it when it grants the leases of a `qa.explore` work or a `qa.execute` work, after the grant write and outside the write lock. A `qa.follow` work continues on the data of its exploration, and its grant prepares nothing. A `qa.execute` work of a run that has an outcome (a resumed run) prepares nothing: a second prepare would reset the data of the tests that the earlier attempt closed.
+- Checkmate runs it when it grants the leases of a `qa.explore` work or a `qa.execute` work, after the grant write and outside the write lock. A `qa.follow` work continues on the data of its exploration, and its grant prepares nothing. Each `qa.execute` grant prepares, also for a resumed run: the cleanup of the earlier grant has run before it, so the data is prepared again and a new cleanup is owed.
 - `run begin` and `run resume` run no prepare command and owe no cleanup. The data of a run is prepared at the grant of the lease of its `qa.execute` work, and its cleanup is the debt of that grant.
 - `lease request` runs the command before it replies. The built-in runner runs it as a process of its claim. The HTTP binding runs it as a child of the review UI server: the server answers its other callers in that time, and the call replies when the command ends. While the runner waits for a lease, it reports the activity `Waits for a lease.` with the reason.
 - Do not remove `CHECKMATE_HOOK` from the environment of a process that the command starts. Checkmate cannot end a process without it.
@@ -863,7 +863,7 @@ A run on a target with none of these hooks records with no lease, as before.
 
 #### Data reset by Factory
 
-A target with `reset.owner: factory` (`checkmate setup --data factory`) gives the reset of its data to Factory. Checkmate runs no prepare command and no cleanup command for it, and each instance has one slot. This applies to a work whose grant prepares the data: `qa.explore`, and `qa.execute` of a run with no outcome.
+A target with `reset.owner: factory` (`checkmate setup --data factory`) gives the reset of its data to Factory. Checkmate runs no prepare command and no cleanup command for it, and each instance has one slot. This applies to a work whose grant prepares the data: `qa.explore` and `qa.execute`.
 
 The prepare:
 

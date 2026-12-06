@@ -468,7 +468,7 @@ CHECKMATE_WORK=<token> checkmate gap answer <planId> <gapId> --kind clarify --va
 
 ### Exploration work
 
-An exploration in new processes is work. A test in a Claude Code session (`--session`) requests no work.
+Each exploration is work, also a test in a Claude Code session (`--session`). See [The session consumer](#the-session-consumer).
 
 | Type         | Requested by                                                                                                 | Input                                                                                                                          | Completion check                                                                        |
 | ------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
@@ -493,6 +493,20 @@ The command that requests the work also starts its runner. It takes the right to
 #### The harness
 
 The harness of an exploration is fixed at the request. When the built-in QA route names a `harness`, the exploration uses it. Without it, the harness is `CHECKMATE_HARNESS` of the requester, and then the coding harness of the workspace. The claim and the progress name the harness of the stored start, also when the route changes after the request. A follow-up resumes the sessions of the exploration, so it always runs on the harness of the exploration. A `harness` on a `qa.follow` route does not change this.
+
+#### The session consumer
+
+A test in a Claude Code session (`--session`) requests `qa.explore` work, and a follow-up of it requests `qa.follow` work. The route does not apply. The host session is the consumer. Checkmate starts no runner, and the built-in runner refuses this work. The same rules apply as to other work: one open work for each dedupe key, one test of a plan at a time, the free plan, the tester limit, and no lost processes.
+
+- The first `explore next` (the `next_tester_steps` tool) claims the work with the kind `session` and the consumer `qa:<harness>`. The harness is the harness of the stored start. The claim lasts 8 hours. A second session that asks at the same time is refused.
+- Checkmate keeps the claim token in `.checkmate/claims/<workId>`. The calls `explore next`, `explore started`, `explore done`, and `explore pause` use the kept token. Each write of these calls records the work ID and is checked against the live claim inside the write.
+- A call before the first `explore next` is refused. A call after the claim ended is refused with the state: cancelled, expired, ended, or claimed by another consumer. When the session gets this refusal, it ends its agents and reports.
+- A process of a claim cannot run these calls.
+- Before the first action of each phase, the call asks for the leases of the work. The grant runs the prepare command. When the lease waits, the reply has a `wait` action with `retryAfterSeconds`. Start no agent. Call `explore next` again after that time. When the lease is refused, the work fails with the cause `resource_unavailable`.
+- The end of the phase finishes the work. With no recorded explorer session, the work fails with the cause `agent_unavailable`. The cleanup of the lease runs when the work ends.
+- The task of each tester and verifier tells the agent to start each shell command with `export CHECKMATE_OWNER=<mark>;`. The mark is the owner mark of the claim. When the claim ends, the next call ends the processes that have the mark.
+
+Limit: a sub-agent of the host that does not obey its task starts processes with no mark. Checkmate does not know these processes and cannot end them. End them in the host session.
 
 #### The data of the target
 
@@ -842,7 +856,7 @@ These are the known limits:
 - A hook process that Checkmate cannot end holds its resource: a process that survives SIGKILL, or a process whose environment lost `CHECKMATE_HOOK`. Checkmate cannot see the second kind. End such a process by hand, then run `checkmate work recover`.
 - `checkmate work recover` cannot end a process that it cannot prove. It reports the process, and the resource stays held until a person ends the process and runs the command again. When it reports a record in `.checkmate/tmp/owned/` or `.checkmate/tmp/hooks/` that it cannot read, do this: find the processes of that work with `ps`, end each one, delete the record file, and run `checkmate work recover` again. Delete the record only when no process of the work is left.
 - A run holds a slot only while its `qa.execute` work has its claim. `run begin` runs the prepare command, and `run finish` runs the cleanup command, as before. These two commands run outside the lease: a `run begin` on an instance with one slot can reset the data while another work holds the slot, and the cleanup at `run finish` is not a debt of a lease. Do not begin a run on an instance while `lease list` shows a holder. A later version moves the prepare and the cleanup of a run to the grant and the end of the `qa.execute` lease. The reset before each test runs in the runner, as a process of the claim, under the slot.
-- A test in a Claude Code session (`--session`) is not work. Its start runs the prepare command and asks for no lease.
+- A test in a Claude Code session (`--session`) asks for its lease only when the session calls `explore next`. A session that does not ask again keeps its place in the queue until its claim of 8 hours expires.
 - Checkmate does not know the processes of an external Factory. A cancel of `factory.prepare` ends the work in the record. The prepare can still run outside Checkmate. The Factory consumer must stop it.
 - With `reset.owner: factory`, only the grant of an exploration requests `factory.prepare`. The grant of `qa.execute` prepares nothing, and `run begin` and `run finish` run no Factory work. Give each run fresh data in another way.
 

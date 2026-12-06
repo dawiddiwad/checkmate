@@ -269,14 +269,18 @@ function underivable(problems: WaitProblem[], work: KeptWork) {
 	return problems.some((problem) => problem.planId === null || problem.planId === planId)
 }
 
-// The transaction that changed the route releases the terminal key. Reconciliation requests new
-// work only if the underlying wait is still open. Permissions close with the end of their work.
-export function reopenOracleWaits(store: Store, changed: string[], operationId: string, at: string) {
+// The route change ends an old claim or releases the key of a terminal work.
+// Reconciliation requests new work in the same write if the wait is still open.
+export function reopenOracleWaits(store: Store, changed: string[], operationId: string, at: string, actor: string) {
 	const types = waitTypes.filter((type) => changed.includes(type))
 	if (!types.length) return
 	settlePending(store, operationId, at, 'oracle')
-	for (const work of keptWork(store, types, new Date(at)))
-		if (work.state === 'failed' || work.state === 'expired') endWait(store, work.workId, operationId, at)
+	for (const work of keptWork(store, types, new Date(at))) {
+		if (work.state === 'claimed')
+			withdrawWork(store, work.workId, operationId, at, actor, 'The Oracle route changed.')
+		else if (work.state === 'failed' || work.state === 'expired' || work.state === 'cancelled')
+			endWait(store, work.workId, operationId, at)
+	}
 }
 
 export function syncOracleWork(store: Store, _operation: unknown, operationId: string, at: string, actor: string) {

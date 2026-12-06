@@ -42,11 +42,11 @@ export function saveWorkspaceHarness(store: Store, actor: string | undefined, te
 	return write(
 		store,
 		{ actor, command: 'setting set', subject: 'harness', input: { harness: text } },
-		(operationId, at) => {
+		(operationId, at, actor) => {
 			const harness = requireChoice(text, ['claude', 'pi'] as const, 'agent harness')
 			const previous = oracleRoutes(store)
 			insertSetting(store, 'harness', harness, operationId)
-			retryChangedOracleRoutes(store, previous, operationId, at)
+			reopenChangedOracleWaits(store, previous, operationId, at, actor)
 			return { reply: completed('harness', { harness }), subjects: ['settings'] }
 		}
 	)
@@ -240,13 +240,14 @@ function oracleRoutes(store: Store) {
 	})
 }
 
-function retryChangedOracleRoutes(store: Store, before: string[], operationId: string, at: string) {
+function reopenChangedOracleWaits(store: Store, before: string[], operationId: string, at: string, actor: string) {
 	const after = oracleRoutes(store)
 	reopenOracleWaits(
 		store,
 		routedTypes.oracle.filter((_, index) => before[index] !== after[index]),
 		operationId,
-		at
+		at,
+		actor
 	)
 }
 
@@ -256,7 +257,7 @@ export function saveServices(store: Store, actor: string | undefined, value: unk
 	const reply = write(
 		store,
 		{ actor, command: 'setting set', subject: 'services', input: value },
-		(operationId, at) => {
+		(operationId, at, actor) => {
 			const services = checkedServices(value)
 			before = externalRoutes(store)
 			after = externalOf(services)
@@ -264,7 +265,7 @@ export function saveServices(store: Store, actor: string | undefined, value: unk
 			if (encoded !== setting(store, 'services')) {
 				const previous = oracleRoutes(store)
 				insertSetting(store, 'services', encoded, operationId)
-				retryChangedOracleRoutes(store, previous, operationId, at)
+				reopenChangedOracleWaits(store, previous, operationId, at, actor)
 			}
 			return { reply: completed('services', { services }), subjects: ['settings'] }
 		}

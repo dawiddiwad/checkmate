@@ -8,7 +8,7 @@ import type { Actions } from './types.ts'
 import { Refusal, refused, requireCondition } from './contracts.ts'
 import { explorationStatus } from './explorers.ts'
 import { settleEnded } from './cleanups.ts'
-import { guardWrites, liveClaim, readWait, settleWork, startLinkedRunners } from './work.ts'
+import { guardWrites, liveClaim, readWait, settleWork, startDeferredRunners } from './work.ts'
 import { decisionCommands } from './oracle.ts'
 import { requestQaWork, requestedQaWork } from './qa-work.ts'
 import { checkmateScript, pluginRoot, type Env } from './sessions.ts'
@@ -363,7 +363,7 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 			actor: defaultActor(workspace, env),
 			env,
 		})
-		if (name === 'answer_gap' && reply.status === 'completed') startLinkedRunners(store, env)
+		if (!readActions.includes(name)) startDeferredRunners(store, env)
 		const hosted = hostReply(store, name, reply)
 		return actionOutput(hosted ?? actionRecovery(name, reply))
 	} catch (error) {

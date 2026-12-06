@@ -1289,6 +1289,8 @@ function seedPlanModes(store: Store) {
 		rationale: 'The payment provider takes one card.',
 	})
 	saveServices(store, human, routes)
+	// The route change withdrew the live claim of checkout G4. Take it again.
+	seedTakenWork(store)
 	const linked = planLinks(store, 'gift-cards')[0].workId as string
 	return { build, plan, linked, ai }
 }

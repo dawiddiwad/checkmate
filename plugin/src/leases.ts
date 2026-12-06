@@ -29,14 +29,19 @@ import { checkmateScript } from './sessions.ts'
 import {
 	addEvent as addWorkEvent,
 	endLostProcesses,
+	insertWork,
 	liveClaim,
+	loadWork,
+	openDuplicate,
 	ownedRecords,
 	settlePending,
 	settleWork,
 	tokenWork,
+	withdrawWork,
 	workSubjects,
 	workTypes,
 } from './work.ts'
+import { cleanupKey, prepareKey, requireFactoryRoute } from './factory-work.ts'
 
 // What a work needs before it can touch the target. The work type gives it from the records of the work.
 // markerId is the run or the exploration that the data marker names. prepares is false when the work
@@ -53,8 +58,7 @@ export const leaseRetrySeconds = 5
 const recoverSeconds = 120
 export const leasesSubject = 'leases'
 
-const factoryResetText =
-	'The data reset of this target belongs to Factory (reset.owner: factory). This version has no factory.prepare work, so Checkmate cannot grant the lease.'
+const leasesActor = 'checkmate:leases'
 
 type Step = { at: string; detail: Record<string, unknown> } | null
 // The prepare command of a grant, frozen at the grant on its slot lease.
@@ -81,7 +85,17 @@ export type Lease = {
 export type LeaseState = 'waiting' | 'granted' | 'released' | 'refused'
 type Request = Pick<Lease, 'workId' | 'claim' | 'targetId' | 'instanceId' | 'markerId'>
 type Unit = { kind: string; count: number }
-type Hold = { lease: Lease; why: 'held' | 'prepare' | 'processes' | 'cleanup'; detail?: string }
+type OpenCleanup = { workId: string; state: string }
+type Hold = {
+	lease: Lease
+	why: 'held' | 'prepare' | 'processes' | 'cleanup' | 'factory'
+	detail?: string
+	// The open factory.cleanup work of a Factory grant, or null when none is requested.
+	cleanup?: OpenCleanup | null
+	// The factory.prepare work of a live Factory grant with no prepared data.
+	prepare?: PrepareWork
+}
+type PrepareWork = { workId: string; state: string; ended: boolean }
 
 const steps = ['requested', 'granted', 'preparing', 'prepared', 'prepare_failed', 'released', 'refused'] as const
 const stepColumns = steps
@@ -312,7 +326,6 @@ function planOf(store: Store, need: LeaseNeed) {
 	const where = `${need.targetId}/${need.instanceId}`
 	const refusals: string[] = []
 	if (instance.retired) refusals.push(`Instance ${where} is retired.`)
-	if (need.prepares && profile.reset?.owner === 'factory') refusals.push(factoryResetText)
 	const units: Unit[] = [{ kind: slotKind, count: 1 }]
 	const limits: number[] = []
 	for (const [kind, rule] of Object.entries(profile.leases ?? {})) {
@@ -346,6 +359,52 @@ const openPrepare =
 	WHERE s.work_id = l.work_id AND s.claim = l.claim AND s.kind = '${slotKind}'
 	AND NOT EXISTS (SELECT 1 FROM lease_events d WHERE d.lease_id = s.lease_id AND d.step = 'prepared'))`
 
+// A grant whose data Factory prepares and cleans. Its debt is its factory.cleanup work: the grant is unsettled until
+// such a work has a result or a cancel. Functions, because the modules of the work and of the leases load each other.
+const factoryGrant = (slot: string) =>
+	`EXISTS (SELECT 1 FROM lease_events g WHERE g.lease_id = ${slot}.lease_id AND g.step = 'granted'
+		AND g.detail ->> '$.reset' = 'factory')`
+const unsettled = (slot: string) =>
+	`NOT EXISTS (SELECT 1 FROM work w JOIN work_events e ON e.work_id = w.work_id
+		WHERE w.type = 'factory.cleanup' AND w.dedupe_key = 'factory.cleanup:' || ${slot}.lease_id
+		AND e.step IN ('result', 'cancelled'))`
+
+function isFactoryGrant(slot: Lease) {
+	return slot.granted?.detail.reset === 'factory'
+}
+
+function factoryUnsettled(store: Store, slot: Lease) {
+	if (!isFactoryGrant(slot)) return false
+	return Boolean(one(store, `SELECT 1 FROM leases s WHERE s.lease_id = ? AND ${unsettled('s')}`, slot.leaseId))
+}
+
+// The latest factory.prepare work of a Factory grant.
+function latestPrepare(store: Store, slot: Lease) {
+	return one<{ work_id: string }>(
+		store,
+		"SELECT work_id FROM work WHERE type = 'factory.prepare' AND dedupe_key = ? ORDER BY rowid DESC LIMIT 1",
+		prepareKey(slot.leaseId)
+	)?.work_id
+}
+
+// The factory.prepare work of a Factory grant that has no prepared data yet, with its state. It has ended when it
+// can give no prepared data: the next lease request of the holder then gives the grant back.
+function prepareWork(store: Store, slot: Lease, now: Date): PrepareWork | undefined {
+	if (!isFactoryGrant(slot) || slot.prepared) return undefined
+	const workId = latestPrepare(store, slot)
+	if (!workId) return undefined
+	const { events, state } = loadWork(store, workId, now)
+	const reply = events.find((event) => event.step === 'result')?.detail.reply as { status?: string } | undefined
+	const open = state.state === 'requested' || state.state === 'claimed'
+	return { workId, state: state.state, ended: !open && reply?.status !== 'completed' }
+}
+
+// The open factory.cleanup work of a Factory grant, or null.
+function openCleanup(store: Store, slot: Lease, now: Date): OpenCleanup | null {
+	const open = openDuplicate(store, 'factory.cleanup', cleanupKey(slot.leaseId), now)
+	return open ? { workId: open.body.workId, state: open.state.state } : null
+}
+
 // Two leases of one claim are of one grant when one write granted them.
 function sameGrant(a: Lease, b: Lease) {
 	return a.granted?.at === b.granted?.at
@@ -361,8 +420,8 @@ function slotOf(store: Store, lease: Lease) {
 
 // The one rule of a free resource. A lease holds its resource until its grant has fully ended: it has a
 // stored release, the prepare hook of the grant cannot touch the data, the processes of its claim are
-// proven gone, and the grant owes no cleanup. A debt has the ID of its own grant, so a later grant, also
-// one for the same data, waits for it.
+// proven gone, the grant owes no cleanup, and Factory has cleaned the data of a Factory grant. A debt has
+// the ID of its own grant, so a later grant, also one for the same data, waits for it.
 function holds(store: Store, instance?: { targetId: string; instanceId: string }): Hold[] {
 	const records = ownedRecords(store)
 	const debts = owedCleanups(store).flatMap((item) => (item.leaseId ? [item.leaseId] : []))
@@ -372,7 +431,9 @@ function holds(store: Store, instance?: { targetId: string; instanceId: string }
 		`(? IS NULL OR (l.target_id = ? AND l.instance_id = ?)) AND ${has('granted')}
 			AND (NOT ${has('released')} OR l.work_id IN (SELECT value FROM json_each(?)) OR ${openPrepare()}
 			OR EXISTS (SELECT 1 FROM leases s WHERE s.work_id = l.work_id AND s.claim = l.claim
-				AND s.lease_id IN (SELECT value FROM json_each(?))))`,
+				AND s.lease_id IN (SELECT value FROM json_each(?)))
+			OR EXISTS (SELECT 1 FROM leases s WHERE s.work_id = l.work_id AND s.claim = l.claim
+				AND s.kind = '${slotKind}' AND ${factoryGrant('s')} AND ${unsettled('s')}))`,
 		instance?.targetId ?? null,
 		instance?.targetId ?? null,
 		instance?.instanceId ?? null,
@@ -380,13 +441,16 @@ function holds(store: Store, instance?: { targetId: string; instanceId: string }
 		JSON.stringify(named)
 	)
 	return rows.flatMap((lease): Hold[] => {
-		if (!lease.released) return [{ lease, why: 'held' }]
 		const slot = slotOf(store, lease)
+		if (!lease.released) return [{ lease, why: 'held', prepare: slot && prepareWork(store, slot, new Date()) }]
 		const prepare = slot && prepareLives(store, slot)
 		if (prepare) return [{ lease, why: 'prepare', detail: prepare }]
 		if (records.some((record) => record.workId === lease.workId && record.claim === lease.claim))
 			return [{ lease, why: 'processes' }]
-		return slot && debts.includes(slot.leaseId) ? [{ lease, why: 'cleanup' }] : []
+		if (slot && debts.includes(slot.leaseId)) return [{ lease, why: 'cleanup' }]
+		if (slot && factoryUnsettled(store, slot))
+			return [{ lease, why: 'factory', cleanup: openCleanup(store, slot, new Date()) }]
+		return []
 	})
 }
 
@@ -427,13 +491,26 @@ function resourceText(lease: Lease) {
 		: `${lease.kind} ${String(lease.granted?.detail.resourceId)} of ${lease.targetId}/${lease.instanceId}`
 }
 
-function holdText({ lease, why, detail }: Hold) {
+function holdText({ lease, why, detail, cleanup, prepare }: Hold) {
+	if (why === 'factory')
+		return cleanup
+			? `Work ${lease.workId} gave back ${resourceText(lease)}, and Factory has not cleaned the data of ${lease.markerId}: work ${cleanup.workId} (factory.cleanup) is ${cleanup.state}. Factory finishes it. A person can take it in the review UI, or drop the cleanup: checkmate work cancel ${cleanup.workId} --reason "<why>".`
+			: `Work ${lease.workId} gave back ${resourceText(lease)}, and the Factory cleanup of ${lease.markerId} is not requested yet. Run checkmate work recover.`
+	if (why === 'held' && prepare?.ended)
+		return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare.workId} (factory.prepare) ended as ${prepare.state}. The next lease request of work ${lease.workId} gives the slot back. To free it now: checkmate work cancel ${lease.workId} --reason "<why>".`
+	if (why === 'held' && prepare)
+		return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare.workId} (factory.prepare) is ${prepare.state}.`
 	if (why === 'held') return `Work ${lease.workId} holds ${resourceText(lease)}.`
 	if (why === 'prepare')
 		return `Work ${lease.workId} gave back ${resourceText(lease)}, but its prepare command can still run: ${detail}. Run checkmate work recover.`
 	if (why === 'processes')
 		return `Work ${lease.workId} gave back ${resourceText(lease)}, but its processes are not proven gone. Run checkmate work recover.`
 	return `Work ${lease.workId} gave back ${resourceText(lease)}, but the cleanup of ${lease.markerId} is owed. Run checkmate work recover. If the cleanup command fails, correct it and run checkmate cleanup ${lease.markerId}, or drop the debt: checkmate cleanup ${lease.markerId} --forget.`
+}
+
+// What holds an instance now, one sentence for each hold. A delivery does not redeploy an instance that is held.
+export function instanceHolds(store: Store, targetId: string, instanceId: string) {
+	return holds(store, { targetId, instanceId }).map(holdText)
 }
 
 function sameRequest(a: Pick<Lease, 'workId' | 'claim'>, b: Pick<Lease, 'workId' | 'claim'>) {
@@ -447,6 +524,17 @@ function queue(store: Store, targetId: string, instanceId: string) {
 }
 
 type Grant = { kind: string; resourceId: string | null }
+
+// The slots of an instance now: the profile of now, and each slot hold that keeps the slots that its grant
+// stored. So a grant with one slot holds the instance alone until it is settled, also after a profile change.
+function slotCapacity(store: Store, own: Request, held: Hold[]) {
+	const declared = findInstance(store, own.targetId, own.instanceId).slots
+	const limits = [
+		slotsOf(targetRevision(store, own.targetId).profile.reset, declared),
+		...held.filter((hold) => hold.lease.kind === slotKind).map((hold) => hold.lease.granted!.detail.slots),
+	].filter((limit) => typeof limit === 'number')
+	return limits.length ? Math.min(...limits) : null
+}
 
 // Decides one waiting request against the stored state: the oldest request on the instance goes first,
 // and it gets each unit that it asked for, or none.
@@ -470,8 +558,7 @@ function availability(
 			recoverable: false,
 		}
 	const held = holds(store, own)
-	const declared = findInstance(store, own.targetId, own.instanceId).slots
-	const slots = slotsOf(targetRevision(store, own.targetId).profile.reset, declared)
+	const slots = slotCapacity(store, own, held)
 	const reasons: string[] = []
 	const blocking: Hold[] = []
 	const grant: Grant[] = []
@@ -497,8 +584,9 @@ function availability(
 	return {
 		wait: [...new Set([...blocking.map(holdText), ...reasons])],
 		position: 1,
-		// A hold that is not a live lease ends when the recovery ends the processes and runs the cleanup.
-		recoverable: blocking.some((hold) => hold.why !== 'held'),
+		// A hold that is not a live lease ends when the recovery ends the processes and runs the cleanup. The
+		// recovery does not do the open cleanup work of Factory.
+		recoverable: blocking.some((hold) => hold.why !== 'held' && !hold.cleanup),
 	}
 }
 
@@ -575,6 +663,8 @@ function heldReply(
 ): Reply {
 	const slot = rows.find((lease) => lease.kind === slotKind)!
 	const data = grantData(store, body, rows, need)
+	if (isFactoryGrant(slot) && !slot.prepared)
+		return factoryPrepared(store, body, rows, slot, data, recorded, operationId, at)
 	const frozen = slot.granted!.detail.prepare as FrozenPrepare | null
 	if (!frozen || slot.prepared) return completed(body.workId, { lease: 'granted', ...data, prepare: null, recorded })
 	const lives = prepareLives(store, slot)
@@ -600,6 +690,99 @@ function heldReply(
 	addEvent(store, slot.leaseId, 'preparing', owner, operationId, at)
 	const prepare: Prepare = { ...frozen, leaseId: slot.leaseId, token: owner.token, marker: data.marker }
 	return completed(body.workId, { lease: 'preparing', ...data, prepare, recorded: true })
+}
+
+// Why the factory.prepare work of a grant ended with no prepared data.
+function prepareEnd(workId: string, state: string, events: Array<{ step: string; detail: Record<string, unknown> }>) {
+	const end = events.find((event) => event.step === state)?.detail ?? {}
+	if (state === 'result')
+		return `Factory could not prepare the data (work ${workId}): ${String((end.reply as { reason?: string }).reason)}`
+	if (state === 'failed')
+		return `Factory could not prepare the data (work ${workId}): ${(end.reasons as string[]).join(' ')}`
+	if (state === 'cancelled') return `Work ${workId} (factory.prepare) was cancelled: ${String(end.reason)}`
+	return `Work ${workId} (factory.prepare) expired before Factory prepared the data.`
+}
+
+// The reply for a Factory grant that has no prepared data yet. It reads the factory.prepare work of the grant. A
+// result with prepared data stores the facts. Any other end stores the failure and gives the leases of the grant
+// back. This is the only place that stores the end of the prepare of a Factory grant.
+function factoryPrepared(
+	store: Store,
+	body: WorkBody,
+	rows: Lease[],
+	slot: Lease,
+	data: ReturnType<typeof grantData>,
+	recorded: boolean,
+	operationId: string,
+	at: string
+): Reply {
+	const workId = latestPrepare(store, slot)!
+	const { events, state } = loadWork(store, workId, new Date(at))
+	if (state.state === 'requested' || state.state === 'claimed')
+		return completed(body.workId, {
+			lease: 'preparing',
+			...data,
+			waitsFor: [`Factory prepares the data: work ${workId} (factory.prepare) is ${state.state}.`],
+			position: 1,
+			recoverable: false,
+			retryAfterSeconds: leaseRetrySeconds,
+			recorded,
+		})
+	const reply = events.find((event) => event.step === 'result')?.detail.reply as
+		{ status: string; facts?: string } | undefined
+	if (state.state === 'result' && reply?.status === 'completed') {
+		const facts = reply.facts ?? ''
+		addEvent(store, slot.leaseId, 'prepared', { facts, work: workId }, operationId, at)
+		return completed(body.workId, { lease: 'granted', ...data, facts, prepare: null, recorded: true })
+	}
+	const reason = prepareEnd(workId, state.state, events)
+	addEvent(store, slot.leaseId, 'prepare_failed', { reason, work: workId }, operationId, at)
+	releaseRows(
+		store,
+		rows.filter((lease) => sameGrant(lease, slot)),
+		'prepare_failed',
+		operationId,
+		at,
+		[reason]
+	)
+	return {
+		status: 'rejected',
+		subject: body.workId,
+		reasons: [reason],
+		hint: `Factory prepares the data of this target. Read work ${workId}, then start the work again.`,
+		data: { workId: body.workId, lease: 'refused', recorded: true },
+	}
+}
+
+// Asks Factory to prepare the data of a grant. The work has the resources of the grant that are not the slot.
+function requestPrepare(
+	store: Store,
+	body: WorkBody,
+	need: LeaseNeed,
+	slotId: string,
+	marker: string,
+	grant: Grant[],
+	operationId: string,
+	at: string
+) {
+	requireFactoryRoute(store, 'factory.prepare')
+	insertWork(store, operationId, at, leasesActor, {
+		type: 'factory.prepare',
+		subject: need.markerId,
+		input: {
+			targetId: need.targetId,
+			instanceId: need.instanceId,
+			marker,
+			leaseId: slotId,
+			resources: grant.flatMap((item) =>
+				item.kind === slotKind ? [] : [{ kind: item.kind, resourceId: item.resourceId! }]
+			),
+		},
+		cause: body.workId,
+		dedupeKey: prepareKey(slotId),
+		deadlineSeconds: null,
+		attempts: 2,
+	})
 }
 
 function plusSeconds(at: string, seconds: number) {
@@ -670,22 +853,26 @@ function decideRequest(
 		})
 	const marker = markerFor(store, need.markerId)
 	const reset = plan.profile.reset
+	const factory = need.prepares && reset?.owner === 'factory'
 	const prepare: FrozenPrepare | null =
-		need.prepares && reset?.command && reset.owner !== 'factory'
-			? { command: reset.command, seconds: hookSeconds(reset) }
-			: null
+		need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null
 	const limitAt = plan.maxSeconds === null ? null : plusSeconds(at, plan.maxSeconds)
+	const slots = slotsOf(reset, findInstance(store, need.targetId, need.instanceId).slots)
 	const left = [...decided.grant]
 	for (const lease of waiting) {
 		const index = left.findIndex((grant) => grant.kind === lease.kind)
 		const [grant] = left.splice(index, 1)
 		const detail =
-			lease.kind === slotKind ? { resourceId: null, marker, limitAt, prepare } : { resourceId: grant.resourceId }
+			lease.kind === slotKind
+				? { resourceId: null, marker, limitAt, prepare, slots, ...(factory ? { reset: 'factory' } : {}) }
+				: { resourceId: grant.resourceId }
 		addEvent(store, lease.leaseId, 'granted', detail, operationId, at)
 	}
-	// The cleanup is owed from the grant, so a consumer that stops after the grant leaves the debt.
+	// The cleanup is owed from the grant, so a consumer that stops after the grant leaves the debt. The debt of a
+	// Factory grant is its factory.cleanup work.
 	const slotId = waiting.find((lease) => lease.kind === slotKind)!.leaseId
-	if (need.prepares && reset?.owner !== 'factory') owe(store, need.markerId, reset, slotId)
+	if (factory) requestPrepare(store, body, need, slotId, marker, decided.grant, operationId, at)
+	else if (need.prepares) owe(store, need.markerId, reset, slotId)
 	addWorkEvent(
 		store,
 		body.workId,
@@ -957,9 +1144,24 @@ export async function awaitLease(
 	}
 }
 
-function releaseRows(store: Store, rows: Lease[], cause: string, operationId: string, at: string) {
+// The one place that releases granted leases. The open factory.prepare work of a released Factory grant ends
+// with the grant, in the same transaction.
+function releaseRows(store: Store, rows: Lease[], cause: string, operationId: string, at: string, reasons?: string[]) {
 	const open = rows.filter((lease) => !lease.released && !lease.refused)
-	for (const lease of open) addEvent(store, lease.leaseId, 'released', { cause }, operationId, at)
+	for (const lease of open) {
+		addEvent(store, lease.leaseId, 'released', reasons ? { cause, reasons } : { cause }, operationId, at)
+		if (lease.kind !== slotKind || !isFactoryGrant(lease)) continue
+		const prepare = openDuplicate(store, 'factory.prepare', prepareKey(lease.leaseId), new Date(at))
+		if (prepare)
+			withdrawWork(
+				store,
+				prepare.body.workId,
+				operationId,
+				at,
+				leasesActor,
+				`The lease of work ${lease.workId} ended.`
+			)
+	}
 	return open.length
 }
 
@@ -995,6 +1197,57 @@ export function releaseResources(store: Store, actor: string | undefined, input:
 			}
 		}
 	)
+}
+
+// The released slot leases of Factory grants whose cleanup is due now: the grant is unsettled, no cleanup work is
+// open, and the data is not in use.
+function cleanupsDue(store: Store, now: Date) {
+	return leases(
+		store,
+		`l.kind = ? AND ${has('released')} AND ${factoryGrant('l')} AND ${unsettled('l')}`,
+		slotKind
+	).filter((slot) => !openCleanup(store, slot, now) && !leaseInUse(store, slot.leaseId))
+}
+
+// Requests the factory.cleanup work of each released Factory grant that needs one. A failed or expired cleanup work
+// leaves the grant unsettled, so the next call requests it again. A result or a cancel settles it. The write is
+// bookkeeping of the store, so it passes also under the write guard of a claim that is gone.
+export function requestFactoryCleanups(store: Store): string[] {
+	if (!cleanupsDue(store, new Date()).length) return []
+	const guard = store.work
+	store.work = undefined
+	try {
+		const reply = write(
+			store,
+			{ actor: leasesActor, command: 'lease cleanup', subject: leasesSubject, input: {} },
+			(operationId, at, writer) => {
+				const requested = cleanupsDue(store, new Date(at)).map(
+					(slot) =>
+						insertWork(store, operationId, at, writer, {
+							type: 'factory.cleanup',
+							subject: slot.markerId,
+							input: {
+								targetId: slot.targetId,
+								instanceId: slot.instanceId,
+								marker: slot.granted!.detail.marker as string,
+								leaseId: slot.leaseId,
+							},
+							cause: slot.workId,
+							dedupeKey: cleanupKey(slot.leaseId),
+							deadlineSeconds: null,
+							attempts: 2,
+						}).body
+				)
+				return {
+					reply: completed(leasesSubject, { requested: requested.map((body) => body.workId) }),
+					subjects: requested.length ? [...requested.flatMap(workSubjects), leasesSubject] : [],
+				}
+			}
+		)
+		return reply.data.requested as string[]
+	} finally {
+		store.work = guard
+	}
 }
 
 // The lines that a tester gets about its leases: the facts of the prepare command and its own account.
@@ -1062,7 +1315,15 @@ export type ShownLease = ReturnType<typeof shown>
 
 // Each lease of one work, oldest first, for the work page and work show.
 export function workLeases(store: Store, workId: string) {
-	return leases(store, 'l.work_id = ?', workId).map((lease) => shown(store, lease))
+	const held = holds(store).filter((hold) => hold.lease.workId === workId)
+	return leases(store, 'l.work_id = ?', workId).map((lease) => {
+		const hold = held.find((item) => item.lease.leaseId === lease.leaseId)
+		return {
+			...shown(store, lease),
+			hold: hold ? holdText(hold) : null,
+			prepareWork: hold?.prepare?.workId ?? null,
+		}
+	})
 }
 
 export type LeaseBoard = ReturnType<typeof leaseBoard>
@@ -1076,6 +1337,7 @@ export function leaseBoard(store: Store) {
 		...shown(store, hold.lease),
 		holds: hold.why,
 		text: holdText(hold),
+		prepareWork: hold.prepare?.workId ?? null,
 	}))
 	const waitingLeases = leases(store, waitingRows)
 	const waiting = waitingLeases

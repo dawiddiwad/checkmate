@@ -19,6 +19,8 @@ import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
 import type { QaType } from '../../qa-work.ts'
 import { openQaWork } from '../../work.ts'
+import { defectsOutsideFix, fixWorks } from '../../factory-work.ts'
+import { buildWait } from '../../plan-mode.ts'
 import { instanceList } from '../../targets.ts'
 import { exploreAgainInstance, instanceChoice, instanceField } from '../actions.ts'
 import { blockingBanner } from '../components/banner.ts'
@@ -534,6 +536,31 @@ export function qaAction(
 	</form>`
 }
 
+function openWorkChoice(n: number, workId: string) {
+	return html`<div class="sc-row-btns" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`
+}
+
+function factoryAction(context: Context, planId: string, kind: 'build' | 'fix', label: string, back: string) {
+	return html`<form method="post" action="/plans/${planId}/factory-${kind}" class="sc-form">
+		<input type="hidden" name="csrf" value="${context.csrf}" />
+		<input type="hidden" name="back" value="${back}" />
+		<div class="sc-row-btns" data-choose>${qaChoice(1, label)}</div>
+	</form>`
+}
+
+// The Factory work of a plan with open defects or a delivery to retest: Request fix for the defects that Factory does
+// not have, and each open fix.
+function fixWork(store: Store, context: Context, planId: string, status: Status, back: string) {
+	const outside = defectsOutsideFix(store, planId)
+	const asks = outside.claimIds.length + outside.runIds.length > 0
+	const open = fixWorks(store, planId).filter((work) => work.state === 'requested' || work.state === 'claimed')
+	if (!asks && !open.length) return null
+	const retests = status.state === 'needs_retest' ? status.next.map((line) => html`<code>${line}</code>`) : ''
+	return html`${status.why.map((line) => html`<p>${line}</p>`)}${retests}
+	${asks ? factoryAction(context, planId, 'fix', 'Request fix', back) : ''}
+	${open.map((work, index) => openWorkChoice(index + (asks ? 2 : 1), work.workId))}`
+}
+
 function planFields(store: Store, planId: string) {
 	const { request, target } = planRequest(store, planId)
 	const active = instanceList(store, target.profile.targetId).filter((instance) => !instance.retired)
@@ -576,7 +603,13 @@ function qaWorkBody(store: Store, context: Context, planId: string, status: Stat
 			{ type, subject: planId, action: `/plans/${planId}/qa/${type.slice(3)}`, label, back },
 			fields
 		)
-	if (status.state === 'needs_build' || status.state === 'ready_to_promote') return html`${why}${next}`
+	if (status.state === 'needs_build') {
+		const work = buildWait(store, planId)?.work
+		return html`${why}${next}${work ? openWorkChoice(1, work.workId) : factoryAction(context, planId, 'build', 'Request build', back)}`
+	}
+	if (status.state === 'defects_open' || status.state === 'needs_retest')
+		return fixWork(store, context, planId, status, back)
+	if (status.state === 'ready_to_promote') return html`${why}${next}`
 	if (status.state === 'needs_plan' && status.mode === 'plan')
 		return html`${why}${plan('qa.plan', 'Request plan', planFields(store, planId))}`
 	if (status.state === 'needs_revision') return html`${why}${plan('qa.revise', 'Request revision')}`
@@ -607,7 +640,7 @@ function qaWork(store: Store, context: Context, planId: string, status: Status, 
 	const body = qaWorkBody(store, context, planId, status, back)
 	if (!body) return null
 	return html`<section class="next-line" aria-labelledby="qa-work" data-region="${region}">
-		<h2 class="sc-card-h" id="qa-work">QA work</h2>
+		<h2 class="sc-card-h" id="qa-work">${status.waitsOn === 'factory' ? 'Factory work' : 'QA work'}</h2>
 		${loopState(status)} ${body}
 	</section>`
 }

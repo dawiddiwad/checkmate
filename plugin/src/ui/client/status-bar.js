@@ -67,7 +67,7 @@ function capsOf(cap) {
 	return /^[↑↓←→]+$/.test(cap) ? [...cap] : [cap]
 }
 
-const hintOrder = ['?', '↑↓', '1', '→', '←', '0', 'Space', '/']
+const hintOrder = ['?', '↑↓', '1', '→', '←', 'Space', '/']
 
 function fitHints() {
 	const rank = (hint) => hintOrder.findIndex((cap) => hint.dataset.cap.startsWith(cap))

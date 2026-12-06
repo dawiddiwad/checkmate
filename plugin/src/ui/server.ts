@@ -32,7 +32,9 @@ import {
 	rejectPlan,
 } from '../plans.ts'
 import { exportExploration, exportPlan, exportRun } from '../render.ts'
-import { decideClaim, explorationRow, handOffClaims } from '../journal.ts'
+import { decideClaim, explorationRow } from '../journal.ts'
+import { requestFactoryBuild, requestFactoryFix } from '../factory-work.ts'
+import { requestFactoryCleanups } from '../leases.ts'
 import { acceptResult, checkAssertion, closeTest, rejectResult } from '../runs.ts'
 import { declaredEntryPoints, recipes } from '../recipes.ts'
 import {
@@ -206,6 +208,7 @@ const routes = {
 	latestPlan: new RegExp(`^/plans/(${id})$`),
 	request: new RegExp(`^/plans/(${id})/request$`),
 	handoff: new RegExp(`^/plans/(${id})/handoff$`),
+	planFactory: new RegExp(`^/plans/(${id})/factory-(build|fix)$`),
 	rules: new RegExp(`^/plans/(${id})/rules$`),
 	rule: new RegExp(`^/plans/(${id})/rules/(R[1-9][0-9]{0,3})$`),
 	removeRule: new RegExp(`^/plans/(${id})/rules/(R[1-9][0-9]{0,3})/remove$`),
@@ -461,6 +464,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		try {
 			settleWork(store)
 			endLostProcesses(store)
+			// It runs no command, so it is safe in the server. The data is free only after the processes are gone.
+			requestFactoryCleanups(store)
 			const dispatched = dispatchWork(store, launchEnv())
 			const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join('\n')
 			if (failures && failures !== workFailures) (options.log ?? console.error)(failures)
@@ -1190,20 +1195,24 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const { actor, cookies } = actorFrom(request, form)
 		const claimIds = form.getAll('claim')
 		const named = claimIds.length === 1 ? claimIds[0] : plural(claimIds.length, 'defect')
-		const undo = form.get('undo') === '1'
-		const to = form.get('to')?.trim() ?? ''
 		const back = safeBack(form.get('return') ?? `/plans/${planId}`)
 		const fail = (message: string) =>
 			redirect(request.res, back, [...cookies, cookie('checkmate_toast', message, 60)])
-		if (!undo && !to) return fail(`Name who takes ${named}. Nothing is recorded.`)
+		if (fromClaim(request)) return fail('A process of a claim cannot request Factory work. Nothing is recorded.')
+		let reply
 		try {
-			handOffClaims(store, actor, { planId, claimIds, ...(undo ? {} : { to }), undo })
+			reply = requestFactoryFix(store, actor, { planId, claimIds }, launchEnv())
 		} catch (error) {
 			return fail(`${plainMessage(error)} Nothing is recorded.`)
 		}
+		const { workId, recorded } = reply.data as { workId: string; recorded: boolean }
 		redirect(request.res, back, [
 			...cookies,
-			cookie('checkmate_toast', undo ? `${named} not handed over` : `Handed ${named} over to ${to}`, 60),
+			cookie(
+				'checkmate_toast',
+				recorded ? `Requested a Factory fix of ${named}: ${workId}` : `${workId} is open already`,
+				60
+			),
 		])
 	}
 
@@ -1484,6 +1493,30 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				cookie(
 					'checkmate_toast',
 					recorded ? `Requested ${type} for ${subject}` : `${workId} is open already`,
+					60
+				),
+			])
+		} catch (error) {
+			refuse(engineText(error))
+		}
+	}
+
+	function requestFactory(request: Request, form: URLSearchParams, planId: string, type: 'build' | 'fix') {
+		const { actor, cookies } = actorFrom(request, form)
+		const refuse = (message: string) => actionRefusal(request, safeBack(form.get('back')), message)
+		if (!actor) return refuse('Enter your name. Checkmate records it with the work.')
+		if (fromClaim(request)) return refuse('A process of a claim cannot request Factory work.')
+		try {
+			const requested =
+				type === 'build'
+					? requestFactoryBuild(store, actor, { planId }, launchEnv())
+					: requestFactoryFix(store, actor, { planId }, launchEnv())
+			const { workId, recorded } = requested.data as { workId: string; recorded: boolean }
+			redirect(request.res, `/work/${workId}`, [
+				...cookies,
+				cookie(
+					'checkmate_toast',
+					recorded ? `Requested factory.${type} for ${planId}` : `${workId} is open already`,
 					60
 				),
 			])
@@ -2754,6 +2787,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		cookies: string[],
 		again: Again
 	) {
+		if (fromClaim(request)) return again('A process of a claim cannot stop work. Nothing is recorded.')
 		const reason = form.get('reason')?.trim() ?? ''
 		if (!reason) return again('Write the reason for the stop.', 'reason')
 		attempt(again, () => {
@@ -3024,6 +3058,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (pathname === '/new') return startChange(request, form)
 		const handoff = routes.handoff.exec(pathname)
 		if (handoff) return handOver(request, form, handoff[1])
+		const planFactory = routes.planFactory.exec(pathname)
+		if (planFactory) return requestFactory(request, form, planFactory[1], planFactory[2] as 'build' | 'fix')
 		const adding = routes.rules.exec(pathname)
 		if (adding) return changeRule(request, form, adding[1], null)
 		const editing = routes.rule.exec(pathname)

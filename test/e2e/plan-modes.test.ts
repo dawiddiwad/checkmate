@@ -187,7 +187,11 @@ test('M5: a plan in plan mode waits on the factory for the build of its request 
 	const waiting = await ok(['status', 'cart'])
 	assert.deepEqual([waiting.state, waiting.waitsOn], ['needs_build', 'factory'])
 	assert.deepEqual(waiting.why, ['Plan cart waits for build b7. No active instance of shop serves it.'])
-	assert.match(waiting.next[0], /^checkmate target instance add shop <name> --entry \S+=<URL of b7> --build b7$/)
+	assert.equal(waiting.next[0], 'checkmate factory build cart')
+	assert.match(
+		waiting.next[1],
+		/^Or register the build by hand: checkmate target instance add shop <name> --entry \S+=<URL of b7> --build b7$/
+	)
 	await refused(['qa', 'plan', 'cart'], /Plan cart waits for build b7\. No active instance of shop serves it\./)
 	await refused(
 		['explore', 'start', 'cart', '--build', 'b7', '--level', 'smoke', '--allow', 'Read'],

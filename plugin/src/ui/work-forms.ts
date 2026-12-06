@@ -1,9 +1,17 @@
+import type { Store } from '../store.ts'
 import type { WorkBody } from '../work.ts'
-import type { WorkQaPlan } from '../types.ts'
+import type { WorkFactoryBuild, WorkFactoryCleanup, WorkFactoryFix, WorkFactoryPrepare, WorkQaPlan } from '../types.ts'
 import { cleanupStatuses } from '../runs.ts'
+import { targetRequest } from '../targets.ts'
 
-export type WorkField = { name: string; label: string; help: string; choices?: readonly string[] }
-export type WorkForm = { steps: (work: WorkBody) => string[]; fields: WorkField[] }
+type FormReply = { reply: unknown } | { error: string }
+export type WorkField = { name: string; label: string; help: string; choices?: readonly string[]; oneLine?: boolean }
+// A form with reply builds its own reply from the values, and gives an error text for a value that it cannot use.
+export type WorkForm = {
+	steps: (work: WorkBody, store: Store) => string[]
+	fields: WorkField[]
+	reply?: (values: Record<string, string>) => FormReply
+}
 
 const noEntryReason = {
 	name: 'reason',
@@ -12,6 +20,92 @@ const noEntryReason = {
 }
 
 const inShell = 'in a shell that has the claim token'
+
+function entryStep(store: Store, targetId: string) {
+	const entries = targetRequest(store, targetId).entryPoints.map((entry) => `${entry.name} (${entry.kind})`)
+	return `Start the build on an instance. For a new instance, give one name=value line in Entries for each entry point of ${targetId}: ${entries.join(', ')}.`
+}
+
+const instanceSteps = [
+	'Give a new build. Checkmate refuses a build that an instance of the target serves or served.',
+	'In Instance ID, give a new ID, or the ID of an active instance to redeploy. Leave Entries empty for a redeploy.',
+	'Checkmate refuses a redeploy while a test uses the instance.',
+]
+
+const deliveryFields: WorkField[] = [
+	{ name: 'build', label: 'Build', help: 'The build that the instance serves.', oneLine: true },
+	{
+		name: 'instanceId',
+		label: 'Instance ID',
+		help: 'A new ID, for example b7box, or the ID of an active instance to redeploy.',
+		oneLine: true,
+	},
+	{
+		name: 'entries',
+		label: 'Entries (new instance only)',
+		help: 'One name=value line for each entry point of the target. Leave empty to redeploy.',
+	},
+	{
+		name: 'environment',
+		label: 'Environment (optional)',
+		help: 'Say where a new instance runs, for example staging.',
+		oneLine: true,
+	},
+]
+
+function entriesOf(text: string): { entries: Record<string, string> } | { error: string } {
+	const entries: Record<string, string> = {}
+	for (const line of text.split('\n').map((each) => each.trim())) {
+		if (!line) continue
+		const at = line.indexOf('=')
+		if (at < 1) return { error: `Entries: write each entry as name=value on its own line, not ${line}.` }
+		const name = line.slice(0, at).trim()
+		if (Object.hasOwn(entries, name)) return { error: `Entries: give entry point ${name} once.` }
+		entries[name] = line.slice(at + 1).trim()
+	}
+	return { entries }
+}
+
+function deliveryReply(values: Record<string, string>): FormReply {
+	const value = (name: string) => values[name]?.trim() ?? ''
+	if (!value('build')) return { error: 'Write the build.' }
+	if (!value('instanceId')) return { error: 'Write the instance ID.' }
+	const reply = { build: value('build'), instanceId: value('instanceId') }
+	if (!value('entries')) return { reply }
+	const parsed = entriesOf(value('entries'))
+	if ('error' in parsed) return parsed
+	return {
+		reply: {
+			...reply,
+			instance: {
+				entries: parsed.entries,
+				...(value('environment') ? { environment: value('environment') } : {}),
+			},
+		},
+	}
+}
+
+function statusField(help: string): WorkField {
+	return { name: 'status', label: 'Status', help, choices: ['completed', 'failed'] }
+}
+
+function statusReply(values: Record<string, string>): FormReply {
+	const status = values.status?.trim() ?? ''
+	const reason = values.reason?.trim() ?? ''
+	if (status !== 'completed' && status !== 'failed') return { error: 'Choose the status: completed or failed.' }
+	return {
+		reply: {
+			status,
+			...(status === 'completed' ? { facts: values.facts?.trim() ?? '' } : {}),
+			...(reason ? { reason } : {}),
+		},
+	}
+}
+
+function leasedWords(resources: WorkFactoryPrepare['resources']) {
+	if (!resources.length) return 'The grant leases no other resource.'
+	return `The grant also leases: ${resources.map((item) => `${item.kind} ${item.resourceId}`).join(', ')}.`
+}
 
 export const workForms: Record<string, WorkForm> = {
 	'qa.explore': {
@@ -89,6 +183,72 @@ export const workForms: Record<string, WorkForm> = {
 			},
 		],
 	},
+	'factory.build': {
+		steps: (work, store) => {
+			const { planId, targetId, build, source } = work.input as WorkFactoryBuild
+			return [
+				build
+					? `Build ${build} for plan ${planId} of target ${targetId}. Deliver this build and no other.`
+					: `Build plan ${planId} of target ${targetId}. The plan names no build. Give the build that you deliver.`,
+				...(source ? [`Build from ${source}.`] : []),
+				entryStep(store, targetId),
+				...instanceSteps,
+				'Finish. Checkmate records the build on the instance.',
+			]
+		},
+		fields: deliveryFields,
+		reply: deliveryReply,
+	},
+	'factory.fix': {
+		steps: (work, store) => {
+			const { planId, targetId, claimIds, runIds } = work.input as WorkFactoryFix
+			return [
+				`Fix the open defects of plan ${planId} of target ${targetId}.`,
+				...(claimIds.length
+					? [`Fix the claims ${claimIds.join(', ')}. Read them with checkmate claim list ${planId}.`]
+					: []),
+				...(runIds.length
+					? [`Fix the defects of the runs ${runIds.join(', ')}. Read each with checkmate run show <runId>.`]
+					: []),
+				`Deliver a build that plan ${planId} has not tested.`,
+				entryStep(store, targetId),
+				...instanceSteps,
+				'Finish. Checkmate records the build on the instance. Then QA retests on it.',
+			]
+		},
+		fields: deliveryFields,
+		reply: deliveryReply,
+	},
+	'factory.prepare': {
+		steps: (work) => {
+			const { targetId, instanceId, marker, resources } = work.input as WorkFactoryPrepare
+			return [
+				`Prepare the test data of ${marker} on instance ${targetId}/${instanceId}.`,
+				leasedWords(resources),
+				'Choose completed, and give the facts that the testers need, for example the user names.',
+				'If you cannot prepare the data, choose failed and give the reason. Checkmate refuses the lease.',
+			]
+		},
+		fields: [
+			statusField('Completed grants the lease. Failed refuses it.'),
+			{ name: 'facts', label: 'Facts for the testers', help: 'Empty means no facts. At most 8192 characters.' },
+			{ name: 'reason', label: 'Reason', help: 'Necessary for failed.' },
+		],
+		reply: statusReply,
+	},
+	'factory.cleanup': {
+		steps: (work) => {
+			const { targetId, instanceId, marker } = work.input as WorkFactoryCleanup
+			return [
+				`Clean the test data of ${marker} on instance ${targetId}/${instanceId}.`,
+				'The resources of the grant stay held until the data is clean.',
+				'Finish when the data is clean. The finish frees the resources.',
+				'If you cannot clean the data, use Fail. The resources stay held, and Checkmate requests the cleanup again.',
+			]
+		},
+		fields: [],
+		reply: () => ({ reply: { status: 'completed' } }),
+	},
 }
 
 export const replyField = {
@@ -101,7 +261,8 @@ export function workFormOf(type: string) {
 	return Object.hasOwn(workForms, type) ? workForms[type] : null
 }
 
-export function formReply(form: WorkForm, values: Record<string, string>): { reply: unknown } | { error: string } {
+export function formReply(form: WorkForm, values: Record<string, string>): FormReply {
+	if (form.reply) return form.reply(values)
 	const filled = form.fields
 		.map((field) => [field, values[field.name]?.trim() ?? ''] as const)
 		.filter(([, value]) => value)
@@ -110,7 +271,7 @@ export function formReply(form: WorkForm, values: Record<string, string>): { rep
 	return { reply: filled.length ? Object.fromEntries(filled.map(([field, value]) => [field.name, value])) : null }
 }
 
-export function jsonReply(text: string): { reply: unknown } | { error: string } {
+export function jsonReply(text: string): FormReply {
 	if (!text.trim()) return { reply: null }
 	try {
 		return { reply: JSON.parse(text) }

@@ -1,0 +1,24 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "work-factory-cleanup.schema.json",
+	"description": "The input of a factory.cleanup work: the instance, the data marker, and the slot lease of the grant whose data Factory cleans.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["targetId", "instanceId", "marker", "leaseId"],
+	"properties": {
+		"targetId": {
+			"$ref": "identifier.schema.json"
+		},
+		"instanceId": {
+			"$ref": "identifier.schema.json"
+		},
+		"marker": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 200
+		},
+		"leaseId": {
+			"$ref": "identifier.schema.json"
+		}
+	}
+}

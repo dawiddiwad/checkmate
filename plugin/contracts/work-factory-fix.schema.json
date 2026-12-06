@@ -1,0 +1,34 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "work-factory-fix.schema.json",
+	"description": "The input of a factory.fix work: the plan, its target, and the claims and the runs with open defects that Factory fixes.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["planId", "targetId", "claimIds", "runIds"],
+	"properties": {
+		"planId": {
+			"$ref": "identifier.schema.json"
+		},
+		"targetId": {
+			"$ref": "identifier.schema.json"
+		},
+		"claimIds": {
+			"type": "array",
+			"items": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 200
+			},
+			"uniqueItems": true
+		},
+		"runIds": {
+			"type": "array",
+			"items": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 200
+			},
+			"uniqueItems": true
+		}
+	}
+}

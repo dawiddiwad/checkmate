@@ -5,13 +5,14 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, write
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, type TestContext } from '../context.ts'
-import { actor, directory, plan, store, target } from '../support.ts'
+import { actor, directory, json, plan, planRequest, store, target } from '../support.ts'
 import { binary } from './packed-cli.ts'
 import { openTest } from '../explorations.ts'
 import { all, one, type Store } from '../../plugin/src/store.ts'
 import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
 import { routeTokenPath, workspaceRouteToken } from '../../plugin/src/sessions.ts'
+import { openPlan } from '../../plugin/src/plans.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
 import { requestWork, showWork, type WorkTypes } from '../../plugin/src/work.ts'
 
@@ -133,6 +134,86 @@ test('A sample external consumer claims, reports, and finishes a work over HTTP'
 	assert.equal(
 		one(opened, 'SELECT 1 FROM operations WHERE arguments LIKE ? OR response LIKE ?', `%${token}%`, `%${token}%`),
 		undefined
+	)
+})
+
+test('D9: the sample consumer delivers the awaited build of a plan in plan mode over HTTP, and core records the instance in the finish; a second build to the same instance redeploys it', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	target(opened)
+	openPlan(opened, actor, {
+		planId: 'checkout',
+		target: 'checkout-local@1',
+		request: { ...planRequest(), mode: 'plan', build: 'b7' },
+	})
+	routes(opened, { factory: { consumer: 'external', name: 'ci' } })
+	assert.equal(json(workspace, ['status', 'checkout']).body.state, 'needs_build')
+	const ui = await startUi({ workspace, defaultActor: actor })
+	t.after(() => ui.close())
+	const deliver = async (build: string[]) => {
+		const requested = json(workspace, ['factory', 'build', 'checkout', ...build])
+		assert.equal(requested.code, 0, JSON.stringify(requested.body))
+		const workId = requested.body.workId as string
+		const host = spawn(
+			process.execPath,
+			[consumer, workspace, 'factory', 'ci', 'seven', 'web=http://127.0.0.1:9/b7'],
+			{ stdio: ['ignore', 'pipe', 'pipe'] }
+		)
+		let stdout = ''
+		let stderr = ''
+		host.stdout.on('data', (chunk) => (stdout += chunk))
+		host.stderr.on('data', (chunk) => (stderr += chunk))
+		const [code] = await once(host, 'close')
+		assert.equal(code, 0, stderr)
+		assert.deepEqual(JSON.parse(stdout), { workId, claim: 1, state: 'result' })
+		const shown = showWork(opened, workId).data as {
+			state: string
+			events: Array<{ step: string; detail: { completed: Record<string, unknown> } }>
+		}
+		assert.equal(shown.state, 'result')
+		return { workId, completed: shown.events.find((event) => event.step === 'result')!.detail.completed }
+	}
+	const { workId, completed: first } = await deliver([])
+	assert.equal(first.redeployed, false)
+	const instance = one<{ body: string; operation_id: string }>(
+		opened,
+		"SELECT body, operation_id FROM instances WHERE target_id = 'checkout-local' AND instance_id = 'seven'"
+	)!
+	assert.equal(JSON.parse(instance.body).build, 'b7')
+	const finish = one<{ command: string; actor: string; work_id: string }>(
+		opened,
+		'SELECT command, actor, work_id FROM operations WHERE id = ?',
+		instance.operation_id
+	)
+	assert.deepEqual({ ...finish }, { command: 'work finish', actor: 'factory:ci', work_id: workId })
+	const status = json(workspace, ['status', 'checkout']).body
+	assert.deepEqual([status.state, status.waitsOn], ['needs_plan', 'qa'])
+
+	// A second build goes to the same instance: the delivery redeploys it.
+	const second = await deliver(['--build', 'b8'])
+	assert.deepEqual(second.completed, {
+		planId: 'checkout',
+		targetId: 'checkout-local',
+		build: 'b8',
+		instanceId: 'seven',
+		redeployed: true,
+	})
+	const instances = json(workspace, ['target', 'instance', 'list', 'checkout-local']).body.instances as Array<{
+		instanceId: string
+		build: string
+		earlierBuilds: string[]
+	}>
+	assert.deepEqual(
+		instances
+			.filter((instance) => instance.instanceId === 'seven')
+			.map((instance) => [instance.build, instance.earlierBuilds]),
+		[['b8', ['b7']]]
+	)
+	assert.equal(
+		all(opened, "SELECT 1 FROM instances WHERE target_id = 'checkout-local' AND instance_id != 'local'").length,
+		1
 	)
 })
 

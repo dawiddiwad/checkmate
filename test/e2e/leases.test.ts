@@ -426,7 +426,8 @@ test('L4: an expired claim with a prepare hook, a process record, or an owed cle
 		...cleanup,
 	])
 	const lost = await explore('p1')
-	const lostClaim = claimed(lost.workId, 2)
+	// The claim must outlive the lease request on a loaded machine. The case then waits for its stored expiry.
+	const lostClaim = claimed(lost.workId, 10)
 	await granted(lostClaim.token)
 	const owned = join(workspace, '.checkmate', 'tmp', 'owned')
 	mkdirSync(owned, { recursive: true })

@@ -35,10 +35,10 @@ import { fold } from '../components/fold.ts'
 import { downloadMenu } from '../components/menu.ts'
 import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
-import { statusCounts, statusMark } from '../components/status-mark.ts'
+import { settledWord, statusCounts, statusMark } from '../components/status-mark.ts'
 import { jumpLinks } from '../components/tabs.ts'
 import { emptyState, gapPanel, heldNotice, recordPanel, verdictPanel } from '../forms.ts'
-import { costText, glyph, hasMetadata, html, join, metadataList, plural, short, time, words } from '../html.ts'
+import { costText, glyph, hasMetadata, html, join, metadataList, plural, short, shortId, time, words } from '../html.ts'
 import { loopState, runStatus } from '../lists.ts'
 import type { Review } from '../review.ts'
 import { navigator, openedHref, outside, reviewOf, ruleBoard } from '../review.ts'
@@ -135,10 +135,14 @@ function decisionFor(plan: Plan, gap: Gap) {
 	return plan.decisions.find((decision) => decision.id === gap.decisionId)
 }
 
+function severityMark(gap: Gap) {
+	return gap.status === 'open' ? statusMark({ state: gap.severity }) : settledWord({ state: gap.severity })
+}
+
 function gapHead(gap: Gap, waits: boolean) {
 	const affects = [...gap.requirementIds, ...gap.testIds]
 	return html`<span class="e84-gap__id${waits ? ' e84-hot' : ''}">${gap.id}</span>
-		${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
+		${severityMark(gap)} ${statusMark({ state: gap.status })}
 		<span class="e84-muted">${affects.length ? `affects ${affects.join(', ')}` : 'affects the whole plan'}</span>`
 }
 
@@ -225,7 +229,7 @@ function runsTable(detail: Detail) {
 					run.completion
 						? statusMark({ state: run.completion })
 						: html`<span class="e84-muted">running</span>`,
-					{ content: runStatus(run), attrs: { class: 'e84-nowrap' } },
+					runStatus(run),
 					{ content: time(run.startedAt), attrs: { class: 'e84-nowrap e84-muted' } },
 				],
 				attrs: { 'data-key': `run:${run.runId}`, class: awaitsAcceptance(run) ? 'e84-tr--hot' : undefined },
@@ -535,7 +539,9 @@ export function qaAction(
 	const n = request.n ?? 1
 	const workId = openQaWork(store, request.type, request.subject, new Date().toISOString())
 	if (workId)
-		return html`<div class="e84-actions" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`
+		return html`<div class="e84-actions" data-choose>
+			${qaChoice(n, `Open work ${shortId(workId)}`, `/work/${workId}`)}
+		</div>`
 	return html`<form method="post" action="${request.action}" class="e84-form e84-qawork__form">
 		<input type="hidden" name="csrf" value="${context.csrf}" />
 		<input type="hidden" name="back" value="${request.back}" />
@@ -545,7 +551,9 @@ export function qaAction(
 }
 
 function openWorkChoice(n: number, workId: string) {
-	return html`<div class="e84-actions" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`
+	return html`<div class="e84-actions" data-choose>
+		${qaChoice(n, `Open work ${shortId(workId)}`, `/work/${workId}`)}
+	</div>`
 }
 
 function factoryAction(context: Context, planId: string, kind: 'build' | 'fix', label: string, back: string) {
@@ -1130,7 +1138,7 @@ export function gapPage(
 					${formButton({ label: `Open ${planId}@${detail.latestRevision}`, href: `/plans/${planId}@${detail.latestRevision}/gaps/${gap.id}` })}
 				</p>`
 		)
-	const meta = html` ${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
+	const meta = html` ${severityMark(gap)} ${statusMark({ state: gap.status })}
 		<a href="/plans/${subject}">${subject}</a>`
 	const body = html`${heading({ title: html`${planId} · ${gap.id}`, sub: gap.question, meta })}
 		<div data-region="banners">${newerBanner(detail)} ${runBanner}</div>

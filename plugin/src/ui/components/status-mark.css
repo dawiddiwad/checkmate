@@ -18,7 +18,7 @@
 	color: var(--pass);
 }
 .e84-mark--accepted::before {
-	content: '[█]' / '';
+	content: '[ ]' / '';
 }
 .e84-mark--failed {
 	color: var(--fail);
@@ -41,6 +41,12 @@
 }
 .e84-mark--question::before {
 	content: '[Q]' / '';
+}
+.e84-mark--waiting {
+	color: var(--ink);
+}
+.e84-mark--waiting::before {
+	content: '[:]' / '';
 }
 .e84-mark--notrun,
 .e84-mark--stopped {

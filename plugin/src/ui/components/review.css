@@ -12,9 +12,12 @@
 }
 .e84-review__head {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--space-4);
 	min-width: 0;
+}
+.e84-review__head > :is(.e84-crumb, .e84-statline, .e84-actions) {
 	white-space: nowrap;
 }
 .e84-review__head > .e84-crumb {
@@ -22,10 +25,8 @@
 	flex-wrap: nowrap;
 }
 .e84-review__lead {
-	flex: 1 1 0;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	flex: 1 1 32ch;
+	min-width: min(32ch, 100%);
 	color: var(--muted);
 }
 .e84-review__head > .e84-statline {

@@ -1,7 +1,8 @@
 import type { Attrs, Html } from '../html.ts'
 import { attributes, html, words } from '../html.ts'
 
-export type MarkKind = 'run' | 'pass' | 'fail' | 'crit' | 'you' | 'triage' | 'approve' | 'question' | 'stop' | 'none'
+export type MarkKind =
+	'run' | 'pass' | 'fail' | 'crit' | 'you' | 'triage' | 'approve' | 'question' | 'wait' | 'stop' | 'none'
 
 const statusKinds: Record<string, MarkKind> = {
 	running: 'run',
@@ -26,6 +27,8 @@ const statusKinds: Record<string, MarkKind> = {
 	resolved: 'pass',
 	answered: 'pass',
 	accepted: 'pass',
+	accept_assumption: 'pass',
+	clarify: 'pass',
 	failed: 'fail',
 	rejected: 'fail',
 	defect: 'fail',
@@ -53,23 +56,21 @@ const statusKinds: Record<string, MarkKind> = {
 	inconclusive: 'triage',
 	open: 'question',
 	non_blocking: 'question',
-	pending: 'question',
-	given: 'question',
-	requested: 'question',
-	waiting: 'question',
-	needs_plan: 'question',
+	waiting: 'wait',
+	requested: 'wait',
+	given: 'wait',
+	pending: 'wait',
+	needs_revision: 'wait',
+	needs_build: 'wait',
+	needs_plan: 'wait',
 	ready_to_test: 'question',
-	needs_build: 'question',
-	needs_revision: 'question',
 	ready_to_run: 'question',
-	clarify: 'question',
-	accept_assumption: 'question',
-	medium: 'question',
-	partial: 'question',
 	needs_retest: 'question',
 	stopped: 'stop',
 	interrupted: 'stop',
 	not_run: 'none',
+	partial: 'none',
+	medium: 'none',
 	queued: 'none',
 	blocked: 'none',
 	deferred: 'none',
@@ -109,6 +110,7 @@ const markNames: Record<MarkKind, string> = {
 	triage: 'triage',
 	approve: 'approve',
 	question: 'question',
+	wait: 'waiting',
 	stop: 'stopped',
 	none: 'notrun',
 }
@@ -125,6 +127,11 @@ function status(kind: MarkKind, label: Html | string | number, attrs: Attrs) {
 
 export function statusMark({ state, label = labels[state] ?? sentence(state) }: { state: string; label?: string }) {
 	return status(markKindOf(state), label, { 'data-status': state })
+}
+
+// The state of something that no longer waits, as a plain word: a resolved gap keeps its severity.
+export function settledWord({ state }: { state: string }) {
+	return html`<span class="e84-word" data-status="${state}">${sentence(state)}</span>`
 }
 
 export function statusWord({ state, label }: { state: string; label: Html | string }) {
@@ -168,11 +175,13 @@ const wordKinds: Record<string, MarkKind> = {
 	denied: 'fail',
 	critical: 'crit',
 	question: 'question',
+	waiting: 'wait',
+	taken: 'wait',
 	gap: 'question',
-	medium: 'question',
 	not_started: 'none',
 	not_tested: 'none',
 	low: 'none',
+	medium: 'none',
 	deferred: 'stop',
 	rejected: 'stop',
 	closed: 'stop',

@@ -335,8 +335,19 @@ const tags: Record<string, string> = {
 	low: 'Low',
 }
 
+function returned(item: Item) {
+	return item.work?.state === 'failed' || item.work?.state === 'expired'
+}
+
+function heldByConsumer(item: Item) {
+	return item.work?.state === 'claimed' && item.work.claim !== null
+}
+
 export function itemTag(item: Item) {
 	if (item.permission) return askBadge()
+	if (item.work?.state === 'failed') return wordMark({ state: 'failed', label: 'Failed' })
+	if (item.work?.state === 'expired') return wordMark({ state: 'failed', label: 'Expired' })
+	if (heldByConsumer(item)) return wordMark({ state: 'taken', label: 'Taken' })
 	if (item.blocking) return wordMark({ state: 'blocks', label: 'Blocks' })
 	const state = item.kind === 'defect' ? (item.severity ?? 'low') : item.kind
 	return tags[state] ? wordMark({ state, label: tags[state] }) : wordMark({ state: 'low', label: tags.low })
@@ -499,7 +510,7 @@ export function itemRow(context: Context, review: Review, item: Item, id: string
 		href: opened,
 		label: item.id,
 		settled: dim,
-		blocking: item.blocking,
+		blocking: item.blocking && !heldByConsumer(item) && !returned(item),
 		attrs: {
 			'data-builds': JSON.stringify(item.builds),
 			'data-needs': item.needs,
@@ -732,7 +743,7 @@ export function navigator(
 			active,
 			`rule:${outside}`,
 			href(`rule:${outside}`),
-			'Out',
+			'',
 			'Outside the rules',
 			marks(
 				review,

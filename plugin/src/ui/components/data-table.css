@@ -39,6 +39,12 @@
 .e84-table td.e84-nowrap {
 	white-space: nowrap;
 }
+.e84-table td .e84-note {
+	max-width: 40ch;
+}
+.e84-table td:not(.e84-nowrap) .e84-status {
+	white-space: normal;
+}
 .e84-table td.e84-num,
 .e84-table th.e84-num {
 	text-align: right;
@@ -82,7 +88,7 @@
 }
 .e84-table
 	tr:is(.e84-tr--selected, .is-sel)
-	:is(td, th, a, .e84-mark:not(.e84-mark--critical), .e84-muted, .e84-word, code) {
+	:is(td, th, a, .e84-mark:not(.e84-mark--critical), .e84-muted, .e84-word, code, .e84-activity__rest) {
 	color: inherit;
 	text-shadow: none;
 }

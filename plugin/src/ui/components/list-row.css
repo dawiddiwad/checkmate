@@ -1,11 +1,11 @@
 .e84-list {
-	--e84-cols: 36px 52px 104px minmax(0, 1fr) 150px;
+	--e84-cols: 36px 52px 104px minmax(0, 1fr) auto;
 	display: flex;
 	flex-direction: column;
 	margin-inline: calc(-1 * var(--e84-pad));
 }
 .e84-list--words {
-	--e84-cols: 36px 14ch 104px minmax(0, 1fr) 150px;
+	--e84-cols: 36px 14ch 104px minmax(0, 1fr) auto;
 }
 .e84-list--compact .e84-row__meta {
 	display: none;
@@ -93,12 +93,10 @@
 	min-width: 0;
 }
 .e84-row__meta {
+	max-width: 40ch;
 	text-align: right;
 	color: var(--muted);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	min-width: 0;
+	overflow-wrap: anywhere;
 }
 .e84-row--blocking .e84-row__meta {
 	color: var(--needs-you);

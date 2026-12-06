@@ -41,7 +41,7 @@
 	content: '( )' / '';
 }
 .e84-radio input:checked + .e84-radio__dot::before {
-	content: '(█)' / '';
+	content: '( )' / '';
 }
 .e84-radio input:checked ~ .e84-radio__label {
 	background: var(--amber);

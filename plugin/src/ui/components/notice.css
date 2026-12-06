@@ -28,7 +28,7 @@
 	border-color: var(--amber);
 }
 .e84-notice--success .e84-notice__mark::before {
-	content: '[█]' / '';
+	content: '[ ]' / '';
 }
 .e84-notice--warn {
 	border-color: var(--amber);

@@ -68,6 +68,11 @@ export function glyph(symbol: string) {
 	return html`<span class="e84-glyph" aria-hidden="true">${glyphText[symbol] ?? symbol}</span>`
 }
 
+// A work or lease ID in a list: the first 6 and the last 4 characters. Show the full ID in its title.
+export function shortId(id: string) {
+	return id.length > 12 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id
+}
+
 export function short(sha256: string) {
 	return `${sha256.slice(0, 4)}…${sha256.slice(-4)}`
 }

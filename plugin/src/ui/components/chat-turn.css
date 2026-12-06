@@ -83,7 +83,7 @@
 	color: var(--muted);
 }
 .e84-turn__saved li::before {
-	content: '[█] ' / '';
+	content: '[ ] ' / '';
 }
 .e84-turn__saved a,
 .e84-turn__changes a {

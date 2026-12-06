@@ -91,7 +91,7 @@
 	white-space: pre;
 }
 .e84-check input:checked + .e84-check__box::before {
-	content: '[█]' / '';
+	content: '[ ]' / '';
 }
 .e84-check input:focus-visible + .e84-check__box {
 	outline: var(--focus-ring) var(--focus);

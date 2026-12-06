@@ -77,7 +77,7 @@ function fitHints() {
 	const drop = (fits) => {
 		for (const hint of order) {
 			if (fits()) return true
-			if (hint.dataset.cap !== '?') hint.hidden = true
+			hint.hidden = true
 		}
 		return fits()
 	}
@@ -140,6 +140,12 @@ export function announce(text) {
 
 export function attachStatusBar() {
 	window.addEventListener('resize', fitPath)
+	let width = hints.clientWidth
+	new window.ResizeObserver(() => {
+		if (hints.clientWidth === width) return
+		width = hints.clientWidth
+		fitHints()
+	}).observe(hints)
 	document.fonts.ready.then(() => {
 		fitPath()
 		showHints()

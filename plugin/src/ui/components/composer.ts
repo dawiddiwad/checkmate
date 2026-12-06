@@ -42,12 +42,7 @@ export function composer({ csrf, action, selection, screen = '', back = '', atta
 			>
 			<label class="e84-field e84-composer__search"
 				><span class="e84-field__label">Search models</span>
-				<input
-					class="e84-input"
-					type="search"
-					data-chat-model-search
-					autocomplete="off"
-					placeholder="Provider or name"
+				<input class="e84-input" type="search" data-chat-model-search autocomplete="off" placeholder="Filter"
 			/></label>
 			<label class="e84-field e84-composer__model"
 				><span class="e84-field__label">Model</span>

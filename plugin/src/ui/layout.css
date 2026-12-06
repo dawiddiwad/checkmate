@@ -144,6 +144,7 @@
 }
 .e84-frame--titled {
 	margin-top: var(--pad-title);
+	scroll-margin-top: var(--pad-title);
 }
 .e84-frame--grow,
 .e84-frame--fill {
@@ -185,6 +186,17 @@
 }
 .e84-frame__scroll > * {
 	flex-shrink: 0;
+}
+.e84-frame__scroll.is-more::after {
+	content: '▼ More' / '';
+	position: sticky;
+	bottom: 0;
+	z-index: 3;
+	align-self: flex-end;
+	flex-shrink: 0;
+	padding: 0 var(--space-2);
+	background: var(--glass);
+	color: var(--muted);
 }
 .e84-frame__scroll > [data-region] {
 	display: flex;

@@ -40,7 +40,9 @@ import {
 import { answerWait } from '../plugin/src/oracle.ts'
 import { addResource, requestLeases } from '../plugin/src/leases.ts'
 import { defaultServices, saveServices } from '../plugin/src/settings.ts'
-import { startExploration } from '../plugin/src/explorers.ts'
+import { startExploration, stopExploration } from '../plugin/src/explorers.ts'
+import { nextActions } from '../plugin/src/agents.ts'
+import { claudeSessionName } from '../plugin/src/sessions.ts'
 import { requestQaWork } from '../plugin/src/qa-work.ts'
 import { requestFactoryBuild, requestFactoryFix } from '../plugin/src/factory-work.ts'
 import { askRequest, requestOf, type RequestContext } from '../plugin/src/requests.ts'
@@ -1147,6 +1149,31 @@ function seedExpiredOracleWork(store: Store) {
 	return workId
 }
 
+function seedFencedSession(store: Store) {
+	minutesAgo(12)
+	openPlan(store, agent, { planId: 'crm-fence', target: 'crm-local@1', request: quoteRequest })
+	const env = { ...process.env, [claudeSessionName]: 'host-1' }
+	const started = startExploration(
+		store,
+		human,
+		{
+			planId: 'crm-fence',
+			build: 'crm-build-1',
+			instance: 'local',
+			level: 'smoke',
+			allow: ['Read'],
+			claudeArgs: [],
+			session: true,
+		},
+		env
+	).data as { workId: string; explorationId: string }
+	minutesAgo(10)
+	nextActions(store, human, started.explorationId, env)
+	minutesAgo(5)
+	stopExploration(store, human, { explorationId: started.explorationId, reason: 'Wrong build.' })
+	return started.workId
+}
+
 function planModeRequest(objective: string, build?: string): PlanRequest {
 	return {
 		objective,
@@ -1438,6 +1465,7 @@ function seedServiceStates(store: Store) {
 	const leases = seedLeases(store)
 	const execute = seedRuns(store)
 	const chats = seedEndedTurns(store)
+	const fenced = seedFencedSession(store)
 	const live = seedLiveTurns(store)
 	return {
 		work: {
@@ -1450,6 +1478,7 @@ function seedServiceStates(store: Store) {
 			failed,
 			expired,
 			leaseWait: leases.waiting.workId,
+			fenced,
 		},
 		explorations: { leaseWait: leases.waiting.explorationId },
 		chats: { ...chats, ...live },

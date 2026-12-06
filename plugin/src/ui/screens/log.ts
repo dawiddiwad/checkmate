@@ -5,7 +5,7 @@ import type { ListState } from '../lists.ts'
 import type { TableColumn } from '../components/data-table.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { statusMark } from '../components/status-mark.ts'
-import { html, join, time, words } from '../html.ts'
+import { html, join, shortId, time, words } from '../html.ts'
 import { filterBar, listHref, listPage, listRegion, listState, logSpec, pageTrail, subjectLink } from '../lists.ts'
 
 function reasons(response: unknown) {
@@ -28,7 +28,7 @@ function logRow(row: LogRow) {
 			{ content: time(row.at), attrs: { class: 'e84-nowrap' } },
 			{ content: html`${row.actor}${via}`, attrs: { class: 'e84-nowrap' } },
 			subjects.length ? join(subjects.map(subjectLink), ' ') : html`<span class="e84-muted">no subject</span>`,
-			{ content: row.id, attrs: { class: 'e84-nowrap' } },
+			{ content: html`<span title="${row.id}">${shortId(row.id)}</span>`, attrs: { class: 'e84-nowrap' } },
 		],
 	})
 }

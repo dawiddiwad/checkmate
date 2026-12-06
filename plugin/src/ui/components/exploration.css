@@ -106,6 +106,26 @@
 .e84-activity .e84-list {
 	--e84-cols: 0 15ch 10ch minmax(0, 1fr) 26ch;
 }
+.e84-activity__what,
+.e84-activity__rest {
+	display: block;
+	width: 0;
+	min-width: 100%;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.e84-activity__what {
+	width: 30ch;
+	min-width: 0;
+}
+.e84-activity__who {
+	display: block;
+	white-space: nowrap;
+}
+.e84-activity__rest {
+	color: var(--muted);
+}
 .e84-activity__group > .e84-group {
 	margin: 0 calc(-1 * var(--e84-pad));
 }

@@ -133,6 +133,7 @@ function workFacts(detail: WorkDetail, now: number) {
 	const { work, claim } = detail
 	return facts({
 		rows: [
+			['Work ID', work.workId],
 			['State', workMark(detail)],
 			['Route', detail.route ? routeName(detail.route) : 'Core owns this work'],
 			['Requested', html`${work.requestedBy}, ${ago(work.requestedAt, now)}`],
@@ -148,7 +149,10 @@ function workFacts(detail: WorkDetail, now: number) {
 			['Last report', claim ? (detail.lastReport ? ago(detail.lastReport, now) : 'None yet') : false],
 			[
 				'Host session',
-				detail.hostSession ? html`<b>${detail.hostSession.state}</b>. ${detail.hostSession.text}` : false,
+				detail.hostSession
+					? html`<b>${detail.hostSession.state}</b>.
+							<span class="e84-lower">${detail.hostSession.text}</span>`
+					: false,
 			],
 			['Caused by', work.cause ? html`<a href="/work/${work.cause}">${work.cause}</a>` : false],
 		],
@@ -875,7 +879,7 @@ function leaseNote(item: ReturnType<typeof workLeases>[number], board: LeaseBoar
 			? html`${waits.waitsFor.map((line) => html`<p class="e84-lower">${line}</p>`)}`
 			: ''
 	}
-	const cause = item.cause ? html`<p>Released: ${causeText(item.cause)}.</p>` : ''
+	const cause = item.cause ? html`<p class="e84-lower">Released: ${causeText(item.cause)}.</p>` : ''
 	return html`${cause}${item.reasons.map((reason) => html`<p class="e84-lower">${reason}</p>`)}${
 		item.hold && (item.state !== 'granted' || item.prepareWork)
 			? html`<p class="e84-lower">${holdWithLink(item.hold, item.prepareWork)}</p>`
@@ -949,10 +953,11 @@ export function workPage(
 		(routed || work.type === 'assistant.turn') && (detail.state === 'requested' || detail.state === 'claimed')
 	const crumbs: Array<[string, string | null]> = [
 		['Activity', '/activity'],
-		[workId, null],
+		[title, null],
 	]
 	return {
 		title,
+		frame: title,
 		section: 'activity',
 		subjects: [workId, work.subject, leasesSubject],
 		status: state.status,

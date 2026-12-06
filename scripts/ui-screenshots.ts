@@ -19,9 +19,10 @@ const variants = {
 const viewport = { width: 1440, height: 900 }
 
 const output = process.argv[2]
+const only = process.argv.slice(3)
 const executablePath = process.env.CHECKMATE_BROWSER_EXECUTABLE
 if (!output) {
-	console.error('Usage: node scripts/ui-screenshots.ts <output directory>')
+	console.error('Usage: node scripts/ui-screenshots.ts <output directory> [screen ...]')
 	process.exit(1)
 }
 
@@ -117,6 +118,7 @@ function workShots(seeded: ServiceStates): Shot[] {
 		work('work-failed', seeded.work.failed),
 		work('work-expired', seeded.work.expired),
 		work('work-lease-wait', seeded.work.leaseWait),
+		work('work-fenced', seeded.work.fenced),
 	]
 }
 
@@ -222,8 +224,9 @@ try {
 		...workShots(seeded),
 	]
 	const index = []
-	for (const shot of shots) index.push(await captureAll(pages, ui.url, directory, shot))
-	writeFileSync(join(directory, 'index.json'), JSON.stringify(index, null, 2) + '\n')
+	for (const shot of shots.filter((item) => !only.length || only.includes(item.screen)))
+		index.push(await captureAll(pages, ui.url, directory, shot))
+	if (!only.length) writeFileSync(join(directory, 'index.json'), JSON.stringify(index, null, 2) + '\n')
 	if (index.some((item) => 'status' in item)) process.exitCode = 1
 } finally {
 	await browser.close()

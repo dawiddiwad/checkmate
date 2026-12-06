@@ -748,7 +748,7 @@
     const drop = (fits) => {
       for (const hint of order) {
         if (fits()) return true;
-        if (hint.dataset.cap !== "?") hint.hidden = true;
+        hint.hidden = true;
       }
       return fits();
     };
@@ -798,6 +798,12 @@
   }
   function attachStatusBar() {
     window.addEventListener("resize", fitPath);
+    let width = hints.clientWidth;
+    new window.ResizeObserver(() => {
+      if (hints.clientWidth === width) return;
+      width = hints.clientWidth;
+      fitHints();
+    }).observe(hints);
     document.fonts.ready.then(() => {
       fitPath();
       showHints();
@@ -3306,6 +3312,26 @@
     });
   }
 
+  // plugin/src/ui/client/scroll-mark.js
+  function markMore(scroller) {
+    const more = scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1;
+    scroller.classList.toggle("is-more", more);
+  }
+  function attachScrollMark() {
+    const scroller = document.querySelector("[data-scroll]");
+    if (!scroller) return;
+    const update = () => markMore(scroller);
+    scroller.addEventListener("scroll", update, { passive: true });
+    const sizes = new window.ResizeObserver(update);
+    sizes.observe(scroller);
+    for (const child of scroller.children) sizes.observe(child);
+    new window.MutationObserver(() => {
+      for (const child of scroller.children) sizes.observe(child);
+      update();
+    }).observe(scroller, { childList: true });
+    update();
+  }
+
   // plugin/src/ui/client/theme.js
   function applySwitch(button) {
     const root = document.documentElement;
@@ -3358,6 +3384,7 @@
   attachLive();
   attachLists();
   attachMenus();
+  attachScrollMark();
   var docked = new window.ResizeObserver(() => dockRoom());
   for (const element of document.querySelectorAll("[data-bulk], [data-say-strip]")) docked.observe(element);
   dockRoom();

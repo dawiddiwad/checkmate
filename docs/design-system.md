@@ -92,23 +92,31 @@ Use a container query when a component depends on the width of its container.
 - `.e84-frame__scroll` holds the page body. It is the scroll container of the page. It has the side padding `--e84-pad`.
 - A frame with a floating title has no `overflow` value of `hidden`. Put the overflow on an inner element.
 - `e84-bleed` lets a child reach the frame line.
+- When `[data-scroll]` has more content below, `client/scroll-mark.js` sets `is-more` on it. The frame then shows `▼ More` at the bottom. Do not clip a row to fit the frame. Let the frame scroll.
 
 ## Status language
 
-| State                | Glyph  | Class                | Word                   |
-| -------------------- | ------ | -------------------- | ---------------------- |
-| Testing, running     | `[~]`  | `e84-mark--testing`  | Testing                |
-| Passed, accepted     | `[█]`  | `e84-mark--accepted` | Passed, Accepted       |
-| Failed, defect       | `[X]`  | `e84-mark--failed`   | Failed, Defect         |
-| Blocks, waits on you | `[!]`  | `e84-mark--blocks`   | Blocks, Needs approval |
-| Approve              | `[!]`  | `e84-mark--approve`  | Approve                |
-| Finding, triage      | `[?]`  | `e84-mark--triage`   | Finding, Needs triage  |
-| Question, open       | `[Q]`  | `e84-mark--question` | Question, Open         |
-| Not run              | `[ ]`  | `e84-mark--notrun`   | Not run                |
-| Stopped, interrupted | `[-]`  | `e84-mark--stopped`  | Stopped                |
-| Critical             | `[XX]` | `e84-mark--critical` | Critical               |
+| State                 | Glyph  | Class                | Word                      |
+| --------------------- | ------ | -------------------- | ------------------------- |
+| Testing, running      | `[~]`  | `e84-mark--testing`  | Testing                   |
+| Passed, accepted      | `[█]`  | `e84-mark--accepted` | Passed, Accepted          |
+| Failed, defect        | `[X]`  | `e84-mark--failed`   | Failed, Defect            |
+| Blocks, waits on you  | `[!]`  | `e84-mark--blocks`   | Blocks, Needs approval    |
+| Waits on someone else | `[:]`  | `e84-mark--waiting`  | Waiting, Requested, Taken |
+| Approve               | `[!]`  | `e84-mark--approve`  | Approve                   |
+| Finding, triage       | `[?]`  | `e84-mark--triage`   | Finding, Needs triage     |
+| Question, open        | `[Q]`  | `e84-mark--question` | Question, Open            |
+| Not run               | `[ ]`  | `e84-mark--notrun`   | Not run                   |
+| Stopped, interrupted  | `[-]`  | `e84-mark--stopped`  | Stopped                   |
+| Critical              | `[XX]` | `e84-mark--critical` | Critical                  |
 
 Blocks and Approve share `[!]`. The group header and the word tell them apart. A list that mixes kinds shows the word (`e84-list--words`).
+
+Cyan is only for what waits on the person. A state that waits on another turn, a lease, a route, or a consumer is Waiting: amber `[:]`. A work that failed or expired and returns to the person shows `[X]`. Only its action is cyan. A gap or question that is resolved shows its word with no glyph (`settledWord`).
+
+CSS draws the filled block in `[█]` as a box in `::after` (`glyph.css`). The glyph does not depend on the width of `█` in the font.
+
+A truncated line never hides a state word or the name of who holds it. Cut only the subject, and put the full text in the `title` attribute. A work ID shows as `shortId`: the first 6 and the last 4 characters, with the full ID in the `title` attribute. The work page shows the full ID.
 
 Board cells: `e84-cell--pass` (`█`), `e84-cell--fail` (`X`), `e84-cell--run` (`▒`), `e84-cell--you` (`?`), and `e84-cell--none` (`·`).
 
@@ -196,7 +204,8 @@ A page shows the open work first and the record after it.
 The service pages show work, leases, and routes. The design has no screen for them. They use the nearest patterns.
 
 - The work page (`/work/<workId>`) is a record, like a question in the drawer. Its facts, events, and leases are data tables. Take, Report, Finish, Fail, Give back, and Stop are numbered options. A work that waits for a person and that nobody holds is cyan.
-- Activity shows the open work and the leases before the runs. Each is a data table under a group header. The leases have the subgroups Held, Waiting, and Refused.
+- The work page frame shows the work type and the subject, for example `ORACLE.ANSWER · CHECKOUT`. The work ID is a fact.
+- Activity shows the open work and the leases before the runs. Each is a data table under a group header. The leases have the subgroups Held, Waiting, and Refused. In an open work row, who and when are on one line. Other facts are on one dimmed second line.
 - Settings › Services is a setup page. QA, Factory, Oracle, Work types, and Next work each have their own Save button.
 - The QA work and Factory work of a plan are a single frame with the loop state, the reasons, and numbered options. A request that is open shows Open work instead of the request button.
 - A work that someone holds, that failed, or that expired shows a notice on the record that it decides.

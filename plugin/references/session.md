@@ -84,7 +84,7 @@ When `target request`, `plan request`, or `run show` refuses with `Unknown ...`,
 
 - After a rejected result: run `checkmate status <planId>` first. A `why` line `<runId> was rejected by <actor>: <rationale>` gives the reason of the oracle. Do the retest so that it addresses the rationale. When the rationale needs a plan change, stop and tell the oracle.
 - Stalled run: run `checkmate run resume <runId> --actor claude:qa.execute`. It checks the instance, the latest target profile, and the gate. When it gives `rejected`, stop and report the reasons. When it gives `completed`, check only the assertions that it lists. The oracle decides about tests marked `Actions may have occurred`.
-- A data kind `environment` or `isolation`: Checkmate does not reset the data. Ask the oracle for the data policy before a test that changes data. Checkmate runs a reset command (`--reset`) only before a run begins, at the start of a session test, and when an exploration gets its lease. `explore follow` does not run it again.
+- A data kind `environment` or `isolation`: Checkmate does not reset the data. Ask the oracle for the data policy before a test that changes data. Checkmate runs a reset command (`--reset`) only before a run begins and when an exploration gets its lease. A session test gets its lease at the first `explore next`. `explore follow` does not run it again.
 
 ## Report to the oracle
 

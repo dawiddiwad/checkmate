@@ -563,6 +563,7 @@ function slotCapacity(store: Store, own: Request, reset: Profile['reset'], held:
 	const declared = findInstance(store, own.targetId, own.instanceId).slots
 	const limits = [
 		slotsOf(reset, declared),
+		slotsOf(targetRevision(store, own.targetId).profile.reset, declared),
 		...held.filter((hold) => hold.lease.kind === slotKind).map((hold) => hold.lease.granted!.detail.slots),
 	].filter((limit) => typeof limit === 'number')
 	return limits.length ? Math.min(...limits) : null
@@ -576,7 +577,7 @@ function availability(
 	units: Unit[],
 	reset: Profile['reset'],
 	now: number
-): { grant: Grant[] } | { wait: string[]; position: number; recoverable: boolean } {
+): { grant: Grant[]; slots: number | null } | { wait: string[]; position: number; recoverable: boolean } {
 	const waiting = queue(store, own.targetId, own.instanceId)
 	const ahead = waiting.slice(
 		0,
@@ -614,7 +615,7 @@ function availability(
 				`Instance ${own.targetId}/${own.instanceId} has ${free.length} of the kind ${unit.kind}, and the work needs ${unit.count}.`
 			)
 	}
-	if (!reasons.length && !blocking.length) return { grant }
+	if (!reasons.length && !blocking.length) return { grant, slots }
 	return {
 		wait: [...new Set([...blocking.map(holdText), ...reasons])],
 		position: 1,
@@ -870,7 +871,7 @@ function decideRequest(
 			status: 'rejected',
 			subject: body.workId,
 			reasons,
-			data: { workId: body.workId, claim: claim.attempt, lease: 'refused', recorded: true },
+			data: { workId: body.workId, claim: claim.attempt, lease: 'refused', state: 'failed', recorded: true },
 		}
 	}
 	const own: Request = { workId: body.workId, claim: claim.attempt, ...need }
@@ -931,7 +932,7 @@ function decideRequest(
 	const prepare: FrozenPrepare | null =
 		need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null
 	const limitAt = plan.maxSeconds === null ? null : plusSeconds(at, plan.maxSeconds)
-	const slots = slotsOf(reset, findInstance(store, need.targetId, need.instanceId).slots)
+	const { slots } = decided
 	const left = [...decided.grant]
 	for (const lease of waiting) {
 		const index = left.findIndex((grant) => grant.kind === lease.kind)
@@ -1333,7 +1334,8 @@ export function leaseRules(store: Store, markerId: string, tester = 0) {
 	const lines = facts ? [`Facts for this run (from the prepare command, not secrets): ${facts}`] : []
 	for (const kind of new Set(rows.filter((lease) => lease.kind !== slotKind).map((lease) => lease.kind))) {
 		const ofKind = rows.filter((lease) => lease.kind === kind)
-		const own = ofKind[0].granted!.detail.perTester ? [ofKind[tester] ?? ofKind[0]] : ofKind
+		const perTester = ofKind[0].granted!.detail.perTester ?? ofKind.length > 1
+		const own = perTester ? [ofKind[tester] ?? ofKind[0]] : ofKind
 		for (const item of own.map((lease) => resourceOf(store, lease)))
 			lines.push(
 				[

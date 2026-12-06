@@ -616,6 +616,62 @@ test('S7: the tester task has the owner mark, its record exists before the first
 	assert.equal(claim.who, 'dawid')
 })
 
+test('A stale session follow-up reports the build refusal and records one failure.', async ({ t }) => {
+	const { workspace, env, run, ok, start, drive } = await session(t)
+	const initial = await start('cart', 'b1')
+	assert.equal((await drive(initial.explorationId, [question])).code, 0)
+	await ok(
+		'gap',
+		'answer',
+		'cart',
+		'a1/Q1',
+		'--kind',
+		'clarify',
+		'--value',
+		'Yes.',
+		'--source',
+		'oracle',
+		'--rationale',
+		'Product decision.'
+	)
+	await ok(
+		'plan',
+		'open',
+		'next',
+		'--target',
+		'shop',
+		'--objective',
+		'Test the next build.',
+		'--source',
+		'ticket.md',
+		'--mode',
+		'plan',
+		'--build',
+		'b2'
+	)
+	const delivery = await ok('factory', 'build', 'next')
+	const claim = await ok('work', 'claim', delivery.workId, '--consumer', 'dev', '--kind', 'human')
+	fixtureCommand(
+		workspace,
+		env,
+		['work', 'finish', '--token', claim.token, '--reply'],
+		JSON.stringify({ build: 'b2', instanceId: 'local' })
+	)
+	const follow = await ok('explore', 'follow', initial.explorationId)
+	const refused = await run('explore', 'next', initial.explorationId)
+	const reason = 'Instance shop/local serves build b2. This work needs build b1.'
+	assert.equal(refused.code, 1, refused.output)
+	assert.deepEqual(refused.body.reasons, [reason])
+	const shown = await ok('work', 'show', follow.workId)
+	assert.equal(shown.state, 'failed')
+	assert.deepEqual(
+		shown.events
+			.filter((event: { step: string }) => event.step === 'failed')
+			.map((event: { detail: { reasons: string[] } }) => event.detail.reasons),
+		[[reason]]
+	)
+})
+
 test('S9: each task of an agent with a shell has the owner mark of the current claim, a follow-up task has the mark of the follow-up claim, and two steps done at once both reach the progress of the work — a tester of a follow-up that keeps the mark of an ended claim, or a step that the work never hears of.', async ({
 	t,
 }) => {

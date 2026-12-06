@@ -19,6 +19,7 @@ import type { BuiltinRun } from './work.ts'
 import {
 	cancelWork,
 	endLostProcesses,
+	hasOwnedProcesses,
 	heldByProcesses,
 	isHeld,
 	failWork,
@@ -2365,7 +2366,20 @@ export function waitExploration(store: Store, explorationId: string, timeoutSeco
 		const status = explorationStatus(store, explorationId)
 		const ended = ['completed', 'failed', 'stopped', 'interrupted', 'open'].includes(status.state)
 		if (!ended && status.paused) return pausedWait(explorationId, status)
-		if (ended || Date.now() >= until) {
+		const workId =
+			status.path === 'process' && ['completed', 'failed', 'stopped'].includes(status.state)
+				? status.workId
+				: null
+		if (workId && hasOwnedProcesses(store, workId)) {
+			if (Date.now() >= until)
+				return {
+					status: 'interrupted',
+					subject: explorationId,
+					reasons: [`The processes of work ${workId} have not settled after ${timeoutSeconds} seconds.`],
+					hint: 'Run checkmate work recover.',
+					data: { ...status, outcome: 'timeout' },
+				}
+		} else if (ended || Date.now() >= until) {
 			const outcome = status.state === 'completed' ? 'done' : ended ? 'failed' : 'timeout'
 			const events = explorationEvents(store, explorationId)
 			const done = events.find((item) => item.step === 'done')

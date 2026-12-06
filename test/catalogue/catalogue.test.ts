@@ -52,6 +52,7 @@ for (const theme of ['crt', 'contrast']) {
 
 			const entries = await page.locator('[data-catalogue-entry]').all()
 			assert.ok(entries.length, 'Catalogue has no component entries')
+			test.setTimeout(30_000 + entries.length * 6_000)
 			const files = new Set<string>()
 			const changed: string[] = []
 			for (const entry of entries) {

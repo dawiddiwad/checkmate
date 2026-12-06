@@ -17,9 +17,13 @@ import { planCost } from '../../costs.ts'
 import type { FormState } from '../forms.ts'
 import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
+import type { QaType } from '../../qa-work.ts'
+import { openQaWork } from '../../work.ts'
+import { instanceList } from '../../targets.ts'
+import { instanceChoice, instanceField } from '../actions.ts'
 import { blockingBanner } from '../components/banner.ts'
 import { boardCell } from '../components/board.ts'
-import { formButton } from '../components/button.ts'
+import { button, formButton } from '../components/button.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { emptyNotice } from '../components/empty-state.ts'
 import { facts } from '../components/facts.ts'
@@ -499,9 +503,121 @@ function planBanner(gaps: Gap[], review: Review) {
 	return ''
 }
 
-function nextLine(planId: string, gaps: Gap[], review: Review, found: PlanContext) {
+type Status = ReturnType<typeof planStatus>
+
+function qaChoice(n: number, label: string, href?: string) {
+	return button({
+		label,
+		href,
+		keyName: n,
+		keySpoken: false,
+		emphasis: n === 1 ? 'primary' : undefined,
+		attrs: { 'data-option': true, 'aria-label': `${n}: ${label}` },
+	})
+}
+
+export function qaAction(
+	store: Store,
+	context: Context,
+	request: { type: QaType; subject: string; action: string; label: string; back: string; n?: number },
+	fields: Html | '' = ''
+) {
+	const n = request.n ?? 1
+	const workId = openQaWork(store, request.type, request.subject, new Date().toISOString())
+	if (workId)
+		return html`<div class="sc-row-btns" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`
+	return html`<form method="post" action="${request.action}" class="sc-form">
+		<input type="hidden" name="csrf" value="${context.csrf}" />
+		<input type="hidden" name="back" value="${request.back}" />
+		${fields}
+		<div class="sc-row-btns" data-choose>${qaChoice(n, request.label)}</div>
+	</form>`
+}
+
+function planFields(store: Store, planId: string) {
+	const { request, target } = planRequest(store, planId)
+	const active = instanceList(store, target.profile.targetId).filter((instance) => !instance.retired)
+	const build = request.build ?? (active.length === 1 ? (active[0].build ?? '') : '')
+	const choice = instanceChoice(store, planId)
+	const serving = active.find((instance) => build && instance.build === build)?.instanceId
+	return html`${field({
+		id: 'qa-plan-build',
+		label: 'Build',
+		control: textInput({
+			id: 'qa-plan-build',
+			name: 'build',
+			value: build,
+			attrs: { required: true, autocomplete: 'off', 'data-missing': 'Write the build name.' },
+		}),
+	})}
+	${choice ? instanceField({ ...choice, chosen: serving ?? choice.chosen }, true) : ''}`
+}
+
+function exploreAgain(store: Store, context: Context, planId: string, build: string, back: string) {
+	const instance = instanceChoice(store, planId)?.chosen
+	return html`<form method="post" action="/plans/${planId}/test" class="sc-form">
+		<input type="hidden" name="csrf" value="${context.csrf}" />
+		<input type="hidden" name="back" value="${back}" />
+		<input type="hidden" name="harness" value="${context.harness}" />
+		<input type="hidden" name="build" value="${build}" />
+		${instance ? html`<input type="hidden" name="instance" value="${instance}" />` : ''}
+		<input type="hidden" name="rules" value="${context.testerRules}" />
+		<div class="sc-row-btns" data-choose>${qaChoice(1, 'Explore again')}</div>
+	</form>`
+}
+
+function qaWorkBody(store: Store, context: Context, planId: string, status: Status, back: string) {
+	const why = status.why.map((line) => html`<p>${line}</p>`)
+	const next = status.next.map((line) => html`<code>${line}</code>`)
+	const plan = (type: QaType, label: string, fields: Html | '' = '') =>
+		qaAction(
+			store,
+			context,
+			{ type, subject: planId, action: `/plans/${planId}/qa/${type.slice(3)}`, label, back },
+			fields
+		)
+	if (status.state === 'needs_build' || status.state === 'ready_to_promote') return html`${why}${next}`
+	if (status.state === 'needs_plan' && status.mode === 'plan')
+		return html`${why}${plan('qa.plan', 'Request plan', planFields(store, planId))}`
+	if (status.state === 'needs_revision') return html`${why}${plan('qa.revise', 'Request revision')}`
+	if (status.state === 'run_in_progress')
+		return html`${why}${status.openRuns.map((run, index) =>
+			qaAction(store, context, {
+				type: 'qa.execute',
+				subject: run.runId,
+				action: `/runs/${run.runId}/qa/execute`,
+				label: `Execute ${run.runId}`,
+				back,
+				n: index + 1,
+			})
+		)}`
+	if (status.state === 'ready_to_test' && status.clean)
+		return html`${status.why
+				.filter((line) => !status.clean?.reasons.includes(line))
+				.map((line) => html`<p>${line}</p>`)}
+			<h3 class="sc-sub-h">Rules are not clean on build ${status.clean.build}</h3>
+			<ul class="sc-plain">
+				${status.clean.reasons.map((reason) => html`<li>${reason}</li>`)}
+			</ul>
+			${exploreAgain(store, context, planId, status.clean.build, back)}`
+	return null
+}
+
+function qaWork(store: Store, context: Context, planId: string, status: Status, back: string, region: string) {
+	const body = qaWorkBody(store, context, planId, status, back)
+	if (!body) return null
+	return html`<section class="next-line" aria-labelledby="qa-work" data-region="${region}">
+		<h2 class="sc-card-h" id="qa-work">QA work</h2>
+		${loopState(status)} ${body}
+	</section>`
+}
+
+function nextLine(store: Store, context: Context, subject: string, gaps: Gap[], review: Review, found: PlanContext) {
+	const planId = review.planId
 	const banner = planBanner(gaps, review)
 	if (banner) return banner
+	const work = qaWork(store, context, planId, found.status, `/plans/${subject}`, 'next')
+	if (work) return work
 	const waiting = review.items.filter((item) => item.needs)
 	const why = found.status.why[0]
 	const action = waiting.length
@@ -642,6 +758,7 @@ export function planPage(
 	const meta = html`
 		${statusMark({ state: detail.approval.state })}
 		<span>target <code>${plan.target.targetId}@${plan.target.revision}</code></span>
+		<span>mode <code>${found.status.mode}</code></span>
 		<span title="${detail.sha256}">sha256 <code>${short(detail.sha256)}</code></span>
 	`
 	const pending = detail.pendingDecisions.length
@@ -694,7 +811,7 @@ export function planPage(
 			meta,
 			actions,
 		})}
-		${nextLine(planId, plan.gaps, review, found)} ${tabs}
+		${nextLine(store, context, subject, plan.gaps, review, found)} ${tabs}
 		<div data-region="banners">${newerBanner(detail)} ${pending} ${explorationBanners(found.explorations)}</div>
 		<div class="sc-stack is-loose">
 			${approving ? approval : ''}
@@ -808,7 +925,7 @@ function storedTestsEmpty(planId: string, completed: string | undefined) {
 	</div>`
 }
 
-export function requestPage(store: Store, planId: string): Page {
+export function requestPage(store: Store, context: Context, planId: string): Page {
 	const { request, target } = planRequest(store, planId)
 	const found = planContext(store, planId)
 	const targetRef = `${target.profile.targetId}@${target.revision}`
@@ -825,6 +942,7 @@ export function requestPage(store: Store, planId: string): Page {
 	const overview = facts({
 		rows: [
 			['Objective', request.objective],
+			['Mode', found.status.mode],
 			['Target', targetLink],
 			[
 				'Instance',
@@ -851,12 +969,14 @@ export function requestPage(store: Store, planId: string): Page {
 		],
 	})
 	const review = reviewOf(store, planId)
-	const body = html`${heading({ title: planId, sub: request.objective, meta })} ${planBanner([], review)}
-		<section class="next-line" aria-labelledby="request-next" data-region="request-next">
+	const next =
+		qaWork(store, context, planId, found.status, `/plans/${planId}/request`, 'request-next') ??
+		html`<section class="next-line" aria-labelledby="request-next" data-region="request-next">
 			<h2 class="sc-card-h" id="request-next">Next</h2>
 			${found.status.why.map((line) => html`<p>${line}</p>`)}
 			${found.status.next.map((line) => html`<code>${line}</code>`)}
-		</section>
+		</section>`
+	const body = html`${heading({ title: planId, sub: request.objective, meta })} ${planBanner([], review)} ${next}
 		${jumpLinks({
 			links: [
 				{ href: '#request', label: 'Request' },

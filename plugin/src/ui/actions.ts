@@ -76,7 +76,7 @@ export function instanceChoice(store: Store, planId: string): InstanceChoice | n
 	return { planId, instances: active, chosen: active.find((id) => id === last?.instance_id) ?? '' }
 }
 
-function instanceField(choice: InstanceChoice, shown: boolean) {
+export function instanceField(choice: InstanceChoice, shown: boolean) {
 	return radioGroup({
 		label: 'Instance',
 		name: 'instance',

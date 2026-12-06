@@ -26,6 +26,10 @@ export const storedTestsNone = 'none, testers use earlier results when available
 export type TestInput = NonNullable<Actions['start_test']> &
 	Pick<StartInput, 'allow' | 'claudeArgs' | 'testerModels' | 'testerEfforts' | 'session' | 'inheritPiTools'>
 
+export function changeObjective(sources: string[]) {
+	return `Test the change that ${sources.join(', ')} describes.`
+}
+
 export function hasRequest(store: Store, planId: string) {
 	return Boolean(one(store, 'SELECT 1 FROM plan_requests WHERE plan_id = ?', planId))
 }
@@ -112,7 +116,7 @@ function openRequest(
 		`checkmate test ${input.planId} --source <ticket file>`
 	)
 	const targetId = chosenTarget(store, actor, input, env, assumed)
-	const objective = input.objective ?? `Test the change that ${sources.join(', ')} describes.`
+	const objective = input.objective ?? changeObjective(sources)
 	if (!input.objective) assumed.push(`objective=${objective}`)
 	const revision = targetRevision(store, targetId).revision
 	const opened = openPlan(store, actor, {
@@ -181,7 +185,7 @@ export function runTest(
 			`Give --source <ticket file>.`
 		)
 		validate('plan-request', {
-			objective: input.objective ?? `Test the change that ${sources.join(', ')} describes.`,
+			objective: input.objective ?? changeObjective(sources),
 			context: { sources, ...(input.instructions ? { instructions: input.instructions } : {}) },
 		})
 	}

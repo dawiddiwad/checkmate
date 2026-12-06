@@ -13,6 +13,11 @@ export type NewInstance = { id: string; address: string | null; local: boolean }
 export type NewTarget = { targetId: string; address: string | null; local: boolean; instances: NewInstance[] }
 export type NewChangeDefaults = { build: string; target: string; targets: NewTarget[] }
 
+const modeNotes = {
+	exploratory: 'QA explores the target now and sets the rules from what it finds.',
+	plan: 'QA waits for the build, then writes the rules and the tests from the context.',
+}
+
 const levelNotes: Record<string, string> = {
 	smoke: '1 tester, no verifier',
 	normal: '2 testers and a verifier',
@@ -269,6 +274,18 @@ export function newChangePage(context: Context, defaults: NewChangeDefaults, onH
 		})}
 		${entryField('change-plan', 'plan', 'Name of the plan', 'Letters, digits, _ or -. Checkmate gives a name from the ticket.', { 'data-plan-name': true })}
 		${entryField('change-build', 'build', 'Build', 'The name of the build under test. Checkmate gives the short git commit, or the date and time.', { required: true, 'data-missing': 'Write the build name.' }, defaults.build)}
+		${choice(
+			'mode',
+			'Mode',
+			[
+				['exploratory', 'Explore now', modeNotes.exploratory],
+				['plan', 'Plan after the build', modeNotes.plan],
+			],
+			'exploratory'
+		)}
+		<p class="sc-help" data-mode-help data-exploratory="${modeNotes.exploratory}" data-plan="${modeNotes.plan}">
+			${modeNotes.exploratory}
+		</p>
 		${choice(
 			'level',
 			'Level',

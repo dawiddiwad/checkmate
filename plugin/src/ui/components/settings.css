@@ -68,3 +68,28 @@
 	color: inherit;
 	text-shadow: none;
 }
+
+.e84-services .e84-setup__row {
+	grid-template-columns: minmax(0, 32ch) minmax(0, 1fr);
+	padding-bottom: var(--space-1);
+}
+.e84-services .e84-setup__help {
+	grid-column: 2;
+}
+.e84-routes select {
+	width: auto;
+}
+.e84-routes td {
+	vertical-align: middle;
+}
+.e84-routes :is(code, .e84-check) {
+	white-space: nowrap;
+}
+@media (max-width: 900px) {
+	.e84-services .e84-setup__row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.e84-services .e84-setup__help {
+		grid-column: 1;
+	}
+}

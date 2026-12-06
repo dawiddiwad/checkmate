@@ -31,14 +31,13 @@ import type { Context, Page } from '../layout.ts'
 import { button, formButton } from '../components/button.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { emptyLine, emptyNotice } from '../components/empty-state.ts'
-import { field, textArea, textInput } from '../components/field.ts'
+import { textArea, textInput } from '../components/field.ts'
 import { frame } from '../components/frame.ts'
 import { key } from '../components/key.ts'
 import { notice } from '../components/notice.ts'
 import { instanceCard, instanceCards } from '../components/instance-card.ts'
 import { statusMark } from '../components/status-mark.ts'
 import { jumpLinks } from '../components/tabs.ts'
-import { heading } from '../components/page-heading.ts'
 import { listPageRow } from '../components/list-row.ts'
 import { attributes, html, join, plural, short, time } from '../html.ts'
 
@@ -337,8 +336,8 @@ function resourceLine(item: ResourceRecord) {
 function instanceNote(instance: InstanceRecord, slots: string, resources: ResourceRecord[]) {
 	const references = instance.references.length ? instance.references.join(' ') : 'none'
 	return html`${instance.environment ?? 'No environment'} · references ${references} · slots ${slots} · added by
-		${instance.addedBy} ${time(instance.addedAt)}
-		${resources.length ? html`<span class="e84-instance__resources">Resources: ${resources.map(resourceLine)}</span>` : html`· resources none`}`
+	${instance.addedBy} ${time(instance.addedAt)}
+	${resources.length ? html`<span class="e84-instance__resources">Resources: ${resources.map(resourceLine)}</span>` : html`· resources none`}`
 }
 
 function instancesList(
@@ -537,15 +536,13 @@ function current(text: Html | string, id?: string) {
 	return html`<span class="e84-note" ${attributes({ id })}>${text}</span>`
 }
 
-function itemHelp() {
+function itemHelp(title: string, text: string, top: Html | '' = '') {
 	return html`<div class="e84-split__side e84-stack e84-stack--tight">
+		${top}
 		<aside class="e84-setuphelp" aria-label="Item help" data-item-help>
 			<h2 class="e84-frame__title">Item help</h2>
-			<p><strong class="e84-setuphelp__title" data-item-help-title>Coding harness</strong></p>
-			<p data-item-help-text>
-				Choose the program, the tool rules, and the models that run tests and chats in this workspace. Each
-				group has its own Save.
-			</p>
+			<p><strong class="e84-setuphelp__title" data-item-help-title>${title}</strong></p>
+			<p data-item-help-text>${text}</p>
 		</aside>
 		<div class="e84-setupkeys">
 			<span class="e84-hint">${key({ name: 'Tab' })} select item</span>
@@ -751,7 +748,7 @@ export function harnessPage(
 	)
 	const body = html`<div class="e84-split">
 		<div class="e84-stack">${program} ${rules} ${models} ${chats}</div>
-		${itemHelp()}
+		${itemHelp('Coding harness', 'Choose the program, the tool rules, and the models that run tests and chats in this workspace. Each group has its own Save.')}
 	</div>`
 	return settingsPage('/settings/harness', 'Coding harness', ['*'], body)
 }
@@ -789,7 +786,6 @@ const servicesTitles: Record<ServicesSection, string> = { ...serviceTitles, type
 
 export type ServicesForm = { section: string; services: Services; error: string }
 
-// Factory has no built-in agent in this version, so its routes do not offer one.
 function offeredConsumers(where: string) {
 	return where.startsWith('factory') ? consumers.filter((consumer) => consumer !== 'builtin') : consumers
 }
@@ -799,10 +795,10 @@ function consumerSelect(
 	name: string,
 	value: string | undefined,
 	where: string,
-	blank?: string,
-	label?: string
+	attrs: Attrs,
+	blank?: string
 ) {
-	return html`<select id="${id}" name="${name}" ${label ? html`aria-label="${label}"` : ''}>
+	return html`<select class="e84-input" id="${id}" name="${name}" ${attributes(attrs)}>
 		${blank === undefined ? '' : html`<option value="" ${value === undefined ? html`selected` : ''}>${blank}</option>`}
 		${offeredConsumers(where).map(
 			(consumer) =>
@@ -813,8 +809,8 @@ function consumerSelect(
 	</select>`
 }
 
-function harnessSelect(id: string, name: string, value: string | undefined, workspace: string, label?: string) {
-	return html`<select id="${id}" name="${name}" ${label ? html`aria-label="${label}"` : ''}>
+function harnessSelect(id: string, name: string, value: string | undefined, workspace: string, attrs: Attrs) {
+	return html`<select class="e84-input" id="${id}" name="${name}" ${attributes(attrs)}>
 		<option value="" ${value === undefined ? html`selected` : ''}>Workspace harness (${workspace})</option>
 		${(['claude', 'pi'] as const).map(
 			(harness) =>
@@ -825,45 +821,63 @@ function harnessSelect(id: string, name: string, value: string | undefined, work
 	</select>`
 }
 
-function nameInput(id: string, name: string, value: string | undefined, label?: string) {
+function nameInput(id: string, name: string, value: string | undefined, attrs: Attrs) {
 	return textInput({
 		id,
 		name,
 		value: value ?? '',
-		attrs: {
-			autocomplete: 'off',
-			pattern: '[a-z0-9][a-z0-9\\-]{0,63}',
-			placeholder: 'ci-runner',
-			...(label ? { 'aria-label': label } : {}),
-		},
+		attrs: { autocomplete: 'off', pattern: '[a-z0-9][a-z0-9\\-]{0,63}', placeholder: 'ci-runner', ...attrs },
 	})
 }
 
-function check(name: string, label: string, checked: boolean, title = '') {
-	return html`<label class="sc-radio" title="${title}"
-		><input type="checkbox" name="${name}" value="on" ${checked ? html`checked` : ''} /><span>${label}</span></label
+function checkBox(id: string, name: string, checked: boolean, text: string, attrs: Attrs) {
+	return html`<label class="e84-check"
+		><input
+			type="checkbox"
+			id="${id}"
+			name="${name}"
+			value="on"
+			${checked ? html`checked` : ''}
+			${attributes(attrs)}
+		/><span class="e84-check__box" aria-hidden="true"></span><span>${text}</span></label
 	>`
 }
 
-function disclaimer(name: string, checked: boolean) {
-	return html`${notice({ kind: 'warn', content: aiOracleDisclaimer })}
-		<fieldset class="sc-radios">
-			<legend class="sc-label">Built-in AI oracle</legend>
-			${check(name, 'I confirm the disclaimer for a built-in oracle', checked)}
-		</fieldset>`
+function toggle(id: string, name: string, checked: boolean) {
+	return html`<label class="e84-toggle"
+		><input
+			type="checkbox"
+			id="${id}"
+			name="${name}"
+			value="on"
+			aria-describedby="${id}-help"
+			${checked ? html`checked` : ''} /><span class="e84-toggle__box" aria-hidden="true"></span
+	></label>`
+}
+
+function servicesRow(id: string, label: Html | string, control: Html, help: Html | string) {
+	return setupRow({ id, label, control, help, helpId: `${id}-help` })
+}
+
+function selectBox(control: Html) {
+	return html`<div class="e84-select">${control}</div>`
+}
+
+function disclaimerNotice() {
+	return notice({ kind: 'warn', content: html`<span class="e84-lower">${aiOracleDisclaimer}</span>` })
 }
 
 function typeConsent(type: string, route: TypeRoute | undefined) {
 	if (!type.startsWith('oracle.')) return ''
-	return html`<label class="sc-radio"
-		><input
-			type="checkbox"
-			name="${type}.confirmed"
-			value="on"
-			aria-label="${type}: I confirm the disclaimer for a built-in oracle"
-			${route?.confirmed === 'ai-oracle' ? html`checked` : ''}
-		/><span>Confirm</span></label
-	>`
+	return checkBox(
+		`type-${type.replace('.', '-')}-confirmed`,
+		`${type}.confirmed`,
+		route?.confirmed === 'ai-oracle',
+		'Confirm',
+		{
+			'aria-label': `${type}: I confirm the disclaimer for a built-in oracle`,
+		}
+	)
 }
 
 function routeText(route: TypeRoute) {
@@ -879,7 +893,26 @@ function routeText(route: TypeRoute) {
 }
 
 function formError(form: ServicesForm | null, section: ServicesSection) {
-	return form?.section === section ? html`<p class="sc-error" role="alert">${form.error}</p>` : ''
+	return form?.section === section
+		? html`<p class="e84-field__error e84-setup__desc" role="alert">${form.error}</p>`
+		: ''
+}
+
+function sectionForm(context: Context, section: ServicesSection, body: Html) {
+	return html`<form method="post" action="/settings/services" class="e84-form">
+		<input type="hidden" name="csrf" value="${context.csrf}" />
+		<input type="hidden" name="section" value="${section}" />
+		${body}
+	</form>`
+}
+
+function secondsInput(id: string, name: string, value: number | undefined, min: number, fallback: number) {
+	return textInput({
+		id,
+		name,
+		value: value === undefined ? '' : String(value),
+		attrs: { type: 'number', min, max: 86400, placeholder: String(fallback), 'aria-describedby': `${id}-help` },
+	})
 }
 
 function serviceSection(
@@ -891,32 +924,37 @@ function serviceSection(
 ) {
 	const route = services[service]
 	const id = `service-${service}`
-	return html`<section class="sc-card" aria-labelledby="${id}-h">
-		<h2 class="sc-card-h" id="${id}-h">${serviceTitles[service]}</h2>
-		<p class="sc-help">${serviceHelp[service]} A person can take any work, whatever its route says.</p>
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context.csrf}" />
-			<input type="hidden" name="section" value="${service}" />
-			${field({ id: `${id}-consumer`, label: 'Consumer', control: consumerSelect(`${id}-consumer`, 'consumer', route.consumer, service), help: 'Who claims the work of this service. A work type route in Work types wins over this route.' })}
-			${service === 'factory' ? '' : field({ id: `${id}-harness`, label: html`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id}-harness`, 'harness', route.harness, workspace), help: 'The host keeps the models, the credentials, and the permissions.' })}
-			${field({ id: `${id}-name`, label: html`Name <span class="sc-req">external system</span>`, control: nameInput(`${id}-name`, 'name', route.name), help: html`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.` })}
-			${service === 'qa' ? field({ id: `${id}-session`, label: 'Session period in seconds', control: textInput({ id: `${id}-session`, name: 'sessionSeconds', value: route.sessionSeconds === undefined ? '' : String(route.sessionSeconds), attrs: { type: 'number', min: 60, max: 86400, placeholder: String(defaultSessionSeconds) } }), help: 'A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600.' }) : ''}
-			${field({ id: `${id}-claim`, label: 'Claim time in seconds', control: textInput({ id: `${id}-claim`, name: 'claimSeconds', value: route.claimSeconds === undefined ? '' : String(route.claimSeconds), attrs: { type: 'number', min: 1, max: 86400, placeholder: String(defaultClaimSeconds) } }), help: 'A claim expires when no report comes in this time.' })}
-			${
-				service === 'oracle'
-					? html`<p class="sc-help">
-								Approval and acceptance stay with a person until you give each of them a route in Work
-								types.
-							</p>
-							${disclaimer('confirmed', route.confirmed === 'ai-oracle')}`
-					: ''
-			}
-			${formError(form, service)}
-			<div class="sc-row-btns">
-				${formButton({ label: `Save the ${serviceTitles[service]} route`, emphasis: 'primary' })}
-			</div>
-		</form>
-	</section>`
+	const described = (name: string) => ({ 'aria-describedby': `${id}-${name}-help` })
+	const rows = html`<div class="e84-setup">
+		${servicesRow(`${id}-consumer`, 'Consumer', selectBox(consumerSelect(`${id}-consumer`, 'consumer', route.consumer, service, described('consumer'))), 'Who claims the work of this service. A work type route in Work types wins over this route.')}
+		${service === 'factory' ? '' : servicesRow(`${id}-harness`, html`Harness <span class="e84-muted">built-in agent</span>`, selectBox(harnessSelect(`${id}-harness`, 'harness', route.harness, workspace, described('harness'))), 'The host keeps the models, the credentials, and the permissions.')}
+		${servicesRow(`${id}-name`, html`Name <span class="e84-muted">external system</span>`, nameInput(`${id}-name`, 'name', route.name, described('name')), html`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.`)}
+		${service === 'qa' ? servicesRow(`${id}-session`, 'Session period in seconds', secondsInput(`${id}-session`, 'sessionSeconds', route.sessionSeconds, 60, defaultSessionSeconds), 'A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600.') : ''}
+		${servicesRow(`${id}-claim`, 'Claim time in seconds', secondsInput(`${id}-claim`, 'claimSeconds', route.claimSeconds, 1, defaultClaimSeconds), 'A claim expires when no report comes in this time.')}
+		${service === 'oracle' ? servicesRow(`${id}-confirmed`, 'Built-in AI oracle', checkBox(`${id}-confirmed`, 'confirmed', route.confirmed === 'ai-oracle', 'I confirm the disclaimer for a built-in oracle', described('confirmed')), 'A built-in oracle needs this confirmation.') : ''}
+	</div>`
+	const oracle =
+		service === 'oracle'
+			? html`<p class="e84-setup__desc e84-lower">
+						Approval and acceptance stay with a person until you give each of them a route in Work types.
+					</p>
+					${disclaimerNotice()}`
+			: ''
+	return titledFrame(
+		`${id}-h`,
+		serviceTitles[service],
+		html`<p class="e84-setup__desc e84-lower">
+				${serviceHelp[service]} A person can take any work, whatever its route says.
+			</p>
+			${sectionForm(
+				context,
+				service,
+				html`${oracle} ${rows} ${formError(form, service)}
+					<div class="e84-actions">
+						${formButton({ label: `Save the ${serviceTitles[service]} route`, emphasis: 'primary' })}
+					</div>`
+			)}`
+	)
 }
 
 function typeList(services: Services) {
@@ -932,64 +970,71 @@ function typesSection(context: Context, services: Services, workspace: string, f
 		return tableRow({
 			attrs: { 'data-type': type },
 			cells: [
-				html`<code>${type}</code>${guarded ? html` <span class="sc-req">guarded</span>` : ''}`,
+				html`<code>${type}</code>${guarded ? html` <span class="e84-muted">guarded</span>` : ''}`,
 				consumerSelect(
 					`${id}-consumer`,
 					`${type}.consumer`,
 					route?.consumer,
 					type,
-					guarded ? 'Person (guarded)' : 'Service route',
-					`${type} consumer`
+					{ 'aria-label': `${type} consumer` },
+					guarded ? 'Person (guarded)' : 'Service route'
 				),
 				type.startsWith('factory.')
 					? ''
-					: harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace, `${type} harness`),
-				nameInput(`${id}-name`, `${type}.name`, route?.name, `${type} external name`),
+					: harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace, {
+							'aria-label': `${type} harness`,
+						}),
+				nameInput(`${id}-name`, `${type}.name`, route?.name, { 'aria-label': `${type} external name` }),
 				typeConsent(type, route),
 			],
 		})
 	})
-	return html`<section class="sc-card" aria-labelledby="service-types-h">
-		<h2 class="sc-card-h" id="service-types-h">Work types</h2>
-		<p class="sc-help">
-			A work type route wins over the route of its service. Guarded types do not take the route of the oracle.
-			They stay with a person until you set a route here.
-		</p>
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context.csrf}" />
-			<input type="hidden" name="section" value="types" />
-			${notice({ kind: 'warn', content: aiOracleDisclaimer })}
-			<p class="sc-help">
-				A built-in route of an oracle type needs its own confirmation in the AI oracle column.
+	return titledFrame(
+		'service-types-h',
+		'Work types',
+		html`<p class="e84-setup__desc e84-lower">
+				A work type route wins over the route of its service. Guarded types do not take the route of the oracle.
+				They stay with a person until you set a route here.
 			</p>
-			${dataTable({ columns: ['Work type', 'Consumer', 'Harness', 'Name', 'AI oracle'], rows, scroll: true })}
-			${formError(form, 'types')}
-			<div class="sc-row-btns">${formButton({ label: 'Save the work type routes', emphasis: 'primary' })}</div>
-		</form>
-	</section>`
+			${sectionForm(
+				context,
+				'types',
+				html`${disclaimerNotice()}
+					<p class="e84-setup__desc e84-lower">
+						A built-in route of an oracle type needs its own confirmation in the AI oracle column.
+					</p>
+					${dataTable({ columns: ['Work type', 'Consumer', 'Harness', 'Name', 'AI oracle'], rows, scroll: true, attrs: { class: 'e84-routes', 'aria-label': 'Work type routes' } })}
+					${formError(form, 'types')}
+					<div class="e84-actions">
+						${formButton({ label: 'Save the work type routes', emphasis: 'primary' })}
+					</div>`
+			)}`
+	)
 }
 
 function nextSection(context: Context, services: Services, form: ServicesForm | null) {
 	const { next } = services
-	return html`<section class="sc-card" aria-labelledby="service-next-h">
-		<h2 class="sc-card-h" id="service-next-h">Next work</h2>
-		<p class="sc-help">
-			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. These
-			links are saved now. In this version no link requests work yet.
-		</p>
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context.csrf}" />
-			<input type="hidden" name="section" value="next" />
-			<fieldset class="sc-radios">
-				<legend class="sc-label">Links</legend>
-				${nextLinks.map(([name, label, help]) => check(name, label, next[name], help))}
-				${check('exploreAgain', 'Explore again', next.exploreAgain.on, 'A qa.explore result with rules that are not clean requests the next qa.explore.')}
-			</fieldset>
-			${field({ id: 'next-max-explorations', label: 'Explorations for each build', control: textInput({ id: 'next-max-explorations', name: 'maxExplorations', value: String(next.exploreAgain.maxExplorations), attrs: { type: 'number', min: 1, max: 20, required: true } }), help: 'Explore again stops at this number of explorations for one build.' })}
-			${formError(form, 'next')}
-			<div class="sc-row-btns">${formButton({ label: 'Save the links', emphasis: 'primary' })}</div>
-		</form>
-	</section>`
+	const linkRow = (name: string, label: string, on: boolean, help: string) =>
+		servicesRow(`next-${name}`, label, toggle(`next-${name}`, name, on), help)
+	return titledFrame(
+		'service-next-h',
+		'Next work',
+		html`<p class="e84-setup__desc e84-lower">
+				By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work.
+				These links are saved now. In this version no link requests work yet.
+			</p>
+			${sectionForm(
+				context,
+				'next',
+				html`<div class="e84-setup" role="group" aria-label="Links">
+						${nextLinks.map(([name, label, help]) => linkRow(name, label, next[name], help))}
+						${linkRow('exploreAgain', 'Explore again', next.exploreAgain.on, 'A qa.explore result with rules that are not clean requests the next qa.explore.')}
+						${servicesRow('next-max-explorations', 'Explorations for each build', textInput({ id: 'next-max-explorations', name: 'maxExplorations', value: String(next.exploreAgain.maxExplorations), attrs: { type: 'number', min: 1, max: 20, required: true, 'aria-describedby': 'next-max-explorations-help' } }), 'Explore again stops at this number of explorations for one build.')}
+					</div>
+					${formError(form, 'next')}
+					<div class="e84-actions">${formButton({ label: 'Save the links', emphasis: 'primary' })}</div>`
+			)}`
+	)
 }
 
 function nextText(next: Services['next']) {
@@ -999,7 +1044,7 @@ function nextText(next: Services['next']) {
 
 function servicesNotices(store: Store, warnings: string[]) {
 	const stranded = listWork(store, { open: true }).filter((row) => row.runner === 'stranded')
-	return html`<div data-region="services-notices">
+	return html`<div class="e84-stack e84-stack--tight" data-region="services-notices">
 		${warnings.length ? notice({ kind: 'fail', content: html`${warnings.map((text) => html`<p>${text}</p>`)}` }) : ''}
 		${stranded.map((row) => notice({ kind: 'warn', content: html`${strandedText(row.workId)}` }))}
 	</div>`
@@ -1033,22 +1078,28 @@ export function servicesPage(
 		types: () => typesSection(context, services, workspace, form),
 		next: () => nextSection(context, services, form),
 	}
-	const body = html`${heading({ title: 'Services', sub: 'Who takes the work of each service, and which next work Checkmate requests.' })}
+	const list = frame({
+		title: 'Services',
+		body: html`<ul class="e84-recipes" aria-label="Services settings" data-region="services-sections">
+			${servicesSections.map((item) =>
+				listPageRow({
+					key: `section:${item}`,
+					href: `/settings/services?section=${item}`,
+					top: servicesTitles[item],
+					tags: '',
+					lines: [summary[item]],
+					open: item === shown,
+				})
+			)}
+		</ul>`,
+	})
+	const body = html`<p class="e84-lede">
+			Who takes the work of each service, and which next work Checkmate requests.
+		</p>
 		${servicesNotices(store, warnings)}
-		<div class="sc-split is-list-first">
-			<ul class="sc-recipes is-list" aria-label="Services settings" data-region="services-sections">
-				${servicesSections.map((item) =>
-					listPageRow({
-						key: `section:${item}`,
-						href: `/settings/services?section=${item}`,
-						top: servicesTitles[item],
-						tags: '',
-						lines: [summary[item]],
-						open: item === shown,
-					})
-				)}
-			</ul>
-			<div class="sc-stack" data-region="services-section">${sections[shown]()}</div>
+		<div class="e84-split">
+			<div class="e84-stack e84-services" data-region="services-section">${sections[shown]()}</div>
+			${itemHelp('Services', 'Choose who takes the work of each service and which next work Checkmate requests. Each group has its own Save.', list)}
 		</div>`
 	return settingsPage('/settings/services', 'Services', ['*'], body, form ? 422 : undefined)
 }

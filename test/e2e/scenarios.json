@@ -112,7 +112,7 @@
 	},
 	{
 		"number": 19,
-		"name": "Delegate setup and plan and verify the record — prose or mismatched actor stands in for a receipt.",
+		"name": "Request setup and plan as QA work and verify the record — the reply of a worker stands in for a save.",
 		"status": "covered",
 		"test": "Request setup and plan as QA work and verify the record — the reply of a worker stands in for a save."
 	},

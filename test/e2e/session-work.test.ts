@@ -26,11 +26,28 @@ import {
 } from '../../plugin/src/work.ts'
 import { leaseBoard, recover } from '../../plugin/src/leases.ts'
 import { createHooks } from '../../plugin/src/ui/hooks.ts'
+import { workPage } from '../../plugin/src/ui/screens/work.ts'
+import type { Context } from '../../plugin/src/ui/layout.ts'
 import { claimTokenPath, keepClaimToken, sessionTokenPath } from '../../plugin/src/work-claims.ts'
 
 type Row = Record<string, string | number | null>
 type Action = { action: string; name: string; step: string; line: string; retryAfterSeconds?: number }
 
+const pageContext: Context = {
+	harness: 'claude',
+	path: '/work',
+	csrf: 'test',
+	actor: 'oracle',
+	theme: 'system',
+	toast: null,
+	queueCount: 0,
+	permissions: 0,
+	requests: { running: null, unread: 0, firstUnread: null },
+	running: 0,
+	cursor: 0,
+	workspace: '/workspace',
+	testerRules: '',
+}
 const rule = { text: 'The promotion quote is 240 PLN.', source: 'ticket.md', area: 'Promotion' }
 const note = { kind: 'note', text: 'The quote page answered.' }
 const question = { kind: 'question', id: 'Q1', question: 'Does the promotion replace the loyalty discount?' }
@@ -722,7 +739,7 @@ test('S11: eight explore next calls at once never hand out one tester task twice
 test('S12: after a stop, each step of the session is refused and writes nothing, the lease stays held and names work unfence, and another work waits; the first refused step confirms the end, and the other work gets the slot — a session whose agents still act on a target that another test resets.', async ({
 	t,
 }) => {
-	const { run, ok, query, start, counts } = await session(t)
+	const { run, ok, query, start, counts, opened } = await session(t)
 	const stopped = await start('p1')
 	const other = await start('p2')
 	const first = await ok('explore', 'next', stopped.explorationId)
@@ -736,6 +753,11 @@ test('S12: after a stop, each step of the session is refused and writes nothing,
 	assert.equal(held.session, 'fenced')
 	const shown = await ok('work', 'show', stopped.workId)
 	assert.equal(shown.hostSession.state, 'fenced')
+	// The work page names the host session as the route, and shows the fenced slot as held, not released.
+	const page = workPage(opened(), pageContext, stopped.workId).body.html
+	assert.match(page, /Route<\/dt>\s*<dd[^>]*>host session</)
+	assert.match(page, /Held/)
+	assert.doesNotMatch(page, /Released|builtin \(claude\)/)
 	const waiting = await ok('explore', 'next', other.explorationId)
 	assert.equal(waiting.actions[0].action, 'wait')
 	assert.match(waiting.reasons.join(' '), new RegExp(`checkmate work unfence ${stopped.workId}`))

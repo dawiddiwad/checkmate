@@ -1,0 +1,22 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "work-qa-plan.schema.json",
+	"description": "The input of a qa.plan work: the plan request that the QA consumer plans on a build and its instance.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["planId", "build", "instance"],
+	"properties": {
+		"planId": {
+			"$ref": "identifier.schema.json"
+		},
+		"build": {
+			"$ref": "build.schema.json"
+		},
+		"instance": {
+			"$ref": "identifier.schema.json"
+		},
+		"launch": {
+			"$ref": "work-qa-setup.schema.json#/definitions/launch"
+		}
+	}
+}

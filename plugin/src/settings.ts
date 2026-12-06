@@ -1,11 +1,13 @@
 import type { Store } from './store.ts'
-import { completed, one, write } from './store.ts'
-import { requireChoice, requireWellFormed } from './contracts.ts'
+import type { Services } from './types.ts'
+import { canonical, completed, one, write } from './store.ts'
+import { requireChoice, requireCondition, requireWellFormed, validate } from './contracts.ts'
 import { effortLevels } from './model-catalog.ts'
 import type { Harness } from './pi.ts'
 import { piSavedModelEnv } from './pi.ts'
 import type { Env } from './sessions.ts'
-import { piToolNames } from './sessions.ts'
+import { piToolNames, revokeRouteToken, workspaceRouteToken } from './sessions.ts'
+import { reopenOracleWaits } from './oracle.ts'
 
 export const defaultTesterRules = 'Read Bash'
 
@@ -40,12 +42,240 @@ export function saveWorkspaceHarness(store: Store, actor: string | undefined, te
 	return write(
 		store,
 		{ actor, command: 'setting set', subject: 'harness', input: { harness: text } },
-		(operationId) => {
+		(operationId, at, actor) => {
 			const harness = requireChoice(text, ['claude', 'pi'] as const, 'agent harness')
+			const previous = oracleRoutes(store)
 			insertSetting(store, 'harness', harness, operationId)
+			reopenChangedOracleWaits(store, previous, operationId, at, actor)
 			return { reply: completed('harness', { harness }), subjects: ['settings'] }
 		}
 	)
+}
+
+export const routedTypes = {
+	qa: ['qa.setup', 'qa.plan', 'qa.revise', 'qa.explore', 'qa.follow', 'qa.execute'],
+	factory: ['factory.build', 'factory.fix', 'factory.prepare', 'factory.cleanup'],
+	oracle: ['oracle.answer', 'oracle.approve', 'oracle.accept', 'oracle.triage', 'oracle.permit'],
+} as const
+export type RoutedService = keyof typeof routedTypes
+export const routedServices = Object.keys(routedTypes) as RoutedService[]
+const routeTypePattern = /^(qa|factory|oracle)\.[a-z][a-z-]*$/
+export const guardedTypes: readonly string[] = ['oracle.approve', 'oracle.accept']
+export const aiOracleDisclaimer =
+	'With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.'
+export const defaultClaimSeconds = 120
+export const humanClaimSeconds = 28800
+// The claim period of a host session. Each step call renews it. The longest time between two step calls of
+// a live host is one agent task: the longest task budget of a level is 900 seconds, and 300 seconds of
+// margin give 1200.
+export const defaultSessionSeconds = 1200
+export const defaultServices: Services = {
+	qa: { consumer: 'builtin' },
+	factory: { consumer: 'human' },
+	oracle: { consumer: 'human' },
+	types: {},
+	next: {
+		reviseAfterAnswer: false,
+		fixAfterAcceptedClaim: false,
+		retestAfterBuild: false,
+		planAfterBuild: false,
+		exploreAgain: { on: false, maxExplorations: 3 },
+	},
+}
+
+export type Route = {
+	key: string
+	consumer: Services['qa']['consumer']
+	harness?: Harness
+	name?: string
+	claimSeconds: number
+}
+
+export function servicesSetting(store: Store): Services {
+	const saved = setting(store, 'services')
+	return saved === undefined ? defaultServices : (JSON.parse(saved) as Services)
+}
+
+export function isRouted(type: string) {
+	return type.split('.')[0] !== 'assistant'
+}
+
+export function claimSecondsOf(store: Store, type: string) {
+	return isRouted(type) ? routeOf(store, type).claimSeconds : defaultClaimSeconds
+}
+
+export function sessionSecondsOf(store: Store) {
+	return servicesSetting(store).qa.sessionSeconds ?? defaultSessionSeconds
+}
+
+export function humanClaimSecondsOf(store: Store, type: string) {
+	if (!isRouted(type)) return humanClaimSeconds
+	const route = routeOf(store, type)
+	const own = servicesSetting(store)[type.split('.')[0] as RoutedService].claimSeconds
+	return route.consumer === 'human' && own !== undefined ? own : humanClaimSeconds
+}
+
+export function routeOf(store: Store, type: string): Route {
+	const service = type.split('.')[0]
+	requireCondition(service !== 'assistant', `${type} has no route. Core owns the assistant.`)
+	requireCondition(
+		Object.hasOwn(routedTypes, service),
+		`Work type ${type} has no service. Use qa, factory, or oracle.`
+	)
+	const services = servicesSetting(store)
+	const own = services[service as RoutedService]
+	const typeRoute = services.types[type] ?? (guardedTypes.includes(type) ? { consumer: 'human' as const } : undefined)
+	const route = typeRoute ?? own
+	return {
+		key: typeRoute ? type : service,
+		consumer: route.consumer,
+		...(route.consumer === 'builtin' ? { harness: route.harness ?? workspaceHarness(store) } : {}),
+		...(route.name === undefined ? {} : { name: route.name }),
+		claimSeconds: own.claimSeconds ?? defaultClaimSeconds,
+	}
+}
+
+export function noBuiltinFactoryText(where: string) {
+	return `Factory has no built-in agent in this version. Route ${where} to an external consumer or to a person.`
+}
+
+function checkedRoute(where: string, route: Services['types'][string]) {
+	const oracle = where.startsWith('oracle')
+	requireWellFormed(!where.startsWith('factory') || route.consumer !== 'builtin', noBuiltinFactoryText(where))
+	requireWellFormed(
+		route.consumer !== 'external' || route.name !== undefined,
+		`The external route of ${where} needs a name.`,
+		'The name records the consumer as <service>:<name>.'
+	)
+	requireWellFormed(
+		route.consumer === 'external' || route.name === undefined,
+		`Only an external route has a name. Remove the name of ${where}.`
+	)
+	requireWellFormed(
+		route.consumer === 'builtin' || route.harness === undefined,
+		`Only a built-in route has a harness. Remove the harness of ${where}.`
+	)
+	if (oracle && route.consumer === 'builtin')
+		requireWellFormed(
+			route.confirmed === 'ai-oracle',
+			`The built-in oracle route of ${where} needs confirmed: "ai-oracle". ${aiOracleDisclaimer}`,
+			'Confirm the disclaimer to let a built-in agent decide as the oracle.'
+		)
+	else
+		requireWellFormed(
+			route.confirmed === undefined,
+			`Only a built-in oracle route has confirmed. Remove it from ${where}.`
+		)
+}
+
+export function checkedServices(value: unknown): Services {
+	const services = validate('services', value)
+	const known: readonly string[] = Object.values(routedTypes).flat()
+	for (const type of Object.keys(services.types)) {
+		requireWellFormed(
+			!type.startsWith('assistant.'),
+			`${type} has no route. Core owns the assistant.`,
+			'Remove the route of the assistant.'
+		)
+		requireWellFormed(
+			routeTypePattern.test(type),
+			`${type} is not a work type that a route can name.`,
+			`Use <qa|factory|oracle>.<name>, for example ${known.join(', ')}.`
+		)
+	}
+	for (const service of routedServices) checkedRoute(service, services[service])
+	for (const service of routedServices)
+		requireWellFormed(
+			service === 'qa' || services[service].sessionSeconds === undefined,
+			`Only the QA service has a session period. Remove sessionSeconds of ${service}.`
+		)
+	for (const [type, route] of Object.entries(services.types)) checkedRoute(type, route)
+	return services
+}
+
+function externalOf(services: Services) {
+	return [...routedServices.map((key) => [key, services[key]] as const), ...Object.entries(services.types)]
+		.filter(([, route]) => route.consumer === 'external')
+		.map(([key, route]) => ({ key, name: route.name! }))
+}
+
+export function externalRoutes(store: Store) {
+	return externalOf(servicesSetting(store))
+}
+
+export type RouteTokens = { issued: string[]; kept: string[]; revoked: string[]; failed: string[] }
+
+export function provisionRouteTokens(
+	workspace: string,
+	before: Array<{ key: string; name: string }>,
+	after: Array<{ key: string; name: string }>
+): RouteTokens {
+	const tokens: RouteTokens = { issued: [], kept: [], revoked: [], failed: [] }
+	const attempt = (key: string, list: string[], action: () => unknown) => {
+		try {
+			action()
+			list.push(key)
+		} catch (error) {
+			tokens.failed.push(`${key}: ${(error as Error).message}`)
+		}
+	}
+	for (const old of before)
+		if (!after.some((route) => route.key === old.key))
+			attempt(old.key, tokens.revoked, () => revokeRouteToken(workspace, old.key))
+	for (const route of after) {
+		const same = before.some((old) => old.key === route.key && old.name === route.name)
+		attempt(route.key, same ? tokens.kept : tokens.issued, () => workspaceRouteToken(workspace, route.key, !same))
+	}
+	return tokens
+}
+
+export function tokenFailureText(failed: string[]) {
+	return `Checkmate saved the routes but could not write the token file of ${failed.join('; ')}. Fix the file or the folder .checkmate/routes and save again.`
+}
+
+function oracleRoutes(store: Store) {
+	return routedTypes.oracle.map((type) => {
+		const { key, consumer, name, harness } = routeOf(store, type)
+		return canonical({ key, consumer, name, harness })
+	})
+}
+
+function reopenChangedOracleWaits(store: Store, before: string[], operationId: string, at: string, actor: string) {
+	const after = oracleRoutes(store)
+	reopenOracleWaits(
+		store,
+		routedTypes.oracle.filter((_, index) => before[index] !== after[index]),
+		operationId,
+		at,
+		actor
+	)
+}
+
+export function saveServices(store: Store, actor: string | undefined, value: unknown) {
+	let before: Array<{ key: string; name: string }> = []
+	let after: Array<{ key: string; name: string }> = []
+	const reply = write(
+		store,
+		{ actor, command: 'setting set', subject: 'services', input: value },
+		(operationId, at, actor) => {
+			const services = checkedServices(value)
+			before = externalRoutes(store)
+			after = externalOf(services)
+			const encoded = canonical(services)
+			if (encoded !== setting(store, 'services')) {
+				const previous = oracleRoutes(store)
+				insertSetting(store, 'services', encoded, operationId)
+				reopenChangedOracleWaits(store, previous, operationId, at, actor)
+			}
+			return { reply: completed('services', { services }), subjects: ['settings'] }
+		}
+	)
+	const tokens = provisionRouteTokens(store.workspace, before, after)
+	return {
+		...reply,
+		reasons: tokens.failed.length ? [tokenFailureText(tokens.failed)] : reply.reasons,
+		data: { ...reply.data, tokens },
+	}
 }
 
 export function ruleTokens(text: string) {

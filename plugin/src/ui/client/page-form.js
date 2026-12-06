@@ -111,7 +111,16 @@ const ticketFile = document.querySelector('[data-ticket-file]')
 
 const setupUrl = document.querySelector('[data-setup-url]')
 
+const modeHelp = document.querySelector('[data-mode-help]')
+
 export function attachPageForm() {
+	if (modeHelp) {
+		for (const radio of pageForm.querySelectorAll('input[name="mode"]'))
+			radio.addEventListener('change', () => {
+				modeHelp.textContent = modeHelp.dataset[radio.value]
+				pageForm.elements.build.required = radio.value !== 'plan'
+			})
+	}
 	if (newTarget) {
 		showInstances(pageForm, newTarget.value)
 		newTarget.addEventListener('change', () => showInstances(pageForm, newTarget.value))

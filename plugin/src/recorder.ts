@@ -1,11 +1,13 @@
 import type { Reply, Status, Store } from './store.ts'
 import type { ChildContext, ChildCall, Env } from './sessions.ts'
-import { all, one, write } from './store.ts'
-import { Refusal, requireIdentifier, requireWellFormed } from './contracts.ts'
+import { authorizeBeforeEffects, all, closeStore, one, openStore, write } from './store.ts'
+import { Refusal, requireCondition, requireIdentifier, requireWellFormed } from './contracts.ts'
 import { recorderPrompt, repairPrompt } from './briefs.ts'
 import { bareOf, explorationRow, freshIds, journal, logEntries, recordText, refusalText } from './journal.ts'
 import type { Entry, Refused } from './journal.ts'
-import { addEvent, explorationEvents, workFolder } from './explorations.ts'
+import { addEvent, explorationEvents, explorationWork, workFolder } from './explorations.ts'
+import { guardWorkWrites, liveClaim } from './work.ts'
+import { requestOfEnv } from './actor.ts'
 import { explorationRules } from './rules.ts'
 import { piModelArgs, piOverrideModelArgs, selectedHarness } from './pi.ts'
 import {
@@ -285,7 +287,7 @@ function prepare(store: Store, input: RecordInput, env: Env) {
 		throw new Refusal(
 			'prohibited',
 			'A recorder cannot start another recorder. CHECKMATE_RECORDER is set. Nothing changed.',
-			'Run checkmate record from outside the recorder session, after the test session.'
+			'The exploration supervisor starts its recorder.'
 		)
 	const explorer = requireIdentifier(input.explorer, 'explorer (--explorer)')
 	requireWellFormed(
@@ -298,6 +300,12 @@ function prepare(store: Store, input: RecordInput, env: Env) {
 		'The host can show the ID of its current session.'
 	)
 	const exploration = explorationRow(store, input.explorationId)
+	// A recorded session is a step of the test that ran it: the event belongs to the work of the exploration.
+	requireCondition(
+		explorationWork(store, input.explorationId),
+		`Exploration ${input.explorationId} has no test. A recorder records a session of a test.`,
+		`Start a test with checkmate explore start.`
+	)
 	const stored = launchContext(store, exploration.exploration_id, explorer, input.session)
 	const harness = stored ? (stored.harness ?? 'claude') : selectedHarness(env)
 	if (harness === 'pi') requireWellFormed(!input.claudeArgs?.length, '--claude-arg is for Claude.')
@@ -317,14 +325,9 @@ function prepare(store: Store, input: RecordInput, env: Env) {
 	}
 }
 
-export function recordSession(
-	store: Store,
-	actor: string | undefined,
-	input: RecordInput,
-	env: Env,
-	cwd: string
-): Reply {
+function recordSession(store: Store, actor: string | undefined, input: RecordInput, env: Env, cwd: string): Reply {
 	const operation = { actor, command: 'record', subject: input.explorationId, input }
+	authorizeBeforeEffects(store, operation)
 	let plan: ReturnType<typeof prepare>
 	try {
 		plan = prepare(store, input, env)
@@ -459,7 +462,7 @@ function recordLocked(
 			: calls.some(authenticationFailed)
 				? { hint: plan.harness === 'pi' ? piAuthenticationHint : authenticationHint }
 				: {
-						hint: `The entries that Checkmate logged stay. To read what the recorder did, run ${plan.harness === 'pi' ? 'pi --session' : 'claude --resume'} ${plan.recorder}. Then run the same record command again.`,
+						hint: `The entries that Checkmate logged stay. To read what the recorder did, run ${plan.harness === 'pi' ? 'pi --session' : 'claude --resume'} ${plan.recorder}. The exploration report shows the entries that the recorder saved.`,
 					}),
 		data,
 	}
@@ -478,4 +481,27 @@ function recordLocked(
 		)
 		return { reply, subjects: [`exploration:${exploration.exploration_id}`, `plan:${exploration.plan_id}`] }
 	})
+}
+
+export const recordChildArgs = ['explore', 'record-child']
+
+export function supervisedRecord(input: RecordInput, env: Env, cwd: string) {
+	requireCondition(env.CHECKMATE_WORK, 'A recorder needs the live claim of its exploration.')
+	const store = openStore(cwd, true)
+	store.via = requestOfEnv(env)
+	try {
+		const token = env.CHECKMATE_WORK
+		guardWorkWrites(store, token)
+		store.authorize = (at, operation) => {
+			const { body } = liveClaim(store, token, new Date(at))
+			requireCondition(
+				(body.type === 'qa.explore' || body.type === 'qa.follow') &&
+					(body.input as { explorationId: string }).explorationId === operation.subject,
+				'A recorder needs the live claim of its exploration.'
+			)
+		}
+		return recordSession(store, env.CHECKMATE_ACTOR, input, env, cwd)
+	} finally {
+		closeStore(store)
+	}
 }

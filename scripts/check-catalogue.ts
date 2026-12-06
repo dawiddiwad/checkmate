@@ -15,6 +15,12 @@ function git(...args: string[]) {
 function baselineRevision() {
 	const pushedFrom = process.env.CHECKMATE_CATALOGUE_BASELINE
 	if (pushedFrom && !/^0+$/.test(pushedFrom)) return git('rev-parse', '--verify', pushedFrom + '^{commit}')
+	if (process.env.GITHUB_EVENT_NAME === 'pull_request' && process.env.GITHUB_EVENT_PATH) {
+		const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) as {
+			pull_request: { base: { sha: string } }
+		}
+		return git('rev-parse', '--verify', event.pull_request.base.sha + '^{commit}')
+	}
 	const upstream = git('rev-parse', 'origin/main')
 	return git('rev-parse', 'HEAD') === upstream ? git('rev-parse', 'HEAD^1') : git('merge-base', 'HEAD', upstream)
 }

@@ -1,4 +1,4 @@
-import { bulkOptions, keepUndo } from './bulk.js'
+import { bulkOptions } from './bulk.js'
 import { current, currentView, listRows } from './navigation.js'
 import { chooseBuild } from './navigator.js'
 import { review, state } from './page-state.js'
@@ -140,13 +140,6 @@ async function send(form, submitter) {
 		let response = await post()
 		if (response.status === 403 && (await renewToken())) response = await post()
 		if (response.redirected && response.ok) {
-			if (form.action.endsWith('/handoff') && !form.querySelector('[name="undo"]'))
-				keepUndo(
-					form.querySelectorAll('[name="claim"]').length
-						? [...form.querySelectorAll('[name="claim"]')].map((field) => field.value)
-						: [],
-					form.querySelector('[name="to"]')?.value ?? ''
-				)
 			if (
 				form
 					.closest('[data-drawer]')

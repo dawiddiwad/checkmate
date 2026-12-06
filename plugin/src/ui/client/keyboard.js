@@ -1,5 +1,5 @@
 import { actDialog, actKey, actionsKey } from './actions.js'
-import { bulkOptions, undo } from './bulk.js'
+import { bulkOptions } from './bulk.js'
 import { confirmDialog, confirmKey } from './confirm-dialog.js'
 import { choose, hideExtra, optionsNow, trapDrawerFocus } from './drawer.js'
 import { closeViewer, trapViewer, viewer } from './evidence-viewer.js'
@@ -116,14 +116,6 @@ export const keyTable = [
 		hint: () => null,
 	},
 	{
-		cap: '0',
-		caps: ['0'],
-		help: 'Undo the last hand-over while its note shows. At other times 0 does nothing.',
-		test: (event) => event.key === '0',
-		run: undo,
-		hint: () => (document.querySelector('[data-undo]') ? 'undo' : null),
-	},
-	{
 		cap: '/',
 		caps: ['/', 'Ctrl+K'],
 		help: 'Find a plan, a defect, or a question, or ask Checkmate. In the find bar, Up and Down move in the results, Enter opens one, Left and Right move the caret, and Esc closes it.',
@@ -170,6 +162,11 @@ function sendKey(event) {
 	if (!owner.reportValidity()) return true
 	if (owner.matches('[data-verdict-form]') && !owner.dataset.confirming) {
 		owner.querySelector('[data-choose] button')?.focus()
+		return true
+	}
+	const asks = owner.querySelector('button[data-ask-title]')
+	if (asks) {
+		asks.click()
 		return true
 	}
 	owner.requestSubmit(owner.dataset.confirming ? owner.querySelector('[data-confirm-submit]') : undefined)

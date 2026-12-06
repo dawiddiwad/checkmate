@@ -1,8 +1,12 @@
 import type {
 	Finding,
 	Exploration,
+	FactoryCleanupReply,
+	FactoryDelivery,
+	FactoryPrepareReply,
 	Gap,
 	Instance,
+	Resource,
 	Plan,
 	PlanCandidate,
 	PlanDelta,
@@ -11,6 +15,20 @@ import type {
 	Profile,
 	Response,
 	Result,
+	Services,
+	Work,
+	WorkAssistantTurn,
+	WorkAssistantTurnReply,
+	WorkFactoryBuild,
+	WorkFactoryCleanup,
+	WorkFactoryFix,
+	WorkFactoryPrepare,
+	WorkQaExecute,
+	WorkQaExplore,
+	WorkQaFollow,
+	WorkQaPlan,
+	WorkQaRevise,
+	WorkQaSetup,
 } from './types.ts'
 import type { Reply } from './store.ts'
 import { canonical, WorkspaceSchemaError } from './store.ts'
@@ -34,9 +52,27 @@ export type Documents = {
 	plan: Plan
 	gap: Gap
 	instance: Instance
+	resource: Resource
 	finding: Finding
 	result: Result
 	response: Response
+	services: Services
+	work: Work
+	'work-qa-explore': WorkQaExplore
+	'work-qa-follow': WorkQaFollow
+	'work-qa-setup': WorkQaSetup
+	'work-qa-plan': WorkQaPlan
+	'work-qa-revise': WorkQaRevise
+	'work-qa-execute': WorkQaExecute
+	'work-factory-build': WorkFactoryBuild
+	'work-factory-fix': WorkFactoryFix
+	'work-factory-prepare': WorkFactoryPrepare
+	'work-factory-cleanup': WorkFactoryCleanup
+	'factory-delivery': FactoryDelivery
+	'factory-prepare-reply': FactoryPrepareReply
+	'factory-cleanup-reply': FactoryCleanupReply
+	'work-assistant-turn': WorkAssistantTurn
+	'work-assistant-turn-reply': WorkAssistantTurnReply
 }
 export type PlanDraft = Omit<Plan, 'coverage' | 'tests'> & { tests: Array<Omit<Test, 'readiness' | 'gapIds'>> }
 
@@ -581,14 +617,18 @@ export function planTargetCheck(workspace: string, plan: Plan, profile: Profile)
 	}
 }
 
+// The references of the saved plan, and the references of other plans to it, must name a test. A dependency
+// cycle that the save makes goes through a test of the saved plan, so the search starts there.
 export function dependencyCheck(plan: Plan, latest: ReadonlyMap<string, Plan>) {
 	const plans = new Map(latest).set(plan.planId, plan)
-	const crossReferences = [...plans.values()]
-		.flatMap((other) => [
-			...other.tests.flatMap((test) => test.dependsOn),
-			...other.gaps.flatMap((gap) => gap.testIds),
-		])
-		.filter((id) => id.includes(':'))
+	const referencesOf = (other: Plan) =>
+		[...other.tests.flatMap((test) => test.dependsOn), ...other.gaps.flatMap((gap) => gap.testIds)].filter((id) =>
+			id.includes(':')
+		)
+	const crossReferences = [
+		...referencesOf(plan),
+		...[...latest.values()].flatMap(referencesOf).filter((id) => testReference(id).planId === plan.planId),
+	]
 	for (const reference of crossReferences) {
 		const { planId, testId } = testReference(reference)
 		const other = plans.get(planId!)
@@ -616,7 +656,7 @@ export function dependencyCheck(plan: Plan, latest: ReadonlyMap<string, Plan>) {
 		visiting.pop()
 		visited.add(node)
 	}
-	for (const node of edges.keys()) visit(node)
+	for (const test of plan.tests) visit(`${plan.planId}:${test.id}`)
 }
 
 export function unusedId(prefix: string, used: string[]) {

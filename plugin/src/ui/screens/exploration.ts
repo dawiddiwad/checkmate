@@ -2,10 +2,12 @@ import type { Store } from '../../store.ts'
 import type { Claim } from '../../journal.ts'
 import { explorationReport } from '../../explorers.ts'
 import type { Permission } from '../../permissions.ts'
-import { explorationEvents } from '../../explorations.ts'
+import { explorationEvents, explorationWork } from '../../explorations.ts'
+import type { LeaseBoard } from '../../leases.ts'
+import { leaseBoard, leasesSubject } from '../../leases.ts'
 import { explorationPermissions, permissionRules } from '../../permissions.ts'
 import { defaultBuild } from '../../modes.ts'
-import { claimEvidence, entryEvidence, explorationLive, planExplorations } from '../../views.ts'
+import { claimEvidence, entryEvidence, explorationLive, inbox, planExplorations } from '../../views.ts'
 import type { InstanceChoice } from '../actions.ts'
 import type { Run } from '../activity.ts'
 import type { EvidenceFile } from '../evidence.ts'
@@ -35,7 +37,17 @@ import { notice } from '../components/notice.ts'
 import { crumbBar, heading } from '../components/page-heading.ts'
 import { statusMark, statusWord, wordMark } from '../components/status-mark.ts'
 import { shownAsText } from '../evidence.ts'
-import { actorField, emptyState, gapPanel, hidden, keptText, messages, rationaleField, recordPanel } from '../forms.ts'
+import {
+	actorField,
+	emptyState,
+	gapPanel,
+	heldNotice,
+	hidden,
+	keptText,
+	messages,
+	rationaleField,
+	recordPanel,
+} from '../forms.ts'
 import { ago, asList, costText, duration, html, join, plural, time, words } from '../html.ts'
 import {
 	askingPill,
@@ -283,7 +295,15 @@ function strayLines(live: Live) {
 		)
 }
 
-function stateLine(store: Store, live: Live, run: Run) {
+type LeaseWait = LeaseBoard['waiting'][number]
+
+function leaseWaitOf(store: Store, explorationId: string) {
+	const workId = explorationWork(store, explorationId)
+	if (!workId) return null
+	return leaseBoard(store).waiting.find((item) => item.workId === workId) ?? null
+}
+
+function stateLine(store: Store, live: Live, run: Run, leaseWait: LeaseWait | null) {
 	if (live.stuck.length)
 		return notice({
 			kind: 'fail',
@@ -317,6 +337,14 @@ function stateLine(store: Store, live: Live, run: Run) {
 				><strong>Exploration ${live.explorationId} runs in the session that started it.</strong> Checkmate
 				starts no process for it. When this page does not change, ask that session to continue the test:
 				<code>checkmate explore next ${live.explorationId}</code>. You can also stop the test here.</span
+			>`,
+		})
+	if (live.running && leaseWait)
+		return notice({
+			kind: 'info',
+			content: html`<span data-key="lease-wait"
+				><strong>Waits for a lease.</strong> ${leaseWait.waitsFor[0] ?? ''} Testing starts when
+				<a href="/work/${leaseWait.workId}">work ${leaseWait.workId}</a> gets it.</span
 			>`,
 		})
 	if (live.running)
@@ -357,8 +385,8 @@ function stateLine(store: Store, live: Live, run: Run) {
 	if (live.state === 'open')
 		return notice({
 			kind: 'info',
-			content: html`Exploration ${live.explorationId} is open. Record its sessions, then run
-				<code>checkmate explore finish ${live.explorationId}</code>.`,
+			content: html`Exploration ${live.explorationId} is open. It has no test. Its entries come from
+				<code>checkmate explore log ${live.explorationId}</code>.`,
 		})
 	return ''
 }
@@ -874,7 +902,7 @@ export function explorationPage(
 		viewer: true,
 		title: label ? `${explorationId} · ${label}` : `${title} · ${explorationId}`,
 		section: 'home',
-		subjects: [`exploration:${explorationId}`, `plan:${live.planId}`],
+		subjects: [`exploration:${explorationId}`, `plan:${live.planId}`, leasesSubject],
 		crumbs: [
 			['Plans', '/'],
 			[live.planId, `/plans/${live.planId}`],
@@ -903,7 +931,7 @@ export function explorationPage(
 			</header>
 			${phaseStrip(live, run)}
 			<div data-region="exploration-banner">
-				${stateLine(store, live, run)}${strayLines(live)}${stepAsks(open)}${rulesLines(permissionRules(store, explorationId))}
+				${stateLine(store, live, run, leaseWaitOf(store, explorationId))}${strayLines(live)}${stepAsks(open)}${rulesLines(permissionRules(store, explorationId))}
 				${live.warnings.map((warning) => notice({ kind: 'warn', content: warning }))}
 			</div>
 			${actions.dialogs}
@@ -968,6 +996,10 @@ export function questionPage(
 	const report = explorationReport(store, explorationId)
 	const question = report.questions.find((item) => item.id === questionId)
 	if (!question) throw new Error(`Unknown question ${questionId} in ${explorationId}`)
+	const work =
+		question.answer === null
+			? inbox(store).gaps.find((item) => item.planId === report.planId && item.gapId === question.id)?.work
+			: null
 	const panel =
 		question.answer === null || state
 			? gapPanel(
@@ -982,7 +1014,11 @@ export function questionPage(
 					},
 					state ?? emptyState()
 				)
-			: recordPanel('Answer', html`<blockquote>${question.answer}</blockquote>`)
+			: recordPanel(
+					'Answer',
+					html`<blockquote>${question.answer}</blockquote>
+						<p class="sc-help">By ${question.answerActor}</p>`
+				)
 	return {
 		title: `${report.planId} · ${question.id}`,
 		section: 'home',
@@ -1000,7 +1036,7 @@ export function questionPage(
 					question.members.length > 1 ? html` · asked as ${question.members.join(', ')}` : ''
 				}
 			</p>
-			${panel}`,
+			${heldNotice(work ?? null)}${panel}`,
 	}
 }
 

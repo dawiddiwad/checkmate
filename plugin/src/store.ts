@@ -14,12 +14,24 @@ export type Reply = {
 	hint?: string
 	data: Record<string, unknown>
 }
-export type Change = { reply: Reply; subjects: string[] }
-export type Store = { db: DatabaseSync; workspace: string; path: string; via?: string }
-export type Operation = { actor: string | undefined; command: string; subject: string; input: unknown }
+// after runs in the same transaction once the operation row exists, so it reads what the change wrote, such as
+// an instance, as a later write reads it.
+export type Change = { reply: Reply; subjects: string[]; after?: () => void }
+export type Store = {
+	db: DatabaseSync
+	workspace: string
+	path: string
+	via?: string
+	work?: (at: string) => string | undefined
+	authorize?: (at: string, operation: WriteTarget) => void
+	// What the open write does after its commit: a file that must exist only when the write is stored.
+	committed?: Array<() => void>
+}
+export type WriteTarget = { command: string; subject: string; input?: unknown; actor?: string }
+export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '8'
+const schemaVersion = '19'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -35,7 +47,8 @@ CREATE TABLE operations (
 	status TEXT NOT NULL,
 	response TEXT NOT NULL,
 	subjects TEXT NOT NULL,
-	via TEXT
+	via TEXT,
+	work_id TEXT
 ) STRICT;
 CREATE TABLE blobs (sha256 TEXT PRIMARY KEY, size INTEGER NOT NULL, bytes BLOB NOT NULL) STRICT;
 CREATE TABLE target_requests (
@@ -63,6 +76,13 @@ CREATE TABLE instance_retirements (
 	instance_id TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference},
 	PRIMARY KEY (target_id, instance_id),
+	FOREIGN KEY (target_id, instance_id) REFERENCES instances(target_id, instance_id)
+) STRICT;
+CREATE TABLE instance_builds (
+	target_id TEXT NOT NULL,
+	instance_id TEXT NOT NULL,
+	build TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference},
 	FOREIGN KEY (target_id, instance_id) REFERENCES instances(target_id, instance_id)
 ) STRICT;
 CREATE TABLE plan_requests (
@@ -206,15 +226,6 @@ CREATE TABLE explorations (
 	FOREIGN KEY (target_id, target_revision) REFERENCES profiles(target_id, revision),
 	FOREIGN KEY (target_id, instance_id) REFERENCES instances(target_id, instance_id)
 ) STRICT;
-CREATE TABLE exploration_events (
-	exploration_id TEXT NOT NULL REFERENCES explorations(exploration_id),
-	at TEXT NOT NULL,
-	step TEXT NOT NULL,
-	explorer TEXT,
-	status TEXT NOT NULL,
-	detail TEXT NOT NULL,
-	operation_id TEXT NOT NULL ${operationReference}
-) STRICT;
 CREATE TABLE journal_entries (
 	exploration_id TEXT NOT NULL REFERENCES explorations(exploration_id),
 	entry_id TEXT NOT NULL,
@@ -246,29 +257,40 @@ CREATE TABLE plan_promotions (
 	source_revision INTEGER NOT NULL,
 	promoted_revision INTEGER NOT NULL,
 	build TEXT NOT NULL,
-	run_id TEXT NOT NULL REFERENCES runs(run_id),
-	result_sha256 TEXT NOT NULL,
+	run_id TEXT REFERENCES runs(run_id),
+	result_sha256 TEXT,
+	exploration_id TEXT REFERENCES explorations(exploration_id),
+	rules_sha256 TEXT,
 	tests TEXT NOT NULL,
 	rationale TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference},
 	PRIMARY KEY (plan_id, source_revision),
 	CHECK (promoted_revision = source_revision + 1),
+	CHECK ((run_id IS NOT NULL AND result_sha256 IS NOT NULL AND exploration_id IS NULL AND rules_sha256 IS NULL)
+		OR (run_id IS NULL AND result_sha256 IS NULL AND exploration_id IS NOT NULL AND rules_sha256 IS NOT NULL)),
 	FOREIGN KEY (plan_id, source_revision) REFERENCES plan_revisions(plan_id, revision),
 	FOREIGN KEY (plan_id, promoted_revision) REFERENCES plan_revisions(plan_id, revision)
 ) STRICT;
-CREATE TABLE exploration_event_costs (
+CREATE TABLE work_event_costs (
 	source_operation_id TEXT NOT NULL REFERENCES operations(id),
 	step TEXT NOT NULL,
-	explorer TEXT NOT NULL,
+	who TEXT NOT NULL,
 	cost_usd REAL NOT NULL CHECK(cost_usd >= 0),
 	partial INTEGER NOT NULL CHECK(partial IN (0, 1)),
 	operation_id TEXT NOT NULL ${operationReference},
-	PRIMARY KEY (source_operation_id, step, explorer)
+	PRIMARY KEY (source_operation_id, step, who)
 ) STRICT;
 CREATE TABLE plan_rules (
 	plan_id TEXT NOT NULL REFERENCES plan_requests(plan_id),
 	origin TEXT NOT NULL,
 	body TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference}
+) STRICT;
+CREATE TABLE plan_modes (
+	plan_id TEXT NOT NULL REFERENCES plan_requests(plan_id),
+	mode TEXT NOT NULL CHECK (mode IN ('exploratory', 'plan')),
+	rationale TEXT NOT NULL,
+	actor TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference}
 ) STRICT;
 CREATE TABLE plan_builds (
@@ -277,14 +299,6 @@ CREATE TABLE plan_builds (
 	first_tested_at TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference},
 	PRIMARY KEY (plan_id, build)
-) STRICT;
-CREATE TABLE handoffs (
-	plan_id TEXT NOT NULL REFERENCES plan_requests(plan_id),
-	claim_id TEXT NOT NULL,
-	target TEXT,
-	actor TEXT NOT NULL,
-	at TEXT NOT NULL,
-	operation_id TEXT NOT NULL ${operationReference}
 ) STRICT;
 CREATE TABLE workspace_settings (
 	name TEXT NOT NULL,
@@ -300,16 +314,98 @@ CREATE TABLE requests (
 	asked_at TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference}
 ) STRICT;
-CREATE TABLE request_events (
-	request_id TEXT NOT NULL REFERENCES requests(request_id),
+CREATE TABLE work (
+	work_id TEXT PRIMARY KEY,
+	type TEXT NOT NULL,
+	subject TEXT NOT NULL,
+	cause TEXT REFERENCES work(work_id),
+	dedupe_key TEXT,
+	sha256 TEXT NOT NULL,
+	body TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference}
+) STRICT;
+CREATE TABLE work_events (
+	work_id TEXT NOT NULL REFERENCES work(work_id),
 	at TEXT NOT NULL,
 	step TEXT NOT NULL,
+	who TEXT,
 	status TEXT NOT NULL,
+	detail TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference}
+) STRICT;
+CREATE TABLE work_links (
+	link_id TEXT PRIMARY KEY,
+	link TEXT NOT NULL,
+	cause TEXT REFERENCES work(work_id),
+	plan_id TEXT NOT NULL,
+	work_id TEXT REFERENCES work(work_id),
+	reason TEXT,
+	operation_id TEXT NOT NULL ${operationReference},
+	CHECK ((work_id IS NULL) <> (reason IS NULL))
+) STRICT;
+CREATE TABLE resources (
+	target_id TEXT NOT NULL,
+	instance_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	resource_id TEXT NOT NULL,
+	body TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference},
+	PRIMARY KEY (target_id, instance_id, kind, resource_id),
+	FOREIGN KEY (target_id, instance_id) REFERENCES instances(target_id, instance_id)
+) STRICT;
+CREATE TABLE resource_retirements (
+	target_id TEXT NOT NULL,
+	instance_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	resource_id TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference},
+	PRIMARY KEY (target_id, instance_id, kind, resource_id),
+	FOREIGN KEY (target_id, instance_id, kind, resource_id)
+		REFERENCES resources(target_id, instance_id, kind, resource_id)
+) STRICT;
+CREATE TABLE leases (
+	lease_id TEXT PRIMARY KEY,
+	work_id TEXT NOT NULL REFERENCES work(work_id),
+	claim INTEGER NOT NULL,
+	target_id TEXT NOT NULL,
+	instance_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	marker_id TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference}
+) STRICT;
+CREATE TABLE lease_events (
+	lease_id TEXT NOT NULL REFERENCES leases(lease_id),
+	at TEXT NOT NULL,
+	step TEXT NOT NULL,
 	detail TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference}
 ) STRICT;
 `
 const views = `
+CREATE INDEX instance_builds_instance ON instance_builds (target_id, instance_id);
+CREATE INDEX leases_instance ON leases (target_id, instance_id);
+CREATE INDEX leases_work ON leases (work_id);
+CREATE INDEX lease_events_lease ON lease_events (lease_id, step);
+CREATE INDEX work_dedupe_key ON work (dedupe_key);
+CREATE INDEX work_events_work ON work_events (work_id, step);
+CREATE INDEX work_events_operation ON work_events (operation_id);
+CREATE INDEX approvals_subject ON approvals (subject_kind, subject_id);
+CREATE INDEX runs_plan ON runs (plan_id);
+CREATE INDEX explorations_plan ON explorations (plan_id);
+CREATE INDEX work_exploration ON work (body ->> '$.input.explorationId') WHERE type IN ('qa.explore', 'qa.follow');
+CREATE INDEX journal_entries_exploration ON journal_entries (exploration_id);
+CREATE INDEX plan_modes_plan ON plan_modes (plan_id);
+CREATE INDEX work_type ON work (type, work_id, dedupe_key);
+CREATE INDEX work_links_plan ON work_links (plan_id);
+CREATE INDEX work_links_work ON work_links (work_id);
+CREATE VIEW exploration_steps AS
+	SELECT w.body ->> '$.input.explorationId' AS exploration_id, e.rowid AS position, e.work_id, e.at, e.step,
+		e.who AS explorer, e.status, e.detail, e.operation_id
+	FROM work w JOIN work_events e ON e.work_id = w.work_id WHERE w.type IN ('qa.explore', 'qa.follow');
+CREATE VIEW turn_steps AS
+	SELECT substr(w.dedupe_key, length('assistant.turn:') + 1) AS request_id, e.rowid AS position, e.work_id, e.at,
+		e.step, e.status, e.detail, e.operation_id
+	FROM work w JOIN work_events e ON e.work_id = w.work_id WHERE w.type = 'assistant.turn';
 CREATE VIEW latest_plans AS
 	SELECT p.* FROM plan_revisions p
 	WHERE p.revision = (SELECT max(revision) FROM plan_revisions WHERE plan_id = p.plan_id);
@@ -394,7 +490,10 @@ export function busyTimeout(value = process.env.CHECKMATE_BUSY_TIMEOUT_MS) {
 const openAttempts = 3
 const openRetryMilliseconds = 250
 
-export function openStore(workspace: string): Store {
+export function openStore(workspace: string, requiresWorkspace = false): Store {
+	if (!afterWrite)
+		throw new Error('No oracle work rule is loaded. Import plugin/src/oracle.ts before you open a store.')
+	if (requiresWorkspace && !existsSync(databasePath(workspace))) throw new Error('The claim token is not known.')
 	for (let attempt = 1; ; attempt++) {
 		try {
 			return openStoreOnce(workspace)
@@ -492,6 +591,35 @@ export function execute(store: Store, sql: string, ...parameters: SQLInputValue[
 	store.db.prepare(sql).run(...parameters)
 }
 
+export type WriteHook = (
+	store: Store,
+	operation: { command: string; subject: string },
+	operationId: string,
+	at: string,
+	actor: string
+) => void
+
+let afterWrite: WriteHook | undefined
+let beforeFirstWrite: ((store: Store) => void) | undefined
+const prepared = new WeakSet<Store>()
+
+// The hook runs at the end of each write, in its transaction. The prepare step runs once for each connection,
+// before its first write, outside a transaction, so a write that rolls back does not undo it.
+export function onWrite(hook: WriteHook, prepare?: (store: Store) => void) {
+	afterWrite = hook
+	beforeFirstWrite = prepare
+}
+
+export function authorizeBeforeEffects(store: Store, operation: WriteTarget) {
+	if (!store.authorize) return
+	store.db.exec('BEGIN IMMEDIATE')
+	try {
+		store.authorize(new Date().toISOString(), operation)
+	} finally {
+		store.db.exec('ROLLBACK')
+	}
+}
+
 export function write(
 	store: Store,
 	operation: Operation,
@@ -499,15 +627,29 @@ export function write(
 ) {
 	const actor = operation.actor?.trim()
 	if (!actor) throw new Error('A write needs an actor. Use --actor <name> or set CHECKMATE_ACTOR.')
-	const id = ulid()
-	const at = new Date().toISOString()
+	let workId: string | undefined
+	if (!prepared.has(store)) {
+		beforeFirstWrite?.(store)
+		prepared.add(store)
+	}
 	store.db.exec('BEGIN IMMEDIATE')
+	store.committed = []
 	try {
-		const { reply, subjects } = change(id, at, actor)
-		recordOperation(store, { ...operation, id, at, actor }, reply, subjects)
+		const id = ulid()
+		const at = new Date().toISOString()
+		workId = store.work?.(at)
+		store.authorize?.(at, operation)
+		const { reply, subjects, after } = change(id, at, actor)
+		recordOperation(store, { ...operation, id, at, actor }, reply, subjects, workId)
+		after?.()
+		afterWrite!(store, operation, id, at, actor)
 		store.db.exec('COMMIT')
+		const committed = store.committed
+		store.committed = undefined
+		for (const effect of committed) effect()
 		return reply
 	} catch (error) {
+		store.committed = undefined
 		if (store.db.isTransaction) store.db.exec('ROLLBACK')
 		if (isBusy(error)) throw error
 		const reason = error instanceof Error ? error.message : String(error)
@@ -516,7 +658,8 @@ export function write(
 			store,
 			{ ...operation, id: ulid(), at: new Date().toISOString(), actor },
 			{ status: 'rejected', subject: operation.subject, reasons: [reason], data: {} },
-			[]
+			[],
+			workId
 		)
 		store.db.exec('COMMIT')
 		throw error
@@ -527,11 +670,12 @@ function recordOperation(
 	store: Store,
 	operation: Operation & { id: string; at: string; actor: string },
 	reply: Reply,
-	subjects: string[]
+	subjects: string[],
+	workId: string | undefined
 ) {
 	execute(
 		store,
-		'INSERT INTO operations (id, at, actor, command, arguments, status, response, subjects, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+		'INSERT INTO operations (id, at, actor, command, arguments, status, response, subjects, via, work_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
 		operation.id,
 		operation.at,
 		operation.actor,
@@ -540,7 +684,8 @@ function recordOperation(
 		reply.status,
 		canonical(reply),
 		canonical(subjects),
-		store.via ?? null
+		store.via ?? null,
+		workId ?? null
 	)
 }
 

@@ -12,10 +12,10 @@ import { evidenceFiles, evidencePreview } from '../components/evidence-viewer.ts
 import { recordFacts } from '../components/facts.ts'
 import { wordMark } from '../components/status-mark.ts'
 import { size } from '../evidence.ts'
-import { keptText, returnFields } from '../forms.ts'
+import { heldNotice, keptText, returnFields } from '../forms.ts'
 import { planDetail } from '../../views.ts'
 import { html, plural, time, words } from '../html.ts'
-import { buildLabel, itemTag, latestClaimBuild, optionsOf, outside, reviewHref } from '../review.ts'
+import { buildLabel, fixMark, fixWords, itemTag, latestClaimBuild, optionsOf, outside, reviewHref } from '../review.ts'
 import { claimEvidenceFiles } from './exploration.ts'
 import { approvalPanel } from './plan.ts'
 import { runDecision, runSummary } from './run.ts'
@@ -144,7 +144,12 @@ function claimBody(
 				['Seen by', claim.actors.join(', ')],
 				['State', words(claim.state)],
 				['Decision', decided],
-				['Handed over', claim.handoff ? `To ${claim.handoff.to}, by ${claim.handoff.actor}` : null],
+				[
+					'Factory fix',
+					claim.fix
+						? html`${fixWords(claim.fix)} · <a href="/work/${claim.fix.workId}">${claim.fix.workId}</a>`
+						: null,
+				],
 			],
 		})}
 		${
@@ -158,19 +163,6 @@ function claimBody(
 						missing: 'Write a short reason for the reject.',
 						fields: [['verdict', 'rejected']],
 						value: state?.values.rationale,
-					})
-				: ''
-		}
-		${
-			item.kind === 'defect' && !claim.handoff
-				? textForm(context, item, back, {
-						id: 'handoff',
-						action: `/plans/${review.planId}/handoff`,
-						label: 'Hand over to whom?',
-						name: 'to',
-						send: 'Hand over',
-						missing: 'Name who takes the defect.',
-						fields: [['claim', item.id]],
 					})
 				: ''
 		}`
@@ -283,14 +275,14 @@ export function recordDrawer(
 			label: item.id,
 			tags: html`${itemTag(item)}
 				${item.detail && item.kind !== 'rejected' ? wordMark({ state: 'build_state', label: buildStateWords[latestClaimBuild(item.detail)?.state ?? ''] ?? '' }) : ''}
-				${item.claim?.handoff ? wordMark({ state: 'handed_over', label: 'Handed over' }) : ''}
+				${item.claim?.fix ? fixMark(item.claim.fix) : ''}
 				<span class="sc-c-id">${item.id}</span>
 				${when ? html`<span class="sc-c-id">${time(when)}</span>` : ''}`,
 			title: item.title,
 			facts: item.claim || item.kind === 'approval' ? '' : questionFacts(review, item),
 			options,
 		}),
-		body,
+		body: item.kind === 'approval' ? body : html`${heldNotice(item.work)}${body}`,
 	})
 }
 

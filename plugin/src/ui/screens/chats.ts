@@ -1,7 +1,7 @@
 import type { Store } from '../../store.ts'
 import type { Chat, RequestRecord, RequestSelection } from '../../requests.ts'
 import type { Env } from '../../sessions.ts'
-import { chatOf, isUnread, listedChats, waitingBehind } from '../../requests.ts'
+import { chatOf, isUnread, listedChats } from '../../requests.ts'
 import { explorationPermissions } from '../../permissions.ts'
 import type { Attrs, Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
@@ -13,7 +13,7 @@ import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
 import { ago, attributes, costText, glyph, html } from '../html.ts'
 import { requestHref } from '../permissions.ts'
-import { chatPreferences } from '../requester.ts'
+import { chatPreferences, waitingBehind } from '../../assistant.ts'
 import { failureText, requestModelLabel } from '../requests.ts'
 
 function title(text: string) {

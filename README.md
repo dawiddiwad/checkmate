@@ -8,7 +8,7 @@
 
 Checkmate turns a ticket into tests that an agent can run. It records the open questions, guides each test run, and keeps the evidence and every decision in one database. Agents and people read and write that record.
 
-[![The QA loop on ticket SHOP-12: QA explores build b1 and finds 3 gaps and 2 defects. The oracle answers, the planner saves plan@2, and QA follows up. The oracle hands the defects to the factory. Build b2 has 1 defect and 2 new gaps; the oracle escalates the gaps to a human, the planner saves plan@3, and the factory delivers build b3. QA finds nothing new, the oracle accepts and promotes the tests, and a permanent run confirms them.](docs/img/onboarding.gif)](docs/img/onboarding.gif)
+[![The QA loop on ticket SHOP-12: QA explores build b1 and finds 3 gaps and 2 defects. The oracle answers, QA revises the plan to plan@2 and follows up. The oracle requests a fix of the defects from the factory. Build b2 has 1 defect and 2 new gaps; the oracle escalates the gaps to a human, QA revises the plan to plan@3, and the factory delivers build b3. QA finds nothing new, the oracle accepts and promotes the tests, and a permanent run confirms them.](docs/img/onboarding.gif)](docs/img/onboarding.gif)
 
 The Human review UI shows what waits for you: the evidence, findings and gaps. You can also chat with your harness directly.
 
@@ -16,11 +16,13 @@ The Human review UI shows what waits for you: the evidence, findings and gaps. Y
 
 ## In one minute
 
-- The **planner** turns a ticket into rules, tests, and open gaps.
-- The **oracle** answers gaps, approves plans, and accepts results. It is an agent or a person.
-- **QA** tests each build. Code compares each check with its expected value.
+- **QA** turns a ticket into rules, tests, and open gaps, and tests each build. Code compares each check with its expected value.
+- The **oracle** answers gaps, approves plans, accepts results, and promotes tests. It is an agent or a person.
+
+In Settings > Services, you can route Oracle work to Claude Code or Pi. This option requires confirmation. The built-in AI Oracle reads the records and makes the decision. A person still starts promotion. See [Oracle routes](docs/design/services.md#23-the-three-services-and-the-assistant).
+
 - The **factory** builds the code and starts the app.
-- Checkmate starts the planner and the testers through Claude Code or Pi. It does not change code or start the app.
+- Checkmate starts the QA workers and the testers through Claude Code or Pi. It does not change code or start the app.
 - The QA record is kept in one SQLite file, `.checkmate/checkmate.db`. Share [project tool recipes](docs/reference.md#add-a-project-tool-recipe) in Git.
 
 ## Core Idea
@@ -28,8 +30,6 @@ The Human review UI shows what waits for you: the evidence, findings and gaps. Y
 Traditional control systems might regulate temperature, aircraft altitude or motor speed. The Checkmate-enabled factory attempts to regulate something much more abstract: the alignment of software behavior with human intent.
 
 QA sits at the center of the agentic dev lifecycle and indirectly drives each iteration through contracts, policies and a system of record, instead of being an afterthought at the end.
-
-<img src="docs/img/core-idea-hub.png" width="420" alt="Two diagrams. Conventional agentic development is a line: intent, planning, coding, testing, with a loop from testing back to coding to fix failures. Checkmate-enabled development puts Checkmate in the centre, holding contracts, policies, evidence, decisions and the system of record. Human intent flows to the oracle, and the oracle connects to Checkmate. The planner and the QA agents connect to Checkmate on its sides. The factory connects below it, and its builds go to the QA agents.">
 
 Early evidence shows that it helps the agentic loops to self-align better with true intent.
 
@@ -41,8 +41,6 @@ A conventional control system usually attempts to minimize the difference betwee
 
 Checkmate's distinction between defects and gaps maps onto this concept.
 
-<img src="docs/img/core-idea-tdd-loop.png" width="420" alt="Two feedback loops. The traditional TDD loop goes red (a failing test), green (implementation), refactor (improve code), and back to red. Checkmate's broader loop goes: express intent as requirements, question intent for gaps and ambiguities, establish a contract with the oracle and planner, implement in the factory, observe reality with QA and evidence, and reconcile whether it is a defect or an intent gap. Reconcile feeds back into the contract. Validated behavior is accepted and promoted.">
-
 Front-loading QA like this has clear benefits:
 
 - **Catches gaps and ambiguities early:** Defects and missing edge cases surface where agentic development is most critical, as the core idea becomes exponentially harder to adjust for agents with each commit.
@@ -52,7 +50,7 @@ Front-loading QA like this has clear benefits:
 ## Limitations
 
 - **CLI runs with `--allow` don't inherit host tools:** In the Claude Code plugin, testers inherit the tools of your host session, including its integrations (such as a Jira MCP server); only the clerk is limited to `Read` and `Write`. In Pi, explorers use the tools and MCP servers configured in your host. In a CLI run that passes `--allow`, explorers only get the tools you explicitly pass and cannot ask for more.
-- **Plan first, unless you accept the above limitations:** Because of those tool limits, start by running the **planner**. It runs directly in your host environment, so it can read Jira tickets and other external sources before handing tasks off to explorers and testers.
+- **Give the sources first, unless you accept the above limitations:** Because of those tool limits, read Jira tickets and other external sources in your host session, and give them to the plan as sources before the explorers and testers start.
 
 ## Solo mode: Claude Code or Pi
 
@@ -83,9 +81,11 @@ checkmate setup --url http://127.0.0.1:4173 --target shop \
   --data environment --policy "Each run gets fresh data."
 checkmate plan open checkout --target shop@1 \
   --objective "Verify checkout totals." --source JIRA-123
-checkmate delegate plan checkout --allow Read --allow Bash
+checkmate test checkout --build shop-build-1 --allow Read --allow Bash
 checkmate status checkout
 ```
+
+The plan explores at once. Explore again until the rules are clean, then promote the tests. To write the tests from the ticket after a build, open the plan with `--mode plan`. See [Choose the mode of a plan](docs/factory.md#choose-the-mode-of-a-plan).
 
 For pipelines, see [Exit codes](docs/factory.md#exit-codes-for-a-pipeline). Both modes need Node.js 24.12.0 or later, and Claude Code or Pi: [Requirements](docs/start.md#requirements).
 

@@ -26,7 +26,7 @@ function typingInside(region) {
 
 function dirty(region) {
 	if (region.querySelector('dialog[open]')) return true
-	if (region.querySelector('form[data-confirming]')) return true
+	if (region.querySelector('form[data-confirming], form[data-asking]')) return true
 	if (region.querySelector('.sc-error')) return true
 	if (typingInside(region)) return true
 	for (const field of region.querySelectorAll('textarea, input, select')) {

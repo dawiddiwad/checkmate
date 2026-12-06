@@ -8,7 +8,7 @@ Use this path when a person makes the decisions and an installed host does the p
 
 - Install Node.js 24.12.0 or later and the Checkmate CLI. Follow [Start Checkmate](start.md).
 - Start the application on a local URL that the workspace can reach.
-- Configure Claude Code or Pi if Checkmate will delegate planning or QA. A person can make oracle decisions without a model.
+- Configure Claude Code or Pi if the built-in QA consumer will plan or test. A person can make oracle decisions without a model.
 - Install Playwright CLI only if the tests use a browser. Playwright CLI uses an installed Chrome, or a browser that `playwright-cli install-browser` installs. To use another browser, name its executable in `.playwright/cli.config.json` under `browser.launchOptions.executablePath`. Setup checks that this executable runs.
 
 ## Start a change
@@ -24,7 +24,7 @@ Use this path when a person makes the decisions and an installed host does the p
 4. If no target exists, enter the app URL in **Set up the application** and submit the form. The new-change form then opens.
 5. Otherwise, choose **New change**.
 6. Enter the ticket file or paste the ticket text.
-7. Review the plan name, build ID, and test level.
+7. Review the plan name, build ID, mode, and test level. The default mode, **Explore now**, tests at once. **Plan after the build** waits for the build, then QA writes the rules and the tests.
 8. Open Settings and choose a configured harness if the default is not correct.
 9. Select **Start the test**.
 
@@ -34,7 +34,7 @@ If setup says the app is unreachable, start it or correct the URL, then submit t
 
 ## Answer a gap and continue
 
-A test saves plan revision 1 when the plan has no revision. The rules of the sources become its requirements, each checked rule becomes a test, and each open question becomes a gap. Status then names the gaps that wait for you.
+A test saves plan revision 1 when the plan has no revision. The rules of the sources become its requirements, each checked rule becomes a test, and each rule that the test did not check becomes an open gap. An open question stays a question of the test. Status then names the questions and gaps that wait for you.
 
 Run the inbox to find work that waits for the oracle:
 
@@ -58,14 +58,14 @@ checkmate gap answer checkout G1 --kind clarify \
   --rationale "Product owner decision."
 ```
 
-The answer is pending. It does not change the plan. Ask the planner to apply it, then inspect the new revision:
+The answer is pending. It does not change the plan. Ask QA to apply it in a new revision, then inspect the new revision:
 
 ```sh
-checkmate delegate revise checkout --allow Read --allow Bash
+checkmate qa revise checkout --wait 3600
 checkmate status checkout
 ```
 
-For Pi, set `CHECKMATE_HARNESS=pi` when you run the CLI and omit `--allow`. For Claude Code, give `--allow` rules for every required tool. The host enforces the permissions.
+For Pi, set `CHECKMATE_HARNESS=pi` when you run the CLI and omit `--allow`. For Claude Code, the workers get the tester rules of the workspace from the Settings page. Give `--allow` rules to replace them for one request. The host enforces the permissions.
 
 Approve only the latest revision that you reviewed:
 
@@ -73,7 +73,24 @@ Approve only the latest revision that you reviewed:
 checkmate plan approve checkout@2 --rationale "The tests match the ticket and answers."
 ```
 
-Replace `checkout@2` with the latest revision. Status reports `needs_approval` until the required approval exists. If the target does not require plan approval, QA can run the ready tests without this step.
+Replace `checkout@2` with the latest revision. Status reports `needs_approval` until the required approval exists. If the target does not require plan approval, skip this step.
+
+## Test again and promote
+
+A plan from **New change** is in exploratory mode. After each test, Checkmate adds a stored test to the plan for each rule that got a verdict. Status lists what is not clean, for example a rule with no verdict, an open question, an answer that no test on the build used, an open claim, or an open run defect. An open question that does not block testing keeps the state `ready_to_test`. A verdict counts only for the current text of its rule: after you change a rule, test it again. A defect of a run, also of the findings run of a test, stays open until a retest run closes it. Test again on the current build until the rules are clean:
+
+```sh
+checkmate test checkout --build "$BUILD" --allow Read --allow Bash
+checkmate status checkout
+```
+
+When status reports `ready_to_promote`, promote the tests. Use the revision and the build that status names. No run is needed:
+
+```sh
+checkmate plan promote checkout@3 --build "$BUILD" --rationale "The rules are clean."
+```
+
+The promoted tests are permanent. See [Run the promoted tests](factory.md#run-the-promoted-tests).
 
 ## Review a result and retry
 
@@ -96,7 +113,7 @@ For a real defect, give its evidence to the factory. The factory fixes the appli
 ```sh
 checkmate run begin run-2 checkout@2 --build "$FIXED_BUILD" \
   --instance local --partial ready_only --retest-of run-1
-checkmate delegate execute run-2 --allow Read --allow Bash
+checkmate qa execute run-2 --wait 3600
 checkmate run show run-2
 ```
 
@@ -104,7 +121,7 @@ A retest worker for a test that the rejected run covers gets the rejected run ID
 
 Replace the example plan revision and run IDs with the current values. The `run-1` commands above use the same IDs as this example. For Pi, omit `--allow`. The old run remains unchanged. Accept the new result only after you inspect its evidence and retest verdicts.
 
-Activity lists tests, follow-ups, and chat messages. Open an entry to inspect its status.
+Activity lists open work, tests, follow-ups, and chat messages. Open an entry to inspect its status. Open a work to take it and finish it in the review UI. See [work in the review UI](reference.md#work-in-the-review-ui).
 
 A test that you start in a Claude Code session runs in that session. Checkmate starts no process for it. A follow-up that you start in the review UI waits until that session continues the test. Tell the session to continue, or run `checkmate explore next <explorationId>` there. When the session does not continue, stop the test on its page or in Activity. Checkmate records the stop and gives the session no more work. It cannot end the agents of the session. End them in the session.
 
@@ -116,7 +133,7 @@ If a process stops, the run stays in the record. First read the reason and decid
 
 ```sh
 checkmate run resume run-1
-checkmate delegate execute run-1 --allow Read --allow Bash
+checkmate qa execute run-1 --wait 3600
 ```
 
 `resume` rechecks the instance, profile, and run gate. It records a new attempt and lists the open tests. It does not run test actions. If you cannot safely continue a test, close it with a reason:

@@ -1,0 +1,66 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "services.schema.json",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["qa", "factory", "oracle", "types", "next"],
+	"properties": {
+		"qa": { "$ref": "#/definitions/serviceRoute" },
+		"factory": { "$ref": "#/definitions/serviceRoute" },
+		"oracle": { "$ref": "#/definitions/serviceRoute" },
+		"types": {
+			"type": "object",
+			"additionalProperties": { "$ref": "#/definitions/typeRoute" }
+		},
+		"next": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["reviseAfterAnswer", "fixAfterAcceptedClaim", "retestAfterBuild", "planAfterBuild", "exploreAgain"],
+			"properties": {
+				"reviseAfterAnswer": { "type": "boolean" },
+				"fixAfterAcceptedClaim": { "type": "boolean" },
+				"retestAfterBuild": { "type": "boolean" },
+				"planAfterBuild": { "type": "boolean" },
+				"exploreAgain": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": ["on", "maxExplorations"],
+					"properties": {
+						"on": { "type": "boolean" },
+						"maxExplorations": { "type": "integer", "minimum": 1, "maximum": 20 }
+					}
+				}
+			}
+		}
+	},
+	"definitions": {
+		"consumer": { "enum": ["builtin", "external", "human"] },
+		"harness": { "enum": ["claude", "pi"] },
+		"name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+		"confirmed": { "const": "ai-oracle" },
+		"serviceRoute": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["consumer"],
+			"properties": {
+				"consumer": { "$ref": "#/definitions/consumer" },
+				"harness": { "$ref": "#/definitions/harness" },
+				"name": { "$ref": "#/definitions/name" },
+				"confirmed": { "$ref": "#/definitions/confirmed" },
+				"claimSeconds": { "type": "integer", "minimum": 1, "maximum": 86400 },
+				"sessionSeconds": { "type": "integer", "minimum": 60, "maximum": 86400 }
+			}
+		},
+		"typeRoute": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["consumer"],
+			"properties": {
+				"consumer": { "$ref": "#/definitions/consumer" },
+				"harness": { "$ref": "#/definitions/harness" },
+				"name": { "$ref": "#/definitions/name" },
+				"confirmed": { "$ref": "#/definitions/confirmed" }
+			}
+		}
+	}
+}

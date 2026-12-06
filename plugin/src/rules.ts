@@ -1,6 +1,6 @@
 import type { Store } from './store.ts'
 import type { Plan, PlanPatch, WorkerRule } from './types.ts'
-import { canonical, execute, one } from './store.ts'
+import { canonical, digest, execute, one } from './store.ts'
 import { requireCondition, requireWellFormed, schemaProblems } from './contracts.ts'
 import { newFields, patchList, planRequest } from './plans.ts'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
@@ -14,6 +14,10 @@ export const outsideRule = 'outside'
 export const defaultArea = 'Rules'
 export const maxAreaCharacters = 40
 const maxSourceCharacters = 40000
+
+export function ruleTextSha256(text: string) {
+	return digest(text)
+}
 
 export function storedRules(store: Store, planId: string) {
 	const row = one<{ origin: 'derived' | 'corrected' | 'harvested'; body: string }>(

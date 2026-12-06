@@ -16,7 +16,41 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  packaged-tests:
+    needs: release-source
+    if: ${{ !cancelled() && (needs.release-source.result == 'success' || needs.release-source.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    concurrency:
+      group: packaged-tests-${{ github.event.pull_request.number || github.run_id }}-${{ matrix.shard }}
+      cancel-in-progress: true
+    env:
+      CHECKMATE_BROWSER_EXECUTABLE: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 'lts/*'
+          cache: npm
+      - run: npm ci
+      - run: npm install -g @earendil-works/pi-coding-agent@1.5.2
+      - run: npm test -- --use-built-plugin --shard=${{ matrix.shard }}/4
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.shard }}
+          path: |
+            test-results/junit.xml
+            test-results/results.json
+          if-no-files-found: error
+          overwrite: true
+  verify-source:
     needs: release-source
     if: ${{ !cancelled() && (needs.release-source.result == 'success' || needs.release-source.result == 'skipped') }}
     runs-on: ubuntu-latest
@@ -25,7 +59,7 @@ jobs:
       contents: read
       pull-requests: read
     concurrency:
-      group: verify-${{ github.event.pull_request.number || github.run_id }}
+      group: verify-source-${{ github.event.pull_request.number || github.run_id }}
       cancel-in-progress: true
     env:
       CHECKMATE_BROWSER_EXECUTABLE: /usr/bin/google-chrome
@@ -39,14 +73,7 @@ jobs:
           node-version: 'lts/*'
           cache: npm
       - run: npm ci
-      - run: npm install -g @earendil-works/pi-coding-agent@1.5.2
-      - run: npm run phase:verify
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-results
-          path: test-results/junit.xml
-          if-no-files-found: ignore
+      - run: npm run static:check
       - name: Read the ui-change label of the pull request
         id: labels
         if: github.event_name == 'pull_request'
@@ -70,6 +97,28 @@ jobs:
           name: catalogue-diff
           path: ${{ runner.temp }}/checkmate-catalogue-diff
           if-no-files-found: ignore
+  verify:
+    needs: [packaged-tests, verify-source]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require each verify job to pass
+        env:
+          PACKAGED_TESTS: ${{ needs.packaged-tests.result }}
+          VERIFY_SOURCE: ${{ needs.verify-source.result }}
+        run: test "$PACKAGED_TESTS" = success && test "$VERIFY_SOURCE" = success
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 'lts/*'
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: test-results-*
+          path: test-results/shards
+      - run: node scripts/run-e2e.ts --aggregate test-results/shards
   release-source:
     if: >-
       (github.event_name == 'push' ||

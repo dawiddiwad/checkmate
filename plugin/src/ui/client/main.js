@@ -1,5 +1,5 @@
 import { attachActions } from './actions.js'
-import { attachBulk, showUndo } from './bulk.js'
+import { attachBulk } from './bulk.js'
 import { attachChat } from './chat.js'
 import { attachDock, dockRoom } from './dock.js'
 import { attachDrawer } from './drawer.js'
@@ -43,7 +43,6 @@ const docked = new window.ResizeObserver(() => dockRoom())
 for (const element of document.querySelectorAll('[data-bulk], [data-say-strip]')) docked.observe(element)
 dockRoom()
 document.querySelector('[data-find-open]').hidden = false
-showUndo()
 if (review && state.chosenBuild) applyBuild()
 restoreReviewPicks()
 syncRationale()

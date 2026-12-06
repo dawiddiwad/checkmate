@@ -4,6 +4,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { Refusal } from './contracts.ts'
 import { excerpt, stderrTail, usageOf } from './sessions.ts'
 import type { ChildCall, Env } from './sessions.ts'
+import { runHeld } from './processes.ts'
 
 export type Harness = 'claude' | 'pi'
 
@@ -58,21 +59,16 @@ export function piOverrideModelArgs(source: string[], model: string) {
 	return [...args, '--model', model]
 }
 
-export function resolvePiModelArgs(program: string, args: string[], cwd: string, env: Env): string[] {
-	const provider = piScopeProvider(args)
-	if (!provider) return args
+const providerProbe = '{"type":"get_state","id":"checkmate-provider"}\n'
+
+function providerProbeArgs(scope: string) {
+	return ['--no-mcp', '--no-session', '--mode', 'rpc', '--models', scope]
+}
+
+// The arguments with the model that Pi selected for the provider scope, from the output of the probe.
+function selectedModelArgs(args: string[], provider: string, stdout: string) {
 	const index = args.indexOf('--models')
-	const scope = args[index + 1]
-	const host = spawnSync(program, ['--no-mcp', '--no-session', '--mode', 'rpc', '--models', scope], {
-		cwd,
-		env,
-		encoding: 'utf8',
-		input: '{"type":"get_state","id":"checkmate-provider"}\n',
-		timeout: 10_000,
-		killSignal: 'SIGKILL',
-		maxBuffer: 1024 * 1024,
-	})
-	for (const line of host.stdout?.split('\n') ?? []) {
+	for (const line of stdout.split('\n')) {
 		let response
 		try {
 			response = JSON.parse(line)
@@ -92,6 +88,34 @@ export function resolvePiModelArgs(program: string, args: string[], cwd: string,
 			]
 	}
 	throw new Refusal('prohibited', `Pi could not select an available model for provider ${provider}.`)
+}
+
+export function resolvePiModelArgs(program: string, args: string[], cwd: string, env: Env): string[] {
+	const provider = piScopeProvider(args)
+	if (!provider) return args
+	const host = spawnSync(program, providerProbeArgs(args[args.indexOf('--models') + 1]), {
+		cwd,
+		env,
+		encoding: 'utf8',
+		input: providerProbe,
+		timeout: 10_000,
+		killSignal: 'SIGKILL',
+		maxBuffer: 1024 * 1024,
+	})
+	return selectedModelArgs(args, provider, host.stdout ?? '')
+}
+
+// The same for a runner: the probe is a held child, and the runner is not blocked while it runs.
+export async function resolvePiModelArgsHeld(program: string, args: string[], cwd: string, env: Env) {
+	const provider = piScopeProvider(args)
+	if (!provider) return args
+	const ran = await runHeld(program, providerProbeArgs(args[args.indexOf('--models') + 1]), {
+		cwd,
+		env,
+		input: providerProbe,
+		milliseconds: 10_000,
+	})
+	return selectedModelArgs(args, provider, ran.stdout)
 }
 
 export function piArgs(own: string[] = [], env: Env = process.env) {

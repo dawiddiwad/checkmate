@@ -1,15 +1,49 @@
 import type { Reply, Store } from './store.ts'
-import type { Exploration, Profile, Verification } from './types.ts'
+import type { Actions, Exploration, Profile, Verification, WorkQaExplore } from './types.ts'
 import type { ChildContext, ChildCall, Env } from './sessions.ts'
 import type { Charter, ExplorationEvent, OpenInput } from './explorations.ts'
 import type { TestLevel } from './levels.ts'
-import { explorationCost } from './costs.ts'
+import { explorationCost, explorationTotal } from './costs.ts'
 import { hostSession } from './actor.ts'
-import { all, closeStore, completed, one, openStore, saveBlob, write } from './store.ts'
+import { all, authorizeBeforeEffects, closeStore, completed, one, openStore, saveBlob, write } from './store.ts'
 import { Refusal, shellWord, requireCondition, requireWellFormed, schemaProblems } from './contracts.ts'
-import { addEvent, exploration, explorationEvents, insertExploration, workFolder } from './explorations.ts'
+import {
+	addEvent,
+	exploration,
+	explorationEvents,
+	explorationWork,
+	insertExploration,
+	workFolder,
+} from './explorations.ts'
+import type { BuiltinRun } from './work.ts'
+import {
+	cancelWork,
+	endLostProcesses,
+	hasOwnedProcesses,
+	heldByProcesses,
+	isHeld,
+	failWork,
+	finishWork,
+	guardWorkWrites,
+	guardWrites,
+	insertCancel,
+	insertWork,
+	listWork,
+	liveClaim,
+	lostText,
+	openDuplicate,
+	reportWork,
+	reserveRunner,
+	settleWork,
+	showWork,
+	startRunnerOf,
+	stateOfWork,
+} from './work.ts'
+import type { PhaseWork } from './explore-work.ts'
+import { journalEntryCount, phaseWork, workEntryCount } from './explore-work.ts'
 import type { Refused } from './journal.ts'
-import { firstRevision } from './testRevision.ts'
+import { exploredRevision } from './testRevision.ts'
+import { requireNoBuildWait, requireQaPlanFirst } from './plan-mode.ts'
 import {
 	explorationRow,
 	joinClaims,
@@ -27,7 +61,9 @@ import { piErrorText, piModelArgs, piOverrideModelArgs, piSavedModelEnv, piStder
 import {
 	requireEffort,
 	requireModel,
+	routeOf,
 	ruleTokens,
+	servicesSetting,
 	testerEffortText,
 	testerModelText,
 	testerRulesText,
@@ -36,7 +72,7 @@ import {
 import type { ModelCatalog } from './model-catalog.ts'
 import { discoverModelCatalog, effortArgs, resolvedEffort } from './model-catalog.ts'
 import { defaultLevel, testLevels } from './levels.ts'
-import { explorerActor, lastEntry, launchContext, recordSession, defaultRecorderTimeout } from './recorder.ts'
+import { explorerActor, lastEntry, launchContext, defaultRecorderTimeout, recordChildArgs } from './recorder.ts'
 import {
 	explorerBrief,
 	followBrief,
@@ -50,11 +86,12 @@ import {
 } from './briefs.ts'
 import { checkedRules, ruleSources, rulesNeeded, saveRules } from './rules.ts'
 import { dataFlags, findInstance, targetRevision } from './targets.ts'
-import { dataRules, markerFor, owe, requireDataFor, runPrepare, settleCleanups } from './resets.ts'
-import { isRecordedGroup, signalRecordedGroup, startOfGroup } from './processes.ts'
+import { dataRules, markerFor, requireDataFor } from './resets.ts'
+import { awaitLease, leaseRules, testerLimit } from './leases.ts'
+import { bornOf, endHeld, hold } from './processes.ts'
 import { storeFindingsRun } from './findingsRun.ts'
 import { changeOf, changedFiles } from './change.ts'
-import { requireValidRecipes, testerEnvironment, testerTools, toolFolders } from './recipes.ts'
+import { testerEnvironment, testerTools, toolFolders } from './recipes.ts'
 import { attachedServers } from './tool-servers.ts'
 import {
 	checkClaudeArgs,
@@ -62,11 +99,9 @@ import {
 	childArgs,
 	authenticationFailed,
 	authenticationHint,
-	callChild,
 	childEnv,
 	usageOf,
 	childHook,
-	exitOnSignal,
 	installedPluginId,
 	replyArray,
 	launchChild,
@@ -117,7 +152,7 @@ export type Launch = {
 	allow: string[]
 	timeoutSeconds: number
 	pluginHidden: boolean
-	path?: 'session'
+	path?: 'session' | 'consumer'
 	inheritPiTools?: boolean
 	toolIdentities: Record<string, { session: string; dataPrefix: string }>
 	toolFoldersBefore: string[]
@@ -129,6 +164,19 @@ const pollMilliseconds = 500
 const activityMilliseconds = 5000
 export const mergerActor = 'qa:merge'
 export const verifierActor = 'qa:verify'
+export const runningStates = ['starting', 'testing', 'recording', 'verifying', 'following']
+const stepItems = ['launch', 'turn', 'end', 'rules', 'record', 'merge', 'verify', 'follow-turn']
+const itemStatus: Record<string, 'started' | 'completed' | 'skipped'> = {
+	started: 'started',
+	completed: 'completed',
+	skipped: 'skipped',
+}
+
+type WorkItem = NonNullable<NonNullable<Actions['report_work']>['items']>[number]
+type ClaimedWork = { workId: string; token: string }
+
+// Only the runner of a built-in work (work run) sets this claim. Without it, report sends nothing.
+let claim: { token: string; seq: number; signal: AbortSignal } | undefined
 
 function hostArg(args: string[], flag: string) {
 	for (const [index, arg] of args.entries()) {
@@ -172,11 +220,14 @@ export function launchPlan(
 	env: Env,
 	savedModel = '',
 	preferSaved = false,
-	savedEffort = ''
+	savedEffort = '',
+	local = true,
+	testerLimit = Infinity
 ): Omit<Launch, 'toolIdentities' | 'toolFoldersBefore'> {
 	const level = input.level ?? profile.explore?.level ?? defaultLevel
 	const row = testLevels[level]
-	const explorers = input.explorers ?? profile.explore?.explorers ?? row.explorers
+	// A work starts as many testers as the account pools of its instance can serve.
+	const explorers = Math.min(input.explorers ?? profile.explore?.explorers ?? row.explorers, testerLimit)
 	const testSeconds = input.minutes ? input.minutes * 60 : row.testSeconds
 	const testerModels = Object.entries(input.testerModels ?? {}).flatMap(([name, text]) => {
 		requireWellFormed(typeof text === 'string', `Give a model ID for tester ${name}.`)
@@ -206,8 +257,25 @@ export function launchPlan(
 			path: 'session',
 		}
 	}
+	// A consumer that is not built in owns its host, model and permissions. The request checks none of them.
+	if (!local) {
+		return {
+			level,
+			explorers,
+			model: null,
+			modelFrom: 'agent',
+			verifier: row.verifier,
+			context: { hiddenPlugin: null, claudeArgs: [] },
+			allow: [],
+			studySeconds: row.studySeconds,
+			testSeconds,
+			timeoutSeconds: 0,
+			pluginHidden: false,
+			path: 'consumer',
+		}
+	}
 	const harness = selectedHarness(env)
-	const inheritPiTools = harness === 'pi' && (input.inheritPiTools || hostSession(env) || !input.allow.length)
+	const inheritPiTools = harness === 'pi' && (input.inheritPiTools ?? (hostSession(env) || !input.allow.length))
 	const names = explorerNames(explorers)
 	for (const [name, model] of testerModels) {
 		requireWellFormed(names.includes(name), `Unknown tester ${name} for this exploration.`)
@@ -363,6 +431,7 @@ export function keepWorkFiles(store: Store, actor: string, explorationId: string
 		)
 		return { reply: completed(explorationId), subjects: [`exploration:${explorationId}`] }
 	})
+	report(store, actor, workItems({ step: 'files', explorer, status: 'completed', detail: { files: input.files } }))
 }
 
 function removeIfEmpty(folder: string) {
@@ -390,21 +459,163 @@ export function removeWork(store: Store, explorationId: string) {
 	removeIfEmpty(join(store.workspace, '.checkmate', 'tmp'))
 }
 
-function startSupervisor(store: Store, explorationId: string, actor: string, env: Env, extra: string[] = []) {
-	const folder = join(store.workspace, '.checkmate', 'tmp')
-	mkdirSync(folder, { recursive: true })
-	const log = openSync(join(folder, `explore-${explorationId}.log`), 'a')
-	const child = spawn(
-		process.execPath,
-		[checkmateScript(), 'explore', 'drive', explorationId, '--workspace', store.workspace, ...extra],
-		{
-			cwd: store.workspace,
-			env: { ...env, CHECKMATE_ACTOR: actor },
-			detached: true,
-			stdio: ['ignore', log, log],
+type StartedLaunch = Pick<
+	Launch,
+	'level' | 'explorers' | 'model' | 'verifier' | 'studySeconds' | 'testSeconds' | 'pluginHidden' | 'path'
+>
+
+function startReply(
+	store: Store,
+	explorationId: string,
+	launch: StartedLaunch,
+	work?: { workId: string; recorded: boolean },
+	builtin = true
+) {
+	const row = explorationRow(store, explorationId)
+	return completed(explorationId, {
+		explorationId,
+		planId: row.plan_id,
+		build: row.build,
+		mode: row.mode,
+		instanceId: row.instance_id,
+		charter: JSON.parse(row.charter) as Charter,
+		level: launch.level,
+		explorers: launch.explorers,
+		model: launch.model,
+		verifier: launch.verifier,
+		studySeconds: launch.studySeconds,
+		testSeconds: launch.testSeconds,
+		pluginHidden: launch.pluginHidden,
+		path: launch.path ?? 'process',
+		next: [
+			!builtin && work
+				? `checkmate work show ${work.workId}`
+				: `checkmate explore ${launch.path === 'session' ? 'next' : 'wait'} ${explorationId}`,
+		],
+		...(work ?? {}),
+	})
+}
+
+// The input of a start, with the change and the scope that it names.
+export function startInput(store: Store, given: StartInput) {
+	const change = changeOf(store.workspace, given)
+	return {
+		...given,
+		change,
+		scope: given.scope ?? (change ? changedFiles(store.workspace, change) : []),
+	}
+}
+
+// The request of an exploration inside a write transaction. A person and a link request through it. ended is the
+// work whose end requests this one: its claim has just ended in this write, and its processes end after it.
+// The lease of the new work waits for them. The caller starts the runner.
+export function insertExplorationRequest(
+	store: Store,
+	operationId: string,
+	at: string,
+	writer: string,
+	input: ReturnType<typeof startInput>,
+	env: Env,
+	preferSavedModel: boolean,
+	ended?: string,
+	cause: string | null = null
+) {
+	const key = `qa.explore:${input.planId}:${input.build}`
+	const open = openDuplicate(store, 'qa.explore', key, new Date(at))
+	if (open) {
+		const { explorationId } = open.body.input as WorkQaExplore
+		const launch = startOf(explorationEvents(store, explorationId))!
+		return {
+			reply: startReply(
+				store,
+				explorationId,
+				launch,
+				{ workId: open.body.workId, recorded: false },
+				launch.path !== 'consumer'
+			),
+			subjects: [] as string[],
+			workId: open.body.workId,
+			recorded: false,
+			builtin: false,
 		}
+	}
+	// A test in a host session is work that the session claims. No runner runs it.
+	const session = Boolean(input.session)
+	const builtin = !session && routeOf(store, 'qa.explore').consumer === 'builtin'
+	const local = builtin || session
+	if (builtin) requireChild(env, selectedHarness(env))
+	requireFreePlan(store, input.planId, at)
+	requireNoLostProcesses(store, ended)
+	requireNoBuildWait(store, input.planId)
+	requireQaPlanFirst(store, input.planId)
+	const opened = insertExploration(store, input, operationId, at)
+	const row = explorationRow(store, opened.explorationId)
+	const exploredProfile = targetRevision(store, row.target_id).profile
+	requireDataFor(
+		exploredProfile,
+		exploredProfile.allowedOperations,
+		`Exploration ${row.exploration_id}`,
+		dataFlags(store, row.target_id)
 	)
-	child.unref()
+	const savedModel = session ? '' : testerModelText(store, selectedHarness(env))
+	const savedEffort = session ? '' : testerEffortText(store, selectedHarness(env))
+	const launch = launchPlan(
+		targetRevision(store, row.target_id, row.target_revision).profile,
+		input,
+		env,
+		savedModel,
+		preferSavedModel,
+		savedEffort,
+		local,
+		testerLimit(store, row.target_id, row.instance_id)
+	)
+	const marker = markerFor(store, opened.explorationId)
+	// A test gets its data at the grant of its lease: the prepare command runs there, for each consumer.
+	const rules = dataRules(store.workspace, exploredProfile.reset, marker)
+	if (launch.inheritPiTools && !launch.allow.length) launch.allow = ruleTokens(testerRulesText(store, 'pi'))
+	const toolUsers = [...explorerNames(launch.explorers), ...(launch.verifier ? ['verify'] : [])]
+	const workId = insertWork(store, operationId, at, writer, {
+		type: 'qa.explore',
+		subject: opened.planId,
+		input: {
+			explorationId: opened.explorationId,
+			build: opened.build,
+			instance: opened.instanceId,
+			level: launch.level,
+			testers: launch.explorers,
+		},
+		cause,
+		dedupeKey: key,
+		deadlineSeconds: null,
+		attempts: 1,
+	}).body.workId
+	addEvent(
+		store,
+		opened.explorationId,
+		{
+			step: 'start',
+			explorer: null,
+			status: 'started',
+			detail: {
+				...launch,
+				dataRules: rules,
+				toolIdentities: Object.fromEntries(toolUsers.map((name) => [name, toolIdentity(marker, name)])),
+				toolFoldersBefore: explorationToolFolders(store, opened.explorationId).filter((name) =>
+					existsSync(join(store.workspace, name))
+				),
+			},
+		},
+		operationId,
+		at,
+		workId
+	)
+	return {
+		reply: startReply(store, opened.explorationId, launch, { workId, recorded: true }, local),
+		subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`, `work:${workId}`],
+		workId,
+		recorded: true,
+		builtin,
+	}
 }
 
 export function startExploration(
@@ -414,112 +625,34 @@ export function startExploration(
 	env: Env,
 	preferSavedModel = false
 ) {
-	if (!given.session) env = workspaceEnv(store, env)
-	const change = changeOf(store.workspace, given)
-	const input = {
-		...given,
-		change,
-		scope: given.scope ?? (change ? changedFiles(store.workspace, change) : []),
-	}
-	const reply = write(store, { actor, command: 'explore start', subject: input.planId, input }, (operationId, at) => {
-		if (input.explorationId)
-			requireValidRecipes(
-				store.workspace,
-				exploration(store, input.explorationId).charter.tools.map(({ name }) => name)
-			)
-		if (!input.session) {
-			requireChild(env, selectedHarness(env))
-			for (const { exploration_id: id } of all<{ exploration_id: string }>(
-				store,
-				'SELECT exploration_id FROM explorations WHERE plan_id = ?',
-				input.planId
-			))
-				recoverWorkers(store, id)
-		}
-		const opened = input.explorationId
-			? finishable(store, input.explorationId)
-			: insertExploration(store, input, operationId, at)
-		const row = explorationRow(store, opened.explorationId)
-		const exploredProfile = targetRevision(store, row.target_id).profile
-		requireDataFor(
-			exploredProfile,
-			exploredProfile.allowedOperations,
-			`Exploration ${row.exploration_id}`,
-			dataFlags(store, row.target_id)
-		)
-		const savedModel = input.session ? '' : testerModelText(store, selectedHarness(env))
-		const savedEffort = input.session ? '' : testerEffortText(store, selectedHarness(env))
-		const launch = launchPlan(
-			targetRevision(store, row.target_id, row.target_revision).profile,
-			input,
-			env,
-			savedModel,
-			preferSavedModel,
-			savedEffort
-		)
-		const marker = markerFor(store, opened.explorationId)
-		const facts = runPrepare(store.workspace, exploredProfile.reset, marker)
-		owe(store, opened.explorationId, exploredProfile.reset)
-		const rules = dataRules(store.workspace, exploredProfile.reset, marker, facts)
-		if (launch.inheritPiTools && !launch.allow.length) launch.allow = ruleTokens(testerRulesText(store, 'pi'))
-		const toolUsers = [...explorerNames(launch.explorers), ...(launch.verifier ? ['verify'] : [])]
-		addEvent(
-			store,
-			opened.explorationId,
-			{
-				step: 'start',
-				explorer: null,
-				status: 'started',
-				detail: {
-					...launch,
-					dataRules: rules,
-					toolIdentities: Object.fromEntries(toolUsers.map((name) => [name, toolIdentity(marker, name)])),
-					toolFoldersBefore: explorationToolFolders(store, opened.explorationId).filter((name) =>
-						existsSync(join(store.workspace, name))
-					),
-				},
-			},
-			operationId,
-			at
-		)
-		return {
-			reply: completed(opened.explorationId, {
-				...opened,
-				level: launch.level,
-				explorers: launch.explorers,
-				model: launch.model,
-				verifier: launch.verifier,
-				studySeconds: launch.studySeconds,
-				testSeconds: launch.testSeconds,
-				pluginHidden: launch.pluginHidden,
-				path: launch.path ?? 'process',
-				next: [`checkmate explore ${input.session ? 'next' : 'wait'} ${opened.explorationId}`],
-			}),
-			subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`],
-		}
+	authorizeBeforeEffects(store, { command: 'explore start', subject: given.planId })
+	recoverEnded(store)
+	if (!given.session) env = workspaceEnv(store, requestEnv(store, env, 'qa.explore'))
+	const input = startInput(store, given)
+	const operation = { actor, command: 'explore start', subject: input.planId, input }
+	let reserved = false
+	const reply = write(store, operation, (operationId, at, writer) => {
+		const requested = insertExplorationRequest(store, operationId, at, writer, input, env, preferSavedModel)
+		if (requested.builtin) reserved = reserveRunner(store.workspace, requested.workId, 0)
+		return { reply: requested.reply, subjects: requested.subjects }
 	})
-	if (!input.session) startSupervisor(store, reply.subject, actor!, env)
-	return reply
+	return withRunner(store, reply, { ...env, CHECKMATE_ACTOR: actor }, reserved)
 }
 
-function finishable(store: Store, explorationId: string) {
-	const row = explorationRow(store, explorationId)
-	requireCondition(
-		!startOf(explorationEvents(store, explorationId)),
-		`Exploration ${explorationId} has started already.`,
-		`Run checkmate explore wait ${explorationId}.`
-	)
-	return { explorationId, planId: row.plan_id, build: row.build, mode: row.mode, instanceId: row.instance_id }
+// The request reserves the runner of a new work inside its transaction. So no other process starts it, and
+// the runner always gets the environment of the requester: the same one that the request checked.
+function withRunner(store: Store, reply: Reply, env: Env, reserved: boolean): Reply {
+	if (reply.data.recorded !== true) return reply
+	const runner = startRunnerOf(store, reply.data.workId as string, env, reserved)
+	return { ...reply, data: { ...reply.data, runner } }
 }
 
-export function finishExploration(
-	store: Store,
-	actor: string | undefined,
-	input: Omit<StartInput, 'planId' | 'build'> & { explorationId: string },
-	env: Env
-) {
-	const row = explorationRow(store, input.explorationId)
-	return startExploration(store, actor, { ...input, planId: row.plan_id, build: row.build, explorers: 0 }, env)
+// A harness that the QA route of the type names wins over the environment of the requester and over the
+// workspace setting.
+export function requestEnv(store: Store, env: Env, type: string): Env {
+	const services = servicesSetting(store)
+	const route = services.types[type] ?? services.qa
+	return route.consumer === 'builtin' && route.harness ? { ...env, CHECKMATE_HARNESS: route.harness } : env
 }
 
 function event(store: Store, actor: string, explorationId: string, item: Omit<ExplorationEvent, 'at'>) {
@@ -529,6 +662,77 @@ function event(store: Store, actor: string, explorationId: string, item: Omit<Ex
 			addEvent(store, explorationId, item, operationId, at)
 		return { reply: completed(explorationId), subjects: [`exploration:${explorationId}`] }
 	})
+	const items = workItems(item)
+	if (items.length) report(store, actor, items)
+}
+
+function report(store: Store, actor: string, items: WorkItem[]) {
+	if (!claim) return
+	reportWork(store, actor, { token: claim.token, seq: ++claim.seq, items })
+}
+
+function usageItems(detail: Record<string, unknown>): WorkItem[] {
+	const models = Array.isArray(detail.observedModels)
+		? detail.observedModels.filter((model): model is string => typeof model === 'string' && /\S/.test(model))
+		: []
+	const cost = detail.costUsd
+	const usage = {
+		...(models.length ? { observedModels: models.slice(-20) } : {}),
+		...(typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? { costUsd: cost } : {}),
+		...(typeof detail.costPartial === 'boolean' ? { costPartial: detail.costPartial } : {}),
+		...(typeof detail.modelFallback === 'string' && /\S/.test(detail.modelFallback)
+			? { modelFallback: detail.modelFallback }
+			: {}),
+	}
+	return Object.keys(usage).length ? [{ kind: 'usage', ...usage }] : []
+}
+
+function activityItem(explorer: string | null, text: string): WorkItem[] {
+	const line = text.replace(/\s+/g, ' ').trim().slice(0, 500)
+	return line ? [{ kind: 'activity', ...(explorer ? { who: explorer } : {}), text: line }] : []
+}
+
+const names = (value: unknown) => (Array.isArray(value) ? value.map((item) => String(item?.name ?? item)) : [])
+
+export function workItems(item: Omit<ExplorationEvent, 'at'>): WorkItem[] {
+	const { step, explorer, status, detail } = item
+	if (step === 'supervisor' || step === 'child')
+		return typeof detail.pid === 'number' && typeof detail.born === 'number'
+			? [{ kind: 'process', pid: detail.pid, born: String(detail.born) }]
+			: []
+	if (step === 'activity') return activityItem(explorer, typeof detail.activity === 'string' ? detail.activity : '')
+	if (step === 'files' && names(detail.files).length)
+		return activityItem(explorer, `Kept ${names(detail.files).join(', ')}.`)
+	if (step === 'stray' && names(detail.names).length)
+		return activityItem(explorer, `New top-level files in the workspace: ${names(detail.names).join(', ')}.`)
+	if (step === 'stop') return [{ kind: 'step', step, ...(explorer ? { who: explorer } : {}), status: 'skipped' }]
+	if (!stepItems.includes(step)) return []
+	return [
+		{ kind: 'step', step, ...(explorer ? { who: explorer } : {}), status: itemStatus[status] ?? 'failed' },
+		...usageItems(detail),
+	]
+}
+
+function claimLost(store: Store, token: string) {
+	try {
+		liveClaim(store, token)
+		return false
+	} catch {
+		return true
+	}
+}
+
+function logUnlessLost(store: Store, error: unknown) {
+	if (!claim || !claimLost(store, claim.token)) console.error(error instanceof Error ? error.message : String(error))
+}
+
+function stopIfAborted() {
+	claim?.signal.throwIfAborted()
+}
+
+function discoverCatalog(harness: Harness, workspace: string, env: Env, retryForEffort: boolean) {
+	stopIfAborted()
+	return discoverModelCatalog(harness, workspace, env, retryForEffort, claim?.signal)
 }
 
 export function startOf(events: ExplorationEvent[]) {
@@ -537,15 +741,15 @@ export function startOf(events: ExplorationEvent[]) {
 
 function noteChild(store: Store, actor: string, explorationId: string, explorer: string | null) {
 	return (pid: number) => {
-		const born = startOfGroup(pid)
+		const born = bornOf(pid)
 		event(store, actor, explorationId, {
 			step: 'child',
 			explorer,
 			status: 'started',
 			detail: { pid, ...(born ? { born } : {}) },
 		})
-		if (explorer && testerStopOf(explorationEvents(store, explorationId), explorer))
-			signalRecordedGroup(pid, born, 'SIGTERM')
+		// A tester that was stopped before it started ends now. This process holds it.
+		if (explorer && testerStopOf(explorationEvents(store, explorationId), explorer)) endHeld(pid)
 	}
 }
 
@@ -593,13 +797,17 @@ function watchWork(store: Store, actor: string, explorationId: string, explorer:
 		const now = workFiles(folder)
 		const changed = [...now].filter(([name, size]) => known.get(name) !== size).map(([name]) => name)
 		known = now
-		if (changed.length)
+		if (!changed.length) return
+		try {
 			event(store, actor, explorationId, {
 				step: 'activity',
 				explorer,
 				status: 'started',
 				detail: { turn, activity: activityLine(turn, changed, now.size) },
 			})
+		} catch (error) {
+			logUnlessLost(store, error)
+		}
 	}
 	const timer = setInterval(check, activityMilliseconds)
 	return {
@@ -632,6 +840,7 @@ async function watchedTurns<T>(
 	const rules = launch.context.harness === 'pi' ? launch.allow : [...launch.allow, ...work.grant]
 	const watch = watchWork(store, actor, explorationId, explorer, initialTurn)
 	const turn = (tester: ChildContext, own: string[], prompt: string, name: string) => {
+		stopIfAborted()
 		const hook = childHook(store.workspace, explorationId, explorer)
 		const context = {
 			...tester,
@@ -684,7 +893,13 @@ async function launchExplorers(
 		const { folder, grant, dataPrefix } = work
 		const brief = explorerBrief(
 			store.workspace,
-			{ ...opened.charter, dataRules: launch.dataRules },
+			{
+				...opened.charter,
+				dataRules: [
+					...(launch.dataRules ?? []),
+					...leaseRules(store, explorationId, explorerNames(launch.explorers).indexOf(explorer)),
+				],
+			},
 			entries,
 			dataPrefix,
 			folder,
@@ -763,23 +978,57 @@ async function launchExplorers(
 	return ended
 }
 
-export function recordExplorers(
+function recordReply(output: string) {
+	try {
+		const reply = JSON.parse(output) as Record<string, unknown>
+		if (typeof reply.status === 'string') return { status: reply.status, detail: reply }
+	} catch {}
+	return { status: 'operational_error', detail: {} }
+}
+
+function recordChild(
 	store: Store,
 	actor: string,
+	token: string,
+	explorationId: string,
+	explorer: string,
+	session: string,
+	env: Env
+) {
+	stopIfAborted()
+	return new Promise<{ status: string; detail: Record<string, unknown> }>((resolve) => {
+		const child = spawn(process.execPath, [checkmateScript(), ...recordChildArgs], {
+			cwd: store.workspace,
+			env: { ...env, CHECKMATE_ACTOR: actor, CHECKMATE_WORK: token },
+			stdio: ['pipe', 'pipe', 'inherit'],
+			detached: true,
+		})
+		hold(child)
+		child.stdin.on('error', () => {})
+		child.stdin.end(JSON.stringify({ explorationId, explorer, session, timeoutSeconds: defaultRecorderTimeout }))
+		let output = ''
+		child.stdout.setEncoding('utf8')
+		child.stdout.on('data', (text: string) => (output += text))
+		child.on('error', () => resolve(recordReply('')))
+		child.on('close', () => resolve(recordReply(output)))
+	})
+}
+
+export async function recordExplorers(
+	store: Store,
+	actor: string,
+	work: ClaimedWork,
 	explorationId: string,
 	sessions: Array<{ explorer: string; session: string }>,
 	env: Env
 ) {
-	return sessions.map(
-		({ explorer, session }) =>
-			recordSession(
-				store,
-				actor,
-				{ explorationId, explorer, session, timeoutSeconds: defaultRecorderTimeout },
-				env,
-				store.workspace
-			).status
-	)
+	const statuses: string[] = []
+	for (const { explorer, session } of sessions) {
+		const { status, detail } = await recordChild(store, actor, work.token, explorationId, explorer, session, env)
+		report(store, actor, workItems({ step: 'record', explorer, status, detail }))
+		statuses.push(status)
+	}
+	return statuses
 }
 
 export function mergeInput(store: Store, explorationId: string, after = 0) {
@@ -816,39 +1065,41 @@ export function unplacedReports(store: Store, explorationId: string, after = 0) 
 	return unplacedMatches(journal(store, opened.plan_id), planClaims(store, opened.plan_id), opened.build, after)
 }
 
-function mergeReports(store: Store, actor: string, explorationId: string, launch: Launch, env: Env, after = 0) {
+async function mergeReports(store: Store, actor: string, explorationId: string, launch: Launch, env: Env, after = 0) {
 	const input = mergeInput(store, explorationId, after)
 	if (!input) return
 	const session = randomUUID()
 	const executable = requireChild(env, launch.context.harness)
 	const call = (args: string[], prompt: string) => {
+		stopIfAborted()
 		const hook = childHook(store.workspace, explorationId, 'merge')
 		const context = { ...launch.context, hook }
-		return callChild(
+		return launchChild(
 			executable,
 			childArgs(context, args),
 			prompt,
 			store.workspace,
 			childEnv(env, {}, hook, context),
 			defaultRecorderTimeout,
+			undefined,
 			context.harness
 		)
 	}
 	const log = (reply: unknown[] | undefined) => logMerge(store, explorationId, reply)
 	const calls = [
-		call(
+		await call(
 			['--session-id', session],
 			mergerPrompt(input.build, input.defects, input.groups, input.questions, input.earlier)
 		),
 	]
 	let refusals = calls[0].failure ? [] : log(replyArray(calls[0].result))
 	if (refusals.length) {
-		calls.push(call(['--resume', session], repairPrompt(refusals)))
+		calls.push(await call(['--resume', session], repairPrompt(refusals)))
 		refusals = log(replyArray(calls.at(-1)!.result))
 	}
 	const unplaced = calls.some((item) => item.failure) ? [] : unplacedReports(store, explorationId, after)
 	if (unplaced.length) {
-		calls.push(call(['--resume', session], mergeAgainPrompt(unplaced)))
+		calls.push(await call(['--resume', session], mergeAgainPrompt(unplaced)))
 		refusals = [...refusals, ...log(replyArray(calls.at(-1)!.result))]
 	}
 	const failure = calls.find((item) => item.failure)?.failure
@@ -870,30 +1121,32 @@ function mergeReports(store: Store, actor: string, explorationId: string, launch
 	})
 }
 
-function deriveRules(store: Store, actor: string, explorationId: string, launch: Launch, env: Env) {
+async function deriveRules(store: Store, actor: string, explorationId: string, launch: Launch, env: Env) {
 	const opened = exploration(store, explorationId)
 	if (!rulesNeeded(store, opened.plan_id)) return
 	const sources = ruleSources(store, opened.plan_id)
 	const names = sources.filter((source) => source.text !== null).map((source) => source.name)
 	const session = randomUUID()
 	const call = (args: string[], prompt: string) => {
+		stopIfAborted()
 		const hook = childHook(store.workspace, explorationId, 'rules')
 		const context = { ...launch.context, hook }
-		return callChild(
+		return launchChild(
 			requireChild(env, context.harness),
 			childArgs(context, args),
 			prompt,
 			store.workspace,
 			childEnv(env, {}, hook, context),
 			defaultRecorderTimeout,
+			undefined,
 			context.harness
 		)
 	}
-	const calls = [call(['--session-id', session], rulesPrompt(opened.charter.goal, sources))]
+	const calls = [await call(['--session-id', session], rulesPrompt(opened.charter.goal, sources))]
 	const first = checkedRules(replyArray(calls[0].result), names)
 	let checked = first
 	if (!calls[0].failure && first.refusals.length) {
-		calls.push(call(['--resume', session], rulesRepairPrompt(first.refusals)))
+		calls.push(await call(['--resume', session], rulesRepairPrompt(first.refusals)))
 		const again = checkedRules(replyArray(calls[1].result), names)
 		if (again.rules.length) checked = again
 	}
@@ -920,6 +1173,7 @@ function deriveRules(store: Store, actor: string, explorationId: string, launch:
 		addEvent(store, explorationId, item, operationId, at)
 		return { reply: completed(explorationId), subjects: [`exploration:${explorationId}`, `plan:${opened.plan_id}`] }
 	})
+	report(store, actor, workItems(item))
 }
 
 export function verifiedEntries(reply: unknown[] | undefined, ids: Set<string>) {
@@ -955,7 +1209,7 @@ export function verifyInput(store: Store, explorationId: string, after = 0) {
 		items,
 		entries: entryValues(store, explorationId),
 		operations: opened.charter.operations,
-		dataRules: launch.dataRules ?? [],
+		dataRules: [...(launch.dataRules ?? []), ...leaseRules(store, explorationId)],
 		dataPrefix: launch.toolIdentities.verify.dataPrefix,
 	}
 }
@@ -967,6 +1221,7 @@ async function verifyClaims(store: Store, actor: string, explorationId: string, 
 	const session = randomUUID()
 	const brief = verifierBrief(items, input.entries, input.operations, input.dataRules, input.dataPrefix)
 	const ask = (own: string[], prompt: string) => {
+		stopIfAborted()
 		const hook = childHook(store.workspace, explorationId, 'verify')
 		const context = { ...launch.context, deny: storeDenyRules, hook }
 		return launchChild(
@@ -1035,25 +1290,116 @@ function storeFindings(store: Store, actor: string, explorationId: string) {
 	}
 }
 
-export async function driveExploration(workspace: string, explorationId: string, env: Env) {
-	exitOnSignal()
-	const store = openStore(workspace)
-	const actor = env.CHECKMATE_ACTOR ?? 'checkmate'
+// Ends each tester that a person stopped. This process started the testers and holds them, so it is the
+// one process that ends a tester while the claim is live.
+// Ends the children of each stopped tester, and reports each tester stop once.
+function endStoppedTesters(
+	store: Store,
+	actor: string,
+	explorationId: string,
+	done: Set<number>,
+	reported: Set<string>
+) {
+	const events = explorationEvents(store, explorationId)
+	for (const item of events) {
+		const pid = item.detail.pid
+		if (item.step !== 'child' || !item.explorer || typeof pid !== 'number' || done.has(pid)) continue
+		const stop = testerStopOf(events, item.explorer)
+		if (!stop) continue
+		done.add(pid)
+		endHeld(pid)
+		if (reported.has(item.explorer)) continue
+		reported.add(item.explorer)
+		report(store, actor, workItems(stop))
+	}
+}
+
+export async function driveWork(run: BuiltinRun) {
+	const store = openStore(run.workspace)
+	const actor = run.work.requestedBy
+	const work = { workId: run.work.workId, token: run.token }
+	const { explorationId } = run.work.input as { explorationId: string }
+	// The runner aborts the signal after the end of the claim is stored, and ends the children. This
+	// process writes nothing then.
+	const keep = () => keepToolFolders(store, explorationId)
+	run.signal.addEventListener('abort', keep, { once: true })
+	claim = { token: run.token, seq: 0, signal: run.signal }
+	let heartbeat: NodeJS.Timeout | undefined
+	const stopped = new Set<number>()
+	const stopReported = new Set<string>()
+	const stops = setInterval(() => {
+		try {
+			endStoppedTesters(store, actor, explorationId, stopped, stopReported)
+		} catch (error) {
+			logUnlessLost(store, error)
+		}
+	}, 500)
+	try {
+		guardWorkWrites(store, run.token)
+		const { claimSeconds } = liveClaim(store, run.token).claim
+		heartbeat = setInterval(() => {
+			try {
+				report(store, actor, [])
+			} catch (error) {
+				logUnlessLost(store, error)
+			}
+		}, claimSeconds * 250)
+		if (!(await holdLease(store, actor, run))) return
+		if (run.work.type === 'qa.follow') await driveFollow(store, actor, work, explorationId, run.env)
+		else await driveExploration(store, actor, work, explorationId, run.env)
+	} catch (error) {
+		// An error after the claim was lost is the lost claim. The runner reads how the claim ended.
+		if (!claimLost(store, run.token)) throw error
+	} finally {
+		clearInterval(heartbeat)
+		clearInterval(stops)
+		run.signal.removeEventListener('abort', keep)
+		store.work = undefined
+		claim = undefined
+		closeStore(store)
+	}
+}
+
+// The work touches the target only with its lease: a slot of the instance and the accounts of its testers.
+// While another work holds them, this work waits under its claim and reports why. A refused lease fails
+// the work.
+async function holdLease(store: Store, actor: string, run: BuiltinRun) {
+	let told = ''
+	const leased = await awaitLease(store, actor, {
+		token: run.token,
+		signal: run.signal,
+		waiting: (waitsFor) => {
+			const text = `Waits for a lease. ${waitsFor[0] ?? ''}`.trim().slice(0, 500)
+			if (text === told) return
+			told = text
+			report(store, actor, [{ kind: 'activity', text }])
+		},
+	})
+	if ('grant' in leased) return true
+	failWork(store, actor, { token: run.token, cause: 'resource_unavailable', reasons: leased.refused.slice(0, 10) })
+	return false
+}
+
+function hostHint(launch: Launch) {
+	return launch.context.harness === 'pi' ? piAuthenticationHint : authenticationHint
+}
+
+async function driveExploration(store: Store, actor: string, work: ClaimedWork, explorationId: string, env: Env) {
 	try {
 		event(store, actor, explorationId, {
 			step: 'supervisor',
 			explorer: null,
 			status: 'started',
-			detail: { pid: process.pid, born: startOfGroup(process.pid) },
+			detail: { pid: process.pid, born: bornOf(process.pid) },
 		})
 		const started = startOf(explorationEvents(store, explorationId))
 		if (!started) throw new Refusal('prohibited', `Exploration ${explorationId} has no start.`)
 		if (stopOf(explorationEvents(store, explorationId))) return
 		const catalog =
 			started.explorers || started.verifier
-				? await discoverModelCatalog(
+				? await discoverCatalog(
 						started.context.harness ?? 'claude',
-						workspace,
+						store.workspace,
 						env,
 						hasSavedEffort(started)
 					).catch(() => undefined)
@@ -1061,16 +1407,17 @@ export async function driveExploration(workspace: string, explorationId: string,
 		if (stopOf(explorationEvents(store, explorationId))) return
 		const launch = { ...started, context: contextForEffort(started.context, catalog, started.effort ?? '') }
 		if (launch.explorers) {
-			deriveRules(store, actor, explorationId, launch, env)
+			await deriveRules(store, actor, explorationId, launch, env)
 			const ended = await launchExplorers(store, actor, explorationId, started, env, catalog)
 			const stops = explorationEvents(store, explorationId).filter(
 				(item) => item.step === 'stop' && item.explorer !== null
 			)
 			const lastStop = stops.length === ended.length ? stops.at(-1) : undefined
 			if (!lastStop)
-				recordExplorers(
+				await recordExplorers(
 					store,
 					actor,
+					work,
 					explorationId,
 					ended.filter(
 						(item) => item.calls.length === 2 && item.calls[1].failure?.[0] !== 'operational_error'
@@ -1080,11 +1427,10 @@ export async function driveExploration(workspace: string, explorationId: string,
 			for (const { explorer } of ended) keepWorkFiles(store, actor, explorationId, explorer, 'test')
 			if (lastStop) {
 				keepToolFolders(store, explorationId)
-				event(store, actor, explorationId, {
-					step: 'done',
-					explorer: null,
-					status: 'stopped',
-					detail: { reason: stopText(lastStop) },
+				// The cancel writes the stop of the exploration in its own transaction.
+				cancelWork(store, lastStop.detail.actor as string, {
+					workId: work.workId,
+					reason: (lastStop.detail.reason as string) || 'Each tester was stopped.',
 				})
 				return
 			}
@@ -1092,54 +1438,44 @@ export async function driveExploration(workspace: string, explorationId: string,
 		const ok = explorationEvents(store, explorationId).filter(
 			(item) => item.step === 'record' && item.status === 'completed'
 		).length
-		if (ok) {
-			mergeReports(store, actor, explorationId, launch, env)
-			if (launch.verifier) await verifyClaims(store, actor, explorationId, launch, env)
-			removeWork(store, explorationId)
-		} else keepToolFolders(store, explorationId)
-		const revision = ok
-			? firstRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
-			: null
-		const findings =
-			ok && explorationStatus(store, explorationId).path !== 'session'
-				? storeFindings(store, actor, explorationId)
-				: null
-		event(store, actor, explorationId, {
-			step: 'done',
-			explorer: null,
-			status: ok ? 'completed' : 'failed',
-			detail: {
-				recorded: ok,
-				...(findings
-					? { findingsRun: findings.runId, ...(findings.reason ? { findingsReason: findings.reason } : {}) }
-					: {}),
-				...(revision?.reason ? { revisionReason: revision.reason } : {}),
-				...(ok
-					? {}
-					: {
-							reason: hostAuthentication(store, explorationId)
-								? 'Host authentication: no session could log in.'
-								: 'No explorer session was recorded.',
-						}),
-				...(!ok && hostAuthentication(store, explorationId)
-					? { hint: launch.context.harness === 'pi' ? piAuthenticationHint : authenticationHint }
-					: {}),
-			},
-		})
+		if (!ok) {
+			keepToolFolders(store, explorationId)
+			const authentication = hostAuthentication(store, explorationId)
+			const reason = authentication
+				? 'Host authentication: no session could log in.'
+				: 'No explorer session was recorded.'
+			failWork(
+				store,
+				actor,
+				{ token: work.token, cause: 'agent_unavailable', reasons: [reason] },
+				{ recorded: ok, ...(authentication ? { hint: hostHint(launch) } : {}) }
+			)
+			return
+		}
+		await mergeReports(store, actor, explorationId, launch, env)
+		if (launch.verifier) await verifyClaims(store, actor, explorationId, launch, env)
+		removeWork(store, explorationId)
+		await deriveRules(store, actor, explorationId, launch, env)
+		const revision = exploredRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
+		const findings = storeFindings(store, actor, explorationId)
+		const reply = {
+			...(journalEntryCount(store, explorationId) ? {} : { reason: 'The recorded sessions gave no entry.' }),
+			...(revision.reason ? { revisionReason: revision.reason } : {}),
+			...(findings.reason ? { findingsReason: findings.reason } : {}),
+		}
+		const finished = finishWork(store, actor, { token: work.token, reply })
+		if (finished.status === 'rejected')
+			failWork(store, actor, { token: work.token, cause: 'refused', reasons: finished.reasons }, { recorded: ok })
 	} catch (error) {
+		if (claimLost(store, work.token)) throw error
 		keepToolFolders(store, explorationId)
-		event(store, actor, explorationId, {
-			step: 'done',
-			explorer: null,
-			status: 'failed',
-			detail: {
-				reason: error instanceof Error ? error.message : String(error),
-				...(error instanceof Refusal && error.hint ? { hint: error.hint } : {}),
-			},
-		})
-	} finally {
-		settleCleanups(store, [explorationId])
-		closeStore(store)
+		const reason = error instanceof Error ? error.message : String(error)
+		failWork(
+			store,
+			actor,
+			{ token: work.token, cause: 'agent_unavailable', reasons: [reason] },
+			error instanceof Refusal && error.hint ? { hint: error.hint } : {}
+		)
 	}
 }
 
@@ -1153,15 +1489,32 @@ type FollowPlan = {
 	modelOverride?: string
 	timeoutSeconds: number
 	seconds: number
+	path?: 'consumer'
 }
 
-function usedAnswers(events: ExplorationEvent[]) {
-	const used = new Set<string>()
-	let pending: string[] = []
-	for (const item of events) {
-		if (item.step === 'follow') pending = item.detail.answers as string[]
-		if (item.step === 'followed' && item.status === 'completed') for (const id of pending) used.add(id)
+export function knownAnswersOn(
+	store: Store,
+	explorations: Array<{ explorationId: string; build: string }>,
+	build: string
+) {
+	const known = new Set<string>()
+	for (const { explorationId } of explorations.filter((item) => item.build === build)) {
+		const { knownAnswerIds } = JSON.parse(explorationRow(store, explorationId).charter) as Charter
+		if (!knownAnswerIds?.length) continue
+		const events = explorationEvents(store, explorationId)
+		if (events.find((event) => event.step === 'done')?.status !== 'completed') continue
+		const launch = startOf(events)
+		if (!launch || launch.explorers <= 0) continue
+		for (const id of knownAnswerIds) known.add(id)
 	}
+	return known
+}
+
+export function usedAnswers(events: ExplorationEvent[]) {
+	const used = new Set<string>()
+	for (const item of events)
+		if (item.step === 'followed' && item.status === 'completed')
+			for (const id of item.detail.answers as string[]) used.add(id)
 	return used
 }
 
@@ -1174,9 +1527,7 @@ export function unusedAnswers(store: Store, explorationId: string) {
 }
 
 function followable(events: ExplorationEvent[]) {
-	return (
-		events.find((item) => item.step === 'done')?.status === 'completed' && explorationState(events) !== 'following'
-	)
+	return events.find((item) => item.step === 'done')?.status === 'completed'
 }
 
 function retryCommand(store: Store, id: string, launch: Launch | undefined) {
@@ -1218,37 +1569,85 @@ export function followCount(store: Store, explorationId: string, knownAnswers?: 
 		: answers.length
 }
 
+function followReply(
+	store: Store,
+	id: string,
+	plan: FollowPlan,
+	session: boolean,
+	work?: { workId: string; recorded: boolean },
+	builtin = true
+) {
+	const row = explorationRow(store, id)
+	return completed(id, {
+		explorationId: id,
+		planId: row.plan_id,
+		build: row.build,
+		answers: plan.answers.length,
+		followSeconds: plan.seconds,
+		next: [
+			!builtin && work
+				? `checkmate work show ${work.workId}`
+				: `checkmate explore ${session ? 'next' : 'wait'} ${id}`,
+		],
+		...(work ?? {}),
+	})
+}
+
 export function startFollow(store: Store, actor: string | undefined, input: FollowInput, env: Env) {
 	const id = input.explorationId
-	let session = false
+	const key = `qa.follow:${id}`
 	let harness: Harness = 'claude'
-	const reply = write(store, { actor, command: 'explore follow', subject: id, input }, (operationId, at) => {
+	let reserved = false
+	authorizeBeforeEffects(store, { command: 'explore follow', subject: id })
+	recoverEnded(store)
+	const reply = write(store, { actor, command: 'explore follow', subject: id, input }, (operationId, at, writer) => {
+		const builtin = routeOf(store, 'qa.follow').consumer === 'builtin'
 		const row = explorationRow(store, id)
 		const events = explorationEvents(store, id)
 		const stored = startOf(events)
-		session = stored?.path === 'session'
+		const session = stored?.path === 'session'
 		harness = stored?.context?.harness ?? 'claude'
-		const state = explorationState(events)
+		const open = openDuplicate(store, 'qa.follow', key, new Date(at))
+		if (open) {
+			const followed = events.findLast((item) => item.step === 'follow')!.detail as FollowPlan
+			return {
+				reply: followReply(
+					store,
+					id,
+					followed,
+					session,
+					{ workId: open.body.workId, recorded: false },
+					followed.path !== 'consumer'
+				),
+				subjects: [],
+			}
+		}
+		const state = explorationState(store, id)
 		requireCondition(
-			stored && followable(events),
+			stored && followable(events) && state !== 'following',
 			`Exploration ${id} is ${state}. A follow-up needs a completed exploration.`,
 			['failed', 'stopped', 'interrupted', 'open'].includes(state)
 				? `Start a new test: ${retryCommand(store, id, stored)}`
 				: `Run checkmate explore wait ${id}. Then run the follow-up again.`
 		)
-		if (!session) requireChild(env, harness)
+		if (!session && builtin) requireChild(env, harness)
 		const answered = unusedAnswers(store, id)
 		requireCondition(
 			answered.length,
 			`Exploration ${id} has no answer that a follow-up has not used.`,
 			`Answer a question of the exploration first: checkmate gap answer ${row.plan_id} <questionId> --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>". Run checkmate explore show ${id} to read its questions.`
 		)
-		if (!session) recoverWorkers(store, id)
-		if (harness === 'pi') {
+		requireFreePlan(store, row.plan_id, at)
+		requireNoLostProcesses(store)
+		requireNoBuildWait(store, row.plan_id)
+		requireQaPlanFirst(store, row.plan_id)
+		// A consumer that is not built in owns its host: the request checks no host arguments.
+		const local = session || builtin
+		if (local && harness === 'pi') {
 			requireWellFormed(!input.claudeArgs.length, '--claude-arg is for Claude.')
 			piToolNames(input.allow)
 		}
-		const claudeArgs = checkClaudeArgs(input.claudeArgs)
+		const claudeArgs = local ? checkClaudeArgs(input.claudeArgs) : []
 		const modelOverride = hostModel(claudeArgs)
 		const plan: FollowPlan = {
 			answers: answered.map((question) => question.answerId!),
@@ -1265,27 +1664,36 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 			...(modelOverride ? { modelOverride } : {}),
 			timeoutSeconds: input.timeoutSeconds ?? stored.timeoutSeconds,
 			seconds: testLevels[stored.level].followSeconds,
+			...(local ? {} : { path: 'consumer' as const }),
 		}
 		requireWellFormed(
-			plan.allow.length || session,
+			plan.allow.length || session || !builtin,
 			'Give the tool rules of the explorers with --allow, for example --allow Read --allow Bash',
 			'The host owns the permissions. Without the review UI, an explorer cannot answer a permission prompt.'
 		)
-		addEvent(store, id, { step: 'follow', explorer: null, status: 'started', detail: plan }, operationId, at)
+		const workId = insertWork(store, operationId, at, writer, {
+			type: 'qa.follow',
+			subject: row.plan_id,
+			input: { explorationId: id, answers: plan.answers },
+			dedupeKey: key,
+			deadlineSeconds: null,
+			attempts: 1,
+		}).body.workId
+		addEvent(
+			store,
+			id,
+			{ step: 'follow', explorer: null, status: 'started', detail: plan },
+			operationId,
+			at,
+			workId
+		)
+		if (builtin && !session) reserved = reserveRunner(store.workspace, workId, 0)
 		return {
-			reply: completed(id, {
-				explorationId: id,
-				planId: row.plan_id,
-				build: row.build,
-				answers: plan.answers.length,
-				followSeconds: plan.seconds,
-				next: [`checkmate explore ${session ? 'next' : 'wait'} ${id}`],
-			}),
-			subjects: [`exploration:${id}`, `plan:${row.plan_id}`],
+			reply: followReply(store, id, plan, session, { workId, recorded: true }, local),
+			subjects: [`exploration:${id}`, `plan:${row.plan_id}`, `work:${workId}`],
 		}
 	})
-	if (!session) startSupervisor(store, reply.subject, actor!, { ...env, CHECKMATE_HARNESS: harness }, ['--follow'])
-	return reply
+	return withRunner(store, reply, { ...env, CHECKMATE_ACTOR: actor, CHECKMATE_HARNESS: harness }, reserved)
 }
 
 function followSessions(events: ExplorationEvent[]) {
@@ -1303,25 +1711,22 @@ function followSessions(events: ExplorationEvent[]) {
 	})
 }
 
-export async function driveFollow(workspace: string, explorationId: string, env: Env) {
-	exitOnSignal()
-	const store = openStore(workspace)
-	const actor = env.CHECKMATE_ACTOR ?? 'checkmate'
+async function driveFollow(store: Store, actor: string, work: ClaimedWork, explorationId: string, env: Env) {
 	try {
 		event(store, actor, explorationId, {
 			step: 'supervisor',
 			explorer: null,
 			status: 'started',
-			detail: { pid: process.pid, born: startOfGroup(process.pid) },
+			detail: { pid: process.pid, born: bornOf(process.pid) },
 		})
 		const events = explorationEvents(store, explorationId)
 		if (stopOf(events)) return
 		const plan = events.findLast((item) => item.step === 'follow')!.detail as FollowPlan
 		const initial = startOf(events)!
 		const followModel = hostModel(plan.context.claudeArgs)
-		const catalog = await discoverModelCatalog(
+		const catalog = await discoverCatalog(
 			plan.context.harness ?? 'claude',
-			workspace,
+			store.workspace,
 			env,
 			hasSavedEffort(initial)
 		).catch(() => undefined)
@@ -1370,7 +1775,12 @@ export async function driveFollow(workspace: string, explorationId: string, env:
 							turn(
 								tester,
 								['--resume', session],
-								followBrief(plan.questions, folder, plan.seconds),
+								followBrief(
+									plan.questions,
+									folder,
+									plan.seconds,
+									leaseRules(store, explorationId, explorerNames(launch.explorers).indexOf(explorer))
+								),
 								'follow-up'
 							)
 					)
@@ -1397,7 +1807,7 @@ export async function driveFollow(workspace: string, explorationId: string, env:
 			})
 		}
 		const resumed = ended.filter((item) => item.call.failure?.[0] !== 'operational_error')
-		const recorded = recordExplorers(store, actor, explorationId, resumed, env).filter(
+		const recorded = (await recordExplorers(store, actor, work, explorationId, resumed, env)).filter(
 			(status) => status === 'completed'
 		).length
 		for (const { explorer } of ended) keepWorkFiles(store, actor, explorationId, explorer, phase)
@@ -1414,7 +1824,7 @@ export async function driveFollow(workspace: string, explorationId: string, env:
 				allow: plan.allow,
 				timeoutSeconds: plan.timeoutSeconds,
 			}
-			mergeReports(store, actor, explorationId, review, env, plan.after)
+			await mergeReports(store, actor, explorationId, review, env, plan.after)
 			if (review.verifier) await verifyClaims(store, actor, explorationId, review, env, plan.after)
 			removeWork(store, explorationId)
 		} else keepToolFolders(store, explorationId)
@@ -1426,194 +1836,241 @@ export async function driveFollow(workspace: string, explorationId: string, env:
 					: []
 			),
 		]
-		event(store, actor, explorationId, {
-			step: 'followed',
-			explorer: null,
-			status: recorded ? 'completed' : 'failed',
-			detail: {
-				recorded,
-				answers: plan.answers,
-				skipped,
-				...(recorded ? {} : { reason: 'No explorer session of the follow-up was recorded.' }),
-				...(ended.some((item) => authenticationFailed(item.call))
-					? { hint: launch.context.harness === 'pi' ? piAuthenticationHint : authenticationHint }
-					: {}),
-			},
-		})
+		if (!recorded) {
+			const reason = 'No explorer session of the follow-up was recorded.'
+			failWork(
+				store,
+				actor,
+				{ token: work.token, cause: 'agent_unavailable', reasons: [reason] },
+				{
+					recorded,
+					answers: plan.answers,
+					skipped,
+					...(ended.some((item) => authenticationFailed(item.call)) ? { hint: hostHint(launch) } : {}),
+				}
+			)
+			return
+		}
+		exploredRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
+		const reply = {
+			skipped,
+			...(workEntryCount(store, explorationId, work.workId)
+				? {}
+				: { reason: 'The recorded sessions of the follow-up gave no entry.' }),
+		}
+		const finished = finishWork(store, actor, { token: work.token, reply })
+		if (finished.status === 'rejected')
+			failWork(
+				store,
+				actor,
+				{ token: work.token, cause: 'refused', reasons: finished.reasons },
+				{ recorded, answers: plan.answers, skipped }
+			)
 	} catch (error) {
+		if (claimLost(store, work.token)) throw error
 		keepToolFolders(store, explorationId)
-		event(store, actor, explorationId, {
-			step: 'followed',
-			explorer: null,
-			status: 'failed',
-			detail: {
-				reason: error instanceof Error ? error.message : String(error),
-				...(error instanceof Refusal && error.hint ? { hint: error.hint } : {}),
-			},
-		})
-	} finally {
-		closeStore(store)
+		const reason = error instanceof Error ? error.message : String(error)
+		failWork(
+			store,
+			actor,
+			{ token: work.token, cause: 'agent_unavailable', reasons: [reason] },
+			error instanceof Refusal && error.hint ? { hint: error.hint } : {}
+		)
 	}
 }
 
 export type StopInput = { explorationId: string; explorer?: string; reason?: string }
 
-const stopWaitMilliseconds = 5000
-const killWaitMilliseconds = 2000
-const stopPollMilliseconds = 50
-
-// A process this exploration started, with its start time as recorded at start. Only a verified start is signalled.
-type Owned = { pid: number; born?: number }
-
-function recordedBirth(event: ExplorationEvent): number | undefined {
-	return typeof event.detail.born === 'number' ? event.detail.born : undefined
+// True when the claim of the exploration expired: its consumer stopped before the end.
+export function interruptedSupervisor(store: Store, explorationId: string) {
+	const work = phaseWork(store, explorationId)
+	return (work.follow ?? work.explore) === 'expired'
 }
 
-function waitUntil(done: () => boolean, milliseconds: number) {
-	const until = Date.now() + milliseconds
-	while (!done() && Date.now() < until)
-		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, stopPollMilliseconds)
-	return done()
+// Before a start: stores each expiry and ends the processes of each claim that has ended. This writes
+// and waits, so it runs before the transaction of the start.
+function recoverEnded(store: Store) {
+	settleWork(store)
+	endLostProcesses(store)
 }
 
-function childPids(events: ExplorationEvent[], explorer?: string): Owned[] {
-	const children: Owned[] = events
-		.filter((item) => item.step === 'child' && (explorer === undefined || item.explorer === explorer))
-		.map((item) => ({ pid: item.detail.pid as number, born: recordedBirth(item) }))
-	return explorer === undefined ? [...new Map(children.map((item) => [item.pid, item])).values()] : children.slice(-1)
-}
-
-function isOwned(item: Owned) {
-	return isRecordedGroup(item.pid, item.born)
-}
-
-// Ends the processes that are still the recorded ones. A process whose start cannot be verified is not signalled.
-function endProcesses(all: Owned[]): Owned[] {
-	const owned = all.filter(isOwned)
-	for (const item of owned) signalRecordedGroup(item.pid, item.born, 'SIGTERM')
-	if (!waitUntil(() => !owned.some(isOwned), stopWaitMilliseconds)) {
-		for (const item of owned.filter(isOwned)) signalRecordedGroup(item.pid, item.born, 'SIGKILL')
-		waitUntil(() => !owned.some(isOwned), killWaitMilliseconds)
-	}
-	return owned.filter(isOwned)
-}
-
-export function interruptedSupervisor(events: ExplorationEvent[]) {
-	const follow = events.findLastIndex((item) => item.step === 'follow')
-	const phase = events.slice(follow + 1)
-	if (phase.some((item) => item.step === (follow === -1 ? 'done' : 'followed'))) return false
-	const supervisor = phase.find((item) => item.step === 'supervisor')
-	return typeof supervisor?.detail.pid === 'number' && !running(supervisor.detail.pid)
-}
-
-function recoverWorkers(store: Store, id: string) {
-	const events = explorationEvents(store, id)
-	if (!interruptedSupervisor(events) && !stopOf(events)) return
-	requireCondition(!stopPending(events), `A stop of ${id} is in progress. Wait until it ends, then start the test.`)
-	const phase = events.slice(events.findLastIndex((item) => item.step === 'follow') + 1)
-	const workers = new Map<number, ExplorationEvent>()
-	for (const child of phase) {
-		const pid = child.detail.pid
-		if (child.step === 'child' && typeof pid === 'number' && pid > 1) workers.set(pid, child)
-	}
-	const left = endProcesses([...workers].map(([pid, child]) => ({ pid, born: recordedBirth(child) })))
+// A start is refused while the processes of a claim that is not live are not known to be gone. ended is a work
+// whose claim ended in this write: its processes end after the write, and its lease holds the target until then.
+export function requireNoLostProcesses(store: Store, ended?: string) {
+	const held = heldByProcesses(store).filter((item) => item.workId !== ended)
 	requireCondition(
-		!left.length,
-		`Workers of ${id} are still alive: ${left.join(', ')}. No replacement started.`,
-		`Run checkmate explore show ${id} to review the interrupted test. Try again when its workers have ended.`
+		!held.length,
+		`A test that has ended can still have processes: work ${held.map((item) => item.workId).join(', ')}. No new test started.`,
+		'Run checkmate work recover. It ends the processes that it can prove and names the others.'
+	)
+}
+
+// One test of a plan runs at a time: an exploration or a follow-up. The tests of one plan share the
+// target instance and the tool folders. A claim that the clock has expired still holds the plan until
+// its expiry is stored.
+function requireFreePlan(store: Store, planId: string, at: string) {
+	const now = new Date(at)
+	const expiring = (workId: string) => showWork(store, workId, now).data.pending !== null
+	const busy = listWork(store, { service: 'qa', subject: planId }, now).find(
+		(work) =>
+			(work.type === 'qa.explore' || work.type === 'qa.follow') &&
+			(work.state === 'requested' || work.state === 'claimed' || expiring(work.workId))
+	)
+	requireCondition(
+		!busy,
+		`Plan ${planId} has a running test: work ${busy?.workId}. One test of a plan runs at a time.`,
+		busy && expiring(busy.workId)
+			? `The claim of work ${busy.workId} expired. Run checkmate work recover, then start the test again.`
+			: `Wait for it, or stop it: checkmate work cancel ${busy?.workId} --reason "<why>".`
 	)
 }
 
 export type StopRecord = { background?: boolean }
 
 export function recordStop(store: Store, actor: string | undefined, input: StopInput & StopRecord): Reply {
+	return write(
+		store,
+		{ actor, command: 'explore stop', subject: input.explorationId, input },
+		(operationId, at, who) => insertStop(store, input, operationId, at, who)
+	)
+}
+
+export function insertStop(store: Store, input: StopInput & StopRecord, operationId: string, at: string, who: string) {
 	const id = input.explorationId
 	const reason = input.reason?.trim() ?? ''
 	const explorer = input.explorer
-	return write(store, { actor, command: 'explore stop', subject: id, input }, (operationId, at, who) => {
-		const row = explorationRow(store, id)
-		const events = explorationEvents(store, id)
-		const state = explorationState(events)
+	const row = explorationRow(store, id)
+	const events = explorationEvents(store, id)
+	const state = stateOf(events, phaseWork(store, id, new Date(at)))
+	requireCondition(
+		explorer === undefined || startOf(events)?.path !== 'session',
+		`Exploration ${id} runs in a session. Checkmate cannot end one tester of a session.`,
+		`Stop the test: checkmate explore stop ${id}. Then end its testers in the session.`
+	)
+	requireCondition(
+		runningStates.includes(state),
+		`Exploration ${id} is ${state}. Only a running exploration can stop.`,
+		`Run checkmate explore show ${id}.`
+	)
+	if (explorer !== undefined) {
+		const launched = events.some((item) => item.step === 'launch' && item.explorer === explorer)
 		requireCondition(
-			explorer === undefined || startOf(events)?.path !== 'session',
-			`Exploration ${id} runs in a session. Checkmate cannot end one tester of a session.`,
-			`Stop the test: checkmate explore stop ${id}. Then end its testers in the session.`
+			launched,
+			`Exploration ${id} has no running tester named ${explorer}.`,
+			`Run checkmate explore status ${id} to read the testers.`
 		)
 		requireCondition(
-			['starting', 'testing', 'recording', 'verifying', 'following', 'interrupted'].includes(state),
-			`Exploration ${id} is ${state}. Only a running exploration can stop.`,
-			`Run checkmate explore show ${id}.`
+			!testerStopOf(events, explorer) &&
+				!events.some((item) => item.step === 'end' && item.explorer === explorer),
+			`Tester ${explorer} of exploration ${id} has ended.`,
+			`Run checkmate explore status ${id}.`
 		)
-		if (explorer !== undefined) {
-			const launched = events.some((item) => item.step === 'launch' && item.explorer === explorer)
-			requireCondition(
-				launched,
-				`Exploration ${id} has no running tester named ${explorer}.`,
-				`Run checkmate explore status ${id} to read the testers.`
-			)
-			requireCondition(
-				!testerStopOf(events, explorer) &&
-					!events.some((item) => item.step === 'end' && item.explorer === explorer),
-				`Tester ${explorer} of exploration ${id} has ended.`,
-				`Run checkmate explore status ${id}.`
-			)
-		}
-		addEvent(
-			store,
-			id,
-			{
-				step: 'stop',
-				explorer: explorer ?? null,
-				status: 'completed',
-				detail: { actor: who, reason, was: state, ...(input.background ? { ending: true } : {}) },
-			},
-			operationId,
-			at
-		)
-		return {
-			reply: completed(id, {
-				explorationId: id,
-				planId: row.plan_id,
-				explorer: explorer ?? null,
-				was: state,
-				reason,
-				actor: who,
-			}),
-			subjects: [`exploration:${id}`, `plan:${row.plan_id}`],
-		}
-	})
+	}
+	addEvent(
+		store,
+		id,
+		{
+			step: 'stop',
+			explorer: explorer ?? null,
+			status: 'completed',
+			detail: { actor: who, reason, was: state, ...(input.background ? { ending: true } : {}) },
+		},
+		operationId,
+		at
+	)
+	const work = explorer === undefined ? explorationWork(store, id) : undefined
+	const open = work && ['requested', 'claimed'].includes(showWork(store, work, new Date(at)).data.state as string)
+	if (open) insertCancel(store, operationId, at, who, { workId: work, reason: stopWords(who, reason) })
+	return {
+		reply: completed(id, {
+			explorationId: id,
+			planId: row.plan_id,
+			explorer: explorer ?? null,
+			was: state,
+			reason,
+			actor: who,
+			...(open ? { workId: work } : {}),
+		}),
+		subjects: [`exploration:${id}`, `plan:${row.plan_id}`, ...(open ? [`work:${work}`] : [])],
+	}
 }
 
-function stoppedProcesses(events: ExplorationEvent[], explorer?: string) {
-	const found = explorer === undefined ? events.findLast((item) => item.step === 'supervisor') : undefined
-	const supervisor: Owned[] =
-		typeof found?.detail.pid === 'number' ? [{ pid: found.detail.pid, born: recordedBirth(found) }] : []
-	return { supervisor, children: childPids(events, explorer) }
-}
-
+// A stop that ends its processes in the background is pending until its stop-end step. A stop with no
+// process left to end is not pending.
 export function stopPending(events: ExplorationEvent[], explorer: string | null = null) {
 	const stop = events.findLast((item) => item.step === 'stop' && item.explorer === explorer)
 	if (!stop?.detail.ending) return false
-	const end = events
-		.slice(events.lastIndexOf(stop) + 1)
-		.find((item) => item.step === 'stop-end' && item.explorer === explorer)
-	if (end) return false
-	const { supervisor, children } = stoppedProcesses(events, explorer ?? undefined)
-	return [...supervisor, ...children].some((item) => running(item.pid))
+	if (
+		events
+			.slice(events.lastIndexOf(stop) + 1)
+			.some((item) => item.step === 'stop-end' && item.explorer === explorer)
+	)
+		return false
+	return events.some(
+		(item) =>
+			(item.step === 'supervisor' || item.step === 'child') &&
+			(explorer === null || item.step === 'supervisor' || item.explorer === explorer) &&
+			running(item.detail.pid)
+	)
 }
 
+// After a stop: waits for a stopped tester, or ends the processes of every ended claim of the
+// exploration. The supervisor ends a stopped tester, because it holds the tester. Returns the processes
+// that are still alive.
 export function endStopped(store: Store, explorationId: string, explorer?: string) {
-	const events = explorationEvents(store, explorationId)
-	const { supervisor, children } = stoppedProcesses(events, explorer)
-	const left = [...endProcesses(supervisor), ...endProcesses(children)].map((item) => item.pid)
-	if (explorer === undefined) keepToolFolders(store, explorationId)
-	return left
+	if (explorer !== undefined) {
+		const pid = explorationEvents(store, explorationId).findLast(
+			(item) => item.step === 'child' && item.explorer === explorer
+		)?.detail.pid
+		if (typeof pid !== 'number') return []
+		const until = Date.now() + 8000
+		while (running(pid) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+		return running(pid) ? [pid] : []
+	}
+	const works = all<{ work_id: string }>(
+		store,
+		"SELECT work_id FROM work WHERE type IN ('qa.explore', 'qa.follow') AND body ->> '$.input.explorationId' = ? ORDER BY rowid",
+		explorationId
+	).map((row) => row.work_id)
+	// An expiry counts as an end only when it is stored.
+	settleWork(store)
+	const lost = works.flatMap((workId) => endLostProcesses(store, workId))
+	if (isHeld(lost)) console.error(lostText(lost))
+	keepToolFolders(store, explorationId)
+	return lost.flatMap((item) => item.left)
+}
+
+// explore end acts only after a stored stop. The stop of a whole test has ended its work. The stop of one
+// tester keeps the work of the test. The check runs before the end, and again inside the write of the
+// stop-end step, which records the work ID. It is not the guard of a claim: the claim of a stopped test is
+// gone, and the stop-end step only reports what the end found.
+function stopEnd(store: Store, explorationId: string, explorer: string | undefined) {
+	return (at: string) => {
+		const events = explorationEvents(store, explorationId)
+		requireCondition(
+			events.some((item) => item.step === 'stop' && item.explorer === (explorer ?? null)),
+			`Exploration ${explorationId} has no stored stop${explorer ? ` of ${explorer}` : ''}.`,
+			`Run checkmate explore stop ${explorationId}.`
+		)
+		const workId = explorationWork(store, explorationId)
+		if (workId && explorer === undefined)
+			requireCondition(
+				stateOfWork(store, workId, new Date(at)) !== 'claimed',
+				`Work ${workId} of exploration ${explorationId} still has a live claim.`
+			)
+		return workId
+	}
 }
 
 export function endInBackground(workspace: string, explorationId: string, explorer: string | undefined, env: Env) {
-	const store = openStore(workspace)
+	const store = openStore(workspace, env.CHECKMATE_WORK !== undefined)
 	try {
+		guardWrites(store, env)
+		authorizeBeforeEffects(store, { command: 'explore stop-end', subject: explorationId })
+		const guard = stopEnd(store, explorationId, explorer)
+		guard(new Date().toISOString())
 		const left = endStopped(store, explorationId, explorer)
+		store.work = guard
 		event(store, env.CHECKMATE_ACTOR ?? 'checkmate', explorationId, {
 			step: 'stop-end',
 			explorer: explorer ?? null,
@@ -1621,6 +2078,7 @@ export function endInBackground(workspace: string, explorationId: string, explor
 			detail: { left },
 		})
 	} finally {
+		store.work = undefined
 		closeStore(store)
 	}
 }
@@ -1646,7 +2104,12 @@ export function startEnding(
 			store.workspace,
 			...(explorer ? ['--explorer', explorer] : []),
 		],
-		{ cwd: store.workspace, env: { ...env, CHECKMATE_ACTOR: actor }, detached: true, stdio: ['ignore', log, log] }
+		{
+			cwd: store.workspace,
+			env: { ...env, CHECKMATE_ACTOR: actor, CHECKMATE_WORK: undefined },
+			detached: true,
+			stdio: ['ignore', log, log],
+		}
 	)
 	child.unref()
 }
@@ -1654,6 +2117,9 @@ export function startEnding(
 export function stopExploration(store: Store, actor: string | undefined, input: StopInput): Reply {
 	const id = input.explorationId
 	const explorer = input.explorer
+	authorizeBeforeEffects(store, { command: 'explore stop', subject: id })
+	// A stop of a test that has ended already still ends the processes that its claim left.
+	if (explorer === undefined) endStopped(store, id)
 	const reply = recordStop(store, actor, input)
 	const left = endStopped(store, id, explorer)
 	const kept = explorer === undefined && existsSync(join(store.workspace, workFolder(id))) ? workFolder(id) : null
@@ -1671,15 +2137,19 @@ export function stopExploration(store: Store, actor: string | undefined, input: 
 	}
 }
 
-function followState(events: ExplorationEvent[]) {
+// How a phase ended when its work ended without a result. The work is the one record of these ends.
+const workEnds = { failed: 'failed', cancelled: 'stopped', expired: 'interrupted' } as const
+
+function endOfWork(state: string | undefined) {
+	return state && Object.hasOwn(workEnds, state) ? workEnds[state as keyof typeof workEnds] : undefined
+}
+
+function followState(events: ExplorationEvent[], work: PhaseWork) {
 	const follow = events.findLastIndex((item) => item.step === 'follow')
 	if (follow === -1) return null
-	const later = events.slice(follow + 1)
-	const ended = later.find((item) => item.step === 'followed')
+	const ended = events.slice(follow + 1).find((item) => item.step === 'followed')
 	if (ended) return ended.status === 'completed' ? 'completed' : 'failed'
-	if (stopOf(events)) return 'stopped'
-	const supervisor = later.find((item) => item.step === 'supervisor')
-	return supervisor && !running(supervisor.detail.pid) ? 'interrupted' : 'running'
+	return endOfWork(work.follow) ?? (stopOf(events) ? 'stopped' : 'running')
 }
 
 export function stopOf(events: ExplorationEvent[]) {
@@ -1696,24 +2166,31 @@ export function pauseOf(events: ExplorationEvent[]) {
 	return last?.step === 'pause' ? (last.detail.reason as string) : null
 }
 
-export function explorationState(events: ExplorationEvent[]) {
-	if (followState(events) === 'running') return 'following'
+export function stateOf(events: ExplorationEvent[], work: PhaseWork) {
+	if (followState(events, work) === 'running') return 'following'
 	const done = events.find((item) => item.step === 'done')
-	if (done?.status === 'stopped') return 'stopped'
 	if (done) return done.status === 'completed' ? 'completed' : 'failed'
-	const supervisor = events.find((item) => item.step === 'supervisor')
+	const ended = endOfWork(work.explore)
+	if (ended) return ended
 	if (stopOf(events)) return 'stopped'
-	if (supervisor && !running(supervisor.detail.pid)) return 'interrupted'
 	if (!events.some((item) => item.step === 'start')) return 'open'
-	if (!supervisor && startOf(events)?.path !== 'session') return 'starting'
+	if (work.explore === 'requested') return 'starting'
 	if (events.some((item) => item.step === 'merge')) return 'verifying'
 	if (events.some((item) => item.step === 'record')) return 'recording'
 	return 'testing'
 }
 
+// The state of an exploration: its events say how far it came, and its work says how it ended.
+export function explorationState(store: Store, explorationId: string) {
+	return stateOf(explorationEvents(store, explorationId), phaseWork(store, explorationId))
+}
+
+function stopWords(actor: unknown, reason: unknown) {
+	return `Stopped by ${actor}${reason ? `: ${reason}` : '.'}`
+}
+
 function stopText(stop: ExplorationEvent) {
-	const reason = stop.detail.reason
-	return `Stopped by ${stop.detail.actor}${reason ? `: ${reason}` : '.'}`
+	return stopWords(stop.detail.actor, stop.detail.reason)
 }
 
 function stopReason(events: ExplorationEvent[]) {
@@ -1756,7 +2233,8 @@ export function explorationStatus(store: Store, explorationId: string) {
 			)
 		: raw
 	const charter = JSON.parse(row.charter) as Charter
-	const state = explorationState(events)
+	const work = phaseWork(store, explorationId)
+	const state = stateOf(events, work)
 	const names = [...new Set(events.flatMap((item) => (item.explorer ? [item.explorer] : [])))]
 	const runModels = observedModels(
 		events.filter(
@@ -1805,12 +2283,13 @@ export function explorationStatus(store: Store, explorationId: string) {
 	})
 	const done = events.find((item) => item.step === 'done')
 	const followed = events.filter((item) => item.step === 'followed').at(-1)
-	const follow = followState(events)
+	const follow = followState(events, work)
 	const warnings = [...new Set(events.flatMap((item) => (item.detail.warnings ?? []) as string[]))]
 	return {
-		...explorationCost(events),
+		...explorationTotal(store, explorationId),
 		...(warnings.length ? { warnings } : {}),
 		explorationId: row.exploration_id,
+		workId: explorationWork(store, row.exploration_id) ?? null,
 		planId: row.plan_id,
 		planRevision: row.plan_revision,
 		targetId: row.target_id,
@@ -1837,7 +2316,7 @@ export function explorationStatus(store: Store, explorationId: string) {
 			follow === 'stopped'
 				? stopReason(events)
 				: follow === 'interrupted'
-					? 'The supervisor of the follow-up stopped before the end.'
+					? 'The claim of the follow-up expired: its consumer stopped before the end.'
 					: follow === 'failed'
 						? ((followed?.detail.reason ?? null) as string | null)
 						: null,
@@ -1856,7 +2335,7 @@ export function explorationStatus(store: Store, explorationId: string) {
 			(state === 'stopped'
 				? stopReason(events)
 				: state === 'interrupted'
-					? 'The supervisor stopped before the end.'
+					? 'The claim of the test expired: its consumer stopped before the end.'
 					: null)) as string | null,
 	}
 }
@@ -1879,7 +2358,20 @@ export function waitExploration(store: Store, explorationId: string, timeoutSeco
 		const status = explorationStatus(store, explorationId)
 		const ended = ['completed', 'failed', 'stopped', 'interrupted', 'open'].includes(status.state)
 		if (!ended && status.paused) return pausedWait(explorationId, status)
-		if (ended || Date.now() >= until) {
+		const workId =
+			status.path === 'process' && ['completed', 'failed', 'stopped'].includes(status.state)
+				? status.workId
+				: null
+		if (workId && hasOwnedProcesses(store, workId)) {
+			if (Date.now() >= until)
+				return {
+					status: 'interrupted',
+					subject: explorationId,
+					reasons: [`The processes of work ${workId} have not settled after ${timeoutSeconds} seconds.`],
+					hint: 'Run checkmate work recover.',
+					data: { ...status, outcome: 'timeout' },
+				}
+		} else if (ended || Date.now() >= until) {
 			const outcome = status.state === 'completed' ? 'done' : ended ? 'failed' : 'timeout'
 			const events = explorationEvents(store, explorationId)
 			const done = events.find((item) => item.step === 'done')

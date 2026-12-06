@@ -2,9 +2,11 @@ import type { ModelCost } from './costs.ts'
 import { costOf } from './sessions.ts'
 import type { Store } from './store.ts'
 import type { Harness } from './pi.ts'
+import type { WorkAssistantTurn, WorkAssistantTurnReply } from './types.ts'
 import { randomUUID } from 'node:crypto'
 import { all, canonical, completed, execute, one, write } from './store.ts'
-import { requireText, requireWellFormed, unusedId } from './contracts.ts'
+import { requireCondition, requireText, requireWellFormed, unusedId } from './contracts.ts'
+import { addRecordEvent, insertWork, loadWork, workSubjects, workUsage } from './work.ts'
 
 export const requestStates = ['waiting', 'running', 'answered', 'failed', 'stopped', 'interrupted'] as const
 export type RequestState = (typeof requestStates)[number]
@@ -25,6 +27,7 @@ export type RequestSelection = {
 export type RequestChange = { text: string; command: string; subject: string; at: string; href: string | null }
 export type RequestRecord = RequestSelection & {
 	id: string
+	workId: string
 	text: string
 	context: RequestContext
 	asker: string
@@ -37,7 +40,6 @@ export type RequestRecord = RequestSelection & {
 	observedModels: string[]
 	costUsd: number | null
 	costPartial: boolean
-	costCumulative?: true
 	startedAt: string | null
 	endedAt: string | null
 	reason: string | null
@@ -55,6 +57,7 @@ const endStates: RequestState[] = ['answered', 'failed', 'stopped', 'interrupted
 const unreadStates: RequestState[] = ['answered', 'failed']
 
 type EventRow = { request_id: string; at: string; step: string; status: string; detail: string }
+const recordSteps = ['session', 'activity', 'read']
 type AskRow = {
 	request_id: string
 	text: string
@@ -111,17 +114,29 @@ export function startConversation(store: Store, actor: string | undefined) {
 }
 
 function conversationHarness(store: Store, sessionId: string) {
-	const row = one<{ detail: string }>(
+	const row = one<{ harness: string }>(
 		store,
-		`SELECT e.detail FROM request_events e JOIN requests r ON r.request_id = e.request_id
-		WHERE r.conversation = ? AND (e.step = 'session' OR
-			(e.step = 'state' AND e.status = 'waiting' AND json_extract(e.detail, '$.harness') IS NOT NULL))
-		ORDER BY e.rowid DESC LIMIT 1`,
+		`SELECT w.body ->> '$.input.harness' AS harness FROM work w JOIN requests r ON w.dedupe_key = 'assistant.turn:' || r.request_id
+		WHERE r.conversation = ? ORDER BY w.rowid DESC LIMIT 1`,
 		sessionId
 	)
-	return row ? (JSON.parse(row.detail).harness === 'pi' ? 'pi' : 'claude') : null
+	return row ? (row.harness === 'pi' ? 'pi' : 'claude') : null
 }
 
+// The work of a chat turn. Its dedupe key links the request to the work.
+export function turnKey(requestId: string) {
+	return `assistant.turn:${requestId}`
+}
+
+export function turnWork(store: Store, requestId: string) {
+	return one<{ work_id: string }>(
+		store,
+		"SELECT work_id FROM work WHERE dedupe_key = ? AND type = 'assistant.turn' ORDER BY rowid DESC LIMIT 1",
+		turnKey(requestId)
+	)?.work_id
+}
+
+// An event of a chat turn is a record step of its assistant.turn work.
 export function addRequestEvent(
 	store: Store,
 	requestId: string,
@@ -129,16 +144,9 @@ export function addRequestEvent(
 	operationId: string,
 	at: string
 ) {
-	execute(
-		store,
-		'INSERT INTO request_events (request_id, at, step, status, detail, operation_id) VALUES (?, ?, ?, ?, ?, ?)',
-		requestId,
-		at,
-		event.step,
-		event.status,
-		canonical(event.detail),
-		operationId
-	)
+	const workId = turnWork(store, requestId)
+	requireCondition(workId, `Chat turn ${requestId} has no work.`)
+	addRecordEvent(store, workId, { ...event, who: null }, operationId, at)
 }
 
 export function askRequest(
@@ -203,16 +211,18 @@ export function askRequest(
 			operationId
 		)
 		const { model = null, provider = null, effort = null, modelId = null } = input
-		addRequestEvent(
-			store,
-			requestId,
-			{ step: 'state', status: 'waiting', detail: { harness, model, provider, effort, modelId } },
-			operationId,
-			at
-		)
+		const turn: WorkAssistantTurn = { requestId, chatId, harness, model, provider, effort, modelId }
+		const { body } = insertWork(store, operationId, at, who, {
+			type: 'assistant.turn',
+			subject: chatId,
+			input: turn,
+			dedupeKey: turnKey(requestId),
+			attempts: 1,
+			deadlineSeconds: null,
+		})
 		return {
-			reply: completed(requestId, { requestId }),
-			subjects: [`request:${requestId}`, `chat:${chatId}`, 'requests', 'chats'],
+			reply: completed(requestId, { requestId, workId: body.workId }),
+			subjects: [`request:${requestId}`, `chat:${chatId}`, 'requests', 'chats', ...workSubjects(body)],
 		}
 	}).data.requestId as string
 }
@@ -276,20 +286,6 @@ export function recordRequestEvent(
 	)
 }
 
-export function setRequestState(
-	store: Store,
-	requestId: string,
-	state: RequestState,
-	detail: Record<string, unknown> = {}
-) {
-	recordRequestEvent(
-		store,
-		requestId,
-		{ step: 'state', status: state, detail },
-		{ subjects: [`request:${requestId}`, 'requests'] }
-	)
-}
-
 export function addRequestActivity(store: Store, requestId: string, line: string) {
 	recordRequestEvent(
 		store,
@@ -306,76 +302,95 @@ export function markRequestRead(store: Store, actor: string | undefined, request
 	})
 }
 
-export function requestStopped(store: Store, requestId: string) {
-	return one(store, "SELECT 1 FROM request_events WHERE request_id = ? AND step = 'stop'", requestId) !== undefined
+const turnStates: Record<string, RequestState> = {
+	requested: 'waiting',
+	claimed: 'running',
+	result: 'answered',
+	failed: 'failed',
+	cancelled: 'stopped',
+	expired: 'interrupted',
+}
+export const expiredTurnText = 'The runner of this turn stopped before the turn ended.'
+
+// The state of a turn is the state of its work.
+function turnOf(store: Store, requestId: string, now: Date) {
+	const workId = turnWork(store, requestId)
+	requireCondition(workId, `Chat turn ${requestId} has no work.`)
+	const { body, events, state } = loadWork(store, workId, now)
+	const selection = body.input as WorkAssistantTurn
+	const terminal = events.find((event) => ['result', 'failed', 'cancelled', 'expired'].includes(event.step))
+	const reply = state.state === 'result' ? (terminal!.detail.reply as WorkAssistantTurnReply) : null
+	const reasons = state.state === 'failed' ? (terminal!.detail.reasons as string[]) : []
+	const reason =
+		state.state === 'failed'
+			? reasons[0]
+			: state.state === 'cancelled'
+				? String(terminal!.detail.reason)
+				: state.state === 'expired'
+					? expiredTurnText
+					: null
+	return {
+		workId,
+		selection,
+		state: turnStates[state.state],
+		startedAt: events.find((event) => event.step === 'claimed')?.at ?? null,
+		endedAt: terminal?.at ?? (state.state === 'expired' ? (state.claim?.expiresAt ?? null) : null),
+		reply: reply?.answer ?? null,
+		denials: reply?.denials ?? [],
+		reason,
+		hint: reasons[1] ?? null,
+		usage: workUsage(store, workId),
+	}
 }
 
-export function stopRequestRecord(store: Store, actor: string | undefined, requestId: string, reason: string) {
-	return write(store, { actor, command: 'request stop', subject: requestId, input: null }, (operationId, at, who) => {
-		addRequestEvent(
-			store,
-			requestId,
-			{ step: 'stop', status: 'stopped', detail: { by: who, ...(reason ? { reason } : {}) } },
-			operationId,
-			at
-		)
-		return { reply: completed(requestId), subjects: [`request:${requestId}`, 'requests', 'permissions'] }
-	})
-}
-
-function recordOf(ask: AskRow, events: EventRow[]): RequestRecord {
-	const states = events.filter((event) => event.step === 'state')
-	const last = states.at(-1)!
+function recordOf(store: Store, ask: AskRow, events: EventRow[], now = new Date()): RequestRecord {
+	const turn = turnOf(store, ask.request_id, now)
 	const session = events.findLast((event) => event.step === 'session')
-	const recorded = session ? (JSON.parse(session.detail) as { sessionId?: string; harness?: Harness }) : null
-	const selection = JSON.parse(states[0].detail) as Partial<RequestSelection>
-	const harness = selection.harness ?? recorded?.harness
-	const finished = endStates.includes(last.status as RequestState) ? last : null
-	const detail = finished ? (JSON.parse(finished.detail) as Record<string, unknown>) : {}
-	const listOf = <T>(value: unknown) => (Array.isArray(value) ? (value as T[]) : [])
+	const recorded = session ? (JSON.parse(session.detail) as { sessionId?: string }) : null
+	const { selection, usage } = turn
+	const ended = endStates.includes(turn.state)
 	return {
 		id: ask.request_id,
+		workId: turn.workId,
 		text: ask.text,
 		context: JSON.parse(ask.context) as RequestContext,
 		asker: ask.asker,
 		conversation: ask.conversation,
-		harness: harness === 'pi' ? 'pi' : 'claude',
-		model: selection.model ?? null,
-		provider: selection.provider ?? null,
-		effort: selection.effort ?? null,
+		harness: selection.harness,
+		model: selection.model,
+		provider: selection.provider,
+		effort: selection.effort,
 		modelId:
 			selection.modelId ??
-			(selection.provider && selection.model ? `${selection.provider}/${selection.model}` : selection.model) ??
-			null,
+			(selection.provider && selection.model ? `${selection.provider}/${selection.model}` : selection.model),
 		askedAt: ask.asked_at,
-		state: last.status as RequestState,
+		state: turn.state,
 		sessionId: recorded?.sessionId ?? null,
 		activity: events
 			.filter((event) => event.step === 'activity')
 			.map((event) => ({ at: event.at, line: (JSON.parse(event.detail) as { line: string }).line })),
-		reply: typeof detail.reply === 'string' ? detail.reply : null,
-		observedModels: listOf<string>(detail.observedModels),
-		costUsd:
-			typeof detail.costUsd === 'number' && Number.isFinite(detail.costUsd) && detail.costUsd >= 0
-				? detail.costUsd
-				: null,
-		costPartial: detail.costPartial === true,
-		...(detail.costScope !== 'turn' && harness !== 'pi' ? { costCumulative: true } : {}),
-		startedAt: states.find((event) => event.status === 'running')?.at ?? null,
-		endedAt: finished?.at ?? null,
-		reason: typeof detail.reason === 'string' ? detail.reason : null,
-		hint: typeof detail.hint === 'string' ? detail.hint : null,
-		denials: listOf<string>(detail.denials),
-		changes: listOf<RequestChange>(detail.changes),
+		reply: turn.reply,
+		observedModels: usage.observedModels ?? [],
+		costUsd: usage.costUsd ?? null,
+		costPartial: usage.costPartial === true,
+		startedAt: turn.startedAt,
+		endedAt: turn.endedAt,
+		reason: turn.reason,
+		hint: turn.hint,
+		denials: turn.denials,
+		changes: ended ? changesOf(store, ask.request_id) : [],
 		read: events.some((event) => event.step === 'read'),
 	}
 }
 
 function eventsByRequest(store: Store, where: string, parameters: string[], activity = true) {
 	const found = new Map<string, EventRow[]>()
+	const steps = activity ? recordSteps : ['session']
 	for (const row of all<EventRow>(
 		store,
-		`SELECT request_id, at, step, status, detail FROM request_events WHERE step IN ('state', 'session'${activity ? ", 'activity', 'read'" : ''}) ${where} ORDER BY rowid`,
+		`SELECT request_id, at, step, status, detail FROM turn_steps
+		WHERE step IN (SELECT value FROM json_each(?)) ${where} ORDER BY position`,
+		JSON.stringify(steps),
 		...parameters
 	)) {
 		const list = found.get(row.request_id) ?? []
@@ -387,28 +402,24 @@ function eventsByRequest(store: Store, where: string, parameters: string[], acti
 
 export function requestOf(store: Store, requestId: string) {
 	const ask = one<AskRow>(store, `${askRows} WHERE r.request_id = ?`, requestId)
-	return ask ? recordOf(ask, eventsByRequest(store, 'AND request_id = ?', [requestId]).get(requestId) ?? []) : null
+	return ask
+		? recordOf(store, ask, eventsByRequest(store, 'AND request_id = ?', [requestId]).get(requestId) ?? [])
+		: null
 }
 
 export function allRequests(store: Store) {
 	const events = eventsByRequest(store, '', [])
 	return all<AskRow>(store, `${askRows} ORDER BY r.rowid`).map((ask) =>
-		recordOf(ask, events.get(ask.request_id) ?? [])
+		recordOf(store, ask, events.get(ask.request_id) ?? [])
 	)
 }
 
 export type Chat = ModelCost & { id: string; planId: string | null; context: RequestContext; turns: RequestRecord[] }
 
 function chatFromTurns(first: AskRow, turns: RequestRecord[]): Chat {
-	const sessions = new Set<string>()
-	const calls = []
-	for (const turn of turns) {
-		if (!turn.startedAt) continue
-		const repeated = turn.sessionId !== null && sessions.has(turn.sessionId)
-		if (turn.harness === 'claude' && turn.sessionId) sessions.add(turn.sessionId)
-		if (turn.costUsd === null || (turn.costCumulative && (repeated || !turn.sessionId))) calls.push({})
-		else calls.push({ costUsd: turn.costUsd, costPartial: turn.costPartial })
-	}
+	const calls = turns
+		.filter((turn) => turn.startedAt)
+		.map((turn) => (turn.costUsd === null ? {} : { costUsd: turn.costUsd, costPartial: turn.costPartial }))
 	const { costUsd, costPartial } = costOf(calls)
 	const context = turns[0].context
 	return {
@@ -432,7 +443,7 @@ export function chatOf(store: Store, id: string): Chat | null {
 	)
 	return chatFromTurns(
 		asks[0],
-		asks.map((ask) => recordOf(ask, events.get(ask.request_id) ?? []))
+		asks.map((ask) => recordOf(store, ask, events.get(ask.request_id) ?? []))
 	)
 }
 
@@ -466,7 +477,7 @@ function readChats(store: Store, planId: string | null | undefined, activity: bo
 	const chats = new Map<string, { first: AskRow; turns: RequestRecord[] }>()
 	for (const ask of asks) {
 		const chat = chats.get(ask.conversation) ?? { first: ask, turns: [] }
-		chat.turns.push(recordOf(ask, events.get(ask.request_id) ?? []))
+		chat.turns.push(recordOf(store, ask, events.get(ask.request_id) ?? []))
 		chats.delete(ask.conversation)
 		chats.set(ask.conversation, chat)
 	}
@@ -544,7 +555,7 @@ function removedText(removed: unknown) {
 function describeChange(command: string, subject: string, input: Record<string, unknown>, removed?: unknown) {
 	const named = (ids: unknown) =>
 		Array.isArray(ids) ? ids.map((id) => `${subject}/${String(id)}`).join(', ') : subject
-	if (command === 'claim handoff') return `${input.undo ? 'took back' : 'handed over'} ${named(input.claimIds)}`
+	if (command === 'claim handoff') return `requested a Factory fix of ${named(input.claimIds)}`
 	if (command === 'gap answer') return `answered ${subject}/${String(input.gapId)} with "${String(input.value)}"`
 	if (command === 'claim accept') return `accepted ${subject}/${String(input.claimId)}`
 	if (command === 'claim reject') return `rejected ${subject}/${String(input.claimId)}`
@@ -556,20 +567,15 @@ function describeChange(command: string, subject: string, input: Record<string, 
 	return `${command} ${subject}`
 }
 
-export function operationCountOf(store: Store, requestId: string) {
-	return one<{ count: number }>(store, 'SELECT count(*) AS count FROM operations WHERE via = ?', requestId)!.count
-}
+// The writes of a turn are the operations under its work. The bookkeeping of the turn is not a change.
+const turnWrites = `work_id = ? AND command NOT GLOB 'work *' AND command NOT GLOB 'lease *' AND command NOT GLOB 'request *'`
 
-// The question of a gap in the latest revision of its plan.
-function gapQuestion(store: Store, planId: string, gapId: string) {
-	return (
-		one<{ question: string | null }>(
-			store,
-			`SELECT json_extract(gap, '$.question') AS question FROM plan_gaps WHERE plan_id = ? AND gap_id = ? ORDER BY revision DESC LIMIT 1`,
-			planId,
-			gapId
-		)?.question ?? null
-	)
+export function operationCountOf(store: Store, requestId: string) {
+	return one<{ count: number }>(
+		store,
+		`SELECT count(*) AS count FROM operations WHERE ${turnWrites}`,
+		turnWork(store, requestId) ?? ''
+	)!.count
 }
 
 export function changesOf(store: Store, requestId: string): RequestChange[] {
@@ -578,9 +584,9 @@ export function changesOf(store: Store, requestId: string): RequestChange[] {
 			store,
 			`SELECT at, command, arguments, subjects, response, json_extract(response, '$.subject') AS subject
 		FROM operations
-		WHERE via = ? AND (status = 'completed' OR json_extract(response, '$.data.revision') IS NOT NULL)
+		WHERE ${turnWrites} AND (status = 'completed' OR json_extract(response, '$.data.revision') IS NOT NULL)
 		ORDER BY rowid`,
-			requestId
+			turnWork(store, requestId) ?? ''
 		).map((row) => {
 			const record = (JSON.parse(row.subjects) as string[])
 				.map((subject) => /^(plan|run|exploration|target):(.+)$/.exec(subject))
@@ -588,15 +594,8 @@ export function changesOf(store: Store, requestId: string): RequestChange[] {
 			const subject = record ? record[2] : row.subject
 			const data = (JSON.parse(row.response) as { data?: { removed?: unknown } }).data
 			const input = JSON.parse(row.arguments) as Record<string, unknown>
-			// The question next to a recorded answer shows a wrong pairing: the person can see what the answer answered.
-			const question =
-				row.command === 'gap answer' && record?.[1] === 'plan'
-					? gapQuestion(store, subject, String(input.gapId))
-					: null
 			return {
-				text:
-					describeChange(row.command, subject, input, data?.removed) +
-					(question ? `. The gap asks: ${question}` : ''),
+				text: describeChange(row.command, subject, input, data?.removed),
 				command: row.command,
 				subject,
 				at: row.at,
@@ -628,26 +627,6 @@ export function summarizeChanges(changes: RequestChange[]): RequestChange[] {
 	return summary
 }
 
-// Turns may run in different chats at once, up to this many. Turns in one chat run one at a time.
-export const maxRunningTurns = 3
-
-// What a waiting turn waits behind, from the record: the earlier turn in its chat, or the running turns.
-export function waitingBehind(store: Store, request: RequestRecord) {
-	const running = allRequests(store).filter((item) => item.state === 'running')
-	if (running.some((item) => item.conversation === request.conversation))
-		return 'Waiting for the turn before it in this chat to finish.'
-	if (running.length >= maxRunningTurns)
-		return `Waiting: ${running.length} chats are working, and up to ${maxRunningTurns} run at once.`
-	return 'Waiting for a turn to start.'
-}
-
-export function staleRequests(store: Store) {
-	for (const request of allRequests(store))
-		if (request.state === 'running' || request.state === 'waiting')
-			setRequestState(store, request.id, 'interrupted', {
-				reason:
-					request.state === 'running'
-						? 'The UI stopped before the request ended.'
-						: 'The UI stopped before the request started.',
-			})
+export function requestStopped(store: Store, requestId: string) {
+	return requestOf(store, requestId)?.state === 'stopped'
 }

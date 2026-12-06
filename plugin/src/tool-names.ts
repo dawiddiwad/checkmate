@@ -17,6 +17,12 @@ export function claudeToolName(name: keyof Actions) {
 	return `${claudeToolPrefix}${toolName(name)}`
 }
 
+export const oracleServer = 'checkmate-oracle'
+
+export function claudeOracleToolName() {
+	return `mcp__${oracleServer}__${toolName('oracle_command')}`
+}
+
 export function isActionTool(tool: string) {
 	return tool.startsWith(toolPrefix)
 }

@@ -7,6 +7,7 @@ const at = new Date(Date.now() - 5 * 60_000).toISOString()
 
 const request: RequestRecord = {
 	id: 'R1',
+	workId: '01JCATALOGUE00000000000000',
 	text: 'Which tests failed on checkout?',
 	context: { planId: 'checkout', record: null },
 	asker: 'qa-lead',

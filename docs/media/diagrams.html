@@ -26,7 +26,6 @@
 	.role { width: 236px; height: 124px; padding: 12px 16px; }
 	.role b { display: block; font: 600 20px/28px var(--display); }
 	.role p { margin: 4px 0 0; font: 400 15px/21px var(--body); color: var(--muted); }
-	.role.planner { border-color: var(--planner-line); }
 	.role.oracle { border-color: var(--oracle-line); }
 	.role.qa { border-color: var(--qa-line); }
 	.role.factory { border-color: var(--factory-line); }
@@ -45,7 +44,6 @@
 	.state { position: absolute; left: 28px; width: 236px; height: 52px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--card); }
 	.state b { display: block; font: 600 16px/22px var(--mono); }
 	.state span { display: block; font: 400 13px/18px var(--body); color: var(--muted); }
-	.state.planner { border-color: var(--planner-line); }
 	.state.oracle { border-color: var(--oracle-line); }
 	.state.qa { border-color: var(--qa-line); }
 	.state.factory { border-color: var(--factory-line); }
@@ -78,7 +76,7 @@
 </style>
 
 <figure id="roles">
-	<div class="bar"><h2>Four roles share one record.</h2><div class="mark"><i></i><i></i><i></i><i></i></div></div>
+	<div class="bar"><h2>Three roles share one record.</h2><div class="mark"><i></i><i></i><i></i><i></i></div></div>
 	<svg width="900" height="560">
 		<path class="line" d="M268 146 H322" /><polygon class="head" points="330 146 320 140 320 152" />
 		<path class="line" d="M632 146 H578" /><polygon class="head" points="570 146 580 140 580 152" />
@@ -86,10 +84,10 @@
 		<path class="line" d="M322 338 H276" /><polygon class="head" points="268 338 278 332 278 344" /><polygon class="head" points="330 338 320 332 320 344" />
 		<path class="line" d="M450 402 V436" stroke-dasharray="4 4" />
 	</svg>
-	<div class="box role planner" style="left: 28px; top: 84px"><b class="planner">Planner</b><p>Turns a ticket into tests. Writes a gap for each unclear requirement.</p></div>
+	<div class="box role qa" style="left: 28px; top: 84px"><b class="qa">QA</b><p>Turns a ticket into rules and tests. Writes a gap for each unclear requirement.</p></div>
 	<div class="box role oracle" style="left: 636px; top: 84px"><b class="oracle">Oracle</b><p>Answers gaps. Approves plans. Accepts results. An agent or a person.</p></div>
-	<div class="box role factory" style="left: 28px; top: 276px"><b class="factory">Factory</b><p>Runs the agents and their sandboxes. Builds and fixes the code.</p></div>
-	<div class="box role qa" style="left: 636px; top: 276px"><b class="qa">QA</b><p>Runs the tests, early and again on each new build.</p></div>
+	<div class="box role factory" style="left: 28px; top: 276px"><b class="factory">Factory</b><p>Builds and fixes the code. Delivers builds to QA.</p></div>
+	<div class="box role qa" style="left: 636px; top: 276px"><b class="qa">QA</b><p>Runs the testers and their sandboxes on each build.</p></div>
 	<div class="verb" style="left: 274px; top: 120px">writes</div>
 	<div class="verb" style="left: 580px; top: 120px">writes</div>
 	<div class="verb" style="left: 580px; top: 312px">writes</div>
@@ -100,7 +98,7 @@
 		<div class="file">.checkmate/checkmate.db</div>
 		<ul>
 			<li><i></i>targets</li>
-			<li><i style="background: var(--planner)"></i><span class="planner">plans, gaps</span></li>
+			<li><i style="background: var(--qa)"></i><span class="qa">plans, gaps</span></li>
 			<li><i style="background: var(--oracle)"></i><span class="oracle">decisions</span></li>
 			<li><i style="background: var(--qa)"></i><span class="qa">runs, evidence</span></li>
 			<li><i style="background: var(--qa)"></i><span class="qa">findings</span></li>
@@ -128,17 +126,17 @@
 		<path class="loopback" d="M728 378 H756 M728 506 H756 Q764 506 764 498 V194 Q764 186 756 186 H738" />
 		<polygon class="loophead" points="730 186 742 179 742 193" />
 	</svg>
-	<div class="state planner" style="top: 96px"><b class="planner">needs_plan</b><span>waits on planner</span></div>
+	<div class="state qa" style="top: 96px"><b class="qa">needs_plan</b><span>waits on qa</span></div>
 	<div class="state oracle" style="top: 160px"><b class="oracle">needs_answers</b><span>waits on oracle</span></div>
-	<div class="state planner" style="top: 224px"><b class="planner">needs_revision</b><span>waits on planner</span></div>
+	<div class="state qa" style="top: 224px"><b class="qa">needs_revision</b><span>waits on qa</span></div>
 	<div class="state oracle" style="top: 288px"><b class="oracle">needs_approval</b><span>waits on oracle</span></div>
 	<div class="state qa" style="top: 352px"><b class="qa">ready_to_run</b><span>waits on qa</span></div>
 	<div class="state factory" style="top: 416px"><b class="factory">defects_open</b><span>waits on factory</span></div>
 	<div class="state oracle" style="top: 544px"><b class="oracle">awaits_acceptance</b><span>waits on oracle</span></div>
 	<div class="state none" style="top: 608px"><b class="ok">accepted</b><span>waits on none</span></div>
-	<div class="step-card" style="top: 96px"><b class="planner">Planner</b><span>Writes plan@1 with gap G1.</span><code>plan save</code></div>
+	<div class="step-card" style="top: 96px"><b class="qa">QA</b><span>Writes plan@1 with gap G1.</span><code>qa plan</code></div>
 	<div class="step-card" style="top: 160px"><b class="oracle">Oracle</b><span>Answers G1.</span><code>gap answer</code></div>
-	<div class="step-card" style="top: 224px"><b class="planner">Planner</b><span>Writes plan@2.</span><code>plan revise</code></div>
+	<div class="step-card" style="top: 224px"><b class="qa">QA</b><span>Writes plan@2.</span><code>qa revise</code></div>
 	<div class="step-card" style="top: 288px"><b class="oracle">Oracle</b><span>Approves plan@2.</span><code>plan approve</code></div>
 	<div class="step-card" style="top: 352px"><b class="qa">QA</b><span>Runs the tests on build b1.</span><code>run begin</code></div>
 	<div class="step-card quiet" style="top: 416px"><b class="factory">Factory</b><span>Fixes the code. Builds b2.</span></div>

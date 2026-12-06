@@ -1,12 +1,12 @@
 # Start Checkmate
 
-Checkmate records tests and decisions for one project in `.checkmate/checkmate.db`. Add `.checkmate/checkmate.db*`, `.checkmate/tmp/`, and `.checkmate/ui.json` to `.gitignore`. Keep `.checkmate/recipes/` trackable so you can share [project tool recipes](reference.md#add-a-project-tool-recipe).
+Checkmate records tests and decisions for one project in `.checkmate/checkmate.db`. Add `.checkmate/checkmate.db*`, `.checkmate/tmp/`, `.checkmate/routes/`, and `.checkmate/ui.json` to `.gitignore`. Keep `.checkmate/recipes/` trackable so you can share [project tool recipes](reference.md#add-a-project-tool-recipe).
 
 ## Requirements
 
 - Node.js 24.12.0 or later.
 - For local runtime QA, a running application with a URL reachable from the workspace.
-- Claude Code or Pi, configured in its host, for delegated planning and test work.
+- Claude Code or Pi, configured in its host, for the planning and test work of the built-in QA consumer.
 - Playwright CLI on `PATH` only when the test uses a browser. Playwright CLI uses an installed Chrome, or a browser that `playwright-cli install-browser` installs. To use another browser, name its executable in `.playwright/cli.config.json` under `browser.launchOptions.executablePath`. `checkmate setup` checks that this executable runs.
 
 Checkmate does not start the application. The host controls models, credentials, tools, and permissions.
@@ -38,7 +38,7 @@ Checkmate does not start the application. The host controls models, credentials,
 4. Open the URL in the command output.
 5. If no target exists, enter the app URL in **Set up the application** and submit the form. The new-change form then opens.
 6. Otherwise, choose **New change**.
-7. Enter the ticket file or paste the ticket text. Review the plan name, build ID, and test level.
+7. Enter the ticket file or paste the ticket text. Review the plan name, build ID, mode, and test level. Keep the default mode, **Explore now**, to test at once.
 8. Open Settings and choose a configured harness if the default is not correct.
 9. Select **Start the test**.
 

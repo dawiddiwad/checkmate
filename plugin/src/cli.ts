@@ -3,7 +3,17 @@ import type { Plan, Profile } from './types.ts'
 import type { EntryPoint, InstanceRecord, RequestedTool, TargetRequest } from './targets.ts'
 import type { Approval, PlanTool } from './plans.ts'
 import type { EvidenceInput } from './runs.ts'
-import { busyReason, closeStore, completed, isBusy, openReadOnlyStore, openStore } from './store.ts'
+import type { InboxWork } from './views.ts'
+import {
+	authorizeBeforeEffects,
+	busyReason,
+	closeStore,
+	completed,
+	isBusy,
+	openReadOnlyStore,
+	openStore,
+	write,
+} from './store.ts'
 import {
 	Refusal,
 	dependencyWarnings,
@@ -17,12 +27,13 @@ import {
 import {
 	addInstance,
 	entryPointKinds,
-	instanceList,
 	openTarget,
 	retireInstance,
+	saveLeaseRule,
 	saveTarget,
 	showTargetRequest,
 	targetList,
+	targetRequest,
 } from './targets.ts'
 import {
 	adoptGaps,
@@ -68,38 +79,65 @@ import { defaultActor, hostSession, requestOfEnv } from './actor.ts'
 import { changesOf } from './requests.ts'
 import { explorationModes, openExploration } from './explorations.ts'
 import type { Claim } from './journal.ts'
-import { decideClaim, handOffClaims, logEntries, planClaims, readEntries } from './journal.ts'
-import { defaultRecorderTimeout, recordSession } from './recorder.ts'
-import { checkClaudeArgs, liveUi, pluginRoot } from './sessions.ts'
-import { workspaceEnv } from './settings.ts'
+import { decideClaim, logEntries, planClaims, readEntries } from './journal.ts'
+import { requestFactoryBuild, requestFactoryFix } from './factory-work.ts'
+import { recordChildArgs, supervisedRecord, type RecordInput } from './recorder.ts'
+import { liveUi, pluginRoot } from './sessions.ts'
+import { externalRoutes, saveServices, servicesSetting, type RouteTokens } from './settings.ts'
 import { decidePermission, explorationPermissions, permissionDecisions } from './permissions.ts'
 import { inputLine } from './ui/hooks.ts'
 import {
-	driveExploration,
 	endInBackground,
-	driveFollow,
 	explorationReport,
 	explorationStatus,
-	finishExploration,
 	startExploration,
 	stopExploration,
 	waitExploration,
 } from './explorers.ts'
 import { doneSteps } from './agents.ts'
-import { levelNames, testLevels, type TestLevel } from './levels.ts'
+import { levelNames, testLevels } from './levels.ts'
 import { testModes } from './modes.ts'
 import { harvestExploration } from './harvest.ts'
 import { planPromotions, promotePlan } from './promotion.ts'
-import { specFinding, specHandoff, specReview, specStatus } from './spec.ts'
+import { planModes, setPlanMode } from './plan-mode.ts'
+import { requestQaWork, type QaType } from './qa-work.ts'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { constants } from 'node:sqlite'
 import { versionLines } from './build.ts'
 import { storeExplorationFindings } from './findingsRun.ts'
 import { settleEnded } from './cleanups.ts'
-import { owedCleanups, settleCleanups } from './resets.ts'
+import type { LeaseBoard, LeaseGrant, ResourceRecord, ShownLease } from './leases.ts'
+import { hookChild, hookChildArgs } from './resets.ts'
+import { addResource, instanceSlots, resourceList, retireResource } from './leases.ts'
+import { forgetCleanup, owedCleanups, settleCleanups } from './resets.ts'
 import { actionInput, actionRecovery, dispatchAction, performAction, type ActionName } from './actions.ts'
 import { allEvidence, listRecipes, recipeProblem, type ObserveValue } from './recipes.ts'
+import {
+	consumerKinds,
+	dispatchWork,
+	startDeferredRunners,
+	endLostProcesses,
+	isHeld,
+	lostText,
+	failCauses,
+	guardWrites,
+	runWork,
+	settleFences,
+	settlePending,
+	settleWork,
+	tokenWork,
+	unfenceWork,
+	waitWork,
+	workServices,
+	workSubjects,
+	type listWork,
+	type nextWork,
+	type HostSession,
+	type RunnerState,
+	type WorkBody,
+	type WorkEvent,
+} from './work.ts'
 
 type FlagKind = 'value' | 'list' | 'repeat' | 'switch' | readonly string[] | { min: number; max: number }
 type Args = Record<string, string | string[] | boolean>
@@ -158,7 +196,7 @@ function integer(args: Args, name: string) {
 }
 
 function actionCommand(
-	action: Exclude<ActionName, 'delegate_work'>,
+	action: Exclude<ActionName, 'request_work' | 'oracle_command'>,
 	read: (args: Args, context: Context) => unknown,
 	launch?: (args: Args) => { allow: string[]; claudeArgs: string[]; session: boolean }
 ) {
@@ -179,6 +217,16 @@ function optionValue(token: string, kind: FlagKind, text: string) {
 			/^[0-9]+$/.test(text) && Number(text) >= kind.min && Number(text) <= kind.max,
 			`Invalid ${token}: ${text}. Use a whole number from ${kind.min} to ${kind.max}.`
 		)
+}
+
+function commandToken(args: Args, env: Context['env']) {
+	const explicit = value(args, 'token')
+	const held = env.CHECKMATE_WORK
+	requireCondition(
+		held === undefined || explicit === undefined || explicit === held,
+		'The command token differs from CHECKMATE_WORK.'
+	)
+	return explicit ?? held
 }
 
 function evidence(args: Args, context: Context): EvidenceInput[] | undefined {
@@ -229,9 +277,10 @@ function instanceInput(args: Args, stdin: () => unknown, text: () => string) {
 	const environment = value(args, 'environment')
 	const references = list(args, 'reference')
 	const build = value(args, 'build')
+	const slots = integer(args, 'slots')
 	if (entries === undefined) {
 		requireWellFormed(
-			environment === undefined && !references && build === undefined,
+			environment === undefined && !references && build === undefined && slots === undefined,
 			'Give --entry with --environment and --reference, or send the instance on standard input'
 		)
 		return stdin()
@@ -247,6 +296,7 @@ function instanceInput(args: Args, stdin: () => unknown, text: () => string) {
 		...(environment === undefined ? {} : { environment }),
 		...(references ? { references } : {}),
 		...(build === undefined ? {} : { build }),
+		...(slots === undefined ? {} : { slots }),
 	}
 }
 
@@ -256,11 +306,30 @@ function entriesOf(args: Args) {
 	return entries === undefined ? undefined : entryValues(entries)
 }
 
-function instanceLines(instance: InstanceRecord) {
+type SlottedInstance = InstanceRecord & { effectiveSlots: number | null }
+
+function leaseLine(lease: ShownLease) {
+	return [
+		'lease',
+		lease.kind,
+		lease.resourceId ?? '-',
+		lease.state,
+		`claim=${lease.claim}`,
+		...(lease.cause ? [`cause=${lease.cause}`] : []),
+		...lease.reasons,
+	]
+}
+
+function slotsText(instance: SlottedInstance) {
+	return `slots=${instance.effectiveSlots ?? 'no limit'} declared=${instance.slots ?? '-'}`
+}
+
+function instanceLines(instance: SlottedInstance) {
 	return [
 		...Object.entries(instance.entries).map(([name, entry]) => ['entry', name, entry]),
 		...(instance.environment ? [['environment', instance.environment]] : []),
 		...instance.references.map((reference) => ['reference', reference]),
+		['slots', instance.effectiveSlots ?? 'no limit', `declared=${instance.slots ?? '-'}`],
 	]
 }
 
@@ -268,14 +337,22 @@ function planRequestInput(args: Args, stdin: () => unknown) {
 	const objective = value(args, 'objective')
 	const sources = list(args, 'source')
 	const instructions = value(args, 'instructions')
+	const mode = value(args, 'mode')
+	const build = value(args, 'build')
+	const chosen = { ...(mode === undefined ? {} : { mode }), ...(build === undefined ? {} : { build }) }
 	if (objective === undefined) {
 		requireWellFormed(
 			!sources && instructions === undefined,
 			'Give --objective with --source and --instructions, or send the request on standard input'
 		)
-		return stdin()
+		const request = stdin()
+		return request && typeof request === 'object' && !Array.isArray(request) ? { ...request, ...chosen } : request
 	}
-	return { objective, context: { sources: sources ?? [], ...(instructions === undefined ? {} : { instructions }) } }
+	return {
+		objective,
+		context: { sources: sources ?? [], ...(instructions === undefined ? {} : { instructions }) },
+		...chosen,
+	}
 }
 
 function leftOutLines(reply: Reply) {
@@ -353,6 +430,74 @@ function explorationLines(reply: Reply): Printed {
 	}
 }
 
+function claimedBy(work: InboxWork) {
+	if (work.state === 'failed')
+		return [
+			`${work.failure?.by ?? 'The consumer'} failed this work: ${work.failure?.reasons.join(' ') ?? ''} Decide it yourself or change its route.`,
+		]
+	if (work.state === 'expired') return ['No consumer finished this work. Decide it yourself or change its route.']
+	return work.claim ? [`claimed:${work.claim.consumer}`] : []
+}
+
+// The facts of a QA request and of a wait on a work.
+function workLines(reply: Reply): Printed {
+	const data = reply.data
+	return {
+		facts: {
+			work: data.workId,
+			type: data.type,
+			state: data.state,
+			cause: data.cause,
+			recorded: data.recorded,
+			route: data.route,
+			runner: data.runner ?? undefined,
+			model: data.observedModels,
+			costUsd: data.costUsd,
+			costPartial: data.costPartial || undefined,
+			modelFallback: data.modelFallback,
+		},
+		lines: ((data.next ?? []) as string[]).map((line) => ['next', line]),
+	}
+}
+
+// A QA stage: a request of its work, and with --wait, the wait for its end.
+function qaCommand(type: QaType, subject: string): Command {
+	return {
+		positionals: [subject],
+		flags: {
+			...(type === 'qa.plan' ? { build: 'value' as const, instance: 'value' as const } : {}),
+			allow: 'repeat',
+			'claude-arg': 'repeat',
+			timeout: { min: 1, max: 3600 },
+			wait: { min: 0, max: 3600 },
+		},
+		write: true,
+		run: (store, args, { actor, env }) => {
+			const requested = requestQaWork(
+				store,
+				actor,
+				{
+					type,
+					subject: value(args, subject)!,
+					build: value(args, 'build'),
+					instance: value(args, 'instance'),
+					allow: list(args, 'allow') ?? [],
+					claudeArgs: list(args, 'claude-arg') ?? [],
+					timeoutSeconds: integer(args, 'timeout'),
+					nativeTools: false,
+				},
+				env
+			)
+			const seconds = integer(args, 'wait')
+			if (seconds === undefined) return requested
+			const { workId, recorded } = requested.data as { workId: string; recorded: boolean }
+			const waited = waitWork(store, workId, seconds)
+			return { ...waited, data: { ...waited.data, workId, recorded } }
+		},
+		print: workLines,
+	}
+}
+
 function short(sha256: unknown) {
 	return typeof sha256 === 'string' ? sha256.slice(0, 8) : sha256
 }
@@ -406,10 +551,11 @@ const commands: Record<string, Command> = {
 					results: waiting.results.length,
 					claims: waiting.claims.length || undefined,
 					requests: waiting.requests.length,
+					problems: waiting.problems.length || undefined,
 				},
 				lines: [
-					...waiting.gaps.map((gap) =>
-						gap.explorationId
+					...waiting.gaps.map((gap) => [
+						...(gap.explorationId
 							? [`${gap.planId}/${gap.gapId}`, 'question', gap.severity, gap.explorationId, gap.question]
 							: gap.runId
 								? [
@@ -419,13 +565,15 @@ const commands: Record<string, Command> = {
 										gap.runId,
 										gap.question,
 									]
-								: [`${gap.planId}@${gap.revision}/${gap.gapId}`, 'gap', gap.severity, gap.question]
-					),
+								: [`${gap.planId}@${gap.revision}/${gap.gapId}`, 'gap', gap.severity, gap.question]),
+						...claimedBy(gap.work),
+					]),
 					...waiting.plans.map((plan) => [
 						`${plan.planId}@${plan.revision}`,
 						'plan',
 						short(plan.sha256),
 						plan.summary,
+						...claimedBy(plan.work),
 					]),
 					...waiting.results.map((result) => [
 						result.runId,
@@ -434,6 +582,7 @@ const commands: Record<string, Command> = {
 						result.build,
 						result.coverage,
 						Object.entries(result.counts).map(([outcome, count]) => `${outcome}=${count}`),
+						...claimedBy(result.work),
 					]),
 					...waiting.claims.map((claim) => [
 						`${claim.planId}/${claim.claimId}`,
@@ -442,6 +591,7 @@ const commands: Record<string, Command> = {
 						claim.severity,
 						claim.title,
 						...(claim.reason ? [claim.reason] : []),
+						...claimedBy(claim.work),
 					]),
 					...waiting.requests.map((request) => [
 						request.planId,
@@ -449,6 +599,7 @@ const commands: Record<string, Command> = {
 						request.target,
 						request.objective,
 					]),
+					...waiting.problems.map((problem) => [problem.planId ?? 'workspace', 'problem', problem.reason]),
 				],
 			}
 		},
@@ -471,6 +622,10 @@ const commands: Record<string, Command> = {
 				},
 				lines: [
 					...(status.data.policy ? [[`data policy: ${status.data.policy}`]] : []),
+					['mode', status.mode],
+					...(status.clean && !status.clean.clean
+						? status.clean.reasons.map((line) => ['not clean', status.clean!.build, line])
+						: []),
 					...status.why.map((line) => ['why', line]),
 					...(status.rules ? [['rules', status.rules]] : []),
 					...status.next.map((line) => ['next', line]),
@@ -594,7 +749,7 @@ const commands: Record<string, Command> = {
 		print: (reply) => {
 			const profile = reply.data.profile as Profile
 			const approvals = reply.data.approvals as { plan: string; result: string }
-			const instance = reply.data.instance as InstanceRecord | undefined
+			const instance = reply.data.instance as SlottedInstance | undefined
 			return {
 				facts: {
 					sha256: short(reply.data.sha256),
@@ -619,10 +774,18 @@ const commands: Record<string, Command> = {
 						tool.reachable ? 'reachable' : 'unreachable',
 						tool.purpose,
 					]),
-					...(reply.data.instances as InstanceRecord[]).map((item) => [
+					...Object.entries(profile.leases ?? {}).map(([kind, rule]) => [
+						'lease',
+						kind,
+						`per=${rule.per}`,
+						rule.required ? 'required' : 'optional',
+						`maxSeconds=${rule.maxSeconds ?? '-'}`,
+					]),
+					...(reply.data.instances as SlottedInstance[]).map((item) => [
 						'instance',
 						item.instanceId,
 						item.environment ?? '-',
+						slotsText(item),
 					]),
 					...(instance ? instanceLines(instance) : []),
 				],
@@ -631,7 +794,13 @@ const commands: Record<string, Command> = {
 	},
 	'target instance add': {
 		positionals: ['targetId', 'instanceId'],
-		flags: { entry: 'repeat', environment: 'value', reference: 'repeat', build: 'value' },
+		flags: {
+			entry: 'repeat',
+			environment: 'value',
+			reference: 'repeat',
+			build: 'value',
+			slots: { min: 1, max: 100 },
+		},
 		write: true,
 		stdin: true,
 		run: (store, args, { actor, stdin, text }) =>
@@ -652,7 +821,13 @@ const commands: Record<string, Command> = {
 	'target instance replace': {
 		action: 'replace_instance',
 		positionals: ['targetId', 'instanceId'],
-		flags: { entry: 'repeat', environment: 'value', reference: 'repeat', build: 'value' },
+		flags: {
+			entry: 'repeat',
+			environment: 'value',
+			reference: 'repeat',
+			build: 'value',
+			slots: { min: 1, max: 100 },
+		},
 		write: true,
 		stdin: true,
 		run: (store, args, context) =>
@@ -691,14 +866,15 @@ const commands: Record<string, Command> = {
 		readOnly: true,
 		run: (store, args) => {
 			const targetId = value(args, 'targetId')!
-			return completed(targetId, { instances: instanceList(store, targetId) })
+			return completed(targetId, { instances: instanceSlots(store, targetId) })
 		},
 		print: (reply) => ({
 			facts: { count: (reply.data.instances as unknown[]).length },
-			lines: (reply.data.instances as InstanceRecord[]).map((instance) => [
+			lines: (reply.data.instances as SlottedInstance[]).map((instance) => [
 				instance.instanceId,
 				instance.retired ? 'retired' : 'active',
 				instance.environment ?? '-',
+				slotsText(instance),
 				{
 					preformatted: Object.entries(instance.entries)
 						.map(([name, entry]) => `${name}=${/[\s,="\\]/.test(entry) ? JSON.stringify(entry) : entry}`)
@@ -707,10 +883,92 @@ const commands: Record<string, Command> = {
 			]),
 		}),
 	},
+	'target resource add': {
+		positionals: ['targetId', 'instanceId', 'kind', 'resourceId'],
+		flags: { reference: 'repeat', facts: 'value' },
+		write: true,
+		run: (store, args, { actor }) => {
+			const references = list(args, 'reference')
+			const facts = value(args, 'facts')
+			return addResource(store, actor, {
+				targetId: value(args, 'targetId')!,
+				instanceId: value(args, 'instanceId')!,
+				kind: value(args, 'kind')!,
+				resourceId: value(args, 'resourceId')!,
+				resource: { ...(references ? { references } : {}), ...(facts === undefined ? {} : { facts }) },
+			})
+		},
+		print: (reply) => ({ facts: { recorded: reply.data.recorded } }),
+	},
+	'target resource retire': {
+		positionals: ['targetId', 'instanceId', 'kind', 'resourceId'],
+		write: true,
+		run: (store, args, { actor }) =>
+			retireResource(store, actor, {
+				targetId: value(args, 'targetId')!,
+				instanceId: value(args, 'instanceId')!,
+				kind: value(args, 'kind')!,
+				resourceId: value(args, 'resourceId')!,
+			}),
+		print: (reply) => ({ facts: { recorded: reply.data.recorded } }),
+	},
+	'target resource list': {
+		positionals: ['targetId'],
+		readOnly: true,
+		run: (store, args) => {
+			const targetId = value(args, 'targetId')!
+			targetRequest(store, targetId)
+			return completed(targetId, { resources: resourceList(store, targetId) })
+		},
+		print: (reply) => ({
+			facts: { count: (reply.data.resources as unknown[]).length },
+			lines: (reply.data.resources as ResourceRecord[]).map((resource) => [
+				resource.instanceId,
+				resource.kind,
+				resource.resourceId,
+				resource.retired ? 'retired' : 'active',
+				resource.references.join(',') || '-',
+				resource.facts ?? '-',
+			]),
+		}),
+	},
+	'target lease set': {
+		positionals: ['targetId', 'kind'],
+		flags: { per: ['work', 'tester'], optional: 'switch', 'max-seconds': { min: 1, max: 86400 } },
+		required: ['per'],
+		write: true,
+		run: (store, args, { actor }) => {
+			const maxSeconds = integer(args, 'max-seconds')
+			return saveLeaseRule(store, actor, {
+				targetId: value(args, 'targetId')!,
+				kind: value(args, 'kind')!,
+				rule: {
+					per: value(args, 'per') as 'work' | 'tester',
+					required: args.optional !== true,
+					...(maxSeconds === undefined ? {} : { maxSeconds }),
+				},
+			})
+		},
+		print: (reply) => ({ facts: { revision: reply.data.revision, recorded: reply.data.recorded } }),
+	},
+	'target lease remove': {
+		positionals: ['targetId', 'kind'],
+		write: true,
+		run: (store, args, { actor }) =>
+			saveLeaseRule(store, actor, { targetId: value(args, 'targetId')!, kind: value(args, 'kind')!, rule: null }),
+		print: (reply) => ({ facts: { revision: reply.data.revision, recorded: reply.data.recorded } }),
+	},
 	'plan open': {
 		action: 'open_plan',
 		positionals: ['planId?'],
-		flags: { target: 'value', objective: 'value', source: 'repeat', instructions: 'value' },
+		flags: {
+			target: 'value',
+			objective: 'value',
+			source: 'repeat',
+			instructions: 'value',
+			mode: planModes,
+			build: 'value',
+		},
 		required: ['target'],
 		write: true,
 		stdin: true,
@@ -730,6 +988,7 @@ const commands: Record<string, Command> = {
 				planId: reply.data.planId,
 				...(reply.data.planIdFrom ? { planIdFrom: reply.data.planIdFrom } : {}),
 				target: reply.data.target,
+				mode: reply.data.mode,
 				recorded: reply.data.recorded,
 				plannedFrom: (reply.data.sources as string[]).length
 					? (reply.data.sources as string[]).join(', ')
@@ -757,7 +1016,7 @@ const commands: Record<string, Command> = {
 				data: { kind: string; policy: string | null }
 			}
 			return {
-				facts: { target: data.target, data: data.data.kind },
+				facts: { target: data.target, mode: data.mode, build: data.build, data: data.data.kind },
 				lines: [
 					...(data.data.policy ? [['data policy', data.data.policy]] : []),
 					['objective', data.objective],
@@ -782,15 +1041,30 @@ const commands: Record<string, Command> = {
 			performAction(store, 'save_plan', { planId: value(args, 'planId'), candidate: context.stdin() }, context),
 		print: (reply) => ({ facts: { sha256: short(reply.data.sha256) } }),
 	},
+	'plan mode': {
+		positionals: ['planId', 'mode'],
+		flags: { rationale: 'value' },
+		required: ['rationale'],
+		write: true,
+		run: (store, args, { actor }) =>
+			setPlanMode(store, actor, {
+				planId: value(args, 'planId')!,
+				mode: value(args, 'mode')!,
+				rationale: value(args, 'rationale')!,
+			}),
+		print: (reply) => ({
+			facts: { mode: reply.data.mode, previous: reply.data.previous, recorded: reply.data.recorded },
+		}),
+	},
 	'plan promote': {
 		positionals: ['reference'],
 		flags: { run: 'value', build: 'value', rationale: 'value' },
-		required: ['run', 'build', 'rationale'],
+		required: ['build', 'rationale'],
 		write: true,
 		run: (store, args, { actor }) =>
 			promotePlan(store, actor, {
 				reference: value(args, 'reference')!,
-				runId: value(args, 'run')!,
+				runId: value(args, 'run'),
 				build: value(args, 'build')!,
 				rationale: value(args, 'rationale')!,
 			}),
@@ -798,6 +1072,7 @@ const commands: Record<string, Command> = {
 			facts: {
 				build: reply.data.build,
 				run: reply.data.runId,
+				exploration: reply.data.explorationId,
 				tests: reply.data.tests,
 				recorded: reply.data.recorded,
 			},
@@ -813,8 +1088,10 @@ const commands: Record<string, Command> = {
 				`${item.planId}@${item.revision}`,
 				`source=${item.sourceRevision}`,
 				`build=${item.build}`,
-				`run=${item.runId}`,
-				`sha256=${short(item.resultSha256)}`,
+				`basis=${item.basis}`,
+				...(item.runId === null
+					? [`exploration=${item.explorationId}`, `rules=${short(item.rulesSha256)}`]
+					: [`run=${item.runId}`, `sha256=${short(item.resultSha256)}`]),
 				`accepted=${item.accepted}`,
 				`tests=${item.tests.join(',')}`,
 				`actor=${item.actor}`,
@@ -1422,23 +1699,17 @@ const commands: Record<string, Command> = {
 					`expected=${claim.expected}`,
 					`actual=${claim.actual}`,
 					...(claim.latestRetest === 'disputed' ? ['retest=disputed'] : []),
-					...(claim.handoff ? [`handed=${claim.handoff.to}`] : []),
+					...(claim.fix ? [`fix=${claim.fix.workId}:${claim.fix.state}`] : []),
 				]),
 			}
 		},
 	},
 	'claim handoff': {
 		positionals: ['planId', 'claimIds...'],
-		flags: { to: 'value', undo: 'switch' },
 		write: true,
 		run: (store, args, { actor }) =>
-			handOffClaims(store, actor, {
-				planId: value(args, 'planId')!,
-				claimIds: args.claimIds as string[],
-				to: value(args, 'to'),
-				undo: args.undo === true,
-			}),
-		print: (reply) => ({ facts: { claims: reply.data.claims, to: reply.data.to ?? undefined } }),
+			requestFactoryFix(store, actor, { planId: value(args, 'planId')!, claimIds: args.claimIds as string[] }),
+		print: workLines,
 	},
 	'claim accept': claimCommand('approved'),
 	'claim reject': claimCommand('rejected'),
@@ -1589,6 +1860,8 @@ const commands: Record<string, Command> = {
 					model: reply.data.model ?? undefined,
 					verifier: reply.data.verifier,
 					path: reply.data.path === 'session' ? 'session' : undefined,
+					work: reply.data.workId,
+					runner: reply.data.runner ?? undefined,
 					run: run?.runId,
 					tests: run?.tests,
 				},
@@ -1671,33 +1944,8 @@ const commands: Record<string, Command> = {
 				explorers: reply.data.explorers,
 				model: reply.data.model,
 				verifier: reply.data.verifier,
-			},
-			lines: (reply.data.next as string[]).map((line) => ['next', line]),
-		}),
-	},
-	'explore finish': {
-		positionals: ['explorationId'],
-		flags: { level: levelNames, allow: 'repeat', 'claude-arg': 'repeat', timeout: { min: 60, max: 7200 } },
-		write: true,
-		run: (store, args, { actor, env }) =>
-			finishExploration(
-				store,
-				actor,
-				{
-					explorationId: value(args, 'explorationId')!,
-					level: value(args, 'level') as TestLevel | undefined,
-					allow: list(args, 'allow') ?? [],
-					claudeArgs: list(args, 'claude-arg') ?? [],
-					timeoutSeconds: integer(args, 'timeout'),
-				},
-				env
-			),
-		print: (reply) => ({
-			facts: {
-				plan: reply.data.planId,
-				build: reply.data.build,
-				level: reply.data.level,
-				verifier: reply.data.verifier,
+				work: reply.data.workId,
+				runner: reply.data.runner ?? undefined,
 			},
 			lines: (reply.data.next as string[]).map((line) => ['next', line]),
 		}),
@@ -1723,6 +1971,8 @@ const commands: Record<string, Command> = {
 				build: reply.data.build,
 				answers: reply.data.answers,
 				followSeconds: reply.data.followSeconds,
+				work: reply.data.workId,
+				runner: reply.data.runner ?? undefined,
 			},
 			lines: (reply.data.next as string[]).map((line) => ['next', line]),
 		}),
@@ -1846,7 +2096,7 @@ const commands: Record<string, Command> = {
 				permissionDecisions.filter((name) => args[name] === true).length === 1,
 				'Give one of --allow, --allow-kind, --allow-tool, --always, --deny, --stop.'
 			),
-		run: (store, args, { actor }) => {
+		run: (store, args, { actor, env }) => {
 			requireCondition(
 				liveUi(store.workspace),
 				'No UI server runs for this folder, so no tester waits for an answer. Nothing changed.',
@@ -1862,8 +2112,7 @@ const commands: Record<string, Command> = {
 					decision: permissionDecisions.find((name) => args[name] === true)!,
 					reason: value(args, 'reason'),
 				},
-				(explorer, reason) =>
-					stopExploration(store, actor, { explorationId, explorer, reason: reason || undefined })
+				env
 			)
 		},
 		print: (reply) => ({ facts: { request: reply.data.requestId, decision: reply.data.decision } }),
@@ -1907,7 +2156,7 @@ const commands: Record<string, Command> = {
 						claim.actors.join(','),
 						claim.title,
 						...(claim.reason ? [claim.reason] : []),
-						...(claim.handoff ? [`handed=${claim.handoff.to}`] : []),
+						...(claim.fix ? [`fix=${claim.fix.workId}:${claim.fix.state}`] : []),
 					]),
 					...report.questions.map((question) => [
 						question.id,
@@ -1989,49 +2238,6 @@ const commands: Record<string, Command> = {
 			],
 		}),
 	},
-	record: {
-		positionals: ['explorationId'],
-		flags: {
-			explorer: 'value',
-			session: 'value',
-			timeout: { min: 1, max: 86400 },
-			'claude-arg': 'repeat',
-		},
-		required: ['explorer', 'session'],
-		write: true,
-		run: (store, args, { actor, cwd, env }) =>
-			recordSession(
-				store,
-				actor,
-				{
-					explorationId: value(args, 'explorationId')!,
-					explorer: value(args, 'explorer')!,
-					session: value(args, 'session')!,
-					timeoutSeconds: integer(args, 'timeout') ?? defaultRecorderTimeout,
-					claudeArgs: checkClaudeArgs(list(args, 'claude-arg') ?? []),
-				},
-				workspaceEnv(store, env),
-				cwd
-			),
-		print: (reply) => ({
-			facts: {
-				explorer: reply.data.explorer,
-				session: reply.data.session,
-				recorder: reply.data.recorder,
-				saved: reply.data.saved,
-				refused: reply.data.refused,
-				evidenceMissing: reply.data.evidenceMissing || undefined,
-				referencesDropped: reply.data.referencesDropped || undefined,
-				costUsd: reply.data.costUsd,
-				durationMs: reply.data.durationMs,
-			},
-			lines: Object.entries((reply.data.added ?? {}) as Record<string, number>).map(([kind, count]) => [
-				'added',
-				kind,
-				count,
-			]),
-		}),
-	},
 	log: {
 		positionals: [],
 		readOnly: true,
@@ -2068,74 +2274,32 @@ const commands: Record<string, Command> = {
 			]),
 		}),
 	},
-	'spec finding': {
-		positionals: ['reference', 'gapId'],
-		flags: { kind: ['question', 'gap', 'defect'], source: 'value', evidence: 'value', 'expect-sha': 'value' },
-		required: ['kind', 'source', 'evidence', 'expect-sha'],
-		write: true,
-		run: (store, args, { actor }) =>
-			specFinding(store, actor, {
-				reference: value(args, 'reference')!,
-				gapId: value(args, 'gapId')!,
-				kind: value(args, 'kind')!,
-				source: value(args, 'source')!,
-				evidence: value(args, 'evidence')!,
-				sha256: value(args, 'expect-sha')!,
-			}),
-	},
-	'spec review': {
-		positionals: ['reference'],
-		flags: { source: 'value', evidence: 'value', rationale: 'value', 'expect-sha': 'value' },
-		required: ['source', 'evidence', 'rationale', 'expect-sha'],
-		write: true,
-		run: (store, args, { actor }) =>
-			specReview(store, actor, {
-				reference: value(args, 'reference')!,
-				source: value(args, 'source')!,
-				evidence: value(args, 'evidence')!,
-				rationale: value(args, 'rationale')!,
-				sha256: value(args, 'expect-sha')!,
-			}),
-	},
-	'spec status': {
-		positionals: ['reference'],
-		readOnly: true,
-		run: (store, args) => {
-			const status = specStatus(store, value(args, 'reference')!)
-			return {
-				status: status.ready ? 'completed' : 'needs_decision',
-				subject: value(args, 'reference')!,
-				reasons: status.reasons,
-				data: status,
-			}
-		},
-		print: (reply) => ({ facts: { ready: reply.data.ready, sha256: reply.data.sha256 } }),
-	},
-	'spec handoff': {
-		positionals: ['reference'],
-		flags: { rationale: 'value', 'expect-sha': 'value' },
-		required: ['rationale', 'expect-sha'],
-		write: true,
-		run: (store, args, { actor }) =>
-			specHandoff(store, actor, {
-				reference: value(args, 'reference')!,
-				rationale: value(args, 'rationale')!,
-				sha256: value(args, 'expect-sha')!,
-			}),
-		print: (reply) => ({ facts: { ready: reply.data.ready, sha256: reply.data.sha256 } }),
-	},
 	cleanup: {
 		positionals: ['ownerId'],
+		flags: { forget: 'switch' },
 		write: true,
-		run: (store, args) => {
+		run: (store, args, { actor }) => {
 			const id = value(args, 'ownerId')!
-			const owed = owedCleanups(store).some((item) => item.id === id)
+			if (args.forget)
+				return write(store, { actor, command: 'cleanup forget', subject: id, input: {} }, () => {
+					requireCondition(
+						owedCleanups(store).some((item) => item.id === id),
+						`No cleanup is owed by ${id}.`
+					)
+					const held = forgetCleanup(store, id)
+					const reply = held
+						? refused('rejected', id, new Error(`${id}: the debt stays: ${held}`))
+						: completed(id, { cleanup: 'forgotten', owner: id })
+					return { reply, subjects: [id] }
+				})
+			const operation = { actor, command: 'cleanup retry', subject: id, input: {} }
+			authorizeBeforeEffects(store, operation)
 			requireCondition(
-				owed,
+				owedCleanups(store).some((item) => item.id === id),
 				`No cleanup is owed by ${id}.`,
 				'Run checkmate status <planId> to see the owed cleanups.'
 			)
-			const failures = settleCleanups(store, [id])
+			const failures = settleCleanups(store, [id], operation)
 			return failures.length
 				? refused('rejected', id, new Error(failures.join('. ')))
 				: completed(id, { cleanup: 'ran', owner: id })
@@ -2143,6 +2307,360 @@ const commands: Record<string, Command> = {
 		print: (reply) => ({
 			facts: { owner: reply.data.owner ?? reply.subject, cleanup: reply.data.cleanup ?? 'failed' },
 		}),
+	},
+	'work list': {
+		action: 'list_work',
+		positionals: [],
+		flags: { open: 'switch', service: workServices, subject: 'value' },
+		readOnly: true,
+		run: (store, args, context) =>
+			performAction(
+				store,
+				'list_work',
+				{
+					open: args.open === true || undefined,
+					service: value(args, 'service'),
+					subject: value(args, 'subject'),
+				},
+				context
+			),
+		print: (reply) => ({
+			facts: { works: (reply.data.work as unknown[]).length },
+			lines: (reply.data.work as ReturnType<typeof listWork>).map((row) => [
+				row.workId,
+				row.type,
+				row.subject,
+				row.state,
+				row.consumer,
+				row.expiresAt,
+				row.lease === null ? null : `lease=${row.lease}`,
+				row.runner === 'stranded' ? `stranded: checkmate work run ${row.workId}` : row.runner,
+			]),
+		}),
+	},
+	'work show': {
+		action: 'show_work',
+		positionals: ['workId'],
+		readOnly: true,
+		run: (store, args, context) => performAction(store, 'show_work', { workId: value(args, 'workId') }, context),
+		print: (reply) => {
+			const work = reply.data.work as WorkBody
+			const claim = reply.data.claim as { consumer: string; expiresAt: string } | null
+			const runner = reply.data.runner as RunnerState | null
+			const host = reply.data.hostSession as HostSession | null
+			return {
+				facts: {
+					runner: runner?.state,
+					session: host?.state,
+					sessionText: host?.text,
+					recovery: runner?.state === 'stranded' ? runner.recovery : undefined,
+					type: work.type,
+					subject: work.subject,
+					state: reply.data.state,
+					attempt: reply.data.attempt,
+					consumer: claim?.consumer,
+					expiresAt: claim?.expiresAt,
+				},
+				lines: [
+					...(reply.data.events as WorkEvent[]).map((event) => [
+						event.at,
+						event.step,
+						event.who,
+						event.status,
+					]),
+					...(reply.data.leases as ShownLease[]).map(leaseLine),
+				],
+			}
+		},
+	},
+	'work next': {
+		action: 'next_work',
+		positionals: [],
+		flags: { service: workServices, type: 'repeat', wait: { min: 0, max: 60 } },
+		readOnly: true,
+		run: (store, args, context) => {
+			const input = { service: value(args, 'service'), types: list(args, 'type') }
+			const until = Date.now() + (integer(args, 'wait') ?? 0) * 1000
+			for (;;) {
+				const reply = performAction(store, 'next_work', input, context)
+				if (reply.data.work !== null || Date.now() >= until) return reply
+				Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+			}
+		},
+		print: (reply) => {
+			const work = reply.data.work as ReturnType<typeof nextWork>
+			return { facts: { work: work?.workId ?? 'none', type: work?.type, subject: work?.subject } }
+		},
+	},
+	'work claim': {
+		action: 'claim_work',
+		positionals: ['workId'],
+		flags: { consumer: 'value', kind: consumerKinds, seconds: { min: 1, max: 86400 } },
+		required: ['consumer'],
+		write: true,
+		run: (store, args, context) =>
+			performAction(
+				store,
+				'claim_work',
+				{
+					workId: value(args, 'workId'),
+					consumer: value(args, 'consumer'),
+					kind: value(args, 'kind') ?? 'external',
+					claimSeconds: integer(args, 'seconds'),
+				},
+				context
+			),
+		print: (reply) => ({
+			facts: { claim: reply.data.claim, expiresAt: reply.data.expiresAt, token: reply.data.token },
+		}),
+	},
+	'work report': {
+		action: 'report_work',
+		positionals: [],
+		flags: { token: 'value', seq: { min: 1, max: Number.MAX_SAFE_INTEGER }, items: 'switch' },
+		required: ['seq'],
+		write: true,
+		run: (store, args, context) => {
+			const token = commandToken(args, context.env)
+			store.work = () => tokenWork(store, token)
+			return performAction(
+				store,
+				'report_work',
+				{ token, seq: integer(args, 'seq'), items: args.items ? context.stdin() : undefined },
+				context
+			)
+		},
+		print: (reply) => ({
+			facts: {
+				claim: reply.data.claim,
+				seq: reply.data.seq,
+				expiresAt: reply.data.expiresAt,
+				recorded: reply.data.recorded,
+			},
+		}),
+	},
+	'work finish': {
+		action: 'finish_work',
+		positionals: [],
+		flags: { token: 'value', reply: 'switch' },
+		write: true,
+		run: (store, args, context) => {
+			const token = commandToken(args, context.env)
+			store.work = () => tokenWork(store, token)
+			return performAction(
+				store,
+				'finish_work',
+				{ token, reply: args.reply ? context.stdin() : undefined },
+				context
+			)
+		},
+		print: (reply) => ({ facts: { state: reply.data.state, recorded: reply.data.recorded } }),
+	},
+	'work fail': {
+		action: 'fail_work',
+		positionals: [],
+		flags: { token: 'value', cause: failCauses, reason: 'repeat' },
+		required: ['cause', 'reason'],
+		write: true,
+		run: (store, args, context) => {
+			const token = commandToken(args, context.env)
+			store.work = () => tokenWork(store, token)
+			return performAction(
+				store,
+				'fail_work',
+				{ token, cause: value(args, 'cause'), reasons: list(args, 'reason') },
+				context
+			)
+		},
+		print: (reply) => ({
+			facts: {
+				state: reply.data.state,
+				cause: (reply.data.failure as { cause: string } | undefined)?.cause,
+				recorded: reply.data.recorded,
+			},
+		}),
+	},
+	'work wait': {
+		positionals: ['workId'],
+		flags: { timeout: { min: 1, max: 86400 } },
+		run: (store, args) => waitWork(store, value(args, 'workId')!, integer(args, 'timeout') ?? 3600),
+		print: workLines,
+	},
+	'qa setup': qaCommand('qa.setup', 'targetId'),
+	'qa plan': qaCommand('qa.plan', 'planId'),
+	'qa revise': qaCommand('qa.revise', 'planId'),
+	'qa execute': qaCommand('qa.execute', 'runId'),
+	'factory build': {
+		positionals: ['planId'],
+		flags: { build: 'value', source: 'value' },
+		write: true,
+		run: (store, args, { actor }) =>
+			requestFactoryBuild(store, actor, {
+				planId: value(args, 'planId')!,
+				build: value(args, 'build'),
+				source: value(args, 'source'),
+			}),
+		print: workLines,
+	},
+	'factory fix': {
+		positionals: ['planId'],
+		write: true,
+		run: (store, args, { actor }) => requestFactoryFix(store, actor, { planId: value(args, 'planId')! }),
+		print: workLines,
+	},
+	'work cancel': {
+		action: 'cancel_work',
+		positionals: ['workId'],
+		flags: { reason: 'value' },
+		required: ['reason'],
+		write: true,
+		run: (store, args, context) =>
+			performAction(
+				store,
+				'cancel_work',
+				{ workId: value(args, 'workId'), reason: value(args, 'reason') },
+				context
+			),
+		print: (reply) => ({ facts: { state: reply.data.state, recorded: reply.data.recorded } }),
+	},
+	'work unfence': {
+		positionals: ['workId'],
+		flags: { reason: 'value' },
+		required: ['reason'],
+		write: true,
+		run: (store, args, { actor }) => unfenceWork(store, actor, value(args, 'workId')!, value(args, 'reason')!),
+		print: (reply) => ({ facts: { claims: (reply.data.claims as number[]).join(',') } }),
+	},
+	'work recover': {
+		positionals: [],
+		write: true,
+		run: (store, _args, { actor }) => {
+			write(store, { actor, command: 'work recover', subject: 'work', input: {} }, (id, at) => {
+				const settled = settlePending(store, id, at)
+				return { reply: completed('work', {}), subjects: [...new Set(settled.flatMap(workSubjects))] }
+			})
+			settleFences(store)
+			const lost = endLostProcesses(store)
+			const failures = settleEnded(store)
+			return {
+				status: isHeld(lost) || failures.length ? 'operational_error' : 'completed',
+				subject: 'work',
+				reasons: [...(lost.length ? [lostText(lost)] : []), ...failures],
+				data: { lost, cleanupFailures: failures },
+			}
+		},
+		print: (reply) => ({
+			facts: {
+				claimsWithProcesses: (reply.data.lost as unknown[]).length,
+				cleanupFailures: (reply.data.cleanupFailures as unknown[]).length,
+			},
+		}),
+	},
+	'lease request': {
+		action: 'lease_resource',
+		positionals: [],
+		flags: { token: 'value' },
+		write: true,
+		run: (store, args, context) => {
+			const token = commandToken(args, context.env)
+			store.work = () => tokenWork(store, token)
+			return performAction(store, 'lease_resource', { token }, context)
+		},
+		print: (reply) => ({
+			facts: {
+				lease: reply.data.lease,
+				position: reply.data.position,
+				limitAt: reply.data.limitAt ?? undefined,
+				recorded: reply.data.recorded,
+			},
+			lines: [
+				...((reply.data.waitsFor ?? []) as string[]).map((text) => ['waitsFor', text]),
+				...((reply.data.leases ?? []) as LeaseGrant['leases']).map((lease) => [
+					'lease',
+					lease.kind,
+					lease.resourceId ?? '-',
+					lease.references.join(',') || '-',
+					lease.facts ?? '-',
+				]),
+				...(reply.data.facts ? [['facts', reply.data.facts]] : []),
+			],
+		}),
+	},
+	'lease release': {
+		action: 'release_resource',
+		positionals: [],
+		flags: { token: 'value' },
+		write: true,
+		run: (store, args, context) => {
+			const token = commandToken(args, context.env)
+			store.work = () => tokenWork(store, token)
+			return performAction(store, 'release_resource', { token }, context)
+		},
+		print: (reply) => ({ facts: { released: reply.data.released, recorded: reply.data.recorded } }),
+	},
+	'lease list': {
+		action: 'list_leases',
+		positionals: [],
+		readOnly: true,
+		run: (store, _args, context) => performAction(store, 'list_leases', {}, context),
+		print: (reply) => {
+			const board = reply.data as LeaseBoard
+			return {
+				facts: { held: board.held.length, waiting: board.waiting.length, refused: board.refused.length },
+				lines: [
+					...board.held.map((lease) => [
+						'held',
+						lease.workId,
+						lease.kind,
+						lease.resourceId ?? '-',
+						...(lease.session ? [`session=${lease.session}`] : []),
+						lease.text,
+					]),
+					...board.waiting.map((request) => [
+						'waiting',
+						request.workId,
+						`${request.targetId}/${request.instanceId}`,
+						`position=${request.position}`,
+						request.waitsFor.join(' '),
+					]),
+					...board.refused.map((lease) => [
+						'refused',
+						lease.workId,
+						`${lease.targetId}/${lease.instanceId}`,
+						lease.cause ?? 'refused',
+						lease.reasons.join(' '),
+					]),
+				],
+			}
+		},
+	},
+	'services show': {
+		positionals: [],
+		readOnly: true,
+		run: (store) => completed('services', { services: servicesSetting(store), external: externalRoutes(store) }),
+		print: (reply) => ({
+			lines: (reply.data.external as Array<{ key: string; name: string }>).map((route) => [
+				route.key,
+				route.name,
+				`.checkmate/routes/${route.key}.token`,
+			]),
+		}),
+	},
+	'services save': {
+		positionals: [],
+		write: true,
+		stdin: true,
+		run: (store, _args, context) => saveServices(store, context.actor, context.stdin()),
+		print: (reply) => {
+			const tokens = reply.data.tokens as RouteTokens
+			return {
+				facts: {
+					issued: tokens.issued.join(',') || undefined,
+					revoked: tokens.revoked.join(',') || undefined,
+					failed: tokens.failed.length || undefined,
+				},
+			}
+		},
 	},
 	query: {
 		positionals: ['sql'],
@@ -2429,7 +2947,7 @@ function gateReasonLines(gate: GateReason | undefined, planId: string) {
 		lines.push([
 			'reason',
 			`deterministic checks without an expected value: ${legacy.join(' ')}`,
-			`revise with: checkmate plan revise ${planId}`,
+			`revise with: checkmate qa revise ${planId}`,
 		])
 	for (const [reason, fix] of Object.entries(softFixes)) {
 		const named = gate.unverified.filter((entry) => entry.endsWith(` ${reason}`))
@@ -2437,14 +2955,14 @@ function gateReasonLines(gate: GateReason | undefined, planId: string) {
 			lines.push([
 				'reason',
 				`not ready (${reason}): ${named.map((entry) => entry.slice(0, entry.length - reason.length - 1)).join(' ')}`,
-				`${fix}. Then revise with: checkmate delegate revise ${planId}`,
+				`${fix}. Then revise with: checkmate qa revise ${planId}`,
 			])
 	}
 	return lines
 }
 
 function legacyLine(checks: string[], planId: string) {
-	return checks.length > 0 ? [['legacy', checks.join(' '), `revise with: checkmate plan revise ${planId}`]] : []
+	return checks.length > 0 ? [['legacy', checks.join(' '), `revise with: checkmate qa revise ${planId}`]] : []
 }
 
 function writeOutput(store: Store, out: string, content: string | Uint8Array) {
@@ -2540,13 +3058,14 @@ function unknownCommand(words: string[]) {
 	)
 }
 
+function flagKinds(name: string): Record<string, FlagKind> {
+	const command = commands[name]
+	return { ...globalFlags, ...command.flags, ...(command.write ? { actor: 'value' as const } : {}) }
+}
+
 function parse(name: string, tokens: string[]) {
 	const command = commands[name]
-	const flags: Record<string, FlagKind> = {
-		...globalFlags,
-		...command.flags,
-		...(command.write ? { actor: 'value' as const } : {}),
-	}
+	const flags = flagKinds(name)
 	const wrong = (message: string) => new Refusal('malformed', message, usage(name))
 	const args: Args = {}
 	const positionals: string[] = []
@@ -2729,10 +3248,35 @@ export function run(argv: string[], io: Io): Outcome {
 			return { code: exitCodeOf(name, args, reply), output: format(reply, json, command.print, host) }
 		}
 		const prepared = command.prepare?.(args, context)
-		store = command.readOnly ? openReadOnlyStore(workspace) : openStore(workspace)
+		store = command.readOnly
+			? openReadOnlyStore(workspace)
+			: openStore(workspace, io.env.CHECKMATE_WORK !== undefined || value(args, 'token') !== undefined)
 		store.via = requestOfEnv(io.env)
-		if (['run begin', 'explore start', 'test'].includes(name)) settleEnded(store)
+		const workCommand = name.startsWith('work ') || name.startsWith('lease ')
+		// A work command that acts under a claim takes the token itself.
+		if ((command.write && !command.flags?.token) || name === 'init') guardWrites(store, io.env)
+		if (['init', 'run begin', 'explore start', 'test'].includes(name))
+			authorizeBeforeEffects(store, { command: name, subject })
+		// The processes of an ended claim end before a cleanup of its data runs.
+		if (['run begin', 'explore start', 'test'].includes(name)) {
+			settleWork(store)
+			endLostProcesses(store)
+			settleEnded(store)
+		}
+		const explicitClaim = command.flags?.token !== undefined
+		if (command.write && workCommand && name !== 'work recover' && !explicitClaim) {
+			authorizeBeforeEffects(store, { command: name, subject })
+			settleWork(store)
+		}
 		let reply = prepared ? prepared(store) : command.run!(store, args, context)
+		if (command.write && workCommand && (!explicitClaim || reply.status === 'completed')) {
+			if (explicitClaim && reply.data.recorded !== false) settleWork(store)
+			// A work command can end a claim, for example a cancel. Its processes end after it. A command that
+			// ends the work then runs the cleanup that its data owes. The recover command did both itself.
+			if (name !== 'work recover') endLostProcesses(store)
+			if (['work finish', 'work fail', 'work cancel', 'work unfence'].includes(name)) settleEnded(store)
+			dispatchWork(store, io.env)
+		} else if (command.write) startDeferredRunners(store, io.env)
 		if (command.action) reply = actionRecovery(command.action, reply)
 		const code = exitCodeOf(name, args, reply)
 		if (!json && typeof reply.data.content === 'string')
@@ -2811,6 +3355,15 @@ export async function serveUi(tokens: string[]) {
 	const fromPi = process.env.CHECKMATE_PI_UI === '1'
 	if (fromPi) delete process.env.CHECKMATE_PI_UI
 	try {
+		if (process.env.CHECKMATE_WORK !== undefined) {
+			const store = openStore(options.workspace, true)
+			try {
+				guardWrites(store, process.env)
+				authorizeBeforeEffects(store, { command: 'ui', subject: options.workspace })
+			} finally {
+				closeStore(store)
+			}
+		}
 		const data = await withUiStartupLock(options.workspace, async (workspace) => {
 			const action = options.stop ? 'stop' : fromPi ? 'open-pi' : 'status'
 			const active = await contactUi(workspace, action)
@@ -2848,14 +3401,47 @@ export async function serveUi(tokens: string[]) {
 	}
 }
 
+async function runWorkCommand(tokens: string[]) {
+	const workId = tokens[0]
+	const at = tokens.indexOf('--workspace')
+	const workspace = resolve(process.cwd(), at === -1 ? '.' : (tokens[at + 1] ?? '.'))
+	const attemptAt = tokens.indexOf('--attempt')
+	const attempt = attemptAt === -1 ? undefined : Number(tokens[attemptAt + 1])
+	let reply: Reply
+	try {
+		requireWellFormed(attempt === undefined || Number.isInteger(attempt), 'Give --attempt as a whole number.')
+		reply = await runWork(workspace, workId, process.env, undefined, undefined, attempt)
+		// The cleanup of the data runs when the test has ended and none of its processes is left.
+		const store = openStore(workspace)
+		try {
+			settleEnded(store)
+		} finally {
+			closeStore(store)
+		}
+	} catch (error) {
+		reply = refused('rejected', workId, error)
+	}
+	process.stdout.write(format(reply, true) + '\n', () => process.exit(reply.status === 'completed' ? 0 : 1))
+}
+
 export async function main(argv: string[]) {
 	if (argv[0] === 'ui' && !argv.includes('--help')) return serveUi(argv.slice(1))
+	if (argv[0] === 'work' && argv[1] === 'run' && argv[2] && !argv[2].startsWith('--'))
+		return runWorkCommand(argv.slice(2))
+	if (argv.join(' ') === hookChildArgs.join(' ')) return hookChild(readFileSync(0, 'utf8'))
+	if (argv.join(' ') === recordChildArgs.join(' ')) {
+		let reply: Reply
+		try {
+			reply = supervisedRecord(readJson(readFileSync(0, 'utf8')) as RecordInput, process.env, process.cwd())
+		} catch (error) {
+			reply = refused('rejected', 'record', error)
+		}
+		process.stdout.write(format(reply, true) + '\n')
+		process.exitCode = reply.status === 'completed' ? 0 : 1
+		return
+	}
 	if (argv[0] === 'explore' && argv[1] === 'end' && argv[3] === '--workspace')
 		return endInBackground(argv[4], argv[2], argv[5] === '--explorer' ? argv[6] : undefined, process.env)
-	if (argv[0] === 'explore' && argv[1] === 'drive' && argv[3] === '--workspace')
-		return argv[5] === '--follow'
-			? driveFollow(argv[4], argv[2], process.env)
-			: driveExploration(argv[4], argv[2], process.env)
 	const outcome = run(argv, {
 		cwd: process.cwd(),
 		env: process.env,

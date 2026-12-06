@@ -37,6 +37,11 @@
 		},
 		"area": {
 			"$ref": "journal-entry.schema.json#/definitions/area"
+		},
+		"ruleSha256": {
+			"description": "Set by Checkmate when the entry is logged: the digest of the text of the rule that the exploration tested. A caller cannot set it.",
+			"type": "string",
+			"pattern": "^[a-f0-9]{64}$"
 		}
 	},
 	"required": ["kind", "text"],

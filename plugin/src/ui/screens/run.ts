@@ -1,5 +1,5 @@
 import type { Store } from '../../store.ts'
-import { evidenceBytes, planDetail, runDetail } from '../../views.ts'
+import { evidenceBytes, inbox, planDetail, runDetail } from '../../views.ts'
 import { decisionToken, planRevision, planRunGaps } from '../../plans.ts'
 import type { EvidenceFile } from '../evidence.ts'
 import type { FormState } from '../forms.ts'
@@ -14,10 +14,11 @@ import { downloadMenu } from '../components/menu.ts'
 import { notice } from '../components/notice.ts'
 import { statusCounts, statusMark } from '../components/status-mark.ts'
 import { shownAsText } from '../evidence.ts'
-import { emptyState, recordPanel, returnFields, verdictPanel } from '../forms.ts'
+import { emptyState, heldNotice, recordPanel, returnFields, verdictPanel } from '../forms.ts'
 import { costText, hasMetadata, html, join, metadataList, plural, short, time, words } from '../html.ts'
 import { runStatus } from '../lists.ts'
 import { navigator, reviewOf } from '../review.ts'
+import { qaAction } from './plan.ts'
 
 type Detail = ReturnType<typeof runDetail>
 type Evidence = Detail['tests'][number]['evidence'][number]
@@ -389,6 +390,10 @@ function retestList(detail: Detail) {
 	</div>`
 }
 
+function acceptanceClaim(store: Store, runId: string) {
+	return inbox(store).results.find((result) => result.runId === runId)?.work ?? null
+}
+
 export function decisionPanel(
 	store: Store,
 	context: Context,
@@ -450,7 +455,7 @@ export function decisionPanel(
 			staleMessage: `${detail.runId} has a new result. Review it before you decide.`,
 			extra,
 			foot,
-			intro: html`${retestList(detail)}${inconclusiveList(detail)}`,
+			intro: html`${heldNotice(acceptanceClaim(store, detail.runId))}${retestList(detail)}${inconclusiveList(detail)}`,
 		},
 		state ?? emptyState()
 	)
@@ -575,14 +580,13 @@ function runSections(detail: Detail, selected: string) {
 			<h2 class="sc-sec-h" id="overview">Overview</h2>
 			${strip(detail)}
 		</section>
-		${detail.warnings.map((warning) => notice({ kind: 'warn', content: warning }))} ${notPassed(detail, selected)}
-		${section('tests', 'Tests', tests, ['Result', 'Test', 'Name', 'Checks'])}
+		${notPassed(detail, selected)} ${section('tests', 'Tests', tests, ['Result', 'Test', 'Name', 'Checks'])}
 		${section('findings', 'Findings', found, ['Severity', 'Finding', 'Title', 'Kind'])}
 		${section('new-gaps', 'New gaps', gaps, ['State', 'Gap', 'Question', 'Kind'])}
 		${section('record', 'Record', record, ['State', 'Record', 'Detail'])}`
 }
 
-function runHead(detail: Detail, label: string | null) {
+function runHead(detail: Detail, label: string | null, execute: Html | '') {
 	const result = detail.result
 	const run = html`<a href="/runs/${detail.runId}">${detail.runId}</a>`
 	return html`<header class="sc-h">
@@ -608,6 +612,7 @@ function runHead(detail: Detail, label: string | null) {
 					</div>`
 				: ''
 		}
+		${execute ? html`<div class="sc-h-act">${execute}</div>` : ''}
 	</header>`
 }
 
@@ -682,7 +687,19 @@ export function runPage(
 		],
 		back: label ? list : `/plans/${detail.planId}@${detail.revision}`,
 		nav: navigator(reviewOf(store, detail.planId), 'plan'),
-		body: html`${runHead(detail, label)}
+		body: html`${runHead(
+				detail,
+				label,
+				detail.result
+					? ''
+					: qaAction(store, context, {
+							type: 'qa.execute',
+							subject: runId,
+							action: `/runs/${runId}/qa/execute`,
+							label: `Execute ${runId}`,
+							back: `/runs/${runId}`,
+						})
+			)}
 			${
 				!detail.result && interruption
 					? notice({

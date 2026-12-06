@@ -1,7 +1,8 @@
 import type { TestContext } from './context.ts'
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { directory, root } from './support.ts'
+import { directory } from './support.ts'
+import { binary } from './e2e/packed-cli.ts'
 
 const script = `#!/usr/bin/env node
 const { appendFileSync, readFileSync, writeFileSync } = require('node:fs')
@@ -41,6 +42,8 @@ const resumed = after('--resume') ?? after('--session') ?? after('--fork')
 const streamed = args.includes('stream-json')
 const role = streamed
 	? 'request'
+	: process.env.CHECKMATE_TOOL_ROLE === 'oracle'
+	? 'oracle'
 	: (args.includes('--fork-session') || args.includes('--fork'))
 	? 'recorder'
 	: /^Write the rules /.test(prompt)
@@ -69,7 +72,7 @@ if (process.env.FAKE_FOLLOW_STRAY && role === 'follower') writeFileSync('follow-
 appendFileSync(process.env.FAKE_CLAUDE_CALL, JSON.stringify({ role, args, prompt, cwd: process.cwd(), env, maestro, work, session, toolSession: process.env.PLAYWRIGHT_CLI_SESSION, pid: process.pid, actor: process.env.CHECKMATE_ACTOR }) + '\\n')
 const replies = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_REPLIES, 'utf8'))
 const chosen = replies[role]
-const reply = chosen && typeof chosen === 'object' && !Array.isArray(chosen) ? chosen[resumed ?? ''] ?? chosen['*'] ?? (streamed ? chosen : undefined) : chosen
+const reply = chosen && typeof chosen === 'object' && !Array.isArray(chosen) ? chosen[resumed ?? ''] ?? chosen['*'] ?? (streamed || role === 'oracle' ? chosen : undefined) : chosen
 const replayPath = role === 'rules' ? process.env.FAKE_RULES_REPLAY : (role === 'tester' || role === 'recorder') ? process.env.FAKE_CLAUDE_REPLAY : undefined
 if (replayPath) {
 	import(require('node:url').pathToFileURL(replayPath).href)
@@ -78,6 +81,18 @@ if (replayPath) {
 		.catch((error) => { process.stderr.write(String(error)); process.exitCode = 1 })
 } else if (streamed) {
 	streamRequest(reply).then(() => process.exit(0))
+} else if (role === 'oracle') {
+	runCommands(reply.before ?? [])
+	import(require('node:url').pathToFileURL(process.env.FAKE_CHECKMATE_CLI).href)
+		.then(async ({ actionToolDefinitions, callActionTool }) => {
+			const [tool] = actionToolDefinitions(process.env)
+			for (const argv of reply.run ?? []) {
+				const result = await callActionTool(tool.name, { argv }, process.cwd(), process.env)
+				appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, JSON.stringify(result) + '\\n')
+			}
+			finish(JSON.stringify(reply.response))
+		})
+		.catch((error) => { process.stderr.write(String(error)); process.exitCode = 1 })
 } else if (reply === '!fail') {
 	process.stderr.write('API error: overloaded\\n')
 	process.exit(2)
@@ -127,7 +142,7 @@ function finish(result) {
 		return
 	}
 	process.stdout.write(
-		JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result, session_id: session, total_cost_usd: 0.25, duration_ms: 1000 })
+		JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result, session_id: session, total_cost_usd: 0.25, duration_ms: 1000, ...(role === 'oracle' ? { structured_output: reply.response } : {}) })
 	)
 }
 async function askHooks(asking) {
@@ -188,9 +203,26 @@ async function streamRequest(reply) {
 		const answer = await askHooks(asking)
 		if (answer.includes('"behavior":"deny"')) denials.push({ tool_name: asking.name, tool_input: asking.input })
 	}
-	for (const argv of spec.run ?? []) {
-		const done = require('node:child_process').spawnSync(process.execPath, [process.env.FAKE_CHECKMATE_CLI, ...argv, '--workspace', process.cwd()], { encoding: 'utf8', env: process.env })
-		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'ran ' + argv.join(' ') + ' ' + done.status + '\\n')
+	runCommands(spec.run ?? [])
+	if (spec.spawn) {
+		// A detached child with the owner mark, and a child in the group of this host without the mark.
+		const { spawn } = require('node:child_process')
+		const sleep = ['-e', 'setTimeout(() => {}, 60000)']
+		const marked = spawn(process.execPath, sleep, { detached: true, stdio: 'ignore', env: process.env })
+		const unmarked = { ...process.env }
+		delete unmarked.CHECKMATE_OWNER
+		const sibling = spawn(process.execPath, sleep, { stdio: 'ignore', env: unmarked })
+		marked.unref()
+		sibling.unref()
+		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'spawned ' + marked.pid + ' ' + sibling.pid + '\\n')
+		process.on('SIGTERM', () => {
+			const { DatabaseSync } = require('node:sqlite')
+			const store = new DatabaseSync(join(process.cwd(), '.checkmate', 'checkmate.db'), { readOnly: true })
+			const { n } = store.prepare("SELECT count(*) AS n FROM work_events WHERE step = 'cancelled'").get()
+			store.close()
+			appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'signalled cancelled=' + n + '\\n')
+			process.exit(143)
+		})
 	}
 	if (spec.hang) {
 		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'hanging\\n')
@@ -198,6 +230,16 @@ async function streamRequest(reply) {
 	}
 	if (spec.noResult) return
 	emit({ type: 'result', subtype: spec.isError ? 'error_during_execution' : 'success', is_error: Boolean(spec.isError), result: spec.result ?? 'Done.', session_id: session, total_cost_usd: spec.cost ?? 0.06, model_usage_since_last_result: spec.currentUsage, duration_ms: 1000, permission_denials: denials })
+}
+function runCommands(commands) {
+	for (const item of commands) {
+		const argv = Array.isArray(item) ? item : item.argv
+		const env = { ...process.env }
+		for (const [name, value] of Object.entries(item.env ?? {})) value === null ? delete env[name] : (env[name] = value)
+		const done = require('node:child_process').spawnSync(process.execPath, [process.env.FAKE_CHECKMATE_CLI, ...argv, '--workspace', process.cwd()], { encoding: 'utf8', env, input: item.stdin ?? '' })
+		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'ran ' + argv.join(' ') + ' ' + done.status + '\\n')
+		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'said ' + JSON.stringify((done.stdout + done.stderr).trim()) + '\\n')
+	}
 }
 `
 
@@ -214,6 +256,7 @@ export type FakeReplies = Partial<
 		| 'rules-repair'
 		| 'piUsage'
 		| 'request'
+		| 'oracle'
 		| 'models',
 		unknown
 	>
@@ -223,19 +266,20 @@ export function fakeClaude(t: TestContext, replies: FakeReplies = {}, harness: '
 	const bin = directory(t)
 	writeFileSync(join(bin, harness), script)
 	chmodSync(join(bin, harness), 0o755)
-	const config = directory(t)
-	const call = join(directory(t), 'calls.jsonl')
-	const answers = join(directory(t), 'replies.json')
+	const config = join(bin, 'config')
+	mkdirSync(config)
+	const call = join(bin, 'calls.jsonl')
+	const answers = join(bin, 'replies.json')
 	const reply = (next: FakeReplies) => writeFileSync(answers, JSON.stringify(next))
 	reply(replies)
-	const answered = join(directory(t), 'answers.txt')
+	const answered = join(bin, 'answers.txt')
 	const env: Record<string, string> = {
 		FAKE_CLAUDE_ANSWERS: answered,
 		PATH: `${bin}${delimiter}${process.env.PATH}`,
 		CLAUDE_CONFIG_DIR: config,
 		FAKE_CLAUDE_CALL: call,
 		FAKE_CLAUDE_REPLIES: answers,
-		FAKE_CHECKMATE_CLI: join(root, 'plugin', 'bin', 'checkmate.ts'),
+		FAKE_CHECKMATE_CLI: binary,
 	}
 	const called = () => {
 		const lines = existsSync(call) ? readFileSync(call, 'utf8').trim().split('\n') : []

@@ -8,6 +8,9 @@ import { dataFlags, operationAllowed, readinessHint } from './targets.ts'
 import { dataSummary, requireDataFor } from './resets.ts'
 import { observeFromValues } from './recipes.ts'
 import { all, canonical, completed, digest, execute, one, ulid, write } from './store.ts'
+import { decideWait, waitWorkId } from './work.ts'
+import { reviseAfterAnswer } from './links.ts'
+import { answerWait, approveWait } from './oracle.ts'
 import { requireBuild, softProblems, uncoveredRequirements, unverifiedAssertions } from './contracts.ts'
 import type { PlanDraft, Test } from './contracts.ts'
 import {
@@ -39,6 +42,7 @@ import {
 import { findInstance, targetRevision, toolCheck } from './targets.ts'
 import { combinedMatchers } from './expectation.ts'
 import { permanentSelection } from './permanent.ts'
+import { planMode, planModeHistory } from './plan-mode.ts'
 
 export type PlanRevision = { plan: Plan; sha256: string }
 export type PlanTool = Omit<Profile['tools'][number], 'reachable'> & { reachable?: boolean }
@@ -102,7 +106,7 @@ export function requireUnnamedSources(workspace: string, sources: string[], obje
 		try {
 			mentions.push([source, readFileSync(join(workspace, source), 'utf8')])
 		} catch {
-			// An unreadable source is reported when the planner reads it.
+			// An unreadable source is reported when the QA worker reads it.
 		}
 	}
 	for (const [origin, text] of mentions) {
@@ -174,7 +178,10 @@ export function openPlan(
 					existing.body === body,
 				`Plan ${planId} is open with another request. Use a new plan ID.`
 			)
-			return { reply: completed(planId, { ...data, recorded: false }), subjects: [] }
+			return {
+				reply: completed(planId, { ...data, mode: planMode(store, planId), recorded: false }),
+				subjects: [],
+			}
 		}
 		execute(
 			store,
@@ -185,7 +192,10 @@ export function openPlan(
 			body,
 			operationId
 		)
-		return { reply: completed(planId, { ...data, recorded: true }), subjects: [`plan:${planId}`, 'inbox'] }
+		return {
+			reply: completed(planId, { ...data, mode: planMode(store, planId), recorded: true }),
+			subjects: [`plan:${planId}`, 'inbox'],
+		}
 	})
 }
 
@@ -256,6 +266,9 @@ export function showPlanRequest(store: Store, planId: string) {
 	return completed(planId, {
 		planId,
 		target: `${target.profile.targetId}@${target.revision}`,
+		mode: planMode(store, planId),
+		modes: planModeHistory(store, planId),
+		...(request.build ? { build: request.build } : {}),
 		objective: request.objective,
 		requirements: request.requirements ?? [],
 		sourceContext: request.sourceContext ?? [],
@@ -313,13 +326,13 @@ const softRefusalTexts = [
 function priorSoftRefusal(store: Store, planId: string) {
 	const last = one<{ id: number | null }>(
 		store,
-		"SELECT max(rowid) AS id FROM operations WHERE subjects LIKE ? AND command = 'plan save' AND status = 'completed'",
-		`%"plan:${planId}"%`
+		"SELECT max(rowid) AS id FROM operations WHERE instr(subjects, ?) AND command = 'plan save' AND status = 'completed'",
+		`"plan:${planId}"`
 	)
 	const refused = all<{ response: string }>(
 		store,
-		"SELECT response FROM operations WHERE response LIKE ? AND command = 'plan save' AND status = 'rejected' AND rowid > ?",
-		`%"subject":"${planId}"%`,
+		"SELECT response FROM operations WHERE instr(response, ?) AND command = 'plan save' AND status = 'rejected' AND rowid > ?",
+		`"subject":"${planId}"`,
 		last?.id ?? 0
 	)
 	return refused.some((row) => softRefusalTexts.some((text) => row.response.includes(text)))
@@ -391,7 +404,7 @@ function requireChangedChecks(store: Store, plan: Plan, previous: Plan | undefin
 		requireWellFormed(
 			false,
 			`Planning did not produce tests after two attempts: ${covered} of ${plan.requirements.length} criteria have tests. Nothing was saved as the plan.`,
-			`Plan again: checkmate delegate plan ${plan.planId} --detach. Each criterion needs at least one test.`
+			`Plan again: checkmate qa plan ${plan.planId} --build <build>. Each criterion needs at least one test.`
 		)
 	if ((!problems.length && !uncovered.length) || priorSoftRefusal(store, plan.planId)) return
 	const controls = changed.filter((test) =>
@@ -416,13 +429,31 @@ function requireChangedChecks(store: Store, plan: Plan, previous: Plan | undefin
 	requireWellFormed(false, reasons.join(' '), corrections.join(' '))
 }
 
+// The latest body of each other plan. A body that is not a plan is skipped: only the plan itself blocks its save.
+function otherPlans(store: Store, planId: string) {
+	const plans = new Map<string, Plan>()
+	const rows = all<{ plan_id: string; body: string }>(
+		store,
+		'SELECT plan_id, body FROM latest_plans WHERE plan_id != ? ORDER BY plan_id',
+		planId
+	)
+	for (const row of rows) {
+		try {
+			const other = JSON.parse(row.body) as Plan
+			if (Array.isArray(other?.tests) && Array.isArray(other?.gaps)) plans.set(row.plan_id, other)
+		} catch {
+			continue
+		}
+	}
+	return plans
+}
+
 function checkedRevision(store: Store, draft: PlanDraft) {
 	const plan = planCheck(derivePlan(draft))
 	planTargetCheck(store.workspace, plan, targetRevision(store, plan.target.targetId, plan.target.revision).profile)
-	const others = latestPlans(store)
-	requireChangedChecks(store, plan, others.get(plan.planId))
-	others.delete(plan.planId)
-	dependencyCheck(plan, others)
+	const previous = one<{ body: string }>(store, 'SELECT body FROM latest_plans WHERE plan_id = ?', plan.planId)
+	requireChangedChecks(store, plan, previous && (JSON.parse(previous.body) as Plan))
+	dependencyCheck(plan, otherPlans(store, plan.planId))
 	const body = canonical(plan)
 	return { plan, body, sha256: digest(body) }
 }
@@ -432,7 +463,7 @@ function revisionChange(plan: Plan, sha256: string): Change {
 	const missing = uncoveredRequirements(plan)
 	const coverage = missing.length
 		? [
-				`${plan.requirements.length - missing.length} of ${plan.requirements.length} criteria have tests; ${missing.length} still need tests: run checkmate delegate revise ${plan.planId}`,
+				`${plan.requirements.length - missing.length} of ${plan.requirements.length} criteria have tests; ${missing.length} still need tests: run checkmate qa revise ${plan.planId}`,
 			]
 		: []
 	const warnings = [...dependencyWarnings(plan), ...coverage]
@@ -668,6 +699,33 @@ export function planRunGaps(store: Store, planId: string): RunGap[] {
 	).map((row) => ({ runId: row.run_id, gap: JSON.parse(row.body), adopted: row.adopted === 1, at: row.at }))
 }
 
+export function openPlanGaps(store: Store, plan: Plan) {
+	const pendingDecisions = all<{ id: string; gap_id: string; kind: string }>(
+		store,
+		'SELECT id, gap_id, kind FROM decisions WHERE plan_id = ? AND applied_revision IS NULL ORDER BY rowid',
+		plan.planId
+	).map((row) => ({ id: row.id, gapId: row.gap_id, kind: row.kind }))
+	const gaps = [
+		...plan.gaps
+			.filter((gap) => gap.status === 'open' && !pendingDecisions.some((item) => item.gapId === gap.id))
+			.map((gap) => ({
+				gapId: gap.id,
+				severity: gap.severity,
+				question: gap.question,
+				runId: null as string | null,
+			})),
+		...planRunGaps(store, plan.planId)
+			.filter((item) => !item.adopted)
+			.map((item) => ({
+				gapId: item.gap.id,
+				severity: item.gap.severity,
+				question: item.gap.question,
+				runId: item.runId as string | null,
+			})),
+	]
+	return { gaps, pendingDecisions }
+}
+
 function editableRevision(store: Store, text: string, expectSha256: string | undefined) {
 	const reference = revisionReference(requireText(text, 'plan reference'), 'plan reference')
 	requireWellFormed(reference.revision !== null, `Name the plan revision: ${reference.id}@<revision>`)
@@ -694,11 +752,12 @@ export function storeEdit(
 	operationId: string,
 	base: PlanRevision,
 	value: unknown,
-	removal?: Removal
+	removal?: Removal,
+	reason?: 'promotion'
 ): Change {
 	const candidate = validate('plan-candidate', value)
 	const planId = base.plan.planId
-	const frozen = removal ? 'removal' : frozenRevision(store, planId, base.plan.revision)
+	const frozen = removal ? 'removal' : (reason ?? frozenRevision(store, planId, base.plan.revision))
 	const { coverage, tests, ...kept } = structuredClone(base.plan)
 	const draft: PlanDraft = {
 		...kept,
@@ -830,9 +889,18 @@ export function newFields<C extends object>(name: string, change: C, required: s
 	return { ...defaults, ...change } as Required<C>
 }
 
-export function savePlan(store: Store, actor: string | undefined, input: { planId: string; candidate: unknown }) {
+export function savePlan(
+	store: Store,
+	actor: string | undefined,
+	input: { planId: string; candidate: unknown; fromExploration?: true }
+) {
 	return write(store, { actor, command: 'plan save', subject: input.planId, input }, (operationId) => {
 		const { request, target } = planRequest(store, input.planId)
+		requireCondition(
+			!input.fromExploration || planMode(store, input.planId) === 'exploratory',
+			`Plan ${input.planId} is in plan mode. An exploration does not write its first revision.`,
+			`Request the plan: checkmate qa plan ${input.planId}`
+		)
 		requireCondition(
 			!one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', input.planId),
 			`Plan ${input.planId} has revision 1. Use plan edit, or gap answer and plan revise, to change it.`
@@ -988,6 +1056,8 @@ export function answerGap(store: Store, actor: string | undefined, input: GapAns
 		const source = input.source ?? null
 		if (source !== null) requireText(source, 'source (--source)')
 		requireWellFormed(kind !== 'clarify' || source, 'A clarification needs a source (--source)')
+		const wait = answerWait(input.planId, input.gapId)
+		const ended = decideWait(store, operationId, at, actor, 'gap answer', wait)
 		if (input.gapId.includes('/')) {
 			planRequest(store, input.planId)
 			const entry = answerQuestion(store, actor, operationId, {
@@ -1034,6 +1104,11 @@ export function answerGap(store: Store, actor: string | undefined, input: GapAns
 			rationale,
 			actor,
 			operationId
+		)
+		reviseAfterAnswer(
+			store,
+			{ operationId, at, cause: ended?.workId ?? waitWorkId(store, wait), planId: input.planId },
+			ended?.workId
 		)
 		return {
 			reply: completed(input.planId, {
@@ -1298,7 +1373,7 @@ export function revisePlan(
 				`Add an assertion to ${test.id} in the delta: {"tests": {"${test.id}": {"assertions": {"${unusedId('A', usedAssertionIds(store, input.planId, test.id))}": {"check": "<expected result>", "checkKind": "deterministic"}}}}}. When no decision or source gives an expected value, use "checkKind": "agent_observation" with a check that records the behavior and checks only what the sources state.`
 			)
 		// An answer that drops a criterion must leave that requirement and its tests out of the revision. The requirement
-		// is found from the answer's own wording, not from the planner's gap links.
+		// is found from the answer's own wording, not from the gap links of the plan.
 		for (const decision of decisions) {
 			if (decision.kind !== 'clarify' || !dropWording.test(decision.value)) continue
 			const gap = draft.gaps.find((gap) => gap.id === decision.gap_id)!
@@ -1450,6 +1525,14 @@ function decidePlan(store: Store, actor: string | undefined, input: Verdict, ver
 		latestCheck(store, reference.id, reference.revision)
 		expectDigest(revision.sha256, input.expectSha256, subject)
 		expectDecision(store, 'plan', subject, input.expectDecision)
+		decideWait(
+			store,
+			operationId,
+			at,
+			actor,
+			command,
+			approveWait(reference.id, reference.revision, revision.sha256)
+		)
 		return {
 			reply: recordApproval(store, actor, operationId, {
 				kind: 'plan',
@@ -1630,14 +1713,14 @@ export function gate(store: Store, input: GateInput) {
 			if (compoundCheck(assertion.check) || combinedMatchers(assertion.expected ?? '')) {
 				reasons.push(`Assertion ${id}.${assertion.id} checks more than one value: ${assertion.check}`)
 				hints.push(
-					`Revise the plan so that each assertion checks one value: checkmate delegate revise ${plan.planId}.`
+					`Revise the plan so that each assertion checks one value: checkmate qa revise ${plan.planId}.`
 				)
 			}
 			if (unverifiedCheck(assertion)) {
 				reasons.push(
 					`Assertion ${id}.${assertion.id} is a deterministic check without an expected value: ${assertion.check}`
 				)
-				hints.push(`Migrate the checks to the current shape: checkmate delegate revise ${plan.planId}.`)
+				hints.push(`Migrate the checks to the current shape: checkmate qa revise ${plan.planId}.`)
 			}
 		}
 		if (test.readiness !== 'ready') {
@@ -1849,20 +1932,14 @@ export function finalizedResults(store: Store, planId: string) {
 }
 
 export function rejectedRuns(store: Store, planId: string) {
-	const rows = all<{ run_id: string; target_id: string; target_revision: number; sha256: string }>(
+	const rows = all<{ run_id: string }>(
 		store,
-		'SELECT r.run_id, r.target_id, r.target_revision, s.sha256 FROM runs r JOIN results s ON s.run_id = r.run_id WHERE r.plan_id = ?',
+		`SELECT r.run_id FROM runs r JOIN results s ON s.run_id = r.run_id
+		WHERE r.plan_id = ? AND s.sha256 || ':rejected' = (SELECT a.subject_sha256 || ':' || a.verdict FROM approvals a
+			WHERE a.subject_kind = 'result' AND a.subject_id = r.run_id ORDER BY a.rowid DESC LIMIT 1)`,
 		planId
 	)
-	const policies = new Map<string, 'required' | 'none'>()
-	const policy = (row: (typeof rows)[number]) => {
-		const key = `${row.target_id}@${row.target_revision}`
-		if (!policies.has(key))
-			policies.set(key, approvalPolicy(targetRevision(store, row.target_id, row.target_revision).profile).result)
-		return policies.get(key)!
-	}
-	const rejected = rows.filter((row) => approvalState(store, 'result', row.run_id, row.sha256, policy(row)).rejected)
-	return new Set(rejected.map((row) => row.run_id))
+	return new Set(rows.map((row) => row.run_id))
 }
 
 export function selectedOutcome(result: Result, testId: string) {

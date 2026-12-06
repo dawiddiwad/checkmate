@@ -1,6 +1,6 @@
 import type { Store } from '../../store.ts'
 import type { PlanListRow } from '../../views.ts'
-import { findingList, planList } from '../../views.ts'
+import { findingList, needsYou, planList } from '../../views.ts'
 import type { Page } from '../layout.ts'
 import type { Review } from '../review.ts'
 import { board, boardKey } from '../components/board.ts'
@@ -43,7 +43,6 @@ function nextStep(review: Review) {
 }
 
 const roleWords: Record<string, string> = {
-	planner: 'the planner',
 	oracle: 'oracle',
 	qa: 'QA',
 	factory: 'the factory',
@@ -103,6 +102,7 @@ function tile(review: Review, plan: PlanListRow, runDefects: number, index: numb
 }
 
 export function homePage(store: Store): Page {
+	const { problems } = needsYou(store)
 	const runDefects = new Map<string, number>()
 	for (const { planId } of findingList(store, { open: true }))
 		runDefects.set(planId, (runDefects.get(planId) ?? 0) + 1)
@@ -154,7 +154,15 @@ export function homePage(store: Store): Page {
 		crumbs: [['Plans', null]],
 		back: null,
 		body: html`<div data-region="home">
-			${heading({ title: 'Plans', sub: plans.length ? subtitle : null, extra: boardKey })} ${body}
+			${heading({ title: 'Plans', sub: plans.length ? subtitle : null, extra: boardKey })}
+			${
+				problems.length
+					? html`<ul class="sc-note">
+							${problems.map(({ reason }) => html`<li>${reason}</li>`)}
+						</ul>`
+					: ''
+			}
+			${body}
 		</div>`,
 	}
 }

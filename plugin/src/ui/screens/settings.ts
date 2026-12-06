@@ -1,18 +1,30 @@
 import type { Store } from '../../store.ts'
-import type { Profile } from '../../types.ts'
+import type { Profile, Services } from '../../types.ts'
 import type { EntryPoint, InstanceRecord } from '../../targets.ts'
 import { Refusal } from '../../contracts.ts'
 import {
+	aiOracleDisclaimer,
+	defaultClaimSeconds,
+	defaultSessionSeconds,
+	guardedTypes,
 	requestEffortText,
 	requestModelText,
+	routedServices,
+	routedTypes,
+	servicesSetting,
 	testerEffortText,
 	testerModelText,
+	workspaceHarness,
 	workspaceUiEnv,
+	type RoutedService,
 } from '../../settings.ts'
 import { testLevels } from '../../levels.ts'
+import { listWork, strandedText } from '../../work.ts'
 import { liveUi, requireChild } from '../../sessions.ts'
 import { selectedHarness } from '../../pi.ts'
 import type { Env } from '../../sessions.ts'
+import type { ResourceRecord } from '../../leases.ts'
+import { instanceSlots, leasesSubject, resourceList } from '../../leases.ts'
 import { instanceList, targetHistory, targetList, targetRequest, targetRevision } from '../../targets.ts'
 import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
@@ -36,6 +48,7 @@ const settingsPages = [
 	{ path: '/settings/targets', label: 'Targets' },
 	{ path: '/settings/recipes', label: 'Recipes' },
 	{ path: '/settings/harness', label: 'Coding harness' },
+	{ path: '/settings/services', label: 'Services' },
 ]
 
 function settingsNav(current: string) {
@@ -192,7 +205,7 @@ function profileFacts(profile: Profile) {
 					: html`${statusMark({ state: 'blocked', label: 'not ready' })}
 							<p class="sc-help">
 								Check the active instances below. Then run
-								<code>checkmate delegate setup ${profile.targetId}</code>
+								<code>checkmate qa setup ${profile.targetId}</code>
 								to recheck the prerequisites and save a profile revision.
 							</p>`
 			}
@@ -247,8 +260,35 @@ function retireControl(context: Context, targetId: string, instance: InstanceRec
 	</details>`
 }
 
-function instancesList(context: Context, targetId: string, instances: InstanceRecord[], retire: RetireState) {
+function slotsText(declared: number | null, effective: number | null) {
+	const shown = effective === null ? 'no limit' : plural(effective, 'work at a time', 'works at a time')
+	if (declared === effective) return shown
+	return `${shown} (declared ${declared ?? 'none'}; the data reset allows one work at a time)`
+}
+
+function resourceLine(item: ResourceRecord) {
+	return html`<div>
+		<code>${item.kind} ${item.resourceId}</code
+		>${item.retired ? html` <span class="sc-muted">retired</span>` : ''}${
+			item.facts ? html` · ${item.facts}` : ''
+		}${item.references.length ? html` · references ${words(item.references)}` : ''}
+	</div>`
+}
+
+function resourcesText(items: ResourceRecord[]) {
+	return items.length ? html`${items.map(resourceLine)}` : none()
+}
+
+function instancesList(
+	store: Store,
+	context: Context,
+	targetId: string,
+	instances: InstanceRecord[],
+	retire: RetireState
+) {
 	if (!instances.length) return html`<p class="sc-empty is-line">No instance yet. Add one to start runs.</p>`
+	const slots = instanceSlots(store, targetId)
+	const resources = resourceList(store, targetId)
 	return instanceCards(
 		instances.map((instance) =>
 			instanceCard({
@@ -260,6 +300,14 @@ function instancesList(context: Context, targetId: string, instances: InstanceRe
 				rows: [
 					['Environment', instance.environment ?? none()],
 					['References', words(instance.references)],
+					[
+						'Slots',
+						slotsText(
+							instance.slots,
+							slots.find((item) => item.instanceId === instance.instanceId)?.effectiveSlots ?? null
+						),
+					],
+					['Resources', resourcesText(resources.filter((item) => item.instanceId === instance.instanceId))],
 				],
 			})
 		)
@@ -328,7 +376,7 @@ function targetDetail(
 	const revisionText = shown ? `Revision ${shown.revision}` : ''
 	const sub = shown
 		? html`${revisionText}${shown.revision === latest ? ' (latest)' : older} · ${instancesText}`
-		: html`No profile yet. Run <code>checkmate delegate setup ${targetId}</code>. ${instancesText}.`
+		: html`No profile yet. Run <code>checkmate qa setup ${targetId}</code>. ${instancesText}.`
 	const shape = shown
 		? html`<section aria-labelledby="tools">
 					<h2 id="tools">Tools <span class="sc-count-n">${shown.profile.tools.length}</span></h2>
@@ -373,7 +421,7 @@ function targetDetail(
 					? html`<p class="sc-error" role="alert">${retire.error}</p>`
 					: ''
 			}
-			${instancesList(context, targetId, instances, retire)}
+			${instancesList(store, context, targetId, instances, retire)}
 		</section>
 		${shape}
 		<section aria-labelledby="history" data-region="target-history">
@@ -395,7 +443,7 @@ export function targetPage(
 	return settingsPage(
 		'/settings/targets',
 		targetId,
-		[`target:${targetId}`],
+		[`target:${targetId}`, leasesSubject],
 		targetsLayout(store, targetId, targetDetail(store, context, targetId, revision, form, retire)),
 		form?.error || retire ? 422 : undefined
 	)
@@ -573,7 +621,7 @@ export function harnessPage(
 						</select>
 						<p class="sc-help" id="request-model-help">
 							The default is the model configured in ${pi ? 'Pi' : 'Claude Code'}. Delegated setup, plan,
-							and revise workers also use this model.
+							and revise workers and the built-in AI Oracle also use this model.
 						</p>
 						<p class="sc-help" data-model-unavailable="request-model" hidden></p>
 						${model?.error ? html`<p class="sc-error" role="alert" data-field="model">${model.error}</p>` : ''}
@@ -630,4 +678,360 @@ export function harnessPage(
 			<div class="sc-stack" data-region="harness-section">${sections[shown]}</div>
 		</div>`
 	return settingsPage('/settings/harness', 'Coding harness', ['*'], body)
+}
+
+type Consumer = Services['qa']['consumer']
+type TypeRoute = Services['types'][string]
+const consumers: Consumer[] = ['builtin', 'external', 'human']
+const consumerLabels: Record<Consumer, string> = {
+	builtin: 'Built-in agent',
+	external: 'External system',
+	human: 'Person',
+}
+const harnessLabels = { claude: 'Claude Code', pi: 'Pi' }
+const serviceTitles: Record<RoutedService, string> = { qa: 'QA', factory: 'Factory', oracle: 'Oracle' }
+const serviceHelp: Record<RoutedService, string> = {
+	qa: 'QA tests. It sets up targets, writes plans, explores, and executes runs.',
+	factory:
+		'Factory builds and fixes the product under test, and prepares and cleans test data. It has no built-in agent in this version.',
+	oracle: 'The oracle decides. It answers questions, approves plans, accepts results, triages claims, and permits tools.',
+}
+const nextLinks = [
+	['reviseAfterAnswer', 'Revise after an answer', 'A recorded oracle answer requests qa.revise for the plan.'],
+	['fixAfterAcceptedClaim', 'Fix after an accepted claim', 'An accepted claim requests factory.fix.'],
+	[
+		'retestAfterBuild',
+		'Retest after a build',
+		'A factory.build or factory.fix result requests the retest of the open defects on the new build.',
+	],
+	['planAfterBuild', 'Plan after a build', 'A factory.build result requests qa.plan for a plan in plan mode.'],
+] as const
+const servicesSections = [...routedServices, 'types', 'next'] as const
+type ServicesSection = (typeof servicesSections)[number]
+const servicesTitles: Record<ServicesSection, string> = { ...serviceTitles, types: 'Work types', next: 'Next work' }
+
+export type ServicesForm = { section: string; services: Services; error: string }
+
+// Factory has no built-in agent in this version, so its routes do not offer one.
+function offeredConsumers(where: string) {
+	return where.startsWith('factory') ? consumers.filter((consumer) => consumer !== 'builtin') : consumers
+}
+
+function consumerSelect(
+	id: string,
+	name: string,
+	value: string | undefined,
+	where: string,
+	blank?: string,
+	label?: string
+) {
+	return html`<select id="${id}" name="${name}" ${label ? html`aria-label="${label}"` : ''}>
+		${blank === undefined ? '' : html`<option value="" ${value === undefined ? html`selected` : ''}>${blank}</option>`}
+		${offeredConsumers(where).map(
+			(consumer) =>
+				html`<option value="${consumer}" ${value === consumer ? html`selected` : ''}>
+					${consumerLabels[consumer]}
+				</option>`
+		)}
+	</select>`
+}
+
+function harnessSelect(id: string, name: string, value: string | undefined, workspace: string, label?: string) {
+	return html`<select id="${id}" name="${name}" ${label ? html`aria-label="${label}"` : ''}>
+		<option value="" ${value === undefined ? html`selected` : ''}>Workspace harness (${workspace})</option>
+		${(['claude', 'pi'] as const).map(
+			(harness) =>
+				html`<option value="${harness}" ${value === harness ? html`selected` : ''}>
+					${harnessLabels[harness]}
+				</option>`
+		)}
+	</select>`
+}
+
+function nameInput(id: string, name: string, value: string | undefined, label?: string) {
+	return textInput({
+		id,
+		name,
+		value: value ?? '',
+		attrs: {
+			autocomplete: 'off',
+			pattern: '[a-z0-9][a-z0-9\\-]{0,63}',
+			placeholder: 'ci-runner',
+			...(label ? { 'aria-label': label } : {}),
+		},
+	})
+}
+
+function check(name: string, label: string, checked: boolean, title = '') {
+	return html`<label class="sc-radio" title="${title}"
+		><input type="checkbox" name="${name}" value="on" ${checked ? html`checked` : ''} /><span>${label}</span></label
+	>`
+}
+
+function disclaimer(name: string, checked: boolean) {
+	return html`${notice({ kind: 'warn', content: aiOracleDisclaimer })}
+		<fieldset class="sc-radios">
+			<legend class="sc-label">Built-in AI oracle</legend>
+			${check(name, 'I confirm the disclaimer for a built-in oracle', checked)}
+		</fieldset>`
+}
+
+function typeConsent(type: string, route: TypeRoute | undefined) {
+	if (!type.startsWith('oracle.')) return ''
+	return html`<label class="sc-radio"
+		><input
+			type="checkbox"
+			name="${type}.confirmed"
+			value="on"
+			aria-label="${type}: I confirm the disclaimer for a built-in oracle"
+			${route?.confirmed === 'ai-oracle' ? html`checked` : ''}
+		/><span>Confirm</span></label
+	>`
+}
+
+function routeText(route: TypeRoute) {
+	const detail =
+		route.consumer === 'builtin'
+			? route.harness
+				? harnessLabels[route.harness]
+				: 'workspace harness'
+			: route.consumer === 'external'
+				? route.name
+				: undefined
+	return detail ? `${consumerLabels[route.consumer]} · ${detail}` : consumerLabels[route.consumer]
+}
+
+function formError(form: ServicesForm | null, section: ServicesSection) {
+	return form?.section === section ? html`<p class="sc-error" role="alert">${form.error}</p>` : ''
+}
+
+function serviceSection(
+	context: Context,
+	service: RoutedService,
+	services: Services,
+	workspace: string,
+	form: ServicesForm | null
+) {
+	const route = services[service]
+	const id = `service-${service}`
+	return html`<section class="sc-card" aria-labelledby="${id}-h">
+		<h2 class="sc-card-h" id="${id}-h">${serviceTitles[service]}</h2>
+		<p class="sc-help">${serviceHelp[service]} A person can take any work, whatever its route says.</p>
+		<form method="post" action="/settings/services" class="sc-form">
+			<input type="hidden" name="csrf" value="${context.csrf}" />
+			<input type="hidden" name="section" value="${service}" />
+			${field({ id: `${id}-consumer`, label: 'Consumer', control: consumerSelect(`${id}-consumer`, 'consumer', route.consumer, service), help: 'Who claims the work of this service. A work type route in Work types wins over this route.' })}
+			${service === 'factory' ? '' : field({ id: `${id}-harness`, label: html`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id}-harness`, 'harness', route.harness, workspace), help: 'The host keeps the models, the credentials, and the permissions.' })}
+			${field({ id: `${id}-name`, label: html`Name <span class="sc-req">external system</span>`, control: nameInput(`${id}-name`, 'name', route.name), help: html`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.` })}
+			${service === 'qa' ? field({ id: `${id}-session`, label: 'Session period in seconds', control: textInput({ id: `${id}-session`, name: 'sessionSeconds', value: route.sessionSeconds === undefined ? '' : String(route.sessionSeconds), attrs: { type: 'number', min: 60, max: 86400, placeholder: String(defaultSessionSeconds) } }), help: 'A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600.' }) : ''}
+			${field({ id: `${id}-claim`, label: 'Claim time in seconds', control: textInput({ id: `${id}-claim`, name: 'claimSeconds', value: route.claimSeconds === undefined ? '' : String(route.claimSeconds), attrs: { type: 'number', min: 1, max: 86400, placeholder: String(defaultClaimSeconds) } }), help: 'A claim expires when no report comes in this time.' })}
+			${
+				service === 'oracle'
+					? html`<p class="sc-help">
+								Approval and acceptance stay with a person until you give each of them a route in Work
+								types.
+							</p>
+							${disclaimer('confirmed', route.confirmed === 'ai-oracle')}`
+					: ''
+			}
+			${formError(form, service)}
+			<div class="sc-row-btns">
+				${formButton({ label: `Save the ${serviceTitles[service]} route`, emphasis: 'primary' })}
+			</div>
+		</form>
+	</section>`
+}
+
+function typeList(services: Services) {
+	const designed: string[] = Object.values(routedTypes).flat()
+	return [...designed, ...Object.keys(services.types).filter((type) => !designed.includes(type))]
+}
+
+function typesSection(context: Context, services: Services, workspace: string, form: ServicesForm | null) {
+	const rows = typeList(services).map((type) => {
+		const route = services.types[type] as TypeRoute | undefined
+		const guarded = guardedTypes.includes(type)
+		const id = `type-${type.replace('.', '-')}`
+		return tableRow({
+			attrs: { 'data-type': type },
+			cells: [
+				html`<code>${type}</code>${guarded ? html` <span class="sc-req">guarded</span>` : ''}`,
+				consumerSelect(
+					`${id}-consumer`,
+					`${type}.consumer`,
+					route?.consumer,
+					type,
+					guarded ? 'Person (guarded)' : 'Service route',
+					`${type} consumer`
+				),
+				type.startsWith('factory.')
+					? ''
+					: harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace, `${type} harness`),
+				nameInput(`${id}-name`, `${type}.name`, route?.name, `${type} external name`),
+				typeConsent(type, route),
+			],
+		})
+	})
+	return html`<section class="sc-card" aria-labelledby="service-types-h">
+		<h2 class="sc-card-h" id="service-types-h">Work types</h2>
+		<p class="sc-help">
+			A work type route wins over the route of its service. Guarded types do not take the route of the oracle.
+			They stay with a person until you set a route here.
+		</p>
+		<form method="post" action="/settings/services" class="sc-form">
+			<input type="hidden" name="csrf" value="${context.csrf}" />
+			<input type="hidden" name="section" value="types" />
+			${notice({ kind: 'warn', content: aiOracleDisclaimer })}
+			<p class="sc-help">
+				A built-in route of an oracle type needs its own confirmation in the AI oracle column.
+			</p>
+			${dataTable({ columns: ['Work type', 'Consumer', 'Harness', 'Name', 'AI oracle'], rows, scroll: true })}
+			${formError(form, 'types')}
+			<div class="sc-row-btns">${formButton({ label: 'Save the work type routes', emphasis: 'primary' })}</div>
+		</form>
+	</section>`
+}
+
+function onLinks(next: Services['next']) {
+	return [
+		...nextLinks.filter(([name]) => next[name]).map(([, label]) => label),
+		...(next.exploreAgain.on ? [`Explore again (up to ${next.exploreAgain.maxExplorations} for each build)`] : []),
+	]
+}
+
+function nextSection(context: Context, services: Services, form: ServicesForm | null) {
+	const { next } = services
+	const on = onLinks(next)
+	return html`<section class="sc-card" aria-labelledby="service-next-h">
+		<h2 class="sc-card-h" id="service-next-h">Next work</h2>
+		<p class="sc-help">
+			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. A link
+			that is on requests its next work in the write of its trigger, through the route of that work. A link that
+			cannot request records why on the plan page.
+		</p>
+		${notice({
+			kind: on.length ? 'warn' : 'info',
+			content: on.length
+				? html`<p>
+						<strong>On: ${on.join(', ')}.</strong> A link starts paid agent work with nobody asking, when
+						the route of its work is the built-in agent.
+					</p>`
+				: html`<p>All links are off. Nothing requests work automatically.</p>`,
+		})}
+		<form method="post" action="/settings/services" class="sc-form">
+			<input type="hidden" name="csrf" value="${context.csrf}" />
+			<input type="hidden" name="section" value="next" />
+			<fieldset class="sc-radios">
+				<legend class="sc-label">Links</legend>
+				${nextLinks.map(([name, label, help]) => check(name, label, next[name], help))}
+				${check('exploreAgain', 'Explore again', next.exploreAgain.on, 'A qa.explore result with rules that are not clean requests the next qa.explore.')}
+			</fieldset>
+			${field({ id: 'next-max-explorations', label: 'Explorations for each build', control: textInput({ id: 'next-max-explorations', name: 'maxExplorations', value: String(next.exploreAgain.maxExplorations), attrs: { type: 'number', min: 1, max: 20, required: true } }), help: 'Explore again stops at this number of explorations for one build.' })}
+			${formError(form, 'next')}
+			<div class="sc-row-btns">${formButton({ label: 'Save the links', emphasis: 'primary' })}</div>
+		</form>
+	</section>`
+}
+
+function nextText(next: Services['next']) {
+	const on = [...nextLinks.map(([name]) => next[name]), next.exploreAgain.on].filter(Boolean).length
+	return on ? plural(on, 'link') + ' on' : 'All links off'
+}
+
+function servicesNotices(store: Store, warnings: string[]) {
+	const stranded = listWork(store, { open: true }).filter((row) => row.runner === 'stranded')
+	return html`<div data-region="services-notices">
+		${warnings.length ? notice({ kind: 'fail', content: html`${warnings.map((text) => html`<p>${text}</p>`)}` }) : ''}
+		${stranded.map((row) => notice({ kind: 'warn', content: html`${strandedText(row.workId)}` }))}
+	</div>`
+}
+
+export function servicesPage(
+	store: Store,
+	context: Context,
+	form: ServicesForm | null = null,
+	section = '',
+	warnings: string[] = []
+): Page {
+	const services = form?.services ?? servicesSetting(store)
+	const workspace = harnessLabels[workspaceHarness(store)]
+	const shown: ServicesSection =
+		servicesSections.find((item) => item === form?.section) ??
+		servicesSections.find((item) => item === section) ??
+		'qa'
+	const typeRoutes = Object.keys(services.types).length
+	const summary: Record<ServicesSection, string> = {
+		qa: routeText(services.qa),
+		factory: routeText(services.factory),
+		oracle: routeText(services.oracle),
+		types: typeRoutes ? plural(typeRoutes, 'type route') : 'Each type takes the route of its service',
+		next: nextText(services.next),
+	}
+	const sections: Record<ServicesSection, () => Html> = {
+		qa: () => serviceSection(context, 'qa', services, workspace, form),
+		factory: () => serviceSection(context, 'factory', services, workspace, form),
+		oracle: () => serviceSection(context, 'oracle', services, workspace, form),
+		types: () => typesSection(context, services, workspace, form),
+		next: () => nextSection(context, services, form),
+	}
+	const body = html`${heading({ title: 'Services', sub: 'Who takes the work of each service, and which next work Checkmate requests.' })}
+		${servicesNotices(store, warnings)}
+		<div class="sc-split is-list-first">
+			<ul class="sc-recipes is-list" aria-label="Services settings" data-region="services-sections">
+				${servicesSections.map((item) =>
+					listPageRow({
+						key: `section:${item}`,
+						href: `/settings/services?section=${item}`,
+						top: servicesTitles[item],
+						tags: '',
+						lines: [summary[item]],
+						open: item === shown,
+					})
+				)}
+			</ul>
+			<div class="sc-stack" data-region="services-section">${sections[shown]()}</div>
+		</div>`
+	return settingsPage('/settings/services', 'Services', ['*'], body, form ? 422 : undefined)
+}
+
+function routeFromForm(form: URLSearchParams, prefix: string, oracle: boolean, claim: boolean) {
+	const consumer = form.get(`${prefix}consumer`) ?? ''
+	const harness = form.get(`${prefix}harness`) ?? ''
+	const name = (form.get(`${prefix}name`) ?? '').trim()
+	const seconds = (form.get(`${prefix}claimSeconds`) ?? '').trim()
+	const session = (form.get(`${prefix}sessionSeconds`) ?? '').trim()
+	return {
+		consumer,
+		...(consumer === 'builtin' && harness ? { harness } : {}),
+		...(consumer === 'external' && name ? { name } : {}),
+		...(oracle && consumer === 'builtin' && form.get(`${prefix}confirmed`) === 'on'
+			? { confirmed: 'ai-oracle' }
+			: {}),
+		...(claim && seconds ? { claimSeconds: Number(seconds) } : {}),
+		...(claim && session ? { sessionSeconds: Number(session) } : {}),
+	}
+}
+
+export function servicesFromForm(current: Services, form: URLSearchParams): ServicesForm['services'] {
+	const section = form.get('section') ?? ''
+	if (routedServices.includes(section as RoutedService))
+		return { ...current, [section]: routeFromForm(form, '', section === 'oracle', true) } as Services
+	if (section === 'types') {
+		const types = typeList(current)
+			.filter((type) => form.get(`${type}.consumer`))
+			.map((type) => [type, routeFromForm(form, `${type}.`, type.startsWith('oracle.'), false)])
+		return { ...current, types: Object.fromEntries(types) } as Services
+	}
+	if (section === 'next')
+		return {
+			...current,
+			next: {
+				...Object.fromEntries(nextLinks.map(([name]) => [name, form.get(name) === 'on'])),
+				exploreAgain: {
+					on: form.get('exploreAgain') === 'on',
+					maxExplorations: Number(form.get('maxExplorations') ?? ''),
+				},
+			},
+		} as Services
+	return current
 }

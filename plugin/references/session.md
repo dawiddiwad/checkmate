@@ -2,7 +2,7 @@
 
 > **Agent only:** This file contains repository or workflow instructions for coding agents.
 
-Read this file only in the same session as the oracle. A delegated stage or a sub-agent does not read it.
+Read this file only in the same session as the oracle. A stage worker or a sub-agent does not read it.
 
 ## Read the current state first
 
@@ -24,12 +24,12 @@ Before you answer a question about targets, plans, tests, gaps, runs, or results
 
 ## Who runs a stage
 
-| Mode                              | How it starts                                                                      | Writes with                                      | Asks the oracle?                         |
-| --------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------- |
-| Same session                      | The oracle runs `/checkmate:<stage>` in Claude Code.                               | The plugin CLI                                   | Yes. Show results and questions.         |
-| Sub-agent in the same Claude host | A parent agent gives a stage to a sub-agent that has the Checkmate plugin.         | The plugin CLI                                   | No. Return the response object.          |
-| Delegated session                 | `checkmate delegate <stage> <subject>` starts `claude -p` with the bundled plugin. | The plugin CLI, `CHECKMATE_ACTOR=claude:<stage>` | No. Return the response object.          |
-| External agent or script          | The agent runs the npm `checkmate` command.                                        | The npm CLI                                      | It is the oracle, or it asks the oracle. |
+| Mode                              | How it starts                                                                                                            | Writes with                                                        | Asks the oracle?                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ---------------------------------------- |
+| Same session                      | The oracle runs `/checkmate:<stage>` in Claude Code.                                                                     | The plugin CLI                                                     | Yes. Show results and questions.         |
+| Sub-agent in the same Claude host | A parent agent gives a stage to a sub-agent that has the Checkmate plugin.                                               | The plugin CLI                                                     | No. Return the response object.          |
+| Stage worker                      | `checkmate qa <stage> <subject>` requests the work. The built-in QA consumer starts `claude -p` with the bundled plugin. | The plugin CLI, `CHECKMATE_ACTOR=claude:<stage>`, `CHECKMATE_WORK` | No. Return the response object.          |
+| External agent or script          | The agent runs the npm `checkmate` command.                                                                              | The npm CLI                                                        | It is the oracle, or it asks the oracle. |
 
 - Oracle decisions are `gap answer`, `plan adopt-gaps`, `plan approve`, `plan reject`, `plan edit`, `result accept`, `result reject`, `claim accept`, and `claim reject`. Run them only when the oracle tells you the decision in this session. Keep the default actor, or give the oracle's name with `--actor`.
 - Commands use `--actor`, then `CHECKMATE_ACTOR`, then the git user name, then the login name.
@@ -44,7 +44,7 @@ When `target request`, `plan request`, or `run show` refuses with `Unknown ...`,
   checkmate setup --url <url>
   ```
 
-  For an application that is not a web application, give each entry that its tool needs, for example `checkmate setup --entry app=<app ID> --entry device=<device ID>`. The refusal names the entries that are missing. To record only the data policy of a target that is set up, run `checkmate setup --target <id> --reset "<command>"`, or `--data environment|isolation --policy "<text>"`.
+  For an application that is not a web application, give each entry that its tool needs, for example `checkmate setup --entry app=<app ID> --entry device=<device ID>`. The refusal names the entries that are missing. To record only the data policy of a target that is set up, run `checkmate setup --target <id> --reset "<command>"`, or `--data environment|isolation --policy "<text>"`, or `--data factory` when Factory resets the data.
 
   Report the `assumed:` lines. Use `target open` below only when the oracle names the operations, the tools, or other choices:
 
@@ -60,6 +60,8 @@ When `target request`, `plan request`, or `run show` refuses with `Unknown ...`,
   ```sh
   checkmate plan open --target <targetId@rev> --objective "<from the oracle>" --source jira:SHOP-12 --source docs/checkout.md
   ```
+
+  For a request for a test plan with no test run, add `--mode plan`. Then request `qa.plan` work with `checkmate qa plan <planId> --build <build>`.
 
   To name the plan, put its ID first, for example `checkmate plan open shop-12 --target <targetId@rev> ...`. Never write `stdin` or `-` as the plan ID. A bare word is a plan ID, and the command refuses these two words.
 
@@ -77,14 +79,12 @@ When `target request`, `plan request`, or `run show` refuses with `Unknown ...`,
 
 1. Run `checkmate run gate <planId@rev> --build <build>`. Without `--tests`, it selects the ready tests. Give `--tests <T1,T2>` when the oracle names tests. When it does not print `completed`, stop and report the `reason:` lines to the oracle.
 2. Use the oracle's run ID. When the oracle gives none, run `checkmate run list` and use the next free `run-<n>`.
-3. Run `checkmate run begin <runId> <planId@rev> --build <build> --instance <instanceId> --actor claude:execute` once, with the same selection. You can leave out `--instance` only when the target has one active instance. Add `--retest-of <runId>` for a retest. A retest must select each ready test with an open defect of the earlier run and each ready regression test. A gate without `--tests` selects them.
+3. Run `checkmate run begin <runId> <planId@rev> --build <build> --instance <instanceId> --actor claude:qa.execute` once, with the same selection. You can leave out `--instance` only when the target has one active instance. Add `--retest-of <runId>` for a retest. A retest must select each ready test with an open defect of the earlier run and each ready regression test. A gate without `--tests` selects them.
 4. When it does not print `completed`, no run exists. Stop and report the `reason:` lines.
 
-An overlap warning names the other run and the shared open tests on the instance.
-
 - After a rejected result: run `checkmate status <planId>` first. A `why` line `<runId> was rejected by <actor>: <rationale>` gives the reason of the oracle. Do the retest so that it addresses the rationale. When the rationale needs a plan change, stop and tell the oracle.
-- Stalled run: run `checkmate run resume <runId> --actor claude:execute`. It checks the instance, the latest target profile, and the gate. When it gives `rejected`, stop and report the reasons. When it gives `completed`, check only the assertions that it lists. The oracle decides about tests marked `Actions may have occurred`.
-- A data kind `environment` or `isolation`: Checkmate does not reset the data. Ask the oracle for the data policy before a test that changes data. Checkmate runs a reset command (`--reset`) only before a run begins or an exploration starts. `explore follow` does not run it again.
+- Stalled run: run `checkmate run resume <runId> --actor claude:qa.execute`. It checks the instance, the latest target profile, and the gate. When it gives `rejected`, stop and report the reasons. When it gives `completed`, check only the assertions that it lists. The oracle decides about tests marked `Actions may have occurred`.
+- A data kind `environment` or `isolation`: Checkmate does not reset the data. Ask the oracle for the data policy before a test that changes data. Checkmate runs a reset command (`--reset`) only when a run or an exploration gets its lease. A session test gets its lease at the first `explore next`. `explore follow` does not run it again.
 
 ## Report to the oracle
 

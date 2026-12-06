@@ -30,7 +30,7 @@ It runs `npm run static:check` and `npm test`. `npm run static:check` runs the t
 
 `npm test` runs every case with [Playwright Test](https://playwright.dev/docs/intro). The setup in `test/e2e/packed-cli.ts` builds and packs the CLI one time and installs it into a disposable project. The cases use real SQLite, loopback applications, controlled hosts, Pi, and Chromium. `scripts/run-e2e.ts` has the expected count. It writes a JUnit report to `test-results/junit.xml`. The command fails when a prerequisite is missing, a case is absent, a case skips, or a case passes only on a retry.
 
-The cases run in parallel worker processes, one worker for each processor. Each case gets its own workspace and processes. A worker can share a loopback server when the cases use only its address. Each case gets a copy of the prepared database. The browser cases of one worker share one Chromium process.
+The cases run in parallel worker processes, one worker for each processor. Each case gets its own workspace and processes. A worker can share a loopback server when the cases use only its address. Each case gets a copy of the prepared database. Browser cases share one Chromium instance per suite. Each case uses a separate browser context.
 
 The 64-scenario map is [test/e2e/scenarios.json](../test/e2e/scenarios.json). Some historical Factory campaign behavior is outside this checkout. The local external Factory fixture does not verify Factory checkout, archive, budget, or campaign ownership. Tests use controlled hosts; they do not test live model judgment or require paid model calls.
 

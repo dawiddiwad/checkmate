@@ -81,7 +81,7 @@ All tables use `STRICT`. Foreign keys are on. The database uses WAL mode and `bu
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
--- contractVersion = toolkit-2, schemaVersion = 2 at this design, 15 now (other versions are refused)
+-- contractVersion = toolkit-2, schemaVersion = 2 at this design, 16 now (other versions are refused)
 
 CREATE TABLE operations (
   id TEXT PRIMARY KEY,            -- ULID

@@ -212,18 +212,3 @@
 		max-height: 60dvh;
 	}
 }
-.e84-turn__proposals ul {
-	display: flex;
-	padding-left: 0;
-	flex-direction: column;
-	gap: var(--space-3);
-}
-.e84-turn__proposals li {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-2);
-	min-width: 0;
-}
-.e84-turn__proposals li::before {
-	content: none;
-}

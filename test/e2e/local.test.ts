@@ -484,7 +484,6 @@ test('Explore a clean fixture — invented defect or missing observed coverage.'
 })
 
 test('Pre-allow only the Checkmate commands that a chat may run — a shell chain or a run start passed without a person.', async () => {
-	const { proposedWhole } = await import('../../plugin/src/sessions.ts')
 	const permission = '../../plugin/pi/permission.mjs'
 	const { chatCommandAllowed } = (await import(permission)) as {
 		chatCommandAllowed: (command: string, clis: string[]) => boolean
@@ -496,11 +495,9 @@ test('Pre-allow only the Checkmate commands that a chat may run — a shell chai
 		`CHECKMATE_HARNESS=pi node "${cli}" gap answer BS-42 G1 --kind clarify --value 'drop it' --source ticket.md --rationale 'owner'`,
 		`node "${cli}" plan revise BS-42 --actor pi:qa.revise <<'EOF'\n{"tests":{}}\nEOF`,
 		`node "${cli}" plan edit BS-42@1 --patch --rationale 'drop it' <<'EOF'\n{"tests":{}}\nEOF\nnode "${cli}" plan show BS-42`,
-		// A command of a person passes the hook. Under the claim of the turn it writes only a proposal.
 		`node "${cli}" run begin run-1 BS-42@1 --build b1`,
 		`node "${cli}" qa execute run-1`,
 		`node "${cli}" plan edit BS-42@1 --patch <<'EOF'\n{}\nEOF\nnode "${cli}" run begin run-2 BS-42@1 --build b1`,
-		...proposedWhole().map((command) => `node "${cli}" ${command} BS-42`),
 	]
 	const refused = [
 		`node "${cli}" status BS-42; rm -rf .checkmate`,
@@ -1170,6 +1167,7 @@ test('Request setup and plan as QA work and verify the record — the reply of a
 		'read_catalog'
 	)
 	const setup = await ok('qa', 'setup', 'shop', '--wait', '60')
+	await ok('target', 'instance', 'add', 'shop', 'local', '--entry', 'web=http://127.0.0.1:9')
 	assert.deepEqual([setup.status, setup.type, setup.targetId, setup.revision], ['completed', 'qa.setup', 'shop', 1])
 	await ok(
 		'plan',
@@ -1574,50 +1572,12 @@ test('Discover the packaged Claude plugin and invoke its entry — broken plugin
 		execFileSync(process.execPath, [entry, '--help'], { encoding: 'utf8' }),
 		/checkmate qa execute <runId>/
 	)
-	const nested = await invoke(entry, workspace, { ...process.env, CHECKMATE_ACTOR: 'claude:qa.execute' }, '', [
-		'qa',
-		'execute',
-		'run-1',
-	])
-	assert.equal(nested.code, 1)
-	assert.match(nested.output, /A worker cannot request QA work/)
 	const output = execFileSync(process.execPath, [entry, 'init', '--json'], { cwd: workspace, encoding: 'utf8' })
 	assert.equal(JSON.parse(output).status, 'completed')
 	assert(existsSync(join(workspace, '.checkmate/checkmate.db')))
 	const list = execFileSync(process.execPath, [entry, 'plan', 'list', '--json'], { cwd: workspace, encoding: 'utf8' })
 	assert.deepEqual(JSON.parse(list).plans, [])
 })
-
-// The person confirms a proposal of a chat turn in the review UI, and waits for the result of its command.
-async function confirmProposal(
-	base: string,
-	workspace: string,
-	env: NodeJS.ProcessEnv,
-	csrf: string,
-	requestId: string,
-	proposalId: string
-) {
-	const response = await fetch(new URL(`/requests/${requestId}/proposals/${proposalId}/confirm`, base), {
-		method: 'POST',
-		headers: { 'content-type': 'application/x-www-form-urlencoded', origin: new URL(base).origin },
-		body: new URLSearchParams({ actor: 'oracle', csrf }),
-		redirect: 'manual',
-	})
-	assert.equal(response.status, 303, await response.text())
-	for (let attempt = 0; attempt < 300; attempt++) {
-		const rows = (
-			await command(
-				workspace,
-				env,
-				'query',
-				`SELECT status, detail FROM request_events WHERE request_id = '${requestId}' AND step = 'proposal-result' AND detail ->> '$.id' = '${proposalId}'`
-			)
-		).body.rows as Array<{ status: string; detail: string }>
-		if (rows.length) return rows[0]
-		await new Promise((resolve) => setTimeout(resolve, 100))
-	}
-	throw Error(`${proposalId} of ${requestId} has no result`)
-}
 
 // The latest chat turn when it has the state, else after a wait.
 async function latestTurn(workspace: string, env: NodeJS.ProcessEnv, state: string) {
@@ -1655,11 +1615,8 @@ if (args.includes('stream-json')) {
   require('node:fs').appendFileSync('chat-args.jsonl', JSON.stringify(args) + '\\n')
   const instructions = args[args.indexOf('--append-system-prompt') + 1]
   if (!input.includes('execute the fixture run') || !instructions.includes('When the person asks you to run or retest stored tests')) throw Error('Wrong request or workflow')
-  // A proposal acts on records that exist, so qa execute waits for a turn after the run begins.
-  let begun = true
-  try { run(['run','show','ui-run']) } catch { begun = false }
-  if (begun) run(['qa','execute','ui-run','--wait','60'])
-  else run(['run','begin','ui-run','ticket@1','--build','fixed','--instance','local','--tests','T1'])
+  run(['run','begin','ui-run','ticket@1','--build','fixed','--instance','local','--tests','T1'])
+  run(['qa','execute','ui-run','--wait','60'])
   console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'Run finished.',session_id:'fixture',duration_ms:1}))
 } else {
   fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r.json()).then(quote => {
@@ -1709,14 +1666,7 @@ if (args.includes('stream-json')) {
 		assert.equal(response.status, 303)
 		return latestTurn(workspace, env, 'answered')
 	}
-	// The assistant proposes the run start. After the person confirms it, the next turn proposes the execution.
 	const asked = await ask()
-	const begun = await confirmProposal(url, workspace, env, csrf, asked.id, 'P1')
-	assert.equal(begun.status, 'completed', begun.detail)
-	const again = await ask()
-	assert.notEqual(again.id, asked.id)
-	const executed = await confirmProposal(url, workspace, env, csrf, again.id, 'P1')
-	assert.equal(executed.status, 'completed', executed.detail)
 	let result
 	for (let attempt = 0; attempt < 100; attempt++) {
 		const rows = await ok('query', "SELECT body FROM results WHERE run_id='ui-run'")
@@ -1749,12 +1699,12 @@ if (args.includes('stream-json')) {
 	)
 	assert(
 		allowed.some((rule) => /^Bash\(node ".*checkmate\.js" run begin:\*\)$/.test(rule)),
-		'Chat must allow a run start, which writes only a proposal'
+		'Chat must allow a run start'
 	)
 	assert.deepEqual(
 		(await ok('query', "SELECT actor, work_id FROM operations WHERE command='run begin' AND status='completed'"))
 			.rows,
-		[{ actor: 'oracle', work_id: null }]
+		[{ actor: `oracle via request ${asked.id}`, work_id: asked.workId }]
 	)
 	assert.deepEqual(
 		(await ok('query', "SELECT actor FROM operations WHERE command='run check' AND status='completed'")).rows,
@@ -1851,7 +1801,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 			} else if (ui && lastUserText.includes('Please execute the fixture run.')) {
 				if (
 					!requestText.includes(
-						'When the person asks you to run or retest stored tests, propose each step that the run needs.'
+						'When the person asks you to run or retest stored tests, run each step that the run needs.'
 					)
 				)
 					throw Error('The UI Pi prompt omitted the run handoff instruction.')
@@ -1882,11 +1832,6 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 					}
 					finishReason = 'tool_calls'
 				} else if (uiExecutionStep === 1) {
-					// A proposal acts on records that exist, so the execution waits for the next turn.
-					uiExecutionStep++
-					delta = { content: 'Confirm the run start, then ask me again.' }
-					finishReason = 'stop'
-				} else if (uiExecutionStep === 2) {
 					uiExecutionStep++
 					delta = {
 						tool_calls: [
@@ -2048,18 +1993,8 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 		'Please execute the fixture run.'
 	)
 	assert.equal(executionChat.searchParams.get('chat'), chatId)
-	// Pi runs the run start, and in the next turn the execution, with no permission prompt. Each writes only a
-	// proposal.
 	const piRequestId = await waitForRequestState('answered')
 	assert.notEqual(piRequestId, setupRequestId)
-	assert.equal((await piQuery('SELECT count(*) AS n FROM runs')).rows[0].n, 0)
-	const piBegun = await confirmProposal(piUrl, piWorkspace, piEnv, piCsrf, piRequestId, 'P1')
-	assert.equal(piBegun.status, 'completed', piBegun.detail)
-	await postChat(new URL(`/plans/ticket/chats/${chatId}/turns`, piUrl), 'Please execute the fixture run.')
-	const piExecuteId = await waitForRequestState('answered')
-	assert.notEqual(piExecuteId, piRequestId)
-	const piExecuted = await confirmProposal(piUrl, piWorkspace, piEnv, piCsrf, piExecuteId, 'P1')
-	assert.equal(piExecuted.status, 'completed', piExecuted.detail)
 	let piResult
 	for (let attempt = 0; attempt < 200; attempt++) {
 		const results = await piQuery("SELECT body FROM results WHERE run_id='pi-ui-run'")
@@ -2080,7 +2015,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 	assert.deepEqual([proof.rows[0].test_id, proof.rows[0].assertion_id], ['T1', 'A1'])
 	assert.match(proof.rows[0].contents, /240/)
 	assert.equal(workerStep, 3)
-	assert.equal(uiExecutionStep, 4)
+	assert.equal(uiExecutionStep, 3)
 	assert.equal((await piQuery('SELECT count(*) AS n FROM runs')).rows[0].n, 1)
 	const runOps = (
 		await piQuery(
@@ -2088,7 +2023,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 		)
 	).rows
 	assert.deepEqual(runOps, [
-		{ command: 'run begin', actor: 'oracle' },
+		{ command: 'run begin', actor: `oracle via request ${piRequestId}` },
 		{ command: 'run check', actor: 'pi:qa.execute' },
 		{ command: 'run close', actor: 'pi:qa.execute' },
 	])
@@ -2112,7 +2047,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 	)
 	assert.match(JSON.stringify(piResult), /240/)
 	assert.ok(providerRequests.every((item) => item.body.model === 'fixture'))
-	assert.equal(providerRequests.filter((item) => item.ui).length, 5)
+	assert.equal(providerRequests.filter((item) => item.ui).length, 4)
 	assert.equal(providerRequests.filter((item) => item.kind === 'worker').length, 3)
 	assert.deepEqual(providerErrors, [])
 	piUi.kill('SIGTERM')
@@ -2591,9 +2526,7 @@ test('Refuse an older workspace without changing its database.', async ({ t }) =
 	}
 })
 
-test('Refuse a workspace of schema version 14, which has no chat turn as work, without changing its database.', async ({
-	t,
-}) => {
+test('Refuse a workspace of schema version 15, without changing its database.', async ({ t }) => {
 	const workspace = realpathSync(directory(t))
 	mkdirSync(join(workspace, '.checkmate'))
 	const path = join(workspace, '.checkmate/checkmate.db')
@@ -2601,7 +2534,7 @@ test('Refuse a workspace of schema version 14, which has no chat turn as work, w
 	const db = new DatabaseSync(path)
 	const trigger = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'meta_update'").get() as { sql: string }
 	db.exec('DROP TRIGGER meta_update')
-	db.exec("UPDATE meta SET value = '14' WHERE key = 'schemaVersion'")
+	db.exec("UPDATE meta SET value = '15' WHERE key = 'schemaVersion'")
 	db.exec(trigger.sql)
 	db.close()
 	const original = readFileSync(path)

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import type { Profile, Resource } from './types.ts'
 import type { Reply, Store } from './store.ts'
 import type { HookResult } from './resets.ts'
@@ -19,9 +19,8 @@ import {
 	owe,
 	owedCleanups,
 	ownerLives,
-	runPrepareHook,
 	startHook,
-	runPrepareHookAsync,
+	runPrepareHook,
 } from './resets.ts'
 import { settleEnded } from './cleanups.ts'
 import { hold, ownerEnv, signalHeld } from './processes.ts'
@@ -1066,8 +1065,8 @@ export function recordPrepared(
 	}
 }
 
-// The lease call of a consumer that is one command: the CLI. The prepare command runs in this process,
-// before the reply. A server must not use this call: it stops the process while a command runs.
+// The lease call of a consumer that is one command: the CLI. It waits for the prepare command before the
+// reply. A server must not use this call: it stops the process while a command runs.
 export function leaseResources(store: Store, actor: string | undefined, input: { token: string }): Reply {
 	// The claim is checked before the recovery, which can run commands.
 	liveClaim(store, input.token)
@@ -1076,8 +1075,39 @@ export function leaseResources(store: Store, actor: string | undefined, input: {
 	const prepare = reply.data.prepare as Prepare | null | undefined
 	if (reply.status !== 'completed' || !prepare) return reply
 	startHook(store.workspace, prepare.leaseId, 'prepare', prepare.token)
-	const result = runPrepareHook(store.workspace, prepare.command, prepare.marker, prepare.seconds, prepare.token)
+	const result = prepareInChild(store.workspace, prepare)
 	return endOfPrepare(store, prepare, recordPrepared(store, actor, input, prepare, result))
+}
+
+type PrepareJob = Pick<Prepare, 'command' | 'marker' | 'seconds' | 'token' | 'leaseId'> & { workspace: string }
+
+// A command cannot wait for a child and still see its end, so the CLI waits for a child process that runs
+// runPrepareHook: the same path, time limit, and end as a built-in consumer. The child gives the result.
+function prepareInChild(workspace: string, prepare: Prepare): HookResult {
+	const { command, marker, seconds, token, leaseId } = prepare
+	const job: PrepareJob = { workspace, command, marker, seconds, token, leaseId }
+	const ran = spawnSync(process.execPath, [checkmateScript(), ...prepareChildArgs], {
+		cwd: workspace,
+		input: JSON.stringify(job),
+		encoding: 'utf8',
+		stdio: ['pipe', 'pipe', 'inherit'],
+	})
+	try {
+		return JSON.parse(ran.stdout) as HookResult
+	} catch {
+		return { ok: false, reason: `The prepare command ${command.join(' ')} did not start.` }
+	}
+}
+
+export const prepareChildArgs = ['lease', 'prepare', '--child']
+
+// The child of prepareInChild. It reads the job on standard input and writes the result.
+export async function prepareChild(input: string) {
+	const job = JSON.parse(input) as PrepareJob
+	const never = new AbortController().signal
+	const { workspace, command, marker, seconds, token, leaseId } = job
+	const result = await runPrepareHook(workspace, command, marker, never, seconds, token, leaseId)
+	process.stdout.write(JSON.stringify(result))
 }
 
 // The owner of a prepare hook that gave no prepared target ends the processes of the hook itself: the
@@ -1150,7 +1180,7 @@ export async function leaseStep(
 	const prepare = reply.data.prepare as Prepare | null | undefined
 	if (reply.status !== 'completed' || !prepare) return reply
 	startHook(store.workspace, prepare.leaseId, 'prepare', prepare.token)
-	const result = await runPrepareHookAsync(
+	const result = await runPrepareHook(
 		store.workspace,
 		prepare.command,
 		prepare.marker,

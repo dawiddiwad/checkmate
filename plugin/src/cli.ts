@@ -108,7 +108,7 @@ import { versionLines } from './build.ts'
 import { storeExplorationFindings } from './findingsRun.ts'
 import { settleEnded } from './cleanups.ts'
 import type { LeaseBoard, LeaseGrant, ResourceRecord, ShownLease } from './leases.ts'
-import { addResource, instanceSlots, resourceList, retireResource } from './leases.ts'
+import { addResource, instanceSlots, prepareChild, prepareChildArgs, resourceList, retireResource } from './leases.ts'
 import { forgetCleanup, owedCleanups, settleCleanups } from './resets.ts'
 import { actionInput, actionRecovery, dispatchAction, performAction, type ActionName } from './actions.ts'
 import { allEvidence, listRecipes, recipeProblem, type ObserveValue } from './recipes.ts'
@@ -3475,6 +3475,7 @@ export async function main(argv: string[]) {
 	if (argv[0] === 'ui' && !argv.includes('--help')) return serveUi(argv.slice(1))
 	if (argv[0] === 'work' && argv[1] === 'run' && argv[2] && !argv[2].startsWith('--'))
 		return runWorkCommand(argv.slice(2))
+	if (argv.join(' ') === prepareChildArgs.join(' ')) return prepareChild(readFileSync(0, 'utf8'))
 	if (argv[0] === 'explore' && argv[1] === 'end' && argv[3] === '--workspace')
 		return endInBackground(argv[4], argv[2], argv[5] === '--explorer' ? argv[6] : undefined, process.env)
 	const outcome = run(argv, {

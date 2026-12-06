@@ -834,6 +834,7 @@ function write(store, operation, change) {
     prepared.add(store);
   }
   store.db.exec("BEGIN IMMEDIATE");
+  store.committed = [];
   try {
     const id2 = ulid();
     const at2 = (/* @__PURE__ */ new Date()).toISOString();
@@ -844,8 +845,12 @@ function write(store, operation, change) {
     after?.();
     afterWrite(store, operation, id2, at2, actor);
     store.db.exec("COMMIT");
+    const committed = store.committed;
+    store.committed = void 0;
+    for (const effect of committed) effect();
     return reply2;
   } catch (error) {
+    store.committed = void 0;
     if (store.db.isTransaction) store.db.exec("ROLLBACK");
     if (isBusy(error)) throw error;
     const reason = error instanceof Error ? error.message : String(error);
@@ -14730,6 +14735,12 @@ function startOwned(file, name2, owner) {
   mkdirSync2(dirname(file), { recursive: true });
   writeOwned(file, { owner, seen: [], name: name2 });
 }
+function addStarted(file, pid) {
+  const owned = readOwned(file);
+  const row2 = table(ownerName, "", pid).find((item) => item.pid === pid && !item.ended);
+  if (!owned || !row2) return;
+  writeOwned(file, { ...owned, started: [...owned.started ?? [], { pid, born: row2.born, command: row2.command }] });
+}
 function createOwned(file, name2, owner) {
   mkdirSync2(dirname(file), { recursive: true });
   const next = `${file}.${process.pid}.tmp`;
@@ -14806,15 +14817,34 @@ function endOwned(file, graceMilliseconds = 5e3, killMilliseconds = 2e3, keep = 
   if (!unlock) return { left: [], unproven: [], unknown: "Another process ends these processes now." };
   try {
     const mark2 = owned.name ?? ownerName;
-    const marked = () => markedProcesses(mark2, owned.owner);
-    const signal = (name2) => signalMarked(mark2, owned.owner, name2).length;
-    if (signal("SIGTERM") && !waitUntil(() => !marked().length, graceMilliseconds)) {
+    const started = () => {
+      const rows4 = new Map(table(mark2, owned.owner).map((row2) => [row2.pid, row2]));
+      return (owned.started ?? []).filter((item) => gone(item, rows4) === false).map((item) => item.pid);
+    };
+    const living = () => [.../* @__PURE__ */ new Set([...markedProcesses(mark2, owned.owner), ...started()])];
+    const signal = (name2) => {
+      const sent = signalMarked(mark2, owned.owner, name2);
+      for (const pid of started().filter((item) => !sent.includes(item))) {
+        try {
+          process.kill(pid, name2);
+          sent.push(pid);
+        } catch {
+        }
+      }
+      return sent.length;
+    };
+    if (signal("SIGTERM") && !waitUntil(() => !living().length, graceMilliseconds)) {
       signal("SIGKILL");
-      waitUntil(() => !marked().length, killMilliseconds);
+      waitUntil(() => !living().length, killMilliseconds);
     }
     const rows3 = table(mark2, owned.owner);
     const byPid = new Map(rows3.map((row2) => [row2.pid, row2]));
-    const left = rows3.filter((row2) => row2.marked && row2.pid !== process.pid).map((row2) => row2.pid);
+    const left = [
+      .../* @__PURE__ */ new Set([
+        ...rows3.filter((row2) => row2.marked && row2.pid !== process.pid).map((row2) => row2.pid),
+        ...(owned.started ?? []).filter((item) => gone(item, byPid) === false).map((item) => item.pid)
+      ])
+    ];
     const stays = owned.seen.filter((seen) => seen.pid !== process.pid && !left.includes(seen.pid));
     const unproven = stays.filter((seen) => gone(seen, byPid) === false);
     const unlisted = stays.filter((seen) => gone(seen, byPid) === void 0).map((seen) => seen.pid);
@@ -16484,29 +16514,11 @@ function hookSeconds(reset) {
   return reset.timeoutSeconds ?? defaultHookSeconds;
 }
 function hookResult(command, seconds, phase, ran) {
-  if (ran.status === 0) return { ok: true, stdout: ran.stdout.slice(0, hookOutputBytes).trim() };
+  if (ran.status === 0 && !ran.timedOut) return { ok: true, stdout: ran.stdout.slice(0, hookOutputBytes).trim() };
   const why = ran.timedOut ? `timed out after ${seconds} seconds` : !ran.started || ran.status === null ? "did not start" : `exited with code ${ran.status}`;
   return { ok: false, reason: `The ${phase} command ${command.join(" ")} ${why}.` };
 }
-function runHook(workspace2, command, marker, seconds, phase, mark2 = {}) {
-  const result = spawnSync4(command[0], command.slice(1), {
-    cwd: workspace2,
-    encoding: "utf8",
-    timeout: seconds * 1e3,
-    maxBuffer: 1024 * 1024,
-    env: { ...process.env, ...ownerEnv(), CHECKMATE_MARKER: marker, ...mark2 }
-  });
-  return hookResult(command, seconds, phase, {
-    started: result.status !== null,
-    status: result.status,
-    stdout: result.stdout ?? "",
-    timedOut: Boolean(result.error?.message.includes("ETIMEDOUT")) || result.signal === "SIGTERM"
-  });
-}
-function runPrepareHook(workspace2, command, marker, seconds, token) {
-  return runHook(workspace2, command, marker, seconds, "prepare", { [hookName]: token });
-}
-function runPrepareHookAsync(workspace2, command, marker, signal, seconds, token, key2, env = { ...process.env, ...ownerEnv() }) {
+function runPrepareHook(workspace2, command, marker, signal, seconds, token, key2, env = { ...process.env, ...ownerEnv() }) {
   return new Promise((resolve12) => {
     const child = spawn4(command[0], command.slice(1), {
       cwd: workspace2,
@@ -16514,6 +16526,7 @@ function runPrepareHookAsync(workspace2, command, marker, signal, seconds, token
       env: { ...env, CHECKMATE_MARKER: marker, [hookName]: token }
     });
     hold(child);
+    if (child.pid !== void 0) addStarted(hookFile(workspace2, key2, "prepare"), child.pid);
     let stdout = "";
     let started = true;
     let timedOut = false;
@@ -19566,7 +19579,7 @@ var exploration_schema_default = {
 };
 
 // plugin/src/leases.ts
-import { spawn as spawn6 } from "node:child_process";
+import { spawn as spawn6, spawnSync as spawnSync6 } from "node:child_process";
 
 // plugin/src/cleanups.ts
 function settleEnded(store) {
@@ -20319,8 +20332,31 @@ function leaseResources(store, actor, input) {
   const prepare2 = reply2.data.prepare;
   if (reply2.status !== "completed" || !prepare2) return reply2;
   startHook(store.workspace, prepare2.leaseId, "prepare", prepare2.token);
-  const result = runPrepareHook(store.workspace, prepare2.command, prepare2.marker, prepare2.seconds, prepare2.token);
+  const result = prepareInChild(store.workspace, prepare2);
   return endOfPrepare(store, prepare2, recordPrepared(store, actor, input, prepare2, result));
+}
+function prepareInChild(workspace2, prepare2) {
+  const { command, marker, seconds, token, leaseId } = prepare2;
+  const job = { workspace: workspace2, command, marker, seconds, token, leaseId };
+  const ran = spawnSync6(process.execPath, [checkmateScript(), ...prepareChildArgs], {
+    cwd: workspace2,
+    input: JSON.stringify(job),
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "inherit"]
+  });
+  try {
+    return JSON.parse(ran.stdout);
+  } catch {
+    return { ok: false, reason: `The prepare command ${command.join(" ")} did not start.` };
+  }
+}
+var prepareChildArgs = ["lease", "prepare", "--child"];
+async function prepareChild(input) {
+  const job = JSON.parse(input);
+  const never = new AbortController().signal;
+  const { workspace: workspace2, command, marker, seconds, token, leaseId } = job;
+  const result = await runPrepareHook(workspace2, command, marker, never, seconds, token, leaseId);
+  process.stdout.write(JSON.stringify(result));
 }
 function endOfPrepare(store, prepare2, reply2) {
   if (reply2.status !== "completed") endHook(store.workspace, prepare2.leaseId, "prepare");
@@ -20362,7 +20398,7 @@ async function leaseStep(store, actor, input, inWrite = (write2) => write2()) {
   const prepare2 = reply2.data.prepare;
   if (reply2.status !== "completed" || !prepare2) return reply2;
   startHook(store.workspace, prepare2.leaseId, "prepare", prepare2.token);
-  const result = await runPrepareHookAsync(
+  const result = await runPrepareHook(
     store.workspace,
     prepare2.command,
     prepare2.marker,
@@ -21364,8 +21400,12 @@ function writeKnownState(store, planId, explorationId, build) {
     return null;
   const path = `${workFolder(explorationId)}/known-state.md`;
   const { text: text3, answerIds } = knownState(store, planId, build);
-  mkdirSync5(join7(store.workspace, workFolder(explorationId)), { recursive: true });
-  writeFileSync3(join7(store.workspace, path), text3);
+  if (!store.committed) throw new Error("An exploration is opened only inside a write.");
+  store.committed.push(() => {
+    if (!one(store, "SELECT 1 FROM explorations WHERE exploration_id = ?", explorationId)) return;
+    mkdirSync5(join7(store.workspace, workFolder(explorationId)), { recursive: true });
+    writeFileSync3(join7(store.workspace, path), text3);
+  });
   return { path, answerIds };
 }
 function nextExplorationId(store) {
@@ -26046,11 +26086,11 @@ function recordLocked(store, operation, input, plan, env, cwd, started) {
 }
 
 // plugin/src/change.ts
-import { spawnSync as spawnSync6 } from "node:child_process";
+import { spawnSync as spawnSync7 } from "node:child_process";
 import { relative, resolve as resolve3 } from "node:path";
 var refHint = "Give --since a commit, a branch, or a tag of the repository. Give --repo <dir> when the code is in a subfolder. Or give the changed files with --scope.";
 function git(cwd, args) {
-  const out = spawnSync6("git", args, { cwd, encoding: "utf8" });
+  const out = spawnSync7("git", args, { cwd, encoding: "utf8" });
   return out.status === 0 ? out.stdout.trim() : void 0;
 }
 function commit(cwd, ref) {
@@ -26081,7 +26121,7 @@ function changeOf(workspace2, input) {
   };
 }
 function changedFiles(workspace2, change) {
-  const diff = spawnSync6("git", ["diff", "--name-only", ...change.range, "--"], {
+  const diff = spawnSync7("git", ["diff", "--name-only", ...change.range, "--"], {
     cwd: resolve3(workspace2, change.repo),
     encoding: "utf8"
   });
@@ -26097,12 +26137,12 @@ function upstreamBase(repository) {
   const branch = git(repository, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
   const head = commit(repository, "HEAD");
   if (!branch || !head || commit(repository, branch) === head) return void 0;
-  const ancestor = spawnSync6("git", ["merge-base", "--is-ancestor", branch, "HEAD"], { cwd: repository });
+  const ancestor = spawnSync7("git", ["merge-base", "--is-ancestor", branch, "HEAD"], { cwd: repository });
   return ancestor.status === 0 ? branch : void 0;
 }
 
 // plugin/src/explorers.ts
-import { spawn as spawn7, spawnSync as spawnSync7 } from "node:child_process";
+import { spawn as spawn7, spawnSync as spawnSync8 } from "node:child_process";
 import { randomUUID as randomUUID4 } from "node:crypto";
 import {
   existsSync as existsSync7,
@@ -26297,7 +26337,7 @@ function explorationToolFolders(store, explorationId) {
   return toolFolders(store.workspace, tools);
 }
 function topLevelNames(workspace2, ignored) {
-  const status = spawnSync7("git", ["status", "--porcelain", "--untracked-files=normal"], {
+  const status = spawnSync8("git", ["status", "--porcelain", "--untracked-files=normal"], {
     cwd: workspace2,
     encoding: "utf8"
   });
@@ -30737,7 +30777,7 @@ import { readFileSync as readFileSync11 } from "node:fs";
 import { join as join14 } from "node:path";
 
 // plugin/src/modes.ts
-import { spawnSync as spawnSync8 } from "node:child_process";
+import { spawnSync as spawnSync9 } from "node:child_process";
 import { resolve as resolve4 } from "node:path";
 var testModes = actions_schema_default.properties.start_test.properties.mode.enum;
 var storedTestsNone = "none, testers use earlier results when available";
@@ -30764,7 +30804,7 @@ function nextRunId(store) {
   );
 }
 function gitBuild(workspace2) {
-  const head = spawnSync8("git", ["rev-parse", "--short", "HEAD"], { cwd: workspace2, encoding: "utf8" });
+  const head = spawnSync9("git", ["rev-parse", "--short", "HEAD"], { cwd: workspace2, encoding: "utf8" });
   return head.status === 0 ? head.stdout.trim() || void 0 : void 0;
 }
 function dateBuild(now = /* @__PURE__ */ new Date()) {
@@ -62908,6 +62948,7 @@ async function main(argv) {
   if (argv[0] === "ui" && !argv.includes("--help")) return serveUi(argv.slice(1));
   if (argv[0] === "work" && argv[1] === "run" && argv[2] && !argv[2].startsWith("--"))
     return runWorkCommand(argv.slice(2));
+  if (argv.join(" ") === prepareChildArgs.join(" ")) return prepareChild(readFileSync19(0, "utf8"));
   if (argv[0] === "explore" && argv[1] === "end" && argv[3] === "--workspace")
     return endInBackground(argv[4], argv[2], argv[5] === "--explorer" ? argv[6] : void 0, process.env);
   const outcome2 = run(argv, {

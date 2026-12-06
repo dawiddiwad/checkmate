@@ -173,6 +173,18 @@ export function claimFixes(store: Store, planId: string) {
 	return fixes
 }
 
+// The open defects of a plan that no open fix work has: the claims in a Factory state and the runs with open defects.
+export function defectsOutsideFix(store: Store, planId: string, now = new Date()) {
+	const open = fixWorks(store, planId, now).filter(isOpen)
+	const inOpen = (field: 'claimIds' | 'runIds', id: string) => open.some((work) => work[field].includes(id))
+	return {
+		claimIds: mergedClaims(store, planId)
+			.filter((claim) => claim.open && factoryStates.includes(claim.state) && !inOpen('claimIds', claim.id))
+			.map((claim) => claim.id),
+		runIds: openDefectRuns(store, planId).filter((runId) => !inOpen('runIds', runId)),
+	}
+}
+
 // Requests a fix. With claims, Factory fixes those claims. With none, Factory fixes each open defect of the plan that
 // no open fix work has: the claims and the runs with open defects. Every check runs in the write transaction.
 export function requestFactoryFix(
@@ -209,10 +221,9 @@ export function requestFactoryFix(
 			claimIds = given
 			runIds = []
 		} else {
-			claimIds = mergedClaims(store, planId)
-				.filter((claim) => claim.open && factoryStates.includes(claim.state) && !inOpen('claimIds', claim.id))
-				.map((claim) => claim.id)
-			runIds = openDefectRuns(store, planId).filter((runId) => !inOpen('runIds', runId))
+			const outside = defectsOutsideFix(store, planId, new Date(at))
+			claimIds = outside.claimIds
+			runIds = outside.runIds
 			requireCondition(
 				claimIds.length || runIds.length,
 				`Plan ${planId} has no open defect outside Factory work.`

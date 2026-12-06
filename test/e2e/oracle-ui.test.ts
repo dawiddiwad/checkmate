@@ -582,6 +582,34 @@ test('39 the packaged activity stream replays only events after its cursor', asy
 	await reader.cancel()
 })
 
+test('39b a page of a plan refreshes on a write of its work, and a work write is no change of the plan record', async ({
+	t,
+}) => {
+	const { workspace, url } = await prepared(t)
+	const response = await fetch(new URL('/events?subjects=plan:checkout', url), {
+		headers: { Accept: 'text/event-stream' },
+	})
+	const reader = response.body!.getReader()
+	assert.match(new TextDecoder().decode((await reader.read()).value), /retry: 2000/)
+	const opened = openStore(workspace)
+	openTest(opened, 'checkout', 'live', 'b1')
+	closeStore(opened)
+	let live = ''
+	for (let attempt = 0; attempt < 10 && !/^data: .*work:plan:checkout/m.test(live); attempt++)
+		live += new TextDecoder().decode((await reader.read()).value)
+	assert.match(live, /^data: .*work:plan:checkout/m)
+	await reader.cancel()
+	const subjects = read(workspace, (db) =>
+		db.db
+			.prepare("SELECT subjects FROM operations WHERE command = 'work take'")
+			.all()
+			.map((row) => JSON.parse(String(row.subjects)) as string[])
+	)
+	assert.equal(subjects.length, 1)
+	assert.ok(subjects[0].includes('work:plan:checkout'), subjects[0].join(', '))
+	assert.ok(!subjects[0].includes('plan:checkout'), subjects[0].join(', '))
+})
+
 test('40 select the current build and download its evidence-backed report for offline review', async ({ t }) => {
 	const workspace = directory(t)
 	const opened = store(t, workspace)

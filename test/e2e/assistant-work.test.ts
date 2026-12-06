@@ -327,7 +327,7 @@ test('A3: the state of a turn follows its work — answered, failed with a reaso
 	assert.equal(all(opened, "SELECT 1 FROM work_events WHERE work_id = ? AND step = 'claimed'", lost.workId).length, 1)
 	endClaimProcesses(opened, lost.workId, 1)
 	assert.deepEqual(
-		all(opened, "SELECT 1 FROM request_events WHERE step IN ('state', 'stop')"),
+		all(opened, "SELECT 1 FROM turn_steps WHERE step IN ('state', 'stop')"),
 		[],
 		'A turn wrote a state of its own.'
 	)
@@ -450,7 +450,6 @@ test('A6: a chat turn changes the plan mode and cancels work directly, while a c
 		['test', 'checkout', '--source', 'ticket.md'],
 		['explore', 'start', 'checkout', '--build', 'build-1'],
 		['explore', 'follow', 'x-1'],
-		['explore', 'finish', 'x-1'],
 		['explore', 'stop', 'x-1', '--reason', 'Enough.'],
 		['run', 'begin', 'run-1', 'checkout@1', '--build', 'build-1'],
 		['run', 'resume', 'run-1'],

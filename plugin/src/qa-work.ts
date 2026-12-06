@@ -9,6 +9,7 @@ import { requireBuild, requireCondition, requireWellFormed, uncoveredRequirement
 import {
 	endLostProcesses,
 	insertWork,
+	workSubjects,
 	openDuplicate,
 	reserveRunner,
 	settleWork,
@@ -371,10 +372,6 @@ function launchOf(store: Store, request: QaRequest, env: Env): Launch {
 	return { harness, allow, claudeArgs: request.claudeArgs, ...timeout, nativeTools: request.nativeTools }
 }
 
-function subjectKind(type: QaType) {
-	return type === 'qa.setup' ? 'target' : type === 'qa.execute' ? 'run' : 'plan'
-}
-
 function requestReply(work: WorkBody, recorded: boolean, route: string, runner: string | null = null) {
 	const local = Boolean((work.input as { launch?: Launch }).launch)
 	return completed(work.subject, {
@@ -439,7 +436,7 @@ export function requestQaWork(store: Store, actor: string | undefined, request: 
 		if (builtin) reserved = reserveRunner(store.workspace, body.workId, 0)
 		return {
 			reply: requestReply(body, true, route.consumer),
-			subjects: [body.workId, `${subjectKind(type)}:${subject}`],
+			subjects: workSubjects(body),
 		}
 	})
 	if (reply.data.recorded !== true) return reply

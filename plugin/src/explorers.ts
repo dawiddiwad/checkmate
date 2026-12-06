@@ -7,7 +7,14 @@ import { explorationCost } from './costs.ts'
 import { hostSession } from './actor.ts'
 import { all, authorizeBeforeEffects, closeStore, completed, one, openStore, saveBlob, write } from './store.ts'
 import { Refusal, shellWord, requireCondition, requireWellFormed, schemaProblems } from './contracts.ts'
-import { addEvent, exploration, explorationEvents, insertExploration, workFolder } from './explorations.ts'
+import {
+	addEvent,
+	exploration,
+	explorationEvents,
+	explorationWork,
+	insertExploration,
+	workFolder,
+} from './explorations.ts'
 import type { BuiltinRun } from './work.ts'
 import {
 	cancelWork,
@@ -32,7 +39,7 @@ import {
 	stateOfWork,
 } from './work.ts'
 import type { PhaseWork } from './explore-work.ts'
-import { explorationWork, journalEntryCount, phaseWork, workEntryCount } from './explore-work.ts'
+import { journalEntryCount, phaseWork, workEntryCount } from './explore-work.ts'
 import type { Refused } from './journal.ts'
 import { exploredRevision } from './testRevision.ts'
 import { requireNoBuildWait, requireQaPlanFirst } from './plan-mode.ts'
@@ -83,7 +90,7 @@ import { awaitLease, leaseRules, testerLimit } from './leases.ts'
 import { bornOf, endHeld, hold } from './processes.ts'
 import { storeFindingsRun } from './findingsRun.ts'
 import { changeOf, changedFiles } from './change.ts'
-import { requireValidRecipes, testerEnvironment, testerTools, toolFolders } from './recipes.ts'
+import { testerEnvironment, testerTools, toolFolders } from './recipes.ts'
 import { attachedServers } from './tool-servers.ts'
 import {
 	checkClaudeArgs,
@@ -423,6 +430,7 @@ export function keepWorkFiles(store: Store, actor: string, explorationId: string
 		)
 		return { reply: completed(explorationId), subjects: [`exploration:${explorationId}`] }
 	})
+	report(store, actor, workItems({ step: 'files', explorer, status: 'completed', detail: { files: input.files } }))
 }
 
 function removeIfEmpty(folder: string) {
@@ -522,11 +530,6 @@ export function startExploration(
 				subjects: [],
 			}
 		}
-		if (input.explorationId)
-			requireValidRecipes(
-				store.workspace,
-				exploration(store, input.explorationId).charter.tools.map(({ name }) => name)
-			)
 		// A test in a host session is work that the session claims. No runner runs it.
 		const session = Boolean(input.session)
 		const builtin = !session && routeOf(store, 'qa.explore').consumer === 'builtin'
@@ -536,9 +539,7 @@ export function startExploration(
 		requireNoLostProcesses(store)
 		requireNoBuildWait(store, input.planId)
 		requireQaPlanFirst(store, input.planId)
-		const opened = input.explorationId
-			? finishable(store, input.explorationId)
-			: insertExploration(store, input, operationId, at)
+		const opened = insertExploration(store, input, operationId, at)
 		const row = explorationRow(store, opened.explorationId)
 		const exploredProfile = targetRevision(store, row.target_id).profile
 		requireDataFor(
@@ -564,6 +565,20 @@ export function startExploration(
 		const rules = dataRules(store.workspace, exploredProfile.reset, marker)
 		if (launch.inheritPiTools && !launch.allow.length) launch.allow = ruleTokens(testerRulesText(store, 'pi'))
 		const toolUsers = [...explorerNames(launch.explorers), ...(launch.verifier ? ['verify'] : [])]
+		const workId = insertWork(store, operationId, at, writer, {
+			type: 'qa.explore',
+			subject: opened.planId,
+			input: {
+				explorationId: opened.explorationId,
+				build: opened.build,
+				instance: opened.instanceId,
+				level: launch.level,
+				testers: launch.explorers,
+			},
+			dedupeKey: key,
+			deadlineSeconds: null,
+			attempts: 1,
+		}).body.workId
 		addEvent(
 			store,
 			opened.explorationId,
@@ -581,26 +596,13 @@ export function startExploration(
 				},
 			},
 			operationId,
-			at
+			at,
+			workId
 		)
-		const workId = insertWork(store, operationId, at, writer, {
-			type: 'qa.explore',
-			subject: opened.planId,
-			input: {
-				explorationId: opened.explorationId,
-				build: opened.build,
-				instance: opened.instanceId,
-				level: launch.level,
-				testers: launch.explorers,
-			},
-			dedupeKey: key,
-			deadlineSeconds: null,
-			attempts: 1,
-		}).body.workId
 		if (builtin) reserved = reserveRunner(store.workspace, workId, 0)
 		return {
 			reply: startReply(store, opened.explorationId, launch, { workId, recorded: true }, local),
-			subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`, workId],
+			subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`, `work:${workId}`],
 		}
 	})
 	return withRunner(store, reply, { ...env, CHECKMATE_ACTOR: actor }, reserved)
@@ -620,26 +622,6 @@ export function requestEnv(store: Store, env: Env, type: string): Env {
 	const services = servicesSetting(store)
 	const route = services.types[type] ?? services.qa
 	return route.consumer === 'builtin' && route.harness ? { ...env, CHECKMATE_HARNESS: route.harness } : env
-}
-
-function finishable(store: Store, explorationId: string) {
-	const row = explorationRow(store, explorationId)
-	requireCondition(
-		!startOf(explorationEvents(store, explorationId)),
-		`Exploration ${explorationId} has started already.`,
-		`Run checkmate explore wait ${explorationId}.`
-	)
-	return { explorationId, planId: row.plan_id, build: row.build, mode: row.mode, instanceId: row.instance_id }
-}
-
-export function finishExploration(
-	store: Store,
-	actor: string | undefined,
-	input: Omit<StartInput, 'planId' | 'build'> & { explorationId: string },
-	env: Env
-) {
-	const row = explorationRow(store, input.explorationId)
-	return startExploration(store, actor, { ...input, planId: row.plan_id, build: row.build, explorers: 0 }, env)
 }
 
 function event(store: Store, actor: string, explorationId: string, item: Omit<ExplorationEvent, 'at'>) {
@@ -674,17 +656,25 @@ function usageItems(detail: Record<string, unknown>): WorkItem[] {
 	return Object.keys(usage).length ? [{ kind: 'usage', ...usage }] : []
 }
 
+function activityItem(explorer: string | null, text: string): WorkItem[] {
+	const line = text.replace(/\s+/g, ' ').trim().slice(0, 500)
+	return line ? [{ kind: 'activity', ...(explorer ? { who: explorer } : {}), text: line }] : []
+}
+
+const names = (value: unknown) => (Array.isArray(value) ? value.map((item) => String(item?.name ?? item)) : [])
+
 export function workItems(item: Omit<ExplorationEvent, 'at'>): WorkItem[] {
 	const { step, explorer, status, detail } = item
 	if (step === 'supervisor' || step === 'child')
 		return typeof detail.pid === 'number' && typeof detail.born === 'number'
 			? [{ kind: 'process', pid: detail.pid, born: String(detail.born) }]
 			: []
-	if (step === 'activity') {
-		const text =
-			typeof detail.activity === 'string' ? detail.activity.replace(/\s+/g, ' ').trim().slice(0, 500) : ''
-		return text ? [{ kind: 'activity', ...(explorer ? { who: explorer } : {}), text }] : []
-	}
+	if (step === 'activity') return activityItem(explorer, typeof detail.activity === 'string' ? detail.activity : '')
+	if (step === 'files' && names(detail.files).length)
+		return activityItem(explorer, `Kept ${names(detail.files).join(', ')}.`)
+	if (step === 'stray' && names(detail.names).length)
+		return activityItem(explorer, `New top-level files in the workspace: ${names(detail.names).join(', ')}.`)
+	if (step === 'stop') return [{ kind: 'step', step, ...(explorer ? { who: explorer } : {}), status: 'skipped' }]
 	if (!stepItems.includes(step)) return []
 	return [
 		{ kind: 'step', step, ...(explorer ? { who: explorer } : {}), status: itemStatus[status] ?? 'failed' },
@@ -1283,14 +1273,25 @@ function storeFindings(store: Store, actor: string, explorationId: string) {
 
 // Ends each tester that a person stopped. This process started the testers and holds them, so it is the
 // one process that ends a tester while the claim is live.
-function endStoppedTesters(store: Store, explorationId: string, done: Set<number>) {
+// Ends the children of each stopped tester, and reports each tester stop once.
+function endStoppedTesters(
+	store: Store,
+	actor: string,
+	explorationId: string,
+	done: Set<number>,
+	reported: Set<string>
+) {
 	const events = explorationEvents(store, explorationId)
 	for (const item of events) {
 		const pid = item.detail.pid
 		if (item.step !== 'child' || !item.explorer || typeof pid !== 'number' || done.has(pid)) continue
-		if (!testerStopOf(events, item.explorer)) continue
+		const stop = testerStopOf(events, item.explorer)
+		if (!stop) continue
 		done.add(pid)
 		endHeld(pid)
+		if (reported.has(item.explorer)) continue
+		reported.add(item.explorer)
+		report(store, actor, workItems(stop))
 	}
 }
 
@@ -1306,9 +1307,10 @@ export async function driveWork(run: BuiltinRun) {
 	claim = { token: run.token, seq: 0, signal: run.signal }
 	let heartbeat: NodeJS.Timeout | undefined
 	const stopped = new Set<number>()
+	const stopReported = new Set<string>()
 	const stops = setInterval(() => {
 		try {
-			endStoppedTesters(store, explorationId, stopped)
+			endStoppedTesters(store, actor, explorationId, stopped, stopReported)
 		} catch (error) {
 			logUnlessLost(store, error)
 		}
@@ -1652,7 +1654,6 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 			'Give the tool rules of the explorers with --allow, for example --allow Read --allow Bash',
 			'The host owns the permissions. Without the review UI, an explorer cannot answer a permission prompt.'
 		)
-		addEvent(store, id, { step: 'follow', explorer: null, status: 'started', detail: plan }, operationId, at)
 		const workId = insertWork(store, operationId, at, writer, {
 			type: 'qa.follow',
 			subject: row.plan_id,
@@ -1661,10 +1662,18 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 			deadlineSeconds: null,
 			attempts: 1,
 		}).body.workId
+		addEvent(
+			store,
+			id,
+			{ step: 'follow', explorer: null, status: 'started', detail: plan },
+			operationId,
+			at,
+			workId
+		)
 		if (builtin && !session) reserved = reserveRunner(store.workspace, workId, 0)
 		return {
 			reply: followReply(store, id, plan, session, { workId, recorded: true }, local),
-			subjects: [`exploration:${id}`, `plan:${row.plan_id}`, workId],
+			subjects: [`exploration:${id}`, `plan:${row.plan_id}`, `work:${workId}`],
 		}
 	})
 	return withRunner(store, reply, { ...env, CHECKMATE_ACTOR: actor, CHECKMATE_HARNESS: harness }, reserved)
@@ -1957,7 +1966,7 @@ export function recordStop(store: Store, actor: string | undefined, input: StopI
 				actor: who,
 				...(open ? { workId: work } : {}),
 			}),
-			subjects: [`exploration:${id}`, `plan:${row.plan_id}`, ...(open ? [work] : [])],
+			subjects: [`exploration:${id}`, `plan:${row.plan_id}`, ...(open ? [`work:${work}`] : [])],
 		}
 	})
 }

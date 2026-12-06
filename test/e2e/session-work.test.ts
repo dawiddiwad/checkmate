@@ -23,14 +23,36 @@ import {
 	stateOfWork,
 	takeWork,
 	workDetail,
+	workSteps,
 } from '../../plugin/src/work.ts'
 import { leaseBoard, recover } from '../../plugin/src/leases.ts'
 import { createHooks } from '../../plugin/src/ui/hooks.ts'
+import { workPage } from '../../plugin/src/ui/screens/work.ts'
+import type { Context } from '../../plugin/src/ui/layout.ts'
 import { claimTokenPath, keepClaimToken, sessionTokenPath } from '../../plugin/src/work-claims.ts'
+
+// The steps that a work writes about itself, as an SQL list. The other rows of its log are record steps.
+const workStepList = workSteps.map((step) => `'${step}'`).join(', ')
 
 type Row = Record<string, string | number | null>
 type Action = { action: string; name: string; step: string; line: string; retryAfterSeconds?: number }
 
+const pageContext: Context = {
+	harness: 'claude',
+	path: '/work',
+	csrf: 'test',
+	actor: 'oracle',
+	theme: 'crt',
+	effects: 'auto',
+	toast: null,
+	queueCount: 0,
+	permissions: 0,
+	requests: { running: null, unread: 0, firstUnread: null },
+	running: 0,
+	cursor: 0,
+	workspace: '/workspace',
+	testerRules: '',
+}
 const rule = { text: 'The promotion quote is 240 PLN.', source: 'ticket.md', area: 'Promotion' }
 const note = { kind: 'note', text: 'The quote page answered.' }
 const question = { kind: 'question', id: 'Q1', question: 'Does the promotion replace the loyalty discount?' }
@@ -200,7 +222,7 @@ async function session(t: SeededContext) {
 	const counts = async () =>
 		(
 			await query(
-				"SELECT (SELECT count(*) FROM exploration_events) AS events, (SELECT count(*) FROM work_events) AS work, (SELECT count(*) FROM operations WHERE command != 'query') AS operations"
+				`SELECT (SELECT count(*) FROM exploration_steps WHERE step NOT IN (${workStepList})) AS events, (SELECT count(*) FROM work_events WHERE step IN (${workStepList})) AS work, (SELECT count(*) FROM operations WHERE command != 'query') AS operations`
 			)
 		)[0]
 	return { workspace, env, run, ok, query, start, answer, drive, folder, opened, lines, counts, outputs }
@@ -224,7 +246,7 @@ test('S1: a session start writes the qa.explore work in its start write, starts 
 	const body = JSON.parse(String(work.body))
 	assert.deepEqual([body.attempts, body.deadlineSeconds], [1, null])
 	const [first] = await query(
-		`SELECT operation_id FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'start'`
+		`SELECT operation_id FROM exploration_steps WHERE exploration_id = '${started.explorationId}' AND step = 'start'`
 	)
 	assert.equal(first.operation_id, work.operation_id, 'The work is not in the start write.')
 	assert.deepEqual(lines('prepared.log'), [], 'The start ran the prepare command.')
@@ -420,7 +442,7 @@ test('S5: the prepare command runs once, at the grant in explore next; the clean
 		(
 			await ok(
 				'query',
-				`SELECT count(*) AS n FROM exploration_events WHERE exploration_id = '${second.explorationId}' AND step = 'action'`
+				`SELECT count(*) AS n FROM exploration_steps WHERE exploration_id = '${second.explorationId}' AND step = 'action'`
 			)
 		).rows[0].n,
 		0
@@ -448,10 +470,10 @@ test('S6: the exploration ends as its work ends, in one transaction: completed w
 	const { run, ok, query, start, drive, opened } = await session(t)
 	const ends = async (explorationId: string, workId: string, step: string) => {
 		const [ended] = await query(
-			`SELECT status, operation_id FROM exploration_events WHERE exploration_id = '${explorationId}' AND step = '${step}' ORDER BY rowid DESC LIMIT 1`
+			`SELECT status, operation_id FROM exploration_steps WHERE exploration_id = '${explorationId}' AND step = '${step}' ORDER BY position DESC LIMIT 1`
 		)
 		const [work] = await query(
-			`SELECT step, operation_id FROM work_events WHERE work_id = '${workId}' ORDER BY rowid DESC LIMIT 1`
+			`SELECT step, operation_id FROM work_events WHERE work_id = '${workId}' AND step IN (${workStepList}) ORDER BY rowid DESC LIMIT 1`
 		)
 		assert.equal(ended.operation_id, work.operation_id, `${step} and ${work.step} are two writes.`)
 		return [ended.status, work.step]
@@ -714,7 +736,7 @@ test('S11: eight explore next calls at once never hand out one tester task twice
 		.map((action) => action.name)
 	assert.deepEqual(given.sort(), ['a1', 'a2'], calls.map((call) => call.output).join('\n'))
 	const actions = await query(
-		`SELECT explorer, count(*) AS n FROM exploration_events WHERE exploration_id = '${id}' AND step = 'action' GROUP BY explorer HAVING n > 1`
+		`SELECT explorer, count(*) AS n FROM exploration_steps WHERE exploration_id = '${id}' AND step = 'action' GROUP BY explorer HAVING n > 1`
 	)
 	assert.deepEqual(actions, [])
 })
@@ -722,7 +744,7 @@ test('S11: eight explore next calls at once never hand out one tester task twice
 test('S12: after a stop, each step of the session is refused and writes nothing, the lease stays held and names work unfence, and another work waits; the first refused step confirms the end, and the other work gets the slot — a session whose agents still act on a target that another test resets.', async ({
 	t,
 }) => {
-	const { run, ok, query, start, counts } = await session(t)
+	const { run, ok, query, start, counts, opened } = await session(t)
 	const stopped = await start('p1')
 	const other = await start('p2')
 	const first = await ok('explore', 'next', stopped.explorationId)
@@ -736,6 +758,11 @@ test('S12: after a stop, each step of the session is refused and writes nothing,
 	assert.equal(held.session, 'fenced')
 	const shown = await ok('work', 'show', stopped.workId)
 	assert.equal(shown.hostSession.state, 'fenced')
+	// The work page names the host session as the route, and shows the fenced slot as held, not released.
+	const page = workPage(opened(), pageContext, stopped.workId).body.html
+	assert.match(page, /Route<\/dt>\s*<dd[^>]*>host session</)
+	assert.match(page, /Held/)
+	assert.doesNotMatch(page, /Released|builtin \(claude\)/)
 	const waiting = await ok('explore', 'next', other.explorationId)
 	assert.equal(waiting.actions[0].action, 'wait')
 	assert.match(waiting.reasons.join(' '), new RegExp(`checkmate work unfence ${stopped.workId}`))
@@ -871,7 +898,7 @@ test('S15: the activity hook writes nothing for the testers of a work that has n
 	let explorer = ''
 	await until(async () => {
 		const [launch] = await query(
-			`SELECT explorer FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'launch'`
+			`SELECT explorer FROM exploration_steps WHERE exploration_id = '${started.explorationId}' AND step = 'launch'`
 		)
 		explorer = String(launch?.explorer ?? '')
 		return explorer !== ''
@@ -880,7 +907,7 @@ test('S15: the activity hook writes nothing for the testers of a work that has n
 	const count = async () =>
 		(
 			await query(
-				`SELECT count(*) AS n FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'activity'`
+				`SELECT count(*) AS n FROM exploration_steps WHERE exploration_id = '${started.explorationId}' AND step = 'activity'`
 			)
 		)[0].n
 	const before = await count()

@@ -86,6 +86,7 @@ export function isOracleWork(type: string) {
 }
 
 function routeName(route: Route) {
+	if (route.consumer === 'session') return 'host session'
 	const name = route.harness ?? route.name
 	return `${route.consumer}${name ? ` (${name})` : ''}`
 }
@@ -825,8 +826,9 @@ const leaseLooks: Record<LeaseState, [string, string]> = {
 	refused: ['rejected', 'Refused'],
 }
 
-export function leaseMark(state: LeaseState) {
-	const [look, label] = leaseLooks[state]
+// A lease that its work gave back can still hold its resource: a fence, a prepare, or a cleanup.
+export function leaseMark(state: LeaseState, hold: string | null = null) {
+	const [look, label] = state === 'released' && hold ? ['waiting', 'Held'] : leaseLooks[state]
 	return statusMark({ state: look, label })
 }
 
@@ -879,7 +881,7 @@ function leaseNote(item: ReturnType<typeof workLeases>[number], board: LeaseBoar
 			? html`${waits.waitsFor.map((line) => html`<p class="e84-lower">${line}</p>`)}`
 			: ''
 	}
-	const cause = item.cause ? html`<p class="e84-lower">Released: ${causeText(item.cause)}.</p>` : ''
+	const cause = item.cause && !item.hold ? html`<p class="e84-lower">Released: ${causeText(item.cause)}.</p>` : ''
 	return html`${cause}${item.reasons.map((reason) => html`<p class="e84-lower">${reason}</p>`)}${
 		item.hold && (item.state !== 'granted' || item.prepareWork)
 			? html`<p class="e84-lower">${holdWithLink(item.hold, item.prepareWork)}</p>`
@@ -899,7 +901,7 @@ function leasesSection(store: Store, workId: string) {
 				tableRow({
 					attrs: { 'data-key': `lease:${item.leaseId}` },
 					cells: [
-						leaseMark(item.state),
+						leaseMark(item.state, item.hold),
 						html`${resourceWords(item)}
 							<span class="e84-muted">of ${item.targetId}/${item.instanceId}</span>`,
 						{ content: String(item.claim), attrs: { class: 'e84-nowrap' } },
@@ -959,7 +961,7 @@ export function workPage(
 		title,
 		frame: title,
 		section: 'activity',
-		subjects: [workId, work.subject, leasesSubject],
+		subjects: [`work:${workId}`, leasesSubject],
 		status: state.status,
 		crumbs,
 		body: html`${heading({ title, crumbs })}

@@ -667,7 +667,7 @@ The skills keep their stages. The instructions change:
 4. Runs: begin, check, close, finding, gap, finish, resume, and evidence blobs.
 5. Export and the report views.
 6. Skills update.
-7. npm CLI: bundle and `delegate`. The review UI with live updates is in the plugin.
+7. npm CLI: bundle. The review UI with live updates is in the plugin.
 8. Documentation: README, CONFIGURATION, CLI, EVIDENCE, architecture wiki.
 
 Each step keeps `npm run phase:verify` green. The JSON file code is removed when step 4 is complete.

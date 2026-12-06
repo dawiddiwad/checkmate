@@ -1711,6 +1711,7 @@ button.e84-hint:hover {
 }
 .e84-table td:not(.e84-nowrap) .e84-status {
 	white-space: normal;
+	overflow-wrap: normal;
 }
 .e84-table td.e84-num,
 .e84-table th.e84-num {

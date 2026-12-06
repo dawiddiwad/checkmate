@@ -294,9 +294,27 @@ test('F1 F7: claim handoff requests a fix of chosen claims and factory fix of ea
 	})
 	assert.equal(done.code, 0, done.output)
 	assert.deepEqual(await fixOf(first), { workId: handed.workId, state: 'result', build: 'b2' })
+
+	// A retest that found the claim fixed closes it. Factory fixes an open claim only.
+	const retest = await ready.explore('p1', 'b2', '--instance', 'two')
+	const retestToken = await ready.claim(retest.workId)
+	await ok(
+		['explore', 'log', retest.explorationId],
+		JSON.stringify([{ kind: 'verdict', defect: first, result: 'fixed', saw: 'The quote is 240 PLN.' }])
+	)
+	assert.equal((await ready.finish(retestToken, JSON.parse(finished))).code, 0)
+	const closed = ((await ok(['claim', 'list', 'p1', '--all'])).claims as Array<{ id: string; open: boolean }>).find(
+		(item) => item.id === first
+	)!
+	assert.equal(closed.open, false)
+	await refused(
+		['claim', 'handoff', 'p1', first],
+		new RegExp(`Claim ${first} is closed\\. Factory fixes an open claim\\.`)
+	)
+	assert.equal((await query("SELECT work_id FROM work WHERE type = 'factory.fix'")).length, 2)
 })
 
-test('F2: the reply of factory.build is a receipt, checked in the finish write — a wrong build, a bad instance, and an unknown replaces are rejected with no instance and a live claim; a good reply records the instance and the retirement in the finish operation, and the plan waits on QA.', async ({
+test('F2: the reply of factory.build is a receipt, checked in the finish write — a wrong build and a bad instance are rejected with no instance and a live claim; a good reply records the instance in the finish operation, and the plan waits on QA.', async ({
 	t,
 }) => {
 	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])

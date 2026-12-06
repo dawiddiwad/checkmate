@@ -485,7 +485,14 @@ type ClaimOf = (
 	attempt: number
 ) => { consumer: string; kind: string; claimSeconds: number; harness?: Harness }
 
-function insertClaim(store: Store, workId: string, token: string, operationId: string, at: string, claimOf: ClaimOf) {
+export function insertClaim(
+	store: Store,
+	workId: string,
+	token: string,
+	operationId: string,
+	at: string,
+	claimOf: ClaimOf
+) {
 	const work = writePending(store, workId, new Date(at), operationId, at)
 	const { state } = work
 	requireCondition(

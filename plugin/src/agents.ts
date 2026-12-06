@@ -438,6 +438,7 @@ function finishPhase(store: Store, actor: string, explorationId: string, phase: 
 	const events = explorationEvents(store, explorationId)
 	const reached = phase.events.filter((item) => item.step === 'follow-turn' && item.status === 'completed').length
 	const row = explorationRow(store, explorationId)
+	if (recorded) exploredRevision(store, actor, row.plan_id, explorationId)
 	addOutcome(store, actor, explorationId, {
 		step: 'followed',
 		explorer: null,

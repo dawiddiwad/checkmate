@@ -114,7 +114,7 @@ Use this mode to test a change at once and to keep the tests that the exploratio
 
    Replace `<explorationId>` with the ID in the `test` reply.
 
-7. After each exploration, Checkmate edits the plan. The first exploration saves revision 1: the rules become requirements, each rule with a verdict gets a test, and each rule with no verdict gets an open gap. A question stays a question of the exploration. A later exploration adds a test for each rule that got a verdict. It removes the gap that Checkmate wrote for that rule. A gap that a person wrote stays open.
+7. After each exploration, Checkmate edits the plan. The first exploration saves revision 1: the rules become requirements, each rule with a verdict gets a test, and each rule with no verdict gets an open gap. A question stays a question of the exploration. A later exploration or a follow-up adds a test for each rule that got a verdict. It removes the gap that Checkmate wrote for that rule. A gap that a person wrote stays open.
 8. Read the status:
 
    ```sh

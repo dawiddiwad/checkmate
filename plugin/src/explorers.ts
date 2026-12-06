@@ -1836,6 +1836,7 @@ async function driveFollow(store: Store, actor: string, work: ClaimedWork, explo
 			)
 			return
 		}
+		exploredRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
 		const reply = {
 			skipped,
 			...(workEntryCount(store, explorationId, work.workId)

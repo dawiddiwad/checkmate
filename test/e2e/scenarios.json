@@ -392,5 +392,11 @@
 		"status": "covered",
 		"test": "A QA request from a process of a claim is refused and records no work, also from a child of a marked process; the same post from an unmarked process is accepted",
 		"limit": "The check needs lsof. When lsof is missing, the case checks that the request continues, the documented limit."
+	},
+	{
+		"number": 64,
+		"name": "Add the tests of the rules after a follow-up gives the verdicts — the plan needs a second exploration to become clean.",
+		"status": "covered",
+		"test": "A follow-up that gives the verdicts adds the tests of the rules: the answers are tested and the plan is clean with no new exploration."
 	}
 ]

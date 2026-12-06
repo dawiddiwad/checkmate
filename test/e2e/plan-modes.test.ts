@@ -742,6 +742,27 @@ test('G3: an answer to a question of an earlier build holds the gate until an ex
 	assert.deepEqual([clean.state, clean.clean.reasons], ['ready_to_promote', []])
 })
 
+test('A follow-up that gives the verdicts adds the tests of the rules: the answers are tested and the plan is clean with no new exploration.', async ({
+	t,
+}) => {
+	const { ok, host, open, explore } = await prepared(t, { rules: [quote, list], recorder: [vat] })
+	await open('cart')
+	const explorationId = await explore('cart', 'b1')
+	assert.deepEqual((await ok(['plan', 'show', 'cart'])).plan.tests, [])
+	const [question] = (await ok(['status', 'cart'])).questions
+	await ok(answerArgs('cart', question.id))
+	host.reply({ recorder: [quoteSeen, listSeen] })
+	await ok(['explore', 'follow', explorationId, '--allow', 'Read'])
+	assert.equal((await ok(['explore', 'wait', explorationId, '--timeout', '60'])).state, 'completed')
+	const plan = (await ok(['plan', 'show', 'cart'])).plan
+	assert.deepEqual(
+		plan.tests.map((test: { id: string }) => test.id),
+		['TR1', 'TR2']
+	)
+	const status = await ok(['status', 'cart'])
+	assert.deepEqual([status.state, status.clean.reasons], ['ready_to_promote', []])
+})
+
 test('G3: a question of an exploration that did not complete holds the gate, gap answer finds it, and its answer must be tested before promotion.', async ({
 	t,
 }) => {

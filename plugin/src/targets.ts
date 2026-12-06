@@ -933,7 +933,7 @@ export function requireAnswer(answered: boolean, url: string) {
 	)
 }
 
-// The data kind of a target. A reset command runs before each run (kind checkmate). Environment and
+// The data kind of a target. A reset command runs at the lease grant of each run and exploration (kind checkmate). Environment and
 // isolation keep data safe without a reset by Checkmate, so they need a policy that the person gives.
 export function dataOf(input: SetupInput): Profile['reset'] | undefined {
 	requireCondition(
@@ -1342,7 +1342,7 @@ export function setupTarget(store: Store, actor: string | undefined, input: Setu
 		if (kind)
 			assumed.push(
 				kind.owner === 'checkmate'
-					? `data=reset command: Checkmate runs ${kind.command?.join(' ')} before each run, and at the lease grant of each exploration.`
+					? `data=reset command: Checkmate runs ${kind.command?.join(' ')} at the lease grant of each run and each exploration.`
 					: kind.owner === 'factory'
 						? 'data=factory: Factory resets the data. Each instance runs one test at a time.'
 						: `data=${kind.owner}: Checkmate does not reset data. ${kind.owner === 'isolation' ? 'Testers work by isolation under the data policy.' : 'The environment gives each run fresh data.'}`

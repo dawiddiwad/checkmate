@@ -688,7 +688,7 @@ An external consumer or a person claims the work, sets `CHECKMATE_WORK` to the t
 | `qa.revise`  | `checkmate plan revise <planId>`                                                                                                                                                                 |
 | `qa.execute` | `checkmate run check` and `checkmate run close` for each selected test. Give `cleanup` and `cleanupReason` in the reply of `work finish`.                                                        |
 
-After the finish of `qa.execute` by another consumer, the next start or `checkmate cleanup <runId>` runs the cleanup command of the run. The work page in the review UI has a form for each stage type. The form writes the same records under the claim of the page, then finishes the work.
+The cleanup command of a run is the debt of the grant of its `qa.execute` lease. It runs after the work has ended, as for an exploration. `run finish` runs no cleanup, and its reply has no `cleanupFailures`: `checkmate work recover` and `lease list` report a failed cleanup. The work page in the review UI has a form for each stage type. The form writes the same records under the claim of the page, then finishes the work.
 
 ### Factory work
 
@@ -823,21 +823,33 @@ A resource record holds names, facts, and `references` to host secrets. It never
 
 The prepare command of the target:
 
-- Checkmate runs it when it grants the leases of a `qa.explore` work, after the grant write and outside the write lock. A `qa.follow` work continues on the data of its exploration, and its grant prepares nothing.
+- Checkmate runs it when it grants the leases of a `qa.explore` work or a `qa.execute` work, after the grant write and outside the write lock. A `qa.follow` work continues on the data of its exploration, and its grant prepares nothing. A `qa.execute` work of a run that has an outcome (a resumed run) prepares nothing: a second prepare would reset the data of the tests that the earlier attempt closed.
+- `run begin` and `run resume` run no prepare command and owe no cleanup. The data of a run is prepared at the grant of the lease of its `qa.execute` work, and its cleanup is the debt of that grant.
 - `lease request` runs the command before it replies. The built-in runner runs it as a process of its claim. The HTTP binding runs it as a child of the review UI server: the server answers its other callers in that time, and the call replies when the command ends. While the runner waits for a lease, it reports the activity `Waits for a lease.` with the reason.
 - Do not remove `CHECKMATE_HOOK` from the environment of a process that the command starts. Checkmate cannot end a process without it.
 - The processes of the prepare command belong to the grant. They can live while the work holds the lease. When the lease has ended, `checkmate work recover` ends each of them, also a command that still runs, and then the resource can be free.
 - When the owner stops before it stores the end, `checkmate work recover` ends the processes that it left. Then the next request of the claim runs the command again. The command must be safe to run two times.
-- The output of the command becomes `facts`. The briefs of the testers give the facts and the leased resources.
-- A prepare that fails gives the leases back, and the request is refused with the reason. The built-in runner then fails its work with the cause `resource_unavailable`, and the exploration is `failed`.
+- The output of the command becomes `facts`. The briefs of the testers give the facts and the leased resources. `run show --include-plan` gives the facts of the latest prepare of the run in `execution.dataRules`.
+- A prepare that fails gives the leases back, and the request is refused with the reason. The built-in runner then fails its work with the cause `resource_unavailable`, and the exploration is `failed`. A run stays `started`: a person resumes it or finishes it as interrupted.
 - The cleanup command is owed from the grant. It runs after the work has ended and its processes are gone. These commands run it: `work finish`, `work fail`, `work cancel`, `lease request`, and `checkmate work recover`. The built-in runner runs it when its work ends and while it waits for a lease. The review UI server starts `checkmate work recover` as a child after `finish_work` and `fail_work` over HTTP, and when a lease call over HTTP waits on a hold with `recoverable: true`. A cancel in the review UI runs no cleanup: the next of these commands does.
 - When the cleanup command has returned, Checkmate ends each process that it left, and only then is the cleanup done. A cleanup command can run two times after a crash. It must be safe to run two times.
 - `checkmate cleanup <id>` runs the owed cleanup of one run or exploration. `checkmate cleanup <id> --forget` removes the debt and runs nothing. Use it when the stored command can never pass. Remove the data by hand first. Both refuse while the data is in use.
 - With `reset.owner: factory`, Factory prepares and cleans the data in place of a command. See [Data reset by Factory](#data-reset-by-factory).
 
+#### A run that a person drives
+
+A run gets its data only under a lease. When the target has a prepare command, a cleanup command, or `reset.owner: factory`, `run check`, `run close`, `run finding`, and `run gap` are refused unless they run under a claim that holds a ready slot of the instance of the run: the slot is granted, and its prepare has ended. To drive such a run by hand:
+
+1. Run `checkmate run begin <runId> <planId@revision> --build <build>`. It runs no command.
+2. Run `checkmate qa execute <runId>` with the QA route `human`, or take the work: `checkmate work take <workId>`.
+3. Export the claim token as `CHECKMATE_WORK`, then run `checkmate lease request`. The grant runs the prepare command.
+4. Record the tests under the same token, then run `checkmate work finish`. The cleanup runs after the release.
+
+A run on a target with none of these hooks records with no lease, as before.
+
 #### Data reset by Factory
 
-A target with `reset.owner: factory` (`checkmate setup --data factory`) gives the reset of its data to Factory. Checkmate runs no prepare command and no cleanup command for it, and each instance has one slot. This applies to a work whose grant prepares the data: `qa.explore`.
+A target with `reset.owner: factory` (`checkmate setup --data factory`) gives the reset of its data to Factory. Checkmate runs no prepare command and no cleanup command for it, and each instance has one slot. This applies to a work whose grant prepares the data: `qa.explore`, and `qa.execute` of a run with no outcome.
 
 The prepare:
 
@@ -876,10 +888,9 @@ These are the known limits:
 - A waiting consumer must ask again. Checkmate does not call a consumer when a resource is free.
 - A hook process that Checkmate cannot end holds its resource: a process that survives SIGKILL, or a process whose environment lost `CHECKMATE_HOOK`. Checkmate cannot see the second kind. End such a process by hand, then run `checkmate work recover`.
 - `checkmate work recover` cannot end a process that it cannot prove. It reports the process, and the resource stays held until a person ends the process and runs the command again. When it reports a record in `.checkmate/tmp/owned/` or `.checkmate/tmp/hooks/` that it cannot read, do this: find the processes of that work with `ps`, end each one, delete the record file, and run `checkmate work recover` again. Delete the record only when no process of the work is left.
-- A run holds a slot only while its `qa.execute` work has its claim. `run begin` runs the prepare command, and `run finish` runs the cleanup command, as before. These two commands run outside the lease: a `run begin` on an instance with one slot can reset the data while another work holds the slot, and the cleanup at `run finish` is not a debt of a lease. Do not begin a run on an instance while `lease list` shows a holder. A later version moves the prepare and the cleanup of a run to the grant and the end of the `qa.execute` lease. The reset before each test runs in the runner, as a process of the claim, under the slot.
+- A run on a target with no prepare command, no cleanup command, and no Factory reset can still record by hand with no lease. Such a run does not hold a slot of its instance.
 - A test in a Claude Code session (`--session`) asks for its lease only when the session calls `explore next`. A session that does not ask again keeps its place in the queue until its claim expires. Then the fence holds the target for one more session period. See [The session consumer](#the-session-consumer).
 - Checkmate does not know the processes of an external Factory. A cancel of `factory.prepare` ends the work in the record. The prepare can still run outside Checkmate. The Factory consumer must stop it.
-- With `reset.owner: factory`, only the grant of an exploration requests `factory.prepare`. The grant of `qa.execute` prepares nothing, and `run begin` and `run finish` run no Factory work. Give each run fresh data in another way.
 
 ## Record and limits
 

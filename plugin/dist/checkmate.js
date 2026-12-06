@@ -16450,7 +16450,7 @@ function requireDataFor(profile, operations, subject, flags) {
 function dataKindText(reset) {
   if (!reset) return "none recorded";
   if (reset.owner === "checkmate")
-    return "reset command (Checkmate runs it before each run, and at the lease grant of each exploration)";
+    return "reset command (Checkmate runs it at the lease grant of each run and exploration)";
   if (reset.owner === "environment") return "reset by the environment (Checkmate resets nothing)";
   if (reset.owner === "factory") return "reset by Factory (one test at a time on each instance)";
   return "isolation (the target cannot be reset; testers work by isolation)";
@@ -16523,12 +16523,6 @@ function runPrepareHookAsync(workspace2, command, marker, signal, seconds, token
   });
 }
 var prepareRecovery = "Checkmate started no test. Run the prepare command by hand, read its output, and fix it. Then start again.";
-function runPrepare(workspace2, reset, marker) {
-  if (!reset?.command) return "";
-  const result = runHook(workspace2, reset.command, marker, hookSeconds(reset), "prepare");
-  requireCondition(result.ok, result.ok ? "" : result.reason, prepareRecovery);
-  return result.stdout;
-}
 async function runPrepareHeld(workspace2, reset, marker, env) {
   if (!reset.command) return;
   const [program, ...args] = reset.command;
@@ -17792,7 +17786,7 @@ function setupTarget(store, actor, input) {
     const kind = latest.profile.reset;
     if (kind)
       assumed.push(
-        kind.owner === "checkmate" ? `data=reset command: Checkmate runs ${kind.command?.join(" ")} before each run, and at the lease grant of each exploration.` : kind.owner === "factory" ? "data=factory: Factory resets the data. Each instance runs one test at a time." : `data=${kind.owner}: Checkmate does not reset data. ${kind.owner === "isolation" ? "Testers work by isolation under the data policy." : "The environment gives each run fresh data."}`
+        kind.owner === "checkmate" ? `data=reset command: Checkmate runs ${kind.command?.join(" ")} at the lease grant of each run and each exploration.` : kind.owner === "factory" ? "data=factory: Factory resets the data. Each instance runs one test at a time." : `data=${kind.owner}: Checkmate does not reset data. ${kind.owner === "isolation" ? "Testers work by isolation under the data policy." : "The environment gives each run fresh data."}`
       );
     return {
       reply: completed(targetId, {
@@ -20824,6 +20818,20 @@ function startedRun(store, runId, at2) {
   );
   return run2;
 }
+function dataHooks(reset) {
+  return Boolean(reset && (reset.owner === "factory" || reset.command || reset.cleanup));
+}
+function testedRun(store, runId, at2) {
+  const run2 = startedRun(store, runId, at2);
+  if (run2.request.findingsOf || !dataHooks(targetRevision(store, run2.row.target_id).profile.reset)) return run2;
+  const under = store.work?.(at2);
+  requireCondition(
+    under !== void 0 && readySlot(store, under, run2.row.target_id, run2.row.instance_id),
+    `Run ${runId} is on ${run2.row.target_id}/${run2.row.instance_id}, whose data a hook prepares or cleans at the grant of a lease. A test of the run is recorded only under a claim that holds that lease.`,
+    `Request the work: checkmate qa execute ${runId}. To drive the run by hand, take it (checkmate work take <workId>), run checkmate lease request with its claim token in CHECKMATE_WORK, and record under the same token.`
+  );
+  return run2;
+}
 function executeWork(store, runId, at2) {
   return openQaWork(store, "qa.execute", runId, at2);
 }
@@ -20916,6 +20924,9 @@ function runGaps(store, runId) {
 function beginRun(store, actor, input) {
   return begin(store, actor, input);
 }
+function beginFindingsRun(store, actor, input, explorationId) {
+  return begin(store, actor, input, void 0, explorationId);
+}
 function beginPermanentRun(store, actor, input) {
   return begin(
     store,
@@ -20930,7 +20941,7 @@ function beginPermanentRun(store, actor, input) {
     input
   );
 }
-function begin(store, actor, input, permanent) {
+function begin(store, actor, input, permanent, findingsOf) {
   const reply2 = write(
     store,
     {
@@ -20978,18 +20989,15 @@ function begin(store, actor, input, permanent) {
         store.workspace,
         targetRevision(store, plan.target.targetId, plan.target.revision).profile.tools.map((tool) => tool.name)
       );
-      const dataProfile = targetRevision(store, plan.target.targetId).profile;
       const marker = markerFor(store, runId);
-      const facts2 = runPrepare(store.workspace, dataProfile.reset, marker);
-      owe(store, runId, dataProfile.reset);
       const request3 = {
         selectedTestIds: checked.tests,
         partialExecution: checked.partial,
         onNewBlocker,
-        ...facts2 ? { facts: facts2 } : {},
         marker,
         timeoutSeconds,
         retestOf: input.retestOf ?? null,
+        ...findingsOf ? { findingsOf } : {},
         ...input.retestOf ? { retestDefects: checked.retestDefects } : {},
         ...selection ? {
           permanent: {
@@ -21236,7 +21244,7 @@ function structuredResult(input, test, assertion, observed, marker) {
 function checkAssertion(store, actor, input) {
   let files3 = [];
   const reply2 = write(store, { actor, command: "run check", subject: input.runId, input }, (operationId, at2) => {
-    const run2 = startedRun(store, input.runId, at2);
+    const run2 = testedRun(store, input.runId, at2);
     if (run2.request.permanent) requirePermanentSelection(store, input.runId);
     const test = selectedTest(run2, input.testId);
     const assertion = test.assertions.find((assertion2) => assertion2.id === input.assertionId);
@@ -21335,7 +21343,7 @@ function checkAssertion(store, actor, input) {
 function closeTest(store, actor, input) {
   let files3 = [];
   const reply2 = write(store, { actor, command: "run close", subject: input.runId, input }, (operationId, at2) => {
-    const run2 = startedRun(store, input.runId, at2);
+    const run2 = testedRun(store, input.runId, at2);
     if (run2.request.permanent && input.outcome === void 0) requirePermanentSelection(store, input.runId);
     const test = selectedTest(run2, input.testId);
     requireOpen(store, input.runId, test.id);
@@ -21390,7 +21398,7 @@ function closeTest(store, actor, input) {
 }
 function recordFinding(store, actor, input) {
   return write(store, { actor, command: "run finding", subject: input.runId, input }, (operationId, at2) => {
-    const run2 = startedRun(store, input.runId, at2);
+    const run2 = testedRun(store, input.runId, at2);
     const finding = validate("finding", input.finding);
     requireCondition(
       !run2.request.permanent || finding.type === "defect",
@@ -21456,7 +21464,7 @@ function recordFinding(store, actor, input) {
 }
 function recordGap(store, actor, input) {
   return write(store, { actor, command: "run gap", subject: input.runId, input }, (operationId, at2) => {
-    const run2 = startedRun(store, input.runId, at2);
+    const run2 = testedRun(store, input.runId, at2);
     requireCondition(
       !run2.request.permanent,
       "A permanent run does not discover gaps. Close the affected test as blocked with its reason."
@@ -21502,8 +21510,7 @@ function recordGap(store, actor, input) {
 function finishRun(store, actor, input) {
   const reply2 = finish(store, actor, input);
   removeTemporaryDirectory(store, input.runId);
-  const cleanupFailures = settleCleanups(store, [input.runId]);
-  return cleanupFailures.length ? { ...reply2, data: { ...reply2.data, cleanupFailures } } : reply2;
+  return reply2;
 }
 function finish(store, actor, input) {
   return write(store, { actor, command: "run finish", subject: input.runId, input }, (operationId, at2) => {
@@ -21785,9 +21792,6 @@ function resumeRun(store, actor, input) {
         },
         subjects: []
       };
-    if (changing.length && reset?.owner === "checkmate")
-      runPrepare(store.workspace, reset, run2.request.marker ?? markerFor(store, input.runId));
-    if (changing.length) owe(store, input.runId, reset);
     const attempt = currentAttempt(store, input.runId) + 1;
     execute(
       store,
@@ -21815,7 +21819,6 @@ function resumeRun(store, actor, input) {
     const results = runAssertions(store, input.runId);
     const tests = openTests2.filter((test) => !stalled.includes(test.id)).map((test) => ({
       testId: test.id,
-      ...changing.includes(test) ? { reset: "ran before this attempt" } : {},
       recorded: test.assertions.filter((assertion) => results.has(`${test.id}.${assertion.id}`)).length,
       assertions: test.assertions.filter((assertion) => !results.has(`${test.id}.${assertion.id}`))
     }));
@@ -22290,6 +22293,23 @@ function claimLease(store, workId, claim3) {
   const states2 = claimLeases(store, workId, claim3).map(leaseState);
   if (states2.includes("granted")) return "granted";
   return states2.includes("waiting") ? "waiting" : null;
+}
+function readySlot(store, workId, targetId, instanceId) {
+  return leases(
+    store,
+    "l.work_id = ? AND l.kind = ? AND l.target_id = ? AND l.instance_id = ?",
+    workId,
+    slotKind,
+    targetId,
+    instanceId
+  ).some((slot) => {
+    if (leaseState(slot) !== "granted") return false;
+    const prepares = isFactoryGrant(slot) || Boolean(slot.granted.detail.prepare);
+    return !prepares || Boolean(slot.prepared);
+  });
+}
+function preparedFacts(store, markerId) {
+  return leases(store, `l.marker_id = ? AND ${has("prepared")}`, markerId).at(-1)?.prepared?.detail.facts;
 }
 function workNeed(store, body) {
   return Object.hasOwn(workTypes, body.type) ? workTypes[body.type].needs?.(store, body) : void 0;
@@ -22785,7 +22805,7 @@ function leaseRules(store, markerId, tester = 0) {
   if (!latest) return [];
   const rows3 = claimLeases(store, latest.workId, latest.claim).filter((lease) => lease.granted);
   const perTester = Object.entries(targetRevision(store, latest.targetId).profile.leases ?? {}).filter(([, rule]) => rule.per === "tester").map(([kind]) => kind);
-  const facts2 = leases(store, `l.marker_id = ? AND ${has("prepared")}`, markerId).at(-1)?.prepared?.detail.facts;
+  const facts2 = preparedFacts(store, markerId);
   const lines2 = facts2 ? [`Facts for this run (from the prepare command, not secrets): ${facts2}`] : [];
   for (const kind of new Set(rows3.filter((lease) => lease.kind !== slotKind).map((lease) => lease.kind))) {
     const ofKind2 = rows3.filter((lease) => lease.kind === kind);
@@ -23978,14 +23998,19 @@ function storeFindingsRun(store, actor, explorationId) {
   const tests = plan.tests.filter(
     (test) => test.metadata?.harvestedFrom && String(test.metadata.harvestedFrom).startsWith(`${explorationId}/`)
   );
-  const begun = beginRun(store, actor, {
-    runId,
-    reference: `${row2.plan_id}@${plan.revision}`,
-    tests: tests.map((test) => test.id),
-    build: row2.build,
-    instance: row2.instance_id,
-    partial: "ready_only"
-  });
+  const begun = beginFindingsRun(
+    store,
+    actor,
+    {
+      runId,
+      reference: `${row2.plan_id}@${plan.revision}`,
+      tests: tests.map((test) => test.id),
+      build: row2.build,
+      instance: row2.instance_id,
+      partial: "ready_only"
+    },
+    explorationId
+  );
   if (begun.status !== "completed") return { runId: null, reason: begun.reasons.join(" ") };
   let number = 0;
   for (const test of tests) {
@@ -32042,7 +32067,7 @@ var handlers = {
           store.workspace,
           profile.reset,
           run2.request.marker ?? run2.row.run_id,
-          run2.request.facts
+          preparedFacts(store, run2.row.run_id)
         )
       };
     }
@@ -33790,7 +33815,8 @@ function executeNeeds(store, work) {
   const { runId } = work.input;
   const run2 = one(store, "SELECT * FROM runs WHERE run_id = ?", runId);
   requireCondition(run2, `Unknown run: ${runId}.`);
-  return { targetId: run2.target_id, instanceId: run2.instance_id, testers: 1, markerId: runId, prepares: false };
+  const prepares = runOutcomes(store, runId).size === 0;
+  return { targetId: run2.target_id, instanceId: run2.instance_id, testers: 1, markerId: runId, prepares };
 }
 function stageHarness(_store, work) {
   return work.input.launch?.harness;

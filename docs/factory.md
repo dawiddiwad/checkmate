@@ -535,7 +535,7 @@ A target records how its data stays safe. Setup asks for one of these kinds:
 
 | Kind                     | Setup                                  | What Checkmate does                                                                                                                                                                             |
 | ------------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reset command            | `--reset "<command>"`                  | Runs the command before each run, and at the lease grant of each exploration. Each instance runs one test at a time.                                                                            |
+| Reset command            | `--reset "<command>"`                  | Runs the command at the lease grant of each run and exploration. Each instance runs one test at a time.                                                                                         |
 | Reset by the environment | `--data environment --policy "<text>"` | Runs nothing. The pipeline gives each run fresh data.                                                                                                                                           |
 | Isolation                | `--data isolation --policy "<text>"`   | Runs nothing. Testers create their own records and use the users the policy names.                                                                                                              |
 | Reset by Factory         | `--data factory [--policy "<text>"]`   | Runs nothing. Each instance runs one test at a time. Factory prepares the data at the lease grant of an exploration and cleans it after the release. See [Reset by Factory](#reset-by-factory). |
@@ -546,10 +546,10 @@ The policy is text, or `--policy-file <path>` for a file that you own. Checkmate
 
 Two optional hooks run with any kind:
 
-- `--reset "<command>"` is the prepare hook. It runs before each run begins. An exploration runs it when it gets its lease, before its testers start. A test in a Claude Code session (`--session`) also runs it when it gets its lease. It does not run before `explore follow`. See [Leases](reference.md#leases).
-- `--cleanup "<command>"` runs when the run or exploration ends. For an exploration, the cleanup is owed from the lease grant, and runs after the processes of its work are gone. It runs also after an interrupted run when the run is finished or resumed and finished. A cleanup that fails is listed in the finish reply as `cleanupFailures`. It does not change a test verdict.
+- `--reset "<command>"` is the prepare hook. A run and an exploration run it when their work gets its lease, before the testers start. `run begin` does not run it. A test in a Claude Code session (`--session`) also runs it when it gets its lease. It does not run before `explore follow`. See [Leases](reference.md#leases).
+- `--cleanup "<command>"` runs when the work of the run or exploration ends. The cleanup is owed from the lease grant, and runs after the processes of its work are gone. `checkmate work recover` lists a cleanup that fails in `cleanupFailures`, and `lease list` names it. It does not change a test verdict.
 
-Setup also takes `--hook-timeout <seconds>` (default 120). A prepare that fails or times out stops the run before any test, and the command output shows the reason. For an exploration, it refuses the lease with the reason, and the exploration is `failed`.
+Setup also takes `--hook-timeout <seconds>` (default 120). A prepare that fails or times out refuses the lease with the reason. The run stays `started` with no test, and the exploration is `failed`.
 
 A reset command runs before each test that does not continue an earlier test of the same run, so one test's records do not change another test's counts. A test that depends on an earlier test in the run runs after it with no reset between. Setup takes `--reset-per-test off` for a reset that is too slow to run before each test. Then the reset runs only once, before the run.
 

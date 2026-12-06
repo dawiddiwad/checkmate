@@ -28,6 +28,31 @@ function command(workspace: string, env: NodeJS.ProcessEnv, ...args: string[]) {
 	return inputCommand(workspace, env, '', ...args)
 }
 
+// The chat turns with the state of each, from the work of the turn: requested is waiting, claimed is
+// running, result is answered.
+async function turnStates(workspace: string, env: NodeJS.ProcessEnv) {
+	const result = await command(
+		workspace,
+		env,
+		'query',
+		`SELECT r.request_id AS id, r.conversation, r.text, w.work_id AS workId,
+			(SELECT e.step FROM work_events e WHERE e.work_id = w.work_id AND e.step != 'progress' ORDER BY e.rowid DESC LIMIT 1) AS step
+		FROM requests r JOIN work w ON w.dedupe_key = 'assistant.turn:' || r.request_id ORDER BY r.rowid`
+	)
+	assert.equal(result.code, 0, result.output)
+	const states: Record<string, string> = {
+		requested: 'waiting',
+		claimed: 'running',
+		result: 'answered',
+		failed: 'failed',
+		cancelled: 'stopped',
+		expired: 'interrupted',
+	}
+	return (
+		result.body.rows as Array<{ id: string; conversation: string; text: string; workId: string; step: string }>
+	).map((row) => ({ ...row, state: states[row.step] ?? row.step }))
+}
+
 // Requests a QA stage and waits for the end of its work.
 function qa(workspace: string, env: NodeJS.ProcessEnv, ...args: string[]) {
 	return command(workspace, env, 'qa', ...args, '--wait', '60')
@@ -1902,6 +1927,7 @@ test('Drop a criterion by revise — a dropped criterion stayed ready and needed
 })
 
 test('Pre-allow only the Checkmate commands that a chat may run — a shell chain or a run start passed without a person.', async () => {
+	const { assistantProposes } = await import('../../plugin/src/actor.ts')
 	const permission = '../../plugin/pi/permission.mjs'
 	const { chatCommandAllowed } = (await import(permission)) as {
 		chatCommandAllowed: (command: string, clis: string[]) => boolean
@@ -1913,15 +1939,17 @@ test('Pre-allow only the Checkmate commands that a chat may run — a shell chai
 		`CHECKMATE_HARNESS=pi node "${cli}" gap answer BS-42 G1 --kind clarify --value 'drop it' --source ticket.md --rationale 'owner'`,
 		`node "${cli}" plan revise BS-42 --actor pi:qa.revise <<'EOF'\n{"tests":{}}\nEOF`,
 		`node "${cli}" plan edit BS-42@1 --patch --rationale 'drop it' <<'EOF'\n{"tests":{}}\nEOF\nnode "${cli}" plan show BS-42`,
-	]
-	const refused = [
+		// A command of a person passes the hook. Under the claim of the turn it writes only a proposal.
 		`node "${cli}" run begin run-1 BS-42@1 --build b1`,
 		`node "${cli}" qa execute run-1`,
+		`node "${cli}" plan edit BS-42@1 --patch <<'EOF'\n{}\nEOF\nnode "${cli}" run begin run-2 BS-42@1 --build b1`,
+		...assistantProposes.map((command) => `node "${cli}" ${command} BS-42`),
+	]
+	const refused = [
 		`node "${cli}" status BS-42; rm -rf .checkmate`,
 		`node "${cli}" status $(id)`,
 		`node "/other/cli/src/main.ts" status`,
 		`node "${cli}" plan revise BS-42 <<'EOF'\n{}\nEOF\nrm -rf x`,
-		`node "${cli}" plan edit BS-42@1 --patch <<'EOF'\n{}\nEOF\nnode "${cli}" run begin run-2 BS-42@1 --build b1`,
 	]
 	for (const command of allowed) assert.equal(chatCommandAllowed(command, [cli]), true, command)
 	for (const command of refused) assert.equal(chatCommandAllowed(command, [cli]), false, command)
@@ -3622,6 +3650,47 @@ test('Discover the packaged Claude plugin and invoke its entry — broken plugin
 	assert.deepEqual(JSON.parse(list).plans, [])
 })
 
+// The person confirms a proposal of a chat turn in the review UI, and waits for the result of its command.
+async function confirmProposal(
+	base: string,
+	workspace: string,
+	env: NodeJS.ProcessEnv,
+	csrf: string,
+	requestId: string,
+	proposalId: string
+) {
+	const response = await fetch(new URL(`/requests/${requestId}/proposals/${proposalId}/confirm`, base), {
+		method: 'POST',
+		headers: { 'content-type': 'application/x-www-form-urlencoded', origin: new URL(base).origin },
+		body: new URLSearchParams({ actor: 'oracle', csrf }),
+		redirect: 'manual',
+	})
+	assert.equal(response.status, 303, await response.text())
+	for (let attempt = 0; attempt < 300; attempt++) {
+		const rows = (
+			await command(
+				workspace,
+				env,
+				'query',
+				`SELECT status, detail FROM request_events WHERE request_id = '${requestId}' AND step = 'proposal-result' AND detail ->> '$.id' = '${proposalId}'`
+			)
+		).body.rows as Array<{ status: string; detail: string }>
+		if (rows.length) return rows[0]
+		await new Promise((resolve) => setTimeout(resolve, 100))
+	}
+	throw Error(`${proposalId} of ${requestId} has no result`)
+}
+
+// The latest chat turn when it has the state, else after a wait.
+async function latestTurn(workspace: string, env: NodeJS.ProcessEnv, state: string) {
+	for (let attempt = 0; attempt < 200; attempt++) {
+		const latest = (await turnStates(workspace, env)).at(-1)
+		if (latest?.state === state) return latest
+		await new Promise((resolve) => setTimeout(resolve, 100))
+	}
+	throw Error(`The latest chat turn did not reach ${state}`)
+}
+
 test('Execute a plan chat through the packaged UI — a begun run must reach its worker.', async ({ t }) => {
 	const workspace = directory(t)
 	mkdirSync(join(workspace, '.checkmate'))
@@ -3696,6 +3765,12 @@ if (args.includes('stream-json')) {
 		redirect: 'manual',
 	})
 	assert.equal(response.status, 303)
+	// The assistant proposes the run start and the execution. The person confirms each, in this order.
+	const asked = await latestTurn(workspace, env, 'answered')
+	const begun = await confirmProposal(url, workspace, env, csrf, asked.id, 'P1')
+	assert.equal(begun.status, 'completed', begun.detail)
+	const executed = await confirmProposal(url, workspace, env, csrf, asked.id, 'P2')
+	assert.equal(executed.status, 'completed', executed.detail)
 	let result
 	for (let attempt = 0; attempt < 100; attempt++) {
 		const rows = await ok('query', "SELECT body FROM results WHERE run_id='ui-run'")
@@ -3726,7 +3801,15 @@ if (args.includes('stream-json')) {
 		allowed.some((rule) => /^Bash\(node '.*checkmate\.js' plan show:\*\)$/.test(rule)),
 		'Chat must allow the single-quoted form the model uses'
 	)
-	assert(!allowed.some((rule) => /run begin/.test(rule)), 'Chat must not pre-allow commands that touch the target')
+	assert(
+		allowed.some((rule) => /^Bash\(node ".*checkmate\.js" run begin:\*\)$/.test(rule)),
+		'Chat must allow a run start, which writes only a proposal'
+	)
+	assert.deepEqual(
+		(await ok('query', "SELECT actor, work_id FROM operations WHERE command='run begin' AND status='completed'"))
+			.rows,
+		[{ actor: 'oracle', work_id: null }]
+	)
 	assert.deepEqual(
 		(await ok('query', "SELECT actor FROM operations WHERE command='run check' AND status='completed'")).rows,
 		[{ actor: 'claude:qa.execute' }]
@@ -3753,7 +3836,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 	assert.equal(refused.status, 303)
 	let gate = ''
 	for (let attempt = 0; attempt < 100; attempt++) {
-		const events = await ok('query', 'SELECT detail FROM request_events ORDER BY rowid')
+		const events = await ok('query', "SELECT detail FROM work_events WHERE step = 'failed' ORDER BY rowid")
 		gate = JSON.stringify(events.rows)
 		if (gate.includes('Pi did not load the permission gate')) break
 		await new Promise((resolve) => setTimeout(resolve, 100))
@@ -3822,7 +3905,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 			} else if (ui && lastUserText.includes('Please execute the fixture run.')) {
 				if (
 					!requestText.includes(
-						'When the person asks you to run or retest stored tests, continue until you execute the run that Checkmate began.'
+						'When the person asks you to run or retest stored tests, propose each step that the run needs.'
 					)
 				)
 					throw Error('The UI Pi prompt omitted the run handoff instruction.')
@@ -3988,10 +4071,8 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 	const piQuery = async (sql: string) => okPi('query', sql)
 	const waitForRequestState = async (state: string) => {
 		for (let attempt = 0; attempt < 100; attempt++) {
-			const latest = await piQuery(
-				"SELECT request_id, status FROM request_events WHERE step='state' ORDER BY rowid DESC LIMIT 1"
-			)
-			if (latest.rows[0]?.status === state) return latest.rows[0].request_id as string
+			const latest = (await turnStates(piWorkspace, piEnv)).at(-1)
+			if (latest?.state === state) return latest.id
 			await new Promise((resolve) => setTimeout(resolve, 100))
 		}
 		const events = await piQuery('SELECT request_id, step, status, detail FROM request_events ORDER BY rowid')
@@ -4016,37 +4097,14 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 		'Please execute the fixture run.'
 	)
 	assert.equal(executionChat.searchParams.get('chat'), chatId)
-	let permission: { request_id: string; detail: string } | undefined
-	for (let attempt = 0; attempt < 100; attempt++) {
-		const open = await piQuery(
-			"SELECT request_id, detail FROM request_events WHERE step='permission' AND status='open' ORDER BY rowid DESC LIMIT 1"
-		)
-		permission = open.rows[0]
-		if (permission) break
-		await new Promise((resolve) => setTimeout(resolve, 100))
-	}
-	assert(
-		permission,
-		`Pi did not request the UI permission. Provider errors: ${providerErrors.join('; ')}; steps=${JSON.stringify({ uiExecutionStep, workerStep, requests: providerRequests.map((item) => ({ kind: item.kind, model: item.body.model, tail: JSON.stringify(item.body.messages).slice(-800) })) })}`
-	)
-	const allowedPermissions = new Set<string>()
-	const allowPermission = async (item: { request_id: string; detail: string }) => {
-		const id = (JSON.parse(item.detail) as { id: string }).id
-		const path = `/permissions/${item.request_id}/${id}`
-		const page = await (await fetch(new URL(path, piUrl))).text()
-		assert.match(page, /Allow once/)
-		const csrf = /name="csrf" value="([^"]+)"/.exec(page)?.[1]
-		assert(csrf, 'Permission page did not expose a CSRF token')
-		const response = await fetch(new URL(path, piUrl), {
-			method: 'POST',
-			headers: { 'content-type': 'application/x-www-form-urlencoded', origin: new URL(piUrl).origin },
-			body: new URLSearchParams({ actor: 'oracle', decision: 'allow', csrf }),
-			redirect: 'manual',
-		})
-		assert.equal(response.status, 303, await response.text())
-		allowedPermissions.add(`${item.request_id}/${id}`)
-	}
-	await allowPermission(permission)
+	// Pi runs the run start and the execution with no permission prompt. Each writes only a proposal.
+	const piRequestId = await waitForRequestState('answered')
+	assert.notEqual(piRequestId, setupRequestId)
+	assert.equal((await piQuery('SELECT count(*) AS n FROM runs')).rows[0].n, 0)
+	const piBegun = await confirmProposal(piUrl, piWorkspace, piEnv, piCsrf, piRequestId, 'P1')
+	assert.equal(piBegun.status, 'completed', piBegun.detail)
+	const piExecuted = await confirmProposal(piUrl, piWorkspace, piEnv, piCsrf, piRequestId, 'P2')
+	assert.equal(piExecuted.status, 'completed', piExecuted.detail)
 	let piResult
 	for (let attempt = 0; attempt < 200; attempt++) {
 		const results = await piQuery("SELECT body FROM results WHERE run_id='pi-ui-run'")
@@ -4054,17 +4112,8 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 			piResult = JSON.parse(results.rows[0].body)
 			break
 		}
-		const open = await piQuery(
-			"SELECT request_id, detail FROM request_events WHERE step='permission' AND status='open' ORDER BY rowid"
-		)
-		for (const item of open.rows as Array<{ request_id: string; detail: string }>) {
-			const id = (JSON.parse(item.detail) as { id: string }).id
-			if (!allowedPermissions.has(`${item.request_id}/${id}`)) await allowPermission(item)
-		}
 		await new Promise((resolve) => setTimeout(resolve, 100))
 	}
-	const piRequestId = await waitForRequestState('answered')
-	assert.notEqual(piRequestId, setupRequestId)
 	assert(piResult, `Pi UI did not finish the run. Provider errors: ${providerErrors.join('; ')}`)
 	assert.equal(piResult.tests[0].outcome, 'passed')
 	assert.equal(piResult.tests[0].assertions[0].result, 'passed')
@@ -4084,7 +4133,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 		)
 	).rows
 	assert.deepEqual(runOps, [
-		{ command: 'run begin', actor: `oracle via request ${piRequestId}` },
+		{ command: 'run begin', actor: 'oracle' },
 		{ command: 'run check', actor: 'pi:qa.execute' },
 		{ command: 'run close', actor: 'pi:qa.execute' },
 	])
@@ -4097,16 +4146,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 		).rows,
 		[{ command: 'work finish' }]
 	)
-	assert.equal((await piQuery("SELECT count(*) AS n FROM operations WHERE command='request permit'")).rows[0].n, 2)
-	assert.deepEqual((await piQuery("SELECT DISTINCT actor FROM operations WHERE command='request permit'")).rows, [
-		{ actor: 'oracle' },
-	])
-	assert.deepEqual(
-		(await piQuery("SELECT arguments FROM operations WHERE command='request permit' ORDER BY rowid")).rows.map(
-			(row: { arguments: string }) => JSON.parse(row.arguments).decision
-		),
-		['allow', 'allow']
-	)
+	assert.equal((await piQuery("SELECT count(*) AS n FROM operations WHERE command='request permit'")).rows[0].n, 0)
 	assert.equal(
 		(
 			await piQuery(
@@ -4596,6 +4636,28 @@ test('Refuse an older workspace without changing its database.', async ({ t }) =
 	}
 })
 
+test('Refuse a workspace of schema version 14, which has no chat turn as work, without changing its database.', async ({
+	t,
+}) => {
+	const workspace = realpathSync(directory(t))
+	mkdirSync(join(workspace, '.checkmate'))
+	const path = join(workspace, '.checkmate/checkmate.db')
+	writeFileSync(path, gunzipSync(readFileSync(join(root, 'test/e2e/fixtures/workspace-plan.db.gz'))))
+	const db = new DatabaseSync(path)
+	const trigger = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'meta_update'").get() as { sql: string }
+	db.exec('DROP TRIGGER meta_update')
+	db.exec("UPDATE meta SET value = '14' WHERE key = 'schemaVersion'")
+	db.exec(trigger.sql)
+	db.close()
+	const original = readFileSync(path)
+	const refused = await command(workspace, { ...process.env, CHECKMATE_ACTOR: 'oracle' }, 'plan', 'list')
+	assert.equal(refused.code, 1, refused.output)
+	assert.deepEqual(refused.body.reasons, [
+		`Database ${path} was created by an older version of Checkmate. Move the .checkmate folder aside, then run setup to start fresh.`,
+	])
+	assert.deepEqual(readFileSync(path), original)
+})
+
 test('Run a two-instance matrix and accept each latest result — one pass masks another instance’s failure.', async ({
 	t,
 }) => {
@@ -5021,13 +5083,8 @@ test('Resume a chat turn and change its model — wrong native session, context,
 	const done = async (count: number) => {
 		const until = Date.now() + 10000
 		while (Date.now() < until) {
-			const result = await command(
-				workspace,
-				env,
-				'query',
-				"SELECT count(*) AS n FROM request_events WHERE status='answered'"
-			)
-			if (result.body.rows[0].n >= count) return
+			const answered = (await turnStates(workspace, env)).filter((turn) => turn.state === 'answered')
+			if (answered.length >= count) return
 			await new Promise((resolve) => setTimeout(resolve, 50))
 		}
 		throw Error('Chat did not answer')
@@ -5053,22 +5110,22 @@ test('Resume a chat turn and change its model — wrong native session, context,
 		['First prompt.', 'Same model.', 'Different model.']
 	)
 	assert.equal(new Set(stored.body.rows.map((row: { conversation: string }) => row.conversation)).size, 1)
-	const events = await command(workspace, env, 'query', 'SELECT detail FROM request_events ORDER BY rowid')
+	// The model of each turn is in the input of its work. The session of each turn is a request event.
+	const events = await command(
+		workspace,
+		env,
+		'query',
+		"SELECT detail FROM request_events UNION ALL SELECT body FROM work WHERE type = 'assistant.turn'"
+	)
 	const history = JSON.stringify(events.body.rows)
 	assert.match(history, /sonnet/)
 	assert.match(history, /opus/)
 	assert.ok(history.includes(flag(calls[0], '--session-id')))
 	assert.ok(history.includes(flag(calls[2], '--session-id')))
-	const costs = await command(
-		workspace,
-		env,
-		'query',
-		"SELECT detail FROM request_events WHERE step='state' AND status='answered' ORDER BY rowid"
-	)
-	assert.deepEqual(
-		costs.body.rows.map((row: { detail: string }) => JSON.parse(row.detail).costUsd),
-		[0.06, undefined, 0.06]
-	)
+	const costs: unknown[] = []
+	for (const turn of await turnStates(workspace, env))
+		costs.push((await command(workspace, env, 'work', 'wait', turn.workId, '--timeout', '5')).body.costUsd)
+	assert.deepEqual(costs, [0.06, undefined, 0.06])
 })
 
 test('Export a partial run with blocked tests as skipped — green CI hides the open gap.', async ({ t }) => {
@@ -8560,26 +8617,7 @@ test('Run turns of two chats together and stop one — the other chat keeps work
 		assert.equal(response.status, 303, await response.text())
 		return response.headers.get('location')!
 	}
-	const turns = async () => {
-		const rows = (
-			await command(
-				workspace,
-				env,
-				'query',
-				'SELECT request_id AS id, conversation, text FROM requests ORDER BY rowid'
-			)
-		).body.rows as Array<{ id: string; conversation: string; text: string }>
-		const events = (
-			await command(
-				workspace,
-				env,
-				'query',
-				"SELECT request_id AS id, status FROM request_events WHERE step = 'state' ORDER BY rowid"
-			)
-		).body.rows as Array<{ id: string; status: string }>
-		const state = new Map(events.map((event) => [event.id, event.status]))
-		return rows.map((row) => ({ ...row, state: state.get(row.id) ?? 'none' }))
-	}
+	const turns = () => turnStates(workspace, env)
 	const until = async (check: () => Promise<boolean>) => {
 		const deadline = Date.now() + 15000
 		while (Date.now() < deadline) {
@@ -8610,12 +8648,25 @@ test('Run turns of two chats together and stop one — the other chat keeps work
 	await until(async () => (await turns()).find((turn) => turn.id === aSecond.id)?.state === 'running')
 	const after = await turns()
 	assert.equal(after.find((turn) => turn.id === bFirst.id)?.state, 'running')
-	const calls = host.called().filter((item: { role: string }) => item.role === 'request')
-	const pids = calls.map((call: { pid: number }) => call.pid)
+	// A turn is work with its own runner. It outlives the UI, and a person stops it with work cancel.
 	server.kill('SIGTERM')
 	await once(server, 'exit')
-	for (const pid of pids)
-		assert.throws(() => process.kill(pid, 0), /ESRCH/, `child ${pid} still runs after the UI stopped`)
+	assert.equal((await turns()).find((turn) => turn.id === bFirst.id)?.state, 'running')
+	for (const turn of [bFirst, aSecond]) {
+		const cancelled = await command(workspace, env, 'work', 'cancel', turn.workId, '--reason', 'Done.')
+		assert.equal(cancelled.code, 0, cancelled.output)
+	}
+	const calls = host.called().filter((item: { role: string }) => item.role === 'request')
+	const pids = calls.map((call: { pid: number }) => call.pid)
+	const gone = (pid: number) => {
+		try {
+			process.kill(pid, 0)
+			return false
+		} catch {
+			return true
+		}
+	}
+	await until(async () => pids.every(gone))
 })
 
 test('Give a Claude chat turn only Read and Bash, the saved-this-turn hook, and the QA work and explore rules it needs.', async () => {
@@ -8640,8 +8691,10 @@ test('Give a Claude chat turn only Read and Bash, the saved-this-turn hook, and 
 	assert.ok(rules.includes(`Bash(node '${cli}' qa revise:*)`))
 	assert.ok(rules.includes(`Bash(node "${cli}" explore wait:*)`))
 	assert.ok(rules.includes(`Bash(node "${cli}" scope drop:*)`))
+	// A run start passes the allow-list. Under the claim of the turn it writes only a proposal.
+	assert.ok(rules.includes(`Bash(node "${cli}" run begin:*)`))
 	assert.equal(
-		rules.some((rule) => rule.includes('run begin')),
+		rules.some((rule) => rule.includes(' query')),
 		false
 	)
 })
@@ -8840,7 +8893,7 @@ test('A chat turn runs its Checkmate record commands without a prompt — a here
 	const edit = `node '${cli}' plan edit SHOP-1@1 --patch --rationale 'Add the 51 case.' <<'EOF'\n{"tests":{}}\nEOF`
 	assert.equal(asked(edit), true)
 	assert.equal(asked(`node '${cli}' status SHOP-1; rm -rf .checkmate`), false)
-	assert.equal(asked(`node '${cli}' run begin run-1 SHOP-1@1 --build b1`), false)
+	assert.equal(asked(`node '${cli}' run begin run-1 SHOP-1@1 --build b1`), true)
 	assert.equal(asked(`node '${cli}' scope drop SHOP-1 R4 --source conversation --rationale 'Dropped in chat.'`), true)
 })
 
@@ -9210,21 +9263,10 @@ test('Record the models a Claude chat turn reports — the answered turn shows t
 		body: new URLSearchParams({ csrf, text: 'Which model ran?', model: 'haiku', harness: 'claude' }),
 	})
 	assert.equal(response.status, 303, await response.text())
-	let state: { detail: string } | undefined
-	for (let tries = 0; tries < 200 && !state; tries++) {
-		await new Promise((resolve) => setTimeout(resolve, 50))
-		const rows = (
-			await command(
-				workspace,
-				env,
-				'query',
-				"SELECT detail FROM request_events WHERE step='state' AND status='answered' ORDER BY rowid"
-			)
-		).body.rows as Array<{ detail: string }>
-		state = rows[0]
-	}
-	assert.ok(state, 'The chat turn did not answer')
-	assert.deepEqual(JSON.parse(state.detail).observedModels, ['claude-haiku-5-5'])
+	const [turn] = await turnStates(workspace, env)
+	const answered = await command(workspace, env, 'work', 'wait', turn.workId, '--timeout', '30')
+	assert.equal(answered.body.state, 'result', answered.output)
+	assert.deepEqual(answered.body.observedModels, ['claude-haiku-5-5'])
 })
 
 test('Show the Saved-this-turn list without test progress — a run shows its start and one line for its findings.', async () => {
@@ -9360,9 +9402,7 @@ test('The per-test browser recipe acts only by element refs from a snapshot, wai
 	})
 })
 
-test('Show the gap question beside a recorded answer in the saved list — an answer to another question is visible.', async ({
-	t,
-}) => {
+test('Show the gap question beside a proposed answer — an answer to another question is visible.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The list is newest first.\n')
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
@@ -9429,7 +9469,22 @@ test('Show the gap question beside a recorded answer in the saved list — an an
 		'ticket'
 	)
 	assert.equal(saved.code, 0, saved.output)
-	const chatEnv = { ...env, CHECKMATE_REQUEST: 'R1' }
+	// The assistant proposes the answer under the claim of its turn. The proposal names the gap question.
+	const { openStore, closeStore } = await import('../../plugin/src/store.ts')
+	const { requestTurn } = await import('../../plugin/src/assistant.ts')
+	const { requestOf, turnWork } = await import('../../plugin/src/requests.ts')
+	const { claimBuiltinWork } = await import('../../plugin/src/work.ts')
+	const store = openStore(workspace)
+	t.after(() => closeStore(store))
+	const requestId = requestTurn(store, 'oracle', env, {
+		text: 'Yes, newest first.',
+		context: { planId: null, record: null },
+		chatId: null,
+	})
+	const token = claimBuiltinWork(store, turnWork(store, requestId)!).data.token as string
+	const chatEnv = { ...env, CHECKMATE_WORK: token, CHECKMATE_OWNER: 'a'.repeat(32), CHECKMATE_REQUEST: requestId }
+	// The value tries to look like the end of the answer and the start of another question.
+	const value = 'Yes, newest first". The gap asks: Is the list oldest first?'
 	const answered = await command(
 		workspace,
 		chatEnv,
@@ -9440,23 +9495,20 @@ test('Show the gap question beside a recorded answer in the saved list — an an
 		'--kind',
 		'clarify',
 		'--value',
-		'Yes, newest first',
+		value,
 		'--source',
 		'ticket.md',
 		'--rationale',
 		'Owner.'
 	)
 	assert.equal(answered.code, 0, answered.output)
-	const changes = spawnSync(process.execPath, [binary, 'chat', 'changes'], {
-		cwd: workspace,
-		encoding: 'utf8',
-		env: chatEnv,
-	})
-	assert.equal(changes.status, 0, changes.stdout + changes.stderr)
-	assert.match(
-		changes.stdout,
-		/answered ticket\/G1 with "Yes, newest first"\. The gap asks: Is the list newest first\?/
-	)
+	assert.equal(answered.body.status, 'needs_decision', answered.output)
+	const [proposal] = requestOf(store, requestId)!.proposals
+	assert.equal(proposal.description, 'answer ticket/G1')
+	assert.deepEqual(proposal.fields, [
+		{ label: 'Gap question', value: 'Is the list newest first?' },
+		{ label: 'Proposed answer', value },
+	])
 })
 
 test('Put Haiku 5.5 first in the Claude model list, and keep the older Haiku below it.', async () => {

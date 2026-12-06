@@ -16,7 +16,8 @@ import {
 	rejectResult,
 	saveTarget,
 } from '../plugin/src/index.ts'
-import { addRequestActivity, askRequest, requestOf, setRequestState } from '../plugin/src/requests.ts'
+import { addRequestActivity, askRequest, requestOf, turnWork } from '../plugin/src/requests.ts'
+import { cancelWork, claimBuiltinWork, finishWork, reportWork } from '../plugin/src/work.ts'
 import { requestPermission } from '../plugin/src/permissions.ts'
 import { openExploration } from '../plugin/src/explorations.ts'
 import { decideClaim } from '../plugin/src/journal.ts'
@@ -1037,6 +1038,18 @@ function interruptedRun(store: Store) {
 	})
 }
 
+// A chat turn is assistant.turn work. The volume claims it as the runner would and ends it.
+function claimTurn(store: Store, requestId: string) {
+	const workId = turnWork(store, requestId)!
+	return { workId, token: claimBuiltinWork(store, workId).data.token as string }
+}
+
+function answerTurn(store: Store, requestId: string, answer: string, costUsd: number) {
+	const { token } = claimTurn(store, requestId)
+	reportWork(store, 'assistant:claude', { token, seq: 1, items: [{ kind: 'usage', costUsd }] })
+	finishWork(store, 'assistant:claude', { token, reply: { answer } })
+}
+
 function planChats(store: Store) {
 	minutesAgo(180)
 	const rule = askRequest(store, human, {
@@ -1045,22 +1058,14 @@ function planChats(store: Store) {
 		chatId: null,
 		model: 'sonnet',
 	})
-	setRequestState(store, rule, 'running')
 	addRequestActivity(store, rule, 'Read the plan checkout@2 and gap G2.')
 	minutesAgo(176)
-	setRequestState(store, rule, 'answered', {
-		reply: 'I added rule R5 and answered gap G2. T3 can run now.\n\n- R5 covers delivered orders only.\n- An order that is not delivered shows no refund button. This is finding a2/D8.',
-		costUsd: 0.04,
-		changes: [
-			{
-				text: 'Answered gap G2',
-				command: 'plan answer',
-				subject: 'plan:checkout',
-				at: new Date().toISOString(),
-				href: '/plans/checkout',
-			},
-		],
-	})
+	answerTurn(
+		store,
+		rule,
+		'I added rule R5 and answered gap G2. T3 can run now.\n\n- R5 covers delivered orders only.\n- An order that is not delivered shows no refund button. This is finding a2/D8.',
+		0.04
+	)
 	const chat = requestOf(store, rule)!.conversation
 	minutesAgo(30)
 	const follow = askRequest(store, human, {
@@ -1068,7 +1073,7 @@ function planChats(store: Store) {
 		context: { planId: 'checkout', record: null },
 		chatId: chat,
 	})
-	setRequestState(store, follow, 'running')
+	claimTurn(store, follow)
 	addRequestActivity(store, follow, 'Reading T3 and its two checks.')
 	minutesAgo(200)
 	const why = askRequest(store, human, {
@@ -1076,19 +1081,14 @@ function planChats(store: Store) {
 		context: { planId: 'checkout', record: null },
 		chatId: null,
 	})
-	setRequestState(store, why, 'running')
-	setRequestState(store, why, 'answered', {
-		reply: 'T3 waits on gap G2. The plan does not say which orders a customer can refund.',
-		costUsd: 0.01,
-	})
+	answerTurn(store, why, 'T3 waits on gap G2. The plan does not say which orders a customer can refund.', 0.01)
 	minutesAgo(1400)
 	const merge = askRequest(store, human, {
 		text: 'Merge the coupon rules into R2.',
 		context: { planId: 'checkout', record: null },
 		chatId: null,
 	})
-	setRequestState(store, merge, 'running')
-	setRequestState(store, merge, 'stopped', { reason: 'Stopped by qa-lead.' })
+	cancelWork(store, human, { workId: claimTurn(store, merge).workId, reason: 'Stopped by qa-lead.' })
 }
 
 function backOffice(store: Store) {

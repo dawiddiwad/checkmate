@@ -275,7 +275,10 @@ test('A QA request from a process of a claim is refused and records no work, als
 	if (lsof) {
 		for (const refused of [marked, nested]) {
 			assert.equal(refused.status, 422)
-			assert.match(refused.text, /A process of a claim cannot request QA work\./)
+			assert.match(
+				refused.text,
+				/A process of a claim cannot send a form of the review UI\. Nothing is recorded\./
+			)
 		}
 		assert.deepEqual(work(opened), [])
 	} else assert.equal(marked.status, 303)

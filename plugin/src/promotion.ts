@@ -14,7 +14,9 @@ import {
 	storeEdit,
 } from './plans.ts'
 import { resultAcceptance, runResult, runState } from './runs.ts'
-import { approvalLabel, explorationStates, mergedEntries, planFollowActions, planStatus } from './views.ts'
+import { answerCommand, approvalLabel, explorationStates, mergedEntries, planStatus } from './views.ts'
+import { knownAnswersOn, usedAnswers } from './explorers.ts'
+import { explorationEvents } from './explorations.ts'
 import { planRules, ruleTextSha256 } from './rules.ts'
 import { criteriaOnBuild, criterionCounts, planClaims, planQuestions } from './journal.ts'
 import { planMode } from './plan-mode.ts'
@@ -104,10 +106,7 @@ export function cleanRules(store: Store, planId: string, build: string) {
 	const keep = mergedEntries(store, planId)
 	for (const claim of planClaims(store, planId, keep).filter((item) => item.open))
 		reasons.push(`Claim ${claim.id} is ${claim.state}: ${claim.title}`)
-	for (const question of planQuestions(store, planId, keep).filter((item) => item.answer === null))
-		reasons.push(`Question ${question.id} is open: ${question.question}`)
-	if (planFollowActions(store, explorations, build).some((item) => item.build === build && item.recommended))
-		reasons.push(`Build ${build} has answers that no follow-up tested.`)
+	reasons.push(...questionReasons(store, planId, keep), ...answerReasons(store, planId, explorations, build))
 	for (const { runId, finding } of openDefects(finalizedResults(store, planId), rejectedRuns(store, planId)))
 		reasons.push(
 			`Run ${runId} has an open defect ${finding.id}: ${finding.title}. Retest it on a build with the fix.`
@@ -136,6 +135,30 @@ export function cleanRules(store: Store, planId: string, build: string) {
 	if (!plan) reasons.push(`Plan ${planId} has no revision.`)
 	else reasons.push(...revisionReasons(store, planId, plan, build, basis, criteria))
 	return { build, explorationId: latest.explorationId, clean: !reasons.length, reasons, basis }
+}
+
+function questionReasons(store: Store, planId: string, keep: ReturnType<typeof mergedEntries>) {
+	const listed = new Set(planQuestions(store, planId, keep).map((question) => question.id))
+	return planQuestions(store, planId)
+		.filter((question) => question.answer === null)
+		.map(
+			(question) =>
+				`Question ${question.id} is open: ${question.question}${listed.has(question.id) ? '' : ` Answer it: ${answerCommand(planId, question.id)}`}`
+		)
+}
+
+function answerReasons(
+	store: Store,
+	planId: string,
+	explorations: ReturnType<typeof explorationStates>,
+	build: string
+) {
+	const tested = knownAnswersOn(store, explorations, build)
+	for (const { explorationId } of explorations.filter((item) => item.build === build))
+		for (const id of usedAnswers(explorationEvents(store, explorationId))) tested.add(id)
+	return planQuestions(store, planId)
+		.filter((question) => question.answerId !== null && !tested.has(question.answerId))
+		.map((question) => `Answer ${question.answerId} to ${question.id} is not tested on build ${build}.`)
 }
 
 function revisionReasons(

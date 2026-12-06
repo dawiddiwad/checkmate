@@ -1478,7 +1478,25 @@ type FollowPlan = {
 	path?: 'consumer'
 }
 
-function usedAnswers(events: ExplorationEvent[]) {
+export function knownAnswersOn(
+	store: Store,
+	explorations: Array<{ explorationId: string; build: string }>,
+	build: string
+) {
+	const known = new Set<string>()
+	for (const { explorationId } of explorations.filter((item) => item.build === build)) {
+		const { knownAnswerIds } = JSON.parse(explorationRow(store, explorationId).charter) as Charter
+		if (!knownAnswerIds?.length) continue
+		const events = explorationEvents(store, explorationId)
+		if (events.find((event) => event.step === 'done')?.status !== 'completed') continue
+		const launch = startOf(events)
+		if (!launch || launch.explorers <= 0) continue
+		for (const id of knownAnswerIds) known.add(id)
+	}
+	return known
+}
+
+export function usedAnswers(events: ExplorationEvent[]) {
 	const used = new Set<string>()
 	let pending: string[] = []
 	for (const item of events) {

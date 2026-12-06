@@ -1,11 +1,19 @@
 import type { QaType } from './qa-work.ts'
 import type { Plan, Result } from './types.ts'
 import type { Store } from './store.ts'
-import type { Charter, ExplorationEvent } from './explorations.ts'
+import type { ExplorationEvent } from './explorations.ts'
 import type { Evidence, Row } from './journal.ts'
 import type { ModelCost } from './costs.ts'
 import { noModelCost, noRunUsage, planCosts, planExplorationCosts, runUsages } from './costs.ts'
-import { explorationStatus, followCount, running as alive, startOf, stopOf, stopPending } from './explorers.ts'
+import {
+	explorationStatus,
+	followCount,
+	knownAnswersOn,
+	running as alive,
+	startOf,
+	stopOf,
+	stopPending,
+} from './explorers.ts'
 import { exploration, explorationEvents } from './explorations.ts'
 import {
 	buildOrder,
@@ -933,18 +941,8 @@ type ExplorationState = ReturnType<typeof explorationStates>[number]
 
 export function planFollowActions(store: Store, explorations: ExplorationState[], latestBuild: string | undefined) {
 	const followSources = explorations.filter((item) => latestBuild === undefined || item.build === latestBuild)
-	const knownAnswers = new Set<string>()
-	if (latestBuild !== undefined) {
-		for (const { explorationId } of followSources) {
-			const { knownAnswerIds } = JSON.parse(explorationRow(store, explorationId).charter) as Charter
-			if (!knownAnswerIds?.length) continue
-			const events = explorationEvents(store, explorationId)
-			if (events.find((event) => event.step === 'done')?.status !== 'completed') continue
-			const launch = startOf(events)
-			if (!launch || launch.explorers <= 0) continue
-			for (const id of knownAnswerIds) knownAnswers.add(id)
-		}
-	}
+	const knownAnswers =
+		latestBuild === undefined ? new Set<string>() : knownAnswersOn(store, explorations, latestBuild)
 	return explorations.map((item) => {
 		const eligibleCount = startOf(explorationEvents(store, item.explorationId))
 			? followCount(store, item.explorationId)
@@ -965,8 +963,8 @@ export function planFollowActions(store: Store, explorations: ExplorationState[]
 	})
 }
 
-function answerCommand(planId: string) {
-	return `checkmate gap answer ${planId} <questionId> --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`
+export function answerCommand(planId: string, questionId = '<questionId>') {
+	return `checkmate gap answer ${planId} ${questionId} --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`
 }
 
 function testCommand(store: Store, planId: string, build: string, testedExplorationId: string | undefined) {

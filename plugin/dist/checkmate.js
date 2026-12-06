@@ -22003,10 +22003,7 @@ function cleanRules(store, planId, build) {
   const keep = mergedEntries(store, planId);
   for (const claim3 of planClaims(store, planId, keep).filter((item) => item.open))
     reasons2.push(`Claim ${claim3.id} is ${claim3.state}: ${claim3.title}`);
-  for (const question of planQuestions(store, planId, keep).filter((item) => item.answer === null))
-    reasons2.push(`Question ${question.id} is open: ${question.question}`);
-  if (planFollowActions(store, explorations, build).some((item) => item.build === build && item.recommended))
-    reasons2.push(`Build ${build} has answers that no follow-up tested.`);
+  reasons2.push(...questionReasons(store, planId, keep), ...answerReasons(store, planId, explorations, build));
   for (const { runId, finding } of openDefects(finalizedResults(store, planId), rejectedRuns(store, planId)))
     reasons2.push(
       `Run ${runId} has an open defect ${finding.id}: ${finding.title}. Retest it on a build with the fix.`
@@ -22031,6 +22028,18 @@ function cleanRules(store, planId, build) {
   if (!plan) reasons2.push(`Plan ${planId} has no revision.`);
   else reasons2.push(...revisionReasons(store, planId, plan, build, basis, criteria));
   return { build, explorationId: latest.explorationId, clean: !reasons2.length, reasons: reasons2, basis };
+}
+function questionReasons(store, planId, keep) {
+  const listed2 = new Set(planQuestions(store, planId, keep).map((question) => question.id));
+  return planQuestions(store, planId).filter((question) => question.answer === null).map(
+    (question) => `Question ${question.id} is open: ${question.question}${listed2.has(question.id) ? "" : ` Answer it: ${answerCommand(planId, question.id)}`}`
+  );
+}
+function answerReasons(store, planId, explorations, build) {
+  const tested = knownAnswersOn(store, explorations, build);
+  for (const { explorationId } of explorations.filter((item) => item.build === build))
+    for (const id2 of usedAnswers(explorationEvents(store, explorationId))) tested.add(id2);
+  return planQuestions(store, planId).filter((question) => question.answerId !== null && !tested.has(question.answerId)).map((question) => `Answer ${question.answerId} to ${question.id} is not tested on build ${build}.`);
 }
 function revisionReasons(store, planId, plan, build, basis, criteria) {
   const reasons2 = [];
@@ -25721,6 +25730,19 @@ async function driveExploration(store, actor, work, explorationId, env) {
     );
   }
 }
+function knownAnswersOn(store, explorations, build) {
+  const known = /* @__PURE__ */ new Set();
+  for (const { explorationId } of explorations.filter((item) => item.build === build)) {
+    const { knownAnswerIds } = JSON.parse(explorationRow(store, explorationId).charter);
+    if (!knownAnswerIds?.length) continue;
+    const events = explorationEvents(store, explorationId);
+    if (events.find((event2) => event2.step === "done")?.status !== "completed") continue;
+    const launch = startOf(events);
+    if (!launch || launch.explorers <= 0) continue;
+    for (const id2 of knownAnswerIds) known.add(id2);
+  }
+  return known;
+}
 function usedAnswers(events) {
   const used = /* @__PURE__ */ new Set();
   let pending = [];
@@ -27614,18 +27636,7 @@ function explorationStates(store, planId) {
 }
 function planFollowActions(store, explorations, latestBuild) {
   const followSources = explorations.filter((item) => latestBuild === void 0 || item.build === latestBuild);
-  const knownAnswers = /* @__PURE__ */ new Set();
-  if (latestBuild !== void 0) {
-    for (const { explorationId } of followSources) {
-      const { knownAnswerIds } = JSON.parse(explorationRow(store, explorationId).charter);
-      if (!knownAnswerIds?.length) continue;
-      const events = explorationEvents(store, explorationId);
-      if (events.find((event2) => event2.step === "done")?.status !== "completed") continue;
-      const launch = startOf(events);
-      if (!launch || launch.explorers <= 0) continue;
-      for (const id2 of knownAnswerIds) knownAnswers.add(id2);
-    }
-  }
+  const knownAnswers = latestBuild === void 0 ? /* @__PURE__ */ new Set() : knownAnswersOn(store, explorations, latestBuild);
   return explorations.map((item) => {
     const eligibleCount = startOf(explorationEvents(store, item.explorationId)) ? followCount(store, item.explorationId) : 0;
     const count2 = eligibleCount && followSources.includes(item) ? followCount(store, item.explorationId, knownAnswers) : 0;
@@ -27642,8 +27653,8 @@ function planFollowActions(store, explorations, latestBuild) {
     };
   });
 }
-function answerCommand(planId) {
-  return `checkmate gap answer ${planId} <questionId> --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`;
+function answerCommand(planId, questionId = "<questionId>") {
+  return `checkmate gap answer ${planId} ${questionId} --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`;
 }
 function testCommand(store, planId, build, testedExplorationId) {
   const target = planRequest(store, planId).target.profile.targetId;

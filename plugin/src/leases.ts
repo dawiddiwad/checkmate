@@ -92,7 +92,10 @@ type Hold = {
 	detail?: string
 	// The open factory.cleanup work of a Factory grant, or null when none is requested.
 	cleanup?: OpenCleanup | null
+	// The factory.prepare work of a live Factory grant with no prepared data.
+	prepare?: PrepareWork
 }
+type PrepareWork = { workId: string; state: string; ended: boolean }
 
 const steps = ['requested', 'granted', 'preparing', 'prepared', 'prepare_failed', 'released', 'refused'] as const
 const stepColumns = steps
@@ -375,6 +378,27 @@ function factoryUnsettled(store: Store, slot: Lease) {
 	return Boolean(one(store, `SELECT 1 FROM leases s WHERE s.lease_id = ? AND ${unsettled('s')}`, slot.leaseId))
 }
 
+// The latest factory.prepare work of a Factory grant.
+function latestPrepare(store: Store, slot: Lease) {
+	return one<{ work_id: string }>(
+		store,
+		"SELECT work_id FROM work WHERE type = 'factory.prepare' AND dedupe_key = ? ORDER BY rowid DESC LIMIT 1",
+		prepareKey(slot.leaseId)
+	)?.work_id
+}
+
+// The factory.prepare work of a Factory grant that has no prepared data yet, with its state. It has ended when it
+// can give no prepared data: the next lease request of the holder then gives the grant back.
+function prepareWork(store: Store, slot: Lease, now: Date): PrepareWork | undefined {
+	if (!isFactoryGrant(slot) || slot.prepared) return undefined
+	const workId = latestPrepare(store, slot)
+	if (!workId) return undefined
+	const { events, state } = loadWork(store, workId, now)
+	const reply = events.find((event) => event.step === 'result')?.detail.reply as { status?: string } | undefined
+	const open = state.state === 'requested' || state.state === 'claimed'
+	return { workId, state: state.state, ended: !open && reply?.status !== 'completed' }
+}
+
 // The open factory.cleanup work of a Factory grant, or null.
 function openCleanup(store: Store, slot: Lease, now: Date): OpenCleanup | null {
 	const open = openDuplicate(store, 'factory.cleanup', cleanupKey(slot.leaseId), now)
@@ -417,8 +441,8 @@ function holds(store: Store, instance?: { targetId: string; instanceId: string }
 		JSON.stringify(named)
 	)
 	return rows.flatMap((lease): Hold[] => {
-		if (!lease.released) return [{ lease, why: 'held' }]
 		const slot = slotOf(store, lease)
+		if (!lease.released) return [{ lease, why: 'held', prepare: slot && prepareWork(store, slot, new Date()) }]
 		const prepare = slot && prepareLives(store, slot)
 		if (prepare) return [{ lease, why: 'prepare', detail: prepare }]
 		if (records.some((record) => record.workId === lease.workId && record.claim === lease.claim))
@@ -467,11 +491,15 @@ function resourceText(lease: Lease) {
 		: `${lease.kind} ${String(lease.granted?.detail.resourceId)} of ${lease.targetId}/${lease.instanceId}`
 }
 
-function holdText({ lease, why, detail, cleanup }: Hold) {
+function holdText({ lease, why, detail, cleanup, prepare }: Hold) {
 	if (why === 'factory')
 		return cleanup
 			? `Work ${lease.workId} gave back ${resourceText(lease)}, and Factory has not cleaned the data of ${lease.markerId}: work ${cleanup.workId} (factory.cleanup) is ${cleanup.state}. Factory finishes it. A person can take it in the review UI, or drop the cleanup: checkmate work cancel ${cleanup.workId} --reason "<why>".`
 			: `Work ${lease.workId} gave back ${resourceText(lease)}, and the Factory cleanup of ${lease.markerId} is not requested yet. Run checkmate work recover.`
+	if (why === 'held' && prepare?.ended)
+		return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare.workId} (factory.prepare) ended as ${prepare.state}. The next lease request of work ${lease.workId} gives the slot back. To free it now: checkmate work cancel ${lease.workId} --reason "<why>".`
+	if (why === 'held' && prepare)
+		return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare.workId} (factory.prepare) is ${prepare.state}.`
 	if (why === 'held') return `Work ${lease.workId} holds ${resourceText(lease)}.`
 	if (why === 'prepare')
 		return `Work ${lease.workId} gave back ${resourceText(lease)}, but its prepare command can still run: ${detail}. Run checkmate work recover.`
@@ -683,13 +711,8 @@ function factoryPrepared(
 	operationId: string,
 	at: string
 ): Reply {
-	const open = one<{ work_id: string }>(
-		store,
-		"SELECT work_id FROM work WHERE type = 'factory.prepare' AND dedupe_key = ? ORDER BY rowid DESC LIMIT 1",
-		prepareKey(slot.leaseId)
-	)!
-	const { events, state } = loadWork(store, open.work_id, new Date(at))
-	const workId = open.work_id
+	const workId = latestPrepare(store, slot)!
+	const { events, state } = loadWork(store, workId, new Date(at))
 	if (state.state === 'requested' || state.state === 'claimed')
 		return completed(body.workId, {
 			lease: 'preparing',
@@ -1290,7 +1313,11 @@ export function workLeases(store: Store, workId: string) {
 	const held = holds(store).filter((hold) => hold.lease.workId === workId)
 	return leases(store, 'l.work_id = ?', workId).map((lease) => {
 		const hold = held.find((item) => item.lease.leaseId === lease.leaseId)
-		return { ...shown(store, lease), hold: hold ? holdText(hold) : null }
+		return {
+			...shown(store, lease),
+			hold: hold ? holdText(hold) : null,
+			prepareWork: hold?.prepare?.workId ?? null,
+		}
 	})
 }
 
@@ -1305,6 +1332,7 @@ export function leaseBoard(store: Store) {
 		...shown(store, hold.lease),
 		holds: hold.why,
 		text: holdText(hold),
+		prepareWork: hold.prepare?.workId ?? null,
 	}))
 	const waitingLeases = leases(store, waitingRows)
 	const waiting = waitingLeases

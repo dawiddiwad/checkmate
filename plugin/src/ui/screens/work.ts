@@ -10,12 +10,10 @@ import { slotKind } from '../../targets.ts'
 import { isRouted } from '../../settings.ts'
 import { needsYou } from '../../views.ts'
 import { assertionResults, closeCauses, closeOutcomes, runAssertions, runOutcomes, runState } from '../../runs.ts'
-import { prepareKey } from '../../factory-work.ts'
 import {
 	checkWork,
 	earlierRunnerText,
 	failCauses,
-	openDuplicate,
 	strandedText,
 	workDetail,
 	workService,
@@ -794,25 +792,23 @@ function leaseTimes(item: ShownLease) {
 	return html`${parts.map((part, index) => (index ? html` · ${part}` : part))}`
 }
 
-// A granted slot of a Factory grant waits for its factory.prepare work before the work can use the data.
-export function preparingText(store: Store, item: Pick<ShownLease, 'leaseId' | 'kind' | 'state'>) {
-	if (item.state !== 'granted' || item.kind !== slotKind) return ''
-	const open = openDuplicate(store, 'factory.prepare', prepareKey(item.leaseId), new Date())
-	if (!open) return ''
-	const { workId } = open.body
-	return html`Factory prepares the data: work <a href="/work/${workId}">${workId}</a> (factory.prepare) is
-		${open.state.state}.`
+// The hold text of a lease, with a link to the factory.prepare work that the hold waits for.
+export function holdWithLink(text: string, prepareWork: string | null) {
+	const at = prepareWork ? text.indexOf(prepareWork) : -1
+	if (!prepareWork || at < 0) return html`${text}`
+	return html`${text.slice(0, at)}<a href="/work/${prepareWork}">${prepareWork}</a>${text.slice(at + prepareWork.length)}`
 }
 
-function leaseNote(store: Store, item: ReturnType<typeof workLeases>[number], board: LeaseBoard) {
+function leaseNote(item: ReturnType<typeof workLeases>[number], board: LeaseBoard) {
 	if (item.state === 'waiting') {
 		const waits = board.waiting.find((each) => each.workId === item.workId && each.claim === item.claim)
 		return waits?.waitsFor.length ? html`${waits.waitsFor.map((line) => html`<p>${line}</p>`)}` : ''
 	}
-	const preparing = preparingText(store, item)
 	const cause = item.cause ? html`<p>Released: ${causeText(item.cause)}.</p>` : ''
-	return html`${preparing ? html`<p>${preparing}</p>` : ''}${cause}${item.reasons.map((reason) => html`<p>${reason}</p>`)}${
-		item.hold && item.state !== 'granted' ? html`<p>${item.hold}</p>` : ''
+	return html`${cause}${item.reasons.map((reason) => html`<p>${reason}</p>`)}${
+		item.hold && (item.state !== 'granted' || item.prepareWork)
+			? html`<p>${holdWithLink(item.hold, item.prepareWork)}</p>`
+			: ''
 	}`
 }
 
@@ -833,7 +829,7 @@ function leasesSection(store: Store, workId: string) {
 							<span class="sc-muted">of ${item.targetId}/${item.instanceId}</span>`,
 						{ content: String(item.claim), attrs: { class: 'is-mono' } },
 						{ content: leaseTimes(item), attrs: { class: 'is-muted' } },
-						leaseNote(store, item, board),
+						leaseNote(item, board),
 					],
 				})
 			),

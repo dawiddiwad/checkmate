@@ -24952,6 +24952,22 @@ function factoryUnsettled(store, slot) {
   if (!isFactoryGrant(slot)) return false;
   return Boolean(one(store, `SELECT 1 FROM leases s WHERE s.lease_id = ? AND ${unsettled("s")}`, slot.leaseId));
 }
+function latestPrepare(store, slot) {
+  return one(
+    store,
+    "SELECT work_id FROM work WHERE type = 'factory.prepare' AND dedupe_key = ? ORDER BY rowid DESC LIMIT 1",
+    prepareKey(slot.leaseId)
+  )?.work_id;
+}
+function prepareWork(store, slot, now) {
+  if (!isFactoryGrant(slot) || slot.prepared) return void 0;
+  const workId = latestPrepare(store, slot);
+  if (!workId) return void 0;
+  const { events, state } = loadWork(store, workId, now);
+  const reply2 = events.find((event2) => event2.step === "result")?.detail.reply;
+  const open = state.state === "requested" || state.state === "claimed";
+  return { workId, state: state.state, ended: !open && reply2?.status !== "completed" };
+}
 function openCleanup(store, slot, now) {
   const open = openDuplicate(store, "factory.cleanup", cleanupKey(slot.leaseId), now);
   return open ? { workId: open.body.workId, state: open.state.state } : null;
@@ -24984,8 +25000,8 @@ function holds(store, instance) {
     JSON.stringify(named)
   );
   return rows3.flatMap((lease) => {
-    if (!lease.released) return [{ lease, why: "held" }];
     const slot = slotOf(store, lease);
+    if (!lease.released) return [{ lease, why: "held", prepare: slot && prepareWork(store, slot, /* @__PURE__ */ new Date()) }];
     const prepare2 = slot && prepareLives(store, slot);
     if (prepare2) return [{ lease, why: "prepare", detail: prepare2 }];
     if (records.some((record) => record.workId === lease.workId && record.claim === lease.claim))
@@ -25020,9 +25036,13 @@ function endLostHooks(store) {
 function resourceText(lease) {
   return lease.kind === slotKind ? `a slot of ${lease.targetId}/${lease.instanceId}` : `${lease.kind} ${String(lease.granted?.detail.resourceId)} of ${lease.targetId}/${lease.instanceId}`;
 }
-function holdText({ lease, why, detail, cleanup: cleanup2 }) {
+function holdText({ lease, why, detail, cleanup: cleanup2, prepare: prepare2 }) {
   if (why === "factory")
     return cleanup2 ? `Work ${lease.workId} gave back ${resourceText(lease)}, and Factory has not cleaned the data of ${lease.markerId}: work ${cleanup2.workId} (factory.cleanup) is ${cleanup2.state}. Factory finishes it. A person can take it in the review UI, or drop the cleanup: checkmate work cancel ${cleanup2.workId} --reason "<why>".` : `Work ${lease.workId} gave back ${resourceText(lease)}, and the Factory cleanup of ${lease.markerId} is not requested yet. Run checkmate work recover.`;
+  if (why === "held" && prepare2?.ended)
+    return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare2.workId} (factory.prepare) ended as ${prepare2.state}. The next lease request of work ${lease.workId} gives the slot back. To free it now: checkmate work cancel ${lease.workId} --reason "<why>".`;
+  if (why === "held" && prepare2)
+    return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare2.workId} (factory.prepare) is ${prepare2.state}.`;
   if (why === "held") return `Work ${lease.workId} holds ${resourceText(lease)}.`;
   if (why === "prepare")
     return `Work ${lease.workId} gave back ${resourceText(lease)}, but its prepare command can still run: ${detail}. Run checkmate work recover.`;
@@ -25175,13 +25195,8 @@ function prepareEnd(workId, state, events) {
   return `Work ${workId} (factory.prepare) expired before Factory prepared the data.`;
 }
 function factoryPrepared(store, body, rows3, slot, data, recorded, operationId, at2) {
-  const open = one(
-    store,
-    "SELECT work_id FROM work WHERE type = 'factory.prepare' AND dedupe_key = ? ORDER BY rowid DESC LIMIT 1",
-    prepareKey(slot.leaseId)
-  );
-  const { events, state } = loadWork(store, open.work_id, new Date(at2));
-  const workId = open.work_id;
+  const workId = latestPrepare(store, slot);
+  const { events, state } = loadWork(store, workId, new Date(at2));
   if (state.state === "requested" || state.state === "claimed")
     return completed(body.workId, {
       lease: "preparing",
@@ -25647,7 +25662,11 @@ function workLeases(store, workId) {
   const held2 = holds(store).filter((hold2) => hold2.lease.workId === workId);
   return leases(store, "l.work_id = ?", workId).map((lease) => {
     const hold2 = held2.find((item) => item.lease.leaseId === lease.leaseId);
-    return { ...shown(store, lease), hold: hold2 ? holdText(hold2) : null };
+    return {
+      ...shown(store, lease),
+      hold: hold2 ? holdText(hold2) : null,
+      prepareWork: hold2?.prepare?.workId ?? null
+    };
   });
 }
 var refusalsShown = 10;
@@ -25655,7 +25674,8 @@ function leaseBoard(store) {
   const held2 = holds(store).map((hold2) => ({
     ...shown(store, hold2.lease),
     holds: hold2.why,
-    text: holdText(hold2)
+    text: holdText(hold2),
+    prepareWork: hold2.prepare?.workId ?? null
   }));
   const waitingLeases = leases(store, waitingRows);
   const waiting = waitingLeases.filter((lease, index2) => waitingLeases.findIndex((other) => sameRequest(other, lease)) === index2).map((lease) => {
@@ -43262,22 +43282,18 @@ function leaseTimes(item) {
   ].filter((part) => part !== null);
   return html2`${parts.map((part, index2) => index2 ? html2` · ${part}` : part)}`;
 }
-function preparingText(store, item) {
-  if (item.state !== "granted" || item.kind !== slotKind) return "";
-  const open = openDuplicate(store, "factory.prepare", prepareKey(item.leaseId), /* @__PURE__ */ new Date());
-  if (!open) return "";
-  const { workId } = open.body;
-  return html2`Factory prepares the data: work <a href="/work/${workId}">${workId}</a> (factory.prepare) is
-		${open.state.state}.`;
+function holdWithLink(text3, prepareWork2) {
+  const at2 = prepareWork2 ? text3.indexOf(prepareWork2) : -1;
+  if (!prepareWork2 || at2 < 0) return html2`${text3}`;
+  return html2`${text3.slice(0, at2)}<a href="/work/${prepareWork2}">${prepareWork2}</a>${text3.slice(at2 + prepareWork2.length)}`;
 }
-function leaseNote(store, item, board2) {
+function leaseNote(item, board2) {
   if (item.state === "waiting") {
     const waits = board2.waiting.find((each) => each.workId === item.workId && each.claim === item.claim);
     return waits?.waitsFor.length ? html2`${waits.waitsFor.map((line) => html2`<p>${line}</p>`)}` : "";
   }
-  const preparing = preparingText(store, item);
   const cause = item.cause ? html2`<p>Released: ${causeText(item.cause)}.</p>` : "";
-  return html2`${preparing ? html2`<p>${preparing}</p>` : ""}${cause}${item.reasons.map((reason) => html2`<p>${reason}</p>`)}${item.hold && item.state !== "granted" ? html2`<p>${item.hold}</p>` : ""}`;
+  return html2`${cause}${item.reasons.map((reason) => html2`<p>${reason}</p>`)}${item.hold && (item.state !== "granted" || item.prepareWork) ? html2`<p>${holdWithLink(item.hold, item.prepareWork)}</p>` : ""}`;
 }
 function leasesSection(store, workId) {
   const items2 = workLeases(store, workId);
@@ -43296,7 +43312,7 @@ function leasesSection(store, workId) {
 							<span class="sc-muted">of ${item.targetId}/${item.instanceId}</span>`,
           { content: String(item.claim), attrs: { class: "is-mono" } },
           { content: leaseTimes(item), attrs: { class: "is-muted" } },
-          leaseNote(store, item, board2)
+          leaseNote(item, board2)
         ]
       })
     ),
@@ -43577,7 +43593,7 @@ function leasesSection2(store, board2, now) {
     (item, n) => leaseRow(`lease-held-${n}`, `lease:${item.leaseId}`, item.workId, [
       html2`${item.type} · ${item.subject}`,
       html2`${resourceWords(item)} of
-			${item.targetId}/${item.instanceId}${item.holds === "held" ? "" : html2`<br />${item.text}`}${preparingText(store, item) ? html2`<br />${preparingText(store, item)}` : ""}`,
+			${item.targetId}/${item.instanceId}${item.holds === "held" && !item.prepareWork ? "" : html2`<br />${holdWithLink(item.text, item.prepareWork)}`}`,
       muted(html2`${item.consumer ?? "unknown"} · ${item.grantedAt ? ago(item.grantedAt, now) : "not granted"}`)
     ])
   );

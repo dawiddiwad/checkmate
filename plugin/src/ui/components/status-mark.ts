@@ -70,6 +70,7 @@ const statusKinds: Record<string, MarkKind> = {
 	stopped: 'stop',
 	interrupted: 'stop',
 	not_run: 'none',
+	queued: 'none',
 	blocked: 'none',
 	deferred: 'none',
 	uncovered: 'none',

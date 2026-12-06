@@ -2521,6 +2521,20 @@ a.e84-chip:hover {
 	content: '──────────────────────────────────────────────────────────────────────────────────────────────────────────────' /
 		'';
 }
+.e84-subgroup {
+	display: flex;
+	gap: var(--space-2);
+	margin: var(--space-3) 0 var(--space-1);
+	font-size: inherit;
+	font-weight: 400;
+	color: var(--muted);
+}
+.e84-subgroup::before {
+	content: '┌─' / '';
+}
+.e84-subgroup b::before {
+	content: '─ ' / '';
+}
 .e84-row {
 	display: grid;
 	grid-template-columns: var(--e84-cols);
@@ -3907,6 +3921,26 @@ summary.e84-run-check__row:hover {
 		min-height: var(--control-h-lg);
 	}
 }
+
+/* components/work.css */
+.e84-work__reasons > li {
+	display: grid;
+	grid-template-columns: 2ch minmax(0, 1fr);
+}
+.e84-work__reasons > li::before {
+	content: '·' / '';
+	color: var(--muted);
+}
+.e84-work__tests {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+[data-region='work-move'] [data-stale-slot]:empty {
+	display: none;
+}
+
+/* components/qa-work.css */
 
 /* components/start-form.css */
 .e84-start__split {

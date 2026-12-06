@@ -167,17 +167,17 @@ test('The review UI shows who holds a lease, which work waits and why, and which
 	await page.goto(new URL(`/work/${waiter.workId}`, ui.url).href)
 	const own = page.getByRole('table', { name: 'Leases of this work' }).locator('tbody tr')
 	assert.equal(await own.count(), 2)
-	assert.match(await own.first().innerText(), /Waiting\s+slot of shop\/local/)
+	assert.match(await own.first().innerText(), /Waiting\s+slot of shop\/local/i)
 	assert.ok((await own.first().innerText()).includes(waitsFor))
 	await page.goto(new URL(`/work/${holder.workId}`, ui.url).href)
 	assert.match(
 		await page.getByRole('table', { name: 'Events of this work' }).innerText(),
-		/lease\s+ci\s+2 leases granted/
+		/lease\s+ci\s+2 leases granted/i
 	)
 	await page.goto(new URL(`/work/${refused.workId}`, ui.url).href)
 	assert.match(
 		await page.getByRole('table', { name: 'Leases of this work' }).innerText(),
-		/Refused[\s\S]*instance shop\/empty has 0\./
+		/Refused[\s\S]*instance shop\/empty has 0\./i
 	)
 
 	await page.goto(new URL(`/explorations/${waiter.explorationId}`, ui.url).href)

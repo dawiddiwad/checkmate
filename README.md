@@ -8,7 +8,7 @@
 
 Checkmate turns a ticket into tests that an agent can run. It records the open questions, guides each test run, and keeps the evidence and every decision in one database. Agents and people read and write that record.
 
-[![The QA loop on ticket SHOP-12: QA explores build b1 and finds 3 gaps and 2 defects. The oracle answers, the planner saves plan@2, and QA follows up. The oracle hands the defects to the factory. Build b2 has 1 defect and 2 new gaps; the oracle escalates the gaps to a human, the planner saves plan@3, and the factory delivers build b3. QA finds nothing new, the oracle accepts and promotes the tests, and a permanent run confirms them.](docs/img/onboarding.gif)](docs/img/onboarding.gif)
+[![The QA loop on ticket SHOP-12: QA explores build b1 and finds 3 gaps and 2 defects. The oracle answers, QA revises the plan to plan@2 and follows up. The oracle requests a fix of the defects from the factory. Build b2 has 1 defect and 2 new gaps; the oracle escalates the gaps to a human, QA revises the plan to plan@3, and the factory delivers build b3. QA finds nothing new, the oracle accepts and promotes the tests, and a permanent run confirms them.](docs/img/onboarding.gif)](docs/img/onboarding.gif)
 
 The Human review UI shows what waits for you: the evidence, findings and gaps. You can also chat with your harness directly.
 
@@ -28,8 +28,6 @@ Traditional control systems might regulate temperature, aircraft altitude or mot
 
 QA sits at the center of the agentic dev lifecycle and indirectly drives each iteration through contracts, policies and a system of record, instead of being an afterthought at the end.
 
-<img src="docs/img/core-idea-hub.png" width="420" alt="Two diagrams. Conventional agentic development is a line: intent, planning, coding, testing, with a loop from testing back to coding to fix failures. Checkmate-enabled development puts Checkmate in the centre, holding contracts, policies, evidence, decisions and the system of record. Human intent flows to the oracle, and the oracle connects to Checkmate. The planner and the QA agents connect to Checkmate on its sides. The factory connects below it, and its builds go to the QA agents.">
-
 Early evidence shows that it helps the agentic loops to self-align better with true intent.
 
 <img src="docs/img/core-idea-control-loop.png" width="420" alt="A closed-loop control analogy. Intent is the reference value. The factory is the controller. The software is the actual state. Checkmate and QA measure the divergence from evidence, failures and coverage, and feed it back to the controller. The oracle can clarify the reference. It is a conceptual analogy, not a formal model of Checkmate.">
@@ -39,8 +37,6 @@ At core it is a double-loop system. It is inspired by TDD/BDD concepts applied w
 A conventional control system usually attempts to minimize the difference between its output and a given reference value. But software development is different: often we discover that the reference value itself is wrong, and sometimes only after probing the system with tests and experiments. Chris Argyris and Donald Schön described a similar distinction in organizational learning. Single-loop learning corrects actions against existing objectives, whereas double-loop learning also questions the assumptions and objectives themselves.
 
 Checkmate's distinction between defects and gaps maps onto this concept.
-
-<img src="docs/img/core-idea-tdd-loop.png" width="420" alt="Two feedback loops. The traditional TDD loop goes red (a failing test), green (implementation), refactor (improve code), and back to red. Checkmate's broader loop goes: express intent as requirements, question intent for gaps and ambiguities, establish a contract with the oracle and planner, implement in the factory, observe reality with QA and evidence, and reconcile whether it is a defect or an intent gap. Reconcile feeds back into the contract. Validated behavior is accepted and promoted.">
 
 Front-loading QA like this has clear benefits:
 

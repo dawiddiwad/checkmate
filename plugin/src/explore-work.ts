@@ -45,14 +45,6 @@ function recordedCount(events: ExplorationEvent[]) {
 	return events.filter((item) => item.step === 'record' && item.status === 'completed').length
 }
 
-export function explorationWork(store: Store, explorationId: string) {
-	return one<{ work_id: string }>(
-		store,
-		"SELECT work_id FROM work WHERE type IN ('qa.explore', 'qa.follow') AND body ->> '$.input.explorationId' = ? ORDER BY rowid DESC LIMIT 1",
-		explorationId
-	)?.work_id
-}
-
 // The state of the work of each phase of an exploration. A phase ends as its work ends: the work is the
 // one record of failure, cancel and expiry.
 export type PhaseWork = { explore?: WorkState['state']; follow?: WorkState['state'] }

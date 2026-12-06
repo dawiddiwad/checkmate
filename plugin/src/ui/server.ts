@@ -54,7 +54,6 @@ import {
 } from '../targets.ts'
 import { closeOpenPermissions, decidePermission, openPermissions, permissionOf } from '../permissions.ts'
 import {
-	explorationState,
 	explorationStatus,
 	recordStop,
 	stopPending,
@@ -64,7 +63,6 @@ import {
 	unusedAnswers,
 } from '../explorers.ts'
 import { explorationEvents } from '../explorations.ts'
-import { all } from '../store.ts'
 import { autoMode, changeObjective, defaultBuild, hasRequest, runTest } from '../modes.ts'
 import { upstreamBase } from '../change.ts'
 import { levelNames, testLevels } from '../levels.ts'
@@ -441,11 +439,14 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	let version = dataVersion()
 	let cursor = latestRowid(watch)
 
+	// A page that follows a record also follows the work about it: work:<kind>:<id> reaches <kind>:<id>.
 	function deliver(client: Client, change: Change) {
 		if (change.rowid <= client.last) return
 		const matched = client.subjects.has('*')
 			? change.subjects
-			: change.subjects.filter((subject) => client.subjects.has(subject))
+			: change.subjects.filter(
+					(subject) => client.subjects.has(subject) || client.subjects.has(subject.replace(/^work:/, ''))
+				)
 		if (!matched.length && !client.subjects.has('*')) return
 		client.last = change.rowid
 		client.res.write(`id: ${change.rowid}\ndata: ${matched.join(',') || '*'}\n\n`)
@@ -461,21 +462,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		cursor = changes[changes.length - 1].rowid
 		for (const client of clients) for (const change of changes) deliver(client, change)
 	}, 250)
-	const watchedStates = () =>
-		all<{ exploration_id: string }>(
-			watch,
-			"SELECT DISTINCT exploration_id FROM exploration_events e WHERE step = 'supervisor' AND NOT EXISTS (SELECT 1 FROM exploration_events d WHERE d.exploration_id = e.exploration_id AND d.rowid > e.rowid AND d.step IN ('done', 'followed', 'stop'))"
-		)
-			.map((row) => `${row.exploration_id}:${explorationState(watch, row.exploration_id)}`)
-			.join(',')
-	let supervisors = watchedStates()
-	const supervisorWatch = setInterval(() => {
-		const current = watchedStates()
-		if (current === supervisors) return
-		supervisors = current
-		hooks.release()
-		for (const client of clients) client.res.write('data: *\n\n')
-	}, 1000)
 	let workFailures = ''
 	const workWatch = setInterval(() => {
 		try {
@@ -3187,7 +3173,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		workApi.close()
 		clearInterval(poll)
 		clearInterval(heartbeat)
-		clearInterval(supervisorWatch)
 		clearInterval(workWatch)
 		clearInterval(recipeWatch)
 		for (const client of clients) client.res.end()

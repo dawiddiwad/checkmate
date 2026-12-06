@@ -6,7 +6,7 @@ import type { WorkAssistantTurn, WorkAssistantTurnReply } from './types.ts'
 import { randomUUID } from 'node:crypto'
 import { all, canonical, completed, execute, one, write } from './store.ts'
 import { requireCondition, requireText, requireWellFormed, unusedId } from './contracts.ts'
-import { insertWork, loadWork, workSubjects, workUsage } from './work.ts'
+import { addRecordEvent, insertWork, loadWork, workSubjects, workUsage } from './work.ts'
 
 export const requestStates = ['waiting', 'running', 'answered', 'failed', 'stopped', 'interrupted'] as const
 export type RequestState = (typeof requestStates)[number]
@@ -136,6 +136,7 @@ export function turnWork(store: Store, requestId: string) {
 	)?.work_id
 }
 
+// An event of a chat turn is a record step of its assistant.turn work.
 export function addRequestEvent(
 	store: Store,
 	requestId: string,
@@ -143,16 +144,9 @@ export function addRequestEvent(
 	operationId: string,
 	at: string
 ) {
-	execute(
-		store,
-		'INSERT INTO request_events (request_id, at, step, status, detail, operation_id) VALUES (?, ?, ?, ?, ?, ?)',
-		requestId,
-		at,
-		event.step,
-		event.status,
-		canonical(event.detail),
-		operationId
-	)
+	const workId = turnWork(store, requestId)
+	requireCondition(workId, `Chat turn ${requestId} has no work.`)
+	addRecordEvent(store, workId, { ...event, who: null }, operationId, at)
 }
 
 export function askRequest(
@@ -394,8 +388,8 @@ function eventsByRequest(store: Store, where: string, parameters: string[], acti
 	const steps = activity ? recordSteps : ['session']
 	for (const row of all<EventRow>(
 		store,
-		`SELECT request_id, at, step, status, detail FROM request_events
-		WHERE step IN (SELECT value FROM json_each(?)) ${where} ORDER BY rowid`,
+		`SELECT request_id, at, step, status, detail FROM turn_steps
+		WHERE step IN (SELECT value FROM json_each(?)) ${where} ORDER BY position`,
 		JSON.stringify(steps),
 		...parameters
 	)) {

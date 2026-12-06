@@ -9,15 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { closeStore, openStore } from '../plugin/src/store.ts'
 import { addInstance, instanceList, openTarget, saveTarget } from '../plugin/src/targets.ts'
 import { answerGap, approvePlan, openPlan, planRevision, revisePlan, savePlan } from '../plugin/src/plans.ts'
-import {
-	beginRun,
-	checkAssertion,
-	closeTest,
-	finishRun,
-	acceptResult,
-	recordFinding,
-	runState,
-} from '../plugin/src/runs.ts'
+import { beginRun, checkAssertion, closeTest, finishRun, acceptResult, runState } from '../plugin/src/runs.ts'
 import { run } from '../plugin/src/cli.ts'
 import { planStatus } from '../plugin/src/views.ts'
 import { stages } from '../plugin/src/launcher.ts'
@@ -329,26 +321,6 @@ export function passRun(store: Store, runId: string, build: string, tests = ['T1
 	})
 }
 
-export function failT2(store: Store, runId: string) {
-	const reply = check(store, runId, 'T2.A2', 'failed', { observed: 'totalPLN is 220' })
-	recordFinding(store, actor, {
-		runId,
-		finding: {
-			id: 'F1',
-			type: 'defect',
-			severity: 'medium',
-			assertionIds: ['T2.A2'],
-			requirementIds: ['R2'],
-			title: 'Promotion stacks with loyalty',
-			expected: '240 PLN',
-			observed: '220 PLN',
-			reproduction: ['Apply the promotion.'],
-			evidenceIds: reply.data.evidenceIds as string[],
-		},
-	})
-	return reply
-}
-
 export function regressionPlan(store: Store) {
 	target(store)
 	const value = candidate()
@@ -357,15 +329,6 @@ export function regressionPlan(store: Store) {
 	plan(store, 'checkout', value)
 	revised(store)
 	approved(store)
-}
-
-export function defectRun(store: Store, runId: string, build: string, extra = {}) {
-	begin(store, runId, ['T1', 'T2'], build, extra)
-	for (const reference of ['T1.A1', 'T1.A2', 'T2.A1']) check(store, runId, reference, 'passed')
-	closeTest(store, actor, { runId, testId: 'T1' })
-	failT2(store, runId)
-	closeTest(store, actor, { runId, testId: 'T2' })
-	return finishRun(store, actor, { runId, completion: 'completed', cleanup: 'completed', cleanupReason: 'Closed.' })
 }
 
 export function accept(store: Store, runId: string) {

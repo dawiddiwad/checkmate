@@ -5,7 +5,7 @@ import type { Carried } from './recorder.ts'
 import type { Env } from './sessions.ts'
 import { authorizeBeforeEffects, completed, digest, write } from './store.ts'
 import { Refusal, requireCondition, requireWellFormed, shellWord } from './contracts.ts'
-import { addEvent, exploration, explorationEvents, workFolder } from './explorations.ts'
+import { addEvent, exploration, explorationEvents, explorationWork, workFolder } from './explorations.ts'
 import { explorationRow, logEntries } from './journal.ts'
 import {
 	explorerBrief,
@@ -59,7 +59,7 @@ import {
 	unfence,
 	workDetail,
 } from './work.ts'
-import { explorationWork, launchHarness, workEntryCount } from './explore-work.ts'
+import { launchHarness, workEntryCount } from './explore-work.ts'
 import { claimLease, leaseResources, leaseRules, recover, workNeed } from './leases.ts'
 import { humanClaimSecondsOf, sessionSecondsOf } from './settings.ts'
 import { sessionTokenPath } from './work-claims.ts'

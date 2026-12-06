@@ -64,7 +64,7 @@ export default function installPackedCli() {
 	const tools = pathWithoutRecipeTools()
 	const remove = () => {
 		rmSync(installed, { recursive: true, force: true })
-		rmSync(tools, { recursive: true, force: true })
+		rmSync(tools.folder, { recursive: true, force: true })
 	}
 	try {
 		const packed = JSON.parse(
@@ -84,6 +84,6 @@ export default function installPackedCli() {
 	}
 	process.env.CHECKMATE_E2E_PROJECT = installed
 	process.env.NODE_COMPILE_CACHE = join(installed, 'compile-cache')
-	process.env.PATH = tools
+	process.env.PATH = tools.path
 	return remove
 }

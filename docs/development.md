@@ -26,7 +26,7 @@ Run the full gate:
 npm run phase:verify
 ```
 
-It runs `npm run static:check` and `npm test`. `npm run static:check` runs the type and generated-file checks, lint, and Prettier.
+It runs `npm run static:check` and `npm test`. `npm run static:check` runs the type and generated-file checks, lint, and Prettier in parallel. The packaged suite uses the bundle checked by the static checks.
 
 `npm test` runs every case with [Playwright Test](https://playwright.dev/docs/intro). The setup in `test/e2e/packed-cli.ts` builds and packs the CLI one time and installs it into a disposable project. The cases use real SQLite, loopback applications, controlled hosts, Pi, and Chromium. `scripts/run-e2e.ts` has the expected count. It writes a JUnit report to `test-results/junit.xml`. The command fails when a prerequisite is missing, a case is absent, a case skips, or a case passes only on a retry.
 

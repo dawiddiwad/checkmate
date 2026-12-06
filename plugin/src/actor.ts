@@ -46,6 +46,7 @@ export type Subject = {
 		| 'lease policy'
 		| 'cleanup'
 		| 'cleanups'
+		| 'fence'
 	id: string
 }
 type Parsed = Record<string, string | string[] | boolean>
@@ -76,6 +77,7 @@ export const personCommands = {
 	'work cancel': { subjects: work },
 	'work claim': { subjects: work },
 	'work recover': { subjects: () => [{ kind: 'cleanups', id: 'workspace' }], usedBefore: true },
+	'work unfence': { subjects: (args) => [...work(args), { kind: 'fence', id: text(args, 'workId') }] },
 	'qa setup': { subjects: (args) => [{ kind: 'target', id: text(args, 'targetId') }] },
 	'qa plan': { subjects: plan },
 	'qa revise': { subjects: plan },

@@ -12541,7 +12541,7 @@ function B(n, { instancePath: t = "", parentData: z, parentDataProperty: $, root
       let p = { instancePath: t, schemaPath: "#/required", keyword: "required", params: { missingProperty: "consumer" }, message: "must have required property 'consumer'" };
       e === null ? e = [p] : e.push(p), s++;
     }
-    for (let p in n) if (!(p === "consumer" || p === "harness" || p === "name" || p === "confirmed" || p === "claimSeconds")) {
+    for (let p in n) if (!(p === "consumer" || p === "harness" || p === "name" || p === "confirmed" || p === "claimSeconds" || p === "sessionSeconds")) {
       let i = { instancePath: t, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: p }, message: "must NOT have additional properties" };
       e === null ? e = [i] : e.push(i), s++;
     }
@@ -12588,6 +12588,23 @@ function B(n, { instancePath: t = "", parentData: z, parentDataProperty: $, root
         }
         if (p < 1 || isNaN(p)) {
           let i = { instancePath: t + "/claimSeconds", schemaPath: "#/properties/claimSeconds/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+          e === null ? e = [i] : e.push(i), s++;
+        }
+      }
+    }
+    if (n.sessionSeconds !== void 0) {
+      let p = n.sessionSeconds;
+      if (!(typeof p == "number" && !(p % 1) && !isNaN(p) && isFinite(p))) {
+        let i = { instancePath: t + "/sessionSeconds", schemaPath: "#/properties/sessionSeconds/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+        e === null ? e = [i] : e.push(i), s++;
+      }
+      if (typeof p == "number" && isFinite(p)) {
+        if (p > 86400 || isNaN(p)) {
+          let i = { instancePath: t + "/sessionSeconds", schemaPath: "#/properties/sessionSeconds/maximum", keyword: "maximum", params: { comparison: "<=", limit: 86400 }, message: "must be <= 86400" };
+          e === null ? e = [i] : e.push(i), s++;
+        }
+        if (p < 60 || isNaN(p)) {
+          let i = { instancePath: t + "/sessionSeconds", schemaPath: "#/properties/sessionSeconds/minimum", keyword: "minimum", params: { comparison: ">=", limit: 60 }, message: "must be >= 60" };
           e === null ? e = [i] : e.push(i), s++;
         }
       }
@@ -14536,6 +14553,7 @@ var personCommands = {
   "work cancel": { subjects: work },
   "work claim": { subjects: work },
   "work recover": { subjects: () => [{ kind: "cleanups", id: "workspace" }], usedBefore: true },
+  "work unfence": { subjects: (args) => [...work(args), { kind: "fence", id: text(args, "workId") }] },
   "qa setup": { subjects: (args) => [{ kind: "target", id: text(args, "targetId") }] },
   "qa plan": { subjects: plan },
   "qa revise": { subjects: plan },
@@ -14647,8 +14665,8 @@ function endHeld(pid, graceMilliseconds = 5e3) {
 var ownerName = "CHECKMATE_OWNER";
 var ProcessesUnknown = class extends Error {
 };
-function ps2(args) {
-  const result = spawnSync("ps", args, {
+function ps2(args, program = "ps") {
+  const result = spawnSync(program, args, {
     encoding: "utf8",
     env: { ...process.env, LC_ALL: "C" },
     maxBuffer: 256 * 1024 * 1024,
@@ -14659,7 +14677,7 @@ function ps2(args) {
     throw new ProcessesUnknown(`ps ${args[0]} failed: ${result.error?.message ?? `status ${result.status}`}`);
   return { lines: (result.stdout ?? "").split("\n"), pid: result.pid };
 }
-function environments(rows3, which) {
+function environments(rows3, which, program) {
   const found = /* @__PURE__ */ new Map();
   if (existsSync2("/proc/self/environ")) {
     for (const { pid } of rows3) {
@@ -14671,7 +14689,7 @@ function environments(rows3, which) {
     return found;
   }
   const commands2 = new Map(rows3.map((row2) => [row2.pid, row2.command]));
-  for (const line of ps2([...which, "-Eww", "-o", "pid=,command="]).lines) {
+  for (const line of ps2([...which, "-Eww", "-o", "pid=,command="], program).lines) {
     const match = /^\s*(\d+)\s(.*)$/.exec(line);
     const command = match ? commands2.get(Number(match[1])) : void 0;
     if (match && command !== void 0 && match[2].startsWith(command))
@@ -14739,9 +14757,9 @@ function signalMarked(name2, value2, signal) {
 `);
   return sent;
 }
-function parentChain(pid) {
+function parentChain(pid, program) {
   const rows3 = /* @__PURE__ */ new Map();
-  for (const line of ps2(["-ax", "-ww", "-o", "pid=,ppid=,command="]).lines) {
+  for (const line of ps2(["-ax", "-ww", "-o", "pid=,ppid=,command="], program).lines) {
     const found = /^\s*(\d+)\s+(\d+)\s(.*)$/.exec(line);
     if (found) rows3.set(Number(found[1]), { pid: Number(found[1]), ppid: Number(found[2]), command: found[3] });
   }
@@ -14757,15 +14775,20 @@ function recordedPids(workspace2) {
     readdirSync(folder).flatMap((name2) => readOwned(join2(folder, name2))?.seen.map((seen) => seen.pid) ?? [])
   );
 }
+function systemProgram(places) {
+  return places.find((place) => existsSync2(place));
+}
 var agentVariables = [ownerName, "CHECKMATE_WORK", "CHECKMATE_TOOL_ROLE"];
 function whyNotPerson(workspace2, pids) {
   if (!pids.length) return "Checkmate found no process that sent it.";
+  const program = systemProgram(["/bin/ps", "/usr/bin/ps"]);
+  if (!program) return "Checkmate found no ps in /bin or /usr/bin.";
   try {
-    const chains = pids.map((pid) => ({ pid, chain: parentChain(pid) }));
+    const chains = pids.map((pid) => ({ pid, chain: parentChain(pid, program) }));
     const broken = chains.find((item) => !item.chain);
     if (broken) return `Checkmate could not read the parent processes of process ${broken.pid} to the root.`;
     const rows3 = chains.flatMap((item) => item.chain);
-    const marks2 = environments(rows3, ["-p", rows3.map((row2) => row2.pid).join(",")]);
+    const marks2 = environments(rows3, ["-p", rows3.map((row2) => row2.pid).join(",")], program);
     const recorded = recordedPids(workspace2);
     for (const row2 of rows3) {
       const variable = agentVariables.find((name2) => marks2.get(row2.pid)?.includes(`\0${name2}=`));
@@ -14871,7 +14894,7 @@ function lockEnding(file) {
   }
   return void 0;
 }
-function endOwned(file, graceMilliseconds = 5e3, killMilliseconds = 2e3) {
+function endOwned(file, graceMilliseconds = 5e3, killMilliseconds = 2e3, keep = false) {
   const owned = readOwned(file);
   if (!owned)
     return { left: [], unproven: [], unknown: existsSync2(file) ? `The record ${file} cannot be read.` : void 0 };
@@ -14891,7 +14914,7 @@ function endOwned(file, graceMilliseconds = 5e3, killMilliseconds = 2e3) {
     const stays = owned.seen.filter((seen) => seen.pid !== process.pid && !left.includes(seen.pid));
     const unproven = stays.filter((seen) => gone(seen, byPid) === false);
     const unlisted = stays.filter((seen) => gone(seen, byPid) === void 0).map((seen) => seen.pid);
-    if (!left.length && !unproven.length && !unlisted.length) rmSync2(file, { force: true });
+    if (!keep && !left.length && !unproven.length && !unlisted.length) rmSync2(file, { force: true });
     return {
       left,
       unproven: unproven.map(({ pid, command }) => ({ pid, command })),
@@ -15789,6 +15812,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname as dirname2, join as join5 } from "node:path";
 import { fileURLToPath } from "node:url";
 var hookTokenName = "CHECKMATE_HOOK_TOKEN";
+var claudeSessionName = "CLAUDE_CODE_SESSION_ID";
 var checkmateActionTools = `${claudeToolPrefix}*`;
 var permissionTimeoutSeconds = 600;
 var activityTimeoutSeconds = 5;
@@ -18713,6 +18737,7 @@ var guardedTypes = ["oracle.approve", "oracle.accept"];
 var aiOracleDisclaimer = "With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.";
 var defaultClaimSeconds = 120;
 var humanClaimSeconds = 28800;
+var defaultSessionSeconds = 1200;
 var defaultServices = {
   qa: { consumer: "builtin" },
   factory: { consumer: "human" },
@@ -18735,6 +18760,9 @@ function isRouted(type) {
 }
 function claimSecondsOf(store, type) {
   return isRouted(type) ? routeOf(store, type).claimSeconds : defaultClaimSeconds;
+}
+function sessionSecondsOf(store) {
+  return servicesSetting(store).qa.sessionSeconds ?? defaultSessionSeconds;
 }
 function humanClaimSecondsOf(store, type) {
   if (!isRouted(type)) return humanClaimSeconds;
@@ -18808,6 +18836,11 @@ function checkedServices(value2) {
     );
   }
   for (const service of routedServices) checkedRoute(service, services[service]);
+  for (const service of routedServices)
+    requireWellFormed(
+      service === "qa" || services[service].sessionSeconds === void 0,
+      `Only the QA service has a session period. Remove sessionSeconds of ${service}.`
+    );
   for (const [type, route2] of Object.entries(services.types)) checkedRoute(type, route2);
   return services;
 }
@@ -22359,6 +22392,7 @@ function slotOf(store, lease) {
 }
 function holds(store, instance) {
   const records = ownedRecords(store);
+  const fences = openFences(store);
   const debts = owedCleanups(store).flatMap((item) => item.leaseId ? [item.leaseId] : []);
   const named = [...debts, ...openHooks(store.workspace, "prepare")];
   const rows3 = leases(
@@ -22372,12 +22406,14 @@ function holds(store, instance) {
     instance?.targetId ?? null,
     instance?.targetId ?? null,
     instance?.instanceId ?? null,
-    JSON.stringify(records.map((record) => record.workId)),
+    JSON.stringify([...records, ...fences].map((record) => record.workId)),
     JSON.stringify(named)
   );
   return rows3.flatMap((lease) => {
     const slot = slotOf(store, lease);
     if (!lease.released) return [{ lease, why: "held", prepare: slot && prepareWork(store, slot, /* @__PURE__ */ new Date()) }];
+    const fence3 = fences.find((item) => item.workId === lease.workId && item.claim === lease.claim);
+    if (fence3) return [{ lease, why: "fence", detail: fence3.cause }];
     const prepare2 = slot && prepareLives(store, slot);
     if (prepare2) return [{ lease, why: "prepare", detail: prepare2 }];
     if (records.some((record) => record.workId === lease.workId && record.claim === lease.claim))
@@ -22396,6 +22432,8 @@ function leaseInUse2(store, leaseId) {
   const prepare2 = prepareLives(store, slot);
   if (prepare2)
     return `the prepare command of work ${slot.workId} can still run: ${prepare2}. Run checkmate work recover.`;
+  if (openFences(store, slot.workId).some((fence3) => fence3.claim === slot.claim))
+    return `the host session of work ${slot.workId} has not confirmed that its agents ended. To free it now: checkmate work unfence ${slot.workId} --reason "<why>".`;
   if (ownedRecords(store).some((record) => record.workId === slot.workId && record.claim === slot.claim))
     return `the processes of work ${slot.workId} are not proven gone. Run checkmate work recover.`;
   return void 0;
@@ -22419,7 +22457,10 @@ function holdText({ lease, why, detail, cleanup: cleanup2, prepare: prepare2 }) 
     return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare2.workId} (factory.prepare) ended as ${prepare2.state}. The next lease request of work ${lease.workId} gives the slot back. To free it now: checkmate work cancel ${lease.workId} --reason "<why>".`;
   if (why === "held" && prepare2)
     return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare2.workId} (factory.prepare) is ${prepare2.state}.`;
-  if (why === "held") return `Work ${lease.workId} holds ${resourceText(lease)}.`;
+  if (why === "held")
+    return `Work ${lease.workId} holds ${resourceText(lease)}. Wait for the work, or stop it: checkmate work cancel ${lease.workId} --reason "<why>".`;
+  if (why === "fence")
+    return `Work ${lease.workId} gave back ${resourceText(lease)}, but the host session has not confirmed that its agents ended. The claim ended: ${detail}. The next step of that session confirms it, or the hold ends one session period after the end. To free it now: checkmate work unfence ${lease.workId} --reason "<why>".`;
   if (why === "prepare")
     return `Work ${lease.workId} gave back ${resourceText(lease)}, but its prepare command can still run: ${detail}. Run checkmate work recover.`;
   if (why === "processes")
@@ -22486,7 +22527,7 @@ function availability(store, own, units) {
     position: 1,
     // A hold that is not a live lease ends when the recovery ends the processes and runs the cleanup. The
     // recovery does not do the open cleanup work of Factory.
-    recoverable: blocking.some((hold2) => hold2.why !== "held" && !hold2.cleanup)
+    recoverable: blocking.some((hold2) => hold2.why !== "held" && hold2.why !== "fence" && !hold2.cleanup)
   };
 }
 function unitsOf(rows3) {
@@ -22720,6 +22761,7 @@ function decideRequest(store, body, claim4, operationId, at2) {
 }
 function recover(store) {
   settleWork(store);
+  settleFences(store);
   endLostProcesses(store);
   settleEnded(store);
 }
@@ -23054,6 +23096,7 @@ function leaseBoard(store) {
     ...shown(store, hold2.lease),
     holds: hold2.why,
     text: holdText(hold2),
+    session: hostSessionState(store, hold2.lease.workId)?.state ?? null,
     prepareWork: hold2.prepare?.workId ?? null
   }));
   const waitingLeases = leases(store, waitingRows);
@@ -24324,6 +24367,10 @@ function sessionOnly(store, work2) {
   if (typeof explorationId !== "string" || startOf(explorationEvents(store, explorationId))?.path !== "session")
     return void 0;
   return `Work ${work2.workId} is the work of a test in a host session. Only that session claims it, with checkmate explore next ${explorationId}. A person can take it.`;
+}
+function explorePaused(store, work2) {
+  const { explorationId } = work2.input;
+  return typeof explorationId === "string" && pauseOf(explorationEvents(store, explorationId)) !== null;
 }
 function launchHarness(store, work2) {
   const { explorationId } = work2.input;
@@ -27863,10 +27910,30 @@ function endStopped(store, explorationId, explorer) {
   keepToolFolders(store, explorationId);
   return lost.flatMap((item) => item.left);
 }
+function stopEnd(store, explorationId, explorer) {
+  return (at2) => {
+    const events = explorationEvents(store, explorationId);
+    requireCondition(
+      events.some((item) => item.step === "stop" && item.explorer === (explorer ?? null)),
+      `Exploration ${explorationId} has no stored stop${explorer ? ` of ${explorer}` : ""}.`,
+      `Run checkmate explore stop ${explorationId}.`
+    );
+    const workId = explorationWork(store, explorationId);
+    if (workId && explorer === void 0)
+      requireCondition(
+        stateOfWork(store, workId, new Date(at2)) !== "claimed",
+        `Work ${workId} of exploration ${explorationId} still has a live claim.`
+      );
+    return workId;
+  };
+}
 function endInBackground(workspace2, explorationId, explorer, env) {
   const store = openStore(workspace2);
   try {
+    const guard = stopEnd(store, explorationId, explorer);
+    guard((/* @__PURE__ */ new Date()).toISOString());
     const left = endStopped(store, explorationId, explorer);
+    store.work = guard;
     event(store, env.CHECKMATE_ACTOR ?? "checkmate", explorationId, {
       step: "stop-end",
       explorer: explorer ?? null,
@@ -27874,6 +27941,7 @@ function endInBackground(workspace2, explorationId, explorer, env) {
       detail: { left }
     });
   } finally {
+    store.work = void 0;
     closeStore(store);
   }
 }
@@ -28166,6 +28234,7 @@ var proposals = [
   ["work", "cancel"],
   ["work", "claim"],
   ["work", "recover"],
+  ["work", "unfence"],
   ["qa", "setup"],
   ["qa", "plan"],
   ["qa", "revise"],
@@ -31216,13 +31285,14 @@ function nextReply(store, explorationId, actions2, word) {
     data: { explorationId, actions: lines2 }
   };
 }
-function answerNext(store, actor, explorationId, actions2, word, held2) {
+function answerNext(store, actor, explorationId, actions2, word, held2, seen = 0) {
   if (!actions2.length) return nextReply(store, explorationId, actions2, word);
   return write(
     store,
     { actor, command: "explore next", subject: explorationId, input: { explorationId } },
     (operationId, at2) => {
       if (held2) requireLease(store, explorationId, held2);
+      requireStillDue(store, explorationId, actions2, seen);
       for (const action2 of actions2) {
         writeFile(store, action2.task, action2.text.trimEnd());
         if (action2.answer) rmSync8(join14(store.workspace, action2.answer), { force: true });
@@ -31251,6 +31321,17 @@ function answerNext(store, actor, explorationId, actions2, word, held2) {
         subjects: [`exploration:${explorationId}`]
       };
     }
+  );
+}
+function requireStillDue(store, explorationId, actions2, seen) {
+  const names2 = new Set(actions2.map((action2) => action2.name));
+  const later = explorationEvents(store, explorationId).slice(seen);
+  requireCondition(
+    !later.some(
+      (item) => names2.has(ownerOf(item) ?? "") || ["follow", "followed", "done", "stop"].includes(item.step)
+    ),
+    `Another call changed the steps of exploration ${explorationId} first.`,
+    `Run checkmate explore next ${explorationId} again.`
   );
 }
 function requireLease(store, explorationId, held2) {
@@ -31362,6 +31443,13 @@ function requireHostSession(env) {
     "A process of a claim cannot run the steps of a session test.",
     "Only the host session runs checkmate explore next, started, done, and pause."
   );
+  const host = env[claudeSessionName];
+  requireCondition(
+    host,
+    "Only a Claude Code host session runs the steps of a session test.",
+    `Run the step in the Claude Code session that started the test. Claude Code gives its commands ${claudeSessionName}.`
+  );
+  return host;
 }
 function isLive(store, token) {
   try {
@@ -31372,10 +31460,10 @@ function isLive(store, token) {
     throw error;
   }
 }
-function liveSession(store, token) {
+function liveSession(store, token, host) {
   try {
     const { claim: claim4 } = liveClaim(store, token);
-    return claim4.kind === "session" ? claim4.attempt : void 0;
+    return claim4.kind === "session" && claim4.hostSha256 === host ? claim4.attempt : void 0;
   } catch (error) {
     if (error instanceof Refusal) return void 0;
     throw error;
@@ -31384,7 +31472,7 @@ function liveSession(store, token) {
 function ownedFile(workspace2, workId, claim4) {
   return join14(workspace2, ".checkmate", "tmp", "owned", `${workId}.${claim4}`);
 }
-function claimSession(store, actor, workId) {
+function claimSession(store, actor, workId, host) {
   const token = randomBytes5(24).toString("base64url");
   const tokenFile2 = sessionTokenPath(store.workspace, workId);
   const made = [];
@@ -31396,7 +31484,8 @@ function claimSession(store, actor, workId) {
         const claimed = insertClaim(store, workId, token, operationId, at2, (store2, body) => ({
           consumer: `qa:${launchHarness(store2, body) ?? "claude"}`,
           kind: "session",
-          claimSeconds: humanClaimSeconds
+          claimSeconds: sessionSecondsOf(store2),
+          host
         }));
         const owned = ownedFile(store.workspace, workId, claimed.reply.data.claim);
         createOwned(owned, ownerName, randomBytes5(16).toString("hex"));
@@ -31413,29 +31502,43 @@ function claimSession(store, actor, workId) {
 }
 function endSession(store, held2) {
   const ended = endClaimProcesses(store, held2.workId, held2.claim);
+  const fenced = openFences(store, held2.workId).some((fence3) => fence3.claim === held2.claim);
+  if (fenced && !isHeld([ended]))
+    try {
+      unfence(store, "checkmate:work", held2, "acknowledged");
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+    }
   rmSync8(sessionTokenPath(store.workspace, held2.workId), { force: true });
   settleEnded(store);
   return isHeld([ended]) ? lostText([ended]) : void 0;
 }
-function heldClaim(store, explorationId) {
+function heldClaim(store, explorationId, host) {
   const workId = explorationWork(store, explorationId);
   requireCondition(
     workId,
     `Exploration ${explorationId} has no work.`,
     `Run checkmate explore show ${explorationId}.`
   );
-  const token = readPrivateFile(sessionTokenPath(store.workspace, workId));
+  const end = "End the agents of this test in this session, and report it to the person.";
+  const pinned2 = loadWork(store, workId, /* @__PURE__ */ new Date()).events.filter((item) => item.step === "claimed" && item.detail.kind === "session").at(-1);
+  if (pinned2 && pinned2.detail.hostSha256 !== digest(host))
+    throw new Refusal(
+      "prohibited",
+      `Work ${workId} is claimed by another session. This session does not hold the claim.`,
+      `${end} To end the test, run checkmate explore stop ${explorationId}.`
+    );
+  const token = pinned2 ? readPrivateFile(sessionTokenPath(store.workspace, workId)) : void 0;
   let left;
   if (token) {
     settleWork(store);
-    const claim4 = liveSession(store, token);
-    if (claim4 !== void 0) return { workId, token, claim: claim4 };
+    const claim4 = liveSession(store, token, digest(host));
+    if (claim4 !== void 0) return { workId, token, claim: claim4, host: digest(host) };
     const own = tokenClaim(store, token);
     if (own?.workId === workId) left = endSession(store, own);
   }
   const also = left ? ` Still alive: ${left}.` : "";
   const { state, events } = loadWork(store, workId, /* @__PURE__ */ new Date());
-  const end = "End the agents of this test in this session, and report it to the person.";
   if (state.state === "requested")
     throw new Refusal(
       "prohibited",
@@ -31478,17 +31581,28 @@ function ownerMark(workspace2, held2) {
   );
   return owner;
 }
-function underClaim(store, actor, explorationId, held2, step) {
+function underClaim(store, actor, explorationId, held2, step, check2 = () => {
+}) {
   const before = explorationEvents(store, explorationId).length;
   const guard = store.work;
   let reply2;
   let live;
-  guardWorkWrites(store, held2.token);
+  store.work = (at2) => {
+    const { body, claim: claim4 } = liveClaim(store, held2.token, new Date(at2));
+    requireCondition(
+      claim4.kind === "session" && claim4.hostSha256 === held2.host,
+      `Work ${body.workId} is claimed by another session. This session does not hold the claim.`
+    );
+    check2();
+    return body.workId;
+  };
   try {
     reply2 = step();
     live = isLive(store, held2.token);
-    if (live)
-      reportStep(store, actor, held2, explorationEvents(store, explorationId).slice(before).flatMap(workItems));
+    const events = explorationEvents(store, explorationId);
+    const { body } = loadWork(store, held2.workId, /* @__PURE__ */ new Date());
+    const seconds = pauseOf(events) ? humanClaimSecondsOf(store, body.type) : void 0;
+    if (live) reportStep(store, actor, held2, events.slice(before).flatMap(workItems), seconds);
   } finally {
     store.work = guard;
   }
@@ -31497,10 +31611,10 @@ function underClaim(store, actor, explorationId, held2, step) {
   if (!left) return reply2;
   return { ...reply2, reasons: [...reply2.reasons, `${left}.`], data: { ...reply2.data, left } };
 }
-function reportStep(store, actor, held2, items2) {
+function reportStep(store, actor, held2, items2, seconds) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const seq = workDetail(store, held2.workId).nextSeq;
-    if (reportWork(store, actor, { token: held2.token, seq, items: items2 }).data.recorded !== false) return;
+    if (reportWork(store, actor, { token: held2.token, seq, items: items2 }, seconds).data.recorded !== false) return;
   }
 }
 function sessionLease(store, actor, explorationId, phase, held2) {
@@ -31540,7 +31654,7 @@ function sessionLease(store, actor, explorationId, phase, held2) {
   };
 }
 function pauseRun(store, actor, explorationId, reason, env) {
-  requireHostSession(env);
+  const host = requireHostSession(env);
   const events = explorationEvents(store, explorationId);
   sessionLaunch(events, explorationId);
   requireCondition(
@@ -31549,7 +31663,7 @@ function pauseRun(store, actor, explorationId, reason, env) {
     `Run checkmate explore show ${explorationId}.`
   );
   requireWellFormed(reason.trim(), "Give the reason of the pause with --reason, in one line.");
-  const held2 = heldClaim(store, explorationId);
+  const held2 = heldClaim(store, explorationId, host);
   requireNotStopped(events, explorationId);
   return underClaim(
     store,
@@ -31565,32 +31679,33 @@ function pauseRun(store, actor, explorationId, reason, env) {
   );
 }
 function stepsStarted(store, actor, explorationId, names2, env) {
-  requireHostSession(env);
+  const host = requireHostSession(env);
   const events = explorationEvents(store, explorationId);
   sessionLaunch(events, explorationId);
   requireValidRecipes(
     store.workspace,
     exploration2(store, explorationId).charter.tools.map(({ name: name2 }) => name2)
   );
-  const held2 = heldClaim(store, explorationId);
+  const held2 = heldClaim(store, explorationId, host);
   requireNotStopped(events, explorationId);
   return underClaim(store, actor, explorationId, held2, () => {
     clearPause(store, actor, explorationId, events);
-    const phase = phaseOf2(events);
     const given = (name2) => {
+      const phase = phaseOf2(explorationEvents(store, explorationId));
       const last = (phase?.events ?? []).filter((item) => ownerOf(item) === name2 && item.step !== "bind").at(-1);
       return last?.step === "action" ? last : void 0;
     };
-    const wrong = names2.filter((name2) => !given(name2));
-    requireCondition(
-      !wrong.length,
-      `No given step waits to start for ${wrong.join(", ")} in exploration ${explorationId}.`,
-      runningSteps(phase?.events ?? []).length ? `The steps that run: ${runningSteps(phase.events).join(", ")}. Give only the names of the actions that you sent.` : `Run checkmate explore next ${explorationId}.`
-    );
     return write(
       store,
       { actor, command: "explore started", subject: explorationId, input: { explorationId, names: names2 } },
       (operationId, at2) => {
+        const phase = phaseOf2(explorationEvents(store, explorationId));
+        const wrong = names2.filter((name2) => !given(name2));
+        requireCondition(
+          !wrong.length,
+          `No given step waits to start for ${wrong.join(", ")} in exploration ${explorationId}.`,
+          runningSteps(phase?.events ?? []).length ? `The steps that run: ${runningSteps(phase.events).join(", ")}. Give only the names of the actions that you sent.` : `Run checkmate explore next ${explorationId}.`
+        );
         for (const name2 of names2) {
           const action2 = given(name2);
           addEvent3(
@@ -31615,14 +31730,15 @@ function stepsStarted(store, actor, explorationId, names2, env) {
   });
 }
 function nextActions(store, actor, explorationId, env) {
-  requireHostSession(env);
+  const host = requireHostSession(env);
   const events = explorationEvents(store, explorationId);
   const launch = sessionLaunch(events, explorationId);
   const phase = phaseOf2(events);
   if (!phase) return nextReply(store, explorationId, [], "finished");
   const workId = explorationWork(store, explorationId);
-  if (workId && loadWork(store, workId, /* @__PURE__ */ new Date()).state.state === "requested") claimSession(store, actor, workId);
-  const held2 = heldClaim(store, explorationId);
+  if (workId && loadWork(store, workId, /* @__PURE__ */ new Date()).state.state === "requested")
+    claimSession(store, actor, workId, host);
+  const held2 = heldClaim(store, explorationId, host);
   requireNotStopped(events, explorationId);
   const mark2 = ownerMark(store.workspace, held2);
   return underClaim(
@@ -31634,8 +31750,9 @@ function nextActions(store, actor, explorationId, env) {
   );
 }
 function nextSteps(store, actor, explorationId, launch, held2, mark2) {
+  clearPause(store, actor, explorationId, explorationEvents(store, explorationId));
   const events = explorationEvents(store, explorationId);
-  clearPause(store, actor, explorationId, events);
+  const seen = events.length;
   const phase = phaseOf2(events);
   if (!phase.follow) {
     const owned = phase.events.filter((item) => ownerOf(item) === "rules" && item.explorer === null);
@@ -31649,7 +31766,8 @@ function nextSteps(store, actor, explorationId, launch, held2, mark2) {
         explorationId,
         [rulesAction(store, explorationId, rules, phase)],
         "wait",
-        held2
+        held2,
+        seen
       );
   }
   const testers = phase.follow ? followTesters(events, launch).flatMap((item) => item.skipped ? [] : [item.explorer]) : explorerNames(launch.explorers);
@@ -31667,7 +31785,8 @@ function nextSteps(store, actor, explorationId, launch, held2, mark2) {
       explorationId,
       steps3.filter((item) => !["running", "settled"].includes(item.due)).map((item) => testerAction(store, explorationId, item.explorer, item.due, phase, mark2)),
       "wait",
-      held2
+      held2,
+      seen
     );
   const after = phase.follow?.after ?? 0;
   if (phase.events.some((item) => item.step === "record" && item.status === "completed")) {
@@ -31681,7 +31800,8 @@ function nextSteps(store, actor, explorationId, launch, held2, mark2) {
         explorationId,
         [mergeAction(store, explorationId, merge, phase)],
         "wait",
-        held2
+        held2,
+        seen
       );
     const verify = stageDue(
       owned("verify"),
@@ -31696,7 +31816,8 @@ function nextSteps(store, actor, explorationId, launch, held2, mark2) {
         explorationId,
         [verifyAction(store, explorationId, verify, phase, mark2)],
         "wait",
-        held2
+        held2,
+        seen
       );
   }
   const refused2 = finishPhase(store, actor, explorationId, phase, launch, held2);
@@ -31840,14 +31961,36 @@ function runningSteps(events) {
   });
 }
 function stepDone(store, actor, input, env) {
-  requireHostSession(env);
+  const host = requireHostSession(env);
   const events = explorationEvents(store, input.explorationId);
   sessionLaunch(events, input.explorationId);
-  const held2 = heldClaim(store, input.explorationId);
+  const held2 = heldClaim(store, input.explorationId, host);
   requireNotStopped(events, input.explorationId);
-  return underClaim(store, actor, input.explorationId, held2, () => recordStep(store, actor, input, events));
+  let due;
+  const check2 = () => {
+    const armed = due;
+    due = void 0;
+    armed?.();
+  };
+  return underClaim(
+    store,
+    actor,
+    input.explorationId,
+    held2,
+    () => recordStep(store, actor, input, events, (armed) => due = armed),
+    check2
+  );
 }
-function recordStep(store, actor, input, events) {
+function requireRunning(store, explorationId, name2, step) {
+  const phase = phaseOf2(explorationEvents(store, explorationId));
+  const last = (phase?.events ?? []).filter((item) => ownerOf(item) === name2 && isStep(item)).at(-1);
+  requireCondition(
+    last?.step === "action" && last.detail.step === step,
+    `The ${step} step of ${name2} in exploration ${explorationId} was recorded by another call.`,
+    `Run checkmate explore next ${explorationId}.`
+  );
+}
+function recordStep(store, actor, input, events, arm) {
   const { explorationId, name: name2, step, failed: failed2 } = input;
   clearPause(store, actor, explorationId, events);
   const phase = phaseOf2(events);
@@ -31881,6 +32024,7 @@ function recordStep(store, actor, input, events) {
     activity: input.activity ?? (failed2 ? `${step} failed: ${failed2}` : `${step} ended`),
     ...failed2 ? { reason: failed2 } : {}
   };
+  arm(() => requireRunning(store, explorationId, name2, step));
   if (name2 === "rules") return rulesDone(store, actor, explorationId, own, base2, failed2);
   if (name2 === "merge") return mergeDone(store, actor, explorationId, own, base2, failed2, phase.follow?.after ?? 0);
   if (name2 === "verify") return verifyDone(store, actor, explorationId, own, base2, failed2);
@@ -34337,6 +34481,16 @@ function createHooks(store, token, options4 = {}) {
     line.dirty = false;
     line.writtenAt = Date.now();
     const operation = { actor: explorerActor(who), command: "explore activity", subject: explorationId };
+    const workId = explorationWork(store, explorationId);
+    if (!workId || stateOfWork(store, workId) !== "claimed") return;
+    const guard = store.work;
+    store.work = (at2) => {
+      requireCondition(
+        stateOfWork(store, workId, new Date(at2)) === "claimed",
+        `Work ${workId} has no live claim.`
+      );
+      return workId;
+    };
     try {
       write(store, { ...operation, input: { who } }, (operationId, at2) => {
         addEvent3(
@@ -34350,6 +34504,8 @@ function createHooks(store, token, options4 = {}) {
       });
     } catch (error) {
       log(`could not record the activity of ${who} in ${explorationId}: ${error.message}`);
+    } finally {
+      store.work = guard;
     }
   }
   function activity(explorationId, who, body) {
@@ -34821,6 +34977,7 @@ var workTypes = {
     harness: launchHarness,
     notLocal: consumerOnly,
     sessionOnly,
+    paused: explorePaused,
     needs: exploreNeeds
   },
   "qa.follow": {
@@ -34833,6 +34990,7 @@ var workTypes = {
     harness: launchHarness,
     notLocal: consumerOnly,
     sessionOnly,
+    paused: explorePaused,
     needs: exploreNeeds
   },
   "qa.setup": {
@@ -34937,7 +35095,7 @@ function workState(body, events, now) {
   if (!latest || events.slice(events.indexOf(latest)).some((event2) => event2.step === "requeued"))
     return { state: "requested", attempt, spent };
   const number = latest.detail.claim;
-  const renewed = events.filter((event2) => event2 === latest || event2.step === "progress" && event2.detail.claim === number).map((event2) => event2.detail.expiresAt).sort().at(-1);
+  const renewed = events.filter((event2) => event2 === latest || event2.step === "progress" && event2.detail.claim === number).map((event2) => event2.detail.expiresAt).at(-1);
   const limit = events.filter((event2) => event2.step === "lease" && event2.detail.claim === number && event2.detail.limitAt).map((event2) => event2.detail.limitAt).sort()[0];
   const expiresAt = limit !== void 0 && limit < renewed ? limit : renewed;
   const claim4 = {
@@ -35075,7 +35233,7 @@ function insertClaim(store, workId, token, operationId, at2, claimOf2) {
     state.state === "requested",
     state.state === "claimed" ? `Work ${workId} is claimed by ${state.claim.consumer}.` : `Work ${workId} is ${state.state}. Only a requested work can be claimed.`
   );
-  const { consumer, kind, claimSeconds, harness } = claimOf2(store, work2.body, state.attempt, at2);
+  const { consumer, kind, claimSeconds, harness, host } = claimOf2(store, work2.body, state.attempt, at2);
   const claim4 = state.attempt + 1;
   const expiresAt = plusSeconds2(at2, claimSeconds);
   addEvent(
@@ -35084,7 +35242,15 @@ function insertClaim(store, workId, token, operationId, at2, claimOf2) {
     {
       step: "claimed",
       who: consumer,
-      detail: { claim: claim4, consumer, kind, tokenSha256: digest(token), claimSeconds, expiresAt }
+      detail: {
+        claim: claim4,
+        consumer,
+        kind,
+        tokenSha256: digest(token),
+        ...host === void 0 ? {} : { hostSha256: digest(host) },
+        claimSeconds,
+        expiresAt
+      }
     },
     operationId,
     at2
@@ -35128,8 +35294,13 @@ function claimWork(store, actor, input) {
         isRouted(body.type),
         `Work type ${body.type} has no route. Core owns the assistant, and only its runner claims it.`
       );
+      requireCondition(
+        kind !== "session",
+        "Only a host session makes a claim of the kind session.",
+        "Run checkmate explore next <explorationId> in that session."
+      );
       if (kind === "builtin") requireBuiltinRoute(store2, body);
-      const only = kind === "session" || kind === "human" ? void 0 : workTypes[body.type]?.sessionOnly?.(store2, body);
+      const only = kind === "human" ? void 0 : workTypes[body.type]?.sessionOnly?.(store2, body);
       requireCondition(!only, only ?? "");
       return {
         consumer: input.consumer,
@@ -35259,7 +35430,12 @@ function liveClaim(store, token, now = /* @__PURE__ */ new Date()) {
   );
   return {
     body,
-    claim: { ...state.claim, claimSeconds: detail.claimSeconds, tokenSha256: digest(token) }
+    claim: {
+      ...state.claim,
+      claimSeconds: detail.claimSeconds,
+      tokenSha256: digest(token),
+      hostSha256: detail.hostSha256
+    }
   };
 }
 function requireClaimNumber(store, token, expected, at2) {
@@ -35338,7 +35514,7 @@ function keptItems(store, workId, consumer, items2, at2) {
     return !throttled(store, workId, who, at2);
   });
 }
-function reportWork(store, actor, input) {
+function reportWork(store, actor, input, seconds) {
   requireWellFormed(isInteger(input.seq, 1, Number.MAX_SAFE_INTEGER), "seq must be a whole number of 1 or more.");
   const items2 = input.items ?? [];
   for (const item of items2)
@@ -35374,7 +35550,7 @@ function reportWork(store, actor, input) {
           }),
           subjects: []
         };
-      const expiresAt = plusSeconds2(at2, claim4.claimSeconds);
+      const expiresAt = plusSeconds2(at2, seconds ?? claim4.claimSeconds);
       const kept = keptItems(store, body.workId, claim4.consumer, items2, at2);
       addEvent(
         store,
@@ -35579,6 +35755,13 @@ function insertCancel(store, operationId, at2, writer, input) {
   if (Object.hasOwn(workTypes, body.type))
     workTypes[body.type].cancelled?.(store, body, operationId, at2, writer, input.reason);
   return { body, claim: claim4, recorded: true };
+}
+function unfenceWork(store, actor, workId, reason) {
+  requireText(reason, "unfence reason");
+  const fences = openFences(store, workId);
+  requireCondition(fences.length, `Work ${workId} has no fenced session claim.`);
+  for (const fence3 of fences) unfence(store, actor, fence3, "person", reason);
+  return completed(workId, { workId, claims: fences.map((fence3) => fence3.claim) });
 }
 function cancelWork(store, actor, input) {
   requireText(input.reason, "cancel reason");
@@ -35791,6 +35974,7 @@ function showWork(store, workId, now = /* @__PURE__ */ new Date()) {
     claim: state.state === "claimed" ? state.claim : null,
     pending: state.pending ?? null,
     runner: runnerOf(store.workspace, workId, state),
+    hostSession: hostSessionState(store, workId, now),
     events: events.map(shownEvent),
     leases: workLeases(store, workId)
   });
@@ -35916,9 +36100,40 @@ function workDetail(store, workId, now = /* @__PURE__ */ new Date()) {
       claimSeconds: claimed.detail.claimSeconds
     },
     runner: runnerOf(store.workspace, workId, state),
+    hostSession: hostSessionState(store, workId, now),
     events: events.map(shownEvent),
     lastReport: reports.at(-1)?.at ?? null,
     nextSeq: Math.max(0, ...reports.map((event2) => event2.detail.seq)) + 1
+  };
+}
+function hostSessionState(store, workId, now = /* @__PURE__ */ new Date()) {
+  const fence3 = openFences(store, workId).at(-1);
+  if (fence3) {
+    const until = plusSeconds2(fence3.endedAt, fence3.seconds);
+    return {
+      state: fence3.cause === "expired" ? "expired" : "fenced",
+      since: fence3.endedAt,
+      text: `The session claim ended: ${fence3.cause}. Its leases stay held until the host session confirms that its agents ended, or until ${until}. To free them now: checkmate work unfence ${workId} --reason "<why>".`
+    };
+  }
+  const { body, events, state } = loadWork(store, workId, now);
+  if (state.claim?.kind !== "session") return null;
+  if (state.state !== "claimed")
+    return {
+      state: "expired",
+      since: state.claim.expiresAt,
+      text: `The host session made no call before ${state.claim.expiresAt}. The claim is expired.`
+    };
+  if (workTypes[body.type]?.paused?.(store, body))
+    return {
+      state: "paused",
+      since: events.at(-1).at,
+      text: `Paused. The test waits for the oracle. The claim runs until ${state.claim.expiresAt}.`
+    };
+  return {
+    state: "silent",
+    since: events.at(-1).at,
+    text: `The host session made its last call at ${events.at(-1).at}. The claim expires at ${state.claim.expiresAt} unless it calls again.`
   };
 }
 function openWorkDetails(store, now = /* @__PURE__ */ new Date()) {
@@ -35958,11 +36173,11 @@ function listWork(store, filter, now = /* @__PURE__ */ new Date()) {
     (row2) => (!filter.open || !terminalSteps.includes(row2.state)) && (filter.service === void 0 || workService(row2.type) === filter.service) && (filter.subject === void 0 || row2.subject === filter.subject)
   );
 }
-function nextWork(store, filter, now = /* @__PURE__ */ new Date()) {
+function nextWork(store, filter, now = /* @__PURE__ */ new Date(), owns = () => true, types = workTypes) {
   if (filter.service !== void 0) requireChoice(filter.service, workServices, "service");
   const found = listed(store, unfinishedWork(store), now).find(
     ({ row: row2, body }) => row2.state === "requested" && // No consumer claims a type that has no route, such as a chat turn.
-    isRouted(row2.type) && !workTypes[row2.type]?.sessionOnly?.(store, body) && (filter.service === void 0 || workService(row2.type) === filter.service) && (!filter.types?.length || filter.types.includes(row2.type))
+    isRouted(row2.type) && owns(row2.type) && !types[row2.type]?.sessionOnly?.(store, body) && (filter.service === void 0 || workService(row2.type) === filter.service) && (!filter.types?.length || filter.types.includes(row2.type))
   );
   return found ? { ...found.row, input: found.body.input } : null;
 }
@@ -36131,7 +36346,90 @@ function endClaimProcesses(store, workId, claim4) {
   if (ended === void 0)
     return { ...none4, stray: `The record names claim ${claim4} of work ${workId}, which does not exist.` };
   if (!ended) return none4;
-  return { ...none4, ...endOwned(join18(ownedFolder(store.workspace), `${workId}.${claim4}`)) };
+  const keep = openFences(store, workId).some((fence3) => fence3.claim === claim4);
+  const file = join18(ownedFolder(store.workspace), `${workId}.${claim4}`);
+  return { ...none4, ...endOwned(file, void 0, void 0, keep) };
+}
+function openFences(store, workId) {
+  const claims = all(
+    store,
+    `SELECT work_id, detail FROM work_events WHERE step = 'claimed' AND detail ->> '$.kind' = 'session'
+			AND (? IS NULL OR work_id = ?) ORDER BY rowid`,
+    workId ?? null,
+    workId ?? null
+  );
+  return claims.flatMap((row2) => {
+    const detail = JSON.parse(row2.detail);
+    const events = workEvents(store, row2.work_id);
+    const start = events.findIndex((event2) => event2.step === "claimed" && event2.detail.claim === detail.claim);
+    const after = events.slice(start + 1);
+    if (after.some((event2) => event2.step === "unfenced" && event2.detail.claim === detail.claim)) return [];
+    const end = after.find(
+      (event2) => ["result", "failed", "cancelled", "expired", "claimed"].includes(event2.step) || event2.step === "requeued" && event2.detail.claim === detail.claim
+    );
+    if (!end || end.step === "result" || end.step === "failed") return [];
+    const cause = end.step === "requeued" ? String(end.detail.cause) : end.step === "claimed" ? "taken_over" : end.step;
+    return [{ workId: row2.work_id, claim: detail.claim, cause, endedAt: end.at, seconds: detail.claimSeconds }];
+  });
+}
+function unfence(store, actor, fence3, cause, reason) {
+  const { workId, claim: claim4 } = fence3;
+  const guard = store.work;
+  store.work = () => workId;
+  let reply2;
+  try {
+    reply2 = write(
+      store,
+      {
+        actor,
+        command: "work unfence",
+        subject: workId,
+        input: { workId, claim: claim4, cause, reason: reason ?? null }
+      },
+      (operationId, at2, writer) => {
+        const open = openFences(store, workId).find((item) => item.claim === claim4);
+        requireCondition(open, `Claim ${claim4} of work ${workId} has no open fence.`);
+        if (cause === "period")
+          requireCondition(
+            Date.parse(open.endedAt) + open.seconds * 1e3 <= Date.parse(at2),
+            `The fence of claim ${claim4} of work ${workId} is younger than one session period.`
+          );
+        addEvent(
+          store,
+          workId,
+          {
+            step: "unfenced",
+            who: writer,
+            status: "completed",
+            detail: { claim: claim4, cause, ...reason ? { reason } : {} }
+          },
+          operationId,
+          at2
+        );
+        const { body } = loadWork(store, workId, new Date(at2));
+        return {
+          reply: completed(workId, { workId, claim: claim4, cause }),
+          subjects: [...workSubjects(body), "leases"]
+        };
+      }
+    );
+  } finally {
+    store.work = guard;
+  }
+  endClaimProcesses(store, workId, claim4);
+  return reply2;
+}
+function settleFences(store) {
+  const now = Date.now();
+  for (const fence3 of openFences(store)) {
+    if (Date.parse(fence3.endedAt) + fence3.seconds * 1e3 > now) continue;
+    if (isLost(endClaimProcesses(store, fence3.workId, fence3.claim))) continue;
+    try {
+      unfence(store, "checkmate:work", fence3, "period");
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+    }
+  }
 }
 function ownedRecords(store) {
   const folder = ownedFolder(store.workspace);
@@ -36148,7 +36446,9 @@ function endLostProcesses(store, only) {
   return ownedRecords(store).filter((record) => only === void 0 || record.workId === only).map((record) => endClaimProcesses(store, record.workId, record.claim)).filter((item) => isLost(item) || item.stray);
 }
 function heldByProcesses(store) {
+  const fences = openFences(store);
   return ownedRecords(store).filter((record) => {
+    if (fences.some((fence3) => fence3.workId === record.workId && fence3.claim === record.claim)) return false;
     const ended = claimEnded(store, record.workId, record.claim);
     if (ended === void 0) return false;
     if (ended) return true;
@@ -40611,11 +40911,7 @@ function createWorkApi(store, workspace2, types = workTypes) {
     return workId;
   }
   function next(route2, input) {
-    const found = listWork(store, { open: true, service: input.service }).find(
-      (row2) => row2.state === "requested" && owns(route2, row2.type) && (!input.types?.length || input.types.includes(row2.type))
-    );
-    if (!found) return null;
-    return { ...found, input: showWork(store, found.workId).data.work.input };
+    return nextWork(store, input, /* @__PURE__ */ new Date(), (type) => owns(route2, type), types);
   }
   function write2(route2, name2, input) {
     settleWork(store);
@@ -43694,6 +43990,10 @@ function workFacts(detail, now) {
         claim4 ? html2`${claim4.consumer} (${claim4.kind}), until ${time(claim4.expiresAt, clock(claim4.expiresAt))}` : false
       ],
       ["Last report", claim4 ? detail.lastReport ? ago(detail.lastReport, now) : "None yet" : false],
+      [
+        "Host session",
+        detail.hostSession ? html2`<b>${detail.hostSession.state}</b>. ${detail.hostSession.text}` : false
+      ],
       ["Caused by", work2.cause ? html2`<a href="/work/${work2.cause}">${work2.cause}</a>` : false]
     ]
   });
@@ -44574,7 +44874,7 @@ function leasesSection2(store, board2, now) {
   if (!total) return "";
   const heldRows = held2.map(
     (item, n) => leaseRow(`lease-held-${n}`, `lease:${item.leaseId}`, item.workId, [
-      html2`${item.type} · ${item.subject}`,
+      html2`${item.type} · ${item.subject}${item.session ? html2`<br />host session ${item.session}` : ""}`,
       html2`${resourceWords(item)} of
 			${item.targetId}/${item.instanceId}${item.holds === "held" && !item.prepareWork ? "" : html2`<br />${holdWithLink(item.text, item.prepareWork)}`}`,
       muted(html2`${item.consumer ?? "unknown"} · ${item.grantedAt ? ago(item.grantedAt, now) : "not granted"}`)
@@ -56125,6 +56425,7 @@ function serviceSection(context2, service, services, workspace2, form) {
 			${field({ id: `${id2}-consumer`, label: "Consumer", control: consumerSelect(`${id2}-consumer`, "consumer", route2.consumer, service), help: "Who claims the work of this service. A work type route in Work types wins over this route." })}
 			${service === "factory" ? "" : field({ id: `${id2}-harness`, label: html2`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id2}-harness`, "harness", route2.harness, workspace2), help: "The host keeps the models, the credentials, and the permissions." })}
 			${field({ id: `${id2}-name`, label: html2`Name <span class="sc-req">external system</span>`, control: nameInput(`${id2}-name`, "name", route2.name), help: html2`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.` })}
+			${service === "qa" ? field({ id: `${id2}-session`, label: "Session period in seconds", control: textInput({ id: `${id2}-session`, name: "sessionSeconds", value: route2.sessionSeconds === void 0 ? "" : String(route2.sessionSeconds), attrs: { type: "number", min: 60, max: 86400, placeholder: String(defaultSessionSeconds) } }), help: "A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600." }) : ""}
 			${field({ id: `${id2}-claim`, label: "Claim time in seconds", control: textInput({ id: `${id2}-claim`, name: "claimSeconds", value: route2.claimSeconds === void 0 ? "" : String(route2.claimSeconds), attrs: { type: "number", min: 1, max: 86400, placeholder: String(defaultClaimSeconds) } }), help: "A claim expires when no report comes in this time." })}
 			${service === "oracle" ? html2`<p class="sc-help">
 								Approval and acceptance stay with a person until you give each of them a route in Work
@@ -56260,12 +56561,14 @@ function routeFromForm(form, prefix2, oracle, claim4) {
   const harness = form.get(`${prefix2}harness`) ?? "";
   const name2 = (form.get(`${prefix2}name`) ?? "").trim();
   const seconds = (form.get(`${prefix2}claimSeconds`) ?? "").trim();
+  const session = (form.get(`${prefix2}sessionSeconds`) ?? "").trim();
   return {
     consumer,
     ...consumer === "builtin" && harness ? { harness } : {},
     ...consumer === "external" && name2 ? { name: name2 } : {},
     ...oracle && consumer === "builtin" && form.get(`${prefix2}confirmed`) === "on" ? { confirmed: "ai-oracle" } : {},
-    ...claim4 && seconds ? { claimSeconds: Number(seconds) } : {}
+    ...claim4 && seconds ? { claimSeconds: Number(seconds) } : {},
+    ...claim4 && session ? { sessionSeconds: Number(session) } : {}
   };
 }
 function servicesFromForm(current, form) {
@@ -56583,7 +56886,8 @@ var names = {
   target: "Target",
   "lease policy": "The lease rule",
   cleanup: "The cleanup of",
-  cleanups: "The owed cleanups"
+  cleanups: "The owed cleanups",
+  fence: "The fence of work"
 };
 function digest2(value2) {
   return createHash2("sha256").update(canonical(value2)).digest("hex").slice(0, 12);
@@ -56632,6 +56936,10 @@ function valuesOf(store, subject) {
     const { state } = loadWork(store, id2, /* @__PURE__ */ new Date());
     return { state: state.state, claim: state.attempt };
   }
+  if (kind === "fence")
+    return {
+      claims: openFences(store, id2).map((fence3) => fence3.claim).join(",")
+    };
   if (kind === "run") {
     const run3 = one(
       store,
@@ -56720,10 +57028,11 @@ function stampChange(store, stamps, proposalId) {
 // plugin/src/ui/peer.ts
 import { spawnSync as spawnSync9 } from "node:child_process";
 var loopback = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
-function peerPids(socket) {
+function peerPids(socket, lsof) {
   const { localPort, remotePort } = socket;
   if (!localPort || !remotePort || !loopback.includes(socket.remoteAddress ?? "")) return [];
-  const listed2 = spawnSync9("lsof", ["-nP", `-iTCP:${remotePort}`, "-sTCP:ESTABLISHED", "-Fpn"], {
+  if (!lsof) return "lsof is not in /usr/sbin or /usr/bin";
+  const listed2 = spawnSync9(lsof, ["-nP", `-iTCP:${remotePort}`, "-sTCP:ESTABLISHED", "-Fpn"], {
     encoding: "utf8",
     timeout: 5e3
   });
@@ -56923,6 +57232,7 @@ async function startUi(options4) {
   const hooks = createHooks(store, hookToken, options4);
   const workApi = createWorkApi(store, options4.workspace, options4.workTypes);
   const env = { ...options4.env ?? process.env };
+  const lsof = env.CHECKMATE_LSOF ?? systemProgram(["/usr/sbin/lsof", "/usr/bin/lsof"]);
   const workspace2 = realpathSync7(options4.workspace);
   const pendingModels = /* @__PURE__ */ new Map();
   const launchEnv = () => workspaceUiEnv(store, env);
@@ -57885,7 +58195,7 @@ data: ${matched.join(",") || "*"}
     ]);
   }
   function whyNotSender(request3) {
-    const pids = peerPids(request3.req.socket);
+    const pids = peerPids(request3.req.socket, lsof);
     if (typeof pids === "string")
       return `Checkmate could not check the process that sent this form: ${pids}. Install lsof, then send the form again.`;
     if (!pids.length)
@@ -61717,9 +62027,12 @@ var commands = {
       const work2 = reply2.data.work;
       const claim4 = reply2.data.claim;
       const runner = reply2.data.runner;
+      const host = reply2.data.hostSession;
       return {
         facts: {
           runner: runner?.state,
+          session: host?.state,
+          sessionText: host?.text,
           recovery: runner?.state === "stranded" ? runner.recovery : void 0,
           type: work2.type,
           subject: work2.subject,
@@ -61888,10 +62201,19 @@ var commands = {
     ),
     print: (reply2) => ({ facts: { state: reply2.data.state, recorded: reply2.data.recorded } })
   },
+  "work unfence": {
+    positionals: ["workId"],
+    flags: { reason: "value" },
+    required: ["reason"],
+    write: true,
+    run: (store, args, { actor }) => unfenceWork(store, actor, value(args, "workId"), value(args, "reason")),
+    print: (reply2) => ({ facts: { claims: reply2.data.claims.join(",") } })
+  },
   "work recover": {
     positionals: [],
     write: true,
     run: (store) => {
+      settleFences(store);
       const lost = endLostProcesses(store);
       const failures = settleEnded(store);
       return {
@@ -61965,6 +62287,7 @@ var commands = {
             lease.workId,
             lease.kind,
             lease.resourceId ?? "-",
+            ...lease.session ? [`session=${lease.session}`] : [],
             lease.text
           ]),
           ...board2.waiting.map((request3) => [
@@ -62611,7 +62934,7 @@ function run2(argv, given) {
     let reply2 = prepared ? prepared(store) : command.run(store, args, context2);
     if (command.write && workCommand) {
       if (name2 !== "work recover") endLostProcesses(store);
-      if (["work finish", "work fail", "work cancel"].includes(name2)) settleEnded(store);
+      if (["work finish", "work fail", "work cancel", "work unfence"].includes(name2)) settleEnded(store);
       dispatchWork(store, io.env);
     }
     if (command.action) reply2 = actionRecovery(command.action, reply2);

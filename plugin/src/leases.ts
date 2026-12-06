@@ -29,11 +29,14 @@ import { checkmateScript } from './sessions.ts'
 import {
 	addEvent as addWorkEvent,
 	endLostProcesses,
+	hostSessionState,
 	insertWork,
 	liveClaim,
 	loadWork,
 	openDuplicate,
+	openFences,
 	ownedRecords,
+	settleFences,
 	settlePending,
 	settleWork,
 	tokenWork,
@@ -88,7 +91,7 @@ type Unit = { kind: string; count: number }
 type OpenCleanup = { workId: string; state: string }
 type Hold = {
 	lease: Lease
-	why: 'held' | 'prepare' | 'processes' | 'cleanup' | 'factory'
+	why: 'held' | 'prepare' | 'fence' | 'processes' | 'cleanup' | 'factory'
 	detail?: string
 	// The open factory.cleanup work of a Factory grant, or null when none is requested.
 	cleanup?: OpenCleanup | null
@@ -424,6 +427,7 @@ function slotOf(store: Store, lease: Lease) {
 // the ID of its own grant, so a later grant, also one for the same data, waits for it.
 function holds(store: Store, instance?: { targetId: string; instanceId: string }): Hold[] {
 	const records = ownedRecords(store)
+	const fences = openFences(store)
 	const debts = owedCleanups(store).flatMap((item) => (item.leaseId ? [item.leaseId] : []))
 	const named = [...debts, ...openHooks(store.workspace, 'prepare')]
 	const rows = leases(
@@ -437,12 +441,15 @@ function holds(store: Store, instance?: { targetId: string; instanceId: string }
 		instance?.targetId ?? null,
 		instance?.targetId ?? null,
 		instance?.instanceId ?? null,
-		JSON.stringify(records.map((record) => record.workId)),
+		JSON.stringify([...records, ...fences].map((record) => record.workId)),
 		JSON.stringify(named)
 	)
 	return rows.flatMap((lease): Hold[] => {
 		const slot = slotOf(store, lease)
 		if (!lease.released) return [{ lease, why: 'held', prepare: slot && prepareWork(store, slot, new Date()) }]
+		// A fence comes first: only the host session or a person ends it, and it names how.
+		const fence = fences.find((item) => item.workId === lease.workId && item.claim === lease.claim)
+		if (fence) return [{ lease, why: 'fence', detail: fence.cause }]
 		const prepare = slot && prepareLives(store, slot)
 		if (prepare) return [{ lease, why: 'prepare', detail: prepare }]
 		if (records.some((record) => record.workId === lease.workId && record.claim === lease.claim))
@@ -466,6 +473,8 @@ export function leaseInUse(store: Store, leaseId: string): string | undefined {
 	const prepare = prepareLives(store, slot)
 	if (prepare)
 		return `the prepare command of work ${slot.workId} can still run: ${prepare}. Run checkmate work recover.`
+	if (openFences(store, slot.workId).some((fence) => fence.claim === slot.claim))
+		return `the host session of work ${slot.workId} has not confirmed that its agents ended. To free it now: checkmate work unfence ${slot.workId} --reason "<why>".`
 	if (ownedRecords(store).some((record) => record.workId === slot.workId && record.claim === slot.claim))
 		return `the processes of work ${slot.workId} are not proven gone. Run checkmate work recover.`
 	return undefined
@@ -500,7 +509,10 @@ function holdText({ lease, why, detail, cleanup, prepare }: Hold) {
 		return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare.workId} (factory.prepare) ended as ${prepare.state}. The next lease request of work ${lease.workId} gives the slot back. To free it now: checkmate work cancel ${lease.workId} --reason "<why>".`
 	if (why === 'held' && prepare)
 		return `Work ${lease.workId} holds ${resourceText(lease)}. It waits for Factory to prepare the data: work ${prepare.workId} (factory.prepare) is ${prepare.state}.`
-	if (why === 'held') return `Work ${lease.workId} holds ${resourceText(lease)}.`
+	if (why === 'held')
+		return `Work ${lease.workId} holds ${resourceText(lease)}. Wait for the work, or stop it: checkmate work cancel ${lease.workId} --reason "<why>".`
+	if (why === 'fence')
+		return `Work ${lease.workId} gave back ${resourceText(lease)}, but the host session has not confirmed that its agents ended. The claim ended: ${detail}. The next step of that session confirms it, or the hold ends one session period after the end. To free it now: checkmate work unfence ${lease.workId} --reason "<why>".`
 	if (why === 'prepare')
 		return `Work ${lease.workId} gave back ${resourceText(lease)}, but its prepare command can still run: ${detail}. Run checkmate work recover.`
 	if (why === 'processes')
@@ -586,7 +598,7 @@ function availability(
 		position: 1,
 		// A hold that is not a live lease ends when the recovery ends the processes and runs the cleanup. The
 		// recovery does not do the open cleanup work of Factory.
-		recoverable: blocking.some((hold) => hold.why !== 'held' && !hold.cleanup),
+		recoverable: blocking.some((hold) => hold.why !== 'held' && hold.why !== 'fence' && !hold.cleanup),
 	}
 }
 
@@ -893,6 +905,7 @@ function decideRequest(
 // owes. So a request never waits on a consumer that is gone. checkmate work recover does the same.
 export function recover(store: Store) {
 	settleWork(store)
+	settleFences(store)
 	endLostProcesses(store)
 	settleEnded(store)
 }
@@ -1337,6 +1350,7 @@ export function leaseBoard(store: Store) {
 		...shown(store, hold.lease),
 		holds: hold.why,
 		text: holdText(hold),
+		session: hostSessionState(store, hold.lease.workId)?.state ?? null,
 		prepareWork: hold.prepare?.workId ?? null,
 	}))
 	const waitingLeases = leases(store, waitingRows)

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from '../context.ts'
@@ -10,8 +12,19 @@ import { fixture } from '../fixture.ts'
 import { closeStore, openStore, type Store } from '../../plugin/src/store.ts'
 import { nextActions } from '../../plugin/src/agents.ts'
 import { explorationState } from '../../plugin/src/explorers.ts'
-import { saveWorkspaceHarness } from '../../plugin/src/settings.ts'
-import { claimBuiltinWork, dispatchWork, nextWork, showWork, takeWork } from '../../plugin/src/work.ts'
+import { defaultSessionSeconds, saveWorkspaceHarness } from '../../plugin/src/settings.ts'
+import { claudeSessionName } from '../../plugin/src/sessions.ts'
+import {
+	claimBuiltinWork,
+	dispatchWork,
+	nextWork,
+	showWork,
+	stateOfWork,
+	takeWork,
+	workDetail,
+} from '../../plugin/src/work.ts'
+import { leaseBoard, recover } from '../../plugin/src/leases.ts'
+import { createHooks } from '../../plugin/src/ui/hooks.ts'
 import { claimTokenPath, keepClaimToken, sessionTokenPath } from '../../plugin/src/work-claims.ts'
 
 type Row = Record<string, string | number | null>
@@ -102,7 +115,7 @@ async function session(t: TestContext) {
 	writeFileSync(join(workspace, 'cleanup.mjs'), cleanupScript)
 	const app = await fixture()
 	t.after(() => app.close())
-	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude' }
+	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude', ...host }
 	const outputs: string[] = []
 	const run = async (...args: string[]) => {
 		const result = await command(workspace, env, args)
@@ -183,6 +196,9 @@ async function session(t: TestContext) {
 	return { workspace, env, run, ok, query, start, answer, drive, folder, opened, lines, counts, outputs }
 }
 
+// The environment of the host session, for a step that the test calls in its own process.
+const host = { [claudeSessionName]: 'host-1' }
+
 function claimedEvents(query: (sql: string) => Promise<Row[]>, workId: string) {
 	return query(`SELECT who, detail FROM work_events WHERE work_id = '${workId}' AND step = 'claimed'`)
 }
@@ -241,7 +257,7 @@ test('S2: the first step claims the work as a session of qa:claude, the token is
 	const detail = JSON.parse(String(claims[0].detail))
 	assert.deepEqual(
 		[claims[0].who, detail.kind, detail.consumer, detail.claimSeconds],
-		['qa:claude', 'session', 'qa:claude', 28800]
+		['qa:claude', 'session', 'qa:claude', defaultSessionSeconds]
 	)
 	const path = sessionTokenPath(workspace, started.workId)
 	assert.equal(statSync(path).mode & 0o777, 0o600)
@@ -340,7 +356,7 @@ test('S4: a step from a process with the owner mark is refused and writes nothin
 	const store = opened()
 	const later = new Date(Date.now() + 9 * 3600 * 1000)
 	assert.throws(
-		() => atTime(later, () => nextActions(store, 'oracle', id, {})),
+		() => atTime(later, () => nextActions(store, 'oracle', id, host)),
 		/expired: the claim of this session ended with no result/
 	)
 	const events = showWork(store, started.workId).data.events as Array<{ step: string }>
@@ -391,7 +407,9 @@ test('S5: the prepare command runs once, at the grant in explore next; the clean
 	assert.match(marker, /^qa-/)
 	const waiting = await ok('explore', 'next', second.explorationId)
 	assert.deepEqual(waiting.actions, [{ action: 'wait', line: 'wait 5', retryAfterSeconds: 5 }])
-	assert.deepEqual(waiting.reasons, [`Work ${first.workId} holds a slot of shop/local.`])
+	assert.deepEqual(waiting.reasons, [
+		`Work ${first.workId} holds a slot of shop/local. Wait for the work, or stop it: checkmate work cancel ${first.workId} --reason "<why>".`,
+	])
 	assert.match(waiting.hint, new RegExp(`explore next ${second.explorationId} again after 5 seconds`))
 	assert.equal(
 		(
@@ -477,6 +495,8 @@ test('S6: the exploration ends as its work ends, in one transaction: completed w
 	await ok('explore', 'stop', stopped.explorationId, '--reason', 'Wrong build.')
 	assert.deepEqual(await ends(stopped.explorationId, stopped.workId, 'stop'), ['completed', 'cancelled'])
 	assert.equal((await ok('explore', 'status', stopped.explorationId)).state, 'stopped')
+	// The next step of the stopped session confirms that its agents ended, and so frees the slot.
+	assert.equal((await run('explore', 'next', stopped.explorationId)).code, 1)
 
 	const expired = await start('cart', 'b4')
 	await ok('explore', 'next', expired.explorationId)
@@ -484,7 +504,7 @@ test('S6: the exploration ends as its work ends, in one transaction: completed w
 	assert.throws(
 		() =>
 			atTime(new Date(Date.now() + 9 * 3600 * 1000), () =>
-				nextActions(store, 'oracle', expired.explorationId, {})
+				nextActions(store, 'oracle', expired.explorationId, host)
 			),
 		/expired/
 	)
@@ -685,4 +705,207 @@ test('S9: each task of an agent with a shell has the owner mark of the current c
 		assert.ok(!text.includes(mark), 'A follow-up task has the mark of the ended claim.')
 	}
 	await ok('work', 'cancel', follow.workId, '--reason', 'Done.')
+})
+
+test('S10: the claim of a session belongs to one host session: a step of a second host session is refused and does not read the token, a step with no host session ID is refused, a public claim of the kind session is refused, and the first session goes on — a session that two hosts serve, or an agent that claims as a session.', async ({
+	t,
+}) => {
+	const { workspace, env, run, ok, start, counts } = await session(t)
+	const started = await start()
+	const id = started.explorationId
+	const claim = await run('work', 'claim', started.workId, '--consumer', 'qa:claude', '--kind', 'session')
+	assert.equal(claim.code, 1, claim.output)
+	assert.match(claim.output, /Only a host session makes a claim of the kind session\./)
+
+	const first = await ok('explore', 'next', id)
+	const before = await counts()
+	const other = await command(workspace, { ...env, [claudeSessionName]: 'host-2' }, ['explore', 'next', id])
+	assert.equal(other.code, 1, other.output)
+	assert.match(other.output, /claimed by another session\. This session does not hold the claim\./)
+	assert.match(other.output, new RegExp(`checkmate explore stop ${id}`))
+	const bare: NodeJS.ProcessEnv = { ...env }
+	delete bare[claudeSessionName]
+	const none = await command(workspace, bare, ['explore', 'started', id, first.actions[0].name])
+	assert.equal(none.code, 1, none.output)
+	assert.match(none.output, /Only a Claude Code host session runs the steps of a session test\./)
+	assert.deepEqual(await counts(), before)
+	assert.ok(existsSync(sessionTokenPath(workspace, started.workId)), 'A refused session removed the token.')
+	await ok('explore', 'started', id, first.actions[0].name)
+})
+
+test('S11: eight explore next calls at once never hand out one tester task twice — two agents that run the same task.', async ({
+	t,
+}) => {
+	const { run, ok, query, start, answer } = await session(t)
+	const started = await start('cart', 'b1', 'normal')
+	const id = started.explorationId
+	await answer(id, (await ok('explore', 'next', id)).actions)
+	const calls = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8].map(() => run('explore', 'next', id)))
+	const given = calls
+		.filter((call) => call.code === 0)
+		.flatMap((call) => (call.body.actions as Action[]).filter((action) => action.step === 'study'))
+		.map((action) => action.name)
+	assert.deepEqual(given.sort(), ['a1', 'a2'], calls.map((call) => call.output).join('\n'))
+	const actions = await query(
+		`SELECT explorer, count(*) AS n FROM exploration_events WHERE exploration_id = '${id}' AND step = 'action' GROUP BY explorer HAVING n > 1`
+	)
+	assert.deepEqual(actions, [])
+})
+
+test('S12: after a stop, each step of the session is refused and writes nothing, the lease stays held and names work unfence, and another work waits; the first refused step confirms the end, and the other work gets the slot — a session whose agents still act on a target that another test resets.', async ({
+	t,
+}) => {
+	const { run, ok, query, start, counts } = await session(t)
+	const stopped = await start('p1')
+	const other = await start('p2')
+	const first = await ok('explore', 'next', stopped.explorationId)
+	await ok('explore', 'started', stopped.explorationId, first.actions[0].name)
+	await ok('explore', 'stop', stopped.explorationId, '--reason', 'Wrong build.')
+
+	const board = await ok('lease', 'list')
+	const [held] = board.held.filter((lease: { workId: string }) => lease.workId === stopped.workId)
+	assert.equal(held.holds, 'fence', JSON.stringify(board.held))
+	assert.match(held.text, new RegExp(`checkmate work unfence ${stopped.workId} --reason`))
+	assert.equal(held.session, 'fenced')
+	const shown = await ok('work', 'show', stopped.workId)
+	assert.equal(shown.hostSession.state, 'fenced')
+	const waiting = await ok('explore', 'next', other.explorationId)
+	assert.equal(waiting.actions[0].action, 'wait')
+	assert.match(waiting.reasons.join(' '), new RegExp(`checkmate work unfence ${stopped.workId}`))
+
+	const before = await counts()
+	const steps = [
+		['explore', 'done', stopped.explorationId, first.actions[0].name, first.actions[0].step, '--agent', 'x'],
+		['explore', 'started', stopped.explorationId, first.actions[0].name],
+		['explore', 'pause', stopped.explorationId, '--reason', 'Ask the oracle.'],
+		['explore', 'next', stopped.explorationId],
+	]
+	for (const step of steps) {
+		const result = await run(...step)
+		assert.equal(result.code, 1, result.output)
+		assert.match(result.output, /was stopped by oracle/)
+	}
+	// The first refused step stored the confirmation, and nothing else.
+	const after = await counts()
+	assert.deepEqual([after.events, after.work], [before.events, Number(before.work) + 1])
+	const [unfenced] = await query(
+		`SELECT detail ->> '$.cause' AS cause FROM work_events WHERE work_id = '${stopped.workId}' AND step = 'unfenced'`
+	)
+	assert.equal(unfenced.cause, 'acknowledged')
+	const granted = await ok('explore', 'next', other.explorationId)
+	assert.equal(granted.actions[0].name, 'rules')
+})
+
+test('S13: a silent session: one session period after its last call the claim has a stored expiry and the slot stays held, two periods after it the slot is free; a person frees a fenced slot early with work unfence and a reason — a dead host that holds the target for ever, or a target freed while its agents can act.', async ({
+	t,
+}) => {
+	const { workspace, env, run, ok, start, opened } = await session(t)
+	const silent = await start('p1')
+	await ok('explore', 'next', silent.explorationId)
+	const store = opened()
+	const period = defaultSessionSeconds * 1000
+	atTime(new Date(Date.now() + period + 5000), () => recover(store))
+	assert.equal(stateOfWork(store, silent.workId), 'expired')
+	const fenced = leaseBoard(store).held.filter((lease) => lease.workId === silent.workId)
+	assert.deepEqual(
+		fenced.map((lease) => [lease.holds, lease.session]),
+		[['fence', 'expired']]
+	)
+	atTime(new Date(Date.now() + 2 * period + 10000), () => recover(store))
+	assert.deepEqual(
+		leaseBoard(store).held.filter((lease) => lease.workId === silent.workId),
+		[]
+	)
+
+	const stopped = await start('p2')
+	await ok('explore', 'next', stopped.explorationId)
+	await ok('explore', 'stop', stopped.explorationId, '--reason', 'Wrong build.')
+	const fromAgent = await command(workspace, { ...env, CHECKMATE_OWNER: 'a1b2c3' }, [
+		'work',
+		'unfence',
+		stopped.workId,
+		'--reason',
+		'The agents are gone.',
+	])
+	assert.equal(fromAgent.code, 1, fromAgent.output)
+	const noReason = await run('work', 'unfence', stopped.workId)
+	assert.equal(noReason.code, 1, noReason.output)
+	assert.deepEqual((await ok('work', 'unfence', stopped.workId, '--reason', 'I closed the browsers.')).claims, [1])
+	assert.equal((await ok('lease', 'list')).held.length, 0)
+	const again = await run('work', 'unfence', stopped.workId, '--reason', 'Again.')
+	assert.equal(again.code, 1, again.output)
+})
+
+test('S14: a paused session shows as paused in work show and lease list, and its claim runs for the period of a person — a paused test that a person cannot tell from a dead host.', async ({
+	t,
+}) => {
+	const { ok, start, opened } = await session(t)
+	const started = await start()
+	await ok('explore', 'next', started.explorationId)
+	const silent = await ok('work', 'show', started.workId)
+	assert.equal(silent.hostSession.state, 'silent')
+	await ok('explore', 'pause', started.explorationId, '--reason', 'Does the promotion stack?')
+	const shown = await ok('work', 'show', started.workId)
+	assert.equal(shown.hostSession.state, 'paused')
+	assert.match(shown.hostSession.text, /waits for the oracle/)
+	assert.ok(Date.parse(shown.claim.expiresAt) > Date.now() + defaultSessionSeconds * 1000)
+	const held = (await ok('lease', 'list')).held.filter((lease: { workId: string }) => lease.workId === started.workId)
+	assert.deepEqual(
+		held.map((lease: { session: string }) => lease.session),
+		['paused']
+	)
+	assert.equal(workDetail(opened(), started.workId).hostSession?.state, 'paused')
+})
+
+test('S15: the activity hook writes nothing for the testers of a work that has no live claim — a line that a stopped test writes.', async ({
+	t,
+}) => {
+	const { workspace, ok, query, opened } = await session(t)
+	const host = fakeClaude(t, { rules: [rule], tester: '!sleep' })
+	const env = { ...process.env, ...host.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude' }
+	await ok('plan', 'open', 'quote', '--target', 'shop', '--objective', 'Test the quote.', '--source', 'ticket.md')
+	const result = await command(workspace, env, [
+		'explore',
+		'start',
+		'quote',
+		'--build',
+		'b1',
+		'--level',
+		'smoke',
+		'--allow',
+		'Read',
+	])
+	assert.equal(result.code, 0, result.output)
+	const started = result.body as { workId: string; explorationId: string }
+	let explorer = ''
+	await until(async () => {
+		const [launch] = await query(
+			`SELECT explorer FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'launch'`
+		)
+		explorer = String(launch?.explorer ?? '')
+		return explorer !== ''
+	}, 'No tester launched.')
+	await ok('work', 'cancel', started.workId, '--reason', 'Done.')
+	const count = async () =>
+		(
+			await query(
+				`SELECT count(*) AS n FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'activity'`
+			)
+		)[0].n
+	const before = await count()
+	const hooks = createHooks(opened(), 'secret', { activityMilliseconds: 0, log: () => {} })
+	const server = createServer((req, res) => void hooks.handle(req, res, new URL(req.url!, 'http://x').pathname))
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+	t.after(() => {
+		hooks.close()
+		server.close()
+	})
+	const { port } = server.address() as AddressInfo
+	const answer = await fetch(`http://127.0.0.1:${port}/hooks/activity/${started.explorationId}/${explorer}`, {
+		method: 'POST',
+		headers: { authorization: 'Bearer secret', 'content-type': 'application/json' },
+		body: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }),
+	})
+	assert.equal(answer.status, 200)
+	assert.equal(await count(), before)
 })

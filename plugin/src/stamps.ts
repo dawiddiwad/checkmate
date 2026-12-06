@@ -13,7 +13,7 @@ import { owedCleanups } from './resets.ts'
 import { servicesSetting } from './settings.ts'
 import { requireCondition } from './contracts.ts'
 import { canonical, one, type Store } from './store.ts'
-import { loadWork } from './work.ts'
+import { loadWork, openFences } from './work.ts'
 
 export type Stamp = Subject & { values: Record<string, string | number> }
 
@@ -30,6 +30,7 @@ const names: Record<Subject['kind'], string> = {
 	'lease policy': 'The lease rule',
 	cleanup: 'The cleanup of',
 	cleanups: 'The owed cleanups',
+	fence: 'The fence of work',
 }
 
 function digest(value: unknown) {
@@ -87,6 +88,12 @@ function valuesOf(store: Store, subject: Subject): Stamp['values'] {
 		const { state } = loadWork(store, id, new Date())
 		return { state: state.state, claim: state.attempt }
 	}
+	if (kind === 'fence')
+		return {
+			claims: openFences(store, id)
+				.map((fence) => fence.claim)
+				.join(','),
+		}
 	if (kind === 'run') {
 		const run = one<{ sha256: string | null }>(
 			store,

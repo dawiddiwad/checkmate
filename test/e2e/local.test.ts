@@ -10,7 +10,6 @@ import {
 	readdirSync,
 	realpathSync,
 	rmSync,
-	symlinkSync,
 	writeFileSync,
 } from 'node:fs'
 import { createServer, get } from 'node:http'
@@ -24,13 +23,6 @@ import { directory, root } from '../support.ts'
 import { binary, project } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { fixture } from '../fixture.ts'
-
-// A PATH with only ps: a command of a person reads its parent processes with ps, and finds no other program.
-function onlyPs(t: TestContext) {
-	const bin = directory(t)
-	symlinkSync(existsSync('/bin/ps') ? '/bin/ps' : '/usr/bin/ps', join(bin, 'ps'))
-	return bin
-}
 
 function command(workspace: string, env: NodeJS.ProcessEnv, ...args: string[]) {
 	return inputCommand(workspace, env, '', ...args)
@@ -856,7 +848,7 @@ test('Recover after missing host or missing ticket source — unexplained partia
 	t,
 }) => {
 	const workspace = directory(t)
-	const env = { ...process.env, PATH: onlyPs(t), CHECKMATE_HARNESS: 'pi', CHECKMATE_ACTOR: 'oracle' }
+	const env = { ...process.env, PATH: '', CHECKMATE_HARNESS: 'pi', CHECKMATE_ACTOR: 'oracle' }
 	const base = [
 		'test',
 		'cart',
@@ -5035,13 +5027,7 @@ fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r
 	await ok('target', 'instance', 'add', 'shop', 'local', '--entry', `web=${app.baseUrl}`)
 	await ok('plan', 'approve', 'ticket@1', '--rationale', 'Run the rule.')
 	await ok('run', 'begin', 'run-1', 'ticket@1', '--build', 'fixed', '--instance', 'local', '--tests', 'T1')
-	const missing = await invoke(entry, workspace, { ...env, PATH: onlyPs(t) }, '', [
-		'qa',
-		'execute',
-		'run-1',
-		'--wait',
-		'60',
-	])
+	const missing = await invoke(entry, workspace, { ...env, PATH: '' }, '', ['qa', 'execute', 'run-1', '--wait', '60'])
 	assert.equal(missing.code, 1, missing.output)
 	assert.match(missing.output, /No claude executable on PATH\. Nothing changed\./)
 	assert.equal((await ok('query', 'SELECT count(*) AS n FROM runs')).rows[0].n, 1)

@@ -21623,13 +21623,6 @@ function resultAcceptance(store, run2, sha256) {
 function findingsRunId(explorationId) {
   return `findings-${explorationId}`;
 }
-function planFindingsRuns(store, planId) {
-  return new Set(
-    all(store, "SELECT exploration_id FROM explorations WHERE plan_id = ?", planId).map(
-      (row2) => findingsRunId(row2.exploration_id)
-    )
-  );
-}
 function evidenceText(claim3) {
   return [`Observed: ${claim3.actual}`, `Steps: ${claim3.steps ?? "none recorded"}`].join("\n");
 }
@@ -22014,6 +22007,10 @@ function cleanRules(store, planId, build) {
     reasons2.push(`Question ${question.id} is open: ${question.question}`);
   if (planFollowActions(store, explorations, build).some((item) => item.build === build && item.recommended))
     reasons2.push(`Build ${build} has answers that no follow-up tested.`);
+  for (const { runId, finding } of openDefects(finalizedResults(store, planId), rejectedRuns(store, planId)))
+    reasons2.push(
+      `Run ${runId} has an open defect ${finding.id}: ${finding.title}. Retest it on a build with the fix.`
+    );
   const rules = planRules(store, planId).rules;
   const plan = one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId) ? planRevision(store, planId).plan : null;
   const criteria = criteriaOnBuild(store, planId, build, keep);
@@ -27654,14 +27651,10 @@ function testCommand(store, planId, build, testedExplorationId) {
   const instance = instances.length === 1 ? "" : ` --instance ${testedInstance && instances.some((item) => item.instanceId === testedInstance) ? testedInstance : "<instanceId>"}`;
   return `checkmate test ${planId} --build ${shellWord(build)}${instance} --allow Read --allow Bash`;
 }
-function overlaidInLoop(store, planId, base2) {
+function overlaidInLoop(base2) {
   if (overlaid.includes(base2.state)) return true;
   if (base2.state === "needs_answers")
     return base2.approval !== "pending" && !base2.gaps.some((gap) => gap.severity === "blocking");
-  if (base2.state === "defects_open") {
-    const findings = planFindingsRuns(store, planId);
-    return base2.defects.every((defect) => findings.has(defect.runId));
-  }
   return false;
 }
 function exploredLoop(store, planId, revision, clean, explorations, answers) {
@@ -27710,7 +27703,7 @@ function loopStatus(store, planId) {
   };
   const extra = { mode, clean, explorations, claims, questions, follows, followActions };
   const explored = checked !== null && base2.revision !== null;
-  if (!(explored ? overlaidInLoop(store, planId, base2) : overlaid.includes(base2.state))) return { ...base2, ...extra };
+  if (!(explored ? overlaidInLoop(base2) : overlaid.includes(base2.state))) return { ...base2, ...extra };
   const running3 = explorations.filter((item) => runningExploration.includes(item.state));
   const paused = running3.filter((item) => item.paused);
   if (paused.length)

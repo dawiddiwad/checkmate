@@ -1,5 +1,4 @@
 import type { Reply, Store } from './store.ts'
-import { all } from './store.ts'
 import { explorationRow, factoryStates, planClaims } from './journal.ts'
 import { harvestExploration } from './harvest.ts'
 import { planRevision } from './plans.ts'
@@ -9,14 +8,6 @@ type Claim = ReturnType<typeof planClaims>[number]
 
 export function findingsRunId(explorationId: string) {
 	return `findings-${explorationId}`
-}
-
-export function planFindingsRuns(store: Store, planId: string) {
-	return new Set(
-		all<{ exploration_id: string }>(store, 'SELECT exploration_id FROM explorations WHERE plan_id = ?', planId).map(
-			(row) => findingsRunId(row.exploration_id)
-		)
-	)
 }
 
 function evidenceText(claim: Claim) {

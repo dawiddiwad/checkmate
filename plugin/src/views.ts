@@ -59,7 +59,7 @@ import {
 } from './runs.ts'
 import type { RunRow } from './runs.ts'
 import { findInstance, instanceList, targetRevision } from './targets.ts'
-import { findingsRunId, planFindingsRuns } from './findingsRun.ts'
+import { findingsRunId } from './findingsRun.ts'
 import { buildWait, planMode } from './plan-mode.ts'
 import { cleanRules, latestPlanBuild, promotedRevision } from './promotion.ts'
 import { owedLines } from './cleanups.ts'
@@ -982,14 +982,10 @@ function testCommand(store: Store, planId: string, build: string, testedExplorat
 
 type Base = ReturnType<typeof checkStatus>
 
-function overlaidInLoop(store: Store, planId: string, base: Base) {
+function overlaidInLoop(base: Base) {
 	if (overlaid.includes(base.state)) return true
 	if (base.state === 'needs_answers')
 		return base.approval !== 'pending' && !base.gaps.some((gap) => gap.severity === 'blocking')
-	if (base.state === 'defects_open') {
-		const findings = planFindingsRuns(store, planId)
-		return base.defects.every((defect) => findings.has(defect.runId))
-	}
 	return false
 }
 
@@ -1049,7 +1045,7 @@ function loopStatus(store: Store, planId: string) {
 	}
 	const extra = { mode, clean, explorations, claims, questions, follows, followActions }
 	const explored = checked !== null && base.revision !== null
-	if (!(explored ? overlaidInLoop(store, planId, base) : overlaid.includes(base.state))) return { ...base, ...extra }
+	if (!(explored ? overlaidInLoop(base) : overlaid.includes(base.state))) return { ...base, ...extra }
 	const running = explorations.filter((item) => runningExploration.includes(item.state))
 	const paused = running.filter((item) => item.paused)
 	if (paused.length)

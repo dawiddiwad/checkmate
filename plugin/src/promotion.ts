@@ -2,7 +2,17 @@ import type { Store } from './store.ts'
 import type { Plan } from './types.ts'
 import { all, canonical, completed, digest, execute, one, write } from './store.ts'
 import { requireBuild, requireCondition, requireText, requireWellFormed, revisionReference } from './contracts.ts'
-import { openPlanGaps, planApproval, planCandidate, planRequest, planRevision, storeEdit } from './plans.ts'
+import {
+	finalizedResults,
+	openDefects,
+	openPlanGaps,
+	planApproval,
+	planCandidate,
+	planRequest,
+	planRevision,
+	rejectedRuns,
+	storeEdit,
+} from './plans.ts'
 import { resultAcceptance, runResult, runState } from './runs.ts'
 import { approvalLabel, explorationStates, mergedEntries, planFollowActions, planStatus } from './views.ts'
 import { planRules, ruleTextSha256 } from './rules.ts'
@@ -98,6 +108,10 @@ export function cleanRules(store: Store, planId: string, build: string) {
 		reasons.push(`Question ${question.id} is open: ${question.question}`)
 	if (planFollowActions(store, explorations, build).some((item) => item.build === build && item.recommended))
 		reasons.push(`Build ${build} has answers that no follow-up tested.`)
+	for (const { runId, finding } of openDefects(finalizedResults(store, planId), rejectedRuns(store, planId)))
+		reasons.push(
+			`Run ${runId} has an open defect ${finding.id}: ${finding.title}. Retest it on a build with the fix.`
+		)
 	const rules = planRules(store, planId).rules
 	const plan = one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', planId)
 		? planRevision(store, planId).plan

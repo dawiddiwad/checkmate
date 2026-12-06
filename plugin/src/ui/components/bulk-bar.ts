@@ -1,7 +1,7 @@
 import { html, join } from '../html.ts'
 import { button } from './button.ts'
 
-const actions = ['accept', 'right', 'defer', 'handoff', 'copy', 'allow', 'deny']
+const actions = ['accept', 'right', 'defer', 'fix', 'copy', 'allow', 'deny']
 
 export function bulkBar({ planId, csrf }: { planId: string; csrf: string }) {
 	const action = (name: string, label = '') =>

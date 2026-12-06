@@ -217,6 +217,7 @@ export function requestFactoryFix(
 					factoryStates.includes(claim.state),
 					`Claim ${id} is ${claim.state}. Factory fixes an observed, confirmed, or accepted claim.`
 				)
+				requireCondition(claim.open, `Claim ${id} is closed. Factory fixes an open claim.`)
 			}
 			claimIds = given
 			runIds = []

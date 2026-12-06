@@ -19502,6 +19502,7 @@ function requestFactoryFix(store, actor, request3, env) {
           factoryStates.includes(claim3.state),
           `Claim ${id2} is ${claim3.state}. Factory fixes an observed, confirmed, or accepted claim.`
         );
+        requireCondition(claim3.open, `Claim ${id2} is closed. Factory fixes an open claim.`);
       }
       claimIds = given;
       runIds = [];

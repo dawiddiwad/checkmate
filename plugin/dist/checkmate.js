@@ -624,6 +624,7 @@ CREATE INDEX leases_work ON leases (work_id);
 CREATE INDEX lease_events_lease ON lease_events (lease_id, step);
 CREATE INDEX work_dedupe_key ON work (dedupe_key);
 CREATE INDEX work_events_work ON work_events (work_id, step);
+CREATE INDEX work_events_operation ON work_events (operation_id);
 CREATE INDEX approvals_subject ON approvals (subject_kind, subject_id);
 CREATE INDEX runs_plan ON runs (plan_id);
 CREATE INDEX explorations_plan ON explorations (plan_id);
@@ -30086,9 +30087,15 @@ function operationRow(row2) {
 function changesAfter(store, rowid) {
   return all(
     store,
-    "SELECT rowid, id, subjects FROM operations WHERE rowid > ? ORDER BY rowid",
+    `SELECT o.rowid, o.id, o.subjects, (SELECT json_group_array(DISTINCT 'work:' || e.work_id)
+			FROM work_events e WHERE e.operation_id = o.id) AS works
+		FROM operations o WHERE o.rowid > ? ORDER BY o.rowid`,
     rowid
-  ).map((row2) => ({ rowid: row2.rowid, id: row2.id, subjects: JSON.parse(row2.subjects) }));
+  ).map((row2) => ({
+    rowid: row2.rowid,
+    id: row2.id,
+    subjects: [.../* @__PURE__ */ new Set([...JSON.parse(row2.subjects), ...JSON.parse(row2.works)])]
+  }));
 }
 function evidenceBytes(store, id2) {
   const row2 = one(
@@ -30567,7 +30574,14 @@ var sources = {
       plan: `(SELECT subject FROM work WHERE work_id = ${row2}.work_id)`,
       categories: ["gaps", "claims"],
       when: `(SELECT type FROM work WHERE work_id = ${row2}.work_id) IN ('qa.explore', 'qa.follow') AND ${row2}.step IN ('done', 'follow', 'followed')`
-    }
+    },
+    // An oracle work that ends (cancel, fail, expire) can leave its wait with no work. A body that is not
+    // JSON gives no plan, so every wait.
+    ...waitTypes.map((type) => ({
+      plan: `(SELECT CASE WHEN json_valid(body) THEN body ->> '$.input.planId' END FROM work WHERE work_id = ${row2}.work_id)`,
+      categories: [categoryOf[type]],
+      when: `(SELECT type FROM work WHERE work_id = ${row2}.work_id) = '${type}' AND ${row2}.step != 'progress'`
+    }))
   ],
   operations: () => [],
   blobs: () => [],
@@ -37090,8 +37104,8 @@ var short = (text3) => (text3 ?? "").length > 120 ? `${(text3 ?? "").slice(0, 11
 function claimDecisions(store, planId) {
   const rows3 = all(
     store,
-    "SELECT subject_id, verdict, actor, rationale FROM approvals WHERE subject_kind = 'claim' AND subject_id LIKE ? ORDER BY rowid",
-    `${planId}:%`
+    "SELECT subject_id, verdict, actor, rationale FROM approvals WHERE subject_kind = 'claim' AND instr(subject_id, ?) = 1 ORDER BY rowid",
+    `${planId}:`
   );
   const decided = /* @__PURE__ */ new Map();
   for (const row2 of rows3)
@@ -37593,13 +37607,13 @@ var softRefusalTexts = [
 function priorSoftRefusal(store, planId) {
   const last = one(
     store,
-    "SELECT max(rowid) AS id FROM operations WHERE subjects LIKE ? AND command = 'plan save' AND status = 'completed'",
-    `%"plan:${planId}"%`
+    "SELECT max(rowid) AS id FROM operations WHERE instr(subjects, ?) AND command = 'plan save' AND status = 'completed'",
+    `"plan:${planId}"`
   );
   const refused2 = all(
     store,
-    "SELECT response FROM operations WHERE response LIKE ? AND command = 'plan save' AND status = 'rejected' AND rowid > ?",
-    `%"subject":"${planId}"%`,
+    "SELECT response FROM operations WHERE instr(response, ?) AND command = 'plan save' AND status = 'rejected' AND rowid > ?",
+    `"subject":"${planId}"`,
     last?.id ?? 0
   );
   return refused2.some((row2) => softRefusalTexts.some((text3) => row2.response.includes(text3)));

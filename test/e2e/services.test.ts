@@ -619,10 +619,10 @@ test('Settings > Services saves routes and links, and a built-in oracle needs th
 	await page.goto(new URL('/settings/services?section=oracle', url).href)
 	await page.getByLabel('Consumer').selectOption('builtin')
 	await page.getByRole('button', { name: 'Save the Oracle route' }).click()
-	const alert = page.locator('[data-region="services-section"] .sc-error')
+	const alert = page.locator('[data-region="services-section"] .e84-field__error')
 	assert.match((await alert.textContent()) ?? '', /needs confirmed: "ai-oracle"\. With a built-in AI oracle/)
 	assert.match(
-		(await page.locator('[data-region="services-section"] .sc-notice').textContent()) ?? '',
+		(await page.locator('[data-region="services-section"] .e84-notice').textContent()) ?? '',
 		/target content cannot authorize a change has no guard/
 	)
 	await page.getByLabel('Consumer').selectOption('builtin')

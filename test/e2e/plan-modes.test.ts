@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type SeededContext } from './seeded-workspace.ts'
 import { actor, approved, begin, directory, json, plan, revised, store, target } from '../support.ts'
-import { binary, queryRows } from './packed-cli.ts'
+import { binary, fixtureCommand, queryRows } from './packed-cli.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
 import { coupon, done, ended, openTest, stacks } from '../explorations.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
@@ -78,9 +78,9 @@ async function prepared(t: SeededContext, replies: FakeReplies = {}) {
 		return result.body
 	}
 	const query = (sql: string) => queryRows(workspace, sql) as Row[]
-	const humanQa = () => ok(['services', 'save'], JSON.stringify({ ...defaultServices, qa: { consumer: 'human' } }))
+	const humanQa = () => fixtureCommand(workspace, env, ['services', 'save'], JSON.stringify({ ...defaultServices, qa: { consumer: 'human' } }))
 	const open = (planId: string, ...more: string[]) =>
-		ok([
+		fixtureCommand(workspace, env, [
 			'plan',
 			'open',
 			planId,

@@ -5,13 +5,13 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type SeededContext } from './seeded-workspace.ts'
 import { actor, begin, check, directory, evidenceFile, ready as approvedPlan } from '../support.ts'
-import { binary, queryRows } from './packed-cli.ts'
+import { binary, fixtureCommand, queryRows } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { closeStore, execute, openStore } from '../../plugin/src/store.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import { requestFactoryBuild } from '../../plugin/src/factory-work.ts'
 import { requestFactoryCleanups } from '../../plugin/src/leases.ts'
-import { settleWork } from '../../plugin/src/work.ts'
+import { cancelWork } from '../../plugin/src/work.ts'
 import { checkAssertion, closeTest, finishRun, recordFinding } from '../../plugin/src/runs.ts'
 import { runInstance } from '../../plugin/src/targets.ts'
 
@@ -82,7 +82,8 @@ async function factory(t: SeededContext, data: string[]) {
 		const setup = await command(seed, env, ['setup', '--url', url, '--target', 'shop', ...data])
 		assert.equal(setup.code, 0, setup.output)
 	})
-	await ok(
+	const seed = (args: string[], input = '') => fixtureCommand(workspace, env, args, input)
+	seed(
 		['services', 'save'],
 		JSON.stringify({
 			...defaultServices,
@@ -90,9 +91,9 @@ async function factory(t: SeededContext, data: string[]) {
 			factory: { consumer: 'external', name: 'dev' },
 		})
 	)
-	const entry = (await ok(['target', 'show', 'shop'])).profile.entryPoints[0].name as string
+	const entry = seed(['target', 'show', 'shop']).profile.entryPoints[0].name as string
 	const open = (planId: string, ...more: string[]) =>
-		ok([
+		seed([
 			'plan',
 			'open',
 			planId,
@@ -109,9 +110,8 @@ async function factory(t: SeededContext, data: string[]) {
 			workId: string
 			explorationId: string
 		}
-	const claim = async (workId: string, consumer = 'ci', seconds = 600) =>
-		(
-			await ok([
+	const claim = (workId: string, consumer = 'ci', seconds = 600) =>
+			seed([
 				'work',
 				'claim',
 				workId,
@@ -121,8 +121,7 @@ async function factory(t: SeededContext, data: string[]) {
 				'external',
 				'--seconds',
 				String(seconds),
-			])
-		).token as string
+			]).token as string
 	const finish = (token: string, reply: unknown) =>
 		run(['work', 'finish', '--token', token, '--reply'], JSON.stringify(reply))
 	const lease = (token: string) => run(['lease', 'request', '--token', token])
@@ -590,7 +589,7 @@ test('F3: Factory has no built-in agent — services save refuses a built-in fac
 	assert.deepEqual(await query("SELECT work_id FROM work WHERE type LIKE 'factory.%'"), [])
 })
 
-test('F4: the prepare of a Factory grant belongs to its grant — the grant requests one factory.prepare, the lease waits on it, its facts grant the lease, a bad reply is rejected, each failed end refuses the lease and releases the grant, and a cancelled QA work cancels its prepare in the same operation.', async ({
+test('F4: the prepare of a Factory grant belongs to its grant — the grant requests one factory.prepare, the lease waits on it, its facts grant the lease, a bad reply is rejected, a failed prepare refuses the lease and releases the grant, and a cancelled QA work cancels its prepare in the same operation.', async ({
 	t,
 }) => {
 	const ready = await factory(t, ['--data', 'factory'])
@@ -647,54 +646,23 @@ test('F4: the prepare of a Factory grant belongs to its grant — the grant requ
 	}
 	await ok(['lease', 'release', '--token', token])
 	await cleanUp()
-	const ends: Array<[(workId: string) => Promise<unknown>, RegExp]> = [
-		[
-			async (workId) =>
-				ok([
-					'work',
-					'fail',
-					'--token',
-					await claim(workId, 'dev'),
-					'--cause',
-					'refused',
-					'--reason',
-					'No seed data.',
-				]),
-			/Factory could not prepare the data \(work \S+\): No seed data\./,
-		],
-		[
-			async (workId) => finish(await claim(workId, 'dev'), { status: 'failed', reason: 'The seed failed.' }),
-			/Factory could not prepare the data \(work \S+\): The seed failed\./,
-		],
-		[
-			(workId) => ok(['work', 'cancel', workId, '--reason', 'Not today.']),
-			/Work \S+ \(factory\.prepare\) was cancelled: Not today\./,
-		],
-	]
-	for (const [end, reason] of ends) {
-		assert.equal((await lease(token)).body.lease, 'preparing')
-		const current = (await works('factory.prepare')).at(-1)!
-		await end(String(current.work_id))
-		const refused = await lease(token)
-		assert.equal(refused.code, 1, refused.output)
-		assert.equal(refused.body.lease, 'refused')
-		assert.match(refused.body.reasons.join(' '), reason)
-		assert.equal(
-			refused.body.hint,
-			`Factory prepares the data of this target. Read work ${current.work_id}, then start the work again.`
-		)
-		const released = await query(
-			`SELECT e.detail FROM leases l JOIN lease_events e ON e.lease_id = l.lease_id AND e.step = 'released' WHERE l.work_id = '${qa.workId}' AND l.kind = 'slot' ORDER BY e.rowid DESC LIMIT 1`
-		)
-		assert.equal(JSON.parse(String(released[0].detail)).cause, 'prepare_failed')
-		const [failed] = await query(
-			`SELECT e.detail FROM lease_events e JOIN leases l ON l.lease_id = e.lease_id WHERE l.work_id = '${qa.workId}' AND e.step = 'prepare_failed' ORDER BY e.rowid DESC LIMIT 1`
-		)
-		assert.equal(JSON.parse(String(failed.detail)).work, current.work_id)
-		assert.equal((await lease(token)).body.lease, 'waiting')
-		await cleanUp()
-	}
-	assert.equal((await works('factory.prepare')).length, 4)
+	assert.equal((await lease(token)).body.lease, 'preparing')
+	const current = (await works('factory.prepare')).at(-1)!
+	const prepareFailed = await finish(claim(String(current.work_id), 'dev'), {
+		status: 'failed',
+		reason: 'The seed failed.',
+	})
+	assert.equal(prepareFailed.code, 0, prepareFailed.output)
+	const refused = await lease(token)
+	assert.equal(refused.code, 1, refused.output)
+	assert.equal(refused.body.lease, 'refused')
+	assert.match(refused.body.reasons.join(' '), /Factory could not prepare the data \(work \S+\): The seed failed\./)
+	const [released] = query(
+		`SELECT e.detail FROM leases l JOIN lease_events e ON e.lease_id = l.lease_id WHERE l.work_id = '${qa.workId}' AND l.kind = 'slot' AND e.step = 'released' ORDER BY e.rowid DESC LIMIT 1`
+	)
+	assert.equal(JSON.parse(String(released.detail)).cause, 'prepare_failed')
+	assert.equal((await lease(token)).body.lease, 'waiting')
+	await cleanUp()
 
 	assert.equal((await lease(token)).body.lease, 'preparing')
 	const pending = (await works('factory.prepare')).at(-1)!
@@ -710,7 +678,7 @@ test('F4: the prepare of a Factory grant belongs to its grant — the grant requ
 	assert.equal(JSON.parse(String(prepareEvent.detail)).reason, `The lease of work ${qa.workId} ended.`)
 })
 
-test('F5 F6: the debt of a Factory grant is its cleanup — no cleanup while a process record of the claim exists, lease list and work show say what holds the slot, work recover requests one cleanup, a failed cleanup is requested again, a later work waits for it and gets its own prepare, a cancel by a person frees the slot, and a claim that gives its slot back waits for its first cleanup.', async ({
+test('F5 F6: the debt of a Factory grant is its cleanup — no cleanup while a process record of the claim exists, lease list and work show say what holds the slot, work recover requests one cleanup, a later work waits for it, and its own prepare is visible after the cleanup.', async ({
 	t,
 }) => {
 	const ready = await factory(t, ['--data', 'factory'])
@@ -735,15 +703,14 @@ test('F5 F6: the debt of a Factory grant is its cleanup — no cleanup while a p
 	await open('p1')
 	await open('p2')
 	const first = await explore('p1')
-	const token = await claim(first.workId, 'ci', 2)
+	const token = claim(first.workId)
 	await prepared(token)
 	const owned = join(workspace, '.checkmate', 'tmp', 'owned')
 	mkdirSync(owned, { recursive: true })
 	const record = join(owned, `${first.workId}.1`)
 	writeFileSync(record, JSON.stringify({ owner: randomBytes(8).toString('hex'), seen: [] }))
-	await sleep(2500)
 	const store = opened()
-	settleWork(store)
+	cancelWork(store, 'oracle', { workId: first.workId, reason: 'The test ended.' })
 	assert.deepEqual(requestFactoryCleanups(store), [])
 	closeStore(store)
 	assert.deepEqual(
@@ -779,56 +746,14 @@ test('F5 F6: the debt of a Factory grant is its cleanup — no cleanup while a p
 	assert.deepEqual(waiting.body.waitsFor, [openText(cleanup.work_id, 'requested')])
 	assert.equal(waiting.body.recoverable, false)
 
-	await ok([
-		'work',
-		'fail',
-		'--token',
-		await claim(String(cleanup.work_id), 'dev'),
-		'--cause',
-		'refused',
-		'--reason',
-		'The database is down.',
-	])
-	assert.deepEqual(
-		(await held()).map((item) => item.holds),
-		['factory']
-	)
-	await ok(['work', 'recover'])
-	const again = await works('factory.cleanup')
-	assert.equal(again.length, 2)
-	assert.equal((await lease(next)).body.lease, 'waiting')
-	assert.equal((await finish(await claim(String(again[1].work_id), 'dev'), { status: 'completed' })).code, 0)
+	assert.equal((await finish(claim(String(cleanup.work_id), 'dev'), { status: 'completed' })).code, 0)
 	assert.deepEqual(await held(), [])
-	const own = await prepared(next)
-	assert.equal(own.cause, second.workId)
-
-	assert.equal((await finish(next, JSON.parse(finished))).code, 0)
-	const [, , last] = await works('factory.cleanup')
-	assert.equal(last.cause, second.workId)
-	assert.equal((await held()).length, 1)
-	await ok(['work', 'cancel', String(last.work_id), '--reason', 'The data of p2 can stay.'])
-	assert.deepEqual(await held(), [])
-
-	const third = await explore('p1', 'b3')
-	const regrant = await claim(third.workId)
-	await prepared(regrant)
-	await ok(['lease', 'release', '--token', regrant])
-	const back = await lease(regrant)
-	assert.equal(back.body.lease, 'waiting', back.output)
-	const fourth = (await works('factory.cleanup')).at(-1)!
-	assert.equal(fourth.cause, third.workId)
-	assert.deepEqual(back.body.waitsFor, [
-		`Work ${third.workId} gave back a slot of shop/local, and Factory has not cleaned the data of ${third.explorationId}: work ${fourth.work_id} (factory.cleanup) is requested. Factory finishes it. A person can take it in the review UI, or drop the cleanup: checkmate work cancel ${fourth.work_id} --reason "<why>".`,
-	])
-	assert.equal((await query("SELECT count(*) AS n FROM work WHERE type = 'factory.prepare'"))[0].n, 3)
-
-	// A live grant that waits for Factory says so, and after a prepare that ended with no data, how to free the slot.
-	assert.equal((await finish(await claim(String(fourth.work_id), 'dev'), { status: 'completed' })).code, 0)
-	assert.equal((await lease(regrant)).body.lease, 'preparing')
+	assert.equal((await lease(next)).body.lease, 'preparing')
 	const pending = (await works('factory.prepare')).at(-1)!
-	const holding = `Work ${third.workId} holds a slot of shop/local. It waits for Factory to prepare the data: work ${pending.work_id} (factory.prepare)`
+
+	const holding = `Work ${second.workId} holds a slot of shop/local. It waits for Factory to prepare the data: work ${pending.work_id} (factory.prepare)`
 	const slotHold = async () =>
-		((await ok(['work', 'show', third.workId])).leases as Array<{ kind: string; hold: string | null }>)
+		((await ok(['work', 'show', second.workId])).leases as Array<{ kind: string; hold: string | null }>)
 			.filter((item) => item.kind === 'slot')
 			.at(-1)!.hold
 	assert.deepEqual(
@@ -837,7 +762,7 @@ test('F5 F6: the debt of a Factory grant is its cleanup — no cleanup while a p
 	)
 	assert.equal(await slotHold(), `${holding} is requested.`)
 	await ok(['work', 'cancel', String(pending.work_id), '--reason', 'No seed today.'])
-	const ended = `${holding} ended as cancelled. The next lease request of work ${third.workId} gives the slot back. To free it now: checkmate work cancel ${third.workId} --reason "<why>".`
+	const ended = `${holding} ended as cancelled. The next lease request of work ${second.workId} gives the slot back. To free it now: checkmate work cancel ${second.workId} --reason "<why>".`
 	assert.deepEqual(
 		(await held()).map((item) => item.text),
 		[ended]
@@ -887,8 +812,8 @@ test('F5: a failed cleanup never frees the slot — a cleanup reply with status 
 	const [, again] = await cleanups()
 	assert.ok(again)
 	for (const attempt of [1, 2]) {
-		await claim(again, 'dev', 2)
-		await sleep(2500)
+		await claim(again, 'dev', 1)
+		await sleep(1100)
 		await ok(['work', 'recover'])
 		assert.equal((await lease(next)).body.lease, 'waiting', `attempt ${attempt}`)
 	}

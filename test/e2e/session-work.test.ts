@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { join } from 'node:path'
 import { test, type SeededContext } from './seeded-workspace.ts'
 import { directory } from '../support.ts'
-import { binary, queryRows } from './packed-cli.ts'
+import { binary, fixtureCommand, queryRows } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { nextActions } from '../../plugin/src/agents.ts'
@@ -155,8 +155,8 @@ async function session(t: SeededContext) {
 		)) as { explorationId: string; workId: string; recorded: boolean; runner: string | null }
 	const folder = (id: string, ...names: string[]) => join(workspace, '.checkmate', 'work', id, ...names)
 	// Carries out the actions of one explore next as the agents would, and records each step.
-	const answer = async (id: string, actions: Action[], entries: unknown[] = [note]) => {
-		await ok('explore', 'started', id, ...actions.map((action) => action.name))
+	const answer = (id: string, actions: Action[], entries: unknown[] = [note]) => {
+		fixtureCommand(workspace, env, ['explore', 'started', id, ...actions.map((action) => action.name)])
 		for (const action of actions) {
 			if (action.name === 'rules') writeFileSync(folder(id, 'rules', 'answer.json'), JSON.stringify([rule]))
 			if (action.step === 'test') writeFileSync(folder(id, action.name, 'report.md'), 'Nothing wrong.\n')
@@ -164,7 +164,7 @@ async function session(t: SeededContext) {
 				writeFileSync(folder(id, action.name, 'follow-up-report.md'), 'The answer holds.\n')
 			if (action.step === 'record' || action.step === 'follow')
 				writeFileSync(folder(id, action.name, 'entries.json'), JSON.stringify(entries))
-			await ok('explore', 'done', id, action.name, action.step, '--agent', `${action.name}-agent`)
+			fixtureCommand(workspace, env, ['explore', 'done', id, action.name, action.step, '--agent', `${action.name}-agent`])
 		}
 	}
 	// Runs the steps until explore next gives finished, and returns that reply.

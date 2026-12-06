@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { constants, accessSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
@@ -6,9 +7,16 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathWithoutRecipeTools, root } from '../support.ts'
 import { closeStore, openReadOnlyStore } from '../../plugin/src/store.ts'
+import { run } from '../../plugin/src/cli.ts'
 
 export const project = process.env.CHECKMATE_E2E_PROJECT ?? ''
 export const binary = join(project, 'node_modules/.bin/checkmate')
+
+export function fixtureCommand(workspace: string, env: NodeJS.ProcessEnv, args: string[], input = '') {
+	const result = run([...args, '--json'], { cwd: workspace, env, stdin: () => input })
+	assert.equal(result.code, 0, result.output)
+	return JSON.parse(result.output)
+}
 
 export function queryRows(workspace: string, sql: string) {
 	const store = openReadOnlyStore(workspace)

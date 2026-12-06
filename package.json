@@ -20,7 +20,7 @@
 		"lint:check": "eslint plugin cli scripts test && node scripts/check-styles.ts",
 		"format:check": "prettier . --check",
 		"format:fix": "prettier . --write",
-		"static:check": "npm run type:check && npm run lint:check && npm run format:check",
+		"static:check": "node scripts/static-check.ts",
 		"phase:verify": "npm run static:check && npm test -- --use-built-plugin",
 		"generate": "node scripts/generate-types.ts && node scripts/generate-validators.ts && node scripts/generate-templates.ts",
 		"build": "npm run generate && node scripts/build-plugin.ts",

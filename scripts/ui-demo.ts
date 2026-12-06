@@ -40,6 +40,7 @@ import {
 import { answerWait } from '../plugin/src/oracle.ts'
 import { addResource, requestLeases } from '../plugin/src/leases.ts'
 import { defaultServices, saveServices } from '../plugin/src/settings.ts'
+import { planLinks } from '../plugin/src/links.ts'
 import { startExploration, stopExploration } from '../plugin/src/explorers.ts'
 import { nextActions } from '../plugin/src/agents.ts'
 import { claudeSessionName } from '../plugin/src/sessions.ts'
@@ -1246,6 +1247,11 @@ function seedPlanModes(store: Store) {
 		request: planModeRequest('Verify payment with a gift card.'),
 	})
 	savePlan(store, agent, { planId: 'gift-cards', candidate: giftCardCandidate })
+	saveServices(store, human, {
+		...defaultServices,
+		qa: { consumer: 'human' },
+		next: { ...defaultServices.next, reviseAfterAnswer: true },
+	})
 	minutesAgo(170)
 	answerGap(store, human, {
 		planId: 'gift-cards',
@@ -1255,7 +1261,8 @@ function seedPlanModes(store: Store) {
 		source: 'oracle://payments#gift-cards',
 		rationale: 'The payment provider takes one card.',
 	})
-	return { build, plan }
+	const linked = planLinks(store, 'gift-cards')[0].workId as string
+	return { build, plan, linked }
 }
 
 function take(store: Store, workId: string) {
@@ -1479,6 +1486,7 @@ function seedServiceStates(store: Store) {
 			expired,
 			leaseWait: leases.waiting.workId,
 			fenced,
+			linked: modes.linked,
 		},
 		explorations: { leaseWait: leases.waiting.explorationId },
 		chats: { ...chats, ...live },

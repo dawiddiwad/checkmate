@@ -88,17 +88,33 @@ export function noNeeds(): undefined {
 // no data.
 export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
 	const { planId, instance } = work.input as WorkQaPlan
-	const targetId = planRequest(store, planId).target.profile.targetId
-	return { targetId, instanceId: instance, testers: 1, markerId: planId, prepares: false }
+	const { profile } = planRequest(store, planId).target
+	return {
+		targetId: profile.targetId,
+		instanceId: instance,
+		testers: 1,
+		markerId: planId,
+		prepares: false,
+		reset: profile.reset,
+	}
 }
 
-// A run holds a slot of its instance and one account while its work executes it. run begin prepared the
-// data and owes the cleanup, so the grant prepares nothing.
+// A run holds a slot of its instance and one account while its work executes it. Each grant prepares the data of
+// the run and owes its cleanup: the free rule runs the cleanup of the earlier grant before a later grant, so
+// no grant continues on data that a cleanup removed. The data reset is the one of the profile that the run is
+// pinned to.
 export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 	const { runId } = work.input as WorkQaExecute
 	const run = one<RunRow>(store, 'SELECT * FROM runs WHERE run_id = ?', runId)
 	requireCondition(run, `Unknown run: ${runId}.`)
-	return { targetId: run.target_id, instanceId: run.instance_id, testers: 1, markerId: runId, prepares: false }
+	return {
+		targetId: run.target_id,
+		instanceId: run.instance_id,
+		testers: 1,
+		markerId: runId,
+		prepares: true,
+		reset: runProfile(store, run).reset,
+	}
 }
 
 // The harness that the request fixed for the built-in consumer.
@@ -396,6 +412,46 @@ export function requestedQaWork(store: Store, workId: string, type: QaType, subj
 	return requestReply(work, false, local ? 'builtin' : routeOf(store, type).consumer)
 }
 
+// The request of one QA stage inside a write transaction. A person and a link request through it. The caller
+// starts the runner.
+export function insertQaRequest(
+	store: Store,
+	operationId: string,
+	at: string,
+	writer: string,
+	request: QaRequest,
+	env: Env,
+	cause: string | null = null
+) {
+	const { type, subject } = request
+	const key = `${type}:${subject}`
+	const open = openDuplicate(store, type, key, new Date(at))
+	if (open) {
+		const local = Boolean((open.body.input as { launch?: Launch }).launch)
+		return { body: open.body, recorded: false, route: local ? 'builtin' : routeOf(store, type).consumer }
+	}
+	const input = subjectInput(store, request)
+	requireNoLostProcesses(store)
+	const route = routeOf(store, type)
+	const builtin = route.consumer === 'builtin'
+	if (!builtin)
+		requireWellFormed(
+			!request.allow.length && !request.claudeArgs.length && request.timeoutSeconds === undefined,
+			`${type} goes to the ${route.consumer} consumer. --allow, --claude-arg and --timeout apply only to the built-in consumer.`
+		)
+	const launch = builtin ? { launch: launchOf(store, request, env) } : {}
+	const { body } = insertWork(store, operationId, at, writer, {
+		type,
+		subject,
+		input: { ...input, ...launch },
+		cause,
+		dedupeKey: key,
+		deadlineSeconds: null,
+		attempts: 1,
+	})
+	return { body, recorded: true, route: route.consumer }
+}
+
 // Requests one QA stage. Every check that decides the request runs in its write transaction. The
 // requester starts the runner that the transaction reserved.
 export function requestQaWork(store: Store, actor: string | undefined, request: QaRequest, env: Env): Reply {
@@ -404,38 +460,13 @@ export function requestQaWork(store: Store, actor: string | undefined, request: 
 	authorizeBeforeEffects(store, { command, subject })
 	settleWork(store)
 	endLostProcesses(store)
-	const key = `${type}:${subject}`
 	let reserved = false
 	const reply = write(store, { actor, command, subject, input: request }, (operationId, at, writer) => {
-		const open = openDuplicate(store, type, key, new Date(at))
-		if (open) {
-			const local = Boolean((open.body.input as { launch?: Launch }).launch)
-			return {
-				reply: requestReply(open.body, false, local ? 'builtin' : routeOf(store, type).consumer),
-				subjects: [],
-			}
-		}
-		const input = subjectInput(store, request)
-		requireNoLostProcesses(store)
-		const route = routeOf(store, type)
-		const builtin = route.consumer === 'builtin'
-		if (!builtin)
-			requireWellFormed(
-				!request.allow.length && !request.claudeArgs.length && request.timeoutSeconds === undefined,
-				`${type} goes to the ${route.consumer} consumer. --allow, --claude-arg and --timeout apply only to the built-in consumer.`
-			)
-		const launch = builtin ? { launch: launchOf(store, request, env) } : {}
-		const { body } = insertWork(store, operationId, at, writer, {
-			type,
-			subject,
-			input: { ...input, ...launch },
-			dedupeKey: key,
-			deadlineSeconds: null,
-			attempts: 1,
-		})
-		if (builtin) reserved = reserveRunner(store.workspace, body.workId, 0)
+		const { body, recorded, route } = insertQaRequest(store, operationId, at, writer, request, env)
+		if (!recorded) return { reply: requestReply(body, false, route), subjects: [] }
+		if (route === 'builtin') reserved = reserveRunner(store.workspace, body.workId, 0)
 		return {
-			reply: requestReply(body, true, route.consumer),
+			reply: requestReply(body, true, route),
 			subjects: workSubjects(body),
 		}
 	})

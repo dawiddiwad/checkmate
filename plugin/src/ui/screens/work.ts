@@ -22,6 +22,7 @@ import {
 } from '../../work.ts'
 import { stopWorkDialog } from '../actions.ts'
 import { button } from '../components/button.ts'
+import { linkLabel } from './settings.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { facts } from '../components/facts.ts'
 import { textArea, textInput } from '../components/field.ts'
@@ -30,7 +31,7 @@ import { sectionHeading } from '../components/frame.ts'
 import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
-import { ago, clock, duration, html, plural, time, words } from '../html.ts'
+import { ago, clock, duration, html, plural, shortId, time, words } from '../html.ts'
 import { heldToken } from '../../work-claims.ts'
 import { choiceRow, setupRow } from '../forms.ts'
 import { replyField, workFormOf } from '../work-forms.ts'
@@ -155,7 +156,22 @@ function workFacts(detail: WorkDetail, now: number) {
 							<span class="e84-lower">${detail.hostSession.text}</span>`
 					: false,
 			],
-			['Caused by', work.cause ? html`<a href="/work/${work.cause}">${work.cause}</a>` : false],
+			[
+				'Requested by a link',
+				detail.link
+					? html`<b>${linkLabel(detail.link.link)}</b>.
+							<span class="e84-lower"
+								>A link in <a href="/settings/services">Settings › Services</a> requested this work when
+								its trigger was recorded. Nobody asked for it.</span
+							>`
+					: false,
+			],
+			[
+				'Caused by',
+				work.cause
+					? html`<a href="/work/${work.cause}" title="${work.cause}">${shortId(work.cause)}</a>`
+					: false,
+			],
 		],
 	})
 }

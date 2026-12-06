@@ -57,6 +57,7 @@ function planShots(): Shot[] {
 		{ screen: 'plan-build-requested', route: '/plans/wishlist/request', design: 'ScreenPlanOverview' },
 		{ screen: 'plan-qa-plan-taken', route: '/plans/loyalty/request', design: 'ScreenPlanOverview' },
 		{ screen: 'plan-needs-revision', route: '/plans/gift-cards@1', design: 'ScreenPlanOverview' },
+		{ screen: 'plan-links', route: '/plans/gift-cards@1#links', design: 'ScreenPlanOverview' },
 		{ screen: 'plan-defects-fix', route: '/plans/gift-wrap@1', design: 'ScreenPlanOverview' },
 		{ screen: 'plan-ready-to-promote', route: '/plans/shipping@1', design: 'ScreenPlanOverview' },
 	]
@@ -99,6 +100,11 @@ function settingsShots(): Shot[] {
 		{ screen: 'settings-recipe', route: '/settings/recipes/playwright-cli', design: 'ScreenRecipes' },
 		{ screen: 'settings-harness', route: '/settings/harness', design: 'ScreenSettingsHarness' },
 		{ screen: 'settings-services', route: '/settings/services', design: 'none — SetupRow BIOS page' },
+		{
+			screen: 'settings-services-next',
+			route: '/settings/services?section=next',
+			design: 'none — SetupRow BIOS page',
+		},
 	]
 }
 
@@ -119,6 +125,7 @@ function workShots(seeded: ServiceStates): Shot[] {
 		work('work-expired', seeded.work.expired),
 		work('work-lease-wait', seeded.work.leaseWait),
 		work('work-fenced', seeded.work.fenced),
+		work('work-link', seeded.work.linked),
 	]
 }
 

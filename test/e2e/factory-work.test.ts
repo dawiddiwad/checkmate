@@ -1,13 +1,23 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type SeededContext } from './seeded-workspace.ts'
-import { actor, begin, check, directory, evidenceFile, ready as approvedPlan } from '../support.ts'
+import {
+	actor,
+	begin,
+	check,
+	directory,
+	evidenceFile,
+	plan as supportPlan,
+	ready as approvedPlan,
+	target as supportTarget,
+} from '../support.ts'
 import { binary, fixtureCommand, fixtureResult, queryRows } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { closeStore, execute, openStore } from '../../plugin/src/store.ts'
+import { changesAfter } from '../../plugin/src/views.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import { requestFactoryCleanups } from '../../plugin/src/leases.ts'
 import { cancelWork } from '../../plugin/src/work.ts'
@@ -815,7 +825,7 @@ test('F5: a failed cleanup never frees the slot — a cleanup reply with status 
 	assert.deepEqual((await ok(['lease', 'list'])).held, [])
 })
 
-test('F8: a hold is decided from the lease as it was granted — a Factory grant keeps its one slot while Factory prepares and while its cleanup is owed, also after the data policy of the target changes.', async ({
+test('F8: a hold is decided from the lease as it was granted — a Factory grant keeps its one slot while Factory prepares and while its cleanup is owed, also after the data policy of the target changes, and the next grant decides from the profile that its exploration is pinned to.', async ({
 	t,
 }) => {
 	const ready = await factory(t, ['--data', 'factory'])
@@ -855,9 +865,10 @@ test('F8: a hold is decided from the lease as it was granted — a Factory grant
 	await environment()
 	assert.equal((await lease(next)).body.lease, 'waiting')
 	assert.equal((await finish(await claim(String(cleanup.work_id), 'dev'), { status: 'completed' })).code, 0)
+	// The plan of p2 was opened under the Factory profile: its grant asks Factory to prepare, whatever the profile says now.
 	const granted = await lease(next)
-	assert.equal(granted.body.lease, 'granted', granted.output)
-	assert.deepEqual(await slotsOf(second.workId), [null])
+	assert.equal(granted.body.lease, 'preparing', granted.output)
+	assert.deepEqual(await slotsOf(second.workId), [1])
 })
 
 test('F9: retest guidance names only a delivery that QA can test, for the defects that it names — a fix of one claim leaves the other with Factory, a delivery of each puts the plan on QA, and a retired instance gives its claim back to Factory.', async ({
@@ -978,4 +989,261 @@ test('F2 F9: guidance after a redeploy names the build that the instance serves 
 	const again = await ok(['factory', 'fix', 'p1'])
 	const [work] = await query(`SELECT body FROM work WHERE work_id = '${again.workId}'`)
 	assert.deepEqual(JSON.parse(String(work.body)).input.claimIds, [first])
+})
+
+// Links of Settings > Services. Each link is off unless a test turns it on.
+const linked = (ready: Factory, next: Partial<typeof defaultServices.next>) =>
+	ready.ok(
+		['services', 'save'],
+		JSON.stringify({
+			...defaultServices,
+			qa: { consumer: 'external', name: 'ci' },
+			factory: { consumer: 'external', name: 'dev' },
+			next: { ...defaultServices.next, ...next },
+		})
+	)
+
+type LinkRow = { link: string; cause: string | null; work_id: string | null; reason: string | null }
+const linkRows = (ready: Factory) =>
+	ready.query('SELECT link, cause, work_id, reason FROM work_links ORDER BY rowid') as LinkRow[]
+const requestedBy = async (ready: Factory, workId: string) => {
+	const [row] = await ready.query(`SELECT body FROM work WHERE work_id = '${workId}'`)
+	return JSON.parse(String(row.body)).requestedBy as string
+}
+
+test('Link fixAfterAcceptedClaim: off, an accepted claim requests nothing; on, it requests one factory.fix for that claim in the write of the accept, also when the accept is repeated.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, works } = ready
+	const claims = await claimed(ready, 'p1')
+	await ok(['claim', 'accept', 'p1', claims.first, '--rationale', 'A defect.'])
+	assert.deepEqual(await works('factory.fix'), [])
+	assert.deepEqual(await linkRows(ready), [])
+	await linked(ready, { fixAfterAcceptedClaim: true })
+	const accepted = await ok(['claim', 'accept', 'p1', claims.second, '--rationale', 'A defect.'])
+	await ok(['claim', 'accept', 'p1', claims.second, '--rationale', 'Again.'])
+	const fixes = await works('factory.fix')
+	assert.equal(fixes.length, 1, JSON.stringify(fixes))
+	const [fix] = await ready.query(`SELECT body, operation_id FROM work WHERE work_id = '${fixes[0].work_id}'`)
+	assert.deepEqual(JSON.parse(String(fix.body)).input.claimIds, [claims.second])
+	const [accept] = await ready.query(
+		`SELECT id FROM operations WHERE command = 'claim accept' AND response ->> '$.data.approvalId' = '${accepted.approvalId}'`
+	)
+	assert.equal(fix.operation_id, accept.id, 'The link did not request in the write of the accept.')
+	// The live reader of the review UI names the requested work in the change of the accept.
+	const opened = ready.opened()
+	const change = changesAfter(opened, 0).find((item) => item.id === accept.id)
+	closeStore(opened)
+	assert.ok(change?.subjects.includes(`work:${fixes[0].work_id}`), JSON.stringify(change))
+	assert.equal(await requestedBy(ready, String(fixes[0].work_id)), 'checkmate:link:fixAfterAcceptedClaim')
+	const rows = await linkRows(ready)
+	assert.deepEqual(
+		rows.map((row) => [row.link, row.work_id]),
+		[['fixAfterAcceptedClaim', fixes[0].work_id]]
+	)
+	const shown = await ok(['work', 'show', String(fixes[0].work_id)])
+	assert.equal(shown.link.link, 'fixAfterAcceptedClaim')
+})
+
+test('Link retestAfterBuild: off, a delivered fix requests nothing; on, a delivered fix of claims requests one exploration on the new build and instance, and a repeated finish requests no second one.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, finish, entry, app, works } = ready
+	await claimed(ready, 'p1')
+	await linked(ready, { retestAfterBuild: false })
+	const off = await ok(['factory', 'fix', 'p1'])
+	const offToken = await ready.claim(off.workId, 'dev')
+	const reply = { build: 'b2', instanceId: 'two', instance: { entries: { [entry]: app.baseUrl } } }
+	assert.equal((await finish(offToken, reply)).code, 0)
+	assert.equal((await works('qa.explore')).length, 1)
+	await ok(['target', 'instance', 'retire', 'shop', 'two'])
+	await linked(ready, { retestAfterBuild: true })
+	const on = await ok(['factory', 'fix', 'p1'])
+	const token = await ready.claim(on.workId, 'dev')
+	const second = { build: 'b3', instanceId: 'three', instance: { entries: { [entry]: app.baseUrl } } }
+	assert.equal((await finish(token, second)).code, 0)
+	assert.equal((await finish(token, second)).code, 0)
+	const explorations = await works('qa.explore')
+	assert.equal(explorations.length, 2, JSON.stringify(await linkRows(ready)))
+	const retest = explorations[1]
+	assert.equal(retest.cause, on.workId)
+	const [body] = await ready.query(`SELECT body FROM work WHERE work_id = '${retest.work_id}'`)
+	const input = JSON.parse(String(body.body)).input
+	assert.deepEqual([input.build, input.instance], ['b3', 'three'])
+	assert.equal(await requestedBy(ready, String(retest.work_id)), 'checkmate:link:retestAfterBuild')
+})
+
+test('Link retestAfterBuild: a delivered fix of a run begins one retest run on the new build and instance and requests its qa.execute.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, query, finish, app, works } = ready
+	const store = ready.opened()
+	approvedPlan(store)
+	defectiveRun(store, 'run-1')
+	closeStore(store)
+	await linked(ready, { retestAfterBuild: true })
+	const { workId } = await ok(['factory', 'fix', 'checkout'])
+	const done = await finish(await ready.claim(workId, 'dev'), {
+		build: 'build-2',
+		instanceId: 'two',
+		instance: { entries: { web: app.baseUrl } },
+	})
+	assert.equal(done.code, 0, done.output)
+	const [run] = await query(
+		"SELECT run_id, application_build, instance_id, request ->> '$.retestOf' AS retest FROM runs WHERE run_id <> 'run-1'"
+	)
+	assert.deepEqual(run, {
+		run_id: 'run-1-retest-1',
+		application_build: 'build-2',
+		instance_id: 'two',
+		retest: 'run-1',
+	})
+	const executes = await works('qa.execute')
+	assert.deepEqual(
+		executes.map((row) => [row.subject, row.cause]),
+		[['run-1-retest-1', workId]]
+	)
+})
+
+test('Link retestAfterBuild: a fix of a claim and two runs whose second retest the store refuses begins no retest, writes no file of the exploration or of the first run, and records the reason.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, query, finish, app, works, workspace, explore, claim } = ready
+	const runId = 'r'.repeat(95)
+	const store = ready.opened()
+	approvedPlan(store)
+	defectiveRun(store, 'run-1')
+	defectiveRun(store, runId)
+	closeStore(store)
+	// An earlier exploration with an accepted claim: the retest exploration of the fix gets a known-state file.
+	const earlier = await explore('checkout')
+	const token = await claim(earlier.workId)
+	await ok(['explore', 'log', earlier.explorationId], JSON.stringify([defect('D1', 'The quote is 250 PLN')]))
+	assert.equal((await finish(token, JSON.parse(finished))).code, 0)
+	const [found] = (await ok(['claim', 'list', 'checkout'])).claims as Array<{ id: string }>
+	await ok(['claim', 'accept', 'checkout', found.id, '--rationale', 'A defect.'])
+	await linked(ready, { retestAfterBuild: true })
+	const { workId } = await ok(['factory', 'fix', 'checkout'])
+	const done = await finish(await ready.claim(workId, 'dev'), {
+		build: 'build-2',
+		instanceId: 'two',
+		instance: { entries: { web: app.baseUrl } },
+	})
+	assert.equal(done.code, 0, done.output)
+	assert.deepEqual(await query(`SELECT run_id FROM runs WHERE run_id NOT IN ('run-1', '${runId}')`), [])
+	assert.deepEqual(await works('qa.execute'), [])
+	const [row] = await linkRows(ready)
+	assert.deepEqual([row.link, row.work_id], ['retestAfterBuild', null])
+	assert.match(String(row.reason), /Invalid run ID/)
+	assert.deepEqual(
+		(await works('qa.explore')).map((row) => row.work_id),
+		[earlier.workId]
+	)
+	assert.equal(existsSync(join(workspace, '.checkmate/tmp/run-1-retest-1')), false)
+	assert.equal(existsSync(join(workspace, '.checkmate/work/x-2')), false)
+})
+
+test('Link planAfterBuild: off, a delivered first build requests nothing; on, it requests qa.plan of the plan in plan mode on the delivered build and instance.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, finish, entry, app, works } = ready
+	for (const [planId, on] of [
+		['off', false],
+		['on', true],
+	] as const) {
+		await linked(ready, { planAfterBuild: on })
+		await ready.open(planId, '--mode', 'plan')
+		const { workId } = await ok(['factory', 'build', planId])
+		const done = await finish(await ready.claim(workId, 'dev'), {
+			build: `${planId}-1`,
+			instanceId: planId,
+			instance: { entries: { [entry]: app.baseUrl } },
+		})
+		assert.equal(done.code, 0, done.output)
+	}
+	const plans = await works('qa.plan')
+	assert.deepEqual(
+		plans.map((row) => row.subject),
+		['on'],
+		JSON.stringify(await linkRows(ready))
+	)
+	const [body] = await ready.query(`SELECT body FROM work WHERE work_id = '${plans[0].work_id}'`)
+	const input = JSON.parse(String(body.body)).input
+	assert.deepEqual([input.build, input.instance], ['on-1', 'on'])
+})
+
+test('Link reviseAfterAnswer: an answer requests one qa.revise with the oracle work as its cause; an answer to a second question while that work is open records why it requested nothing, not a second success.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, run, works } = ready
+	const store = ready.opened()
+	supportTarget(store)
+	supportPlan(store)
+	closeStore(store)
+	const answer = (gapId: string) =>
+		run([
+			'gap',
+			'answer',
+			'checkout',
+			gapId,
+			'--kind',
+			'defer',
+			'--value',
+			'Not in scope.',
+			'--rationale',
+			'Scope.',
+		])
+	await linked(ready, { reviseAfterAnswer: true })
+	assert.equal((await answer('G1')).code, 0)
+	assert.equal((await answer('G2')).code, 0)
+	const revisions = await works('qa.revise')
+	assert.equal(revisions.length, 1, JSON.stringify(await linkRows(ready)))
+	assert.deepEqual(
+		(await linkRows(ready)).map((row) => [row.work_id, row.reason]),
+		[
+			[revisions[0].work_id, null],
+			[null, `Work ${revisions[0].work_id} was already open, so the link requested nothing.`],
+		]
+	)
+	const [cause] = await ready.query(`SELECT type FROM work WHERE work_id = '${revisions[0].cause}'`)
+	assert.equal(cause.type, 'oracle.answer')
+	await ok(['work', 'show', String(revisions[0].work_id)])
+})
+
+test('Link exploreAgain: an exploration whose rules are not clean requests the next exploration on its build until the limit, then records why it requested none; off, it requests nothing.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { finish, works, explore, claim } = ready
+	await ready.open('off')
+	const first = await explore('off')
+	assert.equal((await finish(await claim(first.workId), JSON.parse(finished))).code, 0)
+	assert.equal((await works('qa.explore')).length, 1)
+	await linked(ready, { exploreAgain: { on: true, maxExplorations: 2 } })
+	await ready.open('p1')
+	const started = await explore('p1')
+	const token = await claim(started.workId)
+	assert.equal((await finish(token, JSON.parse(finished))).code, 0)
+	assert.equal((await finish(token, JSON.parse(finished))).code, 0)
+	const again = (await works('qa.explore')).filter((row) => row.subject === 'p1')
+	assert.equal(again.length, 2, JSON.stringify(again))
+	assert.equal(again[1].cause, started.workId)
+	assert.equal(await requestedBy(ready, String(again[1].work_id)), 'checkmate:link:exploreAgain')
+	assert.equal((await finish(await claim(String(again[1].work_id)), JSON.parse(finished))).code, 0)
+	assert.equal((await works('qa.explore')).filter((row) => row.subject === 'p1').length, 2)
+	const rows = await linkRows(ready)
+	assert.deepEqual(
+		rows.map((row) => [row.link, row.cause, row.work_id]),
+		[
+			['exploreAgain', started.workId, again[1].work_id],
+			['exploreAgain', again[1].work_id, null],
+		]
+	)
+	assert.match(String(rows[1].reason), /Plan p1 has 2 explorations on build b1, the limit of exploreAgain \(2\)\./)
 })

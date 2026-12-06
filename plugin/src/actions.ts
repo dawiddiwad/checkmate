@@ -35,7 +35,7 @@ import { nextActions, pauseRun, stepDone, stepsStarted } from './agents.ts'
 import { dataRules } from './resets.ts'
 import { toolName } from './tool-names.ts'
 import { cancelWork, claimWork, failWork, finishWork, listWork, nextWork, reportWork, showWork } from './work.ts'
-import { leaseBoard, leaseResources, releaseResources, withSlots } from './leases.ts'
+import { leaseBoard, leaseResources, preparedFacts, releaseResources, withSlots } from './leases.ts'
 
 export type ActionName = keyof Actions
 
@@ -155,7 +155,7 @@ const handlers: {
 					store.workspace,
 					profile.reset,
 					run.request.marker ?? run.row.run_id,
-					run.request.facts
+					preparedFacts(store, run.row.run_id)
 				),
 			}
 		}

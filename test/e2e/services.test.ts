@@ -477,12 +477,18 @@ test('Settings > Services saves routes and links, and a built-in oracle needs th
 	await page.goto(new URL('/settings/services?section=types', url).href)
 
 	await page.goto(new URL('/settings/services?section=next', url).href)
+	const linksNotice = page.locator('[data-region="services-section"] .e84-notice')
+	assert.match((await linksNotice.textContent()) ?? '', /All links are off\. Nothing requests work automatically\./)
 	await page.getByText('Fix after an accepted claim').click()
 	await page.getByText('Explore again', { exact: true }).click()
 	await page.getByLabel('Explorations for each build').fill('5')
 	await page.getByRole('button', { name: 'Save the links' }).click()
 	await page.waitForURL(/section=next$/)
 	assert.match((await sections.textContent()) ?? '', /Next work\s+2 links on/)
+	assert.match(
+		(await linksNotice.textContent()) ?? '',
+		/On: Fix after an accepted claim, Explore again \(up to 5 for each build\)\.\s+A link starts paid agent work with nobody asking/
+	)
 
 	const opened = openStore(workspace)
 	try {

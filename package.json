@@ -21,7 +21,7 @@
 		"format:check": "prettier . --check",
 		"format:fix": "prettier . --write",
 		"static:check": "npm run type:check && npm run lint:check && npm run format:check",
-		"phase:verify": "npm run static:check && npm test",
+		"phase:verify": "npm run static:check && npm test -- --use-built-plugin",
 		"generate": "node scripts/generate-types.ts && node scripts/generate-validators.ts && node scripts/generate-templates.ts",
 		"build": "npm run generate && node scripts/build-plugin.ts",
 		"ui:volume": "node scripts/ui-volume.ts"

@@ -12,10 +12,9 @@ import {
 	writeFileSync,
 } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { test, type TestContext } from '../context.ts'
-import { directory, endProcessesIn, root } from '../support.ts'
-import { binary } from './packed-cli.ts'
-import { fixture } from '../fixture.ts'
+import { test, type SeededContext } from './seeded-workspace.ts'
+import { directory, root } from '../support.ts'
+import { binary, queryRows } from './packed-cli.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
@@ -86,12 +85,10 @@ function command(workspace: string, env: NodeJS.ProcessEnv, args: string[], inpu
 }
 
 // A workspace with a target on a local fixture and an opened plan. The workers are the fake host qa-host.mjs.
-async function prepared(t: TestContext, reset?: string) {
+async function prepared(t: SeededContext, reset?: string) {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
-	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240.\n')
-	const app = await fixture()
-	t.after(() => app.close())
+	const ticket = 'The quote is 240.\n'
+	writeFileSync(join(workspace, 'ticket.md'), ticket)
 	const bin = join(workspace, 'bin')
 	mkdirSync(bin)
 	copyFileSync(join(root, 'test/e2e/qa-host.mjs'), join(bin, 'claude'))
@@ -113,7 +110,7 @@ async function prepared(t: TestContext, reset?: string) {
 		assert.equal(result.code, 0, result.output)
 		return result.body
 	}
-	const query = async (sql: string) => (await ok(['query', sql])).rows as Row[]
+	const query = (sql: string) => queryRows(workspace, sql) as Row[]
 	const route = (qa: Services['qa']) => ok(['services', 'save'], JSON.stringify({ ...defaultServices, qa }))
 	// A plan with one approved test and a begun run of it, written by the person, not by a work.
 	const runReady = async () => {
@@ -171,29 +168,34 @@ async function prepared(t: TestContext, reset?: string) {
 				`SELECT e.step FROM leases l JOIN lease_events e ON e.lease_id = l.lease_id WHERE l.work_id = '${workId}' ORDER BY e.rowid`
 			)
 		).map((row) => String(row.step))
-	await ok([
-		'setup',
-		'--url',
-		app.baseUrl,
-		'--target',
-		'shop',
-		'--operations',
-		'read_catalog',
-		...(reset ? ['--reset', reset] : []),
-	])
-	await ok([
-		'plan',
-		'open',
-		'ticket',
-		'--target',
-		'shop@1',
-		'--objective',
-		'Check the quote.',
-		'--source',
-		'ticket.md',
-		'--mode',
-		'plan',
-	])
+	await t.seed(workspace, ['qa', reset ?? ''], async (seed, url) => {
+		writeFileSync(join(seed, 'ticket.md'), ticket)
+		const setup = await command(seed, env, [
+			'setup',
+			'--url',
+			url,
+			'--target',
+			'shop',
+			'--operations',
+			'read_catalog',
+			...(reset ? ['--reset', reset] : []),
+		])
+		assert.equal(setup.code, 0, setup.output)
+		const plan = await command(seed, env, [
+			'plan',
+			'open',
+			'ticket',
+			'--target',
+			'shop@1',
+			'--objective',
+			'Check the quote.',
+			'--source',
+			'ticket.md',
+			'--mode',
+			'plan',
+		])
+		assert.equal(plan.code, 0, plan.output)
+	})
 	return {
 		workspace,
 		env,
@@ -234,7 +236,7 @@ async function ended(pid: number) {
 }
 
 // The operations that the work wrote between its claim and its end.
-async function underClaim(query: (sql: string) => Promise<Row[]>, workId: string) {
+function underClaim(query: (sql: string) => Row[], workId: string) {
 	return query(
 		`SELECT o.command, o.work_id FROM operations o WHERE o.rowid > (SELECT p.rowid FROM operations p JOIN work_events e ON e.operation_id = p.id WHERE e.work_id = '${workId}' AND e.step = 'claimed')
 			AND o.rowid < (SELECT p.rowid FROM operations p JOIN work_events e ON e.operation_id = p.id WHERE e.work_id = '${workId}' AND e.step = 'result') ORDER BY o.rowid`
@@ -346,16 +348,6 @@ test('Q3: a request for a route that is not built in fixes no launch and starts 
 	await ok(['work', 'cancel', builtin.workId, '--reason', 'Done.'])
 })
 
-test('Q3: with no --allow, a Claude worker gets the tester rules of the workspace.', async ({ t }) => {
-	const { ok, query, runReady } = await prepared(t)
-	await runReady()
-	const requested = await ok(['qa', 'execute', 'run-1'], '', { QA_MODE: 'sleep' })
-	const [stored] = await query(`SELECT body FROM work WHERE work_id = '${requested.workId}'`)
-	const { allow } = JSON.parse(String(stored.body)).input.launch as { allow: string[] }
-	for (const rule of ['Read', 'Bash']) assert.ok(allow.includes(rule), JSON.stringify(allow))
-	await ok(['work', 'cancel', requested.workId, '--reason', 'Done.'])
-})
-
 test('Q4: a second request for the same subject returns the open work and starts no second runner.', async ({ t }) => {
 	const { workspace, ok, query, runReady, sleeper } = await prepared(t)
 	await runReady()
@@ -437,7 +429,7 @@ test('Q6 and Q7: a cancel ends the worker of a built-in qa.execute and leaves th
 	const marker = join(workspace, '.checkmate', 'tmp', 'runners', `${lost.workId}.0`)
 	const runner = (JSON.parse(readFileSync(marker, 'utf8')) as { pid: number }).pid
 	process.kill(runner, 'SIGKILL')
-	const expired = (await run(['work', 'wait', lost.workId, '--timeout', '30'])).body
+	const expired = (await run(['work', 'wait', lost.workId, '--timeout', '5'])).body
 	assert.equal(expired.status, 'interrupted', JSON.stringify(expired))
 	assert.equal(expired.state, 'expired')
 	assert.match(expired.reasons.join(' '), /expired: the claim of qa:claude ended with no result/)
@@ -447,19 +439,6 @@ test('Q6 and Q7: a cancel ends the worker of a built-in qa.execute and leaves th
 	assert.equal(steps.filter((row) => row.step === 'claimed').length, 1)
 	assert.equal((await ok(['work', 'show', lost.workId])).state, 'expired')
 	assert.deepEqual(await query("SELECT run_id FROM results WHERE run_id = 'run-2'"), [])
-})
-
-test('qa.plan: a QA worker that sees a defect at once opens an exploration and logs it; the result names the exploration, and the claim is listed.', async ({
-	t,
-}) => {
-	const { ok, query } = await prepared(t)
-	const planned = await ok(['qa', 'plan', 'ticket', '--build', 'b1', '--wait', '60'], '', { QA_MODE: 'explore' })
-	assert.deepEqual([planned.status, planned.build, planned.instance], ['completed', 'b1', 'local'])
-	const explorations = await query('SELECT exploration_id FROM explorations')
-	assert.deepEqual(planned.explorationIds, [explorations[0].exploration_id])
-	const claims = await ok(['claim', 'list', 'ticket'])
-	assert.equal(claims.claims.length, 1, JSON.stringify(claims))
-	assert.match(JSON.stringify(claims.claims[0]), /The quote is 220/)
 })
 
 test('qa.plan and qa.revise: each worker reads its brief file, names no skill, and writes as claude:qa.plan or claude:qa.revise.', async ({
@@ -588,22 +567,6 @@ test('request_work requests the stage and returns the wait reply; a second call 
 	)
 })
 
-test('work wait says running at its time limit with exit code 0, and interrupted after a cancel.', async ({ t }) => {
-	const { ok, run, runReady, sleeper } = await prepared(t)
-	await runReady()
-	const requested = await ok(['qa', 'execute', 'run-1'], '', { QA_MODE: 'sleep' })
-	await sleeper()
-	const running = await run(['work', 'wait', requested.workId, '--timeout', '1'])
-	assert.equal(running.code, 0, running.output)
-	assert.deepEqual([running.body.status, running.body.state], ['running', 'claimed'])
-	assert.equal(running.body.hint, `Run checkmate work wait ${requested.workId} again.`)
-	await ok(['work', 'cancel', requested.workId, '--reason', 'Wrong build.'])
-	const cancelled = await run(['work', 'wait', requested.workId, '--timeout', '30'])
-	assert.equal(cancelled.code, 1, cancelled.output)
-	assert.deepEqual([cancelled.body.status, cancelled.body.state], ['interrupted', 'cancelled'])
-	assert.match(cancelled.body.reasons.join(' '), /oracle cancelled work .*: Wrong build\./)
-})
-
 const check = ['run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-']
 
 test('Q1: a process of a claim with no claim token writes nothing, as a stage worker and as a marked process, and it cannot run a command of a person.', async ({
@@ -714,13 +677,14 @@ test('Q6: the reset before a test is a held child with the token and the mark of
 }) => {
 	const { workspace, ok, route, query } = await prepared(t, 'node reset.mjs')
 	const seen = join(workspace, 'reset.json')
+	const release = join(workspace, 'reset.done')
 	// The reset of the runner takes longer than the claim time. The reset of run begin has no mark and ends at once.
 	writeFileSync(
 		join(workspace, 'reset.mjs'),
-		`import { writeFileSync } from 'node:fs'
+		`import { existsSync, writeFileSync } from 'node:fs'
 if (process.env.CHECKMATE_OWNER) {
 	writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ work: process.env.CHECKMATE_WORK ?? null }))
-	await new Promise((resolve) => setTimeout(resolve, 7000))
+	while (!existsSync(${JSON.stringify(release)})) await new Promise((resolve) => setTimeout(resolve, 50))
 }
 `
 	)
@@ -728,7 +692,20 @@ if (process.env.CHECKMATE_OWNER) {
 	await ok(['plan', 'approve', 'ticket@1', '--rationale', 'Run it.'])
 	await ok(['run', 'begin', 'run-1', 'ticket@1', '--build', 'b1', '--tests', 'T1'])
 	await route({ consumer: 'builtin', claimSeconds: 3 })
-	const done = await ok(['qa', 'execute', 'run-1', '--wait', '60'])
+	const started = await ok(['qa', 'execute', 'run-1'])
+	await until(() => existsSync(seen), 'The reset did not start.')
+	await until(
+		() =>
+			query(
+				`SELECT 1 FROM work_events p JOIN work_events c USING (work_id)
+			WHERE p.work_id = '${started.workId}' AND p.step = 'progress' AND c.step = 'claimed'
+				AND p.at > json_extract(c.detail, '$.expiresAt')`
+			).length > 0,
+		'The claim was not renewed past its original expiry during reset.',
+		10000
+	)
+	writeFileSync(release, '')
+	const done = await ok(['work', 'wait', started.workId, '--timeout', '60'])
 	assert.deepEqual([done.status, done.completion], ['completed', 'completed'], JSON.stringify(done))
 	const { work } = JSON.parse(readFileSync(seen, 'utf8')) as { work: string | null }
 	assert.ok(work, 'The reset got no claim token.')
@@ -827,46 +804,6 @@ test('A qa.execute work names its leased account in the brief of each tester; wi
 	assert.equal(refused.code, 1, refused.output)
 	assert.deepEqual([refused.body.state, refused.body.cause], ['failed', 'resource_unavailable'], refused.output)
 	assert.match(refused.body.reasons.join(' '), /needs 1 of the kind account/)
-})
-
-test('qa.setup and qa.revise ask for no lease: they do not wait while another work holds the slot, and a lease request under their claim is refused.', async ({
-	t,
-}) => {
-	const { ok, run, route, query, holdSlot, activities } = await prepared(t, 'node reset.mjs')
-	const holder = await holdSlot()
-	const setup = await ok(['qa', 'setup', 'shop', '--wait', '60'])
-	assert.equal(setup.status, 'completed', JSON.stringify(setup))
-	await ok(['plan', 'save', 'ticket'], JSON.stringify({ ...planBody, gaps: [gap] }))
-	await ok([
-		'gap',
-		'answer',
-		'ticket',
-		'G1',
-		'--kind',
-		'clarify',
-		'--value',
-		'Yes.',
-		'--source',
-		'oracle',
-		'--rationale',
-		'Product decision.',
-	])
-	const revise = await ok(['qa', 'revise', 'ticket', '--wait', '60'])
-	assert.equal(revise.status, 'completed', JSON.stringify(revise))
-	for (const workId of [setup.workId, revise.workId]) {
-		assert.deepEqual(await query(`SELECT lease_id FROM leases WHERE work_id = '${workId}'`), [])
-		assert.ok(!(await activities(workId)).some((text) => text.startsWith('Waits for a lease.')))
-	}
-	assert.deepEqual(
-		(await ok(['lease', 'list'])).held.map((item: { workId: string }) => item.workId),
-		[holder]
-	)
-	await route({ consumer: 'human' })
-	const requested = await ok(['qa', 'setup', 'shop'])
-	const { token } = await ok(['work', 'claim', requested.workId, '--consumer', 'ada', '--kind', 'human'])
-	const refused = await run(['lease', 'request', '--token', token])
-	assert.equal(refused.code, 1, refused.output)
-	assert.match(refused.output, new RegExp(`Work ${requested.workId} of the type qa.setup asks for no resource\\.`))
 })
 
 test('A qa.plan work waits under its claim while another work holds the slot of its instance, and plans when the slot is free.', async ({

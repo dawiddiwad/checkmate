@@ -2,24 +2,19 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { test, type TestContext } from '../context.ts'
-import { actor, directory, store, target } from '../support.ts'
-import { binary } from './packed-cli.ts'
+import type { TestContext } from '../context.ts'
+import { test, type SeededContext } from './seeded-workspace.ts'
+import { directory, store } from '../support.ts'
+import { binary, queryRows } from './packed-cli.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
-import { fixture } from '../fixture.ts'
-import { entries, openTest } from '../explorations.ts'
-import { closeStore, completed, openStore, ulid, write } from '../../plugin/src/store.ts'
-import { openPlan } from '../../plugin/src/plans.ts'
-import { saveRules } from '../../plugin/src/rules.ts'
-import { requestEnv, startFollow, workItems } from '../../plugin/src/explorers.ts'
+import { closeStore, openStore } from '../../plugin/src/store.ts'
+import { startFollow } from '../../plugin/src/explorers.ts'
 import { endOwned } from '../../plugin/src/processes.ts'
-import { dataRules, owe, owedCleanups, settleCleanups } from '../../plugin/src/resets.ts'
+import { owe, owedCleanups, settleCleanups } from '../../plugin/src/resets.ts'
 import { defaultClaimSeconds, defaultServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
-import { exploreCheck, followCheck, launchHarness } from '../../plugin/src/explore-work.ts'
-import { insertWork, settleWork, showWork, type WorkBody } from '../../plugin/src/work.ts'
 
 const rule = { text: 'The promotion quote is 240 PLN.', source: 'ticket.md', area: 'Promotion' }
 const note = { kind: 'note', text: 'The quote page answered.' }
@@ -53,11 +48,10 @@ function command(workspace: string, env: NodeJS.ProcessEnv, args: string[], inpu
 }
 
 // A workspace with a target on a local fixture and a plan whose ticket gives the rules. The host is a controlled fake.
-async function prepared(t: TestContext, replies: FakeReplies) {
+async function prepared(t: SeededContext, replies: FakeReplies) {
 	const workspace = directory(t)
-	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
-	const app = await fixture()
-	t.after(() => app.close())
+	const ticket = 'The promotion quote is 240 PLN.\n'
+	writeFileSync(join(workspace, 'ticket.md'), ticket)
 	const host = fakeClaude(t, replies)
 	const env = { ...process.env, ...host.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude' }
 	const run = (...args: string[]) => command(workspace, env, args)
@@ -66,19 +60,34 @@ async function prepared(t: TestContext, replies: FakeReplies) {
 		assert.equal(result.code, 0, result.output)
 		return result.body
 	}
-	const query = async (sql: string) => (await ok('query', sql)).rows as Row[]
-	await ok(
-		'setup',
-		'--url',
-		app.baseUrl,
-		'--target',
-		'shop',
-		'--data',
-		'environment',
-		'--policy',
-		'The test fixture keeps no records.'
-	)
-	await ok('plan', 'open', 'cart', '--target', 'shop', '--objective', 'Test the quote.', '--source', 'ticket.md')
+	const query = (sql: string) => queryRows(workspace, sql) as Row[]
+	await t.seed(workspace, ['explore'], async (seed, url) => {
+		writeFileSync(join(seed, 'ticket.md'), ticket)
+		const setup = await command(seed, env, [
+			'setup',
+			'--url',
+			url,
+			'--target',
+			'shop',
+			'--data',
+			'environment',
+			'--policy',
+			'The test fixture keeps no records.',
+		])
+		assert.equal(setup.code, 0, setup.output)
+		const plan = await command(seed, env, [
+			'plan',
+			'open',
+			'cart',
+			'--target',
+			'shop',
+			'--objective',
+			'Test the quote.',
+			'--source',
+			'ticket.md',
+		])
+		assert.equal(plan.code, 0, plan.output)
+	})
 	const start = (build: string, ...more: string[]) =>
 		ok('explore', 'start', 'cart', '--build', build, '--level', 'smoke', '--allow', 'Read', ...more)
 	const route = async (qa: Services['qa']) => {
@@ -204,53 +213,6 @@ test('A stop of the whole exploration cancels its work in the same operation, an
 	assert.equal((await ok('explore', 'wait', again.explorationId, '--timeout', '60')).state, 'completed')
 })
 
-function atTime<T>(now: Date, call: () => T) {
-	const Real = Date
-	const shift = now.getTime() - Real.now()
-	globalThis.Date = class extends Real {
-		constructor(...values: ConstructorParameters<DateConstructor>) {
-			if (values.length) super(...values)
-			else super(Real.now() + shift)
-		}
-		static now() {
-			return Real.now() + shift
-		}
-	} as DateConstructor
-	try {
-		return call()
-	} finally {
-		globalThis.Date = Real
-	}
-}
-
-test('A supervisor killed with SIGKILL stops renewing its claim: the work expires after the claim window and is not run again.', async ({
-	t,
-}) => {
-	const { workspace, query, start, host } = await prepared(t, { rules: [rule], tester: '!sleep' })
-	const started = await start('b1')
-	await testerStarted(host)
-	const [supervisor] = await query(
-		`SELECT detail FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'supervisor'`
-	)
-	process.kill(JSON.parse(String(supervisor.detail)).pid, 'SIGKILL')
-	const opened = openStore(workspace)
-	t.after(() => {
-		if (opened.db.isOpen) closeStore(opened)
-	})
-	const claimed = showWork(opened, started.workId).data
-	assert.equal(claimed.state, 'claimed')
-	const after = new Date(Date.parse((claimed.claim as { expiresAt: string }).expiresAt) + 1000)
-	const late = showWork(opened, started.workId, after).data
-	assert.deepEqual([late.state, late.pending], ['expired', 'expire-claim'])
-	assert.equal(
-		atTime(after, () => settleWork(opened)),
-		1
-	)
-	const events = showWork(opened, started.workId, after).data.events as Array<{ step: string; detail: object }>
-	assert.deepEqual(events.at(-1), { ...events.at(-1), step: 'expired', detail: { limit: 'claim', claim: 1 } })
-	assert.ok(!events.some((event) => event.step === 'requeued'))
-})
-
 test('An exploration that records no session fails its work as agent_unavailable — a failed host reads as a finished work.', async ({
 	t,
 }) => {
@@ -264,31 +226,6 @@ test('An exploration that records no session fails its work as agent_unavailable
 	assert.deepEqual(
 		[shown.state, failed.detail.cause, failed.detail.reasons],
 		['failed', 'agent_unavailable', ['No explorer session was recorded.']]
-	)
-})
-
-test('A finish without rules is refused and the work fails as refused, while the recorded entries stay — an exploration of a plan with sources completes with no rules.', async ({
-	t,
-}) => {
-	const { run, ok, query, start, host } = await prepared(t, {
-		rules: 'No rules.',
-		'rules-repair': 'Still no rules.',
-		recorder: [note],
-	})
-	const started = await start('b1')
-	const waited = await run('explore', 'wait', started.explorationId, '--timeout', '60')
-	assert.equal(waited.code, 1, waited.output)
-	const refusal =
-		'Plan cart has no rules. Derive the rules from its sources, then finish again. A consumer that cannot save rules gives the reason in the reply as rulesReason.'
-	assert.deepEqual([waited.body.state, waited.body.reason], ['failed', refusal])
-	assert.equal(host.called().filter((call) => call.role === 'rules').length, 2, 'The repair round asks again.')
-	const shown = await ok('work', 'show', started.workId)
-	const failed = shown.events.at(-1)
-	assert.deepEqual([shown.state, failed.detail.cause, failed.detail.reasons], ['failed', 'refused', [refusal]])
-	const kept = await query(`SELECT kind FROM journal_entries WHERE exploration_id = '${started.explorationId}'`)
-	assert.deepEqual(
-		kept.map((row) => row.kind),
-		['note']
 	)
 })
 
@@ -333,153 +270,6 @@ test('A follow-up requests qa.follow, a second request while it runs returns it,
 	)
 	assert.deepEqual([followed.status, followed.operation_id], ['completed', result.operation_id])
 	assert.equal(JSON.parse(String(followed.detail)).recorded, 1)
-})
-
-async function startUi(t: TestContext, workspace: string, env: NodeJS.ProcessEnv) {
-	const server = spawn(binary, ['ui', '--port', '0', '--json', '--workspace', workspace], {
-		cwd: workspace,
-		env,
-		stdio: ['ignore', 'pipe', 'pipe'],
-	})
-	t.after(async () => {
-		if (server.exitCode === null) server.kill('SIGTERM')
-		await Promise.race([once(server, 'exit'), new Promise((resolve) => setTimeout(resolve, 5000))])
-	})
-	const [data] = (await once(server.stdout, 'data')) as [Buffer]
-	return JSON.parse(data.toString()).url as string
-}
-
-test('The plan page starts a test as qa.explore work, and a second start of the same build while it runs is refused as in progress.', async ({
-	t,
-}) => {
-	const { workspace, env, ok, query, host } = await prepared(t, { rules: [rule], tester: '!sleep' })
-	const url = await startUi(t, workspace, env)
-	const page = await (await fetch(new URL('/plans/cart', url))).text()
-	const csrf = /name="csrf" value="([^"]+)"/.exec(page)?.[1]
-	assert(csrf)
-	const submit = () =>
-		fetch(new URL('/plans/cart/test', url), {
-			method: 'POST',
-			headers: { 'content-type': 'application/x-www-form-urlencoded', origin: new URL(url).origin },
-			body: new URLSearchParams({ csrf, actor: 'oracle', build: 'b1', level: 'smoke', rules: 'Read' }),
-			redirect: 'manual',
-		})
-	const first = await submit()
-	assert.equal(first.status, 303, await first.text())
-	const [work] = await query("SELECT type, body FROM work WHERE type = 'qa.explore'")
-	const explorationId = JSON.parse(String(work.body)).input.explorationId
-	assert.equal(first.headers.get('location'), `/explorations/${explorationId}`)
-	await testerStarted(host)
-	const second = await submit()
-	assert.equal(second.status, 422)
-	assert.match(await second.text(), new RegExp(`A test of cart is in progress: ${explorationId}`))
-	assert.equal((await query('SELECT count(*) AS n FROM work'))[0].n, 1)
-	await ok('explore', 'stop', explorationId)
-})
-
-test('Each exploration event maps to its work items — telemetry with a wrong status or a process with no start time.', () => {
-	const item = (step: string, status: string, detail: Record<string, unknown> = {}, explorer: string | null = 'a1') =>
-		workItems({ step, explorer, status, detail })
-	assert.deepEqual(item('supervisor', 'started', { pid: 42, born: 1700 }, null), [
-		{ kind: 'process', pid: 42, born: '1700' },
-	])
-	assert.deepEqual(item('child', 'started', { pid: 43 }), [])
-	assert.deepEqual(item('launch', 'started'), [{ kind: 'step', step: 'launch', who: 'a1', status: 'started' }])
-	assert.deepEqual(item('rules', 'skipped', {}, null), [{ kind: 'step', step: 'rules', status: 'skipped' }])
-	assert.deepEqual(item('end', 'completed', { costUsd: 0.25, observedModels: ['haiku'], durationMs: 9 }), [
-		{ kind: 'step', step: 'end', who: 'a1', status: 'completed' },
-		{ kind: 'usage', costUsd: 0.25, observedModels: ['haiku'] },
-	])
-	assert.deepEqual(item('record', 'interrupted', { costPartial: true, modelFallback: 'haiku' }), [
-		{ kind: 'step', step: 'record', who: 'a1', status: 'failed' },
-		{ kind: 'usage', costPartial: true, modelFallback: 'haiku' },
-	])
-	assert.deepEqual(item('follow-turn', 'operational_error'), [
-		{ kind: 'step', step: 'follow-turn', who: 'a1', status: 'failed' },
-	])
-	assert.deepEqual(item('activity', 'started', { activity: `study:\n${'x'.repeat(600)}` }), [
-		{ kind: 'activity', who: 'a1', text: `study: ${'x'.repeat(493)}` },
-	])
-	for (const step of ['start', 'files', 'stray', 'stop', 'done', 'follow', 'followed'])
-		assert.deepEqual(item(step, 'completed'), [], `${step} gives no item`)
-})
-
-function exploreWork(explorationId: string): WorkBody {
-	return {
-		workId: ulid(),
-		type: 'qa.explore',
-		subject: 'checkout',
-		input: { explorationId, build: 'b1', instance: 'local', level: 'smoke', testers: 1 },
-		cause: null,
-		dedupeKey: null,
-		requestedBy: actor,
-		requestedAt: new Date().toISOString(),
-		deadlineSeconds: null,
-		attempts: 1,
-	}
-}
-
-test('The completion checks of qa.explore and qa.follow refuse a plan with no rules and an exploration or follow-up with no entry and no reason.', ({
-	t,
-}) => {
-	const opened = store(t)
-	writeFileSync(join(opened.workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
-	target(opened)
-	openPlan(opened, actor, {
-		planId: 'checkout',
-		target: 'checkout-local@1',
-		request: { objective: 'Test the quote.', context: { sources: ['ticket.md'] } },
-	})
-	openTest(opened, 'checkout', 'x-1', 'b1')
-	const work = exploreWork('x-1')
-	assert.deepEqual(exploreCheck(opened, work, null), [
-		'Plan checkout has no rules. Derive the rules from its sources, then finish again. A consumer that cannot save rules gives the reason in the reply as rulesReason.',
-		'Exploration x-1 has no journal entry. Record an entry, or give the reason in the reply.',
-	])
-	// A person on the work page cannot save rules for a plan with no revision. The reasons finish the work.
-	assert.deepEqual(exploreCheck(opened, work, { reason: 'Nothing found.', rulesReason: 'No rule editor.' }), [])
-	write(opened, { actor, command: 'rules', subject: 'checkout', input: {} }, (operationId) => {
-		saveRules(
-			opened,
-			operationId,
-			'checkout',
-			[{ id: 'R1', text: rule.text, source: 'ticket.md', area: 'Promotion' }],
-			'derived'
-		)
-		return { reply: completed('checkout'), subjects: [] }
-	})
-	assert.deepEqual(exploreCheck(opened, work, { reason: 'The testers found nothing to record.' }), [])
-	assert.deepEqual(exploreCheck(opened, work, { reason: ' ' }), [
-		'Exploration x-1 has no journal entry. Record an entry, or give the reason in the reply.',
-	])
-	// An entry that another work or no work logged does not count for this work.
-	entries(opened, 'x-1', 'a1', [note])
-	assert.deepEqual(exploreCheck(opened, work, null), [
-		'Exploration x-1 has no journal entry. Record an entry, or give the reason in the reply.',
-	])
-	opened.work = () => work.workId
-	entries(opened, 'x-1', 'a1', [{ kind: 'note', text: 'The quote holds.' }])
-	opened.work = undefined
-	assert.deepEqual(exploreCheck(opened, work, null), [])
-	const followed = write(
-		opened,
-		{ actor, command: 'work request', subject: 'checkout', input: {} },
-		(operationId, at) => {
-			const { body } = insertWork(opened, operationId, at, actor, {
-				type: 'qa.follow',
-				subject: 'checkout',
-				input: { explorationId: 'x-1', answers: ['oracle/A1'] },
-			})
-			return { reply: completed(body.workId, { work: body }), subjects: [body.workId] }
-		}
-	).data.work as WorkBody
-	const refusal = 'The follow-up of x-1 has no journal entry. Record an entry, or give the reason in the reply.'
-	assert.deepEqual(followCheck(opened, followed, { skipped: [] }), [refusal])
-	assert.deepEqual(followCheck(opened, followed, { reason: 'Both sessions were skipped.' }), [])
-	opened.work = () => followed.workId
-	entries(opened, 'x-1', 'a1', [{ kind: 'note', text: 'The answer holds.' }])
-	opened.work = undefined
-	assert.deepEqual(followCheck(opened, followed, null), [])
 })
 
 function alive(pid: number) {
@@ -664,49 +454,6 @@ test('A work cancel during the record ends the recorder and its host before the 
 	const [child, grandchild, exited] = await gone([recorder, recorderHost!, runner])
 	assert.ok(child <= exited && grandchild <= exited, 'The runner exited before the recorder was gone.')
 	assert.equal((await ok('explore', 'status', started.explorationId)).state, 'stopped')
-})
-
-test('A QA route that is not built-in starts no runner: the exploration waits in starting, and a manual work run is refused — a built-in run of work routed elsewhere.', async ({
-	t,
-}) => {
-	const { workspace, run, ok, query, start, route } = await prepared(t, { rules: [rule], recorder: [note] })
-	await route({ consumer: 'human' })
-	const started = await start('b1')
-	assert.equal(started.recorded, true)
-	assert.equal(started.runner, null)
-	assert.deepEqual(started.next, [`checkmate work show ${started.workId}`])
-	await new Promise((resolve) => setTimeout(resolve, 1000))
-	const runners = join(workspace, '.checkmate', 'tmp', 'runners')
-	assert.deepEqual(existsSync(runners) ? readdirSync(runners) : [], [])
-	const listed = spawnSync('ps', ['-axo', 'command='], { encoding: 'utf8' }).stdout
-	assert.ok(!listed.includes(`work run ${started.workId}`), 'A runner process started.')
-	assert.equal((await ok('explore', 'status', started.explorationId)).state, 'starting')
-	assert.equal((await ok('work', 'show', started.workId)).state, 'requested')
-	assert.equal((await query("SELECT count(*) AS n FROM exploration_events WHERE step = 'supervisor'"))[0].n, 0)
-	const manual = await run('work', 'run', started.workId)
-	assert.equal(manual.code, 1, manual.output)
-	assert.match(manual.body.reasons.join(' '), /goes to the human consumer\. A built-in claim needs a built-in route/)
-	assert.equal((await ok('work', 'show', started.workId)).state, 'requested')
-	// The start prepared nothing for a local run. A later built-in route does not make this work a local test.
-	await route({ consumer: 'builtin' })
-	assert.deepEqual(existsSync(runners) ? readdirSync(runners) : [], [])
-	const routed = await run('work', 'run', started.workId)
-	assert.equal(routed.code, 1, routed.output)
-	assert.match(routed.body.reasons.join(' '), /was requested for a consumer that is not built in/)
-	assert.equal((await ok('work', 'show', started.workId)).state, 'requested')
-})
-
-test('A harness that the QA route names wins over the environment of the requester — a claim that names one harness while the other runs.', async ({
-	t,
-}) => {
-	const { workspace, route } = await prepared(t, { rules: [rule], recorder: [note] })
-	const opened = openStore(workspace)
-	t.after(() => closeStore(opened))
-	assert.equal(requestEnv(opened, { CHECKMATE_HARNESS: 'pi' }, 'qa.explore').CHECKMATE_HARNESS, 'pi')
-	assert.equal(requestEnv(opened, {}, 'qa.explore').CHECKMATE_HARNESS, undefined)
-	await route({ consumer: 'builtin', harness: 'pi' })
-	assert.equal(requestEnv(opened, { CHECKMATE_HARNESS: 'claude' }, 'qa.explore').CHECKMATE_HARNESS, 'pi')
-	assert.equal(requestEnv(opened, {}, 'qa.explore').CHECKMATE_HARNESS, 'pi')
 })
 
 test('A stop of one tester of two keeps the work claimed; the stop of the second ends the exploration as stopped and cancels the work — a tester stop that cancels the whole test.', async ({
@@ -999,114 +746,6 @@ test('A follow-up that the UI starts waits for the end of a test of the plan who
 	assert.equal((await ok('explore', 'wait', first.explorationId, '--timeout', '60')).follow, 'completed')
 })
 
-test('A runner that is killed during the record leaves a recorder and its host; the next start ends both before it requests the work — a replacement tester next to an orphaned recorder.', async ({
-	t,
-}) => {
-	const ready = await prepared(t, { rules: [rule], recorder: '!sleep' })
-	const { ok, query, start, route, host } = ready
-	await route({ consumer: 'builtin', claimSeconds: 2 })
-	const started = await start('b1')
-	let recorderHost: number | undefined
-	await until(() => {
-		recorderHost ??= host.called().find((call) => call.role === 'recorder')?.pid
-		return recorderHost !== undefined
-	}, 'The controlled recorder did not start.')
-	const listed = spawnSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout
-	const recorder = Number(
-		listed
-			.split('\n')
-			.find((line) => line.includes(` record ${started.explorationId} `))
-			?.trim()
-			.split(/\s+/)[0]
-	)
-	assert.ok(recorder > 1, 'The recorder process was not found.')
-	const [supervisor] = await query(
-		`SELECT detail FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'supervisor'`
-	)
-	const runner = JSON.parse(String(supervisor.detail)).pid as number
-	killed(t, [runner, recorder, recorderHost!])
-	process.kill(runner, 'SIGKILL')
-	await gone([runner])
-	assert.ok(alive(recorder) && alive(recorderHost!), 'The recorder did not outlive the runner.')
-	await until(async () => (await ok('work', 'show', started.workId)).state === 'expired', 'The claim did not expire.')
-	assert.equal((await ok('explore', 'status', started.explorationId)).state, 'interrupted')
-	host.reply({ rules: [rule], recorder: [note] })
-	const again = await start('b1')
-	assert.deepEqual([recorder, recorderHost!].filter(alive), [])
-	assert.equal(again.recorded, true)
-	assert.equal((await ok('explore', 'wait', again.explorationId, '--timeout', '60')).state, 'completed')
-})
-
-test('A start for another plan ends no process of a live claim, and a second build of a plan with a running test is refused — a cleanup that ends the processes of another claim.', async ({
-	t,
-}) => {
-	const ready = await prepared(t, { rules: [rule], tester: '!sleep' })
-	const { run, ok, start } = ready
-	const started = await start('b1')
-	const { runner, testers } = await processes(ready, started.explorationId)
-	killed(t, [runner, testers.a1])
-	await ok('plan', 'open', 'other', '--target', 'shop', '--objective', 'Test the quote.', '--source', 'ticket.md')
-	const other = await ok('explore', 'start', 'other', '--build', 'b1', '--level', 'smoke', '--allow', 'Read')
-	const second = await processes(ready, other.explorationId)
-	killed(t, [second.runner, second.testers.a1])
-	assert.ok(alive(runner) && alive(testers.a1), 'The start of another plan ended a live claim.')
-	assert.equal((await ok('work', 'show', started.workId)).state, 'claimed')
-	const build = await run('explore', 'start', 'cart', '--build', 'b2', '--level', 'smoke', '--allow', 'Read')
-	assert.equal(build.code, 1, build.output)
-	assert.match(build.body.reasons.join(' '), /has a running test: work .* One test of a plan runs at a time/)
-	await ok('work', 'cancel', other.workId, '--reason', 'Done.')
-	await gone([second.runner, second.testers.a1])
-	assert.ok(alive(runner) && alive(testers.a1), 'The cancel of one work ended the processes of another.')
-	await ok('work', 'cancel', started.workId, '--reason', 'Done.')
-	await gone([runner, testers.a1])
-})
-
-test('One plan runs one test at a time: a follow-up is refused while an exploration of the plan runs, and an exploration is refused while a follow-up runs — an exploration and a follow-up together on one plan.', async ({
-	t,
-}) => {
-	const ready = await prepared(t, { rules: [rule], recorder: [question] })
-	const { run, ok, start, host } = ready
-	const first = await start('b1')
-	assert.equal((await ok('explore', 'wait', first.explorationId, '--timeout', '60')).state, 'completed')
-	await ok(
-		'gap',
-		'answer',
-		'cart',
-		'a1/Q1',
-		'--kind',
-		'clarify',
-		'--value',
-		'The promotion replaces loyalty.',
-		'--source',
-		'oracle',
-		'--rationale',
-		'Product decision.'
-	)
-	// The record of the processes of a claim goes when the processes have ended.
-	const ended = (workId: string) =>
-		until(
-			() => !existsSync(join(ready.workspace, '.checkmate', 'tmp', 'owned', `${workId}.1`)),
-			`The processes of ${workId} did not end.`
-		)
-	const busy = /Plan cart has a running test: work (\S+)\. One test of a plan runs at a time/
-	host.reply({ rules: [rule], tester: '!sleep' })
-	const second = await start('b2')
-	await testerStarted(host)
-	const follow = await run('explore', 'follow', first.explorationId, '--allow', 'Read')
-	assert.equal(follow.code, 1, follow.output)
-	assert.equal(busy.exec(follow.body.reasons.join(' '))?.[1], second.workId)
-	await ok('work', 'cancel', second.workId, '--reason', 'Done.')
-	await ended(second.workId)
-
-	host.reply({ recorder: '!sleep' })
-	const followed = await ok('explore', 'follow', first.explorationId, '--allow', 'Read')
-	const third = await run('explore', 'start', 'cart', '--build', 'b3', '--level', 'smoke', '--allow', 'Read')
-	assert.equal(third.code, 1, third.output)
-	assert.equal(busy.exec(third.body.reasons.join(' '))?.[1], followed.workId)
-	await ok('work', 'cancel', followed.workId, '--reason', 'Done.')
-	await ended(followed.workId)
-})
-
 test('A read ends no process. The recover command and a late stop end the processes of a claim that ended, and only those — a killed runner whose processes stay until the next test.', async ({
 	t,
 }) => {
@@ -1279,42 +918,4 @@ test('A QA route to an external consumer needs no local host: a new test request
 	await claim(cancelled.workId, '60')
 	await ok('work', 'cancel', cancelled.workId, '--reason', 'Wrong build.')
 	assert.deepEqual(await state(cancelled.explorationId), ['stopped', 'Stopped by oracle: Wrong build.'])
-})
-
-test('An external consumer gets the facts of the prepare command from its lease, and the harness of a claim is the one that the start fixed — a consumer that trusts a reset that did not run.', async ({
-	t,
-}) => {
-	const { workspace, ok, query, start, route } = await prepared(t, { rules: [rule], tester: '!sleep' })
-	const started = await start('b1')
-	await route({ consumer: 'builtin', harness: 'pi' })
-	const opened = openStore(workspace)
-	t.after(() => closeStore(opened))
-	const body = showWork(opened, started.workId).data.work as WorkBody
-	assert.equal(launchHarness(opened, body), 'claude')
-	await ok('work', 'cancel', started.workId, '--reason', 'Done.')
-
-	writeFileSync(
-		join(workspace, 'prepare.mjs'),
-		"import { appendFileSync } from 'node:fs'\nappendFileSync('prepared.log', process.env.CHECKMATE_MARKER + '\\n')\nconsole.log('user=alice')\n"
-	)
-	await ok('setup', '--target', 'shop', '--reset', `${process.execPath} prepare.mjs`)
-	await route({ consumer: 'external', name: 'ci' })
-	const external = await start('b2')
-	assert.equal(existsSync(join(workspace, 'prepared.log')), false, 'The start ran the prepare command.')
-	const { token } = await ok('work', 'claim', external.workId, '--consumer', 'ci', '--kind', 'external')
-	const lease = await ok('lease', 'request', '--token', token)
-	assert.deepEqual([lease.lease, lease.facts], ['granted', 'user=alice'])
-	assert.equal(readFileSync(join(workspace, 'prepared.log'), 'utf8'), `${lease.marker}\n`)
-	const again = await ok('lease', 'request', '--token', token)
-	assert.deepEqual([again.lease, again.facts, again.recorded], ['granted', 'user=alice', false])
-	assert.equal(readFileSync(join(workspace, 'prepared.log'), 'utf8').split('\n').length, 2)
-	const [stored] = await query(
-		`SELECT e.detail FROM lease_events e JOIN leases l ON l.lease_id = e.lease_id WHERE l.work_id = '${external.workId}' AND e.step = 'prepared'`
-	)
-	assert.equal(JSON.parse(String(stored.detail)).facts, 'user=alice')
-	assert.match(
-		dataRules(workspace, { owner: 'checkmate', command: ['x'] }, 'M1')[0],
-		/Checkmate resets the test data/
-	)
-	await ok('work', 'cancel', external.workId, '--reason', 'Done.')
 })

@@ -68,7 +68,7 @@ export function pathWithoutRecipeTools() {
 			names = readdirSync(dir)
 		} catch {}
 		for (const name of names) {
-			if (name === 'playwright-cli' || name === 'maestro' || linked.has(name)) continue
+			if (name === 'playwright-cli' || name === 'maestro' || name === 'claude' || linked.has(name)) continue
 			linked.add(name)
 			symlinkSync(join(dir, name), join(folder, name))
 		}

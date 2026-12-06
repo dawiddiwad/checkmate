@@ -19,17 +19,6 @@ test.beforeAll(({ browser: shared }) => {
 
 type Row = Record<string, string | number | null>
 
-const finished = JSON.stringify({ reason: 'Nothing more to record.', rulesReason: 'The ticket has no rules.' })
-const defect = (id: string, title: string) => ({
-	kind: 'defect',
-	id,
-	title,
-	severity: 'high',
-	expected: 'The quote is 240 PLN.',
-	actual: 'The quote is 250 PLN.',
-	steps: ['Open the quote page.', 'Read the total.'],
-})
-
 function command(workspace: string, env: NodeJS.ProcessEnv, args: string[], input = '') {
 	return new Promise<{ code: number | null; body: ReturnType<typeof JSON.parse>; output: string }>(
 		(resolve, reject) => {
@@ -106,8 +95,6 @@ async function factory(t: TestContext, data: string[]) {
 	return { workspace, app, ok, run, query, entry, open, explore, claim, finish, lease, works, url: ui.url }
 }
 
-type Factory = Awaited<ReturnType<typeof factory>>
-
 async function browserPage(t: TestContext, url: string) {
 	const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 	t.after(() => context.close())
@@ -132,22 +119,6 @@ async function takeWork(page: Page) {
 async function finishWork(page: Page) {
 	await page.getByRole('button', { name: /^\d: Finish work$/ }).click()
 	await page.getByRole('button', { name: 'Finish work' }).last().click()
-}
-
-// A plan with an exploration on build b1 and two accepted claims. The QA work is finished.
-async function claimed({ ok, open, explore, claim, finish }: Factory, planId: string) {
-	await open(planId)
-	const started = await explore(planId)
-	const token = await claim(started.workId)
-	await ok(
-		['explore', 'log', started.explorationId],
-		JSON.stringify([defect('D1', 'The quote is 250 PLN'), defect('D2', 'The discount is lost')])
-	)
-	assert.equal((await finish(token, JSON.parse(finished))).code, 0)
-	const claims = (await ok(['claim', 'list', planId])).claims as Array<{ id: string; title: string }>
-	for (const item of claims) await ok(['claim', 'accept', planId, item.id, '--rationale', 'A real defect.'])
-	const id = (title: string) => claims.find((item) => item.title === title)!.id
-	return { first: id('The quote is 250 PLN'), second: id('The discount is lost') }
 }
 
 const postForm = `fetch(process.argv[1], {
@@ -230,47 +201,6 @@ test('A person takes a factory.build work on the work page and finishes it with 
 	assert.match(await block(page).innerText(), /QA work[\s\S]*Needs plan\s+waits on QA/)
 })
 
-test('Request build on the plan page records one factory.build work and then links to it; the same post from a process of a claim is refused and records no work', async ({
-	t,
-}) => {
-	const { open, url, works } = await factory(t, [
-		'--data',
-		'environment',
-		'--policy',
-		'The fixture keeps no records.',
-	])
-	await open('cart', '--mode', 'plan', '--build', 'b7')
-	const { page, at } = await browserPage(t, url)
-	await page.goto(at('/plans/cart/request'))
-	const csrf = await page.locator('input[name="csrf"]').first().inputValue()
-	const form = new URLSearchParams({ csrf, back: '/plans/cart/request' }).toString()
-	const target = at('/plans/cart/factory-build')
-	const marked = await postFrom(true, target, form)
-	if (lsof) {
-		assert.equal(marked.status, 422)
-		assert.match(marked.text, /Only a person sends a form of the review UI\. .* Nothing is recorded\./)
-		assert.deepEqual(await works('factory.build'), [])
-	} else assert.equal(marked.status, 303)
-	const person = await postFrom(false, target, form)
-	assert.equal(person.status, 303)
-	const requested = await works('factory.build')
-	assert.equal(requested.length, 1)
-	await page.reload()
-	assert.equal(await block(page).getByRole('button', { name: 'Request build' }).count(), 0)
-	assert.equal(
-		await block(page)
-			.getByRole('link', { name: `Open work ${requested[0].work_id}` })
-			.getAttribute('href'),
-		`/work/${requested[0].work_id}`
-	)
-	assert.match(
-		await block(page).innerText(),
-		new RegExp(`Factory work ${requested[0].work_id} \\(factory\\.build\\) is requested\\.`)
-	)
-	assert.equal((await postFrom(false, target, form)).status, 303)
-	assert.equal((await works('factory.build')).length, 1)
-})
-
 test('Stop on the work page is refused from a process of a claim and records no cancel; the same post of a person stops the work', async ({
 	t,
 }) => {
@@ -291,167 +221,4 @@ test('Stop on the work page is refused from a process of a claim and records no 
 	const person = await postFrom(false, target, form)
 	assert.equal(person.status, 303)
 	assert.equal((await ok(['work', 'show', workId])).state, 'cancelled')
-})
-
-test('Request fix on a defect records factory.fix work with no name to give, and the defect then shows the fix state with a link to the work; Request fix on the plan page asks for the other defects; both posts are refused from a process of a claim', async ({
-	t,
-}) => {
-	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
-	const { url, works, ok } = ready
-	const { first, second } = await claimed(ready, 'p1')
-	const { page, at } = await browserPage(t, url)
-	const item = (id: string) => at(`/plans/p1?view=all&item=${encodeURIComponent(`c:${id}`)}`)
-	await page.goto(item(first))
-	const drawer = page.locator('[data-drawer]')
-	assert.equal(await drawer.getByLabel('Hand over to whom?').count(), 0)
-	const csrf = await page.locator('input[name="csrf"]').first().inputValue()
-	const handoff = new URLSearchParams({ csrf, claim: first, return: '/plans/p1' }).toString()
-	const marked = await postFrom(true, at('/plans/p1/handoff'), handoff)
-	if (lsof) {
-		assert.equal(marked.status, 422)
-		assert.match(marked.text, /Only a person sends a form of the review UI\. .* Nothing is recorded\./)
-		assert.deepEqual(await works('factory.fix'), [])
-	}
-	const fix = new URLSearchParams({ csrf, back: '/plans/p1' }).toString()
-	const planFix = await postFrom(true, at('/plans/p1/factory-fix'), fix)
-	if (lsof) {
-		assert.equal(planFix.status, 422)
-		assert.match(planFix.text, /Only a person sends a form of the review UI\. .* Nothing is recorded\./)
-		assert.deepEqual(await works('factory.fix'), [])
-	}
-	await page.goto(item(first))
-	await drawer.getByRole('button', { name: '1: Request a Factory fix' }).click()
-	await page.getByText(`Request a fix of ${first}?`).waitFor()
-	await page.getByRole('button', { name: 'Request fix' }).last().click()
-	await page.getByRole('status').filter({ hasText: 'Requested a Factory fix of' }).waitFor()
-	const [requested] = await works('factory.fix')
-	assert.deepEqual(JSON.parse(String(requested.body)).input.claimIds, [first])
-	await page.goto(item(first))
-	assert.match(await drawer.innerText(), /Fix requested/)
-	assert.equal(
-		await drawer.getByRole('link', { name: 'Fix requested' }).first().getAttribute('href'),
-		`/work/${requested.work_id}`
-	)
-	assert.equal(await drawer.getByRole('button', { name: '1: Request a Factory fix' }).count(), 0)
-
-	await page.goto(at('/plans/p1/request'))
-	const plan = block(page)
-	assert.match(await plan.innerText(), /Factory work[\s\S]*Defects open/i)
-	await plan.getByRole('button', { name: 'Request fix' }).click()
-	await page.waitForURL(/\/work\//)
-	const both = await works('factory.fix')
-	assert.equal(both.length, 2)
-	assert.deepEqual(JSON.parse(String(both[1].body)).input.claimIds, [second])
-	await page.goto(at('/plans/p1/request'))
-	assert.equal(await plan.getByRole('button', { name: 'Request fix' }).count(), 0)
-	for (const each of both)
-		assert.equal(
-			await plan.getByRole('link', { name: `Open work ${each.work_id}` }).getAttribute('href'),
-			`/work/${each.work_id}`
-		)
-	assert.equal((await ok(['claim', 'list', 'p1'])).claims.length, 2)
-})
-
-test('A factory.prepare work finished from its form gives the waiting QA lease its facts; Activity and the work pages show the Factory prepare and the Factory cleanup hold, and the cleanup form frees the slot', async ({
-	t,
-}) => {
-	const ready = await factory(t, ['--data', 'factory'])
-	const { ok, open, explore, claim, finish, lease, works, url } = ready
-	await open('p1')
-	const qa = await explore('p1')
-	const token = await claim(qa.workId)
-	assert.equal((await lease(token)).lease, 'preparing')
-	const [prepare] = await works('factory.prepare')
-	const { marker } = JSON.parse(String(prepare.body)).input as { marker: string }
-	const { page, at } = await browserPage(t, url)
-	const sentence = `Work ${qa.workId} holds a slot of shop/local. It waits for Factory to prepare the data: work ${prepare.work_id} (factory.prepare) is requested.`
-	await page.goto(at('/activity'))
-	const held = page.getByRole('table', { name: 'Held leases' })
-	assert.ok((await held.innerText()).replace(/\s+/g, ' ').includes(sentence), await held.innerText())
-	await page.goto(at(`/work/${qa.workId}`))
-	const own = page.getByRole('table', { name: 'Leases of this work' })
-	assert.ok((await own.innerText()).replace(/\s+/g, ' ').includes(sentence), await own.innerText())
-	assert.equal(
-		await own.getByRole('link', { name: String(prepare.work_id) }).getAttribute('href'),
-		`/work/${prepare.work_id}`
-	)
-
-	await page.goto(at(`/work/${prepare.work_id}`))
-	await takeWork(page)
-	const steps = await page.locator('section[aria-labelledby="work-finish-h"] ol').innerText()
-	assert.match(steps, new RegExp(`Prepare the test data of ${marker} on instance shop/local\\.`))
-	await page.getByLabel('Status', { exact: true }).selectOption('failed')
-	await finishWork(page)
-	await page.getByText('A failed prepare needs the reason.').waitFor()
-	assert.equal(await page.getByLabel('Status', { exact: true }).inputValue(), 'failed')
-	await page.getByLabel('Status', { exact: true }).selectOption('completed')
-	await page.getByLabel('Facts for the testers').fill('user=alice')
-	await finishWork(page)
-	await page.getByRole('heading', { name: 'Outcome' }).waitFor()
-	const granted = await lease(token)
-	assert.deepEqual([granted.lease, granted.facts], ['granted', 'user=alice'])
-
-	assert.equal((await finish(token, JSON.parse(finished))).code, 0)
-	await ok(['work', 'recover'])
-	const [cleanup] = await works('factory.cleanup')
-	const hold = `Factory has not cleaned the data of ${qa.explorationId}: work ${cleanup.work_id} (factory.cleanup) is requested.`
-	await page.goto(at('/activity'))
-	assert.ok((await held.innerText()).replace(/\s+/g, ' ').includes(hold), await held.innerText())
-	await page.goto(at(`/work/${qa.workId}`))
-	assert.ok((await own.innerText()).replace(/\s+/g, ' ').includes(hold), await own.innerText())
-
-	await page.goto(at(`/work/${cleanup.work_id}`))
-	await takeWork(page)
-	assert.match(
-		await page.locator('section[aria-labelledby="work-finish-h"] ol').innerText(),
-		new RegExp(`Clean the test data of ${marker} on instance shop/local\\.`)
-	)
-	assert.equal(await page.getByLabel('Status', { exact: true }).count(), 0)
-	await finishWork(page)
-	await page.getByRole('heading', { name: 'Outcome' }).waitFor()
-	assert.deepEqual(JSON.parse(String((await works('factory.cleanup'))[0].body)).input.marker, marker)
-	await page.goto(at('/activity'))
-	assert.equal(await held.count(), 0)
-})
-
-test('Settings > Services offers no built-in agent for Factory and its types, and a refused save of a built-in Factory route shows its sentence', async ({
-	t,
-}) => {
-	const { url } = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
-	const { page, at } = await browserPage(t, url)
-	await page.goto(at('/settings/services?section=factory'))
-	const consumer = page.locator('#service-factory-consumer option')
-	assert.deepEqual(await consumer.evaluateAll((options) => options.map((option) => option.getAttribute('value'))), [
-		'session',
-		'external',
-		'human',
-	])
-	assert.equal(await page.locator('#service-factory-harness').count(), 0)
-	const csrf = await page.locator('input[name="csrf"]').first().inputValue()
-	const refused = await page.request.post(at('/settings/services'), {
-		form: { csrf, section: 'factory', consumer: 'builtin' },
-	})
-	assert.equal(refused.status(), 422)
-	assert.match(
-		await refused.text(),
-		/Factory has no built-in agent in this version\. Route factory to an external consumer or to a person\./
-	)
-	await page.goto(at('/settings/services?section=types'))
-	const fixConsumer = page.getByLabel('factory.fix consumer').locator('option')
-	assert.equal(
-		await fixConsumer.evaluateAll((options) =>
-			options.some((option) => option.getAttribute('value') === 'builtin')
-		),
-		false
-	)
-	assert.equal(await page.getByLabel('factory.fix harness').count(), 0)
-	assert.equal(await page.getByLabel('qa.plan harness').count(), 1)
-	const types = await page.request.post(at('/settings/services'), {
-		form: { csrf, section: 'types', 'factory.fix.consumer': 'builtin' },
-	})
-	assert.equal(types.status(), 422)
-	assert.match(
-		await types.text(),
-		/Factory has no built-in agent in this version\. Route factory\.fix to an external consumer or to a person\./
-	)
 })

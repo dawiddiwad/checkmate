@@ -1,11 +1,33 @@
 import { constants, accessSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { pathWithoutRecipeTools, root } from '../support.ts'
+import { closeStore, openReadOnlyStore } from '../../plugin/src/store.ts'
 
 export const project = process.env.CHECKMATE_E2E_PROJECT ?? ''
 export const binary = join(project, 'node_modules/.bin/checkmate')
+
+export function queryRows(workspace: string, sql: string) {
+	const store = openReadOnlyStore(workspace)
+	try {
+		return store.db
+			.prepare(sql)
+			.all()
+			.map((row) => ({ ...row }))
+	} finally {
+		closeStore(store)
+	}
+}
+
+export async function stopProcess(child: ChildProcess) {
+	if (child.exitCode !== null || child.signalCode !== null) return
+	const exited = once(child, 'exit')
+	child.kill('SIGTERM')
+	await Promise.race([exited, delay(5000, undefined, { ref: false })])
+}
 
 function requirePrerequisites() {
 	const browser = process.env.CHECKMATE_BROWSER_EXECUTABLE
@@ -22,7 +44,9 @@ function requirePrerequisites() {
 
 export default function installPackedCli() {
 	requirePrerequisites()
-	execFileSync(process.execPath, ['../scripts/build-cli.ts'], { cwd: join(root, 'cli'), stdio: 'inherit' })
+	const build = ['../scripts/build-cli.ts']
+	if (process.env.CHECKMATE_E2E_USE_BUILT_PLUGIN === '1') build.push('--use-built-plugin')
+	execFileSync(process.execPath, build, { cwd: join(root, 'cli'), stdio: 'inherit' })
 	const installed = mkdtempSync(join(tmpdir(), 'checkmate-e2e-package-'))
 	const tools = pathWithoutRecipeTools()
 	const remove = () => {

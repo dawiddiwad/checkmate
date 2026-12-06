@@ -24,6 +24,8 @@ export type Store = {
 	via?: string
 	work?: (at: string) => string | undefined
 	authorize?: (at: string, operation: WriteTarget) => void
+	// What the open write does after its commit: a file that must exist only when the write is stored.
+	committed?: Array<() => void>
 }
 export type WriteTarget = { command: string; subject: string; input?: unknown }
 export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
@@ -631,6 +633,7 @@ export function write(
 		prepared.add(store)
 	}
 	store.db.exec('BEGIN IMMEDIATE')
+	store.committed = []
 	try {
 		const id = ulid()
 		const at = new Date().toISOString()
@@ -641,8 +644,12 @@ export function write(
 		after?.()
 		afterWrite!(store, operation, id, at, actor)
 		store.db.exec('COMMIT')
+		const committed = store.committed
+		store.committed = undefined
+		for (const effect of committed) effect()
 		return reply
 	} catch (error) {
+		store.committed = undefined
 		if (store.db.isTransaction) store.db.exec('ROLLBACK')
 		if (isBusy(error)) throw error
 		const reason = error instanceof Error ? error.message : String(error)

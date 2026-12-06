@@ -869,18 +869,18 @@ test('A run that a person drives by hand on a target with a reset command record
 	)
 })
 
-test('A built-in qa.execute whose prepare ignores SIGTERM: at its time limit the prepare is ended, the work fails as resource_unavailable, and the slot is free once no process of the hook lives.', async ({
+// A prepare in /bin/sh: macOS hides its environment, so its hook mark cannot be read. With trap, it exits 0 on
+// SIGTERM, or it ignores SIGTERM.
+const shellPrepare = (trap: string) => `trap '${trap}' TERM
+echo $$ > prepare.pid
+while :; do sleep 1; done
+`
+
+test('A built-in qa.execute whose /bin/sh prepare exits 0 when it is stopped at its time limit: the prepare is ended through the process that the runner started, the work fails as resource_unavailable, and the slot is free once no process of the hook lives.', async ({
 	t,
 }) => {
-	const { workspace, ok, run, runReady } = await prepared(t, 'node prepare.mjs', ['--hook-timeout', '1'])
-	writeFileSync(
-		join(workspace, 'prepare.mjs'),
-		`import { writeFileSync } from 'node:fs'
-process.on('SIGTERM', () => {})
-writeFileSync('prepare.pid', String(process.pid))
-setInterval(() => {}, 1000)
-`
-	)
+	const { workspace, ok, run, runReady } = await prepared(t, '/bin/sh prepare.sh', ['--hook-timeout', '1'])
+	writeFileSync(join(workspace, 'prepare.sh'), shellPrepare('exit 0'))
 	await runReady()
 	const requested = await ok(['qa', 'execute', 'run-1'])
 	const done = await run(['work', 'wait', requested.workId, '--timeout', '60'])
@@ -888,6 +888,22 @@ setInterval(() => {}, 1000)
 	assert.match(done.body.reasons.join(' '), /timed out after 1 seconds/)
 	assert.equal(await ended(Number(readFileSync(join(workspace, 'prepare.pid'), 'utf8'))), true)
 	await until(async () => (await ok(['lease', 'list'])).held.length === 0, 'The slot stayed held.')
+})
+
+test('A lease request of a person whose /bin/sh prepare ignores SIGTERM: at its time limit the prepare is ended, the request is refused, and the slot is free.', async ({
+	t,
+}) => {
+	const { workspace, ok, run, route, runReady } = await prepared(t, '/bin/sh prepare.sh', ['--hook-timeout', '1'])
+	writeFileSync(join(workspace, 'prepare.sh'), shellPrepare(''))
+	await runReady()
+	await route({ consumer: 'human' })
+	const requested = await ok(['qa', 'execute', 'run-1'])
+	const claimed = await ok(['work', 'claim', requested.workId, '--consumer', 'ada', '--kind', 'human'])
+	const refused = await run(['lease', 'request'], '', { CHECKMATE_WORK: claimed.token })
+	assert.equal(refused.code, 1, refused.output)
+	assert.match(refused.body.reasons.join(' '), /timed out after 1 seconds/)
+	assert.equal(alive(Number(readFileSync(join(workspace, 'prepare.pid'), 'utf8'))), false)
+	assert.deepEqual((await ok(['lease', 'list'])).held, [])
 })
 
 test('Two built-in qa.execute works of two runs on one instance with a reset and a cleanup command: the second prepare starts only after the cleanup of the first run ended, also after the profile changed to data that the environment owns — two runs that erase the data of each other.', async ({

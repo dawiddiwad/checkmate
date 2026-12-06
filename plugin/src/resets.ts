@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { requireCondition } from './contracts.ts'
 import { completed, execute, one, write } from './store.ts'
-import { bornOf, endOwned, hold, ownerEnv, runHeld, startOwned } from './processes.ts'
+import { addStarted, bornOf, endOwned, hold, ownerEnv, runHeld, startOwned } from './processes.ts'
 import type { Ran } from './processes.ts'
 import type { Env } from './sessions.ts'
 
@@ -68,8 +68,9 @@ export function hookSeconds(reset: Reset) {
 
 export type HookResult = { ok: true; stdout: string } | { ok: false; reason: string }
 
+// A command that reached its time limit failed, also when it then exited with 0.
 function hookResult(command: string[], seconds: number, phase: string, ran: Ran): HookResult {
-	if (ran.status === 0) return { ok: true, stdout: ran.stdout.slice(0, hookOutputBytes).trim() }
+	if (ran.status === 0 && !ran.timedOut) return { ok: true, stdout: ran.stdout.slice(0, hookOutputBytes).trim() }
 	const why = ran.timedOut
 		? `timed out after ${seconds} seconds`
 		: !ran.started || ran.status === null
@@ -78,41 +79,13 @@ function hookResult(command: string[], seconds: number, phase: string, ran: Ran)
 	return { ok: false, reason: `The ${phase} command ${command.join(' ')} ${why}.` }
 }
 
-function runHook(
-	workspace: string,
-	command: string[],
-	marker: string,
-	seconds: number,
-	phase: string,
-	mark: Record<string, string> = {}
-): HookResult {
-	const result = spawnSync(command[0], command.slice(1), {
-		cwd: workspace,
-		encoding: 'utf8',
-		timeout: seconds * 1000,
-		maxBuffer: 1024 * 1024,
-		env: { ...process.env, ...ownerEnv(), CHECKMATE_MARKER: marker, ...mark },
-	})
-	return hookResult(command, seconds, phase, {
-		started: result.status !== null,
-		status: result.status,
-		stdout: result.stdout ?? '',
-		timedOut: Boolean(result.error?.message.includes('ETIMEDOUT')) || result.signal === 'SIGTERM',
-	})
-}
-
-// The prepare command at the grant of a lease, for a consumer that is one command. token is the mark
-// of this hook: each process of the command has it in its environment.
-export function runPrepareHook(workspace: string, command: string[], marker: string, seconds: number, token: string) {
-	return runHook(workspace, command, marker, seconds, 'prepare', { [hookName]: token })
-}
-
-// The prepare command at the grant of a lease, inside a built-in consumer. The consumer keeps its claim
-// while the command runs. The command is a held child with the environment of the claim, and it has the
-// mark of its hook (key is its slot lease) beside the owner mark of the claim. At its time limit, or when the
-// claim ends, endHook ends each process of the hook: SIGTERM, then SIGKILL. So a command that ignores
+// The prepare command at the grant of a lease. This is the one path for each consumer: a built-in consumer
+// keeps its claim while the command runs, and the CLI waits for it in prepareInChild. The command is a held
+// child with the environment of the caller, and it has the mark of its hook (key is its slot lease). The
+// record of the hook names the child by its process ID. At its time limit, or when the signal aborts,
+// endHook ends the child and each process with the mark: SIGTERM, then SIGKILL. So a command that ignores
 // SIGTERM still ends, and the slot is free only when no process of the hook lives.
-export function runPrepareHookAsync(
+export function runPrepareHook(
 	workspace: string,
 	command: string[],
 	marker: string,
@@ -129,6 +102,7 @@ export function runPrepareHookAsync(
 			env: { ...env, CHECKMATE_MARKER: marker, [hookName]: token },
 		})
 		hold(child)
+		if (child.pid !== undefined) addStarted(hookFile(workspace, key, 'prepare'), child.pid)
 		let stdout = ''
 		let started = true
 		let timedOut = false

@@ -1102,17 +1102,24 @@ test('Link retestAfterBuild: a delivered fix of a run begins one retest run on t
 	)
 })
 
-test('Link retestAfterBuild: a fix of two runs whose second retest the store refuses begins no retest run, leaves no directory of the first, and records the reason.', async ({
+test('Link retestAfterBuild: a fix of a claim and two runs whose second retest the store refuses begins no retest, writes no file of the exploration or of the first run, and records the reason.', async ({
 	t,
 }) => {
 	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
-	const { ok, query, finish, app, works, workspace } = ready
+	const { ok, query, finish, app, works, workspace, explore, claim } = ready
 	const runId = 'r'.repeat(95)
 	const store = ready.opened()
 	approvedPlan(store)
 	defectiveRun(store, 'run-1')
 	defectiveRun(store, runId)
 	closeStore(store)
+	// An earlier exploration with an accepted claim: the retest exploration of the fix gets a known-state file.
+	const earlier = await explore('checkout')
+	const token = await claim(earlier.workId)
+	await ok(['explore', 'log', earlier.explorationId], JSON.stringify([defect('D1', 'The quote is 250 PLN')]))
+	assert.equal((await finish(token, JSON.parse(finished))).code, 0)
+	const [found] = (await ok(['claim', 'list', 'checkout'])).claims as Array<{ id: string }>
+	await ok(['claim', 'accept', 'checkout', found.id, '--rationale', 'A defect.'])
 	await linked(ready, { retestAfterBuild: true })
 	const { workId } = await ok(['factory', 'fix', 'checkout'])
 	const done = await finish(await ready.claim(workId, 'dev'), {
@@ -1126,7 +1133,12 @@ test('Link retestAfterBuild: a fix of two runs whose second retest the store ref
 	const [row] = await linkRows(ready)
 	assert.deepEqual([row.link, row.work_id], ['retestAfterBuild', null])
 	assert.match(String(row.reason), /Invalid run ID/)
+	assert.deepEqual(
+		(await works('qa.explore')).map((row) => row.work_id),
+		[earlier.workId]
+	)
 	assert.equal(existsSync(join(workspace, '.checkmate/tmp/run-1-retest-1')), false)
+	assert.equal(existsSync(join(workspace, '.checkmate/work/x-2')), false)
 })
 
 test('Link planAfterBuild: off, a delivered first build requests nothing; on, it requests qa.plan of the plan in plan mode on the delivered build and instance.', async ({

@@ -4648,7 +4648,7 @@ test('Refuse a workspace of schema version 14, which has no chat turn as work, w
 	db.exec(trigger.sql)
 	db.close()
 	const original = readFileSync(path)
-	const refused = await command(workspace, { ...process.env, CHECKMATE_ACTOR: 'oracle' }, 'status')
+	const refused = await command(workspace, { ...process.env, CHECKMATE_ACTOR: 'oracle' }, 'plan', 'list')
 	assert.equal(refused.code, 1, refused.output)
 	assert.deepEqual(refused.body.reasons, [
 		`Database ${path} was created by an older version of Checkmate. Move the .checkmate folder aside, then run setup to start fresh.`,

@@ -22989,6 +22989,7 @@ function deliverySubjects(work) {
   return [`plan:${planId}`, `target:${targetId}`];
 }
 function prepareCheck(_store, _work, reply2) {
+  if (reply2 === null) return ["Give the status of the prepare in the reply, and the facts for the testers."];
   const problems = schemaProblems("factory-prepare-reply", reply2);
   if (problems.length) return problems.map((problem) => problem.text);
   const { status, facts: facts2, reason } = reply2;
@@ -23002,6 +23003,7 @@ function cleanupCheck(_store, _work, reply2) {
     return [
       "A cleanup that failed is not a result. Fail the work with checkmate work fail: the slot stays held, and Checkmate requests the cleanup again."
     ];
+  if (reply2 === null) return ['Give the reply { "status": "completed" } when the data is clean.'];
   return schemaProblems("factory-cleanup-reply", reply2).map((problem) => problem.text);
 }
 

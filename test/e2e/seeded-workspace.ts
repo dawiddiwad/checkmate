@@ -41,5 +41,8 @@ export const test = base.extend<{ t: SeededContext }, { seed: Seed }>({
 		},
 		{ scope: 'worker' },
 	],
-	t: async ({ t, seed }, use) => use({ ...t, seed }),
+	t: async ({ t, seed }, use) => {
+		const context: SeededContext = { ...t, seed }
+		await use(context)
+	},
 })

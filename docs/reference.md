@@ -178,6 +178,9 @@ checkmate plan mode <planId> <exploratory|plan> --rationale "<why>"
 - Each change writes one row in `plan_modes` with the rationale and the actor. The reply gives `mode`, `previous`, and `recorded`.
 - A command that names the current mode records nothing. It replies `recorded: false`.
 - `plan mode` is guarded, as `plan promote` is. Checkmate refuses it under a work claim, and for a process of a claim.
+- Checkmate refuses `plan mode` while the plan has open QA work, requested or claimed: `Plan <planId> has open QA work <workId> (<type>). The mode cannot change while it is open.` Wait for the work, or stop it with `checkmate work cancel <workId> --reason "<why>"`. Checkmate also refuses it while an exploration of the plan runs. Wait for the exploration, or stop it with `checkmate explore stop`.
+
+A plan in plan mode with no revision takes only `qa.plan`. Checkmate refuses the start of an exploration, of a follow-up, and of `explore finish`, and a `harvest` or `explore findings`: `Plan <planId> is in plan mode and has no plan yet. QA writes it first.` The hint names `checkmate qa plan <planId>`, or the mode change. The journal entries of an exploration that `explore open` opened stay. The `qa.plan` worker uses `explore open` and `explore log` to record a defect that it sees in the running build.
 
 What the mode decides:
 
@@ -185,6 +188,7 @@ What the mode decides:
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Status of a plan with no revision   | `ready_to_test`: a test can start.                                                                         | `needs_plan`: QA writes the plan.                                                                               |
 | `qa plan`                           | Refused.                                                                                                   | Allowed.                                                                                                        |
+| Exploration with no revision        | Allowed.                                                                                                   | Refused. QA writes the plan first. `explore open` and `explore log` stay allowed.                               |
 | Promotion gate                      | Clean rules. `--run` is refused.                                                                           | Run gate. `--run` is required.                                                                                  |
 | Plan edit after an exploration      | Revision 1 when the plan has none. Later, a test for each rule with a verdict, until the plan is promoted. | Revision 1 when the plan has none. No later edit.                                                               |
 | `checkmate test` with `--mode auto` | `exploratory` while the plan is not promoted. After promotion, as in `plan`.                               | `regression` when the plan has an exploration, a finished run, or ready tests on the build. Else `exploratory`. |
@@ -196,7 +200,7 @@ A plan in plan mode waits for its first build. An exploratory plan waits only wh
 - With a build in the request, the wait ends when an active instance of the target serves that build.
 - With no build in the request, the wait ends when the target has an active instance.
 
-While the plan waits, its state is `needs_build` and it waits on the factory. The `qa plan` request, the start of an exploration, and the start of a follow-up are refused with the reason, for example `Plan SHOP-12 waits for build b7. No active instance of shop serves it.` The hint and the `next` line of the status give the command that ends the wait: `checkmate target instance add <targetId> <name> --entry <entry>=<URL of build> --build <build>`.
+While the plan waits, its state is `needs_build` and it waits on the factory. The `qa plan` request, `explore open`, the start of an exploration, and the start of a follow-up are refused with the reason, for example `Plan SHOP-12 waits for build b7. No active instance of shop serves it.` The hint and the `next` line of the status give the command that ends the wait: `checkmate target instance add <targetId> <name> --entry <entry>=<URL of build> --build <build>`.
 
 ## Status and decisions
 
@@ -204,22 +208,22 @@ While the plan waits, its state is `needs_build` and it waits on the factory. Th
 
 Common states:
 
-| State               | Owner   | Meaning                                                                                                                                        |
-| ------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `needs_build`       | factory | The plan waits for its first build.                                                                                                            |
-| `needs_plan`        | QA      | A plan in plan mode has no plan yet. Request `qa plan`.                                                                                        |
-| `ready_to_test`     | QA      | A plan can start its first test or exploration. For an exploratory plan with an exploration, the rules are not clean: `why` gives the reasons. |
-| `ready_to_promote`  | oracle  | The rules of an exploratory plan are clean on the latest build.                                                                                |
-| `needs_answers`     | oracle  | A blocking gap or run gap is open.                                                                                                             |
-| `needs_revision`    | QA      | An oracle answer needs a new plan revision. Request `qa revise`.                                                                               |
-| `needs_approval`    | oracle  | The latest revision needs approval.                                                                                                            |
-| `ready_to_run`      | QA      | A test can start.                                                                                                                              |
-| `run_in_progress`   | QA      | A run is started.                                                                                                                              |
-| `defects_open`      | factory | QA recorded a defect that needs a fix.                                                                                                         |
-| `needs_retest`      | QA      | A ready test needs a current result.                                                                                                           |
-| `awaits_acceptance` | oracle  | QA finished; the result needs a decision.                                                                                                      |
-| `accepted`          | none    | The oracle accepted the required results.                                                                                                      |
-| `passed`            | none    | An exploratory plan: the current revision is promoted, or each current rule passed on the latest build.                                        |
+| State               | Owner   | Meaning                                                                                                                                                                                                            |
+| ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `needs_build`       | factory | The plan waits for its first build.                                                                                                                                                                                |
+| `needs_plan`        | QA      | A plan in plan mode has no plan yet. Request `qa plan`.                                                                                                                                                            |
+| `ready_to_test`     | QA      | A plan can start its first test or exploration. For an exploratory plan with an exploration, the rules are not clean: `why` gives the reasons. An open question that does not block testing is one of the reasons. |
+| `ready_to_promote`  | oracle  | The rules of an exploratory plan are clean on the latest build.                                                                                                                                                    |
+| `needs_answers`     | oracle  | A blocking gap or run gap is open.                                                                                                                                                                                 |
+| `needs_revision`    | QA      | An oracle answer needs a new plan revision. Request `qa revise`.                                                                                                                                                   |
+| `needs_approval`    | oracle  | The latest revision needs approval.                                                                                                                                                                                |
+| `ready_to_run`      | QA      | A test can start.                                                                                                                                                                                                  |
+| `run_in_progress`   | QA      | A run is started.                                                                                                                                                                                                  |
+| `defects_open`      | factory | QA recorded a defect that needs a fix. A defect of a run, also of a findings run, stays open until a retest run closes it.                                                                                         |
+| `needs_retest`      | QA      | A ready test needs a current result.                                                                                                                                                                               |
+| `awaits_acceptance` | oracle  | QA finished; the result needs a decision.                                                                                                                                                                          |
+| `accepted`          | none    | The oracle accepted the required results.                                                                                                                                                                          |
+| `passed`            | none    | An exploratory plan: the current revision is promoted, or each current rule passed on the latest build.                                                                                                            |
 
 The owner is `waitsOn` in the status: `oracle`, `qa`, `factory`, or `none`. QA owns the rules, the tests, the observations, and the evidence, so `needs_plan` and `needs_revision` wait on `qa`. `checkmate plan list --waits-on <oracle|qa|factory|none>` lists the plans of one owner.
 
@@ -251,20 +255,25 @@ checkmate plan promote <planId@revision> --run <runId> --build <build> --rationa
 
 In plan mode, `--run` is required (`Name the run with --run <runId>.`). The run gate requires a completed, accepted, passing run of the latest plan revision on the latest recorded build, with evidence for every assertion. Every rule must have a test, every test must pass in that one run, and no gap, question, or claim can remain open.
 
-In exploratory mode, `--run` is refused: `Plan <planId> is in exploratory mode. Its promotion uses the clean-rules gate and names no run.` The promotion requires the latest revision, the latest build of the plan (of its latest exploration or run), an approved revision when the target requires approval, no started run of the plan, and clean rules on the build. When the rules are not clean, Checkmate refuses with `The rules of <planId> are not clean on build <build>.` and the reasons.
+In exploratory mode, `--run` is refused: `Plan <planId> is in exploratory mode. Its promotion uses the clean-rules gate and names no run.` The promotion requires the latest revision, the latest build of the plan (of its latest exploration or run), and clean rules on the build. When the rules are not clean, Checkmate refuses with `The rules of <planId> are not clean on build <build>.` and the reasons.
 
 The clean-rules gate gives each reason that applies, in this order:
 
 1. `No exploration of <planId> ran on build <build>.` The gate stops here.
 2. `Exploration <id> on build <build> is <state>.` The latest exploration on the build is not `completed`.
 3. `Claim <id> is <state>: <title>` for each open claim of the plan.
-4. `Question <id> is open: <question>` for each question with no answer.
-5. `Build <build> has answers that no follow-up tested.`
-6. `Plan <planId> has no revision.` The gate skips reasons 7 to 10.
-7. `Gap <id> is open: <question>` for each open gap of the plan and each gap of a run that the plan did not adopt. `Gap <id> has a pending <kind> decision.` for each answer that waits for `qa.revise`.
-8. `Plan <planId> has no rules.`
-9. `Rule <id> has no test.` for each rule with no test in the latest revision. `Test <id> is not ready.` for each test that is not ready or has no assertion.
-10. For each rule, the verdicts of the criterion entries on the build: `Rule <id> has a wrong verdict on build <build>.`, `Rule <id> has no verdict on build <build>.`, or `The verdict of rule <id> on build <build> has no evidence.` The evidence of a verdict is the `saw` text of its criterion entry.
+4. `Question <id> is open: <question>` for each question of the plan with no answer. This includes a question of an exploration that did not complete. When the status does not list the question, the reason also gives the `gap answer` command.
+5. `Answer <answerId> to <questionId> is not tested on build <build>.` for each answer of the plan that no exploration tested on the build. An answer is tested on the build when a completed exploration on the build had it in its known answers and started testers, or a completed follow-up of an exploration on the build used it. A new exploration on the build gets the answers of the plan in its known answers.
+6. `Run <runId> has an open defect <findingId>: <title>. Retest it on a build with the fix.` for each open defect of a run of the plan. A findings run is a run like the others. The `next` line of the status gives the retest command.
+7. `Run <runId> is started.` for each started run of the plan.
+8. `Plan <planId> has no revision.` The gate skips reasons 9 to 13.
+9. `Revision <planId>@<n> waits for approval.` or `Revision <planId>@<n> is rejected.` when the target requires plan approval.
+10. `Gap <id> is open: <question>` for each open gap of the plan and each gap of a run that the plan did not adopt. `Gap <id> has a pending <kind> decision.` for each answer that waits for `qa.revise`.
+11. `Plan <planId> has no rules.`
+12. `Rule <id> has no test.` for each rule with no test in the latest revision. `Test <id> is not ready.` for each test that is not ready or has no assertion.
+13. For each rule, the verdicts of the criterion entries on the build: `Rule <id> has a wrong verdict on build <build>.`, `Rule <id> has no verdict on build <build>.`, `Rule <id> changed after build <build> was explored. No exploration tested its current text.`, or `The verdict of rule <id> on build <build> has no evidence.` The evidence of a verdict is the `saw` text of its criterion entry.
+
+A verdict counts only for the text of the rule that the exploration tested. When Checkmate logs a criterion entry with a rule, it sets `ruleSha256`: the digest of the text of that rule in the charter of the exploration. A caller cannot set it. The gate counts a verdict only when its `ruleSha256` is the digest of the current text of the rule. A rule can change during an exploration. Then the entries of that exploration have the digest of the earlier text. The basis of the promotion keeps `ruleSha256` with each verdict.
 
 `checkmate status` uses the same gate. For an exploratory plan with an exploration, the JSON status has `clean`: `build`, `explorationId`, `clean`, and `reasons`. The text status prints a `mode` line and one `not clean` line for each reason.
 
@@ -608,8 +617,9 @@ The runner gives each process that it starts the owner mark of the claim in `CHE
 - With the token, each write is checked against the live claim inside the write.
 - With no token, each write is refused. The process does not write as a person.
 - With or without the token, it cannot run `work cancel`, `work claim`, `work recover`, `work run`, a `qa` command, `services save`, `plan mode`, or `plan promote`.
+- The review UI refuses a QA request form (`Request plan`, `Request revision`, `Execute`) from a process of a claim: `A process of a claim cannot request QA work.` Checkmate finds the process at the other end of the loopback connection with `lsof`. It examines that process and each parent. A process with `CHECKMATE_OWNER` in its environment, or a process that a record in `.checkmate/tmp/owned/` names, is a process of a claim.
 
-The worker, the reset before a test, the close of a tool session, and the selection of a model are children that the runner holds. The runner checks the claim immediately before it starts each agent. Limit: a process that removes the mark and the role from its own environment is not known as an agent.
+The worker, the reset before a test, the close of a tool session, and the selection of a model are children that the runner holds. The runner checks the claim immediately before it starts each agent. Limit: a process that removes the mark and the role from its own environment is not known as an agent. The check of the review UI has more limits. It needs `lsof`. When `lsof` is missing or fails, the request continues. A process that left the parent chain of its claim and hides its environment is not found. The other forms of the review UI do not have this check yet.
 
 #### The built-in consumer
 

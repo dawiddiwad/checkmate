@@ -514,7 +514,7 @@ The request reads the subject after the write lock:
 - `qa revise` needs a plan revision with a pending decision or a check to migrate.
 - `qa execute` needs a started run that is not finished. The authentication of the target must be the same as at `run begin`. The promotion of a permanent run must be valid.
 
-A request is also refused when a process of a claim sends it, or the actor is a worker actor such as `claude:plan`, and while the processes of an ended claim are left. When an open work has the same type and subject, the request starts nothing. It returns that work with `recorded: false`.
+A request is also refused when a process of a claim sends it, or the actor is a worker actor such as `claude:qa.plan`, and while the processes of an ended claim are left. When an open work has the same type and subject, the request starts nothing. It returns that work with `recorded: false`.
 
 With a built-in route, the request fixes the launch in `input.launch`: the harness, the tool rules, the host arguments, the time limit, and `nativeTools`. The harness is the `harness` of the route, else `CHECKMATE_HARNESS` of the requester, else the coding harness of the workspace. For Claude Code, the tool rules are the `--allow` rules, else the tester rules of the workspace on the Settings page. Pi refuses `--allow` and `--claude-arg`. The request then starts the common runner, `checkmate work run <workId>`. The `next` line of the reply is `checkmate work wait <workId>`.
 
@@ -536,7 +536,7 @@ The worker, the reset before a test, the close of a tool session, and the select
 
 #### The built-in consumer
 
-The runner claims the work as `qa:<harness>` and starts the workers. Each worker gets the claim token in `CHECKMATE_WORK`, so each write of the stage records the work ID. The actor of a worker is `<harness>:<stage>`, for example `claude:plan`. After each worker call, the consumer reports one `step` item and one `usage` item. The `usage` item gives `observedModels`, `costUsd`, `costPartial`, and `modelFallback`.
+The runner claims the work as `qa:<harness>` and starts the workers. Each worker gets the claim token in `CHECKMATE_WORK`, so each write of the stage records the work ID. The actor of a worker is `<harness>:qa.<stage>`, for example `claude:qa.plan`. The worker of `qa.plan` reads the brief `references/qa-plan.md`. The worker of `qa.revise` reads the brief `references/qa-revise.md`. After each worker call, the consumer reports one `step` item and one `usage` item. The `usage` item gives `observedModels`, `costUsd`, `costPartial`, and `modelFallback`.
 
 - A plan or revise worker gets a corrective round when its save is refused.
 - The `qa.plan` worker gets the build and the instance. When the running build contradicts a value that a source states, it opens one exploration under the work and logs the claim there. `explorationIds` of the result names these explorations.

@@ -61,6 +61,8 @@ When `target request`, `plan request`, or `run show` refuses with `Unknown ...`,
   checkmate plan open --target <targetId@rev> --objective "<from the oracle>" --source jira:SHOP-12 --source docs/checkout.md
   ```
 
+  For a request for a test plan with no test run, add `--mode plan`. Then request `qa.plan` work with `checkmate qa plan <planId> --build <build>`.
+
   To name the plan, put its ID first, for example `checkmate plan open shop-12 --target <targetId@rev> ...`. Never write `stdin` or `-` as the plan ID. A bare word is a plan ID, and the command refuses these two words.
 
   To give requirements or tools, send the full request in a heredoc in place of the flags. The heredoc is standard input: it has no word on the command line.
@@ -77,11 +79,11 @@ When `target request`, `plan request`, or `run show` refuses with `Unknown ...`,
 
 1. Run `checkmate run gate <planId@rev> --build <build>`. Without `--tests`, it selects the ready tests. Give `--tests <T1,T2>` when the oracle names tests. When it does not print `completed`, stop and report the `reason:` lines to the oracle.
 2. Use the oracle's run ID. When the oracle gives none, run `checkmate run list` and use the next free `run-<n>`.
-3. Run `checkmate run begin <runId> <planId@rev> --build <build> --instance <instanceId> --actor claude:execute` once, with the same selection. You can leave out `--instance` only when the target has one active instance. Add `--retest-of <runId>` for a retest. A retest must select each ready test with an open defect of the earlier run and each ready regression test. A gate without `--tests` selects them.
+3. Run `checkmate run begin <runId> <planId@rev> --build <build> --instance <instanceId> --actor claude:qa.execute` once, with the same selection. You can leave out `--instance` only when the target has one active instance. Add `--retest-of <runId>` for a retest. A retest must select each ready test with an open defect of the earlier run and each ready regression test. A gate without `--tests` selects them.
 4. When it does not print `completed`, no run exists. Stop and report the `reason:` lines.
 
 - After a rejected result: run `checkmate status <planId>` first. A `why` line `<runId> was rejected by <actor>: <rationale>` gives the reason of the oracle. Do the retest so that it addresses the rationale. When the rationale needs a plan change, stop and tell the oracle.
-- Stalled run: run `checkmate run resume <runId> --actor claude:execute`. It checks the instance, the latest target profile, and the gate. When it gives `rejected`, stop and report the reasons. When it gives `completed`, check only the assertions that it lists. The oracle decides about tests marked `Actions may have occurred`.
+- Stalled run: run `checkmate run resume <runId> --actor claude:qa.execute`. It checks the instance, the latest target profile, and the gate. When it gives `rejected`, stop and report the reasons. When it gives `completed`, check only the assertions that it lists. The oracle decides about tests marked `Actions may have occurred`.
 - A data kind `environment` or `isolation`: Checkmate does not reset the data. Ask the oracle for the data policy before a test that changes data. Checkmate runs a reset command (`--reset`) only before a run begins, at the start of a session test, and when an exploration gets its lease. `explore follow` does not run it again.
 
 ## Report to the oracle

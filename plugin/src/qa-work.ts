@@ -63,7 +63,7 @@ export type QaRequest = {
 
 type Saved = { id: string; response: string }
 
-const workerActor = /^(pi|claude):(setup|plan|revise|execute)$/
+const workerActor = /^(pi|claude):qa\.(setup|plan|revise|execute)$/
 
 export function setupInput(value: unknown) {
 	return validate('work-qa-setup', value)

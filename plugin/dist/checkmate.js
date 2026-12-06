@@ -30898,12 +30898,12 @@ function stagePrompt(stage, subject, observeRule) {
   ];
 }
 function nativePlanPrompt(stage, subject, pluginRoot2, rejected, observeRule, brief) {
-  const skill = readFileSync12(join14(pluginRoot2, "skills", stage, "SKILL.md"), "utf8");
+  const stageBrief = readFileSync12(join14(pluginRoot2, "references", `qa-${stage}.md`), "utf8");
   const start = stage === "plan" ? "Read the plan request." : "Read the pending decisions.";
   const example = stage === "plan" ? plan_candidate_schema_default.examples[0] : plan_delta_schema_default.examples[0];
   return [
-    `You are the independent Checkmate ${stage} worker for ${subject}. ${start} Follow the delegated path below. Do not ask the oracle, answer a question, run a reset, or perform tests.`,
-    skill.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""),
+    `You are the independent Checkmate ${stage} worker for ${subject}. ${start} Follow the brief below. Do not ask the oracle, answer a question, run a reset, or perform tests.`,
+    stageBrief,
     presencePlanInstruction,
     `Example: ${JSON.stringify(example)}`,
     ...stage === "plan" ? [
@@ -30916,25 +30916,25 @@ function nativePlanPrompt(stage, subject, pluginRoot2, rejected, observeRule, br
   ].join("\n\n");
 }
 function prompt(stage, subject, workspace2, pluginRoot2, timeoutSeconds, harness, round = 1, rejected = [], observeRule = "", brief = []) {
-  const skill = join14(pluginRoot2, "skills", stage, "SKILL.md");
+  const stageBrief = join14(pluginRoot2, "references", `qa-${stage}.md`);
   const workflow = join14(pluginRoot2, "references", "workflow.md");
   const cliPath = join14(pluginRoot2, "dist", "checkmate.js");
   const cliCommand = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${cliPath.replaceAll("'", "'\\''")}'`;
   const deadline = new Date(Date.now() + timeoutSeconds * 1e3).toISOString();
   const instructions = harness === "pi" ? [
     "Follow the Checkmate stage instructions and workflow below before you start.",
-    ...(stage === "setup" ? [workflow] : [skill, workflow]).map(
+    ...(stage === "setup" ? [workflow] : [stageBrief, workflow]).map(
       (path) => readFileSync12(path, "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").replaceAll(
         'CHECKMATE_HOST_SESSION=1 node "${CLAUDE_PLUGIN_ROOT}/dist/checkmate.js"',
         () => cliCommand
       ).replaceAll("${CLAUDE_PLUGIN_ROOT}", () => pluginRoot2).replaceAll("claude:", "pi:").trim()
     )
   ] : [
-    stage === "setup" ? `Read ${workflow} with the Read tool. This stage completes a custom target request.` : `Use the checkmate:${stage} skill from the loaded plugin. If you cannot load it, read ${skill} and ${workflow} with the Read tool before you start.`
+    stage === "setup" ? `Read ${workflow} with the Read tool. This stage completes a custom target request.` : `Read ${stageBrief} and ${workflow} with the Read tool before you start.`
   ];
   return [
     `This is a delegated Checkmate ${stage} stage. ${instructions.join("\n\n")}`,
-    `Workspace: ${workspace2}. Run Checkmate commands from this directory. Add \`--actor ${harness}:${stage}\` to each write.`,
+    `Workspace: ${workspace2}. Run Checkmate commands from this directory. Add \`--actor ${harness}:qa.${stage}\` to each write.`,
     "Use native Checkmate tools for the actions this role exposes. Use the CLI for the other factory actions.",
     `\`checkmate <command>\` means \`${cliCommand} <command>\`.`,
     ...stagePrompt(stage, subject, observeRule),
@@ -31512,7 +31512,7 @@ function claimLost2(workspace2, token) {
 async function driveStage(run2) {
   const stage = run2.work.type.slice("qa.".length);
   const launch = run2.work.input.launch;
-  const actor = `${run2.harness}:${stage}`;
+  const actor = `${run2.harness}:qa.${stage}`;
   claim2 = { token: run2.token, seq: 0, signal: run2.signal };
   let heartbeat;
   try {
@@ -31555,7 +31555,7 @@ async function driveStage(run2) {
 }
 
 // plugin/src/qa-work.ts
-var workerActor = /^(pi|claude):(setup|plan|revise|execute)$/;
+var workerActor = /^(pi|claude):qa\.(setup|plan|revise|execute)$/;
 function setupInput(value2) {
   return validate("work-qa-setup", value2);
 }
@@ -50345,19 +50345,18 @@ function planPage(store, context2, planId, revision, state = null, allHistory = 
     })
   };
 }
-function storedTestsEmpty(planId, completed2, harness) {
+function storedTestsEmpty(planId, completed2) {
   return html2`<div data-key="no-tests">
 		${emptyNotice({
     what: "No stored tests yet.",
     next: html2`A stored test comes from the claims of a completed exploration. To store them, run
 				<code>checkmate harvest ${completed2 ?? "<explorationId>"}</code>. To write a plan with tests, run
-				<code
-					>${harness === "pi" ? `checkmate qa plan ${planId} --build <build>` : `/checkmate:plan ${planId}`}</code
-				>.`
+				<code>checkmate plan mode ${planId} plan --rationale "&lt;why&gt;"</code>, then
+				<code>checkmate qa plan ${planId} --build &lt;build&gt;</code>.`
   })}
 	</div>`;
 }
-function requestPage(store, planId, harness) {
+function requestPage(store, planId) {
   const { request: request3, target } = planRequest(store, planId);
   const found = planContext(store, planId);
   const targetRef = `${target.profile.targetId}@${target.revision}`;
@@ -50427,7 +50426,7 @@ function requestPage(store, planId, harness) {
   )}
 			${section("questions", "Questions", found.questions.length, questionsList(planId, found.questions), "questions")}
 			${section("explorations", "Explorations", found.explorations.length, explorationsTable(found.explorations), "explorations")}
-			${section("tests", "Stored tests", 0, storedTestsEmpty(planId, completed2, harness), "tests")}
+			${section("tests", "Stored tests", 0, storedTestsEmpty(planId, completed2), "tests")}
 		</div>`;
   return {
     title: planId,
@@ -54437,7 +54436,7 @@ data: ${matched.join(",") || "*"}
         { "Cache-Control": "no-store" }
       );
     const requested = routes.request.exec(pathname);
-    if (requested) return render(request3, requestPage(store, requested[1], shown3.harness));
+    if (requested) return render(request3, requestPage(store, requested[1]));
     const plan = routes.plan.exec(pathname);
     if (plan)
       return openPlanPage(

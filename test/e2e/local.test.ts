@@ -511,9 +511,9 @@ test('Request plan, answer, and request revise as work, and record stored checks
 		"SELECT command, actor FROM operations WHERE command IN ('plan save', 'plan revise', 'run check') AND status IN ('completed', 'needs_decision') ORDER BY rowid"
 	)
 	assert.deepEqual(records.body.rows, [
-		{ command: 'plan save', actor: 'claude:plan' },
-		{ command: 'plan revise', actor: 'claude:revise' },
-		{ command: 'run check', actor: 'claude:execute' },
+		{ command: 'plan save', actor: 'claude:qa.plan' },
+		{ command: 'plan revise', actor: 'claude:qa.revise' },
+		{ command: 'run check', actor: 'claude:qa.execute' },
 	])
 	const answer = await command(workspace, env, 'query', 'SELECT value FROM decisions')
 	assert.deepEqual(answer.body.rows, [{ value: 'It returns HTTP 200.' }])
@@ -1908,7 +1908,7 @@ test('Pre-allow only the Checkmate commands that a chat may run — a shell chai
 		`CHECKMATE_HARNESS=pi node "${cli}" status BS-42`,
 		`node "${cli}" target list && node "${cli}" plan list`,
 		`CHECKMATE_HARNESS=pi node "${cli}" gap answer BS-42 G1 --kind clarify --value 'drop it' --source ticket.md --rationale 'owner'`,
-		`node "${cli}" plan revise BS-42 --actor pi:revise <<'EOF'\n{"tests":{}}\nEOF`,
+		`node "${cli}" plan revise BS-42 --actor pi:qa.revise <<'EOF'\n{"tests":{}}\nEOF`,
 		`node "${cli}" plan edit BS-42@1 --patch --rationale 'drop it' <<'EOF'\n{"tests":{}}\nEOF\nnode "${cli}" plan show BS-42`,
 	]
 	const refused = [
@@ -3243,7 +3243,7 @@ test('Request setup and plan as QA work and verify the record — the reply of a
 	assert.deepEqual(
 		records.rows.map((row: Record<string, string>) => [row.command, row.actor, row.status, row.type]),
 		[
-			['target save', 'claude:setup', 'completed', 'qa.setup'],
+			['target save', 'claude:qa.setup', 'completed', 'qa.setup'],
 			['plan save', 'impostor', 'completed', 'qa.plan'],
 		]
 	)
@@ -3581,6 +3581,8 @@ test('Discover the packaged Claude plugin and invoke its entry — broken plugin
 	const tools = new Set(
 		Object.keys(actions.properties).map((name) => toolName(name as Parameters<typeof toolName>[0]))
 	)
+	assert.deepEqual(readdirSync(join(plugin, 'skills')).sort(), ['execute', 'report', 'setup', 'status', 'test', 'ui'])
+	for (const brief of ['qa-plan.md', 'qa-revise.md']) assert.ok(existsSync(join(plugin, 'references', brief)), brief)
 	const skills = ['execute', 'setup', 'status', 'test'].map((name) => join(plugin, 'skills', name, 'SKILL.md'))
 	for (const file of [...skills, join(plugin, 'pi/skills/checkmate/SKILL.md')])
 		for (const [name] of readFileSync(file, 'utf8').matchAll(/checkmate_\w+/g))
@@ -3601,7 +3603,7 @@ test('Discover the packaged Claude plugin and invoke its entry — broken plugin
 		execFileSync(process.execPath, [entry, '--help'], { encoding: 'utf8' }),
 		/checkmate qa execute <runId>/
 	)
-	const nested = await invoke(entry, workspace, { ...process.env, CHECKMATE_ACTOR: 'claude:execute' }, '', [
+	const nested = await invoke(entry, workspace, { ...process.env, CHECKMATE_ACTOR: 'claude:qa.execute' }, '', [
 		'qa',
 		'execute',
 		'run-1',
@@ -3722,7 +3724,7 @@ if (args.includes('stream-json')) {
 	assert(!allowed.some((rule) => /run begin/.test(rule)), 'Chat must not pre-allow commands that touch the target')
 	assert.deepEqual(
 		(await ok('query', "SELECT actor FROM operations WHERE command='run check' AND status='completed'")).rows,
-		[{ actor: 'claude:execute' }]
+		[{ actor: 'claude:qa.execute' }]
 	)
 	assert.equal((await ok('query', 'SELECT count(*) AS n FROM runs')).rows[0].n, 1)
 	writeFileSync(
@@ -4078,8 +4080,8 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 	).rows
 	assert.deepEqual(runOps, [
 		{ command: 'run begin', actor: `oracle via request ${piRequestId}` },
-		{ command: 'run check', actor: 'pi:execute' },
-		{ command: 'run close', actor: 'pi:execute' },
+		{ command: 'run check', actor: 'pi:qa.execute' },
+		{ command: 'run close', actor: 'pi:qa.execute' },
 	])
 	// The finish of the work finishes the run. The worker does not.
 	assert.deepEqual(
@@ -4106,7 +4108,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 				"SELECT o.actor FROM results r JOIN operations o ON o.id = r.operation_id WHERE r.run_id='pi-ui-run'"
 			)
 		).rows[0].actor,
-		'pi:execute'
+		'pi:qa.execute'
 	)
 	assert.match(JSON.stringify(piResult), /240/)
 	assert.ok(providerRequests.every((item) => item.body.model === 'fixture'))
@@ -4282,7 +4284,7 @@ main().catch(e => { console.error(e.message); process.exitCode = 1 })
 	assert.equal((await ok('run', 'show', 'pi-run')).build, 'fixed')
 	assert.deepEqual(
 		(await ok('query', "SELECT actor FROM operations WHERE command='run check' AND status='completed'")).rows,
-		[{ actor: 'pi:execute' }]
+		[{ actor: 'pi:qa.execute' }]
 	)
 	assert.equal((await ok('query', 'SELECT count(*) AS n FROM runs')).rows[0].n, 1)
 	child.stdin.end()

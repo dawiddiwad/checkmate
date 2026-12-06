@@ -731,7 +731,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				{ 'Cache-Control': 'no-store' }
 			)
 		const requested = routes.request.exec(pathname)
-		if (requested) return render(request, requestPage(store, requested[1], shown.harness))
+		if (requested) return render(request, requestPage(store, requested[1]))
 		const plan = routes.plan.exec(pathname)
 		if (plan)
 			return openPlanPage(

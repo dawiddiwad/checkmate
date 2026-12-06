@@ -796,20 +796,19 @@ export function planPage(
 	}
 }
 
-function storedTestsEmpty(planId: string, completed: string | undefined, harness: Context['harness']) {
+function storedTestsEmpty(planId: string, completed: string | undefined) {
 	return html`<div data-key="no-tests">
 		${emptyNotice({
 			what: 'No stored tests yet.',
 			next: html`A stored test comes from the claims of a completed exploration. To store them, run
 				<code>checkmate harvest ${completed ?? '<explorationId>'}</code>. To write a plan with tests, run
-				<code
-					>${harness === 'pi' ? `checkmate qa plan ${planId} --build <build>` : `/checkmate:plan ${planId}`}</code
-				>.`,
+				<code>checkmate plan mode ${planId} plan --rationale "&lt;why&gt;"</code>, then
+				<code>checkmate qa plan ${planId} --build &lt;build&gt;</code>.`,
 		})}
 	</div>`
 }
 
-export function requestPage(store: Store, planId: string, harness: Context['harness']): Page {
+export function requestPage(store: Store, planId: string): Page {
 	const { request, target } = planRequest(store, planId)
 	const found = planContext(store, planId)
 	const targetRef = `${target.profile.targetId}@${target.revision}`
@@ -884,7 +883,7 @@ export function requestPage(store: Store, planId: string, harness: Context['harn
 			)}
 			${section('questions', 'Questions', found.questions.length, questionsList(planId, found.questions), 'questions')}
 			${section('explorations', 'Explorations', found.explorations.length, explorationsTable(found.explorations), 'explorations')}
-			${section('tests', 'Stored tests', 0, storedTestsEmpty(planId, completed, harness), 'tests')}
+			${section('tests', 'Stored tests', 0, storedTestsEmpty(planId, completed), 'tests')}
 		</div>`
 	return {
 		title: planId,

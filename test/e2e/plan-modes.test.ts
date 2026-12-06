@@ -95,6 +95,12 @@ async function prepared(t: TestContext, replies: FakeReplies = {}) {
 			'ticket.md',
 			...more,
 		])
+	const explore = async (planId: string, build: string) => {
+		const started = await ok(['test', planId, '--build', build, '--level', 'smoke', '--allow', 'Read'])
+		assert.equal((await ok(['explore', 'wait', started.explorationId, '--timeout', '60'])).state, 'completed')
+		return started.explorationId as string
+	}
+	const revision = async (planId: string) => (await ok(['plan', 'show', planId])).plan.revision as number
 	await ok([
 		'setup',
 		'--url',
@@ -106,7 +112,7 @@ async function prepared(t: TestContext, replies: FakeReplies = {}) {
 		'--policy',
 		'The test fixture keeps no records.',
 	])
-	return { workspace, app, host, run, ok, refused, query, humanQa, open }
+	return { workspace, app, host, run, ok, refused, query, humanQa, open, explore, revision }
 }
 
 test('M1 and M6: qa plan on an exploratory plan is refused and writes no work; after plan mode plan it is accepted.', async ({
@@ -447,34 +453,355 @@ test('The clean rules name each open claim, open question, open gap, pending dec
 	)
 })
 
-test('An exploration of a plan in plan mode writes no first revision: the plan still waits on QA for qa plan, and the result of the exploration says why.', async ({
+test('M6: a plan in plan mode with no revision takes only qa.plan — the start of an exploration is refused and writes nothing, and a harvest of an opened exploration writes no revision and no rules.', async ({
 	t,
 }) => {
-	const { ok, query, open } = await prepared(t, { rules: [quote, list], recorder: [quoteSeen, listSeen] })
+	const { ok, refused, query, humanQa, open } = await prepared(t, {
+		rules: [quote, list],
+		recorder: [quoteSeen, listSeen],
+	})
+	await humanQa()
 	await open('cart', '--mode', 'plan')
-	const started = await ok([
-		'test',
-		'cart',
+	const first = /Plan cart is in plan mode and has no plan yet\. QA writes it first\./
+	const body = await refused(
+		['test', 'cart', '--build', 'b1', '--mode', 'exploratory', '--level', 'smoke', '--allow', 'Read'],
+		first
+	)
+	assert.equal(
+		body.hint,
+		'checkmate qa plan cart, or the oracle changes the mode: checkmate plan mode cart exploratory --rationale "<why>"'
+	)
+	await refused(['explore', 'start', 'cart', '--build', 'b1', '--level', 'smoke', '--allow', 'Read'], first)
+	assert.deepEqual(await query('SELECT exploration_id FROM explorations'), [])
+	assert.deepEqual(await query('SELECT work_id FROM work'), [])
+	const opened = await ok(['explore', 'open', 'cart', '--build', 'b1'])
+	await ok(
+		['explore', 'log', opened.explorationId],
+		JSON.stringify([
+			{
+				kind: 'defect',
+				id: 'D1',
+				title: 'The quote is wrong',
+				severity: 'high',
+				expected: '240 PLN',
+				actual: '220 PLN',
+			},
+		])
+	)
+	await refused(['harvest', opened.explorationId], first)
+	await refused(['explore', 'findings', opened.explorationId], first)
+	assert.deepEqual(await query("SELECT revision FROM plan_revisions WHERE plan_id = 'cart'"), [])
+	assert.deepEqual(await query("SELECT origin FROM plan_rules WHERE plan_id = 'cart'"), [])
+	assert.equal((await query('SELECT count(*) AS n FROM journal_entries'))[0].n, 1)
+	assert.equal((await ok(['qa', 'plan', 'cart', '--build', 'b1'])).recorded, true)
+})
+
+test('G2: a verdict counts only for the rule text that the exploration tested — after R1 changes under its ID, the plan is not clean and promote is refused until an exploration tests the new text.', async ({
+	t,
+}) => {
+	const { ok, refused, host, open, explore, revision } = await prepared(t, {
+		rules: [quote, list],
+		recorder: [quoteSeen, listSeen],
+	})
+	await open('cart')
+	await explore('cart', 'b1')
+	assert.equal((await ok(['status', 'cart'])).state, 'ready_to_promote')
+	const changed = 'The quote is 300 PLN.'
+	await ok(
+		['plan', 'edit', `cart@${await revision('cart')}`, '--patch'],
+		JSON.stringify({
+			requirements: { R1: { text: changed } },
+			tests: { TR1: { title: changed, assertions: { A1: { check: changed } } } },
+		})
+	)
+	const stale = 'Rule R1 changed after build b1 was explored. No exploration tested its current text.'
+	const status = await ok(['status', 'cart'])
+	assert.equal(status.state, 'ready_to_test')
+	assert.ok(status.clean.reasons.includes(stale), status.clean.reasons.join('\n'))
+	await refused(
+		['plan', 'promote', `cart@${await revision('cart')}`, '--build', 'b1', '--rationale', 'Old evidence.'],
+		/Rule R1 changed after build b1 was explored\. No exploration tested its current text\./
+	)
+	host.reply({
+		rules: [quote, list],
+		recorder: [{ ...quoteSeen, text: changed, saw: 'The quote page showed 300 PLN.' }, listSeen],
+	})
+	await explore('cart', 'b1')
+	const clean = await ok(['status', 'cart'])
+	assert.deepEqual([clean.state, clean.clean.reasons], ['ready_to_promote', []])
+	const promoted = await ok([
+		'plan',
+		'promote',
+		`cart@${await revision('cart')}`,
 		'--build',
 		'b1',
-		'--mode',
-		'exploratory',
-		'--level',
-		'smoke',
-		'--allow',
-		'Read',
+		'--rationale',
+		'The new text is tested.',
 	])
-	assert.equal((await ok(['explore', 'wait', started.explorationId, '--timeout', '60'])).state, 'completed')
-	assert.deepEqual(await query("SELECT revision FROM plan_revisions WHERE plan_id = 'cart'"), [])
-	const [saved] = await query(
-		"SELECT status, response FROM operations WHERE command = 'plan save' ORDER BY rowid DESC LIMIT 1"
+	assert.equal(promoted.recorded, true)
+})
+
+async function failingRun(
+	ok: (args: string[], input?: string) => Promise<ReturnType<typeof JSON.parse>>,
+	runId: string,
+	reference: string
+) {
+	await ok(['run', 'begin', runId, reference, '--build', 'b1', '--tests', 'TR1'])
+	const failed = await ok(
+		['run', 'check', runId, 'TR1', 'A1', '--result', 'failed', '--observed', '220 PLN', '--evidence', '-'],
+		'The quote page showed 220 PLN.'
 	)
-	assert.equal(saved.status, 'rejected')
-	assert.match(
-		String(saved.response),
-		/Plan cart is in plan mode\. An exploration does not write its first revision\./
+	await ok(
+		['run', 'finding', runId],
+		JSON.stringify({
+			id: 'F1',
+			type: 'defect',
+			severity: 'high',
+			assertionIds: ['TR1.A1'],
+			requirementIds: ['R1'],
+			title: 'The quote is wrong',
+			expected: '240 PLN',
+			observed: '220 PLN',
+			reproduction: ['Open the quote page.'],
+			evidenceIds: failed.evidenceIds,
+		})
 	)
+	await ok(['run', 'close', runId, 'TR1'])
+	await ok([
+		'run',
+		'finish',
+		runId,
+		'--completion',
+		'completed',
+		'--cleanup',
+		'completed',
+		'--cleanup-reason',
+		'No test data.',
+	])
+}
+
+for (const named of ['an ordinary run', 'a run named as a findings run'])
+	test(`G1: a run defect holds the gate — ${named} with a defect on the explored build keeps the plan defects_open, and promote names the defect.`, async ({
+		t,
+	}) => {
+		const { ok, refused, open, explore, revision } = await prepared(t, {
+			rules: [quote, list],
+			recorder: [quoteSeen, listSeen],
+		})
+		await open('cart')
+		const explorationId = await explore('cart', 'b1')
+		const reference = `cart@${await revision('cart')}`
+		const runId = named === 'an ordinary run' ? 'run-1' : `findings-${explorationId}`
+		await failingRun(ok, runId, reference)
+		const status = await ok(['status', 'cart'])
+		assert.deepEqual([status.state, status.waitsOn], ['defects_open', 'factory'])
+		const reason = `Run ${runId} has an open defect F1: The quote is wrong.`
+		assert.ok(
+			status.clean.reasons.some((item: string) => item.startsWith(reason)),
+			status.clean.reasons.join('\n')
+		)
+		await refused(
+			['plan', 'promote', reference, '--build', 'b1', '--rationale', 'Defect open.'],
+			new RegExp(`Run ${runId} has an open defect F1: The quote is wrong\\.`)
+		)
+	})
+
+test('G1: a findings run that the exploration stored keeps its defect after the claim is closed, so promote is refused while the run defect is open.', async ({
+	t,
+}) => {
+	const defect = {
+		kind: 'defect',
+		id: 'D1',
+		title: 'The list is oldest first',
+		severity: 'high',
+		expected: 'The newest item is first.',
+		actual: 'The oldest item is first.',
+	}
+	const { ok, refused, open, explore, revision } = await prepared(t, {
+		rules: [quote, list],
+		recorder: [quoteSeen, listSeen, defect],
+	})
+	await open('cart')
+	const explorationId = await explore('cart', 'b1')
+	const [claim] = (await ok(['claim', 'list', 'cart'])).claims
+	await ok(['claim', 'accept', 'cart', claim.id, '--rationale', 'A real defect.'])
+	const runId = (await ok(['explore', 'findings', explorationId])).runId
+	assert.equal(runId, `findings-${explorationId}`)
+	await ok(['claim', 'reject', 'cart', claim.id, '--rationale', 'Not for this ticket.'])
+	assert.equal((await ok(['claim', 'list', 'cart'])).claims.length, 0)
+	await refused(
+		['plan', 'promote', `cart@${await revision('cart')}`, '--build', 'b1', '--rationale', 'Claim closed.'],
+		new RegExp(`Run ${runId} has an open defect F1: The list is oldest first\\.`)
+	)
+})
+
+test('G4: the plan edit after an exploration removes only the generated gap of a rule — a gap that a person wrote stays open and holds promotion.', async ({
+	t,
+}) => {
+	const { ok, refused, host, open, explore, revision } = await prepared(t, {
+		rules: [quote, list],
+		recorder: [quoteSeen],
+	})
+	await open('cart')
+	await explore('cart', 'b1')
+	await ok(
+		['plan', 'edit', `cart@${await revision('cart')}`, '--patch'],
+		JSON.stringify({
+			gaps: {
+				UR1: {
+					severity: 'non_blocking',
+					requirementIds: ['R1'],
+					testIds: ['TR1'],
+					question: 'Does the quote apply to a foreign currency?',
+					consequence: 'The quote in EUR is not checked.',
+				},
+			},
+		})
+	)
+	host.reply({ rules: [quote, list], recorder: [quoteSeen, listSeen] })
+	await explore('cart', 'b1')
+	const { plan: edited } = await ok(['plan', 'show', 'cart'])
+	assert.deepEqual(
+		edited.gaps.filter((gap: { status: string }) => gap.status === 'open').map((gap: { id: string }) => gap.id),
+		['UR1']
+	)
+	await refused(
+		['plan', 'promote', `cart@${edited.revision}`, '--build', 'b1', '--rationale', 'Gap open.'],
+		/Gap UR1 is open: Does the quote apply to a foreign currency\?/
+	)
+})
+
+const vat = { kind: 'question', id: 'Q1', question: 'Does the quote include VAT?' }
+
+function answerArgs(planId: string, questionId: string) {
+	return [
+		'gap',
+		'answer',
+		planId,
+		questionId,
+		'--kind',
+		'clarify',
+		'--value',
+		'The quote includes VAT.',
+		'--source',
+		'decisions#vat',
+		'--rationale',
+		'Product decision.',
+	]
+}
+
+test('G3: an answer to a question of an earlier build holds the gate until an exploration on the promotion build tests it.', async ({
+	t,
+}) => {
+	const { ok, refused, host, open, explore, revision } = await prepared(t, {
+		rules: [quote, list],
+		recorder: [quoteSeen, listSeen, vat],
+	})
+	await open('cart')
+	await explore('cart', 'b1')
+	host.reply({ rules: [quote, list], recorder: [quoteSeen, listSeen] })
+	await explore('cart', 'b2')
+	const [question] = (await ok(['status', 'cart'])).questions
+	await ok(answerArgs('cart', question.id))
 	const status = await ok(['status', 'cart'])
-	assert.deepEqual([status.state, status.waitsOn, status.mode], ['needs_plan', 'qa', 'plan'])
-	assert.match(status.next.join('\n'), /checkmate qa plan cart/)
+	assert.equal(status.state, 'ready_to_test')
+	const untested = status.clean.reasons.find((item: string) => item.startsWith('Answer '))
+	assert.match(untested, new RegExp(`^Answer \\S+ to ${question.id} is not tested on build b2\\.$`))
+	await refused(
+		['plan', 'promote', `cart@${await revision('cart')}`, '--build', 'b2', '--rationale', 'Answered.'],
+		/is not tested on build b2\./
+	)
+	await explore('cart', 'b2')
+	const clean = await ok(['status', 'cart'])
+	assert.deepEqual([clean.state, clean.clean.reasons], ['ready_to_promote', []])
+})
+
+test('G3: a question of an exploration that did not complete holds the gate, gap answer finds it, and its answer must be tested before promotion.', async ({
+	t,
+}) => {
+	const { workspace, ok, refused, open, explore, revision } = await prepared(t, {
+		rules: [quote, list],
+		recorder: [quoteSeen, listSeen],
+	})
+	await open('cart')
+	const opened = store(t, workspace)
+	openTest(opened, 'cart', 'x-0', 'b1')
+	ended(opened, 'x-0', 'tester-1', [vat])
+	done(opened, 'x-0', 'failed')
+	await explore('cart', 'b1')
+	const status = await ok(['status', 'cart'])
+	assert.deepEqual(status.questions, [])
+	const pending = status.clean.reasons.find((item: string) => item.startsWith('Question '))
+	assert.match(pending, /^Question tester-1\/Q1 is open: Does the quote include VAT\? .*checkmate gap answer cart /)
+	await refused(
+		['plan', 'promote', `cart@${await revision('cart')}`, '--build', 'b1', '--rationale', 'Too early.'],
+		/Question tester-1\/Q1 is open: Does the quote include VAT\?/
+	)
+	await ok(answerArgs('cart', 'tester-1/Q1'))
+	const answered = (await ok(['status', 'cart'])).clean.reasons
+	assert.ok(
+		answered.some((item: string) => /^Answer \S+ to tester-1\/Q1 is not tested on build b1\.$/.test(item)),
+		answered.join('\n')
+	)
+	await explore('cart', 'b1')
+	assert.equal((await ok(['status', 'cart'])).state, 'ready_to_promote')
+})
+
+test('A question of the first exploration is never lost by the first revision: it is in the status, in the inbox as oracle.answer work, holds promotion, and is in no plan gap.', async ({
+	t,
+}) => {
+	const { ok, refused, query, open, explore, revision } = await prepared(t, {
+		rules: [quote, list],
+		recorder: [quoteSeen, listSeen, vat],
+	})
+	await open('cart')
+	await explore('cart', 'b1')
+	const status = await ok(['status', 'cart'])
+	const [question] = status.questions
+	assert.equal(question.question, vat.question)
+	const work = await query("SELECT body FROM work WHERE type = 'oracle.answer'")
+	assert.ok(
+		work.some((row) => JSON.parse(String(row.body)).input.gapId === question.id),
+		JSON.stringify(work)
+	)
+	await refused(
+		['plan', 'promote', `cart@${await revision('cart')}`, '--build', 'b1', '--rationale', 'Too early.'],
+		new RegExp(`Question ${question.id} is open: Does the quote include VAT\\?`)
+	)
+	const { plan: saved } = await ok(['plan', 'show', 'cart'])
+	assert.equal(
+		saved.gaps.some((gap: { question: string }) => gap.question === vat.question),
+		false
+	)
+})
+
+test('M2: plan mode is refused while QA work of the plan is open, writes nothing, and is accepted after the work ends.', async ({
+	t,
+}) => {
+	const { ok, refused, query, humanQa, open } = await prepared(t)
+	await humanQa()
+	await open('cart', '--mode', 'plan')
+	const { workId } = await ok(['qa', 'plan', 'cart', '--build', 'b1'])
+	await ok(['work', 'claim', workId, '--consumer', 'ada', '--kind', 'human'])
+	const body = await refused(
+		['plan', 'mode', 'cart', 'exploratory', '--rationale', 'No plan.'],
+		new RegExp(`Plan cart has open QA work ${workId} \\(qa\\.plan\\)\\. The mode cannot change while it is open\\.`)
+	)
+	assert.equal(body.hint, `Wait for it, or stop it: checkmate work cancel ${workId} --reason "<why>"`)
+	assert.deepEqual(await query('SELECT mode FROM plan_modes'), [])
+	await ok(['work', 'cancel', workId, '--reason', 'The ticket changed.'])
+	assert.equal((await ok(['plan', 'mode', 'cart', 'exploratory', '--rationale', 'No plan.'])).recorded, true)
+})
+
+test('M5: explore open waits for the first build — no exploration row is written, qa plan is still refused, and the plan still needs its build.', async ({
+	t,
+}) => {
+	const { ok, refused, query, humanQa, open } = await prepared(t)
+	await humanQa()
+	await open('cart', '--mode', 'plan', '--build', 'b7')
+	const waits = /Plan cart waits for build b7\. No active instance of shop serves it\./
+	await refused(['explore', 'open', 'cart', '--build', 'b7'], waits)
+	assert.deepEqual(await query('SELECT exploration_id FROM explorations'), [])
+	await refused(['qa', 'plan', 'cart'], waits)
+	assert.equal((await ok(['status', 'cart'])).state, 'needs_build')
 })

@@ -1,11 +1,11 @@
 import type { Reply, Status, Store } from './store.ts'
 import type { ChildContext, ChildCall, Env } from './sessions.ts'
 import { authorizeBeforeEffects, all, one, write } from './store.ts'
-import { Refusal, requireIdentifier, requireWellFormed } from './contracts.ts'
+import { Refusal, requireCondition, requireIdentifier, requireWellFormed } from './contracts.ts'
 import { recorderPrompt, repairPrompt } from './briefs.ts'
 import { bareOf, explorationRow, freshIds, journal, logEntries, recordText, refusalText } from './journal.ts'
 import type { Entry, Refused } from './journal.ts'
-import { addEvent, explorationEvents, workFolder } from './explorations.ts'
+import { addEvent, explorationEvents, explorationWork, workFolder } from './explorations.ts'
 import { explorationRules } from './rules.ts'
 import { piModelArgs, piOverrideModelArgs, selectedHarness } from './pi.ts'
 import {
@@ -298,6 +298,12 @@ function prepare(store: Store, input: RecordInput, env: Env) {
 		'The host can show the ID of its current session.'
 	)
 	const exploration = explorationRow(store, input.explorationId)
+	// A recorded session is a step of the test that ran it: the event belongs to the work of the exploration.
+	requireCondition(
+		explorationWork(store, input.explorationId),
+		`Exploration ${input.explorationId} has no test. A recorder records a session of a test.`,
+		`Start a test with checkmate explore start.`
+	)
 	const stored = launchContext(store, exploration.exploration_id, explorer, input.session)
 	const harness = stored ? (stored.harness ?? 'claude') : selectedHarness(env)
 	if (harness === 'pi') requireWellFormed(!input.claudeArgs?.length, '--claude-arg is for Claude.')

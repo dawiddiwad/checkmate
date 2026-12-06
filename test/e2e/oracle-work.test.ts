@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from '../context.ts'
 import {
 	actor,
@@ -17,6 +19,7 @@ import {
 	target,
 } from '../support.ts'
 import { done, ended, launched, openTest, stacks } from '../explorations.ts'
+import { explorationWork } from '../../plugin/src/explorations.ts'
 import { asking, bash, allOf, openOf, plainBody, waitOpen } from '../permissions.ts'
 import { all, completed, digest, one, write, type Store } from '../../plugin/src/store.ts'
 import { answerGap, approvePlan, patchPlan } from '../../plugin/src/plans.ts'
@@ -26,7 +29,7 @@ import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
 import { acceptWait, answerWait, approveWait, permitWait, triageWait } from '../../plugin/src/oracle.ts'
 import { promotePlan } from '../../plugin/src/promotion.ts'
 import { decidePermission, openPermissions, permissionOf, requestPermission } from '../../plugin/src/permissions.ts'
-import { inbox, needsYou } from '../../plugin/src/views.ts'
+import { changesAfter, inbox, needsYou } from '../../plugin/src/views.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
 
 type Event = { step: string; who: string | null; detail: Record<string, unknown>; operation_id: string }
@@ -195,6 +198,11 @@ test('A held permission request is oracle.permit work: a permit finishes it, a c
 		JSON.parse(one<{ body: string }>(opened, 'SELECT body FROM work WHERE work_id = ?', permit)!.body)
 			.deadlineSeconds,
 		2
+	)
+	// The permit work names the work of the test that asks as its cause.
+	assert.equal(
+		one<{ cause: string }>(opened, 'SELECT cause FROM work WHERE work_id = ?', permit)!.cause,
+		explorationWork(opened, 'x-1')
 	)
 	const decided = cli(workspace, ['explore', 'permit', 'x-1', 'P1', '--allow'])
 	assert.equal(decided.code, 0, decided.output)
@@ -371,6 +379,83 @@ test('Two waits whose names could be read as one name get their own keys and the
 	assert.deepEqual(steps(opened, other.work.workId), ['requested'])
 })
 
+test('A write derives only the waits of the plans that it changes, and a change that the reconcile cannot place derives every wait', ({
+	t,
+}) => {
+	const { workspace, opened } = planned(t)
+	const key = answerWait('checkout', 'G1').key
+	const first = latest(opened, key)
+	// A change made outside Checkmate records no scope, so only a derivation of checkout sees it.
+	const outside = new DatabaseSync(join(workspace, '.checkmate/checkmate.db'))
+	outside
+		.prepare(
+			`INSERT INTO work_events (work_id, at, step, who, status, detail, operation_id)
+			SELECT work_id, ?, 'cancelled', NULL, 'stopped', '{}', operation_id FROM work WHERE work_id = ?`
+		)
+		.run(new Date().toISOString(), first)
+	outside.close()
+	plan(opened, 'other')
+	assert.deepEqual(works(opened, key), [first])
+	target(opened, { targetId: 'another-target' })
+	assert.equal(works(opened, key).length, 2)
+})
+
+test('A cancel of an oracle work requests new work for its open wait in the same write', async ({ t }) => {
+	const { workspace, opened } = planned(t)
+	const key = answerWait('checkout', 'G1').key
+	const first = latest(opened, key)
+	const cancelled = cli(workspace, ['work', 'cancel', first, '--reason', 'Not now.'])
+	assert.equal(cancelled.code, 0, cancelled.output)
+	const [, second] = works(opened, key)
+	assert.ok(second, 'The open wait must get new work.')
+	assert.deepEqual(steps(opened, second), ['requested'])
+	assert.deepEqual(
+		inbox(opened)
+			.gaps.filter((gap) => gap.planId === 'checkout' && gap.gapId === 'G1')
+			.map((gap) => gap.work.workId),
+		[second]
+	)
+})
+
+test('Each write names the work that it changes: a decision that ends the work, and a requeue by the clock', async ({
+	t,
+}) => {
+	const { workspace, opened } = planned(t)
+	// The subjects of the last change, as the live refresh of the review UI reads them.
+	const lastChange = () => changesAfter(opened, 0).at(-1)!.subjects
+	const workId = latest(opened, answerWait('checkout', 'G1').key)
+	const expiresAt = claimWork(opened, actor, { workId, consumer: 'bot-a', claimSeconds: 1 }).data.expiresAt as string
+	while (Date.now() <= Date.parse(expiresAt)) await sleep(50)
+	noChange(opened)
+	assert.deepEqual(steps(opened, workId).slice(-1), ['requeued'])
+	assert.ok(lastChange().includes(`work:${workId}`))
+	assert.equal(answer(workspace, 'G1').code, 0)
+	assert.deepEqual(steps(opened, workId).slice(-1), ['result'])
+	assert.ok(lastChange().includes(`work:${workId}`))
+})
+
+test('A claim decision of one plan changes no claim of a plan whose ID matches it as a pattern', async ({ t }) => {
+	const { workspace, opened } = planned(t)
+	for (const [planId, explorationId] of [
+		['QA_1', 'x-1'],
+		['QAX1', 'x-2'],
+	]) {
+		plan(opened, planId)
+		openTest(opened, planId, explorationId, 'b1')
+		launched(opened, explorationId, 'a1')
+		ended(opened, explorationId, 'a1', [stacks])
+		done(opened, explorationId)
+	}
+	const kept = latest(opened, triageWait('QA_1', 'a1/D1').key)
+	const rejected = cli(workspace, ['claim', 'reject', 'QAX1', 'a1/D1', '--rationale', 'Intended.'])
+	assert.equal(rejected.code, 0, rejected.output)
+	assert.deepEqual(
+		inbox(opened).claims.map((claim) => claim.planId),
+		['QA_1']
+	)
+	assert.deepEqual(steps(opened, kept), ['requested'])
+})
+
 test('A plan whose latest revision is not valid JSON changes nothing for another plan', async ({ t }) => {
 	const { workspace, opened } = planned(t)
 	plan(opened, 'broken')
@@ -400,6 +485,8 @@ test('A plan whose latest revision is not valid JSON changes nothing for another
 	assert.equal(listed.body.problems.length, 1)
 	assert.equal(listed.body.problems[0].planId, 'broken')
 	assert.match(cli(workspace, ['inbox']).output, /broken\tproblem\t/)
+	// The save of another plan does not read the broken plan.
+	assert.equal(plan(opened, 'fresh').data.revision, 1)
 })
 
 test('An oracle work that cannot be read changes nothing for another wait, and the inbox names it', async ({ t }) => {

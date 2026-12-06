@@ -325,13 +325,13 @@ const softRefusalTexts = [
 function priorSoftRefusal(store: Store, planId: string) {
 	const last = one<{ id: number | null }>(
 		store,
-		"SELECT max(rowid) AS id FROM operations WHERE subjects LIKE ? AND command = 'plan save' AND status = 'completed'",
-		`%"plan:${planId}"%`
+		"SELECT max(rowid) AS id FROM operations WHERE instr(subjects, ?) AND command = 'plan save' AND status = 'completed'",
+		`"plan:${planId}"`
 	)
 	const refused = all<{ response: string }>(
 		store,
-		"SELECT response FROM operations WHERE response LIKE ? AND command = 'plan save' AND status = 'rejected' AND rowid > ?",
-		`%"subject":"${planId}"%`,
+		"SELECT response FROM operations WHERE instr(response, ?) AND command = 'plan save' AND status = 'rejected' AND rowid > ?",
+		`"subject":"${planId}"`,
 		last?.id ?? 0
 	)
 	return refused.some((row) => softRefusalTexts.some((text) => row.response.includes(text)))
@@ -428,13 +428,31 @@ function requireChangedChecks(store: Store, plan: Plan, previous: Plan | undefin
 	requireWellFormed(false, reasons.join(' '), corrections.join(' '))
 }
 
+// The latest body of each other plan. A body that is not a plan is skipped: only the plan itself blocks its save.
+function otherPlans(store: Store, planId: string) {
+	const plans = new Map<string, Plan>()
+	const rows = all<{ plan_id: string; body: string }>(
+		store,
+		'SELECT plan_id, body FROM latest_plans WHERE plan_id != ? ORDER BY plan_id',
+		planId
+	)
+	for (const row of rows) {
+		try {
+			const other = JSON.parse(row.body) as Plan
+			if (Array.isArray(other?.tests) && Array.isArray(other?.gaps)) plans.set(row.plan_id, other)
+		} catch {
+			continue
+		}
+	}
+	return plans
+}
+
 function checkedRevision(store: Store, draft: PlanDraft) {
 	const plan = planCheck(derivePlan(draft))
 	planTargetCheck(store.workspace, plan, targetRevision(store, plan.target.targetId, plan.target.revision).profile)
-	const others = latestPlans(store)
-	requireChangedChecks(store, plan, others.get(plan.planId))
-	others.delete(plan.planId)
-	dependencyCheck(plan, others)
+	const previous = one<{ body: string }>(store, 'SELECT body FROM latest_plans WHERE plan_id = ?', plan.planId)
+	requireChangedChecks(store, plan, previous && (JSON.parse(previous.body) as Plan))
+	dependencyCheck(plan, otherPlans(store, plan.planId))
 	const body = canonical(plan)
 	return { plan, body, sha256: digest(body) }
 }

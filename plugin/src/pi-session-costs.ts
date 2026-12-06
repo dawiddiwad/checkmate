@@ -11,7 +11,7 @@ import type { Env } from './sessions.ts'
 type Phase = {
 	operation: string
 	step: string
-	explorer: string
+	who: string
 	session: string
 	parent: string | null
 	since: string
@@ -51,15 +51,15 @@ export async function recoverPiCosts(store: Store, env: Env) {
 	const phases = all<Phase>(
 		store,
 		`
-		SELECT e.operation_id AS operation, e.step, coalesce(e.explorer, '') AS explorer,
+		SELECT e.operation_id AS operation, e.step, coalesce(e.explorer, '') AS who,
 			CASE WHEN e.step = 'record' THEN e.detail ->> 'recorder' ELSE e.detail ->> 'session' END AS session,
 			CASE WHEN e.step = 'record' THEN e.detail ->> 'session' END AS parent,
-			CASE WHEN e.step = 'follow-turn' THEN (SELECT max(f.at) FROM exploration_events f WHERE f.exploration_id = e.exploration_id
-				AND f.step = 'follow' AND f.rowid < e.rowid) ELSE start.at END AS since, e.at AS until
-		FROM exploration_events start JOIN exploration_events e ON e.exploration_id = start.exploration_id
-		JOIN exploration_events done ON done.exploration_id = e.exploration_id AND done.step = 'done'
-		LEFT JOIN exploration_event_costs c ON c.source_operation_id = e.operation_id
-			AND c.step = e.step AND c.explorer = coalesce(e.explorer, '')
+			CASE WHEN e.step = 'follow-turn' THEN (SELECT max(f.at) FROM exploration_steps f WHERE f.exploration_id = e.exploration_id
+				AND f.step = 'follow' AND f.position < e.position) ELSE start.at END AS since, e.at AS until
+		FROM exploration_steps start JOIN exploration_steps e ON e.exploration_id = start.exploration_id
+		JOIN exploration_steps done ON done.exploration_id = e.exploration_id AND done.step = 'done'
+		LEFT JOIN work_event_costs c ON c.source_operation_id = e.operation_id
+			AND c.step = e.step AND c.who = coalesce(e.explorer, '')
 		WHERE start.step = 'start' AND start.detail ->> '$.context.harness' = 'pi'
 			AND e.step IN ('end', 'record', 'rules', 'merge', 'verify', 'follow-turn')
 			AND coalesce(json_type(e.detail, '$.costUsd'), '') NOT IN ('integer', 'real') AND c.cost_usd IS NULL
@@ -116,13 +116,13 @@ export async function recoverPiCosts(store: Store, env: Env) {
 		store,
 		{ actor: 'checkmate', command: 'recover Pi costs', subject: 'explorations', input: null },
 		(operationId) => {
-			const insert = store.db.prepare(`INSERT INTO exploration_event_costs
-			(source_operation_id, step, explorer, cost_usd, partial, operation_id) VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT (source_operation_id, step, explorer) DO NOTHING`)
+			const insert = store.db.prepare(`INSERT INTO work_event_costs
+			(source_operation_id, step, who, cost_usd, partial, operation_id) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (source_operation_id, step, who) DO NOTHING`)
 			let saved = 0
 			for (const cost of costs)
 				saved += Number(
-					insert.run(cost.operation, cost.step, cost.explorer, cost.total, Number(cost.partial), operationId)
+					insert.run(cost.operation, cost.step, cost.who, cost.total, Number(cost.partial), operationId)
 						.changes
 				)
 			return { reply: completed('explorations', { saved }), subjects: ['explorations'] }

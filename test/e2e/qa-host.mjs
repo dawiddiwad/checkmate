@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A Claude Code stand-in for the workers of qa.setup, qa.plan, qa.revise and qa.execute. QA_MODE picks what it does:
 // save (default), lie (says completed and saves nothing), explore (opens an exploration and logs a defect
-// before it saves), tokenless (writes with no claim token), and sleep (writes its process ID to QA_PID and waits).
+// before it saves), and sleep (writes its process ID to QA_PID and waits).
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { setInterval } from 'node:timers'
@@ -12,13 +12,11 @@ const prompt = readFileSync(0, 'utf8')
 const role = process.env.CHECKMATE_TOOL_ROLE
 const subject = process.env.CHECKMATE_TOOL_SUBJECT
 const mode = process.env.QA_MODE ?? 'save'
-const { CHECKMATE_WORK: _token, ...tokenless } = process.env
 const cli = (words, input = '') =>
 	JSON.parse(
 		execFileSync(process.execPath, [plugin + '/dist/checkmate.js', ...words, '--json'], {
 			input,
 			encoding: 'utf8',
-			env: mode === 'tokenless' ? tokenless : process.env,
 			stdio: ['pipe', 'pipe', 'ignore'],
 		})
 	)
@@ -47,12 +45,8 @@ else if (role === 'setup') {
 	answer('completed')
 } else if (role === 'execute') {
 	const testId = process.env.CHECKMATE_TOOL_TEST
-	try {
-		cli(['run', 'check', subject, testId, 'A1', '--observed', '240', '--evidence', '-'], 'HTTP 200: 240')
-		cli(['run', 'close', subject, testId])
-	} catch (error) {
-		if (mode !== 'tokenless') throw error
-	}
+	cli(['run', 'check', subject, testId, 'A1', '--observed', '240', '--evidence', '-'], 'HTTP 200: 240')
+	cli(['run', 'close', subject, testId])
 	answer('completed')
 } else if (role === 'plan') {
 	if (mode === 'explore') {

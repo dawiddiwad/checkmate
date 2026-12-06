@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Browser, Page } from 'playwright-core'
@@ -127,11 +127,8 @@ const postForm = `fetch(process.argv[1], {
 	redirect: 'manual',
 }).then(async (reply) => process.stdout.write(JSON.stringify({ status: reply.status, text: await reply.text(), toast: reply.headers.get('set-cookie') ?? '' })))`
 
-function postFrom(mark: boolean, ...args: string[]) {
-	const env = { ...process.env }
-	delete env.CHECKMATE_OWNER
+function post(...args: string[]) {
 	const child = spawn(process.execPath, ['-e', postForm, ...args], {
-		env: mark ? { ...env, CHECKMATE_OWNER: 'f'.repeat(32) } : env,
 		timeout: 20000,
 	})
 	let output = ''
@@ -142,8 +139,6 @@ function postFrom(mark: boolean, ...args: string[]) {
 		child.on('close', () => (output ? resolve(JSON.parse(output)) : reject(Error(error || 'No reply.'))))
 	)
 }
-
-const lsof = !spawnSync('lsof', ['-v']).error
 
 test('A person takes a factory.build work on the work page and finishes it with the form; a refused finish keeps the claim and the values, and the good finish records the instance and ends the build wait', async ({
 	t,
@@ -200,9 +195,7 @@ test('A person takes a factory.build work on the work page and finishes it with 
 	assert.match(await block(page).innerText(), /QA work[\s\S]*Needs plan\s+waits on QA/)
 })
 
-test('Stop on the work page is refused from a process of a claim and records no cancel; the same post of a person stops the work', async ({
-	t,
-}) => {
+test('Stop on the work page cancels the work', async ({ t }) => {
 	const { ok, open, url } = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
 	await open('cart', '--mode', 'plan', '--build', 'b7')
 	const { workId } = await ok(['factory', 'build', 'cart'])
@@ -211,13 +204,7 @@ test('Stop on the work page is refused from a process of a claim and records no 
 	const csrf = await page.locator('input[name="csrf"]').first().inputValue()
 	const form = new URLSearchParams({ csrf, reason: 'The build is not needed.' }).toString()
 	const target = at(`/work/${workId}/stop`)
-	const marked = await postFrom(true, target, form)
-	if (lsof) {
-		assert.equal(marked.status, 422)
-		assert.match(marked.text, /Only a person sends a form of the review UI\. .* Nothing is recorded\./)
-		assert.equal((await ok(['work', 'show', workId])).state, 'requested')
-	} else assert.equal(marked.status, 303)
-	const person = await postFrom(false, target, form)
+	const person = await post(target, form)
 	assert.equal(person.status, 303)
 	assert.equal((await ok(['work', 'show', workId])).state, 'cancelled')
 })

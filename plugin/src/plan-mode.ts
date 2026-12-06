@@ -37,11 +37,6 @@ export function setPlanMode(
 	input: { planId: string; mode: string; rationale: string }
 ): Reply {
 	return write(store, { actor, command: 'plan mode', subject: input.planId, input }, (operationId, at, writer) => {
-		requireCondition(
-			store.work?.(at) === undefined,
-			'plan mode is guarded. It stays with a person, so it cannot run under a work claim.',
-			'Run plan mode with no claim token.'
-		)
 		const mode = requireChoice(input.mode, planModes, 'plan mode')
 		const rationale = requireText(input.rationale, 'rationale (--rationale)')
 		planRequest(store, input.planId)

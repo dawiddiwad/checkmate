@@ -21,7 +21,7 @@ import { asking, bash, allOf, openOf, plainBody, waitOpen } from '../permissions
 import { all, completed, digest, one, write, type Store } from '../../plugin/src/store.ts'
 import { answerGap, approvePlan, patchPlan } from '../../plugin/src/plans.ts'
 import { acceptResult, checkAssertion, closeTest, finishRun, rejectResult } from '../../plugin/src/runs.ts'
-import { claimWork, failWork, guardWorkWrites, reportWork, requestWork } from '../../plugin/src/work.ts'
+import { claimWork, failWork, guardWorkWrites, guardWrites, reportWork, requestWork } from '../../plugin/src/work.ts'
 import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
 import { acceptWait, answerWait, approveWait, permitWait, triageWait } from '../../plugin/src/oracle.ts'
 import { promotePlan } from '../../plugin/src/promotion.ts'
@@ -278,7 +278,7 @@ test('A claim token for one wait cannot decide another wait whose work is failed
 	]
 	for (const refused of refusals) {
 		assert.notEqual(refused.code, 0, refused.output)
-		assert.match(refused.output, /The claim token is for work .* It cannot decide another wait/)
+		assert.match(refused.output, /The claim token is for work .* It cannot (decide another wait|write plan)/)
 	}
 	assert.equal(one(opened, 'SELECT 1 FROM decisions'), undefined)
 	assert.equal(one(opened, 'SELECT 1 FROM approvals'), undefined)
@@ -308,9 +308,7 @@ test('A claim token for one wait cannot decide the result of another wait', asyn
 	assert.equal(one(opened, "SELECT 1 FROM approvals WHERE subject_kind = 'result'"), undefined)
 })
 
-test('A claim token of work that is not oracle work decides an unguarded wait as a person, and no guarded wait', async ({
-	t,
-}) => {
+test('A QA claim token cannot decide guarded or unguarded Oracle waits', async ({ t }) => {
 	const { opened } = planned(t)
 	const sample = { input: (value: unknown) => value, check: () => [] }
 	const other = requestWork(
@@ -323,20 +321,22 @@ test('A claim token of work that is not oracle work decides an unguarded wait as
 	guardWorkWrites(opened, token.data.token as string)
 	assert.throws(
 		() => approvePlan(opened, actor, { reference: 'checkout@1', rationale: 'Reviewed.' }),
-		/oracle.approve is guarded. A consumer decides it only under a claim of its own work/
+		/It cannot decide another wait/
 	)
 	assert.equal(one(opened, 'SELECT 1 FROM approvals'), undefined)
-	answerGap(opened, actor, { planId: 'checkout', gapId: 'G2', kind: 'defer', value: 'Later.', rationale: 'Scope.' })
-	opened.work = undefined
-	const decided = events(opened, latest(opened, answerWait('checkout', 'G2').key))
-	assert.deepEqual(
-		decided.map((event) => [event.step, event.detail.kind ?? null]),
-		[
-			['requested', null],
-			['claimed', 'human'],
-			['result', null],
-		]
+	assert.throws(
+		() =>
+			answerGap(opened, actor, {
+				planId: 'checkout',
+				gapId: 'G2',
+				kind: 'defer',
+				value: 'Later.',
+				rationale: 'Scope.',
+			}),
+		/It cannot decide another wait/
 	)
+	opened.work = undefined
+	assert.deepEqual(steps(opened, latest(opened, answerWait('checkout', 'G2').key)), ['requested'])
 	assert.deepEqual(steps(opened, other.subject), ['requested', 'claimed'])
 })
 
@@ -537,21 +537,27 @@ test('A plan that changes after its approval work failed gets new approval work 
 	)
 })
 
-test('A guarded approval is decided under a claim only by the consumer that its own route names, and plan promote runs under no claim', async ({
-	t,
-}) => {
+test('A guarded approval follows its own route, and a consumer claim cannot promote a plan', async ({ t }) => {
 	const { opened } = planned(t)
 	const key = approveKey(opened, 1)
 	const approve = () => approvePlan(opened, actor, { reference: 'checkout@1', rationale: 'Reviewed.' })
 	const held = claimWork(opened, actor, { workId: latest(opened, key), consumer: 'bot-a' })
-	guardWorkWrites(opened, held.data.token as string)
+	guardWrites(opened, { CHECKMATE_WORK: held.data.token as string })
 	assert.throws(approve, /oracle.approve is guarded. Its route is human/)
 	assert.equal(one(opened, "SELECT 1 FROM approvals WHERE subject_kind = 'plan'"), undefined)
 	assert.throws(
 		() =>
 			promotePlan(opened, actor, { reference: 'checkout@1', runId: 'run-1', build: 'b1', rationale: 'Passed.' }),
-		/plan promote is guarded/
+		/It cannot write plan promote/
 	)
+	opened.work = undefined
+	opened.authorize = undefined
+	saveServices(opened, actor, {
+		...defaultServices,
+		types: { 'oracle.approve': { consumer: 'external', name: 'bot-b' } },
+	})
+	guardWorkWrites(opened, held.data.token as string)
+	assert.throws(approve, /Its route is external, so bot-a cannot decide it/)
 	opened.work = undefined
 	saveServices(opened, actor, {
 		...defaultServices,

@@ -1,11 +1,11 @@
 import type { Profile } from './types.ts'
-import type { Store } from './store.ts'
+import type { Operation, Store } from './store.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { requireCondition } from './contracts.ts'
-import { execute, one } from './store.ts'
+import { completed, execute, one, write } from './store.ts'
 import { bornOf, endOwned, hold, ownerEnv, runHeld, signalHeld, startOwned } from './processes.ts'
 import type { Ran } from './processes.ts'
 import type { Env } from './sessions.ts'
@@ -322,21 +322,28 @@ const leftText = 'still runs: its processes are not proven gone. Run checkmate w
 // earlier owner left the record of its hook: the caller ends those processes before it starts the
 // command. Returns the debt as it is stored, the reason why it is not taken, or nothing when the debt is
 // gone.
-function takeDebt(store: Store, key: string) {
+function takeDebt(store: Store, key: string, operation?: Operation) {
 	const mine = hookOwner()
 	let taken: { debt: OwedCleanup; token: string; stale: boolean } | { held: string } | undefined
-	changeOwed(store, (items) =>
-		items.map((item) => {
-			if (debtKey(item) !== key) return item
-			const held = settlerText(item) ?? inUseText(store, item)
-			if (held) {
-				taken = { held }
-				return item
-			}
-			taken = { debt: item, token: mine.token, stale: hookOpen(store.workspace, key, 'cleanup') }
-			return { ...item, settling: mine }
+	const take = () =>
+		changeOwed(store, (items) =>
+			items.map((item) => {
+				if (debtKey(item) !== key) return item
+				const held = settlerText(item) ?? inUseText(store, item)
+				if (held) {
+					taken = { held }
+					return item
+				}
+				taken = { debt: item, token: mine.token, stale: hookOpen(store.workspace, key, 'cleanup') }
+				return { ...item, settling: mine }
+			})
+		)
+	if (operation)
+		write(store, operation, () => {
+			take()
+			return { reply: completed(operation.subject, { claimed: Boolean(taken && 'debt' in taken) }), subjects: [] }
 		})
-	)
+	else take()
 	return taken
 }
 
@@ -359,8 +366,8 @@ export function forgetCleanup(store: Store, id: string) {
 }
 
 // Runs the owed cleanups of the given runs or explorations. A failed cleanup stays owed and is reported.
-// It never changes a test verdict. This is bookkeeping of the store, not a write of a work, so it needs
-// no claim.
+// It never changes a test verdict. Automatic recovery needs no claim. A manual retry checks its token
+// when it takes the debt and records the operation.
 //
 // One process owns the cleanup command of a debt. takeDebt gives the right in one write, and only for a
 // debt that is still owed: a caller whose debt another process settled runs nothing. When the command
@@ -368,12 +375,12 @@ export function forgetCleanup(store: Store, id: string) {
 // the owner changes the debt. A process that stops after the command and before it removes the debt
 // leaves the debt and the record of the hook. The next owner first ends the processes of that hook, and
 // then the command runs again: a cleanup command must be safe to run two times.
-export function settleCleanups(store: Store, ids: string[]) {
+export function settleCleanups(store: Store, ids: string[], operation?: Operation) {
 	const failures: string[] = []
 	for (const listed of owedCleanups(store).filter((entry) => ids.includes(entry.id))) {
 		const key = debtKey(listed)
 		const fail = (text: string) => failures.push(`${listed.id}: cleanup ${listed.command.join(' ')} ${text}`)
-		const taken = takeDebt(store, key)
+		const taken = takeDebt(store, key, operation)
 		if (!taken) continue
 		if ('held' in taken) {
 			fail(taken.held)

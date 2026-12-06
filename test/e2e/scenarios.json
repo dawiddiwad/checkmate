@@ -278,9 +278,9 @@
 	},
 	{
 		"number": 45,
-		"name": "Change the mode as a guarded oracle decision — an agent of a claim changes the mode or promotes.",
+		"name": "Change the mode as an operator command — a consumer token changes the mode.",
 		"status": "covered",
-		"test": "M2 and M8: plan mode is a guarded oracle decision — one row for each change, a repeat records nothing, and an agent of a claim cannot change the mode or promote."
+		"test": "M2: plan mode records each change once and refuses a consumer claim."
 	},
 	{
 		"number": 46,
@@ -385,13 +385,6 @@
 		"name": "Give a plan in plan mode with no revision only qa.plan — an exploration or a harvest writes revision 1.",
 		"status": "covered",
 		"test": "M6: a plan in plan mode with no revision takes only qa.plan — the start of an exploration is refused and writes nothing, and a harvest of an opened exploration writes no revision and no rules."
-	},
-	{
-		"number": 63,
-		"name": "Refuse a QA request form from a process of a claim — an agent requests QA work as a person.",
-		"status": "covered",
-		"test": "A QA request from a process of a claim is refused and records no work, also from a child of a marked process; the same post from an unmarked process is accepted",
-		"limit": "The check needs lsof. When lsof is missing, the case checks that the request continues, the documented limit."
 	},
 	{
 		"number": 64,

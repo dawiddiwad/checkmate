@@ -2,7 +2,7 @@
 
 > **Agent only:** This file contains repository or workflow instructions for coding agents.
 
-Status: implemented. This is the original design record for implementers. The user manual is in `docs/`. Contract version: `toolkit-2`. Schema version of this design: 2. The current schema version is 12; `plugin/src/store.ts` has the current tables. All open questions of the first draft are resolved in section 3. Later changes are noted in the sections.
+Status: implemented. This is the original design record for implementers. The user manual is in `docs/`. Contract version: `toolkit-2`. Schema version of this design: 2. The current schema version is 13; `plugin/src/store.ts` has the current tables. All open questions of the first draft are resolved in section 3. Later changes are noted in the sections.
 
 ## 1. Goals
 

@@ -4104,6 +4104,7 @@ main a:active {
 }
 .sc-turn-proposals ul {
 	display: flex;
+	padding-left: 0;
 	flex-direction: column;
 	gap: var(--space-3);
 }

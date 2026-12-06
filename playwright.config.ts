@@ -5,7 +5,7 @@ export default defineConfig({
 	testMatch: 'test/e2e/*.test.ts',
 	globalSetup: './test/e2e/packed-cli.ts',
 	fullyParallel: true,
-	workers: process.env.GITHUB_ACTIONS ? '200%' : '100%',
+	workers: process.env.CHECKMATE_TEST_WORKERS ?? '100%',
 	forbidOnly: true,
 	timeout: 120_000,
 	reporter: 'list',

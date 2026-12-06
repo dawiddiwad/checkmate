@@ -100,11 +100,14 @@ export function approvalLabel(state: ApprovalState): ApprovalLabel {
 	return state.policy === 'required' ? 'pending' : 'not_required'
 }
 
-function latestRevisionRows(store: Store) {
+function latestRevisionRows(store: Store, planIds?: string[]) {
 	return all<RevisionRow>(
 		store,
 		`SELECT p.plan_id, p.revision, p.sha256, p.body, o.at, o.actor FROM latest_plans p
-		JOIN operations o ON o.id = p.operation_id ORDER BY p.plan_id`
+		JOIN operations o ON o.id = p.operation_id
+		WHERE ? IS NULL OR p.plan_id IN (SELECT value FROM json_each(?)) ORDER BY p.plan_id`,
+		planIds ? JSON.stringify(planIds) : null,
+		planIds ? JSON.stringify(planIds) : null
 	)
 }
 
@@ -138,7 +141,25 @@ function planSummary(plan: Plan) {
 
 type PlanRow = ReturnType<typeof latestRevisions>[number]
 
-function planWaits(store: Store, planId: string, row: PlanRow | undefined, explored: boolean) {
+export type WaitCategory = 'gaps' | 'plans' | 'results' | 'claims'
+export const waitCategories: WaitCategory[] = ['gaps', 'plans', 'results', 'claims']
+
+function planWaits(
+	store: Store,
+	planId: string,
+	row: PlanRow | undefined,
+	explored: boolean,
+	categories: ReadonlySet<WaitCategory>
+) {
+	return {
+		gaps: categories.has('gaps') ? gapWaits(store, planId, row, explored) : [],
+		plans: categories.has('plans') ? approveWaits(store, planId, row) : [],
+		results: categories.has('results') && row ? resultWaits(store, row) : [],
+		claims: categories.has('claims') ? claimWaits(store, planId, explored) : [],
+	}
+}
+
+function gapWaits(store: Store, planId: string, row: PlanRow | undefined, explored: boolean) {
 	const pending = new Set(
 		all<{ gap_id: string }>(
 			store,
@@ -191,7 +212,11 @@ function planWaits(store: Store, planId: string, row: PlanRow | undefined, explo
 					key: answerWait(planId, question.id).key,
 				}))
 		: []
-	const claims = explored
+	return [...planGaps, ...questions]
+}
+
+function claimWaits(store: Store, planId: string, explored: boolean) {
+	return explored
 		? mergedClaims(store, planId)
 				.filter((claim) => claim.open && oracleStates.includes(claim.state))
 				.map((claim) => ({
@@ -205,21 +230,22 @@ function planWaits(store: Store, planId: string, row: PlanRow | undefined, explo
 					key: triageWait(planId, claim.id).key,
 				}))
 		: []
-	const plans =
-		row && approvalLabel(planApproval(store, row.plan, row.sha256)) === 'pending'
-			? [
-					{
-						planId,
-						revision: row.revision,
-						sha256: row.sha256,
-						approval: 'pending' as const,
-						since: row.at,
-						summary: planSummary(row.plan),
-						key: approveWait(planId, row.revision, row.sha256).key,
-					},
-				]
-			: []
-	return { gaps: [...planGaps, ...questions], plans, results: row ? resultWaits(store, row) : [], claims }
+}
+
+function approveWaits(store: Store, planId: string, row: PlanRow | undefined) {
+	return row && approvalLabel(planApproval(store, row.plan, row.sha256)) === 'pending'
+		? [
+				{
+					planId,
+					revision: row.revision,
+					sha256: row.sha256,
+					approval: 'pending' as const,
+					since: row.at,
+					summary: planSummary(row.plan),
+					key: approveWait(planId, row.revision, row.sha256).key,
+				},
+			]
+		: []
 }
 
 function undecidedRuns(store: Store, planId: string) {
@@ -263,17 +289,28 @@ function reasonOf(error: unknown) {
 	return error instanceof Error ? error.message : String(error)
 }
 
-export function oracleWaits(store: Store) {
+// The waits of each plan, or with a scope only the waits of its categories of its plans.
+export function oracleWaits(store: Store, scope?: ReadonlyMap<string, ReadonlySet<WaitCategory>>) {
 	type Waits = ReturnType<typeof planWaits>
 	const found: Waits = { gaps: [], plans: [], results: [], claims: [] }
 	const problems: WaitProblem[] = []
+	const every = new Set(waitCategories)
 	try {
-		const revisions = new Map(latestRevisionRows(store).map((row) => [row.plan_id, row]))
-		const explored = new Set(exploredPlans(store))
-		for (const planId of [...new Set([...revisions.keys(), ...explored])].sort()) {
+		const revisions = new Map(
+			latestRevisionRows(store, scope && [...scope.keys()]).map((row) => [row.plan_id, row])
+		)
+		const explored = new Set(exploredPlans(store, scope && [...scope.keys()]))
+		const planIds = scope ? [...scope.keys()] : [...new Set([...revisions.keys(), ...explored])]
+		for (const planId of planIds.sort()) {
 			try {
 				const row = revisions.get(planId)
-				const waits = planWaits(store, planId, row && parsedRevision(row), explored.has(planId))
+				const waits = planWaits(
+					store,
+					planId,
+					row && parsedRevision(row),
+					explored.has(planId),
+					scope?.get(planId) ?? every
+				)
 				found.gaps.push(...waits.gaps)
 				found.plans.push(...waits.plans)
 				found.results.push(...waits.results)
@@ -334,7 +371,7 @@ export function inbox(store: Store) {
 				if (work) return [{ ...item, work }]
 				problems.push({
 					planId: item.planId,
-					reason: `${name(item)} has no oracle work. The next write requests it.`,
+					reason: `${name(item)} has no oracle work. The next change of plan ${item.planId} requests it.`,
 				})
 			} catch (error) {
 				problems.push({
@@ -515,10 +552,14 @@ export type LoopState =
 export type Role = 'oracle' | 'qa' | 'factory' | 'none'
 export const roles = ['oracle', 'qa', 'factory', 'none'] as const
 
-export function exploredPlans(store: Store) {
-	return all<{ plan_id: string }>(store, 'SELECT DISTINCT plan_id FROM explorations ORDER BY plan_id').map(
-		(row) => row.plan_id
-	)
+export function exploredPlans(store: Store, planIds?: string[]) {
+	return all<{ plan_id: string }>(
+		store,
+		`SELECT DISTINCT plan_id FROM explorations
+		WHERE ? IS NULL OR plan_id IN (SELECT value FROM json_each(?)) ORDER BY plan_id`,
+		planIds ? JSON.stringify(planIds) : null,
+		planIds ? JSON.stringify(planIds) : null
+	).map((row) => row.plan_id)
 }
 
 export const runningExploration = ['starting', 'testing', 'recording', 'verifying', 'following']
@@ -1947,12 +1988,20 @@ function operationRow(row: OperationRow) {
 	}
 }
 
+// The changes after a row of the log. A write changes each work that it gave an event, also an event of the clock
+// or of the oracle reconcile that the command does not name, so each such work is a subject of the change.
 export function changesAfter(store: Store, rowid: number) {
-	return all<{ rowid: number; id: string; subjects: string }>(
+	return all<{ rowid: number; id: string; subjects: string; works: string }>(
 		store,
-		'SELECT rowid, id, subjects FROM operations WHERE rowid > ? ORDER BY rowid',
+		`SELECT o.rowid, o.id, o.subjects, (SELECT json_group_array(DISTINCT 'work:' || e.work_id)
+			FROM work_events e WHERE e.operation_id = o.id) AS works
+		FROM operations o WHERE o.rowid > ? ORDER BY o.rowid`,
 		rowid
-	).map((row) => ({ rowid: row.rowid, id: row.id, subjects: JSON.parse(row.subjects) as string[] }))
+	).map((row) => ({
+		rowid: row.rowid,
+		id: row.id,
+		subjects: [...new Set([...(JSON.parse(row.subjects) as string[]), ...(JSON.parse(row.works) as string[])])],
+	}))
 }
 
 export function evidenceBytes(store: Store, id: string) {

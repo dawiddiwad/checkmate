@@ -2,8 +2,7 @@ import type { Store } from '../../store.ts'
 import type { Claim } from '../../journal.ts'
 import { explorationReport } from '../../explorers.ts'
 import type { Permission } from '../../permissions.ts'
-import { explorationEvents } from '../../explorations.ts'
-import { explorationWork } from '../../explore-work.ts'
+import { explorationEvents, explorationWork } from '../../explorations.ts'
 import type { LeaseBoard } from '../../leases.ts'
 import { leaseBoard, leasesSubject } from '../../leases.ts'
 import { explorationPermissions, permissionRules } from '../../permissions.ts'
@@ -384,8 +383,8 @@ function stateLine(store: Store, live: Live, run: Run, leaseWait: LeaseWait | nu
 	if (live.state === 'open')
 		return notice({
 			kind: 'info',
-			content: html`Exploration ${live.explorationId} is open. Record its sessions, then run
-				<code>checkmate explore finish ${live.explorationId}</code>.`,
+			content: html`Exploration ${live.explorationId} is open. It has no test. Its entries come from
+				<code>checkmate explore log ${live.explorationId}</code>.`,
 		})
 	return ''
 }

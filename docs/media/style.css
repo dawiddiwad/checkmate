@@ -11,9 +11,9 @@
 	--blue: #5b8afd;
 	--blue-bg: #161f2e;
 	--blue-line: #2c4a8c;
-	--planner: #6f9bff;
-	--planner-bg: #141d2e;
-	--planner-line: #2c4a8c;
+	--qaplan: #6f9bff;
+	--qaplan-bg: #141d2e;
+	--qaplan-line: #2c4a8c;
 	--oracle: #4fd18b;
 	--oracle-bg: #10231a;
 	--oracle-line: #235c3c;
@@ -56,8 +56,8 @@ body {
 	background: var(--blue);
 	border-color: var(--blue);
 }
-.planner {
-	color: var(--planner);
+.qaplan {
+	color: var(--qaplan);
 }
 .oracle {
 	color: var(--oracle);
@@ -104,9 +104,9 @@ body {
 	font-weight: 600;
 	border-radius: 4px;
 }
-.step.planner {
-	background: var(--planner-bg);
-	border-color: var(--planner-line);
+.step.qaplan {
+	background: var(--qaplan-bg);
+	border-color: var(--qaplan-line);
 }
 .step.oracle {
 	background: var(--oracle-bg);
@@ -139,9 +139,9 @@ body {
 }
 .record.plan,
 .chip.plan {
-	color: var(--planner);
-	background: var(--planner-bg);
-	border-color: var(--planner-line);
+	color: var(--qaplan);
+	background: var(--qaplan-bg);
+	border-color: var(--qaplan-line);
 }
 .record.gap,
 .chip.gap {
@@ -179,8 +179,8 @@ body {
 .drop {
 	stroke-width: 2;
 }
-.drop.planner {
-	stroke: var(--planner);
+.drop.qaplan {
+	stroke: var(--qaplan);
 }
 .drop.oracle {
 	stroke: var(--oracle);
@@ -191,8 +191,8 @@ body {
 .drop.human {
 	stroke: var(--human-line);
 }
-.drop-head.planner {
-	fill: var(--planner);
+.drop-head.qaplan {
+	fill: var(--qaplan);
 }
 .drop-head.oracle {
 	fill: var(--oracle);

@@ -1,6 +1,7 @@
 import type { Reply, Store } from './store.ts'
 import type { FactoryDelivery, WorkFactoryBuild, WorkFactoryFix } from './types.ts'
 import type { WorkBody } from './work.ts'
+import type { ClaimFix } from './journal.ts'
 import type { Env } from './sessions.ts'
 import { all, canonical, completed, digest, write } from './store.ts'
 import { requireBuild, requireCondition, schemaProblems, validate } from './contracts.ts'
@@ -18,6 +19,9 @@ export type FixWork = {
 	claimIds: string[]
 	runIds: string[]
 	build: string | null
+	instanceId: string | null
+	// QA can test the delivery: the plan has not tested its build, and its instance is active and serves the build.
+	testable: boolean
 }
 
 const requestOptions = { deadlineSeconds: null, attempts: 2 }
@@ -137,8 +141,9 @@ export function requestFactoryBuild(
 	)
 }
 
-// Each factory.fix work of a plan, oldest first, with its state at the given time and the build of its result.
+// Each factory.fix work of a plan, oldest first, with its state at the given time and the delivery of its result.
 export function fixWorks(store: Store, planId: string, now = new Date()): FixWork[] {
+	const tested = new Set(buildOrder(store, planId).map((item) => item.build))
 	return all<{ work_id: string }>(
 		store,
 		"SELECT work_id FROM work WHERE type = 'factory.fix' AND subject = ? ORDER BY rowid",
@@ -147,8 +152,25 @@ export function fixWorks(store: Store, planId: string, now = new Date()): FixWor
 		const { body, events, state } = loadWork(store, row.work_id, now)
 		const input = body.input as WorkFactoryFix
 		const result = events.find((event) => event.step === 'result')
-		const build = (result?.detail.completed as { build?: string } | undefined)?.build ?? null
-		return { workId: body.workId, state: state.state, claimIds: input.claimIds, runIds: input.runIds, build }
+		const delivered = result?.detail.completed as { build: string; instanceId: string } | undefined
+		const instance =
+			delivered &&
+			instanceList(store, input.targetId).find((item) => item.instanceId === delivered.instanceId)
+		return {
+			workId: body.workId,
+			state: state.state,
+			claimIds: input.claimIds,
+			runIds: input.runIds,
+			build: delivered?.build ?? null,
+			instanceId: delivered?.instanceId ?? null,
+			testable: Boolean(
+				delivered &&
+				!tested.has(delivered.build) &&
+				instance &&
+				!instance.retired &&
+				instance.build === delivered.build
+			),
+		}
 	})
 }
 
@@ -161,27 +183,30 @@ function sameSet(a: string[], b: string[]) {
 // The Factory fix of each claim of a plan: the latest factory.fix work that names the claim and is open or has a
 // result.
 export function claimFixes(store: Store, planId: string) {
-	const fixes = new Map<string, { workId: string; state: 'requested' | 'claimed' | 'result'; build: string | null }>()
+	const fixes = new Map<string, ClaimFix>()
 	for (const work of fixWorks(store, planId))
 		if (isOpen(work) || work.state === 'result')
 			for (const claimId of work.claimIds)
 				fixes.set(claimId, {
 					workId: work.workId,
-					state: work.state as 'requested' | 'claimed' | 'result',
+					state: work.state as ClaimFix['state'],
 					build: work.build,
+					instanceId: work.instanceId,
+					testable: work.testable,
 				})
 	return fixes
 }
 
-// The open defects of a plan that no open fix work has: the claims in a Factory state and the runs with open defects.
+// The open defects of a plan that Factory does not have: the claims in a Factory state and the runs with open
+// defects that are in no open fix work and in no delivery that QA can test.
 export function defectsOutsideFix(store: Store, planId: string, now = new Date()) {
-	const open = fixWorks(store, planId, now).filter(isOpen)
-	const inOpen = (field: 'claimIds' | 'runIds', id: string) => open.some((work) => work[field].includes(id))
+	const kept = fixWorks(store, planId, now).filter((work) => isOpen(work) || work.testable)
+	const inFix = (field: 'claimIds' | 'runIds', id: string) => kept.some((work) => work[field].includes(id))
 	return {
 		claimIds: mergedClaims(store, planId)
-			.filter((claim) => claim.open && factoryStates.includes(claim.state) && !inOpen('claimIds', claim.id))
+			.filter((claim) => claim.open && factoryStates.includes(claim.state) && !inFix('claimIds', claim.id))
 			.map((claim) => claim.id),
-		runIds: openDefectRuns(store, planId).filter((runId) => !inOpen('runIds', runId)),
+		runIds: openDefectRuns(store, planId).filter((runId) => !inFix('runIds', runId)),
 	}
 }
 

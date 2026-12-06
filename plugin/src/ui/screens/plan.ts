@@ -214,22 +214,22 @@ function runsTable(detail: Detail) {
 			No run uses this plan yet. Approve the plan, then choose <strong>Test build…</strong> on its review page.
 		</p>`
 	return dataTable({
-		columns: ['Run', 'Revision', 'Build', 'Instance', 'Tests', 'Completion', 'Acceptance', 'Started'],
+		columns: ['Run', 'Acceptance', 'Completion', 'Tests', 'Build', 'Instance', 'Revision', 'Started'],
 		rows: [...detail.runs].reverse().map((run) =>
 			tableRow({
 				cells: [
 					{ content: html`<a href="/runs/${run.runId}">${run.runId}</a>`, attrs: { class: 'e84-nowrap' } },
+					runStatus(run),
+					run.completion
+						? statusMark({ state: run.completion })
+						: html`<span class="e84-muted">running</span>`,
+					{ content: statusCounts({ counts: run.counts }), attrs: { class: 'e84-nowrap' } },
+					{ content: run.build, attrs: { class: 'e84-nowrap' } },
+					{ content: run.instanceId, attrs: { class: 'e84-nowrap' } },
 					{
 						content: html`<a href="/plans/${detail.planId}@${run.revision}">@${run.revision}</a>`,
 						attrs: { class: 'e84-nowrap' },
 					},
-					{ content: run.build, attrs: { class: 'e84-nowrap' } },
-					{ content: run.instanceId, attrs: { class: 'e84-nowrap' } },
-					{ content: statusCounts({ counts: run.counts }), attrs: { class: 'e84-nowrap' } },
-					run.completion
-						? statusMark({ state: run.completion })
-						: html`<span class="e84-muted">running</span>`,
-					runStatus(run),
 					{ content: time(run.startedAt), attrs: { class: 'e84-nowrap e84-muted' } },
 				],
 				attrs: { 'data-key': `run:${run.runId}`, class: awaitsAcceptance(run) ? 'e84-tr--hot' : undefined },

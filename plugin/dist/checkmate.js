@@ -53217,20 +53217,20 @@ function runsTable(detail) {
 			No run uses this plan yet. Approve the plan, then choose <strong>Test build…</strong> on its review page.
 		</p>`;
   return dataTable({
-    columns: ["Run", "Revision", "Build", "Instance", "Tests", "Completion", "Acceptance", "Started"],
+    columns: ["Run", "Acceptance", "Completion", "Tests", "Build", "Instance", "Revision", "Started"],
     rows: [...detail.runs].reverse().map(
       (run2) => tableRow({
         cells: [
           { content: html2`<a href="/runs/${run2.runId}">${run2.runId}</a>`, attrs: { class: "e84-nowrap" } },
+          runStatus2(run2),
+          run2.completion ? statusMark({ state: run2.completion }) : html2`<span class="e84-muted">running</span>`,
+          { content: statusCounts({ counts: run2.counts }), attrs: { class: "e84-nowrap" } },
+          { content: run2.build, attrs: { class: "e84-nowrap" } },
+          { content: run2.instanceId, attrs: { class: "e84-nowrap" } },
           {
             content: html2`<a href="/plans/${detail.planId}@${run2.revision}">@${run2.revision}</a>`,
             attrs: { class: "e84-nowrap" }
           },
-          { content: run2.build, attrs: { class: "e84-nowrap" } },
-          { content: run2.instanceId, attrs: { class: "e84-nowrap" } },
-          { content: statusCounts({ counts: run2.counts }), attrs: { class: "e84-nowrap" } },
-          run2.completion ? statusMark({ state: run2.completion }) : html2`<span class="e84-muted">running</span>`,
-          runStatus2(run2),
           { content: time(run2.startedAt), attrs: { class: "e84-nowrap e84-muted" } }
         ],
         attrs: { "data-key": `run:${run2.runId}`, class: awaitsAcceptance(run2) ? "e84-tr--hot" : void 0 }

@@ -43,6 +43,9 @@ export type ChildContext = {
 export type UiFile = { port: number; pid: number; hookToken: string }
 
 export const hookTokenName = 'CHECKMATE_HOOK_TOKEN'
+// Claude Code gives each shell command of a session, and of its sub-agents, the ID of that session. A session
+// claim is pinned to it. Pi has no session path.
+export const claudeSessionName = 'CLAUDE_CODE_SESSION_ID'
 const checkmateActionTools = `${claudeToolPrefix}*`
 const permissionTimeoutSeconds = 600
 const activityTimeoutSeconds = 5

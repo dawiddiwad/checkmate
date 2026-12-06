@@ -28,6 +28,7 @@ import {
 	settleWork,
 	showWork,
 	startRunnerOf,
+	stateOfWork,
 } from './work.ts'
 import type { PhaseWork } from './explore-work.ts'
 import { explorationWork, journalEntryCount, phaseWork, workEntryCount } from './explore-work.ts'
@@ -2003,10 +2004,35 @@ export function endStopped(store: Store, explorationId: string, explorer?: strin
 	return lost.flatMap((item) => item.left)
 }
 
+// explore end acts only after a stored stop. The stop of a whole test has ended its work. The stop of one
+// tester keeps the work of the test. The check runs before the end, and again inside the write of the
+// stop-end step, which records the work ID. It is not the guard of a claim: the claim of a stopped test is
+// gone, and the stop-end step only reports what the end found.
+function stopEnd(store: Store, explorationId: string, explorer: string | undefined) {
+	return (at: string) => {
+		const events = explorationEvents(store, explorationId)
+		requireCondition(
+			events.some((item) => item.step === 'stop' && item.explorer === (explorer ?? null)),
+			`Exploration ${explorationId} has no stored stop${explorer ? ` of ${explorer}` : ''}.`,
+			`Run checkmate explore stop ${explorationId}.`
+		)
+		const workId = explorationWork(store, explorationId)
+		if (workId && explorer === undefined)
+			requireCondition(
+				stateOfWork(store, workId, new Date(at)) !== 'claimed',
+				`Work ${workId} of exploration ${explorationId} still has a live claim.`
+			)
+		return workId
+	}
+}
+
 export function endInBackground(workspace: string, explorationId: string, explorer: string | undefined, env: Env) {
 	const store = openStore(workspace)
 	try {
+		const guard = stopEnd(store, explorationId, explorer)
+		guard(new Date().toISOString())
 		const left = endStopped(store, explorationId, explorer)
+		store.work = guard
 		event(store, env.CHECKMATE_ACTOR ?? 'checkmate', explorationId, {
 			step: 'stop-end',
 			explorer: explorer ?? null,
@@ -2014,6 +2040,7 @@ export function endInBackground(workspace: string, explorationId: string, explor
 			detail: { left },
 		})
 	} finally {
+		store.work = undefined
 		closeStore(store)
 	}
 }

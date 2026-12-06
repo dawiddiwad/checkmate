@@ -178,7 +178,7 @@ import { runsPage } from './screens/runs.ts'
 import type { WorkPageState } from './screens/work.ts'
 import type { WorkQaExecute } from '../types.ts'
 import { requestQaWork, type QaType } from '../qa-work.ts'
-import { whyNotPerson } from '../processes.ts'
+import { systemProgram, whyNotPerson } from '../processes.ts'
 import { stampChange } from '../stamps.ts'
 import { peerPids } from './peer.ts'
 import { emptyWorkState, testFieldNames, workPage } from './screens/work.ts'
@@ -419,6 +419,9 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	const hooks = createHooks(store, hookToken, options)
 	const workApi = createWorkApi(store, options.workspace, options.workTypes)
 	const env = { ...(options.env ?? process.env) }
+	// The lsof of the check of a sender, found once at the start. CHECKMATE_LSOF names another one: the person
+	// starts the server, and an agent cannot change the environment of a running server.
+	const lsof = env.CHECKMATE_LSOF ?? systemProgram(['/usr/sbin/lsof', '/usr/bin/lsof'])
 	const workspace = realpathSync(options.workspace)
 	const pendingModels = new Map<string, ReturnType<typeof discoverModelCatalog>>()
 	const launchEnv = () => workspaceUiEnv(store, env)
@@ -1481,12 +1484,10 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		])
 	}
 
-	// The process that sent a form: a process of a claim, a person, or not known when lsof or the list of
-	// processes cannot tell.
 	// Why the sender of a form is not established as a person: the process of the browser and each of its
 	// ancestors must be found and read. Undefined when it is established.
 	function whyNotSender(request: Request) {
-		const pids = peerPids(request.req.socket)
+		const pids = peerPids(request.req.socket, lsof)
 		if (typeof pids === 'string')
 			return `Checkmate could not check the process that sent this form: ${pids}. Install lsof, then send the form again.`
 		if (!pids.length)

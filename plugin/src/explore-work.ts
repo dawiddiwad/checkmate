@@ -11,7 +11,7 @@ import { addEvent, explorationEvents } from './explorations.ts'
 import { explorationRow } from './journal.ts'
 import { rulesNeeded } from './rules.ts'
 import { findingsRunId } from './findingsRun.ts'
-import { startOf, stopOf } from './explorers.ts'
+import { pauseOf, startOf, stopOf } from './explorers.ts'
 
 type Reply = Record<string, unknown> | null
 
@@ -94,6 +94,12 @@ export function sessionOnly(store: Store, work: WorkBody) {
 	if (typeof explorationId !== 'string' || startOf(explorationEvents(store, explorationId))?.path !== 'session')
 		return undefined
 	return `Work ${work.workId} is the work of a test in a host session. Only that session claims it, with checkmate explore next ${explorationId}. A person can take it.`
+}
+
+// A paused test waits for the oracle. Its host session makes no call until the oracle answers.
+export function explorePaused(store: Store, work: WorkBody) {
+	const { explorationId } = work.input as Partial<WorkQaExplore | WorkQaFollow>
+	return typeof explorationId === 'string' && pauseOf(explorationEvents(store, explorationId)) !== null
 }
 
 // The harness that the start of the exploration fixed. A follow-up resumes the sessions of that harness.

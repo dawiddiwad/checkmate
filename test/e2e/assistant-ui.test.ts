@@ -215,7 +215,7 @@ test('A7: a proposal is decided once and in order — two confirms run one child
 test('A7: a form from a sender that Checkmate cannot check is refused, whatever the form, and nothing is written', async ({
 	t,
 }) => {
-	const { opened, post, chat } = await proposed(t)
+	const { workspace, opened, chat } = await proposed(t)
 	const workId = all<{ work_id: string }>(opened, "SELECT work_id FROM work WHERE type != 'assistant.turn'")[0]
 		.work_id
 	const writes = () => all(opened, "SELECT id FROM operations WHERE status = 'completed'").length
@@ -227,17 +227,22 @@ test('A7: a form from a sender that Checkmate cannot check is refused, whatever 
 		[`/work/${workId}/take`, {}],
 		['/requests/R1/proposals/P1/confirm', { return: chat }],
 	]
-	// The CSRF token is valid. Only the check of the sender fails: lsof is not found.
-	const path = process.env.PATH
-	process.env.PATH = ''
+	// A second review UI of the workspace, started with an lsof that does not exist. The CSRF token is valid.
+	// Only the check of the sender fails.
+	const ui = await startUi({ workspace, env: { ...process.env, CHECKMATE_LSOF: '/missing/lsof' } })
+	t.after(() => ui.close())
+	const headers = { 'content-type': 'application/x-www-form-urlencoded', cookie: 'checkmate_actor=oracle' }
+	const page = await (await fetch(new URL('/chats', ui.url), { headers })).text()
+	const csrf = /name="csrf" value="([0-9a-f]+)"/.exec(page)![1]
 	const refused: Array<{ status: number; text: string }> = []
-	try {
-		for (const [form, fields] of forms) {
-			const reply = await post(form, fields)
-			refused.push({ status: reply.status, text: await reply.text() })
-		}
-	} finally {
-		process.env.PATH = path
+	for (const [form, fields] of forms) {
+		const reply = await fetch(new URL(form, ui.url), {
+			method: 'POST',
+			redirect: 'manual',
+			headers,
+			body: new URLSearchParams({ csrf, ...fields }),
+		})
+		refused.push({ status: reply.status, text: await reply.text() })
 	}
 	for (const [index, reply] of refused.entries()) {
 		assert.equal(reply.status, 422, `${forms[index][0]} ${reply.text}`)

@@ -29,6 +29,7 @@ const proposals = [
 	['work', 'cancel'],
 	['work', 'claim'],
 	['work', 'recover'],
+	['work', 'unfence'],
 	['qa', 'setup'],
 	['qa', 'plan'],
 	['qa', 'revise'],

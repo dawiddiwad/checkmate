@@ -134,7 +134,7 @@ test('The review UI shows who holds a lease, which work waits and why, and which
 	assert.equal((await lease(holderToken)).lease, 'granted')
 	assert.equal((await lease(waiterToken)).lease, 'waiting')
 	assert.equal((await lease(await claim(refused.workId))).status, 'rejected')
-	const waitsFor = `Work ${holder.workId} holds a slot of shop/local.`
+	const waitsFor = `Work ${holder.workId} holds a slot of shop/local. Wait for the work, or stop it: checkmate work cancel ${holder.workId} --reason "<why>".`
 
 	const ui = await startUi({ workspace })
 	t.after(() => ui.close())

@@ -62,6 +62,7 @@ import {
 	followInput,
 	consumerOnly,
 	sessionOnly,
+	explorePaused,
 	launchHarness,
 	stopCancelled,
 } from './explore-work.ts'
@@ -132,6 +133,8 @@ export type WorkType = {
 	notLocal?: (store: Store, work: WorkBody) => string | undefined
 	// The reason why only its host session or a person can claim this work.
 	sessionOnly?: (store: Store, work: WorkBody) => string | undefined
+	// True when the host session of this work waits for the oracle.
+	paused?: (store: Store, work: WorkBody) => boolean
 	// The reason why the built-in consumer cannot claim this work now. The claim write checks it again.
 	notNow?: (store: Store, work: WorkBody, now: Date) => string | undefined
 	// What the work needs before it can touch the target. A consumer asks for it with one lease call.
@@ -165,6 +168,7 @@ export const workTypes: WorkTypes = {
 		harness: launchHarness,
 		notLocal: consumerOnly,
 		sessionOnly,
+		paused: explorePaused,
 		needs: exploreNeeds,
 	},
 	'qa.follow': {
@@ -177,6 +181,7 @@ export const workTypes: WorkTypes = {
 		harness: launchHarness,
 		notLocal: consumerOnly,
 		sessionOnly,
+		paused: explorePaused,
 		needs: exploreNeeds,
 	},
 	'qa.setup': {
@@ -318,10 +323,11 @@ export function workState(body: WorkBody, events: WorkEvent[], now: Date): WorkS
 	if (!latest || events.slice(events.indexOf(latest)).some((event) => event.step === 'requeued'))
 		return { state: 'requested', attempt, spent }
 	const number = latest.detail.claim as number
+	// The latest renewal decides. A paused session renews for the period of a person, its next step for
+	// the session period.
 	const renewed = events
 		.filter((event) => event === latest || (event.step === 'progress' && event.detail.claim === number))
 		.map((event) => event.detail.expiresAt as string)
-		.sort()
 		.at(-1)!
 	// A lease with a time limit ends its claim at that limit. No report moves the claim past it.
 	const limit = events
@@ -510,7 +516,7 @@ type ClaimOf = (
 	body: WorkBody,
 	attempt: number,
 	at: string
-) => { consumer: string; kind: string; claimSeconds: number; harness?: Harness }
+) => { consumer: string; kind: string; claimSeconds: number; harness?: Harness; host?: string }
 
 export function insertClaim(
 	store: Store,
@@ -528,7 +534,7 @@ export function insertClaim(
 			? `Work ${workId} is claimed by ${state.claim!.consumer}.`
 			: `Work ${workId} is ${state.state}. Only a requested work can be claimed.`
 	)
-	const { consumer, kind, claimSeconds, harness } = claimOf(store, work.body, state.attempt, at)
+	const { consumer, kind, claimSeconds, harness, host } = claimOf(store, work.body, state.attempt, at)
 	const claim = state.attempt + 1
 	const expiresAt = plusSeconds(at, claimSeconds)
 	addEvent(
@@ -537,7 +543,15 @@ export function insertClaim(
 		{
 			step: 'claimed',
 			who: consumer,
-			detail: { claim, consumer, kind, tokenSha256: digest(token), claimSeconds, expiresAt },
+			detail: {
+				claim,
+				consumer,
+				kind,
+				tokenSha256: digest(token),
+				...(host === undefined ? {} : { hostSha256: digest(host) }),
+				claimSeconds,
+				expiresAt,
+			},
 		},
 		operationId,
 		at
@@ -584,11 +598,14 @@ export function claimWork(store: Store, actor: string | undefined, input: NonNul
 					isRouted(body.type),
 					`Work type ${body.type} has no route. Core owns the assistant, and only its runner claims it.`
 				)
+				// Only the session path makes a session claim: it pins the host session and creates the mark record.
+				requireCondition(
+					kind !== 'session',
+					'Only a host session makes a claim of the kind session.',
+					'Run checkmate explore next <explorationId> in that session.'
+				)
 				if (kind === 'builtin') requireBuiltinRoute(store, body)
-				const only =
-					kind === 'session' || kind === 'human'
-						? undefined
-						: workTypes[body.type]?.sessionOnly?.(store, body)
+				const only = kind === 'human' ? undefined : workTypes[body.type]?.sessionOnly?.(store, body)
 				requireCondition(!only, only ?? '')
 				return {
 					consumer: input.consumer,
@@ -724,7 +741,12 @@ export function tokenClaim(store: Store, token: string) {
 export function liveClaim(store: Store, token: string, now = new Date()) {
 	const event = claimedEvent(store, token)
 	requireCondition(event, 'The claim token is not known.')
-	const detail = JSON.parse(event.detail) as { claim: number; consumer: string; claimSeconds: number }
+	const detail = JSON.parse(event.detail) as {
+		claim: number
+		consumer: string
+		claimSeconds: number
+		hostSha256?: string
+	}
 	const { body, state } = loadWork(store, event.work_id, now)
 	requireCondition(
 		state.state === 'claimed' && state.claim?.attempt === detail.claim,
@@ -732,7 +754,12 @@ export function liveClaim(store: Store, token: string, now = new Date()) {
 	)
 	return {
 		body,
-		claim: { ...state.claim!, claimSeconds: detail.claimSeconds, tokenSha256: digest(token) },
+		claim: {
+			...state.claim!,
+			claimSeconds: detail.claimSeconds,
+			tokenSha256: digest(token),
+			hostSha256: detail.hostSha256,
+		},
 	}
 }
 
@@ -837,7 +864,12 @@ function keptItems(store: Store, workId: string, consumer: string, items: WorkIt
 	})
 }
 
-export function reportWork(store: Store, actor: string | undefined, input: NonNullable<Actions['report_work']>) {
+export function reportWork(
+	store: Store,
+	actor: string | undefined,
+	input: NonNullable<Actions['report_work']>,
+	seconds?: number
+) {
 	requireWellFormed(isInteger(input.seq, 1, Number.MAX_SAFE_INTEGER), 'seq must be a whole number of 1 or more.')
 	const items = input.items ?? []
 	for (const item of items)
@@ -873,7 +905,7 @@ export function reportWork(store: Store, actor: string | undefined, input: NonNu
 					}),
 					subjects: [],
 				}
-			const expiresAt = plusSeconds(at, claim.claimSeconds)
+			const expiresAt = plusSeconds(at, seconds ?? claim.claimSeconds)
 			const kept = keptItems(store, body.workId, claim.consumer, items, at)
 			addEvent(
 				store,
@@ -1106,6 +1138,15 @@ export function insertCancel(
 	if (Object.hasOwn(workTypes, body.type))
 		workTypes[body.type].cancelled?.(store, body, operationId, at, writer, input.reason)
 	return { body, claim, recorded: true }
+}
+
+// A person frees the target of a host session that cannot confirm that its agents ended.
+export function unfenceWork(store: Store, actor: string | undefined, workId: string, reason: string) {
+	requireText(reason, 'unfence reason')
+	const fences = openFences(store, workId)
+	requireCondition(fences.length, `Work ${workId} has no fenced session claim.`)
+	for (const fence of fences) unfence(store, actor, fence, 'person', reason)
+	return completed(workId, { workId, claims: fences.map((fence) => fence.claim) })
 }
 
 export function cancelWork(store: Store, actor: string | undefined, input: NonNullable<Actions['cancel_work']>) {
@@ -1389,6 +1430,7 @@ export function showWork(store: Store, workId: string, now = new Date()) {
 		claim: state.state === 'claimed' ? state.claim : null,
 		pending: state.pending ?? null,
 		runner: runnerOf(store.workspace, workId, state),
+		hostSession: hostSessionState(store, workId, now),
 		events: events.map(shownEvent),
 		leases: workLeases(store, workId),
 	})
@@ -1552,9 +1594,45 @@ export function workDetail(store: Store, workId: string, now = new Date()) {
 			claimSeconds: claimed!.detail.claimSeconds as number,
 		},
 		runner: runnerOf(store.workspace, workId, state),
+		hostSession: hostSessionState(store, workId, now),
 		events: events.map(shownEvent),
 		lastReport: reports.at(-1)?.at ?? null,
 		nextSeq: Math.max(0, ...reports.map((event) => event.detail.seq as number)) + 1,
+	}
+}
+
+// The state of the host session of a work, so that a person tells a paused session, a silent one, an expired
+// one, and a fenced one apart. Null when no session claim is live or fenced.
+export type HostSession = { state: 'paused' | 'silent' | 'expired' | 'fenced'; since: string; text: string }
+
+export function hostSessionState(store: Store, workId: string, now = new Date()): HostSession | null {
+	const fence = openFences(store, workId).at(-1)
+	if (fence) {
+		const until = plusSeconds(fence.endedAt, fence.seconds)
+		return {
+			state: fence.cause === 'expired' ? 'expired' : 'fenced',
+			since: fence.endedAt,
+			text: `The session claim ended: ${fence.cause}. Its leases stay held until the host session confirms that its agents ended, or until ${until}. To free them now: checkmate work unfence ${workId} --reason "<why>".`,
+		}
+	}
+	const { body, events, state } = loadWork(store, workId, now)
+	if (state.claim?.kind !== 'session') return null
+	if (state.state !== 'claimed')
+		return {
+			state: 'expired',
+			since: state.claim.expiresAt,
+			text: `The host session made no call before ${state.claim.expiresAt}. The claim is expired.`,
+		}
+	if (workTypes[body.type]?.paused?.(store, body))
+		return {
+			state: 'paused',
+			since: events.at(-1)!.at,
+			text: `Paused. The test waits for the oracle. The claim runs until ${state.claim.expiresAt}.`,
+		}
+	return {
+		state: 'silent',
+		since: events.at(-1)!.at,
+		text: `The host session made its last call at ${events.at(-1)!.at}. The claim expires at ${state.claim.expiresAt} unless it calls again.`,
 	}
 }
 
@@ -1608,14 +1686,22 @@ export function listWork(store: Store, filter: NonNullable<Actions['list_work']>
 		)
 }
 
-export function nextWork(store: Store, filter: NonNullable<Actions['next_work']>, now = new Date()) {
+// The first requested work that a consumer can claim. The HTTP route gives which types it owns.
+export function nextWork(
+	store: Store,
+	filter: NonNullable<Actions['next_work']>,
+	now = new Date(),
+	owns: (type: string) => boolean = () => true,
+	types: WorkTypes = workTypes
+) {
 	if (filter.service !== undefined) requireChoice(filter.service, workServices, 'service')
 	const found = listed(store, unfinishedWork(store), now).find(
 		({ row, body }) =>
 			row.state === 'requested' &&
 			// No consumer claims a type that has no route, such as a chat turn.
 			isRouted(row.type) &&
-			!workTypes[row.type]?.sessionOnly?.(store, body) &&
+			owns(row.type) &&
+			!types[row.type]?.sessionOnly?.(store, body) &&
 			(filter.service === undefined || workService(row.type) === filter.service) &&
 			(!filter.types?.length || filter.types.includes(row.type))
 	)
@@ -1838,7 +1924,114 @@ export function endClaimProcesses(store: Store, workId: string, claim: number): 
 	if (ended === undefined)
 		return { ...none, stray: `The record names claim ${claim} of work ${workId}, which does not exist.` }
 	if (!ended) return none
-	return { ...none, ...endOwned(join(ownedFolder(store.workspace), `${workId}.${claim}`)) }
+	const keep = openFences(store, workId).some((fence) => fence.claim === claim)
+	const file = join(ownedFolder(store.workspace), `${workId}.${claim}`)
+	return { ...none, ...endOwned(file, undefined, undefined, keep) }
+}
+
+// A claim of a host session that ended with no result of the session: a cancel, an expiry, or a take-over.
+// The agents of the host can still act on the target, so the leases of the claim stay held, and the record
+// of its mark stays for the next step of that session. The fence ends with an unfenced event: the session
+// confirms that its marked processes are gone, one more session period passes with no marked process, or
+// a person frees it. A result or a failure of the session is its own statement that the phase ended.
+export type Fence = { workId: string; claim: number; cause: string; endedAt: string; seconds: number }
+
+export function openFences(store: Store, workId?: string): Fence[] {
+	const claims = all<{ work_id: string; detail: string }>(
+		store,
+		`SELECT work_id, detail FROM work_events WHERE step = 'claimed' AND detail ->> '$.kind' = 'session'
+			AND (? IS NULL OR work_id = ?) ORDER BY rowid`,
+		workId ?? null,
+		workId ?? null
+	)
+	return claims.flatMap((row) => {
+		const detail = JSON.parse(row.detail) as { claim: number; claimSeconds: number }
+		const events = workEvents(store, row.work_id)
+		const start = events.findIndex((event) => event.step === 'claimed' && event.detail.claim === detail.claim)
+		const after = events.slice(start + 1)
+		if (after.some((event) => event.step === 'unfenced' && event.detail.claim === detail.claim)) return []
+		const end = after.find(
+			(event) =>
+				['result', 'failed', 'cancelled', 'expired', 'claimed'].includes(event.step) ||
+				(event.step === 'requeued' && event.detail.claim === detail.claim)
+		)
+		if (!end || end.step === 'result' || end.step === 'failed') return []
+		const cause =
+			end.step === 'requeued' ? String(end.detail.cause) : end.step === 'claimed' ? 'taken_over' : end.step
+		return [{ workId: row.work_id, claim: detail.claim, cause, endedAt: end.at, seconds: detail.claimSeconds }]
+	})
+}
+
+export const fenceCauses = ['acknowledged', 'period', 'person'] as const
+
+// Ends the fence of one claim. The write checks the fence again, and for the period, the time after the
+// write lock. Then the record of the mark goes when no marked process is left.
+export function unfence(
+	store: Store,
+	actor: string | undefined,
+	fence: Pick<Fence, 'workId' | 'claim'>,
+	cause: (typeof fenceCauses)[number],
+	reason?: string
+) {
+	const { workId, claim } = fence
+	const guard = store.work
+	store.work = () => workId
+	let reply: Reply
+	try {
+		reply = write(
+			store,
+			{
+				actor,
+				command: 'work unfence',
+				subject: workId,
+				input: { workId, claim, cause, reason: reason ?? null },
+			},
+			(operationId, at, writer) => {
+				const open = openFences(store, workId).find((item) => item.claim === claim)
+				requireCondition(open, `Claim ${claim} of work ${workId} has no open fence.`)
+				if (cause === 'period')
+					requireCondition(
+						Date.parse(open.endedAt) + open.seconds * 1000 <= Date.parse(at),
+						`The fence of claim ${claim} of work ${workId} is younger than one session period.`
+					)
+				addEvent(
+					store,
+					workId,
+					{
+						step: 'unfenced',
+						who: writer,
+						status: 'completed',
+						detail: { claim, cause, ...(reason ? { reason } : {}) },
+					},
+					operationId,
+					at
+				)
+				const { body } = loadWork(store, workId, new Date(at))
+				return {
+					reply: completed(workId, { workId, claim, cause }),
+					subjects: [...workSubjects(body), 'leases'],
+				}
+			}
+		)
+	} finally {
+		store.work = guard
+	}
+	endClaimProcesses(store, workId, claim)
+	return reply
+}
+
+// The fences that one more session period has passed since their stored end, with no marked process left.
+export function settleFences(store: Store) {
+	const now = Date.now()
+	for (const fence of openFences(store)) {
+		if (Date.parse(fence.endedAt) + fence.seconds * 1000 > now) continue
+		if (isLost(endClaimProcesses(store, fence.workId, fence.claim))) continue
+		try {
+			unfence(store, 'checkmate:work', fence, 'period')
+		} catch (error) {
+			if (!(error instanceof Refusal)) throw error
+		}
+	}
 }
 
 export function ownedRecords(store: Store) {
@@ -1866,9 +2059,12 @@ export function endLostProcesses(store: Store, only?: string): ClaimProcesses[] 
 }
 
 // The claims that hold a new test: a claim that is not live and still has its record of processes. The
-// processes of such a claim are not known to be gone. This reads only, so a write can call it.
+// processes of such a claim are not known to be gone. A fenced claim keeps its record on purpose: its
+// leases hold its target, so it holds no other test. This reads only, so a write can call it.
 export function heldByProcesses(store: Store) {
+	const fences = openFences(store)
 	return ownedRecords(store).filter((record) => {
+		if (fences.some((fence) => fence.workId === record.workId && fence.claim === record.claim)) return false
 		const ended = claimEnded(store, record.workId, record.claim)
 		if (ended === undefined) return false
 		if (ended) return true

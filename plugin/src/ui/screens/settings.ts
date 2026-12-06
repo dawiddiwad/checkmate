@@ -5,6 +5,7 @@ import { Refusal } from '../../contracts.ts'
 import {
 	aiOracleDisclaimer,
 	defaultClaimSeconds,
+	defaultSessionSeconds,
 	guardedTypes,
 	requestEffortText,
 	requestModelText,
@@ -823,6 +824,7 @@ function serviceSection(
 			${field({ id: `${id}-consumer`, label: 'Consumer', control: consumerSelect(`${id}-consumer`, 'consumer', route.consumer, service), help: 'Who claims the work of this service. A work type route in Work types wins over this route.' })}
 			${service === 'factory' ? '' : field({ id: `${id}-harness`, label: html`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id}-harness`, 'harness', route.harness, workspace), help: 'The host keeps the models, the credentials, and the permissions.' })}
 			${field({ id: `${id}-name`, label: html`Name <span class="sc-req">external system</span>`, control: nameInput(`${id}-name`, 'name', route.name), help: html`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.` })}
+			${service === 'qa' ? field({ id: `${id}-session`, label: 'Session period in seconds', control: textInput({ id: `${id}-session`, name: 'sessionSeconds', value: route.sessionSeconds === undefined ? '' : String(route.sessionSeconds), attrs: { type: 'number', min: 60, max: 86400, placeholder: String(defaultSessionSeconds) } }), help: 'A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600.' }) : ''}
 			${field({ id: `${id}-claim`, label: 'Claim time in seconds', control: textInput({ id: `${id}-claim`, name: 'claimSeconds', value: route.claimSeconds === undefined ? '' : String(route.claimSeconds), attrs: { type: 'number', min: 1, max: 86400, placeholder: String(defaultClaimSeconds) } }), help: 'A claim expires when no report comes in this time.' })}
 			${
 				service === 'oracle'
@@ -980,6 +982,7 @@ function routeFromForm(form: URLSearchParams, prefix: string, oracle: boolean, c
 	const harness = form.get(`${prefix}harness`) ?? ''
 	const name = (form.get(`${prefix}name`) ?? '').trim()
 	const seconds = (form.get(`${prefix}claimSeconds`) ?? '').trim()
+	const session = (form.get(`${prefix}sessionSeconds`) ?? '').trim()
 	return {
 		consumer,
 		...(consumer === 'builtin' && harness ? { harness } : {}),
@@ -988,6 +991,7 @@ function routeFromForm(form: URLSearchParams, prefix: string, oracle: boolean, c
 			? { confirmed: 'ai-oracle' }
 			: {}),
 		...(claim && seconds ? { claimSeconds: Number(seconds) } : {}),
+		...(claim && session ? { sessionSeconds: Number(session) } : {}),
 	}
 }
 

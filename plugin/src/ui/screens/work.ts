@@ -143,6 +143,10 @@ function workFacts(detail: WorkDetail, now: number) {
 					: false,
 			],
 			['Last report', claim ? (detail.lastReport ? ago(detail.lastReport, now) : 'None yet') : false],
+			[
+				'Host session',
+				detail.hostSession ? html`<b>${detail.hostSession.state}</b>. ${detail.hostSession.text}` : false,
+			],
 			['Caused by', work.cause ? html`<a href="/work/${work.cause}">${work.cause}</a>` : false],
 		],
 	})

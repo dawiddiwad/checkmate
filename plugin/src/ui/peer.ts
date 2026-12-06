@@ -6,10 +6,12 @@ const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
 // The processes that hold the other end of a connection to this server: the socket whose local port is the
 // remote port of this socket, and whose remote port is the local port of this socket. An empty list when no
 // process of this user on this machine holds it. A text when lsof cannot say.
-export function peerPids(socket: Socket): number[] | string {
+// lsof is the program at a fixed system place that the server found at its start, never one from PATH.
+export function peerPids(socket: Socket, lsof: string | undefined): number[] | string {
 	const { localPort, remotePort } = socket
 	if (!localPort || !remotePort || !loopback.includes(socket.remoteAddress ?? '')) return []
-	const listed = spawnSync('lsof', ['-nP', `-iTCP:${remotePort}`, '-sTCP:ESTABLISHED', '-Fpn'], {
+	if (!lsof) return 'lsof is not in /usr/sbin or /usr/bin'
+	const listed = spawnSync(lsof, ['-nP', `-iTCP:${remotePort}`, '-sTCP:ESTABLISHED', '-Fpn'], {
 		encoding: 'utf8',
 		timeout: 5000,
 	})

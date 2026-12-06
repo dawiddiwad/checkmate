@@ -29,7 +29,7 @@ import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
 import { ago, clock, duration, html, plural, time, words } from '../html.ts'
-import { heldToken } from '../work-claims.ts'
+import { heldToken } from '../../work-claims.ts'
 import { replyField, workFormOf } from '../work-forms.ts'
 
 export type WorkPageState = {

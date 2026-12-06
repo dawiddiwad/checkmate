@@ -166,7 +166,7 @@ import { requestQaWork, type QaType } from '../qa-work.ts'
 import { claimProcess, ProcessesUnknown } from '../processes.ts'
 import { peerPid } from './peer.ts'
 import { emptyWorkState, testFieldNames, workPage } from './screens/work.ts'
-import { forgetClaimToken, heldToken, keepClaimToken } from './work-claims.ts'
+import { forgetClaimToken, heldToken, keepClaimToken } from '../work-claims.ts'
 import { formReply, jsonReply, replyField, workFormOf } from './work-forms.ts'
 import {
 	harnessPage,

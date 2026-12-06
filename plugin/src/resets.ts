@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { requireCondition } from './contracts.ts'
-import { completed, execute, one, write } from './store.ts'
+import { closeStore, completed, execute, one, openStore, write } from './store.ts'
 import { addStarted, bornOf, endOwned, hold, ownerEnv, runHeld, startOwned } from './processes.ts'
 import type { Ran } from './processes.ts'
 import type { Env } from './sessions.ts'
@@ -132,15 +132,14 @@ export function runHook(
 	})
 }
 
-type HookJob = {
-	phase: Phase
+type HookRequest = {
 	workspace: string
-	command: string[]
-	marker: string
-	seconds: number
 	token: string
 	leaseId: string
 }
+
+type HookJob = HookRequest &
+	({ phase: 'cleanup' } | { phase: 'prepare'; command: string[]; marker: string; seconds: number })
 
 export const hookChildArgs = ['lease', 'hook', '--child']
 
@@ -154,12 +153,17 @@ export function runHookInChild(job: HookJob): HookResult {
 	try {
 		return JSON.parse(ran.stdout) as HookResult
 	} catch {
-		return { ok: false, reason: `The ${job.phase} command ${job.command.join(' ')} did not start.` }
+		return { ok: false, reason: `The ${job.phase} helper did not return a result.` }
 	}
 }
 
 export async function hookChild(input: string) {
-	const { phase, workspace, command, marker, seconds, token, leaseId } = JSON.parse(input) as HookJob
+	const job = JSON.parse(input) as HookJob
+	if (job.phase === 'cleanup') {
+		process.stdout.write(JSON.stringify(await cleanupChild(job)))
+		return
+	}
+	const { phase, workspace, command, marker, seconds, token, leaseId } = job
 	const result = await runHook(
 		phase,
 		workspace,
@@ -247,7 +251,8 @@ export function ownerLives(owner: HookOwner) {
 // its command returned in this process, its owner is gone, or its lease has ended. Returns why the
 // record stays, or undefined when it is gone.
 export function endHook(workspace: string, key: string, phase: Phase) {
-	const ended = endOwned(hookFile(workspace, key, phase))
+	const grace = process.env.CHECKMATE_TEST_HOOK_GRACE_MS
+	const ended = endOwned(hookFile(workspace, key, phase), grace === undefined ? undefined : Number(grace))
 	if (ended.left.length) return `process ${ended.left.join(', ')} of it is still alive`
 	return ended.unknown
 }
@@ -265,7 +270,6 @@ export type OwedCleanup = {
 	leaseId: string
 	marker: string
 	command: string[]
-	workspace: string
 	timeoutSeconds: number
 	// The process that runs the cleanup command of this debt now. No other process runs it then.
 	settling?: HookOwner
@@ -282,15 +286,62 @@ function saveOwed(store: Store, items: OwedCleanup[]) {
 
 // Reads the debts and writes them back in one transaction, so a debt that another process added in the
 // meantime is never lost.
-function changeOwed(store: Store, change: (items: OwedCleanup[]) => OwedCleanup[]) {
-	if (store.db.isTransaction) return saveOwed(store, change(owedCleanups(store)))
+function withDebtLock<T>(store: Store, change: () => T): T {
+	if (store.db.isTransaction) return change()
 	store.db.exec('BEGIN IMMEDIATE')
 	try {
-		saveOwed(store, change(owedCleanups(store)))
+		const result = change()
 		store.db.exec('COMMIT')
+		return result
 	} catch (error) {
 		if (store.db.isTransaction) store.db.exec('ROLLBACK')
 		throw error
+	}
+}
+
+function changeOwed(store: Store, change: (items: OwedCleanup[]) => OwedCleanup[]) {
+	withDebtLock(store, () => saveOwed(store, change(owedCleanups(store))))
+}
+
+async function cleanupChild({ workspace, leaseId, token }: HookRequest): Promise<HookResult> {
+	const store = openStore(workspace, true)
+	try {
+		const owner = hookOwner()
+		const debt = withDebtLock(store, () => {
+			const items = owedCleanups(store)
+			const item = items.find((entry) => entry.leaseId === leaseId && entry.settling?.token === token)
+			if (!item) return
+			startHook(workspace, leaseId, 'cleanup', owner.token)
+			saveOwed(
+				store,
+				items.map((entry) => (entry === item ? { ...entry, settling: owner } : entry))
+			)
+			return item
+		})
+		if (!debt) return { ok: true, stdout: '' }
+		const result = await runHook(
+			'cleanup',
+			workspace,
+			debt.command,
+			debt.marker,
+			new AbortController().signal,
+			debt.timeoutSeconds,
+			owner.token,
+			leaseId
+		)
+		const left = endHook(workspace, leaseId, 'cleanup')
+		if (left) return { ok: false, reason: `The cleanup command ${debt.command.join(' ')} still runs: ${left}` }
+		changeOwed(store, (items) =>
+			items.flatMap((entry) => {
+				if (entry.leaseId !== leaseId || entry.settling?.token !== owner.token) return [entry]
+				if (result.ok) return []
+				const { settling: _released, ...rest } = entry
+				return [rest]
+			})
+		)
+		return result
+	} finally {
+		closeStore(store)
 	}
 }
 
@@ -303,7 +354,6 @@ export function owe(store: Store, id: string, reset: Reset | null | undefined, l
 		leaseId,
 		marker: markerFor(store, id),
 		command: reset.cleanup,
-		workspace: store.workspace,
 		timeoutSeconds: hookSeconds(reset),
 	}
 	changeOwed(store, (items) => [...items.filter((item) => item.leaseId !== debt.leaseId), debt])
@@ -336,7 +386,7 @@ const leftText = 'still runs: its processes are not proven gone. Run checkmate w
 // gone.
 function takeDebt(store: Store, key: string, operation?: Operation) {
 	const mine = hookOwner()
-	let taken: { debt: OwedCleanup; token: string; stale: boolean } | { held: string } | undefined
+	let taken: { token: string; stale: boolean } | { held: string } | undefined
 	const take = () =>
 		changeOwed(store, (items) =>
 			items.map((item) => {
@@ -346,14 +396,17 @@ function takeDebt(store: Store, key: string, operation?: Operation) {
 					taken = { held }
 					return item
 				}
-				taken = { debt: item, token: mine.token, stale: hookOpen(store.workspace, key, 'cleanup') }
+				taken = { token: mine.token, stale: hookOpen(store.workspace, key, 'cleanup') }
 				return { ...item, settling: mine }
 			})
 		)
 	if (operation)
 		write(store, operation, () => {
 			take()
-			return { reply: completed(operation.subject, { claimed: Boolean(taken && 'debt' in taken) }), subjects: [] }
+			return {
+				reply: completed(operation.subject, { claimed: Boolean(taken && 'token' in taken) }),
+				subjects: [],
+			}
 		})
 	else take()
 	return taken
@@ -398,34 +451,17 @@ export function settleCleanups(store: Store, ids: string[], operation?: Operatio
 			fail(taken.held)
 			continue
 		}
-		const { debt, token } = taken
 		if (taken.stale && endHook(store.workspace, key, 'cleanup')) {
 			fail(leftText)
 			continue
 		}
-		startHook(store.workspace, key, 'cleanup', taken.token)
 		const result = runHookInChild({
 			phase: 'cleanup',
-			workspace: debt.workspace,
-			command: debt.command,
-			marker: debt.marker,
-			seconds: debt.timeoutSeconds,
-			token,
+			workspace: store.workspace,
+			token: taken.token,
 			leaseId: key,
 		})
-		const left = endHook(store.workspace, key, 'cleanup')
-		const mine = (entry: OwedCleanup) => entry.leaseId === key && entry.settling?.token === token
-		if (left) fail(`still runs: ${left}`)
-		else if (!result.ok) {
-			failures.push(`${listed.id}: ${result.reason}`)
-			changeOwed(store, (items) =>
-				items.map((entry) => {
-					if (!mine(entry)) return entry
-					const { settling: _released, ...rest } = entry
-					return rest
-				})
-			)
-		} else changeOwed(store, (items) => items.filter((entry) => !mine(entry)))
+		if (!result.ok) failures.push(`${listed.id}: ${result.reason}`)
 	}
 	return failures
 }

@@ -356,6 +356,42 @@ test('L1 L2: two processes that ask at the same time for the last slot get one g
 	assert.equal(count.n, 1)
 })
 
+test('A new one-slot profile limits simultaneous grants of work pinned to an earlier profile.', async ({ t }) => {
+	const { ok, explore, claim, lease } = await leased(t, [
+		'--data',
+		'environment',
+		'--policy',
+		'Test data is isolated.',
+	])
+	const a = await explore('p1')
+	const b = await explore('p2')
+	const tokens = [await claim(a.workId), await claim(b.workId)]
+	await ok('setup', '--target', 'shop', ...reset)
+	const reasons = await Promise.all(tokens.map(lease))
+	for (const result of reasons) assert.equal(result.code, 0, result.output)
+	assert.deepEqual(reasons.map(({ body }) => body.lease).sort(), ['granted', 'waiting'])
+})
+
+test('An earlier grant with two accounts assigns each tester one account after the profile changes.', async ({ t }) => {
+	const { ok, explore, claim, granted, opened } = await leased(t, [
+		'--data',
+		'environment',
+		'--policy',
+		'Test data is isolated.',
+	])
+	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'tester')
+	for (const id of ['one', 'two']) await ok('target', 'resource', 'add', 'shop', 'local', 'account', id)
+	const work = await explore('p1', '--explorers', '2')
+	await granted(await claim(work.workId))
+	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'work')
+	const store = opened()
+	store.db.exec('DROP TRIGGER lease_events_update')
+	store.db.exec("UPDATE lease_events SET detail = json_remove(detail, '$.perTester') WHERE step = 'granted'")
+	assert.deepEqual(leaseRules(store, work.explorationId, 1), [
+		'Leased account: two. Use only this account. No other test uses it now.',
+	])
+})
+
 test('L3: each end of a claim releases its leases in the transaction of that event — finish, fail, cancel, expiry, take over, and give back.', async ({
 	t,
 }) => {

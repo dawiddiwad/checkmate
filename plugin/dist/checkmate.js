@@ -16570,11 +16570,16 @@ function runHookInChild(job) {
   try {
     return JSON.parse(ran.stdout);
   } catch {
-    return { ok: false, reason: `The ${job.phase} command ${job.command.join(" ")} did not start.` };
+    return { ok: false, reason: `The ${job.phase} helper did not return a result.` };
   }
 }
 async function hookChild(input) {
-  const { phase, workspace: workspace2, command, marker, seconds, token, leaseId } = JSON.parse(input);
+  const job = JSON.parse(input);
+  if (job.phase === "cleanup") {
+    process.stdout.write(JSON.stringify(await cleanupChild(job)));
+    return;
+  }
+  const { phase, workspace: workspace2, command, marker, seconds, token, leaseId } = job;
   const result = await runHook(
     phase,
     workspace2,
@@ -16636,7 +16641,8 @@ function ownerLives(owner) {
   return !self && owner.born !== null && bornOf(owner.pid) === owner.born;
 }
 function endHook(workspace2, key2, phase) {
-  const ended = endOwned(hookFile(workspace2, key2, phase));
+  const grace = process.env.CHECKMATE_TEST_HOOK_GRACE_MS;
+  const ended = endOwned(hookFile(workspace2, key2, phase), grace === void 0 ? void 0 : Number(grace));
   if (ended.left.length) return `process ${ended.left.join(", ")} of it is still alive`;
   return ended.unknown;
 }
@@ -16652,15 +16658,61 @@ function owedCleanups(store) {
 function saveOwed(store, items2) {
   execute(store, "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", owedKey, JSON.stringify(items2));
 }
-function changeOwed(store, change) {
-  if (store.db.isTransaction) return saveOwed(store, change(owedCleanups(store)));
+function withDebtLock(store, change) {
+  if (store.db.isTransaction) return change();
   store.db.exec("BEGIN IMMEDIATE");
   try {
-    saveOwed(store, change(owedCleanups(store)));
+    const result = change();
     store.db.exec("COMMIT");
+    return result;
   } catch (error) {
     if (store.db.isTransaction) store.db.exec("ROLLBACK");
     throw error;
+  }
+}
+function changeOwed(store, change) {
+  withDebtLock(store, () => saveOwed(store, change(owedCleanups(store))));
+}
+async function cleanupChild({ workspace: workspace2, leaseId, token }) {
+  const store = openStore(workspace2, true);
+  try {
+    const owner = hookOwner();
+    const debt = withDebtLock(store, () => {
+      const items2 = owedCleanups(store);
+      const item = items2.find((entry2) => entry2.leaseId === leaseId && entry2.settling?.token === token);
+      if (!item) return;
+      startHook(workspace2, leaseId, "cleanup", owner.token);
+      saveOwed(
+        store,
+        items2.map((entry2) => entry2 === item ? { ...entry2, settling: owner } : entry2)
+      );
+      return item;
+    });
+    if (!debt) return { ok: true, stdout: "" };
+    const result = await runHook(
+      "cleanup",
+      workspace2,
+      debt.command,
+      debt.marker,
+      new AbortController().signal,
+      debt.timeoutSeconds,
+      owner.token,
+      leaseId
+    );
+    const left = endHook(workspace2, leaseId, "cleanup");
+    if (left) return { ok: false, reason: `The cleanup command ${debt.command.join(" ")} still runs: ${left}` };
+    changeOwed(
+      store,
+      (items2) => items2.flatMap((entry2) => {
+        if (entry2.leaseId !== leaseId || entry2.settling?.token !== owner.token) return [entry2];
+        if (result.ok) return [];
+        const { settling: _released, ...rest } = entry2;
+        return [rest];
+      })
+    );
+    return result;
+  } finally {
+    closeStore(store);
   }
 }
 function owe(store, id2, reset, leaseId) {
@@ -16670,7 +16722,6 @@ function owe(store, id2, reset, leaseId) {
     leaseId,
     marker: markerFor(store, id2),
     command: reset.cleanup,
-    workspace: store.workspace,
     timeoutSeconds: hookSeconds(reset)
   };
   changeOwed(store, (items2) => [...items2.filter((item) => item.leaseId !== debt.leaseId), debt]);
@@ -16699,14 +16750,17 @@ function takeDebt(store, key2, operation) {
         taken = { held: held2 };
         return item;
       }
-      taken = { debt: item, token: mine.token, stale: hookOpen(store.workspace, key2, "cleanup") };
+      taken = { token: mine.token, stale: hookOpen(store.workspace, key2, "cleanup") };
       return { ...item, settling: mine };
     })
   );
   if (operation)
     write(store, operation, () => {
       take();
-      return { reply: completed(operation.subject, { claimed: Boolean(taken && "debt" in taken) }), subjects: [] };
+      return {
+        reply: completed(operation.subject, { claimed: Boolean(taken && "token" in taken) }),
+        subjects: []
+      };
     });
   else take();
   return taken;
@@ -16732,35 +16786,17 @@ function settleCleanups(store, ids2, operation) {
       fail2(taken.held);
       continue;
     }
-    const { debt, token } = taken;
     if (taken.stale && endHook(store.workspace, key2, "cleanup")) {
       fail2(leftText);
       continue;
     }
-    startHook(store.workspace, key2, "cleanup", taken.token);
     const result = runHookInChild({
       phase: "cleanup",
-      workspace: debt.workspace,
-      command: debt.command,
-      marker: debt.marker,
-      seconds: debt.timeoutSeconds,
-      token,
+      workspace: store.workspace,
+      token: taken.token,
       leaseId: key2
     });
-    const left = endHook(store.workspace, key2, "cleanup");
-    const mine = (entry2) => entry2.leaseId === key2 && entry2.settling?.token === token;
-    if (left) fail2(`still runs: ${left}`);
-    else if (!result.ok) {
-      failures.push(`${listed2.id}: ${result.reason}`);
-      changeOwed(
-        store,
-        (items2) => items2.map((entry2) => {
-          if (!mine(entry2)) return entry2;
-          const { settling: _released, ...rest } = entry2;
-          return rest;
-        })
-      );
-    } else changeOwed(store, (items2) => items2.filter((entry2) => !mine(entry2)));
+    if (!result.ok) failures.push(`${listed2.id}: ${result.reason}`);
   }
   return failures;
 }
@@ -19979,6 +20015,7 @@ function slotCapacity(store, own, reset, held2) {
   const declared = findInstance(store, own.targetId, own.instanceId).slots;
   const limits = [
     slotsOf(reset, declared),
+    slotsOf(targetRevision(store, own.targetId).profile.reset, declared),
     ...held2.filter((hold2) => hold2.lease.kind === slotKind).map((hold2) => hold2.lease.granted.detail.slots)
   ].filter((limit) => typeof limit === "number");
   return limits.length ? Math.min(...limits) : null;
@@ -20019,7 +20056,7 @@ function availability(store, own, units, reset, now) {
         `Instance ${own.targetId}/${own.instanceId} has ${free.length} of the kind ${unit.kind}, and the work needs ${unit.count}.`
       );
   }
-  if (!reasons2.length && !blocking.length) return { grant };
+  if (!reasons2.length && !blocking.length) return { grant, slots };
   return {
     wait: [.../* @__PURE__ */ new Set([...blocking.map(holdText), ...reasons2])],
     position: 1,
@@ -20206,7 +20243,7 @@ function decideRequest(store, body, claim3, operationId, at2) {
       status: "rejected",
       subject: body.workId,
       reasons: reasons2,
-      data: { workId: body.workId, claim: claim3.attempt, lease: "refused", recorded: true }
+      data: { workId: body.workId, claim: claim3.attempt, lease: "refused", state: "failed", recorded: true }
     };
   }
   const own = { workId: body.workId, claim: claim3.attempt, ...need };
@@ -20266,7 +20303,7 @@ function decideRequest(store, body, claim3, operationId, at2) {
   const factory = need.prepares && reset?.owner === "factory";
   const prepare2 = need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null;
   const limitAt = plan.maxSeconds === null ? null : plusSeconds(at2, plan.maxSeconds);
-  const slots = slotsOf(reset, findInstance(store, need.targetId, need.instanceId).slots);
+  const { slots } = decided;
   const left = [...decided.grant];
   for (const lease of waiting) {
     const index2 = left.findIndex((grant2) => grant2.kind === lease.kind);
@@ -20572,7 +20609,8 @@ function leaseRules(store, markerId, tester = 0) {
   const lines2 = facts2 ? [`Facts for this run (from the prepare command, not secrets): ${facts2}`] : [];
   for (const kind of new Set(rows3.filter((lease) => lease.kind !== slotKind).map((lease) => lease.kind))) {
     const ofKind2 = rows3.filter((lease) => lease.kind === kind);
-    const own = ofKind2[0].granted.detail.perTester ? [ofKind2[tester] ?? ofKind2[0]] : ofKind2;
+    const perTester = ofKind2[0].granted.detail.perTester ?? ofKind2.length > 1;
+    const own = perTester ? [ofKind2[tester] ?? ofKind2[0]] : ofKind2;
     for (const item of own.map((lease) => resourceOf(store, lease)))
       lines2.push(
         [
@@ -28055,7 +28093,17 @@ function waitExploration(store, explorationId, timeoutSeconds) {
     const status = explorationStatus(store, explorationId);
     const ended = ["completed", "failed", "stopped", "interrupted", "open"].includes(status.state);
     if (!ended && status.paused) return pausedWait(explorationId, status);
-    if (ended || Date.now() >= until) {
+    const workId = status.path === "process" && ["completed", "failed", "stopped"].includes(status.state) ? status.workId : null;
+    if (workId && hasOwnedProcesses(store, workId)) {
+      if (Date.now() >= until)
+        return {
+          status: "interrupted",
+          subject: explorationId,
+          reasons: [`The processes of work ${workId} have not settled after ${timeoutSeconds} seconds.`],
+          hint: "Run checkmate work recover.",
+          data: { ...status, outcome: "timeout" }
+        };
+    } else if (ended || Date.now() >= until) {
       const outcome2 = status.state === "completed" ? "done" : ended ? "failed" : "timeout";
       const events = explorationEvents(store, explorationId);
       const done = events.find((item) => item.step === "done");
@@ -31694,11 +31742,12 @@ function sessionLease(store, actor, explorationId, phase, held2) {
   }
   const leased = leaseResources(store, actor, { token: held2.token });
   if (leased.status !== "completed") {
-    failWork(store, actor, {
-      token: held2.token,
-      cause: "resource_unavailable",
-      reasons: leased.reasons.slice(0, 10)
-    });
+    if (leased.data.state !== "failed")
+      failWork(store, actor, {
+        token: held2.token,
+        cause: "resource_unavailable",
+        reasons: leased.reasons.slice(0, 10)
+      });
     return nextReply(store, explorationId, [], "finished");
   }
   if (leased.data.lease === "granted") return void 0;

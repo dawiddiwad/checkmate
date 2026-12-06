@@ -461,6 +461,7 @@ The cost of the check:
 - The check runs `ps` from `/bin/ps` or `/usr/bin/ps`, and `lsof` from `/usr/sbin/lsof` or `/usr/bin/lsof`. It does not use `PATH`. When neither place has the program, the command or the form is refused.
 - A browser on another computer, in another container, or of another user is refused. Open the review UI on the same computer, as the same user.
 - A command that the review UI runs for you has the review UI as its parent. A review UI that an agent started cannot run a confirmed proposal. Start the review UI from a shell of your own.
+- A limit on macOS: the system does not show the environment of a program of the operating system, such as `/bin/bash` or `/usr/bin/curl`. A mark that only such a program has is not seen. A process that Checkmate started for a claim is found by its parents (the runner, Claude Code, Pi) and by the record of the claim.
 - The limit: an agent that runs as the same user and leaves every marked parent, for example through a service of the operating system, is not told apart from you. Checkmate has no credential of a person.
 
 #### Proposals

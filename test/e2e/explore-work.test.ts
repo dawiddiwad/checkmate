@@ -1,6 +1,6 @@
-import { expect } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -155,7 +155,10 @@ test('Explore start requests qa.explore, and the supervisor claims, reports, and
 	)
 	// One log: the steps of the exploration are rows of its work, next to the steps of the work.
 	assert.deepEqual(
-		rows.filter((event) => !workSteps.includes(event.step)).map((event) => event.step).slice(0, 2),
+		rows
+			.filter((event) => !workSteps.includes(event.step))
+			.map((event) => event.step)
+			.slice(0, 2),
 		['start', 'supervisor']
 	)
 	const events = rows.filter((event) => workSteps.includes(event.step))
@@ -324,16 +327,52 @@ function killed(t: TestContext, pids: number[]) {
 	})
 }
 
+// Stops a process at a time when it holds no write lock of the workspace. A process that is stopped inside a
+// write keeps every other command waiting for the lock, also a read: each command opens the store with it.
+async function stopOutsideWrite(workspace: string, pid: number) {
+	for (;;) {
+		process.kill(pid, 'SIGSTOP')
+		while (!spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.startsWith('T'))
+			await new Promise((resolve) => setTimeout(resolve, 10))
+		if (writeLockFree(workspace)) return
+		process.kill(pid, 'SIGCONT')
+		await new Promise((resolve) => setTimeout(resolve, 20))
+	}
+}
+
+function writeLockFree(workspace: string) {
+	const db = new DatabaseSync(join(workspace, '.checkmate', 'checkmate.db'))
+	try {
+		db.exec('PRAGMA busy_timeout = 0')
+		db.exec('BEGIN IMMEDIATE')
+		db.exec('ROLLBACK')
+		return true
+	} catch {
+		return false
+	} finally {
+		db.close()
+	}
+}
+
 type Testing = Awaited<ReturnType<typeof prepared>>
 
+// Waits for the testers on the condition, not on a time: a loaded machine starts them late. The wait ends
+// early only when the work of the exploration ends first.
 async function processes({ query, host }: Testing, explorationId: string, testers = 1) {
-	const deadline = Date.now() + 20000
+	// host.called() gives the calls since its last read, so the count adds up.
 	let calls = 0
-	while (calls < testers && Date.now() < deadline) {
+	const ended = () =>
+		query(
+			`SELECT e.step, e.detail FROM work w JOIN work_events e ON e.work_id = w.work_id
+			WHERE w.body ->> '$.input.explorationId' = '${explorationId}'
+			AND e.step IN ('result', 'failed', 'expired', 'cancelled')`
+		)[0]
+	while (calls < testers && !ended()) {
 		calls += host.called().filter((call) => call.role === 'tester').length
-		await new Promise((resolve) => setTimeout(resolve, 50))
+		await new Promise((resolve) => setTimeout(resolve, 200))
 	}
-	assert.equal(calls, testers, 'The controlled testers did not start.')
+	calls += host.called().filter((call) => call.role === 'tester').length
+	assert.equal(calls, testers, `The controlled testers did not start: ${JSON.stringify(ended())}`)
 	const rows = await query(
 		`SELECT step, explorer, detail FROM exploration_steps WHERE exploration_id = '${explorationId}' AND step IN ('supervisor', 'child') ORDER BY position`
 	)
@@ -394,7 +433,7 @@ test('An expired claim makes the runner end its tester and exit, the exploration
 	const started = await start('b1')
 	const { runner, testers } = await processes(ready, started.explorationId)
 	killed(t, [runner, testers.a1])
-	process.kill(runner, 'SIGSTOP')
+	await stopOutsideWrite(ready.workspace, runner)
 	try {
 		await until(
 			async () => (await ok('work', 'show', started.workId)).state === 'expired',
@@ -428,7 +467,7 @@ test('A new start ends the processes of an expired work that still live before i
 	const started = await start('b1')
 	const { runner, testers } = await processes(ready, started.explorationId)
 	killed(t, [runner, testers.a1])
-	process.kill(runner, 'SIGSTOP')
+	await stopOutsideWrite(ready.workspace, runner)
 	await until(async () => (await ok('work', 'show', started.workId)).state === 'expired', 'The claim did not expire.')
 	assert.ok(alive(runner) && alive(testers.a1))
 	host.reply({ rules: [rule], recorder: [note] })
@@ -503,19 +542,29 @@ test('The runner renews the claim every quarter of the route claim length — a 
 }) => {
 	const ready = await prepared(t, { rules: [rule], tester: '!sleep' })
 	const { ok, query, start, route } = ready
-	await route({ consumer: 'builtin', claimSeconds: 4 })
+	await route({ consumer: 'builtin', claimSeconds: 8 })
 	const started = await start('b1')
 	const { runner, testers } = await processes(ready, started.explorationId)
 	killed(t, [runner, testers.a1])
-	const empty = () =>
+	const beats = () =>
 		query(
-			`SELECT count(*) AS n FROM work_events WHERE work_id = '${started.workId}' AND step = 'progress' AND json_array_length(detail, '$.items') = 0`
-		)[0].n as number
-	const first = empty()
-	await expect.poll(empty, { timeout: 6000 }).toBeGreaterThanOrEqual(first + 2)
+			`SELECT at FROM work_events WHERE work_id = '${started.workId}' AND step = 'progress' AND json_array_length(detail, '$.items') = 0 ORDER BY rowid`
+		).map((row) => Date.parse(String(row.at)))
+	// Wait on the heartbeats, not on a time. A renewal every quarter, 2 s, keeps each gap under half the claim
+	// also on a loaded machine; a renewal near the end of the claim does not.
+	const first = beats().length
+	await until(() => beats().length >= first + 3, 'The runner sent no heartbeat.', 120000)
+	const gaps = beats()
+		.slice(first)
+		.map((at, index, all) => (index ? at - all[index - 1] : 0))
+		.slice(1)
+	assert.ok(
+		gaps.every((gap) => gap < 4000),
+		`Heartbeat gaps: ${gaps.join(', ')} ms`
+	)
 	const shown = await ok('work', 'show', started.workId)
 	assert.equal(shown.state, 'claimed')
-	assert.equal(shown.events[1].detail.claimSeconds, 4)
+	assert.equal(shown.events[1].detail.claimSeconds, 8)
 	await ok('explore', 'stop', started.explorationId)
 })
 
@@ -732,7 +781,7 @@ test('A follow-up that the UI starts waits for the end of a test of the plan who
 	const second = await start('b2')
 	const { runner, testers } = await processes(ready, second.explorationId)
 	killed(t, [runner, testers.a1])
-	process.kill(runner, 'SIGSTOP')
+	await stopOutsideWrite(ready.workspace, runner)
 	// A read shows the expiry and stores nothing.
 	await until(
 		async () => (await ok('work', 'show', second.workId)).pending === 'expire-claim',
@@ -799,15 +848,14 @@ test('One process owns a cleanup command while it can still run: a second settle
 	const ran = join(workspace, 'ran.txt')
 	const timedOut = join(workspace, 'timed-out')
 	const release = join(workspace, 'release-hook')
-	const hook = join(workspace, 'hook.mjs')
-	writeFileSync(
-		hook,
-		`import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
-		process.on('SIGTERM', () => writeFileSync(${JSON.stringify(timedOut)}, ''))
-		appendFileSync(${JSON.stringify(ran)}, 'ran\\n')
-		while (!existsSync(${JSON.stringify(release)})) await new Promise((resolve) => setTimeout(resolve, 50))`
-	)
-	const reset = { owner: 'checkmate', cleanup: [process.execPath, hook], timeoutSeconds: 1 }
+	// A shell sets its trap at once. A node hook sets its handler only after node starts, which can take longer
+	// than the time limit on a loaded machine: the signal then ends the hook instead of being ignored.
+	const hook = `trap 'touch "$1"' TERM; echo ran >> "$2"; while [ ! -e "$3" ]; do sleep 0.05; done`
+	const reset = {
+		owner: 'checkmate',
+		cleanup: ['/bin/sh', '-c', hook, 'hook', timedOut, ran, release],
+		timeoutSeconds: 1,
+	}
 	owe(opened, 'x-1', reset as Parameters<typeof owe>[2])
 	const settle = `import { closeStore, openStore } from ${JSON.stringify(resolve('plugin/src/store.ts'))}
 		import { settleCleanups } from ${JSON.stringify(resolve('plugin/src/resets.ts'))}

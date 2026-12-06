@@ -108,6 +108,11 @@ function sleep(milliseconds: number) {
 	return new Promise((resolve) => setTimeout(resolve, milliseconds))
 }
 
+// Waits until the clock passes the end of a claim.
+async function expired(expiresAt: string) {
+	while (Date.now() <= Date.parse(expiresAt)) await sleep(100)
+}
+
 function alive(pid: number) {
 	try {
 		process.kill(pid, 0)
@@ -173,7 +178,7 @@ async function leased(t: SeededContext, setup: string[], options: { builtin?: bo
 		const started = options.builtin ? await ok(...args) : fixtureCommand(workspace, env, args)
 		return started as { workId: string; explorationId: string }
 	}
-	const claim = (workId: string, seconds = 600) =>
+	const claimed = (workId: string, seconds = 600) =>
 		fixtureCommand(workspace, env, [
 			'work',
 			'claim',
@@ -184,7 +189,8 @@ async function leased(t: SeededContext, setup: string[], options: { builtin?: bo
 			'external',
 			'--seconds',
 			String(seconds),
-		]).token as string
+		]) as { token: string; expiresAt: string }
+	const claim = (workId: string, seconds = 600) => claimed(workId, seconds).token
 	const lease = (token: string) => run('lease', 'request', '--token', token)
 	const granted = (token: string) => {
 		const reply = fixtureCommand(workspace, env, ['lease', 'request', '--token', token])
@@ -217,6 +223,7 @@ async function leased(t: SeededContext, setup: string[], options: { builtin?: bo
 		send,
 		query,
 		explore,
+		claimed,
 		claim,
 		lease,
 		granted,
@@ -347,7 +354,7 @@ test('L3: each end of a claim releases its leases in the transaction of that eve
 }) => {
 	// One slot and no prepare command: the bare request below grants in its own write.
 	const ready = await leased(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
-	const { app, ok, explore, claim, granted, steps, query, opened } = ready
+	const { app, ok, explore, claimed, claim, granted, steps, query, opened } = ready
 	await ok('target', 'instance', 'replace', 'shop', 'local', '--entry', `web=${app.baseUrl}`, '--slots', '1')
 	const released = async (workId: string, step: string, cause: string) => {
 		const rows = (await steps(workId)).filter((row) => row.step === 'released')
@@ -378,12 +385,14 @@ test('L3: each end of a claim releases its leases in the transaction of that eve
 	await ok('work', 'cancel', cancelled.workId, '--reason', 'Wrong build.')
 	await released(cancelled.workId, 'cancelled', 'cancelled')
 
-	// The next request of another work stores the expiry and decides in the same write.
+	// The next request of another work stores the expiry and decides in the same write. The short claim is
+	// taken last, so only its own lease request runs inside it, also on a slow machine.
 	const expiring = await explore('p4')
-	await granted(await claim(expiring.workId, 2))
 	const waiting = await explore('p5')
 	const waitingToken = await claim(waiting.workId)
-	await sleep(2500)
+	const expiringClaim = claimed(expiring.workId, 10)
+	await granted(expiringClaim.token)
+	await expired(expiringClaim.expiresAt)
 	const store = opened()
 	const reply = requestLeases(store, 'ci', { token: waitingToken })
 	assert.equal(reply.data.lease, 'granted', JSON.stringify(reply))
@@ -412,14 +421,18 @@ test('L3: each end of a claim releases its leases in the transaction of that eve
 test('L4: an expired claim with a prepare hook, a process record, or an owed cleanup keeps its resource held, lease list says why in that order, and work recover frees it.', async ({
 	t,
 }) => {
-	const { workspace, run, ok, explore, claim, lease, granted, opened } = await leased(t, [...reset, ...cleanup])
+	const { workspace, run, ok, explore, claimed, claim, lease, granted, opened } = await leased(t, [
+		...reset,
+		...cleanup,
+	])
 	const lost = await explore('p1')
-	await granted(await claim(lost.workId, 2))
+	const lostClaim = claimed(lost.workId, 2)
+	await granted(lostClaim.token)
 	const owned = join(workspace, '.checkmate', 'tmp', 'owned')
 	mkdirSync(owned, { recursive: true })
 	writeFileSync(join(owned, `${lost.workId}.1`), JSON.stringify({ owner: randomBytes(8).toString('hex'), seen: [] }))
 	writeFileSync(join(workspace, 'cleanup.fail'), '')
-	await sleep(2500)
+	await expired(lostClaim.expiresAt)
 	const store = opened()
 	settleWork(store)
 	const holding = async () =>
@@ -491,15 +504,17 @@ test('L5: the oldest waiting request is decided first — a request that asks ag
 })
 
 test('L5 L3: a waiting request whose claim expires leaves the queue.', async ({ t }) => {
-	const { ok, explore, claim, lease, granted, steps } = await leased(t, reset)
+	const { ok, explore, claimed, claim, lease, granted, steps } = await leased(t, reset)
 	const a = await explore('p1')
 	const b = await explore('p2')
 	const c = await explore('p3')
 	await granted(await claim(a.workId))
-	assert.equal((await lease(await claim(b.workId, 2))).body.lease, 'waiting')
+	// The short claim of b covers only the two lease requests that must run inside it.
 	const cToken = await claim(c.workId)
+	const bClaim = claimed(b.workId, 10)
+	assert.equal((await lease(bClaim.token)).body.lease, 'waiting')
 	assert.equal((await lease(cToken)).body.position, 2)
-	await sleep(2500)
+	await expired(bClaim.expiresAt)
 	await ok('work', 'cancel', a.workId, '--reason', 'Done.')
 	await granted(cToken)
 	const left = (await steps(b.workId)).filter((row) => row.step !== 'requested')
@@ -564,7 +579,8 @@ test('L3: a lease with maxSeconds ends its claim — no report keeps the claim p
 		'--policy',
 		'The fixture keeps no records.',
 	])
-	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'work', '--max-seconds', '2')
+	// The limit covers the one report that must run inside it, also on a slow machine.
+	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'work', '--max-seconds', '10')
 	await ok('target', 'resource', 'add', 'shop', 'local', 'account', 'acc1')
 	const work = await explore('p1')
 	const token = await claim(work.workId)
@@ -572,7 +588,7 @@ test('L3: a lease with maxSeconds ends its claim — no report keeps the claim p
 	assert.ok(grant.limitAt, 'The grant has no time limit.')
 	const report = await ok('work', 'report', '--token', token, '--seq', '1')
 	assert.equal(report.expiresAt, grant.limitAt)
-	await sleep(2500)
+	await expired(grant.limitAt)
 	const late = await run('work', 'report', '--token', token, '--seq', '2')
 	assert.equal(late.code, 1, late.output)
 	assert.match(late.body.reasons.join(' '), /is not live: expired/)

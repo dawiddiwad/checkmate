@@ -617,14 +617,18 @@ export function planTargetCheck(workspace: string, plan: Plan, profile: Profile)
 	}
 }
 
+// The references of the saved plan, and the references of other plans to it, must name a test. A dependency
+// cycle that the save makes goes through a test of the saved plan, so the search starts there.
 export function dependencyCheck(plan: Plan, latest: ReadonlyMap<string, Plan>) {
 	const plans = new Map(latest).set(plan.planId, plan)
-	const crossReferences = [...plans.values()]
-		.flatMap((other) => [
-			...other.tests.flatMap((test) => test.dependsOn),
-			...other.gaps.flatMap((gap) => gap.testIds),
-		])
-		.filter((id) => id.includes(':'))
+	const referencesOf = (other: Plan) =>
+		[...other.tests.flatMap((test) => test.dependsOn), ...other.gaps.flatMap((gap) => gap.testIds)].filter((id) =>
+			id.includes(':')
+		)
+	const crossReferences = [
+		...referencesOf(plan),
+		...[...latest.values()].flatMap(referencesOf).filter((id) => testReference(id).planId === plan.planId),
+	]
 	for (const reference of crossReferences) {
 		const { planId, testId } = testReference(reference)
 		const other = plans.get(planId!)
@@ -652,7 +656,7 @@ export function dependencyCheck(plan: Plan, latest: ReadonlyMap<string, Plan>) {
 		visiting.pop()
 		visited.add(node)
 	}
-	for (const node of edges.keys()) visit(node)
+	for (const test of plan.tests) visit(`${plan.planId}:${test.id}`)
 }
 
 export function unusedId(prefix: string, used: string[]) {

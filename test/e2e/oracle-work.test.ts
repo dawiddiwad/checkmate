@@ -377,6 +377,25 @@ test('Two waits whose names could be read as one name get their own keys and the
 	assert.deepEqual(steps(opened, other.work.workId), ['requested'])
 })
 
+test('A write derives only the waits of the plans that it changes, and a change that the reconcile cannot place derives every wait', ({
+	t,
+}) => {
+	const { opened } = planned(t)
+	const key = answerWait('checkout', 'G1').key
+	const first = latest(opened, key)
+	// The wait loses its work outside a write, so only a derivation of checkout requests another.
+	opened.db
+		.prepare(
+			`INSERT INTO work_events (work_id, at, step, who, status, detail, operation_id)
+			SELECT work_id, ?, 'cancelled', NULL, 'stopped', '{}', operation_id FROM work WHERE work_id = ?`
+		)
+		.run(new Date().toISOString(), first)
+	plan(opened, 'other')
+	assert.deepEqual(works(opened, key), [first])
+	target(opened, { targetId: 'another-target' })
+	assert.equal(works(opened, key).length, 2)
+})
+
 test('A plan whose latest revision is not valid JSON changes nothing for another plan', async ({ t }) => {
 	const { workspace, opened } = planned(t)
 	plan(opened, 'broken')
@@ -406,6 +425,8 @@ test('A plan whose latest revision is not valid JSON changes nothing for another
 	assert.equal(listed.body.problems.length, 1)
 	assert.equal(listed.body.problems[0].planId, 'broken')
 	assert.match(cli(workspace, ['inbox']).output, /broken\tproblem\t/)
+	// The save of another plan does not read the broken plan.
+	assert.equal(plan(opened, 'fresh').data.revision, 1)
 })
 
 test('An oracle work that cannot be read changes nothing for another wait, and the inbox names it', async ({ t }) => {

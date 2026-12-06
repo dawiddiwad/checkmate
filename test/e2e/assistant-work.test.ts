@@ -600,9 +600,12 @@ test('A6: each command of a person in the table — under the claim of a turn it
 	const child = await childOfMarked(workspace, env, approve)
 	assert.equal(child.code, 1, child.output)
 	assert.match(child.body.reasons.join(' '), /Process \d+ has CHECKMATE_OWNER in its environment/)
-	// A ps first in PATH that shows the command as a child of the root does not change the check.
+	// A ps first in PATH that shows the command as a child of the root does not change the check: the check
+	// runs the ps of a fixed system place.
 	const fake = directory(t)
-	writeFileSync(join(fake, 'ps'), '#!/usr/bin/env node\nconsole.log(process.ppid + " 1 node")\n', { mode: 0o755 })
+	writeFileSync(join(fake, 'ps'), '#!/usr/bin/env node\nconsole.log(process.ppid + " 1 node\\n1 0 launchd")\n', {
+		mode: 0o755,
+	})
 	const faked = await childOfMarked(workspace, { ...env, PATH: `${fake}:${env.PATH}` }, approve)
 	assert.equal(faked.code, 1, faked.output)
 	assert.match(faked.body.reasons.join(' '), /Process \d+ has CHECKMATE_OWNER in its environment/)

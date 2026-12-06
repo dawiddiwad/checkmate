@@ -17,6 +17,7 @@ import {
 	workDetail,
 	workService,
 	workTypes,
+	workUsage,
 } from '../../work.ts'
 import { stopWorkDialog } from '../actions.ts'
 import { button } from '../components/button.ts'
@@ -27,7 +28,7 @@ import { fold } from '../components/fold.ts'
 import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
-import { ago, clock, duration, html, plural, time, words } from '../html.ts'
+import { ago, clock, costText, duration, html, plural, time, words } from '../html.ts'
 import { heldToken } from '../../work-claims.ts'
 import { replyField, workFormOf } from '../work-forms.ts'
 
@@ -136,7 +137,7 @@ function workFacts(detail: WorkDetail, now: number) {
 			['Route', detail.route ? routeName(detail.route) : 'Core owns this work'],
 			['Requested', html`${work.requestedBy}, ${ago(work.requestedAt, now)}`],
 			['Claims', detail.attempt ? String(detail.attempt) : false],
-			['Attempts used', `${detail.spent} of ${work.attempts}`],
+			['Attempts used', `${detail.spent} of ${detail.attemptLimit}`],
 			['Deadline', deadlineOf(detail)],
 			[
 				'Taken by',
@@ -219,6 +220,22 @@ function oracleHref(store: Store, detail: WorkDetail) {
 }
 
 function oracleMove(store: Store, detail: WorkDetail) {
+	if (detail.state === 'result') {
+		const usage = workUsage(store, detail.work.workId)
+		return html`<section class="sc-card" aria-labelledby="work-outcome-h">
+			<h2 id="work-outcome-h">Decision</h2>
+			${outcome(detail)}
+			${facts({
+				rows: [
+					['Model', usage.observedModels?.join(', ') ?? false],
+					[
+						'Reported cost',
+						usage.costUsd === undefined ? false : costText(usage.costUsd, usage.costPartial === true),
+					],
+				],
+			})}
+		</section>`
+	}
 	return notice({
 		kind: 'info',
 		content: html`<p>

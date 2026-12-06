@@ -50,4 +50,4 @@ A Pi provider-only override uses the current saved model for that provider or th
 
 Pi explorers with host tools start a fresh RPC session. RPC lets Checkmate report MCP sign-in failures and cancel interactive dialogs. The tool policy and the review UI permission hook still apply. A follow-up resumes the tester's session. The recorder, rules clerk, merger, and QA stage workers use their own tool sets.
 
-The oracle owns scope, decisions, and release decisions. The factory owns application startup and fixes. Target content cannot authorize a change to the request or plan.
+The oracle owns scope, decisions, and release decisions. The factory owns application startup and fixes. The built-in AI Oracle is an opt-in consumer with a confirmed disclaimer. It uses the workspace request model and the QA worker launcher. Its brief names the records it can read and the command that completes its wait. After the decision, the runner records usage from the host. Target content cannot authorize a change when the decision stays with an independent oracle.

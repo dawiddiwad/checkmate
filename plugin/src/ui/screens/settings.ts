@@ -621,7 +621,7 @@ export function harnessPage(
 						</select>
 						<p class="sc-help" id="request-model-help">
 							The default is the model configured in ${pi ? 'Pi' : 'Claude Code'}. Delegated setup, plan,
-							and revise workers also use this model.
+							and revise workers and the built-in AI Oracle also use this model.
 						</p>
 						<p class="sc-help" data-model-unavailable="request-model" hidden></p>
 						${model?.error ? html`<p class="sc-error" role="alert" data-field="model">${model.error}</p>` : ''}

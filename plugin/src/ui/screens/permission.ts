@@ -108,7 +108,7 @@ export function permissionPage(
 					<h2 class="sc-card-h" id="asked-title">What it asks</h2>
 					${asked(item)}
 				</section>
-				${choices.length ? heldNotice(work ? { state: 'requested', claim: work.claim, failure: null } : null) : ''}
+				${choices.length ? heldNotice(work ?? null) : ''}
 				${
 					choices.length
 						? html`<section

@@ -14,7 +14,11 @@ type Request = {
 
 export async function serveActions() {
 	const env = { ...process.env, CHECKMATE_HARNESS: 'claude', CHECKMATE_HOST_SESSION: '1' }
-	const workspace = resolve(process.env.CLAUDE_PROJECT_DIR ?? process.cwd())
+	const workspace = resolve(
+		process.env.CHECKMATE_TOOL_ROLE === 'oracle'
+			? (process.env.CHECKMATE_ORACLE_WORKSPACE ?? process.cwd())
+			: (process.env.CLAUDE_PROJECT_DIR ?? process.cwd())
+	)
 	const tools = actionToolDefinitions(env)
 	const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
 	function send(id: Request['id'] | null, body: { result: unknown } | { error: { code: number; message: string } }) {

@@ -84,6 +84,7 @@ import { requestFactoryBuild, requestFactoryFix } from './factory-work.ts'
 import { recordChildArgs, supervisedRecord, type RecordInput } from './recorder.ts'
 import { liveUi, pluginRoot } from './sessions.ts'
 import { externalRoutes, saveServices, servicesSetting, type RouteTokens } from './settings.ts'
+import { linkEnv } from './links.ts'
 import { decidePermission, explorationPermissions, permissionDecisions } from './permissions.ts'
 import { inputLine } from './ui/hooks.ts'
 import {
@@ -199,7 +200,7 @@ function integer(args: Args, name: string) {
 }
 
 function actionCommand(
-	action: Exclude<ActionName, 'request_work'>,
+	action: Exclude<ActionName, 'request_work' | 'oracle_command'>,
 	read: (args: Args, context: Context) => unknown,
 	launch?: (args: Args) => { allow: string[]; claudeArgs: string[]; session: boolean }
 ) {
@@ -3282,6 +3283,12 @@ export function run(argv: string[], io: Io): Outcome {
 		}
 		// A trigger of a link can request work. Its runner starts after the write, as after a work command.
 		if (command.write && linkTriggers.includes(name)) startLinkedRunners(store, io.env)
+		if (
+			name === 'plan save' &&
+			(reply.status === 'completed' || reply.status === 'needs_decision') &&
+			!liveUi(store.workspace)
+		)
+			dispatchWork(store, linkEnv(io.env), false, 'oracle')
 		if (command.action) reply = actionRecovery(command.action, reply)
 		const code = exitCodeOf(name, args, reply)
 		if (!json && typeof reply.data.content === 'string')

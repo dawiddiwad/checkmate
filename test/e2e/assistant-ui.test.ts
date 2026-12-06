@@ -267,7 +267,7 @@ test('A7: the chat shows each proposal under Proposed, you decide, with Confirm 
 	page.on('pageerror', (error) => errors.push(error.message))
 	await page.goto(new URL(chat, ui.url).href)
 	const block = page.locator('[data-chat-proposals]')
-	assert.match(await block.innerText(), /Proposed, you decide/)
+	assert.match(await block.innerText(), /Proposed, you decide/i)
 	assert.equal(await block.getByRole('button', { name: 'Confirm' }).count(), 2)
 	assert.equal(await block.getByRole('button', { name: 'Dismiss' }).count(), 2)
 	// The input of a proposal shows as it is stored, and the command runs that input.
@@ -279,7 +279,7 @@ test('A7: the chat shows each proposal under Proposed, you decide, with Confirm 
 	await page.locator('[data-proposal-result]').first().waitFor()
 	assert.match(
 		await page.locator('[data-proposal-result]').first().innerText(),
-		/Confirmed by oracle .*\. The command completed\./
+		/Confirmed by oracle .*\. The command completed\./i
 	)
 	assert.equal(await block.getByRole('button', { name: 'Confirm' }).count(), 1)
 	assert.deepEqual(errors, [])

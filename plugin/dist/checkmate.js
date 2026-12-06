@@ -57799,6 +57799,7 @@ data: ${matched.join(",") || "*"}
     });
   }
   function stopAction(request3, form, workId, actor, cookies, again) {
+    if (fromClaim(request3)) return again("A process of a claim cannot stop work. Nothing is recorded.");
     const reason = form.get("reason")?.trim() ?? "";
     if (!reason) return again("Write the reason for the stop.", "reason");
     attempt(again, () => {

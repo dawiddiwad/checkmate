@@ -755,12 +755,7 @@ test('A follow-up that the UI starts waits for the end of a test of the plan who
 	const { workspace, env, ok, start, route, host } = ready
 	await route({ consumer: 'builtin', claimSeconds: 2 })
 	const first = await start('b1')
-	assert.equal((await ok('work', 'wait', first.workId, '--timeout', '60')).state, 'result')
-	// The first runner may already be ending its claim. The second test needs that teardown to finish.
-	await until(
-		() => !existsSync(join(workspace, '.checkmate', 'tmp', 'owned', `${first.workId}.1`)),
-		'The first runner did not end its claim processes.'
-	)
+	assert.equal((await ok('explore', 'wait', first.explorationId, '--timeout', '60')).state, 'completed')
 	await ok(
 		'gap',
 		'answer',

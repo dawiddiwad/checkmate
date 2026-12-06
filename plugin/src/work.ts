@@ -106,7 +106,7 @@ import { driveTurn, turnCheck, turnComplete, turnHarness, turnInput, turnWaits }
 import { usageOf } from './sessions.ts'
 import type { LeaseNeed } from './leases.ts'
 import { claimLease, releaseLeasesOf, workLeases } from './leases.ts'
-import { linkEnv, linkOfWork, resultLinks } from './links.ts'
+import { linkEnv, linkOfWork, resultLinks, reviseEndLink } from './links.ts'
 
 export type WorkBody = Work
 export type WorkType = {
@@ -463,6 +463,7 @@ export function addEvent(
 		canonical(event.detail),
 		operationId
 	)
+	if (terminalSteps.includes(event.step)) reviseEndLink(store, workId, operationId, at)
 	return { at, step: event.step, who: event.who, status, detail: event.detail }
 }
 

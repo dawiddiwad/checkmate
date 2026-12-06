@@ -441,7 +441,7 @@ Checkmate starts at most one runner for each attempt of a work. It marks the att
 | `exploreAgain`          | The result of `qa.explore` of an exploratory plan whose rules are not clean. | The next `qa.explore` on the same build and instance, until the plan has `maxExplorations` explorations on that build.                        |
 
 - A link requests through the same checks as a person. Its actor is `checkmate:link:<name>`. The cause of the work is the trigger work.
-- A repeated trigger write requests nothing more. When an answer arrives after an open reviser saves its revision, completion requests one further revise if the answer is still pending and the link is on.
+- A repeated trigger write requests nothing more. If unapplied answers remain when a revise finishes, fails, is cancelled, or expires, the enabled link requests one more revise. A newer answer can trigger a further request.
 - When a check refuses, the link requests nothing and records the reason. The trigger write still succeeds. The plan page lists the links of the plan with their reasons.
 - `work show` gives `link` for a work that a link requested. The work page shows "Requested by a link".
 - A link never decides for the oracle. It only requests work.

@@ -1303,6 +1303,35 @@ test('Link reviseAfterAnswer: an answer requests one qa.revise with the oracle w
 	assert.equal(after[1].cause, first.work_id)
 })
 
+test('Link reviseAfterAnswer requests one more revise when cancellation leaves an answer unapplied', async ({ t }) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, works } = ready
+	const store = ready.opened()
+	supportTarget(store)
+	supportPlan(store)
+	closeStore(store)
+	await linked(ready, { reviseAfterAnswer: true })
+	await ok([
+		'gap',
+		'answer',
+		'checkout',
+		'G1',
+		'--kind',
+		'defer',
+		'--value',
+		'Out of scope.',
+		'--rationale',
+		'Scope.',
+	])
+	const [first] = await works('qa.revise')
+	await ok(['work', 'cancel', String(first.work_id), '--reason', 'The consumer stopped.'])
+	const revisions = await works('qa.revise')
+	assert.equal(revisions.length, 2)
+	assert.equal(revisions[1].cause, first.work_id)
+	await ok(['work', 'cancel', String(revisions[1].work_id), '--reason', 'Stop the replacement.'])
+	assert.equal((await works('qa.revise')).length, 2)
+})
+
 test('Link exploreAgain: an exploration whose rules are not clean requests the next exploration on its build until the limit, then records why it requested none; off, it requests nothing.', async ({
 	t,
 }) => {

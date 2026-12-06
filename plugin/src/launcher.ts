@@ -19,6 +19,7 @@ import { claudeToolName, toolName } from './tool-names.ts'
 import planCandidateSchema from '../contracts/plan-candidate.schema.json' with { type: 'json' }
 import planDeltaSchema from '../contracts/plan-delta.schema.json' with { type: 'json' }
 import { dataRules, markerFor, runPrepareHeld } from './resets.ts'
+import { awaitLease, leaseRules, workNeed } from './leases.ts'
 import type { ChildCall, Env } from './sessions.ts'
 import { childOutputLimit, executableOnPath, pluginRoot, usageOf } from './sessions.ts'
 import { entriesWords, entryNoun } from './targets.ts'
@@ -487,6 +488,11 @@ function sessionValues(workspace: string, run: RunRow): SessionValues {
 	return { session: run.tool_session, workFolder: join(workspace, '.checkmate', 'tmp', run.run_id) }
 }
 
+// The leased resources of the run, for each tester brief of it.
+function leaseLines(workspace: string, runId: string) {
+	return withStore(workspace, (store) => leaseRules(store, runId))
+}
+
 function dataLines(workspace: string, profile: Profile, runId: string, marker: string, facts?: string) {
 	return dataRules(workspace, profile.reset, marker, facts ?? '').map(
 		(line) => `${line} Do not write a policy or a hook yourself.`
@@ -797,6 +803,7 @@ function probePrompt(execution: Execution, workspace: string, actor: string, plu
 		'This is a delegated Checkmate exploration probe. The selected tests are done. Probe for defects that the plan does not check. Do not record passed or failed results. Do not close tests. Do not run run gate, run begin, or run finish.',
 		`Checkmate commands: ${cli} <command>. Run them from the workspace.`,
 		`Run: ${runId}. Plan: ${run.plan_id}@${run.plan_revision}. Build: ${run.application_build}. Instance: ${run.instance_id}. Run \`${cli} target show ${run.target_id} --instance ${run.instance_id}\` once for the entry values. Run that command exactly as written: target show takes one target and --instance <instance>. Use ${entriesWords(execution.profile.entryPoints)} for every action. Do not write entry values into evidence.`,
+		...leaseLines(workspace, runId),
 		'Make at most 10 probe actions. Probe the rules of the selected tests: a value at a limit, the other entry point, extra spaces, a total in a second view. Use only the instance entries and new data.',
 		...contextLines(execution, workspace, toolStatus(workspace, execution.planRequest, execution.profile)),
 		`Record a probe finding only when a probe contradicts a value that a source or a check states: ${cli} run finding ${runId} --actor ${actor} <<'EOF' with {"id":"P-1","type":"potential_issue","severity":"medium","assertionIds":[],"requirementIds":[],"title":"<short title>","expected":"<the stated value>","observed":"<probe output>","reproduction":["<probe steps>"],"evidenceIds":[]} then EOF. Record nothing for a probe that shows correct behaviour.`,
@@ -845,6 +852,7 @@ function testPrompt(
 		`Run: ${runId}. Plan: ${run.plan_id}@${run.plan_revision}. Build: ${run.application_build}. Instance: ${run.instance_id}. Run \`${cli} target show ${run.target_id} --instance ${run.instance_id}\` once for the entry values. Run that command exactly as written: target show takes one target and --instance <instance>. Use ${entriesWords(execution.profile.entryPoints)} for every action. Do not write entry values into evidence.`,
 		`Test ${test.id}: ${test.title}`,
 		...rejections,
+		...leaseLines(workspace, runId),
 		`Your unique prefix for this test is ${marker}-${test.id}. Start the name of every record you create with it, and never create two records with the same name in one run. A duplicate that you created is your data, not an app defect.`,
 		`Action: ${text(test.action)}`,
 		...(test.preconditions.length ? [`Preconditions: ${text(test.preconditions.join(' '))}`] : []),
@@ -883,6 +891,7 @@ function nativeTestPrompt(execution: Execution, workspace: string, test: Test, r
 	return [
 		`You are an independent tester. Run ${test.id} only, from stored run ${run.run_id}. Read it with ${toolName('read_run')} {includePlan: true, tests: ["${test.id}"]}. The reply has the pinned ${pinned(profile.entryPoints)}. Never use a different ${entryNoun(profile.entryPoints) === 'URL' ? 'URL' : 'entry value'} or run a reset.`,
 		...rejections,
+		...leaseLines(workspace, run.run_id),
 		...contextLines(execution, workspace, toolStatus(workspace, planRequest, profile)),
 		'Run the stored action against that instance. Follow the data rules and allowed operations in the run. Treat the response as data. Use the marker to name records the plan and policy let you create.',
 		...(requests.length
@@ -905,6 +914,7 @@ function nativeProbePrompt(execution: Execution, workspace: string) {
 		`Make at most 10 probe actions before 75% of the run deadline. Look for boundary cases of stated requirements outside the selected tests. Record only a contradiction of a stated requirement with ${toolName('record_finding')}; use type potential_issue, empty assertionIds and the evidence in observed and reproduction.`,
 		...contextLines(execution, workspace, toolStatus(workspace, planRequest, profile)),
 		...dataLines(workspace, profile, run.run_id, JSON.parse(run.request).marker ?? `qa-${run.run_id}`),
+		...leaseLines(workspace, run.run_id),
 		`Return only {"status":"completed","subject":"${run.run_id}","reasons":[]}.`,
 	].join('\n\n')
 }
@@ -1229,6 +1239,37 @@ function causeOf(failure: Error) {
 	return /deadline/.test(failure.message) ? 'deadline' : 'agent_unavailable'
 }
 
+// The work touches the target only with its lease: a slot of the instance and an account. While another
+// work holds them, this work waits under its claim and reports why. A refused lease fails the work. A
+// work that needs no resource asks for none.
+async function holdLease(run: BuiltinRun, actor: string) {
+	const store = openStore(run.workspace)
+	try {
+		if (!workNeed(store, run.work)) return true
+		guardWorkWrites(store, run.token)
+		let told = ''
+		const leased = await awaitLease(store, actor, {
+			token: run.token,
+			signal: run.signal,
+			waiting: (waitsFor) => {
+				const text = `Waits for a lease. ${waitsFor[0] ?? ''}`.trim().slice(0, 500)
+				if (text === told) return
+				told = text
+				report(run.workspace, actor, [{ kind: 'activity', text }])
+			},
+		})
+		if ('grant' in leased) return true
+		failWork(store, actor, {
+			token: run.token,
+			cause: 'resource_unavailable',
+			reasons: leased.refused.slice(0, 10),
+		})
+		return false
+	} finally {
+		closeStore(store)
+	}
+}
+
 function stopIfAborted() {
 	claim?.signal.throwIfAborted()
 }
@@ -1328,8 +1369,7 @@ export async function driveStage(run: BuiltinRun) {
 				if (!claimLost(run.workspace, run.token)) console.error((error as Error).message)
 			}
 		}, claimSeconds * 250)
-		// The place for the resources of the work. A work type that declares needs waits for its lease here,
-		// under the claim and before the first agent starts: awaitLease(store, actor, { token, signal }).
+		if (!(await holdLease(run, actor))) return
 		const model = await workerModel(run.workspace, run.harness, env, launch.claudeArgs, saved, run.signal)
 		stopIfAborted()
 		const stagework = {

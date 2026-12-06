@@ -173,15 +173,7 @@ export async function runPrepareHeld(workspace: string, reset: Reset, marker: st
 	requireCondition(result.ok, result.ok ? '' : result.reason, prepareRecovery)
 }
 
-// prepared is false when Checkmate did not run the prepare command: a consumer that is not built in
-// prepares the data itself, when it starts the test.
-export function dataRules(
-	workspace: string,
-	reset: Reset | null | undefined,
-	marker: string,
-	facts = '',
-	prepared = true
-) {
+export function dataRules(workspace: string, reset: Reset | null | undefined, marker: string, facts = '') {
 	if (!reset) return ['Data: no data policy is recorded for this target. Do not change data.']
 	const lines: string[] = []
 	if (reset.owner === 'checkmate')

@@ -49,6 +49,17 @@ const planBody = {
 	gaps: [],
 }
 
+const gap = {
+	id: 'G1',
+	severity: 'blocking',
+	status: 'open',
+	requirementIds: ['R1'],
+	testIds: ['T1'],
+	question: 'Does the promotion stack with loyalty?',
+	consequence: 'No expected quote total.',
+	decisionId: null,
+}
+
 function command(workspace: string, env: NodeJS.ProcessEnv, args: string[], input = '') {
 	return new Promise<{ code: number | null; body: ReturnType<typeof JSON.parse>; output: string }>(
 		(resolve, reject) => {
@@ -124,8 +135,40 @@ async function prepared(t: TestContext, reset?: string) {
 			? readFileSync(log, 'utf8')
 					.trim()
 					.split('\n')
-					.map((line) => JSON.parse(line) as { role: string; work: string })
+					.map((line) => JSON.parse(line) as { role: string; work: string; prompt: string })
 			: []
+	// Another work holds the slot of shop/local: a person claims a qa.plan of the plan other and takes its lease.
+	const holdSlot = async () => {
+		await ok([
+			'plan',
+			'open',
+			'other',
+			'--target',
+			'shop@1',
+			'--objective',
+			'Check the list.',
+			'--source',
+			'ticket.md',
+		])
+		await route({ consumer: 'human' })
+		const holder = await ok(['qa', 'plan', 'other', '--build', 'b1'])
+		const { token } = await ok(['work', 'claim', holder.workId, '--consumer', 'ada', '--kind', 'human'])
+		assert.equal((await ok(['lease', 'request', '--token', token])).lease, 'granted')
+		await route({ consumer: 'builtin' })
+		return holder.workId as string
+	}
+	const activities = async (workId: string) =>
+		(
+			await query(
+				`SELECT i.value ->> '$.text' AS text FROM work_events e, json_each(e.detail, '$.items') i WHERE e.work_id = '${workId}' AND e.step = 'progress'`
+			)
+		).map((row) => String(row.text))
+	const leaseSteps = async (workId: string) =>
+		(
+			await query(
+				`SELECT e.step FROM leases l JOIN lease_events e ON e.lease_id = l.lease_id WHERE l.work_id = '${workId}' ORDER BY e.rowid`
+			)
+		).map((row) => String(row.step))
 	await ok([
 		'setup',
 		'--url',
@@ -147,7 +190,28 @@ async function prepared(t: TestContext, reset?: string) {
 		'--source',
 		'ticket.md',
 	])
-	return { workspace, env, run, ok, query, route, runReady, sleeper, workers }
+	return {
+		workspace,
+		env,
+		run,
+		ok,
+		query,
+		route,
+		runReady,
+		sleeper,
+		workers,
+		holdSlot,
+		activities,
+		leaseSteps,
+	}
+}
+
+async function until(done: () => boolean | Promise<boolean>, message: string, milliseconds = 30000) {
+	const deadline = Date.now() + milliseconds
+	while (!(await done())) {
+		assert.ok(Date.now() < deadline, message)
+		await new Promise((resolve) => setTimeout(resolve, 100))
+	}
 }
 
 function alive(pid: number) {
@@ -632,4 +696,132 @@ test('Q9: a wait on a work whose runner stopped before it claimed returns at onc
 	)
 	assert.match(waited.body.reasons.join(' '), /its runner stopped before it claimed/)
 	assert.equal(waited.body.hint, `Run checkmate work run ${workId}.`)
+})
+
+// Each run of the reset command is one line: hook when the grant of a lease ran it, plain otherwise.
+const resetScript = `import { appendFileSync } from 'node:fs'
+appendFileSync('resets.log', (process.env.CHECKMATE_HOOK ? 'hook ' : 'plain ') + process.env.CHECKMATE_MARKER + '\\n')
+`
+
+test('A qa.execute work waits under its claim while another work holds the slot of its instance, and starts its tester when the slot is free; its grant runs no reset — two runs that erase the data of each other.', async ({
+	t,
+}) => {
+	const { workspace, ok, runReady, workers, holdSlot, activities, leaseSteps } = await prepared(t, 'node reset.mjs')
+	writeFileSync(join(workspace, 'reset.mjs'), resetScript)
+	await runReady()
+	const holder = await holdSlot()
+	const requested = await ok(['qa', 'execute', 'run-1'])
+	const waits = `Waits for a lease. Work ${holder} holds a slot of shop/local.`
+	await until(
+		async () => (await activities(requested.workId)).includes(waits),
+		'The work did not report that it waits for a lease.'
+	)
+	assert.equal((await ok(['work', 'show', requested.workId])).state, 'claimed')
+	const board = await ok(['lease', 'list'])
+	assert.deepEqual(
+		[board.held, board.waiting].map((items: Array<{ workId: string }>) => items.map((item) => item.workId)),
+		[[holder], [requested.workId]]
+	)
+	assert.deepEqual(workers(), [], 'A tester started while another work held the slot.')
+	await ok(['work', 'cancel', holder, '--reason', 'Done.'])
+	const done = await ok(['work', 'wait', requested.workId, '--timeout', '60'])
+	assert.deepEqual([done.status, done.completion], ['completed', 'completed'], JSON.stringify(done))
+	assert.ok(
+		workers().some((worker) => worker.role === 'execute'),
+		'The tester did not start.'
+	)
+	assert.deepEqual((await ok(['lease', 'list'])).held, [])
+	const steps = await leaseSteps(requested.workId)
+	assert.ok(steps.includes('granted'), JSON.stringify(steps))
+	assert.ok(!steps.includes('preparing') && !steps.includes('prepared'), JSON.stringify(steps))
+	const resets = readFileSync(join(workspace, 'resets.log'), 'utf8').trim().split('\n')
+	assert.ok(
+		resets.every((line) => line.startsWith('plain ')),
+		resets.join('\n')
+	)
+})
+
+test('A qa.execute work names its leased account in the brief of each tester; with no free account of a required kind the work fails as resource_unavailable.', async ({
+	t,
+}) => {
+	const { workspace, env, ok, run, runReady, workers } = await prepared(t)
+	await runReady()
+	await ok(['target', 'lease', 'set', 'shop', 'account', '--per', 'tester'])
+	await ok(['target', 'resource', 'add', 'shop', 'local', 'account', 'acc1'])
+	const [, , reply] = await mcpCalls(workspace, env, [
+		['checkmate_request_work', { type: 'qa.execute', subject: 'run-1', waitSeconds: 60 }],
+	])
+	const done = reply.result.structuredContent
+	assert.deepEqual([done.status, done.completion], ['completed', 'completed'], JSON.stringify(done))
+	const testers = workers().filter((worker) => ['execute', 'probe'].includes(worker.role))
+	assert.deepEqual([...new Set(testers.map((worker) => worker.role))].sort(), ['execute', 'probe'])
+	for (const tester of testers)
+		assert.match(tester.prompt, /Leased account: acc1\. Use only this account\./, tester.role)
+	await ok(['target', 'resource', 'retire', 'shop', 'local', 'account', 'acc1'])
+	await ok(['run', 'begin', 'run-2', 'ticket@1', '--build', 'b2', '--tests', 'T1'])
+	const refused = await run(['qa', 'execute', 'run-2', '--wait', '60'])
+	assert.equal(refused.code, 1, refused.output)
+	assert.deepEqual([refused.body.state, refused.body.cause], ['failed', 'resource_unavailable'], refused.output)
+	assert.match(refused.body.reasons.join(' '), /needs 1 of the kind account/)
+})
+
+test('qa.setup and qa.revise ask for no lease: they do not wait while another work holds the slot, and a lease request under their claim is refused.', async ({
+	t,
+}) => {
+	const { ok, run, route, query, holdSlot, activities } = await prepared(t, 'node reset.mjs')
+	const holder = await holdSlot()
+	const setup = await ok(['qa', 'setup', 'shop', '--wait', '60'])
+	assert.equal(setup.status, 'completed', JSON.stringify(setup))
+	await ok(['plan', 'save', 'ticket'], JSON.stringify({ ...planBody, gaps: [gap] }))
+	await ok([
+		'gap',
+		'answer',
+		'ticket',
+		'G1',
+		'--kind',
+		'clarify',
+		'--value',
+		'Yes.',
+		'--source',
+		'oracle',
+		'--rationale',
+		'Product decision.',
+	])
+	const revise = await ok(['qa', 'revise', 'ticket', '--wait', '60'])
+	assert.equal(revise.status, 'completed', JSON.stringify(revise))
+	for (const workId of [setup.workId, revise.workId]) {
+		assert.deepEqual(await query(`SELECT lease_id FROM leases WHERE work_id = '${workId}'`), [])
+		assert.ok(!(await activities(workId)).some((text) => text.startsWith('Waits for a lease.')))
+	}
+	assert.deepEqual(
+		(await ok(['lease', 'list'])).held.map((item: { workId: string }) => item.workId),
+		[holder]
+	)
+	await route({ consumer: 'human' })
+	const requested = await ok(['qa', 'setup', 'shop'])
+	const { token } = await ok(['work', 'claim', requested.workId, '--consumer', 'ada', '--kind', 'human'])
+	const refused = await run(['lease', 'request', '--token', token])
+	assert.equal(refused.code, 1, refused.output)
+	assert.match(refused.output, new RegExp(`Work ${requested.workId} of the type qa.setup asks for no resource\\.`))
+})
+
+test('A qa.plan work waits under its claim while another work holds the slot of its instance, and plans when the slot is free.', async ({
+	t,
+}) => {
+	const { ok, workers, holdSlot, activities, leaseSteps } = await prepared(t, 'node reset.mjs')
+	const holder = await holdSlot()
+	const requested = await ok(['qa', 'plan', 'ticket', '--build', 'b1'])
+	await until(
+		async () =>
+			(await activities(requested.workId)).includes(
+				`Waits for a lease. Work ${holder} holds a slot of shop/local.`
+			),
+		'The work did not report that it waits for a lease.'
+	)
+	assert.deepEqual(workers(), [], 'A planner started while another work held the slot.')
+	await ok(['work', 'cancel', holder, '--reason', 'Done.'])
+	const done = await ok(['work', 'wait', requested.workId, '--timeout', '60'])
+	assert.equal(done.status, 'completed', JSON.stringify(done))
+	const steps = await leaseSteps(requested.workId)
+	assert.ok(steps.includes('granted') && !steps.includes('preparing'), JSON.stringify(steps))
 })

@@ -61,6 +61,9 @@ import {
 	executeCheck,
 	executeComplete,
 	executeInput,
+	executeNeeds,
+	noNeeds,
+	planNeeds,
 	planCheck,
 	planComplete,
 	planInput,
@@ -105,7 +108,8 @@ export type WorkType = {
 	// The reason why the built-in consumer cannot run this work, when its request did not prepare a local run.
 	notLocal?: (store: Store, work: WorkBody) => string | undefined
 	// What the work needs before it can touch the target. A consumer asks for it with one lease call.
-	needs?: (store: Store, work: WorkBody) => LeaseNeed
+	// Undefined when the work touches no instance: it asks for no lease.
+	needs?: (store: Store, work: WorkBody) => LeaseNeed | undefined
 }
 export type BuiltinRun = {
 	workspace: string
@@ -151,6 +155,7 @@ export const workTypes: WorkTypes = {
 		run: driveStage,
 		harness: stageHarness,
 		notLocal: stageNotLocal,
+		needs: noNeeds,
 	},
 	'qa.plan': {
 		input: planInput,
@@ -159,6 +164,7 @@ export const workTypes: WorkTypes = {
 		run: driveStage,
 		harness: stageHarness,
 		notLocal: stageNotLocal,
+		needs: planNeeds,
 	},
 	'qa.revise': {
 		input: reviseInput,
@@ -167,6 +173,7 @@ export const workTypes: WorkTypes = {
 		run: driveStage,
 		harness: stageHarness,
 		notLocal: stageNotLocal,
+		needs: noNeeds,
 	},
 	'qa.execute': {
 		input: executeInput,
@@ -175,6 +182,7 @@ export const workTypes: WorkTypes = {
 		run: driveStage,
 		harness: stageHarness,
 		notLocal: stageNotLocal,
+		needs: executeNeeds,
 	},
 }
 

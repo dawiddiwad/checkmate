@@ -518,10 +518,15 @@ export function claimLease(store: Store, workId: string, claim: number): 'grante
 	return states.includes('waiting') ? 'waiting' : null
 }
 
+// What the work needs, or undefined when it touches no instance and asks for no lease.
+export function workNeed(store: Store, body: WorkBody) {
+	return Object.hasOwn(workTypes, body.type) ? workTypes[body.type].needs?.(store, body) : undefined
+}
+
 function needOf(store: Store, body: WorkBody): LeaseNeed {
-	const needs = Object.hasOwn(workTypes, body.type) ? workTypes[body.type].needs : undefined
-	requireCondition(needs, `Work type ${body.type} asks for no resource.`)
-	return needs(store, body)
+	const need = workNeed(store, body)
+	requireCondition(need, `Work ${body.workId} of the type ${body.type} asks for no resource.`)
+	return need
 }
 
 function resourceOf(store: Store, lease: Lease) {

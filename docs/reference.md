@@ -559,7 +559,7 @@ After the finish of `qa.execute` by another consumer, the next start or `checkma
 
 ### Leases
 
-A work holds its leases before it touches the target. A lease is one unit of a resource: a slot of the instance, or one resource of a kind, for example one test account. The `qa.explore` and `qa.follow` work types need leases. Checkmate derives the need from the work: the instance, the number of testers, and whether the grant prepares the data. The call gives only the claim token.
+A work holds its leases before it touches the target. A lease is one unit of a resource: a slot of the instance, or one resource of a kind, for example one test account. These work types need leases: `qa.explore`, `qa.follow`, `qa.plan`, and `qa.execute`. A `qa.plan` work and a `qa.execute` work need a slot of their instance and one account, and their grant prepares nothing. A `qa.setup` work and a `qa.revise` work touch no instance and ask for no lease. Checkmate derives the need from the work: the instance, the number of testers, and whether the grant prepares the data. The call gives only the claim token.
 
 ```sh
 checkmate lease request [--token <token>]
@@ -627,7 +627,7 @@ These are the known limits:
 - A waiting consumer must ask again. Checkmate does not call a consumer when a resource is free.
 - A hook process that Checkmate cannot end holds its resource: a process that survives SIGKILL, or a process whose environment lost `CHECKMATE_HOOK`. Checkmate cannot see the second kind. End such a process by hand, then run `checkmate work recover`.
 - `checkmate work recover` cannot end a process that it cannot prove. It reports the process, and the resource stays held until a person ends the process and runs the command again. When it reports a record in `.checkmate/tmp/owned/` or `.checkmate/tmp/hooks/` that it cannot read, do this: find the processes of that work with `ps`, end each one, delete the record file, and run `checkmate work recover` again. Delete the record only when no process of the work is left.
-- `run begin` is not work yet. A run asks for no lease and holds no slot, so a run and a test on one instance are not serialized.
+- A run holds a slot only while its `qa.execute` work has its claim. `run begin` runs the prepare command, and `run finish` runs the cleanup command, as before. These two commands run outside the lease: a `run begin` on an instance with one slot can reset the data while another work holds the slot, and the cleanup at `run finish` is not a debt of a lease. Do not begin a run on an instance while `lease list` shows a holder. A later version moves the prepare and the cleanup of a run to the grant and the end of the `qa.execute` lease. The reset before each test runs in the runner, as a process of the claim, under the slot.
 - A test in a Claude Code session (`--session`) is not work. Its start runs the prepare command and asks for no lease.
 
 ## Record and limits

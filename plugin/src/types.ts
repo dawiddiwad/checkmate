@@ -547,6 +547,7 @@ export type JournalCriterion = {
 	verdict?: 'ok' | 'wrong'
 	saw?: string
 	area?: string
+	ruleSha256?: string
 }
 
 export type JournalDefect = {

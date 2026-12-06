@@ -5,7 +5,7 @@ import { requireBuild, requireCondition, requireText, requireWellFormed, revisio
 import { openPlanGaps, planApproval, planCandidate, planRequest, planRevision, storeEdit } from './plans.ts'
 import { resultAcceptance, runResult, runState } from './runs.ts'
 import { approvalLabel, explorationStates, mergedEntries, planFollowActions, planStatus } from './views.ts'
-import { planRules } from './rules.ts'
+import { planRules, ruleTextSha256 } from './rules.ts'
 import { criteriaOnBuild, criterionCounts, planClaims, planQuestions } from './journal.ts'
 import { planMode } from './plan-mode.ts'
 
@@ -103,14 +103,22 @@ export function cleanRules(store: Store, planId: string, build: string) {
 		? planRevision(store, planId).plan
 		: null
 	const criteria = criteriaOnBuild(store, planId, build, keep)
-	const basis = rules.map((rule) => ({
-		rule: rule.id,
-		text: rule.text,
-		testIds: (plan?.tests ?? []).filter((test) => test.requirementIds.includes(rule.id)).map((test) => test.id),
-		verdicts: criteria
-			.filter((entry) => entry.rule === rule.id && entry.verdict)
-			.map((entry) => ({ explorationId: entry.explorationId, entry: entry.id, saw: entry.saw ?? null })),
-	}))
+	const basis = rules.map((rule) => {
+		const ruleSha256 = ruleTextSha256(rule.text)
+		return {
+			rule: rule.id,
+			text: rule.text,
+			testIds: (plan?.tests ?? []).filter((test) => test.requirementIds.includes(rule.id)).map((test) => test.id),
+			verdicts: criteria
+				.filter((entry) => entry.rule === rule.id && entry.verdict && entry.ruleSha256 === ruleSha256)
+				.map((entry) => ({
+					explorationId: entry.explorationId,
+					entry: entry.id,
+					ruleSha256,
+					saw: entry.saw ?? null,
+				})),
+		}
+	})
 	if (!plan) reasons.push(`Plan ${planId} has no revision.`)
 	else reasons.push(...revisionReasons(store, planId, plan, build, basis, criteria))
 	return { build, explorationId: latest.explorationId, clean: !reasons.length, reasons, basis }
@@ -121,7 +129,7 @@ function revisionReasons(
 	planId: string,
 	plan: Plan,
 	build: string,
-	basis: Array<{ rule: string; testIds: string[] }>,
+	basis: Array<{ rule: string; text: string; testIds: string[] }>,
 	criteria: ReturnType<typeof criteriaOnBuild>
 ) {
 	const reasons: string[] = []
@@ -134,9 +142,14 @@ function revisionReasons(
 	for (const test of plan.tests)
 		if (test.readiness !== 'ready' || !test.assertions.length) reasons.push(`Test ${test.id} is not ready.`)
 	for (const item of basis) {
-		const entries = criteria.filter((entry) => entry.rule === item.rule)
+		const tested = criteria.filter((entry) => entry.rule === item.rule && entry.verdict)
+		const entries = tested.filter((entry) => entry.ruleSha256 === ruleTextSha256(item.text))
 		const { right, wrong } = criterionCounts(entries)
 		if (wrong > 0) reasons.push(`Rule ${item.rule} has a wrong verdict on build ${build}.`)
+		else if (right === 0 && tested.length)
+			reasons.push(
+				`Rule ${item.rule} changed after build ${build} was explored. No exploration tested its current text.`
+			)
 		else if (right === 0) reasons.push(`Rule ${item.rule} has no verdict on build ${build}.`)
 		else if (entries.some((entry) => entry.verdict === 'ok' && !entry.saw?.trim()))
 			reasons.push(`The verdict of rule ${item.rule} on build ${build} has no evidence.`)

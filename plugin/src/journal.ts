@@ -5,7 +5,7 @@ import { decideWait } from './work.ts'
 import { triageWait } from './oracle.ts'
 import { Refusal, requireCondition, requireWellFormed, schemaProblems, unusedId } from './contracts.ts'
 import { recordApproval } from './plans.ts'
-import { explorationRules, outsideRule } from './rules.ts'
+import { explorationRules, outsideRule, ruleTextSha256 } from './rules.ts'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
@@ -55,6 +55,7 @@ export type Entry = {
 	label?: string
 	confirms?: string
 	refutes?: string
+	ruleSha256?: string
 }
 export type Row = Entry & { seq: number; actor: string; at: string; ref: string; explorationId: string }
 export type Journal = ReturnType<typeof journal>
@@ -528,7 +529,15 @@ function checkedEntry(
 	}
 }
 
-export function insertEntry(store: Store, explorationId: string, entry: Entry, actor: string, operationId: string) {
+function withRuleSha256(store: Store, explorationId: string, entry: Entry): Entry {
+	if (entry.kind !== 'criterion') return entry
+	const { ruleSha256: _, ...given } = entry
+	const rule = explorationRules(store, explorationId).find((item) => item.id === entry.rule)
+	return rule ? { ...given, ruleSha256: ruleTextSha256(rule.text) } : given
+}
+
+export function insertEntry(store: Store, explorationId: string, given: Entry, actor: string, operationId: string) {
+	const entry = withRuleSha256(store, explorationId, given)
 	execute(
 		store,
 		'INSERT INTO journal_entries (exploration_id, entry_id, kind, build, body, actor, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',

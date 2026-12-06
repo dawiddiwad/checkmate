@@ -1,3 +1,4 @@
+import type { WriteTarget } from './store.ts'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import {
@@ -48,8 +49,7 @@ import {
 	oraclePermitInput,
 	oracleTriageInput,
 } from './oracle.ts'
-import { oracleDecisions, type PersonCommand } from './actor.ts'
-import { endHeld, endOwned, ownerName, refreshOwned, startOwning, stopOwning, whyNotPerson } from './processes.ts'
+import { endHeld, endOwned, ownerName, refreshOwned, startOwning, stopOwning } from './processes.ts'
 import type { Ended } from './processes.ts'
 import {
 	endFailed,
@@ -107,6 +107,7 @@ import { claimLease, releaseLeasesOf, workLeases } from './leases.ts'
 
 export type WorkBody = Work
 export type WorkType = {
+	writes?: readonly string[]
 	input: (value: unknown) => unknown
 	check: (store: Store, work: WorkBody, reply: unknown) => string[]
 	complete?: (
@@ -153,12 +154,34 @@ export type BuiltinRun = {
 }
 export type WorkTypes = Record<string, WorkType>
 export const workTypes: WorkTypes = {
-	'oracle.answer': { input: oracleAnswerInput, check: oracleCheck },
-	'oracle.approve': { input: oracleApproveInput, check: oracleCheck },
-	'oracle.accept': { input: oracleAcceptInput, check: oracleCheck },
-	'oracle.triage': { input: oracleTriageInput, check: oracleCheck },
-	'oracle.permit': { input: oraclePermitInput, check: oracleCheck },
+	'oracle.answer': {
+		writes: ['gap answer'],
+		input: oracleAnswerInput,
+		check: oracleCheck,
+	},
+	'oracle.approve': {
+		writes: ['plan approve', 'plan reject'],
+		input: oracleApproveInput,
+		check: oracleCheck,
+	},
+	'oracle.accept': {
+		writes: ['result accept', 'result reject'],
+		input: oracleAcceptInput,
+		check: oracleCheck,
+	},
+	'oracle.triage': {
+		writes: ['claim accept', 'claim reject'],
+		input: oracleTriageInput,
+		check: oracleCheck,
+	},
+	'oracle.permit': {
+		writes: ['explore permit', 'request permit'],
+		input: oraclePermitInput,
+		check: oracleCheck,
+	},
 	'qa.explore': {
+		writes: ['plan save', 'log', 'record'],
+
 		input: exploreInput,
 		check: exploreCheck,
 		complete: exploreComplete,
@@ -172,6 +195,8 @@ export const workTypes: WorkTypes = {
 		needs: exploreNeeds,
 	},
 	'qa.follow': {
+		writes: ['log', 'record'],
+
 		input: followInput,
 		check: followCheck,
 		complete: followComplete,
@@ -185,6 +210,8 @@ export const workTypes: WorkTypes = {
 		needs: exploreNeeds,
 	},
 	'qa.setup': {
+		writes: ['target save'],
+
 		input: setupInput,
 		check: setupCheck,
 		complete: setupComplete,
@@ -194,6 +221,8 @@ export const workTypes: WorkTypes = {
 		needs: noNeeds,
 	},
 	'qa.plan': {
+		writes: ['plan save', 'explore open', 'log'],
+
 		input: planInput,
 		check: planCheck,
 		complete: planComplete,
@@ -203,6 +232,8 @@ export const workTypes: WorkTypes = {
 		needs: planNeeds,
 	},
 	'qa.revise': {
+		writes: ['plan revise'],
+
 		input: reviseInput,
 		check: reviseCheck,
 		complete: reviseComplete,
@@ -212,6 +243,8 @@ export const workTypes: WorkTypes = {
 		needs: noNeeds,
 	},
 	'qa.execute': {
+		writes: ['run check', 'run close', 'run finding', 'run gap'],
+
 		input: executeInput,
 		check: executeCheck,
 		complete: executeComplete,
@@ -592,8 +625,8 @@ export function claimWork(store: Store, actor: string | undefined, input: NonNul
 	const reply = write(
 		store,
 		{ actor, command: 'work claim', subject: input.workId, input: { ...input, kind } },
-		(operationId, at) =>
-			insertClaim(store, input.workId, token, operationId, at, (store, body) => {
+		(operationId, at) => {
+			return insertClaim(store, input.workId, token, operationId, at, (store, body) => {
 				requireCondition(
 					isRouted(body.type),
 					`Work type ${body.type} has no route. Core owns the assistant, and only its runner claims it.`
@@ -615,6 +648,7 @@ export function claimWork(store: Store, actor: string | undefined, input: NonNul
 						(kind === 'human' ? humanClaimSecondsOf(store, body.type) : claimSecondsOf(store, body.type)),
 				}
 			})
+		}
 	)
 	return { ...reply, data: { ...reply.data, token } }
 }
@@ -681,8 +715,8 @@ export function claimBuiltinWork(store: Store, workId: string, startedFor?: numb
 			subject: workId,
 			input: { workId, kind: 'builtin', attempt: startedFor ?? null },
 		},
-		(operationId, at) =>
-			insertClaim(store, workId, token, operationId, at, (store, body, attempt, at) => {
+		(operationId, at) => {
+			return insertClaim(store, workId, token, operationId, at, (store, body, attempt, at) => {
 				requireCondition(
 					startedFor === undefined || startedFor === attempt,
 					`Work ${workId} has ${attempt} claims. This runner was started after ${startedFor} claims.`,
@@ -700,6 +734,7 @@ export function claimBuiltinWork(store: Store, workId: string, startedFor?: numb
 					harness,
 				}
 			})
+		}
 	)
 	return { ...reply, data: { ...reply.data, token } }
 }
@@ -774,62 +809,48 @@ export function requireClaimNumber(store: Store, token: string, expected: number
 }
 
 export function guardWorkWrites(store: Store, token: string) {
-	liveClaim(store, token)
 	store.work = (at) => liveClaim(store, token, new Date(at)).body.workId
 }
 
-// A runner gives each process that it starts the owner mark of its claim, and each stage worker a role.
-// So a process with one of them is an agent of a claim, not a person.
-export function ofClaim(env: Env) {
-	return env[ownerName] !== undefined || env.CHECKMATE_TOOL_ROLE !== undefined
-}
-
-// The rule of the writes of a process. With a claim token, each write is under the live claim. An agent
-// of a claim that has no token writes nothing: it does not write as a person.
 export function guardWrites(store: Store, env: Env) {
-	if (env.CHECKMATE_WORK) return guardWorkWrites(store, env.CHECKMATE_WORK)
-	if (ofClaim(env))
-		store.work = () => {
-			throw new Refusal(
-				'prohibited',
-				'This process belongs to a claim, and it has no claim token.',
-				'Set CHECKMATE_WORK to the token of the claim.'
+	const token = env.CHECKMATE_WORK
+	if (token === undefined) return
+	guardWorkWrites(store, token)
+	store.authorize = (at, operation) => {
+		const { body } = liveClaim(store, token, new Date(at))
+		if (body.type === 'assistant.turn') return
+		requireCondition(
+			workTypes[body.type]?.writes?.includes(operation.command) && ownWrite(store, body, operation),
+			`The claim token is for work ${body.workId}. It cannot write ${operation.command} for ${operation.subject}.`
+		)
+	}
+}
+
+function ownWrite(store: Store, work: WorkBody, operation: WriteTarget) {
+	// The Oracle decision checks the exact dedupe key of the wait inside the same write.
+	if (workService(work.type) === 'oracle') return true
+	const { explorationId, build, instance } = work.input as {
+		explorationId?: string
+		build?: string
+		instance?: string
+	}
+	if (operation.command === 'log' || operation.command === 'record') {
+		if (work.type !== 'qa.plan') return operation.subject === explorationId
+		return Boolean(
+			one(
+				store,
+				`SELECT 1 FROM explorations x JOIN operations o ON o.id = x.operation_id
+			  WHERE x.exploration_id = ? AND o.work_id = ?`,
+				operation.subject,
+				work.workId
 			)
-		}
-}
-
-// Why this process is not established as a person: its environment has a variable of a claim, or one of
-// its ancestors is an agent of a claim. Undefined when it is established.
-function whyNotPersonHere(env: Env, workspace: string) {
-	const variable = [ownerName, 'CHECKMATE_TOOL_ROLE', 'CHECKMATE_WORK'].find((name) => env[name] !== undefined)
-	if (variable) return `This process has ${variable}, so it is an agent of a claim.`
-	return whyNotPerson(workspace, [process.pid])
-}
-
-function refusePerson(command: string, reason: string) {
-	return new Refusal(
-		'prohibited',
-		`Only a person runs checkmate ${command}. ${reason}`,
-		'A person runs this command in a shell of their own. A command that the review UI runs for you needs a review UI that you started yourself, not from an agent.'
-	)
-}
-
-// The commands of a person. Checkmate runs one only when it has established that this process is not an
-// agent of a claim, with or without a token.
-// A decision of the oracle under a work token, with no other variable of a claim, goes on to its write: the
-// write accepts only the token of the answer work of that wait (requireDecisionClaim).
-export function requirePerson(name: PersonCommand, env: Env, workspace: string) {
-	if (oracleDecisions.includes(name) && env.CHECKMATE_WORK !== undefined && !ofClaim(env)) return
-	const reason = whyNotPersonHere(env, workspace)
-	if (reason) throw refusePerson(name, reason)
-}
-
-// The runner of a claim. A runner that Checkmate started has the owner mark that it was started for, so it
-// runs exactly that claim. Any other process that runs it must be a person.
-export function requireRunner(env: Env, workspace: string, runs: string) {
-	if (env[ownerOfName] === runs && env[ownerName] !== undefined) return
-	const reason = whyNotPersonHere(env, workspace)
-	if (reason) throw refusePerson('work run', reason)
+		)
+	}
+	if (operation.command === 'explore open') {
+		const input = operation.input as { build: string; instance?: string }
+		return operation.subject === work.subject && input.build === build && input.instance === instance
+	}
+	return operation.subject === work.subject
 }
 
 // The open work of a QA type for a subject.
@@ -1197,8 +1218,8 @@ function requireRoutedDecision(store: Store, type: string, claim: WorkClaim) {
 	if (!guardedTypes.includes(type) || claim.kind === 'human') return
 	const route = routeOf(store, type)
 	requireCondition(
-		route.consumer === claim.kind,
-		`${type} is guarded. Its route is ${route.consumer}, so a ${claim.kind} consumer cannot decide it.`,
+		route.consumer === claim.kind && (route.consumer !== 'external' || route.name === claim.consumer),
+		`${type} is guarded. Its route is ${route.consumer}, so ${claim.consumer} cannot decide it.`,
 		`Give ${type} its own route in Settings > Services, or decide with no claim token, as a person.`
 	)
 }
@@ -1213,22 +1234,13 @@ export function requireDecisionClaim(store: Store, at: string, wait: Wait) {
 	const under = store.work?.(at)
 	if (under === undefined) return
 	const held = loadWork(store, under, new Date(at))
-	requireCondition(
-		workService(held.body.type) !== 'assistant',
-		`The assistant does not decide for the oracle. The claim token is for work ${under}.`,
-		'The assistant proposes the decision. A person confirms it in the chat.'
-	)
+	if (held.body.type === 'assistant.turn') return
 	if (held.body.type === wait.type && held.body.dedupeKey === wait.key)
 		return requireRoutedDecision(store, wait.type, held.state.claim!)
-	requireCondition(
-		workService(held.body.type) !== 'oracle',
+	throw new Refusal(
+		'prohibited',
 		`The claim token is for work ${under}. It cannot decide another wait.`,
 		'Claim the work of this decision, or decide with no claim token.'
-	)
-	requireCondition(
-		!guardedTypes.includes(wait.type),
-		`${wait.type} is guarded. A consumer decides it only under a claim of its own work.`,
-		'Decide with no claim token, as a person.'
 	)
 }
 
@@ -1819,6 +1831,7 @@ export function startWorkRunner(workspace: string, workId: string, attempt: numb
 					// process of the claim too.
 					env: {
 						...env,
+						CHECKMATE_WORK: undefined,
 						[ownerName]: randomBytes(16).toString('hex'),
 						[ownerOfName]: `${workId}.${attempt}`,
 					},
@@ -1975,7 +1988,7 @@ export function unfence(
 ) {
 	const { workId, claim } = fence
 	const guard = store.work
-	store.work = () => workId
+	store.work = (at) => (cause === 'person' ? guard?.(at) : undefined) ?? workId
 	let reply: Reply
 	try {
 		reply = write(
@@ -2132,14 +2145,17 @@ function failBuiltin(workspace: string, consumer: string, token: string, reason:
 	})
 }
 
-function claimForRun(workspace: string, workId: string, attempt: number | undefined) {
+function claimForRun(workspace: string, workId: string, env: Env, attempt: number | undefined) {
 	try {
-		const reply = withStore(workspace, (store) => claimBuiltinWork(store, workId, attempt))
+		const reply = withStore(workspace, (store) => {
+			guardWrites(store, env)
+			return claimBuiltinWork(store, workId, attempt)
+		})
 		const data = reply.data as { consumer: string; harness: Harness; token: string; claim: number }
 		const body = withStore(workspace, (store) => loadWork(store, workId, new Date()).body)
 		return { ...data, body }
 	} catch (error) {
-		if (error instanceof Refusal && attempt !== undefined)
+		if (error instanceof Refusal && attempt !== undefined && env.CHECKMATE_WORK === undefined)
 			rmSync(markerPath(workspace, workId, attempt), { force: true })
 		throw error
 	}
@@ -2153,7 +2169,7 @@ export async function runWork(
 	stopSeconds = 10,
 	attempt?: number
 ) {
-	const { consumer, harness, body, token, claim } = claimForRun(workspace, workId, attempt)
+	const { consumer, harness, body, token, claim } = claimForRun(workspace, workId, env, attempt)
 	// The dispatcher gave this runner the owner mark of the claim. A runner that a person starts makes one.
 	const owner =
 		attempt !== undefined && env[ownerOfName] === `${workId}.${attempt}` && env[ownerName]

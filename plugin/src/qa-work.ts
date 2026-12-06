@@ -4,12 +4,11 @@ import type { WorkBody } from './work.ts'
 import type { LeaseNeed } from './leases.ts'
 import type { Harness } from './pi.ts'
 import type { Env } from './sessions.ts'
-import { all, completed, one, write } from './store.ts'
+import { authorizeBeforeEffects, all, completed, one, write } from './store.ts'
 import { requireBuild, requireCondition, requireWellFormed, uncoveredRequirements, validate } from './contracts.ts'
 import {
 	endLostProcesses,
 	insertWork,
-	ofClaim,
 	openDuplicate,
 	reserveRunner,
 	settleWork,
@@ -62,8 +61,6 @@ export type QaRequest = {
 }
 
 type Saved = { id: string; response: string }
-
-const workerActor = /^(pi|claude):qa\.(setup|plan|revise|execute)$/
 
 export function setupInput(value: unknown) {
 	return validate('work-qa-setup', value)
@@ -405,52 +402,46 @@ export function requestedQaWork(store: Store, workId: string, type: QaType, subj
 // Requests one QA stage. Every check that decides the request runs in its write transaction. The
 // requester starts the runner that the transaction reserved.
 export function requestQaWork(store: Store, actor: string | undefined, request: QaRequest, env: Env): Reply {
+	const { type, subject } = request
+	const command = `qa ${type.slice(3)}`
+	authorizeBeforeEffects(store, { command, subject })
 	settleWork(store)
 	endLostProcesses(store)
-	const { type, subject } = request
 	const key = `${type}:${subject}`
 	let reserved = false
-	const reply = write(
-		store,
-		{ actor, command: `qa ${type.slice(3)}`, subject, input: request },
-		(operationId, at, writer) => {
-			const open = openDuplicate(store, type, key, new Date(at))
-			if (open) {
-				const local = Boolean((open.body.input as { launch?: Launch }).launch)
-				return {
-					reply: requestReply(open.body, false, local ? 'builtin' : routeOf(store, type).consumer),
-					subjects: [],
-				}
-			}
-			requireCondition(
-				!ofClaim(env) && !workerActor.test(env.CHECKMATE_ACTOR ?? ''),
-				'A worker cannot request QA work.'
-			)
-			const input = subjectInput(store, request)
-			requireNoLostProcesses(store)
-			const route = routeOf(store, type)
-			const builtin = route.consumer === 'builtin'
-			if (!builtin)
-				requireWellFormed(
-					!request.allow.length && !request.claudeArgs.length && request.timeoutSeconds === undefined,
-					`${type} goes to the ${route.consumer} consumer. --allow, --claude-arg and --timeout apply only to the built-in consumer.`
-				)
-			const launch = builtin ? { launch: launchOf(store, request, env) } : {}
-			const { body } = insertWork(store, operationId, at, writer, {
-				type,
-				subject,
-				input: { ...input, ...launch },
-				dedupeKey: key,
-				deadlineSeconds: null,
-				attempts: 1,
-			})
-			if (builtin) reserved = reserveRunner(store.workspace, body.workId, 0)
+	const reply = write(store, { actor, command, subject, input: request }, (operationId, at, writer) => {
+		const open = openDuplicate(store, type, key, new Date(at))
+		if (open) {
+			const local = Boolean((open.body.input as { launch?: Launch }).launch)
 			return {
-				reply: requestReply(body, true, route.consumer),
-				subjects: [body.workId, `${subjectKind(type)}:${subject}`],
+				reply: requestReply(open.body, false, local ? 'builtin' : routeOf(store, type).consumer),
+				subjects: [],
 			}
 		}
-	)
+		const input = subjectInput(store, request)
+		requireNoLostProcesses(store)
+		const route = routeOf(store, type)
+		const builtin = route.consumer === 'builtin'
+		if (!builtin)
+			requireWellFormed(
+				!request.allow.length && !request.claudeArgs.length && request.timeoutSeconds === undefined,
+				`${type} goes to the ${route.consumer} consumer. --allow, --claude-arg and --timeout apply only to the built-in consumer.`
+			)
+		const launch = builtin ? { launch: launchOf(store, request, env) } : {}
+		const { body } = insertWork(store, operationId, at, writer, {
+			type,
+			subject,
+			input: { ...input, ...launch },
+			dedupeKey: key,
+			deadlineSeconds: null,
+			attempts: 1,
+		})
+		if (builtin) reserved = reserveRunner(store.workspace, body.workId, 0)
+		return {
+			reply: requestReply(body, true, route.consumer),
+			subjects: [body.workId, `${subjectKind(type)}:${subject}`],
+		}
+	})
 	if (reply.data.recorded !== true) return reply
 	const runner = startRunnerOf(store, reply.data.workId as string, { ...env, CHECKMATE_ACTOR: actor }, reserved)
 	return { ...reply, data: { ...reply.data, runner } }

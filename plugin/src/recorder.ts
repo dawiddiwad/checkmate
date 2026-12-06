@@ -1,6 +1,6 @@
 import type { Reply, Status, Store } from './store.ts'
 import type { ChildContext, ChildCall, Env } from './sessions.ts'
-import { all, one, write } from './store.ts'
+import { authorizeBeforeEffects, all, one, write } from './store.ts'
 import { Refusal, requireIdentifier, requireWellFormed } from './contracts.ts'
 import { recorderPrompt, repairPrompt } from './briefs.ts'
 import { bareOf, explorationRow, freshIds, journal, logEntries, recordText, refusalText } from './journal.ts'
@@ -325,6 +325,7 @@ export function recordSession(
 	cwd: string
 ): Reply {
 	const operation = { actor, command: 'record', subject: input.explorationId, input }
+	authorizeBeforeEffects(store, operation)
 	let plan: ReturnType<typeof prepare>
 	try {
 		plan = prepare(store, input, env)

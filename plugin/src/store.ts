@@ -21,13 +21,13 @@ export type Store = {
 	path: string
 	via?: string
 	work?: (at: string) => string | undefined
-	// A check of the first write that commits, inside it after the write lock. A confirmed proposal uses it.
-	first?: (operationId: string, at: string) => void
+	authorize?: (at: string, operation: WriteTarget) => void
 }
-export type Operation = { actor: string | undefined; command: string; subject: string; input: unknown }
+export type WriteTarget = { command: string; subject: string; input?: unknown }
+export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '15'
+const schemaVersion = '16'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -482,9 +482,10 @@ export function busyTimeout(value = process.env.CHECKMATE_BUSY_TIMEOUT_MS) {
 const openAttempts = 3
 const openRetryMilliseconds = 250
 
-export function openStore(workspace: string): Store {
+export function openStore(workspace: string, requiresWorkspace = false): Store {
 	if (!afterWrite)
 		throw new Error('No oracle work rule is loaded. Import plugin/src/oracle.ts before you open a store.')
+	if (requiresWorkspace && !existsSync(databasePath(workspace))) throw new Error('The claim token is not known.')
 	for (let attempt = 1; ; attempt++) {
 		try {
 			return openStoreOnce(workspace)
@@ -596,6 +597,16 @@ export function onWrite(hook: WriteHook) {
 	afterWrite = hook
 }
 
+export function authorizeBeforeEffects(store: Store, operation: WriteTarget) {
+	if (!store.authorize) return
+	store.db.exec('BEGIN IMMEDIATE')
+	try {
+		store.authorize(new Date().toISOString(), operation)
+	} finally {
+		store.db.exec('ROLLBACK')
+	}
+}
+
 export function write(
 	store: Store,
 	operation: Operation,
@@ -609,19 +620,16 @@ export function write(
 		const id = ulid()
 		const at = new Date().toISOString()
 		workId = store.work?.(at)
-		store.first?.(id, at)
+		store.authorize?.(at, operation)
 		const { reply, subjects } = change(id, at, actor)
 		recordOperation(store, { ...operation, id, at, actor }, reply, subjects, workId)
 		afterWrite!(store, operation, id, at, actor)
 		store.db.exec('COMMIT')
-		store.first = undefined
 		return reply
 	} catch (error) {
 		if (store.db.isTransaction) store.db.exec('ROLLBACK')
 		if (isBusy(error)) throw error
 		const reason = error instanceof Error ? error.message : String(error)
-		// The record of a refused write is bookkeeping of the store. It changes no data of a work, so it
-		// needs no live claim: a write that a lost claim refused is recorded too.
 		store.db.exec('BEGIN IMMEDIATE')
 		recordOperation(
 			store,

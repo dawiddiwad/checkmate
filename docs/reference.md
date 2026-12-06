@@ -1,6 +1,6 @@
 # CLI and record reference
 
-This version uses schema version 15 of the workspace database. Schema version 15 keeps each chat turn as `assistant.turn` work and each proposal of the assistant as an event of its turn. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
+This version uses schema version 16 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
 
 Use `checkmate --help` for the complete command list from the installed version. Add `--json` for structured output. Add `--workspace <path>` to use another project directory.
 
@@ -179,7 +179,7 @@ checkmate plan mode <planId> <exploratory|plan> --rationale "<why>"
 
 - Each change writes one row in `plan_modes` with the rationale and the actor. The reply gives `mode`, `previous`, and `recorded`.
 - A command that names the current mode records nothing. It replies `recorded: false`.
-- `plan mode` is guarded, as `plan promote` is. Checkmate refuses it under a work claim, and for a process of a claim.
+- `plan mode` is guarded, as `plan promote` is. The operator or the chat assistant can run it.
 - Checkmate refuses `plan mode` while the plan has open QA work, requested or claimed: `Plan <planId> has open QA work <workId> (<type>). The mode cannot change while it is open.` Wait for the work, or stop it with `checkmate work cancel <workId> --reason "<why>"`. Checkmate also refuses it while an exploration of the plan runs. Wait for the exploration, or stop it with `checkmate explore stop`.
 
 A plan in plan mode with no revision takes only `qa.plan`. Checkmate refuses the start of an exploration, of a follow-up, and of `explore finish`, and a `harvest` or `explore findings`: `Plan <planId> is in plan mode and has no plan yet. QA writes it first.` The hint names `checkmate qa plan <planId>`, or the mode change. The journal entries of an exploration that `explore open` opened stay. The `qa.plan` worker uses `explore open` and `explore log` to record a defect that it sees in the running build.
@@ -255,7 +255,7 @@ Resume checks the current instance, profile, and gate. It records a new attempt 
 
 ## Promotion and permanent runs
 
-`plan promote` records an explicit oracle decision. It is guarded: Checkmate refuses it under a work claim, and for a process of a claim. Checkmate reads the mode of the plan inside the write of the promotion. The mode selects one gate:
+`plan promote` records an explicit oracle decision. It is guarded: The operator or the chat assistant can run it. Checkmate reads the mode of the plan inside the write of the promotion. The mode selects one gate:
 
 ```sh
 checkmate plan promote <planId@revision> --build <build> --rationale "<why>"              # exploratory
@@ -339,7 +339,7 @@ Checkmate derives the state of a work from its events and the clock. No command 
 | Open, runner stranded      | `operational_error` | The runner stopped before it claimed. The hint is `Run checkmate work run <workId>.`      | 1         |
 | Open at the time limit     | `running`           | The hint is `Run checkmate work wait <workId> again.`                                     | 0         |
 
-The `work report`, `work finish`, `work fail`, `lease request`, and `lease release` commands read the token from `--token`, or else from `CHECKMATE_WORK`. Set `CHECKMATE_WORK` to the token when a consumer writes records under its claim. This applies to the commands of the plugin CLI and to the action tools. Each of these write commands then records the work ID in its operation. A token that is not live refuses the write before it changes a record. Checkmate checks the claim again inside the transaction of each write. The built-in QA consumer gives its token to each worker that it starts in `CHECKMATE_WORK`.
+The `work report`, `work finish`, `work fail`, `lease request`, and `lease release` commands take the token from `--token` or `CHECKMATE_WORK`. If you supply both, use the same token. Set `CHECKMATE_WORK` to the token when a consumer writes records under its claim. This applies to the commands of the plugin CLI and to the action tools. Each of these write commands then records the work ID in its operation. A token that is not live refuses the write before it changes a record. Checkmate checks the claim again inside the transaction of each write. The built-in QA consumer gives its token to each worker that it starts in `CHECKMATE_WORK`.
 
 Before each write command of `work`, Checkmate records the pending requeues and expiries. A read shows the derived state and writes nothing.
 
@@ -384,7 +384,7 @@ A person can consume each work type in the review UI. Activity lists the open wo
 | Finish    | Runs the completion check of the work type. A check that fails shows its reasons. The claim stays open, so correct and finish again. |
 | Fail      | Fails the work with a fixed cause and one or more reasons. Confirm the fail before Checkmate records it.                             |
 | Give back | Ends your claim. The work goes back to `requested` and waits for the next consumer.                                                  |
-| Stop      | Cancels the work. A reason is necessary. A process of a claim cannot stop work.                                                      |
+| Stop      | Cancels the work. A reason is necessary.                                                                                             |
 
 A take records the actor name of the review UI as the consumer. A human claim lasts 8 hours. When the effective route of the work type is `human` and its service has `claimSeconds`, the claim lasts that time. The effective route is the route of the type, or the route of the service when the type has none. A take over and a take after a give back are new claims with a new number. A claim that is taken over or given back does not use an attempt of the work. A claim that expires uses one. When a claim expires and no attempt is left, the work ends as `expired`.
 
@@ -416,7 +416,7 @@ A route names the consumer of a service or of one work type. Settings > Services
 - A work type route wins over the route of its service. The defaults are QA `builtin`, Factory `human`, and Oracle `human`.
 - Factory has no built-in agent. `services save` refuses a `builtin` route for `factory` or for a Factory work type: `Factory has no built-in agent in this version. Route <where> to an external consumer or to a person.` A stored setting can be older than this rule, so each Factory request also refuses a built-in route inside its write.
 - `oracle.approve` and `oracle.accept` are guarded. The route of the oracle does not apply to them. They stay with a person until you give each of them a work type route. A person can always decide them. A claim of another kind decides them only when the route of that type names its kind.
-- `plan promote` and `plan mode` are guarded and have no route. Checkmate refuses them under a work claim.
+- `plan promote` and `plan mode` are guarded and have no route. The operator or the chat assistant can run them.
 - A built-in oracle route needs `"confirmed": "ai-oracle"`. With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.
 - `assistant.turn` has no route. Checkmate refuses a route for it.
 - A person can take any work that has no live claim, whatever its route says.
@@ -435,6 +435,8 @@ Checkmate starts at most one runner for each attempt of a work. It marks the att
 
 ### Chat turns
 
+The assistant runs operator commands directly. Each write checks the live turn claim and records the turn work ID. A consumer token permits only the writes of its work type on its own work. A process with no token acts as the operator, also if it drops a token for a claim.
+
 Each message in Chats is one `assistant.turn` work. The message and its work are one write. The subject of the work is the chat ID, and its dedupe key is `assistant.turn:<requestId>`. The work has one attempt and no deadline. `checkmate work show <workId>` and `checkmate work wait <workId>` give the answer.
 
 - The review UI starts the runner of the turn after the message. The runner claims the turn as `assistant:<harness>`.
@@ -444,46 +446,7 @@ Each message in Chats is one `assistant.turn` work. The message and its work are
 - Stop cancels the work of the turn. A turn continues when the review UI stops.
 - A person cannot take or claim a turn.
 
-The assistant is an agent of its turn, not a person. Its writes have the work ID of the turn, so "Saved this turn" lists them. It does not decide for the oracle and does not start or stop work. These commands are reserved for a person: `gap answer`, `claim accept`, `claim reject`, `plan approve`, `plan reject`, `result accept`, `result reject`, `work cancel`, `work claim`, `work recover`, `work unfence`, `qa setup`, `qa plan`, `qa revise`, `qa execute`, `factory build`, `factory fix`, `claim handoff`, `services save`, `plan mode`, `plan promote`, `test`, `explore start`, `explore follow`, `explore finish`, `explore stop`, `explore permit`, `run begin`, `run resume`, `run permanent`, `scope drop`, `harvest`, `cleanup --forget`, `target lease set`, and `target lease remove`. `lease release` stays with the holder of the claim. The assistant can set up a target.
-
-#### Who is a person
-
-Checkmate runs a command of a person, and accepts a form of the review UI, only when it has established that the sender is not an agent of a claim. When it cannot establish this, it refuses. It does not guess.
-
-- A command of a person: the process must not have `CHECKMATE_OWNER`, `CHECKMATE_WORK`, or `CHECKMATE_TOOL_ROLE`. Checkmate then reads the parent processes of the command to the root. A parent with one of these variables, or a parent in the record of a claim, refuses the command.
-- A form of the review UI: Checkmate finds each process that holds the other end of the connection, by its two ports. It reads each one and its parents to the root, with the same rule. Each form has this check, also a theme or a name form. The hook routes and the work API are not forms: they have their own tokens.
-- Not found, or not read, is refused. The refusal says what Checkmate could not check, and what to do.
-- A decision of the oracle with a work token, and with no other variable of a claim, goes to its write. The write accepts only the token of the `oracle.answer` work of that wait.
-
-The cost of the check:
-
-- Each form post and each command of a person reads the process list once. On a Mac, a form post takes about 30 ms more, and a command about 20 ms more.
-- The check runs `ps` from `/bin/ps` or `/usr/bin/ps`, and `lsof` from `/usr/sbin/lsof` or `/usr/bin/lsof`. It does not use `PATH`. When neither place has the program, the command or the form is refused.
-- A browser on another computer, in another container, or of another user is refused. Open the review UI on the same computer, as the same user.
-- A command that the review UI runs for you has the review UI as its parent. A review UI that an agent started cannot run a confirmed proposal. Start the review UI from a shell of your own.
-- A limit on macOS: the system does not show the environment of a program of the operating system, such as `/bin/bash` or `/usr/bin/curl`. A mark that only such a program has is not seen. A process that Checkmate started for a claim is found by its parents (the runner, Claude Code, Pi) and by the record of the claim.
-- The limit: an agent that runs as the same user and leaves every marked parent, for example through a service of the operating system, is not told apart from you. Checkmate has no credential of a person.
-
-#### Proposals
-
-Under the claim of a turn, such a command runs nothing. Checkmate keeps it as a proposal of the turn, for example `P1`, and replies with the status `needs_decision` and exit code 0.
-
-- The proposal keeps the arguments without `--wait`, `--workspace`, `--actor`, and `--json`, and the standard input. The arguments and the standard input are each up to 64 KB.
-- A proposal with a control character, other than a newline and a tab, or with a character that changes the direction of text, is refused. The chat shows the stored text, and the command runs that text.
-- The proposal stores a stamp of each record that the command acts on: for a plan, its latest revision, digest, mode, and promotions; for a work, its state and claim; for a run, an exploration, a claim, or a permission request, its state; for a gap or a question, its text and whether it is answered; for the services setting or a lease rule, a digest. A record that does not exist refuses the proposal.
-- A proposal to answer a gap or a question of an exploration shows the question and the proposed answer as two separate fields. The question is read in the write that keeps the proposal.
-
-The chat shows each proposal under "Proposed, you decide".
-
-- Confirm runs the command as you, with no claim, and shows its result: running, completed, failed with the reason, or ran with an end that is not known.
-- Dismiss closes the proposal. Nothing runs.
-- Each proposal is decided once and runs once.
-- Confirm the proposals of a turn in order. A confirm is refused while an earlier proposal of the turn is not decided (`Decide P1 first.`), or while its command has no result (`P1 still runs.`). Dismiss has no order.
-- A confirm is refused when a stamp changed after the proposal, for example: `Plan ticket changed after P1 was proposed: revision 2, was 1. Dismiss it and ask again.`
-- The first write of the confirmed command checks again, inside the write: the proposal is confirmed and not used before, each earlier proposal has ended, the arguments and the input are the stored ones, and no stamp changed. The same write stores that the proposal ran. Else the command writes nothing.
-- When the review UI stops before a confirmed command reports, the next start of the review UI continues. A command that did not use its proposal runs. A command that used it gets the result "The command ran: see operation <id>". It never runs again.
-
-A decision of the oracle under the claim of a turn is refused in its write: `The assistant does not decide for the oracle.` The host tools `start_test`, `follow_test`, `begin_run`, `resume_run`, and `request_work` have the check of a command of a person.
+The chat lists the recorded changes under “Saved this turn.”
 
 ### Oracle work
 
@@ -499,7 +462,7 @@ Each of these five waits on the oracle is one `oracle.*` work. Other waits stay 
 
 Checkmate requests the work in the transaction of the record that creates the wait. A decision command finishes the work in its own operation. The same decision in the review UI also finishes it. A decision with no claim token takes the work as a person. If a consumer holds a live claim, the decision takes the work over, and the old token stops working. A consumer that holds the claim sets `CHECKMATE_WORK` to its token and runs the decision command. `work finish` alone is refused and names the decision command.
 
-The claim token of an oracle work decides only the wait of that work. Each decision command checks this inside its write, before it records the decision. The check does not depend on the state of the other work: a decision on another wait under that token is refused when the other work is open, failed, expired, or missing, and nothing is written. A claim token of other work decides an unguarded wait as a person, and never a guarded one.
+The claim token of an oracle work decides only the wait of that work. Each decision command checks this inside its write, before it records the decision. The check does not depend on the state of the other work: a decision on another wait under that token is refused when the other work is open, failed, expired, or missing, and nothing is written. The operator and the chat assistant can decide any Oracle wait. A QA or Factory token cannot decide an Oracle wait.
 
 A wait that ends with no decision cancels its work. When a work is cancelled and its wait is still open, the next write requests a new work. Checkmate does not request a failed or expired work again. Its wait stays in the inbox, and a person decides it with the same decision command or in the review UI. When that wait ends, Checkmate adds the event `wait_ended` to the failed or expired work. If the same wait opens again later, it is a new wait and gets new work. The key of `oracle.approve` includes the SHA-256 digest of the plan revision, so a plan that changes gets new approval work. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. The hold and the work end at the same time. Checkmate does not request it again.
 
@@ -558,12 +521,11 @@ A test in a Claude Code session (`--session`) requests `qa.explore` work, and a 
 - Only the session claims this work. `work claim` with the kind `external` or `builtin` is refused, and `work next` and `next_work` over HTTP do not offer the work. `work claim` with the kind `session` is refused for every work: only `explore next` makes such a claim. A person can take it on the work page.
 - The claim write also writes the claim token to `.checkmate/claims/<workId>.session` and creates the record of the owner mark in `.checkmate/tmp/owned/`. The token of a person who takes the work is in another file, `.checkmate/claims/<workId>`. The calls `explore next`, `explore started`, `explore done`, and `explore pause` use the token of the session, and only while it holds a live claim of the kind `session`. Each write of these calls records the work ID and is checked against the live claim inside the write.
 - A call before the first `explore next` is refused. A call after the claim of the session ended is refused with the state: cancelled, expired, ended, or claimed by another consumer, for example a person who took the work over. Before it refuses, the call stores an expiry that only the clock shows, ends the processes with the mark of its own claim, forgets the token, and runs the cleanup that the data owes. When the session gets this refusal, it ends its agents and reports. A session that lost its token gets the refusal "claimed by", with `checkmate explore stop <explorationId>` as the way out.
-- A process of a claim cannot run these calls.
 - Two calls at once never give one action twice. The write that stores the actions checks that no other call stored actions or steps after the read. Else it refuses, and the session calls `explore next` again.
 - When the claim ends with no result of the session (a cancel, an expiry, a take-over, or a stop), its leases stay held. This is the fence: the agents of the host can still act on the target. `lease list`, `work show`, and the work page name the cause and the command that frees it. The fence ends at the first of these:
   - The next call of the session is refused. It ends the processes with the mark of the claim. When none is left, it stores the end of the fence.
   - One more session period passes after the stored end, and no process with the mark is left. The recovery checks this.
-  - A person runs `checkmate work unfence <workId> --reason "<why>"`. A process of a claim cannot run it.
+  - A person runs `checkmate work unfence <workId> --reason "<why>"`.
 
   The cleanup of the data runs only after the fence ends. A result or a failure that the session gives itself has no fence.
 
@@ -581,13 +543,13 @@ The request runs no prepare command. The request can wait a long time for its co
 
 #### An external consumer
 
-An external consumer can poll, claim, report, finish, and fail over HTTP. It cannot save rules or journal entries over HTTP in this version. To record them, the consumer runs the CLI in the workspace with its token in `CHECKMATE_WORK`, for example `checkmate plan save` and `checkmate explore log`. A consumer with no access to the workspace can finish only a plan that has its rules, and it gives a `reason` for no entry.
+An external consumer can poll, claim, report, finish, and fail over HTTP. It cannot save rules or journal entries over HTTP in this version. To record them, the consumer runs the CLI in the workspace with its token in `CHECKMATE_WORK`, with `checkmate plan save` for the plan of a `qa.explore` work and `checkmate explore log` for its exploration or follow-up. A consumer with no access to the workspace can finish only a plan that has its rules, and it gives a `reason` for no entry.
 
 #### What the supervisor writes
 
 The supervisor records the person who requested the work as the actor of its writes. It reports its steps, the activity of the testers, the usage of the host, and its processes. Each report renews the claim. The supervisor also sends a report with no items at each quarter of the claim time. The supervisor and its recorders write under the claim, so each of their operations records the work ID. Before it finishes, the supervisor saves the first revision of the plan and the findings run under the claim. The journal entries stay when a work fails.
 
-A refused write is recorded as a rejected operation. That record is bookkeeping of the store: it changes no data of a work and needs no claim. The cleanup debt of a target is bookkeeping too. Each debt belongs to one run or exploration. Checkmate removes only that debt, in one transaction, after its cleanup command passes. One process owns the cleanup command of a debt while the command can still run, and only that process changes the debt. A command that does not stop at its time limit keeps its owner: no second command starts, and the next settlement reports that the cleanup still runs. The command runs after the processes of the test have ended. If Checkmate stops after the command and before it removes the debt, the command runs again later. Thus a cleanup command must be safe to run two times.
+A refused write is recorded as a rejected operation. This records the attempt in the log. The work and its records do not change. The cleanup debt of a target is bookkeeping too. Each debt belongs to one run or exploration. Checkmate removes only that debt, in one transaction, after its cleanup command passes. One process owns the cleanup command of a debt while the command can still run, and only that process changes the debt. A command that does not stop at its time limit keeps its owner: no second command starts, and the next settlement reports that the cleanup still runs. The command runs after the processes of the test have ended. If Checkmate stops after the command and before it removes the debt, the command runs again later. Thus a cleanup command must be safe to run two times.
 
 #### The end state
 
@@ -640,7 +602,6 @@ These are the known limits:
 - Between the last read of a mark and the signal, a process can end and another process can get its ID. This time is very short.
 - macOS hides the environment of its own system programs, such as `/bin/sh` and `/usr/bin/curl`. Checkmate cannot prove such a process. If the runner recorded it, it is reported. If it started and lost its parent between two records, Checkmate does not know it.
 - A process that removes the mark from its environment is not proven, with the same result.
-- A command of a person and a form of the review UI read the parent processes too. An agent that runs as the same user and leaves every marked parent is not told apart from a person. See [Who is a person](#who-is-a-person).
 - A runner that you start by hand with `checkmate work run` has no mark. Its children end. The runner itself gets no signal and exits by itself when its claim ends.
 
 Checkmate prefers a process that stays alive to a signal to a process of another program.
@@ -692,26 +653,19 @@ The request reads the subject after the write lock:
 - `qa revise` needs a plan revision with a pending decision or a check to migrate.
 - `qa execute` needs a started run that is not finished. The authentication of the target must be the same as at `run begin`. The promotion of a permanent run must be valid.
 
-A request is also refused when a process of a claim sends it, or the actor is a worker actor such as `claude:qa.plan`, and while the processes of an ended claim are left. When an open work has the same type and subject, the request starts nothing. It returns that work with `recorded: false`.
+An operator or chat turn requests this work. The request is refused while processes of an ended claim remain. When an open work has the same type and subject, the request starts nothing. It returns that work with `recorded: false`.
 
 With a built-in route, the request fixes the launch in `input.launch`: the harness, the tool rules, the host arguments, the time limit, and `nativeTools`. The harness is the `harness` of the route, else `CHECKMATE_HARNESS` of the requester, else the coding harness of the workspace. For Claude Code, the tool rules are the `--allow` rules, else the tester rules of the workspace on the Settings page. Pi refuses `--allow` and `--claude-arg`. The request then starts the common runner, `checkmate work run <workId>`. The `next` line of the reply is `checkmate work wait <workId>`.
 
 With any other route, the request has no `launch` and starts no runner. It refuses `--allow`, `--claude-arg`, and `--timeout`, because they have no effect. The built-in consumer does not run that work, also after a change of the route. The `next` line of the reply is `checkmate work show <workId>`.
 
-The `request_work` tool takes `type`, `subject`, `build` and `instance` for `qa.plan`, and `waitSeconds`. It uses the tester rules of the workspace and gives the workers the Checkmate host tools. It waits up to `waitSeconds` and returns the reply of `work wait`, with the `workId` and the `route`. The default is 3600 for the built-in route and 0 for any other route. The request is not the result of the stage: only the status `completed` says that the work is done. With the status `running` and the route `builtin`, call the tool again with the same values and the `workId` of the reply. The call then waits for that work and requests nothing. With the status `running` and any other route, another consumer does the work, and the reply says so. A process of a claim does not get this tool.
+The `request_work` tool takes `type`, `subject`, `build` and `instance` for `qa.plan`, and `waitSeconds`. It uses the tester rules of the workspace and gives the workers the Checkmate host tools. It waits up to `waitSeconds` and returns the reply of `work wait`, with the `workId` and the `route`. The default is 3600 for the built-in route and 0 for any other route. The request is not the result of the stage: only the status `completed` says that the work is done. With the status `running` and the route `builtin`, call the tool again with the same values and the `workId` of the reply. The call then waits for that work and requests nothing. With the status `running` and any other route, another consumer does the work, and the reply says so.
 
 A stage work has one attempt and no deadline. An expired claim ends the work. Checkmate does not run a stage again. Request new work. When a `qa.execute` work fails, is cancelled, or expires, the run is `started` and keeps its records. To continue it, run `checkmate run resume <runId>`, then `checkmate qa execute <runId>`. To end it, run `checkmate run finish <runId> --completion interrupted`. A finished run can be the source of `checkmate run begin --retest-of`.
 
 #### Processes of a claim
 
-The runner gives each process that it starts the owner mark of the claim in `CHECKMATE_OWNER`, and the claim token in `CHECKMATE_WORK`. A stage worker also has `CHECKMATE_TOOL_ROLE`. A process with the mark or the role is an agent of a claim, not a person:
-
-- With the token, each write is checked against the live claim inside the write.
-- With no token, each write is refused. The process does not write as a person.
-- With or without the token, it cannot run `work cancel`, `work claim`, `work unfence`, `work recover`, `work run`, a `qa` command, a `factory` command, `claim handoff`, `services save`, `plan mode`, or `plan promote`.
-- The review UI refuses each form, also a QA request form, unless it establishes that the sender is a person. See [Who is a person](#who-is-a-person).
-
-The worker, the reset before a test, the close of a tool session, and the selection of a model are children that the runner holds. The runner checks the claim immediately before it starts each agent. Limit: a process that removes the mark and the role from its own environment is not known as an agent. The check of the review UI has more limits. It needs `lsof`. When `lsof` is missing or fails, the request continues. A process that left the parent chain of its claim and hides its environment is not found. The other forms of the review UI do not have this check yet.
+The runner gives its children an owner mark for teardown and the claim token in `CHECKMATE_WORK` for writes. Each write checks the claim after the write lock and records the work ID. The runner checks the claim before it starts a worker.
 
 #### The built-in consumer
 
@@ -765,7 +719,6 @@ checkmate claim handoff <planId> <claimId...>
 
 Each of these is a command of a person. Checkmate does these checks inside the write of the request, after the write lock:
 
-- A process of a claim cannot request Factory work: `A process of a claim cannot request Factory work.`
 - The plan exists.
 - The route of the work type is not built in.
 
@@ -903,7 +856,7 @@ The cleanup:
 - The result of a cleanup is `{"status":"completed"}`. A reply with the status `failed` is refused: `A cleanup that failed is not a result. Fail the work with checkmate work fail: the slot stays held, and Checkmate requests the cleanup again.` The claim stays open.
 - Checkmate requests `factory.cleanup` only when the data is not in use: the lease has a stored release, and no process record of the claim is left. These requests it: `checkmate work recover`, `work finish`, `work fail`, `work cancel`, `lease request`, the start of a test or a run, the end of the built-in runner, and the review UI each second. Each released grant gets one open cleanup work at a time.
 - A failed or expired cleanup work does not settle the grant. The next of these calls requests a new cleanup work.
-- Only a person cancels a cleanup work: `work cancel` and the Stop form of the review UI refuse a process of a claim, and Checkmate itself never cancels a cleanup work.
+- The operator can cancel a cleanup work in the review UI or with `work cancel`. The chat assistant can cancel it in the operator’s turn.
 - While the cleanup work is open, `lease list`, `work show`, and `waitsFor` give: `Work <workId> gave back <resource>, and Factory has not cleaned the data of <markerId>: work <cleanupId> (factory.cleanup) is <state>. Factory finishes it. A person can take it in the review UI, or drop the cleanup: checkmate work cancel <cleanupId> --reason "<why>".` The hold is not recoverable: `checkmate work recover` does not do the work of Factory.
 - Before the request, they give: `Work <workId> gave back <resource>, and the Factory cleanup of <markerId> is not requested yet. Run checkmate work recover.` The hold is recoverable.
 - To free the slot, a person takes the cleanup work in the review UI and finishes it, or cancels it with `checkmate work cancel <cleanupId> --reason "<why>"`. Clean the data by hand before you cancel.

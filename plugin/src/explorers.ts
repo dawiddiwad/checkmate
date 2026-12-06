@@ -5,7 +5,7 @@ import type { Charter, ExplorationEvent, OpenInput } from './explorations.ts'
 import type { TestLevel } from './levels.ts'
 import { explorationCost } from './costs.ts'
 import { hostSession } from './actor.ts'
-import { all, closeStore, completed, one, openStore, saveBlob, write } from './store.ts'
+import { all, authorizeBeforeEffects, closeStore, completed, one, openStore, saveBlob, write } from './store.ts'
 import { Refusal, shellWord, requireCondition, requireWellFormed, schemaProblems } from './contracts.ts'
 import { addEvent, exploration, explorationEvents, insertExploration, workFolder } from './explorations.ts'
 import type { BuiltinRun } from './work.ts'
@@ -17,6 +17,7 @@ import {
 	failWork,
 	finishWork,
 	guardWorkWrites,
+	guardWrites,
 	insertCancel,
 	insertWork,
 	listWork,
@@ -493,6 +494,7 @@ export function startExploration(
 	env: Env,
 	preferSavedModel = false
 ) {
+	authorizeBeforeEffects(store, { command: 'explore start', subject: given.planId })
 	recoverEnded(store)
 	if (!given.session) env = workspaceEnv(store, requestEnv(store, env, 'qa.explore'))
 	const change = changeOf(store.workspace, given)
@@ -1577,6 +1579,7 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 	const key = `qa.follow:${id}`
 	let harness: Harness = 'claude'
 	let reserved = false
+	authorizeBeforeEffects(store, { command: 'explore follow', subject: id })
 	recoverEnded(store)
 	const reply = write(store, { actor, command: 'explore follow', subject: id, input }, (operationId, at, writer) => {
 		const builtin = routeOf(store, 'qa.follow').consumer === 'builtin'
@@ -2027,8 +2030,10 @@ function stopEnd(store: Store, explorationId: string, explorer: string | undefin
 }
 
 export function endInBackground(workspace: string, explorationId: string, explorer: string | undefined, env: Env) {
-	const store = openStore(workspace)
+	const store = openStore(workspace, env.CHECKMATE_WORK !== undefined)
 	try {
+		guardWrites(store, env)
+		authorizeBeforeEffects(store, { command: 'explore stop-end', subject: explorationId })
 		const guard = stopEnd(store, explorationId, explorer)
 		guard(new Date().toISOString())
 		const left = endStopped(store, explorationId, explorer)
@@ -2066,7 +2071,12 @@ export function startEnding(
 			store.workspace,
 			...(explorer ? ['--explorer', explorer] : []),
 		],
-		{ cwd: store.workspace, env: { ...env, CHECKMATE_ACTOR: actor }, detached: true, stdio: ['ignore', log, log] }
+		{
+			cwd: store.workspace,
+			env: { ...env, CHECKMATE_ACTOR: actor, CHECKMATE_WORK: undefined },
+			detached: true,
+			stdio: ['ignore', log, log],
+		}
 	)
 	child.unref()
 }
@@ -2074,6 +2084,7 @@ export function startEnding(
 export function stopExploration(store: Store, actor: string | undefined, input: StopInput): Reply {
 	const id = input.explorationId
 	const explorer = input.explorer
+	authorizeBeforeEffects(store, { command: 'explore stop', subject: id })
 	// A stop of a test that has ended already still ends the processes that its claim left.
 	if (explorer === undefined) endStopped(store, id)
 	const reply = recordStop(store, actor, input)

@@ -73,7 +73,7 @@ To change the mode, the oracle runs:
 checkmate plan mode SHOP-12 plan --rationale "Write the tests from the ticket after the build."
 ```
 
-Each change writes one decision row. A command that names the current mode records nothing and replies `recorded: false`. `plan mode` is guarded, as `plan promote` is. Checkmate refuses it under a work claim and for a process of a claim. Checkmate also refuses it while the plan has open QA work or a running exploration. Wait for the work, or stop it with `checkmate work cancel <workId> --reason "<why>"`.
+Each change writes one decision row. A command that names the current mode records nothing and replies `recorded: false`. `plan mode` is guarded, as `plan promote` is. The operator or the chat assistant can run it. Checkmate also refuses it while the plan has open QA work or a running exploration. Wait for the work, or stop it with `checkmate work cancel <workId> --reason "<why>"`.
 
 ### The first-build wait
 
@@ -597,7 +597,7 @@ The cleanup, after the release:
 `checkmate lease list` and `checkmate work show <workId>` say what holds the slot, with the cleanup work and the command. A person can free a held slot:
 
 - Take the `factory.cleanup` work in the review UI, clean the data, and finish the work.
-- Or clean the data by hand, then cancel the work: `checkmate work cancel <workId> --reason "<why>"`. Only a person can cancel it. A process of a claim cannot.
+- Or clean the data by hand, then cancel the work: `checkmate work cancel <workId> --reason "<why>"`. The operator or the chat assistant can cancel it.
 
 The slot of a Factory grant stays one slot until its hold ends, also when you change the data policy of the target while it is held.
 

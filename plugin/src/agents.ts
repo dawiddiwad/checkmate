@@ -3,7 +3,7 @@ import type { ExplorationEvent } from './explorations.ts'
 import type { Launch } from './explorers.ts'
 import type { Carried } from './recorder.ts'
 import type { Env } from './sessions.ts'
-import { completed, digest, write } from './store.ts'
+import { authorizeBeforeEffects, completed, digest, write } from './store.ts'
 import { Refusal, requireCondition, requireWellFormed, shellWord } from './contracts.ts'
 import { addEvent, exploration, explorationEvents, workFolder } from './explorations.ts'
 import { explorationRow, logEntries } from './journal.ts'
@@ -52,7 +52,6 @@ import {
 	liveClaim,
 	loadWork,
 	lostText,
-	ofClaim,
 	openFences,
 	reportWork,
 	settleWork,
@@ -607,14 +606,10 @@ function clearPause(store: Store, actor: string | undefined, explorationId: stri
 		addOutcome(store, actor, explorationId, { step: 'resume', explorer: null, status: 'completed', detail: {} })
 }
 
-// Only the host session runs the steps of its test. A process of a claim is an agent: a tester or a tool.
+// Only the host session runs the steps of its test.
 // Gives the ID of the host session.
-function requireHostSession(env: Env) {
-	requireCondition(
-		!ofClaim(env),
-		'A process of a claim cannot run the steps of a session test.',
-		'Only the host session runs checkmate explore next, started, done, and pause.'
-	)
+function requireHostSession(store: Store, env: Env, command: string, explorationId: string) {
+	authorizeBeforeEffects(store, { command, subject: explorationId })
 	const host = env[claudeSessionName]
 	requireCondition(
 		host,
@@ -888,7 +883,7 @@ export function pauseRun(
 	reason: string,
 	env: Env
 ): Reply {
-	const host = requireHostSession(env)
+	const host = requireHostSession(store, env, 'explore pause', explorationId)
 	const events = explorationEvents(store, explorationId)
 	sessionLaunch(events, explorationId)
 	requireCondition(
@@ -916,7 +911,7 @@ export function stepsStarted(
 	names: string[],
 	env: Env
 ): Reply {
-	const host = requireHostSession(env)
+	const host = requireHostSession(store, env, 'explore started', explorationId)
 	const events = explorationEvents(store, explorationId)
 	sessionLaunch(events, explorationId)
 	requireValidRecipes(
@@ -971,7 +966,7 @@ export function stepsStarted(
 }
 
 export function nextActions(store: Store, actor: string | undefined, explorationId: string, env: Env): Reply {
-	const host = requireHostSession(env)
+	const host = requireHostSession(store, env, 'explore next', explorationId)
 	const events = explorationEvents(store, explorationId)
 	const launch = sessionLaunch(events, explorationId)
 	const phase = phaseOf(events)
@@ -1262,7 +1257,7 @@ function runningSteps(events: ExplorationEvent[]) {
 }
 
 export function stepDone(store: Store, actor: string | undefined, input: DoneInput, env: Env): Reply {
-	const host = requireHostSession(env)
+	const host = requireHostSession(store, env, 'explore done', input.explorationId)
 	const events = explorationEvents(store, input.explorationId)
 	sessionLaunch(events, input.explorationId)
 	const held = heldClaim(store, input.explorationId, host)

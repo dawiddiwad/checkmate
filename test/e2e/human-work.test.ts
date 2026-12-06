@@ -15,7 +15,6 @@ import {
 	dispatchWork,
 	failWork,
 	finishWork,
-	guardWorkWrites,
 	releaseWork,
 	reportWork,
 	requestWork,
@@ -193,10 +192,6 @@ test('H2: a take over names the claim it replaces, and the old token can write n
 	)
 	assert.match(
 		refusalOf(() => releaseWork(opened, 'bot', { token: bot })),
-		dead
-	)
-	assert.match(
-		refusalOf(() => guardWorkWrites(opened, bot)),
 		dead
 	)
 	assert.equal(steps(opened, workId).length, 4)

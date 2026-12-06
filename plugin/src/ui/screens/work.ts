@@ -1,5 +1,4 @@
 import type { Store } from '../../store.ts'
-import type { Route } from '../../settings.ts'
 import type { WorkDetail, WorkEvent, WorkTypes } from '../../work.ts'
 import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
@@ -19,6 +18,7 @@ import {
 	workDetail,
 	workService,
 	workTypes,
+	workUsage,
 } from '../../work.ts'
 import { stopWorkDialog } from '../actions.ts'
 import { button } from '../components/button.ts'
@@ -31,7 +31,7 @@ import { sectionHeading } from '../components/frame.ts'
 import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
-import { ago, clock, duration, html, plural, shortId, time, words } from '../html.ts'
+import { ago, clock, costText, duration, html, plural, shortId, time, words } from '../html.ts'
 import { heldToken } from '../../work-claims.ts'
 import { choiceRow, setupRow } from '../forms.ts'
 import { replyField, workFormOf } from '../work-forms.ts'
@@ -86,13 +86,15 @@ export function isOracleWork(type: string) {
 	return workService(type) === 'oracle'
 }
 
-function routeName(route: Route) {
+type ShownRoute = NonNullable<WorkDetail['route']>
+
+function routeName(route: ShownRoute) {
 	if (route.consumer === 'session') return 'host session'
 	const name = route.harness ?? route.name
 	return `${route.consumer}${name ? ` (${name})` : ''}`
 }
 
-export function routeText(route: Route | null) {
+export function routeText(route: WorkDetail['route']) {
 	return route ? `route: ${routeName(route)}` : 'Core owns this work'
 }
 
@@ -113,7 +115,7 @@ export function claimWords(detail: WorkDetail, now: number) {
 	]
 }
 
-function routeSentence(route: Route) {
+function routeSentence(route: ShownRoute) {
 	if (route.consumer === 'human') return 'This work waits for a person.'
 	const where = {
 		builtin: `the built-in agent (${route.harness})`,
@@ -140,7 +142,7 @@ function workFacts(detail: WorkDetail, now: number) {
 			['Route', detail.route ? routeName(detail.route) : 'Core owns this work'],
 			['Requested', html`${work.requestedBy}, ${ago(work.requestedAt, now)}`],
 			['Claims', detail.attempt ? String(detail.attempt) : false],
-			['Attempts used', `${detail.spent} of ${work.attempts}`],
+			['Attempts used', `${detail.spent} of ${detail.attemptLimit}`],
 			['Deadline', deadlineOf(detail)],
 			[
 				'Taken by',
@@ -258,6 +260,24 @@ function oracleHref(store: Store, detail: WorkDetail) {
 }
 
 function oracleMove(store: Store, detail: WorkDetail) {
+	if (detail.state === 'result') {
+		const usage = workUsage(store, detail.work.workId)
+		return panel(
+			'work-outcome-h',
+			'Decision',
+			html`<p>${workMark(detail)}</p>
+				${outcome(detail)}
+				${facts({
+					rows: [
+						['Model', usage.observedModels?.join(', ') ?? false],
+						[
+							'Reported cost',
+							usage.costUsd === undefined ? false : costText(usage.costUsd, usage.costPartial === true),
+						],
+					],
+				})}`
+		)
+	}
 	return notice({
 		kind: 'info',
 		content: html`<p>

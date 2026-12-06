@@ -27,11 +27,11 @@ export type Store = {
 	// What the open write does after its commit: a file that must exist only when the write is stored.
 	committed?: Array<() => void>
 }
-export type WriteTarget = { command: string; subject: string; input?: unknown }
+export type WriteTarget = { command: string; subject: string; input?: unknown; actor?: string }
 export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '18'
+const schemaVersion = '19'
 
 export class WorkspaceSchemaError extends Error {}
 

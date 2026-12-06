@@ -508,7 +508,6 @@ export async function driveTurn(run: BuiltinRun) {
 				else if (found.kind === 'tool') {
 					const text = activityLine(found.name, found.input, found.cwd ?? run.workspace)
 					logged(() => addRequestActivity(store, request.id, text))
-					logged(() => report([{ kind: 'activity', text: text.replace(/[\r\n]+/g, ' ').slice(0, 500) }]))
 				} else if (found.kind === 'result') {
 					turn.result = found.value
 					if (turn.harness === 'claude') {

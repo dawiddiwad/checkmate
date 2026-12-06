@@ -7,7 +7,7 @@ import type { LeaseBoard } from '../../leases.ts'
 import { leaseBoard, leasesSubject } from '../../leases.ts'
 import { explorationPermissions, permissionRules } from '../../permissions.ts'
 import { defaultBuild } from '../../modes.ts'
-import { claimEvidence, entryEvidence, explorationLive, planExplorations } from '../../views.ts'
+import { claimEvidence, entryEvidence, explorationLive, inbox, planExplorations } from '../../views.ts'
 import type { InstanceChoice } from '../actions.ts'
 import type { Run } from '../activity.ts'
 import type { EvidenceFile } from '../evidence.ts'
@@ -39,7 +39,17 @@ import { notice } from '../components/notice.ts'
 import { crumbBar, heading } from '../components/page-heading.ts'
 import { markGlyph, markKindOf, settledWord, statusMark, statusWord, wordMark } from '../components/status-mark.ts'
 import { shownAsText } from '../evidence.ts'
-import { actorField, emptyState, gapPanel, hidden, keptText, messages, rationaleField, recordPanel } from '../forms.ts'
+import {
+	actorField,
+	emptyState,
+	gapPanel,
+	heldNotice,
+	hidden,
+	keptText,
+	messages,
+	rationaleField,
+	recordPanel,
+} from '../forms.ts'
 import { ago, asList, costText, duration, html, join, plural, time, words } from '../html.ts'
 import {
 	askingPill,
@@ -1081,6 +1091,10 @@ export function questionPage(
 	const report = explorationReport(store, explorationId)
 	const question = report.questions.find((item) => item.id === questionId)
 	if (!question) throw new Error(`Unknown question ${questionId} in ${explorationId}`)
+	const work =
+		question.answer === null
+			? inbox(store).gaps.find((item) => item.planId === report.planId && item.gapId === question.id)?.work
+			: null
 	const panel =
 		question.answer === null || state
 			? gapPanel(
@@ -1095,7 +1109,11 @@ export function questionPage(
 					},
 					state ?? emptyState()
 				)
-			: recordPanel('Answer', html`<blockquote class="e84-prose">${question.answer}</blockquote>`)
+			: recordPanel(
+					'Answer',
+					html`<blockquote class="e84-prose">${question.answer}</blockquote>
+						<p class="e84-field__help">By ${question.answerActor}</p>`
+				)
 	return {
 		title: `${report.planId} · ${question.id}`,
 		section: 'home',
@@ -1113,7 +1131,7 @@ export function questionPage(
 					question.members.length > 1 ? html` · asked as ${question.members.join(', ')}` : ''
 				}
 			</p>
-			${panel}`,
+			${heldNotice(work ?? null)}${panel}`,
 	}
 }
 

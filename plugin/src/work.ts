@@ -101,18 +101,18 @@ import {
 	prepareCheck,
 	prepareInput,
 } from './factory-work.ts'
-import { driveStage } from './launcher.ts'
+import { driveOracle, driveStage } from './launcher.ts'
 import { driveTurn, turnCheck, turnComplete, turnHarness, turnInput, turnWaits } from './assistant.ts'
 import { usageOf } from './sessions.ts'
 import type { LeaseNeed } from './leases.ts'
 import { claimLease, releaseLeasesOf, workLeases } from './leases.ts'
-import { linkEnv, linkOfWork, resultLinks } from './links.ts'
+import { linkEnv, linkOfWork, resultLinks, reviseEndLink } from './links.ts'
 
 export type WorkBody = Work
 export type WorkType = {
 	writes?: readonly string[]
 	input: (value: unknown) => unknown
-	check: (store: Store, work: WorkBody, reply: unknown) => string[]
+	check: (store: Store, work: WorkBody, reply: unknown, now: Date) => string[]
 	complete?: (
 		store: Store,
 		work: WorkBody,
@@ -151,6 +151,7 @@ export type BuiltinRun = {
 	workspace: string
 	work: WorkBody
 	token: string
+	consumer: string
 	harness: Harness
 	signal: AbortSignal
 	env: Env
@@ -161,26 +162,31 @@ export const workTypes: WorkTypes = {
 		writes: ['gap answer'],
 		input: oracleAnswerInput,
 		check: oracleCheck,
+		run: driveOracle,
 	},
 	'oracle.approve': {
 		writes: ['plan approve', 'plan reject'],
 		input: oracleApproveInput,
 		check: oracleCheck,
+		run: driveOracle,
 	},
 	'oracle.accept': {
 		writes: ['result accept', 'result reject'],
 		input: oracleAcceptInput,
 		check: oracleCheck,
+		run: driveOracle,
 	},
 	'oracle.triage': {
 		writes: ['claim accept', 'claim reject'],
 		input: oracleTriageInput,
 		check: oracleCheck,
+		run: driveOracle,
 	},
 	'oracle.permit': {
 		writes: ['explore permit', 'request permit'],
 		input: oraclePermitInput,
 		check: oracleCheck,
+		run: driveOracle,
 	},
 	'qa.explore': {
 		writes: ['plan save', 'log', 'record'],
@@ -378,6 +384,10 @@ export function workSubjects(body: Pick<WorkBody, 'workId' | 'type' | 'subject' 
 
 const handOffs = ['taken_over', 'released']
 
+function attemptLimit(body: WorkBody, kind: unknown) {
+	return workService(body.type) === 'oracle' && kind === 'builtin' ? 1 : body.attempts
+}
+
 export function workState(body: WorkBody, events: WorkEvent[], now: Date): WorkState {
 	const claims = events.filter((event) => event.step === 'claimed')
 	const attempt = claims.length
@@ -415,7 +425,7 @@ export function workState(body: WorkBody, events: WorkEvent[], now: Date): WorkS
 		expiresAt,
 	}
 	if (Date.parse(expiresAt) > now.getTime()) return { state: 'claimed', attempt, spent, claim }
-	if (spent < body.attempts) return { state: 'requested', attempt, spent, claim, pending: 'requeue' }
+	if (spent < attemptLimit(body, claim.kind)) return { state: 'requested', attempt, spent, claim, pending: 'requeue' }
 	return { state: 'expired', attempt, spent, claim, pending: 'expire-claim' }
 }
 
@@ -463,6 +473,7 @@ export function addEvent(
 		canonical(event.detail),
 		operationId
 	)
+	if (terminalSteps.includes(event.step)) reviseEndLink(store, workId, operationId, at)
 	return { at, step: event.step, who: event.who, status, detail: event.detail }
 }
 
@@ -783,7 +794,10 @@ export function claimBuiltinWork(store: Store, workId: string, startedFor?: numb
 				requireCondition(!notLocal, notLocal ?? '')
 				const harness = workTypes[body.type]?.harness?.(store, body) ?? route.harness
 				return {
-					consumer: `${workService(body.type)}:${harness}`,
+					consumer:
+						workService(body.type) === 'oracle'
+							? `oracle:built-in-ai-${harness}`
+							: `${workService(body.type)}:${harness}`,
 					kind: 'builtin',
 					claimSeconds: route.claimSeconds,
 					harness,
@@ -872,12 +886,14 @@ export function guardWrites(store: Store, env: Env) {
 	if (token === undefined) return
 	guardWorkWrites(store, token)
 	store.authorize = (at, operation) => {
-		const { body } = liveClaim(store, token, new Date(at))
+		const { body, claim } = liveClaim(store, token, new Date(at))
 		if (body.type === 'assistant.turn') return
 		requireCondition(
 			workTypes[body.type]?.writes?.includes(operation.command) && ownWrite(store, body, operation),
 			`The claim token is for work ${body.workId}. It cannot write ${operation.command} for ${operation.subject}.`
 		)
+		if (workService(body.type) === 'oracle' && claim.kind === 'builtin')
+			requireCondition(operation.actor?.trim() === claim.consumer, `Record this decision as ${claim.consumer}.`)
 	}
 }
 
@@ -944,7 +960,8 @@ export function reportWork(
 	store: Store,
 	actor: string | undefined,
 	input: NonNullable<Actions['report_work']>,
-	seconds?: number
+	seconds?: number,
+	finalOracleReport = false
 ) {
 	requireWellFormed(isInteger(input.seq, 1, Number.MAX_SAFE_INTEGER), 'seq must be a whole number of 1 or more.')
 	const items = input.items ?? []
@@ -959,7 +976,38 @@ export function reportWork(
 		store,
 		{ actor, command: 'work report', subject: workId ?? 'work', input: { seq: input.seq, items: input.items } },
 		(operationId, at) => {
-			const { body, claim } = liveClaim(store, input.token, new Date(at))
+			const now = new Date(at)
+			const saved = finalOracleReport && tokenClaim(store, input.token)
+			if (saved) {
+				const { body, events, state } = loadWork(store, saved.workId, now)
+				const claim = saved.claim
+				const runner = builtinOracleClaim(body, events, claim)
+				requireCondition(runner && !oracleReported(events, claim), 'The Oracle work cannot report again.')
+				requireCondition(
+					items.every((item) => item.kind === 'step' || item.kind === 'usage'),
+					'The last Oracle report can only record the worker step and usage.'
+				)
+				addEvent(
+					store,
+					body.workId,
+					{
+						step: 'progress',
+						who: runner.who,
+						status: 'reported',
+						detail: {
+							claim,
+							seq: input.seq,
+							items,
+							final: true,
+							...(state.claim?.attempt === claim ? { expiresAt: state.claim.expiresAt } : {}),
+						},
+					},
+					operationId,
+					at
+				)
+				return { reply: completed(body.workId, { recorded: true }), subjects: workSubjects(body) }
+			}
+			const { body, claim } = liveClaim(store, input.token, now)
 			requireCondition(
 				claim.kind === 'builtin' || !items.some((item) => item.kind === 'process'),
 				'A process item needs a built-in consumer.'
@@ -1059,7 +1107,7 @@ export function finishWork(
 				`Work type ${body.type} has no completion check in this version.`
 			)
 			const reply = input.reply ?? null
-			const reasons = types[body.type].check(store, body, reply)
+			const reasons = types[body.type].check(store, body, reply, new Date(at))
 			if (reasons.length)
 				return {
 					reply: {
@@ -1083,6 +1131,30 @@ export function finishWork(
 }
 
 // detail is what a built-in consumer knows about the failure. It goes to the failed step of the work type.
+export function recordWorkFailure(
+	store: Store,
+	body: WorkBody,
+	claim: ReturnType<typeof liveClaim>['claim'],
+	cause: (typeof failCauses)[number],
+	reasons: string[],
+	operationId: string,
+	at: string,
+	detail: Record<string, unknown> = {}
+) {
+	addEvent(
+		store,
+		body.workId,
+		{
+			step: 'failed',
+			who: claim.consumer,
+			detail: { claim: claim.attempt, tokenSha256: claim.tokenSha256, cause, reasons },
+		},
+		operationId,
+		at
+	)
+	workTypes[body.type]?.failed?.(store, body, operationId, at, reasons, detail)
+}
+
 export function failWork(
 	store: Store,
 	actor: string | undefined,
@@ -1114,19 +1186,7 @@ export function failWork(
 				}
 			}
 			const { body, claim } = liveClaim(store, input.token, new Date(at))
-			addEvent(
-				store,
-				body.workId,
-				{
-					step: 'failed',
-					who: claim.consumer,
-					detail: { claim: claim.attempt, tokenSha256: claim.tokenSha256, cause, reasons: input.reasons },
-				},
-				operationId,
-				at
-			)
-			if (Object.hasOwn(workTypes, body.type))
-				workTypes[body.type].failed?.(store, body, operationId, at, input.reasons, detail)
+			recordWorkFailure(store, body, claim, cause, input.reasons, operationId, at, detail)
 			return {
 				reply: completed(body.workId, {
 					workId: body.workId,
@@ -1205,10 +1265,16 @@ export function insertCancel(
 		`Work ${body.workId} is ${state.state}. Only a work that is not finished can be cancelled.`
 	)
 	const claim = state.state === 'claimed' ? state.claim!.attempt : null
+	const oracleFallback =
+		workService(body.type) === 'oracle' && state.state === 'claimed' && state.claim!.kind === 'builtin'
 	addEvent(
 		store,
 		body.workId,
-		{ step: 'cancelled', who: writer, detail: { reason: input.reason, claim } },
+		{
+			step: 'cancelled',
+			who: writer,
+			detail: { reason: input.reason, claim, ...(oracleFallback ? { oracleFallback } : {}) },
+		},
 		operationId,
 		at
 	)
@@ -1291,8 +1357,11 @@ export function requireDecisionClaim(store: Store, at: string, wait: Wait) {
 	if (under === undefined) return
 	const held = loadWork(store, under, new Date(at))
 	if (held.body.type === 'assistant.turn') return
-	if (held.body.type === wait.type && held.body.dedupeKey === wait.key)
-		return requireRoutedDecision(store, wait.type, held.state.claim!)
+	if (held.body.type === wait.type && held.body.dedupeKey === wait.key) {
+		const claim = held.state.claim!
+		requireRoutedDecision(store, wait.type, claim)
+		return claim
+	}
 	throw new Refusal(
 		'prohibited',
 		`The claim token is for work ${under}. It cannot decide another wait.`,
@@ -1399,11 +1468,16 @@ export function latestWork(store: Store, wait: Wait, now = new Date()) {
 	if (!workId) return undefined
 	const { events, state } = loadWork(store, workId, now)
 	const failed = events.find((event) => event.step === 'failed')
+	const cancelled = events.find((event) => event.step === 'cancelled' && event.detail.oracleFallback === true)
 	return {
 		workId,
 		state: state.state,
 		claim: state.state === 'claimed' ? state.claim! : null,
-		failure: failed ? { by: failed.who, reasons: failed.detail.reasons as string[] } : null,
+		failure: failed
+			? { by: failed.who, reasons: failed.detail.reasons as string[] }
+			: cancelled
+				? { by: cancelled.who, reasons: [String(cancelled.detail.reason)] }
+				: null,
 		waitEnded: events.some((event) => event.step === 'wait_ended'),
 	}
 }
@@ -1418,7 +1492,8 @@ export type KeptWork = {
 }
 
 const keptWhere = `type IN (SELECT value FROM json_each(?)) AND dedupe_key IS NOT NULL
-	AND NOT EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id AND e.step IN ('result', 'cancelled', 'wait_ended'))`
+	AND NOT EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id
+		AND (e.step IN ('result', 'wait_ended') OR (e.step = 'cancelled' AND coalesce(e.detail ->> '$.oracleFallback', 0) = 0)))`
 
 // The kept work of these types. With plan IDs, only the readable work whose input names one of the plans.
 export function keptWork(store: Store, types: string[], now: Date, planIds?: string[]): KeptWork[] {
@@ -1659,10 +1734,11 @@ export function waitWork(store: Store, workId: string, seconds: number): Reply {
 }
 
 export function checkWork(store: Store, workId: string, reply: unknown, types: WorkTypes = workTypes) {
-	const { body } = loadWork(store, workId, new Date())
+	const now = new Date()
+	const { body } = loadWork(store, workId, now)
 	if (!Object.hasOwn(types, body.type)) return { known: false, reasons: [] }
 	try {
-		return { known: true, reasons: types[body.type].check(store, body, reply) }
+		return { known: true, reasons: types[body.type].check(store, body, reply, now) }
 	} catch (error) {
 		return { known: true, reasons: [error instanceof Error ? error.message : String(error)] }
 	}
@@ -1671,7 +1747,10 @@ export function checkWork(store: Store, workId: string, reply: unknown, types: W
 export type WorkDetail = ReturnType<typeof workDetail>
 
 // A test in a host session goes to that session, whatever the QA route names.
-function shownRoute(store: Store, body: WorkBody): Route | null {
+function shownRoute(
+	store: Store,
+	body: WorkBody
+): Route | { key: string; consumer: 'session'; claimSeconds: number; harness?: never; name?: never } | null {
 	if (!isRouted(body.type)) return null
 	if (workTypes[body.type]?.sessionOnly?.(store, body))
 		return { key: 'qa', consumer: 'session', claimSeconds: sessionSecondsOf(store) }
@@ -1685,13 +1764,16 @@ export function workDetail(store: Store, workId: string, now = new Date()) {
 	const reports = live
 		? events.filter((event) => event.step === 'progress' && event.detail.claim === live.attempt)
 		: []
+	const route = shownRoute(store, body)
+	const kind = events.findLast((event) => event.step === 'claimed')?.detail.kind ?? route?.consumer
 	return {
 		work: body,
 		state: state.state,
 		attempt: state.attempt,
 		spent: state.spent,
+		attemptLimit: attemptLimit(body, kind),
 		earlierRunner: earlierRunner(store.workspace, workId, state),
-		route: shownRoute(store, body),
+		route,
 		claim: live && {
 			...live,
 			claimedAt: claimed!.at,
@@ -1986,12 +2068,14 @@ export function startRunnerOf(store: Store, workId: string, env: Env, reserved =
 
 // Starts the runners of the work that is due. A chat turn runs in the environment of the review UI, so only
 // the review UI passes turns.
-export function dispatchWork(store: Store, env: Env, turns = false) {
+export function dispatchWork(store: Store, env: Env, turns = false, service?: string) {
 	const started: string[] = []
 	const failed: string[] = []
 	const stranded: string[] = []
-	for (const workId of unfinishedWork(store)) {
-		if (!turns && !isRouted(loadWork(store, workId, new Date()).body.type)) continue
+	const now = new Date()
+	for (const workId of unfinishedWork(store, service)) {
+		const [work] = readableWork(store, workId, now)
+		if (!work || (!turns && !isRouted(work.body.type))) continue
 		const runner = startRunnerOf(store, workId, env)
 		if (runner === 'started') started.push(workId)
 		else if (runner?.startsWith('not started')) failed.push(`${workId}: ${runner}`)
@@ -2024,6 +2108,27 @@ function claimEnded(store: Store, workId: string, claim: number) {
 	return state.pending === undefined && state.state !== 'claimed'
 }
 
+function builtinOracleClaim(body: WorkBody, events: WorkEvent[], claim: number) {
+	if (workService(body.type) !== 'oracle') return undefined
+	return events.find(
+		(event) => event.step === 'claimed' && event.detail.claim === claim && event.detail.kind === 'builtin'
+	)
+}
+
+function oracleReported(events: WorkEvent[], claim: number) {
+	return events.some(
+		(event) => event.step === 'progress' && event.detail.claim === claim && event.detail.final === true
+	)
+}
+
+function oracleReporting(store: Store, workId: string, claim: number) {
+	const now = new Date()
+	const { body, events } = loadWork(store, workId, now)
+	if (!builtinOracleClaim(body, events, claim)) return false
+	const decision = events.find((event) => event.step === 'result' && Number(event.detail.claim) >= claim)
+	return decision && now.getTime() < Date.parse(decision.at) + 30_000 && !oracleReported(events, claim)
+}
+
 export type ClaimProcesses = Ended & {
 	workId: string
 	claim: number
@@ -2034,12 +2139,13 @@ export type ClaimProcesses = Ended & {
 // The one function that ends the processes of a claim. It ends nothing until the exact claim has a
 // stored end. Each caller goes through it: the runner of the claim, a stop, a start, the review UI, and
 // checkmate work recover.
-export function endClaimProcesses(store: Store, workId: string, claim: number): ClaimProcesses {
+export function endClaimProcesses(store: Store, workId: string, claim: number, runnerFinished = false): ClaimProcesses {
 	const none = { workId, claim, left: [], unproven: [] }
 	const ended = claimEnded(store, workId, claim)
 	if (ended === undefined)
 		return { ...none, stray: `The record names claim ${claim} of work ${workId}, which does not exist.` }
 	if (!ended) return none
+	if (!runnerFinished && oracleReporting(store, workId, claim)) return none
 	const keep = openFences(store, workId).some((fence) => fence.claim === claim)
 	const file = join(ownedFolder(store.workspace), `${workId}.${claim}`)
 	return { ...none, ...endOwned(file, undefined, undefined, keep) }
@@ -2170,7 +2276,14 @@ function isLost(item: ClaimProcesses) {
 export function endLostProcesses(store: Store, only?: string): ClaimProcesses[] {
 	return ownedRecords(store)
 		.filter((record) => only === undefined || record.workId === only)
-		.map((record) => endClaimProcesses(store, record.workId, record.claim))
+		.map((record): ClaimProcesses => {
+			try {
+				return endClaimProcesses(store, record.workId, record.claim)
+			} catch (error) {
+				if (isBusy(error)) throw error
+				return { ...record, left: [], unproven: [], unknown: (error as Error).message }
+			}
+		})
 		.filter((item) => isLost(item) || item.stray)
 }
 
@@ -2238,10 +2351,16 @@ function claimLive(workspace: string, token: string) {
 	}
 }
 
-function failBuiltin(workspace: string, consumer: string, token: string, reason: string) {
+function failBuiltin(
+	workspace: string,
+	consumer: string,
+	token: string,
+	reason: string,
+	cause: 'agent_unavailable' | 'refused'
+) {
 	withStore(workspace, (store) => {
 		try {
-			failWork(store, consumer, { token, cause: 'agent_unavailable', reasons: [reason] })
+			failWork(store, consumer, { token, cause, reasons: [reason] })
 		} catch (error) {
 			if (!(error instanceof Refusal)) throw error
 		}
@@ -2295,9 +2414,9 @@ export async function runWork(
 	// it holds.
 	const controller = new AbortController()
 	controller.signal.addEventListener('abort', () => endHeld())
-	const fail = (reason: string) => {
+	const fail = (reason: string, cause: 'agent_unavailable' | 'refused' = 'agent_unavailable') => {
 		try {
-			failBuiltin(workspace, consumer, token, reason)
+			failBuiltin(workspace, consumer, token, reason, cause)
 		} catch (error) {
 			console.error(`Could not fail ${workId}: ${(error as Error).message}`)
 		}
@@ -2321,7 +2440,12 @@ export async function runWork(
 			try {
 				if (ticks++ % ownedRefreshTicks === 0) refreshOwned()
 				// An error of the read ends nothing.
-				if (!claimLive(workspace, token) && over()) controller.abort()
+				if (
+					!claimLive(workspace, token) &&
+					over() &&
+					!withStore(workspace, (store) => oracleReporting(store, workId, claim))
+				)
+					controller.abort()
 			} catch (error) {
 				if (!isBusy(error)) console.error(`Could not watch ${workId}: ${(error as Error).message}`)
 			}
@@ -2335,6 +2459,7 @@ export async function runWork(
 					workspace,
 					work: body,
 					token,
+					consumer,
 					harness,
 					signal: controller.signal,
 					// No child is the runner of the claim, so no child gets the name of the claim.
@@ -2355,7 +2480,11 @@ export async function runWork(
 		}
 		// A run that returns with a live claim wrote no end. The runner fails the work, so the claim ends
 		// before any of its processes is ended.
-		if (!over()) fail('The built-in consumer ended without a result.')
+		if (!over()) {
+			if (workService(body.type) === 'oracle')
+				fail('The built-in AI Oracle ended without recording a decision.', 'refused')
+			else fail('The built-in consumer ended without a result.')
+		}
 	}
 	process.off('SIGTERM', onSignal)
 	process.off('SIGINT', onSignal)
@@ -2363,7 +2492,7 @@ export async function runWork(
 	// they stay, and the record stays for the next work command or start.
 	if (over()) {
 		controller.abort()
-		const ended = withStore(workspace, (store) => endClaimProcesses(store, workId, claim))
+		const ended = withStore(workspace, (store) => endClaimProcesses(store, workId, claim, true))
 		if (isLost(ended)) console.error(lostText([ended]))
 	} else console.error(`The claim of ${workId} has no stored end. Its processes were not ended.`)
 	stopOwning()

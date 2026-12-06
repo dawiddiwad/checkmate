@@ -24,6 +24,9 @@ The Human review UI shows what waits for you: the evidence, findings and gaps. Y
 
 - **QA** turns a ticket into rules, tests, and open gaps, and tests each build. Code compares each check with its expected value.
 - The **oracle** answers gaps, approves plans, accepts results, and promotes tests. It is an agent or a person.
+
+In Settings > Services, you can route Oracle work to Claude Code or Pi. This option requires confirmation. The built-in AI Oracle reads the records and makes the decision. A person still starts promotion. See [Oracle routes](docs/design/services.md#23-the-three-services-and-the-assistant).
+
 - The **factory** builds the code and starts the app.
 - Checkmate starts the QA workers and the testers through Claude Code or Pi. It does not change code or start the app.
 - The QA record is kept in one SQLite file, `.checkmate/checkmate.db`. Share [project tool recipes](docs/reference.md#add-a-project-tool-recipe) in Git.

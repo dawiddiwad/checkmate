@@ -12,6 +12,7 @@ import {
 	reportWork,
 	requireClaimNumber,
 	requireTakeable,
+	settleFences,
 	settleWork,
 	startRunnerOf,
 	earlierRunnerText,
@@ -467,6 +468,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	const workWatch = setInterval(() => {
 		try {
 			settleWork(store)
+			settleFences(store)
 			endLostProcesses(store)
 			// It runs no command, so it is safe in the server. The data is free only after the processes are gone.
 			requestFactoryCleanups(store)
@@ -1619,11 +1621,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 					decision: form.get('decision') ?? '',
 					reason: form.get('reason') ?? undefined,
 				},
-				(explorer, reason) => {
-					if (requestOf(store, explorationId)) return stopTurn(actor, explorationId, reason)
-					recordStop(store, actor, { explorationId, explorer, reason: reason || undefined, background: true })
-					startEnding(store, explorationId, actor, explorer, env)
-				}
+				env
 			)
 		} catch (error) {
 			const found = permissionOf(store, explorationId, requestId)
@@ -1662,7 +1660,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		for (const found of named) {
 			const [, explorationId, requestId] = found!
 			try {
-				decidePermission(store, actor, { askerId: explorationId, requestId, decision, reason }, () => {})
+				decidePermission(store, actor, { askerId: explorationId, requestId, decision, reason })
 				answered.push(`${explorationId}/${requestId}`)
 			} catch {
 				gone.push(`${explorationId}/${requestId}`)

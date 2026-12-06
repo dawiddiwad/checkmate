@@ -1178,6 +1178,10 @@ export function gapPage(
 		)
 	const meta = html` ${severityMark(gap)} ${statusMark({ state: gap.status })}
 		<a href="/plans/${subject}">${subject}</a>`
+	const work =
+		latest && gap.status === 'open' && !pending
+			? inbox(store).gaps.find((item) => item.planId === planId && item.gapId === gapId)?.work
+			: null
 	const body = html`${heading({ title: html`${planId} · ${gap.id}`, sub: gap.question, meta })}
 		<div data-region="banners">${newerBanner(detail)} ${runBanner}</div>
 		<div class="e84-split">
@@ -1217,7 +1221,9 @@ export function gapPage(
 					}
 				</section>
 			</div>
-			<aside class="e84-split__side" aria-label="Decision">${decide(panel, waits)}</aside>
+			<aside class="e84-split__side" aria-label="Decision">
+				${decide(html`${heldNotice(work ?? null)}${panel}`, waits)}
+			</aside>
 		</div>`
 	return {
 		title: `${planId} ${gap.id}`,

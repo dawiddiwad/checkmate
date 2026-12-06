@@ -227,8 +227,8 @@ function card(
 			<h2 class="e84-sr" id="asked-title">What it asks</h2>
 			${asked(item)}
 		</section>
-		${item.decision ? '' : heldNotice(work ? { state: 'requested', claim: work.claim, failure: null } : null)}
-		${optionsSection(context, item, from, refusal)} ${detailsSection(store, item)} ${rulesSection(store, item)}
+		${item.decision ? '' : heldNotice(work ?? null)} ${optionsSection(context, item, from, refusal)}
+		${detailsSection(store, item)} ${rulesSection(store, item)}
 	</section>`
 }
 

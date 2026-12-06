@@ -6,7 +6,7 @@ import { setTimeout } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { requestHookName, uiFilePath } from '../plugin/src/sessions.ts'
 import { startUi } from '../plugin/src/ui/server.ts'
-import { human, seedDemo, seedServices, type ServiceStates } from './ui-demo.ts'
+import { damageOracleWork, human, seedDemo, seedServices, type ServiceStates } from './ui-demo.ts'
 
 type Shot = { screen: string; route: string; design: string }
 type Variant = keyof typeof variants
@@ -32,6 +32,14 @@ function liveShots(seeded: ServiceStates): Shot[] {
 		{ screen: 'chats', route: '/chats', design: 'ScreenPlanChats' },
 		{ screen: 'permissions', route: '/permissions', design: 'ScreenPermissions' },
 		{ screen: 'activity', route: '/activity', design: 'ScreenActivity' },
+	]
+}
+
+// Taken last: the store has an oracle work that cannot be read.
+function problemShots(): Shot[] {
+	return [
+		{ screen: 'plans-problems', route: '/', design: 'ScreenPlans' },
+		{ screen: 'plan-needs-problems', route: '/plans/search?view=needs', design: 'ScreenNeedsYou' },
 	]
 }
 
@@ -126,6 +134,7 @@ function workShots(seeded: ServiceStates): Shot[] {
 		work('work-lease-wait', seeded.work.leaseWait),
 		work('work-fenced', seeded.work.fenced),
 		work('work-link', seeded.work.linked),
+		work('work-ai-decision', seeded.work.aiDecision),
 	]
 }
 
@@ -233,6 +242,9 @@ try {
 	const index = []
 	for (const shot of shots.filter((item) => !only.length || only.includes(item.screen)))
 		index.push(await captureAll(pages, ui.url, directory, shot))
+	const damaged = problemShots().filter((item) => !only.length || only.includes(item.screen))
+	if (damaged.length) damageOracleWork(workspace)
+	for (const shot of damaged) index.push(await captureAll(pages, ui.url, directory, shot))
 	if (!only.length) writeFileSync(join(directory, 'index.json'), JSON.stringify(index, null, 2) + '\n')
 	if (index.some((item) => 'status' in item)) process.exitCode = 1
 } finally {

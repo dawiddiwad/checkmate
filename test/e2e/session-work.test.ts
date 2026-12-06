@@ -12,7 +12,7 @@ import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { nextActions } from '../../plugin/src/agents.ts'
 import { explorationState } from '../../plugin/src/explorers.ts'
 import { defaultServices, defaultSessionSeconds, saveServices } from '../../plugin/src/settings.ts'
-import { claudeSessionName } from '../../plugin/src/sessions.ts'
+import { claudeSessionName, workspaceRouteToken } from '../../plugin/src/sessions.ts'
 import {
 	claimBuiltinWork,
 	claimWork,
@@ -20,13 +20,15 @@ import {
 	dispatchWork,
 	nextWork,
 	showWork,
+	settleWork,
 	stateOfWork,
 	takeWork,
 	workDetail,
 	workSteps,
 } from '../../plugin/src/work.ts'
-import { leaseBoard, recover } from '../../plugin/src/leases.ts'
+import { leaseBoard, requestLeases } from '../../plugin/src/leases.ts'
 import { createHooks } from '../../plugin/src/ui/hooks.ts'
+import { startUi } from '../../plugin/src/ui/server.ts'
 import { workPage } from '../../plugin/src/ui/screens/work.ts'
 import type { Context } from '../../plugin/src/ui/layout.ts'
 import { claimTokenPath, keepClaimToken, sessionTokenPath } from '../../plugin/src/work-claims.ts'
@@ -502,7 +504,14 @@ test('S6: the exploration ends as its work ends, in one transaction: completed w
 	assert.deepEqual(follow.next, [`checkmate explore next ${completed.explorationId}`])
 	const [followWork] = await query(`SELECT type FROM work WHERE work_id = '${follow.workId}'`)
 	assert.equal(followWork.type, 'qa.follow')
-	assert.equal((await drive(completed.explorationId)).code, 0)
+	assert.equal(
+		(
+			await drive(completed.explorationId, [
+				{ kind: 'question', id: 'Q2', question: 'Does the discount apply to a second item?' },
+			])
+		).code,
+		0
+	)
 	assert.deepEqual(await ends(completed.explorationId, follow.workId, 'followed'), ['completed', 'result'])
 	assert.equal((await ok('explore', 'status', completed.explorationId)).follow, 'completed')
 
@@ -545,11 +554,11 @@ test('S6: the exploration ends as its work ends, in one transaction: completed w
 		'gap',
 		'answer',
 		'cart',
-		'a1/Q1',
+		'a1/Q2',
 		'--kind',
 		'clarify',
 		'--value',
-		'The loyalty discount stays.',
+		'The discount applies to both items.',
 		'--source',
 		'oracle',
 		'--rationale',
@@ -613,6 +622,62 @@ test('S7: the tester task has the owner mark, its record exists before the first
 		.filter((event: { step: string }) => event.step === 'claimed')
 		.slice(-1)
 	assert.equal(claim.who, 'dawid')
+})
+
+test('A stale session follow-up reports the build refusal and records one failure.', async ({ t }) => {
+	const { workspace, env, run, ok, start, drive } = await session(t)
+	const initial = await start('cart', 'b1')
+	assert.equal((await drive(initial.explorationId, [question])).code, 0)
+	await ok(
+		'gap',
+		'answer',
+		'cart',
+		'a1/Q1',
+		'--kind',
+		'clarify',
+		'--value',
+		'Yes.',
+		'--source',
+		'oracle',
+		'--rationale',
+		'Product decision.'
+	)
+	await ok(
+		'plan',
+		'open',
+		'next',
+		'--target',
+		'shop',
+		'--objective',
+		'Test the next build.',
+		'--source',
+		'ticket.md',
+		'--mode',
+		'plan',
+		'--build',
+		'b2'
+	)
+	const delivery = await ok('factory', 'build', 'next')
+	const claim = await ok('work', 'claim', delivery.workId, '--consumer', 'dev', '--kind', 'human')
+	fixtureCommand(
+		workspace,
+		env,
+		['work', 'finish', '--token', claim.token, '--reply'],
+		JSON.stringify({ build: 'b2', instanceId: 'local' })
+	)
+	const follow = await ok('explore', 'follow', initial.explorationId)
+	const refused = await run('explore', 'next', initial.explorationId)
+	const reason = 'Instance shop/local serves build b2. This work needs build b1.'
+	assert.equal(refused.code, 1, refused.output)
+	assert.deepEqual(refused.body.reasons, [reason])
+	const shown = await ok('work', 'show', follow.workId)
+	assert.equal(shown.state, 'failed')
+	assert.deepEqual(
+		shown.events
+			.filter((event: { step: string }) => event.step === 'failed')
+			.map((event: { detail: { reasons: string[] } }) => event.detail.reasons),
+		[[reason]]
+	)
 })
 
 test('S9: each task of an agent with a shell has the owner mark of the current claim, a follow-up task has the mark of the follow-up claim, and two steps done at once both reach the progress of the work — a tester of a follow-up that keeps the mark of an ended claim, or a step that the work never hears of.', async ({
@@ -795,21 +860,63 @@ test('S13: a silent session: one session period after its last call the claim ha
 }) => {
 	const { workspace, env, run, ok, start, opened, counts } = await session(t)
 	const silent = await start('p1')
-	await ok('explore', 'next', silent.explorationId)
 	const store = opened()
 	const period = defaultSessionSeconds * 1000
-	atTime(new Date(Date.now() + period + 5000), () => recover(store))
+	const endedAt = Date.now() - period - 1000
+	atTime(new Date(endedAt - period - 5000), () => nextActions(store, 'oracle', silent.explorationId, env))
+	atTime(new Date(endedAt), () => settleWork(store))
 	assert.equal(stateOfWork(store, silent.workId), 'expired')
 	const fenced = leaseBoard(store).held.filter((lease) => lease.workId === silent.workId)
 	assert.deepEqual(
 		fenced.map((lease) => [lease.holds, lease.session]),
 		[['fence', 'expired']]
 	)
-	atTime(new Date(Date.now() + 2 * period + 10000), () => recover(store))
+	saveServices(store, 'oracle', { ...defaultServices, qa: { consumer: 'external', name: 'ci' } })
+	await ok(
+		'plan',
+		'open',
+		'polling',
+		'--target',
+		'shop',
+		'--objective',
+		'Wait for the slot.',
+		'--source',
+		'ticket.md',
+		'--mode',
+		'plan'
+	)
+	const queued = await ok('qa', 'plan', 'polling', '--build', 'b1')
+	const waiting = await ok('work', 'claim', queued.workId, '--consumer', 'ci', '--kind', 'external')
+	assert.equal(requestLeases(store, 'ci', { token: waiting.token }).data.recoverable, true)
+	const ui = await startUi({ workspace, defaultActor: 'oracle' })
+	t.after(() => ui.close())
+	await until(
+		() => !leaseBoard(store).held.some((lease) => lease.workId === silent.workId && lease.holds === 'fence'),
+		'The review UI timer did not settle the elapsed fence.',
+		5000
+	)
+	await until(
+		async () => {
+			const response = await fetch(`${ui.url}api/actions/lease_resource`, {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${workspaceRouteToken(workspace, 'qa')}`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ token: waiting.token }),
+			})
+			assert.ok(response.ok, await response.clone().text())
+			return (await response.json()).data.lease === 'granted'
+		},
+		'HTTP lease polling did not clear the session fence and settle its cleanup.',
+		12000
+	)
+	await ui.close()
 	assert.deepEqual(
 		leaseBoard(store).held.filter((lease) => lease.workId === silent.workId),
 		[]
 	)
+	await ok('work', 'cancel', queued.workId, '--reason', 'The slot is free.')
 
 	const stopped = await start('p2')
 	const ready = await ok('explore', 'next', stopped.explorationId)

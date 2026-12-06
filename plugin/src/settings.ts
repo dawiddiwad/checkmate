@@ -7,6 +7,7 @@ import type { Harness } from './pi.ts'
 import { piSavedModelEnv } from './pi.ts'
 import type { Env } from './sessions.ts'
 import { piToolNames, revokeRouteToken, workspaceRouteToken } from './sessions.ts'
+import { reopenOracleWaits } from './oracle.ts'
 
 export const defaultTesterRules = 'Read Bash'
 
@@ -41,9 +42,11 @@ export function saveWorkspaceHarness(store: Store, actor: string | undefined, te
 	return write(
 		store,
 		{ actor, command: 'setting set', subject: 'harness', input: { harness: text } },
-		(operationId) => {
+		(operationId, at) => {
 			const harness = requireChoice(text, ['claude', 'pi'] as const, 'agent harness')
+			const previous = oracleRoutes(store)
 			insertSetting(store, 'harness', harness, operationId)
+			retryChangedOracleRoutes(store, previous, operationId, at)
 			return { reply: completed('harness', { harness }), subjects: ['settings'] }
 		}
 	)
@@ -230,17 +233,42 @@ export function tokenFailureText(failed: string[]) {
 	return `Checkmate saved the routes but could not write the token file of ${failed.join('; ')}. Fix the file or the folder .checkmate/routes and save again.`
 }
 
+function oracleRoutes(store: Store) {
+	return routedTypes.oracle.map((type) => {
+		const { key, consumer, name, harness } = routeOf(store, type)
+		return canonical({ key, consumer, name, harness })
+	})
+}
+
+function retryChangedOracleRoutes(store: Store, before: string[], operationId: string, at: string) {
+	const after = oracleRoutes(store)
+	reopenOracleWaits(
+		store,
+		routedTypes.oracle.filter((_, index) => before[index] !== after[index]),
+		operationId,
+		at
+	)
+}
+
 export function saveServices(store: Store, actor: string | undefined, value: unknown) {
 	let before: Array<{ key: string; name: string }> = []
 	let after: Array<{ key: string; name: string }> = []
-	const reply = write(store, { actor, command: 'setting set', subject: 'services', input: value }, (operationId) => {
-		const services = checkedServices(value)
-		before = externalRoutes(store)
-		after = externalOf(services)
-		if (canonical(services) !== setting(store, 'services'))
-			insertSetting(store, 'services', canonical(services), operationId)
-		return { reply: completed('services', { services }), subjects: ['settings'] }
-	})
+	const reply = write(
+		store,
+		{ actor, command: 'setting set', subject: 'services', input: value },
+		(operationId, at) => {
+			const services = checkedServices(value)
+			before = externalRoutes(store)
+			after = externalOf(services)
+			const encoded = canonical(services)
+			if (encoded !== setting(store, 'services')) {
+				const previous = oracleRoutes(store)
+				insertSetting(store, 'services', encoded, operationId)
+				retryChangedOracleRoutes(store, previous, operationId, at)
+			}
+			return { reply: completed('services', { services }), subjects: ['settings'] }
+		}
+	)
 	const tokens = provisionRouteTokens(store.workspace, before, after)
 	return {
 		...reply,

@@ -104,7 +104,7 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 	function owns(route: Route, type: string) {
 		if (!isRouted(type)) return false
 		const owner = routeOf(store, type)
-		return owner.consumer === 'external' && owner.key === route.key
+		return owner.consumer === 'external' && owner.key === route.key && owner.name === route.name
 	}
 
 	function requireOwned(route: Route, workId: string) {
@@ -126,7 +126,6 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 	// store.work runs inside the write transaction, after the write lock. The route must own the work at that time,
 	// as the claim must be live: a settings change that waits for no lock cannot slip in between.
 	function write(route: Route, name: Exclude<Bound, 'next_work' | 'lease_resource'>, input: unknown) {
-		settleWork(store)
 		const actor = `${workService(route.key)}:${route.name}`
 		if (name === 'claim_work') {
 			const claim = actionInput(name, input)
@@ -163,7 +162,6 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 	// The route and the claim are checked in each write of the lease. The prepare command runs as a child
 	// between the two writes, and a hold that a recovery can end starts the recovery: the caller asks again.
 	async function lease(route: Route, input: unknown) {
-		settleWork(store)
 		const parsed = actionInput('lease_resource', input)
 		const answer = await leaseStep(
 			store,
@@ -190,7 +188,10 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 		if (name !== 'next_work') {
 			const answer = write(route, name, body)
 			// The end of a work can leave a cleanup owed. The recovery runs it.
-			if (name === 'finish_work' || name === 'fail_work') recoverSoon()
+			if (answer.status === 'completed' && answer.data.recorded !== false) {
+				settleWork(store)
+				if (name === 'finish_work' || name === 'fail_work') recoverSoon()
+			}
 			return answer
 		}
 		const input = actionInput(name, body)

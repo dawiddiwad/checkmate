@@ -15,13 +15,13 @@ import { checkRequest, plannedRequest } from './routes.ts'
 import { hold, runHeld, signalHeld } from './processes.ts'
 import { savedModel, workspaceEnv, type SavedModel } from './settings.ts'
 import { childActionTools } from './action-tools.ts'
-import { claudeToolName, toolName } from './tool-names.ts'
+import { claudeOracleToolName, claudeToolName, oracleServer, toolName } from './tool-names.ts'
 import planCandidateSchema from '../contracts/plan-candidate.schema.json' with { type: 'json' }
 import planDeltaSchema from '../contracts/plan-delta.schema.json' with { type: 'json' }
 import { dataRules, markerFor, runPrepareHeld } from './resets.ts'
 import { awaitLease, leaseRules, workNeed } from './leases.ts'
 import type { ChildCall, Env } from './sessions.ts'
-import { childOutputLimit, executableOnPath, pluginRoot, usageOf } from './sessions.ts'
+import { checkmateScript, childOutputLimit, executableOnPath, pluginRoot, usageOf } from './sessions.ts'
 import { entriesWords, entryNoun } from './targets.ts'
 import {
 	filled,
@@ -58,7 +58,9 @@ import {
 	type RunState,
 } from './runs.ts'
 import type { Actions, PlanRequest } from './types.ts'
-import { failWork, finishWork, guardWorkWrites, liveClaim, reportWork, workTypes } from './work.ts'
+import { failWork, finishWork, guardWorkWrites, liveClaim, reportWork, tokenWork, workTypes } from './work.ts'
+import { oracleBrief } from './oracle-briefs.ts'
+import { permissionOf } from './permissions.ts'
 import type { WorkQaPlan } from './types.ts'
 import { shellWord } from './contracts.ts'
 import { entryText } from './briefs.ts'
@@ -253,8 +255,7 @@ export function workerArgs(
 	const args = [
 		'-p',
 		...claudeArgs,
-		'--plugin-dir',
-		pluginRoot,
+		...(role === 'oracle' ? [] : ['--plugin-dir', pluginRoot]),
 		'--output-format',
 		'json',
 		'--json-schema',
@@ -264,14 +265,19 @@ export function workerArgs(
 		'--no-session-persistence',
 	]
 	for (const rule of allowedTools) args.push('--allowedTools', rule)
-	for (const name of childActionTools(role)) args.push('--allowedTools', claudeToolName(name))
+	if (role !== 'oracle') for (const name of childActionTools(role)) args.push('--allowedTools', claudeToolName(name))
 	return [...args, ...claudeServerArgs(servers)]
 }
 
 // A worker with an attached server loads the built-in MCP support of Pi and the extension that registers the server.
 // Pi then also connects the servers of the user's mcp.json, but --tools lists MCP tools, so it keeps only these.
 function piWorkerArgs(pluginRoot: string, role: string, env: Env, model: WorkerModel, servers: AttachedServer[] = []) {
-	const tools = ['read', 'bash', ...childActionTools(role).map(toolName), ...piServerTools(servers)]
+	const tools = [
+		'read',
+		...(role === 'oracle' ? [] : ['bash']),
+		...childActionTools(role).map(toolName),
+		...piServerTools(servers),
+	]
 	return piArgs(
 		[
 			'--no-extensions',
@@ -550,7 +556,7 @@ function stagePrompt(stage: WorkerStage, subject: string, observeRule: string) {
 	if (stage === 'setup')
 		return [
 			`Target: ${subject}. Read the setup request with \`checkmate target request ${subject}\`.`,
-			`Read the instances with \`checkmate target instance list ${subject}\`. Check the target through an active instance.`,
+			`Read the instances with \`checkmate target instance list ${subject}\`. If an instance is active, check the target through it.`,
 			`Save the profile with \`checkmate target save ${subject}\`.`,
 		]
 	if (stage === 'plan')
@@ -1235,7 +1241,7 @@ async function workerStage(run: Stagework) {
 }
 
 function checkReasons(store: Store, work: WorkBody) {
-	return workTypes[work.type].check(store, work, null)
+	return workTypes[work.type].check(store, work, null, new Date())
 }
 
 function causeOf(failure: Error) {
@@ -1277,32 +1283,41 @@ function stopIfAborted() {
 	claim?.signal.throwIfAborted()
 }
 
-function report(workspace: string, actor: string, items: WorkItem[]) {
+function report(workspace: string, actor: string, items: WorkItem[], finalOracleReport = false) {
 	if (!claim) return
 	const { token } = claim
 	const seq = ++claim.seq
-	withStore(workspace, (store) => reportWork(store, actor, { token, seq, items }))
+	withStore(workspace, (store) => {
+		if (finalOracleReport) store.work = () => tokenWork(store, token)
+		return reportWork(store, actor, { token, seq, items }, undefined, finalOracleReport)
+	})
 }
 
 // One step item and one usage item for each worker call.
 function reportCall(
-	run: Stagework,
+	run: Pick<Stagework, 'workspace' | 'actor' | 'model'>,
 	step: string,
 	who: string | undefined,
-	call: { usage: WorkerUsage; failure?: Error }
+	call: { usage: WorkerUsage; failure?: Error },
+	finalOracleReport = false
 ) {
 	const { observedModels, costUsd, costPartial } = call.usage
 	const fallback = modelFallback(run.model, call.usage)
-	report(run.workspace, run.actor, [
-		{ kind: 'step', step, ...(who ? { who } : {}), status: call.failure ? 'failed' : 'completed' },
-		{
-			kind: 'usage',
-			...(observedModels?.length ? { observedModels: observedModels.slice(-20) } : {}),
-			...(costUsd === undefined ? {} : { costUsd }),
-			...(costPartial === undefined ? {} : { costPartial }),
-			...(fallback ? { modelFallback: fallback } : {}),
-		},
-	])
+	report(
+		run.workspace,
+		run.actor,
+		[
+			{ kind: 'step', step, ...(who ? { who } : {}), status: call.failure ? 'failed' : 'completed' },
+			{
+				kind: 'usage',
+				...(observedModels?.length ? { observedModels: observedModels.slice(-20) } : {}),
+				...(costUsd === undefined ? {} : { costUsd }),
+				...(costPartial === undefined ? {} : { costPartial }),
+				...(fallback ? { modelFallback: fallback } : {}),
+			},
+		],
+		finalOracleReport
+	)
 }
 
 function fail(run: Stagework, cause: FailCause, reasons: string[]) {
@@ -1392,6 +1407,76 @@ export async function driveStage(run: BuiltinRun) {
 		fail({ workspace: run.workspace, actor } as Stagework, 'agent_unavailable', [
 			error instanceof Error ? error.message : String(error),
 		])
+	} finally {
+		clearInterval(heartbeat)
+		claim = undefined
+	}
+}
+
+export async function driveOracle(run: BuiltinRun) {
+	const { workspace, work, token, harness, consumer: actor, signal } = run
+	const { env, saved, claimSeconds, planId } = withStore(workspace, (store) => ({
+		env: workspaceEnv(store, run.env),
+		saved: savedModel(store, harness, 'request'),
+		claimSeconds: liveClaim(store, token).claim.claimSeconds,
+		planId:
+			work.type === 'oracle.permit'
+				? (permissionOf(store, work.subject, (work.input as { requestId: string }).requestId)?.planId ??
+					undefined)
+				: (work.input as { planId: string }).planId,
+	}))
+	const executable = harness === 'pi' ? 'pi' : 'claude'
+	const cli = checkmateScript()
+	claim = { token, seq: 0, signal }
+	const heartbeat = setInterval(() => {
+		try {
+			report(workspace, actor, [])
+		} catch (error) {
+			if (!claimLost(workspace, token)) console.error((error as Error).message)
+		}
+	}, claimSeconds * 250)
+	try {
+		const model = await workerModel(workspace, harness, env, [], saved, signal)
+		const args =
+			harness === 'pi'
+				? await resolvePiModelArgsHeld(
+						executable,
+						piWorkerArgs(pluginRoot, 'oracle', env, model),
+						workspace,
+						env
+					)
+				: workerArgs(
+						pluginRoot,
+						['Read', claudeOracleToolName()],
+						[
+							'--tools',
+							'Read',
+							'--strict-mcp-config',
+							'--mcp-config',
+							JSON.stringify({
+								mcpServers: { [oracleServer]: { command: process.execPath, args: [cli, 'mcp'] } },
+							}),
+							...claudeModelArgs(model),
+						],
+						'oracle'
+					)
+		signal.throwIfAborted()
+		withStore(workspace, (store) => liveClaim(store, token))
+		const result = await launchWorker(workspace, executable, args, {
+			cwd: workspace,
+			prompt: oracleBrief(work, harness === 'pi' ? toolName('oracle_command') : claudeOracleToolName(), planId),
+			timeoutSeconds: defaultTimeoutSeconds,
+			harness,
+			env: {
+				...env,
+				CHECKMATE_ACTOR: actor,
+				CHECKMATE_TOOL_ROLE: 'oracle',
+				CHECKMATE_ORACLE_WORKSPACE: workspace,
+			},
+		})
+		reportCall({ workspace, actor, model }, work.type, undefined, result, true)
+		if (signal.aborted) return
+		if (result.failure && !(result.failure instanceof InvalidPiResponse)) throw result.failure
 	} finally {
 		clearInterval(heartbeat)
 		claim = undefined

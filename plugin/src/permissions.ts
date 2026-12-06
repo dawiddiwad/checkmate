@@ -1,12 +1,22 @@
 import type { Reply, Store } from './store.ts'
 import { all, completed, one, write } from './store.ts'
-import { addEvent, explorationWork } from './explorations.ts'
-import { interruptedSupervisor } from './explorers.ts'
+import { addEvent, explorationEvents, explorationWork } from './explorations.ts'
+import { insertStop, interruptedSupervisor, startEnding, startOf } from './explorers.ts'
+import type { Env } from './sessions.ts'
+import type { WaitProblem } from './views.ts'
 import { addRequestEvent, isRequestId, requestOf, requestStopped, turnWork } from './requests.ts'
 import { requireChoice, requireCondition, requireWellFormed } from './contracts.ts'
 import { explorerActor } from './recorder.ts'
-import type { OpenWork } from './work.ts'
-import { decideWork, insertWork, latestWork, openWork, requireDecisionClaim, withdrawWork } from './work.ts'
+import {
+	decideWork,
+	endClaimProcesses,
+	insertCancel,
+	insertWork,
+	latestWork,
+	loadWork,
+	requireDecisionClaim,
+	withdrawWork,
+} from './work.ts'
 import { permitWait } from './oracle.ts'
 import { chatCommandAllowed } from '../pi/permission.mjs'
 
@@ -193,16 +203,36 @@ function undecidedPermissions(store: Store, planId?: string) {
 	return permissionsOf(rows(store, planId, undefined)).filter((item) => !item.decision)
 }
 
-export function openPermissions(store: Store, planId?: string): Array<Permission & { work: OpenWork }> {
-	const open = new Map(
-		openWork(store, 'oracle')
-			.filter((work) => work.type === 'oracle.permit')
-			.map((work) => [work.dedupeKey, work])
-	)
-	return undecidedPermissions(store, planId).flatMap((item) => {
-		const work = open.get(permitWait(item.askerId, item.id).key)
-		return work ? [{ ...item, work }] : []
+export function openPermissions(store: Store, planId?: string, problems?: WaitProblem[]) {
+	const now = new Date()
+	return undecidedPermissions(store, planId).flatMap((permission) => {
+		try {
+			const work = latestWork(store, permitWait(permission.askerId, permission.id), now)
+			if (!work) return []
+			const { state } = work
+			if (state === 'result' || (state === 'cancelled' && !work.failure)) return []
+			if (
+				state !== 'requested' &&
+				state !== 'claimed' &&
+				endedBuiltinPermission(store, work.workId, now) !== 'open'
+			)
+				return []
+			return [{ ...permission, work: { ...work, state: state === 'cancelled' ? ('failed' as const) : state } }]
+		} catch (error) {
+			problems?.push({
+				planId: permission.planId,
+				reason: `Permission ${permission.askerId}/${permission.id} has oracle work that cannot be read. ${(error as Error).message}`,
+			})
+			return []
+		}
 	})
+}
+
+function endedBuiltinPermission(store: Store, workId: string, now: Date) {
+	const { body, events } = loadWork(store, workId, now)
+	if (events.findLast((event) => event.step === 'claimed')?.detail.kind !== 'builtin') return 'withdrawn'
+	const deadline = Date.parse(body.requestedAt) + (body.deadlineSeconds ?? 0) * 1000
+	return now.getTime() < deadline ? 'open' : 'timeout'
 }
 
 function ruleScope(store: Store, askerId: string) {
@@ -420,7 +450,7 @@ export function decidePermission(
 	store: Store,
 	actor: string | undefined,
 	input: DecideInput,
-	stop: (explorer: string | undefined, reason: string) => void
+	env: Env = process.env
 ): Reply {
 	const choice = requireChoice(input.decision, permissionDecisions, 'decision')
 	const reason = input.reason?.trim() ?? ''
@@ -431,9 +461,17 @@ export function decidePermission(
 		subject: input.askerId,
 		input: { requestId: input.requestId, decision: choice },
 	}
+	let end: (() => void) | undefined
 	const reply = write(store, operation, (operationId, at, who) => {
 		const request = findPermission(store, input.askerId, input.requestId)
-		requireDecisionClaim(store, at, permitWait(request.askerId, request.id))
+		const claim = requireDecisionClaim(store, at, permitWait(request.askerId, request.id))
+		if (claim?.kind === 'builtin') {
+			requireCondition(
+				choice === 'allow' || choice === 'deny',
+				'The built-in AI Oracle can decide only this tool call.'
+			)
+			requireCondition(reason, 'The built-in AI Oracle must give a reason.')
+		}
 		requireCondition(
 			!request.decision,
 			`Permission request ${request.id} of ${request.askerId} has an answer already: ${request.decision?.text}. Nothing changed.`
@@ -473,13 +511,39 @@ export function decidePermission(
 		)
 		const work = latestWork(store, permitWait(request.askerId, request.id), new Date(at))
 		requireCondition(work, `Permission request ${request.id} of ${request.askerId} has no oracle work.`)
-		decideWork(store, work.workId, operationId, at, who, { command: operation.command, decision: choice })
+		if (work.state === 'requested' || work.state === 'claimed')
+			decideWork(store, work.workId, operationId, at, who, { command: operation.command, decision: choice })
+		const subjects = [...subjectsOf(request), `work:${work.workId}`]
+		if (choice === 'stop' && request.fromRequest) {
+			const workId = turnWork(store, request.askerId)!
+			const cancelled = insertCancel(store, operationId, at, who, { workId, reason: reason || 'Stopped by you.' })
+			subjects.push(`work:${workId}`, 'requests')
+			if (cancelled.claim !== null) {
+				const claim = cancelled.claim
+				end = () => {
+					endClaimProcesses(store, workId, claim)
+				}
+			}
+		} else if (choice === 'stop') {
+			const explorationId = request.askerId
+			const session = startOf(explorationEvents(store, explorationId))?.path === 'session'
+			const explorer = session ? undefined : (request.tester ?? undefined)
+			const stopped = insertStop(
+				store,
+				{ explorationId, explorer, reason, background: true },
+				operationId,
+				at,
+				who
+			)
+			subjects.push(...stopped.subjects)
+			end = () => startEnding(store, explorationId, who, explorer, env)
+		}
 		return {
 			reply: completed(request.askerId, { requestId: request.id, decision: choice, who: request.tester }),
-			subjects: [...subjectsOf(request), `work:${work.workId}`],
+			subjects,
 		}
 	})
-	if (choice === 'stop') stop((reply.data.who as string | null) ?? undefined, reason)
+	end?.()
 	return reply
 }
 
@@ -495,8 +559,14 @@ export function closePermission(store: Store, askerId: string, requestId: string
 		(operationId, at) => {
 			const request = findPermission(store, askerId, requestId)
 			if (request.decision) return { reply: completed(askerId, { closed: false }), subjects: [] }
+			let work
+			try {
+				work = latestWork(store, permitWait(askerId, requestId), new Date(at))
+			} catch {
+				// Keep the unreadable permission visible on Needs you. Other permissions can still close.
+				return { reply: completed(askerId, { closed: false }), subjects: [] }
+			}
 			addDecision(store, request, 'closed', { by: 'checkmate', text: closedText[cause], cause }, operationId, at)
-			const work = latestWork(store, permitWait(askerId, requestId), new Date(at))
 			const withdrawn = work && withdrawWork(store, work.workId, operationId, at, 'checkmate', closedText[cause])
 			return {
 				reply: completed(askerId, { closed: true }),
@@ -566,6 +636,10 @@ export function permissionClosedCause(store: Store, request: Permission, now = n
 	if (stoppedSince(store, request)) return 'stopped'
 	if (!request.fromRequest && interruptedSupervisor(store, request.askerId)) return 'interrupted'
 	const work = latestWork(store, permitWait(request.askerId, request.id), now)
-	if (work?.state === 'expired') return 'timeout'
-	if (work?.state === 'cancelled' || work?.state === 'failed') return 'withdrawn'
+	if (work?.state === 'expired' || work?.state === 'failed' || work?.state === 'cancelled') {
+		if (work.state === 'cancelled' && !work.failure) return 'withdrawn'
+		const ended = endedBuiltinPermission(store, work.workId, now)
+		if (ended === 'open') return undefined
+		return work.state === 'expired' ? 'timeout' : ended
+	}
 }

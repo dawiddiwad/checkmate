@@ -72,7 +72,9 @@ export function explorationCost(events: ExplorationEvent[]): ModelCost {
 
 type CostRow = { key: string; status: string; attempted: number; amount: number | null; partial: number | null }
 
-function groupedCosts(store: Store, group: 'plan' | 'exploration', planId?: string) {
+function groupedCosts(store: Store, group: 'plan' | 'exploration', planId?: string, explorationId?: string) {
+	const filter = `${planId === undefined ? '' : ' AND x.plan_id = ?'}${explorationId === undefined ? '' : ' AND e.exploration_id = ?'}`
+	const ids = [planId, explorationId].filter((id) => id !== undefined)
 	const reported = "json_type(e.detail, '$.costUsd') IN ('integer', 'real')"
 	const rows = all<CostRow>(
 		store,
@@ -84,10 +86,10 @@ function groupedCosts(store: Store, group: 'plan' | 'exploration', planId?: stri
 		JOIN explorations x ON x.exploration_id = e.exploration_id
 		LEFT JOIN work_event_costs xc ON xc.source_operation_id = e.operation_id
 			AND xc.step = e.step AND xc.who = coalesce(e.explorer, '')
-		WHERE e.step IN (${steps.map(() => '?').join(', ')})${planId === undefined ? '' : ' AND x.plan_id = ?'}
+		WHERE e.step IN (${steps.map(() => '?').join(', ')})${filter}
 		ORDER BY e.position`,
 		...steps,
-		...(planId === undefined ? [] : [planId])
+		...ids
 	)
 	const totals = new Map<string, Total>()
 	const totalFor = (key: string) => {
@@ -97,6 +99,30 @@ function groupedCosts(store: Store, group: 'plan' | 'exploration', planId?: stri
 	}
 	for (const row of rows)
 		addCost(totalFor(row.key), row.status, Boolean(row.attempted), row.amount, row.partial === 1)
+	// Built-in callers mirror a costed record step in the same report as its step item.
+	// Keep the record cost for those reports so Pi cost recovery and missing costs still count.
+	const usage = all<{ key: string; item: string }>(
+		store,
+		`SELECT ${group === 'plan' ? 'x.plan_id' : 'e.exploration_id'} AS key, i.value AS item
+		FROM exploration_steps e JOIN explorations x ON x.exploration_id = e.exploration_id,
+			json_each(e.detail, '$.items') i
+		WHERE e.step = 'progress' AND i.value ->> '$.kind' = 'usage'
+			AND NOT (
+				e.detail ->> '$.items[0].kind' = 'step' AND e.detail ->> '$.items[0].step' IN (SELECT value FROM json_each(?))
+				AND EXISTS (
+					SELECT 1 FROM work_events c WHERE c.work_id = e.work_id AND c.step = 'claimed'
+						AND c.detail ->> '$.claim' = e.detail ->> '$.claim' AND c.detail ->> '$.kind' = 'builtin'
+				)
+			)
+			${filter}
+		ORDER BY e.position, i.key`,
+		JSON.stringify(steps),
+		...ids
+	)
+	for (const { key, item } of usage) {
+		const cost = JSON.parse(item) as Usage
+		addCost(totalFor(key), 'completed', true, cost.costUsd, cost.costPartial === true)
+	}
 	if (group === 'plan') {
 		for (const chat of planChatsForCosts(store, planId)) {
 			if (!chat.planId || !chat.turns.some((turn) => turn.startedAt)) continue
@@ -112,6 +138,10 @@ function groupedCosts(store: Store, group: 'plan' | 'exploration', planId?: stri
 			)
 	}
 	return new Map([...totals].map(([key, total]) => [key, costOf(total)]))
+}
+
+export function explorationTotal(store: Store, explorationId: string) {
+	return groupedCosts(store, 'exploration', undefined, explorationId).get(explorationId) ?? noModelCost
 }
 
 export function planCosts(store: Store) {

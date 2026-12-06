@@ -81,9 +81,10 @@ import { explorationModes, openExploration } from './explorations.ts'
 import type { Claim } from './journal.ts'
 import { decideClaim, logEntries, planClaims, readEntries } from './journal.ts'
 import { requestFactoryBuild, requestFactoryFix } from './factory-work.ts'
-import { defaultRecorderTimeout, recordSession } from './recorder.ts'
-import { checkClaudeArgs, liveUi, pluginRoot } from './sessions.ts'
-import { externalRoutes, saveServices, servicesSetting, workspaceEnv, type RouteTokens } from './settings.ts'
+import { recordChildArgs, supervisedRecord, type RecordInput } from './recorder.ts'
+import { liveUi, pluginRoot } from './sessions.ts'
+import { externalRoutes, saveServices, servicesSetting, type RouteTokens } from './settings.ts'
+import { linkEnv } from './links.ts'
 import { decidePermission, explorationPermissions, permissionDecisions } from './permissions.ts'
 import { inputLine } from './ui/hooks.ts'
 import {
@@ -108,7 +109,8 @@ import { versionLines } from './build.ts'
 import { storeExplorationFindings } from './findingsRun.ts'
 import { settleEnded } from './cleanups.ts'
 import type { LeaseBoard, LeaseGrant, ResourceRecord, ShownLease } from './leases.ts'
-import { addResource, instanceSlots, prepareChild, prepareChildArgs, resourceList, retireResource } from './leases.ts'
+import { hookChild, hookChildArgs } from './resets.ts'
+import { addResource, instanceSlots, resourceList, retireResource } from './leases.ts'
 import { forgetCleanup, owedCleanups, settleCleanups } from './resets.ts'
 import { actionInput, actionRecovery, dispatchAction, performAction, type ActionName } from './actions.ts'
 import { allEvidence, listRecipes, recipeProblem, type ObserveValue } from './recipes.ts'
@@ -198,7 +200,7 @@ function integer(args: Args, name: string) {
 }
 
 function actionCommand(
-	action: Exclude<ActionName, 'request_work'>,
+	action: Exclude<ActionName, 'request_work' | 'oracle_command'>,
 	read: (args: Args, context: Context) => unknown,
 	launch?: (args: Args) => { allow: string[]; claudeArgs: string[]; session: boolean }
 ) {
@@ -435,10 +437,9 @@ function explorationLines(reply: Reply): Printed {
 function claimedBy(work: InboxWork) {
 	if (work.state === 'failed')
 		return [
-			`${work.failure?.by ?? 'The consumer'} failed this work: ${work.failure?.reasons.join(' ') ?? ''} Checkmate does not request it again. Decide it yourself.`,
+			`${work.failure?.by ?? 'The consumer'} failed this work: ${work.failure?.reasons.join(' ') ?? ''} Decide it yourself or change its route.`,
 		]
-	if (work.state === 'expired')
-		return ['No consumer finished this work. Checkmate does not request it again. Decide it yourself.']
+	if (work.state === 'expired') return ['No consumer finished this work. Decide it yourself or change its route.']
 	return work.claim ? [`claimed:${work.claim.consumer}`] : []
 }
 
@@ -2099,7 +2100,7 @@ const commands: Record<string, Command> = {
 				permissionDecisions.filter((name) => args[name] === true).length === 1,
 				'Give one of --allow, --allow-kind, --allow-tool, --always, --deny, --stop.'
 			),
-		run: (store, args, { actor }) => {
+		run: (store, args, { actor, env }) => {
 			requireCondition(
 				liveUi(store.workspace),
 				'No UI server runs for this folder, so no tester waits for an answer. Nothing changed.',
@@ -2115,8 +2116,7 @@ const commands: Record<string, Command> = {
 					decision: permissionDecisions.find((name) => args[name] === true)!,
 					reason: value(args, 'reason'),
 				},
-				(explorer, reason) =>
-					stopExploration(store, actor, { explorationId, explorer, reason: reason || undefined })
+				env
 			)
 		},
 		print: (reply) => ({ facts: { request: reply.data.requestId, decision: reply.data.decision } }),
@@ -2240,49 +2240,6 @@ const commands: Record<string, Command> = {
 					item.reason,
 				]),
 			],
-		}),
-	},
-	record: {
-		positionals: ['explorationId'],
-		flags: {
-			explorer: 'value',
-			session: 'value',
-			timeout: { min: 1, max: 86400 },
-			'claude-arg': 'repeat',
-		},
-		required: ['explorer', 'session'],
-		write: true,
-		run: (store, args, { actor, cwd, env }) =>
-			recordSession(
-				store,
-				actor,
-				{
-					explorationId: value(args, 'explorationId')!,
-					explorer: value(args, 'explorer')!,
-					session: value(args, 'session')!,
-					timeoutSeconds: integer(args, 'timeout') ?? defaultRecorderTimeout,
-					claudeArgs: checkClaudeArgs(list(args, 'claude-arg') ?? []),
-				},
-				workspaceEnv(store, env),
-				cwd
-			),
-		print: (reply) => ({
-			facts: {
-				explorer: reply.data.explorer,
-				session: reply.data.session,
-				recorder: reply.data.recorder,
-				saved: reply.data.saved,
-				refused: reply.data.refused,
-				evidenceMissing: reply.data.evidenceMissing || undefined,
-				referencesDropped: reply.data.referencesDropped || undefined,
-				costUsd: reply.data.costUsd,
-				durationMs: reply.data.durationMs,
-			},
-			lines: Object.entries((reply.data.added ?? {}) as Record<string, number>).map(([kind, count]) => [
-				'added',
-				kind,
-				count,
-			]),
 		}),
 	},
 	log: {
@@ -2994,7 +2951,7 @@ function gateReasonLines(gate: GateReason | undefined, planId: string) {
 		lines.push([
 			'reason',
 			`deterministic checks without an expected value: ${legacy.join(' ')}`,
-			`revise with: checkmate plan revise ${planId}`,
+			`revise with: checkmate qa revise ${planId}`,
 		])
 	for (const [reason, fix] of Object.entries(softFixes)) {
 		const named = gate.unverified.filter((entry) => entry.endsWith(` ${reason}`))
@@ -3009,7 +2966,7 @@ function gateReasonLines(gate: GateReason | undefined, planId: string) {
 }
 
 function legacyLine(checks: string[], planId: string) {
-	return checks.length > 0 ? [['legacy', checks.join(' '), `revise with: checkmate plan revise ${planId}`]] : []
+	return checks.length > 0 ? [['legacy', checks.join(' '), `revise with: checkmate qa revise ${planId}`]] : []
 }
 
 function writeOutput(store: Store, out: string, content: string | Uint8Array) {
@@ -3302,7 +3259,7 @@ export function run(argv: string[], io: Io): Outcome {
 		const workCommand = name.startsWith('work ') || name.startsWith('lease ')
 		// A work command that acts under a claim takes the token itself.
 		if ((command.write && !command.flags?.token) || name === 'init') guardWrites(store, io.env)
-		if (['setup', 'init', 'run begin', 'explore start', 'test'].includes(name))
+		if (['init', 'run begin', 'explore start', 'test'].includes(name))
 			authorizeBeforeEffects(store, { command: name, subject })
 		// The processes of an ended claim end before a cleanup of its data runs.
 		if (['run begin', 'explore start', 'test'].includes(name)) {
@@ -3310,12 +3267,14 @@ export function run(argv: string[], io: Io): Outcome {
 			endLostProcesses(store)
 			settleEnded(store)
 		}
-		if (command.write && workCommand && name !== 'work recover') {
+		const explicitClaim = command.flags?.token !== undefined
+		if (command.write && workCommand && name !== 'work recover' && !explicitClaim) {
 			authorizeBeforeEffects(store, { command: name, subject })
 			settleWork(store)
 		}
 		let reply = prepared ? prepared(store) : command.run!(store, args, context)
-		if (command.write && workCommand) {
+		if (command.write && workCommand && (!explicitClaim || reply.status === 'completed')) {
+			if (explicitClaim && reply.data.recorded !== false) settleWork(store)
 			// A work command can end a claim, for example a cancel. Its processes end after it. A command that
 			// ends the work then runs the cleanup that its data owes. The recover command did both itself.
 			if (name !== 'work recover') endLostProcesses(store)
@@ -3324,6 +3283,12 @@ export function run(argv: string[], io: Io): Outcome {
 		}
 		// A trigger of a link can request work. Its runner starts after the write, as after a work command.
 		if (command.write && linkTriggers.includes(name)) startLinkedRunners(store, io.env)
+		if (
+			name === 'plan save' &&
+			(reply.status === 'completed' || reply.status === 'needs_decision') &&
+			!liveUi(store.workspace)
+		)
+			dispatchWork(store, linkEnv(io.env), false, 'oracle')
 		if (command.action) reply = actionRecovery(command.action, reply)
 		const code = exitCodeOf(name, args, reply)
 		if (!json && typeof reply.data.content === 'string')
@@ -3475,7 +3440,18 @@ export async function main(argv: string[]) {
 	if (argv[0] === 'ui' && !argv.includes('--help')) return serveUi(argv.slice(1))
 	if (argv[0] === 'work' && argv[1] === 'run' && argv[2] && !argv[2].startsWith('--'))
 		return runWorkCommand(argv.slice(2))
-	if (argv.join(' ') === prepareChildArgs.join(' ')) return prepareChild(readFileSync(0, 'utf8'))
+	if (argv.join(' ') === hookChildArgs.join(' ')) return hookChild(readFileSync(0, 'utf8'))
+	if (argv.join(' ') === recordChildArgs.join(' ')) {
+		let reply: Reply
+		try {
+			reply = supervisedRecord(readJson(readFileSync(0, 'utf8')) as RecordInput, process.env, process.cwd())
+		} catch (error) {
+			reply = refused('rejected', 'record', error)
+		}
+		process.stdout.write(format(reply, true) + '\n')
+		process.exitCode = reply.status === 'completed' ? 0 : 1
+		return
+	}
 	if (argv[0] === 'explore' && argv[1] === 'end' && argv[3] === '--workspace')
 		return endInBackground(argv[4], argv[2], argv[5] === '--explorer' ? argv[6] : undefined, process.env)
 	const outcome = run(argv, {

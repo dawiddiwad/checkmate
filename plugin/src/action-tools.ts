@@ -1,15 +1,17 @@
 import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { defaultActor, requestOfEnv } from './actor.ts'
 import { actionInput, actionRecovery, dispatchAction, type ActionName } from './actions.ts'
 import { actionOfTool, toolName } from './tool-names.ts'
 import type { Actions } from './types.ts'
-import { Refusal, refused } from './contracts.ts'
+import { Refusal, refused, requireCondition } from './contracts.ts'
 import { explorationStatus } from './explorers.ts'
 import { settleEnded } from './cleanups.ts'
-import { guardWrites, readWait, settleWork } from './work.ts'
+import { guardWrites, liveClaim, readWait, settleWork, startLinkedRunners } from './work.ts'
+import { decisionCommands } from './oracle.ts'
 import { requestQaWork, requestedQaWork } from './qa-work.ts'
-import { pluginRoot, type Env } from './sessions.ts'
+import { checkmateScript, pluginRoot, type Env } from './sessions.ts'
 import {
 	authorizeBeforeEffects,
 	busyReason,
@@ -41,6 +43,7 @@ const roles: Record<string, ActionName[]> = {
 	probe: ['show_target', 'record_finding'],
 	explorer: [],
 	clerk: [],
+	oracle: ['oracle_command'],
 }
 
 const workerWrites = new Set<ActionName>([
@@ -69,12 +72,54 @@ const workActions = new Set<ActionName>([
 
 function allowed(name: ActionName, env: Env) {
 	const role = env.CHECKMATE_TOOL_ROLE
+	if (name === 'oracle_command') return role === 'oracle'
 	if (workActions.has(name)) return false
 	return role === undefined ? !workerWrites.has(name) : (roles[role] ?? []).includes(name)
 }
 
 export function childActionTools(role: string) {
 	return roles[role] ?? []
+}
+
+const oracleReads = [
+	'inbox',
+	'status',
+	'log',
+	'plan request',
+	'plan show',
+	'plan pending',
+	'run show',
+	'explore show',
+	'explore permissions',
+	'claim list',
+]
+
+function runOracleCommand(store: Store, argv: string[], env: Env) {
+	const { body, claim } = liveClaim(store, env.CHECKMATE_WORK ?? '')
+	requireCondition(
+		claim.kind === 'builtin' && Object.hasOwn(decisionCommands, body.type),
+		'This tool needs a built-in Oracle claim.'
+	)
+	const name = ['inbox', 'status', 'log'].includes(argv[0]) ? argv[0] : argv.slice(0, 2).join(' ')
+	requireCondition(
+		oracleReads.includes(name) || decisionCommands[body.type].includes(name),
+		`The Oracle for ${body.type} cannot run ${name}.`
+	)
+	requireCondition(!argv.some((word) => /^--workspace(?:=|$)/.test(word)), 'The Oracle tool uses its own workspace.')
+	requireCondition(!argv.some((word) => /^--actor(?:=|$)/.test(word)), `Record this decision as ${claim.consumer}.`)
+	const result = spawnSync(
+		process.execPath,
+		[checkmateScript(), ...argv.filter((word) => word !== '--json'), '--json'],
+		{
+			cwd: store.workspace,
+			env: { ...env, CHECKMATE_ACTOR: claim.consumer, CLAUDE_PROJECT_DIR: undefined },
+			encoding: 'utf8',
+			timeout: 15_000,
+			maxBuffer: 8 * 1024 * 1024,
+		}
+	)
+	if (result.error) throw result.error
+	return JSON.parse(result.stdout)
 }
 
 type Schema = { $ref?: string; description?: string; properties?: Record<string, Schema> }
@@ -260,6 +305,8 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 			: openStore(workspace, env.CHECKMATE_WORK !== undefined)
 		store.via = requestOfEnv(env)
 		if (!readActions.includes(name)) guardWrites(store, env)
+		if (name === 'oracle_command')
+			return runOracleCommand(store, (parsed as NonNullable<Actions['oracle_command']>).argv, env)
 		if (name === 'request_work') {
 			const { waitSeconds, workId: earlier, ...request } = parsed as NonNullable<Actions['request_work']>
 			const requested = earlier
@@ -316,6 +363,7 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 			actor: defaultActor(workspace, env),
 			env,
 		})
+		if (name === 'answer_gap' && reply.status === 'completed') startLinkedRunners(store, env)
 		const hosted = hostReply(store, name, reply)
 		return actionOutput(hosted ?? actionRecovery(name, reply))
 	} catch (error) {

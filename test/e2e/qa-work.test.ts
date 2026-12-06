@@ -14,7 +14,7 @@ import {
 import { delimiter, join } from 'node:path'
 import { test, type SeededContext } from './seeded-workspace.ts'
 import { directory, root } from '../support.ts'
-import { binary, queryRows } from './packed-cli.ts'
+import { binary, fixtureCommand, queryRows } from './packed-cli.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
@@ -112,11 +112,12 @@ async function prepared(t: SeededContext, reset?: string) {
 		return result.body
 	}
 	const query = (sql: string) => queryRows(workspace, sql) as Row[]
-	const route = (qa: Services['qa']) => ok(['services', 'save'], JSON.stringify({ ...defaultServices, qa }))
+	const seed = (args: string[], input = '') => fixtureCommand(workspace, env, args, input)
+	const route = (qa: Services['qa']) => seed(['services', 'save'], JSON.stringify({ ...defaultServices, qa }))
 	// A plan with one approved test and a begun run of it, written by the person, not by a work.
 	const runReady = async () => {
-		await ok(['plan', 'save', 'ticket'], JSON.stringify(planBody))
-		await ok(['plan', 'approve', 'ticket@1', '--rationale', 'Run it.'])
+		seed(['plan', 'save', 'ticket'], JSON.stringify(planBody))
+		seed(['plan', 'approve', 'ticket@1', '--rationale', 'Run it.'])
 		await ok(['run', 'begin', 'run-1', 'ticket@1', '--build', 'b1', '--tests', 'T1'])
 	}
 	// The worker that sleeps: its process ID, once it runs.

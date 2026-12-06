@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { routeTokenPath } from '../../plugin/src/sessions.ts'
 import { startUi as startSourceUi } from '../../plugin/src/ui/server.ts'
 import { join, resolve as resolvePath } from 'node:path'
-import { actor, directory, endProcessesIn, store } from '../support.ts'
+import { actor, directory, store } from '../support.ts'
 import { binary } from './packed-cli.ts'
 import { all, closeStore, openStore, type Store } from '../../plugin/src/store.ts'
 import {
@@ -204,7 +204,6 @@ test('A work with a built-in route starts the detached runner; it claims as the 
 	t,
 }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	saveServices(opened, actor, services({ qa: { consumer: 'builtin', harness: 'pi', claimSeconds: 60 } }))
 
@@ -240,7 +239,6 @@ test('A work with a built-in route starts the detached runner; it claims as the 
 
 test('An expired claim of a built-in work starts one new runner for the next attempt', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const workId = expiredClaim(opened)
 	await new Promise((resolve) => setTimeout(resolve, 1100))
@@ -253,7 +251,6 @@ test('An expired claim of a built-in work starts one new runner for the next att
 
 test('A runner started by hand for an expired claim starts no second runner', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const workId = expiredClaim(opened)
 	await new Promise((resolve) => setTimeout(resolve, 1100))
@@ -268,7 +265,6 @@ test('A runner started by hand for an expired claim starts no second runner', as
 
 test('The review UI settles expired claims and starts the runner of a requeued built-in work', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const workId = expiredClaim(opened)
 	await startUi(t, workspace)
@@ -280,7 +276,6 @@ test('A runner that cannot start leaves the work requested, and the next request
 	t,
 }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	mkdirSync(join(workspace, '.checkmate'), { recursive: true })
 	writeFileSync(join(workspace, '.checkmate', 'tmp'), 'not a folder')
@@ -331,7 +326,6 @@ test('A built-in claim checks the route inside its write: a revoked built-in ora
 
 test('Assistant work has no route: a request starts no runner and the runner refuses it', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const reply = requestWork(opened, actor, { type: 'assistant.sample', subject: 'chat-1', input: {} }, types)
 	assert.equal(reply.data.runner, null)
@@ -435,7 +429,6 @@ test('Settings > Services saves routes and links, and a built-in oracle needs th
 	t,
 }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const url = await startUi(t, workspace)
 	assert(browser)
 	const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
@@ -538,7 +531,6 @@ test('I3: a runner that stops before it claims is shown as stranded with its rec
 	t,
 }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const dying = { ...process.env, NODE_OPTIONS: '--require=/nonexistent/checkmate-stop.cjs' }
 	const reply = requestWork(opened, actor, { type: 'qa.sample', subject: 'SHOP-12', input: {} }, types, dying)
@@ -684,7 +676,6 @@ test('A token is revoked and reissued when its route key changes consumer, and t
 
 test('Settings > Services shows a token file that cannot be written after the save', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	mkdirSync(routeTokenPath(workspace, 'qa.execute'), { recursive: true })
 	const url = await startUi(t, workspace)
 	assert(browser)

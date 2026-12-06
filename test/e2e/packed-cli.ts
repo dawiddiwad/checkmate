@@ -12,10 +12,15 @@ import { run } from '../../plugin/src/cli.ts'
 export const project = process.env.CHECKMATE_E2E_PROJECT ?? ''
 export const binary = join(project, 'node_modules/.bin/checkmate')
 
-export function fixtureCommand(workspace: string, env: NodeJS.ProcessEnv, args: string[], input = '') {
+export function fixtureResult(workspace: string, env: NodeJS.ProcessEnv, args: string[], input = '') {
 	const result = run([...args, '--json'], { cwd: workspace, env, stdin: () => input })
+	return { ...result, body: JSON.parse(result.output) }
+}
+
+export function fixtureCommand(workspace: string, env: NodeJS.ProcessEnv, args: string[], input = '') {
+	const result = fixtureResult(workspace, env, args, input)
 	assert.equal(result.code, 0, result.output)
-	return JSON.parse(result.output)
+	return result.body
 }
 
 export function queryRows(workspace: string, sql: string) {

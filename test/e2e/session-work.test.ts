@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { join } from 'node:path'
 import { test, type SeededContext } from './seeded-workspace.ts'
 import { directory } from '../support.ts'
-import { binary, fixtureCommand, queryRows } from './packed-cli.ts'
+import { binary, fixtureCommand, fixtureResult, queryRows } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { nextActions } from '../../plugin/src/agents.ts'
@@ -178,7 +178,7 @@ async function session(t: SeededContext) {
 	// Runs the steps until explore next gives finished, and returns that reply.
 	const drive = async (id: string, entries: unknown[] = [note]) => {
 		for (let round = 0; round < 12; round++) {
-			const next = await run('explore', 'next', id)
+			const next = fixtureResult(workspace, env, ['explore', 'next', id])
 			const actions = next.body.actions as Action[] | undefined
 			if (next.code !== 0 || actions?.[0]?.action === 'finished') return next
 			assert.notEqual(actions?.[0]?.action, 'wait', next.output)

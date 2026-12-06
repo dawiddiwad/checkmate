@@ -10,7 +10,7 @@ import type { Browser, BrowserContext } from 'playwright-core'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { startUi as startSourceUi } from '../../plugin/src/ui/server.ts'
 import { seedDemo } from '../../scripts/ui-demo.ts'
-import { actor, directory, root, store, target, plan, evidenceFile, ready, endProcessesIn } from '../support.ts'
+import { actor, directory, root, store, target, plan, evidenceFile, ready } from '../support.ts'
 import { openTest, launched, entries, done, ended, stacks } from '../explorations.ts'
 import { asking, bash, allOf, openOf, plainBody, waitOpen } from '../permissions.ts'
 import { planDetail } from '../../plugin/src/index.ts'
@@ -101,7 +101,6 @@ async function pageFor(t: TestContext, url: string, options: Parameters<Browser[
 
 async function prepared(t: TestContext, seeded: 'plan' | 'demo' = 'plan', env: NodeJS.ProcessEnv = {}) {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	if (seeded === 'demo') seedDemo(workspace)
 	else {
 		const opened = store(t, workspace)
@@ -115,7 +114,6 @@ async function prepared(t: TestContext, seeded: 'plan' | 'demo' = 'plan', env: N
 
 test('13–16 packaged oracle answers update the next actor, and the UI reflects the same record', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const app = await fixture()
 	t.after(() => app.close())
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240. Decide whether promotion replaces loyalty.\n')
@@ -199,7 +197,6 @@ test('13–16 packaged oracle answers update the next actor, and the UI reflects
 
 test('14 CLI and UI expose the same eligible follow-up and omit a consumed answer', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	target(opened)
 	plan(opened)
@@ -330,7 +327,6 @@ test('15 the UI follow-up consumes the oracle answer and records a durable compl
 
 test('16 review requires a rejection reason, accepts another finding, and hands it off', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const reproduction = ['Add LAMP-01 to the cart.', 'Apply SPRING40.', 'Apply WELCOME10.']
 	const opened = store(t, workspace)
 	target(opened)
@@ -399,7 +395,6 @@ test('16 review requires a rejection reason, accepts another finding, and hands 
 
 test('17 an answered claim makes an open browser draft stale without losing its text', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	target(opened)
 	plan(opened)
@@ -446,7 +441,6 @@ test('17 an answered claim makes an open browser draft stale without losing its 
 
 test('18 keyboard review opens persisted finding evidence and returns to the claim', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	target(opened)
 	plan(opened)
@@ -590,7 +584,6 @@ test('39 the packaged activity stream replays only events after its cursor', asy
 
 test('40 select the current build and download its evidence-backed report for offline review', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	ready(opened)
 	const record = (runId: string, build: string, marker: string) => {
@@ -688,7 +681,6 @@ test('41 no-JS refused decision keeps the entered text for correction', async ({
 
 test('42 the packaged UI restarts and accepts a form using persisted record state', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	seedDemo(workspace)
 	const historyBefore = Number(
 		read(workspace, (db) => db.db.prepare('SELECT count(*) AS n FROM operations').get()!.n)
@@ -723,7 +715,6 @@ test('Show built-in and custom tool recipes read-only in the review UI — a cus
 	t,
 }) => {
 	const workspace = realpathSync(directory(t))
-	t.after(() => endProcessesIn(workspace))
 	must(workspace, ['init'])
 	const { url } = await startUi(t, workspace)
 	const { page } = await pageFor(t, url)

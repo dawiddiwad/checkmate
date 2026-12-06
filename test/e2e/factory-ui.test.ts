@@ -271,6 +271,33 @@ test('Request build on the plan page records one factory.build work and then lin
 	assert.equal((await works('factory.build')).length, 1)
 })
 
+test('Stop on the work page is refused from a process of a claim and records no cancel; the same post of a person stops the work', async ({
+	t,
+}) => {
+	const { ok, open, url } = await factory(t, [
+		'--data',
+		'environment',
+		'--policy',
+		'The fixture keeps no records.',
+	])
+	await open('cart', '--mode', 'plan', '--build', 'b7')
+	const { workId } = await ok(['factory', 'build', 'cart'])
+	const { page, at } = await browserPage(t, url)
+	await page.goto(at(`/work/${workId}`))
+	const csrf = await page.locator('input[name="csrf"]').first().inputValue()
+	const form = new URLSearchParams({ csrf, reason: 'The build is not needed.' }).toString()
+	const target = at(`/work/${workId}/stop`)
+	const marked = await postFrom(true, target, form)
+	if (lsof) {
+		assert.equal(marked.status, 422)
+		assert.match(marked.text, /A process of a claim cannot stop work\. Nothing is recorded\./)
+		assert.equal((await ok(['work', 'show', workId])).state, 'requested')
+	} else assert.equal(marked.status, 303)
+	const person = await postFrom(false, target, form)
+	assert.equal(person.status, 303)
+	assert.equal((await ok(['work', 'show', workId])).state, 'cancelled')
+})
+
 test('Request fix on a defect records factory.fix work with no name to give, and the defect then shows the fix state with a link to the work; Request fix on the plan page asks for the other defects; both posts are refused from a process of a claim', async ({
 	t,
 }) => {

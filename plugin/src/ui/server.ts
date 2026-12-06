@@ -2787,6 +2787,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		cookies: string[],
 		again: Again
 	) {
+		if (fromClaim(request)) return again('A process of a claim cannot stop work. Nothing is recorded.')
 		const reason = form.get('reason')?.trim() ?? ''
 		if (!reason) return again('Write the reason for the stop.', 'reason')
 		attempt(again, () => {

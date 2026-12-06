@@ -48,13 +48,16 @@ import { cleanupKey, prepareKey, requireFactoryRoute } from './factory-work.ts'
 
 // What a work needs before it can touch the target. The work type gives it from the records of the work.
 // markerId is the run or the exploration that the data marker names. prepares is false when the work
-// continues on the data of an earlier work, as a follow-up does.
+// continues on the data of an earlier work, as a follow-up does. reset is the data reset of the profile that
+// the work is pinned to. The grant decides its prepare, its debt, and the slots of the instance from it alone,
+// so a later change of the profile never lets a pinned work prepare outside a lease.
 export type LeaseNeed = {
 	targetId: string
 	instanceId: string
 	testers: number
 	markerId: string
 	prepares: boolean
+	reset: Profile['reset']
 }
 
 export const leaseRetrySeconds = 5
@@ -428,7 +431,7 @@ function slotOf(store: Store, lease: Lease) {
 function holds(store: Store, instance?: { targetId: string; instanceId: string }): Hold[] {
 	const records = ownedRecords(store)
 	const fences = openFences(store)
-	const debts = owedCleanups(store).flatMap((item) => (item.leaseId ? [item.leaseId] : []))
+	const debts = owedCleanups(store).map((item) => item.leaseId)
 	const named = [...debts, ...openHooks(store.workspace, 'prepare')]
 	const rows = leases(
 		store,
@@ -539,10 +542,10 @@ type Grant = { kind: string; resourceId: string | null }
 
 // The slots of an instance now: the profile of now, and each slot hold that keeps the slots that its grant
 // stored. So a grant with one slot holds the instance alone until it is settled, also after a profile change.
-function slotCapacity(store: Store, own: Request, held: Hold[]) {
+function slotCapacity(store: Store, own: Request, reset: Profile['reset'], held: Hold[]) {
 	const declared = findInstance(store, own.targetId, own.instanceId).slots
 	const limits = [
-		slotsOf(targetRevision(store, own.targetId).profile.reset, declared),
+		slotsOf(reset, declared),
 		...held.filter((hold) => hold.lease.kind === slotKind).map((hold) => hold.lease.granted!.detail.slots),
 	].filter((limit) => typeof limit === 'number')
 	return limits.length ? Math.min(...limits) : null
@@ -553,7 +556,8 @@ function slotCapacity(store: Store, own: Request, held: Hold[]) {
 function availability(
 	store: Store,
 	own: Request,
-	units: Unit[]
+	units: Unit[],
+	reset: Profile['reset']
 ): { grant: Grant[] } | { wait: string[]; position: number; recoverable: boolean } {
 	const waiting = queue(store, own.targetId, own.instanceId)
 	const ahead = waiting.slice(
@@ -570,7 +574,7 @@ function availability(
 			recoverable: false,
 		}
 	const held = holds(store, own)
-	const slots = slotCapacity(store, own, held)
+	const slots = slotCapacity(store, own, reset, held)
 	const reasons: string[] = []
 	const blocking: Hold[] = []
 	const grant: Grant[] = []
@@ -876,7 +880,7 @@ function decideRequest(
 			data: { ...answer, lease: 'refused', recorded: true },
 		}
 	}
-	const decided = availability(store, own, plan.units)
+	const decided = availability(store, own, plan.units, need.reset)
 	if ('wait' in decided)
 		return completed(body.workId, {
 			...answer,
@@ -887,7 +891,7 @@ function decideRequest(
 			retryAfterSeconds: leaseRetrySeconds,
 		})
 	const marker = markerFor(store, need.markerId)
-	const reset = plan.profile.reset
+	const { reset } = need
 	const factory = need.prepares && reset?.owner === 'factory'
 	const prepare: FrozenPrepare | null =
 		need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null
@@ -1152,7 +1156,8 @@ export async function leaseStep(
 		prepare.marker,
 		input.signal,
 		prepare.seconds,
-		prepare.token
+		prepare.token,
+		prepare.leaseId
 	)
 	return endOfPrepare(
 		store,
@@ -1380,7 +1385,12 @@ export function leaseBoard(store: Store) {
 		.filter((lease, index) => waitingLeases.findIndex((other) => sameRequest(other, lease)) === index)
 		.map((lease) => {
 			const rows = waitingLeases.filter((other) => sameRequest(other, lease))
-			const decided = availability(store, lease, unitsOf(rows))
+			const decided = availability(
+				store,
+				lease,
+				unitsOf(rows),
+				needOf(store, loadWork(store, lease.workId, new Date()).body).reset
+			)
 			return {
 				...workOf(store, lease.workId),
 				claim: lease.claim,

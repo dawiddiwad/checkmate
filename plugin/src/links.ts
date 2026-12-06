@@ -9,13 +9,11 @@ import { insertQaRequest } from './qa-work.ts'
 import { insertFactoryFix } from './factory-work.ts'
 import { insertExplorationRequest, requestEnv, startInput, startOf } from './explorers.ts'
 import { explorationEvents } from './explorations.ts'
-import { insertRun, evidenceDirectory } from './runs.ts'
+import { insertRun } from './runs.ts'
 import { planMode } from './plan-mode.ts'
 import { cleanRules } from './promotion.ts'
 import { autoMode } from './modes.ts'
 import { ownerName } from './processes.ts'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
 
 export const linkNames = [
 	'reviseAfterAnswer',
@@ -86,14 +84,23 @@ function reasonOf(error: unknown) {
 // Runs one link inside the write of its trigger. An off link reads and writes nothing. An on link decides and
 // requests in a savepoint: a refusal rolls back what the link wrote and records the reason, and the trigger still
 // commits. A link that does not apply to its trigger returns no request and records nothing. Each request goes
-// through the request path of a person, so its route, guards, and dedupe key apply.
+// through the request path of a person, so its route, guards, and dedupe key apply. A request that found its work
+// already open requested nothing: the link records that as its reason, not as a work that it requested.
 function runLink(store: Store, link: LinkName, trigger: Trigger, requests: (writer: string) => Requested[]) {
 	if (!linkOn(servicesSetting(store).next, link)) return
 	store.db.exec('SAVEPOINT link')
 	try {
 		const requested = requests(linkActor(link))
 		store.db.exec('RELEASE link')
-		for (const item of requested) record(store, link, trigger, { workId: item.workId })
+		for (const item of requested)
+			record(
+				store,
+				link,
+				trigger,
+				item.recorded
+					? { workId: item.workId }
+					: { reason: `Work ${item.workId} was already open, so the link requested nothing.` }
+			)
 	} catch (error) {
 		store.db.exec('ROLLBACK TO link')
 		store.db.exec('RELEASE link')
@@ -163,7 +170,6 @@ function requestRetest(store: Store, trigger: Trigger, writer: string, delivery:
 			retestOf,
 		})
 		if (begun.reply.status !== 'completed') throw new Refusal('prohibited', begun.reply.reasons.join(' '))
-		mkdirSync(join(store.workspace, evidenceDirectory(runId)), { recursive: true })
 		const request = { type: 'qa.execute' as const, subject: runId, allow: [], claudeArgs: [], nativeTools: false }
 		const { body, recorded } = insertQaRequest(
 			store,

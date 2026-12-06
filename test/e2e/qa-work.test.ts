@@ -809,7 +809,7 @@ else {
 const dataLog = (workspace: string) =>
 	existsSync(join(workspace, 'data.log')) ? readFileSync(join(workspace, 'data.log'), 'utf8').trim().split('\n') : []
 
-test('A run that a person drives by hand on a target with a reset command records a test only under the claim of its qa.execute work with its lease: run begin prepares nothing, the grant prepares, the cleanup runs after the release, and the next work of a run with an outcome prepares nothing again — a run that tests on data that another holder resets.', async ({
+test('A run that a person drives by hand on a target with a reset command records a test only under the claim of its qa.execute work with its lease: run begin prepares nothing, the grant prepares, the cleanup runs after the release, and the next work after a cancel prepares again and owes again — a run that tests on data that another holder resets, or on data that its cleanup removed.', async ({
 	t,
 }) => {
 	const { workspace, ok, run, route, runReady } = await prepared(t, 'node prepare.mjs', [
@@ -841,7 +841,7 @@ test('A run that a person drives by hand on a target with a reset command record
 	)
 	await ok(['run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-'], 'HTTP 200: 240', token)
 	await ok(['run', 'close', 'run-1', 'T1'], '', token)
-	// A run with an outcome prepares nothing again: the next qa.execute keeps the data of its closed test.
+	// The cancel runs the cleanup, so the next qa.execute prepares again and owes a new cleanup.
 	await ok(['work', 'cancel', requested.workId, '--reason', 'Take it again.'])
 	const again = await ok(['qa', 'execute', 'run-1'])
 	const second = await ok(['work', 'claim', again.workId, '--consumer', 'ada', '--kind', 'human'])
@@ -851,7 +851,16 @@ test('A run that a person drives by hand on a target with a reset command record
 	const lines = dataLog(workspace)
 	assert.deepEqual(
 		lines.map((line) => line.split(' ')[0]),
-		['prepare-start', 'prepare-end', 'cleanup-start', 'cleanup-end'],
+		[
+			'prepare-start',
+			'prepare-end',
+			'cleanup-start',
+			'cleanup-end',
+			'prepare-start',
+			'prepare-end',
+			'cleanup-start',
+			'cleanup-end',
+		],
 		lines.join('\n')
 	)
 	assert.ok(
@@ -860,7 +869,28 @@ test('A run that a person drives by hand on a target with a reset command record
 	)
 })
 
-test('Two built-in qa.execute works of two runs on one instance with a reset and a cleanup command: the second prepare starts only after the cleanup of the first run ended — two runs that erase the data of each other.', async ({
+test('A built-in qa.execute whose prepare ignores SIGTERM: at its time limit the prepare is ended, the work fails as resource_unavailable, and the slot is free once no process of the hook lives.', async ({
+	t,
+}) => {
+	const { workspace, ok, run, runReady } = await prepared(t, 'node prepare.mjs', ['--hook-timeout', '1'])
+	writeFileSync(
+		join(workspace, 'prepare.mjs'),
+		`import { writeFileSync } from 'node:fs'
+process.on('SIGTERM', () => {})
+writeFileSync('prepare.pid', String(process.pid))
+setInterval(() => {}, 1000)
+`
+	)
+	await runReady()
+	const requested = await ok(['qa', 'execute', 'run-1'])
+	const done = await run(['work', 'wait', requested.workId, '--timeout', '60'])
+	assert.deepEqual([done.body.state, done.body.cause], ['failed', 'resource_unavailable'], done.output)
+	assert.match(done.body.reasons.join(' '), /timed out after 1 seconds/)
+	assert.equal(await ended(Number(readFileSync(join(workspace, 'prepare.pid'), 'utf8'))), true)
+	await until(async () => (await ok(['lease', 'list'])).held.length === 0, 'The slot stayed held.')
+})
+
+test('Two built-in qa.execute works of two runs on one instance with a reset and a cleanup command: the second prepare starts only after the cleanup of the first run ended, also after the profile changed to data that the environment owns — two runs that erase the data of each other.', async ({
 	t,
 }) => {
 	const { workspace, ok, runReady } = await prepared(t, 'node prepare.mjs', ['--cleanup', 'node cleanup.mjs'])
@@ -868,6 +898,8 @@ test('Two built-in qa.execute works of two runs on one instance with a reset and
 	writeFileSync(join(workspace, 'cleanup.mjs'), dataScript('cleanup'))
 	await runReady()
 	await ok(['run', 'begin', 'run-2', 'ticket@1', '--build', 'b1', '--tests', 'T1'])
+	// Both runs keep the profile that they are pinned to: the grant decides from it, not from the new profile.
+	await ok(['setup', '--target', 'shop', '--data', 'environment', '--policy', 'The data is reset by hand.'])
 	const first = await ok(['qa', 'execute', 'run-1'])
 	const second = await ok(['qa', 'execute', 'run-2'])
 	for (const work of [first, second]) {

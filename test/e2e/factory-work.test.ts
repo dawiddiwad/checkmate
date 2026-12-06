@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type SeededContext } from './seeded-workspace.ts'
 import {
@@ -824,7 +824,7 @@ test('F5: a failed cleanup never frees the slot — a cleanup reply with status 
 	assert.deepEqual((await ok(['lease', 'list'])).held, [])
 })
 
-test('F8: a hold is decided from the lease as it was granted — a Factory grant keeps its one slot while Factory prepares and while its cleanup is owed, also after the data policy of the target changes.', async ({
+test('F8: a hold is decided from the lease as it was granted — a Factory grant keeps its one slot while Factory prepares and while its cleanup is owed, also after the data policy of the target changes, and the next grant decides from the profile that its exploration is pinned to.', async ({
 	t,
 }) => {
 	const ready = await factory(t, ['--data', 'factory'])
@@ -864,9 +864,10 @@ test('F8: a hold is decided from the lease as it was granted — a Factory grant
 	await environment()
 	assert.equal((await lease(next)).body.lease, 'waiting')
 	assert.equal((await finish(await claim(String(cleanup.work_id), 'dev'), { status: 'completed' })).code, 0)
+	// The plan of p2 was opened under the Factory profile: its grant asks Factory to prepare, whatever the profile says now.
 	const granted = await lease(next)
-	assert.equal(granted.body.lease, 'granted', granted.output)
-	assert.deepEqual(await slotsOf(second.workId), [null])
+	assert.equal(granted.body.lease, 'preparing', granted.output)
+	assert.deepEqual(await slotsOf(second.workId), [1])
 })
 
 test('F9: retest guidance names only a delivery that QA can test, for the defects that it names — a fix of one claim leaves the other with Factory, a delivery of each puts the plan on QA, and a retired instance gives its claim back to Factory.', async ({
@@ -1101,6 +1102,33 @@ test('Link retestAfterBuild: a delivered fix of a run begins one retest run on t
 	)
 })
 
+test('Link retestAfterBuild: a fix of two runs whose second retest the store refuses begins no retest run, leaves no directory of the first, and records the reason.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, query, finish, app, works, workspace } = ready
+	const runId = 'r'.repeat(95)
+	const store = ready.opened()
+	approvedPlan(store)
+	defectiveRun(store, 'run-1')
+	defectiveRun(store, runId)
+	closeStore(store)
+	await linked(ready, { retestAfterBuild: true })
+	const { workId } = await ok(['factory', 'fix', 'checkout'])
+	const done = await finish(await ready.claim(workId, 'dev'), {
+		build: 'build-2',
+		instanceId: 'two',
+		instance: { entries: { web: app.baseUrl } },
+	})
+	assert.equal(done.code, 0, done.output)
+	assert.deepEqual(await query(`SELECT run_id FROM runs WHERE run_id NOT IN ('run-1', '${runId}')`), [])
+	assert.deepEqual(await works('qa.execute'), [])
+	const [row] = await linkRows(ready)
+	assert.deepEqual([row.link, row.work_id], ['retestAfterBuild', null])
+	assert.match(String(row.reason), /Invalid run ID/)
+	assert.equal(existsSync(join(workspace, '.checkmate/tmp/run-1-retest-1')), false)
+})
+
 test('Link planAfterBuild: off, a delivered first build requests nothing; on, it requests qa.plan of the plan in plan mode on the delivered build and instance.', async ({
 	t,
 }) => {
@@ -1131,7 +1159,7 @@ test('Link planAfterBuild: off, a delivered first build requests nothing; on, it
 	assert.deepEqual([input.build, input.instance], ['on-1', 'on'])
 })
 
-test('Link reviseAfterAnswer: off, an answer requests nothing; on, an answer requests one qa.revise with the oracle work as its cause, and a repeated answer requests no second one.', async ({
+test('Link reviseAfterAnswer: an answer requests one qa.revise with the oracle work as its cause; an answer to a second question while that work is open records why it requested nothing, not a second success.', async ({
 	t,
 }) => {
 	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
@@ -1153,13 +1181,18 @@ test('Link reviseAfterAnswer: off, an answer requests nothing; on, an answer req
 			'--rationale',
 			'Scope.',
 		])
-	assert.equal((await answer('G1')).code, 0)
-	assert.deepEqual(await works('qa.revise'), [])
 	await linked(ready, { reviseAfterAnswer: true })
+	assert.equal((await answer('G1')).code, 0)
 	assert.equal((await answer('G2')).code, 0)
-	assert.equal((await answer('G2')).code, 1)
 	const revisions = await works('qa.revise')
 	assert.equal(revisions.length, 1, JSON.stringify(await linkRows(ready)))
+	assert.deepEqual(
+		(await linkRows(ready)).map((row) => [row.work_id, row.reason]),
+		[
+			[revisions[0].work_id, null],
+			[null, `Work ${revisions[0].work_id} was already open, so the link requested nothing.`],
+		]
+	)
 	const [cause] = await ready.query(`SELECT type FROM work WHERE work_id = '${revisions[0].cause}'`)
 	assert.equal(cause.type, 'oracle.answer')
 	await ok(['work', 'show', String(revisions[0].work_id)])

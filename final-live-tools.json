@@ -1,0 +1,311 @@
+{
+  "head": "746fe88def619c7b4c43515e55e4d62f33e5a62d",
+  "build": "97e09e6bf8c0",
+  "observation": "The Claude Code wrapper requested native stream output to record tool calls and forwarded its final result unchanged to Checkmate. Pi used its normal JSON mode. The wrappers preserved model and tool flags. This record includes tool names and command names.",
+  "runs": [
+    {
+      "host": "Claude Code",
+      "workId": "01M95RNTJHBY6NJHVVW50WKXPA",
+      "operationId": "01M95RP1YK4B75PF8KT9DHYTA8",
+      "type": "oracle.approve",
+      "state": "result",
+      "actor": "oracle:built-in-ai-claude",
+      "decision": {
+        "command": "plan approve",
+        "verdict": "approved",
+        "revision": "checkout@1",
+        "sha256": "9b7ebf67a0bce7ae324ef9a71433b479a1e8ec2e7ae2cb393d6da62cab0c83ae"
+      },
+      "usage": {
+        "observedModels": [
+          "firstParty/claude-haiku-5-5"
+        ],
+        "costUsd": 0.00309727
+      },
+      "configuredTools": [
+        "Read",
+        "mcp__checkmate-oracle__checkmate_oracle_command"
+      ],
+      "availableTools": [
+        "Read",
+        "StructuredOutput",
+        "mcp__checkmate-oracle__checkmate_oracle_command"
+      ],
+      "allowedReadCommands": [
+        "inbox",
+        "status",
+        "log",
+        "plan request",
+        "plan show",
+        "plan pending",
+        "run show",
+        "explore show",
+        "explore permissions",
+        "claim list"
+      ],
+      "allowedDecisionCommands": [
+        "plan approve",
+        "plan reject"
+      ],
+      "usedToolsAndCommands": [
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "plan show"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "plan request"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "status"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "plan show"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "log"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "plan pending"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "plan approve"
+        },
+        {
+          "tool": "StructuredOutput"
+        }
+      ]
+    },
+    {
+      "host": "Claude Code",
+      "workId": "01M95RNTK7Y0KMYCXTKBEC84Q9",
+      "operationId": "01M95RP0XPDH0G2M1T0NCQ6915",
+      "type": "oracle.answer",
+      "state": "result",
+      "actor": "oracle:built-in-ai-claude",
+      "decision": {
+        "command": "gap answer",
+        "question": "a1/Q1",
+        "value": "400 PLN"
+      },
+      "usage": {
+        "observedModels": [
+          "firstParty/claude-haiku-5-5"
+        ],
+        "costUsd": 0.00316305
+      },
+      "configuredTools": [
+        "Read",
+        "mcp__checkmate-oracle__checkmate_oracle_command"
+      ],
+      "availableTools": [
+        "Read",
+        "StructuredOutput",
+        "mcp__checkmate-oracle__checkmate_oracle_command"
+      ],
+      "allowedReadCommands": [
+        "inbox",
+        "status",
+        "log",
+        "plan request",
+        "plan show",
+        "plan pending",
+        "run show",
+        "explore show",
+        "explore permissions",
+        "claim list"
+      ],
+      "allowedDecisionCommands": [
+        "gap answer"
+      ],
+      "usedToolsAndCommands": [
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "inbox"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "plan request"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "status"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "plan show"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "log"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "plan pending"
+        },
+        {
+          "tool": "mcp__checkmate-oracle__checkmate_oracle_command",
+          "command": "gap answer"
+        },
+        {
+          "tool": "StructuredOutput"
+        }
+      ]
+    },
+    {
+      "host": "Pi",
+      "workId": "01M95RNTKMWBZG5P06V0WXR4KN",
+      "operationId": "01M95RP59TEH9KDFT0D7Q2Z9Q9",
+      "type": "oracle.approve",
+      "state": "result",
+      "actor": "oracle:built-in-ai-pi",
+      "decision": {
+        "command": "plan approve",
+        "verdict": "approved",
+        "revision": "checkout@1",
+        "sha256": "9b7ebf67a0bce7ae324ef9a71433b479a1e8ec2e7ae2cb393d6da62cab0c83ae"
+      },
+      "usage": {
+        "observedModels": [
+          "openai-codex/gpt-6.1-terra"
+        ],
+        "costUsd": 0.0066346
+      },
+      "configuredTools": [
+        "read",
+        "checkmate_oracle_command"
+      ],
+      "availableTools": [
+        "read",
+        "checkmate_oracle_command"
+      ],
+      "allowedReadCommands": [
+        "inbox",
+        "status",
+        "log",
+        "plan request",
+        "plan show",
+        "plan pending",
+        "run show",
+        "explore show",
+        "explore permissions",
+        "claim list"
+      ],
+      "allowedDecisionCommands": [
+        "plan approve",
+        "plan reject"
+      ],
+      "usedToolsAndCommands": [
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "plan show"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "plan request"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "status"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "plan show"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "log"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "plan pending"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "plan approve"
+        }
+      ]
+    },
+    {
+      "host": "Pi",
+      "workId": "01M95RNTM54B15HMDCZS145PTQ",
+      "operationId": "01M95RP5BJNEV88DV5ZDQNCMZR",
+      "type": "oracle.answer",
+      "state": "result",
+      "actor": "oracle:built-in-ai-pi",
+      "decision": {
+        "command": "gap answer",
+        "question": "a1/Q1",
+        "value": "The standard checkout order total for one item priced at 400 PLN is 400 PLN."
+      },
+      "usage": {
+        "observedModels": [
+          "openai-codex/gpt-6.1-terra"
+        ],
+        "costUsd": 0.007858
+      },
+      "configuredTools": [
+        "read",
+        "checkmate_oracle_command"
+      ],
+      "availableTools": [
+        "read",
+        "checkmate_oracle_command"
+      ],
+      "allowedReadCommands": [
+        "inbox",
+        "status",
+        "log",
+        "plan request",
+        "plan show",
+        "plan pending",
+        "run show",
+        "explore show",
+        "explore permissions",
+        "claim list"
+      ],
+      "allowedDecisionCommands": [
+        "gap answer"
+      ],
+      "usedToolsAndCommands": [
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "inbox"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "plan request"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "status"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "plan show"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "log"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "plan pending"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "explore show"
+        },
+        {
+          "tool": "checkmate_oracle_command",
+          "command": "gap answer"
+        }
+      ]
+    }
+  ]
+}

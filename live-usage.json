@@ -1,0 +1,46 @@
+[
+  {
+    "workId": "01M95PT3YRVVZV39CMP0EJZT2M",
+    "type": "oracle.answer",
+    "decision": "gap answer",
+    "operationId": "01M95PTJ7P9QN7D62W2MVMMB2Q",
+    "actor": "oracle:built-in-ai-claude",
+    "models": [
+      "firstParty/claude-haiku-5-5"
+    ],
+    "costUsd": 0.015621270000000003
+  },
+  {
+    "workId": "01M95PT3XF0D7WBHHP0QW5B1F2",
+    "type": "oracle.approve",
+    "decision": "plan approve",
+    "operationId": "01M95PTRBC7EJQPKF0FW743QJW",
+    "actor": "oracle:built-in-ai-claude",
+    "models": [
+      "firstParty/claude-haiku-5-5"
+    ],
+    "costUsd": 0.01548331
+  },
+  {
+    "workId": "01M95PT408V9VMRBFC6560JKT9",
+    "type": "oracle.answer",
+    "decision": "gap answer",
+    "operationId": "01M95PTMQWAX6BVDZGSEYX78T8",
+    "actor": "oracle:built-in-ai-pi",
+    "models": [
+      "openai-codex/gpt-6.1-terra"
+    ],
+    "costUsd": 0.0144672
+  },
+  {
+    "workId": "01M95PT3ZCCCGYPF32M9YNACAZ",
+    "type": "oracle.approve",
+    "decision": "plan approve",
+    "operationId": "01M95PTK24X2MX3ZNSVC6JP6EN",
+    "actor": "oracle:built-in-ai-pi",
+    "models": [
+      "openai-codex/gpt-6.1-terra"
+    ],
+    "costUsd": 0.0080276
+  }
+]

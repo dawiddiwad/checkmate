@@ -3866,6 +3866,31 @@ summary.e84-run-check__row:hover {
 	text-shadow: none;
 }
 
+.e84-services .e84-setup__row {
+	grid-template-columns: minmax(0, 32ch) minmax(0, 1fr);
+	padding-bottom: var(--space-1);
+}
+.e84-services .e84-setup__help {
+	grid-column: 2;
+}
+.e84-routes select {
+	width: auto;
+}
+.e84-routes td {
+	vertical-align: middle;
+}
+.e84-routes :is(code, .e84-check) {
+	white-space: nowrap;
+}
+@media (max-width: 900px) {
+	.e84-services .e84-setup__row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.e84-services .e84-setup__help {
+		grid-column: 1;
+	}
+}
+
 /* components/request-record.css */
 .e84-request {
 	display: flex;
@@ -3941,6 +3966,33 @@ summary.e84-run-check__row:hover {
 }
 
 /* components/qa-work.css */
+.e84-qawork {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+}
+.e84-qawork > code {
+	display: block;
+	overflow-wrap: anywhere;
+	color: var(--muted);
+}
+.e84-qawork__form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+}
+.e84-qawork__reasons {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.e84-qawork__reasons li::before {
+	content: '[X] ' / '';
+	color: var(--fail);
+}
 
 /* components/start-form.css */
 .e84-start__split {

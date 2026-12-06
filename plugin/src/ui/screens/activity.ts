@@ -309,6 +309,10 @@ function leaseRow(id: string, key: string, workId: string, cells: TableCell[]) {
 	})
 }
 
+function lower(content: Html | string) {
+	return { content, attrs: { class: 'e84-lower' } }
+}
+
 function muted(content: Html | string) {
 	return { content, attrs: { class: 'e84-muted' } }
 }
@@ -326,30 +330,36 @@ function leasesGroup(board: LeaseBoard, now: number) {
 	const heldRows = held.map((item, n) =>
 		leaseRow(`lease-held-${n}`, `lease:${item.leaseId}`, item.workId, [
 			html`${item.type} · ${item.subject}${item.session ? html`<br />host session ${item.session}` : ''}`,
-			html`${resourceWords(item)} of
-			${item.targetId}/${item.instanceId}${
-				item.holds === 'held' && !item.prepareWork
-					? ''
-					: html`<br />${holdWithLink(item.text, item.prepareWork)}`
-			}`,
+			lower(
+				html`${resourceWords(item)} of
+				${item.targetId}/${item.instanceId}${
+					item.holds === 'held' && !item.prepareWork
+						? ''
+						: html`<br />${holdWithLink(item.text, item.prepareWork)}`
+				}`
+			),
 			muted(html`${item.consumer ?? 'unknown'} · ${item.grantedAt ? ago(item.grantedAt, now) : 'not granted'}`),
 		])
 	)
 	const waitingRows = waiting.map((item, n) =>
 		leaseRow(`lease-waiting-${n}`, `lease-wait:${item.workId}:${item.claim}`, item.workId, [
 			html`${item.type} · ${item.subject}`,
-			html`${unitWords(item.units)} of ${item.targetId}/${item.instanceId}`,
-			html`${item.position === 1 ? 'next' : `position ${item.position}`}${
-				item.waitsFor[0] ? html` · ${item.waitsFor[0]}` : ''
-			}`,
+			lower(html`${unitWords(item.units)} of ${item.targetId}/${item.instanceId}`),
+			lower(
+				html`${item.position === 1 ? 'next' : `position ${item.position}`}${
+					item.waitsFor[0] ? html` · ${item.waitsFor[0]}` : ''
+				}`
+			),
 			muted(html`${item.consumer ?? 'unknown'} · ${item.since ? ago(item.since, now) : ''}`),
 		])
 	)
 	const refusedRows = refused.map((item, n) =>
 		leaseRow(`lease-refused-${n}`, `lease:${item.leaseId}`, item.workId, [
 			html`${item.type} · ${item.subject}`,
-			html`<span class="e84-fail">${item.cause ? `${causeText(item.cause)}: ` : ''}</span
-				>${item.reasons.join(' ')}`,
+			lower(
+				html`<span class="e84-fail">${item.cause ? `${causeText(item.cause)}: ` : ''}</span
+					>${item.reasons.join(' ')}`
+			),
 			muted(item.endedAt ? ago(item.endedAt, now) : ''),
 		])
 	)

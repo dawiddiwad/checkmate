@@ -1057,7 +1057,7 @@ export function answerGap(store: Store, actor: string | undefined, input: GapAns
 		if (source !== null) requireText(source, 'source (--source)')
 		requireWellFormed(kind !== 'clarify' || source, 'A clarification needs a source (--source)')
 		const wait = answerWait(input.planId, input.gapId)
-		decideWait(store, operationId, at, actor, 'gap answer', wait)
+		const ended = decideWait(store, operationId, at, actor, 'gap answer', wait)
 		if (input.gapId.includes('/')) {
 			planRequest(store, input.planId)
 			const entry = answerQuestion(store, actor, operationId, {
@@ -1105,12 +1105,11 @@ export function answerGap(store: Store, actor: string | undefined, input: GapAns
 			actor,
 			operationId
 		)
-		reviseAfterAnswer(store, {
-			operationId,
-			at,
-			cause: waitWorkId(store, wait),
-			planId: input.planId,
-		})
+		reviseAfterAnswer(
+			store,
+			{ operationId, at, cause: ended?.workId ?? waitWorkId(store, wait), planId: input.planId },
+			ended?.workId
+		)
 		return {
 			reply: completed(input.planId, {
 				decisionId: id,

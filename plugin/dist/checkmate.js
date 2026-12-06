@@ -30713,12 +30713,16 @@ function underivable(problems, work) {
   const planId = work.input.planId;
   return problems.some((problem) => problem.planId === null || problem.planId === planId);
 }
-function reopenOracleWaits(store, changed, operationId, at2) {
+function reopenOracleWaits(store, changed, operationId, at2, actor) {
   const types = waitTypes.filter((type) => changed.includes(type));
   if (!types.length) return;
   settlePending(store, operationId, at2, "oracle");
-  for (const work of keptWork(store, types, new Date(at2)))
-    if (work.state === "failed" || work.state === "expired") endWait(store, work.workId, operationId, at2);
+  for (const work of keptWork(store, types, new Date(at2))) {
+    if (work.state === "claimed")
+      withdrawWork(store, work.workId, operationId, at2, actor, "The Oracle route changed.");
+    else if (work.state === "failed" || work.state === "expired" || work.state === "cancelled")
+      endWait(store, work.workId, operationId, at2);
+  }
 }
 function syncOracleWork(store, _operation, operationId, at2, actor) {
   const now = new Date(at2);
@@ -30785,11 +30789,11 @@ function saveWorkspaceHarness(store, actor, text3) {
   return write(
     store,
     { actor, command: "setting set", subject: "harness", input: { harness: text3 } },
-    (operationId, at2) => {
+    (operationId, at2, actor2) => {
       const harness = requireChoice(text3, ["claude", "pi"], "agent harness");
       const previous = oracleRoutes(store);
       insertSetting(store, "harness", harness, operationId);
-      retryChangedOracleRoutes(store, previous, operationId, at2);
+      reopenChangedOracleWaits(store, previous, operationId, at2, actor2);
       return { reply: completed("harness", { harness }), subjects: ["settings"] };
     }
   );
@@ -30946,13 +30950,14 @@ function oracleRoutes(store) {
     return canonical({ key: key2, consumer, name: name2, harness });
   });
 }
-function retryChangedOracleRoutes(store, before, operationId, at2) {
+function reopenChangedOracleWaits(store, before, operationId, at2, actor) {
   const after = oracleRoutes(store);
   reopenOracleWaits(
     store,
     routedTypes.oracle.filter((_, index2) => before[index2] !== after[index2]),
     operationId,
-    at2
+    at2,
+    actor
   );
 }
 function saveServices(store, actor, value2) {
@@ -30961,7 +30966,7 @@ function saveServices(store, actor, value2) {
   const reply2 = write(
     store,
     { actor, command: "setting set", subject: "services", input: value2 },
-    (operationId, at2) => {
+    (operationId, at2, actor2) => {
       const services = checkedServices(value2);
       before = externalRoutes(store);
       after = externalOf(services);
@@ -30969,7 +30974,7 @@ function saveServices(store, actor, value2) {
       if (encoded !== setting(store, "services")) {
         const previous = oracleRoutes(store);
         insertSetting(store, "services", encoded, operationId);
-        retryChangedOracleRoutes(store, previous, operationId, at2);
+        reopenChangedOracleWaits(store, previous, operationId, at2, actor2);
       }
       return { reply: completed("services", { services }), subjects: ["settings"] };
     }
@@ -32848,7 +32853,7 @@ async function callActionTool(tool, input, workspace2, env) {
       actor: defaultActor(workspace2, env),
       env
     });
-    if (name2 === "answer_gap" && reply2.status === "completed") startLinkedRunners(store, env);
+    if (!readActions.includes(name2)) startDeferredRunners(store, env);
     const hosted = hostReply(store, name2, reply2);
     return actionOutput(hosted ?? actionRecovery(name2, reply2));
   } catch (error) {
@@ -36689,7 +36694,7 @@ function decideWait(store, operationId, at2, actor, command, wait) {
   requireDecisionClaim(store, at2, wait);
   const work = latestWork(store, wait, new Date(at2));
   if (work?.state === "requested" || work?.state === "claimed")
-    decideWork(store, work.workId, operationId, at2, actor, { command });
+    return decideWork(store, work.workId, operationId, at2, actor, { command });
 }
 function decideWork(store, workId, operationId, at2, actor, reply2) {
   const { body, events, state } = writePending(store, workId, new Date(at2), operationId, at2);
@@ -37193,12 +37198,14 @@ function builtinState(store, workId, now) {
   if (workTypes[body.type]?.notLocal?.(store, body)) return void 0;
   return routeOf(store, body.type).consumer === "builtin" ? state : void 0;
 }
-function startLinkedRunners(store, env) {
+function startDeferredRunners(store, env) {
+  const launch = linkEnv(env);
   const rows3 = all(
     store,
     `SELECT DISTINCT w.work_id FROM work_links l JOIN work w ON w.work_id = l.work_id WHERE ${unfinishedWhere}`
   );
-  for (const row2 of rows3) startRunnerOf(store, row2.work_id, linkEnv(env));
+  for (const row2 of rows3) startRunnerOf(store, row2.work_id, launch);
+  if (!liveUi(store.workspace)) dispatchWork(store, launch, false, "oracle");
 }
 function startRunnerOf(store, workId, env, reserved = false) {
   const state = builtinState(store, workId, /* @__PURE__ */ new Date());
@@ -37536,9 +37543,9 @@ async function runWork(workspace2, workId, env, types = workTypes, stopSeconds =
   } else console.error(`The claim of ${workId} has no stored end. Its processes were not ended.`);
   stopOwning();
   try {
-    withStore2(workspace2, (store) => startLinkedRunners(store, env));
+    withStore2(workspace2, (store) => startDeferredRunners(store, env));
   } catch (error) {
-    if (!isBusy(error)) console.error(`Could not start the linked work: ${error.message}`);
+    if (!isBusy(error)) console.error(`Could not start the deferred work: ${error.message}`);
   }
   return withStore2(workspace2, (store) => showWork(store, workId));
 }
@@ -39227,7 +39234,7 @@ function answerGap(store, actor, input) {
     if (source !== null) requireText(source, "source (--source)");
     requireWellFormed(kind !== "clarify" || source, "A clarification needs a source (--source)");
     const wait = answerWait(input.planId, input.gapId);
-    decideWait(store, operationId, at2, actor2, "gap answer", wait);
+    const ended = decideWait(store, operationId, at2, actor2, "gap answer", wait);
     if (input.gapId.includes("/")) {
       planRequest(store, input.planId);
       const entry2 = answerQuestion(store, actor2, operationId, {
@@ -39273,12 +39280,11 @@ function answerGap(store, actor, input) {
       actor2,
       operationId
     );
-    reviseAfterAnswer(store, {
-      operationId,
-      at: at2,
-      cause: waitWorkId(store, wait),
-      planId: input.planId
-    });
+    reviseAfterAnswer(
+      store,
+      { operationId, at: at2, cause: ended?.workId ?? waitWorkId(store, wait), planId: input.planId },
+      ended?.workId
+    );
     return {
       reply: completed(input.planId, {
         decisionId: id2,
@@ -60540,7 +60546,6 @@ function piCopyWarnings(bundle, env, cwd) {
 }
 
 // plugin/src/cli.ts
-var linkTriggers = ["gap answer", "claim accept", "explore done"];
 var testFields2 = [
   "title",
   "readiness",
@@ -63428,10 +63433,7 @@ function run(argv, io) {
       if (name2 !== "work recover") endLostProcesses(store);
       if (["work finish", "work fail", "work cancel", "work unfence"].includes(name2)) settleEnded(store);
       dispatchWork(store, io.env);
-    }
-    if (command.write && linkTriggers.includes(name2)) startLinkedRunners(store, io.env);
-    if (name2 === "plan save" && (reply2.status === "completed" || reply2.status === "needs_decision") && !liveUi(store.workspace))
-      dispatchWork(store, linkEnv(io.env), false, "oracle");
+    } else if (command.write) startDeferredRunners(store, io.env);
     if (command.action) reply2 = actionRecovery(command.action, reply2);
     const code2 = exitCodeOf(name2, args, reply2);
     if (!json && typeof reply2.data.content === "string")

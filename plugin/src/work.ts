@@ -42,7 +42,7 @@ import {
 	sessionSecondsOf,
 } from './settings.ts'
 import type { Route } from './settings.ts'
-import { checkmateScript } from './sessions.ts'
+import { checkmateScript, liveUi } from './sessions.ts'
 import {
 	oracleAcceptInput,
 	oracleAnswerInput,
@@ -1373,7 +1373,7 @@ export function decideWait(store: Store, operationId: string, at: string, actor:
 	requireDecisionClaim(store, at, wait)
 	const work = latestWork(store, wait, new Date(at))
 	if (work?.state === 'requested' || work?.state === 'claimed')
-		decideWork(store, work.workId, operationId, at, actor, { command })
+		return decideWork(store, work.workId, operationId, at, actor, { command })
 }
 
 export function decideWork(
@@ -2040,14 +2040,16 @@ function builtinState(store: Store, workId: string, now: Date) {
 	return routeOf(store, body.type).consumer === 'builtin' ? state : undefined
 }
 
-// Starts the runner of each unfinished work that a link requested. A link requests in the write of its trigger and
-// reserves no runner, so the process of the trigger starts it after that write. Only those works are read.
-export function startLinkedRunners(store: Store, env: Env) {
+// Links and Oracle waits request work inside a record write without reserving a runner.
+// The process that made the write can start them after commit. The UI also dispatches Oracle work.
+export function startDeferredRunners(store: Store, env: Env) {
+	const launch = linkEnv(env)
 	const rows = all<{ work_id: string }>(
 		store,
 		`SELECT DISTINCT w.work_id FROM work_links l JOIN work w ON w.work_id = l.work_id WHERE ${unfinishedWhere}`
 	)
-	for (const row of rows) startRunnerOf(store, row.work_id, linkEnv(env))
+	for (const row of rows) startRunnerOf(store, row.work_id, launch)
+	if (!liveUi(store.workspace)) dispatchWork(store, launch, false, 'oracle')
 }
 
 export function startRunnerOf(store: Store, workId: string, env: Env, reserved = false) {
@@ -2496,11 +2498,11 @@ export async function runWork(
 		if (isLost(ended)) console.error(lostText([ended]))
 	} else console.error(`The claim of ${workId} has no stored end. Its processes were not ended.`)
 	stopOwning()
-	// The finish of the work can trigger a link. The runner of the linked work starts when this claim is gone.
+	// The finish of the work can trigger links and Oracle waits. Start the new runners after teardown.
 	try {
-		withStore(workspace, (store) => startLinkedRunners(store, env))
+		withStore(workspace, (store) => startDeferredRunners(store, env))
 	} catch (error) {
-		if (!isBusy(error)) console.error(`Could not start the linked work: ${(error as Error).message}`)
+		if (!isBusy(error)) console.error(`Could not start the deferred work: ${(error as Error).message}`)
 	}
 	return withStore(workspace, (store) => showWork(store, workId))
 }

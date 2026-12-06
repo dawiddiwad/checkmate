@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { chromium } from '@playwright/test'
 import { pathWithoutRecipeTools, root } from '../support.ts'
 import { closeStore, openReadOnlyStore } from '../../plugin/src/store.ts'
 import { run } from '../../plugin/src/cli.ts'
@@ -55,7 +56,7 @@ function requirePrerequisites() {
 	if (pi.error || pi.status !== 0) throw Error('Install the Pi CLI and ensure pi --version works on PATH.')
 }
 
-export default function installPackedCli() {
+export default async function installPackedCli() {
 	requirePrerequisites()
 	const build = ['../scripts/build-cli.ts']
 	if (process.env.CHECKMATE_E2E_USE_BUILT_PLUGIN === '1') build.push('--use-built-plugin')
@@ -78,12 +79,23 @@ export default function installPackedCli() {
 			cwd: installed,
 			stdio: 'ignore',
 		})
+		const browser = await chromium.launchServer({
+			host: '127.0.0.1',
+			executablePath: process.env.CHECKMATE_BROWSER_EXECUTABLE,
+		})
+		process.env.CHECKMATE_E2E_BROWSER = browser.wsEndpoint()
+		process.env.CHECKMATE_E2E_PROJECT = installed
+		process.env.NODE_COMPILE_CACHE = join(installed, 'compile-cache')
+		process.env.PATH = tools.path
+		return async () => {
+			try {
+				await browser.close()
+			} finally {
+				remove()
+			}
+		}
 	} catch (error) {
 		remove()
 		throw error
 	}
-	process.env.CHECKMATE_E2E_PROJECT = installed
-	process.env.NODE_COMPILE_CACHE = join(installed, 'compile-cache')
-	process.env.PATH = tools.path
-	return remove
 }

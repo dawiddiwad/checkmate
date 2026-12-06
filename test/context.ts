@@ -1,4 +1,4 @@
-import { test as base } from '@playwright/test'
+import { chromium, test as base, type Browser } from '@playwright/test'
 import { removeWorkspaces } from './workspaces.ts'
 import { claudeSessionName } from '../plugin/src/sessions.ts'
 
@@ -12,7 +12,20 @@ export type TestContext = {
 	diagnostic(message: string): void
 }
 
-export const test = base.extend<{ t: TestContext }>({
+export const test = base.extend<{ t: TestContext }, { browser: Browser }>({
+	browser: [
+		async ({}, use) => {
+			const endpoint = process.env.CHECKMATE_E2E_BROWSER
+			if (!endpoint) throw Error('Start the packaged test browser in global setup.')
+			const browser = await chromium.connect(endpoint)
+			try {
+				await use(browser)
+			} finally {
+				await browser.close()
+			}
+		},
+		{ scope: 'worker' },
+	],
 	t: async ({}, use, testInfo) => {
 		const hooks: Array<() => unknown> = []
 		const workspaces: string[] = []

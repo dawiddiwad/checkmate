@@ -786,14 +786,15 @@ test('One process owns a cleanup command while it can still run: a second settle
 	const workspace = directory(t)
 	const opened = store(t, workspace)
 	const ran = join(workspace, 'ran.txt')
+	const timedOut = join(workspace, 'timed-out')
+	const release = join(workspace, 'release-hook')
 	const hook = join(workspace, 'hook.mjs')
-	// The command ignores SIGTERM and stays for 4 seconds. Its time limit is 1 second.
 	writeFileSync(
 		hook,
-		`import { appendFileSync } from 'node:fs'
-		process.on('SIGTERM', () => {})
+		`import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+		process.on('SIGTERM', () => writeFileSync(${JSON.stringify(timedOut)}, ''))
 		appendFileSync(${JSON.stringify(ran)}, 'ran\\n')
-		await new Promise((resolve) => setTimeout(resolve, 4000))`
+		while (!existsSync(${JSON.stringify(release)})) await new Promise((resolve) => setTimeout(resolve, 50))`
 	)
 	const reset = { owner: 'checkmate', cleanup: [process.execPath, hook], timeoutSeconds: 1 }
 	owe(opened, 'x-1', reset as Parameters<typeof owe>[2])
@@ -804,25 +805,21 @@ test('One process owns a cleanup command while it can still run: a second settle
 		const failures = settleCleanups(store, ['x-1'])
 		closeStore(store)
 		console.log(JSON.stringify(failures))`
-	const settler = () => {
-		const child = spawn(process.execPath, ['--input-type=module', '-e', settle], {
-			stdio: ['ignore', 'pipe', 'inherit'],
-		})
-		let output = ''
-		child.stdout.on('data', (part) => (output += part))
-		return once(child, 'close').then(() => JSON.parse(output) as string[])
-	}
-	const owner = settler()
-	await until(() => existsSync(ran), 'The cleanup command did not start.')
-	// While the command runs, and again after the time limit plus 1.5 seconds, while it still runs.
-	const same = await settler()
-	await new Promise((resolve) => setTimeout(resolve, 2500))
-	const late = await settler()
-	for (const failures of [same, late])
+	const child = spawn(process.execPath, ['--input-type=module', '-e', settle], {
+		cwd: workspace,
+		stdio: ['ignore', 'pipe', 'inherit'],
+	})
+	const owner = once(child, 'close')
+	try {
+		await until(() => existsSync(timedOut), 'The cleanup command did not receive its timeout signal.')
+		const failures = settleCleanups(opened, ['x-1'])
 		assert.match(failures.join(' '), /^x-1: cleanup .* still runs: process \d+ runs it$/)
-	assert.equal(readFileSync(ran, 'utf8'), 'ran\n')
-	assert.equal(owedCleanups(opened).length, 1)
-	await owner
+		assert.equal(owedCleanups(opened).length, 1)
+	} finally {
+		writeFileSync(release, '')
+		const [code] = await owner
+		assert.equal(code, 0)
+	}
 	assert.equal(readFileSync(ran, 'utf8'), 'ran\n')
 })
 

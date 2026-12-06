@@ -9,7 +9,4 @@ export default defineConfig({
 	forbidOnly: true,
 	timeout: 120_000,
 	reporter: 'list',
-	use: {
-		launchOptions: { executablePath: process.env.CHECKMATE_BROWSER_EXECUTABLE },
-	},
 })

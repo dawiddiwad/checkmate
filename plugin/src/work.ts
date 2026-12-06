@@ -53,6 +53,7 @@ import {
 	followComplete,
 	followInput,
 	consumerOnly,
+	sessionOnly,
 	launchHarness,
 	stopCancelled,
 } from './explore-work.ts'
@@ -120,6 +121,8 @@ export type WorkType = {
 	harness?: (store: Store, work: WorkBody) => Harness | undefined
 	// The reason why the built-in consumer cannot run this work, when its request did not prepare a local run.
 	notLocal?: (store: Store, work: WorkBody) => string | undefined
+	// The reason why only its host session or a person can claim this work.
+	sessionOnly?: (store: Store, work: WorkBody) => string | undefined
 	// What the work needs before it can touch the target. A consumer asks for it with one lease call.
 	// Undefined when the work touches no instance: it asks for no lease.
 	needs?: (store: Store, work: WorkBody) => LeaseNeed | undefined
@@ -150,6 +153,7 @@ export const workTypes: WorkTypes = {
 		failed: endFailed,
 		harness: launchHarness,
 		notLocal: consumerOnly,
+		sessionOnly,
 		needs: exploreNeeds,
 	},
 	'qa.follow': {
@@ -161,6 +165,7 @@ export const workTypes: WorkTypes = {
 		failed: endFailed,
 		harness: launchHarness,
 		notLocal: consumerOnly,
+		sessionOnly,
 		needs: exploreNeeds,
 	},
 	'qa.setup': {
@@ -554,6 +559,11 @@ export function claimWork(store: Store, actor: string | undefined, input: NonNul
 		(operationId, at) =>
 			insertClaim(store, input.workId, token, operationId, at, (store, body) => {
 				if (kind === 'builtin' && isRouted(body.type)) requireBuiltinRoute(store, body)
+				const only =
+					kind === 'session' || kind === 'human'
+						? undefined
+						: workTypes[body.type]?.sessionOnly?.(store, body)
+				requireCondition(!only, only ?? '')
 				return {
 					consumer: input.consumer,
 					kind,
@@ -660,6 +670,12 @@ function claimedEvent(store: Store, token: string) {
 
 export function tokenWork(store: Store, token: string | undefined) {
 	return token === undefined ? undefined : claimedEvent(store, token)?.work_id
+}
+
+// The claim that a token was given for, also after the claim has ended.
+export function tokenClaim(store: Store, token: string) {
+	const event = claimedEvent(store, token)
+	return event ? { workId: event.work_id, claim: (JSON.parse(event.detail) as { claim: number }).claim } : undefined
 }
 
 export function liveClaim(store: Store, token: string, now = new Date()) {
@@ -1524,8 +1540,9 @@ export function listWork(store: Store, filter: NonNullable<Actions['list_work']>
 export function nextWork(store: Store, filter: NonNullable<Actions['next_work']>, now = new Date()) {
 	if (filter.service !== undefined) requireChoice(filter.service, workServices, 'service')
 	const found = listed(store, unfinishedWork(store), now).find(
-		({ row }) =>
+		({ row, body }) =>
 			row.state === 'requested' &&
+			!workTypes[row.type]?.sessionOnly?.(store, body) &&
 			(filter.service === undefined || workService(row.type) === filter.service) &&
 			(!filter.types?.length || filter.types.includes(row.type))
 	)

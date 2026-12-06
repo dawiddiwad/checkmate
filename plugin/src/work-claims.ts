@@ -13,8 +13,10 @@ export function keepClaimToken(workspace: string, workId: string, token: string)
 	writePrivateFile(claimTokenPath(workspace, workId), token)
 }
 
-export function keptClaimToken(workspace: string, workId: string) {
-	return readPrivateFile(claimTokenPath(workspace, workId))
+// The token of a host session has its own file, so a person who takes the work over does not give the
+// session the claim of the person.
+export function sessionTokenPath(workspace: string, workId: string) {
+	return `${claimTokenPath(workspace, workId)}.session`
 }
 
 export function forgetClaimToken(workspace: string, workId: string, token?: string) {

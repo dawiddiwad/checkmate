@@ -452,7 +452,14 @@ test('The completion checks of qa.explore and qa.follow refuse a plan with no ru
 	assert.deepEqual(exploreCheck(opened, work, { reason: ' ' }), [
 		'Exploration x-1 has no journal entry. Record an entry, or give the reason in the reply.',
 	])
+	// An entry that another work or no work logged does not count for this work.
 	entries(opened, 'x-1', 'a1', [note])
+	assert.deepEqual(exploreCheck(opened, work, null), [
+		'Exploration x-1 has no journal entry. Record an entry, or give the reason in the reply.',
+	])
+	opened.work = () => work.workId
+	entries(opened, 'x-1', 'a1', [{ kind: 'note', text: 'The quote holds.' }])
+	opened.work = undefined
 	assert.deepEqual(exploreCheck(opened, work, null), [])
 	const followed = write(
 		opened,

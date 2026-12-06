@@ -93,8 +93,9 @@ async function prepared(t: SeededContext, reset?: string) {
 	mkdirSync(bin)
 	copyFileSync(join(root, 'test/e2e/qa-host.mjs'), join(bin, 'claude'))
 	chmodSync(join(bin, 'claude'), 0o755)
-	const log = join(directory(t), 'workers.jsonl')
-	const pidFile = join(directory(t), 'worker.pid')
+	const state = directory(t)
+	const log = join(state, 'workers.jsonl')
+	const pidFile = join(state, 'worker.pid')
 	const env: NodeJS.ProcessEnv = {
 		...process.env,
 		PATH: `${bin}${delimiter}${process.env.PATH}`,

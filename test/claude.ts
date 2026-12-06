@@ -1,5 +1,5 @@
 import type { TestContext } from './context.ts'
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { directory, root } from './support.ts'
 
@@ -245,12 +245,13 @@ export function fakeClaude(t: TestContext, replies: FakeReplies = {}, harness: '
 	const bin = directory(t)
 	writeFileSync(join(bin, harness), script)
 	chmodSync(join(bin, harness), 0o755)
-	const config = directory(t)
-	const call = join(directory(t), 'calls.jsonl')
-	const answers = join(directory(t), 'replies.json')
+	const config = join(bin, 'config')
+	mkdirSync(config)
+	const call = join(bin, 'calls.jsonl')
+	const answers = join(bin, 'replies.json')
 	const reply = (next: FakeReplies) => writeFileSync(answers, JSON.stringify(next))
 	reply(replies)
-	const answered = join(directory(t), 'answers.txt')
+	const answered = join(bin, 'answers.txt')
 	const env: Record<string, string> = {
 		FAKE_CLAUDE_ANSWERS: answered,
 		PATH: `${bin}${delimiter}${process.env.PATH}`,

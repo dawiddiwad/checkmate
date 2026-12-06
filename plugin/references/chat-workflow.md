@@ -12,9 +12,9 @@ These are reserved for a person: a decision of the oracle (`gap answer`, `claim 
 
 For each of them:
 
-1. Run the command once, with the full arguments. Do not add `--wait` or `--timeout`.
-2. Checkmate does not run it. It keeps the command as a proposal of this turn and replies with its ID, for example `P1`.
-3. Tell the person what you proposed and why. Tell the person to confirm or dismiss it in the chat.
+1. Run the command once, with the full arguments. Do not add `--wait`.
+2. Checkmate does not run it. It keeps the command as a proposal of this turn and replies with the status `needs_decision`. The reply data gives the request ID, the proposal ID, for example `P1`, and the text of the proposal.
+3. Tell the person what you proposed and why. Tell the person to confirm or dismiss it in the chat. The person confirms the proposals of a turn in order, so propose the first step first.
 4. Do not run the command again. Do not try another way to do it. Do not wait for its result in this turn.
 
 ## Start

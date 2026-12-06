@@ -22,7 +22,7 @@ import { frame } from '../components/frame.ts'
 import { key } from '../components/key.ts'
 import { listRow, optionsBox } from '../components/list-row.ts'
 import { markGlyph, markKindOf, statusMark } from '../components/status-mark.ts'
-import { ago, asList, duration, html, money, plural, time } from '../html.ts'
+import { ago, asList, duration, html, money, plural, shortId, time } from '../html.ts'
 import { listHref, listState, pageTrail, pager } from '../lists.ts'
 import {
 	causeText,
@@ -242,18 +242,8 @@ function workRow(detail: WorkDetail, lease: 'granted' | 'waiting' | null, n: num
 	const href = `/work/${work.workId}`
 	const title = `${work.type} · ${work.subject}`
 	const holder = claim ? claim.consumer : routeText(detail.route)
-	const words = [
-		holder,
-		html`requested ${ago(work.requestedAt, now)}`,
-		...(claim ? claimWords(detail, now) : []),
-		...leaseWords(lease),
-	]
-	const metaText = [
-		holder,
-		`requested ${work.requestedAt}`,
-		...(claim ? claimWords(detail, now) : []),
-		...leaseWords(lease),
-	].join(' · ')
+	const rest = [...leaseWords(lease), ...(claim ? claimWords(detail, now) : [])].join(' · ')
+	const metaText = [holder, `requested ${work.requestedAt}`, ...(rest ? [rest] : [])].join(' · ')
 	return tableRow({
 		attrs: {
 			id: `work-row-${n}`,
@@ -265,9 +255,16 @@ function workRow(detail: WorkDetail, lease: 'granted' | 'waiting' | null, n: num
 		},
 		cells: [
 			{ content: workMark(detail), attrs: { class: 'e84-nowrap' } },
-			{ content: html`<a href="${href}">${work.workId}</a>`, attrs: { class: 'e84-nowrap' } },
-			{ content: title, attrs: { title } },
-			{ content: join(words, ' · '), attrs: { class: 'e84-muted', title: metaText } },
+			{
+				content: html`<a href="${href}" title="${work.workId}">${shortId(work.workId)}</a>`,
+				attrs: { class: 'e84-nowrap' },
+			},
+			{ content: html`<span class="e84-activity__what">${title}</span>`, attrs: { title } },
+			{
+				content: html`<span class="e84-activity__who">${holder} · requested ${ago(work.requestedAt, now)}</span
+					>${rest ? html`<span class="e84-activity__rest">${rest}</span>` : ''}`,
+				attrs: { title: metaText },
+			},
 		],
 	})
 }
@@ -305,7 +302,13 @@ function leaseRow(id: string, key: string, workId: string, cells: TableCell[]) {
 	const href = `/work/${workId}`
 	return tableRow({
 		attrs: { id, 'data-row': true, 'data-key': key, 'data-href': href, 'data-label': workId },
-		cells: [{ content: html`<a href="${href}">${workId}</a>`, attrs: { class: 'e84-nowrap' } }, ...cells],
+		cells: [
+			{
+				content: html`<a href="${href}" title="${workId}">${shortId(workId)}</a>`,
+				attrs: { class: 'e84-nowrap' },
+			},
+			...cells,
+		],
 	})
 }
 

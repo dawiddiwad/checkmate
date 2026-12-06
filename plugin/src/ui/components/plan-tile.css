@@ -4,7 +4,7 @@
 	margin-inline: calc(-1 * var(--e84-pad));
 }
 .e84-plans__list {
-	--e84-cols: 22px 110px 180px minmax(0, 1fr) 150px 120px 56px 56px;
+	--e84-cols: 22px 16ch 180px minmax(0, 1fr) 150px 120px 56px 56px;
 	display: flex;
 	flex-direction: column;
 }
@@ -53,9 +53,9 @@
 }
 .e84-planrow__state {
 	min-width: 0;
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
+}
+.e84-planrow__state .e84-status {
+	white-space: normal;
 }
 .e84-planrow__subject {
 	min-width: 0;
@@ -139,7 +139,7 @@
 }
 @media (max-width: 1279px) {
 	.e84-plans__list {
-		--e84-cols: 22px 110px 180px minmax(0, 1fr) 56px 56px;
+		--e84-cols: 22px 16ch 180px minmax(0, 1fr) 56px 56px;
 	}
 	.e84-plans__list :is(.e84-planrow__board, .e84-planrow__cover) {
 		display: none;

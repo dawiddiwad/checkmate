@@ -58,8 +58,7 @@ export function railCells({ cells }: { cells: BoardCell[] }) {
 
 export function railBuilds({ builds }: { builds: Array<{ build: string; label: string }> }) {
 	return html`<div class="e84-rail__builds" aria-hidden="true">
-		<span>Rule</span
-		><span class="e84-rail__cells"
+		<span class="e84-rail__cells"
 			>${builds.map(
 				(item, index) =>
 					html`<span class="e84-rail__build" title="${item.build}"

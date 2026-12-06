@@ -54,8 +54,7 @@
 .e84-chatitem:hover {
 	background: var(--hover);
 }
-.e84-chatitem__title,
-.e84-chatitem__meta {
+.e84-chatitem__title {
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;

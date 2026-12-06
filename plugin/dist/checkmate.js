@@ -39992,6 +39992,9 @@ var glyphText = {
 function glyph(symbol) {
   return html2`<span class="e84-glyph" aria-hidden="true">${glyphText[symbol] ?? symbol}</span>`;
 }
+function shortId(id2) {
+  return id2.length > 12 ? `${id2.slice(0, 6)}\u2026${id2.slice(-4)}` : id2;
+}
 function short2(sha256) {
   return `${sha256.slice(0, 4)}\u2026${sha256.slice(-4)}`;
 }
@@ -41098,6 +41101,8 @@ var statusKinds = {
   resolved: "pass",
   answered: "pass",
   accepted: "pass",
+  accept_assumption: "pass",
+  clarify: "pass",
   failed: "fail",
   rejected: "fail",
   defect: "fail",
@@ -41125,23 +41130,21 @@ var statusKinds = {
   inconclusive: "triage",
   open: "question",
   non_blocking: "question",
-  pending: "question",
-  given: "question",
-  requested: "question",
-  waiting: "question",
-  needs_plan: "question",
+  waiting: "wait",
+  requested: "wait",
+  given: "wait",
+  pending: "wait",
+  needs_revision: "wait",
+  needs_build: "wait",
+  needs_plan: "wait",
   ready_to_test: "question",
-  needs_build: "question",
-  needs_revision: "question",
   ready_to_run: "question",
-  clarify: "question",
-  accept_assumption: "question",
-  medium: "question",
-  partial: "question",
   needs_retest: "question",
   stopped: "stop",
   interrupted: "stop",
   not_run: "none",
+  partial: "none",
+  medium: "none",
   queued: "none",
   blocked: "none",
   deferred: "none",
@@ -41177,6 +41180,7 @@ var markNames = {
   triage: "triage",
   approve: "approve",
   question: "question",
+  wait: "waiting",
   stop: "stopped",
   none: "notrun"
 };
@@ -41190,6 +41194,9 @@ function status(kind, label, attrs) {
 }
 function statusMark({ state, label = labels[state] ?? sentence(state) }) {
   return status(markKindOf(state), label, { "data-status": state });
+}
+function settledWord({ state }) {
+  return html2`<span class="e84-word" data-status="${state}">${sentence(state)}</span>`;
 }
 function statusWord({ state, label }) {
   return status(markKindOf(state), label, { title: words2(state) });
@@ -41229,11 +41236,13 @@ var wordKinds = {
   denied: "fail",
   critical: "crit",
   question: "question",
+  waiting: "wait",
+  taken: "wait",
   gap: "question",
-  medium: "question",
   not_started: "none",
   not_tested: "none",
   low: "none",
+  medium: "none",
   deferred: "stop",
   rejected: "stop",
   closed: "stop",
@@ -42144,8 +42153,7 @@ function railCells({ cells: cells2 }) {
 }
 function railBuilds({ builds }) {
   return html2`<div class="e84-rail__builds" aria-hidden="true">
-		<span>Rule</span
-		><span class="e84-rail__cells"
+		<span class="e84-rail__cells"
 			>${builds.map(
     (item, index2) => html2`<span class="e84-rail__build" title="${item.build}"
 						>${key({ name: index2 + 1 })}<span class="e84-rail__build-label">${item.label}</span></span
@@ -42421,8 +42429,17 @@ var tags = {
   medium: "Medium",
   low: "Low"
 };
+function returned(item) {
+  return item.work?.state === "failed" || item.work?.state === "expired";
+}
+function heldByConsumer(item) {
+  return item.work?.state === "claimed" && item.work.claim !== null;
+}
 function itemTag(item) {
   if (item.permission) return askBadge();
+  if (item.work?.state === "failed") return wordMark({ state: "failed", label: "Failed" });
+  if (item.work?.state === "expired") return wordMark({ state: "failed", label: "Expired" });
+  if (heldByConsumer(item)) return wordMark({ state: "taken", label: "Taken" });
   if (item.blocking) return wordMark({ state: "blocks", label: "Blocks" });
   const state = item.kind === "defect" ? item.severity ?? "low" : item.kind;
   return tags[state] ? wordMark({ state, label: tags[state] }) : wordMark({ state: "low", label: tags.low });
@@ -42558,7 +42575,7 @@ function itemRow(context2, review, item, id2, view) {
     href: opened,
     label: item.id,
     settled: dim,
-    blocking: item.blocking,
+    blocking: item.blocking && !heldByConsumer(item) && !returned(item),
     attrs: {
       "data-builds": JSON.stringify(item.builds),
       "data-needs": item.needs,
@@ -42754,7 +42771,7 @@ function navigator(review, current2, exploration2 = null, chat = { href: reviewH
       active,
       `rule:${outside}`,
       href(`rule:${outside}`),
-      "Out",
+      "",
       "Outside the rules",
       marks(
         review,
@@ -43932,6 +43949,7 @@ function workFacts(detail, now) {
   const { work, claim: claim3 } = detail;
   return facts({
     rows: [
+      ["Work ID", work.workId],
       ["State", workMark(detail)],
       ["Route", detail.route ? routeName(detail.route) : "Core owns this work"],
       ["Requested", html2`${work.requestedBy}, ${ago(work.requestedAt, now)}`],
@@ -43945,7 +43963,8 @@ function workFacts(detail, now) {
       ["Last report", claim3 ? detail.lastReport ? ago(detail.lastReport, now) : "None yet" : false],
       [
         "Host session",
-        detail.hostSession ? html2`<b>${detail.hostSession.state}</b>. ${detail.hostSession.text}` : false
+        detail.hostSession ? html2`<b>${detail.hostSession.state}</b>.
+							<span class="e84-lower">${detail.hostSession.text}</span>` : false
       ],
       ["Caused by", work.cause ? html2`<a href="/work/${work.cause}">${work.cause}</a>` : false]
     ]
@@ -44570,7 +44589,7 @@ function leaseNote(item, board2) {
     const waits = board2.waiting.find((each) => each.workId === item.workId && each.claim === item.claim);
     return waits?.waitsFor.length ? html2`${waits.waitsFor.map((line) => html2`<p class="e84-lower">${line}</p>`)}` : "";
   }
-  const cause = item.cause ? html2`<p>Released: ${causeText(item.cause)}.</p>` : "";
+  const cause = item.cause ? html2`<p class="e84-lower">Released: ${causeText(item.cause)}.</p>` : "";
   return html2`${cause}${item.reasons.map((reason) => html2`<p class="e84-lower">${reason}</p>`)}${item.hold && (item.state !== "granted" || item.prepareWork) ? html2`<p class="e84-lower">${holdWithLink(item.hold, item.prepareWork)}</p>` : ""}`;
 }
 function leasesSection(store, workId) {
@@ -44629,10 +44648,11 @@ function workPage(store, context2, workId, state = emptyWorkState(), types = wor
   const stoppable = (routed || work.type === "assistant.turn") && (detail.state === "requested" || detail.state === "claimed");
   const crumbs = [
     ["Activity", "/activity"],
-    [workId, null]
+    [title2, null]
   ];
   return {
     title: title2,
+    frame: title2,
     section: "activity",
     subjects: [workId, work.subject, leasesSubject],
     status: state.status,
@@ -44834,18 +44854,8 @@ function workRow(detail, lease, n, now) {
   const href = `/work/${work.workId}`;
   const title2 = `${work.type} \xB7 ${work.subject}`;
   const holder = claim3 ? claim3.consumer : routeText(detail.route);
-  const words5 = [
-    holder,
-    html2`requested ${ago(work.requestedAt, now)}`,
-    ...claim3 ? claimWords(detail, now) : [],
-    ...leaseWords(lease)
-  ];
-  const metaText = [
-    holder,
-    `requested ${work.requestedAt}`,
-    ...claim3 ? claimWords(detail, now) : [],
-    ...leaseWords(lease)
-  ].join(" \xB7 ");
+  const rest = [...leaseWords(lease), ...claim3 ? claimWords(detail, now) : []].join(" \xB7 ");
+  const metaText = [holder, `requested ${work.requestedAt}`, ...rest ? [rest] : []].join(" \xB7 ");
   return tableRow({
     attrs: {
       id: `work-row-${n}`,
@@ -44857,9 +44867,16 @@ function workRow(detail, lease, n, now) {
     },
     cells: [
       { content: workMark(detail), attrs: { class: "e84-nowrap" } },
-      { content: html2`<a href="${href}">${work.workId}</a>`, attrs: { class: "e84-nowrap" } },
-      { content: title2, attrs: { title: title2 } },
-      { content: join24(words5, " \xB7 "), attrs: { class: "e84-muted", title: metaText } }
+      {
+        content: html2`<a href="${href}" title="${work.workId}">${shortId(work.workId)}</a>`,
+        attrs: { class: "e84-nowrap" }
+      },
+      { content: html2`<span class="e84-activity__what">${title2}</span>`, attrs: { title: title2 } },
+      {
+        content: html2`<span class="e84-activity__who">${holder} · requested ${ago(work.requestedAt, now)}</span
+					>${rest ? html2`<span class="e84-activity__rest">${rest}</span>` : ""}`,
+        attrs: { title: metaText }
+      }
     ]
   });
 }
@@ -44889,7 +44906,13 @@ function leaseRow(id2, key2, workId, cells2) {
   const href = `/work/${workId}`;
   return tableRow({
     attrs: { id: id2, "data-row": true, "data-key": key2, "data-href": href, "data-label": workId },
-    cells: [{ content: html2`<a href="${href}">${workId}</a>`, attrs: { class: "e84-nowrap" } }, ...cells2]
+    cells: [
+      {
+        content: html2`<a href="${href}" title="${workId}">${shortId(workId)}</a>`,
+        attrs: { class: "e84-nowrap" }
+      },
+      ...cells2
+    ]
   });
 }
 function lower(content) {
@@ -50495,12 +50518,7 @@ function composer({ csrf, action: action2, selection, screen = "", back = "", at
 			>
 			<label class="e84-field e84-composer__search"
 				><span class="e84-field__label">Search models</span>
-				<input
-					class="e84-input"
-					type="search"
-					data-chat-model-search
-					autocomplete="off"
-					placeholder="Provider or name"
+				<input class="e84-input" type="search" data-chat-model-search autocomplete="off" placeholder="Filter"
 			/></label>
 			<label class="e84-field e84-composer__model"
 				><span class="e84-field__label">Model</span>
@@ -50946,7 +50964,7 @@ function questionsList(planId, questions) {
       href: `/plans/${planId}?view=all&item=${encodeURIComponent(`q:${question.id}`)}`,
       id: question.id,
       title: html2`${question.question}`,
-      end: html2`${question.blocking ? html2`${statusMark({ state: "blocking" })} ` : ""}${statusMark({ state: question.answer === null ? "open" : "answered" })}`
+      end: html2`${question.blocking ? html2`${question.answer === null ? statusMark({ state: "blocking" }) : settledWord({ state: "blocking" })} ` : ""}${statusMark({ state: question.answer === null ? "open" : "answered" })}`
     })
   )}
 	</ul>`;
@@ -51856,7 +51874,7 @@ function logRow(row3) {
       { content: time(row3.at), attrs: { class: "e84-nowrap" } },
       { content: html2`${row3.actor}${via}`, attrs: { class: "e84-nowrap" } },
       subjects.length ? join22(subjects.map(subjectLink), " ") : html2`<span class="e84-muted">no subject</span>`,
-      { content: row3.id, attrs: { class: "e84-nowrap" } }
+      { content: html2`<span title="${row3.id}">${shortId(row3.id)}</span>`, attrs: { class: "e84-nowrap" } }
     ]
   });
 }
@@ -52907,10 +52925,13 @@ function testCard(detail, test, remove = "") {
 function decisionFor(plan, gap) {
   return plan.decisions.find((decision) => decision.id === gap.decisionId);
 }
+function severityMark(gap) {
+  return gap.status === "open" ? statusMark({ state: gap.severity }) : settledWord({ state: gap.severity });
+}
 function gapHead(gap, waits) {
   const affects = [...gap.requirementIds, ...gap.testIds];
   return html2`<span class="e84-gap__id${waits ? " e84-hot" : ""}">${gap.id}</span>
-		${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
+		${severityMark(gap)} ${statusMark({ state: gap.status })}
 		<span class="e84-muted">${affects.length ? `affects ${affects.join(", ")}` : "affects the whole plan"}</span>`;
 }
 function gapContent(detail, gap) {
@@ -52978,7 +52999,7 @@ function runsTable(detail) {
           { content: run2.instanceId, attrs: { class: "e84-nowrap" } },
           { content: statusCounts({ counts: run2.counts }), attrs: { class: "e84-nowrap" } },
           run2.completion ? statusMark({ state: run2.completion }) : html2`<span class="e84-muted">running</span>`,
-          { content: runStatus2(run2), attrs: { class: "e84-nowrap" } },
+          runStatus2(run2),
           { content: time(run2.startedAt), attrs: { class: "e84-nowrap e84-muted" } }
         ],
         attrs: { "data-key": `run:${run2.runId}`, class: awaitsAcceptance(run2) ? "e84-tr--hot" : void 0 }
@@ -53230,7 +53251,9 @@ function qaAction(store, context2, request3, fields = "") {
   const n = request3.n ?? 1;
   const workId = openQaWork(store, request3.type, request3.subject, (/* @__PURE__ */ new Date()).toISOString());
   if (workId)
-    return html2`<div class="e84-actions" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`;
+    return html2`<div class="e84-actions" data-choose>
+			${qaChoice(n, `Open work ${shortId(workId)}`, `/work/${workId}`)}
+		</div>`;
   return html2`<form method="post" action="${request3.action}" class="e84-form e84-qawork__form">
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<input type="hidden" name="back" value="${request3.back}" />
@@ -53239,7 +53262,9 @@ function qaAction(store, context2, request3, fields = "") {
 	</form>`;
 }
 function openWorkChoice(n, workId) {
-  return html2`<div class="e84-actions" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`;
+  return html2`<div class="e84-actions" data-choose>
+		${qaChoice(n, `Open work ${shortId(workId)}`, `/work/${workId}`)}
+	</div>`;
 }
 function factoryAction(context2, planId, kind, label, back) {
   return html2`<form method="post" action="/plans/${planId}/factory-${kind}" class="e84-form e84-qawork__form">
@@ -53740,7 +53765,7 @@ function gapPage(store, context2, planId, revision, gapId, state = null) {
 					${formButton({ label: `Open ${planId}@${detail.latestRevision}`, href: `/plans/${planId}@${detail.latestRevision}/gaps/${gap.id}` })}
 				</p>`
     );
-  const meta = html2` ${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
+  const meta = html2` ${severityMark(gap)} ${statusMark({ state: gap.status })}
 		<a href="/plans/${subject}">${subject}</a>`;
   const body2 = html2`${heading({ title: html2`${planId} · ${gap.id}`, sub: gap.question, meta })}
 		<div data-region="banners">${newerBanner(detail)} ${runBanner}</div>
@@ -57030,8 +57055,8 @@ function serviceSection(context2, service, services, workspace2, form) {
   const described = (name2) => ({ "aria-describedby": `${id2}-${name2}-help` });
   const rows3 = html2`<div class="e84-setup">
 		${servicesRow(`${id2}-consumer`, "Consumer", selectBox(consumerSelect(`${id2}-consumer`, "consumer", route2.consumer, service, described("consumer"))), "Who claims the work of this service. A work type route in Work types wins over this route.")}
-		${service === "factory" ? "" : servicesRow(`${id2}-harness`, html2`Harness <span class="e84-muted">built-in agent</span>`, selectBox(harnessSelect(`${id2}-harness`, "harness", route2.harness, workspace2, described("harness"))), "The host keeps the models, the credentials, and the permissions.")}
-		${servicesRow(`${id2}-name`, html2`Name <span class="e84-muted">external system</span>`, nameInput(`${id2}-name`, "name", route2.name, described("name")), html2`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.`)}
+		${service === "factory" ? "" : servicesRow(`${id2}-harness`, html2`Harness <span class="e84-muted">(built-in agent)</span>`, selectBox(harnessSelect(`${id2}-harness`, "harness", route2.harness, workspace2, described("harness"))), "The host keeps the models, the credentials, and the permissions.")}
+		${servicesRow(`${id2}-name`, html2`Name <span class="e84-muted">(external system)</span>`, nameInput(`${id2}-name`, "name", route2.name, described("name")), html2`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.`)}
 		${service === "qa" ? servicesRow(`${id2}-session`, "Session period in seconds", secondsInput(`${id2}-session`, "sessionSeconds", route2.sessionSeconds, 60, defaultSessionSeconds), "A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600.") : ""}
 		${servicesRow(`${id2}-claim`, "Claim time in seconds", secondsInput(`${id2}-claim`, "claimSeconds", route2.claimSeconds, 1, defaultClaimSeconds), "A claim expires when no report comes in this time.")}
 		${service === "oracle" ? servicesRow(`${id2}-confirmed`, "Built-in AI oracle", checkBox(`${id2}-confirmed`, "confirmed", route2.confirmed === "ai-oracle", "I confirm the disclaimer for a built-in oracle", described("confirmed")), "A built-in oracle needs this confirmation.") : ""}
@@ -58966,9 +58991,9 @@ data: ${matched.join(",") || "*"}
     const path = plan?.[1] ?? null;
     const planId = plan?.[2];
     const planRevision2 = plan?.[3] ? Number(plan[3]) : void 0;
-    const returned = form.get("return");
+    const returned2 = form.get("return");
     const params = new URLSearchParams(
-      path && returned?.startsWith(`${path}?`) ? returned.slice(path.length + 1) : ""
+      path && returned2?.startsWith(`${path}?`) ? returned2.slice(path.length + 1) : ""
     );
     params.delete("chat");
     params.delete("newChat");
@@ -58979,7 +59004,7 @@ data: ${matched.join(",") || "*"}
       return `${path}?${query}`;
     };
     const { actor, cookies } = actorFrom(request3, form);
-    const back = path ? planDestination(id2) : id2 ? `/chats/${id2}` : safeBack(returned ?? "/chats");
+    const back = path ? planDestination(id2) : id2 ? `/chats/${id2}` : safeBack(returned2 ?? "/chats");
     const refuse5 = (message3) => actionRefusal(request3, back, message3);
     if (!actor) return refuse5("Enter your name to send a message.");
     const message2 = form.get("text")?.trim() ?? "";
@@ -59070,11 +59095,11 @@ data: ${matched.join(",") || "*"}
     const found = requestOf(store, requestId2);
     const chat = found ? `/chats/${found.conversation}` : "";
     const details = found ? `${chat}/messages/${requestId2}` : "";
-    const returned = form.get("return");
-    const address = returned?.startsWith("/plans/") ? new URL(returned, request3.url.origin) : null;
+    const returned2 = form.get("return");
+    const address = returned2?.startsWith("/plans/") ? new URL(returned2, request3.url.origin) : null;
     const plan = address && (routes.latestPlan.exec(address.pathname) ?? routes.plan.exec(address.pathname));
     const scoped = found && plan && address.searchParams.get("chat") === found.conversation && chatOf(store, found.conversation)?.planId === plan[1];
-    const back = scoped ? address.pathname + address.search : returned && (returned === chat || returned === details) ? returned : `/requests/${requestId2}`;
+    const back = scoped ? address.pathname + address.search : returned2 && (returned2 === chat || returned2 === details) ? returned2 : `/requests/${requestId2}`;
     if (!actor) return actionRefusal(request3, back, "Enter your name. Checkmate records it with the stop.");
     const flash = found?.state === "running" || found?.state === "waiting" ? "Stopping this turn\u2026" : "This turn has ended.";
     try {

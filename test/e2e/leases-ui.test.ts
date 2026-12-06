@@ -10,6 +10,7 @@ import { fakeClaude } from '../claude.ts'
 import { fixture } from '../fixture.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
+import { shortId } from '../../plugin/src/ui/html.ts'
 
 let browser: Browser
 
@@ -118,7 +119,10 @@ async function rowTexts(page: Page, part: string) {
 }
 
 async function linkOf(page: Page, part: string, workId: string) {
-	return leaseRows(page, part).getByRole('link', { name: workId }).first().getAttribute('href')
+	return leaseRows(page, part)
+		.getByRole('link', { name: shortId(workId) })
+		.first()
+		.getAttribute('href')
 }
 
 test('The review UI shows who holds a lease, which work waits and why, and which request was refused; a reload after the holder finishes shows the new holder', async ({
@@ -143,8 +147,8 @@ test('The review UI shows who holds a lease, which work waits and why, and which
 	assert.deepEqual(
 		held.map((text) => [text.split(' ')[0], /(slot|account acc1) of shop\/local/.exec(text)?.[0]]),
 		[
-			[holder.workId, 'slot of shop/local'],
-			[holder.workId, 'account acc1 of shop/local'],
+			[shortId(holder.workId), 'slot of shop/local'],
+			[shortId(holder.workId), 'account acc1 of shop/local'],
 		]
 	)
 	assert.match(held[0], /qa\.explore · p1 .* ci ·/i)
@@ -152,12 +156,12 @@ test('The review UI shows who holds a lease, which work waits and why, and which
 	assert.equal(waiting.length, 1)
 	assert.match(
 		waiting[0],
-		new RegExp(`^${waiter.workId} qa\\.explore · p2 1 slot, 1 account of shop/local next · `, 'i')
+		new RegExp(`^${shortId(waiter.workId)} qa\\.explore · p2 1 slot, 1 account of shop/local next · `, 'i')
 	)
 	assert.ok(waiting[0].includes(waitsFor), waiting[0])
 	const refusals = await rowTexts(page, 'Refused')
 	assert.equal(refusals.length, 1)
-	assert.match(refusals[0], new RegExp(`^${refused.workId} qa\\.explore · p3 `, 'i'))
+	assert.match(refusals[0], new RegExp(`^${shortId(refused.workId)} qa\\.explore · p3 `, 'i'))
 	assert.ok(refusals[0].includes('The work needs 1 of the kind account, and instance shop/empty has 0.'), refusals[0])
 	assert.equal(await linkOf(page, 'Held', holder.workId), `/work/${holder.workId}`)
 	assert.equal(await linkOf(page, 'Waiting', waiter.workId), `/work/${waiter.workId}`)
@@ -192,7 +196,7 @@ test('The review UI shows who holds a lease, which work waits and why, and which
 	await page.goto(new URL('/activity', ui.url).href)
 	assert.deepEqual(
 		(await rowTexts(page, 'Held')).map((text) => text.split(' ')[0]),
-		[waiter.workId, waiter.workId]
+		[shortId(waiter.workId), shortId(waiter.workId)]
 	)
 	assert.equal(await page.getByRole('table', { name: 'Waiting leases' }).count(), 0)
 	await page.goto(new URL(`/explorations/${waiter.explorationId}`, ui.url).href)

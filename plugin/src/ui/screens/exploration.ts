@@ -38,7 +38,7 @@ import { meter, testerCard, timeline } from '../components/tester-card.ts'
 import { downloadMenu } from '../components/menu.ts'
 import { notice } from '../components/notice.ts'
 import { crumbBar, heading } from '../components/page-heading.ts'
-import { markGlyph, markKindOf, statusMark, statusWord, wordMark } from '../components/status-mark.ts'
+import { markGlyph, markKindOf, settledWord, statusMark, statusWord, wordMark } from '../components/status-mark.ts'
 import { shownAsText } from '../evidence.ts'
 import { actorField, emptyState, gapPanel, hidden, keptText, messages, rationaleField, recordPanel } from '../forms.ts'
 import { ago, asList, costText, duration, html, join, plural, time, words } from '../html.ts'
@@ -123,7 +123,7 @@ export function questionsList(planId: string, questions: Question[]) {
 				href: `/plans/${planId}?view=all&item=${encodeURIComponent(`q:${question.id}`)}`,
 				id: question.id,
 				title: html`${question.question}`,
-				end: html`${question.blocking ? html`${statusMark({ state: 'blocking' })} ` : ''}${statusMark({ state: question.answer === null ? 'open' : 'answered' })}`,
+				end: html`${question.blocking ? html`${question.answer === null ? statusMark({ state: 'blocking' }) : settledWord({ state: 'blocking' })} ` : ''}${statusMark({ state: question.answer === null ? 'open' : 'answered' })}`,
 			})
 		)}
 	</ul>`

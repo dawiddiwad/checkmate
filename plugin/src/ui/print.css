@@ -14,6 +14,7 @@
 		border-color: CanvasText !important;
 	}
 	.e84-crt::after,
+	.e84-frame__scroll::after,
 	.e84-bar,
 	.e84-rail,
 	.e84-notice--toast,

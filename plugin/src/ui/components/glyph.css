@@ -2,3 +2,28 @@
 	display: inline-block;
 	white-space: pre;
 }
+
+:is(
+	.e84-mark--accepted,
+	.e84-check input:checked + .e84-check__box,
+	.e84-radio input:checked + .e84-radio__dot,
+	.e84-notice--success .e84-notice__mark,
+	.e84-turn__saved li
+) {
+	position: relative;
+}
+:is(
+	.e84-mark--accepted,
+	.e84-check input:checked + .e84-check__box,
+	.e84-radio input:checked + .e84-radio__dot,
+	.e84-notice--success .e84-notice__mark,
+	.e84-turn__saved li
+)::after {
+	content: '' / '';
+	position: absolute;
+	top: 50%;
+	left: 1ch;
+	height: 0.5em;
+	border-left: 1ch solid;
+	transform: translateY(-45%);
+}

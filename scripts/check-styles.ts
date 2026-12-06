@@ -17,7 +17,14 @@ const files = readdirSync(ui, { recursive: true })
 	.map(String)
 	.filter((name) => name.endsWith('.css') && name !== 'tokens.css')
 	.sort()
+const fontValue = /^(?:var\(--font-(?:mono|sans)\)|inherit)$/
+const radiusValue = /^(?:0|var\(--radius-(?:0|glass)\))$/
+const weightValue = /^(?:400|inherit|normal)$/
+const linkTrap = /\.e84-app\s+a\s*[,{]/
 const colours: string[] = []
+const fonts: string[] = []
+const radii: string[] = []
+const traps: string[] = []
 const spacing: string[] = []
 const widths: string[] = []
 const stale: string[] = []
@@ -30,9 +37,18 @@ for (const name of files) {
 		const declaration = `${match[1]}: ${match[2].trim().replace(/\s+/g, ' ')}`
 		const value = match[2].replace(/url\((?:'[^']*'|"[^"]*"|[^)]*)\)/g, '')
 		if (rawColour.test(value)) colours.push(`${lineOf(match.index)}: ${declaration}`)
+		if (match[1] === 'font-family' && !fontValue.test(value.trim()))
+			fonts.push(`${lineOf(match.index)}: ${declaration}`)
+		if (match[1] === 'font-weight' && !weightValue.test(value.trim()))
+			fonts.push(`${lineOf(match.index)}: ${declaration}`)
+		if (match[1] === 'border-radius' && !radiusValue.test(value.trim()))
+			radii.push(`${lineOf(match.index)}: ${declaration}`)
 		if (!spacingProperty.test(match[1])) continue
 		if (!(value.match(rawLength) ?? []).some((length) => parseFloat(length) !== 0)) continue
 		spacing.push(`${lineOf(match.index)}: ${declaration}`)
+	}
+	for (const match of text.matchAll(/[^{}]+\{/g)) {
+		if (linkTrap.test(match[0])) traps.push(`${lineOf(match.index)}: ${match[0].trim()}`)
 	}
 	for (const match of text.matchAll(/@media[^{]*/g)) {
 		for (const [width] of match[0].matchAll(/\d+px/g)) {
@@ -57,4 +73,19 @@ function report(title: string, problems: string[]) {
 report('Use a colour token from plugin/src/ui/tokens.css, not a raw colour:', colours)
 report('Use a --space token from plugin/src/ui/tokens.css for gap, padding, and margin:', spacing)
 report(`Use a breakpoint from this list in @media: ${breakpoints.join(', ')}:`, widths)
+report('Use VT323 through --font-mono and weight 400. The design has one font and one weight:', fonts)
+report('Use --radius-0 or, for the glass only, --radius-glass. Frames are square:', radii)
+report('Do not style every link with .e84-app a. Use a class or :where() so link components keep their colours:', traps)
 report('Remove these entries from scripts/check-styles.ts. The stylesheet no longer has them:', stale)
+
+const markup = readdirSync(ui, { recursive: true })
+	.map(String)
+	.filter((name) => /\.(?:ts|js)$/.test(name))
+	.sort()
+const legacy: string[] = []
+for (const name of markup) {
+	const text = readFileSync(new URL(name, ui), 'utf8')
+	for (const match of text.matchAll(/(?<![\w-])sc-[a-z][\w-]*/g))
+		legacy.push(`plugin/src/ui/${name}:${text.slice(0, match.index).split('\n').length}: ${match[0]}`)
+}
+report('Use the e84- classes of docs/design-system.md. These classes of the old look have no styles:', legacy)

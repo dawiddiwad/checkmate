@@ -25,6 +25,13 @@ The effects are a costume. Bloom, scanlines, the vignette, the flicker, and the 
 
 `plugin/src/ui/tokens.css` is the only place for colour, space, size, and font values. `npm run lint:check` fails on a raw colour in another stylesheet. It also fails on a raw length in `gap`, `padding`, or `margin`. Use a `--space`, `--pad`, or `--line` token there.
 
+`npm run lint:check` also fails on:
+
+- A `font-family` that is not `--font-mono` or `--font-sans`, and a `font-weight` that is not 400.
+- A `border-radius` that is not `--radius-0`, or `--radius-glass` on the glass.
+- A rule for `.e84-app a`. It hides the colours of link components. Give the link a class, or use `:where()`.
+- A class of the old look (`sc-…`) in the markup of `plugin/src/ui/`.
+
 | Group  | Tokens                                                                                                                                                                            |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ground | `--glass`, `--bezel`, `--panel`, `--hover`                                                                                                                                        |
@@ -183,6 +190,16 @@ A page shows the open work first and the record after it.
 - The other sections are the record: approval, rules, tests, requirements, claims, answered questions, decisions, explorations, and versions. A plan that waits for approval opens the sections that the approver must read.
 - A section with no entries does not show. Its tab does not show.
 - The selected row shows its options on a line below its title.
+
+## Service pages
+
+The service pages show work, leases, and routes. The design has no screen for them. They use the nearest patterns.
+
+- The work page (`/work/<workId>`) is a record, like a question in the drawer. Its facts, events, and leases are data tables. Take, Report, Finish, Fail, Give back, and Stop are numbered options. A work that waits for a person and that nobody holds is cyan.
+- Activity shows the open work and the leases before the runs. Each is a data table under a group header. The leases have the subgroups Held, Waiting, and Refused.
+- Settings › Services is a setup page. QA, Factory, Oracle, Work types, and Next work each have their own Save button.
+- The QA work and Factory work of a plan are a single frame with the loop state, the reasons, and numbered options. A request that is open shows Open work instead of the request button.
+- A work that someone holds, that failed, or that expired shows a notice on the record that it decides.
 
 ## Keys
 

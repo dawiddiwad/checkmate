@@ -58,25 +58,23 @@ function choice(
 ) {
 	return choiceRow(
 		html`<fieldset class="e84-radios" role="radiogroup" data-choice="${name}">
-			<legend>${label}</legend>
-			<div class="e84-radios__list">
-				${options.map(
-					([value, text, note], index) =>
-						html`<label class="e84-radio" title="${note}"
-							><input
-								type="radio"
-								name="${name}"
-								value="${value}"
-								${value === checked ? html`checked` : ''}
-							/><span class="e84-radio__dot" aria-hidden="true"></span>${key({ name: index + 1 })}<span
-								class="e84-radio__label"
-								>${text}</span
-							></label
-						>`
-				)}
-			</div>
-		</fieldset>
-		${after}`
+				<legend>${label}</legend>
+				<div class="e84-radios__list">
+					${options.map(
+						([value, text, note], index) =>
+							html`<label class="e84-radio" title="${note}"
+								><input
+									type="radio"
+									name="${name}"
+									value="${value}"
+									${value === checked ? html`checked` : ''}
+								/><span class="e84-radio__dot" aria-hidden="true"></span
+								>${key({ name: index + 1 })}<span class="e84-radio__label">${text}</span></label
+							>`
+					)}
+				</div>
+			</fieldset>
+			${after}`
 	)
 }
 

@@ -43,7 +43,9 @@ function proposalOutcome({ proposal, href }: ShownProposal) {
 	const { decision, result } = proposal
 	if (!decision) return ''
 	if (decision.decision === 'dismissed')
-		return html`<p class="e84-field__help" data-proposal-result>Dismissed by ${decision.by} ${time(decision.at)}.</p>`
+		return html`<p class="e84-field__help" data-proposal-result>
+			Dismissed by ${decision.by} ${time(decision.at)}.
+		</p>`
 	if (!result)
 		return html`<p class="e84-field__help" data-proposal-result="running">
 			Confirmed by ${decision.by} ${time(decision.at)}. Checkmate runs it now.

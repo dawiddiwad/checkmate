@@ -316,7 +316,7 @@ test('Activity lists open work with its mark and holder, and sends decisions to 
 	assert.match(await rows.nth(1).innerText(), /Taken[\s\S]*bot · requested .* · last report .* ago · expires in/)
 	assert.equal(await page.locator(`[data-key="work:${oracle}"]`).count(), 0)
 	assert.match(await page.locator('main').innerText(), /1 decision waits in Needs you\./)
-	assert.match(await page.locator('.sc-metric', { hasText: 'open work' }).innerText(), /2\s*open work/)
+	assert.match(await page.locator('[data-activity-counts]').innerText(), /2 open work/i)
 	await page.keyboard.press('ArrowDown')
 	await page.keyboard.press('Enter')
 	await page.waitForURL(new URL(`/work/${held}`, url).href)

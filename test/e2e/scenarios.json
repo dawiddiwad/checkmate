@@ -217,8 +217,8 @@
 		"number": 35,
 		"name": "Carry evidence into the fix and retest the next build — duplicated work or stale claims.",
 		"status": "partial",
-		"reason": "The broken result and evidence survive a fixed-build retest; the fixture does not prove a Factory consumed that evidence to produce the fix.",
-		"test": "Factory pins a ticket to built previews, retains failed evidence, and promotes only a passing retest"
+		"reason": "factory.fix work names the open claims and run defects, core records the delivered build in the finish write, and the plan then needs a retest on QA. The test drives the Factory consumer by hand; no Factory reads the evidence to produce the fix.",
+		"test": "F2: a factory.fix reply with a build that the plan has tested is rejected; a delivered fix puts the plan in needs_retest on QA with the build and the instance."
 	},
 	{
 		"number": 36,

@@ -57,8 +57,11 @@ export type InstanceRecord = {
 	entries: Record<string, string>
 	environment: string | null
 	references: string[]
-	// The build this instance serves, when the person declared it. Undeclared, any run may name any build.
+	// The build this instance serves now, when it is declared: the build of its latest redeploy, else the build of
+	// its body. Undeclared, any run may name any build.
 	build: string | null
+	// The builds that the instance served before, oldest first.
+	earlierBuilds: string[]
 	// How many works can use the instance at one time, when the person declared it.
 	slots: number | null
 	addedAt: string
@@ -433,11 +436,12 @@ export function addInstance(
 	)
 }
 
-function insertInstance(
+// The checks of a new instance, shared by target instance add and the finish of Factory work. It returns
+// the checked instance, and whether the same instance is stored already.
+export function checkedInstance(
 	store: Store,
-	operationId: string,
 	input: { targetId: string; instanceId: string; instance: unknown }
-): Change {
+): { instanceId: string; instance: Instance; subject: string; stored: boolean } {
 	const request = targetRequest(store, input.targetId)
 	requireNotInputWord(
 		input.instanceId,
@@ -473,8 +477,17 @@ function insertInstance(
 			existing.body === canonical(instance),
 			`Instance ${subject} exists. An instance does not change. Use a new instance ID.`
 		)
-		return { reply: completed(subject, { ...instance, instanceId, recorded: false }), subjects: [] }
 	}
+	return { instanceId, instance, subject, stored: Boolean(existing) }
+}
+
+export function insertInstance(
+	store: Store,
+	operationId: string,
+	input: { targetId: string; instanceId: string; instance: unknown }
+): Change {
+	const { instanceId, instance, subject, stored } = checkedInstance(store, input)
+	if (stored) return { reply: completed(subject, { ...instance, instanceId, recorded: false }), subjects: [] }
 	execute(
 		store,
 		'INSERT INTO instances (target_id, instance_id, body, operation_id) VALUES (?, ?, ?, ?)',
@@ -514,16 +527,36 @@ function insertRetirement(store: Store, operationId: string, input: { targetId: 
 		input.instanceId,
 		operationId
 	)
-	const startedRuns = all<{ run_id: string }>(
-		store,
-		'SELECT r.run_id FROM runs r LEFT JOIN results s ON s.run_id = r.run_id WHERE r.target_id = ? AND r.instance_id = ? AND s.run_id IS NULL ORDER BY r.rowid',
-		input.targetId,
-		input.instanceId
-	).map((row) => row.run_id)
 	return {
-		reply: completed(subject, { instanceId: input.instanceId, recorded: true, startedRuns }),
+		reply: completed(subject, {
+			instanceId: input.instanceId,
+			recorded: true,
+			startedRuns: startedRuns(store, input.targetId, input.instanceId),
+		}),
 		subjects: [`target:${input.targetId}`],
 	}
+}
+
+// The runs on an instance that are started and have no result.
+export function startedRuns(store: Store, targetId: string, instanceId: string) {
+	return all<{ run_id: string }>(
+		store,
+		'SELECT r.run_id FROM runs r LEFT JOIN results s ON s.run_id = r.run_id WHERE r.target_id = ? AND r.instance_id = ? AND s.run_id IS NULL ORDER BY r.rowid',
+		targetId,
+		instanceId
+	).map((row) => row.run_id)
+}
+
+// Whether the given values are the stored values of an instance. The build is not compared: a redeploy changes it.
+export function sameInstanceValues(store: Store, targetId: string, instanceId: string, value: unknown) {
+	const stored = one<{ body: string }>(
+		store,
+		'SELECT body FROM instances WHERE target_id = ? AND instance_id = ?',
+		targetId,
+		instanceId
+	)!
+	const given = instanceCheck(targetRequest(store, targetId).entryPoints, value)
+	return canonical({ ...JSON.parse(stored.body), build: null }) === canonical({ ...given, build: null })
 }
 
 export function replaceInstance(
@@ -612,13 +645,21 @@ function instanceRecord(store: Store, targetId: string, row: InstanceRow): Insta
 	const body = JSON.parse(row.body) as Instance
 	const order = targetRequest(store, targetId).entryPoints.map((entry) => entry.name)
 	const retired = retirement(store, targetId, row.instance_id)
+	const redeploys = all<{ build: string }>(
+		store,
+		'SELECT build FROM instance_builds WHERE target_id = ? AND instance_id = ? ORDER BY rowid',
+		targetId,
+		row.instance_id
+	).map((item) => item.build)
+	const builds = [...(body.build === undefined ? [] : [body.build]), ...redeploys]
 	return {
 		targetId,
 		instanceId: row.instance_id,
 		entries: Object.fromEntries(order.map((name) => [name, body.entries[name]])),
 		environment: body.environment ?? null,
 		references: body.references ?? [],
-		build: body.build ?? null,
+		build: redeploys.at(-1) ?? body.build ?? null,
+		earlierBuilds: builds.slice(0, -1),
 		slots: body.slots ?? null,
 		addedAt: row.at,
 		addedBy: row.actor,
@@ -1282,9 +1323,15 @@ export function setupTarget(store: Store, actor: string | undefined, input: Setu
 			...(previous?.references ? { references: previous.references } : {}),
 		}
 		const instanceInput = { targetId, instanceId, instance: wanted }
+		// A redeployed instance serves a later build than its body. Its replacement serves the build of now.
+		const served = previous && !input.build ? findInstance(store, targetId, instanceId).build : null
 		const instance =
 			previous && !same(previous, instanceCheck(request.entryPoints, wanted))
-				? insertReplacement(store, operationId, instanceInput)
+				? insertReplacement(
+						store,
+						operationId,
+						served ? { ...instanceInput, instance: { ...wanted, build: served } } : instanceInput
+					)
 				: insertInstance(store, operationId, instanceInput)
 		subjects.push(...instance.subjects)
 		const latest = targetRevision(store, targetId)

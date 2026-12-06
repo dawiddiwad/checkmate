@@ -1,5 +1,5 @@
 import { actDialog, actKey, actionsKey } from './actions.js'
-import { bulkOptions, undo } from './bulk.js'
+import { bulkOptions } from './bulk.js'
 import { confirmDialog, confirmKey } from './confirm-dialog.js'
 import { choose, hideExtra, optionsNow, trapDrawerFocus } from './drawer.js'
 import { closeViewer, trapViewer, viewer } from './evidence-viewer.js'
@@ -114,14 +114,6 @@ export const keyTable = [
 		test: (event) => arrows(event) && event.shiftKey && Boolean(review) && state.level === 'list',
 		run: (event) => extend(down(event)),
 		hint: () => null,
-	},
-	{
-		cap: '0',
-		caps: ['0'],
-		help: 'Undo the last hand-over while its note shows. At other times 0 does nothing.',
-		test: (event) => event.key === '0',
-		run: undo,
-		hint: () => (document.querySelector('[data-undo]') ? 'undo' : null),
 	},
 	{
 		cap: '/',

@@ -100,6 +100,18 @@ function workWords(work: ShownWork | null) {
 	return work?.claim ? `taken by ${work.claim.consumer}` : ''
 }
 
+type Fix = NonNullable<ClaimRow['fix']>
+
+// The words of the Factory fix of a claim, in the meta of its row, its facts, and its mark.
+export function fixWords(fix: Fix) {
+	if (fix.state === 'result') return `Fix delivered: ${fix.build}`
+	return fix.state === 'claimed' ? 'Fix in progress' : 'Fix requested'
+}
+
+export function fixMark(fix: Fix) {
+	return wordMark({ state: fix.state === 'result' ? 'fixed' : 'fixing', label: fixWords(fix) })
+}
+
 function claimItem(claim: ClaimRow, detail: Detail | null, needs: boolean, work: ShownWork | null): Item {
 	const kind: Kind =
 		claim.state === 'rejected' ? 'rejected' : oracleStates.includes(claim.state) ? 'finding' : 'defect'
@@ -111,7 +123,7 @@ function claimItem(claim: ClaimRow, detail: Detail | null, needs: boolean, work:
 				? `rejected by ${claim.decision?.actor ?? 'someone'}`
 				: [
 						latest ? stateWords[latest.state] : null,
-						claim.handoff ? `handed over to ${claim.handoff.to}` : null,
+						claim.fix ? fixWords(claim.fix) : null,
 						`×${claim.reporters}`,
 					]
 						.filter(Boolean)
@@ -360,6 +372,22 @@ function optionForm(
 	</form>`
 }
 
+// The route of factory.fix decides who fixes the defect, so the request names no one.
+function fixForm(context: Context, review: Review, item: Item) {
+	return html`<form method="post" action="/plans/${review.planId}/handoff" class="sc-opt-form">
+		${hiddenFields(context, item, [['claim', item.id]])}${optionButton({
+			n: 1,
+			label: 'Request fix',
+			name: 'Request a Factory fix',
+			attrs: {
+				'data-ask-title': `Request a fix of ${item.id}?`,
+				'data-ask-text': `Checkmate requests factory.fix work for “${item.title}”. The Factory route decides who takes it.`,
+				'data-ask-yes': 'Request fix',
+			},
+		})}
+	</form>`
+}
+
 function reveal(n: number, label: string, field: string, item: Item, name = label) {
 	return optionButton({ n, label, name, href: `${item.href}#${field}`, attrs: { 'data-reveal': field } })
 }
@@ -373,20 +401,15 @@ export function optionsOf(context: Context, review: Review, item: Item): Html[] 
 		return [
 			optionForm(context, item, 1, 'Yes, a defect', [['verdict', 'approved']], 'Yes, accept as a defect', {
 				title: `Accept ${item.id} as a defect?`,
-				text: `Checkmate records “${item.title}” as a defect. It then waits for a hand-over.`,
+				text: `Checkmate records “${item.title}” as a defect. It then waits for a fix.`,
 			}),
 			reveal(2, 'No', 'reject', item, 'No, reject the finding'),
 		]
 	if (item.kind === 'defect')
 		return [
-			item.claim?.handoff
-				? html`<form method="post" action="/plans/${review.planId}/handoff" class="sc-opt-form">
-						${hiddenFields(context, item, [
-							['claim', item.id],
-							['undo', '1'],
-						])}${optionButton({ n: 1, label: 'Undo hand-over', name: 'Undo the hand-over' })}
-					</form>`
-				: reveal(1, 'Hand over', 'handoff', item, 'Mark as handed over'),
+			item.claim?.fix
+				? html`<a href="/work/${item.claim.fix.workId}">${fixWords(item.claim.fix)}</a>`
+				: fixForm(context, review, item),
 			button({
 				label: 'Copy for the developer',
 				keyName: 2,
@@ -425,9 +448,9 @@ export function optionsOf(context: Context, review: Review, item: Item): Html[] 
 }
 
 export function extraOf(context: Context, review: Review, item: Item) {
-	const form = (field: string, label: string, name: string, fields: Array<[string, string]>, url = action(item)) =>
+	const form = (field: string, label: string, name: string, fields: Array<[string, string]>) =>
 		html`<div class="sc-c-extra" data-extra="${field}" hidden>
-			<form method="post" action="${url}" class="sc-form" data-field-form>
+			<form method="post" action="${action(item)}" class="sc-form" data-field-form>
 				${hiddenFields(context, item, fields)} ${item.kind === 'gap' ? html`<div data-stale-slot></div>` : ''}
 				<label for="${field}-${item.key}">${label}</label>
 				<textarea id="${field}-${item.key}" name="${name}" rows="2" required></textarea>
@@ -439,8 +462,6 @@ export function extraOf(context: Context, review: Review, item: Item) {
 		</div>`
 	if (item.kind === 'finding')
 		return form('reject', 'Why is it not a defect?', 'rationale', [['verdict', 'rejected']])
-	if (item.kind === 'defect' && !item.claim?.handoff)
-		return form('handoff', 'Hand over to whom?', 'to', [['claim', item.id]], `/plans/${review.planId}/handoff`)
 	if (item.kind === 'question' || item.kind === 'gap' || item.kind === 'deferred')
 		return form('answer', 'How it should be, in one sentence', 'value', [
 			...(item.kind === 'gap' ? [['sha', review.sha] as [string, string]] : []),

@@ -1,0 +1,38 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "work-factory-build.schema.json",
+	"description": "The input of a factory.build work: the plan that waits for a build, its target, the build to deliver or null, and the source to build or null.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["planId", "targetId", "build", "source"],
+	"properties": {
+		"planId": {
+			"$ref": "identifier.schema.json"
+		},
+		"targetId": {
+			"$ref": "identifier.schema.json"
+		},
+		"build": {
+			"anyOf": [
+				{
+					"$ref": "build.schema.json"
+				},
+				{
+					"type": "null"
+				}
+			]
+		},
+		"source": {
+			"anyOf": [
+				{
+					"type": "string",
+					"maxLength": 2000,
+					"pattern": "\\S"
+				},
+				{
+					"type": "null"
+				}
+			]
+		}
+	}
+}

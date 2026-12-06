@@ -670,11 +670,11 @@ test('An isolation policy with a reset command runs it at each grant and does no
 	assert.deepEqual(lines('prepared.log'), markers)
 })
 
-test('A reset that belongs to Factory refuses the grant of an exploration with a text that names factory.prepare; a follow-up, which prepares nothing, is still granted.', async ({
+test('A follow-up on a target whose reset belongs to Factory prepares nothing: its grant requests no factory.prepare work, and it holds the one slot of the instance.', async ({
 	t,
 }) => {
 	const ready = await leased(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
-	const { ok, send, explore, claim, lease, granted } = ready
+	const { ok, send, query, explore, claim, lease, granted } = ready
 	const first = await explore('p1')
 	const token = await claim(first.workId)
 	await granted(token)
@@ -708,10 +708,11 @@ test('A reset that belongs to Factory refuses the grant of an exploration with a
 	const follow = await ok('explore', 'follow', first.explorationId, '--allow', 'Read')
 	const followed = await granted(await claim(follow.workId))
 	assert.equal(followed.prepare, null)
+	assert.deepEqual(await query("SELECT work_id FROM work WHERE type LIKE 'factory.%'"), [])
 	const second = await explore('p2')
-	const refused = await lease(await claim(second.workId))
-	assert.equal(refused.code, 1, refused.output)
-	assert.match(refused.body.reasons.join(' '), /reset\.owner: factory.*no factory\.prepare work/)
+	const waiting = await lease(await claim(second.workId))
+	assert.equal(waiting.body.lease, 'waiting', waiting.output)
+	assert.deepEqual(waiting.body.waitsFor, [`Work ${follow.workId} holds a slot of shop/local.`])
 })
 
 test('A retired resource is not granted, and the setup refuses a reset or a cleanup with the data kind factory.', async ({

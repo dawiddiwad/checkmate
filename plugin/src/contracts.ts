@@ -1,6 +1,9 @@
 import type {
 	Finding,
 	Exploration,
+	FactoryCleanupReply,
+	FactoryDelivery,
+	FactoryPrepareReply,
 	Gap,
 	Instance,
 	Resource,
@@ -14,6 +17,10 @@ import type {
 	Result,
 	Services,
 	Work,
+	WorkFactoryBuild,
+	WorkFactoryCleanup,
+	WorkFactoryFix,
+	WorkFactoryPrepare,
 	WorkQaExecute,
 	WorkQaExplore,
 	WorkQaFollow,
@@ -55,6 +62,13 @@ export type Documents = {
 	'work-qa-plan': WorkQaPlan
 	'work-qa-revise': WorkQaRevise
 	'work-qa-execute': WorkQaExecute
+	'work-factory-build': WorkFactoryBuild
+	'work-factory-fix': WorkFactoryFix
+	'work-factory-prepare': WorkFactoryPrepare
+	'work-factory-cleanup': WorkFactoryCleanup
+	'factory-delivery': FactoryDelivery
+	'factory-prepare-reply': FactoryPrepareReply
+	'factory-cleanup-reply': FactoryCleanupReply
 }
 export type PlanDraft = Omit<Plan, 'coverage' | 'tests'> & { tests: Array<Omit<Test, 'readiness' | 'gapIds'>> }
 

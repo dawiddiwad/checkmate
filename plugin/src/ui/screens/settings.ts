@@ -692,7 +692,8 @@ const harnessLabels = { claude: 'Claude Code', pi: 'Pi' }
 const serviceTitles: Record<RoutedService, string> = { qa: 'QA', factory: 'Factory', oracle: 'Oracle' }
 const serviceHelp: Record<RoutedService, string> = {
 	qa: 'QA tests. It sets up targets, writes plans, explores, and executes runs.',
-	factory: 'Factory builds and fixes the product under test.',
+	factory:
+		'Factory builds and fixes the product under test, and prepares and cleans test data. It has no built-in agent in this version.',
 	oracle: 'The oracle decides. It answers questions, approves plans, accepts results, triages claims, and permits tools.',
 }
 const nextLinks = [
@@ -711,10 +712,22 @@ const servicesTitles: Record<ServicesSection, string> = { ...serviceTitles, type
 
 export type ServicesForm = { section: string; services: Services; error: string }
 
-function consumerSelect(id: string, name: string, value: string | undefined, blank?: string, label?: string) {
+// Factory has no built-in agent in this version, so its routes do not offer one.
+function offeredConsumers(where: string) {
+	return where.startsWith('factory') ? consumers.filter((consumer) => consumer !== 'builtin') : consumers
+}
+
+function consumerSelect(
+	id: string,
+	name: string,
+	value: string | undefined,
+	where: string,
+	blank?: string,
+	label?: string
+) {
 	return html`<select id="${id}" name="${name}" ${label ? html`aria-label="${label}"` : ''}>
 		${blank === undefined ? '' : html`<option value="" ${value === undefined ? html`selected` : ''}>${blank}</option>`}
-		${consumers.map(
+		${offeredConsumers(where).map(
 			(consumer) =>
 				html`<option value="${consumer}" ${value === consumer ? html`selected` : ''}>
 					${consumerLabels[consumer]}
@@ -807,8 +820,8 @@ function serviceSection(
 		<form method="post" action="/settings/services" class="sc-form">
 			<input type="hidden" name="csrf" value="${context.csrf}" />
 			<input type="hidden" name="section" value="${service}" />
-			${field({ id: `${id}-consumer`, label: 'Consumer', control: consumerSelect(`${id}-consumer`, 'consumer', route.consumer), help: 'Who claims the work of this service. A work type route in Work types wins over this route.' })}
-			${field({ id: `${id}-harness`, label: html`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id}-harness`, 'harness', route.harness, workspace), help: 'The host keeps the models, the credentials, and the permissions.' })}
+			${field({ id: `${id}-consumer`, label: 'Consumer', control: consumerSelect(`${id}-consumer`, 'consumer', route.consumer, service), help: 'Who claims the work of this service. A work type route in Work types wins over this route.' })}
+			${service === 'factory' ? '' : field({ id: `${id}-harness`, label: html`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id}-harness`, 'harness', route.harness, workspace), help: 'The host keeps the models, the credentials, and the permissions.' })}
 			${field({ id: `${id}-name`, label: html`Name <span class="sc-req">external system</span>`, control: nameInput(`${id}-name`, 'name', route.name), help: html`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.` })}
 			${field({ id: `${id}-claim`, label: 'Claim time in seconds', control: textInput({ id: `${id}-claim`, name: 'claimSeconds', value: route.claimSeconds === undefined ? '' : String(route.claimSeconds), attrs: { type: 'number', min: 1, max: 86400, placeholder: String(defaultClaimSeconds) } }), help: 'A claim expires when no report comes in this time.' })}
 			${
@@ -846,10 +859,13 @@ function typesSection(context: Context, services: Services, workspace: string, f
 					`${id}-consumer`,
 					`${type}.consumer`,
 					route?.consumer,
+					type,
 					guarded ? 'Person (guarded)' : 'Service route',
 					`${type} consumer`
 				),
-				harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace, `${type} harness`),
+				type.startsWith('factory.')
+					? ''
+					: harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace, `${type} harness`),
 				nameInput(`${id}-name`, `${type}.name`, route?.name, `${type} external name`),
 				typeConsent(type, route),
 			],

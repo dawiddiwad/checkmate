@@ -19,7 +19,8 @@ import {
 import { addRequestActivity, askRequest, requestOf, setRequestState } from '../plugin/src/requests.ts'
 import { requestPermission } from '../plugin/src/permissions.ts'
 import { openExploration } from '../plugin/src/explorations.ts'
-import { decideClaim, handOffClaims } from '../plugin/src/journal.ts'
+import { decideClaim } from '../plugin/src/journal.ts'
+import { requestFactoryFix } from '../plugin/src/factory-work.ts'
 import { harvestExploration } from '../plugin/src/harvest.ts'
 import { planRules } from '../plugin/src/rules.ts'
 import { startUi } from '../plugin/src/ui/server.ts'
@@ -899,12 +900,7 @@ function coupons(store: Store) {
 			verdict,
 			rationale: verdict === 'approved' ? 'The steps show the defect.' : 'Three decimals are fine here.',
 		})
-	handOffClaims(store, human, {
-		planId: 'coupons',
-		claimIds: ['k1/D4', 'k1/D6'],
-		to: 'the developer of SHOP-412',
-		undo: false,
-	})
+	requestFactoryFix(store, human, { planId: 'coupons', claimIds: ['k1/D4', 'k1/D6'] }, {})
 	answerGap(store, human, {
 		planId: 'coupons',
 		gapId: 'k1/Q5',

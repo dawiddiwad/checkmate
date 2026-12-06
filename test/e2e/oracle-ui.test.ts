@@ -415,13 +415,13 @@ test('16 review requires a rejection reason, accepts another finding, and hands 
 	assert.match(rejected.decision?.rationale ?? '', /pinned build/)
 	const secondClaim = claimIds.find((id) => id !== key.slice(2))!
 	must(workspace, ['claim', 'accept', 'checkout', secondClaim, '--rationale', 'The confirmation is a known defect.'])
-	must(workspace, ['claim', 'handoff', 'checkout', secondClaim, '--to', 'payments team'])
+	must(workspace, ['claim', 'handoff', 'checkout', secondClaim])
 	const accepted = read(workspace, (reading) =>
 		mergedClaims(reading, 'checkout').find((item) => item.id === secondClaim)!
 	)
 	assert.equal(accepted.state, 'accepted')
 	assert.equal(accepted.decision?.actor, 'oracle')
-	assert.equal(accepted.handoff?.to, 'payments team')
+	assert.equal(accepted.fix?.state, 'requested')
 })
 
 test('17 an answered claim makes an open browser draft stale without losing its text', async ({ t }) => {

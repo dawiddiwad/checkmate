@@ -70,7 +70,8 @@ import { defaultActor, hostSession, requestOfEnv } from './actor.ts'
 import { changesOf } from './requests.ts'
 import { explorationModes, openExploration } from './explorations.ts'
 import type { Claim } from './journal.ts'
-import { decideClaim, handOffClaims, logEntries, planClaims, readEntries } from './journal.ts'
+import { decideClaim, logEntries, planClaims, readEntries } from './journal.ts'
+import { requestFactoryBuild, requestFactoryFix } from './factory-work.ts'
 import { defaultRecorderTimeout, recordSession } from './recorder.ts'
 import { checkClaudeArgs, liveUi, pluginRoot } from './sessions.ts'
 import { externalRoutes, saveServices, servicesSetting, workspaceEnv, type RouteTokens } from './settings.ts'
@@ -1675,23 +1676,22 @@ const commands: Record<string, Command> = {
 					`expected=${claim.expected}`,
 					`actual=${claim.actual}`,
 					...(claim.latestRetest === 'disputed' ? ['retest=disputed'] : []),
-					...(claim.handoff ? [`handed=${claim.handoff.to}`] : []),
+					...(claim.fix ? [`fix=${claim.fix.workId}:${claim.fix.state}`] : []),
 				]),
 			}
 		},
 	},
 	'claim handoff': {
 		positionals: ['planId', 'claimIds...'],
-		flags: { to: 'value', undo: 'switch' },
 		write: true,
-		run: (store, args, { actor }) =>
-			handOffClaims(store, actor, {
-				planId: value(args, 'planId')!,
-				claimIds: args.claimIds as string[],
-				to: value(args, 'to'),
-				undo: args.undo === true,
-			}),
-		print: (reply) => ({ facts: { claims: reply.data.claims, to: reply.data.to ?? undefined } }),
+		run: (store, args, { actor, env }) =>
+			requestFactoryFix(
+				store,
+				actor,
+				{ planId: value(args, 'planId')!, claimIds: args.claimIds as string[] },
+				env
+			),
+		print: workLines,
 	},
 	'claim accept': claimCommand('approved'),
 	'claim reject': claimCommand('rejected'),
@@ -2168,7 +2168,7 @@ const commands: Record<string, Command> = {
 						claim.actors.join(','),
 						claim.title,
 						...(claim.reason ? [claim.reason] : []),
-						...(claim.handoff ? [`handed=${claim.handoff.to}`] : []),
+						...(claim.fix ? [`fix=${claim.fix.workId}:${claim.fix.state}`] : []),
 					]),
 					...report.questions.map((question) => [
 						question.id,
@@ -2536,6 +2536,25 @@ const commands: Record<string, Command> = {
 	'qa plan': qaCommand('qa.plan', 'planId'),
 	'qa revise': qaCommand('qa.revise', 'planId'),
 	'qa execute': qaCommand('qa.execute', 'runId'),
+	'factory build': {
+		positionals: ['planId'],
+		flags: { build: 'value', source: 'value' },
+		write: true,
+		run: (store, args, { actor, env }) =>
+			requestFactoryBuild(
+				store,
+				actor,
+				{ planId: value(args, 'planId')!, build: value(args, 'build'), source: value(args, 'source') },
+				env
+			),
+		print: workLines,
+	},
+	'factory fix': {
+		positionals: ['planId'],
+		write: true,
+		run: (store, args, { actor, env }) => requestFactoryFix(store, actor, { planId: value(args, 'planId')! }, env),
+		print: workLines,
+	},
 	'work cancel': {
 		action: 'cancel_work',
 		positionals: ['workId'],
@@ -3210,7 +3229,7 @@ function readJson(text: string) {
 	}
 }
 
-const personCommands = /^(work (cancel|claim|recover)|qa |services save|plan (mode|promote)$)/
+const personCommands = /^(work (cancel|claim|recover)|qa |factory |claim handoff$|services save|plan (mode|promote)$)/
 
 export function run(argv: string[], io: Io): Outcome {
 	if (argv[0] === '--version') return { code: 0, output: version() }

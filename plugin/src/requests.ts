@@ -544,7 +544,7 @@ function removedText(removed: unknown) {
 function describeChange(command: string, subject: string, input: Record<string, unknown>, removed?: unknown) {
 	const named = (ids: unknown) =>
 		Array.isArray(ids) ? ids.map((id) => `${subject}/${String(id)}`).join(', ') : subject
-	if (command === 'claim handoff') return `${input.undo ? 'took back' : 'handed over'} ${named(input.claimIds)}`
+	if (command === 'claim handoff') return `requested a Factory fix of ${named(input.claimIds)}`
 	if (command === 'gap answer') return `answered ${subject}/${String(input.gapId)} with "${String(input.value)}"`
 	if (command === 'claim accept') return `accepted ${subject}/${String(input.claimId)}`
 	if (command === 'claim reject') return `rejected ${subject}/${String(input.claimId)}`

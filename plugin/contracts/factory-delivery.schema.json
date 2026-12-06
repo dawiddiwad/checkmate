@@ -1,0 +1,19 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "factory-delivery.schema.json",
+	"description": "The reply of a factory.build or factory.fix work: the delivered build and the instance that serves it. instance gives the entries of a new instance. Leave instance out to redeploy an active instance.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["build", "instanceId"],
+	"properties": {
+		"build": {
+			"$ref": "build.schema.json"
+		},
+		"instanceId": {
+			"$ref": "identifier.schema.json"
+		},
+		"instance": {
+			"$ref": "instance.schema.json"
+		}
+	}
+}

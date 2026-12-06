@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from '../context.ts'
-import { actor, begin, directory, endProcessesIn, plan, profile, ready, store, target } from '../support.ts'
+import { actor, begin, directory, plan, profile, ready, store, target } from '../support.ts'
 import { coupon, entries, launched, openTest, stacks } from '../explorations.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
 import { binary } from './packed-cli.ts'
@@ -44,7 +44,6 @@ type Env = Record<string, string | undefined>
 
 function prepared(t: TestContext, replies: FakeReplies = { request: 'Done.' }) {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const host = fakeClaude(t, replies)
 	const env: Env = { ...process.env, ...host.env, CHECKMATE_HARNESS: 'claude', CHECKMATE_ACTOR: 'oracle' }
@@ -427,7 +426,6 @@ test('A5: a stop cancels the turn before any process ends, then ends the host an
 	assert.ok(host.answers().includes('signalled cancelled=1'), host.answers().join('\n'))
 	assert.equal(stateOf(opened, asked.requestId), 'stopped')
 	// The runner saw the child of the host, which has no mark. It gets no signal, and the record stays for it.
-	await new Promise((resolve) => setTimeout(resolve, 1000))
 	assert.ok(alive(sibling), 'A process without the mark ended: a group signal was used.')
 	process.kill(sibling, 'SIGKILL')
 	await until(() => !alive(sibling), 'The unmarked child ending')

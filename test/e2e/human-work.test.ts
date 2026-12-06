@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, write
 import { join } from 'node:path'
 import type { Browser } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
-import { actor, begin, cli, directory, endProcessesIn, ready, store } from '../support.ts'
+import { actor, begin, cli, directory, ready, store } from '../support.ts'
 import { all, closeStore, openStore, type Store } from '../../plugin/src/store.ts'
 import { defaultServices, humanClaimSeconds, saveServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
@@ -120,7 +120,6 @@ async function postForm(url: string, path: string, fields: Record<string, string
 
 function prepared(t: TestContext) {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
 	return { workspace, opened }
@@ -540,7 +539,6 @@ test('A token file that cannot be removed does not fail a stop that is recorded'
 
 function qaPrepared(t: TestContext) {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	const saved = cli(workspace, ['services', 'save', '--json'], services({ qa: { consumer: 'human' } }))
 	assert.equal(saved.code, 0, saved.output)

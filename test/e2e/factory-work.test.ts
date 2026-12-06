@@ -5,7 +5,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type SeededContext } from './seeded-workspace.ts'
 import { actor, begin, check, directory, evidenceFile, ready as approvedPlan } from '../support.ts'
-import { binary, fixtureCommand, queryRows } from './packed-cli.ts'
+import { binary, fixtureCommand, fixtureResult, queryRows } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { closeStore, execute, openStore } from '../../plugin/src/store.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
@@ -59,13 +59,15 @@ function sleep(milliseconds: number) {
 
 // A workspace with the target shop on a local fixture. QA goes to the external consumer ci and Factory to the
 // external consumer dev, so each test drives the claims itself. No agent runs.
-async function factory(t: SeededContext, data: string[]) {
+async function factory(t: SeededContext, data: string[], { packed = false } = {}) {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240 PLN.\n')
 	const host = fakeClaude(t, {})
 	const env = { ...process.env, ...host.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude' }
-	const run = (args: string[], input = '', extra: NodeJS.ProcessEnv = {}) =>
-		command(workspace, { ...env, ...extra }, args, input)
+	const run = async (args: string[], input = '', extra: NodeJS.ProcessEnv = {}) =>
+		packed || Object.keys(extra).length
+			? command(workspace, { ...env, ...extra }, args, input)
+			: fixtureResult(workspace, env, args, input)
 	const ok = async (args: string[], input = '') => {
 		const result = await run(args, input)
 		assert.equal(result.code, 0, result.output)
@@ -519,7 +521,9 @@ test('F2: a redeploy is refused while the Factory cleanup of a grant on the inst
 test('F2: a factory.fix reply with a build that the plan has tested is rejected; a delivered fix puts the plan in needs_retest on QA with the build and the instance.', async ({
 	t,
 }) => {
-	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'], {
+		packed: true,
+	})
 	const { ok, finish, entry, app } = ready
 	await claimed(ready, 'p1')
 	const { workId } = await ok(['factory', 'fix', 'p1'])

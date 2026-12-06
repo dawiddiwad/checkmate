@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Browser, Page } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
-import { directory, endProcessesIn } from '../support.ts'
+import { directory } from '../support.ts'
 import { binary } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { fixture } from '../fixture.ts'
@@ -48,7 +48,6 @@ function command(workspace: string, env: NodeJS.ProcessEnv, args: string[], inpu
 // its claims. Factory keeps its default route: a person takes its work in the review UI. No agent runs.
 async function factory(t: TestContext, data: string[]) {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240 PLN.\n')
 	const app = await fixture()
 	t.after(() => app.close())

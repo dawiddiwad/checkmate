@@ -9,7 +9,7 @@ import { gunzipSync } from 'node:zlib'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from '../context.ts'
 import { directory, root } from '../support.ts'
-import { binary, project } from './packed-cli.ts'
+import { binary, fixtureResult, project } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { fixture } from '../fixture.ts'
 
@@ -47,7 +47,8 @@ function qa(workspace: string, env: NodeJS.ProcessEnv, ...args: string[]) {
 	return command(workspace, env, 'qa', ...args, '--wait', '60')
 }
 
-function inputCommand(workspace: string, env: NodeJS.ProcessEnv, input: string, ...args: string[]) {
+async function inputCommand(workspace: string, env: NodeJS.ProcessEnv, input: string, ...args: string[]) {
+	if (args[0] === 'query') return fixtureResult(workspace, env, args, input)
 	return invoke(binary, workspace, env, input, args)
 }
 

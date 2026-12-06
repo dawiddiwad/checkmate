@@ -209,9 +209,11 @@ async function streamRequest(reply) {
 		sibling.unref()
 		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'spawned ' + marked.pid + ' ' + sibling.pid + '\\n')
 		process.on('SIGTERM', () => {
-			delete unmarked.CHECKMATE_WORK
-			const read = require('node:child_process').spawnSync(process.execPath, [process.env.FAKE_CHECKMATE_CLI, 'query', "SELECT count(*) AS n FROM work_events WHERE step = 'cancelled'", '--json', '--workspace', process.cwd()], { encoding: 'utf8', env: unmarked })
-			appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'signalled cancelled=' + JSON.parse(read.stdout).rows[0].n + '\\n')
+			const { DatabaseSync } = require('node:sqlite')
+			const store = new DatabaseSync(join(process.cwd(), '.checkmate', 'checkmate.db'), { readOnly: true })
+			const { n } = store.prepare("SELECT count(*) AS n FROM work_events WHERE step = 'cancelled'").get()
+			store.close()
+			appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'signalled cancelled=' + n + '\\n')
 			process.exit(143)
 		})
 	}

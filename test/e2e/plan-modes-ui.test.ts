@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import type { Browser } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
-import { actor, directory, endProcessesIn, planRequest, store, target } from '../support.ts'
+import { actor, directory, planRequest, store, target } from '../support.ts'
 import { all, type Store } from '../../plugin/src/store.ts'
 import { openPlan } from '../../plugin/src/plans.ts'
 import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
@@ -16,7 +16,6 @@ test.beforeAll(({ browser: shared }) => {
 
 function prepared(t: TestContext) {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
 	return { workspace, opened }

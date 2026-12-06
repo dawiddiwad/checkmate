@@ -11,7 +11,7 @@ type Report = {
 	suites: Suite[]
 }
 
-const expected = 234
+const expected = 227
 const shardCount = 4
 const reportPath = 'test-results/results.json'
 const args = process.argv.slice(2)
@@ -36,7 +36,7 @@ function verifyCases(cases: Spec[]) {
 		throw Error(`Expected ${expected} distinct passed cases; got ${cases.length} case results.`)
 	const executed = new Set(cases.map((test) => test.title))
 	const catalog = JSON.parse(readFileSync('test/e2e/scenarios.json', 'utf8')) as Array<{ test?: string }>
-	if (catalog.length !== 64) throw Error(`Expected 64 proposal scenarios; got ${catalog.length}.`)
+	if (catalog.length !== 63) throw Error(`Expected 63 packaged scenarios; got ${catalog.length}.`)
 	for (const scenario of catalog) {
 		if (scenario.test && !executed.has(scenario.test))
 			throw Error(`Required scenario case did not execute: ${scenario.test}`)

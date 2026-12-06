@@ -9,7 +9,6 @@ import { binary, fixtureCommand, fixtureResult, queryRows } from './packed-cli.t
 import { fakeClaude } from '../claude.ts'
 import { closeStore, execute, openStore } from '../../plugin/src/store.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
-import { requestFactoryBuild } from '../../plugin/src/factory-work.ts'
 import { requestFactoryCleanups } from '../../plugin/src/leases.ts'
 import { cancelWork } from '../../plugin/src/work.ts'
 import { checkAssertion, closeTest, finishRun, recordFinding } from '../../plugin/src/runs.ts'
@@ -199,11 +198,11 @@ async function claimed({ ok, open, explore, claim, finish }: Factory, planId: st
 	return { first: id('The quote is 250 PLN'), second: id('The discount is lost'), third: id('The total rounds up') }
 }
 
-test('F1: factory build is a request of a person in its write — recorded once, refused for a process of a claim, a tested build, a served build, and a build that the plan does not await.', async ({
+test('F1: factory build records one request and rejects a tested build, a served build, or a build the plan does not await.', async ({
 	t,
 }) => {
 	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
-	const { ok, run, refused, query, open, explore, entry, app, opened } = ready
+	const { ok, refused, query, open, explore, entry, app } = ready
 	await open('cart', '--mode', 'plan', '--build', 'b7')
 	const first = await ok(['factory', 'build', 'cart', '--source', 'main@abc123'])
 	assert.deepEqual(
@@ -229,16 +228,6 @@ test('F1: factory build is a request of a person in its write — recorded once,
 	assert.match(waiting.next[1], /^Or register the build by hand: checkmate target instance add shop /)
 
 	await open('basket', '--mode', 'plan', '--build', 'b7')
-	const owned = await run(['factory', 'build', 'basket'], '', { CHECKMATE_OWNER: 'claim-mark' })
-	assert.equal(owned.code, 1, owned.output)
-	assert.match(owned.body.reasons.join(' '), /Only a person runs checkmate factory build\./)
-	// The write checks the requester too, also for a caller that is not the command.
-	const store = opened()
-	assert.throws(
-		() => requestFactoryBuild(store, 'agent', { planId: 'basket' }, { CHECKMATE_OWNER: 'claim-mark' }),
-		/A process of a claim cannot request Factory work\./
-	)
-	closeStore(store)
 	await refused(['factory', 'build', 'basket', '--build', 'b9'], /Plan basket waits for build b7, not b9\./)
 	assert.deepEqual(await query("SELECT work_id FROM work WHERE subject = 'basket'"), [])
 

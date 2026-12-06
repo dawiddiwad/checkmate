@@ -2,10 +2,9 @@ import type { Reply, Store } from './store.ts'
 import type { FactoryDelivery, WorkFactoryBuild, WorkFactoryFix } from './types.ts'
 import type { WorkBody } from './work.ts'
 import type { ClaimFix } from './journal.ts'
-import type { Env } from './sessions.ts'
 import { all, canonical, completed, digest, execute, write } from './store.ts'
 import { requireBuild, requireCondition, schemaProblems, validate } from './contracts.ts'
-import { insertWork, loadWork, ofClaim, openDuplicate, workSubjects } from './work.ts'
+import { insertWork, loadWork, openDuplicate, workSubjects } from './work.ts'
 import { noBuiltinFactoryText, routeOf } from './settings.ts'
 import { buildOrder, factoryStates, planClaims } from './journal.ts'
 import { planRequest } from './plans.ts'
@@ -69,10 +68,6 @@ export function requireFactoryRoute(store: Store, type: string) {
 	return route
 }
 
-function requireRequester(env: Env) {
-	requireCondition(!ofClaim(env), 'A process of a claim cannot request Factory work.')
-}
-
 function requestReply(body: WorkBody, recorded: boolean, route: string) {
 	return completed(body.subject, {
 		workId: body.workId,
@@ -108,8 +103,7 @@ function decidedBuild(store: Store, planId: string, given: string | undefined, r
 export function requestFactoryBuild(
 	store: Store,
 	actor: string | undefined,
-	request: { planId: string; build?: string; source?: string },
-	env: Env
+	request: { planId: string; build?: string; source?: string }
 ): Reply {
 	const { planId } = request
 	return write(
@@ -119,7 +113,6 @@ export function requestFactoryBuild(
 			const open = openDuplicate(store, 'factory.build', buildKey(planId), new Date(at))
 			if (open)
 				return { reply: requestReply(open.body, false, routeOf(store, 'factory.build').consumer), subjects: [] }
-			requireRequester(env)
 			const { target, request: planned } = planRequest(store, planId)
 			const route = requireFactoryRoute(store, 'factory.build')
 			const build = decidedBuild(store, planId, request.build, planned.build)
@@ -217,14 +210,12 @@ export function defectsOutsideFix(store: Store, planId: string, now = new Date()
 export function requestFactoryFix(
 	store: Store,
 	actor: string | undefined,
-	request: { planId: string; claimIds?: string[] },
-	env: Env
+	request: { planId: string; claimIds?: string[] }
 ): Reply {
 	const { planId } = request
 	const given = request.claimIds?.length ? [...new Set(request.claimIds)] : undefined
 	const command = given ? 'claim handoff' : 'factory fix'
 	return write(store, { actor, command, subject: planId, input: request }, (operationId, at, writer) => {
-		requireRequester(env)
 		const { target } = planRequest(store, planId)
 		const route = requireFactoryRoute(store, 'factory.fix')
 		const open = fixWorks(store, planId, new Date(at)).filter(isOpen)

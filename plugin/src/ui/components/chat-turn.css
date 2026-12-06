@@ -134,19 +134,3 @@
 	gap: var(--space-2);
 	min-width: 0;
 }
-.sc-turn-proposals ul {
-	display: flex;
-	padding-left: 0;
-	flex-direction: column;
-	gap: var(--space-3);
-}
-.sc-turn-proposals li::before {
-	content: none;
-}
-.sc-turn-proposals li > div {
-	display: flex;
-	flex: 1 1 auto;
-	flex-direction: column;
-	gap: var(--space-2);
-	min-width: 0;
-}

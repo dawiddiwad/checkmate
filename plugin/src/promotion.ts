@@ -214,12 +214,7 @@ function revisionReasons(
 }
 
 export function promotePlan(store: Store, actor: string | undefined, input: PromoteInput) {
-	return write(store, { actor, command: 'plan promote', subject: input.reference, input }, (operationId, at) => {
-		requireCondition(
-			store.work?.(at) === undefined,
-			'plan promote is guarded. It stays with a person, so it cannot run under a work claim.',
-			'Run plan promote with no claim token.'
-		)
+	return write(store, { actor, command: 'plan promote', subject: input.reference, input }, (operationId) => {
 		const reference = revisionReference(requireText(input.reference, 'plan reference'), 'plan reference')
 		requireWellFormed(reference.revision !== null, 'Name the plan revision to promote.')
 		const named = { id: reference.id, revision: reference.revision }

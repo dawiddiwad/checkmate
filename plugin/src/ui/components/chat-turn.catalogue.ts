@@ -31,7 +31,6 @@ const request: RequestRecord = {
 	hint: null,
 	denials: [],
 	changes: [{ text: 'Answered Q1', command: 'plan answer', subject: 'plan:checkout', at, href: '#' }],
-	proposals: [],
 	read: true,
 }
 
@@ -45,58 +44,11 @@ const turn: ChatTurn = {
 	failure: null,
 	waitingBehind: '',
 	permissions: [],
-	proposals: [],
 	rowAttrs: { 'data-key': 'request:R1', 'data-label': 'Turn 1' },
-}
-
-const proposal = {
-	id: 'P1',
-	command: 'plan approve',
-	argv: ['plan', 'approve', 'checkout@2', '--rationale', 'The tests cover the ticket.'],
-	stdin: null,
-	description: 'plan approve checkout@2',
-	fields: [],
-	stamps: [],
-	at,
-	decision: null,
-	ran: null,
-	result: null,
 }
 
 export const examples: Array<[string, Html | string]> = [
 	['chatTurn answered', chatTurn(turn)],
-	[
-		'chatTurn with an open and a decided proposal',
-		chatTurn({
-			...turn,
-			proposals: [
-				{
-					proposal,
-					description: proposal.description,
-					fields: [],
-					commandLine: "checkmate plan approve checkout@2 --rationale 'The tests cover the ticket.'",
-					stdin: null,
-					href: null,
-				},
-				{
-					proposal: {
-						...proposal,
-						id: 'P2',
-						command: 'scope drop',
-						argv: ['scope', 'drop', 'checkout', 'R2'],
-						description: 'scope drop checkout',
-						decision: { decision: 'confirmed', by: 'qa-lead', at },
-						result: { code: 0, status: 'completed', reasons: [], subject: 'checkout', workId: null, at },
-					},
-					description: 'scope drop checkout',
-					fields: [],
-					commandLine: 'checkmate scope drop checkout R2',
-					stdin: null,
-					href: '/plans/checkout',
-				},
-			],
-		}),
-	],
 	[
 		'chatTurn running with a permission request',
 		chatTurn({

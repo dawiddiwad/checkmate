@@ -10,10 +10,12 @@ import { slotKind } from '../../targets.ts'
 import { isRouted } from '../../settings.ts'
 import { needsYou } from '../../views.ts'
 import { assertionResults, closeCauses, closeOutcomes, runAssertions, runOutcomes, runState } from '../../runs.ts'
+import { prepareKey } from '../../factory-work.ts'
 import {
 	checkWork,
 	earlierRunnerText,
 	failCauses,
+	openDuplicate,
 	strandedText,
 	workDetail,
 	workService,
@@ -297,18 +299,30 @@ function formFields(form: WorkForm | null, state: WorkPageState) {
 	return fields.map((each) =>
 		each.choices
 			? choiceField(each, state)
-			: field({
-					id: `work-finish-${each.name}`,
-					label: each.label,
-					control: textArea({
+			: each.oneLine
+				? field({
 						id: `work-finish-${each.name}`,
-						name: each.name,
-						rows: form ? 3 : 6,
-						value: state.values[each.name] ?? '',
-						attrs: { autocomplete: 'off' },
-					}),
-					help: each.help,
-				})
+						label: each.label,
+						control: textInput({
+							id: `work-finish-${each.name}`,
+							name: each.name,
+							value: state.values[each.name] ?? '',
+							attrs: { autocomplete: 'off' },
+						}),
+						help: each.help,
+					})
+				: field({
+						id: `work-finish-${each.name}`,
+						label: each.label,
+						control: textArea({
+							id: `work-finish-${each.name}`,
+							name: each.name,
+							rows: form ? 3 : 6,
+							value: state.values[each.name] ?? '',
+							attrs: { autocomplete: 'off' },
+						}),
+						help: each.help,
+					})
 	)
 }
 
@@ -320,12 +334,12 @@ function finishAsk(workId: string) {
 	}
 }
 
-function finishForm(context: Context, detail: WorkDetail, state: WorkPageState, n: number) {
+function finishForm(store: Store, context: Context, detail: WorkDetail, state: WorkPageState, n: number) {
 	const { workId, type } = detail.work
 	const form = workFormOf(type)
 	const intro = form
 		? html`<ol class="sc-steps">
-				${form.steps(detail.work).map((step) => html`<li>${step}</li>`)}
+				${form.steps(detail.work, store).map((step) => html`<li>${step}</li>`)}
 			</ol>`
 		: html`<p>
 				Checkmate has no form for ${type} yet. Do the work with the CLI under the claim. Then give the reply
@@ -651,7 +665,7 @@ function ownMove(store: Store, context: Context, detail: WorkDetail, state: Work
 	return html`${waits ? earlierRunnerNotice(detail) : ''} ${checkPanel(store, detail, types)}
 	${run ? testsPanel(detail, run) : ''}
 	${forms && run ? html`${checkForm(context, detail, state, run, 1)} ${closeForm(context, detail, state, run, 2)}` : ''}
-	${reportForm(context, detail, state, now, n)} ${waits ? '' : finishForm(context, detail, state, n + 1)}
+	${reportForm(context, detail, state, now, n)} ${waits ? '' : finishForm(store, context, detail, state, n + 1)}
 	${failForm(context, detail, state, n + 2)} ${releaseForm(context, detail, state, n + 3)}`
 }
 
@@ -780,13 +794,26 @@ function leaseTimes(item: ShownLease) {
 	return html`${parts.map((part, index) => (index ? html` · ${part}` : part))}`
 }
 
-function leaseNote(item: ShownLease, board: LeaseBoard) {
+// A granted slot of a Factory grant waits for its factory.prepare work before the work can use the data.
+export function preparingText(store: Store, item: Pick<ShownLease, 'leaseId' | 'kind' | 'state'>) {
+	if (item.state !== 'granted' || item.kind !== slotKind) return ''
+	const open = openDuplicate(store, 'factory.prepare', prepareKey(item.leaseId), new Date())
+	if (!open) return ''
+	const { workId } = open.body
+	return html`Factory prepares the data: work <a href="/work/${workId}">${workId}</a> (factory.prepare) is
+		${open.state.state}.`
+}
+
+function leaseNote(store: Store, item: ReturnType<typeof workLeases>[number], board: LeaseBoard) {
 	if (item.state === 'waiting') {
 		const waits = board.waiting.find((each) => each.workId === item.workId && each.claim === item.claim)
 		return waits?.waitsFor.length ? html`${waits.waitsFor.map((line) => html`<p>${line}</p>`)}` : ''
 	}
+	const preparing = preparingText(store, item)
 	const cause = item.cause ? html`<p>Released: ${causeText(item.cause)}.</p>` : ''
-	return html`${cause}${item.reasons.map((reason) => html`<p>${reason}</p>`)}`
+	return html`${preparing ? html`<p>${preparing}</p>` : ''}${cause}${item.reasons.map((reason) => html`<p>${reason}</p>`)}${
+		item.hold && item.state !== 'granted' ? html`<p>${item.hold}</p>` : ''
+	}`
 }
 
 function leasesSection(store: Store, workId: string) {
@@ -806,7 +833,7 @@ function leasesSection(store: Store, workId: string) {
 							<span class="sc-muted">of ${item.targetId}/${item.instanceId}</span>`,
 						{ content: String(item.claim), attrs: { class: 'is-mono' } },
 						{ content: leaseTimes(item), attrs: { class: 'is-muted' } },
-						leaseNote(item, board),
+						leaseNote(store, item, board),
 					],
 				})
 			),

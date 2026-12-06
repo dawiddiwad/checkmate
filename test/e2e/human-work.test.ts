@@ -49,7 +49,7 @@ test.beforeAll(({ browser: shared }) => {
 
 const sample = { input: (value: unknown) => value, check: () => [] }
 const types: WorkTypes = {
-	'factory.build': {
+	'factory.sample': {
 		input: (value) => value,
 		check: (_store, _work, reply) =>
 			(reply as { build?: string } | null)?.build ? [] : ['The reply needs the build ID.'],
@@ -68,7 +68,7 @@ function services(change: Partial<Services>): Services {
 	return { ...defaultServices, ...change }
 }
 
-function request(opened: Store, type = 'factory.build', subject = 'SHOP-12') {
+function request(opened: Store, type = 'factory.sample', subject = 'SHOP-12') {
 	const reply = requestWork(opened, actor, { type, subject, input: { ticket: subject } }, types)
 	assert.equal(reply.status, 'completed', reply.reasons.join(' '))
 	return reply.subject
@@ -216,7 +216,7 @@ test('H2: a take over names the claim it replaces, and the old token can write n
 	)
 	assert.equal(steps(opened, workId).length, 4)
 
-	const expiring = request(opened, 'factory.build', 'SHOP-13')
+	const expiring = request(opened, 'factory.sample', 'SHOP-13')
 	claimWork(opened, actor, { workId: expiring, consumer: 'bot', kind: 'external', claimSeconds: 1 })
 	await new Promise((resolve) => setTimeout(resolve, 1100))
 	take(opened, expiring, 'dana', 1)
@@ -267,10 +267,10 @@ test('H6: a person keeps a claim 8 hours, or the claim time of a human route', a
 		actor,
 		services({ factory: { consumer: 'human', claimSeconds: 3600 }, qa: { consumer: 'human' } })
 	)
-	const routed = request(opened, 'factory.build', 'SHOP-13')
+	const routed = request(opened, 'factory.sample', 'SHOP-13')
 	take(opened, routed)
 	assert.equal(claimSeconds(opened, routed), 3600)
-	const explicit = request(opened, 'factory.build', 'SHOP-14')
+	const explicit = request(opened, 'factory.sample', 'SHOP-14')
 	claimWork(opened, actor, { workId: explicit, consumer: 'dana', kind: 'human', claimSeconds: 60 })
 	assert.equal(claimSeconds(opened, explicit), 60)
 	const built = request(opened, 'qa.sample')
@@ -298,7 +298,7 @@ test('H7: a take refuses oracle work and work that core owns, and writes no clai
 test('Activity lists open work with its mark and holder, and sends decisions to Needs you', async ({ t }) => {
 	const { workspace, opened } = prepared(t)
 	const waiting = request(opened)
-	const held = request(opened, 'factory.build', 'SHOP-13')
+	const held = request(opened, 'factory.sample', 'SHOP-13')
 	claimWork(opened, actor, { workId: held, consumer: 'bot', kind: 'external' })
 	const oracle = request(opened, 'oracle.answer')
 	const url = await ui(t, workspace)
@@ -310,7 +310,7 @@ test('Activity lists open work with its mark and holder, and sends decisions to 
 	const first = rows.nth(0)
 	assert.match(
 		await first.innerText(),
-		new RegExp(`Waits for a person[\\s\\S]*${waiting}[\\s\\S]*factory\\.build · SHOP-12`)
+		new RegExp(`Waits for a person[\\s\\S]*${waiting}[\\s\\S]*factory\\.sample · SHOP-12`)
 	)
 	assert.match(await first.innerText(), /route: human/)
 	assert.match(await rows.nth(1).innerText(), /Taken[\s\S]*bot · requested .* · last report .* ago · expires in/)
@@ -363,8 +363,8 @@ test('Take a work in the UI, report on it, and finish it after a refused finish'
 test('Fail, give back, and stop a work from its page', async ({ t }) => {
 	const { workspace, opened } = prepared(t)
 	const failing = request(opened)
-	const released = request(opened, 'factory.build', 'SHOP-13')
-	const stopped = request(opened, 'factory.build', 'SHOP-14')
+	const released = request(opened, 'factory.sample', 'SHOP-13')
+	const stopped = request(opened, 'factory.sample', 'SHOP-14')
 	const url = await ui(t, workspace)
 	for (const workId of [failing, released])
 		assert.equal((await postForm(url, `/work/${workId}/take`, {})).status, 303)
@@ -461,7 +461,7 @@ test('A work type with no form takes its reply as JSON and refuses text that is 
 	const url = await ui(t, workspace)
 	assert.equal((await postForm(url, `/work/${workId}/take`, {})).status, 303)
 	const mine = await getPage(url, `/work/${workId}`)
-	assert.match(mine.text, /Checkmate has no form for factory\.build yet/)
+	assert.match(mine.text, /Checkmate has no form for factory\.sample yet/)
 	assert.match(mine.text, /Reply as JSON/)
 	const before = steps(opened, workId).length
 	const invalid = await postForm(url, `/work/${workId}/finish`, { claim: '1', reply: '{"build":' })
@@ -597,7 +597,7 @@ test('After a take over, the runner of the earlier claim blocks Finish and a new
 })
 
 function requestWithAttempts(opened: Store, attempts: number, subject: string) {
-	const reply = requestWork(opened, actor, { type: 'factory.build', subject, input: {}, attempts }, types)
+	const reply = requestWork(opened, actor, { type: 'factory.sample', subject, input: {}, attempts }, types)
 	assert.equal(reply.status, 'completed', reply.reasons.join(' '))
 	return reply.subject
 }
@@ -659,7 +659,7 @@ test('A take over and a give back use no attempt, and an expired claim does', as
 test('A token file that cannot be removed does not fail a stop that is recorded', async ({ t }) => {
 	const { workspace, opened } = prepared(t)
 	const stopped = request(opened)
-	const kept = request(opened, 'factory.build', 'SHOP-13')
+	const kept = request(opened, 'factory.sample', 'SHOP-13')
 	const url = await ui(t, workspace)
 	for (const workId of [stopped, kept]) assert.equal((await postForm(url, `/work/${workId}/take`, {})).status, 303)
 	rmSync(claimTokenPath(workspace, stopped))

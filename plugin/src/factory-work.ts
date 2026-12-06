@@ -4,13 +4,13 @@ import type { WorkBody } from './work.ts'
 import type { ClaimFix } from './journal.ts'
 import { all, canonical, completed, digest, execute, write } from './store.ts'
 import { requireBuild, requireCondition, schemaProblems, validate } from './contracts.ts'
-import { insertWork, loadWork, openDuplicate, workSubjects } from './work.ts'
+import { insertWork, loadWork, openDuplicate, openWork, workSubjects } from './work.ts'
 import { noBuiltinFactoryText, routeOf } from './settings.ts'
 import { buildOrder, factoryStates, planClaims } from './journal.ts'
 import { planRequest } from './plans.ts'
 import type { InstanceRecord } from './targets.ts'
 import { checkedInstance, insertInstance, instanceList, sameInstanceValues, startedRuns } from './targets.ts'
-import { instanceHolds } from './leases.ts'
+import { instanceHolds, workNeed } from './leases.ts'
 import { explorationStatus } from './explorers.ts'
 import { buildWait } from './plan-mode.ts'
 import { mergedClaims, openDefectRuns, runningExploration } from './views.ts'
@@ -139,7 +139,20 @@ export function requestFactoryBuild(
 
 // Each factory.fix work of a plan, oldest first, with its state at the given time and the delivery of its result.
 export function fixWorks(store: Store, planId: string, now = new Date()): FixWork[] {
-	const tested = new Set(buildOrder(store, planId).map((item) => item.build))
+	const tested = new Set(
+		all<{ build: string }>(
+			store,
+			`SELECT x.build FROM explorations x WHERE x.plan_id = ?
+			AND EXISTS (SELECT 1 FROM journal_entries j WHERE j.exploration_id = x.exploration_id)
+		UNION
+		SELECT r.application_build FROM runs r WHERE r.plan_id = ?
+			AND (EXISTS (SELECT 1 FROM assertion_results a WHERE a.run_id = r.run_id AND a.observed IS NOT NULL)
+				OR EXISTS (SELECT 1 FROM evidence e WHERE e.run_id = r.run_id)
+				OR EXISTS (SELECT 1 FROM findings f WHERE f.run_id = r.run_id))`,
+			planId,
+			planId
+		).map(({ build }) => build)
+	)
 	return all<{ work_id: string }>(
 		store,
 		"SELECT work_id FROM work WHERE type = 'factory.fix' AND subject = ? ORDER BY rowid",
@@ -293,7 +306,7 @@ function messageOf(error: unknown) {
 // The checks of a delivered build. The build is new: the plan has not tested it, and no instance of the target
 // serves it or served it. The instance is new, or it is an active instance with the same values that nothing uses:
 // then the delivery redeploys it. A bad reply gives reasons and never throws.
-function deliveryCheck(store: Store, work: WorkBody, expected: string | null, reply: unknown) {
+function deliveryCheck(store: Store, work: WorkBody, expected: string | null, reply: unknown, now: Date) {
 	const { planId, targetId } = work.input as WorkFactoryBuild | WorkFactoryFix
 	if (reply === null)
 		return [
@@ -317,7 +330,7 @@ function deliveryCheck(store: Store, work: WorkBody, expected: string | null, re
 		reasons.push(`The instance serves build ${delivery.instance.build}. The reply gives build ${build}.`)
 	const instances = instanceList(store, targetId)
 	const existing = instances.find((instance) => instance.instanceId === delivery.instanceId)
-	if (existing) reasons.push(...redeployProblems(store, existing, delivery))
+	if (existing) reasons.push(...redeployProblems(store, existing, delivery, now))
 	else if (!delivery.instance)
 		reasons.push(`Instance ${targetId}/${delivery.instanceId} does not exist. Give its entries in instance.`)
 	else
@@ -349,7 +362,7 @@ function deliveryCheck(store: Store, work: WorkBody, expected: string | null, re
 
 // Why a delivery cannot redeploy an existing instance: it is retired, the reply gives other values, or a test uses
 // it. A use is a hold of a lease, a started run with no result, or a running exploration.
-function redeployProblems(store: Store, instance: InstanceRecord, delivery: FactoryDelivery) {
+function redeployProblems(store: Store, instance: InstanceRecord, delivery: FactoryDelivery, now: Date) {
 	const { targetId, instanceId } = instance
 	const subject = `${targetId}/${instanceId}`
 	if (instance.retired)
@@ -372,7 +385,12 @@ function redeployProblems(store: Store, instance: InstanceRecord, delivery: Fact
 	)
 		.map((row) => explorationStatus(store, row.exploration_id))
 		.filter((status) => runningExploration.includes(status.state))
+	const queued = openWork(store, 'qa', now).filter((work) => {
+		const need = workNeed(store, loadWork(store, work.workId, now).body)
+		return need?.targetId === targetId && need.instanceId === instanceId
+	})
 	const uses = [
+		...queued.map((work) => `work ${work.workId} (${work.type}) is open`),
 		...instanceHolds(store, targetId, instanceId).map((text) => text.replace(/\.$/, '')),
 		...startedRuns(store, targetId, instanceId).map((runId) => `run ${runId} is started`),
 		...exploring.map((status) => `exploration ${status.explorationId} is running`),
@@ -404,16 +422,16 @@ function deliver(store: Store, work: WorkBody, reply: unknown, operationId: stri
 	return { planId, targetId, build, instanceId, redeployed }
 }
 
-export function buildCheck(store: Store, work: WorkBody, reply: unknown) {
-	return deliveryCheck(store, work, (work.input as WorkFactoryBuild).build, reply)
+export function buildCheck(store: Store, work: WorkBody, reply: unknown, now: Date) {
+	return deliveryCheck(store, work, (work.input as WorkFactoryBuild).build, reply, now)
 }
 
 export function buildComplete(store: Store, work: WorkBody, reply: unknown, operationId: string) {
 	return deliver(store, work, reply, operationId)
 }
 
-export function fixCheck(store: Store, work: WorkBody, reply: unknown) {
-	return deliveryCheck(store, work, null, reply)
+export function fixCheck(store: Store, work: WorkBody, reply: unknown, now: Date) {
+	return deliveryCheck(store, work, null, reply, now)
 }
 
 export function fixComplete(store: Store, work: WorkBody, reply: unknown, operationId: string) {

@@ -33,7 +33,9 @@ import {
 	claimWork,
 	failWork,
 	finishWork,
+	guardWrites,
 	openWork,
+	reportWork,
 	settleWork,
 	takeWork,
 } from '../plugin/src/work.ts'
@@ -1217,6 +1219,27 @@ function qaRequest(type: 'qa.plan' | 'qa.execute', subject: string, instance?: s
 	return { type, subject, instance, allow: [], claudeArgs: [], nativeTools: false }
 }
 
+const aiOracle = 'oracle:built-in-ai-claude'
+
+// The built-in AI Oracle answers a gap under its own claim, as its runner does: it reports usage, then decides.
+function aiAnswer(store: Store, input: Parameters<typeof answerGap>[2]) {
+	const workId = openWorkOf(store, 'oracle', answerWait(input.planId, input.gapId).key)
+	const token = claimWork(store, aiOracle, { workId, consumer: aiOracle, kind: 'builtin' }).data.token as string
+	reportWork(store, aiOracle, {
+		token,
+		seq: 1,
+		items: [{ kind: 'usage', observedModels: ['claude-sonnet-5-5'], costUsd: 0.18 }],
+	})
+	guardWrites(store, { CHECKMATE_WORK: token })
+	try {
+		answerGap(store, aiOracle, input)
+	} finally {
+		store.work = undefined
+		store.authorize = undefined
+	}
+	return workId
+}
+
 function seedPlanModes(store: Store) {
 	minutesAgo(240)
 	openPlan(store, agent, {
@@ -1247,13 +1270,17 @@ function seedPlanModes(store: Store) {
 		request: planModeRequest('Verify payment with a gift card.'),
 	})
 	savePlan(store, agent, { planId: 'gift-cards', candidate: giftCardCandidate })
-	saveServices(store, human, {
+	const routes = {
 		...defaultServices,
-		qa: { consumer: 'human' },
+		qa: { consumer: 'human' as const },
 		next: { ...defaultServices.next, reviseAfterAnswer: true },
+	}
+	saveServices(store, human, {
+		...routes,
+		types: { 'oracle.answer': { consumer: 'builtin', confirmed: 'ai-oracle', harness: 'claude' } },
 	})
 	minutesAgo(170)
-	answerGap(store, human, {
+	const ai = aiAnswer(store, {
 		planId: 'gift-cards',
 		gapId: 'G1',
 		kind: 'clarify',
@@ -1261,8 +1288,9 @@ function seedPlanModes(store: Store) {
 		source: 'oracle://payments#gift-cards',
 		rationale: 'The payment provider takes one card.',
 	})
+	saveServices(store, human, routes)
 	const linked = planLinks(store, 'gift-cards')[0].workId as string
-	return { build, plan, linked }
+	return { build, plan, linked, ai }
 }
 
 function take(store: Store, workId: string) {
@@ -1454,7 +1482,7 @@ function seedPermissionHistory(store: Store) {
 			suggestions: [],
 			cwd: store.workspace,
 		})
-		decidePermission(store, human, { askerId: 'x-2', requestId: made.id, decision: 'allow' }, () => {})
+		decidePermission(store, human, { askerId: 'x-2', requestId: made.id, decision: 'allow' })
 		return made.id
 	})
 	return `/permissions/x-2/${ids[0]}`
@@ -1487,6 +1515,7 @@ function seedServiceStates(store: Store) {
 			leaseWait: leases.waiting.workId,
 			fenced,
 			linked: modes.linked,
+			aiDecision: modes.ai,
 		},
 		explorations: { leaseWait: leases.waiting.explorationId },
 		chats: { ...chats, ...live },
@@ -1502,6 +1531,22 @@ export function seedServices(workspace: string) {
 		let seeded: ServiceStates | undefined
 		withDemoClock(() => (seeded = seedServiceStates(store)))
 		return seeded!
+	} finally {
+		closeStore(store)
+	}
+}
+
+// Damages the store by hand: the approval work of plan search gets a body that is not JSON. Needs you names it as a
+// problem and shows the other waits. Other pages read all open work, so the screenshots take this state last.
+export function damageOracleWork(workspace: string) {
+	const store = openStore(workspace)
+	try {
+		const trigger = store.db
+			.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'work_update'")
+			.get() as { sql: string }
+		store.db.exec('DROP TRIGGER work_update')
+		store.db.prepare("UPDATE work SET body = '{' WHERE type = 'oracle.approve' AND subject = 'search'").run()
+		store.db.exec(trigger.sql)
 	} finally {
 		closeStore(store)
 	}

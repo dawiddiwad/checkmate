@@ -323,7 +323,7 @@ Checkmate derives the state of a work from its events and the clock. No command 
 | `expired`   | The deadline passed, or the last attempt expired. This state is final.               |
 | `cancelled` | A person or Checkmate stopped the work. This state is final.                         |
 
-`work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`. The default is the claim time of the route of the service, or 120 seconds. A claim of the kind `human` has another default: 8 hours, or `claimSeconds` of the service when the effective route of the work type is `human`. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores a repeated `--seq`. `--items` reads a JSON array of progress items on standard input. One report is one progress event. A report without items renews the claim. A `process` item needs a built-in consumer.
+`work next` does not claim. `work claim` gives a claim token once. Keep the token. Checkmate stores only its SHA-256 digest. The operation log does not get the token. A claim expires after `--seconds`. The default is the claim time of the route of the service, or 120 seconds. A claim of the kind `human` has another default: 8 hours, or `claimSeconds` of the service when the effective route of the work type is `human`. Each accepted `work report` renews it. Give a higher `--seq` for each report. Checkmate ignores each `--seq` at or below the highest accepted sequence of that claim. `--items` reads a JSON array of progress items on standard input. One report is one progress event. A report without items renews the claim. A `process` item needs a built-in consumer.
 
 `work finish` runs the completion check of the work type. `--reply` reads the JSON reply on standard input. A check that fails returns `rejected` with reasons. The claim stays open, so repair and finish again. A repeated finish with the same token returns the stored reply. A finish with an old token is refused.
 
@@ -341,7 +341,7 @@ Checkmate derives the state of a work from its events and the clock. No command 
 
 The `work report`, `work finish`, `work fail`, `lease request`, and `lease release` commands take the token from `--token` or `CHECKMATE_WORK`. If you supply both, use the same token. Set `CHECKMATE_WORK` to the token when a consumer writes records under its claim. This applies to the commands of the plugin CLI and to the action tools. Each of these write commands then records the work ID in its operation. A token that is not live refuses the write before it changes a record. Checkmate checks the claim again inside the transaction of each write. The built-in QA consumer gives its token to each worker that it starts in `CHECKMATE_WORK`.
 
-Before each write command of `work`, Checkmate records the pending requeues and expiries. A read shows the derived state and writes nothing.
+Mutating work and lease commands settle pending requeues and expiries. An explicit-token action checks its claim before it can settle unrelated work. A read shows the derived state. `work wait` can store the expiry at the end of the wait.
 
 ### Work over HTTP
 
@@ -361,7 +361,7 @@ Each call needs `Authorization: Bearer <route token>` and no `Origin` header. Ea
 
 A token file must have mode 0600. Checkmate does not use a token from a file that the group or others can read or write. It writes a new token to a new file with mode 0600 and replaces the old file. Give the new token to the external system.
 
-A route token sees and claims only the work that its route owns. Checkmate checks this again inside the transaction of each write, after it gets the write lock. A claim records the route name as the consumer, the kind `external`, and the actor `<service>:<name>`, for example `qa:ci-runner`. The claim token in `report_work`, `finish_work`, `fail_work`, `lease_resource`, and `release_resource` works as it does in the CLI.
+A route token sees and claims only the work that its route owns. Checkmate compares the authenticated route name and key inside the transaction of each write, after it gets the write lock. If the route loses the work while prepare runs, the old route receives no grant. A claim records the route name as the consumer, the kind `external`, and the actor `<service>:<name>`, for example `qa:ci-runner`. The claim token in `report_work`, `finish_work`, `fail_work`, `lease_resource`, and `release_resource` works as it does in the CLI.
 
 | HTTP status | Meaning                                                              |
 | ----------- | -------------------------------------------------------------------- |
@@ -374,7 +374,7 @@ A route token sees and claims only the work that its route owns. Checkmate check
 
 ### Work in the review UI
 
-A person can consume each work type in the review UI. Activity lists the open work first. Open a work to see its page at `/work/<workId>`. The page shows the state, the route, the claim, the input, and the events of the work.
+A person can take QA and Factory work in the review UI. Activity lists the open work first. Open a work to see its page at `/work/<workId>`. The page shows the state, the route, the claim, the input, and the events of the work.
 
 | Action    | What it does                                                                                                                         |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -409,7 +409,6 @@ A route names the consumer of a service or of one work type. Settings > Services
 | Consumer   | What happens after the request                                                                 |
 | ---------- | ---------------------------------------------------------------------------------------------- |
 | `builtin`  | Checkmate starts a detached runner, `checkmate work run <workId>`. The runner claims the work. |
-| `session`  | The host session takes the work.                                                               |
 | `external` | Nothing. The external system polls and claims. Its route needs a `name`.                       |
 | `human`    | Nothing. A person takes the work.                                                              |
 
@@ -419,7 +418,7 @@ A route names the consumer of a service or of one work type. Settings > Services
 - `plan promote` and `plan mode` are guarded and have no route. The operator or the chat assistant can run them.
 - A built-in oracle route needs `"confirmed": "ai-oracle"`. With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.
 - `assistant.turn` has no route. Checkmate refuses a route for it.
-- A person can take any work that has no live claim, whatever its route says.
+- A person can take unclaimed QA or Factory work. Oracle decisions use their own commands and forms. A host session starts when a test explicitly uses `--session`.
 - `claimSeconds` of a service route is the default claim time of its work. `harness` of a built-in route is `claude` or `pi`. Without it, the runner uses the coding harness of the workspace. The host keeps the models, the credentials, and the permissions.
 
 The runner claims the work as `<service>:<harness>`, for example `qa:claude`, with the kind `builtin`. Checkmate checks the route again inside the write of the claim. A claim with the kind `builtin` needs a built-in route. The runner gives the claim token to the built-in consumer of the work type in `CHECKMATE_WORK`, and an abort signal. The signal stops the consumer when the claim is no longer live, for example after a cancel or an expiry. The runner ends 10 seconds later. A work type that has no built-in consumer in this version fails with the cause `agent_unavailable`. The runner writes its output to `.checkmate/tmp/work-<workId>.log`.
@@ -442,7 +441,7 @@ Checkmate starts at most one runner for each attempt of a work. It marks the att
 | `exploreAgain`          | The result of `qa.explore` of an exploratory plan whose rules are not clean. | The next `qa.explore` on the same build and instance, until the plan has `maxExplorations` explorations on that build.                        |
 
 - A link requests through the same checks as a person. Its actor is `checkmate:link:<name>`. The cause of the work is the trigger work.
-- A link requests one work for one trigger. A repeated trigger write requests nothing more.
+- A repeated trigger write requests nothing more. If unapplied answers remain when a revise finishes, fails, is cancelled, or expires, the enabled link requests one more revise. A newer answer can trigger a further request.
 - When a check refuses, the link requests nothing and records the reason. The trigger write still succeeds. The plan page lists the links of the plan with their reasons.
 - `work show` gives `link` for a work that a link requested. The work page shows "Requested by a link".
 - A link never decides for the oracle. It only requests work.
@@ -478,7 +477,7 @@ Checkmate requests the work in the transaction of the record that creates the wa
 
 The claim token of an oracle work decides only the wait of that work. Each decision command checks this inside its write, before it records the decision. The check does not depend on the state of the other work: a decision on another wait under that token is refused when the other work is open, failed, expired, or missing, and nothing is written. The operator and the chat assistant can decide any Oracle wait. A QA or Factory token cannot decide an Oracle wait.
 
-A wait that ends with no decision cancels its work. When a work is cancelled and its wait is still open, the next write requests a new work. Checkmate does not request a failed or expired work again. Its wait stays in the inbox, and a person decides it with the same decision command or in the review UI. When that wait ends, Checkmate adds the event `wait_ended` to the failed or expired work. If the same wait opens again later, it is a new wait and gets new work. The key of `oracle.approve` includes the SHA-256 digest of the plan revision, so a plan that changes gets new approval work. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. The hold and the work end at the same time. Checkmate does not request it again.
+A wait that ends with no decision cancels its work. When a work is cancelled and its wait is still open, the next write requests a new work. Failed or expired work stays with the wait until its route changes or the wait ends. A change to the route requests fresh work for a still-open wait. A person can also decide it with the same decision command or in the review UI. When that wait ends, Checkmate adds the event `wait_ended` to the failed or expired work. If the same wait opens again later, it is a new wait and gets new work. The key of `oracle.approve` includes the SHA-256 digest of the plan revision, so a plan that changes gets new approval work. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. The hold and the work end at the same time. A permission Stop also stops the tester or cancels the exploration or chat turn in the decision write.
 
 The dedupe key of an oracle work is its type and the SHA-256 digest of the identity fields of the wait, for example the plan ID and the gap ID. Two different waits cannot have the same key. A dedupe key is unique among the unfinished works of one type.
 
@@ -563,7 +562,7 @@ An external consumer can poll, claim, report, finish, and fail over HTTP. It can
 
 The supervisor records the person who requested the work as the actor of its writes. It reports its steps, the activity of the testers, the usage of the host, and its processes. Each report renews the claim. The supervisor also sends a report with no items at each quarter of the claim time. The supervisor and its recorders write under the claim, so each of their operations records the work ID. Before it finishes, the supervisor saves the first revision of the plan and the findings run under the claim. The journal entries stay when a work fails.
 
-A refused write is recorded as a rejected operation. This records the attempt in the log. The work and its records do not change. The cleanup debt of a target is bookkeeping too. Each debt belongs to one run or exploration. Checkmate removes only that debt, in one transaction, after its cleanup command passes. One process owns the cleanup command of a debt while the command can still run, and only that process changes the debt. A command that does not stop at its time limit keeps its owner: no second command starts, and the next settlement reports that the cleanup still runs. The command runs after the processes of the test have ended. If Checkmate stops after the command and before it removes the debt, the command runs again later. Thus a cleanup command must be safe to run two times.
+A refused write is recorded as a rejected operation. This records the attempt in the log. The work and its records do not change. The cleanup debt of a target is bookkeeping too. Each debt belongs to one run or exploration. Checkmate removes only that debt, in one transaction, after its cleanup command passes. One process owns the cleanup command of a debt while the command can still run, and only that process changes the debt. At the time limit, Checkmate ends the command through the same process teardown as prepare. If the command ignores SIGTERM, Checkmate sends SIGKILL. A failed cleanup stays owed. The command runs after the processes of the test have ended. If Checkmate stops after the command and before it removes the debt, the command runs again later. Thus a cleanup command must be safe to run two times.
 
 #### The end state
 
@@ -796,7 +795,7 @@ After the finish:
 
 ### Leases
 
-A work holds its leases before it touches the target. A lease is one unit of a resource: a slot of the instance, or one resource of a kind, for example one test account. These work types need leases: `qa.explore`, `qa.follow`, `qa.plan`, and `qa.execute`. A `qa.plan` work and a `qa.execute` work need a slot of their instance and one account. The grant of a `qa.plan` work prepares nothing. The grant of a `qa.execute` work prepares the data of its run. A `qa.setup` work and a `qa.revise` work touch no instance and ask for no lease. Checkmate derives the need from the work: the instance, the number of testers, whether the grant prepares the data, and the data reset of the profile that the run or exploration is pinned to. A later change of the profile does not change the prepare, the cleanup, or the slots of that work. The call gives only the claim token.
+A work holds its leases before it touches the target. A lease is one unit of a resource: a slot of the instance, or one resource of a kind, for example one test account. These work types need leases: `qa.explore`, `qa.follow`, `qa.plan`, and `qa.execute`. A `qa.plan` work and a `qa.execute` work need a slot of their instance and one account. The grant of a `qa.plan` work prepares nothing. The grant of a `qa.execute` work prepares the data of its run. A `qa.setup` work and a `qa.revise` work touch no instance and ask for no lease. Checkmate derives the need from the work: the instance, the number of testers, whether the grant prepares the data, and the data reset of the profile that the run or exploration is pinned to. A later change of the profile does not change the prepare, the cleanup, or the slots of that work. The call gives only the claim token. If the instance serves a different build from the work, Checkmate refuses the lease and fails the work.
 
 ```sh
 checkmate lease request [--token <token>]
@@ -823,8 +822,8 @@ Checkmate holds these rules:
 
 1. One write decides a request. Checkmate grants each lease of the request, or none. It reads the claim after it gets the write lock, and it stores each expired claim in the same write before it decides.
 2. The oldest waiting request on an instance is decided first.
-3. The works that hold a slot of an instance never exceed its slots. An instance whose data reset is a command (`--reset` or `--cleanup` with the kind reset command), or belongs to Factory, has 1 slot. Else the declared `slots` apply. An instance with no declared `slots` has no limit. `target instance list` and `target show` give the declared `slots` and the `effectiveSlots`. Each slot grant stores the slots of the instance at the grant (`slots`, null for no limit). The slots for a new grant are the smallest of the slots under the profile of now and the stored slots of each slot that is held. So a grant with 1 slot holds the instance alone until its hold ends, also after a change of the profile.
-4. One resource has one holder. A rule in the `leases` field of the profile names a resource kind. With `--per work`, a work needs one resource of the kind. With `--per tester`, it needs one for each tester. A new test starts no more testers than the smallest pool of a `per tester` kind. The brief of each tester names its own resource. A kind is required by default: a work that needs more resources than the pool has is refused. A kind set with `--optional` and with no resource is left out of the grant. A retired resource is not granted again. The kind `slot` is reserved.
+3. The works that hold a slot of an instance never exceed its slots. An instance whose data reset is a command (`--reset` or `--cleanup` with the kind reset command), or belongs to Factory, has 1 slot. Else the declared `slots` apply. An instance with no declared `slots` has no limit. `target instance list` and `target show` give the declared `slots` and the `effectiveSlots`. Each slot grant stores the slots of the instance at the grant (`slots`, null for no limit). The grant write reads the current holds. It uses the smallest of the slots under the pinned reset, the current profile, and the stored slots of each slot that is held. So a grant with 1 slot holds the instance alone until its hold ends, also after a change of the profile.
+4. One resource has one holder. A rule in the `leases` field of the profile names a resource kind. With `--per work`, a work needs one resource of the kind. With `--per tester`, it needs one for each tester. A new test starts no more testers than the smallest pool of a `per tester` kind. The grant stores whether a kind is per tester. The brief uses that stored rule to give each tester its own resource. A kind is required by default: a work that needs more resources than the pool has is refused. A kind set with `--optional` and with no resource is left out of the grant. A retired resource is not granted again. The kind `slot` is reserved.
 5. A lease has no clock of its own. Each end of a claim releases its leases in the transaction of that end: a result, a failure, a cancel, an expiry, a take over, and a give back. `lease release` gives the leases back, or withdraws a waiting request, while the claim stays.
 6. `maxSeconds` ends the claim. The claim expires at the grant time plus the smallest `maxSeconds` of the granted kinds. The reply gives that time in `limitAt`. No report renews the claim past it.
 7. A resource is free only when its previous lease has no unsettled debt and no living hook process. In full: the lease has a stored release, the prepare hook of its grant has no process left, the processes of its claim are proven gone, and the cleanup that its grant owes has run and has no process left. For a grant of a target with `reset.owner: factory`, a `factory.cleanup` work of its slot lease must also have a result or a cancel. `lease list` and `waitsFor` name the hold. Run `checkmate work recover`.
@@ -837,7 +836,7 @@ A resource record holds names, facts, and `references` to host secrets. It never
 
 The prepare command of the target:
 
-- Checkmate runs it when it grants the leases of a `qa.explore` work or a `qa.execute` work, after the grant write and outside the write lock. A `qa.follow` work continues on the data of its exploration, and its grant prepares nothing. Each `qa.execute` grant prepares, also for a resumed run: the cleanup of the earlier grant has run before it, so the data is prepared again and a new cleanup is owed.
+- Checkmate runs it when it grants the leases of `qa.explore`, `qa.follow`, or `qa.execute` work, outside the write lock. A follow-up or resumed run waits for earlier cleanup, prepares fresh data, and incurs its own cleanup debt. The brief gives the prepare facts of the current grant.
 - `run begin` and `run resume` run no prepare command and owe no cleanup. The data of a run is prepared at the grant of the lease of its `qa.execute` work, and its cleanup is the debt of that grant.
 - `lease request` runs the command before it replies. The built-in runner runs it as a process of its claim. The HTTP binding runs it as a child of the review UI server: the server answers its other callers in that time, and the call replies when the command ends. While the runner waits for a lease, it reports the activity `Waits for a lease.` with the reason.
 - Do not remove `CHECKMATE_HOOK` from the environment of a process that the command starts. Checkmate cannot end a process without it.
@@ -846,24 +845,25 @@ The prepare command of the target:
 - The output of the command becomes `facts`. The briefs of the testers give the facts and the leased resources. `run show --include-plan` gives the facts of the latest prepare of the run in `execution.dataRules`.
 - A prepare that fails gives the leases back, and the request is refused with the reason. The built-in runner then fails its work with the cause `resource_unavailable`, and the exploration is `failed`. A run stays `started`: a person resumes it or finishes it as interrupted.
 - The cleanup command is owed from the grant. It runs after the work has ended and its processes are gone. These commands run it: `work finish`, `work fail`, `work cancel`, `lease request`, and `checkmate work recover`. The built-in runner runs it when its work ends and while it waits for a lease. The review UI server starts `checkmate work recover` as a child after `finish_work` and `fail_work` over HTTP, and when a lease call over HTTP waits on a hold with `recoverable: true`. A cancel in the review UI runs no cleanup: the next of these commands does.
-- When the cleanup command has returned, Checkmate ends each process that it left, and only then is the cleanup done. A cleanup command can run two times after a crash. It must be safe to run two times.
+- When the cleanup command has returned, Checkmate ends each process that it left, and only then is the cleanup done. A cleanup helper checks that it still owns an owed debt before it starts the command. If the command ran and the helper stopped before it cleared the debt, recovery can run the command again. The command must be safe to repeat.
 - `checkmate cleanup <id>` runs the owed cleanup of one run or exploration. `checkmate cleanup <id> --forget` removes the debt and runs nothing. Use it when the stored command can never pass. Remove the data by hand first. Both refuse while the data is in use.
 - With `reset.owner: factory`, Factory prepares and cleans the data in place of a command. See [Data reset by Factory](#data-reset-by-factory).
 
 #### A run that a person drives
 
-A run gets its data only under a lease. When the target has a prepare command, a cleanup command, or `reset.owner: factory`, `run check`, `run close`, `run finding`, and `run gap` are refused unless they run under a claim that holds a ready slot of the instance of the run: the slot is granted, and its prepare has ended. To drive such a run by hand:
+A run gets its data only under a lease. When the instance has a configured slot limit, a resource rule, or a reset hook, `run check`, `run close`, `run finding`, and `run gap` are refused unless they run under a claim that holds a ready slot of the instance of the run: the slot is granted, and its prepare has ended. To drive such a run by hand:
 
 1. Run `checkmate run begin <runId> <planId@revision> --build <build>`. It runs no command.
-2. Run `checkmate qa execute <runId>` with the QA route `human`, or take the work: `checkmate work take <workId>`.
-3. Export the claim token as `CHECKMATE_WORK`, then run `checkmate lease request`. The grant runs the prepare command.
-4. Record the tests under the same token, then run `checkmate work finish`. The cleanup runs after the release.
+2. Request `checkmate qa execute <runId>` with the QA route `human`.
+3. Claim the work with `checkmate work claim <workId> --kind human --consumer <name>`.
+4. Export the claim token as `CHECKMATE_WORK`. Run `checkmate lease request`. If configured, the grant runs the prepare command.
+5. Record the tests under the same token. Run `checkmate work finish`. The cleanup runs after the release.
 
-A run on a target with none of these hooks records with no lease, as before.
+The same lease check applies when `qa.execute` finishes. A run can record by hand without a lease on an instance with no slot limit, resource rule, or reset hook.
 
 #### Data reset by Factory
 
-A target with `reset.owner: factory` (`checkmate setup --data factory`) gives the reset of its data to Factory. Checkmate runs no prepare command and no cleanup command for it, and each instance has one slot. This applies to a work whose grant prepares the data: `qa.explore` and `qa.execute`.
+A target with `reset.owner: factory` (`checkmate setup --data factory`) gives the reset of its data to Factory. Checkmate runs no prepare command and no cleanup command for it, and each instance has one slot. This applies to a work whose grant prepares the data: `qa.explore`, `qa.follow`, and `qa.execute`.
 
 The prepare:
 
@@ -902,8 +902,7 @@ These are the known limits:
 - A waiting consumer must ask again. Checkmate does not call a consumer when a resource is free.
 - A hook process that Checkmate cannot end holds its resource: a process that survives SIGKILL, or a process whose environment lost `CHECKMATE_HOOK`. Checkmate cannot see the second kind. End such a process by hand, then run `checkmate work recover`.
 - `checkmate work recover` cannot end a process that it cannot prove. It reports the process, and the resource stays held until a person ends the process and runs the command again. When it reports a record in `.checkmate/tmp/owned/` or `.checkmate/tmp/hooks/` that it cannot read, do this: find the processes of that work with `ps`, end each one, delete the record file, and run `checkmate work recover` again. Delete the record only when no process of the work is left.
-- A run on a target with no prepare command, no cleanup command, and no Factory reset can still record by hand with no lease. Such a run does not hold a slot of its instance.
-- A test in a Claude Code session (`--session`) asks for its lease only when the session calls `explore next`. A session that does not ask again keeps its place in the queue until its claim expires. Then the fence holds the target for one more session period. See [The session consumer](#the-session-consumer).
+- A test in a Claude Code session (`--session`) asks for its lease only when the session calls `explore next`. A session that does not ask again keeps its place in the queue until its claim expires. Then the fence holds the target for one more session period after the stored end. The UI timer and lease polling settle the fence once that period passes and the marked processes are gone. See [The session consumer](#the-session-consumer).
 - Checkmate does not know the processes of an external Factory. A cancel of `factory.prepare` ends the work in the record. The prepare can still run outside Checkmate. The Factory consumer must stop it.
 
 ## Record and limits

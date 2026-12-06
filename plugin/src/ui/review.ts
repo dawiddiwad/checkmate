@@ -226,7 +226,7 @@ function waitingItem(planId: string, waiting: Waiting): Item {
 	}
 }
 
-function permissionItem(item: Permission & { work: { claim: Waiting['claim'] } }): Item {
+function permissionItem(item: ReturnType<typeof openPermissions>[number]): Item {
 	return {
 		key: `perm:${requestName(item)}`,
 		kind: 'permission',
@@ -245,7 +245,7 @@ function permissionItem(item: Permission & { work: { claim: Waiting['claim'] } }
 		question: null,
 		waiting: null,
 		permission: item,
-		work: { claim: item.work.claim, failure: null, state: item.work.claim ? 'claimed' : 'requested' },
+		work: item.work,
 	}
 }
 

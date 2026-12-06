@@ -1,6 +1,6 @@
 import type { Store } from '../../store.ts'
 import type { PlanListRow } from '../../views.ts'
-import { findingList, planList } from '../../views.ts'
+import { findingList, needsYou, planList } from '../../views.ts'
 import type { Page } from '../layout.ts'
 import type { Review } from '../review.ts'
 import { basename } from 'node:path'
@@ -10,6 +10,7 @@ import { logo } from '../components/brand.ts'
 import { frame } from '../components/frame.ts'
 import { key } from '../components/key.ts'
 import { metrics } from '../components/metric.ts'
+import { notice } from '../components/notice.ts'
 import { newChangeRow, planBoard, planRow, planRowHead } from '../components/plan-tile.ts'
 import { statusMark, wordMark } from '../components/status-mark.ts'
 import { costText, duration, html, plural, words } from '../html.ts'
@@ -117,6 +118,7 @@ const keys = html`<div class="e84-hints">
 </div>`
 
 export function homePage(store: Store): Page {
+	const { problems } = needsYou(store)
 	const runDefects = new Map<string, number>()
 	for (const { planId } of findingList(store, { open: true }))
 		runDefects.set(planId, (runDefects.get(planId) ?? 0) + 1)
@@ -202,6 +204,14 @@ export function homePage(store: Store): Page {
 			${banner} ${totals} ${frame({ title: 'Keys', body: keys })}
 		</aside>`,
 		body: html`<div class="e84-plans" data-region="home">
+			${
+				problems.length
+					? notice({
+							kind: 'warn',
+							content: html`${problems.map(({ reason }) => html`<p class="e84-lower">${reason}</p>`)}`,
+						})
+					: ''
+			}
 			<div class="e84-plans__list" role="list" aria-label="Plans" data-list data-scroll-inner>
 				${planRowHead}
 				${listed.map(({ plan, review }, index) => row(review, plan, runDefects.get(plan.planId) ?? 0, index))}${newChangeRow(

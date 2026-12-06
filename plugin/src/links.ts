@@ -14,6 +14,7 @@ import { planMode } from './plan-mode.ts'
 import { cleanRules } from './promotion.ts'
 import { autoMode } from './modes.ts'
 import { ownerName } from './processes.ts'
+import { selectedHarness } from './pi.ts'
 
 export const linkNames = [
 	'reviseAfterAnswer',
@@ -37,7 +38,7 @@ export type LinkRecord = {
 type Trigger = { operationId: string; at: string; cause: string | null; planId: string }
 type Requested = { workId: string; recorded: boolean }
 
-// The variables of a claim, a hook, or a proposal. A link is core: it requests as no claim, so its launch
+// The variables of a claim, a hook, or a chat turn. A link is core: it requests as no claim, so its launch
 // does not take them from the process of the trigger.
 const claimVariables = [
 	ownerName,
@@ -45,7 +46,6 @@ const claimVariables = [
 	'CHECKMATE_WORK',
 	'CHECKMATE_TOOL_ROLE',
 	'CHECKMATE_HOOK',
-	'CHECKMATE_PROPOSAL',
 	'CHECKMATE_REQUEST',
 	'CHECKMATE_ACTOR',
 ]
@@ -109,7 +109,7 @@ function runLink(store: Store, link: LinkName, trigger: Trigger, requests: (writ
 }
 
 // A recorded answer of the oracle requests qa.revise for the plan.
-export function reviseAfterAnswer(store: Store, trigger: Trigger) {
+export function reviseAfterAnswer(store: Store, trigger: Trigger, ended?: string) {
 	runLink(store, 'reviseAfterAnswer', trigger, (writer) => {
 		const request = {
 			type: 'qa.revise' as const,
@@ -125,10 +125,30 @@ export function reviseAfterAnswer(store: Store, trigger: Trigger) {
 			writer,
 			request,
 			linkEnv(),
-			trigger.cause
+			trigger.cause,
+			ended
 		)
 		return [{ workId: body.workId, recorded }]
 	})
+}
+
+// An ended revise can leave answers pending. Give those answers one further request.
+// If the ended work was itself that further request, only a newer answer can trigger another one.
+export function reviseEndLink(store: Store, workId: string, operationId: string, at: string) {
+	const pending = one<{ planId: string }>(
+		store,
+		`SELECT w.subject AS planId FROM work w
+		JOIN decisions d ON d.plan_id = w.subject
+		JOIN operations answer ON answer.id = d.operation_id
+		WHERE w.work_id = ? AND w.type = 'qa.revise' AND d.applied_revision IS NULL
+			AND (
+				NOT EXISTS (SELECT 1 FROM work prior WHERE prior.work_id = w.cause AND prior.type = w.type)
+				OR answer.rowid > (SELECT rowid FROM operations WHERE id = w.operation_id)
+			)
+		LIMIT 1`,
+		workId
+	)
+	if (pending) reviseAfterAnswer(store, { operationId, at, cause: workId, planId: pending.planId }, workId)
 }
 
 // An accepted claim requests factory.fix for that claim.
@@ -206,8 +226,8 @@ function requestExploration(
 		mode: autoMode(store, trigger.planId, delivery.build),
 		...(launch ? { level: launch.level, explorers: launch.explorers } : {}),
 		allow: launch?.allow ?? [],
-		claudeArgs: [],
-		inheritPiTools: true,
+		claudeArgs: selectedHarness(env) === 'claude' ? (launch?.context.claudeArgs ?? []) : [],
+		inheritPiTools: launch && launch.path !== 'consumer' ? Boolean(launch.inheritPiTools) : true,
 	})
 	const { workId, recorded } = insertExplorationRequest(
 		store,

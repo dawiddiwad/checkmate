@@ -26,8 +26,9 @@ import {
 	requirePermanentSelection,
 	runOutcomes,
 	runState,
+	runLeaseReason,
 } from './runs.ts'
-import { routeOf, ruleTokens, testerRulesText, workspaceEnv } from './settings.ts'
+import { routeOf, ruleTokens, servicesSetting, testerRulesText, workspaceEnv } from './settings.ts'
 import { selectedHarness } from './pi.ts'
 import { requireChild } from './sessions.ts'
 import { requestEnv, requireNoLostProcesses } from './explorers.ts'
@@ -87,11 +88,12 @@ export function noNeeds(): undefined {
 // The QA worker of qa.plan looks at the application, so it needs a slot of its instance and one account. It prepares
 // no data.
 export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
-	const { planId, instance } = work.input as WorkQaPlan
+	const { planId, instance, build } = work.input as WorkQaPlan
 	const { profile } = planRequest(store, planId).target
 	return {
 		targetId: profile.targetId,
 		instanceId: instance,
+		build,
 		testers: 1,
 		markerId: planId,
 		prepares: false,
@@ -110,6 +112,7 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 	return {
 		targetId: run.target_id,
 		instanceId: run.instance_id,
+		build: run.application_build,
 		testers: 1,
 		markerId: runId,
 		prepares: true,
@@ -219,8 +222,19 @@ export function reviseNeeded(store: Store, planId: string) {
 }
 
 export function reviseCheck(store: Store, work: WorkBody) {
-	if (!savedUnder(store, work, 'plan revise', 'planId')) return [missing(work, 'plan revise')]
-	return reviseNeeded(store, work.subject)
+	const saved = savedUnder(store, work, 'plan revise', 'planId')
+	if (!saved) return [missing(work, 'plan revise')]
+	const pending = servicesSetting(store).next.reviseAfterAnswer
+		? one(
+				store,
+				`SELECT 1 FROM decisions d JOIN operations o ON o.id = d.operation_id
+			WHERE d.plan_id = ? AND d.applied_revision IS NULL
+				AND o.rowid <= (SELECT rowid FROM operations WHERE id = ?)`,
+				work.subject,
+				saved.id
+			)
+		: pendingDecisions(store, work.subject)
+	return pending || migrationTests(planRevision(store, work.subject).plan).length
 		? [`Plan ${work.subject} still has a pending decision or a check to migrate. Revise it again.`]
 		: []
 }
@@ -249,10 +263,12 @@ export function executeCheck(store: Store, work: WorkBody) {
 	if (currentAttempt(store, runId) !== attempt)
 		return [`Run ${runId} is not in attempt ${attempt}, which work ${work.workId} was requested for.`]
 	const counted = countedOutcomes(store, work, runId)
-	const open = runState(store, runId).request.selectedTestIds.filter((testId) => !counted.includes(testId))
-	return open.length
-		? [`Run ${runId} has selected tests with no outcome under work ${work.workId}: ${open.join(', ')}.`]
-		: []
+	const run = runState(store, runId)
+	const open = run.request.selectedTestIds.filter((testId) => !counted.includes(testId))
+	if (open.length)
+		return [`Run ${runId} has selected tests with no outcome under work ${work.workId}: ${open.join(', ')}.`]
+	const reason = runLeaseReason(store, run, work.workId)
+	return reason ? [reason] : []
 }
 
 function replyText(reply: unknown, field: string) {
@@ -421,7 +437,8 @@ export function insertQaRequest(
 	writer: string,
 	request: QaRequest,
 	env: Env,
-	cause: string | null = null
+	cause: string | null = null,
+	ended?: string
 ) {
 	const { type, subject } = request
 	const key = `${type}:${subject}`
@@ -431,7 +448,7 @@ export function insertQaRequest(
 		return { body: open.body, recorded: false, route: local ? 'builtin' : routeOf(store, type).consumer }
 	}
 	const input = subjectInput(store, request)
-	requireNoLostProcesses(store)
+	requireNoLostProcesses(store, ended)
 	const route = routeOf(store, type)
 	const builtin = route.consumer === 'builtin'
 	if (!builtin)

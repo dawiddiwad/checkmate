@@ -77,7 +77,7 @@ Both paths need Node.js 24.12.0 or later for `node:sqlite`. The host still owns 
 
 ## 6. Schema
 
-All tables use `STRICT`. Foreign keys are on. The database uses WAL mode and `busy_timeout = 30000`, so the CLI and a delegated worker can use it at the same time. Each write command uses one `BEGIN IMMEDIATE` transaction. A busy or locked error gives `operational_error` and records no operation row.
+All tables use `STRICT`. Foreign keys are on. The database uses WAL mode and `busy_timeout = 30000`, so the CLI and a QA stage worker can use it at the same time. Each write command uses one `BEGIN IMMEDIATE` transaction. A busy or locked error gives `operational_error` and records no operation row.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -590,7 +590,7 @@ The navigation shows the number of inbox items. An empty inbox says `Nothing wai
 
 ### Live updates
 
-The CLI, a delegated worker, and the UI are different processes. SQLite does not tell one process about a write by another process. The UI server detects changes and sends them to the browser.
+The CLI, a QA stage worker, and the UI are different processes. SQLite does not tell one process about a write by another process. The UI server detects changes and sends them to the browser.
 
 **Change detection**
 
@@ -643,7 +643,7 @@ The skills keep their stages. The instructions change:
 - The QA worker of `qa.revise` writes a delta. It does not write a full plan.
 - `execute` runs `run check` after each assertion and `run close` after each test. It does not write one observation at the end.
 - `report` runs `export`.
-- A delegated stage writes to the database through the same commands. The parent does not publish a candidate. The parent reads the operation log and the result.
+- A QA stage worker records its work through the same commands. The completion check reads the record and the operation log.
 
 ## 16. Tests
 

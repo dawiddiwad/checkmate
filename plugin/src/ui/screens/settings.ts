@@ -716,7 +716,7 @@ export function harnessPage(
 							</select>
 						</div>`,
 						help: html`The default is the model configured in ${host}. Delegated setup, plan, and revise
-						workers also use this model.`,
+						workers and the built-in AI Oracle also use this model.`,
 						helpId: 'request-model-help',
 						helpHidden: true,
 					})}
@@ -755,10 +755,9 @@ export function harnessPage(
 
 type Consumer = Services['qa']['consumer']
 type TypeRoute = Services['types'][string]
-const consumers: Consumer[] = ['builtin', 'session', 'external', 'human']
+const consumers: Consumer[] = ['builtin', 'external', 'human']
 const consumerLabels: Record<Consumer, string> = {
 	builtin: 'Built-in agent',
-	session: 'Host session',
 	external: 'External system',
 	human: 'Person',
 }

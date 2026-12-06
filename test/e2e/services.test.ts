@@ -193,10 +193,11 @@ test('The services setting refuses a built-in oracle without the confirmed discl
 	assert.match(refusal(services({ qa: { consumer: 'human', harness: 'pi' } })), /Only a built-in route has a harness/)
 	assert.match(refusal(services({ qa: { consumer: 'builtin', confirmed: 'ai-oracle' } })), /Only a built-in oracle/)
 	assert.match(refusal({ ...defaultServices, next: { reviseAfterAnswer: true } }), /Invalid services/)
+	assert.match(refusal({ ...defaultServices, qa: { consumer: 'session' } }), /Invalid services/)
 	assert.deepEqual(servicesSetting(opened), defaultServices)
 	assert.equal(
 		all(opened, "SELECT 1 FROM operations WHERE command = 'setting set' AND status = 'rejected'").length,
-		8
+		9
 	)
 })
 

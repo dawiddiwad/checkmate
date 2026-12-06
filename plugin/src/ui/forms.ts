@@ -40,14 +40,14 @@ export function heldNotice(work: HeldWork | null) {
 		return notice({
 			kind: 'warn',
 			content: html`<p>
-				${work.failure?.by ?? 'The consumer'} failed this work: ${work.failure?.reasons.join(' ') ?? ''}
-				Checkmate does not request it again. Decide it here.
+				${work.failure?.by ?? 'The consumer'} failed this work: ${work.failure?.reasons.join(' ') ?? ''} Decide
+				it here or change its route.
 			</p>`,
 		})
 	if (work?.state === 'expired')
 		return notice({
 			kind: 'warn',
-			content: html`<p>No consumer finished this work. Checkmate does not request it again. Decide it here.</p>`,
+			content: html`<p>No consumer finished this work. Decide it here or change its route.</p>`,
 		})
 	if (!work?.claim) return ''
 	const claim = work.claim

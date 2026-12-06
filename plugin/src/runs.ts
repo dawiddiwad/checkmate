@@ -1,4 +1,4 @@
-import type { Actions, Gap, Plan, Profile, Result } from './types.ts'
+import type { Actions, Gap, Plan, Result } from './types.ts'
 import actionSchema from '../contracts/actions.schema.json' with { type: 'json' }
 import type { Store } from './store.ts'
 import { all, canonical, completed, digest, execute, one, removeTemporaryDirectory, ulid, write } from './store.ts'
@@ -40,7 +40,7 @@ import { correctedEntryText, findInstance, readinessHint, runInstance, targetRev
 import { changesData, markerFor } from './resets.ts'
 import { addPlanBuild } from './journal.ts'
 import { permanentSelection } from './permanent.ts'
-import { readySlot } from './leases.ts'
+import { instanceRequiresLease, readySlot } from './leases.ts'
 import { mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -229,26 +229,22 @@ function startedRun(store: Store, runId: string, at: string) {
 	return run
 }
 
-// The grant of a lease runs a hook on the data: a prepare command, a cleanup command, or the reset of Factory.
-export function dataHooks(reset: Profile['reset']) {
-	return Boolean(reset && (reset.owner === 'factory' || reset.command || reset.cleanup))
+export function runLeaseReason(store: Store, run: RunState, workId: string | undefined) {
+	if (run.request.findingsOf) return undefined
+	const { run_id: runId, target_id: targetId, instance_id: instanceId, target_revision: revision } = run.row
+	if (workId !== undefined && readySlot(store, workId, targetId, instanceId)) return undefined
+	if (!instanceRequiresLease(store, targetId, instanceId, targetRevision(store, targetId, revision).profile.reset))
+		return undefined
+	return `Run ${runId} is on ${targetId}/${instanceId}, which requires a ready lease. A test of the run is recorded only under a claim that holds that lease.`
 }
 
-// A run whose data a hook prepares or cleans is tested only under a claim that holds a ready slot of its
-// instance. So no test of the run touches data that another holder of the instance resets, and the data of
-// the run has a cleanup that the grant owes.
 function testedRun(store: Store, runId: string, at: string) {
 	const run = startedRun(store, runId, at)
-	if (
-		run.request.findingsOf ||
-		!dataHooks(targetRevision(store, run.row.target_id, run.row.target_revision).profile.reset)
-	)
-		return run
-	const under = store.work?.(at)
+	const reason = runLeaseReason(store, run, store.work?.(at))
 	requireCondition(
-		under !== undefined && readySlot(store, under, run.row.target_id, run.row.instance_id),
-		`Run ${runId} is on ${run.row.target_id}/${run.row.instance_id}, whose data a hook prepares or cleans at the grant of a lease. A test of the run is recorded only under a claim that holds that lease.`,
-		`Request the work: checkmate qa execute ${runId}. To drive the run by hand, take it (checkmate work take <workId>), run checkmate lease request with its claim token in CHECKMATE_WORK, and record under the same token.`
+		reason === undefined,
+		reason ?? '',
+		`Request the work: checkmate qa execute ${runId}. To drive the run by hand, take it in the UI or claim it with checkmate work claim <workId> --kind human --consumer <name>. Then run checkmate lease request with its claim token in CHECKMATE_WORK and record under the same token.`
 	)
 	return run
 }

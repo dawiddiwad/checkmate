@@ -29,12 +29,12 @@ export function permitWait(askerId: string, requestId: string): Wait {
 	return waitOf('oracle.permit', askerId, requestId)
 }
 
-const decisionCommands: Record<string, string[]> = {
+export const decisionCommands: Record<string, string[]> = {
 	'oracle.answer': ['gap answer'],
 	'oracle.approve': ['plan approve', 'plan reject'],
 	'oracle.accept': ['result accept', 'result reject'],
 	'oracle.triage': ['claim accept', 'claim reject'],
-	'oracle.permit': ['explore permit'],
+	'oracle.permit': ['explore permit', 'request permit'],
 }
 const waitTypes = ['oracle.answer', 'oracle.approve', 'oracle.accept', 'oracle.triage']
 
@@ -269,6 +269,16 @@ function underivable(problems: WaitProblem[], work: KeptWork) {
 	return problems.some((problem) => problem.planId === null || problem.planId === planId)
 }
 
+// The transaction that changed the route releases the terminal key. Reconciliation requests new
+// work only if the underlying wait is still open. Permissions close with the end of their work.
+export function reopenOracleWaits(store: Store, changed: string[], operationId: string, at: string) {
+	const types = waitTypes.filter((type) => changed.includes(type))
+	if (!types.length) return
+	settlePending(store, operationId, at, 'oracle')
+	for (const work of keptWork(store, types, new Date(at)))
+		if (work.state === 'failed' || work.state === 'expired') endWait(store, work.workId, operationId, at)
+}
+
 export function syncOracleWork(store: Store, _operation: unknown, operationId: string, at: string, actor: string) {
 	const now = new Date(at)
 	isolated(store, () => settlePending(store, operationId, at, 'oracle'))
@@ -290,7 +300,7 @@ export function syncOracleWork(store: Store, _operation: unknown, operationId: s
 			)
 	for (const work of kept) {
 		if (work.state === 'unreadable' || waits.has(work.dedupeKey) || underivable(problems, work)) continue
-		const ended = work.state === 'failed' || work.state === 'expired'
+		const ended = work.state === 'failed' || work.state === 'expired' || work.state === 'cancelled'
 		isolated(store, () =>
 			ended
 				? endWait(store, work.workId, operationId, at)

@@ -169,29 +169,27 @@ async function leased(t: SeededContext, setup: string[], options: { builtin?: bo
 				'ticket.md',
 			])
 		plans.add(planId)
-		const started = await ok(
-			'explore',
-			'start',
-			planId,
-			'--build',
-			'b1',
-			'--level',
-			'smoke',
-			'--allow',
-			'Read',
-			...more
-		)
+		const args = ['explore', 'start', planId, '--build', 'b1', '--level', 'smoke', '--allow', 'Read', ...more]
+		const started = options.builtin ? await ok(...args) : fixtureCommand(workspace, env, args)
 		return started as { workId: string; explorationId: string }
 	}
-	const claim = async (workId: string, seconds = 600) =>
-		(await ok('work', 'claim', workId, '--consumer', 'ci', '--kind', 'external', '--seconds', String(seconds)))
-			.token as string
+	const claim = (workId: string, seconds = 600) =>
+		fixtureCommand(workspace, env, [
+			'work',
+			'claim',
+			workId,
+			'--consumer',
+			'ci',
+			'--kind',
+			'external',
+			'--seconds',
+			String(seconds),
+		]).token as string
 	const lease = (token: string) => run('lease', 'request', '--token', token)
-	const granted = async (token: string) => {
-		const result = await lease(token)
-		assert.equal(result.code, 0, result.output)
-		assert.equal(result.body.lease, 'granted', result.output)
-		return result.body
+	const granted = (token: string) => {
+		const reply = fixtureCommand(workspace, env, ['lease', 'request', '--token', token])
+		assert.equal(reply.lease, 'granted', JSON.stringify(reply))
+		return reply
 	}
 	const steps = (workId: string) =>
 		query(

@@ -7,6 +7,7 @@ const at = new Date(Date.now() - 5 * 60_000).toISOString()
 
 const request: RequestRecord = {
 	id: 'R1',
+	workId: '01JCATALOGUE00000000000000',
 	text: 'Which tests failed on checkout?',
 	context: { planId: 'checkout', record: null },
 	asker: 'qa-lead',
@@ -30,6 +31,7 @@ const request: RequestRecord = {
 	hint: null,
 	denials: [],
 	changes: [{ text: 'Answered Q1', command: 'plan answer', subject: 'plan:checkout', at, href: '#' }],
+	proposals: [],
 	read: true,
 }
 
@@ -43,11 +45,49 @@ const turn: ChatTurn = {
 	failure: null,
 	waitingBehind: '',
 	permissions: [],
+	proposals: [],
 	rowAttrs: { 'data-key': 'request:R1', 'data-label': 'Turn 1' },
+}
+
+const proposal = {
+	id: 'P1',
+	command: 'plan approve',
+	argv: ['plan', 'approve', 'checkout@2', '--rationale', 'The tests cover the ticket.'],
+	stdin: null,
+	description: 'plan approve checkout@2',
+	at,
+	decision: null,
+	result: null,
 }
 
 export const examples: Array<[string, Html | string]> = [
 	['chatTurn answered', chatTurn(turn)],
+	[
+		'chatTurn with an open and a decided proposal',
+		chatTurn({
+			...turn,
+			proposals: [
+				{
+					proposal,
+					commandLine: "checkmate plan approve checkout@2 --rationale 'The tests cover the ticket.'",
+					href: null,
+				},
+				{
+					proposal: {
+						...proposal,
+						id: 'P2',
+						command: 'scope drop',
+						argv: ['scope', 'drop', 'checkout', 'R2'],
+						description: 'scope drop checkout',
+						decision: { decision: 'confirmed', by: 'qa-lead', at },
+						result: { code: 0, status: 'completed', reasons: [], subject: 'checkout', workId: null, at },
+					},
+					commandLine: 'checkmate scope drop checkout R2',
+					href: '/plans/checkout',
+				},
+			],
+		}),
+	],
 	[
 		'chatTurn running with a permission request',
 		chatTurn({

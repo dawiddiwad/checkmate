@@ -1116,6 +1116,21 @@ export type Verification = {
 	saw: string
 }
 
+export type WorkAssistantTurnReply = {
+	answer: string
+	denials?: Array<string>
+}
+
+export type WorkAssistantTurn = {
+	requestId: string
+	chatId: string
+	harness: 'claude' | 'pi'
+	model: string | null
+	provider: string | null
+	effort: string | null
+	modelId: string | null
+}
+
 export type WorkFactoryBuild = {
 	planId: string
 	targetId: string

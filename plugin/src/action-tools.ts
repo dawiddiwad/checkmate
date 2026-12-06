@@ -52,6 +52,9 @@ const workerWrites = new Set<ActionName>([
 	'finish_run',
 ])
 
+// The tools that start or resume a test or a run. A process of a claim does not call them as a person.
+const personActions = new Set<ActionName>(['start_test', 'follow_test', 'begin_run', 'resume_run'])
+
 const workActions = new Set<ActionName>([
 	'list_work',
 	'show_work',
@@ -246,8 +249,8 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 		store = readActions.includes(name) ? openReadOnlyStore(workspace) : openStore(workspace)
 		store.via = requestOfEnv(env)
 		if (!readActions.includes(name)) guardWrites(store, env)
+		if (name === 'request_work' || personActions.has(name)) requirePerson(tool, env)
 		if (name === 'request_work') {
-			requirePerson(tool, env)
 			const { waitSeconds, workId: earlier, ...request } = parsed as NonNullable<Actions['request_work']>
 			const requested = earlier
 				? requestedQaWork(store, earlier, request.type, request.subject)

@@ -47,6 +47,8 @@ export const testLevel: Validator
 export const text: Validator
 export const verification: Validator
 export const work: Validator
+export const workAssistantTurn: Validator
+export const workAssistantTurnReply: Validator
 export const workFactoryBuild: Validator
 export const workFactoryCleanup: Validator
 export const workFactoryFix: Validator

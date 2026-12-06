@@ -109,7 +109,7 @@ Use the host commands to test the conversation. The agent runs the bundled CLI a
 
 ## Review UI design
 
-The review UI follows [The Scoresheet design system](design-system.md). Read it before you change a stylesheet or a page of the UI.
+The review UI follows [The Sodium '84 design system](design-system.md). Read it before you change a stylesheet or a page of the UI.
 
 The UI serves one stylesheet, `/assets/style.css`. `npm run build` writes it to `plugin/dist/style.css`: `plugin/src/ui/tokens.css`, then the other stylesheets of `plugin/src/ui/` in the order that `scripts/build-plugin.ts` gives. `plugin/src/ui/components/` has one stylesheet for each component. `base.css`, `layout.css`, `print.css`, `forced-colors.css`, and `pressed.css` have the rules that are not for one component. The order keeps the cascade. Before you move a file in the list, make sure that no rule changes which rule wins. Run `npm run build` after you change a stylesheet.
 
@@ -119,7 +119,7 @@ The component catalogue shows each component in each state. Run `node scripts/ui
 
 CI compares the catalogue on the pull request branch with its merge base with `origin/main`. For a push to `main`, CI uses the previous tip from the push event. If the checkout is at `origin/main` and there is no push event, the check uses the first parent of the checkout.
 
-The check is `scripts/check-catalogue.ts`. It builds the baseline in a temporary worktree. Then it runs `test/catalogue/catalogue.test.ts` with Playwright Test two times. The first run renders each component of the baseline in light and dark, and writes the screenshots to a temporary folder. The second run compares the components of the checkout with these screenshots through `toHaveScreenshot`. The two themes run in parallel. No screenshot is stored in the repository. The check uses the same browser as the tests.
+The check is `scripts/check-catalogue.ts`. It builds the baseline in a temporary worktree. Then it runs `test/catalogue/catalogue.test.ts` with Playwright Test two times. The first run renders each component of the baseline in the `crt` and `contrast` themes, and writes the screenshots to a temporary folder. The second run compares the components of the checkout with these screenshots through `toHaveScreenshot`. The two themes run in parallel. No screenshot is stored in the repository. The check uses the same browser as the tests.
 
 The comparison of a component passes when 1% of its pixels or less changed. It fails above 1%, and when the size of the component changed. A new or removed component is reported by name. It does not fail the check. A baseline build error or missing catalogue route fails the check.
 

@@ -3,7 +3,7 @@ import { html } from '../html.ts'
 
 export function facts({ rows }: { rows: Array<[string, Html | string | false]> }) {
 	const shown = rows.filter(([, value]) => value !== false)
-	return html`<dl class="sc-facts">
+	return html`<dl class="e84-facts">
 		${shown.map(
 			([label, value]) =>
 				html`<dt>${label}</dt>
@@ -15,7 +15,7 @@ export function facts({ rows }: { rows: Array<[string, Html | string | false]> }
 export function recordFacts({ rows }: { rows: Array<[string, Html | string | null]> }) {
 	const shown = rows.filter(([, value]) => value)
 	if (!shown.length) return ''
-	return html`<dl class="sc-facts">
+	return html`<dl class="e84-facts">
 		${shown.map(
 			([label, value]) =>
 				html`<dt>${label}</dt>

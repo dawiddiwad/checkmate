@@ -7,7 +7,7 @@ import { explorationState, explorationStatus, startOf } from '../explorers.ts'
 import { authenticationFailed, authenticationHint, piAuthenticationHint } from '../sessions.ts'
 import { piErrorText } from '../pi.ts'
 import { mergedClaims, mergedQuestions } from '../views.ts'
-import { plural } from './html.ts'
+import { plural, words } from './html.ts'
 
 const liveStates = ['starting', 'testing', 'recording', 'verifying', 'following']
 
@@ -276,4 +276,42 @@ export function runningCount(store: Store) {
 	return all<{ exploration_id: string }>(store, 'SELECT exploration_id FROM explorations').filter((row) =>
 		isRunning(explorationState(store, row.exploration_id))
 	).length
+}
+
+export type ModemTone = 'plain' | 'fail' | 'needs-you' | 'paused'
+export type ModemLine = { at: string; who: string; tone: ModemTone; text: string }
+
+const modemSize = 60
+const failedStates = ['failed', 'operational_error']
+
+function textOf(value: unknown) {
+	return typeof value === 'string' ? value : ''
+}
+
+function decidedIds(events: ExplorationEvent[]) {
+	return new Set(events.filter((item) => item.step === 'permission-decision').map((item) => textOf(item.detail.id)))
+}
+
+function stepText(event: ExplorationEvent) {
+	const what = textOf(event.detail.turn) || textOf(event.detail.step)
+	const status = event.status === event.step ? '' : words(event.status)
+	return [words(event.step), what, status].filter(Boolean).join(' ')
+}
+
+function modemLine(event: ExplorationEvent, decided: Set<string>): ModemLine {
+	const line = (tone: ModemTone, text: string) => ({ at: event.at, who: event.explorer ?? '—', tone, text })
+	const reason = textOf(event.detail.reason)
+	const id = textOf(event.detail.id)
+	if (event.step === 'permission' && event.status === 'open')
+		return line(decided.has(id) ? 'plain' : 'needs-you', `asks for permission ${id}`)
+	if (event.step === 'permission-decision') return line('plain', `permission ${id}: ${words(event.status)}`)
+	if (failedStates.includes(event.status))
+		return line('fail', `${words(event.step)} failed${reason ? `: ${reason}` : ''}`)
+	if (event.step === 'pause') return line('paused', `paused${reason ? `: ${reason}` : ''}`)
+	return line('plain', textOf(event.detail.activity) || stepText(event))
+}
+
+export function modemLines(events: ExplorationEvent[]): ModemLine[] {
+	const decided = decidedIds(events)
+	return events.slice(-modemSize).map((event) => modemLine(event, decided))
 }

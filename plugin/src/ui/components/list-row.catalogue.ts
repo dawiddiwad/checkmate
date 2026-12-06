@@ -25,7 +25,7 @@ const options = optionsBox([
 ])
 
 function list(row: Html) {
-	return html`<div class="sc-list" role="list" aria-label="Example">${row}</div>`
+	return html`<div class="e84-list" role="list" aria-label="Example">${row}</div>`
 }
 
 export const examples: Array<[string, Html | string]> = [
@@ -59,20 +59,20 @@ export const examples: Array<[string, Html | string]> = [
 	['listRow with title link', list(listRow({ ...base, id: 'catalogue-row-link', titleHref: '#' }))],
 	[
 		'listRow in a listbox',
-		html`<div class="sc-list" role="listbox" aria-label="Example">
+		html`<div class="e84-list" role="listbox" aria-label="Example">
 			${listRow({ ...base, id: 'catalogue-row-option', inListbox: true, tag: statusMark({ state: 'running' }) })}
 		</div>`,
 	],
 	['groupHeader', list(groupHeader({ label: 'Questions that block testing', count: 3 }))],
 	[
 		'listPageRow link',
-		html`<ul class="q-items l-rows">
-			${listPageRow({ key: 'run:run-1', href: '#', top: 'run-1 · checkout@2', tags: statusMark({ state: 'approved', label: 'accepted' }), lines: ['3 passed', html`<span class="sc-muted">Model sonnet</span>`] })}
+		html`<ul>
+			${listPageRow({ key: 'run:run-1', href: '#', top: 'run-1 · checkout@2', tags: statusMark({ state: 'approved', label: 'accepted' }), lines: ['3 passed', html`<span class="e84-muted">Model sonnet</span>`] })}
 		</ul>`,
 	],
 	[
 		'listPageRow without link',
-		html`<ul class="q-items l-rows">
+		html`<ul>
 			${listPageRow({ key: 'op:1', href: null, top: 'plan open', tags: statusMark({ state: 'completed' }), lines: ['qa-lead · plan:checkout'] })}
 		</ul>`,
 	],

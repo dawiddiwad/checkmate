@@ -52,25 +52,20 @@ export function words(status: string) {
 	return status.replace(/_/g, ' ')
 }
 
-const glyphNames: Record<string, string> = {
-	'✓': 'check',
-	'✗': 'cross',
-	'●': 'dot',
-	'○': 'ring',
-	'◐': 'half',
-	'≈': 'approx',
-	'‖': 'pause',
-	'↑': 'up',
-	'↓': 'down',
-	'←': 'left',
-	'→': 'right',
-	'▸': 'closed',
-	'▾': 'open',
+const glyphText: Record<string, string> = {
+	'✓': '█',
+	'✗': 'X',
+	'●': '█',
+	'○': '·',
+	'◐': '▒',
+	'≈': '~',
+	'‖': '-',
+	'▸': '►',
+	'▾': '▼',
 }
 
 export function glyph(symbol: string) {
-	const name = glyphNames[symbol]
-	return name ? html`<span class="glyph g-${name}" aria-hidden="true"></span>` : html`${symbol}`
+	return html`<span class="e84-glyph" aria-hidden="true">${glyphText[symbol] ?? symbol}</span>`
 }
 
 export function short(sha256: string) {
@@ -108,8 +103,8 @@ export function hasMetadata(values: Record<string, unknown> | undefined) {
 
 export function metadataList(values: Record<string, string | number | boolean> = {}) {
 	const entries = Object.entries(values)
-	return html`<span class="sc-chips" aria-label="Metadata"
-		>${entries.map(([key, value]) => html`<span class="sc-chip">${key}=${String(value)}</span>`)}</span
+	return html`<span class="e84-chips" aria-label="Metadata"
+		>${entries.map(([key, value]) => html`<span class="e84-chip">${key}=${String(value)}</span>`)}</span
 	>`
 }
 

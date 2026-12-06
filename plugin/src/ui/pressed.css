@@ -1,28 +1,8 @@
-.sc-btn.is-primary:active {
-	background: var(--ink);
-	border-color: var(--ink);
-	filter: brightness(0.85);
-}
-.sc-row:active,
-.sc-plan:active,
-tbody tr:active {
-	background: var(--hair);
-}
-.sc-row > .sc-c-cb:hover {
-	background: var(--hair);
-}
-.sc-row > .sc-c-cb:active {
-	background: var(--edge-soft);
-}
-.sc-chips a:hover {
-	background: var(--row-hover);
-}
-.sc-chips a:active,
-.sc-bar-nav a:active {
-	background: var(--hair);
-	border-color: var(--ink);
+.e84-row:active,
+.e84-planrow:active,
+.e84-table tbody tr:active {
+	background: var(--hover);
 }
 main a:active {
 	color: var(--ink);
-	text-decoration-thickness: 2px;
 }

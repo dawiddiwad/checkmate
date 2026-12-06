@@ -1,52 +1,57 @@
-.sc-notice {
+.e84-notice {
 	display: flex;
-	align-items: flex-start;
 	gap: var(--space-3);
-	margin: 0;
-	padding: var(--space-3) var(--space-4);
-	border: var(--hairline) solid var(--edge);
-	background: var(--surface);
+	align-items: baseline;
+	padding: var(--space-1) var(--space-4);
+	border: var(--frame-single) var(--rule);
+	background: var(--glass);
 	color: var(--ink);
-	font: 400 14px/20px var(--font-sans);
 }
-.sc-notice > p {
-	flex: 1;
+.e84-notice__mark {
+	white-space: pre;
+	flex: none;
+}
+.e84-notice__text {
 	min-width: 0;
+	text-transform: none;
 }
-.sc-notice.is-ok {
-	background: var(--pass-soft);
-	border-color: var(--pass);
+.e84-notice--info .e84-notice__mark {
+	color: var(--muted);
 }
-.sc-notice.is-error {
-	background: var(--fail-soft);
-	border-color: var(--fail);
+.e84-notice--info .e84-notice__mark::before {
+	content: '[i]' / '';
 }
-.toast {
-	position: fixed;
-	z-index: 95;
-	left: 0;
-	right: 0;
-	bottom: calc(var(--bar-h) + env(safe-area-inset-bottom, 0px) + var(--bulk-h, 0px) + var(--say-h, 0px));
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--space-2);
-	min-height: var(--bar-h);
-	padding: var(--space-1) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-1)
-		max(var(--space-4), env(safe-area-inset-left, 0px));
-	border-top: 1px solid var(--hair);
-	background: var(--surface);
-	color: var(--ink);
-	font: 500 12px/16px var(--font-mono);
-	letter-spacing: 0.05em;
+.e84-notice--warn .e84-notice__mark::before {
+	content: '[!]' / '';
 }
-:root:has(.toast) {
-	--dock-h: 48px;
+.e84-notice--success {
+	border-color: var(--amber);
 }
-.toast[hidden] {
+.e84-notice--success .e84-notice__mark::before {
+	content: '[█]' / '';
+}
+.e84-notice--warn {
+	border-color: var(--amber);
+}
+.e84-notice--error {
+	border-color: var(--flare);
+	color: var(--fail);
+}
+.e84-notice--error .e84-notice__mark::before {
+	content: '[X]' / '';
+}
+.e84-crt .e84-notice--error {
+	text-shadow: var(--glow-flare);
+}
+.e84-notice--toast {
+	position: absolute;
+	z-index: 60;
+	right: var(--space-6);
+	bottom: 84px;
+	max-width: min(640px, calc(100% - 2 * var(--space-6)));
+	box-shadow: var(--block-shadow-sm);
+	text-transform: none;
+}
+.e84-notice--toast.gone {
 	display: none;
-}
-.toast.gone {
-	opacity: 0;
-	transition: opacity 0.3s;
 }

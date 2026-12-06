@@ -99,29 +99,47 @@ export function markKindOf(state: string | null): MarkKind {
 	return (state && statusKinds[state]) || 'none'
 }
 
-function mark(kind: MarkKind) {
-	return `sc-mark is-${kind}`
+const markNames: Record<MarkKind, string> = {
+	run: 'testing',
+	pass: 'accepted',
+	fail: 'failed',
+	crit: 'critical',
+	you: 'blocks',
+	triage: 'triage',
+	approve: 'approve',
+	question: 'question',
+	stop: 'stopped',
+	none: 'notrun',
+}
+
+export function markGlyph(kind: MarkKind) {
+	return html`<span class="e84-mark e84-mark--${markNames[kind]}" aria-hidden="true"></span>`
+}
+
+function status(kind: MarkKind, label: Html | string | number, attrs: Attrs) {
+	return html`<span class="e84-status" data-kind="${kind}" ${attributes(attrs)}
+		>${markGlyph(kind)}<span class="e84-mark__word">${label}</span></span
+	>`
 }
 
 export function statusMark({ state, label = labels[state] ?? sentence(state) }: { state: string; label?: string }) {
-	return html`<span class="${mark(markKindOf(state))}" data-status="${state}">${label}</span>`
+	return status(markKindOf(state), label, { 'data-status': state })
 }
 
 export function statusWord({ state, label }: { state: string; label: Html | string }) {
-	return html`<span class="${mark(markKindOf(state))}" title="${words(state)}">${label}</span>`
+	return status(markKindOf(state), label, { title: words(state) })
 }
 
 const countOrder = ['passed', 'failed', 'inconclusive', 'error', 'blocked', 'not_run'] as const
 
 export function statusCounts({ counts }: { counts: Record<string, number> }) {
 	const shown = countOrder.filter((key) => counts[key])
-	if (!shown.length) return html`<span class="sc-muted">no outcomes yet</span>`
-	return html`<span class="sc-counts"
-		>${shown.map(
-			(key) =>
-				html`<span class="${mark(markKindOf(key))}" title="${counts[key]} ${words(key)}"
-					>${counts[key]}<span class="sc-sr"> ${words(key)}</span></span
-				>`
+	if (!shown.length) return html`<span class="e84-muted">no outcomes yet</span>`
+	return html`<span class="e84-counts"
+		>${shown.map((key) =>
+			status(markKindOf(key), html`${counts[key]}<span class="e84-sr"> ${words(key)}</span>`, {
+				title: `${counts[key]} ${words(key)}`,
+			})
 		)}</span
 	>`
 }
@@ -170,10 +188,9 @@ export type WordMark = {
 }
 
 export function wordMark({ state, label, title, attrs }: WordMark) {
-	const look = plainWords.includes(state) ? 'sc-word' : mark(wordKinds[state] ?? 'question')
-	return html`<span class="${look}" ${title === undefined ? '' : html`title="${title}"`} ${attributes(attrs)}
-		>${label}</span
-	>`
+	if (plainWords.includes(state))
+		return html`<span class="e84-word" ${attributes({ title, ...attrs })}>${label}</span>`
+	return status(wordKinds[state] ?? 'question', label, { title, ...attrs })
 }
 
 export const statusStates = Object.keys(statusKinds)

@@ -1,74 +1,51 @@
-details.menu {
+.e84-menu {
 	position: relative;
 	display: inline-block;
 }
-details.menu > summary {
-	list-style: none;
-}
-details.menu > summary::-webkit-details-marker {
-	display: none;
-}
-.menu-list {
+.e84-menu__list {
 	position: absolute;
-	z-index: 40;
-	top: calc(100% + 4px);
-	min-width: 220px;
-	max-width: calc(100vw - 32px);
-	overflow-y: auto;
-	padding: var(--space-1);
-	border: 1px solid var(--edge);
-	background: var(--surface);
-}
-.menu-list a {
+	z-index: 55;
+	right: 0;
+	top: 100%;
+	min-width: 28ch;
 	display: flex;
+	flex-direction: column;
+	border: var(--frame-double) var(--amber);
+	background: var(--glass);
+	box-shadow: var(--block-shadow-sm);
+	padding: var(--space-1) 0;
+}
+.e84-menu.is-up .e84-menu__list {
+	top: auto;
+	bottom: 100%;
+}
+.e84-menu__list :is(a, button) {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--space-4);
+	min-height: var(--row-h);
 	align-items: center;
-	gap: var(--space-2);
-	height: 32px;
-	padding: 0 var(--space-2);
-	text-decoration: none;
-	font: 500 12px/16px var(--font-mono);
-}
-.menu-list a:hover {
-	background: var(--row-hover);
-}
-.menu-note {
-	padding: var(--space-1) var(--space-2);
-	font: 400 12px/16px var(--font-sans);
-	color: var(--muted);
-}
-.menu-list a:active,
-.menu-list button:active {
-	background: var(--surface-2);
-}
-.menu-list button {
-	display: flex;
-	width: 100%;
-	height: 32px;
-	padding: 0 var(--space-2);
+	padding: 0 var(--space-4);
 	border: 0;
-	background: none;
-	color: inherit;
-	font: 500 12px/16px var(--font-mono);
-	text-align: left;
+	background: transparent;
+	color: var(--ink);
+	white-space: nowrap;
 	cursor: pointer;
+	text-align: left;
 }
-.menu-list button:hover {
-	background: var(--row-hover);
+.e84-menu__list :is(a, button):is(:hover, :focus-visible) {
+	background: var(--amber);
+	color: var(--on-fill);
+	text-shadow: none;
+	outline: none;
 }
-@media (max-width: 760px) {
-	.menu-list a,
-	.menu-list button {
-		display: inline-flex;
-		align-items: center;
-		min-height: 40px;
-	}
+.e84-menu__list :is(a, button):is(:hover, :focus-visible) * {
+	color: inherit;
 }
-
-@media (max-width: 760px) {
-	.menu-list {
-		min-width: 160px;
-	}
-	.menu-list :is(a, button) {
-		width: 100%;
-	}
+.e84-menu__note {
+	padding: var(--space-1) var(--space-4) 0;
+	border-top: var(--frame-single) var(--rule-faint);
+	color: var(--muted);
+	text-transform: none;
+	white-space: normal;
 }

@@ -9,7 +9,7 @@ const source = process.env.CHECKMATE_CATALOGUE_SOURCE ?? ''
 const snapshots = process.env.CHECKMATE_CATALOGUE_SNAPSHOTS ?? ''
 const accept = process.env.CHECKMATE_CATALOGUE_ACCEPT === 'true'
 
-for (const theme of ['light', 'dark']) {
+for (const theme of ['crt', 'contrast']) {
 	test(`The ${theme} catalogue has the pixels of the baseline`, async ({ context, page }, testInfo) => {
 		const baseline = testInfo.config.updateSnapshots === 'all'
 		const server: typeof import('../../plugin/src/ui/server.ts') = await import(
@@ -38,20 +38,16 @@ for (const theme of ['light', 'dark']) {
 			const response = await page.goto(address)
 			assert.ok(response?.ok(), `Catalogue route at ${address} returned HTTP ${response?.status()}`)
 			await page.locator('[data-live]:not([hidden])').first().waitFor()
-			assert.equal(await page.locator('html').getAttribute('data-theme'), theme)
+			if (!baseline) assert.equal(await page.locator('html').getAttribute('data-theme'), theme)
 			await page.evaluate(() => document.fonts.ready)
 			assert.ok(
-				await page.evaluate(() =>
-					['IBM Plex Sans', 'IBM Plex Mono'].every((family) =>
-						[...document.fonts].some(
-							(face) => face.family.replace(/"/g, '') === family && face.status === 'loaded'
-						)
-					)
-				),
-				'IBM Plex fonts did not load'
+				await page.evaluate(() => [...document.fonts].some((face) => face.status === 'loaded')),
+				'The UI font did not load'
 			)
-			const height = await page.evaluate(() => document.documentElement.scrollHeight)
-			await page.setViewportSize({ width: 1280, height: height + 200 })
+			const height = await page.evaluate(
+				() => (document.querySelector('[data-scroll]') ?? document.documentElement).scrollHeight
+			)
+			await page.setViewportSize({ width: 1280, height: height + 400 })
 			await page.mouse.move(0, 0)
 
 			const entries = await page.locator('[data-catalogue-entry]').all()

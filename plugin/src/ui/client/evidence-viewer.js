@@ -57,7 +57,7 @@ function openViewer(link) {
 		download.setAttribute('download', link.dataset.name ?? '')
 	}
 	for (const tools of viewer.querySelectorAll('[data-viewer-tools]'))
-		tools.hidden = tools.dataset.targeterTools !== kind
+		tools.hidden = tools.dataset.viewerTools !== kind
 	viewerImage.hidden = kind !== 'image'
 	viewerText.hidden = kind !== 'text'
 	viewerNote.hidden = true

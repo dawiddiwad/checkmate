@@ -2188,7 +2188,14 @@ function isLost(item: ClaimProcesses) {
 export function endLostProcesses(store: Store, only?: string): ClaimProcesses[] {
 	return ownedRecords(store)
 		.filter((record) => only === undefined || record.workId === only)
-		.map((record) => endClaimProcesses(store, record.workId, record.claim))
+		.map((record): ClaimProcesses => {
+			try {
+				return endClaimProcesses(store, record.workId, record.claim)
+			} catch (error) {
+				if (isBusy(error)) throw error
+				return { ...record, left: [], unproven: [], unknown: (error as Error).message }
+			}
+		})
 		.filter((item) => isLost(item) || item.stray)
 }
 

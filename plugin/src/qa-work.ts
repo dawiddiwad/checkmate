@@ -26,6 +26,7 @@ import {
 	requirePermanentSelection,
 	runOutcomes,
 	runState,
+	runLeaseReason,
 } from './runs.ts'
 import { routeOf, ruleTokens, testerRulesText, workspaceEnv } from './settings.ts'
 import { selectedHarness } from './pi.ts'
@@ -87,11 +88,12 @@ export function noNeeds(): undefined {
 // The QA worker of qa.plan looks at the application, so it needs a slot of its instance and one account. It prepares
 // no data.
 export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
-	const { planId, instance } = work.input as WorkQaPlan
+	const { planId, instance, build } = work.input as WorkQaPlan
 	const { profile } = planRequest(store, planId).target
 	return {
 		targetId: profile.targetId,
 		instanceId: instance,
+		build,
 		testers: 1,
 		markerId: planId,
 		prepares: false,
@@ -110,6 +112,7 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 	return {
 		targetId: run.target_id,
 		instanceId: run.instance_id,
+		build: run.application_build,
 		testers: 1,
 		markerId: runId,
 		prepares: true,
@@ -249,10 +252,12 @@ export function executeCheck(store: Store, work: WorkBody) {
 	if (currentAttempt(store, runId) !== attempt)
 		return [`Run ${runId} is not in attempt ${attempt}, which work ${work.workId} was requested for.`]
 	const counted = countedOutcomes(store, work, runId)
-	const open = runState(store, runId).request.selectedTestIds.filter((testId) => !counted.includes(testId))
-	return open.length
-		? [`Run ${runId} has selected tests with no outcome under work ${work.workId}: ${open.join(', ')}.`]
-		: []
+	const run = runState(store, runId)
+	const open = run.request.selectedTestIds.filter((testId) => !counted.includes(testId))
+	if (open.length)
+		return [`Run ${runId} has selected tests with no outcome under work ${work.workId}: ${open.join(', ')}.`]
+	const reason = runLeaseReason(store, run, work.workId)
+	return reason ? [reason] : []
 }
 
 function replyText(reply: unknown, field: string) {

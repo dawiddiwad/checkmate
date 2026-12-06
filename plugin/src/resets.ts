@@ -9,6 +9,7 @@ import { completed, execute, one, write } from './store.ts'
 import { addStarted, bornOf, endOwned, hold, ownerEnv, runHeld, startOwned } from './processes.ts'
 import type { Ran } from './processes.ts'
 import type { Env } from './sessions.ts'
+import { checkmateScript } from './sessions.ts'
 
 export type Reset = NonNullable<Profile['reset']>
 
@@ -79,13 +80,8 @@ function hookResult(command: string[], seconds: number, phase: string, ran: Ran)
 	return { ok: false, reason: `The ${phase} command ${command.join(' ')} ${why}.` }
 }
 
-// The prepare command at the grant of a lease. This is the one path for each consumer: a built-in consumer
-// keeps its claim while the command runs, and the CLI waits for it in prepareInChild. The command is a held
-// child with the environment of the caller, and it has the mark of its hook (key is its slot lease). The
-// record of the hook names the child by its process ID. At its time limit, or when the signal aborts,
-// endHook ends the child and each process with the mark: SIGTERM, then SIGKILL. So a command that ignores
-// SIGTERM still ends, and the slot is free only when no process of the hook lives.
-export function runPrepareHook(
+export function runHook(
+	phase: Phase,
 	workspace: string,
 	command: string[],
 	marker: string,
@@ -102,11 +98,20 @@ export function runPrepareHook(
 			env: { ...env, CHECKMATE_MARKER: marker, [hookName]: token },
 		})
 		hold(child)
-		if (child.pid !== undefined) addStarted(hookFile(workspace, key, 'prepare'), child.pid)
+		if (child.pid !== undefined) addStarted(hookFile(workspace, key, phase), child.pid)
 		let stdout = ''
 		let started = true
+		let stopped = false
 		let timedOut = false
-		const stop = () => endHook(workspace, key, 'prepare')
+		const stop = () => {
+			stopped = true
+			const left = endHook(workspace, key, phase)
+			child.stdout.destroy()
+			if (left) {
+				child.unref()
+				finish(null)
+			}
+		}
 		const timer = setTimeout(() => {
 			timedOut = true
 			stop()
@@ -117,12 +122,55 @@ export function runPrepareHook(
 			if (stdout.length < hookOutputBytes) stdout += text
 		})
 		child.once('error', () => (started = false))
-		child.once('close', (status) => {
+		function finish(status: number | null) {
 			clearTimeout(timer)
 			signal.removeEventListener('abort', stop)
-			resolve(hookResult(command, seconds, 'prepare', { started, status, stdout, timedOut }))
-		})
+			resolve(hookResult(command, seconds, phase, { started, status: stopped ? null : status, stdout, timedOut }))
+		}
+		child.once('close', finish)
+		if (signal.aborted) stop()
 	})
+}
+
+type HookJob = {
+	phase: Phase
+	workspace: string
+	command: string[]
+	marker: string
+	seconds: number
+	token: string
+	leaseId: string
+}
+
+export const hookChildArgs = ['lease', 'hook', '--child']
+
+export function runHookInChild(job: HookJob): HookResult {
+	const ran = spawnSync(process.execPath, [checkmateScript(), ...hookChildArgs], {
+		cwd: job.workspace,
+		input: JSON.stringify(job),
+		encoding: 'utf8',
+		stdio: ['pipe', 'pipe', 'inherit'],
+	})
+	try {
+		return JSON.parse(ran.stdout) as HookResult
+	} catch {
+		return { ok: false, reason: `The ${job.phase} command ${job.command.join(' ')} did not start.` }
+	}
+}
+
+export async function hookChild(input: string) {
+	const { phase, workspace, command, marker, seconds, token, leaseId } = JSON.parse(input) as HookJob
+	const result = await runHook(
+		phase,
+		workspace,
+		command,
+		marker,
+		new AbortController().signal,
+		seconds,
+		token,
+		leaseId
+	)
+	process.stdout.write(JSON.stringify(result))
 }
 
 const prepareRecovery =
@@ -356,17 +404,20 @@ export function settleCleanups(store: Store, ids: string[], operation?: Operatio
 			continue
 		}
 		startHook(store.workspace, key, 'cleanup', taken.token)
-		const result = spawnSync(debt.command[0], debt.command.slice(1), {
-			cwd: debt.workspace,
-			encoding: 'utf8',
-			timeout: debt.timeoutSeconds * 1000,
-			env: { ...process.env, CHECKMATE_MARKER: debt.marker, [hookName]: token },
+		const result = runHookInChild({
+			phase: 'cleanup',
+			workspace: debt.workspace,
+			command: debt.command,
+			marker: debt.marker,
+			seconds: debt.timeoutSeconds,
+			token,
+			leaseId: key,
 		})
 		const left = endHook(store.workspace, key, 'cleanup')
 		const mine = (entry: OwedCleanup) => entry.leaseId === key && entry.settling?.token === token
 		if (left) fail(`still runs: ${left}`)
-		else if (result.status !== 0) {
-			fail(`exited ${result.status}`)
+		else if (!result.ok) {
+			failures.push(`${listed.id}: ${result.reason}`)
 			changeOwed(store, (items) =>
 				items.map((entry) => {
 					if (!mine(entry)) return entry

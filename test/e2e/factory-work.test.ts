@@ -475,6 +475,53 @@ test('F2: a redeploy is refused while a test uses the instance — a live lease 
 	])
 })
 
+test('Factory cannot redeploy an instance with a queued plan, and a follow-up cannot lease its instance after a redeploy.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, open, explore, claim, finish, lease, state, entry, app } = ready
+	await ok(['target', 'instance', 'add', 'shop', 'stage', '--entry', `${entry}=${app.baseUrl}`, '--build', 'b1'])
+	await open('explored')
+	const initial = await explore('explored', 'b1', '--instance', 'stage')
+	const tester = await claim(initial.workId)
+	assert.equal((await lease(tester)).body.lease, 'granted')
+	await ok(
+		['explore', 'log', initial.explorationId],
+		JSON.stringify([{ kind: 'question', id: 'Q1', question: 'Does the discount stack?' }])
+	)
+	assert.equal((await finish(tester, JSON.parse(finished))).code, 0)
+	await ok([
+		'gap',
+		'answer',
+		'explored',
+		'oracle/Q1',
+		'--kind',
+		'clarify',
+		'--value',
+		'Yes.',
+		'--source',
+		'oracle',
+		'--rationale',
+		'Product decision.',
+	])
+	await open('queued', '--mode', 'plan', '--build', 'b1')
+	const plan = await ok(['qa', 'plan', 'queued', '--build', 'b1', '--instance', 'stage'])
+	await open('next', '--mode', 'plan', '--build', 'b2')
+	const build = await ok(['factory', 'build', 'next'])
+	const factoryToken = await claim(build.workId, 'dev')
+	const delivery = { build: 'b2', instanceId: 'stage' }
+	const refused = await finish(factoryToken, delivery)
+	assert.equal(refused.code, 1, refused.output)
+	assert.ok(refused.body.reasons.join(' ').includes(`work ${plan.workId} (qa.plan) is open`), refused.output)
+	await ok(['work', 'cancel', plan.workId, '--reason', 'The build will change.'])
+	assert.equal((await finish(factoryToken, delivery)).code, 0)
+	const follow = await ok(['explore', 'follow', initial.explorationId])
+	const stale = await lease(await claim(follow.workId))
+	assert.equal(stale.code, 1, stale.output)
+	assert.match(stale.output, /Instance shop\/stage serves build b2\. This work needs build b1\./)
+	assert.equal(await state(follow.workId), 'failed')
+})
+
 test('F2: a redeploy is refused while the Factory cleanup of a grant on the instance is not done — the reason names the cleanup work, nothing is written, and after the cleanup the same finish passes.', async ({
 	t,
 }) => {
@@ -1073,6 +1120,37 @@ test('Link retestAfterBuild: off, a delivered fix requests nothing; on, a delive
 	const input = JSON.parse(String(body.body)).input
 	assert.deepEqual([input.build, input.instance], ['b3', 'three'])
 	assert.equal(await requestedBy(ready, String(retest.work_id)), 'checkmate:link:retestAfterBuild')
+})
+
+test('A cancelled linked retest without evidence leaves the Factory delivery testable and requests no duplicate fix.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, run, finish, entry, app, claim, works } = ready
+	await claimed(ready, 'p1')
+	await linked(ready, { retestAfterBuild: true })
+	const fix = await ok(['factory', 'fix', 'p1'])
+	const delivery = await finish(await claim(fix.workId, 'dev'), {
+		build: 'b2',
+		instanceId: 'two',
+		instance: { entries: { [entry]: app.baseUrl } },
+	})
+	assert.equal(delivery.code, 0, delivery.output)
+	const retest = (await works('qa.explore')).find((work) => work.cause === fix.workId)!
+	await ok(['work', 'cancel', String(retest.work_id), '--reason', 'The tester was unavailable.'])
+	const { state, next } = await ok(['status', 'p1'])
+	assert.equal(state, 'needs_retest')
+	assert.ok(
+		next.some((line: string) => line.includes('--build b2 --instance two')),
+		next.join('\n')
+	)
+	await run(['factory', 'fix', 'p1'])
+	assert.equal((await works('factory.fix')).length, 1)
+	const retry = await ready.explore('p1', 'b2', '--instance', 'two')
+	await ok(['explore', 'log', retry.explorationId], JSON.stringify([{ kind: 'note', text: 'Read the quote.' }]))
+	assert.equal((await finish(await claim(retry.workId), JSON.parse(finished))).code, 0)
+	await ok(['factory', 'fix', 'p1'])
+	assert.equal((await works('factory.fix')).length, 2)
 })
 
 test('Link retestAfterBuild: a delivered fix of a run begins one retest run on the new build and instance and requests its qa.execute.', async ({

@@ -16518,7 +16518,7 @@ function hookResult(command, seconds, phase, ran) {
   const why = ran.timedOut ? `timed out after ${seconds} seconds` : !ran.started || ran.status === null ? "did not start" : `exited with code ${ran.status}`;
   return { ok: false, reason: `The ${phase} command ${command.join(" ")} ${why}.` };
 }
-function runPrepareHook(workspace2, command, marker, signal, seconds, token, key2, env = { ...process.env, ...ownerEnv() }) {
+function runHook(phase, workspace2, command, marker, signal, seconds, token, key2, env = { ...process.env, ...ownerEnv() }) {
   return new Promise((resolve12) => {
     const child = spawn4(command[0], command.slice(1), {
       cwd: workspace2,
@@ -16526,11 +16526,20 @@ function runPrepareHook(workspace2, command, marker, signal, seconds, token, key
       env: { ...env, CHECKMATE_MARKER: marker, [hookName]: token }
     });
     hold(child);
-    if (child.pid !== void 0) addStarted(hookFile(workspace2, key2, "prepare"), child.pid);
+    if (child.pid !== void 0) addStarted(hookFile(workspace2, key2, phase), child.pid);
     let stdout = "";
     let started = true;
+    let stopped = false;
     let timedOut = false;
-    const stop = () => endHook(workspace2, key2, "prepare");
+    const stop = () => {
+      stopped = true;
+      const left = endHook(workspace2, key2, phase);
+      child.stdout.destroy();
+      if (left) {
+        child.unref();
+        finish3(null);
+      }
+    };
     const timer = setTimeout(() => {
       timedOut = true;
       stop();
@@ -16541,12 +16550,42 @@ function runPrepareHook(workspace2, command, marker, signal, seconds, token, key
       if (stdout.length < hookOutputBytes) stdout += text3;
     });
     child.once("error", () => started = false);
-    child.once("close", (status) => {
+    function finish3(status) {
       clearTimeout(timer);
       signal.removeEventListener("abort", stop);
-      resolve12(hookResult(command, seconds, "prepare", { started, status, stdout, timedOut }));
-    });
+      resolve12(hookResult(command, seconds, phase, { started, status: stopped ? null : status, stdout, timedOut }));
+    }
+    child.once("close", finish3);
+    if (signal.aborted) stop();
   });
+}
+var hookChildArgs = ["lease", "hook", "--child"];
+function runHookInChild(job) {
+  const ran = spawnSync4(process.execPath, [checkmateScript(), ...hookChildArgs], {
+    cwd: job.workspace,
+    input: JSON.stringify(job),
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "inherit"]
+  });
+  try {
+    return JSON.parse(ran.stdout);
+  } catch {
+    return { ok: false, reason: `The ${job.phase} command ${job.command.join(" ")} did not start.` };
+  }
+}
+async function hookChild(input) {
+  const { phase, workspace: workspace2, command, marker, seconds, token, leaseId } = JSON.parse(input);
+  const result = await runHook(
+    phase,
+    workspace2,
+    command,
+    marker,
+    new AbortController().signal,
+    seconds,
+    token,
+    leaseId
+  );
+  process.stdout.write(JSON.stringify(result));
 }
 var prepareRecovery = "Checkmate started no test. Run the prepare command by hand, read its output, and fix it. Then start again.";
 async function runPrepareHeld(workspace2, reset, marker, env) {
@@ -16699,17 +16738,20 @@ function settleCleanups(store, ids2, operation) {
       continue;
     }
     startHook(store.workspace, key2, "cleanup", taken.token);
-    const result = spawnSync4(debt.command[0], debt.command.slice(1), {
-      cwd: debt.workspace,
-      encoding: "utf8",
-      timeout: debt.timeoutSeconds * 1e3,
-      env: { ...process.env, CHECKMATE_MARKER: debt.marker, [hookName]: token }
+    const result = runHookInChild({
+      phase: "cleanup",
+      workspace: debt.workspace,
+      command: debt.command,
+      marker: debt.marker,
+      seconds: debt.timeoutSeconds,
+      token,
+      leaseId: key2
     });
     const left = endHook(store.workspace, key2, "cleanup");
     const mine = (entry2) => entry2.leaseId === key2 && entry2.settling?.token === token;
     if (left) fail2(`still runs: ${left}`);
-    else if (result.status !== 0) {
-      fail2(`exited ${result.status}`);
+    else if (!result.ok) {
+      failures.push(`${listed2.id}: ${result.reason}`);
       changeOwed(
         store,
         (items2) => items2.map((entry2) => {
@@ -19579,7 +19621,7 @@ var exploration_schema_default = {
 };
 
 // plugin/src/leases.ts
-import { spawn as spawn6, spawnSync as spawnSync6 } from "node:child_process";
+import { spawn as spawn6 } from "node:child_process";
 
 // plugin/src/cleanups.ts
 function settleEnded(store) {
@@ -19595,12 +19637,11 @@ function owedLines(store) {
 
 // plugin/src/leases.ts
 var leaseRetrySeconds = 5;
-var recoverSeconds = 120;
 var leasesSubject = "leases";
 var leasesActor = "checkmate:leases";
 var steps2 = ["requested", "granted", "preparing", "prepared", "prepare_failed", "released", "refused"];
 var stepColumns = steps2.map(
-  (step) => `(SELECT json_object('at', e.at, 'detail', json(e.detail)) FROM lease_events e
+  (step) => `(SELECT json_object('at', e.at, 'operationId', e.operation_id, 'detail', json(e.detail)) FROM lease_events e
 				WHERE e.lease_id = l.lease_id AND e.step = '${step}' ORDER BY e.rowid DESC LIMIT 1) AS ${step}`
 ).join(", ");
 var has = (step) => `EXISTS (SELECT 1 FROM lease_events e WHERE e.lease_id = l.lease_id AND e.step = '${step}')`;
@@ -19824,7 +19865,7 @@ function openCleanup(store, slot, now) {
   return open ? { workId: open.body.workId, state: open.state.state } : null;
 }
 function sameGrant(a, b) {
-  return a.granted?.at === b.granted?.at;
+  return a.granted?.operationId === b.granted?.operationId;
 }
 function slotOf(store, lease) {
   if (lease.kind === slotKind) return lease;
@@ -19855,7 +19896,15 @@ function holds(store, instance) {
     const slot = slotOf(store, lease);
     if (!lease.released) return [{ lease, why: "held", prepare: slot && prepareWork(store, slot, /* @__PURE__ */ new Date()) }];
     const fence3 = fences.find((item) => item.workId === lease.workId && item.claim === lease.claim);
-    if (fence3) return [{ lease, why: "fence", detail: fence3.cause }];
+    if (fence3)
+      return [
+        {
+          lease,
+          why: "fence",
+          detail: fence3.cause,
+          fenceUntil: Date.parse(fence3.endedAt) + fence3.seconds * 1e3
+        }
+      ];
     const prepare2 = slot && prepareLives(store, slot);
     if (prepare2) return [{ lease, why: "prepare", detail: prepare2 }];
     if (records.some((record2) => record2.workId === lease.workId && record2.claim === lease.claim))
@@ -19915,6 +19964,13 @@ function instanceHolds(store, targetId, instanceId) {
 function sameRequest(a, b) {
   return a.workId === b.workId && a.claim === b.claim;
 }
+function instanceRequiresLease(store, targetId, instanceId, reset) {
+  const profile = targetRevision(store, targetId).profile;
+  const instance = findInstance(store, targetId, instanceId);
+  return slotsOf(reset, instance.slots) !== null || slotsOf(profile.reset, instance.slots) !== null || Object.keys(profile.leases ?? {}).length > 0 || holds(store, { targetId, instanceId }).some(
+    ({ lease }) => lease.kind !== slotKind || typeof lease.granted?.detail.slots === "number"
+  );
+}
 function queue(store, targetId, instanceId) {
   const waiting = leases(store, `l.target_id = ? AND l.instance_id = ? AND ${waitingRows}`, targetId, instanceId);
   return waiting.filter((lease, index2) => waiting.findIndex((other) => sameRequest(other, lease)) === index2);
@@ -19927,7 +19983,7 @@ function slotCapacity(store, own, reset, held2) {
   ].filter((limit) => typeof limit === "number");
   return limits.length ? Math.min(...limits) : null;
 }
-function availability(store, own, units, reset) {
+function availability(store, own, units, reset, now) {
   const waiting = queue(store, own.targetId, own.instanceId);
   const ahead = waiting.slice(
     0,
@@ -19969,7 +20025,9 @@ function availability(store, own, units, reset) {
     position: 1,
     // A hold that is not a live lease ends when the recovery ends the processes and runs the cleanup. The
     // recovery does not do the open cleanup work of Factory.
-    recoverable: blocking.some((hold2) => hold2.why !== "held" && hold2.why !== "fence" && !hold2.cleanup)
+    recoverable: blocking.some(
+      (hold2) => hold2.why === "fence" ? hold2.fenceUntil <= now : hold2.why !== "held" && !hold2.cleanup
+    )
   };
 }
 function unitsOf(rows3) {
@@ -19998,8 +20056,11 @@ function readySlot(store, workId, targetId, instanceId) {
     return !prepares || Boolean(slot.prepared);
   });
 }
+function latestSlot(store, markerId) {
+  return leases(store, `l.marker_id = ? AND l.kind = ? AND ${has("granted")}`, markerId, slotKind).at(-1);
+}
 function preparedFacts(store, markerId) {
-  return leases(store, `l.marker_id = ? AND ${has("prepared")}`, markerId).at(-1)?.prepared?.detail.facts;
+  return latestSlot(store, markerId)?.prepared?.detail.facts;
 }
 function workNeed(store, body) {
   return Object.hasOwn(workTypes, body.type) ? workTypes[body.type].needs?.(store, body) : void 0;
@@ -20135,6 +20196,19 @@ function plusSeconds(at2, seconds) {
 }
 function decideRequest(store, body, claim3, operationId, at2) {
   const need = needOf(store, body);
+  const instance = findInstance(store, need.targetId, need.instanceId);
+  if (instance.build !== null && instance.build !== need.build) {
+    const reasons2 = [
+      `Instance ${need.targetId}/${need.instanceId} serves build ${instance.build}. This work needs build ${need.build}.`
+    ];
+    recordWorkFailure(store, body, claim3, "resource_unavailable", reasons2, operationId, at2);
+    return {
+      status: "rejected",
+      subject: body.workId,
+      reasons: reasons2,
+      data: { workId: body.workId, claim: claim3.attempt, lease: "refused", recorded: true }
+    };
+  }
   const own = { workId: body.workId, claim: claim3.attempt, ...need };
   const mine = claimLeases(store, body.workId, claim3.attempt);
   const granted = mine.filter((lease) => leaseState(lease) === "granted");
@@ -20177,7 +20251,7 @@ function decideRequest(store, body, claim3, operationId, at2) {
       data: { ...answer2, lease: "refused", recorded: true }
     };
   }
-  const decided = availability(store, own, plan.units, need.reset);
+  const decided = availability(store, own, plan.units, need.reset, Date.parse(at2));
   if ("wait" in decided)
     return completed(body.workId, {
       ...answer2,
@@ -20197,7 +20271,7 @@ function decideRequest(store, body, claim3, operationId, at2) {
   for (const lease of waiting) {
     const index2 = left.findIndex((grant2) => grant2.kind === lease.kind);
     const [grant] = left.splice(index2, 1);
-    const detail = lease.kind === slotKind ? { resourceId: null, marker, limitAt, prepare: prepare2, slots, ...factory ? { reset: "factory" } : {} } : { resourceId: grant.resourceId };
+    const detail = lease.kind === slotKind ? { resourceId: null, marker, limitAt, prepare: prepare2, slots, ...factory ? { reset: "factory" } : {} } : { resourceId: grant.resourceId, perTester: plan.profile.leases?.[lease.kind]?.per === "tester" };
     addEvent2(store, lease.leaseId, "granted", detail, operationId, at2);
   }
   const slotId = waiting.find((lease) => lease.kind === slotKind).leaseId;
@@ -20332,31 +20406,8 @@ function leaseResources(store, actor, input) {
   const prepare2 = reply2.data.prepare;
   if (reply2.status !== "completed" || !prepare2) return reply2;
   startHook(store.workspace, prepare2.leaseId, "prepare", prepare2.token);
-  const result = prepareInChild(store.workspace, prepare2);
+  const result = runHookInChild({ ...prepare2, workspace: store.workspace, phase: "prepare" });
   return endOfPrepare(store, prepare2, recordPrepared(store, actor, input, prepare2, result));
-}
-function prepareInChild(workspace2, prepare2) {
-  const { command, marker, seconds, token, leaseId } = prepare2;
-  const job = { workspace: workspace2, command, marker, seconds, token, leaseId };
-  const ran = spawnSync6(process.execPath, [checkmateScript(), ...prepareChildArgs], {
-    cwd: workspace2,
-    input: JSON.stringify(job),
-    encoding: "utf8",
-    stdio: ["pipe", "pipe", "inherit"]
-  });
-  try {
-    return JSON.parse(ran.stdout);
-  } catch {
-    return { ok: false, reason: `The prepare command ${command.join(" ")} did not start.` };
-  }
-}
-var prepareChildArgs = ["lease", "prepare", "--child"];
-async function prepareChild(input) {
-  const job = JSON.parse(input);
-  const never = new AbortController().signal;
-  const { workspace: workspace2, command, marker, seconds, token, leaseId } = job;
-  const result = await runPrepareHook(workspace2, command, marker, never, seconds, token, leaseId);
-  process.stdout.write(JSON.stringify(result));
 }
 function endOfPrepare(store, prepare2, reply2) {
   if (reply2.status !== "completed") endHook(store.workspace, prepare2.leaseId, "prepare");
@@ -20371,10 +20422,8 @@ function recoverInChild(workspace2, signal) {
     });
     hold(child);
     const stop = () => signalHeld(child, "SIGTERM");
-    const timer = setTimeout(stop, recoverSeconds * 1e3);
     signal.addEventListener("abort", stop, { once: true });
     const end = () => {
-      clearTimeout(timer);
       signal.removeEventListener("abort", stop);
       resolve12();
     };
@@ -20398,7 +20447,8 @@ async function leaseStep(store, actor, input, inWrite = (write2) => write2()) {
   const prepare2 = reply2.data.prepare;
   if (reply2.status !== "completed" || !prepare2) return reply2;
   startHook(store.workspace, prepare2.leaseId, "prepare", prepare2.token);
-  const result = await runPrepareHook(
+  const result = await runHook(
+    "prepare",
     store.workspace,
     prepare2.command,
     prepare2.marker,
@@ -20515,15 +20565,14 @@ function requestFactoryCleanups(store) {
   }
 }
 function leaseRules(store, markerId, tester = 0) {
-  const latest = leases(store, `l.marker_id = ? AND ${has("granted")}`, markerId).at(-1);
+  const latest = latestSlot(store, markerId);
   if (!latest) return [];
-  const rows3 = claimLeases(store, latest.workId, latest.claim).filter((lease) => lease.granted);
-  const perTester = Object.entries(targetRevision(store, latest.targetId).profile.leases ?? {}).filter(([, rule]) => rule.per === "tester").map(([kind]) => kind);
-  const facts2 = preparedFacts(store, markerId);
+  const rows3 = claimLeases(store, latest.workId, latest.claim).filter((lease) => sameGrant(lease, latest));
+  const facts2 = latest.prepared?.detail.facts;
   const lines2 = facts2 ? [`Facts for this run (from the prepare command, not secrets): ${facts2}`] : [];
   for (const kind of new Set(rows3.filter((lease) => lease.kind !== slotKind).map((lease) => lease.kind))) {
     const ofKind2 = rows3.filter((lease) => lease.kind === kind);
-    const own = perTester.includes(kind) ? [ofKind2[tester] ?? ofKind2[0]] : ofKind2;
+    const own = ofKind2[0].granted.detail.perTester ? [ofKind2[tester] ?? ofKind2[0]] : ofKind2;
     for (const item of own.map((lease) => resourceOf(store, lease)))
       lines2.push(
         [
@@ -20589,7 +20638,8 @@ function leaseBoard(store) {
       store,
       lease,
       unitsOf(rows3),
-      needOf(store, loadWork(store, lease.workId, /* @__PURE__ */ new Date()).body).reset
+      needOf(store, loadWork(store, lease.workId, /* @__PURE__ */ new Date()).body).reset,
+      Date.now()
     );
     return {
       ...workOf(store, lease.workId),
@@ -20707,7 +20757,20 @@ function requestFactoryBuild(store, actor, request3) {
   );
 }
 function fixWorks(store, planId, now = /* @__PURE__ */ new Date()) {
-  const tested = new Set(buildOrder(store, planId).map((item) => item.build));
+  const tested = new Set(
+    all(
+      store,
+      `SELECT x.build FROM explorations x WHERE x.plan_id = ?
+			AND EXISTS (SELECT 1 FROM journal_entries j WHERE j.exploration_id = x.exploration_id)
+		UNION
+		SELECT r.application_build FROM runs r WHERE r.plan_id = ?
+			AND (EXISTS (SELECT 1 FROM assertion_results a WHERE a.run_id = r.run_id AND a.observed IS NOT NULL)
+				OR EXISTS (SELECT 1 FROM evidence e WHERE e.run_id = r.run_id)
+				OR EXISTS (SELECT 1 FROM findings f WHERE f.run_id = r.run_id))`,
+      planId,
+      planId
+    ).map(({ build }) => build)
+  );
   return all(
     store,
     "SELECT work_id FROM work WHERE type = 'factory.fix' AND subject = ? ORDER BY rowid",
@@ -20824,7 +20887,7 @@ function requestFactoryFix(store, actor, request3) {
 function messageOf(error) {
   return error instanceof Error ? error.message : String(error);
 }
-function deliveryCheck(store, work, expected, reply2) {
+function deliveryCheck(store, work, expected, reply2, now) {
   const { planId, targetId } = work.input;
   if (reply2 === null)
     return [
@@ -20848,7 +20911,7 @@ function deliveryCheck(store, work, expected, reply2) {
     reasons2.push(`The instance serves build ${delivery.instance.build}. The reply gives build ${build}.`);
   const instances = instanceList(store, targetId);
   const existing = instances.find((instance) => instance.instanceId === delivery.instanceId);
-  if (existing) reasons2.push(...redeployProblems(store, existing, delivery));
+  if (existing) reasons2.push(...redeployProblems(store, existing, delivery, now));
   else if (!delivery.instance)
     reasons2.push(`Instance ${targetId}/${delivery.instanceId} does not exist. Give its entries in instance.`);
   else
@@ -20873,7 +20936,7 @@ function deliveryCheck(store, work, expected, reply2) {
     );
   return reasons2;
 }
-function redeployProblems(store, instance, delivery) {
+function redeployProblems(store, instance, delivery, now) {
   const { targetId, instanceId } = instance;
   const subject = `${targetId}/${instanceId}`;
   if (instance.retired)
@@ -20894,7 +20957,12 @@ function redeployProblems(store, instance, delivery) {
     targetId,
     instanceId
   ).map((row2) => explorationStatus(store, row2.exploration_id)).filter((status) => runningExploration.includes(status.state));
+  const queued = openWork(store, "qa", now).filter((work) => {
+    const need = workNeed(store, loadWork(store, work.workId, now).body);
+    return need?.targetId === targetId && need.instanceId === instanceId;
+  });
   const uses = [
+    ...queued.map((work) => `work ${work.workId} (${work.type}) is open`),
     ...instanceHolds(store, targetId, instanceId).map((text3) => text3.replace(/\.$/, "")),
     ...startedRuns(store, targetId, instanceId).map((runId) => `run ${runId} is started`),
     ...exploring.map((status) => `exploration ${status.explorationId} is running`)
@@ -20923,14 +20991,14 @@ function deliver(store, work, reply2, operationId) {
   else insertInstance(store, operationId, { targetId, instanceId, instance: { ...delivery.instance, build } });
   return { planId, targetId, build, instanceId, redeployed };
 }
-function buildCheck(store, work, reply2) {
-  return deliveryCheck(store, work, work.input.build, reply2);
+function buildCheck(store, work, reply2, now) {
+  return deliveryCheck(store, work, work.input.build, reply2, now);
 }
 function buildComplete(store, work, reply2, operationId) {
   return deliver(store, work, reply2, operationId);
 }
-function fixCheck(store, work, reply2) {
-  return deliveryCheck(store, work, null, reply2);
+function fixCheck(store, work, reply2, now) {
+  return deliveryCheck(store, work, null, reply2, now);
 }
 function fixComplete(store, work, reply2, operationId) {
   const { claimIds, runIds } = work.input;
@@ -22962,18 +23030,21 @@ function startedRun(store, runId, at2) {
   );
   return run2;
 }
-function dataHooks(reset) {
-  return Boolean(reset && (reset.owner === "factory" || reset.command || reset.cleanup));
+function runLeaseReason(store, run2, workId) {
+  if (run2.request.findingsOf) return void 0;
+  const { run_id: runId, target_id: targetId, instance_id: instanceId, target_revision: revision } = run2.row;
+  if (workId !== void 0 && readySlot(store, workId, targetId, instanceId)) return void 0;
+  if (!instanceRequiresLease(store, targetId, instanceId, targetRevision(store, targetId, revision).profile.reset))
+    return void 0;
+  return `Run ${runId} is on ${targetId}/${instanceId}, which requires a ready lease. A test of the run is recorded only under a claim that holds that lease.`;
 }
 function testedRun(store, runId, at2) {
   const run2 = startedRun(store, runId, at2);
-  if (run2.request.findingsOf || !dataHooks(targetRevision(store, run2.row.target_id, run2.row.target_revision).profile.reset))
-    return run2;
-  const under = store.work?.(at2);
+  const reason = runLeaseReason(store, run2, store.work?.(at2));
   requireCondition(
-    under !== void 0 && readySlot(store, under, run2.row.target_id, run2.row.instance_id),
-    `Run ${runId} is on ${run2.row.target_id}/${run2.row.instance_id}, whose data a hook prepares or cleans at the grant of a lease. A test of the run is recorded only under a claim that holds that lease.`,
-    `Request the work: checkmate qa execute ${runId}. To drive the run by hand, take it (checkmate work take <workId>), run checkmate lease request with its claim token in CHECKMATE_WORK, and record under the same token.`
+    reason === void 0,
+    reason ?? "",
+    `Request the work: checkmate qa execute ${runId}. To drive the run by hand, take it in the UI or claim it with checkmate work claim <workId> --kind human --consumer <name>. Then run checkmate lease request with its claim token in CHECKMATE_WORK and record under the same token.`
   );
   return run2;
 }
@@ -24184,9 +24255,10 @@ function exploreNeeds(store, work) {
   return {
     targetId: row2.target_id,
     instanceId: row2.instance_id,
+    build: row2.build,
     testers: startOf(explorationEvents(store, explorationId))?.explorers ?? 1,
     markerId: explorationId,
-    prepares: work.type === "qa.explore",
+    prepares: true,
     reset: targetRevision(store, row2.target_id, row2.target_revision).profile.reset
   };
 }
@@ -25529,6 +25601,7 @@ function followBrief(questions, workFolder2, seconds, leaseRules2) {
     "",
     "Test the points that these answers decide, on the same build.",
     ...leaseRules2 ? [
+      "Use the prepare facts of this turn. The data of an earlier turn may have been removed.",
       "A leased resource that an earlier turn gave you is not yours now. Do not use it. These lines are for this turn:",
       ...leaseRules2.some((line) => line.startsWith("Leased ")) ? leaseRules2 : [...leaseRules2, "This turn gives you no leased resource."]
     ] : [],
@@ -26086,11 +26159,11 @@ function recordLocked(store, operation, input, plan, env, cwd, started) {
 }
 
 // plugin/src/change.ts
-import { spawnSync as spawnSync7 } from "node:child_process";
+import { spawnSync as spawnSync6 } from "node:child_process";
 import { relative, resolve as resolve3 } from "node:path";
 var refHint = "Give --since a commit, a branch, or a tag of the repository. Give --repo <dir> when the code is in a subfolder. Or give the changed files with --scope.";
 function git(cwd, args) {
-  const out = spawnSync7("git", args, { cwd, encoding: "utf8" });
+  const out = spawnSync6("git", args, { cwd, encoding: "utf8" });
   return out.status === 0 ? out.stdout.trim() : void 0;
 }
 function commit(cwd, ref) {
@@ -26121,7 +26194,7 @@ function changeOf(workspace2, input) {
   };
 }
 function changedFiles(workspace2, change) {
-  const diff = spawnSync7("git", ["diff", "--name-only", ...change.range, "--"], {
+  const diff = spawnSync6("git", ["diff", "--name-only", ...change.range, "--"], {
     cwd: resolve3(workspace2, change.repo),
     encoding: "utf8"
   });
@@ -26137,12 +26210,12 @@ function upstreamBase(repository) {
   const branch = git(repository, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
   const head = commit(repository, "HEAD");
   if (!branch || !head || commit(repository, branch) === head) return void 0;
-  const ancestor = spawnSync7("git", ["merge-base", "--is-ancestor", branch, "HEAD"], { cwd: repository });
+  const ancestor = spawnSync6("git", ["merge-base", "--is-ancestor", branch, "HEAD"], { cwd: repository });
   return ancestor.status === 0 ? branch : void 0;
 }
 
 // plugin/src/explorers.ts
-import { spawn as spawn7, spawnSync as spawnSync8 } from "node:child_process";
+import { spawn as spawn7, spawnSync as spawnSync7 } from "node:child_process";
 import { randomUUID as randomUUID4 } from "node:crypto";
 import {
   existsSync as existsSync7,
@@ -26337,7 +26410,7 @@ function explorationToolFolders(store, explorationId) {
   return toolFolders(store.workspace, tools);
 }
 function topLevelNames(workspace2, ignored) {
-  const status = spawnSync8("git", ["status", "--porcelain", "--untracked-files=normal"], {
+  const status = spawnSync7("git", ["status", "--porcelain", "--untracked-files=normal"], {
     cwd: workspace2,
     encoding: "utf8"
   });
@@ -30777,7 +30850,7 @@ import { readFileSync as readFileSync11 } from "node:fs";
 import { join as join14 } from "node:path";
 
 // plugin/src/modes.ts
-import { spawnSync as spawnSync9 } from "node:child_process";
+import { spawnSync as spawnSync8 } from "node:child_process";
 import { resolve as resolve4 } from "node:path";
 var testModes = actions_schema_default.properties.start_test.properties.mode.enum;
 var storedTestsNone = "none, testers use earlier results when available";
@@ -30804,7 +30877,7 @@ function nextRunId(store) {
   );
 }
 function gitBuild(workspace2) {
-  const head = spawnSync9("git", ["rev-parse", "--short", "HEAD"], { cwd: workspace2, encoding: "utf8" });
+  const head = spawnSync8("git", ["rev-parse", "--short", "HEAD"], { cwd: workspace2, encoding: "utf8" });
   return head.status === 0 ? head.stdout.trim() || void 0 : void 0;
 }
 function dateBuild(now = /* @__PURE__ */ new Date()) {
@@ -33709,7 +33782,7 @@ async function workerStage(run2) {
   return fail(run2, "refused", [...reasons2, `The worker returned ${claimed.status}.`, ...claimed.reasons, ...extra]);
 }
 function checkReasons(store, work) {
-  return workTypes[work.type].check(store, work, null);
+  return workTypes[work.type].check(store, work, null, /* @__PURE__ */ new Date());
 }
 function causeOf(failure) {
   return /deadline/.test(failure.message) ? "deadline" : "agent_unavailable";
@@ -33866,11 +33939,12 @@ function noNeeds() {
   return void 0;
 }
 function planNeeds(store, work) {
-  const { planId, instance } = work.input;
+  const { planId, instance, build } = work.input;
   const { profile } = planRequest(store, planId).target;
   return {
     targetId: profile.targetId,
     instanceId: instance,
+    build,
     testers: 1,
     markerId: planId,
     prepares: false,
@@ -33884,6 +33958,7 @@ function executeNeeds(store, work) {
   return {
     targetId: run2.target_id,
     instanceId: run2.instance_id,
+    build: run2.application_build,
     testers: 1,
     markerId: runId,
     prepares: true,
@@ -33993,8 +34068,12 @@ function executeCheck(store, work) {
   if (currentAttempt(store, runId) !== attempt)
     return [`Run ${runId} is not in attempt ${attempt}, which work ${work.workId} was requested for.`];
   const counted = countedOutcomes(store, work, runId);
-  const open = runState(store, runId).request.selectedTestIds.filter((testId) => !counted.includes(testId));
-  return open.length ? [`Run ${runId} has selected tests with no outcome under work ${work.workId}: ${open.join(", ")}.`] : [];
+  const run2 = runState(store, runId);
+  const open = run2.request.selectedTestIds.filter((testId) => !counted.includes(testId));
+  if (open.length)
+    return [`Run ${runId} has selected tests with no outcome under work ${work.workId}: ${open.join(", ")}.`];
+  const reason = runLeaseReason(store, run2, work.workId);
+  return reason ? [reason] : [];
 }
 function replyText2(reply2, field2) {
   const value2 = reply2?.[field2];
@@ -35890,7 +35969,7 @@ function finishWork(store, actor, input, types = workTypes) {
         `Work type ${body.type} has no completion check in this version.`
       );
       const reply2 = input.reply ?? null;
-      const reasons2 = types[body.type].check(store, body, reply2);
+      const reasons2 = types[body.type].check(store, body, reply2, new Date(at2));
       if (reasons2.length)
         return {
           reply: {
@@ -35911,6 +35990,20 @@ function finishWork(store, actor, input, types = workTypes) {
       };
     }
   );
+}
+function recordWorkFailure(store, body, claim3, cause, reasons2, operationId, at2, detail = {}) {
+  addEvent(
+    store,
+    body.workId,
+    {
+      step: "failed",
+      who: claim3.consumer,
+      detail: { claim: claim3.attempt, tokenSha256: claim3.tokenSha256, cause, reasons: reasons2 }
+    },
+    operationId,
+    at2
+  );
+  workTypes[body.type]?.failed?.(store, body, operationId, at2, reasons2, detail);
 }
 function failWork(store, actor, input, detail = {}) {
   const cause = requireChoice(input.cause, failCauses, "failure cause");
@@ -35938,19 +36031,7 @@ function failWork(store, actor, input, detail = {}) {
         };
       }
       const { body, claim: claim3 } = liveClaim(store, input.token, new Date(at2));
-      addEvent(
-        store,
-        body.workId,
-        {
-          step: "failed",
-          who: claim3.consumer,
-          detail: { claim: claim3.attempt, tokenSha256: claim3.tokenSha256, cause, reasons: input.reasons }
-        },
-        operationId,
-        at2
-      );
-      if (Object.hasOwn(workTypes, body.type))
-        workTypes[body.type].failed?.(store, body, operationId, at2, input.reasons, detail);
+      recordWorkFailure(store, body, claim3, cause, input.reasons, operationId, at2, detail);
       return {
         reply: completed(body.workId, {
           workId: body.workId,
@@ -36359,10 +36440,11 @@ function waitWork(store, workId, seconds) {
   }
 }
 function checkWork(store, workId, reply2, types = workTypes) {
-  const { body } = loadWork(store, workId, /* @__PURE__ */ new Date());
+  const now = /* @__PURE__ */ new Date();
+  const { body } = loadWork(store, workId, now);
   if (!Object.hasOwn(types, body.type)) return { known: false, reasons: [] };
   try {
-    return { known: true, reasons: types[body.type].check(store, body, reply2) };
+    return { known: true, reasons: types[body.type].check(store, body, reply2, now) };
   } catch (error) {
     return { known: true, reasons: [error instanceof Error ? error.message : String(error)] };
   }
@@ -57371,6 +57453,7 @@ data: ${matched.join(",") || "*"}
   const workWatch = setInterval(() => {
     try {
       settleWork(store);
+      settleFences(store);
       endLostProcesses(store);
       requestFactoryCleanups(store);
       const dispatched = dispatchWork(store, launchEnv(), true);
@@ -62948,7 +63031,7 @@ async function main(argv) {
   if (argv[0] === "ui" && !argv.includes("--help")) return serveUi(argv.slice(1));
   if (argv[0] === "work" && argv[1] === "run" && argv[2] && !argv[2].startsWith("--"))
     return runWorkCommand(argv.slice(2));
-  if (argv.join(" ") === prepareChildArgs.join(" ")) return prepareChild(readFileSync19(0, "utf8"));
+  if (argv.join(" ") === hookChildArgs.join(" ")) return hookChild(readFileSync19(0, "utf8"));
   if (argv[0] === "explore" && argv[1] === "end" && argv[3] === "--workspace")
     return endInBackground(argv[4], argv[2], argv[5] === "--explorer" ? argv[6] : void 0, process.env);
   const outcome2 = run(argv, {

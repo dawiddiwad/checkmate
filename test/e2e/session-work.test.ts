@@ -12,7 +12,7 @@ import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { nextActions } from '../../plugin/src/agents.ts'
 import { explorationState } from '../../plugin/src/explorers.ts'
 import { defaultServices, defaultSessionSeconds, saveServices } from '../../plugin/src/settings.ts'
-import { claudeSessionName } from '../../plugin/src/sessions.ts'
+import { claudeSessionName, workspaceRouteToken } from '../../plugin/src/sessions.ts'
 import {
 	claimBuiltinWork,
 	claimWork,
@@ -20,13 +20,15 @@ import {
 	dispatchWork,
 	nextWork,
 	showWork,
+	settleWork,
 	stateOfWork,
 	takeWork,
 	workDetail,
 	workSteps,
 } from '../../plugin/src/work.ts'
-import { leaseBoard, recover } from '../../plugin/src/leases.ts'
+import { leaseBoard, requestLeases } from '../../plugin/src/leases.ts'
 import { createHooks } from '../../plugin/src/ui/hooks.ts'
+import { startUi } from '../../plugin/src/ui/server.ts'
 import { workPage } from '../../plugin/src/ui/screens/work.ts'
 import type { Context } from '../../plugin/src/ui/layout.ts'
 import { claimTokenPath, keepClaimToken, sessionTokenPath } from '../../plugin/src/work-claims.ts'
@@ -794,21 +796,63 @@ test('S13: a silent session: one session period after its last call the claim ha
 }) => {
 	const { workspace, env, run, ok, start, opened, counts } = await session(t)
 	const silent = await start('p1')
-	await ok('explore', 'next', silent.explorationId)
 	const store = opened()
 	const period = defaultSessionSeconds * 1000
-	atTime(new Date(Date.now() + period + 5000), () => recover(store))
+	const endedAt = Date.now() - period - 1000
+	atTime(new Date(endedAt - period - 5000), () => nextActions(store, 'oracle', silent.explorationId, env))
+	atTime(new Date(endedAt), () => settleWork(store))
 	assert.equal(stateOfWork(store, silent.workId), 'expired')
 	const fenced = leaseBoard(store).held.filter((lease) => lease.workId === silent.workId)
 	assert.deepEqual(
 		fenced.map((lease) => [lease.holds, lease.session]),
 		[['fence', 'expired']]
 	)
-	atTime(new Date(Date.now() + 2 * period + 10000), () => recover(store))
+	saveServices(store, 'oracle', { ...defaultServices, qa: { consumer: 'external', name: 'ci' } })
+	await ok(
+		'plan',
+		'open',
+		'polling',
+		'--target',
+		'shop',
+		'--objective',
+		'Wait for the slot.',
+		'--source',
+		'ticket.md',
+		'--mode',
+		'plan'
+	)
+	const queued = await ok('qa', 'plan', 'polling', '--build', 'b1')
+	const waiting = await ok('work', 'claim', queued.workId, '--consumer', 'ci', '--kind', 'external')
+	assert.equal(requestLeases(store, 'ci', { token: waiting.token }).data.recoverable, true)
+	const ui = await startUi({ workspace, defaultActor: 'oracle' })
+	t.after(() => ui.close())
+	await until(
+		() => !leaseBoard(store).held.some((lease) => lease.workId === silent.workId && lease.holds === 'fence'),
+		'The review UI timer did not settle the elapsed fence.',
+		5000
+	)
+	await until(
+		async () => {
+			const response = await fetch(`${ui.url}api/actions/lease_resource`, {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${workspaceRouteToken(workspace, 'qa')}`,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ token: waiting.token }),
+			})
+			assert.ok(response.ok, await response.clone().text())
+			return (await response.json()).data.lease === 'granted'
+		},
+		'HTTP lease polling did not clear the session fence and settle its cleanup.',
+		12000
+	)
+	await ui.close()
 	assert.deepEqual(
 		leaseBoard(store).held.filter((lease) => lease.workId === silent.workId),
 		[]
 	)
+	await ok('work', 'cancel', queued.workId, '--reason', 'The slot is free.')
 
 	const stopped = await start('p2')
 	const ready = await ok('explore', 'next', stopped.explorationId)

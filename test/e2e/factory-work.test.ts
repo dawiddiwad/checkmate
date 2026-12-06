@@ -17,6 +17,7 @@ import {
 import { binary, fixtureCommand, fixtureResult, queryRows } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { closeStore, execute, openStore } from '../../plugin/src/store.ts'
+import { changesAfter } from '../../plugin/src/views.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import { requestFactoryCleanups } from '../../plugin/src/leases.ts'
 import { cancelWork } from '../../plugin/src/work.ts'
@@ -1030,6 +1031,11 @@ test('Link fixAfterAcceptedClaim: off, an accepted claim requests nothing; on, i
 		`SELECT id FROM operations WHERE command = 'claim accept' AND response ->> '$.data.approvalId' = '${accepted.approvalId}'`
 	)
 	assert.equal(fix.operation_id, accept.id, 'The link did not request in the write of the accept.')
+	// The live reader of the review UI names the requested work in the change of the accept.
+	const opened = ready.opened()
+	const change = changesAfter(opened, 0).find((item) => item.id === accept.id)
+	closeStore(opened)
+	assert.ok(change?.subjects.includes(`work:${fixes[0].work_id}`), JSON.stringify(change))
 	assert.equal(await requestedBy(ready, String(fixes[0].work_id)), 'checkmate:link:fixAfterAcceptedClaim')
 	const rows = await linkRows(ready)
 	assert.deepEqual(

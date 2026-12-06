@@ -88,7 +88,11 @@ For a target with `reset.owner: factory`, a grant requests `factory.prepare`. It
 
 A decision command records the answer and finishes its Oracle work in the same write. A permission Stop in that write also records the tester stop or cancels the exploration or chat turn. The supervisor ends an individual tester. A whole claim uses the common end path.
 
-The four scoped decision types use keys derived from their waits. Cancelling work for a still-open wait requests fresh work. Failed and expired work retains its key while the wait stays open and the route stays the same. A route change releases the key and requests fresh work if the wait is still open. Closing a wait withdraws its open work or releases the key of terminal work. A held permission follows its own request and close path. Its expiry or failure ends the permission wait.
+The four scoped decision types use keys derived from their waits. Cancelling an active built-in AI Oracle claim leaves the wait for a person. Cancelling other work for a still-open wait requests fresh work. Failed and expired work retains its key while the wait stays open and the route stays the same. A route change releases a failed or expired key and requests fresh work if the wait is still open. Closing a wait withdraws its open work or releases the key of terminal work. A permission stays answerable until its original deadline if its built-in claim fails, is cancelled, or expires.
+
+The built-in AI Oracle uses the workspace request model. Its tools read records and run the decision commands for its work type. Each decision gives a rationale and uses the claim token for its wait. The first answer closes an exploration question. A refusal to answer it again names the first decision maker. A person keeps control of promotion.
+
+A CLI plan save dispatches Oracle work when the review UI is closed. The built-in AI Oracle makes one attempt on the route and takes no lease. Needs you shows the reason for an undecided wait. The decision and its operation log name the built-in AI Oracle as the actor. The runner records reported usage on the work, including when a person decides first.
 
 Reconciliation derives affected waits in the write that changed them. The work key is read without parsing the body. An unreadable row retains its key. Dispatch skips unreadable rows. The inbox and Needs you show a problem for an unreadable wait. UI startup leaves an unreadable permission visible and closes healthy permissions that lost their old UI.
 
@@ -104,7 +108,7 @@ Settings > Services edits the `services` setting. An individual work type route 
 | `external` | An external consumer polls and claims. The route has a name and a private token file.                                                                                 |
 | `human`    | Work waits for a person. Factory and Oracle default to this route.                                                                                                    |
 
-A person can take or take over routed QA and Factory work. A person decides Oracle work through its decision command or the review UI. The built-in runner owns assistant work. A confirmed built-in Oracle route is accepted by Settings. At this revision of the branch it has no runner. Approval and acceptance use their own type routes and default to a person.
+A person can take or take over routed QA and Factory work. A person decides Oracle work through its decision command or the review UI. The built-in runner owns assistant work. Settings requires confirmation for a built-in Oracle route. The confirmation explains that the agent that reads target evidence also decides. Approval and acceptance use their own type routes and default to a person.
 
 The test started explicitly with `--session` uses its host session, independent of routing. The first `explore next` claims for that host. Session calls renew the claim for `qa.sessionSeconds`, 1200 seconds by default. A take-over ends the exact marked claim through the common end path and leaves a session fence when required. An ended session can acknowledge that no marked process remains. The UI timer and recovery clear elapsed fences one session period after the stored end. Lease polling requests recovery when an elapsed fence blocks its grant. The operator can clear the fence through `work unfence`.
 

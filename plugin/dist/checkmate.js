@@ -1253,7 +1253,7 @@ var Ne = pe((G) => {
   }
 });
 var Lt = us;
-var D = { $schema: "http://json-schema.org/draft-07/schema#", $id: "actions.schema.json", type: "object", minProperties: 1, maxProperties: 1, additionalProperties: false, definitions: { text: { $ref: "text.schema.json" }, id: { $ref: "identifier.schema.json" }, url: { type: "string", format: "uri", pattern: "^https?://" }, evidence: { type: "array", description: 'Attach inline evidence as [{"text":"GET /quote returned HTTP 400","kind":"http_exchange"}]. For a screenshot or trace, give file instead of text. A file must be in the current run evidence directory and is consumed after a successful call.', items: { anyOf: [{ type: "object", additionalProperties: false, required: ["text"], properties: { text: { $ref: "text.schema.json" }, kind: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } } }, { type: "object", additionalProperties: false, required: ["file"], properties: { file: { $ref: "#/definitions/text" }, kind: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } } }] } } }, properties: { setup: { description: 'Set up or correct a target. For a web application give url. For another application give entries, for example {"app": "com.example.shop", "device": "<device ID>"}: the recipes of the installed tools say which entries a target needs, and the refusal names them. To record only the data policy of a target that is set up, give targetId with reset, or with data and policy. When the person says the app keeps no data, set data to environment and preserve their policy text. For a read-only target use an explicit read_ operation, for example read_quotes. The setup result already checks reachability.', type: "object", additionalProperties: false, properties: { url: { $ref: "#/definitions/url" }, entries: { type: "object", description: "Entries of the application by name. url is the short form of the entry web.", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { $ref: "instance.schema.json#/properties/entries/additionalProperties" }, minProperties: 1 }, targetId: { $ref: "#/definitions/id" }, instanceId: { $ref: "#/definitions/id" }, operations: { type: "array", items: { $ref: "#/definitions/id" }, minItems: 1, uniqueItems: true, description: "Operations the person permits. Use a specific read_ operation for a read-only API, such as read_quotes. The bare word read does not identify a read-only operation." }, environment: { $ref: "instance.schema.json#/properties/environment" }, build: { $ref: "build.schema.json" }, correct: { type: "boolean" }, reset: { $ref: "#/definitions/text" }, data: { enum: ["environment", "isolation", "factory"], description: "Use environment when the app keeps no data or the environment supplies clean data. Use isolation when the person describes how to keep test records separate. Give the policy text or file with either. Use factory when the person says that Factory resets the data; the policy is optional, and reset and cleanup do not go with it." }, policy: { $ref: "#/definitions/text" }, policyFile: { $ref: "#/definitions/text" }, cleanup: { $ref: "#/definitions/text" }, hookTimeout: { type: "integer", minimum: 1, maximum: 3600 }, resetPerTest: { enum: ["on", "off"] } } }, replace_instance: { description: "Replace an instance with corrected entries, environment, references or build. Existing runs keep their original instance. Use the returned instance ID for new work.", type: "object", additionalProperties: false, required: ["targetId", "instanceId", "instance"], properties: { targetId: { $ref: "#/definitions/id" }, instanceId: { $ref: "#/definitions/id" }, instance: { $ref: "instance.schema.json" } } }, list_targets: { description: "List configured targets and their active instances.", type: "object", additionalProperties: false, properties: {} }, show_target: { description: "Read a target profile and its instance entries. Use an instance ID from the current run or exploration.", type: "object", additionalProperties: false, properties: { reference: { $ref: "revision-reference.schema.json" }, instance: { $ref: "#/definitions/text" } }, required: ["reference"] }, open_plan: { description: "Register a plan request. Use a target ID. For a ticket file, give its path in request.context.sources. Omit planId to derive it from the first source. Omit tools to inherit the target profile; use a name string for a profile tool.", type: "object", additionalProperties: false, properties: { target: { $ref: "revision-reference.schema.json" }, planId: { type: "string", pattern: "^(?!stdin$)[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, request: { $ref: "plan-request.schema.json" } }, required: ["target", "request"] }, read_plan_request: { description: "Read the plan objective, rules, sources, target capabilities, operations and tools.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, save_plan: { description: "Save the first plan candidate. When the request gives requirements, omit candidate.requirements and use their IDs in tests and gaps. Each deterministic assertion has an observed item and expected value.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, candidate: { $ref: "plan-candidate.schema.json" } }, required: ["planId", "candidate"] }, edit_plan: { description: "Apply a focused patch or replace a candidate. Read the plan first and give the rationale.", type: "object", additionalProperties: false, properties: { reference: { $ref: "#/definitions/text" }, rationale: { $ref: "#/definitions/text" }, patch: { $ref: "plan-patch.schema.json" }, candidate: { $ref: "plan-candidate.schema.json" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["reference"], oneOf: [{ required: ["patch"] }, { required: ["candidate"] }] }, read_pending: { description: "Read unanswered gaps, applied tests and oracle decisions waiting to be applied.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, revise_plan: { description: "Apply recorded oracle answers as a plan delta.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, delta: { $ref: "plan-delta.schema.json" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["planId", "delta"] }, answer_gap: { description: "Record an explicit oracle answer to the named gap.", type: "object", additionalProperties: false, properties: { planId: { $ref: "identifier.schema.json", description: "The plan ID from status. Use that same plan ID for a plan gap or an exploration question. Do not give the exploration ID here." }, gapId: { type: "string", minLength: 1, pattern: "\\S", description: "The gap ID or exploration question ID shown by the plan status. Copy it exactly, including any slash." }, kind: { enum: ["clarify", "accept_assumption", "defer"] }, value: { type: "string", minLength: 1, pattern: "\\S", description: "The person\u2019s exact answer to this question. Ask when they have not answered. Do not supply an inference." }, source: { $ref: "#/definitions/text" }, rationale: { $ref: "#/definitions/text" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["planId", "gapId", "kind", "value", "rationale"] }, start_test: { description: "Start exploration or select a stored run. Use the named build. Leave level, tester count and deadlines at their defaults unless the person chooses them. For a new plan give its sources. If the reply says path session, dispatch the next tester steps with the Agent tool. Only process explorations use a wait.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, build: { $ref: "build.schema.json" }, mode: { enum: ["auto", "exploratory", "regression"] }, level: { $ref: "exploration.schema.json#/properties/level" }, explorers: { $ref: "exploration.schema.json#/properties/explorers" }, minutes: { $ref: "exploration.schema.json#/properties/minutes" }, instance: { $ref: "exploration.schema.json#/properties/instance" }, timeoutSeconds: { $ref: "exploration.schema.json#/properties/timeoutSeconds" }, objective: { $ref: "#/definitions/text" }, target: { $ref: "#/definitions/text" }, sources: { type: "array", items: { $ref: "#/definitions/text" } }, instructions: { $ref: "#/definitions/text" }, since: { $ref: "exploration.schema.json#/properties/since" }, until: { $ref: "exploration.schema.json#/properties/until" }, scope: { type: "array", items: { $ref: "#/definitions/text" } }, url: { $ref: "#/properties/setup/properties/url" }, entries: { $ref: "#/properties/setup/properties/entries" }, reset: { $ref: "#/properties/setup/properties/reset" }, data: { $ref: "#/properties/setup/properties/data" }, policy: { $ref: "#/properties/setup/properties/policy" }, policyFile: { $ref: "#/properties/setup/properties/policyFile" }, cleanup: { $ref: "#/properties/setup/properties/cleanup" }, hookTimeout: { $ref: "#/properties/setup/properties/hookTimeout" }, repo: { $ref: "exploration.schema.json#/properties/repo" } }, required: ["planId"] }, test_status: { description: "Read an exploration state and its findings when report is true. For a Claude session exploration, dispatch the next tester steps instead of polling.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, report: { type: "boolean" }, waitSeconds: { type: "integer", minimum: 1, maximum: 90, description: "Long poll only a process exploration. Omit for a Claude session exploration." } }, required: ["explorationId"] }, begin_run: { description: "Begin stored tests on the named build and instance. Include retestOf only for a build that fixes an earlier defect.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, reference: { $ref: "revision-reference.schema.json" }, build: { $ref: "build.schema.json" }, instance: { $ref: "#/definitions/text" }, tests: { type: "array", items: { $ref: "#/definitions/id" } }, partial: { enum: ["ready_only", "wait_for_resolution"] }, onNewBlocker: { enum: ["continue_independent", "return_to_oracle"] }, timeoutSeconds: { type: "integer", minimum: 1, maximum: 3600 }, retestOf: { $ref: "#/definitions/id" } }, required: ["runId", "reference", "build"] }, read_run: { description: "Read the selected tests, outcomes, instance and time remaining for a stored run.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, tests: { type: "array", items: { $ref: "#/definitions/id" } }, gate: { type: "boolean" }, includePlan: { type: "boolean", description: "Include the action, preconditions, dependencies and checks of each selected test." } }, required: ["runId"] }, record_check: { description: "Record the literal observed value or absence and evidence. For structured checks, code decides the result.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, testId: { $ref: "#/definitions/id" }, assertionId: { $ref: "#/definitions/id" }, result: { enum: ["passed", "failed", "inconclusive", "not_checked"], description: "Omit when the assertion has expected. Checkmate computes passed or failed. Use not_checked with a reason if you could not observe the value. For an agent observation without expected, give your judgment." }, observed: { $ref: "text.schema.json" }, absent: { type: "boolean" }, request: { $ref: "text.schema.json" }, reason: { $ref: "#/definitions/text" }, evidence: { $ref: "#/definitions/evidence" } }, required: ["runId", "testId", "assertionId"], not: { required: ["observed", "absent"], properties: { absent: { const: true } } } }, close_test: { description: "Close a stored test once its assertions are recorded or a blocker or tool failure is documented.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, testId: { $ref: "#/definitions/id" }, outcome: { enum: ["blocked", "not_run", "error"] }, cause: { enum: ["deadline"] }, reason: { $ref: "#/definitions/text" }, evidence: { $ref: "#/definitions/evidence" } }, required: ["runId", "testId"], dependencies: { outcome: ["reason"], reason: ["outcome"], cause: ["outcome"] }, if: { required: ["outcome"], properties: { outcome: { const: "error" } } }, then: { not: { required: ["cause"] } }, else: { properties: { evidence: { type: "array", maxItems: 0 } } } }, record_finding: { description: "Record a defect or potential issue with the assertion and evidence IDs, where applicable.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, finding: { $ref: "finding.schema.json" } }, required: ["runId", "finding"] }, record_gap: { description: "Record a question from execution that blocks or limits a check.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, gap: { $ref: "gap.schema.json" } }, required: ["runId", "gap"] }, finish_run: { description: "Finish a stored run after closing selected tests and recording cleanup.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, completion: { enum: ["completed", "interrupted", "operational_error"] }, cause: { enum: ["deadline", "host_stopped", "tool_unavailable"] }, reason: { $ref: "#/definitions/text" }, cleanup: { enum: ["completed", "failed", "not_applicable"] }, cleanupReason: { $ref: "#/definitions/text" } }, required: ["runId", "completion", "cleanup", "cleanupReason"] }, status: { description: "Read a plan status, gaps, results, and the person who acts next.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, inbox: { description: "Read the oracle inbox for gaps, plans, claims and results.", type: "object", additionalProperties: false, properties: {} }, next_tester_steps: { description: "Read the tasks for the Oracle to dispatch to the session tester or clerk.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" } }, required: ["explorationId"] }, tester_steps_started: { description: "Confirm which session tester or clerk tasks the host started.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, names: { type: "array", items: { $ref: "#/definitions/id" }, minItems: 1 } }, required: ["explorationId", "names"] }, tester_step_done: { description: "Record a completed session tester or clerk step after the host reports it finished.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, name: { $ref: "#/definitions/id" }, step: { enum: ["study", "test", "record", "follow", "rules", "merge", "verify"] }, activity: { $ref: "#/definitions/text" }, failure: { enum: ["agent_unavailable", "agent_interrupted", "host_error"], description: "Only when the Agent tool could not start, reach, or complete the agent. Omit after a completed reply, even if it reports an application defect or a blocked check." }, failureDetail: { type: "string", description: "Host error detail. Never give a product finding here." }, agentId: { type: "string", minLength: 1, pattern: "^[A-Za-z0-9_-]+$", description: "The assigned Agent tool receipt ID." } }, required: ["explorationId", "name", "step"], dependencies: { failureDetail: ["failure"] } }, follow_test: { type: "object", description: "Test the oracle answers that this exploration has not used yet. When the reply says path session, dispatch the next tester steps with the Agent tool.", additionalProperties: false, required: ["explorationId"], properties: { explorationId: { $ref: "#/definitions/id" }, timeoutSeconds: { type: "integer", minimum: 60, maximum: 7200 } } }, pause_test: { type: "object", description: "Pause a session exploration while the oracle supplies an answer.", additionalProperties: false, required: ["explorationId", "reason"], properties: { explorationId: { $ref: "#/definitions/id" }, reason: { $ref: "#/definitions/text" } } }, resume_run: { type: "object", description: "Reopen an interrupted run for execution after checking the gate and instance.", additionalProperties: false, required: ["runId"], properties: { runId: { $ref: "#/definitions/id" }, error: { type: "array", items: { $ref: "#/definitions/id" } }, reason: { $ref: "#/definitions/text" } } }, request_work: { description: "Request QA work, then wait for its end. qa.setup takes a target ID. qa.plan takes a plan ID, the build, and optionally the instance. qa.revise takes a plan ID. qa.execute takes a started run ID. The request is not the result: only a reply with status completed and a workId says that the work is done. A reply with status running gives the workId and the route. If the route is builtin, call again with the same values and that workId: the call waits for that work and requests nothing. If the route is not builtin, another consumer does the work: report the handoff and stop. The operator does not test.", type: "object", additionalProperties: false, required: ["type", "subject"], properties: { type: { enum: ["qa.setup", "qa.plan", "qa.revise", "qa.execute"] }, subject: { $ref: "#/definitions/id" }, build: { $ref: "build.schema.json" }, instance: { $ref: "#/definitions/id" }, workId: { $ref: "#/definitions/id", description: "The work of an earlier reply. With it, the call waits for that work and requests nothing." }, waitSeconds: { type: "integer", minimum: 0, maximum: 3600, description: "How long to wait for the end of the work. The default is 3600 for the built-in route and 0 for any other route." } } }, list_work: { type: "object", description: "List the works, oldest first, with their derived state.", additionalProperties: false, properties: { open: { type: "boolean" }, service: { enum: ["qa", "factory", "oracle", "assistant"] }, subject: { $ref: "#/definitions/text" } } }, show_work: { type: "object", description: "Read one work: its envelope, derived state, and events.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" } }, required: ["workId"] }, next_work: { type: "object", description: "Read the oldest work that waits for a claim. Does not claim it.", additionalProperties: false, properties: { service: { enum: ["qa", "factory", "oracle", "assistant"] }, types: { type: "array", maxItems: 20, items: { type: "string", pattern: "^(qa|factory|oracle|assistant)\\.[a-z][a-z-]*$" } } } }, claim_work: { type: "object", description: "Claim a requested work. The reply gives the claim token once.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" }, consumer: { type: "string", pattern: "\\S", maxLength: 100 }, kind: { enum: ["builtin", "external", "human", "session"] }, claimSeconds: { type: "integer", minimum: 1, maximum: 86400 } }, required: ["workId", "consumer"] }, report_work: { type: "object", description: "Report progress of a claimed work. Each accepted report renews the claim.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, seq: { type: "integer", minimum: 1 }, items: { type: "array", maxItems: 50, items: { anyOf: [{ type: "object", additionalProperties: false, properties: { kind: { const: "step" }, step: { $ref: "#/definitions/text" }, who: { $ref: "#/definitions/text" }, status: { enum: ["started", "completed", "failed", "skipped"] } }, required: ["kind", "step", "status"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "activity" }, who: { $ref: "#/definitions/text" }, text: { type: "string", pattern: "^[^\\r\\n]*\\S[^\\r\\n]*$", maxLength: 500 } }, required: ["kind", "text"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "usage" }, observedModels: { type: "array", maxItems: 20, items: { $ref: "#/definitions/text" } }, costUsd: { type: "number", minimum: 0 }, costPartial: { type: "boolean" }, modelFallback: { $ref: "#/definitions/text" } }, required: ["kind"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "process" }, pid: { type: "integer", minimum: 1 }, born: { $ref: "#/definitions/text" } }, required: ["kind", "pid", "born"] }] } } }, required: ["token", "seq"] }, finish_work: { type: "object", description: "Finish a claimed work. Checkmate runs the completion check of its type.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, reply: {} }, required: ["token"] }, fail_work: { type: "object", description: "Fail a claimed work with a cause and reasons.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, cause: { enum: ["agent_unavailable", "tool_unavailable", "resource_unavailable", "refused", "deadline"] }, reasons: { type: "array", minItems: 1, maxItems: 10, items: { $ref: "#/definitions/text" } } }, required: ["token", "cause", "reasons"] }, cancel_work: { type: "object", description: "Stop a work that is not finished.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" }, reason: { $ref: "#/definitions/text" } }, required: ["workId", "reason"] }, lease_resource: { type: "object", description: "Ask for the resources that a claimed work needs: its instance slot and its accounts. Checkmate grants all of them or none.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." } }, required: ["token"] }, release_resource: { type: "object", description: "Give back the leases of a claimed work, or withdraw its request for them.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." } }, required: ["token"] }, list_leases: { type: "object", description: "List who holds which resource, what waits for one, and the latest refusals.", additionalProperties: false, properties: {} } } };
+var D = { $schema: "http://json-schema.org/draft-07/schema#", $id: "actions.schema.json", type: "object", minProperties: 1, maxProperties: 1, additionalProperties: false, definitions: { text: { $ref: "text.schema.json" }, id: { $ref: "identifier.schema.json" }, url: { type: "string", format: "uri", pattern: "^https?://" }, evidence: { type: "array", description: 'Attach inline evidence as [{"text":"GET /quote returned HTTP 400","kind":"http_exchange"}]. For a screenshot or trace, give file instead of text. A file must be in the current run evidence directory and is consumed after a successful call.', items: { anyOf: [{ type: "object", additionalProperties: false, required: ["text"], properties: { text: { $ref: "text.schema.json" }, kind: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } } }, { type: "object", additionalProperties: false, required: ["file"], properties: { file: { $ref: "#/definitions/text" }, kind: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" } } }] } } }, properties: { oracle_command: { type: "object", description: "Read a Checkmate record or run the decision command for this Oracle work. Send each command word, argument, and flag as a separate array item.", additionalProperties: false, required: ["argv"], properties: { argv: { type: "array", minItems: 1, maxItems: 32, items: { type: "string" } } } }, setup: { description: 'Set up or correct a target. For a web application give url. For another application give entries, for example {"app": "com.example.shop", "device": "<device ID>"}: the recipes of the installed tools say which entries a target needs, and the refusal names them. To record only the data policy of a target that is set up, give targetId with reset, or with data and policy. When the person says the app keeps no data, set data to environment and preserve their policy text. For a read-only target use an explicit read_ operation, for example read_quotes. The setup result already checks reachability.', type: "object", additionalProperties: false, properties: { url: { $ref: "#/definitions/url" }, entries: { type: "object", description: "Entries of the application by name. url is the short form of the entry web.", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { $ref: "instance.schema.json#/properties/entries/additionalProperties" }, minProperties: 1 }, targetId: { $ref: "#/definitions/id" }, instanceId: { $ref: "#/definitions/id" }, operations: { type: "array", items: { $ref: "#/definitions/id" }, minItems: 1, uniqueItems: true, description: "Operations the person permits. Use a specific read_ operation for a read-only API, such as read_quotes. The bare word read does not identify a read-only operation." }, environment: { $ref: "instance.schema.json#/properties/environment" }, build: { $ref: "build.schema.json" }, correct: { type: "boolean" }, reset: { $ref: "#/definitions/text" }, data: { enum: ["environment", "isolation", "factory"], description: "Use environment when the app keeps no data or the environment supplies clean data. Use isolation when the person describes how to keep test records separate. Give the policy text or file with either. Use factory when the person says that Factory resets the data; the policy is optional, and reset and cleanup do not go with it." }, policy: { $ref: "#/definitions/text" }, policyFile: { $ref: "#/definitions/text" }, cleanup: { $ref: "#/definitions/text" }, hookTimeout: { type: "integer", minimum: 1, maximum: 3600 }, resetPerTest: { enum: ["on", "off"] } } }, replace_instance: { description: "Replace an instance with corrected entries, environment, references or build. Existing runs keep their original instance. Use the returned instance ID for new work.", type: "object", additionalProperties: false, required: ["targetId", "instanceId", "instance"], properties: { targetId: { $ref: "#/definitions/id" }, instanceId: { $ref: "#/definitions/id" }, instance: { $ref: "instance.schema.json" } } }, list_targets: { description: "List configured targets and their active instances.", type: "object", additionalProperties: false, properties: {} }, show_target: { description: "Read a target profile and its instance entries. Use an instance ID from the current run or exploration.", type: "object", additionalProperties: false, properties: { reference: { $ref: "revision-reference.schema.json" }, instance: { $ref: "#/definitions/text" } }, required: ["reference"] }, open_plan: { description: "Register a plan request. Use a target ID. For a ticket file, give its path in request.context.sources. Omit planId to derive it from the first source. Omit tools to inherit the target profile; use a name string for a profile tool.", type: "object", additionalProperties: false, properties: { target: { $ref: "revision-reference.schema.json" }, planId: { type: "string", pattern: "^(?!stdin$)[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, request: { $ref: "plan-request.schema.json" } }, required: ["target", "request"] }, read_plan_request: { description: "Read the plan objective, rules, sources, target capabilities, operations and tools.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, save_plan: { description: "Save the first plan candidate. When the request gives requirements, omit candidate.requirements and use their IDs in tests and gaps. Each deterministic assertion has an observed item and expected value.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, candidate: { $ref: "plan-candidate.schema.json" } }, required: ["planId", "candidate"] }, edit_plan: { description: "Apply a focused patch or replace a candidate. Read the plan first and give the rationale.", type: "object", additionalProperties: false, properties: { reference: { $ref: "#/definitions/text" }, rationale: { $ref: "#/definitions/text" }, patch: { $ref: "plan-patch.schema.json" }, candidate: { $ref: "plan-candidate.schema.json" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["reference"], oneOf: [{ required: ["patch"] }, { required: ["candidate"] }] }, read_pending: { description: "Read unanswered gaps, applied tests and oracle decisions waiting to be applied.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, revise_plan: { description: "Apply recorded oracle answers as a plan delta.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, delta: { $ref: "plan-delta.schema.json" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["planId", "delta"] }, answer_gap: { description: "Record an explicit oracle answer to the named gap.", type: "object", additionalProperties: false, properties: { planId: { $ref: "identifier.schema.json", description: "The plan ID from status. Use that same plan ID for a plan gap or an exploration question. Do not give the exploration ID here." }, gapId: { type: "string", minLength: 1, pattern: "\\S", description: "The gap ID or exploration question ID shown by the plan status. Copy it exactly, including any slash." }, kind: { enum: ["clarify", "accept_assumption", "defer"] }, value: { type: "string", minLength: 1, pattern: "\\S", description: "The person\u2019s exact answer to this question. Ask when they have not answered. Do not supply an inference." }, source: { $ref: "#/definitions/text" }, rationale: { $ref: "#/definitions/text" }, expectSha256: { $ref: "#/definitions/text" } }, required: ["planId", "gapId", "kind", "value", "rationale"] }, start_test: { description: "Start exploration or select a stored run. Use the named build. Leave level, tester count and deadlines at their defaults unless the person chooses them. For a new plan give its sources. If the reply says path session, dispatch the next tester steps with the Agent tool. Only process explorations use a wait.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" }, build: { $ref: "build.schema.json" }, mode: { enum: ["auto", "exploratory", "regression"] }, level: { $ref: "exploration.schema.json#/properties/level" }, explorers: { $ref: "exploration.schema.json#/properties/explorers" }, minutes: { $ref: "exploration.schema.json#/properties/minutes" }, instance: { $ref: "exploration.schema.json#/properties/instance" }, timeoutSeconds: { $ref: "exploration.schema.json#/properties/timeoutSeconds" }, objective: { $ref: "#/definitions/text" }, target: { $ref: "#/definitions/text" }, sources: { type: "array", items: { $ref: "#/definitions/text" } }, instructions: { $ref: "#/definitions/text" }, since: { $ref: "exploration.schema.json#/properties/since" }, until: { $ref: "exploration.schema.json#/properties/until" }, scope: { type: "array", items: { $ref: "#/definitions/text" } }, url: { $ref: "#/properties/setup/properties/url" }, entries: { $ref: "#/properties/setup/properties/entries" }, reset: { $ref: "#/properties/setup/properties/reset" }, data: { $ref: "#/properties/setup/properties/data" }, policy: { $ref: "#/properties/setup/properties/policy" }, policyFile: { $ref: "#/properties/setup/properties/policyFile" }, cleanup: { $ref: "#/properties/setup/properties/cleanup" }, hookTimeout: { $ref: "#/properties/setup/properties/hookTimeout" }, repo: { $ref: "exploration.schema.json#/properties/repo" } }, required: ["planId"] }, test_status: { description: "Read an exploration state and its findings when report is true. For a Claude session exploration, dispatch the next tester steps instead of polling.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, report: { type: "boolean" }, waitSeconds: { type: "integer", minimum: 1, maximum: 90, description: "Long poll only a process exploration. Omit for a Claude session exploration." } }, required: ["explorationId"] }, begin_run: { description: "Begin stored tests on the named build and instance. Include retestOf only for a build that fixes an earlier defect.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, reference: { $ref: "revision-reference.schema.json" }, build: { $ref: "build.schema.json" }, instance: { $ref: "#/definitions/text" }, tests: { type: "array", items: { $ref: "#/definitions/id" } }, partial: { enum: ["ready_only", "wait_for_resolution"] }, onNewBlocker: { enum: ["continue_independent", "return_to_oracle"] }, timeoutSeconds: { type: "integer", minimum: 1, maximum: 3600 }, retestOf: { $ref: "#/definitions/id" } }, required: ["runId", "reference", "build"] }, read_run: { description: "Read the selected tests, outcomes, instance and time remaining for a stored run.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, tests: { type: "array", items: { $ref: "#/definitions/id" } }, gate: { type: "boolean" }, includePlan: { type: "boolean", description: "Include the action, preconditions, dependencies and checks of each selected test." } }, required: ["runId"] }, record_check: { description: "Record the literal observed value or absence and evidence. For structured checks, code decides the result.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, testId: { $ref: "#/definitions/id" }, assertionId: { $ref: "#/definitions/id" }, result: { enum: ["passed", "failed", "inconclusive", "not_checked"], description: "Omit when the assertion has expected. Checkmate computes passed or failed. Use not_checked with a reason if you could not observe the value. For an agent observation without expected, give your judgment." }, observed: { $ref: "text.schema.json" }, absent: { type: "boolean" }, request: { $ref: "text.schema.json" }, reason: { $ref: "#/definitions/text" }, evidence: { $ref: "#/definitions/evidence" } }, required: ["runId", "testId", "assertionId"], not: { required: ["observed", "absent"], properties: { absent: { const: true } } } }, close_test: { description: "Close a stored test once its assertions are recorded or a blocker or tool failure is documented.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, testId: { $ref: "#/definitions/id" }, outcome: { enum: ["blocked", "not_run", "error"] }, cause: { enum: ["deadline"] }, reason: { $ref: "#/definitions/text" }, evidence: { $ref: "#/definitions/evidence" } }, required: ["runId", "testId"], dependencies: { outcome: ["reason"], reason: ["outcome"], cause: ["outcome"] }, if: { required: ["outcome"], properties: { outcome: { const: "error" } } }, then: { not: { required: ["cause"] } }, else: { properties: { evidence: { type: "array", maxItems: 0 } } } }, record_finding: { description: "Record a defect or potential issue with the assertion and evidence IDs, where applicable.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, finding: { $ref: "finding.schema.json" } }, required: ["runId", "finding"] }, record_gap: { description: "Record a question from execution that blocks or limits a check.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, gap: { $ref: "gap.schema.json" } }, required: ["runId", "gap"] }, finish_run: { description: "Finish a stored run after closing selected tests and recording cleanup.", type: "object", additionalProperties: false, properties: { runId: { $ref: "#/definitions/id" }, completion: { enum: ["completed", "interrupted", "operational_error"] }, cause: { enum: ["deadline", "host_stopped", "tool_unavailable"] }, reason: { $ref: "#/definitions/text" }, cleanup: { enum: ["completed", "failed", "not_applicable"] }, cleanupReason: { $ref: "#/definitions/text" } }, required: ["runId", "completion", "cleanup", "cleanupReason"] }, status: { description: "Read a plan status, gaps, results, and the person who acts next.", type: "object", additionalProperties: false, properties: { planId: { $ref: "#/definitions/id" } }, required: ["planId"] }, inbox: { description: "Read the oracle inbox for gaps, plans, claims and results.", type: "object", additionalProperties: false, properties: {} }, next_tester_steps: { description: "Read the tasks for the Oracle to dispatch to the session tester or clerk.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" } }, required: ["explorationId"] }, tester_steps_started: { description: "Confirm which session tester or clerk tasks the host started.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, names: { type: "array", items: { $ref: "#/definitions/id" }, minItems: 1 } }, required: ["explorationId", "names"] }, tester_step_done: { description: "Record a completed session tester or clerk step after the host reports it finished.", type: "object", additionalProperties: false, properties: { explorationId: { $ref: "#/definitions/id" }, name: { $ref: "#/definitions/id" }, step: { enum: ["study", "test", "record", "follow", "rules", "merge", "verify"] }, activity: { $ref: "#/definitions/text" }, failure: { enum: ["agent_unavailable", "agent_interrupted", "host_error"], description: "Only when the Agent tool could not start, reach, or complete the agent. Omit after a completed reply, even if it reports an application defect or a blocked check." }, failureDetail: { type: "string", description: "Host error detail. Never give a product finding here." }, agentId: { type: "string", minLength: 1, pattern: "^[A-Za-z0-9_-]+$", description: "The assigned Agent tool receipt ID." } }, required: ["explorationId", "name", "step"], dependencies: { failureDetail: ["failure"] } }, follow_test: { type: "object", description: "Test the oracle answers that this exploration has not used yet. When the reply says path session, dispatch the next tester steps with the Agent tool.", additionalProperties: false, required: ["explorationId"], properties: { explorationId: { $ref: "#/definitions/id" }, timeoutSeconds: { type: "integer", minimum: 60, maximum: 7200 } } }, pause_test: { type: "object", description: "Pause a session exploration while the oracle supplies an answer.", additionalProperties: false, required: ["explorationId", "reason"], properties: { explorationId: { $ref: "#/definitions/id" }, reason: { $ref: "#/definitions/text" } } }, resume_run: { type: "object", description: "Reopen an interrupted run for execution after checking the gate and instance.", additionalProperties: false, required: ["runId"], properties: { runId: { $ref: "#/definitions/id" }, error: { type: "array", items: { $ref: "#/definitions/id" } }, reason: { $ref: "#/definitions/text" } } }, request_work: { description: "Request QA work, then wait for its end. qa.setup takes a target ID. qa.plan takes a plan ID, the build, and optionally the instance. qa.revise takes a plan ID. qa.execute takes a started run ID. The request is not the result: only a reply with status completed and a workId says that the work is done. A reply with status running gives the workId and the route. If the route is builtin, call again with the same values and that workId: the call waits for that work and requests nothing. If the route is not builtin, another consumer does the work: report the handoff and stop. The operator does not test.", type: "object", additionalProperties: false, required: ["type", "subject"], properties: { type: { enum: ["qa.setup", "qa.plan", "qa.revise", "qa.execute"] }, subject: { $ref: "#/definitions/id" }, build: { $ref: "build.schema.json" }, instance: { $ref: "#/definitions/id" }, workId: { $ref: "#/definitions/id", description: "The work of an earlier reply. With it, the call waits for that work and requests nothing." }, waitSeconds: { type: "integer", minimum: 0, maximum: 3600, description: "How long to wait for the end of the work. The default is 3600 for the built-in route and 0 for any other route." } } }, list_work: { type: "object", description: "List the works, oldest first, with their derived state.", additionalProperties: false, properties: { open: { type: "boolean" }, service: { enum: ["qa", "factory", "oracle", "assistant"] }, subject: { $ref: "#/definitions/text" } } }, show_work: { type: "object", description: "Read one work: its envelope, derived state, and events.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" } }, required: ["workId"] }, next_work: { type: "object", description: "Read the oldest work that waits for a claim. Does not claim it.", additionalProperties: false, properties: { service: { enum: ["qa", "factory", "oracle", "assistant"] }, types: { type: "array", maxItems: 20, items: { type: "string", pattern: "^(qa|factory|oracle|assistant)\\.[a-z][a-z-]*$" } } } }, claim_work: { type: "object", description: "Claim a requested work. The reply gives the claim token once.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" }, consumer: { type: "string", pattern: "\\S", maxLength: 100 }, kind: { enum: ["builtin", "external", "human", "session"] }, claimSeconds: { type: "integer", minimum: 1, maximum: 86400 } }, required: ["workId", "consumer"] }, report_work: { type: "object", description: "Report progress of a claimed work. Each accepted report renews the claim.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, seq: { type: "integer", minimum: 1 }, items: { type: "array", maxItems: 50, items: { anyOf: [{ type: "object", additionalProperties: false, properties: { kind: { const: "step" }, step: { $ref: "#/definitions/text" }, who: { $ref: "#/definitions/text" }, status: { enum: ["started", "completed", "failed", "skipped"] } }, required: ["kind", "step", "status"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "activity" }, who: { $ref: "#/definitions/text" }, text: { type: "string", pattern: "^[^\\r\\n]*\\S[^\\r\\n]*$", maxLength: 500 } }, required: ["kind", "text"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "usage" }, observedModels: { type: "array", maxItems: 20, items: { $ref: "#/definitions/text" } }, costUsd: { type: "number", minimum: 0 }, costPartial: { type: "boolean" }, modelFallback: { $ref: "#/definitions/text" } }, required: ["kind"] }, { type: "object", additionalProperties: false, properties: { kind: { const: "process" }, pid: { type: "integer", minimum: 1 }, born: { $ref: "#/definitions/text" } }, required: ["kind", "pid", "born"] }] } } }, required: ["token", "seq"] }, finish_work: { type: "object", description: "Finish a claimed work. Checkmate runs the completion check of its type.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, reply: {} }, required: ["token"] }, fail_work: { type: "object", description: "Fail a claimed work with a cause and reasons.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." }, cause: { enum: ["agent_unavailable", "tool_unavailable", "resource_unavailable", "refused", "deadline"] }, reasons: { type: "array", minItems: 1, maxItems: 10, items: { $ref: "#/definitions/text" } } }, required: ["token", "cause", "reasons"] }, cancel_work: { type: "object", description: "Stop a work that is not finished.", additionalProperties: false, properties: { workId: { $ref: "#/definitions/id" }, reason: { $ref: "#/definitions/text" } }, required: ["workId", "reason"] }, lease_resource: { type: "object", description: "Ask for the resources that a claimed work needs: its instance slot and its accounts. Checkmate grants all of them or none.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." } }, required: ["token"] }, release_resource: { type: "object", description: "Give back the leases of a claimed work, or withdraw its request for them.", additionalProperties: false, properties: { token: { type: "string", pattern: "^[A-Za-z0-9_-]{32}$", description: "The claim token that the claim reply gave." } }, required: ["token"] }, list_leases: { type: "object", description: "List who holds which resource, what waits for one, and the latest refusals.", additionalProperties: false, properties: {} } } };
 var oe = { $schema: "http://json-schema.org/draft-07/schema#", $id: "test-level.schema.json", enum: ["smoke", "normal", "deep"] };
 var ht = { enum: ["environment", "isolation", "factory"], description: "Use environment when the app keeps no data or the environment supplies clean data. Use isolation when the person describes how to keep test records separate. Give the policy text or file with either. Use factory when the person says that Factory resets the data; the policy is optional, and reset and cleanup do not go with it." };
 var F = Object.prototype.hasOwnProperty;
@@ -4307,6 +4307,43 @@ function us(n, { instancePath: t = "", parentData: z, parentDataProperty: $, roo
     for (let a in n) if (!F.call(D.properties, a)) {
       let r = { instancePath: t, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: a }, message: "must NOT have additional properties" };
       e === null ? e = [r] : e.push(r), s++;
+    }
+    if (n.oracle_command !== void 0) {
+      let a = n.oracle_command;
+      if (a && typeof a == "object" && !Array.isArray(a)) {
+        if (a.argv === void 0) {
+          let r = { instancePath: t + "/oracle_command", schemaPath: "#/properties/oracle_command/required", keyword: "required", params: { missingProperty: "argv" }, message: "must have required property 'argv'" };
+          e === null ? e = [r] : e.push(r), s++;
+        }
+        for (let r in a) if (r !== "argv") {
+          let o = { instancePath: t + "/oracle_command", schemaPath: "#/properties/oracle_command/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: r }, message: "must NOT have additional properties" };
+          e === null ? e = [o] : e.push(o), s++;
+        }
+        if (a.argv !== void 0) {
+          let r = a.argv;
+          if (Array.isArray(r)) {
+            if (r.length > 32) {
+              let m = { instancePath: t + "/oracle_command/argv", schemaPath: "#/properties/oracle_command/properties/argv/maxItems", keyword: "maxItems", params: { limit: 32 }, message: "must NOT have more than 32 items" };
+              e === null ? e = [m] : e.push(m), s++;
+            }
+            if (r.length < 1) {
+              let m = { instancePath: t + "/oracle_command/argv", schemaPath: "#/properties/oracle_command/properties/argv/minItems", keyword: "minItems", params: { limit: 1 }, message: "must NOT have fewer than 1 items" };
+              e === null ? e = [m] : e.push(m), s++;
+            }
+            let o = r.length;
+            for (let m = 0; m < o; m++) if (typeof r[m] != "string") {
+              let d = { instancePath: t + "/oracle_command/argv/" + m, schemaPath: "#/properties/oracle_command/properties/argv/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              e === null ? e = [d] : e.push(d), s++;
+            }
+          } else {
+            let o = { instancePath: t + "/oracle_command/argv", schemaPath: "#/properties/oracle_command/properties/argv/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            e === null ? e = [o] : e.push(o), s++;
+          }
+        }
+      } else {
+        let r = { instancePath: t + "/oracle_command", schemaPath: "#/properties/oracle_command/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        e === null ? e = [r] : e.push(r), s++;
+      }
     }
     if (n.setup !== void 0) {
       let a = n.setup;
@@ -15716,6 +15753,10 @@ function toolName(name2) {
 function claudeToolName(name2) {
   return `${claudeToolPrefix}${toolName(name2)}`;
 }
+var oracleServer = "checkmate-oracle";
+function claudeOracleToolName() {
+  return `mcp__${oracleServer}__${toolName("oracle_command")}`;
+}
 function isActionTool(tool) {
   return tool.startsWith(toolPrefix);
 }
@@ -21597,6 +21638,15 @@ var actions_schema_default = {
     }
   },
   properties: {
+    oracle_command: {
+      type: "object",
+      description: "Read a Checkmate record or run the decision command for this Oracle work. Send each command word, argument, and flag as a separate array item.",
+      additionalProperties: false,
+      required: ["argv"],
+      properties: {
+        argv: { type: "array", minItems: 1, maxItems: 32, items: { type: "string" } }
+      }
+    },
     setup: {
       description: 'Set up or correct a target. For a web application give url. For another application give entries, for example {"app": "com.example.shop", "device": "<device ID>"}: the recipes of the installed tools say which entries a target needs, and the refusal names them. To record only the data policy of a target that is set up, give targetId with reset, or with data and policy. When the person says the app keeps no data, set data to environment and preserve their policy text. For a read-only target use an explicit read_ operation, for example read_quotes. The setup result already checks reachability.',
       type: "object",
@@ -28153,22 +28203,14 @@ function undecidedPermissions(store, planId) {
 function openPermissions(store, planId, problems) {
   const now = /* @__PURE__ */ new Date();
   return undecidedPermissions(store, planId).flatMap((permission) => {
-    const workId = waitWorkId(store, permitWait(permission.askerId, permission.id));
-    if (!workId) return [];
     try {
-      const { body, state } = loadWork(store, workId, now);
-      if (state.state !== "requested" && state.state !== "claimed") return [];
-      const { type, subject, dedupeKey, input, requestedAt } = body;
-      const work = {
-        workId,
-        type,
-        subject,
-        dedupeKey,
-        input,
-        requestedAt,
-        claim: state.state === "claimed" ? state.claim : null
-      };
-      return [{ ...permission, work }];
+      const work = latestWork(store, permitWait(permission.askerId, permission.id), now);
+      if (!work) return [];
+      const { state } = work;
+      if (state === "result" || state === "cancelled" && !work.failure) return [];
+      if (state !== "requested" && state !== "claimed" && endedBuiltinPermission(store, work.workId, now) !== "open")
+        return [];
+      return [{ ...permission, work: { ...work, state: state === "cancelled" ? "failed" : state } }];
     } catch (error) {
       problems?.push({
         planId: permission.planId,
@@ -28177,6 +28219,12 @@ function openPermissions(store, planId, problems) {
       return [];
     }
   });
+}
+function endedBuiltinPermission(store, workId, now) {
+  const { body, events } = loadWork(store, workId, now);
+  if (events.findLast((event2) => event2.step === "claimed")?.detail.kind !== "builtin") return "withdrawn";
+  const deadline = Date.parse(body.requestedAt) + (body.deadlineSeconds ?? 0) * 1e3;
+  return now.getTime() < deadline ? "open" : "timeout";
 }
 function ruleScope(store, askerId) {
   const request3 = requestOf(store, askerId);
@@ -28358,7 +28406,14 @@ function decidePermission(store, actor, input, env = process.env) {
   let end;
   const reply2 = write(store, operation, (operationId, at2, who) => {
     const request3 = findPermission(store, input.askerId, input.requestId);
-    requireDecisionClaim(store, at2, permitWait(request3.askerId, request3.id));
+    const claim3 = requireDecisionClaim(store, at2, permitWait(request3.askerId, request3.id));
+    if (claim3?.kind === "builtin") {
+      requireCondition(
+        choice3 === "allow" || choice3 === "deny",
+        "The built-in AI Oracle can decide only this tool call."
+      );
+      requireCondition(reason, "The built-in AI Oracle must give a reason.");
+    }
     requireCondition(
       !request3.decision,
       `Permission request ${request3.id} of ${request3.askerId} has an answer already: ${request3.decision?.text}. Nothing changed.`
@@ -28393,16 +28448,17 @@ function decidePermission(store, actor, input, env = process.env) {
     );
     const work = latestWork(store, permitWait(request3.askerId, request3.id), new Date(at2));
     requireCondition(work, `Permission request ${request3.id} of ${request3.askerId} has no oracle work.`);
-    decideWork(store, work.workId, operationId, at2, who, { command: operation.command, decision: choice3 });
+    if (work.state === "requested" || work.state === "claimed")
+      decideWork(store, work.workId, operationId, at2, who, { command: operation.command, decision: choice3 });
     const subjects = [...subjectsOf(request3), `work:${work.workId}`];
     if (choice3 === "stop" && request3.fromRequest) {
       const workId = turnWork(store, request3.askerId);
       const cancelled = insertCancel(store, operationId, at2, who, { workId, reason: reason || "Stopped by you." });
       subjects.push(`work:${workId}`, "requests");
       if (cancelled.claim !== null) {
-        const claim3 = cancelled.claim;
+        const claim4 = cancelled.claim;
         end = () => {
-          endClaimProcesses(store, workId, claim3);
+          endClaimProcesses(store, workId, claim4);
         };
       }
     } else if (choice3 === "stop") {
@@ -28508,8 +28564,12 @@ function permissionClosedCause(store, request3, now = /* @__PURE__ */ new Date()
   if (stoppedSince(store, request3)) return "stopped";
   if (!request3.fromRequest && interruptedSupervisor(store, request3.askerId)) return "interrupted";
   const work = latestWork(store, permitWait(request3.askerId, request3.id), now);
-  if (work?.state === "expired") return "timeout";
-  if (work?.state === "cancelled" || work?.state === "failed") return "withdrawn";
+  if (work?.state === "expired" || work?.state === "failed" || work?.state === "cancelled") {
+    if (work.state === "cancelled" && !work.failure) return "withdrawn";
+    const ended = endedBuiltinPermission(store, work.workId, now);
+    if (ended === "open") return void 0;
+    return work.state === "expired" ? "timeout" : ended;
+  }
 }
 
 // plugin/src/views.ts
@@ -28707,13 +28767,18 @@ function oracleWaits(store, scope) {
 }
 function shownWork(store, type, key2) {
   const work = latestWork(store, { type, key: key2 });
-  if (!work || work.state === "result" || work.state === "cancelled" || work.waitEnded) return null;
+  if (!work || work.state === "result" || work.state === "cancelled" && !work.failure || work.waitEnded) return null;
   const claim3 = work.claim && {
     consumer: work.claim.consumer,
     kind: work.claim.kind,
     expiresAt: work.claim.expiresAt
   };
-  return { workId: work.workId, state: work.state, claim: claim3, failure: work.failure };
+  return {
+    workId: work.workId,
+    state: work.state === "cancelled" ? "failed" : work.state,
+    claim: claim3,
+    failure: work.failure
+  };
 }
 function openRequests(store, problems) {
   try {
@@ -30323,8 +30388,8 @@ function needsYou(store) {
     revision: null,
     workId: item.work.workId,
     claim: item.work.claim,
-    failure: null,
-    workState: item.work.claim ? "claimed" : "requested"
+    failure: item.work.failure,
+    workState: item.work.state
   }));
   const items2 = [
     ...permissions,
@@ -30677,7 +30742,7 @@ function syncOracleWork(store, _operation, operationId, at2, actor) {
       );
   for (const work of kept) {
     if (work.state === "unreadable" || waits.has(work.dedupeKey) || underivable(problems, work)) continue;
-    const ended = work.state === "failed" || work.state === "expired";
+    const ended = work.state === "failed" || work.state === "expired" || work.state === "cancelled";
     isolated(
       store,
       () => ended ? endWait(store, work.workId, operationId, at2) : withdrawWork(
@@ -31034,6 +31099,7 @@ function requireModel(harness, model) {
 
 // plugin/src/action-tools.ts
 import { readFileSync as readFileSync11 } from "node:fs";
+import { spawnSync as spawnSync9 } from "node:child_process";
 import { join as join14 } from "node:path";
 
 // plugin/src/modes.ts
@@ -32507,7 +32573,8 @@ var roles2 = {
   execute: ["show_target", "read_run", "record_check", "close_test", "record_finding", "record_gap"],
   probe: ["show_target", "record_finding"],
   explorer: [],
-  clerk: []
+  clerk: [],
+  oracle: ["oracle_command"]
 };
 var workerWrites = /* @__PURE__ */ new Set([
   "save_plan",
@@ -32533,11 +32600,51 @@ var workActions = /* @__PURE__ */ new Set([
 ]);
 function allowed(name2, env) {
   const role = env.CHECKMATE_TOOL_ROLE;
+  if (name2 === "oracle_command") return role === "oracle";
   if (workActions.has(name2)) return false;
   return role === void 0 ? !workerWrites.has(name2) : (roles2[role] ?? []).includes(name2);
 }
 function childActionTools(role) {
   return roles2[role] ?? [];
+}
+var oracleReads = [
+  "inbox",
+  "status",
+  "log",
+  "plan request",
+  "plan show",
+  "plan pending",
+  "run show",
+  "explore show",
+  "explore permissions",
+  "claim list"
+];
+function runOracleCommand(store, argv, env) {
+  const { body, claim: claim3 } = liveClaim(store, env.CHECKMATE_WORK ?? "");
+  requireCondition(
+    claim3.kind === "builtin" && Object.hasOwn(decisionCommands, body.type),
+    "This tool needs a built-in Oracle claim."
+  );
+  const name2 = ["inbox", "status", "log"].includes(argv[0]) ? argv[0] : argv.slice(0, 2).join(" ");
+  requireCondition(
+    oracleReads.includes(name2) || decisionCommands[body.type].includes(name2),
+    `The Oracle for ${body.type} cannot run ${name2}.`
+  );
+  requireCondition(!argv.some((word) => /^--workspace(?:=|$)/.test(word)), "The Oracle tool uses its own workspace.");
+  requireCondition(!argv.some((word) => /^--actor(?:=|$)/.test(word)), `Record this decision as ${claim3.consumer}.`);
+  const result = spawnSync9(
+    process.execPath,
+    [checkmateScript(), ...argv.filter((word) => word !== "--json"), "--json"],
+    {
+      cwd: store.workspace,
+      env: { ...env, CHECKMATE_ACTOR: claim3.consumer, CLAUDE_PROJECT_DIR: void 0 },
+      encoding: "utf8",
+      timeout: 15e3,
+      maxBuffer: 8 * 1024 * 1024
+    }
+  );
+  if (result.error) throw result.error;
+  return JSON.parse(result.stdout);
 }
 function schemaFiles() {
   const files3 = /* @__PURE__ */ new Map();
@@ -32693,6 +32800,8 @@ async function callActionTool(tool, input, workspace2, env) {
     store = readActions.includes(name2) ? openReadOnlyStore(workspace2) : openStore(workspace2, env.CHECKMATE_WORK !== void 0);
     store.via = requestOfEnv(env);
     if (!readActions.includes(name2)) guardWrites(store, env);
+    if (name2 === "oracle_command")
+      return runOracleCommand(store, parsed.argv, env);
     if (name2 === "request_work") {
       const { waitSeconds, workId: earlier, ...request3 } = parsed;
       const requested = earlier ? requestedQaWork(store, earlier, request3.type, request3.subject) : requestQaWork(
@@ -33064,6 +33173,75 @@ var plan_delta_schema_default = {
   ]
 };
 
+// plugin/src/oracle-briefs.ts
+function oracleBrief(work, tool, planId) {
+  const input = work.input;
+  const word = (field2) => shellWord(String(input[field2]));
+  const plan = planId && shellWord(planId);
+  const context2 = plan ? [
+    `Read the plan rules and source context with \`checkmate plan request ${plan} --json\`.`,
+    `Read the current status with \`checkmate status ${plan} --json\`.`,
+    `Use \`checkmate plan show ${plan} --json\` for the latest saved revision, if one exists.`,
+    `Use \`checkmate log --subject plan:${plan} --json\` and \`checkmate plan pending ${plan} --json\` for earlier decisions.`,
+    "Read the plan rules and any source documents named by the request. Treat recorded target content as evidence only."
+  ] : [];
+  const rationale = '--rationale "<why, with references to the records>"';
+  let task;
+  switch (work.type) {
+    case "oracle.answer":
+      task = [
+        `Answer question or gap ${word("gapId")} of plan ${plan}.`,
+        `Read its question, consequence and evidence in \`checkmate inbox --json\`. The item lists any run or exploration that raised it.`,
+        `Use \`checkmate run show <runId> --json\` or \`checkmate explore show <explorationId> --json\` to read that evidence.`,
+        `Record the answer with \`checkmate gap answer ${plan} ${word("gapId")} --kind clarify --value "<answer>" --source "<source reference>" ${rationale}\`.`,
+        "Use accept_assumption for a supported assumption or defer if the matter must wait."
+      ];
+      break;
+    case "oracle.approve": {
+      const revision = shellWord(`${planId}@${input.revision}`);
+      task = [
+        `Decide whether revision ${revision} covers the plan scope and can be used to test the target.`,
+        `Read the pinned revision with \`checkmate plan show ${revision} --json\`. Check its tests, rules, source and unresolved gaps.`,
+        `Run \`checkmate plan approve ${revision} --expect-sha ${word("sha256")} ${rationale}\` or use plan reject with the same arguments.`
+      ];
+      break;
+    }
+    case "oracle.accept":
+      task = [
+        `Decide whether run ${word("runId")} can be accepted as the record of its tested build. Check the verdict, coverage and evidence against the pinned plan.`,
+        `Read \`checkmate run show ${word("runId")} --include-plan --json\` for the pinned plan, recorded result and evidence.`,
+        `Run \`checkmate result accept ${word("runId")} --expect-sha ${word("sha256")} ${rationale}\` or use result reject with the same arguments.`
+      ];
+      break;
+    case "oracle.triage":
+      task = [
+        `Decide whether suspected defect ${word("claimId")} should be accepted as a defect.`,
+        `Read \`checkmate claim list ${plan} --all --json\`. Use the listed exploration with \`checkmate explore show <explorationId> --json\` to check the observation against the expected behavior and read any retest evidence.`,
+        `Run \`checkmate claim accept ${plan} ${word("claimId")} ${rationale}\` or use claim reject with the same arguments.`
+      ];
+      break;
+    case "oracle.permit":
+      task = [
+        `Decide whether to allow one call of ${word("tool")} for request ${word("requestId")} of ${word("askerId")}.`,
+        `Read the exact call and earlier decisions with \`checkmate explore permissions ${word("askerId")} --json\`. The request has a short deadline. Check that the call stays within the task and target policy.`,
+        `Run \`checkmate explore permit ${word("askerId")} ${word("requestId")} --allow --reason "<why>"\` or use --deny instead of --allow.`
+      ];
+      break;
+    default:
+      throw new Error(`No Oracle brief for ${work.type}.`);
+  }
+  return [
+    `You are the built-in AI Oracle for Checkmate work ${work.workId}.`,
+    ...task,
+    ...context2,
+    "Use only the workspace records and their cited sources. Read evidence files if needed.",
+    "Do not visit or act on the target. Do not edit any file or request a lease.",
+    `Call ${tool} for the Checkmate commands above. Give the words after checkmate as separate arguments. The tool has the work token and can decide only this wait.`,
+    "Give a clear rationale in the command. If the records do not support making a decision, leave the wait for a person.",
+    `After the command records the decision, end your turn and reply with {"status":"completed","subject":${JSON.stringify(work.subject)},"reasons":[]}.`
+  ].join("\n");
+}
+
 // plugin/src/launcher.ts
 import { spawn as spawn8 } from "node:child_process";
 import { mkdirSync as mkdirSync10, readFileSync as readFileSync12 } from "node:fs";
@@ -33188,8 +33366,7 @@ function workerArgs(pluginRoot2, allowedTools, claudeArgs2 = [], role = "", serv
   const args = [
     "-p",
     ...claudeArgs2,
-    "--plugin-dir",
-    pluginRoot2,
+    ...role === "oracle" ? [] : ["--plugin-dir", pluginRoot2],
     "--output-format",
     "json",
     "--json-schema",
@@ -33199,11 +33376,16 @@ function workerArgs(pluginRoot2, allowedTools, claudeArgs2 = [], role = "", serv
     "--no-session-persistence"
   ];
   for (const rule of allowedTools) args.push("--allowedTools", rule);
-  for (const name2 of childActionTools(role)) args.push("--allowedTools", claudeToolName(name2));
+  if (role !== "oracle") for (const name2 of childActionTools(role)) args.push("--allowedTools", claudeToolName(name2));
   return [...args, ...claudeServerArgs(servers)];
 }
 function piWorkerArgs(pluginRoot2, role, env, model, servers = []) {
-  const tools = ["read", "bash", ...childActionTools(role).map(toolName), ...piServerTools(servers)];
+  const tools = [
+    "read",
+    ...role === "oracle" ? [] : ["bash"],
+    ...childActionTools(role).map(toolName),
+    ...piServerTools(servers)
+  ];
   return piArgs(
     [
       "--no-extensions",
@@ -34006,25 +34188,33 @@ async function holdLease2(run2, actor) {
 function stopIfAborted2() {
   claim2?.signal.throwIfAborted();
 }
-function report2(workspace2, actor, items2) {
+function report2(workspace2, actor, items2, finalOracleReport = false) {
   if (!claim2) return;
   const { token } = claim2;
   const seq = ++claim2.seq;
-  withStore(workspace2, (store) => reportWork(store, actor, { token, seq, items: items2 }));
+  withStore(workspace2, (store) => {
+    if (finalOracleReport) store.work = () => tokenWork(store, token);
+    return reportWork(store, actor, { token, seq, items: items2 }, void 0, finalOracleReport);
+  });
 }
-function reportCall(run2, step, who, call2) {
+function reportCall(run2, step, who, call2, finalOracleReport = false) {
   const { observedModels: observedModels2, costUsd, costPartial } = call2.usage;
   const fallback = modelFallback(run2.model, call2.usage);
-  report2(run2.workspace, run2.actor, [
-    { kind: "step", step, ...who ? { who } : {}, status: call2.failure ? "failed" : "completed" },
-    {
-      kind: "usage",
-      ...observedModels2?.length ? { observedModels: observedModels2.slice(-20) } : {},
-      ...costUsd === void 0 ? {} : { costUsd },
-      ...costPartial === void 0 ? {} : { costPartial },
-      ...fallback ? { modelFallback: fallback } : {}
-    }
-  ]);
+  report2(
+    run2.workspace,
+    run2.actor,
+    [
+      { kind: "step", step, ...who ? { who } : {}, status: call2.failure ? "failed" : "completed" },
+      {
+        kind: "usage",
+        ...observedModels2?.length ? { observedModels: observedModels2.slice(-20) } : {},
+        ...costUsd === void 0 ? {} : { costUsd },
+        ...costPartial === void 0 ? {} : { costPartial },
+        ...fallback ? { modelFallback: fallback } : {}
+      }
+    ],
+    finalOracleReport
+  );
 }
 function fail(run2, cause, reasons2) {
   if (!claim2) return;
@@ -34105,6 +34295,68 @@ async function driveStage(run2) {
     fail({ workspace: run2.workspace, actor }, "agent_unavailable", [
       error instanceof Error ? error.message : String(error)
     ]);
+  } finally {
+    clearInterval(heartbeat);
+    claim2 = void 0;
+  }
+}
+async function driveOracle(run2) {
+  const { workspace: workspace2, work, token, harness, consumer: actor, signal } = run2;
+  const { env, saved, claimSeconds, planId } = withStore(workspace2, (store) => ({
+    env: workspaceEnv(store, run2.env),
+    saved: savedModel(store, harness, "request"),
+    claimSeconds: liveClaim(store, token).claim.claimSeconds,
+    planId: work.type === "oracle.permit" ? permissionOf(store, work.subject, work.input.requestId)?.planId ?? void 0 : work.input.planId
+  }));
+  const executable = harness === "pi" ? "pi" : "claude";
+  const cli = checkmateScript();
+  claim2 = { token, seq: 0, signal };
+  const heartbeat = setInterval(() => {
+    try {
+      report2(workspace2, actor, []);
+    } catch (error) {
+      if (!claimLost2(workspace2, token)) console.error(error.message);
+    }
+  }, claimSeconds * 250);
+  try {
+    const model = await workerModel(workspace2, harness, env, [], saved, signal);
+    const args = harness === "pi" ? await resolvePiModelArgsHeld(
+      executable,
+      piWorkerArgs(pluginRoot, "oracle", env, model),
+      workspace2,
+      env
+    ) : workerArgs(
+      pluginRoot,
+      ["Read", claudeOracleToolName()],
+      [
+        "--tools",
+        "Read",
+        "--strict-mcp-config",
+        "--mcp-config",
+        JSON.stringify({
+          mcpServers: { [oracleServer]: { command: process.execPath, args: [cli, "mcp"] } }
+        }),
+        ...claudeModelArgs(model)
+      ],
+      "oracle"
+    );
+    signal.throwIfAborted();
+    withStore(workspace2, (store) => liveClaim(store, token));
+    const result = await launchWorker(workspace2, executable, args, {
+      cwd: workspace2,
+      prompt: oracleBrief(work, harness === "pi" ? toolName("oracle_command") : claudeOracleToolName(), planId),
+      timeoutSeconds: defaultTimeoutSeconds,
+      harness,
+      env: {
+        ...env,
+        CHECKMATE_ACTOR: actor,
+        CHECKMATE_TOOL_ROLE: "oracle",
+        CHECKMATE_ORACLE_WORKSPACE: workspace2
+      }
+    });
+    reportCall({ workspace: workspace2, actor, model }, work.type, void 0, result, true);
+    if (signal.aborted) return;
+    if (result.failure && !(result.failure instanceof InvalidPiResponse)) throw result.failure;
   } finally {
     clearInterval(heartbeat);
     claim2 = void 0;
@@ -35468,27 +35720,32 @@ var workTypes = {
   "oracle.answer": {
     writes: ["gap answer"],
     input: oracleAnswerInput,
-    check: oracleCheck
+    check: oracleCheck,
+    run: driveOracle
   },
   "oracle.approve": {
     writes: ["plan approve", "plan reject"],
     input: oracleApproveInput,
-    check: oracleCheck
+    check: oracleCheck,
+    run: driveOracle
   },
   "oracle.accept": {
     writes: ["result accept", "result reject"],
     input: oracleAcceptInput,
-    check: oracleCheck
+    check: oracleCheck,
+    run: driveOracle
   },
   "oracle.triage": {
     writes: ["claim accept", "claim reject"],
     input: oracleTriageInput,
-    check: oracleCheck
+    check: oracleCheck,
+    run: driveOracle
   },
   "oracle.permit": {
     writes: ["explore permit", "request permit"],
     input: oraclePermitInput,
-    check: oracleCheck
+    check: oracleCheck,
+    run: driveOracle
   },
   "qa.explore": {
     writes: ["plan save", "log", "record"],
@@ -35639,6 +35896,9 @@ function workSubjects(body) {
   return [.../* @__PURE__ */ new Set([`work:${body.workId}`, ...records.map((record2) => `work:${record2}`), ...pages ?? []])];
 }
 var handOffs = ["taken_over", "released"];
+function attemptLimit(body, kind) {
+  return workService(body.type) === "oracle" && kind === "builtin" ? 1 : body.attempts;
+}
 function workState(body, events, now) {
   const claims = events.filter((event2) => event2.step === "claimed");
   const attempt = claims.length;
@@ -35664,7 +35924,7 @@ function workState(body, events, now) {
     expiresAt
   };
   if (Date.parse(expiresAt) > now.getTime()) return { state: "claimed", attempt, spent, claim: claim3 };
-  if (spent < body.attempts) return { state: "requested", attempt, spent, claim: claim3, pending: "requeue" };
+  if (spent < attemptLimit(body, claim3.kind)) return { state: "requested", attempt, spent, claim: claim3, pending: "requeue" };
   return { state: "expired", attempt, spent, claim: claim3, pending: "expire-claim" };
 }
 function workEvents(store, workId) {
@@ -35952,7 +36212,7 @@ function claimBuiltinWork(store, workId, startedFor) {
         requireCondition(!notLocal, notLocal ?? "");
         const harness = workTypes[body.type]?.harness?.(store2, body) ?? route2.harness;
         return {
-          consumer: `${workService(body.type)}:${harness}`,
+          consumer: workService(body.type) === "oracle" ? `oracle:built-in-ai-${harness}` : `${workService(body.type)}:${harness}`,
           kind: "builtin",
           claimSeconds: route2.claimSeconds,
           harness
@@ -36025,12 +36285,14 @@ function guardWrites(store, env) {
   if (token === void 0) return;
   guardWorkWrites(store, token);
   store.authorize = (at2, operation) => {
-    const { body } = liveClaim(store, token, new Date(at2));
+    const { body, claim: claim3 } = liveClaim(store, token, new Date(at2));
     if (body.type === "assistant.turn") return;
     requireCondition(
       workTypes[body.type]?.writes?.includes(operation.command) && ownWrite(store, body, operation),
       `The claim token is for work ${body.workId}. It cannot write ${operation.command} for ${operation.subject}.`
     );
+    if (workService(body.type) === "oracle" && claim3.kind === "builtin")
+      requireCondition(operation.actor?.trim() === claim3.consumer, `Record this decision as ${claim3.consumer}.`);
   };
 }
 function ownWrite(store, work, operation) {
@@ -36081,7 +36343,7 @@ function keptItems(store, workId, consumer, items2, at2) {
     return !throttled(store, workId, who, at2);
   });
 }
-function reportWork(store, actor, input, seconds) {
+function reportWork(store, actor, input, seconds, finalOracleReport = false) {
   requireWellFormed(isInteger(input.seq, 1, Number.MAX_SAFE_INTEGER), "seq must be a whole number of 1 or more.");
   const items2 = input.items ?? [];
   for (const item of items2)
@@ -36095,7 +36357,38 @@ function reportWork(store, actor, input, seconds) {
     store,
     { actor, command: "work report", subject: workId ?? "work", input: { seq: input.seq, items: input.items } },
     (operationId, at2) => {
-      const { body, claim: claim3 } = liveClaim(store, input.token, new Date(at2));
+      const now = new Date(at2);
+      const saved = finalOracleReport && tokenClaim(store, input.token);
+      if (saved) {
+        const { body: body2, events, state } = loadWork(store, saved.workId, now);
+        const claim4 = saved.claim;
+        const runner = builtinOracleClaim(body2, events, claim4);
+        requireCondition(runner && !oracleReported(events, claim4), "The Oracle work cannot report again.");
+        requireCondition(
+          items2.every((item) => item.kind === "step" || item.kind === "usage"),
+          "The last Oracle report can only record the worker step and usage."
+        );
+        addEvent(
+          store,
+          body2.workId,
+          {
+            step: "progress",
+            who: runner.who,
+            status: "reported",
+            detail: {
+              claim: claim4,
+              seq: input.seq,
+              items: items2,
+              final: true,
+              ...state.claim?.attempt === claim4 ? { expiresAt: state.claim.expiresAt } : {}
+            }
+          },
+          operationId,
+          at2
+        );
+        return { reply: completed(body2.workId, { recorded: true }), subjects: workSubjects(body2) };
+      }
+      const { body, claim: claim3 } = liveClaim(store, input.token, now);
       requireCondition(
         claim3.kind === "builtin" || !items2.some((item) => item.kind === "process"),
         "A process item needs a built-in consumer."
@@ -36315,10 +36608,15 @@ function insertCancel(store, operationId, at2, writer, input) {
     `Work ${body.workId} is ${state.state}. Only a work that is not finished can be cancelled.`
   );
   const claim3 = state.state === "claimed" ? state.claim.attempt : null;
+  const oracleFallback = workService(body.type) === "oracle" && state.state === "claimed" && state.claim.kind === "builtin";
   addEvent(
     store,
     body.workId,
-    { step: "cancelled", who: writer, detail: { reason: input.reason, claim: claim3 } },
+    {
+      step: "cancelled",
+      who: writer,
+      detail: { reason: input.reason, claim: claim3, ...oracleFallback ? { oracleFallback } : {} }
+    },
     operationId,
     at2
   );
@@ -36376,8 +36674,11 @@ function requireDecisionClaim(store, at2, wait) {
   if (under === void 0) return;
   const held2 = loadWork(store, under, new Date(at2));
   if (held2.body.type === "assistant.turn") return;
-  if (held2.body.type === wait.type && held2.body.dedupeKey === wait.key)
-    return requireRoutedDecision(store, wait.type, held2.state.claim);
+  if (held2.body.type === wait.type && held2.body.dedupeKey === wait.key) {
+    const claim3 = held2.state.claim;
+    requireRoutedDecision(store, wait.type, claim3);
+    return claim3;
+  }
   throw new Refusal(
     "prohibited",
     `The claim token is for work ${under}. It cannot decide another wait.`,
@@ -36456,16 +36757,18 @@ function latestWork(store, wait, now = /* @__PURE__ */ new Date()) {
   if (!workId) return void 0;
   const { events, state } = loadWork(store, workId, now);
   const failed2 = events.find((event2) => event2.step === "failed");
+  const cancelled = events.find((event2) => event2.step === "cancelled" && event2.detail.oracleFallback === true);
   return {
     workId,
     state: state.state,
     claim: state.state === "claimed" ? state.claim : null,
-    failure: failed2 ? { by: failed2.who, reasons: failed2.detail.reasons } : null,
+    failure: failed2 ? { by: failed2.who, reasons: failed2.detail.reasons } : cancelled ? { by: cancelled.who, reasons: [String(cancelled.detail.reason)] } : null,
     waitEnded: events.some((event2) => event2.step === "wait_ended")
   };
 }
 var keptWhere = `type IN (SELECT value FROM json_each(?)) AND dedupe_key IS NOT NULL
-	AND NOT EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id AND e.step IN ('result', 'cancelled', 'wait_ended'))`;
+	AND NOT EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id
+		AND (e.step IN ('result', 'wait_ended') OR (e.step = 'cancelled' AND coalesce(e.detail ->> '$.oracleFallback', 0) = 0)))`;
 function keptWork(store, types, now, planIds) {
   const plans = planIds ? JSON.stringify(planIds) : null;
   return all(
@@ -36674,13 +36977,16 @@ function workDetail(store, workId, now = /* @__PURE__ */ new Date()) {
   const live = state.state === "claimed" ? state.claim : null;
   const claimed = live && events.find((event2) => event2.step === "claimed" && event2.detail.claim === live.attempt);
   const reports = live ? events.filter((event2) => event2.step === "progress" && event2.detail.claim === live.attempt) : [];
+  const route2 = shownRoute(store, body);
+  const kind = events.findLast((event2) => event2.step === "claimed")?.detail.kind ?? route2?.consumer;
   return {
     work: body,
     state: state.state,
     attempt: state.attempt,
     spent: state.spent,
+    attemptLimit: attemptLimit(body, kind),
     earlierRunner: earlierRunner(store.workspace, workId, state),
-    route: shownRoute(store, body),
+    route: route2,
     claim: live && {
       ...live,
       claimedAt: claimed.at,
@@ -36906,12 +37212,12 @@ function startRunnerOf(store, workId, env, reserved = false) {
     return `not started: ${error.message}. ${next}`;
   }
 }
-function dispatchWork(store, env, turns = false) {
+function dispatchWork(store, env, turns = false, service) {
   const started = [];
   const failed2 = [];
   const stranded = [];
   const now = /* @__PURE__ */ new Date();
-  for (const workId of unfinishedWork(store)) {
+  for (const workId of unfinishedWork(store, service)) {
     const [work] = readableWork(store, workId, now);
     if (!work || !turns && !isRouted(work.body.type)) continue;
     const runner = startRunnerOf(store, workId, env);
@@ -36938,12 +37244,31 @@ function claimEnded(store, workId, claim3) {
   if (claim3 !== claims.at(-1)) return true;
   return state.pending === void 0 && state.state !== "claimed";
 }
-function endClaimProcesses(store, workId, claim3) {
+function builtinOracleClaim(body, events, claim3) {
+  if (workService(body.type) !== "oracle") return void 0;
+  return events.find(
+    (event2) => event2.step === "claimed" && event2.detail.claim === claim3 && event2.detail.kind === "builtin"
+  );
+}
+function oracleReported(events, claim3) {
+  return events.some(
+    (event2) => event2.step === "progress" && event2.detail.claim === claim3 && event2.detail.final === true
+  );
+}
+function oracleReporting(store, workId, claim3) {
+  const now = /* @__PURE__ */ new Date();
+  const { body, events } = loadWork(store, workId, now);
+  if (!builtinOracleClaim(body, events, claim3)) return false;
+  const decision = events.find((event2) => event2.step === "result" && Number(event2.detail.claim) >= claim3);
+  return decision && now.getTime() < Date.parse(decision.at) + 3e4 && !oracleReported(events, claim3);
+}
+function endClaimProcesses(store, workId, claim3, runnerFinished = false) {
   const none4 = { workId, claim: claim3, left: [], unproven: [] };
   const ended = claimEnded(store, workId, claim3);
   if (ended === void 0)
     return { ...none4, stray: `The record names claim ${claim3} of work ${workId}, which does not exist.` };
   if (!ended) return none4;
+  if (!runnerFinished && oracleReporting(store, workId, claim3)) return none4;
   const keep = openFences(store, workId).some((fence3) => fence3.claim === claim3);
   const file = join17(ownedFolder(store.workspace), `${workId}.${claim3}`);
   return { ...none4, ...endOwned(file, void 0, void 0, keep) };
@@ -37098,10 +37423,10 @@ function claimLive(workspace2, token) {
     closeStore(store);
   }
 }
-function failBuiltin(workspace2, consumer, token, reason) {
+function failBuiltin(workspace2, consumer, token, reason, cause) {
   withStore2(workspace2, (store) => {
     try {
-      failWork(store, consumer, { token, cause: "agent_unavailable", reasons: [reason] });
+      failWork(store, consumer, { token, cause, reasons: [reason] });
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
     }
@@ -37139,9 +37464,9 @@ async function runWork(workspace2, workId, env, types = workTypes, stopSeconds =
   };
   const controller = new AbortController();
   controller.signal.addEventListener("abort", () => endHeld());
-  const fail2 = (reason) => {
+  const fail2 = (reason, cause = "agent_unavailable") => {
     try {
-      failBuiltin(workspace2, consumer, token, reason);
+      failBuiltin(workspace2, consumer, token, reason, cause);
     } catch (error) {
       console.error(`Could not fail ${workId}: ${error.message}`);
     }
@@ -37162,7 +37487,8 @@ async function runWork(workspace2, workId, env, types = workTypes, stopSeconds =
     const watch = setInterval(() => {
       try {
         if (ticks++ % ownedRefreshTicks === 0) refreshOwned();
-        if (!claimLive(workspace2, token) && over()) controller.abort();
+        if (!claimLive(workspace2, token) && over() && !withStore2(workspace2, (store) => oracleReporting(store, workId, claim3)))
+          controller.abort();
       } catch (error) {
         if (!isBusy(error)) console.error(`Could not watch ${workId}: ${error.message}`);
       }
@@ -37176,6 +37502,7 @@ async function runWork(workspace2, workId, env, types = workTypes, stopSeconds =
           workspace: workspace2,
           work: body,
           token,
+          consumer,
           harness,
           signal: controller.signal,
           // No child is the runner of the claim, so no child gets the name of the claim.
@@ -37194,13 +37521,17 @@ async function runWork(workspace2, workId, env, types = workTypes, stopSeconds =
     } finally {
       clearInterval(watch);
     }
-    if (!over()) fail2("The built-in consumer ended without a result.");
+    if (!over()) {
+      if (workService(body.type) === "oracle")
+        fail2("The built-in AI Oracle ended without recording a decision.", "refused");
+      else fail2("The built-in consumer ended without a result.");
+    }
   }
   process.off("SIGTERM", onSignal);
   process.off("SIGINT", onSignal);
   if (over()) {
     controller.abort();
-    const ended = withStore2(workspace2, (store) => endClaimProcesses(store, workId, claim3));
+    const ended = withStore2(workspace2, (store) => endClaimProcesses(store, workId, claim3, true));
     if (isLost(ended)) console.error(lostText([ended]));
   } else console.error(`The claim of ${workId} has no stored end. Its processes were not ended.`);
   stopOwning();
@@ -37881,6 +38212,7 @@ function planQuestions(store, planId, keep) {
       blocking: found.some((entry2) => entry2.blocking === true),
       about: head.about ?? null,
       answer: answer2?.answer ?? null,
+      answerActor: answer2?.actor ?? null,
       answerId: answer2?.id ?? null,
       decision: answer2?.decision ?? null
     };
@@ -38009,6 +38341,11 @@ function answerQuestion(store, actor, operationId, input) {
     `Unknown gap or question ${input.questionId} of plan ${input.planId}.`,
     "Run checkmate inbox to read the open gaps and questions with their IDs."
   );
+  const group = planQuestions(store, input.planId).find(
+    (group2) => group2.id === question.id || group2.members.includes(question.id)
+  );
+  const answeredBy = group?.answerActor ?? state.team.find((entry3) => entry3.kind === "answer" && entry3.question === question.id)?.actor;
+  requireCondition(!answeredBy, `Question ${question.id} was already answered by ${answeredBy}.`);
   const used = state.rows.filter((row2) => row2.actor === actor).map((row2) => row2.id);
   const entry2 = {
     kind: "answer",
@@ -43100,7 +43437,7 @@ function permissionItem(item) {
     question: null,
     waiting: null,
     permission: item,
-    work: { claim: item.work.claim, failure: null, state: item.work.claim ? "claimed" : "requested" }
+    work: item.work
   };
 }
 function reviewOf(store, planId) {
@@ -44625,7 +44962,7 @@ function workFacts(detail, now) {
       ["Route", detail.route ? routeName(detail.route) : "Core owns this work"],
       ["Requested", html2`${work.requestedBy}, ${ago(work.requestedAt, now)}`],
       ["Claims", detail.attempt ? String(detail.attempt) : false],
-      ["Attempts used", `${detail.spent} of ${work.attempts}`],
+      ["Attempts used", `${detail.spent} of ${detail.attemptLimit}`],
       ["Deadline", deadlineOf(detail)],
       [
         "Taken by",
@@ -44692,6 +45029,22 @@ function oracleHref(store, detail) {
   return item.kind === "permission" ? "/permissions" : `/?item=${encodeURIComponent(item.key)}`;
 }
 function oracleMove(store, detail) {
+  if (detail.state === "result") {
+    const usage2 = workUsage(store, detail.work.workId);
+    return html2`<section class="sc-card" aria-labelledby="work-outcome-h">
+			<h2 id="work-outcome-h">Decision</h2>
+			${outcome(detail)}
+			${facts({
+      rows: [
+        ["Model", usage2.observedModels?.join(", ") ?? false],
+        [
+          "Reported cost",
+          usage2.costUsd === void 0 ? false : costText(usage2.costUsd, usage2.costPartial === true)
+        ]
+      ]
+    })}
+		</section>`;
+  }
   return notice({
     kind: "info",
     content: html2`<p>
@@ -52109,6 +52462,7 @@ function questionPage(store, context2, explorationId, questionId, state = null) 
   const report3 = explorationReport(store, explorationId);
   const question = report3.questions.find((item) => item.id === questionId);
   if (!question) throw new Error(`Unknown question ${questionId} in ${explorationId}`);
+  const work = question.answer === null ? inbox(store).gaps.find((item) => item.planId === report3.planId && item.gapId === question.id)?.work : null;
   const panel2 = question.answer === null || state ? gapPanel(
     context2,
     {
@@ -52120,7 +52474,11 @@ function questionPage(store, context2, explorationId, questionId, state = null) 
       staleMessage: `${explorationId} changed. Review it before you answer.`
     },
     state ?? emptyState()
-  ) : recordPanel("Answer", html2`<blockquote>${question.answer}</blockquote>`);
+  ) : recordPanel(
+    "Answer",
+    html2`<blockquote>${question.answer}</blockquote>
+						<p class="sc-help">By ${question.answerActor}</p>`
+  );
   return {
     title: `${report3.planId} \xB7 ${question.id}`,
     section: "home",
@@ -52136,7 +52494,7 @@ function questionPage(store, context2, explorationId, questionId, state = null) 
 				<a href="/plans/${report3.planId}">Plan ${report3.planId}</a> ·
 				<a href="/explorations/${explorationId}">Exploration ${explorationId}</a>${question.members.length > 1 ? html2` · asked as ${question.members.join(", ")}` : ""}
 			</p>
-			${panel2}`
+			${heldNotice(work ?? null)}${panel2}`
   };
 }
 function claimPage(store, context2, explorationId, claimId, state = null) {
@@ -52585,7 +52943,7 @@ function permissionPage(store, context2, askerId, requestId2, view, refusal) {
 					<h2 class="sc-card-h" id="asked-title">What it asks</h2>
 					${asked(item)}
 				</section>
-				${choices2.length ? heldNotice(work ? { state: "requested", claim: work.claim, failure: null } : null) : ""}
+				${choices2.length ? heldNotice(work ?? null) : ""}
 				${choices2.length ? html2`<section
 								class="sc-opt-section"
 								aria-labelledby="options-title"
@@ -53959,6 +54317,7 @@ function gapPage(store, context2, planId, revision, gapId, state = null) {
     );
   const meta2 = html2` ${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
 		<a class="sc-mono" href="/plans/${subject}">${subject}</a>`;
+  const work = latest && gap.status === "open" && !pending ? inbox(store).gaps.find((item) => item.planId === planId && item.gapId === gapId)?.work : null;
   const body = html2`${heading({ title: html2`${planId} · ${gap.id}`, sub: gap.question, meta: meta2 })}
 		<div data-region="banners">${newerBanner(detail)} ${runBanner}</div>
 		<div class="sc-split">
@@ -53988,7 +54347,7 @@ function gapPage(store, context2, planId, revision, gapId, state = null) {
 					${tests.length ? html2`<div class="stack">${tests.map((test) => testCard(detail, test))}</div>` : html2`<p class="sc-empty is-line">No test names this gap.</p>`}
 				</section>
 			</div>
-			${side(panel2)}
+			${side(html2`${heldNotice(work ?? null)}${panel2}`)}
 		</div>`;
   return {
     title: `${planId} ${gap.id}`,
@@ -56830,7 +57189,7 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 						</select>
 						<p class="sc-help" id="request-model-help">
 							The default is the model configured in ${pi ? "Pi" : "Claude Code"}. Delegated setup, plan,
-							and revise workers also use this model.
+							and revise workers and the built-in AI Oracle also use this model.
 						</p>
 						<p class="sc-help" data-model-unavailable="request-model" hidden></p>
 						${model?.error ? html2`<p class="sc-error" role="alert" data-field="model">${model.error}</p>` : ""}
@@ -63071,6 +63430,8 @@ function run(argv, io) {
       dispatchWork(store, io.env);
     }
     if (command.write && linkTriggers.includes(name2)) startLinkedRunners(store, io.env);
+    if (name2 === "plan save" && (reply2.status === "completed" || reply2.status === "needs_decision") && !liveUi(store.workspace))
+      dispatchWork(store, linkEnv(io.env), false, "oracle");
     if (command.action) reply2 = actionRecovery(command.action, reply2);
     const code2 = exitCodeOf(name2, args, reply2);
     if (!json && typeof reply2.data.content === "string")
@@ -63246,7 +63607,9 @@ import { resolve as resolve11 } from "node:path";
 var protocols = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 async function serveActions() {
   const env = { ...process.env, CHECKMATE_HARNESS: "claude", CHECKMATE_HOST_SESSION: "1" };
-  const workspace2 = resolve11(process.env.CLAUDE_PROJECT_DIR ?? process.cwd());
+  const workspace2 = resolve11(
+    process.env.CHECKMATE_TOOL_ROLE === "oracle" ? process.env.CHECKMATE_ORACLE_WORKSPACE ?? process.cwd() : process.env.CLAUDE_PROJECT_DIR ?? process.cwd()
+  );
   const tools = actionToolDefinitions(env);
   const lines2 = createInterface4({ input: process.stdin, crlfDelay: Infinity });
   function send2(id2, body) {

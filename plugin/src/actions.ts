@@ -53,7 +53,7 @@ function withRejections(store: Store, reply: Reply): Reply {
 }
 
 const handlers: {
-	[Name in Exclude<ActionName, 'request_work'>]: (
+	[Name in Exclude<ActionName, 'request_work' | 'oracle_command'>]: (
 		store: Store,
 		input: NonNullable<Actions[Name]>,
 		context: ActionContext
@@ -227,7 +227,7 @@ export function actionInput<Name extends ActionName>(name: Name, input: unknown)
 	return input as NonNullable<Actions[Name]>
 }
 
-export function performAction<Name extends Exclude<ActionName, 'request_work'>>(
+export function performAction<Name extends Exclude<ActionName, 'request_work' | 'oracle_command'>>(
 	store: Store,
 	name: Name,
 	input: unknown,
@@ -236,7 +236,7 @@ export function performAction<Name extends Exclude<ActionName, 'request_work'>>(
 	return dispatchAction(store, name, actionInput(name, input), context)
 }
 
-export function dispatchAction<Name extends Exclude<ActionName, 'request_work'>>(
+export function dispatchAction<Name extends Exclude<ActionName, 'request_work' | 'oracle_command'>>(
 	store: Store,
 	name: Name,
 	input: NonNullable<Actions[Name]>,

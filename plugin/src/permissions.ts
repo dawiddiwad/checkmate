@@ -7,7 +7,6 @@ import type { WaitProblem } from './views.ts'
 import { addRequestEvent, isRequestId, requestOf, requestStopped, turnWork } from './requests.ts'
 import { requireChoice, requireCondition, requireWellFormed } from './contracts.ts'
 import { explorerActor } from './recorder.ts'
-import type { OpenWork } from './work.ts'
 import {
 	decideWork,
 	endClaimProcesses,
@@ -16,7 +15,6 @@ import {
 	latestWork,
 	loadWork,
 	requireDecisionClaim,
-	waitWorkId,
 	withdrawWork,
 } from './work.ts'
 import { permitWait } from './oracle.ts'
@@ -205,29 +203,21 @@ function undecidedPermissions(store: Store, planId?: string) {
 	return permissionsOf(rows(store, planId, undefined)).filter((item) => !item.decision)
 }
 
-export function openPermissions(
-	store: Store,
-	planId?: string,
-	problems?: WaitProblem[]
-): Array<Permission & { work: OpenWork }> {
+export function openPermissions(store: Store, planId?: string, problems?: WaitProblem[]) {
 	const now = new Date()
 	return undecidedPermissions(store, planId).flatMap((permission) => {
-		const workId = waitWorkId(store, permitWait(permission.askerId, permission.id))
-		if (!workId) return []
 		try {
-			const { body, state } = loadWork(store, workId, now)
-			if (state.state !== 'requested' && state.state !== 'claimed') return []
-			const { type, subject, dedupeKey, input, requestedAt } = body
-			const work = {
-				workId,
-				type,
-				subject,
-				dedupeKey,
-				input,
-				requestedAt,
-				claim: state.state === 'claimed' ? state.claim! : null,
-			}
-			return [{ ...permission, work }]
+			const work = latestWork(store, permitWait(permission.askerId, permission.id), now)
+			if (!work) return []
+			const { state } = work
+			if (state === 'result' || (state === 'cancelled' && !work.failure)) return []
+			if (
+				state !== 'requested' &&
+				state !== 'claimed' &&
+				endedBuiltinPermission(store, work.workId, now) !== 'open'
+			)
+				return []
+			return [{ ...permission, work: { ...work, state: state === 'cancelled' ? ('failed' as const) : state } }]
 		} catch (error) {
 			problems?.push({
 				planId: permission.planId,
@@ -236,6 +226,13 @@ export function openPermissions(
 			return []
 		}
 	})
+}
+
+function endedBuiltinPermission(store: Store, workId: string, now: Date) {
+	const { body, events } = loadWork(store, workId, now)
+	if (events.findLast((event) => event.step === 'claimed')?.detail.kind !== 'builtin') return 'withdrawn'
+	const deadline = Date.parse(body.requestedAt) + (body.deadlineSeconds ?? 0) * 1000
+	return now.getTime() < deadline ? 'open' : 'timeout'
 }
 
 function ruleScope(store: Store, askerId: string) {
@@ -467,7 +464,14 @@ export function decidePermission(
 	let end: (() => void) | undefined
 	const reply = write(store, operation, (operationId, at, who) => {
 		const request = findPermission(store, input.askerId, input.requestId)
-		requireDecisionClaim(store, at, permitWait(request.askerId, request.id))
+		const claim = requireDecisionClaim(store, at, permitWait(request.askerId, request.id))
+		if (claim?.kind === 'builtin') {
+			requireCondition(
+				choice === 'allow' || choice === 'deny',
+				'The built-in AI Oracle can decide only this tool call.'
+			)
+			requireCondition(reason, 'The built-in AI Oracle must give a reason.')
+		}
 		requireCondition(
 			!request.decision,
 			`Permission request ${request.id} of ${request.askerId} has an answer already: ${request.decision?.text}. Nothing changed.`
@@ -507,7 +511,8 @@ export function decidePermission(
 		)
 		const work = latestWork(store, permitWait(request.askerId, request.id), new Date(at))
 		requireCondition(work, `Permission request ${request.id} of ${request.askerId} has no oracle work.`)
-		decideWork(store, work.workId, operationId, at, who, { command: operation.command, decision: choice })
+		if (work.state === 'requested' || work.state === 'claimed')
+			decideWork(store, work.workId, operationId, at, who, { command: operation.command, decision: choice })
 		const subjects = [...subjectsOf(request), `work:${work.workId}`]
 		if (choice === 'stop' && request.fromRequest) {
 			const workId = turnWork(store, request.askerId)!
@@ -631,6 +636,10 @@ export function permissionClosedCause(store: Store, request: Permission, now = n
 	if (stoppedSince(store, request)) return 'stopped'
 	if (!request.fromRequest && interruptedSupervisor(store, request.askerId)) return 'interrupted'
 	const work = latestWork(store, permitWait(request.askerId, request.id), now)
-	if (work?.state === 'expired') return 'timeout'
-	if (work?.state === 'cancelled' || work?.state === 'failed') return 'withdrawn'
+	if (work?.state === 'expired' || work?.state === 'failed' || work?.state === 'cancelled') {
+		if (work.state === 'cancelled' && !work.failure) return 'withdrawn'
+		const ended = endedBuiltinPermission(store, work.workId, now)
+		if (ended === 'open') return undefined
+		return work.state === 'expired' ? 'timeout' : ended
+	}
 }

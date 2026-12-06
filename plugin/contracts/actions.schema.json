@@ -55,6 +55,15 @@
 		}
 	},
 	"properties": {
+		"oracle_command": {
+			"type": "object",
+			"description": "Read a Checkmate record or run the decision command for this Oracle work. Send each command word, argument, and flag as a separate array item.",
+			"additionalProperties": false,
+			"required": ["argv"],
+			"properties": {
+				"argv": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "type": "string" } }
+			}
+		},
 		"setup": {
 			"description": "Set up or correct a target. For a web application give url. For another application give entries, for example {\"app\": \"com.example.shop\", \"device\": \"<device ID>\"}: the recipes of the installed tools say which entries a target needs, and the refusal names them. To record only the data policy of a target that is set up, give targetId with reset, or with data and policy. When the person says the app keeps no data, set data to environment and preserve their policy text. For a read-only target use an explicit read_ operation, for example read_quotes. The setup result already checks reachability.",
 			"type": "object",

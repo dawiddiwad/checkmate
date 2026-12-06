@@ -391,5 +391,77 @@
 		"name": "Add the tests of the rules after a follow-up gives the verdicts — the plan needs a second exploration to become clean.",
 		"status": "covered",
 		"test": "A follow-up that gives the verdicts adds the tests of the rules: the answers are tested and the plan is clean with no new exploration."
+	},
+	{
+		"number": 65,
+		"name": "Answer an exploration question under its Oracle work",
+		"status": "covered",
+		"test": "The built-in Oracle answers an exploration question on Pi under its own work"
+	},
+	{
+		"number": 66,
+		"name": "Approve a pinned plan revision under its Oracle work",
+		"status": "covered",
+		"test": "The built-in Oracle approves the pinned revision on Claude Code under its own work"
+	},
+	{
+		"number": 67,
+		"name": "Accept a run under its Oracle work",
+		"status": "covered",
+		"test": "The built-in Oracle accepts a run under its own work"
+	},
+	{
+		"number": 68,
+		"name": "Triage a suspected defect under its Oracle work",
+		"status": "covered",
+		"test": "The built-in Oracle triages a suspected defect under its own work"
+	},
+	{
+		"number": 69,
+		"name": "Allow one permission through the UI dispatcher",
+		"status": "covered",
+		"test": "The UI dispatches the built-in Oracle to allow one permission under its own work"
+	},
+	{
+		"number": 70,
+		"name": "Return an undecided wait to a person",
+		"status": "covered",
+		"test": "An Oracle that exits without a decision fails once and leaves the wait in Needs you"
+	},
+	{
+		"number": 71,
+		"name": "Limit Oracle tools to reads and the decision command of the work type",
+		"status": "covered",
+		"test": "Both Oracle hosts expose only reads and the decision tool, which refuses another type of decision"
+	},
+	{
+		"number": 72,
+		"name": "Refuse a second answer to a decided question",
+		"status": "covered",
+		"test": "A second answer to an exploration question names the first Oracle and writes no answer"
+	},
+	{
+		"number": 73,
+		"name": "Leave cancelled built-in Oracle work for a person",
+		"status": "covered",
+		"test": "Cancelling a built-in Oracle claim leaves the original wait for a person"
+	},
+	{
+		"number": 74,
+		"name": "Start Oracle work after a CLI plan save",
+		"status": "covered",
+		"test": "A CLI plan save dispatches the confirmed approval route with no UI"
+	},
+	{
+		"number": 75,
+		"name": "Record host usage after a person decides",
+		"status": "covered",
+		"test": "An Oracle host records its usage when a person decides first"
+	},
+	{
+		"number": 76,
+		"name": "Keep permission open after a built-in Oracle claim expires",
+		"status": "covered",
+		"test": "An expired built-in Oracle claim leaves its permission open until the request deadline"
 	}
 ]

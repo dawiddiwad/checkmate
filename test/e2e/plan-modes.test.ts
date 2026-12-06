@@ -512,6 +512,8 @@ test('M6: a plan in plan mode with no revision takes only qa.plan — the start 
 			},
 		])
 	)
+	const [claim] = (await ok(['claim', 'list', 'cart'])).claims
+	await ok(['claim', 'accept', 'cart', claim.id, '--rationale', 'A real defect.'])
 	await refused(['harvest', opened.explorationId], first)
 	await refused(['explore', 'findings', opened.explorationId], first)
 	assert.deepEqual(await query("SELECT revision FROM plan_revisions WHERE plan_id = 'cart'"), [])

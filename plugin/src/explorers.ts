@@ -33,7 +33,7 @@ import type { PhaseWork } from './explore-work.ts'
 import { explorationWork, journalEntryCount, phaseWork, workEntryCount } from './explore-work.ts'
 import type { Refused } from './journal.ts'
 import { exploredRevision } from './testRevision.ts'
-import { requireNoBuildWait } from './plan-mode.ts'
+import { requireNoBuildWait, requireQaPlanFirst } from './plan-mode.ts'
 import {
 	explorationRow,
 	joinClaims,
@@ -532,6 +532,7 @@ export function startExploration(
 			requireNoLostProcesses(store)
 		}
 		requireNoBuildWait(store, input.planId)
+		requireQaPlanFirst(store, input.planId)
 		const opened = input.explorationId
 			? finishable(store, input.explorationId)
 			: insertExploration(store, input, operationId, at)
@@ -1629,6 +1630,7 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 			requireNoLostProcesses(store)
 		}
 		requireNoBuildWait(store, row.plan_id)
+		requireQaPlanFirst(store, row.plan_id)
 		// A consumer that is not built in owns its host: the request checks no host arguments.
 		const local = session || builtin
 		if (local && harness === 'pi') {

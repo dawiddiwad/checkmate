@@ -19115,6 +19115,97 @@ function exploration(store, explorationId) {
   return { ...row2, charter: { ...charter, requirements: explorationRules(store, explorationId) } };
 }
 
+// plugin/src/plan-mode.ts
+var planModes = ["exploratory", "plan"];
+function planMode(store, planId) {
+  const decided = one(
+    store,
+    "SELECT mode FROM plan_modes WHERE plan_id = ? ORDER BY rowid DESC LIMIT 1",
+    planId
+  );
+  return decided?.mode ?? planRequest(store, planId).request.mode ?? "exploratory";
+}
+function planModeHistory(store, planId) {
+  const { request: request3 } = planRequest(store, planId);
+  const decisions = all(
+    store,
+    `SELECT m.mode, m.rationale, m.actor, o.at FROM plan_modes m JOIN operations o ON o.id = m.operation_id
+		WHERE m.plan_id = ? ORDER BY m.rowid`,
+    planId
+  );
+  return { requested: request3.mode ?? "exploratory", decisions };
+}
+function setPlanMode(store, actor, input) {
+  return write(store, { actor, command: "plan mode", subject: input.planId, input }, (operationId, at3, writer) => {
+    requireCondition(
+      store.work?.(at3) === void 0,
+      "plan mode is guarded. It stays with a person, so it cannot run under a work claim.",
+      "Run plan mode with no claim token."
+    );
+    const mode = requireChoice(input.mode, planModes, "plan mode");
+    const rationale = requireText(input.rationale, "rationale (--rationale)");
+    planRequest(store, input.planId);
+    const previous = planMode(store, input.planId);
+    const data = { planId: input.planId, mode, previous };
+    if (mode === previous) return { reply: completed(input.planId, { ...data, recorded: false }), subjects: [] };
+    requireNoOpenQa(store, input.planId, at3);
+    execute(
+      store,
+      "INSERT INTO plan_modes (plan_id, mode, rationale, actor, operation_id) VALUES (?, ?, ?, ?, ?)",
+      input.planId,
+      mode,
+      rationale,
+      writer,
+      operationId
+    );
+    return { reply: completed(input.planId, { ...data, recorded: true }), subjects: [`plan:${input.planId}`] };
+  });
+}
+function requireNoOpenQa(store, planId, at3) {
+  const work = openWork(store, "qa", new Date(at3)).find((item) => item.subject === planId);
+  requireCondition(
+    !work,
+    `Plan ${planId} has open QA work ${work?.workId} (${work?.type}). The mode cannot change while it is open.`,
+    `Wait for it, or stop it: checkmate work cancel ${work?.workId} --reason "<why>"`
+  );
+  const running3 = explorationStates(store, planId).find((item) => runningExploration.includes(item.state));
+  requireCondition(
+    !running3,
+    `Plan ${planId} has a running exploration ${running3?.explorationId}. The mode cannot change while it runs.`,
+    `Wait for it, or stop it: checkmate explore stop ${running3?.explorationId} --reason "<why>"`
+  );
+}
+function buildWait(store, planId) {
+  if (one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId)) return null;
+  if (one(store, "SELECT 1 FROM explorations WHERE plan_id = ?", planId)) return null;
+  const { request: request3, target } = planRequest(store, planId);
+  const targetId = target.profile.targetId;
+  const build = request3.build ?? null;
+  const waits = planMode(store, planId) === "plan" || build !== null && targetRevision(store, targetId).profile.startup.waitForBuild === true;
+  if (!waits) return null;
+  const active = instanceList(store, targetId).filter((instance) => !instance.retired);
+  if (build === null ? active.length : active.some((instance) => instance.build === build)) return null;
+  return {
+    targetId,
+    build,
+    reason: build === null ? `Plan ${planId} waits for a build. Target ${targetId} has no active instance.` : `Plan ${planId} waits for build ${build}. No active instance of ${targetId} serves it.`,
+    next: instanceAddCommand(store, targetId, build)
+  };
+}
+function requireNoBuildWait(store, planId) {
+  const wait = buildWait(store, planId);
+  if (wait) throw new Refusal("prohibited", wait.reason, wait.next);
+}
+function requireQaPlanFirst(store, planId) {
+  if (planMode(store, planId) !== "plan" || one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId))
+    return;
+  throw new Refusal(
+    "prohibited",
+    `Plan ${planId} is in plan mode and has no plan yet. QA writes it first.`,
+    `checkmate qa plan ${planId}, or the oracle changes the mode: checkmate plan mode ${planId} exploratory --rationale "<why>"`
+  );
+}
+
 // plugin/src/harvest.ts
 var harvestedStates = ["observed", "confirmed", "accepted"];
 function stepsText(steps3, fallback) {
@@ -19248,6 +19339,7 @@ function harvested(base2, rules, items2, explorationId, build, capabilities, ope
 function harvestExploration(store, actor, input) {
   return write(store, { actor, command: "harvest", subject: input.explorationId, input }, (operationId) => {
     const row2 = explorationRow(store, input.explorationId);
+    requireQaPlanFirst(store, row2.plan_id);
     const { request: request3, target } = planRequest(store, row2.plan_id);
     const items2 = drafts(store, row2.exploration_id, input.observations);
     requireCondition(
@@ -21871,88 +21963,6 @@ function endFailed(store, work, operationId, at3, reasons2, detail) {
     operationId,
     at3
   );
-}
-
-// plugin/src/plan-mode.ts
-var planModes = ["exploratory", "plan"];
-function planMode(store, planId) {
-  const decided = one(
-    store,
-    "SELECT mode FROM plan_modes WHERE plan_id = ? ORDER BY rowid DESC LIMIT 1",
-    planId
-  );
-  return decided?.mode ?? planRequest(store, planId).request.mode ?? "exploratory";
-}
-function planModeHistory(store, planId) {
-  const { request: request3 } = planRequest(store, planId);
-  const decisions = all(
-    store,
-    `SELECT m.mode, m.rationale, m.actor, o.at FROM plan_modes m JOIN operations o ON o.id = m.operation_id
-		WHERE m.plan_id = ? ORDER BY m.rowid`,
-    planId
-  );
-  return { requested: request3.mode ?? "exploratory", decisions };
-}
-function setPlanMode(store, actor, input) {
-  return write(store, { actor, command: "plan mode", subject: input.planId, input }, (operationId, at3, writer) => {
-    requireCondition(
-      store.work?.(at3) === void 0,
-      "plan mode is guarded. It stays with a person, so it cannot run under a work claim.",
-      "Run plan mode with no claim token."
-    );
-    const mode = requireChoice(input.mode, planModes, "plan mode");
-    const rationale = requireText(input.rationale, "rationale (--rationale)");
-    planRequest(store, input.planId);
-    const previous = planMode(store, input.planId);
-    const data = { planId: input.planId, mode, previous };
-    if (mode === previous) return { reply: completed(input.planId, { ...data, recorded: false }), subjects: [] };
-    requireNoOpenQa(store, input.planId, at3);
-    execute(
-      store,
-      "INSERT INTO plan_modes (plan_id, mode, rationale, actor, operation_id) VALUES (?, ?, ?, ?, ?)",
-      input.planId,
-      mode,
-      rationale,
-      writer,
-      operationId
-    );
-    return { reply: completed(input.planId, { ...data, recorded: true }), subjects: [`plan:${input.planId}`] };
-  });
-}
-function requireNoOpenQa(store, planId, at3) {
-  const work = openWork(store, "qa", new Date(at3)).find((item) => item.subject === planId);
-  requireCondition(
-    !work,
-    `Plan ${planId} has open QA work ${work?.workId} (${work?.type}). The mode cannot change while it is open.`,
-    `Wait for it, or stop it: checkmate work cancel ${work?.workId} --reason "<why>"`
-  );
-  const running3 = explorationStates(store, planId).find((item) => runningExploration.includes(item.state));
-  requireCondition(
-    !running3,
-    `Plan ${planId} has a running exploration ${running3?.explorationId}. The mode cannot change while it runs.`,
-    `Wait for it, or stop it: checkmate explore stop ${running3?.explorationId} --reason "<why>"`
-  );
-}
-function buildWait(store, planId) {
-  if (one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId)) return null;
-  if (one(store, "SELECT 1 FROM explorations WHERE plan_id = ?", planId)) return null;
-  const { request: request3, target } = planRequest(store, planId);
-  const targetId = target.profile.targetId;
-  const build = request3.build ?? null;
-  const waits = planMode(store, planId) === "plan" || build !== null && targetRevision(store, targetId).profile.startup.waitForBuild === true;
-  if (!waits) return null;
-  const active = instanceList(store, targetId).filter((instance) => !instance.retired);
-  if (build === null ? active.length : active.some((instance) => instance.build === build)) return null;
-  return {
-    targetId,
-    build,
-    reason: build === null ? `Plan ${planId} waits for a build. Target ${targetId} has no active instance.` : `Plan ${planId} waits for build ${build}. No active instance of ${targetId} serves it.`,
-    next: instanceAddCommand(store, targetId, build)
-  };
-}
-function requireNoBuildWait(store, planId) {
-  const wait = buildWait(store, planId);
-  if (wait) throw new Refusal("prohibited", wait.reason, wait.next);
 }
 
 // plugin/src/promotion.ts
@@ -24941,6 +24951,7 @@ function startExploration(store, actor, given, env, preferSavedModel = false) {
       requireNoLostProcesses(store);
     }
     requireNoBuildWait(store, input.planId);
+    requireQaPlanFirst(store, input.planId);
     const opened = input.explorationId ? finishable(store, input.explorationId) : insertExploration(store, input, operationId, at3);
     const row2 = explorationRow(store, opened.explorationId);
     const exploredProfile = targetRevision(store, row2.target_id).profile;
@@ -25877,6 +25888,7 @@ function startFollow(store, actor, input, env) {
       requireNoLostProcesses(store);
     }
     requireNoBuildWait(store, row2.plan_id);
+    requireQaPlanFirst(store, row2.plan_id);
     const local = session || builtin;
     if (local && harness === "pi") {
       requireWellFormed(!input.claudeArgs.length, "--claude-arg is for Claude.");

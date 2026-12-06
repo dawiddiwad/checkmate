@@ -102,3 +102,13 @@ export function requireNoBuildWait(store: Store, planId: string) {
 	const wait = buildWait(store, planId)
 	if (wait) throw new Refusal('prohibited', wait.reason, wait.next)
 }
+
+export function requireQaPlanFirst(store: Store, planId: string) {
+	if (planMode(store, planId) !== 'plan' || one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', planId))
+		return
+	throw new Refusal(
+		'prohibited',
+		`Plan ${planId} is in plan mode and has no plan yet. QA writes it first.`,
+		`checkmate qa plan ${planId}, or the oracle changes the mode: checkmate plan mode ${planId} exploratory --rationale "<why>"`
+	)
+}

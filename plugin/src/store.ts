@@ -25,7 +25,7 @@ export type Store = {
 export type Operation = { actor: string | undefined; command: string; subject: string; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '13'
+const schemaVersion = '14'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -70,6 +70,13 @@ CREATE TABLE instance_retirements (
 	instance_id TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference},
 	PRIMARY KEY (target_id, instance_id),
+	FOREIGN KEY (target_id, instance_id) REFERENCES instances(target_id, instance_id)
+) STRICT;
+CREATE TABLE instance_builds (
+	target_id TEXT NOT NULL,
+	instance_id TEXT NOT NULL,
+	build TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference},
 	FOREIGN KEY (target_id, instance_id) REFERENCES instances(target_id, instance_id)
 ) STRICT;
 CREATE TABLE plan_requests (
@@ -376,6 +383,7 @@ CREATE TABLE lease_events (
 ) STRICT;
 `
 const views = `
+CREATE INDEX instance_builds_instance ON instance_builds (target_id, instance_id);
 CREATE INDEX leases_instance ON leases (target_id, instance_id);
 CREATE INDEX leases_work ON leases (work_id);
 CREATE INDEX lease_events_lease ON lease_events (lease_id, step);

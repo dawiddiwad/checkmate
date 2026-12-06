@@ -137,7 +137,7 @@ test('A sample external consumer claims, reports, and finishes a work over HTTP'
 	)
 })
 
-test('D9: the sample consumer delivers the awaited build of a plan in plan mode over HTTP, and core records the instance in the finish', async ({
+test('D9: the sample consumer delivers the awaited build of a plan in plan mode over HTTP, and core records the instance in the finish; a second build to the same instance redeploys it', async ({
 	t,
 }) => {
 	const workspace = directory(t)
@@ -152,20 +152,31 @@ test('D9: the sample consumer delivers the awaited build of a plan in plan mode 
 	assert.equal(json(workspace, ['status', 'checkout']).body.state, 'needs_build')
 	const ui = await startUi({ workspace, defaultActor: actor })
 	t.after(() => ui.close())
-	const requested = json(workspace, ['factory', 'build', 'checkout'])
-	assert.equal(requested.code, 0, JSON.stringify(requested.body))
-	const workId = requested.body.workId as string
-	const host = spawn(process.execPath, [consumer, workspace, 'factory', 'ci', 'seven', 'web=http://127.0.0.1:9/b7'], {
-		stdio: ['ignore', 'pipe', 'pipe'],
-	})
-	let stdout = ''
-	let stderr = ''
-	host.stdout.on('data', (chunk) => (stdout += chunk))
-	host.stderr.on('data', (chunk) => (stderr += chunk))
-	const [code] = await once(host, 'close')
-	assert.equal(code, 0, stderr)
-	assert.deepEqual(JSON.parse(stdout), { workId, claim: 1, state: 'result' })
-	assert.equal((showWork(opened, workId).data as { state: string }).state, 'result')
+	const deliver = async (build: string[]) => {
+		const requested = json(workspace, ['factory', 'build', 'checkout', ...build])
+		assert.equal(requested.code, 0, JSON.stringify(requested.body))
+		const workId = requested.body.workId as string
+		const host = spawn(
+			process.execPath,
+			[consumer, workspace, 'factory', 'ci', 'seven', 'web=http://127.0.0.1:9/b7'],
+			{ stdio: ['ignore', 'pipe', 'pipe'] }
+		)
+		let stdout = ''
+		let stderr = ''
+		host.stdout.on('data', (chunk) => (stdout += chunk))
+		host.stderr.on('data', (chunk) => (stderr += chunk))
+		const [code] = await once(host, 'close')
+		assert.equal(code, 0, stderr)
+		assert.deepEqual(JSON.parse(stdout), { workId, claim: 1, state: 'result' })
+		const shown = showWork(opened, workId).data as {
+			state: string
+			events: Array<{ step: string; detail: { completed: Record<string, unknown> } }>
+		}
+		assert.equal(shown.state, 'result')
+		return { workId, completed: shown.events.find((event) => event.step === 'result')!.detail.completed }
+	}
+	const { workId, completed: first } = await deliver([])
+	assert.equal(first.redeployed, false)
 	const instance = one<{ body: string; operation_id: string }>(
 		opened,
 		"SELECT body, operation_id FROM instances WHERE target_id = 'checkout-local' AND instance_id = 'seven'"
@@ -179,6 +190,31 @@ test('D9: the sample consumer delivers the awaited build of a plan in plan mode 
 	assert.deepEqual({ ...finish }, { command: 'work finish', actor: 'factory:ci', work_id: workId })
 	const status = json(workspace, ['status', 'checkout']).body
 	assert.deepEqual([status.state, status.waitsOn], ['needs_plan', 'qa'])
+
+	// A second build goes to the same instance: the delivery redeploys it.
+	const second = await deliver(['--build', 'b8'])
+	assert.deepEqual(second.completed, {
+		planId: 'checkout',
+		targetId: 'checkout-local',
+		build: 'b8',
+		instanceId: 'seven',
+		redeployed: true,
+	})
+	const instances = json(workspace, ['target', 'instance', 'list', 'checkout-local']).body.instances as Array<{
+		instanceId: string
+		build: string
+		earlierBuilds: string[]
+	}>
+	assert.deepEqual(
+		instances
+			.filter((instance) => instance.instanceId === 'seven')
+			.map((instance) => [instance.build, instance.earlierBuilds]),
+		[['b8', ['b7']]]
+	)
+	assert.equal(
+		all(opened, "SELECT 1 FROM instances WHERE target_id = 'checkout-local' AND instance_id != 'local'").length,
+		1
+	)
 })
 
 test('An external route asks for and gives back the leases of its claim over HTTP, and the token of another route is refused — a lease call that any route token can make.', async ({

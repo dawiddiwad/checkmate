@@ -23,20 +23,32 @@ const inShell = 'in a shell that has the claim token'
 
 function entryStep(store: Store, targetId: string) {
 	const entries = targetRequest(store, targetId).entryPoints.map((entry) => `${entry.name} (${entry.kind})`)
-	return `Start an instance that serves the build. In Entries, give one name=value line for each entry point of ${targetId}: ${entries.join(', ')}.`
+	return `Start the build on an instance. For a new instance, give one name=value line in Entries for each entry point of ${targetId}: ${entries.join(', ')}.`
 }
 
-const newInstanceStep =
-	'Give a new instance ID and a new build. Checkmate refuses an instance that exists and a build that an instance of the target serves.'
+const instanceSteps = [
+	'Give a new build. Checkmate refuses a build that an instance of the target serves or served.',
+	'In Instance ID, give a new ID, or the ID of an active instance to redeploy. Leave Entries empty for a redeploy.',
+	'Checkmate refuses a redeploy while a test uses the instance.',
+]
 
 const deliveryFields: WorkField[] = [
-	{ name: 'build', label: 'Build', help: 'The build that the new instance serves.', oneLine: true },
-	{ name: 'instanceId', label: 'Instance ID', help: 'The ID of the new instance, for example b7box.', oneLine: true },
-	{ name: 'entries', label: 'Entries', help: 'One name=value line for each entry point of the target.' },
+	{ name: 'build', label: 'Build', help: 'The build that the instance serves.', oneLine: true },
+	{
+		name: 'instanceId',
+		label: 'Instance ID',
+		help: 'A new ID, for example b7box, or the ID of an active instance to redeploy.',
+		oneLine: true,
+	},
+	{
+		name: 'entries',
+		label: 'Entries (new instance only)',
+		help: 'One name=value line for each entry point of the target. Leave empty to redeploy.',
+	},
 	{
 		name: 'environment',
 		label: 'Environment (optional)',
-		help: 'Say where the instance runs, for example staging.',
+		help: 'Say where a new instance runs, for example staging.',
 		oneLine: true,
 	},
 ]
@@ -58,12 +70,13 @@ function deliveryReply(values: Record<string, string>): FormReply {
 	const value = (name: string) => values[name]?.trim() ?? ''
 	if (!value('build')) return { error: 'Write the build.' }
 	if (!value('instanceId')) return { error: 'Write the instance ID.' }
+	const reply = { build: value('build'), instanceId: value('instanceId') }
+	if (!value('entries')) return { reply }
 	const parsed = entriesOf(value('entries'))
 	if ('error' in parsed) return parsed
 	return {
 		reply: {
-			build: value('build'),
-			instanceId: value('instanceId'),
+			...reply,
 			instance: {
 				entries: parsed.entries,
 				...(value('environment') ? { environment: value('environment') } : {}),
@@ -179,8 +192,8 @@ export const workForms: Record<string, WorkForm> = {
 					: `Build plan ${planId} of target ${targetId}. The plan names no build. Give the build that you deliver.`,
 				...(source ? [`Build from ${source}.`] : []),
 				entryStep(store, targetId),
-				newInstanceStep,
-				'Finish. Checkmate records the instance with the build.',
+				...instanceSteps,
+				'Finish. Checkmate records the build on the instance.',
 			]
 		},
 		fields: deliveryFields,
@@ -199,8 +212,8 @@ export const workForms: Record<string, WorkForm> = {
 					: []),
 				`Deliver a build that plan ${planId} has not tested.`,
 				entryStep(store, targetId),
-				newInstanceStep,
-				'Finish. Checkmate records the instance with the build. Then QA retests on it.',
+				...instanceSteps,
+				'Finish. Checkmate records the build on the instance. Then QA retests on it.',
 			]
 		},
 		fields: deliveryFields,

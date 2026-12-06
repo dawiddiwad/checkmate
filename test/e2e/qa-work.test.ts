@@ -13,11 +13,13 @@ import {
 } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { test, type SeededContext } from './seeded-workspace.ts'
-import { directory, root } from '../support.ts'
+import { directory, plan as supportPlan, root, store, target } from '../support.ts'
 import { binary, fixtureCommand, queryRows } from './packed-cli.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
+import { fixture } from '../fixture.ts'
+import { toolName } from '../../plugin/src/tool-names.ts'
 import { requestQaWork } from '../../plugin/src/qa-work.ts'
 
 type Row = Record<string, string | number | null>
@@ -965,4 +967,80 @@ test('Two built-in qa.execute works of two runs on one instance with a reset and
 		],
 		lines.join('\n')
 	)
+})
+
+test('Plan mode refuses a change while a run of the plan has requested or claimed execution', async ({ t }) => {
+	const { ok, run, query, route, runReady } = await prepared(t)
+	await runReady()
+	await route({ consumer: 'external', name: 'runner' })
+	const { workId } = await ok(['qa', 'execute', 'run-1'])
+	const change = ['plan', 'mode', 'ticket', 'exploratory', '--rationale', 'Explore first.']
+	const requested = await run(change)
+	assert.equal(requested.code, 1, requested.output)
+	assert.match(requested.body.reasons.join(' '), new RegExp(`open QA work ${workId}`))
+	await ok(['work', 'claim', workId, '--consumer', 'runner'])
+	const claimed = await run(change)
+	assert.equal(claimed.code, 1, claimed.output)
+	assert.match(claimed.body.reasons.join(' '), new RegExp(`open QA work ${workId}`))
+	assert.deepEqual(await query('SELECT mode FROM plan_modes'), [])
+})
+
+test('A native setup with an unknown claim refuses before probing a version or the target', async ({ t }) => {
+	const workspace = directory(t)
+	store(t, workspace)
+	const bin = join(workspace, 'bin')
+	mkdirSync(bin)
+	const mark = join(workspace, 'version')
+	writeFileSync(
+		join(bin, 'playwright-cli'),
+		`#!/bin/sh
+touch "${mark}"
+printf '1.0.0\n'
+`,
+		{ mode: 0o755 }
+	)
+	const web = await fixture()
+	t.after(() => web.close())
+	const [, , result] = await mcpCalls(
+		workspace,
+		{
+			...process.env,
+			PATH: `${bin}${delimiter}${process.env.PATH}`,
+			CHECKMATE_WORK: 'unknown-claim',
+		},
+		[[toolName('setup'), { url: web.baseUrl + '/quote', targetId: 'shop' }]]
+	)
+	assert.match(result.result.structuredContent.reasons.join(' '), /claim token is not known/i)
+	assert.equal(existsSync(mark), false)
+	assert.equal(web.actions(), 0)
+})
+
+test('A native gap answer starts the linked QA revision without a review UI', async ({ t }) => {
+	const { workspace, env, ok, query } = await prepared(t)
+	const opened = store(t, workspace)
+	target(opened)
+	supportPlan(opened)
+	await ok(
+		['services', 'save'],
+		JSON.stringify({ ...defaultServices, next: { ...defaultServices.next, reviseAfterAnswer: true } })
+	)
+	const [, , result] = await mcpCalls(workspace, env, [
+		[
+			toolName('answer_gap'),
+			{
+				planId: 'checkout',
+				gapId: 'G1',
+				kind: 'defer',
+				value: 'Out of scope.',
+				rationale: 'Scope.',
+			},
+		],
+	])
+	assert.equal(result.result.structuredContent.status, 'completed', JSON.stringify(result))
+	const [work] = await query("SELECT work_id FROM work WHERE type = 'qa.revise'")
+	assert.ok(work)
+	const shown = await ok(['work', 'show', String(work.work_id)])
+	assert.ok(shown.runner || shown.state !== 'requested', JSON.stringify(shown))
+	if (shown.state === 'requested' || shown.state === 'claimed')
+		await ok(['work', 'cancel', String(work.work_id), '--reason', 'The test verified dispatch.'])
 })

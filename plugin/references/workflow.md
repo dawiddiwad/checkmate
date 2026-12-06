@@ -41,7 +41,7 @@ EOF
 
 ## Actor
 
-Every write records an actor. Add `--actor claude:qa.<stage>` to each write of a stage: `target save`, `target instance add` in setup, `plan save`, `plan revise`, and the `run` commands. For example: `checkmate run close <runId> T1 --actor claude:qa.execute`.
+Every write records an actor. Add `--actor claude:qa.<stage>` to each write of a stage: `target save`, `plan save`, `plan revise`, and the `run` commands. If setup needs an instance, ask the operator or Factory to register it. For example: `checkmate run close <runId> T1 --actor claude:qa.execute`.
 
 Do not run oracle decisions in a stage: `gap answer`, `plan adopt-gaps`, `plan approve`, `plan reject`, `plan edit`, `result accept`, `result reject`, `claim accept`, and `claim reject`.
 

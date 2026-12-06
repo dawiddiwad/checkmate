@@ -24,12 +24,22 @@ import { asking, bash, allOf, openOf, plainBody, waitOpen } from '../permissions
 import { all, completed, digest, one, write, type Store } from '../../plugin/src/store.ts'
 import { answerGap, approvePlan, patchPlan } from '../../plugin/src/plans.ts'
 import { acceptResult, checkAssertion, closeTest, finishRun, rejectResult } from '../../plugin/src/runs.ts'
-import { claimWork, failWork, guardWorkWrites, guardWrites, reportWork, requestWork } from '../../plugin/src/work.ts'
+import {
+	claimBuiltinWork,
+	claimWork,
+	failWork,
+	guardWorkWrites,
+	guardWrites,
+	reportWork,
+	requestWork,
+	showWork,
+} from '../../plugin/src/work.ts'
 import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
 import { acceptWait, answerWait, approveWait, permitWait, triageWait } from '../../plugin/src/oracle.ts'
 import { promotePlan } from '../../plugin/src/promotion.ts'
 import { decidePermission, openPermissions, permissionOf, requestPermission } from '../../plugin/src/permissions.ts'
 import { changesAfter, inbox, needsYou } from '../../plugin/src/views.ts'
+import { askRequest, turnWork } from '../../plugin/src/requests.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
 
 type Event = { step: string; who: string | null; detail: Record<string, unknown>; operation_id: string }
@@ -249,7 +259,7 @@ test('A permission decision after the deadline of its work is refused as a timeo
 	})
 	await sleep(1100)
 	assert.throws(
-		() => decidePermission(opened, actor, { askerId: 'x-1', requestId: made.id, decision: 'allow' }, () => {}),
+		() => decidePermission(opened, actor, { askerId: 'x-1', requestId: made.id, decision: 'allow' }),
 		/closed because no answer in 10 minutes/
 	)
 	assert.equal(permissionOf(opened, 'x-1', made.id)?.decision, null)
@@ -559,7 +569,7 @@ test('A failed oracle work is not requested again: the inbox says what happened,
 	)
 	assert.match(
 		cli(workspace, ['inbox']).output,
-		/checkout@1\/G1\tgap\t.*\tbot-a failed this work: The source does not say\. Checkmate does not request it again\. Decide it yourself\./
+		/checkout@1\/G1\tgap\t.*\tbot-a failed this work: The source does not say\. Decide it yourself or change its route\./
 	)
 	const answered = answer(workspace, 'G1')
 	assert.equal(answered.code, 0, answered.output)
@@ -661,4 +671,73 @@ test('A store opens only when the oracle work rule is loaded', async ({ t }) => 
 	const opened = spawnSync(process.execPath, ['-e', script, directory(t)], { encoding: 'utf8' })
 	assert.notEqual(opened.status, 0)
 	assert.match(opened.stderr, /No oracle work rule is loaded/)
+})
+
+test('A route change requests fresh approval work for an open wait whose work failed', async ({ t }) => {
+	const { opened, workspace } = planned(t)
+	const key = approveKey(opened, 1)
+	const old = failed(opened, key)
+	const route = { ...defaultServices, types: { 'oracle.approve': { consumer: 'external', name: 'reviewer' } } }
+	const saved = cli(workspace, ['services', 'save'], route)
+	assert.equal(saved.code, 0, saved.output)
+	const fresh = latest(opened, key)
+	assert.notEqual(fresh, old)
+	assert.deepEqual(steps(opened, fresh), ['requested'])
+	assert.deepEqual(steps(opened, old), ['requested', 'claimed', 'failed', 'wait_ended'])
+})
+
+test('An external permission Stop ends the asking exploration or chat in the decision write', async ({ t }) => {
+	const { opened, workspace } = explored(t)
+	saveServices(opened, actor, {
+		...defaultServices,
+		oracle: { consumer: 'external', name: 'reviewer' },
+	})
+	const ui = await startUi({ workspace })
+	t.after(() => ui.close())
+	const chat = askRequest(opened, actor, { text: 'Read the ticket.', context: { planId: null, record: null } })
+	const turn = turnWork(opened, chat)!
+	claimBuiltinWork(opened, turn)
+	const exploration = explorationWork(opened, 'x-1')!
+	for (const [asker, owner] of [
+		['x-1', exploration],
+		[chat, turn],
+	]) {
+		const permission = requestPermission(opened, {
+			askerId: asker,
+			who: 'worker',
+			tool: 'Bash',
+			input: { command: 'true' },
+			suggestions: [],
+		})
+		const permit = latest(opened, permitWait(asker, permission.id).key)
+		const token = claimWork(opened, actor, { workId: permit, consumer: 'reviewer' }).data.token as string
+		const stop = cli(workspace, ['explore', 'permit', asker, permission.id, '--stop'], undefined, {
+			CHECKMATE_WORK: token,
+		})
+		assert.equal(stop.code, 0, stop.output)
+		assert.equal(showWork(opened, owner).data.state, 'cancelled')
+		assert.equal(steps(opened, permit).at(-1), 'result')
+		assert.equal(
+			events(opened, owner).find((event) => event.step === 'cancelled')!.operation_id,
+			events(opened, permit).at(-1)!.operation_id
+		)
+	}
+})
+
+test('Needs you stays available and names an unreadable Oracle wait alongside healthy waits', async ({ t }) => {
+	const { workspace, opened } = planned(t)
+	const key = approveKey(opened, 1)
+	opened.db.exec('DROP TRIGGER work_update')
+	opened.db.prepare("UPDATE work SET body = '{' WHERE dedupe_key = ?").run(key)
+	const ui = await startUi({ workspace })
+	t.after(() => ui.close())
+	const response = await fetch(ui.url)
+	assert.equal(response.status, 200)
+	assert.match(await response.text(), /Plan checkout@1 has oracle work that cannot be read/)
+	assert.deepEqual(
+		needsYou(opened)
+			.items.filter((item) => item.group === 'blocking')
+			.map((item) => item.id),
+		['G1', 'G2']
+	)
 })

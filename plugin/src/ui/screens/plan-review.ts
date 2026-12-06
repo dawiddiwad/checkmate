@@ -372,7 +372,7 @@ function problemsOf(review: Review) {
 	return noticeBox({
 		kind: 'warn',
 		content: html`<div>
-			<p>Checkmate could not make oracle work for some waits of this plan. They are not in this list.</p>
+			<p>Some waits of this plan need attention.</p>
 			<ul>
 				${review.problems.map((problem) => html`<li>${problem.reason}</li>`)}
 			</ul>

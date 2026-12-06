@@ -31,7 +31,7 @@ export type WriteTarget = { command: string; subject: string; input?: unknown }
 export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '18'
+const schemaVersion = '19'
 
 export class WorkspaceSchemaError extends Error {}
 

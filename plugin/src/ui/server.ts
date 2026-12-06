@@ -34,6 +34,7 @@ import {
 import { exportExploration, exportPlan, exportRun } from '../render.ts'
 import { decideClaim, explorationRow } from '../journal.ts'
 import { requestFactoryFix } from '../factory-work.ts'
+import { requestFactoryCleanups } from '../leases.ts'
 import { acceptResult, checkAssertion, closeTest, rejectResult } from '../runs.ts'
 import { declaredEntryPoints, recipes } from '../recipes.ts'
 import {
@@ -461,6 +462,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	const workWatch = setInterval(() => {
 		try {
 			settleWork(store)
+			requestFactoryCleanups(store)
 			endLostProcesses(store)
 			const dispatched = dispatchWork(store, launchEnv())
 			const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join('\n')

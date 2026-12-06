@@ -4,7 +4,7 @@ import { owedCleanups, settleCleanups } from './resets.ts'
 import { runResult } from './runs.ts'
 import { explorationStatus } from './explorers.ts'
 import { hasOwnedProcesses } from './work.ts'
-import { endLostHooks, leaseInUse } from './leases.ts'
+import { endLostHooks, leaseInUse, requestFactoryCleanups } from './leases.ts'
 
 const runningStates = ['starting', 'testing', 'recording', 'verifying', 'following']
 
@@ -20,7 +20,7 @@ function runWorkIds(store: Store, runId: string) {
 // each cleanup runs whose data is free: the debt of a grant when its lease has fully ended, and the debt
 // of a run or of a test in a session when that has ended. The settler checks the debt of a grant again in
 // the write that takes it. A cleanup owed by a run that is started but not finished stays owed, and the
-// status names the command that settles it.
+// status names the command that settles it. Last, Factory gets the cleanup of each Factory grant that has ended.
 export function settleEnded(store: Store) {
 	endLostHooks(store)
 	const ended = owedCleanups(store)
@@ -37,7 +37,9 @@ export function settleEnded(store: Store) {
 			}
 		})
 		.map((item) => item.id)
-	return ended.length ? settleCleanups(store, ended) : []
+	const failures = ended.length ? settleCleanups(store, ended) : []
+	requestFactoryCleanups(store)
+	return failures
 }
 
 export function owedLines(store: Store) {

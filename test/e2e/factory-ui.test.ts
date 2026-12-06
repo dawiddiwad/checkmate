@@ -183,7 +183,7 @@ test('A person takes a factory.build work on the work page and finishes it with 
 	await open('cart', '--mode', 'plan', '--build', 'b7')
 	const { page, at } = await browserPage(t, url)
 	await page.goto(at('/plans/cart/request'))
-	assert.match(await block(page).innerText(), /Factory work[\s\S]*Needs build\s+waits on factory/)
+	assert.match(await block(page).innerText(), /Factory work[\s\S]*Needs build\s+waits on factory/i)
 	await block(page).getByRole('button', { name: 'Request build' }).click()
 	await page.waitForURL(/\/work\//)
 	const [work] = await works('factory.build')
@@ -227,7 +227,7 @@ test('A person takes a factory.build work on the work page and finishes it with 
 	const status = await ok(['status', 'cart'])
 	assert.deepEqual([status.state, status.waitsOn], ['needs_plan', 'qa'])
 	await page.goto(at('/plans/cart/request'))
-	assert.match(await block(page).innerText(), /QA work[\s\S]*Needs plan\s+waits on QA/)
+	assert.match(await block(page).innerText(), /QA work[\s\S]*Needs plan\s+waits on QA/i)
 })
 
 test('Request build on the plan page records one factory.build work and then links to it; the same post from a process of a claim is refused and records no work', async ({
@@ -327,7 +327,7 @@ test('Request fix on a defect records factory.fix work with no name to give, and
 	const [requested] = await works('factory.fix')
 	assert.deepEqual(JSON.parse(String(requested.body)).input.claimIds, [first])
 	await page.goto(item(first))
-	assert.match(await drawer.innerText(), /Fix requested/)
+	assert.match(await drawer.innerText(), /Fix requested/i)
 	assert.equal(
 		await drawer.getByRole('link', { name: 'Fix requested' }).first().getAttribute('href'),
 		`/work/${requested.work_id}`

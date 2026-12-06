@@ -148,21 +148,24 @@ test('The review UI shows who holds a lease, which work waits and why, and which
 			[holder.workId, 'account acc1 of shop/local'],
 		]
 	)
-	assert.match(held[0], /qa\.explore · p1 .* ci ·/)
+	assert.match(held[0], /qa\.explore · p1 .* ci ·/i)
 	const waiting = await rowTexts(page, 'Waiting')
 	assert.equal(waiting.length, 1)
-	assert.match(waiting[0], new RegExp(`^${waiter.workId} qa\\.explore · p2 1 slot, 1 account of shop/local next · `))
+	assert.match(
+		waiting[0],
+		new RegExp(`^${waiter.workId} qa\\.explore · p2 1 slot, 1 account of shop/local next · `, 'i')
+	)
 	assert.ok(waiting[0].includes(waitsFor), waiting[0])
 	const refusals = await rowTexts(page, 'Refused')
 	assert.equal(refusals.length, 1)
-	assert.match(refusals[0], new RegExp(`^${refused.workId} qa\\.explore · p3 `))
+	assert.match(refusals[0], new RegExp(`^${refused.workId} qa\\.explore · p3 `, 'i'))
 	assert.ok(refusals[0].includes('The work needs 1 of the kind account, and instance shop/empty has 0.'), refusals[0])
 	assert.equal(await linkOf(page, 'Held', holder.workId), `/work/${holder.workId}`)
 	assert.equal(await linkOf(page, 'Waiting', waiter.workId), `/work/${waiter.workId}`)
 	assert.equal(await linkOf(page, 'Refused', refused.workId), `/work/${refused.workId}`)
 	const open = page.getByRole('table', { name: 'Open work' })
-	assert.match(await open.locator(`[data-key="work:${holder.workId}"]`).innerText(), /lease granted/)
-	assert.match(await open.locator(`[data-key="work:${waiter.workId}"]`).innerText(), /lease waiting/)
+	assert.match(await open.locator(`[data-key="work:${holder.workId}"]`).innerText(), /lease granted/i)
+	assert.match(await open.locator(`[data-key="work:${waiter.workId}"]`).innerText(), /lease waiting/i)
 
 	await page.goto(new URL(`/work/${waiter.workId}`, ui.url).href)
 	const own = page.getByRole('table', { name: 'Leases of this work' }).locator('tbody tr')

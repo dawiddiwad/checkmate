@@ -33,9 +33,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/punycode.js/punycode.js
+// node_modules/punycode.js/punycode.js
 var require_punycode = __commonJS({
-  "../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/punycode.js/punycode.js"(exports, module) {
+  "node_modules/punycode.js/punycode.js"(exports, module) {
     "use strict";
     var maxInt = 2147483647;
     var base2 = 36;
@@ -926,8 +926,8 @@ function expectationError(expected) {
     return `The expected value "${expected}" holds a placeholder. Only ${markerPlaceholder} is a placeholder: write ${markerPlaceholder}-T1 for a value with the run marker, not qa-<runId>-T1.`;
   return void 0;
 }
-function expectationExample(check2) {
-  const text4 = check2.toLowerCase();
+function expectationExample(check) {
+  const text4 = check.toLowerCase();
   if (/\bcase\b|letter case|ignores? case|case-insensitive/.test(text4))
     return `"observe": "the titles in the result list", "expected": "contains:${markerPlaceholder}-<title>"`;
   if (/\babsent|\bnot (listed|added|shown|present|returned)|\bdoes not (list|show|contain|add)|\bno (book|note|record|item|price)|\bis not added|\bnot be added/.test(
@@ -944,8 +944,8 @@ function expectationExample(check2) {
     return `"observe": "the message on the page", "expected": "<the message as shown, for example Title is required>"`;
   return `"observe": "<the value you see>", "expected": "<the value the check states>"`;
 }
-function expectationHint(check2) {
-  return `Working example for this check: ${expectationExample(check2)}. The run marker is ${markerPlaceholder}. For a shape or a range use type:number, type:non-empty, one-of:A|B, matches:<regex>, at least:N or at most:N. For presence or absence use contains:TEXT or absent:TEXT. Never a type word as a value.`;
+function expectationHint(check) {
+  return `Working example for this check: ${expectationExample(check)}. The run marker is ${markerPlaceholder}. For a shape or a range use type:number, type:non-empty, one-of:A|B, matches:<regex>, at least:N or at most:N. For presence or absence use contains:TEXT or absent:TEXT. Never a type word as a value.`;
 }
 function loose(text4) {
   return text4.toLowerCase().replace(/\s+/g, " ").trim();
@@ -15386,18 +15386,18 @@ function readReachable(recipe, refuse4) {
   const checks = recipe.reachable;
   if (!Array.isArray(checks) || !checks.length) return refuse4(problem);
   const entries2 = entryNames(recipe);
-  for (const check2 of checks) {
-    if (typeof check2 !== "object" || check2 === null) {
+  for (const check of checks) {
+    if (typeof check !== "object" || check === null) {
       refuse4(problem);
       continue;
     }
-    if (check2.check === "http") {
-      if (Object.keys(check2).some((key2) => key2 !== "check" && key2 !== "entry") || !isText(check2.entry))
+    if (check.check === "http") {
+      if (Object.keys(check).some((key2) => key2 !== "check" && key2 !== "entry") || !isText(check.entry))
         refuse4(problem);
-      if (!entries2.includes(check2.entry))
-        refuse4(`reachable names the entry ${check2.entry}, which entryPoints does not give.`);
-    } else if (check2.check === "command") {
-      if (Object.keys(check2).some((key2) => !["check", "run", "contains"].includes(key2)) || !Array.isArray(check2.run) || !check2.run.length || !check2.run.every(isText) || check2.contains !== void 0 && (!Array.isArray(check2.contains) || !check2.contains.every(isText)))
+      if (!entries2.includes(check.entry))
+        refuse4(`reachable names the entry ${check.entry}, which entryPoints does not give.`);
+    } else if (check.check === "command") {
+      if (Object.keys(check).some((key2) => !["check", "run", "contains"].includes(key2)) || !Array.isArray(check.run) || !check.run.length || !check.run.every(isText) || check.contains !== void 0 && (!Array.isArray(check.contains) || !check.contains.every(isText)))
         refuse4(problem);
     } else refuse4(problem);
   }
@@ -16035,8 +16035,8 @@ function piToolNames(rules) {
   const names2 = rules.map((rule) => {
     if (!/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(rule))
       throw new Refusal("malformed", `Pi --allow needs a tool name. It does not accept the rule ${rule}.`);
-    const lower = rule.toLowerCase();
-    return builtin.includes(lower) ? lower : rule;
+    const lower2 = rule.toLowerCase();
+    return builtin.includes(lower2) ? lower2 : rule;
   });
   return [...new Set(names2)];
 }
@@ -17458,18 +17458,18 @@ fetch(process.argv[1], { signal: AbortSignal.timeout(${urlCheckSeconds * 1e3}) }
 )`;
 function urlFailure(url, env) {
   if (!/^https?:\/\//i.test(url)) return null;
-  const check2 = spawnSync5(process.execPath, ["-e", urlCheckScript, url], {
+  const check = spawnSync5(process.execPath, ["-e", urlCheckScript, url], {
     env: { ...env, NODE_USE_ENV_PROXY: "1" },
     encoding: "utf8",
     timeout: (urlCheckSeconds + 5) * 1e3
   });
-  if (check2.status === 0) return null;
-  return check2.stdout.trim() || check2.stderr.trim().split("\n").pop() || "the check did not finish";
+  if (check.status === 0) return null;
+  return check.stdout.trim() || check.stderr.trim().split("\n").pop() || "the check did not finish";
 }
 var commandCheckSeconds = 20;
-function commandFailure(workspace2, recipe, check2, entries2, env) {
+function commandFailure(workspace2, recipe, check, entries2, env) {
   const fill = (text4) => Object.entries(entries2).reduce((out, [name2, value2]) => out.replaceAll(`{${name2}}`, value2), text4);
-  const run3 = check2.run.map(fill);
+  const run3 = check.run.map(fill);
   const shown3 = run3.join(" ");
   const result = spawnSync5(run3[0], run3.slice(1), {
     cwd: workspace2,
@@ -17479,14 +17479,14 @@ function commandFailure(workspace2, recipe, check2, entries2, env) {
   });
   if (result.error) return `${shown3} did not start: ${result.error.message}`;
   if (result.status !== 0) return `${shown3} exited with code ${result.status}`;
-  const missing2 = (check2.contains ?? []).map(fill).filter((text4) => !result.stdout.includes(text4));
+  const missing2 = (check.contains ?? []).map(fill).filter((text4) => !result.stdout.includes(text4));
   return missing2.length ? `${shown3} did not list ${missing2.join(", ")}` : null;
 }
 function instanceFailure(workspace2, fitting, entries2, env) {
-  const checked = fitting.flatMap(({ recipe }) => (recipe.reachable ?? []).map((check2) => ({ recipe, check: check2 })));
+  const checked = fitting.flatMap(({ recipe }) => (recipe.reachable ?? []).map((check) => ({ recipe, check })));
   if (!checked.length) return void 0;
-  for (const { recipe, check: check2 } of checked) {
-    const failure = check2.check === "http" ? urlFailure(entries2[check2.entry], env) : commandFailure(workspace2, recipe, check2, entries2, env);
+  for (const { recipe, check } of checked) {
+    const failure = check.check === "http" ? urlFailure(entries2[check.entry], env) : commandFailure(workspace2, recipe, check, entries2, env);
     if (failure) return failure;
   }
   return null;
@@ -18021,9 +18021,9 @@ function same(a, b) {
   return canonical(a) === canonical(b);
 }
 function schemaProblems(name2, value2, prefix2 = name2) {
-  const check2 = validators_exports[name2.replace(/-./g, (match) => match[1].toUpperCase())];
-  if (check2(value2)) return [];
-  return unionErrors(check2.errors ?? []).filter((error) => error.keyword !== "propertyNames").map((error) => ({
+  const check = validators_exports[name2.replace(/-./g, (match) => match[1].toUpperCase())];
+  if (check(value2)) return [];
+  return unionErrors(check.errors ?? []).filter((error) => error.keyword !== "propertyNames").map((error) => ({
     field: String(
       error.instancePath.split("/")[1] ?? error.params.missingProperty ?? error.params.additionalProperty ?? ""
     ),
@@ -18183,8 +18183,8 @@ function derivePlan(draft) {
 function unverifiedCheck(assertion) {
   return assertion.checkKind === "deterministic" && assertion.expected === void 0;
 }
-function compoundCheck(check2) {
-  const clauses = check2.split(/\band\b|;/i);
+function compoundCheck(check) {
+  const clauses = check.split(/\band\b|;/i);
   return clauses.filter((clause) => /\d/.test(clause)).length > 1;
 }
 var maxGapRequirements = 2;
@@ -18196,12 +18196,12 @@ function uncontrolledRefusal(test) {
   const control = test.assertions.some((assertion) => /^2\d\d$/.test(assertion.expected ?? ""));
   return refusal && !control ? refusal : void 0;
 }
-function rangeWithoutInput(check2) {
-  const range = /\b(outside|between|at most|at least|from -?\d+(\.\d+)? to -?\d+)/i.test(check2);
+function rangeWithoutInput(check) {
+  const range = /\b(outside|between|at most|at least|from -?\d+(\.\d+)? to -?\d+)/i.test(check);
   const named = /\b(?!(?:outside|between|above|below|under|over|least|most|than|to|and|or|from|of|is|returns?|http|status|at)\b)[a-z][a-z-]*\s+-?\d+(\.\d+)?\b/i.test(
-    check2
+    check
   );
-  const input = /\b(quantity|amount|value|price|size|length|page|limit|input|number)\b/i.test(check2);
+  const input = /\b(quantity|amount|value|price|size|length|page|limit|input|number)\b/i.test(check);
   return range && input && !named;
 }
 function pageOnlyStateChange(workspace2, test) {
@@ -19619,7 +19619,7 @@ function decideProposal(store, actor, requestId2, proposalId, decision, stampCha
   );
   return reply2.data.proposal;
 }
-function useProposal(store, requestId2, proposalId, operationId, at2, check2) {
+function useProposal(store, requestId2, proposalId, operationId, at2, check) {
   const proposals2 = proposalsOf(proposalEvents(store, requestId2));
   const proposal2 = proposals2.find((item) => item.id === proposalId);
   requireCondition(proposal2, `Chat turn ${requestId2} has no proposal ${proposalId}.`);
@@ -19630,7 +19630,7 @@ function useProposal(store, requestId2, proposalId, operationId, at2, check2) {
   requireCondition(!proposal2.ran, `Proposal ${proposalId} ran already, in operation ${proposal2.ran?.operationId}.`);
   const open = earlierOpen(proposals2, proposal2);
   requireCondition(!open, `${open} Nothing is run.`);
-  const changed = check2(proposal2);
+  const changed = check(proposal2);
   requireCondition(!changed, changed ?? "");
   addRequestEvent(
     store,
@@ -24127,9 +24127,9 @@ function harvested(base2, rules, items2, explorationId, build, capabilities, ope
       preconditions: [`Make new test data that starts with ${markerPlaceholder}-${id2}.`],
       action: item.action,
       assertions: [
-        ...item.checks.map((check2, index2) => ({
+        ...item.checks.map((check, index2) => ({
           id: `A${index2 + 1}`,
-          check: check2,
+          check,
           // Harvested checks have no expected value, so the agent judges them.
           checkKind: "agent_observation"
         }))
@@ -24251,7 +24251,7 @@ function storeFindingsRun(store, actor, explorationId) {
     const claimId = String(test.metadata.harvestedFrom).slice(explorationId.length + 1);
     const claim4 = defects.find((item) => item.id === claimId);
     if (!claim4) continue;
-    const check2 = checkAssertion(store, actor, {
+    const check = checkAssertion(store, actor, {
       runId,
       testId: test.id,
       assertionId: "A1",
@@ -24272,7 +24272,7 @@ function storeFindingsRun(store, actor, explorationId) {
         expected: claim4.expected,
         observed: claim4.actual,
         reproduction: [claim4.steps ?? "See the observed result."],
-        evidenceIds: check2.data.evidenceIds
+        evidenceIds: check.data.evidenceIds
       }
     });
     for (const other of test.assertions.filter((assertion) => assertion.id !== "A1")) {
@@ -26853,7 +26853,7 @@ function activityLine(turn3, changed, count3) {
 function watchWork(store, actor, explorationId, explorer, turn3) {
   const folder = join11(store.workspace, workFolder(explorationId, explorer));
   let known = workFiles(folder);
-  const check2 = () => {
+  const check = () => {
     const now = workFiles(folder);
     const changed = [...now].filter(([name2, size2]) => known.get(name2) !== size2).map(([name2]) => name2);
     known = now;
@@ -26869,15 +26869,15 @@ function watchWork(store, actor, explorationId, explorer, turn3) {
       logUnlessLost(store, error);
     }
   };
-  const timer = setInterval(check2, activityMilliseconds);
+  const timer = setInterval(check, activityMilliseconds);
   return {
     next: (name2) => {
-      check2();
+      check();
       turn3 = name2;
     },
     stop: () => {
       clearInterval(timer);
-      check2();
+      check();
     }
   };
 }
@@ -30937,18 +30937,18 @@ function runTest(store, actor, given, env, preferSavedModel = false) {
     openRequest(store, actor, input, env, assumed, given.build);
   }
   const mode = input.mode && input.mode !== "auto" ? input.mode : autoMode(store, input.planId, input.build);
-  const check2 = mode === "regression" ? checkRun(store, actor, input) : { run: null, skipped: [] };
+  const check = mode === "regression" ? checkRun(store, actor, input) : { run: null, skipped: [] };
   const chosenBy = input.mode && input.mode !== "auto" ? "flag" : "auto";
-  if (check2.run && chosenBy === "auto") {
-    const execute2 = `Execute the stored tests of ${check2.run.runId}: ${given.session ? `/checkmate:execute ${check2.run.runId}, or ` : ""}${qaCommand("qa.execute", check2.run.runId)}`;
+  if (check.run && chosenBy === "auto") {
+    const execute2 = `Execute the stored tests of ${check.run.runId}: ${given.session ? `/checkmate:execute ${check.run.runId}, or ` : ""}${qaCommand("qa.execute", check.run.runId)}`;
     return completed(input.planId, {
       planId: input.planId,
       mode,
       chosenBy,
-      run: check2.run,
-      checkSkipped: check2.skipped,
-      ...check2.storedTests ? { storedTests: check2.storedTests } : {},
-      ...check2.warnings?.length ? { warnings: check2.warnings } : {},
+      run: check.run,
+      checkSkipped: check.skipped,
+      ...check.storedTests ? { storedTests: check.storedTests } : {},
+      ...check.warnings?.length ? { warnings: check.warnings } : {},
       assumed,
       next: [execute2]
     });
@@ -30968,14 +30968,14 @@ function runTest(store, actor, given, env, preferSavedModel = false) {
       mode,
       chosenBy,
       scope: charter.scope,
-      run: check2.run,
-      checkSkipped: check2.skipped,
-      ...check2.storedTests ? { storedTests: check2.storedTests } : {},
-      ...check2.warnings?.length ? { warnings: check2.warnings } : {},
+      run: check.run,
+      checkSkipped: check.skipped,
+      ...check.storedTests ? { storedTests: check.storedTests } : {},
+      ...check.warnings?.length ? { warnings: check.warnings } : {},
       assumed,
       next: [
-        ...check2.run ? [
-          `Execute the stored tests of ${check2.run.runId}: ${given.session ? `/checkmate:execute ${check2.run.runId}, or ` : ""}${qaCommand("qa.execute", check2.run.runId)}`
+        ...check.run ? [
+          `Execute the stored tests of ${check.run.runId}: ${given.session ? `/checkmate:execute ${check.run.runId}, or ` : ""}${qaCommand("qa.execute", check.run.runId)}`
         ] : [],
         ...explored.data.next
       ]
@@ -31581,7 +31581,7 @@ function ownerMark(workspace2, held2) {
   );
   return owner;
 }
-function underClaim(store, actor, explorationId, held2, step, check2 = () => {
+function underClaim(store, actor, explorationId, held2, step, check = () => {
 }) {
   const before = explorationEvents(store, explorationId).length;
   const guard = store.work;
@@ -31593,7 +31593,7 @@ function underClaim(store, actor, explorationId, held2, step, check2 = () => {
       claim4.kind === "session" && claim4.hostSha256 === held2.host,
       `Work ${body2.workId} is claimed by another session. This session does not hold the claim.`
     );
-    check2();
+    check();
     return body2.workId;
   };
   try {
@@ -31967,7 +31967,7 @@ function stepDone(store, actor, input, env) {
   const held2 = heldClaim(store, input.explorationId, host);
   requireNotStopped(events, input.explorationId);
   let due;
-  const check2 = () => {
+  const check = () => {
     const armed = due;
     due = void 0;
     armed?.();
@@ -31978,7 +31978,7 @@ function stepDone(store, actor, input, env) {
     input.explorationId,
     held2,
     () => recordStep(store, actor, input, events, (armed) => due = armed),
-    check2
+    check
   );
 }
 function requireRunning(store, explorationId, name2, step) {
@@ -37180,7 +37180,7 @@ function claimList(state, decided = /* @__PURE__ */ new Map(), fixes = /* @__PUR
       (entry2) => entry2.kind === "observation" && !actors.includes(entry2.actor) && names2.some((name2) => entry2.confirms === name2 || entry2.refutes === name2)
     ).sort((a, b) => a.seq - b.seq);
     const checkOn = (build) => checks.filter((entry2) => entry2.build === build).at(-1);
-    const confirms = (check2) => names2.includes(check2.confirms ?? "");
+    const confirms = (check) => names2.includes(check.confirms ?? "");
     const best = found.reduce((top, defect) => evidenceScore(defect) > evidenceScore(top) ? defect : top);
     const first = Math.min(...found.map((defect) => order(defect.build)));
     const firstCheck = checkOn(state.builds[first]);
@@ -37193,8 +37193,8 @@ function claimList(state, decided = /* @__PURE__ */ new Map(), fixes = /* @__PUR
       for (const verdict of verdicts.filter((entry2) => entry2.build === build))
         results.set(verdict.actor, verdict.result);
       const count3 = (result) => [...results.values()].filter((item) => item === result).length;
-      const check2 = checkOn(build);
-      if (check2) return { status: confirms(check2) ? "not_fixed" : "fixed", basis: "verified" };
+      const check = checkOn(build);
+      if (check) return { status: confirms(check) ? "not_fixed" : "fixed", basis: "verified" };
       if (found.some((defect) => defect.build === build)) return { status: "not_fixed", basis: "reported" };
       if (!results.size) return { status: "no verdict", basis: "none" };
       if (count3("fixed") === count3("not_fixed")) return { status: "disputed", basis: "disputed" };
@@ -37695,9 +37695,9 @@ function correctedTest(test) {
     action: test.action,
     assertions: [
       control,
-      ...test.assertions.map(({ id: id2, check: check2, checkKind: checkKind2, observe, expected, observeFrom }) => ({
+      ...test.assertions.map(({ id: id2, check, checkKind: checkKind2, observe, expected, observeFrom }) => ({
         id: id2,
-        check: check2,
+        check,
         checkKind: checkKind2,
         observe,
         expected,
@@ -43451,12 +43451,12 @@ function stopWorkDialog(context2, workId, title2) {
     `${workId} has ended. Nothing was stopped.`,
     `/work/${workId}/stop`,
     context2,
-    html2`<p class="sc-note">
+    html2`<p class="e84-dialog__text">
 				Stop ${title2}? The work ends. A claim on it ends too, and Checkmate refuses what its consumer writes
 				after this.
 			</p>
 			${dialogField("act-stop-work-reason", "Reason", "reason", "", "Write the reason for the stop.")}
-			<div class="sc-confirm-foot">
+			<div class="e84-dialog__actions">
 				${button({ label: "Keep the work", keyName: "1", attrs: { type: "button", "data-act-cancel": true, "data-stop": true, "data-key-n": "1" } })}
 				${button({ label: "Stop the work", keyName: "2", emphasis: "primary", attrs: { "data-stop": true, "data-key-n": "2" } })}
 			</div>`
@@ -44332,9 +44332,9 @@ function takeOverMove(context2, detail) {
 }
 function checkPanel(store, detail, types) {
   const { workId, type } = detail.work;
-  const check2 = checkWork(store, workId, null, types);
-  const result = !check2.known ? html2`<p>This version has no completion check for ${type}. It cannot be finished here.</p>` : check2.reasons.length ? html2`<p>The completion check still needs:</p>
-					${reasonList(check2.reasons)}` : html2`<p>The completion check passes now.</p>`;
+  const check = checkWork(store, workId, null, types);
+  const result = !check.known ? html2`<p>This version has no completion check for ${type}. It cannot be finished here.</p>` : check.reasons.length ? html2`<p>The completion check still needs:</p>
+					${reasonList(check.reasons)}` : html2`<p>The completion check passes now.</p>`;
   return panel(
     "work-finish-check-h",
     "To finish",
@@ -45095,8 +45095,18 @@ function workRow(detail, lease, n, now) {
   const href = `/work/${work2.workId}`;
   const title2 = `${work2.type} \xB7 ${work2.subject}`;
   const holder = claim4 ? claim4.consumer : routeText(detail.route);
-  const words5 = [holder, html2`requested ${ago(work2.requestedAt, now)}`, ...claim4 ? claimWords(detail, now) : [], ...leaseWords(lease)];
-  const metaText = [holder, `requested ${work2.requestedAt}`, ...claim4 ? claimWords(detail, now) : [], ...leaseWords(lease)].join(" \xB7 ");
+  const words5 = [
+    holder,
+    html2`requested ${ago(work2.requestedAt, now)}`,
+    ...claim4 ? claimWords(detail, now) : [],
+    ...leaseWords(lease)
+  ];
+  const metaText = [
+    holder,
+    `requested ${work2.requestedAt}`,
+    ...claim4 ? claimWords(detail, now) : [],
+    ...leaseWords(lease)
+  ].join(" \xB7 ");
   return tableRow({
     attrs: {
       id: `work-row-${n}`,
@@ -45143,6 +45153,9 @@ function leaseRow(id2, key2, workId, cells2) {
     cells: [{ content: html2`<a href="${href}">${workId}</a>`, attrs: { class: "e84-nowrap" } }, ...cells2]
   });
 }
+function lower(content) {
+  return { content, attrs: { class: "e84-lower" } };
+}
 function muted(content) {
   return { content, attrs: { class: "e84-muted" } };
 }
@@ -45158,23 +45171,30 @@ function leasesGroup(board2, now) {
   const heldRows = held2.map(
     (item, n) => leaseRow(`lease-held-${n}`, `lease:${item.leaseId}`, item.workId, [
       html2`${item.type} · ${item.subject}${item.session ? html2`<br />host session ${item.session}` : ""}`,
-      html2`${resourceWords(item)} of
-			${item.targetId}/${item.instanceId}${item.holds === "held" && !item.prepareWork ? "" : html2`<br />${holdWithLink(item.text, item.prepareWork)}`}`,
+      lower(
+        html2`${resourceWords(item)} of
+				${item.targetId}/${item.instanceId}${item.holds === "held" && !item.prepareWork ? "" : html2`<br />${holdWithLink(item.text, item.prepareWork)}`}`
+      ),
       muted(html2`${item.consumer ?? "unknown"} · ${item.grantedAt ? ago(item.grantedAt, now) : "not granted"}`)
     ])
   );
   const waitingRows2 = waiting2.map(
     (item, n) => leaseRow(`lease-waiting-${n}`, `lease-wait:${item.workId}:${item.claim}`, item.workId, [
       html2`${item.type} · ${item.subject}`,
-      html2`${unitWords(item.units)} of ${item.targetId}/${item.instanceId}`,
-      html2`${item.position === 1 ? "next" : `position ${item.position}`}${item.waitsFor[0] ? html2` · ${item.waitsFor[0]}` : ""}`,
+      lower(html2`${unitWords(item.units)} of ${item.targetId}/${item.instanceId}`),
+      lower(
+        html2`${item.position === 1 ? "next" : `position ${item.position}`}${item.waitsFor[0] ? html2` · ${item.waitsFor[0]}` : ""}`
+      ),
       muted(html2`${item.consumer ?? "unknown"} · ${item.since ? ago(item.since, now) : ""}`)
     ])
   );
   const refusedRows = refused2.map(
     (item, n) => leaseRow(`lease-refused-${n}`, `lease:${item.leaseId}`, item.workId, [
       html2`${item.type} · ${item.subject}`,
-      html2`<span class="e84-fail">${item.cause ? `${causeText(item.cause)}: ` : ""}</span>${item.reasons.join(" ")}`,
+      lower(
+        html2`<span class="e84-fail">${item.cause ? `${causeText(item.cause)}: ` : ""}</span
+					>${item.reasons.join(" ")}`
+      ),
       muted(item.endedAt ? ago(item.endedAt, now) : "")
     ])
   );
@@ -45321,7 +45341,7 @@ function drawerHead({ label, tags: tags3, title: title2, titleText, facts: facts
 	</section>`;
 }
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/mdurl/index.mjs
+// node_modules/mdurl/index.mjs
 var mdurl_exports = {};
 __export(mdurl_exports, {
   decode: () => decode_default,
@@ -45330,7 +45350,7 @@ __export(mdurl_exports, {
   parse: () => parse_default
 });
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/mdurl/lib/decode.mjs
+// node_modules/mdurl/lib/decode.mjs
 var decodeCache = {};
 function getDecodeCache(exclude) {
   let cache = decodeCache[exclude];
@@ -45413,7 +45433,7 @@ decode.defaultChars = ";/?:@&=+$,#";
 decode.componentChars = "";
 var decode_default = decode;
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/mdurl/lib/encode.mjs
+// node_modules/mdurl/lib/encode.mjs
 var encodeCache = {};
 function getEncodeCache(exclude) {
   let cache = encodeCache[exclude];
@@ -45477,7 +45497,7 @@ encode.defaultChars = ";/?:@&=+$,-_.!~*'()#";
 encode.componentChars = "-_.!~*'()";
 var encode_default = encode;
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/mdurl/lib/format.mjs
+// node_modules/mdurl/lib/format.mjs
 function format(url) {
   let result = "";
   result += url.protocol || "";
@@ -45495,7 +45515,7 @@ function format(url) {
   return result;
 }
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/mdurl/lib/parse.mjs
+// node_modules/mdurl/lib/parse.mjs
 function Url() {
   this.protocol = null;
   this.slashes = null;
@@ -45677,7 +45697,7 @@ Url.prototype.parseHost = function(host) {
 };
 var parse_default = urlParse;
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/uc.micro/build/index.mjs
+// node_modules/uc.micro/build/index.mjs
 var build_exports = {};
 __export(build_exports, {
   Any: () => Any,
@@ -45694,7 +45714,7 @@ var P = /[!-#%-\*,-\/:;\?@\[-\]_\{\}\xA1\xA7\xAB\xB6\xB7\xBB\xBF\u037E\u0387\u05
 var S = /[\$\+<->\^`\|~\xA2-\xA6\xA8\xA9\xAC\xAE-\xB1\xB4\xB8\xD7\xF7\u02C2-\u02C5\u02D2-\u02DF\u02E5-\u02EB\u02ED\u02EF-\u02FF\u0375\u0384\u0385\u03F6\u0482\u058D-\u058F\u0606-\u0608\u060B\u060E\u060F\u06DE\u06E9\u06FD\u06FE\u07F6\u07FE\u07FF\u0888\u09F2\u09F3\u09FA\u09FB\u0AF1\u0B70\u0BF3-\u0BFA\u0C7F\u0D4F\u0D79\u0E3F\u0F01-\u0F03\u0F13\u0F15-\u0F17\u0F1A-\u0F1F\u0F34\u0F36\u0F38\u0FBE-\u0FC5\u0FC7-\u0FCC\u0FCE\u0FCF\u0FD5-\u0FD8\u109E\u109F\u1390-\u1399\u166D\u17DB\u1940\u19DE-\u19FF\u1B61-\u1B6A\u1B74-\u1B7C\u1FBD\u1FBF-\u1FC1\u1FCD-\u1FCF\u1FDD-\u1FDF\u1FED-\u1FEF\u1FFD\u1FFE\u2044\u2052\u207A-\u207C\u208A-\u208C\u20A0-\u20C1\u2100\u2101\u2103-\u2106\u2108\u2109\u2114\u2116-\u2118\u211E-\u2123\u2125\u2127\u2129\u212E\u213A\u213B\u2140-\u2144\u214A-\u214D\u214F\u218A\u218B\u2190-\u2307\u230C-\u2328\u232B-\u2429\u2440-\u244A\u249C-\u24E9\u2500-\u2767\u2794-\u27C4\u27C7-\u27E5\u27F0-\u2982\u2999-\u29D7\u29DC-\u29FB\u29FE-\u2B73\u2B76-\u2BFF\u2CE5-\u2CEA\u2E50\u2E51\u2E80-\u2E99\u2E9B-\u2EF3\u2F00-\u2FD5\u2FF0-\u2FFF\u3004\u3012\u3013\u3020\u3036\u3037\u303E\u303F\u309B\u309C\u3190\u3191\u3196-\u319F\u31C0-\u31E5\u31EF\u3200-\u321E\u322A-\u3247\u3250\u3260-\u327F\u328A-\u32B0\u32C0-\u33FF\u4DC0-\u4DFF\uA490-\uA4C6\uA700-\uA716\uA720\uA721\uA789\uA78A\uA828-\uA82B\uA836-\uA839\uAA77-\uAA79\uAB5B\uAB6A\uAB6B\uFB29\uFBB2-\uFBD2\uFD40-\uFD4F\uFD90\uFD91\uFDC8-\uFDCF\uFDFC-\uFDFF\uFE62\uFE64-\uFE66\uFE69\uFF04\uFF0B\uFF1C-\uFF1E\uFF3E\uFF40\uFF5C\uFF5E\uFFE0-\uFFE6\uFFE8-\uFFEE\uFFFC\uFFFD]|\uD800[\uDD37-\uDD3F\uDD79-\uDD89\uDD8C-\uDD8E\uDD90-\uDD9C\uDDA0\uDDD0-\uDDFC]|\uD802[\uDC77\uDC78\uDEC8]|\uD803[\uDD8E\uDD8F\uDED1-\uDED8]|\uD805\uDF3F|\uD807[\uDFD5-\uDFF1]|\uD81A[\uDF3C-\uDF3F\uDF45]|\uD82F\uDC9C|\uD833[\uDC00-\uDCEF\uDCFA-\uDCFC\uDD00-\uDEB3\uDEBA-\uDED0\uDEE0-\uDEF0\uDF50-\uDFC3]|\uD834[\uDC00-\uDCF5\uDD00-\uDD26\uDD29-\uDD64\uDD6A-\uDD6C\uDD83\uDD84\uDD8C-\uDDA9\uDDAE-\uDDEA\uDE00-\uDE41\uDE45\uDF00-\uDF56]|\uD835[\uDEC1\uDEDB\uDEFB\uDF15\uDF35\uDF4F\uDF6F\uDF89\uDFA9\uDFC3]|\uD836[\uDC00-\uDDFF\uDE37-\uDE3A\uDE6D-\uDE74\uDE76-\uDE83\uDE85\uDE86]|\uD838[\uDD4F\uDEFF]|\uD83B[\uDCAC\uDCB0\uDD2E\uDEF0\uDEF1]|\uD83C[\uDC00-\uDC2B\uDC30-\uDC93\uDCA0-\uDCAE\uDCB1-\uDCBF\uDCC1-\uDCCF\uDCD1-\uDCF5\uDD0D-\uDDAD\uDDE6-\uDE02\uDE10-\uDE3B\uDE40-\uDE48\uDE50\uDE51\uDE60-\uDE65\uDF00-\uDFFF]|\uD83D[\uDC00-\uDED8\uDEDC-\uDEEC\uDEF0-\uDEFC\uDF00-\uDFD9\uDFE0-\uDFEB\uDFF0]|\uD83E[\uDC00-\uDC0B\uDC10-\uDC47\uDC50-\uDC59\uDC60-\uDC87\uDC90-\uDCAD\uDCB0-\uDCBB\uDCC0\uDCC1\uDCD0-\uDCD8\uDD00-\uDE57\uDE60-\uDE6D\uDE70-\uDE7C\uDE80-\uDE8A\uDE8E-\uDEC6\uDEC8\uDECD-\uDEDC\uDEDF-\uDEEA\uDEEF-\uDEF8\uDF00-\uDF92\uDF94-\uDFEF\uDFFA]/;
 var Z2 = /[ \xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/;
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/entities/dist/decode-codepoint.js
+// node_modules/entities/dist/decode-codepoint.js
 var c1 = [
   8364,
   0,
@@ -45745,7 +45765,7 @@ function codePointToString(codePoint) {
   return codePoint - 1 >>> 0 < 127 || codePoint - 160 >>> 0 < 55136 ? String.fromCharCode(codePoint) : String.fromCodePoint(replaceCodePoint(codePoint));
 }
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/entities/dist/internal/decode-shared.js
+// node_modules/entities/dist/internal/decode-shared.js
 var BASE91_INVERSE = /* @__PURE__ */ (() => {
   const table3 = new Uint8Array(127);
   let code2 = 0;
@@ -45850,10 +45870,10 @@ function decodeTrieDict(input, resultLength, atomCount, dict1AtomCount, ngramCou
   return out;
 }
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/entities/dist/generated/decode-data-html.js
+// node_modules/entities/dist/generated/decode-data-html.js
 var htmlDecodeTree = /* @__PURE__ */ decodeTrieDict("!}.&u%}'&}*'~!6*)%&,~!J~!J~%L~y<~!R,~~%Lu~~#GD~~#|)1#%}^%}2%+#.##%##%}&%##%'#%##&%#%#'%#&#%#&#'#%%#&#%##%#)%''%&%#%#'%#%%#%%}%%%#%#&(23#%%#&-%0%('1#(##%#'##+%'*.:1}#%#6-+(%'%%#%%%}#L'2351&('%}&/N'(0(/*-%(%%}#'+&T%7.2}#&%&#%#36/5##%&%%#&#%%#))2%%##%&&'0~!#*+&'%1~!%).'3q?&%'1~!.##%6(~!+%%%(Gw'rT~!E#<nA%#jZ~!H%(~!42##~!*31&~!G%U~#)5~#`3~!J~!Z~%]~%Y~%C~!q~!u~#kz~%#~!6'~!D~!U~!?~#T~!c%~!G#'~%7|~!G~!J~!G&~#pb~(Df}#%}*&}#%##%##%##&#-}&'#'&%#.++}%mI,#,@&(}*%}*'%&##&#%##%}&0}#.},U},%}+%}&%}#%##&}B%(}(%}+%)})%##%#&}&%##%&}<%}>%#%&}*%}(%}9%}/%})%}*%}*%}?&}&%}3%}&*#%})%#%#)}#&#-#+*%E%%'%'#%}#*V##&##I}#&&##%&%#&&Qf%%))w/0+&%#(#.%-''''++++7}>%4'',##1,#%#&%##&#'##&#*#9)%&%}#*}%,#+P(%A&%#'&##wSD',9E00#y#@}(+}&%&>~!#~!X}#*}(&&}(&}(,%}%&#+&}#&}I%#%}%)#(},'%#*}4%%#%}(''}#/##(##),%-##%%)#&}(.}&%#&}%%}*&#%},&&}&%}#%*'#%})%}D&}&%}-&}6&#&}-,%}#%})-(~+`~,=?~I9'9%~!,#%})%})%}@%}?%}(~!?~#<~#pP~#BG~#=1#%K+~#?#~%;)~#A~#mF1~#A'~'X%'~#lR~#N~'N~#r~#m#-~#i'?%#'%~#B%##%,%#~#_%#0%~#]732~,w~2+#:&#%&'0%&>%}#>##F+)#%&&#(+_}4&}-%}(&}@&}O7Fdf0@+/v4}&WU##&/0#&'('B#%}.%}'+#%}#%%&#&%#%##+#&#)#6#'#.},%}c%},%#%##%&#&%#&~#>'*-.%##%##%}#%%}%'~#)D1}#%*&~#_%%'(~#S2%'.}#~#=##*'*-%}&'%'##&&~'E%.#&~#M4}%%##&'%#~#O1##%&#'+~#<B%##%%'%+~#;#@%}#&%#&&%#(~#H1}'%'##&&~#?A}&'~#D#%32}'&&&&~#[}'(#%}'~#;C})&}%%#%~#=&%,3}%'(#%%~#^'#&&)#%'~#Y%-~#d-%'~#^%%&#&&&}#~#b~2t*&'~&(~&@~0%~e~3}%*''0})&}+~!9##-}#%-hD*)1fC#%/&/fB#40~!+#)*4~!+~!K'&:~!/*7~!.#~!H~!L':~%x&~!H#~!*~%1~!I#~!+A~#p'~!F~~#-#~,,(~.Z~!V~%;'B'mq-W~!N~%I%#&&#&}#%},%%}'%}+X#%}#&}(%}'%}<%}#%}%%'}'%}:~![)9@~%>~#UA%-%##&~!C%~!-.9:~!1~!-^2/:a~!y,D*J#-5)/4~%23,~#G~!L1~!0X3`~!2+~!!0-~&E~!W~!o,>Y&]~%cZx_&~#O*9#A#'#+I'%#)~!0B*-5A+-((F&*M#)(-7-5+'-3a5Vi~!Y~!?+[)%3),ERHm~!+:D,VG.+)?fB%%*(%)'(#&80%1'8`K8?`+'Z#&O&'H5#*9)A%%5&3))0%39+.*7#()&&*=4@**L)<'_&*+..;(#*+)./&0#3)%')-8(4ixD(&.}%,('aI:,)%,k2231T)I'#/-W7,/'Q#.'Y24+h')37</31&83##&0#),H(?'&?/1##%#&&#%''-%&&&#(&''&#.-'%#%%(,')*'&#&#'##%(%(#%('#&##%%%%('%#%#%%#%#&%##h>w+v<ayvyvcg.uuhKr}g/v|g>u9i[~>g5uI~=RvdwEg;v/g;uk!!TTSx]@RT!U!#!@VBRUU!'UTe-d0c`e&gSdicedFcrdTaqb.kYcAohdYd@a3e+d}dMdtd.aJ#bqcK`dle/e.e'dwdPdodddjbEb}ogd^ofdpduc6j?l%d{drdqc)d7bacOdQ%T#Y)X.sR[yH>6Vyv3[xwLu>vo'!*.[yBacahoj>6Rew3[xqdZa#!a&#^(X-[yG>6Vyu3[xvg3sEr|g.u/Ri9db0T#^(Xa)!-[y;>6Vylg4wKs{JwNZt3@3r=c4Z([xlg;wKt!cpq's@v7A'*a(a+!-a#[y<3Dt?3Dt'>6Vym3[xmg9rxsNJwLZt4~?r?db1T#`-!(Xa,!0[yS>6Vz%NuQs.g4wKtnJwNZtS@3r>c4Z([y%g;wKtrdga8!a(!#&T*Y-Xa#!a0<or[yc3Dtq>6Vz43[y3JwNZtf@3s!Ju}!%Dti:pm3c_%X#tjB5pkd6q!r]u?voC'*-a.a2!0a&a+[yI3DtI3Ds~3DtH>6Vyw3[xx;:s#~<5pKJwNZtE@3r~d`a)!a2T#a.(!+U.X1[yT3Dt`3Dtv>6Vz&3[y&g9rxwzcxstPu.<rAJwLZtT~?r@dZa%!a.&^*Za(/Reu[ya>6Vz23[y1g3sEr}wkg{NuQRg{ci(U#5@b`~,cg#U(2WnH5wugcRh7dX#T(Y,a'Ta!!a,[yZ<]mj>6Vz,3[y+Pv#5ReZKu+=,%!H}7ABwkaS?Rh:BcW(X#<]mrj:ubv/ARekdg%!(!a.*Ta(Y.X1!#sP>Rl*Dt6[y>>6Vyo3Wf*jOvuumvuRgRJuq*!:9<B@bX~3jVv&v@s@5Re[d/rQt{uAvo&a&a*)a2!,0Wf!3Dt0=Bs'>6Re}3[xy~<5s%JwJZt1~Gs)c;&!#2sJkNuXvzq7rxu,Re8dka4!a8(aEZ+a@Y.X1Xa)[yd=Bs(3DtP>6Vz53[y4cX#X&Re:avRe9~<5s&JwJZtQ~Gs*i^rzvdRg+Jv{%!2sbB@bX}kdga,!Za?&^*T1/!a'Dt+[y6>6Vyf3Wf%g/u;s4hGu6?Rh-JvZ,!c%#&RoX54Rivj7uyvf8RgTKvZB%*!2sGh<vu5Rgq<=C::9bb~#dZ#T&Ta6Y.X*Dt>[y93Wf)coZ(T,6VyifluvRgC@95@B@bX~/hFu34cC#T,k/unq8w8Q5RkUklwQuzunq8w8Q5Rk8d/rJu?v8w9)-&!a0a;a&aIWejg3sEr/h1s<DtDJvyZqY5aws3Jvy!&Wei~Hr1:au5@Bag>23E~5c:Z&bX};kKv?w&unuVu5Rjc;>bs)#~@:Rh.=ay<a]C;b`}Vd6s/t{uAvoaxa()!a,a7%-a#a2Dt,[yF2Wo[>6Vyt3[xuNuPRi&NuPwpi#RoWh?vf8Ri%Jv]!%Ri:KvxD!.'2WeAjZu`q9rxu,Re7woeAg-unLq(qA_/*2Wg_g3u5q^9:4E}/jTrxrzv=Wkkd~0UX#^^Xa-a1a5T&a=U1a'*aEa]!a*aPaA-adok[y54Rn>;:p3~Dp5g9rpsFNvZqjg3uJp4~<5p0Pw;5qlJwNZt*@3p1Pw:5p/Ou!5p2JvG'!6Vye=<qnJvh_[xhg3v,Rh3kOwOw-sDuev/Re^dha[a%!%!a+#Ta7)-5TaCaO!aka!a)sf[yb2>Rl!9ARiq5E}Qg=ucRkBE|oJrJ_@Wk~@Wk{JrJ_@Wk|@WkyJrJ_@Wk}@WkzJvO_[y2g-vMRmiKuYC!)&>Ri;>Ri<@3RkNc](X#@9Rk=g5vuRmhKvDB!+'=]meg3u4Rmgd)#Y'Vz3CARmfd`a+!%T'!+#Ta1Ta6TaM-sTDt9[yA9sYd'%Y#s[[xpj:ueunaXRgEjRq,v-vuqdd2'`#6Rev<32@5>:2<E}5xIo9a*X#Y(;5RePJvD_g>vyRgNj8w)v8<wggs:RgXiZt|vjx,hSq3ah!-(~@:Ro/Ou!5RhWj^v(pyw8unRhUdx-UY#^Ua.a3a70!)%UX1TaDa)'omRiRRhE[y:3Dsz=Br,>6Vyj3[xkg6ruwjcqsrPw;5r*Ku]D'Zt-@3r(~?r.i[vwv]dU1a--U#`a4(g/vsRhPOu!5RhLj:rmu9Wo!~@:wdh@g/vsRiTjXuvvNr}:RhBj^v(pyw8unRn]dz1UYa'a+^Y(!aETZalaRY.Ta?a4[yDJw1!#qLsW>6Vyrfzq-pLflpwRe|Js>%!Dt@3Dt&Jvy_[xs~HrnjMuwpsw'RecKu+D#'!t<~Grl~?rjg5u-x,gwp{ah!-(~@:Rg~Ou!5Rh'jXuvvNr}:Rh#cW#X/c;&!#2sLi[v7u7RgpJv)(!iLrxu,Re6j7v@s@5Se[e7d`aW!Za(a`T.a#!a3!&aDa-!9)Dt_=6s+3[x~~DR|h~DS6avhGun5RkZj3w)v-]mkKunB!&*]kb97R|i<ARk<c:Z(6Vy}Juh'!wziMRoS:F|vkLuauJv5vtvQRh1d='T+Y#VyO~DR|jcF#T'7R|g97R|kJv3'!ay<Rj,Jvh&!:ReXcsa6*a+#a#_aIRf9aLRf?c,Z&Rf5Rf7c.Z&Rf;Rf>cQ#%T'p-Rf8Rf=ct#%'(*!,p,Rf4p+Rf6Rf:Rf<d~'Ua%U*^UYa(!a,-!#a4YaTalaEX0a8a<Weo3Dt/3Dsx=Br93Wen~Dr;~<5p<JwNZt2@3p=Pw:5p;Ou!5r3c7&!#:p>3Ds}KvGB)_6Vyk2sM=<r7x'eovA(!hFu1ARf}cV#X&@r5j6rvwQa^Rf3c=Za'wkghJv__g;unRggA53B9=b^}%j6uduo5Jq;!(hIv%2Re`Ou4ARe_e%a#^^^Xa&!a*a2!&a6YaP!*ad!#a:aE/5Rn?[y@>6Vyp;:pE~DrY~<5pBJwNZt8@3pCh=rt3rWPw:5pAJup_[xoNuPpF9c!#'45pD5ARn)d8#X'X*3@rU72s]h>v<<sSjJpqvewOJq/(!hNw'5ReBk0s2u3w/w'5ReE5@Jq.!a+JQ!&WeU23d(#Y&RjG5]jBk!u7w&u0udARjEe#+^^^Ub#!a2/a`Z(agT1!a-a;|@TaG!aS[yV=Re~fow'RguNuPRe?bz#'>RoUWeL>:Cbb|?JwPZtVg6ruRmzJvD'!6Vz(g/vmRh~Jvy_[y(g9voRgyx*cy(#2>Ri2B9b]~9kIw9u7rluJu3Rg]dI#a%UY'@=p%CAx.gQZ&RhwwygtRm{x5g_Z'+ABqR9Woa=Bp&dV#^*Xa'!&@o{g4v]Rk;Jv{!%Rk[wkkiA5RkiwwfUB=x,fUuqC&*!>RfTg8v0RfV~ARfSd;rJsAuAv9wR'ae+/aO!a@aza/a#[yQ@Wg!2Wemg3sEr0JvB_g>uvReWg2v+Re=KupB_+[y!2AbY~-~Hr2AJwD!(h<~El>h<~El?Kun@+_:9b`}Kg-v/Ri3g;vtwyk_9]k_d=&T#*U.6qh@Ab`|K9:H|CJv[!&3Dtex'fDwC%!Rf[9WlMd[(^X,!a%Z06Vz!@WgBg=v~Rgvg,QRe@awd,#Y+jTv|Q~EfWj]uNr|~FRfXdy#Y&^Ua%!aO.!(a)Ua;=!a@aKap!a-,a!Ta]a[rSa]p?[y82sK=Bq~;:p:~<5p8Pw:5p7d'#Y'Wf(;RnRi[u4w&RgJJvG'!6Vyh=<r#ijuuv/sIKuYD'ZtG@3p9~Gr&d2#`(g<vtRgFj`u5w&rqpxRf2CJuY!+:wfnTOu!5Rg}jNs1ucv&RfwJvA!&3@q|BDcC#T,k/unq8w8Q5RkTklwQuzunq8w8Q5Rk9dga#!a'!a=#a0!:+Tb*b@aO.a4!aba8aFJv^}?!VyR~Dr<g;u%Rn.~<5p[x'e`wNZtR@3p]Pw:5pZhNvjBp.woe_g5u-r4JwF!%DtO3:ooc7&!#:p^3DtpLuGw(!+%)Dtk6Vz#2sd=<r8d'#Y([y#<x3gJt`w@!)%}MRiowzikRij=]ilxAf3,U(#B2Rf#g0v-Rm[ck{`U#]giKv3>)!&6Ri154s,KuGB_%@r68r:dJ|t`#X(9<E|u2@H|rx3gJu?w'!+'1Nu7Reg4=H~+9<wxgY95Rm]xLggZ-`(X}U2:Ri4h<uOawRmsJv__5@bb{jbV~3dka#a'a]!,#a+U=a>b6a3b%!/aKa/)!arwve^VyJ;:pR~DpTg3uJpS~<5pOPw;5qmPw:5pNOu!5pQJvG'!6Vyx=<qoJvA!{~Jup!%@qk7Rn/KvyD!}''[xz;>wkh'?Rh,x8gyt`w5D!&),(SgyccRgztJ@3pPB5p#d'(Y#<]mmifubw&RgoJvE&!82s^JvF&!8Rf,ADb]~;x=h'rNu]vK!,%'*0RnORh)4Rh*AqQg-vaRnNg;wHwkh'ba~4cE#Ta*x3gctyw@'!+%RnFRnD<4Rn@hFvK5RnCxWg[#`&a0Ua()`1Rm75Rg[c]%X#qi8Rg^NvdRj>BwzgZauwji7Rm6A4wgg]d1#&(*,.0a#Rm;Rm<Rm=Rm>Rm?Rm@RmARmBe%#^^^Xaea?aC/b+(,!a+a#!a/!>a&Ta<aKbD!2wphBRnk[yPw}hE|.=Br-3Dtm>6Vy~g6urRf.x,hPrNav!%'RnqRo%Ro#Nu;q[Pw;5r+JwNZtM@3r)d'#Y'Weh;xChL#`&RnmRnoKu}>%(!Rne~Bs-;2wjcussJv+'!aYSO}6@B<5?ba~8LrNvj!.%*ROwungw~ng~:9;Ri^>wtnig;wHRnixDh@|(UZ.x1h@|)!#:2<H|*xHn]#-UX'3Ro)z=iT}6ARns=Bwsn_wpnaRncw]aR(#UXa&Ua*a/=]iPd'#Y&Ro'WnXf{QRm2hNvj]nZd`'T~&1`{|`#9b]{}c:'!#Wl{>@=be}]?cl{{U#:5Abb}Jds#^YaF!a*b4a#a3aPa>&Tb!bH!*a_!Eau?/a&RjY<]gj>6Vz*;:pe~DrZg,QRj1JwNZtX@wihspcJvZ&!VyX9WmOJu|!|N2WmHJvh&!]ht~Bpbcn&T(!#RmQ<s7Nu;padH#X'`+WmJ@>RmKCARhnKup=!)&Wf+:RhqNuPpf9c!#'45pd5AwghpARn(Ls@w!%,)!RmP@Wfe<E|IJva!&WmNg8vsRmLd`*.`#Y'Xa!axRn*]hrA8Rhug5s@rXg8u!RmMd8#X'X*3@rV72smdI*#UY&RmICARho~GsgxVgd)Ta'U-Y&Xa!T#RnEWnA@Wffg1uDRi0hFvK5RnBxGnG&#`%owp)@wsf+bX}Ze-*1!a*^^^Ua|!#a.aq&Ya2!a>.a6!a:aO`aJDtL[y`@Wg#>6Vz12@wzoYRoZNuPRi!NuPRhzg=ucRi,@=b`{Yg=ucRi-ACJvB!&Sh[ebSh]ebi`wUuFRm4Jw2_[y0JvB!.<Ju(!&SoG}6Shd}6<Ju(!&SoH}6She}6Kur@._g5vHRieJvx!{L2G{Kx6gd'T#?Rh82Wi5cZ#X(g1w)Rm5dW-Y(Ta#!a)!#aYa=wnfE=su2>>bU{0j9udv:<svj8uQv-7RgHdE%#^'sq9sp=>Bb_{TJv`!&g/r|snj6v(us5d,#Y(56H}[978H}]Jw5!&g1rushJvB!+j;v{u5?zDhd}6}bj;v{u5?zDhe}6}ce*#`(^^^a[aea!=!a6a*aoXb1a.!aAbL!b>,b'aL!aV@Wf|2Wlg3[y/JwNZt^@3piPw:5pgJunZou3@rsJva&!Vy_g<v~Rm#JvG'!6Vz0=<r{Ju{%!:pj@WfsiXuJu3Rm:JvZ&!WfA~Bph@c4Z&Dtwax5rubx(#:awRk1@d,#Y&RfjRfid1#,Y(@Wfp2Wlrg5s@ryKu[@!,'=]ig9wlk?Rk>g5u-rqJvy'!@9RkQcH(T#=>Ri~@<wkj(Wj(KuZB*!&<7rw@9RkRcH(T#=>Ri}@<wkj)Wj)dg(Ta2Xa9X#`-!a*CARhg@@=I}d9x;c~#X%so=<sj>2@@=aybb}XjWv0Q~EfEj3vLv;<d,#Y(56H}`978H}_dgaPaFa'a/!#a3Y0a_a;a|!1(a7-[yE3[xt;:pJNvZrrg3uJrvJwNZt=@3pIh=rt3rxPw:5pGOu!5rpJvG'!6Vys=<rz@c4Z&Dt(ax5rtJvZ!&~BpH@wsfNg-vaRlNci*U#=<wei<F}a5@Jq.!a*JQ!%@qZ23d(#Y&RjH5]jCk!u7w&u0udARjFd/prq=tyvpaEa(a:.!a1aZ(@@=I}:9wpd%=<sX55w_h}@@=I{t=ay<aU@@=I}T=ay<2@@=I})?C9:9au@9Cb]}DP~=x-fAZ(2Wl1=ay<aU@@=I}>5@d##Y+jTv|vV~EfFj]uNpn~FRfGdgaK!Z2&!a8a-Tb({E!acTbM*!a(DtY[yYd'%Y#sl[y*hHvh>Re5x2c{Z}.j4uCvcawRiMd+#X+_x&d!},<5RkX;2Hzw@x,gavfB-!{CcF&T#Roe;RodwWbBg5urRgaKvHC*_6Vz+<4opieuew&Rmq@d]&Y)X,T#X0Rh}<BqP=4qS9:ReMg/ujReNJw0!/<Jui%!bd{kawwnemRelAxUa?a3#*.&UX(Ya+a/RhvRnQ<o}9Wmtd-#Y&RgSRmw9;Rmxay=Rmyg-vaRmuxEhSrNu,v-voC!%(aR.a(a7+1Ro1>Ro5CE{A9b]{@;5x#eO{:g;urRi+KrNA!%(Ro3>Ro79;Ri_Ku@>{;&!x%gX|{KunA_+g5QRj/g3u5Rj#g>uERj%wio/xRhS&!,!#^1U}wba{8>>@=be}qC@:D5ba{7Ku+A&!}x?ba}t>>@=be}se(aA^^^Uat!b0#{pa+awUazbGa#aLb9bgaWac'a5TbS=Br!d1#`%scp_Jvl!#rT>Re0JvX&!VyN=H{Fcm#U&:pY=ReaJv2&!]h0=]nUJvG'!6Vy|=<r%JrM_=]h2@Wlud'#)U'Wf'b]{i=]h/Jvh!&~BpWg=v]RnMx+ny#'Nu;pVwjnu=]nwxJnx,T#`&Reqwjnt=]nvieu9vrRjLLuYwP(#+!th@wih5pX~Gr'g5v/Rh4KunA'!-CARnP@wwiN:Rm_9x'cvw>!|l=<saKvAA!0&3@q}>w^e1bp#&Re2Re3BDx7gH#T|f5H|eKuZ>!%(:qNAH{]Jv6!+3B2B9=b^{X<5<B92:E{ZLvhwA(a;a%!igQuyRmad+#Y}m@3Rh5d8#X'X*:AqUAHzmaxwbh<aXRnVcF}RT#Nw&cj#U(BWnug/vsRntdka)(a3+.Zb7aYYan1!bVa@Xa}[y^@b[{G=H{+hFu73Rj&Pv#5ReQcK%T#sig1v{Rj'Ku+D#'!t]~Grm~?rkKuMB!01d5#`'Vy.ta3Dtu~Hroc8#'{^45s85AwZbP&!#Rn!wghxWn#KvEA!)&2RlA2RlBx:h|#(T,=]j09Wobz>x]z/@awRoTd+#Y(az]hFhCrm4d,#Y+jTv|Q~EfMj]uNr|~FRfOdCa!Xa9_X#@<plJvf!%b`{(9;Rgwc;.!#2x7cw#T|UDb]|T5Ju={(!=@E{&Jv)&!Ab`{'awJvf!~*>>@=be{#KuY>!+&4Ezyi[ugv&RjIdea+T)#UXa&T-T&a!Rh9auRmW=]kLg5vuRn+g3u4Rn-Ow6ARn,hHus5xNk?#UX(U~)/g8v0RkD~AwkkF?Ri.OuNBwkkA?Ri/d|a2`a*^UYa.!aBTZaTa'Xa;!(!2!-a#b2[yC>6Vyq3[xr2Wi?g1rusVh%s?DtF~<5rbJs;%!DtBfswKtCj[uvuSsEu3RgVx3o:u+wN'*Zt;@3rd~Grh~?rfg8w)Lq)qE&-a%!>bI|`jWv0vV~EfCjTv|vV~Ef@j]uNpn~FRfBcK#T']gWNu7x,k7q4ai(0!hHv8<RhmkMu9vrsBuev/RhlCJvB!,g<v{wchh~@:Rhji[vrv{wchi~@:RhkdS&a5UY#Ta!RgPwwiI5BwciI~@:Rh`x'iJvj'!5]iJPu8Bwch]~@:Rhach)U#h3rp]gLh@t|Ax,hTq3ah!-(~@:Ro0Ou!5RhXj^v(pyw8unRhVd|)`,^UYas!a?/a2Z'a^Ta{Tb7Ta(a#!a,Wf&9sZ3DtAadamov=Bqt3[xig8vsRm~>waiL2b`{QJv*_Ouv2qgj<v]v2BqfdR'X*X#Y-@3qr~Gqv~?p6hHv-]glPup5Lq+q?_%*b_{qF{n9b^{rOu4ARhpKvCD!+&~Bqp:5Dbb}nwoiKl&unuTuBv]v+ueunaXRf0=Jvh!0nKufu8v1w&w7q%w&uHrz:Rgnj5w,uxDJq/(!hNw'5ReCk0s2u3w/w'5ReFd>Za&!*UaA=<wkgsRnSJv^!%Refifw3vyRgOKu_B'!,<]gkiiu:w&Rh<=C@a^<B57@2F{[<B5@aW:=3away9A5aW=<B=C@a^<B57@2F{Ie-#`(^^^bCara.b8aza6!/bZ,!adTbnTbOb+aFaS!aAT9@Wf~2Wli3Dtl2@d,#Y&RfnRfmJwJZtN~GqyJva&!VyMg<v~Rm%iXuJu3Rm9Jv[_=]ih9wlkDRkCd1#`(@Wg>2Wls3cH#T(@<Rj*=>Ri|b~'#23s9h<~El.d'#Y&Dtxi^rzvdRl#d*#U%(o|B2s`hJwSaxRmDKv4B&!1:Rmdd5#`'Vx}to~Hq{x'f1v3(!BA5ba|bJv_&!Wfug1v]ReIdO+U/Y#&G}-8wze=Rh{g1v]ReHg/uQRf/by#)ibQwERl/cH#T(@<Rj+=>Ri{cNu+vlax-!(#a0qa9<Rii2;;bU{H;x<i=&X#Rk`<4wwi=C9H~8xAI(Y#<azRi@45wXI<B9;5bb~7dL(X#Xa(+!aL6Vy{g5QqOau:5au2@ay547EzbxOcU(UX-T#Ta#:Cbb|A?wjh/b_|SOw6ARgtihr}u7Rhy<d1#T)X1@@=I|~=ay<2@@=aybb}Sj3vLv;<d,#Y(56H}A978H}@dGpvs@uAu`vcw9*!aFa+ai%(b!aXa8.a?a[ozWey=sU2@G}Nch&U#Rf_WexKu+D#'!t:~Gr`~?r^j]uNr|~FRg*j^psurwJt|RmcKv)@&!)7Rkv~Br[@wxfO:Rl3co#U'6Rezj_q#vIuavjRltwzeyh@vr5JqD0!>aY?C9:9au@9Cb]}9cl#U*5;5<H||jbuus1ucv&Rfvg1v~d/pppzqFr^a--a~!aMat1(hFv;Wiz@@=Izoj5uuv-7Rix~Cw`fk2WlVcZ#X,k)u3vWs@u2]ktg;wEx'fBq(_2Wg/jTv|vV~EfoJv]!15x'hzqG!(P~EfU~CRl_j6v(us5x4i-#T(2WmZ?C2F|d>Kq<aj1!*jTqIsBv=Wl`~Cw`fi2WlWj`v0u*~>RlR=c>Z,k#u3vWs@u2]kr<c1Z+jTqIsBv=Wla~Cw`fm2WlXdmb3!a{(arZa`bkTa%TbQTa-a9+c'!aM!/[yL=Bqug.w'RifhFvyDRj.g>vgwyk^9]k^Jv3_@WfbAARkhJw2_[x|JvB_wkoIRoKwkoJRoLd'(Y#<]gm=<9<H|yd'%_X#skDtb3awwqkgNulRkgdB#^',9:p'hJwSaxRmEBwVb8@4=H|qLu+w50&!)@3qs~?pU>Awwn;;Rn=c:Z'ARn<=<qwKvC@!/&~BqqJv6!&]eVb^z^xRge'/a%+^`#Sge}6<4Rn3=]n0Pw2>Rn8Jw0!&>Rn:>Rn6cY#a7+!a&=<wkaNw~h3z_c5Z{=wjh#=]nLKv^D!&)Vyz=bW|swYb<WetcG#T(2wxa@qVx@gD#Y&b^|V5JwG&!5bb|pg/w&RgD@x=kHs=uAvn!a%%/'+RmSRh694Ro`g-vaRmRhHv-]mlxCcS#`&ba~.5cD#Ta)P~=d,#Y(56H{>978H{Dd_#{2^Y%_+qbbb{6g3sERhsbU{?dfa.,`a(Xa<!aiX#(55RiG54RiHcI#T'WiU3RiVNvdwtfcRlKNvdd,#Y&RlHRlExQgf.1*^T'X#Sgf}6Wn4=]hfPrk>Rn7Jw0!&>Rn5>Rn9Lunw?&a2!,5<oq@@wqfdRlJj5Q~=d,#Y(~ARfcOuN]fdDKw;ay(}i!547E}j?cI#T(@5bV}iCbV}hdv(^^Tb?a40,b##Tbo!a*bR!a<b|a/!aKai!aU[yK=]o^g:v>ReGJwPZtK<7Rh+h<~El,Pv#5ReR@awwxjCg,ulRjDJv6&!]j!z?aQeeg>w=Sh<eeJw;!&axEzOg,Qosc!#*:wkeJ]eJ>x'h-u(!%Ro.w~h.zPdNZ(X,Ya![x{;9ReY;wkgxRiF:x?ap#Y&RmUg<s2Rkod]+UY0TZ'!a&A9sw<=bczLNvuw{gqzNhJwSaxRmCKuLay!#&s_Rf-55b^{uJvZa!!c%#(55Ri654wmiu5RiuawLu,vp!+}^%b_}Y9;wkgxba}o>A9:=b^}zKuh=a''!3awRk3c*'!#aHRk6c+Z&Rk5Rk4Jv)&!awRjSawd9*`#0?C2@EzMj8u<uJ5RmbjQrquJu3x,k>uq@_+=ayb^|W~ARkEOuN]k@7dhzV^X/X&a-#zRzSb`zXcJzTT#2WkVKvDBzW!%FzY9;5bbzWjQrquJu3Jw3%!b`zU=ayb^zQd:#X(T-a!6Vyywxh}=b]{Jg=u1RiAdGp~qHtzv!w(wA+a+a;<!aJaYai'anasb(=azRmV:Cbb{MLq2vb!%')RjuRjrRjtRjqx3jnqCw3!%')Rk(Rk+Rk&Rk)Lq2vb!%')Rj{RjxRjzRjwLq2vb!%')RjsRjpRjfRjex3jcqCw3!%')Rk'Rk*RjkRjl9<CbbzfOu4ARhxLq2vb!%')RjyRjvRjhRjgx=joq*uKvb!%')+-Rk.Rk%Rj~Rk-Rk#Rj}x=jdq*uKvb!%')+-Rk,Rk!Rj|RjmRjjRjidAq&qKs@uAv8Aa.'*-a@a&0!aM@a5[y73Dsy3Ds|3Dt):wxgI2sHJwJZt.~Gqxwsf0ikrzt}Rl0Jvy_[xj~HqzKv_A|D!&WfP8axRoVcf,U#k(v]v+ueunaXRf1Ju}'!g8u#Ri=jQw!sCunLprq>!,')~<5qeGzq9F{W=c##%s5au:5aU3CBE|;d4#X(D!a&6Vygx(b;#(=]ed?C2F{N<capoq2r[a&!aPa9,'Pw;5s:@@=I|,55w_h|@@=IzcP~=x'fCqB_2Wl2>aU@@=I|1OuNBc1Z+jTqIsBv=Wlc~Cw`fl2WlZ~AcTa%!Z+jTqIsBv=Wlb~Cw`fh2WlYk+uNqJsBv=WlSg,u3dca3#UXaMYa)TaB-=cM|7T#<bI}l5@B932:aV2G{BOuNBJq:|M!5Ezt=<B=C@a^<B57@2F{v>cB{/T#=ay<bI{3Jv6!a.6BKq0ah&+!5E}HP~Ef{978BaU@@=Iza<7d#.Y#978BaU@@=IzH~AJq0!(@@=IzG978BaU@@=IzFe,aU*Y&^^^bvJb,b:bFad!a,c2Ta>aL.bo6!a#CbTa'T#Re{2Wlh2@G{yg6t~Ro_NvdRfticuRQRllJv3&!x&c|zs@Jw3!%RflwpfkRlpKuL;%(!Re<@G|C2GzdhIvuBwgjAg-u0RjAKQB%!(GzZ@G|5NuuRl7d='T+Y#Vy[g<v~Rm!==G|>JvA!)@wma=]m1ifuaw&RmnLs@vT'!|/+[y,g:v>ReTJw1!#qX=x!eC{bLu+wT&)ZtZauq_~Graci&U#F|89:r_Lupvq!.)&2RlG8RfaC=x!eF{_h?rpWlmd&'!#X|&]k::xJey#`'T|+<E|&2@H|%dE#(^,g;u.RiEg6vjRiC9xCkA{O|zY#g=ucRmXKs0@!&*@G|m@awRknJuh!,3d(}gY}eJvj!%Rm):Jw3!%Rm+Rm-Ls0w(&!a(a#@b[|6cZ#X'7RkxWgAOu4ARn'dH'U#Y*Vz-Wm'CARm}d]*#a%^a*T'aK!a<9bV{PC=p*Jw4!&SgxcbB5r]idw(wBRmF7xFkt#&`(Rm/Rm8E|!JuY_9:Rl5=wrgr2:bbxd@xXfB(a*#T+!.X0X1Ta/a'T&RlDRfL>RlyARl9b[z[>RfZ:RlL:RfRwlg/ARl;9;RlxKv,A/!%7s69<74=BA5ba{-8Bde#`a<XaKYa1,a'P~=wxfB2bZ}}?C972@@=I}r8@55B9;5bb}G978B2@@=aybb}3j3vLv;<Jw3&!>Rfk=ayb^}4~Ad1#`*@@=aybb{w2@>==<bbz]dx+UY#^UaF!a9!bB'Ya1.!ajXa#%olRhD[y=3Dt#Ov5BrHKuMB%!(Rf^Wep~HrJwkiQjKr|~FRg)Ku+D#'!t5~GrF~?rDdV)UY,Z/_7RkuG{<~BrBg,rlsO:235B@bX}|d?a1!#`(6Vyn5@d##Y+jTv|vV~EfIj]uNpn~FRfH7Lq2vb1!a9-978BaU@@=Iz9978BbU}#~AJq0!(@@=Iz8978BaU@@=Iz7~AJQ|}!978BbU}!JvkaK!AdUa21-U#`a+(g/vsRn~Ou!5RPj:rmu9WhOjXuvvNr}:RhAj^v(pyw8unRn[kPr}p|u7vwv]RiSBd;pppzq@qHQa?(b.!a.a`@.|xa(hFv;Wiyj5uuv-7Riw~Cw`fg2WlU978BbU|wOuNBJqG!(P~EfD~CRlQcZ#X,k)u3vWs@u2]ksg;wEx'f@q1_2Wg.j]uNpn~FRfqJv]!15x'h{qG!(@@=IzK~CRl^j6v(us5x4i,#T(2WmY?C2F{1>Kq<aj1!*jTqIsBv=Wld~Cw`fj2Wl[j`v0u*~>RlT=c>Z,k#u3vWs@u2]kq<c1Z+jTqIsBv=Wle~Cw`fn2Wl]dn1#c(a(b^a2!b/bAT(bj!aDa7bu,a_a{c0!2T0g:v>ReD2@G{42@G{5~DpM~<5rc=Bx6i>{RT#RnI@zCx]y]z:2Jv[!zr5Awyk]9]k]dD(Y+X#6Vz.g=wKtgwhaCwgmTWj2Lu,w%_+/[y-B;b^xeg3u3Rj-2@bX{*KrJ<!+'@Wg(g?QRlC@Jv`!%b[zIwsfII}8JQ_@w|kW|=Jv(%!AqcOuNBJvEzh!bYzjLs@wP#(0!oy@>RkdJwMZtc3Dtd@BcG#T'9bWxg2@2Fznd*#Y+;2x'c}w<zizixNgwa#Z'U+!/!a'!a+w~g~z6wcn{Rn}wcnzRn|5Rh%=]nJg5vuRmvNvdRlvcprJu}w*az*a#!%.a.'Bot9qT]kj@Wg'ay2Gzv@Jv`!%b[zEwsfHI}1;ck#Ux`<Cbbx_Lu+w!a&0*!wko*wwo,So,}6Juqxf!E}PigQuyRm`d3(`#8>Rn%:A5B;bZ~%KvhCa!a2!x>k7#Uxb@b{#xaRk7Jw0!)>wwhlShl}6>wwhmShm}6CJvB!.x'hhvj{!!5Bwkhhbaz}x'hivjz~!5Bwkhibaz|xEhTrNu,v-vpD!a%&/)a3a.,%Ro2t[CE{)@3re9b]{%wjo09:rgc:Z&Ro6=<riifuaw&RmoKrNA!%(Ro4>Ro89;Ri`dSaL'UYzxZb)7Rka3xRhT&!,!#^1U}vbaz{>>@=be}yC@:D5bazzKu+A&!}{?ba}y>>@=be}wxBh[t`u~vJvr!%a!a()a,a0a4RoC=]o;Ju(!%RoGRhdwjh`=]oAg>w#Ro?g5vuRo=NvdRl|Ku]C.!&;RoEJvB!%RoORoMBx'h[v+_?w~h`}~5?w~hd~!xKh]oiptu-utv.vp!#%&a30a@a'a+(a/aOp(o~p!RoDJu(!%RoHRhewjha=]oBNvdRl}g>w#Ro@g5vuRo>c[#X']o<CauRoRAd-#Y':RkpauRoQKu]C.!&;RoFJvB!%RoNRoPBx'h]v+_?w~ha}t5?w~he}ue!/UbhYacXaW^Tc&a;b:a-c/#b&aja1(!cL+!bKbt!bmcRc9aIc?8[yW3Dtt94Rg`Jv}!&SiRMzBhEebShEMNuPRe>x7gL#TzuwjirRipc<Z&>on;>z=h-MSh.Mwqczx'a7vj&!>Re4@=ResJt__NuPRi*NuPRi)j]uNr|~FRfzKrJ>_+@Wfy@Wf]2WocKrJ<!+'@Wg%g/QRl@@Jv`!&awRl<wsfFIzgLu(w*!.*&ShBMwvhIRhI9;RhNx1hK'!#Sn]Mx1hK~0!#:2<H~7cNu+w7D*'1ZtW>Rn1~?rOc:Z&Rn2=<rQ<7wjh&=BSnLMc]#X(6Vz)w[b=a!U#9wzgMc3#&(RgMRitRis<x,gKt`ax!&+SioM=BSilMc3#&(RgKRinRimKurB,!&SiQMzBhDebShDM6BJQ!(P~Efx978B2@@=I}WLrJw!!,a*&@G}O@9wkibRid@@x'fKwC!&SlDMSfLMjUv~Q~EfKKv3@a+!(hFv-]mpx/hYZ(C5RiWz<o/MwkhY?So/M@x,gbvfB*&!SgEM:SoeeehFu3:Rgbda(,^TZa)X/7Sg[eb:2RgI~BrMC@wgkc:wwkcRerx3h(uUvK!&*,SnOM4Sh*MArRg;wHRh(x=h;rJvPwI!a4',a'0@Wg&=BSh/Mg>w=Rh=g3w*wwgGRgGcW(X#;Sg}M2Gzk@Jv`!&awRl=wsfGIz`dKZ*T'Y-:RhR7RhQg5u-p`j6v(us5d,#Y+~Awkia?RicOuNBwkibba}Ld6p~tyu_vbAa'a+!a/'a3aEa8a!>Sh,ebJv{!&Sh@ebSaReb9;SgwebNuPRi(NvdRl)NuPRi'hHu^<Rm^Jvv_@Wl(g;u1Si/ebKu'B&!*Sh?eb@Wl'z@aPeb95Si.ebcpputyvjB)!,&a+0a%ShAMWeK@G}C@WfJ9;RhMwvhH9w{ia}ix,hJvRA1(!zAn[MRhHx1hJ~*!#hFv(BSn[MBJQ!(@@=I~'978B2@@=I}2db.Ua<'X}+T#a0XaG2G}E;wkg|wuh!Rh!x,hZu,@)!&So0MVy)C5RiXACJvB!&5RiY5RiZg8w)cG}*T#2@bU}=KsA>(!a.3wkhZba~(x,h^u(A!&(SoCMRhb5Bz=h[eb?w~hb~6x,h_u(A!&(SoDMRhc5Bz=h]eb?w~hc~6e)aA1T#T,^^^c-bMb&blcPaP(a/!0!bA=b5c@a(!bfbrc#2afwmhARnjwchORnp2Wlf3DtsNvdRl-2@wpa<]m0bx(#:awRk2@Jw3!%RfhwpfgRlnKQB%!(G{V@G|'NuuRl6d='T+Y#VyUg<v~Rl~==G|<Jv+'!aYShC}6@B<5?ba~8@Jw3'!g2QRljhLrpWlOd+#Y'g.w'rIg>w*wgj@g-u0Rj@Lu+wT&)ZtUauq]~GrGci&U#F|39:rELrNvj!.%*RhCwunfw~nf~:9;Ri]>wtnhg;wHRnhx3hDs@v~!/+'@Wfr@9RkSNu&Rlo=@<5GzoKs0@_+@Wl+@awRkmJuh!-3d(}pY#qWJvj!%Rm(:Jw3!%Rm,Rm*de&!1U-U#`)Re;@G|.@9Ri82@wjfvRlq=@<5GzpLvOvr!).&2RlF8Rf`C=x!eE{.Jw3_g2QRlkhLrpWlPde(!#U{s,UXa*Ta'[y'g:v>ReS;x0PZ&RnlRnn~HrKJw1}f!=x!eB|2w]aP(#Xa&a*Ta.Ua2a7=]iOd'#Y&Ro&WnWg;u.RiDg6vjRiBNvdRlzhNvj]nYJuW_2Wm3x)kFze{9d])!a.!,Y01!#&aC!a3RndC=ox~BrC@2b^{pg,rlse7x'ksuq!%Rm.E{xidw(wBRmGx9o+)X#wwo-So-}69:Rl4@xSf@a#XZ'X)X,Ta(/ARl8b[xc>RfY:RlI:RfQwlg.ARl:9;Rlwdn'#^XafaQa1X1TaHTa)@b[{zcZ#X'7RkwWg@Ou4ARn&x)kG#{,g7u/RkGdH'U#Y*Vz'Wm&CARm|bx#(A]gUbUzJj9Q~=d,#Y(56H}l978H{U7d,0#U*2>ABb_xZ978BbU{e~AJQ{g!978BbU{hxMh?ad{oUYZ.x1h?{l!#:2<H{mx3n[t{vl!,&a%3Ro(z=iS}6ARnr=Bwsn^wvn`Rnbd`*T}B0!#^X'BG{c9b]{a>>@=be}F?JvS!&BG{d7BG}(Bde#`a1X,Ya@!a'P~=wxf@2bZ}I56B2@@=aybb}08@55B9;5bb}<j3vLv;<Jw3&!>Rfg=ayb^}&OuNBKuLA!)a!P~=x#fD{f2@>==<bbzl?C972@@=Ix^d6rSu,v7w*C(0a)a6#B+a%!sQ[y?3Dt%3[xn~<5rLOu!5p@Ku+D#'!t7~GrP~?rNKvlaya7'!h+v-5qMg=t|cd,U#5AAaa5Abb{S@52B5@a[@52B5Gx[iXueu;d<#`a(!/549C;ag>23ExY5@Dah89b^~689Jv)!~2b[~1Lv'w(%*!a#bX|aPrmawRe]keu7uhv-q6rxu,q`xTo]/a5aU!bNaDXbi!b-!ao!b<bwA!#5@B932:aV2G|:d-)Y#hJrL>RhG<7@C5<H|_=Cau:5aj5@B932:bJ|ng>vIbs)#?C2F|9jPv0w.vISh-MKvUaz(.!9ABbb|[5;5<H|Eg>unwfh;9:4E|YjQsBt|vjx'hYq3!(?C2F|J:2<BaY?C2F|GOu!5x,g|p{ah!-(?C2F|c9:4E|OjXuvvNr}:Rh&i[w*t|cd+U#jJvsu)vsSn~Mkfrmu9p}u7vwv]So!McW#Xa!ax5@A5aY:5;5<H|>kJv~vYrquJu3x4ib#T)2@SmZM?C2F|Bj:rmu9@xPhI(a*a#U#`a3-5Abb|L~@:RhK9:4E|0@52B5G|#C::aY?C2F|-:2<BaY?C2F|.5Jvk!a)javYrquJu3x4ia#T)2@SmYM?C2F|HAxPhH(!a#U#`a*-5Abb|4~@:RhJ9:4E|R@52B5G|F:2<BaY?C2F|Sc^#Xa2j=Qq5CJvB!-g<v{z;hhM?C2F|Zi[vrv{z;hiM?C2F|XKsA>!a)-g<v{z;h[eb?C2F|]i[vrv{z;h]eb?C2F|^iZu.vix,hZq3ah!.(?C2F|QOu!5ShXM:2<BaY?C2F|P", 13494, 2713, 49, 25, 61);
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/entities/dist/internal/bin-trie-flags.js
+// node_modules/entities/dist/internal/bin-trie-flags.js
 var BinTrieFlags;
 (function(BinTrieFlags2) {
   BinTrieFlags2[BinTrieFlags2["VALUE_LENGTH"] = 49152] = "VALUE_LENGTH";
@@ -45863,7 +45883,7 @@ var BinTrieFlags;
   BinTrieFlags2[BinTrieFlags2["VALUE_MASK"] = 8191] = "VALUE_MASK";
 })(BinTrieFlags || (BinTrieFlags = {}));
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/entities/dist/decode.js
+// node_modules/entities/dist/decode.js
 var CharCodes;
 (function(CharCodes2) {
   CharCodes2[CharCodes2["AMP"] = 38] = "AMP";
@@ -46137,7 +46157,7 @@ function decodeHTMLStrict(htmlString) {
   return decodeWithTrie(htmlString, true, false);
 }
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/entities/dist/index.js
+// node_modules/entities/dist/index.js
 var EntityLevel;
 (function(EntityLevel2) {
   EntityLevel2[EntityLevel2["XML"] = 0] = "XML";
@@ -46152,7 +46172,7 @@ var EncodingMode;
   EncodingMode2[EncodingMode2["Text"] = 4] = "Text";
 })(EncodingMode || (EncodingMode = {}));
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/linkify-it/build/index.mjs
+// node_modules/linkify-it/build/index.mjs
 var REBuilder = class {
   src_Any = Any.source;
   src_Cc = Cc.source;
@@ -46674,7 +46694,7 @@ var LinkifyIt = class {
   }
 };
 
-// ../../../../../../orca/workspaces/checkmate/services-bladerunner/node_modules/markdown-it/dist/markdown-it.mjs
+// node_modules/markdown-it/dist/markdown-it.mjs
 var import_punycode = __toESM(require_punycode(), 1);
 var __defProp2 = Object.defineProperty;
 var __exportAll = (all2, no_symbols) => {
@@ -50611,7 +50631,9 @@ function proposalOutcome({ proposal: proposal2, href }) {
   const { decision, result } = proposal2;
   if (!decision) return "";
   if (decision.decision === "dismissed")
-    return html2`<p class="e84-field__help" data-proposal-result>Dismissed by ${decision.by} ${time(decision.at)}.</p>`;
+    return html2`<p class="e84-field__help" data-proposal-result>
+			Dismissed by ${decision.by} ${time(decision.at)}.
+		</p>`;
   if (!result)
     return html2`<p class="e84-field__help" data-proposal-result="running">
 			Confirmed by ${decision.by} ${time(decision.at)}. Checkmate runs it now.
@@ -52230,24 +52252,22 @@ function entryField(id2, name2, label, help3, extra = {}, value2 = "", stack = f
 function choice2(name2, label, options4, checked, after = "") {
   return choiceRow(
     html2`<fieldset class="e84-radios" role="radiogroup" data-choice="${name2}">
-			<legend>${label}</legend>
-			<div class="e84-radios__list">
-				${options4.map(
+				<legend>${label}</legend>
+				<div class="e84-radios__list">
+					${options4.map(
       ([value2, text4, note], index2) => html2`<label class="e84-radio" title="${note}"
-							><input
-								type="radio"
-								name="${name2}"
-								value="${value2}"
-								${value2 === checked ? html2`checked` : ""}
-							/><span class="e84-radio__dot" aria-hidden="true"></span>${key({ name: index2 + 1 })}<span
-								class="e84-radio__label"
-								>${text4}</span
-							></label
-						>`
+								><input
+									type="radio"
+									name="${name2}"
+									value="${value2}"
+									${value2 === checked ? html2`checked` : ""}
+								/><span class="e84-radio__dot" aria-hidden="true"></span
+								>${key({ name: index2 + 1 })}<span class="e84-radio__label">${text4}</span></label
+							>`
     )}
-			</div>
-		</fieldset>
-		${after}`
+				</div>
+			</fieldset>
+			${after}`
   );
 }
 function instanceChoice2(target, shown3) {
@@ -53537,22 +53557,22 @@ function qaAction(store, context2, request3, fields = "") {
   const n = request3.n ?? 1;
   const workId = openQaWork(store, request3.type, request3.subject, (/* @__PURE__ */ new Date()).toISOString());
   if (workId)
-    return html2`<div class="sc-row-btns" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`;
-  return html2`<form method="post" action="${request3.action}" class="sc-form">
+    return html2`<div class="e84-actions" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`;
+  return html2`<form method="post" action="${request3.action}" class="e84-form e84-qawork__form">
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<input type="hidden" name="back" value="${request3.back}" />
 		${fields}
-		<div class="sc-row-btns" data-choose>${qaChoice(n, request3.label)}</div>
+		<div class="e84-actions" data-choose>${qaChoice(n, request3.label)}</div>
 	</form>`;
 }
 function openWorkChoice(n, workId) {
-  return html2`<div class="sc-row-btns" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`;
+  return html2`<div class="e84-actions" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`;
 }
 function factoryAction(context2, planId, kind, label, back) {
-  return html2`<form method="post" action="/plans/${planId}/factory-${kind}" class="sc-form">
+  return html2`<form method="post" action="/plans/${planId}/factory-${kind}" class="e84-form e84-qawork__form">
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<input type="hidden" name="back" value="${back}" />
-		<div class="sc-row-btns" data-choose>${qaChoice(1, label)}</div>
+		<div class="e84-actions" data-choose>${qaChoice(1, label)}</div>
 	</form>`;
 }
 function fixWork(store, context2, planId, status2, back) {
@@ -53561,7 +53581,7 @@ function fixWork(store, context2, planId, status2, back) {
   const open = fixWorks(store, planId).filter((work2) => work2.state === "requested" || work2.state === "claimed");
   if (!asks && !open.length) return null;
   const retests2 = status2.state === "needs_retest" ? status2.next.map((line) => html2`<code>${line}</code>`) : "";
-  return html2`${status2.why.map((line) => html2`<p>${line}</p>`)}${retests2}
+  return html2`${status2.why.map((line) => html2`<p class="e84-lower">${line}</p>`)}${retests2}
 	${asks ? factoryAction(context2, planId, "fix", "Request fix", back) : ""}
 	${open.map((work2, index2) => openWorkChoice(index2 + (asks ? 2 : 1), work2.workId))}`;
 }
@@ -53585,18 +53605,18 @@ function planFields(store, planId) {
 }
 function exploreAgain(store, context2, planId, build, back) {
   const instance = exploreAgainInstance(store, planId, build);
-  return html2`<form method="post" action="/plans/${planId}/test" class="sc-form">
+  return html2`<form method="post" action="/plans/${planId}/test" class="e84-form e84-qawork__form">
 		<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<input type="hidden" name="back" value="${back}" />
 		<input type="hidden" name="harness" value="${context2.harness}" />
 		<input type="hidden" name="build" value="${build}" />
 		${instance ? html2`<input type="hidden" name="instance" value="${instance}" />` : ""}
 		<input type="hidden" name="rules" value="${context2.testerRules}" />
-		<div class="sc-row-btns" data-choose>${qaChoice(1, "Explore again")}</div>
+		<div class="e84-actions" data-choose>${qaChoice(1, "Explore again")}</div>
 	</form>`;
 }
 function qaWorkBody(store, context2, planId, status2, back) {
-  const why = status2.why.map((line) => html2`<p>${line}</p>`);
+  const why = status2.why.map((line) => html2`<p class="e84-lower">${line}</p>`);
   const next = status2.next.map((line) => html2`<code>${line}</code>`);
   const plan2 = (type, label, fields = "") => qaAction(
     store,
@@ -53626,10 +53646,10 @@ function qaWorkBody(store, context2, planId, status2, back) {
       })
     )}`;
   if (status2.state === "ready_to_test" && status2.clean)
-    return html2`${status2.why.filter((line) => !status2.clean?.reasons.includes(line)).map((line) => html2`<p>${line}</p>`)}
-			<h3 class="sc-sub-h">Rules are not clean on build ${status2.clean.build}</h3>
-			<ul class="sc-plain">
-				${status2.clean.reasons.map((reason) => html2`<li>${reason}</li>`)}
+    return html2`${status2.why.filter((line) => !status2.clean?.reasons.includes(line)).map((line) => html2`<p class="e84-lower">${line}</p>`)}
+			<h3 class="e84-subgroup">Rules are not clean on build ${status2.clean.build}</h3>
+			<ul class="e84-qawork__reasons">
+				${status2.clean.reasons.map((reason) => html2`<li class="e84-lower">${reason}</li>`)}
 			</ul>
 			${exploreAgain(store, context2, planId, status2.clean.build, back)}`;
   return null;
@@ -53637,9 +53657,14 @@ function qaWorkBody(store, context2, planId, status2, back) {
 function qaWork(store, context2, planId, status2, back, region) {
   const body2 = qaWorkBody(store, context2, planId, status2, back);
   if (!body2) return null;
-  return html2`<section class="next-line" aria-labelledby="qa-work" data-region="${region}">
-		<h2 class="sc-card-h" id="qa-work">${status2.waitsOn === "factory" ? "Factory work" : "QA work"}</h2>
-		${loopState(status2)} ${body2}
+  return html2`<section
+		class="e84-frame e84-frame--single e84-frame--titled e84-qawork"
+		aria-labelledby="qa-work"
+		data-region="${region}"
+	>
+		<h2 class="e84-frame__title" id="qa-work">${status2.waitsOn === "factory" ? "Factory work" : "QA work"}</h2>
+		<div class="e84-statline">${loopState(status2)}</div>
+		${body2}
 	</section>`;
 }
 function nextLine(store, context2, subject, gaps, review, found) {
@@ -56894,8 +56919,8 @@ function resourceLine(item) {
 function instanceNote(instance, slots, resources) {
   const references2 = instance.references.length ? instance.references.join(" ") : "none";
   return html2`${instance.environment ?? "No environment"} · references ${references2} · slots ${slots} · added by
-		${instance.addedBy} ${time(instance.addedAt)}
-		${resources.length ? html2`<span class="e84-instance__resources">Resources: ${resources.map(resourceLine)}</span>` : html2`· resources none`}`;
+	${instance.addedBy} ${time(instance.addedAt)}
+	${resources.length ? html2`<span class="e84-instance__resources">Resources: ${resources.map(resourceLine)}</span>` : html2`· resources none`}`;
 }
 function instancesList(store, context2, targetId, instances, retire) {
   if (!instances.length) return emptyLine({ text: "No instance yet. Add one to start runs." });
@@ -57048,15 +57073,13 @@ function harnessProgram(env) {
 function current(text4, id2) {
   return html2`<span class="e84-note" ${attributes({ id: id2 })}>${text4}</span>`;
 }
-function itemHelp() {
+function itemHelp(title2, text4, top = "") {
   return html2`<div class="e84-split__side e84-stack e84-stack--tight">
+		${top}
 		<aside class="e84-setuphelp" aria-label="Item help" data-item-help>
 			<h2 class="e84-frame__title">Item help</h2>
-			<p><strong class="e84-setuphelp__title" data-item-help-title>Coding harness</strong></p>
-			<p data-item-help-text>
-				Choose the program, the tool rules, and the models that run tests and chats in this workspace. Each
-				group has its own Save.
-			</p>
+			<p><strong class="e84-setuphelp__title" data-item-help-title>${title2}</strong></p>
+			<p data-item-help-text>${text4}</p>
 		</aside>
 		<div class="e84-setupkeys">
 			<span class="e84-hint">${key({ name: "Tab" })} select item</span>
@@ -57248,7 +57271,7 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
   );
   const body2 = html2`<div class="e84-split">
 		<div class="e84-stack">${program} ${rules} ${models} ${chats}</div>
-		${itemHelp()}
+		${itemHelp("Coding harness", "Choose the program, the tool rules, and the models that run tests and chats in this workspace. Each group has its own Save.")}
 	</div>`;
   return settingsPage("/settings/harness", "Coding harness", ["*"], body2);
 }
@@ -57281,8 +57304,8 @@ var servicesTitles = { ...serviceTitles, types: "Work types", next: "Next work" 
 function offeredConsumers(where) {
   return where.startsWith("factory") ? consumers.filter((consumer) => consumer !== "builtin") : consumers;
 }
-function consumerSelect(id2, name2, value2, where, blank, label) {
-  return html2`<select id="${id2}" name="${name2}" ${label ? html2`aria-label="${label}"` : ""}>
+function consumerSelect(id2, name2, value2, where, attrs, blank) {
+  return html2`<select class="e84-input" id="${id2}" name="${name2}" ${attributes(attrs)}>
 		${blank === void 0 ? "" : html2`<option value="" ${value2 === void 0 ? html2`selected` : ""}>${blank}</option>`}
 		${offeredConsumers(where).map(
     (consumer) => html2`<option value="${consumer}" ${value2 === consumer ? html2`selected` : ""}>
@@ -57291,8 +57314,8 @@ function consumerSelect(id2, name2, value2, where, blank, label) {
   )}
 	</select>`;
 }
-function harnessSelect(id2, name2, value2, workspace2, label) {
-  return html2`<select id="${id2}" name="${name2}" ${label ? html2`aria-label="${label}"` : ""}>
+function harnessSelect(id2, name2, value2, workspace2, attrs) {
+  return html2`<select class="e84-input" id="${id2}" name="${name2}" ${attributes(attrs)}>
 		<option value="" ${value2 === void 0 ? html2`selected` : ""}>Workspace harness (${workspace2})</option>
 		${["claude", "pi"].map(
     (harness) => html2`<option value="${harness}" ${value2 === harness ? html2`selected` : ""}>
@@ -57301,75 +57324,111 @@ function harnessSelect(id2, name2, value2, workspace2, label) {
   )}
 	</select>`;
 }
-function nameInput(id2, name2, value2, label) {
+function nameInput(id2, name2, value2, attrs) {
   return textInput({
     id: id2,
     name: name2,
     value: value2 ?? "",
-    attrs: {
-      autocomplete: "off",
-      pattern: "[a-z0-9][a-z0-9\\-]{0,63}",
-      placeholder: "ci-runner",
-      ...label ? { "aria-label": label } : {}
-    }
+    attrs: { autocomplete: "off", pattern: "[a-z0-9][a-z0-9\\-]{0,63}", placeholder: "ci-runner", ...attrs }
   });
 }
-function check(name2, label, checked, title2 = "") {
-  return html2`<label class="sc-radio" title="${title2}"
-		><input type="checkbox" name="${name2}" value="on" ${checked ? html2`checked` : ""} /><span>${label}</span></label
+function checkBox(id2, name2, checked, text4, attrs) {
+  return html2`<label class="e84-check"
+		><input
+			type="checkbox"
+			id="${id2}"
+			name="${name2}"
+			value="on"
+			${checked ? html2`checked` : ""}
+			${attributes(attrs)}
+		/><span class="e84-check__box" aria-hidden="true"></span><span>${text4}</span></label
 	>`;
 }
-function disclaimer(name2, checked) {
-  return html2`${notice({ kind: "warn", content: aiOracleDisclaimer })}
-		<fieldset class="sc-radios">
-			<legend class="sc-label">Built-in AI oracle</legend>
-			${check(name2, "I confirm the disclaimer for a built-in oracle", checked)}
-		</fieldset>`;
+function toggle(id2, name2, checked) {
+  return html2`<label class="e84-toggle"
+		><input
+			type="checkbox"
+			id="${id2}"
+			name="${name2}"
+			value="on"
+			aria-describedby="${id2}-help"
+			${checked ? html2`checked` : ""} /><span class="e84-toggle__box" aria-hidden="true"></span
+	></label>`;
+}
+function servicesRow(id2, label, control, help3) {
+  return setupRow2({ id: id2, label, control, help: help3, helpId: `${id2}-help` });
+}
+function selectBox(control) {
+  return html2`<div class="e84-select">${control}</div>`;
+}
+function disclaimerNotice() {
+  return notice({ kind: "warn", content: html2`<span class="e84-lower">${aiOracleDisclaimer}</span>` });
 }
 function typeConsent(type, route2) {
   if (!type.startsWith("oracle.")) return "";
-  return html2`<label class="sc-radio"
-		><input
-			type="checkbox"
-			name="${type}.confirmed"
-			value="on"
-			aria-label="${type}: I confirm the disclaimer for a built-in oracle"
-			${route2?.confirmed === "ai-oracle" ? html2`checked` : ""}
-		/><span>Confirm</span></label
-	>`;
+  return checkBox(
+    `type-${type.replace(".", "-")}-confirmed`,
+    `${type}.confirmed`,
+    route2?.confirmed === "ai-oracle",
+    "Confirm",
+    {
+      "aria-label": `${type}: I confirm the disclaimer for a built-in oracle`
+    }
+  );
 }
 function routeText2(route2) {
   const detail = route2.consumer === "builtin" ? route2.harness ? harnessLabels[route2.harness] : "workspace harness" : route2.consumer === "external" ? route2.name : void 0;
   return detail ? `${consumerLabels[route2.consumer]} \xB7 ${detail}` : consumerLabels[route2.consumer];
 }
 function formError(form, section3) {
-  return form?.section === section3 ? html2`<p class="sc-error" role="alert">${form.error}</p>` : "";
+  return form?.section === section3 ? html2`<p class="e84-field__error e84-setup__desc" role="alert">${form.error}</p>` : "";
+}
+function sectionForm(context2, section3, body2) {
+  return html2`<form method="post" action="/settings/services" class="e84-form">
+		<input type="hidden" name="csrf" value="${context2.csrf}" />
+		<input type="hidden" name="section" value="${section3}" />
+		${body2}
+	</form>`;
+}
+function secondsInput(id2, name2, value2, min, fallback) {
+  return textInput({
+    id: id2,
+    name: name2,
+    value: value2 === void 0 ? "" : String(value2),
+    attrs: { type: "number", min, max: 86400, placeholder: String(fallback), "aria-describedby": `${id2}-help` }
+  });
 }
 function serviceSection(context2, service, services, workspace2, form) {
   const route2 = services[service];
   const id2 = `service-${service}`;
-  return html2`<section class="sc-card" aria-labelledby="${id2}-h">
-		<h2 class="sc-card-h" id="${id2}-h">${serviceTitles[service]}</h2>
-		<p class="sc-help">${serviceHelp[service]} A person can take any work, whatever its route says.</p>
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context2.csrf}" />
-			<input type="hidden" name="section" value="${service}" />
-			${field({ id: `${id2}-consumer`, label: "Consumer", control: consumerSelect(`${id2}-consumer`, "consumer", route2.consumer, service), help: "Who claims the work of this service. A work type route in Work types wins over this route." })}
-			${service === "factory" ? "" : field({ id: `${id2}-harness`, label: html2`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id2}-harness`, "harness", route2.harness, workspace2), help: "The host keeps the models, the credentials, and the permissions." })}
-			${field({ id: `${id2}-name`, label: html2`Name <span class="sc-req">external system</span>`, control: nameInput(`${id2}-name`, "name", route2.name), help: html2`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.` })}
-			${service === "qa" ? field({ id: `${id2}-session`, label: "Session period in seconds", control: textInput({ id: `${id2}-session`, name: "sessionSeconds", value: route2.sessionSeconds === void 0 ? "" : String(route2.sessionSeconds), attrs: { type: "number", min: 60, max: 86400, placeholder: String(defaultSessionSeconds) } }), help: "A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600." }) : ""}
-			${field({ id: `${id2}-claim`, label: "Claim time in seconds", control: textInput({ id: `${id2}-claim`, name: "claimSeconds", value: route2.claimSeconds === void 0 ? "" : String(route2.claimSeconds), attrs: { type: "number", min: 1, max: 86400, placeholder: String(defaultClaimSeconds) } }), help: "A claim expires when no report comes in this time." })}
-			${service === "oracle" ? html2`<p class="sc-help">
-								Approval and acceptance stay with a person until you give each of them a route in Work
-								types.
-							</p>
-							${disclaimer("confirmed", route2.confirmed === "ai-oracle")}` : ""}
-			${formError(form, service)}
-			<div class="sc-row-btns">
-				${formButton({ label: `Save the ${serviceTitles[service]} route`, emphasis: "primary" })}
-			</div>
-		</form>
-	</section>`;
+  const described = (name2) => ({ "aria-describedby": `${id2}-${name2}-help` });
+  const rows3 = html2`<div class="e84-setup">
+		${servicesRow(`${id2}-consumer`, "Consumer", selectBox(consumerSelect(`${id2}-consumer`, "consumer", route2.consumer, service, described("consumer"))), "Who claims the work of this service. A work type route in Work types wins over this route.")}
+		${service === "factory" ? "" : servicesRow(`${id2}-harness`, html2`Harness <span class="e84-muted">built-in agent</span>`, selectBox(harnessSelect(`${id2}-harness`, "harness", route2.harness, workspace2, described("harness"))), "The host keeps the models, the credentials, and the permissions.")}
+		${servicesRow(`${id2}-name`, html2`Name <span class="e84-muted">external system</span>`, nameInput(`${id2}-name`, "name", route2.name, described("name")), html2`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.`)}
+		${service === "qa" ? servicesRow(`${id2}-session`, "Session period in seconds", secondsInput(`${id2}-session`, "sessionSeconds", route2.sessionSeconds, 60, defaultSessionSeconds), "A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600.") : ""}
+		${servicesRow(`${id2}-claim`, "Claim time in seconds", secondsInput(`${id2}-claim`, "claimSeconds", route2.claimSeconds, 1, defaultClaimSeconds), "A claim expires when no report comes in this time.")}
+		${service === "oracle" ? servicesRow(`${id2}-confirmed`, "Built-in AI oracle", checkBox(`${id2}-confirmed`, "confirmed", route2.confirmed === "ai-oracle", "I confirm the disclaimer for a built-in oracle", described("confirmed")), "A built-in oracle needs this confirmation.") : ""}
+	</div>`;
+  const oracle = service === "oracle" ? html2`<p class="e84-setup__desc e84-lower">
+						Approval and acceptance stay with a person until you give each of them a route in Work types.
+					</p>
+					${disclaimerNotice()}` : "";
+  return titledFrame(
+    `${id2}-h`,
+    serviceTitles[service],
+    html2`<p class="e84-setup__desc e84-lower">
+				${serviceHelp[service]} A person can take any work, whatever its route says.
+			</p>
+			${sectionForm(
+      context2,
+      service,
+      html2`${oracle} ${rows3} ${formError(form, service)}
+					<div class="e84-actions">
+						${formButton({ label: `Save the ${serviceTitles[service]} route`, emphasis: "primary" })}
+					</div>`
+    )}`
+  );
 }
 function typeList2(services) {
   const designed = Object.values(routedTypes).flat();
@@ -57383,61 +57442,67 @@ function typesSection(context2, services, workspace2, form) {
     return tableRow({
       attrs: { "data-type": type },
       cells: [
-        html2`<code>${type}</code>${guarded ? html2` <span class="sc-req">guarded</span>` : ""}`,
+        html2`<code>${type}</code>${guarded ? html2` <span class="e84-muted">guarded</span>` : ""}`,
         consumerSelect(
           `${id2}-consumer`,
           `${type}.consumer`,
           route2?.consumer,
           type,
-          guarded ? "Person (guarded)" : "Service route",
-          `${type} consumer`
+          { "aria-label": `${type} consumer` },
+          guarded ? "Person (guarded)" : "Service route"
         ),
-        type.startsWith("factory.") ? "" : harnessSelect(`${id2}-harness`, `${type}.harness`, route2?.harness, workspace2, `${type} harness`),
-        nameInput(`${id2}-name`, `${type}.name`, route2?.name, `${type} external name`),
+        type.startsWith("factory.") ? "" : harnessSelect(`${id2}-harness`, `${type}.harness`, route2?.harness, workspace2, {
+          "aria-label": `${type} harness`
+        }),
+        nameInput(`${id2}-name`, `${type}.name`, route2?.name, { "aria-label": `${type} external name` }),
         typeConsent(type, route2)
       ]
     });
   });
-  return html2`<section class="sc-card" aria-labelledby="service-types-h">
-		<h2 class="sc-card-h" id="service-types-h">Work types</h2>
-		<p class="sc-help">
-			A work type route wins over the route of its service. Guarded types do not take the route of the oracle.
-			They stay with a person until you set a route here.
-		</p>
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context2.csrf}" />
-			<input type="hidden" name="section" value="types" />
-			${notice({ kind: "warn", content: aiOracleDisclaimer })}
-			<p class="sc-help">
-				A built-in route of an oracle type needs its own confirmation in the AI oracle column.
+  return titledFrame(
+    "service-types-h",
+    "Work types",
+    html2`<p class="e84-setup__desc e84-lower">
+				A work type route wins over the route of its service. Guarded types do not take the route of the oracle.
+				They stay with a person until you set a route here.
 			</p>
-			${dataTable({ columns: ["Work type", "Consumer", "Harness", "Name", "AI oracle"], rows: rows3, scroll: true })}
-			${formError(form, "types")}
-			<div class="sc-row-btns">${formButton({ label: "Save the work type routes", emphasis: "primary" })}</div>
-		</form>
-	</section>`;
+			${sectionForm(
+      context2,
+      "types",
+      html2`${disclaimerNotice()}
+					<p class="e84-setup__desc e84-lower">
+						A built-in route of an oracle type needs its own confirmation in the AI oracle column.
+					</p>
+					${dataTable({ columns: ["Work type", "Consumer", "Harness", "Name", "AI oracle"], rows: rows3, scroll: true, attrs: { class: "e84-routes", "aria-label": "Work type routes" } })}
+					${formError(form, "types")}
+					<div class="e84-actions">
+						${formButton({ label: "Save the work type routes", emphasis: "primary" })}
+					</div>`
+    )}`
+  );
 }
 function nextSection(context2, services, form) {
   const { next } = services;
-  return html2`<section class="sc-card" aria-labelledby="service-next-h">
-		<h2 class="sc-card-h" id="service-next-h">Next work</h2>
-		<p class="sc-help">
-			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. These
-			links are saved now. In this version no link requests work yet.
-		</p>
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context2.csrf}" />
-			<input type="hidden" name="section" value="next" />
-			<fieldset class="sc-radios">
-				<legend class="sc-label">Links</legend>
-				${nextLinks.map(([name2, label, help3]) => check(name2, label, next[name2], help3))}
-				${check("exploreAgain", "Explore again", next.exploreAgain.on, "A qa.explore result with rules that are not clean requests the next qa.explore.")}
-			</fieldset>
-			${field({ id: "next-max-explorations", label: "Explorations for each build", control: textInput({ id: "next-max-explorations", name: "maxExplorations", value: String(next.exploreAgain.maxExplorations), attrs: { type: "number", min: 1, max: 20, required: true } }), help: "Explore again stops at this number of explorations for one build." })}
-			${formError(form, "next")}
-			<div class="sc-row-btns">${formButton({ label: "Save the links", emphasis: "primary" })}</div>
-		</form>
-	</section>`;
+  const linkRow2 = (name2, label, on, help3) => servicesRow(`next-${name2}`, label, toggle(`next-${name2}`, name2, on), help3);
+  return titledFrame(
+    "service-next-h",
+    "Next work",
+    html2`<p class="e84-setup__desc e84-lower">
+				By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work.
+				These links are saved now. In this version no link requests work yet.
+			</p>
+			${sectionForm(
+      context2,
+      "next",
+      html2`<div class="e84-setup" role="group" aria-label="Links">
+						${nextLinks.map(([name2, label, help3]) => linkRow2(name2, label, next[name2], help3))}
+						${linkRow2("exploreAgain", "Explore again", next.exploreAgain.on, "A qa.explore result with rules that are not clean requests the next qa.explore.")}
+						${servicesRow("next-max-explorations", "Explorations for each build", textInput({ id: "next-max-explorations", name: "maxExplorations", value: String(next.exploreAgain.maxExplorations), attrs: { type: "number", min: 1, max: 20, required: true, "aria-describedby": "next-max-explorations-help" } }), "Explore again stops at this number of explorations for one build.")}
+					</div>
+					${formError(form, "next")}
+					<div class="e84-actions">${formButton({ label: "Save the links", emphasis: "primary" })}</div>`
+    )}`
+  );
 }
 function nextText(next) {
   const on = [...nextLinks.map(([name2]) => next[name2]), next.exploreAgain.on].filter(Boolean).length;
@@ -57445,7 +57510,7 @@ function nextText(next) {
 }
 function servicesNotices(store, warnings) {
   const stranded = listWork(store, { open: true }).filter((row3) => row3.runner === "stranded");
-  return html2`<div data-region="services-notices">
+  return html2`<div class="e84-stack e84-stack--tight" data-region="services-notices">
 		${warnings.length ? notice({ kind: "fail", content: html2`${warnings.map((text4) => html2`<p>${text4}</p>`)}` }) : ""}
 		${stranded.map((row3) => notice({ kind: "warn", content: html2`${strandedText(row3.workId)}` }))}
 	</div>`;
@@ -57469,22 +57534,28 @@ function servicesPage(store, context2, form = null, section3 = "", warnings = []
     types: () => typesSection(context2, services, workspace2, form),
     next: () => nextSection(context2, services, form)
   };
-  const body2 = html2`${heading({ title: "Services", sub: "Who takes the work of each service, and which next work Checkmate requests." })}
+  const list5 = frame({
+    title: "Services",
+    body: html2`<ul class="e84-recipes" aria-label="Services settings" data-region="services-sections">
+			${servicesSections.map(
+      (item) => listPageRow({
+        key: `section:${item}`,
+        href: `/settings/services?section=${item}`,
+        top: servicesTitles[item],
+        tags: "",
+        lines: [summary[item]],
+        open: item === shown3
+      })
+    )}
+		</ul>`
+  });
+  const body2 = html2`<p class="e84-lede">
+			Who takes the work of each service, and which next work Checkmate requests.
+		</p>
 		${servicesNotices(store, warnings)}
-		<div class="sc-split is-list-first">
-			<ul class="sc-recipes is-list" aria-label="Services settings" data-region="services-sections">
-				${servicesSections.map(
-    (item) => listPageRow({
-      key: `section:${item}`,
-      href: `/settings/services?section=${item}`,
-      top: servicesTitles[item],
-      tags: "",
-      lines: [summary[item]],
-      open: item === shown3
-    })
-  )}
-			</ul>
-			<div class="sc-stack" data-region="services-section">${sections[shown3]()}</div>
+		<div class="e84-split">
+			<div class="e84-stack e84-services" data-region="services-section">${sections[shown3]()}</div>
+			${itemHelp("Services", "Choose who takes the work of each service and which next work Checkmate requests. Each group has its own Save.", list5)}
 		</div>`;
   return settingsPage("/settings/services", "Services", ["*"], body2, form ? 422 : void 0);
 }
@@ -57632,11 +57703,11 @@ function entryPoints(recipe) {
   )}
 		</ul>`;
 }
-function checkText(check2) {
-  if (check2.check === "http")
-    return html2`HTTP request to the <code>${check2.entry}</code> entry. It answers below HTTP 500.`;
-  return html2`Command <code>${commandText(check2.run)}</code> exits with code
-		0${check2.contains?.length ? html2`, and its output contains ${codes(check2.contains)}` : ""}.`;
+function checkText(check) {
+  if (check.check === "http")
+    return html2`HTTP request to the <code>${check.entry}</code> entry. It answers below HTTP 500.`;
+  return html2`Command <code>${commandText(check.run)}</code> exits with code
+		0${check.contains?.length ? html2`, and its output contains ${codes(check.contains)}` : ""}.`;
 }
 function reachability(recipe) {
   if (!recipe.reachable?.length)
@@ -57646,7 +57717,7 @@ function reachability(recipe) {
 		</p>`;
   return html2`<p class="e84-muted">Setup reachability checks</p>
 		<ul class="e84-requires">
-			${recipe.reachable.map((check2) => html2`<li class="e84-lower">${checkText(check2)}</li>`)}
+			${recipe.reachable.map((check) => html2`<li class="e84-lower">${checkText(check)}</li>`)}
 		</ul>`;
 }
 function fact2(label, value2) {
@@ -63851,14 +63922,14 @@ function proposalUse(store, name2, argv, args, io) {
     "CHECKMATE_PROPOSAL names no proposal.",
     "Give <requestId>/<proposalId>."
   );
-  const check2 = (proposal2) => {
+  const check = (proposal2) => {
     if (proposal2.command !== name2 || canonical(proposal2.argv) !== canonical(proposalArgv(name2, argv)))
       return `This command is not ${proposal2.id}: ${proposal2.id} is checkmate ${proposal2.argv.join(" ")}.`;
     if (commandInput(name2, argv, io) !== proposal2.stdin)
       return `The standard input of this command is not the input of ${proposal2.id}.`;
     return stampChange(store, proposal2.stamps, proposal2.id);
   };
-  return (operationId, at2) => useProposal(store, requestId2, proposalId, operationId, at2, check2);
+  return (operationId, at2) => useProposal(store, requestId2, proposalId, operationId, at2, check);
 }
 function run2(argv, given) {
   let input;

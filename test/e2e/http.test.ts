@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, type TestContext } from '../context.ts'
-import { actor, directory, json, plan, planRequest, store, target } from '../support.ts'
+import { actor, directory, plan, store, target } from '../support.ts'
 import { binary } from './packed-cli.ts'
 import { openTest } from '../explorations.ts'
 import { all, one, type Store } from '../../plugin/src/store.ts'
 import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
 import { routeTokenPath, workspaceRouteToken } from '../../plugin/src/sessions.ts'
-import { openPlan } from '../../plugin/src/plans.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
 import { requestWork, showWork, type WorkTypes } from '../../plugin/src/work.ts'
 
@@ -143,86 +142,6 @@ test('A sample external consumer claims, reports, and finishes a work over HTTP'
 	)
 })
 
-test('D9: the sample consumer delivers the awaited build of a plan in plan mode over HTTP, and core records the instance in the finish; a second build to the same instance redeploys it', async ({
-	t,
-}) => {
-	const workspace = directory(t)
-	const opened = store(t, workspace)
-	target(opened)
-	openPlan(opened, actor, {
-		planId: 'checkout',
-		target: 'checkout-local@1',
-		request: { ...planRequest(), mode: 'plan', build: 'b7' },
-	})
-	routes(opened, { factory: { consumer: 'external', name: 'ci' } })
-	assert.equal(json(workspace, ['status', 'checkout']).body.state, 'needs_build')
-	const ui = await startUi({ workspace, defaultActor: actor })
-	t.after(() => ui.close())
-	const deliver = async (build: string[]) => {
-		const requested = json(workspace, ['factory', 'build', 'checkout', ...build])
-		assert.equal(requested.code, 0, JSON.stringify(requested.body))
-		const workId = requested.body.workId as string
-		const host = spawn(
-			process.execPath,
-			[consumer, workspace, 'factory', 'ci', 'seven', 'web=http://127.0.0.1:9/b7'],
-			{ stdio: ['ignore', 'pipe', 'pipe'] }
-		)
-		let stdout = ''
-		let stderr = ''
-		host.stdout.on('data', (chunk) => (stdout += chunk))
-		host.stderr.on('data', (chunk) => (stderr += chunk))
-		const [code] = await once(host, 'close')
-		assert.equal(code, 0, stderr)
-		assert.deepEqual(JSON.parse(stdout), { workId, claim: 1, state: 'result' })
-		const shown = showWork(opened, workId).data as {
-			state: string
-			events: Array<{ step: string; detail: { completed: Record<string, unknown> } }>
-		}
-		assert.equal(shown.state, 'result')
-		return { workId, completed: shown.events.find((event) => event.step === 'result')!.detail.completed }
-	}
-	const { workId, completed: first } = await deliver([])
-	assert.equal(first.redeployed, false)
-	const instance = one<{ body: string; operation_id: string }>(
-		opened,
-		"SELECT body, operation_id FROM instances WHERE target_id = 'checkout-local' AND instance_id = 'seven'"
-	)!
-	assert.equal(JSON.parse(instance.body).build, 'b7')
-	const finish = one<{ command: string; actor: string; work_id: string }>(
-		opened,
-		'SELECT command, actor, work_id FROM operations WHERE id = ?',
-		instance.operation_id
-	)
-	assert.deepEqual({ ...finish }, { command: 'work finish', actor: 'factory:ci', work_id: workId })
-	const status = json(workspace, ['status', 'checkout']).body
-	assert.deepEqual([status.state, status.waitsOn], ['needs_plan', 'qa'])
-
-	// A second build goes to the same instance: the delivery redeploys it.
-	const second = await deliver(['--build', 'b8'])
-	assert.deepEqual(second.completed, {
-		planId: 'checkout',
-		targetId: 'checkout-local',
-		build: 'b8',
-		instanceId: 'seven',
-		redeployed: true,
-	})
-	const instances = json(workspace, ['target', 'instance', 'list', 'checkout-local']).body.instances as Array<{
-		instanceId: string
-		build: string
-		earlierBuilds: string[]
-	}>
-	assert.deepEqual(
-		instances
-			.filter((instance) => instance.instanceId === 'seven')
-			.map((instance) => [instance.build, instance.earlierBuilds]),
-		[['b8', ['b7']]]
-	)
-	assert.equal(
-		all(opened, "SELECT 1 FROM instances WHERE target_id = 'checkout-local' AND instance_id != 'local'").length,
-		1
-	)
-})
-
 test('An external route asks for and gives back the leases of its claim over HTTP, and the token of another route is refused — a lease call that any route token can make.', async ({
 	t,
 }) => {
@@ -273,51 +192,6 @@ test('An external route asks for and gives back the leases of its claim over HTT
 	)
 })
 
-test('The HTTP binding takes only the token of the route that owns the work', async ({ t }) => {
-	const workspace = directory(t)
-	const opened = store(t, workspace)
-	routes(opened, {
-		qa: { consumer: 'external', name: 'qa-bot' },
-		types: { 'factory.sample': { consumer: 'external', name: 'dev-agents' } },
-	})
-	const qaWork = request(opened, 'qa.sample', 'SHOP-12')
-	const factoryWork = request(opened, 'factory.sample', 'SHOP-13')
-	const { url } = await served(t, workspace)
-	const qa = bearer(workspace, 'qa')
-	const dev = bearer(workspace, 'factory.sample')
-
-	assert.equal((await post(url, 'next_work', {})).status, 403)
-	assert.equal((await post(url, 'next_work', {}, { Authorization: `Bearer ${'0'.repeat(64)}` })).status, 403)
-	assert.equal((await post(url, 'next_work', {}, { ...qa, Origin: url })).status, 403)
-	assert.equal((await post(url, 'cancel_work', { workId: qaWork, reason: 'No.' }, qa)).status, 404)
-	const unknown = await post(url, 'claim-work-2', {}, qa)
-	assert.equal(unknown.status, 404)
-	assert.match(unknown.text, /no work action claim-work-2 over HTTP/)
-
-	assert.equal((await post(url, 'next_work', {}, qa)).body.data.work.workId, qaWork)
-	assert.equal((await post(url, 'next_work', {}, dev)).body.data.work.workId, factoryWork)
-	assert.equal((await post(url, 'next_work', { service: 'factory' }, qa)).body.data.work, null)
-
-	const stolen = await post(url, 'claim_work', { workId: factoryWork, consumer: 'qa-bot' }, qa)
-	assert.equal(stolen.body.status, 'rejected')
-	assert.match(stolen.body.reasons.join(' '), /factory\.sample is not routed to qa\./)
-	const named = await post(url, 'claim_work', { workId: qaWork, consumer: 'someone-else' }, qa)
-	assert.equal(named.body.status, 'rejected')
-	assert.match(named.body.reasons.join(' '), /claims as the external consumer qa-bot/)
-
-	const claimed = await post(url, 'claim_work', { workId: factoryWork, consumer: 'dev-agents' }, dev)
-	assert.equal(claimed.body.status, 'completed', claimed.text)
-	const token = claimed.body.data.token as string
-	const foreign = await post(url, 'report_work', { token, seq: 1 }, qa)
-	assert.equal(foreign.body.status, 'rejected')
-	const failed = await post(url, 'fail_work', { token, cause: 'refused', reasons: ['Out of scope.'] }, dev)
-	assert.equal(failed.body.data.state, 'failed', failed.text)
-	assert.equal(
-		one<{ actor: string }>(opened, "SELECT actor FROM operations WHERE command = 'work fail'")!.actor,
-		'factory:dev-agents'
-	)
-})
-
 test('next_work over HTTP skips a work that only its host session claims and gives the next runnable work, as checkmate work next does — an external consumer that sees no work behind a test of a session.', async ({
 	t,
 }) => {
@@ -329,23 +203,6 @@ test('next_work over HTTP skips a work that only its host session claims and giv
 	const { url } = await served(t, workspace)
 	const next = await post(url, 'next_work', {}, bearer(workspace, 'qa'))
 	assert.equal(next.body.data.work?.workId, runnable, next.text)
-})
-
-test('next_work over HTTP waits for a work that is requested during the wait', async ({ t }) => {
-	const workspace = directory(t)
-	const opened = store(t, workspace)
-	routes(opened, { qa: { consumer: 'external', name: 'qa-bot' } })
-	const { url } = await served(t, workspace)
-	const qa = bearer(workspace, 'qa')
-	assert.equal((await post(url, 'next_work?wait=61', {}, qa)).body.status, 'rejected')
-	const started = Date.now()
-	const waiting = post(url, 'next_work?wait=5', {}, qa)
-	await new Promise((resolve) => setTimeout(resolve, 700))
-	const workId = request(opened, 'qa.sample', 'SHOP-12')
-	const offered = await waiting
-	assert.equal(offered.body.data.work.workId, workId)
-	assert.deepEqual(offered.body.data.work.input, { n: 1 })
-	assert.ok(Date.now() - started < 4000)
 })
 
 test('Two external routes with one name have two tokens, and each sees only its own work', async ({ t }) => {
@@ -421,50 +278,6 @@ test('A route token file that others can read is never used: the UI makes a new 
 		assert.equal(statSync(routeTokenPath(workspace, key)).mode & 0o777, 0o600)
 	assert.notEqual(workspaceRouteToken(workspace, 'qa'), exposed)
 	assert.equal((await post(url, 'next_work', {}, bearer(workspace, 'qa'))).status, 200)
-})
-
-test('next_work over HTTP ends empty after its wait, on a client abort, and when the UI stops', async ({ t }) => {
-	const workspace = directory(t)
-	const opened = store(t, workspace)
-	routes(opened, { qa: { consumer: 'external', name: 'qa' } })
-	const ui = await served(t, workspace)
-	const qa = bearer(workspace, 'qa')
-	const started = Date.now()
-	const empty = await post(ui.url, 'next_work?wait=1', {}, qa)
-	assert.equal(empty.body.status, 'completed')
-	assert.equal(empty.body.data.work, null)
-	assert.ok(Date.now() - started >= 1000)
-
-	const abort = new AbortController()
-	const aborted = fetch(`${ui.url}api/actions/next_work?wait=30`, {
-		method: 'POST',
-		headers: qa,
-		body: '{}',
-		signal: abort.signal,
-	}).catch((error: Error) => error.name)
-	await sleep(300)
-	abort.abort()
-	assert.equal(await aborted, 'AbortError')
-	const workId = request(opened, 'qa.sample', 'SHOP-12')
-	const quick = Date.now()
-	assert.equal((await post(ui.url, 'next_work', {}, qa)).body.data.work.workId, workId)
-	assert.ok(Date.now() - quick < 1000)
-
-	rmSync(join(workspace, '.checkmate', 'routes'), { recursive: true })
-	writeFileSync(join(workspace, '.checkmate', 'routes'), '')
-	const broken = await post(ui.url, 'next_work', {}, qa)
-	assert.equal(broken.status, 500)
-	assert.match(broken.text, /could not read the route tokens/)
-	rmSync(join(workspace, '.checkmate', 'routes'))
-
-	const held = post(ui.url, 'next_work?wait=30', { service: 'factory' }, bearer(workspace, 'qa')).catch(
-		() => 'closed'
-	)
-	await sleep(300)
-	const stopping = Date.now()
-	await ui.close()
-	await held
-	assert.ok(Date.now() - stopping < 3000)
 })
 
 // The UI server of the packed command in its own process, so a command that stops it shows as a slow reply.

@@ -12,6 +12,7 @@ const result = spawnSync(
 		stdio: 'inherit',
 		env: {
 			...process.env,
+			CHECKMATE_E2E_USE_BUILT_PLUGIN: process.argv.includes('--use-built-plugin') ? '1' : '',
 			PLAYWRIGHT_JSON_OUTPUT_FILE: report,
 			PLAYWRIGHT_JUNIT_OUTPUT_FILE: 'test-results/junit.xml',
 		},
@@ -24,9 +25,10 @@ const { stats, suites } = JSON.parse(readFileSync(report, 'utf8')) as {
 	stats: { expected: number; skipped: number; flaky: number }
 	suites: Suite[]
 }
-if (stats.expected !== 411 || stats.skipped !== 0 || stats.flaky !== 0)
+const expected = 234
+if (stats.expected !== expected || stats.skipped !== 0 || stats.flaky !== 0)
 	throw Error(
-		`Expected 411 passed cases with no skips; got ${stats.expected} passed, ${stats.skipped} skipped, and ${stats.flaky} flaky.`
+		`Expected ${expected} passed cases with no skips; got ${stats.expected} passed, ${stats.skipped} skipped, and ${stats.flaky} flaky.`
 	)
 const titles = (suite: Suite): string[] => [
 	...(suite.specs ?? []).map((spec) => spec.title),

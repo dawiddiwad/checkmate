@@ -2,11 +2,10 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { test, type TestContext } from '../context.ts'
+import { test, type SeededContext } from './seeded-workspace.ts'
 import { actor, approved, begin, directory, json, plan, revised, store, target } from '../support.ts'
-import { binary } from './packed-cli.ts'
+import { binary, queryRows } from './packed-cli.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
-import { fixture } from '../fixture.ts'
 import { coupon, done, ended, openTest, stacks } from '../explorations.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import { answerGap, rejectPlan } from '../../plugin/src/plans.ts'
@@ -60,11 +59,9 @@ function command(workspace: string, env: NodeJS.ProcessEnv, args: string[], inpu
 }
 
 // A workspace with the target shop on a local fixture. The explorers are the controlled fake host.
-async function prepared(t: TestContext, replies: FakeReplies = {}) {
+async function prepared(t: SeededContext, replies: FakeReplies = {}) {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), '1. The quote is 240 PLN.\n2. The list is newest first.\n')
-	const app = await fixture()
-	t.after(() => app.close())
 	const host = fakeClaude(t, replies)
 	const env = { ...process.env, ...host.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude' }
 	const run = (args: string[], input = '', extra: NodeJS.ProcessEnv = {}) =>
@@ -80,7 +77,7 @@ async function prepared(t: TestContext, replies: FakeReplies = {}) {
 		assert.match(result.output, reason)
 		return result.body
 	}
-	const query = async (sql: string) => (await ok(['query', sql])).rows as Row[]
+	const query = (sql: string) => queryRows(workspace, sql) as Row[]
 	const humanQa = () => ok(['services', 'save'], JSON.stringify({ ...defaultServices, qa: { consumer: 'human' } }))
 	const open = (planId: string, ...more: string[]) =>
 		ok([
@@ -101,17 +98,20 @@ async function prepared(t: TestContext, replies: FakeReplies = {}) {
 		return started.explorationId as string
 	}
 	const revision = async (planId: string) => (await ok(['plan', 'show', planId])).plan.revision as number
-	await ok([
-		'setup',
-		'--url',
-		app.baseUrl,
-		'--target',
-		'shop',
-		'--data',
-		'environment',
-		'--policy',
-		'The test fixture keeps no records.',
-	])
+	const app = await t.seed(workspace, ['plan-modes'], async (seed, url) => {
+		const setup = await command(seed, env, [
+			'setup',
+			'--url',
+			url,
+			'--target',
+			'shop',
+			'--data',
+			'environment',
+			'--policy',
+			'The test fixture keeps no records.',
+		])
+		assert.equal(setup.code, 0, setup.output)
+	})
 	return { workspace, app, host, run, ok, refused, query, humanQa, open, explore, revision }
 }
 

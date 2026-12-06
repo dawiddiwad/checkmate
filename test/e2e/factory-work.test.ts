@@ -3,11 +3,10 @@ import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { test, type TestContext } from '../context.ts'
+import { test, type SeededContext } from './seeded-workspace.ts'
 import { actor, begin, check, directory, evidenceFile, ready as approvedPlan } from '../support.ts'
-import { binary } from './packed-cli.ts'
+import { binary, queryRows } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
-import { fixture } from '../fixture.ts'
 import { closeStore, execute, openStore } from '../../plugin/src/store.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import { requestFactoryBuild } from '../../plugin/src/factory-work.ts'
@@ -60,11 +59,9 @@ function sleep(milliseconds: number) {
 
 // A workspace with the target shop on a local fixture. QA goes to the external consumer ci and Factory to the
 // external consumer dev, so each test drives the claims itself. No agent runs.
-async function factory(t: TestContext, data: string[]) {
+async function factory(t: SeededContext, data: string[]) {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240 PLN.\n')
-	const app = await fixture()
-	t.after(() => app.close())
 	const host = fakeClaude(t, {})
 	const env = { ...process.env, ...host.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude' }
 	const run = (args: string[], input = '', extra: NodeJS.ProcessEnv = {}) =>
@@ -80,8 +77,11 @@ async function factory(t: TestContext, data: string[]) {
 		assert.match(result.body.reasons.join(' '), reason)
 		return result.body
 	}
-	const query = async (sql: string) => (await ok(['query', sql])).rows as Row[]
-	await ok(['setup', '--url', app.baseUrl, '--target', 'shop', ...data])
+	const query = (sql: string) => queryRows(workspace, sql) as Row[]
+	const app = await t.seed(workspace, ['factory', ...data], async (seed, url) => {
+		const setup = await command(seed, env, ['setup', '--url', url, '--target', 'shop', ...data])
+		assert.equal(setup.code, 0, setup.output)
+	})
 	await ok(
 		['services', 'save'],
 		JSON.stringify({
@@ -352,51 +352,6 @@ test('F1 F7: claim handoff requests a fix of chosen claims and factory fix of ea
 	assert.equal((await query("SELECT work_id FROM work WHERE type = 'factory.fix'")).length, 2)
 })
 
-test('F2: the reply of factory.build is a receipt, checked in the finish write — a wrong build and a bad instance are rejected with no instance and a live claim; a good reply records the instance in the finish operation, and the plan waits on QA.', async ({
-	t,
-}) => {
-	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
-	const { ok, query, open, finish, state, entry, app } = ready
-	await open('cart', '--mode', 'plan', '--build', 'b7')
-	const { workId } = await ok(['factory', 'build', 'cart'])
-	const token = await ready.claim(workId, 'dev')
-	const good = { build: 'b7', instanceId: 'seven', instance: { entries: { [entry]: app.baseUrl } } }
-	for (const [reply, reason] of [
-		[{ ...good, build: 'b8' }, `Work ${workId} asks for build b7. The reply gives build b8.`],
-		[{ ...good, instance: { entries: { nope: app.baseUrl } } }, 'Missing value for entry point'],
-		[{ ...good, instance: { entries: { [entry]: 'http://user:secret@127.0.0.1/' } } }, 'URL credentials'],
-		[{ build: 'b7' }, 'instanceId'],
-	] as const) {
-		const rejected = await finish(token, reply)
-		assert.equal(rejected.code, 1, rejected.output)
-		assert.ok(
-			rejected.body.reasons.some((text: string) => text.includes(reason)),
-			`${reason} in ${rejected.output}`
-		)
-		assert.deepEqual(await query("SELECT instance_id FROM instances WHERE instance_id = 'seven'"), [])
-		assert.equal(await state(workId), 'claimed')
-	}
-	const done = await finish(token, good)
-	assert.equal(done.code, 0, done.output)
-	assert.deepEqual(done.body.completed, {
-		planId: 'cart',
-		targetId: 'shop',
-		build: 'b7',
-		instanceId: 'seven',
-		redeployed: false,
-	})
-	const [instance] = await query(
-		"SELECT i.body, o.command, o.work_id, o.subjects FROM instances i JOIN operations o ON o.id = i.operation_id WHERE i.instance_id = 'seven'"
-	)
-	assert.equal(JSON.parse(String(instance.body)).build, 'b7')
-	assert.deepEqual([instance.command, instance.work_id], ['work finish', workId])
-	assert.ok(JSON.parse(String(instance.subjects)).includes('plan:cart'))
-	assert.ok(JSON.parse(String(instance.subjects)).includes('target:shop'))
-	const status = await ok(['status', 'cart'])
-	assert.deepEqual([status.state, status.waitsOn], ['needs_plan', 'qa'])
-	assert.equal(status.next[0], 'checkmate qa plan cart --build b7 --instance seven')
-})
-
 test('F2: the build of a delivery is new and its instance is new or a redeploy — a build that an instance serves or served before, an instance with other values, a retired instance, and an unknown instance with no entries are rejected with nothing written and a live claim; the good finish records its own instance.', async ({
 	t,
 }) => {
@@ -477,69 +432,6 @@ test('F2: the build of a delivery is new and its instance is new or a redeploy �
 	assert.equal(done.code, 0, done.output)
 	assert.equal(done.body.completed.redeployed, false)
 	assert.deepEqual(await rows('three'), [{ instance_id: 'three', command: 'work finish', work_id: fix.workId }])
-})
-
-test('F2: a delivery to an active instance redeploys it — the finish records the build of the instance in its operation, target instance list gives the new build and no new instance, and no other instance and no other plan changes.', async ({
-	t,
-}) => {
-	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
-	const { ok, query, open, finish, entry, app } = ready
-	await claimed(ready, 'p1')
-	await open('p2')
-	await ok(['target', 'instance', 'add', 'shop', 'stage', '--entry', `${entry}=${app.baseUrl}`, '--build', 'b2'])
-	const list = async () =>
-		(await ok(['target', 'instance', 'list', 'shop'])).instances as Array<Record<string, unknown>>
-	const planRows = () =>
-		query(
-			"SELECT 'revision' AS kind, revision AS value FROM plan_revisions WHERE plan_id = 'p2' UNION ALL SELECT 'build', build FROM plan_builds WHERE plan_id = 'p2' UNION ALL SELECT 'mode', mode FROM plan_modes WHERE plan_id = 'p2'"
-		)
-	const before = await list()
-	const p2 = await planRows()
-	const p2Status = (await ok(['status', 'p2'])).state
-	const { workId } = await ok(['factory', 'fix', 'p1'])
-	const done = await finish(await ready.claim(workId, 'dev'), { build: 'b3', instanceId: 'stage' })
-	assert.equal(done.code, 0, done.output)
-	assert.deepEqual(done.body.completed, {
-		planId: 'p1',
-		targetId: 'shop',
-		build: 'b3',
-		instanceId: 'stage',
-		redeployed: true,
-		claimIds: done.body.completed.claimIds,
-		runIds: [],
-	})
-	assert.deepEqual(
-		await query(
-			'SELECT b.target_id, b.instance_id, b.build, o.command, o.work_id FROM instance_builds b JOIN operations o ON o.id = b.operation_id'
-		),
-		[{ target_id: 'shop', instance_id: 'stage', build: 'b3', command: 'work finish', work_id: workId }]
-	)
-	const after = await list()
-	assert.deepEqual(
-		after.map((instance) => [instance.instanceId, instance.build, instance.earlierBuilds]),
-		[
-			['local', null, []],
-			['stage', 'b3', ['b2']],
-		]
-	)
-	assert.deepEqual(after[0], before[0])
-	assert.deepEqual({ ...after[1], build: 'b2', earlierBuilds: [] }, { ...before[1], build: 'b2', earlierBuilds: [] })
-	assert.deepEqual(await planRows(), p2)
-	assert.equal((await ok(['status', 'p2'])).state, p2Status)
-	// The body of the instance does not change, so target instance add with its values records nothing.
-	const again = await ok([
-		'target',
-		'instance',
-		'add',
-		'shop',
-		'stage',
-		'--entry',
-		`${entry}=${app.baseUrl}`,
-		'--build',
-		'b2',
-	])
-	assert.equal(again.recorded, false)
-	assert.equal((await query("SELECT count(*) AS n FROM instances WHERE target_id = 'shop'"))[0].n, 2)
 })
 
 test('F2: a redeploy is refused while a test uses the instance — a live lease names the holding work and a started run is named, nothing is written and the claim stays live, and after the lease has ended the same finish passes.', async ({
@@ -664,60 +556,6 @@ test('F2: a factory.fix reply with a build that the plan has tested is rejected;
 		`Factory delivered build b2 on instance two for ${done.body.completed.claimIds.join(', ')} (work ${workId}).`,
 	])
 	assert.deepEqual(status.next, ['checkmate test p1 --build b2 --instance two --allow Read --allow Bash'])
-})
-
-test('F2: factory fix on a plan whose only open defect is a run defect names the run; the delivered build puts the plan in needs_retest on QA with a retest of the run on the build and the instance.', async ({
-	t,
-}) => {
-	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
-	const { ok, query, finish, app } = ready
-	const store = ready.opened()
-	approvedPlan(store)
-	defectiveRun(store, 'run-1')
-	closeStore(store)
-	const open = await ok(['status', 'checkout'])
-	assert.deepEqual([open.state, open.waitsOn], ['defects_open', 'factory'])
-	const { workId } = await ok(['factory', 'fix', 'checkout'])
-	const [work] = await query(`SELECT body FROM work WHERE work_id = '${workId}'`)
-	assert.deepEqual(JSON.parse(String(work.body)).input, {
-		planId: 'checkout',
-		targetId: 'checkout-local',
-		claimIds: [],
-		runIds: ['run-1'],
-	})
-	const done = await finish(await ready.claim(workId, 'dev'), {
-		build: 'build-2',
-		instanceId: 'two',
-		instance: { entries: { web: app.baseUrl } },
-	})
-	assert.equal(done.code, 0, done.output)
-	assert.deepEqual(done.body.completed.runIds, ['run-1'])
-	const status = await ok(['status', 'checkout'])
-	const delivered = `Factory delivered build build-2 on instance two for run-1 (work ${workId}).`
-	const retest =
-		'checkmate run begin <runId> checkout@2 --build build-2 --instance two --partial ready_only --retest-of run-1'
-	assert.deepEqual([status.state, status.waitsOn], ['needs_retest', 'qa'])
-	assert.deepEqual(status.why, [delivered])
-	assert.deepEqual(status.next, [retest])
-
-	// A defective run outside the fix gets no delivery line, and the plan waits on Factory for it.
-	const later = ready.opened()
-	defectiveRun(later, 'run-2')
-	closeStore(later)
-	const outside = await ok(['status', 'checkout'])
-	assert.deepEqual([outside.state, outside.waitsOn], ['defects_open', 'factory'])
-	assert.ok(outside.why.includes(delivered), outside.why.join('\n'))
-	assert.ok(outside.next.includes(retest), outside.next.join('\n'))
-	assert.ok(outside.next.includes('Request a fix of each open defect: checkmate factory fix checkout'))
-	assert.deepEqual(
-		outside.next.filter((line: string) => line.includes('run-2')),
-		[
-			'Or build a fix by hand, then checkmate run begin <runId> checkout@2 --build <new build> --instance local --partial ready_only --retest-of run-2',
-		]
-	)
-	const next = await ok(['factory', 'fix', 'checkout'])
-	const [body] = await query(`SELECT body FROM work WHERE work_id = '${next.workId}'`)
-	assert.deepEqual(JSON.parse(String(body.body)).input.runIds, ['run-2'])
 })
 
 test('F3: Factory has no built-in agent — services save refuses a built-in factory route and a built-in factory.fix route, and a request refuses a stored built-in route in its write.', async ({

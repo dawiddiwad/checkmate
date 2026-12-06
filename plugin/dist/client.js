@@ -362,7 +362,15 @@
   var newTarget = pageForm?.querySelector("select[data-new-target]");
   var ticketFile = document.querySelector("[data-ticket-file]");
   var setupUrl = document.querySelector("[data-setup-url]");
+  var modeHelp = document.querySelector("[data-mode-help]");
   function attachPageForm() {
+    if (modeHelp) {
+      for (const radio of pageForm.querySelectorAll('input[name="mode"]'))
+        radio.addEventListener("change", () => {
+          modeHelp.textContent = modeHelp.dataset[radio.value];
+          pageForm.elements.build.required = radio.value !== "plan";
+        });
+    }
     if (newTarget) {
       showInstances(pageForm, newTarget.value);
       newTarget.addEventListener("change", () => showInstances(pageForm, newTarget.value));

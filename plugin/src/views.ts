@@ -1,14 +1,23 @@
 import type { QaType } from './qa-work.ts'
 import type { Plan, Result } from './types.ts'
 import type { Store } from './store.ts'
-import type { Charter, ExplorationEvent } from './explorations.ts'
+import type { ExplorationEvent } from './explorations.ts'
 import type { Evidence, Row } from './journal.ts'
 import type { ModelCost } from './costs.ts'
 import { noModelCost, noRunUsage, planCosts, planExplorationCosts, runUsages } from './costs.ts'
-import { explorationStatus, followCount, running as alive, startOf, stopOf, stopPending } from './explorers.ts'
+import {
+	explorationStatus,
+	followCount,
+	knownAnswersOn,
+	running as alive,
+	startOf,
+	stopOf,
+	stopPending,
+} from './explorers.ts'
 import { exploration, explorationEvents } from './explorations.ts'
 import {
 	buildOrder,
+	criteriaOnBuild,
 	criterionCounts,
 	explorationRow,
 	factoryStates,
@@ -33,6 +42,7 @@ import {
 	planRequest,
 	planRevision,
 	planRunGaps,
+	openPlanGaps,
 	deferredPrerequisites,
 	finalizedResults,
 	openDefects,
@@ -58,6 +68,8 @@ import {
 import type { RunRow } from './runs.ts'
 import { findInstance, instanceList, targetRevision } from './targets.ts'
 import { findingsRunId } from './findingsRun.ts'
+import { buildWait, planMode } from './plan-mode.ts'
+import { cleanRules, latestPlanBuild, promotedRevision } from './promotion.ts'
 import { owedLines } from './cleanups.ts'
 import { dataSummary } from './resets.ts'
 import { planRules, rulesLine } from './rules.ts'
@@ -497,8 +509,10 @@ export type LoopState =
 	| 'exploring'
 	| 'needs_triage'
 	| 'ready_to_test'
-export type Role = 'planner' | 'oracle' | 'qa' | 'factory' | 'none'
-export const roles = ['planner', 'oracle', 'qa', 'factory', 'none'] as const
+	| 'needs_build'
+	| 'ready_to_promote'
+export type Role = 'oracle' | 'qa' | 'factory' | 'none'
+export const roles = ['oracle', 'qa', 'factory', 'none'] as const
 
 export function exploredPlans(store: Store) {
 	return all<{ plan_id: string }>(store, 'SELECT DISTINCT plan_id FROM explorations ORDER BY plan_id').map(
@@ -506,7 +520,7 @@ export function exploredPlans(store: Store) {
 	)
 }
 
-const runningExploration = ['starting', 'testing', 'recording', 'verifying', 'following']
+export const runningExploration = ['starting', 'testing', 'recording', 'verifying', 'following']
 
 function mergedUpTo(events: ExplorationEvent[]) {
 	if (events.find((item) => item.step === 'done')?.status !== 'completed') return 0
@@ -906,9 +920,8 @@ export function planStatus(store: Store, planId: string) {
 	}
 }
 
-function loopStatus(store: Store, planId: string) {
-	const base = checkStatus(store, planId)
-	const explorations = all<{ exploration_id: string }>(
+export function explorationStates(store: Store, planId: string) {
+	return all<{ exploration_id: string }>(
 		store,
 		'SELECT exploration_id FROM explorations WHERE plan_id = ? ORDER BY rowid',
 		planId
@@ -922,21 +935,15 @@ function loopStatus(store: Store, planId: string) {
 			...(status.paused ? { paused: status.paused } : {}),
 		}
 	})
-	const latestBuild = base.revision === null ? buildOrder(store, planId).at(-1)?.build : undefined
+}
+
+type ExplorationState = ReturnType<typeof explorationStates>[number]
+
+export function planFollowActions(store: Store, explorations: ExplorationState[], latestBuild: string | undefined) {
 	const followSources = explorations.filter((item) => latestBuild === undefined || item.build === latestBuild)
-	const knownAnswers = new Set<string>()
-	if (latestBuild !== undefined) {
-		for (const { explorationId } of followSources) {
-			const { knownAnswerIds } = JSON.parse(explorationRow(store, explorationId).charter) as Charter
-			if (!knownAnswerIds?.length) continue
-			const events = explorationEvents(store, explorationId)
-			if (events.find((event) => event.step === 'done')?.status !== 'completed') continue
-			const launch = startOf(events)
-			if (!launch || launch.explorers <= 0) continue
-			for (const id of knownAnswerIds) knownAnswers.add(id)
-		}
-	}
-	const followActions = explorations.map((item) => {
+	const knownAnswers =
+		latestBuild === undefined ? new Set<string>() : knownAnswersOn(store, explorations, latestBuild)
+	return explorations.map((item) => {
 		const eligibleCount = startOf(explorationEvents(store, item.explorationId))
 			? followCount(store, item.explorationId)
 			: 0
@@ -954,6 +961,62 @@ function loopStatus(store: Store, planId: string) {
 			text: `${amount(count, 'unused answer')} of ${item.explorationId}: checkmate explore follow ${item.explorationId}`,
 		}
 	})
+}
+
+export function answerCommand(planId: string, questionId = '<questionId>') {
+	return `checkmate gap answer ${planId} ${questionId} --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`
+}
+
+function testCommand(store: Store, planId: string, build: string, testedExplorationId: string | undefined) {
+	const target = planRequest(store, planId).target.profile.targetId
+	const instances = instanceList(store, target).filter((instance) => !instance.retired)
+	const testedInstance = testedExplorationId && explorationRow(store, testedExplorationId).instance_id
+	const instance =
+		instances.length === 1
+			? ''
+			: ` --instance ${testedInstance && instances.some((item) => item.instanceId === testedInstance) ? testedInstance : '<instanceId>'}`
+	return `checkmate test ${planId} --build ${shellWord(build)}${instance} --allow Read --allow Bash`
+}
+
+type Base = ReturnType<typeof checkStatus>
+
+function overlaidInLoop(base: Base) {
+	if (overlaid.includes(base.state) || base.state === 'awaits_acceptance') return true
+	if (base.state === 'needs_answers')
+		return base.approval !== 'pending' && !base.gaps.some((gap) => gap.severity === 'blocking')
+	return false
+}
+
+function exploredLoop(
+	store: Store,
+	planId: string,
+	revision: number,
+	clean: ReturnType<typeof cleanRules>,
+	explorations: ExplorationState[],
+	answers: boolean
+) {
+	if (promotedRevision(store, planId) === revision)
+		return loop('passed', 'none', [`${planId}@${revision} is promoted. Its tests are permanent.`], [])
+	const build = clean.build
+	if (clean.clean)
+		return loop(
+			'ready_to_promote',
+			'oracle',
+			[`The rules of ${planId} are clean on build ${build}.`],
+			[`checkmate plan promote ${planId}@${revision} --build ${shellWord(build)} --rationale "<why>"`]
+		)
+	const tested = explorations.findLast((item) => item.build === build)
+	return loop('ready_to_test', 'qa', clean.reasons, [
+		testCommand(store, planId, build, tested?.explorationId),
+		...(answers ? [answerCommand(planId)] : []),
+	])
+}
+
+function loopStatus(store: Store, planId: string) {
+	const base = checkStatus(store, planId)
+	const explorations = explorationStates(store, planId)
+	const latestBuild = base.revision === null ? buildOrder(store, planId).at(-1)?.build : undefined
+	const followActions = planFollowActions(store, explorations, latestBuild)
 	const follows = followActions.filter((item) => item.recommended).map((item) => item.text)
 	const keep = mergedEntries(store, planId)
 	const claims = planClaims(store, planId, keep)
@@ -969,8 +1032,18 @@ function loopStatus(store: Store, planId: string) {
 			handoff: claim.handoff,
 		}))
 	const questions = planQuestions(store, planId, keep).filter((question) => question.answer === null)
-	const extra = { explorations, claims, questions, follows, followActions }
-	if (!overlaid.includes(base.state)) return { ...base, ...extra }
+	const mode = planMode(store, planId)
+	const cleanBuild = mode === 'exploratory' && explorations.length ? latestPlanBuild(store, planId) : undefined
+	const checked = cleanBuild === undefined ? null : cleanRules(store, planId, cleanBuild)
+	const clean = checked && {
+		build: checked.build,
+		explorationId: checked.explorationId,
+		clean: checked.clean,
+		reasons: checked.reasons,
+	}
+	const extra = { mode, clean, explorations, claims, questions, follows, followActions }
+	const explored = checked !== null && base.revision !== null
+	if (!(explored ? overlaidInLoop(base) : overlaid.includes(base.state))) return { ...base, ...extra }
 	const running = explorations.filter((item) => runningExploration.includes(item.state))
 	const paused = running.filter((item) => item.paused)
 	if (paused.length)
@@ -1003,7 +1076,7 @@ function loopStatus(store: Store, planId: string) {
 		}
 	const triage = claims.filter((claim) => oracleStates.includes(claim.state))
 	const blocking = questions.filter((question) => question.blocking)
-	const answerQuestion = `checkmate gap answer ${planId} <questionId> --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`
+	const answerQuestion = answerCommand(planId)
 	if (triage.length || blocking.length)
 		return {
 			...base,
@@ -1046,14 +1119,25 @@ function loopStatus(store: Store, planId: string) {
 	]
 	if (fixes.length)
 		return { ...base, ...extra, ...loop('defects_open', 'factory', [amount(fixes.length, 'open claim')], after) }
-	if (base.state === 'needs_plan') {
+	if (explored)
+		return {
+			...base,
+			...extra,
+			...exploredLoop(
+				store,
+				planId,
+				base.revision!,
+				checked,
+				explorations,
+				base.gaps.length + questions.length > 0
+			),
+		}
+	if (base.state === 'needs_plan' && mode === 'exploratory') {
 		const tested = explorations.findLast((item) => item.build === latestBuild)
 		if (last?.state === 'completed' && tested?.state === 'completed') {
 			const build = tested.build
 			const rules = planRules(store, planId).rules
-			const criteria = journal(store, planId, undefined, keep).team.filter(
-				(entry) => entry.kind === 'criterion' && entry.build === build
-			)
+			const criteria = criteriaOnBuild(store, planId, build, keep)
 			const coverage = rules.map(({ id }) => ({
 				id,
 				...criterionCounts(criteria.filter((entry) => entry.rule === id)),
@@ -1064,24 +1148,15 @@ function loopStatus(store: Store, planId: string) {
 			})
 			if (coverage.some(({ wrong }) => wrong))
 				return { ...base, ...extra, ...loop('ready_to_test', 'qa', missing, after) }
-			if (!rules.length || missing.length) {
-				const quoted = shellWord(build)
-				const target = planRequest(store, planId).target.profile.targetId
-				const instances = instanceList(store, target).filter((instance) => !instance.retired)
-				const testedInstance = explorationRow(store, tested.explorationId).instance_id
-				const instance =
-					instances.length === 1
-						? ''
-						: ` --instance ${instances.some((item) => item.instanceId === testedInstance) ? testedInstance : '<instanceId>'}`
+			if (!rules.length || missing.length)
 				return {
 					...base,
 					...extra,
 					...loop('ready_to_test', 'qa', rules.length ? missing : ['No current rule to test'], [
-						`checkmate test ${planId} --build ${quoted}${instance} --allow Read --allow Bash`,
+						testCommand(store, planId, build, tested.explorationId),
 						...(questions.length ? [answerQuestion] : []),
 					]),
 				}
-			}
 			if (follows.length)
 				return {
 					...base,
@@ -1114,18 +1189,16 @@ function loopStatus(store: Store, planId: string) {
 						`${incomplete.explorationId} ${incomplete.state} on build ${incomplete.build}${incomplete.reason ? `: ${incomplete.reason}` : ''}`,
 					]
 				: [`${incomplete.explorationId} is ${incomplete.state} on build ${incomplete.build}`]
-		// Without a saved revision only an exploratory test can run. Say so, and name the step that makes stored tests.
-		const unplanned = base.revision === null
 		return {
 			...base,
 			...extra,
 			...loop(
 				'ready_to_test',
 				'qa',
-				[...(unplanned ? ['Plan has no saved revision. Only an exploratory test can run.'] : []), ...why],
+				['Plan has no saved revision. Only an exploratory test can run.', ...why],
 				[
 					...(!incomplete || failed ? [`checkmate test ${planId} --allow Read --allow Bash`] : after),
-					...(unplanned ? [`For stored tests, plan the ticket first: ${qaCommand('qa.plan', planId)}`] : []),
+					`To write the tests from the context after a build, the oracle changes the mode: checkmate plan mode ${planId} plan --rationale "<why>"`,
 				]
 			),
 		}
@@ -1133,13 +1206,29 @@ function loopStatus(store: Store, planId: string) {
 	return { ...base, ...extra }
 }
 
+function unplannedLoop(store: Store, planId: string) {
+	const wait = buildWait(store, planId)
+	if (wait) return loop('needs_build', 'factory', [wait.reason], [wait.next])
+	if (planMode(store, planId) === 'exploratory') return loop('needs_plan', 'qa', [], [])
+	const { request, target } = planRequest(store, planId)
+	const active = instanceList(store, target.profile.targetId).filter((instance) => !instance.retired)
+	const build = request.build ?? (active.length === 1 ? active[0].build : undefined)
+	const serving = active.find((instance) => build && instance.build === build)?.instanceId
+	const instance = active.length > 1 ? ` --instance ${serving ?? '<instanceId>'}` : ''
+	return loop(
+		'needs_plan',
+		'qa',
+		[`Plan ${planId} is in plan mode and has no plan yet.`],
+		[`checkmate qa plan ${planId} --build ${build ? shellWord(build) : '<build>'}${instance}`]
+	)
+}
+
 function checkStatus(store: Store, planId: string) {
 	if (!one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', planId)) {
-		planRequest(store, planId)
 		return {
 			planId,
 			revision: null,
-			...loop('needs_plan', 'planner', [], [qaCommand('qa.plan', planId)]),
+			...unplannedLoop(store, planId),
 			approval: null,
 			gaps: [],
 			pendingDecisions: [],
@@ -1151,29 +1240,7 @@ function checkStatus(store: Store, planId: string) {
 	}
 	const { plan, sha256 } = planRevision(store, planId)
 	const subject = `${planId}@${plan.revision}`
-	const pendingDecisions = all<{ id: string; gap_id: string; kind: string }>(
-		store,
-		'SELECT id, gap_id, kind FROM decisions WHERE plan_id = ? AND applied_revision IS NULL ORDER BY rowid',
-		planId
-	).map((row) => ({ id: row.id, gapId: row.gap_id, kind: row.kind }))
-	const gaps = [
-		...plan.gaps
-			.filter((gap) => gap.status === 'open' && !pendingDecisions.some((item) => item.gapId === gap.id))
-			.map((gap) => ({
-				gapId: gap.id,
-				severity: gap.severity,
-				question: gap.question,
-				runId: null as string | null,
-			})),
-		...planRunGaps(store, planId)
-			.filter((item) => !item.adopted)
-			.map((item) => ({
-				gapId: item.gap.id,
-				severity: item.gap.severity,
-				question: item.gap.question,
-				runId: item.runId as string | null,
-			})),
-	]
+	const { gaps, pendingDecisions } = openPlanGaps(store, plan)
 	const approval = approvalLabel(planApproval(store, plan, sha256))
 	const runs = runList(store, { planId })
 	const openRuns = runs
@@ -1255,7 +1322,7 @@ function checkStatus(store: Store, planId: string) {
 		if (pendingDecisions.length)
 			return loop(
 				'needs_revision',
-				'planner',
+				'qa',
 				pendingDecisions.map((item) => `${item.gapId} has a pending ${item.kind} decision`),
 				[qaCommand('qa.revise', planId)]
 			)
@@ -1459,7 +1526,7 @@ export function rejectionLines(store: Store, runId: string, testIds?: string[]) 
 
 // The command that requests a QA stage. The workspace tester rules are the default tool rules.
 export function qaCommand(type: QaType, subject: string) {
-	return `checkmate qa ${type.slice('qa.'.length)} ${subject}${type === 'qa.plan' ? ' --build <build>' : ''}`
+	return `checkmate qa ${type.slice('qa.'.length)} ${subject}`
 }
 
 function loopOf(store: Store, planId: string) {

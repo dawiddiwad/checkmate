@@ -268,5 +268,135 @@
 		"name": "Drop and use a project tool recipe from the packed CLI",
 		"status": "covered",
 		"test": "Drop and use a project tool recipe from the packed CLI"
+	},
+	{
+		"number": 44,
+		"name": "Choose the mode of a plan and request qa.plan only in plan mode — QA work starts on the wrong kind of plan.",
+		"status": "partial",
+		"reason": "The mode is read inside each write after the write lock, but no test runs two writes at once, so the race between a mode change and a qa.plan request, a promotion, a plan edit, or an exploration start is not exercised.",
+		"test": "M1 and M6: qa plan on an exploratory plan is refused and writes no work; after plan mode plan it is accepted."
+	},
+	{
+		"number": 45,
+		"name": "Change the mode as a guarded oracle decision — an agent of a claim changes the mode or promotes.",
+		"status": "covered",
+		"test": "M2 and M8: plan mode is a guarded oracle decision — one row for each change, a repeat records nothing, and an agent of a claim cannot change the mode or promote."
+	},
+	{
+		"number": 46,
+		"name": "Wait for the first build of a plan — QA work starts before the build exists.",
+		"status": "covered",
+		"test": "M5: a plan in plan mode waits on the factory for the build of its request — no qa plan and no exploration starts — and waits on QA when an instance serves the build."
+	},
+	{
+		"number": 47,
+		"name": "Wait for the build of an exploratory plan only when the profile asks — an exploration waits or starts against the policy.",
+		"status": "covered",
+		"test": "M5: an exploratory plan waits for the build of its request only when the profile says startup.waitForBuild."
+	},
+	{
+		"number": 48,
+		"name": "Explore until the rules are clean and promote with no run — a plan with unchecked rules becomes permanent.",
+		"status": "covered",
+		"test": "Exploratory loop: the plan edit after each exploration adds the test of a rule with a verdict, the status shows what is not clean, and the clean rules promote with no run.",
+		"limit": "The packaged suite uses controlled fake hosts; no real Claude Code or Pi harness runs a plan-mode or exploratory-loop case."
+	},
+	{
+		"number": 49,
+		"name": "Promote through one gate for each mode — a run promotes an exploratory plan, or a plan in plan mode skips its run.",
+		"status": "covered",
+		"test": "M3: one gate for each mode — a plan in plan mode needs --run, and the run gate still promotes it; test routes a plan in plan mode with ready tests to the run."
+	},
+	{
+		"number": 50,
+		"name": "Name each reason why the rules are not clean — the oracle cannot see what blocks a promotion.",
+		"status": "covered",
+		"test": "The clean rules name each open claim, open question, open gap, pending decision, wrong verdict, and an exploration that is not completed."
+	},
+	{
+		"number": 51,
+		"name": "Give each stage worker its brief and its actor — a removed skill or a wrong actor writes the plan.",
+		"status": "covered",
+		"test": "qa.plan and qa.revise: each worker reads its brief file, names no skill, and writes as claude:qa.plan or claude:qa.revise.",
+		"limit": "The packaged suite uses controlled fake hosts; no real Claude Code or Pi harness runs a stage worker."
+	},
+	{
+		"number": 52,
+		"name": "Count a verdict only for the rule text that the exploration tested — a changed rule is promoted on old evidence.",
+		"status": "covered",
+		"test": "G2: a verdict counts only for the rule text that the exploration tested — after R1 changes under its ID, the plan is not clean and promote is refused until an exploration tests the new text."
+	},
+	{
+		"number": 53,
+		"name": "Hold the clean-rules gate on each open run defect — an exploratory plan is promoted with a known defect.",
+		"status": "covered",
+		"test": "G1: a run defect holds the gate — an ordinary run with a defect on the explored build keeps the plan defects_open, and promote names the defect."
+	},
+	{
+		"number": 54,
+		"name": "Keep the defect of a findings run open until a retest run — closing the claim hides a recorded defect.",
+		"status": "covered",
+		"test": "G1: a findings run that the exploration stored keeps its defect after the claim is closed, so promote is refused while the run defect is open."
+	},
+	{
+		"number": 55,
+		"name": "Remove only the generated gap of a rule after an exploration — a question that a person wrote is lost.",
+		"status": "covered",
+		"test": "G4: the plan edit after an exploration removes only the generated gap of a rule — a gap that a person wrote stays open and holds promotion."
+	},
+	{
+		"number": 56,
+		"name": "Test each answer of the plan on the promotion build — an answer to an earlier build unlocks stale evidence.",
+		"status": "covered",
+		"test": "G3: an answer to a question of an earlier build holds the gate until an exploration on the promotion build tests it."
+	},
+	{
+		"number": 57,
+		"name": "Hold the gate on a question of an exploration that did not complete — the question is lost with its exploration.",
+		"status": "covered",
+		"test": "G3: a question of an exploration that did not complete holds the gate, gap answer finds it, and its answer must be tested before promotion."
+	},
+	{
+		"number": 58,
+		"name": "Keep a question of the first exploration out of the plan gaps and in the inbox — the first revision loses the question.",
+		"status": "covered",
+		"test": "A question of the first exploration is never lost by the first revision: it is in the status, in the inbox as oracle.answer work, holds promotion, and is in no plan gap."
+	},
+	{
+		"number": 59,
+		"name": "Name the approval and a started run as reasons of the gate — the status and the promotion disagree.",
+		"status": "covered",
+		"test": "The clean rules name a revision that waits for approval or is rejected, and a started run of the plan."
+	},
+	{
+		"number": 60,
+		"name": "Refuse a mode change while QA work of the plan is open — work of the old mode stays live.",
+		"status": "covered",
+		"test": "M2: plan mode is refused while QA work of the plan is open, writes nothing, and is accepted after the work ends."
+	},
+	{
+		"number": 61,
+		"name": "Refuse explore open while the plan waits for its first build — an opened exploration ends the wait.",
+		"status": "covered",
+		"test": "M5: explore open waits for the first build — no exploration row is written, qa plan is still refused, and the plan still needs its build."
+	},
+	{
+		"number": 62,
+		"name": "Give a plan in plan mode with no revision only qa.plan — an exploration or a harvest writes revision 1.",
+		"status": "covered",
+		"test": "M6: a plan in plan mode with no revision takes only qa.plan — the start of an exploration is refused and writes nothing, and a harvest of an opened exploration writes no revision and no rules."
+	},
+	{
+		"number": 63,
+		"name": "Refuse a QA request form from a process of a claim — an agent requests QA work as a person.",
+		"status": "covered",
+		"test": "A QA request from a process of a claim is refused and records no work, also from a child of a marked process; the same post from an unmarked process is accepted",
+		"limit": "The check needs lsof. When lsof is missing, the case checks that the request continues, the documented limit."
+	},
+	{
+		"number": 64,
+		"name": "Add the tests of the rules after a follow-up gives the verdicts — the plan needs a second exploration to become clean.",
+		"status": "covered",
+		"test": "A follow-up that gives the verdicts adds the tests of the rules: the answers are tested and the plan is clean with no new exploration."
 	}
 ]

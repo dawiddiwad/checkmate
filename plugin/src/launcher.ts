@@ -534,7 +534,7 @@ function planObserveRule(store: Store, subject: string) {
 	)
 }
 
-// The build and the instance of a qa.plan work, and what the planner does with a defect that the build shows at once.
+// The build and the instance of a qa.plan work, and what the QA worker does with a defect that the build shows at once.
 function planBrief(store: Store, work: WorkBody) {
 	if (work.type !== 'qa.plan') return []
 	const { planId, build, instance } = work.input as WorkQaPlan
@@ -596,12 +596,12 @@ function nativePlanPrompt(
 	observeRule: string,
 	brief: string[]
 ) {
-	const skill = readFileSync(join(pluginRoot, 'skills', stage, 'SKILL.md'), 'utf8')
+	const stageBrief = readFileSync(join(pluginRoot, 'references', `qa-${stage}.md`), 'utf8')
 	const start = stage === 'plan' ? 'Read the plan request.' : 'Read the pending decisions.'
 	const example = stage === 'plan' ? planCandidateSchema.examples[0] : planDeltaSchema.examples[0]
 	return [
-		`You are the independent Checkmate ${stage} worker for ${subject}. ${start} Follow the delegated path below. Do not ask the oracle, answer a question, run a reset, or perform tests.`,
-		skill.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ''),
+		`You are the independent Checkmate ${stage} worker for ${subject}. ${start} Follow the brief below. Do not ask the oracle, answer a question, run a reset, or perform tests.`,
+		stageBrief,
 		presencePlanInstruction,
 		`Example: ${JSON.stringify(example)}`,
 		...(stage === 'plan'
@@ -628,7 +628,7 @@ function prompt(
 	observeRule = '',
 	brief: string[] = []
 ) {
-	const skill = join(pluginRoot, 'skills', stage, 'SKILL.md')
+	const stageBrief = join(pluginRoot, 'references', `qa-${stage}.md`)
 	const workflow = join(pluginRoot, 'references', 'workflow.md')
 	const cliPath = join(pluginRoot, 'dist', 'checkmate.js')
 	const cliCommand = `cd '${workspace.replaceAll("'", "'\\''")}' && node '${cliPath.replaceAll("'", "'\\''")}'`
@@ -637,7 +637,7 @@ function prompt(
 		harness === 'pi'
 			? [
 					'Follow the Checkmate stage instructions and workflow below before you start.',
-					...(stage === 'setup' ? [workflow] : [skill, workflow]).map((path) =>
+					...(stage === 'setup' ? [workflow] : [stageBrief, workflow]).map((path) =>
 						readFileSync(path, 'utf8')
 							.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')
 							.replaceAll(
@@ -652,11 +652,11 @@ function prompt(
 			: [
 					stage === 'setup'
 						? `Read ${workflow} with the Read tool. This stage completes a custom target request.`
-						: `Use the checkmate:${stage} skill from the loaded plugin. If you cannot load it, read ${skill} and ${workflow} with the Read tool before you start.`,
+						: `Read ${stageBrief} and ${workflow} with the Read tool before you start.`,
 				]
 	return [
 		`This is a delegated Checkmate ${stage} stage. ${instructions.join('\n\n')}`,
-		`Workspace: ${workspace}. Run Checkmate commands from this directory. Add \`--actor ${harness}:${stage}\` to each write.`,
+		`Workspace: ${workspace}. Run Checkmate commands from this directory. Add \`--actor ${harness}:qa.${stage}\` to each write.`,
 		'Use native Checkmate tools for the actions this role exposes. Use the CLI for the other factory actions.',
 		`\`checkmate <command>\` means \`${cliCommand} <command>\`.`,
 		...stagePrompt(stage, subject, observeRule),
@@ -1353,7 +1353,7 @@ function claimLost(workspace: string, token: string) {
 export async function driveStage(run: BuiltinRun) {
 	const stage = run.work.type.slice('qa.'.length) as Stage
 	const launch = (run.work.input as { launch: Launch }).launch
-	const actor = `${run.harness}:${stage}`
+	const actor = `${run.harness}:qa.${stage}`
 	claim = { token: run.token, seq: 0, signal: run.signal }
 	let heartbeat: NodeJS.Timeout | undefined
 	try {

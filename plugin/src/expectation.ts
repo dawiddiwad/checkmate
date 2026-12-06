@@ -18,7 +18,7 @@ export function combinedMatchers(value: string) {
 }
 
 // The reason to refuse an expected value at plan save, or undefined when it is well formed. Each reason names
-// the corrected value, so the planner can write the check again without guessing.
+// the corrected value, so the QA worker can write the check again without guessing.
 export function expectationError(expected: string): string | undefined {
 	const value = expected.trim()
 	if (typeWords.includes(value.toLowerCase()))

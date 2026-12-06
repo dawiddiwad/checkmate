@@ -149,6 +149,8 @@ async function prepared(t: TestContext, reset?: string) {
 			'Check the list.',
 			'--source',
 			'ticket.md',
+			'--mode',
+			'plan',
 		])
 		await route({ consumer: 'human' })
 		const holder = await ok(['qa', 'plan', 'other', '--build', 'b1'])
@@ -189,6 +191,8 @@ async function prepared(t: TestContext, reset?: string) {
 		'Check the quote.',
 		'--source',
 		'ticket.md',
+		'--mode',
+		'plan',
 	])
 	return {
 		workspace,
@@ -445,7 +449,7 @@ test('Q6 and Q7: a cancel ends the worker of a built-in qa.execute and leaves th
 	assert.deepEqual(await query("SELECT run_id FROM results WHERE run_id = 'run-2'"), [])
 })
 
-test('qa.plan: a planner that sees a defect at once opens an exploration and logs it; the result names the exploration, and the claim is listed.', async ({
+test('qa.plan: a QA worker that sees a defect at once opens an exploration and logs it; the result names the exploration, and the claim is listed.', async ({
 	t,
 }) => {
 	const { ok, query } = await prepared(t)
@@ -456,6 +460,59 @@ test('qa.plan: a planner that sees a defect at once opens an exploration and log
 	const claims = await ok(['claim', 'list', 'ticket'])
 	assert.equal(claims.claims.length, 1, JSON.stringify(claims))
 	assert.match(JSON.stringify(claims.claims[0]), /The quote is 220/)
+})
+
+test('qa.plan and qa.revise: each worker reads its brief file, names no skill, and writes as claude:qa.plan or claude:qa.revise.', async ({
+	t,
+}) => {
+	const { ok, query, workers } = await prepared(t)
+	const planned = await ok(['qa', 'plan', 'ticket', '--build', 'b1', '--wait', '60'])
+	assert.equal(planned.status, 'completed', JSON.stringify(planned))
+	await ok([
+		'plan',
+		'open',
+		'second',
+		'--target',
+		'shop@1',
+		'--objective',
+		'Check the quote.',
+		'--source',
+		'ticket.md',
+	])
+	await ok(['plan', 'save', 'second'], JSON.stringify({ ...planBody, gaps: [gap] }))
+	await ok([
+		'gap',
+		'answer',
+		'second',
+		'G1',
+		'--kind',
+		'clarify',
+		'--value',
+		'Yes.',
+		'--source',
+		'oracle',
+		'--rationale',
+		'Product decision.',
+	])
+	const revised = await ok(['qa', 'revise', 'second', '--wait', '60'])
+	assert.equal(revised.status, 'completed', JSON.stringify(revised))
+	for (const [role, brief] of [
+		['plan', 'qa-plan.md'],
+		['revise', 'qa-revise.md'],
+	]) {
+		const { prompt } = workers().find((worker) => worker.role === role)!
+		assert.ok(prompt.includes(join('references', brief)), prompt)
+		assert.doesNotMatch(prompt, /skill/i)
+	}
+	assert.deepEqual(
+		await query(
+			`SELECT command, actor FROM operations WHERE work_id IN ('${planned.workId}', '${revised.workId}') AND command IN ('plan save', 'plan revise') ORDER BY rowid`
+		),
+		[
+			{ command: 'plan save', actor: 'claude:qa.plan' },
+			{ command: 'plan revise', actor: 'claude:qa.revise' },
+		]
+	)
 })
 
 async function mcpCalls(workspace: string, env: NodeJS.ProcessEnv, calls: Array<[name: string, arguments_: object]>) {
@@ -818,7 +875,7 @@ test('A qa.plan work waits under its claim while another work holds the slot of 
 			),
 		'The work did not report that it waits for a lease.'
 	)
-	assert.deepEqual(workers(), [], 'A planner started while another work held the slot.')
+	assert.deepEqual(workers(), [], 'A QA worker started while another work held the slot.')
 	await ok(['work', 'cancel', holder, '--reason', 'Done.'])
 	const done = await ok(['work', 'wait', requested.workId, '--timeout', '60'])
 	assert.equal(done.status, 'completed', JSON.stringify(done))

@@ -1,13 +1,8 @@
----
-name: revise
-description: Apply the oracle's recorded decisions to a Checkmate test plan.
----
+# qa.revise brief
 
-## Operator
+> **Agent only:** This file contains the instructions for the QA worker of a `qa.revise` work.
 
-Read the plan status. Record an answer only when it answers the question. Use the person's words. A recorded answer does not change the plan. Request `qa.revise` work for the plan to apply the pending decisions or the check migration. If the oracle must decide, ask and stop.
-
-## Delegated reviser
+## Apply the decisions
 
 1. Read the pending decisions and the affected tests. If there are no decisions and no checks to migrate, return `needs_decision`.
 2. Apply only the decisions that affect the tests. Keep each test independent. When the oracle removes a requirement, remove its tests with it. Leave a gap for a fact the oracle did not settle.

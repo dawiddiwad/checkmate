@@ -44,7 +44,7 @@ const reply = (subject) =>
 if (prompt.includes('exploration probe')) {
 	appendFileSync(process.env.FAKE_PI_LOG, 'PROBE\n')
 	cli(
-		['run', 'finding', runId, '--actor', 'pi:execute'],
+		['run', 'finding', runId, '--actor', 'pi:qa.execute'],
 		JSON.stringify({
 			id: 'P-1',
 			type: 'potential_issue',
@@ -69,10 +69,10 @@ const attempt = readFileSync(process.env.FAKE_PI_LOG, 'utf8')
 	.filter((line) => line === testId).length
 if (testId === 'T1' || (testId === 'T2' && attempt === 2)) {
 	cli(
-		['run', 'check', runId, testId, 'A1', '--actor', 'pi:execute', '--observed', '240', '--evidence', '-'],
+		['run', 'check', runId, testId, 'A1', '--actor', 'pi:qa.execute', '--observed', '240', '--evidence', '-'],
 		'Quote is 240.'
 	)
-	cli(['run', 'close', runId, testId, '--actor', 'pi:execute'])
+	cli(['run', 'close', runId, testId, '--actor', 'pi:qa.execute'])
 }
 reply(runId)
 console.log(JSON.stringify({ type: 'agent_settled', aborted: false }))

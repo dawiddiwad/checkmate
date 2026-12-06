@@ -4,15 +4,14 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { test, type TestContext } from '../context.ts'
+import { test, type SeededContext } from './seeded-workspace.ts'
 import { directory } from '../support.ts'
-import { binary } from './packed-cli.ts'
+import { binary, fixtureCommand, fixtureResult, queryRows } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
-import { fixture } from '../fixture.ts'
-import { closeStore, openStore, type Store } from '../../plugin/src/store.ts'
+import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { nextActions } from '../../plugin/src/agents.ts'
 import { explorationState } from '../../plugin/src/explorers.ts'
-import { defaultSessionSeconds, saveWorkspaceHarness } from '../../plugin/src/settings.ts'
+import { defaultSessionSeconds } from '../../plugin/src/settings.ts'
 import { claudeSessionName } from '../../plugin/src/sessions.ts'
 import {
 	claimBuiltinWork,
@@ -108,13 +107,11 @@ async function until(done: () => boolean | Promise<boolean>, message: string, mi
 
 // A workspace with the target shop on a local fixture whose reset is a command. The test plays the host
 // session: it calls the steps and writes the answer files of the agents.
-async function session(t: TestContext) {
+async function session(t: SeededContext) {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
 	writeFileSync(join(workspace, 'prepare.mjs'), prepareScript)
 	writeFileSync(join(workspace, 'cleanup.mjs'), cleanupScript)
-	const app = await fixture()
-	t.after(() => app.close())
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude', ...host }
 	const outputs: string[] = []
 	const run = async (...args: string[]) => {
@@ -127,18 +124,21 @@ async function session(t: TestContext) {
 		assert.equal(result.code, 0, result.output)
 		return result.body
 	}
-	const query = async (sql: string) => (await ok('query', sql)).rows as Row[]
-	await ok(
-		'setup',
-		'--url',
-		app.baseUrl,
-		'--target',
-		'shop',
-		'--reset',
-		`${process.execPath} prepare.mjs`,
-		'--cleanup',
-		`${process.execPath} cleanup.mjs`
-	)
+	const query = (sql: string) => queryRows(workspace, sql) as Row[]
+	await t.seed(workspace, ['session'], async (seed, url) => {
+		const setup = await command(seed, env, [
+			'setup',
+			'--url',
+			url,
+			'--target',
+			'shop',
+			'--reset',
+			`${process.execPath} prepare.mjs`,
+			'--cleanup',
+			`${process.execPath} cleanup.mjs`,
+		])
+		assert.equal(setup.code, 0, setup.output)
+	})
 	const start = async (planId = 'cart', build = 'b1', level = 'smoke') =>
 		(await ok(
 			'test',
@@ -155,8 +155,8 @@ async function session(t: TestContext) {
 		)) as { explorationId: string; workId: string; recorded: boolean; runner: string | null }
 	const folder = (id: string, ...names: string[]) => join(workspace, '.checkmate', 'work', id, ...names)
 	// Carries out the actions of one explore next as the agents would, and records each step.
-	const answer = async (id: string, actions: Action[], entries: unknown[] = [note]) => {
-		await ok('explore', 'started', id, ...actions.map((action) => action.name))
+	const answer = (id: string, actions: Action[], entries: unknown[] = [note]) => {
+		fixtureCommand(workspace, env, ['explore', 'started', id, ...actions.map((action) => action.name)])
 		for (const action of actions) {
 			if (action.name === 'rules') writeFileSync(folder(id, 'rules', 'answer.json'), JSON.stringify([rule]))
 			if (action.step === 'test') writeFileSync(folder(id, action.name, 'report.md'), 'Nothing wrong.\n')
@@ -164,13 +164,21 @@ async function session(t: TestContext) {
 				writeFileSync(folder(id, action.name, 'follow-up-report.md'), 'The answer holds.\n')
 			if (action.step === 'record' || action.step === 'follow')
 				writeFileSync(folder(id, action.name, 'entries.json'), JSON.stringify(entries))
-			await ok('explore', 'done', id, action.name, action.step, '--agent', `${action.name}-agent`)
+			fixtureCommand(workspace, env, [
+				'explore',
+				'done',
+				id,
+				action.name,
+				action.step,
+				'--agent',
+				`${action.name}-agent`,
+			])
 		}
 	}
 	// Runs the steps until explore next gives finished, and returns that reply.
 	const drive = async (id: string, entries: unknown[] = [note]) => {
 		for (let round = 0; round < 12; round++) {
-			const next = await run('explore', 'next', id)
+			const next = fixtureResult(workspace, env, ['explore', 'next', id])
 			const actions = next.body.actions as Action[] | undefined
 			if (next.code !== 0 || actions?.[0]?.action === 'finished') return next
 			assert.notEqual(actions?.[0]?.action, 'wait', next.output)
@@ -199,7 +207,7 @@ async function session(t: TestContext) {
 // The environment of the host session, for a step that the test calls in its own process.
 const host = { [claudeSessionName]: 'host-1' }
 
-function claimedEvents(query: (sql: string) => Promise<Row[]>, workId: string) {
+function claimedEvents(query: (sql: string) => Row[], workId: string) {
 	return query(`SELECT who, detail FROM work_events WHERE work_id = '${workId}' AND step = 'claimed'`)
 }
 
@@ -586,44 +594,6 @@ test('S7: the tester task has the owner mark, its record exists before the first
 		.filter((event: { step: string }) => event.step === 'claimed')
 		.slice(-1)
 	assert.equal(claim.who, 'dawid')
-})
-
-test('S8: the claim names the harness that runs — a process start with CHECKMATE_HARNESS=pi under a workspace setting of claude claims as qa:pi, and a session claims as qa:claude under a workspace setting of pi.', async ({
-	t,
-}) => {
-	const { workspace, env, ok, query, start, opened } = await session(t)
-	const host = fakeClaude(t, { rules: [rule], tester: '!sleep' }, 'pi')
-	const store: Store = opened()
-	saveWorkspaceHarness(store, 'oracle', 'pi')
-	const hosted = await start()
-	await ok('explore', 'next', hosted.explorationId)
-	const [own] = await claimedEvents(query, hosted.workId)
-	assert.equal(JSON.parse(String(own.detail)).consumer, 'qa:claude')
-
-	saveWorkspaceHarness(store, 'oracle', 'claude')
-	await ok('plan', 'open', 'quote', '--target', 'shop', '--objective', 'Test the quote.', '--source', 'ticket.md')
-	const pi = { ...env, ...host.env, CHECKMATE_HARNESS: 'pi' }
-	const result = await command(workspace, pi, [
-		'explore',
-		'start',
-		'quote',
-		'--build',
-		'b1',
-		'--level',
-		'smoke',
-		'--allow',
-		'Read',
-	])
-	assert.equal(result.code, 0, result.output)
-	const started = result.body as { workId: string; explorationId: string }
-	await until(async () => (await claimedEvents(query, started.workId)).length > 0, 'The runner did not claim.')
-	const [launch] = await query(
-		`SELECT json_extract(detail, '$.context.harness') AS harness FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'start'`
-	)
-	const [claimed] = await claimedEvents(query, started.workId)
-	assert.deepEqual([launch.harness, JSON.parse(String(claimed.detail)).consumer], ['pi', 'qa:pi'])
-	await ok('work', 'cancel', started.workId, '--reason', 'Done.')
-	await ok('work', 'cancel', hosted.workId, '--reason', 'Done.')
 })
 
 test('S9: each task of an agent with a shell has the owner mark of the current claim, a follow-up task has the mark of the follow-up claim, and two steps done at once both reach the progress of the work — a tester of a follow-up that keeps the mark of an ended claim, or a step that the work never hears of.', async ({

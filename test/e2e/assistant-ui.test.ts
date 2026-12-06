@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import type { Browser } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
-import { actor, directory, endProcessesIn, plan, profile, revised, store, target } from '../support.ts'
+import { actor, directory, plan, profile, revised, store, target } from '../support.ts'
 import { fakeClaude } from '../claude.ts'
 import { all, type Store } from '../../plugin/src/store.ts'
 import { decideProposal, requestOf } from '../../plugin/src/requests.ts'
@@ -85,7 +85,6 @@ async function proposed(
 	]
 ) {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	target(opened)
 	plan(opened)

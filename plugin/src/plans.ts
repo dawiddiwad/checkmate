@@ -105,7 +105,7 @@ export function requireUnnamedSources(workspace: string, sources: string[], obje
 		try {
 			mentions.push([source, readFileSync(join(workspace, source), 'utf8')])
 		} catch {
-			// An unreadable source is reported when the planner reads it.
+			// An unreadable source is reported when the QA worker reads it.
 		}
 	}
 	for (const [origin, text] of mentions) {
@@ -1339,7 +1339,7 @@ export function revisePlan(
 				`Add an assertion to ${test.id} in the delta: {"tests": {"${test.id}": {"assertions": {"${unusedId('A', usedAssertionIds(store, input.planId, test.id))}": {"check": "<expected result>", "checkKind": "deterministic"}}}}}. When no decision or source gives an expected value, use "checkKind": "agent_observation" with a check that records the behavior and checks only what the sources state.`
 			)
 		// An answer that drops a criterion must leave that requirement and its tests out of the revision. The requirement
-		// is found from the answer's own wording, not from the planner's gap links.
+		// is found from the answer's own wording, not from the gap links of the plan.
 		for (const decision of decisions) {
 			if (decision.kind !== 'clarify' || !dropWording.test(decision.value)) continue
 			const gap = draft.gaps.find((gap) => gap.id === decision.gap_id)!

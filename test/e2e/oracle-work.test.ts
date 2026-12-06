@@ -725,15 +725,26 @@ test('An external permission Stop ends the asking exploration or chat in the dec
 })
 
 test('Needs you stays available and names an unreadable Oracle wait alongside healthy waits', async ({ t }) => {
-	const { workspace, opened } = planned(t)
-	const key = approveKey(opened, 1)
+	const { workspace, opened } = explored(t)
+	const permission = requestPermission(opened, {
+		askerId: 'x-1',
+		who: 'a1',
+		tool: 'Bash',
+		input: { command: 'true' },
+		suggestions: [],
+	})
+	const permit = permitWait('x-1', permission.id).key
+	const approval = approveKey(opened, 1)
 	opened.db.exec('DROP TRIGGER work_update')
-	opened.db.prepare("UPDATE work SET body = '{' WHERE dedupe_key = ?").run(key)
+	opened.db.prepare("UPDATE work SET body = '{' WHERE dedupe_key IN (?, ?)").run(approval, permit)
 	const ui = await startUi({ workspace })
 	t.after(() => ui.close())
 	const response = await fetch(ui.url)
 	assert.equal(response.status, 200)
-	assert.match(await response.text(), /Plan checkout@1 has oracle work that cannot be read/)
+	const page = await response.text()
+	assert.match(page, /Plan checkout@1 has oracle work that cannot be read/)
+	assert.match(page, /Permission x-1\/P1 has oracle work that cannot be read/)
+	assert.match(page, /Answer 2 blocking questions/)
 	assert.deepEqual(
 		needsYou(opened)
 			.items.filter((item) => item.group === 'blocking')

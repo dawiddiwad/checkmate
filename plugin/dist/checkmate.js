@@ -28650,8 +28650,13 @@ function closePermission(store, askerId, requestId2, cause) {
     (operationId, at2) => {
       const request3 = findPermission(store, askerId, requestId2);
       if (request3.decision) return { reply: completed(askerId, { closed: false }), subjects: [] };
+      let work;
+      try {
+        work = latestWork(store, permitWait(askerId, requestId2), new Date(at2));
+      } catch {
+        return { reply: completed(askerId, { closed: false }), subjects: [] };
+      }
       addDecision(store, request3, "closed", { by: "checkmate", text: closedText[cause], cause }, operationId, at2);
-      const work = latestWork(store, permitWait(askerId, requestId2), new Date(at2));
       const withdrawn = work && withdrawWork(store, work.workId, operationId, at2, "checkmate", closedText[cause]);
       return {
         reply: completed(askerId, { closed: true }),
@@ -36874,7 +36879,14 @@ function isLost(item) {
   return Boolean(item.left.length || item.unproven.length || item.unknown);
 }
 function endLostProcesses(store, only) {
-  return ownedRecords(store).filter((record2) => only === void 0 || record2.workId === only).map((record2) => endClaimProcesses(store, record2.workId, record2.claim)).filter((item) => isLost(item) || item.stray);
+  return ownedRecords(store).filter((record2) => only === void 0 || record2.workId === only).map((record2) => {
+    try {
+      return endClaimProcesses(store, record2.workId, record2.claim);
+    } catch (error) {
+      if (isBusy(error)) throw error;
+      return { ...record2, left: [], unproven: [], unknown: error.message };
+    }
+  }).filter((item) => isLost(item) || item.stray);
 }
 function heldByProcesses(store) {
   const fences = openFences(store);

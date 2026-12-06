@@ -554,8 +554,14 @@ export function closePermission(store: Store, askerId: string, requestId: string
 		(operationId, at) => {
 			const request = findPermission(store, askerId, requestId)
 			if (request.decision) return { reply: completed(askerId, { closed: false }), subjects: [] }
+			let work
+			try {
+				work = latestWork(store, permitWait(askerId, requestId), new Date(at))
+			} catch {
+				// Keep the unreadable permission visible on Needs you. Other permissions can still close.
+				return { reply: completed(askerId, { closed: false }), subjects: [] }
+			}
 			addDecision(store, request, 'closed', { by: 'checkmate', text: closedText[cause], cause }, operationId, at)
-			const work = latestWork(store, permitWait(askerId, requestId), new Date(at))
 			const withdrawn = work && withdrawWork(store, work.workId, operationId, at, 'checkmate', closedText[cause])
 			return {
 				reply: completed(askerId, { closed: true }),

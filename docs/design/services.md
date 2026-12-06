@@ -90,7 +90,7 @@ A decision command records the answer and finishes its Oracle work in the same w
 
 The four scoped decision types use keys derived from their waits. Cancelling work for a still-open wait requests fresh work. Failed and expired work retains its key while the wait stays open and the route stays the same. A route change releases the key and requests fresh work if the wait is still open. Closing a wait withdraws its open work or releases the key of terminal work. A held permission follows its own request and close path. Its expiry or failure ends the permission wait.
 
-Reconciliation derives affected waits in the write that changed them. The work key is read without parsing the body. An unreadable row retains its key. Dispatch skips unreadable rows. The inbox and Needs you show a problem for an unreadable wait, and healthy waits stay available.
+Reconciliation derives affected waits in the write that changed them. The work key is read without parsing the body. An unreadable row retains its key. Dispatch skips unreadable rows. The inbox and Needs you show a problem for an unreadable wait. UI startup leaves an unreadable permission visible and closes healthy permissions that lost their old UI.
 
 The assistant has no route. The review UI starts one `assistant.turn` work for each message. Up to three turns can run, in order within each chat. A turn can outlive the UI. Its claim permits operator commands. Its answer and usage are in the work log. Each tool activity line is stored once as a chat record step.
 

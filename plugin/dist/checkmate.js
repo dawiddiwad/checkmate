@@ -278,7 +278,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 var contractVersion = "toolkit-2";
-var schemaVersion = "16";
+var schemaVersion = "17";
 var WorkspaceSchemaError = class extends Error {
 };
 var operationReference = "REFERENCES operations(id) DEFERRABLE INITIALLY DEFERRED";
@@ -472,15 +472,6 @@ CREATE TABLE explorations (
 	FOREIGN KEY (target_id, target_revision) REFERENCES profiles(target_id, revision),
 	FOREIGN KEY (target_id, instance_id) REFERENCES instances(target_id, instance_id)
 ) STRICT;
-CREATE TABLE exploration_events (
-	exploration_id TEXT NOT NULL REFERENCES explorations(exploration_id),
-	at TEXT NOT NULL,
-	step TEXT NOT NULL,
-	explorer TEXT,
-	status TEXT NOT NULL,
-	detail TEXT NOT NULL,
-	operation_id TEXT NOT NULL ${operationReference}
-) STRICT;
 CREATE TABLE journal_entries (
 	exploration_id TEXT NOT NULL REFERENCES explorations(exploration_id),
 	entry_id TEXT NOT NULL,
@@ -526,14 +517,14 @@ CREATE TABLE plan_promotions (
 	FOREIGN KEY (plan_id, source_revision) REFERENCES plan_revisions(plan_id, revision),
 	FOREIGN KEY (plan_id, promoted_revision) REFERENCES plan_revisions(plan_id, revision)
 ) STRICT;
-CREATE TABLE exploration_event_costs (
+CREATE TABLE work_event_costs (
 	source_operation_id TEXT NOT NULL REFERENCES operations(id),
 	step TEXT NOT NULL,
-	explorer TEXT NOT NULL,
+	who TEXT NOT NULL,
 	cost_usd REAL NOT NULL CHECK(cost_usd >= 0),
 	partial INTEGER NOT NULL CHECK(partial IN (0, 1)),
 	operation_id TEXT NOT NULL ${operationReference},
-	PRIMARY KEY (source_operation_id, step, explorer)
+	PRIMARY KEY (source_operation_id, step, who)
 ) STRICT;
 CREATE TABLE plan_rules (
 	plan_id TEXT NOT NULL REFERENCES plan_requests(plan_id),
@@ -567,14 +558,6 @@ CREATE TABLE requests (
 	asker TEXT NOT NULL,
 	conversation TEXT NOT NULL,
 	asked_at TEXT NOT NULL,
-	operation_id TEXT NOT NULL ${operationReference}
-) STRICT;
-CREATE TABLE request_events (
-	request_id TEXT NOT NULL REFERENCES requests(request_id),
-	at TEXT NOT NULL,
-	step TEXT NOT NULL,
-	status TEXT NOT NULL,
-	detail TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference}
 ) STRICT;
 CREATE TABLE work (
@@ -644,10 +627,18 @@ CREATE INDEX work_events_work ON work_events (work_id, step);
 CREATE INDEX approvals_subject ON approvals (subject_kind, subject_id);
 CREATE INDEX runs_plan ON runs (plan_id);
 CREATE INDEX explorations_plan ON explorations (plan_id);
-CREATE INDEX exploration_events_exploration ON exploration_events (exploration_id);
+CREATE INDEX work_exploration ON work (body ->> '$.input.explorationId') WHERE type IN ('qa.explore', 'qa.follow');
 CREATE INDEX journal_entries_exploration ON journal_entries (exploration_id);
 CREATE INDEX plan_modes_plan ON plan_modes (plan_id);
 CREATE INDEX work_type ON work (type, work_id, dedupe_key);
+CREATE VIEW exploration_steps AS
+	SELECT w.body ->> '$.input.explorationId' AS exploration_id, e.rowid AS position, e.work_id, e.at, e.step,
+		e.who AS explorer, e.status, e.detail, e.operation_id
+	FROM work w JOIN work_events e ON e.work_id = w.work_id WHERE w.type IN ('qa.explore', 'qa.follow');
+CREATE VIEW turn_steps AS
+	SELECT substr(w.dedupe_key, length('assistant.turn:') + 1) AS request_id, e.rowid AS position, e.work_id, e.at,
+		e.step, e.status, e.detail, e.operation_id
+	FROM work w JOIN work_events e ON e.work_id = w.work_id WHERE w.type = 'assistant.turn';
 CREATE VIEW latest_plans AS
 	SELECT p.* FROM plan_revisions p
 	WHERE p.revision = (SELECT max(revision) FROM plan_revisions WHERE plan_id = p.plan_id);
@@ -806,8 +797,11 @@ function execute(store, sql, ...parameters) {
   store.db.prepare(sql).run(...parameters);
 }
 var afterWrite;
-function onWrite(hook) {
+var beforeFirstWrite;
+var prepared = /* @__PURE__ */ new WeakSet();
+function onWrite(hook, prepare2) {
   afterWrite = hook;
+  beforeFirstWrite = prepare2;
 }
 function authorizeBeforeEffects(store, operation) {
   if (!store.authorize) return;
@@ -822,6 +816,10 @@ function write(store, operation, change) {
   const actor = operation.actor?.trim();
   if (!actor) throw new Error("A write needs an actor. Use --actor <name> or set CHECKMATE_ACTOR.");
   let workId;
+  if (!prepared.has(store)) {
+    beforeFirstWrite?.(store);
+    prepared.add(store);
+  }
   store.db.exec("BEGIN IMMEDIATE");
   try {
     const id2 = ulid();
@@ -15255,14 +15253,14 @@ function entryNames(recipe) {
 function readEntryPoints(value2, refuse4) {
   const entryPointProblem = "entryPoints must be a list of {name, kind (url, command, or value), purpose, pattern (optional regular expression)}.";
   if (!Array.isArray(value2) || !value2.length) return refuse4(entryPointProblem);
-  const names = /* @__PURE__ */ new Set();
+  const names2 = /* @__PURE__ */ new Set();
   for (const entry2 of value2) {
     if (typeof entry2 !== "object" || entry2 === null || !isIdentifier(entry2.name) || !["url", "command", "value"].includes(entry2.kind) || !isText(entry2.purpose) || Object.keys(entry2).some((key2) => !["name", "kind", "purpose", "pattern"].includes(key2))) {
       refuse4(entryPointProblem);
       continue;
     }
-    if (names.has(entry2.name)) refuse4(`entryPoints names ${entry2.name} twice.`);
-    names.add(entry2.name);
+    if (names2.has(entry2.name)) refuse4(`entryPoints names ${entry2.name} twice.`);
+    names2.add(entry2.name);
     if (entry2.pattern !== void 0) {
       try {
         if (!isText(entry2.pattern)) throw Error("not a text");
@@ -15441,8 +15439,8 @@ function declaredEntryPoints(catalog2) {
   for (const recipe of catalog2) for (const entry2 of recipe.entryPoints ?? []) found.set(entry2.name, entry2);
   return found;
 }
-function fitsEntries(recipe, names) {
-  return (recipe.entryPoints ?? []).every((entry2) => names.includes(entry2.name));
+function fitsEntries(recipe, names2) {
+  return (recipe.entryPoints ?? []).every((entry2) => names2.includes(entry2.name));
 }
 function toolFolders(workspace2, toolNames2) {
   return listRecipes(workspace2).recipes.flatMap(
@@ -15494,8 +15492,8 @@ function observeReading(workspace2, value2) {
   return recipes(workspace2).find((recipe) => Object.hasOwn(recipe.observeFrom, value2))?.observeFrom[value2];
 }
 function givenBy(workspace2, value2) {
-  const names = recipes(workspace2).filter((recipe) => Object.hasOwn(recipe.observeFrom, value2) || recipe.evidence.includes(value2)).map((recipe) => `recipe ${recipe.name}`);
-  return names.length ? `${names.join(" and ")} ${names.length === 1 ? "gives" : "give"} it` : "no recipe gives it";
+  const names2 = recipes(workspace2).filter((recipe) => Object.hasOwn(recipe.observeFrom, value2) || recipe.evidence.includes(value2)).map((recipe) => `recipe ${recipe.name}`);
+  return names2.length ? `${names2.join(" and ")} ${names2.length === 1 ? "gives" : "give"} it` : "no recipe gives it";
 }
 function choiceText(found) {
   return found.map((choice3) => `${choice3.value} (${choice3.from.join(", ")})`).join(", ") || "none";
@@ -15924,16 +15922,16 @@ function hookSettings(hook) {
 }
 function piToolNames(rules) {
   const builtin = ["read", "bash", "edit", "write", "grep", "find", "ls"];
-  const names = rules.map((rule) => {
+  const names2 = rules.map((rule) => {
     if (!/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(rule))
       throw new Refusal("malformed", `Pi --allow needs a tool name. It does not accept the rule ${rule}.`);
     const lower = rule.toLowerCase();
     return builtin.includes(lower) ? lower : rule;
   });
-  return [...new Set(names)];
+  return [...new Set(names2)];
 }
-function piWorkTools(context2, names) {
-  return context2.work ? ["edit", "write"].filter((name2) => context2.inheritPiTools || !names.includes(name2)) : [];
+function piWorkTools(context2, names2) {
+  return context2.work ? ["edit", "write"].filter((name2) => context2.inheritPiTools || !names2.includes(name2)) : [];
 }
 function piExtension(name2) {
   const path = join4(pluginRoot, "pi", name2);
@@ -15959,9 +15957,9 @@ function piServerArgs(context2) {
 }
 function childArgs(context2, own, allow = []) {
   if (context2.harness === "pi") {
-    const names = piToolNames(allow);
-    const scoped = piWorkTools(context2, names);
-    const tools = context2.inheritPiTools ? scoped : [...names, ...scoped, ...piServerTools(context2.servers ?? [])];
+    const names2 = piToolNames(allow);
+    const scoped = piWorkTools(context2, names2);
+    const tools = context2.inheritPiTools ? scoped : [...names2, ...scoped, ...piServerTools(context2.servers ?? [])];
     const args = own[0] === "--resume" ? ["--session", ...own.slice(1)] : own;
     const launch = [
       ...context2.inheritPiTools ? [] : ["--no-extensions"],
@@ -16008,13 +16006,13 @@ function childEnv(env, extra = {}, hook, context2, allow = []) {
     ...extra
   };
   if (context2?.harness !== "pi") return { ...base2, ...hook ? { [hookTokenName]: hook.token } : {} };
-  const names = piToolNames(allow);
-  const scoped = piWorkTools(context2, names);
+  const names2 = piToolNames(allow);
+  const scoped = piWorkTools(context2, names2);
   return {
     ...base2,
     ...piServerEnv(context2.servers ?? []),
     ...context2.inheritPiTools ? { CHECKMATE_TOOL_ROLE: "explorer" } : {},
-    ...hook ? { CHECKMATE_PI_HOOK: JSON.stringify({ ...hook, allow: [...names, ...scoped, ...serverTools(context2)] }) } : {},
+    ...hook ? { CHECKMATE_PI_HOOK: JSON.stringify({ ...hook, allow: [...names2, ...scoped, ...serverTools(context2)] }) } : {},
     ...context2.deny?.length || context2.work ? { CHECKMATE_PI_POLICY: JSON.stringify({ deny: context2.deny ?? [], work: context2.work, scoped }) } : {}
   };
 }
@@ -16312,7 +16310,6 @@ var chatWriteCommands = [
   "test",
   "explore start",
   "explore follow",
-  "explore finish",
   "explore stop",
   "explore permit",
   "harvest",
@@ -17016,9 +17013,9 @@ function targetHistory(store, targetId) {
 }
 function instanceCheck(entryPoints2, value2) {
   const instance = validate("instance", value2);
-  const names = Object.keys(instance.entries);
-  const missing2 = entryPoints2.filter((entry2) => !names.includes(entry2.name)).map((entry2) => entry2.name);
-  const unknown = names.filter((name2) => !entryPoints2.some((entry2) => entry2.name === name2));
+  const names2 = Object.keys(instance.entries);
+  const missing2 = entryPoints2.filter((entry2) => !names2.includes(entry2.name)).map((entry2) => entry2.name);
+  const unknown = names2.filter((name2) => !entryPoints2.some((entry2) => entry2.name === name2));
   requireCondition(!missing2.length, `Missing value for entry point: ${missing2.join(", ")}`);
   requireCondition(
     !unknown.length,
@@ -17262,16 +17259,16 @@ function instanceList(store, targetId) {
 }
 function entriesWords(entryPoints2) {
   if (entryPoints2.length === 1 && entryPoints2[0].kind === "url") return "the url entry";
-  const names = entryPoints2.map((entry2) => entry2.name);
-  return names.length === 1 ? `the ${names[0]} entry` : `the ${listText(names)} entries`;
+  const names2 = entryPoints2.map((entry2) => entry2.name);
+  return names2.length === 1 ? `the ${names2[0]} entry` : `the ${listText(names2)} entries`;
 }
 function entryNoun(entryPoints2) {
   return entryPoints2.length === 1 && entryPoints2[0].kind === "url" ? "URL" : "entries";
 }
 function entryFlags(entries2) {
-  const names = Object.keys(entries2);
-  if (names.length === 1 && names[0] === "web") return `--url ${entries2.web}`;
-  return names.map((name2) => `--entry ${name2}=${entries2[name2]}`).join(" ");
+  const names2 = Object.keys(entries2);
+  if (names2.length === 1 && names2[0] === "web") return `--url ${entries2.web}`;
+  return names2.map((name2) => `--entry ${name2}=${entries2[name2]}`).join(" ");
 }
 function targetEntryFlags(store, targetId) {
   const entries2 = instanceList(store, targetId).find((instance) => !instance.retired)?.entries;
@@ -17501,9 +17498,9 @@ function listText(words5) {
   return words5.length < 2 ? words5.join("") : `${words5.slice(0, -1).join(", ")} and ${words5.at(-1)}`;
 }
 function fitEntries(workspace2, catalog2, entries2, detected, invalid) {
-  const names = Object.keys(entries2);
+  const names2 = Object.keys(entries2);
   const declared = declaredEntryPoints(catalog2);
-  const unknown = names.filter((name2) => !declared.has(name2));
+  const unknown = names2.filter((name2) => !declared.has(name2));
   requireWellFormed(
     !unknown.length,
     `Unknown entry ${unknown.join(", ")}. Entry names come from recipes. Recipe folder: ${projectRecipeFolder(workspace2)}. Entries of existing recipes: ${[...declared.keys()].join(", ")}. ${invalid.map(recipeProblem).join(" ")}`.trim(),
@@ -17512,7 +17509,7 @@ function fitEntries(workspace2, catalog2, entries2, detected, invalid) {
       "Give a new tool its own entry names. Declare each needed entry in entryPoints with name, kind and purpose. If Checkmate refuses the recipe, edit that file to fix the listed problems. Tell the person you added a recipe for the tool. The target sets what testers may do."
     ].join(" ")
   );
-  for (const name2 of names) {
+  for (const name2 of names2) {
     const pattern = declared.get(name2)?.pattern;
     requireCondition(
       !pattern || new RegExp(pattern).test(entries2[name2]),
@@ -17520,9 +17517,9 @@ function fitEntries(workspace2, catalog2, entries2, detected, invalid) {
       `${declared.get(name2)?.purpose}`
     );
   }
-  const fitting = detected.filter(({ recipe }) => fitsEntries(recipe, names));
+  const fitting = detected.filter(({ recipe }) => fitsEntries(recipe, names2));
   const covered = new Set(fitting.flatMap(({ recipe }) => (recipe.entryPoints ?? []).map((entry2) => entry2.name)));
-  const uncovered = names.filter((name2) => !covered.has(name2));
+  const uncovered = names2.filter((name2) => !covered.has(name2));
   if (uncovered.length) {
     const needing = catalog2.filter((recipe) => recipe.entryPoints?.some((entry2) => uncovered.includes(entry2.name)));
     const installed = needing.filter((recipe) => detected.some((tool) => tool.recipe === recipe));
@@ -17530,7 +17527,7 @@ function fitEntries(workspace2, catalog2, entries2, detected, invalid) {
       !installed.length,
       installed.map((recipe) => {
         const own = (recipe.entryPoints ?? []).map((entry2) => entry2.name);
-        return `${recipe.name} needs the entries ${listText(own)}. Missing: ${listText(own.filter((name2) => !names.includes(name2)))}.`;
+        return `${recipe.name} needs the entries ${listText(own)}. Missing: ${listText(own.filter((name2) => !names2.includes(name2)))}.`;
       }).join(" "),
       "Give every entry that the tool needs."
     );
@@ -17542,7 +17539,7 @@ function fitEntries(workspace2, catalog2, entries2, detected, invalid) {
       ).join(" ") + " Install the tool, or give other entries."
     );
   }
-  const entryPoints2 = names.map((name2) => {
+  const entryPoints2 = names2.map((name2) => {
     const { kind, purpose } = declared.get(name2);
     return { name: name2, kind, purpose };
   });
@@ -17567,12 +17564,12 @@ function setupAssumptions(workspace2, input) {
   const instanceId = input.instanceId ?? "local";
   if (!input.instanceId) assumed.push("instance=local");
   const { recipes: valid, invalid } = listRecipes(workspace2);
-  const names = Object.keys(entries2);
+  const names2 = Object.keys(entries2);
   refuseInvalidRecipes(
     invalid.filter(
       (item) => !valid.some(
         ({ recipe }) => recipe.name.toLowerCase() === (item.declaredName ?? item.name).toLowerCase()
-      ) && (item.name === targetId || item.entryNames?.length && item.entryNames.every((name2) => names.includes(name2)))
+      ) && (item.name === targetId || item.entryNames?.length && item.entryNames.every((name2) => names2.includes(name2)))
     )
   );
   const catalog2 = valid.map(({ recipe }) => recipe);
@@ -18318,10 +18315,13 @@ function planTargetCheck(workspace2, plan, profile) {
 }
 function dependencyCheck(plan, latest) {
   const plans = new Map(latest).set(plan.planId, plan);
-  const crossReferences = [...plans.values()].flatMap((other) => [
-    ...other.tests.flatMap((test) => test.dependsOn),
-    ...other.gaps.flatMap((gap) => gap.testIds)
-  ]).filter((id2) => id2.includes(":"));
+  const referencesOf = (other) => [...other.tests.flatMap((test) => test.dependsOn), ...other.gaps.flatMap((gap) => gap.testIds)].filter(
+    (id2) => id2.includes(":")
+  );
+  const crossReferences = [
+    ...referencesOf(plan),
+    ...[...latest.values()].flatMap(referencesOf).filter((id2) => testReference(id2).planId === plan.planId)
+  ];
   for (const reference2 of crossReferences) {
     const { planId, testId } = testReference(reference2);
     const other = plans.get(planId);
@@ -18349,7 +18349,7 @@ function dependencyCheck(plan, latest) {
     visiting.pop();
     visited.add(node);
   }
-  for (const node of edges.keys()) visit(node);
+  for (const test of plan.tests) visit(`${plan.planId}:${test.id}`);
 }
 function unusedId(prefix2, used) {
   let number = 1;
@@ -19007,16 +19007,9 @@ function turnWork(store, requestId2) {
   )?.work_id;
 }
 function addRequestEvent(store, requestId2, event2, operationId, at2) {
-  execute(
-    store,
-    "INSERT INTO request_events (request_id, at, step, status, detail, operation_id) VALUES (?, ?, ?, ?, ?, ?)",
-    requestId2,
-    at2,
-    event2.step,
-    event2.status,
-    canonical(event2.detail),
-    operationId
-  );
+  const workId = turnWork(store, requestId2);
+  requireCondition(workId, `Chat turn ${requestId2} has no work.`);
+  addRecordEvent(store, workId, { ...event2, who: null }, operationId, at2);
 }
 function askRequest(store, actor, input) {
   const text3 = requireText(input.text, "request text");
@@ -19215,8 +19208,8 @@ function eventsByRequest(store, where, parameters, activity = true) {
   const steps3 = activity ? recordSteps : ["session"];
   for (const row2 of all(
     store,
-    `SELECT request_id, at, step, status, detail FROM request_events
-		WHERE step IN (SELECT value FROM json_each(?)) ${where} ORDER BY rowid`,
+    `SELECT request_id, at, step, status, detail FROM turn_steps
+		WHERE step IN (SELECT value FROM json_each(?)) ${where} ORDER BY position`,
     JSON.stringify(steps3),
     ...parameters
   )) {
@@ -19474,12 +19467,12 @@ function groupedCosts(store, group, planId) {
 			(json_extract(e.detail, '$.session') IS NOT NULL OR json_extract(e.detail, '$.agent') IS NOT NULL) AS attempted,
 			CASE WHEN ${reported} THEN json_extract(e.detail, '$.costUsd') ELSE xc.cost_usd END AS amount,
 			CASE WHEN ${reported} THEN json_type(e.detail, '$.costPartial') = 'true' ELSE xc.partial END AS partial
-		FROM exploration_events e
+		FROM exploration_steps e
 		JOIN explorations x ON x.exploration_id = e.exploration_id
-		LEFT JOIN exploration_event_costs xc ON xc.source_operation_id = e.operation_id
-			AND xc.step = e.step AND xc.explorer = coalesce(e.explorer, '')
+		LEFT JOIN work_event_costs xc ON xc.source_operation_id = e.operation_id
+			AND xc.step = e.step AND xc.who = coalesce(e.explorer, '')
 		WHERE e.step IN (${steps.map(() => "?").join(", ")})${planId === void 0 ? "" : " AND x.plan_id = ?"}
-		ORDER BY e.rowid`,
+		ORDER BY e.position`,
     ...steps,
     ...planId === void 0 ? [] : [planId]
   );
@@ -23422,7 +23415,7 @@ function ruleSources(store, planId) {
 function rulesNeeded(store, planId) {
   return !planRules(store, planId).rules.length && ruleSources(store, planId).some((source) => source.text !== null);
 }
-function checkedRules(reply2, sources) {
+function checkedRules(reply2, sources2) {
   if (!reply2) return { rules: [], refusals: ["The reply has no JSON array of rules."] };
   const rules = [];
   const refusals = [];
@@ -23436,8 +23429,8 @@ function checkedRules(reply2, sources) {
     }
     const item = raw;
     const source = item.source.trim();
-    if (!sources.some((name2) => source === name2 || source.startsWith(`${name2}#`))) {
-      refusals.push(`${path}/source ${JSON.stringify(source)} must name one of ${sources.join(", ")}.`);
+    if (!sources2.some((name2) => source === name2 || source.startsWith(`${name2}#`))) {
+      refusals.push(`${path}/source ${JSON.stringify(source)} must name one of ${sources2.join(", ")}.`);
       continue;
     }
     const area = item.area.trim();
@@ -23720,26 +23713,27 @@ function openExploration(store, actor, input) {
     return {
       reply: completed(opened.explorationId, {
         ...opened,
-        next: [
-          `Record each test session: checkmate record ${opened.explorationId} --explorer <name> --session <sessionId>`,
-          `Then merge and verify: checkmate explore finish ${opened.explorationId}`
-        ]
+        next: [`Log each entry: checkmate explore log ${opened.explorationId}`]
       }),
       subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`]
     };
   });
 }
-function addEvent3(store, explorationId, event2, operationId, at2) {
-  execute(
+function explorationWork(store, explorationId) {
+  return one(
     store,
-    "INSERT INTO exploration_events (exploration_id, at, step, explorer, status, detail, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    explorationId,
-    at2,
-    event2.step,
-    event2.explorer,
-    event2.status,
-    canonical(event2.detail),
-    operationId
+    "SELECT work_id FROM work WHERE type IN ('qa.explore', 'qa.follow') AND body ->> '$.input.explorationId' = ? ORDER BY rowid DESC LIMIT 1",
+    explorationId
+  )?.work_id;
+}
+function addEvent3(store, explorationId, event2, operationId, at2, workId = explorationWork(store, explorationId)) {
+  requireCondition(workId, `Exploration ${explorationId} has no work. Start a test of it first.`);
+  addRecordEvent(
+    store,
+    workId,
+    { step: event2.step, who: event2.explorer, status: event2.status, detail: event2.detail },
+    operationId,
+    at2
   );
 }
 function explorationEvents(store, explorationId) {
@@ -23749,10 +23743,11 @@ function explorationEvents(store, explorationId) {
 			CASE WHEN c.cost_usd IS NULL OR json_type(e.detail, '$.costUsd') IN ('integer','real') THEN e.detail
 				WHEN c.partial THEN json_set(e.detail, '$.costUsd', c.cost_usd, '$.costPartial', json('true'))
 				ELSE json_set(e.detail, '$.costUsd', c.cost_usd) END AS detail
-		FROM exploration_events e LEFT JOIN exploration_event_costs c
-			ON c.source_operation_id = e.operation_id AND c.step = e.step AND c.explorer = coalesce(e.explorer, '')
-		WHERE e.exploration_id = ? ORDER BY e.rowid`,
-    explorationId
+		FROM exploration_steps e LEFT JOIN work_event_costs c
+			ON c.source_operation_id = e.operation_id AND c.step = e.step AND c.who = coalesce(e.explorer, '')
+		WHERE e.exploration_id = ? AND e.step NOT IN (SELECT value FROM json_each(?)) ORDER BY e.position`,
+    explorationId,
+    JSON.stringify(workSteps)
   ).map((row2) => ({ ...row2, detail: JSON.parse(row2.detail) }));
 }
 function exploration(store, explorationId) {
@@ -24076,13 +24071,6 @@ function workEntryCount(store, explorationId, workId) {
 }
 function recordedCount(events) {
   return events.filter((item) => item.step === "record" && item.status === "completed").length;
-}
-function explorationWork(store, explorationId) {
-  return one(
-    store,
-    "SELECT work_id FROM work WHERE type IN ('qa.explore', 'qa.follow') AND body ->> '$.input.explorationId' = ? ORDER BY rowid DESC LIMIT 1",
-    explorationId
-  )?.work_id;
 }
 function phaseWork(store, explorationId, now = /* @__PURE__ */ new Date()) {
   const latest = (type) => one(
@@ -25440,7 +25428,7 @@ function recorderPrompt(build, record, saved = [], answer2, rules = []) {
   ].join("\n");
   return answer2 ? withoutName(text3) : text3;
 }
-function rulesPrompt(goal, sources, answer2) {
+function rulesPrompt(goal, sources2, answer2) {
   const text3 = [
     "Write the rules of the change that the sources below describe. Do not test.",
     "A rule is one sentence that a tester can check on the application: an action or an input, and the correct result. Write one rule for each requirement, limit, and case that the sources state. Do not add a rule that the sources do not state.",
@@ -25448,7 +25436,7 @@ function rulesPrompt(goal, sources, answer2) {
     `${replyText("rules", answer2)} Example: ${JSON.stringify(worker_rule_schema_default.examples)}`,
     "",
     `Goal: ${goal}`,
-    ...sources.flatMap((source) => [
+    ...sources2.flatMap((source) => [
       "",
       `Source ${source.name}:`,
       source.text ?? "(The record cannot read this source. Do not cite it.)"
@@ -25868,6 +25856,11 @@ function prepare(store, input, env) {
     "The host can show the ID of its current session."
   );
   const exploration2 = explorationRow(store, input.explorationId);
+  requireCondition(
+    explorationWork(store, input.explorationId),
+    `Exploration ${input.explorationId} has no test. A recorder records a session of a test.`,
+    `Start a test with checkmate explore start.`
+  );
   const stored = launchContext(store, exploration2.exploration_id, explorer, input.session);
   const harness = stored ? stored.harness ?? "claude" : selectedHarness(env);
   if (harness === "pi") requireWellFormed(!input.claudeArgs?.length, "--claude-arg is for Claude.");
@@ -26187,13 +26180,13 @@ function launchPlan(profile, input, env, savedModel2 = "", preferSaved = false, 
   }
   const harness = selectedHarness(env);
   const inheritPiTools = harness === "pi" && (input.inheritPiTools || hostSession(env) || !input.allow.length);
-  const names = explorerNames(explorers);
+  const names2 = explorerNames(explorers);
   for (const [name2, model2] of testerModels2) {
-    requireWellFormed(names.includes(name2), `Unknown tester ${name2} for this exploration.`);
+    requireWellFormed(names2.includes(name2), `Unknown tester ${name2} for this exploration.`);
     requireModel(harness, model2);
   }
   for (const [name2, effort] of testerEfforts) {
-    requireWellFormed(names.includes(name2), `Unknown tester ${name2} for this exploration.`);
+    requireWellFormed(names2.includes(name2), `Unknown tester ${name2} for this exploration.`);
     requireEffort(harness, effort);
   }
   if (harness === "pi") {
@@ -26278,8 +26271,8 @@ function topLevelNames(workspace2, ignored) {
     cwd: workspace2,
     encoding: "utf8"
   });
-  const names = status.status === 0 ? status.stdout.split("\n").filter((line) => line.startsWith("?? ")).map((line) => line.slice(3).replace(/^"|"$/g, "")) : readdirSync3(workspace2);
-  return new Set(names.filter((name2) => !ignored.includes(name2.replace(/\/$/, ""))));
+  const names2 = status.status === 0 ? status.stdout.split("\n").filter((line) => line.startsWith("?? ")).map((line) => line.slice(3).replace(/^"|"$/g, "")) : readdirSync3(workspace2);
+  return new Set(names2.filter((name2) => !ignored.includes(name2.replace(/\/$/, ""))));
 }
 async function watchStray(store, actor, explorationId, explorer, turn3, run2) {
   const ignored = [".checkmate", ...explorationToolFolders(store, explorationId)];
@@ -26315,6 +26308,7 @@ function keepWorkFiles(store, actor, explorationId, explorer, phase) {
     );
     return { reply: completed(explorationId), subjects: [`exploration:${explorationId}`] };
   });
+  report(store, actor, workItems({ step: "files", explorer, status: "completed", detail: { files: input.files } }));
 }
 function removeIfEmpty(folder) {
   if (existsSync7(folder) && !readdirSync3(folder).length) rmdirSync2(folder);
@@ -26390,11 +26384,6 @@ function startExploration(store, actor, given, env, preferSavedModel = false) {
         subjects: []
       };
     }
-    if (input.explorationId)
-      requireValidRecipes(
-        store.workspace,
-        exploration(store, input.explorationId).charter.tools.map(({ name: name2 }) => name2)
-      );
     const session = Boolean(input.session);
     const builtin = !session && routeOf(store, "qa.explore").consumer === "builtin";
     const local = builtin || session;
@@ -26403,7 +26392,7 @@ function startExploration(store, actor, given, env, preferSavedModel = false) {
     requireNoLostProcesses(store);
     requireNoBuildWait(store, input.planId);
     requireQaPlanFirst(store, input.planId);
-    const opened = input.explorationId ? finishable(store, input.explorationId) : insertExploration(store, input, operationId, at2);
+    const opened = insertExploration(store, input, operationId, at2);
     const row2 = explorationRow(store, opened.explorationId);
     const exploredProfile = targetRevision(store, row2.target_id).profile;
     requireDataFor(
@@ -26428,6 +26417,20 @@ function startExploration(store, actor, given, env, preferSavedModel = false) {
     const rules = dataRules(store.workspace, exploredProfile.reset, marker);
     if (launch.inheritPiTools && !launch.allow.length) launch.allow = ruleTokens(testerRulesText(store, "pi"));
     const toolUsers = [...explorerNames(launch.explorers), ...launch.verifier ? ["verify"] : []];
+    const workId = insertWork(store, operationId, at2, writer, {
+      type: "qa.explore",
+      subject: opened.planId,
+      input: {
+        explorationId: opened.explorationId,
+        build: opened.build,
+        instance: opened.instanceId,
+        level: launch.level,
+        testers: launch.explorers
+      },
+      dedupeKey: key2,
+      deadlineSeconds: null,
+      attempts: 1
+    }).body.workId;
     addEvent3(
       store,
       opened.explorationId,
@@ -26445,26 +26448,13 @@ function startExploration(store, actor, given, env, preferSavedModel = false) {
         }
       },
       operationId,
-      at2
+      at2,
+      workId
     );
-    const workId = insertWork(store, operationId, at2, writer, {
-      type: "qa.explore",
-      subject: opened.planId,
-      input: {
-        explorationId: opened.explorationId,
-        build: opened.build,
-        instance: opened.instanceId,
-        level: launch.level,
-        testers: launch.explorers
-      },
-      dedupeKey: key2,
-      deadlineSeconds: null,
-      attempts: 1
-    }).body.workId;
     if (builtin) reserved = reserveRunner(store.workspace, workId, 0);
     return {
       reply: startReply(store, opened.explorationId, launch, { workId, recorded: true }, local),
-      subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`, workId]
+      subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`, `work:${workId}`]
     };
   });
   return withRunner(store, reply2, { ...env, CHECKMATE_ACTOR: actor }, reserved);
@@ -26478,19 +26468,6 @@ function requestEnv(store, env, type) {
   const services = servicesSetting(store);
   const route2 = services.types[type] ?? services.qa;
   return route2.consumer === "builtin" && route2.harness ? { ...env, CHECKMATE_HARNESS: route2.harness } : env;
-}
-function finishable(store, explorationId) {
-  const row2 = explorationRow(store, explorationId);
-  requireCondition(
-    !startOf(explorationEvents(store, explorationId)),
-    `Exploration ${explorationId} has started already.`,
-    `Run checkmate explore wait ${explorationId}.`
-  );
-  return { explorationId, planId: row2.plan_id, build: row2.build, mode: row2.mode, instanceId: row2.instance_id };
-}
-function finishExploration(store, actor, input, env) {
-  const row2 = explorationRow(store, input.explorationId);
-  return startExploration(store, actor, { ...input, planId: row2.plan_id, build: row2.build, explorers: 0 }, env);
 }
 function event(store, actor, explorationId, item) {
   write(store, { actor, command: `explore ${item.step}`, subject: explorationId, input: item }, (operationId, at2) => {
@@ -26517,14 +26494,21 @@ function usageItems(detail) {
   };
   return Object.keys(usage2).length ? [{ kind: "usage", ...usage2 }] : [];
 }
+function activityItem(explorer, text3) {
+  const line = text3.replace(/\s+/g, " ").trim().slice(0, 500);
+  return line ? [{ kind: "activity", ...explorer ? { who: explorer } : {}, text: line }] : [];
+}
+var names = (value2) => Array.isArray(value2) ? value2.map((item) => String(item?.name ?? item)) : [];
 function workItems(item) {
   const { step, explorer, status, detail } = item;
   if (step === "supervisor" || step === "child")
     return typeof detail.pid === "number" && typeof detail.born === "number" ? [{ kind: "process", pid: detail.pid, born: String(detail.born) }] : [];
-  if (step === "activity") {
-    const text3 = typeof detail.activity === "string" ? detail.activity.replace(/\s+/g, " ").trim().slice(0, 500) : "";
-    return text3 ? [{ kind: "activity", ...explorer ? { who: explorer } : {}, text: text3 }] : [];
-  }
+  if (step === "activity") return activityItem(explorer, typeof detail.activity === "string" ? detail.activity : "");
+  if (step === "files" && names(detail.files).length)
+    return activityItem(explorer, `Kept ${names(detail.files).join(", ")}.`);
+  if (step === "stray" && names(detail.names).length)
+    return activityItem(explorer, `New top-level files in the workspace: ${names(detail.names).join(", ")}.`);
+  if (step === "stop") return [{ kind: "step", step, ...explorer ? { who: explorer } : {}, status: "skipped" }];
   if (!stepItems.includes(step)) return [];
   return [
     { kind: "step", step, ...explorer ? { who: explorer } : {}, status: itemStatus[status] ?? "failed" },
@@ -26896,8 +26880,8 @@ async function mergeReports(store, actor, explorationId, launch, env, after = 0)
 async function deriveRules(store, actor, explorationId, launch, env) {
   const opened = exploration(store, explorationId);
   if (!rulesNeeded(store, opened.plan_id)) return;
-  const sources = ruleSources(store, opened.plan_id);
-  const names = sources.filter((source) => source.text !== null).map((source) => source.name);
+  const sources2 = ruleSources(store, opened.plan_id);
+  const names2 = sources2.filter((source) => source.text !== null).map((source) => source.name);
   const session = randomUUID4();
   const call2 = (args, prompt2) => {
     stopIfAborted();
@@ -26914,12 +26898,12 @@ async function deriveRules(store, actor, explorationId, launch, env) {
       context2.harness
     );
   };
-  const calls = [await call2(["--session-id", session], rulesPrompt(opened.charter.goal, sources))];
-  const first = checkedRules(replyArray(calls[0].result), names);
+  const calls = [await call2(["--session-id", session], rulesPrompt(opened.charter.goal, sources2))];
+  const first = checkedRules(replyArray(calls[0].result), names2);
   let checked = first;
   if (!calls[0].failure && first.refusals.length) {
     calls.push(await call2(["--resume", session], rulesRepairPrompt(first.refusals)));
-    const again = checkedRules(replyArray(calls[1].result), names);
+    const again = checkedRules(replyArray(calls[1].result), names2);
     if (again.rules.length) checked = again;
   }
   const failure = calls.find((item2) => item2.failure)?.failure;
@@ -27048,14 +27032,18 @@ function storeFindings(store, actor, explorationId) {
     return { runId: null, reason: error instanceof Error ? error.message : String(error) };
   }
 }
-function endStoppedTesters(store, explorationId, done) {
+function endStoppedTesters(store, actor, explorationId, done, reported) {
   const events = explorationEvents(store, explorationId);
   for (const item of events) {
     const pid = item.detail.pid;
     if (item.step !== "child" || !item.explorer || typeof pid !== "number" || done.has(pid)) continue;
-    if (!testerStopOf(events, item.explorer)) continue;
+    const stop = testerStopOf(events, item.explorer);
+    if (!stop) continue;
     done.add(pid);
     endHeld(pid);
+    if (reported.has(item.explorer)) continue;
+    reported.add(item.explorer);
+    report(store, actor, workItems(stop));
   }
 }
 async function driveWork(run2) {
@@ -27068,9 +27056,10 @@ async function driveWork(run2) {
   claim = { token: run2.token, seq: 0, signal: run2.signal };
   let heartbeat;
   const stopped = /* @__PURE__ */ new Set();
+  const stopReported = /* @__PURE__ */ new Set();
   const stops = setInterval(() => {
     try {
-      endStoppedTesters(store, explorationId, stopped);
+      endStoppedTesters(store, actor, explorationId, stopped, stopReported);
     } catch (error) {
       logUnlessLost(store, error);
     }
@@ -27357,7 +27346,6 @@ function startFollow(store, actor, input, env) {
       "Give the tool rules of the explorers with --allow, for example --allow Read --allow Bash",
       "The host owns the permissions. Without the review UI, an explorer cannot answer a permission prompt."
     );
-    addEvent3(store, id2, { step: "follow", explorer: null, status: "started", detail: plan }, operationId, at2);
     const workId = insertWork(store, operationId, at2, writer, {
       type: "qa.follow",
       subject: row2.plan_id,
@@ -27366,17 +27354,25 @@ function startFollow(store, actor, input, env) {
       deadlineSeconds: null,
       attempts: 1
     }).body.workId;
+    addEvent3(
+      store,
+      id2,
+      { step: "follow", explorer: null, status: "started", detail: plan },
+      operationId,
+      at2,
+      workId
+    );
     if (builtin && !session) reserved = reserveRunner(store.workspace, workId, 0);
     return {
       reply: followReply(store, id2, plan, session, { workId, recorded: true }, local),
-      subjects: [`exploration:${id2}`, `plan:${row2.plan_id}`, workId]
+      subjects: [`exploration:${id2}`, `plan:${row2.plan_id}`, `work:${workId}`]
     };
   });
   return withRunner(store, reply2, { ...env, CHECKMATE_ACTOR: actor, CHECKMATE_HARNESS: harness }, reserved);
 }
 function followSessions(events) {
-  const names = [...new Set(events.flatMap((item) => item.explorer ? [item.explorer] : []))];
-  return names.map((explorer) => {
+  const names2 = [...new Set(events.flatMap((item) => item.explorer ? [item.explorer] : []))];
+  return names2.map((explorer) => {
     const own = events.filter((item) => item.explorer === explorer);
     const last = (step) => own.filter((item) => item.step === step).at(-1);
     const session = last("launch")?.detail.session ?? last("record")?.detail.session;
@@ -27619,7 +27615,7 @@ function recordStop(store, actor, input) {
         actor: who,
         ...open ? { workId: work } : {}
       }),
-      subjects: [`exploration:${id2}`, `plan:${row2.plan_id}`, ...open ? [work] : []]
+      subjects: [`exploration:${id2}`, `plan:${row2.plan_id}`, ...open ? [`work:${work}`] : []]
     };
   });
 }
@@ -27812,13 +27808,13 @@ function explorationStatus(store, explorationId) {
   const charter = JSON.parse(row2.charter);
   const work = phaseWork(store, explorationId);
   const state = stateOf(events, work);
-  const names = [...new Set(events.flatMap((item) => item.explorer ? [item.explorer] : []))];
+  const names2 = [...new Set(events.flatMap((item) => item.explorer ? [item.explorer] : []))];
   const runModels = observedModels(
     events.filter(
       ({ explorer, step }) => ["rules", "merge", "verify"].includes(step) || step === "end" && explorer && !launch?.testerModels?.[explorer]
     )
   );
-  const explorers = names.map((explorer) => {
+  const explorers = names2.map((explorer) => {
     const own = events.filter((item) => item.explorer === explorer);
     const last = (step) => own.filter((item) => item.step === step).at(-1);
     const end = last("end");
@@ -28112,16 +28108,16 @@ function rows(store, planId, askerId) {
   const exploration2 = all(
     store,
     `SELECT e.exploration_id AS asker_id, 0 AS from_request, x.plan_id, e.at, e.step, e.explorer, e.status, e.detail
-		FROM exploration_events e JOIN explorations x ON x.exploration_id = e.exploration_id
-		WHERE ${wanted} AND (?1 IS NULL OR x.plan_id = ?1) AND (?2 IS NULL OR e.exploration_id = ?2) ORDER BY e.rowid`,
+		FROM exploration_steps e JOIN explorations x ON x.exploration_id = e.exploration_id
+		WHERE ${wanted} AND (?1 IS NULL OR x.plan_id = ?1) AND (?2 IS NULL OR e.exploration_id = ?2) ORDER BY e.position`,
     planId ?? null,
     askerId ?? null
   );
   const request3 = all(
     store,
     `SELECT e.request_id AS asker_id, 1 AS from_request, json_extract(r.context, '$.planId') AS plan_id, e.at, e.step, NULL AS explorer, e.status, e.detail
-		FROM request_events e JOIN requests r ON r.request_id = e.request_id
-		WHERE ${wanted} AND (?1 IS NULL OR json_extract(r.context, '$.planId') = ?1) AND (?2 IS NULL OR e.request_id = ?2) ORDER BY e.rowid`,
+		FROM turn_steps e JOIN requests r ON r.request_id = e.request_id
+		WHERE ${wanted} AND (?1 IS NULL OR json_extract(r.context, '$.planId') = ?1) AND (?2 IS NULL OR e.request_id = ?2) ORDER BY e.position`,
     planId ?? null,
     askerId ?? null
   );
@@ -28249,8 +28245,8 @@ function findPermission(store, askerId, requestId2) {
   return found;
 }
 function nextRequestId(store, askerId) {
-  const table3 = isRequestId(store, askerId) ? "request_events" : "exploration_events";
-  const column2 = table3 === "request_events" ? "request_id" : "exploration_id";
+  const table3 = isRequestId(store, askerId) ? "turn_steps" : "exploration_steps";
+  const column2 = table3 === "turn_steps" ? "request_id" : "exploration_id";
   const count2 = one(
     store,
     `SELECT count(*) AS count FROM ${table3} WHERE ${column2} = ? AND step = '${requestStep}'`,
@@ -28292,7 +28288,7 @@ function requestPermission(store, input) {
   const fromRequest = isRequestId(store, input.askerId);
   const tester = fromRequest || one(
     store,
-    "SELECT 1 FROM exploration_events WHERE exploration_id = ? AND step = 'launch' AND explorer = ?",
+    "SELECT 1 FROM exploration_steps WHERE exploration_id = ? AND step = 'launch' AND explorer = ?",
     input.askerId,
     input.who
   ) === void 0 ? null : input.who;
@@ -28367,7 +28363,8 @@ function requestPermission(store, input) {
       dedupeKey: permitWait(input.askerId, id2).key,
       attempts: 10,
       deadlineSeconds: holdSeconds,
-      cause: null
+      // The work of the asker: the test of the exploration, or the chat turn.
+      cause: (fromRequest ? turnWork(store, input.askerId) : explorationWork(store, input.askerId)) ?? null
     }).body.workId : null;
     const deadline = held2 ? new Date(Date.parse(at2) + holdSeconds * 1e3).toISOString() : null;
     return {
@@ -28375,7 +28372,7 @@ function requestPermission(store, input) {
       subjects: [
         fromRequest ? `request:${input.askerId}` : `exploration:${input.askerId}`,
         "permissions",
-        ...work ? [work] : []
+        ...work ? [`work:${work}`] : []
       ]
     };
   }).data;
@@ -28430,7 +28427,7 @@ function decidePermission(store, actor, input, stop) {
     decideWork(store, work.workId, operationId, at2, who, { command: operation.command, decision: choice3 });
     return {
       reply: completed(request3.askerId, { requestId: request3.id, decision: choice3, who: request3.tester }),
-      subjects: [...subjectsOf(request3), work.workId]
+      subjects: [...subjectsOf(request3), `work:${work.workId}`]
     };
   });
   if (choice3 === "stop") stop(reply2.data.who ?? void 0, reason);
@@ -28453,7 +28450,7 @@ function closePermission(store, askerId, requestId2, cause) {
       const withdrawn = work && withdrawWork(store, work.workId, operationId, at2, "checkmate", closedText[cause]);
       return {
         reply: completed(askerId, { closed: true }),
-        subjects: [...subjectsOf(request3), ...withdrawn ? [withdrawn.workId] : []]
+        subjects: [...subjectsOf(request3), ...withdrawn ? [`work:${withdrawn.workId}`] : []]
       };
     }
   ).data.closed;
@@ -28499,9 +28496,9 @@ function stoppedSince(store, request3) {
   if (request3.fromRequest) return requestStopped(store, request3.askerId);
   return one(
     store,
-    `SELECT 1 FROM exploration_events WHERE exploration_id = ?
+    `SELECT 1 FROM exploration_steps WHERE exploration_id = ?
 			AND (step = 'follow' OR (step = 'stop' AND (explorer IS NULL OR explorer = ?)))
-			AND rowid > (SELECT rowid FROM exploration_events WHERE exploration_id = ? AND step = '${requestStep}' AND json_extract(detail, '$.id') = ?)`,
+			AND position > (SELECT position FROM exploration_steps WHERE exploration_id = ? AND step = '${requestStep}' AND json_extract(detail, '$.id') = ?)`,
     request3.askerId,
     request3.who,
     request3.askerId,
@@ -28524,11 +28521,14 @@ function approvalLabel(state) {
   if (state.rejected) return "rejected";
   return state.policy === "required" ? "pending" : "not_required";
 }
-function latestRevisionRows(store) {
+function latestRevisionRows(store, planIds) {
   return all(
     store,
     `SELECT p.plan_id, p.revision, p.sha256, p.body, o.at, o.actor FROM latest_plans p
-		JOIN operations o ON o.id = p.operation_id ORDER BY p.plan_id`
+		JOIN operations o ON o.id = p.operation_id
+		WHERE ? IS NULL OR p.plan_id IN (SELECT value FROM json_each(?)) ORDER BY p.plan_id`,
+    planIds ? JSON.stringify(planIds) : null,
+    planIds ? JSON.stringify(planIds) : null
   );
 }
 function parsedRevision(row2) {
@@ -28555,7 +28555,16 @@ function planSummary(plan) {
   const open = plan.gaps.filter((gap) => gap.status === "open").length;
   return `${plan.tests.length} tests: ${count2("ready")} ready, ${count2("blocked")} blocked, ${count2("deferred")} deferred; ${open} open gaps`;
 }
-function planWaits(store, planId, row2, explored) {
+var waitCategories = ["gaps", "plans", "results", "claims"];
+function planWaits(store, planId, row2, explored, categories) {
+  return {
+    gaps: categories.has("gaps") ? gapWaits(store, planId, row2, explored) : [],
+    plans: categories.has("plans") ? approveWaits(store, planId, row2) : [],
+    results: categories.has("results") && row2 ? resultWaits(store, row2) : [],
+    claims: categories.has("claims") ? claimWaits(store, planId, explored) : []
+  };
+}
+function gapWaits(store, planId, row2, explored) {
   const pending = new Set(
     all(
       store,
@@ -28598,7 +28607,10 @@ function planWaits(store, planId, row2, explored) {
     explorationId: question.explorationId,
     key: answerWait(planId, question.id).key
   })) : [];
-  const claims = explored ? mergedClaims(store, planId).filter((claim3) => claim3.open && oracleStates.includes(claim3.state)).map((claim3) => ({
+  return [...planGaps, ...questions];
+}
+function claimWaits(store, planId, explored) {
+  return explored ? mergedClaims(store, planId).filter((claim3) => claim3.open && oracleStates.includes(claim3.state)).map((claim3) => ({
     planId,
     claimId: claim3.id,
     explorationId: claim3.explorationId,
@@ -28608,7 +28620,9 @@ function planWaits(store, planId, row2, explored) {
     reason: claim3.reason,
     key: triageWait(planId, claim3.id).key
   })) : [];
-  const plans = row2 && approvalLabel(planApproval(store, row2.plan, row2.sha256)) === "pending" ? [
+}
+function approveWaits(store, planId, row2) {
+  return row2 && approvalLabel(planApproval(store, row2.plan, row2.sha256)) === "pending" ? [
     {
       planId,
       revision: row2.revision,
@@ -28619,7 +28633,6 @@ function planWaits(store, planId, row2, explored) {
       key: approveWait(planId, row2.revision, row2.sha256).key
     }
   ] : [];
-  return { gaps: [...planGaps, ...questions], plans, results: row2 ? resultWaits(store, row2) : [], claims };
 }
 function undecidedRuns(store, planId) {
   return all(
@@ -28654,16 +28667,26 @@ function resultWaits(store, row2) {
 function reasonOf(error) {
   return error instanceof Error ? error.message : String(error);
 }
-function oracleWaits(store) {
+function oracleWaits(store, scope) {
   const found = { gaps: [], plans: [], results: [], claims: [] };
   const problems = [];
+  const every = new Set(waitCategories);
   try {
-    const revisions = new Map(latestRevisionRows(store).map((row2) => [row2.plan_id, row2]));
-    const explored = new Set(exploredPlans(store));
-    for (const planId of [.../* @__PURE__ */ new Set([...revisions.keys(), ...explored])].sort()) {
+    const revisions = new Map(
+      latestRevisionRows(store, scope && [...scope.keys()]).map((row2) => [row2.plan_id, row2])
+    );
+    const explored = new Set(exploredPlans(store, scope && [...scope.keys()]));
+    const planIds = scope ? [...scope.keys()] : [.../* @__PURE__ */ new Set([...revisions.keys(), ...explored])];
+    for (const planId of planIds.sort()) {
       try {
         const row2 = revisions.get(planId);
-        const waits = planWaits(store, planId, row2 && parsedRevision(row2), explored.has(planId));
+        const waits = planWaits(
+          store,
+          planId,
+          row2 && parsedRevision(row2),
+          explored.has(planId),
+          scope?.get(planId) ?? every
+        );
         found.gaps.push(...waits.gaps);
         found.plans.push(...waits.plans);
         found.results.push(...waits.results);
@@ -28711,7 +28734,7 @@ function inbox(store) {
       if (work) return [{ ...item, work }];
       problems.push({
         planId: item.planId,
-        reason: `${name2(item)} has no oracle work. The next write requests it.`
+        reason: `${name2(item)} has no oracle work. The next change of plan ${item.planId} requests it.`
       });
     } catch (error) {
       problems.push({
@@ -28852,10 +28875,14 @@ function planHistory(store, planId) {
   }));
 }
 var roles = ["oracle", "qa", "factory", "none"];
-function exploredPlans(store) {
-  return all(store, "SELECT DISTINCT plan_id FROM explorations ORDER BY plan_id").map(
-    (row2) => row2.plan_id
-  );
+function exploredPlans(store, planIds) {
+  return all(
+    store,
+    `SELECT DISTINCT plan_id FROM explorations
+		WHERE ? IS NULL OR plan_id IN (SELECT value FROM json_each(?)) ORDER BY plan_id`,
+    planIds ? JSON.stringify(planIds) : null,
+    planIds ? JSON.stringify(planIds) : null
+  ).map((row2) => row2.plan_id);
 }
 var runningExploration = ["starting", "testing", "recording", "verifying", "following"];
 function mergedUpTo(events) {
@@ -29673,10 +29700,10 @@ function checkStatus(store, planId) {
         waiting.map((run2) => `${run2.runId} on build ${run2.build} waits for acceptance`),
         waiting.map((run2) => `checkmate result accept ${run2.runId} --rationale "<why>"`)
       );
-    const names = supplying.map((run2) => run2.runId).join(", ");
+    const names2 = supplying.map((run2) => run2.runId).join(", ");
     if (supplying.every((run2) => run2.acceptance === "approved"))
-      return loop("accepted", "none", [`${names} ${supplying.length === 1 ? "is" : "are"} accepted`], []);
-    return loop("passed", "none", [`${names} passed. Result acceptance is not required`], []);
+      return loop("accepted", "none", [`${names2} ${supplying.length === 1 ? "is" : "are"} accepted`], []);
+    return loop("passed", "none", [`${names2} passed. Result acceptance is not required`], []);
   };
   const loopState2 = state();
   loopState2.why = [
@@ -30095,12 +30122,12 @@ function listQuery(query, columns, defaults) {
   requireChoice(direction, ["asc", "desc"], "sort direction");
   return { limit, offset, sort, direction, q: query.q?.trim().toLowerCase() ?? "" };
 }
-function filterValue(filters, names) {
+function filterValue(filters, names2) {
   const values = {};
   for (const [name2, value2] of Object.entries(filters ?? {})) {
     if (value2 === void 0 || value2 === "") continue;
-    requireCondition(name2 in names, `Unknown filter: ${name2}. Use: ${Object.keys(names).join(", ")}.`);
-    const choices2 = names[name2];
+    requireCondition(name2 in names2, `Unknown filter: ${name2}. Use: ${Object.keys(names2).join(", ")}.`);
+    const choices2 = names2[name2];
     if (choices2) requireChoice(value2, choices2, `${name2} filter`);
     values[name2] = value2;
   }
@@ -30422,13 +30449,13 @@ function isField(value2, field2) {
   return typeof value2 === "string" && value2 !== "";
 }
 function checkedInput(type, value2, fields) {
-  const names = Object.keys(fields);
+  const names2 = Object.keys(fields);
   const record = value2 ?? {};
   requireWellFormed(
-    typeof value2 === "object" && value2 !== null && !Array.isArray(value2) && Object.keys(record).length === names.length && names.every((name2) => Object.hasOwn(record, name2) && isField(record[name2], fields[name2])),
-    `The input of ${type} needs exactly these fields: ${names.join(", ")}.`
+    typeof value2 === "object" && value2 !== null && !Array.isArray(value2) && Object.keys(record).length === names2.length && names2.every((name2) => Object.hasOwn(record, name2) && isField(record[name2], fields[name2])),
+    `The input of ${type} needs exactly these fields: ${names2.join(", ")}.`
   );
-  return Object.fromEntries(names.map((name2) => [name2, record[name2]]));
+  return Object.fromEntries(names2.map((name2) => [name2, record[name2]]));
 }
 function oracleAnswerInput(value2) {
   return checkedInput("oracle.answer", value2, { planId: "text", gapId: "text" });
@@ -30450,8 +30477,14 @@ function oracleCheck(_store, work) {
     `Oracle work is finished by its decision command: ${decisionCommands[work.type].join(", ")}. Run it under this claim.`
   ];
 }
-function currentWaits(store) {
-  const waits = oracleWaits(store);
+var categoryOf = {
+  "oracle.answer": "gaps",
+  "oracle.approve": "plans",
+  "oracle.accept": "results",
+  "oracle.triage": "claims"
+};
+function currentWaits(store, scope) {
+  const waits = oracleWaits(store, scope);
   const found = [
     ...waits.gaps.map((gap) => ({
       type: "oracle.answer",
@@ -30480,6 +30513,115 @@ function currentWaits(store) {
   ];
   return { waits: new Map(found.map((wait) => [wait.key, wait])), problems: waits.problems };
 }
+var all4 = ["gaps", "plans", "results", "claims"];
+var runPlan = (row2) => `(SELECT plan_id FROM runs WHERE run_id = ${row2}.run_id)`;
+var explorationPlan = (row2) => `(SELECT plan_id FROM explorations WHERE exploration_id = ${row2}.exploration_id)`;
+var resultStep = (row2) => [
+  {
+    plan: runPlan(row2),
+    categories: ["gaps", "results"],
+    when: `EXISTS (SELECT 1 FROM results WHERE run_id = ${row2}.run_id)`
+  }
+];
+var sources = {
+  plan_requests: (row2) => [{ plan: `${row2}.plan_id`, categories: all4 }],
+  plan_revisions: (row2) => [{ plan: `${row2}.plan_id`, categories: all4 }],
+  decisions: (row2) => [{ plan: `${row2}.plan_id`, categories: ["gaps"] }],
+  approvals: (row2) => [
+    {
+      plan: `substr(${row2}.subject_id, 1, instr(${row2}.subject_id, '@') - 1)`,
+      categories: ["plans"],
+      when: `${row2}.subject_kind = 'plan'`
+    },
+    {
+      plan: `(SELECT plan_id FROM runs WHERE run_id = ${row2}.subject_id)`,
+      categories: ["results"],
+      when: `${row2}.subject_kind = 'result'`
+    },
+    {
+      plan: `substr(${row2}.subject_id, 1, instr(${row2}.subject_id, ':') - 1)`,
+      categories: ["claims"],
+      when: `${row2}.subject_kind = 'claim'`
+    }
+  ],
+  runs: (row2) => [{ plan: `${row2}.plan_id`, categories: ["gaps", "results"] }],
+  results: (row2) => [{ plan: runPlan(row2), categories: ["gaps", "results"] }],
+  run_gaps: (row2) => [{ plan: runPlan(row2), categories: ["gaps"] }],
+  assertion_results: resultStep,
+  outcomes: resultStep,
+  evidence: resultStep,
+  findings: resultStep,
+  assertion_corrections: resultStep,
+  explorations: (row2) => [{ plan: `${row2}.plan_id`, categories: ["gaps", "claims"] }],
+  journal_entries: (row2) => [{ plan: explorationPlan(row2), categories: ["gaps", "claims"] }],
+  plan_builds: (row2) => [{ plan: `${row2}.plan_id`, categories: ["gaps", "claims"] }],
+  // A claim reads its Factory fix work, and a question or a claim reads the end steps of an exploration.
+  work: (row2) => [{ plan: `${row2}.subject`, categories: ["claims"], when: `${row2}.type = 'factory.fix'` }],
+  work_events: (row2) => [
+    {
+      plan: `(SELECT subject FROM work WHERE work_id = ${row2}.work_id)`,
+      categories: ["claims"],
+      when: `(SELECT type FROM work WHERE work_id = ${row2}.work_id) = 'factory.fix' AND ${row2}.step != 'progress'`
+    },
+    {
+      plan: `(SELECT subject FROM work WHERE work_id = ${row2}.work_id)`,
+      categories: ["gaps", "claims"],
+      when: `(SELECT type FROM work WHERE work_id = ${row2}.work_id) IN ('qa.explore', 'qa.follow') AND ${row2}.step IN ('done', 'follow', 'followed')`
+    }
+  ],
+  operations: () => [],
+  blobs: () => [],
+  run_attempts: () => [],
+  plan_promotions: () => [],
+  plan_rules: () => [],
+  plan_modes: () => [],
+  requests: () => [],
+  work_event_costs: () => [],
+  resources: () => [],
+  resource_retirements: () => [],
+  leases: () => [],
+  lease_events: () => []
+};
+function watchChanges(store) {
+  store.db.exec("CREATE TEMP TABLE IF NOT EXISTS oracle_scope (plan_id TEXT, category TEXT)");
+  const tables2 = all(
+    store,
+    "SELECT name FROM main.sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+  );
+  for (const { name: name2 } of tables2)
+    for (const [event2, row2] of [
+      ["INSERT", "NEW"],
+      ["UPDATE", "NEW"],
+      ["DELETE", "OLD"]
+    ]) {
+      const found = sources[name2]?.(row2) ?? [{ plan: "NULL", categories: [] }];
+      found.forEach(
+        (source, index2) => store.db.exec(
+          `CREATE TEMP TRIGGER IF NOT EXISTS oracle_scope_${name2}_${event2}_${index2} AFTER ${event2} ON main.${name2}
+					${source.when ? `WHEN ${source.when}` : ""}
+					BEGIN INSERT INTO oracle_scope SELECT ${source.plan}, value FROM json_each('${JSON.stringify(source.categories.length ? source.categories : [null])}'); END`
+        )
+      );
+    }
+}
+function changedScope(store) {
+  const rows3 = all(
+    store,
+    `SELECT plan_id, category FROM oracle_scope
+		UNION SELECT subject, 'claims' FROM work w WHERE type = 'factory.fix' AND NOT EXISTS (SELECT 1 FROM work_events e
+			WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled'))`
+  );
+  execute(store, "DELETE FROM oracle_scope");
+  if (rows3.some((row2) => row2.plan_id === null || row2.category === null)) return void 0;
+  const scope = /* @__PURE__ */ new Map();
+  for (const row2 of rows3) scope.set(row2.plan_id, (scope.get(row2.plan_id) ?? /* @__PURE__ */ new Set()).add(row2.category));
+  return scope;
+}
+function inScope(scope, work) {
+  if (!scope) return true;
+  const planId = work.input?.planId;
+  return typeof planId === "string" && Boolean(scope.get(planId)?.has(categoryOf[work.type]));
+}
 function isolated(store, change) {
   store.db.exec("SAVEPOINT oracle_work");
   try {
@@ -30497,9 +30639,11 @@ function underivable(problems, work) {
 function syncOracleWork(store, _operation, operationId, at2, actor) {
   const now = new Date(at2);
   isolated(store, () => settlePending(store, operationId, at2, "oracle"));
-  const { waits, problems } = currentWaits(store);
-  const kept = keptWork(store, waitTypes, now);
-  const held2 = new Set(kept.map((work) => work.dedupeKey));
+  const scope = changedScope(store);
+  if (scope?.size === 0) return;
+  const { waits, problems } = currentWaits(store, scope);
+  const kept = keptWork(store, waitTypes, now, scope && [...scope.keys()]).filter((work) => inScope(scope, work));
+  const held2 = heldKeys(store, waitTypes, [...waits.keys()]);
   for (const wait of waits.values())
     if (!held2.has(wait.key))
       isolated(
@@ -30527,8 +30671,9 @@ function syncOracleWork(store, _operation, operationId, at2, actor) {
       )
     );
   }
+  execute(store, "DELETE FROM oracle_scope");
 }
-onWrite(syncOracleWork);
+onWrite(syncOracleWork, watchChanges);
 
 // plugin/src/action-tools.ts
 import { readFileSync as readFileSync11 } from "node:fs";
@@ -30539,8 +30684,8 @@ import { spawnSync as spawnSync8 } from "node:child_process";
 import { resolve as resolve4 } from "node:path";
 var testModes = actions_schema_default.properties.start_test.properties.mode.enum;
 var storedTestsNone = "none, testers use earlier results when available";
-function changeObjective(sources) {
-  return `Test the change that ${sources.join(", ")} describes.`;
+function changeObjective(sources2) {
+  return `Test the change that ${sources2.join(", ")} describes.`;
 }
 function hasRequest(store, planId) {
   return Boolean(one(store, "SELECT 1 FROM plan_requests WHERE plan_id = ?", planId));
@@ -30605,14 +30750,14 @@ function chosenTarget(store, actor, input, env, assumed) {
   return set.data.targetId;
 }
 function openRequest(store, actor, input, env, assumed, build) {
-  const sources = input.sources ?? [];
+  const sources2 = input.sources ?? [];
   requireWellFormed(
-    input.objective || sources.length,
+    input.objective || sources2.length,
     `Unknown plan: ${input.planId}. Give the ticket or the criteria file with --source.`,
     `checkmate test ${input.planId} --source <ticket file>`
   );
   const targetId = chosenTarget(store, actor, input, env, assumed);
-  const objective = input.objective ?? changeObjective(sources);
+  const objective = input.objective ?? changeObjective(sources2);
   if (!input.objective) assumed.push(`objective=${objective}`);
   const revision = targetRevision(store, targetId).revision;
   const opened = openPlan(store, actor, {
@@ -30620,7 +30765,7 @@ function openRequest(store, actor, input, env, assumed, build) {
     target: `${targetId}@${revision}`,
     request: {
       objective,
-      context: { sources, ...input.instructions ? { instructions: input.instructions } : {} },
+      context: { sources: sources2, ...input.instructions ? { instructions: input.instructions } : {} },
       ...build === void 0 ? {} : { build }
     }
   });
@@ -30660,20 +30805,20 @@ function runTest(store, actor, given, env, preferSavedModel = false) {
   }
   const newRequest = !hasRequest(store, input.planId);
   if (newRequest) {
-    const sources = input.sources ?? [];
+    const sources2 = input.sources ?? [];
     requireWellFormed(
-      input.objective || sources.length,
+      input.objective || sources2.length,
       `Unknown plan: ${input.planId}. Give the ticket or the criteria file with --source.`,
       `checkmate test ${input.planId} --source <ticket file>`
     );
     requireWellFormed(
-      sources.length,
+      sources2.length,
       "A plan request needs requirements or context sources",
       `Give --source <ticket file>.`
     );
     validate("plan-request", {
-      objective: input.objective ?? changeObjective(sources),
-      context: { sources, ...input.instructions ? { instructions: input.instructions } : {} }
+      objective: input.objective ?? changeObjective(sources2),
+      context: { sources: sources2, ...input.instructions ? { instructions: input.instructions } : {} }
     });
   }
   const base2 = input.since ? void 0 : upstreamBase(resolve4(store.workspace, input.repo ?? "."));
@@ -31076,11 +31221,11 @@ function answerNext(store, actor, explorationId, actions2, word, held2, seen = 0
   );
 }
 function requireStillDue(store, explorationId, actions2, seen) {
-  const names = new Set(actions2.map((action2) => action2.name));
+  const names2 = new Set(actions2.map((action2) => action2.name));
   const later = explorationEvents(store, explorationId).slice(seen);
   requireCondition(
     !later.some(
-      (item) => names.has(ownerOf(item) ?? "") || ["follow", "followed", "done", "stop"].includes(item.step)
+      (item) => names2.has(ownerOf(item) ?? "") || ["follow", "followed", "done", "stop"].includes(item.step)
     ),
     `Another call changed the steps of exploration ${explorationId} first.`,
     `Run checkmate explore next ${explorationId} again.`
@@ -31426,7 +31571,7 @@ function pauseRun(store, actor, explorationId, reason, env) {
     })
   );
 }
-function stepsStarted(store, actor, explorationId, names, env) {
+function stepsStarted(store, actor, explorationId, names2, env) {
   const host = requireHostSession(store, env, "explore started", explorationId);
   const events = explorationEvents(store, explorationId);
   sessionLaunch(events, explorationId);
@@ -31445,16 +31590,16 @@ function stepsStarted(store, actor, explorationId, names, env) {
     };
     return write(
       store,
-      { actor, command: "explore started", subject: explorationId, input: { explorationId, names } },
+      { actor, command: "explore started", subject: explorationId, input: { explorationId, names: names2 } },
       (operationId, at2) => {
         const phase = phaseOf2(explorationEvents(store, explorationId));
-        const wrong = names.filter((name2) => !given(name2));
+        const wrong = names2.filter((name2) => !given(name2));
         requireCondition(
           !wrong.length,
           `No given step waits to start for ${wrong.join(", ")} in exploration ${explorationId}.`,
           runningSteps(phase?.events ?? []).length ? `The steps that run: ${runningSteps(phase.events).join(", ")}. Give only the names of the actions that you sent.` : `Run checkmate explore next ${explorationId}.`
         );
-        for (const name2 of names) {
+        for (const name2 of names2) {
           const action2 = given(name2);
           addEvent3(
             store,
@@ -31470,7 +31615,7 @@ function stepsStarted(store, actor, explorationId, names, env) {
           );
         }
         return {
-          reply: completed(explorationId, { explorationId, started: names }),
+          reply: completed(explorationId, { explorationId, started: names2 }),
           subjects: [`exploration:${explorationId}`]
         };
       }
@@ -31582,9 +31727,9 @@ function readText2(store, path) {
 function rulesDone(store, actor, explorationId, own, base2, failed2) {
   const round = own.at(-1).detail.round;
   const plan = explorationRow(store, explorationId).plan_id;
-  const names = ruleSources(store, plan).filter((source) => source.text !== null).map((source) => source.name);
+  const names2 = ruleSources(store, plan).filter((source) => source.text !== null).map((source) => source.name);
   const answer2 = `${workFolder(explorationId)}/rules/answer.json`;
-  const checked = failed2 ? { rules: [], refusals: [] } : checkedRules(replyArray(readText2(store, answer2)), names);
+  const checked = failed2 ? { rules: [], refusals: [] } : checkedRules(replyArray(readText2(store, answer2)), names2);
   if (!failed2 && round === "rules" && checked.refusals.length)
     return addOutcome(store, actor, explorationId, {
       step: "rules-round",
@@ -33078,17 +33223,17 @@ function toolStatus(workspace2, request3, profile) {
 }
 function contextLines(execution, workspace2, tools) {
   const { run: run2, planRequest: planning } = execution;
-  const sources = planning.context?.sources ?? [];
+  const sources2 = planning.context?.sources ?? [];
   const values = sessionValues(workspace2, run2);
-  const names = toolNames(workspace2, execution);
-  const usage2 = recipeFilesFor(workspace2, names);
+  const names2 = toolNames(workspace2, execution);
+  const usage2 = recipeFilesFor(workspace2, names2);
   return [
-    ...sources.length ? [
-      `Source files: ${sources.map((source) => resolve5(workspace2, source)).join(", ")}. Read them with the read tool. Do not search the file system: do not use rg, grep, or find.`
+    ...sources2.length ? [
+      `Source files: ${sources2.map((source) => resolve5(workspace2, source)).join(", ")}. Read them with the read tool. Do not search the file system: do not use rg, grep, or find.`
     ] : [],
     `Tools: ${tools.join(", ")}. Use Bash for CLI tools. A tool marked "not on PATH" is missing: close the test as error. A tool with an attached server whose tools you do not have is missing too.`,
     ...usage2.length ? [`Read the usage field of the recipe you use: ${usage2.join(", ")}.`] : [],
-    ...recipesFor(workspace2, names).flatMap(
+    ...recipesFor(workspace2, names2).flatMap(
       (recipe) => recipe.delegatedInstruction ? [filled(recipe.delegatedInstruction, values)] : []
     )
   ];
@@ -33854,9 +33999,6 @@ function launchOf(store, request3, env) {
   checkStageArgs(request3.claudeArgs);
   return { harness, allow, claudeArgs: request3.claudeArgs, ...timeout, nativeTools: request3.nativeTools };
 }
-function subjectKind(type) {
-  return type === "qa.setup" ? "target" : type === "qa.execute" ? "run" : "plan";
-}
 function requestReply2(work, recorded, route2, runner = null) {
   const local = Boolean(work.input.launch);
   return completed(work.subject, {
@@ -33915,7 +34057,7 @@ function requestQaWork(store, actor, request3, env) {
     if (builtin) reserved = reserveRunner(store.workspace, body.workId, 0);
     return {
       reply: requestReply2(body, true, route2.consumer),
-      subjects: [body.workId, `${subjectKind(type)}:${subject}`]
+      subjects: workSubjects(body)
     };
   });
   if (reply2.data.recorded !== true) return reply2;
@@ -34251,7 +34393,7 @@ function createHooks(store, token, options4 = {}) {
       return log(`activity call of ${who} in ${explorationId} has no tool_name`);
     const tester = one(
       store,
-      "SELECT 1 FROM exploration_events WHERE exploration_id = ? AND step = 'launch' AND explorer = ?",
+      "SELECT 1 FROM exploration_steps WHERE exploration_id = ? AND step = 'launch' AND explorer = ?",
       explorationId,
       who
     );
@@ -34810,6 +34952,7 @@ var stepStatus = {
   cancelled: "stopped",
   wait_ended: "stopped"
 };
+var workSteps = [...Object.keys(stepStatus), "progress", "unfenced", "lease"];
 var activitySeconds = 2;
 function isInteger(value2, min, max) {
   return Number.isInteger(value2) && value2 >= min && value2 <= max;
@@ -34820,10 +34963,39 @@ function plusSeconds2(at2, seconds) {
 function workService(type) {
   return type.split(".")[0];
 }
+var subjectKinds = {
+  "qa.setup": "target",
+  "qa.plan": "plan",
+  "qa.revise": "plan",
+  "qa.explore": "plan",
+  "qa.follow": "plan",
+  "qa.execute": "run",
+  "factory.build": "plan",
+  "factory.fix": "plan",
+  "oracle.answer": "plan",
+  "oracle.approve": "plan",
+  "oracle.triage": "plan",
+  "oracle.accept": "run",
+  "assistant.turn": "chat"
+};
+var inputKinds = [
+  ["planId", "plan"],
+  ["explorationId", "exploration"],
+  ["runId", "run"],
+  ["targetId", "target"],
+  ["requestId", "request"]
+];
 function workSubjects(body) {
-  if (workService(body.type) === "assistant") return [body.workId, body.subject, "requests"];
-  if (workService(body.type) !== "oracle") return [body.workId, body.subject];
-  return [body.workId, body.subject, "inbox", ...body.type === "oracle.permit" ? ["permissions"] : []];
+  const input = body.input ?? {};
+  const records = [
+    ...subjectKinds[body.type] ? [`${subjectKinds[body.type]}:${body.subject}`] : [],
+    ...inputKinds.flatMap(([field2, kind]) => typeof input[field2] === "string" ? [`${kind}:${input[field2]}`] : [])
+  ];
+  const pages = {
+    assistant: ["requests"],
+    oracle: ["inbox", ...body.type === "oracle.permit" ? ["permissions"] : []]
+  }[workService(body.type)];
+  return [.../* @__PURE__ */ new Set([`work:${body.workId}`, ...records.map((record) => `work:${record}`), ...pages ?? []])];
 }
 var handOffs = ["taken_over", "released"];
 function workState(body, events, now) {
@@ -34857,8 +35029,10 @@ function workState(body, events, now) {
 function workEvents(store, workId) {
   return all(
     store,
-    "SELECT at, step, who, status, detail FROM work_events WHERE work_id = ? ORDER BY rowid",
-    workId
+    `SELECT at, step, who, status, detail FROM work_events
+		WHERE work_id = ? AND step IN (SELECT value FROM json_each(?)) ORDER BY rowid`,
+    workId,
+    JSON.stringify(workSteps)
   ).map((row2) => ({ ...row2, detail: JSON.parse(row2.detail) }));
 }
 function stateOfWork(store, workId, now = /* @__PURE__ */ new Date()) {
@@ -34886,6 +35060,10 @@ function addEvent(store, workId, event2, operationId, at2) {
     operationId
   );
   return { at: at2, step: event2.step, who: event2.who, status, detail: event2.detail };
+}
+function addRecordEvent(store, workId, event2, operationId, at2) {
+  if (workSteps.includes(event2.step)) throw new Error(`${event2.step} is a step of the work, not a record step.`);
+  return addEvent(store, workId, event2, operationId, at2);
 }
 function writePending(store, workId, now, operationId, at2) {
   const { state } = loadWork(store, workId, now);
@@ -35638,14 +35816,18 @@ function latestWork(store, wait, now = /* @__PURE__ */ new Date()) {
     waitEnded: events.some((event2) => event2.step === "wait_ended")
   };
 }
-function keptWork(store, types, now) {
+var keptWhere = `type IN (SELECT value FROM json_each(?)) AND dedupe_key IS NOT NULL
+	AND NOT EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id AND e.step IN ('result', 'cancelled', 'wait_ended'))`;
+function keptWork(store, types, now, planIds) {
+  const plans = planIds ? JSON.stringify(planIds) : null;
   return all(
     store,
-    `SELECT work_id, type, subject, dedupe_key FROM work w
-			WHERE type IN (SELECT value FROM json_each(?)) AND dedupe_key IS NOT NULL
-			AND NOT EXISTS (SELECT 1 FROM work_events e
-			WHERE e.work_id = w.work_id AND e.step IN ('result', 'cancelled', 'wait_ended')) ORDER BY rowid`,
-    JSON.stringify(types)
+    `SELECT work_id, type, subject, dedupe_key FROM work w WHERE ${keptWhere}
+			AND (? IS NULL OR (json_valid(body) AND body ->> '$.input.planId' IN (SELECT value FROM json_each(?))))
+			ORDER BY rowid`,
+    JSON.stringify(types),
+    plans,
+    plans
   ).map((row2) => {
     const kept = { workId: row2.work_id, type: row2.type, subject: row2.subject, dedupeKey: row2.dedupe_key };
     try {
@@ -35655,6 +35837,16 @@ function keptWork(store, types, now) {
       return { ...kept, state: "unreadable", input: null };
     }
   });
+}
+function heldKeys(store, types, keys) {
+  return new Set(
+    all(
+      store,
+      `SELECT dedupe_key FROM work w WHERE ${keptWhere} AND dedupe_key IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(types),
+      JSON.stringify(keys)
+    ).map((row2) => row2.dedupe_key)
+  );
 }
 function endWait(store, workId, operationId, at2) {
   addEvent(store, workId, { step: "wait_ended", who: null, detail: {} }, operationId, at2);
@@ -35820,6 +36012,12 @@ function checkWork(store, workId, reply2, types = workTypes) {
     return { known: true, reasons: [error instanceof Error ? error.message : String(error)] };
   }
 }
+function shownRoute(store, body) {
+  if (!isRouted(body.type)) return null;
+  if (workTypes[body.type]?.sessionOnly?.(store, body))
+    return { key: "qa", consumer: "session", claimSeconds: sessionSecondsOf(store) };
+  return routeOf(store, body.type);
+}
 function workDetail(store, workId, now = /* @__PURE__ */ new Date()) {
   const { body, events, state } = loadWork(store, workId, now);
   const live = state.state === "claimed" ? state.claim : null;
@@ -35831,7 +36029,7 @@ function workDetail(store, workId, now = /* @__PURE__ */ new Date()) {
     attempt: state.attempt,
     spent: state.spent,
     earlierRunner: earlierRunner(store.workspace, workId, state),
-    route: isRouted(body.type) ? routeOf(store, body.type) : null,
+    route: shownRoute(store, body),
     claim: live && {
       ...live,
       claimedAt: claimed.at,
@@ -35965,13 +36163,13 @@ function markerPid(path) {
 }
 function earlierRunner(workspace2, workId, state) {
   const before = state.state === "claimed" ? state.claim.attempt - 1 : state.attempt;
-  let names;
+  let names2;
   try {
-    names = readdirSync4(runnersFolder(workspace2));
+    names2 = readdirSync4(runnersFolder(workspace2));
   } catch {
     return null;
   }
-  for (const name2 of names) {
+  for (const name2 of names2) {
     const [id2, attempt] = name2.split(".");
     if (id2 !== workId || !/^[0-9]+$/.test(attempt ?? "") || Number(attempt) >= before) continue;
     const pid = markerPid(join17(runnersFolder(workspace2), name2));
@@ -36917,18 +37115,18 @@ function claimList(state, decided = /* @__PURE__ */ new Map(), fixes = /* @__PUR
   const order = (build) => state.builds.indexOf(build ?? "");
   return claimGroups(state).map(({ issue, reports, found }) => {
     const actors = [...new Set(found.map((defect) => defect.actor))];
-    const names = [issue.id, ...reports];
+    const names2 = [issue.id, ...reports];
     const checks = state.team.filter(
-      (entry2) => entry2.kind === "observation" && !actors.includes(entry2.actor) && names.some((name2) => entry2.confirms === name2 || entry2.refutes === name2)
+      (entry2) => entry2.kind === "observation" && !actors.includes(entry2.actor) && names2.some((name2) => entry2.confirms === name2 || entry2.refutes === name2)
     ).sort((a, b) => a.seq - b.seq);
     const checkOn = (build) => checks.filter((entry2) => entry2.build === build).at(-1);
-    const confirms = (check2) => names.includes(check2.confirms ?? "");
+    const confirms = (check2) => names2.includes(check2.confirms ?? "");
     const best = found.reduce((top, defect) => evidenceScore(defect) > evidenceScore(top) ? defect : top);
     const first = Math.min(...found.map((defect) => order(defect.build)));
     const firstCheck = checkOn(state.builds[first]);
     const verified = !firstCheck ? "none" : confirms(firstCheck) ? "confirmed" : "refuted";
     const verdicts = state.team.filter(
-      (entry2) => entry2.kind === "verdict" && entry2.result !== "not_retested" && names.includes(entry2.defect ?? "")
+      (entry2) => entry2.kind === "verdict" && entry2.result !== "not_retested" && names2.includes(entry2.defect ?? "")
     ).sort((a, b) => a.seq - b.seq);
     const statusOn = (build) => {
       const results = /* @__PURE__ */ new Map();
@@ -36994,9 +37192,9 @@ function planQuestions(store, planId, keep) {
     ...[...questions.values()].filter((entry2) => !grouped.has(entry2.id)).map((entry2) => ({ head: entry2, members: [entry2.id] }))
   ].filter((group) => group.members.length);
   return groups.map(({ head, members }) => {
-    const names = /* @__PURE__ */ new Set([head.id, ...members]);
+    const names2 = /* @__PURE__ */ new Set([head.id, ...members]);
     const found = members.map((id2) => questions.get(id2));
-    const answer2 = answers.filter((entry2) => names.has(entry2.question)).at(-1);
+    const answer2 = answers.filter((entry2) => names2.has(entry2.question)).at(-1);
     return {
       id: head.id,
       explorationId: head.explorationId,
@@ -37180,8 +37378,8 @@ function decideClaim(store, actor, input) {
 // plugin/src/plans.ts
 var decisionKinds = ["clarify", "accept_assumption", "defer"];
 var partialModes = ["wait_for_resolution", "ready_only"];
-function suggestedPlanId(workspace2, sources) {
-  const [source] = sources;
+function suggestedPlanId(workspace2, sources2) {
+  const [source] = sources2;
   requireWellFormed(
     source !== void 0,
     "Name the plan: plan open <planId> --target <target>@<revision>.",
@@ -37196,10 +37394,10 @@ function suggestedPlanId(workspace2, sources) {
   const key2 = text3.match(/\b[A-Za-z][A-Za-z0-9]*-\d+\b/)?.[0] ?? basename3(source, extname2(source));
   return key2.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
 }
-function requireUnnamedSources(workspace2, sources, objective) {
-  const named = new Set(sources.map((source) => source.replace(/^\.\//, "")));
+function requireUnnamedSources(workspace2, sources2, objective) {
+  const named = new Set(sources2.map((source) => source.replace(/^\.\//, "")));
   const mentions = [["The objective", objective]];
-  for (const source of sources) {
+  for (const source of sources2) {
     try {
       mentions.push([source, readFileSync15(join19(workspace2, source), "utf8")]);
     } catch {
@@ -37209,10 +37407,10 @@ function requireUnnamedSources(workspace2, sources, objective) {
     for (const match of text3.matchAll(/[A-Za-z0-9_./-]+\.(?:md|txt|json|csv|ya?ml|feature|html)\b/g)) {
       const file = match[0].replace(/^\.\//, "");
       if (named.has(file) || !existsSync12(join19(workspace2, file)) || file === origin2) continue;
-      const all2 = [...sources, file];
+      const all2 = [...sources2, file];
       requireWellFormed(
         false,
-        `${origin2} refers to ${file}, which exists and was not named as a source. The plan would be built from ${sources.join(", ") || "no source"} only.`,
+        `${origin2} refers to ${file}, which exists and was not named as a source. The plan would be built from ${sources2.join(", ") || "no source"} only.`,
         `Open the plan again with every source: checkmate plan open <planId> --target <target>@<revision> ${all2.map((item) => `--source ${item}`).join(" ")}.`
       );
     }
@@ -37249,17 +37447,17 @@ function openPlan(store, actor, input) {
           `Replace its object in request.tools with "${tool.name}", or omit tools to inherit the target's tools.`
         );
       }
-    const names = planTools(request3, profile).map((tool) => tool.name);
-    requireWellFormed(new Set(names).size === names.length, "Duplicate tool name in the plan request");
+    const names2 = planTools(request3, profile).map((tool) => tool.name);
+    requireWellFormed(new Set(names2).size === names2.length, "Duplicate tool name in the plan request");
     const body = canonical(request3);
-    const sources = request3.context?.sources ?? [];
-    const planId = requireIdentifier(input.planId ?? suggestedPlanId(store.workspace, sources), "plan ID");
+    const sources2 = request3.context?.sources ?? [];
+    const planId = requireIdentifier(input.planId ?? suggestedPlanId(store.workspace, sources2), "plan ID");
     const data = {
       planId,
       // The reply says where the ID came from, so the person can see it and pass it next time.
-      ...input.planId ? {} : { planIdFrom: sources[0] },
+      ...input.planId ? {} : { planIdFrom: sources2[0] },
       target: `${target.id}@${target.revision}`,
-      sources
+      sources: sources2
     };
     const existing = one(store, "SELECT * FROM plan_requests WHERE plan_id = ?", planId);
     if (existing) {
@@ -37485,13 +37683,29 @@ function requireChangedChecks(store, plan, previous) {
   ];
   requireWellFormed(false, reasons2.join(" "), corrections.join(" "));
 }
+function otherPlans(store, planId) {
+  const plans = /* @__PURE__ */ new Map();
+  const rows3 = all(
+    store,
+    "SELECT plan_id, body FROM latest_plans WHERE plan_id != ? ORDER BY plan_id",
+    planId
+  );
+  for (const row2 of rows3) {
+    try {
+      const other = JSON.parse(row2.body);
+      if (Array.isArray(other?.tests) && Array.isArray(other?.gaps)) plans.set(row2.plan_id, other);
+    } catch {
+      continue;
+    }
+  }
+  return plans;
+}
 function checkedRevision(store, draft) {
   const plan = planCheck(derivePlan(draft));
   planTargetCheck(store.workspace, plan, targetRevision(store, plan.target.targetId, plan.target.revision).profile);
-  const others = latestPlans(store);
-  requireChangedChecks(store, plan, others.get(plan.planId));
-  others.delete(plan.planId);
-  dependencyCheck(plan, others);
+  const previous = one(store, "SELECT body FROM latest_plans WHERE plan_id = ?", plan.planId);
+  requireChangedChecks(store, plan, previous && JSON.parse(previous.body));
+  dependencyCheck(plan, otherPlans(store, plan.planId));
   const body = canonical(plan);
   return { plan, body, sha256: digest(body) };
 }
@@ -37647,7 +37861,7 @@ function adoptGaps(store, actor, input) {
 }
 function adoption(store, operationId, base2, runId, gaps) {
   const candidate = planCandidate(base2.plan);
-  const tested = runPlan(store, runId);
+  const tested = runPlan2(store, runId);
   const kept = gaps.map((gap) => currentScope(base2.plan, tested, gap));
   const change = storeEdit(store, operationId, base2, { ...candidate, gaps: [...candidate.gaps, ...kept] });
   change.reply.data.runId = runId;
@@ -37655,7 +37869,7 @@ function adoption(store, operationId, base2, runId, gaps) {
   change.subjects.push(`run:${runId}`);
   return change;
 }
-function runPlan(store, runId) {
+function runPlan2(store, runId) {
   const run2 = one(
     store,
     "SELECT plan_id, plan_revision FROM runs WHERE run_id = ?",
@@ -37905,22 +38119,22 @@ function candidateRequirements(request3, drafted, criteria) {
     );
     return request3.requirements;
   }
-  const sources = request3.context?.sources ?? [];
+  const sources2 = request3.context?.sources ?? [];
   requireWellFormed(
     drafted?.length,
-    `The plan request has no requirements. Draft them from the context sources: ${sources.join(", ")}`,
-    `Send the requirements as the numbered criteria of the source, for example: ${JSON.stringify(criteria.slice(0, 3).map((text3, i) => ({ id: `R${i + 1}`, text: text3, source: sources[0] })))}`
+    `The plan request has no requirements. Draft them from the context sources: ${sources2.join(", ")}`,
+    `Send the requirements as the numbered criteria of the source, for example: ${JSON.stringify(criteria.slice(0, 3).map((text3, i) => ({ id: `R${i + 1}`, text: text3, source: sources2[0] })))}`
   );
   index(drafted, "id", "requirement");
   requireWellFormed(
     criteria.length < 2 || drafted.length >= criteria.length,
-    `The sources list ${criteria.length} numbered criteria, but the plan has ${drafted.length} requirements. The plan was opened with: ${sources.join(", ")}. If a source file is missing from the plan, open a new plan ID with every source: checkmate plan open <new-plan-id> --target <target>@<revision> ${sources.map((source) => `--source ${source}`).join(" ")} --source <missing-file>.`,
+    `The sources list ${criteria.length} numbered criteria, but the plan has ${drafted.length} requirements. The plan was opened with: ${sources2.join(", ")}. If a source file is missing from the plan, open a new plan ID with every source: checkmate plan open <new-plan-id> --target <target>@<revision> ${sources2.map((source) => `--source ${source}`).join(" ")} --source <missing-file>.`,
     `Write one requirement for each criterion, with its test or gap. Criteria: ${criteria.map((criterion, index2) => `${index2 + 1}. ${criterion}`).join(" ")}`
   );
   for (const requirement of drafted)
     requireWellFormed(
-      sources.some((source) => requirement.source.startsWith(source)),
-      `Requirement ${requirement.id} cites ${requirement.source}, which is not a context source. Use one of: ${sources.join(", ")}`
+      sources2.some((source) => requirement.source.startsWith(source)),
+      `Requirement ${requirement.id} cites ${requirement.source}, which is not a context source. Use one of: ${sources2.join(", ")}`
     );
   return drafted;
 }
@@ -39866,15 +40080,15 @@ async function recoverPiCosts(store, env) {
   const phases2 = all(
     store,
     `
-		SELECT e.operation_id AS operation, e.step, coalesce(e.explorer, '') AS explorer,
+		SELECT e.operation_id AS operation, e.step, coalesce(e.explorer, '') AS who,
 			CASE WHEN e.step = 'record' THEN e.detail ->> 'recorder' ELSE e.detail ->> 'session' END AS session,
 			CASE WHEN e.step = 'record' THEN e.detail ->> 'session' END AS parent,
-			CASE WHEN e.step = 'follow-turn' THEN (SELECT max(f.at) FROM exploration_events f WHERE f.exploration_id = e.exploration_id
-				AND f.step = 'follow' AND f.rowid < e.rowid) ELSE start.at END AS since, e.at AS until
-		FROM exploration_events start JOIN exploration_events e ON e.exploration_id = start.exploration_id
-		JOIN exploration_events done ON done.exploration_id = e.exploration_id AND done.step = 'done'
-		LEFT JOIN exploration_event_costs c ON c.source_operation_id = e.operation_id
-			AND c.step = e.step AND c.explorer = coalesce(e.explorer, '')
+			CASE WHEN e.step = 'follow-turn' THEN (SELECT max(f.at) FROM exploration_steps f WHERE f.exploration_id = e.exploration_id
+				AND f.step = 'follow' AND f.position < e.position) ELSE start.at END AS since, e.at AS until
+		FROM exploration_steps start JOIN exploration_steps e ON e.exploration_id = start.exploration_id
+		JOIN exploration_steps done ON done.exploration_id = e.exploration_id AND done.step = 'done'
+		LEFT JOIN work_event_costs c ON c.source_operation_id = e.operation_id
+			AND c.step = e.step AND c.who = coalesce(e.explorer, '')
 		WHERE start.step = 'start' AND start.detail ->> '$.context.harness' = 'pi'
 			AND e.step IN ('end', 'record', 'rules', 'merge', 'verify', 'follow-turn')
 			AND coalesce(json_type(e.detail, '$.costUsd'), '') NOT IN ('integer', 'real') AND c.cost_usd IS NULL
@@ -39928,13 +40142,13 @@ async function recoverPiCosts(store, env) {
     store,
     { actor: "checkmate", command: "recover Pi costs", subject: "explorations", input: null },
     (operationId) => {
-      const insert = store.db.prepare(`INSERT INTO exploration_event_costs
-			(source_operation_id, step, explorer, cost_usd, partial, operation_id) VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT (source_operation_id, step, explorer) DO NOTHING`);
+      const insert = store.db.prepare(`INSERT INTO work_event_costs
+			(source_operation_id, step, who, cost_usd, partial, operation_id) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (source_operation_id, step, who) DO NOTHING`);
       let saved = 0;
       for (const cost of costs)
         saved += Number(
-          insert.run(cost.operation, cost.step, cost.explorer, cost.total, Number(cost.partial), operationId).changes
+          insert.run(cost.operation, cost.step, cost.who, cost.total, Number(cost.partial), operationId).changes
         );
       return { reply: completed("explorations", { saved }), subjects: ["explorations"] };
     }
@@ -40126,7 +40340,7 @@ function failureOf(reason, hint, events) {
 function actorOf(store, explorationId, step) {
   const rows3 = all(
     store,
-    "SELECT e.at, o.actor FROM exploration_events e JOIN operations o ON o.id = e.operation_id WHERE e.exploration_id = ? AND e.step = ? ORDER BY e.rowid",
+    "SELECT e.at, o.actor FROM exploration_steps e JOIN operations o ON o.id = e.operation_id WHERE e.exploration_id = ? AND e.step = ? ORDER BY e.position",
     explorationId,
     step
   );
@@ -43678,6 +43892,7 @@ function isOracleWork(type) {
   return workService(type) === "oracle";
 }
 function routeName(route2) {
+  if (route2.consumer === "session") return "host session";
   const name2 = route2.harness ?? route2.name;
   return `${route2.consumer}${name2 ? ` (${name2})` : ""}`;
 }
@@ -44270,8 +44485,8 @@ var leaseLooks = {
   released: ["not_run", "Released"],
   refused: ["rejected", "Refused"]
 };
-function leaseMark(state) {
-  const [look3, label] = leaseLooks[state];
+function leaseMark(state, hold2 = null) {
+  const [look3, label] = state === "released" && hold2 ? ["blocking", "Held"] : leaseLooks[state];
   return statusMark({ state: look3, label });
 }
 function resourceWords(item) {
@@ -44314,7 +44529,7 @@ function leaseNote(item, board2) {
     const waits = board2.waiting.find((each) => each.workId === item.workId && each.claim === item.claim);
     return waits?.waitsFor.length ? html2`${waits.waitsFor.map((line) => html2`<p>${line}</p>`)}` : "";
   }
-  const cause = item.cause ? html2`<p>Released: ${causeText(item.cause)}.</p>` : "";
+  const cause = item.cause && !item.hold ? html2`<p>Released: ${causeText(item.cause)}.</p>` : "";
   return html2`${cause}${item.reasons.map((reason) => html2`<p>${reason}</p>`)}${item.hold && (item.state !== "granted" || item.prepareWork) ? html2`<p>${holdWithLink(item.hold, item.prepareWork)}</p>` : ""}`;
 }
 function leasesSection(store, workId) {
@@ -44329,7 +44544,7 @@ function leasesSection(store, workId) {
       (item) => tableRow({
         attrs: { "data-key": `lease:${item.leaseId}` },
         cells: [
-          leaseMark(item.state),
+          leaseMark(item.state, item.hold),
           html2`${resourceWords(item)}
 							<span class="sc-muted">of ${item.targetId}/${item.instanceId}</span>`,
           { content: String(item.claim), attrs: { class: "is-mono" } },
@@ -44378,7 +44593,7 @@ function workPage(store, context2, workId, state = emptyWorkState(), types = wor
   return {
     title: title3,
     section: "activity",
-    subjects: [workId, work.subject, leasesSubject],
+    subjects: [`work:${workId}`, leasesSubject],
     status: state.status,
     crumbs,
     body: html2`${heading({ title: title3, crumbs })}
@@ -50696,8 +50911,8 @@ function stateLine(store, live, run2, leaseWait2) {
   if (live.state === "open")
     return notice({
       kind: "info",
-      content: html2`Exploration ${live.explorationId} is open. Record its sessions, then run
-				<code>checkmate explore finish ${live.explorationId}</code>.`
+      content: html2`Exploration ${live.explorationId} is open. It has no test. Its entries come from
+				<code>checkmate explore log ${live.explorationId}</code>.`
     });
   return "";
 }
@@ -52893,7 +53108,7 @@ function requestPage(store, context2, planId) {
 		>${targetRef}</a
 	>`;
   const instances = [...new Set(found.explorations.map((item) => item.instanceId))];
-  const sources = [...request3.context?.sources ?? [], ...(request3.sourceContext ?? []).map((item) => item.uri)];
+  const sources2 = [...request3.context?.sources ?? [], ...(request3.sourceContext ?? []).map((item) => item.uri)];
   const completed2 = found.explorations.filter((item) => item.state === "completed").at(-1)?.explorationId;
   const meta2 = html2` ${statusMark({ state: "requested", label: "no revision yet" })}
 		<span>target <code>${targetRef}</code></span>`;
@@ -52908,8 +53123,8 @@ function requestPage(store, context2, planId) {
       ],
       [
         "Sources",
-        sources.length ? html2`<ul class="sc-plain">
-							${sources.map((source) => html2`<li><code>${source}</code></li>`)}
+        sources2.length ? html2`<ul class="sc-plain">
+							${sources2.map((source) => html2`<li><code>${source}</code></li>`)}
 						</ul>` : html2`<span class="sc-muted">none</span>`
       ],
       ["Instructions", request3.context?.instructions || false],
@@ -56705,7 +56920,9 @@ async function startUi(options4) {
   let cursor = latestRowid(watch);
   function deliver2(client, change) {
     if (change.rowid <= client.last) return;
-    const matched = client.subjects.has("*") ? change.subjects : change.subjects.filter((subject) => client.subjects.has(subject));
+    const matched = client.subjects.has("*") ? change.subjects : change.subjects.filter(
+      (subject) => client.subjects.has(subject) || client.subjects.has(subject.replace(/^work:/, ""))
+    );
     if (!matched.length && !client.subjects.has("*")) return;
     client.last = change.rowid;
     client.res.write(`id: ${change.rowid}
@@ -56723,18 +56940,6 @@ data: ${matched.join(",") || "*"}
     cursor = changes[changes.length - 1].rowid;
     for (const client of clients) for (const change of changes) deliver2(client, change);
   }, 250);
-  const watchedStates = () => all(
-    watch,
-    "SELECT DISTINCT exploration_id FROM exploration_events e WHERE step = 'supervisor' AND NOT EXISTS (SELECT 1 FROM exploration_events d WHERE d.exploration_id = e.exploration_id AND d.rowid > e.rowid AND d.step IN ('done', 'followed', 'stop'))"
-  ).map((row2) => `${row2.exploration_id}:${explorationState(watch, row2.exploration_id)}`).join(",");
-  let supervisors = watchedStates();
-  const supervisorWatch = setInterval(() => {
-    const current = watchedStates();
-    if (current === supervisors) return;
-    supervisors = current;
-    hooks.release();
-    for (const client of clients) client.res.write("data: *\n\n");
-  }, 1e3);
   let workFailures = "";
   const workWatch = setInterval(() => {
     try {
@@ -57135,8 +57340,8 @@ data: ${matched.join(",") || "*"}
       return null;
     }
   }
-  function values(form, names) {
-    return Object.fromEntries(names.map((name2) => [name2, form.get(name2) ?? ""]));
+  function values(form, names2) {
+    return Object.fromEntries(names2.map((name2) => [name2, form.get(name2) ?? ""]));
   }
   function refuse4(request3, page2, cookies = []) {
     const shown3 = page2();
@@ -57519,11 +57724,11 @@ data: ${matched.join(",") || "*"}
     return instanceList(store, targetId).filter((instance) => !instance.retired);
   }
   function instanceFrom(form, targetId) {
-    const names = activeInstances(targetId).map((item) => item.instanceId);
-    if (names.length < 2) return { instance: void 0, error: "" };
+    const names2 = activeInstances(targetId).map((item) => item.instanceId);
+    if (names2.length < 2) return { instance: void 0, error: "" };
     const instance = form.get("instance")?.trim() ?? "";
-    if (names.includes(instance)) return { instance, error: "" };
-    const list5 = names.length > 2 ? `${names.slice(0, -1).join(", ")}, or ${names.at(-1)}` : names.join(" or ");
+    if (names2.includes(instance)) return { instance, error: "" };
+    const list5 = names2.length > 2 ? `${names2.slice(0, -1).join(", ")}, or ${names2.at(-1)}` : names2.join(" or ");
     return { instance: void 0, error: `Choose the instance: ${list5}.` };
   }
   function testerChoicesFrom(form, name2) {
@@ -58429,13 +58634,13 @@ data: ${matched.join(",") || "*"}
         writeFileSync7(resolve8(store.workspace, kept), text3.endsWith("\n") ? text3 : `${text3}
 `);
       }
-      const sources = [kept || change.source];
+      const sources2 = [kept || change.source];
       openPlan(store, actor, {
         planId,
         target: `${targetId}@${targetRevision(store, targetId).revision}`,
         request: {
-          objective: changeObjective(sources),
-          context: { sources },
+          objective: changeObjective(sources2),
+          context: { sources: sources2 },
           mode: "plan",
           ...build ? { build } : {}
         }
@@ -59131,7 +59336,6 @@ data: ${matched.join(",") || "*"}
     workApi.close();
     clearInterval(poll);
     clearInterval(heartbeat);
-    clearInterval(supervisorWatch);
     clearInterval(workWatch);
     clearInterval(recipeWatch);
     for (const client of clients) client.res.end();
@@ -59387,14 +59591,14 @@ function instanceLines(instance) {
 }
 function planRequestInput(args, stdin) {
   const objective = value(args, "objective");
-  const sources = list4(args, "source");
+  const sources2 = list4(args, "source");
   const instructions = value(args, "instructions");
   const mode = value(args, "mode");
   const build = value(args, "build");
   const chosen = { ...mode === void 0 ? {} : { mode }, ...build === void 0 ? {} : { build } };
   if (objective === void 0) {
     requireWellFormed(
-      !sources && instructions === void 0,
+      !sources2 && instructions === void 0,
       "Give --objective with --source and --instructions, or send the request on standard input"
     );
     const request3 = stdin();
@@ -59402,7 +59606,7 @@ function planRequestInput(args, stdin) {
   }
   return {
     objective,
-    context: { sources: sources ?? [], ...instructions === void 0 ? {} : { instructions } },
+    context: { sources: sources2 ?? [], ...instructions === void 0 ? {} : { instructions } },
     ...chosen
   };
 }
@@ -60910,34 +61114,6 @@ var commands = {
       lines: reply2.data.next.map((line) => ["next", line])
     })
   },
-  "explore finish": {
-    positionals: ["explorationId"],
-    flags: { level: levelNames, allow: "repeat", "claude-arg": "repeat", timeout: { min: 60, max: 7200 } },
-    write: true,
-    run: (store, args, { actor, env }) => finishExploration(
-      store,
-      actor,
-      {
-        explorationId: value(args, "explorationId"),
-        level: value(args, "level"),
-        allow: list4(args, "allow") ?? [],
-        claudeArgs: list4(args, "claude-arg") ?? [],
-        timeoutSeconds: integer(args, "timeout")
-      },
-      env
-    ),
-    print: (reply2) => ({
-      facts: {
-        plan: reply2.data.planId,
-        build: reply2.data.build,
-        level: reply2.data.level,
-        verifier: reply2.data.verifier,
-        work: reply2.data.workId,
-        runner: reply2.data.runner ?? void 0
-      },
-      lines: reply2.data.next.map((line) => ["next", line])
-    })
-  },
   "explore follow": {
     action: "follow_test",
     positionals: ["explorationId"],
@@ -61999,13 +62175,13 @@ function unknownCommand(words5) {
     const prefix2 = words5.slice(0, words5.length - i).join(" ");
     return Object.keys(commands).filter((name2) => name2.startsWith(`${prefix2} `));
   });
-  const names = groups.find((group) => group.length) ?? [
+  const names2 = groups.find((group) => group.length) ?? [
     .../* @__PURE__ */ new Set([...Object.keys(commands).map((name2) => name2.split(" ")[0]), "ui"])
   ];
   return new Refusal(
     "malformed",
     `Unknown command: ${words5.join(" ") || "(none)"}`,
-    `Use one of: ${names.join(", ")}. Run checkmate --help for the usage of each command.`
+    `Use one of: ${names2.join(", ")}. Run checkmate --help for the usage of each command.`
   );
 }
 function flagKinds(name2) {
@@ -62107,8 +62283,8 @@ function commandHelp(argv) {
   for (let count2 = words5.length; count2 > 0; count2--) {
     const prefix2 = words5.slice(0, count2).join(" ");
     if (prefix2 === "ui") return completed("ui", { usage: [uiUsage.replace("Usage: ", ""), uiStopUsage] });
-    const names = Object.keys(commands).filter((name2) => name2 === prefix2 || name2.startsWith(`${prefix2} `));
-    if (names.length) return completed(prefix2, { usage: names.map((name2) => usage(name2).replace("Usage: ", "")) });
+    const names2 = Object.keys(commands).filter((name2) => name2 === prefix2 || name2.startsWith(`${prefix2} `));
+    if (names2.length) return completed(prefix2, { usage: names2.map((name2) => usage(name2).replace("Usage: ", "")) });
   }
   return { ...refused("invalid_request", "checkmate", unknownCommand(words5)), data: { usage: [] } };
 }
@@ -62179,7 +62355,7 @@ function run(argv, io) {
       const reply3 = command.workspaceRun(args, context2);
       return { code: exitCodeOf(name2, args, reply3), output: format2(reply3, json, command.print, host) };
     }
-    const prepared = command.prepare?.(args, context2);
+    const prepared2 = command.prepare?.(args, context2);
     store = command.readOnly ? openReadOnlyStore(workspace2) : openStore(workspace2, io.env.CHECKMATE_WORK !== void 0 || value(args, "token") !== void 0);
     store.via = requestOfEnv(io.env);
     const workCommand = name2.startsWith("work ") || name2.startsWith("lease ");
@@ -62195,7 +62371,7 @@ function run(argv, io) {
       authorizeBeforeEffects(store, { command: name2, subject });
       settleWork(store);
     }
-    let reply2 = prepared ? prepared(store) : command.run(store, args, context2);
+    let reply2 = prepared2 ? prepared2(store) : command.run(store, args, context2);
     if (command.write && workCommand) {
       if (name2 !== "work recover") endLostProcesses(store);
       if (["work finish", "work fail", "work cancel", "work unfence"].includes(name2)) settleEnded(store);

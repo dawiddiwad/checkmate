@@ -1252,14 +1252,18 @@ test('Stop only one tester and keep the others running — sibling workers kille
 		'--allow',
 		'Read'
 	)
+	// Wait for the testers on the condition, not on a time: a loaded machine starts them late. The wait ends
+	// early only when the test ends first.
 	const calls: Array<{ role: string; pid: number; work: string }> = []
-	const deadline = Date.now() + 10000
-	while (calls.filter((call) => call.role === 'tester').length < 2 && Date.now() < deadline) {
+	let state = 'starting'
+	for (let round = 0; calls.filter((call) => call.role === 'tester').length < 2; round++) {
 		calls.push(...host.called())
+		if (round % 40 === 39) state = (await ok('explore', 'status', started.explorationId)).state
+		if (!['starting', 'testing'].includes(state)) break
 		await new Promise((resolve) => setTimeout(resolve, 50))
 	}
 	const testers = calls.filter((call) => call.role === 'tester')
-	assert.equal(testers.length, 2, 'Both controlled testers must start.')
+	assert.equal(testers.length, 2, `Both controlled testers must start. The test is ${state}.`)
 	const one = testers.find((item) => item.work.endsWith('/a1'))!
 	const two = testers.find((item) => item.work.endsWith('/a2'))!
 	assert.ok(one && two)
@@ -2717,12 +2721,14 @@ fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r
 	assert.match(missing.output, /No claude executable on PATH\. Nothing changed\./)
 	assert.equal((await ok('query', 'SELECT count(*) AS n FROM runs')).rows[0].n, 1)
 	assert.equal((await ok('query', "SELECT count(*) AS n FROM work WHERE type = 'qa.execute'")).rows[0].n, 0)
+	// The worker records A1 and then hangs until the deadline. The deadline must be longer than the start of the
+	// worker and of its one check command: on a loaded machine that alone took more than 2 s.
 	const stopped = await invoke(entry, workspace, env, '', [
 		'qa',
 		'execute',
 		'run-1',
 		'--timeout',
-		'2',
+		'10',
 		'--wait',
 		'60',
 	])

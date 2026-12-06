@@ -981,7 +981,7 @@ function testCommand(store: Store, planId: string, build: string, testedExplorat
 type Base = ReturnType<typeof checkStatus>
 
 function overlaidInLoop(base: Base) {
-	if (overlaid.includes(base.state)) return true
+	if (overlaid.includes(base.state) || base.state === 'awaits_acceptance') return true
 	if (base.state === 'needs_answers')
 		return base.approval !== 'pending' && !base.gaps.some((gap) => gap.severity === 'blocking')
 	return false

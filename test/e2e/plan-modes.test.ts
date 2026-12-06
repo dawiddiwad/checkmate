@@ -3,13 +3,13 @@ import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from '../context.ts'
-import { actor, directory, json, plan, store, target } from '../support.ts'
+import { actor, approved, begin, directory, json, plan, revised, store, target } from '../support.ts'
 import { binary } from './packed-cli.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
 import { fixture } from '../fixture.ts'
 import { coupon, done, ended, openTest, stacks } from '../explorations.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
-import { answerGap } from '../../plugin/src/plans.ts'
+import { answerGap, rejectPlan } from '../../plugin/src/plans.ts'
 
 type Row = Record<string, string | number | null>
 
@@ -449,6 +449,30 @@ test('The clean rules name each open claim, open question, open gap, pending dec
 	assert.ok(decided.includes('Gap G1 has a pending clarify decision.'), decided.join('\n'))
 	assert.equal(
 		decided.some((reason) => /^Gap G1 is open: /.test(reason)),
+		false
+	)
+})
+
+test('The clean rules name a revision that waits for approval or is rejected, and a started run of the plan.', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	target(opened)
+	plan(opened)
+	openTest(opened, 'checkout', 'x-1', 'build-1')
+	done(opened, 'x-1')
+	const reasons = () => json(workspace, ['status', 'checkout']).body.clean.reasons as string[]
+	assert.ok(reasons().includes('Revision checkout@1 waits for approval.'), reasons().join('\n'))
+	rejectPlan(opened, actor, { reference: 'checkout@1', rationale: 'Not yet.' })
+	assert.ok(reasons().includes('Revision checkout@1 is rejected.'), reasons().join('\n'))
+	revised(opened)
+	approved(opened)
+	begin(opened, 'run-1', ['T1', 'T2'], 'build-1')
+	const started = reasons()
+	assert.ok(started.includes('Run run-1 is started.'), started.join('\n'))
+	assert.equal(
+		started.some((reason) => reason.startsWith('Revision checkout@2')),
 		false
 	)
 })

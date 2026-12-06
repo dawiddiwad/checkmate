@@ -1,7 +1,7 @@
 import type { Store } from './store.ts'
-import type { Plan } from './types.ts'
 import { all, canonical, completed, digest, execute, one, write } from './store.ts'
 import { requireBuild, requireCondition, requireText, requireWellFormed, revisionReference } from './contracts.ts'
+import type { PlanRevision } from './plans.ts'
 import {
 	finalizedResults,
 	openDefects,
@@ -111,10 +111,12 @@ export function cleanRules(store: Store, planId: string, build: string) {
 		reasons.push(
 			`Run ${runId} has an open defect ${finding.id}: ${finding.title}. Retest it on a build with the fix.`
 		)
+	for (const { run_id } of startedRuns(store, planId)) reasons.push(`Run ${run_id} is started.`)
 	const rules = planRules(store, planId).rules
-	const plan = one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', planId)
-		? planRevision(store, planId).plan
+	const current = one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', planId)
+		? planRevision(store, planId)
 		: null
+	const plan = current?.plan ?? null
 	const criteria = criteriaOnBuild(store, planId, build, keep)
 	const basis = rules.map((rule) => {
 		const ruleSha256 = ruleTextSha256(rule.text)
@@ -132,8 +134,8 @@ export function cleanRules(store: Store, planId: string, build: string) {
 				})),
 		}
 	})
-	if (!plan) reasons.push(`Plan ${planId} has no revision.`)
-	else reasons.push(...revisionReasons(store, planId, plan, build, basis, criteria))
+	if (!current) reasons.push(`Plan ${planId} has no revision.`)
+	else reasons.push(...revisionReasons(store, current, build, basis, criteria))
 	return { build, explorationId: latest.explorationId, clean: !reasons.length, reasons, basis }
 }
 
@@ -161,15 +163,32 @@ function answerReasons(
 		.map((question) => `Answer ${question.answerId} to ${question.id} is not tested on build ${build}.`)
 }
 
+function startedRuns(store: Store, planId: string) {
+	return all<{ run_id: string }>(
+		store,
+		'SELECT run_id FROM runs r WHERE r.plan_id = ? AND NOT EXISTS (SELECT 1 FROM results s WHERE s.run_id = r.run_id) ORDER BY rowid',
+		planId
+	)
+}
+
+function approvalReasons(store: Store, current: PlanRevision) {
+	const subject = `${current.plan.planId}@${current.plan.revision}`
+	const approval = approvalLabel(planApproval(store, current.plan, current.sha256))
+	if (approval === 'pending') return [`Revision ${subject} waits for approval.`]
+	if (approval === 'rejected') return [`Revision ${subject} is rejected.`]
+	return []
+}
+
 function revisionReasons(
 	store: Store,
-	planId: string,
-	plan: Plan,
+	current: PlanRevision,
 	build: string,
 	basis: Array<{ rule: string; text: string; testIds: string[] }>,
 	criteria: ReturnType<typeof criteriaOnBuild>
 ) {
-	const reasons: string[] = []
+	const { plan } = current
+	const planId = plan.planId
+	const reasons = approvalReasons(store, current)
 	const { gaps, pendingDecisions } = openPlanGaps(store, plan)
 	for (const gap of gaps) reasons.push(`Gap ${gap.gapId} is open: ${gap.question}`)
 	for (const decision of pendingDecisions)
@@ -280,17 +299,6 @@ function promoteExploration(store: Store, operationId: string, reference: Refere
 		current.plan.revision === reference.revision,
 		`Plan ${input.reference} is not the latest revision.`
 	)
-	const approval = approvalLabel(planApproval(store, current.plan, current.sha256))
-	requireCondition(
-		approval === 'approved' || approval === 'not_required',
-		`Plan ${input.reference} is ${approval === 'rejected' ? 'rejected' : 'waiting for approval'}.`
-	)
-	const started = one<{ run_id: string }>(
-		store,
-		'SELECT run_id FROM runs r WHERE r.plan_id = ? AND NOT EXISTS (SELECT 1 FROM results s WHERE s.run_id = r.run_id)',
-		planId
-	)
-	requireCondition(!started, `Run ${started?.run_id} of ${planId} is started. Finish it first.`)
 	requireCondition(
 		rules.clean && rules.explorationId,
 		`The rules of ${planId} are not clean on build ${build}. ${rules.reasons.join(' ')}`

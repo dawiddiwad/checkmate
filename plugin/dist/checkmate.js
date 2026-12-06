@@ -16284,14 +16284,14 @@ function insertRetirement(store, operationId, input) {
     input.instanceId,
     operationId
   );
-  const startedRuns = all(
+  const startedRuns2 = all(
     store,
     "SELECT r.run_id FROM runs r LEFT JOIN results s ON s.run_id = r.run_id WHERE r.target_id = ? AND r.instance_id = ? AND s.run_id IS NULL ORDER BY r.rowid",
     input.targetId,
     input.instanceId
   ).map((row2) => row2.run_id);
   return {
-    reply: completed(subject, { instanceId: input.instanceId, recorded: true, startedRuns }),
+    reply: completed(subject, { instanceId: input.instanceId, recorded: true, startedRuns: startedRuns2 }),
     subjects: [`target:${input.targetId}`]
   };
 }
@@ -22008,8 +22008,10 @@ function cleanRules(store, planId, build) {
     reasons2.push(
       `Run ${runId} has an open defect ${finding.id}: ${finding.title}. Retest it on a build with the fix.`
     );
+  for (const { run_id } of startedRuns(store, planId)) reasons2.push(`Run ${run_id} is started.`);
   const rules = planRules(store, planId).rules;
-  const plan = one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId) ? planRevision(store, planId).plan : null;
+  const current = one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId) ? planRevision(store, planId) : null;
+  const plan = current?.plan ?? null;
   const criteria = criteriaOnBuild(store, planId, build, keep);
   const basis = rules.map((rule) => {
     const ruleSha256 = ruleTextSha256(rule.text);
@@ -22025,8 +22027,8 @@ function cleanRules(store, planId, build) {
       }))
     };
   });
-  if (!plan) reasons2.push(`Plan ${planId} has no revision.`);
-  else reasons2.push(...revisionReasons(store, planId, plan, build, basis, criteria));
+  if (!current) reasons2.push(`Plan ${planId} has no revision.`);
+  else reasons2.push(...revisionReasons(store, current, build, basis, criteria));
   return { build, explorationId: latest.explorationId, clean: !reasons2.length, reasons: reasons2, basis };
 }
 function questionReasons(store, planId, keep) {
@@ -22041,8 +22043,24 @@ function answerReasons(store, planId, explorations, build) {
     for (const id2 of usedAnswers(explorationEvents(store, explorationId))) tested.add(id2);
   return planQuestions(store, planId).filter((question) => question.answerId !== null && !tested.has(question.answerId)).map((question) => `Answer ${question.answerId} to ${question.id} is not tested on build ${build}.`);
 }
-function revisionReasons(store, planId, plan, build, basis, criteria) {
-  const reasons2 = [];
+function startedRuns(store, planId) {
+  return all(
+    store,
+    "SELECT run_id FROM runs r WHERE r.plan_id = ? AND NOT EXISTS (SELECT 1 FROM results s WHERE s.run_id = r.run_id) ORDER BY rowid",
+    planId
+  );
+}
+function approvalReasons(store, current) {
+  const subject = `${current.plan.planId}@${current.plan.revision}`;
+  const approval = approvalLabel(planApproval(store, current.plan, current.sha256));
+  if (approval === "pending") return [`Revision ${subject} waits for approval.`];
+  if (approval === "rejected") return [`Revision ${subject} is rejected.`];
+  return [];
+}
+function revisionReasons(store, current, build, basis, criteria) {
+  const { plan } = current;
+  const planId = plan.planId;
+  const reasons2 = approvalReasons(store, current);
   const { gaps, pendingDecisions: pendingDecisions3 } = openPlanGaps(store, plan);
   for (const gap of gaps) reasons2.push(`Gap ${gap.gapId} is open: ${gap.question}`);
   for (const decision of pendingDecisions3)
@@ -22143,17 +22161,6 @@ function promoteExploration(store, operationId, reference2, input) {
     current.plan.revision === reference2.revision,
     `Plan ${input.reference} is not the latest revision.`
   );
-  const approval = approvalLabel(planApproval(store, current.plan, current.sha256));
-  requireCondition(
-    approval === "approved" || approval === "not_required",
-    `Plan ${input.reference} is ${approval === "rejected" ? "rejected" : "waiting for approval"}.`
-  );
-  const started = one(
-    store,
-    "SELECT run_id FROM runs r WHERE r.plan_id = ? AND NOT EXISTS (SELECT 1 FROM results s WHERE s.run_id = r.run_id)",
-    planId
-  );
-  requireCondition(!started, `Run ${started?.run_id} of ${planId} is started. Finish it first.`);
   requireCondition(
     rules.clean && rules.explorationId,
     `The rules of ${planId} are not clean on build ${build}. ${rules.reasons.join(" ")}`
@@ -27664,7 +27671,7 @@ function testCommand(store, planId, build, testedExplorationId) {
   return `checkmate test ${planId} --build ${shellWord(build)}${instance} --allow Read --allow Bash`;
 }
 function overlaidInLoop(base2) {
-  if (overlaid.includes(base2.state)) return true;
+  if (overlaid.includes(base2.state) || base2.state === "awaits_acceptance") return true;
   if (base2.state === "needs_answers")
     return base2.approval !== "pending" && !base2.gaps.some((gap) => gap.severity === "blocking");
   return false;

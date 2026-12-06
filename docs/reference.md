@@ -428,9 +428,32 @@ Checkmate starts at most one runner for each attempt of a work. It marks the att
 - A runner that cannot start leaves the attempt unmarked and the work `requested`. The reply of the request says so in `runner`. The next start tries again.
 - A runner that starts but stops before it claims leaves its attempt marked. Checkmate does not start that attempt again. `work list` and `work show` show the runner as `stranded`, Settings > Services shows a notice, and the review UI writes it to its log. Run `checkmate work run <workId>` to take the work. When a claim of a later attempt expires, Checkmate starts a runner for the next attempt as usual.
 
-`assistant.turn` has no route, so Checkmate starts no runner for it.
+`assistant.turn` has no route. Core runs it. See [Chat turns](#chat-turns).
 
 `next` holds the links that request the next work automatically: `reviseAfterAnswer`, `fixAfterAcceptedClaim`, `retestAfterBuild`, `planAfterBuild`, and `exploreAgain` with `maxExplorations`. Each link is off by default. In this version no link requests work yet. For example, an answer does not request `qa.revise`.
+
+### Chat turns
+
+Each message in Chats is one `assistant.turn` work. The message and its work are one write. The subject of the work is the chat ID, and its dedupe key is `assistant.turn:<requestId>`. The work has one attempt and no deadline. `checkmate work show <workId>` and `checkmate work wait <workId>` give the answer.
+
+- The review UI starts the runner of the turn after the message. The runner claims the turn as `assistant:<harness>`.
+- At most 3 turns run at one time. A chat runs one turn at a time, in order. The claim write checks this rule. A turn that waits starts when the rule passes.
+- The state of a turn comes from its work: `requested` is waiting, `claimed` is running, `result` is answered, `failed` is failed, `cancelled` is stopped, and `expired` is interrupted. Checkmate does not run a turn again.
+- Stop cancels the work of the turn. A turn continues when the review UI stops.
+- A person cannot take or claim a turn.
+
+The assistant is an agent of its turn, not a person. Its writes have the work ID of the turn, so "Saved this turn" lists them. It does not decide for the oracle and does not start or stop work. These commands are reserved for a person: `gap answer`, `claim accept`, `claim reject`, `plan approve`, `plan reject`, `result accept`, `result reject`, `work cancel`, `work claim`, `work recover`, `qa setup`, `qa plan`, `qa revise`, `qa execute`, `factory build`, `factory fix`, `claim handoff`, `services save`, `plan mode`, `plan promote`, `test`, `explore start`, `explore follow`, `explore finish`, `explore stop`, `explore permit`, `run begin`, `run resume`, `scope drop`, and `harvest`.
+
+Under the claim of a turn, such a command runs nothing. Checkmate keeps it as a proposal of the turn, for example `P1`, and replies with the status `needs_decision` and exit code 0. The proposal keeps the arguments without `--wait`, `--timeout`, `--workspace`, `--actor`, and `--json`, and the standard input up to 64 KB.
+
+The chat shows each proposal under "Proposed, you decide".
+
+- Confirm runs the command as you, with no claim, and shows its result.
+- Dismiss closes the proposal. Nothing runs.
+- Each proposal is decided once.
+- The review UI refuses a decision of a proposal, a stop, and a chat message from a process of a claim.
+
+A decision of the oracle under the claim of a turn is refused in its write: `The assistant does not decide for the oracle.` The host tools `start_test`, `follow_test`, `begin_run`, and `resume_run` are refused for a process of a claim.
 
 ### Oracle work
 

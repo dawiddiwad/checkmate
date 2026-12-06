@@ -462,8 +462,9 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	const workWatch = setInterval(() => {
 		try {
 			settleWork(store)
-			requestFactoryCleanups(store)
 			endLostProcesses(store)
+			// It runs no command, so it is safe in the server. The data is free only after the processes are gone.
+			requestFactoryCleanups(store)
 			const dispatched = dispatchWork(store, launchEnv())
 			const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join('\n')
 			if (failures && failures !== workFailures) (options.log ?? console.error)(failures)

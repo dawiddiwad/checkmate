@@ -148,6 +148,13 @@ function workFacts(detail: WorkDetail, now: number) {
 				'Host session',
 				detail.hostSession ? html`<b>${detail.hostSession.state}</b>. ${detail.hostSession.text}` : false,
 			],
+			[
+				'Requested by a link',
+				detail.link
+					? html`<b>${detail.link.link}</b>. A link in Settings &gt; Services requested this work when its
+							trigger was recorded. Nobody asked for it.`
+					: false,
+			],
 			['Caused by', work.cause ? html`<a href="/work/${work.cause}">${work.cause}</a>` : false],
 		],
 	})

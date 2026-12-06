@@ -23,6 +23,7 @@ import { defectsOutsideFix, fixWorks } from '../../factory-work.ts'
 import { buildWait } from '../../plan-mode.ts'
 import { instanceList } from '../../targets.ts'
 import { exploreAgainInstance, instanceChoice, instanceField } from '../actions.ts'
+import { planLinks } from '../../links.ts'
 import { blockingBanner } from '../components/banner.ts'
 import { boardCell } from '../components/board.ts'
 import { button, formButton } from '../components/button.ts'
@@ -668,6 +669,34 @@ function nextLine(store: Store, context: Context, subject: string, gaps: Gap[], 
 	</div>`
 }
 
+// What each link of Settings > Services did for this plan: the work that it requested, or why it requested none.
+// The links of Settings > Services that acted for the plan: the work that each requested, or why it requested none.
+function linksList(store: Store, planId: string) {
+	const records = planLinks(store, planId)
+	const body = html`<ul class="sc-plain">
+		${records.map((item) => {
+			const after = item.cause ? html` after <a href="/work/${item.cause}">${item.cause}</a>` : ''
+			const outcome = item.workId
+				? html`requested <a href="/work/${item.workId}">${item.workId}</a>`
+				: html`requested nothing. ${item.reason}`
+			return html`<li><b>${item.link}</b>${after}: ${outcome}</li>`
+		})}
+	</ul>`
+	return { records, body }
+}
+
+function linksSection(store: Store, planId: string) {
+	const { records, body } = linksList(store, planId)
+	return recordSection(
+		'links',
+		'Links',
+		records.length,
+		body,
+		records.some((item) => !item.workId),
+		'links'
+	)
+}
+
 function recordSection(
 	id: string,
 	title: string,
@@ -909,6 +938,7 @@ export function planPage(
 						found.explorations.some((item) => item.running),
 						'explorations'
 					)}
+					${linksSection(store, planId)}
 					${recordSection(
 						'history',
 						'Versions',
@@ -1002,6 +1032,7 @@ export function requestPage(store: Store, context: Context, planId: string): Pag
 		],
 	})
 	const review = reviewOf(store, planId)
+	const links = linksList(store, planId)
 	const next =
 		qaWork(store, context, planId, found.status, `/plans/${planId}/request`, 'request-next') ??
 		html`<section class="next-line" aria-labelledby="request-next" data-region="request-next">
@@ -1036,6 +1067,7 @@ export function requestPage(store: Store, context: Context, planId: string): Pag
 			)}
 			${section('questions', 'Questions', found.questions.length, questionsList(planId, found.questions), 'questions')}
 			${section('explorations', 'Explorations', found.explorations.length, explorationsTable(found.explorations), 'explorations')}
+			${section('links', 'Links', links.records.length, links.body, 'links')}
 			${section('tests', 'Stored tests', 0, storedTestsEmpty(planId, completed), 'tests')}
 		</div>`
 	return {

@@ -46,6 +46,7 @@ import {
 import {
 	closeTest,
 	deadlineShare,
+	evidenceDirectory,
 	recordFinding,
 	runAssertions,
 	runClock,
@@ -63,7 +64,7 @@ import { shellWord } from './contracts.ts'
 import { entryText } from './briefs.ts'
 import { runProfile, startedRun } from './qa-work.ts'
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 export const stages = ['setup', 'plan', 'revise', 'execute'] as const
@@ -1042,6 +1043,8 @@ async function executeStage(run: Stagework) {
 		const row = startedRun(store, subject)
 		return { run: row, profile: runProfile(store, row), planRequest: planRequest(store, row.plan_id).request }
 	})
+	// A run that a link began has no evidence folder yet: the link writes no file in the write of its trigger.
+	mkdirSync(join(workspace, evidenceDirectory(subject)), { recursive: true })
 	const notes: string[] = []
 	let stopped: Error | undefined
 	const order = withStore(workspace, (store) => testOrder(runState(store, subject)))

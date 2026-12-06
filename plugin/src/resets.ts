@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { requireCondition } from './contracts.ts'
 import { completed, execute, one, write } from './store.ts'
-import { bornOf, endOwned, hold, ownerEnv, runHeld, signalHeld, startOwned } from './processes.ts'
+import { addStarted, bornOf, endOwned, hold, ownerEnv, runHeld, startOwned } from './processes.ts'
 import type { Ran } from './processes.ts'
 import type { Env } from './sessions.ts'
 
@@ -43,7 +43,7 @@ export function requireDataFor(profile: Profile, operations: string[], subject: 
 export function dataKindText(reset: Reset | null | undefined) {
 	if (!reset) return 'none recorded'
 	if (reset.owner === 'checkmate')
-		return 'reset command (Checkmate runs it before each run, and at the lease grant of each exploration)'
+		return 'reset command (Checkmate runs it at the lease grant of each run and exploration)'
 	if (reset.owner === 'environment') return 'reset by the environment (Checkmate resets nothing)'
 	if (reset.owner === 'factory') return 'reset by Factory (one test at a time on each instance)'
 	return 'isolation (the target cannot be reset; testers work by isolation)'
@@ -68,8 +68,9 @@ export function hookSeconds(reset: Reset) {
 
 export type HookResult = { ok: true; stdout: string } | { ok: false; reason: string }
 
+// A command that reached its time limit failed, also when it then exited with 0.
 function hookResult(command: string[], seconds: number, phase: string, ran: Ran): HookResult {
-	if (ran.status === 0) return { ok: true, stdout: ran.stdout.slice(0, hookOutputBytes).trim() }
+	if (ran.status === 0 && !ran.timedOut) return { ok: true, stdout: ran.stdout.slice(0, hookOutputBytes).trim() }
 	const why = ran.timedOut
 		? `timed out after ${seconds} seconds`
 		: !ran.started || ran.status === null
@@ -78,45 +79,20 @@ function hookResult(command: string[], seconds: number, phase: string, ran: Ran)
 	return { ok: false, reason: `The ${phase} command ${command.join(' ')} ${why}.` }
 }
 
-function runHook(
-	workspace: string,
-	command: string[],
-	marker: string,
-	seconds: number,
-	phase: string,
-	mark: Record<string, string> = {}
-): HookResult {
-	const result = spawnSync(command[0], command.slice(1), {
-		cwd: workspace,
-		encoding: 'utf8',
-		timeout: seconds * 1000,
-		maxBuffer: 1024 * 1024,
-		env: { ...process.env, ...ownerEnv(), CHECKMATE_MARKER: marker, ...mark },
-	})
-	return hookResult(command, seconds, phase, {
-		started: result.status !== null,
-		status: result.status,
-		stdout: result.stdout ?? '',
-		timedOut: Boolean(result.error?.message.includes('ETIMEDOUT')) || result.signal === 'SIGTERM',
-	})
-}
-
-// The prepare command at the grant of a lease, for a consumer that is one command. token is the mark
-// of this hook: each process of the command has it in its environment.
-export function runPrepareHook(workspace: string, command: string[], marker: string, seconds: number, token: string) {
-	return runHook(workspace, command, marker, seconds, 'prepare', { [hookName]: token })
-}
-
-// The prepare command at the grant of a lease, inside a built-in consumer. The consumer keeps its claim
-// while the command runs. The command is a held child with the environment of the claim, and it has the
-// mark of its hook beside the owner mark of the claim. When the claim ends, the signal ends the command.
-export function runPrepareHookAsync(
+// The prepare command at the grant of a lease. This is the one path for each consumer: a built-in consumer
+// keeps its claim while the command runs, and the CLI waits for it in prepareInChild. The command is a held
+// child with the environment of the caller, and it has the mark of its hook (key is its slot lease). The
+// record of the hook names the child by its process ID. At its time limit, or when the signal aborts,
+// endHook ends the child and each process with the mark: SIGTERM, then SIGKILL. So a command that ignores
+// SIGTERM still ends, and the slot is free only when no process of the hook lives.
+export function runPrepareHook(
 	workspace: string,
 	command: string[],
 	marker: string,
 	signal: AbortSignal,
 	seconds: number,
 	token: string,
+	key: string,
 	env: Env = { ...process.env, ...ownerEnv() }
 ): Promise<HookResult> {
 	return new Promise((resolve) => {
@@ -126,10 +102,11 @@ export function runPrepareHookAsync(
 			env: { ...env, CHECKMATE_MARKER: marker, [hookName]: token },
 		})
 		hold(child)
+		if (child.pid !== undefined) addStarted(hookFile(workspace, key, 'prepare'), child.pid)
 		let stdout = ''
 		let started = true
 		let timedOut = false
-		const stop = () => signalHeld(child, 'SIGTERM')
+		const stop = () => endHook(workspace, key, 'prepare')
 		const timer = setTimeout(() => {
 			timedOut = true
 			stop()
@@ -150,14 +127,6 @@ export function runPrepareHookAsync(
 
 const prepareRecovery =
 	'Checkmate started no test. Run the prepare command by hand, read its output, and fix it. Then start again.'
-
-// Prepare runs before a run begins and before an exploration starts. Its output becomes facts for that run.
-export function runPrepare(workspace: string, reset: Reset | null | undefined, marker: string) {
-	if (!reset?.command) return ''
-	const result = runHook(workspace, reset.command, marker, hookSeconds(reset), 'prepare')
-	requireCondition(result.ok, result.ok ? '' : result.reason, prepareRecovery)
-	return result.stdout
-}
 
 // The prepare of a runner, before each test of its claim. The command is a held child with the
 // environment of the claim, and the runner is not blocked while it runs.
@@ -243,20 +212,15 @@ export function openHooks(workspace: string, phase: Phase) {
 
 export type OwedCleanup = {
 	id: string
-	// The slot lease of the grant that owes this cleanup. A debt of a run or of a test in a session has
-	// none. A later grant with the same marker makes its own debt: it never changes this one.
-	leaseId?: string
+	// The slot lease of the grant that owes this cleanup. It names the debt. A later grant with the same
+	// marker makes its own debt: it never changes this one.
+	leaseId: string
 	marker: string
 	command: string[]
 	workspace: string
 	timeoutSeconds: number
 	// The process that runs the cleanup command of this debt now. No other process runs it then.
 	settling?: HookOwner
-}
-
-// What names one debt: its lease, or else its run or exploration.
-export function debtKey(debt: Pick<OwedCleanup, 'id' | 'leaseId'>) {
-	return debt.leaseId ?? debt.id
 }
 
 export function owedCleanups(store: Store): OwedCleanup[] {
@@ -282,19 +246,19 @@ function changeOwed(store: Store, change: (items: OwedCleanup[]) => OwedCleanup[
 	}
 }
 
-// A cleanup is owed from the start of a run or exploration, or from the grant of a lease, until it has
-// run. A dead process keeps the debt. leaseId is the slot lease of the grant.
-export function owe(store: Store, id: string, reset: Reset | null | undefined, leaseId?: string) {
+// A cleanup is owed from the grant of a lease until it has run. A dead process keeps the debt. leaseId is
+// the slot lease of the grant.
+export function owe(store: Store, id: string, reset: Reset | null | undefined, leaseId: string) {
 	if (!reset?.cleanup) return
 	const debt: OwedCleanup = {
 		id,
-		...(leaseId ? { leaseId } : {}),
+		leaseId,
 		marker: markerFor(store, id),
 		command: reset.cleanup,
 		workspace: store.workspace,
 		timeoutSeconds: hookSeconds(reset),
 	}
-	changeOwed(store, (items) => [...items.filter((item) => debtKey(item) !== debtKey(debt)), debt])
+	changeOwed(store, (items) => [...items.filter((item) => item.leaseId !== debt.leaseId), debt])
 }
 
 // Why the data of the grant of a lease is in use, so its cleanup must not start. The leases know that,
@@ -311,7 +275,7 @@ function settlerText(debt: OwedCleanup) {
 }
 
 function inUseText(store: Store, debt: OwedCleanup) {
-	const used = debt.leaseId && leaseInUse!(store, debt.leaseId)
+	const used = leaseInUse!(store, debt.leaseId)
 	return used ? `did not start: ${used}` : undefined
 }
 
@@ -328,7 +292,7 @@ function takeDebt(store: Store, key: string, operation?: Operation) {
 	const take = () =>
 		changeOwed(store, (items) =>
 			items.map((item) => {
-				if (debtKey(item) !== key) return item
+				if (item.leaseId !== key) return item
 				const held = settlerText(item) ?? inUseText(store, item)
 				if (held) {
 					taken = { held }
@@ -357,7 +321,7 @@ export function forgetCleanup(store: Store, id: string) {
 			.map(
 				(item) =>
 					settlerText(item) ??
-					(hookOpen(store.workspace, debtKey(item), 'cleanup') ? leftText : inUseText(store, item))
+					(hookOpen(store.workspace, item.leaseId, 'cleanup') ? leftText : inUseText(store, item))
 			)
 			.find(Boolean)
 		return held ? items : items.filter((item) => item.id !== id)
@@ -378,7 +342,7 @@ export function forgetCleanup(store: Store, id: string) {
 export function settleCleanups(store: Store, ids: string[], operation?: Operation) {
 	const failures: string[] = []
 	for (const listed of owedCleanups(store).filter((entry) => ids.includes(entry.id))) {
-		const key = debtKey(listed)
+		const key = listed.leaseId
 		const fail = (text: string) => failures.push(`${listed.id}: cleanup ${listed.command.join(' ')} ${text}`)
 		const taken = takeDebt(store, key, operation)
 		if (!taken) continue
@@ -399,7 +363,7 @@ export function settleCleanups(store: Store, ids: string[], operation?: Operatio
 			env: { ...process.env, CHECKMATE_MARKER: debt.marker, [hookName]: token },
 		})
 		const left = endHook(store.workspace, key, 'cleanup')
-		const mine = (entry: OwedCleanup) => debtKey(entry) === key && entry.settling?.token === token
+		const mine = (entry: OwedCleanup) => entry.leaseId === key && entry.settling?.token === token
 		if (left) fail(`still runs: ${left}`)
 		else if (result.status !== 0) {
 			fail(`exited ${result.status}`)

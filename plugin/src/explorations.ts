@@ -202,13 +202,19 @@ export function knownStateText(store: Store, planId: string, build: string) {
 	return knownState(store, planId, build).text
 }
 
+// The file is written after the commit, and only when the exploration is stored: a link that rolls back
+// its savepoint leaves no file.
 function writeKnownState(store: Store, planId: string, explorationId: string, build: string) {
 	if (!one(store, 'SELECT 1 FROM explorations WHERE plan_id = ? AND exploration_id != ?', planId, explorationId))
 		return null
 	const path = `${workFolder(explorationId)}/known-state.md`
 	const { text, answerIds } = knownState(store, planId, build)
-	mkdirSync(join(store.workspace, workFolder(explorationId)), { recursive: true })
-	writeFileSync(join(store.workspace, path), text)
+	if (!store.committed) throw new Error('An exploration is opened only inside a write.')
+	store.committed.push(() => {
+		if (!one(store, 'SELECT 1 FROM explorations WHERE exploration_id = ?', explorationId)) return
+		mkdirSync(join(store.workspace, workFolder(explorationId)), { recursive: true })
+		writeFileSync(join(store.workspace, path), text)
+	})
 	return { path, answerIds }
 }
 

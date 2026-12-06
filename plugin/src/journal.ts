@@ -1,8 +1,9 @@
 import type { Store } from './store.ts'
 import type { JournalVerdict } from './types.ts'
 import { all, canonical, completed, digest, execute, one, saveBlob, write } from './store.ts'
-import { decideWait } from './work.ts'
+import { decideWait, waitWorkId } from './work.ts'
 import { claimFixes } from './factory-work.ts'
+import { fixAfterAcceptedClaim } from './links.ts'
 import { triageWait } from './oracle.ts'
 import { Refusal, requireCondition, requireWellFormed, schemaProblems, unusedId } from './contracts.ts'
 import { recordApproval } from './plans.ts'
@@ -1076,7 +1077,8 @@ export function decideClaim(
 			`Unknown claim ${input.claimId} of plan ${input.planId}.`,
 			`Use one of: ${claims.map((item) => item.id).join(', ') || 'no claim yet'}.`
 		)
-		decideWait(store, operationId, at, actor, command, triageWait(input.planId, input.claimId))
+		const wait = triageWait(input.planId, input.claimId)
+		decideWait(store, operationId, at, actor, command, wait)
 		const sha256 = digest(canonical({ id: claim.id, reports: claim.reports, title: claim.title }))
 		const reply = recordApproval(store, actor, operationId, {
 			kind: 'claim',
@@ -1085,6 +1087,13 @@ export function decideClaim(
 			verdict: input.verdict,
 			rationale: input.rationale,
 		})
+		// A claim that was accepted before is no new trigger: a repeated accept requests no second fix.
+		if (input.verdict === 'approved' && claim.state !== 'accepted')
+			fixAfterAcceptedClaim(
+				store,
+				{ operationId, at, cause: waitWorkId(store, wait), planId: input.planId },
+				claim.id
+			)
 		return {
 			reply: { ...reply, subject: input.planId, data: { ...reply.data, claimId: claim.id } },
 			subjects: [`plan:${input.planId}`, `exploration:${claim.explorationId}`, 'inbox'],

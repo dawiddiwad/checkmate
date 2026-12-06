@@ -106,6 +106,7 @@ import { driveTurn, turnCheck, turnComplete, turnHarness, turnInput, turnWaits }
 import { usageOf } from './sessions.ts'
 import type { LeaseNeed } from './leases.ts'
 import { claimLease, releaseLeasesOf, workLeases } from './leases.ts'
+import { linkEnv, linkOfWork, resultLinks } from './links.ts'
 
 export type WorkBody = Work
 export type WorkType = {
@@ -1075,6 +1076,7 @@ export function finishWork(
 			return {
 				reply: completed(body.workId, finishedData(body, detail, true)),
 				subjects: [...workSubjects(body), ...(types[body.type].subjects?.(body) ?? [])],
+				after: () => resultLinks(store, body, extra, operationId, at),
 			}
 		}
 	)
@@ -1380,18 +1382,25 @@ export function openWork(store: Store, service: string, now = new Date()): OpenW
 		}))
 }
 
-export function latestWork(store: Store, wait: Wait, now = new Date()) {
-	const row = one<{ work_id: string }>(
-		store,
-		'SELECT work_id FROM work WHERE dedupe_key = ? AND type = ? ORDER BY rowid DESC LIMIT 1',
-		wait.key,
-		wait.type
+// The ID of the latest work of a wait. It reads no body, so a work that cannot be read still names its ID.
+export function waitWorkId(store: Store, wait: Wait) {
+	return (
+		one<{ work_id: string }>(
+			store,
+			'SELECT work_id FROM work WHERE dedupe_key = ? AND type = ? ORDER BY rowid DESC LIMIT 1',
+			wait.key,
+			wait.type
+		)?.work_id ?? null
 	)
-	if (!row) return undefined
-	const { events, state } = loadWork(store, row.work_id, now)
+}
+
+export function latestWork(store: Store, wait: Wait, now = new Date()) {
+	const workId = waitWorkId(store, wait)
+	if (!workId) return undefined
+	const { events, state } = loadWork(store, workId, now)
 	const failed = events.find((event) => event.step === 'failed')
 	return {
-		workId: row.work_id,
+		workId,
 		state: state.state,
 		claim: state.state === 'claimed' ? state.claim! : null,
 		failure: failed ? { by: failed.who, reasons: failed.detail.reasons as string[] } : null,
@@ -1449,9 +1458,11 @@ export function endWait(store: Store, workId: string, operationId: string, at: s
 	addEvent(store, workId, { step: 'wait_ended', who: null, detail: {} }, operationId, at)
 }
 
+const unfinishedWhere = `NOT EXISTS (SELECT 1 FROM work_events e
+	WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled'))`
+
 function unfinishedWork(store: Store, service?: string) {
-	const unfinished = `NOT EXISTS (SELECT 1 FROM work_events e
-		WHERE e.work_id = w.work_id AND e.step IN ('result', 'failed', 'expired', 'cancelled')) ORDER BY rowid`
+	const unfinished = `${unfinishedWhere} ORDER BY rowid`
 	const rows =
 		service === undefined
 			? all<{ work_id: string }>(store, `SELECT work_id FROM work w WHERE ${unfinished}`)
@@ -1515,6 +1526,7 @@ export function showWork(store: Store, workId: string, now = new Date()) {
 		pending: state.pending ?? null,
 		runner: runnerOf(store.workspace, workId, state),
 		hostSession: hostSessionState(store, workId, now),
+		link: linkOfWork(store, workId) ?? null,
 		events: events.map(shownEvent),
 		leases: workLeases(store, workId),
 	})
@@ -1687,6 +1699,7 @@ export function workDetail(store: Store, workId: string, now = new Date()) {
 		},
 		runner: runnerOf(store.workspace, workId, state),
 		hostSession: hostSessionState(store, workId, now),
+		link: linkOfWork(store, workId) ?? null,
 		events: events.map(shownEvent),
 		lastReport: reports.at(-1)?.at ?? null,
 		nextSeq: Math.max(0, ...reports.map((event) => event.detail.seq as number)) + 1,
@@ -1943,6 +1956,16 @@ function builtinState(store: Store, workId: string, now: Date) {
 	}
 	if (workTypes[body.type]?.notLocal?.(store, body)) return undefined
 	return routeOf(store, body.type).consumer === 'builtin' ? state : undefined
+}
+
+// Starts the runner of each unfinished work that a link requested. A link requests in the write of its trigger and
+// reserves no runner, so the process of the trigger starts it after that write. Only those works are read.
+export function startLinkedRunners(store: Store, env: Env) {
+	const rows = all<{ work_id: string }>(
+		store,
+		`SELECT DISTINCT w.work_id FROM work_links l JOIN work w ON w.work_id = l.work_id WHERE ${unfinishedWhere}`
+	)
+	for (const row of rows) startRunnerOf(store, row.work_id, linkEnv(env))
 }
 
 export function startRunnerOf(store: Store, workId: string, env: Env, reserved = false) {
@@ -2344,5 +2367,11 @@ export async function runWork(
 		if (isLost(ended)) console.error(lostText([ended]))
 	} else console.error(`The claim of ${workId} has no stored end. Its processes were not ended.`)
 	stopOwning()
+	// The finish of the work can trigger a link. The runner of the linked work starts when this claim is gone.
+	try {
+		withStore(workspace, (store) => startLinkedRunners(store, env))
+	} catch (error) {
+		if (!isBusy(error)) console.error(`Could not start the linked work: ${(error as Error).message}`)
+	}
 	return withStore(workspace, (store) => showWork(store, workId))
 }

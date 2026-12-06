@@ -81,7 +81,9 @@ type Row = { pid: number; ppid: number; born: number; ended: boolean; command: s
 // A process that the runner of the claim saw: one with the mark, or a descendant of one.
 export type Seen = { pid: number; born: number; command: string }
 // name is the mark of the owner in the environment of its processes, when it is not the mark of a claim.
-type Owned = { owner: string; seen: Seen[]; name?: string }
+// started is each process that the owner started itself. endOwned finds it by its process ID and start time,
+// so it ends also when its mark cannot be read: macOS hides the environment of /bin/sh.
+type Owned = { owner: string; seen: Seen[]; name?: string; started?: Seen[] }
 
 // Thrown when the processes cannot be listed. Then nothing is known, so nothing is signalled or forgotten.
 export class ProcessesUnknown extends Error {}
@@ -234,6 +236,14 @@ export function startOwned(file: string, name: string, owner: string) {
 	writeOwned(file, { owner, seen: [], name })
 }
 
+// Adds a process that the owner of the record started itself. A process that has already ended is not added.
+export function addStarted(file: string, pid: number) {
+	const owned = readOwned(file)
+	const row = table(ownerName, '', pid).find((item) => item.pid === pid && !item.ended)
+	if (!owned || !row) return
+	writeOwned(file, { ...owned, started: [...(owned.started ?? []), { pid, born: row.born, command: row.command }] })
+}
+
 // Creates the record of a claim only when it does not exist, so one claim never has two owner marks.
 export function createOwned(file: string, name: string, owner: string) {
 	mkdirSync(dirname(file), { recursive: true })
@@ -323,8 +333,8 @@ export type Ended = {
 	unknown?: string
 }
 
-// Ends the processes that have the owner mark of the record: SIGTERM to each, then SIGKILL after the
-// grace time. This process gets no signal. The record goes only when each process that the runner saw is
+// Ends the processes that have the owner mark of the record, and the processes that the owner started
+// itself: SIGTERM to each, then SIGKILL after the grace time. This process gets no signal. The record goes only when each process that the runner saw is
 // known to be gone and no process with the mark is left.
 //
 // Call this only after the proof that the owner has ended: through endClaimProcesses in work.ts for a
@@ -338,15 +348,34 @@ export function endOwned(file: string, graceMilliseconds = 5000, killMillisecond
 	if (!unlock) return { left: [], unproven: [], unknown: 'Another process ends these processes now.' }
 	try {
 		const mark = owned.name ?? ownerName
-		const marked = () => markedProcesses(mark, owned.owner)
-		const signal = (name: NodeJS.Signals) => signalMarked(mark, owned.owner, name).length
-		if (signal('SIGTERM') && !waitUntil(() => !marked().length, graceMilliseconds)) {
+		// A started process is alive when the process with its ID has its start time and has not ended.
+		const started = () => {
+			const rows = new Map(table(mark, owned.owner).map((row) => [row.pid, row]))
+			return (owned.started ?? []).filter((item) => gone(item, rows) === false).map((item) => item.pid)
+		}
+		const living = () => [...new Set([...markedProcesses(mark, owned.owner), ...started()])]
+		const signal = (name: NodeJS.Signals) => {
+			const sent = signalMarked(mark, owned.owner, name)
+			for (const pid of started().filter((item) => !sent.includes(item))) {
+				try {
+					process.kill(pid, name)
+					sent.push(pid)
+				} catch {}
+			}
+			return sent.length
+		}
+		if (signal('SIGTERM') && !waitUntil(() => !living().length, graceMilliseconds)) {
 			signal('SIGKILL')
-			waitUntil(() => !marked().length, killMilliseconds)
+			waitUntil(() => !living().length, killMilliseconds)
 		}
 		const rows = table(mark, owned.owner)
 		const byPid = new Map(rows.map((row) => [row.pid, row]))
-		const left = rows.filter((row) => row.marked && row.pid !== process.pid).map((row) => row.pid)
+		const left = [
+			...new Set([
+				...rows.filter((row) => row.marked && row.pid !== process.pid).map((row) => row.pid),
+				...(owned.started ?? []).filter((item) => gone(item, byPid) === false).map((item) => item.pid),
+			]),
+		]
 		const stays = owned.seen.filter((seen) => seen.pid !== process.pid && !left.includes(seen.pid))
 		const unproven = stays.filter((seen) => gone(seen, byPid) === false)
 		const unlisted = stays.filter((seen) => gone(seen, byPid) === undefined).map((seen) => seen.pid)

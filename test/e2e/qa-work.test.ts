@@ -85,7 +85,7 @@ function command(workspace: string, env: NodeJS.ProcessEnv, args: string[], inpu
 }
 
 // A workspace with a target on a local fixture and an opened plan. The workers are the fake host qa-host.mjs.
-async function prepared(t: SeededContext, reset?: string) {
+async function prepared(t: SeededContext, reset?: string, data: string[] = []) {
 	const workspace = directory(t)
 	const ticket = 'The quote is 240.\n'
 	writeFileSync(join(workspace, 'ticket.md'), ticket)
@@ -170,7 +170,7 @@ async function prepared(t: SeededContext, reset?: string) {
 				`SELECT e.step FROM leases l JOIN lease_events e ON e.lease_id = l.lease_id WHERE l.work_id = '${workId}' ORDER BY e.rowid`
 			)
 		).map((row) => String(row.step))
-	await t.seed(workspace, ['qa', reset ?? ''], async (seed, url) => {
+	await t.seed(workspace, ['qa', reset ?? '', ...data], async (seed, url) => {
 		writeFileSync(join(seed, 'ticket.md'), ticket)
 		const setup = await command(seed, env, [
 			'setup',
@@ -181,6 +181,7 @@ async function prepared(t: SeededContext, reset?: string) {
 			'--operations',
 			'read_catalog',
 			...(reset ? ['--reset', reset] : []),
+			...data,
 		])
 		assert.equal(setup.code, 0, setup.output)
 		const plan = await command(seed, env, [
@@ -711,7 +712,7 @@ const resetScript = `import { appendFileSync } from 'node:fs'
 appendFileSync('resets.log', (process.env.CHECKMATE_HOOK ? 'hook ' : 'plain ') + process.env.CHECKMATE_MARKER + '\\n')
 `
 
-test('A qa.execute work waits under its claim while another work holds the slot of its instance, and starts its tester when the slot is free; its grant runs no reset — two runs that erase the data of each other.', async ({
+test('A qa.execute work waits under its claim while another work holds the slot of its instance, and starts its tester when the slot is free; run begin runs no reset, and the grant runs the reset of the run under the slot — two runs that erase the data of each other.', async ({
 	t,
 }) => {
 	const { workspace, ok, runReady, workers, holdSlot, activities, leaseSteps } = await prepared(t, 'node reset.mjs')
@@ -731,6 +732,7 @@ test('A qa.execute work waits under its claim while another work holds the slot 
 		[[holder], [requested.workId]]
 	)
 	assert.deepEqual(workers(), [], 'A tester started while another work held the slot.')
+	assert.equal(existsSync(join(workspace, 'resets.log')), false, 'A reset ran while another work held the slot.')
 	await ok(['work', 'cancel', holder, '--reason', 'Done.'])
 	const done = await ok(['work', 'wait', requested.workId, '--timeout', '60'])
 	assert.deepEqual([done.status, done.completion], ['completed', 'completed'], JSON.stringify(done))
@@ -738,15 +740,13 @@ test('A qa.execute work waits under its claim while another work holds the slot 
 		workers().some((worker) => worker.role === 'execute'),
 		'The tester did not start.'
 	)
-	assert.deepEqual((await ok(['lease', 'list'])).held, [])
+	// The slot is free once the settler proves the prepare hook of the grant gone.
+	await until(async () => (await ok(['lease', 'list'])).held.length === 0, 'The slot stayed held.')
 	const steps = await leaseSteps(requested.workId)
 	assert.ok(steps.includes('granted'), JSON.stringify(steps))
-	assert.ok(!steps.includes('preparing') && !steps.includes('prepared'), JSON.stringify(steps))
+	assert.ok(steps.includes('preparing') && steps.includes('prepared'), JSON.stringify(steps))
 	const resets = readFileSync(join(workspace, 'resets.log'), 'utf8').trim().split('\n')
-	assert.ok(
-		resets.every((line) => line.startsWith('plain ')),
-		resets.join('\n')
-	)
+	assert.match(resets[0], /^hook qa-.+-run-1$/, resets.join('\n'))
 })
 
 test('A qa.execute work names its leased account in the brief of each tester; with no free account of a required kind the work fails as resource_unavailable.', async ({
@@ -792,4 +792,154 @@ test('A qa.plan work waits under its claim while another work holds the slot of 
 	assert.equal(done.status, 'completed', JSON.stringify(done))
 	const steps = await leaseSteps(requested.workId)
 	assert.ok(steps.includes('granted') && !steps.includes('preparing'), JSON.stringify(steps))
+})
+
+// The prepare and the cleanup of a run log their start and end, so an overlap shows in data.log. A reset
+// before a test, which the runner runs with no hook, logs test-reset.
+const dataScript = (phase: string) => `import { appendFileSync } from 'node:fs'
+const marker = process.env.CHECKMATE_MARKER
+if ('${phase}' === 'prepare' && !process.env.CHECKMATE_HOOK) appendFileSync('data.log', 'test-reset ' + marker + '\\n')
+else {
+	appendFileSync('data.log', '${phase}-start ' + marker + '\\n')
+	await new Promise((resolve) => setTimeout(resolve, 400))
+	appendFileSync('data.log', '${phase}-end ' + marker + '\\n')
+}
+`
+
+const dataLog = (workspace: string) =>
+	existsSync(join(workspace, 'data.log')) ? readFileSync(join(workspace, 'data.log'), 'utf8').trim().split('\n') : []
+
+test('A run that a person drives by hand on a target with a reset command records a test only under the claim of its qa.execute work with its lease: run begin prepares nothing, the grant prepares, the cleanup runs after the release, and the next work after a cancel prepares again and owes again — a run that tests on data that another holder resets, or on data that its cleanup removed.', async ({
+	t,
+}) => {
+	const { workspace, ok, run, route, runReady } = await prepared(t, 'node prepare.mjs', [
+		'--cleanup',
+		'node cleanup.mjs',
+	])
+	writeFileSync(join(workspace, 'prepare.mjs'), dataScript('prepare'))
+	writeFileSync(join(workspace, 'cleanup.mjs'), dataScript('cleanup'))
+	await runReady()
+	assert.deepEqual(dataLog(workspace), [], 'run begin ran a hook.')
+	const outside = await run(['run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-'], 'HTTP 200')
+	assert.equal(outside.code, 1, outside.output)
+	assert.match(outside.output, /A test of the run is recorded only under a claim that holds that lease\./)
+	await route({ consumer: 'human' })
+	const requested = await ok(['qa', 'execute', 'run-1'])
+	const claimed = await ok(['work', 'claim', requested.workId, '--consumer', 'ada', '--kind', 'human'])
+	const token = { CHECKMATE_WORK: claimed.token }
+	const unleased = await run(
+		['run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-'],
+		'HTTP 200',
+		token
+	)
+	assert.equal(unleased.code, 1, unleased.output)
+	assert.equal((await ok(['lease', 'request'], '', token)).lease, 'granted')
+	assert.deepEqual(
+		dataLog(workspace).map((line) => line.split(' ')[0]),
+		['prepare-start', 'prepare-end'],
+		'The grant did not run the prepare.'
+	)
+	await ok(['run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-'], 'HTTP 200: 240', token)
+	await ok(['run', 'close', 'run-1', 'T1'], '', token)
+	// The cancel runs the cleanup, so the next qa.execute prepares again and owes a new cleanup.
+	await ok(['work', 'cancel', requested.workId, '--reason', 'Take it again.'])
+	const again = await ok(['qa', 'execute', 'run-1'])
+	const second = await ok(['work', 'claim', again.workId, '--consumer', 'ada', '--kind', 'human'])
+	const resumed = { CHECKMATE_WORK: second.token }
+	assert.equal((await ok(['lease', 'request'], '', resumed)).lease, 'granted')
+	await ok(['work', 'finish'], '', resumed)
+	const lines = dataLog(workspace)
+	assert.deepEqual(
+		lines.map((line) => line.split(' ')[0]),
+		[
+			'prepare-start',
+			'prepare-end',
+			'cleanup-start',
+			'cleanup-end',
+			'prepare-start',
+			'prepare-end',
+			'cleanup-start',
+			'cleanup-end',
+		],
+		lines.join('\n')
+	)
+	assert.ok(
+		lines.every((line) => line.endsWith('-run-1')),
+		lines.join('\n')
+	)
+})
+
+// A prepare in /bin/sh: macOS hides its environment, so its hook mark cannot be read. With trap, it exits 0 on
+// SIGTERM, or it ignores SIGTERM.
+const shellPrepare = (trap: string) => `trap '${trap}' TERM
+echo $$ > prepare.pid
+while :; do sleep 1; done
+`
+
+test('A built-in qa.execute whose /bin/sh prepare exits 0 when it is stopped at its time limit: the prepare is ended through the process that the runner started, the work fails as resource_unavailable, and the slot is free once no process of the hook lives.', async ({
+	t,
+}) => {
+	const { workspace, ok, run, runReady } = await prepared(t, '/bin/sh prepare.sh', ['--hook-timeout', '1'])
+	writeFileSync(join(workspace, 'prepare.sh'), shellPrepare('exit 0'))
+	await runReady()
+	const requested = await ok(['qa', 'execute', 'run-1'])
+	const done = await run(['work', 'wait', requested.workId, '--timeout', '60'])
+	assert.deepEqual([done.body.state, done.body.cause], ['failed', 'resource_unavailable'], done.output)
+	assert.match(done.body.reasons.join(' '), /timed out after 1 seconds/)
+	assert.equal(await ended(Number(readFileSync(join(workspace, 'prepare.pid'), 'utf8'))), true)
+	await until(async () => (await ok(['lease', 'list'])).held.length === 0, 'The slot stayed held.')
+})
+
+test('A lease request of a person whose /bin/sh prepare ignores SIGTERM: at its time limit the prepare is ended, the request is refused, and the slot is free.', async ({
+	t,
+}) => {
+	const { workspace, ok, run, route, runReady } = await prepared(t, '/bin/sh prepare.sh', ['--hook-timeout', '1'])
+	writeFileSync(join(workspace, 'prepare.sh'), shellPrepare(''))
+	await runReady()
+	await route({ consumer: 'human' })
+	const requested = await ok(['qa', 'execute', 'run-1'])
+	const claimed = await ok(['work', 'claim', requested.workId, '--consumer', 'ada', '--kind', 'human'])
+	const refused = await run(['lease', 'request'], '', { CHECKMATE_WORK: claimed.token })
+	assert.equal(refused.code, 1, refused.output)
+	assert.match(refused.body.reasons.join(' '), /timed out after 1 seconds/)
+	assert.equal(alive(Number(readFileSync(join(workspace, 'prepare.pid'), 'utf8'))), false)
+	assert.deepEqual((await ok(['lease', 'list'])).held, [])
+})
+
+test('Two built-in qa.execute works of two runs on one instance with a reset and a cleanup command: the second prepare starts only after the cleanup of the first run ended, also after the profile changed to data that the environment owns — two runs that erase the data of each other.', async ({
+	t,
+}) => {
+	const { workspace, ok, runReady } = await prepared(t, 'node prepare.mjs', ['--cleanup', 'node cleanup.mjs'])
+	writeFileSync(join(workspace, 'prepare.mjs'), dataScript('prepare'))
+	writeFileSync(join(workspace, 'cleanup.mjs'), dataScript('cleanup'))
+	await runReady()
+	await ok(['run', 'begin', 'run-2', 'ticket@1', '--build', 'b1', '--tests', 'T1'])
+	// Both runs keep the profile that they are pinned to: the grant decides from it, not from the new profile.
+	await ok(['setup', '--target', 'shop', '--data', 'environment', '--policy', 'The data is reset by hand.'])
+	const first = await ok(['qa', 'execute', 'run-1'])
+	const second = await ok(['qa', 'execute', 'run-2'])
+	for (const work of [first, second]) {
+		const done = await ok(['work', 'wait', work.workId, '--timeout', '90'])
+		assert.deepEqual([done.status, done.completion], ['completed', 'completed'], JSON.stringify(done))
+	}
+	const hooks = () => dataLog(workspace).filter((line) => !line.startsWith('test-reset '))
+	await until(() => hooks().includes(`cleanup-end ${hooks()[4]?.split(' ')[1]}`), hooks().join('\n'))
+	const lines = hooks()
+	const runOf = (line: string) => line.split('-').at(-1)
+	assert.equal(lines.length, 8, lines.join('\n'))
+	const firstRun = runOf(lines[0])
+	assert.deepEqual(
+		lines.map((line) => `${line.split(' ')[0]} ${runOf(line) === firstRun ? 'first' : 'second'}`),
+		[
+			'prepare-start first',
+			'prepare-end first',
+			'cleanup-start first',
+			'cleanup-end first',
+			'prepare-start second',
+			'prepare-end second',
+			'cleanup-start second',
+			'cleanup-end second',
+		],
+		lines.join('\n')
+	)
 })

@@ -11,6 +11,7 @@ import { addEvent, explorationEvents } from './explorations.ts'
 import { explorationRow } from './journal.ts'
 import { rulesNeeded } from './rules.ts'
 import { findingsRunId } from './findingsRun.ts'
+import { targetRevision } from './targets.ts'
 import { pauseOf, startOf, stopOf } from './explorers.ts'
 
 type Reply = Record<string, unknown> | null
@@ -111,6 +112,7 @@ export function exploreNeeds(store: Store, work: WorkBody): LeaseNeed {
 		testers: startOf(explorationEvents(store, explorationId))?.explorers ?? 1,
 		markerId: explorationId,
 		prepares: work.type === 'qa.explore',
+		reset: targetRevision(store, row.target_id, row.target_revision).profile.reset,
 	}
 }
 

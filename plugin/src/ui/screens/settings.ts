@@ -893,14 +893,32 @@ function typesSection(context: Context, services: Services, workspace: string, f
 	</section>`
 }
 
+function onLinks(next: Services['next']) {
+	return [
+		...nextLinks.filter(([name]) => next[name]).map(([, label]) => label),
+		...(next.exploreAgain.on ? [`Explore again (up to ${next.exploreAgain.maxExplorations} for each build)`] : []),
+	]
+}
+
 function nextSection(context: Context, services: Services, form: ServicesForm | null) {
 	const { next } = services
+	const on = onLinks(next)
 	return html`<section class="sc-card" aria-labelledby="service-next-h">
 		<h2 class="sc-card-h" id="service-next-h">Next work</h2>
 		<p class="sc-help">
-			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. These
-			links are saved now. In this version no link requests work yet.
+			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. A link
+			that is on requests its next work in the write of its trigger, through the route of that work. A link that
+			cannot request records why on the plan page.
 		</p>
+		${notice({
+			kind: on.length ? 'warn' : 'info',
+			content: on.length
+				? html`<p>
+						<strong>On: ${on.join(', ')}.</strong> A link starts paid agent work with nobody asking, when
+						the route of its work is the built-in agent.
+					</p>`
+				: html`<p>All links are off. Nothing requests work automatically.</p>`,
+		})}
 		<form method="post" action="/settings/services" class="sc-form">
 			<input type="hidden" name="csrf" value="${context.csrf}" />
 			<input type="hidden" name="section" value="next" />

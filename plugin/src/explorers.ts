@@ -495,6 +495,128 @@ function startReply(
 	})
 }
 
+// The input of a start, with the change and the scope that it names.
+export function startInput(store: Store, given: StartInput) {
+	const change = changeOf(store.workspace, given)
+	return {
+		...given,
+		change,
+		scope: given.scope ?? (change ? changedFiles(store.workspace, change) : []),
+	}
+}
+
+// The request of an exploration inside a write transaction. A person and a link request through it. ended is the
+// work whose end requests this one: its claim has just ended in this write, and its processes end after it.
+// The lease of the new work waits for them. The caller starts the runner.
+export function insertExplorationRequest(
+	store: Store,
+	operationId: string,
+	at: string,
+	writer: string,
+	input: ReturnType<typeof startInput>,
+	env: Env,
+	preferSavedModel: boolean,
+	ended?: string,
+	cause: string | null = null
+) {
+	const key = `qa.explore:${input.planId}:${input.build}`
+	const open = openDuplicate(store, 'qa.explore', key, new Date(at))
+	if (open) {
+		const { explorationId } = open.body.input as WorkQaExplore
+		const launch = startOf(explorationEvents(store, explorationId))!
+		return {
+			reply: startReply(
+				store,
+				explorationId,
+				launch,
+				{ workId: open.body.workId, recorded: false },
+				launch.path !== 'consumer'
+			),
+			subjects: [] as string[],
+			workId: open.body.workId,
+			recorded: false,
+			builtin: false,
+		}
+	}
+	// A test in a host session is work that the session claims. No runner runs it.
+	const session = Boolean(input.session)
+	const builtin = !session && routeOf(store, 'qa.explore').consumer === 'builtin'
+	const local = builtin || session
+	if (builtin) requireChild(env, selectedHarness(env))
+	requireFreePlan(store, input.planId, at)
+	requireNoLostProcesses(store, ended)
+	requireNoBuildWait(store, input.planId)
+	requireQaPlanFirst(store, input.planId)
+	const opened = insertExploration(store, input, operationId, at)
+	const row = explorationRow(store, opened.explorationId)
+	const exploredProfile = targetRevision(store, row.target_id).profile
+	requireDataFor(
+		exploredProfile,
+		exploredProfile.allowedOperations,
+		`Exploration ${row.exploration_id}`,
+		dataFlags(store, row.target_id)
+	)
+	const savedModel = session ? '' : testerModelText(store, selectedHarness(env))
+	const savedEffort = session ? '' : testerEffortText(store, selectedHarness(env))
+	const launch = launchPlan(
+		targetRevision(store, row.target_id, row.target_revision).profile,
+		input,
+		env,
+		savedModel,
+		preferSavedModel,
+		savedEffort,
+		local,
+		testerLimit(store, row.target_id, row.instance_id)
+	)
+	const marker = markerFor(store, opened.explorationId)
+	// A test gets its data at the grant of its lease: the prepare command runs there, for each consumer.
+	const rules = dataRules(store.workspace, exploredProfile.reset, marker)
+	if (launch.inheritPiTools && !launch.allow.length) launch.allow = ruleTokens(testerRulesText(store, 'pi'))
+	const toolUsers = [...explorerNames(launch.explorers), ...(launch.verifier ? ['verify'] : [])]
+	const workId = insertWork(store, operationId, at, writer, {
+		type: 'qa.explore',
+		subject: opened.planId,
+		input: {
+			explorationId: opened.explorationId,
+			build: opened.build,
+			instance: opened.instanceId,
+			level: launch.level,
+			testers: launch.explorers,
+		},
+		cause,
+		dedupeKey: key,
+		deadlineSeconds: null,
+		attempts: 1,
+	}).body.workId
+	addEvent(
+		store,
+		opened.explorationId,
+		{
+			step: 'start',
+			explorer: null,
+			status: 'started',
+			detail: {
+				...launch,
+				dataRules: rules,
+				toolIdentities: Object.fromEntries(toolUsers.map((name) => [name, toolIdentity(marker, name)])),
+				toolFoldersBefore: explorationToolFolders(store, opened.explorationId).filter((name) =>
+					existsSync(join(store.workspace, name))
+				),
+			},
+		},
+		operationId,
+		at,
+		workId
+	)
+	return {
+		reply: startReply(store, opened.explorationId, launch, { workId, recorded: true }, local),
+		subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`, `work:${workId}`],
+		workId,
+		recorded: true,
+		builtin,
+	}
+}
+
 export function startExploration(
 	store: Store,
 	actor: string | undefined,
@@ -505,105 +627,13 @@ export function startExploration(
 	authorizeBeforeEffects(store, { command: 'explore start', subject: given.planId })
 	recoverEnded(store)
 	if (!given.session) env = workspaceEnv(store, requestEnv(store, env, 'qa.explore'))
-	const change = changeOf(store.workspace, given)
-	const input = {
-		...given,
-		change,
-		scope: given.scope ?? (change ? changedFiles(store.workspace, change) : []),
-	}
-	const key = `qa.explore:${input.planId}:${input.build}`
+	const input = startInput(store, given)
 	const operation = { actor, command: 'explore start', subject: input.planId, input }
 	let reserved = false
 	const reply = write(store, operation, (operationId, at, writer) => {
-		const open = openDuplicate(store, 'qa.explore', key, new Date(at))
-		if (open) {
-			const { explorationId } = open.body.input as WorkQaExplore
-			const launch = startOf(explorationEvents(store, explorationId))!
-			return {
-				reply: startReply(
-					store,
-					explorationId,
-					launch,
-					{ workId: open.body.workId, recorded: false },
-					launch.path !== 'consumer'
-				),
-				subjects: [],
-			}
-		}
-		// A test in a host session is work that the session claims. No runner runs it.
-		const session = Boolean(input.session)
-		const builtin = !session && routeOf(store, 'qa.explore').consumer === 'builtin'
-		const local = builtin || session
-		if (builtin) requireChild(env, selectedHarness(env))
-		requireFreePlan(store, input.planId, at)
-		requireNoLostProcesses(store)
-		requireNoBuildWait(store, input.planId)
-		requireQaPlanFirst(store, input.planId)
-		const opened = insertExploration(store, input, operationId, at)
-		const row = explorationRow(store, opened.explorationId)
-		const exploredProfile = targetRevision(store, row.target_id).profile
-		requireDataFor(
-			exploredProfile,
-			exploredProfile.allowedOperations,
-			`Exploration ${row.exploration_id}`,
-			dataFlags(store, row.target_id)
-		)
-		const savedModel = session ? '' : testerModelText(store, selectedHarness(env))
-		const savedEffort = session ? '' : testerEffortText(store, selectedHarness(env))
-		const launch = launchPlan(
-			targetRevision(store, row.target_id, row.target_revision).profile,
-			input,
-			env,
-			savedModel,
-			preferSavedModel,
-			savedEffort,
-			local,
-			testerLimit(store, row.target_id, row.instance_id)
-		)
-		const marker = markerFor(store, opened.explorationId)
-		// A test gets its data at the grant of its lease: the prepare command runs there, for each consumer.
-		const rules = dataRules(store.workspace, exploredProfile.reset, marker)
-		if (launch.inheritPiTools && !launch.allow.length) launch.allow = ruleTokens(testerRulesText(store, 'pi'))
-		const toolUsers = [...explorerNames(launch.explorers), ...(launch.verifier ? ['verify'] : [])]
-		const workId = insertWork(store, operationId, at, writer, {
-			type: 'qa.explore',
-			subject: opened.planId,
-			input: {
-				explorationId: opened.explorationId,
-				build: opened.build,
-				instance: opened.instanceId,
-				level: launch.level,
-				testers: launch.explorers,
-			},
-			dedupeKey: key,
-			deadlineSeconds: null,
-			attempts: 1,
-		}).body.workId
-		addEvent(
-			store,
-			opened.explorationId,
-			{
-				step: 'start',
-				explorer: null,
-				status: 'started',
-				detail: {
-					...launch,
-					dataRules: rules,
-					toolIdentities: Object.fromEntries(toolUsers.map((name) => [name, toolIdentity(marker, name)])),
-					toolFoldersBefore: explorationToolFolders(store, opened.explorationId).filter((name) =>
-						existsSync(join(store.workspace, name))
-					),
-				},
-			},
-			operationId,
-			at,
-			workId
-		)
-		if (builtin) reserved = reserveRunner(store.workspace, workId, 0)
-		return {
-			reply: startReply(store, opened.explorationId, launch, { workId, recorded: true }, local),
-			subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`, `work:${workId}`],
-		}
+		const requested = insertExplorationRequest(store, operationId, at, writer, input, env, preferSavedModel)
+		if (requested.builtin) reserved = reserveRunner(store.workspace, requested.workId, 0)
+		return { reply: requested.reply, subjects: requested.subjects }
 	})
 	return withRunner(store, reply, { ...env, CHECKMATE_ACTOR: actor }, reserved)
 }
@@ -1877,9 +1907,10 @@ function recoverEnded(store: Store) {
 	endLostProcesses(store)
 }
 
-// A start is refused while the processes of a claim that is not live are not known to be gone.
-export function requireNoLostProcesses(store: Store) {
-	const held = heldByProcesses(store)
+// A start is refused while the processes of a claim that is not live are not known to be gone. ended is a work
+// whose claim ended in this write: its processes end after the write, and its lease holds the target until then.
+export function requireNoLostProcesses(store: Store, ended?: string) {
+	const held = heldByProcesses(store).filter((item) => item.workId !== ended)
 	requireCondition(
 		!held.length,
 		`A test that has ended can still have processes: work ${held.map((item) => item.workId).join(', ')}. No new test started.`,

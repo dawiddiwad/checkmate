@@ -67,7 +67,7 @@ import { exportExploration, exportPlan, exportRun, explorationFormats, formats, 
 import { startUi } from './ui/server.ts'
 import { contactUi, withUiStartupLock } from './ui/lifecycle.ts'
 import { assistantProposes, defaultActor, hostSession, personCommands, requestOfEnv } from './actor.ts'
-import { changesOf, describeChange } from './requests.ts'
+import { changesOf, proposalText } from './requests.ts'
 import { proposeCommand } from './assistant.ts'
 import { explorationModes, openExploration } from './explorations.ts'
 import type { Claim } from './journal.ts'
@@ -3252,7 +3252,7 @@ function propose(store: Store, name: string, argv: string[], args: Args, io: Io,
 		command: name,
 		argv: proposalArgv(argv),
 		stdin: reads ? io.stdin() : null,
-		description: subject ? describeChange(name, subject, args) : name,
+		description: subject ? proposalText(store, name, subject, args) : name,
 	})
 }
 

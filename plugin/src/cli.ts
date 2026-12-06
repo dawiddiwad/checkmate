@@ -3092,13 +3092,14 @@ function unknownCommand(words: string[]) {
 	)
 }
 
+function flagKinds(name: string): Record<string, FlagKind> {
+	const command = commands[name]
+	return { ...globalFlags, ...command.flags, ...(command.write ? { actor: 'value' as const } : {}) }
+}
+
 function parse(name: string, tokens: string[]) {
 	const command = commands[name]
-	const flags: Record<string, FlagKind> = {
-		...globalFlags,
-		...command.flags,
-		...(command.write ? { actor: 'value' as const } : {}),
-	}
+	const flags = flagKinds(name)
 	const wrong = (message: string) => new Refusal('malformed', message, usage(name))
 	const args: Args = {}
 	const positionals: string[] = []
@@ -3230,18 +3231,21 @@ function readJson(text: string) {
 	}
 }
 
-// The argv of a proposal, without the words that the confirm sets itself: the wait, the workspace, the
-// actor, and the output format.
-function proposalArgv(argv: string[]) {
-	const kept: string[] = []
-	for (let index = 0; index < argv.length; index++) {
+// The argv of a proposal, without the options that the confirm sets itself: the wait, the workspace, the
+// actor, and the output format. The options are read as the parser reads them, so the value of another
+// option is never dropped.
+function proposalArgv(name: string, argv: string[]) {
+	const flags = flagKinds(name)
+	const words = name.split(' ').length
+	const kept = argv.slice(0, words)
+	for (let index = words; index < argv.length; index++) {
 		const word = argv[index]
-		const flag = word.split('=')[0]
-		if (['--wait', '--timeout', '--workspace', '--actor'].includes(flag)) {
-			if (!word.includes('=') && !argv[index + 1]?.startsWith('--')) index++
-		} else if (word !== '--json') kept.push(word)
+		const kind = word.startsWith('--') ? flags[word.slice(2)] : undefined
+		const taken = kind !== undefined && kind !== 'switch' ? [word, argv[++index]] : [word]
+		if (!['--wait', '--workspace', '--actor', '--json'].includes(kind === undefined ? '' : word))
+			kept.push(...taken)
 	}
-	return kept
+	return kept.filter((word) => word !== undefined)
 }
 
 function propose(store: Store, name: string, argv: string[], args: Args, io: Io, actor: string) {
@@ -3250,9 +3254,9 @@ function propose(store: Store, name: string, argv: string[], args: Args, io: Io,
 	const subject = command.positionals.length ? String(args[positionalName(command.positionals[0])] ?? '') : ''
 	return proposeCommand(store, io.env, actor, {
 		command: name,
-		argv: proposalArgv(argv),
+		argv: proposalArgv(name, argv),
 		stdin: reads ? io.stdin() : null,
-		description: subject ? proposalText(store, name, subject, args) : name,
+		...(subject ? proposalText(store, name, subject, args) : { description: name, fields: [] }),
 	})
 }
 

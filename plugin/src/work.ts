@@ -1566,6 +1566,8 @@ export function nextWork(store: Store, filter: NonNullable<Actions['next_work']>
 	const found = listed(store, unfinishedWork(store), now).find(
 		({ row }) =>
 			row.state === 'requested' &&
+			// No consumer claims a type that has no route, such as a chat turn.
+			isRouted(row.type) &&
 			(filter.service === undefined || workService(row.type) === filter.service) &&
 			(!filter.types?.length || filter.types.includes(row.type))
 	)
@@ -1732,11 +1734,14 @@ export function startRunnerOf(store: Store, workId: string, env: Env, reserved =
 	}
 }
 
-export function dispatchWork(store: Store, env: Env) {
+// Starts the runners of the work that is due. A chat turn runs in the environment of the review UI, so only
+// the review UI passes turns.
+export function dispatchWork(store: Store, env: Env, turns = false) {
 	const started: string[] = []
 	const failed: string[] = []
 	const stranded: string[] = []
 	for (const workId of unfinishedWork(store)) {
+		if (!turns && !isRouted(loadWork(store, workId, new Date()).body.type)) continue
 		const runner = startRunnerOf(store, workId, env)
 		if (runner === 'started') started.push(workId)
 		else if (runner?.startsWith('not started')) failed.push(`${workId}: ${runner}`)

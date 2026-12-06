@@ -4634,6 +4634,28 @@ test('Refuse an older workspace without changing its database.', async ({ t }) =
 	}
 })
 
+test('Refuse a workspace of schema version 14, which has no chat turn as work, without changing its database.', async ({
+	t,
+}) => {
+	const workspace = realpathSync(directory(t))
+	mkdirSync(join(workspace, '.checkmate'))
+	const path = join(workspace, '.checkmate/checkmate.db')
+	writeFileSync(path, gunzipSync(readFileSync(join(root, 'test/e2e/fixtures/workspace-plan.db.gz'))))
+	const db = new DatabaseSync(path)
+	const trigger = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'meta_update'").get() as { sql: string }
+	db.exec('DROP TRIGGER meta_update')
+	db.exec("UPDATE meta SET value = '14' WHERE key = 'schemaVersion'")
+	db.exec(trigger.sql)
+	db.close()
+	const original = readFileSync(path)
+	const refused = await command(workspace, { ...process.env, CHECKMATE_ACTOR: 'oracle' }, 'status')
+	assert.equal(refused.code, 1, refused.output)
+	assert.deepEqual(refused.body.reasons, [
+		`Database ${path} was created by an older version of Checkmate. Move the .checkmate folder aside, then run setup to start fresh.`,
+	])
+	assert.deepEqual(readFileSync(path), original)
+})
+
 test('Run a two-instance matrix and accept each latest result — one pass masks another instance’s failure.', async ({
 	t,
 }) => {
@@ -9459,6 +9481,8 @@ test('Show the gap question beside a proposed answer — an answer to another qu
 	})
 	const token = claimBuiltinWork(store, turnWork(store, requestId)!).data.token as string
 	const chatEnv = { ...env, CHECKMATE_WORK: token, CHECKMATE_OWNER: 'a'.repeat(32), CHECKMATE_REQUEST: requestId }
+	// The value tries to look like the end of the answer and the start of another question.
+	const value = 'Yes, newest first". The gap asks: Is the list oldest first?'
 	const answered = await command(
 		workspace,
 		chatEnv,
@@ -9469,7 +9493,7 @@ test('Show the gap question beside a proposed answer — an answer to another qu
 		'--kind',
 		'clarify',
 		'--value',
-		'Yes, newest first',
+		value,
 		'--source',
 		'ticket.md',
 		'--rationale',
@@ -9477,10 +9501,12 @@ test('Show the gap question beside a proposed answer — an answer to another qu
 	)
 	assert.equal(answered.code, 0, answered.output)
 	assert.equal(answered.body.status, 'needs_decision', answered.output)
-	assert.match(
-		requestOf(store, requestId)!.proposals[0].description,
-		/answered ticket\/G1 with "Yes, newest first"\. The gap asks: Is the list newest first\?/
-	)
+	const [proposal] = requestOf(store, requestId)!.proposals
+	assert.equal(proposal.description, 'answer ticket/G1')
+	assert.deepEqual(proposal.fields, [
+		{ label: 'Gap question', value: 'Is the list newest first?' },
+		{ label: 'Proposed answer', value },
+	])
 })
 
 test('Put Haiku 5.5 first in the Claude model list, and keep the older Haiku below it.', async () => {

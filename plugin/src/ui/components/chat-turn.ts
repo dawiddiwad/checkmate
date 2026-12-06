@@ -3,6 +3,7 @@ import type { Attrs } from '../html.ts'
 import { attributes, html, time } from '../html.ts'
 import { chatMarkdown } from '../markdown.ts'
 import { button, formButton } from './button.ts'
+import { facts } from './facts.ts'
 import { statusMark } from './status-mark.ts'
 
 // The record decides what this turn saved. The reply text does not.
@@ -19,7 +20,15 @@ function savedThisTurn(changes: RequestRecord['changes']) {
 	</div>`
 }
 
-export type ShownProposal = { proposal: Proposal; commandLine: string; href: string | null }
+// The texts of a proposal as the screen shows them: the screen replaces control and bidi characters.
+export type ShownProposal = {
+	proposal: Proposal
+	description: string
+	fields: Array<[string, string]>
+	commandLine: string
+	stdin: string | null
+	href: string | null
+}
 
 function proposalOutcome({ proposal, href }: ShownProposal) {
 	const { decision, result } = proposal
@@ -57,8 +66,10 @@ function proposed(requestId: string, proposals: ShownProposal[], csrf: string, b
 				(shown) =>
 					html`<li data-proposal="${shown.proposal.id}">
 						<div>
-							<p>${shown.proposal.description}</p>
+							<p>${shown.description}</p>
+							${shown.fields.length ? facts({ rows: shown.fields }) : ''}
 							<pre class="sc-code">${shown.commandLine}</pre>
+							${shown.stdin === null ? '' : html`<pre class="sc-code" data-proposal-stdin>${shown.stdin}</pre>`}
 							${
 								shown.proposal.decision
 									? proposalOutcome(shown)

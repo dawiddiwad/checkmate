@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { test, type TestContext } from '../context.ts'
-import { actor, directory, endProcessesIn, plan, store, target } from '../support.ts'
+import { actor, directory, endProcessesIn, plan, profile, store, target } from '../support.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
 import { binary } from './packed-cli.ts'
 import { all, one, type Store } from '../../plugin/src/store.ts'
@@ -20,6 +20,7 @@ import {
 	endClaimProcesses,
 	finishWork,
 	guardWorkWrites,
+	hasOwnedProcesses,
 	loadWork,
 	settleWork,
 	startRunnerOf,
@@ -218,11 +219,58 @@ test('A2: the turn rule — with three turns claimed a fourth runner is refused 
 	cancelWork(opened, 'oracle', { workId: otherNext.workId, reason: 'Not needed.' })
 
 	// Dispatch starts nothing while the first turn runs, and starts the second turn when the first ends.
-	assert.deepEqual(dispatchWork(opened, env).started, [])
+	assert.deepEqual(dispatchWork(opened, env, true).started, [])
 	finishWork(opened, 'assistant:claude', { token: tokens[0], reply: { answer: 'One done.' } })
-	assert.deepEqual(dispatchWork(opened, env).started, [second.workId])
+	assert.deepEqual(dispatchWork(opened, env, true).started, [second.workId])
 	await until(() => stateOf(opened, second.requestId) === 'answered', 'The second turn answering')
 	finishWork(opened, 'assistant:claude', { token: tokens[2], reply: { answer: 'Three done.' } })
+
+	// A claim whose clock has passed still runs until its end is stored and no process of it is left.
+	const expiring = turn(opened, env, 'Expiring.')
+	claimBuiltinWork(opened, expiring.workId)
+	const after = turn(opened, env, 'After it.', expiring.chatId)
+	assert.match(
+		later(200, () => refusalOf(() => claimBuiltinWork(opened, after.workId))),
+		/Waiting for the turn before it in this chat to finish\./
+	)
+	assert.equal(
+		later(200, () => settleWork(opened)),
+		1
+	)
+	const record = join(workspace, '.checkmate', 'tmp', 'owned', `${expiring.workId}.1`)
+	mkdirSync(dirname(record), { recursive: true })
+	writeFileSync(record, '[]')
+	assert.match(
+		refusalOf(() => claimBuiltinWork(opened, after.workId)),
+		/Waiting for the turn before it in this chat to finish\./
+	)
+	rmSync(record)
+	assert.equal(claimBuiltinWork(opened, after.workId).status, 'completed')
+})
+
+test('A2: only the review UI starts a chat turn — a work write of the CLI dispatches other work but leaves a waiting turn waiting', async ({
+	t,
+}) => {
+	const { workspace, opened, env } = prepared(t)
+	const waiting = turn(opened, env, 'Wait for the review UI.')
+	const other = turn(opened, env, 'Another chat.')
+	const cancelled = await command(workspace, env, ['work', 'cancel', other.workId, '--reason', 'Not needed.'])
+	assert.equal(cancelled.code, 0, cancelled.output)
+	assert.equal(existsSync(markerOf(workspace, waiting.workId)), false, 'The CLI started a runner for a chat turn.')
+	assert.equal(stateOf(opened, waiting.requestId), 'waiting')
+})
+
+test('A2: a consumer that asks for the next work gets routed work, not a waiting chat turn', async ({ t }) => {
+	const { workspace, opened, env } = prepared(t)
+	target(opened)
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'external', name: 'bot-a' } })
+	const waiting = turn(opened, env, 'Wait for the review UI.')
+	const requested = await command(workspace, env, ['qa', 'setup', profile().targetId])
+	assert.equal(requested.code, 0, requested.output)
+	const next = await command(workspace, env, ['work', 'next'])
+	assert.equal(next.code, 0, next.output)
+	assert.equal(next.body.work?.type, 'qa.setup', next.output)
+	assert.equal(stateOf(opened, waiting.requestId), 'waiting')
 })
 
 test('A3: the state of a turn follows its work — answered, failed with a reason and a hint, stopped, and interrupted by an expired claim; a second attempt never runs, and no state event is written', async ({
@@ -250,6 +298,8 @@ test('A3: the state of a turn follows its work — answered, failed with a reaso
 
 	host.reply({ request: '!hang' })
 	const stopped = turn(opened, env, 'Wait for me.', answered.chatId)
+	// The failed turn runs until its runner removes the record of its processes.
+	await until(() => !hasOwnedProcesses(opened, failed.workId), 'The failed turn removing its record')
 	startRunnerOf(opened, stopped.workId, env)
 	await until(() => host.answers().includes('hanging'), 'The host starting')
 	assert.equal(stateOf(opened, stopped.requestId), 'running')
@@ -273,7 +323,7 @@ test('A3: the state of a turn follows its work — answered, failed with a reaso
 	const interrupted = requestOf(opened, lost.requestId)!
 	assert.equal(interrupted.state, 'interrupted')
 	assert.equal(interrupted.reason, expiredTurnText)
-	assert.deepEqual(dispatchWork(opened, env).started, [])
+	assert.deepEqual(dispatchWork(opened, env, true).started, [])
 	assert.equal(all(opened, "SELECT 1 FROM work_events WHERE work_id = ? AND step = 'claimed'", lost.workId).length, 1)
 	endClaimProcesses(opened, lost.workId, 1)
 	assert.deepEqual(
@@ -309,6 +359,11 @@ test('A4: the host of a turn has the owner mark and the claim token; its writes 
 	assert.deepEqual(
 		host.answers().filter((line) => line.startsWith('ran ')),
 		[`ran ${edit.join(' ')} 0`, `ran ${next.join(' ')} 1`]
+	)
+	const said = host.answers().filter((line) => line.startsWith('said '))
+	assert.match(
+		JSON.parse(said[1].slice('said '.length)),
+		/This process belongs to a claim, and it has no claim token\./
 	)
 	assert.deepEqual(
 		all<{ status: string; work_id: string | null }>(
@@ -391,6 +446,7 @@ test('A6: under the claim of a turn, a command of a person or a decision of the 
 		[['plan', 'promote', 'checkout@1', '--build', 'b1', '--rationale', 'Stable.']],
 		[['plan', 'mode', 'checkout', 'exploratory', '--rationale', 'Explore first.']],
 		[['qa', 'revise', 'checkout', '--wait', '60']],
+		[['qa', 'execute', 'run-1', '--timeout', '900', '--claude-arg', '--json', '--wait', '60']],
 		[['factory', 'fix', 'checkout']],
 		[['test', 'checkout', '--source', 'ticket.md', '--allow', 'Read']],
 		[['explore', 'stop', 'E1', '--reason', 'Enough.']],
@@ -427,6 +483,23 @@ test('A6: under the claim of a turn, a command of a person or a decision of the 
 		commands.length
 	)
 	assert.equal(loadWork(opened, other.workId, new Date()).state.state, 'requested')
+
+	// The mark without the token, or the token against another workspace, writes nothing and keeps no proposal.
+	const approve = ['plan', 'approve', 'checkout@1', '--rationale', 'Reviewed.']
+	const unsigned: Env = { ...agent }
+	delete unsigned.CHECKMATE_WORK
+	const marked = await command(workspace, unsigned, approve)
+	assert.equal(marked.code, 1, marked.output)
+	assert.match(marked.body.reasons.join(' '), /This process belongs to a claim, and it has no claim token\./)
+	const elsewhere = directory(t)
+	const otherStore = store(t, elsewhere)
+	target(otherStore)
+	plan(otherStore)
+	const moved = await command(elsewhere, agent, approve)
+	assert.equal(moved.code, 1, moved.output)
+	assert.match(moved.body.reasons.join(' '), /claim token/i)
+	assert.equal(one<{ n: number }>(otherStore, 'SELECT count(*) AS n FROM decisions')!.n, 0)
+	assert.equal(requestOf(opened, asked.requestId)!.proposals.length, commands.length)
 
 	// The decision itself refuses the claim of a turn, inside its write.
 	guardWorkWrites(opened, token)

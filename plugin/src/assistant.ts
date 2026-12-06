@@ -5,9 +5,9 @@ import type { Harness } from './pi.ts'
 import type { Actions, WorkAssistantTurn, WorkAssistantTurnReply } from './types.ts'
 import type { BuiltinRun, WorkBody } from './work.ts'
 import type { ChildCall, Env, StreamEnd, StreamedClaude } from './sessions.ts'
-import type { RequestContext, RequestRecord, RequestSelection } from './requests.ts'
+import type { ProposalInput, RequestContext, RequestRecord, RequestSelection } from './requests.ts'
 import type { ModelCatalog } from './model-catalog.ts'
-import { closeStore, openStore } from './store.ts'
+import { all, closeStore, openStore } from './store.ts'
 import { piErrorText, piEvent, piModelArgs, piModelEnv, resolvePiModelArgs, selectedHarness } from './pi.ts'
 import { streamPi } from './pi-request.ts'
 import { claudeDefaultModel, effortArgs, resolvedEffort } from './model-catalog.ts'
@@ -49,7 +49,7 @@ import {
 	guardWorkWrites,
 	liveClaim,
 	loadWork,
-	openWork,
+	ownedRecords,
 	reportWork,
 	runnerOf,
 	tokenWork,
@@ -80,17 +80,36 @@ export function turnHarness(_store: Store, work: WorkBody) {
 	return (work.input as WorkAssistantTurn).harness
 }
 
+// The turns that run: a claim with no stored end, also one whose clock has passed, or a claim that still has
+// a record of its processes. The other turns that are not ended wait, in the order of their request.
+function turnsNow(store: Store, now: Date) {
+	const owned = new Set(ownedRecords(store).map((record) => record.workId))
+	const rows = all<{ work_id: string }>(
+		store,
+		`SELECT work_id FROM work w WHERE type = 'assistant.turn' AND (work_id IN (SELECT value FROM json_each(?))
+			OR NOT EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id
+				AND e.step IN ('result', 'failed', 'expired', 'cancelled'))) ORDER BY rowid`,
+		JSON.stringify([...owned])
+	)
+	return rows.map(({ work_id }) => {
+		const { body, state } = loadWork(store, work_id, now)
+		const waiting = state.state === 'requested' && state.pending === undefined && !owned.has(work_id)
+		const ended = !waiting && state.pending === undefined && state.state !== 'claimed' && !owned.has(work_id)
+		return { workId: work_id, subject: body.subject, waiting, running: !waiting && !ended }
+	})
+}
+
 // The turn rule. At most maxRunningTurns turns run, one for each chat, and the turns of a chat run in order.
 // The claim write checks it after the write lock, so two runners never break it.
 export function turnWaits(store: Store, work: WorkBody, now: Date) {
-	const turns = openWork(store, 'assistant', now).filter((item) => item.type === 'assistant.turn')
+	const turns = turnsNow(store, now)
 	const others = turns.filter((item) => item.workId !== work.workId)
-	const running = others.filter((item) => item.claim)
+	const running = others.filter((item) => item.running)
 	const own = turns.findIndex((item) => item.workId === work.workId)
 	const earlier = own === -1 ? [] : turns.slice(0, own)
 	if (
 		running.some((item) => item.subject === work.subject) ||
-		earlier.some((item) => !item.claim && item.subject === work.subject)
+		earlier.some((item) => item.waiting && item.subject === work.subject)
 	)
 		return 'Waiting for the turn before it in this chat to finish.'
 	if (running.length >= maxRunningTurns)
@@ -536,12 +555,7 @@ export async function driveTurn(run: BuiltinRun) {
 
 // The proposal step of the CLI. Under the claim of a chat turn, a command of a person or a decision of the
 // oracle does not run: one write under the claim keeps it as a proposal. Undefined for every other process.
-export function proposeCommand(
-	store: Store,
-	env: Env,
-	actor: string,
-	proposal: { command: string; argv: string[]; stdin: string | null; description: string }
-): Reply | undefined {
+export function proposeCommand(store: Store, env: Env, actor: string, proposal: ProposalInput): Reply | undefined {
 	const token = env.CHECKMATE_WORK
 	const workId = tokenWork(store, token)
 	if (!token || !workId || loadWork(store, workId, new Date()).body.type !== 'assistant.turn') return undefined
@@ -556,6 +570,6 @@ export function proposeCommand(
 			`checkmate ${proposal.command} is reserved for a person. Nothing ran. Checkmate kept it as proposal ${proposalId} of this chat turn.`,
 		],
 		hint: 'Tell the person what you proposed and why. The person confirms or dismisses it in the chat. Do not try another way.',
-		data: { requestId, proposalId, workId, proposal: proposal.description },
+		data: { requestId, proposalId, proposal: proposal.description },
 	}
 }

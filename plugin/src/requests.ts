@@ -31,6 +31,7 @@ export type Proposal = {
 	argv: string[]
 	stdin: string | null
 	description: string
+	fields: ProposalField[]
 	at: string
 	decision: { decision: 'confirmed' | 'dismissed'; by: string; at: string } | null
 	result: {
@@ -41,6 +42,14 @@ export type Proposal = {
 		workId: string | null
 		at: string
 	} | null
+}
+export type ProposalField = { label: string; value: string }
+export type ProposalInput = {
+	command: string
+	argv: string[]
+	stdin: string | null
+	description: string
+	fields: ProposalField[]
 }
 export type RequestRecord = RequestSelection & {
 	id: string
@@ -389,6 +398,7 @@ function proposalsOf(events: EventRow[]): Proposal[] {
 				argv: detail.argv,
 				stdin: detail.stdin ?? null,
 				description: detail.description,
+				fields: detail.fields ?? [],
 				at: event.at,
 				decision: decided
 					? {
@@ -660,11 +670,19 @@ function gapQuestion(store: Store, planId: string, gapId: string) {
 	)
 }
 
-// The text of a proposal. The question next to a proposed answer shows a wrong pairing: the person can see
-// what the answer answers before they confirm it.
+// The text of a proposal. The text that the assistant gives never joins the stored text in one sentence: for
+// a proposed answer, the stored gap question and the answer are separate fields, so the person sees what the
+// answer answers before they confirm it.
 export function proposalText(store: Store, command: string, subject: string, input: Record<string, unknown>) {
-	const question = command === 'gap answer' ? gapQuestion(store, subject, String(input.gapId)) : null
-	return describeChange(command, subject, input) + (question ? `. The gap asks: ${question}` : '')
+	if (command !== 'gap answer') return { description: describeChange(command, subject, input), fields: [] }
+	const gapId = String(input.gapId)
+	return {
+		description: `answer ${subject}/${gapId}`,
+		fields: [
+			{ label: 'Gap question', value: gapQuestion(store, subject, gapId) ?? 'The plan has no such gap.' },
+			{ label: 'Proposed answer', value: String(input.value) },
+		],
+	}
 }
 
 export function changesOf(store: Store, requestId: string): RequestChange[] {
@@ -733,16 +751,16 @@ function proposalEvents(store: Store, requestId: string) {
 
 // The assistant does not run a command of a person. One write under the claim of its turn keeps the command
 // as a proposal, and the person confirms it in the chat.
-export function recordProposal(
-	store: Store,
-	actor: string,
-	requestId: string,
-	proposal: { command: string; argv: string[]; stdin: string | null; description: string }
-) {
+export function recordProposal(store: Store, actor: string, requestId: string, proposal: ProposalInput) {
 	requireWellFormed(
 		proposal.stdin === null || Buffer.byteLength(proposal.stdin) <= maxProposalInput,
 		`The standard input of the proposal has more than ${maxProposalInput} bytes.`,
 		'Make the input shorter.'
+	)
+	requireWellFormed(
+		Buffer.byteLength(JSON.stringify(proposal.argv)) <= maxProposalInput,
+		`The arguments of the proposal have more than ${maxProposalInput} bytes.`,
+		'Make the arguments shorter.'
 	)
 	return write(
 		store,
@@ -782,12 +800,16 @@ export function decideProposal(
 			input: { proposalId },
 		},
 		(operationId, at, who) => {
-			const proposal = proposalsOf(proposalEvents(store, requestId)).find((item) => item.id === proposalId)
+			const proposals = proposalsOf(proposalEvents(store, requestId))
+			const proposal = proposals.find((item) => item.id === proposalId)
 			requireCondition(proposal, `Chat turn ${requestId} has no proposal ${proposalId}.`)
 			requireCondition(
 				!proposal.decision,
 				`Proposal ${proposalId} is ${proposal.decision?.decision} by ${proposal.decision?.by}. Nothing is run.`
 			)
+			// The proposals of a turn run in their order. A dismiss is free.
+			const earlier = proposals.slice(0, proposals.indexOf(proposal)).find((item) => !item.decision)
+			requireCondition(decision === 'dismissed' || !earlier, `Decide ${earlier?.id} first. Nothing is run.`)
 			addRequestEvent(
 				store,
 				requestId,

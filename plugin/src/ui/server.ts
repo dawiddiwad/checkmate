@@ -489,7 +489,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			endLostProcesses(store)
 			// It runs no command, so it is safe in the server. The data is free only after the processes are gone.
 			requestFactoryCleanups(store)
-			const dispatched = dispatchWork(store, launchEnv())
+			const dispatched = dispatchWork(store, launchEnv(), true)
 			const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join('\n')
 			if (failures && failures !== workFailures) (options.log ?? console.error)(failures)
 			workFailures = failures
@@ -1221,7 +1221,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const back = safeBack(form.get('return') ?? `/plans/${planId}`)
 		const fail = (message: string) =>
 			redirect(request.res, back, [...cookies, cookie('checkmate_toast', message, 60)])
-		if (fromClaim(request)) return fail('A process of a claim cannot request Factory work. Nothing is recorded.')
 		let reply
 		try {
 			reply = requestFactoryFix(store, actor, { planId, claimIds }, launchEnv())
@@ -1479,12 +1478,15 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		])
 	}
 
-	function fromClaim(request: Request) {
+	// The process that sent a form: a process of a claim, a person, or not known when lsof or the list of
+	// processes cannot tell.
+	function peerOf(request: Request): 'claim' | 'person' | 'unknown' {
 		const pid = peerPid(request.req.socket)
+		if (pid === undefined) return 'unknown'
 		try {
-			return pid !== undefined && claimProcess(store.workspace, pid) !== undefined
+			return claimProcess(store.workspace, pid) === undefined ? 'person' : 'claim'
 		} catch (error) {
-			if (error instanceof ProcessesUnknown) return false
+			if (error instanceof ProcessesUnknown) return 'unknown'
 			throw error
 		}
 	}
@@ -1493,7 +1495,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const { actor, cookies } = actorFrom(request, form)
 		const refuse = (message: string) => actionRefusal(request, safeBack(form.get('back')), message)
 		if (!actor) return refuse('Enter your name. Checkmate records it with the work.')
-		if (fromClaim(request)) return refuse('A process of a claim cannot request QA work.')
 		const chosen = (name: string) => (type === 'qa.plan' ? form.get(name)?.trim() || undefined : undefined)
 		try {
 			const requested = requestQaWork(
@@ -1528,7 +1529,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const { actor, cookies } = actorFrom(request, form)
 		const refuse = (message: string) => actionRefusal(request, safeBack(form.get('back')), message)
 		if (!actor) return refuse('Enter your name. Checkmate records it with the work.')
-		if (fromClaim(request)) return refuse('A process of a claim cannot request Factory work.')
 		try {
 			const requested =
 				type === 'build'
@@ -1777,7 +1777,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const back = path ? planDestination(id) : id ? `/chats/${id}` : safeBack(returned ?? '/chats')
 		const refuse = (message: string) => actionRefusal(request, back, message)
 		if (!actor) return refuse('Enter your name to send a message.')
-		if (fromClaim(request)) return refuse('A process of a claim cannot ask the assistant. Nothing is recorded.')
 		const message = form.get('text')?.trim() ?? ''
 		if (!message) return refuse('Write a message first.')
 		const picked = form.get('harness')
@@ -1848,7 +1847,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (!actor) return refuse('Enter your name to send a message.')
 		const text = form.get('text')?.trim() ?? ''
 		if (!text) return refuse('Write a message first.')
-		if (fromClaim(request)) return refuse('A process of a claim cannot ask the assistant. Nothing is recorded.')
 		if (form.has('harness') && form.get('harness') !== selectedHarness(launchEnv()))
 			return refuse('The coding harness changed. Reload and try again.')
 		let context
@@ -1897,8 +1895,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				? returned
 				: `/requests/${requestId}`
 		if (!actor) return actionRefusal(request, back, 'Enter your name. Checkmate records it with the stop.')
-		if (fromClaim(request))
-			return actionRefusal(request, back, 'A process of a claim cannot stop a chat turn. Nothing is recorded.')
 		const flash =
 			found?.state === 'running' || found?.state === 'waiting' ? 'Stopping this turn…' : 'This turn has ended.'
 		try {
@@ -1961,6 +1957,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	function decideProposalForm(
 		request: Request,
 		form: URLSearchParams,
+		peer: 'person' | 'unknown',
 		requestId: string,
 		proposalId: string,
 		decision: 'confirmed' | 'dismissed'
@@ -1970,7 +1967,10 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const back = safeBack(form.get('return') ?? (found ? `/chats/${found.conversation}` : '/chats'))
 		const refuse = (message: string) => actionRefusal(request, back, message)
 		if (!actor) return refuse('Enter your name. Checkmate records it with the decision.')
-		if (fromClaim(request)) return refuse('A process of a claim cannot decide a proposal. Nothing is recorded.')
+		if (peer === 'unknown')
+			return refuse(
+				'Checkmate could not check the process that sent this form, so it does not decide the proposal. Nothing is recorded.'
+			)
 		let proposal: Proposal
 		try {
 			proposal = decideProposal(store, actor, requestId, proposalId, decision)
@@ -2903,7 +2903,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		cookies: string[],
 		again: Again
 	) {
-		if (fromClaim(request)) return again('A process of a claim cannot stop work. Nothing is recorded.')
 		const reason = form.get('reason')?.trim() ?? ''
 		if (!reason) return again('Write the reason for the stop.', 'reason')
 		attempt(again, () => {
@@ -3138,6 +3137,15 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				'Form expired',
 				'This form came from an earlier start of the UI. Load the page again, then send the form again.'
 			)
+		// No form of the review UI is for an agent of a claim. A form from an unknown process continues, apart
+		// from the decision of a proposal.
+		const peer = peerOf(request)
+		if (peer === 'claim')
+			return actionRefusal(
+				request,
+				safeBack(form.get('back') ?? form.get('return')),
+				'A process of a claim cannot send a form of the review UI. Nothing is recorded.'
+			)
 		const { pathname } = request.url
 		if (pathname === '/theme') {
 			const theme = form.get('theme') as Theme
@@ -3174,6 +3182,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			return decideProposalForm(
 				request,
 				form,
+				peer,
 				proposing[1],
 				proposing[2],
 				proposing[3] === 'confirm' ? 'confirmed' : 'dismissed'

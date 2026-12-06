@@ -194,6 +194,7 @@ async function streamRequest(reply) {
 		for (const [name, value] of Object.entries(item.env ?? {})) value === null ? delete env[name] : (env[name] = value)
 		const done = require('node:child_process').spawnSync(process.execPath, [process.env.FAKE_CHECKMATE_CLI, ...argv, '--workspace', process.cwd()], { encoding: 'utf8', env, input: item.stdin ?? '' })
 		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'ran ' + argv.join(' ') + ' ' + done.status + '\\n')
+		appendFileSync(process.env.FAKE_CLAUDE_ANSWERS, 'said ' + JSON.stringify((done.stdout + done.stderr).trim()) + '\\n')
 	}
 	if (spec.spawn) {
 		// A detached child with the owner mark, and a child in the group of this host without the mark.

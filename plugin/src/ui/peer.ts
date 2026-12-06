@@ -9,9 +9,11 @@ export function peerPid(socket: Socket): number | undefined {
 		timeout: 2000,
 	})
 	if (listed.error || listed.status !== 0) return undefined
-	return listed.stdout
+	const pids = listed.stdout
 		.split('\n')
 		.filter((line) => line.startsWith('p'))
 		.map((line) => Number(line.slice(1)))
-		.find((pid) => Number.isInteger(pid) && pid !== process.pid)
+		.filter((pid) => Number.isInteger(pid))
+	// Both ends of the connection are listed. When both are this process, this process sent the form.
+	return pids.find((pid) => pid !== process.pid) ?? pids.find((pid) => pid === process.pid)
 }

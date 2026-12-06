@@ -3,11 +3,10 @@ import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { test, type TestContext } from '../context.ts'
+import { test, type SeededContext } from './seeded-workspace.ts'
 import { directory } from '../support.ts'
-import { binary } from './packed-cli.ts'
+import { binary, fixtureCommand, queryRows } from './packed-cli.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
-import { fixture } from '../fixture.ts'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
@@ -123,14 +122,12 @@ const cleanup = ['--cleanup', `${process.execPath} cleanup.mjs`]
 
 // A workspace with the target shop on a local fixture. The QA route goes to the external consumer ci, so
 // each test drives the claims and the lease calls itself. The host of a built-in route is a controlled fake.
-async function leased(t: TestContext, setup: string[], options: { builtin?: boolean; replies?: FakeReplies } = {}) {
+async function leased(t: SeededContext, setup: string[], options: { builtin?: boolean; replies?: FakeReplies } = {}) {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
 	writeFileSync(join(workspace, 'prepare.mjs'), prepareScript)
 	writeFileSync(join(workspace, 'cleanup.mjs'), cleanupScript)
 	writeFileSync(join(workspace, 'slow.mjs'), slowScript)
-	const app = await fixture()
-	t.after(() => app.close())
 	const child = (name: string) => Number(readFileSync(join(workspace, `${name}.child`), 'utf8'))
 	t.after(() => {
 		for (const name of ['prepare', 'cleanup'])
@@ -149,14 +146,17 @@ async function leased(t: TestContext, setup: string[], options: { builtin?: bool
 		assert.equal(result.code, 0, result.output)
 		return result.body
 	}
-	const query = async (sql: string) => (await ok('query', sql)).rows as Row[]
-	await ok('setup', '--url', app.baseUrl, '--target', 'shop', ...setup)
+	const query = (sql: string) => queryRows(workspace, sql) as Row[]
+	const app = await t.seed(workspace, ['lease', ...setup], async (seed, url) => {
+		const result = await command(seed, env, ['setup', '--url', url, '--target', 'shop', ...setup])
+		assert.equal(result.code, 0, result.output)
+	})
 	const qa: Services['qa'] = options.builtin ? defaultServices.qa : { consumer: 'external', name: 'ci' }
-	await send(JSON.stringify({ ...defaultServices, qa }), 'services', 'save')
+	fixtureCommand(workspace, env, ['services', 'save'], JSON.stringify({ ...defaultServices, qa }))
 	const plans = new Set<string>()
 	const explore = async (planId: string, ...more: string[]) => {
 		if (!plans.has(planId))
-			await ok(
+			fixtureCommand(workspace, env, [
 				'plan',
 				'open',
 				planId,
@@ -165,8 +165,8 @@ async function leased(t: TestContext, setup: string[], options: { builtin?: bool
 				'--objective',
 				'Test the quote.',
 				'--source',
-				'ticket.md'
-			)
+				'ticket.md',
+			])
 		plans.add(planId)
 		const started = await ok(
 			'explore',

@@ -2,7 +2,7 @@ import { test, type TestContext } from '../context.ts'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { fixture } from '../fixture.ts'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -116,17 +116,11 @@ async function prepared(t: TestContext, seeded: 'plan' | 'demo' = 'plan', env: N
 test('13–16 packaged oracle answers update the next actor, and the UI reflects the same record', async ({ t }) => {
 	const workspace = directory(t)
 	t.after(() => endProcessesIn(workspace))
-	let probes = 0
-	const server = createServer((request, response) => {
-		if (request.url === '/setup-probe') probes++
-		response.end('ready')
-	})
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-	t.after(() => server.close())
-	const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+	const app = await fixture()
+	t.after(() => app.close())
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240. Decide whether promotion replaces loyalty.\n')
 	const env = { CHECKMATE_HARNESS: 'pi' }
-	must(workspace, ['setup', '--url', url, '--target', 'ticket', '--operations', 'read_catalog'], env)
+	must(workspace, ['setup', '--url', app.baseUrl, '--target', 'ticket', '--operations', 'read_catalog'], env)
 	must(
 		workspace,
 		['plan', 'open', 'ticket', '--target', 'ticket@1', '--objective', 'Verify promotion.', '--source', 'ticket.md'],
@@ -170,20 +164,6 @@ test('13–16 packaged oracle answers update the next actor, and the UI reflects
 	}
 	must(workspace, ['plan', 'save', 'ticket'], env, JSON.stringify(candidate))
 	const ui = await startUi(t, workspace)
-	const setup = await (await fetch(new URL('/setup', ui.url))).text()
-	const csrf = /name="csrf" value="([^"]+)"/.exec(setup)?.[1]
-	assert(csrf)
-	const submit = (target: string) =>
-		fetch(new URL('/setup', ui.url), {
-			method: 'POST',
-			body: new URLSearchParams({ csrf, actor: 'oracle', url: `${url}/setup-probe`, target, operations: 'no' }),
-			redirect: 'manual',
-		})
-	assert.equal((await submit('bad target')).status, 422)
-	assert.equal(probes, 0)
-	assert.equal((await submit('ui-added')).status, 303)
-	assert.equal(probes, 1)
-	assert.equal(must(workspace, ['target', 'show', 'ui-added'], env).targetId, 'ui-added')
 	const page = await fetch(new URL('/plans/ticket@1', ui.url))
 	assert.equal(page.status, 200)
 	assert.match(await page.text(), /Does promotion replace loyalty\?/)

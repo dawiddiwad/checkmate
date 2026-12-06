@@ -164,7 +164,15 @@ async function session(t: SeededContext) {
 				writeFileSync(folder(id, action.name, 'follow-up-report.md'), 'The answer holds.\n')
 			if (action.step === 'record' || action.step === 'follow')
 				writeFileSync(folder(id, action.name, 'entries.json'), JSON.stringify(entries))
-			fixtureCommand(workspace, env, ['explore', 'done', id, action.name, action.step, '--agent', `${action.name}-agent`])
+			fixtureCommand(workspace, env, [
+				'explore',
+				'done',
+				id,
+				action.name,
+				action.step,
+				'--agent',
+				`${action.name}-agent`,
+			])
 		}
 	}
 	// Runs the steps until explore next gives finished, and returns that reply.

@@ -78,7 +78,13 @@ async function prepared(t: SeededContext, replies: FakeReplies = {}) {
 		return result.body
 	}
 	const query = (sql: string) => queryRows(workspace, sql) as Row[]
-	const humanQa = () => fixtureCommand(workspace, env, ['services', 'save'], JSON.stringify({ ...defaultServices, qa: { consumer: 'human' } }))
+	const humanQa = () =>
+		fixtureCommand(
+			workspace,
+			env,
+			['services', 'save'],
+			JSON.stringify({ ...defaultServices, qa: { consumer: 'human' } })
+		)
 	const open = (planId: string, ...more: string[]) =>
 		fixtureCommand(workspace, env, [
 			'plan',

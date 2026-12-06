@@ -420,7 +420,11 @@ test('A write under CHECKMATE_WORK is refused when the work is cancelled while i
 		capabilities: shop.capabilities,
 		allowedOperations: shop.allowedOperations,
 	})
-	const { workId } = request(opened)
+	const workId = requestWork(opened, actor, {
+		type: 'qa.setup',
+		subject: shop.targetId,
+		input: { targetId: shop.targetId },
+	}).subject
 	const held = claim(opened, workId)
 	const save = packedCli(workspace, ['target', 'save', shop.targetId], { CHECKMATE_WORK: held.token })
 	await sleep(1000)

@@ -11,10 +11,12 @@ import { fakeClaude } from '../claude.ts'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { nextActions } from '../../plugin/src/agents.ts'
 import { explorationState } from '../../plugin/src/explorers.ts'
-import { defaultSessionSeconds } from '../../plugin/src/settings.ts'
+import { defaultServices, defaultSessionSeconds, saveServices } from '../../plugin/src/settings.ts'
 import { claudeSessionName } from '../../plugin/src/sessions.ts'
 import {
 	claimBuiltinWork,
+	claimWork,
+	requestWork,
 	dispatchWork,
 	nextWork,
 	showWork,
@@ -337,7 +339,7 @@ test('S3: each operation of the step calls, the lease request, and the finish ha
 	)
 })
 
-test('S4: a step from a process with the owner mark is refused and writes nothing; the first step after a clock expiry stores the expiry, ends the marked processes of its claim, and is refused; the first step after a work cancel forgets the token and is refused; later steps write nothing — a step that writes for a work that has ended, or an agent that acts as its host.', async ({
+test('S4: the first step after a clock expiry stores the expiry, ends the marked processes of its claim, and is refused; the first step after a work cancel forgets the token and is refused; later steps write nothing.', async ({
 	t,
 }) => {
 	const { workspace, env, run, ok, start, counts, opened } = await session(t)
@@ -345,11 +347,6 @@ test('S4: a step from a process with the owner mark is refused and writes nothin
 	const id = started.explorationId
 	const first = await ok('explore', 'next', id)
 	await ok('explore', 'started', id, first.actions[0].name)
-	const before = await counts()
-	const fromAgent = await command(workspace, { ...env, CHECKMATE_OWNER: 'a1b2c3' }, ['explore', 'next', id])
-	assert.equal(fromAgent.code, 1, fromAgent.output)
-	assert.match(fromAgent.output, /A process of a claim cannot run the steps of a session test/)
-	assert.deepEqual(await counts(), before)
 
 	const record = join(workspace, '.checkmate', 'tmp', 'owned', `${started.workId}.1`)
 	const mark = JSON.parse(readFileSync(record, 'utf8')).owner as string
@@ -769,7 +766,7 @@ test('S12: after a stop, each step of the session is refused and writes nothing,
 test('S13: a silent session: one session period after its last call the claim has a stored expiry and the slot stays held, two periods after it the slot is free; a person frees a fenced slot early with work unfence and a reason — a dead host that holds the target for ever, or a target freed while its agents can act.', async ({
 	t,
 }) => {
-	const { workspace, env, run, ok, start, opened } = await session(t)
+	const { workspace, env, run, ok, start, opened, counts } = await session(t)
 	const silent = await start('p1')
 	await ok('explore', 'next', silent.explorationId)
 	const store = opened()
@@ -788,16 +785,40 @@ test('S13: a silent session: one session period after its last call the claim ha
 	)
 
 	const stopped = await start('p2')
-	await ok('explore', 'next', stopped.explorationId)
+	const ready = await ok('explore', 'next', stopped.explorationId)
+	saveServices(store, 'oracle', { ...defaultServices, qa: { consumer: 'human' } })
+	const setup = requestWork(store, 'oracle', { type: 'qa.setup', subject: 'shop', input: { targetId: 'shop' } })
+	const token = claimWork(store, 'oracle', { workId: setup.subject, consumer: 'qa' }).data.token as string
+	const sessionToken = readFileSync(sessionTokenPath(workspace, stopped.workId), 'utf8').trim()
+	const before = await counts()
+	for (const offered of [token, sessionToken]) {
+		const scope = { ...env, CHECKMATE_WORK: offered }
+		for (const args of [
+			['explore', 'next', stopped.explorationId],
+			['explore', 'started', stopped.explorationId, ready.actions[0].name],
+			['explore', 'pause', stopped.explorationId, '--reason', 'Not this consumer.'],
+			['explore', 'done', stopped.explorationId, ready.actions[0].name, ready.actions[0].step],
+		]) {
+			const refused = await command(workspace, scope, args)
+			assert.equal(refused.code, 1, refused.output)
+			assert.match(refused.output, /The claim token is for work .* It cannot write explore/)
+		}
+	}
+	assert.deepEqual(await counts(), before)
 	await ok('explore', 'stop', stopped.explorationId, '--reason', 'Wrong build.')
-	const fromAgent = await command(workspace, { ...env, CHECKMATE_OWNER: 'a1b2c3' }, [
+	const refused = await command(workspace, { ...env, CHECKMATE_WORK: token }, [
 		'work',
 		'unfence',
 		stopped.workId,
 		'--reason',
-		'The agents are gone.',
+		'I closed the browsers.',
 	])
-	assert.equal(fromAgent.code, 1, fromAgent.output)
+	assert.equal(refused.code, 1, refused.output)
+	assert.match(refused.output, /It cannot write work unfence/)
+	assert.equal(
+		leaseBoard(store).held.some((lease) => lease.workId === stopped.workId && lease.holds === 'fence'),
+		true
+	)
 	const noReason = await run('work', 'unfence', stopped.workId)
 	assert.equal(noReason.code, 1, noReason.output)
 	assert.deepEqual((await ok('work', 'unfence', stopped.workId, '--reason', 'I closed the browsers.')).claims, [1])

@@ -4,7 +4,16 @@ import type { EntryPoint, InstanceRecord, RequestedTool, TargetRequest } from '.
 import type { Approval, PlanTool } from './plans.ts'
 import type { EvidenceInput } from './runs.ts'
 import type { InboxWork } from './views.ts'
-import { busyReason, canonical, closeStore, completed, isBusy, openReadOnlyStore, openStore, write } from './store.ts'
+import {
+	authorizeBeforeEffects,
+	busyReason,
+	closeStore,
+	completed,
+	isBusy,
+	openReadOnlyStore,
+	openStore,
+	write,
+} from './store.ts'
 import {
 	Refusal,
 	dependencyWarnings,
@@ -66,10 +75,8 @@ import {
 import { exportExploration, exportPlan, exportRun, explorationFormats, formats, runFormats } from './render.ts'
 import { startUi } from './ui/server.ts'
 import { contactUi, withUiStartupLock } from './ui/lifecycle.ts'
-import { defaultActor, hostSession, personRule, requestOfEnv, type PersonCommand } from './actor.ts'
-import { changesOf, proposalDescription, useProposal, type Proposal } from './requests.ts'
-import { gapOf, stampChange, stampsOf } from './stamps.ts'
-import { proposeCommand } from './assistant.ts'
+import { defaultActor, hostSession, requestOfEnv } from './actor.ts'
+import { changesOf } from './requests.ts'
 import { explorationModes, openExploration } from './explorations.ts'
 import type { Claim } from './journal.ts'
 import { decideClaim, logEntries, planClaims, readEntries } from './journal.ts'
@@ -114,15 +121,15 @@ import {
 	lostText,
 	failCauses,
 	guardWrites,
-	requirePerson,
-	requireRunner,
 	runWork,
 	settleFences,
+	settlePending,
 	settleWork,
 	tokenWork,
 	unfenceWork,
 	waitWork,
 	workServices,
+	workSubjects,
 	type listWork,
 	type nextWork,
 	type HostSession,
@@ -209,6 +216,16 @@ function optionValue(token: string, kind: FlagKind, text: string) {
 			/^[0-9]+$/.test(text) && Number(text) >= kind.min && Number(text) <= kind.max,
 			`Invalid ${token}: ${text}. Use a whole number from ${kind.min} to ${kind.max}.`
 		)
+}
+
+function commandToken(args: Args, env: Context['env']) {
+	const explicit = value(args, 'token')
+	const held = env.CHECKMATE_WORK
+	requireCondition(
+		held === undefined || explicit === undefined || explicit === held,
+		'The command token differs from CHECKMATE_WORK.'
+	)
+	return explicit ?? held
 }
 
 function evidence(args: Args, context: Context): EvidenceInput[] | undefined {
@@ -1690,13 +1707,8 @@ const commands: Record<string, Command> = {
 	'claim handoff': {
 		positionals: ['planId', 'claimIds...'],
 		write: true,
-		run: (store, args, { actor, env }) =>
-			requestFactoryFix(
-				store,
-				actor,
-				{ planId: value(args, 'planId')!, claimIds: args.claimIds as string[] },
-				env
-			),
+		run: (store, args, { actor }) =>
+			requestFactoryFix(store, actor, { planId: value(args, 'planId')!, claimIds: args.claimIds as string[] }),
 		print: workLines,
 	},
 	'claim accept': claimCommand('approved'),
@@ -2339,22 +2351,28 @@ const commands: Record<string, Command> = {
 		positionals: ['ownerId'],
 		flags: { forget: 'switch' },
 		write: true,
-		run: (store, args) => {
+		run: (store, args, { actor }) => {
 			const id = value(args, 'ownerId')!
-			const owed = owedCleanups(store).some((item) => item.id === id)
+			if (args.forget)
+				return write(store, { actor, command: 'cleanup forget', subject: id, input: {} }, () => {
+					requireCondition(
+						owedCleanups(store).some((item) => item.id === id),
+						`No cleanup is owed by ${id}.`
+					)
+					const held = forgetCleanup(store, id)
+					const reply = held
+						? refused('rejected', id, new Error(`${id}: the debt stays: ${held}`))
+						: completed(id, { cleanup: 'forgotten', owner: id })
+					return { reply, subjects: [id] }
+				})
+			const operation = { actor, command: 'cleanup retry', subject: id, input: {} }
+			authorizeBeforeEffects(store, operation)
 			requireCondition(
-				owed,
+				owedCleanups(store).some((item) => item.id === id),
 				`No cleanup is owed by ${id}.`,
 				'Run checkmate status <planId> to see the owed cleanups.'
 			)
-			// The settler refuses while the data is in use. It decides that in the write that takes the debt.
-			if (args.forget) {
-				const held = forgetCleanup(store, id)
-				return held
-					? refused('rejected', id, new Error(`${id}: the debt stays: ${held}`))
-					: completed(id, { cleanup: 'forgotten', owner: id })
-			}
-			const failures = settleCleanups(store, [id])
+			const failures = settleCleanups(store, [id], operation)
 			return failures.length
 				? refused('rejected', id, new Error(failures.join('. ')))
 				: completed(id, { cleanup: 'ran', owner: id })
@@ -2476,7 +2494,7 @@ const commands: Record<string, Command> = {
 		required: ['seq'],
 		write: true,
 		run: (store, args, context) => {
-			const token = value(args, 'token') ?? context.env.CHECKMATE_WORK
+			const token = commandToken(args, context.env)
 			store.work = () => tokenWork(store, token)
 			return performAction(
 				store,
@@ -2500,7 +2518,7 @@ const commands: Record<string, Command> = {
 		flags: { token: 'value', reply: 'switch' },
 		write: true,
 		run: (store, args, context) => {
-			const token = value(args, 'token') ?? context.env.CHECKMATE_WORK
+			const token = commandToken(args, context.env)
 			store.work = () => tokenWork(store, token)
 			return performAction(
 				store,
@@ -2518,7 +2536,7 @@ const commands: Record<string, Command> = {
 		required: ['cause', 'reason'],
 		write: true,
 		run: (store, args, context) => {
-			const token = value(args, 'token') ?? context.env.CHECKMATE_WORK
+			const token = commandToken(args, context.env)
 			store.work = () => tokenWork(store, token)
 			return performAction(
 				store,
@@ -2549,19 +2567,18 @@ const commands: Record<string, Command> = {
 		positionals: ['planId'],
 		flags: { build: 'value', source: 'value' },
 		write: true,
-		run: (store, args, { actor, env }) =>
-			requestFactoryBuild(
-				store,
-				actor,
-				{ planId: value(args, 'planId')!, build: value(args, 'build'), source: value(args, 'source') },
-				env
-			),
+		run: (store, args, { actor }) =>
+			requestFactoryBuild(store, actor, {
+				planId: value(args, 'planId')!,
+				build: value(args, 'build'),
+				source: value(args, 'source'),
+			}),
 		print: workLines,
 	},
 	'factory fix': {
 		positionals: ['planId'],
 		write: true,
-		run: (store, args, { actor, env }) => requestFactoryFix(store, actor, { planId: value(args, 'planId')! }, env),
+		run: (store, args, { actor }) => requestFactoryFix(store, actor, { planId: value(args, 'planId')! }),
 		print: workLines,
 	},
 	'work cancel': {
@@ -2590,7 +2607,11 @@ const commands: Record<string, Command> = {
 	'work recover': {
 		positionals: [],
 		write: true,
-		run: (store) => {
+		run: (store, _args, { actor }) => {
+			write(store, { actor, command: 'work recover', subject: 'work', input: {} }, (id, at) => {
+				const settled = settlePending(store, id, at)
+				return { reply: completed('work', {}), subjects: [...new Set(settled.flatMap(workSubjects))] }
+			})
 			settleFences(store)
 			const lost = endLostProcesses(store)
 			const failures = settleEnded(store)
@@ -2614,7 +2635,7 @@ const commands: Record<string, Command> = {
 		flags: { token: 'value' },
 		write: true,
 		run: (store, args, context) => {
-			const token = value(args, 'token') ?? context.env.CHECKMATE_WORK
+			const token = commandToken(args, context.env)
 			store.work = () => tokenWork(store, token)
 			return performAction(store, 'lease_resource', { token }, context)
 		},
@@ -2644,7 +2665,7 @@ const commands: Record<string, Command> = {
 		flags: { token: 'value' },
 		write: true,
 		run: (store, args, context) => {
-			const token = value(args, 'token') ?? context.env.CHECKMATE_WORK
+			const token = commandToken(args, context.env)
 			store.work = () => tokenWork(store, token)
 			return performAction(store, 'release_resource', { token }, context)
 		},
@@ -3249,78 +3270,7 @@ function readJson(text: string) {
 	}
 }
 
-// The argv of a proposal, without the options that the confirm sets itself: the wait, the workspace, the
-// actor, and the output format. The options are read as the parser reads them, so the value of another
-// option is never dropped.
-function proposalArgv(name: string, argv: string[]) {
-	const flags = flagKinds(name)
-	const words = name.split(' ').length
-	const kept = argv.slice(0, words)
-	for (let index = words; index < argv.length; index++) {
-		const word = argv[index]
-		const kind = word.startsWith('--') ? flags[word.slice(2)] : undefined
-		const taken = kind !== undefined && kind !== 'switch' ? [word, argv[++index]] : [word]
-		if (!['--wait', '--workspace', '--actor', '--json'].includes(kind === undefined ? '' : word))
-			kept.push(...taken)
-	}
-	return kept.filter((word) => word !== undefined)
-}
-
-// The standard input of a command, when it reads one.
-function commandInput(name: string, argv: string[], io: Io) {
-	return commands[name].stdin === true || argv.includes('-') ? io.stdin() : null
-}
-
-// The fields of a proposal. A proposed answer shows the gap question beside the answer. Both are read in the
-// write that keeps the proposal.
-function proposalFields(store: Store, name: PersonCommand, args: Args) {
-	if (name !== 'gap answer') return []
-	const gap = gapOf(store, value(args, 'planId')!, value(args, 'gapId')!)
-	return [
-		{ label: 'Gap question', value: gap!.question },
-		{ label: 'Proposed answer', value: value(args, 'value')! },
-	]
-}
-
-function propose(store: Store, name: PersonCommand, argv: string[], args: Args, io: Io, actor: string) {
-	const command = commands[name]
-	const subject = command.positionals.length ? String(args[positionalName(command.positionals[0])] ?? '') : ''
-	return proposeCommand(store, io.env, actor, {
-		command: name,
-		argv: proposalArgv(name, argv),
-		stdin: commandInput(name, argv, io),
-		description: subject ? proposalDescription(name, subject, args) : name,
-		bind: () => {
-			const stamps = stampsOf(store, personRule(name, args)!.subjects(args))
-			return { fields: proposalFields(store, name, args), stamps }
-		},
-	})
-}
-
-// A command that the review UI runs for a confirmed proposal names it in CHECKMATE_PROPOSAL. Its first write
-// uses the proposal: the command is the confirmed one, with the same arguments and input, and no record that
-// it acts on has changed. Else the whole write is refused.
-function proposalUse(store: Store, name: PersonCommand, argv: string[], args: Args, io: Io) {
-	const [requestId, proposalId] = (io.env.CHECKMATE_PROPOSAL ?? '').split('/')
-	requireWellFormed(
-		requestId && proposalId,
-		'CHECKMATE_PROPOSAL names no proposal.',
-		'Give <requestId>/<proposalId>.'
-	)
-	const check = (proposal: Proposal) => {
-		if (proposal.command !== name || canonical(proposal.argv) !== canonical(proposalArgv(name, argv)))
-			return `This command is not ${proposal.id}: ${proposal.id} is checkmate ${proposal.argv.join(' ')}.`
-		if (commandInput(name, argv, io) !== proposal.stdin)
-			return `The standard input of this command is not the input of ${proposal.id}.`
-		return stampChange(store, proposal.stamps, proposal.id)
-	}
-	return (operationId: string, at: string) => useProposal(store, requestId, proposalId, operationId, at, check)
-}
-
-export function run(argv: string[], given: Io): Outcome {
-	// The standard input is read once: a proposal and its command compare the same text.
-	let input: string | undefined
-	const io: Io = { ...given, stdin: () => (input ??= given.stdin()) }
+export function run(argv: string[], io: Io): Outcome {
 	if (argv[0] === '--version') return { code: 0, output: version() }
 	const json = argv.includes('--json')
 	const host = hostSession(io.env)
@@ -3358,17 +3308,6 @@ export function run(argv: string[], given: Io): Outcome {
 	let store: Store | undefined
 	try {
 		const actor = command.write ? (value(args, 'actor') ?? defaultActor(workspace, io.env)) : undefined
-		// A command of a person: under the claim of a chat turn it becomes a proposal. Any other agent of a claim
-		// is refused.
-		const person = personRule(name, args) ? (name as PersonCommand) : undefined
-		if (person && io.env.CHECKMATE_WORK) {
-			store = openStore(workspace)
-			const proposed = propose(store, person, argv, args, io, actor ?? '')
-			if (proposed) return { code: 0, output: format(proposed, json, undefined, host) }
-			closeStore(store)
-			store = undefined
-		}
-		if (person) requirePerson(person, io.env, workspace)
 		const context: Context = {
 			cwd: io.cwd,
 			actor,
@@ -3382,31 +3321,24 @@ export function run(argv: string[], given: Io): Outcome {
 			return { code: exitCodeOf(name, args, reply), output: format(reply, json, command.print, host) }
 		}
 		const prepared = command.prepare?.(args, context)
-		store = command.readOnly ? openReadOnlyStore(workspace) : openStore(workspace)
+		store = command.readOnly
+			? openReadOnlyStore(workspace)
+			: openStore(workspace, io.env.CHECKMATE_WORK !== undefined || value(args, 'token') !== undefined)
 		store.via = requestOfEnv(io.env)
 		const workCommand = name.startsWith('work ') || name.startsWith('lease ')
 		// A work command that acts under a claim takes the token itself.
-		if (command.write && !workCommand) guardWrites(store, io.env)
+		if ((command.write && !command.flags?.token) || name === 'init') guardWrites(store, io.env)
+		if (['setup', 'init', 'run begin', 'explore start', 'test'].includes(name))
+			authorizeBeforeEffects(store, { command: name, subject })
 		// The processes of an ended claim end before a cleanup of its data runs.
 		if (['run begin', 'explore start', 'test'].includes(name)) {
 			settleWork(store)
 			endLostProcesses(store)
 			settleEnded(store)
 		}
-		if (command.write && workCommand) settleWork(store)
-		if (person && io.env.CHECKMATE_PROPOSAL !== undefined) {
-			const use = proposalUse(store, person, argv, args, io)
-			if (personRule(person, args)!.usedBefore) {
-				const [requestId] = io.env.CHECKMATE_PROPOSAL.split('/')
-				write(
-					store,
-					{ actor, command: 'request use', subject: requestId, input: { command: person } },
-					(id, at) => {
-						use(id, at)
-						return { reply: completed(requestId, {}), subjects: [`request:${requestId}`, 'requests'] }
-					}
-				)
-			} else store.first = use
+		if (command.write && workCommand && name !== 'work recover') {
+			authorizeBeforeEffects(store, { command: name, subject })
+			settleWork(store)
 		}
 		let reply = prepared ? prepared(store) : command.run!(store, args, context)
 		if (command.write && workCommand) {
@@ -3494,6 +3426,15 @@ export async function serveUi(tokens: string[]) {
 	const fromPi = process.env.CHECKMATE_PI_UI === '1'
 	if (fromPi) delete process.env.CHECKMATE_PI_UI
 	try {
+		if (process.env.CHECKMATE_WORK !== undefined) {
+			const store = openStore(options.workspace, true)
+			try {
+				guardWrites(store, process.env)
+				authorizeBeforeEffects(store, { command: 'ui', subject: options.workspace })
+			} finally {
+				closeStore(store)
+			}
+		}
 		const data = await withUiStartupLock(options.workspace, async (workspace) => {
 			const action = options.stop ? 'stop' : fromPi ? 'open-pi' : 'status'
 			const active = await contactUi(workspace, action)
@@ -3540,7 +3481,6 @@ async function runWorkCommand(tokens: string[]) {
 	let reply: Reply
 	try {
 		requireWellFormed(attempt === undefined || Number.isInteger(attempt), 'Give --attempt as a whole number.')
-		requireRunner(process.env, workspace, `${workId}.${attempt}`)
 		reply = await runWork(workspace, workId, process.env, undefined, undefined, attempt)
 		// The cleanup of the data runs when the test has ended and none of its processes is left.
 		const store = openStore(workspace)

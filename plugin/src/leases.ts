@@ -1080,7 +1080,7 @@ export function recoverInChild(workspace: string, signal: AbortSignal) {
 		const child = spawn(process.execPath, [checkmateScript(), 'work', 'recover', '--workspace', workspace], {
 			cwd: workspace,
 			stdio: 'ignore',
-			env: { ...process.env, ...ownerEnv() },
+			env: { ...process.env, ...ownerEnv(), CHECKMATE_WORK: undefined },
 		})
 		hold(child)
 		const stop = () => signalHeld(child, 'SIGTERM')

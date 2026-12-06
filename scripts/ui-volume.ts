@@ -901,7 +901,7 @@ function coupons(store: Store) {
 			verdict,
 			rationale: verdict === 'approved' ? 'The steps show the defect.' : 'Three decimals are fine here.',
 		})
-	requestFactoryFix(store, human, { planId: 'coupons', claimIds: ['k1/D4', 'k1/D6'] }, {})
+	requestFactoryFix(store, human, { planId: 'coupons', claimIds: ['k1/D4', 'k1/D6'] })
 	answerGap(store, human, {
 		planId: 'coupons',
 		gapId: 'k1/Q5',

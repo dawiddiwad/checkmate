@@ -229,7 +229,7 @@ Common states:
 | `ready_to_run`      | QA      | A test can start.                                                                                                                                                                                                                                                     |
 | `run_in_progress`   | QA      | A run is started.                                                                                                                                                                                                                                                     |
 | `defects_open`      | factory | QA recorded a defect that needs a fix. A defect of a run, also of a findings run, stays open until a retest run closes it. The `next` lines name `checkmate factory fix <planId>`. For an open claim, they also name `checkmate claim handoff <planId> <claimId...>`. |
-| `needs_retest`      | QA      | A ready test needs a current result. Or Factory delivered a build that the plan has not tested, while a defect is open: the reason names the build, the instance, and the work, and the `next` line retests on them.                                                  |
+| `needs_retest`      | QA      | A ready test needs a current result. Or a testable Factory delivery covers each open defect: each reason names the build, the instance, the defects, and the work, and each `next` line retests on them.                                                              |
 | `awaits_acceptance` | oracle  | QA finished; the result needs a decision.                                                                                                                                                                                                                             |
 | `accepted`          | none    | The oracle accepted the required results.                                                                                                                                                                                                                             |
 | `passed`            | none    | An exploratory plan: the current revision is promoted, or each current rule passed on the latest build.                                                                                                                                                               |
@@ -383,7 +383,7 @@ A person can consume each work type in the review UI. Activity lists the open wo
 | Finish    | Runs the completion check of the work type. A check that fails shows its reasons. The claim stays open, so correct and finish again. |
 | Fail      | Fails the work with a fixed cause and one or more reasons. Confirm the fail before Checkmate records it.                             |
 | Give back | Ends your claim. The work goes back to `requested` and waits for the next consumer.                                                  |
-| Stop      | Cancels the work. A reason is necessary.                                                                                             |
+| Stop      | Cancels the work. A reason is necessary. A process of a claim cannot stop work.                                                      |
 
 A take records the actor name of the review UI as the consumer. A human claim lasts 8 hours. When the effective route of the work type is `human` and its service has `claimSeconds`, the claim lasts that time. The effective route is the route of the type, or the route of the service when the type has none. A take over and a take after a give back are new claims with a new number. A claim that is taken over or given back does not use an attempt of the work. A claim that expires uses one. When a claim expires and no attempt is left, the work ends as `expired`.
 
@@ -665,11 +665,11 @@ Factory is the development service. It builds and fixes the product under test. 
 | `factory.prepare` | exploration ID (data marker) | The lease grant of a target with `reset.owner: factory` | [`work-factory-prepare`](../plugin/contracts/work-factory-prepare.schema.json): `targetId`, `instanceId`, `marker`, `leaseId`, `resources` |
 | `factory.cleanup` | exploration ID (data marker) | The recovery, after the release of that grant           | [`work-factory-cleanup`](../plugin/contracts/work-factory-cleanup.schema.json): `targetId`, `instanceId`, `marker`, `leaseId`              |
 
-| Type                           | Reply of the consumer                                                                                                                                                                     | Completion check                                                                                                                   |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `factory.build`, `factory.fix` | [`factory-delivery`](../plugin/contracts/factory-delivery.schema.json): `build`, `instanceId`, `instance` (as the body of `target instance add`), and optional `replaces`, an instance ID | See [The reply of a delivery](#the-reply-of-a-delivery).                                                                           |
-| `factory.prepare`              | [`factory-prepare-reply`](../plugin/contracts/factory-prepare-reply.schema.json): `status` (`completed` or `failed`), `facts`, `reason`                                                   | `completed` needs `facts`, a text of at most 8192 characters. Give an empty text when there are no facts. `failed` needs `reason`. |
-| `factory.cleanup`              | [`factory-cleanup-reply`](../plugin/contracts/factory-cleanup-reply.schema.json): `status` (`completed` or `failed`), `reason`                                                            | `failed` needs `reason`.                                                                                                           |
+| Type                           | Reply of the consumer                                                                                                                                | Completion check                                                                                                                   |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `factory.build`, `factory.fix` | [`factory-delivery`](../plugin/contracts/factory-delivery.schema.json): `build`, `instanceId`, and `instance` (as the body of `target instance add`) | See [The reply of a delivery](#the-reply-of-a-delivery).                                                                           |
+| `factory.prepare`              | [`factory-prepare-reply`](../plugin/contracts/factory-prepare-reply.schema.json): `status` (`completed` or `failed`), `facts`, `reason`              | `completed` needs `facts`, a text of at most 8192 characters. Give an empty text when there are no facts. `failed` needs `reason`. |
+| `factory.cleanup`              | [`factory-cleanup-reply`](../plugin/contracts/factory-cleanup-reply.schema.json): `status`, which is `completed`                                     | A reply with `failed` is refused. Fail the work with `work fail`: the slot stays held, and Checkmate requests the cleanup again.   |
 
 Each Factory work has two attempts and no deadline. The dedupe keys are `factory.build:<planId>`, `factory.fix:<planId>:<digest of the claims and the runs>`, `factory.prepare:<slot lease ID>`, and `factory.cleanup:<slot lease ID>`. The cause of `factory.prepare` and `factory.cleanup` is the work that holds, or held, the lease. Checkmate requests no Factory work after a result: the links `fixAfterAcceptedClaim`, `retestAfterBuild`, and `planAfterBuild` are not built. The `request_work` tool does not request Factory work.
 
@@ -697,28 +697,28 @@ The reply gives `workId`, `type`, `recorded`, `route` (the consumer kind of the 
 - Checkmate refuses a build that the plan has tested (`Plan <planId> has tested build <build>.`) and a build that an active instance of the target serves (`Instance <targetId>/<instanceId> serves build <build>. Nothing to build.`).
 - `--source` is text for Factory, for example a branch, a commit, or a ticket. It is at most 2000 characters.
 
-`factory fix` requests the fix of each open defect of the plan that is in no open fix work: each open claim in the state `observed`, `confirmed`, or `accepted`, and each run with an open defect. When there is none, Checkmate refuses: `Plan <planId> has no open defect outside Factory work.`
+`factory fix` requests the fix of each open defect of the plan that Factory does not have: each open claim in the state `observed`, `confirmed`, or `accepted`, and each run with an open defect, that is in no open fix work and in no [testable delivery](#the-reply-of-a-delivery). When there is none, Checkmate refuses: `Plan <planId> has no open defect outside Factory work.`
 
 `claim handoff` requests the fix of the claims that you name. It records no run.
 
 - Each claim must exist (`Unknown claim <claimId> of plan <planId>.`).
 - Each claim must be `observed`, `confirmed`, or `accepted`: `Claim <claimId> is <state>. Factory fixes an observed, confirmed, or accepted claim.`
+- Each claim must be open: `Claim <claimId> is closed. Factory fixes an open claim.` A claim that a retest found fixed is closed.
 - `claim handoff` has no `--to` and no `--undo`. To stop a fix, cancel its work: `checkmate work cancel <workId> --reason "<why>"`.
 
 A claim or a run is in one open `factory.fix` work at most. Checkmate refuses a claim or a run that another open fix work has: `Claim <claimId> is in open Factory work <workId>.` or `Run <runId> is in open Factory work <workId>.` When the chosen claims and runs are exactly those of an open fix work, the command records nothing. It returns that work with `recorded: false`.
 
-The claim view gives `fix` in place of the earlier `handoff`: the latest `factory.fix` work that names the claim and is open or has a result, as `{ workId, state, build }`. `state` is `requested`, `claimed`, or `result`. `build` is the delivered build after the result, else null. `checkmate claim list` prints `fix=<workId>:<state>`.
+The claim view gives `fix` in place of the earlier `handoff`: the latest `factory.fix` work that names the claim and is open or has a result, as `{ workId, state, build, instanceId, testable }`. `state` is `requested`, `claimed`, or `result`. `build` and `instanceId` are the delivery after the result, else null. `testable` is true when QA can test the delivery. `checkmate claim list` prints `fix=<workId>:<state>`.
 
 #### The reply of a delivery
 
-The consumer of `factory.build` and `factory.fix` finishes the work with the build and the instance that serves it:
+The consumer of `factory.build` and `factory.fix` finishes the work with the build and the new instance that serves it:
 
 ```json
 {
 	"build": "shop-build-2",
 	"instanceId": "fix-2",
-	"instance": { "entries": { "web": "http://127.0.0.1:4174" } },
-	"replaces": "local"
+	"instance": { "entries": { "web": "http://127.0.0.1:4174" } }
 }
 ```
 
@@ -729,14 +729,19 @@ The completion check runs inside the write of the finish. It gives each reason t
 - The plan has not tested the build: `Plan <planId> has tested build <build>. Deliver a build that the plan has not tested.`
 - `instance.build`, when given, is `build`.
 - The instance passes the checks of `target instance add`: the instance ID, the entries of the profile, the production rule, an existing instance with another body, and a retired instance.
-- `replaces`, when given, is an active instance of the target, and it is not `instanceId`.
+- The instance is new. An instance that exists is refused, also with the same values: `Instance <targetId>/<instanceId> exists. A delivery records a new instance. Use a new instance ID.`
+- The build is new for the target. A build that an instance of the target serves, active or retired, is refused: `Instance <targetId>/<instanceId> serves build <build> already. Deliver a build that is new.` This also applies to an instance that a person added after the request. For `factory.build`, the reason adds how to stop the work: `checkmate work cancel <workId> --reason "<why>"`.
 
-A finish that fails the check writes nothing. The claim stays open, so correct the reply and finish again. When the check passes, the same write records the instance with the build, and retires the instance that `replaces` names. The instance row has the operation of the finish, and that operation has the work ID. The `completed` detail gives `planId`, `targetId`, `build`, `instanceId`, and `replaced` (the retired instance ID or null). For `factory.fix` it also gives `claimIds` and `runIds`.
+A finish that fails the check writes nothing. The claim stays open, so correct the reply and finish again. When the check passes, the same write records the new instance with the build. The instance row has the operation of the finish, and that operation has the work ID. The reply retires no instance: retire an old instance with `target instance retire`. The `completed` detail gives `planId`, `targetId`, `build`, and `instanceId`. For `factory.fix` it also gives `claimIds` and `runIds`.
 
 After the finish:
 
 - A `factory.build` that serves the build of the first-build wait ends the wait. A plan in plan mode then has the state `needs_plan` on QA.
-- When the plan has an open defect and Factory delivered a build that the plan has not tested, the state is `needs_retest` on QA. The reason is `Factory delivered build <build> on instance <instanceId> (work <workId>).` For an open claim, the `next` line is `checkmate test <planId> --build <build> --instance <instanceId> --allow Read --allow Bash`. For a run defect, it is the `run begin … --retest-of <runId>` line with `--build <build> --instance <instanceId>`. Checkmate uses the latest such delivery of `factory.build` or `factory.fix`.
+- A `factory.fix` delivery is testable when the plan has not tested its build, and its instance is active and serves the build. A `factory.build` delivery gives no retest guidance.
+- Each testable delivery covers the open defects that its work names: the claims, or the runs. The reason is `Factory delivered build <build> on instance <instanceId> for <claim or run IDs> (work <workId>).` For a claim, the `next` line is `checkmate test <planId> --build <build> --instance <instanceId> --allow Read --allow Bash`. For a run defect, it is the `run begin … --retest-of <runId>` line with `--build <build> --instance <instanceId>`, one for each run that the delivery names.
+- When a testable delivery covers each open defect, the state is `needs_retest` on QA, with one reason and one retest line for each delivery.
+- Else the state stays `defects_open` on Factory. It gives the reason and the retest line of each testable delivery, and the lines that request a fix of the other defects.
+- After a person retires the instance of a delivery, the delivery is not testable. Its defects are open for Factory again, and `factory fix` can request them.
 - Checkmate requests no retest. A person requests it.
 
 ### Leases
@@ -768,7 +773,7 @@ Checkmate holds these rules:
 
 1. One write decides a request. Checkmate grants each lease of the request, or none. It reads the claim after it gets the write lock, and it stores each expired claim in the same write before it decides.
 2. The oldest waiting request on an instance is decided first.
-3. The works that hold a slot of an instance never exceed its slots. An instance whose data reset is a command (`--reset` or `--cleanup` with the kind reset command), or belongs to Factory, has 1 slot. Else the declared `slots` apply. An instance with no declared `slots` has no limit. `target instance list` and `target show` give the declared `slots` and the `effectiveSlots`.
+3. The works that hold a slot of an instance never exceed its slots. An instance whose data reset is a command (`--reset` or `--cleanup` with the kind reset command), or belongs to Factory, has 1 slot. Else the declared `slots` apply. An instance with no declared `slots` has no limit. `target instance list` and `target show` give the declared `slots` and the `effectiveSlots`. Each slot grant stores the slots of the instance at the grant (`slots`, null for no limit). The slots for a new grant are the smallest of the slots under the profile of now and the stored slots of each slot that is held. So a grant with 1 slot holds the instance alone until its hold ends, also after a change of the profile.
 4. One resource has one holder. A rule in the `leases` field of the profile names a resource kind. With `--per work`, a work needs one resource of the kind. With `--per tester`, it needs one for each tester. A new test starts no more testers than the smallest pool of a `per tester` kind. The brief of each tester names its own resource. A kind is required by default: a work that needs more resources than the pool has is refused. A kind set with `--optional` and with no resource is left out of the grant. A retired resource is not granted again. The kind `slot` is reserved.
 5. A lease has no clock of its own. Each end of a claim releases its leases in the transaction of that end: a result, a failure, a cancel, an expiry, a take over, and a give back. `lease release` gives the leases back, or withdraws a waiting request, while the claim stays.
 6. `maxSeconds` ends the claim. The claim expires at the grant time plus the smallest `maxSeconds` of the granted kinds. The reply gives that time in `limitAt`. No report renews the claim past it.
@@ -802,6 +807,7 @@ The prepare:
 
 - The write that grants the leases also requests one `factory.prepare` work. Its input names the instance, the marker, the slot lease, and the granted resources that are not the slot. The grant has no hook and no hook owner.
 - While that work is open, `lease request` replies `preparing`. `waitsFor` is `Factory prepares the data: work <workId> (factory.prepare) is <state>.`, `recoverable` is `false`, and `retryAfterSeconds` is 5. The work holds its leases. Do not use the target. A repeated request requests no second prepare.
+- While the grant has no prepared data, `lease list`, `work show`, and the review UI give the hold: `Work <workId> holds <resource>. It waits for Factory to prepare the data: work <prepareId> (factory.prepare) is <state>.` When the prepare work ended with no prepared data, they give: `Work <workId> holds <resource>. It waits for Factory to prepare the data: work <prepareId> (factory.prepare) ended as <state>. The next lease request of work <workId> gives the slot back. To free it now: checkmate work cancel <workId> --reason "<why>".`
 - Only the `lease request` of the live claim stores the end of the prepare. The finish of `factory.prepare` does not change a lease. So the consumer must ask again.
 - When the prepare work has a result with the status `completed`, the next request stores `prepared` with the facts, and replies `granted` with those `facts`.
 - Any other end gives the leases back: a result with the status `failed`, a failed work, an expired work, or a cancelled work. The next request stores `prepare_failed` with the reason, releases each lease of the grant, and replies `rejected` with `lease: 'refused'`. The hint is `Factory prepares the data of this target. Read work <workId>, then start the work again.`
@@ -810,9 +816,11 @@ The prepare:
 
 The cleanup:
 
-- A released Factory grant holds its resources until a `factory.cleanup` work of its slot lease has a result, with any status, or a cancel. This also applies after a refused prepare.
+- A released Factory grant holds its resources until a `factory.cleanup` work of its slot lease has a result or a cancel by a person. This also applies after a refused prepare.
+- The result of a cleanup is `{"status":"completed"}`. A reply with the status `failed` is refused: `A cleanup that failed is not a result. Fail the work with checkmate work fail: the slot stays held, and Checkmate requests the cleanup again.` The claim stays open.
 - Checkmate requests `factory.cleanup` only when the data is not in use: the lease has a stored release, and no process record of the claim is left. These requests it: `checkmate work recover`, `work finish`, `work fail`, `work cancel`, `lease request`, the start of a test or a run, the end of the built-in runner, and the review UI each second. Each released grant gets one open cleanup work at a time.
 - A failed or expired cleanup work does not settle the grant. The next of these calls requests a new cleanup work.
+- Only a person cancels a cleanup work: `work cancel` and the Stop form of the review UI refuse a process of a claim, and Checkmate itself never cancels a cleanup work.
 - While the cleanup work is open, `lease list`, `work show`, and `waitsFor` give: `Work <workId> gave back <resource>, and Factory has not cleaned the data of <markerId>: work <cleanupId> (factory.cleanup) is <state>. Factory finishes it. A person can take it in the review UI, or drop the cleanup: checkmate work cancel <cleanupId> --reason "<why>".` The hold is not recoverable: `checkmate work recover` does not do the work of Factory.
 - Before the request, they give: `Work <workId> gave back <resource>, and the Factory cleanup of <markerId> is not requested yet. Run checkmate work recover.` The hold is recoverable.
 - To free the slot, a person takes the cleanup work in the review UI and finishes it, or cancels it with `checkmate work cancel <cleanupId> --reason "<why>"`. Clean the data by hand before you cancel.

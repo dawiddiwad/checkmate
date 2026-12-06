@@ -314,7 +314,7 @@ checkmate factory build SHOP-12
 - A second request while the work is open returns the same work with `recorded: false`.
 - Checkmate refuses a build that the plan has tested, and a build that an active instance serves.
 
-While the work is open, the status names it: `Factory work <workId> (factory.build) is <state>.` Factory finishes the work with the build and the instance that serves it. Checkmate checks the reply and records the instance in the same write. The wait then ends. A plan in plan mode has the state `needs_plan` and waits on QA.
+While the work is open, the status names it: `Factory work <workId> (factory.build) is <state>.` Factory finishes the work with the build and the new instance that serves it. Checkmate checks the reply and records the instance in the same write. The wait then ends. A plan in plan mode has the state `needs_plan` and waits on QA.
 
 ### The fix loop
 
@@ -326,17 +326,19 @@ While the work is open, the status names it: `Factory work <workId> (factory.bui
    checkmate claim handoff SHOP-12 C1 C2
    ```
 
-   `factory fix` takes each open defect of the plan that no open fix work has: the claims and the runs with open defects. `claim handoff` takes only the claims that you name. A claim must be `observed`, `confirmed`, or `accepted`. A claim or a run is in one open fix work at most. The claim view shows the work in `fix`, and `checkmate claim list` prints `fix=<workId>:<state>`.
+   `factory fix` takes each open defect of the plan that is in no open fix work and in no testable delivery: the claims and the runs with open defects. `claim handoff` takes only the claims that you name. A claim must be open, and `observed`, `confirmed`, or `accepted`. A claim or a run is in one open fix work at most. The claim view shows the work in `fix`, and `checkmate claim list` prints `fix=<workId>:<state>`.
 
-3. Factory fixes the defects, starts the fixed build, and finishes the work with the build and the instance. The build must be one that the plan has not tested. The reply can retire the earlier instance with `replaces`.
-4. Checkmate records the instance in the finish write. The status is `needs_retest` on QA: `Factory delivered build shop-build-2 on instance fix-2 (work <workId>).`
-5. Read the `next` line and request the retest. Checkmate does not request it. For a claim:
+3. Factory fixes the defects, starts the fixed build on a new instance, and finishes the work with the build and the instance. The instance ID must be new. The build must be one that no instance of the target serves, and that the plan has not tested. The reply retires no instance. Retire an old instance with `checkmate target instance retire`.
+4. Checkmate records the instance in the finish write. The delivery is testable while its instance is active. When testable deliveries cover each open defect, the status is `needs_retest` on QA: `Factory delivered build shop-build-2 on instance fix-2 for C1, C2 (work <workId>).` When a defect is in no testable delivery, the status stays `defects_open` on Factory. It names each testable delivery with its retest line, and the lines that request a fix of the other defects.
+5. Read the `next` lines and request the retest. Checkmate does not request it. For a claim:
 
    ```sh
    checkmate test SHOP-12 --build shop-build-2 --instance fix-2 --allow Read --allow Bash
    ```
 
-   For a run defect, the `next` line is `checkmate run begin <runId> SHOP-12@<revision> --build shop-build-2 --instance fix-2 --partial ready_only --retest-of <runId>`.
+   For a run defect, the `next` line is `checkmate run begin <runId> SHOP-12@<revision> --build shop-build-2 --instance fix-2 --partial ready_only --retest-of <runId>`, for each run that the delivery names.
+
+When you retire the instance of a delivery, its defects go back to Factory. `checkmate factory fix` can request them again.
 
 To stop a fix, cancel its work: `checkmate work cancel <workId> --reason "<why>"`. Then request the fix again.
 
@@ -353,7 +355,7 @@ call next_work '{}' '?wait=30'
 call claim_work '{"workId":"<workId>","consumer":"ci","claimSeconds":600}'
 call report_work '{"token":"<claim token>","seq":1,"items":[{"kind":"activity","text":"Builds shop-build-2"}]}'
 call finish_work '{"token":"<claim token>","reply":{"build":"shop-build-2","instanceId":"fix-2",
-  "instance":{"entries":{"web":"http://127.0.0.1:4174"}},"replaces":"local"}}'
+  "instance":{"entries":{"web":"http://127.0.0.1:4174"}}}}'
 ```
 
 1. `next_work` gives `work`: the next Factory work of the route, with `workId`, `type`, and `input`, or null.
@@ -373,7 +375,7 @@ checkmate work claim <workId> --consumer ci --kind external --json
 export CHECKMATE_WORK=<claim token>
 checkmate work finish --reply <<'JSON'
 { "build": "shop-build-2", "instanceId": "fix-2",
-  "instance": { "entries": { "web": "http://127.0.0.1:4174" } }, "replaces": "local" }
+  "instance": { "entries": { "web": "http://127.0.0.1:4174" } } }
 JSON
 ```
 
@@ -567,19 +569,21 @@ The prepare, at the grant:
 4. Factory prepares the data and finishes the work with `{"status":"completed","facts":"<text>"}`. The facts are safe text for the testers, for example user names and record IDs. Give `""` when there are no facts.
 5. The next `lease request` of the QA consumer stores the facts and replies `granted`. The testers get the facts.
 
-When Factory cannot prepare the data, it finishes with `{"status":"failed","reason":"<why>"}`, or fails the work. Then the next `lease request` gives the leases back and is refused with the reason. A cancelled or expired prepare work has the same effect. When the QA work ends first, Checkmate cancels the open prepare work in the same write.
+When Factory cannot prepare the data, it finishes with `{"status":"failed","reason":"<why>"}`, or fails the work. Then the next `lease request` gives the leases back and is refused with the reason. A cancelled or expired prepare work has the same effect. When the QA work ends first, Checkmate cancels the open prepare work in the same write. While the QA work holds the slot and the prepare has ended with no data, `lease list` says that the next `lease request` gives the slot back, and how to free it now: `checkmate work cancel <qaWorkId> --reason "<why>"`.
 
 The cleanup, after the release:
 
 1. The QA work ends, or gives its leases back. The slot stays held.
 2. When no process of the QA claim is left, Checkmate requests one `factory.cleanup` work. `checkmate work recover`, `work finish`, `work fail`, `work cancel`, `lease request`, and the review UI request it.
-3. Factory cleans the data of the marker and finishes the work with `{"status":"completed"}`, or `{"status":"failed","reason":"<why>"}`. A result with either status frees the slot. It does not change a verdict.
-4. A failed or expired cleanup work does not free the slot. Checkmate requests the cleanup again.
+3. Factory cleans the data of the marker and finishes the work with `{"status":"completed"}`. The result frees the slot. It does not change a verdict.
+4. When Factory cannot clean the data, it fails the work with `work fail`. A finish with the status `failed` is refused. A failed or expired cleanup work does not free the slot. Checkmate requests the cleanup again.
 
 `checkmate lease list` and `checkmate work show <workId>` say what holds the slot, with the cleanup work and the command. A person can free a held slot:
 
 - Take the `factory.cleanup` work in the review UI, clean the data, and finish the work.
-- Or clean the data by hand, then cancel the work: `checkmate work cancel <workId> --reason "<why>"`.
+- Or clean the data by hand, then cancel the work: `checkmate work cancel <workId> --reason "<why>"`. Only a person can cancel it. A process of a claim cannot.
+
+The slot of a Factory grant stays one slot until its hold ends, also when you change the data policy of the target while it is held.
 
 Know these limits:
 

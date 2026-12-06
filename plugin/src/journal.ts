@@ -869,6 +869,7 @@ export function planQuestions(store: Store, planId: string, keep?: (row: Row) =>
 			blocking: found.some((entry) => entry.blocking === true),
 			about: head.about ?? null,
 			answer: answer?.answer ?? null,
+			answerActor: answer?.actor ?? null,
 			answerId: answer?.id ?? null,
 			decision: (answer as { decision?: string } | undefined)?.decision ?? null,
 		}
@@ -1049,6 +1050,13 @@ export function answerQuestion(
 		`Unknown gap or question ${input.questionId} of plan ${input.planId}.`,
 		'Run checkmate inbox to read the open gaps and questions with their IDs.'
 	)
+	const group = planQuestions(store, input.planId).find(
+		(group) => group.id === question.id || group.members.includes(question.id)
+	)
+	const answeredBy =
+		group?.answerActor ??
+		state.team.find((entry) => entry.kind === 'answer' && entry.question === question.id)?.actor
+	requireCondition(!answeredBy, `Question ${question.id} was already answered by ${answeredBy}.`)
 	const used = state.rows.filter((row) => row.actor === actor).map((row) => row.id)
 	const entry: Entry & { decision: string; source?: string; rationale: string } = {
 		kind: 'answer',

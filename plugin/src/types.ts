@@ -1,4 +1,7 @@
 export type Actions = {
+	oracle_command?: {
+		argv: Array<string>
+	}
 	setup?: {
 		url?: string
 		entries?: Record<string, string>

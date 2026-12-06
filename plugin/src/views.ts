@@ -340,13 +340,18 @@ export type InboxWork = {
 
 function shownWork(store: Store, type: string, key: string): InboxWork | null {
 	const work = latestWork(store, { type, key })
-	if (!work || work.state === 'result' || work.state === 'cancelled' || work.waitEnded) return null
+	if (!work || work.state === 'result' || (work.state === 'cancelled' && !work.failure) || work.waitEnded) return null
 	const claim = work.claim && {
 		consumer: work.claim.consumer,
 		kind: work.claim.kind,
 		expiresAt: work.claim.expiresAt,
 	}
-	return { workId: work.workId, state: work.state, claim, failure: work.failure }
+	return {
+		workId: work.workId,
+		state: work.state === 'cancelled' ? 'failed' : work.state,
+		claim,
+		failure: work.failure,
+	}
 }
 
 function openRequests(store: Store, problems: WaitProblem[]) {
@@ -2350,8 +2355,8 @@ export function needsYou(store: Store) {
 		revision: null,
 		workId: item.work.workId,
 		claim: item.work.claim,
-		failure: null,
-		workState: item.work.claim ? 'claimed' : 'requested',
+		failure: item.work.failure,
+		workState: item.work.state,
 	}))
 	const items = [
 		...permissions,

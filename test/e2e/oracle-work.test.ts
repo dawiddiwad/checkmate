@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { once } from 'node:events'
+import { promisify } from 'node:util'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { test } from '../context.ts'
+import { test, type TestContext } from '../context.ts'
+import { fakeClaude } from '../claude.ts'
+import { binary, stopProcess } from './packed-cli.ts'
 import {
 	actor,
 	approved,
@@ -18,11 +23,11 @@ import {
 	store,
 	target,
 } from '../support.ts'
-import { done, ended, launched, openTest, stacks } from '../explorations.ts'
+import { coupon, done, ended, launched, openTest, stacks } from '../explorations.ts'
 import { explorationWork } from '../../plugin/src/explorations.ts'
 import { asking, bash, allOf, openOf, plainBody, waitOpen } from '../permissions.ts'
 import { all, completed, digest, one, write, type Store } from '../../plugin/src/store.ts'
-import { answerGap, approvePlan, patchPlan } from '../../plugin/src/plans.ts'
+import { answerGap, approvePlan, openPlan, patchPlan } from '../../plugin/src/plans.ts'
 import { acceptResult, checkAssertion, closeTest, finishRun, rejectResult } from '../../plugin/src/runs.ts'
 import {
 	claimBuiltinWork,
@@ -34,13 +39,21 @@ import {
 	requestWork,
 	showWork,
 } from '../../plugin/src/work.ts'
-import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
+import { defaultServices, saveRequestModel, saveServices } from '../../plugin/src/settings.ts'
 import { acceptWait, answerWait, approveWait, permitWait, triageWait } from '../../plugin/src/oracle.ts'
 import { promotePlan } from '../../plugin/src/promotion.ts'
-import { decidePermission, openPermissions, permissionOf, requestPermission } from '../../plugin/src/permissions.ts'
+import {
+	decidePermission,
+	openPermissions,
+	permissionClosedCause,
+	permissionOf,
+	requestPermission,
+} from '../../plugin/src/permissions.ts'
 import { changesAfter, inbox, needsYou } from '../../plugin/src/views.ts'
 import { askRequest, turnWork } from '../../plugin/src/requests.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
+import { claudeOracleToolName, oracleServer, toolName } from '../../plugin/src/tool-names.ts'
+import { planRequest } from '../support.ts'
 
 type Event = { step: string; who: string | null; detail: Record<string, unknown>; operation_id: string }
 
@@ -136,6 +149,383 @@ function explored(t: Parameters<typeof store>[0]) {
 	launched(opened, 'x-1', 'a1')
 	return { workspace, opened }
 }
+
+const exec = promisify(execFile)
+const decisionReason = 'The recorded evidence supports this decision.'
+const oracleFailure = 'The built-in AI Oracle ended without recording a decision.'
+
+function routeBuiltin(opened: Store, type: string, harness: 'claude' | 'pi' = 'claude') {
+	saveServices(opened, actor, {
+		...defaultServices,
+		types: { [type]: { consumer: 'builtin', confirmed: 'ai-oracle', harness } },
+	})
+}
+
+function oracleHost(t: TestContext, subject: string, commands: string[][], harness: 'claude' | 'pi' = 'claude') {
+	return fakeClaude(
+		t,
+		{
+			oracle: { run: commands, response: { status: 'completed', subject, reasons: [] } },
+			piUsage: 0.125,
+			models: [{ provider: 'fixture', id: 'oracle-small' }],
+		},
+		harness
+	)
+}
+
+async function packedWork(workspace: string, env: NodeJS.ProcessEnv, ...args: string[]) {
+	const result = await exec(process.execPath, [binary, 'work', ...args, '--json', '--workspace', workspace], {
+		cwd: workspace,
+		env: { ...process.env, CHECKMATE_ACTOR: actor, ...env },
+	})
+	return JSON.parse(result.stdout)
+}
+
+function assertOracleDecision(opened: Store, workId: string, command: string, harness = 'claude') {
+	const steps = events(opened, workId)
+	const decision = steps.find((event) => event.step === 'result')!
+	assert.equal(decision.who, `oracle:built-in-ai-${harness}`)
+	assert.deepEqual(
+		{
+			...one<Record<string, string>>(
+				opened,
+				'SELECT command, status, actor, work_id FROM operations WHERE id = ?',
+				decision.operation_id
+			),
+		},
+		{ command, status: 'completed', actor: decision.who, work_id: workId }
+	)
+	assert.equal(steps.filter((event) => event.step === 'claimed').length, 1)
+	const last = steps.at(-1)!
+	assert.equal(last.step, 'progress')
+	const usage = (last.detail.items as Array<{ kind: string; costUsd?: number; observedModels?: string[] }>).find(
+		(item) => item.kind === 'usage'
+	)
+	assert.equal(usage?.costUsd, harness === 'pi' ? 0.125 : 0.25)
+	if (harness === 'pi') assert.deepEqual(usage?.observedModels, ['fixture/oracle-small'])
+}
+
+test('The built-in Oracle answers an exploration question on Pi under its own work', async ({ t }) => {
+	const { workspace, opened } = explored(t)
+	ended(opened, 'x-1', 'a1', [coupon])
+	done(opened, 'x-1')
+	const workId = latest(opened, answerWait('checkout', 'a1/Q1').key)
+	routeBuiltin(opened, 'oracle.answer', 'pi')
+	saveRequestModel(opened, actor, 'fixture/oracle-small', 'pi')
+	const argumentsFor = (gapId: string) => [
+		'gap',
+		'answer',
+		'checkout',
+		gapId,
+		'--kind',
+		'clarify',
+		'--value',
+		'Sale items are excluded.',
+		'--source',
+		'brief#promotion',
+		'--rationale',
+		decisionReason,
+	]
+	const host = oracleHost(
+		t,
+		'checkout',
+		[argumentsFor('G1'), [...argumentsFor('a1/Q1'), '--actor', 'operator'], argumentsFor('a1/Q1')],
+		'pi'
+	)
+	assert.equal((await packedWork(workspace, host.env, 'run', workId)).state, 'result')
+	assertOracleDecision(opened, workId, 'gap answer', 'pi')
+	assert.match(host.answers().join('\n'), /cannot decide another wait/)
+	assert.match(host.answers().join('\n'), /Record this decision as oracle:built-in-ai-pi/)
+	assert.equal(
+		inbox(opened).gaps.some((gap) => gap.gapId === 'G1'),
+		true
+	)
+	assert.equal(
+		inbox(opened).gaps.some((gap) => gap.gapId === 'a1/Q1'),
+		false
+	)
+	const [call] = host.called().filter((call) => call.role === 'oracle')
+	assert.equal(call.args[call.args.indexOf('--model') + 1], 'fixture/oracle-small')
+})
+
+test('The built-in Oracle approves the pinned revision on Claude Code under its own work', async ({ t }) => {
+	const { workspace, opened } = planned(t)
+	const workId = latest(opened, approveKey(opened, 1))
+	const sha256 = inbox(opened).plans[0].sha256
+	routeBuiltin(opened, 'oracle.approve')
+	saveRequestModel(opened, actor, 'oracle-small')
+	const host = oracleHost(t, 'checkout', [
+		['plan', 'approve', 'checkout@1', '--expect-sha', sha256, '--rationale', decisionReason],
+	])
+	assert.equal((await packedWork(workspace, host.env, 'run', workId)).state, 'result')
+	assertOracleDecision(opened, workId, 'plan approve')
+	const [call] = host.called()
+	assert.equal(call.args[call.args.indexOf('--model') + 1], 'oracle-small')
+	assert.match(call.prompt, /checkout@1/)
+	assert.match(call.prompt, /Do not visit or act on the target/)
+	assert.deepEqual(inbox(opened).plans, [])
+})
+
+test('The built-in Oracle accepts a run under its own work', async ({ t }) => {
+	const { workspace, opened } = finishedPlan(t)
+	passRun(opened, 'run-1', 'build-1')
+	const workId = latest(opened, acceptWait('run-1').key)
+	const sha256 = inbox(opened).results[0].sha256
+	routeBuiltin(opened, 'oracle.accept')
+	const host = oracleHost(t, 'run-1', [
+		['result', 'accept', 'run-1', '--expect-sha', sha256, '--rationale', decisionReason],
+	])
+	assert.equal((await packedWork(workspace, host.env, 'run', workId)).state, 'result')
+	assertOracleDecision(opened, workId, 'result accept')
+	assert.deepEqual(inbox(opened).results, [])
+})
+
+test('The built-in Oracle triages a suspected defect under its own work', async ({ t }) => {
+	const { workspace, opened } = explored(t)
+	ended(opened, 'x-1', 'a1', [stacks])
+	done(opened, 'x-1')
+	const workId = latest(opened, triageWait('checkout', 'a1/D1').key)
+	routeBuiltin(opened, 'oracle.triage')
+	const host = oracleHost(t, 'checkout', [['claim', 'reject', 'checkout', 'a1/D1', '--rationale', decisionReason]])
+	assert.equal((await packedWork(workspace, host.env, 'run', workId)).state, 'result')
+	assertOracleDecision(opened, workId, 'claim reject')
+	assert.deepEqual(inbox(opened).claims, [])
+})
+
+async function packedUi(t: TestContext, workspace: string, env: NodeJS.ProcessEnv) {
+	const server = spawn(process.execPath, [binary, 'ui', '--port', '0', '--json', '--workspace', workspace], {
+		cwd: workspace,
+		env: { ...process.env, CHECKMATE_ACTOR: actor, ...env },
+		stdio: ['ignore', 'pipe', 'inherit'],
+	})
+	t.after(() => stopProcess(server))
+	const lines = createInterface({ input: server.stdout })
+	const [line] = await once(lines, 'line')
+	return { url: (JSON.parse(line) as { url: string }).url }
+}
+
+test('The UI dispatches the built-in Oracle to allow one permission under its own work', async ({ t }) => {
+	const { workspace, opened } = explored(t)
+	routeBuiltin(opened, 'oracle.permit')
+	const host = oracleHost(t, 'x-1', [
+		['explore', 'permit', 'x-1', 'P1', '--always'],
+		['explore', 'permit', 'x-1', 'P1', '--allow', '--reason', decisionReason],
+	])
+	const ui = await packedUi(t, workspace, host.env)
+	const request = requestPermission(opened, {
+		askerId: 'x-1',
+		who: 'a1',
+		tool: 'Bash',
+		input: { command: 'curl http://127.0.0.1/' },
+		suggestions: [],
+		cwd: workspace,
+	})
+	assert.equal(request.id, 'P1')
+	const permit = latest(opened, permitWait('x-1', 'P1').key)
+	const result = await packedWork(workspace, host.env, 'wait', permit, '--timeout', '10').catch((error) =>
+		JSON.parse(error.stdout)
+	)
+	assert.equal(result.state, 'result', JSON.stringify({ reasons: result.reasons, commands: host.answers() }))
+	assertOracleDecision(opened, permit, 'explore permit')
+	assert.match(host.answers().join('\n'), /can decide only this tool call/)
+	assert.equal(permissionOf(opened, 'x-1', 'P1')?.decision?.reason, decisionReason)
+	const workPage = await fetch(new URL(`/work/${permit}`, ui.url))
+	assert.equal(workPage.status, 200)
+	assert.match(await workPage.text(), /Finished by oracle:built-in-ai-claude/)
+
+	host.reply({ oracle: { response: { status: 'completed', subject: 'x-1', reasons: [] } } })
+	const next = requestPermission(opened, {
+		askerId: 'x-1',
+		who: 'a1',
+		tool: 'Bash',
+		input: { command: 'curl http://127.0.0.1/next' },
+		suggestions: [],
+		cwd: workspace,
+	})
+	const undecided = latest(opened, permitWait('x-1', next.id).key)
+	const failed = await packedWork(workspace, host.env, 'wait', undecided, '--timeout', '10').catch((error) =>
+		JSON.parse(error.stdout)
+	)
+	assert.equal(failed.state, 'failed')
+	assert.deepEqual(needsYou(opened).items.find((item) => item.workId === undecided)?.failure?.reasons, [
+		oracleFailure,
+	])
+	assert.equal(
+		cli(workspace, ['explore', 'permit', 'x-1', next.id, '--deny', '--reason', 'Operator decision.']).code,
+		0
+	)
+	assert.equal(permissionOf(opened, 'x-1', next.id)?.decision?.by, actor)
+})
+
+test('An Oracle that exits without a decision fails once and leaves the wait in Needs you', async ({ t }) => {
+	const { workspace, opened } = planned(t)
+	const workId = latest(opened, answerWait('checkout', 'G1').key)
+	routeBuiltin(opened, 'oracle.answer')
+	const host = oracleHost(t, 'checkout', [])
+	assert.equal((await packedWork(workspace, host.env, 'run', workId)).state, 'failed')
+	assert.equal(host.called().length, 1)
+	const ui = await packedUi(t, workspace, host.env)
+	const review = await fetch(new URL('/plans/checkout@1/gaps/G1', ui.url))
+	assert.equal(review.status, 200)
+	assert.match(await review.text(), /The built-in AI Oracle ended without recording a decision/)
+	assert.equal(latest(opened, answerWait('checkout', 'G1').key), workId)
+	assert.deepEqual(needsYou(opened).items.find((item) => item.workId === workId)?.failure?.reasons, [oracleFailure])
+	assert.equal(answer(workspace, 'G1').code, 0)
+	assert.equal(
+		inbox(opened).gaps.some((gap) => gap.gapId === 'G1'),
+		false
+	)
+})
+
+test('Both Oracle hosts expose only reads and the decision tool, which refuses another type of decision', async ({
+	t,
+}) => {
+	for (const harness of ['claude', 'pi'] as const) {
+		const { workspace, opened } = planned(t)
+		const workId = latest(opened, approveKey(opened, 1))
+		routeBuiltin(opened, 'oracle.approve', harness)
+		const host = oracleHost(
+			t,
+			'checkout',
+			[
+				['status', 'checkout'],
+				[
+					'gap',
+					'answer',
+					'checkout',
+					'G1',
+					'--kind',
+					'defer',
+					'--value',
+					'Later',
+					'--rationale',
+					decisionReason,
+				],
+				['plan', 'approve', 'checkout@1', '--rationale', decisionReason],
+			],
+			harness
+		)
+		assert.equal((await packedWork(workspace, host.env, 'run', workId)).state, 'result')
+		const [call] = host.called().filter((call) => call.role === 'oracle')
+		const args = call.args as string[]
+		assert.equal(
+			args[args.indexOf('--tools') + 1],
+			harness === 'claude' ? 'Read' : `read,${toolName('oracle_command')}`
+		)
+		if (harness === 'claude') {
+			assert(args.includes('--strict-mcp-config'))
+			assert.deepEqual(Object.keys(JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers), [oracleServer])
+			assert.deepEqual(
+				args.flatMap((arg, index) => (arg === '--allowedTools' ? [args[index + 1]] : [])),
+				['Read', claudeOracleToolName()]
+			)
+		}
+		const [read, refused] = host.answers().map((line) => JSON.parse(line))
+		assert.equal(read.status, 'completed')
+		assert.match(refused.reasons.join(' '), /cannot run gap answer/)
+		assert(inbox(opened).gaps.some((gap) => gap.gapId === 'G1'))
+	}
+})
+
+test('A second answer to an exploration question names the first Oracle and writes no answer', async ({ t }) => {
+	const { workspace, opened } = explored(t)
+	ended(opened, 'x-1', 'a1', [coupon])
+	done(opened, 'x-1')
+	const workId = latest(opened, answerWait('checkout', 'a1/Q1').key)
+	routeBuiltin(opened, 'oracle.answer')
+	const host = oracleHost(t, 'checkout', [
+		['gap', 'answer', 'checkout', 'a1/Q1', '--kind', 'defer', '--value', 'Later', '--rationale', decisionReason],
+	])
+	assert.equal((await packedWork(workspace, host.env, 'run', workId)).state, 'result')
+	const person = answer(workspace, 'a1/Q1')
+	assert.equal(person.code, 1)
+	assert.match(person.output, /already answered by oracle:built-in-ai-claude/)
+	assert.equal(all(opened, "SELECT 1 FROM journal_entries WHERE kind = 'answer'").length, 1)
+})
+
+test('Cancelling a built-in Oracle claim leaves the original wait for a person', async ({ t }) => {
+	const { workspace, opened } = planned(t)
+	routeBuiltin(opened, 'oracle.answer')
+	const wait = answerWait('checkout', 'G1')
+	const workId = latest(opened, wait.key)
+	claimBuiltinWork(opened, workId)
+	const host = oracleHost(t, 'checkout', [])
+	assert.equal(
+		(await packedWork(workspace, host.env, 'cancel', workId, '--reason', 'Operator will answer.')).state,
+		'cancelled'
+	)
+	assert.deepEqual(works(opened, wait.key), [workId])
+	assert.deepEqual(needsYou(opened).items.find((item) => item.workId === workId)?.failure?.reasons, [
+		'Operator will answer.',
+	])
+	assert.equal(answer(workspace, 'G1').code, 0)
+	assert(!inbox(opened).gaps.some((gap) => gap.gapId === 'G1'))
+})
+
+test('A CLI plan save dispatches the confirmed approval route with no UI', async ({ t }) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	target(opened)
+	openPlan(opened, actor, { planId: 'checkout', target: 'checkout-local@1', request: planRequest() })
+	routeBuiltin(opened, 'oracle.approve')
+	const host = oracleHost(t, 'checkout', [['plan', 'approve', 'checkout@1', '--rationale', decisionReason]])
+	const save = spawnSync(process.execPath, [binary, 'plan', 'save', 'checkout'], {
+		cwd: workspace,
+		env: { ...process.env, CHECKMATE_ACTOR: actor, ...host.env },
+		input: JSON.stringify(candidate()),
+		encoding: 'utf8',
+	})
+	assert.equal(save.status, 0, save.stdout + save.stderr)
+	const workId = latest(opened, approveKey(opened, 1))
+	assert.equal((await packedWork(workspace, host.env, 'wait', workId, '--timeout', '10')).state, 'result')
+	assertOracleDecision(opened, workId, 'plan approve')
+})
+
+test('An Oracle host records its usage when a person decides first', async ({ t }) => {
+	const { workspace, opened } = planned(t)
+	const workId = latest(opened, approveKey(opened, 1))
+	routeBuiltin(opened, 'oracle.approve')
+	const host = fakeClaude(t, {
+		oracle: {
+			before: [
+				{
+					argv: ['plan', 'approve', 'checkout@1', '--actor', 'operator', '--rationale', decisionReason],
+					env: { CHECKMATE_WORK: null },
+				},
+			],
+			response: { status: 'completed', subject: 'checkout', reasons: [] },
+		},
+	})
+	assert.equal((await packedWork(workspace, host.env, 'run', workId)).state, 'result')
+	assert.equal(events(opened, workId).find((event) => event.step === 'result')?.who, 'operator')
+	assert.equal((await packedWork(workspace, host.env, 'wait', workId, '--timeout', '10')).costUsd, 0.25)
+	assert.equal(events(opened, workId).at(-1)?.who, 'oracle:built-in-ai-claude')
+})
+
+test('An expired built-in Oracle claim leaves its permission open until the request deadline', async ({ t }) => {
+	const { workspace, opened } = explored(t)
+	const ui = await packedUi(t, workspace, oracleHost(t, 'x-1', []).env)
+	routeBuiltin(opened, 'oracle.permit')
+	const made = requestPermission(opened, {
+		askerId: 'x-1',
+		who: 'a1',
+		tool: 'Bash',
+		input: { command: 'ls' },
+		suggestions: [],
+	})
+	const workId = latest(opened, permitWait('x-1', made.id).key)
+	claimBuiltinWork(opened, workId)
+	closeWork(opened, workId, 'expired')
+	assert.equal(openPermissions(opened)[0]?.work.workId, workId)
+	assert.equal(
+		permissionClosedCause(opened, permissionOf(opened, 'x-1', made.id)!, new Date(made.deadline!)),
+		'timeout'
+	)
+	assert.equal((await fetch(new URL(`/permissions/x-1/${made.id}`, ui.url))).status, 200)
+	const decision = cli(workspace, ['explore', 'permit', 'x-1', made.id, '--deny', '--reason', 'Operator decision.'])
+	assert.equal(decision.code, 0, decision.output)
+	assert.equal(permissionOf(opened, 'x-1', made.id)?.decision?.by, actor)
+})
 
 test('A person takes over the answer work that another consumer holds, and the old token dies', async ({ t }) => {
 	const { workspace, opened } = planned(t)

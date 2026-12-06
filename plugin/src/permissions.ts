@@ -1,8 +1,8 @@
 import type { Reply, Store } from './store.ts'
 import { all, completed, one, write } from './store.ts'
-import { addEvent } from './explorations.ts'
+import { addEvent, explorationWork } from './explorations.ts'
 import { interruptedSupervisor } from './explorers.ts'
-import { addRequestEvent, isRequestId, requestOf, requestStopped } from './requests.ts'
+import { addRequestEvent, isRequestId, requestOf, requestStopped, turnWork } from './requests.ts'
 import { requireChoice, requireCondition, requireWellFormed } from './contracts.ts'
 import { explorerActor } from './recorder.ts'
 import type { OpenWork } from './work.ts'
@@ -90,16 +90,16 @@ function rows(store: Store, planId: string | undefined, askerId: string | undefi
 	const exploration = all<Row>(
 		store,
 		`SELECT e.exploration_id AS asker_id, 0 AS from_request, x.plan_id, e.at, e.step, e.explorer, e.status, e.detail
-		FROM exploration_events e JOIN explorations x ON x.exploration_id = e.exploration_id
-		WHERE ${wanted} AND (?1 IS NULL OR x.plan_id = ?1) AND (?2 IS NULL OR e.exploration_id = ?2) ORDER BY e.rowid`,
+		FROM exploration_steps e JOIN explorations x ON x.exploration_id = e.exploration_id
+		WHERE ${wanted} AND (?1 IS NULL OR x.plan_id = ?1) AND (?2 IS NULL OR e.exploration_id = ?2) ORDER BY e.position`,
 		planId ?? null,
 		askerId ?? null
 	)
 	const request = all<Row>(
 		store,
 		`SELECT e.request_id AS asker_id, 1 AS from_request, json_extract(r.context, '$.planId') AS plan_id, e.at, e.step, NULL AS explorer, e.status, e.detail
-		FROM request_events e JOIN requests r ON r.request_id = e.request_id
-		WHERE ${wanted} AND (?1 IS NULL OR json_extract(r.context, '$.planId') = ?1) AND (?2 IS NULL OR e.request_id = ?2) ORDER BY e.rowid`,
+		FROM turn_steps e JOIN requests r ON r.request_id = e.request_id
+		WHERE ${wanted} AND (?1 IS NULL OR json_extract(r.context, '$.planId') = ?1) AND (?2 IS NULL OR e.request_id = ?2) ORDER BY e.position`,
 		planId ?? null,
 		askerId ?? null
 	)
@@ -248,8 +248,8 @@ function findPermission(store: Store, askerId: string, requestId: string) {
 }
 
 function nextRequestId(store: Store, askerId: string) {
-	const table = isRequestId(store, askerId) ? 'request_events' : 'exploration_events'
-	const column = table === 'request_events' ? 'request_id' : 'exploration_id'
+	const table = isRequestId(store, askerId) ? 'turn_steps' : 'exploration_steps'
+	const column = table === 'turn_steps' ? 'request_id' : 'exploration_id'
 	const count = one<{ count: number }>(
 		store,
 		`SELECT count(*) AS count FROM ${table} WHERE ${column} = ? AND step = '${requestStep}'`,
@@ -312,7 +312,7 @@ export function requestPermission(store: Store, input: PermissionRequestInput) {
 		fromRequest ||
 		one(
 			store,
-			"SELECT 1 FROM exploration_events WHERE exploration_id = ? AND step = 'launch' AND explorer = ?",
+			"SELECT 1 FROM exploration_steps WHERE exploration_id = ? AND step = 'launch' AND explorer = ?",
 			input.askerId,
 			input.who
 		) === undefined
@@ -397,7 +397,9 @@ export function requestPermission(store: Store, input: PermissionRequestInput) {
 					dedupeKey: permitWait(input.askerId, id).key,
 					attempts: 10,
 					deadlineSeconds: holdSeconds,
-					cause: null,
+					// The work of the asker: the test of the exploration, or the chat turn.
+					cause:
+						(fromRequest ? turnWork(store, input.askerId) : explorationWork(store, input.askerId)) ?? null,
 				}).body.workId
 			: null
 		const deadline = held ? new Date(Date.parse(at) + holdSeconds * 1000).toISOString() : null
@@ -406,7 +408,7 @@ export function requestPermission(store: Store, input: PermissionRequestInput) {
 			subjects: [
 				fromRequest ? `request:${input.askerId}` : `exploration:${input.askerId}`,
 				'permissions',
-				...(work ? [work] : []),
+				...(work ? [`work:${work}`] : []),
 			],
 		}
 	}).data as { id: string; byRule: boolean; deadline: string | null }
@@ -474,7 +476,7 @@ export function decidePermission(
 		decideWork(store, work.workId, operationId, at, who, { command: operation.command, decision: choice })
 		return {
 			reply: completed(request.askerId, { requestId: request.id, decision: choice, who: request.tester }),
-			subjects: [...subjectsOf(request), work.workId],
+			subjects: [...subjectsOf(request), `work:${work.workId}`],
 		}
 	})
 	if (choice === 'stop') stop((reply.data.who as string | null) ?? undefined, reason)
@@ -498,7 +500,7 @@ export function closePermission(store: Store, askerId: string, requestId: string
 			const withdrawn = work && withdrawWork(store, work.workId, operationId, at, 'checkmate', closedText[cause])
 			return {
 				reply: completed(askerId, { closed: true }),
-				subjects: [...subjectsOf(request), ...(withdrawn ? [withdrawn.workId] : [])],
+				subjects: [...subjectsOf(request), ...(withdrawn ? [`work:${withdrawn.workId}`] : [])],
 			}
 		}
 	).data.closed as boolean
@@ -549,9 +551,9 @@ function stoppedSince(store: Store, request: Permission) {
 	return (
 		one(
 			store,
-			`SELECT 1 FROM exploration_events WHERE exploration_id = ?
+			`SELECT 1 FROM exploration_steps WHERE exploration_id = ?
 			AND (step = 'follow' OR (step = 'stop' AND (explorer IS NULL OR explorer = ?)))
-			AND rowid > (SELECT rowid FROM exploration_events WHERE exploration_id = ? AND step = '${requestStep}' AND json_extract(detail, '$.id') = ?)`,
+			AND position > (SELECT position FROM exploration_steps WHERE exploration_id = ? AND step = '${requestStep}' AND json_extract(detail, '$.id') = ?)`,
 			request.askerId,
 			request.who,
 			request.askerId,

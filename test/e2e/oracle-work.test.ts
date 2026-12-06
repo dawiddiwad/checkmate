@@ -17,6 +17,7 @@ import {
 	target,
 } from '../support.ts'
 import { done, ended, launched, openTest, stacks } from '../explorations.ts'
+import { explorationWork } from '../../plugin/src/explorations.ts'
 import { asking, bash, allOf, openOf, plainBody, waitOpen } from '../permissions.ts'
 import { all, completed, digest, one, write, type Store } from '../../plugin/src/store.ts'
 import { answerGap, approvePlan, patchPlan } from '../../plugin/src/plans.ts'
@@ -195,6 +196,11 @@ test('A held permission request is oracle.permit work: a permit finishes it, a c
 		JSON.parse(one<{ body: string }>(opened, 'SELECT body FROM work WHERE work_id = ?', permit)!.body)
 			.deadlineSeconds,
 		2
+	)
+	// The permit work names the work of the test that asks as its cause.
+	assert.equal(
+		one<{ cause: string }>(opened, 'SELECT cause FROM work WHERE work_id = ?', permit)!.cause,
+		explorationWork(opened, 'x-1')
 	)
 	const decided = cli(workspace, ['explore', 'permit', 'x-1', 'P1', '--allow'])
 	assert.equal(decided.code, 0, decided.output)

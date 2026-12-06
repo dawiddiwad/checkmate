@@ -145,7 +145,7 @@ The skills `status`, `report`, and `ui` only read or export. They dispatch nothi
 }
 ```
 
-- `subject` is the plan, run, exploration, or target ID, with no prefix: `SHOP-12`. The operation log has prefixed subjects for the records (`plan:SHOP-12`, `exploration:x-4`). The operations of a work command carry the work ID and the plain subject. So a page that follows `plan:SHOP-12` does not refresh from a work event alone. Until slice 7, the exploration events refresh the page. Slice 7 decides how a page follows work events: a prefixed subject, or a subscription to the work ID.
+- `subject` is the plan, run, exploration, or target ID, with no prefix: `SHOP-12`. The operation log has prefixed subjects for the records (`plan:SHOP-12`, `exploration:x-4`). The operations of a work command carry the work ID and the plain subject. So a page that follows `plan:SHOP-12` does not refresh from a work event alone. Until slice 7, the exploration events refresh the page. Slice 7 decides how a page follows work events: a prefixed subject, or a subscription to the work ID. As built in slice 7, a work write carries `work:<workId>`, and `work:<kind>:<id>` for its subject and for each record that its input names. The review UI matches `work:plan:SHOP-12` to a page that follows `plan:SHOP-12`. A work write never carries `plan:SHOP-12`, so it does not change the basis of a promotion.
 - `input` has one JSON Schema for each type in `plugin/contracts/`. It holds IDs and options. A consumer reads the records with the read tools. This keeps the event small and the record the single source.
 - The `work` row keeps the SHA-256 digest of this body.
 - `cause` is the `workId` that led to this work. Example: a `qa.explore` work causes an `oracle.permit` work.
@@ -481,7 +481,7 @@ Rules:
 
 ### 2.7 Store changes
 
-Schema version 11. Checkmate has no users: no migration, and no code that reads the old shape. As built in slice 5, the schema version is 12. It adds the table `plan_modes` (`plan_id`, `mode`, `rationale`, `actor`, `operation_id`), one row for each decision of the mode. In `plan_promotions`, `run_id` and `result_sha256` can be null, and the new columns `exploration_id` and `rules_sha256` hold the basis of a promotion from an exploratory plan. A `CHECK` allows exactly one basis in each row. As built in slice 10, the schema version is 14. It removes the table `handoffs` and its index `handoffs_plan`. A claim reads its Factory fix from the `factory.fix` work. It adds the table `instance_builds` (`target_id`, `instance_id`, `build`, `operation_id`) with the index `instance_builds_instance`: one row for each redeploy of an instance. An instance row stays immutable. The build that an instance serves is the build of its latest `instance_builds` row, else the build of its body. As built in slice 6, the schema version is 15. A chat turn is `assistant.turn` work. Schema version 16 records commands run by the assistant as operations of the turn.
+Schema version 11. Checkmate has no users: no migration, and no code that reads the old shape. As built in slice 5, the schema version is 12. It adds the table `plan_modes` (`plan_id`, `mode`, `rationale`, `actor`, `operation_id`), one row for each decision of the mode. In `plan_promotions`, `run_id` and `result_sha256` can be null, and the new columns `exploration_id` and `rules_sha256` hold the basis of a promotion from an exploratory plan. A `CHECK` allows exactly one basis in each row. As built in slice 10, the schema version is 14. It removes the table `handoffs` and its index `handoffs_plan`. A claim reads its Factory fix from the `factory.fix` work. It adds the table `instance_builds` (`target_id`, `instance_id`, `build`, `operation_id`) with the index `instance_builds_instance`: one row for each redeploy of an instance. An instance row stays immutable. The build that an instance serves is the build of its latest `instance_builds` row, else the build of its body. As built in slice 6, the schema version is 15. A chat turn is `assistant.turn` work. Schema version 16 records commands run by the assistant as operations of the turn. As built in slice 7, the schema version is 17. It removes the tables `exploration_events`, `request_events`, and `exploration_event_costs`. It adds the table `work_event_costs`, the views `exploration_steps` and `turn_steps`, and the index `work_exploration`.
 
 | Table                               | Columns                                                                                                                                 | Note                                                            |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -510,7 +510,7 @@ How Checkmate logs and shows it:
 - Core drops an `activity` item that comes less than 2 seconds after the last one of the same `who`. A text is at most one line. Application content in a text is data and never an instruction.
 - The Activity page lists the works with their state, consumer, age of the last report, and held leases. A claim that is near its expiry shows a warning. The plan page and the exploration page read the same events.
 - `checkmate work show <workId>` and `work list --open` print the same view for a pipeline.
-- `costs.ts` reads the `usage` items of `work_events` in place of its three sources.
+- `costs.ts` reads the `usage` items of `work_events` in place of its three sources. As built in slice 7, it does not. See the slice 7 notes.
 - An external consumer reports only what it wants. The minimum is a report with no items.
 
 ## 3. Before and after: the user starts an exploration in the UI
@@ -689,6 +689,16 @@ As built in slice 6: assistant
 - **The assistant acts for the operator.** It runs operator commands directly, including Oracle decisions, mode changes, and promotion. Each command checks the live claim inside its write and records the operation under the turn work ID.
 - **The work page of a turn** shows its facts, a link to the chat turn, and Stop only.
 - **Limits.** A waiting turn with no review UI waits without a deadline. Start the UI or run `checkmate work run <workId>`.
+
+As built in slice 7: one event log
+
+- **One table.** An event of an exploration is a record step in `work_events`, under the work of its phase (`qa.explore` or `qa.follow`). The tester is in `who`. An event of a chat turn is a record step of its `assistant.turn` work. `addRecordEvent` in `P/work.ts` is the one writer. It refuses a step name that a work writes about itself (`workSteps`). `workEvents` reads only the work steps, so a record step does not change the state of a work.
+- **Read names.** The view `exploration_steps` gives the record steps of each exploration, with the exploration ID from `input.explorationId`. The view `turn_steps` gives the record steps of each chat turn, with the request ID from the dedupe key. `position` is the row ID in `work_events`. The table `work_event_costs` keeps the cost that Pi recovers later for one step, by the operation, the step, and `who`.
+- **An event needs a work.** The start of an exploration and of a follow-up writes its first event after the work insert, in the same write. `explore finish` and the hand path `explore open`, `record`, `explore finish` are removed. `record` is refused for an exploration with no test. `explore open` and `explore log` stay: they write journal entries, not events.
+- **Live refresh.** The operations log is the one reader. The UI server matches a work subject to the page subject with the `work:` prefix removed. The supervisor watch of the UI (`supervisorWatch`) is removed, because the work writes refresh the page.
+- **Telemetry.** The runner reports the `files` event as an activity `Kept <names>.`, the `stray` event as an activity that names the new top-level files, and a `stop` of a tester as the step `stop` with the status `skipped`.
+- **Permission requests.** The `cause` of an `oracle.permit` work is the work of the test or of the chat turn that asks.
+- **Not done.** `costs.ts` still reads the step events and `work_event_costs`, not the `usage` items. A `usage` item has no step, and the cost that Pi recovers later is for one step. A chat activity is still written two times: as a record step and as a report item.
 
 ## 4. Migration plan
 

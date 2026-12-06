@@ -90,13 +90,12 @@ import {
 	endInBackground,
 	explorationReport,
 	explorationStatus,
-	finishExploration,
 	startExploration,
 	stopExploration,
 	waitExploration,
 } from './explorers.ts'
 import { doneSteps } from './agents.ts'
-import { levelNames, testLevels, type TestLevel } from './levels.ts'
+import { levelNames, testLevels } from './levels.ts'
 import { testModes } from './modes.ts'
 import { harvestExploration } from './harvest.ts'
 import { planPromotions, promotePlan } from './promotion.ts'
@@ -1943,35 +1942,6 @@ const commands: Record<string, Command> = {
 				level: reply.data.level,
 				explorers: reply.data.explorers,
 				model: reply.data.model,
-				verifier: reply.data.verifier,
-				work: reply.data.workId,
-				runner: reply.data.runner ?? undefined,
-			},
-			lines: (reply.data.next as string[]).map((line) => ['next', line]),
-		}),
-	},
-	'explore finish': {
-		positionals: ['explorationId'],
-		flags: { level: levelNames, allow: 'repeat', 'claude-arg': 'repeat', timeout: { min: 60, max: 7200 } },
-		write: true,
-		run: (store, args, { actor, env }) =>
-			finishExploration(
-				store,
-				actor,
-				{
-					explorationId: value(args, 'explorationId')!,
-					level: value(args, 'level') as TestLevel | undefined,
-					allow: list(args, 'allow') ?? [],
-					claudeArgs: list(args, 'claude-arg') ?? [],
-					timeoutSeconds: integer(args, 'timeout'),
-				},
-				env
-			),
-		print: (reply) => ({
-			facts: {
-				plan: reply.data.planId,
-				build: reply.data.build,
-				level: reply.data.level,
 				verifier: reply.data.verifier,
 				work: reply.data.workId,
 				runner: reply.data.runner ?? undefined,

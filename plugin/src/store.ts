@@ -27,7 +27,7 @@ export type WriteTarget = { command: string; subject: string; input?: unknown }
 export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '16'
+const schemaVersion = '17'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -222,15 +222,6 @@ CREATE TABLE explorations (
 	FOREIGN KEY (target_id, target_revision) REFERENCES profiles(target_id, revision),
 	FOREIGN KEY (target_id, instance_id) REFERENCES instances(target_id, instance_id)
 ) STRICT;
-CREATE TABLE exploration_events (
-	exploration_id TEXT NOT NULL REFERENCES explorations(exploration_id),
-	at TEXT NOT NULL,
-	step TEXT NOT NULL,
-	explorer TEXT,
-	status TEXT NOT NULL,
-	detail TEXT NOT NULL,
-	operation_id TEXT NOT NULL ${operationReference}
-) STRICT;
 CREATE TABLE journal_entries (
 	exploration_id TEXT NOT NULL REFERENCES explorations(exploration_id),
 	entry_id TEXT NOT NULL,
@@ -276,14 +267,14 @@ CREATE TABLE plan_promotions (
 	FOREIGN KEY (plan_id, source_revision) REFERENCES plan_revisions(plan_id, revision),
 	FOREIGN KEY (plan_id, promoted_revision) REFERENCES plan_revisions(plan_id, revision)
 ) STRICT;
-CREATE TABLE exploration_event_costs (
+CREATE TABLE work_event_costs (
 	source_operation_id TEXT NOT NULL REFERENCES operations(id),
 	step TEXT NOT NULL,
-	explorer TEXT NOT NULL,
+	who TEXT NOT NULL,
 	cost_usd REAL NOT NULL CHECK(cost_usd >= 0),
 	partial INTEGER NOT NULL CHECK(partial IN (0, 1)),
 	operation_id TEXT NOT NULL ${operationReference},
-	PRIMARY KEY (source_operation_id, step, explorer)
+	PRIMARY KEY (source_operation_id, step, who)
 ) STRICT;
 CREATE TABLE plan_rules (
 	plan_id TEXT NOT NULL REFERENCES plan_requests(plan_id),
@@ -317,14 +308,6 @@ CREATE TABLE requests (
 	asker TEXT NOT NULL,
 	conversation TEXT NOT NULL,
 	asked_at TEXT NOT NULL,
-	operation_id TEXT NOT NULL ${operationReference}
-) STRICT;
-CREATE TABLE request_events (
-	request_id TEXT NOT NULL REFERENCES requests(request_id),
-	at TEXT NOT NULL,
-	step TEXT NOT NULL,
-	status TEXT NOT NULL,
-	detail TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference}
 ) STRICT;
 CREATE TABLE work (
@@ -394,10 +377,18 @@ CREATE INDEX work_events_work ON work_events (work_id, step);
 CREATE INDEX approvals_subject ON approvals (subject_kind, subject_id);
 CREATE INDEX runs_plan ON runs (plan_id);
 CREATE INDEX explorations_plan ON explorations (plan_id);
-CREATE INDEX exploration_events_exploration ON exploration_events (exploration_id);
+CREATE INDEX work_exploration ON work (body ->> '$.input.explorationId') WHERE type IN ('qa.explore', 'qa.follow');
 CREATE INDEX journal_entries_exploration ON journal_entries (exploration_id);
 CREATE INDEX plan_modes_plan ON plan_modes (plan_id);
 CREATE INDEX work_type ON work (type, work_id, dedupe_key);
+CREATE VIEW exploration_steps AS
+	SELECT w.body ->> '$.input.explorationId' AS exploration_id, e.rowid AS position, e.work_id, e.at, e.step,
+		e.who AS explorer, e.status, e.detail, e.operation_id
+	FROM work w JOIN work_events e ON e.work_id = w.work_id WHERE w.type IN ('qa.explore', 'qa.follow');
+CREATE VIEW turn_steps AS
+	SELECT substr(w.dedupe_key, length('assistant.turn:') + 1) AS request_id, e.rowid AS position, e.work_id, e.at,
+		e.step, e.status, e.detail, e.operation_id
+	FROM work w JOIN work_events e ON e.work_id = w.work_id WHERE w.type = 'assistant.turn';
 CREATE VIEW latest_plans AS
 	SELECT p.* FROM plan_revisions p
 	WHERE p.revision = (SELECT max(revision) FROM plan_revisions WHERE plan_id = p.plan_id);

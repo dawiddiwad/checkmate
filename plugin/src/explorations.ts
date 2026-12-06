@@ -2,7 +2,8 @@ import type { Store } from './store.ts'
 import type { Exploration, Plan } from './types.ts'
 import type { Change } from './change.ts'
 import { all, canonical, completed, execute, one, write } from './store.ts'
-import { unusedId } from './contracts.ts'
+import { requireCondition, unusedId } from './contracts.ts'
+import { addRecordEvent, workSteps } from './work.ts'
 import explorationSchema from '../contracts/exploration.schema.json' with { type: 'json' }
 import { executionTarget, planRequest, planTools } from './plans.ts'
 import { correctedEntryText, runInstance } from './targets.ts'
@@ -271,33 +272,40 @@ export function openExploration(store: Store, actor: string | undefined, input: 
 		return {
 			reply: completed(opened.explorationId, {
 				...opened,
-				next: [
-					`Record each test session: checkmate record ${opened.explorationId} --explorer <name> --session <sessionId>`,
-					`Then merge and verify: checkmate explore finish ${opened.explorationId}`,
-				],
+				next: [`Log each entry: checkmate explore log ${opened.explorationId}`],
 			}),
 			subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`],
 		}
 	})
 }
 
+// The work of the current phase of an exploration: the latest qa.explore or qa.follow work. The events of
+// an exploration are written under it.
+export function explorationWork(store: Store, explorationId: string) {
+	return one<{ work_id: string }>(
+		store,
+		"SELECT work_id FROM work WHERE type IN ('qa.explore', 'qa.follow') AND body ->> '$.input.explorationId' = ? ORDER BY rowid DESC LIMIT 1",
+		explorationId
+	)?.work_id
+}
+
+// An event of an exploration is a record step of the work of its phase. The start and the follow-up name
+// the work that they request in the same write.
 export function addEvent(
 	store: Store,
 	explorationId: string,
 	event: Omit<ExplorationEvent, 'at'>,
 	operationId: string,
-	at: string
+	at: string,
+	workId = explorationWork(store, explorationId)
 ) {
-	execute(
+	requireCondition(workId, `Exploration ${explorationId} has no work. Start a test of it first.`)
+	addRecordEvent(
 		store,
-		'INSERT INTO exploration_events (exploration_id, at, step, explorer, status, detail, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-		explorationId,
-		at,
-		event.step,
-		event.explorer,
-		event.status,
-		canonical(event.detail),
-		operationId
+		workId,
+		{ step: event.step, who: event.explorer, status: event.status, detail: event.detail },
+		operationId,
+		at
 	)
 }
 
@@ -308,10 +316,11 @@ export function explorationEvents(store: Store, explorationId: string): Explorat
 			CASE WHEN c.cost_usd IS NULL OR json_type(e.detail, '$.costUsd') IN ('integer','real') THEN e.detail
 				WHEN c.partial THEN json_set(e.detail, '$.costUsd', c.cost_usd, '$.costPartial', json('true'))
 				ELSE json_set(e.detail, '$.costUsd', c.cost_usd) END AS detail
-		FROM exploration_events e LEFT JOIN exploration_event_costs c
-			ON c.source_operation_id = e.operation_id AND c.step = e.step AND c.explorer = coalesce(e.explorer, '')
-		WHERE e.exploration_id = ? ORDER BY e.rowid`,
-		explorationId
+		FROM exploration_steps e LEFT JOIN work_event_costs c
+			ON c.source_operation_id = e.operation_id AND c.step = e.step AND c.who = coalesce(e.explorer, '')
+		WHERE e.exploration_id = ? AND e.step NOT IN (SELECT value FROM json_each(?)) ORDER BY e.position`,
+		explorationId,
+		JSON.stringify(workSteps)
 	).map((row) => ({ ...row, detail: JSON.parse(row.detail) }))
 }
 

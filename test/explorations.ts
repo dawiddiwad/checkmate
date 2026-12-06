@@ -2,14 +2,16 @@ import type { Store } from '../plugin/src/store.ts'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { completed, saveBlob, write } from '../plugin/src/store.ts'
-import { addEvent, openExploration, workFolder } from '../plugin/src/explorations.ts'
-import { logEntries } from '../plugin/src/journal.ts'
+import { addEvent, explorationWork, openExploration, workFolder } from '../plugin/src/explorations.ts'
+import { explorationRow, logEntries } from '../plugin/src/journal.ts'
+import { addEvent as addWorkEvent, insertWork, loadWork, takeWork } from '../plugin/src/work.ts'
 
 type Step = { step: string; explorer?: string; status?: string; detail?: Record<string, unknown> }
 
 export const launch = { level: 'smoke', explorers: 2, model: 'host-model', modelFrom: 'host', verifier: false }
 
 export function event(store: Store, explorationId: string, item: Step) {
+	if (item.step === 'start') return startTest(store, explorationId, item.detail ?? launch)
 	write(
 		store,
 		{ actor: 'checkmate', command: `explore ${item.step}`, subject: explorationId, input: item },
@@ -64,9 +66,40 @@ export function keptWork(store: Store, explorationId: string) {
 	mkdirSync(join(store.workspace, workFolder(explorationId)), { recursive: true })
 }
 
+// The start of an exploration, as explore start writes it: its qa.explore work is requested with the start
+// event, and a person holds the claim, so the exploration reads as testing and no runner starts.
+function startTest(store: Store, explorationId: string, detail: Record<string, unknown>) {
+	const row = explorationRow(store, explorationId)
+	const input = { explorationId }
+	const started = write(
+		store,
+		{ actor: 'checkmate', command: 'explore start', subject: row.plan_id, input },
+		(id, at, who) => {
+			const { workId } = insertWork(store, id, at, who, {
+				type: 'qa.explore',
+				subject: row.plan_id,
+				input: {
+					explorationId,
+					build: row.build,
+					instance: row.instance_id,
+					level: launch.level,
+					testers: launch.explorers,
+				},
+				dedupeKey: `qa.explore:${explorationId}`,
+				deadlineSeconds: null,
+				attempts: 1,
+			}).body
+			addEvent(store, explorationId, { step: 'start', explorer: null, status: 'started', detail }, id, at, workId)
+			return { reply: completed(explorationId, { workId }), subjects: [`exploration:${explorationId}`] }
+		}
+	)
+	takeWork(store, 'checkmate', { workId: started.data.workId as string })
+}
+
+// An exploration that a test runs, with a live supervisor.
 export function openTest(store: Store, planId: string, explorationId: string, build: string, instance?: string) {
 	openExploration(store, 'checkmate', { planId, build, explorationId, ...(instance ? { instance } : {}) })
-	event(store, explorationId, { step: 'start', detail: launch })
+	startTest(store, explorationId, launch)
 	event(store, explorationId, { step: 'supervisor', detail: { pid: process.pid } })
 }
 
@@ -90,8 +123,30 @@ export function ended(store: Store, explorationId: string, explorer: string, lis
 	})
 }
 
+// The end of an exploration ends its work in the same write, as the finish or the failure of the work does.
 export function done(store: Store, explorationId: string, status = 'completed', detail: Record<string, unknown> = {}) {
-	event(store, explorationId, { step: 'done', status, detail })
+	const input = { explorationId, status }
+	write(store, { actor: 'checkmate', command: 'explore done', subject: explorationId, input }, (id, at) => {
+		const workId = explorationWork(store, explorationId)!
+		addEvent(store, explorationId, { step: 'done', explorer: null, status, detail }, id, at)
+		const { events, state } = loadWork(store, workId, new Date(at))
+		const claim = state.claim
+		if (claim) {
+			const { tokenSha256 } = events.findLast((item) => item.step === 'claimed')!.detail
+			const step = status === 'completed' ? 'result' : 'failed'
+			const end =
+				step === 'result'
+					? { claim: claim.attempt, tokenSha256, reply: {}, completed: {} }
+					: {
+							claim: claim.attempt,
+							tokenSha256,
+							cause: 'agent_unavailable',
+							reasons: ['The test seeds a failed end.'],
+						}
+			addWorkEvent(store, workId, { step, who: claim.consumer, detail: end }, id, at)
+		}
+		return { reply: completed(explorationId), subjects: [`exploration:${explorationId}`] }
+	})
 }
 
 export const coupon = { kind: 'question', id: 'Q1', question: 'Can a coupon apply to a sale item?' }

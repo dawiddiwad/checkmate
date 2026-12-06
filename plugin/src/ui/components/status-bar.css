@@ -26,6 +26,12 @@
 .e84-prompt__path li {
 	flex: none;
 }
+.e84-prompt__path li:last-child {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
 .e84-prompt__path li::before {
 	content: '\\' / '';
 }

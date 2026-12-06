@@ -138,14 +138,20 @@ export function announce(text) {
 	setTimeout(() => (announcer.textContent = text), 50)
 }
 
+function onWidth(element, fit) {
+	if (!element) return
+	let width = element.clientWidth
+	new window.ResizeObserver(() => {
+		if (element.clientWidth === width) return
+		width = element.clientWidth
+		fit()
+	}).observe(element)
+}
+
 export function attachStatusBar() {
 	window.addEventListener('resize', fitPath)
-	let width = hints.clientWidth
-	new window.ResizeObserver(() => {
-		if (hints.clientWidth === width) return
-		width = hints.clientWidth
-		fitHints()
-	}).observe(hints)
+	onWidth(hints, fitHints)
+	onWidth(document.querySelector('[data-where] ol'), fitPath)
 	document.fonts.ready.then(() => {
 		fitPath()
 		showHints()

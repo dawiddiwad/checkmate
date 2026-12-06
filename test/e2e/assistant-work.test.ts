@@ -407,6 +407,7 @@ test('A5: a stop cancels the turn before any process ends, then ends the host an
 	const asked = turn(opened, env, 'Work for a while.')
 	startRunnerOf(opened, asked.workId, env)
 	await until(() => host.answers().includes('hanging'), 'The host starting')
+	const runner = (JSON.parse(readFileSync(markerOf(workspace, asked.workId), 'utf8')) as { pid: number }).pid
 	const [, marked, sibling] = host
 		.answers()
 		.find((line) => line.startsWith('spawned '))!
@@ -422,7 +423,7 @@ test('A5: a stop cancels the turn before any process ends, then ends the host an
 	const record = join(workspace, '.checkmate', 'tmp', 'owned', `${asked.workId}.1`)
 	assert.ok(existsSync(record), 'The claim has no record of its processes.')
 	cancelWork(opened, 'oracle', { workId: asked.workId, reason: 'Stopped by you.' })
-	await until(() => !alive(hostPid) && !alive(marked), 'The host and its marked child ending')
+	await until(() => !alive(hostPid) && !alive(marked) && !alive(runner), 'The runner and its marked processes ending')
 	assert.ok(host.answers().includes('signalled cancelled=1'), host.answers().join('\n'))
 	assert.equal(stateOf(opened, asked.requestId), 'stopped')
 	// The runner saw the child of the host, which has no mark. It gets no signal, and the record stays for it.
@@ -431,6 +432,7 @@ test('A5: a stop cancels the turn before any process ends, then ends the host an
 	await until(() => !alive(sibling), 'The unmarked child ending')
 	const ended = endClaimProcesses(opened, asked.workId, 1)
 	assert.deepEqual([ended.left, ended.unproven], [[], []])
+	assert.equal(ended.unknown, undefined)
 	assert.equal(existsSync(record), false, 'The record of the claim stays.')
 })
 

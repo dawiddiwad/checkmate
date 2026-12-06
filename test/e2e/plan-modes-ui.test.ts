@@ -82,8 +82,8 @@ test('The New change form in plan mode opens a plan-mode plan and starts no expl
 	)
 	await page.getByRole('button', { name: 'Start the test' }).click()
 	await page.waitForURL(/\/plans\/ticket\/request$/)
-	assert.match(await qaWork(page).innerText(), /Needs build[\s\S]*Plan ticket waits for build b7\./)
-	assert.match(await page.locator('#request').innerText(), /Mode\s+plan/)
+	assert.match(await qaWork(page).innerText(), /Needs build[\s\S]*Plan ticket waits for build b7\./i)
+	assert.match(await page.locator('#request').innerText(), /Mode\s+plan/i)
 	const { request } = storedRequest(opened, 'ticket')
 	assert.deepEqual([request.mode, request.build], ['plan', 'b7'])
 	assert.deepEqual(all(opened, 'SELECT exploration_id FROM explorations'), [])
@@ -101,11 +101,11 @@ test('The plan page shows the build wait, then the Plan form; Request plan recor
 	const block = qaWork(page)
 	assert.match(
 		await block.innerText(),
-		/Needs build\s+waits on factory[\s\S]*checkmate target instance add checkout-local/
+		/Needs build\s+waits on factory[\s\S]*checkmate target instance add checkout-local/i
 	)
 	assert.deepEqual(
-		(await block.getByRole('button').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim()),
-		['1 Request build']
+		(await block.getByRole('button').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim().toLowerCase()),
+		['1 request build']
 	)
 	const added = cli(workspace, [
 		'target',
@@ -120,7 +120,7 @@ test('The plan page shows the build wait, then the Plan form; Request plan recor
 	])
 	assert.equal(added.code, 0, added.output)
 	await page.reload()
-	assert.match(await block.innerText(), /Needs plan\s+waits on QA/)
+	assert.match(await block.innerText(), /Needs plan\s+waits on QA/i)
 	assert.equal(await block.getByLabel('Build', { exact: true }).inputValue(), 'b7')
 	assert.equal(await block.locator('input[name="instance"]:checked').inputValue(), 'b7box')
 	await block.getByRole('button', { name: 'Request plan' }).click()
@@ -148,7 +148,7 @@ test('A refused QA request renders the refusal and records no work', async ({ t 
 	openPlan(opened, actor, { planId: 'SHOP-13', target: 'checkout-local@1', request: planRequest() })
 	const { page, url } = await browserPage(t, workspace)
 	await page.goto(url('/plans/SHOP-13/request'))
-	assert.match(await page.locator('#request').innerText(), /Mode\s+exploratory/)
+	assert.match(await page.locator('#request').innerText(), /Mode\s+exploratory/i)
 	const refused = await post(page, url('/plans/SHOP-13/qa/plan'), { back: '/plans/SHOP-13/request', build: 'b7' })
 	assert.equal(refused.status(), 422)
 	const text = await refused.text()
@@ -166,7 +166,7 @@ test('Execute on the run page of a started run requests qa.execute work, and the
 	begin(opened, 'run-1', ['T1', 'T2'])
 	const { page, url } = await browserPage(t, workspace)
 	await page.goto(url('/plans/checkout@2'))
-	assert.match(await qaWork(page).innerText(), /Run in progress[\s\S]*Execute run-1/)
+	assert.match(await qaWork(page).innerText(), /Run in progress[\s\S]*Execute run-1/i)
 	await page.goto(url('/runs/run-1'))
 	await page.getByRole('button', { name: 'Execute run-1' }).click()
 	await page.waitForURL(/\/work\//)

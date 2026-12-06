@@ -1202,7 +1202,7 @@ function seedPlanModes(store: Store) {
 		target: 'shop-local@1',
 		request: planModeRequest('Verify that a customer can keep a wishlist.', 'wishlist-build-1'),
 	})
-	const build = requestFactoryBuild(store, human, { planId: 'wishlist' }, {}).data.workId as string
+	const build = requestFactoryBuild(store, human, { planId: 'wishlist' }).data.workId as string
 	minutesAgo(220)
 	openPlan(store, agent, {
 		planId: 'loyalty',
@@ -1331,7 +1331,7 @@ function seedFixes(store: Store) {
 	minutesAgo(330)
 	failedRun(store, 'run-10', 'T1', '300', 'Gift wrap adds no fee')
 	minutesAgo(320)
-	const delivered = requestFactoryFix(store, human, { planId: 'gift-wrap' }, {}).data.workId as string
+	const delivered = requestFactoryFix(store, human, { planId: 'gift-wrap' }).data.workId as string
 	minutesAgo(310)
 	const token = take(store, delivered)
 	minutesAgo(290)
@@ -1346,7 +1346,7 @@ function seedFixes(store: Store) {
 	minutesAgo(280)
 	failedRun(store, 'run-11', 'T2', 'absent', 'The confirmation has no gift wrap line')
 	minutesAgo(270)
-	const open = requestFactoryFix(store, human, { planId: 'gift-wrap' }, {}).data.workId as string
+	const open = requestFactoryFix(store, human, { planId: 'gift-wrap' }).data.workId as string
 	minutesAgo(265)
 	take(store, open)
 	return { delivered, open }

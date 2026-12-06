@@ -1,16 +1,17 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { defaultActor, requestOfEnv, type PersonCommand } from './actor.ts'
+import { defaultActor, requestOfEnv } from './actor.ts'
 import { actionInput, actionRecovery, dispatchAction, type ActionName } from './actions.ts'
 import { actionOfTool, toolName } from './tool-names.ts'
 import type { Actions } from './types.ts'
 import { Refusal, refused } from './contracts.ts'
 import { explorationStatus } from './explorers.ts'
 import { settleEnded } from './cleanups.ts'
-import { guardWrites, readWait, requirePerson, settleWork } from './work.ts'
+import { guardWrites, readWait, settleWork } from './work.ts'
 import { requestQaWork, requestedQaWork } from './qa-work.ts'
 import { pluginRoot, type Env } from './sessions.ts'
 import {
+	authorizeBeforeEffects,
 	busyReason,
 	closeStore,
 	isBusy,
@@ -51,14 +52,6 @@ const workerWrites = new Set<ActionName>([
 	'record_gap',
 	'finish_run',
 ])
-
-// The tools that start or resume a test or a run, and the command of a person that each one is.
-const personActions: Partial<Record<ActionName, PersonCommand>> = {
-	start_test: 'test',
-	follow_test: 'explore follow',
-	begin_run: 'run begin',
-	resume_run: 'run resume',
-}
 
 const workActions = new Set<ActionName>([
 	'list_work',
@@ -262,14 +255,11 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 				actionRecovery(name, refused('rejected', tool, Error(`This session is assigned to test ${test}.`)))
 			)
 		const parsed = actionInput(name, input)
-		store = readActions.includes(name) ? openReadOnlyStore(workspace) : openStore(workspace)
+		store = readActions.includes(name)
+			? openReadOnlyStore(workspace)
+			: openStore(workspace, env.CHECKMATE_WORK !== undefined)
 		store.via = requestOfEnv(env)
 		if (!readActions.includes(name)) guardWrites(store, env)
-		const person =
-			name === 'request_work'
-				? (`qa ${(parsed as { type: string }).type.split('.')[1]}` as PersonCommand)
-				: personActions[name]
-		if (person) requirePerson(person, env, workspace)
 		if (name === 'request_work') {
 			const { waitSeconds, workId: earlier, ...request } = parsed as NonNullable<Actions['request_work']>
 			const requested = earlier
@@ -314,6 +304,11 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 			}
 		}
 		if (name === 'begin_run' || name === 'start_test') {
+			const { planId, runId } = parsed as { planId?: string; runId?: string }
+			authorizeBeforeEffects(store, {
+				command: name === 'begin_run' ? 'run begin' : 'explore start',
+				subject: runId ?? planId ?? name,
+			})
 			settleEnded(store)
 			settleWork(store)
 		}

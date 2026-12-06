@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import type { Reply, Store } from './store.ts'
+import type { Store } from './store.ts'
 import type { Harness } from './pi.ts'
 import type { Actions, WorkAssistantTurn, WorkAssistantTurnReply } from './types.ts'
 import type { BuiltinRun, WorkBody } from './work.ts'
 import type { ChildCall, Env, StreamEnd, StreamedClaude } from './sessions.ts'
-import type { ProposalInput, RequestContext, RequestRecord, RequestSelection } from './requests.ts'
+import type { RequestContext, RequestRecord, RequestSelection } from './requests.ts'
 import type { ModelCatalog } from './model-catalog.ts'
 import { all, closeStore, openStore } from './store.ts'
 import { piErrorText, piEvent, piModelArgs, piModelEnv, resolvePiModelArgs, selectedHarness } from './pi.ts'
@@ -36,10 +36,8 @@ import {
 	askRequest,
 	chatHistory,
 	chatOf,
-	recordProposal,
 	recordRequestEvent,
 	requestActor,
-	requestAuthor,
 	requestOf,
 	screenText,
 } from './requests.ts'
@@ -52,7 +50,6 @@ import {
 	ownedRecords,
 	reportWork,
 	runnerOf,
-	tokenWork,
 } from './work.ts'
 import { piRequestModelEnv, requestEffortText, requestModelText, requireModel, workspaceUiEnv } from './settings.ts'
 import { activityLine } from './ui/hooks.ts'
@@ -551,26 +548,5 @@ export async function driveTurn(run: BuiltinRun) {
 		clearInterval(heartbeat)
 		store.work = undefined
 		closeStore(store)
-	}
-}
-
-// The proposal step of the CLI. Under the claim of a chat turn, a command of a person or a decision of the
-// oracle does not run: one write under the claim keeps it as a proposal. Undefined for every other process.
-export function proposeCommand(store: Store, env: Env, actor: string, proposal: ProposalInput): Reply | undefined {
-	const token = env.CHECKMATE_WORK
-	const workId = tokenWork(store, token)
-	if (!token || !workId || loadWork(store, workId, new Date()).body.type !== 'assistant.turn') return undefined
-	guardWorkWrites(store, token)
-	const { requestId } = loadWork(store, workId, new Date()).body.input as WorkAssistantTurn
-	const kept = recordProposal(store, actor || requestAuthor, requestId, proposal)
-	const proposalId = kept.data.proposalId as string
-	return {
-		status: 'needs_decision',
-		subject: requestId,
-		reasons: [
-			`checkmate ${proposal.command} is reserved for a person. Nothing ran. Checkmate kept it as proposal ${proposalId} of this chat turn.`,
-		],
-		hint: 'Tell the person what you proposed and why. The person confirms or dismisses it in the chat. Do not try another way.',
-		data: { requestId, proposalId, proposal: proposal.description },
 	}
 }

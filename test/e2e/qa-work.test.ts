@@ -284,7 +284,11 @@ test('Q1: each write of a qa.plan and a qa.execute work is under its claim, and 
 	assert.equal(late.code, 1, late.output)
 	assert.match(late.output, /is not live: cancelled/)
 	const [after] = await query('SELECT count(*) AS n FROM operations')
-	assert.equal(after.n, before.n)
+	assert.equal(after.n, Number(before.n) + 1)
+	assert.deepEqual(
+		await query("SELECT status, work_id FROM operations WHERE command = 'run check' ORDER BY rowid DESC LIMIT 1"),
+		[{ status: 'rejected', work_id: null }]
+	)
 	assert.deepEqual(await query("SELECT * FROM assertion_results WHERE run_id = 'run-2'"), [])
 	assert.ok(await ended(pid), 'The worker of the cancelled work still runs.')
 })
@@ -571,41 +575,6 @@ test('request_work requests the stage and returns the wait reply; a second call 
 
 const check = ['run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-']
 
-test('Q1: a process of a claim with no claim token writes nothing, as a stage worker and as a marked process, and it cannot run a command of a person.', async ({
-	t,
-}) => {
-	const { ok, run, query, runReady } = await prepared(t)
-	await runReady()
-	const worked = await run(['qa', 'execute', 'run-1', '--wait', '60'], '', { QA_MODE: 'tokenless' })
-	assert.notEqual(worked.body.completion, 'completed', worked.output)
-	assert.deepEqual(
-		await query("SELECT command FROM operations WHERE command = 'run check' AND status = 'completed'"),
-		[]
-	)
-	const [refused] = await query("SELECT response FROM operations WHERE command = 'run check' AND status = 'rejected'")
-	assert.match(String(refused.response), /This process belongs to a claim, and it has no claim token\./)
-	await ok(['run', 'begin', 'run-2', 'ticket@1', '--build', 'b2', '--tests', 'T1'])
-	const second = ['run', 'check', 'run-2', 'T1', 'A1', '--observed', '240', '--evidence', '-']
-	for (const mark of [{ CHECKMATE_OWNER: 'a'.repeat(32) }, { CHECKMATE_TOOL_ROLE: 'execute' }]) {
-		const write = await run(second, 'HTTP 200: 240', mark)
-		assert.equal(write.code, 1, write.output)
-		assert.match(write.output, /This process belongs to a claim, and it has no claim token\./)
-	}
-	assert.deepEqual(await query("SELECT test_id FROM assertion_results WHERE run_id = 'run-2'"), [])
-	const requested = await ok(['qa', 'execute', 'run-2'], '', { QA_MODE: 'sleep' })
-	for (const words of [
-		['work', 'cancel', requested.workId, '--reason', 'I am the agent.'],
-		['work', 'recover'],
-		['qa', 'plan', 'ticket', '--build', 'b1'],
-		['services', 'save'],
-	]) {
-		const person = await run(words, '{}', { CHECKMATE_OWNER: 'a'.repeat(32), CHECKMATE_WORK: 'no-such-token' })
-		assert.equal(person.code, 1, person.output)
-		assert.match(person.output, /Only a person runs checkmate /)
-	}
-	assert.equal((await ok(['work', 'show', requested.workId])).state, 'claimed')
-})
-
 test('Q2: while a qa.execute work is open, a write to its run from outside the work is refused, and the work cannot finish on it.', async ({
 	t,
 }) => {
@@ -647,13 +616,9 @@ test('Q5 and Q7: run finish and run resume are refused while a qa.execute work i
 	] as Array<[string[], NodeJS.ProcessEnv]>) {
 		const refused = await run(words, '', env)
 		assert.equal(refused.code, 1, refused.output)
-		// run resume is a command of a person: a token alone refuses it.
 		assert.match(
 			refused.output,
-			words !== finish && env === token
-				? /Only a person runs checkmate run resume\. This process has CHECKMATE_WORK/
-				: new RegExp(`Run run-1 is under work ${requested.workId}\\.`),
-			refused.output
+			env === token ? /It cannot write run/ : new RegExp(`Run run-1 is under work ${requested.workId}\\.`)
 		)
 	}
 	assert.deepEqual(await query("SELECT run_id FROM results WHERE run_id = 'run-1'"), [])

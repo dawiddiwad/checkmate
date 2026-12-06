@@ -23,9 +23,8 @@ const readOnly = [
 	['explore', 'wait'],
 	['work', 'wait'],
 ]
-// Checkmate keeps these as proposals that the person confirms in the chat. They run nothing in the turn.
-// Keep this list equal to the entries of personCommands in plugin/src/actor.ts that have no flag rule (when).
-const proposals = [
+// The operator commands available to a chat turn.
+const operatorCommands = [
 	['work', 'cancel'],
 	['work', 'claim'],
 	['work', 'recover'],
@@ -38,6 +37,7 @@ const proposals = [
 	['factory', 'fix'],
 	['claim', 'handoff'],
 	['services', 'save'],
+	['plan', 'open'],
 	['plan', 'mode'],
 	['plan', 'promote'],
 	['test'],
@@ -61,7 +61,7 @@ const proposals = [
 	['target', 'lease', 'set'],
 	['target', 'lease', 'remove'],
 ]
-// Only plan edit, revise, and save take a JSON body on stdin. A proposal can keep a body too.
+// Only plan edit, revise, and save take a JSON body on stdin.
 const planBodies = [
 	['plan', 'edit'],
 	['plan', 'revise'],
@@ -104,7 +104,7 @@ function allowedArguments(args, body) {
 	if (body === null && args.at(-1) === '--help' && args.length <= 2) return true
 	const starts = (prefix) => prefix.every((word, index) => args[index] === word)
 	if (readOnly.some((prefix) => starts(prefix)) && body === null) return true
-	if (proposals.some((prefix) => starts(prefix))) return true
+	if (operatorCommands.some((prefix) => starts(prefix))) return true
 	if (planBodies.some((prefix) => starts(prefix)) && body !== null) return true
 	return false
 }

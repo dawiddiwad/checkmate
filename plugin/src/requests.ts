@@ -622,7 +622,7 @@ function removedText(removed: unknown) {
 	return parts.length ? `, removed ${parts.join(', ')}` : ''
 }
 
-export function describeChange(command: string, subject: string, input: Record<string, unknown>, removed?: unknown) {
+function describeChange(command: string, subject: string, input: Record<string, unknown>, removed?: unknown) {
 	const named = (ids: unknown) =>
 		Array.isArray(ids) ? ids.map((id) => `${subject}/${String(id)}`).join(', ') : subject
 	if (command === 'claim handoff') return `requested a Factory fix of ${named(input.claimIds)}`
@@ -660,6 +660,13 @@ function gapQuestion(store: Store, planId: string, gapId: string) {
 	)
 }
 
+// The text of a proposal. The question next to a proposed answer shows a wrong pairing: the person can see
+// what the answer answers before they confirm it.
+export function proposalText(store: Store, command: string, subject: string, input: Record<string, unknown>) {
+	const question = command === 'gap answer' ? gapQuestion(store, subject, String(input.gapId)) : null
+	return describeChange(command, subject, input) + (question ? `. The gap asks: ${question}` : '')
+}
+
 export function changesOf(store: Store, requestId: string): RequestChange[] {
 	return summarizeChanges(
 		all<ChangeRow>(
@@ -676,15 +683,8 @@ export function changesOf(store: Store, requestId: string): RequestChange[] {
 			const subject = record ? record[2] : row.subject
 			const data = (JSON.parse(row.response) as { data?: { removed?: unknown } }).data
 			const input = JSON.parse(row.arguments) as Record<string, unknown>
-			// The question next to a recorded answer shows a wrong pairing: the person can see what the answer answered.
-			const question =
-				row.command === 'gap answer' && record?.[1] === 'plan'
-					? gapQuestion(store, subject, String(input.gapId))
-					: null
 			return {
-				text:
-					describeChange(row.command, subject, input, data?.removed) +
-					(question ? `. The gap asks: ${question}` : ''),
+				text: describeChange(row.command, subject, input, data?.removed),
 				command: row.command,
 				subject,
 				at: row.at,

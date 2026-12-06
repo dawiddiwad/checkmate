@@ -19373,6 +19373,10 @@ function gapQuestion(store, planId, gapId) {
     gapId
   )?.question ?? null;
 }
+function proposalText(store, command, subject, input) {
+  const question = command === "gap answer" ? gapQuestion(store, subject, String(input.gapId)) : null;
+  return describeChange(command, subject, input) + (question ? `. The gap asks: ${question}` : "");
+}
 function changesOf(store, requestId2) {
   return summarizeChanges(
     all(
@@ -19387,9 +19391,8 @@ function changesOf(store, requestId2) {
       const subject = record ? record[2] : row2.subject;
       const data = JSON.parse(row2.response).data;
       const input = JSON.parse(row2.arguments);
-      const question = row2.command === "gap answer" && record?.[1] === "plan" ? gapQuestion(store, subject, String(input.gapId)) : null;
       return {
-        text: describeChange(row2.command, subject, input, data?.removed) + (question ? `. The gap asks: ${question}` : ""),
+        text: describeChange(row2.command, subject, input, data?.removed),
         command: row2.command,
         subject,
         at: row2.at,
@@ -61797,7 +61800,7 @@ function propose(store, name2, argv, args, io, actor) {
     command: name2,
     argv: proposalArgv(argv),
     stdin: reads ? io.stdin() : null,
-    description: subject ? describeChange(name2, subject, args) : name2
+    description: subject ? proposalText(store, name2, subject, args) : name2
   });
 }
 function run(argv, io) {

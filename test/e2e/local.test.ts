@@ -9378,9 +9378,7 @@ test('The per-test browser recipe acts only by element refs from a snapshot, wai
 	})
 })
 
-test('Show the gap question beside a recorded answer in the saved list — an answer to another question is visible.', async ({
-	t,
-}) => {
+test('Show the gap question beside a proposed answer — an answer to another question is visible.', async ({ t }) => {
 	const workspace = directory(t)
 	writeFileSync(join(workspace, 'ticket.md'), 'The list is newest first.\n')
 	const env = { ...process.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'pi' }
@@ -9447,7 +9445,20 @@ test('Show the gap question beside a recorded answer in the saved list — an an
 		'ticket'
 	)
 	assert.equal(saved.code, 0, saved.output)
-	const chatEnv = { ...env, CHECKMATE_REQUEST: 'R1' }
+	// The assistant proposes the answer under the claim of its turn. The proposal names the gap question.
+	const { openStore, closeStore } = await import('../../plugin/src/store.ts')
+	const { requestTurn } = await import('../../plugin/src/assistant.ts')
+	const { requestOf, turnWork } = await import('../../plugin/src/requests.ts')
+	const { claimBuiltinWork } = await import('../../plugin/src/work.ts')
+	const store = openStore(workspace)
+	t.after(() => closeStore(store))
+	const requestId = requestTurn(store, 'oracle', env, {
+		text: 'Yes, newest first.',
+		context: { planId: null, record: null },
+		chatId: null,
+	})
+	const token = claimBuiltinWork(store, turnWork(store, requestId)!).data.token as string
+	const chatEnv = { ...env, CHECKMATE_WORK: token, CHECKMATE_OWNER: 'a'.repeat(32), CHECKMATE_REQUEST: requestId }
 	const answered = await command(
 		workspace,
 		chatEnv,
@@ -9465,14 +9476,9 @@ test('Show the gap question beside a recorded answer in the saved list — an an
 		'Owner.'
 	)
 	assert.equal(answered.code, 0, answered.output)
-	const changes = spawnSync(process.execPath, [binary, 'chat', 'changes'], {
-		cwd: workspace,
-		encoding: 'utf8',
-		env: chatEnv,
-	})
-	assert.equal(changes.status, 0, changes.stdout + changes.stderr)
+	assert.equal(answered.body.status, 'needs_decision', answered.output)
 	assert.match(
-		changes.stdout,
+		requestOf(store, requestId)!.proposals[0].description,
 		/answered ticket\/G1 with "Yes, newest first"\. The gap asks: Is the list newest first\?/
 	)
 })

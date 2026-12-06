@@ -904,7 +904,9 @@ test('Keep a defect stored while a question about its rule waits — the finding
 	)
 	assert.equal((await ok('explore', 'wait', start.explorationId, '--timeout', '60')).state, 'completed')
 	const status = await ok('status', 'cart')
-	assert.deepEqual([status.state, status.waitsOn], ['needs_triage', 'oracle'])
+	assert.deepEqual([status.state, status.waitsOn], ['defects_open', 'factory'])
+	assert.match(status.why.join('\n'), new RegExp(`findings-${start.explorationId} has 1 defect`))
+	assert.equal(status.questions.length, 1, 'The question still waits for the oracle')
 	const shown = await ok('plan', 'show', 'cart')
 	const observed = shown.plan.tests.find(
 		(test: { metadata?: { harvestedFrom?: string } }) => test.metadata?.harvestedFrom
@@ -990,7 +992,8 @@ test('Record a defect with replayable evidence — report text cannot become a r
 	assert.equal(stages[1].verified, 1)
 	assert.match(stages[1].reason, /verification\[1\]\/id.*a1\/D1/)
 	const status = await ok('status', 'cart')
-	assert.deepEqual([status.state, status.waitsOn], ['needs_triage', 'oracle'])
+	assert.deepEqual([status.state, status.waitsOn], ['defects_open', 'factory'])
+	assert.match(status.why.join('\n'), new RegExp(`findings-${start.explorationId} has 1 defect`))
 	const revision = await ok('plan', 'show', 'cart')
 	assert.equal(revision.revision, 1, 'The test flow must save revision 1')
 	await ok('export', 'run', `findings-${start.explorationId}`, '--format', 'junit', '--out', 'findings.xml')

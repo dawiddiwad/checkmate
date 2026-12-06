@@ -111,17 +111,8 @@ async function factory(t: SeededContext, data: string[]) {
 			explorationId: string
 		}
 	const claim = (workId: string, consumer = 'ci', seconds = 600) =>
-			seed([
-				'work',
-				'claim',
-				workId,
-				'--consumer',
-				consumer,
-				'--kind',
-				'external',
-				'--seconds',
-				String(seconds),
-			]).token as string
+		seed(['work', 'claim', workId, '--consumer', consumer, '--kind', 'external', '--seconds', String(seconds)])
+			.token as string
 	const finish = (token: string, reply: unknown) =>
 		run(['work', 'finish', '--token', token, '--reply'], JSON.stringify(reply))
 	const lease = (token: string) => run(['lease', 'request', '--token', token])
@@ -682,7 +673,7 @@ test('F5 F6: the debt of a Factory grant is its cleanup — no cleanup while a p
 	t,
 }) => {
 	const ready = await factory(t, ['--data', 'factory'])
-	const { ok, query, open, explore, claim, finish, lease, works, workspace, opened } = ready
+	const { ok, open, explore, claim, finish, lease, works, workspace, opened } = ready
 	const prepared = async (token: string) => {
 		assert.equal((await lease(token)).body.lease, 'preparing')
 		const prepare = (await works('factory.prepare')).at(-1)!

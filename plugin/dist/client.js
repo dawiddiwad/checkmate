@@ -550,14 +550,6 @@
       hint: () => null
     },
     {
-      cap: "0",
-      caps: ["0"],
-      help: "Undo the last hand-over while its note shows. At other times 0 does nothing.",
-      test: (event) => event.key === "0",
-      run: undo,
-      hint: () => document.querySelector("[data-undo]") ? "undo" : null
-    },
-    {
       cap: "/",
       caps: ["/", "Ctrl+K"],
       help: "Find a plan, a defect, or a question, or ask Checkmate. In the find bar, Up and Down move in the results, Enter opens one, Left and Right move the caret, and Esc closes it.",
@@ -745,7 +737,7 @@
   function capsOf(cap) {
     return /^[↑↓←→]+$/.test(cap) ? [...cap] : [cap];
   }
-  var hintOrder = ["?", "\u2191\u2193", "1", "\u2192", "\u2190", "0", "Space", "/"];
+  var hintOrder = ["?", "\u2191\u2193", "1", "\u2192", "\u2190", "Space", "/"];
   function fitHints() {
     const rank = (hint) => hintOrder.findIndex((cap) => hint.dataset.cap.startsWith(cap));
     const order = [...hints.children].sort((a, b) => rank(b) - rank(a));
@@ -1060,7 +1052,7 @@
       accept: findings ? `Accept ${plural(findings, "finding")} as defects` : null,
       right: questions ? `${plural(questions, "question")} right as built` : null,
       defer: questions ? `Defer ${plural(questions, "question")}` : null,
-      handoff: defects ? `Hand over ${plural(defects, "defect")}` : null,
+      fix: defects ? `Request a fix of ${plural(defects, "defect")}` : null,
       copy: defects ? `Copy ${plural(defects, "defect")} for the developer` : null,
       allow: requests ? `Allow once (${requests})` : null,
       deny: requests ? `Deny\u2026 (${requests})` : null,
@@ -1074,15 +1066,6 @@
       if (!label) continue;
       button.querySelector("span").textContent = label;
       button.querySelector("kbd").textContent = String(++n);
-    }
-  }
-  function keepUndo(claims, to) {
-    try {
-      window.sessionStorage.setItem(
-        "checkmate-undo",
-        JSON.stringify({ plan: review?.dataset.plan, claims, to, until: Date.now() + 8e3 })
-      );
-    } catch {
     }
   }
   async function bulkRequests(action) {
@@ -1149,22 +1132,20 @@
       accept: [findings, "Accept as defects", `Accept ${plural(findings.length, "finding")} as defects?`],
       right: [questions, "Right as built", `Record ${plural(questions.length, "question")} as right as built?`],
       defer: [questions, "Defer", `Defer ${plural(questions.length, "question")}?`],
-      handoff: [defects, "Hand over", `Hand over ${plural(defects.length, "defect")}?`]
+      fix: [defects, "Request fix", `Request a Factory fix of ${plural(defects.length, "defect")}?`]
     };
     const [keys, title, text] = plans[action];
-    const answer = await ask({ title, text, field: action === "handoff" ? "To whom?" : null });
+    const answer = await ask({ title, text, field: null });
     if (!answer) return tell("Nothing is recorded. The selection stays.");
     tell("Sending\u2026");
     let refused;
-    if (action === "handoff") {
+    if (action === "fix") {
       const claims = keys.map((key) => key.split(":").slice(2).join(":"));
       refused = await post(`/plans/${review.dataset.plan}/handoff`, [
         ["csrf", csrf()],
         ["return", back2],
-        ["to", answer.value],
         ...claims.map((claim) => ["claim", claim])
       ]);
-      if (!refused) keepUndo(claims, answer.value);
     } else {
       const fields = action === "accept" ? [
         ["what", "claims"],
@@ -1189,75 +1170,12 @@
     clearPicks();
     location.reload();
   }
-  var undoTimer = null;
-  function hideUndo(note) {
-    note.remove();
-    dockRoom();
-    try {
-      window.sessionStorage.removeItem("checkmate-undo");
-    } catch {
-    }
-  }
-  function showUndo() {
-    let kept = null;
-    try {
-      kept = JSON.parse(window.sessionStorage.getItem("checkmate-undo") ?? "null");
-    } catch {
-    }
-    if (!kept || kept.until < Date.now() || kept.plan !== review?.dataset.plan) return;
-    const told = document.querySelector("[data-toast]");
-    if (told && !told.textContent.startsWith("Handed ")) {
-      try {
-        window.sessionStorage.removeItem("checkmate-undo");
-      } catch {
-      }
-      return;
-    }
-    const note = document.createElement("div");
-    note.className = "toast";
-    note.setAttribute("role", "status");
-    note.dataset.undo = "";
-    note.innerHTML = '<span></span><button type="button" class="sc-btn has-key" data-undo-button><kbd class="sc-key">0</kbd><span>Undo</span></button>';
-    const named = kept.claims.length === 1 ? kept.claims[0] : plural(kept.claims.length, "defect");
-    note.querySelector("span").textContent = `Handed ${named} over to ${kept.to}`;
-    document.querySelector("[data-toast]")?.remove();
-    body.append(note);
-    dockRoom();
-    undoTimer = setTimeout(() => hideUndo(note), kept.until - Date.now());
-  }
-  async function undo() {
-    const note = document.querySelector("[data-undo]");
-    if (!note) return;
-    const button = note.querySelector("[data-undo-button]");
-    if (button.disabled) return;
-    let kept = null;
-    try {
-      kept = JSON.parse(window.sessionStorage.getItem("checkmate-undo") ?? "null");
-    } catch {
-    }
-    if (!kept) return;
-    clearTimeout(undoTimer);
-    button.disabled = true;
-    const refused = await post(`/plans/${kept.plan}/handoff`, [
-      ["csrf", csrf()],
-      ["return", location.pathname + location.search],
-      ["undo", "1"],
-      ...kept.claims.map((claim) => ["claim", claim])
-    ]);
-    if (refused) {
-      button.disabled = false;
-      return tell(refused);
-    }
-    hideUndo(note);
-    location.reload();
-  }
   function attachBulk() {
     document.addEventListener("click", (event) => {
       const bulkButton = event.target.closest("[data-bulk-action]");
       if (bulkButton) bulk(bulkButton.dataset.bulkAction);
       const copy = event.target.closest("[data-copy]");
       if (copy) copyDefects([copy.dataset.copy]);
-      if (event.target.closest("[data-undo-button]")) undo();
     });
   }
 
@@ -1386,11 +1304,6 @@
       let response = await post2();
       if (response.status === 403 && await renewToken()) response = await post2();
       if (response.redirected && response.ok) {
-        if (form.action.endsWith("/handoff") && !form.querySelector('[name="undo"]'))
-          keepUndo(
-            form.querySelectorAll('[name="claim"]').length ? [...form.querySelectorAll('[name="claim"]')].map((field) => field.value) : [],
-            form.querySelector('[name="to"]')?.value ?? ""
-          );
         if (form.closest("[data-drawer]")?.matches('[data-region="permission-record"], [data-region="request-record"]')) {
           window.history.replaceState(null, "", location.href);
           return location.replace(response.url);
@@ -3412,7 +3325,6 @@
   for (const element of document.querySelectorAll("[data-bulk], [data-say-strip]")) docked.observe(element);
   dockRoom();
   document.querySelector("[data-find-open]").hidden = false;
-  showUndo();
   if (review && state.chosenBuild) applyBuild();
   restoreReviewPicks();
   syncRationale();

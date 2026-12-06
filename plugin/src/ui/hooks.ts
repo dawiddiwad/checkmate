@@ -4,10 +4,9 @@ import type { ClosedCause, Suggestion } from '../permissions.ts'
 import { timingSafeEqual } from 'node:crypto'
 import { checkmateScript, requestHookName } from '../sessions.ts'
 import { completed, one, write } from '../store.ts'
-import { addEvent } from '../explorations.ts'
+import { addEvent, explorationWork } from '../explorations.ts'
 import { explorationState } from '../explorers.ts'
 import { explorerActor } from '../recorder.ts'
-import { explorationWork } from '../explore-work.ts'
 import { stateOfWork } from '../work.ts'
 import { requireCondition } from '../contracts.ts'
 import { isEnded, isRequestId, requestOf, requestStopped } from '../requests.ts'
@@ -277,7 +276,7 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 			return log(`activity call of ${who} in ${explorationId} has no tool_name`)
 		const tester = one(
 			store,
-			"SELECT 1 FROM exploration_events WHERE exploration_id = ? AND step = 'launch' AND explorer = ?",
+			"SELECT 1 FROM exploration_steps WHERE exploration_id = ? AND step = 'launch' AND explorer = ?",
 			explorationId,
 			who
 		)

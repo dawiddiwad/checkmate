@@ -784,7 +784,6 @@ const chatWriteCommands = [
 	'test',
 	'explore start',
 	'explore follow',
-	'explore finish',
 	'explore stop',
 	'explore permit',
 	'harvest',

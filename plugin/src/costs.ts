@@ -80,12 +80,12 @@ function groupedCosts(store: Store, group: 'plan' | 'exploration', planId?: stri
 			(json_extract(e.detail, '$.session') IS NOT NULL OR json_extract(e.detail, '$.agent') IS NOT NULL) AS attempted,
 			CASE WHEN ${reported} THEN json_extract(e.detail, '$.costUsd') ELSE xc.cost_usd END AS amount,
 			CASE WHEN ${reported} THEN json_type(e.detail, '$.costPartial') = 'true' ELSE xc.partial END AS partial
-		FROM exploration_events e
+		FROM exploration_steps e
 		JOIN explorations x ON x.exploration_id = e.exploration_id
-		LEFT JOIN exploration_event_costs xc ON xc.source_operation_id = e.operation_id
-			AND xc.step = e.step AND xc.explorer = coalesce(e.explorer, '')
+		LEFT JOIN work_event_costs xc ON xc.source_operation_id = e.operation_id
+			AND xc.step = e.step AND xc.who = coalesce(e.explorer, '')
 		WHERE e.step IN (${steps.map(() => '?').join(', ')})${planId === undefined ? '' : ' AND x.plan_id = ?'}
-		ORDER BY e.rowid`,
+		ORDER BY e.position`,
 		...steps,
 		...(planId === undefined ? [] : [planId])
 	)

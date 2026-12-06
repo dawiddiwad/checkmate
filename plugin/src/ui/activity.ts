@@ -135,7 +135,7 @@ export function failureOf(reason: string | null, hint: string | null, events: Ex
 function actorOf(store: Store, explorationId: string, step: 'start' | 'follow') {
 	const rows = all<{ at: string; actor: string }>(
 		store,
-		'SELECT e.at, o.actor FROM exploration_events e JOIN operations o ON o.id = e.operation_id WHERE e.exploration_id = ? AND e.step = ? ORDER BY e.rowid',
+		'SELECT e.at, o.actor FROM exploration_steps e JOIN operations o ON o.id = e.operation_id WHERE e.exploration_id = ? AND e.step = ? ORDER BY e.position',
 		explorationId,
 		step
 	)

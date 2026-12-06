@@ -905,7 +905,7 @@ export function workPage(
 	return {
 		title,
 		section: 'activity',
-		subjects: [workId, work.subject, leasesSubject],
+		subjects: [`work:${workId}`, leasesSubject],
 		status: state.status,
 		crumbs,
 		body: html`${heading({ title, crumbs })}

@@ -20,15 +20,7 @@ function command(workspace: string, env: NodeJS.ProcessEnv, ...args: string[]) {
 // The chat turns with the state of each, from the work of the turn: requested is waiting, claimed is
 // running, result is answered.
 async function turnStates(workspace: string, env: NodeJS.ProcessEnv) {
-	const result = await command(
-		workspace,
-		env,
-		'query',
-		`SELECT r.request_id AS id, r.conversation, r.text, w.work_id AS workId,
-			(SELECT e.step FROM work_events e WHERE e.work_id = w.work_id AND e.step != 'progress' ORDER BY e.rowid DESC LIMIT 1) AS step
-		FROM requests r JOIN work w ON w.dedupe_key = 'assistant.turn:' || r.request_id ORDER BY r.rowid`
-	)
-	assert.equal(result.code, 0, result.output)
+	// The state of a turn is the last step of its work. A record step of the turn is no state.
 	const states: Record<string, string> = {
 		requested: 'waiting',
 		claimed: 'running',
@@ -37,6 +29,15 @@ async function turnStates(workspace: string, env: NodeJS.ProcessEnv) {
 		cancelled: 'stopped',
 		expired: 'interrupted',
 	}
+	const result = await command(
+		workspace,
+		env,
+		'query',
+		`SELECT r.request_id AS id, r.conversation, r.text, w.work_id AS workId,
+			(SELECT e.step FROM work_events e WHERE e.work_id = w.work_id AND e.step IN (SELECT value FROM json_each('${JSON.stringify(Object.keys(states))}')) ORDER BY e.rowid DESC LIMIT 1) AS step
+		FROM requests r JOIN work w ON w.dedupe_key = 'assistant.turn:' || r.request_id ORDER BY r.rowid`
+	)
+	assert.equal(result.code, 0, result.output)
 	return (
 		result.body.rows as Array<{ id: string; conversation: string; text: string; workId: string; step: string }>
 	).map((row) => ({ ...row, state: states[row.step] ?? row.step }))
@@ -318,7 +319,7 @@ test('Record a defect with replayable evidence — report text cannot become a r
 	const stages = (
 		await ok(
 			'query',
-			"SELECT step, detail FROM exploration_events WHERE step IN ('rules', 'verify') ORDER BY rowid"
+			"SELECT step, detail FROM exploration_steps WHERE step IN ('rules', 'verify') ORDER BY position"
 		)
 	).rows.map((row: { detail: string }) => JSON.parse(row.detail))
 	assert.equal(stages[0].calls, 2)
@@ -403,7 +404,7 @@ test('Record a defect with replayable evidence — report text cannot become a r
 			(item: { defect: string; result: string }) => item.defect === 'a1/D1' && item.result === 'fixed'
 		)
 	)
-	const supervisors = await ok('query', "SELECT detail FROM exploration_events WHERE step = 'supervisor'")
+	const supervisors = await ok('query', "SELECT detail FROM exploration_steps WHERE step = 'supervisor'")
 	const pids: number[] = [
 		...host.called().map((item: { pid: number }) => item.pid),
 		...supervisors.rows.map((row: { detail: string }) => JSON.parse(row.detail).pid),
@@ -890,7 +891,7 @@ test('Interrupt the supervisor and retry safely — orphan workers or duplicate 
 	}
 	const tester = calls.find((call) => call.role === 'tester')
 	assert.ok(tester, 'The controlled tester did not start.')
-	const events = await ok('query', "SELECT detail FROM exploration_events WHERE step = 'supervisor'")
+	const events = await ok('query', "SELECT detail FROM exploration_steps WHERE step = 'supervisor'")
 	const supervisor = JSON.parse(events.rows[0].detail).pid as number
 	const alive = (pid: number) => {
 		try {
@@ -1340,7 +1341,7 @@ test('Show a safe provider failure and retained partial usage — secret visible
 	assert.equal((await ok('explore', 'wait', retry.explorationId, '--timeout', '60')).state, 'completed')
 	const events = await ok(
 		'query',
-		`SELECT detail FROM exploration_events WHERE exploration_id = '${retry.explorationId}' AND step = 'end'`
+		`SELECT detail FROM exploration_steps WHERE exploration_id = '${retry.explorationId}' AND step = 'end'`
 	)
 	const detail = JSON.parse(events.rows[0].detail)
 	assert.deepEqual([detail.costUsd, detail.costPartial], [0.125, true])
@@ -1971,7 +1972,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 			if (latest?.state === state) return latest.id
 			await new Promise((resolve) => setTimeout(resolve, 100))
 		}
-		const events = await piQuery('SELECT request_id, step, status, detail FROM request_events ORDER BY rowid')
+		const events = await piQuery('SELECT request_id, step, status, detail FROM turn_steps ORDER BY position')
 		const runs = await piQuery('SELECT run_id, application_build FROM runs')
 		const operations = await piQuery(
 			"SELECT command, actor, arguments, status FROM operations WHERE command IN ('run begin', 'run check', 'run finish', 'qa execute', 'request permit') ORDER BY rowid"
@@ -2817,7 +2818,7 @@ test('Resume a chat turn and change its model — wrong native session, context,
 		workspace,
 		env,
 		'query',
-		"SELECT detail FROM request_events UNION ALL SELECT body FROM work WHERE type = 'assistant.turn'"
+		"SELECT detail FROM turn_steps UNION ALL SELECT body FROM work WHERE type = 'assistant.turn'"
 	)
 	const history = JSON.stringify(events.body.rows)
 	assert.match(history, /sonnet/)
@@ -3223,7 +3224,7 @@ test('Keep the recipe catalog usable when a custom recipe is invalid — one bad
 		'--session',
 	])
 	await ok(['explore', 'next', session.explorationId])
-	const opened = await ok(['explore', 'open', 'stock', '--build', 'b1'])
+	await ok(['explore', 'open', 'stock', '--build', 'b1'])
 
 	put('good', { kind: 'shell', environment: { STOCK: '{stock}' }, usage: [] })
 	writeFileSync(join(folder, 'broken.json'), '{ "name": "broken",')
@@ -3256,7 +3257,6 @@ test('Keep the recipe catalog usable when a custom recipe is invalid — one bad
 		[['plan', 'save', 'draft'], candidate],
 		[['run', 'begin', 'stock-run', 'stock@1', '--build', 'b1']],
 		[['explore', 'open', 'stock', '--build', 'b1']],
-		[['explore', 'finish', opened.subject]],
 		[['test', 'stock-other', '--target', 'shop', '--source', 'ticket.md', '--build', 'b1', '--session']],
 		[['explore', 'started', session.explorationId, 'rules']],
 	] as Array<[string[], object?]>) {

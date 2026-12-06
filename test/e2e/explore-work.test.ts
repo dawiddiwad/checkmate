@@ -10,8 +10,13 @@ import { test, type SeededContext } from './seeded-workspace.ts'
 import { directory, store } from '../support.ts'
 import { binary, queryRows } from './packed-cli.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
-import { closeStore, openStore } from '../../plugin/src/store.ts'
-import { startFollow } from '../../plugin/src/explorers.ts'
+import { actor, target } from '../support.ts'
+import { event, openTest } from '../explorations.ts'
+import { addEvent, explorationEvents, explorationWork, openExploration } from '../../plugin/src/explorations.ts'
+import { closeStore, completed, openStore, write } from '../../plugin/src/store.ts'
+import { openPlan } from '../../plugin/src/plans.ts'
+import { startFollow, workItems } from '../../plugin/src/explorers.ts'
+import { workSteps } from '../../plugin/src/work.ts'
 import { endOwned } from '../../plugin/src/processes.ts'
 import { owe, owedCleanups, settleCleanups } from '../../plugin/src/resets.ts'
 import { defaultClaimSeconds, defaultServices } from '../../plugin/src/settings.ts'
@@ -143,11 +148,17 @@ test('Explore start requests qa.explore, and the supervisor claims, reports, and
 	})
 	assert.deepEqual([body.attempts, body.deadlineSeconds], [1, null])
 	assert.equal((await ok('explore', 'wait', started.explorationId, '--timeout', '60')).state, 'completed')
-	const events = workEvents(
+	const rows = workEvents(
 		await query(
 			`SELECT step, who, detail, operation_id FROM work_events WHERE work_id = '${started.workId}' ORDER BY rowid`
 		)
 	)
+	// One log: the steps of the exploration are rows of its work, next to the steps of the work.
+	assert.deepEqual(
+		rows.filter((event) => !workSteps.includes(event.step)).map((event) => event.step).slice(0, 2),
+		['start', 'supervisor']
+	)
+	const events = rows.filter((event) => workSteps.includes(event.step))
 	assert.equal(events[0].step, 'requested')
 	assert.deepEqual(
 		[events[1].step, events[1].detail.kind, events[1].detail.consumer, events[1].detail.claimSeconds],
@@ -159,7 +170,7 @@ test('Explore start requests qa.explore, and the supervisor claims, reports, and
 	for (const step of ['launch', 'end', 'record']) assert.ok(reported.includes(step), `No step item for ${step}.`)
 	assert.ok(items.some((item) => item.kind === 'process'))
 	const [done] = await query(
-		`SELECT status, operation_id FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'done'`
+		`SELECT status, operation_id FROM exploration_steps WHERE exploration_id = '${started.explorationId}' AND step = 'done'`
 	)
 	assert.deepEqual([done.status, done.operation_id], ['completed', events.at(-1)!.operation_id])
 	const linked = await query('SELECT o.work_id FROM journal_entries j JOIN operations o ON o.id = j.operation_id')
@@ -182,7 +193,7 @@ test('A second start for the same plan and build while the first is open returns
 	)
 	assert.equal((await ok('explore', 'wait', first.explorationId, '--timeout', '60')).state, 'completed')
 	const [counts] = await query(
-		"SELECT (SELECT count(*) FROM explorations) AS explorations, (SELECT count(*) FROM work WHERE type LIKE 'qa.%') AS works, (SELECT count(*) FROM exploration_events WHERE step = 'supervisor') AS supervisors, (SELECT count(*) FROM operations WHERE command = 'work claim') AS claims"
+		"SELECT (SELECT count(*) FROM explorations) AS explorations, (SELECT count(*) FROM work WHERE type LIKE 'qa.%') AS works, (SELECT count(*) FROM exploration_steps WHERE step = 'supervisor') AS supervisors, (SELECT count(*) FROM operations WHERE command = 'work claim') AS claims"
 	)
 	assert.deepEqual(counts, { explorations: 1, works: 1, supervisors: 1, claims: 1 })
 })
@@ -196,7 +207,7 @@ test('A stop of the whole exploration cancels its work in the same operation, an
 	const stopped = await ok('explore', 'stop', started.explorationId, '--reason', 'Wrong build.')
 	assert.equal(stopped.workId, started.workId)
 	const [stop] = await query(
-		`SELECT operation_id FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'stop'`
+		`SELECT operation_id FROM exploration_steps WHERE exploration_id = '${started.explorationId}' AND step = 'stop'`
 	)
 	const [cancelled] = workEvents(
 		await query(
@@ -264,7 +275,7 @@ test('A follow-up requests qa.follow, a second request while it runs returns it,
 		answers: [`oracle/${answer.entry_id}`],
 	})
 	const [followed] = await query(
-		`SELECT status, detail, operation_id FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'followed'`
+		`SELECT status, detail, operation_id FROM exploration_steps WHERE exploration_id = '${started.explorationId}' AND step = 'followed'`
 	)
 	const [result] = await query(
 		`SELECT operation_id FROM work_events WHERE work_id = '${replies[0].workId}' AND step = 'result'`
@@ -324,7 +335,7 @@ async function processes({ query, host }: Testing, explorationId: string, tester
 	}
 	assert.equal(calls, testers, 'The controlled testers did not start.')
 	const rows = await query(
-		`SELECT step, explorer, detail FROM exploration_events WHERE exploration_id = '${explorationId}' AND step IN ('supervisor', 'child') ORDER BY rowid`
+		`SELECT step, explorer, detail FROM exploration_steps WHERE exploration_id = '${explorationId}' AND step IN ('supervisor', 'child') ORDER BY position`
 	)
 	const pid = (row: Row | undefined) => JSON.parse(String(row!.detail)).pid as number
 	return {
@@ -341,7 +352,7 @@ async function processes({ query, host }: Testing, explorationId: string, tester
 async function wholeStops(query: Testing['query'], explorationId: string) {
 	return (
 		await query(
-			`SELECT count(*) AS n FROM exploration_events WHERE exploration_id = '${explorationId}' AND step = 'stop' AND explorer IS NULL`
+			`SELECT count(*) AS n FROM exploration_steps WHERE exploration_id = '${explorationId}' AND step = 'stop' AND explorer IS NULL`
 		)
 	)[0].n
 }
@@ -349,7 +360,7 @@ async function wholeStops(query: Testing['query'], explorationId: string) {
 async function written(query: Testing['query'], explorationId: string, workId: string) {
 	return (
 		await query(
-			`SELECT (SELECT count(*) FROM exploration_events WHERE exploration_id = '${explorationId}') AS events, (SELECT count(*) FROM journal_entries) AS entries, (SELECT count(*) FROM work_events WHERE work_id = '${workId}') AS work`
+			`SELECT (SELECT count(*) FROM exploration_steps WHERE exploration_id = '${explorationId}') AS events, (SELECT count(*) FROM journal_entries) AS entries, (SELECT count(*) FROM work_events WHERE work_id = '${workId}') AS work`
 		)
 	)[0]
 }
@@ -447,7 +458,7 @@ test('A work cancel during the record ends the recorder and its host before the 
 	)
 	assert.ok(recorder > 1, 'The recorder process was not found.')
 	const [supervisor] = await query(
-		`SELECT detail FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'supervisor'`
+		`SELECT detail FROM exploration_steps WHERE exploration_id = '${started.explorationId}' AND step = 'supervisor'`
 	)
 	const runner = JSON.parse(String(supervisor.detail)).pid as number
 	killed(t, [runner, recorder, recorderHost!])
@@ -478,7 +489,7 @@ test('A stop of one tester of two keeps the work claimed; the stop of the second
 	assert.equal(work.events.at(-1).detail.reason, 'Enough.')
 	// The stop of the exploration and the cancel of the work are one transaction.
 	const stops = await query(
-		`SELECT operation_id FROM exploration_events WHERE exploration_id = '${started.explorationId}' AND step = 'stop' AND explorer IS NULL`
+		`SELECT operation_id FROM exploration_steps WHERE exploration_id = '${started.explorationId}' AND step = 'stop' AND explorer IS NULL`
 	)
 	const cancels = await query(
 		`SELECT operation_id FROM work_events WHERE work_id = '${started.workId}' AND step = 'cancelled'`
@@ -901,7 +912,7 @@ test('A QA route to an external consumer needs no local host: a new test request
 	assert.deepEqual(await state(failed.explorationId), ['failed', 'The browser did not start.'])
 	// The failed step of the exploration and the failure of the work are one transaction.
 	const done = await query(
-		`SELECT operation_id FROM exploration_events WHERE exploration_id = '${failed.explorationId}' AND step = 'done'`
+		`SELECT operation_id FROM exploration_steps WHERE exploration_id = '${failed.explorationId}' AND step = 'done'`
 	)
 	const failure = await query(
 		`SELECT operation_id FROM work_events WHERE work_id = '${failed.workId}' AND step = 'failed'`
@@ -913,4 +924,65 @@ test('A QA route to an external consumer needs no local host: a new test request
 	await claim(cancelled.workId, '60')
 	await ok('work', 'cancel', cancelled.workId, '--reason', 'Wrong build.')
 	assert.deepEqual(await state(cancelled.explorationId), ['stopped', 'Stopped by oracle: Wrong build.'])
+})
+
+test('The events of an exploration are record steps in the log of its work: no other event table, no record step with the name of a work step, and no record with no work, and the files, stray, and stop entries give work items — an exploration that logs apart from its work.', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	target(opened)
+	writeFileSync(join(workspace, 'ticket.md'), 'The promotion quote is 240 PLN.\n')
+	openPlan(opened, actor, {
+		planId: 'p',
+		target: 'checkout-local@1',
+		request: { objective: 'Test the quote.', context: { sources: ['ticket.md'] } },
+	})
+	openExploration(opened, actor, { planId: 'p', build: 'b1', explorationId: 'x-0' })
+	const tables = opened.db
+		.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%events' ORDER BY name")
+		.all()
+		.map((row) => row.name)
+	assert.deepEqual(tables, ['lease_events', 'work_events'])
+	assert.throws(() => event(opened, 'x-0', { step: 'supervisor' }), /Exploration x-0 has no work/)
+	closeStore(opened)
+	const recorded = await command(workspace, process.env, [
+		'record',
+		'x-0',
+		'--explorer',
+		'a1',
+		'--session',
+		'00000000-0000-4000-8000-000000000000',
+	])
+	assert.equal(recorded.code, 1, recorded.output)
+	assert.match(recorded.output, /Exploration x-0 has no test\. A recorder records a session of a test\./)
+	const again = store(t, workspace)
+	assert.deepEqual(explorationEvents(again, 'x-0'), [])
+	openTest(again, 'p', 'x-1', 'b2')
+	const workId = explorationWork(again, 'x-1')!
+	for (const step of workSteps)
+		assert.throws(
+			() =>
+				write(again, { actor, command: 'explore event', subject: 'x-1', input: { step } }, (id, at) => {
+					addEvent(again, 'x-1', { step, explorer: null, status: 'completed', detail: {} }, id, at)
+					return { reply: completed('x-1'), subjects: [] }
+				}),
+			new RegExp(`${step} is a step of the work, not a record step`)
+		)
+	assert.deepEqual(
+		again.db
+			.prepare('SELECT DISTINCT work_id FROM work_events WHERE step IN (?, ?)')
+			.all('start', 'supervisor')
+			.map((row) => row.work_id),
+		[workId]
+	)
+	const item = (step: string, detail: Record<string, unknown> = {}) =>
+		workItems({ step, explorer: 'a1', status: 'completed', detail })
+	assert.deepEqual(item('files', { files: [{ name: 'report.md' }, { name: 'plan.md' }] }), [
+		{ kind: 'activity', who: 'a1', text: 'Kept report.md, plan.md.' },
+	])
+	assert.deepEqual(item('stray', { names: ['browser-data'] }), [
+		{ kind: 'activity', who: 'a1', text: 'New top-level files in the workspace: browser-data.' },
+	])
+	assert.deepEqual(item('stop'), [{ kind: 'step', step: 'stop', who: 'a1', status: 'skipped' }])
 })

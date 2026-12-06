@@ -317,6 +317,9 @@ const stepStatus: Record<string, string> = {
 	cancelled: 'stopped',
 	wait_ended: 'stopped',
 }
+// The steps that a work writes about itself. The other steps in work_events are the record steps of its
+// subject: the events of an exploration or of a chat turn, written under the work.
+export const workSteps = [...Object.keys(stepStatus), 'progress', 'unfenced', 'lease']
 const activitySeconds = 2
 
 function isInteger(value: unknown, min: number, max: number) {
@@ -331,11 +334,45 @@ export function workService(type: string) {
 	return type.split('.')[0]
 }
 
-export function workSubjects(body: Pick<WorkBody, 'workId' | 'type' | 'subject'>) {
-	// A chat turn changes the chat pages, which follow the requests.
-	if (workService(body.type) === 'assistant') return [body.workId, body.subject, 'requests']
-	if (workService(body.type) !== 'oracle') return [body.workId, body.subject]
-	return [body.workId, body.subject, 'inbox', ...(body.type === 'oracle.permit' ? ['permissions'] : [])]
+// The kind of record that the subject of a work type names. The subject of the other types is a marker or an
+// asker, which their input names.
+const subjectKinds: Record<string, string> = {
+	'qa.setup': 'target',
+	'qa.plan': 'plan',
+	'qa.revise': 'plan',
+	'qa.explore': 'plan',
+	'qa.follow': 'plan',
+	'qa.execute': 'run',
+	'factory.build': 'plan',
+	'factory.fix': 'plan',
+	'oracle.answer': 'plan',
+	'oracle.approve': 'plan',
+	'oracle.triage': 'plan',
+	'oracle.accept': 'run',
+	'assistant.turn': 'chat',
+}
+const inputKinds: Array<[string, string]> = [
+	['planId', 'plan'],
+	['explorationId', 'exploration'],
+	['runId', 'run'],
+	['targetId', 'target'],
+	['requestId', 'request'],
+]
+
+// The subjects of a work write. A work is work:<workId>. Each record that the work is about is
+// work:<kind>:<id>, so a page that follows <kind>:<id> refreshes on the work, and a record change of
+// <kind>:<id> stays apart from it.
+export function workSubjects(body: Pick<WorkBody, 'workId' | 'type' | 'subject' | 'input'>) {
+	const input = (body.input ?? {}) as Record<string, unknown>
+	const records = [
+		...(subjectKinds[body.type] ? [`${subjectKinds[body.type]}:${body.subject}`] : []),
+		...inputKinds.flatMap(([field, kind]) => (typeof input[field] === 'string' ? [`${kind}:${input[field]}`] : [])),
+	]
+	const pages = {
+		assistant: ['requests'],
+		oracle: ['inbox', ...(body.type === 'oracle.permit' ? ['permissions'] : [])],
+	}[workService(body.type)]
+	return [...new Set([`work:${body.workId}`, ...records.map((record) => `work:${record}`), ...(pages ?? [])])]
 }
 
 const handOffs = ['taken_over', 'released']
@@ -384,8 +421,10 @@ export function workState(body: WorkBody, events: WorkEvent[], now: Date): WorkS
 function workEvents(store: Store, workId: string): WorkEvent[] {
 	return all<{ at: string; step: string; who: string | null; status: string; detail: string }>(
 		store,
-		'SELECT at, step, who, status, detail FROM work_events WHERE work_id = ? ORDER BY rowid',
-		workId
+		`SELECT at, step, who, status, detail FROM work_events
+		WHERE work_id = ? AND step IN (SELECT value FROM json_each(?)) ORDER BY rowid`,
+		workId,
+		JSON.stringify(workSteps)
 	).map((row) => ({ ...row, detail: JSON.parse(row.detail) }))
 }
 
@@ -424,6 +463,19 @@ export function addEvent(
 		operationId
 	)
 	return { at, step: event.step, who: event.who, status, detail: event.detail }
+}
+
+// A record step of the subject of a work: an entry of an exploration or of a chat turn. It shares the log of
+// the work, so its name must not be a step that the work writes about itself.
+export function addRecordEvent(
+	store: Store,
+	workId: string,
+	event: { step: string; who: string | null; status: string; detail: Record<string, unknown> },
+	operationId: string,
+	at: string
+) {
+	if (workSteps.includes(event.step)) throw new Error(`${event.step} is a step of the work, not a record step.`)
+	return addEvent(store, workId, event, operationId, at)
 }
 
 function writePending(store: Store, workId: string, now: Date, operationId: string, at: string) {

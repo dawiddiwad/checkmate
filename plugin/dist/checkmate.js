@@ -278,7 +278,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 var contractVersion = "toolkit-2";
-var schemaVersion = "14";
+var schemaVersion = "15";
 var WorkspaceSchemaError = class extends Error {
 };
 var operationReference = "REFERENCES operations(id) DEFERRABLE INITIALLY DEFERRED";
@@ -19156,6 +19156,7 @@ function proposalsOf(events) {
       argv: detail.argv,
       stdin: detail.stdin ?? null,
       description: detail.description,
+      fields: detail.fields ?? [],
       at: event2.at,
       decision: decided ? {
         decision: decided.status,
@@ -19374,8 +19375,15 @@ function gapQuestion(store, planId, gapId) {
   )?.question ?? null;
 }
 function proposalText(store, command, subject, input) {
-  const question = command === "gap answer" ? gapQuestion(store, subject, String(input.gapId)) : null;
-  return describeChange(command, subject, input) + (question ? `. The gap asks: ${question}` : "");
+  if (command !== "gap answer") return { description: describeChange(command, subject, input), fields: [] };
+  const gapId = String(input.gapId);
+  return {
+    description: `answer ${subject}/${gapId}`,
+    fields: [
+      { label: "Gap question", value: gapQuestion(store, subject, gapId) ?? "The plan has no such gap." },
+      { label: "Proposed answer", value: String(input.value) }
+    ]
+  };
 }
 function changesOf(store, requestId2) {
   return summarizeChanges(
@@ -19439,6 +19447,11 @@ function recordProposal(store, actor, requestId2, proposal2) {
     `The standard input of the proposal has more than ${maxProposalInput} bytes.`,
     "Make the input shorter."
   );
+  requireWellFormed(
+    Buffer.byteLength(JSON.stringify(proposal2.argv)) <= maxProposalInput,
+    `The arguments of the proposal have more than ${maxProposalInput} bytes.`,
+    "Make the arguments shorter."
+  );
   return write(
     store,
     { actor, command: "request proposal", subject: requestId2, input: { command: proposal2.command } },
@@ -19469,12 +19482,15 @@ function decideProposal(store, actor, requestId2, proposalId, decision) {
       input: { proposalId }
     },
     (operationId, at2, who) => {
-      const proposal2 = proposalsOf(proposalEvents(store, requestId2)).find((item) => item.id === proposalId);
+      const proposals2 = proposalsOf(proposalEvents(store, requestId2));
+      const proposal2 = proposals2.find((item) => item.id === proposalId);
       requireCondition(proposal2, `Chat turn ${requestId2} has no proposal ${proposalId}.`);
       requireCondition(
         !proposal2.decision,
         `Proposal ${proposalId} is ${proposal2.decision?.decision} by ${proposal2.decision?.by}. Nothing is run.`
       );
+      const earlier = proposals2.slice(0, proposals2.indexOf(proposal2)).find((item) => !item.decision);
+      requireCondition(decision === "dismissed" || !earlier, `Decide ${earlier?.id} first. Nothing is run.`);
       addRequestEvent(
         store,
         requestId2,
@@ -33952,13 +33968,29 @@ function turnComplete(_store, work, reply2) {
 function turnHarness(_store, work) {
   return work.input.harness;
 }
+function turnsNow(store, now) {
+  const owned = new Set(ownedRecords(store).map((record) => record.workId));
+  const rows3 = all(
+    store,
+    `SELECT work_id FROM work w WHERE type = 'assistant.turn' AND (work_id IN (SELECT value FROM json_each(?))
+			OR NOT EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id
+				AND e.step IN ('result', 'failed', 'expired', 'cancelled'))) ORDER BY rowid`,
+    JSON.stringify([...owned])
+  );
+  return rows3.map(({ work_id }) => {
+    const { body, state } = loadWork(store, work_id, now);
+    const waiting = state.state === "requested" && state.pending === void 0 && !owned.has(work_id);
+    const ended = !waiting && state.pending === void 0 && state.state !== "claimed" && !owned.has(work_id);
+    return { workId: work_id, subject: body.subject, waiting, running: !waiting && !ended };
+  });
+}
 function turnWaits(store, work, now) {
-  const turns = openWork(store, "assistant", now).filter((item) => item.type === "assistant.turn");
+  const turns = turnsNow(store, now);
   const others = turns.filter((item) => item.workId !== work.workId);
-  const running3 = others.filter((item) => item.claim);
+  const running3 = others.filter((item) => item.running);
   const own = turns.findIndex((item) => item.workId === work.workId);
   const earlier = own === -1 ? [] : turns.slice(0, own);
-  if (running3.some((item) => item.subject === work.subject) || earlier.some((item) => !item.claim && item.subject === work.subject))
+  if (running3.some((item) => item.subject === work.subject) || earlier.some((item) => item.waiting && item.subject === work.subject))
     return "Waiting for the turn before it in this chat to finish.";
   if (running3.length >= maxRunningTurns)
     return `Waiting: ${running3.length} chats are working, and up to ${maxRunningTurns} run at once.`;
@@ -34307,7 +34339,7 @@ function proposeCommand(store, env, actor, proposal2) {
       `checkmate ${proposal2.command} is reserved for a person. Nothing ran. Checkmate kept it as proposal ${proposalId} of this chat turn.`
     ],
     hint: "Tell the person what you proposed and why. The person confirms or dismisses it in the chat. Do not try another way.",
-    data: { requestId: requestId2, proposalId, workId, proposal: proposal2.description }
+    data: { requestId: requestId2, proposalId, proposal: proposal2.description }
   };
 }
 
@@ -35446,7 +35478,8 @@ function listWork(store, filter, now = /* @__PURE__ */ new Date()) {
 function nextWork(store, filter, now = /* @__PURE__ */ new Date()) {
   if (filter.service !== void 0) requireChoice(filter.service, workServices, "service");
   const found = listed(store, unfinishedWork(store), now).find(
-    ({ row: row2 }) => row2.state === "requested" && (filter.service === void 0 || workService(row2.type) === filter.service) && (!filter.types?.length || filter.types.includes(row2.type))
+    ({ row: row2 }) => row2.state === "requested" && // No consumer claims a type that has no route, such as a chat turn.
+    isRouted(row2.type) && (filter.service === void 0 || workService(row2.type) === filter.service) && (!filter.types?.length || filter.types.includes(row2.type))
   );
   return found ? { ...found.row, input: found.body.input } : null;
 }
@@ -35579,11 +35612,12 @@ function startRunnerOf(store, workId, env, reserved = false) {
     return `not started: ${error.message}. ${next}`;
   }
 }
-function dispatchWork(store, env) {
+function dispatchWork(store, env, turns = false) {
   const started = [];
   const failed2 = [];
   const stranded = [];
   for (const workId of unfinishedWork(store)) {
+    if (!turns && !isRouted(loadWork(store, workId, /* @__PURE__ */ new Date()).body.type)) continue;
     const runner = startRunnerOf(store, workId, env);
     if (runner === "started") started.push(workId);
     else if (runner?.startsWith("not started")) failed2.push(`${workId}: ${runner}`);
@@ -49511,8 +49545,10 @@ function proposed(requestId2, proposals2, csrf, back) {
 			${proposals2.map(
     (shown3) => html2`<li data-proposal="${shown3.proposal.id}">
 						<div>
-							<p>${shown3.proposal.description}</p>
+							<p>${shown3.description}</p>
+							${shown3.fields.length ? facts({ rows: shown3.fields }) : ""}
 							<pre class="sc-code">${shown3.commandLine}</pre>
+							${shown3.stdin === null ? "" : html2`<pre class="sc-code" data-proposal-stdin>${shown3.stdin}</pre>`}
 							${shown3.proposal.decision ? proposalOutcome(shown3) : html2`<div class="sc-row-btns">
 											${form(shown3.proposal, "confirm", "Confirm", true)}
 											${form(shown3.proposal, "dismiss", "Dismiss", false)}
@@ -49692,10 +49728,19 @@ function proposalHref(proposal2) {
   if (/^explore |^harvest$/.test(proposal2.command)) return `/explorations/${encodeURIComponent(subject)}`;
   return null;
 }
+var hiddenCharacters = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+function plainText(text3) {
+  return text3.replace(hiddenCharacters, "\uFFFD");
+}
 function shownProposals(request3) {
   return request3.proposals.map((proposal2) => ({
     proposal: proposal2,
-    commandLine: `checkmate ${proposal2.argv.map(shellWord).join(" ")}${proposal2.stdin === null ? "" : " <<'EOF' \u2026 EOF"}`,
+    description: plainText(proposal2.description),
+    fields: proposal2.fields.map((field2) => [field2.label, plainText(field2.value)]),
+    commandLine: plainText(
+      `checkmate ${proposal2.argv.map(shellWord).join(" ")}${proposal2.stdin === null ? "" : " < the input below"}`
+    ),
+    stdin: proposal2.stdin === null ? null : plainText(proposal2.stdin),
     href: proposalHref(proposal2)
   }));
 }
@@ -54112,6 +54157,7 @@ var proposal = {
   argv: ["plan", "approve", "checkout@2", "--rationale", "The tests cover the ticket."],
   stdin: null,
   description: "plan approve checkout@2",
+  fields: [],
   at,
   decision: null,
   result: null
@@ -54125,7 +54171,10 @@ var examples6 = [
       proposals: [
         {
           proposal,
+          description: proposal.description,
+          fields: [],
           commandLine: "checkmate plan approve checkout@2 --rationale 'The tests cover the ticket.'",
+          stdin: null,
           href: null
         },
         {
@@ -54138,7 +54187,10 @@ var examples6 = [
             decision: { decision: "confirmed", by: "qa-lead", at },
             result: { code: 0, status: "completed", reasons: [], subject: "checkout", workId: null, at }
           },
+          description: "scope drop checkout",
+          fields: [],
           commandLine: "checkmate scope drop checkout R2",
+          stdin: null,
           href: "/plans/checkout"
         }
       ]
@@ -56082,7 +56134,8 @@ function peerPid(socket) {
     timeout: 2e3
   });
   if (listed2.error || listed2.status !== 0) return void 0;
-  return listed2.stdout.split("\n").filter((line) => line.startsWith("p")).map((line) => Number(line.slice(1))).find((pid) => Number.isInteger(pid) && pid !== process.pid);
+  const pids = listed2.stdout.split("\n").filter((line) => line.startsWith("p")).map((line) => Number(line.slice(1))).filter((pid) => Number.isInteger(pid));
+  return pids.find((pid) => pid !== process.pid) ?? pids.find((pid) => pid === process.pid);
 }
 
 // plugin/src/ui/server.ts
@@ -56329,7 +56382,7 @@ data: ${matched.join(",") || "*"}
       settleWork(store);
       endLostProcesses(store);
       requestFactoryCleanups(store);
-      const dispatched = dispatchWork(store, launchEnv());
+      const dispatched = dispatchWork(store, launchEnv(), true);
       const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join("\n");
       if (failures && failures !== workFailures) (options4.log ?? console.error)(failures);
       workFailures = failures;
@@ -56994,7 +57047,6 @@ data: ${matched.join(",") || "*"}
     const named = claimIds.length === 1 ? claimIds[0] : plural(claimIds.length, "defect");
     const back = safeBack(form.get("return") ?? `/plans/${planId}`);
     const fail2 = (message2) => redirect(request3.res, back, [...cookies, cookie("checkmate_toast", message2, 60)]);
-    if (fromClaim(request3)) return fail2("A process of a claim cannot request Factory work. Nothing is recorded.");
     let reply2;
     try {
       reply2 = requestFactoryFix(store, actor, { planId, claimIds }, launchEnv());
@@ -57229,12 +57281,13 @@ data: ${matched.join(",") || "*"}
       cookie("checkmate_toast", `Stored ${plural(attached.length, "defect")} as tests: ${list5}`, 60)
     ]);
   }
-  function fromClaim(request3) {
+  function peerOf(request3) {
     const pid = peerPid(request3.req.socket);
+    if (pid === void 0) return "unknown";
     try {
-      return pid !== void 0 && claimProcess(store.workspace, pid) !== void 0;
+      return claimProcess(store.workspace, pid) === void 0 ? "person" : "claim";
     } catch (error) {
-      if (error instanceof ProcessesUnknown) return false;
+      if (error instanceof ProcessesUnknown) return "unknown";
       throw error;
     }
   }
@@ -57242,7 +57295,6 @@ data: ${matched.join(",") || "*"}
     const { actor, cookies } = actorFrom(request3, form);
     const refuse5 = (message2) => actionRefusal(request3, safeBack(form.get("back")), message2);
     if (!actor) return refuse5("Enter your name. Checkmate records it with the work.");
-    if (fromClaim(request3)) return refuse5("A process of a claim cannot request QA work.");
     const chosen = (name2) => type === "qa.plan" ? form.get(name2)?.trim() || void 0 : void 0;
     try {
       const requested = requestQaWork(
@@ -57276,7 +57328,6 @@ data: ${matched.join(",") || "*"}
     const { actor, cookies } = actorFrom(request3, form);
     const refuse5 = (message2) => actionRefusal(request3, safeBack(form.get("back")), message2);
     if (!actor) return refuse5("Enter your name. Checkmate records it with the work.");
-    if (fromClaim(request3)) return refuse5("A process of a claim cannot request Factory work.");
     try {
       const requested = type === "build" ? requestFactoryBuild(store, actor, { planId }, launchEnv()) : requestFactoryFix(store, actor, { planId }, launchEnv());
       const { workId, recorded } = requested.data;
@@ -57501,7 +57552,6 @@ data: ${matched.join(",") || "*"}
     const back = path ? planDestination(id2) : id2 ? `/chats/${id2}` : safeBack(returned ?? "/chats");
     const refuse5 = (message3) => actionRefusal(request3, back, message3);
     if (!actor) return refuse5("Enter your name to send a message.");
-    if (fromClaim(request3)) return refuse5("A process of a claim cannot ask the assistant. Nothing is recorded.");
     const message2 = form.get("text")?.trim() ?? "";
     if (!message2) return refuse5("Write a message first.");
     const picked = form.get("harness");
@@ -57563,7 +57613,6 @@ data: ${matched.join(",") || "*"}
     if (!actor) return refuse5("Enter your name to send a message.");
     const text3 = form.get("text")?.trim() ?? "";
     if (!text3) return refuse5("Write a message first.");
-    if (fromClaim(request3)) return refuse5("A process of a claim cannot ask the assistant. Nothing is recorded.");
     if (form.has("harness") && form.get("harness") !== selectedHarness(launchEnv()))
       return refuse5("The coding harness changed. Reload and try again.");
     let context3;
@@ -57597,8 +57646,6 @@ data: ${matched.join(",") || "*"}
     const scoped = found && plan && address.searchParams.get("chat") === found.conversation && chatOf(store, found.conversation)?.planId === plan[1];
     const back = scoped ? address.pathname + address.search : returned && (returned === chat || returned === details) ? returned : `/requests/${requestId2}`;
     if (!actor) return actionRefusal(request3, back, "Enter your name. Checkmate records it with the stop.");
-    if (fromClaim(request3))
-      return actionRefusal(request3, back, "A process of a claim cannot stop a chat turn. Nothing is recorded.");
     const flash = found?.state === "running" || found?.state === "waiting" ? "Stopping this turn\u2026" : "This turn has ended.";
     try {
       stopTurn(actor, requestId2, form.get("reason")?.trim() ?? "");
@@ -57653,13 +57700,16 @@ data: ${matched.join(",") || "*"}
       store_(code2, reply2);
     });
   }
-  function decideProposalForm(request3, form, requestId2, proposalId, decision) {
+  function decideProposalForm(request3, form, peer, requestId2, proposalId, decision) {
     const { actor, cookies } = actorFrom(request3, form);
     const found = requestOf(store, requestId2);
     const back = safeBack(form.get("return") ?? (found ? `/chats/${found.conversation}` : "/chats"));
     const refuse5 = (message2) => actionRefusal(request3, back, message2);
     if (!actor) return refuse5("Enter your name. Checkmate records it with the decision.");
-    if (fromClaim(request3)) return refuse5("A process of a claim cannot decide a proposal. Nothing is recorded.");
+    if (peer === "unknown")
+      return refuse5(
+        "Checkmate could not check the process that sent this form, so it does not decide the proposal. Nothing is recorded."
+      );
     let proposal2;
     try {
       proposal2 = decideProposal(store, actor, requestId2, proposalId, decision);
@@ -58487,7 +58537,6 @@ data: ${matched.join(",") || "*"}
     });
   }
   function stopAction(request3, form, workId, actor, cookies, again) {
-    if (fromClaim(request3)) return again("A process of a claim cannot stop work. Nothing is recorded.");
     const reason = form.get("reason")?.trim() ?? "";
     if (!reason) return again("Write the reason for the stop.", "reason");
     attempt(again, () => {
@@ -58662,6 +58711,13 @@ data: ${matched.join(",") || "*"}
         "Form expired",
         "This form came from an earlier start of the UI. Load the page again, then send the form again."
       );
+    const peer = peerOf(request3);
+    if (peer === "claim")
+      return actionRefusal(
+        request3,
+        safeBack(form.get("back") ?? form.get("return")),
+        "A process of a claim cannot send a form of the review UI. Nothing is recorded."
+      );
     const { pathname } = request3.url;
     if (pathname === "/theme") {
       const theme = form.get("theme");
@@ -58698,6 +58754,7 @@ data: ${matched.join(",") || "*"}
       return decideProposalForm(
         request3,
         form,
+        peer,
         proposing[1],
         proposing[2],
         proposing[3] === "confirm" ? "confirmed" : "dismissed"
@@ -61657,13 +61714,13 @@ function unknownCommand(words5) {
     `Use one of: ${names.join(", ")}. Run checkmate --help for the usage of each command.`
   );
 }
+function flagKinds(name2) {
+  const command = commands[name2];
+  return { ...globalFlags, ...command.flags, ...command.write ? { actor: "value" } : {} };
+}
 function parse(name2, tokens) {
   const command = commands[name2];
-  const flags = {
-    ...globalFlags,
-    ...command.flags,
-    ...command.write ? { actor: "value" } : {}
-  };
+  const flags = flagKinds(name2);
   const wrong = (message2) => new Refusal("malformed", message2, usage(name2));
   const args = {};
   const positionals = [];
@@ -61781,16 +61838,18 @@ function readJson2(text3) {
     );
   }
 }
-function proposalArgv(argv) {
-  const kept = [];
-  for (let index2 = 0; index2 < argv.length; index2++) {
+function proposalArgv(name2, argv) {
+  const flags = flagKinds(name2);
+  const words5 = name2.split(" ").length;
+  const kept = argv.slice(0, words5);
+  for (let index2 = words5; index2 < argv.length; index2++) {
     const word = argv[index2];
-    const flag = word.split("=")[0];
-    if (["--wait", "--timeout", "--workspace", "--actor"].includes(flag)) {
-      if (!word.includes("=") && !argv[index2 + 1]?.startsWith("--")) index2++;
-    } else if (word !== "--json") kept.push(word);
+    const kind = word.startsWith("--") ? flags[word.slice(2)] : void 0;
+    const taken = kind !== void 0 && kind !== "switch" ? [word, argv[++index2]] : [word];
+    if (!["--wait", "--workspace", "--actor", "--json"].includes(kind === void 0 ? "" : word))
+      kept.push(...taken);
   }
-  return kept;
+  return kept.filter((word) => word !== void 0);
 }
 function propose(store, name2, argv, args, io, actor) {
   const command = commands[name2];
@@ -61798,9 +61857,9 @@ function propose(store, name2, argv, args, io, actor) {
   const subject = command.positionals.length ? String(args[positionalName(command.positionals[0])] ?? "") : "";
   return proposeCommand(store, io.env, actor, {
     command: name2,
-    argv: proposalArgv(argv),
+    argv: proposalArgv(name2, argv),
     stdin: reads ? io.stdin() : null,
-    description: subject ? proposalText(store, name2, subject, args) : name2
+    ...subject ? proposalText(store, name2, subject, args) : { description: name2, fields: [] }
   });
 }
 function run(argv, io) {

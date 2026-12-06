@@ -65,8 +65,13 @@ function operations(opened: Store, command: string) {
 	).map((row) => ({ ...row }))
 }
 
-// A plan at revision 2 that waits for approval, and a chat turn whose assistant proposes its approval and a
-// mode change. The review UI runs in this process.
+// A rationale and an input with characters that change the direction of text.
+const bidiRationale = 'Explore \u202Efirst.'
+const servicesInput = '{"qa":{"consumer":"human"}}\n\u2066Saved by the assistant.'
+
+// A plan at revision 2 that waits for approval, and a chat turn whose assistant proposes its approval, a mode
+// change, and new services from its input. The review UI runs in this process, with the variables of a claim
+// that has ended.
 async function proposed(t: TestContext) {
 	const workspace = directory(t)
 	t.after(() => endProcessesIn(workspace))
@@ -78,15 +83,17 @@ async function proposed(t: TestContext) {
 		request: {
 			run: [
 				['plan', 'approve', 'checkout@2', '--rationale', 'The person reviewed revision 2.'],
-				['plan', 'mode', 'checkout', 'exploratory', '--rationale', 'Explore first.'],
+				['plan', 'mode', 'checkout', 'exploratory', '--rationale', bidiRationale],
+				{ argv: ['services', 'save'], stdin: servicesInput },
 			],
 			result: 'I proposed the approval of checkout@2 and a change to exploratory mode.',
 		},
 	})
 	const env: Record<string, string | undefined> = { ...process.env, ...host.env, CHECKMATE_HARNESS: 'claude' }
-	delete env.CHECKMATE_OWNER
-	delete env.CHECKMATE_WORK
-	const ui = await startUi({ workspace, env })
+	const ui = await startUi({
+		workspace,
+		env: { ...env, CHECKMATE_OWNER: 'd'.repeat(32), CHECKMATE_WORK: 'ended-claim', CHECKMATE_REQUEST: 'R9' },
+	})
 	t.after(() => ui.close())
 	const at = (path: string) => new URL(path, ui.url).href
 	const headers = { 'content-type': 'application/x-www-form-urlencoded', cookie: 'checkmate_actor=oracle' }
@@ -100,43 +107,68 @@ async function proposed(t: TestContext) {
 	return { workspace, opened, ui, at, csrf, post, chat }
 }
 
-test('A7: a proposal is decided once — two confirms run one child, a dismissed proposal cannot be confirmed, the confirmed command runs as the person, and a process of a claim cannot decide, stop, or ask', async ({
+test('A7: a proposal is decided once — two confirms run one child, a dismissed proposal cannot be confirmed, the confirmed command runs as the person, a process of a claim cannot send a form, and an unchecked process cannot decide', async ({
 	t,
 }) => {
 	const { opened, at, csrf, post, chat } = await proposed(t)
 	const turn = requestOf(opened, 'R1')!
 	assert.deepEqual(
-		turn.proposals.map((item) => [item.id, item.argv.join(' ')]),
+		turn.proposals.map((item) => [item.id, item.argv.join(' '), item.stdin]),
 		[
-			['P1', 'plan approve checkout@2 --rationale The person reviewed revision 2.'],
-			['P2', 'plan mode checkout exploratory --rationale Explore first.'],
+			['P1', 'plan approve checkout@2 --rationale The person reviewed revision 2.', null],
+			['P2', `plan mode checkout exploratory --rationale ${bidiRationale}`, null],
+			['P3', 'services save', servicesInput],
 		]
 	)
 	assert.deepEqual(operations(opened, 'plan approve'), [])
 
-	// A process of a claim, or a child of one, cannot confirm, dismiss, stop, or ask. Nothing is written.
-	const lsof = !spawnSync('lsof', ['-v']).error
+	// A process of a claim, or a child of one, cannot send a form of the review UI. Nothing is written.
+	assert.equal(spawnSync('lsof', ['-v']).error, undefined, 'This test needs lsof.')
 	const requests = () => all(opened, 'SELECT request_id FROM requests').length
-	const before = { events: proposalEvents(opened), requests: requests() }
-	const refusals: Array<[string, Record<string, string>, RegExp]> = [
-		['/requests/R1/proposals/P1/confirm', {}, /A process of a claim cannot decide a proposal\./],
-		['/requests/R1/proposals/P2/dismiss', {}, /A process of a claim cannot decide a proposal\./],
-		['/requests/R1/stop', { reason: 'Enough.' }, /A process of a claim cannot stop a chat turn\./],
-		[`${chat}/turns`, { text: 'Approve it now.' }, /A process of a claim cannot ask the assistant\./],
-		['/chats', { text: 'Approve it now.' }, /A process of a claim cannot ask the assistant\./],
+	const writes = () => all(opened, "SELECT id FROM operations WHERE status = 'completed'").length
+	const before = { events: proposalEvents(opened), requests: requests(), writes: writes() }
+	const refusals: Array<[string, Record<string, string>]> = [
+		['/requests/R1/proposals/P1/confirm', {}],
+		['/requests/R1/proposals/P2/dismiss', {}],
+		['/requests/R1/stop', { reason: 'Enough.' }],
+		[`${chat}/turns`, { text: 'Approve it now.' }],
+		['/chats', { text: 'Approve it now.' }],
+		['/plans/checkout@2', { verdict: 'approve', rationale: 'Reviewed.' }],
+		['/settings/services', { 'qa.consumer': 'human' }],
 	]
-	if (lsof)
-		for (const [path, fields, message] of refusals)
-			for (const nested of [false, true]) {
-				const refused = await postFromClaim(
-					nested,
-					at(path),
-					new URLSearchParams({ csrf, ...fields }).toString()
-				)
-				assert.equal(refused.status, 422, `${path} ${refused.text}`)
-				assert.match(refused.text, message)
-			}
-	assert.deepEqual({ events: proposalEvents(opened), requests: requests() }, before)
+	for (const [path, fields] of refusals)
+		for (const nested of [false, true]) {
+			const refused = await postFromClaim(nested, at(path), new URLSearchParams({ csrf, ...fields }).toString())
+			assert.equal(refused.status, 422, `${path} ${refused.text}`)
+			assert.match(
+				refused.text,
+				/A process of a claim cannot send a form of the review UI\. Nothing is recorded\./
+			)
+		}
+	assert.deepEqual({ events: proposalEvents(opened), requests: requests(), writes: writes() }, before)
+
+	// When Checkmate cannot check the process that sent the form, it does not decide a proposal.
+	const path = process.env.PATH
+	process.env.PATH = ''
+	try {
+		for (const decision of ['confirm', 'dismiss']) {
+			const unchecked = await post(`/requests/R1/proposals/P1/${decision}`, { return: chat })
+			assert.equal(unchecked.status, 422)
+			assert.match(
+				await unchecked.text(),
+				/Checkmate could not check the process that sent this form, so it does not decide the proposal\./
+			)
+		}
+	} finally {
+		process.env.PATH = path
+	}
+	assert.deepEqual(proposalEvents(opened), before.events)
+
+	// The proposals of a turn are confirmed in order.
+	const early = await post('/requests/R1/proposals/P2/confirm', { return: chat })
+	assert.equal(early.status, 422)
+	assert.match(await early.text(), /Decide P1 first\. Nothing is run\./)
+	assert.deepEqual(proposalEvents(opened), before.events)
 
 	// Two confirms at once: one decides, the other is refused, and one child runs.
 	const [first, second] = await Promise.all([
@@ -184,6 +216,7 @@ test('A7: a proposal is decided once — two confirms run one child, a dismissed
 		[
 			['P1', 'confirmed', 'completed'],
 			['P2', 'dismissed', null],
+			['P3', undefined, null],
 		]
 	)
 })
@@ -191,7 +224,9 @@ test('A7: a proposal is decided once — two confirms run one child, a dismissed
 test('A7: the chat shows each proposal under Proposed, you decide, with Confirm and Dismiss until a person decides it', async ({
 	t,
 }) => {
-	const { ui, chat, opened } = await proposed(t)
+	const { ui, chat, opened, post } = await proposed(t)
+	// A proposal is dismissed while an earlier one waits: only a confirm keeps the order.
+	assert.equal((await post('/requests/R1/proposals/P2/dismiss', { return: chat })).status, 303)
 	const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 	t.after(() => context.close())
 	context.setDefaultTimeout(10000)
@@ -204,6 +239,11 @@ test('A7: the chat shows each proposal under Proposed, you decide, with Confirm 
 	assert.match(await block.innerText(), /Proposed, you decide/)
 	assert.equal(await block.getByRole('button', { name: 'Confirm' }).count(), 2)
 	assert.equal(await block.getByRole('button', { name: 'Dismiss' }).count(), 2)
+	// The input of a proposal shows in full, and no character changes the direction of the text.
+	assert.equal(await page.locator('[data-proposal-stdin]').innerText(), servicesInput.replace('\u2066', '\uFFFD'))
+	const content = await page.content()
+	assert.doesNotMatch(content, /[\u202E\u2066]/)
+	assert.match(content, /Explore \uFFFDfirst\./)
 	await block.getByRole('button', { name: 'Confirm' }).first().click()
 	await until(() => requestOf(opened, 'R1')!.proposals[0].result !== null, 'The result of the confirmed proposal')
 	await page.reload()

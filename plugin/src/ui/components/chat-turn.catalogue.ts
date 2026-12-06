@@ -55,6 +55,7 @@ const proposal = {
 	argv: ['plan', 'approve', 'checkout@2', '--rationale', 'The tests cover the ticket.'],
 	stdin: null,
 	description: 'plan approve checkout@2',
+	fields: [],
 	at,
 	decision: null,
 	result: null,
@@ -69,7 +70,10 @@ export const examples: Array<[string, Html | string]> = [
 			proposals: [
 				{
 					proposal,
+					description: proposal.description,
+					fields: [],
 					commandLine: "checkmate plan approve checkout@2 --rationale 'The tests cover the ticket.'",
+					stdin: null,
 					href: null,
 				},
 				{
@@ -82,7 +86,10 @@ export const examples: Array<[string, Html | string]> = [
 						decision: { decision: 'confirmed', by: 'qa-lead', at },
 						result: { code: 0, status: 'completed', reasons: [], subject: 'checkout', workId: null, at },
 					},
+					description: 'scope drop checkout',
+					fields: [],
 					commandLine: 'checkmate scope drop checkout R2',
+					stdin: null,
 					href: '/plans/checkout',
 				},
 			],

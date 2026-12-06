@@ -13752,8 +13752,8 @@ function defaultActor(workspace2, env) {
 
 // plugin/src/processes.ts
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync, renameSync, rmSync as rmSync2, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync as existsSync2, mkdirSync as mkdirSync2, readdirSync, readFileSync, renameSync, rmSync as rmSync2, writeFileSync } from "node:fs";
+import { dirname, join as join2 } from "node:path";
 var held = /* @__PURE__ */ new Set();
 function hold(child) {
   held.add(child);
@@ -13891,6 +13891,36 @@ function signalMarked(name2, value2, signal) {
   if (sent.length) process.stderr.write(`checkmate: sent ${signal} to ${sent.join(" ")}
 `);
   return sent;
+}
+function parentChain(pid) {
+  const rows3 = /* @__PURE__ */ new Map();
+  for (const line of ps2(["-ax", "-ww", "-o", "pid=,ppid=,command="]).lines) {
+    const found = /^\s*(\d+)\s+(\d+)\s(.*)$/.exec(line);
+    if (found) rows3.set(Number(found[1]), { pid: Number(found[1]), ppid: Number(found[2]), command: found[3] });
+  }
+  const chain = [];
+  for (let row2 = rows3.get(pid); row2 && !chain.includes(row2); row2 = rows3.get(row2.ppid)) chain.push(row2);
+  return chain;
+}
+function recordedPids(workspace2) {
+  const folder = join2(workspace2, ".checkmate", "tmp", "owned");
+  if (!existsSync2(folder)) return /* @__PURE__ */ new Set();
+  return new Set(
+    readdirSync(folder).flatMap((name2) => readOwned(join2(folder, name2))?.seen.map((seen) => seen.pid) ?? [])
+  );
+}
+function claimProcess(workspace2, pid) {
+  const chain = parentChain(pid);
+  if (!chain.length) return void 0;
+  const marks2 = environments(chain, ["-p", chain.map((row2) => row2.pid).join(",")]);
+  const recorded = recordedPids(workspace2);
+  for (const row2 of chain) {
+    if (marks2.get(row2.pid)?.includes(`\0${ownerName}=`))
+      return { pid: row2.pid, reason: `Process ${row2.pid} has the owner mark of a claim.` };
+    if (recorded.has(row2.pid))
+      return { pid: row2.pid, reason: `Process ${row2.pid} is recorded as a process of a claim.` };
+  }
+  return void 0;
 }
 function readOwned(file) {
   try {
@@ -14325,12 +14355,12 @@ function piResult(output, error, status, signal) {
 import { spawn as spawn2 } from "node:child_process";
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { mkdirSync as mkdirSync3 } from "node:fs";
-import { join as join3 } from "node:path";
+import { join as join4 } from "node:path";
 import { createInterface } from "node:readline";
 
 // plugin/src/recipes.ts
-import { existsSync as existsSync3, lstatSync, readdirSync, readFileSync as readFileSync2 } from "node:fs";
-import { basename, join as join2 } from "node:path";
+import { existsSync as existsSync3, lstatSync, readdirSync as readdirSync2, readFileSync as readFileSync2 } from "node:fs";
+import { basename, join as join3 } from "node:path";
 var requiredRecipeFields = [
   "name",
   "capability",
@@ -14502,7 +14532,7 @@ function refuseInvalidRecipes(items2) {
   );
 }
 function recipeFiles(folder) {
-  return readdirSync(folder).filter((file) => file.endsWith(".json")).sort().map((file) => join2(folder, file));
+  return readdirSync2(folder).filter((file) => file.endsWith(".json")).sort().map((file) => join3(folder, file));
 }
 function conflicts(recipe, accepted) {
   const problems = [];
@@ -14556,10 +14586,10 @@ function checkRecipes(found) {
   return catalog2;
 }
 function projectRecipeFolder(workspace2) {
-  return join2(workspace2, ".checkmate", "recipes");
+  return join3(workspace2, ".checkmate", "recipes");
 }
 function customFolder(workspace2) {
-  const checkmate = join2(workspace2, ".checkmate");
+  const checkmate = join3(workspace2, ".checkmate");
   const folder = projectRecipeFolder(workspace2);
   for (const path of [checkmate, folder]) {
     const entry2 = lstatSync(path, { throwIfNoEntry: false });
@@ -14568,7 +14598,7 @@ function customFolder(workspace2) {
   return folder;
 }
 function catalogFiles(workspace2) {
-  builtIn ??= recipeFiles(join2(pluginRoot, "recipes")).map((path) => {
+  builtIn ??= recipeFiles(join3(pluginRoot, "recipes")).map((path) => {
     const item = readRecipe(path, "built-in");
     if ("problems" in item) throw Error(recipeProblem(item));
     return item;
@@ -14736,7 +14766,7 @@ function piServerEnv(servers) {
   return { CHECKMATE_TOOL_SERVERS: JSON.stringify(config2) };
 }
 function piServerExtension(pluginRoot2) {
-  return join3(pluginRoot2, "pi", "tool-servers.mjs");
+  return join4(pluginRoot2, "pi", "tool-servers.mjs");
 }
 function maestroRefusal(request3, device) {
   const tool = String(request3.params?.name);
@@ -14887,7 +14917,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { delimiter, dirname as dirname2, join as join4 } from "node:path";
+import { delimiter, dirname as dirname2, join as join5 } from "node:path";
 import { fileURLToPath } from "node:url";
 var hookTokenName = "CHECKMATE_HOOK_TOKEN";
 var checkmateActionTools = `${claudeToolPrefix}*`;
@@ -14956,10 +14986,10 @@ var reservedClaudeArgs = [
 ];
 function checkmateScript() {
   const own = fileURLToPath(import.meta.url);
-  return own.endsWith(".ts") ? join4(pluginRoot, "..", "cli", "src", "main.ts") : own;
+  return own.endsWith(".ts") ? join5(pluginRoot, "..", "cli", "src", "main.ts") : own;
 }
 function claudeConfigDir(env) {
-  return env.CLAUDE_CONFIG_DIR?.trim() || join4(homedir(), ".claude");
+  return env.CLAUDE_CONFIG_DIR?.trim() || join5(homedir(), ".claude");
 }
 function realPath(path) {
   try {
@@ -14971,7 +15001,7 @@ function realPath(path) {
 function installedPluginId(env, root = pluginRoot) {
   let installed;
   try {
-    installed = JSON.parse(readFileSync3(join4(claudeConfigDir(env), "plugins", "installed_plugins.json"), "utf8"));
+    installed = JSON.parse(readFileSync3(join5(claudeConfigDir(env), "plugins", "installed_plugins.json"), "utf8"));
   } catch {
     return null;
   }
@@ -14994,7 +15024,7 @@ function checkClaudeArgs(claudeArgs2) {
   return claudeArgs2;
 }
 function uiFilePath(workspace2) {
-  return join4(workspace2, ".checkmate", "ui.json");
+  return join5(workspace2, ".checkmate", "ui.json");
 }
 function zombie(pid) {
   if (process.platform === "darwin") {
@@ -15032,7 +15062,7 @@ function liveUi(workspace2) {
   return file && running(file.pid) ? file : null;
 }
 function writeUiFile(workspace2, file) {
-  mkdirSync4(join4(workspace2, ".checkmate"), { recursive: true });
+  mkdirSync4(join5(workspace2, ".checkmate"), { recursive: true });
   writeFileSync2(uiFilePath(workspace2), JSON.stringify(file), { mode: 384 });
   chmodSync(uiFilePath(workspace2), 384);
 }
@@ -15040,7 +15070,7 @@ function removeUiFile(workspace2, port) {
   if (readUiFile(workspace2)?.port === port) rmSync3(uiFilePath(workspace2), { force: true });
 }
 function hookTokenPath(workspace2) {
-  return join4(workspace2, ".checkmate", "hook-token");
+  return join5(workspace2, ".checkmate", "hook-token");
 }
 function tokenFile(path, renew) {
   if (!renew) {
@@ -15073,7 +15103,7 @@ function workspaceHookToken(workspace2, renew = false) {
   return tokenFile(hookTokenPath(workspace2), renew);
 }
 function routeTokenPath(workspace2, routeKey) {
-  return join4(workspace2, ".checkmate", "routes", `${routeKey}.token`);
+  return join5(workspace2, ".checkmate", "routes", `${routeKey}.token`);
 }
 function workspaceRouteToken(workspace2, routeKey, renew = false) {
   return tokenFile(routeTokenPath(workspace2, routeKey), renew);
@@ -15121,7 +15151,7 @@ function piWorkTools(context2, names) {
   return context2.work ? ["edit", "write"].filter((name2) => context2.inheritPiTools || !names.includes(name2)) : [];
 }
 function piExtension(name2) {
-  const path = join4(pluginRoot, "pi", name2);
+  const path = join5(pluginRoot, "pi", name2);
   try {
     accessSync(path, constants.R_OK);
     const extension = createRequire(import.meta.url)(path);
@@ -15205,7 +15235,7 @@ function childEnv(env, extra = {}, hook, context2, allow = []) {
 }
 function executableOnPath(name2, env) {
   for (const directory2 of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
-    const path = join4(directory2, name2);
+    const path = join5(directory2, name2);
     try {
       accessSync(path, constants.X_OK);
       if (statSync(path).isFile()) return path;
@@ -15378,7 +15408,7 @@ function launchChild(executable, args, prompt2, cwd, env, seconds, onStart, harn
         if (value2?.type === "response" && value2.id === "checkmate-child-ready") {
           const commands2 = Array.isArray(value2.data?.commands) ? value2.data.commands : [];
           const loaded = (name2, file) => commands2.some(
-            (command) => command.name === name2 && command.source === "extension" && command.sourceInfo?.path === join4(pluginRoot, "pi", file)
+            (command) => command.name === name2 && command.source === "extension" && command.sourceInfo?.path === join5(pluginRoot, "pi", file)
           );
           if (!value2.success || !loaded("checkmate-child-ready", "child.mjs") || env.CHECKMATE_PI_HOOK && !loaded("checkmate-permission-ready", "permission.mjs")) {
             rpcError = "Pi did not load the Checkmate tool policy or permission hook.";
@@ -15422,7 +15452,7 @@ function launchChild(executable, args, prompt2, cwd, env, seconds, onStart, harn
 }
 var requestHookName = "request";
 function requestSystemPrompt(checkmate, harness = "claude") {
-  const workflow = readFileSync3(join4(pluginRoot, "references", "chat-workflow.md"), "utf8").replace(
+  const workflow = readFileSync3(join5(pluginRoot, "references", "chat-workflow.md"), "utf8").replace(
     "- Run `qa execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.",
     harness === "pi" ? "- Run `qa execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal." : "- Use the configured Claude permissions for `qa execute`. Do not widen them to work around a refusal."
   );
@@ -15491,7 +15521,7 @@ function chatAllowRules(checkmate) {
 }
 function chatHookSettings(session) {
   const settings = hookSettings(session.hook);
-  const changes = join4(pluginRoot, "claude", "changes.mjs");
+  const changes = join5(pluginRoot, "claude", "changes.mjs");
   return {
     ...settings,
     hooks: {
@@ -15584,8 +15614,8 @@ function streamClaude(claude, args, prompt2, cwd, env, onLine, delays = defaultS
 // plugin/src/resets.ts
 import { spawn as spawn4, spawnSync as spawnSync4 } from "node:child_process";
 import { randomBytes as randomBytes4 } from "node:crypto";
-import { existsSync as existsSync4, readdirSync as readdirSync2, readFileSync as readFileSync4 } from "node:fs";
-import { isAbsolute, join as join5 } from "node:path";
+import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync4 } from "node:fs";
+import { isAbsolute, join as join6 } from "node:path";
 var readPrefixes = ["read_", "list_", "get_", "view_"];
 var defaultHookSeconds = 120;
 var hookOutputBytes = 8192;
@@ -15620,7 +15650,7 @@ function policyText(workspace2, reset) {
   const policy = reset?.policy;
   if (!policy) return null;
   if ("text" in policy) return policy.text;
-  const path = isAbsolute(policy.path) ? policy.path : join5(workspace2, policy.path);
+  const path = isAbsolute(policy.path) ? policy.path : join6(workspace2, policy.path);
   requireCondition(
     existsSync4(path),
     `The data policy file ${policy.path} does not exist.`,
@@ -15725,7 +15755,7 @@ function hookOwner() {
   return { token: randomBytes4(16).toString("hex"), pid: process.pid, born: bornOf(process.pid) ?? null };
 }
 function hookFile(workspace2, key2, phase) {
-  return join5(workspace2, ".checkmate", "tmp", "hooks", `${key2}.${phase}`);
+  return join6(workspace2, ".checkmate", "tmp", "hooks", `${key2}.${phase}`);
 }
 function hookOpen(workspace2, key2, phase) {
   return existsSync4(hookFile(workspace2, key2, phase));
@@ -15743,9 +15773,9 @@ function endHook(workspace2, key2, phase) {
   return ended.unknown;
 }
 function openHooks(workspace2, phase) {
-  const folder = join5(workspace2, ".checkmate", "tmp", "hooks");
+  const folder = join6(workspace2, ".checkmate", "tmp", "hooks");
   if (!existsSync4(folder)) return [];
-  return readdirSync2(folder).flatMap((name2) => name2.endsWith(`.${phase}`) ? [name2.slice(0, -phase.length - 1)] : []);
+  return readdirSync3(folder).flatMap((name2) => name2.endsWith(`.${phase}`) ? [name2.slice(0, -phase.length - 1)] : []);
 }
 function debtKey(debt) {
   return debt.leaseId ?? debt.id;
@@ -15885,7 +15915,7 @@ function dataSummary(workspace2, reset) {
 // plugin/src/targets.ts
 import { spawnSync as spawnSync5 } from "node:child_process";
 import { existsSync as existsSync5, readFileSync as readFileSync5 } from "node:fs";
-import { join as join6 } from "node:path";
+import { join as join7 } from "node:path";
 var slotKind = "slot";
 var anyTestOperation = "any_test_operation";
 var readOnlyOperation = "read_only";
@@ -16493,9 +16523,9 @@ function toolVersion(path) {
   const line = run2.status === 0 ? run2.stdout.trim().split("\n")[0] : "";
   return /[0-9]+(\.[0-9]+)+/.exec(line)?.[0];
 }
-var browserConfig = join6(".playwright", "cli.config.json");
+var browserConfig = join7(".playwright", "cli.config.json");
 function browserExecutable(workspace2) {
-  const path = join6(workspace2, browserConfig);
+  const path = join7(workspace2, browserConfig);
   const config2 = existsSync5(path) ? JSON.parse(readFileSync5(path, "utf8")) : {};
   const executable = config2.browser?.launchOptions?.executablePath;
   if (typeof executable !== "string" || executable === "") return void 0;
@@ -17530,7 +17560,7 @@ function resultCoverage(plan, tests, newGaps) {
 
 // plugin/src/plans.ts
 import { existsSync as existsSync12, readFileSync as readFileSync15 } from "node:fs";
-import { basename as basename3, extname as extname2, join as join17 } from "node:path";
+import { basename as basename3, extname as extname2, join as join18 } from "node:path";
 
 // plugin/src/work.ts
 import { spawn as spawn9 } from "node:child_process";
@@ -17540,13 +17570,13 @@ import {
   existsSync as existsSync10,
   mkdirSync as mkdirSync10,
   openSync as openSync3,
-  readdirSync as readdirSync4,
+  readdirSync as readdirSync5,
   readFileSync as readFileSync13,
   rmSync as rmSync8,
   statSync as statSync5,
   writeFileSync as writeFileSync6
 } from "node:fs";
-import { join as join15 } from "node:path";
+import { join as join16 } from "node:path";
 
 // plugin/src/model-catalog.ts
 import { execFile, spawn as spawn5 } from "node:child_process";
@@ -18979,7 +19009,7 @@ function rulesLine(store, planId) {
 
 // plugin/src/explorations.ts
 import { mkdirSync as mkdirSync5, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join7 } from "node:path";
+import { join as join8 } from "node:path";
 var explorationModes = exploration_schema_default.properties.mode.enum;
 function latestRevision(store, planId) {
   const row2 = one(
@@ -19110,8 +19140,8 @@ function writeKnownState(store, planId, explorationId, build) {
     return null;
   const path = `${workFolder(explorationId)}/known-state.md`;
   const { text: text3, answerIds } = knownState(store, planId, build);
-  mkdirSync5(join7(store.workspace, workFolder(explorationId)), { recursive: true });
-  writeFileSync3(join7(store.workspace, path), text3);
+  mkdirSync5(join8(store.workspace, workFolder(explorationId)), { recursive: true });
+  writeFileSync3(join8(store.workspace, path), text3);
   return { path, answerIds };
 }
 function nextExplorationId(store) {
@@ -20562,7 +20592,7 @@ function permanentSelection(store, planId, requested) {
 
 // plugin/src/runs.ts
 import { mkdirSync as mkdirSync6, readFileSync as readFileSync7, realpathSync as realpathSync3, rmSync as rmSync4, statSync as statSync3 } from "node:fs";
-import { basename as basename2, extname, isAbsolute as isAbsolute2, join as join8, resolve as resolve2, sep as sep2 } from "node:path";
+import { basename as basename2, extname, isAbsolute as isAbsolute2, join as join9, resolve as resolve2, sep as sep2 } from "node:path";
 import { randomUUID as randomUUID2 } from "node:crypto";
 
 // plugin/src/routes.ts
@@ -20886,7 +20916,7 @@ function begin(store, actor, input, permanent) {
     }
   );
   if (reply2.status === "completed")
-    mkdirSync6(join8(store.workspace, evidenceDirectory(input.runId)), { recursive: true });
+    mkdirSync6(join9(store.workspace, evidenceDirectory(input.runId)), { recursive: true });
   return reply2;
 }
 function plannedTarget(store, text3) {
@@ -20936,7 +20966,7 @@ function readEvidence(store, runId, { file: name2, kind }, allowed2) {
   let root;
   let real;
   try {
-    root = realpathSync3(join8(store.workspace, directory2));
+    root = realpathSync3(join9(store.workspace, directory2));
   } catch {
     throw new Error(`Evidence directory ${directory2} does not exist`);
   }
@@ -23410,7 +23440,7 @@ function verifierBrief(items2, entries2, operations, dataRules2, dataPrefix, ans
 // plugin/src/recorder.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
 import { existsSync as existsSync6, mkdirSync as mkdirSync7, readFileSync as readFileSync8, rmSync as rmSync5, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join9 } from "node:path";
+import { join as join10 } from "node:path";
 var defaultRecorderTimeout = 600;
 var reservedExplorers = ["rules", "merge", "verify"];
 function explorerActor(explorer) {
@@ -23498,7 +23528,7 @@ function lockHolder(path) {
   }
 }
 function takeLock(path, until) {
-  mkdirSync7(join9(path, ".."), { recursive: true });
+  mkdirSync7(join10(path, ".."), { recursive: true });
   for (; ; ) {
     try {
       writeFileSync4(path, String(process.pid), { flag: "wx" });
@@ -23547,8 +23577,8 @@ function recordAnswer(store, input) {
   const missing2 = [...carried.missing];
   const dropped = [...carried.dropped];
   const unknownRules = [...carried.unknownRules ?? []];
-  const work = join9(store.workspace, workFolder(exploration2.exploration_id, input.explorer));
-  const given = input.failed ? void 0 : replyArray(readText(join9(store.workspace, input.answer)));
+  const work = join10(store.workspace, workFolder(exploration2.exploration_id, input.explorer));
+  const given = input.failed ? void 0 : replyArray(readText(join10(store.workspace, input.answer)));
   const fresh = given && newEntries(given, earlier);
   const repeated = input.round > 1 ? carried.repeated : given && fresh ? given.length - fresh.length : 0;
   const logged = fresh?.length ? logReply(
@@ -23642,7 +23672,7 @@ function recordSession(store, actor, input, env, cwd) {
     });
   }
   const started = Date.now();
-  const lock = join9(store.workspace, ".checkmate", "tmp", `record-${plan.exploration.plan_id}-${plan.explorer}.lock`);
+  const lock = join10(store.workspace, ".checkmate", "tmp", `record-${plan.exploration.plan_id}-${plan.explorer}.lock`);
   if (!takeLock(lock, started + input.timeoutSeconds * 1e3))
     return write(store, operation, () => ({
       reply: {
@@ -23690,7 +23720,7 @@ function recordLocked(store, operation, input, plan, env, cwd, started) {
   const missing2 = [];
   const dropped = [];
   const unknownRules = [];
-  const work = join9(store.workspace, workFolder(exploration2.exploration_id, plan.explorer));
+  const work = join10(store.workspace, workFolder(exploration2.exploration_id, plan.explorer));
   const evidenceCwd = existsSync6(work) ? work : cwd;
   const log = (entries2) => logReply(
     store,
@@ -24635,14 +24665,14 @@ import {
   existsSync as existsSync7,
   mkdirSync as mkdirSync8,
   openSync as openSync2,
-  readdirSync as readdirSync3,
+  readdirSync as readdirSync4,
   readFileSync as readFileSync9,
   renameSync as renameSync3,
   rmdirSync as rmdirSync2,
   rmSync as rmSync6,
   statSync as statSync4
 } from "node:fs";
-import { join as join10 } from "node:path";
+import { join as join11 } from "node:path";
 var defaultExplorerTimeout = 1800;
 var pollMilliseconds = 500;
 var activityMilliseconds = 5e3;
@@ -24799,10 +24829,10 @@ function toolIdentity(marker, explorer) {
 }
 function explorerWork(store, explorationId, explorer, launch) {
   const folder = workFolder(explorationId, explorer);
-  mkdirSync8(join10(store.workspace, folder), { recursive: true });
+  mkdirSync8(join11(store.workspace, folder), { recursive: true });
   const others = explorerNames(launch.explorers).filter((name2) => name2 !== explorer);
   const { session, dataPrefix } = launch.toolIdentities[explorer];
-  const values = { session, workFolder: join10(store.workspace, folder) };
+  const values = { session, workFolder: join11(store.workspace, folder) };
   const tools = exploration(store, explorationId).charter.tools.map((tool) => tool.name);
   return {
     folder,
@@ -24828,7 +24858,7 @@ function topLevelNames(workspace2, ignored) {
     cwd: workspace2,
     encoding: "utf8"
   });
-  const names = status.status === 0 ? status.stdout.split("\n").filter((line) => line.startsWith("?? ")).map((line) => line.slice(3).replace(/^"|"$/g, "")) : readdirSync3(workspace2);
+  const names = status.status === 0 ? status.stdout.split("\n").filter((line) => line.startsWith("?? ")).map((line) => line.slice(3).replace(/^"|"$/g, "")) : readdirSync4(workspace2);
   return new Set(names.filter((name2) => !ignored.includes(name2.replace(/\/$/, ""))));
 }
 async function watchStray(store, actor, explorationId, explorer, turn3, run2) {
@@ -24847,9 +24877,9 @@ async function watchStray(store, actor, explorationId, explorer, turn3, run2) {
 }
 var keptFiles = ["plan.md", "questions.md", "report.md", "follow-up-report.md"];
 function keepWorkFiles(store, actor, explorationId, explorer, phase) {
-  const folder = join10(store.workspace, workFolder(explorationId, explorer));
+  const folder = join11(store.workspace, workFolder(explorationId, explorer));
   const files3 = keptFiles.flatMap((name2) => {
-    const path = join10(folder, name2);
+    const path = join11(folder, name2);
     return existsSync7(path) ? [{ name: name2, bytes: readFileSync9(path) }] : [];
   });
   if (!files3.length) return;
@@ -24867,26 +24897,26 @@ function keepWorkFiles(store, actor, explorationId, explorer, phase) {
   });
 }
 function removeIfEmpty(folder) {
-  if (existsSync7(folder) && !readdirSync3(folder).length) rmdirSync2(folder);
+  if (existsSync7(folder) && !readdirSync4(folder).length) rmdirSync2(folder);
 }
 function keepToolFolders(store, explorationId) {
   const launch = startOf(explorationEvents(store, explorationId));
   if (!launch) return;
   for (const name2 of explorationToolFolders(store, explorationId)) {
-    const from = join10(store.workspace, name2);
+    const from = join11(store.workspace, name2);
     if (launch.toolFoldersBefore.includes(name2) || !existsSync7(from)) continue;
-    const to = join10(store.workspace, workFolder(explorationId), name2);
-    mkdirSync8(join10(to, ".."), { recursive: true });
+    const to = join11(store.workspace, workFolder(explorationId), name2);
+    mkdirSync8(join11(to, ".."), { recursive: true });
     rmSync6(to, { recursive: true, force: true });
     renameSync3(from, to);
   }
 }
 function removeWork(store, explorationId) {
   keepToolFolders(store, explorationId);
-  rmSync6(join10(store.workspace, workFolder(explorationId)), { recursive: true, force: true });
-  rmSync6(join10(store.workspace, ".checkmate", "tmp", `explore-${explorationId}.log`), { force: true });
-  removeIfEmpty(join10(store.workspace, ".checkmate", "work"));
-  removeIfEmpty(join10(store.workspace, ".checkmate", "tmp"));
+  rmSync6(join11(store.workspace, workFolder(explorationId)), { recursive: true, force: true });
+  rmSync6(join11(store.workspace, ".checkmate", "tmp", `explore-${explorationId}.log`), { force: true });
+  removeIfEmpty(join11(store.workspace, ".checkmate", "work"));
+  removeIfEmpty(join11(store.workspace, ".checkmate", "tmp"));
 }
 function startReply(store, explorationId, launch, work, builtin = true) {
   const row2 = explorationRow(store, explorationId);
@@ -24992,7 +25022,7 @@ function startExploration(store, actor, given, env, preferSavedModel = false) {
           dataRules: rules,
           toolIdentities: Object.fromEntries(toolUsers.map((name2) => [name2, toolIdentity(marker, name2)])),
           toolFoldersBefore: explorationToolFolders(store, opened.explorationId).filter(
-            (name2) => existsSync7(join10(store.workspace, name2))
+            (name2) => existsSync7(join11(store.workspace, name2))
           )
         }
       },
@@ -25140,7 +25170,7 @@ function entryValues(store, explorationId) {
 function workFiles(folder) {
   try {
     return new Map(
-      readdirSync3(folder, { withFileTypes: true }).filter((item) => item.isFile()).map((item) => [item.name, statSync4(join10(folder, item.name)).size])
+      readdirSync4(folder, { withFileTypes: true }).filter((item) => item.isFile()).map((item) => [item.name, statSync4(join11(folder, item.name)).size])
     );
   } catch {
     return /* @__PURE__ */ new Map();
@@ -25151,7 +25181,7 @@ function activityLine(turn3, changed, count2) {
   return `${turn3}: wrote ${named}. ${count2} ${count2 === 1 ? "file" : "files"} in the work folder.`;
 }
 function watchWork(store, actor, explorationId, explorer, turn3) {
-  const folder = join10(store.workspace, workFolder(explorationId, explorer));
+  const folder = join11(store.workspace, workFolder(explorationId, explorer));
   let known = workFiles(folder);
   const check2 = () => {
     const now = workFiles(folder);
@@ -26226,9 +26256,9 @@ function endInBackground(workspace2, explorationId, explorer, env) {
   }
 }
 function startEnding(store, explorationId, actor, explorer, env) {
-  const folder = join10(store.workspace, ".checkmate", "tmp");
+  const folder = join11(store.workspace, ".checkmate", "tmp");
   mkdirSync8(folder, { recursive: true });
-  const log = openSync2(join10(folder, `explore-${explorationId}.log`), "a");
+  const log = openSync2(join11(folder, `explore-${explorationId}.log`), "a");
   const child = spawn7(
     process.execPath,
     [
@@ -26250,7 +26280,7 @@ function stopExploration(store, actor, input) {
   if (explorer === void 0) endStopped(store, id2);
   const reply2 = recordStop(store, actor, input);
   const left = endStopped(store, id2, explorer);
-  const kept = explorer === void 0 && existsSync7(join10(store.workspace, workFolder(id2))) ? workFolder(id2) : null;
+  const kept = explorer === void 0 && existsSync7(join11(store.workspace, workFolder(id2))) ? workFolder(id2) : null;
   return {
     ...reply2,
     status: left.length ? "operational_error" : "completed",
@@ -26411,7 +26441,7 @@ function explorationStatus(store, explorationId) {
     explorers,
     phases: events.filter((item) => ["merge", "verify", "follow", "followed"].includes(item.step)).map((item) => ({ step: item.step, status: item.status, detail: item.detail })),
     doneHint: done?.detail.hint ?? null,
-    workFolder: (["failed", "stopped", "interrupted"].includes(state) || ["failed", "stopped", "interrupted"].includes(follow ?? "")) && existsSync7(join10(store.workspace, workFolder(row2.exploration_id))) ? workFolder(row2.exploration_id) : null,
+    workFolder: (["failed", "stopped", "interrupted"].includes(state) || ["failed", "stopped", "interrupted"].includes(follow ?? "")) && existsSync7(join11(store.workspace, workFolder(row2.exploration_id))) ? workFolder(row2.exploration_id) : null,
     reason: done?.detail.reason ?? (state === "stopped" ? stopReason(events) : state === "interrupted" ? "The claim of the test expired: its consumer stopped before the end." : null)
   };
 }
@@ -27015,7 +27045,7 @@ function permissionClosedCause(store, request3, now = /* @__PURE__ */ new Date()
 
 // plugin/src/views.ts
 import { existsSync as existsSync8 } from "node:fs";
-import { join as join11 } from "node:path";
+import { join as join12 } from "node:path";
 function approvalLabel(state) {
   if (state.approved) return "approved";
   if (state.rejected) return "rejected";
@@ -27382,7 +27412,7 @@ function mergedQuestions(store, planId) {
 }
 function explorationData(store, status) {
   const log = `.checkmate/tmp/explore-${status.explorationId}.log`;
-  return [...status.workFolder ? [status.workFolder] : [], ...existsSync8(join11(store.workspace, log)) ? [log] : []];
+  return [...status.workFolder ? [status.workFolder] : [], ...existsSync8(join12(store.workspace, log)) ? [log] : []];
 }
 function planHasRevision(store, planId) {
   return Boolean(one(store, "SELECT 1 FROM plan_revisions WHERE plan_id = ?", planId));
@@ -28968,7 +28998,7 @@ onWrite(syncOracleWork);
 
 // plugin/src/action-tools.ts
 import { readFileSync as readFileSync11 } from "node:fs";
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
 
 // plugin/src/modes.ts
 import { spawnSync as spawnSync8 } from "node:child_process";
@@ -29173,7 +29203,7 @@ function runTest(store, actor, given, env, preferSavedModel = false) {
 
 // plugin/src/agents.ts
 import { existsSync as existsSync9, mkdirSync as mkdirSync9, readFileSync as readFileSync10, rmSync as rmSync7, writeFileSync as writeFileSync5 } from "node:fs";
-import { dirname as dirname3, join as join12 } from "node:path";
+import { dirname as dirname3, join as join13 } from "node:path";
 var testerAgent = "checkmate:tester";
 var clerkAgent = "checkmate:clerk";
 var doneSteps = ["study", "test", "record", "follow", "rules", "merge", "verify"];
@@ -29300,7 +29330,7 @@ ${followEntriesText(answer2)}`,
     opened.charter.tools.map((tool) => tool.name),
     false
   );
-  const shell3 = shellInstructions(store.workspace, { session, workFolder: join12(store.workspace, folder) }, tools);
+  const shell3 = shellInstructions(store.workspace, { session, workFolder: join13(store.workspace, folder) }, tools);
   return action2(
     "study",
     "task-study.md",
@@ -29396,7 +29426,7 @@ function lineOf(explorationId, action2) {
   return `${action2.action} ${action2.name} ${action2.step} agent=${action2.to}${description} prompt="${promptOf2(action2)}"`;
 }
 function writeFile(store, path, text3) {
-  const full = join12(store.workspace, path);
+  const full = join13(store.workspace, path);
   mkdirSync9(dirname3(full), { recursive: true });
   writeFileSync5(full, text3.endsWith("\n") ? text3 : `${text3}
 `);
@@ -29408,7 +29438,7 @@ function answerNext(store, actor, explorationId, actions2, word) {
     (operationId, at3) => {
       for (const action2 of actions2) {
         writeFile(store, action2.task, action2.text.trimEnd());
-        if (action2.answer) rmSync7(join12(store.workspace, action2.answer), { force: true });
+        if (action2.answer) rmSync7(join13(store.workspace, action2.answer), { force: true });
         addEvent(
           store,
           explorationId,
@@ -29629,7 +29659,7 @@ function nextActions(store, actor, explorationId) {
 }
 function readText2(store, path) {
   try {
-    return readFileSync10(join12(store.workspace, path), "utf8");
+    return readFileSync10(join13(store.workspace, path), "utf8");
   } catch {
     return void 0;
   }
@@ -29788,7 +29818,7 @@ function stepDone(store, actor, input) {
   );
   const artifact = step === "test" ? "report.md" : step === "follow" ? "follow-up-report.md" : void 0;
   requireCondition(
-    !(failed2 && tester && artifact && existsSync9(join12(store.workspace, workFolder(explorationId, name2), artifact))),
+    !(failed2 && tester && artifact && existsSync9(join13(store.workspace, workFolder(explorationId, name2), artifact))),
     `The tester saved ${artifact}. A completed test with a product defect is not an agent failure.`,
     "Record the completed step without failure. Checkmate records product defects from the tester report."
   );
@@ -30062,7 +30092,7 @@ function schemaFiles() {
   return (name2) => {
     const cached = files3.get(name2);
     if (cached) return cached;
-    const parsed = JSON.parse(readFileSync11(join13(pluginRoot, "contracts", name2), "utf8"));
+    const parsed = JSON.parse(readFileSync11(join14(pluginRoot, "contracts", name2), "utf8"));
     files3.set(name2, parsed);
     return parsed;
   };
@@ -30576,7 +30606,7 @@ var plan_delta_schema_default = {
 // plugin/src/launcher.ts
 import { spawn as spawn8 } from "node:child_process";
 import { readFileSync as readFileSync12 } from "node:fs";
-import { join as join14, resolve as resolve5 } from "node:path";
+import { join as join15, resolve as resolve5 } from "node:path";
 var defaultTimeoutSeconds = 300;
 var minimumRules = ["Read", "Bash"];
 var reservedClaudeArgs2 = [
@@ -30693,7 +30723,7 @@ function checkStageArgs(claudeArgs2) {
   }
 }
 function workerArgs(pluginRoot2, allowedTools, claudeArgs2 = [], role = "", servers = []) {
-  const schema = readFileSync12(join14(pluginRoot2, "contracts", "response.schema.json"), "utf8");
+  const schema = readFileSync12(join15(pluginRoot2, "contracts", "response.schema.json"), "utf8");
   const args = [
     "-p",
     ...claudeArgs2,
@@ -30720,7 +30750,7 @@ function piWorkerArgs(pluginRoot2, role, env, model, servers = []) {
       ...servers.length ? ["--extension", "builtin:mcp", "--extension", piServerExtension(pluginRoot2)] : ["--no-mcp"],
       "--no-skills",
       "--extension",
-      join14(pluginRoot2, "pi", "checkmate-tools.mjs"),
+      join15(pluginRoot2, "pi", "checkmate-tools.mjs"),
       "--tools",
       tools.join(","),
       ...model.refused ? [] : effortArgs("pi", model.effort)
@@ -30869,7 +30899,7 @@ function toolNames(workspace2, execution) {
   );
 }
 function workerServers(workspace2, execution, pluginRoot2) {
-  const script = join14(pluginRoot2, "dist", "checkmate.js");
+  const script = join15(pluginRoot2, "dist", "checkmate.js");
   const { target_id, instance_id } = execution.run;
   const entries2 = withStore(workspace2, (store) => findInstance(store, target_id, instance_id).entries);
   return attachedServers(
@@ -30881,7 +30911,7 @@ function workerServers(workspace2, execution, pluginRoot2) {
   );
 }
 function sessionValues(workspace2, run2) {
-  return { session: run2.tool_session, workFolder: join14(workspace2, ".checkmate", "tmp", run2.run_id) };
+  return { session: run2.tool_session, workFolder: join15(workspace2, ".checkmate", "tmp", run2.run_id) };
 }
 function leaseLines(workspace2, runId) {
   return withStore(workspace2, (store) => leaseRules(store, runId));
@@ -30963,7 +30993,7 @@ function stagePrompt(stage, subject, observeRule) {
   ];
 }
 function nativePlanPrompt(stage, subject, pluginRoot2, rejected, observeRule, brief) {
-  const stageBrief = readFileSync12(join14(pluginRoot2, "references", `qa-${stage}.md`), "utf8");
+  const stageBrief = readFileSync12(join15(pluginRoot2, "references", `qa-${stage}.md`), "utf8");
   const start = stage === "plan" ? "Read the plan request." : "Read the pending decisions.";
   const example = stage === "plan" ? plan_candidate_schema_default.examples[0] : plan_delta_schema_default.examples[0];
   return [
@@ -30981,9 +31011,9 @@ function nativePlanPrompt(stage, subject, pluginRoot2, rejected, observeRule, br
   ].join("\n\n");
 }
 function prompt(stage, subject, workspace2, pluginRoot2, timeoutSeconds, harness, round = 1, rejected = [], observeRule = "", brief = []) {
-  const stageBrief = join14(pluginRoot2, "references", `qa-${stage}.md`);
-  const workflow = join14(pluginRoot2, "references", "workflow.md");
-  const cliPath = join14(pluginRoot2, "dist", "checkmate.js");
+  const stageBrief = join15(pluginRoot2, "references", `qa-${stage}.md`);
+  const workflow = join15(pluginRoot2, "references", "workflow.md");
+  const cliPath = join15(pluginRoot2, "dist", "checkmate.js");
   const cliCommand = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${cliPath.replaceAll("'", "'\\''")}'`;
   const deadline = new Date(Date.now() + timeoutSeconds * 1e3).toISOString();
   const instructions = harness === "pi" ? [
@@ -31108,7 +31138,7 @@ function contextLines(execution, workspace2, tools) {
 }
 function probePrompt(execution, workspace2, actor, pluginRoot2) {
   const { run: run2 } = execution;
-  const cli = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${join14(pluginRoot2, "dist", "checkmate.js").replaceAll("'", "'\\''")}'`;
+  const cli = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${join15(pluginRoot2, "dist", "checkmate.js").replaceAll("'", "'\\''")}'`;
   const runId = run2.run_id;
   return [
     "This is a delegated Checkmate exploration probe. The selected tests are done. Probe for defects that the plan does not check. Do not record passed or failed results. Do not close tests. Do not run run gate, run begin, or run finish.",
@@ -31136,7 +31166,7 @@ function requestLines(test, text3) {
 }
 function testPrompt(execution, workspace2, test, actor, pluginRoot2, rejections) {
   const { run: run2, profile, planRequest: planning } = execution;
-  const cli = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${join14(pluginRoot2, "dist", "checkmate.js").replaceAll("'", "'\\''")}'`;
+  const cli = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${join15(pluginRoot2, "dist", "checkmate.js").replaceAll("'", "'\\''")}'`;
   const runId = run2.run_id;
   const tools = toolStatus(workspace2, planning, profile);
   const marker = JSON.parse(run2.request).marker ?? `qa-${runId}`;
@@ -33050,10 +33080,10 @@ var strandedSeconds = 30;
 var ownedRefreshTicks = 2;
 var ownerOfName = "CHECKMATE_OWNER_OF";
 function runnersFolder(workspace2) {
-  return join15(workspace2, ".checkmate", "tmp", "runners");
+  return join16(workspace2, ".checkmate", "tmp", "runners");
 }
 function markerPath(workspace2, workId, attempt) {
-  return join15(runnersFolder(workspace2), `${workId}.${attempt}`);
+  return join16(runnersFolder(workspace2), `${workId}.${attempt}`);
 }
 function processAlive(pid) {
   try {
@@ -33094,14 +33124,14 @@ function earlierRunner(workspace2, workId, state) {
   const before = state.state === "claimed" ? state.claim.attempt - 1 : state.attempt;
   let names;
   try {
-    names = readdirSync4(runnersFolder(workspace2));
+    names = readdirSync5(runnersFolder(workspace2));
   } catch {
     return null;
   }
   for (const name2 of names) {
     const [id2, attempt] = name2.split(".");
     if (id2 !== workId || !/^[0-9]+$/.test(attempt ?? "") || Number(attempt) >= before) continue;
-    const pid = markerPid(join15(runnersFolder(workspace2), name2));
+    const pid = markerPid(join16(runnersFolder(workspace2), name2));
     if (pid !== null && processAlive(pid)) return pid;
   }
   return null;
@@ -33123,7 +33153,7 @@ function startWorkRunner(workspace2, workId, attempt, env, reserved = false) {
   if (!reserved && !reserveRunner(workspace2, workId, attempt)) return false;
   const marker = markerPath(workspace2, workId, attempt);
   try {
-    const log = openSync3(join15(workspace2, ".checkmate", "tmp", `work-${workId}.log`), "a");
+    const log = openSync3(join16(workspace2, ".checkmate", "tmp", `work-${workId}.log`), "a");
     try {
       const child = spawn9(
         process.execPath,
@@ -33190,7 +33220,7 @@ function strandedText(workId) {
   return `Work ${workId} waits: its runner stopped before it claimed. Run checkmate work run ${workId}.`;
 }
 function ownedFolder(workspace2) {
-  return join15(workspace2, ".checkmate", "tmp", "owned");
+  return join16(workspace2, ".checkmate", "tmp", "owned");
 }
 function claimEnded(store, workId, claim3) {
   if (!one(store, "SELECT 1 FROM work WHERE work_id = ?", workId)) return void 0;
@@ -33206,12 +33236,12 @@ function endClaimProcesses(store, workId, claim3) {
   if (ended === void 0)
     return { ...none4, stray: `The record names claim ${claim3} of work ${workId}, which does not exist.` };
   if (!ended) return none4;
-  return { ...none4, ...endOwned(join15(ownedFolder(store.workspace), `${workId}.${claim3}`)) };
+  return { ...none4, ...endOwned(join16(ownedFolder(store.workspace), `${workId}.${claim3}`)) };
 }
 function ownedRecords(store) {
   const folder = ownedFolder(store.workspace);
   if (!existsSync10(folder)) return [];
-  return readdirSync4(folder).flatMap((name2) => {
+  return readdirSync5(folder).flatMap((name2) => {
     const [, workId, claim3] = /^([^.]+)\.(\d+)$/.exec(name2) ?? [];
     return workId ? [{ workId, claim: Number(claim3) }] : [];
   });
@@ -33292,7 +33322,7 @@ function claimForRun(workspace2, workId, attempt) {
 async function runWork(workspace2, workId, env, types = workTypes, stopSeconds = 10, attempt) {
   const { consumer, harness, body, token, claim: claim3 } = claimForRun(workspace2, workId, attempt);
   const owner = attempt !== void 0 && env[ownerOfName] === `${workId}.${attempt}` && env[ownerName] ? env[ownerName] : randomBytes5(16).toString("hex");
-  startOwning(join15(ownedFolder(workspace2), `${workId}.${claim3}`), owner);
+  startOwning(join16(ownedFolder(workspace2), `${workId}.${claim3}`), owner);
   const over = () => {
     try {
       return withStore2(workspace2, (store) => {
@@ -33375,8 +33405,8 @@ async function runWork(workspace2, workId, env, types = workTypes, stopSeconds =
 }
 
 // plugin/src/journal.ts
-import { existsSync as existsSync11, readdirSync as readdirSync5, readFileSync as readFileSync14, realpathSync as realpathSync4, statSync as statSync6 } from "node:fs";
-import { isAbsolute as isAbsolute3, join as join16, relative as relative2, resolve as resolve6, sep as sep3 } from "node:path";
+import { existsSync as existsSync11, readdirSync as readdirSync6, readFileSync as readFileSync14, realpathSync as realpathSync4, statSync as statSync6 } from "node:fs";
+import { isAbsolute as isAbsolute3, join as join17, relative as relative2, resolve as resolve6, sep as sep3 } from "node:path";
 var entryKinds = [
   "criterion",
   "observation",
@@ -33526,7 +33556,7 @@ var skippedFolders = ["node_modules", ".git", ".checkmate"];
 var isEvidenceText = (spec2) => /\s|:\/\//.test(spec2.trim()) || !/[/\\]|\.[A-Za-z][A-Za-z0-9]{0,4}$/.test(spec2);
 function folderItems(folder) {
   try {
-    return readdirSync5(folder, { withFileTypes: true });
+    return readdirSync6(folder, { withFileTypes: true });
   } catch {
     return [];
   }
@@ -33536,10 +33566,10 @@ function filesEndingWith(folder, segments, above = []) {
     if (item.isFile()) {
       const path = [...above, item.name];
       const tail = path.slice(-segments.length);
-      return tail.length === segments.length && tail.every((name2, index2) => name2 === segments[index2]) ? [join16(folder, item.name)] : [];
+      return tail.length === segments.length && tail.every((name2, index2) => name2 === segments[index2]) ? [join17(folder, item.name)] : [];
     }
     if (!item.isDirectory() || skippedFolders.includes(item.name)) return [];
-    return filesEndingWith(join16(folder, item.name), segments, [...above, item.name]);
+    return filesEndingWith(join17(folder, item.name), segments, [...above, item.name]);
   });
 }
 function onlyFileEndingWith(cwd, spec2) {
@@ -34284,7 +34314,7 @@ function suggestedPlanId(workspace2, sources) {
   );
   let text3;
   try {
-    text3 = readFileSync15(join17(workspace2, source), "utf8");
+    text3 = readFileSync15(join18(workspace2, source), "utf8");
   } catch {
     text3 = "";
   }
@@ -34296,14 +34326,14 @@ function requireUnnamedSources(workspace2, sources, objective) {
   const mentions = [["The objective", objective]];
   for (const source of sources) {
     try {
-      mentions.push([source, readFileSync15(join17(workspace2, source), "utf8")]);
+      mentions.push([source, readFileSync15(join18(workspace2, source), "utf8")]);
     } catch {
     }
   }
   for (const [origin2, text3] of mentions) {
     for (const match of text3.matchAll(/[A-Za-z0-9_./-]+\.(?:md|txt|json|csv|ya?ml|feature|html)\b/g)) {
       const file = match[0].replace(/^\.\//, "");
-      if (named.has(file) || !existsSync12(join17(workspace2, file)) || file === origin2) continue;
+      if (named.has(file) || !existsSync12(join18(workspace2, file)) || file === origin2) continue;
       const all2 = [...sources, file];
       requireWellFormed(
         false,
@@ -34982,7 +35012,7 @@ function savePlan(store, actor, input) {
 function sourceCriteria(workspace2, request3) {
   return (request3.context?.sources ?? []).flatMap((source) => {
     try {
-      return readFileSync15(join17(workspace2, source), "utf8").split("\n").flatMap((line) => {
+      return readFileSync15(join18(workspace2, source), "utf8").split("\n").flatMap((line) => {
         const match = /^\s*(?:\d+[.)]|[-*])\s+(.+?)\s*$/.exec(line);
         return match ? [match[1]] : [];
       });
@@ -36285,8 +36315,8 @@ var tones = {
   not_executed: "muted"
 };
 var none = "\u2014";
-var join18 = (values) => values.length ? values.join(", ") : none;
-var pairs = (metadata = {}) => join18(Object.entries(metadata).map(([key2, value2]) => `${key2}=${value2}`));
+var join19 = (values) => values.length ? values.join(", ") : none;
+var pairs = (metadata = {}) => join19(Object.entries(metadata).map(([key2, value2]) => `${key2}=${value2}`));
 function markdownText(value2) {
   return value2.replace(/\\/g, "\\\\").replace(/([|[\]*_`])/g, "\\$1").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, " ");
 }
@@ -36430,7 +36460,7 @@ function runDocument(report3) {
   const { result, sha256, acceptance, plan } = report3;
   const planned = new Map(plan.tests.map((test) => [test.id, test]));
   const evidence2 = new Map(result.evidence.map((entry2) => [entry2.id, entry2]));
-  const files3 = (ids2) => join18(ids2.map((id2) => `${evidence2.get(id2)?.name ?? id2} (${id2})`));
+  const files3 = (ids2) => join19(ids2.map((id2) => `${evidence2.get(id2)?.name ?? id2} (${id2})`));
   const counts = outcomeCounts(result.tests.filter((test) => result.selectedTestIds.includes(test.testId)));
   const assertions = result.tests.flatMap((test) => test.assertions);
   const blocks = [
@@ -36480,7 +36510,7 @@ function runDocument(report3) {
           `${item.runId}/${item.findingId}`,
           item.title,
           item.verdict,
-          join18(item.testIds)
+          join19(item.testIds)
         ])
       }
     ] : [],
@@ -36521,8 +36551,8 @@ function runDocument(report3) {
     blocks.push({
       table: ["Field", "Value"],
       rows: [
-        ["Assertions", join18(finding.assertionIds)],
-        ["Requirements", join18(finding.requirementIds)],
+        ["Assertions", join19(finding.assertionIds)],
+        ["Requirements", join19(finding.requirementIds)],
         ["Expected", finding.expected],
         ["Observed", finding.observed],
         ["Evidence", files3(finding.evidenceIds)],
@@ -36541,8 +36571,8 @@ function runDocument(report3) {
         gap.severity,
         gap.question,
         gap.consequence,
-        join18(gap.requirementIds),
-        join18(gap.testIds)
+        join19(gap.requirementIds),
+        join19(gap.testIds)
       ])
     });
   blocks.push({ heading: `Plan gaps and decisions (${plan.planId}@${plan.revision})` });
@@ -36603,7 +36633,7 @@ function runDocument(report3) {
           row2.requirementId,
           requirement?.text ?? none,
           row2.status,
-          join18(row2.testIds),
+          join19(row2.testIds),
           row2.reason ?? none,
           pairs(requirement?.metadata)
         ];
@@ -36649,9 +36679,9 @@ function planReport(plan, sha256) {
         test.id,
         test.title,
         test.readiness,
-        join18(test.requirementIds),
-        join18(test.dependsOn),
-        join18(test.preconditions),
+        join19(test.requirementIds),
+        join19(test.dependsOn),
+        join19(test.preconditions),
         test.action,
         pairs(test.metadata)
       ])
@@ -36931,7 +36961,7 @@ function exportExploration(store, explorationId, format3) {
 import { createReadStream, realpathSync as realpathSync5 } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { basename as basename4, join as join19, resolve as resolve7 } from "node:path";
+import { basename as basename4, join as join20, resolve as resolve7 } from "node:path";
 import { createInterface as createInterface3 } from "node:readline";
 async function readUsage(path, workspace2, session) {
   const stream = createReadStream(path, { encoding: "utf8" });
@@ -36982,14 +37012,14 @@ async function recoverPiCosts(store, env) {
     workspace2,
     path.replace(/^~(?=$|[/\\])/, () => home)
   );
-  const agent = expand(env.PI_CODING_AGENT_DIR || join19(home, ".pi", "agent"));
+  const agent = expand(env.PI_CODING_AGENT_DIR || join20(home, ".pi", "agent"));
   const project = "--" + workspace2.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-") + "--";
-  const folder = env.PI_CODING_AGENT_SESSION_DIR ? expand(env.PI_CODING_AGENT_SESSION_DIR) : join19(agent, "sessions", project);
+  const folder = env.PI_CODING_AGENT_SESSION_DIR ? expand(env.PI_CODING_AGENT_SESSION_DIR) : join20(agent, "sessions", project);
   const files3 = await readdir(folder, { withFileTypes: true }).catch(() => []);
   const paths = /* @__PURE__ */ new Map();
   for (const file of files3) {
     const id2 = /_([0-9a-f-]{36})\.jsonl$/i.exec(file.name)?.[1];
-    if (file.isFile() && id2) paths.set(id2, join19(folder, file.name));
+    if (file.isFile() && id2) paths.set(id2, join20(folder, file.name));
   }
   const sessions = /* @__PURE__ */ new Map();
   function load(id2) {
@@ -37061,7 +37091,7 @@ function attributes(values = {}) {
     html: Object.entries(values).filter(([, value2]) => value2 !== false && value2 !== null && value2 !== void 0).map(([name2, value2]) => value2 === true ? name2 : `${name2}="${escape(String(value2))}"`).join(" ")
   };
 }
-function join20(items2, separator2) {
+function join21(items2, separator2) {
   return html2`${items2.flatMap((item, i) => i ? [separator2, item] : [item])}`;
 }
 function money(costUsd) {
@@ -38513,7 +38543,7 @@ function layout(context2, page2) {
 import { createHmac, randomBytes as randomBytes6, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 import { mkdirSync as mkdirSync11, readFileSync as readFileSync16, realpathSync as realpathSync6, rmSync as rmSync9 } from "node:fs";
 import { request } from "node:http";
-import { join as join21 } from "node:path";
+import { join as join22 } from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 var lifecyclePath = "/internal/ui-lifecycle";
@@ -38521,9 +38551,9 @@ function lifecycleProof(token, workspace2, pid, action2, nonce, body) {
   return createHmac("sha256", token).update(JSON.stringify([workspace2, pid, action2, nonce, body])).digest("hex");
 }
 async function withUiStartupLock(workspace2, run2) {
-  const folder = join21(workspace2, ".checkmate", "tmp");
+  const folder = join22(workspace2, ".checkmate", "tmp");
   mkdirSync11(folder, { recursive: true });
-  const lock = new DatabaseSync2(join21(folder, "ui-startup.sqlite"));
+  const lock = new DatabaseSync2(join22(folder, "ui-startup.sqlite"));
   try {
     const deadline = Date.now() + 15e3;
     for (; ; ) {
@@ -39155,7 +39185,7 @@ function decisionPill(item) {
 
 // plugin/src/ui/requester.ts
 import { randomUUID as randomUUID5 } from "node:crypto";
-import { join as join22 } from "node:path";
+import { join as join23 } from "node:path";
 
 // plugin/src/ui/pi-request.ts
 import { spawn as spawn10 } from "node:child_process";
@@ -39492,7 +39522,7 @@ function createRequester(store, options4) {
       explorationId: requestHookName,
       who: request3.id
     };
-    const extension = join22(pluginRoot, "pi", "permission.mjs");
+    const extension = join23(pluginRoot, "pi", "permission.mjs");
     const turns = chatOf(store, request3.conversation)?.turns ?? [];
     const earlier = turns.slice(
       0,
@@ -39514,7 +39544,7 @@ function createRequester(store, options4) {
       "--extension",
       extension,
       "--extension",
-      join22(pluginRoot, "pi", "changes.mjs"),
+      join23(pluginRoot, "pi", "changes.mjs"),
       "--tools",
       "read,bash",
       "--append-system-prompt",
@@ -41225,9 +41255,9 @@ function recordFacts({ rows: rows3 }) {
 
 // plugin/src/ui/work-claims.ts
 import { rmSync as rmSync10 } from "node:fs";
-import { join as join23 } from "node:path";
+import { join as join24 } from "node:path";
 function claimTokenPath(workspace2, workId) {
-  return join23(workspace2, ".checkmate", "claims", workId);
+  return join24(workspace2, ".checkmate", "claims", workId);
 }
 function keepClaimToken(workspace2, workId, token) {
   writePrivateFile(claimTokenPath(workspace2, workId), token);
@@ -42164,7 +42194,7 @@ function row(run2, n, now, shape) {
       mark: statusMark({ state: run2.state }),
       shownId: run2.explorationId,
       title: title3,
-      meta: join24(meta(run2, now), " \xB7 "),
+      meta: join25(meta(run2, now), " \xB7 "),
       metaText: metaText(run2, now),
       options: optionsBox(items2)
     });
@@ -42178,12 +42208,12 @@ function row(run2, n, now, shape) {
     idTitle: run2.explorationId,
     title: title3,
     titleText: title3,
-    meta: join24(meta(run2, now), " \xB7 "),
+    meta: join25(meta(run2, now), " \xB7 "),
     metaText: metaText(run2, now),
     options: optionsBox(items2)
   });
 }
-function join24(items2, separator2) {
+function join25(items2, separator2) {
   const shown3 = items2.filter((item) => item !== null);
   return html2`${shown3.map((item, index2) => index2 ? html2`${separator2}${item}` : item)}`;
 }
@@ -42209,7 +42239,7 @@ function chatRow(turn3, n, now, shape) {
       mark: mark2,
       shownId: turn3.id,
       title: title3,
-      meta: join24(meta2, " \xB7 "),
+      meta: join25(meta2, " \xB7 "),
       metaText: metaText2,
       options: ""
     });
@@ -42223,7 +42253,7 @@ function chatRow(turn3, n, now, shape) {
     idTitle: turn3.id,
     title: title3,
     titleText: title3,
-    meta: join24(meta2, " \xB7 "),
+    meta: join25(meta2, " \xB7 "),
     metaText: metaText2
   });
 }
@@ -42254,7 +42284,7 @@ function workRow(detail, lease, n, now) {
     mark: workMark(detail),
     shownId: work.workId,
     title: title3,
-    meta: join24(words5, " \xB7 "),
+    meta: join25(words5, " \xB7 "),
     metaText: metaText2,
     options: ""
   });
@@ -48191,7 +48221,7 @@ function claimEvidenceList2(store, planId, claim3) {
 function dataLine(reason, data) {
   return html2`${reason ?? "No reason is recorded."}
 	${data.length ? html2` Its data:
-				${join20(
+				${join21(
     data.map((path) => html2`<code>${path}</code>`),
     ", "
   )}.` : ""}`;
@@ -49001,7 +49031,7 @@ function logRow(row2) {
       { content: row2.command, attrs: { class: "is-mono" } },
       html2`${statusMark({ state: row2.status === "rejected" ? "rejected_operation" : row2.status, label: words2(row2.status) })}${row2.status === "rejected" ? html2`<p class="sc-note">${reasons(row2.response).join(" ")}</p>` : ""}`,
       html2`${row2.actor}${via}`,
-      subjects.length ? join20(subjects.map(subjectLink), " ") : html2`<span class="sc-muted">no subject</span>`,
+      subjects.length ? join21(subjects.map(subjectLink), " ") : html2`<span class="sc-muted">no subject</span>`,
       { content: row2.id, attrs: { class: "is-mono is-muted" } }
     ]
   });
@@ -49790,7 +49820,7 @@ function bulkBar({ planId, csrf }) {
 		hidden
 	>
 		<span class="sc-crumb" data-bulk-count aria-live="polite"></span>
-		${join20(
+		${join21(
     actions.map((name2) => action2(name2)),
     " "
   )}
@@ -49823,7 +49853,7 @@ function testLink(planId, revision, reference2) {
   return owner ? html2`<a class="sc-mono" href="/plans/${owner}#${id2}">${reference2}</a>` : html2`<a class="sc-mono" href="/plans/${planId}@${revision}#${id2}">${reference2}</a>`;
 }
 function ids(values, link2) {
-  return values.length ? join20(values.map(link2), ", ") : html2`<span class="sc-muted">none</span>`;
+  return values.length ? join21(values.map(link2), ", ") : html2`<span class="sc-muted">none</span>`;
 }
 function removeTest(context2, detail, test) {
   const subject = `${detail.planId}@${detail.revision}`;
@@ -50763,7 +50793,7 @@ function findingRefs(detail, reference2) {
   const findings = detail.findings.filter((finding) => finding.assertionIds.includes(reference2));
   if (!findings.length) return "";
   return html2` ·
-	${join20(
+	${join21(
     findings.map(
       (finding) => html2`<a href="${runItemHref(detail.runId, `finding:${finding.id}`)}" data-go>finding ${finding.id}</a>`
     ),
@@ -50889,7 +50919,7 @@ function findingCard(store, detail, finding) {
 						</div>` : ""}
 			<p class="sc-muted sc-note">
 				Assertions
-				${join20(
+				${join21(
     finding.assertionIds.map((id2) => assertionLink(detail.runId, id2)),
     ", "
   )}${finding.requirementIds.length ? ` \xB7 requirements ${finding.requirementIds.join(", ")}` : ""}
@@ -51025,7 +51055,7 @@ function inconclusiveList(detail) {
     kind: "warn",
     content: html2`<p>
 			${plural(rows3.length, "check")} ${rows3.length === 1 ? "is" : "are"} inconclusive:
-			${join20(
+			${join21(
       rows3.map((row2) => html2`${assertionLink(detail.runId, row2.reference)} ${row2.reason}`),
       "; "
     )}
@@ -53107,7 +53137,7 @@ function none3(text3 = "none") {
   return html2`<span class="sc-muted">${text3}</span>`;
 }
 function words4(items2) {
-  return items2.length ? join20(
+  return items2.length ? join21(
     items2.map((item) => html2`<code>${item}</code>`),
     " "
   ) : none3();
@@ -53901,7 +53931,7 @@ function sourcePill(source) {
   return wordMark({ state: source, label: sourceLabel[source], attrs: { "data-source": source } });
 }
 function codes(items2) {
-  return items2.length ? join20(
+  return items2.length ? join21(
     items2.map((item) => html2`<code>${item}</code>`),
     " "
   ) : html2`<span class="sc-muted">none</span>`;
@@ -54157,12 +54187,25 @@ function runsPage(store, params) {
   };
 }
 
+// plugin/src/ui/peer.ts
+import { spawnSync as spawnSync9 } from "node:child_process";
+function peerPid(socket) {
+  if (!socket.remotePort || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(socket.remoteAddress ?? ""))
+    return void 0;
+  const listed2 = spawnSync9("lsof", ["-nP", `-iTCP:${socket.remotePort}`, "-sTCP:ESTABLISHED", "-Fp"], {
+    encoding: "utf8",
+    timeout: 2e3
+  });
+  if (listed2.error || listed2.status !== 0) return void 0;
+  return listed2.stdout.split("\n").filter((line) => line.startsWith("p")).map((line) => Number(line.slice(1))).find((pid) => Number.isInteger(pid) && pid !== process.pid);
+}
+
 // plugin/src/ui/server.ts
 import { createServer } from "node:http";
 import { randomBytes as randomBytes7 } from "node:crypto";
-import { existsSync as existsSync13, readdirSync as readdirSync6, readFileSync as readFileSync17, realpathSync as realpathSync7, statSync as statSync7 } from "node:fs";
+import { existsSync as existsSync13, readdirSync as readdirSync7, readFileSync as readFileSync17, realpathSync as realpathSync7, statSync as statSync7 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { join as join25, resolve as resolve8 } from "node:path";
+import { join as join26, resolve as resolve8 } from "node:path";
 import { mkdirSync as mkdirSync12, rmSync as rmSync11, writeFileSync as writeFileSync7 } from "node:fs";
 var id = "[A-Za-z0-9][A-Za-z0-9_-]{0,95}";
 var chatId = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
@@ -54402,11 +54445,11 @@ data: ${matched.join(",") || "*"}
       if (!isBusy(error)) (options4.log ?? console.error)(`Could not settle work: ${error.message}`);
     }
   }, 1e3);
-  const recipeFolder = join25(workspace2, ".checkmate", "recipes");
+  const recipeFolder = join26(workspace2, ".checkmate", "recipes");
   const recipeFiles2 = () => {
     try {
-      return readdirSync6(recipeFolder).sort().map((name2) => {
-        const file = statSync7(join25(recipeFolder, name2), { throwIfNoEntry: false });
+      return readdirSync7(recipeFolder).sort().map((name2) => {
+        const file = statSync7(join26(recipeFolder, name2), { throwIfNoEntry: false });
         return `${name2}:${file?.size}:${file?.mtimeMs}`;
       }).join(",");
     } catch {
@@ -55290,10 +55333,20 @@ data: ${matched.join(",") || "*"}
       cookie("checkmate_toast", `Stored ${plural(attached.length, "defect")} as tests: ${list5}`, 60)
     ]);
   }
+  function fromClaim(request3) {
+    const pid = peerPid(request3.req.socket);
+    try {
+      return pid !== void 0 && claimProcess(store.workspace, pid) !== void 0;
+    } catch (error) {
+      if (error instanceof ProcessesUnknown) return false;
+      throw error;
+    }
+  }
   function requestQa(request3, form, type, subject) {
     const { actor, cookies } = actorFrom(request3, form);
     const refuse5 = (message2) => actionRefusal(request3, safeBack(form.get("back")), message2);
     if (!actor) return refuse5("Enter your name. Checkmate records it with the work.");
+    if (fromClaim(request3)) return refuse5("A process of a claim cannot request QA work.");
     const chosen = (name2) => type === "qa.plan" ? form.get(name2)?.trim() || void 0 : void 0;
     try {
       const requested = requestQaWork(
@@ -56786,20 +56839,20 @@ data: ${matched.join(",") || "*"}
 
 // plugin/src/cli.ts
 import { mkdirSync as mkdirSync13, readFileSync as readFileSync19, writeFileSync as writeFileSync8 } from "node:fs";
-import { dirname as dirname5, join as join27, resolve as resolve10 } from "node:path";
+import { dirname as dirname5, join as join28, resolve as resolve10 } from "node:path";
 import { constants as constants2 } from "node:sqlite";
 
 // plugin/src/build.ts
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync14, readdirSync as readdirSync7, readFileSync as readFileSync18, realpathSync as realpathSync8, statSync as statSync8 } from "node:fs";
+import { existsSync as existsSync14, readdirSync as readdirSync8, readFileSync as readFileSync18, realpathSync as realpathSync8, statSync as statSync8 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname4, isAbsolute as isAbsolute4, join as join26, resolve as resolve9, sep as sep4 } from "node:path";
+import { dirname as dirname4, isAbsolute as isAbsolute4, join as join27, resolve as resolve9, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var instructionFolders = ["agents", "contracts", "pi", "recipes", "references", "skills"];
 function filesUnder(folder) {
   if (!existsSync14(folder)) return [];
-  return readdirSync7(folder).sort().flatMap((name2) => {
-    const path = join26(folder, name2);
+  return readdirSync8(folder).sort().flatMap((name2) => {
+    const path = join27(folder, name2);
     return statSync8(path).isDirectory() ? filesUnder(path) : [path];
   });
 }
@@ -56807,7 +56860,7 @@ function buildDigest(bundle) {
   const root = dirname4(dirname4(bundle));
   const hash = createHash2("sha256").update(readFileSync18(bundle));
   for (const folder of instructionFolders) {
-    for (const path of filesUnder(join26(root, folder))) {
+    for (const path of filesUnder(join27(root, folder))) {
       hash.update(path.slice(root.length)).update(readFileSync18(path));
     }
   }
@@ -56830,10 +56883,10 @@ function versionLines(version3, bundle, env) {
   return env.CHECKMATE_HARNESS?.trim() === "pi" ? [...lines2, ...piCopyWarnings(bundle, env, process.cwd())] : lines2;
 }
 function piDeclarations(env, cwd) {
-  const agentDirectory = env.PI_CODING_AGENT_DIR?.trim() || join26(homedir3(), ".pi", "agent");
+  const agentDirectory = env.PI_CODING_AGENT_DIR?.trim() || join27(homedir3(), ".pi", "agent");
   const files3 = [
-    ["global", join26(agentDirectory, "settings.json")],
-    ["project", join26(cwd, ".pi", "settings.json")]
+    ["global", join27(agentDirectory, "settings.json")],
+    ["project", join27(cwd, ".pi", "settings.json")]
   ];
   return files3.flatMap(([scope, file]) => {
     if (!existsSync14(file)) return [];
@@ -56849,7 +56902,7 @@ function piDeclarations(env, cwd) {
 }
 function packageRootOf(file) {
   let folder = dirname4(file);
-  while (!existsSync14(join26(folder, "package.json")) && dirname4(folder) !== folder) folder = dirname4(folder);
+  while (!existsSync14(join27(folder, "package.json")) && dirname4(folder) !== folder) folder = dirname4(folder);
   return folder;
 }
 function piCopyWarnings(bundle, env, cwd) {
@@ -59685,7 +59738,7 @@ function commandHelp(argv) {
   return { ...refused("invalid_request", "checkmate", unknownCommand(words5)), data: { usage: [] } };
 }
 function version() {
-  const manifest = JSON.parse(readFileSync19(join27(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
+  const manifest = JSON.parse(readFileSync19(join28(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
   return versionLines(manifest.version, import.meta.url, process.env).join("\n");
 }
 function readJson2(text3) {
@@ -59917,7 +59970,7 @@ async function main(argv) {
 
 // cli/src/main.ts
 import { readFileSync as readFileSync20 } from "node:fs";
-import { join as join28 } from "node:path";
+import { join as join29 } from "node:path";
 
 // plugin/src/action-mcp.ts
 import { createInterface as createInterface4 } from "node:readline";
@@ -59979,7 +60032,7 @@ async function serveActions() {
 
 // cli/src/main.ts
 function version2() {
-  const manifest = join28(pluginRoot, ".claude-plugin", "plugin.json");
+  const manifest = join29(pluginRoot, ".claude-plugin", "plugin.json");
   return versionLines(
     JSON.parse(readFileSync20(manifest, "utf8")).version,
     import.meta.url,

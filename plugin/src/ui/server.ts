@@ -161,6 +161,8 @@ import { runsPage } from './screens/runs.ts'
 import type { WorkPageState } from './screens/work.ts'
 import type { WorkQaExecute } from '../types.ts'
 import { requestQaWork, type QaType } from '../qa-work.ts'
+import { claimProcess, ProcessesUnknown } from '../processes.ts'
+import { peerPid } from './peer.ts'
 import { emptyWorkState, testFieldNames, workPage } from './screens/work.ts'
 import { forgetClaimToken, heldToken, keepClaimToken } from './work-claims.ts'
 import { formReply, jsonReply, replyField, workFormOf } from './work-forms.ts'
@@ -1445,10 +1447,21 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		])
 	}
 
+	function fromClaim(request: Request) {
+		const pid = peerPid(request.req.socket)
+		try {
+			return pid !== undefined && claimProcess(store.workspace, pid) !== undefined
+		} catch (error) {
+			if (error instanceof ProcessesUnknown) return false
+			throw error
+		}
+	}
+
 	function requestQa(request: Request, form: URLSearchParams, type: QaType, subject: string) {
 		const { actor, cookies } = actorFrom(request, form)
 		const refuse = (message: string) => actionRefusal(request, safeBack(form.get('back')), message)
 		if (!actor) return refuse('Enter your name. Checkmate records it with the work.')
+		if (fromClaim(request)) return refuse('A process of a claim cannot request QA work.')
 		const chosen = (name: string) => (type === 'qa.plan' ? form.get(name)?.trim() || undefined : undefined)
 		try {
 			const requested = requestQaWork(

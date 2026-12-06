@@ -13,12 +13,12 @@ import { fakeClaude, type FakeReplies } from '../claude.ts'
 import { actor, target } from '../support.ts'
 import { event, openTest } from '../explorations.ts'
 import { addEvent, explorationEvents, explorationWork, openExploration } from '../../plugin/src/explorations.ts'
-import { closeStore, completed, openStore, write } from '../../plugin/src/store.ts'
+import { closeStore, completed, execute, openStore, write } from '../../plugin/src/store.ts'
 import { openPlan } from '../../plugin/src/plans.ts'
 import { startFollow, workItems } from '../../plugin/src/explorers.ts'
 import { workSteps } from '../../plugin/src/work.ts'
 import { endOwned } from '../../plugin/src/processes.ts'
-import { owe, owedCleanups, settleCleanups } from '../../plugin/src/resets.ts'
+import { hookChildArgs, owe, owedCleanups, settleCleanups } from '../../plugin/src/resets.ts'
 import { defaultClaimSeconds, defaultServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
 
@@ -840,20 +840,20 @@ test('A read ends no process. The recover command and a late stop end the proces
 	await gone([second.testers.a1], 3000)
 })
 
-test('One process owns a cleanup command while it can still run: a second settler starts no second command and reports it, also when the command ignores its stop signal after its time limit — a cleanup command that runs twice.', async ({
+test('A bounded cleanup ends a command that ignores SIGTERM, and a second settler cannot run it while its owner is alive.', async ({
 	t,
 }) => {
 	const workspace = directory(t)
 	const opened = store(t, workspace)
 	const ran = join(workspace, 'ran.txt')
 	const timedOut = join(workspace, 'timed-out')
-	const release = join(workspace, 'release-hook')
+	const pid = join(workspace, 'cleanup.pid')
 	// A shell sets its trap at once. A node hook sets its handler only after node starts, which can take longer
 	// than the time limit on a loaded machine: the signal then ends the hook instead of being ignored.
-	const hook = `trap 'touch "$1"' TERM; echo ran >> "$2"; while [ ! -e "$3" ]; do sleep 0.05; done`
+	const hook = `trap 'touch "$1"' TERM; echo $$ > "$3"; echo ran >> "$2"; while :; do sleep 0.05; done`
 	const reset = {
 		owner: 'checkmate',
-		cleanup: ['/bin/sh', '-c', hook, 'hook', timedOut, ran, release],
+		cleanup: ['/bin/sh', '-c', hook, 'hook', timedOut, ran, pid],
 		timeoutSeconds: 1,
 	}
 	owe(opened, 'x-1', reset as Parameters<typeof owe>[2], 'lease-1')
@@ -866,20 +866,63 @@ test('One process owns a cleanup command while it can still run: a second settle
 		console.log(JSON.stringify(failures))`
 	const child = spawn(process.execPath, ['--input-type=module', '-e', settle], {
 		cwd: workspace,
+		env: { ...process.env, CHECKMATE_TEST_HOOK_GRACE_MS: '100' },
 		stdio: ['ignore', 'pipe', 'inherit'],
 	})
+	let output = ''
+	child.stdout.on('data', (part) => (output += part))
 	const owner = once(child, 'close')
 	try {
-		await until(() => existsSync(timedOut), 'The cleanup command did not receive its timeout signal.')
+		await until(() => existsSync(ran), 'The cleanup command did not start.')
 		const failures = settleCleanups(opened, ['x-1'])
 		assert.match(failures.join(' '), /^x-1: cleanup .* still runs: process \d+ runs it$/)
-		assert.equal(owedCleanups(opened).length, 1)
-	} finally {
-		writeFileSync(release, '')
+		await until(() => child.exitCode !== null, 'The cleanup did not return after its time limit.', 12000)
 		const [code] = await owner
 		assert.equal(code, 0)
+		assert.ok(existsSync(timedOut), 'The cleanup command did not receive SIGTERM.')
+		assert.match(output, /timed out after 1 seconds/)
+		assert.equal(alive(Number(readFileSync(pid, 'utf8'))), false)
+		assert.equal(owedCleanups(opened).length, 1)
+	} finally {
+		if (existsSync(pid)) {
+			const running = Number(readFileSync(pid, 'utf8'))
+			if (alive(running)) process.kill(running, 'SIGKILL')
+		}
+		await owner
 	}
 	assert.equal(readFileSync(ran, 'utf8'), 'ran\n')
+})
+
+test('A delayed cleanup helper skips a debt that recovery settled after its original owner died.', ({ t }) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	const command = ['/bin/sh', '-c', 'echo ran >> cleaned.log']
+	const leaseId = 'lease-1'
+	const token = 'orphan'
+	owe(opened, 'x-1', { owner: 'checkmate', cleanup: command } as Parameters<typeof owe>[2], leaseId)
+	const [debt] = owedCleanups(opened)
+	execute(
+		opened,
+		"INSERT OR REPLACE INTO meta (key, value) VALUES ('cleanupOwed', ?)",
+		JSON.stringify([{ ...debt, settling: { token, pid: 0, born: null } }])
+	)
+	assert.deepEqual(settleCleanups(opened, ['x-1']), [])
+	assert.deepEqual(owedCleanups(opened), [])
+	const stale = spawnSync(process.execPath, [binary, ...hookChildArgs], {
+		cwd: workspace,
+		encoding: 'utf8',
+		input: JSON.stringify({
+			phase: 'cleanup',
+			workspace,
+			command,
+			marker: debt.marker,
+			seconds: 1,
+			token,
+			leaseId,
+		}),
+	})
+	assert.equal(stale.status, 0, stale.stderr)
+	assert.equal(readFileSync(join(workspace, 'cleaned.log'), 'utf8'), 'ran\n')
 })
 
 test('A cleanup that settles keeps a debt that another process added while its command ran — a stale list that erases the debt of a new test.', async ({

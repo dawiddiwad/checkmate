@@ -10,7 +10,7 @@ import { fakeClaude, type FakeReplies } from '../claude.ts'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
 import type { Services } from '../../plugin/src/types.ts'
-import { endLostHooks, recordPrepared, releaseResources, requestLeases } from '../../plugin/src/leases.ts'
+import { endLostHooks, leaseRules, recordPrepared, releaseResources, requestLeases } from '../../plugin/src/leases.ts'
 import { cancelWork, releaseWork, settleWork, takeWork } from '../../plugin/src/work.ts'
 
 type Row = Record<string, string | number | null>
@@ -299,7 +299,7 @@ test('L2 L6: a second work on an instance whose reset is a command waits for the
 test('L1: a request is granted all or nothing — a free slot with one of two free accounts waits, and no lease of that request is granted.', async ({
 	t,
 }) => {
-	const { ok, explore, claim, lease, granted, steps } = await leased(t, [
+	const { ok, explore, claim, lease, granted, steps, opened } = await leased(t, [
 		'--data',
 		'environment',
 		'--policy',
@@ -318,7 +318,8 @@ test('L1: a request is granted all or nothing — a free slot with one of two fr
 			['account', 'acc1'],
 		]
 	)
-	const waiting = await lease(await claim(large.workId))
+	const token = await claim(large.workId)
+	const waiting = await lease(token)
 	assert.equal(waiting.body.lease, 'waiting', waiting.output)
 	assert.deepEqual(waiting.body.waitsFor, [
 		`Work ${small.workId} holds account acc1 of shop/local. Wait for the work, or stop it: checkmate work cancel ${small.workId} --reason "<why>".`,
@@ -332,6 +333,12 @@ test('L1: a request is granted all or nothing — a free slot with one of two fr
 			['account', 'requested'],
 		]
 	)
+	await ok('work', 'cancel', small.workId, '--reason', 'The account is free.')
+	await granted(token)
+	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'work')
+	assert.deepEqual(leaseRules(opened(), large.explorationId, 1), [
+		'Leased account: acc2. Use only this account. No other test uses it now. Its secrets are with the host, under: SHOP_ACC2.',
+	])
 })
 
 test('L1 L2: two processes that ask at the same time for the last slot get one grant and one wait, and the prepare command runs once.', async ({
@@ -347,6 +354,42 @@ test('L1 L2: two processes that ask at the same time for the last slot get one g
 	assert.equal(lines('prepared.log').length, 1)
 	const [count] = await query("SELECT count(*) AS n FROM lease_events WHERE step = 'granted'")
 	assert.equal(count.n, 1)
+})
+
+test('A new one-slot profile limits simultaneous grants of work pinned to an earlier profile.', async ({ t }) => {
+	const { ok, explore, claim, lease } = await leased(t, [
+		'--data',
+		'environment',
+		'--policy',
+		'Test data is isolated.',
+	])
+	const a = await explore('p1')
+	const b = await explore('p2')
+	const tokens = [await claim(a.workId), await claim(b.workId)]
+	await ok('setup', '--target', 'shop', ...reset)
+	const reasons = await Promise.all(tokens.map(lease))
+	for (const result of reasons) assert.equal(result.code, 0, result.output)
+	assert.deepEqual(reasons.map(({ body }) => body.lease).sort(), ['granted', 'waiting'])
+})
+
+test('An earlier grant with two accounts assigns each tester one account after the profile changes.', async ({ t }) => {
+	const { ok, explore, claim, granted, opened } = await leased(t, [
+		'--data',
+		'environment',
+		'--policy',
+		'Test data is isolated.',
+	])
+	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'tester')
+	for (const id of ['one', 'two']) await ok('target', 'resource', 'add', 'shop', 'local', 'account', id)
+	const work = await explore('p1', '--explorers', '2')
+	await granted(await claim(work.workId))
+	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'work')
+	const store = opened()
+	store.db.exec('DROP TRIGGER lease_events_update')
+	store.db.exec("UPDATE lease_events SET detail = json_remove(detail, '$.perTester') WHERE step = 'granted'")
+	assert.deepEqual(leaseRules(store, work.explorationId, 1), [
+		'Leased account: two. Use only this account. No other test uses it now.',
+	])
 })
 
 test('L3: each end of a claim releases its leases in the transaction of that event — finish, fail, cancel, expiry, take over, and give back.', async ({
@@ -471,7 +514,10 @@ test('L4: an expired claim with a prepare hook, a process record, or an owed cle
 	)
 	const failed = await run('work', 'recover')
 	assert.equal(failed.code, 1, failed.output)
-	assert.match(failed.body.reasons.join(' '), new RegExp(`${lost.explorationId}: cleanup .* exited 4`))
+	assert.match(
+		failed.body.reasons.join(' '),
+		new RegExp(`${lost.explorationId}: The cleanup command .* exited with code 4`)
+	)
 
 	rmSync(join(workspace, 'cleanup.fail'))
 	const recovered = await ok('work', 'recover')
@@ -800,19 +846,34 @@ test('The end of a prepare command whose grant was given back is not applied to 
 	assert.deepEqual([done.status, done.data.lease, done.data.facts], ['completed', 'granted', 'new data'])
 })
 
-test('A follow-up tester gets the leased account of the follow-up grant, which replaces the account of the first turn — a follow-up that uses an account that another test holds now.', async ({
+test('A follow-up tester gets fresh data, prepare facts, and the leased account of its own grant after the first cleanup.', async ({
 	t,
 }) => {
 	const question = { kind: 'question', id: 'Q1', question: 'Does the promotion replace loyalty?' }
-	const { ok, host, explore } = await leased(
-		t,
-		['--data', 'environment', '--policy', 'The fixture keeps no records.'],
-		{ builtin: true, replies: { rules: [rule], recorder: [question] } }
+	const { workspace, ok, host, explore, lines } = await leased(t, [...reset, ...cleanup], {
+		builtin: true,
+		replies: { rules: [rule], recorder: [question] },
+	})
+	writeFileSync(
+		join(workspace, 'prepare.mjs'),
+		`import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+		const count = existsSync('prepared.log') ? readFileSync('prepared.log', 'utf8').trim().split('\\n').length : 0
+		const fixture = 'fixture-' + (count + 1)
+		appendFileSync('prepared.log', fixture + '\\n')
+		writeFileSync('fixture', fixture)
+		console.log(fixture)`
+	)
+	writeFileSync(
+		join(workspace, 'cleanup.mjs'),
+		`import { appendFileSync, readFileSync, unlinkSync } from 'node:fs'
+		appendFileSync('cleaned.log', readFileSync('fixture', 'utf8') + '\\n')
+		unlinkSync('fixture')`
 	)
 	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'tester')
 	for (const id of ['acc1', 'acc2']) await ok('target', 'resource', 'add', 'shop', 'local', 'account', id)
 	const work = await explore('p1', '--explorers', '1')
 	assert.equal((await ok('explore', 'wait', work.explorationId, '--timeout', '60')).state, 'completed')
+	await until(() => lines('cleaned.log').includes('fixture-1'), 'The first cleanup did not run.')
 	// The fake host gives each call once, so each turn reads its own calls.
 	const prompts = (role: string) =>
 		host
@@ -842,9 +903,10 @@ test('A follow-up tester gets the leased account of the follow-up grant, which r
 	assert.ok(brief, 'The follow-up tester did not start.')
 	assert.match(
 		brief,
-		/A leased resource that an earlier turn gave you is not yours now\. Do not use it\. These lines are for this turn:\nLeased account: acc2\. Use only this account\./
+		/These lines are for this turn:\nFacts for this run \(from the prepare command, not secrets\): fixture-2\nLeased account: acc2\. Use only this account\./
 	)
-	assert.doesNotMatch(brief, /acc1|This turn gives you no leased resource/)
+	assert.doesNotMatch(brief, /fixture-1|acc1|This turn gives you no leased resource/)
+	await until(() => lines('cleaned.log').includes('fixture-2'), 'The follow-up cleanup did not run.')
 })
 
 test('A follow-up whose grant has only a slot tells the tester that the account of the first turn is not its own now — a follow-up that uses an account that the rules no longer give it.', async ({

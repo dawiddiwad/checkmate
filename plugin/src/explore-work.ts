@@ -102,16 +102,16 @@ export function launchHarness(store: Store, work: WorkBody): Harness | undefined
 }
 
 // An exploration needs a slot of its instance and the accounts of its testers. Its grant prepares the data.
-// A follow-up continues on the data of its exploration, so its grant prepares nothing.
 export function exploreNeeds(store: Store, work: WorkBody): LeaseNeed {
 	const { explorationId } = work.input as WorkQaExplore | WorkQaFollow
 	const row = explorationRow(store, explorationId)
 	return {
 		targetId: row.target_id,
 		instanceId: row.instance_id,
+		build: row.build,
 		testers: startOf(explorationEvents(store, explorationId))?.explorers ?? 1,
 		markerId: explorationId,
-		prepares: work.type === 'qa.explore',
+		prepares: true,
 		reset: targetRevision(store, row.target_id, row.target_revision).profile.reset,
 	}
 }

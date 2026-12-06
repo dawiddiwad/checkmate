@@ -37,7 +37,15 @@
 	color: var(--ink);
 }
 .e84-cell--pass::before {
-	content: '█' / '';
+	content: '' / '';
+	display: block;
+	width: 1ch;
+	height: 0.75em;
+	border-left: 1ch solid;
+	box-sizing: border-box;
+}
+.e84-board--text .e84-cell--pass::before {
+	width: calc(1ch + 0.12em);
 }
 .e84-cell--run::before {
 	content: '▒' / '';

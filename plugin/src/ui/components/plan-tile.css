@@ -1,12 +1,19 @@
 .e84-frame__scroll > .e84-plans[data-region] {
-	flex: 1 0 auto;
+	flex: 1 1 0;
+	min-height: 0;
 	gap: 0;
 	margin-inline: calc(-1 * var(--e84-pad));
 }
 .e84-plans__list {
 	--e84-cols: 22px 16ch 180px minmax(0, 1fr) 150px 120px 56px 56px;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
+}
+.e84-plans__list > * {
+	flex-shrink: 0;
 }
 .e84-planrow__head > .e84-planrow__board {
 	display: block;
@@ -129,9 +136,7 @@
 	text-transform: none;
 }
 .e84-plans > .e84-frame__foot {
-	position: sticky;
-	bottom: 0;
-	background: var(--glass);
+	flex: none;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0 var(--space-4);
@@ -148,6 +153,11 @@
 @media (max-width: 900px) {
 	.e84-head {
 		flex-wrap: wrap;
+	}
+	.e84-frame__scroll > .e84-plans[data-region],
+	.e84-plans__list {
+		flex: 0 0 auto;
+		overflow: visible;
 	}
 }
 @media (max-width: 760px) {

@@ -187,14 +187,13 @@
 .e84-frame__scroll > * {
 	flex-shrink: 0;
 }
-.e84-frame__scroll.is-more::after {
+.e84-frame.is-more::after {
 	content: '▼ More' / '';
-	position: sticky;
+	position: absolute;
+	right: var(--space-6);
 	bottom: 0;
-	z-index: 3;
-	align-self: flex-end;
-	flex-shrink: 0;
-	padding: 0 var(--space-2);
+	transform: translateY(calc(50% + 2 * var(--line)));
+	padding: 0 var(--pad-key);
 	background: var(--glass);
 	color: var(--muted);
 }

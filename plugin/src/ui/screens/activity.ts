@@ -242,8 +242,10 @@ function workRow(detail: WorkDetail, lease: 'granted' | 'waiting' | null, n: num
 	const href = `/work/${work.workId}`
 	const title = `${work.type} · ${work.subject}`
 	const holder = claim ? claim.consumer : routeText(detail.route)
-	const rest = [...leaseWords(lease), ...(claim ? claimWords(detail, now) : [])].join(' · ')
-	const metaText = [holder, `requested ${work.requestedAt}`, ...(rest ? [rest] : [])].join(' · ')
+	const claimed = claim ? claimWords(detail, now) : []
+	const expiry = claimed.filter((words) => words.startsWith('expires'))
+	const rest = [...leaseWords(lease), ...expiry.reverse(), ...claimed.filter((words) => !expiry.includes(words))]
+	const metaText = [holder, `requested ${work.requestedAt}`, ...rest].join(' · ')
 	return tableRow({
 		attrs: {
 			id: `work-row-${n}`,
@@ -262,7 +264,7 @@ function workRow(detail: WorkDetail, lease: 'granted' | 'waiting' | null, n: num
 			{ content: html`<span class="e84-activity__what">${title}</span>`, attrs: { title } },
 			{
 				content: html`<span class="e84-activity__who">${holder} · requested ${ago(work.requestedAt, now)}</span
-					>${rest ? html`<span class="e84-activity__rest">${rest}</span>` : ''}`,
+					>${rest.length ? html`<span class="e84-activity__rest">${rest.map((words) => html`<span>${words}</span>`)}</span>` : ''}`,
 				attrs: { title: metaText },
 			},
 		],

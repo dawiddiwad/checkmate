@@ -202,7 +202,7 @@ export function homePage(store: Store): Page {
 			${banner} ${totals} ${frame({ title: 'Keys', body: keys })}
 		</aside>`,
 		body: html`<div class="e84-plans" data-region="home">
-			<div class="e84-plans__list" role="list" aria-label="Plans" data-list>
+			<div class="e84-plans__list" role="list" aria-label="Plans" data-list data-scroll-inner>
 				${planRowHead}
 				${listed.map(({ plan, review }, index) => row(review, plan, runDefects.get(plan.planId) ?? 0, index))}${newChangeRow(
 					{ index: reviews.length }

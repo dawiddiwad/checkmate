@@ -94,7 +94,7 @@ export function rationaleField(
 	placeholder: string,
 	missing = 'Write a rationale. Checkmate records it with your decision.'
 ) {
-	return html`${field({ id: 'rationale', label: 'Rationale', control: textArea({ id: 'rationale', name: 'rationale', rows: 4, value: state.values.rationale ?? '', attrs: { required: true, 'data-rationale': true, placeholder: placeholder, 'data-missing': missing } }) })}`
+	return html`${field({ id: 'rationale', label: 'Rationale', help: 'The decision options are available when you write a rationale.', control: textArea({ id: 'rationale', name: 'rationale', rows: 4, value: state.values.rationale ?? '', attrs: { required: true, 'data-rationale': true, placeholder: placeholder, 'data-missing': missing } }) })}`
 }
 
 function confirmStep(context: Context, verdict: Verdict, state: FormState) {

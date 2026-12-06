@@ -342,7 +342,7 @@ test('A factory.prepare work finished from its form gives the waiting QA lease i
 	const [prepare] = await works('factory.prepare')
 	const { marker } = JSON.parse(String(prepare.body)).input as { marker: string }
 	const { page, at } = await browserPage(t, url)
-	const sentence = `Factory prepares the data: work ${prepare.work_id} (factory.prepare) is requested.`
+	const sentence = `Work ${qa.workId} holds a slot of shop/local. It waits for Factory to prepare the data: work ${prepare.work_id} (factory.prepare) is requested.`
 	await page.goto(at('/activity'))
 	const held = page.getByRole('table', { name: 'Held leases' })
 	assert.ok((await held.innerText()).replace(/\s+/g, ' ').includes(sentence), await held.innerText())

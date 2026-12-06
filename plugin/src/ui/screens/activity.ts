@@ -23,7 +23,7 @@ import { listHref, listState, pageTrail, pager } from '../lists.ts'
 import {
 	causeText,
 	claimWords,
-	preparingText,
+	holdWithLink,
 	resourceWords,
 	routeText,
 	unitWords,
@@ -283,8 +283,10 @@ function leasesSection(store: Store, board: LeaseBoard, now: number) {
 		leaseRow(`lease-held-${n}`, `lease:${item.leaseId}`, item.workId, [
 			html`${item.type} · ${item.subject}`,
 			html`${resourceWords(item)} of
-			${item.targetId}/${item.instanceId}${item.holds === 'held' ? '' : html`<br />${item.text}`}${
-				preparingText(store, item) ? html`<br />${preparingText(store, item)}` : ''
+			${item.targetId}/${item.instanceId}${
+				item.holds === 'held' && !item.prepareWork
+					? ''
+					: html`<br />${holdWithLink(item.text, item.prepareWork)}`
 			}`,
 			muted(html`${item.consumer ?? 'unknown'} · ${item.grantedAt ? ago(item.grantedAt, now) : 'not granted'}`),
 		])

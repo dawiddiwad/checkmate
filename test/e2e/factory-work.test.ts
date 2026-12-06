@@ -766,6 +766,28 @@ test('F5 F6: the debt of a Factory grant is its cleanup — no cleanup while a p
 		`Work ${third.workId} gave back a slot of shop/local, and Factory has not cleaned the data of ${third.explorationId}: work ${fourth.work_id} (factory.cleanup) is requested. Factory finishes it. A person can take it in the review UI, or drop the cleanup: checkmate work cancel ${fourth.work_id} --reason "<why>".`,
 	])
 	assert.equal((await query("SELECT count(*) AS n FROM work WHERE type = 'factory.prepare'"))[0].n, 3)
+
+	// A live grant that waits for Factory says so, and after a prepare that ended with no data, how to free the slot.
+	assert.equal((await finish(await claim(String(fourth.work_id), 'dev'), { status: 'completed' })).code, 0)
+	assert.equal((await lease(regrant)).body.lease, 'preparing')
+	const pending = (await works('factory.prepare')).at(-1)!
+	const holding = `Work ${third.workId} holds a slot of shop/local. It waits for Factory to prepare the data: work ${pending.work_id} (factory.prepare)`
+	const slotHold = async () =>
+		((await ok(['work', 'show', third.workId])).leases as Array<{ kind: string; hold: string | null }>)
+			.filter((item) => item.kind === 'slot')
+			.at(-1)!.hold
+	assert.deepEqual(
+		(await held()).map((item) => item.text),
+		[`${holding} is requested.`]
+	)
+	assert.equal(await slotHold(), `${holding} is requested.`)
+	await ok(['work', 'cancel', String(pending.work_id), '--reason', 'No seed today.'])
+	const ended = `${holding} ended as cancelled. The next lease request of work ${third.workId} gives the slot back. To free it now: checkmate work cancel ${third.workId} --reason "<why>".`
+	assert.deepEqual(
+		(await held()).map((item) => item.text),
+		[ended]
+	)
+	assert.equal(await slotHold(), ended)
 })
 
 test('F5: a failed cleanup never frees the slot — a cleanup reply with status failed is refused and keeps the claim, a failed and an expired cleanup leave the hold and are requested again, and only a completed cleanup or the cancel of a person frees the slot.', async ({

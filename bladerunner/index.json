@@ -1,0 +1,572 @@
+[
+  {
+    "screen": "chat-live",
+    "route": "/chats/6b8d6ceb-f987-43f9-9785-531635e37a9f",
+    "design": "ScreenPlanChats",
+    "files": {
+      "crt": "chat-live--crt.png",
+      "contrast": "chat-live--contrast.png",
+      "plain": "chat-live--plain.png"
+    }
+  },
+  {
+    "screen": "chats",
+    "route": "/chats",
+    "design": "ScreenPlanChats",
+    "files": {
+      "crt": "chats--crt.png",
+      "contrast": "chats--contrast.png",
+      "plain": "chats--plain.png"
+    }
+  },
+  {
+    "screen": "permissions",
+    "route": "/permissions",
+    "design": "ScreenPermissions",
+    "files": {
+      "crt": "permissions--crt.png",
+      "contrast": "permissions--contrast.png",
+      "plain": "permissions--plain.png"
+    }
+  },
+  {
+    "screen": "activity",
+    "route": "/activity",
+    "design": "ScreenActivity",
+    "files": {
+      "crt": "activity--crt.png",
+      "contrast": "activity--contrast.png",
+      "plain": "activity--plain.png"
+    }
+  },
+  {
+    "screen": "plans",
+    "route": "/",
+    "design": "ScreenPlans",
+    "files": {
+      "crt": "plans--crt.png",
+      "contrast": "plans--contrast.png",
+      "plain": "plans--plain.png"
+    }
+  },
+  {
+    "screen": "setup",
+    "route": "/setup",
+    "design": "ScreenTargets",
+    "files": {
+      "crt": "setup--crt.png",
+      "contrast": "setup--contrast.png",
+      "plain": "setup--plain.png"
+    }
+  },
+  {
+    "screen": "new",
+    "route": "/new",
+    "design": "ScreenNewRequest",
+    "files": {
+      "crt": "new--crt.png",
+      "contrast": "new--contrast.png",
+      "plain": "new--plain.png"
+    }
+  },
+  {
+    "screen": "actor",
+    "route": "/actor",
+    "design": "SetupRow",
+    "files": {
+      "crt": "actor--crt.png",
+      "contrast": "actor--contrast.png",
+      "plain": "actor--plain.png"
+    }
+  },
+  {
+    "screen": "plan-needs",
+    "route": "/plans/checkout?view=needs",
+    "design": "ScreenNeedsYou",
+    "files": {
+      "crt": "plan-needs--crt.png",
+      "contrast": "plan-needs--contrast.png",
+      "plain": "plan-needs--plain.png"
+    }
+  },
+  {
+    "screen": "plan-all",
+    "route": "/plans/checkout?view=all",
+    "design": "ScreenNeedsYou",
+    "files": {
+      "crt": "plan-all--crt.png",
+      "contrast": "plan-all--contrast.png",
+      "plain": "plan-all--plain.png"
+    }
+  },
+  {
+    "screen": "plan-item",
+    "route": "/plans/checkout?view=needs&item=g:G2",
+    "design": "ScreenItem",
+    "files": {
+      "crt": "plan-item--crt.png",
+      "contrast": "plan-item--contrast.png",
+      "plain": "plan-item--plain.png"
+    }
+  },
+  {
+    "screen": "plan-expired-oracle",
+    "route": "/plans/coupons?view=needs",
+    "design": "ScreenNeedsYou",
+    "files": {
+      "crt": "plan-expired-oracle--crt.png",
+      "contrast": "plan-expired-oracle--contrast.png",
+      "plain": "plan-expired-oracle--plain.png"
+    }
+  },
+  {
+    "screen": "plan-revision",
+    "route": "/plans/checkout@2",
+    "design": "ScreenPlanOverview",
+    "files": {
+      "crt": "plan-revision--crt.png",
+      "contrast": "plan-revision--contrast.png",
+      "plain": "plan-revision--plain.png"
+    }
+  },
+  {
+    "screen": "plan-rules",
+    "route": "/plans/checkout?view=rules",
+    "design": "ScreenPlanOverview",
+    "files": {
+      "crt": "plan-rules--crt.png",
+      "contrast": "plan-rules--contrast.png",
+      "plain": "plan-rules--plain.png"
+    }
+  },
+  {
+    "screen": "plan-rule",
+    "route": "/plans/checkout?view=rule:R2",
+    "design": "ScreenPlanOverview",
+    "files": {
+      "crt": "plan-rule--crt.png",
+      "contrast": "plan-rule--contrast.png",
+      "plain": "plan-rule--plain.png"
+    }
+  },
+  {
+    "screen": "plan-history",
+    "route": "/plans/account@7?history=all#history",
+    "design": "PlanVersion",
+    "files": {
+      "crt": "plan-history--crt.png",
+      "contrast": "plan-history--contrast.png",
+      "plain": "plan-history--plain.png"
+    }
+  },
+  {
+    "screen": "plan-gap",
+    "route": "/plans/checkout@2/gaps/G2",
+    "design": "ScreenItem",
+    "files": {
+      "crt": "plan-gap--crt.png",
+      "contrast": "plan-gap--contrast.png",
+      "plain": "plan-gap--plain.png"
+    }
+  },
+  {
+    "screen": "plan-edit",
+    "route": "/plans/checkout@2/edit",
+    "design": "ScreenNewRequest",
+    "files": {
+      "crt": "plan-edit--crt.png",
+      "contrast": "plan-edit--contrast.png",
+      "plain": "plan-edit--plain.png"
+    }
+  },
+  {
+    "screen": "plan-request",
+    "route": "/plans/checkout/request",
+    "design": "ScreenPlanOverview",
+    "files": {
+      "crt": "plan-request--crt.png",
+      "contrast": "plan-request--contrast.png",
+      "plain": "plan-request--plain.png"
+    }
+  },
+  {
+    "screen": "plan-chats",
+    "route": "/plans/checkout?chat=list",
+    "design": "ScreenPlanChats",
+    "files": {
+      "crt": "plan-chats--crt.png",
+      "contrast": "plan-chats--contrast.png",
+      "plain": "plan-chats--plain.png"
+    }
+  },
+  {
+    "screen": "plan-needs-build",
+    "route": "/plans/catalog-import/request",
+    "design": "ScreenPlanOverview",
+    "files": {
+      "crt": "plan-needs-build--crt.png",
+      "contrast": "plan-needs-build--contrast.png",
+      "plain": "plan-needs-build--plain.png"
+    }
+  },
+  {
+    "screen": "plan-build-requested",
+    "route": "/plans/wishlist/request",
+    "design": "ScreenPlanOverview",
+    "files": {
+      "crt": "plan-build-requested--crt.png",
+      "contrast": "plan-build-requested--contrast.png",
+      "plain": "plan-build-requested--plain.png"
+    }
+  },
+  {
+    "screen": "plan-qa-plan-taken",
+    "route": "/plans/loyalty/request",
+    "design": "ScreenPlanOverview",
+    "files": {
+      "crt": "plan-qa-plan-taken--crt.png",
+      "contrast": "plan-qa-plan-taken--contrast.png",
+      "plain": "plan-qa-plan-taken--plain.png"
+    }
+  },
+  {
+    "screen": "plan-needs-revision",
+    "route": "/plans/gift-cards@1",
+    "design": "ScreenPlanOverview",
+    "files": {
+      "crt": "plan-needs-revision--crt.png",
+      "contrast": "plan-needs-revision--contrast.png",
+      "plain": "plan-needs-revision--plain.png"
+    }
+  },
+  {
+    "screen": "plan-defects-fix",
+    "route": "/plans/gift-wrap@1",
+    "design": "ScreenPlanOverview",
+    "files": {
+      "crt": "plan-defects-fix--crt.png",
+      "contrast": "plan-defects-fix--contrast.png",
+      "plain": "plan-defects-fix--plain.png"
+    }
+  },
+  {
+    "screen": "plan-ready-to-promote",
+    "route": "/plans/shipping@1",
+    "design": "ScreenPlanOverview",
+    "files": {
+      "crt": "plan-ready-to-promote--crt.png",
+      "contrast": "plan-ready-to-promote--contrast.png",
+      "plain": "plan-ready-to-promote--plain.png"
+    }
+  },
+  {
+    "screen": "plan-chat",
+    "route": "/plans/checkout?chat=293966f9-afcd-4cb9-806f-b4a92161677f",
+    "design": "ScreenPlanChats",
+    "files": {
+      "crt": "plan-chat--crt.png",
+      "contrast": "plan-chat--contrast.png",
+      "plain": "plan-chat--plain.png"
+    }
+  },
+  {
+    "screen": "chat-ended",
+    "route": "/chats/32bdcbaa-8d02-47b1-8fb9-9d0d9a8db443",
+    "design": "ScreenPlanChats",
+    "files": {
+      "crt": "chat-ended--crt.png",
+      "contrast": "chat-ended--contrast.png",
+      "plain": "chat-ended--plain.png"
+    }
+  },
+  {
+    "screen": "request-failed",
+    "route": "/requests/R2",
+    "design": "ScreenPlanChats",
+    "files": {
+      "crt": "request-failed--crt.png",
+      "contrast": "request-failed--contrast.png",
+      "plain": "request-failed--plain.png"
+    }
+  },
+  {
+    "screen": "exploration",
+    "route": "/explorations/x-2",
+    "design": "ScreenTesters",
+    "files": {
+      "crt": "exploration--crt.png",
+      "contrast": "exploration--contrast.png",
+      "plain": "exploration--plain.png"
+    }
+  },
+  {
+    "screen": "exploration-lease-wait",
+    "route": "/explorations/x-6",
+    "design": "ScreenTesters",
+    "files": {
+      "crt": "exploration-lease-wait--crt.png",
+      "contrast": "exploration-lease-wait--contrast.png",
+      "plain": "exploration-lease-wait--plain.png"
+    }
+  },
+  {
+    "screen": "exploration-question",
+    "route": "/explorations/x-4/questions/k1/Q1",
+    "design": "ScreenItem",
+    "files": {
+      "crt": "exploration-question--crt.png",
+      "contrast": "exploration-question--contrast.png",
+      "plain": "exploration-question--plain.png"
+    }
+  },
+  {
+    "screen": "exploration-claim",
+    "route": "/explorations/x-2/claims/a1/D1",
+    "design": "ScreenItemDefect",
+    "files": {
+      "crt": "exploration-claim--crt.png",
+      "contrast": "exploration-claim--contrast.png",
+      "plain": "exploration-claim--plain.png"
+    }
+  },
+  {
+    "screen": "exploration-evidence",
+    "route": "/plans/checkout?view=all&item=c:a1/D1&file=0",
+    "design": "EvidenceViewer",
+    "files": {
+      "crt": "exploration-evidence--crt.png",
+      "contrast": "exploration-evidence--contrast.png",
+      "plain": "exploration-evidence--plain.png"
+    }
+  },
+  {
+    "screen": "runs",
+    "route": "/runs",
+    "design": "ScreenRuns",
+    "files": {
+      "crt": "runs--crt.png",
+      "contrast": "runs--contrast.png",
+      "plain": "runs--plain.png"
+    }
+  },
+  {
+    "screen": "run",
+    "route": "/runs/run-7",
+    "design": "ScreenRunDetail",
+    "files": {
+      "crt": "run--crt.png",
+      "contrast": "run--contrast.png",
+      "plain": "run--plain.png"
+    }
+  },
+  {
+    "screen": "run-gap",
+    "route": "/runs/run-7?item=gap:G4",
+    "design": "ScreenRunDetail",
+    "files": {
+      "crt": "run-gap--crt.png",
+      "contrast": "run-gap--contrast.png",
+      "plain": "run-gap--plain.png"
+    }
+  },
+  {
+    "screen": "run-execute",
+    "route": "/runs/run-9",
+    "design": "ScreenRunDetail",
+    "files": {
+      "crt": "run-execute--crt.png",
+      "contrast": "run-execute--contrast.png",
+      "plain": "run-execute--plain.png"
+    }
+  },
+  {
+    "screen": "run-execute-requested",
+    "route": "/runs/run-8",
+    "design": "ScreenRunDetail",
+    "files": {
+      "crt": "run-execute-requested--crt.png",
+      "contrast": "run-execute-requested--contrast.png",
+      "plain": "run-execute-requested--plain.png"
+    }
+  },
+  {
+    "screen": "log",
+    "route": "/log",
+    "design": "ScreenLog",
+    "files": {
+      "crt": "log--crt.png",
+      "contrast": "log--contrast.png",
+      "plain": "log--plain.png"
+    }
+  },
+  {
+    "screen": "permission-decided",
+    "route": "/permissions/x-2/P1",
+    "design": "ScreenPermissions",
+    "files": {
+      "crt": "permission-decided--crt.png",
+      "contrast": "permission-decided--contrast.png",
+      "plain": "permission-decided--plain.png"
+    }
+  },
+  {
+    "screen": "settings-targets",
+    "route": "/settings/targets",
+    "design": "ScreenTargets",
+    "files": {
+      "crt": "settings-targets--crt.png",
+      "contrast": "settings-targets--contrast.png",
+      "plain": "settings-targets--plain.png"
+    }
+  },
+  {
+    "screen": "settings-target",
+    "route": "/settings/targets/shop-local",
+    "design": "ScreenTargets",
+    "files": {
+      "crt": "settings-target--crt.png",
+      "contrast": "settings-target--contrast.png",
+      "plain": "settings-target--plain.png"
+    }
+  },
+  {
+    "screen": "settings-target-leases",
+    "route": "/settings/targets/crm-local",
+    "design": "ScreenTargets",
+    "files": {
+      "crt": "settings-target-leases--crt.png",
+      "contrast": "settings-target-leases--contrast.png",
+      "plain": "settings-target-leases--plain.png"
+    }
+  },
+  {
+    "screen": "settings-recipes",
+    "route": "/settings/recipes",
+    "design": "ScreenRecipes",
+    "files": {
+      "crt": "settings-recipes--crt.png",
+      "contrast": "settings-recipes--contrast.png",
+      "plain": "settings-recipes--plain.png"
+    }
+  },
+  {
+    "screen": "settings-recipe",
+    "route": "/settings/recipes/playwright-cli",
+    "design": "ScreenRecipes",
+    "files": {
+      "crt": "settings-recipe--crt.png",
+      "contrast": "settings-recipe--contrast.png",
+      "plain": "settings-recipe--plain.png"
+    }
+  },
+  {
+    "screen": "settings-harness",
+    "route": "/settings/harness",
+    "design": "ScreenSettingsHarness",
+    "files": {
+      "crt": "settings-harness--crt.png",
+      "contrast": "settings-harness--contrast.png",
+      "plain": "settings-harness--plain.png"
+    }
+  },
+  {
+    "screen": "settings-services",
+    "route": "/settings/services",
+    "design": "none — SetupRow BIOS page",
+    "files": {
+      "crt": "settings-services--crt.png",
+      "contrast": "settings-services--contrast.png",
+      "plain": "settings-services--plain.png"
+    }
+  },
+  {
+    "screen": "work-human-route",
+    "route": "/work/01M95FKKW0BYPZXMSP9PBWHTBC",
+    "design": "none — ScreenItem / ScreenNewRequest pattern",
+    "files": {
+      "crt": "work-human-route--crt.png",
+      "contrast": "work-human-route--contrast.png",
+      "plain": "work-human-route--plain.png"
+    }
+  },
+  {
+    "screen": "work-taken",
+    "route": "/work/01M95FKKW0BYPZXMSP9PBWHTBF",
+    "design": "none — ScreenItem / ScreenNewRequest pattern",
+    "files": {
+      "crt": "work-taken--crt.png",
+      "contrast": "work-taken--contrast.png",
+      "plain": "work-taken--plain.png"
+    }
+  },
+  {
+    "screen": "work-oracle-answer",
+    "route": "/work/01M95EGTJFAV63ERM24JRXNABD",
+    "design": "none — ScreenItem / ScreenNewRequest pattern",
+    "files": {
+      "crt": "work-oracle-answer--crt.png",
+      "contrast": "work-oracle-answer--contrast.png",
+      "plain": "work-oracle-answer--plain.png"
+    }
+  },
+  {
+    "screen": "work-qa-execute",
+    "route": "/work/01M95FKKW0BYPZXMSP9PBWHTCS",
+    "design": "none — ScreenItem / ScreenNewRequest pattern",
+    "files": {
+      "crt": "work-qa-execute--crt.png",
+      "contrast": "work-qa-execute--contrast.png",
+      "plain": "work-qa-execute--plain.png"
+    }
+  },
+  {
+    "screen": "work-factory-fix",
+    "route": "/work/01M95FKKW0BYPZXMSP9PBWHTB7",
+    "design": "none — ScreenItem / ScreenNewRequest pattern",
+    "files": {
+      "crt": "work-factory-fix--crt.png",
+      "contrast": "work-factory-fix--contrast.png",
+      "plain": "work-factory-fix--plain.png"
+    }
+  },
+  {
+    "screen": "work-factory-delivered",
+    "route": "/work/01M95FKKW0BYPZXMSP9PBWHTAW",
+    "design": "none — ScreenItem / ScreenNewRequest pattern",
+    "files": {
+      "crt": "work-factory-delivered--crt.png",
+      "contrast": "work-factory-delivered--contrast.png",
+      "plain": "work-factory-delivered--plain.png"
+    }
+  },
+  {
+    "screen": "work-failed",
+    "route": "/work/01M92PGN529519RBEV3X7VD6G9",
+    "design": "none — ScreenItem / ScreenNewRequest pattern",
+    "files": {
+      "crt": "work-failed--crt.png",
+      "contrast": "work-failed--contrast.png",
+      "plain": "work-failed--plain.png"
+    }
+  },
+  {
+    "screen": "work-expired",
+    "route": "/work/01M95FKKW0BYPZXMSP9PBWHT9D",
+    "design": "none — ScreenItem / ScreenNewRequest pattern",
+    "files": {
+      "crt": "work-expired--crt.png",
+      "contrast": "work-expired--contrast.png",
+      "plain": "work-expired--plain.png"
+    }
+  },
+  {
+    "screen": "work-lease-wait",
+    "route": "/work/01M95FKKW0BYPZXMSP9PBWHTCD",
+    "design": "none — ScreenItem / ScreenNewRequest pattern",
+    "files": {
+      "crt": "work-lease-wait--crt.png",
+      "contrast": "work-lease-wait--contrast.png",
+      "plain": "work-lease-wait--plain.png"
+    }
+  }
+]

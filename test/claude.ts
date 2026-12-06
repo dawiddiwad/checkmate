@@ -1,7 +1,8 @@
 import type { TestContext } from './context.ts'
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { directory, root } from './support.ts'
+import { directory } from './support.ts'
+import { binary } from './e2e/packed-cli.ts'
 
 const script = `#!/usr/bin/env node
 const { appendFileSync, readFileSync, writeFileSync } = require('node:fs')
@@ -258,7 +259,7 @@ export function fakeClaude(t: TestContext, replies: FakeReplies = {}, harness: '
 		CLAUDE_CONFIG_DIR: config,
 		FAKE_CLAUDE_CALL: call,
 		FAKE_CLAUDE_REPLIES: answers,
-		FAKE_CHECKMATE_CLI: join(root, 'plugin', 'bin', 'checkmate.ts'),
+		FAKE_CHECKMATE_CLI: binary,
 	}
 	const called = () => {
 		const lines = existsSync(call) ? readFileSync(call, 'utf8').trim().split('\n') : []

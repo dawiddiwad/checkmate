@@ -1,7 +1,7 @@
 {
 	"$schema": "http://json-schema.org/draft-07/schema#",
 	"$id": "factory-delivery.schema.json",
-	"description": "The reply of a factory.build or factory.fix work: the delivered build, the instance that serves it, and the instance that it replaces.",
+	"description": "The reply of a factory.build or factory.fix work: the delivered build and the new instance that serves it.",
 	"type": "object",
 	"additionalProperties": false,
 	"required": ["build", "instanceId", "instance"],
@@ -14,9 +14,6 @@
 		},
 		"instance": {
 			"$ref": "instance.schema.json"
-		},
-		"replaces": {
-			"$ref": "identifier.schema.json"
 		}
 	}
 }

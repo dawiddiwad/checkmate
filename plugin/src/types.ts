@@ -517,7 +517,6 @@ export type FactoryDelivery = {
 		references?: Array<string>
 		slots?: number
 	}
-	replaces?: string
 }
 
 export type FactoryPrepareReply = {

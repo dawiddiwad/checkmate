@@ -509,7 +509,7 @@ export function retireInstance(
 	)
 }
 
-export function insertRetirement(
+function insertRetirement(
 	store: Store,
 	operationId: string,
 	input: { targetId: string; instanceId: string }

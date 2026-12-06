@@ -26,8 +26,8 @@ function entryStep(store: Store, targetId: string) {
 	return `Start an instance that serves the build. In Entries, give one name=value line for each entry point of ${targetId}: ${entries.join(', ')}.`
 }
 
-const replacesStep =
-	'Give Replaces only when the new instance replaces an active instance. Checkmate retires that instance.'
+const newInstanceStep =
+	'Give a new instance ID and a new build. Checkmate refuses an instance that exists and a build that an instance of the target serves.'
 
 const deliveryFields: WorkField[] = [
 	{ name: 'build', label: 'Build', help: 'The build that the new instance serves.', oneLine: true },
@@ -37,12 +37,6 @@ const deliveryFields: WorkField[] = [
 		name: 'environment',
 		label: 'Environment (optional)',
 		help: 'Say where the instance runs, for example staging.',
-		oneLine: true,
-	},
-	{
-		name: 'replaces',
-		label: 'Replaces (optional)',
-		help: 'The ID of the active instance that this instance replaces.',
 		oneLine: true,
 	},
 ]
@@ -74,7 +68,6 @@ function deliveryReply(values: Record<string, string>): FormReply {
 				entries: parsed.entries,
 				...(value('environment') ? { environment: value('environment') } : {}),
 			},
-			...(value('replaces') ? { replaces: value('replaces') } : {}),
 		},
 	}
 }
@@ -186,7 +179,7 @@ export const workForms: Record<string, WorkForm> = {
 					: `Build plan ${planId} of target ${targetId}. The plan names no build. Give the build that you deliver.`,
 				...(source ? [`Build from ${source}.`] : []),
 				entryStep(store, targetId),
-				replacesStep,
+				newInstanceStep,
 				'Finish. Checkmate records the instance with the build.',
 			]
 		},
@@ -206,7 +199,7 @@ export const workForms: Record<string, WorkForm> = {
 					: []),
 				`Deliver a build that plan ${planId} has not tested.`,
 				entryStep(store, targetId),
-				replacesStep,
+				newInstanceStep,
 				'Finish. Checkmate records the instance with the build. Then QA retests on it.',
 			]
 		},

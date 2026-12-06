@@ -7359,7 +7359,7 @@ function hs(o, { instancePath: t = "", parentData: $, parentDataProperty: z, roo
       let p = { instancePath: t, schemaPath: "#/required", keyword: "required", params: { missingProperty: "instance" }, message: "must have required property 'instance'" };
       e === null ? e = [p] : e.push(p), s++;
     }
-    for (let p in o) if (!(p === "build" || p === "instanceId" || p === "instance" || p === "replaces")) {
+    for (let p in o) if (!(p === "build" || p === "instanceId" || p === "instance")) {
       let i = { instancePath: t, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: p }, message: "must NOT have additional properties" };
       e === null ? e = [i] : e.push(i), s++;
     }
@@ -7391,18 +7391,7 @@ function hs(o, { instancePath: t = "", parentData: $, parentDataProperty: z, roo
         e === null ? e = [i] : e.push(i), s++;
       }
     }
-    if (o.instance !== void 0 && (Q(o.instance, { instancePath: t + "/instance", parentData: o, parentDataProperty: "instance", rootData: O }) || (e = e === null ? Q.errors : e.concat(Q.errors), s = e.length)), o.replaces !== void 0) {
-      let p = o.replaces;
-      if (typeof p == "string") {
-        if (!x.test(p)) {
-          let i = { instancePath: t + "/replaces", schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
-          e === null ? e = [i] : e.push(i), s++;
-        }
-      } else {
-        let i = { instancePath: t + "/replaces", schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-        e === null ? e = [i] : e.push(i), s++;
-      }
-    }
+    o.instance !== void 0 && (Q(o.instance, { instancePath: t + "/instance", parentData: o, parentDataProperty: "instance", rootData: O }) || (e = e === null ? Q.errors : e.concat(Q.errors), s = e.length));
   } else {
     let p = { instancePath: t, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
     e === null ? e = [p] : e.push(p), s++;
@@ -19573,19 +19562,23 @@ function deliveryCheck(store, work, expected, reply2) {
   if (delivery.instance.build !== void 0 && delivery.instance.build.trim() !== build)
     reasons2.push(`The instance serves build ${delivery.instance.build}. The reply gives build ${build}.`);
   try {
-    checkedInstance(store, { targetId, instanceId: delivery.instanceId, instance: { ...delivery.instance, build } });
+    const { stored } = checkedInstance(store, {
+      targetId,
+      instanceId: delivery.instanceId,
+      instance: { ...delivery.instance, build }
+    });
+    if (stored)
+      reasons2.push(
+        `Instance ${targetId}/${delivery.instanceId} exists. A delivery records a new instance. Use a new instance ID.`
+      );
   } catch (error) {
     reasons2.push(messageOf(error));
   }
-  if (delivery.replaces !== void 0) {
-    const active = instanceList(store, targetId).some(
-      (instance) => instance.instanceId === delivery.replaces && !instance.retired
+  const serving = instanceList(store, targetId).find((instance) => instance.build === build);
+  if (serving)
+    reasons2.push(
+      `Instance ${targetId}/${serving.instanceId} serves build ${build} already. Deliver a build that is new.${work.type === "factory.build" ? ` If the build is there, stop the work: checkmate work cancel ${work.workId} --reason "<why>".` : ""}`
     );
-    if (delivery.replaces === delivery.instanceId)
-      reasons2.push(`Instance ${targetId}/${delivery.instanceId} cannot replace itself.`);
-    else if (!active)
-      reasons2.push(`Instance ${targetId}/${delivery.replaces} is not an active instance of ${targetId}.`);
-  }
   return reasons2;
 }
 function deliver(store, work, reply2, operationId) {
@@ -19597,9 +19590,7 @@ function deliver(store, work, reply2, operationId) {
     instanceId: delivery.instanceId,
     instance: { ...delivery.instance, build }
   });
-  if (delivery.replaces !== void 0)
-    insertRetirement(store, operationId, { targetId, instanceId: delivery.replaces });
-  return { planId, targetId, build, instanceId: delivery.instanceId, replaced: delivery.replaces ?? null };
+  return { planId, targetId, build, instanceId: delivery.instanceId };
 }
 function buildCheck(store, work, reply2) {
   return deliveryCheck(store, work, work.input.build, reply2);
@@ -42417,7 +42408,7 @@ function entryStep(store, targetId) {
   const entries2 = targetRequest(store, targetId).entryPoints.map((entry2) => `${entry2.name} (${entry2.kind})`);
   return `Start an instance that serves the build. In Entries, give one name=value line for each entry point of ${targetId}: ${entries2.join(", ")}.`;
 }
-var replacesStep = "Give Replaces only when the new instance replaces an active instance. Checkmate retires that instance.";
+var newInstanceStep = "Give a new instance ID and a new build. Checkmate refuses an instance that exists and a build that an instance of the target serves.";
 var deliveryFields = [
   { name: "build", label: "Build", help: "The build that the new instance serves.", oneLine: true },
   { name: "instanceId", label: "Instance ID", help: "The ID of the new instance, for example b7box.", oneLine: true },
@@ -42426,12 +42417,6 @@ var deliveryFields = [
     name: "environment",
     label: "Environment (optional)",
     help: "Say where the instance runs, for example staging.",
-    oneLine: true
-  },
-  {
-    name: "replaces",
-    label: "Replaces (optional)",
-    help: "The ID of the active instance that this instance replaces.",
     oneLine: true
   }
 ];
@@ -42460,8 +42445,7 @@ function deliveryReply(values) {
       instance: {
         entries: parsed.entries,
         ...value2("environment") ? { environment: value2("environment") } : {}
-      },
-      ...value2("replaces") ? { replaces: value2("replaces") } : {}
+      }
     }
   };
 }
@@ -42567,7 +42551,7 @@ var workForms = {
         build ? `Build ${build} for plan ${planId} of target ${targetId}. Deliver this build and no other.` : `Build plan ${planId} of target ${targetId}. The plan names no build. Give the build that you deliver.`,
         ...source ? [`Build from ${source}.`] : [],
         entryStep(store, targetId),
-        replacesStep,
+        newInstanceStep,
         "Finish. Checkmate records the instance with the build."
       ];
     },
@@ -42583,7 +42567,7 @@ var workForms = {
         ...runIds.length ? [`Fix the defects of the runs ${runIds.join(", ")}. Read each with checkmate run show <runId>.`] : [],
         `Deliver a build that plan ${planId} has not tested.`,
         entryStep(store, targetId),
-        replacesStep,
+        newInstanceStep,
         "Finish. Checkmate records the instance with the build. Then QA retests on it."
       ];
     },

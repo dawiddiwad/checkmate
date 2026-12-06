@@ -8,7 +8,7 @@ import { insertWork, loadWork, ofClaim, openDuplicate, workSubjects } from './wo
 import { noBuiltinFactoryText, routeOf } from './settings.ts'
 import { buildOrder, factoryStates, planClaims } from './journal.ts'
 import { planRequest } from './plans.ts'
-import { checkedInstance, insertInstance, insertRetirement, instanceList } from './targets.ts'
+import { checkedInstance, insertInstance, instanceList } from './targets.ts'
 import { buildWait } from './plan-mode.ts'
 import { mergedClaims, openDefectRuns } from './views.ts'
 
@@ -258,7 +258,8 @@ function messageOf(error: unknown) {
 	return error instanceof Error ? error.message : String(error)
 }
 
-// The checks of a delivered build. A bad reply gives reasons and never throws.
+// The checks of a delivered build. A delivery records a new instance with a build that no instance of the target
+// serves. A bad reply gives reasons and never throws.
 function deliveryCheck(store: Store, work: WorkBody, expected: string | null, reply: unknown) {
 	const { planId, targetId } = work.input as WorkFactoryBuild | WorkFactoryFix
 	if (reply === null)
@@ -280,23 +281,31 @@ function deliveryCheck(store: Store, work: WorkBody, expected: string | null, re
 	if (delivery.instance.build !== undefined && delivery.instance.build.trim() !== build)
 		reasons.push(`The instance serves build ${delivery.instance.build}. The reply gives build ${build}.`)
 	try {
-		checkedInstance(store, { targetId, instanceId: delivery.instanceId, instance: { ...delivery.instance, build } })
+		const { stored } = checkedInstance(store, {
+			targetId,
+			instanceId: delivery.instanceId,
+			instance: { ...delivery.instance, build },
+		})
+		if (stored)
+			reasons.push(
+				`Instance ${targetId}/${delivery.instanceId} exists. A delivery records a new instance. Use a new instance ID.`
+			)
 	} catch (error) {
 		reasons.push(messageOf(error))
 	}
-	if (delivery.replaces !== undefined) {
-		const active = instanceList(store, targetId).some(
-			(instance) => instance.instanceId === delivery.replaces && !instance.retired
+	const serving = instanceList(store, targetId).find((instance) => instance.build === build)
+	if (serving)
+		reasons.push(
+			`Instance ${targetId}/${serving.instanceId} serves build ${build} already. Deliver a build that is new.${
+				work.type === 'factory.build'
+					? ` If the build is there, stop the work: checkmate work cancel ${work.workId} --reason "<why>".`
+					: ''
+			}`
 		)
-		if (delivery.replaces === delivery.instanceId)
-			reasons.push(`Instance ${targetId}/${delivery.instanceId} cannot replace itself.`)
-		else if (!active)
-			reasons.push(`Instance ${targetId}/${delivery.replaces} is not an active instance of ${targetId}.`)
-	}
 	return reasons
 }
 
-// Records the delivered instance with the build, and retires the instance that it replaces, in the finish write.
+// Records the delivered instance with the build in the finish write.
 function deliver(store: Store, work: WorkBody, reply: unknown, operationId: string) {
 	const { planId, targetId } = work.input as WorkFactoryBuild | WorkFactoryFix
 	const delivery = reply as FactoryDelivery
@@ -306,9 +315,7 @@ function deliver(store: Store, work: WorkBody, reply: unknown, operationId: stri
 		instanceId: delivery.instanceId,
 		instance: { ...delivery.instance, build },
 	})
-	if (delivery.replaces !== undefined)
-		insertRetirement(store, operationId, { targetId, instanceId: delivery.replaces })
-	return { planId, targetId, build, instanceId: delivery.instanceId, replaced: delivery.replaces ?? null }
+	return { planId, targetId, build, instanceId: delivery.instanceId }
 }
 
 export function buildCheck(store: Store, work: WorkBody, reply: unknown) {

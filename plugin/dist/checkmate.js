@@ -26099,6 +26099,7 @@ async function driveFollow(store, actor, work, explorationId, env) {
       );
       return;
     }
+    exploredRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId);
     const reply2 = {
       skipped,
       ...workEntryCount(store, explorationId, work.workId) ? {} : { reason: "The recorded sessions of the follow-up gave no entry." }
@@ -29527,6 +29528,7 @@ function finishPhase(store, actor, explorationId, phase, launch) {
   const events = explorationEvents(store, explorationId);
   const reached = phase.events.filter((item) => item.step === "follow-turn" && item.status === "completed").length;
   const row2 = explorationRow(store, explorationId);
+  if (recorded) exploredRevision(store, actor, row2.plan_id, explorationId);
   addOutcome(store, actor, explorationId, {
     step: "followed",
     explorer: null,

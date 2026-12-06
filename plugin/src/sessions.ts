@@ -4,6 +4,7 @@ import { piArgs, piEvent, piResult, resolvePiModelArgs } from './pi.ts'
 import type { Harness } from './pi.ts'
 import { claudeServerArgs, piServerEnv, piServerExtension, piServerTools, type AttachedServer } from './tool-servers.ts'
 import { claudeToolPrefix } from './tool-names.ts'
+import { personCommands } from './actor.ts'
 import { randomBytes } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import {
@@ -42,6 +43,9 @@ export type ChildContext = {
 export type UiFile = { port: number; pid: number; hookToken: string }
 
 export const hookTokenName = 'CHECKMATE_HOOK_TOKEN'
+// Claude Code gives each shell command of a session, and of its sub-agents, the ID of that session. A session
+// claim is pinned to it. Pi has no session path.
+export const claudeSessionName = 'CLAUDE_CODE_SESSION_ID'
 const checkmateActionTools = `${claudeToolPrefix}*`
 const permissionTimeoutSeconds = 600
 const activityTimeoutSeconds = 5
@@ -695,7 +699,7 @@ export function launchChild(
 export type RequestSession = {
 	sessionId: string
 	resume: boolean
-	hook: ChildHook
+	hook: ChildHook | undefined
 	model: string | null
 	checkmate: string
 }
@@ -704,10 +708,10 @@ export const requestHookName = 'request'
 
 export function requestSystemPrompt(checkmate: string, harness: Harness = 'claude') {
 	const workflow = readFileSync(join(pluginRoot, 'references', 'chat-workflow.md'), 'utf8').replace(
-		'- Run `qa execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.',
+		'- Propose `qa execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.',
 		harness === 'pi'
-			? '- Run `qa execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.'
-			: '- Use the configured Claude permissions for `qa execute`. Do not widen them to work around a refusal.'
+			? '- Propose `qa execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.'
+			: '- Propose `qa execute` with the configured Claude permissions. Do not widen them to work around a refusal.'
 	)
 	return [
 		'This conversation comes from the Checkmate web UI.',
@@ -718,17 +722,19 @@ export function requestSystemPrompt(checkmate: string, harness: Harness = 'claud
 		'UI paths: plan /plans/<planId>, revision /plans/<planId>@<revision>, stored test or requirement /plans/<planId>@<revision>#<id>, run /runs/<runId>, exploration /explorations/<explorationId>.',
 		'For a tester question use /plans/<planId>?view=all&item=q%3A<testerId>%2F<questionId>. For a defect use the same path with c%3A instead. For a plan gap use /plans/<planId>@<revision>/gaps/<gapId>. For a run test or finding use /runs/<runId>?item=test%3A<testId> or /runs/<runId>?item=finding%3A<findingId>.',
 		'Use Markdown image syntax for screenshots. Run evidence uses /evidence/<evidenceId>. Exploration claim evidence uses /explorations/<explorationId>/claims/<testerId>/<claimId>/evidence/<zeroBasedIndex>.',
-		`To change a record, use the checkmate command line of this workspace: node '${checkmate.replaceAll("'", "'\\''")}' <command>.`,
+		'You are an agent, not a person. A decision of the oracle, a start or a stop of work, a mode change, a promotion, and a setting are for the person. When you run such a command, Checkmate keeps it as a proposal of this turn and runs nothing. Tell the person what you proposed and why, and that they confirm or dismiss it in the chat. Do not run it again and do not try another way.',
+		`To read or change a record, use the checkmate command line of this workspace: node '${checkmate.replaceAll("'", "'\\''")}' <command>.`,
 		'Run one Checkmate command per shell call, with the full command line above. Do not use a shell variable or the bare name checkmate. Do not chain commands with && or ;, and do not pipe or filter the output. Read the output as printed, or add --json.',
 		'Read a ticket or other source from the workspace folder, by the file name the plan gives. Do not search the disk for it.',
-		'Before you record a gap answer, read the gap question in plan show. Record the answer only when it responds to that question. If it does not, record nothing, say which gap the person means or that none matches, and ask.',
+		'Before you propose a gap answer, read the gap question in plan show. Propose the answer only when it responds to that question. If it does not, propose nothing, say which gap the person means or that none matches, and ask.',
 		'Name files by their path relative to the workspace folder. Never print an absolute path.',
 		`Follow this Checkmate workflow using the command path above:\n${workflow}`,
 	].join(' ')
 }
 
-// Checkmate commands that a chat may run without asking: the read-only ones, and the
-// record writes that the person asks for in chat. Each rule names one exact subcommand.
+// Checkmate commands that a chat may run without asking: the read-only ones, the plan writes of the
+// assistant, and the commands that Checkmate keeps as proposals for a person. Each rule names one exact
+// subcommand.
 const chatReadCommands = [
 	'status',
 	'inbox',
@@ -752,28 +758,20 @@ const chatReadCommands = [
 	'explore wait',
 	'work wait',
 ]
-const chatRecordCommands = [
-	'gap answer',
-	'plan edit',
-	'plan revise',
-	'plan save',
-	'plan adopt-gaps',
-	'plan approve',
-	'plan reject',
-	'result accept',
-	'result reject',
-	'claim accept',
-	'claim reject',
-	'claim handoff',
-	'qa revise',
-	'factory build',
-	'factory fix',
-	'scope drop',
-]
+const chatRecordCommands = ['plan edit', 'plan revise', 'plan save', 'plan adopt-gaps']
 
 // The model quotes the script path with double or single quotes, so each command has both forms.
+// The commands of a person that a chat may run without asking: each becomes a proposal. A command that is a
+// command of a person only with some flags (cleanup --forget) still asks, because a prefix rule cannot see
+// its flags.
+export function proposedWhole() {
+	return Object.entries(personCommands)
+		.filter(([, rule]) => !('when' in rule))
+		.map(([command]) => command)
+}
+
 export function chatAllowRules(checkmate: string) {
-	return [...chatReadCommands, ...chatRecordCommands].flatMap((command) => [
+	return [...chatReadCommands, ...chatRecordCommands, ...proposedWhole()].flatMap((command) => [
 		`Bash(node "${checkmate}" ${command}:*)`,
 		`Bash(node '${checkmate}' ${command}:*)`,
 	])
@@ -781,7 +779,7 @@ export function chatAllowRules(checkmate: string) {
 
 // A chat turn also gets the record of what it saved, after each Checkmate command.
 function chatHookSettings(session: RequestSession) {
-	const settings = hookSettings(session.hook)
+	const settings = session.hook ? hookSettings(session.hook) : { hooks: {} }
 	const changes = join(pluginRoot, 'claude', 'changes.mjs')
 	return {
 		...settings,

@@ -1070,6 +1070,7 @@ export type Services = {
 		name?: string
 		confirmed?: 'ai-oracle'
 		claimSeconds?: number
+		sessionSeconds?: number
 	}
 	factory: {
 		consumer: 'builtin' | 'session' | 'external' | 'human'
@@ -1077,6 +1078,7 @@ export type Services = {
 		name?: string
 		confirmed?: 'ai-oracle'
 		claimSeconds?: number
+		sessionSeconds?: number
 	}
 	oracle: {
 		consumer: 'builtin' | 'session' | 'external' | 'human'
@@ -1084,6 +1086,7 @@ export type Services = {
 		name?: string
 		confirmed?: 'ai-oracle'
 		claimSeconds?: number
+		sessionSeconds?: number
 	}
 	types: Record<
 		string,
@@ -1114,6 +1117,21 @@ export type Verification = {
 	id: string
 	seen: boolean
 	saw: string
+}
+
+export type WorkAssistantTurnReply = {
+	answer: string
+	denials?: Array<string>
+}
+
+export type WorkAssistantTurn = {
+	requestId: string
+	chatId: string
+	harness: 'claude' | 'pi'
+	model: string | null
+	provider: string | null
+	effort: string | null
+	modelId: string | null
 }
 
 export type WorkFactoryBuild = {

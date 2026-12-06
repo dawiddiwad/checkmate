@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { defaultActor, requestOfEnv } from './actor.ts'
+import { defaultActor, requestOfEnv, type PersonCommand } from './actor.ts'
 import { actionInput, actionRecovery, dispatchAction, type ActionName } from './actions.ts'
 import { actionOfTool, toolName } from './tool-names.ts'
 import type { Actions } from './types.ts'
@@ -51,6 +51,14 @@ const workerWrites = new Set<ActionName>([
 	'record_gap',
 	'finish_run',
 ])
+
+// The tools that start or resume a test or a run, and the command of a person that each one is.
+const personActions: Partial<Record<ActionName, PersonCommand>> = {
+	start_test: 'test',
+	follow_test: 'explore follow',
+	begin_run: 'run begin',
+	resume_run: 'run resume',
+}
 
 const workActions = new Set<ActionName>([
 	'list_work',
@@ -144,6 +152,10 @@ const stepsStarted: NextAction = {
 	action: 'tester_steps_started',
 	instruction: `Dispatch these actions with the Agent tool. Then call ${call('tester_steps_started', 'explorationId', 'names')} with the names that you started.`,
 }
+const leaseWait = (seconds: number): NextAction => ({
+	action: 'next_tester_steps',
+	instruction: `The test waits for a lease. Start no agent. Wait ${seconds} seconds, then call ${call('next_tester_steps', 'explorationId')} again. ${untilFinished}`,
+})
 const finished: NextAction = {
 	action: 'test_status',
 	instruction: `The exploration is finished. Call ${call('test_status', 'explorationId', 'report')} with report true.`,
@@ -167,8 +179,15 @@ function hostReply(store: Store, name: ActionName, reply: Reply): Reply | undefi
 	let next: NextAction | undefined
 	let data = reply.data
 	if (name === 'next_tester_steps' && done) {
-		const [first] = reply.data.actions as Array<{ action: string }>
-		next = first.action === 'finished' ? finished : first.action === 'wait' ? stepDone : stepsStarted
+		const [first] = reply.data.actions as Array<{ action: string; retryAfterSeconds?: number }>
+		next =
+			first.action === 'finished'
+				? finished
+				: first.retryAfterSeconds !== undefined
+					? leaseWait(first.retryAfterSeconds)
+					: first.action === 'wait'
+						? stepDone
+						: stepsStarted
 	} else if (name === 'tester_steps_started' && done) next = stepDone
 	else if (name === 'tester_step_done' && done) {
 		const { event, state, ...rest } = reply.data
@@ -246,8 +265,12 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 		store = readActions.includes(name) ? openReadOnlyStore(workspace) : openStore(workspace)
 		store.via = requestOfEnv(env)
 		if (!readActions.includes(name)) guardWrites(store, env)
+		const person =
+			name === 'request_work'
+				? (`qa ${(parsed as { type: string }).type.split('.')[1]}` as PersonCommand)
+				: personActions[name]
+		if (person) requirePerson(person, env, workspace)
 		if (name === 'request_work') {
-			requirePerson(tool, env)
 			const { waitSeconds, workId: earlier, ...request } = parsed as NonNullable<Actions['request_work']>
 			const requested = earlier
 				? requestedQaWork(store, earlier, request.type, request.subject)

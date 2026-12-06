@@ -1,4 +1,9 @@
 import { test as base } from '@playwright/test'
+import { claudeSessionName } from '../plugin/src/sessions.ts'
+
+// The steps of a session test need the ID of a Claude Code host session. A test plays that host, so each
+// process that the tests start has one, also outside Claude Code.
+process.env[claudeSessionName] = 'test-host'
 
 export type TestContext = {
 	after(hook: () => unknown): void

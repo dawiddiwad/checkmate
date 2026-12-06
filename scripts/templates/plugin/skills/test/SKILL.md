@@ -27,6 +27,8 @@ Use the Checkmate tools in the current host session. Report recorded outcomes an
 
 A person can start a follow-up or stop the exploration in the review UI. When the person says that a follow-up waits, do step 1 for that exploration. When a tool replies that the exploration was stopped, end its agents. Do not start more agents for it. Report the stop and its reason.
 
+When `{{tool next_tester_steps}}` returns a `wait` action, the test waits for a lease. Start no agent. Call `{{tool next_tester_steps}}` again after the given seconds. When a tool refuses because the work was cancelled or expired, end the agents of that exploration. Report the refusal. When a tool refuses because the work is claimed by another session, end the agents of that exploration in this session. Do not call the tool again for it. Report the refusal.
+
 For a process exploration, use `{{tool test_status}}` with a bounded wait. Continue until completion, failure, or an oracle decision. Do not start a second exploration to wait for the first one.
 
 ## Decisions of the oracle

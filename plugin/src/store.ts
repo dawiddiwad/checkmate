@@ -21,11 +21,13 @@ export type Store = {
 	path: string
 	via?: string
 	work?: (at: string) => string | undefined
+	// A check of the first write that commits, inside it after the write lock. A confirmed proposal uses it.
+	first?: (operationId: string, at: string) => void
 }
 export type Operation = { actor: string | undefined; command: string; subject: string; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '14'
+const schemaVersion = '15'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -607,10 +609,12 @@ export function write(
 		const id = ulid()
 		const at = new Date().toISOString()
 		workId = store.work?.(at)
+		store.first?.(id, at)
 		const { reply, subjects } = change(id, at, actor)
 		recordOperation(store, { ...operation, id, at, actor }, reply, subjects, workId)
 		afterWrite!(store, operation, id, at, actor)
 		store.db.exec('COMMIT')
+		store.first = undefined
 		return reply
 	} catch (error) {
 		if (store.db.isTransaction) store.db.exec('ROLLBACK')

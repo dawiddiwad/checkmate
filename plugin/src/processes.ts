@@ -12,7 +12,7 @@
 //
 // Checkmate never signals a process group. A process that it cannot prove is left alive and reported.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 // The children that this process started and that have not closed.
@@ -86,11 +86,14 @@ type Owned = { owner: string; seen: Seen[]; name?: string }
 // Thrown when the processes cannot be listed. Then nothing is known, so nothing is signalled or forgotten.
 export class ProcessesUnknown extends Error {}
 
-function ps(args: string[]) {
-	const result = spawnSync('ps', args, {
+// program is ps from PATH for the teardown and the recovery. The check of a person gives the ps of a fixed
+// system place, because the caller of a command controls PATH.
+function ps(args: string[], program = 'ps') {
+	const result = spawnSync(program, args, {
 		encoding: 'utf8',
 		env: { ...process.env, LC_ALL: 'C' },
 		maxBuffer: 256 * 1024 * 1024,
+		timeout: 10000,
 	})
 	// ps exits 1 when it finds no process for -p. That is an answer, not a failure.
 	const none = args.includes('-p') && result.status === 1 && !result.error
@@ -102,7 +105,7 @@ function ps(args: string[]) {
 // The environment of each listed process that shows one, as text. Linux gives it in /proc. On macOS, ps
 // prints it after the arguments, so the arguments are cut off: a mark in an argument is no proof. macOS
 // hides the environment of its own system programs, such as /bin/sh.
-function environments(rows: Array<{ pid: number; command: string }>, which: string[]) {
+function environments(rows: Array<{ pid: number; command: string }>, which: string[], program?: string) {
 	const found = new Map<number, string>()
 	if (existsSync('/proc/self/environ')) {
 		for (const { pid } of rows) {
@@ -113,7 +116,7 @@ function environments(rows: Array<{ pid: number; command: string }>, which: stri
 		return found
 	}
 	const commands = new Map(rows.map((row) => [row.pid, row.command]))
-	for (const line of ps([...which, '-Eww', '-o', 'pid=,command=']).lines) {
+	for (const line of ps([...which, '-Eww', '-o', 'pid=,command='], program).lines) {
 		const match = /^\s*(\d+)\s(.*)$/.exec(line)
 		const command = match ? commands.get(Number(match[1])) : undefined
 		if (match && command !== undefined && match[2].startsWith(command))
@@ -196,15 +199,17 @@ export function signalMarked(name: string, value: string, signal: NodeJS.Signals
 
 type Parent = { pid: number; ppid: number; command: string }
 
-function parentChain(pid: number) {
+// The process and its ancestors, to the root. Undefined when the chain does not reach the root.
+function parentChain(pid: number, program: string) {
 	const rows = new Map<number, Parent>()
-	for (const line of ps(['-ax', '-ww', '-o', 'pid=,ppid=,command=']).lines) {
+	for (const line of ps(['-ax', '-ww', '-o', 'pid=,ppid=,command='], program).lines) {
 		const found = /^\s*(\d+)\s+(\d+)\s(.*)$/.exec(line)
 		if (found) rows.set(Number(found[1]), { pid: Number(found[1]), ppid: Number(found[2]), command: found[3] })
 	}
 	const chain: Parent[] = []
 	for (let row = rows.get(pid); row && !chain.includes(row); row = rows.get(row.ppid)) chain.push(row)
-	return chain
+	const root = chain.at(-1)
+	return root && (root.ppid === 0 || root.pid === 1) ? chain : undefined
 }
 
 function recordedPids(workspace: string) {
@@ -215,18 +220,40 @@ function recordedPids(workspace: string) {
 	)
 }
 
-export function claimProcess(workspace: string, pid: number): { pid: number; reason: string } | undefined {
-	const chain = parentChain(pid)
-	if (!chain.length) return undefined
-	const marks = environments(chain, ['-p', chain.map((row) => row.pid).join(',')])
-	const recorded = recordedPids(workspace)
-	for (const row of chain) {
-		if (marks.get(row.pid)?.includes(`\0${ownerName}=`))
-			return { pid: row.pid, reason: `Process ${row.pid} has the owner mark of a claim.` }
-		if (recorded.has(row.pid))
-			return { pid: row.pid, reason: `Process ${row.pid} is recorded as a process of a claim.` }
+// The first of these places that has the program, or undefined. The check of a person runs only such a
+// program, never one from PATH.
+export function systemProgram(places: string[]) {
+	return places.find((place) => existsSync(place))
+}
+
+// The variables that only a process of a claim has: the owner mark, the claim token, and the role of a tool.
+const agentVariables = [ownerName, 'CHECKMATE_WORK', 'CHECKMATE_TOOL_ROLE']
+
+// Why Checkmate has not established that these processes are not agents of a claim. Undefined when it has:
+// each process and each of its ancestors to the root was read, and none has a variable of a claim in its
+// environment or is in the record of a claim. Every doubt is a reason: a process that is not listed, a chain
+// that does not reach the root, or a list that cannot be read. macOS hides the environment of its own
+// system programs, such as /bin/sh. Such a process is passed, and its ancestors are still read.
+export function whyNotPerson(workspace: string, pids: number[]): string | undefined {
+	if (!pids.length) return 'Checkmate found no process that sent it.'
+	const program = systemProgram(['/bin/ps', '/usr/bin/ps'])
+	if (!program) return 'Checkmate found no ps in /bin or /usr/bin.'
+	try {
+		const chains = pids.map((pid) => ({ pid, chain: parentChain(pid, program) }))
+		const broken = chains.find((item) => !item.chain)
+		if (broken) return `Checkmate could not read the parent processes of process ${broken.pid} to the root.`
+		const rows = chains.flatMap((item) => item.chain!)
+		const marks = environments(rows, ['-p', rows.map((row) => row.pid).join(',')], program)
+		const recorded = recordedPids(workspace)
+		for (const row of rows) {
+			const variable = agentVariables.find((name) => marks.get(row.pid)?.includes(`\0${name}=`))
+			if (variable) return `Process ${row.pid} has ${variable} in its environment, so it is an agent of a claim.`
+			if (recorded.has(row.pid)) return `Process ${row.pid} is recorded as a process of a claim.`
+		}
+		return undefined
+	} catch (error) {
+		return `Checkmate could not read the processes: ${(error as Error).message}.`
 	}
-	return undefined
 }
 
 function readOwned(file: string): Owned | undefined {
@@ -266,6 +293,23 @@ export function startOwning(file: string, owner: string) {
 export function startOwned(file: string, name: string, owner: string) {
 	mkdirSync(dirname(file), { recursive: true })
 	writeOwned(file, { owner, seen: [], name })
+}
+
+// Creates the record of a claim only when it does not exist, so one claim never has two owner marks.
+export function createOwned(file: string, name: string, owner: string) {
+	mkdirSync(dirname(file), { recursive: true })
+	const next = `${file}.${process.pid}.tmp`
+	const owned: Owned = { owner, seen: [], name }
+	writeFileSync(next, JSON.stringify(owned))
+	try {
+		linkSync(next, file)
+	} finally {
+		rmSync(next, { force: true })
+	}
+}
+
+export function readOwner(file: string) {
+	return readOwned(file)?.owner
 }
 
 export function stopOwning() {
@@ -346,7 +390,8 @@ export type Ended = {
 //
 // Call this only after the proof that the owner has ended: through endClaimProcesses in work.ts for a
 // claim, and through endHook in resets.ts for a hook.
-export function endOwned(file: string, graceMilliseconds = 5000, killMilliseconds = 2000): Ended {
+// With keep, the record stays also when no process is left: the fence of a session claim still needs it.
+export function endOwned(file: string, graceMilliseconds = 5000, killMilliseconds = 2000, keep = false): Ended {
 	const owned = readOwned(file)
 	if (!owned)
 		return { left: [], unproven: [], unknown: existsSync(file) ? `The record ${file} cannot be read.` : undefined }
@@ -366,7 +411,7 @@ export function endOwned(file: string, graceMilliseconds = 5000, killMillisecond
 		const stays = owned.seen.filter((seen) => seen.pid !== process.pid && !left.includes(seen.pid))
 		const unproven = stays.filter((seen) => gone(seen, byPid) === false)
 		const unlisted = stays.filter((seen) => gone(seen, byPid) === undefined).map((seen) => seen.pid)
-		if (!left.length && !unproven.length && !unlisted.length) rmSync(file, { force: true })
+		if (!keep && !left.length && !unproven.length && !unlisted.length) rmSync(file, { force: true })
 		return {
 			left,
 			unproven: unproven.map(({ pid, command }) => ({ pid, command })),

@@ -1,8 +1,9 @@
-import type { RequestRecord } from '../../requests.ts'
+import type { Proposal, RequestRecord } from '../../requests.ts'
 import type { Attrs } from '../html.ts'
 import { attributes, html, time } from '../html.ts'
 import { chatMarkdown } from '../markdown.ts'
 import { button, formButton } from './button.ts'
+import { facts } from './facts.ts'
 import { statusMark } from './status-mark.ts'
 
 // The record decides what this turn saved. The reply text does not.
@@ -19,6 +20,74 @@ function savedThisTurn(changes: RequestRecord['changes']) {
 	</div>`
 }
 
+// The texts of a proposal as the screen shows them.
+export type ShownProposal = {
+	proposal: Proposal
+	description: string
+	fields: Array<[string, string]>
+	commandLine: string
+	stdin: string | null
+	href: string | null
+}
+
+function proposalOutcome({ proposal, href }: ShownProposal) {
+	const { decision, result } = proposal
+	if (!decision) return ''
+	if (decision.decision === 'dismissed')
+		return html`<p class="sc-help" data-proposal-result>Dismissed by ${decision.by} ${time(decision.at)}.</p>`
+	if (!result)
+		return html`<p class="sc-help" data-proposal-result="running">
+			Confirmed by ${decision.by} ${time(decision.at)}. Checkmate runs it now.
+		</p>`
+	const reasons = result.reasons.join(' ') || result.status
+	const outcome =
+		result.status === 'completed'
+			? 'The command completed'
+			: result.status === 'needs_decision'
+				? 'The command waits for a decision'
+				: result.status === 'unknown'
+					? `The command ran, and its end is not known: ${reasons}`
+					: `The command failed: ${reasons}`
+	return html`<p class="sc-help" data-proposal-result="${result.status}">
+		Confirmed by ${decision.by} ${time(decision.at)}.
+		${outcome}.${href ? html` <a href="${href}">Open the record</a>` : ''}
+	</p>`
+}
+
+// What is reserved for a person, the assistant only proposes. The person confirms or dismisses each one here.
+function proposed(requestId: string, proposals: ShownProposal[], csrf: string, back: string) {
+	if (!proposals.length) return ''
+	const form = (proposal: Proposal, action: 'confirm' | 'dismiss', label: string, primary: boolean) =>
+		html`<form method="post" action="/requests/${requestId}/proposals/${proposal.id}/${action}">
+			<input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="return" value="${back}" />
+			${button({ label, emphasis: primary ? 'primary' : undefined, attrs: { type: 'submit' } })}
+		</form>`
+	return html`<div class="sc-turn-saved sc-turn-proposals" data-chat-proposals>
+		<b>Proposed, you decide</b>
+		<ul>
+			${proposals.map(
+				(shown) =>
+					html`<li data-proposal="${shown.proposal.id}">
+						<div>
+							<p>${shown.description}</p>
+							${shown.fields.length ? facts({ rows: shown.fields }) : ''}
+							<pre class="sc-code">${shown.commandLine}</pre>
+							${shown.stdin === null ? '' : html`<pre class="sc-code" data-proposal-stdin>${shown.stdin}</pre>`}
+							${
+								shown.proposal.decision
+									? proposalOutcome(shown)
+									: html`<div class="sc-row-btns">
+											${form(shown.proposal, 'confirm', 'Confirm', true)}
+											${form(shown.proposal, 'dismiss', 'Dismiss', false)}
+										</div>`
+							}
+						</div>
+					</li>`
+			)}
+		</ul>
+	</div>`
+}
+
 export type ChatTurn = {
 	request: RequestRecord
 	number: number
@@ -29,6 +98,7 @@ export type ChatTurn = {
 	failure: { cause: string; lines: string[]; detail: string | null } | null
 	waitingBehind: string
 	permissions: Array<{ command: string; href: string }>
+	proposals: ShownProposal[]
 	rowAttrs: Attrs
 }
 
@@ -42,6 +112,7 @@ export function chatTurn({
 	failure,
 	waitingBehind,
 	permissions,
+	proposals,
 	rowAttrs,
 }: ChatTurn) {
 	return html`<article
@@ -70,6 +141,7 @@ export function chatTurn({
 				>
 			</div>
 			${request.reply ? html`<div class="sc-turn-b sc-markdown" data-chat-content>${chatMarkdown(request.reply)}</div>` : ''}
+			${proposed(request.id, proposals, csrf, back)}
 			${['answered', 'failed', 'stopped', 'interrupted'].includes(request.state) ? savedThisTurn(request.changes) : ''}
 			${request.state === 'waiting' ? html`<p class="sc-help" data-chat-waiting-behind>${waitingBehind}</p>` : ''}
 			${request.state === 'running' ? html`<p class="sc-help">Working…</p>` : ''}

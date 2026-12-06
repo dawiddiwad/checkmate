@@ -961,7 +961,10 @@ test('F9: retest guidance names only a delivery that QA can test, for the defect
 		[oneText]
 	)
 	assert.ok(partly.next.includes(test('b2', 'two')), partly.next.join('\n'))
-	assert.ok(partly.next.some((line: string) => line.endsWith('checkmate factory fix p1')), partly.next.join('\n'))
+	assert.ok(
+		partly.next.some((line: string) => line.endsWith('checkmate factory fix p1')),
+		partly.next.join('\n')
+	)
 	const other = await ok(['factory', 'fix', 'p1'])
 	assert.deepEqual((await inputOf(other.workId)).claimIds, [second])
 

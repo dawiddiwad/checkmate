@@ -274,12 +274,7 @@ test('Request build on the plan page records one factory.build work and then lin
 test('Stop on the work page is refused from a process of a claim and records no cancel; the same post of a person stops the work', async ({
 	t,
 }) => {
-	const { ok, open, url } = await factory(t, [
-		'--data',
-		'environment',
-		'--policy',
-		'The fixture keeps no records.',
-	])
+	const { ok, open, url } = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
 	await open('cart', '--mode', 'plan', '--build', 'b7')
 	const { workId } = await ok(['factory', 'build', 'cart'])
 	const { page, at } = await browserPage(t, url)

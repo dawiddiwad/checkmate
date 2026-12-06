@@ -796,7 +796,8 @@ function leaseTimes(item: ShownLease) {
 export function holdWithLink(text: string, prepareWork: string | null) {
 	const at = prepareWork ? text.indexOf(prepareWork) : -1
 	if (!prepareWork || at < 0) return html`${text}`
-	return html`${text.slice(0, at)}<a href="/work/${prepareWork}">${prepareWork}</a>${text.slice(at + prepareWork.length)}`
+	return html`${text.slice(0, at)}<a href="/work/${prepareWork}">${prepareWork}</a
+		>${text.slice(at + prepareWork.length)}`
 }
 
 function leaseNote(item: ReturnType<typeof workLeases>[number], board: LeaseBoard) {

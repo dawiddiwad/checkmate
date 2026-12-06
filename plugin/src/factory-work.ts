@@ -154,8 +154,7 @@ export function fixWorks(store: Store, planId: string, now = new Date()): FixWor
 		const result = events.find((event) => event.step === 'result')
 		const delivered = result?.detail.completed as { build: string; instanceId: string } | undefined
 		const instance =
-			delivered &&
-			instanceList(store, input.targetId).find((item) => item.instanceId === delivered.instanceId)
+			delivered && instanceList(store, input.targetId).find((item) => item.instanceId === delivered.instanceId)
 		return {
 			workId: body.workId,
 			state: state.state,

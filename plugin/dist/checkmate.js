@@ -28947,7 +28947,12 @@ function loopStatus(store, planId) {
     };
   const fixes = claims.filter((claim3) => factoryStates.includes(claim3.state));
   const kept = fixes.length ? defectsOutsideFix(store, planId).claimIds.length : 0;
-  const delivered = testableDeliveries(store, planId, "claimIds", fixes.map((claim3) => claim3.claimId));
+  const delivered = testableDeliveries(
+    store,
+    planId,
+    "claimIds",
+    fixes.map((claim3) => claim3.claimId)
+  );
   const retests2 = delivered.map(
     (item) => `checkmate test ${planId} --build ${shellWord(item.build)} --instance ${item.instanceId} --allow Read --allow Bash`
   );
@@ -43307,7 +43312,8 @@ function leaseTimes(item) {
 function holdWithLink(text3, prepareWork2) {
   const at2 = prepareWork2 ? text3.indexOf(prepareWork2) : -1;
   if (!prepareWork2 || at2 < 0) return html2`${text3}`;
-  return html2`${text3.slice(0, at2)}<a href="/work/${prepareWork2}">${prepareWork2}</a>${text3.slice(at2 + prepareWork2.length)}`;
+  return html2`${text3.slice(0, at2)}<a href="/work/${prepareWork2}">${prepareWork2}</a
+		>${text3.slice(at2 + prepareWork2.length)}`;
 }
 function leaseNote(item, board2) {
   if (item.state === "waiting") {

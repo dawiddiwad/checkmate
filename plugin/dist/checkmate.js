@@ -25037,6 +25037,14 @@ function queue(store, targetId, instanceId) {
   const waiting = leases(store, `l.target_id = ? AND l.instance_id = ? AND ${waitingRows}`, targetId, instanceId);
   return waiting.filter((lease, index2) => waiting.findIndex((other) => sameRequest(other, lease)) === index2);
 }
+function slotCapacity(store, own, held2) {
+  const declared = findInstance(store, own.targetId, own.instanceId).slots;
+  const limits = [
+    slotsOf(targetRevision(store, own.targetId).profile.reset, declared),
+    ...held2.filter((hold2) => hold2.lease.kind === slotKind).map((hold2) => hold2.lease.granted.detail.slots)
+  ].filter((limit) => typeof limit === "number");
+  return limits.length ? Math.min(...limits) : null;
+}
 function availability(store, own, units) {
   const waiting = queue(store, own.targetId, own.instanceId);
   const ahead = waiting.slice(
@@ -25053,8 +25061,7 @@ function availability(store, own, units) {
       recoverable: false
     };
   const held2 = holds(store, own);
-  const declared = findInstance(store, own.targetId, own.instanceId).slots;
-  const slots = slotsOf(targetRevision(store, own.targetId).profile.reset, declared);
+  const slots = slotCapacity(store, own, held2);
   const reasons2 = [];
   const blocking = [];
   const grant = [];
@@ -25291,11 +25298,12 @@ function decideRequest(store, body, claim3, operationId, at2) {
   const factory = need.prepares && reset?.owner === "factory";
   const prepare2 = need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null;
   const limitAt = plan.maxSeconds === null ? null : plusSeconds(at2, plan.maxSeconds);
+  const slots = slotsOf(reset, findInstance(store, need.targetId, need.instanceId).slots);
   const left = [...decided.grant];
   for (const lease of waiting) {
     const index2 = left.findIndex((grant2) => grant2.kind === lease.kind);
     const [grant] = left.splice(index2, 1);
-    const detail = lease.kind === slotKind ? { resourceId: null, marker, limitAt, prepare: prepare2, ...factory ? { reset: "factory" } : {} } : { resourceId: grant.resourceId };
+    const detail = lease.kind === slotKind ? { resourceId: null, marker, limitAt, prepare: prepare2, slots, ...factory ? { reset: "factory" } : {} } : { resourceId: grant.resourceId };
     addEvent3(store, lease.leaseId, "granted", detail, operationId, at2);
   }
   const slotId = waiting.find((lease) => lease.kind === slotKind).leaseId;

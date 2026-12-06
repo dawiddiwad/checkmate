@@ -1988,12 +1988,20 @@ function operationRow(row: OperationRow) {
 	}
 }
 
+// The changes after a row of the log. A write changes each work that it gave an event, also an event of the clock
+// or of the oracle reconcile that the command does not name, so each such work is a subject of the change.
 export function changesAfter(store: Store, rowid: number) {
-	return all<{ rowid: number; id: string; subjects: string }>(
+	return all<{ rowid: number; id: string; subjects: string; works: string }>(
 		store,
-		'SELECT rowid, id, subjects FROM operations WHERE rowid > ? ORDER BY rowid',
+		`SELECT o.rowid, o.id, o.subjects, (SELECT json_group_array(DISTINCT 'work:' || e.work_id)
+			FROM work_events e WHERE e.operation_id = o.id) AS works
+		FROM operations o WHERE o.rowid > ? ORDER BY o.rowid`,
 		rowid
-	).map((row) => ({ rowid: row.rowid, id: row.id, subjects: JSON.parse(row.subjects) as string[] }))
+	).map((row) => ({
+		rowid: row.rowid,
+		id: row.id,
+		subjects: [...new Set([...(JSON.parse(row.subjects) as string[]), ...(JSON.parse(row.works) as string[])])],
+	}))
 }
 
 export function evidenceBytes(store: Store, id: string) {

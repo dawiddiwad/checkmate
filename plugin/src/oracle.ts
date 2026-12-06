@@ -186,6 +186,13 @@ const sources: Record<string, (row: string) => Source[]> = {
 			categories: ['gaps', 'claims'],
 			when: `(SELECT type FROM work WHERE work_id = ${row}.work_id) IN ('qa.explore', 'qa.follow') AND ${row}.step IN ('done', 'follow', 'followed')`,
 		},
+		// An oracle work that ends (cancel, fail, expire) can leave its wait with no work. A body that is not
+		// JSON gives no plan, so every wait.
+		...waitTypes.map((type) => ({
+			plan: `(SELECT CASE WHEN json_valid(body) THEN body ->> '$.input.planId' END FROM work WHERE work_id = ${row}.work_id)`,
+			categories: [categoryOf[type]],
+			when: `(SELECT type FROM work WHERE work_id = ${row}.work_id) = '${type}' AND ${row}.step != 'progress'`,
+		})),
 	],
 	operations: () => [],
 	blobs: () => [],

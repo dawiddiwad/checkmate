@@ -374,6 +374,7 @@ CREATE INDEX leases_work ON leases (work_id);
 CREATE INDEX lease_events_lease ON lease_events (lease_id, step);
 CREATE INDEX work_dedupe_key ON work (dedupe_key);
 CREATE INDEX work_events_work ON work_events (work_id, step);
+CREATE INDEX work_events_operation ON work_events (operation_id);
 CREATE INDEX approvals_subject ON approvals (subject_kind, subject_id);
 CREATE INDEX runs_plan ON runs (plan_id);
 CREATE INDEX explorations_plan ON explorations (plan_id);

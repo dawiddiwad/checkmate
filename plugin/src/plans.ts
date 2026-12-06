@@ -325,13 +325,13 @@ const softRefusalTexts = [
 function priorSoftRefusal(store: Store, planId: string) {
 	const last = one<{ id: number | null }>(
 		store,
-		"SELECT max(rowid) AS id FROM operations WHERE subjects LIKE ? AND command = 'plan save' AND status = 'completed'",
-		`%"plan:${planId}"%`
+		"SELECT max(rowid) AS id FROM operations WHERE instr(subjects, ?) AND command = 'plan save' AND status = 'completed'",
+		`"plan:${planId}"`
 	)
 	const refused = all<{ response: string }>(
 		store,
-		"SELECT response FROM operations WHERE response LIKE ? AND command = 'plan save' AND status = 'rejected' AND rowid > ?",
-		`%"subject":"${planId}"%`,
+		"SELECT response FROM operations WHERE instr(response, ?) AND command = 'plan save' AND status = 'rejected' AND rowid > ?",
+		`"subject":"${planId}"`,
 		last?.id ?? 0
 	)
 	return refused.some((row) => softRefusalTexts.some((text) => row.response.includes(text)))

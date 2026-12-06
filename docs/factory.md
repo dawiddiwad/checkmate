@@ -12,6 +12,8 @@ Use the npm CLI when a factory controls ticket intake, builds, and QA stages.
 
 When asked, Checkmate starts workers through the configured host. It does not check out code or start the application. Host permissions remain in the host. Checkmate gates use the records; they are not an operating-system sandbox.
 
+Factory is a routed service. A person or an external system does its work. Checkmate has no built-in Factory agent. See [Factory work](#factory-work).
+
 ## Before you start
 
 - Use Node.js 24.12.0 or later and install the CLI with `npm install -g @xoxoai/checkmate`.
@@ -75,11 +77,19 @@ Each change writes one decision row. A command that names the current mode recor
 
 ### The first-build wait
 
-A plan in plan mode waits for its first build. An exploratory plan waits only when its request names a build and the profile has `startup.waitForBuild: true`. The wait applies while the plan has no revision and no exploration. Then its status is `needs_build`, and it waits on the factory. No `qa.plan` work and no exploration starts, and `explore open` is refused. The `next` line of the status gives the command that records the build:
+A plan in plan mode waits for its first build. An exploratory plan waits only when its request names a build and the profile has `startup.waitForBuild: true`. The wait applies while the plan has no revision and no exploration. Then its status is `needs_build`, and it waits on the factory. No `qa.plan` work and no exploration starts, and `explore open` is refused. Checkmate does not request the build by itself. The `next` lines of the status give two ways to get the build:
 
-```sh
-checkmate target instance add shop local --entry "web=http://127.0.0.1:4173" --build shop-build-1
-```
+1. Request it from Factory. Factory delivers the build and the instance, and Checkmate records them. See [The first build](#the-first-build):
+
+   ```sh
+   checkmate factory build SHOP-12
+   ```
+
+2. Build and start the application yourself, then record the instance by hand:
+
+   ```sh
+   checkmate target instance add shop local --entry "web=http://127.0.0.1:4173" --build shop-build-1
+   ```
 
 The wait ends when an active instance serves the build of the request. With no build in the request, it ends when the target has an active instance.
 
@@ -124,8 +134,13 @@ Use this mode to test a change at once and to keep the tests that the exploratio
    While the rules are not clean, the state is `ready_to_test` and the plan waits on QA. Each `not clean` line gives one reason, for example `Rule R2 has no verdict on build shop-build-1.` The JSON output gives the reasons in `clean.reasons`. An open question that does not block testing is one of these reasons. The state stays `ready_to_test`.
 
 9. Answer each open question and gap with `checkmate gap answer`. For a question of an exploration, test the answer on the latest build: run `checkmate explore follow <explorationId>` for an exploration on that build, or explore that build again. For a gap of the plan, apply the answer in a new revision with `checkmate qa revise SHOP-12 --wait 3600`.
-10. Triage each claim that waits on the oracle with `checkmate claim accept` or `checkmate claim reject`. Give each real defect and its evidence to the factory.
-11. When the factory delivers a fixed build, record it on the instance:
+10. Triage each claim that waits on the oracle with `checkmate claim accept` or `checkmate claim reject`. Request a fix of the real defects. See [The fix loop](#the-fix-loop):
+
+    ```sh
+    checkmate factory fix SHOP-12
+    ```
+
+11. When Factory finishes the fix work, Checkmate records the fixed build and its instance. The status is `needs_retest`, and its `next` line names the build and the instance. If the factory works outside Checkmate, record the fixed build on the instance yourself:
 
     ```sh
     checkmate target instance replace shop local --entry "web=http://127.0.0.1:4173" --build shop-build-2
@@ -181,7 +196,7 @@ Use this mode when QA must write the tests from the ticket after the first build
    ```
 
 4. Read the status. Until an active instance serves the build, the state is `needs_build`, and the plan waits on the factory.
-5. Build the application and start it. Then add the running application as an active instance with its build. Replace the example URL with its actual URL:
+5. Request the build from Factory with `checkmate factory build SHOP-12`. Factory delivers the build and its instance. See [The first build](#the-first-build). Or build the application and start it yourself. Then add the running application as an active instance with its build. Replace the example URL with its actual URL:
 
    ```sh
    checkmate target instance add shop local --entry "web=http://127.0.0.1:4173" --build shop-build-1
@@ -222,8 +237,8 @@ Use this mode when QA must write the tests from the ticket after the first build
 13. Read the first run and its evidence.
 14. If the first run found a gap, answer it. Then run `checkmate qa revise "$PLAN" --wait 3600`, update `REV`, and approve the new revision when the target requires approval.
 15. Accept the result when it records what QA observed. This applies even when it records a failure. Acceptance does not mean that the build passed.
-16. Give each real defect and its evidence to the factory.
-17. Build and start a distinct fixed build. Record it on the instance:
+16. Request a fix of the open defects with `checkmate factory fix "$PLAN"`. See [The fix loop](#the-fix-loop).
+17. When Factory finishes the fix work, Checkmate records the fixed build and its instance. The status is `needs_retest`, and its `next` line names them. If the factory works outside Checkmate, build and start a distinct fixed build, and record it on the instance yourself:
 
     ```sh
     checkmate target instance replace shop local --entry "web=http://127.0.0.1:4173" --build shop-build-2
@@ -238,7 +253,7 @@ Use this mode when QA must write the tests from the ticket after the first build
     checkmate run show run-2
     ```
 
-19. Read the retest result and evidence. If any test still fails, give the new evidence to the factory. Build another distinct build and repeat the retest with a new run ID. Do not promote a failing run.
+19. Read the retest result and evidence. If any test still fails, request a fix again. Get another distinct build and repeat the retest with a new run ID. Do not promote a failing run.
 20. When every test passes with evidence, accept the result:
 
     ```sh
@@ -258,6 +273,111 @@ A plan in plan mode with no revision takes only `qa plan`. Checkmate refuses an 
 The run gate requires the latest plan revision, the latest recorded build, a completed run on that revision and build, explicit result acceptance, evidence for every assertion, and a passing result for every test. Each rule must have a test. Resolve open gaps, questions, and claims first. One run must cover every test. Do not record another run or exploration before promotion. `plan promotions` shows `basis=run`.
 
 To retest, use a new run ID and a distinct build. A run does not change the earlier run.
+
+## Factory work
+
+Factory gets four work types. See [Factory work](reference.md#factory-work) for the input, the reply, and the check of each type.
+
+| Type              | What Factory does                                                          |
+| ----------------- | -------------------------------------------------------------------------- |
+| `factory.build`   | Builds the build of a plan, starts it, and replies with the instance.      |
+| `factory.fix`     | Fixes open defects, starts the fixed build, and replies with the instance. |
+| `factory.prepare` | Prepares the test data at the lease grant of an exploration.               |
+| `factory.cleanup` | Cleans that data after the release of the lease.                           |
+
+The route of the `factory` service decides who does the work. The default is a person: the work shows in Activity of the review UI, and a person takes it there. To give the work to an external system, route `factory`, or one Factory type, to an external consumer. Checkmate refuses a built-in route for Factory, because it has no built-in Factory agent:
+
+```sh
+checkmate services show --json
+checkmate services save <<'JSON'
+{ "qa": { "consumer": "builtin" }, "factory": { "consumer": "external", "name": "ci" },
+  "oracle": { "consumer": "human" }, "types": {},
+  "next": { "reviseAfterAnswer": false, "fixAfterAcceptedClaim": false, "retestAfterBuild": false,
+            "planAfterBuild": false, "exploreAgain": { "on": false, "maxExplorations": 3 } } }
+JSON
+```
+
+Start from the output of `services show` and change only the `factory` route. The save writes the route token to `.checkmate/routes/factory.token`. Give it to the external system. The actor of its claims is `factory:<name>`, for example `factory:ci`.
+
+Checkmate requests no Factory work after a result. A person requests the build and the fix. The status names the command.
+
+### The first build
+
+A plan that waits for its first build has the state `needs_build`. Request the build:
+
+```sh
+checkmate factory build SHOP-12
+```
+
+- The build is the build that the plan waits for, else the build of the plan request. With neither, Factory chooses the build. `--build <build>` names another build when the plan does not wait for a named build.
+- `--source "<text>"` tells Factory what to build, for example a branch or a commit.
+- A second request while the work is open returns the same work with `recorded: false`.
+- Checkmate refuses a build that the plan has tested, and a build that an active instance serves.
+
+While the work is open, the status names it: `Factory work <workId> (factory.build) is <state>.` Factory finishes the work with the build and the instance that serves it. Checkmate checks the reply and records the instance in the same write. The wait then ends. A plan in plan mode has the state `needs_plan` and waits on QA.
+
+### The fix loop
+
+1. QA records a defect: a claim of an exploration, or a failed test of a run. The plan has the state `defects_open` and waits on the factory.
+2. Request the fix. Use one of these commands:
+
+   ```sh
+   checkmate factory fix SHOP-12
+   checkmate claim handoff SHOP-12 C1 C2
+   ```
+
+   `factory fix` takes each open defect of the plan that no open fix work has: the claims and the runs with open defects. `claim handoff` takes only the claims that you name. A claim must be `observed`, `confirmed`, or `accepted`. A claim or a run is in one open fix work at most. The claim view shows the work in `fix`, and `checkmate claim list` prints `fix=<workId>:<state>`.
+
+3. Factory fixes the defects, starts the fixed build, and finishes the work with the build and the instance. The build must be one that the plan has not tested. The reply can retire the earlier instance with `replaces`.
+4. Checkmate records the instance in the finish write. The status is `needs_retest` on QA: `Factory delivered build shop-build-2 on instance fix-2 (work <workId>).`
+5. Read the `next` line and request the retest. Checkmate does not request it. For a claim:
+
+   ```sh
+   checkmate test SHOP-12 --build shop-build-2 --instance fix-2 --allow Read --allow Bash
+   ```
+
+   For a run defect, the `next` line is `checkmate run begin <runId> SHOP-12@<revision> --build shop-build-2 --instance fix-2 --partial ready_only --retest-of <runId>`.
+
+To stop a fix, cancel its work: `checkmate work cancel <workId> --reason "<why>"`. Then request the fix again.
+
+### An external consumer over HTTP
+
+Start the review UI with `checkmate ui`. It writes its port to `.checkmate/ui.json`. The external system makes these calls with the route token. This example follows [`test/e2e/http-consumer.mjs`](../test/e2e/http-consumer.mjs). Replace the port with the port of the UI:
+
+```sh
+TOKEN="$(cat .checkmate/routes/factory.token)"
+API=http://127.0.0.1:<port>/api/actions
+call() { curl -s -X POST "$API/$1$3" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$2"; }
+
+call next_work '{}' '?wait=30'
+call claim_work '{"workId":"<workId>","consumer":"ci","claimSeconds":600}'
+call report_work '{"token":"<claim token>","seq":1,"items":[{"kind":"activity","text":"Builds shop-build-2"}]}'
+call finish_work '{"token":"<claim token>","reply":{"build":"shop-build-2","instanceId":"fix-2",
+  "instance":{"entries":{"web":"http://127.0.0.1:4174"}},"replaces":"local"}}'
+```
+
+1. `next_work` gives `work`: the next Factory work of the route, with `workId`, `type`, and `input`, or null.
+2. `claim_work` gives the claim token in `token`. `consumer` is the name of the route.
+3. `report_work` renews the claim. Send a report before the claim time ends.
+4. `finish_work` gives the reply of the work type. For `factory.build`, give the build of `input.build` when it is not null. A reply that fails the check returns `rejected` with the reasons. The claim stays open, so correct the reply and finish again.
+
+When the external system cannot do the work, it fails the work with `fail_work`: `token`, `cause`, and `reasons`.
+
+### An external consumer with the CLI
+
+An external system on the same computer can use the CLI in the workspace:
+
+```sh
+checkmate work next --service factory --wait 30 --json
+checkmate work claim <workId> --consumer ci --kind external --json
+export CHECKMATE_WORK=<claim token>
+checkmate work finish --reply <<'JSON'
+{ "build": "shop-build-2", "instanceId": "fix-2",
+  "instance": { "entries": { "web": "http://127.0.0.1:4174" } }, "replaces": "local" }
+JSON
+```
+
+`work next` does not claim. Keep the token of `work claim`: Checkmate gives it once. `work finish` runs the same check as `finish_work`.
 
 ## Run the promoted tests
 
@@ -395,12 +515,12 @@ Older plans with check text only still run, but the gate reports them as checks 
 
 A target records how its data stays safe. Setup asks for one of these kinds:
 
-| Kind                     | Setup                                  | What Checkmate does                                                                                                                              |
-| ------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Reset command            | `--reset "<command>"`                  | Runs the command before each run, and at the lease grant of each exploration. Each instance runs one test at a time.                             |
-| Reset by the environment | `--data environment --policy "<text>"` | Runs nothing. The pipeline gives each run fresh data.                                                                                            |
-| Isolation                | `--data isolation --policy "<text>"`   | Runs nothing. Testers create their own records and use the users the policy names.                                                               |
-| Reset by Factory         | `--data factory [--policy "<text>"]`   | Runs nothing. Each instance runs one test at a time. This version refuses the lease of an exploration, because it has no `factory.prepare` work. |
+| Kind                     | Setup                                  | What Checkmate does                                                                                                                                                                             |
+| ------------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reset command            | `--reset "<command>"`                  | Runs the command before each run, and at the lease grant of each exploration. Each instance runs one test at a time.                                                                            |
+| Reset by the environment | `--data environment --policy "<text>"` | Runs nothing. The pipeline gives each run fresh data.                                                                                                                                           |
+| Isolation                | `--data isolation --policy "<text>"`   | Runs nothing. Testers create their own records and use the users the policy names.                                                                                                              |
+| Reset by Factory         | `--data factory [--policy "<text>"]`   | Runs nothing. Each instance runs one test at a time. Factory prepares the data at the lease grant of an exploration and cleans it after the release. See [Reset by Factory](#reset-by-factory). |
 
 `--reset` and `--cleanup` do not go with `--data factory`.
 
@@ -430,3 +550,38 @@ checkmate setup --url https://sandbox.example.test --target crm --data isolation
 ```
 
 A driver never writes a command, a policy, or a hook to get past a refusal. Ask the person for them.
+
+### Reset by Factory
+
+With `--data factory`, the profile has `reset.owner: factory`. Factory prepares and cleans the data. Checkmate runs no hook.
+
+```sh
+checkmate setup --target shop --data factory --policy "Factory gives each exploration a fresh tenant."
+```
+
+The prepare, at the grant:
+
+1. A QA consumer claims a `qa.explore` work and calls `lease request`.
+2. The write that grants the leases requests one `factory.prepare` work. Its input names the instance, the marker, the slot lease, and the leased resources. The QA work holds its leases.
+3. Until Factory finishes the prepare, each `lease request` replies `preparing`, and `waitsFor` names the prepare work. The QA consumer waits and asks again. It does not use the target. The built-in QA consumer asks again by itself.
+4. Factory prepares the data and finishes the work with `{"status":"completed","facts":"<text>"}`. The facts are safe text for the testers, for example user names and record IDs. Give `""` when there are no facts.
+5. The next `lease request` of the QA consumer stores the facts and replies `granted`. The testers get the facts.
+
+When Factory cannot prepare the data, it finishes with `{"status":"failed","reason":"<why>"}`, or fails the work. Then the next `lease request` gives the leases back and is refused with the reason. A cancelled or expired prepare work has the same effect. When the QA work ends first, Checkmate cancels the open prepare work in the same write.
+
+The cleanup, after the release:
+
+1. The QA work ends, or gives its leases back. The slot stays held.
+2. When no process of the QA claim is left, Checkmate requests one `factory.cleanup` work. `checkmate work recover`, `work finish`, `work fail`, `work cancel`, `lease request`, and the review UI request it.
+3. Factory cleans the data of the marker and finishes the work with `{"status":"completed"}`, or `{"status":"failed","reason":"<why>"}`. A result with either status frees the slot. It does not change a verdict.
+4. A failed or expired cleanup work does not free the slot. Checkmate requests the cleanup again.
+
+`checkmate lease list` and `checkmate work show <workId>` say what holds the slot, with the cleanup work and the command. A person can free a held slot:
+
+- Take the `factory.cleanup` work in the review UI, clean the data, and finish the work.
+- Or clean the data by hand, then cancel the work: `checkmate work cancel <workId> --reason "<why>"`.
+
+Know these limits:
+
+- Checkmate does not know the processes of an external Factory. After a cancel of the prepare work, the Factory consumer must stop its own prepare.
+- Only the grant of an exploration requests `factory.prepare`. A run gets no Factory prepare and no Factory cleanup. Give each run fresh data in another way.

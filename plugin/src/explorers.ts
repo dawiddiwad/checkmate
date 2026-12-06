@@ -28,6 +28,7 @@ import {
 	settleWork,
 	showWork,
 	startRunnerOf,
+	stateOfWork,
 } from './work.ts'
 import type { PhaseWork } from './explore-work.ts'
 import { explorationWork, journalEntryCount, phaseWork, workEntryCount } from './explore-work.ts'
@@ -76,7 +77,7 @@ import {
 } from './briefs.ts'
 import { checkedRules, ruleSources, rulesNeeded, saveRules } from './rules.ts'
 import { dataFlags, findInstance, targetRevision } from './targets.ts'
-import { dataRules, markerFor, owe, requireDataFor, runPrepare } from './resets.ts'
+import { dataRules, markerFor, requireDataFor } from './resets.ts'
 import { awaitLease, leaseRules, testerLimit } from './leases.ts'
 import { bornOf, endHeld, hold } from './processes.ts'
 import { storeFindingsRun } from './findingsRun.ts'
@@ -504,7 +505,7 @@ export function startExploration(
 	const operation = { actor, command: 'explore start', subject: input.planId, input }
 	let reserved = false
 	const reply = write(store, operation, (operationId, at, writer) => {
-		const open = input.session ? undefined : openDuplicate(store, 'qa.explore', key, new Date(at))
+		const open = openDuplicate(store, 'qa.explore', key, new Date(at))
 		if (open) {
 			const { explorationId } = open.body.input as WorkQaExplore
 			const launch = startOf(explorationEvents(store, explorationId))!
@@ -524,13 +525,13 @@ export function startExploration(
 				store.workspace,
 				exploration(store, input.explorationId).charter.tools.map(({ name }) => name)
 			)
-		const builtin = routeOf(store, 'qa.explore').consumer === 'builtin'
-		const local = builtin || Boolean(input.session)
-		if (!input.session) {
-			if (builtin) requireChild(env, selectedHarness(env))
-			requireFreePlan(store, input.planId, at)
-			requireNoLostProcesses(store)
-		}
+		// A test in a host session is work that the session claims. No runner runs it.
+		const session = Boolean(input.session)
+		const builtin = !session && routeOf(store, 'qa.explore').consumer === 'builtin'
+		const local = builtin || session
+		if (builtin) requireChild(env, selectedHarness(env))
+		requireFreePlan(store, input.planId, at)
+		requireNoLostProcesses(store)
 		requireNoBuildWait(store, input.planId)
 		requireQaPlanFirst(store, input.planId)
 		const opened = input.explorationId
@@ -544,8 +545,8 @@ export function startExploration(
 			`Exploration ${row.exploration_id}`,
 			dataFlags(store, row.target_id)
 		)
-		const savedModel = input.session ? '' : testerModelText(store, selectedHarness(env))
-		const savedEffort = input.session ? '' : testerEffortText(store, selectedHarness(env))
+		const savedModel = session ? '' : testerModelText(store, selectedHarness(env))
+		const savedEffort = session ? '' : testerEffortText(store, selectedHarness(env))
 		const launch = launchPlan(
 			targetRevision(store, row.target_id, row.target_revision).profile,
 			input,
@@ -554,14 +555,11 @@ export function startExploration(
 			preferSavedModel,
 			savedEffort,
 			local,
-			input.session ? Infinity : testerLimit(store, row.target_id, row.instance_id)
+			testerLimit(store, row.target_id, row.instance_id)
 		)
 		const marker = markerFor(store, opened.explorationId)
-		// A test that is work gets its data at the grant of its lease: the prepare command runs there, for
-		// each consumer. A test in a host session has no work yet, so its start prepares the data.
-		const facts = input.session ? runPrepare(store.workspace, exploredProfile.reset, marker) : ''
-		if (input.session) owe(store, opened.explorationId, exploredProfile.reset)
-		const rules = dataRules(store.workspace, exploredProfile.reset, marker, facts)
+		// A test gets its data at the grant of its lease: the prepare command runs there, for each consumer.
+		const rules = dataRules(store.workspace, exploredProfile.reset, marker)
 		if (launch.inheritPiTools && !launch.allow.length) launch.allow = ruleTokens(testerRulesText(store, 'pi'))
 		const toolUsers = [...explorerNames(launch.explorers), ...(launch.verifier ? ['verify'] : [])]
 		addEvent(
@@ -583,32 +581,24 @@ export function startExploration(
 			operationId,
 			at
 		)
-		const workId = input.session
-			? undefined
-			: insertWork(store, operationId, at, writer, {
-					type: 'qa.explore',
-					subject: opened.planId,
-					input: {
-						explorationId: opened.explorationId,
-						build: opened.build,
-						instance: opened.instanceId,
-						level: launch.level,
-						testers: launch.explorers,
-					},
-					dedupeKey: key,
-					deadlineSeconds: null,
-					attempts: 1,
-				}).body.workId
-		if (workId && builtin) reserved = reserveRunner(store.workspace, workId, 0)
+		const workId = insertWork(store, operationId, at, writer, {
+			type: 'qa.explore',
+			subject: opened.planId,
+			input: {
+				explorationId: opened.explorationId,
+				build: opened.build,
+				instance: opened.instanceId,
+				level: launch.level,
+				testers: launch.explorers,
+			},
+			dedupeKey: key,
+			deadlineSeconds: null,
+			attempts: 1,
+		}).body.workId
+		if (builtin) reserved = reserveRunner(store.workspace, workId, 0)
 		return {
-			reply: startReply(
-				store,
-				opened.explorationId,
-				launch,
-				workId ? { workId, recorded: true } : undefined,
-				builtin
-			),
-			subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`, ...(workId ? [workId] : [])],
+			reply: startReply(store, opened.explorationId, launch, { workId, recorded: true }, local),
+			subjects: [`exploration:${opened.explorationId}`, `plan:${opened.planId}`, workId],
 		}
 	})
 	return withRunner(store, reply, { ...env, CHECKMATE_ACTOR: actor }, reserved)
@@ -1595,7 +1585,7 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 		const stored = startOf(events)
 		const session = stored?.path === 'session'
 		harness = stored?.context?.harness ?? 'claude'
-		const open = session ? undefined : openDuplicate(store, 'qa.follow', key, new Date(at))
+		const open = openDuplicate(store, 'qa.follow', key, new Date(at))
 		if (open) {
 			const followed = events.findLast((item) => item.step === 'follow')!.detail as FollowPlan
 			return {
@@ -1603,7 +1593,7 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 					store,
 					id,
 					followed,
-					false,
+					session,
 					{ workId: open.body.workId, recorded: false },
 					followed.path !== 'consumer'
 				),
@@ -1625,10 +1615,8 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 			`Exploration ${id} has no answer that a follow-up has not used.`,
 			`Answer a question of the exploration first: checkmate gap answer ${row.plan_id} <questionId> --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>". Run checkmate explore show ${id} to read its questions.`
 		)
-		if (!session) {
-			requireFreePlan(store, row.plan_id, at)
-			requireNoLostProcesses(store)
-		}
+		requireFreePlan(store, row.plan_id, at)
+		requireNoLostProcesses(store)
 		requireNoBuildWait(store, row.plan_id)
 		requireQaPlanFirst(store, row.plan_id)
 		// A consumer that is not built in owns its host: the request checks no host arguments.
@@ -1662,20 +1650,18 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 			'The host owns the permissions. Without the review UI, an explorer cannot answer a permission prompt.'
 		)
 		addEvent(store, id, { step: 'follow', explorer: null, status: 'started', detail: plan }, operationId, at)
-		const workId = session
-			? undefined
-			: insertWork(store, operationId, at, writer, {
-					type: 'qa.follow',
-					subject: row.plan_id,
-					input: { explorationId: id, answers: plan.answers },
-					dedupeKey: key,
-					deadlineSeconds: null,
-					attempts: 1,
-				}).body.workId
-		if (workId && builtin) reserved = reserveRunner(store.workspace, workId, 0)
+		const workId = insertWork(store, operationId, at, writer, {
+			type: 'qa.follow',
+			subject: row.plan_id,
+			input: { explorationId: id, answers: plan.answers },
+			dedupeKey: key,
+			deadlineSeconds: null,
+			attempts: 1,
+		}).body.workId
+		if (builtin && !session) reserved = reserveRunner(store.workspace, workId, 0)
 		return {
-			reply: followReply(store, id, plan, session, workId ? { workId, recorded: true } : undefined, builtin),
-			subjects: [`exploration:${id}`, `plan:${row.plan_id}`, ...(workId ? [workId] : [])],
+			reply: followReply(store, id, plan, session, { workId, recorded: true }, local),
+			subjects: [`exploration:${id}`, `plan:${row.plan_id}`, workId],
 		}
 	})
 	return withRunner(store, reply, { ...env, CHECKMATE_ACTOR: actor, CHECKMATE_HARNESS: harness }, reserved)
@@ -2018,10 +2004,35 @@ export function endStopped(store: Store, explorationId: string, explorer?: strin
 	return lost.flatMap((item) => item.left)
 }
 
+// explore end acts only after a stored stop. The stop of a whole test has ended its work. The stop of one
+// tester keeps the work of the test. The check runs before the end, and again inside the write of the
+// stop-end step, which records the work ID. It is not the guard of a claim: the claim of a stopped test is
+// gone, and the stop-end step only reports what the end found.
+function stopEnd(store: Store, explorationId: string, explorer: string | undefined) {
+	return (at: string) => {
+		const events = explorationEvents(store, explorationId)
+		requireCondition(
+			events.some((item) => item.step === 'stop' && item.explorer === (explorer ?? null)),
+			`Exploration ${explorationId} has no stored stop${explorer ? ` of ${explorer}` : ''}.`,
+			`Run checkmate explore stop ${explorationId}.`
+		)
+		const workId = explorationWork(store, explorationId)
+		if (workId && explorer === undefined)
+			requireCondition(
+				stateOfWork(store, workId, new Date(at)) !== 'claimed',
+				`Work ${workId} of exploration ${explorationId} still has a live claim.`
+			)
+		return workId
+	}
+}
+
 export function endInBackground(workspace: string, explorationId: string, explorer: string | undefined, env: Env) {
 	const store = openStore(workspace)
 	try {
+		const guard = stopEnd(store, explorationId, explorer)
+		guard(new Date().toISOString())
 		const left = endStopped(store, explorationId, explorer)
+		store.work = guard
 		event(store, env.CHECKMATE_ACTOR ?? 'checkmate', explorationId, {
 			step: 'stop-end',
 			explorer: explorer ?? null,
@@ -2029,6 +2040,7 @@ export function endInBackground(workspace: string, explorationId: string, explor
 			detail: { left },
 		})
 	} finally {
+		store.work = undefined
 		closeStore(store)
 	}
 }

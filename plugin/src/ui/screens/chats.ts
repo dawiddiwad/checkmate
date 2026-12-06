@@ -1,7 +1,8 @@
 import type { Store } from '../../store.ts'
-import type { Chat, RequestRecord, RequestSelection } from '../../requests.ts'
+import type { Chat, Proposal, RequestRecord, RequestSelection } from '../../requests.ts'
+import { shellWord } from '../../contracts.ts'
 import type { Env } from '../../sessions.ts'
-import { chatOf, isUnread, listedChats, waitingBehind } from '../../requests.ts'
+import { chatOf, isUnread, listedChats } from '../../requests.ts'
 import { explorationPermissions } from '../../permissions.ts'
 import type { Attrs, Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
@@ -13,7 +14,7 @@ import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
 import { ago, attributes, costText, glyph, html } from '../html.ts'
 import { requestHref } from '../permissions.ts'
-import { chatPreferences } from '../requester.ts'
+import { chatPreferences, waitingBehind } from '../../assistant.ts'
 import { failureText, requestModelLabel } from '../requests.ts'
 
 function title(text: string) {
@@ -60,6 +61,32 @@ function commandOf(input: unknown, tool: string) {
 	return typeof command === 'string' ? command : tool
 }
 
+// The record that a confirmed proposal names: its work, else the plan, run, or exploration of its reply.
+function proposalHref(proposal: Proposal) {
+	const result = proposal.result
+	if (!result || result.status !== 'completed') return null
+	if (result.workId) return `/work/${encodeURIComponent(result.workId)}`
+	const subject = result.subject
+	if (!subject) return null
+	if (/^(run|result) /.test(proposal.command)) return `/runs/${encodeURIComponent(subject)}`
+	if (/^(plan|gap|scope|claim) /.test(proposal.command)) return `/plans/${encodeURIComponent(subject.split('@')[0])}`
+	if (/^explore |^harvest$/.test(proposal.command)) return `/explorations/${encodeURIComponent(subject)}`
+	return null
+}
+
+// The page shows the stored text of a proposal. The proposal step refuses a control character and a character
+// that changes the direction of text, so the text is what the command runs.
+function shownProposals(request: RequestRecord) {
+	return request.proposals.map((proposal) => ({
+		proposal,
+		description: proposal.description,
+		fields: proposal.fields.map((field): [string, string] => [field.label, field.value]),
+		commandLine: `checkmate ${proposal.argv.map(shellWord).join(' ')}${proposal.stdin === null ? '' : ' < the input below'}`,
+		stdin: proposal.stdin,
+		href: proposalHref(proposal),
+	}))
+}
+
 function turn(store: Store, request: RequestRecord, context: Context, number: number, back: string) {
 	const details = `/chats/${request.conversation}/messages/${request.id}`
 	return chatTurn({
@@ -74,6 +101,7 @@ function turn(store: Store, request: RequestRecord, context: Context, number: nu
 		permissions: explorationPermissions(store, request.id)
 			.filter((item) => !item.decision)
 			.map((item) => ({ command: commandOf(item.input, item.tool), href: requestHref(item, back) })),
+		proposals: shownProposals(request),
 		rowAttrs: chatRowAttrs(`request:${request.id}`, details, `Turn ${number}`),
 	})
 }

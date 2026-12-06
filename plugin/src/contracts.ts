@@ -17,6 +17,8 @@ import type {
 	Result,
 	Services,
 	Work,
+	WorkAssistantTurn,
+	WorkAssistantTurnReply,
 	WorkFactoryBuild,
 	WorkFactoryCleanup,
 	WorkFactoryFix,
@@ -69,6 +71,8 @@ export type Documents = {
 	'factory-delivery': FactoryDelivery
 	'factory-prepare-reply': FactoryPrepareReply
 	'factory-cleanup-reply': FactoryCleanupReply
+	'work-assistant-turn': WorkAssistantTurn
+	'work-assistant-turn-reply': WorkAssistantTurnReply
 }
 export type PlanDraft = Omit<Plan, 'coverage' | 'tests'> & { tests: Array<Omit<Test, 'readiness' | 'gapIds'>> }
 

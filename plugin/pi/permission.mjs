@@ -23,12 +23,45 @@ const readOnly = [
 	['explore', 'wait'],
 	['work', 'wait'],
 ]
-// These record what the person asked for in chat. Only plan edit, revise, and save take a JSON body on stdin.
-const recordWrites = [
-	['gap', 'answer'],
+// Checkmate keeps these as proposals that the person confirms in the chat. They run nothing in the turn.
+// Keep this list equal to the entries of personCommands in plugin/src/actor.ts that have no flag rule (when).
+const proposals = [
+	['work', 'cancel'],
+	['work', 'claim'],
+	['work', 'recover'],
+	['work', 'unfence'],
+	['qa', 'setup'],
+	['qa', 'plan'],
 	['qa', 'revise'],
+	['qa', 'execute'],
+	['factory', 'build'],
+	['factory', 'fix'],
+	['claim', 'handoff'],
+	['services', 'save'],
+	['plan', 'mode'],
+	['plan', 'promote'],
+	['test'],
+	['explore', 'start'],
+	['explore', 'follow'],
+	['explore', 'finish'],
+	['explore', 'stop'],
+	['explore', 'permit'],
+	['run', 'begin'],
+	['run', 'resume'],
+	['run', 'permanent'],
 	['scope', 'drop'],
+	['harvest'],
+	['gap', 'answer'],
+	['claim', 'accept'],
+	['claim', 'reject'],
+	['plan', 'approve'],
+	['plan', 'reject'],
+	['result', 'accept'],
+	['result', 'reject'],
+	['target', 'lease', 'set'],
+	['target', 'lease', 'remove'],
 ]
+// Only plan edit, revise, and save take a JSON body on stdin. A proposal can keep a body too.
 const planBodies = [
 	['plan', 'edit'],
 	['plan', 'revise'],
@@ -71,7 +104,7 @@ function allowedArguments(args, body) {
 	if (body === null && args.at(-1) === '--help' && args.length <= 2) return true
 	const starts = (prefix) => prefix.every((word, index) => args[index] === word)
 	if (readOnly.some((prefix) => starts(prefix)) && body === null) return true
-	if (recordWrites.some((prefix) => starts(prefix)) && body === null) return true
+	if (proposals.some((prefix) => starts(prefix))) return true
 	if (planBodies.some((prefix) => starts(prefix)) && body !== null) return true
 	return false
 }

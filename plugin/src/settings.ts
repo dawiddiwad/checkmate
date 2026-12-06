@@ -62,6 +62,10 @@ export const aiOracleDisclaimer =
 	'With a built-in AI oracle, the rule that target content cannot authorize a change has no guard. The agent that reads the target also decides.'
 export const defaultClaimSeconds = 120
 export const humanClaimSeconds = 28800
+// The claim period of a host session. Each step call renews it. The longest time between two step calls of
+// a live host is one agent task: the longest task budget of a level is 900 seconds, and 300 seconds of
+// margin give 1200.
+export const defaultSessionSeconds = 1200
 export const defaultServices: Services = {
 	qa: { consumer: 'builtin' },
 	factory: { consumer: 'human' },
@@ -95,6 +99,10 @@ export function isRouted(type: string) {
 
 export function claimSecondsOf(store: Store, type: string) {
 	return isRouted(type) ? routeOf(store, type).claimSeconds : defaultClaimSeconds
+}
+
+export function sessionSecondsOf(store: Store) {
+	return servicesSetting(store).qa.sessionSeconds ?? defaultSessionSeconds
 }
 
 export function humanClaimSecondsOf(store: Store, type: string) {
@@ -173,6 +181,11 @@ export function checkedServices(value: unknown): Services {
 		)
 	}
 	for (const service of routedServices) checkedRoute(service, services[service])
+	for (const service of routedServices)
+		requireWellFormed(
+			service === 'qa' || services[service].sessionSeconds === undefined,
+			`Only the QA service has a session period. Remove sessionSeconds of ${service}.`
+		)
 	for (const [type, route] of Object.entries(services.types)) checkedRoute(type, route)
 	return services
 }

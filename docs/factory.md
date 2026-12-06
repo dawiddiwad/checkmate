@@ -546,7 +546,7 @@ The policy is text, or `--policy-file <path>` for a file that you own. Checkmate
 
 Two optional hooks run with any kind:
 
-- `--reset "<command>"` is the prepare hook. It runs before each run begins. An exploration runs it when it gets its lease, before its testers start. A test in a Claude Code session (`--session`) runs it at its start. It does not run before `explore follow`. See [Leases](reference.md#leases).
+- `--reset "<command>"` is the prepare hook. It runs before each run begins. An exploration runs it when it gets its lease, before its testers start. A test in a Claude Code session (`--session`) also runs it when it gets its lease. It does not run before `explore follow`. See [Leases](reference.md#leases).
 - `--cleanup "<command>"` runs when the run or exploration ends. For an exploration, the cleanup is owed from the lease grant, and runs after the processes of its work are gone. It runs also after an interrupted run when the run is finished or resumed and finished. A cleanup that fails is listed in the finish reply as `cleanupFailures`. It does not change a test verdict.
 
 Setup also takes `--hook-timeout <seconds>` (default 120). A prepare that fails or times out stops the run before any test, and the command output shows the reason. For an exploration, it refuses the lease with the reason, and the exploration is `failed`.

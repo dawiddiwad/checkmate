@@ -1,0 +1,37 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "work-assistant-turn.schema.json",
+	"description": "The input of an assistant.turn work: the chat turn and the selection of the host that answers it.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["requestId", "chatId", "harness", "model", "provider", "effort", "modelId"],
+	"properties": {
+		"requestId": {
+			"type": "string",
+			"pattern": "^R[1-9][0-9]{0,8}$"
+		},
+		"chatId": {
+			"type": "string",
+			"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+		},
+		"harness": {
+			"enum": ["claude", "pi"]
+		},
+		"model": {
+			"type": ["string", "null"],
+			"maxLength": 200
+		},
+		"provider": {
+			"type": ["string", "null"],
+			"maxLength": 200
+		},
+		"effort": {
+			"type": ["string", "null"],
+			"maxLength": 50
+		},
+		"modelId": {
+			"type": ["string", "null"],
+			"maxLength": 400
+		}
+	}
+}

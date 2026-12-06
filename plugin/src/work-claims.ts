@@ -1,9 +1,9 @@
-import type { Store } from '../store.ts'
+import type { Store } from './store.ts'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { Refusal } from '../contracts.ts'
-import { readPrivateFile, writePrivateFile } from '../sessions.ts'
-import { liveClaim } from '../work.ts'
+import { Refusal } from './contracts.ts'
+import { readPrivateFile, writePrivateFile } from './sessions.ts'
+import { liveClaim } from './work.ts'
 
 export function claimTokenPath(workspace: string, workId: string) {
 	return join(workspace, '.checkmate', 'claims', workId)
@@ -11,6 +11,12 @@ export function claimTokenPath(workspace: string, workId: string) {
 
 export function keepClaimToken(workspace: string, workId: string, token: string) {
 	writePrivateFile(claimTokenPath(workspace, workId), token)
+}
+
+// The token of a host session has its own file, so a person who takes the work over does not give the
+// session the claim of the person.
+export function sessionTokenPath(workspace: string, workId: string) {
+	return `${claimTokenPath(workspace, workId)}.session`
 }
 
 export function forgetClaimToken(workspace: string, workId: string, token?: string) {

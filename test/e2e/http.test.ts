@@ -25,6 +25,12 @@ const types: WorkTypes = {
 			(reply as { done?: boolean } | null)?.done === true ? [] : ['The reply needs done: true.'],
 	},
 	'factory.sample': { input: (value) => value, check: () => [] },
+	// A work that only its host session claims, as a test of a session is.
+	'qa.hosted': {
+		input: (value) => value,
+		check: () => [],
+		sessionOnly: (_store, work) => `Work ${work.workId} is the work of a host session.`,
+	},
 }
 
 function routes(opened: Store, services: Partial<Services>) {
@@ -310,6 +316,19 @@ test('The HTTP binding takes only the token of the route that owns the work', as
 		one<{ actor: string }>(opened, "SELECT actor FROM operations WHERE command = 'work fail'")!.actor,
 		'factory:dev-agents'
 	)
+})
+
+test('next_work over HTTP skips a work that only its host session claims and gives the next runnable work, as checkmate work next does — an external consumer that sees no work behind a test of a session.', async ({
+	t,
+}) => {
+	const workspace = directory(t)
+	const opened = store(t, workspace)
+	routes(opened, { qa: { consumer: 'external', name: 'qa-bot' } })
+	request(opened, 'qa.hosted', 'SHOP-20')
+	const runnable = request(opened, 'qa.sample', 'SHOP-21')
+	const { url } = await served(t, workspace)
+	const next = await post(url, 'next_work', {}, bearer(workspace, 'qa'))
+	assert.equal(next.body.data.work?.workId, runnable, next.text)
 })
 
 test('next_work over HTTP waits for a work that is requested during the wait', async ({ t }) => {

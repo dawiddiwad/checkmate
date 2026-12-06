@@ -11,7 +11,7 @@ import { addEvent, explorationEvents } from './explorations.ts'
 import { explorationRow } from './journal.ts'
 import { rulesNeeded } from './rules.ts'
 import { findingsRunId } from './findingsRun.ts'
-import { startOf, stopOf } from './explorers.ts'
+import { pauseOf, startOf, stopOf } from './explorers.ts'
 
 type Reply = Record<string, unknown> | null
 
@@ -54,7 +54,7 @@ export function explorationWork(store: Store, explorationId: string) {
 }
 
 // The state of the work of each phase of an exploration. A phase ends as its work ends: the work is the
-// one record of failure, cancel and expiry. An exploration in a session has no work.
+// one record of failure, cancel and expiry.
 export type PhaseWork = { explore?: WorkState['state']; follow?: WorkState['state'] }
 
 export function phaseWork(store: Store, explorationId: string, now = new Date()): PhaseWork {
@@ -74,15 +74,32 @@ export function phaseWork(store: Store, explorationId: string, now = new Date())
 }
 
 // A start for a consumer that is not built in planned no local run: it checked no host, no tool rules,
-// and prepared no data. The built-in consumer does not run it, also when the route changes later.
+// and prepared no data. The built-in consumer does not run it, also when the route changes later. A test
+// in a host session is the work of that session: the session claims it with its first step.
 export function consumerOnly(store: Store, work: WorkBody) {
 	const { explorationId } = work.input as Partial<WorkQaExplore | WorkQaFollow>
 	if (typeof explorationId !== 'string') return undefined
 	const events = explorationEvents(store, explorationId)
+	if (startOf(events)?.path === 'session')
+		return `Work ${work.workId} waits for its host session. The built-in consumer does not run a test of a session. Run checkmate explore next ${explorationId} in that session, or cancel the work.`
 	const plan = work.type === 'qa.follow' ? events.findLast((item) => item.step === 'follow')?.detail : startOf(events)
 	return plan?.path === 'consumer'
 		? `Work ${work.workId} was requested for a consumer that is not built in. The built-in consumer cannot run it. Cancel it, then start a new test.`
 		: undefined
+}
+
+// A test in a host session is the work of that session. Only the session claims it, or a person takes it.
+export function sessionOnly(store: Store, work: WorkBody) {
+	const { explorationId } = work.input as Partial<WorkQaExplore | WorkQaFollow>
+	if (typeof explorationId !== 'string' || startOf(explorationEvents(store, explorationId))?.path !== 'session')
+		return undefined
+	return `Work ${work.workId} is the work of a test in a host session. Only that session claims it, with checkmate explore next ${explorationId}. A person can take it.`
+}
+
+// A paused test waits for the oracle. Its host session makes no call until the oracle answers.
+export function explorePaused(store: Store, work: WorkBody) {
+	const { explorationId } = work.input as Partial<WorkQaExplore | WorkQaFollow>
+	return typeof explorationId === 'string' && pauseOf(explorationEvents(store, explorationId)) !== null
 }
 
 // The harness that the start of the exploration fixed. A follow-up resumes the sessions of that harness.
@@ -118,7 +135,7 @@ export function exploreCheck(store: Store, work: WorkBody, reply: unknown) {
 					`Plan ${planId} has no rules. Derive the rules from its sources, then finish again. A consumer that cannot save rules gives the reason in the reply as rulesReason.`,
 				]
 			: []),
-		...(!journalEntryCount(store, explorationId) && !text(reply, 'reason')
+		...(!workEntryCount(store, explorationId, work.workId) && !text(reply, 'reason')
 			? [`Exploration ${explorationId} has no journal entry. Record an entry, or give the reason in the reply.`]
 			: []),
 	]

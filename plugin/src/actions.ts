@@ -121,7 +121,7 @@ const handlers: {
 			},
 			env
 		),
-	pause_test: (store, input, { actor }) => pauseRun(store, actor, input.explorationId, input.reason),
+	pause_test: (store, input, { actor, env }) => pauseRun(store, actor, input.explorationId, input.reason, env),
 	begin_run: (store, input, { actor }) => {
 		const reference = revisionReference(input.reference, 'plan reference')
 		const revision = reference.revision ?? planRevision(store, reference.id).plan.revision
@@ -173,10 +173,16 @@ const handlers: {
 	finish_run: (store, input, { actor }) => finishRun(store, actor, input),
 	status: (store, input) => completed(input.planId, planStatus(store, input.planId)),
 	inbox: (store) => completed('inbox', inbox(store)),
-	next_tester_steps: (store, input, { actor }) => nextActions(store, actor, input.explorationId),
-	tester_steps_started: (store, input, { actor }) => stepsStarted(store, actor, input.explorationId, input.names),
-	tester_step_done: (store, { agentId, failure, failureDetail, ...input }, { actor }) =>
-		stepDone(store, actor, { ...input, agent: agentId, failed: failure ? (failureDetail ?? failure) : undefined }),
+	next_tester_steps: (store, input, { actor, env }) => nextActions(store, actor, input.explorationId, env),
+	tester_steps_started: (store, input, { actor, env }) =>
+		stepsStarted(store, actor, input.explorationId, input.names, env),
+	tester_step_done: (store, { agentId, failure, failureDetail, ...input }, { actor, env }) =>
+		stepDone(
+			store,
+			actor,
+			{ ...input, agent: agentId, failed: failure ? (failureDetail ?? failure) : undefined },
+			env
+		),
 	list_work: (store, input) => completed('work', { work: listWork(store, input) }),
 	show_work: (store, input) => showWork(store, input.workId),
 	next_work: (store, input) => completed('work', { work: nextWork(store, input) }),

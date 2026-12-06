@@ -103,8 +103,8 @@ async function factory(t: TestContext, data: string[]) {
 			'ticket.md',
 			...more,
 		])
-	const explore = async (planId: string, build = 'b1') =>
-		(await ok(['explore', 'start', planId, '--build', build, '--level', 'smoke', '--allow', 'Read'])) as {
+	const explore = async (planId: string, build = 'b1', ...more: string[]) =>
+		(await ok(['explore', 'start', planId, '--build', build, '--level', 'smoke', '--allow', 'Read', ...more])) as {
 			workId: string
 			explorationId: string
 		}
@@ -309,8 +309,6 @@ test('F2: the reply of factory.build is a receipt, checked in the finish write â
 		[{ ...good, build: 'b8' }, `Work ${workId} asks for build b7. The reply gives build b8.`],
 		[{ ...good, instance: { entries: { nope: app.baseUrl } } }, 'Missing value for entry point'],
 		[{ ...good, instance: { entries: { [entry]: 'http://user:secret@127.0.0.1/' } } }, 'URL credentials'],
-		[{ ...good, replaces: 'ghost' }, 'Instance shop/ghost is not an active instance of shop.'],
-		[{ ...good, replaces: 'seven' }, 'Instance shop/seven cannot replace itself.'],
 		[{ build: 'b7' }, 'instanceId'],
 	] as const) {
 		const rejected = await finish(token, reply)
@@ -322,29 +320,80 @@ test('F2: the reply of factory.build is a receipt, checked in the finish write â
 		assert.deepEqual(await query("SELECT instance_id FROM instances WHERE instance_id = 'seven'"), [])
 		assert.equal(await state(workId), 'claimed')
 	}
-	const done = await finish(token, { ...good, replaces: 'local' })
+	const done = await finish(token, good)
 	assert.equal(done.code, 0, done.output)
 	assert.deepEqual(done.body.completed, {
 		planId: 'cart',
 		targetId: 'shop',
 		build: 'b7',
 		instanceId: 'seven',
-		replaced: 'local',
 	})
 	const [instance] = await query(
-		"SELECT i.body, o.command, o.work_id, o.subjects, r.operation_id AS retired FROM instances i JOIN operations o ON o.id = i.operation_id LEFT JOIN instance_retirements r ON r.instance_id = 'local' AND r.target_id = 'shop' WHERE i.instance_id = 'seven'"
+		"SELECT i.body, o.command, o.work_id, o.subjects FROM instances i JOIN operations o ON o.id = i.operation_id WHERE i.instance_id = 'seven'"
 	)
 	assert.equal(JSON.parse(String(instance.body)).build, 'b7')
 	assert.deepEqual([instance.command, instance.work_id], ['work finish', workId])
-	const [finishOperation] = await query(
-		`SELECT id FROM operations WHERE command = 'work finish' AND work_id = '${workId}' AND status = 'completed'`
-	)
-	assert.equal(instance.retired, finishOperation.id)
 	assert.ok(JSON.parse(String(instance.subjects)).includes('plan:cart'))
 	assert.ok(JSON.parse(String(instance.subjects)).includes('target:shop'))
 	const status = await ok(['status', 'cart'])
 	assert.deepEqual([status.state, status.waitsOn], ['needs_plan', 'qa'])
-	assert.equal(status.next[0], 'checkmate qa plan cart --build b7')
+	assert.equal(status.next[0], 'checkmate qa plan cart --build b7 --instance seven')
+})
+
+test('F2: a delivery records a new instance with a new build â€” a finish that names an instance that a person added, a build that another instance serves, or replaces is rejected with nothing written and a live claim; the good finish records its own instance.', async ({
+	t,
+}) => {
+	const ready = await factory(t, ['--data', 'environment', '--policy', 'The fixture keeps no records.'])
+	const { ok, query, open, finish, state, entry, app } = ready
+	const entries = { [entry]: app.baseUrl }
+	const rows = (instanceId: string) =>
+		query(
+			`SELECT i.instance_id, o.command, o.work_id FROM instances i JOIN operations o ON o.id = i.operation_id WHERE i.instance_id = '${instanceId}'`
+		)
+	const rejected = async (token: string, workId: string, reply: unknown, reasons: string[]) => {
+		const answer = await finish(token, reply)
+		assert.equal(answer.code, 1, answer.output)
+		for (const reason of reasons)
+			assert.ok(
+				answer.body.reasons.some((text: string) => text.includes(reason)),
+				`${reason} in ${answer.output}`
+			)
+		assert.equal(await state(workId), 'claimed')
+	}
+
+	await claimed(ready, 'p1')
+	await open('cart', '--mode', 'plan', '--build', 'b7')
+	const build = await ok(['factory', 'build', 'cart'])
+	const buildToken = await ready.claim(build.workId, 'dev')
+	// A person registers the build after the request.
+	await ok(['target', 'instance', 'add', 'shop', 'seven', '--entry', `${entry}=${app.baseUrl}`, '--build', 'b7'])
+	const served = `Instance shop/seven serves build b7 already. Deliver a build that is new.`
+	await rejected(buildToken, build.workId, { build: 'b7', instanceId: 'seven', instance: { entries } }, [
+		'Instance shop/seven exists. A delivery records a new instance. Use a new instance ID.',
+		`${served} If the build is there, stop the work: checkmate work cancel ${build.workId} --reason "<why>".`,
+	])
+	await rejected(buildToken, build.workId, { build: 'b7', instanceId: 'eight', instance: { entries } }, [served])
+	assert.deepEqual(await rows('seven'), [{ instance_id: 'seven', command: 'target instance add', work_id: null }])
+	assert.deepEqual(await rows('eight'), [])
+
+	const fix = await ok(['factory', 'fix', 'p1'])
+	const fixToken = await ready.claim(fix.workId, 'dev')
+	await ok(['target', 'instance', 'add', 'shop', 'two', '--entry', `${entry}=${app.baseUrl}`, '--build', 'b2'])
+	await rejected(fixToken, fix.workId, { build: 'b2', instanceId: 'two', instance: { entries } }, [
+		'Instance shop/two exists. A delivery records a new instance. Use a new instance ID.',
+		'Instance shop/two serves build b2 already. Deliver a build that is new.',
+	])
+	await rejected(
+		fixToken,
+		fix.workId,
+		{ build: 'b3', instanceId: 'three', instance: { entries }, replaces: 'local' },
+		['replaces']
+	)
+	assert.deepEqual(await rows('three'), [])
+	assert.deepEqual(await query("SELECT instance_id FROM instance_retirements WHERE target_id = 'shop'"), [])
+	const done = await finish(fixToken, { build: 'b3', instanceId: 'three', instance: { entries } })
+	assert.equal(done.code, 0, done.output)
+	assert.deepEqual(await rows('three'), [{ instance_id: 'three', command: 'work finish', work_id: fix.workId }])
 })
 
 test('F2: a factory.fix reply with a build that the plan has tested is rejected; a delivered fix puts the plan in needs_retest on QA with the build and the instance.', async ({

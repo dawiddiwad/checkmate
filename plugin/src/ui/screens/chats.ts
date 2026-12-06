@@ -74,24 +74,15 @@ function proposalHref(proposal: Proposal) {
 	return null
 }
 
-// The assistant writes these texts. A control or bidi character could hide or reorder what the person
-// confirms, so each one is shown as a replacement character. A newline and a tab stay.
-// eslint-disable-next-line no-control-regex
-const hiddenCharacters = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
-
-function plainText(text: string) {
-	return text.replace(hiddenCharacters, '\uFFFD')
-}
-
+// The page shows the stored text of a proposal. The proposal step refuses a control character and a character
+// that changes the direction of text, so the text is what the command runs.
 function shownProposals(request: RequestRecord) {
 	return request.proposals.map((proposal) => ({
 		proposal,
-		description: plainText(proposal.description),
-		fields: proposal.fields.map((field): [string, string] => [field.label, plainText(field.value)]),
-		commandLine: plainText(
-			`checkmate ${proposal.argv.map(shellWord).join(' ')}${proposal.stdin === null ? '' : ' < the input below'}`
-		),
-		stdin: proposal.stdin === null ? null : plainText(proposal.stdin),
+		description: proposal.description,
+		fields: proposal.fields.map((field): [string, string] => [field.label, field.value]),
+		commandLine: `checkmate ${proposal.argv.map(shellWord).join(' ')}${proposal.stdin === null ? '' : ' < the input below'}`,
+		stdin: proposal.stdin,
 		href: proposalHref(proposal),
 	}))
 }

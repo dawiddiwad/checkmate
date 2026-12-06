@@ -20,7 +20,7 @@ function savedThisTurn(changes: RequestRecord['changes']) {
 	</div>`
 }
 
-// The texts of a proposal as the screen shows them: the screen replaces control and bidi characters.
+// The texts of a proposal as the screen shows them.
 export type ShownProposal = {
 	proposal: Proposal
 	description: string
@@ -39,12 +39,15 @@ function proposalOutcome({ proposal, href }: ShownProposal) {
 		return html`<p class="sc-help" data-proposal-result="running">
 			Confirmed by ${decision.by} ${time(decision.at)}. Checkmate runs it now.
 		</p>`
+	const reasons = result.reasons.join(' ') || result.status
 	const outcome =
 		result.status === 'completed'
 			? 'The command completed'
 			: result.status === 'needs_decision'
 				? 'The command waits for a decision'
-				: `The command was refused: ${result.reasons.join(' ') || result.status}`
+				: result.status === 'unknown'
+					? `The command ran, and its end is not known: ${reasons}`
+					: `The command failed: ${reasons}`
 	return html`<p class="sc-help" data-proposal-result="${result.status}">
 		Confirmed by ${decision.by} ${time(decision.at)}.
 		${outcome}.${href ? html` <a href="${href}">Open the record</a>` : ''}

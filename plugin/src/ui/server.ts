@@ -88,6 +88,7 @@ import type { Chat, Proposal, RequestContext } from '../requests.ts'
 import {
 	chatOf,
 	decideProposal,
+	unfinishedProposals,
 	isEnded,
 	isUnread,
 	listedChats,
@@ -177,8 +178,9 @@ import { runsPage } from './screens/runs.ts'
 import type { WorkPageState } from './screens/work.ts'
 import type { WorkQaExecute } from '../types.ts'
 import { requestQaWork, type QaType } from '../qa-work.ts'
-import { claimProcess, ProcessesUnknown } from '../processes.ts'
-import { peerPid } from './peer.ts'
+import { whyNotPerson } from '../processes.ts'
+import { stampChange } from '../stamps.ts'
+import { peerPids } from './peer.ts'
 import { emptyWorkState, testFieldNames, workPage } from './screens/work.ts'
 import { forgetClaimToken, heldToken, keepClaimToken } from '../work-claims.ts'
 import { formReply, jsonReply, replyField, workFormOf } from './work-forms.ts'
@@ -490,6 +492,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			// It runs no command, so it is safe in the server. The data is free only after the processes are gone.
 			requestFactoryCleanups(store)
 			const dispatched = dispatchWork(store, launchEnv(), true)
+			recoverProposals()
 			const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join('\n')
 			if (failures && failures !== workFailures) (options.log ?? console.error)(failures)
 			workFailures = failures
@@ -1480,15 +1483,17 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 
 	// The process that sent a form: a process of a claim, a person, or not known when lsof or the list of
 	// processes cannot tell.
-	function peerOf(request: Request): 'claim' | 'person' | 'unknown' {
-		const pid = peerPid(request.req.socket)
-		if (pid === undefined) return 'unknown'
-		try {
-			return claimProcess(store.workspace, pid) === undefined ? 'person' : 'claim'
-		} catch (error) {
-			if (error instanceof ProcessesUnknown) return 'unknown'
-			throw error
-		}
+	// Why the sender of a form is not established as a person: the process of the browser and each of its
+	// ancestors must be found and read. Undefined when it is established.
+	function whyNotSender(request: Request) {
+		const pids = peerPids(request.req.socket)
+		if (typeof pids === 'string')
+			return `Checkmate could not check the process that sent this form: ${pids}. Install lsof, then send the form again.`
+		if (!pids.length)
+			return 'Checkmate found no process of your user on this machine that sent this form. Open the review UI in a browser on the same machine, as the same user.'
+		const reason = whyNotPerson(store.workspace, pids)
+		if (!reason) return undefined
+		return `Only a person sends a form of the review UI. ${reason} Use a browser that you started yourself, not from an agent.`
 	}
 
 	function requestQa(request: Request, form: URLSearchParams, type: QaType, subject: string) {
@@ -1914,13 +1919,24 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		return { ...rest, CHECKMATE_ACTOR: actor }
 	}
 
-	// Runs a confirmed proposal as the person, in a child. The server does not wait for it. The gates of the
-	// command decide in its own write. When it exits, the server stores its result.
+	// The confirmed proposals whose child runs in this server.
+	const runningProposals = new Set<string>()
+
+	// Runs a confirmed proposal as the person, in a child. The server does not wait for it. The child names
+	// the proposal, and its first write uses it: only a confirmed proposal with the same command, arguments,
+	// input, and stamps runs, and only once. When the child exits, the server stores its result.
 	function runProposal(requestId: string, proposal: Proposal, actor: string) {
+		const key = `${requestId}/${proposal.id}`
+		if (runningProposals.has(key)) return
+		runningProposals.add(key)
 		const child = spawn(
 			process.execPath,
 			[checkmateScript(), ...proposal.argv, '--json', '--workspace', store.workspace],
-			{ cwd: store.workspace, env: personEnv(actor), stdio: ['pipe', 'pipe', 'ignore'] }
+			{
+				cwd: store.workspace,
+				env: { ...personEnv(actor), CHECKMATE_PROPOSAL: key },
+				stdio: ['pipe', 'pipe', 'ignore'],
+			}
 		)
 		let output = ''
 		child.stdout.setEncoding('utf8')
@@ -1929,19 +1945,22 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		})
 		child.stdin.on('error', () => {})
 		child.stdin.end(proposal.stdin ?? '')
-		const store_ = (code: number | null, reply: Partial<Reply>) => {
+		// The JSON reply of the CLI has the data at its top level.
+		const store_ = (code: number | null, reply: Partial<Reply> & { workId?: unknown }) => {
 			try {
 				recordProposalResult(store, requestId, proposal.id, {
 					code,
 					status: typeof reply.status === 'string' ? reply.status : 'operational_error',
 					reasons: Array.isArray(reply.reasons) ? reply.reasons.map(String) : [],
 					subject: typeof reply.subject === 'string' ? reply.subject : null,
-					workId: typeof reply.data?.workId === 'string' ? reply.data.workId : null,
+					workId: typeof reply.workId === 'string' ? reply.workId : null,
 				})
 			} catch (error) {
 				;(options.log ?? console.error)(
 					`Could not record the result of ${proposal.id}: ${(error as Error).message}`
 				)
+			} finally {
+				runningProposals.delete(key)
 			}
 		}
 		child.once('error', (error) => store_(null, { reasons: [`The command did not start: ${error.message}`] }))
@@ -1954,10 +1973,31 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		})
 	}
 
+	// A confirmed proposal with no result and no child in this server: a review UI stopped before the end. When
+	// the command used the proposal, its end is not known, and it never runs again. Else it runs now: the use in
+	// its own write lets it run only once.
+	function recoverProposals() {
+		for (const { requestId, proposal } of unfinishedProposals(store)) {
+			if (runningProposals.has(`${requestId}/${proposal.id}`)) continue
+			if (!proposal.ran) {
+				runProposal(requestId, proposal, proposal.decision!.by)
+				continue
+			}
+			recordProposalResult(store, requestId, proposal.id, {
+				code: null,
+				status: 'unknown',
+				reasons: [
+					`The command ran: see operation ${proposal.ran.operationId}. The review UI stopped before the command reported.`,
+				],
+				subject: null,
+				workId: null,
+			})
+		}
+	}
+
 	function decideProposalForm(
 		request: Request,
 		form: URLSearchParams,
-		peer: 'person' | 'unknown',
 		requestId: string,
 		proposalId: string,
 		decision: 'confirmed' | 'dismissed'
@@ -1967,13 +2007,11 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const back = safeBack(form.get('return') ?? (found ? `/chats/${found.conversation}` : '/chats'))
 		const refuse = (message: string) => actionRefusal(request, back, message)
 		if (!actor) return refuse('Enter your name. Checkmate records it with the decision.')
-		if (peer === 'unknown')
-			return refuse(
-				'Checkmate could not check the process that sent this form, so it does not decide the proposal. Nothing is recorded.'
-			)
 		let proposal: Proposal
 		try {
-			proposal = decideProposal(store, actor, requestId, proposalId, decision)
+			proposal = decideProposal(store, actor, requestId, proposalId, decision, (found) =>
+				stampChange(store, found.stamps, found.id)
+			)
 		} catch (error) {
 			return refuse(engineText(error))
 		}
@@ -3137,14 +3175,14 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				'Form expired',
 				'This form came from an earlier start of the UI. Load the page again, then send the form again.'
 			)
-		// No form of the review UI is for an agent of a claim. A form from an unknown process continues, apart
-		// from the decision of a proposal.
-		const peer = peerOf(request)
-		if (peer === 'claim')
+		// Each form of the review UI is for a person. A sender that Checkmate cannot establish as a person is
+		// refused, whatever the form.
+		const notPerson = whyNotSender(request)
+		if (notPerson)
 			return actionRefusal(
 				request,
 				safeBack(form.get('back') ?? form.get('return')),
-				'A process of a claim cannot send a form of the review UI. Nothing is recorded.'
+				`${notPerson} Nothing is recorded.`
 			)
 		const { pathname } = request.url
 		if (pathname === '/theme') {
@@ -3182,7 +3220,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			return decideProposalForm(
 				request,
 				form,
-				peer,
 				proposing[1],
 				proposing[2],
 				proposing[3] === 'confirm' ? 'confirmed' : 'dismissed'

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import type { Browser } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
-import { directory, endProcessesIn, plan, revised, store, target } from '../support.ts'
+import { actor, directory, endProcessesIn, plan, profile, revised, store, target } from '../support.ts'
 import { fakeClaude } from '../claude.ts'
 import { all, type Store } from '../../plugin/src/store.ts'
-import { requestOf } from '../../plugin/src/requests.ts'
+import { decideProposal, requestOf } from '../../plugin/src/requests.ts'
+import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
 import { startUi } from '../../plugin/src/ui/server.ts'
 
 let browser: Browser
@@ -65,30 +66,32 @@ function operations(opened: Store, command: string) {
 	).map((row) => ({ ...row }))
 }
 
-// A rationale and an input with characters that change the direction of text.
-const bidiRationale = 'Explore \u202Efirst.'
-const servicesInput = '{"qa":{"consumer":"human"}}\n\u2066Saved by the assistant.'
+const servicesInput = '{"qa":{"consumer":"human"}}\n'
+const approve = ['plan', 'approve', 'checkout@2', '--rationale', 'The person reviewed revision 2.']
+const mode = ['plan', 'mode', 'checkout', 'exploratory', '--rationale', 'Explore first.']
+type Run = Array<string[] | { argv: string[]; stdin?: string }>
 
 // A plan at revision 2 that waits for approval, and a chat turn whose assistant proposes its approval, a mode
-// change, and new services from its input. The review UI runs in this process, with the variables of a claim
-// that has ended.
-async function proposed(t: TestContext) {
+// change, and new services from its input, and tries a mode change with a character that changes the direction
+// of text. The review UI runs in this process. The environment that it gives to its children has the variables
+// of a claim that has ended, and the confirmed command runs without them.
+async function proposed(
+	t: TestContext,
+	run: Run = [
+		approve,
+		mode,
+		{ argv: ['services', 'save'], stdin: servicesInput },
+		['plan', 'mode', 'checkout', 'plan', '--rationale', 'Plan ‮first.'],
+	]
+) {
 	const workspace = directory(t)
 	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	target(opened)
 	plan(opened)
 	revised(opened)
-	const host = fakeClaude(t, {
-		request: {
-			run: [
-				['plan', 'approve', 'checkout@2', '--rationale', 'The person reviewed revision 2.'],
-				['plan', 'mode', 'checkout', 'exploratory', '--rationale', bidiRationale],
-				{ argv: ['services', 'save'], stdin: servicesInput },
-			],
-			result: 'I proposed the approval of checkout@2 and a change to exploratory mode.',
-		},
-	})
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'external', name: 'ci' } })
+	const host = fakeClaude(t, { request: { run, result: 'I proposed the steps.' } })
 	const env: Record<string, string | undefined> = { ...process.env, ...host.env, CHECKMATE_HARNESS: 'claude' }
 	const ui = await startUi({
 		workspace,
@@ -104,26 +107,30 @@ async function proposed(t: TestContext) {
 	assert.equal(asked.status, 303, await asked.text())
 	const chat = asked.headers.get('location')!
 	await until(() => requestOf(opened, 'R1')?.state === 'answered', 'The answer of the turn')
-	return { workspace, opened, ui, at, csrf, post, chat }
+	return { workspace, opened, ui, at, csrf, post, chat, host }
 }
 
-test('A7: a proposal is decided once — two confirms run one child, a dismissed proposal cannot be confirmed, the confirmed command runs as the person, a process of a claim cannot send a form, and an unchecked process cannot decide', async ({
+test('A7: a proposal is decided once and in order — two confirms run one child, a later proposal waits for the earlier one, a dismissed proposal cannot be confirmed, the confirmed command runs as the person, a process of a claim cannot send a form, and a proposal with a hidden character is refused', async ({
 	t,
 }) => {
-	const { opened, at, csrf, post, chat } = await proposed(t)
+	const { opened, at, csrf, post, chat, host } = await proposed(t)
 	const turn = requestOf(opened, 'R1')!
 	assert.deepEqual(
-		turn.proposals.map((item) => [item.id, item.argv.join(' '), item.stdin]),
+		turn.proposals.map((item) => [item.id, item.argv, item.stdin]),
 		[
-			['P1', 'plan approve checkout@2 --rationale The person reviewed revision 2.', null],
-			['P2', `plan mode checkout exploratory --rationale ${bidiRationale}`, null],
-			['P3', 'services save', servicesInput],
+			['P1', approve, null],
+			['P2', mode, null],
+			['P3', ['services', 'save'], servicesInput],
 		]
+	)
+	const said = host.answers().filter((line) => line.startsWith('said '))
+	assert.match(
+		JSON.parse(said[3].slice('said '.length)),
+		/The proposal has a control character or a character that changes the direction of text\./
 	)
 	assert.deepEqual(operations(opened, 'plan approve'), [])
 
 	// A process of a claim, or a child of one, cannot send a form of the review UI. Nothing is written.
-	assert.equal(spawnSync('lsof', ['-v']).error, undefined, 'This test needs lsof.')
 	const requests = () => all(opened, 'SELECT request_id FROM requests').length
 	const writes = () => all(opened, "SELECT id FROM operations WHERE status = 'completed'").length
 	const before = { events: proposalEvents(opened), requests: requests(), writes: writes() }
@@ -142,27 +149,10 @@ test('A7: a proposal is decided once — two confirms run one child, a dismissed
 			assert.equal(refused.status, 422, `${path} ${refused.text}`)
 			assert.match(
 				refused.text,
-				/A process of a claim cannot send a form of the review UI\. Nothing is recorded\./
+				/Only a person sends a form of the review UI\. Process \d+ has CHECKMATE_OWNER in its environment/
 			)
 		}
 	assert.deepEqual({ events: proposalEvents(opened), requests: requests(), writes: writes() }, before)
-
-	// When Checkmate cannot check the process that sent the form, it does not decide a proposal.
-	const path = process.env.PATH
-	process.env.PATH = ''
-	try {
-		for (const decision of ['confirm', 'dismiss']) {
-			const unchecked = await post(`/requests/R1/proposals/P1/${decision}`, { return: chat })
-			assert.equal(unchecked.status, 422)
-			assert.match(
-				await unchecked.text(),
-				/Checkmate could not check the process that sent this form, so it does not decide the proposal\./
-			)
-		}
-	} finally {
-		process.env.PATH = path
-	}
-	assert.deepEqual(proposalEvents(opened), before.events)
 
 	// The proposals of a turn are confirmed in order.
 	const early = await post('/requests/R1/proposals/P2/confirm', { return: chat })
@@ -195,6 +185,7 @@ test('A7: a proposal is decided once — two confirms run one child, a dismissed
 		[
 			['proposal', 'open'],
 			['proposal-decided', 'confirmed'],
+			['proposal-run', 'ran'],
 			['proposal-result', 'completed'],
 		]
 	)
@@ -221,6 +212,41 @@ test('A7: a proposal is decided once — two confirms run one child, a dismissed
 	)
 })
 
+test('A7: a form from a sender that Checkmate cannot check is refused, whatever the form, and nothing is written', async ({
+	t,
+}) => {
+	const { opened, post, chat } = await proposed(t)
+	const workId = all<{ work_id: string }>(opened, "SELECT work_id FROM work WHERE type != 'assistant.turn'")[0]
+		.work_id
+	const writes = () => all(opened, "SELECT id FROM operations WHERE status = 'completed'").length
+	const before = { events: proposalEvents(opened), writes: writes() }
+	const forms: Array<[string, Record<string, string>]> = [
+		['/settings/services', { 'qa.consumer': 'human' }],
+		['/plans/checkout@2', { verdict: 'approve', rationale: 'Reviewed.' }],
+		[`/work/${workId}/stop`, { reason: 'Not needed.' }],
+		[`/work/${workId}/take`, {}],
+		['/requests/R1/proposals/P1/confirm', { return: chat }],
+	]
+	// The CSRF token is valid. Only the check of the sender fails: lsof is not found.
+	const path = process.env.PATH
+	process.env.PATH = ''
+	const refused: Array<{ status: number; text: string }> = []
+	try {
+		for (const [form, fields] of forms) {
+			const reply = await post(form, fields)
+			refused.push({ status: reply.status, text: await reply.text() })
+		}
+	} finally {
+		process.env.PATH = path
+	}
+	for (const [index, reply] of refused.entries()) {
+		assert.equal(reply.status, 422, `${forms[index][0]} ${reply.text}`)
+		assert.match(reply.text, /Checkmate could not check the process that sent this form: lsof did not run/)
+		assert.match(reply.text, /Install lsof, then send the form again\. Nothing is recorded\./)
+	}
+	assert.deepEqual({ events: proposalEvents(opened), writes: writes() }, before)
+})
+
 test('A7: the chat shows each proposal under Proposed, you decide, with Confirm and Dismiss until a person decides it', async ({
 	t,
 }) => {
@@ -239,11 +265,9 @@ test('A7: the chat shows each proposal under Proposed, you decide, with Confirm 
 	assert.match(await block.innerText(), /Proposed, you decide/)
 	assert.equal(await block.getByRole('button', { name: 'Confirm' }).count(), 2)
 	assert.equal(await block.getByRole('button', { name: 'Dismiss' }).count(), 2)
-	// The input of a proposal shows in full, and no character changes the direction of the text.
-	assert.equal(await page.locator('[data-proposal-stdin]').innerText(), servicesInput.replace('\u2066', '\uFFFD'))
-	const content = await page.content()
-	assert.doesNotMatch(content, /[\u202E\u2066]/)
-	assert.match(content, /Explore \uFFFDfirst\./)
+	// The input of a proposal shows as it is stored, and the command runs that input.
+	assert.equal(await page.locator('[data-proposal-stdin]').textContent(), servicesInput)
+	// The browser of the person sends the form: Checkmate finds it and its parents, and none is an agent.
 	await block.getByRole('button', { name: 'Confirm' }).first().click()
 	await until(() => requestOf(opened, 'R1')!.proposals[0].result !== null, 'The result of the confirmed proposal')
 	await page.reload()
@@ -254,4 +278,28 @@ test('A7: the chat shows each proposal under Proposed, you decide, with Confirm 
 	)
 	assert.equal(await block.getByRole('button', { name: 'Confirm' }).count(), 1)
 	assert.deepEqual(errors, [])
+})
+
+test('A7: a confirmed proposal that requests work keeps its work ID, and the chat links to the work', async ({ t }) => {
+	const setup = ['qa', 'setup', profile().targetId]
+	const { opened, post, chat, at } = await proposed(t, [setup])
+	assert.equal((await post('/requests/R1/proposals/P1/confirm', { return: chat })).status, 303)
+	await until(() => requestOf(opened, 'R1')!.proposals[0].result !== null, 'The result of P1')
+	const { result } = requestOf(opened, 'R1')!.proposals[0]
+	const work = all<{ work_id: string }>(opened, "SELECT work_id FROM work WHERE type = 'qa.setup'")
+	assert.equal(work.length, 1, JSON.stringify(result))
+	assert.equal(result!.workId, work[0].work_id)
+	const page = await (await fetch(at(chat), { headers: { cookie: 'checkmate_actor=oracle' } })).text()
+	assert.ok(page.includes(`href="/work/${work[0].work_id}"`), 'The chat has no link to the work.')
+})
+
+test('A7: a confirmed proposal with no child and no use is started by the review UI, and runs once', async ({ t }) => {
+	const { opened } = await proposed(t)
+	// The confirm is stored, and the review UI that wrote it stopped before it started the child.
+	decideProposal(opened, 'oracle', 'R1', 'P1', 'confirmed', () => undefined)
+	await until(() => requestOf(opened, 'R1')!.proposals[0].result !== null, 'The result of the recovered P1', 10000)
+	const [first] = requestOf(opened, 'R1')!.proposals
+	assert.equal(first.result!.status, 'completed', JSON.stringify(first.result))
+	assert.ok(first.ran, 'P1 has no proposal-run event.')
+	assert.deepEqual(operations(opened, 'plan approve'), [{ actor: 'oracle', status: 'completed', work_id: null }])
 })

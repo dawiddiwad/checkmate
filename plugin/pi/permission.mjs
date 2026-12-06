@@ -24,7 +24,7 @@ const readOnly = [
 	['work', 'wait'],
 ]
 // Checkmate keeps these as proposals that the person confirms in the chat. They run nothing in the turn.
-// Keep this list equal to assistantProposes in plugin/src/actor.ts.
+// Keep this list equal to the entries of personCommands in plugin/src/actor.ts that have no flag rule (when).
 const proposals = [
 	['work', 'cancel'],
 	['work', 'claim'],
@@ -47,6 +47,7 @@ const proposals = [
 	['explore', 'permit'],
 	['run', 'begin'],
 	['run', 'resume'],
+	['run', 'permanent'],
 	['scope', 'drop'],
 	['harvest'],
 	['gap', 'answer'],
@@ -56,6 +57,8 @@ const proposals = [
 	['plan', 'reject'],
 	['result', 'accept'],
 	['result', 'reject'],
+	['target', 'lease', 'set'],
+	['target', 'lease', 'remove'],
 ]
 // Only plan edit, revise, and save take a JSON body on stdin. A proposal can keep a body too.
 const planBodies = [

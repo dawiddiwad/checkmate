@@ -160,18 +160,18 @@ test('M2 and M8: plan mode is a guarded oracle decision — one row for each cha
 	const { token } = await ok(['work', 'claim', setup.workId, '--consumer', 'ada', '--kind', 'human'])
 	await refused(
 		['plan', 'mode', 'cart', 'exploratory', '--rationale', 'Under a claim.'],
-		/plan mode is guarded\. It stays with a person, so it cannot run under a work claim\./,
+		/Only a person runs checkmate plan mode\. This process has CHECKMATE_WORK, so it is an agent of a claim\./,
 		{ CHECKMATE_WORK: token }
 	)
 	const owner = { CHECKMATE_OWNER: 'a'.repeat(32) }
 	await refused(
 		['plan', 'mode', 'cart', 'exploratory', '--rationale', 'An agent.'],
-		/A process of a claim cannot run checkmate plan mode\./,
+		/Only a person runs checkmate plan mode\./,
 		owner
 	)
 	await refused(
 		['plan', 'promote', 'cart@1', '--build', 'b1', '--rationale', 'An agent.'],
-		/A process of a claim cannot run checkmate plan promote\./,
+		/Only a person runs checkmate plan promote\./,
 		owner
 	)
 	assert.equal((await rows()).length, 1)

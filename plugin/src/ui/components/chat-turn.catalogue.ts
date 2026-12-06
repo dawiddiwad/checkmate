@@ -56,8 +56,10 @@ const proposal = {
 	stdin: null,
 	description: 'plan approve checkout@2',
 	fields: [],
+	stamps: [],
 	at,
 	decision: null,
+	ran: null,
 	result: null,
 }
 

@@ -91,6 +91,7 @@ function ps(args: string[]) {
 		encoding: 'utf8',
 		env: { ...process.env, LC_ALL: 'C' },
 		maxBuffer: 256 * 1024 * 1024,
+		timeout: 10000,
 	})
 	// ps exits 1 when it finds no process for -p. That is an answer, not a failure.
 	const none = args.includes('-p') && result.status === 1 && !result.error
@@ -196,6 +197,7 @@ export function signalMarked(name: string, value: string, signal: NodeJS.Signals
 
 type Parent = { pid: number; ppid: number; command: string }
 
+// The process and its ancestors, to the root. Undefined when the chain does not reach the root.
 function parentChain(pid: number) {
 	const rows = new Map<number, Parent>()
 	for (const line of ps(['-ax', '-ww', '-o', 'pid=,ppid=,command=']).lines) {
@@ -204,7 +206,8 @@ function parentChain(pid: number) {
 	}
 	const chain: Parent[] = []
 	for (let row = rows.get(pid); row && !chain.includes(row); row = rows.get(row.ppid)) chain.push(row)
-	return chain
+	const root = chain.at(-1)
+	return root && (root.ppid === 0 || root.pid === 1) ? chain : undefined
 }
 
 function recordedPids(workspace: string) {
@@ -215,18 +218,32 @@ function recordedPids(workspace: string) {
 	)
 }
 
-export function claimProcess(workspace: string, pid: number): { pid: number; reason: string } | undefined {
-	const chain = parentChain(pid)
-	if (!chain.length) return undefined
-	const marks = environments(chain, ['-p', chain.map((row) => row.pid).join(',')])
-	const recorded = recordedPids(workspace)
-	for (const row of chain) {
-		if (marks.get(row.pid)?.includes(`\0${ownerName}=`))
-			return { pid: row.pid, reason: `Process ${row.pid} has the owner mark of a claim.` }
-		if (recorded.has(row.pid))
-			return { pid: row.pid, reason: `Process ${row.pid} is recorded as a process of a claim.` }
+// The variables that only a process of a claim has: the owner mark, the claim token, and the role of a tool.
+const agentVariables = [ownerName, 'CHECKMATE_WORK', 'CHECKMATE_TOOL_ROLE']
+
+// Why Checkmate has not established that these processes are not agents of a claim. Undefined when it has:
+// each process and each of its ancestors to the root was read, and none has a variable of a claim in its
+// environment or is in the record of a claim. Every doubt is a reason: a process that is not listed, a chain
+// that does not reach the root, or a list that cannot be read. macOS hides the environment of its own
+// system programs, such as /bin/sh. Such a process is passed, and its ancestors are still read.
+export function whyNotPerson(workspace: string, pids: number[]): string | undefined {
+	if (!pids.length) return 'Checkmate found no process that sent it.'
+	try {
+		const chains = pids.map((pid) => ({ pid, chain: parentChain(pid) }))
+		const broken = chains.find((item) => !item.chain)
+		if (broken) return `Checkmate could not read the parent processes of process ${broken.pid} to the root.`
+		const rows = chains.flatMap((item) => item.chain!)
+		const marks = environments(rows, ['-p', rows.map((row) => row.pid).join(',')])
+		const recorded = recordedPids(workspace)
+		for (const row of rows) {
+			const variable = agentVariables.find((name) => marks.get(row.pid)?.includes(`\0${name}=`))
+			if (variable) return `Process ${row.pid} has ${variable} in its environment, so it is an agent of a claim.`
+			if (recorded.has(row.pid)) return `Process ${row.pid} is recorded as a process of a claim.`
+		}
+		return undefined
+	} catch (error) {
+		return `Checkmate could not read the processes: ${(error as Error).message}.`
 	}
-	return undefined
 }
 
 function readOwned(file: string): Owned | undefined {

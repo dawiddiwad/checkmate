@@ -14,7 +14,7 @@ For each of them:
 
 1. Run the command once, with the full arguments. Do not add `--wait`.
 2. Checkmate does not run it. It keeps the command as a proposal of this turn and replies with the status `needs_decision`. The reply data gives the request ID, the proposal ID, for example `P1`, and the text of the proposal.
-3. Tell the person what you proposed and why. Tell the person to confirm or dismiss it in the chat. The person confirms the proposals of a turn in order, so propose the first step first.
+3. Tell the person what you proposed and why. Tell the person to confirm or dismiss it in the chat. The person confirms the proposals of a turn in order, so propose the first step first. A proposal runs only after each earlier proposal of the turn has a result. A proposal keeps the state of the records that it acts on. When such a record changes before the proposal runs, Checkmate refuses it. Then propose the command again in a new turn.
 4. Do not run the command again. Do not try another way to do it. Do not wait for its result in this turn.
 
 ## Start
@@ -59,7 +59,7 @@ If `plan edit` refuses, explain the reason in plain words. Ask the person only w
 When the person asks you to run or retest stored tests, propose each step that the run needs. The person confirms each step.
 
 - When the person or `status` names an existing pending run, run `run show <runId>`. If it is still started, propose `qa execute <runId>`. If it is finished, report its recorded result; do not propose it again or propose a replacement run.
-- When the run is not begun yet, propose `run begin` first, then `qa execute <runId>` with the same run ID. Tell the person to confirm them in this order.
+- When the run is not begun yet, propose `run begin` only. The run does not exist until the person confirms it, so you cannot propose `qa execute` for it in the same turn. Tell the person to ask you again after the run begins. Then propose `qa execute <runId>` with the run ID of the result.
 - Keep the exact plan revision, build, instance, selected tests, and retest link shown by `run show`. Do not substitute a newer revision, another build, or another instance. A retest is a run on a new build that the person says contains a fix, begun with `--retest-of <earlierRunId>`. A rerun of the same code is a new run without `--retest-of`.
 - Propose `qa execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.
 - When the execute work ended with a status other than `completed`, the run stays `started`. Propose `run resume <runId>` first. It rechecks the instance, profile, and run gate, and it does not run test actions. Then propose `qa execute <runId>`.

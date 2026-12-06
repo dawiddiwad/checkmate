@@ -48,7 +48,8 @@ import {
 	oraclePermitInput,
 	oracleTriageInput,
 } from './oracle.ts'
-import { endHeld, endOwned, ownerName, refreshOwned, startOwning, stopOwning } from './processes.ts'
+import { oracleDecisions, type PersonCommand } from './actor.ts'
+import { endHeld, endOwned, ownerName, refreshOwned, startOwning, stopOwning, whyNotPerson } from './processes.ts'
 import type { Ended } from './processes.ts'
 import {
 	endFailed,
@@ -770,15 +771,38 @@ export function guardWrites(store: Store, env: Env) {
 		}
 }
 
-// The commands of a person. An agent of a claim cannot run them, with or without a token. The runner
-// that Checkmate started for a claim runs only that claim.
-export function requirePerson(name: string, env: Env, runs?: string) {
-	if (!ofClaim(env) || (runs !== undefined && env[ownerOfName] === runs)) return
-	throw new Refusal(
+// Why this process is not established as a person: its environment has a variable of a claim, or one of
+// its ancestors is an agent of a claim. Undefined when it is established.
+function whyNotPersonHere(env: Env, workspace: string) {
+	const variable = [ownerName, 'CHECKMATE_TOOL_ROLE', 'CHECKMATE_WORK'].find((name) => env[name] !== undefined)
+	if (variable) return `This process has ${variable}, so it is an agent of a claim.`
+	return whyNotPerson(workspace, [process.pid])
+}
+
+function refusePerson(command: string, reason: string) {
+	return new Refusal(
 		'prohibited',
-		`A process of a claim cannot run checkmate ${name}.`,
-		'A person runs this command in a shell of their own.'
+		`Only a person runs checkmate ${command}. ${reason}`,
+		'A person runs this command in a shell of their own. A command that the review UI runs for you needs a review UI that you started yourself, not from an agent.'
 	)
+}
+
+// The commands of a person. Checkmate runs one only when it has established that this process is not an
+// agent of a claim, with or without a token.
+// A decision of the oracle under a work token, with no other variable of a claim, goes on to its write: the
+// write accepts only the token of the answer work of that wait (requireDecisionClaim).
+export function requirePerson(name: PersonCommand, env: Env, workspace: string) {
+	if (oracleDecisions.includes(name) && env.CHECKMATE_WORK !== undefined && !ofClaim(env)) return
+	const reason = whyNotPersonHere(env, workspace)
+	if (reason) throw refusePerson(name, reason)
+}
+
+// The runner of a claim. A runner that Checkmate started has the owner mark that it was started for, so it
+// runs exactly that claim. Any other process that runs it must be a person.
+export function requireRunner(env: Env, workspace: string, runs: string) {
+	if (env[ownerOfName] === runs && env[ownerName] !== undefined) return
+	const reason = whyNotPersonHere(env, workspace)
+	if (reason) throw refusePerson('work run', reason)
 }
 
 // The open work of a QA type for a subject.

@@ -4,7 +4,7 @@ import type { EntryPoint, InstanceRecord, RequestedTool, TargetRequest } from '.
 import type { Approval, PlanTool } from './plans.ts'
 import type { EvidenceInput } from './runs.ts'
 import type { InboxWork } from './views.ts'
-import { busyReason, closeStore, completed, isBusy, openReadOnlyStore, openStore } from './store.ts'
+import { busyReason, canonical, closeStore, completed, isBusy, openReadOnlyStore, openStore, write } from './store.ts'
 import {
 	Refusal,
 	dependencyWarnings,
@@ -66,8 +66,9 @@ import {
 import { exportExploration, exportPlan, exportRun, explorationFormats, formats, runFormats } from './render.ts'
 import { startUi } from './ui/server.ts'
 import { contactUi, withUiStartupLock } from './ui/lifecycle.ts'
-import { assistantProposes, defaultActor, hostSession, personCommands, requestOfEnv } from './actor.ts'
-import { changesOf, proposalText } from './requests.ts'
+import { defaultActor, hostSession, personRule, requestOfEnv, type PersonCommand } from './actor.ts'
+import { changesOf, proposalDescription, useProposal, type Proposal } from './requests.ts'
+import { gapOf, stampChange, stampsOf } from './stamps.ts'
 import { proposeCommand } from './assistant.ts'
 import { explorationModes, openExploration } from './explorations.ts'
 import type { Claim } from './journal.ts'
@@ -114,6 +115,7 @@ import {
 	failCauses,
 	guardWrites,
 	requirePerson,
+	requireRunner,
 	runWork,
 	settleWork,
 	tokenWork,
@@ -3248,19 +3250,61 @@ function proposalArgv(name: string, argv: string[]) {
 	return kept.filter((word) => word !== undefined)
 }
 
-function propose(store: Store, name: string, argv: string[], args: Args, io: Io, actor: string) {
+// The standard input of a command, when it reads one.
+function commandInput(name: string, argv: string[], io: Io) {
+	return commands[name].stdin === true || argv.includes('-') ? io.stdin() : null
+}
+
+// The fields of a proposal. A proposed answer shows the gap question beside the answer. Both are read in the
+// write that keeps the proposal.
+function proposalFields(store: Store, name: PersonCommand, args: Args) {
+	if (name !== 'gap answer') return []
+	const gap = gapOf(store, value(args, 'planId')!, value(args, 'gapId')!)
+	return [
+		{ label: 'Gap question', value: gap!.question },
+		{ label: 'Proposed answer', value: value(args, 'value')! },
+	]
+}
+
+function propose(store: Store, name: PersonCommand, argv: string[], args: Args, io: Io, actor: string) {
 	const command = commands[name]
-	const reads = command.stdin === true || argv.includes('-')
 	const subject = command.positionals.length ? String(args[positionalName(command.positionals[0])] ?? '') : ''
 	return proposeCommand(store, io.env, actor, {
 		command: name,
 		argv: proposalArgv(name, argv),
-		stdin: reads ? io.stdin() : null,
-		...(subject ? proposalText(store, name, subject, args) : { description: name, fields: [] }),
+		stdin: commandInput(name, argv, io),
+		description: subject ? proposalDescription(name, subject, args) : name,
+		bind: () => {
+			const stamps = stampsOf(store, personRule(name, args)!.subjects(args))
+			return { fields: proposalFields(store, name, args), stamps }
+		},
 	})
 }
 
-export function run(argv: string[], io: Io): Outcome {
+// A command that the review UI runs for a confirmed proposal names it in CHECKMATE_PROPOSAL. Its first write
+// uses the proposal: the command is the confirmed one, with the same arguments and input, and no record that
+// it acts on has changed. Else the whole write is refused.
+function proposalUse(store: Store, name: PersonCommand, argv: string[], args: Args, io: Io) {
+	const [requestId, proposalId] = (io.env.CHECKMATE_PROPOSAL ?? '').split('/')
+	requireWellFormed(
+		requestId && proposalId,
+		'CHECKMATE_PROPOSAL names no proposal.',
+		'Give <requestId>/<proposalId>.'
+	)
+	const check = (proposal: Proposal) => {
+		if (proposal.command !== name || canonical(proposal.argv) !== canonical(proposalArgv(name, argv)))
+			return `This command is not ${proposal.id}: ${proposal.id} is checkmate ${proposal.argv.join(' ')}.`
+		if (commandInput(name, argv, io) !== proposal.stdin)
+			return `The standard input of this command is not the input of ${proposal.id}.`
+		return stampChange(store, proposal.stamps, proposal.id)
+	}
+	return (operationId: string, at: string) => useProposal(store, requestId, proposalId, operationId, at, check)
+}
+
+export function run(argv: string[], given: Io): Outcome {
+	// The standard input is read once: a proposal and its command compare the same text.
+	let input: string | undefined
+	const io: Io = { ...given, stdin: () => (input ??= given.stdin()) }
 	if (argv[0] === '--version') return { code: 0, output: version() }
 	const json = argv.includes('--json')
 	const host = hostSession(io.env)
@@ -3298,14 +3342,17 @@ export function run(argv: string[], io: Io): Outcome {
 	let store: Store | undefined
 	try {
 		const actor = command.write ? (value(args, 'actor') ?? defaultActor(workspace, io.env)) : undefined
-		if (assistantProposes.includes(name) && io.env.CHECKMATE_WORK) {
+		// A command of a person: under the claim of a chat turn it becomes a proposal. Any other agent of a claim
+		// is refused.
+		const person = personRule(name, args) ? (name as PersonCommand) : undefined
+		if (person && io.env.CHECKMATE_WORK) {
 			store = openStore(workspace)
-			const proposed = propose(store, name, argv, args, io, actor ?? '')
+			const proposed = propose(store, person, argv, args, io, actor ?? '')
 			if (proposed) return { code: 0, output: format(proposed, json, undefined, host) }
 			closeStore(store)
 			store = undefined
 		}
-		if (personCommands.includes(name)) requirePerson(name, io.env)
+		if (person) requirePerson(person, io.env, workspace)
 		const context: Context = {
 			cwd: io.cwd,
 			actor,
@@ -3331,6 +3378,20 @@ export function run(argv: string[], io: Io): Outcome {
 			settleEnded(store)
 		}
 		if (command.write && workCommand) settleWork(store)
+		if (person && io.env.CHECKMATE_PROPOSAL !== undefined) {
+			const use = proposalUse(store, person, argv, args, io)
+			if (personRule(person, args)!.usedBefore) {
+				const [requestId] = io.env.CHECKMATE_PROPOSAL.split('/')
+				write(
+					store,
+					{ actor, command: 'request use', subject: requestId, input: { command: person } },
+					(id, at) => {
+						use(id, at)
+						return { reply: completed(requestId, {}), subjects: [`request:${requestId}`, 'requests'] }
+					}
+				)
+			} else store.first = use
+		}
 		let reply = prepared ? prepared(store) : command.run!(store, args, context)
 		if (command.write && workCommand) {
 			// A work command can end a claim, for example a cancel. Its processes end after it. A command that
@@ -3463,7 +3524,7 @@ async function runWorkCommand(tokens: string[]) {
 	let reply: Reply
 	try {
 		requireWellFormed(attempt === undefined || Number.isInteger(attempt), 'Give --attempt as a whole number.')
-		requirePerson('work run', process.env, `${workId}.${attempt}`)
+		requireRunner(process.env, workspace, `${workId}.${attempt}`)
 		reply = await runWork(workspace, workId, process.env, undefined, undefined, attempt)
 		// The cleanup of the data runs when the test has ended and none of its processes is left.
 		const store = openStore(workspace)

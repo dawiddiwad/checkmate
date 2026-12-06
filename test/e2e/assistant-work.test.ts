@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from '../context.ts'
-import { actor, directory, endProcessesIn, plan, profile, store, target } from '../support.ts'
+import { actor, begin, directory, endProcessesIn, plan, profile, ready, store, target } from '../support.ts'
+import { coupon, entries, launched, openTest, stacks } from '../explorations.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
 import { binary } from './packed-cli.ts'
 import { all, one, type Store } from '../../plugin/src/store.ts'
@@ -11,7 +12,18 @@ import { answerGap } from '../../plugin/src/plans.ts'
 import { defaultServices, routeOf, saveServices } from '../../plugin/src/settings.ts'
 import { authenticationHint } from '../../plugin/src/sessions.ts'
 import { requestTurn } from '../../plugin/src/assistant.ts'
-import { expiredTurnText, requestOf, turnWork } from '../../plugin/src/requests.ts'
+import {
+	decideProposal,
+	expiredTurnText,
+	recordProposalResult,
+	requestOf,
+	turnWork,
+} from '../../plugin/src/requests.ts'
+import { oracleDecisions, personCommands, type PersonCommand } from '../../plugin/src/actor.ts'
+import { planClaims, planQuestions } from '../../plugin/src/journal.ts'
+import { requestPermission } from '../../plugin/src/permissions.ts'
+import { owe, type Reset } from '../../plugin/src/resets.ts'
+import { stampChange } from '../../plugin/src/stamps.ts'
 import {
 	cancelWork,
 	claimBuiltinWork,
@@ -102,10 +114,22 @@ function later<T>(seconds: number, action: () => T) {
 	}
 }
 
-function command(workspace: string, env: Env, args: string[], input = '') {
+// A command from a child of a process with the owner mark. The child has a clean environment.
+const viaMarked = `const { spawnSync } = require('node:child_process')
+const env = { ...process.env }
+delete env.CHECKMATE_OWNER
+const child = spawnSync(process.execPath, process.argv.slice(1), { env, encoding: 'utf8' })
+process.stdout.write(child.stdout)
+process.exitCode = child.status ?? 1`
+
+function childOfMarked(workspace: string, env: Env, args: string[]) {
+	return command(workspace, { ...env, CHECKMATE_OWNER: 'c'.repeat(32) }, args, '', ['-e', viaMarked])
+}
+
+function command(workspace: string, env: Env, args: string[], input = '', through: string[] = []) {
 	return new Promise<{ code: number | null; body: ReturnType<typeof JSON.parse>; output: string }>(
 		(resolve, reject) => {
-			const child = spawn(process.execPath, [binary, ...args, '--workspace', workspace, '--json'], {
+			const child = spawn(process.execPath, [...through, binary, ...args, '--workspace', workspace, '--json'], {
 				cwd: workspace,
 				env,
 				timeout: 70000,
@@ -412,94 +436,181 @@ test('A5: a stop cancels the turn before any process ends, then ends the host an
 	assert.equal(existsSync(record), false, 'The record of the claim stays.')
 })
 
-test('A6: under the claim of a turn, a command of a person or a decision of the oracle writes only a proposal; a decision that bypasses the proposal step is refused in its write', async ({
+// A workspace with a record for each subject of a command of a person: the approved plan checkout with run-1
+// and the exploration x-1 with a claim, a question, a permission request, and an owed cleanup, and the plan
+// cart with open gaps.
+function everySubject(t: TestContext) {
+	const prepared_ = prepared(t)
+	const { workspace, opened } = prepared_
+	ready(opened)
+	begin(opened)
+	plan(opened, 'cart')
+	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240 PLN.\n')
+	openTest(opened, 'checkout', 'x-1', 'b1')
+	launched(opened, 'x-1', 'a1')
+	entries(opened, 'x-1', 'a1', [stacks, coupon])
+	const permission = requestPermission(opened, {
+		askerId: 'x-1',
+		who: 'a1',
+		tool: 'Bash',
+		input: { command: 'ls' },
+		suggestions: [],
+	})
+	owe(opened, 'x-1', { cleanup: ['true'] } as Reset)
+	const ids = {
+		work: all<{ work_id: string }>(opened, "SELECT work_id FROM work WHERE type != 'assistant.turn'")[0].work_id,
+		target: profile().targetId,
+		claim: planClaims(opened, 'checkout')[0].id,
+		question: planQuestions(opened, 'checkout')[0].id,
+		permission: permission.id,
+	}
+	return { ...prepared_, ids }
+}
+
+// A minimal argv of each command of a person. The type is the table of actor.ts, so a new command in the table
+// does not compile until it has an argv here.
+function personArgv(ids: ReturnType<typeof everySubject>['ids']): Record<PersonCommand, string[]> {
+	return {
+		'work cancel': ['work', 'cancel', ids.work, '--reason', 'Not needed.'],
+		'work claim': ['work', 'claim', ids.work, '--consumer', 'bot'],
+		'work recover': ['work', 'recover'],
+		'qa setup': ['qa', 'setup', ids.target],
+		'qa plan': ['qa', 'plan', 'checkout'],
+		'qa revise': ['qa', 'revise', 'checkout'],
+		'qa execute': ['qa', 'execute', 'run-1', '--timeout', '900', '--claude-arg', '--json', '--wait', '60'],
+		'factory build': ['factory', 'build', 'checkout'],
+		'factory fix': ['factory', 'fix', 'checkout'],
+		'claim handoff': ['claim', 'handoff', 'checkout', ids.claim],
+		'services save': ['services', 'save'],
+		'plan mode': ['plan', 'mode', 'checkout', 'plan', '--rationale', 'Plan first.'],
+		'plan promote': ['plan', 'promote', 'checkout@2', '--build', 'build-1', '--rationale', 'Stable.'],
+		test: ['test', 'checkout', '--source', 'ticket.md'],
+		'explore start': ['explore', 'start', 'checkout', '--build', 'b2'],
+		'explore follow': ['explore', 'follow', 'x-1'],
+		'explore finish': ['explore', 'finish', 'x-1'],
+		'explore stop': ['explore', 'stop', 'x-1', '--reason', 'Enough.'],
+		'explore permit': ['explore', 'permit', 'x-1', ids.permission, '--allow'],
+		'run begin': ['run', 'begin', 'run-2', 'checkout@2', '--build', 'b2'],
+		'run resume': ['run', 'resume', 'run-1'],
+		'run permanent': ['run', 'permanent', 'run-3', 'checkout', '--build', 'b3'],
+		'scope drop': ['scope', 'drop', 'checkout', 'R1', '--source', 'ticket.md', '--rationale', 'Out of scope.'],
+		harvest: ['harvest', 'x-1'],
+		cleanup: ['cleanup', 'x-1', '--forget'],
+		'target lease set': ['target', 'lease', 'set', ids.target, 'slot', '--per', 'work'],
+		'target lease remove': ['target', 'lease', 'remove', ids.target, 'slot'],
+		'gap answer': [
+			'gap',
+			'answer',
+			'cart',
+			'G1',
+			'--kind',
+			'clarify',
+			'--value',
+			'Promotion replaces loyalty.',
+			'--source',
+			'conversation',
+			'--rationale',
+			'The person said so.',
+		],
+		'claim accept': ['claim', 'accept', 'checkout', ids.claim, '--rationale', 'A real defect.'],
+		'claim reject': ['claim', 'reject', 'checkout', ids.claim, '--rationale', 'Not a defect.'],
+		'plan approve': ['plan', 'approve', 'checkout@2', '--rationale', 'Reviewed.'],
+		'plan reject': ['plan', 'reject', 'checkout@2', '--rationale', 'Not ready.'],
+		'result accept': ['result', 'accept', 'run-1', '--rationale', 'Expected.'],
+		'result reject': ['result', 'reject', 'run-1', '--rationale', 'Not expected.'],
+	}
+}
+
+test('A6: each command of a person in the table — under the claim of a turn it writes only a proposal with the stamps of its records; under another agent, or a child of one, it is refused; a decision that bypasses the proposal step is refused in its write', async ({
 	t,
 }) => {
-	const { workspace, opened, env } = prepared(t)
-	target(opened)
-	plan(opened)
-	const asked = turn(opened, env, 'Decide everything.')
-	const other = turn(opened, env, 'Another chat.')
+	const { workspace, opened, env, ids } = everySubject(t)
+	const asked = turn(opened, env, 'Do everything.')
 	const token = claimBuiltinWork(opened, asked.workId).data.token as string
 	const agent = { ...env, CHECKMATE_WORK: token, CHECKMATE_OWNER: 'a'.repeat(32) }
+	const marked: Env = { ...env, CHECKMATE_OWNER: 'b'.repeat(32) }
 	const services = JSON.stringify({ ...defaultServices, qa: { consumer: 'human' } })
-	const commands: Array<[string[], string?]> = [
-		[
-			[
-				'gap',
-				'answer',
-				'checkout',
-				'G1',
-				'--kind',
-				'clarify',
-				'--value',
-				'Promotion replaces loyalty.',
-				'--source',
-				'conversation',
-				'--rationale',
-				'The person said so.',
-			],
-		],
-		[['claim', 'accept', 'checkout', 'C1', '--rationale', 'A real defect.']],
-		[['plan', 'approve', 'checkout@1', '--rationale', 'Reviewed.']],
-		[['result', 'accept', 'run-1', '--rationale', 'Expected.']],
-		[['plan', 'promote', 'checkout@1', '--build', 'b1', '--rationale', 'Stable.']],
-		[['plan', 'mode', 'checkout', 'exploratory', '--rationale', 'Explore first.']],
-		[['qa', 'revise', 'checkout', '--wait', '60']],
-		[['qa', 'execute', 'run-1', '--timeout', '900', '--claude-arg', '--json', '--wait', '60']],
-		[['factory', 'fix', 'checkout']],
-		[['test', 'checkout', '--source', 'ticket.md', '--allow', 'Read']],
-		[['explore', 'stop', 'E1', '--reason', 'Enough.']],
-		[['run', 'begin', 'run-1', 'checkout@1', '--build', 'b1', '--partial', 'ready_only']],
-		[['work', 'cancel', other.workId, '--reason', 'Not needed.']],
-		[['services', 'save'], services],
-	]
+	const commands = Object.entries(personArgv(ids)) as Array<[PersonCommand, string[]]>
 	const writes = () =>
 		one<{ n: number }>(
 			opened,
-			"SELECT count(*) AS n FROM operations WHERE status = 'completed' AND command != 'request proposal'"
+			"SELECT count(*) AS n FROM operations WHERE status = 'completed' AND command NOT IN ('request proposal')"
 		)!.n
 	const before = writes()
-	for (const [argv, input] of commands) {
+	for (const [name, argv] of commands) {
+		const input = name === 'services save' ? services : ''
 		const kept = await command(workspace, agent, argv, input)
-		assert.equal(kept.code, 0, kept.output)
-		assert.equal(kept.body.status, 'needs_decision', kept.output)
+		assert.equal(kept.code, 0, `${name}: ${kept.output}`)
+		assert.equal(kept.body.status, 'needs_decision', `${name}: ${kept.output}`)
 		assert.match(kept.body.reasons[0], /is reserved for a person\. Nothing ran\./)
+		const refused = await command(workspace, marked, argv, input)
+		assert.equal(refused.code, 1, `${name}: ${refused.output}`)
+		assert.match(refused.body.reasons.join(' '), /Only a person runs checkmate .*CHECKMATE_OWNER/, name)
 	}
-	assert.equal(writes(), before, 'A proposed command wrote more than its proposal.')
+	assert.equal(writes(), before, 'A proposed or refused command wrote more than its proposal.')
 	const proposals = requestOf(opened, asked.requestId)!.proposals
 	assert.deepEqual(
-		proposals.map((item) => item.id),
-		commands.map((_, index) => `P${index + 1}`)
+		proposals.map((item) => item.command),
+		commands.map(([name]) => name)
 	)
+	// Each proposal keeps its arguments without --wait, and the stamps of the records that it acts on.
 	assert.deepEqual(
 		proposals.map((item) => item.argv),
-		commands.map(([argv]) => argv.filter((word) => word !== '--wait' && word !== '60'))
+		commands.map(([, argv]) => argv.filter((word) => word !== '--wait' && word !== '60'))
 	)
-	assert.equal(proposals.at(-1)!.stdin, services)
-	assert.equal(
-		all(opened, "SELECT id FROM operations WHERE command = 'request proposal' AND work_id = ?", asked.workId)
-			.length,
-		commands.length
-	)
-	assert.equal(loadWork(opened, other.workId, new Date()).state.state, 'requested')
+	for (const proposal of proposals) assert.ok(proposal.stamps.length, `${proposal.command} has no stamp.`)
+	assert.equal(proposals.find((item) => item.command === 'services save')!.stdin, services)
+	// The oracle decisions are commands of a person: the table holds each one, so the walk above covered it.
+	for (const decision of oracleDecisions) assert.ok(decision in personCommands, decision)
 
-	// The mark without the token, or the token against another workspace, writes nothing and keeps no proposal.
-	const approve = ['plan', 'approve', 'checkout@1', '--rationale', 'Reviewed.']
+	// A proposed answer to a question of an exploration shows the question, read in the propose write.
+	const question = await command(workspace, agent, [
+		'gap',
+		'answer',
+		'checkout',
+		ids.question,
+		'--kind',
+		'clarify',
+		'--value',
+		'No.',
+		'--source',
+		'conversation',
+		'--rationale',
+		'The person said so.',
+	])
+	assert.equal(question.body.status, 'needs_decision', question.output)
+	assert.deepEqual(requestOf(opened, asked.requestId)!.proposals.at(-1)!.fields, [
+		{ label: 'Gap question', value: coupon.question },
+		{ label: 'Proposed answer', value: 'No.' },
+	])
+	// A record that does not exist is refused when the assistant proposes.
+	const missing = await command(workspace, agent, ['run', 'resume', 'run-9'])
+	assert.equal(missing.code, 1, missing.output)
+	assert.match(missing.body.reasons.join(' '), /Run run-9 does not exist\./)
+
+	// The mark without the token, a child of a marked process with a clean environment, or the token against
+	// another workspace: each is refused, and nothing is written.
+	const approve = ['plan', 'approve', 'checkout@2', '--rationale', 'Reviewed.']
 	const unsigned: Env = { ...agent }
 	delete unsigned.CHECKMATE_WORK
-	const marked = await command(workspace, unsigned, approve)
-	assert.equal(marked.code, 1, marked.output)
-	assert.match(marked.body.reasons.join(' '), /This process belongs to a claim, and it has no claim token\./)
+	const noToken = await command(workspace, unsigned, approve)
+	assert.equal(noToken.code, 1, noToken.output)
+	assert.match(noToken.body.reasons.join(' '), /This process has CHECKMATE_OWNER, so it is an agent of a claim\./)
+	const child = await childOfMarked(workspace, env, approve)
+	assert.equal(child.code, 1, child.output)
+	assert.match(child.body.reasons.join(' '), /Process \d+ has CHECKMATE_OWNER in its environment/)
 	const elsewhere = directory(t)
 	const otherStore = store(t, elsewhere)
 	target(otherStore)
 	plan(otherStore)
 	const moved = await command(elsewhere, agent, approve)
 	assert.equal(moved.code, 1, moved.output)
-	assert.match(moved.body.reasons.join(' '), /claim token/i)
-	assert.equal(one<{ n: number }>(otherStore, 'SELECT count(*) AS n FROM decisions')!.n, 0)
-	assert.equal(requestOf(opened, asked.requestId)!.proposals.length, commands.length)
+	assert.match(
+		moved.body.reasons.join(' '),
+		/Only a person runs checkmate plan approve\. This process has CHECKMATE_OWNER/
+	)
+	assert.equal(one<{ n: number }>(otherStore, 'SELECT count(*) AS n FROM approvals')!.n, 0)
+	assert.equal(writes(), before)
 
 	// The decision itself refuses the claim of a turn, inside its write.
 	guardWorkWrites(opened, token)
@@ -507,7 +618,7 @@ test('A6: under the claim of a turn, a command of a person or a decision of the 
 		assert.match(
 			refusalOf(() =>
 				answerGap(opened, 'oracle', {
-					planId: 'checkout',
+					planId: 'cart',
 					gapId: 'G1',
 					kind: 'clarify',
 					value: 'Promotion replaces loyalty.',
@@ -520,6 +631,82 @@ test('A6: under the claim of a turn, a command of a person or a decision of the 
 	} finally {
 		opened.work = undefined
 	}
-	assert.equal(one<{ n: number }>(opened, 'SELECT count(*) AS n FROM decisions')!.n, 0)
+	assert.equal(one<{ n: number }>(opened, "SELECT count(*) AS n FROM decisions WHERE plan_id = 'cart'")!.n, 0)
 	assert.equal(writes(), before)
+})
+
+test('A8: a confirmed proposal runs once, in order, and only against the records it was made for — a later proposal waits while the earlier one runs, a second child is refused in its write, a changed plan refuses the confirm and the command', async ({
+	t,
+}) => {
+	const { workspace, opened, env } = prepared(t)
+	ready(opened)
+	const asked = turn(opened, env, 'Approve and switch modes.')
+	const token = claimBuiltinWork(opened, asked.workId).data.token as string
+	const agent = { ...env, CHECKMATE_WORK: token, CHECKMATE_OWNER: 'a'.repeat(32) }
+	const approve = ['plan', 'approve', 'checkout@2', '--rationale', 'Reviewed.']
+	const toPlan = ['plan', 'mode', 'checkout', 'plan', '--rationale', 'Plan first.']
+	const back = ['plan', 'mode', 'checkout', 'exploratory', '--rationale', 'Explore again.']
+	for (const argv of [approve, toPlan])
+		assert.equal((await command(workspace, agent, argv)).body.status, 'needs_decision')
+	const noChange = () => undefined
+	const decide = (id: string) =>
+		decideProposal(opened, 'oracle', asked.requestId, id, 'confirmed', (proposal) =>
+			stampChange(opened, proposal.stamps, proposal.id)
+		)
+
+	// P1 is confirmed and its command has not reported: P2 waits for it.
+	decide('P1')
+	assert.match(
+		refusalOf(() => decideProposal(opened, 'oracle', asked.requestId, 'P2', 'confirmed', noChange)),
+		/^P1 still runs\. Nothing is run\./
+	)
+	// Two children for P1: the first runs and uses the proposal in its write. The second is refused in its write.
+	const approvals = () => one<{ n: number }>(opened, 'SELECT count(*) AS n FROM approvals')!.n
+	const approved = approvals()
+	const person = { ...env, CHECKMATE_PROPOSAL: `${asked.requestId}/P1` }
+	const first = await command(workspace, person, approve)
+	assert.equal(first.code, 0, first.output)
+	const second = await command(workspace, person, approve)
+	assert.equal(second.code, 1, second.output)
+	assert.match(second.body.reasons.join(' '), /Proposal P1 ran already, in operation /)
+	assert.equal(approvals(), approved + 1)
+	assert.ok(requestOf(opened, asked.requestId)!.proposals[0].ran, 'P1 has no proposal-run event.')
+	recordProposalResult(opened, asked.requestId, 'P1', {
+		code: 0,
+		status: 'completed',
+		reasons: [],
+		subject: 'checkout@2',
+		workId: null,
+	})
+
+	// The person changes the mode after P2 was proposed: the confirm of P2 is refused.
+	const mine = await command(workspace, env, ['plan', 'mode', 'checkout', 'plan', '--rationale', 'Mine.'])
+	assert.equal(mine.code, 0, mine.output)
+	assert.equal(
+		refusalOf(() => decide('P2')),
+		'Plan checkout changed after P2 was proposed: mode plan, was exploratory. Dismiss it and ask again.'
+	)
+	decideProposal(opened, 'oracle', asked.requestId, 'P2', 'dismissed', noChange)
+
+	// P3 is confirmed. Then the plan changes before its command writes: the command is refused in its write.
+	assert.equal((await command(workspace, agent, back)).body.status, 'needs_decision')
+	decide('P3')
+	const modes = () => one<{ n: number }>(opened, 'SELECT count(*) AS n FROM plan_modes')!.n
+	assert.equal(
+		(await command(workspace, env, ['plan', 'mode', 'checkout', 'exploratory', '--rationale', 'Mine.'])).code,
+		0
+	)
+	const changed = modes()
+	const stale = await command(workspace, { ...env, CHECKMATE_PROPOSAL: `${asked.requestId}/P3` }, back)
+	assert.equal(stale.code, 1, stale.output)
+	assert.match(
+		stale.body.reasons.join(' '),
+		/Plan checkout changed after P3 was proposed: mode exploratory, was plan\. Dismiss it and ask again\./
+	)
+	assert.equal(modes(), changed, 'The refused command wrote.')
+	assert.equal(requestOf(opened, asked.requestId)!.proposals[2].ran, null)
+	// Another command cannot use a confirmed proposal.
+	const other = await command(workspace, { ...env, CHECKMATE_PROPOSAL: `${asked.requestId}/P3` }, toPlan)
+	assert.match(other.body.reasons.join(' '), /This command is not P3/)
+	assert.equal(modes(), changed)
 })

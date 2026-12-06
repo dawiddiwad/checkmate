@@ -62,6 +62,8 @@ const stylesheets = [
 	'components/run.css',
 	'components/settings.css',
 	'components/request-record.css',
+	'components/work.css',
+	'components/qa-work.css',
 	'components/start-form.css',
 	'components/plan-tile.css',
 	'components/evidence-viewer.css',

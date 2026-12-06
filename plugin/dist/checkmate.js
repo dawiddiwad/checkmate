@@ -48952,7 +48952,7 @@ function logPage(store, params) {
 // plugin/src/ui/screens/new-change.ts
 var modeNotes = {
   exploratory: "QA explores the target now and sets the rules from what it finds.",
-  plan: "QA waits for the build, then writes the rules and the tests from the context."
+  plan: "QA waits for the build, then writes the rules and the tests from the context. Checkmate opens the plan and starts no test."
 };
 var levelNotes2 = {
   smoke: "1 tester, no verifier",

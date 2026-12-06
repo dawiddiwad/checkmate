@@ -15,7 +15,7 @@ export type NewChangeDefaults = { build: string; target: string; targets: NewTar
 
 const modeNotes = {
 	exploratory: 'QA explores the target now and sets the rules from what it finds.',
-	plan: 'QA waits for the build, then writes the rules and the tests from the context.',
+	plan: 'QA waits for the build, then writes the rules and the tests from the context. Checkmate opens the plan and starts no test.',
 }
 
 const levelNotes: Record<string, string> = {

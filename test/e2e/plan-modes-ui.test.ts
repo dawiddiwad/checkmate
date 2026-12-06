@@ -77,7 +77,7 @@ test('The New change form in plan mode opens a plan-mode plan and starts no expl
 	await page.getByText('Plan after the build').click()
 	assert.equal(
 		(await help.innerText()).trim(),
-		'QA waits for the build, then writes the rules and the tests from the context.'
+		'QA waits for the build, then writes the rules and the tests from the context. Checkmate opens the plan and starts no test.'
 	)
 	await page.getByRole('button', { name: 'Start the test' }).click()
 	await page.waitForURL(/\/plans\/ticket\/request$/)

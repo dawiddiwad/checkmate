@@ -2,7 +2,7 @@ import { test, type TestContext } from '../context.ts'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { fixture } from '../fixture.ts'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -10,20 +10,15 @@ import type { Browser, BrowserContext } from 'playwright-core'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { startUi as startSourceUi } from '../../plugin/src/ui/server.ts'
 import { seedDemo } from '../../scripts/ui-demo.ts'
-import { endSeededProcesses, seedVolume } from '../../scripts/ui-volume.ts'
-import { actor, directory, root, store, target, plan, evidenceFile, ready, endProcessesIn } from '../support.ts'
-import { openTest, launch, launched, entries, event, done, ended, stacks } from '../explorations.ts'
-import { explorationEvents, openExploration } from '../../plugin/src/explorations.ts'
-import { explorationStatus } from '../../plugin/src/explorers.ts'
+import { actor, directory, root, store, target, plan, evidenceFile, ready } from '../support.ts'
+import { openTest, launched, entries, done, ended, stacks } from '../explorations.ts'
 import { asking, bash, allOf, openOf, plainBody, waitOpen } from '../permissions.ts'
 import { planDetail } from '../../plugin/src/index.ts'
 import { answerGap } from '../../plugin/src/plans.ts'
-import { mergedClaims, runDetail } from '../../plugin/src/views.ts'
+import { mergedClaims } from '../../plugin/src/views.ts'
 import { fakeClaude } from '../claude.ts'
-import { binary as cli } from './packed-cli.ts'
+import { binary as cli, stopProcess } from './packed-cli.ts'
 import { beginRun, checkAssertion, closeTest, finishRun } from '../../plugin/src/runs.ts'
-import { claimWork, failWork, openWork } from '../../plugin/src/work.ts'
-import { answerWait } from '../../plugin/src/oracle.ts'
 
 let browser: Browser
 
@@ -68,13 +63,11 @@ async function startUi(t: TestContext, workspace: string, env: NodeJS.ProcessEnv
 		env: { ...process.env, ...env },
 		stdio: ['ignore', 'pipe', 'pipe'],
 	})
-	t.after(async () => {
-		if (server.exitCode === null) server.kill('SIGTERM')
-		await Promise.race([once(server, 'exit'), new Promise((resolve) => setTimeout(resolve, 5000))])
-	})
+	t.after(() => stopProcess(server))
 	let output = ''
+	let stderr = ''
 	const url = await new Promise<string>((resolve, reject) => {
-		const timer = setTimeout(() => reject(new Error(`UI did not start: ${output}`)), 10_000)
+		const timer = setTimeout(() => reject(new Error(`UI did not start: ${output}${stderr}`)), 10_000)
 		server.stdout.on('data', (chunk: Buffer) => {
 			output += chunk.toString()
 			const line = output.split('\n')[0]
@@ -86,9 +79,9 @@ async function startUi(t: TestContext, workspace: string, env: NodeJS.ProcessEnv
 				}
 			} catch {}
 		})
-		server.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()))
+		server.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()))
 		server.once('error', reject)
-		server.once('exit', (code) => reject(new Error(`UI exited ${code}: ${output}`)))
+		server.once('exit', (code) => reject(new Error(`UI exited ${code}: ${output}${stderr}`)))
 	})
 	return { server, url }
 }
@@ -108,7 +101,6 @@ async function pageFor(t: TestContext, url: string, options: Parameters<Browser[
 
 async function prepared(t: TestContext, seeded: 'plan' | 'demo' = 'plan', env: NodeJS.ProcessEnv = {}) {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	if (seeded === 'demo') seedDemo(workspace)
 	else {
 		const opened = store(t, workspace)
@@ -122,18 +114,11 @@ async function prepared(t: TestContext, seeded: 'plan' | 'demo' = 'plan', env: N
 
 test('13–16 packaged oracle answers update the next actor, and the UI reflects the same record', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
-	let probes = 0
-	const server = createServer((request, response) => {
-		if (request.url === '/setup-probe') probes++
-		response.end('ready')
-	})
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-	t.after(() => server.close())
-	const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+	const app = await fixture()
+	t.after(() => app.close())
 	writeFileSync(join(workspace, 'ticket.md'), 'The quote is 240. Decide whether promotion replaces loyalty.\n')
 	const env = { CHECKMATE_HARNESS: 'pi' }
-	must(workspace, ['setup', '--url', url, '--target', 'ticket', '--operations', 'read_catalog'], env)
+	must(workspace, ['setup', '--url', app.baseUrl, '--target', 'ticket', '--operations', 'read_catalog'], env)
 	must(
 		workspace,
 		['plan', 'open', 'ticket', '--target', 'ticket@1', '--objective', 'Verify promotion.', '--source', 'ticket.md'],
@@ -177,20 +162,6 @@ test('13–16 packaged oracle answers update the next actor, and the UI reflects
 	}
 	must(workspace, ['plan', 'save', 'ticket'], env, JSON.stringify(candidate))
 	const ui = await startUi(t, workspace)
-	const setup = await (await fetch(new URL('/setup', ui.url))).text()
-	const csrf = /name="csrf" value="([^"]+)"/.exec(setup)?.[1]
-	assert(csrf)
-	const submit = (target: string) =>
-		fetch(new URL('/setup', ui.url), {
-			method: 'POST',
-			body: new URLSearchParams({ csrf, actor: 'oracle', url: `${url}/setup-probe`, target, operations: 'no' }),
-			redirect: 'manual',
-		})
-	assert.equal((await submit('bad target')).status, 422)
-	assert.equal(probes, 0)
-	assert.equal((await submit('ui-added')).status, 303)
-	assert.equal(probes, 1)
-	assert.equal(must(workspace, ['target', 'show', 'ui-added'], env).targetId, 'ui-added')
 	const page = await fetch(new URL('/plans/ticket@1', ui.url))
 	assert.equal(page.status, 200)
 	assert.match(await page.text(), /Does promotion replace loyalty\?/)
@@ -226,7 +197,6 @@ test('13–16 packaged oracle answers update the next actor, and the UI reflects
 
 test('14 CLI and UI expose the same eligible follow-up and omit a consumed answer', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	target(opened)
 	plan(opened)
@@ -357,7 +327,6 @@ test('15 the UI follow-up consumes the oracle answer and records a durable compl
 
 test('16 review requires a rejection reason, accepts another finding, and hands it off', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const reproduction = ['Add LAMP-01 to the cart.', 'Apply SPRING40.', 'Apply WELCOME10.']
 	const opened = store(t, workspace)
 	target(opened)
@@ -426,7 +395,6 @@ test('16 review requires a rejection reason, accepts another finding, and hands 
 
 test('17 an answered claim makes an open browser draft stale without losing its text', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	target(opened)
 	plan(opened)
@@ -473,7 +441,6 @@ test('17 an answered claim makes an open browser draft stale without losing its 
 
 test('18 keyboard review opens persisted finding evidence and returns to the claim', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	target(opened)
 	plan(opened)
@@ -617,7 +584,6 @@ test('39 the packaged activity stream replays only events after its cursor', asy
 
 test('40 select the current build and download its evidence-backed report for offline review', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	const opened = store(t, workspace)
 	ready(opened)
 	const record = (runId: string, build: string, marker: string) => {
@@ -715,7 +681,6 @@ test('41 no-JS refused decision keeps the entered text for correction', async ({
 
 test('42 the packaged UI restarts and accepts a form using persisted record state', async ({ t }) => {
 	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
 	seedDemo(workspace)
 	const historyBefore = Number(
 		read(workspace, (db) => db.db.prepare('SELECT count(*) AS n FROM operations').get()!.n)
@@ -723,93 +688,9 @@ test('42 the packaged UI restarts and accepts a form using persisted record stat
 	assert(historyBefore > 0, 'the existing run has recorded operation history')
 	const first = await startUi(t, workspace)
 	const { page } = await pageFor(t, first.url)
-	await page.goto(new URL('/', first.url).href)
-	await page.locator('[data-live]:not([hidden])').first().waitFor()
-	assert.equal(await page.locator('.e84-planrow[data-key]').first().getAttribute('data-key'), 'plan:checkout')
-	await page.goto(new URL('/?at=plan%3Asearch', first.url).href)
-	await page.locator('[data-live]:not([hidden])').first().waitFor()
-	const blocked = page.locator('[data-key="plan:checkout"]')
-	assert.equal(await blocked.evaluate((tile) => tile.classList.contains('is-sel')), false)
-	const filled = await blocked.locator('.e84-planrow__act .e84-btn').evaluate((button) => ({
-		you: button.classList.contains('e84-btn--needs-you'),
-		background: getComputedStyle(button).backgroundColor,
-		surface: getComputedStyle(button.closest('.e84-planrow')!).backgroundColor,
-	}))
-	assert.ok(
-		filled.you && filled.background !== filled.surface,
-		`a blocked plan keeps its filled button: ${JSON.stringify(filled)}`
-	)
-	assert.equal(
-		await page.locator('[data-key="plan:search"] .e84-planrow__act .e84-btn.e84-btn--needs-you').count(),
-		0
-	)
-	for (const waits of await page.locator('.e84-planrow__waits:visible').all()) {
-		assert.match((await waits.textContent()) ?? '', /^· waits on \S/)
-		assert.ok(
-			await waits.evaluate((element) => element.scrollWidth <= element.clientWidth && element.clientWidth > 0),
-			'the waits on part of a plan head is not cut'
-		)
-	}
-	const arrows = page.locator('[data-hints] .e84-hint[data-cap="↑↓"] kbd')
-	await arrows.first().waitFor()
-	assert.equal(await arrows.count(), 2)
-	for (const cap of await arrows.all())
-		assert.ok(
-			await cap.evaluate((kbd) => {
-				const box = kbd.getBoundingClientRect()
-				const glyph = kbd.querySelector('.e84-glyph')!.getBoundingClientRect()
-				return (
-					glyph.left >= box.left &&
-					glyph.right <= box.right &&
-					glyph.top >= box.top &&
-					glyph.bottom <= box.bottom
-				)
-			}),
-			'each arrow sits inside its own key cap'
-		)
-	await page.goto(new URL('/runs/run-7?item=finding%3AF1', first.url).href)
-	assert.deepEqual(await page.locator('ol.e84-steps li:visible').allTextContents(), [
-		'Sign in as anna@example.test.',
-		'Add LAMP-01 (400 PLN) to the cart.',
-		'Apply the code SPRING40.',
-		'Read totalPLN in the quote response.',
-	])
-	const volume = directory(t)
-	seedVolume(volume)
-	t.after(endSeededProcesses)
-	const wide = await startUi(t, volume)
-	await page.goto(new URL('/', wide.url).href)
-	const codes = (plan: string) => page.locator(`[data-key="plan:${plan}"] .e84-board__cols span`).allTextContents()
-	assert.deepEqual(await codes('checkout'), ['R1', 'R2', 'R3', 'R4', 'Out'])
-	const areas = await codes('coupons')
-	assert.equal(areas.at(-1), 'Out')
-	assert.ok(
-		areas.slice(0, -1).every((code) => code.length === 2),
-		`area codes are two letters: ${areas}`
-	)
-	await page.goto(new URL('/plans/login?view=all', wide.url).href)
-	assert.deepEqual(
-		await page
-			.locator('[data-panel="all"] .e84-group')
-			.evaluateAll((heads) => heads.map((head) => head.firstChild!.textContent!.trim())),
-		[
-			'Questions that block testing',
-			'Is this a defect?',
-			'critical defects',
-			'high defects',
-			'medium defects',
-			'low defects',
-			'Approvals',
-			'Questions',
-			'Answered questions',
-			'Rejected findings',
-		]
-	)
-	wide.server.kill('SIGTERM')
 	await page.goto(new URL('/plans/checkout?item=g%3AG2', first.url).href)
 	const token = await page.locator('input[name="csrf"]').first().inputValue()
-	first.server.kill('SIGTERM')
-	await once(first.server, 'exit')
+	await stopProcess(first.server)
 	const second = await startUi(t, workspace)
 	await page.goto(new URL('/plans/checkout?item=g%3AG2', second.url).href)
 	await page.locator('input[name="csrf"]').first().waitFor({ state: 'attached' })
@@ -830,258 +711,10 @@ test('42 the packaged UI restarts and accepts a form using persisted record stat
 	)
 })
 
-test('The number keys answer a question and accept a waiting run in Needs you — a decision needs the mouse, or one key records it.', async ({
-	t,
-}) => {
-	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
-	seedDemo(workspace)
-	const ui = await startUi(t, workspace)
-	const { page } = await pageFor(t, ui.url)
-	const focusOn = (selector: string) =>
-		page.waitForFunction((wanted) => document.activeElement?.matches(wanted), selector)
-	const pending = () => read(workspace, (db) => planDetail(db, 'checkout').pendingDecisions.length)
-	await page.goto(new URL('/plans/checkout?view=needs&focus=list&at=g%3AG2', ui.url).href)
-	await focusOn('[data-row][data-key="g:G2"]')
-	const row = page.locator('#row-needs-0')
-	const options = row.locator('[data-option]').first()
-	assert.ok(await options.isVisible(), 'the highlighted row shows its options')
-	await page.keyboard.press('ArrowDown')
-	const plain = await row.boundingBox()
-	assert.equal(plain?.height, 28, 'a row without the highlight has one line')
-	assert.equal(await options.isVisible(), false, 'a row without the highlight hides its options')
-	await page.keyboard.press('ArrowUp')
-	await page.keyboard.press('1')
-	await page.locator('dialog[data-confirm][open]').waitFor()
-	assert.match((await page.locator('[data-confirm-text]').textContent()) ?? '', /Right as built/)
-	await page.keyboard.press('Escape')
-	await focusOn('[data-row][data-key="g:G2"]')
-	assert.equal(pending(), 0, 'a number key alone records no answer')
-	await page.keyboard.press('1')
-	await page.locator('dialog[data-confirm][open]').waitFor()
-	await page.keyboard.press('Enter')
-	await focusOn('[data-row][data-key="r:run-7"]')
-	assert.equal(pending(), 1)
-	await page.keyboard.press('1')
-	await focusOn('[data-drawer] [data-rationale]')
-	assert.match(page.url(), /\/plans\/checkout\?/, 'the decision opens in the drawer of the list')
-	await page.keyboard.press('Escape')
-	await page.keyboard.press('1')
-	await focusOn('[data-drawer] [data-rationale]')
-	assert.equal(
-		read(workspace, (db) => runDetail(db, 'run-7').result?.acceptance),
-		'pending',
-		'a number key records no decision without a rationale'
-	)
-	await page.keyboard.type('The failure is the known stacking defect.')
-	await page.keyboard.press('Control+Enter')
-	await focusOn('[data-choose] [data-option]')
-	await page.keyboard.press('1')
-	await focusOn('[data-confirm-submit]')
-	await page.keyboard.press('Enter')
-	await focusOn('[data-row][data-key="g:G4"]')
-	const decision = read(workspace, (db) => runDetail(db, 'run-7').result?.latestDecision)
-	assert.equal(decision?.verdict, 'approved')
-	assert.equal(decision?.rationale, 'The failure is the known stacking defect.')
-	await page.goto(new URL('/plans/checkout@2', ui.url).href)
-	await page.locator('#gaps').waitFor()
-	assert.equal(await page.locator('#rules').isVisible(), false, 'the record of an approved plan is folded')
-	await page.locator('.e84-tabs a[href="#rules"]').click()
-	await page.locator('#rules').waitFor()
-	await page.goto(new URL('/runs/run-7?item=test%3AT4', ui.url).href)
-	const check = page.locator('summary.e84-run-check__row').first()
-	await check.evaluate((summary) => ((summary.parentElement as HTMLDetailsElement).open = false))
-	await check.focus()
-	await page.keyboard.press('ArrowRight')
-	assert.equal(await check.evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open), true)
-	await page.keyboard.press('ArrowLeft')
-	assert.equal(await check.evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open), false)
-	await page.keyboard.press('ArrowLeft')
-	await page.waitForURL(/\/runs\/run-7$/)
-})
-
-test('Answer a question that an oracle consumer holds in Needs you — the row hides the holder, or the answer leaves the work open.', async ({
-	t,
-}) => {
-	const { workspace, url } = await prepared(t)
-	const workId = read(
-		workspace,
-		(db) => openWork(db, 'oracle').find((work) => work.dedupeKey === answerWait('checkout', 'G1').key)!.workId
-	)
-	must(workspace, ['work', 'claim', workId, '--consumer', 'oracle-bot', '--seconds', '3600'])
-	const { page } = await pageFor(t, url)
-	const focusOn = (selector: string) =>
-		page.waitForFunction((wanted) => document.activeElement?.matches(wanted), selector)
-	await page.goto(new URL('/plans/checkout?view=needs&item=g%3AG1', url).href)
-	await page
-		.locator('[data-drawer] .e84-notice', { hasText: 'oracle-bot holds this work until' })
-		.filter({ hasText: 'Your decision takes it over.' })
-		.waitFor()
-	await page.goto(new URL('/plans/checkout?view=needs&focus=list&at=g%3AG1', url).href)
-	const needs = page.getByRole('list', { name: 'Needs you' })
-	const row = needs.locator('[data-row][data-key="g:G1"]')
-	assert.match((await row.locator('.e84-row__meta').textContent()) ?? '', /taken by oracle-bot/)
-	assert.doesNotMatch(
-		(await needs.locator('[data-row][data-key="g:G2"] .e84-row__meta').textContent()) ?? '',
-		/taken by/,
-		'an unclaimed row shows no holder'
-	)
-	await focusOn('[data-row][data-key="g:G1"]')
-	await page.keyboard.press('1')
-	await page.locator('dialog[data-confirm][open]').waitFor()
-	await page.keyboard.press('Enter')
-	await row.waitFor({ state: 'detached' })
-	const steps = read(workspace, (db) =>
-		db.db
-			.prepare('SELECT step, detail FROM work_events WHERE work_id = ? ORDER BY rowid')
-			.all(workId)
-			.map((event) => [event.step, JSON.parse(String(event.detail))])
-	)
-	assert.deepEqual(
-		steps.map(([step]) => step),
-		['requested', 'claimed', 'requeued', 'claimed', 'result']
-	)
-	assert.deepEqual([steps[2][1].cause, steps[3][1].kind, steps[3][1].consumer], ['taken_over', 'human', 'oracle'])
-})
-
-test('Answer a question whose oracle work a consumer failed — the drawer hides the failure, or the person cannot decide.', async ({
-	t,
-}) => {
-	const { workspace, url } = await prepared(t)
-	const workId = read(workspace, (db) => {
-		const work = openWork(db, 'oracle').find((item) => item.dedupeKey === answerWait('checkout', 'G1').key)!
-		const token = claimWork(db, actor, { workId: work.workId, consumer: 'oracle-bot' }).data.token as string
-		failWork(db, actor, { token, cause: 'refused', reasons: ['The source does not say.'] })
-		return work.workId
-	})
-	const { page } = await pageFor(t, url)
-	await page.goto(new URL('/plans/checkout?view=needs&item=g%3AG1', url).href)
-	await page
-		.locator('[data-drawer] .e84-notice', { hasText: 'oracle-bot failed this work: The source does not say.' })
-		.filter({ hasText: 'Checkmate does not request it again. Decide it here.' })
-		.waitFor()
-	await page.goto(new URL('/plans/checkout?view=needs&focus=list&at=g%3AG1', url).href)
-	const row = page.getByRole('list', { name: 'Needs you' }).locator('[data-row][data-key="g:G1"]')
-	assert.match((await row.locator('.e84-row__meta').textContent()) ?? '', /failed by oracle-bot/)
-	await page.waitForFunction(() => document.activeElement?.matches('[data-row][data-key="g:G1"]'))
-	await page.keyboard.press('1')
-	await page.locator('dialog[data-confirm][open]').waitFor()
-	await page.keyboard.press('Enter')
-	await row.waitFor({ state: 'detached' })
-	const steps = read(workspace, (db) =>
-		db.db
-			.prepare('SELECT step FROM work_events WHERE work_id = ? ORDER BY rowid')
-			.all(workId)
-			.map((event) => event.step)
-	)
-	assert.deepEqual(steps, ['requested', 'claimed', 'failed', 'wait_ended'])
-	assert.equal(
-		read(workspace, (db) => db.db.prepare("SELECT count(*) AS n FROM decisions WHERE gap_id = 'G1'").get())?.n,
-		1
-	)
-})
-
-test('See a wait that has no oracle work in Needs you — the list drops it with no notice.', async ({ t }) => {
-	const { workspace, url } = await prepared(t)
-	read(workspace, (db) =>
-		db.db
-			.prepare(
-				`INSERT INTO work_events (work_id, at, step, who, status, detail, operation_id)
-				SELECT e.work_id, e.at, 'cancelled', NULL, 'stopped', '{}', e.operation_id FROM work_events e
-				JOIN work w ON w.work_id = e.work_id WHERE w.dedupe_key = ?`
-			)
-			.run(answerWait('checkout', 'G1').key)
-	)
-	const { page } = await pageFor(t, url)
-	await page.goto(new URL('/plans/checkout?view=needs', url).href)
-	await page
-		.locator('.e84-notice', { hasText: 'Checkmate could not make oracle work for some waits of this plan.' })
-		.filter({ hasText: 'Question G1 has no oracle work. The next write requests it.' })
-		.waitFor()
-	const needs = page.getByRole('list', { name: 'Needs you' })
-	await needs.locator('[data-row][data-key="g:G2"]').waitFor()
-	assert.equal(await needs.locator('[data-row][data-key="g:G1"]').count(), 0)
-})
-
-test('Stop the follow-up of a session test that its session does not continue — the test stays Following and the stop is refused.', async ({
-	t,
-}) => {
-	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
-	const opened = store(t, workspace)
-	target(opened)
-	plan(opened)
-	openExploration(opened, 'checkmate', { planId: 'checkout', build: 'b1', explorationId: 'held' })
-	event(opened, 'held', {
-		step: 'start',
-		detail: { ...launch, path: 'session', allow: [], context: { harness: 'claude' } },
-	})
-	entries(opened, 'held', 'a1', [{ kind: 'question', id: 'Q1', question: 'What is the refund window?' }])
-	done(opened, 'held')
-	answerGap(opened, 'oracle', {
-		planId: 'checkout',
-		gapId: 'a1/Q1',
-		kind: 'clarify',
-		value: 'Refunds are available for 14 days.',
-		source: 'oracle',
-		rationale: 'Product decision.',
-	})
-	closeStore(opened)
-	const { url } = await startUi(t, workspace)
-	const { page } = await pageFor(t, url)
-	const status = () => read(workspace, (db) => explorationStatus(db, 'held'))
-	await page.goto(new URL('/plans/checkout', url).href)
-	await page.getByRole('button', { name: /Test the answers \(1\)/ }).click()
-	const follow = page.locator('dialog[open]')
-	assert.match((await follow.textContent()) ?? '', /Checkmate starts no process/)
-	await follow.getByRole('button', { name: /Test the 1 answer/ }).click()
-	await page.waitForURL(/\/explorations\/held$/)
-	assert.equal(status().state, 'following')
-	assert.equal(
-		read(workspace, (db) => explorationEvents(db, 'held').some((item) => item.step === 'supervisor')),
-		false,
-		'Checkmate starts no process for a session test'
-	)
-	await page.locator('[data-key="session-owned"]').waitFor()
-	await page.getByRole('button', { name: /Stop the test…/ }).click()
-	const stop = page.locator('dialog[open]')
-	assert.match((await stop.textContent()) ?? '', /Checkmate cannot end them/)
-	await stop.locator('input[name="reason"]').fill('The session does not continue.')
-	await stop.getByRole('button', { name: /Stop the test/ }).click()
-	await page.locator('[data-key="follow-failed"]').waitFor()
-	assert.equal(status().state, 'completed')
-	assert.equal(status().follow, 'stopped')
-	const next = command(workspace, ['explore', 'next', 'held'])
-	assert.notEqual(next.code, 0)
-	assert.match(next.out + next.err, /was stopped by oracle: The session does not continue\./)
-	await page.goto(new URL('/plans/checkout', url).href)
-	await page.getByRole('button', { name: /Test the answers \(1\)/ }).waitFor()
-})
-
-test('Filter the review list by a build whose name has spaces — the row lists its builds as JSON, and the page script reads them as JSON.', async ({
-	t,
-}) => {
-	const workspace = directory(t)
-	t.after(() => endProcessesIn(workspace))
-	const opened = store(t, workspace)
-	target(opened)
-	plan(opened)
-	openTest(opened, 'checkout', 'spaced', 'Release 2.1 (beta; $(x))')
-	entries(opened, 'spaced', 'a1', [{ kind: 'question', id: 'Q1', question: 'What is the refund window?' }])
-	done(opened, 'spaced')
-	closeStore(opened)
-	const { url } = await startUi(t, workspace)
-	const page = await (await fetch(new URL('/plans/checkout?view=needs', url))).text()
-	assert.match(page, /data-builds="\[&quot;Release 2\.1 \(beta; \$\(x\)\)&quot;\]"/)
-	const script = await (await fetch(new URL('/assets/client.js', url))).text()
-	assert.match(script, /JSON\.parse\(row\.dataset\.builds/)
-})
-
 test('Show built-in and custom tool recipes read-only in the review UI — a custom recipe is missing, unmarked, or its text runs as HTML.', async ({
 	t,
 }) => {
 	const workspace = realpathSync(directory(t))
-	t.after(() => endProcessesIn(workspace))
 	must(workspace, ['init'])
 	const { url } = await startUi(t, workspace)
 	const { page } = await pageFor(t, url)

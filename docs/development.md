@@ -26,13 +26,13 @@ Run the full gate:
 npm run phase:verify
 ```
 
-It runs `npm run static:check` and `npm test`. `npm run static:check` runs the type and generated-file checks, lint, and Prettier.
+It runs `npm run static:check` and `npm test`. `npm run static:check` runs the type and generated-file checks, lint, and Prettier in parallel. The packaged suite uses the bundle checked by the static checks.
 
 `npm test` runs every case with [Playwright Test](https://playwright.dev/docs/intro). The setup in `test/e2e/packed-cli.ts` builds and packs the CLI one time and installs it into a disposable project. The cases use real SQLite, loopback applications, controlled hosts, Pi, and Chromium. `scripts/run-e2e.ts` has the expected count. It writes a JUnit report to `test-results/junit.xml`. The command fails when a prerequisite is missing, a case is absent, a case skips, or a case passes only on a retry.
 
-The cases run in parallel worker processes, one worker for each processor. Each case uses its own workspace. Do not share a file, a port, or a process between cases. The browser cases of one worker share one Chromium process.
+The cases run in parallel worker processes, one worker for each processor. Each case gets its own workspace and processes. A worker can share a loopback server when the cases use only its address. Each case gets a copy of the prepared database. Browser cases share one Chromium instance per suite. Each case uses a separate browser context.
 
-The 43-scenario map is [test/e2e/scenarios.json](../test/e2e/scenarios.json). Some historical Factory campaign behavior is outside this checkout. The local external Factory fixture does not verify Factory checkout, archive, budget, or campaign ownership. Tests use controlled hosts; they do not test live model judgment or require paid model calls.
+The 64-scenario map is [test/e2e/scenarios.json](../test/e2e/scenarios.json). Some historical Factory campaign behavior is outside this checkout. The local external Factory fixture does not verify Factory checkout, archive, budget, or campaign ownership. Tests use controlled hosts; they do not test live model judgment or require paid model calls.
 
 Use `npm test` to run only the test suite after you install the same prerequisites. Use the real Pi CLI. The setup checks that `pi --version` succeeds and that the browser of `CHECKMATE_BROWSER_EXECUTABLE`, when set, is executable; it does not verify their identity.
 
@@ -46,7 +46,7 @@ npx playwright test --shard=1/2
 
 Write a case with `test` from `test/context.ts`. Its `t` fixture gives `t.after` for cleanup and `t.diagnostic` for a note in the report.
 
-CI runs `npm run phase:verify` on each pull request and on each merge to `main`. It shows each failed case as an annotation on the workflow run, and uploads the JUnit report as the `test-results` artifact. The release job runs `npm run static:check` on the release version. It runs `npm test` again only when `main` moved after the verified commit.
+CI runs the static checks and catalogue comparison alongside four shards of the packaged suite. Each shard uploads its JSON and JUnit reports as a `test-results-<shard>` artifact. The `verify` check requires all four reports and checks for the full count, distinct cases, and required scenarios. The release job runs `npm run static:check` on the release version. It runs `npm test` again only when `main` moved after the verified commit.
 
 ## Build and package
 
@@ -117,7 +117,7 @@ The markup of a component is in `plugin/src/ui/components/<name>.ts`, next to it
 
 The component catalogue shows each component in each state. Run `node scripts/ui-catalogue.ts` and open the URL that it prints. The script starts the UI with the `catalogue` start option of `startUi`. `checkmate ui` does not set this option, so the installed UI does not serve `/catalogue`. Each component has its examples in `plugin/src/ui/components/<name>.catalogue.ts`. An example calls the render function of the component with fixed props. `plugin/src/ui/screens/catalogue.ts` lists the catalogue files. When you add a component, add its catalogue file and list it in the screen. The catalogue test fails when a component has no entry.
 
-CI compares the catalogue on the pull request branch with its merge base with `origin/main`. For a push to `main`, CI uses the previous tip from the push event. If the checkout is at `origin/main` and there is no push event, the check uses the first parent of the checkout.
+CI compares the catalogue on the pull request branch with the pull request base commit. For a push to `main`, CI uses the previous tip from the push event. If the checkout is at `origin/main` and there is no push event, the check uses the first parent of the checkout.
 
 The check is `scripts/check-catalogue.ts`. It builds the baseline in a temporary worktree. Then it runs `test/catalogue/catalogue.test.ts` with Playwright Test two times. The first run renders each component of the baseline in the `crt` and `contrast` themes, and writes the screenshots to a temporary folder. The second run compares the components of the checkout with these screenshots through `toHaveScreenshot`. The two themes run in parallel. No screenshot is stored in the repository. The check uses the same browser as the tests.
 

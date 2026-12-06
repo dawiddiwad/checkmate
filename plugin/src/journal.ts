@@ -714,8 +714,8 @@ const short = (text: string | undefined) =>
 function claimDecisions(store: Store, planId: string) {
 	const rows = all<{ subject_id: string; verdict: 'approved' | 'rejected'; actor: string; rationale: string }>(
 		store,
-		"SELECT subject_id, verdict, actor, rationale FROM approvals WHERE subject_kind = 'claim' AND subject_id LIKE ? ORDER BY rowid",
-		`${planId}:%`
+		"SELECT subject_id, verdict, actor, rationale FROM approvals WHERE subject_kind = 'claim' AND instr(subject_id, ?) = 1 ORDER BY rowid",
+		`${planId}:`
 	)
 	const decided = new Map<string, ClaimDecision>()
 	for (const row of rows)

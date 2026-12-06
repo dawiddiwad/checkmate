@@ -33,7 +33,7 @@ import {
 } from '../plans.ts'
 import { exportExploration, exportPlan, exportRun } from '../render.ts'
 import { decideClaim, explorationRow } from '../journal.ts'
-import { requestFactoryFix } from '../factory-work.ts'
+import { requestFactoryBuild, requestFactoryFix } from '../factory-work.ts'
 import { requestFactoryCleanups } from '../leases.ts'
 import { acceptResult, checkAssertion, closeTest, rejectResult } from '../runs.ts'
 import { declaredEntryPoints, recipes } from '../recipes.ts'
@@ -208,6 +208,7 @@ const routes = {
 	latestPlan: new RegExp(`^/plans/(${id})$`),
 	request: new RegExp(`^/plans/(${id})/request$`),
 	handoff: new RegExp(`^/plans/(${id})/handoff$`),
+	planFactory: new RegExp(`^/plans/(${id})/factory-(build|fix)$`),
 	rules: new RegExp(`^/plans/(${id})/rules$`),
 	rule: new RegExp(`^/plans/(${id})/rules/(R[1-9][0-9]{0,3})$`),
 	removeRule: new RegExp(`^/plans/(${id})/rules/(R[1-9][0-9]{0,3})/remove$`),
@@ -1198,8 +1199,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const fail = (message: string) =>
 			redirect(request.res, back, [...cookies, cookie('checkmate_toast', message, 60)])
 		if (fromClaim(request)) return fail('A process of a claim cannot request Factory work. Nothing is recorded.')
-		if (form.get('undo') === '1')
-			return fail(`To stop the Factory fix of ${named}, cancel its work. Nothing is recorded.`)
 		let reply
 		try {
 			reply = requestFactoryFix(store, actor, { planId, claimIds }, launchEnv())
@@ -1494,6 +1493,30 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				cookie(
 					'checkmate_toast',
 					recorded ? `Requested ${type} for ${subject}` : `${workId} is open already`,
+					60
+				),
+			])
+		} catch (error) {
+			refuse(engineText(error))
+		}
+	}
+
+	function requestFactory(request: Request, form: URLSearchParams, planId: string, type: 'build' | 'fix') {
+		const { actor, cookies } = actorFrom(request, form)
+		const refuse = (message: string) => actionRefusal(request, safeBack(form.get('back')), message)
+		if (!actor) return refuse('Enter your name. Checkmate records it with the work.')
+		if (fromClaim(request)) return refuse('A process of a claim cannot request Factory work.')
+		try {
+			const requested =
+				type === 'build'
+					? requestFactoryBuild(store, actor, { planId }, launchEnv())
+					: requestFactoryFix(store, actor, { planId }, launchEnv())
+			const { workId, recorded } = requested.data as { workId: string; recorded: boolean }
+			redirect(request.res, `/work/${workId}`, [
+				...cookies,
+				cookie(
+					'checkmate_toast',
+					recorded ? `Requested factory.${type} for ${planId}` : `${workId} is open already`,
 					60
 				),
 			])
@@ -3034,6 +3057,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (pathname === '/new') return startChange(request, form)
 		const handoff = routes.handoff.exec(pathname)
 		if (handoff) return handOver(request, form, handoff[1])
+		const planFactory = routes.planFactory.exec(pathname)
+		if (planFactory) return requestFactory(request, form, planFactory[1], planFactory[2] as 'build' | 'fix')
 		const adding = routes.rules.exec(pathname)
 		if (adding) return changeRule(request, form, adding[1], null)
 		const editing = routes.rule.exec(pathname)

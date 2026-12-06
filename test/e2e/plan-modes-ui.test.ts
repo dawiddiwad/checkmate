@@ -103,7 +103,10 @@ test('The plan page shows the build wait, then the Plan form; Request plan recor
 		await block.innerText(),
 		/Needs build\s+waits on factory[\s\S]*checkmate target instance add checkout-local/
 	)
-	assert.equal(await block.getByRole('button').count(), 0)
+	assert.deepEqual(
+		(await block.getByRole('button').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim()),
+		['1 Request build']
+	)
 	const added = cli(workspace, [
 		'target',
 		'instance',

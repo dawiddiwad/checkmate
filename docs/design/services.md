@@ -700,6 +700,14 @@ As built in slice 7: one event log
 - **Permission requests.** The `cause` of an `oracle.permit` work is the work of the test or of the chat turn that asks.
 - **Not done.** `costs.ts` still reads the step events and `work_event_costs`, not the `usage` items. A `usage` item has no step, and the cost that Pi recovers later is for one step. A chat activity is still written two times: as a record step and as a report item.
 
+As built after slice 7: the cost of the oracle reconcile
+
+- **The reconcile derives only what a write changed.** Each connection has temporary triggers on each table of the store (`watchChanges` in `P/oracle.ts`). A changed row adds its plan and the wait categories that it can change (gaps, plans, results, claims) to `temp.oracle_scope`. The map `sources` gives them for each table. A table that no wait reads adds nothing: the operations, the blobs, the leases, the run attempts, the promotions, and the chat requests. A table that is not in the map, for example a target profile, asks for every wait. A step of a run counts only after the run has its result. A work event counts only for a `factory.fix` work, and for the `done`, `follow`, and `followed` steps of an exploration.
+- **The clock stays apart.** `settlePending` stores expired oracle claims at each write, as before. A plan with an open `factory.fix` work is derived at each write, because a claim reads the state of that work and the state changes with the clock.
+- **A held wait is found by its key.** `heldKeys` reads the open work of the derived waits by their dedupe key, with no body read, so a work that cannot be read still holds its wait.
+- **Cost.** One write on the volume seed with about 1,100 decided runs, 10,000 works, and 30,000 work events: 38 ms before, 4 ms after for a write that changes no wait, and 7 ms for a write that changes one plan. With four times that history: 165 ms before, 4 ms and 7 ms after.
+- **Limit.** A wait whose work is lost outside a write, or whose work insert failed, gets new work at the next write that changes its plan, not at the next write. The inbox says so.
+
 ## 4. Migration plan
 
 Each slice is one branch from `feature/services` and one pull request into it. Each ends with `npm run phase:verify` green. **M** = mechanical, for the cheaper model. **J** = needs design judgment.

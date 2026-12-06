@@ -1408,14 +1408,20 @@ export type KeptWork = {
 	input: unknown
 }
 
-export function keptWork(store: Store, types: string[], now: Date): KeptWork[] {
+const keptWhere = `type IN (SELECT value FROM json_each(?)) AND dedupe_key IS NOT NULL
+	AND NOT EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id AND e.step IN ('result', 'cancelled', 'wait_ended'))`
+
+// The kept work of these types. With plan IDs, only the readable work whose input names one of the plans.
+export function keptWork(store: Store, types: string[], now: Date, planIds?: string[]): KeptWork[] {
+	const plans = planIds ? JSON.stringify(planIds) : null
 	return all<{ work_id: string; type: string; subject: string; dedupe_key: string }>(
 		store,
-		`SELECT work_id, type, subject, dedupe_key FROM work w
-			WHERE type IN (SELECT value FROM json_each(?)) AND dedupe_key IS NOT NULL
-			AND NOT EXISTS (SELECT 1 FROM work_events e
-			WHERE e.work_id = w.work_id AND e.step IN ('result', 'cancelled', 'wait_ended')) ORDER BY rowid`,
-		JSON.stringify(types)
+		`SELECT work_id, type, subject, dedupe_key FROM work w WHERE ${keptWhere}
+			AND (? IS NULL OR (json_valid(body) AND body ->> '$.input.planId' IN (SELECT value FROM json_each(?))))
+			ORDER BY rowid`,
+		JSON.stringify(types),
+		plans,
+		plans
 	).map((row) => {
 		const kept = { workId: row.work_id, type: row.type, subject: row.subject, dedupeKey: row.dedupe_key }
 		try {
@@ -1425,6 +1431,18 @@ export function keptWork(store: Store, types: string[], now: Date): KeptWork[] {
 			return { ...kept, state: 'unreadable' as const, input: null }
 		}
 	})
+}
+
+// The keys of these that kept work of these types holds. It reads no body, so unreadable work holds its key too.
+export function heldKeys(store: Store, types: string[], keys: string[]) {
+	return new Set(
+		all<{ dedupe_key: string }>(
+			store,
+			`SELECT dedupe_key FROM work w WHERE ${keptWhere} AND dedupe_key IN (SELECT value FROM json_each(?))`,
+			JSON.stringify(types),
+			JSON.stringify(keys)
+		).map((row) => row.dedupe_key)
+	)
 }
 
 export function endWait(store: Store, workId: string, operationId: string, at: string) {

@@ -583,9 +583,14 @@ export type WriteHook = (
 ) => void
 
 let afterWrite: WriteHook | undefined
+let beforeFirstWrite: ((store: Store) => void) | undefined
+const prepared = new WeakSet<Store>()
 
-export function onWrite(hook: WriteHook) {
+// The hook runs at the end of each write, in its transaction. The prepare step runs once for each connection,
+// before its first write, outside a transaction, so a write that rolls back does not undo it.
+export function onWrite(hook: WriteHook, prepare?: (store: Store) => void) {
 	afterWrite = hook
+	beforeFirstWrite = prepare
 }
 
 export function authorizeBeforeEffects(store: Store, operation: WriteTarget) {
@@ -606,6 +611,10 @@ export function write(
 	const actor = operation.actor?.trim()
 	if (!actor) throw new Error('A write needs an actor. Use --actor <name> or set CHECKMATE_ACTOR.')
 	let workId: string | undefined
+	if (!prepared.has(store)) {
+		beforeFirstWrite?.(store)
+		prepared.add(store)
+	}
 	store.db.exec('BEGIN IMMEDIATE')
 	try {
 		const id = ulid()

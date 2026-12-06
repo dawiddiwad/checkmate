@@ -92,13 +92,15 @@ export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
 	return { targetId, instanceId: instance, testers: 1, markerId: planId, prepares: false }
 }
 
-// A run holds a slot of its instance and one account while its work executes it. run begin prepared the
-// data and owes the cleanup, so the grant prepares nothing.
+// A run holds a slot of its instance and one account while its work executes it. The grant prepares the data
+// of the run and owes its cleanup. A resumed run with a recorded outcome keeps its data: a second prepare would
+// reset the data of the tests that the earlier attempt closed.
 export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 	const { runId } = work.input as WorkQaExecute
 	const run = one<RunRow>(store, 'SELECT * FROM runs WHERE run_id = ?', runId)
 	requireCondition(run, `Unknown run: ${runId}.`)
-	return { targetId: run.target_id, instanceId: run.instance_id, testers: 1, markerId: runId, prepares: false }
+	const prepares = runOutcomes(store, runId).size === 0
+	return { targetId: run.target_id, instanceId: run.instance_id, testers: 1, markerId: runId, prepares }
 }
 
 // The harness that the request fixed for the built-in consumer.

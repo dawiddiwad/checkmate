@@ -618,6 +618,29 @@ export function claimLease(store: Store, workId: string, claim: number): 'grante
 	return states.includes('waiting') ? 'waiting' : null
 }
 
+// True when a claim of the work holds a slot of the instance that it can use now: granted, not released, and
+// with its prepare ended when the grant has one. A write under the claim reads it after the write lock.
+export function readySlot(store: Store, workId: string, targetId: string, instanceId: string) {
+	return leases(
+		store,
+		'l.work_id = ? AND l.kind = ? AND l.target_id = ? AND l.instance_id = ?',
+		workId,
+		slotKind,
+		targetId,
+		instanceId
+	).some((slot) => {
+		if (leaseState(slot) !== 'granted') return false
+		const prepares = isFactoryGrant(slot) || Boolean(slot.granted!.detail.prepare)
+		return !prepares || Boolean(slot.prepared)
+	})
+}
+
+// The facts of the latest prepare for a marker ID: what the prepare command of a grant printed.
+export function preparedFacts(store: Store, markerId: string) {
+	return leases(store, `l.marker_id = ? AND ${has('prepared')}`, markerId).at(-1)?.prepared?.detail.facts as
+		string | undefined
+}
+
 // What the work needs, or undefined when it touches no instance and asks for no lease.
 export function workNeed(store: Store, body: WorkBody) {
 	return Object.hasOwn(workTypes, body.type) ? workTypes[body.type].needs?.(store, body) : undefined
@@ -1273,8 +1296,7 @@ export function leaseRules(store: Store, markerId: string, tester = 0) {
 		.filter(([, rule]) => rule.per === 'tester')
 		.map(([kind]) => kind)
 	// A follow-up prepares nothing, so the facts are those of the latest grant that prepared the data.
-	const facts = leases(store, `l.marker_id = ? AND ${has('prepared')}`, markerId).at(-1)?.prepared?.detail.facts as
-		string | undefined
+	const facts = preparedFacts(store, markerId)
 	const lines = facts ? [`Facts for this run (from the prepare command, not secrets): ${facts}`] : []
 	for (const kind of new Set(rows.filter((lease) => lease.kind !== slotKind).map((lease) => lease.kind))) {
 		const ofKind = rows.filter((lease) => lease.kind === kind)

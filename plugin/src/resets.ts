@@ -43,7 +43,7 @@ export function requireDataFor(profile: Profile, operations: string[], subject: 
 export function dataKindText(reset: Reset | null | undefined) {
 	if (!reset) return 'none recorded'
 	if (reset.owner === 'checkmate')
-		return 'reset command (Checkmate runs it before each run, and at the lease grant of each exploration)'
+		return 'reset command (Checkmate runs it at the lease grant of each run and exploration)'
 	if (reset.owner === 'environment') return 'reset by the environment (Checkmate resets nothing)'
 	if (reset.owner === 'factory') return 'reset by Factory (one test at a time on each instance)'
 	return 'isolation (the target cannot be reset; testers work by isolation)'

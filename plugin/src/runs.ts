@@ -1,4 +1,4 @@
-import type { Actions, Gap, Plan, Result } from './types.ts'
+import type { Actions, Gap, Plan, Profile, Result } from './types.ts'
 import actionSchema from '../contracts/actions.schema.json' with { type: 'json' }
 import type { Store } from './store.ts'
 import { all, canonical, completed, digest, execute, one, removeTemporaryDirectory, ulid, write } from './store.ts'
@@ -37,9 +37,10 @@ import {
 	recordApproval,
 } from './plans.ts'
 import { correctedEntryText, findInstance, readinessHint, runInstance, targetRevision } from './targets.ts'
-import { changesData, markerFor, owe, runPrepare, settleCleanups } from './resets.ts'
+import { changesData, markerFor } from './resets.ts'
 import { addPlanBuild } from './journal.ts'
 import { permanentSelection } from './permanent.ts'
+import { readySlot } from './leases.ts'
 import { mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -79,7 +80,8 @@ export type RunRequest = {
 	retestOf: string | null
 	retestDefects?: RetestDefect[]
 	permanent?: { reference: string; sourceRevision: number; resultSha256: string | null }
-	facts?: string
+	// The exploration whose claims this run records. Such a run tests nothing on the target.
+	findingsOf?: string
 	marker?: string
 }
 export type RunState = { row: RunRow; request: RunRequest; plan: Plan; finished: boolean }
@@ -227,6 +229,26 @@ function startedRun(store: Store, runId: string, at: string) {
 	return run
 }
 
+// The grant of a lease runs a hook on the data: a prepare command, a cleanup command, or the reset of Factory.
+export function dataHooks(reset: Profile['reset']) {
+	return Boolean(reset && (reset.owner === 'factory' || reset.command || reset.cleanup))
+}
+
+// A run whose data a hook prepares or cleans is tested only under a claim that holds a ready slot of its
+// instance. So no test of the run touches data that another holder of the instance resets, and the data of
+// the run has a cleanup that the grant owes.
+function testedRun(store: Store, runId: string, at: string) {
+	const run = startedRun(store, runId, at)
+	if (run.request.findingsOf || !dataHooks(targetRevision(store, run.row.target_id).profile.reset)) return run
+	const under = store.work?.(at)
+	requireCondition(
+		under !== undefined && readySlot(store, under, run.row.target_id, run.row.instance_id),
+		`Run ${runId} is on ${run.row.target_id}/${run.row.instance_id}, whose data a hook prepares or cleans at the grant of a lease. A test of the run is recorded only under a claim that holds that lease.`,
+		`Request the work: checkmate qa execute ${runId}. To drive the run by hand, take it (checkmate work take <workId>), run checkmate lease request with its claim token in CHECKMATE_WORK, and record under the same token.`
+	)
+	return run
+}
+
 function executeWork(store: Store, runId: string, at: string) {
 	return openQaWork(store, 'qa.execute', runId, at)
 }
@@ -341,6 +363,11 @@ export function beginRun(store: Store, actor: string | undefined, input: BeginIn
 	return begin(store, actor, input)
 }
 
+// The findings run of an exploration records what the exploration observed. It begins with the same gate.
+export function beginFindingsRun(store: Store, actor: string | undefined, input: BeginInput, explorationId: string) {
+	return begin(store, actor, input, undefined, explorationId)
+}
+
 export function beginPermanentRun(
 	store: Store,
 	actor: string | undefined,
@@ -371,7 +398,8 @@ function begin(
 	store: Store,
 	actor: string | undefined,
 	input: BeginInput,
-	permanent?: { planId: string; promotion?: string }
+	permanent?: { planId: string; promotion?: string },
+	findingsOf?: string
 ) {
 	const reply = write(
 		store,
@@ -422,18 +450,15 @@ function begin(
 				store.workspace,
 				targetRevision(store, plan.target.targetId, plan.target.revision).profile.tools.map((tool) => tool.name)
 			)
-			const dataProfile = targetRevision(store, plan.target.targetId).profile
 			const marker = markerFor(store, runId)
-			const facts = runPrepare(store.workspace, dataProfile.reset, marker)
-			owe(store, runId, dataProfile.reset)
 			const request: RunRequest = {
 				selectedTestIds: checked.tests,
 				partialExecution: checked.partial,
 				onNewBlocker,
-				...(facts ? { facts } : {}),
 				marker,
 				timeoutSeconds,
 				retestOf: input.retestOf ?? null,
+				...(findingsOf ? { findingsOf } : {}),
 				...(input.retestOf ? { retestDefects: checked.retestDefects } : {}),
 				...(selection
 					? {
@@ -729,7 +754,7 @@ function structuredResult(
 export function checkAssertion(store: Store, actor: string | undefined, input: CheckInput) {
 	let files: EvidenceFile[] = []
 	const reply = write(store, { actor, command: 'run check', subject: input.runId, input }, (operationId, at) => {
-		const run = startedRun(store, input.runId, at)
+		const run = testedRun(store, input.runId, at)
 		if (run.request.permanent) requirePermanentSelection(store, input.runId)
 		const test = selectedTest(run, input.testId)
 		const assertion = test.assertions.find((assertion) => assertion.id === input.assertionId)
@@ -847,7 +872,7 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 export function closeTest(store: Store, actor: string | undefined, input: CloseInput) {
 	let files: EvidenceFile[] = []
 	const reply = write(store, { actor, command: 'run close', subject: input.runId, input }, (operationId, at) => {
-		const run = startedRun(store, input.runId, at)
+		const run = testedRun(store, input.runId, at)
 		if (run.request.permanent && input.outcome === undefined) requirePermanentSelection(store, input.runId)
 		const test = selectedTest(run, input.testId)
 		requireOpen(store, input.runId, test.id)
@@ -906,7 +931,7 @@ export function closeTest(store: Store, actor: string | undefined, input: CloseI
 
 export function recordFinding(store: Store, actor: string | undefined, input: { runId: string; finding: unknown }) {
 	return write(store, { actor, command: 'run finding', subject: input.runId, input }, (operationId, at) => {
-		const run = startedRun(store, input.runId, at)
+		const run = testedRun(store, input.runId, at)
 		const finding = validate('finding', input.finding)
 		requireCondition(
 			!run.request.permanent || finding.type === 'defect',
@@ -976,7 +1001,7 @@ export function recordFinding(store: Store, actor: string | undefined, input: { 
 
 export function recordGap(store: Store, actor: string | undefined, input: { runId: string; gap: unknown }) {
 	return write(store, { actor, command: 'run gap', subject: input.runId, input }, (operationId, at) => {
-		const run = startedRun(store, input.runId, at)
+		const run = testedRun(store, input.runId, at)
 		requireCondition(
 			!run.request.permanent,
 			'A permanent run does not discover gaps. Close the affected test as blocked with its reason.'
@@ -1024,8 +1049,7 @@ export function recordGap(store: Store, actor: string | undefined, input: { runI
 export function finishRun(store: Store, actor: string | undefined, input: FinishInput) {
 	const reply = finish(store, actor, input)
 	removeTemporaryDirectory(store, input.runId)
-	const cleanupFailures = settleCleanups(store, [input.runId])
-	return cleanupFailures.length ? { ...reply, data: { ...reply.data, cleanupFailures } } : reply
+	return reply
 }
 
 function finish(store: Store, actor: string | undefined, input: FinishInput) {
@@ -1347,9 +1371,6 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				},
 				subjects: [],
 			}
-		if (changing.length && reset?.owner === 'checkmate')
-			runPrepare(store.workspace, reset, run.request.marker ?? markerFor(store, input.runId))
-		if (changing.length) owe(store, input.runId, reset)
 		const attempt = currentAttempt(store, input.runId) + 1
 		execute(
 			store,
@@ -1379,7 +1400,6 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 			.filter((test) => !stalled.includes(test.id))
 			.map((test) => ({
 				testId: test.id,
-				...(changing.includes(test) ? { reset: 'ran before this attempt' } : {}),
 				recorded: test.assertions.filter((assertion) => results.has(`${test.id}.${assertion.id}`)).length,
 				assertions: test.assertions.filter((assertion) => !results.has(`${test.id}.${assertion.id}`)),
 			}))

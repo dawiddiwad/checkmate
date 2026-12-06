@@ -2,7 +2,7 @@ import type { Reply, Store } from './store.ts'
 import { explorationRow, factoryStates, planClaims } from './journal.ts'
 import { harvestExploration } from './harvest.ts'
 import { planRevision } from './plans.ts'
-import { beginRun, checkAssertion, closeTest, finishRun, recordFinding } from './runs.ts'
+import { beginFindingsRun, checkAssertion, closeTest, finishRun, recordFinding } from './runs.ts'
 
 type Claim = ReturnType<typeof planClaims>[number]
 
@@ -32,14 +32,19 @@ export function storeFindingsRun(store: Store, actor: string | undefined, explor
 	const tests = plan.tests.filter(
 		(test) => test.metadata?.harvestedFrom && String(test.metadata.harvestedFrom).startsWith(`${explorationId}/`)
 	)
-	const begun: Reply = beginRun(store, actor, {
-		runId,
-		reference: `${row.plan_id}@${plan.revision}`,
-		tests: tests.map((test) => test.id),
-		build: row.build,
-		instance: row.instance_id,
-		partial: 'ready_only',
-	})
+	const begun: Reply = beginFindingsRun(
+		store,
+		actor,
+		{
+			runId,
+			reference: `${row.plan_id}@${plan.revision}`,
+			tests: tests.map((test) => test.id),
+			build: row.build,
+			instance: row.instance_id,
+			partial: 'ready_only',
+		},
+		explorationId
+	)
 	if (begun.status !== 'completed') return { runId: null, reason: begun.reasons.join(' ') }
 	let number = 0
 	for (const test of tests) {

@@ -32,7 +32,8 @@ import {
 import type { PhaseWork } from './explore-work.ts'
 import { explorationWork, journalEntryCount, phaseWork, workEntryCount } from './explore-work.ts'
 import type { Refused } from './journal.ts'
-import { firstRevision } from './testRevision.ts'
+import { exploredRevision } from './testRevision.ts'
+import { requireNoBuildWait, requireQaPlanFirst } from './plan-mode.ts'
 import {
 	explorationRow,
 	joinClaims,
@@ -530,6 +531,8 @@ export function startExploration(
 			requireFreePlan(store, input.planId, at)
 			requireNoLostProcesses(store)
 		}
+		requireNoBuildWait(store, input.planId)
+		requireQaPlanFirst(store, input.planId)
 		const opened = input.explorationId
 			? finishable(store, input.explorationId)
 			: insertExploration(store, input, operationId, at)
@@ -1440,7 +1443,7 @@ async function driveExploration(store: Store, actor: string, work: ClaimedWork, 
 		if (launch.verifier) await verifyClaims(store, actor, explorationId, launch, env)
 		removeWork(store, explorationId)
 		await deriveRules(store, actor, explorationId, launch, env)
-		const revision = firstRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
+		const revision = exploredRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
 		const findings = storeFindings(store, actor, explorationId)
 		const reply = {
 			...(journalEntryCount(store, explorationId) ? {} : { reason: 'The recorded sessions gave no entry.' }),
@@ -1476,7 +1479,25 @@ type FollowPlan = {
 	path?: 'consumer'
 }
 
-function usedAnswers(events: ExplorationEvent[]) {
+export function knownAnswersOn(
+	store: Store,
+	explorations: Array<{ explorationId: string; build: string }>,
+	build: string
+) {
+	const known = new Set<string>()
+	for (const { explorationId } of explorations.filter((item) => item.build === build)) {
+		const { knownAnswerIds } = JSON.parse(explorationRow(store, explorationId).charter) as Charter
+		if (!knownAnswerIds?.length) continue
+		const events = explorationEvents(store, explorationId)
+		if (events.find((event) => event.step === 'done')?.status !== 'completed') continue
+		const launch = startOf(events)
+		if (!launch || launch.explorers <= 0) continue
+		for (const id of knownAnswerIds) known.add(id)
+	}
+	return known
+}
+
+export function usedAnswers(events: ExplorationEvent[]) {
 	const used = new Set<string>()
 	let pending: string[] = []
 	for (const item of events) {
@@ -1608,6 +1629,8 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 			requireFreePlan(store, row.plan_id, at)
 			requireNoLostProcesses(store)
 		}
+		requireNoBuildWait(store, row.plan_id)
+		requireQaPlanFirst(store, row.plan_id)
 		// A consumer that is not built in owns its host: the request checks no host arguments.
 		const local = session || builtin
 		if (local && harness === 'pi') {
@@ -1813,6 +1836,7 @@ async function driveFollow(store: Store, actor: string, work: ClaimedWork, explo
 			)
 			return
 		}
+		exploredRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
 		const reply = {
 			skipped,
 			...(workEntryCount(store, explorationId, work.workId)

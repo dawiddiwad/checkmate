@@ -14,6 +14,8 @@ import { selectedHarness } from './pi.ts'
 import { workspaceEnv } from './settings.ts'
 import { setupTarget, targetRevision } from './targets.ts'
 import { qaCommand } from './views.ts'
+import { planMode } from './plan-mode.ts'
+import { promotedRevision } from './promotion.ts'
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { requireChild } from './sessions.ts'
@@ -24,12 +26,19 @@ export const storedTestsNone = 'none, testers use earlier results when available
 export type TestInput = NonNullable<Actions['start_test']> &
 	Pick<StartInput, 'allow' | 'claudeArgs' | 'testerModels' | 'testerEfforts' | 'session' | 'inheritPiTools'>
 
+export function changeObjective(sources: string[]) {
+	return `Test the change that ${sources.join(', ')} describes.`
+}
+
 export function hasRequest(store: Store, planId: string) {
 	return Boolean(one(store, 'SELECT 1 FROM plan_requests WHERE plan_id = ?', planId))
 }
 
 // A plan with ready stored tests on the build is run, not explored: that is the route the person expects.
 export function autoMode(store: Store, planId: string, build?: string) {
+	const latest = one<{ revision: number }>(store, 'SELECT revision FROM latest_plans WHERE plan_id = ?', planId)
+	const promoted = latest !== undefined && promotedRevision(store, planId) === latest.revision
+	if (planMode(store, planId) === 'exploratory' && !promoted) return 'exploratory'
 	const explored = one(store, 'SELECT 1 FROM explorations WHERE plan_id = ?', planId)
 	const checked = one(store, 'SELECT 1 FROM runs r JOIN results s ON s.run_id = r.run_id WHERE r.plan_id = ?', planId)
 	const revised = one(store, 'SELECT 1 FROM latest_plans WHERE plan_id = ?', planId)
@@ -92,7 +101,14 @@ function chosenTarget(store: Store, actor: string | undefined, input: TestInput,
 	return set.data.targetId as string
 }
 
-function openRequest(store: Store, actor: string | undefined, input: TestInput, env: Env, assumed: string[]) {
+function openRequest(
+	store: Store,
+	actor: string | undefined,
+	input: TestInput,
+	env: Env,
+	assumed: string[],
+	build: string | undefined
+) {
 	const sources = input.sources ?? []
 	requireWellFormed(
 		input.objective || sources.length,
@@ -100,7 +116,7 @@ function openRequest(store: Store, actor: string | undefined, input: TestInput, 
 		`checkmate test ${input.planId} --source <ticket file>`
 	)
 	const targetId = chosenTarget(store, actor, input, env, assumed)
-	const objective = input.objective ?? `Test the change that ${sources.join(', ')} describes.`
+	const objective = input.objective ?? changeObjective(sources)
 	if (!input.objective) assumed.push(`objective=${objective}`)
 	const revision = targetRevision(store, targetId).revision
 	const opened = openPlan(store, actor, {
@@ -109,6 +125,7 @@ function openRequest(store: Store, actor: string | undefined, input: TestInput, 
 		request: {
 			objective,
 			context: { sources, ...(input.instructions ? { instructions: input.instructions } : {}) },
+			...(build === undefined ? {} : { build }),
 		},
 	})
 	if (opened.status !== 'completed') throw new Refusal('malformed', opened.reasons.join(' '))
@@ -168,7 +185,7 @@ export function runTest(
 			`Give --source <ticket file>.`
 		)
 		validate('plan-request', {
-			objective: input.objective ?? `Test the change that ${sources.join(', ')} describes.`,
+			objective: input.objective ?? changeObjective(sources),
 			context: { sources, ...(input.instructions ? { instructions: input.instructions } : {}) },
 		})
 	}
@@ -185,7 +202,7 @@ export function runTest(
 		// Only the built-in consumer needs a host on this machine. Another consumer brings its own.
 		if (!input.session && routeOf(store, 'qa.explore').consumer === 'builtin')
 			requireChild(env, selectedHarness(env))
-		openRequest(store, actor, input, env, assumed)
+		openRequest(store, actor, input, env, assumed, given.build)
 	}
 	const mode = input.mode && input.mode !== 'auto' ? input.mode : autoMode(store, input.planId, input.build)
 	const check: ReturnType<typeof checkRun> =

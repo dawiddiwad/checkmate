@@ -37,7 +37,7 @@ import {
 	verifyInput,
 } from './explorers.ts'
 import { lastEntry, recordAnswer, recordTask } from './recorder.ts'
-import { firstRevision } from './testRevision.ts'
+import { exploredRevision } from './testRevision.ts'
 import { replyArray } from './sessions.ts'
 import { requireValidRecipes, shellInstructions, testerTools } from './recipes.ts'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -421,7 +421,7 @@ function finishPhase(store: Store, actor: string, explorationId: string, phase: 
 	else keepToolFolders(store, explorationId)
 	if (!phase.follow) {
 		const revision = recorded
-			? firstRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
+			? exploredRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
 			: null
 		addOutcome(store, actor, explorationId, {
 			step: 'done',
@@ -438,6 +438,7 @@ function finishPhase(store: Store, actor: string, explorationId: string, phase: 
 	const events = explorationEvents(store, explorationId)
 	const reached = phase.events.filter((item) => item.step === 'follow-turn' && item.status === 'completed').length
 	const row = explorationRow(store, explorationId)
+	if (recorded) exploredRevision(store, actor, row.plan_id, explorationId)
 	addOutcome(store, actor, explorationId, {
 		step: 'followed',
 		explorer: null,

@@ -876,7 +876,11 @@ test('The forms of qa.setup, qa.plan, and qa.revise finish only after the save u
 		instanceId: 'local',
 		instance: { entries: { web: 'http://127.0.0.1:4173' }, environment: 'local fixture' },
 	})
-	openPlan(opened, actor, { planId: 'checkout', target: `${value.targetId}@1`, request: planRequest() })
+	openPlan(opened, actor, {
+		planId: 'checkout',
+		target: `${value.targetId}@1`,
+		request: { ...planRequest(), mode: 'plan' },
+	})
 	await stage(
 		qaRequest(workspace, ['plan', 'checkout', '--build', 'build-1']),
 		/Run checkmate explore open checkout --build build-1 --instance local\./,

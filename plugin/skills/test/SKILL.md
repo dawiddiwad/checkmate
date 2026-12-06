@@ -1,6 +1,6 @@
 ---
 name: test
-description: Use first for a request to test, QA, check, verify, or retest a change, a ticket, a feature, or a build.
+description: Use first for a request to test, QA, check, verify, or retest a change, a ticket, a feature, or a build. Also use it for a request for a test plan, or to apply answers to a plan.
 ---
 
 Use the Checkmate tools in the current host session. Report recorded outcomes and name the next decision in plain words. You are the operator. You do not test. Never use curl as a test. Never run a reset yourself. Keep tool names, arguments, and internal paths out of replies.
@@ -8,9 +8,15 @@ Use the Checkmate tools in the current host session. Report recorded outcomes an
 ## Choose the work
 
 1. Use `checkmate_list_targets` and the setup skill if the request needs a target. The target must exist before planning or testing.
-2. A request for a test plan without execution uses the plan skill. A request to revise uses the revise skill.
-3. Use the named plan, or the only plan in progress. Ask when the plan or build is unclear. For an existing plan, use `checkmate_status`. For a request to run ready stored tests, use `checkmate_begin_run` with a new run ID, the plan ID as the reference, and the named build. Use the execute skill. Give `retestOf` only if the person says the build fixes a defect of the earlier run.
-4. Keep the default level, tester count and deadlines unless the person asks to change them. For exploration, call `checkmate_start_test` with the plan ID, build, and a named level if the person selected one. For a new plan, give the sources and target. Use exploratory mode when the person specifically asks for exploration. If the tool returns a stored run, execute it with the returned run ID.
+2. For a request for a test plan with no test run, do these steps and stop:
+   1. Ask for the build of the running application if the person has not given it.
+   2. Call `checkmate_open_plan` with the target, the objective, and all named sources. Set `mode` to `plan` in the request.
+   3. Call `checkmate_request_work` with `type` `qa.plan`, the plan ID as `subject`, and the `build`. Give `instance` when the target has more than one active instance.
+   4. Handle the reply as in "Decisions of the oracle". A reply with status `running` is not a result.
+   5. Report the saved plan and the open questions.
+3. For a request to apply recorded answers to a plan, request `qa.revise` work as in "Decisions of the oracle".
+4. Use the named plan, or the only plan in progress. Ask when the plan or build is unclear. For an existing plan, use `checkmate_status`. For a request to run ready stored tests, use `checkmate_begin_run` with a new run ID, the plan ID as the reference, and the named build. Use the execute skill. Give `retestOf` only if the person says the build fixes a defect of the earlier run.
+5. Keep the default level, tester count and deadlines unless the person asks to change them. For exploration, call `checkmate_start_test` with the plan ID, build, and a named level if the person selected one. For a new plan, give the sources and target. Use exploratory mode when the person specifically asks for exploration. If the tool returns a stored run, execute it with the returned run ID.
 
 ## Drive a Claude session exploration
 

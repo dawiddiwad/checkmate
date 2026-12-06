@@ -26,6 +26,7 @@ import {
 	decisionToken,
 	editPlan,
 	latestApproval,
+	openPlan,
 	patchPlan,
 	planCandidate,
 	rejectPlan,
@@ -61,7 +62,7 @@ import {
 } from '../explorers.ts'
 import { explorationEvents } from '../explorations.ts'
 import { all } from '../store.ts'
-import { autoMode, defaultBuild, hasRequest, runTest } from '../modes.ts'
+import { autoMode, changeObjective, defaultBuild, hasRequest, runTest } from '../modes.ts'
 import { upstreamBase } from '../change.ts'
 import { levelNames, testLevels } from '../levels.ts'
 import type { TestLevel } from '../levels.ts'
@@ -159,6 +160,9 @@ import { runPage } from './screens/run.ts'
 import { runsPage } from './screens/runs.ts'
 import type { WorkPageState } from './screens/work.ts'
 import type { WorkQaExecute } from '../types.ts'
+import { requestQaWork, type QaType } from '../qa-work.ts'
+import { claimProcess, ProcessesUnknown } from '../processes.ts'
+import { peerPid } from './peer.ts'
 import { emptyWorkState, testFieldNames, workPage } from './screens/work.ts'
 import { forgetClaimToken, heldToken, keepClaimToken } from './work-claims.ts'
 import { formReply, jsonReply, replyField, workFormOf } from './work-forms.ts'
@@ -209,6 +213,8 @@ const routes = {
 	startTest: new RegExp(`^/plans/(${id})/test$`),
 	startFollow: new RegExp(`^/plans/(${id})/follow$`),
 	harvest: new RegExp(`^/plans/(${id})/harvest$`),
+	planQa: new RegExp(`^/plans/(${id})/qa/(plan|revise)$`),
+	runQa: new RegExp(`^/runs/(${id})/qa/execute$`),
 	permit: new RegExp(`^/permissions/(${id})/(P[1-9][0-9]{0,8})$`),
 	requestPage: /^\/requests\/(R[1-9][0-9]{0,8})$/,
 	chatPage: new RegExp(`^/chats/(${chatId})$`),
@@ -731,7 +737,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				{ 'Cache-Control': 'no-store' }
 			)
 		const requested = routes.request.exec(pathname)
-		if (requested) return render(request, requestPage(store, requested[1], shown.harness))
+		if (requested) return render(request, requestPage(store, shown, requested[1]))
 		const plan = routes.plan.exec(pathname)
 		if (plan)
 			return openPlanPage(
@@ -1441,6 +1447,51 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		])
 	}
 
+	function fromClaim(request: Request) {
+		const pid = peerPid(request.req.socket)
+		try {
+			return pid !== undefined && claimProcess(store.workspace, pid) !== undefined
+		} catch (error) {
+			if (error instanceof ProcessesUnknown) return false
+			throw error
+		}
+	}
+
+	function requestQa(request: Request, form: URLSearchParams, type: QaType, subject: string) {
+		const { actor, cookies } = actorFrom(request, form)
+		const refuse = (message: string) => actionRefusal(request, safeBack(form.get('back')), message)
+		if (!actor) return refuse('Enter your name. Checkmate records it with the work.')
+		if (fromClaim(request)) return refuse('A process of a claim cannot request QA work.')
+		const chosen = (name: string) => (type === 'qa.plan' ? form.get(name)?.trim() || undefined : undefined)
+		try {
+			const requested = requestQaWork(
+				store,
+				actor,
+				{
+					type,
+					subject,
+					build: chosen('build'),
+					instance: chosen('instance'),
+					allow: [],
+					claudeArgs: [],
+					nativeTools: false,
+				},
+				launchEnv()
+			)
+			const { workId, recorded } = requested.data as { workId: string; recorded: boolean }
+			redirect(request.res, `/work/${workId}`, [
+				...cookies,
+				cookie(
+					'checkmate_toast',
+					recorded ? `Requested ${type} for ${subject}` : `${workId} is open already`,
+					60
+				),
+			])
+		} catch (error) {
+			refuse(engineText(error))
+		}
+	}
+
 	function stopRun(request: Request, form: URLSearchParams, explorationId: string, explorer?: string) {
 		const back = `/explorations/${explorationId}`
 		const { actor, cookies } = actorFrom(request, form)
@@ -2146,8 +2197,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const [since, until, repo] = ['since', 'until', 'repo'].map((name) => form.get(name)?.trim() || undefined)
 		const allow = ruleTokens(form.get('rules') ?? '')
 		if (!actor) return refuse('Enter your name. Checkmate records it with the plan and the test.')
-		if (form.has('harness') && form.get('harness') !== selectedHarness(launchEnv()))
-			return refuse('The coding harness changed. Reload the page and try again.')
 		if (!typedFile && !text.trim())
 			return refuse('Give the ticket: the path of a file in the workspace, or the pasted text.', 'file')
 		if (typedFile && text.trim()) return refuse('Give the file or the pasted text, not both.', 'text')
@@ -2161,6 +2210,10 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			return refuse(`A plan ${planId} exists already. Give another name, or test it from its page.`, 'plan')
 		if (!targetList(store).some((item) => item.targetId === targetId))
 			return refuse('Choose a target, or set one up.', 'target')
+		if (form.get('mode') === 'plan')
+			return openPlanMode(request, { actor, cookies, planId, targetId, build, text, source })
+		if (form.has('harness') && form.get('harness') !== selectedHarness(launchEnv()))
+			return refuse('The coding harness changed. Reload the page and try again.')
 		if (until && !since) return refuse('Until needs Since. Fill in Since, or leave Until empty.', 'until')
 		const chosen = instanceFrom(form, targetId)
 		if (chosen.error) return refuse(chosen.error, 'instance')
@@ -2227,6 +2280,48 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			redirect(request.res, `/explorations/${started.subject}`, [
 				...cookies,
 				cookie('checkmate_toast', `Started ${started.subject} on build ${build}`, 60),
+			])
+		} catch (error) {
+			if (kept && !hasRequest(store, planId)) rmSync(resolve(store.workspace, kept), { force: true })
+			refuse(engineText(error))
+		}
+	}
+
+	function openPlanMode(
+		request: Request,
+		change: {
+			actor: string
+			cookies: string[]
+			planId: string
+			targetId: string
+			build: string
+			text: string
+			source: string
+		}
+	) {
+		const { actor, cookies, planId, targetId, build, text } = change
+		const refuse = (message: string, field = '') => actionRefusal(request, '/new', message, field)
+		if (!planId) return refuse('Give the name of the plan.', 'plan')
+		const kept = text.trim() ? `.checkmate/sources/${planId}.md` : ''
+		try {
+			if (kept) {
+				mkdirSync(resolve(store.workspace, '.checkmate', 'sources'), { recursive: true })
+				writeFileSync(resolve(store.workspace, kept), text.endsWith('\n') ? text : `${text}\n`)
+			}
+			const sources = [kept || change.source]
+			openPlan(store, actor, {
+				planId,
+				target: `${targetId}@${targetRevision(store, targetId).revision}`,
+				request: {
+					objective: changeObjective(sources),
+					context: { sources },
+					mode: 'plan',
+					...(build ? { build } : {}),
+				},
+			})
+			redirect(request.res, `/plans/${planId}/request`, [
+				...cookies,
+				cookie('checkmate_toast', `Opened ${planId} in plan mode`, 60),
 			])
 		} catch (error) {
 			if (kept && !hasRequest(store, planId)) rmSync(resolve(store.workspace, kept), { force: true })
@@ -2941,6 +3036,10 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (following) return startAnswers(request, form, following[1])
 		const harvesting = routes.harvest.exec(pathname)
 		if (harvesting) return storeDefects(request, form, harvesting[1])
+		const planQa = routes.planQa.exec(pathname)
+		if (planQa) return requestQa(request, form, planQa[2] === 'plan' ? 'qa.plan' : 'qa.revise', planQa[1])
+		const runQa = routes.runQa.exec(pathname)
+		if (runQa) return requestQa(request, form, 'qa.execute', runQa[1])
 		if (routes.permitMany.test(pathname)) return permitMany(request, form)
 		const permitting = routes.permit.exec(pathname)
 		if (permitting) return permit(request, form, permitting[1], permitting[2])

@@ -41,6 +41,7 @@ import {
 import { findInstance, targetRevision, toolCheck } from './targets.ts'
 import { combinedMatchers } from './expectation.ts'
 import { permanentSelection } from './permanent.ts'
+import { planMode, planModeHistory } from './plan-mode.ts'
 
 export type PlanRevision = { plan: Plan; sha256: string }
 export type PlanTool = Omit<Profile['tools'][number], 'reachable'> & { reachable?: boolean }
@@ -104,7 +105,7 @@ export function requireUnnamedSources(workspace: string, sources: string[], obje
 		try {
 			mentions.push([source, readFileSync(join(workspace, source), 'utf8')])
 		} catch {
-			// An unreadable source is reported when the planner reads it.
+			// An unreadable source is reported when the QA worker reads it.
 		}
 	}
 	for (const [origin, text] of mentions) {
@@ -176,7 +177,10 @@ export function openPlan(
 					existing.body === body,
 				`Plan ${planId} is open with another request. Use a new plan ID.`
 			)
-			return { reply: completed(planId, { ...data, recorded: false }), subjects: [] }
+			return {
+				reply: completed(planId, { ...data, mode: planMode(store, planId), recorded: false }),
+				subjects: [],
+			}
 		}
 		execute(
 			store,
@@ -187,7 +191,10 @@ export function openPlan(
 			body,
 			operationId
 		)
-		return { reply: completed(planId, { ...data, recorded: true }), subjects: [`plan:${planId}`, 'inbox'] }
+		return {
+			reply: completed(planId, { ...data, mode: planMode(store, planId), recorded: true }),
+			subjects: [`plan:${planId}`, 'inbox'],
+		}
 	})
 }
 
@@ -258,6 +265,9 @@ export function showPlanRequest(store: Store, planId: string) {
 	return completed(planId, {
 		planId,
 		target: `${target.profile.targetId}@${target.revision}`,
+		mode: planMode(store, planId),
+		modes: planModeHistory(store, planId),
+		...(request.build ? { build: request.build } : {}),
 		objective: request.objective,
 		requirements: request.requirements ?? [],
 		sourceContext: request.sourceContext ?? [],
@@ -670,6 +680,33 @@ export function planRunGaps(store: Store, planId: string): RunGap[] {
 	).map((row) => ({ runId: row.run_id, gap: JSON.parse(row.body), adopted: row.adopted === 1, at: row.at }))
 }
 
+export function openPlanGaps(store: Store, plan: Plan) {
+	const pendingDecisions = all<{ id: string; gap_id: string; kind: string }>(
+		store,
+		'SELECT id, gap_id, kind FROM decisions WHERE plan_id = ? AND applied_revision IS NULL ORDER BY rowid',
+		plan.planId
+	).map((row) => ({ id: row.id, gapId: row.gap_id, kind: row.kind }))
+	const gaps = [
+		...plan.gaps
+			.filter((gap) => gap.status === 'open' && !pendingDecisions.some((item) => item.gapId === gap.id))
+			.map((gap) => ({
+				gapId: gap.id,
+				severity: gap.severity,
+				question: gap.question,
+				runId: null as string | null,
+			})),
+		...planRunGaps(store, plan.planId)
+			.filter((item) => !item.adopted)
+			.map((item) => ({
+				gapId: item.gap.id,
+				severity: item.gap.severity,
+				question: item.gap.question,
+				runId: item.runId as string | null,
+			})),
+	]
+	return { gaps, pendingDecisions }
+}
+
 function editableRevision(store: Store, text: string, expectSha256: string | undefined) {
 	const reference = revisionReference(requireText(text, 'plan reference'), 'plan reference')
 	requireWellFormed(reference.revision !== null, `Name the plan revision: ${reference.id}@<revision>`)
@@ -696,11 +733,12 @@ export function storeEdit(
 	operationId: string,
 	base: PlanRevision,
 	value: unknown,
-	removal?: Removal
+	removal?: Removal,
+	reason?: 'promotion'
 ): Change {
 	const candidate = validate('plan-candidate', value)
 	const planId = base.plan.planId
-	const frozen = removal ? 'removal' : frozenRevision(store, planId, base.plan.revision)
+	const frozen = removal ? 'removal' : (reason ?? frozenRevision(store, planId, base.plan.revision))
 	const { coverage, tests, ...kept } = structuredClone(base.plan)
 	const draft: PlanDraft = {
 		...kept,
@@ -832,9 +870,18 @@ export function newFields<C extends object>(name: string, change: C, required: s
 	return { ...defaults, ...change } as Required<C>
 }
 
-export function savePlan(store: Store, actor: string | undefined, input: { planId: string; candidate: unknown }) {
+export function savePlan(
+	store: Store,
+	actor: string | undefined,
+	input: { planId: string; candidate: unknown; fromExploration?: true }
+) {
 	return write(store, { actor, command: 'plan save', subject: input.planId, input }, (operationId) => {
 		const { request, target } = planRequest(store, input.planId)
+		requireCondition(
+			!input.fromExploration || planMode(store, input.planId) === 'exploratory',
+			`Plan ${input.planId} is in plan mode. An exploration does not write its first revision.`,
+			`Request the plan: checkmate qa plan ${input.planId}`
+		)
 		requireCondition(
 			!one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', input.planId),
 			`Plan ${input.planId} has revision 1. Use plan edit, or gap answer and plan revise, to change it.`
@@ -1301,7 +1348,7 @@ export function revisePlan(
 				`Add an assertion to ${test.id} in the delta: {"tests": {"${test.id}": {"assertions": {"${unusedId('A', usedAssertionIds(store, input.planId, test.id))}": {"check": "<expected result>", "checkKind": "deterministic"}}}}}. When no decision or source gives an expected value, use "checkKind": "agent_observation" with a check that records the behavior and checks only what the sources state.`
 			)
 		// An answer that drops a criterion must leave that requirement and its tests out of the revision. The requirement
-		// is found from the answer's own wording, not from the planner's gap links.
+		// is found from the answer's own wording, not from the gap links of the plan.
 		for (const decision of decisions) {
 			if (decision.kind !== 'clarify' || !dropWording.test(decision.value)) continue
 			const gap = draft.gaps.find((gap) => gap.id === decision.gap_id)!

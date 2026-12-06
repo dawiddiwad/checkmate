@@ -129,6 +129,8 @@ test('Factory pins a ticket to built previews, retains failed evidence, and prom
 		'Check the combined quote.',
 		'--source',
 		'ticket.md',
+		'--mode',
+		'plan',
 	])
 	const candidate = {
 		requirements: [{ id: 'R1', text: 'Combined quote is 240 PLN.', source: 'ticket.md' }],
@@ -187,7 +189,7 @@ test('Factory pins a ticket to built previews, retains failed evidence, and prom
 	assert.equal(answer.code, 0, JSON.stringify(answer))
 	const revision = ok(
 		archive,
-		'planner',
+		'qa',
 		['plan', 'revise', 'SHOP-12'],
 		JSON.stringify({ tests: { T1: { action: 'Verify the seeded combined quote is 240 PLN.' } } })
 	)

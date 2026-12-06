@@ -702,10 +702,17 @@ function instanceForBuildHint(store: Store, targetId: string, build: string): st
 	const serving = instanceList(store, targetId).filter((instance) => !instance.retired && instance.build === build)
 	if (serving.length)
 		return `Run on an instance that serves ${build}: ${serving.map((instance) => `--instance ${instance.instanceId}`).join(' or ')}.`
+	return `Add an instance for ${build}: ${instanceAddCommand(store, targetId, build)}.`
+}
+
+export function instanceAddCommand(store: Store, targetId: string, build: string | null) {
+	const entryPoints = targetRequest(store, targetId).entryPoints
+	if (build === null)
+		return `checkmate target instance add ${targetId} <name> ${buildEntryFlags(entryPoints, 'the build')} --build <build>`
 	const word = shellWord(build)
 	// A build with a special character stays out of the placeholders, so no placeholder holds it unquoted.
-	const entries = buildEntryFlags(targetRequest(store, targetId).entryPoints, word === build ? word : 'that build')
-	return `Add an instance for ${build}: checkmate target instance add ${targetId} <name> ${entries} --build ${word}.`
+	const entries = buildEntryFlags(entryPoints, word === build ? word : 'that build')
+	return `checkmate target instance add ${targetId} <name> ${entries} --build ${word}`
 }
 
 export function runInstance(

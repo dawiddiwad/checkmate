@@ -28,7 +28,7 @@ In a reply to the oracle, give the outcome first. Ask for any decision you need 
 - Send JSON payloads on standard input with a quoted heredoc. Do not write payload files:
 
 ```sh
-checkmate plan save <planId> --actor claude:plan <<'EOF'
+checkmate plan save <planId> --actor claude:qa.plan <<'EOF'
 { "tests": [], "gaps": [] }
 EOF
 ```
@@ -41,7 +41,7 @@ EOF
 
 ## Actor
 
-Every write records an actor. Add `--actor claude:<stage>` to each write of a stage: `target save`, `target instance add` in setup, `plan save`, `plan revise`, and the `run` commands. For example: `checkmate run close <runId> T1 --actor claude:execute`.
+Every write records an actor. Add `--actor claude:qa.<stage>` to each write of a stage: `target save`, `target instance add` in setup, `plan save`, `plan revise`, and the `run` commands. For example: `checkmate run close <runId> T1 --actor claude:qa.execute`.
 
 Do not run oracle decisions in a stage: `gap answer`, `plan adopt-gaps`, `plan approve`, `plan reject`, `plan edit`, `result accept`, `result reject`, `claim accept`, and `claim reject`.
 

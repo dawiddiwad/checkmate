@@ -12,8 +12,8 @@
 //
 // Checkmate never signals a process group. A process that it cannot prove is left alive and reported.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 // The children that this process started and that have not closed.
 const held = new Set<ChildProcess>()
@@ -192,6 +192,41 @@ export function signalMarked(name: string, value: string, signal: NodeJS.Signals
 	}
 	if (sent.length) process.stderr.write(`checkmate: sent ${signal} to ${sent.join(' ')}\n`)
 	return sent
+}
+
+type Parent = { pid: number; ppid: number; command: string }
+
+function parentChain(pid: number) {
+	const rows = new Map<number, Parent>()
+	for (const line of ps(['-ax', '-ww', '-o', 'pid=,ppid=,command=']).lines) {
+		const found = /^\s*(\d+)\s+(\d+)\s(.*)$/.exec(line)
+		if (found) rows.set(Number(found[1]), { pid: Number(found[1]), ppid: Number(found[2]), command: found[3] })
+	}
+	const chain: Parent[] = []
+	for (let row = rows.get(pid); row && !chain.includes(row); row = rows.get(row.ppid)) chain.push(row)
+	return chain
+}
+
+function recordedPids(workspace: string) {
+	const folder = join(workspace, '.checkmate', 'tmp', 'owned')
+	if (!existsSync(folder)) return new Set<number>()
+	return new Set(
+		readdirSync(folder).flatMap((name) => readOwned(join(folder, name))?.seen.map((seen) => seen.pid) ?? [])
+	)
+}
+
+export function claimProcess(workspace: string, pid: number): { pid: number; reason: string } | undefined {
+	const chain = parentChain(pid)
+	if (!chain.length) return undefined
+	const marks = environments(chain, ['-p', chain.map((row) => row.pid).join(',')])
+	const recorded = recordedPids(workspace)
+	for (const row of chain) {
+		if (marks.get(row.pid)?.includes(`\0${ownerName}=`))
+			return { pid: row.pid, reason: `Process ${row.pid} has the owner mark of a claim.` }
+		if (recorded.has(row.pid))
+			return { pid: row.pid, reason: `Process ${row.pid} is recorded as a process of a claim.` }
+	}
+	return undefined
 }
 
 function readOwned(file: string): Owned | undefined {

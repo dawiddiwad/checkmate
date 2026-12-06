@@ -7,6 +7,7 @@ import explorationSchema from '../contracts/exploration.schema.json' with { type
 import { executionTarget, planRequest, planTools } from './plans.ts'
 import { correctedEntryText, runInstance } from './targets.ts'
 import { requireValidRecipes } from './recipes.ts'
+import { requireNoBuildWait } from './plan-mode.ts'
 import { explorationRules, planRules } from './rules.ts'
 import type { Claim } from './journal.ts'
 import { addPlanBuild, explorationRow, journal, planClaims, planQuestions } from './journal.ts'
@@ -265,6 +266,7 @@ export function insertExploration(store: Store, input: OpenInput, operationId: s
 
 export function openExploration(store: Store, actor: string | undefined, input: OpenInput) {
 	return write(store, { actor, command: 'explore open', subject: input.planId, input }, (operationId, at) => {
+		requireNoBuildWait(store, input.planId)
 		const opened = insertExploration(store, input, operationId, at)
 		return {
 			reply: completed(opened.explorationId, {

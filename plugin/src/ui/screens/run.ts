@@ -18,6 +18,7 @@ import { emptyState, heldNotice, recordPanel, returnFields, verdictPanel } from 
 import { costText, hasMetadata, html, join, metadataList, plural, short, time, words } from '../html.ts'
 import { runStatus } from '../lists.ts'
 import { navigator, reviewOf } from '../review.ts'
+import { qaAction } from './plan.ts'
 
 type Detail = ReturnType<typeof runDetail>
 type Evidence = Detail['tests'][number]['evidence'][number]
@@ -585,7 +586,7 @@ function runSections(detail: Detail, selected: string) {
 		${section('record', 'Record', record, ['State', 'Record', 'Detail'])}`
 }
 
-function runHead(detail: Detail, label: string | null) {
+function runHead(detail: Detail, label: string | null, execute: Html | '') {
 	const result = detail.result
 	const run = html`<a href="/runs/${detail.runId}">${detail.runId}</a>`
 	return html`<header class="sc-h">
@@ -611,6 +612,7 @@ function runHead(detail: Detail, label: string | null) {
 					</div>`
 				: ''
 		}
+		${execute ? html`<div class="sc-h-act">${execute}</div>` : ''}
 	</header>`
 }
 
@@ -685,7 +687,19 @@ export function runPage(
 		],
 		back: label ? list : `/plans/${detail.planId}@${detail.revision}`,
 		nav: navigator(reviewOf(store, detail.planId), 'plan'),
-		body: html`${runHead(detail, label)}
+		body: html`${runHead(
+				detail,
+				label,
+				detail.result
+					? ''
+					: qaAction(store, context, {
+							type: 'qa.execute',
+							subject: runId,
+							action: `/runs/${runId}/qa/execute`,
+							label: `Execute ${runId}`,
+							back: `/runs/${runId}`,
+						})
+			)}
 			${
 				!detail.result && interruption
 					? notice({

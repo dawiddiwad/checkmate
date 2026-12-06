@@ -25,7 +25,7 @@ export type Store = {
 export type Operation = { actor: string | undefined; command: string; subject: string; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '11'
+const schemaVersion = '12'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -253,13 +253,17 @@ CREATE TABLE plan_promotions (
 	source_revision INTEGER NOT NULL,
 	promoted_revision INTEGER NOT NULL,
 	build TEXT NOT NULL,
-	run_id TEXT NOT NULL REFERENCES runs(run_id),
-	result_sha256 TEXT NOT NULL,
+	run_id TEXT REFERENCES runs(run_id),
+	result_sha256 TEXT,
+	exploration_id TEXT REFERENCES explorations(exploration_id),
+	rules_sha256 TEXT,
 	tests TEXT NOT NULL,
 	rationale TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference},
 	PRIMARY KEY (plan_id, source_revision),
 	CHECK (promoted_revision = source_revision + 1),
+	CHECK ((run_id IS NOT NULL AND result_sha256 IS NOT NULL AND exploration_id IS NULL AND rules_sha256 IS NULL)
+		OR (run_id IS NULL AND result_sha256 IS NULL AND exploration_id IS NOT NULL AND rules_sha256 IS NOT NULL)),
 	FOREIGN KEY (plan_id, source_revision) REFERENCES plan_revisions(plan_id, revision),
 	FOREIGN KEY (plan_id, promoted_revision) REFERENCES plan_revisions(plan_id, revision)
 ) STRICT;
@@ -276,6 +280,13 @@ CREATE TABLE plan_rules (
 	plan_id TEXT NOT NULL REFERENCES plan_requests(plan_id),
 	origin TEXT NOT NULL,
 	body TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference}
+) STRICT;
+CREATE TABLE plan_modes (
+	plan_id TEXT NOT NULL REFERENCES plan_requests(plan_id),
+	mode TEXT NOT NULL CHECK (mode IN ('exploratory', 'plan')),
+	rationale TEXT NOT NULL,
+	actor TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference}
 ) STRICT;
 CREATE TABLE plan_builds (
@@ -384,6 +395,7 @@ CREATE INDEX explorations_plan ON explorations (plan_id);
 CREATE INDEX exploration_events_exploration ON exploration_events (exploration_id);
 CREATE INDEX journal_entries_exploration ON journal_entries (exploration_id);
 CREATE INDEX handoffs_plan ON handoffs (plan_id);
+CREATE INDEX plan_modes_plan ON plan_modes (plan_id);
 CREATE INDEX work_type ON work (type, work_id, dedupe_key);
 CREATE VIEW latest_plans AS
 	SELECT p.* FROM plan_revisions p

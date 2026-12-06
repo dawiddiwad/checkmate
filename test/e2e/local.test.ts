@@ -469,6 +469,7 @@ test('Request plan, answer, and request revise as work, and record stored checks
 				request: {
 					objective: 'Check health.',
 					requirements: [{ id: 'R1', text: 'The health endpoint answers.', source: 'ticket.md' }],
+					mode: 'plan',
 				},
 			},
 		],
@@ -510,9 +511,9 @@ test('Request plan, answer, and request revise as work, and record stored checks
 		"SELECT command, actor FROM operations WHERE command IN ('plan save', 'plan revise', 'run check') AND status IN ('completed', 'needs_decision') ORDER BY rowid"
 	)
 	assert.deepEqual(records.body.rows, [
-		{ command: 'plan save', actor: 'claude:plan' },
-		{ command: 'plan revise', actor: 'claude:revise' },
-		{ command: 'run check', actor: 'claude:execute' },
+		{ command: 'plan save', actor: 'claude:qa.plan' },
+		{ command: 'plan revise', actor: 'claude:qa.revise' },
+		{ command: 'run check', actor: 'claude:qa.execute' },
 	])
 	const answer = await command(workspace, env, 'query', 'SELECT value FROM decisions')
 	assert.deepEqual(answer.body.rows, [{ value: 'It returns HTTP 200.' }])
@@ -560,6 +561,7 @@ test('Run delegated Claude workers on the saved models — plan and revise use t
 				request: {
 					objective: 'Check health.',
 					requirements: [{ id: 'R1', text: 'The health endpoint answers.', source: 'ticket.md' }],
+					mode: 'plan',
 				},
 			},
 		],
@@ -902,7 +904,9 @@ test('Keep a defect stored while a question about its rule waits — the finding
 	)
 	assert.equal((await ok('explore', 'wait', start.explorationId, '--timeout', '60')).state, 'completed')
 	const status = await ok('status', 'cart')
-	assert.deepEqual([status.state, status.waitsOn], ['needs_answers', 'oracle'])
+	assert.deepEqual([status.state, status.waitsOn], ['defects_open', 'factory'])
+	assert.match(status.why.join('\n'), new RegExp(`findings-${start.explorationId} has 1 defect`))
+	assert.equal(status.questions.length, 1, 'The question still waits for the oracle')
 	const shown = await ok('plan', 'show', 'cart')
 	const observed = shown.plan.tests.find(
 		(test: { metadata?: { harvestedFrom?: string } }) => test.metadata?.harvestedFrom
@@ -911,8 +915,8 @@ test('Keep a defect stored while a question about its rule waits — the finding
 	assert.deepEqual(observed.preconditions, [`Make new test data that starts with {{marker}}-${observed.id}.`])
 	assert.deepEqual(
 		observed.gapIds,
-		['UR1', 'Q1'],
-		'Status must still name the waiting question and the unchecked rule'
+		['UR1'],
+		'The plan must still name the unchecked rule. The question stays a question of the exploration.'
 	)
 	await ok('export', 'run', `findings-${start.explorationId}`, '--format', 'junit', '--out', 'findings.xml')
 	assert.match(readFileSync(join(workspace, 'findings.xml'), 'utf8'), /<failure/)
@@ -988,7 +992,8 @@ test('Record a defect with replayable evidence — report text cannot become a r
 	assert.equal(stages[1].verified, 1)
 	assert.match(stages[1].reason, /verification\[1\]\/id.*a1\/D1/)
 	const status = await ok('status', 'cart')
-	assert.deepEqual([status.state, status.waitsOn], ['needs_answers', 'oracle'])
+	assert.deepEqual([status.state, status.waitsOn], ['defects_open', 'factory'])
+	assert.match(status.why.join('\n'), new RegExp(`findings-${start.explorationId} has 1 defect`))
 	const revision = await ok('plan', 'show', 'cart')
 	assert.equal(revision.revision, 1, 'The test flow must save revision 1')
 	await ok('export', 'run', `findings-${start.explorationId}`, '--format', 'junit', '--out', 'findings.xml')
@@ -1906,7 +1911,7 @@ test('Pre-allow only the Checkmate commands that a chat may run — a shell chai
 		`CHECKMATE_HARNESS=pi node "${cli}" status BS-42`,
 		`node "${cli}" target list && node "${cli}" plan list`,
 		`CHECKMATE_HARNESS=pi node "${cli}" gap answer BS-42 G1 --kind clarify --value 'drop it' --source ticket.md --rationale 'owner'`,
-		`node "${cli}" plan revise BS-42 --actor pi:revise <<'EOF'\n{"tests":{}}\nEOF`,
+		`node "${cli}" plan revise BS-42 --actor pi:qa.revise <<'EOF'\n{"tests":{}}\nEOF`,
 		`node "${cli}" plan edit BS-42@1 --patch --rationale 'drop it' <<'EOF'\n{"tests":{}}\nEOF\nnode "${cli}" plan show BS-42`,
 	]
 	const refused = [
@@ -2288,7 +2293,8 @@ test('Keep incomplete criteria unverified — false green.', async ({ t }) => {
 	assert.equal(records.rows.length, 1)
 	assert.equal(JSON.parse(records.rows[0].body).verdict, undefined)
 	const status = await ok('status', 'cart')
-	assert.equal(status.state, 'nothing_to_run')
+	assert.equal(status.state, 'ready_to_test')
+	assert.ok(status.why.includes('Rule R1 has no test.'), status.why.join(' '))
 	const revision = await ok('plan', 'show', 'cart')
 	assert.ok(
 		revision.plan.gaps.some(
@@ -2890,6 +2896,8 @@ test('Answer, revise, and approve the named revision — execution against the w
 		'Check the quote.',
 		'--source',
 		'ticket.md',
+		'--mode',
+		'plan',
 	])
 	await ok(['plan', 'save', 'ticket'], {
 		requirements: [{ id: 'R1', text: 'The quote is 240.', source: 'ticket.md' }],
@@ -3195,7 +3203,19 @@ test('Request setup and plan as QA work and verify the record — the reply of a
 	)
 	const setup = await ok('qa', 'setup', 'shop', '--wait', '60')
 	assert.deepEqual([setup.status, setup.type, setup.targetId, setup.revision], ['completed', 'qa.setup', 'shop', 1])
-	await ok('plan', 'open', 'ticket', '--target', 'shop@1', '--objective', 'Check the quote.', '--source', 'ticket.md')
+	await ok(
+		'plan',
+		'open',
+		'ticket',
+		'--target',
+		'shop@1',
+		'--objective',
+		'Check the quote.',
+		'--source',
+		'ticket.md',
+		'--mode',
+		'plan'
+	)
 	env.QA_STAGE = 'plan'
 	env.QA_LIE = '1'
 	const liar = await qa(workspace, env, 'plan', 'ticket', '--build', 'b1')
@@ -3205,7 +3225,8 @@ test('Request setup and plan as QA work and verify the record — the reply of a
 	assert.equal((await ok('query', 'SELECT count(*) AS n FROM plan_revisions')).rows[0].n, 0)
 	const unplanned = await ok('status', 'ticket')
 	assert.equal(unplanned.revision, null)
-	assert.match(unplanned.why.join('\n'), /no saved revision/)
+	assert.deepEqual([unplanned.state, unplanned.waitsOn], ['needs_plan', 'qa'])
+	assert.match(unplanned.why.join('\n'), /is in plan mode and has no plan yet/)
 	assert.ok(
 		unplanned.next.some((line: string) => /qa plan ticket --build/.test(line)),
 		unplanned.next.join('\n')
@@ -3225,7 +3246,7 @@ test('Request setup and plan as QA work and verify the record — the reply of a
 	assert.deepEqual(
 		records.rows.map((row: Record<string, string>) => [row.command, row.actor, row.status, row.type]),
 		[
-			['target save', 'claude:setup', 'completed', 'qa.setup'],
+			['target save', 'claude:qa.setup', 'completed', 'qa.setup'],
 			['plan save', 'impostor', 'completed', 'qa.plan'],
 		]
 	)
@@ -3563,6 +3584,8 @@ test('Discover the packaged Claude plugin and invoke its entry — broken plugin
 	const tools = new Set(
 		Object.keys(actions.properties).map((name) => toolName(name as Parameters<typeof toolName>[0]))
 	)
+	assert.deepEqual(readdirSync(join(plugin, 'skills')).sort(), ['execute', 'report', 'setup', 'status', 'test', 'ui'])
+	for (const brief of ['qa-plan.md', 'qa-revise.md']) assert.ok(existsSync(join(plugin, 'references', brief)), brief)
 	const skills = ['execute', 'setup', 'status', 'test'].map((name) => join(plugin, 'skills', name, 'SKILL.md'))
 	for (const file of [...skills, join(plugin, 'pi/skills/checkmate/SKILL.md')])
 		for (const [name] of readFileSync(file, 'utf8').matchAll(/checkmate_\w+/g))
@@ -3583,7 +3606,7 @@ test('Discover the packaged Claude plugin and invoke its entry — broken plugin
 		execFileSync(process.execPath, [entry, '--help'], { encoding: 'utf8' }),
 		/checkmate qa execute <runId>/
 	)
-	const nested = await invoke(entry, workspace, { ...process.env, CHECKMATE_ACTOR: 'claude:execute' }, '', [
+	const nested = await invoke(entry, workspace, { ...process.env, CHECKMATE_ACTOR: 'claude:qa.execute' }, '', [
 		'qa',
 		'execute',
 		'run-1',
@@ -3704,7 +3727,7 @@ if (args.includes('stream-json')) {
 	assert(!allowed.some((rule) => /run begin/.test(rule)), 'Chat must not pre-allow commands that touch the target')
 	assert.deepEqual(
 		(await ok('query', "SELECT actor FROM operations WHERE command='run check' AND status='completed'")).rows,
-		[{ actor: 'claude:execute' }]
+		[{ actor: 'claude:qa.execute' }]
 	)
 	assert.equal((await ok('query', 'SELECT count(*) AS n FROM runs')).rows[0].n, 1)
 	writeFileSync(
@@ -4060,8 +4083,8 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 	).rows
 	assert.deepEqual(runOps, [
 		{ command: 'run begin', actor: `oracle via request ${piRequestId}` },
-		{ command: 'run check', actor: 'pi:execute' },
-		{ command: 'run close', actor: 'pi:execute' },
+		{ command: 'run check', actor: 'pi:qa.execute' },
+		{ command: 'run close', actor: 'pi:qa.execute' },
 	])
 	// The finish of the work finishes the run. The worker does not.
 	assert.deepEqual(
@@ -4088,7 +4111,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 				"SELECT o.actor FROM results r JOIN operations o ON o.id = r.operation_id WHERE r.run_id='pi-ui-run'"
 			)
 		).rows[0].actor,
-		'pi:execute'
+		'pi:qa.execute'
 	)
 	assert.match(JSON.stringify(piResult), /240/)
 	assert.ok(providerRequests.every((item) => item.body.model === 'fixture'))
@@ -4264,7 +4287,7 @@ main().catch(e => { console.error(e.message); process.exitCode = 1 })
 	assert.equal((await ok('run', 'show', 'pi-run')).build, 'fixed')
 	assert.deepEqual(
 		(await ok('query', "SELECT actor FROM operations WHERE command='run check' AND status='completed'")).rows,
-		[{ actor: 'pi:execute' }]
+		[{ actor: 'pi:qa.execute' }]
 	)
 	assert.equal((await ok('query', 'SELECT count(*) AS n FROM runs')).rows[0].n, 1)
 	child.stdin.end()
@@ -8865,6 +8888,8 @@ test('Retry a refused plan save once when the reply gives no reason — the retr
 		'Check the quote.',
 		'--source',
 		'ticket.md',
+		'--mode',
+		'plan',
 	])
 	env.QA_STAGE = 'plan-retry'
 	const planned = await qa(workspace, env, 'plan', 'ticket', '--build', 'b1')
@@ -11003,7 +11028,9 @@ test('Start only the stored run when test routes to a plan with ready stored tes
 		'--objective',
 		'List the catalog.',
 		'--source',
-		'ticket.md'
+		'ticket.md',
+		'--mode',
+		'plan'
 	)
 	assert.equal(opened.code, 0, opened.output)
 	const saved = await inputCommand(
@@ -11568,7 +11595,19 @@ test("Give each per-test execute worker the oracle's run rejection of its own te
 				],
 			})
 			await ok(['setup', '--url', app.baseUrl, '--target', 'shop'])
-			await ok(['plan', 'open', 'ticket', '--target', 'shop@1', '--objective', 'Check.', '--source', 'ticket.md'])
+			await ok([
+				'plan',
+				'open',
+				'ticket',
+				'--target',
+				'shop@1',
+				'--objective',
+				'Check.',
+				'--source',
+				'ticket.md',
+				'--mode',
+				'plan',
+			])
 			await ok(
 				['plan', 'save', 'ticket'],
 				JSON.stringify({
@@ -12071,14 +12110,38 @@ test('Name the entries of the instance and the observeFrom values of the target 
 		await qa(workspace, env, 'plan', plan, '--build', 'b1')
 		return readFileSync(prompts, 'utf8')
 	}
-	await ok(['plan', 'open', 'phone-draft', '--target', 'phone@1', '--objective', 'Read.', '--source', 'ticket.md'])
+	await ok([
+		'plan',
+		'open',
+		'phone-draft',
+		'--target',
+		'phone@1',
+		'--objective',
+		'Read.',
+		'--source',
+		'ticket.md',
+		'--mode',
+		'plan',
+	])
 	const mobilePlan = await afterPlan('phone-draft')
 	assert.match(
 		mobilePlan,
 		/Set "observeFrom" to one of the values of the tools of this target: "screen" \(view: reads only what the tool shows now\), "relaunch" \(state: reads the stored state\)\./
 	)
 	assert.doesNotMatch(mobilePlan, /"api"|"reload"|Use "page"/)
-	await ok(['plan', 'open', 'shop-draft', '--target', 'shop@1', '--objective', 'Read.', '--source', 'ticket.md'])
+	await ok([
+		'plan',
+		'open',
+		'shop-draft',
+		'--target',
+		'shop@1',
+		'--objective',
+		'Read.',
+		'--source',
+		'ticket.md',
+		'--mode',
+		'plan',
+	])
 	const webPlan = await afterPlan('shop-draft')
 	assert.match(
 		webPlan,

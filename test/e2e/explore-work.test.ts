@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -495,15 +496,12 @@ test('The runner renews the claim every quarter of the route claim length — a 
 	const started = await start('b1')
 	const { runner, testers } = await processes(ready, started.explorationId)
 	killed(t, [runner, testers.a1])
-	const empty = async () =>
-		(
-			await query(
-				`SELECT count(*) AS n FROM work_events WHERE work_id = '${started.workId}' AND step = 'progress' AND json_array_length(detail, '$.items') = 0`
-			)
+	const empty = () =>
+		query(
+			`SELECT count(*) AS n FROM work_events WHERE work_id = '${started.workId}' AND step = 'progress' AND json_array_length(detail, '$.items') = 0`
 		)[0].n as number
-	const first = await empty()
-	await new Promise((resolve) => setTimeout(resolve, 6000))
-	assert.ok((await empty()) - first >= 2, 'Fewer than two reports with no items in 6 seconds.')
+	const first = empty()
+	await expect.poll(empty, { timeout: 6000 }).toBeGreaterThanOrEqual(first + 2)
 	const shown = await ok('work', 'show', started.workId)
 	assert.equal(shown.state, 'claimed')
 	assert.equal(shown.events[1].detail.claimSeconds, 4)

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path'
 import { test, type SeededContext } from './seeded-workspace.ts'
 import { directory } from '../support.ts'
-import { binary, fixtureCommand, queryRows } from './packed-cli.ts'
+import { binary, fixtureCommand, fixtureResult, queryRows } from './packed-cli.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
@@ -137,7 +137,8 @@ async function leased(t: SeededContext, setup: string[], options: { builtin?: bo
 	const env = { ...process.env, ...host.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude' }
 	const run = (...args: string[]) => command(workspace, env, args)
 	const ok = async (...args: string[]) => {
-		const result = await run(...args)
+		const read = ['lease list', 'work show', 'explore status'].includes(args.slice(0, 2).join(' '))
+		const result = read ? fixtureResult(workspace, env, args) : await run(...args)
 		assert.equal(result.code, 0, result.output)
 		return result.body
 	}

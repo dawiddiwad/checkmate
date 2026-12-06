@@ -8,7 +8,7 @@ import { routeTokenPath } from '../../plugin/src/sessions.ts'
 import { startUi as startSourceUi } from '../../plugin/src/ui/server.ts'
 import { join, resolve as resolvePath } from 'node:path'
 import { actor, directory, store } from '../support.ts'
-import { binary } from './packed-cli.ts'
+import { binary, stopProcess } from './packed-cli.ts'
 import { all, closeStore, openStore, type Store } from '../../plugin/src/store.ts'
 import {
 	aiOracleDisclaimer,
@@ -404,10 +404,7 @@ async function startUi(t: TestContext, workspace: string) {
 		env: process.env,
 		stdio: ['ignore', 'pipe', 'pipe'],
 	})
-	t.after(async () => {
-		if (server.exitCode === null) server.kill('SIGTERM')
-		await Promise.race([once(server, 'exit'), new Promise((resolve) => setTimeout(resolve, 5000))])
-	})
+	t.after(() => stopProcess(server))
 	let output = ''
 	return new Promise<string>((resolve, reject) => {
 		const timer = setTimeout(() => reject(new Error(`UI did not start: ${output}`)), 10_000)

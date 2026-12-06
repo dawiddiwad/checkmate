@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type SeededContext } from './seeded-workspace.ts'
 import { actor, approved, begin, directory, json, plan, revised, store, target } from '../support.ts'
-import { binary, fixtureCommand, queryRows } from './packed-cli.ts'
+import { binary, fixtureCommand, fixtureResult, queryRows } from './packed-cli.ts'
 import { fakeClaude, type FakeReplies } from '../claude.ts'
 import { coupon, done, ended, openTest, stacks } from '../explorations.ts'
 import { defaultServices } from '../../plugin/src/settings.ts'
@@ -64,8 +64,10 @@ async function prepared(t: SeededContext, replies: FakeReplies = {}) {
 	writeFileSync(join(workspace, 'ticket.md'), '1. The quote is 240 PLN.\n2. The list is newest first.\n')
 	const host = fakeClaude(t, replies)
 	const env = { ...process.env, ...host.env, CHECKMATE_ACTOR: 'oracle', CHECKMATE_HARNESS: 'claude' }
-	const run = (args: string[], input = '', extra: NodeJS.ProcessEnv = {}) =>
-		command(workspace, { ...env, ...extra }, args, input)
+	const run = async (args: string[], input = '', extra: NodeJS.ProcessEnv = {}) =>
+		Object.keys(extra).length || ['test', 'explore', 'qa', 'setup'].includes(args[0])
+			? command(workspace, { ...env, ...extra }, args, input)
+			: fixtureResult(workspace, env, args, input)
 	const ok = async (args: string[], input = '', extra: NodeJS.ProcessEnv = {}) => {
 		const result = await run(args, input, extra)
 		assert.equal(result.code, 0, result.output)

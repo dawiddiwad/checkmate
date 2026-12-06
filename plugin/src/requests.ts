@@ -1,6 +1,7 @@
 import type { ModelCost } from './costs.ts'
 import { costOf } from './sessions.ts'
 import type { Store } from './store.ts'
+import type { Stamp } from './stamps.ts'
 import type { Harness } from './pi.ts'
 import type { WorkAssistantTurn, WorkAssistantTurnReply } from './types.ts'
 import { randomUUID } from 'node:crypto'
@@ -32,8 +33,11 @@ export type Proposal = {
 	stdin: string | null
 	description: string
 	fields: ProposalField[]
+	stamps: Stamp[]
 	at: string
 	decision: { decision: 'confirmed' | 'dismissed'; by: string; at: string } | null
+	// The command used the proposal in this write. Its result can still be unknown.
+	ran: { operationId: string; at: string } | null
 	result: {
 		code: number | null
 		status: string
@@ -49,7 +53,8 @@ export type ProposalInput = {
 	argv: string[]
 	stdin: string | null
 	description: string
-	fields: ProposalField[]
+	// The fields and the stamps, read inside the write that keeps the proposal.
+	bind: () => { fields: ProposalField[]; stamps: Stamp[] }
 }
 export type RequestRecord = RequestSelection & {
 	id: string
@@ -84,7 +89,7 @@ const endStates: RequestState[] = ['answered', 'failed', 'stopped', 'interrupted
 const unreadStates: RequestState[] = ['answered', 'failed']
 
 type EventRow = { request_id: string; at: string; step: string; status: string; detail: string }
-const recordSteps = ['session', 'activity', 'read', 'proposal', 'proposal-decided', 'proposal-result']
+const recordSteps = ['session', 'activity', 'read', 'proposal', 'proposal-decided', 'proposal-run', 'proposal-result']
 type AskRow = {
 	request_id: string
 	text: string
@@ -388,6 +393,7 @@ function proposalsOf(events: EventRow[]): Proposal[] {
 					(item) => item.step === step && (JSON.parse(item.detail) as { id: string }).id === detail.id
 				)
 			const decided = of('proposal-decided')
+			const ran = of('proposal-run')
 			const result = of('proposal-result')
 			const outcome = result
 				? (JSON.parse(result.detail) as Omit<NonNullable<Proposal['result']>, 'at' | 'status'>)
@@ -399,6 +405,7 @@ function proposalsOf(events: EventRow[]): Proposal[] {
 				stdin: detail.stdin ?? null,
 				description: detail.description,
 				fields: detail.fields ?? [],
+				stamps: detail.stamps ?? [],
 				at: event.at,
 				decision: decided
 					? {
@@ -406,6 +413,9 @@ function proposalsOf(events: EventRow[]): Proposal[] {
 							by: (JSON.parse(decided.detail) as { by: string }).by,
 							at: decided.at,
 						}
+					: null,
+				ran: ran
+					? { operationId: (JSON.parse(ran.detail) as { operationId: string }).operationId, at: ran.at }
 					: null,
 				result:
 					result && outcome
@@ -658,31 +668,11 @@ export function operationCountOf(store: Store, requestId: string) {
 	)!.count
 }
 
-// The question of a gap in the latest revision of its plan.
-function gapQuestion(store: Store, planId: string, gapId: string) {
-	return (
-		one<{ question: string | null }>(
-			store,
-			`SELECT json_extract(gap, '$.question') AS question FROM plan_gaps WHERE plan_id = ? AND gap_id = ? ORDER BY revision DESC LIMIT 1`,
-			planId,
-			gapId
-		)?.question ?? null
-	)
-}
-
-// The text of a proposal. The text that the assistant gives never joins the stored text in one sentence: for
-// a proposed answer, the stored gap question and the answer are separate fields, so the person sees what the
-// answer answers before they confirm it.
-export function proposalText(store: Store, command: string, subject: string, input: Record<string, unknown>) {
-	if (command !== 'gap answer') return { description: describeChange(command, subject, input), fields: [] }
-	const gapId = String(input.gapId)
-	return {
-		description: `answer ${subject}/${gapId}`,
-		fields: [
-			{ label: 'Gap question', value: gapQuestion(store, subject, gapId) ?? 'The plan has no such gap.' },
-			{ label: 'Proposed answer', value: String(input.value) },
-		],
-	}
+// What a proposal does, in words. The text that the assistant gives never joins it: a proposed answer is a
+// field of its own.
+export function proposalDescription(command: string, subject: string, input: Record<string, unknown>) {
+	if (command === 'gap answer') return `answer ${subject}/${String(input.gapId)}`
+	return describeChange(command, subject, input)
 }
 
 export function changesOf(store: Store, requestId: string): RequestChange[] {
@@ -739,6 +729,10 @@ export function requestStopped(store: Store, requestId: string) {
 }
 
 const maxProposalInput = 64 * 1024
+// A control character, other than a newline and a tab, or a character that changes the direction of text.
+// It could hide or reorder what the person reads before they confirm.
+// eslint-disable-next-line no-control-regex
+const hiddenCharacter = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F؜‎‏‪-‮⁦-⁩]/
 
 function proposalEvents(store: Store, requestId: string) {
 	return all<EventRow>(
@@ -749,8 +743,20 @@ function proposalEvents(store: Store, requestId: string) {
 	)
 }
 
+// A proposal has ended when it is dismissed or has a result.
+function proposalEnded(proposal: Proposal) {
+	return proposal.decision?.decision === 'dismissed' || proposal.result !== null
+}
+
+// The first earlier proposal of the turn that has not ended, as a reason.
+function earlierOpen(proposals: Proposal[], proposal: Proposal) {
+	const earlier = proposals.slice(0, proposals.indexOf(proposal)).find((item) => !proposalEnded(item))
+	if (!earlier) return undefined
+	return earlier.decision ? `${earlier.id} still runs.` : `Decide ${earlier.id} first.`
+}
+
 // The assistant does not run a command of a person. One write under the claim of its turn keeps the command
-// as a proposal, and the person confirms it in the chat.
+// as a proposal, with the stamps of the records that it acts on, and the person confirms it in the chat.
 export function recordProposal(store: Store, actor: string, requestId: string, proposal: ProposalInput) {
 	requireWellFormed(
 		proposal.stdin === null || Buffer.byteLength(proposal.stdin) <= maxProposalInput,
@@ -762,16 +768,26 @@ export function recordProposal(store: Store, actor: string, requestId: string, p
 		`The arguments of the proposal have more than ${maxProposalInput} bytes.`,
 		'Make the arguments shorter.'
 	)
+	requireWellFormed(
+		![...proposal.argv, proposal.stdin ?? ''].some((part) => hiddenCharacter.test(part)),
+		'The proposal has a control character or a character that changes the direction of text.',
+		'Write the command in plain text, with no such character.'
+	)
 	return write(
 		store,
 		{ actor, command: 'request proposal', subject: requestId, input: { command: proposal.command } },
 		(operationId, at) => {
 			const id = `P${proposalsOf(proposalEvents(store, requestId)).length + 1}`
-			const { stdin, ...rest } = proposal
+			const { stdin, bind, ...rest } = proposal
+			const { fields, stamps } = bind()
 			addRequestEvent(
 				store,
 				requestId,
-				{ step: 'proposal', status: 'open', detail: { id, ...rest, ...(stdin === null ? {} : { stdin }) } },
+				{
+					step: 'proposal',
+					status: 'open',
+					detail: { id, ...rest, fields, stamps, ...(stdin === null ? {} : { stdin }) },
+				},
 				operationId,
 				at
 			)
@@ -783,13 +799,15 @@ export function recordProposal(store: Store, actor: string, requestId: string, p
 	)
 }
 
-// A person decides a proposal once. The decision is read after the write lock.
+// A person decides a proposal once, and confirms the proposals of a turn in order. The decision, the order,
+// and the stamps are read after the write lock. stampChange gives the first change of a stamp.
 export function decideProposal(
 	store: Store,
 	actor: string | undefined,
 	requestId: string,
 	proposalId: string,
-	decision: 'confirmed' | 'dismissed'
+	decision: 'confirmed' | 'dismissed',
+	stampChange: (proposal: Proposal) => string | undefined
 ) {
 	const reply = write(
 		store,
@@ -807,9 +825,12 @@ export function decideProposal(
 				!proposal.decision,
 				`Proposal ${proposalId} is ${proposal.decision?.decision} by ${proposal.decision?.by}. Nothing is run.`
 			)
-			// The proposals of a turn run in their order. A dismiss is free.
-			const earlier = proposals.slice(0, proposals.indexOf(proposal)).find((item) => !item.decision)
-			requireCondition(decision === 'dismissed' || !earlier, `Decide ${earlier?.id} first. Nothing is run.`)
+			if (decision === 'confirmed') {
+				const open = earlierOpen(proposals, proposal)
+				requireCondition(!open, `${open} Nothing is run.`)
+				const changed = stampChange(proposal)
+				requireCondition(!changed, changed ?? '')
+			}
 			addRequestEvent(
 				store,
 				requestId,
@@ -827,6 +848,51 @@ export function decideProposal(
 		}
 	)
 	return reply.data.proposal as Proposal
+}
+
+// The confirmed command uses its proposal in its first write, after the write lock: the proposal is confirmed
+// and not used before, each earlier proposal of the turn has ended, and check finds no difference. The event
+// proposal-run is in the same write, so a proposal runs once.
+export function useProposal(
+	store: Store,
+	requestId: string,
+	proposalId: string,
+	operationId: string,
+	at: string,
+	check: (proposal: Proposal) => string | undefined
+) {
+	const proposals = proposalsOf(proposalEvents(store, requestId))
+	const proposal = proposals.find((item) => item.id === proposalId)
+	requireCondition(proposal, `Chat turn ${requestId} has no proposal ${proposalId}.`)
+	requireCondition(
+		proposal.decision?.decision === 'confirmed',
+		`Proposal ${proposalId} is not confirmed. Nothing is run.`
+	)
+	requireCondition(!proposal.ran, `Proposal ${proposalId} ran already, in operation ${proposal.ran?.operationId}.`)
+	const open = earlierOpen(proposals, proposal)
+	requireCondition(!open, `${open} Nothing is run.`)
+	const changed = check(proposal)
+	requireCondition(!changed, changed ?? '')
+	addRequestEvent(
+		store,
+		requestId,
+		{ step: 'proposal-run', status: 'ran', detail: { id: proposalId, operationId } },
+		operationId,
+		at
+	)
+}
+
+// The confirmed proposals that have no result yet, in each chat turn.
+export function unfinishedProposals(store: Store) {
+	const ids = all<{ request_id: string }>(
+		store,
+		"SELECT DISTINCT request_id FROM request_events WHERE step = 'proposal-decided' AND status = 'confirmed'"
+	).map((row) => row.request_id)
+	return ids.flatMap((requestId) =>
+		proposalsOf(proposalEvents(store, requestId))
+			.filter((proposal) => proposal.decision?.decision === 'confirmed' && proposal.result === null)
+			.map((proposal) => ({ requestId, proposal }))
+	)
 }
 
 export function recordProposalResult(

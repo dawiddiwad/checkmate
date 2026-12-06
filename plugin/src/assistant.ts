@@ -123,7 +123,8 @@ export function waitingBehind(store: Store, request: RequestRecord) {
 	const { body, state } = loadWork(store, request.workId, now)
 	if (runnerOf(store.workspace, request.workId, state)?.state === 'stranded')
 		return 'The runner of this turn stopped before the turn started. Stop this turn and ask again.'
-	return turnWaits(store, body, now) ?? 'Waiting for a turn to start.'
+	const reason = turnWaits(store, body, now) ?? 'Waiting to start.'
+	return `${reason} A waiting turn starts only while the review UI runs. With the review UI closed, it waits with no deadline: start the review UI, or run checkmate work run ${request.workId}.`
 }
 
 export type ChatOptions = { harness?: Harness; model?: string; effort?: string; catalog?: ModelCatalog }

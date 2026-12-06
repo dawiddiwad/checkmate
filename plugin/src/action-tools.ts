@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { defaultActor, requestOfEnv } from './actor.ts'
+import { defaultActor, requestOfEnv, type PersonCommand } from './actor.ts'
 import { actionInput, actionRecovery, dispatchAction, type ActionName } from './actions.ts'
 import { actionOfTool, toolName } from './tool-names.ts'
 import type { Actions } from './types.ts'
@@ -52,8 +52,13 @@ const workerWrites = new Set<ActionName>([
 	'finish_run',
 ])
 
-// The tools that start or resume a test or a run. A process of a claim does not call them as a person.
-const personActions = new Set<ActionName>(['start_test', 'follow_test', 'begin_run', 'resume_run'])
+// The tools that start or resume a test or a run, and the command of a person that each one is.
+const personActions: Partial<Record<ActionName, PersonCommand>> = {
+	start_test: 'test',
+	follow_test: 'explore follow',
+	begin_run: 'run begin',
+	resume_run: 'run resume',
+}
 
 const workActions = new Set<ActionName>([
 	'list_work',
@@ -260,7 +265,11 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 		store = readActions.includes(name) ? openReadOnlyStore(workspace) : openStore(workspace)
 		store.via = requestOfEnv(env)
 		if (!readActions.includes(name)) guardWrites(store, env)
-		if (name === 'request_work' || personActions.has(name)) requirePerson(tool, env)
+		const person =
+			name === 'request_work'
+				? (`qa ${(parsed as { type: string }).type.split('.')[1]}` as PersonCommand)
+				: personActions[name]
+		if (person) requirePerson(person, env, workspace)
 		if (name === 'request_work') {
 			const { waitSeconds, workId: earlier, ...request } = parsed as NonNullable<Actions['request_work']>
 			const requested = earlier

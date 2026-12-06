@@ -636,7 +636,7 @@ test('Q1: a process of a claim with no claim token writes nothing, as a stage wo
 	]) {
 		const person = await run(words, '{}', { CHECKMATE_OWNER: 'a'.repeat(32), CHECKMATE_WORK: 'no-such-token' })
 		assert.equal(person.code, 1, person.output)
-		assert.match(person.output, /A process of a claim cannot run checkmate /)
+		assert.match(person.output, /Only a person runs checkmate /)
 	}
 	assert.equal((await ok(['work', 'show', requested.workId])).state, 'claimed')
 })
@@ -682,7 +682,14 @@ test('Q5 and Q7: run finish and run resume are refused while a qa.execute work i
 	] as Array<[string[], NodeJS.ProcessEnv]>) {
 		const refused = await run(words, '', env)
 		assert.equal(refused.code, 1, refused.output)
-		assert.match(refused.output, new RegExp(`Run run-1 is under work ${requested.workId}\\.`))
+		// run resume is a command of a person: a token alone refuses it.
+		assert.match(
+			refused.output,
+			words !== finish && env === token
+				? /Only a person runs checkmate run resume\. This process has CHECKMATE_WORK/
+				: new RegExp(`Run run-1 is under work ${requested.workId}\\.`),
+			refused.output
+		)
 	}
 	assert.deepEqual(await query("SELECT run_id FROM results WHERE run_id = 'run-1'"), [])
 	await ok(['work', 'cancel', requested.workId, '--reason', 'Wrong build.'])

@@ -4,7 +4,7 @@ import { piArgs, piEvent, piResult, resolvePiModelArgs } from './pi.ts'
 import type { Harness } from './pi.ts'
 import { claudeServerArgs, piServerEnv, piServerExtension, piServerTools, type AttachedServer } from './tool-servers.ts'
 import { claudeToolPrefix } from './tool-names.ts'
-import { assistantProposes } from './actor.ts'
+import { personCommands } from './actor.ts'
 import { randomBytes } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import {
@@ -758,8 +758,17 @@ const chatReadCommands = [
 const chatRecordCommands = ['plan edit', 'plan revise', 'plan save', 'plan adopt-gaps']
 
 // The model quotes the script path with double or single quotes, so each command has both forms.
+// The commands of a person that a chat may run without asking: each becomes a proposal. A command that is a
+// command of a person only with some flags (cleanup --forget) still asks, because a prefix rule cannot see
+// its flags.
+export function proposedWhole() {
+	return Object.entries(personCommands)
+		.filter(([, rule]) => !('when' in rule))
+		.map(([command]) => command)
+}
+
 export function chatAllowRules(checkmate: string) {
-	return [...chatReadCommands, ...chatRecordCommands, ...assistantProposes].flatMap((command) => [
+	return [...chatReadCommands, ...chatRecordCommands, ...proposedWhole()].flatMap((command) => [
 		`Bash(node "${checkmate}" ${command}:*)`,
 		`Bash(node '${checkmate}' ${command}:*)`,
 	])

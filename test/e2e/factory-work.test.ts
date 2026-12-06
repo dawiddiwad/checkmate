@@ -239,7 +239,7 @@ test('F1: factory build is a request of a person in its write — recorded once,
 	await open('basket', '--mode', 'plan', '--build', 'b7')
 	const owned = await run(['factory', 'build', 'basket'], '', { CHECKMATE_OWNER: 'claim-mark' })
 	assert.equal(owned.code, 1, owned.output)
-	assert.match(owned.body.reasons.join(' '), /A process of a claim cannot run checkmate factory build\./)
+	assert.match(owned.body.reasons.join(' '), /Only a person runs checkmate factory build\./)
 	// The write checks the requester too, also for a caller that is not the command.
 	const store = opened()
 	assert.throws(

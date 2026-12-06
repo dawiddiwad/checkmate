@@ -10,6 +10,7 @@ import {
 	readdirSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from 'node:fs'
 import { createServer, get } from 'node:http'
@@ -23,6 +24,13 @@ import { directory, root } from '../support.ts'
 import { binary, project } from './packed-cli.ts'
 import { fakeClaude } from '../claude.ts'
 import { fixture } from '../fixture.ts'
+
+// A PATH with only ps: a command of a person reads its parent processes with ps, and finds no other program.
+function onlyPs(t: TestContext) {
+	const bin = directory(t)
+	symlinkSync(existsSync('/bin/ps') ? '/bin/ps' : '/usr/bin/ps', join(bin, 'ps'))
+	return bin
+}
 
 function command(workspace: string, env: NodeJS.ProcessEnv, ...args: string[]) {
 	return inputCommand(workspace, env, '', ...args)
@@ -848,7 +856,7 @@ test('Recover after missing host or missing ticket source — unexplained partia
 	t,
 }) => {
 	const workspace = directory(t)
-	const env = { ...process.env, PATH: '', CHECKMATE_HARNESS: 'pi', CHECKMATE_ACTOR: 'oracle' }
+	const env = { ...process.env, PATH: onlyPs(t), CHECKMATE_HARNESS: 'pi', CHECKMATE_ACTOR: 'oracle' }
 	const base = [
 		'test',
 		'cart',
@@ -1927,7 +1935,7 @@ test('Drop a criterion by revise — a dropped criterion stayed ready and needed
 })
 
 test('Pre-allow only the Checkmate commands that a chat may run — a shell chain or a run start passed without a person.', async () => {
-	const { assistantProposes } = await import('../../plugin/src/actor.ts')
+	const { proposedWhole } = await import('../../plugin/src/sessions.ts')
 	const permission = '../../plugin/pi/permission.mjs'
 	const { chatCommandAllowed } = (await import(permission)) as {
 		chatCommandAllowed: (command: string, clis: string[]) => boolean
@@ -1943,12 +1951,13 @@ test('Pre-allow only the Checkmate commands that a chat may run — a shell chai
 		`node "${cli}" run begin run-1 BS-42@1 --build b1`,
 		`node "${cli}" qa execute run-1`,
 		`node "${cli}" plan edit BS-42@1 --patch <<'EOF'\n{}\nEOF\nnode "${cli}" run begin run-2 BS-42@1 --build b1`,
-		...assistantProposes.map((command) => `node "${cli}" ${command} BS-42`),
+		...proposedWhole().map((command) => `node "${cli}" ${command} BS-42`),
 	]
 	const refused = [
 		`node "${cli}" status BS-42; rm -rf .checkmate`,
 		`node "${cli}" status $(id)`,
 		`node "/other/cli/src/main.ts" status`,
+		`node "${cli}" cleanup x-1 --forget`,
 		`node "${cli}" plan revise BS-42 <<'EOF'\n{}\nEOF\nrm -rf x`,
 	]
 	for (const command of allowed) assert.equal(chatCommandAllowed(command, [cli]), true, command)
@@ -3717,8 +3726,11 @@ if (args.includes('stream-json')) {
   require('node:fs').appendFileSync('chat-args.jsonl', JSON.stringify(args) + '\\n')
   const instructions = args[args.indexOf('--append-system-prompt') + 1]
   if (!input.includes('execute the fixture run') || !instructions.includes('When the person asks you to run or retest stored tests')) throw Error('Wrong request or workflow')
-  run(['run','begin','ui-run','ticket@1','--build','fixed','--instance','local','--tests','T1'])
-  run(['qa','execute','ui-run','--wait','60'])
+  // A proposal acts on records that exist, so qa execute waits for a turn after the run begins.
+  let begun = true
+  try { run(['run','show','ui-run']) } catch { begun = false }
+  if (begun) run(['qa','execute','ui-run','--wait','60'])
+  else run(['run','begin','ui-run','ticket@1','--build','fixed','--instance','local','--tests','T1'])
   console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'Run finished.',session_id:'fixture',duration_ms:1}))
 } else {
   fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r.json()).then(quote => {
@@ -3753,23 +3765,28 @@ if (args.includes('stream-json')) {
 	const page = await (await fetch(new URL('/plans/ticket', url))).text()
 	const csrf = /name="csrf" value="([^"]+)"/.exec(page)?.[1]
 	assert(csrf, 'Plan page did not expose a CSRF token')
-	const response = await fetch(new URL('/plans/ticket/chats', url), {
-		method: 'POST',
-		headers: { 'content-type': 'application/x-www-form-urlencoded', origin: new URL(url).origin },
-		body: new URLSearchParams({
-			actor: 'oracle',
-			text: 'Please execute the fixture run.',
-			harness: 'claude',
-			csrf,
-		}),
-		redirect: 'manual',
-	})
-	assert.equal(response.status, 303)
-	// The assistant proposes the run start and the execution. The person confirms each, in this order.
-	const asked = await latestTurn(workspace, env, 'answered')
+	const ask = async () => {
+		const response = await fetch(new URL('/plans/ticket/chats', url), {
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded', origin: new URL(url).origin },
+			body: new URLSearchParams({
+				actor: 'oracle',
+				text: 'Please execute the fixture run.',
+				harness: 'claude',
+				csrf,
+			}),
+			redirect: 'manual',
+		})
+		assert.equal(response.status, 303)
+		return latestTurn(workspace, env, 'answered')
+	}
+	// The assistant proposes the run start. After the person confirms it, the next turn proposes the execution.
+	const asked = await ask()
 	const begun = await confirmProposal(url, workspace, env, csrf, asked.id, 'P1')
 	assert.equal(begun.status, 'completed', begun.detail)
-	const executed = await confirmProposal(url, workspace, env, csrf, asked.id, 'P2')
+	const again = await ask()
+	assert.notEqual(again.id, asked.id)
+	const executed = await confirmProposal(url, workspace, env, csrf, again.id, 'P1')
 	assert.equal(executed.status, 'completed', executed.detail)
 	let result
 	for (let attempt = 0; attempt < 100; attempt++) {
@@ -3936,6 +3953,11 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 					}
 					finishReason = 'tool_calls'
 				} else if (uiExecutionStep === 1) {
+					// A proposal acts on records that exist, so the execution waits for the next turn.
+					uiExecutionStep++
+					delta = { content: 'Confirm the run start, then ask me again.' }
+					finishReason = 'stop'
+				} else if (uiExecutionStep === 2) {
 					uiExecutionStep++
 					delta = {
 						tool_calls: [
@@ -4097,13 +4119,17 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 		'Please execute the fixture run.'
 	)
 	assert.equal(executionChat.searchParams.get('chat'), chatId)
-	// Pi runs the run start and the execution with no permission prompt. Each writes only a proposal.
+	// Pi runs the run start, and in the next turn the execution, with no permission prompt. Each writes only a
+	// proposal.
 	const piRequestId = await waitForRequestState('answered')
 	assert.notEqual(piRequestId, setupRequestId)
 	assert.equal((await piQuery('SELECT count(*) AS n FROM runs')).rows[0].n, 0)
 	const piBegun = await confirmProposal(piUrl, piWorkspace, piEnv, piCsrf, piRequestId, 'P1')
 	assert.equal(piBegun.status, 'completed', piBegun.detail)
-	const piExecuted = await confirmProposal(piUrl, piWorkspace, piEnv, piCsrf, piRequestId, 'P2')
+	await postChat(new URL(`/plans/ticket/chats/${chatId}/turns`, piUrl), 'Please execute the fixture run.')
+	const piExecuteId = await waitForRequestState('answered')
+	assert.notEqual(piExecuteId, piRequestId)
+	const piExecuted = await confirmProposal(piUrl, piWorkspace, piEnv, piCsrf, piExecuteId, 'P1')
 	assert.equal(piExecuted.status, 'completed', piExecuted.detail)
 	let piResult
 	for (let attempt = 0; attempt < 200; attempt++) {
@@ -4125,7 +4151,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 	assert.deepEqual([proof.rows[0].test_id, proof.rows[0].assertion_id], ['T1', 'A1'])
 	assert.match(proof.rows[0].contents, /240/)
 	assert.equal(workerStep, 3)
-	assert.equal(uiExecutionStep, 3)
+	assert.equal(uiExecutionStep, 4)
 	assert.equal((await piQuery('SELECT count(*) AS n FROM runs')).rows[0].n, 1)
 	const runOps = (
 		await piQuery(
@@ -4157,7 +4183,7 @@ invoke(['run', 'close', 'pi-ui-run', 'T1'])
 	)
 	assert.match(JSON.stringify(piResult), /240/)
 	assert.ok(providerRequests.every((item) => item.body.model === 'fixture'))
-	assert.equal(providerRequests.filter((item) => item.ui).length, 4)
+	assert.equal(providerRequests.filter((item) => item.ui).length, 5)
 	assert.equal(providerRequests.filter((item) => item.kind === 'worker').length, 3)
 	assert.deepEqual(providerErrors, [])
 	piUi.kill('SIGTERM')
@@ -5009,7 +5035,13 @@ fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r
 	await ok('target', 'instance', 'add', 'shop', 'local', '--entry', `web=${app.baseUrl}`)
 	await ok('plan', 'approve', 'ticket@1', '--rationale', 'Run the rule.')
 	await ok('run', 'begin', 'run-1', 'ticket@1', '--build', 'fixed', '--instance', 'local', '--tests', 'T1')
-	const missing = await invoke(entry, workspace, { ...env, PATH: '' }, '', ['qa', 'execute', 'run-1', '--wait', '60'])
+	const missing = await invoke(entry, workspace, { ...env, PATH: onlyPs(t) }, '', [
+		'qa',
+		'execute',
+		'run-1',
+		'--wait',
+		'60',
+	])
 	assert.equal(missing.code, 1, missing.output)
 	assert.match(missing.output, /No claude executable on PATH\. Nothing changed\./)
 	assert.equal((await ok('query', 'SELECT count(*) AS n FROM runs')).rows[0].n, 1)

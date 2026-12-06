@@ -248,7 +248,7 @@ test('Request build on the plan page records one factory.build work and then lin
 	const marked = await postFrom(true, target, form)
 	if (lsof) {
 		assert.equal(marked.status, 422)
-		assert.match(marked.text, /A process of a claim cannot send a form of the review UI\. Nothing is recorded\./)
+		assert.match(marked.text, /Only a person sends a form of the review UI\. .* Nothing is recorded\./)
 		assert.deepEqual(await works('factory.build'), [])
 	} else assert.equal(marked.status, 303)
 	const person = await postFrom(false, target, form)
@@ -285,7 +285,7 @@ test('Stop on the work page is refused from a process of a claim and records no 
 	const marked = await postFrom(true, target, form)
 	if (lsof) {
 		assert.equal(marked.status, 422)
-		assert.match(marked.text, /A process of a claim cannot send a form of the review UI\. Nothing is recorded\./)
+		assert.match(marked.text, /Only a person sends a form of the review UI\. .* Nothing is recorded\./)
 		assert.equal((await ok(['work', 'show', workId])).state, 'requested')
 	} else assert.equal(marked.status, 303)
 	const person = await postFrom(false, target, form)
@@ -309,14 +309,14 @@ test('Request fix on a defect records factory.fix work with no name to give, and
 	const marked = await postFrom(true, at('/plans/p1/handoff'), handoff)
 	if (lsof) {
 		assert.equal(marked.status, 422)
-		assert.match(marked.text, /A process of a claim cannot send a form of the review UI\. Nothing is recorded\./)
+		assert.match(marked.text, /Only a person sends a form of the review UI\. .* Nothing is recorded\./)
 		assert.deepEqual(await works('factory.fix'), [])
 	}
 	const fix = new URLSearchParams({ csrf, back: '/plans/p1' }).toString()
 	const planFix = await postFrom(true, at('/plans/p1/factory-fix'), fix)
 	if (lsof) {
 		assert.equal(planFix.status, 422)
-		assert.match(planFix.text, /A process of a claim cannot send a form of the review UI\. Nothing is recorded\./)
+		assert.match(planFix.text, /Only a person sends a form of the review UI\. .* Nothing is recorded\./)
 		assert.deepEqual(await works('factory.fix'), [])
 	}
 	await page.goto(item(first))

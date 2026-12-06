@@ -22374,9 +22374,10 @@ function addExploredTests(store, actor, planId, explorationId) {
       added.push(`T${rule.id}`);
     }
     const covered = new Set(tests.flatMap((test) => test.requirementIds));
-    const gaps = base2.gaps.filter(
-      (gap) => !(gap.status === "open" && gap.id.startsWith("U") && covered.has(gap.id.slice(1)))
+    const generated = new Set(
+      planRules(store, planId).rules.filter((rule) => checked.has(rule.id) && covered.has(rule.id)).map((rule) => canonical(unverifiedGap(rule)))
     );
+    const gaps = base2.gaps.filter((gap) => !generated.has(canonical(gap)));
     if (!added.length && gaps.length === base2.gaps.length) return unchanged;
     const change = storeEdit(store, operationId, current, { requirements, tests, gaps });
     return {

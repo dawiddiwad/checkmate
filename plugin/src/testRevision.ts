@@ -1,6 +1,6 @@
 import type { Store } from './store.ts'
 import type { Gap, PlanCandidate, PlanRequest, Profile } from './types.ts'
-import { all, completed, one, write } from './store.ts'
+import { all, canonical, completed, one, write } from './store.ts'
 import { compoundCheck } from './contracts.ts'
 import { planCandidate, planRequest, planRevision, savePlan, storeEdit } from './plans.ts'
 import { anyTestOperation } from './targets.ts'
@@ -115,9 +115,12 @@ function addExploredTests(store: Store, actor: string | undefined, planId: strin
 			added.push(`T${rule.id}`)
 		}
 		const covered = new Set(tests.flatMap((test) => test.requirementIds))
-		const gaps = base.gaps.filter(
-			(gap) => !(gap.status === 'open' && gap.id.startsWith('U') && covered.has(gap.id.slice(1)))
+		const generated = new Set(
+			planRules(store, planId)
+				.rules.filter((rule) => checked.has(rule.id) && covered.has(rule.id))
+				.map((rule) => canonical(unverifiedGap(rule)))
 		)
+		const gaps = base.gaps.filter((gap) => !generated.has(canonical(gap)))
 		if (!added.length && gaps.length === base.gaps.length) return unchanged
 		const change = storeEdit(store, operationId, current, { requirements, tests, gaps })
 		return {
@@ -145,7 +148,7 @@ export function exploredRevision(
 	}
 }
 
-function unverifiedGap(rule: Rule): Gap {
+function unverifiedGap(rule: Pick<Rule, 'id'>): Gap {
 	return {
 		id: `U${rule.id}`,
 		severity: 'non_blocking',

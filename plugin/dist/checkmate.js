@@ -56967,7 +56967,6 @@ function assertionItem(at3, assertion) {
   const id2 = `${at3}-a`;
   return listItem({
     noun: "assertion",
-    fixed: true,
     title: assertion ? assertion.id : "New assertion",
     base: assertion ?? void 0,
     body: html2`<div class="sc-list-ed-fields">

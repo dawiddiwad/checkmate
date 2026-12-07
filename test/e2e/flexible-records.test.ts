@@ -90,8 +90,13 @@ test('Archive filters plans, targets and instances and stops work until restored
 test('Delete previews the cascade, requires the exact ID, and removes its evidence directory', ({ t }) => {
 	const opened = store(t)
 	target(opened, { approvals: { plan: 'none', result: 'none' } })
-	openPlan(opened, actor, { planId, target: targetId, request: planRequest() })
-	savePlan(opened, actor, { planId, candidate: candidate() })
+	const request = planRequest()
+	openPlan(opened, actor, {
+		planId,
+		target: targetId,
+		request: { ...request, requirements: request.requirements!.slice(0, 1) },
+	})
+	savePlan(opened, actor, { planId, candidate: { tests: candidate().tests.slice(0, 1), gaps: [] } })
 	const { workspace } = opened
 	completed(workspace, ['run', 'begin', 'run-1', `${planId}@1`, '--build', 'b1', '--tests', 'T1'])
 	const exploration = completed(workspace, ['explore', 'open', planId, '--build', 'b1']).subject

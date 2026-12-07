@@ -10,6 +10,11 @@ import { newChangeTile, planTile } from '../components/plan-tile.ts'
 import { statusMark, wordMark } from '../components/status-mark.ts'
 import { costText, duration, html, plural, words } from '../html.ts'
 import { boardColumns, buildLabel, reviewHref, reviewOf, verdictLine } from '../review.ts'
+import { button } from '../components/button.ts'
+import { emptyNotice } from '../components/empty-state.ts'
+import { planRequest } from '../../plans.ts'
+import { archivedRecords } from '../../record-state.ts'
+import { recordAction, recordRow } from '../record-form.ts'
 
 function planBoard(review: Review) {
 	const builds = review.map.builds.slice(-2)
@@ -126,6 +131,7 @@ export function homePage(store: Store): Page {
 			a.plan.planId.localeCompare(b.plan.planId)
 	)
 	const plans = listed.map((each) => each.plan)
+	const archived = archivedRecords(store, 'plan').length
 	const reviews = listed.map((each) => each.review)
 	const blocking = reviews.reduce((sum, review) => sum + verdictLine(review).blocking, 0)
 	const testing = reviews.filter((review) => review.running).length
@@ -154,7 +160,12 @@ export function homePage(store: Store): Page {
 		crumbs: [['Plans', null]],
 		back: null,
 		body: html`<div data-region="home">
-			${heading({ title: 'Plans', sub: plans.length ? subtitle : null, extra: boardKey })}
+			${heading({
+				title: 'Plans',
+				sub: plans.length ? subtitle : null,
+				extra: boardKey,
+				actions: archived ? button({ label: `Archived ${archived}`, href: '/archived', quiet: true }) : '',
+			})}
 			${
 				problems.length
 					? html`<ul class="sc-note">
@@ -163,6 +174,45 @@ export function homePage(store: Store): Page {
 					: ''
 			}
 			${body}
+		</div>`,
+	}
+}
+
+export function archivedPage(store: Store): Page {
+	const plans = archivedRecords(store, 'plan')
+	const rows = plans.map(({ id }) =>
+		recordRow({
+			key: `archived-plan:${id}`,
+			label: id,
+			title: html`<span class="sc-mono">${id}</span>`,
+			note: planRequest(store, id).request.objective,
+			actions: [
+				recordAction({ action: 'unarchive', kind: 'plan', id, after: '/archived', n: 1 }),
+				recordAction({ action: 'delete', kind: 'plan', id, after: '/archived', n: 2 }),
+			],
+		})
+	)
+	return {
+		title: 'Archived plans',
+		section: 'home',
+		subjects: ['inbox', ...plans.map(({ id }) => `plan:${id}`)],
+		crumbs: [
+			['Plans', '/'],
+			['Archived', null],
+		],
+		back: '/',
+		body: html`<div data-region="archived">
+			${heading({
+				title: 'Archived plans',
+				sub: 'An archived plan is hidden and gets no new work. Unarchive brings it back. Delete removes it for good.',
+			})}
+			${
+				rows.length
+					? html`<div class="sc-stack is-tight" role="list" aria-label="Archived plans" data-list>
+							${rows}
+						</div>`
+					: emptyNotice({ what: 'No archived plan.', next: 'Archive a plan from its page.' })
+			}
 		</div>`,
 	}
 }

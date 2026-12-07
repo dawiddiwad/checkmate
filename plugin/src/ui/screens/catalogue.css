@@ -27,3 +27,6 @@
 .catalogue-render:has(> .sc-bar) {
 	min-height: calc(var(--bar-h) + 8px);
 }
+.catalogue-render > .sc-undo {
+	position: static;
+}

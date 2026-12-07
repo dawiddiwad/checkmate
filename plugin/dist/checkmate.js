@@ -16404,25 +16404,25 @@ function signalHeld(child, signal) {
   if (child.pid === void 0 || child.exitCode !== null || child.signalCode !== null) return;
   child.kill(signal);
 }
-function runHeld(program, args, options4) {
+function runHeld(program, args, options5) {
   return new Promise((resolve12) => {
-    const child = spawn(program, args, { cwd: options4.cwd, env: options4.env, stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn(program, args, { cwd: options5.cwd, env: options5.env, stdio: ["pipe", "pipe", "ignore"] });
     hold(child);
-    const limit = options4.outputBytes ?? 1024 * 1024;
+    const limit = options5.outputBytes ?? 1024 * 1024;
     let stdout = "";
     let started = true;
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       signalHeld(child, "SIGKILL");
-    }, options4.milliseconds);
+    }, options5.milliseconds);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (part) => {
       if (stdout.length < limit) stdout += part;
     });
     child.stdin.on("error", () => {
     });
-    child.stdin.end(options4.input ?? "");
+    child.stdin.end(options5.input ?? "");
     child.once("error", () => started = false);
     child.once("close", (status) => {
       clearTimeout(timer);
@@ -18629,9 +18629,9 @@ function settleCleanups(store, ids2, operation) {
   return failures;
 }
 function resetCommand(text3) {
-  const words5 = text3.trim().split(/\s+/).filter(Boolean);
-  requireCondition(words5.length, "The command is empty. Give the command that the person or the project gives.");
-  return words5;
+  const words4 = text3.trim().split(/\s+/).filter(Boolean);
+  requireCondition(words4.length, "The command is empty. Give the command that the person or the project gives.");
+  return words4;
 }
 function dataSummary(workspace2, reset) {
   if (!reset) return { kind: dataKindText(null), owner: null, policy: null, prepare: null, cleanup: null };
@@ -19609,8 +19609,8 @@ function givenEntries(input) {
   );
   return { web: url, ...entries2 };
 }
-function listText(words5) {
-  return words5.length < 2 ? words5.join("") : `${words5.slice(0, -1).join(", ")} and ${words5.at(-1)}`;
+function listText(words4) {
+  return words4.length < 2 ? words4.join("") : `${words4.slice(0, -1).join(", ")} and ${words4.at(-1)}`;
 }
 function fitEntries(workspace2, catalog2, entries2, detected, invalid) {
   const names2 = Object.keys(entries2);
@@ -20738,18 +20738,18 @@ function validateChatContext(store, context2) {
     "The chat context has a different plan revision."
   );
 }
-function recordRequestEvent(store, requestId2, event2, options4) {
+function recordRequestEvent(store, requestId2, event2, options5) {
   return write(
     store,
     {
-      actor: options4.actor ?? requestAuthor,
+      actor: options5.actor ?? requestAuthor,
       command: `request ${event2.step}`,
       subject: requestId2,
       input: { status: event2.status }
     },
     (operationId, at3) => {
       addRequestEvent(store, requestId2, event2, operationId, at3);
-      return { reply: completed(requestId2), subjects: options4.subjects };
+      return { reply: completed(requestId2), subjects: options5.subjects };
     }
   );
 }
@@ -21257,8 +21257,8 @@ var claudeArgs = [
   "--tools",
   ""
 ];
-function catalog(options4, defaultModel) {
-  const models = [...new Map(options4.map((model) => [model.value, model])).values()];
+function catalog(options5, defaultModel) {
+  const models = [...new Map(options5.map((model) => [model.value, model])).values()];
   return { models, ...defaultModel ? { defaultModel } : {} };
 }
 function claudeModels(stdout) {
@@ -21272,7 +21272,7 @@ function claudeModels(stdout) {
     if (event2?.type !== "control_response" || event2.response?.request_id !== requestId) continue;
     const models = event2.response.response?.models;
     if (event2.response.subtype !== "success" || !Array.isArray(models)) return void 0;
-    const options4 = models.flatMap((model) => {
+    const options5 = models.flatMap((model) => {
       if (typeof model?.value !== "string" || !model.value) return [];
       const advertised = model.supportedEffortLevels;
       const levels = model.supportsEffort !== false && Array.isArray(advertised) ? effortLevels.claude.filter((level) => advertised.includes(level)) : [];
@@ -21287,8 +21287,8 @@ function claudeModels(stdout) {
       ];
     });
     return catalog(
-      options4.filter((option) => option.value !== "default"),
-      options4.find((option) => option.value === "default")
+      options5.filter((option) => option.value !== "default"),
+      options5.find((option) => option.value === "default")
     );
   }
   return void 0;
@@ -29927,12 +29927,12 @@ function pagedRuns(store, query = {}) {
     status: (row2) => runStatus(row2),
     started: (row2) => row2.startedAt
   };
-  const options4 = listQuery(query, Object.keys(columns), { sort: "started", direction: "desc" });
+  const options5 = listQuery(query, Object.keys(columns), { sort: "started", direction: "desc" });
   const filters = filterValue(query.filters, { plan: null, build: null, status: runStatuses });
   const rows3 = runList(store, { planId: filters.plan, build: filters.build }).filter(
     (row2) => filters.status === void 0 || runStatus(row2) === filters.status
   );
-  return pageOf(rows3, options4, columns, (row2) => [
+  return pageOf(rows3, options5, columns, (row2) => [
     row2.runId,
     `${row2.planId}@${row2.revision}`,
     row2.build,
@@ -29952,7 +29952,7 @@ var logColumns = {
   status: "status"
 };
 function pagedOperations(store, query = {}) {
-  const options4 = listQuery(query, Object.keys(logColumns), { sort: "time", direction: "desc" });
+  const options5 = listQuery(query, Object.keys(logColumns), { sort: "time", direction: "desc" });
   const filters = filterValue(query.filters, { subject: null, actor: null, command: null, status: null });
   const where = `WHERE (:subject IS NULL OR EXISTS (SELECT 1 FROM json_each(subjects) WHERE value = :subject))
 		AND (:actor IS NULL OR actor = :actor) AND (:command IS NULL OR command = :command)
@@ -29964,20 +29964,20 @@ function pagedOperations(store, query = {}) {
     actor: filters.actor ?? null,
     command: filters.command ?? null,
     status: filters.status ?? null,
-    q: options4.q
+    q: options5.q
   };
   const total = store.db.prepare(`SELECT count(*) AS total FROM ${displayedOperations} ${where}`).get(parameters).total;
-  const direction = options4.direction === "asc" ? "ASC" : "DESC";
+  const direction = options5.direction === "asc" ? "ASC" : "DESC";
   const rows3 = store.db.prepare(
-    `SELECT * FROM ${displayedOperations} ${where} ORDER BY ${logColumns[options4.sort]} ${direction}, rowid ${direction} LIMIT :limit OFFSET :offset`
-  ).all({ ...parameters, limit: options4.limit, offset: options4.offset });
+    `SELECT * FROM ${displayedOperations} ${where} ORDER BY ${logColumns[options5.sort]} ${direction}, rowid ${direction} LIMIT :limit OFFSET :offset`
+  ).all({ ...parameters, limit: options5.limit, offset: options5.offset });
   return {
     rows: rows3.map(operationRow),
     total,
-    limit: options4.limit,
-    offset: options4.offset,
-    sort: options4.sort,
-    direction: options4.direction
+    limit: options5.limit,
+    offset: options5.offset,
+    sort: options5.sort,
+    direction: options5.direction
   };
 }
 var severityOrder = ["critical", "high", "medium", "low"];
@@ -35570,12 +35570,12 @@ var handlers = {
   answer_gap: (store, input, { actor }) => answerGap(store, actor, { ...input, source: input.source ?? null }),
   start_test: (store, input, { actor, env, launch }) => {
     const harness = selectedHarness(workspaceEnv(store, env));
-    const options4 = launch ?? {
+    const options5 = launch ?? {
       allow: ruleTokens(testerRulesText(store, harness)),
       claudeArgs: [],
       session: harness === "claude"
     };
-    return runTest(store, actor, { ...input, ...options4 }, env);
+    return runTest(store, actor, { ...input, ...options5 }, env);
   },
   test_status: (store, input) => input.waitSeconds === void 0 ? completed(
     input.explorationId,
@@ -36607,14 +36607,14 @@ function modelFallback(model, usage2) {
   const reason = model.refused.replace(/\.?$/, ".");
   return `The saved ${model.setting} model ${model.saved} could not be used: ${reason} The workers ran on the harness default model${ran}.`;
 }
-function launchWorker(workspace2, executable, args, options4) {
+function launchWorker(workspace2, executable, args, options5) {
   if (process.platform === "win32") refuse("The launcher supports Linux and macOS.");
   withStore(workspace2, () => void 0);
-  const limit = childOutputLimit(options4.harness);
+  const limit = childOutputLimit(options5.harness);
   return new Promise((resolvePromise) => {
     const child = spawn8(executable, args, {
-      cwd: options4.cwd,
-      env: options4.env,
+      cwd: options5.cwd,
+      env: options5.env,
       stdio: ["pipe", "pipe", "pipe"]
     });
     hold(child);
@@ -36629,7 +36629,7 @@ function launchWorker(workspace2, executable, args, options4) {
       kill("SIGTERM");
       killTimer ??= setTimeout(() => kill("SIGKILL"), 1500);
     };
-    const timer = setTimeout(() => stop("Worker deadline exceeded"), options4.timeoutSeconds * 1e3);
+    const timer = setTimeout(() => stop("Worker deadline exceeded"), options5.timeoutSeconds * 1e3);
     child.stdout.on("data", (bytes) => {
       const available = limit.bytes - outputBytes;
       if (available > 0) output.push(bytes.subarray(0, available));
@@ -36641,7 +36641,7 @@ function launchWorker(workspace2, executable, args, options4) {
     });
     child.stdin.on("error", () => {
     });
-    child.stdin.end(options4.prompt);
+    child.stdin.end(options5.prompt);
     child.on("error", (error) => {
       failure = new Error(`Cannot start worker: ${"code" in error ? String(error.code) : "unknown"}`);
     });
@@ -36652,7 +36652,7 @@ function launchWorker(workspace2, executable, args, options4) {
       let usage2 = {};
       try {
         const stdout = Buffer.concat(output).toString();
-        if (options4.harness === "pi") {
+        if (options5.harness === "pi") {
           const result = piResult(stdout, errors, code2, signal);
           usage2 = usageOf(failure ? [result, {}] : [result]);
           if (failure) return resolvePromise({ usage: usage2, failure });
@@ -38230,10 +38230,10 @@ function answer(res, body) {
   });
   res.end(body);
 }
-function createHooks(store, token, options4 = {}) {
-  const holdMilliseconds = options4.holdMilliseconds ?? permissionHoldSeconds * 1e3;
-  const activityMilliseconds2 = options4.activityMilliseconds ?? defaultActivityMilliseconds;
-  const log = options4.log ?? ((line) => process.stderr.write(`checkmate ui: ${line}
+function createHooks(store, token, options5 = {}) {
+  const holdMilliseconds = options5.holdMilliseconds ?? permissionHoldSeconds * 1e3;
+  const activityMilliseconds2 = options5.activityMilliseconds ?? defaultActivityMilliseconds;
+  const log = options5.log ?? ((line) => process.stderr.write(`checkmate ui: ${line}
 `));
   const held2 = /* @__PURE__ */ new Map();
   const lines = /* @__PURE__ */ new Map();
@@ -38464,27 +38464,27 @@ function waitingBehind(store, request3) {
   const reason = turnWaits(store, body, now) ?? "Waiting to start.";
   return `${reason} A waiting turn starts only while the review UI runs. With the review UI closed, it waits with no deadline: start the review UI, or run checkmate work run ${request3.workId}.`;
 }
-function chatPreferences(store, env, options4 = {}, previous) {
-  const harness = options4.harness ?? previous?.harness ?? selectedHarness(workspaceUiEnv(store, env));
+function chatPreferences(store, env, options5 = {}, previous) {
+  const harness = options5.harness ?? previous?.harness ?? selectedHarness(workspaceUiEnv(store, env));
   requireWellFormed(harness === "pi" || harness === "claude", "Unknown chat harness.");
-  const inherited = previous?.harness === harness && options4.model === void 0 ? previous : void 0;
-  const requestedModel = options4.model?.trim();
+  const inherited = previous?.harness === harness && options5.model === void 0 ? previous : void 0;
+  const requestedModel = options5.model?.trim();
   if (requestedModel !== void 0) requireModel(harness, requestedModel);
   const piEnv = requestedModel === void 0 ? piRequestModelEnv(store, env) : requestedModel ? piModelEnv(env, requestedModel, requestedModel.includes("/")) : { CHECKMATE_PI_MODEL: void 0, CHECKMATE_PI_PROVIDER: void 0 };
   const model = inherited ? inherited.model : (harness === "pi" ? piEnv.CHECKMATE_PI_MODEL?.trim() : requestedModel ?? (requestModelText(store) || claudeDefaultModel)) || null;
   const provider = inherited ? inherited.provider : harness === "pi" ? piEnv.CHECKMATE_PI_PROVIDER?.trim() || null : null;
-  const selectedEffort = options4.effort ?? (inherited ? inherited.effort ?? "" : requestEffortText(store, harness));
-  const effort = options4.catalog ? resolvedEffort(harness, options4.catalog, model ?? "", selectedEffort, provider ?? void 0) ?? null : selectedEffort || null;
+  const selectedEffort = options5.effort ?? (inherited ? inherited.effort ?? "" : requestEffortText(store, harness));
+  const effort = options5.catalog ? resolvedEffort(harness, options5.catalog, model ?? "", selectedEffort, provider ?? void 0) ?? null : selectedEffort || null;
   let modelId = model;
   if (harness === "pi") {
     if (model && provider) modelId = `${provider}/${model}`;
     else if (model && !model.includes("/")) {
-      const matches = options4.catalog?.models.filter(
+      const matches = options5.catalog?.models.filter(
         (item) => item.value.slice(item.value.indexOf("/") + 1) === model
       );
       modelId = matches?.length === 1 ? matches[0].value : inherited?.modelId ?? model;
     } else if (!model) {
-      const hostModel2 = options4.catalog?.defaultModel?.value;
+      const hostModel2 = options5.catalog?.defaultModel?.value;
       modelId = (hostModel2 && (!provider || hostModel2.toLowerCase().startsWith(`${provider.toLowerCase()}/`)) ? hostModel2 : inherited?.modelId) ?? null;
     }
   }
@@ -42792,10 +42792,10 @@ function wordsOf2(text3) {
 }
 function droppedRequirement(requirements, value2) {
   const clauses = value2.split(/[.;,]|\band\b|\bso\b/i).filter((clause) => dropWording.test(clause) || /\bout of scope\b/i.test(clause));
-  const words5 = wordsOf2(clauses.join(" "));
+  const words4 = wordsOf2(clauses.join(" "));
   const scored = requirements.map((requirement) => ({
     id: requirement.id,
-    score: [...wordsOf2(requirement.text)].filter((word) => words5.has(word)).length
+    score: [...wordsOf2(requirement.text)].filter((word) => words4.has(word)).length
   })).filter((item) => item.score > 0).sort((a, b) => b.score - a.score);
   if (!scored.length || scored.length > 1 && scored[0].score === scored[1].score) return null;
   return scored[0].id;
@@ -44936,7 +44936,7 @@ function runsOf(store, explorationId, counts) {
     const state = ended ? ended.status === "completed" ? "completed" : "failed" : last ? status.follow === "running" ? "following" : status.follow ?? "interrupted" : "interrupted";
     const answers = events[from].detail.answers?.length ?? 0;
     const trouble = state === "failed" ? failureOf(String(ended?.detail.reason ?? ""), ended?.detail.hint ?? null, later) : null;
-    const words5 = {
+    const words4 = {
       completed: `${plural(answers, "answer")} tested`,
       failed: trouble ? `${trouble.cause} ${trouble.next}` : "",
       stopped: status.followReason ?? "Stopped.",
@@ -44954,7 +44954,7 @@ function runsOf(store, explorationId, counts) {
       startedAt: events[from].at,
       endedAt: ended?.at ?? (state === "stopped" ? later.findLast((item) => item.step === "stop")?.at ?? null : null),
       costUsd: costOf3(later),
-      outcome: words5[state] ?? "",
+      outcome: words4[state] ?? "",
       failure: trouble,
       stoppable: state === "following"
     };
@@ -45068,14 +45068,15 @@ function crumbBar({ crumbs }) {
   ])}
 	</p>`;
 }
-function heading({ title: title3, sub = null, crumbs, meta: meta2 = "", actions: actions2 = "", extra = "" }) {
+function heading({ title: title3, sub = null, crumbs, meta: meta2 = "", actions: actions2 = "", extra = "", references: references2 = "" }) {
   return html2`<header class="sc-h">
 		<div class="sc-h-text">
 			${crumbs ? crumbBar({ crumbs }) : ""}
 			<h1>${title3}</h1>
 			${meta2 ? html2`<div class="sc-h-meta">${meta2}</div>` : ""} ${sub ? html2`<p>${sub}</p>` : ""}
 		</div>
-		${actions2 ? html2`<div class="sc-h-act">${actions2}</div>` : ""} ${extra}
+		${actions2 ? html2`<div class="sc-h-act">${actions2}</div>` : ""}
+		${references2 ? html2`<div class="sc-h-refs">${references2}</div>` : ""} ${extra}
 	</header>`;
 }
 
@@ -45518,6 +45519,32 @@ function confirmDialog() {
 	</dialog>`;
 }
 
+// plugin/src/ui/components/delete-dialog.ts
+function deleteDialog() {
+  return html2`<dialog class="sc-confirm is-delete" data-delete-dialog aria-labelledby="delete-title">
+		<h2 id="delete-title" data-delete-title></h2>
+		<form method="dialog" class="sc-form" data-delete-form>
+			<p data-delete-text></p>
+			<div class="sc-delete-list" data-delete-list></div>
+			<div data-delete-error></div>
+			<div class="sc-field" data-delete-field>
+				<label class="sc-label" for="delete-confirm" data-delete-label></label>
+				<input class="sc-input" id="delete-confirm" autocomplete="off" spellcheck="false" data-delete-input />
+			</div>
+			<div class="sc-confirm-foot">
+				${button({ label: "Cancel", keyName: "Esc", attrs: { value: "no", "data-delete-no": true } })}
+				${button({ label: "Delete", keyName: "Enter", emphasis: "primary", attrs: { value: "yes", disabled: true, "data-delete-yes": true } })}
+			</div>
+		</form>
+	</dialog>`;
+}
+function undoNotice() {
+  return html2`<div class="sc-undo" role="status" data-undo hidden>
+		<span data-undo-text></span>
+		${button({ label: "Undo", keyName: "U", quiet: true, attrs: { type: "button", "data-undo-button": true } })}
+	</div>`;
+}
+
 // plugin/src/ui/components/empty-state.ts
 function emptyNotice({ what, next, extra = "" }) {
   return html2`<div class="sc-empty">
@@ -45761,8 +45788,8 @@ function statusWho(context2) {
 		${actor} ${themeForm(context2)}
 	</div>`;
 }
-function statusLink(page2, section3, href, label) {
-  const current = page2.section === section3 ? html2` aria-current="page"` : "";
+function statusLink(page2, section4, href, label) {
+  const current = page2.section === section4 ? html2` aria-current="page"` : "";
   return html2`<a href="${href}" ${current}>${label}</a>`;
 }
 function statusBar({ context: context2, page: page2 }) {
@@ -45885,8 +45912,8 @@ function layout(context2, page2) {
 				<div class="sc-saystrip" role="status" data-say-strip hidden></div>
 				${context2.toast ? html2`<div class="toast" role="status" data-toast title="${context2.toast}">${cut(context2.toast)}</div>` : ""}
 				<div class="sc-sr" aria-live="polite" data-announcer></div>
-				${keysHelp()} ${findPalette({ harness: context2.harness })} ${confirmDialog()}
-				${page2.viewer ? evidenceOverlay : ""}
+				${undoNotice()} ${keysHelp()} ${findPalette({ harness: context2.harness })} ${confirmDialog()}
+				${deleteDialog()} ${page2.viewer ? evidenceOverlay : ""}
 			</body>
 		</html>`;
 }
@@ -46545,10 +46572,10 @@ var recordPaths2 = [
   [/^\/runs\/([A-Za-z0-9][A-Za-z0-9_-]{0,95})(?:\/|$)/, "run"],
   [/^\/requests\/(R[1-9][0-9]{0,8})$/, "request"]
 ];
-function screenContext(store, address, chat = false) {
+function screenContext(store, address2, chat = false) {
   let url;
   try {
-    url = new URL(address, "http://checkmate.local");
+    url = new URL(address2, "http://checkmate.local");
   } catch {
     return { planId: null, record: null };
   }
@@ -46561,8 +46588,8 @@ function screenContext(store, address, chat = false) {
       return { planId: null, record: null, page: url.pathname === "/runs" ? "runs" : "activity" };
     const run2 = /^\/(runs|explorations)\/([A-Za-z0-9][A-Za-z0-9_-]{0,95})$/.exec(url.pathname);
     if (run2) {
-      const [, section3, id2] = run2;
-      const record3 = section3 === "runs" ? one(
+      const [, section4, id2] = run2;
+      const record3 = section4 === "runs" ? one(
         store,
         "SELECT plan_id, plan_revision FROM runs WHERE run_id = ?",
         id2
@@ -46573,7 +46600,7 @@ function screenContext(store, address, chat = false) {
       );
       return {
         planId: record3?.plan_id ?? null,
-        record: record3 ? { kind: section3 === "runs" ? "run" : "exploration", id: id2 } : null,
+        record: record3 ? { kind: section4 === "runs" ? "run" : "exploration", id: id2 } : null,
         ...record3?.plan_revision ? { planRevision: record3.plan_revision } : {}
       };
     }
@@ -47154,7 +47181,7 @@ function itemRow(context2, review, item, id2, view) {
   const list5 = reviewHref(review.planId, view, `&at=${encodeURIComponent(item.key)}&focus=list`);
   const opened = openedHref(review, item, view);
   const listed2 = item.kind === "approval" ? [optionButton({ n: 1, label: "Decide", name: `Decide on ${item.id}`, href: `${opened}#decide` })] : optionsOf(context2, review, item);
-  const options4 = asked2 ? rowOptions(context2, asked2, list5) : listed2.length ? optionsBox(listed2) : "";
+  const options5 = asked2 ? rowOptions(context2, asked2, list5) : listed2.length ? optionsBox(listed2) : "";
   const extra = extraOf(context2, review, item);
   const taken = workWords(item.work);
   const meta2 = [taken, item.meta].filter(Boolean).join(" \xB7 ");
@@ -47179,7 +47206,7 @@ function itemRow(context2, review, item, id2, view) {
     titleHref: opened,
     meta: asked2 ? html2`${waitsFor(asked2)}${taken ? ` \xB7 ${taken}` : ""}` : meta2,
     metaText: asked2 ? void 0 : meta2,
-    options: options4,
+    options: options5,
     extra
   });
 }
@@ -48139,1382 +48166,6 @@ function recordFacts({ rows: rows3 }) {
 					<dd>${value2}</dd>`
   )}
 	</dl>`;
-}
-
-// plugin/src/ui/work-forms.ts
-var noEntryReason = {
-  name: "reason",
-  label: "Reason for no journal entry",
-  help: "Fill this in only when the exploration recorded no entry."
-};
-var inShell = "in a shell that has the claim token";
-function entryStep(store, targetId) {
-  const entries2 = targetRequest(store, targetId).entryPoints.map((entry2) => `${entry2.name} (${entry2.kind})`);
-  return `Start the build on an instance. For a new instance, give one name=value line in Entries for each entry point of ${targetId}: ${entries2.join(", ")}.`;
-}
-var instanceSteps = [
-  "Give a new build. Checkmate refuses a build that an instance of the target serves or served.",
-  "In Instance ID, give a new ID, or the ID of an active instance to redeploy. Leave Entries empty for a redeploy.",
-  "Checkmate refuses a redeploy while a test uses the instance."
-];
-var deliveryFields = [
-  { name: "build", label: "Build", help: "The build that the instance serves.", oneLine: true },
-  {
-    name: "instanceId",
-    label: "Instance ID",
-    help: "A new ID, for example b7box, or the ID of an active instance to redeploy.",
-    oneLine: true
-  },
-  {
-    name: "entries",
-    label: "Entries (new instance only)",
-    help: "One name=value line for each entry point of the target. Leave empty to redeploy."
-  },
-  {
-    name: "environment",
-    label: "Environment (optional)",
-    help: "Say where a new instance runs, for example staging.",
-    oneLine: true
-  }
-];
-function entriesOf(text3) {
-  const entries2 = {};
-  for (const line of text3.split("\n").map((each) => each.trim())) {
-    if (!line) continue;
-    const at3 = line.indexOf("=");
-    if (at3 < 1) return { error: `Entries: write each entry as name=value on its own line, not ${line}.` };
-    const name2 = line.slice(0, at3).trim();
-    if (Object.hasOwn(entries2, name2)) return { error: `Entries: give entry point ${name2} once.` };
-    entries2[name2] = line.slice(at3 + 1).trim();
-  }
-  return { entries: entries2 };
-}
-function deliveryReply(values) {
-  const value2 = (name2) => values[name2]?.trim() ?? "";
-  if (!value2("build")) return { error: "Write the build." };
-  if (!value2("instanceId")) return { error: "Write the instance ID." };
-  const reply2 = { build: value2("build"), instanceId: value2("instanceId") };
-  if (!value2("entries")) return { reply: reply2 };
-  const parsed = entriesOf(value2("entries"));
-  if ("error" in parsed) return parsed;
-  return {
-    reply: {
-      ...reply2,
-      instance: {
-        entries: parsed.entries,
-        ...value2("environment") ? { environment: value2("environment") } : {}
-      }
-    }
-  };
-}
-function statusField(help3) {
-  return { name: "status", label: "Status", help: help3, choices: ["completed", "failed"] };
-}
-function statusReply(values) {
-  const status = values.status?.trim() ?? "";
-  const reason = values.reason?.trim() ?? "";
-  if (status !== "completed" && status !== "failed") return { error: "Choose the status: completed or failed." };
-  return {
-    reply: {
-      status,
-      ...status === "completed" ? { facts: values.facts?.trim() ?? "" } : {},
-      ...reason ? { reason } : {}
-    }
-  };
-}
-function leasedWords(resources) {
-  if (!resources.length) return "The grant leases no other resource.";
-  return `The grant also leases: ${resources.map((item) => `${item.kind} ${item.resourceId}`).join(", ")}.`;
-}
-var workForms = {
-  "qa.explore": {
-    steps: () => [
-      "Test the build of this work on its instance.",
-      "Record each thing you find with checkmate explore log in a shell that has the claim token.",
-      "The plan needs rules before you finish. Add them in the rules of the plan page. A plan with no revision has no rule editor: give the reason for no rules, and the next built-in test derives them."
-    ],
-    fields: [
-      noEntryReason,
-      {
-        name: "rulesReason",
-        label: "Reason for no rules",
-        help: "Fill this in only when the plan has no rules and you cannot add them."
-      }
-    ]
-  },
-  "qa.follow": {
-    steps: () => [
-      "Test the oracle answers of this work.",
-      "Record each thing you find with checkmate explore log in a shell that has the claim token.",
-      "One entry is sufficient for the work. The check does not need one entry for each answer."
-    ],
-    fields: [noEntryReason]
-  },
-  "qa.setup": {
-    steps: (work) => [
-      `Check the tools and the access of target ${work.subject}.`,
-      `Run checkmate target save ${work.subject} ${inShell}.`,
-      "Finish after the save. A save that Checkmate rejected does not count."
-    ],
-    fields: []
-  },
-  "qa.plan": {
-    steps: (work) => {
-      const { build, instance } = work.input;
-      return [
-        `Write the plan ${work.subject} for build ${build} on instance ${instance}.`,
-        "Give each requirement a test or an open gap.",
-        `Run checkmate plan save ${work.subject} ${inShell}.`,
-        `If the build contradicts a value that a source states, record the defect now. Run checkmate explore open ${work.subject} --build ${build} --instance ${instance}.`,
-        "Then record the claim with checkmate explore log <explorationId>.",
-        "Finish after the save."
-      ];
-    },
-    fields: []
-  },
-  "qa.revise": {
-    steps: (work) => [
-      `Apply the recorded answers to plan ${work.subject}.`,
-      `Run checkmate plan revise ${work.subject} ${inShell}.`,
-      "Finish when no decision is pending and no check needs a migration."
-    ],
-    fields: []
-  },
-  "qa.execute": {
-    steps: (work) => [
-      "Do the action of each test on the instance of the run.",
-      "Record a check for each assertion.",
-      `A failed check needs a defect finding before the finish. Record it with checkmate run finding ${work.subject} ${inShell}.`,
-      "Close each test. A test with no checks closes as error, blocked, or not run, with a reason.",
-      "Give the cleanup of the tool session. Then finish. The finish also finishes the run."
-    ],
-    fields: [
-      {
-        name: "cleanup",
-        label: "Cleanup",
-        help: "The state of the tool session after the run. Empty means not applicable. A failed cleanup finishes the run as an operational error.",
-        choices: cleanupStatuses
-      },
-      {
-        name: "cleanupReason",
-        label: "Cleanup reason",
-        help: "Say what you closed or why no cleanup was necessary."
-      }
-    ]
-  },
-  "factory.build": {
-    steps: (work, store) => {
-      const { planId, targetId, build, source } = work.input;
-      return [
-        build ? `Build ${build} for plan ${planId} of target ${targetId}. Deliver this build and no other.` : `Build plan ${planId} of target ${targetId}. The plan names no build. Give the build that you deliver.`,
-        ...source ? [`Build from ${source}.`] : [],
-        entryStep(store, targetId),
-        ...instanceSteps,
-        "Finish. Checkmate records the build on the instance."
-      ];
-    },
-    fields: deliveryFields,
-    reply: deliveryReply
-  },
-  "factory.fix": {
-    steps: (work, store) => {
-      const { planId, targetId, claimIds, runIds } = work.input;
-      return [
-        `Fix the open defects of plan ${planId} of target ${targetId}.`,
-        ...claimIds.length ? [`Fix the claims ${claimIds.join(", ")}. Read them with checkmate claim list ${planId}.`] : [],
-        ...runIds.length ? [`Fix the defects of the runs ${runIds.join(", ")}. Read each with checkmate run show <runId>.`] : [],
-        `Deliver a build that plan ${planId} has not tested.`,
-        entryStep(store, targetId),
-        ...instanceSteps,
-        "Finish. Checkmate records the build on the instance. Then QA retests on it."
-      ];
-    },
-    fields: deliveryFields,
-    reply: deliveryReply
-  },
-  "factory.prepare": {
-    steps: (work) => {
-      const { targetId, instanceId, marker: marker2, resources } = work.input;
-      return [
-        `Prepare the test data of ${marker2} on instance ${targetId}/${instanceId}.`,
-        leasedWords(resources),
-        "Choose completed, and give the facts that the testers need, for example the user names.",
-        "If you cannot prepare the data, choose failed and give the reason. Checkmate refuses the lease."
-      ];
-    },
-    fields: [
-      statusField("Completed grants the lease. Failed refuses it."),
-      { name: "facts", label: "Facts for the testers", help: "Empty means no facts. At most 8192 characters." },
-      { name: "reason", label: "Reason", help: "Necessary for failed." }
-    ],
-    reply: statusReply
-  },
-  "factory.cleanup": {
-    steps: (work) => {
-      const { targetId, instanceId, marker: marker2 } = work.input;
-      return [
-        `Clean the test data of ${marker2} on instance ${targetId}/${instanceId}.`,
-        "The resources of the grant stay held until the data is clean.",
-        "Finish when the data is clean. The finish frees the resources.",
-        "If you cannot clean the data, use Fail. The resources stay held, and Checkmate requests the cleanup again."
-      ];
-    },
-    fields: [],
-    reply: () => ({ reply: { status: "completed" } })
-  }
-};
-var replyField = {
-  name: "reply",
-  label: "Reply as JSON",
-  help: "Leave this empty when the check asks for no reply."
-};
-function workFormOf(type) {
-  return Object.hasOwn(workForms, type) ? workForms[type] : null;
-}
-function formReply(form, values) {
-  if (form.reply) return form.reply(values);
-  const filled2 = form.fields.map((field2) => [field2, values[field2.name]?.trim() ?? ""]).filter(([, value2]) => value2);
-  const wrong = filled2.find(([field2, value2]) => field2.choices && !field2.choices.includes(value2));
-  if (wrong) return { error: `${wrong[0].label} must be one of: ${wrong[0].choices.join(", ")}.` };
-  return { reply: filled2.length ? Object.fromEntries(filled2.map(([field2, value2]) => [field2.name, value2])) : null };
-}
-function jsonReply(text3) {
-  if (!text3.trim()) return { reply: null };
-  try {
-    return { reply: JSON.parse(text3) };
-  } catch {
-    return { error: "The reply is not valid JSON. Correct it, or leave the field empty." };
-  }
-}
-
-// plugin/src/ui/screens/work.ts
-function emptyWorkState() {
-  return { status: 200, error: null, field: null, reasons: [], values: {}, confirmFail: false, notKept: false };
-}
-var failLabels = {
-  agent_unavailable: "No agent available",
-  tool_unavailable: "No tool available",
-  resource_unavailable: "No resource available",
-  refused: "Refused",
-  deadline: "Deadline passed"
-};
-var terminalLooks = {
-  result: ["completed", "Finished"],
-  failed: ["failed", "Failed"],
-  expired: ["not_run", "Expired"],
-  cancelled: ["stopped", "Stopped"]
-};
-function look2(detail) {
-  if (detail.state === "claimed") return ["running", "Taken"];
-  if (detail.state !== "requested") return terminalLooks[detail.state];
-  if (detail.runner?.state === "stranded") return ["blocking", "Stranded"];
-  if (detail.route?.consumer === "human") return ["blocking", "Waits for a person"];
-  return ["requested", "Requested"];
-}
-function workMark(detail) {
-  const [state, label] = look2(detail);
-  return statusMark({ state, label });
-}
-function waitsForPerson(detail) {
-  return look2(detail)[0] === "blocking";
-}
-function isOracleWork(type) {
-  return workService(type) === "oracle";
-}
-function routeName(route2) {
-  if (route2.consumer === "session") return "host session";
-  const name2 = route2.harness ?? route2.name;
-  return `${route2.consumer}${name2 ? ` (${name2})` : ""}`;
-}
-function routeText(route2) {
-  return route2 ? `route: ${routeName(route2)}` : "Core owns this work";
-}
-function expiresIn(detail, now) {
-  return Date.parse(detail.claim.expiresAt) - now;
-}
-function expiresSoon(detail, now) {
-  return Boolean(detail.claim) && expiresIn(detail, now) < detail.claim.claimSeconds * 1e3 / 4;
-}
-function claimWords(detail, now) {
-  const last = detail.lastReport ?? detail.claim.claimedAt;
-  return [
-    `last report ${duration2(Math.max(0, now - Date.parse(last)))} ago`,
-    `expires in ${duration2(Math.max(0, expiresIn(detail, now)))}`,
-    ...expiresSoon(detail, now) ? ["expires soon"] : []
-  ];
-}
-function routeSentence(route2) {
-  if (route2.consumer === "human") return "This work waits for a person.";
-  const where = {
-    builtin: `the built-in agent (${route2.harness})`,
-    external: `the external consumer ${route2.name}`,
-    session: "the host session",
-    human: ""
-  }[route2.consumer];
-  return `The route sends this work to ${where}. You can still take it.`;
-}
-function deadlineOf(detail) {
-  const { deadlineSeconds, requestedAt } = detail.work;
-  if (deadlineSeconds === null) return false;
-  const at3 = new Date(Date.parse(requestedAt) + deadlineSeconds * 1e3).toISOString();
-  return time(at3, clock(at3));
-}
-function workFacts(detail, now) {
-  const { work, claim: claim3 } = detail;
-  return facts({
-    rows: [
-      ["State", workMark(detail)],
-      ["Route", detail.route ? routeName(detail.route) : "Core owns this work"],
-      ["Requested", html2`${work.requestedBy}, ${ago(work.requestedAt, now)}`],
-      ["Claims", detail.attempt ? String(detail.attempt) : false],
-      ["Attempts used", `${detail.spent} of ${detail.attemptLimit}`],
-      ["Deadline", deadlineOf(detail)],
-      [
-        "Taken by",
-        claim3 ? html2`${claim3.consumer} (${claim3.kind}), until ${time(claim3.expiresAt, clock(claim3.expiresAt))}` : false
-      ],
-      ["Last report", claim3 ? detail.lastReport ? ago(detail.lastReport, now) : "None yet" : false],
-      [
-        "Host session",
-        detail.hostSession ? html2`<b>${detail.hostSession.state}</b>. ${detail.hostSession.text}` : false
-      ],
-      [
-        "Requested by a link",
-        detail.link ? html2`<b>${detail.link.link}</b>. A link in Settings &gt; Services requested this work when its
-							trigger was recorded. Nobody asked for it.` : false
-      ],
-      ["Caused by", work.cause ? html2`<a href="/work/${work.cause}">${work.cause}</a>` : false]
-    ]
-  });
-}
-function codeBlock(value2) {
-  return html2`<pre class="sc-code">${JSON.stringify(value2, null, 2)}</pre>`;
-}
-function choice(n, label, attrs, look3 = "outline") {
-  return button({
-    label,
-    keyName: n,
-    keySpoken: false,
-    emphasis: look3 === "primary" || look3 === "unblocks" ? look3 : void 0,
-    quiet: look3 === "quiet",
-    attrs: { ...attrs, "data-option": true, "aria-label": `${n}: ${label}` }
-  });
-}
-function csrfField(context2) {
-  return html2`<input type="hidden" name="csrf" value="${context2.csrf}" />`;
-}
-function claimFields(context2, detail) {
-  return html2`${csrfField(context2)}<input type="hidden" name="claim" value="${detail.claim.attempt}" />`;
-}
-function errorLine(state) {
-  if (!state.error) return "";
-  return html2`<p class="sc-error" role="alert" ${state.field ? html2`data-field="${state.field}"` : ""}>
-		${state.error}
-	</p>`;
-}
-function stopChoice2(n) {
-  return choice(n, "Stop this work\u2026", { type: "button", "data-act": "stop-work" }, "quiet");
-}
-function turnMove(detail) {
-  const { chatId: chatId2, requestId: requestId2 } = detail.work.input;
-  const open = detail.state === "requested" || detail.state === "claimed";
-  return html2`<section class="sc-card" aria-labelledby="work-turn-h">
-		<h2 id="work-turn-h">Chat turn</h2>
-		<p>
-			Core owns this work. A person does not take it.
-			<a href="/chats/${chatId2}/messages/${requestId2}">Open turn ${requestId2} in its chat</a>
-		</p>
-		${open ? html2`<div class="sc-row-btns" data-choose>${stopChoice2(1)}</div>` : outcome(detail)}
-	</section>`;
-}
-function oracleHref(store, detail) {
-  if (detail.work.type === "oracle.permit") return "/permissions";
-  const item = needsYou(store).items.find((each) => each.workId === detail.work.workId);
-  if (!item) return "/";
-  return item.kind === "permission" ? "/permissions" : `/?item=${encodeURIComponent(item.key)}`;
-}
-function oracleMove(store, detail) {
-  if (detail.state === "result") {
-    const usage2 = workUsage(store, detail.work.workId);
-    return html2`<section class="sc-card" aria-labelledby="work-outcome-h">
-			<h2 id="work-outcome-h">Decision</h2>
-			${outcome(detail)}
-			${facts({
-      rows: [
-        ["Model", usage2.observedModels?.join(", ") ?? false],
-        [
-          "Reported cost",
-          usage2.costUsd === void 0 ? false : costText(usage2.costUsd, usage2.costPartial === true)
-        ]
-      ]
-    })}
-		</section>`;
-  }
-  return notice({
-    kind: "info",
-    content: html2`<p>
-			This work is a decision. Decide it in <a href="${oracleHref(store, detail)}">Needs you</a>. The decision
-			takes the work.
-		</p>`
-  });
-}
-function takeMove(context2, detail) {
-  const route2 = detail.route;
-  const you = waitsForPerson(detail);
-  return html2`<section class="sc-card" aria-labelledby="work-take-h">
-		<h2 id="work-take-h">Take this work</h2>
-		${detail.runner?.state === "stranded" ? notice({ kind: "warn", content: strandedText(detail.work.workId) }) : ""}
-		<p>${routeSentence(route2)}</p>
-		<form method="post" action="/work/${detail.work.workId}/take" class="sc-form">
-			${csrfField(context2)}
-			<div class="sc-row-btns" data-choose>
-				${choice(1, "Take this work", {}, you ? "unblocks" : "primary")} ${stopChoice2(2)}
-			</div>
-		</form>
-	</section>`;
-}
-function takeOverMove(context2, detail) {
-  const claim3 = detail.claim;
-  return html2`<section class="sc-card" aria-labelledby="work-take-h">
-		<h2 id="work-take-h">Take over</h2>
-		${notice({
-    kind: "info",
-    content: html2`<p>
-				${claim3.consumer} has this work. The claim ends ${time(claim3.expiresAt, clock(claim3.expiresAt))}.
-			</p>`
-  })}
-		<form method="post" action="/work/${detail.work.workId}/take" class="sc-form">
-			${csrfField(context2)}
-			<input type="hidden" name="over" value="${claim3.attempt}" />
-			<div class="sc-row-btns" data-choose>
-				${choice(1, "Take over", {
-    "data-ask-title": `Take over ${detail.work.workId}?`,
-    "data-ask-text": `Take this work over from ${claim3.consumer}? Their claim ends. Checkmate refuses what they write after this.`,
-    "data-ask-yes": "Take over"
-  })}
-				${stopChoice2(2)}
-			</div>
-		</form>
-	</section>`;
-}
-function checkPanel(store, detail, types) {
-  const { workId, type } = detail.work;
-  const check2 = checkWork(store, workId, null, types);
-  const result = !check2.known ? html2`<p>This version has no completion check for ${type}. It cannot be finished here.</p>` : check2.reasons.length ? html2`<p>The completion check still needs:</p>
-					<ul class="sc-steps">
-						${check2.reasons.map((reason) => html2`<li>${reason}</li>`)}
-					</ul>` : html2`<p>The completion check passes now.</p>`;
-  return html2`<section class="sc-card" aria-labelledby="work-finish-check-h">
-		<h2 id="work-finish-check-h">To finish</h2>
-		${result}
-		<pre class="sc-code">export CHECKMATE_WORK="$(cat .checkmate/claims/${workId})"</pre>
-		<p>Commands in that shell record under this work.</p>
-	</section>`;
-}
-function reportForm(context2, detail, state, now, n) {
-  return html2`<section class="sc-card" aria-labelledby="work-report-h">
-		<h2 id="work-report-h">Report progress</h2>
-		${expiresSoon(detail, now) ? notice({
-    kind: "warn",
-    content: `The claim ends ${duration2(Math.max(0, expiresIn(detail, now)))} from now. Report to renew it.`
-  }) : ""}
-		<form method="post" action="/work/${detail.work.workId}/report" class="sc-form">
-			${claimFields(context2, detail)}
-			<input type="hidden" name="seq" value="${detail.nextSeq}" />
-			${field({ id: "work-report-text", label: "What you are doing", control: textInput({ id: "work-report-text", name: "text", value: state.values.text ?? "", attrs: { maxlength: 500, autocomplete: "off" } }), help: "A report renews the claim." })}
-			<div class="sc-row-btns" data-choose>${choice(n, "Report", {})}</div>
-		</form>
-	</section>`;
-}
-function choiceField(each, state) {
-  return selectField({
-    id: `work-finish-${each.name}`,
-    name: each.name,
-    label: each.label,
-    options: [["", "Not given"], ...each.choices.map((value2) => [value2, words2(value2)])],
-    chosen: state.values[each.name] ?? "",
-    help: each.help
-  });
-}
-function formFields(form, state) {
-  const fields = form ? form.fields : [replyField];
-  return fields.map(
-    (each) => each.choices ? choiceField(each, state) : each.oneLine ? field({
-      id: `work-finish-${each.name}`,
-      label: each.label,
-      control: textInput({
-        id: `work-finish-${each.name}`,
-        name: each.name,
-        value: state.values[each.name] ?? "",
-        attrs: { autocomplete: "off" }
-      }),
-      help: each.help
-    }) : field({
-      id: `work-finish-${each.name}`,
-      label: each.label,
-      control: textArea({
-        id: `work-finish-${each.name}`,
-        name: each.name,
-        rows: form ? 3 : 6,
-        value: state.values[each.name] ?? "",
-        attrs: { autocomplete: "off" }
-      }),
-      help: each.help
-    })
-  );
-}
-function finishAsk(workId) {
-  return {
-    "data-ask-title": `Finish ${workId}?`,
-    "data-ask-text": "Checkmate runs the completion check. When the check passes, the work ends with your reply.",
-    "data-ask-yes": "Finish work"
-  };
-}
-function finishForm(store, context2, detail, state, n) {
-  const { workId, type } = detail.work;
-  const form = workFormOf(type);
-  const intro = form ? html2`<ol class="sc-steps">
-				${form.steps(detail.work, store).map((step) => html2`<li>${step}</li>`)}
-			</ol>` : html2`<p>
-				Checkmate has no form for ${type} yet. Do the work with the CLI under the claim. Then give the reply
-				that its completion check asks for.
-			</p>`;
-  return html2`<section class="sc-card" aria-labelledby="work-finish-h">
-		<h2 id="work-finish-h">Finish</h2>
-		${intro}
-		${state.reasons.length ? notice({
-    kind: "fail",
-    content: html2`<div>
-							<p>The completion check refused the finish. The claim stays yours.</p>
-							<ul class="sc-steps">
-								${state.reasons.map((reason) => html2`<li>${reason}</li>`)}
-							</ul>
-						</div>`
-  }) : ""}
-		<form method="post" action="/work/${workId}/finish" class="sc-form">
-			${claimFields(context2, detail)} ${formFields(form, state)}
-			<div class="sc-row-btns" data-choose>${choice(n, "Finish work", finishAsk(workId), "primary")}</div>
-		</form>
-	</section>`;
-}
-function causeSelect(state) {
-  const chosen = state.values.cause || "refused";
-  return html2`<div class="sc-field">
-		<label class="sc-label" for="work-fail-cause">Cause</label>
-		<select id="work-fail-cause" name="cause">
-			${failCauses.map(
-    (cause) => html2`<option value="${cause}" ${cause === chosen ? html2`selected` : ""}>
-						${failLabels[cause]}
-					</option>`
-  )}
-		</select>
-	</div>`;
-}
-function failSummary(workId) {
-  return `Checkmate records that ${workId} failed, with this cause and these reasons. The work ends.`;
-}
-function failConfirm(context2, detail, state, n) {
-  const { workId } = detail.work;
-  const cause = state.values.cause;
-  return html2`<form method="post" action="/work/${workId}/fail" class="sc-form">
-		${claimFields(context2, detail)}
-		<input type="hidden" name="cause" value="${cause}" />
-		<input type="hidden" name="reasons" value="${state.values.reasons ?? ""}" />
-		<div class="confirm-box">
-			<p class="sc-label">Confirm</p>
-			<p>${failSummary(workId)}</p>
-			<p>${failLabels[cause]}</p>
-			<blockquote>${state.values.reasons ?? ""}</blockquote>
-		</div>
-		<div class="sc-row-btns" data-choose>
-			${choice(n, "Fail work", { name: "confirmed", value: "1" }, "primary")}
-			${button({ label: "Back", attrs: { name: "back", value: "1", formnovalidate: true } })}
-		</div>
-	</form>`;
-}
-function failChoose(context2, detail, state, n) {
-  const { workId } = detail.work;
-  return html2`<form method="post" action="/work/${workId}/fail" class="sc-form" data-verdict-form>
-		${claimFields(context2, detail)} ${causeSelect(state)}
-		${field({ id: "work-fail-reasons", label: "Reason", control: textArea({ id: "work-fail-reasons", name: "reasons", rows: 3, value: state.values.reasons ?? "", attrs: { required: true, "data-rationale": true, "data-missing": "Write at least one reason." } }), help: "Write one reason on each line. Give 1 to 10 reasons." })}
-		<div class="confirm-box" data-confirm hidden>
-			<p class="sc-label">Confirm</p>
-			<p data-confirm-summary></p>
-		</div>
-		<div class="sc-row-btns" data-choose>
-			${choice(n, "Fail work\u2026", {
-    name: "verdict",
-    value: "fail",
-    "data-needs-rationale": true,
-    "data-confirm-label": "Fail work",
-    "data-summary": failSummary(workId)
-  })}
-		</div>
-		<div class="sc-row-btns" data-choose data-confirm-buttons hidden>
-			${choice(n, "Fail work", { name: "confirmed", value: "1", "data-confirm-submit": true }, "primary")}
-			${button({ label: "Back", attrs: { type: "button", "data-confirm-back": true } })}
-		</div>
-	</form>`;
-}
-function failForm(context2, detail, state, n) {
-  return html2`<section class="sc-card" aria-labelledby="work-fail-h">
-		<h2 id="work-fail-h">Fail</h2>
-		${state.confirmFail ? failConfirm(context2, detail, state, n) : failChoose(context2, detail, state, n)}
-	</section>`;
-}
-function releaseForm(context2, detail, state, n) {
-  const { workId } = detail.work;
-  return html2`<section class="sc-card" aria-labelledby="work-release-h">
-		<h2 id="work-release-h">Give this work back</h2>
-		<form method="post" action="/work/${workId}/release" class="sc-form">
-			${claimFields(context2, detail)}
-			${field({ id: "work-release-reason", label: "Reason (optional)", control: textInput({ id: "work-release-reason", name: "reason", value: state.values.reason ?? "", attrs: { maxlength: 500, autocomplete: "off" } }), help: "The work waits for a consumer again." })}
-			<div class="sc-row-btns" data-choose>${choice(n, "Give back", {}, "quiet")} ${stopChoice2(n + 1)}</div>
-		</form>
-	</section>`;
-}
-function earlierRunnerNotice(detail) {
-  return notice({
-    kind: "warn",
-    content: `${earlierRunnerText(detail.work.workId, detail.earlierRunner)} Do not act on the target yet. You can finish after it ends.`
-  });
-}
-function selectField(spec2) {
-  return field({
-    id: spec2.id,
-    label: spec2.label,
-    control: html2`<select id="${spec2.id}" name="${spec2.name}">
-			${spec2.options.map(
-      ([value2, text3]) => html2`<option value="${value2}" ${value2 === spec2.chosen ? html2`selected` : ""}>${text3}</option>`
-    )}
-		</select>`,
-    help: spec2.help
-  });
-}
-var testFieldNames = [
-  "checkAssertion",
-  "checkObserved",
-  "checkAbsent",
-  "checkResult",
-  "checkRequest",
-  "checkReason",
-  "checkEvidence",
-  "closeTest",
-  "closeOutcome",
-  "closeReason",
-  "closeCause",
-  "closeEvidence"
-];
-function runTests(store, detail) {
-  const { runId } = detail.work.input;
-  const run2 = runState(store, runId);
-  const outcomes = runOutcomes(store, runId);
-  const results = runAssertions(store, runId);
-  const tests = run2.plan.tests.filter((test) => run2.request.selectedTestIds.includes(test.id)).map((test) => ({
-    ...test,
-    outcome: outcomes.get(test.id),
-    results: test.assertions.map((assertion) => results.get(`${test.id}.${assertion.id}`))
-  }));
-  return { runId, finished: run2.finished, tests };
-}
-function resultCellOf(row2) {
-  if (!row2) return statusMark({ state: "waiting", label: "No result" });
-  return html2`${statusMark({ state: row2.result })}
-	${row2.observed === null ? "" : html2`<p class="sc-help">Observed: <code>${row2.observed}</code></p>`}
-	${row2.reason ? html2`<p class="sc-help">${row2.reason}</p>` : ""}`;
-}
-function testMark(test) {
-  if (test.outcome) return statusMark({ state: test.outcome.outcome });
-  return test.results.some(Boolean) ? statusMark({ state: "running" }) : statusMark({ state: "waiting" });
-}
-function testFold(workId, test) {
-  const rows3 = test.assertions.map(
-    (assertion, index2) => tableRow({
-      cells: [
-        { content: `${test.id}.${assertion.id}`, attrs: { class: "is-mono" } },
-        {
-          content: assertion.expected ?? "None",
-          attrs: { class: assertion.expected ? "is-mono" : "is-muted" }
-        },
-        html2`${assertion.check}
-				${assertion.observe ? html2`<p class="sc-help">Observe: ${assertion.observe}</p>` : ""}`,
-        resultCellOf(test.results[index2])
-      ]
-    })
-  );
-  return fold({
-    key: `work-test:${workId}:${test.id}`,
-    title: html2`${testMark(test)} ${test.id} · ${test.title}`,
-    open: !test.outcome,
-    body: html2`<p>${test.body}</p>
-			${test.outcome?.reason ? html2`<p>Reason: ${test.outcome.reason}</p>` : ""}
-			${rows3.length ? dataTable({
-      columns: ["Assertion", "Expected", "Check", "Result"],
-      rows: rows3,
-      scroll: true,
-      attrs: { class: "is-record", "aria-label": `Assertions of ${test.id}` }
-    }) : html2`<p>This test has no assertions.</p>`}`
-  });
-}
-function testsPanel(detail, run2) {
-  const closed = run2.tests.filter((test) => test.outcome).length;
-  return html2`<section class="sc-card" aria-labelledby="work-tests-h">
-		<h2 id="work-tests-h">Tests of ${run2.runId}</h2>
-		<p>${closed} of ${run2.tests.length} tests closed. <a href="/runs/${run2.runId}">Open ${run2.runId}</a></p>
-		${run2.tests.map((test) => testFold(detail.work.workId, test))}
-	</section>`;
-}
-function openTests(run2) {
-  return run2.tests.filter((test) => !test.outcome);
-}
-function checkForm(context2, detail, state, run2, n) {
-  const tests = openTests(run2);
-  const options4 = tests.flatMap(
-    (test) => test.assertions.map((assertion) => {
-      const reference2 = `${test.id}.${assertion.id}`;
-      return [reference2, `${reference2} \xB7 ${assertion.observe ?? assertion.check}`];
-    })
-  );
-  const values = state.values;
-  const requests = tests.some((test) => test.assertions.some((assertion) => assertion.request));
-  return html2`<section class="sc-card" aria-labelledby="work-check-h">
-		<h2 id="work-check-h">Record a check</h2>
-		<form method="post" action="/work/${detail.work.workId}/check" class="sc-form">
-			${claimFields(context2, detail)}
-			${selectField({ id: "work-check-assertion", name: "checkAssertion", label: "Assertion", options: options4, chosen: values.checkAssertion ?? "" })}
-			${field({ id: "work-check-observed", label: "Observed value", control: textInput({ id: "work-check-observed", name: "checkObserved", value: values.checkObserved ?? "", attrs: { autocomplete: "off" } }), help: "Give only the value that you saw. Checkmate compares it with the expected value." })}
-			<label class="check"
-				><input type="checkbox" name="checkAbsent" value="1" ${values.checkAbsent ? html2`checked` : ""} />The
-				value is absent</label
-			>
-			${selectField({
-    id: "work-check-result",
-    name: "checkResult",
-    label: "Result",
-    options: [
-      ["", "From the expected value"],
-      ...assertionResults.map((value2) => [value2, words2(value2)])
-    ],
-    chosen: values.checkResult ?? "",
-    help: "Choose a result for an assertion with no expected value. Choose not checked when you did not see the value."
-  })}
-			${requests ? field({ id: "work-check-request", label: "Request", control: textInput({ id: "work-check-request", name: "checkRequest", value: values.checkRequest ?? "", attrs: { autocomplete: "off" } }), help: "Give the request that you sent, for example GET /quote. Only for an assertion that names a request." }) : ""}
-			${field({ id: "work-check-reason", label: "Reason", control: textInput({ id: "work-check-reason", name: "checkReason", value: values.checkReason ?? "", attrs: { autocomplete: "off" } }), help: "Necessary for inconclusive, for not checked, and for a correction of an earlier result." })}
-			${field({ id: "work-check-evidence", label: "Evidence", control: textArea({ id: "work-check-evidence", name: "checkEvidence", rows: 3, value: values.checkEvidence ?? "", attrs: { autocomplete: "off" } }), help: "Paste what you saw: the page text, the response, or the tool output. A result other than not checked needs it." })}
-			<div class="sc-row-btns" data-choose>${choice(n, "Record check", {})}</div>
-		</form>
-	</section>`;
-}
-function closeAsk(workId) {
-  return {
-    "data-ask-title": `Close the test of ${workId}?`,
-    "data-ask-text": "Checkmate records the outcome of the test. A test outcome is final.",
-    "data-ask-yes": "Close test"
-  };
-}
-function closeForm(context2, detail, state, run2, n) {
-  const values = state.values;
-  return html2`<section class="sc-card" aria-labelledby="work-close-h">
-		<h2 id="work-close-h">Close a test</h2>
-		<form method="post" action="/work/${detail.work.workId}/close" class="sc-form">
-			${claimFields(context2, detail)}
-			${selectField({
-    id: "work-close-test",
-    name: "closeTest",
-    label: "Test",
-    options: openTests(run2).map((test) => [test.id, `${test.id} \xB7 ${test.title}`]),
-    chosen: values.closeTest ?? ""
-  })}
-			${selectField({
-    id: "work-close-outcome",
-    name: "closeOutcome",
-    label: "Outcome",
-    options: [["", "From the checks"], ...closeOutcomes.map((value2) => [value2, words2(value2)])],
-    chosen: values.closeOutcome ?? "",
-    help: "The checks give passed, failed, or inconclusive. Choose another outcome only when the test could not run."
-  })}
-			${field({ id: "work-close-reason", label: "Reason", control: textInput({ id: "work-close-reason", name: "closeReason", value: values.closeReason ?? "", attrs: { autocomplete: "off" } }), help: "Necessary for error, blocked, and not run." })}
-			${selectField({
-    id: "work-close-cause",
-    name: "closeCause",
-    label: "Cause",
-    options: [["", "None"], ...closeCauses.map((value2) => [value2, words2(value2)])],
-    chosen: values.closeCause ?? "",
-    help: "Only for not run: the deadline is used up."
-  })}
-			${field({ id: "work-close-evidence", label: "Tool output", control: textArea({ id: "work-close-evidence", name: "closeEvidence", rows: 3, value: values.closeEvidence ?? "", attrs: { autocomplete: "off" } }), help: "Only for error: paste the output of the failed tool." })}
-			<div class="sc-row-btns" data-choose>${choice(n, "Close test", closeAsk(detail.work.workId))}</div>
-		</form>
-	</section>`;
-}
-function ownMove(store, context2, detail, state, types) {
-  const now = Date.now();
-  const waits = detail.earlierRunner !== null;
-  const run2 = detail.work.type === "qa.execute" ? runTests(store, detail) : null;
-  const forms = run2 !== null && !waits && !run2.finished && run2.tests.some((test) => !test.outcome);
-  const n = forms ? 3 : 1;
-  return html2`${waits ? earlierRunnerNotice(detail) : ""} ${checkPanel(store, detail, types)}
-	${run2 ? testsPanel(detail, run2) : ""}
-	${forms && run2 ? html2`${checkForm(context2, detail, state, run2, 1)} ${closeForm(context2, detail, state, run2, 2)}` : ""}
-	${reportForm(context2, detail, state, now, n)} ${waits ? "" : finishForm(store, context2, detail, state, n + 1)}
-	${failForm(context2, detail, state, n + 2)} ${releaseForm(context2, detail, state, n + 3)}`;
-}
-function terminalEvent(detail) {
-  return detail.events.find((event2) => terminalLooks[event2.step]);
-}
-function outcome(detail) {
-  const event2 = terminalEvent(detail);
-  if (!event2) return html2`<p>The work has expired. Checkmate records the expiry at the next check.</p>`;
-  const { step, who, detail: data } = event2;
-  const at3 = time(event2.at, clock(event2.at));
-  if (step === "result")
-    return html2`<p>Finished by ${who}, ${at3}.</p>
-			${codeBlock({ reply: data.reply, completed: data.completed })}`;
-  if (step === "failed")
-    return html2`<p>
-				${who} failed this work, ${at3}:
-				${failLabels[data.cause] ?? String(data.cause)}.
-			</p>
-			<ul class="sc-steps">
-				${data.reasons.map((reason) => html2`<li>${reason}</li>`)}
-			</ul>`;
-  if (step === "expired")
-    return html2`<p>
-			${data.limit === "deadline" ? "The deadline passed" : "The claim ended, and no attempt was left"}, ${at3}.
-		</p>`;
-  return html2`<p>Stopped by ${who}, ${at3}: ${data.reason}</p>`;
-}
-function outcomeMove(detail) {
-  return html2`<section class="sc-card" aria-labelledby="work-outcome-h">
-		<h2 id="work-outcome-h">Outcome</h2>
-		${outcome(detail)}
-	</section>`;
-}
-function move(store, context2, detail, state, types) {
-  const { type, workId } = detail.work;
-  if (isOracleWork(type)) return oracleMove(store, detail);
-  if (type === "assistant.turn") return turnMove(detail);
-  if (!isRouted(type)) return html2`<p>Core owns this work. A person does not take it.</p>`;
-  if (detail.state === "requested") return takeMove(context2, detail);
-  if (detail.state !== "claimed") return outcomeMove(detail);
-  const token = heldToken(store, store.workspace, workId, context2.actor);
-  if (!token) return takeOverMove(context2, detail);
-  return ownMove(store, context2, detail, state, types);
-}
-function items(detail) {
-  const list5 = detail.items ?? [];
-  if (!list5.length) return "renewed the claim";
-  return list5.map((item) => {
-    if (item.kind === "step") return `step ${item.step} ${item.status}`;
-    if (item.kind === "activity") return String(item.text);
-    if (item.kind === "process") return `process ${item.pid}`;
-    return "usage";
-  }).join("; ");
-}
-function requeuedWords(detail) {
-  if (detail.cause === "taken_over") return `taken over by ${detail.by}`;
-  if (detail.cause === "released") return `given back by ${detail.by}${detail.reason ? `: ${detail.reason}` : ""}`;
-  return "claim expired";
-}
-function eventDetail(event2) {
-  const detail = event2.detail;
-  if (event2.step === "claimed") return `${detail.kind}, until ${clock(detail.expiresAt)}`;
-  if (event2.step === "progress") return items(detail);
-  if (event2.step === "requeued") return requeuedWords(detail);
-  if (event2.step === "result") return "the completion check passed";
-  if (event2.step === "failed")
-    return `${failLabels[detail.cause] ?? detail.cause}: ${detail.reasons[0]}`;
-  if (event2.step === "expired") return detail.limit === "deadline" ? "deadline passed" : "claim expired";
-  if (event2.step === "cancelled") return String(detail.reason);
-  if (event2.step === "wait_ended") return "the wait ended";
-  if (event2.step === "lease") return leaseEventWords(detail);
-  return "";
-}
-var leaseLooks = {
-  granted: ["running", "Granted"],
-  waiting: ["waiting", "Waiting"],
-  released: ["not_run", "Released"],
-  refused: ["rejected", "Refused"]
-};
-function leaseMark(state, hold2 = null) {
-  const [look3, label] = state === "released" && hold2 ? ["blocking", "Held"] : leaseLooks[state];
-  return statusMark({ state: look3, label });
-}
-function resourceWords(item) {
-  if (item.kind === slotKind) return "slot";
-  return item.resourceId ? `${item.kind} ${item.resourceId}` : item.kind;
-}
-function unitWords(units) {
-  return units.map((unit) => plural(unit.count, unit.kind)).join(", ");
-}
-var causeWords = {
-  result: "the work finished",
-  failed: "the work failed",
-  cancelled: "the work was stopped",
-  expired: "the claim expired",
-  requeued: "the claim was given back or taken over",
-  released: "the consumer gave it back",
-  need_changed: "the work asked for other resources",
-  prepare_failed: "the prepare command failed"
-};
-function causeText(cause) {
-  return causeWords[cause] ?? cause;
-}
-function leaseTimes(item) {
-  const parts = [
-    item.requestedAt ? html2`asked ${time(item.requestedAt, clock(item.requestedAt))}` : null,
-    item.grantedAt ? html2`granted ${time(item.grantedAt, clock(item.grantedAt))}` : null,
-    item.limitAt ? html2`limit ${time(item.limitAt, clock(item.limitAt))}` : null,
-    item.endedAt ? html2`ended ${time(item.endedAt, clock(item.endedAt))}` : null
-  ].filter((part) => part !== null);
-  return html2`${parts.map((part, index2) => index2 ? html2` · ${part}` : part)}`;
-}
-function holdWithLink(text3, prepareWork2) {
-  const at3 = prepareWork2 ? text3.indexOf(prepareWork2) : -1;
-  if (!prepareWork2 || at3 < 0) return html2`${text3}`;
-  return html2`${text3.slice(0, at3)}<a href="/work/${prepareWork2}">${prepareWork2}</a
-		>${text3.slice(at3 + prepareWork2.length)}`;
-}
-function leaseNote(item, board2) {
-  if (item.state === "waiting") {
-    const waits = board2.waiting.find((each) => each.workId === item.workId && each.claim === item.claim);
-    return waits?.waitsFor.length ? html2`${waits.waitsFor.map((line) => html2`<p>${line}</p>`)}` : "";
-  }
-  const cause = item.cause && !item.hold ? html2`<p>Released: ${causeText(item.cause)}.</p>` : "";
-  return html2`${cause}${item.reasons.map((reason) => html2`<p>${reason}</p>`)}${item.hold && (item.state !== "granted" || item.prepareWork) ? html2`<p>${holdWithLink(item.hold, item.prepareWork)}</p>` : ""}`;
-}
-function leasesSection(store, workId) {
-  const items2 = workLeases(store, workId);
-  if (!items2.length) return "";
-  const board2 = leaseBoard(store);
-  return html2`<section class="sc-sec" aria-labelledby="work-leases-h">
-		<h2 class="sc-sec-h" id="work-leases-h">Leases<b>${items2.length}</b></h2>
-		${dataTable({
-    columns: ["State", "Resource", "Claim", "Times", "Why"],
-    rows: items2.map(
-      (item) => tableRow({
-        attrs: { "data-key": `lease:${item.leaseId}` },
-        cells: [
-          leaseMark(item.state, item.hold),
-          html2`${resourceWords(item)}
-							<span class="sc-muted">of ${item.targetId}/${item.instanceId}</span>`,
-          { content: String(item.claim), attrs: { class: "is-mono" } },
-          { content: leaseTimes(item), attrs: { class: "is-muted" } },
-          leaseNote(item, board2)
-        ]
-      })
-    ),
-    scroll: true,
-    attrs: { "aria-label": "Leases of this work" }
-  })}
-	</section>`;
-}
-function leaseEventWords(detail) {
-  const count2 = Array.isArray(detail.leases) ? detail.leases.length : 0;
-  const limit = typeof detail.limitAt === "string" ? `, until ${clock(detail.limitAt)}` : "";
-  return `${plural(count2, "lease")} granted${limit}`;
-}
-function eventsTable(detail) {
-  return dataTable({
-    columns: ["Time", "Step", "Who", "Detail"],
-    rows: detail.events.map(
-      (event2) => tableRow({
-        cells: [
-          { content: time(event2.at, clock(event2.at)), attrs: { class: "is-mono" } },
-          event2.step,
-          event2.who ?? "Checkmate",
-          { content: eventDetail(event2), attrs: { class: "is-muted" } }
-        ]
-      })
-    ),
-    scroll: true,
-    attrs: { "aria-label": "Events of this work" }
-  });
-}
-function workPage(store, context2, workId, state = emptyWorkState(), types = workTypes) {
-  const detail = workDetail(store, workId);
-  const { work } = detail;
-  const title3 = `${work.type} \xB7 ${work.subject}`;
-  const routed = isRouted(work.type) && !isOracleWork(work.type);
-  const stoppable = (routed || work.type === "assistant.turn") && (detail.state === "requested" || detail.state === "claimed");
-  const crumbs = [
-    ["Activity", "/activity"],
-    [workId, null]
-  ];
-  return {
-    title: title3,
-    section: "activity",
-    subjects: [`work:${workId}`, leasesSubject],
-    status: state.status,
-    crumbs,
-    body: html2`${heading({ title: title3, crumbs })}
-			<div data-region="work-facts">
-				${state.notKept ? notice({
-      kind: "fail",
-      content: `Checkmate recorded your claim, but it could not keep the claim token in .checkmate/claims/${workId}. Take the work over to get a new token.`
-    }) : ""}
-				${workFacts(detail, Date.now())}
-				${fold({ key: `work-input:${workId}`, title: "Input", body: codeBlock(work.input) })}
-			</div>
-			<div data-region="work-leases">${leasesSection(store, workId)}</div>
-			<div data-region="work-move" data-stale-message="${workId} changed. Review it before you send.">
-				<div>
-					<div data-stale-slot></div>
-					${errorLine(state)} ${move(store, context2, detail, state, types)}
-				</div>
-			</div>
-			<div data-region="work-dialogs">${stoppable ? stopWorkDialog(context2, workId, title3) : ""}</div>
-			<section class="sc-sec" aria-labelledby="work-events-h" data-region="work-events">
-				<h2 class="sc-sec-h" id="work-events-h">Events<b>${detail.events.length}</b></h2>
-				${eventsTable(detail)}
-			</section>`
-  };
-}
-
-// plugin/src/ui/screens/activity.ts
-var spec = {
-  path: "/activity",
-  region: "activity",
-  noun: "run",
-  search: "",
-  columns: [{ label: "Started", sort: "started", first: "desc" }],
-  sort: "started",
-  direction: "desc",
-  filters: [],
-  none: ["No run or chat message yet.", "Start a test with Test build\u2026 in a plan, or press / and ask Checkmate."]
-};
-function sentence2(run2) {
-  return run2.outcome;
-}
-function meta(run2, now) {
-  const end = run2.endedAt ? Date.parse(run2.endedAt) : now;
-  const spent = Math.max(0, end - Date.parse(run2.startedAt));
-  return [
-    run2.actor,
-    time(run2.startedAt),
-    run2.running ? html2`<span data-since="${run2.startedAt}">${duration2(spent)}</span>` : duration2(spent),
-    run2.costUsd === null ? null : money(run2.costUsd)
-  ];
-}
-function metaText(run2, now) {
-  const end = run2.endedAt ? Date.parse(run2.endedAt) : now;
-  return [
-    run2.actor,
-    run2.startedAt,
-    duration2(Math.max(0, end - Date.parse(run2.startedAt))),
-    run2.costUsd === null ? null : money(run2.costUsd)
-  ].filter(Boolean).join(" \xB7 ");
-}
-function options2(run2) {
-  const list5 = [];
-  if (run2.stoppable) list5.push(stopOption(run2.explorationId));
-  if (["failed", "stopped", "interrupted"].includes(run2.state) && !run2.running) list5.push(testAgainOption(run2));
-  return list5;
-}
-function tableEntry(entry2) {
-  return tableRow({
-    attrs: {
-      id: entry2.id,
-      "data-row": true,
-      "data-key": entry2.key,
-      "data-href": entry2.href,
-      "data-label": entry2.label
-    },
-    cells: [
-      entry2.mark,
-      { content: html2`<a href="${entry2.href}">${entry2.shownId}</a>`, attrs: { class: "is-mono" } },
-      { content: entry2.title, attrs: { class: "is-title", title: entry2.title } },
-      { content: html2`${entry2.meta} ${entry2.options}`, attrs: { class: "is-muted", title: entry2.metaText } }
-    ]
-  });
-}
-function row(run2, n, now, shape) {
-  const items2 = options2(run2);
-  const title3 = `${run2.planId} \xB7 ${run2.follow ? "Follow-up" : "Test"} ${run2.build}${run2.level && !run2.follow ? ` \xB7 ${run2.level}` : ""}${sentence2(run2) ? ` \xB7 ${sentence2(run2)}` : ""}`;
-  const label = run2.follow ? `${run2.explorationId} follow-up` : run2.explorationId;
-  if (shape === "table")
-    return tableEntry({
-      id: `run-${n}`,
-      key: run2.key,
-      href: `/explorations/${run2.explorationId}`,
-      label,
-      mark: statusMark({ state: run2.state }),
-      shownId: run2.explorationId,
-      title: title3,
-      meta: join26(meta(run2, now), " \xB7 "),
-      metaText: metaText(run2, now),
-      options: optionsBox(items2)
-    });
-  return listRow({
-    id: `run-${n}`,
-    key: run2.key,
-    href: `/explorations/${run2.explorationId}`,
-    label,
-    tag: statusMark({ state: run2.state }),
-    shownId: run2.explorationId,
-    idTitle: run2.explorationId,
-    title: title3,
-    titleText: title3,
-    meta: join26(meta(run2, now), " \xB7 "),
-    metaText: metaText(run2, now),
-    options: optionsBox(items2)
-  });
-}
-function join26(items2, separator2) {
-  const shown3 = items2.filter((item) => item !== null);
-  return html2`${shown3.map((item, index2) => index2 ? html2`${separator2}${item}` : item)}`;
-}
-function chatRow(turn3, n, now, shape) {
-  const start = Date.parse(turn3.startedAt ?? turn3.askedAt);
-  const end = turn3.endedAt ? Date.parse(turn3.endedAt) : now;
-  const spent = isEnded(turn3) ? duration2(Math.max(0, end - start)) : null;
-  const meta2 = [
-    turn3.asker,
-    time(turn3.askedAt),
-    turn3.state === "running" ? html2`<span data-since="${turn3.startedAt}">${duration2(Math.max(0, now - start))}</span>` : spent,
-    turn3.costUsd === null ? null : money(turn3.costUsd)
-  ];
-  const metaText2 = [turn3.asker, turn3.askedAt, spent, turn3.costUsd === null ? null : money(turn3.costUsd)].filter(Boolean).join(" \xB7 ");
-  const title3 = `Chat message \xB7 ${turn3.text.trim().split("\n")[0]}`;
-  const mark2 = statusMark({ state: turn3.state, label: turn3.state === "answered" ? "Completed" : void 0 });
-  if (shape === "table")
-    return tableEntry({
-      id: `chat-row-${n}`,
-      key: `request:${turn3.id}`,
-      href: `/chats/${turn3.conversation}`,
-      label: turn3.id,
-      mark: mark2,
-      shownId: turn3.id,
-      title: title3,
-      meta: join26(meta2, " \xB7 "),
-      metaText: metaText2,
-      options: ""
-    });
-  return listRow({
-    id: `chat-row-${n}`,
-    key: `request:${turn3.id}`,
-    href: `/chats/${turn3.conversation}`,
-    label: turn3.id,
-    tag: mark2,
-    shownId: turn3.id,
-    idTitle: turn3.id,
-    title: title3,
-    titleText: title3,
-    meta: join26(meta2, " \xB7 "),
-    metaText: metaText2
-  });
-}
-var shownWork3 = 100;
-function leaseWords(lease) {
-  return lease ? [`lease ${lease}`] : [];
-}
-function workRow(detail, lease, n, now) {
-  const { work, claim: claim3 } = detail;
-  const title3 = `${work.type} \xB7 ${work.subject}`;
-  const words5 = [
-    claim3 ? claim3.consumer : routeText(detail.route),
-    html2`requested ${ago(work.requestedAt, now)}`,
-    ...claim3 ? claimWords(detail, now) : [],
-    ...leaseWords(lease)
-  ];
-  const metaText2 = [
-    claim3 ? claim3.consumer : routeText(detail.route),
-    `requested ${work.requestedAt}`,
-    ...claim3 ? claimWords(detail, now) : [],
-    ...leaseWords(lease)
-  ].join(" \xB7 ");
-  return tableEntry({
-    id: `work-row-${n}`,
-    key: `work:${work.workId}`,
-    href: `/work/${work.workId}`,
-    label: work.workId,
-    mark: workMark(detail),
-    shownId: work.workId,
-    title: title3,
-    meta: join26(words5, " \xB7 "),
-    metaText: metaText2,
-    options: ""
-  });
-}
-function openWorkSection(store, open, oracle, now) {
-  if (!open.length && !oracle) return "";
-  const hidden5 = open.length - shownWork3;
-  return html2`<section class="sc-sec" aria-labelledby="work-h">
-		<h2 class="sc-sec-h" id="work-h">Open work<b>${open.length}</b></h2>
-		${open.length ? dataTable({
-    columns: ["State", "Work", "What", "Who and when"],
-    rows: open.slice(0, shownWork3).map(
-      (detail, n) => workRow(
-        detail,
-        detail.claim ? claimLease(store, detail.work.workId, detail.claim.attempt) : null,
-        n,
-        now
-      )
-    ),
-    scroll: true,
-    attrs: { "aria-label": "Open work" }
-  }) : ""}
-		${hidden5 > 0 ? html2`<p class="sc-note">${plural(hidden5, "more open work", "more open works")} not shown. Run checkmate work list --open to see all.</p>` : ""}
-		${oracle ? html2`<p class="sc-note">${plural(oracle, "decision waits", "decisions wait")} in <a href="/">Needs you</a>.</p>` : ""}
-	</section>`;
-}
-function leaseRow(id2, key2, workId, cells2) {
-  const href = `/work/${workId}`;
-  return tableRow({
-    attrs: { id: id2, "data-row": true, "data-key": key2, "data-href": href, "data-label": workId },
-    cells: [{ content: html2`<a href="${href}">${workId}</a>`, attrs: { class: "is-mono" } }, ...cells2]
-  });
-}
-function muted(content) {
-  return { content, attrs: { class: "is-muted" } };
-}
-function leaseTable(label, columns, rows3) {
-  if (!rows3.length) return "";
-  return html2`<h3 class="sc-sub-h">${label}<span class="sc-count-n">${rows3.length}</span></h3>
-		${dataTable({ columns, rows: rows3, scroll: true, attrs: { "aria-label": `${label} leases` } })}`;
-}
-function leasesSection2(store, board2, now) {
-  const { held: held2, waiting, refused: refused2 } = board2;
-  const total = held2.length + waiting.length + refused2.length;
-  if (!total) return "";
-  const heldRows = held2.map(
-    (item, n) => leaseRow(`lease-held-${n}`, `lease:${item.leaseId}`, item.workId, [
-      html2`${item.type} · ${item.subject}${item.session ? html2`<br />host session ${item.session}` : ""}`,
-      html2`${resourceWords(item)} of
-			${item.targetId}/${item.instanceId}${item.holds === "held" && !item.prepareWork ? "" : html2`<br />${holdWithLink(item.text, item.prepareWork)}`}`,
-      muted(html2`${item.consumer ?? "unknown"} · ${item.grantedAt ? ago(item.grantedAt, now) : "not granted"}`)
-    ])
-  );
-  const waitingRows2 = waiting.map(
-    (item, n) => leaseRow(`lease-waiting-${n}`, `lease-wait:${item.workId}:${item.claim}`, item.workId, [
-      html2`${item.type} · ${item.subject}`,
-      html2`${unitWords(item.units)} of ${item.targetId}/${item.instanceId}`,
-      html2`${item.position === 1 ? "next" : `position ${item.position}`}${item.waitsFor[0] ? html2` · ${item.waitsFor[0]}` : ""}`,
-      muted(html2`${item.consumer ?? "unknown"} · ${item.since ? ago(item.since, now) : ""}`)
-    ])
-  );
-  const refusedRows = refused2.map(
-    (item, n) => leaseRow(`lease-refused-${n}`, `lease:${item.leaseId}`, item.workId, [
-      html2`${item.type} · ${item.subject}`,
-      html2`${item.cause ? `${causeText(item.cause)}: ` : ""}${item.reasons.join(" ")}`,
-      muted(item.endedAt ? ago(item.endedAt, now) : "")
-    ])
-  );
-  return html2`<section class="sc-sec" aria-labelledby="leases-h">
-		<h2 class="sc-sec-h" id="leases-h">Leases<b>${total}</b></h2>
-		${leaseTable("Held", ["Work", "What", "Resource", "Who and since"], heldRows)}
-		${leaseTable("Waiting", ["Work", "What", "Asks for", "Why it waits", "Who and since"], waitingRows2)}
-		${leaseTable("Refused", ["Work", "What", "Reasons", "When"], refusedRows)}
-	</section>`;
-}
-function activityPage(store, context2, params, defaults) {
-  const state = listState(params, spec);
-  const runs = allRuns(store);
-  const entries2 = [
-    ...runs.map((run2) => ({
-      at: run2.startedAt,
-      running: run2.running,
-      render: (n2, now2, shape) => row(run2, n2, now2, shape),
-      run: run2
-    })),
-    ...allRequests(store).map((turn3) => ({
-      at: turn3.askedAt,
-      running: turn3.state === "running" || turn3.state === "waiting",
-      render: (n2, now2, shape) => chatRow(turn3, n2, now2, shape),
-      run: null
-    }))
-  ].sort((a, b) => Number(b.running) - Number(a.running) || b.at.localeCompare(a.at));
-  const lastPage = Math.max(1, Math.ceil(entries2.length / state.size));
-  const shown3 = { ...state, page: Math.min(state.page, lastPage) };
-  const page2 = { rows: entries2.slice((shown3.page - 1) * shown3.size, shown3.page * shown3.size) };
-  const now = Date.now();
-  const { open, decisions: oracle } = openWorkDetails(store, new Date(now));
-  const waiting = context2.queueCount;
-  const running3 = page2.rows.filter((entry2) => entry2.running);
-  const earlier = page2.rows.filter((entry2) => !entry2.running);
-  let n = 0;
-  const total = entries2.length;
-  const first = total ? (shown3.page - 1) * shown3.size + 1 : 0;
-  const last = Math.min(total, shown3.page * shown3.size);
-  const planIds = [...new Set(page2.rows.flatMap((entry2) => entry2.run ? [entry2.run.planId] : []))];
-  const choices2 = planIds.flatMap((planId) => asList(instanceChoice(store, planId)));
-  const dialogs = html2`${testDialog(context2, null, { build: "", level: "normal", since: "", until: "", repo: "" }, defaults.build, choices2)}
-	${page2.rows.flatMap((entry2) => entry2.run?.stoppable ? [stopDialog(context2, entry2.run)] : [])}`;
-  return {
-    title: "Activity",
-    section: "activity",
-    subjects: ["*"],
-    address: listHref(spec, shown3),
-    ...pageTrail(spec, shown3, total, "Activity"),
-    body: html2`${heading({
-      title: "Activity",
-      sub: "Open work, tests, follow-ups, and chat messages. Open an entry to see its work, run, or chat.",
-      actions: metrics({
-        items: [
-          { value: open.length, name: "open work", waitsOnYou: open.some(waitsForPerson) },
-          { value: running3.length, name: "running", waitsOnYou: false },
-          { value: waiting, name: "wait on you", waitsOnYou: waiting > 0 }
-        ]
-      })
-    })}
-			<div class="sc-stack is-loose" data-region="activity" data-list-region>
-				${openWorkSection(store, open, oracle, now)} ${leasesSection2(store, leaseBoard(store), now)}
-				${running3.length ? html2`<section class="sc-sec" aria-labelledby="running-h">
-								<h2 class="sc-sec-h" id="running-h">Running now<b>${running3.length}</b></h2>
-								<div class="sc-list activity" role="list" aria-label="Running now" data-list>
-									${running3.map((entry2) => entry2.render(n++, now, "row"))}
-								</div>
-							</section>` : ""}
-				<section class="sc-sec" aria-labelledby="earlier-h">
-					<h2 class="sc-sec-h" id="earlier-h">Earlier<b>${earlier.length}</b></h2>
-					<p class="sc-note" data-list-count role="status">
-						${total ? `Showing ${first}\u2013${last} of ${plural(total, "entry", "entries")}.` : ""}
-					</p>
-					${earlier.length ? dataTable({
-      columns: ["State", "Session", "What", "Who and how long"],
-      rows: earlier.map((entry2) => entry2.render(n++, now, "table")),
-      scroll: true,
-      attrs: { "aria-label": "Earlier runs and chat messages" }
-    }) : total ? "" : emptyNotice({ what: spec.none[0], next: spec.none[1] })}
-					${total ? pager(spec, shown3, total) : ""}
-				</section>
-			</div>
-			<div data-region="activity-dialogs">${dialogs}</div>`
-  };
-}
-
-// plugin/src/ui/components/drawer.ts
-function closeButton({ href }) {
-  return button({ label: "Close", href, keyName: "Esc", quiet: true, attrs: { "data-close": true } });
-}
-function drawer({ back, key: key2, path, slot, head, body }) {
-  return html2`<aside
-		class="sc-drawer"
-		aria-labelledby="record-title"
-		data-drawer
-		data-back="${back}"
-		data-region="record"
-		data-key="${key2}"
-	>
-		<div class="sc-drawer-head">
-			<p class="sc-crumb">${path}</p>
-			${closeButton({ href: back })}
-		</div>
-		<div class="sc-drawer-body">${slot} ${head} ${body}</div>
-	</aside>`;
-}
-function drawerHead({ label, tags: tags3, title: title3, titleText, facts: facts2 = "", options: options4 = [], onOwnPage = false }) {
-  const heading3 = onOwnPage ? html2`<h1
-				id="record-title"
-				class="sc-drawer-title"
-				${titleText === void 0 ? "" : html2`title="${titleText}"`}
-			>
-				${title3}
-			</h1>` : html2`<h2 id="record-title" class="sc-drawer-title">${title3}</h2>`;
-  return html2`<section class="sc-drawer-top" tabindex="-1" data-sub data-label="${label}">
-		<div class="sc-drawer-id">${tags3}</div>
-		${heading3} ${options4.length ? html2`<div class="sc-opts" aria-label="Options">${options4}</div>` : ""} ${facts2}
-	</section>`;
 }
 
 // node_modules/mdurl/index.mjs
@@ -50599,8 +49250,8 @@ var LinkifyIt = class {
   * console.log(linkify.match('Site github.com!'))
   * ```
   */
-  constructor(options4 = {}) {
-    const { rebuilder, ...linkifyOptions } = options4;
+  constructor(options5 = {}) {
+    const { rebuilder, ...linkifyOptions } = options5;
     this.__opts__ = {
       ...defaultOptions,
       ...linkifyOptions
@@ -50648,10 +49299,10 @@ var LinkifyIt = class {
   *
   * @param options Recognition options.
   */
-  set(options4 = {}) {
+  set(options5 = {}) {
     this.__opts__ = {
       ...this.__opts__,
-      ...options4
+      ...options5
     };
     this.re.set({
       ...this.__opts__,
@@ -50941,8 +49592,8 @@ function replaceEntityPattern(match, name2) {
     if (isValidEntityCode(code2)) return fromCodePoint(code2);
     return match;
   }
-  const decoded = decodeHTMLStrict(match);
-  if (decoded !== match) return decoded;
+  const decoded2 = decodeHTMLStrict(match);
+  if (decoded2 !== match) return decoded2;
   return match;
 }
 function unescapeMd(str) {
@@ -51402,11 +50053,11 @@ var Ruler = class {
   * });
   * ```
   */
-  at(name2, fn, options4 = {}) {
+  at(name2, fn, options5 = {}) {
     const index2 = this.__find__(name2);
     if (index2 === -1) throw new Error(`Parser rule not found: ${name2}`);
     this.__rules__[index2].fn = fn;
-    this.__rules__[index2].alt = options4.alt || [];
+    this.__rules__[index2].alt = options5.alt || [];
     this.__cache__ = null;
   }
   /**
@@ -51423,14 +50074,14 @@ var Ruler = class {
   * });
   * ```
   */
-  before(beforeName, ruleName, fn, options4 = {}) {
+  before(beforeName, ruleName, fn, options5 = {}) {
     const index2 = this.__find__(beforeName);
     if (index2 === -1) throw new Error(`Parser rule not found: ${beforeName}`);
     this.__rules__.splice(index2, 0, {
       name: ruleName,
       enabled: true,
       fn,
-      alt: options4.alt || []
+      alt: options5.alt || []
     });
     this.__cache__ = null;
   }
@@ -51448,14 +50099,14 @@ var Ruler = class {
   * });
   * ```
   */
-  after(afterName, ruleName, fn, options4 = {}) {
+  after(afterName, ruleName, fn, options5 = {}) {
     const index2 = this.__find__(afterName);
     if (index2 === -1) throw new Error(`Parser rule not found: ${afterName}`);
     this.__rules__.splice(index2 + 1, 0, {
       name: ruleName,
       enabled: true,
       fn,
-      alt: options4.alt || []
+      alt: options5.alt || []
     });
     this.__cache__ = null;
   }
@@ -51473,12 +50124,12 @@ var Ruler = class {
   * });
   * ```
   */
-  push(ruleName, fn, options4 = {}) {
+  push(ruleName, fn, options5 = {}) {
     this.__rules__.push({
       name: ruleName,
       enabled: true,
       fn,
-      alt: options4.alt || []
+      alt: options5.alt || []
     });
     this.__cache__ = null;
   }
@@ -51554,16 +50205,16 @@ var Ruler = class {
   }
 };
 var default_rules = {};
-default_rules.code_inline = function(tokens, idx, options4, env, slf) {
+default_rules.code_inline = function(tokens, idx, options5, env, slf) {
   const token = tokens[idx];
   return `<code${slf.renderAttrs(token)}>${escapeHtml2(token.content)}</code>`;
 };
-default_rules.code_block = function(tokens, idx, options4, env, slf) {
+default_rules.code_block = function(tokens, idx, options5, env, slf) {
   const token = tokens[idx];
   return `<pre${slf.renderAttrs(token)}><code>${escapeHtml2(tokens[idx].content)}</code></pre>
 `;
 };
-default_rules.fence = function(tokens, idx, options4, env, slf) {
+default_rules.fence = function(tokens, idx, options5, env, slf) {
   const token = tokens[idx];
   const info = token.info ? unescapeAll(token.info).trim() : "";
   let langName = "";
@@ -51574,16 +50225,16 @@ default_rules.fence = function(tokens, idx, options4, env, slf) {
     langAttrs = arr.slice(2).join("");
   }
   let highlighted;
-  if (options4.highlight) highlighted = options4.highlight(token.content, langName, langAttrs) || escapeHtml2(token.content);
+  if (options5.highlight) highlighted = options5.highlight(token.content, langName, langAttrs) || escapeHtml2(token.content);
   else highlighted = escapeHtml2(token.content);
   if (highlighted.indexOf("<pre") === 0) return highlighted + "\n";
   if (info) {
     const i = token.attrIndex("class");
     const tmpAttrs = token.attrs ? token.attrs.slice() : [];
-    if (i < 0) tmpAttrs.push(["class", `${options4.langPrefix}${langName}`]);
+    if (i < 0) tmpAttrs.push(["class", `${options5.langPrefix}${langName}`]);
     else {
       tmpAttrs[i] = [tmpAttrs[i][0], tmpAttrs[i][1]];
-      tmpAttrs[i][1] += ` ${options4.langPrefix}${langName}`;
+      tmpAttrs[i][1] += ` ${options5.langPrefix}${langName}`;
     }
     const tmpToken = { attrs: tmpAttrs };
     return `<pre><code${slf.renderAttrs(tmpToken)}>${highlighted}</code></pre>
@@ -51592,16 +50243,16 @@ default_rules.fence = function(tokens, idx, options4, env, slf) {
   return `<pre><code${slf.renderAttrs(token)}>${highlighted}</code></pre>
 `;
 };
-default_rules.image = function(tokens, idx, options4, env, slf) {
+default_rules.image = function(tokens, idx, options5, env, slf) {
   const token = tokens[idx];
-  token.attrs[token.attrIndex("alt")][1] = slf.renderInlineAsText(token.children, options4, env);
-  return slf.renderToken(tokens, idx, options4);
+  token.attrs[token.attrIndex("alt")][1] = slf.renderInlineAsText(token.children, options5, env);
+  return slf.renderToken(tokens, idx, options5);
 };
-default_rules.hardbreak = function(tokens, idx, options4) {
-  return options4.xhtmlOut ? "<br />\n" : "<br>\n";
+default_rules.hardbreak = function(tokens, idx, options5) {
+  return options5.xhtmlOut ? "<br />\n" : "<br>\n";
 };
-default_rules.softbreak = function(tokens, idx, options4) {
-  return options4.breaks ? options4.xhtmlOut ? "<br />\n" : "<br>\n" : "\n";
+default_rules.softbreak = function(tokens, idx, options5) {
+  return options5.breaks ? options5.xhtmlOut ? "<br />\n" : "<br>\n" : "\n";
 };
 default_rules.text = function(tokens, idx) {
   return escapeHtml2(tokens[idx].content);
@@ -51659,7 +50310,7 @@ var Renderer = class {
   * Default token renderer. Can be overriden by custom function
   * in {@link Renderer.rules}.
   */
-  renderToken(tokens, idx, options4) {
+  renderToken(tokens, idx, options5) {
     const token = tokens[idx];
     let result = "";
     if (token.hidden) return "";
@@ -51668,7 +50319,7 @@ var Renderer = class {
     if (token.block && token.nesting !== -1 && prev >= 0 && tokens[prev].hidden && tokens[prev].nesting === -1) result += "\n";
     result += (token.nesting === -1 ? "</" : "<") + token.tag;
     result += this.renderAttrs(token);
-    if (token.nesting === 0 && options4.xhtmlOut) result += " /";
+    if (token.nesting === 0 && options5.xhtmlOut) result += " /";
     let needLf = false;
     if (token.block) {
       needLf = true;
@@ -51688,13 +50339,13 @@ var Renderer = class {
   /**
   * The same as {@link Renderer.render}, but for single token of `inline` type.
   */
-  renderInline(tokens, options4, env) {
+  renderInline(tokens, options5, env) {
     let result = "";
     const rules = this.rules;
     for (let i = 0, len = tokens.length; i < len; i++) {
       const type = tokens[i].type;
-      if (typeof rules[type] !== "undefined") result += rules[type](tokens, i, options4, env, this);
-      else result += this.renderToken(tokens, i, options4);
+      if (typeof rules[type] !== "undefined") result += rules[type](tokens, i, options5, env, this);
+      else result += this.renderToken(tokens, i, options5);
     }
     return result;
   }
@@ -51703,7 +50354,7 @@ var Renderer = class {
   * Don't try to use it! Spec requires to show `alt` content with stripped markup,
   * instead of simple escaping.
   */
-  renderInlineAsText(tokens, options4, env) {
+  renderInlineAsText(tokens, options5, env) {
     let result = "";
     for (let i = 0, len = tokens.length; i < len; i++) switch (tokens[i].type) {
       case "text":
@@ -51711,7 +50362,7 @@ var Renderer = class {
         result += tokens[i].content;
         break;
       case "image":
-        result += this.renderInlineAsText(tokens[i].children, options4, env);
+        result += this.renderInlineAsText(tokens[i].children, options5, env);
         break;
       case "html_inline":
       case "html_block":
@@ -51727,14 +50378,14 @@ var Renderer = class {
   * Takes token stream and generates HTML. Probably, you will never need to call
   * this method directly.
   */
-  render(tokens, options4, env) {
+  render(tokens, options5, env) {
     let result = "";
     const rules = this.rules;
     for (let i = 0, len = tokens.length; i < len; i++) {
       const type = tokens[i].type;
-      if (type === "inline") result += this.renderInline(tokens[i].children, options4, env);
-      else if (typeof rules[type] !== "undefined") result += rules[type](tokens, i, options4, env, this);
-      else result += this.renderToken(tokens, i, options4);
+      if (type === "inline") result += this.renderInline(tokens[i].children, options5, env);
+      else if (typeof rules[type] !== "undefined") result += rules[type](tokens, i, options5, env, this);
+      else result += this.renderToken(tokens, i, options5);
     }
     return result;
   }
@@ -53950,11 +52601,11 @@ function entity(state, silent) {
   } else {
     const match = state.src.slice(pos).match(NAMED_RE);
     if (match) {
-      const decoded = decodeHTMLStrict(match[0]);
-      if (decoded !== match[0]) {
+      const decoded2 = decodeHTMLStrict(match[0]);
+      if (decoded2 !== match[0]) {
         if (!silent) {
           const token = state.push("text_special", "", 0);
-          token.content = decoded;
+          token.content = decoded2;
           token.markup = match[0];
           token.info = "entity";
         }
@@ -54388,10 +53039,10 @@ var MarkdownIt = class {
       "helpers",
       Object.assign({}, helpers_exports)
     );
-    const [presetNameOrOptions, options4] = args;
+    const [presetNameOrOptions, options5] = args;
     if (typeof presetNameOrOptions === "string") {
       this.configure(presetNameOrOptions);
-      if (options4) this.set(options4);
+      if (options5) this.set(options5);
     } else {
       this.configure("default");
       this.set(presetNameOrOptions || {});
@@ -54415,8 +53066,8 @@ var MarkdownIt = class {
   *   .set({ typographer: true })
   * ```
   */
-  set(options4) {
-    Object.assign(this.options, options4);
+  set(options5) {
+    Object.assign(this.options, options5);
     return this;
   }
   /**
@@ -54583,42 +53234,1470 @@ var recordId2 = "[A-Za-z0-9][A-Za-z0-9_-]{0,95}";
 var evidenceImage = new RegExp(
   `^/(?:evidence/[0-9A-Z]{26}|explorations/${recordId2}/(?:claims|entries)/${recordId2}/${recordId2}/evidence/[0-9]{1,3})$`
 );
-function linkAddress(address) {
-  if (/^(?:\/(?![/\\])|#)/.test(address)) return true;
-  const url = URL.parse(address);
+function linkAddress(address2) {
+  if (/^(?:\/(?![/\\])|#)/.test(address2)) return true;
+  const url = URL.parse(address2);
   return url !== null && ["http:", "https:", "mailto:"].includes(url.protocol);
 }
-markdown2.validateLink = (address) => linkAddress(address) || embeddedImage.test(address);
-markdown2.renderer.rules.link_open = (tokens, index2, options4, _env, renderer) => {
+markdown2.validateLink = (address2) => linkAddress(address2) || embeddedImage.test(address2);
+markdown2.renderer.rules.link_open = (tokens, index2, options5, _env, renderer) => {
   const link2 = tokens[index2];
   if (!linkAddress(String(link2.attrGet("href") ?? ""))) link2.attrs = null;
-  return renderer.renderToken(tokens, index2, options4);
+  return renderer.renderToken(tokens, index2, options5);
 };
 var renderImage = markdown2.renderer.rules.image;
-markdown2.renderer.rules.image = (tokens, index2, options4, env, renderer) => {
+markdown2.renderer.rules.image = (tokens, index2, options5, env, renderer) => {
   const image2 = tokens[index2];
   const source = String(image2.attrGet("src") ?? "");
   if (evidenceImage.test(source) || embeddedImage.test(source)) {
     image2.attrSet("loading", "lazy");
     image2.attrSet("decoding", "async");
-    return renderImage(tokens, index2, options4, env, renderer);
+    return renderImage(tokens, index2, options5, env, renderer);
   }
-  const label = renderer.renderInlineAsText(image2.children ?? [], options4, env) || "Open image";
+  const label = renderer.renderInlineAsText(image2.children ?? [], options5, env) || "Open image";
   return (linkAddress(source) ? html2`<a href="${source}">${label}</a>` : html2`${label}`).html;
 };
-markdown2.renderer.rules.table_open = (tokens, index2, options4, _env, renderer) => `<div class="sc-md-table" role="region" aria-label="Table" tabindex="0">${renderer.renderToken(tokens, index2, options4)}`;
-markdown2.renderer.rules.table_close = (tokens, index2, options4, _env, renderer) => `${renderer.renderToken(tokens, index2, options4)}</div>`;
+markdown2.renderer.rules.table_open = (tokens, index2, options5, _env, renderer) => `<div class="sc-md-table" role="region" aria-label="Table" tabindex="0">${renderer.renderToken(tokens, index2, options5)}`;
+markdown2.renderer.rules.table_close = (tokens, index2, options5, _env, renderer) => `${renderer.renderToken(tokens, index2, options5)}</div>`;
 for (const rule of ["th_open", "td_open"]) {
-  markdown2.renderer.rules[rule] = (tokens, index2, options4, _env, renderer) => {
+  markdown2.renderer.rules[rule] = (tokens, index2, options5, _env, renderer) => {
     const cell4 = tokens[index2];
     const alignment = String(cell4.attrGet("style") ?? "").split(":")[1];
     if (alignment === "left" || alignment === "center" || alignment === "right")
       cell4.attrs = [["class", `sc-align-${alignment}`]];
-    return renderer.renderToken(tokens, index2, options4);
+    return renderer.renderToken(tokens, index2, options5);
   };
 }
 function chatMarkdown(text3) {
   return { html: markdown2.render(text3) };
+}
+
+// plugin/src/ui/components/test-steps.ts
+function planAssertion(testId) {
+  return (assertion, stepId) => html2`<li class="asr" id="${testId}.${assertion.id}">
+			<span class="aid">${stepId ? `${stepId}.` : ""}${assertion.id}</span>
+			<span class="check">${assertion.check}</span>
+			<span class="sc-chip">${words2(assertion.checkKind)}</span>
+		</li>`;
+}
+function stepChips(step, place) {
+  const chips = [
+    place ? html2`<span class="sc-chip" title="target">${place.targetId}@${place.targetRevision}</span>` : step.target ? html2`<span class="sc-chip" title="target">${step.target}</span>` : "",
+    place ? html2`<span class="sc-chip" title="instance">${place.instanceId} · ${place.build}</span>` : step.instance ? html2`<span class="sc-chip" title="instance">${step.instance}</span>` : "",
+    step.accountRole ? html2`<span class="sc-chip is-solid" title="account role"
+					>${step.accountRole.label}${step.accountRole.kind ? ` \xB7 ${step.accountRole.kind}` : ""}</span
+				>` : ""
+  ].filter(Boolean);
+  return chips.length ? html2`<span class="sc-chips">${chips}</span>` : "";
+}
+function checklist(label, assertions, stepId, row2) {
+  if (!assertions.length) return "";
+  return html2`<ul class="checklist" aria-label="${label}">
+		${assertions.map((assertion) => row2(assertion, stepId))}
+	</ul>`;
+}
+function testSteps({ testId, body, steps: steps3 = [], assertions, places = {}, assertion }) {
+  const row2 = assertion ?? planAssertion(testId);
+  return html2`<div class="sc-test-steps" data-test-steps="${testId}">
+		<div class="sc-test-body sc-markdown">${chatMarkdown(body)}</div>
+		${steps3.length ? html2`<ol class="sc-steps" aria-label="Steps of ${testId}">
+						${steps3.map(
+    (step) => html2`<li class="sc-step" id="${testId}.${step.id}" data-step="${step.id}">
+									<div class="sc-step-h">
+										<span class="sc-mono">${step.id}</span>${stepChips(step, places[step.id])}
+									</div>
+									<div class="sc-markdown">${chatMarkdown(step.body)}</div>
+									${checklist(`Assertions of ${testId} ${step.id}`, step.assertions ?? [], step.id, row2)}
+								</li>`
+  )}
+					</ol>` : ""}
+		${checklist(`Assertions of ${testId}`, assertions, null, row2)}
+	</div>`;
+}
+
+// plugin/src/ui/work-forms.ts
+var noEntryReason = {
+  name: "reason",
+  label: "Reason for no journal entry",
+  help: "Fill this in only when the exploration recorded no entry."
+};
+var inShell = "in a shell that has the claim token";
+function entryStep(store, targetId) {
+  const entries2 = targetRequest(store, targetId).entryPoints.map((entry2) => `${entry2.name} (${entry2.kind})`);
+  return `Start the build on an instance. For a new instance, give one name=value line in Entries for each entry point of ${targetId}: ${entries2.join(", ")}.`;
+}
+var instanceSteps = [
+  "Give a new build. Checkmate refuses a build that an instance of the target serves or served.",
+  "In Instance ID, give a new ID, or the ID of an active instance to redeploy. Leave Entries empty for a redeploy.",
+  "Checkmate refuses a redeploy while a test uses the instance."
+];
+var deliveryFields = [
+  { name: "build", label: "Build", help: "The build that the instance serves.", oneLine: true },
+  {
+    name: "instanceId",
+    label: "Instance ID",
+    help: "A new ID, for example b7box, or the ID of an active instance to redeploy.",
+    oneLine: true
+  },
+  {
+    name: "entries",
+    label: "Entries (new instance only)",
+    help: "One name=value line for each entry point of the target. Leave empty to redeploy."
+  },
+  {
+    name: "environment",
+    label: "Environment (optional)",
+    help: "Say where a new instance runs, for example staging.",
+    oneLine: true
+  }
+];
+function entriesOf(text3) {
+  const entries2 = {};
+  for (const line of text3.split("\n").map((each) => each.trim())) {
+    if (!line) continue;
+    const at3 = line.indexOf("=");
+    if (at3 < 1) return { error: `Entries: write each entry as name=value on its own line, not ${line}.` };
+    const name2 = line.slice(0, at3).trim();
+    if (Object.hasOwn(entries2, name2)) return { error: `Entries: give entry point ${name2} once.` };
+    entries2[name2] = line.slice(at3 + 1).trim();
+  }
+  return { entries: entries2 };
+}
+function deliveryReply(values) {
+  const value2 = (name2) => values[name2]?.trim() ?? "";
+  if (!value2("build")) return { error: "Write the build." };
+  if (!value2("instanceId")) return { error: "Write the instance ID." };
+  const reply2 = { build: value2("build"), instanceId: value2("instanceId") };
+  if (!value2("entries")) return { reply: reply2 };
+  const parsed = entriesOf(value2("entries"));
+  if ("error" in parsed) return parsed;
+  return {
+    reply: {
+      ...reply2,
+      instance: {
+        entries: parsed.entries,
+        ...value2("environment") ? { environment: value2("environment") } : {}
+      }
+    }
+  };
+}
+function statusField(help3) {
+  return { name: "status", label: "Status", help: help3, choices: ["completed", "failed"] };
+}
+function statusReply(values) {
+  const status = values.status?.trim() ?? "";
+  const reason = values.reason?.trim() ?? "";
+  if (status !== "completed" && status !== "failed") return { error: "Choose the status: completed or failed." };
+  return {
+    reply: {
+      status,
+      ...status === "completed" ? { facts: values.facts?.trim() ?? "" } : {},
+      ...reason ? { reason } : {}
+    }
+  };
+}
+function leasedWords(resources) {
+  if (!resources.length) return "The grant leases no other resource.";
+  return `The grant also leases: ${resources.map((item) => `${item.kind} ${item.resourceId}`).join(", ")}.`;
+}
+var workForms = {
+  "qa.explore": {
+    steps: () => [
+      "Test the build of this work on its instance.",
+      "Record each thing you find with checkmate explore log in a shell that has the claim token.",
+      "The plan needs rules before you finish. Add them in the rules of the plan page. A plan with no revision has no rule editor: give the reason for no rules, and the next built-in test derives them."
+    ],
+    fields: [
+      noEntryReason,
+      {
+        name: "rulesReason",
+        label: "Reason for no rules",
+        help: "Fill this in only when the plan has no rules and you cannot add them."
+      }
+    ]
+  },
+  "qa.follow": {
+    steps: () => [
+      "Test the oracle answers of this work.",
+      "Record each thing you find with checkmate explore log in a shell that has the claim token.",
+      "One entry is sufficient for the work. The check does not need one entry for each answer."
+    ],
+    fields: [noEntryReason]
+  },
+  "qa.setup": {
+    steps: (work) => [
+      `Check the tools and the access of target ${work.subject}.`,
+      `Run checkmate target save ${work.subject} ${inShell}.`,
+      "Finish after the save. A save that Checkmate rejected does not count."
+    ],
+    fields: []
+  },
+  "qa.plan": {
+    steps: (work) => {
+      const { build, instance } = work.input;
+      return [
+        `Write the plan ${work.subject} for build ${build} on instance ${instance}.`,
+        "Give each requirement a test or an open gap.",
+        `Run checkmate plan save ${work.subject} ${inShell}.`,
+        `If the build contradicts a value that a source states, record the defect now. Run checkmate explore open ${work.subject} --build ${build} --instance ${instance}.`,
+        "Then record the claim with checkmate explore log <explorationId>.",
+        "Finish after the save."
+      ];
+    },
+    fields: []
+  },
+  "qa.revise": {
+    steps: (work) => [
+      `Apply the recorded answers to plan ${work.subject}.`,
+      `Run checkmate plan revise ${work.subject} ${inShell}.`,
+      "Finish when no decision is pending and no check needs a migration."
+    ],
+    fields: []
+  },
+  "qa.execute": {
+    steps: (work) => [
+      "Do the action of each test on the instance of the run.",
+      "Record a check for each assertion.",
+      `A failed check needs a defect finding before the finish. Record it with checkmate run finding ${work.subject} ${inShell}.`,
+      "Close each test. A test with no checks closes as error, blocked, or not run, with a reason.",
+      "Give the cleanup of the tool session. Then finish. The finish also finishes the run."
+    ],
+    fields: [
+      {
+        name: "cleanup",
+        label: "Cleanup",
+        help: "The state of the tool session after the run. Empty means not applicable. A failed cleanup finishes the run as an operational error.",
+        choices: cleanupStatuses
+      },
+      {
+        name: "cleanupReason",
+        label: "Cleanup reason",
+        help: "Say what you closed or why no cleanup was necessary."
+      }
+    ]
+  },
+  "factory.build": {
+    steps: (work, store) => {
+      const { planId, targetId, build, source } = work.input;
+      return [
+        build ? `Build ${build} for plan ${planId} of target ${targetId}. Deliver this build and no other.` : `Build plan ${planId} of target ${targetId}. The plan names no build. Give the build that you deliver.`,
+        ...source ? [`Build from ${source}.`] : [],
+        entryStep(store, targetId),
+        ...instanceSteps,
+        "Finish. Checkmate records the build on the instance."
+      ];
+    },
+    fields: deliveryFields,
+    reply: deliveryReply
+  },
+  "factory.fix": {
+    steps: (work, store) => {
+      const { planId, targetId, claimIds, runIds } = work.input;
+      return [
+        `Fix the open defects of plan ${planId} of target ${targetId}.`,
+        ...claimIds.length ? [`Fix the claims ${claimIds.join(", ")}. Read them with checkmate claim list ${planId}.`] : [],
+        ...runIds.length ? [`Fix the defects of the runs ${runIds.join(", ")}. Read each with checkmate run show <runId>.`] : [],
+        `Deliver a build that plan ${planId} has not tested.`,
+        entryStep(store, targetId),
+        ...instanceSteps,
+        "Finish. Checkmate records the build on the instance. Then QA retests on it."
+      ];
+    },
+    fields: deliveryFields,
+    reply: deliveryReply
+  },
+  "factory.prepare": {
+    steps: (work) => {
+      const { targetId, instanceId, marker: marker2, resources } = work.input;
+      return [
+        `Prepare the test data of ${marker2} on instance ${targetId}/${instanceId}.`,
+        leasedWords(resources),
+        "Choose completed, and give the facts that the testers need, for example the user names.",
+        "If you cannot prepare the data, choose failed and give the reason. Checkmate refuses the lease."
+      ];
+    },
+    fields: [
+      statusField("Completed grants the lease. Failed refuses it."),
+      { name: "facts", label: "Facts for the testers", help: "Empty means no facts. At most 8192 characters." },
+      { name: "reason", label: "Reason", help: "Necessary for failed." }
+    ],
+    reply: statusReply
+  },
+  "factory.cleanup": {
+    steps: (work) => {
+      const { targetId, instanceId, marker: marker2 } = work.input;
+      return [
+        `Clean the test data of ${marker2} on instance ${targetId}/${instanceId}.`,
+        "The resources of the grant stay held until the data is clean.",
+        "Finish when the data is clean. The finish frees the resources.",
+        "If you cannot clean the data, use Fail. The resources stay held, and Checkmate requests the cleanup again."
+      ];
+    },
+    fields: [],
+    reply: () => ({ reply: { status: "completed" } })
+  }
+};
+var replyField = {
+  name: "reply",
+  label: "Reply as JSON",
+  help: "Leave this empty when the check asks for no reply."
+};
+function workFormOf(type) {
+  return Object.hasOwn(workForms, type) ? workForms[type] : null;
+}
+function formReply(form, values) {
+  if (form.reply) return form.reply(values);
+  const filled2 = form.fields.map((field2) => [field2, values[field2.name]?.trim() ?? ""]).filter(([, value2]) => value2);
+  const wrong = filled2.find(([field2, value2]) => field2.choices && !field2.choices.includes(value2));
+  if (wrong) return { error: `${wrong[0].label} must be one of: ${wrong[0].choices.join(", ")}.` };
+  return { reply: filled2.length ? Object.fromEntries(filled2.map(([field2, value2]) => [field2.name, value2])) : null };
+}
+function jsonReply(text3) {
+  if (!text3.trim()) return { reply: null };
+  try {
+    return { reply: JSON.parse(text3) };
+  } catch {
+    return { error: "The reply is not valid JSON. Correct it, or leave the field empty." };
+  }
+}
+
+// plugin/src/ui/screens/work.ts
+function emptyWorkState() {
+  return { status: 200, error: null, field: null, reasons: [], values: {}, confirmFail: false, notKept: false };
+}
+var failLabels = {
+  agent_unavailable: "No agent available",
+  tool_unavailable: "No tool available",
+  resource_unavailable: "No resource available",
+  refused: "Refused",
+  deadline: "Deadline passed"
+};
+var terminalLooks = {
+  result: ["completed", "Finished"],
+  failed: ["failed", "Failed"],
+  expired: ["not_run", "Expired"],
+  cancelled: ["stopped", "Stopped"]
+};
+function look2(detail) {
+  if (detail.state === "claimed") return ["running", "Taken"];
+  if (detail.state !== "requested") return terminalLooks[detail.state];
+  if (detail.runner?.state === "stranded") return ["blocking", "Stranded"];
+  if (detail.route?.consumer === "human") return ["blocking", "Waits for a person"];
+  return ["requested", "Requested"];
+}
+function workMark(detail) {
+  const [state, label] = look2(detail);
+  return statusMark({ state, label });
+}
+function waitsForPerson(detail) {
+  return look2(detail)[0] === "blocking";
+}
+function isOracleWork(type) {
+  return workService(type) === "oracle";
+}
+function routeName(route2) {
+  if (route2.consumer === "session") return "host session";
+  const name2 = route2.harness ?? route2.name;
+  return `${route2.consumer}${name2 ? ` (${name2})` : ""}`;
+}
+function routeText(route2) {
+  return route2 ? `route: ${routeName(route2)}` : "Core owns this work";
+}
+function expiresIn(detail, now) {
+  return Date.parse(detail.claim.expiresAt) - now;
+}
+function expiresSoon(detail, now) {
+  return Boolean(detail.claim) && expiresIn(detail, now) < detail.claim.claimSeconds * 1e3 / 4;
+}
+function claimWords(detail, now) {
+  const last = detail.lastReport ?? detail.claim.claimedAt;
+  return [
+    `last report ${duration2(Math.max(0, now - Date.parse(last)))} ago`,
+    `expires in ${duration2(Math.max(0, expiresIn(detail, now)))}`,
+    ...expiresSoon(detail, now) ? ["expires soon"] : []
+  ];
+}
+function routeSentence(route2) {
+  if (route2.consumer === "human") return "This work waits for a person.";
+  const where = {
+    builtin: `the built-in agent (${route2.harness})`,
+    external: `the external consumer ${route2.name}`,
+    session: "the host session",
+    human: ""
+  }[route2.consumer];
+  return `The route sends this work to ${where}. You can still take it.`;
+}
+function deadlineOf(detail) {
+  const { deadlineSeconds, requestedAt } = detail.work;
+  if (deadlineSeconds === null) return false;
+  const at3 = new Date(Date.parse(requestedAt) + deadlineSeconds * 1e3).toISOString();
+  return time(at3, clock(at3));
+}
+function workFacts(detail, now) {
+  const { work, claim: claim3 } = detail;
+  return facts({
+    rows: [
+      ["State", workMark(detail)],
+      ["Route", detail.route ? routeName(detail.route) : "Core owns this work"],
+      ["Requested", html2`${work.requestedBy}, ${ago(work.requestedAt, now)}`],
+      ["Claims", detail.attempt ? String(detail.attempt) : false],
+      ["Attempts used", `${detail.spent} of ${detail.attemptLimit}`],
+      ["Deadline", deadlineOf(detail)],
+      [
+        "Taken by",
+        claim3 ? html2`${claim3.consumer} (${claim3.kind}), until ${time(claim3.expiresAt, clock(claim3.expiresAt))}` : false
+      ],
+      ["Last report", claim3 ? detail.lastReport ? ago(detail.lastReport, now) : "None yet" : false],
+      [
+        "Host session",
+        detail.hostSession ? html2`<b>${detail.hostSession.state}</b>. ${detail.hostSession.text}` : false
+      ],
+      [
+        "Requested by a link",
+        detail.link ? html2`<b>${detail.link.link}</b>. A link in Settings &gt; Services requested this work when its
+							trigger was recorded. Nobody asked for it.` : false
+      ],
+      ["Caused by", work.cause ? html2`<a href="/work/${work.cause}">${work.cause}</a>` : false]
+    ]
+  });
+}
+function codeBlock(value2) {
+  return html2`<pre class="sc-code">${JSON.stringify(value2, null, 2)}</pre>`;
+}
+function choice(n, label, attrs, look3 = "outline") {
+  return button({
+    label,
+    keyName: n,
+    keySpoken: false,
+    emphasis: look3 === "primary" || look3 === "unblocks" ? look3 : void 0,
+    quiet: look3 === "quiet",
+    attrs: { ...attrs, "data-option": true, "aria-label": `${n}: ${label}` }
+  });
+}
+function csrfField(context2) {
+  return html2`<input type="hidden" name="csrf" value="${context2.csrf}" />`;
+}
+function claimFields(context2, detail) {
+  return html2`${csrfField(context2)}<input type="hidden" name="claim" value="${detail.claim.attempt}" />`;
+}
+function errorLine(state) {
+  if (!state.error) return "";
+  return html2`<p class="sc-error" role="alert" ${state.field ? html2`data-field="${state.field}"` : ""}>
+		${state.error}
+	</p>`;
+}
+function stopChoice2(n) {
+  return choice(n, "Stop this work\u2026", { type: "button", "data-act": "stop-work" }, "quiet");
+}
+function turnMove(detail) {
+  const { chatId: chatId2, requestId: requestId2 } = detail.work.input;
+  const open = detail.state === "requested" || detail.state === "claimed";
+  return html2`<section class="sc-card" aria-labelledby="work-turn-h">
+		<h2 id="work-turn-h">Chat turn</h2>
+		<p>
+			Core owns this work. A person does not take it.
+			<a href="/chats/${chatId2}/messages/${requestId2}">Open turn ${requestId2} in its chat</a>
+		</p>
+		${open ? html2`<div class="sc-row-btns" data-choose>${stopChoice2(1)}</div>` : outcome(detail)}
+	</section>`;
+}
+function oracleHref(store, detail) {
+  if (detail.work.type === "oracle.permit") return "/permissions";
+  const item = needsYou(store).items.find((each) => each.workId === detail.work.workId);
+  if (!item) return "/";
+  return item.kind === "permission" ? "/permissions" : `/?item=${encodeURIComponent(item.key)}`;
+}
+function oracleMove(store, detail) {
+  if (detail.state === "result") {
+    const usage2 = workUsage(store, detail.work.workId);
+    return html2`<section class="sc-card" aria-labelledby="work-outcome-h">
+			<h2 id="work-outcome-h">Decision</h2>
+			${outcome(detail)}
+			${facts({
+      rows: [
+        ["Model", usage2.observedModels?.join(", ") ?? false],
+        [
+          "Reported cost",
+          usage2.costUsd === void 0 ? false : costText(usage2.costUsd, usage2.costPartial === true)
+        ]
+      ]
+    })}
+		</section>`;
+  }
+  return notice({
+    kind: "info",
+    content: html2`<p>
+			This work is a decision. Decide it in <a href="${oracleHref(store, detail)}">Needs you</a>. The decision
+			takes the work.
+		</p>`
+  });
+}
+function takeMove(context2, detail) {
+  const route2 = detail.route;
+  const you = waitsForPerson(detail);
+  return html2`<section class="sc-card" aria-labelledby="work-take-h">
+		<h2 id="work-take-h">Take this work</h2>
+		${detail.runner?.state === "stranded" ? notice({ kind: "warn", content: strandedText(detail.work.workId) }) : ""}
+		<p>${routeSentence(route2)}</p>
+		<form method="post" action="/work/${detail.work.workId}/take" class="sc-form">
+			${csrfField(context2)}
+			<div class="sc-row-btns" data-choose>
+				${choice(1, "Take this work", {}, you ? "unblocks" : "primary")} ${stopChoice2(2)}
+			</div>
+		</form>
+	</section>`;
+}
+function takeOverMove(context2, detail) {
+  const claim3 = detail.claim;
+  return html2`<section class="sc-card" aria-labelledby="work-take-h">
+		<h2 id="work-take-h">Take over</h2>
+		${notice({
+    kind: "info",
+    content: html2`<p>
+				${claim3.consumer} has this work. The claim ends ${time(claim3.expiresAt, clock(claim3.expiresAt))}.
+			</p>`
+  })}
+		<form method="post" action="/work/${detail.work.workId}/take" class="sc-form">
+			${csrfField(context2)}
+			<input type="hidden" name="over" value="${claim3.attempt}" />
+			<div class="sc-row-btns" data-choose>
+				${choice(1, "Take over", {
+    "data-ask-title": `Take over ${detail.work.workId}?`,
+    "data-ask-text": `Take this work over from ${claim3.consumer}? Their claim ends. Checkmate refuses what they write after this.`,
+    "data-ask-yes": "Take over"
+  })}
+				${stopChoice2(2)}
+			</div>
+		</form>
+	</section>`;
+}
+function checkPanel(store, detail, types) {
+  const { workId, type } = detail.work;
+  const check2 = checkWork(store, workId, null, types);
+  const result = !check2.known ? html2`<p>This version has no completion check for ${type}. It cannot be finished here.</p>` : check2.reasons.length ? html2`<p>The completion check still needs:</p>
+					<ul class="sc-steps">
+						${check2.reasons.map((reason) => html2`<li>${reason}</li>`)}
+					</ul>` : html2`<p>The completion check passes now.</p>`;
+  return html2`<section class="sc-card" aria-labelledby="work-finish-check-h">
+		<h2 id="work-finish-check-h">To finish</h2>
+		${result}
+		<pre class="sc-code">export CHECKMATE_WORK="$(cat .checkmate/claims/${workId})"</pre>
+		<p>Commands in that shell record under this work.</p>
+	</section>`;
+}
+function reportForm(context2, detail, state, now, n) {
+  return html2`<section class="sc-card" aria-labelledby="work-report-h">
+		<h2 id="work-report-h">Report progress</h2>
+		${expiresSoon(detail, now) ? notice({
+    kind: "warn",
+    content: `The claim ends ${duration2(Math.max(0, expiresIn(detail, now)))} from now. Report to renew it.`
+  }) : ""}
+		<form method="post" action="/work/${detail.work.workId}/report" class="sc-form">
+			${claimFields(context2, detail)}
+			<input type="hidden" name="seq" value="${detail.nextSeq}" />
+			${field({ id: "work-report-text", label: "What you are doing", control: textInput({ id: "work-report-text", name: "text", value: state.values.text ?? "", attrs: { maxlength: 500, autocomplete: "off" } }), help: "A report renews the claim." })}
+			<div class="sc-row-btns" data-choose>${choice(n, "Report", {})}</div>
+		</form>
+	</section>`;
+}
+function choiceField(each, state) {
+  return selectField({
+    id: `work-finish-${each.name}`,
+    name: each.name,
+    label: each.label,
+    options: [["", "Not given"], ...each.choices.map((value2) => [value2, words2(value2)])],
+    chosen: state.values[each.name] ?? "",
+    help: each.help
+  });
+}
+function formFields(form, state) {
+  const fields = form ? form.fields : [replyField];
+  return fields.map(
+    (each) => each.choices ? choiceField(each, state) : each.oneLine ? field({
+      id: `work-finish-${each.name}`,
+      label: each.label,
+      control: textInput({
+        id: `work-finish-${each.name}`,
+        name: each.name,
+        value: state.values[each.name] ?? "",
+        attrs: { autocomplete: "off" }
+      }),
+      help: each.help
+    }) : field({
+      id: `work-finish-${each.name}`,
+      label: each.label,
+      control: textArea({
+        id: `work-finish-${each.name}`,
+        name: each.name,
+        rows: form ? 3 : 6,
+        value: state.values[each.name] ?? "",
+        attrs: { autocomplete: "off" }
+      }),
+      help: each.help
+    })
+  );
+}
+function finishAsk(workId) {
+  return {
+    "data-ask-title": `Finish ${workId}?`,
+    "data-ask-text": "Checkmate runs the completion check. When the check passes, the work ends with your reply.",
+    "data-ask-yes": "Finish work"
+  };
+}
+function finishForm(store, context2, detail, state, n) {
+  const { workId, type } = detail.work;
+  const form = workFormOf(type);
+  const intro = form ? html2`<ol class="sc-steps">
+				${form.steps(detail.work, store).map((step) => html2`<li>${step}</li>`)}
+			</ol>` : html2`<p>
+				Checkmate has no form for ${type} yet. Do the work with the CLI under the claim. Then give the reply
+				that its completion check asks for.
+			</p>`;
+  return html2`<section class="sc-card" aria-labelledby="work-finish-h">
+		<h2 id="work-finish-h">Finish</h2>
+		${intro}
+		${state.reasons.length ? notice({
+    kind: "fail",
+    content: html2`<div>
+							<p>The completion check refused the finish. The claim stays yours.</p>
+							<ul class="sc-steps">
+								${state.reasons.map((reason) => html2`<li>${reason}</li>`)}
+							</ul>
+						</div>`
+  }) : ""}
+		<form method="post" action="/work/${workId}/finish" class="sc-form">
+			${claimFields(context2, detail)} ${formFields(form, state)}
+			<div class="sc-row-btns" data-choose>${choice(n, "Finish work", finishAsk(workId), "primary")}</div>
+		</form>
+	</section>`;
+}
+function causeSelect(state) {
+  const chosen = state.values.cause || "refused";
+  return html2`<div class="sc-field">
+		<label class="sc-label" for="work-fail-cause">Cause</label>
+		<select id="work-fail-cause" name="cause">
+			${failCauses.map(
+    (cause) => html2`<option value="${cause}" ${cause === chosen ? html2`selected` : ""}>
+						${failLabels[cause]}
+					</option>`
+  )}
+		</select>
+	</div>`;
+}
+function failSummary(workId) {
+  return `Checkmate records that ${workId} failed, with this cause and these reasons. The work ends.`;
+}
+function failConfirm(context2, detail, state, n) {
+  const { workId } = detail.work;
+  const cause = state.values.cause;
+  return html2`<form method="post" action="/work/${workId}/fail" class="sc-form">
+		${claimFields(context2, detail)}
+		<input type="hidden" name="cause" value="${cause}" />
+		<input type="hidden" name="reasons" value="${state.values.reasons ?? ""}" />
+		<div class="confirm-box">
+			<p class="sc-label">Confirm</p>
+			<p>${failSummary(workId)}</p>
+			<p>${failLabels[cause]}</p>
+			<blockquote>${state.values.reasons ?? ""}</blockquote>
+		</div>
+		<div class="sc-row-btns" data-choose>
+			${choice(n, "Fail work", { name: "confirmed", value: "1" }, "primary")}
+			${button({ label: "Back", attrs: { name: "back", value: "1", formnovalidate: true } })}
+		</div>
+	</form>`;
+}
+function failChoose(context2, detail, state, n) {
+  const { workId } = detail.work;
+  return html2`<form method="post" action="/work/${workId}/fail" class="sc-form" data-verdict-form>
+		${claimFields(context2, detail)} ${causeSelect(state)}
+		${field({ id: "work-fail-reasons", label: "Reason", control: textArea({ id: "work-fail-reasons", name: "reasons", rows: 3, value: state.values.reasons ?? "", attrs: { required: true, "data-rationale": true, "data-missing": "Write at least one reason." } }), help: "Write one reason on each line. Give 1 to 10 reasons." })}
+		<div class="confirm-box" data-confirm hidden>
+			<p class="sc-label">Confirm</p>
+			<p data-confirm-summary></p>
+		</div>
+		<div class="sc-row-btns" data-choose>
+			${choice(n, "Fail work\u2026", {
+    name: "verdict",
+    value: "fail",
+    "data-needs-rationale": true,
+    "data-confirm-label": "Fail work",
+    "data-summary": failSummary(workId)
+  })}
+		</div>
+		<div class="sc-row-btns" data-choose data-confirm-buttons hidden>
+			${choice(n, "Fail work", { name: "confirmed", value: "1", "data-confirm-submit": true }, "primary")}
+			${button({ label: "Back", attrs: { type: "button", "data-confirm-back": true } })}
+		</div>
+	</form>`;
+}
+function failForm(context2, detail, state, n) {
+  return html2`<section class="sc-card" aria-labelledby="work-fail-h">
+		<h2 id="work-fail-h">Fail</h2>
+		${state.confirmFail ? failConfirm(context2, detail, state, n) : failChoose(context2, detail, state, n)}
+	</section>`;
+}
+function releaseForm(context2, detail, state, n) {
+  const { workId } = detail.work;
+  return html2`<section class="sc-card" aria-labelledby="work-release-h">
+		<h2 id="work-release-h">Give this work back</h2>
+		<form method="post" action="/work/${workId}/release" class="sc-form">
+			${claimFields(context2, detail)}
+			${field({ id: "work-release-reason", label: "Reason (optional)", control: textInput({ id: "work-release-reason", name: "reason", value: state.values.reason ?? "", attrs: { maxlength: 500, autocomplete: "off" } }), help: "The work waits for a consumer again." })}
+			<div class="sc-row-btns" data-choose>${choice(n, "Give back", {}, "quiet")} ${stopChoice2(n + 1)}</div>
+		</form>
+	</section>`;
+}
+function earlierRunnerNotice(detail) {
+  return notice({
+    kind: "warn",
+    content: `${earlierRunnerText(detail.work.workId, detail.earlierRunner)} Do not act on the target yet. You can finish after it ends.`
+  });
+}
+function selectField(spec2) {
+  return field({
+    id: spec2.id,
+    label: spec2.label,
+    control: html2`<select id="${spec2.id}" name="${spec2.name}">
+			${spec2.options.map(
+      ([value2, text3]) => html2`<option value="${value2}" ${value2 === spec2.chosen ? html2`selected` : ""}>${text3}</option>`
+    )}
+		</select>`,
+    help: spec2.help
+  });
+}
+var testFieldNames = [
+  "checkAssertion",
+  "checkObserved",
+  "checkAbsent",
+  "checkResult",
+  "checkRequest",
+  "checkReason",
+  "checkEvidence",
+  "closeTest",
+  "closeOutcome",
+  "closeReason",
+  "closeCause",
+  "closeEvidence"
+];
+function runTests(store, detail) {
+  const { runId } = detail.work.input;
+  const run2 = runState(store, runId);
+  const outcomes = runOutcomes(store, runId);
+  const results = runAssertions(store, runId);
+  const tests = run2.plan.tests.filter((test) => run2.request.selectedTestIds.includes(test.id)).map((test) => ({
+    ...test,
+    outcome: outcomes.get(test.id),
+    checks: testAssertions(test),
+    results: testAssertions(test).map((assertion) => results.get(`${test.id}.${assertion.id}`))
+  }));
+  return { runId, finished: run2.finished, tests };
+}
+function resultCellOf(row2) {
+  if (!row2) return statusMark({ state: "waiting", label: "No result" });
+  return html2`${statusMark({ state: row2.result })}
+	${row2.observed === null ? "" : html2`<p class="sc-help">Observed: <code>${row2.observed}</code></p>`}
+	${row2.reason ? html2`<p class="sc-help">${row2.reason}</p>` : ""}`;
+}
+function testMark(test) {
+  if (test.outcome) return statusMark({ state: test.outcome.outcome });
+  return test.results.some(Boolean) ? statusMark({ state: "running" }) : statusMark({ state: "waiting" });
+}
+function testFold(workId, test) {
+  const rows3 = test.checks.map(
+    (assertion, index2) => tableRow({
+      cells: [
+        {
+          content: `${test.id}.${assertion.stepId ? `${assertion.stepId}.` : ""}${assertion.id}`,
+          attrs: { class: "is-mono" }
+        },
+        {
+          content: assertion.expected ?? "None",
+          attrs: { class: assertion.expected ? "is-mono" : "is-muted" }
+        },
+        html2`${assertion.check}
+				${assertion.observe ? html2`<p class="sc-help">Observe: ${assertion.observe}</p>` : ""}`,
+        resultCellOf(test.results[index2])
+      ]
+    })
+  );
+  return fold({
+    key: `work-test:${workId}:${test.id}`,
+    title: html2`${testMark(test)} ${test.id} · ${test.title}`,
+    open: !test.outcome,
+    body: html2`${testSteps({
+      testId: test.id,
+      body: test.body,
+      steps: test.steps?.map(({ assertions: _assertions, ...step }) => step),
+      assertions: []
+    })}
+		${test.outcome?.reason ? html2`<p>Reason: ${test.outcome.reason}</p>` : ""}
+		${rows3.length ? dataTable({
+      columns: ["Assertion", "Expected", "Check", "Result"],
+      rows: rows3,
+      scroll: true,
+      attrs: { class: "is-record", "aria-label": `Assertions of ${test.id}` }
+    }) : html2`<p>This test has no assertions.</p>`}`
+  });
+}
+function testsPanel(detail, run2) {
+  const closed = run2.tests.filter((test) => test.outcome).length;
+  return html2`<section class="sc-card" aria-labelledby="work-tests-h">
+		<h2 id="work-tests-h">Tests of ${run2.runId}</h2>
+		<p>${closed} of ${run2.tests.length} tests closed. <a href="/runs/${run2.runId}">Open ${run2.runId}</a></p>
+		${run2.tests.map((test) => testFold(detail.work.workId, test))}
+	</section>`;
+}
+function openTests(run2) {
+  return run2.tests.filter((test) => !test.outcome);
+}
+function checkForm(context2, detail, state, run2, n) {
+  const tests = openTests(run2);
+  const options5 = tests.flatMap(
+    (test) => test.checks.map((assertion) => {
+      const reference2 = `${test.id}.${assertion.id}`;
+      return [reference2, `${reference2} \xB7 ${assertion.observe ?? assertion.check}`];
+    })
+  );
+  const values = state.values;
+  const requests = tests.some((test) => test.checks.some((assertion) => assertion.request));
+  return html2`<section class="sc-card" aria-labelledby="work-check-h">
+		<h2 id="work-check-h">Record a check</h2>
+		<form method="post" action="/work/${detail.work.workId}/check" class="sc-form">
+			${claimFields(context2, detail)}
+			${selectField({ id: "work-check-assertion", name: "checkAssertion", label: "Assertion", options: options5, chosen: values.checkAssertion ?? "" })}
+			${field({ id: "work-check-observed", label: "Observed value", control: textInput({ id: "work-check-observed", name: "checkObserved", value: values.checkObserved ?? "", attrs: { autocomplete: "off" } }), help: "Give only the value that you saw. Checkmate compares it with the expected value." })}
+			<label class="check"
+				><input type="checkbox" name="checkAbsent" value="1" ${values.checkAbsent ? html2`checked` : ""} />The
+				value is absent</label
+			>
+			${selectField({
+    id: "work-check-result",
+    name: "checkResult",
+    label: "Result",
+    options: [
+      ["", "From the expected value"],
+      ...assertionResults.map((value2) => [value2, words2(value2)])
+    ],
+    chosen: values.checkResult ?? "",
+    help: "Choose a result for an assertion with no expected value. Choose not checked when you did not see the value."
+  })}
+			${requests ? field({ id: "work-check-request", label: "Request", control: textInput({ id: "work-check-request", name: "checkRequest", value: values.checkRequest ?? "", attrs: { autocomplete: "off" } }), help: "Give the request that you sent, for example GET /quote. Only for an assertion that names a request." }) : ""}
+			${field({ id: "work-check-reason", label: "Reason", control: textInput({ id: "work-check-reason", name: "checkReason", value: values.checkReason ?? "", attrs: { autocomplete: "off" } }), help: "Necessary for inconclusive, for not checked, and for a correction of an earlier result." })}
+			${field({ id: "work-check-evidence", label: "Evidence", control: textArea({ id: "work-check-evidence", name: "checkEvidence", rows: 3, value: values.checkEvidence ?? "", attrs: { autocomplete: "off" } }), help: "Paste what you saw: the page text, the response, or the tool output. A result other than not checked needs it." })}
+			<div class="sc-row-btns" data-choose>${choice(n, "Record check", {})}</div>
+		</form>
+	</section>`;
+}
+function closeAsk(workId) {
+  return {
+    "data-ask-title": `Close the test of ${workId}?`,
+    "data-ask-text": "Checkmate records the outcome of the test. A test outcome is final.",
+    "data-ask-yes": "Close test"
+  };
+}
+function closeForm(context2, detail, state, run2, n) {
+  const values = state.values;
+  return html2`<section class="sc-card" aria-labelledby="work-close-h">
+		<h2 id="work-close-h">Close a test</h2>
+		<form method="post" action="/work/${detail.work.workId}/close" class="sc-form">
+			${claimFields(context2, detail)}
+			${selectField({
+    id: "work-close-test",
+    name: "closeTest",
+    label: "Test",
+    options: openTests(run2).map((test) => [test.id, `${test.id} \xB7 ${test.title}`]),
+    chosen: values.closeTest ?? ""
+  })}
+			${selectField({
+    id: "work-close-outcome",
+    name: "closeOutcome",
+    label: "Outcome",
+    options: [["", "From the checks"], ...closeOutcomes.map((value2) => [value2, words2(value2)])],
+    chosen: values.closeOutcome ?? "",
+    help: "The checks give passed, failed, or inconclusive. Choose another outcome only when the test could not run."
+  })}
+			${field({ id: "work-close-reason", label: "Reason", control: textInput({ id: "work-close-reason", name: "closeReason", value: values.closeReason ?? "", attrs: { autocomplete: "off" } }), help: "Necessary for error, blocked, and not run." })}
+			${selectField({
+    id: "work-close-cause",
+    name: "closeCause",
+    label: "Cause",
+    options: [["", "None"], ...closeCauses.map((value2) => [value2, words2(value2)])],
+    chosen: values.closeCause ?? "",
+    help: "Only for not run: the deadline is used up."
+  })}
+			${field({ id: "work-close-evidence", label: "Tool output", control: textArea({ id: "work-close-evidence", name: "closeEvidence", rows: 3, value: values.closeEvidence ?? "", attrs: { autocomplete: "off" } }), help: "Only for error: paste the output of the failed tool." })}
+			<div class="sc-row-btns" data-choose>${choice(n, "Close test", closeAsk(detail.work.workId))}</div>
+		</form>
+	</section>`;
+}
+function ownMove(store, context2, detail, state, types) {
+  const now = Date.now();
+  const waits = detail.earlierRunner !== null;
+  const run2 = detail.work.type === "qa.execute" ? runTests(store, detail) : null;
+  const forms = run2 !== null && !waits && !run2.finished && run2.tests.some((test) => !test.outcome);
+  const n = forms ? 3 : 1;
+  return html2`${waits ? earlierRunnerNotice(detail) : ""} ${checkPanel(store, detail, types)}
+	${run2 ? testsPanel(detail, run2) : ""}
+	${forms && run2 ? html2`${checkForm(context2, detail, state, run2, 1)} ${closeForm(context2, detail, state, run2, 2)}` : ""}
+	${reportForm(context2, detail, state, now, n)} ${waits ? "" : finishForm(store, context2, detail, state, n + 1)}
+	${failForm(context2, detail, state, n + 2)} ${releaseForm(context2, detail, state, n + 3)}`;
+}
+function terminalEvent(detail) {
+  return detail.events.find((event2) => terminalLooks[event2.step]);
+}
+function outcome(detail) {
+  const event2 = terminalEvent(detail);
+  if (!event2) return html2`<p>The work has expired. Checkmate records the expiry at the next check.</p>`;
+  const { step, who, detail: data } = event2;
+  const at3 = time(event2.at, clock(event2.at));
+  if (step === "result")
+    return html2`<p>Finished by ${who}, ${at3}.</p>
+			${codeBlock({ reply: data.reply, completed: data.completed })}`;
+  if (step === "failed")
+    return html2`<p>
+				${who} failed this work, ${at3}:
+				${failLabels[data.cause] ?? String(data.cause)}.
+			</p>
+			<ul class="sc-steps">
+				${data.reasons.map((reason) => html2`<li>${reason}</li>`)}
+			</ul>`;
+  if (step === "expired")
+    return html2`<p>
+			${data.limit === "deadline" ? "The deadline passed" : "The claim ended, and no attempt was left"}, ${at3}.
+		</p>`;
+  return html2`<p>Stopped by ${who}, ${at3}: ${data.reason}</p>`;
+}
+function outcomeMove(detail) {
+  return html2`<section class="sc-card" aria-labelledby="work-outcome-h">
+		<h2 id="work-outcome-h">Outcome</h2>
+		${outcome(detail)}
+	</section>`;
+}
+function move(store, context2, detail, state, types) {
+  const { type, workId } = detail.work;
+  if (isOracleWork(type)) return oracleMove(store, detail);
+  if (type === "assistant.turn") return turnMove(detail);
+  if (!isRouted(type)) return html2`<p>Core owns this work. A person does not take it.</p>`;
+  if (detail.state === "requested") return takeMove(context2, detail);
+  if (detail.state !== "claimed") return outcomeMove(detail);
+  const token = heldToken(store, store.workspace, workId, context2.actor);
+  if (!token) return takeOverMove(context2, detail);
+  return ownMove(store, context2, detail, state, types);
+}
+function items(detail) {
+  const list5 = detail.items ?? [];
+  if (!list5.length) return "renewed the claim";
+  return list5.map((item) => {
+    if (item.kind === "step") return `step ${item.step} ${item.status}`;
+    if (item.kind === "activity") return String(item.text);
+    if (item.kind === "process") return `process ${item.pid}`;
+    return "usage";
+  }).join("; ");
+}
+function requeuedWords(detail) {
+  if (detail.cause === "taken_over") return `taken over by ${detail.by}`;
+  if (detail.cause === "released") return `given back by ${detail.by}${detail.reason ? `: ${detail.reason}` : ""}`;
+  return "claim expired";
+}
+function eventDetail(event2) {
+  const detail = event2.detail;
+  if (event2.step === "claimed") return `${detail.kind}, until ${clock(detail.expiresAt)}`;
+  if (event2.step === "progress") return items(detail);
+  if (event2.step === "requeued") return requeuedWords(detail);
+  if (event2.step === "result") return "the completion check passed";
+  if (event2.step === "failed")
+    return `${failLabels[detail.cause] ?? detail.cause}: ${detail.reasons[0]}`;
+  if (event2.step === "expired") return detail.limit === "deadline" ? "deadline passed" : "claim expired";
+  if (event2.step === "cancelled") return String(detail.reason);
+  if (event2.step === "wait_ended") return "the wait ended";
+  if (event2.step === "lease") return leaseEventWords(detail);
+  return "";
+}
+var leaseLooks = {
+  granted: ["running", "Granted"],
+  waiting: ["waiting", "Waiting"],
+  released: ["not_run", "Released"],
+  refused: ["rejected", "Refused"]
+};
+function leaseMark(state, hold2 = null) {
+  const [look3, label] = state === "released" && hold2 ? ["blocking", "Held"] : leaseLooks[state];
+  return statusMark({ state: look3, label });
+}
+function resourceWords(item) {
+  if (item.kind === slotKind) return "slot";
+  return item.resourceId ? `${item.kind} ${item.resourceId}` : item.kind;
+}
+function unitWords(units) {
+  return units.map((unit) => plural(unit.count, unit.kind)).join(", ");
+}
+var causeWords = {
+  result: "the work finished",
+  failed: "the work failed",
+  cancelled: "the work was stopped",
+  expired: "the claim expired",
+  requeued: "the claim was given back or taken over",
+  released: "the consumer gave it back",
+  need_changed: "the work asked for other resources",
+  prepare_failed: "the prepare command failed"
+};
+function causeText(cause) {
+  return causeWords[cause] ?? cause;
+}
+function leaseTimes(item) {
+  const parts = [
+    item.requestedAt ? html2`asked ${time(item.requestedAt, clock(item.requestedAt))}` : null,
+    item.grantedAt ? html2`granted ${time(item.grantedAt, clock(item.grantedAt))}` : null,
+    item.limitAt ? html2`limit ${time(item.limitAt, clock(item.limitAt))}` : null,
+    item.endedAt ? html2`ended ${time(item.endedAt, clock(item.endedAt))}` : null
+  ].filter((part) => part !== null);
+  return html2`${parts.map((part, index2) => index2 ? html2` · ${part}` : part)}`;
+}
+function holdWithLink(text3, prepareWork2) {
+  const at3 = prepareWork2 ? text3.indexOf(prepareWork2) : -1;
+  if (!prepareWork2 || at3 < 0) return html2`${text3}`;
+  return html2`${text3.slice(0, at3)}<a href="/work/${prepareWork2}">${prepareWork2}</a
+		>${text3.slice(at3 + prepareWork2.length)}`;
+}
+function leaseNote(item, board2) {
+  if (item.state === "waiting") {
+    const waits = board2.waiting.find((each) => each.workId === item.workId && each.claim === item.claim);
+    return waits?.waitsFor.length ? html2`${waits.waitsFor.map((line) => html2`<p>${line}</p>`)}` : "";
+  }
+  const cause = item.cause && !item.hold ? html2`<p>Released: ${causeText(item.cause)}.</p>` : "";
+  return html2`${cause}${item.reasons.map((reason) => html2`<p>${reason}</p>`)}${item.hold && (item.state !== "granted" || item.prepareWork) ? html2`<p>${holdWithLink(item.hold, item.prepareWork)}</p>` : ""}`;
+}
+function leasesSection(store, workId) {
+  const items2 = workLeases(store, workId);
+  if (!items2.length) return "";
+  const board2 = leaseBoard(store);
+  return html2`<section class="sc-sec" aria-labelledby="work-leases-h">
+		<h2 class="sc-sec-h" id="work-leases-h">Leases<b>${items2.length}</b></h2>
+		${dataTable({
+    columns: ["State", "Resource", "Claim", "Times", "Why"],
+    rows: items2.map(
+      (item) => tableRow({
+        attrs: { "data-key": `lease:${item.leaseId}` },
+        cells: [
+          leaseMark(item.state, item.hold),
+          html2`${resourceWords(item)}
+							<span class="sc-muted">of ${item.targetId}/${item.instanceId}</span>`,
+          { content: String(item.claim), attrs: { class: "is-mono" } },
+          { content: leaseTimes(item), attrs: { class: "is-muted" } },
+          leaseNote(item, board2)
+        ]
+      })
+    ),
+    scroll: true,
+    attrs: { "aria-label": "Leases of this work" }
+  })}
+	</section>`;
+}
+function leaseEventWords(detail) {
+  const count2 = Array.isArray(detail.leases) ? detail.leases.length : 0;
+  const limit = typeof detail.limitAt === "string" ? `, until ${clock(detail.limitAt)}` : "";
+  return `${plural(count2, "lease")} granted${limit}`;
+}
+function eventsTable(detail) {
+  return dataTable({
+    columns: ["Time", "Step", "Who", "Detail"],
+    rows: detail.events.map(
+      (event2) => tableRow({
+        cells: [
+          { content: time(event2.at, clock(event2.at)), attrs: { class: "is-mono" } },
+          event2.step,
+          event2.who ?? "Checkmate",
+          { content: eventDetail(event2), attrs: { class: "is-muted" } }
+        ]
+      })
+    ),
+    scroll: true,
+    attrs: { "aria-label": "Events of this work" }
+  });
+}
+function workPage(store, context2, workId, state = emptyWorkState(), types = workTypes) {
+  const detail = workDetail(store, workId);
+  const { work } = detail;
+  const title3 = `${work.type} \xB7 ${work.subject}`;
+  const routed = isRouted(work.type) && !isOracleWork(work.type);
+  const stoppable = (routed || work.type === "assistant.turn") && (detail.state === "requested" || detail.state === "claimed");
+  const crumbs = [
+    ["Activity", "/activity"],
+    [workId, null]
+  ];
+  return {
+    title: title3,
+    section: "activity",
+    subjects: [`work:${workId}`, leasesSubject],
+    status: state.status,
+    crumbs,
+    body: html2`${heading({ title: title3, crumbs })}
+			<div data-region="work-facts">
+				${state.notKept ? notice({
+      kind: "fail",
+      content: `Checkmate recorded your claim, but it could not keep the claim token in .checkmate/claims/${workId}. Take the work over to get a new token.`
+    }) : ""}
+				${workFacts(detail, Date.now())}
+				${fold({ key: `work-input:${workId}`, title: "Input", body: codeBlock(work.input) })}
+			</div>
+			<div data-region="work-leases">${leasesSection(store, workId)}</div>
+			<div data-region="work-move" data-stale-message="${workId} changed. Review it before you send.">
+				<div>
+					<div data-stale-slot></div>
+					${errorLine(state)} ${move(store, context2, detail, state, types)}
+				</div>
+			</div>
+			<div data-region="work-dialogs">${stoppable ? stopWorkDialog(context2, workId, title3) : ""}</div>
+			<section class="sc-sec" aria-labelledby="work-events-h" data-region="work-events">
+				<h2 class="sc-sec-h" id="work-events-h">Events<b>${detail.events.length}</b></h2>
+				${eventsTable(detail)}
+			</section>`
+  };
+}
+
+// plugin/src/ui/screens/activity.ts
+var spec = {
+  path: "/activity",
+  region: "activity",
+  noun: "run",
+  search: "",
+  columns: [{ label: "Started", sort: "started", first: "desc" }],
+  sort: "started",
+  direction: "desc",
+  filters: [],
+  none: ["No run or chat message yet.", "Start a test with Test build\u2026 in a plan, or press / and ask Checkmate."]
+};
+function sentence2(run2) {
+  return run2.outcome;
+}
+function meta(run2, now) {
+  const end = run2.endedAt ? Date.parse(run2.endedAt) : now;
+  const spent = Math.max(0, end - Date.parse(run2.startedAt));
+  return [
+    run2.actor,
+    time(run2.startedAt),
+    run2.running ? html2`<span data-since="${run2.startedAt}">${duration2(spent)}</span>` : duration2(spent),
+    run2.costUsd === null ? null : money(run2.costUsd)
+  ];
+}
+function metaText(run2, now) {
+  const end = run2.endedAt ? Date.parse(run2.endedAt) : now;
+  return [
+    run2.actor,
+    run2.startedAt,
+    duration2(Math.max(0, end - Date.parse(run2.startedAt))),
+    run2.costUsd === null ? null : money(run2.costUsd)
+  ].filter(Boolean).join(" \xB7 ");
+}
+function options2(run2) {
+  const list5 = [];
+  if (run2.stoppable) list5.push(stopOption(run2.explorationId));
+  if (["failed", "stopped", "interrupted"].includes(run2.state) && !run2.running) list5.push(testAgainOption(run2));
+  return list5;
+}
+function tableEntry(entry2) {
+  return tableRow({
+    attrs: {
+      id: entry2.id,
+      "data-row": true,
+      "data-key": entry2.key,
+      "data-href": entry2.href,
+      "data-label": entry2.label
+    },
+    cells: [
+      entry2.mark,
+      { content: html2`<a href="${entry2.href}">${entry2.shownId}</a>`, attrs: { class: "is-mono" } },
+      { content: entry2.title, attrs: { class: "is-title", title: entry2.title } },
+      { content: html2`${entry2.meta} ${entry2.options}`, attrs: { class: "is-muted", title: entry2.metaText } }
+    ]
+  });
+}
+function row(run2, n, now, shape) {
+  const items2 = options2(run2);
+  const title3 = `${run2.planId} \xB7 ${run2.follow ? "Follow-up" : "Test"} ${run2.build}${run2.level && !run2.follow ? ` \xB7 ${run2.level}` : ""}${sentence2(run2) ? ` \xB7 ${sentence2(run2)}` : ""}`;
+  const label = run2.follow ? `${run2.explorationId} follow-up` : run2.explorationId;
+  if (shape === "table")
+    return tableEntry({
+      id: `run-${n}`,
+      key: run2.key,
+      href: `/explorations/${run2.explorationId}`,
+      label,
+      mark: statusMark({ state: run2.state }),
+      shownId: run2.explorationId,
+      title: title3,
+      meta: join26(meta(run2, now), " \xB7 "),
+      metaText: metaText(run2, now),
+      options: optionsBox(items2)
+    });
+  return listRow({
+    id: `run-${n}`,
+    key: run2.key,
+    href: `/explorations/${run2.explorationId}`,
+    label,
+    tag: statusMark({ state: run2.state }),
+    shownId: run2.explorationId,
+    idTitle: run2.explorationId,
+    title: title3,
+    titleText: title3,
+    meta: join26(meta(run2, now), " \xB7 "),
+    metaText: metaText(run2, now),
+    options: optionsBox(items2)
+  });
+}
+function join26(items2, separator2) {
+  const shown3 = items2.filter((item) => item !== null);
+  return html2`${shown3.map((item, index2) => index2 ? html2`${separator2}${item}` : item)}`;
+}
+function chatRow(turn3, n, now, shape) {
+  const start = Date.parse(turn3.startedAt ?? turn3.askedAt);
+  const end = turn3.endedAt ? Date.parse(turn3.endedAt) : now;
+  const spent = isEnded(turn3) ? duration2(Math.max(0, end - start)) : null;
+  const meta2 = [
+    turn3.asker,
+    time(turn3.askedAt),
+    turn3.state === "running" ? html2`<span data-since="${turn3.startedAt}">${duration2(Math.max(0, now - start))}</span>` : spent,
+    turn3.costUsd === null ? null : money(turn3.costUsd)
+  ];
+  const metaText2 = [turn3.asker, turn3.askedAt, spent, turn3.costUsd === null ? null : money(turn3.costUsd)].filter(Boolean).join(" \xB7 ");
+  const title3 = `Chat message \xB7 ${turn3.text.trim().split("\n")[0]}`;
+  const mark2 = statusMark({ state: turn3.state, label: turn3.state === "answered" ? "Completed" : void 0 });
+  if (shape === "table")
+    return tableEntry({
+      id: `chat-row-${n}`,
+      key: `request:${turn3.id}`,
+      href: `/chats/${turn3.conversation}`,
+      label: turn3.id,
+      mark: mark2,
+      shownId: turn3.id,
+      title: title3,
+      meta: join26(meta2, " \xB7 "),
+      metaText: metaText2,
+      options: ""
+    });
+  return listRow({
+    id: `chat-row-${n}`,
+    key: `request:${turn3.id}`,
+    href: `/chats/${turn3.conversation}`,
+    label: turn3.id,
+    tag: mark2,
+    shownId: turn3.id,
+    idTitle: turn3.id,
+    title: title3,
+    titleText: title3,
+    meta: join26(meta2, " \xB7 "),
+    metaText: metaText2
+  });
+}
+var shownWork3 = 100;
+function leaseWords(lease) {
+  return lease ? [`lease ${lease}`] : [];
+}
+function workRow(detail, lease, n, now) {
+  const { work, claim: claim3 } = detail;
+  const title3 = `${work.type} \xB7 ${work.subject}`;
+  const words4 = [
+    claim3 ? claim3.consumer : routeText(detail.route),
+    html2`requested ${ago(work.requestedAt, now)}`,
+    ...claim3 ? claimWords(detail, now) : [],
+    ...leaseWords(lease)
+  ];
+  const metaText2 = [
+    claim3 ? claim3.consumer : routeText(detail.route),
+    `requested ${work.requestedAt}`,
+    ...claim3 ? claimWords(detail, now) : [],
+    ...leaseWords(lease)
+  ].join(" \xB7 ");
+  return tableEntry({
+    id: `work-row-${n}`,
+    key: `work:${work.workId}`,
+    href: `/work/${work.workId}`,
+    label: work.workId,
+    mark: workMark(detail),
+    shownId: work.workId,
+    title: title3,
+    meta: join26(words4, " \xB7 "),
+    metaText: metaText2,
+    options: ""
+  });
+}
+function openWorkSection(store, open, oracle, now) {
+  if (!open.length && !oracle) return "";
+  const hidden4 = open.length - shownWork3;
+  return html2`<section class="sc-sec" aria-labelledby="work-h">
+		<h2 class="sc-sec-h" id="work-h">Open work<b>${open.length}</b></h2>
+		${open.length ? dataTable({
+    columns: ["State", "Work", "What", "Who and when"],
+    rows: open.slice(0, shownWork3).map(
+      (detail, n) => workRow(
+        detail,
+        detail.claim ? claimLease(store, detail.work.workId, detail.claim.attempt) : null,
+        n,
+        now
+      )
+    ),
+    scroll: true,
+    attrs: { "aria-label": "Open work" }
+  }) : ""}
+		${hidden4 > 0 ? html2`<p class="sc-note">${plural(hidden4, "more open work", "more open works")} not shown. Run checkmate work list --open to see all.</p>` : ""}
+		${oracle ? html2`<p class="sc-note">${plural(oracle, "decision waits", "decisions wait")} in <a href="/">Needs you</a>.</p>` : ""}
+	</section>`;
+}
+function leaseRow(id2, key2, workId, cells2) {
+  const href = `/work/${workId}`;
+  return tableRow({
+    attrs: { id: id2, "data-row": true, "data-key": key2, "data-href": href, "data-label": workId },
+    cells: [{ content: html2`<a href="${href}">${workId}</a>`, attrs: { class: "is-mono" } }, ...cells2]
+  });
+}
+function muted(content) {
+  return { content, attrs: { class: "is-muted" } };
+}
+function leaseTable(label, columns, rows3) {
+  if (!rows3.length) return "";
+  return html2`<h3 class="sc-sub-h">${label}<span class="sc-count-n">${rows3.length}</span></h3>
+		${dataTable({ columns, rows: rows3, scroll: true, attrs: { "aria-label": `${label} leases` } })}`;
+}
+function leasesSection2(store, board2, now) {
+  const { held: held2, waiting, refused: refused2 } = board2;
+  const total = held2.length + waiting.length + refused2.length;
+  if (!total) return "";
+  const heldRows = held2.map(
+    (item, n) => leaseRow(`lease-held-${n}`, `lease:${item.leaseId}`, item.workId, [
+      html2`${item.type} · ${item.subject}${item.session ? html2`<br />host session ${item.session}` : ""}`,
+      html2`${resourceWords(item)} of
+			${item.targetId}/${item.instanceId}${item.holds === "held" && !item.prepareWork ? "" : html2`<br />${holdWithLink(item.text, item.prepareWork)}`}`,
+      muted(html2`${item.consumer ?? "unknown"} · ${item.grantedAt ? ago(item.grantedAt, now) : "not granted"}`)
+    ])
+  );
+  const waitingRows2 = waiting.map(
+    (item, n) => leaseRow(`lease-waiting-${n}`, `lease-wait:${item.workId}:${item.claim}`, item.workId, [
+      html2`${item.type} · ${item.subject}`,
+      html2`${unitWords(item.units)} of ${item.targetId}/${item.instanceId}`,
+      html2`${item.position === 1 ? "next" : `position ${item.position}`}${item.waitsFor[0] ? html2` · ${item.waitsFor[0]}` : ""}`,
+      muted(html2`${item.consumer ?? "unknown"} · ${item.since ? ago(item.since, now) : ""}`)
+    ])
+  );
+  const refusedRows = refused2.map(
+    (item, n) => leaseRow(`lease-refused-${n}`, `lease:${item.leaseId}`, item.workId, [
+      html2`${item.type} · ${item.subject}`,
+      html2`${item.cause ? `${causeText(item.cause)}: ` : ""}${item.reasons.join(" ")}`,
+      muted(item.endedAt ? ago(item.endedAt, now) : "")
+    ])
+  );
+  return html2`<section class="sc-sec" aria-labelledby="leases-h">
+		<h2 class="sc-sec-h" id="leases-h">Leases<b>${total}</b></h2>
+		${leaseTable("Held", ["Work", "What", "Resource", "Who and since"], heldRows)}
+		${leaseTable("Waiting", ["Work", "What", "Asks for", "Why it waits", "Who and since"], waitingRows2)}
+		${leaseTable("Refused", ["Work", "What", "Reasons", "When"], refusedRows)}
+	</section>`;
+}
+function activityPage(store, context2, params, defaults) {
+  const state = listState(params, spec);
+  const runs = allRuns(store);
+  const entries2 = [
+    ...runs.map((run2) => ({
+      at: run2.startedAt,
+      running: run2.running,
+      render: (n2, now2, shape) => row(run2, n2, now2, shape),
+      run: run2
+    })),
+    ...allRequests(store).map((turn3) => ({
+      at: turn3.askedAt,
+      running: turn3.state === "running" || turn3.state === "waiting",
+      render: (n2, now2, shape) => chatRow(turn3, n2, now2, shape),
+      run: null
+    }))
+  ].sort((a, b) => Number(b.running) - Number(a.running) || b.at.localeCompare(a.at));
+  const lastPage = Math.max(1, Math.ceil(entries2.length / state.size));
+  const shown3 = { ...state, page: Math.min(state.page, lastPage) };
+  const page2 = { rows: entries2.slice((shown3.page - 1) * shown3.size, shown3.page * shown3.size) };
+  const now = Date.now();
+  const { open, decisions: oracle } = openWorkDetails(store, new Date(now));
+  const waiting = context2.queueCount;
+  const running3 = page2.rows.filter((entry2) => entry2.running);
+  const earlier = page2.rows.filter((entry2) => !entry2.running);
+  let n = 0;
+  const total = entries2.length;
+  const first = total ? (shown3.page - 1) * shown3.size + 1 : 0;
+  const last = Math.min(total, shown3.page * shown3.size);
+  const planIds = [...new Set(page2.rows.flatMap((entry2) => entry2.run ? [entry2.run.planId] : []))];
+  const choices2 = planIds.flatMap((planId) => asList(instanceChoice(store, planId)));
+  const dialogs = html2`${testDialog(context2, null, { build: "", level: "normal", since: "", until: "", repo: "" }, defaults.build, choices2)}
+	${page2.rows.flatMap((entry2) => entry2.run?.stoppable ? [stopDialog(context2, entry2.run)] : [])}`;
+  return {
+    title: "Activity",
+    section: "activity",
+    subjects: ["*"],
+    address: listHref(spec, shown3),
+    ...pageTrail(spec, shown3, total, "Activity"),
+    body: html2`${heading({
+      title: "Activity",
+      sub: "Open work, tests, follow-ups, and chat messages. Open an entry to see its work, run, or chat.",
+      actions: metrics({
+        items: [
+          { value: open.length, name: "open work", waitsOnYou: open.some(waitsForPerson) },
+          { value: running3.length, name: "running", waitsOnYou: false },
+          { value: waiting, name: "wait on you", waitsOnYou: waiting > 0 }
+        ]
+      })
+    })}
+			<div class="sc-stack is-loose" data-region="activity" data-list-region>
+				${openWorkSection(store, open, oracle, now)} ${leasesSection2(store, leaseBoard(store), now)}
+				${running3.length ? html2`<section class="sc-sec" aria-labelledby="running-h">
+								<h2 class="sc-sec-h" id="running-h">Running now<b>${running3.length}</b></h2>
+								<div class="sc-list activity" role="list" aria-label="Running now" data-list>
+									${running3.map((entry2) => entry2.render(n++, now, "row"))}
+								</div>
+							</section>` : ""}
+				<section class="sc-sec" aria-labelledby="earlier-h">
+					<h2 class="sc-sec-h" id="earlier-h">Earlier<b>${earlier.length}</b></h2>
+					<p class="sc-note" data-list-count role="status">
+						${total ? `Showing ${first}\u2013${last} of ${plural(total, "entry", "entries")}.` : ""}
+					</p>
+					${earlier.length ? dataTable({
+      columns: ["State", "Session", "What", "Who and how long"],
+      rows: earlier.map((entry2) => entry2.render(n++, now, "table")),
+      scroll: true,
+      attrs: { "aria-label": "Earlier runs and chat messages" }
+    }) : total ? "" : emptyNotice({ what: spec.none[0], next: spec.none[1] })}
+					${total ? pager(spec, shown3, total) : ""}
+				</section>
+			</div>
+			<div data-region="activity-dialogs">${dialogs}</div>`
+  };
+}
+
+// plugin/src/ui/components/drawer.ts
+function closeButton({ href }) {
+  return button({ label: "Close", href, keyName: "Esc", quiet: true, attrs: { "data-close": true } });
+}
+function drawer({ back, key: key2, path, slot, head, body }) {
+  return html2`<aside
+		class="sc-drawer"
+		aria-labelledby="record-title"
+		data-drawer
+		data-back="${back}"
+		data-region="record"
+		data-key="${key2}"
+	>
+		<div class="sc-drawer-head">
+			<p class="sc-crumb">${path}</p>
+			${closeButton({ href: back })}
+		</div>
+		<div class="sc-drawer-body">${slot} ${head} ${body}</div>
+	</aside>`;
+}
+function drawerHead({ label, tags: tags3, title: title3, titleText, facts: facts2 = "", options: options5 = [], onOwnPage = false }) {
+  const heading3 = onOwnPage ? html2`<h1
+				id="record-title"
+				class="sc-drawer-title"
+				${titleText === void 0 ? "" : html2`title="${titleText}"`}
+			>
+				${title3}
+			</h1>` : html2`<h2 id="record-title" class="sc-drawer-title">${title3}</h2>`;
+  return html2`<section class="sc-drawer-top" tabindex="-1" data-sub data-label="${label}">
+		<div class="sc-drawer-id">${tags3}</div>
+		${heading3} ${options5.length ? html2`<div class="sc-opts" aria-label="Options">${options5}</div>` : ""} ${facts2}
+	</section>`;
 }
 
 // plugin/src/ui/screens/chat-message.ts
@@ -54644,7 +54723,7 @@ function chatMessagePage(store, context2, request3) {
       ["return", chat]
     ]
   );
-  const options4 = !ended ? [
+  const options5 = !ended ? [
     formOption(
       context2,
       `/requests/${requestId2}/stop`,
@@ -54752,7 +54831,7 @@ function chatMessagePage(store, context2, request3) {
 			<section class="sc-opt-section" aria-labelledby="options-title" data-key="options:${requestId2}">
 				<h2 class="sc-card-h" id="options-title">Options</h2>
 				<ol class="sc-ask-list asks">
-					${options4.map((option) => html2`<li>${option}</li>`)}
+					${options5.map((option) => html2`<li>${option}</li>`)}
 				</ol>
 			</section>
 		</div>`
@@ -55018,20 +55097,20 @@ function history(store, context2, chat, back) {
 		${chat.turns.map((item, index2) => turn(store, item, context2, index2 + 1, back))}
 	</div>`;
 }
-function thread(store, context2, env, chat, options4) {
+function thread(store, context2, env, chat, options5) {
   return html2`<section class="sc-chat-main" aria-label="Current conversation">
 		<header class="sc-chat-head">
-			<a class="sc-chat-back" href="${options4.list}">${glyph("\u2190")} All chats</a>
+			<a class="sc-chat-back" href="${options5.list}">${glyph("\u2190")} All chats</a>
 			<div class="sc-chat-title">
 				<h2>${title(chat.turns[0].text)}</h2>
 				<p class="sc-chat-cost" data-region="chat-cost">
 					Chat cost ${costText(chat.costUsd, chat.costPartial)}
 				</p>
 			</div>
-			${options4.origin ? origin(chat.turns[0]) : ""}
+			${options5.origin ? origin(chat.turns[0]) : ""}
 		</header>
-		${history(store, context2, chat, options4.back)}
-		${composer({ csrf: context2.csrf, action: options4.action, selection: chatSelection(store, env, chat), back: options4.back })}
+		${history(store, context2, chat, options5.back)}
+		${composer({ csrf: context2.csrf, action: options5.action, selection: chatSelection(store, env, chat), back: options5.back })}
 	</section>`;
 }
 function newThread(context2, action2, selection, list5, screen = "", back = "") {
@@ -55043,10 +55122,10 @@ function newThread(context2, action2, selection, list5, screen = "", back = "") 
 		${composer({ csrf: context2.csrf, action: action2, selection, screen, back })}
 	</section>`;
 }
-function planChat(store, context2, env, options4) {
-  const { path, chats, chat, fresh } = options4;
-  const address = (key2 = "", value2 = "") => {
-    const params = new URLSearchParams(options4.params);
+function planChat(store, context2, env, options5) {
+  const { path, chats, chat, fresh } = options5;
+  const address2 = (key2 = "", value2 = "") => {
+    const params = new URLSearchParams(options5.params);
     params.delete("chat");
     params.delete("newChat");
     if (/^(chat|request):/.test(params.get("at") ?? "")) params.delete("at");
@@ -55055,10 +55134,10 @@ function planChat(store, context2, env, options4) {
     const query = params.toString();
     return query ? `${path}?${query}` : path;
   };
-  const list5 = address("chat", "list");
-  const newChat = address("newChat", "1");
+  const list5 = address2("chat", "list");
+  const newChat = address2("newChat", "1");
   return {
-    back: chat || fresh ? list5 : address(),
+    back: chat || fresh ? list5 : address2(),
     body: html2`<section
 			class="sc-chat-plan"
 			aria-label="Plan chats"
@@ -55067,7 +55146,7 @@ function planChat(store, context2, env, options4) {
 			${heading({
       title: "Plan chats",
       crumbs: [
-        ["Plan", address()],
+        ["Plan", address2()],
         [decodeURIComponent(path.slice("/plans/".length)), null]
       ]
     })}
@@ -55076,13 +55155,13 @@ function planChat(store, context2, env, options4) {
       newChat,
       chatList(
         chats,
-        (item) => address("chat", item.id),
+        (item) => address2("chat", item.id),
         html2`<p class="sc-help">No chats yet.</p>`,
         chat?.id
       ),
       chat ? thread(store, context2, env, chat, {
         list: list5,
-        back: address("chat", chat.id),
+        back: address2("chat", chat.id),
         action: `${path}/chats/${encodeURIComponent(chat.id)}/turns`
       }) : fresh ? newThread(context2, `${path}/chats`, chatPreferences(store, env), list5, "", newChat) : void 0
     )}
@@ -55127,7 +55206,7 @@ function testerCard({
   phase,
   line,
   stats,
-  options: options4 = "",
+  options: options5 = "",
   done = false,
   attrs
 }) {
@@ -55146,7 +55225,7 @@ function testerCard({
 		<a class="sc-tcard-id" href="${href}" tabindex="-1">${label}</a>
 		<div class="sc-tcard-top">${mark2}<span class="sc-tcard-phase">${phase}</span></div>
 		<span class="sc-tcard-line">${line}</span>
-		<div class="sc-tcard-stats">${stats.map((stat) => html2`<span>${stat}</span>`)} ${options4}</div>
+		<div class="sc-tcard-stats">${stats.map((stat) => html2`<span>${stat}</span>`)} ${options5}</div>
 	</article>`;
 }
 function timeline({ label, events }) {
@@ -55703,14 +55782,14 @@ function savedFiles(store, live, item) {
     })
   );
 }
-function summaryDetail(store, live, crumbs, options4) {
+function summaryDetail(store, live, crumbs, options5) {
   const merged = live.state === "completed" || live.claims.length + live.questions.length > 0;
   const files3 = live.explorers.flatMap(
     (item) => fileOpeners(live, item).map(
       (file) => html2`<li>${item.explorer}: ${viewLink(file.opener, file.label, void 0, "tap")}</li>`
     )
   );
-  return html2`${crumbs} ${options4} ${rawSection(store, live, live.unmerged)}
+  return html2`${crumbs} ${options5} ${rawSection(store, live, live.unmerged)}
 		<section aria-labelledby="claims-title">
 			<h3 class="sc-card-h" id="claims-title">Claims <span class="sc-count-n">${live.claims.length}</span></h3>
 			${merged ? claimLinks(live.planId, live.claims) : html2`<p class="sc-empty is-line">The claims show when the exploration is completed.</p>`}
@@ -56149,10 +56228,10 @@ function entryField(id2, name2, label, help3, extra = {}, value2 = "") {
     helpId: `${id2}-help`
   });
 }
-function choice2(name2, label, options4, checked) {
+function choice2(name2, label, options5, checked) {
   return html2`<fieldset class="sc-radios" role="radiogroup" data-choice="${name2}">
 		<legend class="sc-label">${label}</legend>
-		${options4.map(
+		${options5.map(
     ([value2, text3, note], index2) => html2`<label class="sc-radio" title="${note}"
 					><input
 						type="radio"
@@ -56540,55 +56619,193 @@ function emptyRecord(explorationId, requestId2) {
   };
 }
 
-// plugin/src/ui/screens/plan-edit.ts
-function words3(values) {
-  return values.split(/[\s,]+/).map((value2) => value2.trim()).filter(Boolean);
+// plugin/src/ui/components/list-editor.ts
+function listItem({ title: title3, body, base: base2, noun, fixed = false, summary }) {
+  const moves = html2`<button type="button" class="sc-btn is-quiet is-inline" data-item-move="-1" title="Alt+↑">
+			Move up
+		</button>
+		<button type="button" class="sc-btn is-quiet is-inline" data-item-move="1" title="Alt+↓">Move down</button>`;
+  const folded = summary !== void 0;
+  const head = folded ? html2`<button
+				type="button"
+				class="sc-list-ed-toggle"
+				data-fold-toggle
+				aria-expanded="false"
+				title="→ opens, ← closes"
+			>
+				<span class="sc-list-ed-title" data-item-title>${title3}</span>
+				<span class="sc-list-ed-sum" data-item-summary>${summary}</span>
+			</button>` : html2`<span class="sc-list-ed-title" data-item-title>${title3}</span>`;
+  return html2`<li
+		class="sc-list-ed-item"
+		data-item
+		data-noun="${noun}"
+		${folded ? html2`data-fold` : ""}
+		${base2 === void 0 ? "" : html2`data-base="${JSON.stringify(base2)}"`}
+	>
+		<div class="sc-list-ed-h">
+			${head}
+			<span class="sc-list-ed-btns">
+				${fixed ? "" : moves}
+				<button type="button" class="sc-btn is-quiet is-inline" data-item-remove title="Alt+Delete">
+					Remove
+				</button>
+			</span>
+		</div>
+		${folded ? html2`<div class="sc-list-ed-body" data-item-body>${body}</div>` : body}
+	</li>`;
 }
-function checkKind(value2, fallback) {
-  return value2 === "deterministic" || value2 === "agent_observation" ? value2 : fallback;
+function listEditor({ name: name2, label, items: items2, template, add, scalar = false, keyBy, help: help3 }) {
+  return html2`<div
+		class="sc-list-ed"
+		data-list="${name2}"
+		${scalar ? html2`data-scalar` : ""}
+		${keyBy ? html2`data-key-by="${keyBy}"` : ""}
+	>
+		<p class="sc-label">${label} <span class="sc-count-n" data-list-count>${items2.length}</span></p>
+		${help3 ? html2`<p class="sc-help">${help3}</p>` : ""}
+		<ol class="sc-list-ed-items" data-items>
+			${items2}
+		</ol>
+		<template data-template>${template}</template>
+		<div class="sc-row-btns">
+			<button type="button" class="sc-btn is-inline" data-list-add title="Alt+Enter">${add}</button>
+		</div>
+	</div>`;
 }
-function candidateFromForm(base2, form) {
-  const text3 = (name2, fallback) => (form.get(name2) ?? fallback).trim();
-  const covered = new Set(form.getAll("cover"));
-  return {
-    requirements: base2.requirements.map((requirement, i) => ({
-      ...requirement,
-      text: text3(`r${i}.text`, requirement.text),
-      source: text3(`r${i}.source`, requirement.source)
-    })),
-    tests: base2.tests.map((test, i) => ({
-      ...test,
-      title: text3(`t${i}.title`, test.title),
-      capability: text3(`t${i}.capability`, test.capability),
-      operations: words3(form.get(`t${i}.operations`) ?? test.operations.join(", ")),
-      dependsOn: words3(form.get(`t${i}.dependsOn`) ?? test.dependsOn.join(", ")),
-      body: text3(`t${i}.body`, test.body),
-      requirementIds: base2.requirements.filter((requirement) => covered.has(`${test.id} ${requirement.id}`)).map((requirement) => requirement.id),
-      assertions: test.assertions.map((assertion, j) => ({
-        ...assertion,
-        check: text3(`t${i}.a${j}.check`, assertion.check),
-        checkKind: checkKind(form.get(`t${i}.a${j}.kind`), assertion.checkKind)
-      }))
-    })),
-    gaps: base2.gaps
+
+// plugin/src/ui/record-form.ts
+function pathField({
+  id: id2,
+  label,
+  path,
+  value: value2,
+  type,
+  rows: rows3,
+  list: list5,
+  help: help3,
+  required,
+  readonly,
+  next,
+  attrs
+}) {
+  const shown3 = value2 === null || value2 === void 0 ? "" : String(value2);
+  const hooks = {
+    "data-path": path,
+    "data-type": type && type !== "text" ? type : void 0,
+    "data-next-id": next,
+    list: list5,
+    required,
+    readonly,
+    autocomplete: "off",
+    ...attrs
   };
+  const control = rows3 ? textArea({ id: id2, name: "", rows: rows3, value: shown3, attrs: hooks }) : textInput({ id: id2, value: shown3, attrs: { ...hooks, inputmode: type === "int" ? "numeric" : void 0 } });
+  return field({ id: id2, label, control, help: help3 });
 }
-function emptyField(base2, form) {
-  const fields = [
-    ...base2.requirements.flatMap((requirement, i) => [
-      [`r${i}.text`, `${requirement.id} Text`],
-      [`r${i}.source`, `${requirement.id} Source`]
-    ]),
-    ...base2.tests.flatMap((test, i) => [
-      [`t${i}.title`, `${test.id} Title`],
-      [`t${i}.capability`, `${test.id} Capability`],
-      [`t${i}.body`, `${test.id} Body`],
-      ...test.assertions.map((assertion, j) => [`t${i}.a${j}.check`, `${assertion.id}`])
-    ])
-  ];
-  const found = fields.find(([name2]) => form.has(name2) && !form.get(name2).trim());
-  return found ? { name: found[0], label: found[1] } : null;
+function pathSelect({
+  id: id2,
+  label,
+  path,
+  value: value2,
+  options: options5
+}) {
+  return field({
+    id: id2,
+    label,
+    control: html2`<select class="sc-input" id="${id2}" data-path="${path}">
+			${options5.map(
+      ([option, text3]) => html2`<option value="${option}" ${option === value2 ? html2`selected` : ""}>${text3}</option>`
+    )}
+		</select>`
+  });
 }
+function pathCheck({ id: id2, label, path, checked }) {
+  return html2`<div class="sc-field">
+		<label class="sc-check" for="${id2}"
+			><input type="checkbox" id="${id2}" data-path="${path}" data-type="bool" ${checked ? html2`checked` : ""} />
+			${label}</label
+		>
+	</div>`;
+}
+function dataList(id2, values) {
+  return html2`<datalist id="${id2}">
+		${[...new Set(values)].map((value2) => html2`<option value="${value2}"></option>`)}
+	</datalist>`;
+}
+function actorField2(context2, id2) {
+  if (context2.actor) return html2`<p class="sc-help">Saving as <strong>${context2.actor}</strong>.</p>`;
+  return field({
+    id: id2,
+    label: "Your name",
+    control: textInput({
+      id: id2,
+      name: "actor",
+      attrs: { required: true, maxlength: actorLimit, autocomplete: "name", "data-actor": true }
+    }),
+    help: "Checkmate records it with the edit."
+  });
+}
+function recordForm({ context: context2, kind, id: id2, action: action2, input, base: base2, next, body, save: save2, cancel, label }) {
+  return html2`<form
+		class="edit-form sc-form"
+		id="${id2}"
+		action="${action2}"
+		aria-label="${label}"
+		data-edit-form
+		data-record="${kind}"
+		data-input="${JSON.stringify(input)}"
+		data-next="${next}"
+		${base2 === void 0 ? "" : html2`data-base="${JSON.stringify(base2)}"`}
+	>
+		<input type="hidden" name="csrf" value="${context2.csrf}" />
+		<div data-record-status></div>
+		${body}
+		<div class="edit-save">
+			<div class="sc-row-btns">
+				${button({ label: save2, emphasis: "primary", keyName: "Ctrl+Enter", attrs: { type: "submit" } })}
+				${cancel ? formButton({ label: "Cancel", href: cancel }) : ""}
+			</div>
+			${actorField2(context2, `${id2}-actor`)}
+		</div>
+	</form>`;
+}
+function recordAction({ action: action2, kind, id: id2, targetId, after, label, n }) {
+  const name2 = targetId ? `${targetId}/${id2}` : id2;
+  const text3 = label ?? { archive: "Archive", unarchive: "Unarchive", delete: "Delete" }[action2];
+  return button({
+    label: text3,
+    keyName: n,
+    keySpoken: false,
+    quiet: action2 === "delete",
+    attrs: {
+      type: "button",
+      title: `${text3} ${name2}`,
+      "aria-label": n ? `${n}: ${text3} ${name2}` : `${text3} ${name2}`,
+      "data-option": n ? true : void 0,
+      "data-record-action": action2,
+      "data-record-kind": kind,
+      "data-record-id": id2,
+      "data-record-target": targetId,
+      "data-record-after": after
+    }
+  });
+}
+function recordRow({
+  key: key2,
+  label,
+  title: title3,
+  note,
+  actions: actions2
+}) {
+  return html2`<div class="sc-record-row" data-row data-key="${key2}" data-label="${label}">
+		<strong>${title3}</strong>
+		<span class="sc-muted">${note}</span>
+		<span class="sc-row-btns">${actions2}</span>
+	</div>`;
+}
+
+// plugin/src/ui/screens/plan-edit.ts
 function candidateJson(candidate) {
   return JSON.stringify(candidate, null, 2);
 }
@@ -56606,15 +56823,13 @@ function removedTests(base2, candidate) {
   const kept = new Set(tests.map((test) => test?.id));
   return base2.tests.map((test) => test.id).filter((id2) => !kept.has(id2));
 }
-function ownChanges(form, fresh) {
+function ownChanges(form) {
   if (form.get("mode") === "remove") return `${form.get("test") ?? ""}: removed`;
   const json = form.get("json") ?? "";
   try {
-    const orig = JSON.parse(form.get("orig") ?? "");
-    if (form.get("mode") === "json") return changeLines(orig, JSON.parse(json));
-    return changeLines(orig, candidateFromForm(orig, form));
+    return changeLines(JSON.parse(form.get("orig") ?? ""), JSON.parse(json));
   } catch {
-    return form.get("mode") === "json" ? json : changeLines(fresh, candidateFromForm(fresh, form));
+    return json;
   }
 }
 function unsavedPanel(unsaved) {
@@ -56637,101 +56852,280 @@ function removalField(state) {
 		<textarea id="removal" name="rationale" rows="2" aria-describedby="removal-help">${state.rationale}</textarea>
 	</div>`;
 }
-function inputField(label, name2, value2, help3 = "") {
-  return field({ id: name2, label, control: textInput({ id: name2, name: name2, value: value2 }), help: help3 || void 0 });
-}
-function areaField(label, name2, value2, rows3, help3 = "") {
-  return field({ id: name2, label, control: textArea({ id: name2, name: name2, rows: rows3, value: value2 }), help: help3 || void 0 });
-}
-function requirementFields(requirement, i) {
-  return html2`<fieldset class="edit-card" id="edit-${requirement.id}">
-		<legend class="sc-mono">${requirement.id}</legend>
-		${areaField("Text", `r${i}.text`, requirement.text, 2)}
-		${inputField("Source", `r${i}.source`, requirement.source, "Where the requirement comes from.")}
-	</fieldset>`;
-}
-function testFields(test, i) {
-  return html2`<fieldset class="edit-card" id="edit-${test.id}">
-		<legend><span class="sc-mono">${test.id}</span> ${test.title}</legend>
-		${inputField("Title", `t${i}.title`, test.title)}
-		<div class="edit-row">
-			${inputField("Capability", `t${i}.capability`, test.capability)}
-			${inputField("Operations", `t${i}.operations`, test.operations.join(", "), "Separate with commas.")}
-		</div>
-		${inputField(
-    "Depends on",
-    `t${i}.dependsOn`,
-    test.dependsOn.join(", "),
-    "Test IDs, separated with commas. Use plan:T1 for a test in another plan."
-  )}
-		${areaField("Body", `t${i}.body`, test.body, 2)}
-		<div class="sc-field">
-			<p class="sc-label">Assertions</p>
-			${test.assertions.length ? html2`<ul class="edit-asrs">
-							${test.assertions.map(
-    (assertion, j) => html2`<li>
-										<label class="aid" for="t${i}.a${j}.check">${assertion.id}</label>
-										<textarea id="t${i}.a${j}.check" name="t${i}.a${j}.check" rows="1">
-${assertion.check}</textarea>
-										<label class="sc-sr" for="t${i}.a${j}.kind"
-											>Check kind of ${assertion.id}</label
-										>
-										<select id="t${i}.a${j}.kind" name="t${i}.a${j}.kind">
-											${["deterministic", "agent_observation"].map(
-      (kind) => html2`<option
-														value="${kind}"
-														${kind === assertion.checkKind ? html2`selected` : ""}
-													>
-														${kind.replace("_", " ")}
-													</option>`
-    )}
-										</select>
-									</li>`
-  )}
-						</ul>` : html2`<p class="sc-help">No assertions. Add them in the JSON editor.</p>`}
-		</div>
-	</fieldset>`;
-}
-function coverageMatrix(candidate) {
-  return dataTable({
-    columns: ["Requirement", ...candidate.tests.map((test) => ({ label: test.id, attrs: { class: "is-mono" } }))],
-    scroll: true,
-    attrs: { class: "is-matrix" },
-    rows: candidate.requirements.map(
-      (requirement) => html2`<tr>
-					<th scope="row">
-						<span class="sc-mono">${requirement.id}</span>
-						<span class="sc-muted sc-note matrix-text">${requirement.text}</span>
-					</th>
-					${candidate.tests.map(
-        (test) => html2`<td>
-								<label class="cell-check"
-									><input
-										type="checkbox"
-										name="cover"
-										value="${test.id} ${requirement.id}"
-										aria-label="${test.id} covers ${requirement.id}"
-										${test.requirementIds.includes(requirement.id) ? html2`checked` : ""}
-								/></label>
-							</td>`
-      )}
-				</tr>`
-    )
+var checkKinds = [
+  ["agent_observation", "agent observation"],
+  ["deterministic", "deterministic"]
+];
+function idField(id2, value2, prefix2, known) {
+  return pathField({
+    id: id2,
+    label: "ID",
+    path: "id",
+    value: value2,
+    next: prefix2,
+    readonly: known,
+    required: true,
+    attrs: { pattern: "[A-Za-z0-9][A-Za-z0-9_\\-]{0,95}" }
   });
 }
-function hidden4(context2, sha256, mode, orig) {
+function assertionItem(at3, assertion) {
+  const id2 = `${at3}-a`;
+  return listItem({
+    noun: "assertion",
+    fixed: true,
+    title: assertion ? assertion.id : "New assertion",
+    base: assertion ?? void 0,
+    body: html2`<div class="sc-list-ed-fields">
+				${idField(`${id2}-id`, assertion?.id ?? "", "A", Boolean(assertion))}
+				${pathSelect({ id: `${id2}-kind`, label: "Check kind", path: "checkKind", value: assertion?.checkKind ?? "agent_observation", options: checkKinds })}
+				${pathField({ id: `${id2}-expected`, label: "Expected value", path: "expected", value: assertion?.expected, help: "For a deterministic check." })}
+			</div>
+			${pathField({ id: `${id2}-check`, label: "Check", path: "check", value: assertion?.check, rows: 2, required: true })}`
+  });
+}
+function assertionList(at3, assertions, label) {
+  return listEditor({
+    name: "assertions",
+    label,
+    add: "Add assertion",
+    items: assertions.map((assertion, i) => assertionItem(`${at3}-a${i}`, assertion)),
+    template: assertionItem(`${at3}-a__i__`, null)
+  });
+}
+function stepSummary(step) {
+  const place = [step?.target, step?.instance].filter(Boolean).join(" \xB7 ");
+  const role = step?.accountRole?.label;
+  return html2`<span class="sc-list-ed-sum-text">${step?.body.split("\n")[0] ?? ""}</span>
+		${place ? html2`<span class="sc-chip">${place}</span>` : ""}
+		${role ? html2`<span class="sc-chip is-solid">${role}</span>` : ""}
+		<span>${plural(step?.assertions?.length ?? 0, "assertion")}</span>`;
+}
+function stepItem(at3, step) {
+  const role = step?.accountRole;
+  return listItem({
+    noun: "step",
+    title: step ? step.id : "New step",
+    summary: stepSummary(step),
+    base: step ?? void 0,
+    body: html2`<div class="sc-list-ed-fields">
+				${idField(`${at3}-id`, step?.id ?? "", "S", Boolean(step))}
+				${pathField({ id: `${at3}-target`, label: "Target", path: "target", value: step?.target, list: "edit-targets", help: "Empty uses the target of the run." })}
+				${pathField({ id: `${at3}-instance`, label: "Instance", path: "instance", value: step?.instance, list: "edit-instances", help: "Empty uses the instance of the run.", attrs: { "data-list-by-target": "" } })}
+				${pathField({ id: `${at3}-role`, label: "Account role", path: "accountRole.label", value: role?.label, list: "edit-roles", help: "A test user, for example buyer.", attrs: { "data-list-gather": "" } })}
+				${pathField({ id: `${at3}-kind`, label: "Role resource kind", path: "accountRole.kind", value: role?.kind, list: "edit-kinds", help: "Empty is account." })}
+			</div>
+			${pathField({ id: `${at3}-body`, label: "Step", path: "body", value: step?.body, rows: 2, required: true })}
+			${assertionList(at3, step?.assertions ?? [], "Assertions of the step")}`
+  });
+}
+function testItem(at3, test) {
+  return listItem({
+    noun: "test",
+    title: test ? `${test.id} ${test.title}` : "New test",
+    base: test ?? void 0,
+    body: html2`<div class="sc-list-ed-fields">
+				${idField(`${at3}-id`, test?.id ?? "", "T", Boolean(test))}
+				${pathField({ id: `${at3}-title`, label: "Title", path: "title", value: test?.title, required: true })}
+				${pathField({ id: `${at3}-capability`, label: "Capability", path: "capability", value: test?.capability, required: true })}
+				${pathField({ id: `${at3}-operations`, label: "Operations", path: "operations", type: "words", value: test?.operations.join(", "), help: "Separate with commas." })}
+				${pathField({ id: `${at3}-rules`, label: "Rules", path: "requirementIds", type: "words", value: test?.requirementIds.join(", "), help: "The rule IDs that the test covers." })}
+				${pathField({ id: `${at3}-depends`, label: "Depends on", path: "dependsOn", type: "words", value: test?.dependsOn.join(", "), help: "Test IDs. Use plan:T1 for another plan." })}
+			</div>
+			${pathField({ id: `${at3}-body`, label: "Body", path: "body", value: test?.body, rows: 4, required: true, help: "Plain text, Given/When/Then, or a Markdown table. The plan shows it as Markdown." })}
+			${listEditor({
+      name: "steps",
+      label: "Steps",
+      add: "Add step",
+      help: "In order. A step can use another target, instance, or test user.",
+      items: (test?.steps ?? []).map((step, i) => stepItem(`${at3}-s${i}`, step)),
+      template: stepItem(`${at3}-s__i__`, null)
+    })}
+			${assertionList(at3, test?.assertions ?? [], "Assertions of the test")}`
+  });
+}
+function ruleItem(at3, rule) {
+  return listItem({
+    noun: "rule",
+    title: rule ? rule.id : "New rule",
+    base: rule ?? void 0,
+    body: html2`<div class="sc-list-ed-fields">
+				${idField(`${at3}-id`, rule?.id ?? "", "R", Boolean(rule))}
+				${pathField({ id: `${at3}-source`, label: "Source", path: "source", value: rule?.source, required: true })}
+			</div>
+			${pathField({ id: `${at3}-text`, label: "Rule", path: "text", value: rule?.text, rows: 2, required: true })}`
+  });
+}
+function gapItem(at3, gap) {
+  return listItem({
+    noun: "gap",
+    title: gap ? gap.id : "New gap",
+    base: gap ?? void 0,
+    body: html2`<div class="sc-list-ed-fields">
+				${idField(`${at3}-id`, gap?.id ?? "", "G", Boolean(gap))}
+				${pathSelect({
+      id: `${at3}-severity`,
+      label: "Severity",
+      path: "severity",
+      value: gap?.severity ?? "blocking",
+      options: [
+        ["blocking", "blocking"],
+        ["non_blocking", "non blocking"]
+      ]
+    })}
+				${pathField({ id: `${at3}-rules`, label: "Rules", path: "requirementIds", type: "words", value: gap?.requirementIds.join(", ") })}
+				${pathField({ id: `${at3}-tests`, label: "Tests", path: "testIds", type: "words", value: gap?.testIds.join(", ") })}
+			</div>
+			${pathField({ id: `${at3}-question`, label: "Question", path: "question", value: gap?.question, rows: 2, required: true })}
+			${pathField({ id: `${at3}-consequence`, label: "Consequence", path: "consequence", value: gap?.consequence, rows: 2, required: true })}`
+  });
+}
+function referenceItem(at3, value2) {
+  return listItem({
+    noun: "reference",
+    title: "Reference",
+    body: pathField({
+      id: `${at3}-text`,
+      label: "Reference",
+      path: "value",
+      value: value2,
+      help: "A ticket key, a link, or text with links. Checkmate never opens the link."
+    })
+  });
+}
+function referencesEditor(at3, references2) {
+  return listEditor({
+    name: "references",
+    label: "References",
+    add: "Add reference",
+    scalar: true,
+    items: references2.map((reference2, i) => referenceItem(`${at3}-r${i}`, reference2)),
+    template: referenceItem(`${at3}-r__i__`, "")
+  });
+}
+function pickers(store, candidate, planTarget) {
+  const targets = targetList(store);
+  const instancesOf2 = (targetId) => instanceList(store, targetId).filter((item) => !item.retired).map((item) => item.instanceId);
+  const kinds4 = targets.flatMap((target) => [
+    ...resourceList(store, target.targetId).map((item) => item.kind),
+    ...target.revision === null ? [] : Object.keys(targetRevision(store, target.targetId, target.revision).profile.leases ?? {})
+  ]);
+  const roles3 = candidate.tests.flatMap((test) => (test.steps ?? []).flatMap((step) => step.accountRole?.label ?? []));
+  return html2`${dataList(
+    "edit-targets",
+    targets.flatMap((target) => [
+      target.targetId,
+      ...target.revision === null ? [] : [`${target.targetId}@${target.revision}`]
+    ])
+  )}
+	${dataList("edit-instances", instancesOf2(planTarget.split("@")[0]))}
+	${targets.map((target) => dataList(`edit-instances-${target.targetId}`, instancesOf2(target.targetId)))}
+	${dataList("edit-kinds", ["account", ...kinds4])} ${dataList("edit-roles", roles3)}`;
+}
+function planFields(store, planId, target) {
+  const { request: request3 } = planRequest(store, planId);
+  const sources2 = request3.context?.sources ?? [];
+  return html2`<div class="sc-list-ed-fields">
+			${pathField({ id: "edit-title", label: "Title", path: "request.title", value: request3.title })}
+			${pathField({ id: "edit-subject", label: "Subject", path: "request.subject", value: request3.subject, help: "What the plan tests, for example a ticket." })}
+			${pathSelect({
+    id: "edit-mode",
+    label: "Mode",
+    path: "request.mode",
+    value: request3.mode ?? "exploratory",
+    options: [
+      ["exploratory", "exploratory"],
+      ["plan", "plan"]
+    ]
+  })}
+			${pathField({ id: "edit-build", label: "Build", path: "request.build", value: request3.build })}
+			${pathField({ id: "edit-target", label: "Target", path: "target", value: target, list: "edit-targets", required: true, help: "The default target of the runs." })}
+		</div>
+		${pathField({ id: "edit-objective", label: "Objective", path: "request.objective", value: request3.objective, rows: 2, required: true })}
+		${pathField({ id: "edit-sources", label: "Sources", path: "request.context.sources", type: "lines", value: sources2.join("\n"), rows: 2, help: "Workspace files, one per line." })}
+		${pathField({ id: "edit-instructions", label: "Instructions", path: "request.context.instructions", value: request3.context?.instructions, rows: 2 })}
+		${referencesEditor("edit", request3.references ?? [])}`;
+}
+function section(id2, title3, count2, body) {
+  return html2`<section aria-labelledby="${id2}">
+		<h2 id="${id2}">${title3}${count2 === null ? "" : html2` <span class="sc-count-n">${count2}</span>`}</h2>
+		${body}
+	</section>`;
+}
+function editForm(store, context2, planId, revision, candidate) {
+  const detail = planDetail(store, planId, revision);
+  const subject = `${planId}@${revision}`;
+  const target = `${detail.plan.target.targetId}@${detail.plan.target.revision}`;
+  const body = html2`${pickers(store, candidate, target)}
+	${section("edit-plan", "Plan", null, planFields(store, planId, target))}
+	${section(
+    "edit-requirements",
+    "Rules",
+    candidate.requirements.length,
+    listEditor({
+      name: "requirements",
+      label: "Rules",
+      add: "Add rule",
+      items: candidate.requirements.map((rule, i) => ruleItem(`edit-r${i}`, rule)),
+      template: ruleItem("edit-r__i__", null)
+    })
+  )}
+	${section(
+    "edit-gaps",
+    "Gaps",
+    candidate.gaps.length,
+    listEditor({
+      name: "gaps",
+      label: "Gaps",
+      add: "Add gap",
+      help: "A changed gap reopens its decision.",
+      items: candidate.gaps.map((gap, i) => gapItem(`edit-g${i}`, gap)),
+      template: gapItem("edit-g__i__", null)
+    })
+  )}
+	${section(
+    "edit-tests",
+    "Tests",
+    candidate.tests.length,
+    listEditor({
+      name: "tests",
+      label: "Tests",
+      add: "Add test",
+      items: candidate.tests.map((test, i) => testItem(`edit-t${i}`, test)),
+      template: testItem("edit-t__i__", null)
+    })
+  )}`;
+  return recordForm({
+    context: context2,
+    kind: "plan",
+    id: "plan-edit",
+    label: `Edit ${subject}`,
+    action: "/records/plan/edit",
+    input: { reference: subject, expectSha256: detail.sha256 },
+    next: `/plans/${subject}`,
+    body,
+    save: frozenRevision(store, planId, revision) ? `Save as ${planId}@${revision + 1}` : "Save changes",
+    cancel: `/plans/${subject}`
+  });
+}
+function jsonHidden(context2, sha256, orig) {
   return html2`<input type="hidden" name="csrf" value="${context2.csrf}" />
 		<input type="hidden" name="sha" value="${sha256}" />
-		<input type="hidden" name="mode" value="${mode}" />
+		<input type="hidden" name="mode" value="json" />
 		<input type="hidden" name="orig" value="${orig}" />`;
 }
-function actorLine(context2, state, path, mode) {
-  if (context2.actor)
-    return html2`<p class="sc-help">
-			Saving as <strong>${context2.actor}</strong>.
-			<a class="tap" href="/actor?back=${encodeURIComponent(path)}">Change name</a>
-		</p>`;
-  return html2`${field({ id: `actor-${mode}`, label: "Your name", control: textInput({ id: `actor-${mode}`, name: "actor", value: state.actor, attrs: { required: true, maxlength: actorLimit, autocomplete: "name" } }), help: "Checkmate records it with the edit." })}`;
+function jsonActor(context2, state) {
+  if (context2.actor) return html2`<p class="sc-help">Saving as <strong>${context2.actor}</strong>.</p>`;
+  return field({
+    id: "actor-json",
+    label: "Your name",
+    control: textInput({
+      id: "actor-json",
+      name: "actor",
+      value: state.actor,
+      attrs: { required: true, maxlength: actorLimit, autocomplete: "name" }
+    }),
+    help: "Checkmate records it with the edit."
+  });
 }
 function editPage(store, context2, planId, revision, state = null) {
   const detail = planDetail(store, planId, revision);
@@ -56755,7 +57149,6 @@ function editPage(store, context2, planId, revision, state = null) {
   const frozen = frozenRevision(store, planId, revision);
   const needsApproval = detail.approval.policy !== "none";
   const next = revision + 1;
-  const save2 = frozen ? `Save as ${planId}@${next}` : "Save changes";
   const why = frozen === "run" ? `A run uses ${subject}.` : frozen === "promotion" ? `${subject} was promoted.` : `${subject} is approved.`;
   const status = frozen ? notice({
     kind: "warn",
@@ -56765,28 +57158,23 @@ function editPage(store, context2, planId, revision, state = null) {
 					${subject} stays as it is.`
   }) : notice({
     kind: "info",
-    content: html2`<strong>Edits change this revision in place.</strong> ${subject} is not approved and no
-					run uses it.`
+    content: html2`<strong>Saving creates revision ${next}.</strong> ${subject} stays in the history.`
   });
+  const candidate = planCandidate(detail.plan);
   const shown3 = state ?? {
-    mode: "form",
-    candidate: planCandidate(detail.plan),
-    json: candidateJson(planCandidate(detail.plan)),
+    mode: "json",
+    candidate,
+    json: candidateJson(candidate),
     actor: "",
     error: null,
     stale: null,
     unsaved: null,
-    orig: JSON.stringify(planCandidate(detail.plan)),
+    orig: JSON.stringify(candidate),
     removed: [],
     rationale: ""
   };
   const messages2 = html2`${shown3.stale ? notice({ kind: "warn", content: shown3.stale }) : ""}
 	${shown3.error ? html2`<p class="sc-error" role="alert" data-field="${shown3.field ?? ""}">${shown3.error}</p>` : ""}`;
-  const buttons = (mode) => html2`<div class="sc-row-btns">
-				${formButton({ label: save2, emphasis: "primary" })}
-				${formButton({ label: "Cancel", href: `/plans/${subject}` })}
-			</div>
-			${actorLine(context2, shown3, path, mode)}`;
   const body = html2`${heading({
     title: title3,
     sub: detail.plan.objective,
@@ -56798,26 +57186,8 @@ function editPage(store, context2, planId, revision, state = null) {
 		${shown3.unsaved === null ? "" : unsavedPanel(shown3.unsaved)}
 		<div data-region="edit" data-stale-message="${planId} changed. Review it before you save.">
 			<div data-stale-slot>${status} ${messages2}</div>
-			<form method="post" action="${path}" class="edit-form" data-edit-form>
-				${hidden4(context2, detail.sha256, "form", shown3.orig)}
-				<section aria-labelledby="edit-requirements">
-					<h2 id="edit-requirements">
-						Requirements <span class="sc-count-n">${shown3.candidate.requirements.length}</span>
-					</h2>
-					<div class="stack">${shown3.candidate.requirements.map(requirementFields)}</div>
-				</section>
-				<section aria-labelledby="edit-tests">
-					<h2 id="edit-tests">Tests <span class="sc-count-n">${shown3.candidate.tests.length}</span></h2>
-					<div class="stack">${shown3.candidate.tests.map(testFields)}</div>
-				</section>
-				<section aria-labelledby="edit-coverage">
-					<h2 id="edit-coverage">Coverage</h2>
-					<p class="sc-help">Mark the requirements that each test covers. Each test covers one or more.</p>
-					${coverageMatrix(shown3.candidate)}
-				</section>
-				<div class="edit-save">${buttons("form")}</div>
-			</form>
-			<details class="edit-json" ${shown3.mode === "json" ? html2`open` : ""}>
+			${editForm(store, context2, planId, revision, candidate)}
+			<details class="edit-json" ${state ? html2`open` : ""}>
 				<summary>Edit as JSON</summary>
 				<form
 					method="post"
@@ -56826,15 +57196,19 @@ function editPage(store, context2, planId, revision, state = null) {
 					data-edit-form
 					data-test-ids="${detail.plan.tests.map((test) => test.id).join(" ")}"
 				>
-					${hidden4(context2, detail.sha256, "json", shown3.orig)}
+					${jsonHidden(context2, detail.sha256, shown3.orig)}
 					<p class="sc-help">
-						Add or remove requirements, tests, assertions, and gaps. The JSON has the fields of a plan
-						candidate:
-						<code>requirements</code>, <code>tests</code>, and <code>gaps</code>.
+						Replace the whole candidate: <code>requirements</code>, <code>tests</code>, and
+						<code>gaps</code>.
 					</p>
 					<label class="sc-sr" for="json">Plan candidate JSON</label>
 					<textarea id="json" name="json" rows="24" class="code" spellcheck="false">${shown3.json}</textarea>
-					${removalField(shown3)} ${buttons("json")}
+					${removalField(shown3)}
+					<div class="sc-row-btns">
+						${formButton({ label: frozen ? `Save as ${planId}@${next}` : "Save changes", emphasis: "primary" })}
+						${formButton({ label: "Cancel", href: `/plans/${subject}` })}
+					</div>
+					${jsonActor(context2, shown3)}
 				</form>
 			</details>
 		</div>`;
@@ -56851,6 +57225,50 @@ function editPage(store, context2, planId, revision, state = null) {
     ],
     back: `/plans/${subject}`,
     address: `/plans/${subject}/edit`,
+    nav: navigator(reviewOf(store, planId), "plan")
+  };
+}
+function requestEditPage(store, context2, planId) {
+  const { request: request3, target } = planRequest(store, planId);
+  const title3 = `Edit ${planId}`;
+  const reference2 = `${target.profile.targetId}@${target.revision}`;
+  const back = `/plans/${planId}/request`;
+  const body = html2`${heading({
+    title: title3,
+    sub: request3.objective,
+    meta: html2`<span>No revision yet. A save changes the request.</span>`
+  })}
+	${dataList(
+    "edit-targets",
+    targetList(store).flatMap((item) => [
+      item.targetId,
+      ...item.revision === null ? [] : [`${item.targetId}@${item.revision}`]
+    ])
+  )}
+	${recordForm({
+    context: context2,
+    kind: "plan",
+    id: "plan-edit",
+    label: title3,
+    action: "/records/plan/edit",
+    input: { reference: planId },
+    next: back,
+    body: section("edit-plan", "Request", null, planFields(store, planId, reference2)),
+    save: "Save request",
+    cancel: back
+  })}`;
+  return {
+    title: title3,
+    section: "home",
+    subjects: [`plan:${planId}`],
+    body,
+    crumbs: [
+      ["Plans", "/"],
+      [planId, back],
+      ["Edit", null]
+    ],
+    back,
+    address: `${back}/edit`,
     nav: navigator(reviewOf(store, planId), "plan")
   };
 }
@@ -56887,6 +57305,91 @@ function bulkBar({ planId, csrf }) {
   )}
 		${action2("clear", "Clear the selection")}
 	</div>`;
+}
+
+// plugin/src/ui/components/reference-chip.ts
+var address = /https?:\/\/[^\s<>"'`]+/g;
+var trailing = /[.,;:!?)\]}]+$/;
+function lastPart(url) {
+  return url.pathname.split("/").filter(Boolean).at(-1) ?? "";
+}
+function decoded(text3) {
+  try {
+    return decodeURIComponent(text3.replace(/\+/g, " "));
+  } catch {
+    return text3;
+  }
+}
+function pageTitle(slug2) {
+  return decoded(slug2).replace(/-?[0-9a-f]{32}$/, "").replace(/[-_]+/g, " ").trim();
+}
+function jiraKey(url) {
+  const key2 = /\/browse\/([A-Z][A-Z0-9_]+-[0-9]+)/.exec(url.pathname)?.[1];
+  return key2 ?? url.searchParams.get("selectedIssue") ?? null;
+}
+function knownSite(url) {
+  const host = url.hostname.toLowerCase();
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (host === "github.com" || host === "www.github.com") {
+    const [owner, repo, kind, number] = parts;
+    if (!owner) return { site: "GitHub", label: host };
+    if (!repo) return { site: "GitHub", label: owner };
+    const name2 = `${owner}/${repo}`;
+    return { site: "GitHub", label: ["pull", "issues"].includes(kind) && number ? `${name2}#${number}` : name2 };
+  }
+  if (host === "linear.app") {
+    const key2 = parts.find((part) => /^[A-Z][A-Z0-9]*-[0-9]+$/.test(part));
+    return { site: "Linear", label: key2 ?? (pageTitle(lastPart(url)) || host) };
+  }
+  if (host.endsWith("notion.so") || host.endsWith("notion.site"))
+    return { site: "Notion", label: pageTitle(lastPart(url)) || host };
+  const atlassian = host.endsWith(".atlassian.net");
+  if (atlassian && parts[0] === "wiki" || host.includes("confluence")) {
+    const pages = parts.indexOf("pages");
+    const title3 = pages >= 0 && parts[pages + 2] ? pageTitle(parts[pages + 2]) : "";
+    return { site: "Confluence", label: title3 || url.searchParams.get("title") || host };
+  }
+  if (atlassian || host.includes("jira")) return { site: "Jira", label: jiraKey(url) ?? host };
+  return null;
+}
+function referenceLink(href) {
+  const url = URL.parse(href);
+  if (!url) return { href, site: null, label: href };
+  const known = knownSite(url);
+  if (known) return { href, ...known };
+  const last = decoded(lastPart(url));
+  return { href, site: null, label: last ? `${url.hostname} \u203A ${last}` : url.hostname };
+}
+function referenceParts(text3) {
+  const parts = [];
+  let at3 = 0;
+  for (const match of text3.matchAll(address)) {
+    const href = match[0].replace(trailing, "");
+    if (!URL.parse(href)) continue;
+    if (match.index > at3) parts.push({ text: text3.slice(at3, match.index) });
+    parts.push({ link: referenceLink(href) });
+    at3 = match.index + href.length;
+  }
+  if (at3 < text3.length) parts.push({ text: text3.slice(at3) });
+  return parts;
+}
+function linkMarkup({ href, site, label }) {
+  return html2`<a class="sc-ref-link" href="${href}" title="${href}" target="_blank" rel="noopener noreferrer"
+		>${site ? html2`<b>${site}</b> ` : ""}<span>${label}</span></a
+	>`;
+}
+function referenceChip(text3) {
+  return html2`<span class="sc-ref" data-reference
+		>${referenceParts(text3).map(
+    (part) => "link" in part ? linkMarkup(part.link) : html2`<span class="sc-ref-text">${part.text}</span>`
+  )}</span
+	>`;
+}
+function referenceList(references2, label = "References") {
+  if (!references2.length) return "";
+  return html2`<ul class="sc-refs" aria-label="${label}">
+		${references2.map((reference2) => html2`<li>${referenceChip(reference2)}</li>`)}
+	</ul>`;
 }
 
 // plugin/src/ui/components/tabs.ts
@@ -56942,7 +57445,10 @@ function testCard(detail, test, remove = "") {
 			${statusMark({ state: test.readiness })}
 			<a class="id" href="#${test.id}">${test.id}</a>
 			<h3>${test.title}</h3>
-			<span class="count">${test.capability} · ${plural(test.assertions.length, "assertion")}</span>
+			<span class="count"
+				>${test.capability} ·
+				${plural(testAssertions(test).length, "assertion")}${test.steps?.length ? ` \xB7 ${plural(test.steps.length, "step")}` : ""}</span
+			>
 		</header>
 		<div class="test-b">
 			${facts({
@@ -56963,29 +57469,12 @@ function testCard(detail, test, remove = "") {
         "Operations",
         test.operations.length > 0 && html2`<span class="sc-mono">${test.operations.join(", ")}</span>`
       ],
-      [
-        "Steps",
-        Boolean(test.steps?.length) && html2`<ul class="sc-plain">
-								${test.steps?.map((step) => html2`<li>${step.id} ${step.body}</li>`)}
-							</ul>`
-      ],
-      ["Body", test.body],
       ["Metadata", hasMetadata(test.metadata) && metadataList(test.metadata)]
     ]
   })}
+			${testSteps({ testId: test.id, body: test.body, steps: test.steps, assertions: test.assertions })}
 		</div>
-		${testAssertions(test).length ? html2`<ul class="checklist" aria-label="Assertions of ${test.id}">
-						${testAssertions(test).map(
-    (assertion) => html2`<li class="asr" id="${test.id}.${assertion.id}">
-									<span class="box" aria-hidden="true"></span>
-									<span class="aid"
-										>${assertion.stepId ? `${assertion.stepId}.` : ""}${assertion.id}</span
-									>
-									<span class="check">${assertion.check}</span>
-									<span class="sc-chip">${words2(assertion.checkKind)}</span>
-								</li>`
-  )}
-					</ul>` : html2`<p class="test-note">No assertions yet. A blocking gap must be answered first.</p>`}
+		${testAssertions(test).length ? "" : html2`<p class="test-note">No assertions yet. A blocking gap must be answered first.</p>`}
 		${remove}
 	</article>`;
 }
@@ -57174,10 +57663,10 @@ var historyShown = 6;
 function planHistoryList(store, detail, all2) {
   const revisions = planHistory(store, detail.planId).reverse();
   const shown3 = all2 ? revisions : revisions.slice(0, historyShown);
-  const hidden5 = revisions.length - shown3.length;
+  const hidden4 = revisions.length - shown3.length;
   const subject = `${detail.planId}@${detail.revision}`;
   return html2`<div class="history-wrap" data-history>
-		<ol class="history${hidden5 ? " clipped" : ""}">
+		<ol class="history${hidden4 ? " clipped" : ""}">
 			${shown3.map(
     (item, index2) => html2`<li
 						class="sc-ver${item.revision === detail.revision ? " is-cur" : ""}"
@@ -57208,11 +57697,11 @@ function planHistoryList(store, detail, all2) {
 					</li>`
   )}
 		</ol>
-		${hidden5 ? html2`<a
+		${hidden4 ? html2`<a
 						class="history-more"
 						href="/plans/${subject}?history=all#history"
 						data-history-more="/plans/${subject}/history"
-						>${formButton({ label: `Show full history \xB7 ${plural(hidden5, "earlier revision")}`, element: "span", inline: true })}</a
+						>${formButton({ label: `Show full history \xB7 ${plural(hidden4, "earlier revision")}`, element: "span", inline: true })}</a
 					>` : ""}
 	</div>`;
 }
@@ -57359,7 +57848,7 @@ function fixWork(store, context2, planId, status, back) {
 	${asks ? factoryAction(context2, planId, "fix", "Request fix", back) : ""}
 	${open.map((work, index2) => openWorkChoice(index2 + (asks ? 2 : 1), work.workId))}`;
 }
-function planFields(store, planId) {
+function planFields2(store, planId) {
   const { request: request3, target } = planRequest(store, planId);
   const active = instanceList(store, target.profile.targetId).filter((instance) => !instance.retired);
   const build = request3.build ?? (active.length === 1 ? active[0].build ?? "" : "");
@@ -57406,7 +57895,7 @@ function qaWorkBody(store, context2, planId, status, back) {
     return fixWork(store, context2, planId, status, back);
   if (status.state === "ready_to_promote") return html2`${why}${next}`;
   if (status.state === "needs_plan" && status.mode === "plan")
-    return html2`${why}${plan("qa.plan", "Request plan", planFields(store, planId))}`;
+    return html2`${why}${plan("qa.plan", "Request plan", planFields2(store, planId))}`;
   if (status.state === "needs_revision") return html2`${why}${plan("qa.revise", "Request revision")}`;
   if (status.state === "run_in_progress")
     return html2`${why}${status.openRuns.map(
@@ -57491,7 +57980,7 @@ function recordSection(id2, title3, count2, body, open, region = "", link2 = "")
     body
   });
 }
-function section(id2, title3, count2, body, region = "", link2 = "") {
+function section2(id2, title3, count2, body, region = "", link2 = "") {
   if (count2 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
   return html2`<section
 		class="sc-sec"
@@ -57548,7 +58037,7 @@ function testsTable(detail) {
           { content: test.title, attrs: { class: "is-title" } },
           { content: test.requirementIds.join(", ") || "\u2014", attrs: { class: "is-mono is-muted" } },
           test.gapIds.length && test.readiness === "blocked" ? statusMark({ state: "blocking", label: `waits on ${test.gapIds.join(", ")}` }) : statusMark({ state: test.readiness }),
-          { content: plural(test.assertions.length, "check"), attrs: { class: "is-muted" } }
+          { content: plural(testAssertions(test).length, "check"), attrs: { class: "is-muted" } }
         ]
       })
     ),
@@ -57567,7 +58056,43 @@ function questionsSection(planId, detail, found, place) {
 						Questions of the testers <span class="sc-count-n">${found.questions.length}</span>
 					</h3>
 					${questionsList(planId, found.questions)}` : ""}`;
-  return place === "work" ? section("questions", "Questions", open, body, "questions") : recordSection("questions", "Questions", all2, body, false, "questions");
+  return place === "work" ? section2("questions", "Questions", open, body, "questions") : recordSection("questions", "Questions", all2, body, false, "questions");
+}
+function referencesSection(context2, detail, latest) {
+  const references2 = detail.plan.references ?? [];
+  const subject = `${detail.planId}@${detail.revision}`;
+  const editor = latest ? recordForm({
+    context: context2,
+    kind: "references",
+    id: "references-edit",
+    label: `References of ${subject}`,
+    action: "/records/plan/edit",
+    input: { reference: subject, expectSha256: detail.sha256 },
+    next: `/plans/${subject}`,
+    body: referencesEditor("refs", references2),
+    save: "Save references"
+  }) : "";
+  return fold({
+    key: "section:references",
+    title: "References",
+    headingId: "references-h",
+    bodyId: "references",
+    count: references2.length,
+    row: true,
+    body: html2`${referenceList(references2) || html2`<p class="sc-empty is-line">No reference yet.</p>`} ${editor}`
+  });
+}
+function lifecycleRow(planId) {
+  return recordRow({
+    key: "record:lifecycle",
+    label: "Archive or delete",
+    title: "Archive or delete",
+    note: `Archive hides ${planId} and stops new work. Delete removes it for good.`,
+    actions: [
+      recordAction({ action: "archive", kind: "plan", id: planId, after: "/", n: 1 }),
+      recordAction({ action: "delete", kind: "plan", id: planId, after: "/", n: 2 })
+    ]
+  });
 }
 function planPage(store, context2, planId, revision, state = null, allHistory = false, chatting = false) {
   const detail = planDetail(store, planId, revision);
@@ -57597,7 +58122,9 @@ function planPage(store, context2, planId, revision, state = null, allHistory = 
   const approving = detail.approval.state === "pending" || detail.approval.state === "rejected";
   const versions = planHistory(store, planId).length;
   const actions2 = html2`${downloadMenu({ label: "Export", base: `/plans/${subject}/export`, note: "The HTML export is print-ready. Open it and print to PDF." })}
-	${latest ? formButton({ label: "Edit plan", href: `/plans/${subject}/edit`, inline: true, attrs: { "data-edit-key": true } }) : ""}`;
+	${latest ? formButton({ label: "Edit plan", href: `/plans/${subject}/edit`, inline: true, attrs: { "data-edit-key": true } }) : ""}
+	${recordAction({ action: "archive", kind: "plan", id: planId, after: "/" })}
+	${recordAction({ action: "delete", kind: "plan", id: planId, after: "/" })}`;
   const editLink = (hash) => latest ? html2`<a class="sc-h-link" href="/plans/${subject}/edit#${hash}">Edit</a>` : "";
   const rules = ruleBoard(review).rows.filter((row2) => row2.id !== outside).length;
   const tabs2 = jumpLinks({
@@ -57631,7 +58158,8 @@ function planPage(store, context2, planId, revision, state = null, allHistory = 
     ],
     sub: null,
     meta: meta2,
-    actions: actions2
+    actions: actions2,
+    references: referenceList(plan.references ?? [])
   })}
 		${nextLine(store, context2, subject, plan.gaps, review, found)} ${tabs2}
 		<div data-region="banners">
@@ -57641,7 +58169,7 @@ function planPage(store, context2, planId, revision, state = null, allHistory = 
 			${approving ? approval : ""}
 			<p class="sc-lead">${plan.objective}</p>
 			${questionsSection(planId, detail, found, "work")}
-			${section("runs", "Runs", detail.runs.length, runsTable(detail), "plan-runs")}
+			${section2("runs", "Runs", detail.runs.length, runsTable(detail), "plan-runs")}
 			<section class="sc-sec" aria-labelledby="record-h">
 				<h2 class="sc-sec-h" id="record-h">Record</h2>
 				<div class="sc-stack is-tight">
@@ -57701,7 +58229,7 @@ function planPage(store, context2, planId, revision, state = null, allHistory = 
     found.explorations.some((item) => item.running),
     "explorations"
   )}
-					${linksSection(store, planId)}
+					${linksSection(store, planId)} ${referencesSection(context2, detail, latest)}
 					${recordSection(
     "history",
     "Versions",
@@ -57711,6 +58239,7 @@ function planPage(store, context2, planId, revision, state = null, allHistory = 
     "history"
   )}
 				</div>
+				${lifecycleRow(planId)}
 			</section>
 			<p class="sc-note" data-region="plan-cost">
 				Total cost ${cost.costUsd === null ? "\u2014" : costText(cost.costUsd, cost.costPartial)}
@@ -57794,7 +58323,14 @@ function requestPage(store, context2, planId) {
 			${found.status.why.map((line) => html2`<p>${line}</p>`)}
 			${found.status.next.map((line) => html2`<code>${line}</code>`)}
 		</section>`;
-  const body = html2`${heading({ title: planId, sub: request3.objective, meta: meta2 })} ${planBanner([], review)} ${next}
+  const actions2 = formButton({
+    label: "Edit request",
+    href: `/plans/${planId}/request/edit`,
+    inline: true,
+    attrs: { "data-edit-key": true }
+  });
+  const body = html2`${heading({ title: planId, sub: request3.objective, meta: meta2, actions: actions2, references: referenceList(request3.references ?? []) })}
+		${planBanner([], review)} ${next}
 		${jumpLinks({
     links: [
       { href: "#request", label: "Request" },
@@ -57810,8 +58346,8 @@ function requestPage(store, context2, planId) {
   })}
 		<div data-region="banners">${explorationBanners(found.explorations)}</div>
 		<div class="sc-stack is-loose">
-			${section("request", "Request", null, overview)}
-			${section(
+			${section2("request", "Request", null, overview)}
+			${section2(
     "claims",
     "Claims",
     found.claims.length,
@@ -57819,10 +58355,10 @@ function requestPage(store, context2, planId) {
 					${claimsTable(planId, found.claims)}`,
     "claims"
   )}
-			${section("questions", "Questions", found.questions.length, questionsList(planId, found.questions), "questions")}
-			${section("explorations", "Explorations", found.explorations.length, explorationsTable(found.explorations), "explorations")}
-			${section("links", "Links", links.records.length, links.body, "links")}
-			${section("tests", "Stored tests", 0, storedTestsEmpty(planId, completed2), "tests")}
+			${section2("questions", "Questions", found.questions.length, questionsList(planId, found.questions), "questions")}
+			${section2("explorations", "Explorations", found.explorations.length, explorationsTable(found.explorations), "explorations")}
+			${section2("links", "Links", links.records.length, links.body, "links")}
+			${section2("tests", "Stored tests", 0, storedTestsEmpty(planId, completed2), "tests")}
 		</div>`;
   return {
     title: planId,
@@ -57976,12 +58512,16 @@ function findingRefs(detail, reference2) {
     ", "
   )}`;
 }
+function shownId(test, assertion) {
+  return `${test.testId}.${assertion.stepId ? `${assertion.stepId}.` : ""}${assertion.assertionId}`;
+}
 function assertionRow(store, detail, test, assertion) {
   const reference2 = `${test.testId}.${assertion.assertionId}`;
+  const aid = assertion.stepId ? `${assertion.stepId}.${assertion.assertionId}` : assertion.assertionId;
   if (!assertion.result)
     return html2`<li class="asr waiting" id="${reference2}" data-key="${reference2}">
 			<div class="asr-row">
-				${resultCell({ result: null })}<span class="aid">${assertion.assertionId}</span>
+				${resultCell({ result: null })}<span class="aid">${aid}</span>
 				<div class="asr-text">
 					${assertion.check}
 					<div class="obs">No result yet.</div>
@@ -57993,11 +58533,11 @@ function assertionRow(store, detail, test, assertion) {
 		class="asr ${tone(assertion.result)}"
 		id="${reference2}"
 		data-key="${reference2}"
-		data-announce="${reference2} ${words2(assertion.result)}"
+		data-announce="${shownId(test, assertion)} ${words2(assertion.result)}"
 	>
 		<details ${open ? html2`open` : ""} data-open-key="${reference2}">
 			<summary class="asr-row">
-				${resultCell({ result: assertion.result })}<span class="aid">${assertion.assertionId}</span>
+				${resultCell({ result: assertion.result })}<span class="aid">${aid}</span>
 				<div class="asr-text">
 					${assertion.check}
 					${assertion.observed ? html2`<div class="obs">
@@ -58018,6 +58558,27 @@ function testState(test, detail) {
   if (detail.state === "finalized") return statusMark({ state: "not_run" });
   return test.assertions.some((assertion) => assertion.result) ? statusMark({ state: "running" }) : statusMark({ state: "waiting" });
 }
+function testShape(store, detail, test) {
+  const planned = planRevision(store, detail.planId, detail.revision).plan.tests.find(
+    (each) => each.id === test.testId
+  );
+  const row2 = (id2) => {
+    const assertion = test.assertions.find((each) => each.assertionId === id2);
+    return assertion ? assertionRow(store, detail, test, assertion) : "";
+  };
+  if (!planned)
+    return html2`<ul class="asrs">
+			${test.assertions.map((assertion) => assertionRow(store, detail, test, assertion))}
+		</ul>`;
+  return testSteps({
+    testId: test.testId,
+    body: planned.body,
+    steps: planned.steps,
+    assertions: planned.assertions,
+    places: detail.request.environments[test.testId],
+    assertion: (assertion) => row2(assertion.id)
+  });
+}
 function testCard2(store, detail, test) {
   const passed = test.assertions.filter((assertion) => assertion.result === "passed").length;
   const recorded = test.assertions.filter((assertion) => assertion.result).length;
@@ -58035,9 +58596,7 @@ function testCard2(store, detail, test) {
 		${hasMetadata(test.metadata) ? html2`<p class="test-note">${metadataList(test.metadata)}</p>` : ""}
 		${test.reason ? html2`<p class="test-note">${test.reason}</p>` : ""}
 		${test.evidence.length ? html2`<div class="test-ev">${runEvidence2(store, test.evidence)}</div>` : ""}
-		<ul class="asrs">
-			${test.assertions.map((assertion) => assertionRow(store, detail, test, assertion))}
-		</ul>
+		${testShape(store, detail, test)}
 	</article>`;
 }
 function outcomeCounts2(detail) {
@@ -58324,7 +58883,7 @@ function itemRow2(runId, key2, selected, label, cells2, href = runItemHref(runId
     )
   });
 }
-function section2(id2, title3, rows3, columns) {
+function section3(id2, title3, rows3, columns) {
   if (!rows3.length) return "";
   return html2`<section class="sc-sec" aria-labelledby="${id2}">
 		<h2 class="sc-sec-h" id="${id2}">${title3}<b>${rows3.length}</b></h2>
@@ -58352,7 +58911,7 @@ function notPassed(detail, selected) {
         detail.runId,
         `check:${reference2}`,
         selected,
-        reference2,
+        shownId(test, assertion),
         [
           statusMark({ state: assertion.result ?? "waiting" }),
           "",
@@ -58365,7 +58924,7 @@ function notPassed(detail, selected) {
       );
     })
   );
-  return section2("not-passed", "Not passed", rows3, ["Result", "Check", "What happened", "Kind"]);
+  return section3("not-passed", "Not passed", rows3, ["Result", "Check", "What happened", "Kind"]);
 }
 function runSections(detail, selected) {
   const result = detail.result;
@@ -58409,10 +58968,10 @@ function runSections(detail, selected) {
 			<h2 class="sc-sec-h" id="overview">Overview</h2>
 			${strip(detail)}
 		</section>
-		${notPassed(detail, selected)} ${section2("tests", "Tests", tests, ["Result", "Test", "Name", "Checks"])}
-		${section2("findings", "Findings", found, ["Severity", "Finding", "Title", "Kind"])}
-		${section2("new-gaps", "New gaps", gaps, ["State", "Gap", "Question", "Kind"])}
-		${section2("record", "Record", record2, ["State", "Record", "Detail"])}`;
+		${notPassed(detail, selected)} ${section3("tests", "Tests", tests, ["Result", "Test", "Name", "Checks"])}
+		${section3("findings", "Findings", found, ["Severity", "Finding", "Title", "Kind"])}
+		${section3("new-gaps", "New gaps", gaps, ["State", "Gap", "Question", "Kind"])}
+		${section3("record", "Record", record2, ["State", "Record", "Detail"])}`;
 }
 function runHead(detail, label, execute2) {
   const result = detail.result;
@@ -58524,7 +59083,7 @@ function runSummary(store, runId) {
   const detail = runDetail(store, runId);
   const failed2 = detail.tests.flatMap(
     (test) => test.assertions.filter((assertion) => assertion.result && assertion.result !== "passed").map(
-      (assertion) => html2`<dt><code>${test.testId}.${assertion.assertionId}</code></dt>
+      (assertion) => html2`<dt><code>${shownId(test, assertion)}</code></dt>
 						<dd>
 							${statusMark({ state: assertion.result ?? "waiting" })}
 							${sentence3(assertion.check)}${assertion.observed ? html2` Observed: ${assertion.observed}` : ""}
@@ -58705,7 +59264,7 @@ function recordDrawer(store, context2, review, item, view, refusal) {
   const list5 = reviewHref(review.planId, view, `&at=${encodeURIComponent(item.key)}&focus=list`);
   const base2 = reviewHref(review.planId, view, `&item=${encodeURIComponent(item.key)}`);
   const state = refusal?.key === item.key ? refusal.state : null;
-  const options4 = optionsOf({ ...context2, path: list5 }, review, item);
+  const options5 = optionsOf({ ...context2, path: list5 }, review, item);
   const body = item.claim ? claimBody(context2, store, review, item, base2, list5, state) : item.kind === "approval" ? approvalBody(store, context2, item, list5, state) : questionBody(context2, review, item, list5, state);
   const when = item.claim ? null : item.question?.at ?? item.waiting?.since ?? null;
   return drawer({
@@ -58724,7 +59283,7 @@ function recordDrawer(store, context2, review, item, view, refusal) {
 				${when ? html2`<span class="sc-c-id">${time(when)}</span>` : ""}`,
       title: item.title,
       facts: item.claim || item.kind === "approval" ? "" : questionFacts(review, item),
-      options: options4
+      options: options5
     }),
     body: item.kind === "approval" ? body : html2`${heldNotice(item.work)}${body}`
   });
@@ -58988,7 +59547,7 @@ function rulesList(context2, review) {
   )}
 	</div>`;
 }
-function panel(context2, review, view, current, cost) {
+function panel(context2, review, view, current, cost, references2) {
   const head = viewHead(review, view);
   const items2 = itemsOf(review, view);
   const groups = view.startsWith("area:") ? ruleGroups(review, view, items2) : groupsOf(items2);
@@ -59018,7 +59577,7 @@ function panel(context2, review, view, current, cost) {
     ]
   })}
 				${view === current ? html2`<h1 id="title-${slug(view)}" data-view-title>${title3}</h1>` : html2`<h2 id="title-${slug(view)}" data-view-title>${title3}</h2>`}
-				${head.sub ? html2`<p>${head.sub}</p>` : ""}
+				${head.sub ? html2`<p>${head.sub}</p>` : ""} ${referenceList(references2)}
 				<div class="sc-h-marks">${head.pills}</div>
 				${cost === null ? "" : html2`<p title="Reported cost across this plan’s explorations, chats, and structured runs">
 								Total cost ${cost}
@@ -59059,8 +59618,16 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
   const file = params.get("file");
   const record2 = item ? file !== null && /^[0-9]{1,3}$/.test(file) && item.claim ? evidenceViewer(store, review, item, current, Number(file)) : recordDrawer(store, context2, review, item, current, refusal) : "";
   const cost = planCost(store, planId);
+  const references2 = planRequest(store, planId).request.references ?? [];
   const panels = views2.map(
-    (view) => panel(context2, review, view, current, cost.costUsd === null ? null : costText(cost.costUsd, cost.costPartial))
+    (view) => panel(
+      context2,
+      review,
+      view,
+      current,
+      cost.costUsd === null ? null : costText(cost.costUsd, cost.costPartial),
+      references2
+    )
   );
   return {
     title: `${item ? `${item.id} \xB7 ` : ""}${title3} \xB7 ${planId}`,
@@ -59277,6 +59844,7 @@ function homePage(store) {
     (a, b) => Number(b.blocking > 0) - Number(a.blocking > 0) || Number(b.needs) - Number(a.needs) || b.at.localeCompare(a.at) || a.plan.planId.localeCompare(b.plan.planId)
   );
   const plans = listed2.map((each) => each.plan);
+  const archived2 = archivedRecords(store, "plan").length;
   const reviews = listed2.map((each) => each.review);
   const blocking = reviews.reduce((sum, review) => sum + verdictLine(review).blocking, 0);
   const testing = reviews.filter((review) => review.running).length;
@@ -59301,13 +59869,1190 @@ function homePage(store) {
     crumbs: [["Plans", null]],
     back: null,
     body: html2`<div data-region="home">
-			${heading({ title: "Plans", sub: plans.length ? subtitle : null, extra: boardKey })}
+			${heading({
+      title: "Plans",
+      sub: plans.length ? subtitle : null,
+      extra: boardKey,
+      actions: archived2 ? button({ label: `Archived ${archived2}`, href: "/archived", quiet: true }) : ""
+    })}
 			${problems.length ? html2`<ul class="sc-note">
 							${problems.map(({ reason }) => html2`<li>${reason}</li>`)}
 						</ul>` : ""}
 			${body}
 		</div>`
   };
+}
+function archivedPage(store) {
+  const plans = archivedRecords(store, "plan");
+  const rows3 = plans.map(
+    ({ id: id2 }) => recordRow({
+      key: `archived-plan:${id2}`,
+      label: id2,
+      title: html2`<span class="sc-mono">${id2}</span>`,
+      note: planRequest(store, id2).request.objective,
+      actions: [
+        recordAction({ action: "unarchive", kind: "plan", id: id2, after: "/archived", n: 1 }),
+        recordAction({ action: "delete", kind: "plan", id: id2, after: "/archived", n: 2 })
+      ]
+    })
+  );
+  return {
+    title: "Archived plans",
+    section: "home",
+    subjects: ["inbox", ...plans.map(({ id: id2 }) => `plan:${id2}`)],
+    crumbs: [
+      ["Plans", "/"],
+      ["Archived", null]
+    ],
+    back: "/",
+    body: html2`<div data-region="archived">
+			${heading({
+      title: "Archived plans",
+      sub: "An archived plan is hidden and gets no new work. Unarchive brings it back. Delete removes it for good."
+    })}
+			${rows3.length ? html2`<div class="sc-stack is-tight" role="list" aria-label="Archived plans" data-list>
+							${rows3}
+						</div>` : emptyNotice({ what: "No archived plan.", next: "Archive a plan from its page." })}
+		</div>`
+  };
+}
+
+// plugin/src/ui/components/instance-card.ts
+function instanceCard({ id: id2, mark: mark2, added, action: action2, entries: entries2, rows: rows3 }) {
+  return html2`<article
+		class="sc-instance"
+		id="instance-${id2}"
+		data-key="instance:${id2}"
+		aria-labelledby="instance-${id2}-id"
+	>
+		<header class="sc-instance-h">
+			<h3 class="sc-instance-id" id="instance-${id2}-id">${id2}</h3>
+			${mark2}
+			<span class="sc-instance-added">${added}</span>
+			<span class="sc-instance-act">${action2}</span>
+		</header>
+		<dl class="sc-instance-facts">
+			${entries2.map(
+    ([name2, value2]) => html2`<dt class="is-entry">${name2}</dt>
+						<dd><code>${value2}</code></dd>`
+  )}
+			${rows3.map(
+    ([label, value2]) => html2`<dt>${label}</dt>
+						<dd>${value2}</dd>`
+  )}
+		</dl>
+	</article>`;
+}
+function instanceCards(cards) {
+  return html2`<div class="sc-instances">${cards}</div>`;
+}
+
+// plugin/src/ui/screens/settings.ts
+var settingsPages = [
+  { path: "/settings/targets", label: "Targets" },
+  { path: "/settings/recipes", label: "Recipes" },
+  { path: "/settings/harness", label: "Coding harness" },
+  { path: "/settings/services", label: "Services" }
+];
+function settingsNav(current) {
+  return pageTabs({
+    label: "Settings pages",
+    tabs: settingsPages.map((page2) => ({ href: page2.path, label: page2.label })),
+    current
+  });
+}
+function settingsPage(current, title3, subjects, body, status) {
+  const parent = settingsPages.find((page2) => page2.path === current);
+  const detail = title3 !== parent.label;
+  return {
+    title: title3,
+    section: "settings",
+    subjects,
+    status,
+    crumbs: [
+      ["Settings", "/settings/targets"],
+      ...detail ? [[parent.label, current], [title3, null]] : [[title3, null]]
+    ],
+    back: detail ? current : "/",
+    body: html2`${settingsNav(current)} ${body}`
+  };
+}
+function none3(text3 = "none") {
+  return html2`<span class="sc-muted">${text3}</span>`;
+}
+function words3(items2) {
+  return items2.length ? join24(
+    items2.map((item) => html2`<code>${item}</code>`),
+    " "
+  ) : none3();
+}
+function targetsList(store, open) {
+  const targets = targetList(store);
+  if (!targets.length)
+    return html2`<div data-region="targets">
+			${emptyNotice({ what: "No target yet.", next: html2`Record one with <code>checkmate target open</code>.` })}
+		</div>`;
+  return html2`<ul class="sc-recipes is-list" aria-label="Targets" data-region="targets" data-list>
+		${targets.map(
+    (target) => listPageRow({
+      key: `target:${target.targetId}`,
+      href: `/settings/targets/${target.targetId}`,
+      top: target.targetId,
+      tags: html2`<span class="sc-muted"
+					>${target.revision === null ? "no profile yet" : `@${target.revision}`}</span
+				>`,
+      lines: [
+        html2`<code>${target.capabilities.join(" ") || "no capability"}</code> ·
+						${target.entryPoints.join(", ") || "no entry point"}`,
+        plural(target.activeInstances, "active instance")
+      ],
+      open: target.targetId === open
+    })
+  )}
+	</ul>`;
+}
+function archivedTargets(store) {
+  const targets = archivedRecords(store, "target");
+  if (!targets.length) return "";
+  return html2`<section class="sc-stack is-tight" aria-labelledby="archived-targets" data-region="archived-targets">
+		<h2 id="archived-targets">Archived targets <span class="sc-count-n">${targets.length}</span></h2>
+		<div class="sc-stack is-tight" data-list>
+			${targets.map(
+    ({ id: id2 }) => recordRow({
+      key: `archived-target:${id2}`,
+      label: id2,
+      title: id2,
+      note: "No new plan or work can use it.",
+      actions: [
+        recordAction({ action: "unarchive", kind: "target", id: id2, after: "/settings/targets", n: 1 }),
+        recordAction({ action: "delete", kind: "target", id: id2, after: "/settings/targets", n: 2 })
+      ]
+    })
+  )}
+		</div>
+	</section>`;
+}
+function targetsLayout(store, open, detail) {
+  return html2`${heading({
+    title: "Targets",
+    sub: "Each target with its latest revision and its active instances.",
+    actions: button({ label: "New target", href: "/setup" })
+  })}
+		<div class="sc-split is-list-first">${targetsList(store, open)} ${detail}</div>
+		${archivedTargets(store)}`;
+}
+function targetsPage(store, context2, form = "", status) {
+  const first = form ? null : targetList(store)[0]?.targetId ?? null;
+  const detail = form || (first ? targetDetail(store, context2, first, null) : "");
+  const body = targetsLayout(store, first, detail);
+  return form ? settingsPage("/settings/targets", "New target", ["*", "inbox", "settings"], body, status) : settingsPage("/settings/targets", "Targets", ["*"], body);
+}
+function entryPointsTable(entryPoints2) {
+  return dataTable({
+    columns: ["Entry point", "Kind", "Purpose"],
+    rows: entryPoints2.map(
+      (entry2) => tableRow({
+        cells: [
+          { content: entry2.name, attrs: { class: "is-mono" } },
+          { content: entry2.kind, attrs: { class: "is-mono" } },
+          entry2.purpose
+        ]
+      })
+    ),
+    scroll: true
+  });
+}
+function toolsTable(profile) {
+  if (!profile.tools.length) return html2`<p class="sc-empty is-line">No tools.</p>`;
+  return dataTable({
+    columns: ["Tool", "Kind", "Version", "At setup", "Purpose"],
+    rows: profile.tools.map(
+      (tool) => tableRow({
+        cells: [
+          { content: tool.name, attrs: { class: "is-mono" } },
+          { content: tool.kind, attrs: { class: "is-mono" } },
+          { content: tool.version ?? "\u2013", attrs: { class: "is-mono" } },
+          tool.reachable ? statusMark({ state: "passed", label: "reachable" }) : statusMark({ state: "failed", label: "unreachable" }),
+          tool.purpose
+        ]
+      })
+    ),
+    scroll: true
+  });
+}
+function profileFacts(profile) {
+  const approvals = profile.approvals ?? { plan: "required", result: "required" };
+  return html2`<dl class="sc-facts">
+		<dt>Capabilities</dt>
+		<dd>${words3(profile.capabilities)}</dd>
+		<dt>Operations</dt>
+		<dd>${words3(profile.allowedOperations)}</dd>
+		<dt>Authentication</dt>
+		<dd><code>${profile.authentication.kind}</code> · references ${words3(profile.authentication.references)}</dd>
+		<dt>Approvals</dt>
+		<dd>plan <code>${approvals.plan}</code> · result <code>${approvals.result}</code></dd>
+		<dt>Startup</dt>
+		<dd>
+			${profile.startup.owner}${profile.startup.command ? html2` · <code>${profile.startup.command.join(" && ")}</code>` : ""}
+		</dd>
+		<dt>Cleanup</dt>
+		<dd>${profile.cleanup}</dd>
+		${profile.reset ? html2`<dt>Reset</dt>
+						<dd>
+							${profile.reset.owner}${profile.reset.command ? html2` · <code>${profile.reset.command.join(" && ")}</code>` : ""}
+						</dd>` : ""}
+		<dt>Profile readiness</dt>
+		<dd>
+			${profile.readyForLiveExecution ? statusMark({ state: "ready" }) : html2`${statusMark({ state: "blocked", label: "not ready" })}
+							<p class="sc-help">
+								Check the active instances below. Then run
+								<code>checkmate qa setup ${profile.targetId}</code>
+								to recheck the prerequisites and save a profile revision.
+							</p>`}
+		</dd>
+	</dl>`;
+}
+function historyList(store, targetId, shown3) {
+  const revisions = targetHistory(store, targetId).reverse();
+  if (!revisions.length) return html2`<p class="sc-empty is-line">No profile yet.</p>`;
+  return html2`<ol class="history">
+		${revisions.map(
+    (item) => html2`<li class="${item.revision === shown3 ? "current" : ""}">
+					<div class="record-h">
+						<a class="sc-mono rev" href="/settings/targets/${targetId}?revision=${item.revision}"
+							>${targetId}@${item.revision}</a
+						>
+						<span class="sc-muted">by ${item.actor} · ${time(item.at)}</span>
+						<code class="sc-muted sc-note" title="${item.sha256}">${short2(item.sha256)}</code>
+						<span class="sc-muted sc-note"
+							>${item.changed.length ? html2`changed ${item.changed.join(", ")}` : "first revision"}</span
+						>
+					</div>
+				</li>`
+  )}
+	</ol>`;
+}
+function actorInput(context2, id2) {
+  if (context2.actor) return "";
+  return html2`${field({ id: id2, label: "Your name", control: textInput({ id: id2, name: "actor", attrs: { required: true, autocomplete: "name" } }) })}`;
+}
+function retireControl(context2, targetId, instance, retire) {
+  if (instance.retired) return html2`<span class="sc-muted sc-note">retired by ${instance.retired.actor}</span>`;
+  const failed2 = retire?.instanceId === instance.instanceId ? retire.error : null;
+  return html2`<details class="retire" ${failed2 ? html2`open` : ""} data-open-key="retire:${instance.instanceId}">
+		${formButton({ label: "Retire", element: "summary", inline: true, attrs: { "aria-label": `Retire ${instance.instanceId}` } })}
+		<form
+			method="post"
+			action="/settings/targets/${targetId}/instances/${instance.instanceId}/retire"
+			class="confirm-box"
+		>
+			<input type="hidden" name="csrf" value="${context2.csrf}" />
+			<input type="hidden" name="confirmed" value="1" />
+			<p>Retire <code>${instance.instanceId}</code>? No new run can start on it. Its runs stay as they are.</p>
+			${failed2 ? html2`<p class="sc-error" role="alert">${failed2}</p>` : ""}
+			${actorInput(context2, `retire-actor-${instance.instanceId}`)}
+			<div class="sc-row-btns">${formButton({ label: "Confirm retire", emphasis: "primary" })}</div>
+		</form>
+	</details>`;
+}
+function slotsText(declared, effective) {
+  const shown3 = effective === null ? "no limit" : plural(effective, "work at a time", "works at a time");
+  if (declared === effective) return shown3;
+  return `${shown3} (declared ${declared ?? "none"}; the data reset allows one work at a time)`;
+}
+function resourceLine(item) {
+  return html2`<div>
+		<code>${item.kind} ${item.resourceId}</code
+		>${item.retired ? html2` <span class="sc-muted">retired</span>` : ""}${item.facts ? html2` · ${item.facts}` : ""}${item.references.length ? html2` · references ${words3(item.references)}` : ""}
+	</div>`;
+}
+function resourcesText(items2) {
+  return items2.length ? html2`${items2.map(resourceLine)}` : none3();
+}
+function instancesList(store, context2, targetId, instances, retire) {
+  if (!instances.length) return html2`<p class="sc-empty is-line">No instance yet. Add one to start runs.</p>`;
+  const slots = instanceSlots(store, targetId);
+  const resources = resourceList(store, targetId);
+  return instanceCards(
+    instances.map(
+      (instance) => instanceCard({
+        id: instance.instanceId,
+        mark: instance.retired ? statusMark({ state: "retired" }) : statusMark({ state: "active" }),
+        added: html2`Added by ${instance.addedBy} · ${time(instance.addedAt)}`,
+        action: html2`<span class="sc-row-btns"
+					>${retireControl(context2, targetId, instance, retire)}
+					${recordAction({ action: "archive", kind: "instance", id: instance.instanceId, targetId, after: `/settings/targets/${targetId}` })}
+					${recordAction({ action: "delete", kind: "instance", id: instance.instanceId, targetId, after: `/settings/targets/${targetId}` })}</span
+				>`,
+        entries: Object.entries(instance.entries),
+        rows: [
+          ["Environment", instance.environment ?? none3()],
+          ["References", words3(instance.references)],
+          [
+            "Slots",
+            slotsText(
+              instance.slots,
+              slots.find((item) => item.instanceId === instance.instanceId)?.effectiveSlots ?? null
+            )
+          ],
+          ["Resources", resourcesText(resources.filter((item) => item.instanceId === instance.instanceId))]
+        ]
+      })
+    )
+  );
+}
+function archivedInstances(store, targetId) {
+  const archived2 = archivedRecords(store, "instance").map(({ id: id2 }) => id2.split("/")).filter(([target]) => target === targetId).map(([, instanceId]) => instanceId);
+  if (!archived2.length) return "";
+  return html2`<section
+		aria-labelledby="archived-instances"
+		data-region="archived-instances"
+		class="sc-stack is-tight"
+	>
+		<h2 id="archived-instances">Archived instances <span class="sc-count-n">${archived2.length}</span></h2>
+		<div class="sc-stack is-tight" data-list>
+			${archived2.map(
+    (id2) => recordRow({
+      key: `archived-instance:${id2}`,
+      label: id2,
+      title: html2`<span class="sc-mono">${id2}</span>`,
+      note: "No new run can use it.",
+      actions: [
+        recordAction({
+          action: "unarchive",
+          kind: "instance",
+          id: id2,
+          targetId,
+          after: `/settings/targets/${targetId}`,
+          n: 1
+        }),
+        recordAction({
+          action: "delete",
+          kind: "instance",
+          id: id2,
+          targetId,
+          after: `/settings/targets/${targetId}`,
+          n: 2
+        })
+      ]
+    })
+  )}
+		</div>
+	</section>`;
+}
+function addForm(context2, targetId, entryPoints2, form) {
+  const value2 = (name2) => form?.values[name2] ?? "";
+  return html2`<section
+		class="sc-card decision"
+		aria-labelledby="add-instance"
+		data-region="instance-form"
+		data-stale-message="${targetId} changed. Review it before you add the instance."
+	>
+		<h2 class="sc-card-h" id="add-instance">Add instance</h2>
+		<p class="sc-help">
+			An instance is one place where the target runs. Adding one needs no new revision and no approval.
+		</p>
+		<div data-stale-slot>
+			${form?.error ? html2`<p class="sc-error" role="alert" data-field="${form.field ?? ""}">${form.error}</p>` : ""}
+		</div>
+		<form method="post" action="/settings/targets/${targetId}/instances" class="sc-form">
+			<input type="hidden" name="csrf" value="${context2.csrf}" />
+			${field({ id: "instance-id", label: "Instance ID", control: textInput({ id: "instance-id", name: "instanceId", value: value2("instanceId"), attrs: { required: true, pattern: "[A-Za-z0-9][A-Za-z0-9_\\-]{0,95}", placeholder: "staging" } }), help: "Letters, digits, _ or -. An instance ID is not used again." })}
+			${entryPoints2.map(
+    (entry2) => field({
+      id: `entry-${entry2.name}`,
+      label: html2`${entry2.name} <span class="sc-req">${entry2.kind}</span>`,
+      control: textInput({
+        id: `entry-${entry2.name}`,
+        name: `entry.${entry2.name}`,
+        value: value2(`entry.${entry2.name}`),
+        attrs: { required: true, "aria-describedby": `entry-${entry2.name}-help` }
+      }),
+      help: entry2.purpose,
+      helpId: `entry-${entry2.name}-help`
+    })
+  )}
+			${field({ id: "environment", label: html2`Environment <span class="sc-req">optional</span>`, control: textInput({ id: "environment", name: "environment", value: value2("environment"), attrs: { placeholder: "UAT sandbox" } }) })}
+			${field({ id: "references", label: html2`References <span class="sc-req">optional</span>`, control: textArea({ id: "references", name: "references", rows: 2, value: value2("references"), attrs: { "aria-describedby": "references-help" } }), help: "One per line, for example an authentication alias. No secrets.", helpId: "references-help" })}
+			${actorInput(context2, "instance-actor")}
+			<div class="sc-row-btns">${formButton({ label: "Add instance", emphasis: "primary" })}</div>
+		</form>
+	</section>`;
+}
+function targetDetail(store, context2, targetId, revision, form = null, retire = null) {
+  const request3 = targetRequest(store, targetId);
+  const latest = targetHistory(store, targetId).at(-1)?.revision ?? null;
+  const shown3 = latest === null ? null : targetRevision(store, targetId, revision ?? latest);
+  const instances = instanceList(store, targetId);
+  const active = instances.filter((instance) => !instance.retired).length;
+  const instancesText = plural(active, "active instance");
+  const older = html2` · <a href="/settings/targets/${targetId}">latest is ${latest}</a>`;
+  const revisionText = shown3 ? `Revision ${shown3.revision}` : "";
+  const sub = shown3 ? html2`${revisionText}${shown3.revision === latest ? " (latest)" : older} · ${instancesText}` : html2`No profile yet. Run <code>checkmate qa setup ${targetId}</code>. ${instancesText}.`;
+  const shape = shown3 ? html2`<section aria-labelledby="tools">
+					<h2 id="tools">Tools <span class="sc-count-n">${shown3.profile.tools.length}</span></h2>
+					${toolsTable(shown3.profile)}
+				</section>
+				<section aria-labelledby="profile">
+					<h2 id="profile">Profile</h2>
+					${profileFacts(shown3.profile)}
+				</section>` : notice({ kind: "info", content: html2`The setup request is recorded. The profile is not saved yet.` });
+  return html2`<div class="sc-stack" data-region="target">
+		<header class="sc-h is-sub">
+			<div class="sc-h-text">
+				<h2 class="sc-h-title">${targetId}</h2>
+				<p>${sub}</p>
+			</div>
+			<div class="sc-h-act">
+				${shown3 ? html2`<span class="sc-note" title="${shown3.sha256}">sha256 <code>${short2(shown3.sha256)}</code></span>` : ""}
+				${shown3 ? formButton({ label: "Edit target", href: `/settings/targets/${targetId}/edit`, inline: true, attrs: { "data-edit-key": true } }) : ""}
+				${recordAction({ action: "archive", kind: "target", id: targetId, after: "/settings/targets" })}
+				${recordAction({ action: "delete", kind: "target", id: targetId, after: "/settings/targets" })}
+			</div>
+		</header>
+		${jumpLinks({
+    links: [
+      { href: "#entry-points", label: "Entry points" },
+      { href: "#instances", label: "Instances" },
+      ...shown3 ? [
+        { href: "#tools", label: "Tools" },
+        { href: "#profile", label: "Profile" }
+      ] : [],
+      { href: "#history", label: "History" }
+    ]
+  })}
+		<section aria-labelledby="entry-points">
+			<h2 id="entry-points">Entry points <span class="sc-count-n">${request3.entryPoints.length}</span></h2>
+			${entryPointsTable(request3.entryPoints)}
+		</section>
+		<section aria-labelledby="instances" data-region="instances">
+			<h2 id="instances">Instances <span class="sc-count-n">${instances.length}</span></h2>
+			${retire && !instances.some((instance) => instance.instanceId === retire.instanceId && !instance.retired) ? html2`<p class="sc-error" role="alert">${retire.error}</p>` : ""}
+			${instancesList(store, context2, targetId, instances, retire)}
+		</section>
+		${archivedInstances(store, targetId)} ${shape}
+		<section aria-labelledby="history" data-region="target-history">
+			<h2 id="history">History</h2>
+			${historyList(store, targetId, shown3?.revision ?? 0)}
+		</section>
+		${addForm(context2, targetId, request3.entryPoints, form)}
+	</div>`;
+}
+function targetPage(store, context2, targetId, revision, form = null, retire = null) {
+  return settingsPage(
+    "/settings/targets",
+    targetId,
+    [`target:${targetId}`, leasesSubject],
+    targetsLayout(store, targetId, targetDetail(store, context2, targetId, revision, form, retire)),
+    form?.error || retire ? 422 : void 0
+  );
+}
+function instanceFromForm(entryPoints2, form) {
+  const environment = form.get("environment")?.trim() ?? "";
+  const references2 = (form.get("references") ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
+  return {
+    entries: Object.fromEntries(
+      entryPoints2.map((entry2) => [entry2.name, (form.get(`entry.${entry2.name}`) ?? "").trim()])
+    ),
+    ...environment ? { environment } : {},
+    references: references2
+  };
+}
+function harnessProgram(env) {
+  try {
+    const program = requireChild(env, selectedHarness(env));
+    return html2`<code>${program}</code>`;
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    return html2`<span class="sc-error" role="status">${error.message} ${error.hint ?? ""}</span>`;
+  }
+}
+var harnessSections = ["program", "rules", "models", "chats"];
+var harnessTitles = {
+  program: "Program",
+  rules: "Tool rules of testers",
+  models: "Models",
+  chats: "Chats"
+};
+function harnessPage(store, context2, env, form = null, model = null, testerModel = null, section4 = "") {
+  const effectiveEnv = workspaceUiEnv(store, env);
+  const harness = selectedHarness(effectiveEnv);
+  const pi = harness === "pi";
+  const testerValue = testerModel?.value ?? testerModelText(store, harness);
+  const requestValue = model?.value ?? requestModelText(store, harness);
+  const levelModels = [...new Set(Object.values(testLevels).map((level) => level.model))];
+  const testerDefault = !pi && levelModels.length === 1 ? levelModels[0] : "";
+  const sections = {
+    program: html2`<section class="sc-card" aria-labelledby="harness-program-h">
+			<h2 class="sc-card-h" id="harness-program-h">Program for this workspace</h2>
+			<form method="post" action="/settings/harness/select" class="sc-form">
+				<input type="hidden" name="csrf" value="${context2.csrf}" />
+				${field({
+      id: "coding-harness",
+      label: "Program",
+      control: html2`<select id="coding-harness" name="harness">
+						<option value="claude" ${harness === "claude" ? html2`selected` : ""}>Claude Code</option>
+						<option value="pi" ${harness === "pi" ? html2`selected` : ""}>Pi</option>
+					</select>`,
+      help: "Applies to new tests and chats in this workspace."
+    })}
+				<div class="sc-row-btns">${formButton({ label: "Save the program" })}</div>
+			</form>
+			<p class="sc-note" id="harness-program">Current executable · ${harnessProgram(effectiveEnv)}</p>
+		</section>`,
+    rules: html2`<section class="sc-card" aria-labelledby="claude-rules">
+			<h2 class="sc-card-h" id="claude-rules">Tool rules of testers</h2>
+			<p class="sc-help" data-key="permission-bash">
+				${pi ? "With Bash, testers can run commands. Without it, they cannot use Bash." : "With Bash, testers run commands without asking. Without it, each command asks you here. A tester waits up to 10 minutes for an answer."}
+			</p>
+			<p class="sc-help" data-region="permission-hook">
+				${liveUi(context2.workspace) ? "Testers that start now can ask you in this UI when a tool needs a permission." : "Testers that start now cannot ask you. The UI of this folder does not run. A tool that needs a permission is denied."}
+			</p>
+			<form method="post" action="/settings/harness/rules" class="sc-form">
+				<input type="hidden" name="csrf" value="${context2.csrf}" />
+				<input type="hidden" name="harness" value="${harness}" />
+				<div class="sc-field">
+					<label class="sc-label" for="tester-rules">Default tools for new tests</label>
+					<input
+						id="tester-rules"
+						name="rules"
+						maxlength="400"
+						autocomplete="off"
+						value="${form?.value ?? context2.testerRules}"
+						aria-describedby="tester-rules-help"
+						${form ? html2`autofocus` : ""}
+					/>
+					<p class="sc-help" id="tester-rules-help">
+						${pi ? "Enter tool names separated by spaces, for example read bash." : "Enter tool rules separated by spaces, for example Read Bash."}
+					</p>
+					${form ? html2`<p class="sc-error" role="alert" data-field="rules">${form.error}</p>` : ""}
+				</div>
+				<div class="sc-row-btns">${formButton({ label: "Save the rules" })}</div>
+			</form>
+		</section>`,
+    models: html2`<section
+			class="sc-card"
+			aria-labelledby="model-settings"
+			data-model-catalog="${harness}"
+			data-tester-default="${testerDefault}"
+		>
+			<h2 class="sc-card-h" id="model-settings">
+				Models ${formButton({ label: "Refresh models", attrs: { type: "button", "data-model-refresh": true } })}
+			</h2>
+			<p class="sc-help">
+				Choose a model for each kind of work. Choose a default or a model from the list. If the coding harness
+				cannot use a saved model, a delegated worker uses the harness default. The reply says so.
+			</p>
+			<p class="sc-help" role="status" data-model-status>Loading models from ${pi ? "Pi" : "Claude Code"}…</p>
+			${field({
+      id: "model-filter",
+      label: "Filter models",
+      control: textInput({
+        id: "model-filter",
+        attrs: { type: "search", autocomplete: "off", placeholder: "Search available models" }
+      })
+    })}
+			<form method="post" action="/settings/harness/models" class="sc-form">
+				<input type="hidden" name="csrf" value="${context2.csrf}" />
+				<input type="hidden" name="harness" value="${harness}" />
+				<div class="sc-pair is-model">
+					<div class="sc-field">
+						<label class="sc-label" for="tester-model">Model for testers</label>
+						<select
+							id="tester-model"
+							name="testerModel"
+							aria-describedby="tester-model-help"
+							data-model-select
+						>
+							<option value="">${pi ? "Pi default" : "Test level default"}</option>
+							${testerValue ? html2`<option value="${testerValue}" selected>${testerValue}</option>` : ""}
+						</select>
+						<p class="sc-help" id="tester-model-help">
+							${pi ? "The Pi default is the model configured in Pi." : "The test level selects its default model."}
+							Delegated execute workers also use this model${pi ? "" : ", or the Claude Code default"}.
+						</p>
+						<p class="sc-help" data-model-unavailable="tester-model" hidden></p>
+						${testerModel?.error ? html2`<p class="sc-error" role="alert" data-field="model">${testerModel.error}</p>` : ""}
+					</div>
+					<div class="sc-field" hidden>
+						<label class="sc-label" for="tester-effort">Reasoning effort for testers</label>
+						<select
+							id="tester-effort"
+							name="testerEffort"
+							data-effort-for="tester-model"
+							data-saved-effort="${testerEffortText(store, harness)}"
+							disabled
+						></select>
+					</div>
+				</div>
+
+				<div class="sc-pair is-model">
+					<div class="sc-field">
+						<label class="sc-label" for="request-model">Model for chats</label>
+						<select
+							id="request-model"
+							name="requestModel"
+							aria-describedby="request-model-help"
+							data-model-select
+						>
+							<option value="">${pi ? "Pi default" : "Claude Code default"}</option>
+							${requestValue ? html2`<option value="${requestValue}" selected>${requestValue}</option>` : ""}
+						</select>
+						<p class="sc-help" id="request-model-help">
+							The default is the model configured in ${pi ? "Pi" : "Claude Code"}. Delegated setup, plan,
+							and revise workers and the built-in AI Oracle also use this model.
+						</p>
+						<p class="sc-help" data-model-unavailable="request-model" hidden></p>
+						${model?.error ? html2`<p class="sc-error" role="alert" data-field="model">${model.error}</p>` : ""}
+					</div>
+					<div class="sc-field" hidden>
+						<label class="sc-label" for="request-effort">Reasoning effort for chats</label>
+						<select
+							id="request-effort"
+							name="requestEffort"
+							data-effort-for="request-model"
+							data-saved-effort="${requestEffortText(store, harness)}"
+							disabled
+						></select>
+					</div>
+				</div>
+				<div class="sc-row-btns">${formButton({ label: "Save models", emphasis: "primary" })}</div>
+			</form>
+		</section>`,
+    chats: html2`<section class="sc-card" aria-labelledby="chat-settings">
+			<h2 class="sc-card-h" id="chat-settings">Chats</h2>
+
+			<p class="sc-help">
+				New chats use ${pi ? "Pi" : "Claude Code"} and your chat model by default. Change the harness, model, or
+				effort for the next message in the chat.
+			</p>
+			<div class="sc-row-btns">${formButton({ label: "Open Chats", href: "/chats" })}</div>
+		</section>`
+  };
+  const shown3 = form ? "rules" : model || testerModel ? "models" : harnessSections.find((item) => item === section4) ?? "program";
+  const summary = {
+    program: pi ? "Pi" : "Claude Code",
+    rules: html2`<code>${context2.testerRules || "none"}</code>`,
+    models: `Testers: ${testerValue || (pi ? "Pi default" : "test level default")} \xB7 Chats: ${requestValue || (pi ? "Pi default" : "Claude Code default")}`,
+    chats: "The harness and model of new chats."
+  };
+  const body = html2`${heading({ title: "Coding harness", sub: null })}
+		<div class="sc-split is-list-first">
+			<ul class="sc-recipes is-list" aria-label="Coding harness settings" data-region="harness-sections">
+				${harnessSections.map(
+    (item) => listPageRow({
+      key: `section:${item}`,
+      href: `/settings/harness?section=${item}`,
+      top: harnessTitles[item],
+      tags: "",
+      lines: [summary[item]],
+      open: item === shown3
+    })
+  )}
+			</ul>
+			<div class="sc-stack" data-region="harness-section">${sections[shown3]}</div>
+		</div>`;
+  return settingsPage("/settings/harness", "Coding harness", ["*"], body);
+}
+var consumers = ["builtin", "external", "human"];
+var consumerLabels = {
+  builtin: "Built-in agent",
+  external: "External system",
+  human: "Person"
+};
+var harnessLabels = { claude: "Claude Code", pi: "Pi" };
+var serviceTitles = { qa: "QA", factory: "Factory", oracle: "Oracle" };
+var serviceHelp = {
+  qa: "QA tests. It sets up targets, writes plans, explores, and executes runs.",
+  factory: "Factory builds and fixes the product under test, and prepares and cleans test data. It has no built-in agent in this version.",
+  oracle: "The oracle decides. It answers questions, approves plans, accepts results, triages claims, and permits tools."
+};
+var nextLinks = [
+  ["reviseAfterAnswer", "Revise after an answer", "A recorded oracle answer requests qa.revise for the plan."],
+  ["fixAfterAcceptedClaim", "Fix after an accepted claim", "An accepted claim requests factory.fix."],
+  [
+    "retestAfterBuild",
+    "Retest after a build",
+    "A factory.build or factory.fix result requests the retest of the open defects on the new build."
+  ],
+  ["planAfterBuild", "Plan after a build", "A factory.build result requests qa.plan for a plan in plan mode."]
+];
+var servicesSections = [...routedServices, "types", "next"];
+var servicesTitles = { ...serviceTitles, types: "Work types", next: "Next work" };
+function offeredConsumers(where) {
+  return where.startsWith("factory") ? consumers.filter((consumer) => consumer !== "builtin") : consumers;
+}
+function consumerSelect(id2, name2, value2, where, blank, label) {
+  return html2`<select id="${id2}" name="${name2}" ${label ? html2`aria-label="${label}"` : ""}>
+		${blank === void 0 ? "" : html2`<option value="" ${value2 === void 0 ? html2`selected` : ""}>${blank}</option>`}
+		${offeredConsumers(where).map(
+    (consumer) => html2`<option value="${consumer}" ${value2 === consumer ? html2`selected` : ""}>
+					${consumerLabels[consumer]}
+				</option>`
+  )}
+	</select>`;
+}
+function harnessSelect(id2, name2, value2, workspace2, label) {
+  return html2`<select id="${id2}" name="${name2}" ${label ? html2`aria-label="${label}"` : ""}>
+		<option value="" ${value2 === void 0 ? html2`selected` : ""}>Workspace harness (${workspace2})</option>
+		${["claude", "pi"].map(
+    (harness) => html2`<option value="${harness}" ${value2 === harness ? html2`selected` : ""}>
+					${harnessLabels[harness]}
+				</option>`
+  )}
+	</select>`;
+}
+function nameInput(id2, name2, value2, label) {
+  return textInput({
+    id: id2,
+    name: name2,
+    value: value2 ?? "",
+    attrs: {
+      autocomplete: "off",
+      pattern: "[a-z0-9][a-z0-9\\-]{0,63}",
+      placeholder: "ci-runner",
+      ...label ? { "aria-label": label } : {}
+    }
+  });
+}
+function check(name2, label, checked, title3 = "") {
+  return html2`<label class="sc-radio" title="${title3}"
+		><input type="checkbox" name="${name2}" value="on" ${checked ? html2`checked` : ""} /><span>${label}</span></label
+	>`;
+}
+function disclaimer(name2, checked) {
+  return html2`${notice({ kind: "warn", content: aiOracleDisclaimer })}
+		<fieldset class="sc-radios">
+			<legend class="sc-label">Built-in AI oracle</legend>
+			${check(name2, "I confirm the disclaimer for a built-in oracle", checked)}
+		</fieldset>`;
+}
+function typeConsent(type, route2) {
+  if (!type.startsWith("oracle.")) return "";
+  return html2`<label class="sc-radio"
+		><input
+			type="checkbox"
+			name="${type}.confirmed"
+			value="on"
+			aria-label="${type}: I confirm the disclaimer for a built-in oracle"
+			${route2?.confirmed === "ai-oracle" ? html2`checked` : ""}
+		/><span>Confirm</span></label
+	>`;
+}
+function routeText2(route2) {
+  const detail = route2.consumer === "builtin" ? route2.harness ? harnessLabels[route2.harness] : "workspace harness" : route2.consumer === "external" ? route2.name : void 0;
+  return detail ? `${consumerLabels[route2.consumer]} \xB7 ${detail}` : consumerLabels[route2.consumer];
+}
+function formError(form, section4) {
+  return form?.section === section4 ? html2`<p class="sc-error" role="alert">${form.error}</p>` : "";
+}
+function serviceSection(context2, service, services, workspace2, form) {
+  const route2 = services[service];
+  const id2 = `service-${service}`;
+  return html2`<section class="sc-card" aria-labelledby="${id2}-h">
+		<h2 class="sc-card-h" id="${id2}-h">${serviceTitles[service]}</h2>
+		<p class="sc-help">${serviceHelp[service]} A person can take any work, whatever its route says.</p>
+		<form method="post" action="/settings/services" class="sc-form">
+			<input type="hidden" name="csrf" value="${context2.csrf}" />
+			<input type="hidden" name="section" value="${service}" />
+			${field({ id: `${id2}-consumer`, label: "Consumer", control: consumerSelect(`${id2}-consumer`, "consumer", route2.consumer, service), help: "Who claims the work of this service. A work type route in Work types wins over this route." })}
+			${service === "factory" ? "" : field({ id: `${id2}-harness`, label: html2`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id2}-harness`, "harness", route2.harness, workspace2), help: "The host keeps the models, the credentials, and the permissions." })}
+			${field({ id: `${id2}-name`, label: html2`Name <span class="sc-req">external system</span>`, control: nameInput(`${id2}-name`, "name", route2.name), help: html2`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.` })}
+			${service === "qa" ? field({ id: `${id2}-session`, label: "Session period in seconds", control: textInput({ id: `${id2}-session`, name: "sessionSeconds", value: route2.sessionSeconds === void 0 ? "" : String(route2.sessionSeconds), attrs: { type: "number", min: 60, max: 86400, placeholder: String(defaultSessionSeconds) } }), help: "A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600." }) : ""}
+			${field({ id: `${id2}-claim`, label: "Claim time in seconds", control: textInput({ id: `${id2}-claim`, name: "claimSeconds", value: route2.claimSeconds === void 0 ? "" : String(route2.claimSeconds), attrs: { type: "number", min: 1, max: 86400, placeholder: String(defaultClaimSeconds) } }), help: "A claim expires when no report comes in this time." })}
+			${service === "oracle" ? html2`<p class="sc-help">
+								Approval and acceptance stay with a person until you give each of them a route in Work
+								types.
+							</p>
+							${disclaimer("confirmed", route2.confirmed === "ai-oracle")}` : ""}
+			${formError(form, service)}
+			<div class="sc-row-btns">
+				${formButton({ label: `Save the ${serviceTitles[service]} route`, emphasis: "primary" })}
+			</div>
+		</form>
+	</section>`;
+}
+function typeList2(services) {
+  const designed = Object.values(routedTypes).flat();
+  return [...designed, ...Object.keys(services.types).filter((type) => !designed.includes(type))];
+}
+function typesSection(context2, services, workspace2, form) {
+  const rows3 = typeList2(services).map((type) => {
+    const route2 = services.types[type];
+    const guarded = guardedTypes.includes(type);
+    const id2 = `type-${type.replace(".", "-")}`;
+    return tableRow({
+      attrs: { "data-type": type },
+      cells: [
+        html2`<code>${type}</code>${guarded ? html2` <span class="sc-req">guarded</span>` : ""}`,
+        consumerSelect(
+          `${id2}-consumer`,
+          `${type}.consumer`,
+          route2?.consumer,
+          type,
+          guarded ? "Person (guarded)" : "Service route",
+          `${type} consumer`
+        ),
+        type.startsWith("factory.") ? "" : harnessSelect(`${id2}-harness`, `${type}.harness`, route2?.harness, workspace2, `${type} harness`),
+        nameInput(`${id2}-name`, `${type}.name`, route2?.name, `${type} external name`),
+        typeConsent(type, route2)
+      ]
+    });
+  });
+  return html2`<section class="sc-card" aria-labelledby="service-types-h">
+		<h2 class="sc-card-h" id="service-types-h">Work types</h2>
+		<p class="sc-help">
+			A work type route wins over the route of its service. Guarded types do not take the route of the oracle.
+			They stay with a person until you set a route here.
+		</p>
+		<form method="post" action="/settings/services" class="sc-form">
+			<input type="hidden" name="csrf" value="${context2.csrf}" />
+			<input type="hidden" name="section" value="types" />
+			${notice({ kind: "warn", content: aiOracleDisclaimer })}
+			<p class="sc-help">
+				A built-in route of an oracle type needs its own confirmation in the AI oracle column.
+			</p>
+			${dataTable({ columns: ["Work type", "Consumer", "Harness", "Name", "AI oracle"], rows: rows3, scroll: true })}
+			${formError(form, "types")}
+			<div class="sc-row-btns">${formButton({ label: "Save the work type routes", emphasis: "primary" })}</div>
+		</form>
+	</section>`;
+}
+function onLinks(next) {
+  return [
+    ...nextLinks.filter(([name2]) => next[name2]).map(([, label]) => label),
+    ...next.exploreAgain.on ? [`Explore again (up to ${next.exploreAgain.maxExplorations} for each build)`] : []
+  ];
+}
+function nextSection(context2, services, form) {
+  const { next } = services;
+  const on = onLinks(next);
+  return html2`<section class="sc-card" aria-labelledby="service-next-h">
+		<h2 class="sc-card-h" id="service-next-h">Next work</h2>
+		<p class="sc-help">
+			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. A link
+			that is on requests its next work in the write of its trigger, through the route of that work. A link that
+			cannot request records why on the plan page.
+		</p>
+		${notice({
+    kind: on.length ? "warn" : "info",
+    content: on.length ? html2`<p>
+						<strong>On: ${on.join(", ")}.</strong> A link starts paid agent work with nobody asking, when
+						the route of its work is the built-in agent.
+					</p>` : html2`<p>All links are off. Nothing requests work automatically.</p>`
+  })}
+		<form method="post" action="/settings/services" class="sc-form">
+			<input type="hidden" name="csrf" value="${context2.csrf}" />
+			<input type="hidden" name="section" value="next" />
+			<fieldset class="sc-radios">
+				<legend class="sc-label">Links</legend>
+				${nextLinks.map(([name2, label, help3]) => check(name2, label, next[name2], help3))}
+				${check("exploreAgain", "Explore again", next.exploreAgain.on, "A qa.explore result with rules that are not clean requests the next qa.explore.")}
+			</fieldset>
+			${field({ id: "next-max-explorations", label: "Explorations for each build", control: textInput({ id: "next-max-explorations", name: "maxExplorations", value: String(next.exploreAgain.maxExplorations), attrs: { type: "number", min: 1, max: 20, required: true } }), help: "Explore again stops at this number of explorations for one build." })}
+			${formError(form, "next")}
+			<div class="sc-row-btns">${formButton({ label: "Save the links", emphasis: "primary" })}</div>
+		</form>
+	</section>`;
+}
+function nextText(next) {
+  const on = [...nextLinks.map(([name2]) => next[name2]), next.exploreAgain.on].filter(Boolean).length;
+  return on ? plural(on, "link") + " on" : "All links off";
+}
+function servicesNotices(store, warnings) {
+  const stranded = listWork(store, { open: true }).filter((row2) => row2.runner === "stranded");
+  return html2`<div data-region="services-notices">
+		${warnings.length ? notice({ kind: "fail", content: html2`${warnings.map((text3) => html2`<p>${text3}</p>`)}` }) : ""}
+		${stranded.map((row2) => notice({ kind: "warn", content: html2`${strandedText(row2.workId)}` }))}
+	</div>`;
+}
+function servicesPage(store, context2, form = null, section4 = "", warnings = []) {
+  const services = form?.services ?? servicesSetting(store);
+  const workspace2 = harnessLabels[workspaceHarness(store)];
+  const shown3 = servicesSections.find((item) => item === form?.section) ?? servicesSections.find((item) => item === section4) ?? "qa";
+  const typeRoutes = Object.keys(services.types).length;
+  const summary = {
+    qa: routeText2(services.qa),
+    factory: routeText2(services.factory),
+    oracle: routeText2(services.oracle),
+    types: typeRoutes ? plural(typeRoutes, "type route") : "Each type takes the route of its service",
+    next: nextText(services.next)
+  };
+  const sections = {
+    qa: () => serviceSection(context2, "qa", services, workspace2, form),
+    factory: () => serviceSection(context2, "factory", services, workspace2, form),
+    oracle: () => serviceSection(context2, "oracle", services, workspace2, form),
+    types: () => typesSection(context2, services, workspace2, form),
+    next: () => nextSection(context2, services, form)
+  };
+  const body = html2`${heading({ title: "Services", sub: "Who takes the work of each service, and which next work Checkmate requests." })}
+		${servicesNotices(store, warnings)}
+		<div class="sc-split is-list-first">
+			<ul class="sc-recipes is-list" aria-label="Services settings" data-region="services-sections">
+				${servicesSections.map(
+    (item) => listPageRow({
+      key: `section:${item}`,
+      href: `/settings/services?section=${item}`,
+      top: servicesTitles[item],
+      tags: "",
+      lines: [summary[item]],
+      open: item === shown3
+    })
+  )}
+			</ul>
+			<div class="sc-stack" data-region="services-section">${sections[shown3]()}</div>
+		</div>`;
+  return settingsPage("/settings/services", "Services", ["*"], body, form ? 422 : void 0);
+}
+function routeFromForm(form, prefix2, oracle, claim3) {
+  const consumer = form.get(`${prefix2}consumer`) ?? "";
+  const harness = form.get(`${prefix2}harness`) ?? "";
+  const name2 = (form.get(`${prefix2}name`) ?? "").trim();
+  const seconds = (form.get(`${prefix2}claimSeconds`) ?? "").trim();
+  const session = (form.get(`${prefix2}sessionSeconds`) ?? "").trim();
+  return {
+    consumer,
+    ...consumer === "builtin" && harness ? { harness } : {},
+    ...consumer === "external" && name2 ? { name: name2 } : {},
+    ...oracle && consumer === "builtin" && form.get(`${prefix2}confirmed`) === "on" ? { confirmed: "ai-oracle" } : {},
+    ...claim3 && seconds ? { claimSeconds: Number(seconds) } : {},
+    ...claim3 && session ? { sessionSeconds: Number(session) } : {}
+  };
+}
+function servicesFromForm(current, form) {
+  const section4 = form.get("section") ?? "";
+  if (routedServices.includes(section4))
+    return { ...current, [section4]: routeFromForm(form, "", section4 === "oracle", true) };
+  if (section4 === "types") {
+    const types = typeList2(current).filter((type) => form.get(`${type}.consumer`)).map((type) => [type, routeFromForm(form, `${type}.`, type.startsWith("oracle."), false)]);
+    return { ...current, types: Object.fromEntries(types) };
+  }
+  if (section4 === "next")
+    return {
+      ...current,
+      next: {
+        ...Object.fromEntries(nextLinks.map(([name2]) => [name2, form.get(name2) === "on"])),
+        exploreAgain: {
+          on: form.get("exploreAgain") === "on",
+          maxExplorations: Number(form.get("maxExplorations") ?? "")
+        }
+      }
+    };
+  return current;
+}
+
+// plugin/src/ui/screens/target-edit.ts
+function options3(values) {
+  return values.map((value2) => [value2, value2.replace("_", " ")]);
+}
+function entryItem(at3, entry2) {
+  return listItem({
+    noun: "entry point",
+    title: entry2 ? entry2.name : "New entry point",
+    base: entry2 ?? void 0,
+    body: html2`<div class="sc-list-ed-fields">
+			${pathField({ id: `${at3}-name`, label: "Name", path: "name", value: entry2?.name, required: true })}
+			${pathSelect({ id: `${at3}-kind`, label: "Kind", path: "kind", value: entry2?.kind ?? "url", options: options3(["url", "command", "value"]) })}
+			${pathField({ id: `${at3}-purpose`, label: "Purpose", path: "purpose", value: entry2?.purpose, required: true })}
+		</div>`
+  });
+}
+function toolItem(at3, tool) {
+  return listItem({
+    noun: "tool",
+    title: tool ? tool.name : "New tool",
+    base: tool ?? { reachable: false },
+    body: html2`<div class="sc-list-ed-fields">
+				${pathField({ id: `${at3}-name`, label: "Name", path: "name", value: tool?.name, required: true })}
+				${pathSelect({ id: `${at3}-kind`, label: "Kind", path: "kind", value: tool?.kind ?? "cli", options: options3(["cli", "mcp", "skill"]) })}
+				${pathField({ id: `${at3}-version`, label: "Version", path: "version", value: tool?.version })}
+				${pathField({ id: `${at3}-executable`, label: "Executable", path: "executable", value: tool?.executable })}
+			</div>
+			${pathField({ id: `${at3}-purpose`, label: "Purpose", path: "purpose", value: tool?.purpose, required: true })}
+			${pathCheck({ id: `${at3}-reachable`, label: "Reachable at setup", path: "reachable", checked: tool?.reachable ?? false })}`
+  });
+}
+function leaseItem(at3, rule) {
+  return listItem({
+    noun: "lease rule",
+    title: rule ? rule.kind : "New lease rule",
+    body: html2`<div class="sc-list-ed-fields">
+			${pathField({ id: `${at3}-kind`, label: "Resource kind", path: "kind", value: rule?.kind, required: true, help: "For example account." })}
+			${pathSelect({ id: `${at3}-per`, label: "One for each", path: "per", value: rule?.per ?? "work", options: options3(["work", "tester"]) })}
+			${pathField({ id: `${at3}-max`, label: "Longest hold (seconds)", path: "maxSeconds", type: "int", value: rule?.maxSeconds })}
+			${pathCheck({ id: `${at3}-required`, label: "Required", path: "required", checked: rule?.required ?? true })}
+		</div>`
+  });
+}
+function profileForm(context2, targetId, revision, sha256, profile) {
+  const approvals = profile.approvals ?? { plan: "required", result: "required" };
+  const leases2 = Object.entries(profile.leases ?? {}).map(([kind, rule]) => ({ kind, ...rule }));
+  const body = html2`<section aria-labelledby="edit-profile">
+			<h2 id="edit-profile">Profile</h2>
+			<div class="sc-list-ed-fields">
+				${pathField({ id: "profile-capabilities", label: "Capabilities", path: "capabilities", type: "words", value: profile.capabilities.join(", "), required: true })}
+				${pathField({ id: "profile-operations", label: "Allowed operations", path: "allowedOperations", type: "words", value: profile.allowedOperations.join(", "), required: true })}
+				${pathSelect({ id: "profile-auth", label: "Authentication", path: "authentication.kind", value: profile.authentication.kind, options: options3(["none", "environment", "browser_session"]) })}
+				${pathField({ id: "profile-auth-refs", label: "Authentication references", path: "authentication.references", type: "words", value: profile.authentication.references.join(", "), help: "Names of host secrets. No secrets." })}
+				${pathSelect({ id: "profile-plan-approval", label: "Plan approval", path: "approvals.plan", value: approvals.plan, options: options3(["required", "none"]) })}
+				${pathSelect({ id: "profile-result-approval", label: "Result approval", path: "approvals.result", value: approvals.result, options: options3(["required", "none"]) })}
+				${pathSelect({ id: "profile-startup", label: "Startup owner", path: "startup.owner", value: profile.startup.owner, options: options3(["factory", "checkmate"]) })}
+				${pathField({ id: "profile-level", label: "Exploration level", path: "explore.level", value: profile.explore?.level, list: "edit-levels" })}
+				${pathField({ id: "profile-explorers", label: "Explorers", path: "explore.explorers", type: "int", value: profile.explore?.explorers })}
+			</div>
+			<datalist id="edit-levels">
+				<option value="smoke"></option>
+				<option value="normal"></option>
+				<option value="deep"></option>
+			</datalist>
+			${pathField({ id: "profile-startup-command", label: "Startup commands", path: "startup.command", type: "command", value: (profile.startup.command ?? []).join("\n"), rows: 2, help: "One per line. Empty means the factory starts the application." })}
+			${pathCheck({ id: "profile-wait", label: "Wait for the build before testing", path: "startup.waitForBuild", checked: profile.startup.waitForBuild ?? false })}
+			${pathField({ id: "profile-cleanup", label: "Cleanup", path: "cleanup", value: profile.cleanup, rows: 2, required: true })}
+			${pathCheck({ id: "profile-ready", label: "Ready for live execution", path: "readyForLiveExecution", checked: profile.readyForLiveExecution })}
+		</section>
+		<section aria-labelledby="edit-entry-points">
+			<h2 id="edit-entry-points">Entry points</h2>
+			${listEditor({ name: "entryPoints", label: "Entry points", add: "Add entry point", items: profile.entryPoints.map((entry2, i) => entryItem(`entry-${i}`, entry2)), template: entryItem("entry-__i__", null) })}
+		</section>
+		<section aria-labelledby="edit-tools">
+			<h2 id="edit-tools">Tools</h2>
+			${listEditor({ name: "tools", label: "Tools", add: "Add tool", items: profile.tools.map((tool, i) => toolItem(`tool-${i}`, tool)), template: toolItem("tool-__i__", null) })}
+		</section>
+		<section aria-labelledby="edit-leases">
+			<h2 id="edit-leases">Lease rules</h2>
+			${listEditor({ name: "leases", label: "Lease rules", add: "Add lease rule", keyBy: "kind", help: "The resources that each work or tester holds while it tests.", items: leases2.map((rule, i) => leaseItem(`lease-${i}`, rule)), template: leaseItem("lease-__i__", null) })}
+		</section>
+		<section aria-labelledby="edit-reset">
+			<h2 id="edit-reset">Reset</h2>
+			<div class="sc-list-ed-fields">
+				${pathSelect({ id: "reset-owner", label: "Reset owner", path: "reset.owner", value: profile.reset?.owner ?? "", options: [["", "no reset"], ...options3(["checkmate", "environment", "isolation", "factory"])] })}
+				${pathField({ id: "reset-timeout", label: "Timeout (seconds)", path: "reset.timeoutSeconds", type: "int", value: profile.reset?.timeoutSeconds })}
+			</div>
+			${pathField({ id: "reset-command", label: "Reset commands", path: "reset.command", type: "command", value: (profile.reset?.command ?? []).join("\n"), rows: 2, help: "One per line. They run before a work." })}
+			${pathField({ id: "reset-cleanup", label: "Cleanup commands", path: "reset.cleanup", type: "command", value: (profile.reset?.cleanup ?? []).join("\n"), rows: 2 })}
+			${pathCheck({ id: "reset-per-test", label: "Reset before each test", path: "reset.perTest", checked: profile.reset?.perTest ?? false })}
+		</section>`;
+  return recordForm({
+    context: context2,
+    kind: "target",
+    id: "target-edit",
+    label: `Edit the profile of ${targetId}`,
+    action: "/records/target/edit",
+    input: { targetId, expectSha256: sha256 },
+    base: profile,
+    next: `/settings/targets/${targetId}`,
+    body,
+    save: `Save as ${targetId}@${revision + 1}`,
+    cancel: `/settings/targets/${targetId}`
+  });
+}
+function resourceForm(context2, resource) {
+  const id2 = `resource-${resource.instanceId}-${resource.kind}-${resource.resourceId}`;
+  return recordForm({
+    context: context2,
+    kind: "resource",
+    id: id2,
+    label: `Edit ${resource.kind} ${resource.resourceId}`,
+    action: "/records/resource/edit",
+    input: {
+      targetId: resource.targetId,
+      instanceId: resource.instanceId,
+      kind: resource.kind,
+      resourceId: resource.resourceId
+    },
+    next: `/settings/targets/${resource.targetId}#instance-${resource.instanceId}`,
+    body: html2`<h4 class="sc-mono">
+				${resource.kind} ${resource.resourceId}${resource.retired ? " \xB7 retired" : ""}
+			</h4>
+			<div class="sc-list-ed-fields">
+				${pathField({ id: `${id2}-kind`, label: "Kind", path: "kind", value: resource.kind, required: true, help: "A new kind or ID renames the resource." })}
+				${pathField({ id: `${id2}-id`, label: "Resource ID", path: "resourceId", value: resource.resourceId, required: true })}
+			</div>
+			${pathField({ id: `${id2}-facts`, label: "Facts", path: "facts", value: resource.facts, rows: 2, help: "What a tester needs to know. No secrets." })}
+			${referencesEditor(id2, resource.references)}`,
+    save: `Save ${resource.resourceId}`
+  });
+}
+function instanceForm(context2, profile, instance, resources) {
+  const id2 = `instance-${instance.instanceId}`;
+  const base2 = {
+    entries: instance.entries,
+    ...instance.environment ? { environment: instance.environment } : {},
+    ...instance.build ? { build: instance.build } : {},
+    references: instance.references,
+    ...instance.slots ? { slots: instance.slots } : {}
+  };
+  const entryNames2 = [
+    .../* @__PURE__ */ new Set([...profile.entryPoints.map((entry2) => entry2.name), ...Object.keys(instance.entries)])
+  ];
+  const form = recordForm({
+    context: context2,
+    kind: "instance",
+    id: `${id2}-edit`,
+    label: `Edit instance ${instance.instanceId}`,
+    action: "/records/instance/edit",
+    input: { targetId: profile.targetId, instanceId: instance.instanceId },
+    base: base2,
+    next: `/settings/targets/${profile.targetId}#instance-${instance.instanceId}`,
+    body: html2`<div class="sc-list-ed-fields">
+				${entryNames2.map(
+      (name2) => pathField({
+        id: `${id2}-entry-${name2}`,
+        label: html2`Entry ${name2}`,
+        path: `entries.${name2}`,
+        value: instance.entries[name2]
+      })
+    )}
+				${pathField({ id: `${id2}-environment`, label: "Environment", path: "environment", value: instance.environment })}
+				${pathField({ id: `${id2}-build`, label: "Build", path: "build", value: instance.build })}
+				${pathField({ id: `${id2}-slots`, label: "Slots", path: "slots", type: "int", value: instance.slots, help: "Works at a time. Empty is no limit." })}
+			</div>
+			${referencesEditor(id2, instance.references)}`,
+    save: `Save ${instance.instanceId}`
+  });
+  return html2`<section class="sc-card" id="${id2}" aria-labelledby="${id2}-h">
+		<h3 class="sc-card-h" id="${id2}-h">Instance <span class="sc-mono">${instance.instanceId}</span></h3>
+		${form}
+		${resources.length ? html2`<h4>Resources <span class="sc-count-n">${resources.length}</span></h4>
+						${resources.map((resource) => resourceForm(context2, resource))}` : ""}
+	</section>`;
+}
+function targetEditPage(store, context2, targetId) {
+  const latest = targetRevision(store, targetId);
+  const instances = instanceList(store, targetId).filter((instance) => !instance.retired);
+  const resources = resourceList(store, targetId).filter((item) => !item.retired);
+  const body = html2`${heading({
+    title: `Edit ${targetId}`,
+    sub: "Each part saves on its own. A profile save creates a new revision. Runs in progress keep the revision that they started with.",
+    meta: html2`<a class="sc-mono" href="/settings/targets/${targetId}">${targetId}@${latest.revision}</a>
+				<span title="${latest.sha256}">sha256 <code>${short2(latest.sha256)}</code></span>`
+  })}
+		${jumpLinks({
+    links: [
+      { href: "#edit-profile", label: "Profile" },
+      { href: "#edit-entry-points", label: "Entry points" },
+      { href: "#edit-tools", label: "Tools" },
+      { href: "#edit-leases", label: "Lease rules" },
+      { href: "#edit-reset", label: "Reset" },
+      { href: "#edit-instances", label: "Instances", count: instances.length }
+    ]
+  })}
+		<div class="sc-stack" data-region="target-edit">
+			${profileForm(context2, targetId, latest.revision, latest.sha256, latest.profile)}
+			<section aria-labelledby="edit-instances" class="sc-stack">
+				<h2 id="edit-instances">Instances <span class="sc-count-n">${instances.length}</span></h2>
+				${instances.length ? instances.map(
+    (instance) => instanceForm(
+      context2,
+      latest.profile,
+      instance,
+      resources.filter((item) => item.instanceId === instance.instanceId)
+    )
+  ) : notice({ kind: "info", content: "No active instance. Add one on the target page." })}
+			</section>
+		</div>`;
+  const page2 = settingsPage("/settings/targets", `Edit ${targetId}`, [`target:${targetId}`], body);
+  return { ...page2, back: `/settings/targets/${targetId}` };
 }
 
 // plugin/src/ui/components/banner.catalogue.ts
@@ -59549,9 +61294,21 @@ var examples9 = [
   ["dataTable empty", dataTable({ columns: ["Run", "State"], rows: [] })]
 ];
 
+// plugin/src/ui/components/delete-dialog.catalogue.ts
+var examples10 = [
+  ["deleteDialog (closed until a delete is asked)", deleteDialog()],
+  [
+    "undo notice after an archive",
+    html2`<div class="sc-undo" role="status">
+			<span>Archived checkout.</span>
+			${button({ label: "Undo", keyName: "U", quiet: true, attrs: { type: "button" } })}
+		</div>`
+  ]
+];
+
 // plugin/src/ui/components/drawer.catalogue.ts
 var tags2 = html2`${wordMark({ state: "finding", label: "Finding" })} <span class="sc-c-id">k1/C2</span>`;
-var examples10 = [
+var examples11 = [
   [
     "drawer with head and options",
     drawer({
@@ -59576,7 +61333,7 @@ var examples10 = [
 ];
 
 // plugin/src/ui/components/empty-state.catalogue.ts
-var examples11 = [
+var examples12 = [
   ["emptyNotice", emptyNotice({ what: "No run yet.", next: "Open a plan to review its tests and start a run." })],
   [
     "emptyNotice with extra",
@@ -59602,7 +61359,7 @@ var files2 = [
   },
   { name: "trace.zip", mediaType: "application/zip", size: 2048, href: null, text: null }
 ];
-var examples12 = [
+var examples13 = [
   ["evidenceFiles in a drawer", evidenceFiles2({ files: files2, base: "#", current: null })],
   ["evidenceFiles in the viewer, second chosen", evidenceFiles2({ files: files2, base: "#", current: 1, inViewer: true })],
   ["evidenceFiles empty", evidenceFiles2({ files: [], base: "#", current: null })],
@@ -59613,7 +61370,7 @@ var examples12 = [
 ];
 
 // plugin/src/ui/components/facts.catalogue.ts
-var examples13 = [
+var examples14 = [
   [
     "facts",
     facts({
@@ -59638,7 +61395,7 @@ var examples13 = [
 ];
 
 // plugin/src/ui/components/field.catalogue.ts
-var examples14 = [
+var examples15 = [
   [
     "field with text input",
     field({
@@ -59693,13 +61450,13 @@ var examples14 = [
 ];
 
 // plugin/src/ui/components/find-palette.catalogue.ts
-var examples15 = [
+var examples16 = [
   ["findPalette Claude Code (closed until / is pressed)", findPalette({ harness: "claude" })],
   ["findPalette Pi (closed until / is pressed)", findPalette({ harness: "pi" })]
 ];
 
 // plugin/src/ui/components/fold.catalogue.ts
-var examples16 = [
+var examples17 = [
   [
     "fold open with count",
     fold({
@@ -59733,38 +61490,8 @@ var examples16 = [
   ]
 ];
 
-// plugin/src/ui/components/instance-card.ts
-function instanceCard({ id: id2, mark: mark2, added, action: action2, entries: entries2, rows: rows3 }) {
-  return html2`<article
-		class="sc-instance"
-		id="instance-${id2}"
-		data-key="instance:${id2}"
-		aria-labelledby="instance-${id2}-id"
-	>
-		<header class="sc-instance-h">
-			<h3 class="sc-instance-id" id="instance-${id2}-id">${id2}</h3>
-			${mark2}
-			<span class="sc-instance-added">${added}</span>
-			<span class="sc-instance-act">${action2}</span>
-		</header>
-		<dl class="sc-instance-facts">
-			${entries2.map(
-    ([name2, value2]) => html2`<dt class="is-entry">${name2}</dt>
-						<dd><code>${value2}</code></dd>`
-  )}
-			${rows3.map(
-    ([label, value2]) => html2`<dt>${label}</dt>
-						<dd>${value2}</dd>`
-  )}
-		</dl>
-	</article>`;
-}
-function instanceCards(cards) {
-  return html2`<div class="sc-instances">${cards}</div>`;
-}
-
 // plugin/src/ui/components/instance-card.catalogue.ts
-var examples17 = [
+var examples18 = [
   [
     "instanceCards",
     instanceCards([
@@ -59798,7 +61525,7 @@ var examples17 = [
 ];
 
 // plugin/src/ui/components/key.catalogue.ts
-var examples18 = [
+var examples19 = [
   ["key spoken", key({ name: "Enter" })],
   ["key hidden from screen readers", key({ name: 1, spoken: false })],
   [
@@ -59811,7 +61538,70 @@ var examples18 = [
 ];
 
 // plugin/src/ui/components/keys-help.catalogue.ts
-var examples19 = [["keysHelp (closed until ? is pressed)", keysHelp()]];
+var examples20 = [["keysHelp (closed until ? is pressed)", keysHelp()]];
+
+// plugin/src/ui/components/list-editor.catalogue.ts
+function stepBody(id2, body, target) {
+  return html2`<div class="sc-list-ed-fields">
+			<div class="sc-field">
+				<label class="sc-label" for="cat-${id2}-id">ID</label>
+				<input class="sc-input" id="cat-${id2}-id" value="${id2}" />
+			</div>
+			<div class="sc-field">
+				<label class="sc-label" for="cat-${id2}-target">Target</label>
+				<input class="sc-input" id="cat-${id2}-target" value="${target}" />
+			</div>
+		</div>
+		<div class="sc-field">
+			<label class="sc-label" for="cat-${id2}-body">Body</label>
+			<textarea class="sc-textarea" id="cat-${id2}-body" rows="2">${body}</textarea>
+		</div>`;
+}
+var examples21 = [
+  [
+    "step list",
+    listEditor({
+      name: "steps",
+      label: "Steps",
+      add: "Add step",
+      items: [
+        listItem({ noun: "step", title: "S1", body: stepBody("S1", "Sign in as the buyer.", "shop") }),
+        listItem({ noun: "step", title: "S2", body: stepBody("S2", "Open the back office.", "backoffice") })
+      ],
+      template: listItem({ noun: "step", title: "New step", body: stepBody("S3", "", "") })
+    })
+  ],
+  [
+    "folded steps",
+    listEditor({
+      name: "steps",
+      label: "Steps",
+      add: "Add step",
+      items: [
+        listItem({
+          noun: "step",
+          title: "S1",
+          summary: html2`<span class="sc-list-ed-sum-text">Sign in as the buyer.</span>
+						<span class="sc-chip">shop · staging</span> <span class="sc-chip is-solid">buyer</span>
+						<span>1 assertion</span>`,
+          body: stepBody("F1", "Sign in as the buyer.", "shop")
+        }),
+        listItem({
+          noun: "step",
+          title: "S2",
+          summary: html2`<span class="sc-list-ed-sum-text">Open the back office.</span>
+						<span>0 assertions</span>`,
+          body: stepBody("F2", "Open the back office.", "backoffice")
+        })
+      ],
+      template: listItem({ noun: "step", title: "New step", summary: "", body: stepBody("F3", "", "") })
+    })
+  ],
+  [
+    "empty list",
+    listEditor({ name: "references", label: "References", add: "Add reference", items: [], template: html2`` })
+  ]
+];
 
 // plugin/src/ui/components/list-row.catalogue.ts
 var base = {
@@ -59827,14 +61617,14 @@ var base = {
   meta: "open \xB7 \xD72",
   metaText: "open \xB7 \xD72"
 };
-var options3 = optionsBox([
+var options4 = optionsBox([
   optionButton({ n: 1, label: "Right", attrs: { type: "button" } }),
   optionButton({ n: 2, label: "Different", attrs: { type: "button" } })
 ]);
 function list2(row2) {
   return html2`<div class="sc-list" role="list" aria-label="Example">${row2}</div>`;
 }
-var examples20 = [
+var examples22 = [
   ["listRow plain", list2(listRow({ ...base, id: "catalogue-row-plain" }))],
   ["listRow selected (current)", list2(listRow({ ...base, id: "catalogue-row-current", current: true }))],
   [
@@ -59850,7 +61640,7 @@ var examples20 = [
       })
     )
   ],
-  ["listRow with options", list2(listRow({ ...base, id: "catalogue-row-options", options: options3 }))],
+  ["listRow with options", list2(listRow({ ...base, id: "catalogue-row-options", options: options4 }))],
   [
     "listRow settled",
     list2(
@@ -59885,7 +61675,7 @@ var examples20 = [
 ];
 
 // plugin/src/ui/components/menu.catalogue.ts
-var examples21 = [
+var examples23 = [
   ["downloadMenu", downloadMenu({ label: "Download", base: "#plan", note: "The plan as a file." })],
   [
     "downloadMenu with JUnit",
@@ -59899,7 +61689,7 @@ var examples21 = [
 ];
 
 // plugin/src/ui/components/metric.catalogue.ts
-var examples22 = [
+var examples24 = [
   [
     "metrics waits on you, value, zero",
     metrics({
@@ -59920,7 +61710,7 @@ var cells = railCells({
     { state: "running", label: "B3 under test now", build: "build-3", buildLabel: "B3" }
   ]
 });
-var examples23 = [
+var examples25 = [
   [
     "navRail current, waits on you, area open, rule, link",
     navRail({
@@ -59946,14 +61736,14 @@ var examples23 = [
 ];
 
 // plugin/src/ui/components/notice.catalogue.ts
-var examples24 = [
+var examples26 = [
   ["notice info", notice({ kind: "info", content: "The setup request is recorded." })],
   ["notice warn", notice({ kind: "warn", content: "This decision was for another digest." })],
   ["notice fail", notice({ kind: "fail", content: "Checkmate cannot read the recipes." })]
 ];
 
 // plugin/src/ui/components/page-heading.catalogue.ts
-var examples25 = [
+var examples27 = [
   ["heading title only", heading({ title: "Runs" })],
   [
     "heading with sub and extra",
@@ -60009,7 +61799,7 @@ var tile2 = {
 function list3(content) {
   return html2`<div class="sc-plans" role="list" aria-label="Example">${content}</div>`;
 }
-var examples26 = [
+var examples28 = [
   ["planTile blocked", list3(planTile(tile2))],
   [
     "planTile testing",
@@ -60040,8 +61830,24 @@ var examples26 = [
   ["newChangeTile", list3(newChangeTile({ index: 2 }))]
 ];
 
+// plugin/src/ui/components/reference-chip.catalogue.ts
+var examples29 = [
+  ["plain key", referenceChip("SHOP-142")],
+  ["link in text", referenceChip("Spec: https://docs.example.com/specs/checkout-v2.pdf (v2)")],
+  [
+    "known sites",
+    referenceList([
+      "https://acme.atlassian.net/browse/SHOP-142",
+      "https://acme.atlassian.net/wiki/spaces/QA/pages/12345/Refund+policy",
+      "https://www.notion.so/acme/Checkout-rules-0123456789abcdef0123456789abcdef",
+      "https://github.com/acme/shop/pull/88",
+      "https://linear.app/acme/issue/SHOP-9/stack-discounts"
+    ])
+  ]
+];
+
 // plugin/src/ui/components/radio-group.catalogue.ts
-var examples27 = [
+var examples30 = [
   [
     "radioGroup",
     radioGroup({
@@ -60093,7 +61899,7 @@ var context = {
   testerRules: ""
 };
 var page = { title: "Catalogue", section: null, subjects: [], body: html2`` };
-var examples28 = [
+var examples31 = [
   ["statusBar quiet", statusBar({ context, page })],
   [
     "statusBar with work waiting",
@@ -60125,7 +61931,7 @@ var examples28 = [
 ];
 
 // plugin/src/ui/components/status-mark.catalogue.ts
-var examples29 = [
+var examples32 = [
   ...statusStates.map((state) => [`statusMark ${state}`, statusMark({ state })]),
   ["statusMark unknown state", statusMark({ state: "something_new" })],
   ["statusMark with label", statusMark({ state: "approved", label: "accepted" })],
@@ -60149,13 +61955,57 @@ var tabs = [
   { href: "#recipes", label: "Recipes" },
   { href: "#harness", label: "Coding harness" }
 ];
-var examples30 = [
+var examples33 = [
   ["pageTabs current", pageTabs({ label: "Settings pages", tabs, current: "#recipes" })],
   ["jumpLinks", jumpLinks({ links: tabs })]
 ];
 
+// plugin/src/ui/components/test-steps.catalogue.ts
+var examples34 = [
+  [
+    "body only",
+    testSteps({
+      testId: "T1",
+      body: "Open the sign-in page, enter valid credentials, and submit.",
+      assertions: [{ id: "A1", check: "The account page shows the name.", checkKind: "agent_observation" }]
+    })
+  ],
+  [
+    "steps with environments",
+    testSteps({
+      testId: "T2",
+      body: "**Given** a cart with one item\n**When** two users check out\n**Then** each sees one order",
+      steps: [
+        {
+          id: "S1",
+          body: "Sign in as the buyer and pay.",
+          target: "shop@3",
+          instance: "staging",
+          accountRole: { label: "buyer" },
+          assertions: [{ id: "A1", check: "The order is confirmed.", checkKind: "agent_observation" }]
+        },
+        {
+          id: "S2",
+          body: "Open the back office and read the order list.",
+          target: "backoffice",
+          accountRole: { label: "clerk", kind: "staff" },
+          assertions: [
+            {
+              id: "A2",
+              check: "The order list has one new order.",
+              checkKind: "deterministic",
+              expected: "1"
+            }
+          ]
+        }
+      ],
+      assertions: []
+    })
+  ]
+];
+
 // plugin/src/ui/components/tester-card.catalogue.ts
-var examples31 = [
+var examples35 = [
   [
     "testerCard running",
     testerCard({
@@ -60222,30 +62072,34 @@ var entries = [
   ["composer", examples7],
   ["confirm-dialog", examples8],
   ["data-table", examples9],
-  ["drawer", examples10],
-  ["empty-state", examples11],
-  ["evidence-viewer", examples12],
-  ["facts", examples13],
-  ["field", examples14],
-  ["find-palette", examples15],
-  ["fold", examples16],
-  ["instance-card", examples17],
-  ["key", examples18],
-  ["keys-help", examples19],
-  ["list-row", examples20],
-  ["menu", examples21],
-  ["metric", examples22],
-  ["nav-rail", examples23],
-  ["notice", examples24],
-  ["page-heading", examples25],
-  ["plan-tile", examples26],
-  ["radio-group", examples27],
-  ["status-bar", examples28],
-  ["status-mark", examples29],
-  ["tabs", examples30],
-  ["tester-card", examples31]
+  ["delete-dialog", examples10],
+  ["drawer", examples11],
+  ["empty-state", examples12],
+  ["evidence-viewer", examples13],
+  ["facts", examples14],
+  ["field", examples15],
+  ["find-palette", examples16],
+  ["fold", examples17],
+  ["instance-card", examples18],
+  ["key", examples19],
+  ["keys-help", examples20],
+  ["list-editor", examples21],
+  ["list-row", examples22],
+  ["menu", examples23],
+  ["metric", examples24],
+  ["nav-rail", examples25],
+  ["notice", examples26],
+  ["page-heading", examples27],
+  ["plan-tile", examples28],
+  ["reference-chip", examples29],
+  ["radio-group", examples30],
+  ["status-bar", examples31],
+  ["status-mark", examples32],
+  ["tabs", examples33],
+  ["test-steps", examples34],
+  ["tester-card", examples35]
 ];
-function entry([name2, examples32]) {
+function entry([name2, examples36]) {
   return html2`<section
 		class="catalogue-entry"
 		id="${name2}"
@@ -60253,7 +62107,7 @@ function entry([name2, examples32]) {
 		aria-labelledby="catalogue-${name2}"
 	>
 		<h2 id="catalogue-${name2}">${name2}</h2>
-		${examples32.map(
+		${examples36.map(
     ([state, rendered2]) => html2`<figure class="catalogue-example" data-catalogue-example="${name2}: ${state}">
 					<figcaption>${state}</figcaption>
 					<div class="catalogue-render">${rendered2}</div>
@@ -60279,832 +62133,6 @@ function cataloguePage() {
 			${entries.map(entry)}
 		</div>`
   };
-}
-
-// plugin/src/ui/screens/settings.ts
-var settingsPages = [
-  { path: "/settings/targets", label: "Targets" },
-  { path: "/settings/recipes", label: "Recipes" },
-  { path: "/settings/harness", label: "Coding harness" },
-  { path: "/settings/services", label: "Services" }
-];
-function settingsNav(current) {
-  return pageTabs({
-    label: "Settings pages",
-    tabs: settingsPages.map((page2) => ({ href: page2.path, label: page2.label })),
-    current
-  });
-}
-function settingsPage(current, title3, subjects, body, status) {
-  const parent = settingsPages.find((page2) => page2.path === current);
-  const detail = title3 !== parent.label;
-  return {
-    title: title3,
-    section: "settings",
-    subjects,
-    status,
-    crumbs: [
-      ["Settings", "/settings/targets"],
-      ...detail ? [[parent.label, current], [title3, null]] : [[title3, null]]
-    ],
-    back: detail ? current : "/",
-    body: html2`${settingsNav(current)} ${body}`
-  };
-}
-function none3(text3 = "none") {
-  return html2`<span class="sc-muted">${text3}</span>`;
-}
-function words4(items2) {
-  return items2.length ? join24(
-    items2.map((item) => html2`<code>${item}</code>`),
-    " "
-  ) : none3();
-}
-function targetsList(store, open) {
-  const targets = targetList(store);
-  if (!targets.length)
-    return html2`<div data-region="targets">
-			${emptyNotice({ what: "No target yet.", next: html2`Record one with <code>checkmate target open</code>.` })}
-		</div>`;
-  return html2`<ul class="sc-recipes is-list" aria-label="Targets" data-region="targets" data-list>
-		${targets.map(
-    (target) => listPageRow({
-      key: `target:${target.targetId}`,
-      href: `/settings/targets/${target.targetId}`,
-      top: target.targetId,
-      tags: html2`<span class="sc-muted"
-					>${target.revision === null ? "no profile yet" : `@${target.revision}`}</span
-				>`,
-      lines: [
-        html2`<code>${target.capabilities.join(" ") || "no capability"}</code> ·
-						${target.entryPoints.join(", ") || "no entry point"}`,
-        plural(target.activeInstances, "active instance")
-      ],
-      open: target.targetId === open
-    })
-  )}
-	</ul>`;
-}
-function targetsLayout(store, open, detail) {
-  return html2`${heading({
-    title: "Targets",
-    sub: "Each target with its latest revision and its active instances.",
-    actions: button({ label: "New target", href: "/setup" })
-  })}
-		<div class="sc-split is-list-first">${targetsList(store, open)} ${detail}</div>`;
-}
-function targetsPage(store, context2, form = "", status) {
-  const first = form ? null : targetList(store)[0]?.targetId ?? null;
-  const detail = form || (first ? targetDetail(store, context2, first, null) : "");
-  const body = targetsLayout(store, first, detail);
-  return form ? settingsPage("/settings/targets", "New target", ["*", "inbox", "settings"], body, status) : settingsPage("/settings/targets", "Targets", ["*"], body);
-}
-function entryPointsTable(entryPoints2) {
-  return dataTable({
-    columns: ["Entry point", "Kind", "Purpose"],
-    rows: entryPoints2.map(
-      (entry2) => tableRow({
-        cells: [
-          { content: entry2.name, attrs: { class: "is-mono" } },
-          { content: entry2.kind, attrs: { class: "is-mono" } },
-          entry2.purpose
-        ]
-      })
-    ),
-    scroll: true
-  });
-}
-function toolsTable(profile) {
-  if (!profile.tools.length) return html2`<p class="sc-empty is-line">No tools.</p>`;
-  return dataTable({
-    columns: ["Tool", "Kind", "Version", "At setup", "Purpose"],
-    rows: profile.tools.map(
-      (tool) => tableRow({
-        cells: [
-          { content: tool.name, attrs: { class: "is-mono" } },
-          { content: tool.kind, attrs: { class: "is-mono" } },
-          { content: tool.version ?? "\u2013", attrs: { class: "is-mono" } },
-          tool.reachable ? statusMark({ state: "passed", label: "reachable" }) : statusMark({ state: "failed", label: "unreachable" }),
-          tool.purpose
-        ]
-      })
-    ),
-    scroll: true
-  });
-}
-function profileFacts(profile) {
-  const approvals = profile.approvals ?? { plan: "required", result: "required" };
-  return html2`<dl class="sc-facts">
-		<dt>Capabilities</dt>
-		<dd>${words4(profile.capabilities)}</dd>
-		<dt>Operations</dt>
-		<dd>${words4(profile.allowedOperations)}</dd>
-		<dt>Authentication</dt>
-		<dd><code>${profile.authentication.kind}</code> · references ${words4(profile.authentication.references)}</dd>
-		<dt>Approvals</dt>
-		<dd>plan <code>${approvals.plan}</code> · result <code>${approvals.result}</code></dd>
-		<dt>Startup</dt>
-		<dd>
-			${profile.startup.owner}${profile.startup.command ? html2` · <code>${profile.startup.command.join(" && ")}</code>` : ""}
-		</dd>
-		<dt>Cleanup</dt>
-		<dd>${profile.cleanup}</dd>
-		${profile.reset ? html2`<dt>Reset</dt>
-						<dd>
-							${profile.reset.owner}${profile.reset.command ? html2` · <code>${profile.reset.command.join(" && ")}</code>` : ""}
-						</dd>` : ""}
-		<dt>Profile readiness</dt>
-		<dd>
-			${profile.readyForLiveExecution ? statusMark({ state: "ready" }) : html2`${statusMark({ state: "blocked", label: "not ready" })}
-							<p class="sc-help">
-								Check the active instances below. Then run
-								<code>checkmate qa setup ${profile.targetId}</code>
-								to recheck the prerequisites and save a profile revision.
-							</p>`}
-		</dd>
-	</dl>`;
-}
-function historyList(store, targetId, shown3) {
-  const revisions = targetHistory(store, targetId).reverse();
-  if (!revisions.length) return html2`<p class="sc-empty is-line">No profile yet.</p>`;
-  return html2`<ol class="history">
-		${revisions.map(
-    (item) => html2`<li class="${item.revision === shown3 ? "current" : ""}">
-					<div class="record-h">
-						<a class="sc-mono rev" href="/settings/targets/${targetId}?revision=${item.revision}"
-							>${targetId}@${item.revision}</a
-						>
-						<span class="sc-muted">by ${item.actor} · ${time(item.at)}</span>
-						<code class="sc-muted sc-note" title="${item.sha256}">${short2(item.sha256)}</code>
-						<span class="sc-muted sc-note"
-							>${item.changed.length ? html2`changed ${item.changed.join(", ")}` : "first revision"}</span
-						>
-					</div>
-				</li>`
-  )}
-	</ol>`;
-}
-function actorInput(context2, id2) {
-  if (context2.actor) return "";
-  return html2`${field({ id: id2, label: "Your name", control: textInput({ id: id2, name: "actor", attrs: { required: true, autocomplete: "name" } }) })}`;
-}
-function retireControl(context2, targetId, instance, retire) {
-  if (instance.retired) return html2`<span class="sc-muted sc-note">retired by ${instance.retired.actor}</span>`;
-  const failed2 = retire?.instanceId === instance.instanceId ? retire.error : null;
-  return html2`<details class="retire" ${failed2 ? html2`open` : ""} data-open-key="retire:${instance.instanceId}">
-		${formButton({ label: "Retire", element: "summary", inline: true, attrs: { "aria-label": `Retire ${instance.instanceId}` } })}
-		<form
-			method="post"
-			action="/settings/targets/${targetId}/instances/${instance.instanceId}/retire"
-			class="confirm-box"
-		>
-			<input type="hidden" name="csrf" value="${context2.csrf}" />
-			<input type="hidden" name="confirmed" value="1" />
-			<p>Retire <code>${instance.instanceId}</code>? No new run can start on it. Its runs stay as they are.</p>
-			${failed2 ? html2`<p class="sc-error" role="alert">${failed2}</p>` : ""}
-			${actorInput(context2, `retire-actor-${instance.instanceId}`)}
-			<div class="sc-row-btns">${formButton({ label: "Confirm retire", emphasis: "primary" })}</div>
-		</form>
-	</details>`;
-}
-function slotsText(declared, effective) {
-  const shown3 = effective === null ? "no limit" : plural(effective, "work at a time", "works at a time");
-  if (declared === effective) return shown3;
-  return `${shown3} (declared ${declared ?? "none"}; the data reset allows one work at a time)`;
-}
-function resourceLine(item) {
-  return html2`<div>
-		<code>${item.kind} ${item.resourceId}</code
-		>${item.retired ? html2` <span class="sc-muted">retired</span>` : ""}${item.facts ? html2` · ${item.facts}` : ""}${item.references.length ? html2` · references ${words4(item.references)}` : ""}
-	</div>`;
-}
-function resourcesText(items2) {
-  return items2.length ? html2`${items2.map(resourceLine)}` : none3();
-}
-function instancesList(store, context2, targetId, instances, retire) {
-  if (!instances.length) return html2`<p class="sc-empty is-line">No instance yet. Add one to start runs.</p>`;
-  const slots = instanceSlots(store, targetId);
-  const resources = resourceList(store, targetId);
-  return instanceCards(
-    instances.map(
-      (instance) => instanceCard({
-        id: instance.instanceId,
-        mark: instance.retired ? statusMark({ state: "retired" }) : statusMark({ state: "active" }),
-        added: html2`Added by ${instance.addedBy} · ${time(instance.addedAt)}`,
-        action: retireControl(context2, targetId, instance, retire),
-        entries: Object.entries(instance.entries),
-        rows: [
-          ["Environment", instance.environment ?? none3()],
-          ["References", words4(instance.references)],
-          [
-            "Slots",
-            slotsText(
-              instance.slots,
-              slots.find((item) => item.instanceId === instance.instanceId)?.effectiveSlots ?? null
-            )
-          ],
-          ["Resources", resourcesText(resources.filter((item) => item.instanceId === instance.instanceId))]
-        ]
-      })
-    )
-  );
-}
-function addForm(context2, targetId, entryPoints2, form) {
-  const value2 = (name2) => form?.values[name2] ?? "";
-  return html2`<section
-		class="sc-card decision"
-		aria-labelledby="add-instance"
-		data-region="instance-form"
-		data-stale-message="${targetId} changed. Review it before you add the instance."
-	>
-		<h2 class="sc-card-h" id="add-instance">Add instance</h2>
-		<p class="sc-help">
-			An instance is one place where the target runs. Adding one needs no new revision and no approval.
-		</p>
-		<div data-stale-slot>
-			${form?.error ? html2`<p class="sc-error" role="alert" data-field="${form.field ?? ""}">${form.error}</p>` : ""}
-		</div>
-		<form method="post" action="/settings/targets/${targetId}/instances" class="sc-form">
-			<input type="hidden" name="csrf" value="${context2.csrf}" />
-			${field({ id: "instance-id", label: "Instance ID", control: textInput({ id: "instance-id", name: "instanceId", value: value2("instanceId"), attrs: { required: true, pattern: "[A-Za-z0-9][A-Za-z0-9_\\-]{0,95}", placeholder: "staging" } }), help: "Letters, digits, _ or -. An instance ID is not used again." })}
-			${entryPoints2.map(
-    (entry2) => field({
-      id: `entry-${entry2.name}`,
-      label: html2`${entry2.name} <span class="sc-req">${entry2.kind}</span>`,
-      control: textInput({
-        id: `entry-${entry2.name}`,
-        name: `entry.${entry2.name}`,
-        value: value2(`entry.${entry2.name}`),
-        attrs: { required: true, "aria-describedby": `entry-${entry2.name}-help` }
-      }),
-      help: entry2.purpose,
-      helpId: `entry-${entry2.name}-help`
-    })
-  )}
-			${field({ id: "environment", label: html2`Environment <span class="sc-req">optional</span>`, control: textInput({ id: "environment", name: "environment", value: value2("environment"), attrs: { placeholder: "UAT sandbox" } }) })}
-			${field({ id: "references", label: html2`References <span class="sc-req">optional</span>`, control: textArea({ id: "references", name: "references", rows: 2, value: value2("references"), attrs: { "aria-describedby": "references-help" } }), help: "One per line, for example an authentication alias. No secrets.", helpId: "references-help" })}
-			${actorInput(context2, "instance-actor")}
-			<div class="sc-row-btns">${formButton({ label: "Add instance", emphasis: "primary" })}</div>
-		</form>
-	</section>`;
-}
-function targetDetail(store, context2, targetId, revision, form = null, retire = null) {
-  const request3 = targetRequest(store, targetId);
-  const latest = targetHistory(store, targetId).at(-1)?.revision ?? null;
-  const shown3 = latest === null ? null : targetRevision(store, targetId, revision ?? latest);
-  const instances = instanceList(store, targetId);
-  const active = instances.filter((instance) => !instance.retired).length;
-  const instancesText = plural(active, "active instance");
-  const older = html2` · <a href="/settings/targets/${targetId}">latest is ${latest}</a>`;
-  const revisionText = shown3 ? `Revision ${shown3.revision}` : "";
-  const sub = shown3 ? html2`${revisionText}${shown3.revision === latest ? " (latest)" : older} · ${instancesText}` : html2`No profile yet. Run <code>checkmate qa setup ${targetId}</code>. ${instancesText}.`;
-  const shape = shown3 ? html2`<section aria-labelledby="tools">
-					<h2 id="tools">Tools <span class="sc-count-n">${shown3.profile.tools.length}</span></h2>
-					${toolsTable(shown3.profile)}
-				</section>
-				<section aria-labelledby="profile">
-					<h2 id="profile">Profile</h2>
-					${profileFacts(shown3.profile)}
-				</section>` : notice({ kind: "info", content: html2`The setup request is recorded. The profile is not saved yet.` });
-  return html2`<div class="sc-stack" data-region="target">
-		<header class="sc-h is-sub">
-			<div class="sc-h-text">
-				<h2 class="sc-h-title">${targetId}</h2>
-				<p>${sub}</p>
-			</div>
-			<div class="sc-h-act">
-				${shown3 ? html2`<span class="sc-note" title="${shown3.sha256}">sha256 <code>${short2(shown3.sha256)}</code></span>` : ""}
-			</div>
-		</header>
-		${jumpLinks({
-    links: [
-      { href: "#entry-points", label: "Entry points" },
-      { href: "#instances", label: "Instances" },
-      ...shown3 ? [
-        { href: "#tools", label: "Tools" },
-        { href: "#profile", label: "Profile" }
-      ] : [],
-      { href: "#history", label: "History" }
-    ]
-  })}
-		<section aria-labelledby="entry-points">
-			<h2 id="entry-points">Entry points <span class="sc-count-n">${request3.entryPoints.length}</span></h2>
-			${entryPointsTable(request3.entryPoints)}
-		</section>
-		<section aria-labelledby="instances" data-region="instances">
-			<h2 id="instances">Instances <span class="sc-count-n">${instances.length}</span></h2>
-			${retire && !instances.some((instance) => instance.instanceId === retire.instanceId && !instance.retired) ? html2`<p class="sc-error" role="alert">${retire.error}</p>` : ""}
-			${instancesList(store, context2, targetId, instances, retire)}
-		</section>
-		${shape}
-		<section aria-labelledby="history" data-region="target-history">
-			<h2 id="history">History</h2>
-			${historyList(store, targetId, shown3?.revision ?? 0)}
-		</section>
-		${addForm(context2, targetId, request3.entryPoints, form)}
-	</div>`;
-}
-function targetPage(store, context2, targetId, revision, form = null, retire = null) {
-  return settingsPage(
-    "/settings/targets",
-    targetId,
-    [`target:${targetId}`, leasesSubject],
-    targetsLayout(store, targetId, targetDetail(store, context2, targetId, revision, form, retire)),
-    form?.error || retire ? 422 : void 0
-  );
-}
-function instanceFromForm(entryPoints2, form) {
-  const environment = form.get("environment")?.trim() ?? "";
-  const references2 = (form.get("references") ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
-  return {
-    entries: Object.fromEntries(
-      entryPoints2.map((entry2) => [entry2.name, (form.get(`entry.${entry2.name}`) ?? "").trim()])
-    ),
-    ...environment ? { environment } : {},
-    references: references2
-  };
-}
-function harnessProgram(env) {
-  try {
-    const program = requireChild(env, selectedHarness(env));
-    return html2`<code>${program}</code>`;
-  } catch (error) {
-    if (!(error instanceof Refusal)) throw error;
-    return html2`<span class="sc-error" role="status">${error.message} ${error.hint ?? ""}</span>`;
-  }
-}
-var harnessSections = ["program", "rules", "models", "chats"];
-var harnessTitles = {
-  program: "Program",
-  rules: "Tool rules of testers",
-  models: "Models",
-  chats: "Chats"
-};
-function harnessPage(store, context2, env, form = null, model = null, testerModel = null, section3 = "") {
-  const effectiveEnv = workspaceUiEnv(store, env);
-  const harness = selectedHarness(effectiveEnv);
-  const pi = harness === "pi";
-  const testerValue = testerModel?.value ?? testerModelText(store, harness);
-  const requestValue = model?.value ?? requestModelText(store, harness);
-  const levelModels = [...new Set(Object.values(testLevels).map((level) => level.model))];
-  const testerDefault = !pi && levelModels.length === 1 ? levelModels[0] : "";
-  const sections = {
-    program: html2`<section class="sc-card" aria-labelledby="harness-program-h">
-			<h2 class="sc-card-h" id="harness-program-h">Program for this workspace</h2>
-			<form method="post" action="/settings/harness/select" class="sc-form">
-				<input type="hidden" name="csrf" value="${context2.csrf}" />
-				${field({
-      id: "coding-harness",
-      label: "Program",
-      control: html2`<select id="coding-harness" name="harness">
-						<option value="claude" ${harness === "claude" ? html2`selected` : ""}>Claude Code</option>
-						<option value="pi" ${harness === "pi" ? html2`selected` : ""}>Pi</option>
-					</select>`,
-      help: "Applies to new tests and chats in this workspace."
-    })}
-				<div class="sc-row-btns">${formButton({ label: "Save the program" })}</div>
-			</form>
-			<p class="sc-note" id="harness-program">Current executable · ${harnessProgram(effectiveEnv)}</p>
-		</section>`,
-    rules: html2`<section class="sc-card" aria-labelledby="claude-rules">
-			<h2 class="sc-card-h" id="claude-rules">Tool rules of testers</h2>
-			<p class="sc-help" data-key="permission-bash">
-				${pi ? "With Bash, testers can run commands. Without it, they cannot use Bash." : "With Bash, testers run commands without asking. Without it, each command asks you here. A tester waits up to 10 minutes for an answer."}
-			</p>
-			<p class="sc-help" data-region="permission-hook">
-				${liveUi(context2.workspace) ? "Testers that start now can ask you in this UI when a tool needs a permission." : "Testers that start now cannot ask you. The UI of this folder does not run. A tool that needs a permission is denied."}
-			</p>
-			<form method="post" action="/settings/harness/rules" class="sc-form">
-				<input type="hidden" name="csrf" value="${context2.csrf}" />
-				<input type="hidden" name="harness" value="${harness}" />
-				<div class="sc-field">
-					<label class="sc-label" for="tester-rules">Default tools for new tests</label>
-					<input
-						id="tester-rules"
-						name="rules"
-						maxlength="400"
-						autocomplete="off"
-						value="${form?.value ?? context2.testerRules}"
-						aria-describedby="tester-rules-help"
-						${form ? html2`autofocus` : ""}
-					/>
-					<p class="sc-help" id="tester-rules-help">
-						${pi ? "Enter tool names separated by spaces, for example read bash." : "Enter tool rules separated by spaces, for example Read Bash."}
-					</p>
-					${form ? html2`<p class="sc-error" role="alert" data-field="rules">${form.error}</p>` : ""}
-				</div>
-				<div class="sc-row-btns">${formButton({ label: "Save the rules" })}</div>
-			</form>
-		</section>`,
-    models: html2`<section
-			class="sc-card"
-			aria-labelledby="model-settings"
-			data-model-catalog="${harness}"
-			data-tester-default="${testerDefault}"
-		>
-			<h2 class="sc-card-h" id="model-settings">
-				Models ${formButton({ label: "Refresh models", attrs: { type: "button", "data-model-refresh": true } })}
-			</h2>
-			<p class="sc-help">
-				Choose a model for each kind of work. Choose a default or a model from the list. If the coding harness
-				cannot use a saved model, a delegated worker uses the harness default. The reply says so.
-			</p>
-			<p class="sc-help" role="status" data-model-status>Loading models from ${pi ? "Pi" : "Claude Code"}…</p>
-			${field({
-      id: "model-filter",
-      label: "Filter models",
-      control: textInput({
-        id: "model-filter",
-        attrs: { type: "search", autocomplete: "off", placeholder: "Search available models" }
-      })
-    })}
-			<form method="post" action="/settings/harness/models" class="sc-form">
-				<input type="hidden" name="csrf" value="${context2.csrf}" />
-				<input type="hidden" name="harness" value="${harness}" />
-				<div class="sc-pair is-model">
-					<div class="sc-field">
-						<label class="sc-label" for="tester-model">Model for testers</label>
-						<select
-							id="tester-model"
-							name="testerModel"
-							aria-describedby="tester-model-help"
-							data-model-select
-						>
-							<option value="">${pi ? "Pi default" : "Test level default"}</option>
-							${testerValue ? html2`<option value="${testerValue}" selected>${testerValue}</option>` : ""}
-						</select>
-						<p class="sc-help" id="tester-model-help">
-							${pi ? "The Pi default is the model configured in Pi." : "The test level selects its default model."}
-							Delegated execute workers also use this model${pi ? "" : ", or the Claude Code default"}.
-						</p>
-						<p class="sc-help" data-model-unavailable="tester-model" hidden></p>
-						${testerModel?.error ? html2`<p class="sc-error" role="alert" data-field="model">${testerModel.error}</p>` : ""}
-					</div>
-					<div class="sc-field" hidden>
-						<label class="sc-label" for="tester-effort">Reasoning effort for testers</label>
-						<select
-							id="tester-effort"
-							name="testerEffort"
-							data-effort-for="tester-model"
-							data-saved-effort="${testerEffortText(store, harness)}"
-							disabled
-						></select>
-					</div>
-				</div>
-
-				<div class="sc-pair is-model">
-					<div class="sc-field">
-						<label class="sc-label" for="request-model">Model for chats</label>
-						<select
-							id="request-model"
-							name="requestModel"
-							aria-describedby="request-model-help"
-							data-model-select
-						>
-							<option value="">${pi ? "Pi default" : "Claude Code default"}</option>
-							${requestValue ? html2`<option value="${requestValue}" selected>${requestValue}</option>` : ""}
-						</select>
-						<p class="sc-help" id="request-model-help">
-							The default is the model configured in ${pi ? "Pi" : "Claude Code"}. Delegated setup, plan,
-							and revise workers and the built-in AI Oracle also use this model.
-						</p>
-						<p class="sc-help" data-model-unavailable="request-model" hidden></p>
-						${model?.error ? html2`<p class="sc-error" role="alert" data-field="model">${model.error}</p>` : ""}
-					</div>
-					<div class="sc-field" hidden>
-						<label class="sc-label" for="request-effort">Reasoning effort for chats</label>
-						<select
-							id="request-effort"
-							name="requestEffort"
-							data-effort-for="request-model"
-							data-saved-effort="${requestEffortText(store, harness)}"
-							disabled
-						></select>
-					</div>
-				</div>
-				<div class="sc-row-btns">${formButton({ label: "Save models", emphasis: "primary" })}</div>
-			</form>
-		</section>`,
-    chats: html2`<section class="sc-card" aria-labelledby="chat-settings">
-			<h2 class="sc-card-h" id="chat-settings">Chats</h2>
-
-			<p class="sc-help">
-				New chats use ${pi ? "Pi" : "Claude Code"} and your chat model by default. Change the harness, model, or
-				effort for the next message in the chat.
-			</p>
-			<div class="sc-row-btns">${formButton({ label: "Open Chats", href: "/chats" })}</div>
-		</section>`
-  };
-  const shown3 = form ? "rules" : model || testerModel ? "models" : harnessSections.find((item) => item === section3) ?? "program";
-  const summary = {
-    program: pi ? "Pi" : "Claude Code",
-    rules: html2`<code>${context2.testerRules || "none"}</code>`,
-    models: `Testers: ${testerValue || (pi ? "Pi default" : "test level default")} \xB7 Chats: ${requestValue || (pi ? "Pi default" : "Claude Code default")}`,
-    chats: "The harness and model of new chats."
-  };
-  const body = html2`${heading({ title: "Coding harness", sub: null })}
-		<div class="sc-split is-list-first">
-			<ul class="sc-recipes is-list" aria-label="Coding harness settings" data-region="harness-sections">
-				${harnessSections.map(
-    (item) => listPageRow({
-      key: `section:${item}`,
-      href: `/settings/harness?section=${item}`,
-      top: harnessTitles[item],
-      tags: "",
-      lines: [summary[item]],
-      open: item === shown3
-    })
-  )}
-			</ul>
-			<div class="sc-stack" data-region="harness-section">${sections[shown3]}</div>
-		</div>`;
-  return settingsPage("/settings/harness", "Coding harness", ["*"], body);
-}
-var consumers = ["builtin", "external", "human"];
-var consumerLabels = {
-  builtin: "Built-in agent",
-  external: "External system",
-  human: "Person"
-};
-var harnessLabels = { claude: "Claude Code", pi: "Pi" };
-var serviceTitles = { qa: "QA", factory: "Factory", oracle: "Oracle" };
-var serviceHelp = {
-  qa: "QA tests. It sets up targets, writes plans, explores, and executes runs.",
-  factory: "Factory builds and fixes the product under test, and prepares and cleans test data. It has no built-in agent in this version.",
-  oracle: "The oracle decides. It answers questions, approves plans, accepts results, triages claims, and permits tools."
-};
-var nextLinks = [
-  ["reviseAfterAnswer", "Revise after an answer", "A recorded oracle answer requests qa.revise for the plan."],
-  ["fixAfterAcceptedClaim", "Fix after an accepted claim", "An accepted claim requests factory.fix."],
-  [
-    "retestAfterBuild",
-    "Retest after a build",
-    "A factory.build or factory.fix result requests the retest of the open defects on the new build."
-  ],
-  ["planAfterBuild", "Plan after a build", "A factory.build result requests qa.plan for a plan in plan mode."]
-];
-var servicesSections = [...routedServices, "types", "next"];
-var servicesTitles = { ...serviceTitles, types: "Work types", next: "Next work" };
-function offeredConsumers(where) {
-  return where.startsWith("factory") ? consumers.filter((consumer) => consumer !== "builtin") : consumers;
-}
-function consumerSelect(id2, name2, value2, where, blank, label) {
-  return html2`<select id="${id2}" name="${name2}" ${label ? html2`aria-label="${label}"` : ""}>
-		${blank === void 0 ? "" : html2`<option value="" ${value2 === void 0 ? html2`selected` : ""}>${blank}</option>`}
-		${offeredConsumers(where).map(
-    (consumer) => html2`<option value="${consumer}" ${value2 === consumer ? html2`selected` : ""}>
-					${consumerLabels[consumer]}
-				</option>`
-  )}
-	</select>`;
-}
-function harnessSelect(id2, name2, value2, workspace2, label) {
-  return html2`<select id="${id2}" name="${name2}" ${label ? html2`aria-label="${label}"` : ""}>
-		<option value="" ${value2 === void 0 ? html2`selected` : ""}>Workspace harness (${workspace2})</option>
-		${["claude", "pi"].map(
-    (harness) => html2`<option value="${harness}" ${value2 === harness ? html2`selected` : ""}>
-					${harnessLabels[harness]}
-				</option>`
-  )}
-	</select>`;
-}
-function nameInput(id2, name2, value2, label) {
-  return textInput({
-    id: id2,
-    name: name2,
-    value: value2 ?? "",
-    attrs: {
-      autocomplete: "off",
-      pattern: "[a-z0-9][a-z0-9\\-]{0,63}",
-      placeholder: "ci-runner",
-      ...label ? { "aria-label": label } : {}
-    }
-  });
-}
-function check(name2, label, checked, title3 = "") {
-  return html2`<label class="sc-radio" title="${title3}"
-		><input type="checkbox" name="${name2}" value="on" ${checked ? html2`checked` : ""} /><span>${label}</span></label
-	>`;
-}
-function disclaimer(name2, checked) {
-  return html2`${notice({ kind: "warn", content: aiOracleDisclaimer })}
-		<fieldset class="sc-radios">
-			<legend class="sc-label">Built-in AI oracle</legend>
-			${check(name2, "I confirm the disclaimer for a built-in oracle", checked)}
-		</fieldset>`;
-}
-function typeConsent(type, route2) {
-  if (!type.startsWith("oracle.")) return "";
-  return html2`<label class="sc-radio"
-		><input
-			type="checkbox"
-			name="${type}.confirmed"
-			value="on"
-			aria-label="${type}: I confirm the disclaimer for a built-in oracle"
-			${route2?.confirmed === "ai-oracle" ? html2`checked` : ""}
-		/><span>Confirm</span></label
-	>`;
-}
-function routeText2(route2) {
-  const detail = route2.consumer === "builtin" ? route2.harness ? harnessLabels[route2.harness] : "workspace harness" : route2.consumer === "external" ? route2.name : void 0;
-  return detail ? `${consumerLabels[route2.consumer]} \xB7 ${detail}` : consumerLabels[route2.consumer];
-}
-function formError(form, section3) {
-  return form?.section === section3 ? html2`<p class="sc-error" role="alert">${form.error}</p>` : "";
-}
-function serviceSection(context2, service, services, workspace2, form) {
-  const route2 = services[service];
-  const id2 = `service-${service}`;
-  return html2`<section class="sc-card" aria-labelledby="${id2}-h">
-		<h2 class="sc-card-h" id="${id2}-h">${serviceTitles[service]}</h2>
-		<p class="sc-help">${serviceHelp[service]} A person can take any work, whatever its route says.</p>
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context2.csrf}" />
-			<input type="hidden" name="section" value="${service}" />
-			${field({ id: `${id2}-consumer`, label: "Consumer", control: consumerSelect(`${id2}-consumer`, "consumer", route2.consumer, service), help: "Who claims the work of this service. A work type route in Work types wins over this route." })}
-			${service === "factory" ? "" : field({ id: `${id2}-harness`, label: html2`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id2}-harness`, "harness", route2.harness, workspace2), help: "The host keeps the models, the credentials, and the permissions." })}
-			${field({ id: `${id2}-name`, label: html2`Name <span class="sc-req">external system</span>`, control: nameInput(`${id2}-name`, "name", route2.name), help: html2`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.` })}
-			${service === "qa" ? field({ id: `${id2}-session`, label: "Session period in seconds", control: textInput({ id: `${id2}-session`, name: "sessionSeconds", value: route2.sessionSeconds === void 0 ? "" : String(route2.sessionSeconds), attrs: { type: "number", min: 60, max: 86400, placeholder: String(defaultSessionSeconds) } }), help: "A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600." }) : ""}
-			${field({ id: `${id2}-claim`, label: "Claim time in seconds", control: textInput({ id: `${id2}-claim`, name: "claimSeconds", value: route2.claimSeconds === void 0 ? "" : String(route2.claimSeconds), attrs: { type: "number", min: 1, max: 86400, placeholder: String(defaultClaimSeconds) } }), help: "A claim expires when no report comes in this time." })}
-			${service === "oracle" ? html2`<p class="sc-help">
-								Approval and acceptance stay with a person until you give each of them a route in Work
-								types.
-							</p>
-							${disclaimer("confirmed", route2.confirmed === "ai-oracle")}` : ""}
-			${formError(form, service)}
-			<div class="sc-row-btns">
-				${formButton({ label: `Save the ${serviceTitles[service]} route`, emphasis: "primary" })}
-			</div>
-		</form>
-	</section>`;
-}
-function typeList2(services) {
-  const designed = Object.values(routedTypes).flat();
-  return [...designed, ...Object.keys(services.types).filter((type) => !designed.includes(type))];
-}
-function typesSection(context2, services, workspace2, form) {
-  const rows3 = typeList2(services).map((type) => {
-    const route2 = services.types[type];
-    const guarded = guardedTypes.includes(type);
-    const id2 = `type-${type.replace(".", "-")}`;
-    return tableRow({
-      attrs: { "data-type": type },
-      cells: [
-        html2`<code>${type}</code>${guarded ? html2` <span class="sc-req">guarded</span>` : ""}`,
-        consumerSelect(
-          `${id2}-consumer`,
-          `${type}.consumer`,
-          route2?.consumer,
-          type,
-          guarded ? "Person (guarded)" : "Service route",
-          `${type} consumer`
-        ),
-        type.startsWith("factory.") ? "" : harnessSelect(`${id2}-harness`, `${type}.harness`, route2?.harness, workspace2, `${type} harness`),
-        nameInput(`${id2}-name`, `${type}.name`, route2?.name, `${type} external name`),
-        typeConsent(type, route2)
-      ]
-    });
-  });
-  return html2`<section class="sc-card" aria-labelledby="service-types-h">
-		<h2 class="sc-card-h" id="service-types-h">Work types</h2>
-		<p class="sc-help">
-			A work type route wins over the route of its service. Guarded types do not take the route of the oracle.
-			They stay with a person until you set a route here.
-		</p>
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context2.csrf}" />
-			<input type="hidden" name="section" value="types" />
-			${notice({ kind: "warn", content: aiOracleDisclaimer })}
-			<p class="sc-help">
-				A built-in route of an oracle type needs its own confirmation in the AI oracle column.
-			</p>
-			${dataTable({ columns: ["Work type", "Consumer", "Harness", "Name", "AI oracle"], rows: rows3, scroll: true })}
-			${formError(form, "types")}
-			<div class="sc-row-btns">${formButton({ label: "Save the work type routes", emphasis: "primary" })}</div>
-		</form>
-	</section>`;
-}
-function onLinks(next) {
-  return [
-    ...nextLinks.filter(([name2]) => next[name2]).map(([, label]) => label),
-    ...next.exploreAgain.on ? [`Explore again (up to ${next.exploreAgain.maxExplorations} for each build)`] : []
-  ];
-}
-function nextSection(context2, services, form) {
-  const { next } = services;
-  const on = onLinks(next);
-  return html2`<section class="sc-card" aria-labelledby="service-next-h">
-		<h2 class="sc-card-h" id="service-next-h">Next work</h2>
-		<p class="sc-help">
-			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. A link
-			that is on requests its next work in the write of its trigger, through the route of that work. A link that
-			cannot request records why on the plan page.
-		</p>
-		${notice({
-    kind: on.length ? "warn" : "info",
-    content: on.length ? html2`<p>
-						<strong>On: ${on.join(", ")}.</strong> A link starts paid agent work with nobody asking, when
-						the route of its work is the built-in agent.
-					</p>` : html2`<p>All links are off. Nothing requests work automatically.</p>`
-  })}
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context2.csrf}" />
-			<input type="hidden" name="section" value="next" />
-			<fieldset class="sc-radios">
-				<legend class="sc-label">Links</legend>
-				${nextLinks.map(([name2, label, help3]) => check(name2, label, next[name2], help3))}
-				${check("exploreAgain", "Explore again", next.exploreAgain.on, "A qa.explore result with rules that are not clean requests the next qa.explore.")}
-			</fieldset>
-			${field({ id: "next-max-explorations", label: "Explorations for each build", control: textInput({ id: "next-max-explorations", name: "maxExplorations", value: String(next.exploreAgain.maxExplorations), attrs: { type: "number", min: 1, max: 20, required: true } }), help: "Explore again stops at this number of explorations for one build." })}
-			${formError(form, "next")}
-			<div class="sc-row-btns">${formButton({ label: "Save the links", emphasis: "primary" })}</div>
-		</form>
-	</section>`;
-}
-function nextText(next) {
-  const on = [...nextLinks.map(([name2]) => next[name2]), next.exploreAgain.on].filter(Boolean).length;
-  return on ? plural(on, "link") + " on" : "All links off";
-}
-function servicesNotices(store, warnings) {
-  const stranded = listWork(store, { open: true }).filter((row2) => row2.runner === "stranded");
-  return html2`<div data-region="services-notices">
-		${warnings.length ? notice({ kind: "fail", content: html2`${warnings.map((text3) => html2`<p>${text3}</p>`)}` }) : ""}
-		${stranded.map((row2) => notice({ kind: "warn", content: html2`${strandedText(row2.workId)}` }))}
-	</div>`;
-}
-function servicesPage(store, context2, form = null, section3 = "", warnings = []) {
-  const services = form?.services ?? servicesSetting(store);
-  const workspace2 = harnessLabels[workspaceHarness(store)];
-  const shown3 = servicesSections.find((item) => item === form?.section) ?? servicesSections.find((item) => item === section3) ?? "qa";
-  const typeRoutes = Object.keys(services.types).length;
-  const summary = {
-    qa: routeText2(services.qa),
-    factory: routeText2(services.factory),
-    oracle: routeText2(services.oracle),
-    types: typeRoutes ? plural(typeRoutes, "type route") : "Each type takes the route of its service",
-    next: nextText(services.next)
-  };
-  const sections = {
-    qa: () => serviceSection(context2, "qa", services, workspace2, form),
-    factory: () => serviceSection(context2, "factory", services, workspace2, form),
-    oracle: () => serviceSection(context2, "oracle", services, workspace2, form),
-    types: () => typesSection(context2, services, workspace2, form),
-    next: () => nextSection(context2, services, form)
-  };
-  const body = html2`${heading({ title: "Services", sub: "Who takes the work of each service, and which next work Checkmate requests." })}
-		${servicesNotices(store, warnings)}
-		<div class="sc-split is-list-first">
-			<ul class="sc-recipes is-list" aria-label="Services settings" data-region="services-sections">
-				${servicesSections.map(
-    (item) => listPageRow({
-      key: `section:${item}`,
-      href: `/settings/services?section=${item}`,
-      top: servicesTitles[item],
-      tags: "",
-      lines: [summary[item]],
-      open: item === shown3
-    })
-  )}
-			</ul>
-			<div class="sc-stack" data-region="services-section">${sections[shown3]()}</div>
-		</div>`;
-  return settingsPage("/settings/services", "Services", ["*"], body, form ? 422 : void 0);
-}
-function routeFromForm(form, prefix2, oracle, claim3) {
-  const consumer = form.get(`${prefix2}consumer`) ?? "";
-  const harness = form.get(`${prefix2}harness`) ?? "";
-  const name2 = (form.get(`${prefix2}name`) ?? "").trim();
-  const seconds = (form.get(`${prefix2}claimSeconds`) ?? "").trim();
-  const session = (form.get(`${prefix2}sessionSeconds`) ?? "").trim();
-  return {
-    consumer,
-    ...consumer === "builtin" && harness ? { harness } : {},
-    ...consumer === "external" && name2 ? { name: name2 } : {},
-    ...oracle && consumer === "builtin" && form.get(`${prefix2}confirmed`) === "on" ? { confirmed: "ai-oracle" } : {},
-    ...claim3 && seconds ? { claimSeconds: Number(seconds) } : {},
-    ...claim3 && session ? { sessionSeconds: Number(session) } : {}
-  };
-}
-function servicesFromForm(current, form) {
-  const section3 = form.get("section") ?? "";
-  if (routedServices.includes(section3))
-    return { ...current, [section3]: routeFromForm(form, "", section3 === "oracle", true) };
-  if (section3 === "types") {
-    const types = typeList2(current).filter((type) => form.get(`${type}.consumer`)).map((type) => [type, routeFromForm(form, `${type}.`, type.startsWith("oracle."), false)]);
-    return { ...current, types: Object.fromEntries(types) };
-  }
-  if (section3 === "next")
-    return {
-      ...current,
-      next: {
-        ...Object.fromEntries(nextLinks.map(([name2]) => [name2, form.get(name2) === "on"])),
-        exploreAgain: {
-          on: form.get("exploreAgain") === "on",
-          maxExplorations: Number(form.get("maxExplorations") ?? "")
-        }
-      }
-    };
-  return current;
 }
 
 // plugin/src/ui/screens/recipes.ts
@@ -61429,6 +62457,8 @@ var routes = {
   report: new RegExp(`^/runs/(${id})/report\\.(html|md|json|junit)$`),
   evidence: /^\/evidence\/([0-9A-Z]{26})$/,
   target: new RegExp(`^/settings/targets/(${id})$`),
+  targetEdit: new RegExp(`^/settings/targets/(${id})/edit$`),
+  requestEdit: new RegExp(`^/plans/(${id})/request/edit$`),
   recipe: new RegExp(`^/settings/recipes/(${id})$`),
   addInstance: new RegExp(`^/settings/targets/(${id})/instances$`),
   retireInstance: new RegExp(`^/settings/targets/(${id})/instances/(${id})/retire$`),
@@ -61516,18 +62546,18 @@ function readForm(req) {
     req.on("error", reject);
   });
 }
-function hostOf(address) {
+function hostOf(address2) {
   try {
-    return new URL(address).host || address;
+    return new URL(address2).host || address2;
   } catch {
-    return address;
+    return address2;
   }
 }
 function safeBack(value2) {
   if (!value2) return "/";
   try {
-    const decoded = decodeURIComponent(value2);
-    return /^\/[^/\\]/.test(decoded) && /^[\x21-\x7e]+$/.test(decoded) && !decoded.includes("\\") ? value2 : "/";
+    const decoded2 = decodeURIComponent(value2);
+    return /^\/[^/\\]/.test(decoded2) && /^[\x21-\x7e]+$/.test(decoded2) && !decoded2.includes("\\") ? value2 : "/";
   } catch {
     return "/";
   }
@@ -61553,28 +62583,28 @@ function plainMessage(error) {
     return `${what} is not valid.`;
   }).join(" ");
 }
-async function startUi(options4) {
+async function startUi(options5) {
   const files3 = assets();
-  const store = openStore(options4.workspace);
-  await recoverPiCosts(store, options4.env ?? process.env).catch(() => {
+  const store = openStore(options5.workspace);
+  await recoverPiCosts(store, options5.env ?? process.env).catch(() => {
     ;
-    (options4.log ?? console.error)(
+    (options5.log ?? console.error)(
       "Could not recover archived Pi costs. The UI will use the costs in the workspace."
     );
   });
-  const watch = openReadOnlyStore(options4.workspace);
+  const watch = openReadOnlyStore(options5.workspace);
   const csrf = randomBytes8(24).toString("hex");
-  const hookToken = workspaceHookToken(options4.workspace, options4.newHookToken);
-  const hooks = createHooks(store, hookToken, options4);
-  const workApi = createWorkApi(store, options4.workspace, options4.workTypes);
-  const env = { ...options4.env ?? process.env };
-  const workspace2 = realpathSync7(options4.workspace);
+  const hookToken = workspaceHookToken(options5.workspace, options5.newHookToken);
+  const hooks = createHooks(store, hookToken, options5);
+  const workApi = createWorkApi(store, options5.workspace, options5.workTypes);
+  const env = { ...options5.env ?? process.env };
+  const workspace2 = realpathSync7(options5.workspace);
   const pendingModels = /* @__PURE__ */ new Map();
   const launchEnv = () => workspaceUiEnv(store, env);
   function askTurn(actor, input) {
     const requestId2 = requestTurn(store, actor, env, input);
     const runner = startRunnerOf(store, turnWork(store, requestId2), launchEnv());
-    if (runner?.startsWith("not started")) (options4.log ?? console.error)(runner);
+    if (runner?.startsWith("not started")) (options5.log ?? console.error)(runner);
     return requestId2;
   }
   function stopTurn(actor, requestId2, reason) {
@@ -61583,7 +62613,7 @@ async function startUi(options4) {
     const why = reason || (found.state === "waiting" ? "Stopped before it started." : "Stopped by you.");
     cancelWork(store, actor, { workId: found.workId, reason: why });
   }
-  const fallbackActor = options4.defaultActor ?? defaultActor(options4.workspace, process.env) ?? "";
+  const fallbackActor = options5.defaultActor ?? defaultActor(options5.workspace, process.env) ?? "";
   const clients = /* @__PURE__ */ new Set();
   let port = 0;
   let closed = false;
@@ -61622,10 +62652,10 @@ data: ${matched.join(",") || "*"}
       requestFactoryCleanups(store);
       const dispatched = dispatchWork(store, launchEnv(), true);
       const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join("\n");
-      if (failures && failures !== workFailures) (options4.log ?? console.error)(failures);
+      if (failures && failures !== workFailures) (options5.log ?? console.error)(failures);
       workFailures = failures;
     } catch (error) {
-      if (!isBusy(error)) (options4.log ?? console.error)(`Could not settle work: ${error.message}`);
+      if (!isBusy(error)) (options5.log ?? console.error)(`Could not settle work: ${error.message}`);
     }
   }, 1e3);
   const recipeFolder = join27(workspace2, ".checkmate", "recipes");
@@ -61663,7 +62693,7 @@ data: ${matched.join(",") || "*"}
       requests: requestStatus(store),
       running: runningCount(store),
       cursor: latestRowid(store),
-      workspace: options4.workspace,
+      workspace: options5.workspace,
       harness: selectedHarness(workspaceUiEnv(store, env)),
       testerRules: testerRulesText(store, selectedHarness(workspaceUiEnv(store, env)))
     };
@@ -61805,7 +62835,7 @@ data: ${matched.join(",") || "*"}
       return render(request3, newChangePage(shown3, changeDefaults(searchParams.get("target")), false));
     if (pathname === "/inbox" || pathname === "/plans") return redirect(request3.res, "/");
     if (pathname === "/claims") return redirect(request3.res, oldItem(searchParams, "all"));
-    if (options4.catalogue && pathname === "/catalogue") return render(request3, cataloguePage());
+    if (options5.catalogue && pathname === "/catalogue") return render(request3, cataloguePage());
     if (pathname === "/runs") return render(request3, runsPage(store, searchParams));
     if (pathname === "/log") return render(request3, logPage(store, searchParams));
     if (pathname === "/activity")
@@ -61829,17 +62859,17 @@ data: ${matched.join(",") || "*"}
     if (pathname === "/actor") return render(request3, actorPage(shown3, safeBack(searchParams.get("back"))));
     if (pathname === "/settings") return redirect(request3.res, "/settings/targets");
     if (pathname === "/settings/targets") return render(request3, targetsPage(store, shown3));
-    if (pathname === "/settings/recipes") return render(request3, recipesPage(options4.workspace));
+    if (pathname === "/settings/recipes") return render(request3, recipesPage(options5.workspace));
     if (pathname === "/settings/invalid-recipes") {
       const file2 = searchParams.get("file") ?? "";
-      const page2 = invalidRecipePage(options4.workspace, file2);
+      const page2 = invalidRecipePage(options5.workspace, file2);
       if (!page2)
         return errorPage(request3, 404, "Recipe not found", `Checkmate has no invalid recipe file ${file2}.`);
       return render(request3, page2);
     }
     const recipe = routes.recipe.exec(pathname);
     if (recipe) {
-      const page2 = recipePage(options4.workspace, recipe[1]);
+      const page2 = recipePage(options5.workspace, recipe[1]);
       if (!page2) return errorPage(request3, 404, "Recipe not found", `Checkmate has no recipe ${recipe[1]}.`);
       return render(request3, page2);
     }
@@ -61884,6 +62914,11 @@ data: ${matched.join(",") || "*"}
       );
     const edit = routes.edit.exec(pathname);
     if (edit) return render(request3, editPage(store, shown3, edit[1], Number(edit[2])));
+    const targetEdit = routes.targetEdit.exec(pathname);
+    if (targetEdit) return render(request3, targetEditPage(store, shown3, targetEdit[1]));
+    const requestEdit = routes.requestEdit.exec(pathname);
+    if (requestEdit) return render(request3, requestEditPage(store, shown3, requestEdit[1]));
+    if (pathname === "/archived") return render(request3, archivedPage(store));
     const history2 = routes.history.exec(pathname);
     if (history2) {
       const detail = planDetail(store, history2[1], Number(history2[2]));
@@ -61948,9 +62983,9 @@ data: ${matched.join(",") || "*"}
     return entry2 ? entries2[entry2.name] : void 0;
   }
   function changeDefaults(target) {
-    const where = (address) => ({
-      address: address ? hostOf(address) : null,
-      local: address ? !URL.canParse(address) || isLocalAddress(address) : true
+    const where = (address2) => ({
+      address: address2 ? hostOf(address2) : null,
+      local: address2 ? !URL.canParse(address2) || isLocalAddress(address2) : true
     });
     const targets = targetList(store).map((item) => {
       const active = activeInstances(item.targetId);
@@ -62240,8 +63275,8 @@ data: ${matched.join(",") || "*"}
     return `/plans/${planOfExploration(explorationId)}?view=${encodeURIComponent(view)}&item=${encodeURIComponent(key2)}`;
   }
   function find(query) {
-    const words5 = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const matches = (text3) => words5.every((word) => text3.toLowerCase().includes(word));
+    const words4 = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = (text3) => words4.every((word) => text3.toLowerCase().includes(word));
     const found = planList(store).flatMap((plan) => {
       const review = reviewOf(store, plan.planId);
       const head = {
@@ -62820,11 +63855,11 @@ data: ${matched.join(",") || "*"}
     if (form.get("chat") === "1") {
       const screen = form.get("screen") ?? "";
       if (screen.startsWith("/plans/")) {
-        const address = new URL(screen, request3.url.origin);
-        const selected = address.searchParams.get("chat");
-        const plan = selected && routes.planChatPost.exec(`${address.pathname}/chats/${selected}/turns`);
+        const address2 = new URL(screen, request3.url.origin);
+        const selected = address2.searchParams.get("chat");
+        const plan = selected && routes.planChatPost.exec(`${address2.pathname}/chats/${selected}/turns`);
         if (plan) {
-          form.set("return", address.pathname + address.search);
+          form.set("return", address2.pathname + address2.search);
           return sendChat(request3, form, plan[4], plan);
         }
       }
@@ -62864,10 +63899,10 @@ data: ${matched.join(",") || "*"}
     const chat = found ? `/chats/${found.conversation}` : "";
     const details = found ? `${chat}/messages/${requestId2}` : "";
     const returned = form.get("return");
-    const address = returned?.startsWith("/plans/") ? new URL(returned, request3.url.origin) : null;
-    const plan = address && (routes.latestPlan.exec(address.pathname) ?? routes.plan.exec(address.pathname));
-    const scoped = found && plan && address.searchParams.get("chat") === found.conversation && chatOf(store, found.conversation)?.planId === plan[1];
-    const back = scoped ? address.pathname + address.search : returned && (returned === chat || returned === details) ? returned : `/requests/${requestId2}`;
+    const address2 = returned?.startsWith("/plans/") ? new URL(returned, request3.url.origin) : null;
+    const plan = address2 && (routes.latestPlan.exec(address2.pathname) ?? routes.plan.exec(address2.pathname));
+    const scoped = found && plan && address2.searchParams.get("chat") === found.conversation && chatOf(store, found.conversation)?.planId === plan[1];
+    const back = scoped ? address2.pathname + address2.search : returned && (returned === chat || returned === details) ? returned : `/requests/${requestId2}`;
     if (!actor) return actionRefusal(request3, back, "Enter your name. Checkmate records it with the stop.");
     const flash = found?.state === "running" || found?.state === "waiting" ? "Stopping this turn\u2026" : "This turn has ended.";
     try {
@@ -62961,9 +63996,9 @@ data: ${matched.join(",") || "*"}
   }
   function saveServicesForm(request3, form) {
     const { actor, cookies } = actorFrom(request3, form);
-    const section3 = form.get("section") ?? "";
+    const section4 = form.get("section") ?? "";
     const services = servicesFromForm(servicesSetting(store), form);
-    const page2 = (error) => () => servicesPage(store, context2(request3), { section: section3, services, error });
+    const page2 = (error) => () => servicesPage(store, context2(request3), { section: section4, services, error });
     if (!actor) return refuse4(request3, page2("Enter your name. Checkmate records it with the setting."), cookies);
     let saved;
     try {
@@ -62972,8 +64007,8 @@ data: ${matched.join(",") || "*"}
       return refuse4(request3, page2(engineText(error)), cookies);
     }
     if (saved.reasons.length)
-      return render(request3, servicesPage(store, context2(request3), null, section3, saved.reasons), cookies);
-    redirect(request3.res, `/settings/services?section=${encodeURIComponent(section3)}`, [
+      return render(request3, servicesPage(store, context2(request3), null, section4, saved.reasons), cookies);
+    redirect(request3.res, `/settings/services?section=${encodeURIComponent(section4)}`, [
       ...cookies,
       cookie("checkmate_toast", "Saved the services", 60)
     ]);
@@ -63093,14 +64128,14 @@ data: ${matched.join(",") || "*"}
   function previewSetup(request3, form) {
     const url = (form.get("url") ?? "").trim();
     const others = otherEntryValues(form);
-    const address = setupAddress(url);
+    const address2 = setupAddress(url);
     const reply2 = (body) => send(request3.res, 200, "application/json; charset=utf-8", JSON.stringify(body));
-    if (!address && !Object.keys(others).length)
+    if (!address2 && !Object.keys(others).length)
       return reply2({ error: "Give a full address, for example http://localhost:3000." });
     try {
-      const choice3 = setupChoice(form, address ? url : "");
+      const choice3 = setupChoice(form, address2 ? url : "");
       const input = actionInput("setup", {
-        ...address ? { url } : {},
+        ...address2 ? { url } : {},
         entries: Object.keys(others).length ? others : void 0,
         targetId: form.get("target")?.trim() || void 0,
         environment: form.get("environment")?.trim() || void 0,
@@ -63108,7 +64143,7 @@ data: ${matched.join(",") || "*"}
       });
       const planned = setupAssumptions(store.workspace, { ...input, env });
       reply2({
-        address: address ? address.host : Object.values(others).join(" "),
+        address: address2 ? address2.host : Object.values(others).join(" "),
         local: choice3.local,
         targetId: planned.targetId,
         assumed: assumedRows(planned.assumed.filter((line) => !line.startsWith("target=")))
@@ -63124,9 +64159,9 @@ data: ${matched.join(",") || "*"}
     const typedUrl = (form.get("url") ?? "").trim();
     const others = otherEntryValues(form);
     if (!actor) return refuse5("Enter your name. Checkmate records it with the target.");
-    const address = setupAddress(typedUrl);
-    const url = address ? typedUrl : "";
-    if (!address && (typedUrl || !Object.keys(others).length)) {
+    const address2 = setupAddress(typedUrl);
+    const url = address2 ? typedUrl : "";
+    if (!address2 && (typedUrl || !Object.keys(others).length)) {
       const onHome = !targetList(store).length;
       const submitted = values(form, [
         "url",
@@ -63149,23 +64184,23 @@ data: ${matched.join(",") || "*"}
     const choice3 = setupChoice(form, url);
     if (!choice3.chosen)
       return refuse5(
-        `${address?.host} is not a local address. Choose whether testers may change data there.`,
+        `${address2?.host} is not a local address. Choose whether testers may change data there.`,
         "operations"
       );
     if (!choice3.local && form.get("confirmed") !== "1")
-      return refuse5(`Confirm that Checkmate may test ${address?.host}, an address that is not local.`, "url");
+      return refuse5(`Confirm that Checkmate may test ${address2?.host}, an address that is not local.`, "url");
     const typedTarget = form.get("target")?.trim() || void 0;
     const environment = form.get("environment")?.trim() || void 0;
     try {
       const input = actionInput("setup", {
-        url: address ? url : void 0,
+        url: address2 ? url : void 0,
         entries: Object.keys(others).length ? others : void 0,
         targetId: typedTarget,
         environment,
         operations: choice3.yes ? void 0 : [readOnlyOperation]
       });
-      if (address) requireAnswer(await urlReachable(url), url);
-      const reply2 = setupTarget(store, actor, { ...input, answered: address ? true : void 0, env });
+      if (address2) requireAnswer(await urlReachable(url), url);
+      const reply2 = setupTarget(store, actor, { ...input, answered: address2 ? true : void 0, env });
       if (reply2.status !== "completed") return refuse5(reply2.reasons.join(" "), "target");
       if (!reply2.data.ready) {
         const targetId = String(reply2.data.targetId);
@@ -63225,9 +64260,9 @@ data: ${matched.join(",") || "*"}
     const chosen = instanceFrom(form, targetId);
     if (chosen.error) return refuse5(chosen.error, "instance");
     const instance = activeInstances(targetId).find((item) => item.instanceId === chosen.instance) ?? activeInstances(targetId)[0];
-    const address = instance && addressOf(targetId, instance.entries);
-    if (address && URL.canParse(address) && !isLocalAddress(address) && form.get("confirmed") !== "1")
-      return refuse5(`Confirm that Checkmate may test ${hostOf(address)}, an address that is not local.`, "target");
+    const address2 = instance && addressOf(targetId, instance.entries);
+    if (address2 && URL.canParse(address2) && !isLocalAddress(address2) && form.get("confirmed") !== "1")
+      return refuse5(`Confirm that Checkmate may test ${hostOf(address2)}, an address that is not local.`, "target");
     const childEnv2 = launchEnv();
     const harness = selectedHarness(childEnv2);
     const kept = text3.trim() ? `.checkmate/sources/${planId}.md` : "";
@@ -63446,10 +64481,9 @@ data: ${matched.join(",") || "*"}
     const detail = planDetail(store, planId, revision);
     const base2 = planCandidate(detail.plan);
     const removing = form.get("mode") === "remove" ? form.get("test") ?? "" : null;
-    const mode = form.get("mode") === "json" || removing !== null ? "json" : "form";
     const sha = form.get("sha") ?? "";
     const state = {
-      mode,
+      mode: "json",
       candidate: base2,
       json: form.get("json") ?? "",
       actor: form.get("actor") ?? "",
@@ -63467,23 +64501,16 @@ data: ${matched.join(",") || "*"}
       candidate = { ...base2, tests: base2.tests.filter((test) => test.id !== removing) };
       state.json = candidateJson(candidate);
       if (!base2.tests.some((test) => test.id === removing)) state.error = `${subject} has no test ${removing}.`;
-    } else if (mode === "json") {
+    } else {
       try {
         candidate = JSON.parse(state.json);
       } catch (error) {
         state.error = `The JSON is not valid: ${plainMessage(error)}`;
         state.field = "json";
       }
-    } else {
-      state.candidate = candidateFromForm(base2, form);
-      state.json = candidateJson(state.candidate);
-      candidate = state.candidate;
     }
     state.removed = removedTests(base2, candidate);
     const rationale = state.rationale.trim();
-    const blank = mode === "form" ? emptyField(base2, form) : null;
-    if (blank && !state.error)
-      [state.error, state.field] = [`Fill in ${blank.label}. It cannot be empty.`, blank.name];
     if (!state.error && !state.removed.length && candidateJson(candidate) === candidateJson(base2))
       return redirect(request3.res, `/plans/${subject}`, [
         ...cookies,
@@ -63508,7 +64535,7 @@ data: ${matched.join(",") || "*"}
         return refuse4(request3, page2, cookies);
       }
       const fresh = planCandidate(latest.plan);
-      state.unsaved = ownChanges(form, fresh);
+      state.unsaved = ownChanges(form);
       state.orig = JSON.stringify(fresh);
       state.candidate = fresh;
       state.json = candidateJson(fresh);
@@ -63599,7 +64626,7 @@ data: ${matched.join(",") || "*"}
         `Checkmate has no work ${workId}. Open Activity to see the open work.`
       );
     const state = { ...emptyWorkState(), notKept: request3.url.searchParams.get("token") === "not-kept" };
-    render(request3, workPage(store, context2(request3), workId, state, options4.workTypes));
+    render(request3, workPage(store, context2(request3), workId, state, options5.workTypes));
   }
   function workDone(request3, workId, cookies, flash, where = `/work/${workId}`) {
     redirect(request3.res, where, [...cookies, cookie("checkmate_toast", flash, 60)]);
@@ -63629,7 +64656,7 @@ data: ${matched.join(",") || "*"}
     };
     const again = (error, field2 = null, status = 422) => refuse4(
       request3,
-      () => workPage(store, context2(request3), workId, { ...state, error, field: field2, status }, options4.workTypes),
+      () => workPage(store, context2(request3), workId, { ...state, error, field: field2, status }, options5.workTypes),
       cookies
     );
     if (!actor) return again("Enter your name. Checkmate records it with the work.");
@@ -63730,7 +64757,7 @@ data: ${matched.join(",") || "*"}
     attempt(again, () => {
       const reply2 = underClaim2(
         token,
-        () => finishWork(store, actor, { token: token.value, reply: parsed.reply }, options4.workTypes)
+        () => finishWork(store, actor, { token: token.value, reply: parsed.reply }, options5.workTypes)
       );
       if (reply2.status === "rejected")
         return refuse4(
@@ -63740,7 +64767,7 @@ data: ${matched.join(",") || "*"}
             context2(request3),
             workId,
             { ...state, reasons: reply2.reasons },
-            options4.workTypes
+            options5.workTypes
           ),
           cookies
         );
@@ -63825,7 +64852,7 @@ data: ${matched.join(",") || "*"}
           context2(request3),
           workId,
           { ...state, status: 200, confirmFail: !form.get("back") },
-          options4.workTypes
+          options5.workTypes
         ),
         cookies
       );
@@ -63853,6 +64880,36 @@ data: ${matched.join(",") || "*"}
     ["/records/archive", "archive_record"],
     ["/records/delete", "delete_record"]
   ]);
+  function recordHolds(text3) {
+    const tables2 = [
+      ["work", "work_id", "/work/", "Work"],
+      ["runs", "run_id", "/runs/", "Run"],
+      ["explorations", "exploration_id", "/explorations/", "Exploration"]
+    ];
+    const words4 = [...new Set(text3.match(/[A-Za-z0-9][A-Za-z0-9_-]{2,95}/g) ?? [])];
+    const holds2 = words4.flatMap((word) => {
+      const found = tables2.find(
+        ([table3, column2]) => one(store, `SELECT 1 FROM ${table3} WHERE ${column2} = ?`, word)
+      );
+      if (found) return [{ label: `${found[3]} ${word}`, href: `${found[2]}${word}` }];
+      const lease = one(store, "SELECT work_id FROM leases WHERE lease_id = ?", word);
+      return lease ? [{ label: `Lease ${word} of work ${lease.work_id}`, href: `/work/${lease.work_id}` }] : [];
+    });
+    return holds2.filter((hold2, i) => holds2.findIndex((other) => other.href === hold2.href) === i);
+  }
+  function withWorkItems(reply2) {
+    const data = reply2.data;
+    if (!data?.work?.length) return reply2;
+    const workItems2 = data.work.map((workId) => {
+      const row2 = one(
+        store,
+        "SELECT type, subject FROM work WHERE work_id = ?",
+        workId
+      );
+      return { id: workId, type: row2?.type ?? "", subject: row2?.subject ?? "" };
+    });
+    return { ...reply2, data: { ...data, workItems: workItems2 } };
+  }
   async function post(request3) {
     const origin2 = request3.req.headers.origin;
     if (origin2 !== void 0 && origin2 !== `http://${request3.req.headers.host}`)
@@ -63878,8 +64935,8 @@ data: ${matched.join(",") || "*"}
         "This form came from an earlier start of the UI. Load the page again, then send the form again."
       );
     const { pathname } = request3.url;
-    const recordAction = recordActions.get(pathname);
-    if (recordAction) {
+    const recordAction2 = recordActions.get(pathname);
+    if (recordAction2) {
       const { actor } = actorFrom(request3, form);
       const sendReply = (status, reply2) => send(request3.res, status, "application/json; charset=utf-8", JSON.stringify(reply2), {
         "Cache-Control": "no-store"
@@ -63887,9 +64944,11 @@ data: ${matched.join(",") || "*"}
       if (!actor) return sendReply(422, { error: "Enter your name to change the record." });
       try {
         const input = JSON.parse(form.get("input") ?? "{}");
-        return sendReply(200, performAction(store, recordAction, input, { actor, env }));
+        const reply2 = performAction(store, recordAction2, input, { actor, env });
+        return sendReply(200, recordAction2 === "delete_record" ? withWorkItems(reply2) : reply2);
       } catch (error) {
-        return sendReply(422, { error: engineText(error) });
+        const text3 = engineText(error);
+        return sendReply(422, { error: text3, holds: recordHolds(text3) });
       }
     }
     if (pathname === "/theme") {
@@ -64040,22 +65099,22 @@ data: ${matched.join(",") || "*"}
     });
     closeStore(watch);
     closeStore(store);
-    if (port) removeUiFile(options4.workspace, port);
+    if (port) removeUiFile(options5.workspace, port);
   }
   try {
     await new Promise((resolve12, reject) => {
       server.once("error", reject);
-      server.listen(options4.port ?? 0, "127.0.0.1", () => {
+      server.listen(options5.port ?? 0, "127.0.0.1", () => {
         server.off("error", reject);
         resolve12();
       });
     });
-    const address = server.address();
-    port = typeof address === "object" && address ? address.port : 0;
-    if (!liveUi(options4.workspace)) {
+    const address2 = server.address();
+    port = typeof address2 === "object" && address2 ? address2.port : 0;
+    if (!liveUi(options5.workspace)) {
       closeOpenPermissions(store, "ui-stopped");
     }
-    writeUiFile(options4.workspace, { port, pid: process.pid, hookToken });
+    writeUiFile(options5.workspace, { port, pid: process.pid, hookToken });
   } catch (error) {
     await close();
     throw error;
@@ -64139,7 +65198,7 @@ function piCopyWarnings(bundle, env, cwd) {
 }
 
 // plugin/src/cli.ts
-var testFields2 = [
+var testFields = [
   "title",
   "readiness",
   "capability",
@@ -66772,7 +67831,7 @@ function showPlan(store, args) {
       `Use one of: ${detail.plan.tests.map((item) => item.id).join(", ")}.`
     );
   for (const field2 of fields ?? [])
-    requireWellFormed(testFields2.includes(field2), `Unknown field: ${field2}. Use: ${testFields2.join(", ")}`);
+    requireWellFormed(testFields.includes(field2), `Unknown field: ${field2}. Use: ${testFields.join(", ")}`);
   const picked = detail.plan.tests.filter((test) => !tests || tests.includes(test.id)).map(
     (test) => Object.fromEntries([
       ["id", test.id],
@@ -66957,26 +68016,26 @@ function format2(reply2, json, print, host = false) {
 }
 var globalFlags = { workspace: "value", json: "switch" };
 function commandName(argv) {
-  const words5 = [];
+  const words4 = [];
   for (const word of argv.slice(0, 3)) {
     if (word.startsWith("--")) break;
-    words5.push(word);
+    words4.push(word);
   }
-  for (let count2 = words5.length; count2 > 0; count2--)
-    if (commands[words5.slice(0, count2).join(" ")]) return words5.slice(0, count2).join(" ");
-  throw unknownCommand(words5);
+  for (let count2 = words4.length; count2 > 0; count2--)
+    if (commands[words4.slice(0, count2).join(" ")]) return words4.slice(0, count2).join(" ");
+  throw unknownCommand(words4);
 }
 var movedCommands = { "run accept": "result accept", "run reject": "result reject" };
-function unknownCommand(words5) {
-  const moved = movedCommands[words5.slice(0, 2).join(" ")];
+function unknownCommand(words4) {
+  const moved = movedCommands[words4.slice(0, 2).join(" ")];
   if (moved)
     return new Refusal(
       "malformed",
-      `Unknown command: ${words5.join(" ")}`,
+      `Unknown command: ${words4.join(" ")}`,
       `Use ${moved} <runId> --rationale "<why>". Run checkmate --help for the usage of each command.`
     );
-  const groups = words5.map((_, i) => {
-    const prefix2 = words5.slice(0, words5.length - i).join(" ");
+  const groups = words4.map((_, i) => {
+    const prefix2 = words4.slice(0, words4.length - i).join(" ");
     return Object.keys(commands).filter((name2) => name2.startsWith(`${prefix2} `));
   });
   const names2 = groups.find((group) => group.length) ?? [
@@ -66984,7 +68043,7 @@ function unknownCommand(words5) {
   ];
   return new Refusal(
     "malformed",
-    `Unknown command: ${words5.join(" ") || "(none)"}`,
+    `Unknown command: ${words4.join(" ") || "(none)"}`,
     `Use one of: ${names2.join(", ")}. Run checkmate --help for the usage of each command.`
   );
 }
@@ -67080,17 +68139,17 @@ function help() {
   ];
 }
 function commandHelp(argv) {
-  const words5 = argv.slice(
+  const words4 = argv.slice(
     0,
     argv.findIndex((word) => word.startsWith("--"))
   );
-  for (let count2 = words5.length; count2 > 0; count2--) {
-    const prefix2 = words5.slice(0, count2).join(" ");
+  for (let count2 = words4.length; count2 > 0; count2--) {
+    const prefix2 = words4.slice(0, count2).join(" ");
     if (prefix2 === "ui") return completed("ui", { usage: [uiUsage.replace("Usage: ", ""), uiStopUsage] });
     const names2 = Object.keys(commands).filter((name2) => name2 === prefix2 || name2.startsWith(`${prefix2} `));
     if (names2.length) return completed(prefix2, { usage: names2.map((name2) => usage(name2).replace("Usage: ", "")) });
   }
-  return { ...refused("invalid_request", "checkmate", unknownCommand(words5)), data: { usage: [] } };
+  return { ...refused("invalid_request", "checkmate", unknownCommand(words4)), data: { usage: [] } };
 }
 function version() {
   const manifest = JSON.parse(readFileSync20(join29(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
@@ -67244,9 +68303,9 @@ function uiOptions(tokens, cwd) {
 async function serveUi(tokens) {
   const json = tokens.includes("--json");
   const host = hostSession(process.env);
-  let options4;
+  let options5;
   try {
-    options4 = uiOptions(tokens, process.cwd());
+    options5 = uiOptions(tokens, process.cwd());
   } catch (error) {
     process.stdout.write(format2(refused("invalid_request", "ui", error), json, void 0, host) + "\n");
     process.exitCode = 1;
@@ -67256,25 +68315,25 @@ async function serveUi(tokens) {
   if (fromPi) delete process.env.CHECKMATE_PI_UI;
   try {
     if (process.env.CHECKMATE_WORK !== void 0) {
-      const store = openStore(options4.workspace, true);
+      const store = openStore(options5.workspace, true);
       try {
         guardWrites(store, process.env);
-        authorizeBeforeEffects(store, { command: "ui", subject: options4.workspace });
+        authorizeBeforeEffects(store, { command: "ui", subject: options5.workspace });
       } finally {
         closeStore(store);
       }
     }
-    const data = await withUiStartupLock(options4.workspace, async (workspace2) => {
-      const action2 = options4.stop ? "stop" : fromPi ? "open-pi" : "status";
+    const data = await withUiStartupLock(options5.workspace, async (workspace2) => {
+      const action2 = options5.stop ? "stop" : fromPi ? "open-pi" : "status";
       const active = await contactUi(workspace2, action2);
-      if (options4.stop) return { stopped: Boolean(active) };
+      if (options5.stop) return { stopped: Boolean(active) };
       if (active) {
         if (fromPi) return active;
         const reason = `The Checkmate UI already runs at ${active.url}`;
         throw new Error(host ? reason : `${reason} Use checkmate ui --stop before starting it again.`);
       }
       const ui = await startUi({
-        ...options4,
+        ...options5,
         workspace: workspace2,
         env: fromPi ? { ...process.env, CHECKMATE_HARNESS: "pi" } : process.env
       });

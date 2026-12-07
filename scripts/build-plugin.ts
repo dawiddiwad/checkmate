@@ -74,6 +74,10 @@ const stylesheets = [
 	'components/composer.css',
 	'components/tester-card.css',
 	'components/instance-card.css',
+	'components/reference-chip.css',
+	'components/test-steps.css',
+	'components/list-editor.css',
+	'components/delete-dialog.css',
 	'screens/catalogue.css',
 ]
 const ui = new URL('../plugin/src/ui/', import.meta.url)

@@ -1047,6 +1047,69 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', structured_outp
 	])
 })
 
+test('Replay reopens a test blocked by a replayed prerequisite', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals, reset: isolatedData })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	const request = planRequest()
+	openPlan(opened, actor, {
+		planId,
+		target: targetId,
+		request: { ...request, requirements: request.requirements!.slice(0, 1) },
+	})
+	const original = candidate().tests[0]
+	const assertion = original.assertions[1]
+	savePlan(opened, actor, {
+		planId,
+		candidate: {
+			tests: ['T1', 'T2', 'T3'].map((id) => ({
+				...original,
+				id,
+				title: `Check the order for ${id}`,
+				dependsOn: id === 'T1' ? [] : ['T1'],
+				assertions: [assertion],
+			})),
+			gaps: [],
+		},
+	})
+	completed(workspace, ['run', 'begin', 'fork', `${planId}@1`, '--build', 'b1'])
+	const checkAndClose = (token: string, id: string, observed: string) => {
+		completed(
+			workspace,
+			['run', 'check', 'fork', id, assertion.id, '--observed', observed, '--evidence', '-'],
+			observed,
+			token
+		)
+		return completed(workspace, ['run', 'close', 'fork', id], undefined, token)
+	}
+	const first = claimRun(workspace, 'fork')
+	assert.equal(checkAndClose(first.token, 'T1', '2').outcome, 'failed')
+	completed(
+		workspace,
+		['run', 'close', 'fork', 'T2', '--outcome', 'blocked', '--reason', 'Prerequisite T1 failed.'],
+		undefined,
+		first.token
+	)
+	completed(workspace, ['work', 'cancel', first.workId, '--reason', 'The tester was interrupted.'])
+
+	const resumed = completed(workspace, ['run', 'resume', 'fork'])
+	assert.deepEqual(
+		resumed.tests.map(({ testId }: { testId: string }) => testId),
+		['T1', 'T2', 'T3']
+	)
+	const second = claimRun(workspace, 'fork')
+	for (const id of ['T1', 'T2', 'T3']) assert.equal(checkAndClose(second.token, id, '1').outcome, 'passed')
+	assert.equal(completed(workspace, ['work', 'finish'], undefined, second.token).completion, 'completed')
+	assert.deepEqual(
+		queryRows(workspace, "SELECT attempt, outcome FROM outcomes WHERE test_id = 'T2' ORDER BY attempt"),
+		[
+			{ attempt: 1, outcome: 'blocked' },
+			{ attempt: 2, outcome: 'passed' },
+		]
+	)
+})
+
 test('Releasing an execute lease ends the claim and requires resume', ({ t }) => {
 	const opened = store(t)
 	const { workspace } = opened

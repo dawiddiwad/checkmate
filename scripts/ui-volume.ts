@@ -1023,7 +1023,7 @@ function interruptedRun(store: Store) {
 		build: 'fixture-build-1',
 		instance: 'local',
 	})
-	check(store, 'run-10', 'T1.A1', 'passed', 'Account page shows "Anna Nowak".', [
+	check(store, 'run-10', 'T1.A1', 'passed', 'Account page shows "Test Customer".', [
 		'T1-account.png',
 		pageShot('account'),
 	])

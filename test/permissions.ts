@@ -71,7 +71,7 @@ export function seedHistory(
 	explorationId: string,
 	who: string,
 	commands: string[],
-	by = 'dawid',
+	by = 'qa-lead',
 	decision = 'allow'
 ) {
 	const reading = openStore(workspace)

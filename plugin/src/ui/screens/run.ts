@@ -13,6 +13,7 @@ import { evidenceList } from '../components/evidence-viewer.ts'
 import { downloadMenu } from '../components/menu.ts'
 import { notice } from '../components/notice.ts'
 import { statusCounts, statusMark } from '../components/status-mark.ts'
+import { testSteps } from '../components/test-steps.ts'
 import { shownAsText } from '../evidence.ts'
 import { emptyState, heldNotice, recordPanel, returnFields, verdictPanel } from '../forms.ts'
 import { costText, hasMetadata, html, join, metadataList, plural, short, time, words } from '../html.ts'
@@ -61,12 +62,17 @@ function findingRefs(detail: Detail, reference: string) {
 	)}`
 }
 
+function shownId(test: RunTest, assertion: Assertion) {
+	return `${test.testId}.${assertion.stepId ? `${assertion.stepId}.` : ''}${assertion.assertionId}`
+}
+
 function assertionRow(store: Store, detail: Detail, test: RunTest, assertion: Assertion) {
 	const reference = `${test.testId}.${assertion.assertionId}`
+	const aid = assertion.stepId ? `${assertion.stepId}.${assertion.assertionId}` : assertion.assertionId
 	if (!assertion.result)
 		return html`<li class="asr waiting" id="${reference}" data-key="${reference}">
 			<div class="asr-row">
-				${resultCell({ result: null })}<span class="aid">${assertion.assertionId}</span>
+				${resultCell({ result: null })}<span class="aid">${aid}</span>
 				<div class="asr-text">
 					${assertion.check}
 					<div class="obs">No result yet.</div>
@@ -78,11 +84,11 @@ function assertionRow(store: Store, detail: Detail, test: RunTest, assertion: As
 		class="asr ${tone(assertion.result)}"
 		id="${reference}"
 		data-key="${reference}"
-		data-announce="${reference} ${words(assertion.result)}"
+		data-announce="${shownId(test, assertion)} ${words(assertion.result)}"
 	>
 		<details ${open ? html`open` : ''} data-open-key="${reference}">
 			<summary class="asr-row">
-				${resultCell({ result: assertion.result })}<span class="aid">${assertion.assertionId}</span>
+				${resultCell({ result: assertion.result })}<span class="aid">${aid}</span>
 				<div class="asr-text">
 					${assertion.check}
 					${
@@ -111,6 +117,28 @@ function testState(test: RunTest, detail: Detail) {
 		: statusMark({ state: 'waiting' })
 }
 
+function testShape(store: Store, detail: Detail, test: RunTest) {
+	const planned = planRevision(store, detail.planId, detail.revision).plan.tests.find(
+		(each) => each.id === test.testId
+	)
+	const row = (id: string) => {
+		const assertion = test.assertions.find((each) => each.assertionId === id)
+		return assertion ? assertionRow(store, detail, test, assertion) : ''
+	}
+	if (!planned)
+		return html`<ul class="asrs">
+			${test.assertions.map((assertion) => assertionRow(store, detail, test, assertion))}
+		</ul>`
+	return testSteps({
+		testId: test.testId,
+		body: planned.body,
+		steps: planned.steps,
+		assertions: planned.assertions,
+		places: detail.request.environments[test.testId],
+		assertion: (assertion) => row(assertion.id),
+	})
+}
+
 function testCard(store: Store, detail: Detail, test: RunTest) {
 	const passed = test.assertions.filter((assertion) => assertion.result === 'passed').length
 	const recorded = test.assertions.filter((assertion) => assertion.result).length
@@ -130,9 +158,7 @@ function testCard(store: Store, detail: Detail, test: RunTest) {
 		${hasMetadata(test.metadata) ? html`<p class="test-note">${metadataList(test.metadata)}</p>` : ''}
 		${test.reason ? html`<p class="test-note">${test.reason}</p>` : ''}
 		${test.evidence.length ? html`<div class="test-ev">${runEvidence(store, test.evidence)}</div>` : ''}
-		<ul class="asrs">
-			${test.assertions.map((assertion) => assertionRow(store, detail, test, assertion))}
-		</ul>
+		${testShape(store, detail, test)}
 	</article>`
 }
 
@@ -518,7 +544,7 @@ function notPassed(detail: Detail, selected: string) {
 					detail.runId,
 					`check:${reference}`,
 					selected,
-					reference,
+					shownId(test, assertion),
 					[
 						statusMark({ state: assertion.result ?? 'waiting' }),
 						'',
@@ -732,7 +758,7 @@ export function runSummary(store: Store, runId: string) {
 			.filter((assertion) => assertion.result && assertion.result !== 'passed')
 			.map(
 				(assertion) =>
-					html`<dt><code>${test.testId}.${assertion.assertionId}</code></dt>
+					html`<dt><code>${shownId(test, assertion)}</code></dt>
 						<dd>
 							${statusMark({ state: assertion.result ?? 'waiting' })}
 							${sentence(assertion.check)}${assertion.observed ? html` Observed: ${assertion.observed}` : ''}

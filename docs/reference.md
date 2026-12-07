@@ -82,6 +82,29 @@ Use `archive` or `unarchive` after `plan`, `target`, or `target instance`. Give 
 
 Use `delete` with the same IDs to preview the cascade. Read the listed records and work files. Repeat the command with `--confirm <id>` to delete them. For an instance, repeat the instance ID. A target delete includes plans that use it as their current target. If a plan on another target retains it in history, delete that plan first or archive the target. An instance delete includes the runs and explorations on it. If open work or a lease holds a record, the reply names the hold and the command that can end it. Checkmate commits the database deletion before it removes marked record folders. If a folder remains after an interruption, `checkmate work recover` removes it. Unmarked folders stay in place.
 
+### Edit, archive, and delete in the review UI
+
+| Change                  | Review UI                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------- |
+| Save a plan revision    | Press E on the plan page. The form edits the plan fields, references, rules, gaps, and tests.      |
+| Edit a request          | Press E on the page of a plan with no revision yet. The form edits the plan fields and references. |
+| Edit references         | Open **References** in the record of the plan page. Save them there, or in the plan edit form.     |
+| Save a profile revision | Press E on the target page in **Settings › Targets**. Each part of the edit page saves on its own. |
+| Edit an instance        | Edit its entries, environment, build, slots, and references on the target edit page.               |
+| Edit a resource         | Edit its kind, ID, facts, and references under its instance. A new kind or ID renames it.          |
+| Archive or delete       | Use the **Archive or delete** row of the plan page, or the buttons of a target or an instance.     |
+| Restore                 | Open **Archived** on the Plans page, or the archived lists in **Settings › Targets**.              |
+
+A test has a body and ordered steps. Write the body as plain text, Given/When/Then, or a Markdown table. The UI shows it as Markdown. Give a step a target, an instance, and an account role when it does not use the run defaults. Target suggests the targets. Instance suggests the instances of the step target, or of the plan target when the step has none. Account role suggests the roles of the plan and of the form. Each field also accepts other text. Clear a field to remove the value. Give assertions to a step or to the whole test.
+
+Each step shows on one line: its ID, the first line of its body, its environment, and its number of assertions. The step that has the focus opens. On a step line, → opens the step and ← closes it. In a step, Esc goes to the step line. Alt+↑ and Alt+↓ move a rule, a gap, a test, or a step. A save keeps the new order. A run page shows the pinned target, instance, and build of each step, and names the step of each assertion.
+
+A save shows its warnings and what it changed: an approval that does not carry over, reopened decisions, removed tests, and runs in progress that keep the earlier record. Open the new revision from the notice. When Checkmate refuses a change, the notice names the open work, the claim, or the lease that holds the record, with a link to it.
+
+An archive shows an Undo notice. Press U to undo it. A delete first counts what it removes: revisions, approvals, events, work items by type, and folders. It lists the first work items with their type and subject. The ID field starts empty. Type the exact ID to delete the record.
+
+The review UI shows each reference as written. It shows a link with its host and last path part. It names a Jira, Confluence, Notion, GitHub, or Linear link and shows the ticket key or the page title from the address. The UI does not open the link target.
+
 ## Add a project tool recipe
 
 Put one JSON file in the project’s `.checkmate/recipes/` folder. Match the file name to the recipe name. Use the optional `usage` field for tester notes. If present, give a non-empty list of Markdown lines. The built-in recipes include usage notes. Edit the file to update the recipe. Delete the file to remove it.

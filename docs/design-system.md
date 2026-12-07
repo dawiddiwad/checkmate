@@ -108,6 +108,10 @@ Each component is one function in `plugin/src/ui/components/<name>.ts`, with its
 | Composer       | `composer`                                     | `sc-composer`                                 |
 | Tester card    | `testerCard`, `timeline`                       | `sc-tcard`, `sc-timeline`, `sc-event`         |
 | Instance card  | `instanceCard`, `instanceCards`                | `sc-instances`, `sc-instance`                 |
+| Reference chip | `referenceChip`, `referenceList`               | `sc-ref`, `sc-ref-link`, `sc-refs`            |
+| Test steps     | `testSteps`                                    | `sc-test-steps`, `sc-steps`, `sc-step`        |
+| List editor    | `listEditor`, `listItem`                       | `sc-list-ed`, `sc-list-ed-item`               |
+| Delete dialog  | `deleteDialog`, `undoNotice`                   | `sc-confirm is-delete`, `sc-undo`             |
 
 ## Work and record
 
@@ -127,7 +131,10 @@ Every action has a key, shown as a cap before its word. The status bar shows at 
 - The highlight crosses the section headings. `[` and `]` go to the first row of the previous or next section.
 - On an open item, N and P open the next and previous item of its list. Left goes back to the row of the item that is open.
 - Tab moves between the regions. The navigator and the list each keep one Tab stop, at the highlighted row or the current view.
-- E edits the plan. Keep E for edit.
+- E edits the plan, or the target on a target page. Keep E for edit.
+- In an edit form, Ctrl+Enter saves. Alt+Enter adds an item after the current item of a list, Alt+↑ and Alt+↓ move it, and Alt+Delete removes it. Esc leaves the field, and Esc again leaves the page.
+- A list item with a `summary` folds to one line (`data-fold`). The focus opens it. → opens and ← closes it on its line. Esc in its fields goes to its line.
+- After an archive, U undoes it while the notice shows.
 - Each row of the plan page is a row: a gap, a question, a run, a rule, a test, a claim, a decision, an exploration, and a version. A version row opens that revision.
 - The numbers decide. A number chooses the option with that cap. The options belong to the highlighted record, or to the open record in the drawer.
 - A record is decided where it is. A question, a finding, a run, and a plan each have their decision in the row or in the drawer. The full run or plan is one link away.

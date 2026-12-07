@@ -149,6 +149,12 @@ const loginCandidate: PlanCandidate = {
 
 const checkoutRequest: PlanRequest = {
 	objective: 'Verify checkout totals, the spring promotion, and refund eligibility.',
+	references: [
+		'https://acme.atlassian.net/browse/SHOP-142',
+		'Refund rules: https://acme.atlassian.net/wiki/spaces/QA/pages/12345/Refund+policy',
+		'https://github.com/acme/shop/pull/88',
+		'Release 2.4',
+	],
 	requirements: [
 		{
 			id: 'R1',

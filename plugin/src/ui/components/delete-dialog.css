@@ -1,0 +1,74 @@
+.sc-confirm.is-delete {
+	width: 560px;
+}
+.sc-delete-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	max-height: 40vh;
+	overflow: auto;
+	font: 400 13px/18px var(--font-sans);
+}
+.sc-delete-list:empty {
+	display: none;
+}
+.sc-delete-list .sc-delete-summary {
+	color: var(--ink);
+	font: 500 14px/20px var(--font-sans);
+}
+.sc-delete-list [data-delete-section='work'] ul {
+	flex-direction: column;
+}
+.sc-delete-list ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1) var(--space-3);
+	list-style: none;
+	font: 400 12px/16px var(--font-mono);
+}
+.sc-undo {
+	position: fixed;
+	z-index: 96;
+	left: 0;
+	right: 0;
+	bottom: calc(var(--bar-h) + env(safe-area-inset-bottom, 0px) + var(--bulk-h, 0px) + var(--say-h, 0px));
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--bar-h);
+	padding: var(--space-1) var(--space-4);
+	border-top: var(--hairline) solid var(--edge);
+	background: var(--surface);
+	color: var(--ink);
+	font: 500 12px/16px var(--font-mono);
+}
+.sc-undo[hidden] {
+	display: none;
+}
+.sc-check {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	font: 400 14px/20px var(--font-sans);
+}
+.sc-record-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--ctl-lg);
+	padding: var(--space-2) var(--space-4);
+	background: var(--surface);
+	border: var(--hairline) solid var(--hair);
+}
+.sc-record-row > strong {
+	font: 600 14px/20px var(--font-sans);
+}
+.sc-record-row > .sc-row-btns {
+	margin-left: auto;
+}
+.sc-record-row.is-sel {
+	background: var(--surface-2);
+	box-shadow: inset var(--bar) 0 0 var(--ink);
+}

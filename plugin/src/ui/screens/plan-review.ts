@@ -4,6 +4,7 @@ import type { Store } from '../../store.ts'
 import type { CellStatus } from '../../rulemap.ts'
 import { planCost } from '../../costs.ts'
 import { defaultBuild } from '../../modes.ts'
+import { planRequest } from '../../plans.ts'
 import type { Context, Page } from '../layout.ts'
 import type { Item, Review } from '../review.ts'
 import type { Refusal } from './item.ts'
@@ -25,6 +26,7 @@ import { emptyLine } from '../components/empty-state.ts'
 import { groupHeader, listRow, optionsBox } from '../components/list-row.ts'
 import { notice as noticeBox } from '../components/notice.ts'
 import { crumbBar } from '../components/page-heading.ts'
+import { referenceList } from '../components/reference-chip.ts'
 import { wordMark } from '../components/status-mark.ts'
 import { keptText, messages } from '../forms.ts'
 import { asList, costText, html, plural } from '../html.ts'
@@ -303,7 +305,14 @@ function rulesList(context: Context, review: Review) {
 	</div>`
 }
 
-function panel(context: Context, review: Review, view: string, current: string, cost: string | null) {
+function panel(
+	context: Context,
+	review: Review,
+	view: string,
+	current: string,
+	cost: string | null,
+	references: string[]
+) {
 	const head = viewHead(review, view)
 	const items = itemsOf(review, view)
 	const groups = view.startsWith('area:') ? ruleGroups(review, view, items) : groupsOf(items)
@@ -349,7 +358,7 @@ function panel(context: Context, review: Review, view: string, current: string, 
 						? html`<h1 id="title-${slug(view)}" data-view-title>${title}</h1>`
 						: html`<h2 id="title-${slug(view)}" data-view-title>${title}</h2>`
 				}
-				${head.sub ? html`<p>${head.sub}</p>` : ''}
+				${head.sub ? html`<p>${head.sub}</p>` : ''} ${referenceList(references)}
 				<div class="sc-h-marks">${head.pills}</div>
 				${
 					cost === null
@@ -413,8 +422,16 @@ export function reviewPage(
 			: recordDrawer(store, context, review, item, current, refusal)
 		: ''
 	const cost = planCost(store, planId)
+	const references = planRequest(store, planId).request.references ?? []
 	const panels = views.map((view) =>
-		panel(context, review, view, current, cost.costUsd === null ? null : costText(cost.costUsd, cost.costPartial))
+		panel(
+			context,
+			review,
+			view,
+			current,
+			cost.costUsd === null ? null : costText(cost.costUsd, cost.costPartial),
+			references
+		)
 	)
 	return {
 		title: `${item ? `${item.id} · ` : ''}${title} · ${planId}`,

@@ -1,4 +1,4 @@
-import { environmentMarker, testEnvironments } from './test-environment.ts'
+import { environmentId, testEnvironments } from './test-environment.ts'
 import type { Reply, Store } from './store.ts'
 import type { Profile, WorkQaExecute, WorkQaPlan, WorkQaSetup } from './types.ts'
 import type { WorkBody } from './work.ts'
@@ -119,17 +119,17 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 		build: run.application_build,
 		testers: 1,
 		markerId: runId,
+		environmentIndex: 0,
 		prepares: true,
 		reset: runProfile(store, run).reset,
 		rules: (JSON.parse(run.request) as RunRequest).leaseRules,
 	}
 	const { request, plan } = runState(store, runId)
-	const key = (targetId: string, instanceId: string) => `${targetId}/${instanceId}`
 	const groups = new Map<string, LeaseNeed>()
 	for (const [index, pinned] of testEnvironments(request.defaultEnvironment, request.environments).entries()) {
 		const { profile } = targetRevision(store, pinned.targetId, pinned.targetRevision)
 		groups.set(
-			key(pinned.targetId, pinned.instanceId),
+			environmentId(pinned),
 			index === 0
 				? primary
 				: {
@@ -137,7 +137,8 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 						instanceId: pinned.instanceId,
 						build: pinned.build,
 						testers: 1,
-						markerId: environmentMarker(runId, index),
+						markerId: runId,
+						environmentIndex: index,
 						prepares: true,
 						reset: profile.reset,
 						rules: profile.leases ?? {},
@@ -148,7 +149,7 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 		const assigned = new Set<string>()
 		for (const step of test.steps ?? []) {
 			const pinned = request.environments[test.id][step.id]
-			const need = groups.get(key(pinned.targetId, pinned.instanceId))!
+			const need = groups.get(environmentId(pinned))!
 			if (!step.accountRole || assigned.has(step.accountRole.label)) continue
 			const role: LeaseRole = {
 				testId: test.id,
@@ -323,19 +324,21 @@ function replyText(reply: unknown, field: string) {
 export function executeComplete(store: Store, work: WorkBody, reply: unknown, operationId: string, at: string) {
 	const { runId } = work.input as WorkQaExecute
 	const outcomes = [...runOutcomes(store, runId).values()]
-	const notRun = outcomes.find((item) => item.outcome === 'not_run')
+	const deadline = outcomes.find((item) => item.outcome === 'not_run' && item.cause === 'deadline')
+	const skipped = outcomes.find((item) => item.outcome === 'not_run')
 	const cleanup = replyText(reply, 'cleanup')
-	const ending = notRun
+	const ending = deadline
 		? {
 				completion: 'interrupted',
-				cause: notRun.cause ?? 'deadline',
-				reason: notRun.reason ?? 'The deadline is used up before every selected test ran.',
+				cause: 'deadline',
+				reason: deadline.reason ?? 'The deadline is used up before every selected test ran.',
 			}
 		: {
 				completion:
-					cleanup === 'failed' || outcomes.some((item) => item.outcome === 'error')
+					skipped || cleanup === 'failed' || outcomes.some((item) => item.outcome === 'error')
 						? 'operational_error'
 						: 'completed',
+				reason: skipped?.reason ?? undefined,
 			}
 	const change = recordFinish(store, operationId, at, {
 		runId,

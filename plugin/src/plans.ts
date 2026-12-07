@@ -1863,12 +1863,10 @@ export function gate(
 	const selection =
 		input.tests === undefined && partial === 'ready_only' ? ready! : givenSelection(input.tests, tests, subject)
 	const selected = selection.tests
-	const defaultTests = selected
-		.map((id) => tests.get(id)!)
-		.filter((test) => !test.steps?.length || test.assertions.length)
+	const selectedTests = selected.map((id) => tests.get(id)!)
 	requireDataFor(
 		target.profile,
-		defaultTests.flatMap((test) => test.operations),
+		selectedTests.flatMap((test) => test.operations),
 		`Run ${subject}`,
 		dataFlags(store, target.profile.targetId)
 	)
@@ -1941,12 +1939,9 @@ export function gate(
 			reasons.push(runGapReason(runGap, id))
 			hints.push(partialHint)
 		}
-		if (defaultTests.includes(test) && !target.profile.capabilities.includes(test.capability))
+		if (!target.profile.capabilities.includes(test.capability))
 			reasons.push(`Missing capability: ${test.capability}`)
-		if (
-			defaultTests.includes(test) &&
-			!test.operations.every((operation) => operationAllowed(target.profile, operation))
-		)
+		if (!test.operations.every((operation) => operationAllowed(target.profile, operation)))
 			reasons.push(`Operation is not permitted: ${id}`)
 		if (!testAssertions(test).length) reasons.push(`Test has no assertions: ${id}`)
 		for (const dependency of test.dependsOn)
@@ -1963,7 +1958,6 @@ export function gate(
 				hints.push(`Run checkmate status ${testReference(dependency).planId} to see who acts next.`)
 			}
 		}
-	const selectedTests = selected.map((id) => tests.get(id)!)
 	const environments =
 		pinned?.environments ??
 		(selectedTests.some((test) => test.steps?.length)

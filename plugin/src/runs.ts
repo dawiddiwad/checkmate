@@ -45,7 +45,7 @@ import { correctedEntryText, findInstance, readinessHint, runInstance, targetRev
 import { changesData, markerFor } from './resets.ts'
 import { addPlanBuild } from './journal.ts'
 import { permanentSelection } from './permanent.ts'
-import { instanceRequiresLease, readySlot } from './leases.ts'
+import { instanceRequiresLease, readySlot, runGrantContext } from './leases.ts'
 import { readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -352,9 +352,14 @@ type StepOutcomeRow = { step_id: string; outcome: StepOutcome; reason: string | 
 export function runStepOutcomes(store: Store, runId: string, testId: string) {
 	const rows = all<StepOutcomeRow>(
 		store,
-		'SELECT * FROM run_step_outcomes WHERE run_id = ? AND test_id = ?',
+		`SELECT * FROM run_step_outcomes WHERE run_id = ? AND test_id = ? AND attempt = COALESCE(
+			(SELECT attempt FROM outcomes WHERE run_id = ? AND test_id = ?),
+			(SELECT max(attempt) FROM run_attempts WHERE run_id = ?))`,
 		runId,
-		testId
+		testId,
+		runId,
+		testId,
+		runId
 	)
 	return new Map(rows.map((row) => [row.step_id, row]))
 }
@@ -371,10 +376,11 @@ function recordStepOutcome(
 ) {
 	execute(
 		store,
-		'INSERT INTO run_step_outcomes (run_id, test_id, step_id, outcome, reason, tool_error, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+		'INSERT INTO run_step_outcomes (run_id, test_id, step_id, attempt, outcome, reason, tool_error, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
 		runId,
 		testId,
 		stepId,
+		currentAttempt(store, runId),
 		outcome,
 		reason,
 		Number(toolError),
@@ -407,12 +413,26 @@ export function evidenceSummary(row: EvidenceRow, request: RunRequest): Result['
 	}
 }
 
+// A stepped test replays from the beginning of its attempt. A closed test keeps the attempt that closed it.
+const currentObservation = `(
+	NOT EXISTS (SELECT 1 FROM runs r JOIN plan_tests p ON p.plan_id = r.plan_id AND p.revision = r.plan_revision
+		WHERE r.run_id = a.run_id AND p.test_id = a.test_id AND json_array_length(p.test, '$.steps') > 0)
+	OR a.attempt = COALESCE(
+		(SELECT o.attempt FROM outcomes o WHERE o.run_id = a.run_id AND o.test_id = a.test_id),
+		(SELECT max(b.attempt) FROM run_attempts b WHERE b.run_id = a.run_id)
+	)
+)`
+
 export function runAssertions(store: Store, runId: string) {
-	const rows = all<AssertionRow>(store, 'SELECT * FROM assertion_results WHERE run_id = ? ORDER BY rowid', runId)
+	const rows = all<AssertionRow>(
+		store,
+		`SELECT a.* FROM assertion_results a WHERE a.run_id = ? AND ${currentObservation} ORDER BY a.rowid`,
+		runId
+	)
 	// A correction comes after the result it corrects, so the last row for an assertion is its current result.
 	const corrections = all<AssertionRow>(
 		store,
-		'SELECT * FROM assertion_corrections WHERE run_id = ? ORDER BY rowid',
+		`SELECT a.* FROM assertion_corrections a WHERE a.run_id = ? AND ${currentObservation} ORDER BY a.rowid`,
 		runId
 	)
 	return new Map([...rows, ...corrections].map((row) => [`${row.test_id}.${row.assertion_id}`, row]))
@@ -421,7 +441,8 @@ export function runAssertions(store: Store, runId: string) {
 export function runEvidence(store: Store, runId: string) {
 	return all<EvidenceRow>(
 		store,
-		'SELECT e.id, e.test_id, e.assertion_id, e.step_id, e.kind, e.name, e.media_type, e.sha256, b.size FROM evidence e JOIN blobs b ON b.sha256 = e.sha256 WHERE e.run_id = ? ORDER BY e.rowid',
+		`SELECT a.id, a.test_id, a.assertion_id, a.step_id, a.kind, a.name, a.media_type, a.sha256, b.size
+		FROM evidence a JOIN blobs b ON b.sha256 = a.sha256 WHERE a.run_id = ? AND ${currentObservation} ORDER BY a.rowid`,
 		runId
 	)
 }
@@ -432,6 +453,13 @@ export function runFindings(store: Store, runId: string): Result['findings'] {
 	)
 }
 
+export function currentRunFindings(store: Store, runId: string) {
+	const evidence = new Set(runEvidence(store, runId).map(({ id }) => id))
+	return runFindings(store, runId).filter(
+		(finding) => !finding.evidenceIds.length || finding.evidenceIds.every((id) => evidence.has(id))
+	)
+}
+
 // A test closed as error observed nothing. A defect that names only such tests is not a verdict; it stays stored.
 export function isVerdict(finding: Result['findings'][number], outcomes: ReturnType<typeof runOutcomes>) {
 	return finding.type !== 'defect' || !finding.testIds.every((id) => outcomes.get(id)?.outcome === 'error')
@@ -439,7 +467,7 @@ export function isVerdict(finding: Result['findings'][number], outcomes: ReturnT
 
 export function verdictFindings(store: Store, runId: string): Result['findings'] {
 	const outcomes = runOutcomes(store, runId)
-	return runFindings(store, runId).filter((finding) => isVerdict(finding, outcomes))
+	return currentRunFindings(store, runId).filter((finding) => isVerdict(finding, outcomes))
 }
 
 export function runGaps(store: Store, runId: string): Gap[] {
@@ -744,7 +772,7 @@ function storeEvidence(
 		const id = ulid()
 		execute(
 			store,
-			'INSERT INTO evidence (id, run_id, test_id, assertion_id, kind, name, media_type, sha256, operation_id, step_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+			'INSERT INTO evidence (id, run_id, test_id, assertion_id, kind, name, media_type, sha256, operation_id, step_id, attempt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
 			id,
 			runId,
 			testId,
@@ -754,7 +782,8 @@ function storeEvidence(
 			file.mediaType,
 			sha256,
 			operationId,
-			stepId
+			stepId,
+			currentAttempt(store, runId)
 		)
 		return id
 	})
@@ -927,12 +956,17 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 			`The observed value "${observed}" looks like a shell path, not the value. The shell expanded it before Checkmate got it.`,
 			"Record --observed in single quotes, for example --observed '$0', so the shell passes the value unchanged."
 		)
+		const environment = assertion.stepId ? run.request.environments[test.id]?.[assertion.stepId] : undefined
+		const marker =
+			runGrantContext(store, store.work?.(at), input.runId, environment ?? run.request.defaultEnvironment, at)
+				?.marker ??
+			run.request.marker ??
+			''
 		const reason = input.reason ?? null
 		const compared =
 			assertion.expected === undefined
 				? checkedResult(input.result, assertion, observed)
-				: structuredResult(input, test, assertion, observed, run.request.marker ?? '')
-		const environment = assertion.stepId ? run.request.environments[test.id]?.[assertion.stepId] : undefined
+				: structuredResult(input, test, assertion, observed, marker)
 		files = evidenceFiles(store, input.runId, `${test.id}-${assertion.id}`, input.evidence, environment)
 		if (compared !== 'not_checked')
 			requireWellFormed(
@@ -952,7 +986,7 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 				? presenceContradiction(
 						input.absent ? null : observed,
 						assertion.expected,
-						run.request.marker ?? '',
+						marker,
 						textAttachments(files)
 					)
 				: undefined
@@ -1308,7 +1342,7 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 	)
 		requirePermanentSelection(store, input.runId)
 	const results = runAssertions(store, input.runId)
-	const findings = runFindings(store, input.runId)
+	const findings = currentRunFindings(store, input.runId)
 	const newGaps = runGaps(store, input.runId)
 	// A partial observation in a test closed as error does not establish a test verdict.
 	for (const row of results.values())
@@ -1574,10 +1608,7 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 		const unsafe = openTests
 			.filter((test) => !stalled.includes(test.id) && test.operations.some(changesData))
 			.flatMap((test) => {
-				const needed =
-					test.steps?.length && !test.assertions.length
-						? Object.values(run.request.environments[test.id] ?? {})
-						: testEnvironments(run.request.defaultEnvironment, run.request.environments, test.id)
+				const needed = testEnvironments(run.request.defaultEnvironment, run.request.environments, test.id)
 				return needed.flatMap((environment) => {
 					const { profile } = targetRevision(store, environment.targetId, environment.targetRevision)
 					return profile.reset?.owner === 'environment'

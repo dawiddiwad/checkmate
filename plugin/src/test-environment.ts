@@ -38,7 +38,8 @@ export function stepEnvironments(
 	planning: PlanRequest
 ): StepEnvironments {
 	const byTest: StepEnvironments = Object.create(null)
-	const profiles = new Map<string, number>([[`${instance.targetId}/${instance.instanceId}`, target.revision]])
+	const primary = pinEnvironment(target, instance, build)
+	const profiles = new Map([[environmentId(primary), primary.targetRevision]])
 	for (const test of tests) {
 		for (const step of test.steps ?? []) {
 			const ref = step.target && revisionReference(step.target, 'step target')
@@ -52,16 +53,23 @@ export function stepEnvironments(
 					!operationAllowed(profile, anyTestOperation),
 				`${name} pins a profile that permits all test operations on production instance ${selected.instanceId}.`
 			)
-			const key = `${profile.targetId}/${selected.instanceId}`
+			const environment = pinEnvironment(pinned, selected, build)
+			const key = environmentId(environment)
 			requireCondition(
 				!profiles.has(key) || profiles.get(key) === pinned.revision,
 				`${name} needs profile revision ${pinned.revision} for ${key}. The run already uses revision ${profiles.get(key)} there.`
 			)
 			profiles.set(key, pinned.revision)
-			const request =
-				key === `${instance.targetId}/${instance.instanceId}` ? planning : { objective: planning.objective }
-			checkProfile(store, name, test, profile, request, step.assertions ?? [])
-			;(byTest[test.id] ??= Object.create(null))[step.id] = pinEnvironment(pinned, selected, build)
+			;(byTest[test.id] ??= Object.create(null))[step.id] = environment
+		}
+		for (const environment of testEnvironments(primary, byTest, test.id)) {
+			const key = environmentId(environment)
+			const request = key === environmentId(primary) ? planning : { objective: planning.objective }
+			const { profile } = targetRevision(store, environment.targetId, environment.targetRevision)
+			for (const step of test.steps ?? []) {
+				if (environmentId(byTest[test.id][step.id]) !== key) continue
+				checkProfile(store, `Test ${test.id} step ${step.id}`, test, profile, request, step.assertions ?? [])
+			}
 		}
 	}
 	return byTest
@@ -105,21 +113,21 @@ export function checkProfile(
 	requireDataFor(profile, test.operations, name, `--target ${profile.targetId}`)
 }
 
+export function environmentId(environment: Pick<TestEnvironment, 'targetId' | 'instanceId'>) {
+	return `${environment.targetId}/${environment.instanceId}`
+}
+
 export function testEnvironments(primary: TestEnvironment, steps: StepEnvironments, testId?: string) {
 	const unique = new Map<string, TestEnvironment>()
 	for (const environment of [
 		primary,
 		...Object.values(testId === undefined ? steps : { [testId]: steps[testId] ?? {} }).flatMap(Object.values),
 	])
-		unique.set(`${environment.targetId}/${environment.instanceId}`, environment)
+		unique.set(environmentId(environment), environment)
 	return [...unique.values()]
 }
 
 export function environmentReference(environment: TestEnvironment) {
 	const { targetId, targetRevision, targetSha256, instanceId, build } = environment
 	return { targetId, targetRevision, targetSha256, instanceId, build }
-}
-
-export function environmentMarker(runId: string, index: number) {
-	return index === 0 ? runId : `${runId.slice(0, 76)}-env-${index}`
 }

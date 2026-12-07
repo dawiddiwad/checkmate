@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" role="img" aria-labelledby="t d">
+<title id="t">The Checkmate QA loop</title>
+<desc id="d">QA turns ticket SHOP-12 into plan@1 and tests build b1: 3 gaps and 2 defects. The oracle answers the gaps and QA revises the plan to plan@2. The factory fixes the defects and delivers build b2. The rules are clean on b2, the oracle promotes the tests, and permanent runs keep them.</desc>
+<style>
+text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace; fill: #ffb000; font-size: 16px; }
+.lbl { font-size: 17px; letter-spacing: 1px; }
+.dim { fill: #b37a00; }
+.you { fill: #00e5ff; }
+.bad { fill: #ff5a3c; }
+.ink { fill: #0a0600; }
+.box { fill: #0a0600; stroke: #b37a00; stroke-width: 1.5; }
+.wire { fill: none; stroke: #b37a00; stroke-width: 1.5; }
+.head { fill: #b37a00; }
+.fill { fill: #ffb000; }
+.hot { fill: none; stroke: #ffb000; stroke-width: 3; }
+.hothead { fill: #ffb000; }
+.on { opacity: 0; animation: on 17.5s infinite; }
+.s2 { animation-delay: 3.5s; }
+.s3 { animation-delay: 7s; }
+.s4 { animation-delay: 10.5s; }
+.s5 { animation-delay: 14s; }
+.still { opacity: 0; }
+@keyframes on { 0%, 19.5% { opacity: 1; } 20%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+	.on { animation: none; }
+	.still { opacity: 1; }
+}
+</style>
+<rect width="900" height="520" fill="#0a0600"/>
+<rect x="6" y="6" width="888" height="508" fill="none" stroke="#ffb000" stroke-width="1.5"/>
+<rect x="10" y="10" width="880" height="500" fill="none" stroke="#ffb000" stroke-width="1.5"/>
+<rect x="34" y="0" width="346" height="20" fill="#0a0600"/>
+<g fill="none" stroke="#ffb000" stroke-width="2"><rect x="44" y="4" width="10" height="10"/><rect x="60" y="4" width="10" height="10"/><rect x="76" y="4" width="10" height="10" fill="#ffb000"/><rect x="92" y="4" width="10" height="10"/></g>
+<text x="114" y="15" class="lbl">CHECKMATE · THE QA LOOP</text>
+
+<text x="405" y="72" text-anchor="middle" class="dim"><tspan class="you">?</tspan> GAP · THE ORACLE ANSWERS · QA REVISES THE PLAN</text>
+<path class="wire" d="M575 128 V84 H235 V122"/><path class="head" d="M229 120 h12 l-6 8 z"/>
+<text x="490" y="292" text-anchor="middle" class="dim"><tspan class="bad">X</tspan> DEFECT · THE FACTORY FIXES · QA TESTS THE NEW BUILD</text>
+<path class="wire" d="M575 172 V232 H561"/><path class="head" d="M563 226 v12 l-8 -6 z"/>
+<path class="wire" d="M425 232 H405 V178"/><path class="head" d="M399 180 h12 l-6 -8 z"/>
+<path class="wire" d="M130 150 H164 M300 150 H334 M470 150 H504 M640 150 H684"/>
+<path class="head" d="M162 144 v12 l8 -6 z M332 144 v12 l8 -6 z M502 144 v12 l8 -6 z M682 144 v12 l8 -6 z"/>
+
+<rect class="box" x="20" y="128" width="110" height="44"/><text x="75" y="156" text-anchor="middle" class="lbl">TICKET</text>
+<rect class="box" x="170" y="128" width="130" height="44"/><text x="235" y="156" text-anchor="middle" class="lbl">QA PLAN</text>
+<rect class="box" x="340" y="128" width="130" height="44"/><text x="405" y="156" text-anchor="middle" class="lbl">QA TEST</text>
+<rect class="box" x="510" y="128" width="130" height="44"/><text x="575" y="156" text-anchor="middle" class="lbl">ORACLE</text>
+<rect class="box" x="690" y="128" width="190" height="44"/><text x="785" y="156" text-anchor="middle" class="lbl">PERMANENT TESTS</text>
+<rect class="box" x="425" y="210" width="130" height="44"/><text x="490" y="238" text-anchor="middle" class="lbl">FACTORY</text>
+
+<g class="on s1">
+	<path class="hot" d="M130 150 H164"/><path class="hothead" d="M162 144 v12 l8 -6 z"/>
+	<rect class="fill" x="20" y="128" width="110" height="44"/><text x="75" y="156" text-anchor="middle" class="lbl ink">TICKET</text>
+	<rect class="fill" x="170" y="128" width="130" height="44"/><text x="235" y="156" text-anchor="middle" class="lbl ink">QA PLAN</text>
+</g>
+<g class="on s2">
+	<path class="hot" d="M300 150 H334"/><path class="hothead" d="M332 144 v12 l8 -6 z"/>
+	<rect class="fill" x="340" y="128" width="130" height="44"/><text x="405" y="156" text-anchor="middle" class="lbl ink">QA TEST</text>
+</g>
+<g class="on s3">
+	<path class="hot" d="M470 150 H504"/><path class="hothead" d="M502 144 v12 l8 -6 z"/>
+	<path class="hot" d="M575 128 V84 H235 V122"/><path class="hothead" d="M229 120 h12 l-6 8 z"/>
+	<rect class="fill" x="510" y="128" width="130" height="44"/><text x="575" y="156" text-anchor="middle" class="lbl ink">ORACLE</text>
+	<rect class="fill" x="170" y="128" width="130" height="44"/><text x="235" y="156" text-anchor="middle" class="lbl ink">QA PLAN</text>
+</g>
+<g class="on s4">
+	<path class="hot" d="M575 172 V232 H561"/><path class="hothead" d="M563 226 v12 l-8 -6 z"/>
+	<path class="hot" d="M425 232 H405 V178"/><path class="hothead" d="M399 180 h12 l-6 -8 z"/>
+	<rect class="fill" x="425" y="210" width="130" height="44"/><text x="490" y="238" text-anchor="middle" class="lbl ink">FACTORY</text>
+	<rect class="fill" x="340" y="128" width="130" height="44"/><text x="405" y="156" text-anchor="middle" class="lbl ink">QA TEST</text>
+</g>
+<g class="on s5">
+	<path class="hot" d="M640 150 H684"/><path class="hothead" d="M682 144 v12 l8 -6 z"/>
+	<rect class="fill" x="510" y="128" width="130" height="44"/><text x="575" y="156" text-anchor="middle" class="lbl ink">ORACLE</text>
+	<rect class="fill" x="690" y="128" width="190" height="44"/><text x="785" y="156" text-anchor="middle" class="lbl ink">PERMANENT TESTS</text>
+</g>
+
+<rect x="20" y="314" width="860" height="44" fill="none" stroke="#b37a00" stroke-width="1.5"/>
+<rect x="36" y="305" width="118" height="18" fill="#0a0600"/>
+<text x="42" y="319" class="dim" font-size="14">THE RECORD</text>
+<text x="40" y="343" class="still">plan@2 · 5 tests · 0 open · build b2 · promoted · permanent run passed</text>
+<text x="40" y="343" class="on s1">plan@1 · 4 tests · <tspan class="you">3 open gaps</tspan></text>
+<text x="40" y="343" class="on s2">exploration x-1 on build b1 · <tspan class="you">G1–G3 open</tspan> · <tspan class="bad">F1 F2 defects</tspan></text>
+<text x="40" y="343" class="on s3">G1–G3 answered · plan@2 · 5 tests</text>
+<text x="40" y="343" class="on s4">build b2 · F1 F2 fixed · retest passed</text>
+<text x="40" y="343" class="on s5">promotion of plan@2 on b2 · permanent run passed</text>
+
+<g font-size="15">
+<text x="40" y="396" class="dim">1  QA turns ticket SHOP-12 into plan@1: rules, tests, and open gaps.</text>
+<text x="40" y="422" class="dim">2  QA tests build b1. Code compares each check: 3 gaps, 2 defects.</text>
+<text x="40" y="448" class="dim">3  The oracle answers the gaps. QA revises the plan: plan@2. The intent loop.</text>
+<text x="40" y="474" class="dim">4  The factory fixes the defects and delivers build b2. QA tests it. The build loop.</text>
+<text x="40" y="500" class="dim">5  The rules are clean on b2. The oracle promotes the tests. Permanent runs keep them.</text>
+<g class="on s1"><rect class="fill" x="20" y="379" width="860" height="24"/><text x="24" y="396" class="ink">► 1  QA turns ticket SHOP-12 into plan@1: rules, tests, and open gaps.</text></g>
+<g class="on s2"><rect class="fill" x="20" y="405" width="860" height="24"/><text x="24" y="422" class="ink">► 2  QA tests build b1. Code compares each check: 3 gaps, 2 defects.</text></g>
+<g class="on s3"><rect class="fill" x="20" y="431" width="860" height="24"/><text x="24" y="448" class="ink">► 3  The oracle answers the gaps. QA revises the plan: plan@2. The intent loop.</text></g>
+<g class="on s4"><rect class="fill" x="20" y="457" width="860" height="24"/><text x="24" y="474" class="ink">► 4  The factory fixes the defects and delivers build b2. QA tests it. The build loop.</text></g>
+<g class="on s5"><rect class="fill" x="20" y="483" width="860" height="24"/><text x="24" y="500" class="ink">► 5  The rules are clean on b2. The oracle promotes the tests. Permanent runs keep them.</text></g>
+</g>
+</svg>

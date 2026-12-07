@@ -2,8 +2,6 @@
 
 Use this path when a person makes the decisions and an installed host does the planning or test work. The person is the oracle. The host supplies the model and permissions. Checkmate stores the record and evidence.
 
-[![Review UI with a blocking refund question open in the answer drawer.](media/ui/review.png)](media/ui/review.png)
-
 ## Before you start
 
 - Install Node.js 24.12.0 or later and the Checkmate CLI. Follow [Start Checkmate](start.md).
@@ -126,8 +124,6 @@ Activity lists open work, tests, follow-ups, and chat messages. Open an entry to
 A test that you start in a Claude Code session runs in that session. Checkmate starts no process for it. A follow-up that you start in the review UI waits until that session continues the test. Tell the session to continue, or run `checkmate explore next <explorationId>` there. When the session does not continue, stop the test on its page or in Activity. Checkmate records the stop and gives the session no more work. It cannot end the agents of the session. End them in the session.
 
 A chat can read the plan and answer a gap or edit a plan without a prompt. It runs only the Checkmate commands for reading records and for the record writes that you ask for in the chat. Any other command, and any command that changes the application, waits for your permission. If nobody answers in about 10 minutes, Checkmate denies the command and the reply goes on without it.
-
-[![Activity shows a completed test for the checkout build](media/ui/activity.png)](media/ui/activity.png)
 
 If a process stops, the run stays in the record. First read the reason and decide whether its actions are safe to continue. Then resume the same run:
 

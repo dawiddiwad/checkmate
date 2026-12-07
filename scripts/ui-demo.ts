@@ -1007,43 +1007,6 @@ function seedShowcasePlans(store: Store, screenshot: Buffer) {
 	})
 }
 
-export function seedShowcase(workspace: string, screenshot: Buffer = pageShot('confirmation')) {
-	const store = openStore(workspace)
-	try {
-		withDemoClock(() => {
-			minutesAgo(5000)
-			const value = profile()
-			openTarget(store, agent, {
-				targetId: value.targetId,
-				entryPoints: value.entryPoints,
-				capabilities: value.capabilities,
-				allowedOperations: value.allowedOperations,
-			})
-			saveTarget(store, agent, { targetId: value.targetId, profile: value })
-			addInstance(store, agent, {
-				targetId: value.targetId,
-				instanceId: 'local',
-				instance: { entries: { web: 'http://127.0.0.1:4173' }, environment: 'Local fixture' },
-			})
-			addInstance(store, agent, {
-				targetId: value.targetId,
-				instanceId: 'staging',
-				instance: { entries: { web: 'https://staging.shop.example' }, environment: 'Shared staging' },
-			})
-			seedLogin(store)
-			seedCheckout(store)
-			seedLoginRun(store)
-			seedRevision(store)
-			seedSearch(store)
-			seedCheckoutRun(store)
-			seedStartedRun(store)
-			seedShowcasePlans(store, screenshot)
-		})
-	} finally {
-		closeStore(store)
-	}
-}
-
 const quoteRequest: PlanRequest = {
 	objective: 'Verify that a sales user can build and send a quote.',
 	requirements: [{ id: 'Q1', text: 'A sales user can send a quote to a lead.', source: 'ticket://CRM-88#send' }],

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" width="640" height="420" role="img" aria-labelledby="t d">
+<title id="t">Checkmate as a control loop</title>
+<desc id="d">A closed-loop control analogy. Intent is the reference value. The factory is the controller. The software is the actual state. Checkmate and QA measure the divergence from evidence, defects, and gaps, and feed it back to the controller. The oracle can clarify the reference. It is a conceptual analogy, not a formal model of Checkmate.</desc>
+<style>
+text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace; fill: #ffb000; font-size: 15px; }
+.lbl { font-size: 17px; letter-spacing: 1px; }
+.dim { fill: #b37a00; }
+.sub { fill: #b37a00; font-size: 14px; }
+.you { fill: #00e5ff; }
+.box { fill: #0a0600; stroke: #b37a00; stroke-width: 1.5; }
+.wire { fill: none; stroke: #b37a00; stroke-width: 1.5; }
+.dash { stroke-dasharray: 5 5; }
+.head { fill: #b37a00; }
+.qa { fill: none; stroke: #ffb000; stroke-width: 1.5; }
+</style>
+<rect width="640" height="420" fill="#0a0600"/>
+<rect x="6" y="6" width="628" height="408" fill="none" stroke="#ffb000" stroke-width="1.5"/>
+<rect x="10" y="10" width="620" height="400" fill="none" stroke="#ffb000" stroke-width="1.5"/>
+<rect x="34" y="0" width="290" height="20" fill="#0a0600"/>
+<text x="42" y="15" class="lbl">CORE IDEA · CONTROL LOOP</text>
+
+<rect class="box" x="26" y="44" width="150" height="62"/>
+<text x="101" y="70" text-anchor="middle" class="lbl">INTENT</text>
+<text x="101" y="92" text-anchor="middle" class="sub">reference value</text>
+
+<circle cx="226" cy="75" r="20" fill="#0a0600" stroke="#ffb000" stroke-width="1.5"/>
+<text x="226" y="81" text-anchor="middle" class="lbl">Σ</text>
+<text x="198" y="58" class="dim">+</text>
+<text x="236" y="114" class="dim">−</text>
+
+<rect class="box" x="276" y="44" width="150" height="62"/>
+<text x="351" y="70" text-anchor="middle" class="lbl">FACTORY</text>
+<text x="351" y="92" text-anchor="middle" class="sub">controller</text>
+
+<rect class="box" x="466" y="44" width="150" height="62"/>
+<text x="541" y="70" text-anchor="middle" class="lbl">SOFTWARE</text>
+<text x="541" y="92" text-anchor="middle" class="sub">actual state</text>
+
+<path class="wire" d="M176 75 H200 M246 75 H270 M426 75 H460"/>
+<path class="head" d="M198 69 v12 l8 -6 z M268 69 v12 l8 -6 z M458 69 v12 l8 -6 z"/>
+
+<rect class="qa" x="276" y="168" width="340" height="96"/>
+<rect class="qa" x="280" y="172" width="332" height="88"/>
+<text x="446" y="198" text-anchor="middle" class="lbl">CHECKMATE / QA</text>
+<text x="446" y="222" text-anchor="middle">measure divergence</text>
+<text x="446" y="246" text-anchor="middle" class="dim">evidence · defects · gaps</text>
+<path class="wire" d="M541 106 V160"/><path class="head" d="M535 158 h12 l-6 8 z"/>
+<path class="wire" d="M276 216 H226 V103"/><path class="head" d="M220 105 h12 l-6 -8 z"/>
+
+<rect class="box" x="26" y="185" width="166" height="62"/>
+<text x="109" y="211" text-anchor="middle" class="lbl you">ORACLE</text>
+<text x="109" y="233" text-anchor="middle" class="sub">clarify reference</text>
+<path class="wire dash" d="M276 236 H200"/><path class="head" d="M202 230 v12 l-8 -6 z"/>
+<path class="wire dash" d="M101 185 V114"/><path class="head" d="M95 116 h12 l-6 -8 z"/>
+
+<text x="320" y="318" text-anchor="middle">Feedback reduces divergence from intended behavior.</text>
+<text x="320" y="342" text-anchor="middle" class="dim">The oracle can also revise the reference itself.</text>
+<text x="320" y="392" text-anchor="middle" class="dim" font-size="12">A conceptual analogy, not a formal model of Checkmate.</text>
+</svg>

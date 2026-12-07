@@ -316,7 +316,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync as mkdirSync2, rmdirSync, rmSync } from "node:fs";
 import { join as join2 } from "node:path";
 var contractVersion = "toolkit-2";
-var schemaVersion = "23";
+var schemaVersion = "24";
 var WorkspaceSchemaError = class extends Error {
 };
 var operationReference = "REFERENCES operations(id) DEFERRABLE INITIALLY DEFERRED";
@@ -1395,7 +1395,7 @@ var hs = Qe().fullFormats.uri;
 var fs = new RegExp("^https?://", "u");
 var A = new RegExp("^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$", "u");
 var E = new RegExp("\\S", "u");
-var W = new RegExp("^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$", "u");
+var Q = new RegExp("^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$", "u");
 var ae = new RegExp("^[A-Za-z0-9][A-Za-z0-9_-]{0,95}(@[1-9][0-9]*)?$", "u");
 var Nt = new RegExp("^(?!stdin$)[A-Za-z0-9][A-Za-z0-9_-]{0,95}$", "u");
 var Tt = new RegExp("^[A-Za-z0-9_-]+$", "u");
@@ -1481,7 +1481,7 @@ function pe(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           let u = { instancePath: t + "/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [u] : e.push(u), s++;
         }
-        if (!W.test(a)) {
+        if (!Q.test(a)) {
           let u = { instancePath: t + "/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
           e === null ? e = [u] : e.push(u), s++;
         }
@@ -1956,7 +1956,7 @@ function me(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           let m = { instancePath: t + "/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [m] : e.push(m), s++;
         }
-        if (!W.test(u)) {
+        if (!Q.test(u)) {
           let m = { instancePath: t + "/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
           e === null ? e = [m] : e.push(m), s++;
         }
@@ -2483,7 +2483,7 @@ function Ae(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
 }
 var ys = { $schema: "http://json-schema.org/draft-07/schema#", $id: "gap.schema.json", type: "object", properties: { id: { $ref: "identifier.schema.json" }, severity: { enum: ["blocking", "non_blocking"] }, status: { enum: ["open", "resolved", "deferred", "not_needed"] }, requirementIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, testIds: { type: "array", items: { type: "string", pattern: "^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, minItems: 0, uniqueItems: true }, question: { type: "string", minLength: 1 }, consequence: { type: "string", minLength: 1 }, decisionId: { anyOf: [{ $ref: "identifier.schema.json" }, { type: "null" }] } }, required: ["id", "severity", "status", "requirementIds", "testIds", "question", "consequence", "decisionId"], additionalProperties: false };
 var be = new RegExp("^([A-Za-z0-9][A-Za-z0-9_-]{0,95}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,95}$", "u");
-function Q(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, rootData: z = n } = {}) {
+function J(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, rootData: z = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
     if (n.id === void 0) {
@@ -2677,7 +2677,7 @@ function Q(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, roo
     let a = { instancePath: t, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
     e === null ? e = [a] : e.push(a), s++;
   }
-  return Q.errors = e, s === 0;
+  return J.errors = e, s === 0;
 }
 function oe(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, rootData: z = n } = {}) {
   let e = null, s = 0;
@@ -2983,7 +2983,7 @@ function oe(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           e === null ? e = [d] : e.push(d), s++;
         }
         let u = a.length;
-        for (let d = 0; d < u; d++) Q(a[d], { instancePath: t + "/gaps/" + d, parentData: a, parentDataProperty: d, rootData: z }) || (e = e === null ? Q.errors : e.concat(Q.errors), s = e.length);
+        for (let d = 0; d < u; d++) J(a[d], { instancePath: t + "/gaps/" + d, parentData: a, parentDataProperty: d, rootData: z }) || (e = e === null ? J.errors : e.concat(J.errors), s = e.length);
         let m = a.length, c;
         if (m > 1) {
           e: for (; m--; ) for (c = m; c--; ) if (V(a[m], a[c])) {
@@ -3003,7 +3003,7 @@ function oe(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
   }
   return oe.errors = e, s === 0;
 }
-var gs = { $schema: "http://json-schema.org/draft-07/schema#", $id: "plan-patch.schema.json", type: "object", properties: { requirements: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { text: { type: "string", minLength: 1 }, source: { type: "string", minLength: 1 }, area: { type: "string", minLength: 1, maxLength: 40 }, metadata: { $ref: "plan.schema.json#/definitions/metadata" } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] } }, tests: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { title: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/title" }, requirementIds: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/requirementIds" }, capability: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/capability" }, operations: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/operations" }, dependsOn: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn" }, assertions: { $ref: "#/definitions/assertionChanges" }, metadata: { $ref: "plan.schema.json#/definitions/metadata" }, steps: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", minProperties: 1, additionalProperties: false, properties: { body: { $ref: "text.schema.json" }, target: { anyOf: [{ $ref: "revision-reference.schema.json" }, { type: "null" }] }, instance: { anyOf: [{ $ref: "identifier.schema.json" }, { type: "null" }] }, accountRole: { anyOf: [{ $ref: "plan.schema.json#/definitions/steps/items/properties/accountRole" }, { type: "null" }] }, assertions: { anyOf: [{ $ref: "#/definitions/assertionChanges" }, { type: "null" }] } } }, { type: "null" }] } }, body: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/body" }, stepsOrder: { $ref: "#/definitions/order" } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] } }, gaps: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { severity: { $ref: "gap.schema.json#/properties/severity" }, requirementIds: { $ref: "gap.schema.json#/properties/requirementIds" }, testIds: { $ref: "gap.schema.json#/properties/testIds" }, question: { $ref: "gap.schema.json#/properties/question" }, consequence: { $ref: "gap.schema.json#/properties/consequence" } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] } }, target: { $ref: "revision-reference.schema.json" }, request: { type: "object", properties: { objective: { $ref: "plan-request.schema.json#/properties/objective" }, title: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, references: { type: "array", items: { type: "string" } }, context: { anyOf: [{ $ref: "plan-request.schema.json#/properties/context" }, { type: "null" }] }, sourceContext: { $ref: "plan-request.schema.json#/properties/sourceContext" }, tools: { $ref: "plan-request.schema.json#/properties/tools" }, mode: { $ref: "plan-request.schema.json#/properties/mode" }, build: { anyOf: [{ $ref: "build.schema.json" }, { type: "null" }] }, subject: { anyOf: [{ $ref: "plan-request.schema.json#/properties/subject" }, { type: "null" }] } }, minProperties: 1, additionalProperties: false }, requirementsOrder: { $ref: "#/definitions/order" }, testsOrder: { $ref: "#/definitions/order" }, gapsOrder: { $ref: "#/definitions/order" } }, additionalProperties: false, minProperties: 1, definitions: { order: { type: "array", items: { $ref: "identifier.schema.json" }, uniqueItems: true }, assertionChanges: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { check: { type: "string", minLength: 1 }, checkKind: { enum: ["deterministic", "agent_observation"] }, observe: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, expected: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, request: { anyOf: [{ type: "string", pattern: "^(GET|POST|PUT|PATCH|DELETE) /" }, { type: "null" }] }, observeFrom: { anyOf: [{ type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" }, { type: "null" }] } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] }, minProperties: 1 } } };
+var gs = { $schema: "http://json-schema.org/draft-07/schema#", $id: "plan-patch.schema.json", type: "object", properties: { requirements: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { text: { type: "string", minLength: 1 }, source: { type: "string", minLength: 1 }, area: { type: "string", minLength: 1, maxLength: 40 }, metadata: { $ref: "plan.schema.json#/definitions/metadata" } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] } }, tests: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { title: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/title" }, requirementIds: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/requirementIds" }, capability: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/capability" }, operations: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/operations" }, dependsOn: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn" }, assertions: { $ref: "#/definitions/assertionChanges" }, assertionsOrder: { $ref: "#/definitions/order" }, metadata: { $ref: "plan.schema.json#/definitions/metadata" }, steps: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", minProperties: 1, additionalProperties: false, properties: { body: { $ref: "text.schema.json" }, target: { anyOf: [{ $ref: "revision-reference.schema.json" }, { type: "null" }] }, instance: { anyOf: [{ $ref: "identifier.schema.json" }, { type: "null" }] }, accountRole: { anyOf: [{ $ref: "plan.schema.json#/definitions/steps/items/properties/accountRole" }, { type: "null" }] }, assertions: { anyOf: [{ $ref: "#/definitions/assertionChanges" }, { type: "null" }] }, assertionsOrder: { $ref: "#/definitions/order" } } }, { type: "null" }] } }, body: { $ref: "plan-candidate.schema.json#/properties/tests/items/properties/body" }, stepsOrder: { $ref: "#/definitions/order" } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] } }, gaps: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { severity: { $ref: "gap.schema.json#/properties/severity" }, requirementIds: { $ref: "gap.schema.json#/properties/requirementIds" }, testIds: { $ref: "gap.schema.json#/properties/testIds" }, question: { $ref: "gap.schema.json#/properties/question" }, consequence: { $ref: "gap.schema.json#/properties/consequence" } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] } }, target: { $ref: "revision-reference.schema.json" }, request: { type: "object", properties: { objective: { $ref: "plan-request.schema.json#/properties/objective" }, title: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, references: { type: "array", items: { type: "string" } }, context: { anyOf: [{ $ref: "plan-request.schema.json#/properties/context" }, { type: "null" }] }, sourceContext: { $ref: "plan-request.schema.json#/properties/sourceContext" }, tools: { $ref: "plan-request.schema.json#/properties/tools" }, mode: { $ref: "plan-request.schema.json#/properties/mode" }, build: { anyOf: [{ $ref: "build.schema.json" }, { type: "null" }] }, subject: { anyOf: [{ $ref: "plan-request.schema.json#/properties/subject" }, { type: "null" }] } }, minProperties: 1, additionalProperties: false }, requirementsOrder: { $ref: "#/definitions/order" }, testsOrder: { $ref: "#/definitions/order" }, gapsOrder: { $ref: "#/definitions/order" } }, additionalProperties: false, minProperties: 1, definitions: { order: { type: "array", items: { $ref: "identifier.schema.json" }, uniqueItems: true }, assertionChanges: { type: "object", propertyNames: { $ref: "identifier.schema.json" }, additionalProperties: { anyOf: [{ type: "object", properties: { check: { type: "string", minLength: 1 }, checkKind: { enum: ["deterministic", "agent_observation"] }, observe: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, expected: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, request: { anyOf: [{ type: "string", pattern: "^(GET|POST|PUT|PATCH|DELETE) /" }, { type: "null" }] }, observeFrom: { anyOf: [{ type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" }, { type: "null" }] } }, additionalProperties: false, minProperties: 1 }, { type: "null" }] }, minProperties: 1 } } };
 var Dt = { enum: ["blocking", "non_blocking"] };
 var Et = { type: "array", items: { anyOf: [{ type: "string", minLength: 1 }, { type: "object", properties: { name: { type: "string", minLength: 1 }, kind: { enum: ["cli", "mcp", "skill"] }, purpose: { type: "string", minLength: 1 } }, required: ["name", "kind", "purpose"], additionalProperties: false }] }, minItems: 0, uniqueItems: true };
 var Is = { enum: ["exploratory", "plan"] };
@@ -3264,6 +3264,36 @@ function ue(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
   }
   return ue.errors = e, s === 0;
 }
+function M(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, rootData: z = n } = {}) {
+  let e = null, s = 0;
+  if (Array.isArray(n)) {
+    let p = n.length;
+    for (let m = 0; m < p; m++) {
+      let c = n[m];
+      if (typeof c == "string") {
+        if (!A.test(c)) {
+          let d = { instancePath: t + "/" + m, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
+          e === null ? e = [d] : e.push(d), s++;
+        }
+      } else {
+        let d = { instancePath: t + "/" + m, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        e === null ? e = [d] : e.push(d), s++;
+      }
+    }
+    let a = n.length, u;
+    if (a > 1) {
+      e: for (; a--; ) for (u = a; u--; ) if (V(n[a], n[u])) {
+        let m = { instancePath: t, schemaPath: "#/uniqueItems", keyword: "uniqueItems", params: { i: a, j: u }, message: "must NOT have duplicate items (items ## " + u + " and " + a + " are identical)" };
+        e === null ? e = [m] : e.push(m), s++;
+        break e;
+      }
+    }
+  } else {
+    let p = { instancePath: t, schemaPath: "#/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+    e === null ? e = [p] : e.push(p), s++;
+  }
+  return M.errors = e, s === 0;
+}
 function Oe(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, rootData: z = n } = {}) {
   let e = null, s = 0;
   if (n && typeof n == "object" && !Array.isArray(n)) {
@@ -3304,36 +3334,6 @@ function Oe(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
     e === null ? e = [p] : e.push(p), s++;
   }
   return Oe.errors = e, s === 0;
-}
-function J(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, rootData: z = n } = {}) {
-  let e = null, s = 0;
-  if (Array.isArray(n)) {
-    let p = n.length;
-    for (let m = 0; m < p; m++) {
-      let c = n[m];
-      if (typeof c == "string") {
-        if (!A.test(c)) {
-          let d = { instancePath: t + "/" + m, schemaPath: "identifier.schema.json/pattern", keyword: "pattern", params: { pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, message: 'must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"' };
-          e === null ? e = [d] : e.push(d), s++;
-        }
-      } else {
-        let d = { instancePath: t + "/" + m, schemaPath: "identifier.schema.json/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-        e === null ? e = [d] : e.push(d), s++;
-      }
-    }
-    let a = n.length, u;
-    if (a > 1) {
-      e: for (; a--; ) for (u = a; u--; ) if (V(n[a], n[u])) {
-        let m = { instancePath: t, schemaPath: "#/uniqueItems", keyword: "uniqueItems", params: { i: a, j: u }, message: "must NOT have duplicate items (items ## " + u + " and " + a + " are identical)" };
-        e === null ? e = [m] : e.push(m), s++;
-        break e;
-      }
-    }
-  } else {
-    let p = { instancePath: t, schemaPath: "#/type", keyword: "type", params: { type: "array" }, message: "must be array" };
-    e === null ? e = [p] : e.push(p), s++;
-  }
-  return J.errors = e, s === 0;
 }
 function $e(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, rootData: z = n } = {}) {
   let e = null, s = 0;
@@ -3611,7 +3611,7 @@ function ge(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
                 e === null ? e = [x] : e.push(x), s++;
               }
             }
-            if (w.assertions !== void 0 && (ue(w.assertions, { instancePath: t + "/tests/" + g.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions", parentData: w, parentDataProperty: "assertions", rootData: z }) || (e = e === null ? ue.errors : e.concat(ue.errors), s = e.length)), w.metadata !== void 0) {
+            if (w.assertions !== void 0 && (ue(w.assertions, { instancePath: t + "/tests/" + g.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertions", parentData: w, parentDataProperty: "assertions", rootData: z }) || (e = e === null ? ue.errors : e.concat(ue.errors), s = e.length)), w.assertionsOrder !== void 0 && (M(w.assertionsOrder, { instancePath: t + "/tests/" + g.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertionsOrder", parentData: w, parentDataProperty: "assertionsOrder", rootData: z }) || (e = e === null ? M.errors : e.concat(M.errors), s = e.length)), w.metadata !== void 0) {
               let I = w.metadata;
               if (I && typeof I == "object" && !Array.isArray(I)) {
                 if (Object.keys(I).length > 20) {
@@ -3673,7 +3673,7 @@ function ge(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
                       let D = { instancePath: t + "/tests/" + g.replace(/~/g, "~0").replace(/\//g, "~1") + "/steps/" + x.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/steps/additionalProperties/anyOf/0/minProperties", keyword: "minProperties", params: { limit: 1 }, message: "must NOT have fewer than 1 properties" };
                       e === null ? e = [D] : e.push(D), s++;
                     }
-                    for (let D in T) if (!(D === "body" || D === "target" || D === "instance" || D === "accountRole" || D === "assertions")) {
+                    for (let D in T) if (!(D === "body" || D === "target" || D === "instance" || D === "accountRole" || D === "assertions" || D === "assertionsOrder")) {
                       let C = { instancePath: t + "/tests/" + g.replace(/~/g, "~0").replace(/\//g, "~1") + "/steps/" + x.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/steps/additionalProperties/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: D }, message: "must NOT have additional properties" };
                       e === null ? e = [C] : e.push(C), s++;
                     }
@@ -3781,6 +3781,7 @@ function ge(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
                         e === null ? e = [K] : e.push(K), s++;
                       }
                     }
+                    T.assertionsOrder !== void 0 && (M(T.assertionsOrder, { instancePath: t + "/tests/" + g.replace(/~/g, "~0").replace(/\//g, "~1") + "/steps/" + x.replace(/~/g, "~0").replace(/\//g, "~1") + "/assertionsOrder", parentData: T, parentDataProperty: "assertionsOrder", rootData: z }) || (e = e === null ? M.errors : e.concat(M.errors), s = e.length));
                   } else {
                     let D = { instancePath: t + "/tests/" + g.replace(/~/g, "~0").replace(/\//g, "~1") + "/steps/" + x.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/properties/steps/additionalProperties/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                     e === null ? e = [D] : e.push(D), s++;
@@ -3818,7 +3819,7 @@ function ge(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
                 e === null ? e = [x] : e.push(x), s++;
               }
             }
-            w.stepsOrder !== void 0 && (J(w.stepsOrder, { instancePath: t + "/tests/" + g.replace(/~/g, "~0").replace(/\//g, "~1") + "/stepsOrder", parentData: w, parentDataProperty: "stepsOrder", rootData: z }) || (e = e === null ? J.errors : e.concat(J.errors), s = e.length));
+            w.stepsOrder !== void 0 && (M(w.stepsOrder, { instancePath: t + "/tests/" + g.replace(/~/g, "~0").replace(/\//g, "~1") + "/stepsOrder", parentData: w, parentDataProperty: "stepsOrder", rootData: z }) || (e = e === null ? M.errors : e.concat(M.errors), s = e.length));
           } else {
             let I = { instancePath: t + "/tests/" + g.replace(/~/g, "~0").replace(/\//g, "~1"), schemaPath: "#/properties/tests/additionalProperties/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
             e === null ? e = [I] : e.push(I), s++;
@@ -4306,7 +4307,7 @@ function ge(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
               let $ = { instancePath: t + "/request/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
               e === null ? e = [$] : e.push($), s++;
             }
-            if (!W.test(g)) {
+            if (!Q.test(g)) {
               let $ = { instancePath: t + "/request/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
               e === null ? e = [$] : e.push($), s++;
             }
@@ -4362,7 +4363,7 @@ function ge(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
         e === null ? e = [g] : e.push(g), s++;
       }
     }
-    n.requirementsOrder !== void 0 && (J(n.requirementsOrder, { instancePath: t + "/requirementsOrder", parentData: n, parentDataProperty: "requirementsOrder", rootData: z }) || (e = e === null ? J.errors : e.concat(J.errors), s = e.length)), n.testsOrder !== void 0 && (J(n.testsOrder, { instancePath: t + "/testsOrder", parentData: n, parentDataProperty: "testsOrder", rootData: z }) || (e = e === null ? J.errors : e.concat(J.errors), s = e.length)), n.gapsOrder !== void 0 && (J(n.gapsOrder, { instancePath: t + "/gapsOrder", parentData: n, parentDataProperty: "gapsOrder", rootData: z }) || (e = e === null ? J.errors : e.concat(J.errors), s = e.length));
+    n.requirementsOrder !== void 0 && (M(n.requirementsOrder, { instancePath: t + "/requirementsOrder", parentData: n, parentDataProperty: "requirementsOrder", rootData: z }) || (e = e === null ? M.errors : e.concat(M.errors), s = e.length)), n.testsOrder !== void 0 && (M(n.testsOrder, { instancePath: t + "/testsOrder", parentData: n, parentDataProperty: "testsOrder", rootData: z }) || (e = e === null ? M.errors : e.concat(M.errors), s = e.length)), n.gapsOrder !== void 0 && (M(n.gapsOrder, { instancePath: t + "/gapsOrder", parentData: n, parentDataProperty: "gapsOrder", rootData: z }) || (e = e === null ? M.errors : e.concat(M.errors), s = e.length));
   } else {
     let P2 = { instancePath: t, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
     e === null ? e = [P2] : e.push(P2), s++;
@@ -5594,7 +5595,7 @@ function Os(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
               let o = { instancePath: t + "/setup/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
               e === null ? e = [o] : e.push(o), s++;
             }
-            if (!W.test(r)) {
+            if (!Q.test(r)) {
               let o = { instancePath: t + "/setup/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
               e === null ? e = [o] : e.push(o), s++;
             }
@@ -6187,7 +6188,7 @@ function Os(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
               let o = { instancePath: t + "/start_test/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
               e === null ? e = [o] : e.push(o), s++;
             }
-            if (!W.test(r)) {
+            if (!Q.test(r)) {
               let o = { instancePath: t + "/start_test/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
               e === null ? e = [o] : e.push(o), s++;
             }
@@ -6579,7 +6580,7 @@ function Os(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
               let o = { instancePath: t + "/begin_run/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
               e === null ? e = [o] : e.push(o), s++;
             }
-            if (!W.test(r)) {
+            if (!Q.test(r)) {
               let o = { instancePath: t + "/begin_run/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
               e === null ? e = [o] : e.push(o), s++;
             }
@@ -7051,7 +7052,7 @@ function Os(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
             e === null ? e = [o] : e.push(o), s++;
           }
         }
-        i.gap !== void 0 && (Q(i.gap, { instancePath: t + "/record_gap/gap", parentData: i, parentDataProperty: "gap", rootData: z }) || (e = e === null ? Q.errors : e.concat(Q.errors), s = e.length));
+        i.gap !== void 0 && (J(i.gap, { instancePath: t + "/record_gap/gap", parentData: i, parentDataProperty: "gap", rootData: z }) || (e = e === null ? J.errors : e.concat(J.errors), s = e.length));
       } else {
         let r = { instancePath: t + "/record_gap", schemaPath: "#/properties/record_gap/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         e === null ? e = [r] : e.push(r), s++;
@@ -7555,7 +7556,7 @@ function Os(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
               let o = { instancePath: t + "/request_work/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
               e === null ? e = [o] : e.push(o), s++;
             }
-            if (!W.test(r)) {
+            if (!Q.test(r)) {
               let o = { instancePath: t + "/request_work/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
               e === null ? e = [o] : e.push(o), s++;
             }
@@ -8614,7 +8615,7 @@ function $s(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
       let p = { instancePath: t, schemaPath: "#/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
       e === null ? e = [p] : e.push(p), s++;
     }
-    if (!W.test(n)) {
+    if (!Q.test(n)) {
       let p = { instancePath: t, schemaPath: "#/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
       e === null ? e = [p] : e.push(p), s++;
     }
@@ -8660,7 +8661,7 @@ function zs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           let a = { instancePath: t + "/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [a] : e.push(a), s++;
         }
-        if (!W.test(p)) {
+        if (!Q.test(p)) {
           let a = { instancePath: t + "/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
           e === null ? e = [a] : e.push(a), s++;
         }
@@ -8833,7 +8834,7 @@ function Ns(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           let a = { instancePath: t + "/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [a] : e.push(a), s++;
         }
-        if (!W.test(p)) {
+        if (!Q.test(p)) {
           let a = { instancePath: t + "/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
           e === null ? e = [a] : e.push(a), s++;
         }
@@ -8916,7 +8917,7 @@ function Ts(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
   return Ts.errors = e, s === 0;
 }
 var pr = we;
-var mr = Q;
+var mr = J;
 var lr = Ls;
 function Ls(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, rootData: z = n } = {}) {
   let e = null, s = 0;
@@ -10998,7 +10999,7 @@ function Us(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           e === null ? e = [r] : e.push(r), s++;
         }
         let c = m.length;
-        for (let r = 0; r < c; r++) Q(m[r], { instancePath: t + "/gaps/" + r, parentData: m, parentDataProperty: r, rootData: z }) || (e = e === null ? Q.errors : e.concat(Q.errors), s = e.length);
+        for (let r = 0; r < c; r++) J(m[r], { instancePath: t + "/gaps/" + r, parentData: m, parentDataProperty: r, rootData: z }) || (e = e === null ? J.errors : e.concat(J.errors), s = e.length);
         let d = m.length, i;
         if (d > 1) {
           e: for (; d--; ) for (i = d; i--; ) if (V(m[d], m[i])) {
@@ -11596,7 +11597,7 @@ function Us(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           let c = { instancePath: t + "/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [c] : e.push(c), s++;
         }
-        if (!W.test(m)) {
+        if (!Q.test(m)) {
           let c = { instancePath: t + "/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
           e === null ? e = [c] : e.push(c), s++;
         }
@@ -12627,7 +12628,7 @@ function Ws(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
   return Ws.errors = e, s === 0;
 }
 var Or = Qs;
-var M = { $schema: "http://json-schema.org/draft-07/schema#", $id: "result.schema.json", type: "object", properties: { contractVersion: { const: "toolkit-2" }, runId: { $ref: "identifier.schema.json" }, plan: { type: "object", properties: { planId: { $ref: "identifier.schema.json" }, revision: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, required: ["planId", "revision", "sha256"], additionalProperties: false }, target: { type: "object", properties: { targetId: { $ref: "identifier.schema.json" }, revision: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, required: ["targetId", "revision", "sha256"], additionalProperties: false }, instanceId: { $ref: "identifier.schema.json" }, applicationBuild: { $ref: "build.schema.json" }, selectedTestIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true }, retestOf: { anyOf: [{ $ref: "identifier.schema.json" }, { type: "null" }] }, startedAt: { type: "string", format: "date-time" }, finishedAt: { type: "string", format: "date-time" }, attempts: { type: "integer", minimum: 1 }, completion: { enum: ["completed", "interrupted", "operational_error"] }, completionCause: { enum: ["deadline", "host_stopped", "tool_unavailable", null] }, completionReason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, tests: { type: "array", items: { type: "object", properties: { testId: { $ref: "identifier.schema.json" }, outcome: { enum: ["passed", "failed", "inconclusive", "blocked", "not_run", "error"] }, cause: { enum: ["deadline"] }, reason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, assertions: { type: "array", items: { type: "object", properties: { assertionId: { $ref: "identifier.schema.json" }, check: { type: "string", minLength: 1 }, checkKind: { enum: ["deterministic", "agent_observation"] }, stepId: { $ref: "identifier.schema.json" }, result: { enum: ["passed", "failed", "inconclusive", "not_checked"] }, observed: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, reason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, evidenceIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true } }, required: ["assertionId", "check", "checkKind", "result", "observed", "reason", "evidenceIds"], additionalProperties: false }, minItems: 0, uniqueItems: true }, steps: { type: "array", items: { type: "object", properties: { stepId: { $ref: "identifier.schema.json" }, outcome: { enum: ["passed", "failed", "blocked", "not_run"] }, reason: { type: ["string", "null"] }, environment: { $ref: "#/definitions/environment" } }, required: ["stepId", "outcome", "reason", "environment"], additionalProperties: false } } }, required: ["testId", "outcome", "reason", "assertions"], additionalProperties: false }, minItems: 1, uniqueItems: true }, findings: { type: "array", items: { type: "object", if: { properties: { type: { const: "defect" } } }, then: { properties: { evidenceIds: { type: "array", minItems: 1 }, testIds: { type: "array", minItems: 1 }, assertionIds: { type: "array", minItems: 1 } } }, properties: { id: { $ref: "identifier.schema.json" }, type: { enum: ["defect", "potential_issue"] }, severity: { enum: ["low", "medium", "high", "critical"] }, requirementIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, title: { type: "string", minLength: 1 }, expected: { type: "string", minLength: 1 }, observed: { type: "string", minLength: 1 }, reproduction: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1, uniqueItems: true }, evidenceIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, testIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, assertionIds: { type: "array", items: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}\\.[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, minItems: 0, uniqueItems: true }, metadata: { $ref: "plan.schema.json#/definitions/metadata" } }, required: ["id", "type", "severity", "requirementIds", "title", "expected", "observed", "reproduction", "evidenceIds", "testIds", "assertionIds"], additionalProperties: false }, minItems: 0, uniqueItems: true }, newGaps: { type: "array", items: { $ref: "gap.schema.json" }, minItems: 0, uniqueItems: true }, evidence: { type: "array", items: { type: "object", properties: { id: { $ref: "identifier.schema.json" }, testId: { $ref: "identifier.schema.json" }, assertionId: { anyOf: [{ $ref: "identifier.schema.json" }, { type: "null" }] }, kind: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" }, name: { type: "string", minLength: 1 }, mediaType: { type: "string", minLength: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, size: { type: "integer", minimum: 0 }, stepId: { $ref: "identifier.schema.json" }, environment: { $ref: "#/definitions/environment" } }, required: ["id", "testId", "assertionId", "kind", "name", "mediaType", "sha256", "size"], additionalProperties: false }, minItems: 0, uniqueItems: true }, cleanup: { type: "object", properties: { status: { enum: ["completed", "failed", "not_applicable"] }, reason: { type: "string", minLength: 1 } }, required: ["status", "reason"], additionalProperties: false }, coverage: { type: "object", properties: { status: { enum: ["complete", "partial", "not_executed"] }, requirements: { type: "array", items: { type: "object", properties: { requirementId: { $ref: "identifier.schema.json" }, status: { enum: ["tested", "deferred", "uncovered"] }, testIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, reason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] } }, required: ["requirementId", "status", "testIds", "reason"], additionalProperties: false }, minItems: 1, uniqueItems: true } }, required: ["status", "requirements"], additionalProperties: false } }, required: ["contractVersion", "runId", "plan", "target", "instanceId", "applicationBuild", "selectedTestIds", "retestOf", "startedAt", "finishedAt", "attempts", "completion", "tests", "findings", "newGaps", "evidence", "cleanup", "coverage"], additionalProperties: false, definitions: { environment: { type: "object", properties: { targetId: { $ref: "identifier.schema.json" }, targetRevision: { type: "integer", minimum: 1 }, targetSha256: { type: "string", pattern: "^[0-9a-f]{64}$" }, instanceId: { $ref: "identifier.schema.json" }, build: { $ref: "build.schema.json" } }, required: ["targetId", "targetRevision", "targetSha256", "instanceId", "build"], additionalProperties: false } } };
+var W = { $schema: "http://json-schema.org/draft-07/schema#", $id: "result.schema.json", type: "object", properties: { contractVersion: { const: "toolkit-2" }, runId: { $ref: "identifier.schema.json" }, plan: { type: "object", properties: { planId: { $ref: "identifier.schema.json" }, revision: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, required: ["planId", "revision", "sha256"], additionalProperties: false }, target: { type: "object", properties: { targetId: { $ref: "identifier.schema.json" }, revision: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" } }, required: ["targetId", "revision", "sha256"], additionalProperties: false }, instanceId: { $ref: "identifier.schema.json" }, applicationBuild: { $ref: "build.schema.json" }, selectedTestIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 1, uniqueItems: true }, retestOf: { anyOf: [{ $ref: "identifier.schema.json" }, { type: "null" }] }, startedAt: { type: "string", format: "date-time" }, finishedAt: { type: "string", format: "date-time" }, attempts: { type: "integer", minimum: 1 }, completion: { enum: ["completed", "interrupted", "operational_error"] }, completionCause: { enum: ["deadline", "host_stopped", "tool_unavailable", null] }, completionReason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, tests: { type: "array", items: { type: "object", properties: { testId: { $ref: "identifier.schema.json" }, outcome: { enum: ["passed", "failed", "inconclusive", "blocked", "not_run", "error"] }, cause: { enum: ["deadline"] }, reason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, assertions: { type: "array", items: { type: "object", properties: { assertionId: { $ref: "identifier.schema.json" }, check: { type: "string", minLength: 1 }, checkKind: { enum: ["deterministic", "agent_observation"] }, stepId: { $ref: "identifier.schema.json" }, result: { enum: ["passed", "failed", "inconclusive", "not_checked"] }, observed: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, reason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] }, evidenceIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true } }, required: ["assertionId", "check", "checkKind", "result", "observed", "reason", "evidenceIds"], additionalProperties: false }, minItems: 0, uniqueItems: true }, steps: { type: "array", items: { type: "object", properties: { stepId: { $ref: "identifier.schema.json" }, outcome: { enum: ["passed", "failed", "blocked", "not_run"] }, reason: { type: ["string", "null"] }, environment: { $ref: "#/definitions/environment" } }, required: ["stepId", "outcome", "reason", "environment"], additionalProperties: false } } }, required: ["testId", "outcome", "reason", "assertions"], additionalProperties: false }, minItems: 1, uniqueItems: true }, findings: { type: "array", items: { type: "object", if: { properties: { type: { const: "defect" } } }, then: { properties: { evidenceIds: { type: "array", minItems: 1 }, testIds: { type: "array", minItems: 1 }, assertionIds: { type: "array", minItems: 1 } } }, properties: { id: { $ref: "identifier.schema.json" }, type: { enum: ["defect", "potential_issue"] }, severity: { enum: ["low", "medium", "high", "critical"] }, requirementIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, title: { type: "string", minLength: 1 }, expected: { type: "string", minLength: 1 }, observed: { type: "string", minLength: 1 }, reproduction: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1, uniqueItems: true }, evidenceIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, testIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, assertionIds: { type: "array", items: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}\\.[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" }, minItems: 0, uniqueItems: true }, metadata: { $ref: "plan.schema.json#/definitions/metadata" } }, required: ["id", "type", "severity", "requirementIds", "title", "expected", "observed", "reproduction", "evidenceIds", "testIds", "assertionIds"], additionalProperties: false }, minItems: 0, uniqueItems: true }, newGaps: { type: "array", items: { $ref: "gap.schema.json" }, minItems: 0, uniqueItems: true }, evidence: { type: "array", items: { type: "object", properties: { id: { $ref: "identifier.schema.json" }, testId: { $ref: "identifier.schema.json" }, assertionId: { anyOf: [{ $ref: "identifier.schema.json" }, { type: "null" }] }, kind: { type: "string", pattern: "^[a-z][a-z0-9_]{0,39}$" }, name: { type: "string", minLength: 1 }, mediaType: { type: "string", minLength: 1 }, sha256: { type: "string", pattern: "^[a-f0-9]{64}$" }, size: { type: "integer", minimum: 0 }, stepId: { $ref: "identifier.schema.json" }, environment: { $ref: "#/definitions/environment" } }, required: ["id", "testId", "assertionId", "kind", "name", "mediaType", "sha256", "size"], additionalProperties: false }, minItems: 0, uniqueItems: true }, cleanup: { type: "object", properties: { status: { enum: ["completed", "failed", "not_applicable"] }, reason: { type: "string", minLength: 1 } }, required: ["status", "reason"], additionalProperties: false }, coverage: { type: "object", properties: { status: { enum: ["complete", "partial", "not_executed"] }, requirements: { type: "array", items: { type: "object", properties: { requirementId: { $ref: "identifier.schema.json" }, status: { enum: ["tested", "deferred", "uncovered"] }, testIds: { type: "array", items: { $ref: "identifier.schema.json" }, minItems: 0, uniqueItems: true }, reason: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] } }, required: ["requirementId", "status", "testIds", "reason"], additionalProperties: false }, minItems: 1, uniqueItems: true } }, required: ["status", "requirements"], additionalProperties: false } }, required: ["contractVersion", "runId", "plan", "target", "instanceId", "applicationBuild", "selectedTestIds", "retestOf", "startedAt", "finishedAt", "attempts", "completion", "tests", "findings", "newGaps", "evidence", "cleanup", "coverage"], additionalProperties: false, definitions: { environment: { type: "object", properties: { targetId: { $ref: "identifier.schema.json" }, targetRevision: { type: "integer", minimum: 1 }, targetSha256: { type: "string", pattern: "^[0-9a-f]{64}$" }, instanceId: { $ref: "identifier.schema.json" }, build: { $ref: "build.schema.json" } }, required: ["targetId", "targetRevision", "targetSha256", "instanceId", "build"], additionalProperties: false } } };
 var es = Qe().fullFormats["date-time"];
 var Ht = new RegExp("^[0-9a-f]{64}$", "u");
 function ce(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, rootData: z = n } = {}) {
@@ -12711,7 +12712,7 @@ function ce(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           let a = { instancePath: t + "/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [a] : e.push(a), s++;
         }
-        if (!W.test(p)) {
+        if (!Q.test(p)) {
           let a = { instancePath: t + "/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
           e === null ? e = [a] : e.push(a), s++;
         }
@@ -12801,7 +12802,7 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
       let l = { instancePath: t, schemaPath: "#/required", keyword: "required", params: { missingProperty: "coverage" }, message: "must have required property 'coverage'" };
       e === null ? e = [l] : e.push(l), s++;
     }
-    for (let l in n) if (!H.call(M.properties, l)) {
+    for (let l in n) if (!H.call(W.properties, l)) {
       let h = { instancePath: t, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: l }, message: "must NOT have additional properties" };
       e === null ? e = [h] : e.push(h), s++;
     }
@@ -12958,7 +12959,7 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           let h = { instancePath: t + "/applicationBuild", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [h] : e.push(h), s++;
         }
-        if (!W.test(l)) {
+        if (!Q.test(l)) {
           let h = { instancePath: t + "/applicationBuild", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
           e === null ? e = [h] : e.push(h), s++;
         }
@@ -13065,14 +13066,14 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
     if (n.completion !== void 0) {
       let l = n.completion;
       if (!(l === "completed" || l === "interrupted" || l === "operational_error")) {
-        let h = { instancePath: t + "/completion", schemaPath: "#/properties/completion/enum", keyword: "enum", params: { allowedValues: M.properties.completion.enum }, message: "must be equal to one of the allowed values" };
+        let h = { instancePath: t + "/completion", schemaPath: "#/properties/completion/enum", keyword: "enum", params: { allowedValues: W.properties.completion.enum }, message: "must be equal to one of the allowed values" };
         e === null ? e = [h] : e.push(h), s++;
       }
     }
     if (n.completionCause !== void 0) {
       let l = n.completionCause;
       if (!(l === "deadline" || l === "host_stopped" || l === "tool_unavailable" || l === null)) {
-        let h = { instancePath: t + "/completionCause", schemaPath: "#/properties/completionCause/enum", keyword: "enum", params: { allowedValues: M.properties.completionCause.enum }, message: "must be equal to one of the allowed values" };
+        let h = { instancePath: t + "/completionCause", schemaPath: "#/properties/completionCause/enum", keyword: "enum", params: { allowedValues: W.properties.completionCause.enum }, message: "must be equal to one of the allowed values" };
         e === null ? e = [h] : e.push(h), s++;
       }
     }
@@ -13149,12 +13150,12 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
             if (v.outcome !== void 0) {
               let b = v.outcome;
               if (!(b === "passed" || b === "failed" || b === "inconclusive" || b === "blocked" || b === "not_run" || b === "error")) {
-                let O = { instancePath: t + "/tests/" + y + "/outcome", schemaPath: "#/properties/tests/items/properties/outcome/enum", keyword: "enum", params: { allowedValues: M.properties.tests.items.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
+                let O = { instancePath: t + "/tests/" + y + "/outcome", schemaPath: "#/properties/tests/items/properties/outcome/enum", keyword: "enum", params: { allowedValues: W.properties.tests.items.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
                 e === null ? e = [O] : e.push(O), s++;
               }
             }
             if (v.cause !== void 0 && v.cause !== "deadline") {
-              let b = { instancePath: t + "/tests/" + y + "/cause", schemaPath: "#/properties/tests/items/properties/cause/enum", keyword: "enum", params: { allowedValues: M.properties.tests.items.properties.cause.enum }, message: "must be equal to one of the allowed values" };
+              let b = { instancePath: t + "/tests/" + y + "/cause", schemaPath: "#/properties/tests/items/properties/cause/enum", keyword: "enum", params: { allowedValues: W.properties.tests.items.properties.cause.enum }, message: "must be equal to one of the allowed values" };
               e === null ? e = [b] : e.push(b), s++;
             }
             if (v.reason !== void 0) {
@@ -13254,7 +13255,7 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
                     if (g.checkKind !== void 0) {
                       let w = g.checkKind;
                       if (!(w === "deterministic" || w === "agent_observation")) {
-                        let j = { instancePath: t + "/tests/" + y + "/assertions/" + P2 + "/checkKind", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/checkKind/enum", keyword: "enum", params: { allowedValues: M.properties.tests.items.properties.assertions.items.properties.checkKind.enum }, message: "must be equal to one of the allowed values" };
+                        let j = { instancePath: t + "/tests/" + y + "/assertions/" + P2 + "/checkKind", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/checkKind/enum", keyword: "enum", params: { allowedValues: W.properties.tests.items.properties.assertions.items.properties.checkKind.enum }, message: "must be equal to one of the allowed values" };
                         e === null ? e = [j] : e.push(j), s++;
                       }
                     }
@@ -13273,7 +13274,7 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
                     if (g.result !== void 0) {
                       let w = g.result;
                       if (!(w === "passed" || w === "failed" || w === "inconclusive" || w === "not_checked")) {
-                        let j = { instancePath: t + "/tests/" + y + "/assertions/" + P2 + "/result", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/result/enum", keyword: "enum", params: { allowedValues: M.properties.tests.items.properties.assertions.items.properties.result.enum }, message: "must be equal to one of the allowed values" };
+                        let j = { instancePath: t + "/tests/" + y + "/assertions/" + P2 + "/result", schemaPath: "#/properties/tests/items/properties/assertions/items/properties/result/enum", keyword: "enum", params: { allowedValues: W.properties.tests.items.properties.assertions.items.properties.result.enum }, message: "must be equal to one of the allowed values" };
                         e === null ? e = [j] : e.push(j), s++;
                       }
                     }
@@ -13424,14 +13425,14 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
                     if (_.outcome !== void 0) {
                       let P2 = _.outcome;
                       if (!(P2 === "passed" || P2 === "failed" || P2 === "blocked" || P2 === "not_run")) {
-                        let g = { instancePath: t + "/tests/" + y + "/steps/" + L + "/outcome", schemaPath: "#/properties/tests/items/properties/steps/items/properties/outcome/enum", keyword: "enum", params: { allowedValues: M.properties.tests.items.properties.steps.items.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
+                        let g = { instancePath: t + "/tests/" + y + "/steps/" + L + "/outcome", schemaPath: "#/properties/tests/items/properties/steps/items/properties/outcome/enum", keyword: "enum", params: { allowedValues: W.properties.tests.items.properties.steps.items.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
                         e === null ? e = [g] : e.push(g), s++;
                       }
                     }
                     if (_.reason !== void 0) {
                       let P2 = _.reason;
                       if (typeof P2 != "string" && P2 !== null) {
-                        let g = { instancePath: t + "/tests/" + y + "/steps/" + L + "/reason", schemaPath: "#/properties/tests/items/properties/steps/items/properties/reason/type", keyword: "type", params: { type: M.properties.tests.items.properties.steps.items.properties.reason.type }, message: "must be string,null" };
+                        let g = { instancePath: t + "/tests/" + y + "/steps/" + L + "/reason", schemaPath: "#/properties/tests/items/properties/steps/items/properties/reason/type", keyword: "type", params: { type: W.properties.tests.items.properties.steps.items.properties.reason.type }, message: "must be string,null" };
                         e === null ? e = [g] : e.push(g), s++;
                       }
                     }
@@ -13571,7 +13572,7 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
               let _ = { instancePath: t + "/findings/" + y, schemaPath: "#/properties/findings/items/required", keyword: "required", params: { missingProperty: "assertionIds" }, message: "must have required property 'assertionIds'" };
               e === null ? e = [_] : e.push(_), s++;
             }
-            for (let _ in v) if (!H.call(M.properties.findings.items.properties, _)) {
+            for (let _ in v) if (!H.call(W.properties.findings.items.properties, _)) {
               let P2 = { instancePath: t + "/findings/" + y, schemaPath: "#/properties/findings/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: _ }, message: "must NOT have additional properties" };
               e === null ? e = [P2] : e.push(P2), s++;
             }
@@ -13590,14 +13591,14 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
             if (v.type !== void 0) {
               let _ = v.type;
               if (!(_ === "defect" || _ === "potential_issue")) {
-                let P2 = { instancePath: t + "/findings/" + y + "/type", schemaPath: "#/properties/findings/items/properties/type/enum", keyword: "enum", params: { allowedValues: M.properties.findings.items.properties.type.enum }, message: "must be equal to one of the allowed values" };
+                let P2 = { instancePath: t + "/findings/" + y + "/type", schemaPath: "#/properties/findings/items/properties/type/enum", keyword: "enum", params: { allowedValues: W.properties.findings.items.properties.type.enum }, message: "must be equal to one of the allowed values" };
                 e === null ? e = [P2] : e.push(P2), s++;
               }
             }
             if (v.severity !== void 0) {
               let _ = v.severity;
               if (!(_ === "low" || _ === "medium" || _ === "high" || _ === "critical")) {
-                let P2 = { instancePath: t + "/findings/" + y + "/severity", schemaPath: "#/properties/findings/items/properties/severity/enum", keyword: "enum", params: { allowedValues: M.properties.findings.items.properties.severity.enum }, message: "must be equal to one of the allowed values" };
+                let P2 = { instancePath: t + "/findings/" + y + "/severity", schemaPath: "#/properties/findings/items/properties/severity/enum", keyword: "enum", params: { allowedValues: W.properties.findings.items.properties.severity.enum }, message: "must be equal to one of the allowed values" };
                 e === null ? e = [P2] : e.push(P2), s++;
               }
             }
@@ -13879,7 +13880,7 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           e === null ? e = [y] : e.push(y), s++;
         }
         let h = l.length;
-        for (let y = 0; y < h; y++) Q(l[y], { instancePath: t + "/newGaps/" + y, parentData: l, parentDataProperty: y, rootData: z }) || (e = e === null ? Q.errors : e.concat(Q.errors), s = e.length);
+        for (let y = 0; y < h; y++) J(l[y], { instancePath: t + "/newGaps/" + y, parentData: l, parentDataProperty: y, rootData: z }) || (e = e === null ? J.errors : e.concat(J.errors), s = e.length);
         let f = l.length, k;
         if (f > 1) {
           e: for (; f--; ) for (k = f; k--; ) if (V(l[f], l[k])) {
@@ -13936,7 +13937,7 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
               let b = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/required", keyword: "required", params: { missingProperty: "size" }, message: "must have required property 'size'" };
               e === null ? e = [b] : e.push(b), s++;
             }
-            for (let b in v) if (!H.call(M.properties.evidence.items.properties, b)) {
+            for (let b in v) if (!H.call(W.properties.evidence.items.properties, b)) {
               let O = { instancePath: t + "/evidence/" + y, schemaPath: "#/properties/evidence/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: b }, message: "must NOT have additional properties" };
               e === null ? e = [O] : e.push(O), s++;
             }
@@ -14099,7 +14100,7 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
         if (l.status !== void 0) {
           let h = l.status;
           if (!(h === "completed" || h === "failed" || h === "not_applicable")) {
-            let f = { instancePath: t + "/cleanup/status", schemaPath: "#/properties/cleanup/properties/status/enum", keyword: "enum", params: { allowedValues: M.properties.cleanup.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            let f = { instancePath: t + "/cleanup/status", schemaPath: "#/properties/cleanup/properties/status/enum", keyword: "enum", params: { allowedValues: W.properties.cleanup.properties.status.enum }, message: "must be equal to one of the allowed values" };
             e === null ? e = [f] : e.push(f), s++;
           }
         }
@@ -14138,7 +14139,7 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
         if (l.status !== void 0) {
           let h = l.status;
           if (!(h === "complete" || h === "partial" || h === "not_executed")) {
-            let f = { instancePath: t + "/coverage/status", schemaPath: "#/properties/coverage/properties/status/enum", keyword: "enum", params: { allowedValues: M.properties.coverage.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            let f = { instancePath: t + "/coverage/status", schemaPath: "#/properties/coverage/properties/status/enum", keyword: "enum", params: { allowedValues: W.properties.coverage.properties.status.enum }, message: "must be equal to one of the allowed values" };
             e === null ? e = [f] : e.push(f), s++;
           }
         }
@@ -14188,7 +14189,7 @@ function Qs(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
                 if (b.status !== void 0) {
                   let O = b.status;
                   if (!(O === "tested" || O === "deferred" || O === "uncovered")) {
-                    let L = { instancePath: t + "/coverage/requirements/" + v + "/status", schemaPath: "#/properties/coverage/properties/requirements/items/properties/status/enum", keyword: "enum", params: { allowedValues: M.properties.coverage.properties.requirements.items.properties.status.enum }, message: "must be equal to one of the allowed values" };
+                    let L = { instancePath: t + "/coverage/requirements/" + v + "/status", schemaPath: "#/properties/coverage/properties/requirements/items/properties/status/enum", keyword: "enum", params: { allowedValues: W.properties.coverage.properties.requirements.items.properties.status.enum }, message: "must be equal to one of the allowed values" };
                     e === null ? e = [L] : e.push(L), s++;
                   }
                 }
@@ -14852,7 +14853,7 @@ function ot(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           let i = { instancePath: t + "/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [i] : e.push(i), s++;
         }
-        if (!W.test(u)) {
+        if (!Q.test(u)) {
           let i = { instancePath: t + "/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
           e === null ? e = [i] : e.push(i), s++;
         }
@@ -15455,7 +15456,7 @@ function dt(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           let a = { instancePath: t + "/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [a] : e.push(a), s++;
         }
-        if (!W.test(p)) {
+        if (!Q.test(p)) {
           let a = { instancePath: t + "/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
           e === null ? e = [a] : e.push(a), s++;
         }
@@ -15757,7 +15758,7 @@ function ht(n, { instancePath: t = "", parentData: N, parentDataProperty: Z2, ro
           let a = { instancePath: t + "/build", schemaPath: "build.schema.json/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           e === null ? e = [a] : e.push(a), s++;
         }
-        if (!W.test(p)) {
+        if (!Q.test(p)) {
           let a = { instancePath: t + "/build", schemaPath: "build.schema.json/pattern", keyword: "pattern", params: { pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$" }, message: 'must match pattern "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"' };
           e === null ? e = [a] : e.push(a), s++;
         }
@@ -21506,6 +21507,10 @@ function testEnvironments(primary, steps3, testId) {
     unique.set(environmentId(environment), environment);
   return [...unique.values()];
 }
+function testMarker(marker2, environmentIndex, attempt) {
+  const environment = environmentIndex ? `${marker2}-env-${environmentIndex}` : marker2;
+  return attempt === 1 ? environment : `${environment}-attempt-${attempt}`;
+}
 function environmentReference(environment) {
   const { targetId, targetRevision: targetRevision2, targetSha256, instanceId, build } = environment;
   return { targetId, targetRevision: targetRevision2, targetSha256, instanceId, build };
@@ -25793,10 +25798,7 @@ function decideRequest(store, body, claim3, operationId, at3) {
   return heldReply(store, body, held2, need, true, operationId, at3);
 }
 function grantGroup(store, body, need, rows3, rules, grants, slots, limitAt, operationId, at3) {
-  const marker2 = markerFor(
-    store,
-    need.environmentIndex === void 0 ? need.markerId : `${body.workId}-${rows3[0].claim}-env-${need.environmentIndex}`
-  );
+  const marker2 = need.marker ?? markerFor(store, need.markerId);
   const { reset } = need;
   const factory = need.prepares && reset?.owner === "factory";
   const prepare2 = need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null;
@@ -26029,21 +26031,23 @@ function releaseResources(store, actor, input) {
     { actor, command: "lease release", subject: workId ?? "work", input: {} },
     (operationId, at3) => {
       const { body, claim: claim3 } = liveClaim(store, input.token, new Date(at3));
-      const released = releaseRows(
-        store,
-        claimLeases(store, body.workId, claim3.attempt),
-        "released",
-        operationId,
-        at3
-      );
+      const rows3 = claimLeases(store, body.workId, claim3.attempt);
+      const ended = body.type === "qa.execute";
+      const released = ended ? rows3.filter((lease) => !lease.released && !lease.refused).length : releaseRows(store, rows3, "released", operationId, at3);
+      if (ended)
+        insertCancel(store, operationId, at3, claim3.consumer, {
+          workId: body.workId,
+          reason: "The tester released the leases."
+        });
       return {
         reply: completed(body.workId, {
           workId: body.workId,
           claim: claim3.attempt,
           released,
-          recorded: released > 0
+          recorded: ended || released > 0,
+          ...ended ? { state: "cancelled" } : {}
         }),
-        subjects: released ? [...workSubjects(body), leasesSubject] : []
+        subjects: ended || released ? [...workSubjects(body), leasesSubject] : []
       };
     }
   );
@@ -26339,9 +26343,11 @@ function runLeaseReason(store, run2, workId) {
     return void 0;
   return `Run ${runId} is on ${targetId}/${instanceId}, which requires a ready lease. A test of the run is recorded only under a claim that holds that lease.`;
 }
-function testedRun(store, runId, at3) {
+function testedRun(store, runId, at3, closingInterruptedTest = false) {
   const run2 = startedRun(store, runId, at3);
-  const reason = runLeaseReason(store, run2, store.work?.(at3));
+  const workId = store.work?.(at3);
+  if (!closingInterruptedTest) requireRunResume(store, runId, run2.request, workId);
+  const reason = runLeaseReason(store, run2, workId);
   requireCondition(
     reason === void 0,
     reason ?? "",
@@ -26395,6 +26401,28 @@ function refuseEarlyDeadline(store, row2, at3) {
 }
 function currentAttempt(store, runId) {
   return one(store, "SELECT max(attempt) AS attempt FROM run_attempts WHERE run_id = ?", runId).attempt;
+}
+function claimedExecuteWork(store, runId, attempt) {
+  return one(
+    store,
+    `SELECT w.work_id FROM work w WHERE w.type = 'qa.execute' AND w.subject = ?
+		AND w.body ->> '$.input.attempt' = ?
+		AND EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id AND e.step = 'claimed')
+		ORDER BY w.rowid DESC LIMIT 1`,
+    runId,
+    attempt
+  );
+}
+function requireRunResume(store, runId, request3, workId) {
+  const previous = claimedExecuteWork(store, runId, currentAttempt(store, runId));
+  if (!previous || previous.work_id === workId) return;
+  const closed = runOutcomes(store, runId);
+  const unfinished = request3.selectedTestIds.filter((testId) => !closed.has(testId));
+  requireCondition(
+    !unfinished.length,
+    `Work ${previous.work_id} ended before ${unfinished.join(", ")} finished in run ${runId}.`,
+    `Run checkmate run resume ${runId}.`
+  );
 }
 function runOutcomes(store, runId) {
   const rows3 = all(
@@ -26456,13 +26484,9 @@ function evidenceSummary(row2, request3) {
     size: row2.size
   };
 }
-var currentObservation = `(
-	NOT EXISTS (SELECT 1 FROM runs r JOIN plan_tests p ON p.plan_id = r.plan_id AND p.revision = r.plan_revision
-		WHERE r.run_id = a.run_id AND p.test_id = a.test_id AND json_array_length(p.test, '$.steps') > 0)
-	OR a.attempt = COALESCE(
-		(SELECT o.attempt FROM outcomes o WHERE o.run_id = a.run_id AND o.test_id = a.test_id),
-		(SELECT max(b.attempt) FROM run_attempts b WHERE b.run_id = a.run_id)
-	)
+var currentObservation = `a.attempt = COALESCE(
+	(SELECT o.attempt FROM outcomes o WHERE o.run_id = a.run_id AND o.test_id = a.test_id),
+	(SELECT max(b.attempt) FROM run_attempts b WHERE b.run_id = a.run_id)
 )`;
 function runAssertions(store, runId) {
   const rows3 = all(
@@ -26582,7 +26606,7 @@ function insertRun(store, operationId, at3, actor, input, permanent, findingsOf)
     store.workspace,
     targetRevision(store, plan.target.targetId, plan.target.revision).profile.tools.map((tool) => tool.name)
   );
-  const marker2 = markerFor(store, runId);
+  const marker2 = markerFor(store, `run-${runId}-${operationId}`);
   const request3 = {
     instance,
     planning: planRequest(store, plan.planId).request,
@@ -26887,8 +26911,12 @@ function checkAssertion(store, actor, input) {
       `The observed value "${observed}" looks like a shell path, not the value. The shell expanded it before Checkmate got it.`,
       "Record --observed in single quotes, for example --observed '$0', so the shell passes the value unchanged."
     );
-    const environment = assertion.stepId ? run2.request.environments[test.id]?.[assertion.stepId] : void 0;
-    const marker2 = runGrantContext(store, store.work?.(at3), input.runId, environment ?? run2.request.defaultEnvironment, at3)?.marker ?? run2.request.marker ?? "";
+    const { defaultEnvironment, environments: environments2, marker: baseMarker } = run2.request;
+    const environment = (assertion.stepId ? environments2[test.id]?.[assertion.stepId] : void 0) ?? defaultEnvironment;
+    const index2 = testEnvironments(defaultEnvironment, environments2).findIndex(
+      (item) => environmentId(item) === environmentId(environment)
+    );
+    const marker2 = testMarker(baseMarker, index2, currentAttempt(store, input.runId));
     const reason = input.reason ?? null;
     const compared = assertion.expected === void 0 ? checkedResult(input.result, assertion, observed) : structuredResult(input, test, assertion, observed, marker2);
     files3 = evidenceFiles(store, input.runId, `${test.id}-${assertion.id}`, input.evidence, environment);
@@ -26956,7 +26984,8 @@ function checkAssertion(store, actor, input) {
 function closeTest(store, actor, input) {
   let files3 = [];
   const reply2 = write(store, { actor, command: "run close", subject: input.runId, input }, (operationId, at3) => {
-    const run2 = testedRun(store, input.runId, at3);
+    const closingInterruptedTest = !input.stepId && (input.outcome === "blocked" || input.outcome === "error");
+    const run2 = testedRun(store, input.runId, at3, closingInterruptedTest);
     if (run2.request.permanent && input.outcome === void 0) requirePermanentSelection(store, input.runId);
     const test = selectedTest(run2, input.testId);
     requireOpen(store, input.runId, test.id);
@@ -27460,7 +27489,18 @@ function resumeRun(store, actor, input) {
         },
         subjects: []
       };
-    const unsafe = openTests2.filter((test) => !stalled.includes(test.id) && test.operations.some(changesData)).flatMap((test) => {
+    let attempt = currentAttempt(store, input.runId);
+    const interrupted = claimedExecuteWork(store, input.runId, attempt);
+    const manual = !interrupted && !one(
+      store,
+      `SELECT 1 FROM work WHERE type = 'qa.execute' AND subject = ? AND body ->> '$.input.attempt' = ?`,
+      input.runId,
+      attempt
+    );
+    const observations = runAssertions(store, input.runId);
+    const unsafe = openTests2.filter(
+      (test) => !stalled.includes(test.id) && test.operations.some(changesData) && (interrupted || manual || testAssertions(test).some(({ id: id2 }) => observations.has(`${test.id}.${id2}`)) || runStepOutcomes(store, input.runId, test.id).size)
+    ).flatMap((test) => {
       const needed = testEnvironments(run2.request.defaultEnvironment, run2.request.environments, test.id);
       return needed.flatMap((environment) => {
         const { profile } = targetRevision(store, environment.targetId, environment.targetRevision);
@@ -27481,19 +27521,10 @@ function resumeRun(store, actor, input) {
         },
         subjects: []
       };
-    const attempt = currentAttempt(store, input.runId) + 1;
-    execute(
-      store,
-      "INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, ?, ?, ?)",
-      input.runId,
-      attempt,
-      at3,
-      actor2
-    );
     for (const testId of stalled) {
       const test = selectedTest(run2, testId);
-      skipOpenSteps(store, operationId, input.runId, test, reason);
       requireOpen(store, input.runId, testId);
+      skipOpenSteps(store, operationId, input.runId, test, reason);
       execute(
         store,
         "INSERT INTO outcomes (run_id, test_id, attempt, outcome, reason, recorded_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -27506,8 +27537,20 @@ function resumeRun(store, actor, input) {
         operationId
       );
     }
+    const replay = openTests2.filter((test) => !stalled.includes(test.id));
+    if (replay.length) {
+      attempt += 1;
+      execute(
+        store,
+        "INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, ?, ?, ?)",
+        input.runId,
+        attempt,
+        at3,
+        actor2
+      );
+    }
     const results = runAssertions(store, input.runId);
-    const tests = openTests2.filter((test) => !stalled.includes(test.id)).map((test) => ({
+    const tests = replay.map((test) => ({
       testId: test.id,
       recorded: testAssertions(test).filter((assertion) => results.has(`${test.id}.${assertion.id}`)).length,
       assertions: testAssertions(test).filter((assertion) => !results.has(`${test.id}.${assertion.id}`))
@@ -27518,7 +27561,7 @@ function resumeRun(store, actor, input) {
         attempt,
         toolSession: run2.row.tool_session,
         deadlineSeconds: run2.row.deadline_seconds,
-        deadline: new Date(Date.parse(at3) + run2.row.deadline_seconds * 1e3).toISOString(),
+        deadline: runClock(store, run2.row, at3).deadline,
         evidenceDirectory: evidenceDirectory(input.runId),
         closed: stalled,
         tests
@@ -35629,7 +35672,7 @@ var handlers = {
         dataRules: dataRules(
           store.workspace,
           profile.reset,
-          grant?.marker ?? run2.request.marker ?? run2.row.run_id,
+          grant?.marker ?? testMarker(run2.request.marker, 0, currentAttempt(store, input.runId)),
           grant?.facts
         )
       };
@@ -36721,7 +36764,7 @@ function executionEnvironments(workspace2, execution, testId, all2 = false) {
           grant,
           variables: {
             ...testerEnvironment(workspace2, session, tools, primary),
-            ...!primary && grant ? { CHECKMATE_MARKER: grant.marker } : {}
+            CHECKMATE_MARKER: testMarker(request3.marker, index2, execution.attempt)
           }
         }
       ];
@@ -36748,10 +36791,29 @@ function leaseLines(workspace2, execution, testId, environment) {
   const pinned2 = environment ?? JSON.parse(execution.run.request).defaultEnvironment;
   return withStore(workspace2, (store) => runLeaseRules(store, { ...execution.claim, ...pinned2 }, testId));
 }
-function executionMarker(workspace2, execution, test, stepId) {
-  const request3 = JSON.parse(execution.run.request);
-  const environment = (test && stepId ? request3.environments[test.id]?.[stepId] : void 0) ?? request3.defaultEnvironment;
-  return withStore(workspace2, (store) => grantContext(store, { ...execution.claim, ...environment })?.marker) ?? request3.marker ?? "";
+function executionMarker(execution, test, stepId) {
+  const { defaultEnvironment, environments: environments2, marker: marker2 } = JSON.parse(execution.run.request);
+  const environment = (test && stepId ? environments2[test.id]?.[stepId] : void 0) ?? defaultEnvironment;
+  const index2 = testEnvironments(defaultEnvironment, environments2).findIndex(
+    (item) => environmentId(item) === environmentId(environment)
+  );
+  return testMarker(marker2, index2, execution.attempt);
+}
+function prerequisiteMarkers(workspace2, execution, test) {
+  if (!test.dependsOn.length) return [];
+  const { run: run2 } = execution;
+  const { defaultEnvironment, environments: environments2, marker: marker2 } = JSON.parse(run2.request);
+  const allEnvironments = testEnvironments(defaultEnvironment, environments2);
+  const outcomes = withStore(workspace2, (store) => runOutcomes(store, run2.run_id));
+  return test.dependsOn.flatMap((id2) => {
+    const outcome2 = outcomes.get(id2);
+    if (outcome2?.outcome !== "passed") return [];
+    return testEnvironments(defaultEnvironment, environments2, id2).map((environment) => {
+      const key2 = environmentId(environment);
+      const index2 = allEnvironments.findIndex((item) => environmentId(item) === key2);
+      return `Prerequisite ${id2} used data prefix ${testMarker(marker2, index2, outcome2.attempt)}-${id2} in ${key2}.`;
+    });
+  });
 }
 function dataLines(workspace2, profile, runId, marker2, facts2) {
   return dataRules(workspace2, profile.reset, marker2, facts2 ?? "").map(
@@ -37001,20 +37063,25 @@ function stepLines(execution, workspace2, test, text3) {
   for (const binding of environments2.filter(({ index: index2 }) => index2 !== 0)) {
     const { profile, planRequest: planRequest2, session, tools, environment, variables, index: index2, grant, suffix } = binding;
     const use = Object.keys(variables).map((name2) => `${name2}="$CHECKMATE_STEP_${index2}_${name2}"`).join(" ");
-    const recipeFiles2 = recipeFilesFor(workspace2, tools);
+    const recipes2 = recipesFor(workspace2, tools);
+    const cliTools = recipes2.filter(({ kind }) => kind === "cli").map(({ name: name2 }) => name2);
+    const recipeFiles2 = recipeFilesFor(workspace2, cliTools);
+    const instructions = recipes2.flatMap((recipe) => {
+      const render = (line) => filled(line, session).replaceAll(
+        `mcp__${serverName(recipe)}__`,
+        `mcp__${serverName(recipe)}${suffix}__`
+      );
+      return [
+        ...recipe.kind === "mcp" ? (recipe.usage ?? []).map(render) : [],
+        ...recipe.delegatedInstruction ? [render(recipe.delegatedInstruction)] : []
+      ];
+    });
     steps3.push(
       [
         `Environment ${environmentId(environment)}.`,
         `Tools: ${toolStatus(workspace2, planRequest2, profile, suffix).join(", ")}.`,
         ...recipeFiles2.length ? [`Read the usage field of the recipe: ${recipeFiles2.join(", ")}.`] : [],
-        ...recipesFor(workspace2, tools).flatMap(
-          (recipe) => recipe.delegatedInstruction ? [
-            filled(recipe.delegatedInstruction, session).replaceAll(
-              `mcp__${serverName(recipe)}__`,
-              `mcp__${serverName(recipe)}${suffix}__`
-            )
-          ] : []
-        ),
+        ...instructions,
         ...use ? [`For CLI commands in this environment, pass ${use} before the command.`] : [],
         ...dataLines(workspace2, profile, run2.run_id, grant?.marker ?? ""),
         ...leaseLines(workspace2, execution, test.id, environment)
@@ -37059,8 +37126,8 @@ function testPrompt(execution, workspace2, test, actor, pluginRoot2, rejections)
   const cli = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${join17(pluginRoot2, "dist", "checkmate.js").replaceAll("'", "'\\''")}'`;
   const runId = run2.run_id;
   const tools = toolStatus(workspace2, planning, profile);
-  const marker2 = executionMarker(workspace2, execution);
-  const text3 = (value2, stepId) => value2.replaceAll("{{marker}}", stepId ? executionMarker(workspace2, execution, test, stepId) : marker2);
+  const marker2 = executionMarker(execution);
+  const text3 = (value2, stepId) => value2.replaceAll("{{marker}}", stepId ? executionMarker(execution, test, stepId) : marker2);
   return [
     `This is a delegated Checkmate execute step. Record the result of test ${test.id} only. Do not run other tests. Do not run run gate, run begin, or run finish.`,
     `Checkmate commands: ${cli} <command>. Run them from the workspace.`,
@@ -37070,6 +37137,7 @@ function testPrompt(execution, workspace2, test, actor, pluginRoot2, rejections)
     ...rejections,
     ...leaseLines(workspace2, execution, test.id),
     `Your unique prefix for this test is ${marker2}-${test.id}. Start the name of every record you create with it, and never create two records with the same name in one run. A duplicate that you created is your data, not an app defect.`,
+    ...prerequisiteMarkers(workspace2, execution, test),
     `Body: ${text3(test.body)}`,
     ...test.steps?.length ? [
       "Follow the steps in the order shown. Record each step assertion after its step. Record test-wide assertions after the steps."
@@ -37101,14 +37169,15 @@ function pinned(entryPoints2) {
 }
 function nativeTestPrompt(execution, workspace2, test, rejections) {
   const { run: run2, profile, planRequest: planRequest2 } = execution;
-  const marker2 = executionMarker(workspace2, execution);
-  const text3 = (value2, stepId) => value2.replaceAll("{{marker}}", stepId ? executionMarker(workspace2, execution, test, stepId) : marker2);
+  const marker2 = executionMarker(execution);
+  const text3 = (value2, stepId) => value2.replaceAll("{{marker}}", stepId ? executionMarker(execution, test, stepId) : marker2);
   const requests = assertionRequests(test, text3);
   return [
     `You are an independent tester. Run ${test.id} only, from stored run ${run2.run_id}. Read it with ${toolName("read_run")} {includePlan: true, tests: ["${test.id}"]}. The reply has the default ${pinned(profile.entryPoints)} and the pinned step environments. Use only those entry values. Never run a reset.`,
     ...rejections,
     ...leaseLines(workspace2, execution, test.id),
     `Use the prefix ${marker2}-${test.id} for names you create in the default environment.`,
+    ...prerequisiteMarkers(workspace2, execution, test),
     ...stepLines(execution, workspace2, test, text3),
     ...test.steps?.length ? [
       `Close every step with ${toolName("close_test")} and its stepId, even when it has no assertions. Omit outcome for a successful step. For a tool error use ${toolName("close_test")} {"runId":"${run2.run_id}","testId":"${test.id}","stepId":"<stepId>","outcome":"error","reason":"<cause>","evidence":[{"text":"<tool output>"}]}.`
@@ -37131,7 +37200,7 @@ function nativeProbePrompt(execution, workspace2) {
     `You are an independent probe tester for ${run2.run_id}. Checkmate already ran the selected tests. Use the pinned entries ${JSON.stringify(JSON.parse(run2.request).instance.entries)}. Use its ${entryNoun(profile.entryPoints)} and only permitted operations. Never run a reset.`,
     `Make at most 10 probe actions before 75% of the run deadline. Look for boundary cases of stated requirements outside the selected tests. Record only a contradiction of a stated requirement with ${toolName("record_finding")}; use type potential_issue, empty assertionIds and the evidence in observed and reproduction.`,
     ...contextLines(execution, workspace2, toolStatus(workspace2, planRequest2, profile)),
-    ...dataLines(workspace2, profile, run2.run_id, executionMarker(workspace2, execution)),
+    ...dataLines(workspace2, profile, run2.run_id, executionMarker(execution)),
     ...leaseLines(workspace2, execution),
     `Return only {"status":"completed","subject":"${run2.run_id}","reasons":[]}.`
   ].join("\n\n");
@@ -37174,7 +37243,7 @@ async function runChild(run2, execution, prompt2, remaining, testId) {
           CHECKMATE_TOOL_ROLE: role,
           CHECKMATE_TOOL_SUBJECT: execution.run.run_id,
           CHECKMATE_TOOL_TEST: testId,
-          CHECKMATE_MARKER: executionMarker(workspace2, execution)
+          CHECKMATE_MARKER: executionMarker(execution)
         }
       })
     );
@@ -37239,6 +37308,7 @@ async function executeStage(run2) {
     const row2 = startedRun2(store, subject);
     return {
       run: row2,
+      attempt: currentAttempt(store, subject),
       claim: { workId: run2.work.workId, claim: run2.claim },
       profile: runProfile(store, row2),
       planRequest: JSON.parse(row2.request).planning
@@ -37665,21 +37735,21 @@ function planNeeds(store, work) {
   };
 }
 function executeNeeds(store, work) {
-  const { runId } = work.input;
+  const { runId, attempt } = work.input;
   const run2 = one(store, "SELECT * FROM runs WHERE run_id = ?", runId);
   requireCondition(run2, `Unknown run: ${runId}.`);
+  const { request: request3, plan } = runState(store, runId);
   const primary = {
     targetId: run2.target_id,
     instanceId: run2.instance_id,
     build: run2.application_build,
     testers: 1,
     markerId: runId,
-    environmentIndex: 0,
+    marker: testMarker(request3.marker, 0, attempt),
     prepares: true,
     reset: runProfile(store, run2).reset,
-    rules: JSON.parse(run2.request).leaseRules
+    rules: request3.leaseRules
   };
-  const { request: request3, plan } = runState(store, runId);
   const groups = /* @__PURE__ */ new Map();
   for (const [index2, pinned2] of testEnvironments(request3.defaultEnvironment, request3.environments).entries()) {
     const { profile } = targetRevision(store, pinned2.targetId, pinned2.targetRevision);
@@ -37691,7 +37761,7 @@ function executeNeeds(store, work) {
         build: pinned2.build,
         testers: 1,
         markerId: runId,
-        environmentIndex: index2,
+        marker: testMarker(request3.marker, index2, attempt),
         prepares: true,
         reset: profile.reset,
         rules: profile.leases ?? {}
@@ -37939,6 +38009,7 @@ function subjectInput(store, request3) {
     return { planId: subject };
   }
   const run2 = startedRun2(store, subject);
+  requireRunResume(store, subject, JSON.parse(run2.request));
   requireCurrentAuthentication(store, run2);
   requirePermanentSelection(store, subject);
   return { runId: subject, attempt: currentAttempt(store, subject) };
@@ -39488,6 +39559,11 @@ function takeWork(store, actor, input) {
           `Work ${input.workId} is claimed by ${state.claim.consumer}.`,
           "Load the page again. Then take the work over."
         );
+        requireCondition(
+          body.type !== "qa.execute" || claimLease(store, body.workId, state.claim.attempt) !== "granted",
+          `Work ${input.workId} is already executing run ${body.subject} with a lease.`,
+          `Cancel the work, then run checkmate run resume ${body.subject}.`
+        );
         addEvent2(
           store,
           input.workId,
@@ -39902,6 +39978,16 @@ function releaseWork(store, actor, input) {
           subjects: []
         };
       const { body, claim: claim3 } = liveClaim(store, input.token, new Date(at3));
+      if (body.type === "qa.execute") {
+        insertCancel(store, operationId, at3, claim3.consumer, {
+          workId: body.workId,
+          reason: reason ?? "The tester released the claim."
+        });
+        return {
+          reply: completed(body.workId, { workId: body.workId, state: "cancelled", recorded: true }),
+          subjects: workSubjects(body)
+        };
+      }
       addEvent2(
         store,
         body.workId,
@@ -42424,7 +42510,7 @@ function patchedCandidate(plan, patch) {
       patch.tests,
       "test",
       (item, id2, change) => {
-        const { assertions, steps: steps3, stepsOrder, ...fields } = change;
+        const { assertions, assertionsOrder, steps: steps3, stepsOrder, ...fields } = change;
         const test = item ? { ...item, ...fields } : {
           id: id2,
           assertions: [],
@@ -42435,20 +42521,28 @@ function patchedCandidate(plan, patch) {
             { dependsOn: [] }
           )
         };
-        test.assertions = patchAssertions(test.assertions, assertions, id2);
+        test.assertions = patchAssertions(test.assertions, assertions, id2, assertionsOrder);
         if (steps3 || stepsOrder)
           test.steps = patchList(
             test.steps ?? [],
             steps3,
             `step in test ${id2}`,
             (old, key2, change2) => {
-              const { assertions: assertions2, ...stepFields } = change2;
+              const { assertions: assertions2, assertionsOrder: assertionsOrder2, ...stepFields } = change2;
               const step = withoutNullFields(
                 old ? { ...old, ...stepFields } : { id: key2, ...newFields(`step ${id2}.${key2}`, stepFields, ["body"]) }
               );
-              if (assertions2 === null) delete step.assertions;
-              else if (assertions2)
-                step.assertions = patchAssertions(old?.assertions ?? [], assertions2, `${id2}.${key2}`);
+              if (assertions2 !== void 0 || assertionsOrder2) {
+                const items2 = assertions2 === null ? [] : old?.assertions ?? [];
+                const ordered = patchAssertions(
+                  items2,
+                  assertions2 ?? void 0,
+                  `${id2}.${key2}`,
+                  assertionsOrder2
+                );
+                if (assertions2 === null) delete step.assertions;
+                else step.assertions = ordered;
+              }
               return step;
             },
             stepsOrder
@@ -42477,14 +42571,15 @@ function patchedCandidate(plan, patch) {
     )
   };
 }
-function patchAssertions(items2, patch, subject) {
+function patchAssertions(items2, patch, subject, order) {
   return patchList(
     items2,
     patch,
     `assertion in ${subject}`,
     (old, id2, fields) => withoutNullFields(
       old ? { ...old, ...fields } : { id: id2, ...newFields(`assertion ${subject}.${id2}`, fields, ["check", "checkKind"]) }
-    )
+    ),
+    order
   );
 }
 function patchList(items2, changes, name2, apply, order) {
@@ -68239,7 +68334,8 @@ function run(argv, io) {
     if (command.write && workCommand && (!explicitClaim || reply2.status === "completed")) {
       if (explicitClaim && reply2.data.recorded !== false) settleWork(store);
       if (name2 !== "work recover") endLostProcesses(store);
-      if (["work finish", "work fail", "work cancel", "work unfence"].includes(name2)) settleEnded(store);
+      if (["work finish", "work fail", "work cancel", "work unfence"].includes(name2) || name2 === "lease release" && reply2.data.state === "cancelled")
+        settleEnded(store);
       dispatchWork(store, io.env);
     } else if (command.write) startDeferredRunners(store, io.env);
     if (command.action) reply2 = actionRecovery(command.action, reply2);

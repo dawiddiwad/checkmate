@@ -527,6 +527,42 @@ test('A step run waits without a partial grant and records outcomes under its pi
 	assert.equal(revised.steps[2].assertions, undefined)
 })
 
+test('A plan patch reorders test and step assertions by ID', ({ t }) => {
+	const { workspace } = drafted(t)
+	completed(workspace, ['plan', 'edit', planId, '--patch'], {
+		tests: {
+			T1: {
+				steps: {
+					review: {
+						body: 'Review the submitted order.',
+						assertions: {
+							total: { check: 'Check the total.', checkKind: 'agent_observation' },
+							items: { check: 'Check the items.', checkKind: 'agent_observation' },
+						},
+					},
+				},
+			},
+		},
+	})
+	completed(workspace, ['plan', 'edit', planId, '--patch'], {
+		tests: {
+			T1: {
+				assertionsOrder: ['A2', 'A1'],
+				steps: { review: { assertionsOrder: ['items', 'total'] } },
+			},
+		},
+	})
+	const [test] = completed(workspace, ['plan', 'show', planId]).plan.tests
+	assert.deepEqual(
+		test.assertions.map(({ id }: { id: string }) => id),
+		['A2', 'A1']
+	)
+	assert.deepEqual(
+		test.steps[0].assertions.map(({ id }: { id: string }) => id),
+		['items', 'total']
+	)
+})
+
 test('A delegated step receives its own tool sessions, prepare facts, and leases', ({ t }) => {
 	const opened = store(t)
 	const { workspace } = opened
@@ -567,6 +603,7 @@ test('A delegated step receives its own tool sessions, prepare facts, and leases
 			name: 'review-mcp',
 			kind: 'mcp',
 			capability: 'browser',
+			usage: ['Read the review through mcp__review_mcp__check.'],
 			server: { command: 'node', args: ['--version'], cwd: '{workFolder}' },
 		})
 	)
@@ -649,6 +686,8 @@ test('A delegated step receives its own tool sessions, prepare facts, and leases
 	assert.match(brief, /attached server review_mcp-step-1/)
 	assert.match(brief, /--step <stepId> --actor .+ --outcome error/)
 	assert.match(brief, /review-cli\.json/)
+	assert.match(brief, /Read the review through mcp__review_mcp-step-1__check\./)
+	assert.doesNotMatch(brief, /mcp__review_mcp__check|review-mcp\.json/)
 	assert.match(brief, /Back office data is ready/)
 	assert.match(brief, /Account role review: use leased account reviewer of backoffice\/local/)
 	const { session, config } = JSON.parse(readFileSync(observed, 'utf8').trim())
@@ -681,6 +720,8 @@ test('A delegated step receives its own tool sessions, prepare facts, and leases
 		.findLast((call) => call.role === 'execute').prompt
 	assert.match(typed, /"stepId":"<stepId>","outcome":"error"/)
 	assert.match(typed, /Omit outcome for a successful step/)
+	assert.match(typed, /Read the review through mcp__review_mcp-step-1__check\./)
+	assert.doesNotMatch(typed, /mcp__review_mcp__check|review-mcp\.json/)
 	assert.doesNotMatch(typed, /only if the action failed or is blocked/)
 })
 
@@ -737,7 +778,14 @@ const isolatedData = { owner: 'isolation', command: null, policy: { text: 'Use u
 
 function steppedPlan(
 	opened: ReturnType<typeof store>,
-	options: { target?: string; role?: string; plain?: boolean; secondStep?: boolean } = {}
+	options: {
+		target?: string
+		role?: string
+		plain?: boolean
+		secondStep?: boolean
+		dependent?: boolean
+		laterStep?: boolean
+	} = {}
 ) {
 	const request = planRequest()
 	openPlan(opened, actor, {
@@ -758,6 +806,7 @@ function steppedPlan(
 				...(options.role ? { accountRole: { label: options.role } } : {}),
 				assertions: [assertion],
 			},
+			...(options.laterStep ? [{ id: 'later', body: 'Review the order.' }] : []),
 		],
 	}
 	savePlan(opened, actor, {
@@ -768,7 +817,16 @@ function steppedPlan(
 				...(options.plain
 					? [{ ...original, id: 'T2', title: 'Check the account without an explicit role' }]
 					: []),
-				...(options.secondStep ? [{ ...first, id: 'T2', title: 'Closed before interruption' }] : []),
+				...(options.secondStep || options.dependent
+					? [
+							{
+								...first,
+								id: 'T2',
+								title: 'Review the submitted order',
+								dependsOn: options.dependent ? ['T1'] : [],
+							},
+						]
+					: []),
 			],
 			gaps: [],
 		},
@@ -812,7 +870,7 @@ test('Run lease briefs use the claim and instance even when a run ID resembles a
 	assert.notEqual(grant.instances[1].marker, second.grant.marker)
 	const key = { workId, claim: grant.claim, targetId: 'backoffice', instanceId: 'local' }
 	assert.match(runLeaseRules(opened, key, 'T1').join(' '), /reviewer: use leased account right/)
-	assert.match(grant.instances[1].marker, new RegExp(`-${workId}-1-env-1$`))
+	assert.equal(grant.instances[1].marker, `${grant.instances[0].marker}-env-1`)
 	assert.notEqual(grant.instances[0].marker, grant.instances[1].marker)
 })
 
@@ -821,11 +879,18 @@ test('Resume protects the default environment when every assertion is on a secon
 	const { workspace } = opened
 	target(opened, { approvals: testRefusalApprovals })
 	target(opened, { targetId: 'backoffice', approvals: testRefusalApprovals, reset: isolatedData })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
 	steppedPlan(opened, { target: 'backoffice' })
 	completed(workspace, ['run', 'begin', 'default', `${planId}@1`, '--build', 'b1'])
+	const { workId } = claimRun(workspace, 'default')
+	completed(workspace, ['work', 'cancel', workId, '--reason', 'The tester was interrupted.'])
 	const resumed = command(workspace, ['run', 'resume', 'default'])
 	assert.equal(resumed.body.status, 'needs_decision')
 	assert.match(resumed.body.reasons.join(' '), /cannot reset the data of checkout-local\/local/)
+	const executeAgain = command(workspace, ['qa', 'execute', 'default'])
+	assert.equal(executeAgain.code, 1, JSON.stringify(executeAgain.body))
+	assert.match(executeAgain.body.reasons.join(' '), new RegExp(`Work ${workId} ended before T1 finished`))
+	assert.match(executeAgain.body.hint, /checkmate run resume default/)
 })
 
 test('An interrupted stepped test replays its checks and steps in the next attempt', ({ t }) => {
@@ -864,6 +929,168 @@ test('An interrupted stepped test replays its checks and steps in the next attem
 	assert.equal(result.evidence.length, 2)
 	assert.equal(result.tests[1].steps[0].outcome, 'passed')
 	assert.equal(result.tests[0].steps[0].outcome, 'passed')
+})
+
+test('An isolation replay gets a fresh test marker and the closed prerequisite marker in its brief', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals, reset: isolatedData })
+	target(opened, { targetId: 'backoffice', approvals: testRefusalApprovals, reset: isolatedData })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	const assertion = steppedPlan(opened, { target: 'backoffice', dependent: true })
+	completed(workspace, ['run', 'begin', 'dependency', `${planId}@1`, '--build', 'b1'])
+	const first = claimRun(workspace, 'dependency')
+	const original = first.grant.instances[1].marker
+	writeFileSync(join(workspace, `${original}-T1-order`), 'Order from the first test.')
+	completed(
+		workspace,
+		['run', 'check', 'dependency', 'T1', assertion, '--observed', '1', '--evidence', '-'],
+		'The order was submitted.',
+		first.token
+	)
+	completed(workspace, ['run', 'close', 'dependency', 'T1', '--step', 'check'], undefined, first.token)
+	completed(workspace, ['run', 'close', 'dependency', 'T1'], undefined, first.token)
+	writeFileSync(join(workspace, `${original}-T2-order`), 'Order left by the interrupted test.')
+	completed(workspace, ['work', 'cancel', first.workId, '--reason', 'The tester was interrupted.'])
+
+	const resumed = completed(workspace, ['run', 'resume', 'dependency'])
+	assert.deepEqual(
+		resumed.tests.map(({ testId }: { testId: string }) => testId),
+		['T2']
+	)
+	saveServices(opened, actor, defaultServices)
+	const bin = join(workspace, 'bin')
+	mkdirSync(bin)
+	writeFileSync(
+		join(bin, 'claude'),
+		`#!/usr/bin/env node
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+const prompt = readFileSync(0, 'utf8')
+if (process.env.CHECKMATE_TOOL_ROLE === 'execute') {
+	const original = ${JSON.stringify(original)}
+	const marker = process.env.CHECKMATE_STEP_1_CHECKMATE_MARKER
+	const id = process.env.CHECKMATE_TOOL_TEST
+	assert.equal(id, 'T2')
+	assert.equal(marker, original + '-attempt-2')
+	assert.ok(prompt.includes('Use data prefix ' + marker + '-T2'))
+	assert.ok(prompt.includes('Prerequisite T1 used data prefix ' + original + '-T1 in backoffice/local.'))
+	assert.equal(readFileSync(original + '-T1-order', 'utf8'), 'Order from the first test.')
+	writeFileSync(marker + '-T2-order', 'Order from the replay.', { flag: 'wx' })
+	const plugin = process.argv[process.argv.indexOf('--plugin-dir') + 1]
+	const record = (args, input) => execFileSync(process.execPath, [plugin + '/dist/checkmate.js', ...args], { input })
+	record(['run', 'check', 'dependency', id, ${JSON.stringify(assertion)}, '--observed', '1', '--evidence', '-'], 'The replay created the order.')
+	record(['run', 'close', 'dependency', id, '--step', 'check'])
+	record(['run', 'close', 'dependency', id])
+}
+console.log(JSON.stringify({ type: 'result', subtype: 'success', structured_output: { status: 'completed', subject: 'dependency', reasons: [] } }))
+`,
+		{ mode: 0o755 }
+	)
+	const result = command(workspace, ['qa', 'execute', 'dependency', '--wait', '60'], undefined, undefined, {
+		PATH: bin + delimiter + process.env.PATH,
+		CHECKMATE_HARNESS: 'claude',
+	})
+	assert.equal(result.code, 0, JSON.stringify(result.body))
+	assert.equal(readFileSync(join(workspace, `${original}-attempt-2-T2-order`), 'utf8'), 'Order from the replay.')
+})
+
+test('Releasing an execute lease ends the claim and requires resume', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals, reset: isolatedData })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	const assertion = steppedPlan(opened)
+	completed(workspace, ['run', 'begin', 'release', `${planId}@1`, '--build', 'b1'])
+	const first = claimRun(workspace, 'release')
+	completed(
+		workspace,
+		['run', 'check', 'release', 'T1', assertion, '--observed', '1', '--evidence', '-'],
+		'The first attempt read the order.',
+		first.token
+	)
+	completed(workspace, ['run', 'close', 'release', 'T1', '--step', 'check'], undefined, first.token)
+	const released = completed(workspace, ['lease', 'release'], undefined, first.token)
+	assert.equal(released.state, 'cancelled')
+	assert.equal(completed(workspace, ['work', 'show', first.workId]).state, 'cancelled')
+	const reacquire = command(workspace, ['lease', 'request'], undefined, first.token)
+	assert.match(reacquire.body.reasons.join(' '), /claim .* is not live: cancelled/)
+	const executeAgain = command(workspace, ['qa', 'execute', 'release'])
+	assert.match(executeAgain.body.hint, /checkmate run resume release/)
+	assert.equal(completed(workspace, ['run', 'resume', 'release']).tests[0].recorded, 0)
+})
+
+test('Cancelling an unclaimed execute request does not interrupt the run', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	steppedPlan(opened)
+	completed(workspace, ['run', 'begin', 'untouched', `${planId}@1`, '--build', 'b1'])
+	const first = completed(workspace, ['qa', 'execute', 'untouched'])
+	completed(workspace, ['work', 'cancel', first.workId, '--reason', 'No tester was available.'])
+	const second = completed(workspace, ['qa', 'execute', 'untouched'])
+	assert.notEqual(second.workId, first.workId)
+	completed(workspace, ['work', 'cancel', second.workId, '--reason', 'No tester was available.'])
+	assert.deepEqual(
+		completed(workspace, ['run', 'resume', 'untouched']).tests.map(({ testId }: { testId: string }) => testId),
+		['T1']
+	)
+})
+
+test('Resume error keeps the completed step and evidence on the interrupted attempt', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals, reset: isolatedData })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	const assertion = steppedPlan(opened, { laterStep: true })
+	completed(workspace, ['run', 'begin', 'error-close', `${planId}@1`, '--build', 'b1'])
+	const first = claimRun(workspace, 'error-close')
+	const recorded = completed(
+		workspace,
+		['run', 'check', 'error-close', 'T1', assertion, '--observed', '1', '--evidence', '-'],
+		'The initial check passed.',
+		first.token
+	)
+	completed(workspace, ['run', 'close', 'error-close', 'T1', '--step', 'check'], undefined, first.token)
+	completed(workspace, ['work', 'cancel', first.workId, '--reason', 'The tester was interrupted.'])
+	const reason = 'The host stopped during the later step.'
+	const resumed = completed(workspace, ['run', 'resume', 'error-close', '--error', 'T1', '--reason', reason])
+	assert.equal(resumed.attempt, 1)
+	assert.deepEqual(resumed.tests, [])
+
+	const finished = command(workspace, [
+		'run',
+		'finish',
+		'error-close',
+		'--completion',
+		'operational_error',
+		'--cleanup',
+		'not_applicable',
+		'--cleanup-reason',
+		'No tool session was opened.',
+	])
+	assert.equal(finished.body.completion, 'operational_error', JSON.stringify(finished.body))
+	const result = JSON.parse(exportRun(opened, 'error-close', 'json')).result
+	assert.equal(result.tests[0].outcome, 'error')
+	assert.deepEqual(
+		result.tests[0].steps.map(
+			({ stepId, outcome, reason }: { stepId: string; outcome: string; reason: string | null }) => [
+				stepId,
+				outcome,
+				reason,
+			]
+		),
+		[
+			['check', 'passed', null],
+			['later', 'not_run', reason],
+		]
+	)
+	assert.deepEqual(
+		result.evidence.map(({ id }: { id: string }) => id),
+		recorded.evidenceIds
+	)
 })
 
 test('A skipped step ends the work with its operational reason', ({ t }) => {

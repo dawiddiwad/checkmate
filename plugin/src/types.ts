@@ -165,6 +165,7 @@ export type Actions = {
 							observeFrom?: string | null
 						} | null
 					>
+					assertionsOrder?: Array<string>
 					metadata?: Record<string, string | number | boolean>
 					steps?: Record<
 						string,
@@ -187,6 +188,7 @@ export type Actions = {
 									observeFrom?: string | null
 								} | null
 							> | null
+							assertionsOrder?: Array<string>
 						} | null
 					>
 					body?: string
@@ -951,6 +953,7 @@ export type PlanPatch = {
 					observeFrom?: string | null
 				} | null
 			>
+			assertionsOrder?: Array<string>
 			metadata?: Record<string, string | number | boolean>
 			steps?: Record<
 				string,
@@ -973,6 +976,7 @@ export type PlanPatch = {
 							observeFrom?: string | null
 						} | null
 					> | null
+					assertionsOrder?: Array<string>
 				} | null
 			>
 			body?: string

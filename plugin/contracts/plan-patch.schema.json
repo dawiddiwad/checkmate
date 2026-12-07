@@ -67,6 +67,9 @@
 							"assertions": {
 								"$ref": "#/definitions/assertionChanges"
 							},
+							"assertionsOrder": {
+								"$ref": "#/definitions/order"
+							},
 							"metadata": {
 								"$ref": "plan.schema.json#/definitions/metadata"
 							},
@@ -124,6 +127,9 @@
 															"type": "null"
 														}
 													]
+												},
+												"assertionsOrder": {
+													"$ref": "#/definitions/order"
 												}
 											}
 										},

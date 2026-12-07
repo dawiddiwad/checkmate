@@ -343,6 +343,7 @@ test('Q3: a request for a route that is not built in fixes no launch and starts 
 	assert.match(refused.output, /was requested for a consumer that is not built in/)
 	assert.equal((await ok(['work', 'show', requested.workId])).state, 'requested')
 	await ok(['work', 'cancel', requested.workId, '--reason', 'Request it again.'])
+	await ok(['run', 'resume', 'run-1'])
 	// Built in: the request fixes the launch and reserves the runner of attempt 0.
 	const builtin = await ok(['qa', 'execute', 'run-1', '--allow', 'Read', '--allow', 'Bash'], '', { QA_MODE: 'sleep' })
 	assert.deepEqual([builtin.recorded, builtin.route, builtin.runner], [true, 'builtin', 'started'])
@@ -748,7 +749,7 @@ test('A qa.execute work waits under its claim while another work holds the slot 
 	assert.ok(steps.includes('granted'), JSON.stringify(steps))
 	assert.ok(steps.includes('preparing') && steps.includes('prepared'), JSON.stringify(steps))
 	const resets = readFileSync(join(workspace, 'resets.log'), 'utf8').trim().split('\n')
-	assert.match(resets[0], new RegExp(`^hook qa-.+-${requested.workId}-1-env-0$`), resets.join('\n'))
+	assert.match(resets[0], /^hook qa-.+-run-run-1-[A-Z0-9]{26}$/, resets.join('\n'))
 })
 
 test('A qa.execute work names its leased account in the brief of each tester; with no free account of a required kind the work fails as resource_unavailable.', async ({
@@ -888,10 +889,8 @@ test('A run that a person drives by hand on a target with a reset command record
 		],
 		lines.join('\n')
 	)
-	assert.ok(
-		lines.every((line, index) => line.endsWith(`-${index < 4 ? requested.workId : again.workId}-1-env-0`)),
-		lines.join('\n')
-	)
+	const markers = lines.map((line) => line.split(' ')[1])
+	assert.equal(new Set(markers).size, 1, lines.join('\n'))
 })
 
 // A prepare in /bin/sh: macOS hides its environment, so its hook mark cannot be read. With trap, it exits 0 on

@@ -77,7 +77,13 @@ function claimRow(planId: string, claim: Claim) {
 				attrs: { class: 'is-title' },
 			},
 		],
-		attrs: { id: claim.id, 'data-key': `claim:${claim.id}` },
+		attrs: {
+			id: claim.id,
+			'data-key': `claim:${claim.id}`,
+			'data-row': true,
+			'data-label': claim.id,
+			'data-href': `/plans/${planId}?view=all&item=${key}`,
+		},
 	})
 }
 
@@ -122,6 +128,9 @@ export function questionsList(planId: string, questions: Question[]) {
 				html`<li data-key="question:${question.id}">
 					<a
 						class="sc-link-row"
+						data-row
+						data-label="${question.id}"
+						data-href="/plans/${planId}?view=all&amp;item=${encodeURIComponent(`q:${question.id}`)}"
 						href="/plans/${planId}?view=all&amp;item=${encodeURIComponent(`q:${question.id}`)}"
 						><span class="sc-c-id">${question.id}</span><span class="sc-c-title">${question.question}</span
 						><span class="sc-link-end"
@@ -228,7 +237,12 @@ export function explorationsTable(explorations: Listed[]) {
 						attrs: { class: 'is-num', title: 'Reported exploration cost' },
 					},
 				],
-				attrs: { 'data-key': `exploration:${item.explorationId}` },
+				attrs: {
+					'data-key': `exploration:${item.explorationId}`,
+					'data-row': true,
+					'data-label': item.explorationId,
+					'data-href': `/explorations/${item.explorationId}`,
+				},
 			})
 		),
 		scroll: true,

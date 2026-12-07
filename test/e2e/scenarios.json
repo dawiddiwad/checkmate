@@ -481,5 +481,11 @@
 		"name": "Start Oracle work after a CLI run finish",
 		"status": "covered",
 		"test": "A CLI run finish dispatches the built-in result Oracle with no UI"
+	},
+	{
+		"number": 80,
+		"name": "Review a plan with the keyboard only — a row, a view, a build, or a revision cannot be reached or focus is lost.",
+		"status": "covered",
+		"test": "A keyboard-only pass moves through the plan view, opens items and returns, and switches views, builds, and revisions"
 	}
 ]

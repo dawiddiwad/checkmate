@@ -481,7 +481,10 @@
   var recordKeys = [
     { caps: ["Ctrl+Enter"], help: "Save the edit form. Checkmate shows the warnings of the save before you leave." },
     { caps: ["Alt+Enter"], help: "Add an item after the item where you are: a step, an assertion, a reference." },
-    { caps: ["Alt+\u2191", "Alt+\u2193"], help: "Move the item where you are up or down in its list." },
+    {
+      caps: ["Alt+\u2191", "Alt+\u2193"],
+      help: "Move the item where you are up or down in its list: a rule, a gap, a test, a step, an assertion."
+    },
     { caps: ["Alt+Delete"], help: "Remove the item where you are." },
     { caps: ["\u2192", "\u2190"], help: "On a folded step, open or close it. A step opens when the focus enters it." },
     { caps: ["Esc"], help: "Leave the field. In a step, Esc goes to the step line. Esc again leaves the edit page." },
@@ -590,6 +593,8 @@
     const out = changed(was, step2, stepKeys, ["target", "instance", "accountRole"]);
     const assertions = assertionChanges(was?.assertions, step2.assertions);
     if (assertions !== void 0) out.assertions = assertions;
+    const assertionsOrder = order(was?.assertions, step2.assertions);
+    if (assertionsOrder?.length) out.assertionsOrder = assertionsOrder;
     return out;
   }
   function testChange(was, test) {
@@ -600,6 +605,8 @@
     if (stepsOrder?.length) out.stepsOrder = stepsOrder;
     const assertions = keyed(was?.assertions, test.assertions, assertionChange);
     if (assertions) out.assertions = assertions;
+    const assertionsOrder = order(was?.assertions, test.assertions);
+    if (assertionsOrder?.length) out.assertionsOrder = assertionsOrder;
     return out;
   }
   function planPatch(old, now) {

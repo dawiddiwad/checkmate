@@ -418,3 +418,53 @@ test('A failed step assertion names its step on the run, and the test card shows
 	const card = page.locator('[data-test-steps="T1"] [data-step="S2"]')
 	assert.match((await card.textContent()) ?? '', /shop-local[\s\S]*staging[\s\S]*S2\.A3/)
 })
+
+test('Reorder the assertions of a test and of a step from the keyboard', async ({ t }) => {
+	const { workspace, page, go } = await demo(t)
+	withStore(workspace, (store) =>
+		patchPlan(store, 'qa-lead', {
+			reference: 'login',
+			patch: {
+				tests: {
+					T1: {
+						steps: {
+							S1: {
+								body: 'Open the account page.',
+								assertions: {
+									A3: { check: 'The page shows the name.', checkKind: 'agent_observation' },
+									A4: { check: 'The page shows the email.', checkKind: 'agent_observation' },
+								},
+							},
+						},
+					},
+				},
+			},
+		})
+	)
+	await go('/plans/login@2/edit')
+	const test = page.locator('[data-noun="test"]').first()
+	const own = test
+		.locator('[data-list="assertions"]')
+		.last()
+		.locator(':scope > [data-items] > [data-noun="assertion"]')
+	await own.nth(1).locator('[data-path="check"]').focus()
+	await page.keyboard.press('Alt+ArrowUp')
+	assert.equal(await own.first().locator('[data-path="id"]').inputValue(), 'A2')
+	const step = test.locator('[data-noun="step"]').first()
+	await step.locator('[data-fold-toggle]').focus()
+	const checks = step.locator('[data-noun="assertion"]')
+	await checks.nth(1).locator('[data-path="check"]').focus()
+	await page.keyboard.press('Alt+ArrowUp')
+	assert.equal(await checks.first().locator('[data-path="id"]').inputValue(), 'A4')
+	await page.keyboard.press('Control+Enter')
+	await saved(page, '/plans/login@3')
+	const changed = withStore(workspace, (store) => planRevision(store, 'login').plan.tests[0])
+	assert.deepEqual(
+		changed.assertions.map((assertion) => assertion.id),
+		['A2', 'A1']
+	)
+	assert.deepEqual(
+		changed.steps?.[0].assertions?.map((assertion) => assertion.id),
+		['A4', 'A3']
+	)
+})

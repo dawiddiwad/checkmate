@@ -27491,9 +27491,15 @@ function resumeRun(store, actor, input) {
       };
     let attempt = currentAttempt(store, input.runId);
     const interrupted = claimedExecuteWork(store, input.runId, attempt);
+    const manual = !interrupted && !one(
+      store,
+      `SELECT 1 FROM work WHERE type = 'qa.execute' AND subject = ? AND body ->> '$.input.attempt' = ?`,
+      input.runId,
+      attempt
+    );
     const observations = runAssertions(store, input.runId);
     const unsafe = openTests2.filter(
-      (test) => !stalled.includes(test.id) && test.operations.some(changesData) && (interrupted || testAssertions(test).some(({ id: id2 }) => observations.has(`${test.id}.${id2}`)) || runStepOutcomes(store, input.runId, test.id).size)
+      (test) => !stalled.includes(test.id) && test.operations.some(changesData) && (interrupted || manual || testAssertions(test).some(({ id: id2 }) => observations.has(`${test.id}.${id2}`)) || runStepOutcomes(store, input.runId, test.id).size)
     ).flatMap((test) => {
       const needed = testEnvironments(run2.request.defaultEnvironment, run2.request.environments, test.id);
       return needed.flatMap((environment) => {

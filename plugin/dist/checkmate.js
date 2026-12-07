@@ -316,7 +316,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync as mkdirSync2, rmdirSync, rmSync } from "node:fs";
 import { join as join2 } from "node:path";
 var contractVersion = "toolkit-2";
-var schemaVersion = "24";
+var schemaVersion = "25";
 var WorkspaceSchemaError = class extends Error {
 };
 var operationReference = "REFERENCES operations(id) DEFERRABLE INITIALLY DEFERRED";
@@ -434,6 +434,7 @@ CREATE TABLE runs (
 CREATE TABLE run_attempts (
 	run_id TEXT NOT NULL REFERENCES runs(run_id),
 	attempt INTEGER NOT NULL,
+	tests TEXT NOT NULL,
 	started_at TEXT NOT NULL,
 	actor TEXT NOT NULL,
 	PRIMARY KEY (run_id, attempt)
@@ -459,7 +460,7 @@ CREATE TABLE outcomes (
 	reason TEXT,
 	recorded_at TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference},
-	PRIMARY KEY (run_id, test_id),
+	PRIMARY KEY (run_id, test_id, attempt),
 	FOREIGN KEY (run_id, attempt) REFERENCES run_attempts(run_id, attempt)
 ) STRICT;
 CREATE TABLE run_step_outcomes (
@@ -713,6 +714,11 @@ CREATE TABLE resource_edits (
 ) STRICT;
 `;
 var views = `
+CREATE VIEW run_test_attempts AS
+	SELECT a.run_id, t.value AS test_id, max(a.attempt) AS attempt
+	FROM run_attempts a, json_each(a.tests) t GROUP BY a.run_id, t.value;
+CREATE VIEW current_outcomes AS
+	SELECT o.* FROM outcomes o JOIN run_test_attempts a USING (run_id, test_id, attempt);
 CREATE VIEW archived_records AS
 	SELECT a.kind, a.record_id FROM record_archives a
 	WHERE a.archived = 1 AND a.rowid = (
@@ -26428,7 +26434,8 @@ function runOutcomes(store, runId) {
   const rows3 = all(
     store,
     `SELECT o.*, CASE p.command WHEN 'run close' THEN json_extract(p.arguments, '$.cause') END AS cause
-		FROM outcomes o LEFT JOIN operations p ON p.id = o.operation_id WHERE o.run_id = ? ORDER BY o.rowid`,
+		FROM current_outcomes o JOIN outcomes history USING (run_id, test_id, attempt)
+		LEFT JOIN operations p ON p.id = o.operation_id WHERE o.run_id = ? ORDER BY history.rowid`,
     runId
   );
   return new Map(rows3.map((row2) => [row2.test_id, row2]));
@@ -26436,14 +26443,10 @@ function runOutcomes(store, runId) {
 function runStepOutcomes(store, runId, testId) {
   const rows3 = all(
     store,
-    `SELECT * FROM run_step_outcomes WHERE run_id = ? AND test_id = ? AND attempt = COALESCE(
-			(SELECT attempt FROM outcomes WHERE run_id = ? AND test_id = ?),
-			(SELECT max(attempt) FROM run_attempts WHERE run_id = ?))`,
+    `SELECT s.* FROM run_step_outcomes s JOIN run_test_attempts a USING (run_id, test_id, attempt)
+		WHERE s.run_id = ? AND s.test_id = ?`,
     runId,
-    testId,
-    runId,
-    testId,
-    runId
+    testId
   );
   return new Map(rows3.map((row2) => [row2.step_id, row2]));
 }
@@ -26484,9 +26487,8 @@ function evidenceSummary(row2, request3) {
     size: row2.size
   };
 }
-var currentObservation = `a.attempt = COALESCE(
-	(SELECT o.attempt FROM outcomes o WHERE o.run_id = a.run_id AND o.test_id = a.test_id),
-	(SELECT max(b.attempt) FROM run_attempts b WHERE b.run_id = a.run_id)
+var currentObservation = `a.attempt = (
+	SELECT t.attempt FROM run_test_attempts t WHERE t.run_id = a.run_id AND t.test_id = a.test_id
 )`;
 function runAssertions(store, runId) {
   const rows3 = all(
@@ -26650,8 +26652,9 @@ function insertRun(store, operationId, at3, actor, input, permanent, findingsOf)
   addPlanBuild(store, plan.planId, checked.build, at3, operationId);
   execute(
     store,
-    "INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, 1, ?, ?)",
+    "INSERT INTO run_attempts (run_id, attempt, tests, started_at, actor) VALUES (?, 1, ?, ?, ?)",
     runId,
+    canonical(checked.tests),
     at3,
     actor
   );
@@ -27433,6 +27436,24 @@ function outcomeCounts(tests) {
   for (const test of tests) counts[test.outcome] = (counts[test.outcome] ?? 0) + 1;
   return counts;
 }
+function replayChain(run2, open, stalled, outcomes) {
+  const selected = run2.plan.tests.filter((test) => run2.request.selectedTestIds.includes(test.id));
+  const byId = new Map(selected.map((test) => [test.id, test]));
+  const blocked = selected.filter(({ id: id2 }) => outcomes.get(id2)?.outcome === "blocked");
+  const replay = /* @__PURE__ */ new Set();
+  const pending = open.map(({ id: id2 }) => id2);
+  while (pending.length) {
+    const id2 = pending.pop();
+    const test = byId.get(id2);
+    if (!test || replay.has(id2) || stalled.includes(id2)) continue;
+    replay.add(id2);
+    pending.push(...test.dependsOn);
+    if (outcomes.get(id2)?.outcome !== "passed") {
+      for (const test2 of blocked) if (test2.dependsOn.includes(id2)) pending.push(test2.id);
+    }
+  }
+  return selected.filter(({ id: id2 }) => replay.has(id2));
+}
 function resumeRun(store, actor, input) {
   return write(store, { actor, command: "run resume", subject: input.runId, input }, (operationId, at3, actor2) => {
     requireNoExecuteWork(store, input.runId, at3);
@@ -27476,7 +27497,8 @@ function resumeRun(store, actor, input) {
     const openTests2 = run2.plan.tests.filter(
       (test) => run2.request.selectedTestIds.includes(test.id) && !outcomes.has(test.id)
     );
-    const runGapReasons = checked.partial === "ready_only" ? openRunGapReasons(store, run2.plan.planId, openTests2) : [];
+    const replay = replayChain(run2, openTests2, stalled, outcomes);
+    const runGapReasons = checked.partial === "ready_only" ? openRunGapReasons(store, run2.plan.planId, replay) : [];
     if (checked.reply.status !== "completed" || runGapReasons.length)
       return {
         reply: {
@@ -27490,17 +27512,7 @@ function resumeRun(store, actor, input) {
         subjects: []
       };
     let attempt = currentAttempt(store, input.runId);
-    const interrupted = claimedExecuteWork(store, input.runId, attempt);
-    const manual = !interrupted && !one(
-      store,
-      `SELECT 1 FROM work WHERE type = 'qa.execute' AND subject = ? AND body ->> '$.input.attempt' = ?`,
-      input.runId,
-      attempt
-    );
-    const observations = runAssertions(store, input.runId);
-    const unsafe = openTests2.filter(
-      (test) => !stalled.includes(test.id) && test.operations.some(changesData) && (interrupted || manual || testAssertions(test).some(({ id: id2 }) => observations.has(`${test.id}.${id2}`)) || runStepOutcomes(store, input.runId, test.id).size)
-    ).flatMap((test) => {
+    const unsafe = replay.filter((test) => test.operations.some(changesData)).flatMap((test) => {
       const needed = testEnvironments(run2.request.defaultEnvironment, run2.request.environments, test.id);
       return needed.flatMap((environment) => {
         const { profile } = targetRevision(store, environment.targetId, environment.targetRevision);
@@ -27508,7 +27520,8 @@ function resumeRun(store, actor, input) {
       });
     });
     const changing = [...new Set(unsafe.map(({ testId }) => testId))];
-    if (changing.length)
+    if (changing.length) {
+      const roots = openTests2.filter((test) => replayChain(run2, [test], stalled, outcomes).some(({ id: id2 }) => changing.includes(id2))).map(({ id: id2 }) => id2);
       return {
         reply: {
           status: "needs_decision",
@@ -27516,11 +27529,12 @@ function resumeRun(store, actor, input) {
           reasons: [
             `Actions may have occurred in ${changing.join(", ")}, and Checkmate cannot reset the data of ${[...new Set(unsafe.map(({ where }) => where))].join(", ")} (data kind environment).`
           ],
-          hint: `Decide for each test. Close it as error with a reason: checkmate run resume ${input.runId} --error ${changing.join(",")} --reason "<why>". Or restore the data outside Checkmate, then run checkmate run resume ${input.runId} again.`,
+          hint: `To skip the affected open tests, close them as error with a reason: checkmate run resume ${input.runId} --error ${roots.join(",")} --reason "<why>". Or restore the data outside Checkmate, then run checkmate run resume ${input.runId} again.`,
           data: {}
         },
         subjects: []
       };
+    }
     for (const testId of stalled) {
       const test = selectedTest(run2, testId);
       requireOpen(store, input.runId, testId);
@@ -27537,14 +27551,14 @@ function resumeRun(store, actor, input) {
         operationId
       );
     }
-    const replay = openTests2.filter((test) => !stalled.includes(test.id));
     if (replay.length) {
       attempt += 1;
       execute(
         store,
-        "INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, ?, ?, ?)",
+        "INSERT INTO run_attempts (run_id, attempt, tests, started_at, actor) VALUES (?, ?, ?, ?, ?)",
         input.runId,
         attempt,
+        canonical(replay.map(({ id: id2 }) => id2)),
         at3,
         actor2
       );
@@ -29642,7 +29656,7 @@ function runList(store, filters = {}) {
     counts: Object.fromEntries(
       all(
         store,
-        "SELECT outcome, count(*) AS count FROM outcomes WHERE run_id = ? GROUP BY outcome ORDER BY outcome",
+        "SELECT outcome, count(*) AS count FROM current_outcomes WHERE run_id = ? GROUP BY outcome ORDER BY outcome",
         row2.run_id
       ).map((count2) => [count2.outcome, count2.count])
     )
@@ -36799,22 +36813,6 @@ function executionMarker(execution, test, stepId) {
   );
   return testMarker(marker2, index2, execution.attempt);
 }
-function prerequisiteMarkers(workspace2, execution, test) {
-  if (!test.dependsOn.length) return [];
-  const { run: run2 } = execution;
-  const { defaultEnvironment, environments: environments2, marker: marker2 } = JSON.parse(run2.request);
-  const allEnvironments = testEnvironments(defaultEnvironment, environments2);
-  const outcomes = withStore(workspace2, (store) => runOutcomes(store, run2.run_id));
-  return test.dependsOn.flatMap((id2) => {
-    const outcome2 = outcomes.get(id2);
-    if (outcome2?.outcome !== "passed") return [];
-    return testEnvironments(defaultEnvironment, environments2, id2).map((environment) => {
-      const key2 = environmentId(environment);
-      const index2 = allEnvironments.findIndex((item) => environmentId(item) === key2);
-      return `Prerequisite ${id2} used data prefix ${testMarker(marker2, index2, outcome2.attempt)}-${id2} in ${key2}.`;
-    });
-  });
-}
 function dataLines(workspace2, profile, runId, marker2, facts2) {
   return dataRules(workspace2, profile.reset, marker2, facts2 ?? "").map(
     (line) => `${line} Do not write a policy or a hook yourself.`
@@ -37137,7 +37135,6 @@ function testPrompt(execution, workspace2, test, actor, pluginRoot2, rejections)
     ...rejections,
     ...leaseLines(workspace2, execution, test.id),
     `Your unique prefix for this test is ${marker2}-${test.id}. Start the name of every record you create with it, and never create two records with the same name in one run. A duplicate that you created is your data, not an app defect.`,
-    ...prerequisiteMarkers(workspace2, execution, test),
     `Body: ${text3(test.body)}`,
     ...test.steps?.length ? [
       "Follow the steps in the order shown. Record each step assertion after its step. Record test-wide assertions after the steps."
@@ -37177,7 +37174,6 @@ function nativeTestPrompt(execution, workspace2, test, rejections) {
     ...rejections,
     ...leaseLines(workspace2, execution, test.id),
     `Use the prefix ${marker2}-${test.id} for names you create in the default environment.`,
-    ...prerequisiteMarkers(workspace2, execution, test),
     ...stepLines(execution, workspace2, test, text3),
     ...test.steps?.length ? [
       `Close every step with ${toolName("close_test")} and its stepId, even when it has no assertions. Omit outcome for a successful step. For a tool error use ${toolName("close_test")} {"runId":"${run2.run_id}","testId":"${test.id}","stepId":"<stepId>","outcome":"error","reason":"<cause>","evidence":[{"text":"<tool output>"}]}.`
@@ -37884,7 +37880,7 @@ function reviseComplete(store, work) {
 function countedOutcomes(store, work, runId) {
   return all(
     store,
-    `SELECT o.test_id FROM outcomes o JOIN operations p ON p.id = o.operation_id
+    `SELECT o.test_id FROM current_outcomes o JOIN operations p ON p.id = o.operation_id
 			WHERE o.run_id = ? AND (p.work_id = ? OR p.rowid < (
 				SELECT q.rowid FROM work w JOIN operations q ON q.id = w.operation_id WHERE w.work_id = ?))`,
     runId,
@@ -44618,7 +44614,7 @@ function testTimes(store, runId) {
   const rows3 = all(
     store,
     `SELECT o.test_id, coalesce(min(a.recorded_at), o.recorded_at) AS first, o.recorded_at AS closed
-		FROM outcomes o LEFT JOIN assertion_results a ON a.run_id = o.run_id AND a.test_id = o.test_id
+		FROM current_outcomes o LEFT JOIN assertion_results a USING (run_id, test_id, attempt)
 		WHERE o.run_id = ? GROUP BY o.test_id`,
     runId
   );

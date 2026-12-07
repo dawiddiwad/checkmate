@@ -373,7 +373,8 @@ export function runOutcomes(store: Store, runId: string) {
 	const rows = all<OutcomeRow>(
 		store,
 		`SELECT o.*, CASE p.command WHEN 'run close' THEN json_extract(p.arguments, '$.cause') END AS cause
-		FROM outcomes o LEFT JOIN operations p ON p.id = o.operation_id WHERE o.run_id = ? ORDER BY o.rowid`,
+		FROM current_outcomes o JOIN outcomes history USING (run_id, test_id, attempt)
+		LEFT JOIN operations p ON p.id = o.operation_id WHERE o.run_id = ? ORDER BY history.rowid`,
 		runId
 	)
 	return new Map(rows.map((row) => [row.test_id, row]))
@@ -385,14 +386,10 @@ type StepOutcomeRow = { step_id: string; outcome: StepOutcome; reason: string | 
 export function runStepOutcomes(store: Store, runId: string, testId: string) {
 	const rows = all<StepOutcomeRow>(
 		store,
-		`SELECT * FROM run_step_outcomes WHERE run_id = ? AND test_id = ? AND attempt = COALESCE(
-			(SELECT attempt FROM outcomes WHERE run_id = ? AND test_id = ?),
-			(SELECT max(attempt) FROM run_attempts WHERE run_id = ?))`,
+		`SELECT s.* FROM run_step_outcomes s JOIN run_test_attempts a USING (run_id, test_id, attempt)
+		WHERE s.run_id = ? AND s.test_id = ?`,
 		runId,
-		testId,
-		runId,
-		testId,
-		runId
+		testId
 	)
 	return new Map(rows.map((row) => [row.step_id, row]))
 }
@@ -446,10 +443,9 @@ export function evidenceSummary(row: EvidenceRow, request: RunRequest): Result['
 	}
 }
 
-// A test uses the observations of its own attempt. A closed test keeps the attempt that closed it.
-const currentObservation = `a.attempt = COALESCE(
-	(SELECT o.attempt FROM outcomes o WHERE o.run_id = a.run_id AND o.test_id = a.test_id),
-	(SELECT max(b.attempt) FROM run_attempts b WHERE b.run_id = a.run_id)
+// A test keeps its last assigned attempt, even if a different test has since replayed.
+const currentObservation = `a.attempt = (
+	SELECT t.attempt FROM run_test_attempts t WHERE t.run_id = a.run_id AND t.test_id = a.test_id
 )`
 
 export function runAssertions(store: Store, runId: string) {
@@ -659,8 +655,9 @@ export function insertRun(
 	addPlanBuild(store, plan.planId, checked.build, at, operationId)
 	execute(
 		store,
-		'INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, 1, ?, ?)',
+		'INSERT INTO run_attempts (run_id, attempt, tests, started_at, actor) VALUES (?, 1, ?, ?, ?)',
 		runId,
+		canonical(checked.tests),
 		at,
 		actor
 	)
@@ -1578,6 +1575,24 @@ export function outcomeCounts(tests: ResultTest[]) {
 	return counts
 }
 
+function replayChain(run: RunState, open: Test[], stalled: string[], outcomes: ReadonlyMap<string, OutcomeRow>) {
+	const selected = run.plan.tests.filter((test) => run.request.selectedTestIds.includes(test.id))
+	const byId = new Map(selected.map((test) => [test.id, test]))
+	const blocked = selected.filter(({ id }) => outcomes.get(id)?.outcome === 'blocked')
+	const replay = new Set<string>()
+	const pending = open.map(({ id }) => id)
+	while (pending.length) {
+		const id = pending.pop()!
+		const test = byId.get(id)
+		if (!test || replay.has(id) || stalled.includes(id)) continue
+		replay.add(id)
+		pending.push(...test.dependsOn)
+		if (outcomes.get(id)?.outcome !== 'passed')
+			for (const test of blocked) if (test.dependsOn.includes(id)) pending.push(test.id)
+	}
+	return selected.filter(({ id }) => replay.has(id))
+}
+
 export function resumeRun(store: Store, actor: string | undefined, input: ResumeInput) {
 	return write(store, { actor, command: 'run resume', subject: input.runId, input }, (operationId, at, actor) => {
 		requireNoExecuteWork(store, input.runId, at)
@@ -1621,8 +1636,8 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 		const openTests = run.plan.tests.filter(
 			(test) => run.request.selectedTestIds.includes(test.id) && !outcomes.has(test.id)
 		)
-		const runGapReasons =
-			checked.partial === 'ready_only' ? openRunGapReasons(store, run.plan.planId, openTests) : []
+		const replay = replayChain(run, openTests, stalled, outcomes)
+		const runGapReasons = checked.partial === 'ready_only' ? openRunGapReasons(store, run.plan.planId, replay) : []
 		if (checked.reply.status !== 'completed' || runGapReasons.length)
 			return {
 				reply: {
@@ -1638,27 +1653,9 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				subjects: [],
 			}
 		let attempt = currentAttempt(store, input.runId)
-		const interrupted = claimedExecuteWork(store, input.runId, attempt)
-		// A manual run can act without a claim. A queued execute request is not evidence that it ran.
-		const manual =
-			!interrupted &&
-			!one(
-				store,
-				`SELECT 1 FROM work WHERE type = 'qa.execute' AND subject = ? AND body ->> '$.input.attempt' = ?`,
-				input.runId,
-				attempt
-			)
-		const observations = runAssertions(store, input.runId)
-		const unsafe = openTests
-			.filter(
-				(test) =>
-					!stalled.includes(test.id) &&
-					test.operations.some(changesData) &&
-					(interrupted ||
-						manual ||
-						testAssertions(test).some(({ id }) => observations.has(`${test.id}.${id}`)) ||
-						runStepOutcomes(store, input.runId, test.id).size)
-			)
+		// An unclaimed request says nothing about manual actions on the application.
+		const unsafe = replay
+			.filter((test) => test.operations.some(changesData))
 			.flatMap((test) => {
 				const needed = testEnvironments(run.request.defaultEnvironment, run.request.environments, test.id)
 				return needed.flatMap((environment) => {
@@ -1669,7 +1666,10 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				})
 			})
 		const changing = [...new Set(unsafe.map(({ testId }) => testId))]
-		if (changing.length)
+		if (changing.length) {
+			const roots = openTests
+				.filter((test) => replayChain(run, [test], stalled, outcomes).some(({ id }) => changing.includes(id)))
+				.map(({ id }) => id)
 			return {
 				reply: {
 					status: 'needs_decision',
@@ -1677,11 +1677,12 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 					reasons: [
 						`Actions may have occurred in ${changing.join(', ')}, and Checkmate cannot reset the data of ${[...new Set(unsafe.map(({ where }) => where))].join(', ')} (data kind environment).`,
 					],
-					hint: `Decide for each test. Close it as error with a reason: checkmate run resume ${input.runId} --error ${changing.join(',')} --reason "<why>". Or restore the data outside Checkmate, then run checkmate run resume ${input.runId} again.`,
+					hint: `To skip the affected open tests, close them as error with a reason: checkmate run resume ${input.runId} --error ${roots.join(',')} --reason "<why>". Or restore the data outside Checkmate, then run checkmate run resume ${input.runId} again.`,
 					data: {},
 				},
 				subjects: [],
 			}
+		}
 		for (const testId of stalled) {
 			const test = selectedTest(run, testId)
 			requireOpen(store, input.runId, testId)
@@ -1698,14 +1699,14 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				operationId
 			)
 		}
-		const replay = openTests.filter((test) => !stalled.includes(test.id))
 		if (replay.length) {
 			attempt += 1
 			execute(
 				store,
-				'INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, ?, ?, ?)',
+				'INSERT INTO run_attempts (run_id, attempt, tests, started_at, actor) VALUES (?, ?, ?, ?, ?)',
 				input.runId,
 				attempt,
+				canonical(replay.map(({ id }) => id)),
 				at,
 				actor
 			)

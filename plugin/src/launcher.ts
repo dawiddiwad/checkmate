@@ -551,23 +551,6 @@ function executionMarker(execution: Execution, test?: Test, stepId?: string) {
 	return testMarker(marker, index, execution.attempt)
 }
 
-function prerequisiteMarkers(workspace: string, execution: Execution, test: Test) {
-	if (!test.dependsOn.length) return []
-	const { run } = execution
-	const { defaultEnvironment, environments, marker } = JSON.parse(run.request) as RunRequest
-	const allEnvironments = testEnvironments(defaultEnvironment, environments)
-	const outcomes = withStore(workspace, (store) => runOutcomes(store, run.run_id))
-	return test.dependsOn.flatMap((id) => {
-		const outcome = outcomes.get(id)
-		if (outcome?.outcome !== 'passed') return []
-		return testEnvironments(defaultEnvironment, environments, id).map((environment) => {
-			const key = environmentId(environment)
-			const index = allEnvironments.findIndex((item) => environmentId(item) === key)
-			return `Prerequisite ${id} used data prefix ${testMarker(marker, index, outcome.attempt)}-${id} in ${key}.`
-		})
-	})
-}
-
 function dataLines(workspace: string, profile: Profile, runId: string, marker: string, facts?: string) {
 	return dataRules(workspace, profile.reset, marker, facts ?? '').map(
 		(line) => `${line} Do not write a policy or a hook yourself.`
@@ -1004,7 +987,6 @@ function testPrompt(
 		...rejections,
 		...leaseLines(workspace, execution, test.id),
 		`Your unique prefix for this test is ${marker}-${test.id}. Start the name of every record you create with it, and never create two records with the same name in one run. A duplicate that you created is your data, not an app defect.`,
-		...prerequisiteMarkers(workspace, execution, test),
 		`Body: ${text(test.body)}`,
 		...(test.steps?.length
 			? [
@@ -1056,7 +1038,6 @@ function nativeTestPrompt(execution: Execution, workspace: string, test: Test, r
 		...rejections,
 		...leaseLines(workspace, execution, test.id),
 		`Use the prefix ${marker}-${test.id} for names you create in the default environment.`,
-		...prerequisiteMarkers(workspace, execution, test),
 		...stepLines(execution, workspace, test, text),
 		...(test.steps?.length
 			? [

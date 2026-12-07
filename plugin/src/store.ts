@@ -32,7 +32,7 @@ export type WriteTarget = { command: string; subject: string; input?: unknown; a
 export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '24'
+const schemaVersion = '25'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -151,6 +151,7 @@ CREATE TABLE runs (
 CREATE TABLE run_attempts (
 	run_id TEXT NOT NULL REFERENCES runs(run_id),
 	attempt INTEGER NOT NULL,
+	tests TEXT NOT NULL,
 	started_at TEXT NOT NULL,
 	actor TEXT NOT NULL,
 	PRIMARY KEY (run_id, attempt)
@@ -176,7 +177,7 @@ CREATE TABLE outcomes (
 	reason TEXT,
 	recorded_at TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference},
-	PRIMARY KEY (run_id, test_id),
+	PRIMARY KEY (run_id, test_id, attempt),
 	FOREIGN KEY (run_id, attempt) REFERENCES run_attempts(run_id, attempt)
 ) STRICT;
 CREATE TABLE run_step_outcomes (
@@ -430,6 +431,11 @@ CREATE TABLE resource_edits (
 ) STRICT;
 `
 const views = `
+CREATE VIEW run_test_attempts AS
+	SELECT a.run_id, t.value AS test_id, max(a.attempt) AS attempt
+	FROM run_attempts a, json_each(a.tests) t GROUP BY a.run_id, t.value;
+CREATE VIEW current_outcomes AS
+	SELECT o.* FROM outcomes o JOIN run_test_attempts a USING (run_id, test_id, attempt);
 CREATE VIEW archived_records AS
 	SELECT a.kind, a.record_id FROM record_archives a
 	WHERE a.archived = 1 AND a.rowid = (

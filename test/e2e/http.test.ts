@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, type TestContext } from '../context.ts'
 import { actor, directory, plan, store, target } from '../support.ts'
-import { binary } from './packed-cli.ts'
+import { binary, fixtureCommand } from './packed-cli.ts'
 import { openTest } from '../explorations.ts'
 import { all, one, type Store } from '../../plugin/src/store.ts'
 import { defaultServices, saveServices } from '../../plugin/src/settings.ts'
@@ -168,7 +168,7 @@ test('An external route asks for and gives back the leases of its claim over HTT
 	const { url } = await served(t, workspace)
 	const owner = bearer(workspace, 'qa.explore')
 	const claimed = await post(url, 'claim_work', { workId, consumer: 'ci-runner' }, owner)
-	const token = claimed.body.data.token as string
+	const token = claimed.body.token as string
 	const foreign = await post(url, 'lease_resource', { token }, bearer(workspace, 'qa.sample'))
 	assert.equal(foreign.body.status, 'rejected')
 	assert.match(foreign.body.reasons.join(' '), /Work type qa.explore is not routed to qa.sample/)
@@ -204,7 +204,19 @@ test('next_work over HTTP skips a work that only its host session claims and giv
 	const runnable = request(opened, 'qa.sample', 'SHOP-21')
 	const { url } = await served(t, workspace)
 	const next = await post(url, 'next_work', {}, bearer(workspace, 'qa'))
-	assert.equal(next.body.data.work?.workId, runnable, next.text)
+	assert.equal(next.body.work?.workId, runnable, next.text)
+	const cli = fixtureCommand(workspace, { ...process.env, CHECKMATE_ACTOR: actor }, [
+		'work',
+		'next',
+		'--type',
+		'qa.sample',
+	])
+	assert.deepEqual(next.body.work, cli.work)
+	assert.equal(next.body.data, undefined)
+	const claim = await post(url, 'claim_work', { workId: runnable, consumer: 'qa-bot' }, bearer(workspace, 'qa'))
+	assert.equal(claim.body.status, 'completed', claim.text)
+	assert.equal(typeof claim.body.token, 'string', claim.text)
+	assert.equal(claim.body.data, undefined)
 })
 
 test('Two external routes with one name have two tokens, and each sees only its own work', async ({ t }) => {
@@ -221,8 +233,8 @@ test('Two external routes with one name have two tokens, and each sees only its 
 	const factory = bearer(workspace, 'factory.sample')
 	assert.notEqual(qa.Authorization, factory.Authorization)
 	assert.equal(existsSync(routeTokenPath(workspace, 'bot')), false)
-	assert.equal((await post(url, 'next_work', {}, qa)).body.data.work.workId, qaWork)
-	assert.equal((await post(url, 'next_work', { service: 'factory' }, qa)).body.data.work, null)
+	assert.equal((await post(url, 'next_work', {}, qa)).body.work.workId, qaWork)
+	assert.equal((await post(url, 'next_work', { service: 'factory' }, qa)).body.work, null)
 	const crossed = await post(url, 'claim_work', { workId: factoryWork, consumer: 'bot' }, qa)
 	assert.equal(crossed.body.status, 'rejected', crossed.text)
 	const own = await post(url, 'claim_work', { workId: factoryWork, consumer: 'bot' }, factory)
@@ -244,7 +256,7 @@ test('A route that loses the work while its call waits for the write lock cannot
 	assert.equal(claimed.body.status, 'completed', claimed.text)
 
 	const rerouted = await rerouteWhileLocked(opened.path, { qa: { consumer: 'external', name: 'renamed' } }, 1000)
-	const report = await post(url, 'report_work', { token: claimed.body.data.token, seq: 1 }, qa)
+	const report = await post(url, 'report_work', { token: claimed.body.token, seq: 1 }, qa)
 	await rerouted.committed
 	assert.equal(report.body?.status, 'rejected', `${report.status} ${report.text}`)
 	assert.match(report.body.reasons.join(' '), /qa\.sample is not routed to qa\./)
@@ -320,7 +332,7 @@ test('The UI server answers other calls while the prepare command of a lease_res
 	const owner = bearer(workspace, 'qa.explore')
 	const claimed = await post(url, 'claim_work', { workId, consumer: 'ci-runner' }, owner)
 	assert.equal(claimed.body.status, 'completed', claimed.text)
-	const leasing = post(url, 'lease_resource', { token: claimed.body.data.token }, owner)
+	const leasing = post(url, 'lease_resource', { token: claimed.body.token }, owner)
 	const deadline = Date.now() + 15000
 	while (!log().includes('start')) {
 		assert.ok(Date.now() < deadline, 'The prepare command did not start.')
@@ -367,7 +379,7 @@ test('A prepare that ends after a same-key route rename returns no grant to the 
 	const owner = bearer(workspace, 'qa.explore')
 	const claim = await post(ui.url, 'claim_work', { workId: work.workId, consumer: 'ci' }, owner)
 	assert.equal(claim.body.status, 'completed', claim.text)
-	const leasing = post(ui.url, 'lease_resource', { token: claim.body.data.token }, owner)
+	const leasing = post(ui.url, 'lease_resource', { token: claim.body.token }, owner)
 	const [, response] = (await entered) as [unknown, ServerResponse]
 	routes(opened, { types: { 'qa.explore': { consumer: 'external', name: 'renamed' } } })
 	response.end('private prepare facts')

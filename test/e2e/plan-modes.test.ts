@@ -344,13 +344,20 @@ test('M3: one gate for each mode — a plan in plan mode needs --run, and the ru
 					dependsOn: [],
 
 					body: 'Read the quote.',
-					assertions: [
+					assertions: [],
+					steps: [
 						{
-							id: 'A1',
-							check: 'The quote is 240.',
-							checkKind: 'deterministic',
-							observe: 'the quote',
-							expected: '240',
+							id: 'read',
+							body: 'Observe the quote.',
+							assertions: [
+								{
+									id: 'A1',
+									check: 'The quote is 240.',
+									checkKind: 'deterministic',
+									observe: 'the quote',
+									expected: '240',
+								},
+							],
 						},
 					],
 				},
@@ -368,6 +375,7 @@ test('M3: one gate for each mode — a plan in plan mode needs --run, and the ru
 	assert.deepEqual(await query('SELECT exploration_id FROM explorations'), [])
 	const runId = routed.run.runId
 	await ok(['run', 'check', runId, 'T1', 'A1', '--observed', '240', '--evidence', '-'], 'GET /quote returned 240.')
+	await ok(['run', 'close', runId, 'T1', '--step', 'read'])
 	await ok(['run', 'close', runId, 'T1'])
 	await ok([
 		'run',
@@ -393,6 +401,11 @@ test('M3: one gate for each mode — a plan in plan mode needs --run, and the ru
 		'The run passed.',
 	])
 	assert.deepEqual([promoted.revision, promoted.runId, promoted.recorded], [2, runId, true])
+	const { tests } = await ok(['plan', 'show', 'quote@1', '--tests', 'T1', '--fields', 'assertions'])
+	assert.deepEqual(
+		tests[0].assertions.map(({ id, stepId }: { id: string; stepId: string }) => [id, stepId]),
+		[['A1', 'read']]
+	)
 	const [listed] = (await ok(['plan', 'promotions', 'quote'])).promotions
 	assert.deepEqual([listed.basis, listed.runId, listed.explorationId, listed.accepted], ['run', runId, null, true])
 })
@@ -781,6 +794,7 @@ test('G3: a question of an exploration that did not complete holds the gate, gap
 	assert.deepEqual(status.questions, [])
 	const pending = status.clean.reasons.find((item: string) => item.startsWith('Question '))
 	assert.match(pending, /^Question tester-1\/Q1 is open: Does the quote include VAT\? .*checkmate gap answer cart /)
+	assert.match(pending, /--kind <clarify\|accept_assumption\|defer>/)
 	await refused(
 		['plan', 'promote', `cart@${await revision('cart')}`, '--build', 'b1', '--rationale', 'Too early.'],
 		/Question tester-1\/Q1 is open: Does the quote include VAT\?/

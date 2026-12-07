@@ -1,6 +1,13 @@
 import type { Store } from './store.ts'
 import { all, canonical, completed, digest, execute, one, write } from './store.ts'
-import { requireBuild, requireCondition, requireText, requireWellFormed, revisionReference } from './contracts.ts'
+import {
+	requireBuild,
+	requireCondition,
+	requireText,
+	requireWellFormed,
+	revisionReference,
+	testAssertions,
+} from './contracts.ts'
 import type { PlanRevision } from './plans.ts'
 import {
 	finalizedResults,
@@ -196,7 +203,7 @@ function revisionReasons(
 	if (!basis.length) reasons.push(`Plan ${planId} has no rules.`)
 	for (const item of basis) if (!item.testIds.length) reasons.push(`Rule ${item.rule} has no test.`)
 	for (const test of plan.tests)
-		if (test.readiness !== 'ready' || !test.assertions.length) reasons.push(`Test ${test.id} is not ready.`)
+		if (test.readiness !== 'ready' || !testAssertions(test).length) reasons.push(`Test ${test.id} is not ready.`)
 	for (const item of basis) {
 		const tested = criteria.filter((entry) => entry.rule === item.rule && entry.verdict)
 		const entries = tested.filter((entry) => entry.ruleSha256 === ruleTextSha256(item.text))
@@ -398,13 +405,11 @@ function promoteRun(store: Store, operationId: string, reference: Reference, inp
 		)
 	requireCondition(result.result.completion === 'completed', `Run ${runId} did not complete.`)
 	for (const test of plan.tests) {
-		requireCondition(
-			test.readiness === 'ready' && test.assertions.length,
-			`Test ${test.id} is not ready for promotion.`
-		)
+		const assertions = testAssertions(test)
+		requireCondition(test.readiness === 'ready' && assertions.length, `Test ${test.id} is not ready for promotion.`)
 		const tested = result.result.tests.find((item) => item.testId === test.id)
 		requireCondition(tested?.outcome === 'passed', `Test ${test.id} did not pass in ${runId}.`)
-		for (const assertion of test.assertions) {
+		for (const assertion of assertions) {
 			const checked = tested.assertions.find((item) => item.assertionId === assertion.id)
 			requireCondition(
 				checked?.result === 'passed' && checked.observed && checked.evidenceIds.length,

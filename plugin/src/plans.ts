@@ -94,6 +94,10 @@ type DecisionRow = {
 }
 
 export const decisionKinds = ['clarify', 'accept_assumption', 'defer'] as const
+export function gapAnswerCommand(planId: string, gapId: string) {
+	return `checkmate gap answer ${planId} ${gapId} --kind <${decisionKinds.join('|')}> --value "<answer>" --source "<source>" --rationale "<why>"`
+}
+
 export const partialModes = ['wait_for_resolution', 'ready_only'] as const
 
 // A ticket key such as BS-42 names the plan. Without a key, the first source's file name does.
@@ -1198,7 +1202,7 @@ export function scopeDrop(
 	requireWellFormed(
 		covering.every((gap) => gap.requirementIds.length === 1),
 		`A gap covers ${requirement!.id} and other requirements. Answer it with gap answer first, then drop ${requirement!.id}.`,
-		`checkmate gap answer ${input.planId} <gapId> --kind clarify --value "<answer>" --source <file>`
+		gapAnswerCommand(input.planId, '<gapId>')
 	)
 	const value = `Drop ${requirement!.id} "${requirement!.text}". ${input.rationale}`
 	if (covering.length) {
@@ -1373,7 +1377,7 @@ function decisionSnapshot(row: DecisionRow): Plan['decisions'][number] {
 export function migrationTests(plan: Plan) {
 	return plan.tests
 		.filter((test) =>
-			test.assertions.some(
+			testAssertions(test).some(
 				(assertion) =>
 					unverifiedCheck(assertion) ||
 					compoundCheck(assertion.check) ||
@@ -2337,12 +2341,14 @@ export function planChanges(before: Plan, after: Plan): string[] {
 		(test) => test.title,
 		['assertions'],
 		(old, test) => {
-			for (const assertion of old.assertions)
-				if (!test.assertions.some((item) => item.id === assertion.id))
+			const before = testAssertions(old)
+			const after = testAssertions(test)
+			for (const assertion of before)
+				if (!after.some((item) => item.id === assertion.id))
 					lines.push(`${test.id}.${assertion.id} removed: ${show(assertion.check)}`)
-			for (const assertion of testAssertions(test)) {
-				const previous = old.assertions.find((item) => item.id === assertion.id)
-				if (previous) fields(`${test.id}.${assertion.id}`, previous, assertion)
+			for (const assertion of after) {
+				const previous = before.find((item) => item.id === assertion.id)
+				if (previous) fields(`${test.id}.${assertion.id}`, previous, assertion, ['body'])
 				else lines.push(`${test.id}.${assertion.id} added: ${show(assertion.check)}`)
 			}
 		}

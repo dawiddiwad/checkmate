@@ -1575,9 +1575,10 @@ export function outcomeCounts(tests: ResultTest[]) {
 	return counts
 }
 
-function replayChain(run: RunState, open: Test[], stalled: string[]) {
+function replayChain(run: RunState, open: Test[], stalled: string[], outcomes: ReadonlyMap<string, OutcomeRow>) {
 	const selected = run.plan.tests.filter((test) => run.request.selectedTestIds.includes(test.id))
 	const byId = new Map(selected.map((test) => [test.id, test]))
+	const blocked = selected.filter(({ id }) => outcomes.get(id)?.outcome === 'blocked')
 	const replay = new Set<string>()
 	const pending = open.map(({ id }) => id)
 	while (pending.length) {
@@ -1586,6 +1587,8 @@ function replayChain(run: RunState, open: Test[], stalled: string[]) {
 		if (!test || replay.has(id) || stalled.includes(id)) continue
 		replay.add(id)
 		pending.push(...test.dependsOn)
+		if (outcomes.get(id)?.outcome !== 'passed')
+			for (const test of blocked) if (test.dependsOn.includes(id)) pending.push(test.id)
 	}
 	return selected.filter(({ id }) => replay.has(id))
 }
@@ -1633,7 +1636,7 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 		const openTests = run.plan.tests.filter(
 			(test) => run.request.selectedTestIds.includes(test.id) && !outcomes.has(test.id)
 		)
-		const replay = replayChain(run, openTests, stalled)
+		const replay = replayChain(run, openTests, stalled, outcomes)
 		const runGapReasons = checked.partial === 'ready_only' ? openRunGapReasons(store, run.plan.planId, replay) : []
 		if (checked.reply.status !== 'completed' || runGapReasons.length)
 			return {
@@ -1665,7 +1668,7 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 		const changing = [...new Set(unsafe.map(({ testId }) => testId))]
 		if (changing.length) {
 			const roots = openTests
-				.filter((test) => replayChain(run, [test], stalled).some(({ id }) => changing.includes(id)))
+				.filter((test) => replayChain(run, [test], stalled, outcomes).some(({ id }) => changing.includes(id)))
 				.map(({ id }) => id)
 			return {
 				reply: {

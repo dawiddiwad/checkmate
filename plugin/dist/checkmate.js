@@ -27436,9 +27436,10 @@ function outcomeCounts(tests) {
   for (const test of tests) counts[test.outcome] = (counts[test.outcome] ?? 0) + 1;
   return counts;
 }
-function replayChain(run2, open, stalled) {
+function replayChain(run2, open, stalled, outcomes) {
   const selected = run2.plan.tests.filter((test) => run2.request.selectedTestIds.includes(test.id));
   const byId = new Map(selected.map((test) => [test.id, test]));
+  const blocked = selected.filter(({ id: id2 }) => outcomes.get(id2)?.outcome === "blocked");
   const replay = /* @__PURE__ */ new Set();
   const pending = open.map(({ id: id2 }) => id2);
   while (pending.length) {
@@ -27447,6 +27448,9 @@ function replayChain(run2, open, stalled) {
     if (!test || replay.has(id2) || stalled.includes(id2)) continue;
     replay.add(id2);
     pending.push(...test.dependsOn);
+    if (outcomes.get(id2)?.outcome !== "passed") {
+      for (const test2 of blocked) if (test2.dependsOn.includes(id2)) pending.push(test2.id);
+    }
   }
   return selected.filter(({ id: id2 }) => replay.has(id2));
 }
@@ -27493,7 +27497,7 @@ function resumeRun(store, actor, input) {
     const openTests2 = run2.plan.tests.filter(
       (test) => run2.request.selectedTestIds.includes(test.id) && !outcomes.has(test.id)
     );
-    const replay = replayChain(run2, openTests2, stalled);
+    const replay = replayChain(run2, openTests2, stalled, outcomes);
     const runGapReasons = checked.partial === "ready_only" ? openRunGapReasons(store, run2.plan.planId, replay) : [];
     if (checked.reply.status !== "completed" || runGapReasons.length)
       return {
@@ -27517,7 +27521,7 @@ function resumeRun(store, actor, input) {
     });
     const changing = [...new Set(unsafe.map(({ testId }) => testId))];
     if (changing.length) {
-      const roots = openTests2.filter((test) => replayChain(run2, [test], stalled).some(({ id: id2 }) => changing.includes(id2))).map(({ id: id2 }) => id2);
+      const roots = openTests2.filter((test) => replayChain(run2, [test], stalled, outcomes).some(({ id: id2 }) => changing.includes(id2))).map(({ id: id2 }) => id2);
       return {
         reply: {
           status: "needs_decision",

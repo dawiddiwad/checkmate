@@ -31,6 +31,7 @@ Runs, explorations and QA planning pin their request, profile and instance entri
 Releasing an execute claim or its leases ends the work. Use `checkmate run resume` before continuing an interrupted test.
 
 Replay includes the interrupted tests and all their same-run prerequisites. Instructions and expected values use the new attempt marker for each test environment. Unrelated closed tests keep their results and earlier attempts stay in history.
+A test blocked by a prerequisite reopens when that prerequisite replays.
 
 Only execute work that held a claim can interrupt a run. Cancelling an unclaimed request leaves the run available for execution.
 

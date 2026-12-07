@@ -808,7 +808,7 @@ function testTimes(store: Store, runId: string) {
 	const rows = all<{ test_id: string; first: string; closed: string }>(
 		store,
 		`SELECT o.test_id, coalesce(min(a.recorded_at), o.recorded_at) AS first, o.recorded_at AS closed
-		FROM outcomes o LEFT JOIN assertion_results a ON a.run_id = o.run_id AND a.test_id = o.test_id
+		FROM current_outcomes o LEFT JOIN assertion_results a USING (run_id, test_id, attempt)
 		WHERE o.run_id = ? GROUP BY o.test_id`,
 		runId
 	)

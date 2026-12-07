@@ -230,7 +230,7 @@ test('Delete previews the cascade, requires the exact ID, and removes its eviden
 		command(workspace, ['target', 'delete', targetId, '--confirm', targetId]).body.reasons.join(' '),
 		/Run run-1 is started/
 	)
-	completed(workspace, [
+	const finished = command(workspace, [
 		'run',
 		'finish',
 		'run-1',
@@ -245,6 +245,7 @@ test('Delete previews the cascade, requires the exact ID, and removes its eviden
 		'--cleanup-reason',
 		'No state changed.',
 	])
+	assert.equal(finished.body.status, 'interrupted')
 	mkdirSync(evidence, { recursive: true })
 	writeFileSync(join(evidence, 'run.txt'), 'fixture')
 	completed(workspace, ['target', 'delete', targetId, '--confirm', targetId])

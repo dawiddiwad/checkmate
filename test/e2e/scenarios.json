@@ -565,5 +565,11 @@
 		"name": "A plan with only a request opens its editor with E and saves the request",
 		"status": "covered",
 		"test": "A plan with only a request opens its editor with E and saves the request"
+	},
+	{
+		"number": 94,
+		"name": "Reorder the assertions of a test and of a step from the keyboard",
+		"status": "covered",
+		"test": "Reorder the assertions of a test and of a step from the keyboard"
 	}
 ]

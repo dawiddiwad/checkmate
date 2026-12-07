@@ -13,7 +13,10 @@ let toggleWas = null
 export const recordKeys = [
 	{ caps: ['Ctrl+Enter'], help: 'Save the edit form. Checkmate shows the warnings of the save before you leave.' },
 	{ caps: ['Alt+Enter'], help: 'Add an item after the item where you are: a step, an assertion, a reference.' },
-	{ caps: ['Alt+↑', 'Alt+↓'], help: 'Move the item where you are up or down in its list.' },
+	{
+		caps: ['Alt+↑', 'Alt+↓'],
+		help: 'Move the item where you are up or down in its list: a rule, a gap, a test, a step, an assertion.',
+	},
 	{ caps: ['Alt+Delete'], help: 'Remove the item where you are.' },
 	{ caps: ['→', '←'], help: 'On a folded step, open or close it. A step opens when the focus enters it.' },
 	{ caps: ['Esc'], help: 'Leave the field. In a step, Esc goes to the step line. Esc again leaves the edit page.' },
@@ -145,6 +148,8 @@ function stepChange(was, step) {
 	const out = changed(was, step, stepKeys, ['target', 'instance', 'accountRole'])
 	const assertions = assertionChanges(was?.assertions, step.assertions)
 	if (assertions !== undefined) out.assertions = assertions
+	const assertionsOrder = order(was?.assertions, step.assertions)
+	if (assertionsOrder?.length) out.assertionsOrder = assertionsOrder
 	return out
 }
 
@@ -156,6 +161,8 @@ function testChange(was, test) {
 	if (stepsOrder?.length) out.stepsOrder = stepsOrder
 	const assertions = keyed(was?.assertions, test.assertions, assertionChange)
 	if (assertions) out.assertions = assertions
+	const assertionsOrder = order(was?.assertions, test.assertions)
+	if (assertionsOrder?.length) out.assertionsOrder = assertionsOrder
 	return out
 }
 

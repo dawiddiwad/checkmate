@@ -20,15 +20,17 @@ export type Heading = {
 	meta?: Html | ''
 	actions?: Html | ''
 	extra?: Html | string
+	references?: Html | ''
 }
 
-export function heading({ title, sub = null, crumbs, meta = '', actions = '', extra = '' }: Heading) {
+export function heading({ title, sub = null, crumbs, meta = '', actions = '', extra = '', references = '' }: Heading) {
 	return html`<header class="sc-h">
 		<div class="sc-h-text">
 			${crumbs ? crumbBar({ crumbs }) : ''}
 			<h1>${title}</h1>
 			${meta ? html`<div class="sc-h-meta">${meta}</div>` : ''} ${sub ? html`<p>${sub}</p>` : ''}
 		</div>
-		${actions ? html`<div class="sc-h-act">${actions}</div>` : ''} ${extra}
+		${actions ? html`<div class="sc-h-act">${actions}</div>` : ''}
+		${references ? html`<div class="sc-h-refs">${references}</div>` : ''} ${extra}
 	</header>`
 }

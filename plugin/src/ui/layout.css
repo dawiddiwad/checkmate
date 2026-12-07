@@ -75,6 +75,9 @@
 	align-items: center;
 	gap: var(--space-2);
 }
+.sc-h-refs {
+	flex-basis: 100%;
+}
 .sc-h-marks {
 	display: flex;
 	flex-wrap: wrap;

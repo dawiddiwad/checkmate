@@ -3449,7 +3449,11 @@ export function run(argv: string[], io: Io): Outcome {
 			// A work command can end a claim, for example a cancel. Its processes end after it. A command that
 			// ends the work then runs the cleanup that its data owes. The recover command did both itself.
 			if (name !== 'work recover') endLostProcesses(store)
-			if (['work finish', 'work fail', 'work cancel', 'work unfence'].includes(name)) settleEnded(store)
+			if (
+				['work finish', 'work fail', 'work cancel', 'work unfence'].includes(name) ||
+				(name === 'lease release' && reply.data.state === 'cancelled')
+			)
+				settleEnded(store)
 			dispatchWork(store, io.env)
 		} else if (command.write) startDeferredRunners(store, io.env)
 		if (command.action) reply = actionRecovery(command.action, reply)

@@ -1,4 +1,4 @@
-import { environmentId, testEnvironments } from './test-environment.ts'
+import { environmentId, testEnvironments, testMarker } from './test-environment.ts'
 import type { Reply, Store } from './store.ts'
 import type { Profile, WorkQaExecute, WorkQaPlan, WorkQaSetup } from './types.ts'
 import type { WorkBody } from './work.ts'
@@ -25,6 +25,7 @@ import {
 	currentAttempt,
 	recordFinish,
 	requirePermanentSelection,
+	requireRunResume,
 	runOutcomes,
 	runState,
 	runLeaseReason,
@@ -110,21 +111,21 @@ export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
 // no grant continues on data that a cleanup removed. The data reset is the one of the profile that the run is
 // pinned to.
 export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
-	const { runId } = work.input as WorkQaExecute
+	const { runId, attempt } = work.input as WorkQaExecute
 	const run = one<RunRow>(store, 'SELECT * FROM runs WHERE run_id = ?', runId)
 	requireCondition(run, `Unknown run: ${runId}.`)
+	const { request, plan } = runState(store, runId)
 	const primary: LeaseNeed = {
 		targetId: run.target_id,
 		instanceId: run.instance_id,
 		build: run.application_build,
 		testers: 1,
 		markerId: runId,
-		environmentIndex: 0,
+		marker: testMarker(request.marker, 0, attempt),
 		prepares: true,
 		reset: runProfile(store, run).reset,
-		rules: (JSON.parse(run.request) as RunRequest).leaseRules,
+		rules: request.leaseRules,
 	}
-	const { request, plan } = runState(store, runId)
 	const groups = new Map<string, LeaseNeed>()
 	for (const [index, pinned] of testEnvironments(request.defaultEnvironment, request.environments).entries()) {
 		const { profile } = targetRevision(store, pinned.targetId, pinned.targetRevision)
@@ -138,7 +139,7 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 						build: pinned.build,
 						testers: 1,
 						markerId: runId,
-						environmentIndex: index,
+						marker: testMarker(request.marker, index, attempt),
 						prepares: true,
 						reset: profile.reset,
 						rules: profile.leases ?? {},
@@ -434,6 +435,7 @@ function subjectInput(store: Store, request: QaRequest) {
 		return { planId: subject }
 	}
 	const run = startedRun(store, subject)
+	requireRunResume(store, subject, JSON.parse(run.request) as RunRequest)
 	requireCurrentAuthentication(store, run)
 	requirePermanentSelection(store, subject)
 	return { runId: subject, attempt: currentAttempt(store, subject) }

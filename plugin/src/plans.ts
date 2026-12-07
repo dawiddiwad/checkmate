@@ -959,7 +959,7 @@ function patchedCandidate(
 			patch.tests,
 			'test',
 			(item, id, change) => {
-				const { assertions, steps, stepsOrder, ...fields } = change
+				const { assertions, assertionsOrder, steps, stepsOrder, ...fields } = change
 				const test = item
 					? { ...item, ...fields }
 					: {
@@ -972,22 +972,30 @@ function patchedCandidate(
 								{ dependsOn: [] }
 							),
 						}
-				test.assertions = patchAssertions(test.assertions, assertions, id)
+				test.assertions = patchAssertions(test.assertions, assertions, id, assertionsOrder)
 				if (steps || stepsOrder)
 					test.steps = patchList(
 						test.steps ?? [],
 						steps,
 						`step in test ${id}`,
 						(old, key, change) => {
-							const { assertions, ...stepFields } = change
+							const { assertions, assertionsOrder, ...stepFields } = change
 							const step = withoutNullFields(
 								old
 									? { ...old, ...stepFields }
 									: { id: key, ...newFields(`step ${id}.${key}`, stepFields, ['body']) }
 							)
-							if (assertions === null) delete step.assertions
-							else if (assertions)
-								step.assertions = patchAssertions(old?.assertions ?? [], assertions, `${id}.${key}`)
+							if (assertions !== undefined || assertionsOrder) {
+								const items = assertions === null ? [] : (old?.assertions ?? [])
+								const ordered = patchAssertions(
+									items,
+									assertions ?? undefined,
+									`${id}.${key}`,
+									assertionsOrder
+								)
+								if (assertions === null) delete step.assertions
+								else step.assertions = ordered
+							}
 							return step
 						},
 						stepsOrder
@@ -1025,14 +1033,20 @@ type AssertionPatch = NonNullable<NonNullable<NonNullable<PlanPatch['tests']>[st
 function patchAssertions(
 	items: Plan['tests'][number]['assertions'],
 	patch: AssertionPatch | undefined,
-	subject: string
+	subject: string,
+	order: string[] | undefined
 ) {
-	return patchList(items, patch, `assertion in ${subject}`, (old, id, fields) =>
-		withoutNullFields(
-			old
-				? { ...old, ...fields }
-				: { id, ...newFields(`assertion ${subject}.${id}`, fields, ['check', 'checkKind']) }
-		)
+	return patchList(
+		items,
+		patch,
+		`assertion in ${subject}`,
+		(old, id, fields) =>
+			withoutNullFields(
+				old
+					? { ...old, ...fields }
+					: { id, ...newFields(`assertion ${subject}.${id}`, fields, ['check', 'checkKind']) }
+			),
+		order
 	)
 }
 

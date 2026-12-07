@@ -127,6 +127,11 @@ export function testEnvironments(primary: TestEnvironment, steps: StepEnvironmen
 	return [...unique.values()]
 }
 
+export function testMarker(marker: string, environmentIndex: number, attempt: number) {
+	const environment = environmentIndex ? `${marker}-env-${environmentIndex}` : marker
+	return attempt === 1 ? environment : `${environment}-attempt-${attempt}`
+}
+
 export function environmentReference(environment: TestEnvironment) {
 	const { targetId, targetRevision, targetSha256, instanceId, build } = environment
 	return { targetId, targetRevision, targetSha256, instanceId, build }

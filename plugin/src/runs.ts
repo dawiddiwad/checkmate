@@ -45,7 +45,7 @@ import { correctedEntryText, findInstance, readinessHint, runInstance, targetRev
 import { changesData, markerFor } from './resets.ts'
 import { addPlanBuild } from './journal.ts'
 import { permanentSelection } from './permanent.ts'
-import { instanceRequiresLease, readySlot, runGrantContext } from './leases.ts'
+import { instanceRequiresLease, readySlot } from './leases.ts'
 import { readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -62,7 +62,13 @@ import {
 } from './expectation.ts'
 import { checkRequest, requestMatches } from './routes.ts'
 import { choiceText, evidenceChoices, evidenceKindOfFile, givenBy, requireValidRecipes } from './recipes.ts'
-import { environmentReference, pinEnvironment, testEnvironments } from './test-environment.ts'
+import {
+	environmentId,
+	environmentReference,
+	pinEnvironment,
+	testEnvironments,
+	testMarker,
+} from './test-environment.ts'
 import type { StepEnvironments, TestEnvironment } from './test-environment.ts'
 
 export type RunRow = {
@@ -94,7 +100,7 @@ export type RunRequest = {
 	permanent?: { reference: string; sourceRevision: number; resultSha256: string | null }
 	// The exploration whose claims this run records. Such a run tests nothing on the target.
 	findingsOf?: string
-	marker?: string
+	marker: string
 }
 export type RunState = { row: RunRow; request: RunRequest; plan: Plan; finished: boolean }
 export type OutcomeRow = {
@@ -266,9 +272,11 @@ export function runLeaseReason(store: Store, run: RunState, workId: string | und
 	return `Run ${runId} is on ${targetId}/${instanceId}, which requires a ready lease. A test of the run is recorded only under a claim that holds that lease.`
 }
 
-function testedRun(store: Store, runId: string, at: string) {
+function testedRun(store: Store, runId: string, at: string, closingInterruptedTest = false) {
 	const run = startedRun(store, runId, at)
-	const reason = runLeaseReason(store, run, store.work?.(at))
+	const workId = store.work?.(at)
+	if (!closingInterruptedTest) requireRunResume(store, runId, run.request, workId)
+	const reason = runLeaseReason(store, run, workId)
 	requireCondition(
 		reason === undefined,
 		reason ?? '',
@@ -334,6 +342,31 @@ function refuseEarlyDeadline(store: Store, row: RunRow, at: string) {
 export function currentAttempt(store: Store, runId: string) {
 	return one<{ attempt: number }>(store, 'SELECT max(attempt) AS attempt FROM run_attempts WHERE run_id = ?', runId)!
 		.attempt
+}
+
+function claimedExecuteWork(store: Store, runId: string, attempt: number) {
+	return one<{ work_id: string }>(
+		store,
+		`SELECT w.work_id FROM work w WHERE w.type = 'qa.execute' AND w.subject = ?
+		AND w.body ->> '$.input.attempt' = ?
+		AND EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id AND e.step = 'claimed')
+		ORDER BY w.rowid DESC LIMIT 1`,
+		runId,
+		attempt
+	)
+}
+
+// A closed execute work leaves its attempt in place until the operator resumes the run.
+export function requireRunResume(store: Store, runId: string, request: RunRequest, workId?: string) {
+	const previous = claimedExecuteWork(store, runId, currentAttempt(store, runId))
+	if (!previous || previous.work_id === workId) return
+	const closed = runOutcomes(store, runId)
+	const unfinished = request.selectedTestIds.filter((testId) => !closed.has(testId))
+	requireCondition(
+		!unfinished.length,
+		`Work ${previous.work_id} ended before ${unfinished.join(', ')} finished in run ${runId}.`,
+		`Run checkmate run resume ${runId}.`
+	)
 }
 
 export function runOutcomes(store: Store, runId: string) {
@@ -413,14 +446,10 @@ export function evidenceSummary(row: EvidenceRow, request: RunRequest): Result['
 	}
 }
 
-// A stepped test replays from the beginning of its attempt. A closed test keeps the attempt that closed it.
-const currentObservation = `(
-	NOT EXISTS (SELECT 1 FROM runs r JOIN plan_tests p ON p.plan_id = r.plan_id AND p.revision = r.plan_revision
-		WHERE r.run_id = a.run_id AND p.test_id = a.test_id AND json_array_length(p.test, '$.steps') > 0)
-	OR a.attempt = COALESCE(
-		(SELECT o.attempt FROM outcomes o WHERE o.run_id = a.run_id AND o.test_id = a.test_id),
-		(SELECT max(b.attempt) FROM run_attempts b WHERE b.run_id = a.run_id)
-	)
+// A test uses the observations of its own attempt. A closed test keeps the attempt that closed it.
+const currentObservation = `a.attempt = COALESCE(
+	(SELECT o.attempt FROM outcomes o WHERE o.run_id = a.run_id AND o.test_id = a.test_id),
+	(SELECT max(b.attempt) FROM run_attempts b WHERE b.run_id = a.run_id)
 )`
 
 export function runAssertions(store: Store, runId: string) {
@@ -583,7 +612,8 @@ export function insertRun(
 		store.workspace,
 		targetRevision(store, plan.target.targetId, plan.target.revision).profile.tools.map((tool) => tool.name)
 	)
-	const marker = markerFor(store, runId)
+	// Include the creation operation so a deleted run ID can be used again with a fresh marker.
+	const marker = markerFor(store, `run-${runId}-${operationId}`)
 	const request: RunRequest = {
 		instance,
 		planning: planRequest(store, plan.planId).request,
@@ -956,12 +986,13 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 			`The observed value "${observed}" looks like a shell path, not the value. The shell expanded it before Checkmate got it.`,
 			"Record --observed in single quotes, for example --observed '$0', so the shell passes the value unchanged."
 		)
-		const environment = assertion.stepId ? run.request.environments[test.id]?.[assertion.stepId] : undefined
-		const marker =
-			runGrantContext(store, store.work?.(at), input.runId, environment ?? run.request.defaultEnvironment, at)
-				?.marker ??
-			run.request.marker ??
-			''
+		const { defaultEnvironment, environments, marker: baseMarker } = run.request
+		const environment =
+			(assertion.stepId ? environments[test.id]?.[assertion.stepId] : undefined) ?? defaultEnvironment
+		const index = testEnvironments(defaultEnvironment, environments).findIndex(
+			(item) => environmentId(item) === environmentId(environment)
+		)
+		const marker = testMarker(baseMarker, index, currentAttempt(store, input.runId))
 		const reason = input.reason ?? null
 		const compared =
 			assertion.expected === undefined
@@ -1042,7 +1073,8 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 export function closeTest(store: Store, actor: string | undefined, input: CloseInput) {
 	let files: EvidenceFile[] = []
 	const reply = write(store, { actor, command: 'run close', subject: input.runId, input }, (operationId, at) => {
-		const run = testedRun(store, input.runId, at)
+		const closingInterruptedTest = !input.stepId && (input.outcome === 'blocked' || input.outcome === 'error')
+		const run = testedRun(store, input.runId, at, closingInterruptedTest)
 		if (run.request.permanent && input.outcome === undefined) requirePermanentSelection(store, input.runId)
 		const test = selectedTest(run, input.testId)
 		requireOpen(store, input.runId, test.id)
@@ -1605,8 +1637,28 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				},
 				subjects: [],
 			}
+		let attempt = currentAttempt(store, input.runId)
+		const interrupted = claimedExecuteWork(store, input.runId, attempt)
+		// A manual run can act without a claim. A queued execute request is not evidence that it ran.
+		const manual =
+			!interrupted &&
+			!one(
+				store,
+				`SELECT 1 FROM work WHERE type = 'qa.execute' AND subject = ? AND body ->> '$.input.attempt' = ?`,
+				input.runId,
+				attempt
+			)
+		const observations = runAssertions(store, input.runId)
 		const unsafe = openTests
-			.filter((test) => !stalled.includes(test.id) && test.operations.some(changesData))
+			.filter(
+				(test) =>
+					!stalled.includes(test.id) &&
+					test.operations.some(changesData) &&
+					(interrupted ||
+						manual ||
+						testAssertions(test).some(({ id }) => observations.has(`${test.id}.${id}`)) ||
+						runStepOutcomes(store, input.runId, test.id).size)
+			)
 			.flatMap((test) => {
 				const needed = testEnvironments(run.request.defaultEnvironment, run.request.environments, test.id)
 				return needed.flatMap((environment) => {
@@ -1630,19 +1682,10 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				},
 				subjects: [],
 			}
-		const attempt = currentAttempt(store, input.runId) + 1
-		execute(
-			store,
-			'INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, ?, ?, ?)',
-			input.runId,
-			attempt,
-			at,
-			actor
-		)
 		for (const testId of stalled) {
 			const test = selectedTest(run, testId)
-			skipOpenSteps(store, operationId, input.runId, test, reason)
 			requireOpen(store, input.runId, testId)
+			skipOpenSteps(store, operationId, input.runId, test, reason)
 			execute(
 				store,
 				'INSERT INTO outcomes (run_id, test_id, attempt, outcome, reason, recorded_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -1655,21 +1698,31 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				operationId
 			)
 		}
+		const replay = openTests.filter((test) => !stalled.includes(test.id))
+		if (replay.length) {
+			attempt += 1
+			execute(
+				store,
+				'INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, ?, ?, ?)',
+				input.runId,
+				attempt,
+				at,
+				actor
+			)
+		}
 		const results = runAssertions(store, input.runId)
-		const tests = openTests
-			.filter((test) => !stalled.includes(test.id))
-			.map((test) => ({
-				testId: test.id,
-				recorded: testAssertions(test).filter((assertion) => results.has(`${test.id}.${assertion.id}`)).length,
-				assertions: testAssertions(test).filter((assertion) => !results.has(`${test.id}.${assertion.id}`)),
-			}))
+		const tests = replay.map((test) => ({
+			testId: test.id,
+			recorded: testAssertions(test).filter((assertion) => results.has(`${test.id}.${assertion.id}`)).length,
+			assertions: testAssertions(test).filter((assertion) => !results.has(`${test.id}.${assertion.id}`)),
+		}))
 		return {
 			reply: completed(input.runId, {
 				runId: input.runId,
 				attempt,
 				toolSession: run.row.tool_session,
 				deadlineSeconds: run.row.deadline_seconds,
-				deadline: new Date(Date.parse(at) + run.row.deadline_seconds * 1000).toISOString(),
+				deadline: runClock(store, run.row, at).deadline,
 				evidenceDirectory: evidenceDirectory(input.runId),
 				closed: stalled,
 				tests,

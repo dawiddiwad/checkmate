@@ -145,7 +145,7 @@ A consumer asks for a lease under a live claim. Core derives the instance, build
 
 ### Store and telemetry
 
-The current workspace schema is 22. It contains `work`, `work_events`, `work_event_costs`, `work_links`, `resources`, `resource_retirements`, `leases`, and `lease_events`. `operations.work_id` links record writes to their work. There is no migration from an older workspace schema.
+The current workspace schema is 23. It contains `work`, `work_events`, `work_event_costs`, `work_links`, `resources`, `resource_retirements`, `leases`, and `lease_events`. `operations.work_id` links record writes to their work. There is no migration from an older workspace schema.
 
 `exploration_steps` and `turn_steps` expose every event of the respective work types. An exploration joins by `input.explorationId`. A chat turn joins by the request ID in the work's dedupe key. The record readers filter for their steps. `work_events` row IDs give the event order. `work_event_costs` records late Pi cost recovery by source operation, step, and actor.
 

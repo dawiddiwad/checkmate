@@ -54,6 +54,7 @@ export type LeaseNeed = {
 	build: string
 	testers: number
 	markerId: string
+	environmentIndex?: number
 	prepares: boolean
 	reset: Profile['reset']
 	rules?: Profile['leases']
@@ -790,11 +791,44 @@ export function readySlot(store: Store, workId: string, targetId: string, instan
 }
 
 function latestSlot(store: Store, markerId: string) {
-	return leases(store, `l.marker_id = ? AND l.kind = ? AND ${has('granted')}`, markerId, slotKind).at(-1)
+	return leases(
+		store,
+		`l.marker_id = ? AND l.kind = ? AND ${has('granted')} AND
+		EXISTS (SELECT 1 FROM work w WHERE w.work_id = l.work_id AND w.type IN ('qa.explore', 'qa.follow'))`,
+		markerId,
+		slotKind
+	).at(-1)
 }
 
-export function preparedFacts(store: Store, markerId: string) {
-	return latestSlot(store, markerId)?.prepared?.detail.facts as string | undefined
+export type ClaimInstance = { workId: string; claim: number; targetId: string; instanceId: string }
+
+function grantedSlot(store: Store, key: ClaimInstance) {
+	return claimLeases(store, key.workId, key.claim).find(
+		(lease) => lease.kind === slotKind && sameInstance(lease, key) && leaseState(lease) === 'granted'
+	)
+}
+
+export function grantContext(store: Store, key: ClaimInstance) {
+	const slot = grantedSlot(store, key)
+	if (!slot) return undefined
+	return {
+		marker: slot.granted!.detail.marker as string,
+		facts: slot.prepared?.detail.facts as string | undefined,
+	}
+}
+
+export function runGrantContext(
+	store: Store,
+	workId: string | undefined,
+	runId: string,
+	instance: Pick<ClaimInstance, 'targetId' | 'instanceId'>,
+	at: string
+) {
+	if (!workId) return undefined
+	const { body, state } = loadWork(store, workId, new Date(at))
+	if (body.type !== 'qa.execute' || body.subject !== runId || state.state !== 'claimed' || !state.claim)
+		return undefined
+	return grantContext(store, { ...instance, workId, claim: state.claim.attempt })
 }
 
 // What the work needs, or undefined when it touches no instance and asks for no lease.
@@ -1168,7 +1202,12 @@ function grantGroup(
 	operationId: string,
 	at: string
 ) {
-	const marker = markerFor(store, need.markerId)
+	const marker = markerFor(
+		store,
+		need.environmentIndex === undefined
+			? need.markerId
+			: `${body.workId}-${rows[0].claim}-env-${need.environmentIndex}`
+	)
 	const { reset } = need
 	const factory = need.prepares && reset?.owner === 'factory'
 	const prepare: FrozenPrepare | null =
@@ -1188,6 +1227,7 @@ function grantGroup(
 				: {
 						resourceId: grant.resourceId,
 						perTester: rules?.[lease.kind]?.per === 'tester',
+						implicit: Boolean(rules?.[lease.kind]),
 						resource: { references: resource?.references ?? [], facts: resource?.facts ?? null },
 						...(roles ? { roles } : {}),
 					}
@@ -1196,7 +1236,7 @@ function grantGroup(
 	// The cleanup debt belongs to the slot that prepared the instance.
 	const slotId = rows.find((lease) => lease.kind === slotKind)!.leaseId
 	if (factory) requestPrepare(store, body, need, slotId, marker, grants, operationId, at)
-	else if (need.prepares) owe(store, need.markerId, reset, slotId)
+	else if (need.prepares) owe(store, need.markerId, reset, slotId, marker)
 }
 
 export function recover(store: Store) {
@@ -1555,13 +1595,20 @@ export function requestFactoryCleanups(store: Store): string[] {
 
 // The lines that a tester gets about its leases: the facts of the prepare command and its own account.
 // A tester gets the account of its own number. A reader with no number gets the first one.
-export function leaseRules(store: Store, markerId: string, tester = 0, testId?: string) {
-	const latest = latestSlot(store, markerId)
-	if (!latest) return []
-	const rows = claimLeases(store, latest.workId, latest.claim).filter(
-		(lease) => sameGrant(lease, latest) && sameInstance(lease, latest)
+export function leaseRules(store: Store, markerId: string, tester = 0) {
+	return rulesOfGrant(store, latestSlot(store, markerId), tester)
+}
+
+export function runLeaseRules(store: Store, key: ClaimInstance, testId?: string) {
+	return rulesOfGrant(store, grantedSlot(store, key), 0, testId)
+}
+
+function rulesOfGrant(store: Store, slot: Lease | undefined, tester: number, testId?: string) {
+	if (!slot) return []
+	const rows = claimLeases(store, slot.workId, slot.claim).filter(
+		(lease) => sameGrant(lease, slot) && sameInstance(lease, slot)
 	)
-	const facts = latest.prepared?.detail.facts as string | undefined
+	const facts = slot.prepared?.detail.facts as string | undefined
 	const lines = facts ? [`Facts for this run (from the prepare command, not secrets): ${facts}`] : []
 	for (const lease of rows) {
 		const item = resourceOf(lease)
@@ -1575,12 +1622,14 @@ export function leaseRules(store: Store, markerId: string, tester = 0, testId?: 
 		}
 	}
 	for (const kind of new Set(rows.filter((lease) => lease.kind !== slotKind).map((lease) => lease.kind))) {
-		const ofKind = rows.filter(
-			(lease) => lease.kind === kind && !(lease.granted?.detail.roles as LeaseRole[] | undefined)?.length
-		)
+		const ofKind = rows.filter((lease) => lease.kind === kind)
+		const named = ofKind.some((lease) => resourceOf(lease).roles.some((role) => role.testId === testId))
+		if (named) continue
+		const implicit = ofKind.filter((lease) => lease.granted?.detail.implicit)
+		if (!implicit.length) continue
 		if (!ofKind.length) continue
-		const perTester = ofKind[0].granted!.detail.perTester ?? ofKind.length > 1
-		const own = perTester ? [ofKind[tester] ?? ofKind[0]] : ofKind
+		const perTester = implicit[0].granted!.detail.perTester ?? implicit.length > 1
+		const own = perTester ? [implicit[tester] ?? implicit[0]] : implicit.slice(0, 1)
 		for (const item of own.map(resourceOf))
 			lines.push(
 				[

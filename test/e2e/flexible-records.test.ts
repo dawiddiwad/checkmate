@@ -13,6 +13,8 @@ import { createRecordFolder } from '../../plugin/src/record-folders.ts'
 import { planRules, saveRules } from '../../plugin/src/rules.ts'
 import { completed as receipt, execute, write } from '../../plugin/src/store.ts'
 import { exportRun } from '../../plugin/src/render.ts'
+import { runLeaseRules } from '../../plugin/src/leases.ts'
+import { toolName } from '../../plugin/src/tool-names.ts'
 
 function command(workspace: string, args: string[], input?: unknown, token?: string, env: NodeJS.ProcessEnv = {}) {
 	const call = spawnSync(binary, [...args, '--json'], {
@@ -628,14 +630,15 @@ test('A delegated step receives its own tool sessions, prepare facts, and leases
 	const calls = join(workspace, 'workers.jsonl')
 	const observed = join(workspace, 'env.jsonl')
 	const closed = join(workspace, 'sessions')
-	const reply = command(workspace, ['qa', 'execute', 'delegated', '--wait', '60'], undefined, undefined, {
+	const env = {
 		PATH: `${bin}${delimiter}${process.env.PATH}`,
 		CHECKMATE_HARNESS: 'claude',
 		QA_MODE: 'step-environment',
 		QA_LOG: calls,
 		QA_ENV_LOG: observed,
 		QA_CLOSE_LOG: closed,
-	})
+	}
+	const reply = command(workspace, ['qa', 'execute', 'delegated', '--wait', '60'], undefined, undefined, env)
 	assert.equal(reply.code, 0, JSON.stringify(reply.body))
 	const brief = readFileSync(calls, 'utf8')
 		.trim()
@@ -643,6 +646,8 @@ test('A delegated step receives its own tool sessions, prepare facts, and leases
 		.map((line) => JSON.parse(line))
 		.find((call) => call.role === 'execute').prompt
 	assert.match(brief, /review-cli .*on PATH/)
+	assert.match(brief, /attached server review_mcp-step-1/)
+	assert.match(brief, /--step <stepId> --actor .+ --outcome error/)
 	assert.match(brief, /review-cli\.json/)
 	assert.match(brief, /Back office data is ready/)
 	assert.match(brief, /Account role review: use leased account reviewer of backoffice\/local/)
@@ -651,6 +656,32 @@ test('A delegated step receives its own tool sessions, prepare facts, and leases
 	assert.ok(config.mcpServers['review_mcp-step-1'].args.includes(session))
 	assert.equal(readFileSync(closed, 'utf8').trim(), `${session} ${session}`)
 	assert.deepEqual(readFileSync(join(workspace, 'prepared'), 'utf8').trim().split('\n'), ['grant', 'test'])
+	completed(workspace, ['run', 'begin', 'native', `${planId}@1`, '--build', 'b1'])
+	const requestWork = {
+		method: 'tools/call',
+		params: {
+			name: toolName('request_work'),
+			arguments: { type: 'qa.execute', subject: 'native', waitSeconds: 30 },
+		},
+	}
+	const native = spawnSync(process.execPath, [binary, 'mcp'], {
+		cwd: workspace,
+		env: { ...process.env, ...env, CHECKMATE_ACTOR: actor, CLAUDE_PROJECT_DIR: workspace },
+		input:
+			[{ method: 'initialize', params: { protocolVersion: '2025-06-18' } }, requestWork]
+				.map((request, index) => JSON.stringify({ jsonrpc: '2.0', id: index + 1, ...request }))
+				.join('\n') + '\n',
+		encoding: 'utf8',
+	})
+	assert.equal(native.status, 0, native.stdout || native.stderr)
+	const typed = readFileSync(calls, 'utf8')
+		.trim()
+		.split('\n')
+		.map((line) => JSON.parse(line))
+		.findLast((call) => call.role === 'execute').prompt
+	assert.match(typed, /"stepId":"<stepId>","outcome":"error"/)
+	assert.match(typed, /Omit outcome for a successful step/)
+	assert.doesNotMatch(typed, /only if the action failed or is blocked/)
 })
 
 test('A step can name an archived environment in the draft and run start explains why it cannot use it', ({ t }) => {
@@ -699,6 +730,175 @@ test('A step can name an archived environment in the draft and run start explain
 	const { request: pinned } = completed(workspace, ['run', 'show', 'review'])
 	assert.equal(pinned.environments.T1.review.targetRevision, 1)
 	assert.equal(pinned.environments.T1.review.entries.web, 'http://127.0.0.1:5321')
+})
+
+const testRefusalApprovals = { plan: 'none', result: 'none' } as const
+const isolatedData = { owner: 'isolation', command: null, policy: { text: 'Use unique records.' } } as const
+
+function steppedPlan(
+	opened: ReturnType<typeof store>,
+	options: { target?: string; role?: string; plain?: boolean; secondStep?: boolean } = {}
+) {
+	const request = planRequest()
+	openPlan(opened, actor, {
+		planId,
+		target: targetId,
+		request: { ...request, requirements: request.requirements!.slice(0, 1) },
+	})
+	const original = candidate().tests[0]
+	const assertion = original.assertions[1]
+	const first = {
+		...original,
+		assertions: [],
+		steps: [
+			{
+				id: 'check',
+				body: 'Observe the submitted order.',
+				...(options.target ? { target: options.target } : {}),
+				...(options.role ? { accountRole: { label: options.role } } : {}),
+				assertions: [assertion],
+			},
+		],
+	}
+	savePlan(opened, actor, {
+		planId,
+		candidate: {
+			tests: [
+				first,
+				...(options.plain
+					? [{ ...original, id: 'T2', title: 'Check the account without an explicit role' }]
+					: []),
+				...(options.secondStep ? [{ ...first, id: 'T2', title: 'Closed before interruption' }] : []),
+			],
+			gaps: [],
+		},
+	})
+	return assertion.id
+}
+
+function claimRun(workspace: string, runId: string) {
+	const { workId } = completed(workspace, ['qa', 'execute', runId])
+	const { token } = completed(workspace, ['work', 'claim', workId, '--consumer', 'tester', '--kind', 'human'])
+	const grant = completed(workspace, ['lease', 'request'], undefined, token)
+	assert.equal(grant.lease, 'granted')
+	return { workId, token, grant }
+}
+
+test('Run lease briefs use the claim and instance even when a run ID resembles another environment', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals })
+	target(opened, { targetId: 'backoffice', approvals: testRefusalApprovals })
+	completed(workspace, ['target', 'resource', 'add', 'backoffice', 'local', 'account', 'right'])
+	target(opened, {
+		targetId: 'other',
+		approvals: testRefusalApprovals,
+		leases: { account: { per: 'work', required: true } },
+	})
+	completed(workspace, ['target', 'resource', 'add', 'other', 'local', 'account', 'wrong'])
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	steppedPlan(opened, { target: 'backoffice', role: 'reviewer' })
+	const request = planRequest()
+	openPlan(opened, actor, {
+		planId: 'other-plan',
+		target: 'other',
+		request: { ...request, requirements: request.requirements!.slice(0, 1) },
+	})
+	savePlan(opened, actor, { planId: 'other-plan', candidate: { tests: candidate().tests.slice(0, 1), gaps: [] } })
+	completed(workspace, ['run', 'begin', 'multi', `${planId}@1`, '--build', 'b1'])
+	const { workId, grant } = claimRun(workspace, 'multi')
+	completed(workspace, ['run', 'begin', 'multi-env-1', 'other-plan@1', '--build', 'b1'])
+	const second = claimRun(workspace, 'multi-env-1')
+	assert.notEqual(grant.instances[1].marker, second.grant.marker)
+	const key = { workId, claim: grant.claim, targetId: 'backoffice', instanceId: 'local' }
+	assert.match(runLeaseRules(opened, key, 'T1').join(' '), /reviewer: use leased account right/)
+	assert.match(grant.instances[1].marker, new RegExp(`-${workId}-1-env-1$`))
+	assert.notEqual(grant.instances[0].marker, grant.instances[1].marker)
+})
+
+test('Resume protects the default environment when every assertion is on a secondary target', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals })
+	target(opened, { targetId: 'backoffice', approvals: testRefusalApprovals, reset: isolatedData })
+	steppedPlan(opened, { target: 'backoffice' })
+	completed(workspace, ['run', 'begin', 'default', `${planId}@1`, '--build', 'b1'])
+	const resumed = command(workspace, ['run', 'resume', 'default'])
+	assert.equal(resumed.body.status, 'needs_decision')
+	assert.match(resumed.body.reasons.join(' '), /cannot reset the data of checkout-local\/local/)
+})
+
+test('An interrupted stepped test replays its checks and steps in the next attempt', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals, reset: isolatedData })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	const assertion = steppedPlan(opened, { secondStep: true })
+	completed(workspace, ['run', 'begin', 'replay', `${planId}@1`, '--build', 'b1'])
+	const first = claimRun(workspace, 'replay')
+	const check = ['run', 'check', 'replay', 'T1', assertion, '--observed', '1', '--evidence', '-']
+	const close = ['run', 'close', 'replay', 'T1', '--step', 'check']
+	completed(workspace, check, 'Observation from the first attempt.', first.token)
+	completed(workspace, close, undefined, first.token)
+	completed(
+		workspace,
+		['run', 'check', 'replay', 'T2', assertion, '--observed', '1', '--evidence', '-'],
+		'Closed before restart.',
+		first.token
+	)
+	completed(workspace, ['run', 'close', 'replay', 'T2', '--step', 'check'], undefined, first.token)
+	completed(workspace, ['run', 'close', 'replay', 'T2'], undefined, first.token)
+	completed(workspace, ['work', 'cancel', first.workId, '--reason', 'The tester was interrupted.'])
+	const resumed = completed(workspace, ['run', 'resume', 'replay'])
+	assert.equal(resumed.tests[0].recorded, 0)
+	const second = claimRun(workspace, 'replay')
+	completed(workspace, check, 'Observation from the second attempt.', second.token)
+	completed(workspace, close, undefined, second.token)
+	completed(workspace, ['run', 'close', 'replay', 'T1'], undefined, second.token)
+	completed(workspace, ['work', 'finish'], undefined, second.token)
+	assert.deepEqual(
+		queryRows(workspace, "SELECT attempt FROM run_step_outcomes WHERE test_id = 'T1' ORDER BY attempt"),
+		[{ attempt: 1 }, { attempt: 2 }]
+	)
+	const result = JSON.parse(exportRun(opened, 'replay', 'json')).result
+	assert.equal(result.evidence.length, 2)
+	assert.equal(result.tests[1].steps[0].outcome, 'passed')
+	assert.equal(result.tests[0].steps[0].outcome, 'passed')
+})
+
+test('A skipped step ends the work with its operational reason', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	steppedPlan(opened)
+	completed(workspace, ['run', 'begin', 'skip', `${planId}@1`, '--build', 'b1'])
+	const { token } = claimRun(workspace, 'skip')
+	completed(
+		workspace,
+		['run', 'close', 'skip', 'T1', '--step', 'check', '--outcome', 'not_run', '--reason', 'Fixture unavailable'],
+		undefined,
+		token
+	)
+	completed(workspace, ['run', 'close', 'skip', 'T1'], undefined, token)
+	completed(workspace, ['work', 'finish'], undefined, token)
+	const { result } = completed(workspace, ['run', 'show', 'skip'])
+	assert.equal(result.completion, 'operational_error')
+	assert.match(result.completionReason, /Fixture unavailable/)
+})
+
+test('A plain test can use the required account assigned to another test’s role', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals, leases: { account: { per: 'work', required: true } } })
+	completed(workspace, ['target', 'resource', 'add', targetId, 'local', 'account', 'one', '--facts', 'Read access'])
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	steppedPlan(opened, { role: 'buyer', plain: true })
+	completed(workspace, ['run', 'begin', 'implicit', `${planId}@1`, '--build', 'b1'])
+	const { workId, grant } = claimRun(workspace, 'implicit')
+	const key = { workId, claim: grant.claim, targetId, instanceId: 'local' }
+	assert.match(runLeaseRules(opened, key, 'T2').join(' '), /Leased account: one.*Facts: Read access/)
+	assert.equal(grant.leases.filter((item: { kind: string }) => item.kind === 'account').length, 1)
 })
 
 test('Archive filters plans, targets and instances and stops work until restored', ({ t }) => {

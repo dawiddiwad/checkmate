@@ -63,7 +63,6 @@ import {
 	evidenceSummary,
 	runStepOutcomes,
 	runEvidence,
-	isVerdict,
 	verdictFindings,
 	runGaps,
 	runOutcomes,
@@ -1917,8 +1916,13 @@ export function findingList(store: Store, filters: { planId?: string; open?: boo
 				)
 			: []
 	)
+	const visible = new Set(
+		[...new Set(rows.map(({ run_id }) => run_id))].flatMap((runId) =>
+			verdictFindings(store, runId).map(({ id }) => `${runId}/${id}`)
+		)
+	)
 	return rows
-		.filter((row) => isVerdict(JSON.parse(row.body), runOutcomes(store, row.run_id)))
+		.filter((row) => visible.has(`${row.run_id}/${(JSON.parse(row.body) as Result['findings'][number]).id}`))
 		.map((row) => {
 			const finding = JSON.parse(row.body) as Result['findings'][number]
 			return {

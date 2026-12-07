@@ -604,7 +604,9 @@ export function patchPlan(
 				!patch.request &&
 				!patch.target &&
 				!patch.tests &&
+				!patch.testsOrder &&
 				!patch.gaps &&
+				!patch.gapsOrder &&
 				stored &&
 				!request.requirements?.length
 			)
@@ -619,9 +621,9 @@ export function patchPlan(
 				writer,
 				id,
 				patch,
-				patch.requirements ? candidate.requirements : undefined
+				patch.requirements || patch.requirementsOrder ? candidate.requirements : undefined
 			)
-			if (patch.tests || patch.gaps) {
+			if (patch.tests || patch.gaps || patch.testsOrder?.length || patch.gapsOrder?.length) {
 				const change = storeRevision(
 					store,
 					firstDraft(id, settings.request, settings.target, candidate),
@@ -645,8 +647,11 @@ export function patchPlan(
 			!patch.request &&
 			!patch.target &&
 			!input.reference.includes('@') &&
+			!patch.requirementsOrder &&
 			!patch.tests &&
+			!patch.testsOrder &&
 			!patch.gaps &&
+			!patch.gapsOrder &&
 			storedRules(store, id)?.origin === 'harvested'
 		) {
 			const held = new Set(base.plan.requirements.map(({ id }) => id))
@@ -1029,45 +1034,63 @@ function patchedCandidate(
 ): Required<PlanCandidate> {
 	const candidate = planCandidate(structuredClone(plan))
 	return {
-		requirements: patchList(candidate.requirements, patch.requirements, 'requirement', (item, id, change) =>
-			item ? { ...item, ...change } : { id, ...newFields(`requirement ${id}`, change, ['text', 'source']) }
+		requirements: patchList(
+			candidate.requirements,
+			patch.requirements,
+			'requirement',
+			(item, id, change) =>
+				item ? { ...item, ...change } : { id, ...newFields(`requirement ${id}`, change, ['text', 'source']) },
+			patch.requirementsOrder
 		),
-		tests: patchList(candidate.tests, patch.tests, 'test', (item, id, change) => {
-			const { assertions, ...fields } = change
-			const test = item
-				? { ...item, ...fields }
-				: {
-						id,
-						assertions: [],
-						...newFields(
-							`test ${id}`,
-							fields,
-							['title', 'requirementIds', 'capability', 'operations', 'action'],
-							{ dependsOn: [], preconditions: [] }
-						),
-					}
-			test.assertions = patchList(test.assertions, assertions, `assertion in test ${id}`, (old, key, value) =>
-				old
-					? { ...old, ...value }
-					: { id: key, ...newFields(`assertion ${id}.${key}`, value, ['check', 'checkKind']) }
-			)
-			return test
-		}),
-		gaps: patchList(candidate.gaps, patch.gaps, 'gap', (item, id, change) =>
-			item
-				? { ...item, ...change }
-				: {
-						id,
-						status: 'open',
-						decisionId: null,
-						...newFields(`gap ${id}`, change, [
-							'severity',
-							'requirementIds',
-							'testIds',
-							'question',
-							'consequence',
-						]),
-					}
+		tests: patchList(
+			candidate.tests,
+			patch.tests,
+			'test',
+			(item, id, change) => {
+				const { assertions, ...fields } = change
+				const test = item
+					? { ...item, ...fields }
+					: {
+							id,
+							assertions: [],
+							...newFields(
+								`test ${id}`,
+								fields,
+								['title', 'requirementIds', 'capability', 'operations', 'action'],
+								{ dependsOn: [], preconditions: [] }
+							),
+						}
+				test.assertions = patchList(test.assertions, assertions, `assertion in test ${id}`, (old, key, value) =>
+					withoutNullFields(
+						old
+							? { ...old, ...value }
+							: { id: key, ...newFields(`assertion ${id}.${key}`, value, ['check', 'checkKind']) }
+					)
+				)
+				return test
+			},
+			patch.testsOrder
+		),
+		gaps: patchList(
+			candidate.gaps,
+			patch.gaps,
+			'gap',
+			(item, id, change) =>
+				item
+					? { ...item, ...change }
+					: {
+							id,
+							status: 'open',
+							decisionId: null,
+							...newFields(`gap ${id}`, change, [
+								'severity',
+								'requirementIds',
+								'testIds',
+								'question',
+								'consequence',
+							]),
+						},
+			patch.gapsOrder
 		),
 	}
 }
@@ -1076,7 +1099,8 @@ export function patchList<T extends { id: string }, C extends object>(
 	items: T[],
 	changes: Record<string, C | null> | undefined,
 	name: string,
-	apply: (item: T | undefined, id: string, change: C) => T
+	apply: (item: T | undefined, id: string, change: C) => T,
+	order?: string[]
 ) {
 	const result = [...items]
 	for (const [id, change] of Object.entries(changes ?? {})) {
@@ -1087,7 +1111,19 @@ export function patchList<T extends { id: string }, C extends object>(
 		} else if (position >= 0) result[position] = apply(result[position], id, change)
 		else result.push(apply(undefined, id, change))
 	}
-	return result
+	if (!order) return result
+	const byId = new Map(result.map((item) => [item.id, item]))
+	requireWellFormed(
+		order.length === result.length && new Set(order).size === order.length && order.every((id) => byId.has(id)),
+		`Give the IDs of all ${name} records exactly once, in the desired order.`
+	)
+	return order.map((id) => byId.get(id)!)
+}
+
+function withoutNullFields<T extends object>(record: T) {
+	return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== null)) as {
+		[Field in keyof T]: Exclude<T[Field], null>
+	}
 }
 
 export function newFields<C extends object>(name: string, change: C, required: string[], defaults: Partial<C> = {}) {

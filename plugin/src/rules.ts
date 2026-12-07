@@ -215,10 +215,16 @@ export function patchRules(store: Store, operationId: string, planId: string, pa
 			!held?.ids.has(id),
 			`Rule ${id} has a stored test, so it belongs to revision ${held?.revision}. Correct it with checkmate plan edit ${planId}@${held?.revision} --patch.`
 		)
-	const rules = patchList(stored.rules, patch.requirements, 'rule', (item, id, change) => {
-		requireWellFormed(!change.metadata, `A derived rule has no metadata: ${id}`)
-		return item ? { ...item, ...change } : { id, ...newFields(`rule ${id}`, change, ['text', 'source']) }
-	}) as Rule[]
+	const rules = patchList(
+		stored.rules,
+		patch.requirements,
+		'rule',
+		(item, id, change) => {
+			requireWellFormed(!change.metadata, `A derived rule has no metadata: ${id}`)
+			return item ? { ...item, ...change } : { id, ...newFields(`rule ${id}`, change, ['text', 'source']) }
+		},
+		patch.requirementsOrder
+	) as Rule[]
 	requireWellFormed(rules.length, `Keep at least one rule of plan ${planId}.`)
 	for (const rule of rules) requireWellFormed(rule.text.trim(), `The rule ${rule.id} needs text.`)
 	const origin = stored.origin === 'harvested' ? 'harvested' : 'corrected'

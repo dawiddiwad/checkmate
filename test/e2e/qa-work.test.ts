@@ -145,7 +145,7 @@ async function prepared(t: SeededContext, reset?: string, data: string[] = []) {
 			'open',
 			'other',
 			'--target',
-			'shop@1',
+			'shop',
 			'--objective',
 			'Check the list.',
 			'--source',

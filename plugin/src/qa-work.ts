@@ -27,6 +27,7 @@ import {
 	runOutcomes,
 	runState,
 	runLeaseReason,
+	type RunRequest,
 } from './runs.ts'
 import { routeOf, ruleTokens, servicesSetting, testerRulesText, workspaceEnv } from './settings.ts'
 import { selectedHarness } from './pi.ts'
@@ -118,7 +119,7 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 		markerId: runId,
 		prepares: true,
 		reset: runProfile(store, run).reset,
-		rules: runProfile(store, run).leases ?? {},
+		rules: (JSON.parse(run.request) as RunRequest).leaseRules,
 	}
 }
 

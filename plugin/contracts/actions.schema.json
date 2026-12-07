@@ -1097,7 +1097,7 @@
 		},
 		"edit_resource": {
 			"title": "Edit resource",
-			"description": "Edit the references and facts of a resource.",
+			"description": "Edit resource references and facts. Set kind or resourceId in the patch to retire and replace the old identity.",
 			"type": "object",
 			"properties": {
 				"targetId": {

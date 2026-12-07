@@ -130,6 +130,26 @@ test('Run start refuses an assertion reader that the pinned tools cannot supply'
 	assert.match(reply.body.reasons.join(' '), /no impossible reader/)
 })
 
+test('A request-only plan accepts request edits without creating its first revision', ({ t }) => {
+	const opened = store(t)
+	target(opened)
+	target(opened, { targetId: 'other' })
+	openPlan(opened, actor, { planId, target: targetId, request: planRequest() })
+	const request = {
+		title: 'Updated request',
+		subject: 'Signed-in checkout',
+		context: { sources: ['updated.md'] },
+		references: ['SHOP-34'],
+		build: 'b2',
+		mode: 'plan',
+	}
+	completed(opened.workspace, ['plan', 'edit', planId, '--patch'], { target: 'other', request })
+	const shown = completed(opened.workspace, ['plan', 'request', planId])
+	for (const [field, value] of Object.entries(request)) assert.deepEqual(shown[field], value)
+	assert.equal(shown.target, 'other@1')
+	assert.deepEqual(queryRows(opened.workspace, 'SELECT revision FROM plan_revisions'), [])
+})
+
 test('Edit target and plan fields through the packaged CLI and retain the prior revisions', ({ t }) => {
 	const opened = store(t)
 	target(opened, { approvals: { plan: 'none', result: 'none' } })
@@ -157,13 +177,46 @@ test('Edit target and plan fields through the packaged CLI and retain the prior 
 		references: ['buyer-secret'],
 	})
 	assert.equal(completed(workspace, ['target', 'resource', 'list', targetId]).resources[0].facts, 'Write access')
+	const renamed = completed(workspace, ['target', 'resource', 'edit', targetId, 'local', 'account', 'buyer'], {
+		kind: 'account-admin',
+		resourceId: 'admin',
+	})
+	assert.equal(renamed.resourceId, 'admin')
+	const resources = completed(workspace, ['target', 'resource', 'list', targetId]).resources
+	assert.deepEqual(
+		resources.map((item: { resourceId: string; retired: boolean }) => [item.resourceId, item.retired]),
+		[
+			['buyer', true],
+			['admin', false],
+		]
+	)
+	assert.equal(resources[1].facts, 'Write access')
 	const references = ['SHOP-12', 'See https://example.test/guide', '', 'SHOP-12']
 	const edited = completed(workspace, ['plan', 'edit', planId, '--patch'], {
 		target: `${targetId}@2`,
 		request: { title: 'Checkout smoke test', references, build: 'b2', mode: 'plan' },
-		tests: { T1: { title: 'Standard total including tax' } },
+		requirementsOrder: ['R3', 'R1', 'R2'],
+		testsOrder: ['T2', 'T1', 'T3'],
+		gapsOrder: ['G2', 'G1'],
+		tests: {
+			T1: {
+				title: 'Standard total including tax',
+				assertions: { A2: { checkKind: 'agent_observation', observe: null, expected: null } },
+			},
+		},
 	})
 	assert.equal(edited.revision, 2)
+	const saved = completed(workspace, ['plan', 'show', planId]).plan
+	for (const [items, ids] of [
+		[saved.requirements, ['R3', 'R1', 'R2']],
+		[saved.tests, ['T2', 'T1', 'T3']],
+		[saved.gaps, ['G2', 'G1']],
+	])
+		assert.deepEqual(
+			items.map((item: { id: string }) => item.id),
+			ids
+		)
+	assert.equal(saved.tests[1].assertions[1].expected, undefined)
 	const request = completed(workspace, ['plan', 'request', planId])
 	assert.deepEqual(
 		[request.title, request.references, request.target, request.build, request.mode],

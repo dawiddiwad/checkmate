@@ -1,4 +1,4 @@
-import type { Actions, Gap, Plan, PlanRequest, Result } from './types.ts'
+import type { Actions, Gap, Plan, PlanRequest, Profile, Result } from './types.ts'
 import type { InstanceRecord } from './targets.ts'
 import actionSchema from '../contracts/actions.schema.json' with { type: 'json' }
 import type { Store } from './store.ts'
@@ -77,6 +77,7 @@ export type RunRow = {
 export type RunRequest = {
 	instance: InstanceRecord
 	planning: PlanRequest
+	leaseRules: NonNullable<Profile['leases']>
 	selectedTestIds: string[]
 	partialExecution: string
 	onNewBlocker: string
@@ -237,7 +238,12 @@ export function runLeaseReason(store: Store, run: RunState, workId: string | und
 	if (run.request.findingsOf) return undefined
 	const { run_id: runId, target_id: targetId, instance_id: instanceId, target_revision: revision } = run.row
 	if (workId !== undefined && readySlot(store, workId, targetId, instanceId)) return undefined
-	if (!instanceRequiresLease(store, targetId, instanceId, targetRevision(store, targetId, revision).profile))
+	if (
+		!instanceRequiresLease(store, targetId, instanceId, {
+			...targetRevision(store, targetId, revision).profile,
+			leases: run.request.leaseRules,
+		})
+	)
 		return undefined
 	return `Run ${runId} is on ${targetId}/${instanceId}, which requires a ready lease. A test of the run is recorded only under a claim that holds that lease.`
 }
@@ -474,6 +480,7 @@ export function insertRun(
 	const request: RunRequest = {
 		instance,
 		planning: planRequest(store, plan.planId).request,
+		leaseRules: targetRevision(store, plan.target.targetId).profile.leases ?? {},
 		selectedTestIds: checked.tests,
 		partialExecution: checked.partial,
 		onNewBlocker,

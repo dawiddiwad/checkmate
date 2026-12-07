@@ -106,8 +106,9 @@ export function chooseBuild(n) {
 	const marks = [...row.querySelectorAll('[data-mark]')]
 	const mark = marks[n - 1]
 	if (!mark) return tell(`The build columns go from 1 to ${marks.length}.`)
-	if (chatNavigator) {
+	if (chatNavigator || !review || state.drawer) {
 		const destination = new URL(row.href)
+		destination.searchParams.set('focus', 'nav')
 		destination.searchParams.set('build', mark.dataset.mark)
 		return location.assign(destination.href)
 	}

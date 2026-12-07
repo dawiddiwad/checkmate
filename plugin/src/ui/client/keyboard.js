@@ -8,12 +8,25 @@ import { glyphHtml } from './format.js'
 import { fieldError } from './forms.js'
 import { pushLayer } from './layers.js'
 import { modifierKeys, moveOn } from './move-on.js'
-import { back, current, deeper, listRows, mark, rowsAt, step } from './navigation.js'
+import {
+	back,
+	current,
+	deeper,
+	foldOf,
+	jumpSection,
+	listRows,
+	mark,
+	openItem,
+	rowsAt,
+	sections,
+	step,
+	stepItem,
+} from './navigation.js'
 import { canChoose } from './navigator.js'
 import { pageForm, pageFormKey } from './page-form.js'
 import { body, chatPage, chatView, review, state } from './page-state.js'
 import { extend, toggleSelect } from './picks.js'
-import { setSay, showHints } from './status-bar.js'
+import { setSay, showHints, tell } from './status-bar.js'
 
 export const keysDialog = document.querySelector('[data-keys]')
 
@@ -26,14 +39,20 @@ function openKeys() {
 
 const arrows = (event) => event.key === 'ArrowUp' || event.key === 'ArrowDown'
 
-const down = (event) => (event.key === 'ArrowDown' ? 1 : -1)
+const rowKeys = (event) => arrows(event) || event.key === 'j' || event.key === 'k'
+
+const down = (event) => (event.key === 'ArrowDown' || event.key === 'j' ? 1 : -1)
+
+const plain = (event) => !event.shiftKey && !event.ctrlKey && !event.metaKey
+
+const editLink = () => document.querySelector('[data-edit-key]')
 
 export const keyTable = [
 	{
 		cap: '↑↓',
-		caps: ['↑', '↓'],
-		help: 'Move the highlight through the rows where you are: the plans, the navigator, the records, the files.',
-		test: (event) => arrows(event) && !event.shiftKey && rowsAt().length > 0,
+		caps: ['↑', '↓', 'J', 'K'],
+		help: 'Move the highlight through the rows where you are: the plans, the navigator, the records, the sections of a page, the files. The highlight crosses the section headings. J moves down and K moves up.',
+		test: (event) => rowKeys(event) && !event.shiftKey && rowsAt().length > 0,
 		run: (event) => step(down(event)),
 		hint: () =>
 			rowsAt().length > (state.level === 'detail' || state.level === 'viewer' ? 1 : 0)
@@ -55,7 +74,7 @@ export const keyTable = [
 	{
 		cap: '→',
 		caps: ['→', 'Enter'],
-		help: 'Go one step deeper: open the plan, enter the list, open the record, view the file. An area of rules expands.',
+		help: 'Go one step deeper: open the plan, enter the list, open the record, view the file. An area of rules or a section of a page expands. Enter on an open section collapses it.',
 		test: (event) => event.key === 'ArrowRight' || event.key === 'Enter',
 		run: deeper,
 		hint: () => {
@@ -65,22 +84,42 @@ export const keyTable = [
 			if (state.level === 'detail') return row.dataset.href ? 'view' : null
 			if (state.level === 'viewer') return null
 			if (row.classList.contains('is-many') || row.querySelector(':scope > .asks')) return 'options'
-			return row.dataset.href ? 'open' : null
+			if (row.dataset.href) return 'open'
+			return foldOf(row) && !foldOf(row).open ? 'expand' : null
 		},
 	},
 	{
 		cap: '←',
 		caps: ['←', 'Esc'],
-		help: 'Go one step back: close the viewer, close the record, return to the navigator, return to the plans. An area collapses. Esc first clears a selection.',
+		help: 'Go one step back: close the viewer, close the record, return to the navigator, return to the plans. An area or a section collapses. Esc first clears a selection.',
 		test: (event) => event.key === 'ArrowLeft' || event.key === 'Escape',
 		run: back,
 		hint: () =>
-			(state.level === 'list' && review) ||
-			state.level === 'detail' ||
-			state.level === 'viewer' ||
-			body.dataset.back
-				? 'back'
-				: null,
+			state.level === 'list' && current() && foldOf(current())?.open
+				? 'collapse'
+				: (state.level === 'list' && review) ||
+					  state.level === 'detail' ||
+					  state.level === 'viewer' ||
+					  body.dataset.back
+					? 'back'
+					: null,
+	},
+	{
+		cap: '[ ]',
+		caps: ['[', ']'],
+		help: 'Go to the first row of the previous or next section: a group of the list, a part of the navigator, or a part of the plan page.',
+		test: (event) => (event.key === '[' || event.key === ']') && plain(event) && rowsAt().length > 0,
+		run: (event) => jumpSection(event.key === ']' ? 1 : -1),
+		hint: () =>
+			(state.level === 'list' || state.level === 'nav') && sections().starts.length > 1 ? 'sections' : null,
+	},
+	{
+		cap: 'N P',
+		caps: ['N', 'P'],
+		help: 'On an open item, open the next or previous item of its list. The list and its order stay the same.',
+		test: (event) => (event.key === 'n' || event.key === 'p') && plain(event),
+		run: (event) => stepItem(event.key === 'n' ? 1 : -1),
+		hint: () => (openItem() ? 'next item' : null),
 	},
 	{
 		caps: ['1', '2', '3', '…', '9'],
@@ -116,6 +155,14 @@ export const keyTable = [
 		hint: () => null,
 	},
 	{
+		cap: 'E',
+		caps: ['E'],
+		help: 'Edit the plan, when the page shows Edit plan.',
+		test: (event) => event.key === 'e' && plain(event),
+		run: () => (editLink() ? location.assign(editLink().href) : tell('Nothing to edit here.')),
+		hint: () => null,
+	},
+	{
 		cap: '/',
 		caps: ['/', 'Ctrl+K'],
 		help: 'Find a plan, a defect, or a question, or ask Checkmate. In the find bar, Up and Down move in the results, Enter opens one, Left and Right move the caret, and Esc closes it.',
@@ -148,7 +195,7 @@ function keyCaps(caps) {
 function keysTable() {
 	const row = (entry) =>
 		`<tr><th scope="row"><span class="sc-keyset">${keyCaps(entry.caps)}</span></th><td>${entry.help}</td></tr>`
-	return `<table class="sc-table sc-keys-table">${keyTable.map(row).join('')}<tr><th scope="row" colspan="2" class="sc-keys-sub">In a text field</th></tr>${fieldTable.map(row).join('')}</table><p class="sc-note">Tab moves between the regions: the top bar, the navigator, the list, the record, and the status bar. Inside a region the arrows move. Each action also works with the mouse.</p>`
+	return `<table class="sc-table sc-keys-table">${keyTable.map(row).join('')}<tr><th scope="row" colspan="2" class="sc-keys-sub">In a text field</th></tr>${fieldTable.map(row).join('')}</table><p class="sc-note">Tab and Shift+Tab move between the regions: the navigator, the list, the record, and the status bar. The navigator and the list each keep one stop at the highlighted row, so Tab returns to the same row. Inside a region the arrows move. Each action also works with the mouse.</p>`
 }
 
 export function typingIn(target) {

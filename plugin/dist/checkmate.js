@@ -42510,6 +42510,7 @@ function fold({
   open = false,
   region = "",
   listRegion: listRegion2 = false,
+  row: row2 = false,
   body
 }) {
   const heading3 = html2`${title3}${count2 === null ? "" : html2`<b>${count2}</b>`}`;
@@ -42519,7 +42520,7 @@ function fold({
 		${region ? html2`data-region="${region}"` : ""}
 		${open ? html2`open` : ""}
 	>
-		<summary>
+		<summary ${row2 ? html2`data-row data-key="${key2}" data-label="${typeof title3 === "string" ? title3 : key2}"` : ""}>
 			${headingId === void 0 ? html2`<h2>${heading3}</h2>` : html2`<h2 id="${headingId}">${heading3}</h2>`}${link2}
 		</summary>
 		<div
@@ -51704,7 +51705,13 @@ function claimRow(planId, claim3) {
         attrs: { class: "is-title" }
       }
     ],
-    attrs: { id: claim3.id, "data-key": `claim:${claim3.id}` }
+    attrs: {
+      id: claim3.id,
+      "data-key": `claim:${claim3.id}`,
+      "data-row": true,
+      "data-label": claim3.id,
+      "data-href": `/plans/${planId}?view=all&item=${key2}`
+    }
   });
 }
 function claimsTable(planId, claims) {
@@ -51744,6 +51751,9 @@ function questionsList(planId, questions) {
     (question) => html2`<li data-key="question:${question.id}">
 					<a
 						class="sc-link-row"
+						data-row
+						data-label="${question.id}"
+						data-href="/plans/${planId}?view=all&amp;item=${encodeURIComponent(`q:${question.id}`)}"
 						href="/plans/${planId}?view=all&amp;item=${encodeURIComponent(`q:${question.id}`)}"
 						><span class="sc-c-id">${question.id}</span><span class="sc-c-title">${question.question}</span
 						><span class="sc-link-end"
@@ -51828,7 +51838,12 @@ function explorationsTable(explorations) {
             attrs: { class: "is-num", title: "Reported exploration cost" }
           }
         ],
-        attrs: { "data-key": `exploration:${item.explorationId}` }
+        attrs: {
+          "data-key": `exploration:${item.explorationId}`,
+          "data-row": true,
+          "data-label": item.explorationId,
+          "data-href": `/explorations/${item.explorationId}`
+        }
       })
     ),
     scroll: true
@@ -53487,6 +53502,7 @@ function gapRow(detail, gap) {
   const pending = detail.pendingDecisions.find((item) => item.gapId === gap.id);
   const answerable = gap.status === "open" && !pending && detail.revision === detail.latestRevision;
   const affects = [...gap.requirementIds, ...gap.testIds];
+  const answer2 = `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`;
   const head = html2`<span class="id sc-mono">${gap.id}</span>
 		${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
 		<span class="gap-refs sc-muted"
@@ -53503,15 +53519,22 @@ function gapRow(detail, gap) {
 						<span class="sc-muted">· ${pending.actor} · applies in the next revision</span>
 					</p>` : ""}
 		${answerable ? html2`<p>
-						${formButton({ label: `Answer ${gap.id}`, href: `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`, inline: true })}
+						${formButton({ label: `Answer ${gap.id}`, href: answer2, inline: true, attrs: { "data-option": true } })}
 					</p>` : ""}`;
   if (gap.status === "open")
-    return html2`<li class="gap" id="${gap.id}" data-key="gap:${gap.id}">
+    return html2`<li
+			class="gap"
+			id="${gap.id}"
+			data-key="gap:${gap.id}"
+			data-row
+			data-label="${gap.id}"
+			${answerable ? html2`data-href="${answer2}"` : ""}
+		>
 			<div class="gap-h">${head}</div>
 			<p class="gap-q">${gap.question}</p>
 			${content}
 		</li>`;
-  return html2`<li class="gap closed" id="${gap.id}" data-key="gap:${gap.id}">
+  return html2`<li class="gap closed" id="${gap.id}" data-key="gap:${gap.id}" data-row data-label="${gap.id}">
 		<details data-open-key="gap:${gap.id}">
 			<summary>
 				<span class="gap-h">${head}</span>
@@ -53549,7 +53572,12 @@ function runsTable(detail) {
           runStatus2(run2),
           { content: time(run2.startedAt), attrs: { class: "is-muted" } }
         ],
-        attrs: { "data-key": `run:${run2.runId}` }
+        attrs: {
+          "data-key": `run:${run2.runId}`,
+          "data-row": true,
+          "data-label": run2.runId,
+          "data-href": `/runs/${run2.runId}`
+        }
       })
     ),
     scroll: true
@@ -53569,7 +53597,12 @@ function requirementsTable(plan) {
           html2`${ids(coverage2?.testIds ?? [], (id2) => html2`<a class="sc-mono" href="#${id2}">${id2}</a>`)}`,
           coverage2 ? statusMark({ state: coverage2.status }) : ""
         ],
-        attrs: { id: requirement.id }
+        attrs: {
+          id: requirement.id,
+          "data-key": `requirement:${requirement.id}`,
+          "data-row": true,
+          "data-label": requirement.id
+        }
       });
     }),
     scroll: true
@@ -53582,7 +53615,13 @@ function decisionsList(plan) {
     columns: ["Gap", "Kind", "Decision", "By"],
     rows: plan.decisions.map(
       (decision) => tableRow({
-        attrs: { title: decision.id },
+        attrs: {
+          title: decision.id,
+          "data-key": `decision:${decision.id}`,
+          "data-row": true,
+          "data-label": decision.id,
+          "data-href": `#${decision.gapId}`
+        },
         cells: [
           html2`<a class="sc-mono" href="#${decision.gapId}">${decision.gapId}</a>`,
           statusMark({ state: decision.kind }),
@@ -53645,7 +53684,13 @@ function planHistoryList(store, detail, all2) {
   return html2`<div class="history-wrap" data-history>
 		<ol class="history${hidden5 ? " clipped" : ""}">
 			${shown3.map(
-    (item, index2) => html2`<li class="sc-ver${item.revision === detail.revision ? " is-cur" : ""}">
+    (item, index2) => html2`<li
+						class="sc-ver${item.revision === detail.revision ? " is-cur" : ""}"
+						data-row
+						data-key="revision:${item.revision}"
+						data-label="${detail.planId}@${item.revision}"
+						${item.revision === detail.revision ? "" : html2`data-href="/plans/${detail.planId}@${item.revision}"`}
+					>
 						<details ${index2 === 0 ? html2`open` : ""} data-open-key="revision:${item.revision}">
 							<summary class="sc-ver-h">
 								<span class="sc-ver-id">${detail.planId}@${item.revision}</span>
@@ -53938,7 +53983,18 @@ function linksSection(store, planId) {
 }
 function recordSection(id2, title3, count2, body, open, region = "", link2 = "") {
   if (count2 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
-  return fold({ key: `section:${id2}`, title: title3, headingId: `${id2}-h`, bodyId: id2, link: link2, count: count2, open, region, body });
+  return fold({
+    key: `section:${id2}`,
+    title: title3,
+    headingId: `${id2}-h`,
+    bodyId: id2,
+    link: link2,
+    count: count2,
+    open,
+    region,
+    row: true,
+    body
+  });
 }
 function section(id2, title3, count2, body, region = "", link2 = "") {
   if (count2 === 0) return html2`<div id="${id2}" ${region ? html2`data-region="${region}"` : ""} hidden></div>`;
@@ -53960,7 +54016,13 @@ function rulesTable(review) {
     columns: ["Rule", "Name", { label: "Tests", attrs: { class: "is-num" } }, ...board2.builds],
     rows: board2.rows.map(
       (row2) => tableRow({
-        attrs: { class: row2.id === outside ? "is-dim" : void 0 },
+        attrs: {
+          class: row2.id === outside ? "is-dim" : void 0,
+          "data-key": `rule:${row2.id}`,
+          "data-row": true,
+          "data-label": row2.id === outside ? "Outside the rules" : row2.id,
+          "data-href": `/plans/${review.planId}?view=${encodeURIComponent(`rule:${row2.id}`)}&focus=list`
+        },
         cells: [
           { content: row2.id === outside ? "Out" : row2.id, attrs: { class: "is-mono" } },
           row2.text,
@@ -53979,7 +54041,13 @@ function testsTable(detail) {
     columns: ["Test", "Name", "Requirements", "Readiness", "Checks"],
     rows: plan.tests.map(
       (test) => tableRow({
-        attrs: { class: test.readiness === "blocked" ? "is-block" : void 0 },
+        attrs: {
+          class: test.readiness === "blocked" ? "is-block" : void 0,
+          "data-key": `test-row:${test.id}`,
+          "data-row": true,
+          "data-label": test.id,
+          "data-href": `#${test.id}`
+        },
         cells: [
           { content: html2`<a href="#${test.id}">${test.id}</a>`, attrs: { class: "is-mono" } },
           { content: test.title, attrs: { class: "is-title" } },
@@ -54029,7 +54097,7 @@ function planPage(store, context2, planId, revision, state = null, allHistory = 
   const approving = detail.approval.state === "pending" || detail.approval.state === "rejected";
   const versions = planHistory(store, planId).length;
   const actions2 = html2`${downloadMenu({ label: "Export", base: `/plans/${subject}/export`, note: "The HTML export is print-ready. Open it and print to PDF." })}
-	${latest ? formButton({ label: "Edit plan", href: `/plans/${subject}/edit`, inline: true }) : ""}`;
+	${latest ? formButton({ label: "Edit plan", href: `/plans/${subject}/edit`, inline: true, attrs: { "data-edit-key": true } }) : ""}`;
   const editLink = (hash) => latest ? html2`<a class="sc-h-link" href="/plans/${subject}/edit#${hash}">Edit</a>` : "";
   const rules = ruleBoard(review).rows.filter((row2) => row2.id !== outside).length;
   const tabs2 = jumpLinks({
@@ -54075,7 +54143,7 @@ function planPage(store, context2, planId, revision, state = null, allHistory = 
 			<section class="sc-sec" aria-labelledby="record-h">
 				<h2 class="sc-sec-h" id="record-h">Record</h2>
 				<div class="sc-stack is-tight">
-					${approving ? "" : fold({ key: "section:approval", title: "Approval", body: approval })}
+					${approving ? "" : fold({ key: "section:approval", title: "Approval", row: true, body: approval })}
 					${recordSection("rules", "Rules and builds", rules, rulesTable(review), approving)}
 					${recordSection(
     "tests",
@@ -54086,6 +54154,7 @@ function planPage(store, context2, planId, revision, state = null, allHistory = 
       key: "section:test-steps",
       title: "Steps and checks of each test",
       headingId: "test-steps",
+      row: true,
       count: null,
       open: approving,
       body: html2`<div class="sc-stack">

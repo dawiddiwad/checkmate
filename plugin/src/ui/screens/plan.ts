@@ -150,6 +150,7 @@ function gapRow(detail: Detail, gap: Gap) {
 	const pending = detail.pendingDecisions.find((item) => item.gapId === gap.id)
 	const answerable = gap.status === 'open' && !pending && detail.revision === detail.latestRevision
 	const affects = [...gap.requirementIds, ...gap.testIds]
+	const answer = `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`
 	const head = html`<span class="id sc-mono">${gap.id}</span>
 		${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
 		<span class="gap-refs sc-muted"
@@ -176,17 +177,24 @@ function gapRow(detail: Detail, gap: Gap) {
 		${
 			answerable
 				? html`<p>
-						${formButton({ label: `Answer ${gap.id}`, href: `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`, inline: true })}
+						${formButton({ label: `Answer ${gap.id}`, href: answer, inline: true, attrs: { 'data-option': true } })}
 					</p>`
 				: ''
 		}`
 	if (gap.status === 'open')
-		return html`<li class="gap" id="${gap.id}" data-key="gap:${gap.id}">
+		return html`<li
+			class="gap"
+			id="${gap.id}"
+			data-key="gap:${gap.id}"
+			data-row
+			data-label="${gap.id}"
+			${answerable ? html`data-href="${answer}"` : ''}
+		>
 			<div class="gap-h">${head}</div>
 			<p class="gap-q">${gap.question}</p>
 			${content}
 		</li>`
-	return html`<li class="gap closed" id="${gap.id}" data-key="gap:${gap.id}">
+	return html`<li class="gap closed" id="${gap.id}" data-key="gap:${gap.id}" data-row data-label="${gap.id}">
 		<details data-open-key="gap:${gap.id}">
 			<summary>
 				<span class="gap-h">${head}</span>
@@ -228,7 +236,12 @@ function runsTable(detail: Detail) {
 					runStatus(run),
 					{ content: time(run.startedAt), attrs: { class: 'is-muted' } },
 				],
-				attrs: { 'data-key': `run:${run.runId}` },
+				attrs: {
+					'data-key': `run:${run.runId}`,
+					'data-row': true,
+					'data-label': run.runId,
+					'data-href': `/runs/${run.runId}`,
+				},
 			})
 		),
 		scroll: true,
@@ -249,7 +262,12 @@ function requirementsTable(plan: Plan) {
 					html`${ids(coverage?.testIds ?? [], (id) => html`<a class="sc-mono" href="#${id}">${id}</a>`)}`,
 					coverage ? statusMark({ state: coverage.status }) : '',
 				],
-				attrs: { id: requirement.id },
+				attrs: {
+					id: requirement.id,
+					'data-key': `requirement:${requirement.id}`,
+					'data-row': true,
+					'data-label': requirement.id,
+				},
 			})
 		}),
 		scroll: true,
@@ -265,7 +283,13 @@ function decisionsList(plan: Plan) {
 					columns: ['Gap', 'Kind', 'Decision', 'By'],
 					rows: plan.decisions.map((decision) =>
 						tableRow({
-							attrs: { title: decision.id },
+							attrs: {
+								title: decision.id,
+								'data-key': `decision:${decision.id}`,
+								'data-row': true,
+								'data-label': decision.id,
+								'data-href': `#${decision.gapId}`,
+							},
 							cells: [
 								html`<a class="sc-mono" href="#${decision.gapId}">${decision.gapId}</a>`,
 								statusMark({ state: decision.kind }),
@@ -339,7 +363,13 @@ export function planHistoryList(store: Store, detail: Detail, all: boolean) {
 		<ol class="history${hidden ? ' clipped' : ''}">
 			${shown.map(
 				(item, index) =>
-					html`<li class="sc-ver${item.revision === detail.revision ? ' is-cur' : ''}">
+					html`<li
+						class="sc-ver${item.revision === detail.revision ? ' is-cur' : ''}"
+						data-row
+						data-key="revision:${item.revision}"
+						data-label="${detail.planId}@${item.revision}"
+						${item.revision === detail.revision ? '' : html`data-href="/plans/${detail.planId}@${item.revision}"`}
+					>
 						<details ${index === 0 ? html`open` : ''} data-open-key="revision:${item.revision}">
 							<summary class="sc-ver-h">
 								<span class="sc-ver-id">${detail.planId}@${item.revision}</span>
@@ -707,7 +737,18 @@ function recordSection(
 	link: Html | '' = ''
 ) {
 	if (count === 0) return html`<div id="${id}" ${region ? html`data-region="${region}"` : ''} hidden></div>`
-	return fold({ key: `section:${id}`, title, headingId: `${id}-h`, bodyId: id, link, count, open, region, body })
+	return fold({
+		key: `section:${id}`,
+		title,
+		headingId: `${id}-h`,
+		bodyId: id,
+		link,
+		count,
+		open,
+		region,
+		row: true,
+		body,
+	})
 }
 
 function section(
@@ -738,7 +779,13 @@ function rulesTable(review: Review) {
 		columns: ['Rule', 'Name', { label: 'Tests', attrs: { class: 'is-num' } }, ...board.builds],
 		rows: board.rows.map((row) =>
 			tableRow({
-				attrs: { class: row.id === outside ? 'is-dim' : undefined },
+				attrs: {
+					class: row.id === outside ? 'is-dim' : undefined,
+					'data-key': `rule:${row.id}`,
+					'data-row': true,
+					'data-label': row.id === outside ? 'Outside the rules' : row.id,
+					'data-href': `/plans/${review.planId}?view=${encodeURIComponent(`rule:${row.id}`)}&focus=list`,
+				},
 				cells: [
 					{ content: row.id === outside ? 'Out' : row.id, attrs: { class: 'is-mono' } },
 					row.text,
@@ -758,7 +805,13 @@ function testsTable(detail: Detail) {
 		columns: ['Test', 'Name', 'Requirements', 'Readiness', 'Checks'],
 		rows: plan.tests.map((test) =>
 			tableRow({
-				attrs: { class: test.readiness === 'blocked' ? 'is-block' : undefined },
+				attrs: {
+					class: test.readiness === 'blocked' ? 'is-block' : undefined,
+					'data-key': `test-row:${test.id}`,
+					'data-row': true,
+					'data-label': test.id,
+					'data-href': `#${test.id}`,
+				},
 				cells: [
 					{ content: html`<a href="#${test.id}">${test.id}</a>`, attrs: { class: 'is-mono' } },
 					{ content: test.title, attrs: { class: 'is-title' } },
@@ -834,7 +887,7 @@ export function planPage(
 	const approving = detail.approval.state === 'pending' || detail.approval.state === 'rejected'
 	const versions = planHistory(store, planId).length
 	const actions = html`${downloadMenu({ label: 'Export', base: `/plans/${subject}/export`, note: 'The HTML export is print-ready. Open it and print to PDF.' })}
-	${latest ? formButton({ label: 'Edit plan', href: `/plans/${subject}/edit`, inline: true }) : ''}`
+	${latest ? formButton({ label: 'Edit plan', href: `/plans/${subject}/edit`, inline: true, attrs: { 'data-edit-key': true } }) : ''}`
 	const editLink = (hash: string) =>
 		latest ? html`<a class="sc-h-link" href="/plans/${subject}/edit#${hash}">Edit</a>` : ''
 	const rules = ruleBoard(review).rows.filter((row) => row.id !== outside).length
@@ -883,7 +936,7 @@ export function planPage(
 			<section class="sc-sec" aria-labelledby="record-h">
 				<h2 class="sc-sec-h" id="record-h">Record</h2>
 				<div class="sc-stack is-tight">
-					${approving ? '' : fold({ key: 'section:approval', title: 'Approval', body: approval })}
+					${approving ? '' : fold({ key: 'section:approval', title: 'Approval', row: true, body: approval })}
 					${recordSection('rules', 'Rules and builds', rules, rulesTable(review), approving)}
 					${recordSection(
 						'tests',
@@ -894,6 +947,7 @@ export function planPage(
 							key: 'section:test-steps',
 							title: 'Steps and checks of each test',
 							headingId: 'test-steps',
+							row: true,
 							count: null,
 							open: approving,
 							body: html`<div class="sc-stack">

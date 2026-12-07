@@ -1,3 +1,4 @@
+import { createRecordFolder } from './record-folders.ts'
 import type { Store } from './store.ts'
 import type { Exploration, Plan, PlanRequest } from './types.ts'
 import type { InstanceRecord } from './targets.ts'
@@ -14,7 +15,7 @@ import { requireNoBuildWait } from './plan-mode.ts'
 import { explorationRules, planRules } from './rules.ts'
 import type { Claim } from './journal.ts'
 import { addPlanBuild, explorationRow, journal, planClaims, planQuestions } from './journal.ts'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { requireActive } from './record-state.ts'
 
@@ -221,7 +222,7 @@ function writeKnownState(store: Store, planId: string, explorationId: string, bu
 	if (!store.committed) throw new Error('An exploration is opened only inside a write.')
 	store.committed.push(() => {
 		if (!one(store, 'SELECT 1 FROM explorations WHERE exploration_id = ?', explorationId)) return
-		mkdirSync(join(store.workspace, workFolder(explorationId)), { recursive: true })
+		createRecordFolder(store.workspace, workFolder(explorationId), 'exploration')
 		writeFileSync(join(store.workspace, path), text)
 	})
 	return { path, answerIds }
@@ -263,6 +264,11 @@ export function insertExploration(
 	const instance = runInstance(store, target.profile.targetId, input.instance, build)
 	if (pin?.planId === planId && pin.instance === instance.instanceId) instance.entries = pin.entries
 	const explorationId = input.explorationId ?? nextExplorationId(store)
+	if (!store.committed) throw new Error('An exploration is opened only inside a write.')
+	store.committed.push(() => {
+		if (one(store, 'SELECT 1 FROM explorations WHERE exploration_id = ?', explorationId))
+			createRecordFolder(store.workspace, workFolder(explorationId), 'exploration')
+	})
 	const revision = latestRevision(store, planId)
 	const charter = charterOf(
 		store,

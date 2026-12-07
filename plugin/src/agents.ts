@@ -641,7 +641,7 @@ function liveSession(store: Store, token: string, host: string) {
 }
 
 function ownedFile(workspace: string, workId: string, claim: number) {
-	return join(workspace, '.checkmate', 'tmp', 'owned', `${workId}.${claim}`)
+	return join(workspace, '.checkmate', 'runtime', 'owned', `${workId}.${claim}`)
 }
 
 // The first step of the host session claims the work of the phase in one write. The claim stores the digest

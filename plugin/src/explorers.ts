@@ -1,3 +1,4 @@
+import { ownsRecordFolder } from './record-folders.ts'
 import type { Reply, Store } from './store.ts'
 import type { Actions, Exploration, Profile, Verification, WorkQaExplore } from './types.ts'
 import type { ChildContext, ChildCall, Env } from './sessions.ts'
@@ -453,7 +454,8 @@ export function keepToolFolders(store: Store, explorationId: string) {
 
 export function removeWork(store: Store, explorationId: string) {
 	keepToolFolders(store, explorationId)
-	rmSync(join(store.workspace, workFolder(explorationId)), { recursive: true, force: true })
+	if (ownsRecordFolder(store.workspace, workFolder(explorationId), 'exploration'))
+		rmSync(join(store.workspace, workFolder(explorationId)), { recursive: true, force: true })
 	rmSync(join(store.workspace, '.checkmate', 'tmp', `explore-${explorationId}.log`), { force: true })
 	removeIfEmpty(join(store.workspace, '.checkmate', 'work'))
 	removeIfEmpty(join(store.workspace, '.checkmate', 'tmp'))

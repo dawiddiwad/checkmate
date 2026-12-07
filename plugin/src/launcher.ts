@@ -1,3 +1,4 @@
+import { createRecordFolder } from './record-folders.ts'
 import type { Status, Store } from './store.ts'
 import type { Profile } from './types.ts'
 import type { Test } from './contracts.ts'
@@ -10,7 +11,7 @@ import { rejectionLines } from './views.ts'
 import type { Harness } from './pi.ts'
 import { piArgs, piResult, piSavedModelEnv, resolvePiModelArgsHeld } from './pi.ts'
 import { discoverModelCatalog, effortArgs, resolvedEffort } from './model-catalog.ts'
-import { planTools } from './plans.ts'
+import { executionToolNames, planTools } from './plans.ts'
 import { checkRequest, plannedRequest } from './routes.ts'
 import { hold, runHeld, signalHeld } from './processes.ts'
 import { savedModel, workspaceEnv, type SavedModel } from './settings.ts'
@@ -26,10 +27,8 @@ import { entriesWords, entryNoun } from './targets.ts'
 import {
 	filled,
 	observeFromRule,
-	recipes,
 	recipesFor,
 	testerEnvironment,
-	testerTools,
 	recipeFilesFor,
 	type Recipe,
 	type SessionValues,
@@ -67,7 +66,7 @@ import { shellWord } from './contracts.ts'
 import { entryText } from './briefs.ts'
 import { runProfile, startedRun } from './qa-work.ts'
 import { spawn } from 'node:child_process'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 export const stages = ['setup', 'plan', 'revise', 'execute'] as const
@@ -469,13 +468,7 @@ function lastOperation(store: Store) {
 // has no recipe. A delegated worker gets one recipe of each capability; Checkmate attaches the server of a recipe of
 // kind mcp.
 function toolNames(workspace: string, execution: Pick<Execution, 'planRequest' | 'profile'>) {
-	const kindOf = (name: string) => recipes(workspace).find((recipe) => recipe.name === name)?.kind ?? 'cli'
-	const tools = planTools(execution.planRequest, execution.profile)
-	return testerTools(
-		workspace,
-		tools.filter((tool) => tool.kind === kindOf(tool.name)).map((tool) => tool.name),
-		true
-	)
+	return executionToolNames(workspace, execution.planRequest, execution.profile)
 }
 
 function workerServers(workspace: string, execution: Execution, pluginRoot: string) {
@@ -1055,7 +1048,7 @@ async function executeStage(run: Stagework) {
 		}
 	})
 	// A run that a link began has no evidence folder yet: the link writes no file in the write of its trigger.
-	mkdirSync(join(workspace, evidenceDirectory(subject)), { recursive: true })
+	createRecordFolder(workspace, evidenceDirectory(subject), 'run')
 	const notes: string[] = []
 	let stopped: Error | undefined
 	const order = withStore(workspace, (store) => testOrder(runState(store, subject)))
@@ -1352,7 +1345,7 @@ function finish(run: Stagework, reply: Record<string, unknown>) {
 	if (run.stage !== 'execute') return
 	const store = openReadOnlyStore(run.workspace)
 	try {
-		removeTemporaryDirectory(store, run.work.subject)
+		removeTemporaryDirectory(store, run.work.subject, 'run')
 	} finally {
 		closeStore(store)
 	}

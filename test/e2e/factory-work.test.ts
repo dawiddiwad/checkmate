@@ -746,7 +746,7 @@ test('F5 F6: the debt of a Factory grant is its cleanup — no cleanup while a p
 	const first = await explore('p1')
 	const token = claim(first.workId)
 	await prepared(token)
-	const owned = join(workspace, '.checkmate', 'tmp', 'owned')
+	const owned = join(workspace, '.checkmate', 'runtime', 'owned')
 	mkdirSync(owned, { recursive: true })
 	const record = join(owned, `${first.workId}.1`)
 	writeFileSync(record, JSON.stringify({ owner: randomBytes(8).toString('hex'), seen: [] }))

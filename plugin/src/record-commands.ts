@@ -1,10 +1,9 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { requireChoice, requireCondition, requireIdentifier } from './contracts.ts'
-import { workFolder } from './explorations.ts'
+import { recordFolders } from './record-folders.ts'
 import { explorationState } from './explorers.ts'
 import { runningExploration } from './views.ts'
-import { evidenceDirectory } from './runs.ts'
 import { planClaims } from './journal.ts'
 import { instanceHolds } from './leases.ts'
 import { archived, recordId } from './record-state.ts'
@@ -316,36 +315,32 @@ function deletion(store: Store, key: RecordKey, at: string) {
 		]),
 	]
 	byIds(['work_event_costs'], 'source_operation_id', operations)
-	const files = [
-		...[...new Set([...runs, ...explorations, ...work])].map((id) =>
-			workFolder(requireIdentifier(id, 'work directory'))
-		),
-		...runs.map((id) => evidenceDirectory(requireIdentifier(id, 'run directory'))),
-	].filter((path) => existsSync(join(store.workspace, path)))
+	const files = recordFolders(store.workspace)
+		.filter(
+			(folder) =>
+				!recordExists(store, folder) ||
+				{ run: runs, exploration: explorations, work }[folder.owner].includes(folder.id)
+		)
+		.map(({ path }) => path)
 	return { selections, files, plans, runs, explorations, work, leases, blobs, affected, instances, operations }
 }
 
-export function removeOrphanRecordFolders(store: Store) {
-	const keep = new Set(
-		all<{ id: string }>(
-			store,
-			'SELECT run_id AS id FROM runs UNION SELECT exploration_id FROM explorations UNION SELECT work_id FROM work'
-		).map(({ id }) => id)
-	)
-	const setup = new Set(
-		all<{ id: string }>(store, "SELECT 'setup-' || target_id AS id FROM target_requests").map(({ id }) => id)
-	)
-	const infrastructure = new Set(['hooks', 'owned', 'runners'])
+function recordExists(store: Store, folder: ReturnType<typeof recordFolders>[number]) {
+	const definitions = {
+		run: ['runs', 'run_id'],
+		exploration: ['explorations', 'exploration_id'],
+		work: ['work', 'work_id'],
+	}
+	const [table, column] = definitions[folder.owner]
+	return Boolean(one(store, 'SELECT 1 FROM ' + table + ' WHERE ' + column + ' = ?', folder.id))
+}
+
+export function removeOrphanRecordFolders(store: Store, paths?: string[]) {
 	const removed: string[] = []
-	for (const area of ['work', 'tmp']) {
-		const root = join(store.workspace, '.checkmate', area)
-		if (!existsSync(root)) continue
-		for (const entry of readdirSync(root, { withFileTypes: true })) {
-			if (!entry.isDirectory() || keep.has(entry.name)) continue
-			if (area === 'tmp' && (infrastructure.has(entry.name) || setup.has(entry.name))) continue
-			rmSync(join(root, entry.name), { recursive: true, force: true })
-			removed.push(join('.checkmate', area, entry.name))
-		}
+	for (const folder of recordFolders(store.workspace)) {
+		if ((paths && !paths.includes(folder.path)) || recordExists(store, folder)) continue
+		rmSync(join(store.workspace, folder.path), { recursive: true, force: true })
+		removed.push(folder.path)
 	}
 	return removed
 }
@@ -409,10 +404,10 @@ function requireDeletable(store: Store, removal: ReturnType<typeof deletion>, at
 	requireCondition(!holds.length, holds.join(' '))
 }
 
-export function recoverFolders(store: Store) {
+export function recoverFolders(store: Store, paths?: string[]) {
 	store.db.exec('BEGIN IMMEDIATE')
 	try {
-		return removeOrphanRecordFolders(store)
+		return removeOrphanRecordFolders(store, paths)
 	} finally {
 		store.db.exec('COMMIT')
 	}
@@ -435,7 +430,6 @@ export function deleteRecord(store: Store, actor: string | undefined, input: Rec
 			store.db.exec('ROLLBACK')
 		}
 	}
-	recoverFolders(store)
 	const reply = write(
 		store,
 		{ actor, command: input.kind + ' delete', subject: input.id, input },
@@ -455,7 +449,7 @@ export function deleteRecord(store: Store, actor: string | undefined, input: Rec
 		}
 	)
 	try {
-		recoverFolders(store)
+		if (reply.status === 'completed') recoverFolders(store, reply.data.files as string[])
 	} catch (error) {
 		reply.reasons.push('Records were deleted. Run checkmate work recover to retry file removal: ' + String(error))
 	}

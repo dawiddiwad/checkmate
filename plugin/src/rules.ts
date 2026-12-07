@@ -216,7 +216,7 @@ export function patchRules(store: Store, operationId: string, planId: string, pa
 			`Rule ${id} has a stored test, so it belongs to revision ${held?.revision}. Correct it with checkmate plan edit ${planId}@${held?.revision} --patch.`
 		)
 	const rules = patchList(
-		stored.rules,
+		patch.requirementsOrder ? planRules(store, planId).rules : stored.rules,
 		patch.requirements,
 		'rule',
 		(item, id, change) => {

@@ -472,7 +472,7 @@ test('L4: an expired claim with a prepare hook, a process record, or an owed cle
 	// The claim must outlive the lease request on a loaded machine. The case then waits for its stored expiry.
 	const lostClaim = claimed(lost.workId, 10)
 	await granted(lostClaim.token)
-	const owned = join(workspace, '.checkmate', 'tmp', 'owned')
+	const owned = join(workspace, '.checkmate', 'runtime', 'owned')
 	mkdirSync(owned, { recursive: true })
 	writeFileSync(join(owned, `${lost.workId}.1`), JSON.stringify({ owner: randomBytes(8).toString('hex'), seen: [] }))
 	writeFileSync(join(workspace, 'cleanup.fail'), '')

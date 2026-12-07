@@ -484,6 +484,17 @@ test('A step run waits without a partial grant and records outcomes under its pi
 	assert.match(junit, /step.outage.status" value="failed"/)
 	assert.match(junit, /step.revisit.status" value="passed"/)
 	assert.match(junit, /step.review.assertion.visible/)
+	const report = JSON.parse(exportRun(opened, 'steps', 'json'))
+	assert.deepEqual(
+		report.result.tests[0].steps.find((step: { stepId: string }) => step.stepId === 'review').environment,
+		{
+			targetId: 'backoffice',
+			targetRevision: 1,
+			targetSha256: completed(workspace, ['target', 'show', 'backoffice@1']).sha256,
+			instanceId: 'local',
+			build: 'b1',
+		}
+	)
 	const shown = completed(workspace, ['run', 'show', 'steps'])
 	assert.equal(
 		shown.tests[0].assertions.find((item: { stepId: string }) => item.stepId === 'review').evidence[0].environment
@@ -678,6 +689,9 @@ test('A step can name an archived environment in the draft and run start explain
 	})
 	const started = completed(workspace, args)
 	assert.equal(started.runId, 'review')
+	completed(workspace, ['target', 'instance', 'edit', 'backoffice', 'local'], {
+		entries: { different: 'For later runs only.' },
+	})
 	const resumed = command(workspace, ['run', 'resume', 'review'])
 	assert.equal(resumed.body.status, 'needs_decision')
 	assert.match(resumed.body.reasons.join(' '), /cannot reset the data of backoffice\/local/)

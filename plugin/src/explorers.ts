@@ -1,3 +1,4 @@
+import { createRecordFolder, ownsRecordFolder } from './record-folders.ts'
 import type { Reply, Store } from './store.ts'
 import type { Actions, Exploration, Profile, Verification, WorkQaExplore } from './types.ts'
 import type { ChildContext, ChildCall, Env } from './sessions.ts'
@@ -85,7 +86,7 @@ import {
 	verifierRepairPrompt,
 } from './briefs.ts'
 import { checkedRules, ruleSources, rulesNeeded, saveRules } from './rules.ts'
-import { dataFlags, findInstance, targetRevision } from './targets.ts'
+import { dataFlags, targetRevision } from './targets.ts'
 import { dataRules, markerFor, requireDataFor } from './resets.ts'
 import { awaitLease, leaseRules, testerLimit } from './leases.ts'
 import { bornOf, endHeld, hold } from './processes.ts'
@@ -347,6 +348,7 @@ function toolIdentity(marker: string, explorer: string) {
 
 function explorerWork(store: Store, explorationId: string, explorer: string, launch: Launch) {
 	const folder = workFolder(explorationId, explorer)
+	createRecordFolder(store.workspace, workFolder(explorationId), 'exploration')
 	mkdirSync(join(store.workspace, folder), { recursive: true })
 	const others = explorerNames(launch.explorers).filter((name) => name !== explorer)
 	const { session, dataPrefix } = launch.toolIdentities[explorer]
@@ -453,7 +455,8 @@ export function keepToolFolders(store: Store, explorationId: string) {
 
 export function removeWork(store: Store, explorationId: string) {
 	keepToolFolders(store, explorationId)
-	rmSync(join(store.workspace, workFolder(explorationId)), { recursive: true, force: true })
+	if (ownsRecordFolder(store.workspace, workFolder(explorationId), 'exploration'))
+		rmSync(join(store.workspace, workFolder(explorationId)), { recursive: true, force: true })
 	rmSync(join(store.workspace, '.checkmate', 'tmp', `explore-${explorationId}.log`), { force: true })
 	removeIfEmpty(join(store.workspace, '.checkmate', 'work'))
 	removeIfEmpty(join(store.workspace, '.checkmate', 'tmp'))
@@ -768,7 +771,7 @@ function failureHint(launch: Launch, call: ChildCall, testerModel?: string) {
 export function entryValues(store: Store, explorationId: string) {
 	const opened = exploration(store, explorationId)
 	const profile = targetRevision(store, opened.target_id, opened.target_revision).profile
-	const instance = findInstance(store, opened.target_id, opened.instance_id)
+	const instance = opened.charter.instance
 	return profile.entryPoints.map((entry) => ({ ...entry, value: instance.entries[entry.name] ?? '' }))
 }
 
@@ -1123,8 +1126,8 @@ async function mergeReports(store: Store, actor: string, explorationId: string, 
 
 async function deriveRules(store: Store, actor: string, explorationId: string, launch: Launch, env: Env) {
 	const opened = exploration(store, explorationId)
-	if (!rulesNeeded(store, opened.plan_id)) return
-	const sources = ruleSources(store, opened.plan_id)
+	if (!rulesNeeded(store, opened.plan_id, opened.charter.planning)) return
+	const sources = ruleSources(store, opened.plan_id, opened.charter.planning)
 	const names = sources.filter((source) => source.text !== null).map((source) => source.name)
 	const session = randomUUID()
 	const call = (args: string[], prompt: string) => {
@@ -1168,7 +1171,7 @@ async function deriveRules(store: Store, actor: string, explorationId: string, l
 		},
 	}
 	write(store, { actor, command: 'explore rules', subject: explorationId, input: item }, (operationId, at) => {
-		if (checked.rules.length && rulesNeeded(store, opened.plan_id))
+		if (checked.rules.length && rulesNeeded(store, opened.plan_id, opened.charter.planning))
 			saveRules(store, operationId, opened.plan_id, checked.rules, 'derived')
 		addEvent(store, explorationId, item, operationId, at)
 		return { reply: completed(explorationId), subjects: [`exploration:${explorationId}`, `plan:${opened.plan_id}`] }

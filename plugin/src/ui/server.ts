@@ -1,6 +1,6 @@
 import type { Store } from '../store.ts'
 import { recoverPiCosts } from '../pi-session-costs.ts'
-import { closeStore, isBusy, openReadOnlyStore, openStore } from '../store.ts'
+import { closeStore, isBusy, one, openReadOnlyStore, openStore } from '../store.ts'
 import {
 	cancelWork,
 	dispatchWork,
@@ -106,7 +106,7 @@ import { launchPlan } from '../explorers.ts'
 import { maxAreaCharacters, outsideRule, planRules, ticketFile } from '../rules.ts'
 import { ruleMap } from '../rulemap.ts'
 import { requireCondition, requireIdentifier, unusedId, validate } from '../contracts.ts'
-import { actionInput } from '../actions.ts'
+import { actionInput, performAction } from '../actions.ts'
 import { harvestExploration, storableDefects } from '../harvest.ts'
 import { developerText } from '../developer.ts'
 import {
@@ -155,17 +155,11 @@ import { claimPage, explorationPage, explorerFile, explorerFilePage, questionPag
 import { logPage } from './screens/log.ts'
 import { assumedRows, firstRunPage, newChangePage, setupForm } from './screens/new-change.ts'
 import { emptyRecord, permissionPage } from './screens/permission.ts'
-import {
-	candidateFromForm,
-	candidateJson,
-	editPage,
-	emptyField,
-	ownChanges,
-	removedTests,
-} from './screens/plan-edit.ts'
+import { candidateJson, editPage, ownChanges, removedTests, requestEditPage } from './screens/plan-edit.ts'
 import { reviewPage } from './screens/plan-review.ts'
 import { gapPage, planHistoryList, planPage, requestPage } from './screens/plan.ts'
-import { homePage } from './screens/plans.ts'
+import { archivedPage, homePage } from './screens/plans.ts'
+import { targetEditPage } from './screens/target-edit.ts'
 import { cataloguePage } from './screens/catalogue.ts'
 import { invalidRecipePage, recipePage, recipesPage } from './screens/recipes.ts'
 import { runPage } from './screens/run.ts'
@@ -244,6 +238,8 @@ const routes = {
 	report: new RegExp(`^/runs/(${id})/report\\.(html|md|json|junit)$`),
 	evidence: /^\/evidence\/([0-9A-Z]{26})$/,
 	target: new RegExp(`^/settings/targets/(${id})$`),
+	targetEdit: new RegExp(`^/settings/targets/(${id})/edit$`),
+	requestEdit: new RegExp(`^/plans/(${id})/request/edit$`),
 	recipe: new RegExp(`^/settings/recipes/(${id})$`),
 	addInstance: new RegExp(`^/settings/targets/(${id})/instances$`),
 	retireInstance: new RegExp(`^/settings/targets/(${id})/instances/(${id})/retire$`),
@@ -770,6 +766,11 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			)
 		const edit = routes.edit.exec(pathname)
 		if (edit) return render(request, editPage(store, shown, edit[1], Number(edit[2])))
+		const targetEdit = routes.targetEdit.exec(pathname)
+		if (targetEdit) return render(request, targetEditPage(store, shown, targetEdit[1]))
+		const requestEdit = routes.requestEdit.exec(pathname)
+		if (requestEdit) return render(request, requestEditPage(store, shown, requestEdit[1]))
+		if (pathname === '/archived') return render(request, archivedPage(store))
 		const history = routes.history.exec(pathname)
 		if (history) {
 			const detail = planDetail(store, history[1], Number(history[2]))
@@ -2523,10 +2524,9 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const detail = planDetail(store, planId, revision)
 		const base = planCandidate(detail.plan)
 		const removing = form.get('mode') === 'remove' ? (form.get('test') ?? '') : null
-		const mode = form.get('mode') === 'json' || removing !== null ? 'json' : 'form'
 		const sha = form.get('sha') ?? ''
 		const state: EditState = {
-			mode,
+			mode: 'json',
 			candidate: base,
 			json: form.get('json') ?? '',
 			actor: form.get('actor') ?? '',
@@ -2544,23 +2544,16 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			candidate = { ...base, tests: base.tests.filter((test) => test.id !== removing) }
 			state.json = candidateJson(candidate)
 			if (!base.tests.some((test) => test.id === removing)) state.error = `${subject} has no test ${removing}.`
-		} else if (mode === 'json') {
+		} else {
 			try {
 				candidate = JSON.parse(state.json)
 			} catch (error) {
 				state.error = `The JSON is not valid: ${plainMessage(error)}`
 				state.field = 'json'
 			}
-		} else {
-			state.candidate = candidateFromForm(base, form)
-			state.json = candidateJson(state.candidate)
-			candidate = state.candidate
 		}
 		state.removed = removedTests(base, candidate)
 		const rationale = state.rationale.trim()
-		const blank = mode === 'form' ? emptyField(base, form) : null
-		if (blank && !state.error)
-			[state.error, state.field] = [`Fill in ${blank.label}. It cannot be empty.`, blank.name]
 		if (!state.error && !state.removed.length && candidateJson(candidate) === candidateJson(base))
 			return redirect(request.res, `/plans/${subject}`, [
 				...cookies,
@@ -2585,7 +2578,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				return refuse(request, page, cookies)
 			}
 			const fresh = planCandidate(latest.plan)
-			state.unsaved = ownChanges(form, fresh)
+			state.unsaved = ownChanges(form)
 			state.orig = JSON.stringify(fresh)
 			state.candidate = fresh
 			state.json = candidateJson(fresh)
@@ -3016,6 +3009,48 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		})
 	}
 
+	const recordActions = new Map([
+		['/records/plan/edit', 'edit_plan'],
+		['/records/target/edit', 'edit_target'],
+		['/records/instance/edit', 'edit_instance'],
+		['/records/resource/edit', 'edit_resource'],
+		['/records/archive', 'archive_record'],
+		['/records/delete', 'delete_record'],
+	] as const)
+
+	// The records that a refusal of a record action names, with the page of each, so a person can end the hold.
+	function recordHolds(text: string) {
+		const tables = [
+			['work', 'work_id', '/work/', 'Work'],
+			['runs', 'run_id', '/runs/', 'Run'],
+			['explorations', 'exploration_id', '/explorations/', 'Exploration'],
+		] as const
+		const words = [...new Set(text.match(/[A-Za-z0-9][A-Za-z0-9_-]{2,95}/g) ?? [])]
+		const holds = words.flatMap((word) => {
+			const found = tables.find(([table, column]) =>
+				one(store, `SELECT 1 FROM ${table} WHERE ${column} = ?`, word)
+			)
+			if (found) return [{ label: `${found[3]} ${word}`, href: `${found[2]}${word}` }]
+			const lease = one<{ work_id: string }>(store, 'SELECT work_id FROM leases WHERE lease_id = ?', word)
+			return lease ? [{ label: `Lease ${word} of work ${lease.work_id}`, href: `/work/${lease.work_id}` }] : []
+		})
+		return holds.filter((hold, i) => holds.findIndex((other) => other.href === hold.href) === i)
+	}
+
+	function withWorkItems<Reply>(reply: Reply) {
+		const data = (reply as { data?: { work?: string[] } }).data
+		if (!data?.work?.length) return reply
+		const workItems = data.work.map((workId) => {
+			const row = one<{ type: string; subject: string }>(
+				store,
+				'SELECT type, subject FROM work WHERE work_id = ?',
+				workId
+			)
+			return { id: workId, type: row?.type ?? '', subject: row?.subject ?? '' }
+		})
+		return { ...reply, data: { ...data, workItems } }
+	}
+
 	async function post(request: Request) {
 		const origin = request.req.headers.origin
 		if (origin !== undefined && origin !== `http://${request.req.headers.host}`)
@@ -3041,6 +3076,23 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				'This form came from an earlier start of the UI. Load the page again, then send the form again.'
 			)
 		const { pathname } = request.url
+		const recordAction = recordActions.get(pathname as Parameters<typeof recordActions.get>[0])
+		if (recordAction) {
+			const { actor } = actorFrom(request, form)
+			const sendReply = (status: number, reply: unknown) =>
+				send(request.res, status, 'application/json; charset=utf-8', JSON.stringify(reply), {
+					'Cache-Control': 'no-store',
+				})
+			if (!actor) return sendReply(422, { error: 'Enter your name to change the record.' })
+			try {
+				const input: unknown = JSON.parse(form.get('input') ?? '{}')
+				const reply = performAction(store, recordAction, input, { actor, env })
+				return sendReply(200, recordAction === 'delete_record' ? withWorkItems(reply) : reply)
+			} catch (error) {
+				const text = engineText(error)
+				return sendReply(422, { error: text, holds: recordHolds(text) })
+			}
+		}
 		if (pathname === '/theme') {
 			const theme = form.get('theme') as Theme | null
 			const effects = form.get('effects') as Effects | null

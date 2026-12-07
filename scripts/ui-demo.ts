@@ -39,7 +39,7 @@ import {
 	settleWork,
 	takeWork,
 } from '../plugin/src/work.ts'
-import { answerWait } from '../plugin/src/oracle.ts'
+import { currentAnswerWait } from '../plugin/src/oracle.ts'
 import { addResource, requestLeases } from '../plugin/src/leases.ts'
 import { defaultServices, saveServices } from '../plugin/src/settings.ts'
 import { planLinks } from '../plugin/src/links.ts'
@@ -51,6 +51,7 @@ import { requestFactoryBuild, requestFactoryFix } from '../plugin/src/factory-wo
 import { askRequest, requestOf, type RequestContext } from '../plugin/src/requests.ts'
 import { decidePermission, requestPermission } from '../plugin/src/permissions.ts'
 import { keepClaimToken } from '../plugin/src/work-claims.ts'
+import { archiveRecord } from '../plugin/src/record-commands.ts'
 import { done, ended, event, launch, launched } from '../test/explorations.ts'
 
 export const human = 'qa-lead'
@@ -127,8 +128,7 @@ const loginCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['sign_in'],
 			dependsOn: [],
-			preconditions: ['Fixture customer anna@example.test exists.'],
-			action: 'Open the sign-in page, enter valid credentials, and submit.',
+			body: 'Fixture customer anna@example.test exists. Open the sign-in page, enter valid credentials, and submit.',
 			assertions: [
 				{ id: 'A1', check: 'The account page shows the customer name.', checkKind: 'agent_observation' },
 				{
@@ -147,8 +147,7 @@ const loginCandidate: PlanCandidate = {
 			capability: 'http',
 			operations: ['sign_in'],
 			dependsOn: [],
-			preconditions: ['Fixture customer ben@example.test has no failed attempts.'],
-			action: 'Send six sign-in requests with a wrong password.',
+			body: 'Fixture customer ben@example.test has no failed attempts. Send six sign-in requests with a wrong password.',
 			assertions: [
 				{
 					id: 'A1',
@@ -173,6 +172,12 @@ const loginCandidate: PlanCandidate = {
 
 const checkoutRequest: PlanRequest = {
 	objective: 'Verify checkout totals, the spring promotion, and refund eligibility.',
+	references: [
+		'https://acme.atlassian.net/browse/SHOP-142',
+		'Refund rules: https://acme.atlassian.net/wiki/spaces/QA/pages/12345/Refund+policy',
+		'https://github.com/acme/shop/pull/88',
+		'Release 2.4',
+	],
 	requirements: [
 		{
 			id: 'R1',
@@ -200,8 +205,7 @@ const checkoutCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['create_fixture_order'],
 			dependsOn: ['login:T1'],
-			preconditions: ['Signed-in customer with an empty cart.'],
-			action: 'Add the 400 PLN item, complete checkout, and read the confirmation.',
+			body: 'Signed-in customer with an empty cart. Add the 400 PLN item, complete checkout, and read the confirmation.',
 			assertions: [
 				{ id: 'A1', check: 'The confirmation shows a total of 400 PLN.', checkKind: 'agent_observation' },
 				{
@@ -220,8 +224,7 @@ const checkoutCandidate: PlanCandidate = {
 			capability: 'http',
 			operations: ['apply_fixture_discount'],
 			dependsOn: ['T1'],
-			preconditions: ['Cart with one 400 PLN item and a 20 PLN loyalty credit.'],
-			action: 'Apply the code SPRING40 and read the quote.',
+			body: 'Cart with one 400 PLN item and a 20 PLN loyalty credit. Apply the code SPRING40 and read the quote.',
 			metadata: { priority: 'high', component: 'pricing', xrayKey: 'SHOP-T7' },
 			assertions: [
 				{
@@ -254,8 +257,7 @@ const checkoutCandidate: PlanCandidate = {
 			capability: 'http',
 			operations: ['read_catalog'],
 			dependsOn: [],
-			preconditions: ['A delivered fixture order.'],
-			action: 'Request a refund for the delivered order.',
+			body: 'A delivered fixture order. Request a refund for the delivered order.',
 			assertions: [],
 		},
 		{
@@ -265,8 +267,7 @@ const checkoutCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['read_catalog'],
 			dependsOn: [],
-			preconditions: ['Cart with one item.'],
-			action: 'Open the checkout page and read the banner.',
+			body: 'Cart with one item. Open the checkout page and read the banner.',
 			assertions: [
 				{ id: 'A1', check: 'The checkout page shows a promotion banner.', checkKind: 'agent_observation' },
 				{ id: 'A2', check: 'The banner states a 40 percent discount.', checkKind: 'agent_observation' },
@@ -325,8 +326,7 @@ const searchCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['read_catalog'],
 			dependsOn: [],
-			preconditions: ['The fixture catalog is loaded.'],
-			action: 'Search for "lamp" and read the first five results.',
+			body: 'The fixture catalog is loaded. Search for "lamp" and read the first five results.',
 			assertions: [
 				{ id: 'A1', check: 'The first three results are lamps.', checkKind: 'agent_observation' },
 				{
@@ -345,8 +345,7 @@ const searchCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['read_catalog'],
 			dependsOn: [],
-			preconditions: [],
-			action: 'Search for "zzqx".',
+			body: 'Search for "zzqx".',
 			assertions: [
 				{
 					id: 'A1',
@@ -666,8 +665,7 @@ const accountCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['sign_in'],
 			dependsOn: [],
-			preconditions: ['Signed in as anna@example.test.'],
-			action: 'Open the profile page and save a new display name.',
+			body: 'Signed in as anna@example.test. Open the profile page and save a new display name.',
 			assertions: [
 				{
 					id: 'A1',
@@ -780,7 +778,9 @@ function seedAll(store: Store) {
 }
 
 function seedTakenWork(store: Store) {
-	const work = openWork(store, 'oracle').find((item) => item.dedupeKey === answerWait('checkout', 'G4').key)!
+	const work = openWork(store, 'oracle').find(
+		(item) => item.dedupeKey === currentAnswerWait(store, 'checkout', 'G4').key
+	)!
 	claimWork(store, 'oracle-bot', {
 		workId: work.workId,
 		consumer: 'oracle-bot',
@@ -888,8 +888,7 @@ export function acceptedPlan(store: Store, plan: (typeof showcasePlans)[number],
 				capability: 'browser',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: `Check that ${check.charAt(0).toLowerCase()}${check.slice(1)}`,
+				body: `Check that ${check.charAt(0).toLowerCase()}${check.slice(1)}`,
 				assertions: [{ id: 'A1', check, checkKind: 'agent_observation' }],
 			})),
 			gaps: [],
@@ -1123,7 +1122,7 @@ function openWorkOf(store: Store, service: string, dedupeKey: string) {
 
 function seedFailedOracleWork(store: Store) {
 	minutesAgo(90)
-	const workId = openWorkOf(store, 'oracle', answerWait('checkout', 'G2').key)
+	const workId = openWorkOf(store, 'oracle', currentAnswerWait(store, 'checkout', 'G2').key)
 	const token = claimWork(store, 'oracle-bot', {
 		workId,
 		consumer: 'oracle-bot',
@@ -1196,8 +1195,7 @@ const giftCardCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['create_fixture_order'],
 			dependsOn: [],
-			preconditions: ['A gift card with 100 PLN.'],
-			action: 'Pay a 60 PLN order with the gift card.',
+			body: 'A gift card with 100 PLN. Pay a 60 PLN order with the gift card.',
 			assertions: [{ id: 'A1', check: 'The card keeps 40 PLN.', checkKind: 'agent_observation' }],
 		},
 	],
@@ -1223,7 +1221,7 @@ const aiOracle = 'oracle:built-in-ai-claude'
 
 // The built-in AI Oracle answers a gap under its own claim, as its runner does: it reports usage, then decides.
 function aiAnswer(store: Store, input: Parameters<typeof answerGap>[2]) {
-	const workId = openWorkOf(store, 'oracle', answerWait(input.planId, input.gapId).key)
+	const workId = openWorkOf(store, 'oracle', currentAnswerWait(store, input.planId, input.gapId).key)
 	const token = claimWork(store, aiOracle, { workId, consumer: aiOracle, kind: 'builtin' }).data.token as string
 	reportWork(store, aiOracle, {
 		token,
@@ -1295,6 +1293,86 @@ function seedPlanModes(store: Store) {
 	return { build, plan, linked, ai }
 }
 
+const returnsCandidate: PlanCandidate = {
+	tests: [
+		{
+			id: 'T1',
+			title: 'A clerk approves a return',
+			requirementIds: ['W1'],
+			capability: 'browser',
+			operations: ['create_fixture_order'],
+			dependsOn: [],
+			body: 'Given a **delivered order**, when the buyer asks for a return, then a clerk approves it.',
+			assertions: [],
+			steps: [
+				{
+					id: 'S1',
+					body: 'Sign in as the buyer. Ask to return the delivered order.',
+					accountRole: { label: 'buyer' },
+					assertions: [
+						{ id: 'A1', check: 'The order shows the return as requested.', checkKind: 'agent_observation' },
+					],
+				},
+				{
+					id: 'S2',
+					body: 'Sign in as the clerk. Approve the return.',
+					accountRole: { label: 'clerk', kind: 'account' },
+					assertions: [
+						{ id: 'A2', check: 'The return shows as approved.', checkKind: 'agent_observation' },
+						{
+							id: 'A3',
+							check: 'The refund is the order total.',
+							checkKind: 'deterministic',
+							observe: 'Refund amount',
+							expected: '400 PLN',
+						},
+					],
+				},
+			],
+		},
+		{
+			id: 'T2',
+			title: 'A return after 30 days is refused',
+			requirementIds: ['W1'],
+			capability: 'browser',
+			operations: ['create_fixture_order'],
+			dependsOn: [],
+			body: 'Ask to return an order delivered 31 days ago.',
+			assertions: [{ id: 'A1', check: 'The shop refuses the return.', checkKind: 'agent_observation' }],
+		},
+	],
+	gaps: [],
+}
+
+// A plan with steps for the step editor, the step-aware test cards, and a run in progress. Also one archived plan.
+function seedStepPlans(store: Store) {
+	minutesAgo(90)
+	openPlan(store, agent, {
+		planId: 'return-approval',
+		target: 'shop-local@1',
+		request: {
+			...planModeRequest('Verify that a clerk can approve a return.'),
+			references: ['SHOP-512', 'Spec https://github.com/acme/shop/issues/512'],
+		},
+	})
+	savePlan(store, agent, { planId: 'return-approval', candidate: returnsCandidate })
+	approvePlan(store, human, { reference: 'return-approval@1', rationale: 'Each step has a check.' })
+	minutesAgo(60)
+	beginRun(store, agent, {
+		runId: 'run-12',
+		reference: 'return-approval@1',
+		build: 'fixture-build-4',
+		instance: 'local',
+	})
+	minutesAgo(400)
+	openPlan(store, agent, {
+		planId: 'banner-copy',
+		target: 'shop-local@1',
+		request: planModeRequest('Verify the copy of the summer banner.'),
+	})
+	archiveRecord(store, human, { kind: 'plan', id: 'banner-copy', archived: true })
+}
+
 function take(store: Store, workId: string) {
 	const token = takeWork(store, human, { workId }).data.token as string
 	keepClaimToken(store.workspace, workId, token)
@@ -1319,8 +1397,7 @@ const giftWrapCandidate: PlanCandidate = {
 			capability: 'http',
 			operations: ['create_fixture_order'],
 			dependsOn: [],
-			preconditions: ['Cart with one 300 PLN item.'],
-			action: 'Add gift wrap and read the quote.',
+			body: 'Cart with one 300 PLN item. Add gift wrap and read the quote.',
 			assertions: [
 				{
 					id: 'A1',
@@ -1338,8 +1415,7 @@ const giftWrapCandidate: PlanCandidate = {
 			capability: 'http',
 			operations: ['create_fixture_order'],
 			dependsOn: [],
-			preconditions: ['An order with gift wrap.'],
-			action: 'Read the order confirmation.',
+			body: 'An order with gift wrap. Read the order confirmation.',
 			assertions: [
 				{
 					id: 'A1',
@@ -1501,6 +1577,7 @@ function seedServiceStates(store: Store) {
 	const decided = seedPermissionHistory(store)
 	const leases = seedLeases(store)
 	const execute = seedRuns(store)
+	seedStepPlans(store)
 	const chats = seedEndedTurns(store)
 	const fenced = seedFencedSession(store)
 	const live = seedLiveTurns(store)
@@ -1509,7 +1586,7 @@ function seedServiceStates(store: Store) {
 			factoryBuild: modes.build,
 			qaPlan: modes.plan,
 			qaExecute: execute,
-			oracleAnswer: openWorkOf(store, 'oracle', answerWait('checkout', 'G4').key),
+			oracleAnswer: openWorkOf(store, 'oracle', currentAnswerWait(store, 'checkout', 'G4').key),
 			factoryFix: fixes.open,
 			factoryDelivered: fixes.delivered,
 			failed,

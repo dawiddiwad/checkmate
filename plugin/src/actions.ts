@@ -11,6 +11,7 @@ import {
 	openPlan,
 	patchPlan,
 	planRevision,
+	qaPlanPin,
 	revisePlan,
 	savePlan,
 	showPending,
@@ -20,6 +21,7 @@ import {
 	beginRun,
 	checkAssertion,
 	closeTest,
+	currentAttempt,
 	finishRun,
 	recordFinding,
 	recordGap,
@@ -33,9 +35,23 @@ import { runTest } from './modes.ts'
 import { explorationReport, explorationStatus, startFollow, waitExploration } from './explorers.ts'
 import { nextActions, pauseRun, stepDone, stepsStarted } from './agents.ts'
 import { dataRules } from './resets.ts'
+import { testMarker } from './test-environment.ts'
 import { toolName } from './tool-names.ts'
-import { cancelWork, claimWork, failWork, finishWork, listWork, nextWork, reportWork, showWork } from './work.ts'
-import { leaseBoard, leaseResources, preparedFacts, releaseResources, withSlots } from './leases.ts'
+import {
+	cancelWork,
+	claimWork,
+	failWork,
+	finishWork,
+	listWork,
+	nextWork,
+	reportWork,
+	showWork,
+	tokenWork,
+} from './work.ts'
+import { leaseBoard, leaseResources, runGrantContext, releaseResources, withSlots } from './leases.ts'
+import { editInstance, editTarget } from './targets.ts'
+import { editResource } from './leases.ts'
+import { archiveRecord, deleteRecord } from './record-commands.ts'
 
 export type ActionName = keyof Actions
 
@@ -60,15 +76,31 @@ const handlers: {
 	) => Reply
 } = {
 	setup: (store, input, { actor, env }) => setupTarget(store, actor, { ...input, env }),
+	edit_target: (store, input, { actor }) => editTarget(store, actor, input),
+	edit_instance: (store, input, { actor }) => editInstance(store, actor, input),
+	edit_resource: (store, input, { actor }) => editResource(store, actor, input),
+	archive_record: (store, input, { actor }) => archiveRecord(store, actor, input),
+	delete_record: (store, input, { actor }) => deleteRecord(store, actor, input),
 	replace_instance: (store, input, { actor }) => replaceInstance(store, actor, input),
 	list_targets: (store) => completed('targets', { targets: targetList(store) }),
-	show_target: (store, input) => {
-		const reply = showTarget(store, input.reference, input.instance)
+	show_target: (store, input, { env }) => {
+		const pin = qaPlanPin(store, tokenWork(store, env.CHECKMATE_WORK))
+		const reference = revisionReference(input.reference, 'target reference')
+		const selected =
+			pin?.targetId === reference.id &&
+			(reference.revision === null || reference.revision === pin.targetRevision) &&
+			input.instance === pin.instance
+		const reply = showTarget(
+			store,
+			selected ? `${pin.targetId}@${pin.targetRevision}` : input.reference,
+			input.instance
+		)
 		const { profile, instances, instance } = reply.data as {
 			profile: Profile
 			instances: InstanceRecord[]
 			instance?: InstanceRecord
 		}
+		if (selected && instance) instance.entries = pin.entries
 		return {
 			...reply,
 			data: {
@@ -78,12 +110,9 @@ const handlers: {
 			},
 		}
 	},
-	open_plan: (store, input, { actor }) => {
-		const target = revisionReference(input.target, 'target')
-		const revision = targetRevision(store, target.id, target.revision).revision
-		return openPlan(store, actor, { ...input, target: `${target.id}@${revision}` })
-	},
-	read_plan_request: (store, input) => showPlanRequest(store, input.planId),
+	open_plan: (store, input, { actor }) => openPlan(store, actor, input),
+	read_plan_request: (store, input, { env }) =>
+		showPlanRequest(store, input.planId, tokenWork(store, env.CHECKMATE_WORK)),
 	save_plan: (store, input, { actor }) => savePlan(store, actor, input),
 	edit_plan: (store, input, { actor }) =>
 		input.patch === undefined
@@ -149,13 +178,18 @@ const handlers: {
 		if (input.includePlan) {
 			const run = runState(store, input.runId)
 			const profile = targetRevision(store, run.row.target_id, run.row.target_revision).profile
+			const at = new Date().toISOString()
+			const grant = runGrantContext(store, store.work?.(at), input.runId, run.request.defaultEnvironment, at)
 			execution = {
 				tests: run.plan.tests.filter((test) => tests.some((selected) => selected.testId === test.id)),
+				environments: Object.fromEntries(
+					tests.map(({ testId }) => [testId, run.request.environments[testId] ?? {}])
+				),
 				dataRules: dataRules(
 					store.workspace,
 					profile.reset,
-					run.request.marker ?? run.row.run_id,
-					preparedFacts(store, run.row.run_id)
+					grant?.marker ?? testMarker(run.request.marker, 0, currentAttempt(store, input.runId)),
+					grant?.facts
 				),
 			}
 		}

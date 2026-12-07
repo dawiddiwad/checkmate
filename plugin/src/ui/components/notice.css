@@ -15,6 +15,16 @@
 	min-width: 0;
 	text-transform: none;
 }
+.e84-notice__text--stack {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space-2);
+}
+.e84-notice__list {
+	margin: 0;
+	padding-left: var(--space-5);
+}
 .e84-notice--info .e84-notice__mark {
 	color: var(--muted);
 }

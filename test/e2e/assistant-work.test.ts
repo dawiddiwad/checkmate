@@ -79,7 +79,7 @@ function alive(pid: number) {
 }
 
 function markerOf(workspace: string, workId: string) {
-	return join(workspace, '.checkmate', 'tmp', 'runners', `${workId}.0`)
+	return join(workspace, '.checkmate', 'runtime', 'runners', `${workId}.0`)
 }
 
 // Runs action as if the clock is seconds later. Only this process sees the later time.
@@ -237,7 +237,7 @@ test('A2: the turn rule — with three turns claimed a fourth runner is refused 
 		later(200, () => settleWork(opened)),
 		1
 	)
-	const record = join(workspace, '.checkmate', 'tmp', 'owned', `${expiring.workId}.1`)
+	const record = join(workspace, '.checkmate', 'runtime', 'owned', `${expiring.workId}.1`)
 	mkdirSync(dirname(record), { recursive: true })
 	writeFileSync(record, '[]')
 	assert.match(
@@ -406,7 +406,7 @@ test('A5: a stop cancels the turn before any process ends, then ends the host an
 				process.kill(pid, 'SIGKILL')
 			} catch {}
 	})
-	const record = join(workspace, '.checkmate', 'tmp', 'owned', `${asked.workId}.1`)
+	const record = join(workspace, '.checkmate', 'runtime', 'owned', `${asked.workId}.1`)
 	assert.ok(existsSync(record), 'The claim has no record of its processes.')
 	cancelWork(opened, 'oracle', { workId: asked.workId, reason: 'Stopped by you.' })
 	await until(() => !alive(hostPid) && !alive(marked) && !alive(runner), 'The runner and its marked processes ending')

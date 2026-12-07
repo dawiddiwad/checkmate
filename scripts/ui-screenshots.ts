@@ -8,7 +8,8 @@ import { requestHookName, uiFilePath } from '../plugin/src/sessions.ts'
 import { startUi } from '../plugin/src/ui/server.ts'
 import { damageOracleWork, human, seedDemo, seedServices, type ServiceStates } from './ui-demo.ts'
 
-type Shot = { screen: string; route: string; design: string }
+// click names an element to click before the screenshot, for a dialog or an open item.
+type Shot = { screen: string; route: string; design: string; click?: string; waitFor?: string }
 type Variant = keyof typeof variants
 
 const variants = {
@@ -68,6 +69,22 @@ function planShots(): Shot[] {
 		{ screen: 'plan-links', route: '/plans/gift-cards@1#links', design: 'ScreenPlanOverview' },
 		{ screen: 'plan-defects-fix', route: '/plans/gift-wrap@1', design: 'ScreenPlanOverview' },
 		{ screen: 'plan-ready-to-promote', route: '/plans/shipping@1', design: 'ScreenPlanOverview' },
+		{ screen: 'plan-steps', route: '/plans/return-approval@1#T1', design: 'ScreenPlanOverview' },
+		{
+			screen: 'plan-edit-steps',
+			route: '/plans/return-approval@1/edit#edit-tests',
+			design: 'ScreenNewRequest',
+			click: '[data-noun="step"] [data-fold-toggle]',
+		},
+		{ screen: 'request-edit', route: '/plans/wishlist/request/edit', design: 'ScreenNewRequest' },
+		{ screen: 'plans-archived', route: '/archived', design: 'ScreenPlans' },
+		{
+			screen: 'plan-delete',
+			route: '/archived',
+			design: 'ConfirmDialog',
+			click: '[data-record-action="delete"]',
+			waitFor: '[data-delete-summary]',
+		},
 	]
 }
 
@@ -94,6 +111,7 @@ function recordShots(seeded: ServiceStates): Shot[] {
 		{ screen: 'run-gap', route: '/runs/run-7?item=gap:G4', design: 'ScreenRunDetail' },
 		{ screen: 'run-execute', route: '/runs/run-9', design: 'ScreenRunDetail' },
 		{ screen: 'run-execute-requested', route: '/runs/run-8', design: 'ScreenRunDetail' },
+		{ screen: 'run-steps', route: '/runs/run-12?item=test%3AT1', design: 'ScreenRunDetail' },
 		{ screen: 'log', route: '/log', design: 'ScreenLog' },
 		{ screen: 'permission-decided', route: seeded.permissions.decided, design: 'ScreenPermissions' },
 	]
@@ -104,6 +122,7 @@ function settingsShots(): Shot[] {
 		{ screen: 'settings-targets', route: '/settings/targets', design: 'ScreenTargets' },
 		{ screen: 'settings-target', route: '/settings/targets/shop-local', design: 'ScreenTargets' },
 		{ screen: 'settings-target-leases', route: '/settings/targets/crm-local', design: 'ScreenTargets' },
+		{ screen: 'settings-target-edit', route: '/settings/targets/shop-local/edit', design: 'ScreenTargets' },
 		{ screen: 'settings-recipes', route: '/settings/recipes', design: 'ScreenRecipes' },
 		{ screen: 'settings-recipe', route: '/settings/recipes/playwright-cli', design: 'ScreenRecipes' },
 		{ screen: 'settings-harness', route: '/settings/harness', design: 'ScreenSettingsHarness' },
@@ -153,6 +172,8 @@ async function capture(page: Page, url: string, directory: string, shot: Shot, v
 	await page.locator('[data-live]:not([hidden])').waitFor()
 	await page.evaluate(() => document.fonts.ready)
 	await page.getByText('Loading models').waitFor({ state: 'hidden' })
+	if (shot.click) await page.locator(shot.click).first().click()
+	if (shot.waitFor) await page.locator(shot.waitFor).first().waitFor()
 	const name = `${shot.screen}--${variant}.png`
 	await page.screenshot({ path: join(directory, name) })
 	const status = response?.status() ?? 0

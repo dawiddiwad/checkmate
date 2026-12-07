@@ -16,6 +16,7 @@ import { attachMoveOn } from './move-on.js'
 import { attachNavigation, focusDecision, focusTarget, listRows, openTarget, settle } from './navigation.js'
 import { applyBuild, restoreAreas } from './navigator.js'
 import { attachPageForm } from './page-form.js'
+import { attachRecords } from './records.js'
 import { chatView, replaceAddress, review, state } from './page-state.js'
 import { restoreReviewPicks } from './picks.js'
 import { attachScrollMark } from './scroll-mark.js'
@@ -24,6 +25,7 @@ import { attachTheme } from './theme.js'
 
 replaceAddress()
 attachForms()
+attachRecords()
 attachTheme()
 attachEvidenceViewer()
 attachStatusBar()

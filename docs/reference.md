@@ -1,6 +1,6 @@
 # CLI and record reference
 
-This version uses schema version 16 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
+This version uses schema version 23 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
 
 Use `checkmate --help` for the complete command list from the installed version. Add `--json` for structured output. Add `--workspace <path>` to use another project directory.
 
@@ -54,6 +54,56 @@ checkmate setup --target shop-app --data environment --policy "The simulator is 
 Setup records the installed tools whose recipes fit the entries. A tool that needs an entry that you did not give is not recorded. Setup refuses an entry that no recipe declares, a value that does not match the pattern of its entry, and entries that no installed tool fits. The refusal names the entries that are missing. Setup runs the reachability checks that the recipes give. A recipe without a check leaves the instance not checked, and setup says so. A setup with only `--target` and a data flag records the data policy of a target that is set up and leaves its instances as they are.
 
 The prompts of the QA stage workers name the entries from the profile, for example "the app and device entries", and the plan prompt lists the `observeFrom` values of the target tools. `checkmate plan request <planId>` prints them.
+
+## Edit, archive, and delete records
+
+| Change                  | CLI                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| Save a profile revision | `checkmate target edit <targetId> [--expect-sha <digest>]`                   |
+| Edit instance values    | `checkmate target instance edit <targetId> <instanceId>`                     |
+| Edit resource values    | `checkmate target resource edit <targetId> <instanceId> <kind> <resourceId>` |
+| Save a plan revision    | `checkmate plan edit <planId> --patch [--expect-sha <digest>]`               |
+
+Use the same plan patch before the first revision. Set the target at the top level and edit request fields under `request`. To reorder records after applying additions and removals, give every remaining ID once in `requirementsOrder`, `testsOrder` or `gapsOrder`. Use null to clear an optional assertion field. To change a resource identity, give `kind` or `resourceId` in its patch. This retires the old identity and creates the new one in one write. Release its lease before renaming it.
+
+Send a JSON object on standard input. For a profile, give the fields to change. Give `null` to remove an optional field. For an instance or resource, give the fields to change. For a plan patch, use `requirements`, `tests` and `gaps` to edit by ID. Give `target` to change the pinned target profile. Give `request` to edit the title, subject, objective, context, tools, mode, build or references. The digest check uses the current revision. An edited plan needs a new approval when its policy requires one.
+
+```json
+{
+	"request": {
+		"references": ["SHOP-12", "Runbook at https://example.test/shop/checkouts"]
+	}
+}
+```
+
+Give any array of strings for `references`. Use `--reference` once for each string on `plan open` or send the array in the plan request JSON. Plan show, plan request, briefs and reports include the strings.
+
+Use `archive` or `unarchive` after `plan`, `target`, or `target instance`. Give the same IDs as for edit. Archive keeps history, named reads, and existing Oracle waits. It stops new work. Archiving a target keeps its plans and instances. Use `list --archived` to find records to restore.
+
+Use `delete` with the same IDs to preview the cascade. Read the listed records and work files. Repeat the command with `--confirm <id>` to delete them. For an instance, repeat the instance ID. A target delete includes plans that use it as their current target. If a plan on another target retains it in history, delete that plan first or archive the target. An instance delete includes the runs and explorations on it. If open work or a lease holds a record, the reply names the hold and the command that can end it. Checkmate commits the database deletion before it removes marked record folders. If a folder remains after an interruption, `checkmate work recover` removes it. Unmarked folders stay in place.
+
+### Edit, archive, and delete in the review UI
+
+| Change                  | Review UI                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------- |
+| Save a plan revision    | Press E on the plan page. The form edits the plan fields, references, rules, gaps, and tests.      |
+| Edit a request          | Press E on the page of a plan with no revision yet. The form edits the plan fields and references. |
+| Edit references         | Open **References** in the record of the plan page. Save them there, or in the plan edit form.     |
+| Save a profile revision | Press E on the target page in **Settings › Targets**. Each part of the edit page saves on its own. |
+| Edit an instance        | Edit its entries, environment, build, slots, and references on the target edit page.               |
+| Edit a resource         | Edit its kind, ID, facts, and references under its instance. A new kind or ID renames it.          |
+| Archive or delete       | Use the **Archive or delete** row of the plan page, or the buttons of a target or an instance.     |
+| Restore                 | Open **Archived** on the Plans page, or the archived lists in **Settings › Targets**.              |
+
+A test has a body and ordered steps. Write the body as plain text, Given/When/Then, or a Markdown table. The UI shows it as Markdown. Give a step a target, an instance, and an account role when it does not use the run defaults. Target suggests the targets. Instance suggests the instances of the step target, or of the plan target when the step has none. Account role suggests the roles of the plan and of the form. Each field also accepts other text. Clear a field to remove the value. Give assertions to a step or to the whole test.
+
+Each step shows on one line: its ID, the first line of its body, its environment, and its number of assertions. The step that has the focus opens. On a step line, → opens the step and ← closes it. In a step, Esc goes to the step line. Alt+↑ and Alt+↓ move a rule, a gap, a test, a step, or an assertion. A save keeps the new order. A run page shows the pinned target, instance, and build of each step, and names the step of each assertion.
+
+A save shows its warnings and what it changed: an approval that does not carry over, reopened decisions, removed tests, and runs in progress that keep the earlier record. Open the new revision from the notice. When Checkmate refuses a change, the notice names the open work, the claim, or the lease that holds the record, with a link to it.
+
+An archive shows an Undo notice. Press U to undo it. A delete first counts what it removes: revisions, approvals, events, work items by type, and folders. It lists the first work items with their type and subject. The ID field starts empty. Type the exact ID to delete the record.
+
+The review UI shows each reference as written. It shows a link with its host and last path part. It names a Jira, Confluence, Notion, GitHub, or Linear link and shows the ticket key or the page title from the address. The UI does not open the link target.
 
 ## Add a project tool recipe
 
@@ -140,7 +190,11 @@ The CLI still serves scripts, factory stages, review UI chat, exports, permanent
 
 ## Plans and contracts
 
-A plan revision contains requirements, tests, and gaps. A test names its rules, capability, operations, preconditions, action, and assertions. An assertion has a known expected value. An unknown expected value belongs in an open gap.
+A plan revision contains requirements, tests, and gaps. Write each test scenario in `body`. Use prose, Given/When/Then, or a Markdown table. Use `steps` for ordered actions with their own context or assertions. A test with no steps runs on the run defaults.
+
+A step has an ID, a body, and optional `target`, `instance`, `accountRole` and `assertions`. Use a target ID or target revision as the target selector. Use an instance ID as the instance selector. Give `accountRole` as an object with a `label` and an optional `kind`. The default kind is `account`. The first step that uses a label selects its pool. Later steps use the same resource for that label. Give each assertion a unique ID within the test. Record an assertion with that ID, whether it belongs to a step or to the whole test.
+
+Run start resolves the selected profiles and instances and checks the named build. It gives the reason when a selected environment is archived or unavailable. The execution lease queues on each required instance before it takes anything. It grants every slot and account role in one write when all are available. The brief maps each role to the resource it holds. The host provides credentials. Close each step with `checkmate run close <runId> <testId> --step <stepId>`, including steps with no assertions. Use `--step` to attach evidence for a tool error. Run reports and JUnit show each step status. Results and the evidence index give the resolved environment without its entry values. Edit steps by ID with `tests.<testId>.steps`. Use null to clear a step’s optional target, instance, account role or assertions. Set `tests.<testId>.stepsOrder` with all remaining step IDs to reorder them. Set `assertionsOrder` in a test or step patch to reorder its assertions. Give every remaining assertion ID once.
 
 Use `contains:TEXT` when the action output must include a value, or `absent:TEXT` when it must exclude one. For example, use `absent:NUT-2` to check that the output excludes that SKU. Plan save refuses prose expectations such as `NUT-2 absent` and `NUT-2 present`.
 
@@ -251,7 +305,7 @@ checkmate run show <runId>
 checkmate run resume <runId>
 ```
 
-Resume checks the current instance, profile, and gate. It records a new attempt and lists the open tests. `run begin` and `run resume` also print a `rejection` line for each open rejection that covers a test of the run, with the reason of the oracle. A permanent run has none. It does not run test actions. If you cannot safely continue a test that may have changed the application, close it as `error` and explain why. Read [Local human-oracle QA](local-qa.md#review-a-result-and-retry) for the full procedure.
+Resume checks the current instance, profile, and gate. It lists the open tests and their same-run prerequisites for replay in a new attempt. Those tests use the new attempt marker for their environment. Other closed tests keep their results. `run begin` and `run resume` also print a `rejection` line for each open rejection that covers a test of the run, with the reason of the oracle. A permanent run has none. It does not run test actions. If you cannot safely continue a test that may have changed the application, close it as `error` and explain why. Read [Local human-oracle QA](local-qa.md#review-a-result-and-retry) for the full procedure.
 
 ## Promotion and permanent runs
 
@@ -423,7 +477,7 @@ A route names the consumer of a service or of one work type. Settings > Services
 
 The runner claims the work as `<service>:<harness>`, for example `qa:claude`, with the kind `builtin`. Checkmate checks the route again inside the write of the claim. A claim with the kind `builtin` needs a built-in route. The runner gives the claim token to the built-in consumer of the work type in `CHECKMATE_WORK`, and an abort signal. The signal stops the consumer when the claim is no longer live, for example after a cancel or an expiry. The runner ends 10 seconds later. A work type that has no built-in consumer in this version fails with the cause `agent_unavailable`. The runner writes its output to `.checkmate/tmp/work-<workId>.log`.
 
-Checkmate starts at most one runner for each attempt of a work. It marks the attempt in `.checkmate/tmp/runners/` and starts `checkmate work run <workId> --attempt <n>`. That runner claims only the attempt it was started for. Checkmate starts runners after a request, after each write command of `work`, and every second while the review UI runs. The review UI also records the pending requeues and expiries every second. The runner checks its claim on a read-only store.
+Checkmate starts at most one runner for each attempt of a work. It marks the attempt in `.checkmate/runtime/runners/` and starts `checkmate work run <workId> --attempt <n>`. That runner claims only the attempt it was started for. Checkmate starts runners after a request, after each write command of `work`, and every second while the review UI runs. The review UI also records the pending requeues and expiries every second. The runner checks its claim on a read-only store.
 
 - A runner that cannot start leaves the attempt unmarked and the work `requested`. The reply of the request says so in `runner`. The next start tries again.
 - A runner that starts but stops before it claims leaves its attempt marked. Checkmate does not start that attempt again. `work list` and `work show` show the runner as `stranded`, Settings > Services shows a notice, and the review UI writes it to its log. Run `checkmate work run <workId>` to take the work. When a claim of a later attempt expires, Checkmate starts a runner for the next attempt as usual.
@@ -532,7 +586,7 @@ A test in a Claude Code session (`--session`) requests `qa.explore` work, and a 
 - The claim lasts one session period, and each call renews it. The default is 1200 seconds. The longest level of a test gives a tester 900 seconds for one task, and 300 seconds is the margin for the host to call again. Set `sessionSeconds` of the QA service route, or Settings > Services, to change it (60 to 86400). A long session that a person attends can set 3600. The cost: a host that dies holds its target for up to two periods, one until the claim expires and one more for the fence.
 - `explore pause` keeps the leases of the session: a new grant would run the prepare command and reset the data of the test. A paused claim renews for the claim time of a person, as a take on the work page does. The next call after the resume renews it for the session period again.
 - Only the session claims this work. `work claim` with the kind `external` or `builtin` is refused, and `work next` and `next_work` over HTTP do not offer the work. `work claim` with the kind `session` is refused for every work: only `explore next` makes such a claim. A person can take it on the work page.
-- The claim write also writes the claim token to `.checkmate/claims/<workId>.session` and creates the record of the owner mark in `.checkmate/tmp/owned/`. The token of a person who takes the work is in another file, `.checkmate/claims/<workId>`. The calls `explore next`, `explore started`, `explore done`, and `explore pause` use the token of the session, and only while it holds a live claim of the kind `session`. Each write of these calls records the work ID and is checked against the live claim inside the write.
+- The claim write also writes the claim token to `.checkmate/claims/<workId>.session` and creates the record of the owner mark in `.checkmate/runtime/owned/`. The token of a person who takes the work is in another file, `.checkmate/claims/<workId>`. The calls `explore next`, `explore started`, `explore done`, and `explore pause` use the token of the session, and only while it holds a live claim of the kind `session`. Each write of these calls records the work ID and is checked against the live claim inside the write.
 - A call before the first `explore next` is refused. A call after the claim of the session ended is refused with the state: cancelled, expired, ended, or claimed by another consumer, for example a person who took the work over. Before it refuses, the call stores an expiry that only the clock shows, ends the processes with the mark of its own claim, forgets the token, and runs the cleanup that the data owes. When the session gets this refusal, it ends its agents and reports. A session that lost its token gets the refusal "claimed by", with `checkmate explore stop <explorationId>` as the way out.
 - Two calls at once never give one action twice. The write that stores the actions checks that no other call stored actions or steps after the read. Else it refuses, and the session calls `explore next` again.
 - When the claim ends with no result of the session (a cancel, an expiry, a take-over, or a stop), its leases stay held. This is the fence: the agents of the host can still act on the target. `lease list`, `work show`, and the work page name the cause and the command that frees it. The fence ends at the first of these:
@@ -594,7 +648,7 @@ A process ID is no identity: the operating system gives a free ID to the next pr
 
 Checkmate holds these rules for the processes of a built-in claim:
 
-1. Each claim has an owner mark, which is a random value. The runner writes the mark to the record of the claim, `.checkmate/tmp/owned/<workId>.<claim>`, before it starts a process. The runner gives the mark to each process that it starts, as `CHECKMATE_OWNER` in the environment of that process, and each descendant inherits it. The runner does not change its own environment. Thus the mark of a process says: a process of this claim started me.
+1. Each claim has an owner mark, which is a random value. The runner writes the mark to the record of the claim, `.checkmate/runtime/owned/<workId>.<claim>`, before it starts a process. The runner gives the mark to each process that it starts, as `CHECKMATE_OWNER` in the environment of that process, and each descendant inherits it. The runner does not change its own environment. Thus the mark of a process says: a process of this claim started me.
 2. One function ends the processes of a claim, and each caller uses it: the runner, a stop, a start, the review UI, and `checkmate work recover`. It does nothing until the exact claim has a stored end: a result, a failure, a cancel, a stored expiry, a stored requeue, or a later claim. An expiry that only the clock shows is not sufficient.
 3. That function sends SIGTERM, then SIGKILL, to each process that has the mark, by its own process ID. It reads the mark of each process again immediately before the signal. A mark in the arguments of a process is no proof.
 4. While a claim is live, only its runner ends a process, and only a child that the runner started itself: a tester that you stop with `explore stop --explorer`, and a child that passes its time limit. The processes that such a child started end with the claim.
@@ -824,10 +878,10 @@ Checkmate holds these rules:
 2. The oldest waiting request on an instance is decided first.
 3. The works that hold a slot of an instance never exceed its slots. An instance whose data reset is a command (`--reset` or `--cleanup` with the kind reset command), or belongs to Factory, has 1 slot. Else the declared `slots` apply. An instance with no declared `slots` has no limit. `target instance list` and `target show` give the declared `slots` and the `effectiveSlots`. Each slot grant stores the slots of the instance at the grant (`slots`, null for no limit). The grant write reads the current holds. It uses the smallest of the slots under the pinned reset, the current profile, and the stored slots of each slot that is held. So a grant with 1 slot holds the instance alone until its hold ends, also after a change of the profile.
 4. One resource has one holder. A rule in the `leases` field of the profile names a resource kind. With `--per work`, a work needs one resource of the kind. With `--per tester`, it needs one for each tester. A new test starts no more testers than the smallest pool of a `per tester` kind. The grant stores whether a kind is per tester. The brief uses that stored rule to give each tester its own resource. A kind is required by default: a work that needs more resources than the pool has is refused. A kind set with `--optional` and with no resource is left out of the grant. A retired resource is not granted again. The kind `slot` is reserved.
-5. A lease has no clock of its own. Each end of a claim releases its leases in the transaction of that end: a result, a failure, a cancel, an expiry, a take over, and a give back. `lease release` gives the leases back, or withdraws a waiting request, while the claim stays.
+5. A lease has no clock of its own. Each end of a claim releases its leases in the transaction of that end: a result, a failure, a cancel, an expiry, a take over, and a give back. `lease release` ends a QA execute claim and its work. Use `checkmate run resume` to continue an interrupted test. For other work, `lease release` gives back leases or withdraws a waiting request and keeps the claim.
 6. `maxSeconds` ends the claim. The claim expires at the grant time plus the smallest `maxSeconds` of the granted kinds. The reply gives that time in `limitAt`. No report renews the claim past it.
 7. A resource is free only when its previous lease has no unsettled debt and no living hook process. In full: the lease has a stored release, the prepare hook of its grant has no process left, the processes of its claim are proven gone, and the cleanup that its grant owes has run and has no process left. For a grant of a target with `reset.owner: factory`, a `factory.cleanup` work of its slot lease must also have a result or a cancel. `lease list` and `waitsFor` name the hold. Run `checkmate work recover`.
-8. A hook is one run of a prepare command or of a cleanup command. It has one owner, as a claim has. A write stores the owner. Each process of the hook has `CHECKMATE_HOOK` in its environment, and the hook has a record in `.checkmate/tmp/hooks/` until each of these processes is proven gone. Checkmate ends them with the same function that ends the processes of a claim. The grant stores its prepare command, so a later change of the profile does not change it. Only the owner stores the end of a hook, and only for its own grant or debt. An owner that lost its hook changes nothing.
+8. A hook is one run of a prepare command or of a cleanup command. It has one owner, as a claim has. A write stores the owner. Each process of the hook has `CHECKMATE_HOOK` in its environment, and the hook has a record in `.checkmate/runtime/hooks/` until each of these processes is proven gone. Checkmate ends them with the same function that ends the processes of a claim. The grant stores its prepare command, so a later change of the profile does not change it. Only the owner stores the end of a hook, and only for its own grant or debt. An owner that lost its hook changes nothing.
 9. A cleanup debt belongs to the lease of its grant, not to the marker. A later grant never changes or skips the debt of an earlier grant, also when both are for the same exploration or the same claim: it waits until that cleanup has run. A cleanup command does not start while its lease is not released, the prepare hook of its grant has a process left, or the processes of its claim are not proven gone. Checkmate decides this in the write that takes the debt, after the write lock, and only for a debt that is still owed. This applies to each caller, also to `checkmate cleanup <id>`.
 10. Nothing touches a resource under the live claim of another work. A person can always see a held resource and free it: `lease list` names each hold and its reason, `work cancel` ends a work, `checkmate work recover` ends the processes and runs the cleanup, `checkmate cleanup <id> --forget` drops a cleanup that cannot pass, and `work cancel` of a `factory.cleanup` work drops a Factory cleanup.
 11. Checkmate stores each refusal with its reasons. `lease list`, `work show`, and the reply give them.
@@ -901,7 +955,7 @@ These are the known limits:
 - The queue is cooperative. A request keeps its place while its claim is live, also when its consumer does not ask again. The requests behind it wait, also when their own resources are free. A cancel, `lease release`, or the expiry of the claim removes the request.
 - A waiting consumer must ask again. Checkmate does not call a consumer when a resource is free.
 - A hook process that Checkmate cannot end holds its resource: a process that survives SIGKILL, or a process whose environment lost `CHECKMATE_HOOK`. Checkmate cannot see the second kind. End such a process by hand, then run `checkmate work recover`.
-- `checkmate work recover` cannot end a process that it cannot prove. It reports the process, and the resource stays held until a person ends the process and runs the command again. When it reports a record in `.checkmate/tmp/owned/` or `.checkmate/tmp/hooks/` that it cannot read, do this: find the processes of that work with `ps`, end each one, delete the record file, and run `checkmate work recover` again. Delete the record only when no process of the work is left.
+- `checkmate work recover` cannot end a process that it cannot prove. It reports the process, and the resource stays held until a person ends the process and runs the command again. When it reports a record in `.checkmate/runtime/owned/` or `.checkmate/runtime/hooks/` that it cannot read, do this: find the processes of that work with `ps`, end each one, delete the record file, and run `checkmate work recover` again. Delete the record only when no process of the work is left.
 - A test in a Claude Code session (`--session`) asks for its lease only when the session calls `explore next`. A session that does not ask again keeps its place in the queue until its claim expires. Then the fence holds the target for one more session period after the stored end. The UI timer and lease polling settle the fence once that period passes and the marked processes are gone. See [The session consumer](#the-session-consumer).
 - Checkmate does not know the processes of an external Factory. A cancel of `factory.prepare` ends the work in the record. The prepare can still run outside Checkmate. The Factory consumer must stop it.
 

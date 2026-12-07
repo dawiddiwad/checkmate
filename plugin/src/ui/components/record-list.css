@@ -78,18 +78,6 @@
 	flex: 1 1 auto;
 	min-width: 0;
 }
-.e84-plan-test__pre {
-	text-transform: none;
-}
-.e84-plan-test__pre > li::before {
-	content: '· ' / '';
-	color: var(--muted);
-}
-.e84-plan-checks {
-	display: flex;
-	flex-direction: column;
-	border-top: var(--frame-single) var(--rule-faint);
-}
 .e84-plan-check {
 	display: grid;
 	grid-template-columns: 6ch minmax(0, 1fr) auto;

@@ -64,13 +64,16 @@
 							"dependsOn": {
 								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn"
 							},
-							"preconditions": {
-								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/preconditions"
-							},
-							"action": {
-								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/action"
-							},
 							"assertions": {
+								"$ref": "#/definitions/assertionChanges"
+							},
+							"assertionsOrder": {
+								"$ref": "#/definitions/order"
+							},
+							"metadata": {
+								"$ref": "plan.schema.json#/definitions/metadata"
+							},
+							"steps": {
 								"type": "object",
 								"propertyNames": {
 									"$ref": "identifier.schema.json"
@@ -79,43 +82,68 @@
 									"anyOf": [
 										{
 											"type": "object",
-											"properties": {
-												"check": {
-													"type": "string",
-													"minLength": 1
-												},
-												"checkKind": {
-													"enum": ["deterministic", "agent_observation"]
-												},
-												"observe": {
-													"type": "string",
-													"minLength": 1
-												},
-												"expected": {
-													"type": "string",
-													"minLength": 1
-												},
-												"request": {
-													"type": "string",
-													"pattern": "^(GET|POST|PUT|PATCH|DELETE) /"
-												},
-												"observeFrom": {
-													"type": "string",
-													"pattern": "^[a-z][a-z0-9_]{0,39}$"
-												}
-											},
+											"minProperties": 1,
 											"additionalProperties": false,
-											"minProperties": 1
+											"properties": {
+												"body": {
+													"$ref": "text.schema.json"
+												},
+												"target": {
+													"anyOf": [
+														{
+															"$ref": "revision-reference.schema.json"
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"instance": {
+													"anyOf": [
+														{
+															"$ref": "identifier.schema.json"
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"accountRole": {
+													"anyOf": [
+														{
+															"$ref": "plan.schema.json#/definitions/steps/items/properties/accountRole"
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"assertions": {
+													"anyOf": [
+														{
+															"$ref": "#/definitions/assertionChanges"
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"assertionsOrder": {
+													"$ref": "#/definitions/order"
+												}
+											}
 										},
 										{
 											"type": "null"
 										}
 									]
-								},
-								"minProperties": 1
+								}
 							},
-							"metadata": {
-								"$ref": "plan.schema.json#/definitions/metadata"
+							"body": {
+								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/body"
+							},
+							"stepsOrder": {
+								"$ref": "#/definitions/order"
 							}
 						},
 						"additionalProperties": false,
@@ -161,8 +189,167 @@
 					}
 				]
 			}
+		},
+		"target": {
+			"$ref": "revision-reference.schema.json"
+		},
+		"request": {
+			"type": "object",
+			"properties": {
+				"objective": {
+					"$ref": "plan-request.schema.json#/properties/objective"
+				},
+				"title": {
+					"anyOf": [
+						{
+							"type": "string",
+							"minLength": 1
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"references": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"context": {
+					"anyOf": [
+						{
+							"$ref": "plan-request.schema.json#/properties/context"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"sourceContext": {
+					"$ref": "plan-request.schema.json#/properties/sourceContext"
+				},
+				"tools": {
+					"$ref": "plan-request.schema.json#/properties/tools"
+				},
+				"mode": {
+					"$ref": "plan-request.schema.json#/properties/mode"
+				},
+				"build": {
+					"anyOf": [
+						{
+							"$ref": "build.schema.json"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"subject": {
+					"anyOf": [
+						{
+							"$ref": "plan-request.schema.json#/properties/subject"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"minProperties": 1,
+			"additionalProperties": false
+		},
+		"requirementsOrder": {
+			"$ref": "#/definitions/order"
+		},
+		"testsOrder": {
+			"$ref": "#/definitions/order"
+		},
+		"gapsOrder": {
+			"$ref": "#/definitions/order"
 		}
 	},
 	"additionalProperties": false,
-	"minProperties": 1
+	"minProperties": 1,
+	"definitions": {
+		"order": {
+			"type": "array",
+			"items": {
+				"$ref": "identifier.schema.json"
+			},
+			"uniqueItems": true
+		},
+		"assertionChanges": {
+			"type": "object",
+			"propertyNames": {
+				"$ref": "identifier.schema.json"
+			},
+			"additionalProperties": {
+				"anyOf": [
+					{
+						"type": "object",
+						"properties": {
+							"check": {
+								"type": "string",
+								"minLength": 1
+							},
+							"checkKind": {
+								"enum": ["deterministic", "agent_observation"]
+							},
+							"observe": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"expected": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"request": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^(GET|POST|PUT|PATCH|DELETE) /"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"observeFrom": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]{0,39}$"
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"additionalProperties": false,
+						"minProperties": 1
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
+			"minProperties": 1
+		}
+	}
 }

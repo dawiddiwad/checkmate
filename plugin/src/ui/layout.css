@@ -266,6 +266,9 @@ main.e84-frame:focus {
 	align-items: flex-end;
 	gap: var(--space-2) var(--space-5);
 }
+.e84-heading__refs {
+	flex-basis: 100%;
+}
 .e84-heading__text {
 	display: flex;
 	flex-direction: column;

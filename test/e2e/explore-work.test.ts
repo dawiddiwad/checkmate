@@ -736,8 +736,8 @@ test('A record for a claim that the work never had is reported and left: its pro
 		env: { ...process.env, CHECKMATE_OWNER: mark },
 	})
 	killed(t, [child.pid!])
-	const file = join(workspace, '.checkmate', 'tmp', 'owned', `${started.workId}.1`)
-	mkdirSync(join(workspace, '.checkmate', 'tmp', 'owned'), { recursive: true })
+	const file = join(workspace, '.checkmate', 'runtime', 'owned', `${started.workId}.1`)
+	mkdirSync(join(workspace, '.checkmate', 'runtime', 'owned'), { recursive: true })
 	writeFileSync(file, JSON.stringify({ owner: mark, seen: [] }))
 	const recovered = await run('work', 'recover')
 	assert.equal(recovered.code, 0, recovered.output)

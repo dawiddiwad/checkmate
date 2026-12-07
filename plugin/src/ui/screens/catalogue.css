@@ -32,3 +32,6 @@
 	position: relative;
 	display: flex;
 }
+.e84-catalogue__render > .e84-undo {
+	position: static;
+}

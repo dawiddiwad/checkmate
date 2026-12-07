@@ -12,7 +12,7 @@ import {
 	planStatus,
 } from '../../views.ts'
 import { decisionToken, planRequest, planRunGaps } from '../../plans.ts'
-import { gapsAffecting } from '../../contracts.ts'
+import { gapsAffecting, testAssertions } from '../../contracts.ts'
 import { planCost } from '../../costs.ts'
 import type { FormState } from '../forms.ts'
 import type { Html } from '../html.ts'
@@ -39,6 +39,10 @@ import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
 import { settledWord, statusCounts, statusMark } from '../components/status-mark.ts'
 import { jumpLinks } from '../components/tabs.ts'
+import { referenceList } from '../components/reference-chip.ts'
+import { testSteps } from '../components/test-steps.ts'
+import { recordAction, recordForm, recordRow } from '../record-form.ts'
+import { referencesEditor } from './plan-edit.ts'
 import { emptyState, gapPanel, heldNotice, recordPanel, verdictPanel } from '../forms.ts'
 import { costText, glyph, hasMetadata, html, join, metadataList, plural, short, shortId, time, words } from '../html.ts'
 import { loopState, runStatus } from '../lists.ts'
@@ -85,21 +89,6 @@ function removeTest(context: Context, detail: Detail, test: Test) {
 	</details>`
 }
 
-function checksList(test: Test) {
-	if (!test.assertions.length)
-		return html`<p class="e84-note">No assertions yet. A blocking gap must be answered first.</p>`
-	return html`<ul class="e84-plan-checks" aria-label="Assertions of ${test.id}">
-		${test.assertions.map(
-			(assertion) =>
-				html`<li class="e84-plan-check" id="${test.id}.${assertion.id}">
-					<span class="e84-plan-check__id">${assertion.id}</span>
-					<span class="e84-plan-check__text">${assertion.check}</span>
-					<span class="e84-chip">${words(assertion.checkKind)}</span>
-				</li>`
-		)}
-	</ul>`
-}
-
 export function testCard(detail: Detail, test: Test, remove: Html | '' = '') {
 	const { planId, revision } = detail
 	return html`<article class="e84-plan-test" id="${test.id}" data-key="test:${test.id}">
@@ -107,7 +96,12 @@ export function testCard(detail: Detail, test: Test, remove: Html | '' = '') {
 			${statusMark({ state: test.readiness })}
 			<a class="e84-plan-test__id" href="#${test.id}">${test.id}</a>
 			<h3 class="e84-plan-test__title">${test.title}</h3>
-			<span class="e84-muted">${test.capability} · ${plural(test.assertions.length, 'assertion')}</span>
+			<span class="e84-muted"
+				>${test.capability} ·
+				${plural(testAssertions(test).length, 'assertion')}${
+					test.steps?.length ? ` · ${plural(test.steps.length, 'step')}` : ''
+				}</span
+			>
 		</header>
 		${facts({
 			rows: [
@@ -118,18 +112,16 @@ export function testCard(detail: Detail, test: Test, remove: Html | '' = '') {
 				],
 				['Gaps', test.gapIds.length > 0 && ids(test.gapIds, (id) => html`<a href="#${id}">${id}</a>`)],
 				['Operations', test.operations.length > 0 && html`<span>${test.operations.join(', ')}</span>`],
-				[
-					'Preconditions',
-					test.preconditions.length > 0 &&
-						html`<ul class="e84-plan-test__pre">
-							${test.preconditions.map((item) => html`<li>${item}</li>`)}
-						</ul>`,
-				],
-				['Action', test.action],
 				['Metadata', hasMetadata(test.metadata) && metadataList(test.metadata)],
 			],
 		})}
-		${checksList(test)} ${remove}
+		${testSteps({ testId: test.id, body: test.body, steps: test.steps, assertions: test.assertions })}
+		${
+			testAssertions(test).length
+				? ''
+				: html`<p class="e84-note">No assertions yet. A blocking gap must be answered first.</p>`
+		}
+		${remove}
 	</article>`
 }
 
@@ -148,10 +140,16 @@ function gapHead(gap: Gap, waits: boolean) {
 		<span class="e84-muted">${affects.length ? `affects ${affects.join(', ')}` : 'affects the whole plan'}</span>`
 }
 
+function canAnswer(detail: Detail, gap: Gap) {
+	const pending = detail.pendingDecisions.some((item) => item.gapId === gap.id)
+	return gap.status === 'open' && !pending && detail.revision === detail.latestRevision
+}
+
 function gapContent(detail: Detail, gap: Gap) {
 	const decision = decisionFor(detail.plan, gap)
 	const pending = detail.pendingDecisions.find((item) => item.gapId === gap.id)
-	const answerable = gap.status === 'open' && !pending && detail.revision === detail.latestRevision
+	const answerable = canAnswer(detail, gap)
+	const answer = `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`
 	return html`<p class="e84-gap__why">${gap.consequence}</p>
 		${
 			decision
@@ -173,7 +171,7 @@ function gapContent(detail: Detail, gap: Gap) {
 		${
 			answerable
 				? html`<div class="e84-actions">
-						${button({ label: `Answer ${gap.id}`, href: `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`, emphasis: 'unblocks' })}
+						${button({ label: `Answer ${gap.id}`, href: answer, emphasis: 'unblocks', attrs: { 'data-option': true } })}
 					</div>`
 				: ''
 		}`
@@ -181,12 +179,25 @@ function gapContent(detail: Detail, gap: Gap) {
 
 function gapRow(detail: Detail, gap: Gap) {
 	if (gap.status === 'open')
-		return html`<li class="e84-gap" id="${gap.id}" data-key="gap:${gap.id}">
+		return html`<li
+			class="e84-gap"
+			id="${gap.id}"
+			data-key="gap:${gap.id}"
+			data-row
+			data-label="${gap.id}"
+			${canAnswer(detail, gap) ? html`data-href="/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}"` : ''}
+		>
 			<div class="e84-gap__head">${gapHead(gap, true)}</div>
 			<p class="e84-gap__q">${gap.question}</p>
 			${gapContent(detail, gap)}
 		</li>`
-	return html`<li class="e84-gap e84-gap--closed" id="${gap.id}" data-key="gap:${gap.id}">
+	return html`<li
+		class="e84-gap e84-gap--closed"
+		id="${gap.id}"
+		data-key="gap:${gap.id}"
+		data-row
+		data-label="${gap.id}"
+	>
 		<details data-open-key="gap:${gap.id}">
 			<summary class="e84-gap__head">${gapHead(gap, false)}</summary>
 			<div class="e84-gap__body">
@@ -234,7 +245,13 @@ function runsTable(detail: Detail) {
 					},
 					{ content: time(run.startedAt), attrs: { class: 'e84-nowrap e84-muted' } },
 				],
-				attrs: { 'data-key': `run:${run.runId}`, class: awaitsAcceptance(run) ? 'e84-tr--hot' : undefined },
+				attrs: {
+					class: awaitsAcceptance(run) ? 'e84-tr--hot' : undefined,
+					'data-key': `run:${run.runId}`,
+					'data-row': true,
+					'data-label': run.runId,
+					'data-href': `/runs/${run.runId}`,
+				},
 			})
 		),
 		scroll: true,
@@ -258,7 +275,13 @@ function requirementsTable(plan: Plan) {
 					},
 					{ content: coverage ? statusMark({ state: coverage.status }) : '', attrs: { class: 'e84-nowrap' } },
 				],
-				attrs: { id: requirement.id, class: coverage?.status === 'blocked' ? 'e84-tr--hot' : undefined },
+				attrs: {
+					id: requirement.id,
+					class: coverage?.status === 'blocked' ? 'e84-tr--hot' : undefined,
+					'data-key': `requirement:${requirement.id}`,
+					'data-row': true,
+					'data-label': requirement.id,
+				},
 			})
 		}),
 		scroll: true,
@@ -274,7 +297,13 @@ function decisionsList(plan: Plan) {
 					columns: ['Gap', 'Kind', 'Decision', 'By'],
 					rows: plan.decisions.map((decision) =>
 						tableRow({
-							attrs: { title: decision.id },
+							attrs: {
+								title: decision.id,
+								'data-key': `decision:${decision.id}`,
+								'data-row': true,
+								'data-label': decision.id,
+								'data-href': `#${decision.gapId}`,
+							},
 							cells: [
 								html`<a href="#${decision.gapId}">${decision.gapId}</a>`,
 								{ content: statusMark({ state: decision.kind }), attrs: { class: 'e84-nowrap' } },
@@ -347,7 +376,13 @@ export function planHistoryList(store: Store, detail: Detail, all: boolean) {
 		<ol class="e84-versions">
 			${shown.map(
 				(item, index) =>
-					html`<li class="e84-version${item.revision === detail.revision ? ' e84-version--current' : ''}">
+					html`<li
+						class="e84-version${item.revision === detail.revision ? ' e84-version--current' : ''}"
+						data-row
+						data-key="revision:${item.revision}"
+						data-label="${detail.planId}@${item.revision}"
+						${item.revision === detail.revision ? '' : html`data-href="/plans/${detail.planId}@${item.revision}"`}
+					>
 						<details ${index === 0 ? html`open` : ''} data-open-key="revision:${item.revision}">
 							<summary class="e84-version__head">
 								<span class="e84-version__id">${detail.planId}@${item.revision}</span>
@@ -735,7 +770,18 @@ function recordSection(
 	link: Html | '' = ''
 ) {
 	if (count === 0) return html`<div id="${id}" ${region ? html`data-region="${region}"` : ''} hidden></div>`
-	return fold({ key: `section:${id}`, title, headingId: `${id}-h`, bodyId: id, link, count, open, region, body })
+	return fold({
+		key: `section:${id}`,
+		title,
+		headingId: `${id}-h`,
+		bodyId: id,
+		link,
+		count,
+		open,
+		region,
+		row: true,
+		body,
+	})
 }
 
 function section(
@@ -767,7 +813,13 @@ function rulesTable(review: Review) {
 		columns: ['Rule', 'Name', { label: 'Tests', attrs: { class: 'e84-num' } }, ...board.builds],
 		rows: board.rows.map((row) =>
 			tableRow({
-				attrs: { class: row.id === outside ? 'e84-tr--dim' : undefined },
+				attrs: {
+					class: row.id === outside ? 'e84-tr--dim' : undefined,
+					'data-key': `rule:${row.id}`,
+					'data-row': true,
+					'data-label': row.id === outside ? 'Outside the rules' : row.id,
+					'data-href': `/plans/${review.planId}?view=${encodeURIComponent(`rule:${row.id}`)}&focus=list`,
+				},
 				cells: [
 					{ content: row.id === outside ? 'Out' : row.id, attrs: { class: 'e84-nowrap' } },
 					row.text,
@@ -787,7 +839,13 @@ function testsTable(detail: Detail) {
 		columns: ['Test', 'Name', 'Requirements', 'Readiness', 'Checks'],
 		rows: plan.tests.map((test) =>
 			tableRow({
-				attrs: { class: test.readiness === 'blocked' ? 'e84-tr--hot' : undefined },
+				attrs: {
+					class: test.readiness === 'blocked' ? 'e84-tr--hot' : undefined,
+					'data-key': `test-row:${test.id}`,
+					'data-row': true,
+					'data-label': test.id,
+					'data-href': `#${test.id}`,
+				},
 				cells: [
 					{ content: html`<a href="#${test.id}">${test.id}</a>`, attrs: { class: 'e84-nowrap' } },
 					test.title,
@@ -799,7 +857,7 @@ function testsTable(detail: Detail) {
 								: statusMark({ state: test.readiness }),
 						attrs: { class: 'e84-nowrap' },
 					},
-					{ content: plural(test.assertions.length, 'check'), attrs: { class: 'e84-nowrap e84-muted' } },
+					{ content: plural(testAssertions(test).length, 'check'), attrs: { class: 'e84-nowrap e84-muted' } },
 				],
 			})
 		),
@@ -842,6 +900,47 @@ function planSide(
 	</div>`
 }
 
+function referencesSection(context: Context, detail: Detail, latest: boolean) {
+	const references = detail.plan.references ?? []
+	const subject = `${detail.planId}@${detail.revision}`
+	const editor = latest
+		? recordForm({
+				context,
+				kind: 'references',
+				id: 'references-edit',
+				label: `References of ${subject}`,
+				action: '/records/plan/edit',
+				input: { reference: subject, expectSha256: detail.sha256 },
+				next: `/plans/${subject}`,
+				body: referencesEditor('refs', references),
+				save: 'Save references',
+			})
+		: ''
+	return fold({
+		key: 'section:references',
+		title: 'References',
+		headingId: 'references-h',
+		bodyId: 'references',
+		count: references.length,
+		row: true,
+		body: html`${referenceList(references) || html`<p class="e84-empty e84-empty--line">No reference yet.</p>`}
+		${editor}`,
+	})
+}
+
+function lifecycleRow(planId: string) {
+	return recordRow({
+		key: 'record:lifecycle',
+		label: 'Archive or delete',
+		title: 'Archive or delete',
+		note: `Archive hides ${planId} and stops new work. Delete removes it for good.`,
+		actions: [
+			recordAction({ action: 'archive', kind: 'plan', id: planId, after: '/', n: 1 }),
+			recordAction({ action: 'delete', kind: 'plan', id: planId, after: '/', n: 2 }),
+		],
+	})
+}
+
 export function planPage(
 	store: Store,
 	context: Context,
@@ -872,10 +971,19 @@ export function planPage(
 				${detail.pendingDecisions.map((item) => `${item.gapId} ${words(item.kind)}`).join(', ')}.`,
 			})
 		: ''
+	const invalidated = detail.invalidatedDecisions.length
+		? notice({
+				kind: 'info',
+				content: html`An edit invalidated decisions for
+				${detail.invalidatedDecisions.map((item) => item.gapId).join(', ')}.`,
+			})
+		: ''
 	const approving = detail.approval.state === 'pending' || detail.approval.state === 'rejected'
 	const versions = planHistory(store, planId).length
-	const actions = html`${latest ? formButton({ label: 'Edit plan', href: `/plans/${subject}/edit`, inline: true }) : ''}
-	${downloadMenu({ label: 'Export', base: `/plans/${subject}/export`, note: 'The HTML export is print-ready. Open it and print to PDF.' })}`
+	const actions = html`${latest ? formButton({ label: 'Edit plan', href: `/plans/${subject}/edit`, inline: true, attrs: { 'data-edit-key': true } }) : ''}
+	${downloadMenu({ label: 'Export', base: `/plans/${subject}/export`, note: 'The HTML export is print-ready. Open it and print to PDF.' })}
+	${recordAction({ action: 'archive', kind: 'plan', id: planId, after: '/' })}
+	${recordAction({ action: 'delete', kind: 'plan', id: planId, after: '/' })}`
 	const editLink = (hash: string) =>
 		latest ? html`<a class="e84-section__link" href="/plans/${subject}/edit#${hash}">Edit</a>` : ''
 	const rules = ruleBoard(review).rows.filter((row) => row.id !== outside).length
@@ -929,6 +1037,7 @@ export function planPage(
 						key: 'section:test-steps',
 						title: 'Steps and checks of each test',
 						headingId: 'test-steps',
+						row: true,
 						count: null,
 						open: approving,
 						body: html`<div class="e84-stack">
@@ -953,8 +1062,9 @@ export function planPage(
 				)}
 				${questionsSection(planId, found, 'record')}
 				${recordSection('decisions', 'Decisions', plan.decisions.length, decisionsList(plan), approving)}
-				${linksSection(store, planId)}
+				${linksSection(store, planId)} ${referencesSection(context, detail, latest)}
 			</div>
+			${lifecycleRow(planId)}
 		</section>
 		<p class="e84-note" data-region="plan-cost">
 			Total cost ${cost.costUsd === null ? '—' : costText(cost.costUsd, cost.costPartial)}
@@ -970,9 +1080,12 @@ export function planPage(
 			sub: null,
 			meta,
 			actions,
+			references: referenceList(plan.references ?? []),
 		})}
 		${nextLine(store, context, subject, plan.gaps, review, found)} ${tabs}
-		<div data-region="banners">${newerBanner(detail)} ${pending} ${explorationBanners(found.explorations)}</div>
+		<div data-region="banners">
+			${newerBanner(detail)} ${pending} ${invalidated} ${explorationBanners(found.explorations)}
+		</div>
 		<div class="e84-split e84-plan">${main} ${planSide(store, context, detail, found, state, allHistory)}</div>`
 	return {
 		title: subject,
@@ -1064,7 +1177,14 @@ export function requestPage(store: Store, context: Context, planId: string): Pag
 			${found.status.why.map((line) => html`<p class="e84-lower">${line}</p>`)}
 			${found.status.next.map((line) => html`<code>${line}</code>`)}
 		</section>`
-	const body = html`${heading({ title: planId, sub: request.objective, meta })} ${planBanner([], review)} ${next}
+	const actions = formButton({
+		label: 'Edit request',
+		href: `/plans/${planId}/request/edit`,
+		inline: true,
+		attrs: { 'data-edit-key': true },
+	})
+	const body = html`${heading({ title: planId, sub: request.objective, meta, actions, references: referenceList(request.references ?? []) })}
+		${planBanner([], review)} ${next}
 		${jumpLinks({
 			links: [
 				{ href: '#request', label: 'Request' },

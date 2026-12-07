@@ -15,3 +15,9 @@ a.e84-chip:hover {
 	border-color: var(--amber);
 	color: var(--ink);
 }
+.e84-chip--solid {
+	border-color: var(--amber);
+	background: var(--amber);
+	color: var(--on-fill);
+	text-shadow: none;
+}

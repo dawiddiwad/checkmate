@@ -11,6 +11,7 @@ import { examples as chatTurn } from '../components/chat-turn.catalogue.ts'
 import { examples as composer } from '../components/composer.catalogue.ts'
 import { examples as confirmDialog } from '../components/confirm-dialog.catalogue.ts'
 import { examples as dataTable } from '../components/data-table.catalogue.ts'
+import { examples as deleteDialog } from '../components/delete-dialog.catalogue.ts'
 import { examples as drawer } from '../components/drawer.catalogue.ts'
 import { examples as emptyState } from '../components/empty-state.catalogue.ts'
 import { examples as evidenceViewer } from '../components/evidence-viewer.catalogue.ts'
@@ -22,6 +23,7 @@ import { examples as frame } from '../components/frame.catalogue.ts'
 import { examples as instanceCard } from '../components/instance-card.catalogue.ts'
 import { examples as key } from '../components/key.catalogue.ts'
 import { examples as keysHelp } from '../components/keys-help.catalogue.ts'
+import { examples as listEditor } from '../components/list-editor.catalogue.ts'
 import { examples as listRow } from '../components/list-row.catalogue.ts'
 import { examples as menu } from '../components/menu.catalogue.ts'
 import { examples as metric } from '../components/metric.catalogue.ts'
@@ -29,10 +31,12 @@ import { examples as navRail } from '../components/nav-rail.catalogue.ts'
 import { examples as notice } from '../components/notice.catalogue.ts'
 import { examples as pageHeading } from '../components/page-heading.catalogue.ts'
 import { examples as planTile } from '../components/plan-tile.catalogue.ts'
+import { examples as referenceChip } from '../components/reference-chip.catalogue.ts'
 import { examples as radioGroup } from '../components/radio-group.catalogue.ts'
 import { examples as statusBar } from '../components/status-bar.catalogue.ts'
 import { examples as statusMark } from '../components/status-mark.catalogue.ts'
 import { examples as tabs } from '../components/tabs.catalogue.ts'
+import { examples as testSteps } from '../components/test-steps.catalogue.ts'
 import { examples as testerCard } from '../components/tester-card.catalogue.ts'
 
 const entries: Array<[string, Array<[string, Html | string]>]> = [
@@ -45,6 +49,7 @@ const entries: Array<[string, Array<[string, Html | string]>]> = [
 	['composer', composer],
 	['confirm-dialog', confirmDialog],
 	['data-table', dataTable],
+	['delete-dialog', deleteDialog],
 	['drawer', drawer],
 	['empty-state', emptyState],
 	['evidence-viewer', evidenceViewer],
@@ -56,6 +61,7 @@ const entries: Array<[string, Array<[string, Html | string]>]> = [
 	['instance-card', instanceCard],
 	['key', key],
 	['keys-help', keysHelp],
+	['list-editor', listEditor],
 	['list-row', listRow],
 	['menu', menu],
 	['metric', metric],
@@ -63,10 +69,12 @@ const entries: Array<[string, Array<[string, Html | string]>]> = [
 	['notice', notice],
 	['page-heading', pageHeading],
 	['plan-tile', planTile],
+	['reference-chip', referenceChip],
 	['radio-group', radioGroup],
 	['status-bar', statusBar],
 	['status-mark', statusMark],
 	['tabs', tabs],
+	['test-steps', testSteps],
 	['tester-card', testerCard],
 ]
 

@@ -140,7 +140,7 @@ export function reviseEndLink(store: Store, workId: string, operationId: string,
 		`SELECT w.subject AS planId FROM work w
 		JOIN decisions d ON d.plan_id = w.subject
 		JOIN operations answer ON answer.id = d.operation_id
-		WHERE w.work_id = ? AND w.type = 'qa.revise' AND d.applied_revision IS NULL
+		WHERE w.work_id = ? AND w.type = 'qa.revise' AND d.applied_revision IS NULL AND d.invalidated_revision IS NULL
 			AND (
 				NOT EXISTS (SELECT 1 FROM work prior WHERE prior.work_id = w.cause AND prior.type = w.type)
 				OR answer.rowid > (SELECT rowid FROM operations WHERE id = w.operation_id)

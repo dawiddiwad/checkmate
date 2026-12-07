@@ -65,6 +65,9 @@ export type Actions = {
 			>
 			mode?: 'exploratory' | 'plan'
 			build?: string
+			title?: string
+			references?: Array<string>
+			subject?: string
 		}
 	}
 	read_plan_request?: {
@@ -87,8 +90,6 @@ export type Actions = {
 				capability: string
 				operations: Array<string>
 				dependsOn: Array<string>
-				preconditions: Array<string>
-				action: string
 				assertions: Array<{
 					id: string
 					check: string
@@ -99,6 +100,26 @@ export type Actions = {
 					observeFrom?: string
 				}>
 				metadata?: Record<string, string | number | boolean>
+				steps?: Array<{
+					id: string
+					body: string
+					target?: string
+					instance?: string
+					accountRole?: {
+						label: string
+						kind?: string
+					}
+					assertions?: Array<{
+						id: string
+						check: string
+						checkKind: 'deterministic' | 'agent_observation'
+						observe?: string
+						expected?: string
+						request?: string
+						observeFrom?: string
+					}>
+				}>
+				body: string
 			}>
 			gaps: Array<{
 				id: string
@@ -133,20 +154,45 @@ export type Actions = {
 					capability?: string
 					operations?: Array<string>
 					dependsOn?: Array<string>
-					preconditions?: Array<string>
-					action?: string
 					assertions?: Record<
 						string,
 						{
 							check?: string
 							checkKind?: 'deterministic' | 'agent_observation'
-							observe?: string
-							expected?: string
-							request?: string
-							observeFrom?: string
+							observe?: string | null
+							expected?: string | null
+							request?: string | null
+							observeFrom?: string | null
 						} | null
 					>
+					assertionsOrder?: Array<string>
 					metadata?: Record<string, string | number | boolean>
+					steps?: Record<
+						string,
+						{
+							body?: string
+							target?: string | null
+							instance?: string | null
+							accountRole?: {
+								label: string
+								kind?: string
+							} | null
+							assertions?: Record<
+								string,
+								{
+									check?: string
+									checkKind?: 'deterministic' | 'agent_observation'
+									observe?: string | null
+									expected?: string | null
+									request?: string | null
+									observeFrom?: string | null
+								} | null
+							> | null
+							assertionsOrder?: Array<string>
+						} | null
+					>
+					body?: string
+					stepsOrder?: Array<string>
 				} | null
 			>
 			gaps?: Record<
@@ -159,6 +205,34 @@ export type Actions = {
 					consequence?: string
 				} | null
 			>
+			target?: string
+			request?: {
+				objective?: string
+				title?: string | null
+				references?: Array<string>
+				context?: {
+					sources: Array<string>
+					instructions?: string
+				} | null
+				sourceContext?: Array<{
+					uri: string
+					content: string
+				}>
+				tools?: Array<
+					| string
+					| {
+							name: string
+							kind: 'cli' | 'mcp' | 'skill'
+							purpose: string
+					  }
+				>
+				mode?: 'exploratory' | 'plan'
+				build?: string | null
+				subject?: string | null
+			}
+			requirementsOrder?: Array<string>
+			testsOrder?: Array<string>
+			gapsOrder?: Array<string>
 		}
 		candidate?: {
 			requirements?: Array<{
@@ -175,8 +249,6 @@ export type Actions = {
 				capability: string
 				operations: Array<string>
 				dependsOn: Array<string>
-				preconditions: Array<string>
-				action: string
 				assertions: Array<{
 					id: string
 					check: string
@@ -187,6 +259,26 @@ export type Actions = {
 					observeFrom?: string
 				}>
 				metadata?: Record<string, string | number | boolean>
+				steps?: Array<{
+					id: string
+					body: string
+					target?: string
+					instance?: string
+					accountRole?: {
+						label: string
+						kind?: string
+					}
+					assertions?: Array<{
+						id: string
+						check: string
+						checkKind: 'deterministic' | 'agent_observation'
+						observe?: string
+						expected?: string
+						request?: string
+						observeFrom?: string
+					}>
+				}>
+				body: string
 			}>
 			gaps: Array<{
 				id: string
@@ -225,8 +317,6 @@ export type Actions = {
 					capability?: string
 					operations?: Array<string>
 					dependsOn?: Array<string>
-					preconditions?: Array<string>
-					action?: string
 					assertions?: Array<{
 						check: string
 						checkKind: 'deterministic' | 'agent_observation'
@@ -235,6 +325,26 @@ export type Actions = {
 						request?: string
 						observeFrom?: string
 					}>
+					steps?: Array<{
+						id: string
+						body: string
+						target?: string
+						instance?: string
+						accountRole?: {
+							label: string
+							kind?: string
+						}
+						assertions?: Array<{
+							id: string
+							check: string
+							checkKind: 'deterministic' | 'agent_observation'
+							observe?: string
+							expected?: string
+							request?: string
+							observeFrom?: string
+						}>
+					}>
+					body?: string
 				}
 			>
 			gaps?: Record<
@@ -328,6 +438,7 @@ export type Actions = {
 	close_test?: {
 		runId: string
 		testId: string
+		stepId?: string
 		outcome?: 'blocked' | 'not_run' | 'error'
 		cause?: 'deadline'
 		reason?: string
@@ -487,6 +598,35 @@ export type Actions = {
 		token: string
 	}
 	list_leases?: Record<string, never>
+	edit_target?: {
+		targetId: string
+		profile: Record<string, unknown>
+		expectSha256?: string
+	}
+	edit_instance?: {
+		targetId: string
+		instanceId: string
+		instance: Record<string, unknown>
+	}
+	edit_resource?: {
+		targetId: string
+		instanceId: string
+		kind: string
+		resourceId: string
+		resource: Record<string, unknown>
+	}
+	archive_record?: {
+		kind: 'target' | 'plan' | 'instance'
+		id: string
+		targetId?: string
+		archived: boolean
+	}
+	delete_record?: {
+		kind: 'target' | 'plan' | 'instance'
+		id: string
+		targetId?: string
+		confirm?: string
+	}
 }
 
 export type Build = string
@@ -682,8 +822,6 @@ export type PlanCandidate = {
 		capability: string
 		operations: Array<string>
 		dependsOn: Array<string>
-		preconditions: Array<string>
-		action: string
 		assertions: Array<{
 			id: string
 			check: string
@@ -694,6 +832,26 @@ export type PlanCandidate = {
 			observeFrom?: string
 		}>
 		metadata?: Record<string, string | number | boolean>
+		steps?: Array<{
+			id: string
+			body: string
+			target?: string
+			instance?: string
+			accountRole?: {
+				label: string
+				kind?: string
+			}
+			assertions?: Array<{
+				id: string
+				check: string
+				checkKind: 'deterministic' | 'agent_observation'
+				observe?: string
+				expected?: string
+				request?: string
+				observeFrom?: string
+			}>
+		}>
+		body: string
 	}>
 	gaps: Array<{
 		id: string
@@ -726,8 +884,6 @@ export type PlanDelta = {
 			capability?: string
 			operations?: Array<string>
 			dependsOn?: Array<string>
-			preconditions?: Array<string>
-			action?: string
 			assertions?: Array<{
 				check: string
 				checkKind: 'deterministic' | 'agent_observation'
@@ -736,6 +892,26 @@ export type PlanDelta = {
 				request?: string
 				observeFrom?: string
 			}>
+			steps?: Array<{
+				id: string
+				body: string
+				target?: string
+				instance?: string
+				accountRole?: {
+					label: string
+					kind?: string
+				}
+				assertions?: Array<{
+					id: string
+					check: string
+					checkKind: 'deterministic' | 'agent_observation'
+					observe?: string
+					expected?: string
+					request?: string
+					observeFrom?: string
+				}>
+			}>
+			body?: string
 		}
 	>
 	gaps?: Record<
@@ -766,20 +942,45 @@ export type PlanPatch = {
 			capability?: string
 			operations?: Array<string>
 			dependsOn?: Array<string>
-			preconditions?: Array<string>
-			action?: string
 			assertions?: Record<
 				string,
 				{
 					check?: string
 					checkKind?: 'deterministic' | 'agent_observation'
-					observe?: string
-					expected?: string
-					request?: string
-					observeFrom?: string
+					observe?: string | null
+					expected?: string | null
+					request?: string | null
+					observeFrom?: string | null
 				} | null
 			>
+			assertionsOrder?: Array<string>
 			metadata?: Record<string, string | number | boolean>
+			steps?: Record<
+				string,
+				{
+					body?: string
+					target?: string | null
+					instance?: string | null
+					accountRole?: {
+						label: string
+						kind?: string
+					} | null
+					assertions?: Record<
+						string,
+						{
+							check?: string
+							checkKind?: 'deterministic' | 'agent_observation'
+							observe?: string | null
+							expected?: string | null
+							request?: string | null
+							observeFrom?: string | null
+						} | null
+					> | null
+					assertionsOrder?: Array<string>
+				} | null
+			>
+			body?: string
+			stepsOrder?: Array<string>
 		} | null
 	>
 	gaps?: Record<
@@ -792,6 +993,34 @@ export type PlanPatch = {
 			consequence?: string
 		} | null
 	>
+	target?: string
+	request?: {
+		objective?: string
+		title?: string | null
+		references?: Array<string>
+		context?: {
+			sources: Array<string>
+			instructions?: string
+		} | null
+		sourceContext?: Array<{
+			uri: string
+			content: string
+		}>
+		tools?: Array<
+			| string
+			| {
+					name: string
+					kind: 'cli' | 'mcp' | 'skill'
+					purpose: string
+			  }
+		>
+		mode?: 'exploratory' | 'plan'
+		build?: string | null
+		subject?: string | null
+	}
+	requirementsOrder?: Array<string>
+	testsOrder?: Array<string>
+	gapsOrder?: Array<string>
 }
 
 export type PlanRequest = {
@@ -821,6 +1050,9 @@ export type PlanRequest = {
 	>
 	mode?: 'exploratory' | 'plan'
 	build?: string
+	title?: string
+	references?: Array<string>
+	subject?: string
 }
 
 export type Plan = {
@@ -850,8 +1082,6 @@ export type Plan = {
 		readiness: 'ready' | 'blocked' | 'deferred'
 		gapIds: Array<string>
 		dependsOn: Array<string>
-		preconditions: Array<string>
-		action: string
 		assertions: Array<{
 			id: string
 			check: string
@@ -862,6 +1092,26 @@ export type Plan = {
 			observeFrom?: string
 		}>
 		metadata?: Record<string, string | number | boolean>
+		steps?: Array<{
+			id: string
+			body: string
+			target?: string
+			instance?: string
+			accountRole?: {
+				label: string
+				kind?: string
+			}
+			assertions?: Array<{
+				id: string
+				check: string
+				checkKind: 'deterministic' | 'agent_observation'
+				observe?: string
+				expected?: string
+				request?: string
+				observeFrom?: string
+			}>
+		}>
+		body: string
 	}>
 	gaps: Array<{
 		id: string
@@ -901,6 +1151,15 @@ export type Plan = {
 		testIds: Array<string>
 		status: 'planned' | 'blocked' | 'deferred'
 	}>
+	title?: string
+	references?: Array<string>
+	subject?: string
+	context?: {
+		sources: Array<string>
+		instructions?: string
+	}
+	build?: string
+	mode?: 'exploratory' | 'plan'
 }
 
 export type Profile = {
@@ -1009,10 +1268,23 @@ export type Result = {
 			assertionId: string
 			check: string
 			checkKind: 'deterministic' | 'agent_observation'
+			stepId?: string
 			result: 'passed' | 'failed' | 'inconclusive' | 'not_checked'
 			observed: string | null
 			reason: string | null
 			evidenceIds: Array<string>
+		}>
+		steps?: Array<{
+			stepId: string
+			outcome: 'passed' | 'failed' | 'blocked' | 'not_run'
+			reason: string | null
+			environment: {
+				targetId: string
+				targetRevision: number
+				targetSha256: string
+				instanceId: string
+				build: string
+			}
 		}>
 	}>
 	findings: Array<{
@@ -1048,6 +1320,14 @@ export type Result = {
 		mediaType: string
 		sha256: string
 		size: number
+		stepId?: string
+		environment?: {
+			targetId: string
+			targetRevision: number
+			targetSha256: string
+			instanceId: string
+			build: string
+		}
 	}>
 	cleanup: {
 		status: 'completed' | 'failed' | 'not_applicable'
@@ -1198,6 +1478,40 @@ export type WorkQaPlan = {
 	planId: string
 	build: string
 	instance: string
+	targetId: string
+	targetRevision: number
+	entries: Record<string, string>
+	planning: {
+		objective: string
+		requirements?: Array<{
+			id: string
+			text: string
+			source: string
+			area?: string
+			metadata?: Record<string, string | number | boolean>
+		}>
+		sourceContext?: Array<{
+			uri: string
+			content: string
+		}>
+		context?: {
+			sources: Array<string>
+			instructions?: string
+		}
+		tools?: Array<
+			| string
+			| {
+					name: string
+					kind: 'cli' | 'mcp' | 'skill'
+					purpose: string
+			  }
+		>
+		mode?: 'exploratory' | 'plan'
+		build?: string
+		title?: string
+		references?: Array<string>
+		subject?: string
+	}
 	launch?: {
 		harness: 'claude' | 'pi'
 		allow: Array<string>

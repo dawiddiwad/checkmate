@@ -481,5 +481,95 @@
 		"name": "Start Oracle work after a CLI run finish",
 		"status": "covered",
 		"test": "A CLI run finish dispatches the built-in result Oracle with no UI"
+	},
+	{
+		"number": 80,
+		"name": "Review a plan with the keyboard only — a row, a view, a build, or a revision cannot be reached or focus is lost.",
+		"status": "covered",
+		"test": "A keyboard-only pass moves through the plan view, opens items and returns, and switches views, builds, and revisions"
+	},
+	{
+		"number": 81,
+		"name": "Edit target and plan fields through the packaged CLI and retain the prior revisions",
+		"status": "covered",
+		"test": "Edit target and plan fields through the packaged CLI and retain the prior revisions"
+	},
+	{
+		"number": 82,
+		"name": "Archive filters plans, targets and instances and stops work until restored",
+		"status": "covered",
+		"test": "Archive filters plans, targets and instances and stops work until restored"
+	},
+	{
+		"number": 83,
+		"name": "Delete previews the cascade, requires the exact ID, and removes its evidence directory",
+		"status": "covered",
+		"test": "Delete previews the cascade, requires the exact ID, and removes its evidence directory"
+	},
+	{
+		"number": 84,
+		"name": "Open work blocks archive and a live plan writer blocks edits until cancelled",
+		"status": "covered",
+		"test": "Open work blocks archive and a live plan writer blocks edits until cancelled"
+	},
+	{
+		"number": 85,
+		"name": "A step run waits without a partial grant and records outcomes under its pinned account roles",
+		"status": "covered",
+		"test": "A step run waits without a partial grant and records outcomes under its pinned account roles"
+	},
+	{
+		"number": 86,
+		"name": "A step can name an archived environment in the draft and run start explains why it cannot use it",
+		"status": "covered",
+		"test": "A step can name an archived environment in the draft and run start explains why it cannot use it"
+	},
+	{
+		"number": 87,
+		"name": "Edit a plan test with ordered steps, environments and step assertions from the keyboard",
+		"status": "covered",
+		"test": "Edit a plan test with ordered steps, environments and step assertions from the keyboard"
+	},
+	{
+		"number": 88,
+		"name": "Edit a target profile, an instance, and a resource in place, each as its own save",
+		"status": "covered",
+		"test": "Edit a target profile, an instance, and a resource in place, each as its own save"
+	},
+	{
+		"number": 89,
+		"name": "Archive a plan with an undo notice, then restore it from the Archived view",
+		"status": "covered",
+		"test": "Archive a plan with an undo notice, then restore it from the Archived view"
+	},
+	{
+		"number": 90,
+		"name": "Delete shows the dry run, needs the exact ID, and a refused delete links to what holds it",
+		"status": "covered",
+		"test": "Delete shows the dry run, needs the exact ID, and a refused delete links to what holds it"
+	},
+	{
+		"number": 91,
+		"name": "References show each string as written with known links named, and edit in place on the plan view",
+		"status": "covered",
+		"test": "References show each string as written with known links named, and edit in place on the plan view"
+	},
+	{
+		"number": 92,
+		"name": "A failed step assertion names its step on the run, and the test card shows the step environment",
+		"status": "covered",
+		"test": "A failed step assertion names its step on the run, and the test card shows the step environment"
+	},
+	{
+		"number": 93,
+		"name": "A plan with only a request opens its editor with E and saves the request",
+		"status": "covered",
+		"test": "A plan with only a request opens its editor with E and saves the request"
+	},
+	{
+		"number": 94,
+		"name": "Reorder the assertions of a test and of a step from the keyboard",
+		"status": "covered",
+		"test": "Reorder the assertions of a test and of a step from the keyboard"
 	}
 ]

@@ -1,16 +1,26 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import type { Gap, Plan, PlanCandidate, PlanDelta, PlanPatch, PlanRequest, Profile, Result } from './types.ts'
+import type {
+	Gap,
+	Plan,
+	PlanCandidate,
+	PlanDelta,
+	PlanPatch,
+	PlanRequest,
+	Profile,
+	Result,
+	WorkQaPlan,
+} from './types.ts'
 import type { Change, Reply, Store } from './store.ts'
 import { answerQuestion } from './journal.ts'
-import { patchRules, requireHeldRules } from './rules.ts'
+import { patchRules, storedRules } from './rules.ts'
 import { dataFlags, operationAllowed, readinessHint } from './targets.ts'
 import { dataSummary, requireDataFor } from './resets.ts'
-import { observeFromValues } from './recipes.ts'
+import { observeFromValues, recipes, testerTools } from './recipes.ts'
 import { all, canonical, completed, digest, execute, one, ulid, write } from './store.ts'
 import { decideWait, waitWorkId } from './work.ts'
 import { reviseAfterAnswer } from './links.ts'
-import { answerWait, approveWait } from './oracle.ts'
+import { currentAnswerWait, approveWait } from './oracle.ts'
 import { requireBuild, softProblems, uncoveredRequirements, unverifiedAssertions } from './contracts.ts'
 import type { PlanDraft, Test } from './contracts.ts'
 import {
@@ -19,6 +29,7 @@ import {
 	dependencyWarnings,
 	derivePlan,
 	expectDigest,
+	gapWarnings,
 	gapsAffecting,
 	index,
 	planCheck,
@@ -35,6 +46,8 @@ import {
 	revisionReference,
 	same,
 	testReadiness,
+	testAssertions,
+	testText,
 	testReference,
 	unusedId,
 	validate,
@@ -43,6 +56,9 @@ import { findInstance, targetRevision, toolCheck } from './targets.ts'
 import { combinedMatchers } from './expectation.ts'
 import { permanentSelection } from './permanent.ts'
 import { planMode, planModeHistory } from './plan-mode.ts'
+import { recordEffects, requireActive, requireNoRecordWriter } from './record-state.ts'
+import { stepEnvironments, type StepEnvironments } from './test-environment.ts'
+import { runInstance } from './targets.ts'
 
 export type PlanRevision = { plan: Plan; sha256: string }
 export type PlanTool = Omit<Profile['tools'][number], 'reachable'> & { reachable?: boolean }
@@ -135,31 +151,21 @@ export function openPlan(
 			"Leave out the plan ID to take it from the first source: checkmate plan open --target <target>@<revision> <<'EOF'. Or give the plan ID: checkmate plan open <planId> --target <target>@<revision> <<'EOF'."
 		)
 		const target = revisionReference(requireText(input.target, 'target (--target)'), 'target reference')
-		requireWellFormed(target.revision !== null, `Name the target revision: --target ${target.id}@<revision>`)
-		const profile = targetRevision(store, target.id, target.revision).profile
+		requireActive(store, { kind: 'target', id: target.id })
+		const selected = targetRevision(store, target.id, target.revision)
+		const profile = selected.profile
 		const request = validate('plan-request', input.request)
-		requireWellFormed(
-			request.requirements?.length || request.context?.sources.length,
-			'A plan request needs requirements or context sources'
-		)
 		index(request.requirements ?? [], 'id', 'requirement')
-		requireUnnamedSources(store.workspace, request.context?.sources ?? [], request.objective)
-		for (const tool of request.tools ?? [])
-			if (typeof tool === 'string')
-				requireWellFormed(
-					profile.tools.some((known) => known.name === tool),
-					`Unknown tool ${tool}. The target profile has: ${profile.tools.map((known) => known.name).join(', ') || 'no tools'}.`
-				)
-			else {
-				toolCheck(tool)
-				requireWellFormed(
-					!profile.tools.some((known) => known.name === tool.name),
-					`Tool ${tool.name} is in the target profile. Name it as a string.`,
-					`Replace its object in request.tools with "${tool.name}", or omit tools to inherit the target's tools.`
-				)
-			}
-		const names = planTools(request, profile).map((tool) => tool.name)
-		requireWellFormed(new Set(names).size === names.length, 'Duplicate tool name in the plan request')
+		const warnings: string[] = []
+		if (!request.requirements?.length && !request.context?.sources.length)
+			warnings.push('The plan request has no rules or context sources.')
+		try {
+			requireUnnamedSources(store.workspace, request.context?.sources ?? [], request.objective)
+		} catch (error) {
+			if (!(error instanceof Error)) throw error
+			warnings.push(error.message)
+		}
+		warnings.push(...requestToolWarnings(request, profile))
 		const body = canonical(request)
 		const sources = request.context?.sources ?? []
 		const planId = requireIdentifier(input.planId ?? suggestedPlanId(store.workspace, sources), 'plan ID')
@@ -167,14 +173,15 @@ export function openPlan(
 			planId,
 			// The reply says where the ID came from, so the person can see it and pass it next time.
 			...(input.planId ? {} : { planIdFrom: sources[0] }),
-			target: `${target.id}@${target.revision}`,
+			target: `${target.id}@${selected.revision}`,
 			sources,
+			warnings,
 		}
-		const existing = one<RequestRow>(store, 'SELECT * FROM plan_requests WHERE plan_id = ?', planId)
+		const existing = one<RequestRow>(store, 'SELECT * FROM current_plan_requests WHERE plan_id = ?', planId)
 		if (existing) {
 			requireCondition(
 				existing.target_id === target.id &&
-					existing.target_revision === target.revision &&
+					existing.target_revision === selected.revision &&
 					existing.body === body,
 				`Plan ${planId} is open with another request. Use a new plan ID.`
 			)
@@ -188,7 +195,7 @@ export function openPlan(
 			'INSERT INTO plan_requests (plan_id, target_id, target_revision, body, operation_id) VALUES (?, ?, ?, ?, ?)',
 			planId,
 			target.id,
-			target.revision,
+			selected.revision,
 			body,
 			operationId
 		)
@@ -223,10 +230,16 @@ export function notReadyReasons(store: Store, planId: string) {
 }
 
 export function planRequest(store: Store, planId: string) {
-	const row = one<RequestRow>(store, 'SELECT * FROM plan_requests WHERE plan_id = ?', planId)
+	const row = one<RequestRow>(store, 'SELECT * FROM current_plan_requests WHERE plan_id = ?', planId)
 	requireCondition(row, `Unknown plan: ${planId}. Run plan open first.`, similarPlanHint(store, planId))
 	const request: PlanRequest = JSON.parse(row.body)
 	return { request, target: targetRevision(store, row.target_id, row.target_revision) }
+}
+
+export function qaPlanPin(store: Store, workId: string | undefined) {
+	const row =
+		workId && one<{ body: string }>(store, "SELECT body FROM work WHERE work_id = ? AND type = 'qa.plan'", workId)
+	return row ? (JSON.parse(row.body).input as WorkQaPlan) : undefined
 }
 
 // A target correction applies to a plan until it records its first run. The
@@ -257,12 +270,47 @@ export function executionTarget(store: Store, planId: string, targetId: string, 
 export function planTools(request: PlanRequest, profile: Profile): PlanTool[] {
 	const named = (request.tools ?? []).filter((tool) => typeof tool === 'string')
 	const added = (request.tools ?? []).filter((tool) => typeof tool !== 'string')
-	const kept = named.length ? profile.tools.filter((tool) => named.includes(tool.name)) : profile.tools
+	const kept = profile.tools.filter(
+		(tool) => (!named.length || named.includes(tool.name)) && !added.some((item) => item.name === tool.name)
+	)
 	return [...kept, ...added]
 }
 
-export function showPlanRequest(store: Store, planId: string) {
-	const { request, target } = planRequest(store, planId)
+function requestToolWarnings(request: PlanRequest, profile: Profile) {
+	const tools = request.tools ?? []
+	index(
+		tools.map((tool) => (typeof tool === 'string' ? { name: tool } : tool)),
+		'name',
+		'plan tool'
+	)
+	return tools.flatMap((tool) => {
+		if (typeof tool !== 'string') {
+			toolCheck(tool)
+			return []
+		}
+		return profile.tools.some(({ name }) => name === tool)
+			? []
+			: [`Tool ${tool} is unavailable on ${profile.targetId}.`]
+	})
+}
+
+export function executionToolNames(workspace: string, request: PlanRequest, profile: Profile) {
+	const kinds = new Map(recipes(workspace).map(({ name, kind }) => [name, kind]))
+	return testerTools(
+		workspace,
+		planTools(request, profile)
+			.filter(({ name, kind }) => kind === (kinds.get(name) ?? 'cli'))
+			.map(({ name }) => name),
+		true
+	)
+}
+
+export function showPlanRequest(store: Store, planId: string, workId?: string) {
+	const pin = qaPlanPin(store, workId)
+	const { request, target } =
+		pin?.planId === planId
+			? { request: pin.planning, target: targetRevision(store, pin.targetId, pin.targetRevision) }
+			: planRequest(store, planId)
 	return completed(planId, {
 		planId,
 		target: `${target.profile.targetId}@${target.revision}`,
@@ -270,6 +318,9 @@ export function showPlanRequest(store: Store, planId: string) {
 		modes: planModeHistory(store, planId),
 		...(request.build ? { build: request.build } : {}),
 		objective: request.objective,
+		title: request.title,
+		subject: request.subject,
+		references: request.references ?? [],
 		requirements: request.requirements ?? [],
 		sourceContext: request.sourceContext ?? [],
 		context: request.context ?? { sources: [] },
@@ -312,121 +363,16 @@ export function latestPlans(store: Store) {
 	return new Map(rows.map((row) => [row.plan_id, JSON.parse(row.body) as Plan]))
 }
 
-// A soft rule refuses the first save, with a corrected example. The next save of the same plan saves, and the test is not
-// ready: status and plan show name its reason and the fix. Only the tests that a save adds or changes are checked.
-const softRefusalTexts = [
-	'positive control',
-	'reads it from the source',
-	'names no input value',
-	'covers a required field',
-	'has no test or gap',
-	'serves',
-]
-
-function priorSoftRefusal(store: Store, planId: string) {
-	const last = one<{ id: number | null }>(
-		store,
-		"SELECT max(rowid) AS id FROM operations WHERE instr(subjects, ?) AND command = 'plan save' AND status = 'completed'",
-		`"plan:${planId}"`
-	)
-	const refused = all<{ response: string }>(
-		store,
-		"SELECT response FROM operations WHERE instr(response, ?) AND command = 'plan save' AND status = 'rejected' AND rowid > ?",
-		`"subject":"${planId}"`,
-		last?.id ?? 0
-	)
-	return refused.some((row) => softRefusalTexts.some((text) => row.response.includes(text)))
-}
-
 function softReason(test: Plan['tests'][number], problem: ReturnType<typeof softProblems>[number]) {
 	if (problem.reason === 'needs_control')
 		return `Test ${test.id} expects a refusal (${problem.check}) but has no positive control: nothing shows that the same request succeeds.`
 	if (problem.reason === 'needs_source_check')
-		return `Test ${test.id} changes state ("${test.action}") but no check reads it from the source.`
+		return `Test ${test.id} changes state ("${testText(test)}") but no check reads it from the source.`
 	if (problem.reason === 'needs_split')
 		return `Test ${test.id} serves ${problem.check.split(', ').length} requirements (${problem.check}): a test serves one requirement or a group of at most three.`
 	if (problem.reason === 'needs_required')
 		return `Test ${test.id} covers a required field but has no check that leaves each required field empty and names the refusal.`
 	return `Check ${test.id}.${problem.id} states a range but names no input value: "${problem.check}"`
-}
-
-// The complete corrected test: the control first, then the refusal, so the next save has both.
-function correctedTest(test: Plan['tests'][number]) {
-	const next = Math.max(0, ...test.assertions.map((assertion) => Number(assertion.id.replace(/\D/g, '')) || 0)) + 1
-	const control = {
-		id: `A${next}`,
-		check: 'The same request with a valid value returns 200.',
-		checkKind: 'deterministic',
-		observe: 'HTTP status of the same request with a valid value',
-		expected: '200',
-	}
-	return {
-		id: test.id,
-		title: test.title,
-		requirementIds: test.requirementIds,
-		capability: test.capability,
-		operations: test.operations,
-		dependsOn: test.dependsOn,
-		preconditions: test.preconditions,
-		action: test.action,
-		assertions: [
-			control,
-			...test.assertions.map(({ id, check, checkKind, observe, expected, observeFrom }) => ({
-				id,
-				check,
-				checkKind,
-				observe,
-				expected,
-				observeFrom,
-			})),
-		],
-	}
-}
-
-function requireChangedChecks(store: Store, plan: Plan, previous: Plan | undefined) {
-	const before = new Map((previous?.tests ?? []).map((test) => [test.id, test]))
-	const changed = plan.tests.filter((test) => {
-		const old = before.get(test.id)
-		return (
-			!old ||
-			old.action !== test.action ||
-			canonical(old.assertions) !== canonical(test.assertions) ||
-			canonical(old.requirementIds) !== canonical(test.requirementIds)
-		)
-	})
-	const problems = changed.flatMap((test) =>
-		softProblems(store.workspace, test, plan.requirements).map((problem) => ({ test, problem }))
-	)
-	const uncovered = uncoveredRequirements(plan)
-	const covered = plan.requirements.length - uncovered.length
-	const hasRevision = one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', plan.planId)
-	if (!hasRevision && covered * 2 < plan.requirements.length && priorSoftRefusal(store, plan.planId))
-		requireWellFormed(
-			false,
-			`Planning did not produce tests after two attempts: ${covered} of ${plan.requirements.length} criteria have tests. Nothing was saved as the plan.`,
-			`Plan again: checkmate qa plan ${plan.planId} --build <build>. Each criterion needs at least one test.`
-		)
-	if ((!problems.length && !uncovered.length) || priorSoftRefusal(store, plan.planId)) return
-	const controls = changed.filter((test) =>
-		problems.some((item) => item.test === test && item.problem.reason === 'needs_control')
-	)
-	const reasons = [
-		...problems.map((item) => softReason(item.test, item.problem)),
-		...(uncovered.length ? [`Requirement ${uncovered.join(', ')} has no test or gap.`] : []),
-	]
-	const corrections = [
-		...(controls.length
-			? [
-					`Corrected test${controls.length > 1 ? 's' : ''}, with the control first: ${controls.map((test) => JSON.stringify(correctedTest(test))).join(' ')}`,
-				]
-			: []),
-		...uncovered.map(
-			(id) =>
-				`Skeleton for ${id}: {"id": "T${id.replace(/\D/g, '')}", "title": "<what the test checks>", "requirementIds": ["${id}"], "capability": "<a target capability>", "operations": ["<an allowed operation>"], "dependsOn": [], "preconditions": [], "action": "<the step>", "assertions": [{"id": "A1", "check": "<${id} as one checkable value>", "checkKind": "deterministic", "observe": "<what is observed>", "expected": "<value>"}]}`
-		),
-		'Save again. A check or requirement that still breaks the rule is saved as not ready: plan show names it.',
-	]
-	requireWellFormed(false, reasons.join(' '), corrections.join(' '))
 }
 
 // The latest body of each other plan. A body that is not a plan is skipped: only the plan itself blocks its save.
@@ -450,12 +396,20 @@ function otherPlans(store: Store, planId: string) {
 
 function checkedRevision(store: Store, draft: PlanDraft) {
 	const plan = planCheck(derivePlan(draft))
-	planTargetCheck(store.workspace, plan, targetRevision(store, plan.target.targetId, plan.target.revision).profile)
-	const previous = one<{ body: string }>(store, 'SELECT body FROM latest_plans WHERE plan_id = ?', plan.planId)
-	requireChangedChecks(store, plan, previous && (JSON.parse(previous.body) as Plan))
-	dependencyCheck(plan, otherPlans(store, plan.planId))
+	const profile = targetRevision(store, plan.target.targetId, plan.target.revision).profile
+	const warnings = [
+		...planTargetCheck(store.workspace, plan, profile),
+		...gapWarnings(plan),
+		...dependencyCheck(plan, otherPlans(store, plan.planId)),
+		...plan.tests.flatMap((test) => [
+			...softProblems(store.workspace, test, plan.requirements).map((problem) => softReason(test, problem)),
+			...testAssertions(test)
+				.filter(({ check }) => compoundCheck(check))
+				.map(({ id }) => `Assertion ${test.id}.${id} checks more than one value.`),
+		]),
+	]
 	const body = canonical(plan)
-	return { plan, body, sha256: digest(body) }
+	return { plan, body, sha256: digest(body), warnings }
 }
 
 function revisionChange(plan: Plan, sha256: string): Change {
@@ -479,7 +433,7 @@ function revisionChange(plan: Plan, sha256: string): Change {
 }
 
 export function storeRevision(store: Store, draft: PlanDraft, operationId: string): Change {
-	const { plan, body, sha256 } = checkedRevision(store, draft)
+	const { plan, body, sha256, warnings } = checkedRevision(store, draft)
 	execute(
 		store,
 		'INSERT INTO plan_revisions (plan_id, revision, previous_revision, sha256, body, operation_id) VALUES (?, ?, ?, ?, ?, ?)',
@@ -490,10 +444,13 @@ export function storeRevision(store: Store, draft: PlanDraft, operationId: strin
 		body,
 		operationId
 	)
-	return revisionChange(plan, sha256)
+	const change = revisionChange(plan, sha256)
+	if (warnings.length)
+		change.reply.data.warnings = [...((change.reply.data.warnings as string[] | undefined) ?? []), ...warnings]
+	return change
 }
 
-export function planCandidate(plan: Plan): Required<PlanCandidate> {
+export function planCandidate(plan: Pick<Plan, 'requirements' | 'tests' | 'gaps'>): Required<PlanCandidate> {
 	return {
 		requirements: plan.requirements,
 		tests: plan.tests.map(({ readiness, gapIds, ...test }) => test),
@@ -518,15 +475,20 @@ export function editPlan(
 	actor: string | undefined,
 	input: { reference: string; candidate: unknown; expectSha256?: string; rationale?: string }
 ) {
-	return write(
-		store,
-		{ actor, command: 'plan edit', subject: input.reference, input },
-		(operationId, _at, writer) => {
-			const base = editableRevision(store, input.reference, input.expectSha256)
-			const candidate = validate('plan-candidate', input.candidate)
-			return storeEditedPlan(store, operationId, base, candidate, writer, input.rationale)
+	return write(store, { actor, command: 'plan edit', subject: input.reference, input }, (operationId, at, writer) => {
+		const reference = revisionReference(input.reference, 'plan reference')
+		requireNoRecordWriter(store, { kind: 'plan', id: reference.id }, at)
+		const candidate = validate('plan-candidate', input.candidate)
+		if (reference.revision === null && !one(store, 'SELECT 1 FROM latest_plans WHERE plan_id = ?', reference.id)) {
+			requireWellFormed(input.expectSha256 === undefined, 'The plan has no revision digest yet.')
+			const { request, target } = planRequest(store, reference.id)
+			const change = storeRevision(store, firstDraft(reference.id, request, target, candidate), operationId)
+			applyEditResult(change)
+			return change
 		}
-	)
+		const base = editableRevision(store, input.reference, input.expectSha256)
+		return storeEditedPlan(store, operationId, at, base, candidate, writer, input.rationale)
+	})
 }
 
 export function patchPlan(
@@ -534,19 +496,126 @@ export function patchPlan(
 	actor: string | undefined,
 	input: { reference: string; patch: unknown; expectSha256?: string; rationale?: string }
 ) {
-	return write(
-		store,
-		{ actor, command: 'plan edit', subject: input.reference, input },
-		(operationId, _at, writer) => {
-			if (!input.reference.includes('@'))
-				return patchRules(store, operationId, input.reference, validate('plan-patch', input.patch))
-			const base = editableRevision(store, input.reference, input.expectSha256)
-			const patch = validate('plan-patch', input.patch)
-			requireHeldRules(store, base.plan, patch)
-			const candidate = patchedCandidate(base.plan, patch)
-			return storeEditedPlan(store, operationId, base, candidate, writer, input.rationale)
+	return write(store, { actor, command: 'plan edit', subject: input.reference, input }, (operationId, at, writer) => {
+		const patch = validate('plan-patch', input.patch)
+		const { id, revision } = revisionReference(input.reference, 'plan reference')
+		requireNoRecordWriter(store, { kind: 'plan', id }, at)
+		if (!one(store, 'SELECT 1 FROM latest_plans WHERE plan_id = ?', id)) {
+			requireWellFormed(
+				revision === null && input.expectSha256 === undefined,
+				'The plan has no revision or digest yet.'
+			)
+			const { request } = planRequest(store, id)
+			const stored = storedRules(store, id)
+			if (
+				!patch.request &&
+				!patch.target &&
+				!patch.tests &&
+				!patch.testsOrder &&
+				!patch.gaps &&
+				!patch.gapsOrder &&
+				stored &&
+				!request.requirements?.length
+			)
+				return patchRules(store, operationId, id, patch)
+			const candidate = patchedCandidate(
+				{ requirements: request.requirements ?? stored?.rules ?? [], tests: [], gaps: [] },
+				patch
+			)
+			const settings = editRequest(
+				store,
+				operationId,
+				writer,
+				id,
+				patch,
+				patch.requirements || patch.requirementsOrder ? candidate.requirements : undefined
+			)
+			if (patch.tests || patch.gaps || patch.testsOrder?.length || patch.gapsOrder?.length) {
+				const change = storeRevision(
+					store,
+					firstDraft(id, settings.request, settings.target, candidate),
+					operationId
+				)
+				applyEditResult(change)
+				return change
+			}
+			return {
+				reply: completed(id, {
+					request: settings.request,
+					target: settings.target.profile.targetId,
+					warnings: settings.warnings,
+					pinned: recordEffects(store, 'plan', id, at),
+				}),
+				subjects: [`plan:${id}`, 'inbox'],
+			}
 		}
+		const base = editableRevision(store, input.reference, input.expectSha256)
+		const harvested = storedRules(store, id)?.origin === 'harvested'
+		if (
+			!patch.request &&
+			!patch.target &&
+			(!input.reference.includes('@') || patch.requirementsOrder !== undefined) &&
+			!patch.tests &&
+			!patch.testsOrder &&
+			!patch.gaps &&
+			!patch.gapsOrder &&
+			harvested
+		) {
+			const held = new Set(base.plan.requirements.map(({ id }) => id))
+			if (Object.keys(patch.requirements ?? {}).every((id) => !held.has(id)))
+				return patchRules(store, operationId, id, patch)
+		}
+		const candidate = patchedCandidate(base.plan, harvested ? { ...patch, requirementsOrder: undefined } : patch)
+		const settings = patch.request || patch.target ? editRequest(store, operationId, writer, id, patch) : undefined
+		const change = storeEditedPlan(store, operationId, at, base, candidate, writer, input.rationale, settings)
+		if (harvested && patch.requirementsOrder)
+			patchRules(store, operationId, id, { requirementsOrder: patch.requirementsOrder })
+		return change
+	})
+}
+
+function editRequest(
+	store: Store,
+	operationId: string,
+	actor: string,
+	planId: string,
+	patch: PlanPatch,
+	requirements?: Plan['requirements']
+) {
+	const previous = planRequest(store, planId)
+	const request = validate(
+		'plan-request',
+		Object.fromEntries(
+			Object.entries({
+				...previous.request,
+				...patch.request,
+				...(requirements === undefined ? {} : { requirements }),
+			}).filter(([, value]) => value !== null)
+		)
 	)
+	const selected = patch.target ? revisionReference(patch.target, 'target reference') : undefined
+	const target = selected ? targetRevision(store, selected.id, selected.revision) : previous.target
+	const warnings = requestToolWarnings(request, target.profile)
+	execute(
+		store,
+		'INSERT INTO plan_request_edits VALUES (?, ?, ?, ?, ?)',
+		planId,
+		target.profile.targetId,
+		target.revision,
+		canonical(request),
+		operationId
+	)
+	if (patch.request?.mode)
+		execute(
+			store,
+			'INSERT INTO plan_modes (plan_id, mode, rationale, actor, operation_id) VALUES (?, ?, ?, ?, ?)',
+			planId,
+			patch.request.mode,
+			'Operator edited the plan request.',
+			actor,
+			operationId
+		)
+	return { request, target, warnings }
 }
 
 function withoutRemovedTests(
@@ -580,46 +649,98 @@ function withoutRemovedTests(
 function storeEditedPlan(
 	store: Store,
 	operationId: string,
+	at: string,
 	base: PlanRevision,
 	candidate: PlanCandidate & { tests: Array<{ id: string; requirementIds: string[] }>; gaps: Gap[] },
 	actor: string,
-	rationale: string | undefined
+	rationale: string | undefined,
+	settings?: ReturnType<typeof editRequest>
 ) {
 	const removal = withoutRemovedTests(base.plan, candidate)
-	gapEditCheck(store, base.plan, removal.stripped)
-	if (!removal.removed.length) return storeEdit(store, operationId, base, candidate)
-	requireWellFormed(
-		rationale?.trim(),
-		`The edit removes ${removal.removed.join(', ')}. Give the reason with --rationale.`,
-		'The new revision records who removed which tests and why.'
-	)
-	return storeEdit(store, operationId, base, removal.closed, {
-		actor,
-		rationale: rationale!.trim(),
-		testIds: removal.removed,
-		closedGaps: removal.closedGaps,
-	})
-}
-
-function gapEditCheck(store: Store, plan: Plan, candidate: { tests: Array<{ id: string }>; gaps: Gap[] }) {
-	const { gaps, tests } = candidate
-	const pending = pendingDecisions(store, plan.planId).map((decision) => decision.gap_id)
-	const kept = (id: string) => id.includes(':') || tests.some((test) => test.id === id)
-	for (const old of plan.gaps) {
-		if (old.status === 'open' && !pending.includes(old.id)) continue
-		const now = gaps.find((gap) => gap.id === old.id)
-		requireCondition(
-			now && same(now, { ...old, testIds: old.testIds.filter(kept) }),
-			`Gap ${old.id} has a decision. Only an open gap without a decision can change.`
-		)
+	const { plan } = base
+	const revision = plan.revision + 1
+	const target = settings?.target
+	const scoped = removal.removed.length ? removal.closed : candidate
+	const draft: PlanDraft = {
+		...plan,
+		revision,
+		previousRevision: plan.revision,
+		requirements: scoped.requirements ?? plan.requirements,
+		tests: scoped.tests,
+		gaps: scoped.gaps,
+		...(target
+			? { target: { targetId: target.profile.targetId, revision: target.revision, sha256: target.sha256 } }
+			: {}),
+		...(settings ? requestFields(settings.request) : {}),
+		...(removal.removed.length
+			? {
+					removals: [
+						...(plan.removals ?? []),
+						{
+							revision,
+							actor,
+							rationale: rationale?.trim() || 'Operator edited the plan.',
+							testIds: removal.removed,
+							closedGaps: removal.closedGaps,
+						},
+					],
+				}
+			: {}),
 	}
-	const open = planRunGaps(store, plan.planId).filter((item) => !item.adopted)
-	for (const gap of gaps.filter((gap) => !plan.gaps.some((old) => old.id === gap.id)))
-		requireCondition(
-			!one(store, 'SELECT 1 FROM plan_gaps WHERE plan_id = ? AND gap_id = ?', plan.planId, gap.id) &&
-				!open.some((item) => item.gap.id === gap.id),
-			`Gap ID ${gap.id} is in use. Use a new ID.`
-		)
+	const changedGaps = new Set(
+		plan.gaps
+			.filter(
+				(old) =>
+					!same(
+						old,
+						draft.gaps.find(({ id }) => id === old.id)
+					)
+			)
+			.map(({ id }) => id)
+	)
+	const invalidated = plan.decisions.filter(({ gapId }) => changedGaps.has(gapId)).map(({ id }) => id)
+	draft.gaps = draft.gaps.map((gap) =>
+		gap.decisionId && invalidated.includes(gap.decisionId)
+			? { ...gap, decisionId: null, status: gap.status === 'not_needed' ? 'not_needed' : 'open' }
+			: gap
+	)
+	draft.decisions = plan.decisions.filter(({ id }) => !invalidated.includes(id))
+	draft.assumptions = plan.assumptions.filter(({ decisionId }) => !invalidated.includes(decisionId))
+	for (const { id, gap_id } of pendingDecisions(store, plan.planId)) {
+		if (!changedGaps.has(gap_id)) continue
+		execute(store, 'UPDATE decisions SET invalidated_revision = ? WHERE id = ?', revision, id)
+		invalidated.push(id)
+	}
+	for (const test of draft.tests) {
+		const priorTest = plan.tests.find((item) => item.id === test.id)
+		const before = priorTest ? testAssertions(priorTest) : []
+		const used = usedAssertionIds(store, plan.planId, test.id)
+		for (const assertion of testAssertions(test))
+			requireWellFormed(
+				before.some((item) => item.id === assertion.id) || !used.includes(assertion.id),
+				`Assertion ID ${test.id}.${assertion.id} was used in an earlier revision. Use a new ID.`
+			)
+	}
+	const approval = latestApproval(store, 'plan', `${plan.planId}@${plan.revision}`)
+	const change = storeRevision(store, draft, operationId)
+	if (settings?.warnings.length)
+		change.reply.data.warnings = [
+			...((change.reply.data.warnings as string[] | undefined) ?? []),
+			...settings.warnings,
+		]
+	applyEditResult(change)
+	Object.assign(change.reply.data, {
+		edit: 'new_revision',
+		previousSha256: base.sha256,
+		removed: removal.removed,
+		closedGaps: removal.closedGaps,
+		invalidated: {
+			approval: approval?.verdict === 'approved' ? `${plan.planId}@${plan.revision}` : null,
+			decisions: invalidated,
+		},
+		pinned: recordEffects(store, 'plan', plan.planId, at),
+	})
+	return change
 }
 
 export function adoptGaps(
@@ -702,7 +823,7 @@ export function planRunGaps(store: Store, planId: string): RunGap[] {
 export function openPlanGaps(store: Store, plan: Plan) {
 	const pendingDecisions = all<{ id: string; gap_id: string; kind: string }>(
 		store,
-		'SELECT id, gap_id, kind FROM decisions WHERE plan_id = ? AND applied_revision IS NULL ORDER BY rowid',
+		'SELECT id, gap_id, kind FROM decisions WHERE plan_id = ? AND applied_revision IS NULL AND invalidated_revision IS NULL ORDER BY rowid',
 		plan.planId
 	).map((row) => ({ id: row.id, gapId: row.gap_id, kind: row.kind }))
 	const gaps = [
@@ -728,12 +849,11 @@ export function openPlanGaps(store: Store, plan: Plan) {
 
 function editableRevision(store: Store, text: string, expectSha256: string | undefined) {
 	const reference = revisionReference(requireText(text, 'plan reference'), 'plan reference')
-	requireWellFormed(reference.revision !== null, `Name the plan revision: ${reference.id}@<revision>`)
-	const base = planRevision(store, reference.id, reference.revision)
-	const subject = `${reference.id}@${reference.revision}`
 	const latest = planRevision(store, reference.id).plan.revision
+	const base = planRevision(store, reference.id, reference.revision)
+	const subject = `${reference.id}@${base.plan.revision}`
 	requireCondition(
-		latest === reference.revision,
+		latest === base.plan.revision,
 		`${subject} is not the latest revision. Edit ${reference.id}@${latest}.`
 	)
 	expectDigest(base.sha256, expectSha256, subject)
@@ -775,9 +895,10 @@ export function storeEdit(
 			`Gap ${decision.gap_id} has a pending decision ${decision.id}. Keep the gap open.`
 		)
 	for (const test of draft.tests) {
-		const before = base.plan.tests.find((item) => item.id === test.id)?.assertions ?? []
+		const priorTest = base.plan.tests.find((item) => item.id === test.id)
+		const before = priorTest ? testAssertions(priorTest) : []
 		const used = usedAssertionIds(store, planId, test.id)
-		for (const assertion of test.assertions)
+		for (const assertion of testAssertions(test))
 			requireWellFormed(
 				before.some((item) => item.id === assertion.id) || !used.includes(assertion.id),
 				`Assertion ID ${test.id}.${assertion.id} was used in an earlier revision. Use a new ID.`
@@ -819,57 +940,122 @@ function applyEditResult(change: Change) {
 	change.reply.data.planState = open.length ? 'needs_decision' : 'ready'
 }
 
-function patchedCandidate(plan: Plan, patch: PlanPatch): Required<PlanCandidate> {
+function patchedCandidate(
+	plan: Pick<Plan, 'requirements' | 'tests' | 'gaps'>,
+	patch: PlanPatch
+): Required<PlanCandidate> {
 	const candidate = planCandidate(structuredClone(plan))
 	return {
-		requirements: patchList(candidate.requirements, patch.requirements, 'requirement', (item, id, change) =>
-			item ? { ...item, ...change } : { id, ...newFields(`requirement ${id}`, change, ['text', 'source']) }
+		requirements: patchList(
+			candidate.requirements,
+			patch.requirements,
+			'requirement',
+			(item, id, change) =>
+				item ? { ...item, ...change } : { id, ...newFields(`requirement ${id}`, change, ['text', 'source']) },
+			patch.requirementsOrder
 		),
-		tests: patchList(candidate.tests, patch.tests, 'test', (item, id, change) => {
-			const { assertions, ...fields } = change
-			const test = item
-				? { ...item, ...fields }
-				: {
-						id,
-						assertions: [],
-						...newFields(
-							`test ${id}`,
-							fields,
-							['title', 'requirementIds', 'capability', 'operations', 'action'],
-							{ dependsOn: [], preconditions: [] }
-						),
-					}
-			test.assertions = patchList(test.assertions, assertions, `assertion in test ${id}`, (old, key, value) =>
-				old
-					? { ...old, ...value }
-					: { id: key, ...newFields(`assertion ${id}.${key}`, value, ['check', 'checkKind']) }
-			)
-			return test
-		}),
-		gaps: patchList(candidate.gaps, patch.gaps, 'gap', (item, id, change) =>
-			item
-				? { ...item, ...change }
-				: {
-						id,
-						status: 'open',
-						decisionId: null,
-						...newFields(`gap ${id}`, change, [
-							'severity',
-							'requirementIds',
-							'testIds',
-							'question',
-							'consequence',
-						]),
-					}
+		tests: patchList(
+			candidate.tests,
+			patch.tests,
+			'test',
+			(item, id, change) => {
+				const { assertions, assertionsOrder, steps, stepsOrder, ...fields } = change
+				const test = item
+					? { ...item, ...fields }
+					: {
+							id,
+							assertions: [],
+							...newFields(
+								`test ${id}`,
+								fields,
+								['title', 'requirementIds', 'capability', 'operations', 'body'],
+								{ dependsOn: [] }
+							),
+						}
+				test.assertions = patchAssertions(test.assertions, assertions, id, assertionsOrder)
+				if (steps || stepsOrder)
+					test.steps = patchList(
+						test.steps ?? [],
+						steps,
+						`step in test ${id}`,
+						(old, key, change) => {
+							const { assertions, assertionsOrder, ...stepFields } = change
+							const step = withoutNullFields(
+								old
+									? { ...old, ...stepFields }
+									: { id: key, ...newFields(`step ${id}.${key}`, stepFields, ['body']) }
+							)
+							if (assertions !== undefined || assertionsOrder) {
+								const items = assertions === null ? [] : (old?.assertions ?? [])
+								const ordered = patchAssertions(
+									items,
+									assertions ?? undefined,
+									`${id}.${key}`,
+									assertionsOrder
+								)
+								if (assertions === null) delete step.assertions
+								else step.assertions = ordered
+							}
+							return step
+						},
+						stepsOrder
+					)
+				return test
+			},
+			patch.testsOrder
+		),
+		gaps: patchList(
+			candidate.gaps,
+			patch.gaps,
+			'gap',
+			(item, id, change) =>
+				item
+					? { ...item, ...change }
+					: {
+							id,
+							status: 'open',
+							decisionId: null,
+							...newFields(`gap ${id}`, change, [
+								'severity',
+								'requirementIds',
+								'testIds',
+								'question',
+								'consequence',
+							]),
+						},
+			patch.gapsOrder
 		),
 	}
+}
+
+type AssertionPatch = NonNullable<NonNullable<NonNullable<PlanPatch['tests']>[string]>['assertions']>
+
+function patchAssertions(
+	items: Plan['tests'][number]['assertions'],
+	patch: AssertionPatch | undefined,
+	subject: string,
+	order: string[] | undefined
+) {
+	return patchList(
+		items,
+		patch,
+		`assertion in ${subject}`,
+		(old, id, fields) =>
+			withoutNullFields(
+				old
+					? { ...old, ...fields }
+					: { id, ...newFields(`assertion ${subject}.${id}`, fields, ['check', 'checkKind']) }
+			),
+		order
+	)
 }
 
 export function patchList<T extends { id: string }, C extends object>(
 	items: T[],
 	changes: Record<string, C | null> | undefined,
 	name: string,
-	apply: (item: T | undefined, id: string, change: C) => T
+	apply: (item: T | undefined, id: string, change: C) => T,
+	order?: string[]
 ) {
 	const result = [...items]
 	for (const [id, change] of Object.entries(changes ?? {})) {
@@ -880,7 +1066,19 @@ export function patchList<T extends { id: string }, C extends object>(
 		} else if (position >= 0) result[position] = apply(result[position], id, change)
 		else result.push(apply(undefined, id, change))
 	}
-	return result
+	if (!order) return result
+	const byId = new Map(result.map((item) => [item.id, item]))
+	requireWellFormed(
+		order.length === result.length && new Set(order).size === order.length && order.every((id) => byId.has(id)),
+		`Give the IDs of all ${name} records exactly once, in the desired order.`
+	)
+	return order.map((id) => byId.get(id)!)
+}
+
+function withoutNullFields<T extends object>(record: T) {
+	return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== null)) as {
+		[Field in keyof T]: Exclude<T[Field], null>
+	}
 }
 
 export function newFields<C extends object>(name: string, change: C, required: string[], defaults: Partial<C> = {}) {
@@ -894,8 +1092,13 @@ export function savePlan(
 	actor: string | undefined,
 	input: { planId: string; candidate: unknown; fromExploration?: true }
 ) {
-	return write(store, { actor, command: 'plan save', subject: input.planId, input }, (operationId) => {
-		const { request, target } = planRequest(store, input.planId)
+	return write(store, { actor, command: 'plan save', subject: input.planId, input }, (operationId, at) => {
+		const pin = qaPlanPin(store, store.work?.(at))
+		const { request, target } =
+			pin?.planId === input.planId
+				? { request: pin.planning, target: targetRevision(store, pin.targetId, pin.targetRevision) }
+				: planRequest(store, input.planId)
+		requireNoRecordWriter(store, { kind: 'plan', id: input.planId }, at)
 		requireCondition(
 			!input.fromExploration || planMode(store, input.planId) === 'exploratory',
 			`Plan ${input.planId} is in plan mode. An exploration does not write its first revision.`,
@@ -906,29 +1109,43 @@ export function savePlan(
 			`Plan ${input.planId} has revision 1. Use plan edit, or gap answer and plan revise, to change it.`
 		)
 		const candidate = validate('plan-candidate', input.candidate)
-		const requirements = candidateRequirements(
-			request,
-			candidate.requirements,
-			sourceCriteria(store.workspace, request)
-		)
-		return storeRevision(
+		const requirements = candidate.requirements ?? request.requirements ?? []
+		const warnings = candidateWarnings(request, requirements, sourceCriteria(store.workspace, request))
+		const change = storeRevision(
 			store,
-			{
-				contractVersion: 'toolkit-2',
-				planId: input.planId,
-				revision: 1,
-				previousRevision: null,
-				target: { targetId: target.profile.targetId, revision: target.revision, sha256: target.sha256 },
-				objective: request.objective,
-				requirements,
-				tests: candidate.tests,
-				gaps: candidate.gaps,
-				assumptions: [],
-				decisions: [],
-			},
+			firstDraft(input.planId, request, target, { ...candidate, requirements }),
 			operationId
 		)
+		if (warnings.length)
+			change.reply.data.warnings = [...((change.reply.data.warnings as string[] | undefined) ?? []), ...warnings]
+		return change
 	})
+}
+
+function firstDraft(
+	planId: string,
+	request: PlanRequest,
+	target: ReturnType<typeof targetRevision>,
+	candidate: PlanCandidate
+): PlanDraft {
+	return {
+		contractVersion: 'toolkit-2',
+		planId,
+		revision: 1,
+		previousRevision: null,
+		target: { targetId: target.profile.targetId, revision: target.revision, sha256: target.sha256 },
+		...requestFields(request),
+		requirements: candidate.requirements ?? request.requirements ?? [],
+		tests: candidate.tests,
+		gaps: candidate.gaps,
+		assumptions: [],
+		decisions: [],
+	}
+}
+
+function requestFields(request: PlanRequest) {
+	const { objective, subject, title, references, context, build, mode } = request
+	return { objective, subject, title, references: references ?? [], context: context ?? { sources: [] }, build, mode }
 }
 
 // Numbered lines in the context sources are the criteria. The plan must cover each one with a requirement.
@@ -947,39 +1164,21 @@ function sourceCriteria(workspace: string, request: PlanRequest) {
 	})
 }
 
-function candidateRequirements(request: PlanRequest, drafted: Plan['requirements'] | undefined, criteria: string[]) {
-	if (request.requirements?.length) {
-		requireWellFormed(
-			!drafted,
-			'The plan request names the requirements. Do not add requirements to the candidate.',
-			'Remove candidate.requirements and save again. Keep the existing requirement IDs in each test or gap.'
-		)
-		return request.requirements
-	}
+function candidateWarnings(request: PlanRequest, drafted: Plan['requirements'], criteria: string[]) {
+	const warnings: string[] = []
 	const sources = request.context?.sources ?? []
-	requireWellFormed(
-		drafted?.length,
-		`The plan request has no requirements. Draft them from the context sources: ${sources.join(', ')}`,
-		`Send the requirements as the numbered criteria of the source, for example: ${JSON.stringify(criteria.slice(0, 3).map((text, i) => ({ id: `R${i + 1}`, text, source: sources[0] })))}`
-	)
-	index(drafted, 'id', 'requirement')
-	requireWellFormed(
-		criteria.length < 2 || drafted.length >= criteria.length,
-		`The sources list ${criteria.length} numbered criteria, but the plan has ${drafted.length} requirements. The plan was opened with: ${sources.join(', ')}. If a source file is missing from the plan, open a new plan ID with every source: checkmate plan open <new-plan-id> --target <target>@<revision> ${sources.map((source) => `--source ${source}`).join(' ')} --source <missing-file>.`,
-		`Write one requirement for each criterion, with its test or gap. Criteria: ${criteria.map((criterion, index) => `${index + 1}. ${criterion}`).join(' ')}`
-	)
+	if (criteria.length > drafted.length)
+		warnings.push(`The sources list ${criteria.length} criteria and the plan has ${drafted.length} rules.`)
 	for (const requirement of drafted)
-		requireWellFormed(
-			sources.some((source) => requirement.source.startsWith(source)),
-			`Requirement ${requirement.id} cites ${requirement.source}, which is not a context source. Use one of: ${sources.join(', ')}`
-		)
-	return drafted
+		if (sources.length && !sources.some((source) => requirement.source.startsWith(source)))
+			warnings.push(`Rule ${requirement.id} cites ${requirement.source}, which is not a context source.`)
+	return warnings
 }
 
 function pendingDecisions(store: Store, planId: string) {
 	return all<DecisionRow>(
 		store,
-		'SELECT * FROM decisions WHERE plan_id = ? AND applied_revision IS NULL ORDER BY rowid',
+		'SELECT * FROM decisions WHERE plan_id = ? AND applied_revision IS NULL AND invalidated_revision IS NULL ORDER BY rowid',
 		planId
 	)
 }
@@ -1056,7 +1255,7 @@ export function answerGap(store: Store, actor: string | undefined, input: GapAns
 		const source = input.source ?? null
 		if (source !== null) requireText(source, 'source (--source)')
 		requireWellFormed(kind !== 'clarify' || source, 'A clarification needs a source (--source)')
-		const wait = answerWait(input.planId, input.gapId)
+		const wait = currentAnswerWait(store, input.planId, input.gapId)
 		const ended = decideWait(store, operationId, at, actor, 'gap answer', wait)
 		if (input.gapId.includes('/')) {
 			planRequest(store, input.planId)
@@ -1323,7 +1522,7 @@ export function revisePlan(
 			replaceTest(test, change, usedAssertionIds(store, input.planId, testId))
 		}
 		for (const test of draft.tests)
-			for (const assertion of test.assertions)
+			for (const assertion of testAssertions(test))
 				requireWellFormed(
 					!compoundCheck(assertion.check),
 					`Assertion ${test.id}.${assertion.id} checks more than one value: "${assertion.check}"`,
@@ -1368,7 +1567,7 @@ export function revisePlan(
 			)
 		for (const test of draft.tests)
 			requireWellFormed(
-				test.assertions.length > 0 || testReadiness(draft.gaps, test) !== 'ready',
+				testAssertions(test).length > 0 || testReadiness(draft.gaps, test) !== 'ready',
 				`Ready test ${test.id} needs one or more assertions`,
 				`Add an assertion to ${test.id} in the delta: {"tests": {"${test.id}": {"assertions": {"${unusedId('A', usedAssertionIds(store, input.planId, test.id))}": {"check": "<expected result>", "checkKind": "deterministic"}}}}}. When no decision or source gives an expected value, use "checkKind": "agent_observation" with a check that records the behavior and checks only what the sources state.`
 			)
@@ -1439,12 +1638,13 @@ function removeTests(draft: Pick<Plan, 'tests' | 'gaps'>, removedTests: string[]
 }
 
 function usedAssertionIds(store: Store, planId: string, testId: string) {
-	return all<{ id: string }>(
+	const rows = all<{ test: string }>(
 		store,
-		"SELECT DISTINCT a.value ->> '$.id' AS id FROM plan_tests t, json_each(t.test, '$.assertions') a WHERE t.plan_id = ? AND t.test_id = ?",
+		'SELECT test FROM plan_tests WHERE plan_id = ? AND test_id = ?',
 		planId,
 		testId
-	).map((row) => row.id)
+	)
+	return [...new Set(rows.flatMap(({ test }) => testAssertions(JSON.parse(test) as Test).map(({ id }) => id)))]
 }
 
 // The delta sends each affected test whole. The code keeps an assertion's ID when its check text is unchanged.
@@ -1455,11 +1655,11 @@ function replaceTest(test: Test, change: TestChange, used: string[]) {
 	if (change.capability !== undefined) test.capability = change.capability
 	if (change.operations !== undefined) test.operations = change.operations
 	if (change.dependsOn !== undefined) test.dependsOn = change.dependsOn
-	if (change.preconditions !== undefined) test.preconditions = change.preconditions
-	if (change.action !== undefined) test.action = change.action
+	if (change.steps !== undefined) test.steps = change.steps
+	if (change.body !== undefined) test.body = change.body
 	if (change.assertions === undefined) return
 	const previous = test.assertions
-	const issued: string[] = []
+	const issued = (test.steps ?? []).flatMap((step) => (step.assertions ?? []).map(({ id }) => id))
 	test.assertions = change.assertions.map((item) => {
 		const kept = previous.find((existing) => existing.check === item.check)
 		const id = kept?.id ?? unusedId('A', [...used, ...issued])
@@ -1480,13 +1680,13 @@ function newTest(
 	change: TestChange,
 	used: string[]
 ): Test {
-	const missing = ['title', 'requirementIds', 'capability', 'operations', 'action', 'assertions'].filter(
+	const missing = ['title', 'requirementIds', 'capability', 'operations', 'body', 'assertions'].filter(
 		(field) => change[field as keyof TestChange] === undefined
 	)
 	requireWellFormed(
 		missing.length === 0,
 		`New test ${id} needs ${missing.join(', ')}`,
-		`Send the whole test: {"tests": {"${id}": {"title": "...", "requirementIds": ["R1"], "capability": "http", "operations": ["read"], "action": "...", "assertions": [{"check": "<one expected value>", "checkKind": "deterministic"}]}}}.`
+		`Send the whole test: {"tests": {"${id}": {"title": "...", "requirementIds": ["R1"], "capability": "http", "operations": ["read"], "body": "...", "assertions": [{"check": "<one expected value>", "checkKind": "deterministic"}]}}}.`
 	)
 	const test = {
 		id,
@@ -1497,8 +1697,8 @@ function newTest(
 		readiness: 'ready',
 		gapIds: [],
 		dependsOn: [],
-		preconditions: [],
-		action: '',
+
+		body: '',
 		assertions: [],
 	} as unknown as Test
 	replaceTest(test, change, used)
@@ -1640,23 +1840,33 @@ export function planApproval(store: Store, plan: Plan, sha256: string) {
 	return approvalState(store, 'plan', `${plan.planId}@${plan.revision}`, sha256, policy)
 }
 
-export function gate(store: Store, input: GateInput) {
+export function gate(
+	store: Store,
+	input: GateInput,
+	pinned?: { target: ReturnType<typeof targetRevision>; planning: PlanRequest; environments: StepEnvironments }
+) {
 	const reference = revisionReference(requireText(input.reference, 'plan reference'), 'plan reference')
 	requireWellFormed(reference.revision !== null, `Name the plan revision: ${reference.id}@<revision>`)
 	const revision = planRevision(store, reference.id, reference.revision)
 	const { plan } = revision
+	if (!pinned) {
+		requireActive(store, { kind: 'plan', id: plan.planId })
+		requireActive(store, { kind: 'target', id: plan.target.targetId })
+	}
 	const subject = `${plan.planId}@${plan.revision}`
-	const permanent = input.permanent ? permanentSelection(store, plan.planId, input.permanent) : null
+	const permanent = !pinned && input.permanent ? permanentSelection(store, plan.planId, input.permanent) : null
 	if (permanent) {
 		requireCondition(permanent.revision === plan.revision, `Run must use ${permanent.reference}.`)
 		requireCondition(
 			JSON.stringify(input.tests) === JSON.stringify(permanent.tests),
 			`Permanent run must select exactly the tests of ${permanent.reference}.`
 		)
-	} else latestCheck(store, plan.planId, plan.revision)
-	const target = permanent
-		? targetRevision(store, plan.target.targetId, plan.target.revision)
-		: executionTarget(store, plan.planId, plan.target.targetId, plan.target.revision)
+	} else if (!pinned) latestCheck(store, plan.planId, plan.revision)
+	const target =
+		pinned?.target ??
+		(permanent
+			? targetRevision(store, plan.target.targetId, plan.target.revision)
+			: executionTarget(store, plan.planId, plan.target.targetId, plan.target.revision))
 	const build = requireBuild(input.build)
 	const partial = requireChoice(input.partial ?? 'ready_only', partialModes, 'partial execution (--partial)')
 	const tests = index(plan.tests, 'id', 'test')
@@ -1667,9 +1877,10 @@ export function gate(store: Store, input: GateInput) {
 	const selection =
 		input.tests === undefined && partial === 'ready_only' ? ready! : givenSelection(input.tests, tests, subject)
 	const selected = selection.tests
+	const selectedTests = selected.map((id) => tests.get(id)!)
 	requireDataFor(
-		targetRevision(store, target.profile.targetId).profile,
-		selected.flatMap((id) => tests.get(id)?.operations ?? []),
+		target.profile,
+		selectedTests.flatMap((test) => test.operations),
 		`Run ${subject}`,
 		dataFlags(store, target.profile.targetId)
 	)
@@ -1690,13 +1901,13 @@ export function gate(store: Store, input: GateInput) {
 				hints.push(`Add ${id} to --tests.`)
 			}
 	// Readiness belongs to the latest profile: setup saves a new revision when the application answers.
-	const live = targetRevision(store, plan.target.targetId)
+	const live = target
 	if (!live.profile.readyForLiveExecution) {
 		reasons.push(`Target prerequisites are not ready: ${plan.target.targetId}@${live.revision}`)
 		hints.push(readinessHint(store, plan.target.targetId))
 	}
 	const approval = planApproval(store, plan, revision.sha256)
-	if (permanent ? approval.rejected : approval.policy === 'required' && !approval.approved) {
+	if (input.permanent ? approval.rejected : approval.policy === 'required' && !approval.approved) {
 		reasons.push(`Plan ${subject} is not approved`)
 		hints.push(`The oracle must approve ${subject}. ${status}`)
 	}
@@ -1707,9 +1918,19 @@ export function gate(store: Store, input: GateInput) {
 				hints.push(partialHint)
 			}
 	const runGaps = partial === 'wait_for_resolution' ? blockingRunGaps(store, plan.planId) : []
+	const planning = pinned?.planning ?? planRequest(store, plan.planId).request
+	const readers = observeFromValues(store.workspace, executionToolNames(store.workspace, planning, target.profile))
 	for (const id of selected) {
 		const test = tests.get(id)!
-		for (const assertion of test.assertions) {
+		for (const assertion of testAssertions(test)) {
+			if (
+				!assertion.stepId &&
+				assertion.observeFrom &&
+				!readers.some(({ value }) => value === assertion.observeFrom)
+			)
+				reasons.push(
+					`Assertion ${id}.${assertion.id} has no ${assertion.observeFrom} reader on ${target.profile.targetId}@${target.revision}.`
+				)
 			if (compoundCheck(assertion.check) || combinedMatchers(assertion.expected ?? '')) {
 				reasons.push(`Assertion ${id}.${assertion.id} checks more than one value: ${assertion.check}`)
 				hints.push(
@@ -1736,7 +1957,7 @@ export function gate(store: Store, input: GateInput) {
 			reasons.push(`Missing capability: ${test.capability}`)
 		if (!test.operations.every((operation) => operationAllowed(target.profile, operation)))
 			reasons.push(`Operation is not permitted: ${id}`)
-		if (!test.assertions.length) reasons.push(`Test has no assertions: ${id}`)
+		if (!testAssertions(test).length) reasons.push(`Test has no assertions: ${id}`)
 		for (const dependency of test.dependsOn)
 			if (!dependency.includes(':') && !selected.includes(dependency)) {
 				reasons.push(`Missing prerequisite: ${dependency}`)
@@ -1751,6 +1972,18 @@ export function gate(store: Store, input: GateInput) {
 				hints.push(`Run checkmate status ${testReference(dependency).planId} to see who acts next.`)
 			}
 		}
+	const environments =
+		pinned?.environments ??
+		(selectedTests.some((test) => test.steps?.length)
+			? stepEnvironments(
+					store,
+					selectedTests,
+					target,
+					runInstance(store, target.profile.targetId, input.instance, build, target.profile),
+					build,
+					planning
+				)
+			: {})
 	return {
 		reply: {
 			status: reasons.length ? ('needs_decision' as const) : ('completed' as const),
@@ -1771,6 +2004,7 @@ export function gate(store: Store, input: GateInput) {
 		build,
 		partial,
 		retestDefects: earlier,
+		environments,
 	}
 }
 
@@ -2018,6 +2252,15 @@ export function retestDefects(store: Store, runId: string): RetestDefect[] {
 
 export function dependencyBlock(store: Store, reference: string, build: string | null): string | null {
 	const { planId, testId } = testReference(reference)
+	if (
+		!one(
+			store,
+			'SELECT 1 FROM plan_tests t JOIN latest_plans p USING (plan_id, revision) WHERE t.plan_id = ? AND t.test_id = ?',
+			planId,
+			testId
+		)
+	)
+		return 'the current plan has no test with that ID'
 	const results = all<{
 		run_id: string
 		target_id: string
@@ -2097,7 +2340,7 @@ export function planChanges(before: Plan, after: Plan): string[] {
 			for (const assertion of old.assertions)
 				if (!test.assertions.some((item) => item.id === assertion.id))
 					lines.push(`${test.id}.${assertion.id} removed: ${show(assertion.check)}`)
-			for (const assertion of test.assertions) {
+			for (const assertion of testAssertions(test)) {
 				const previous = old.assertions.find((item) => item.id === assertion.id)
 				if (previous) fields(`${test.id}.${assertion.id}`, previous, assertion)
 				else lines.push(`${test.id}.${assertion.id} added: ${show(assertion.check)}`)

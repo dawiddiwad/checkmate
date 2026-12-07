@@ -1,6 +1,7 @@
 import type { Harness } from '../pi.ts'
 import type { Html } from './html.ts'
 import { confirmDialog } from './components/confirm-dialog.ts'
+import { deleteDialog, undoNotice } from './components/delete-dialog.ts'
 import { evidenceOverlay } from './components/evidence-viewer.ts'
 import { findPalette } from './components/find-palette.ts'
 import { keysHelp } from './components/keys-help.ts'
@@ -104,8 +105,8 @@ export function layout(context: Context, page: Page) {
 					${statusBar({ context, page })}
 				</div>
 				<div class="e84-sr" aria-live="polite" data-announcer></div>
-				${keysHelp()} ${findPalette({ harness: context.harness })} ${confirmDialog()}
-				${page.viewer ? evidenceOverlay : ''}
+				${undoNotice()} ${keysHelp()} ${findPalette({ harness: context.harness })} ${confirmDialog()}
+				${deleteDialog()} ${page.viewer ? evidenceOverlay : ''}
 			</body>
 		</html>`
 }

@@ -1,0 +1,129 @@
+.e84-list-ed {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	min-width: 0;
+}
+.e84-list-ed__label {
+	color: var(--muted);
+	letter-spacing: 0.04em;
+}
+.e84-list-ed__label > b {
+	color: var(--ink);
+}
+.e84-list-ed__items {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.e84-list-ed__items:empty {
+	display: none;
+}
+.e84-list-ed__item {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+	padding: var(--space-2) var(--space-4) var(--space-3);
+	border: var(--frame-single) var(--rule);
+	background: var(--glass);
+}
+.e84-list-ed__item:focus-within {
+	border-color: var(--amber);
+}
+.e84-list-ed__item .e84-list-ed__item {
+	background: var(--panel);
+}
+.e84-list-ed__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2) var(--space-3);
+	min-width: 0;
+}
+.e84-list-ed__title {
+	color: var(--ink);
+}
+.e84-list-ed__btns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+}
+.e84-list-ed__fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+	gap: var(--space-3);
+}
+.e84-list-ed__body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+}
+.e84-list-ed__item[data-fold]:not(.is-open) > .e84-list-ed__body {
+	display: none;
+}
+.e84-list-ed__toggle {
+	display: flex;
+	flex: 1;
+	align-items: baseline;
+	gap: var(--space-2);
+	min-width: 0;
+	min-height: var(--control-h);
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--ink);
+	font: inherit;
+	text-align: left;
+	text-transform: inherit;
+	cursor: pointer;
+}
+.e84-list-ed__toggle::before {
+	content: '►' / '';
+	color: var(--muted);
+}
+.e84-list-ed__item.is-open > .e84-list-ed__head > .e84-list-ed__toggle::before {
+	content: '▼' / '';
+}
+.e84-list-ed__toggle:hover .e84-list-ed__title {
+	text-decoration: underline;
+}
+.e84-list-ed__toggle:focus-visible {
+	outline: var(--focus-ring) var(--focus);
+	outline-offset: 2px;
+}
+.e84-list-ed__sum {
+	display: flex;
+	flex: 1;
+	overflow: hidden;
+	align-items: baseline;
+	gap: var(--space-2);
+	min-width: 0;
+	color: var(--muted);
+}
+.e84-list-ed__sum > * {
+	flex: none;
+}
+.e84-list-ed__sum > .e84-list-ed__sum-text {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--ink);
+	text-overflow: ellipsis;
+	text-transform: none;
+	white-space: nowrap;
+}
+/* The section heading names a top-level list. The label stays for screen readers and keeps the live count. */
+.e84-sec > .e84-list-ed > .e84-list-ed__label {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}

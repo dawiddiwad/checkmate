@@ -252,7 +252,7 @@ test('S1: a session start writes the qa.explore work in its start write, starts 
 	)
 	assert.equal(first.operation_id, work.operation_id, 'The work is not in the start write.')
 	assert.deepEqual(lines('prepared.log'), [], 'The start ran the prepare command.')
-	assert.equal(existsSync(join(workspace, '.checkmate', 'tmp', 'runners', `${started.workId}.0`)), false)
+	assert.equal(existsSync(join(workspace, '.checkmate', 'runtime', 'runners', `${started.workId}.0`)), false)
 	const store = opened()
 	assert.throws(() => claimBuiltinWork(store, started.workId), /waits for its host session/)
 	assert.deepEqual(dispatchWork(store, env).started, [])
@@ -298,7 +298,7 @@ test('S2: the first step claims the work as a session of qa:claude, the token is
 	const token = readFileSync(path, 'utf8').trim()
 	assert.ok(token.length > 20)
 	// The claim write made one record of the owner mark, so the two first steps gave one mark.
-	const owned = join(workspace, '.checkmate', 'tmp', 'owned')
+	const owned = join(workspace, '.checkmate', 'runtime', 'owned')
 	assert.deepEqual(readdirSync(owned), [`${started.workId}.1`])
 	const [kept] = await query(
 		`SELECT (SELECT count(*) FROM operations WHERE instr(arguments, '${token}') OR instr(response, '${token}')) AS operations, (SELECT count(*) FROM work_events WHERE instr(detail, '${token}')) AS events`
@@ -372,7 +372,7 @@ test('S4: the first step after a clock expiry stores the expiry, ends the marked
 	const first = await ok('explore', 'next', id)
 	await ok('explore', 'started', id, first.actions[0].name)
 
-	const record = join(workspace, '.checkmate', 'tmp', 'owned', `${started.workId}.1`)
+	const record = join(workspace, '.checkmate', 'runtime', 'owned', `${started.workId}.1`)
 	const mark = JSON.parse(readFileSync(record, 'utf8')).owner as string
 	const marked = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {
 		env: { ...env, CHECKMATE_OWNER: mark },
@@ -582,7 +582,7 @@ test('S7: the tester task has the owner mark, its record exists before the first
 	const started = await start()
 	const id = started.explorationId
 	const first = await ok('explore', 'next', id)
-	const record = join(workspace, '.checkmate', 'tmp', 'owned', `${started.workId}.1`)
+	const record = join(workspace, '.checkmate', 'runtime', 'owned', `${started.workId}.1`)
 	assert.ok(existsSync(record), 'No record of the claim before the first action.')
 	const owner = JSON.parse(readFileSync(record, 'utf8')).owner as string
 	await answer(id, first.actions)
@@ -687,7 +687,8 @@ test('S9: each task of an agent with a shell has the owner mark of the current c
 	const started = await start('cart', 'b1', 'normal')
 	const id = started.explorationId
 	const markOf = (workId: string) =>
-		JSON.parse(readFileSync(join(workspace, '.checkmate', 'tmp', 'owned', `${workId}.1`), 'utf8')).owner as string
+		JSON.parse(readFileSync(join(workspace, '.checkmate', 'runtime', 'owned', `${workId}.1`), 'utf8'))
+			.owner as string
 	const tasks = (actions: Array<Action & { prompt: string }>) =>
 		actions
 			.filter((action) => action.name !== 'rules' && action.name !== 'merge')

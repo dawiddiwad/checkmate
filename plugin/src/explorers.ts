@@ -44,6 +44,7 @@ import type { PhaseWork } from './explore-work.ts'
 import { journalEntryCount, phaseWork, workEntryCount } from './explore-work.ts'
 import type { Refused } from './journal.ts'
 import { exploredRevision } from './testRevision.ts'
+import { gapAnswerCommand } from './plans.ts'
 import { requireNoBuildWait, requireQaPlanFirst } from './plan-mode.ts'
 import {
 	explorationRow,
@@ -1638,7 +1639,7 @@ export function startFollow(store: Store, actor: string | undefined, input: Foll
 		requireCondition(
 			answered.length,
 			`Exploration ${id} has no answer that a follow-up has not used.`,
-			`Answer a question of the exploration first: checkmate gap answer ${row.plan_id} <questionId> --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>". Run checkmate explore show ${id} to read its questions.`
+			`Answer a question of the exploration first: ${gapAnswerCommand(row.plan_id, '<questionId>')}. Run checkmate explore show ${id} to read its questions.`
 		)
 		requireFreePlan(store, row.plan_id, at)
 		requireNoLostProcesses(store)

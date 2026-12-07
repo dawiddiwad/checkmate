@@ -55,8 +55,9 @@ function refuse(res: ServerResponse, status: number, text: string) {
 	res.end(text)
 }
 
-function reply(res: ServerResponse, body: Reply) {
-	const text = JSON.stringify(body)
+function reply(res: ServerResponse, body: Reply, topLevel: boolean) {
+	const { data, ...envelope } = body
+	const text = JSON.stringify(topLevel ? { ...envelope, ...data } : body)
 	res.writeHead(200, {
 		'Content-Type': 'application/json; charset=utf-8',
 		'Cache-Control': 'no-store',
@@ -227,7 +228,7 @@ export function createWorkApi(store: Store, workspace: string, types: WorkTypes 
 				? { status: 'operational_error', subject: name, reasons: [busyReason], data: {} }
 				: refused('rejected', name, error)
 		}
-		if (!res.destroyed) reply(res, actionRecovery(name, answer))
+		if (!res.destroyed) reply(res, actionRecovery(name, answer), name === 'next_work' || name === 'claim_work')
 	}
 
 	return {

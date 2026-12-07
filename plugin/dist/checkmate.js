@@ -28042,7 +28042,7 @@ function revisionReasons(store, current, build, basis, criteria) {
   if (!basis.length) reasons2.push(`Plan ${planId} has no rules.`);
   for (const item of basis) if (!item.testIds.length) reasons2.push(`Rule ${item.rule} has no test.`);
   for (const test of plan.tests)
-    if (test.readiness !== "ready" || !test.assertions.length) reasons2.push(`Test ${test.id} is not ready.`);
+    if (test.readiness !== "ready" || !testAssertions(test).length) reasons2.push(`Test ${test.id} is not ready.`);
   for (const item of basis) {
     const tested = criteria.filter((entry2) => entry2.rule === item.rule && entry2.verdict);
     const entries2 = tested.filter((entry2) => entry2.ruleSha256 === ruleTextSha256(item.text));
@@ -28230,13 +28230,11 @@ function promoteRun(store, operationId, reference2, input) {
     );
   requireCondition(result.result.completion === "completed", `Run ${runId} did not complete.`);
   for (const test of plan.tests) {
-    requireCondition(
-      test.readiness === "ready" && test.assertions.length,
-      `Test ${test.id} is not ready for promotion.`
-    );
+    const assertions = testAssertions(test);
+    requireCondition(test.readiness === "ready" && assertions.length, `Test ${test.id} is not ready for promotion.`);
     const tested = result.result.tests.find((item) => item.testId === test.id);
     requireCondition(tested?.outcome === "passed", `Test ${test.id} did not pass in ${runId}.`);
-    for (const assertion of test.assertions) {
+    for (const assertion of assertions) {
       const checked = tested.assertions.find((item) => item.assertionId === assertion.id);
       requireCondition(
         checked?.result === "passed" && checked.observed && checked.evidenceIds.length,
@@ -29003,7 +29001,7 @@ function planFollowActions(store, explorations, latestBuild) {
   });
 }
 function answerCommand(planId, questionId = "<questionId>") {
-  return `checkmate gap answer ${planId} ${questionId} --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`;
+  return gapAnswerCommand(planId, questionId);
 }
 function testCommand(store, planId, build, testedExplorationId) {
   const target = planRequest(store, planId).target.profile.targetId;
@@ -29359,9 +29357,7 @@ function checkStatus(store, planId) {
         [rejection(store, "plan", subject)],
         [`checkmate plan edit ${subject} --patch`]
       );
-    const answer2 = [
-      `checkmate gap answer ${planId} <gapId> --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`
-    ];
+    const answer2 = [gapAnswerCommand(planId, "<gapId>")];
     if (approval === "pending")
       return gaps.length ? loop(
         "needs_answers",
@@ -33167,7 +33163,7 @@ function startFollow(store, actor, input, env) {
     requireCondition(
       answered.length,
       `Exploration ${id2} has no answer that a follow-up has not used.`,
-      `Answer a question of the exploration first: checkmate gap answer ${row2.plan_id} <questionId> --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>". Run checkmate explore show ${id2} to read its questions.`
+      `Answer a question of the exploration first: ${gapAnswerCommand(row2.plan_id, "<questionId>")}. Run checkmate explore show ${id2} to read its questions.`
     );
     requireFreePlan(store, row2.plan_id, at3);
     requireNoLostProcesses(store);
@@ -35230,7 +35226,7 @@ function requireIdle(store, key2, at3, archiving = false) {
   requireCondition(
     !open,
     `Work ${open?.body.workId} (${open?.body.type}) is ${open?.state.state}${open?.state.claim ? ` by ${open.state.claim.consumer}` : ""} on ${recordId(key2)}.`,
-    open && `End it with ${workEndCommand(open.body)}.`
+    open && `End it with ${workEndCommand(open.body)}.${open.body.type === "oracle.answer" ? ` Accepted --kind values: ${decisionKinds.join(", ")}.` : ""}`
   );
   const instances = instancesOf(store, key2);
   const workIds = key2.kind === "plan" ? workOnRecord(store, key2, at3).map(({ body }) => body.workId) : void 0;
@@ -41800,6 +41796,9 @@ function decideClaim(store, actor, input) {
 
 // plugin/src/plans.ts
 var decisionKinds = ["clarify", "accept_assumption", "defer"];
+function gapAnswerCommand(planId, gapId) {
+  return `checkmate gap answer ${planId} ${gapId} --kind <${decisionKinds.join("|")}> --value "<answer>" --source "<source>" --rationale "<why>"`;
+}
 var partialModes = ["wait_for_resolution", "ready_only"];
 function suggestedPlanId(workspace2, sources2) {
   const [source] = sources2;
@@ -42687,7 +42686,7 @@ function scopeDrop(store, actor, input) {
   requireWellFormed(
     covering.every((gap) => gap.requirementIds.length === 1),
     `A gap covers ${requirement.id} and other requirements. Answer it with gap answer first, then drop ${requirement.id}.`,
-    `checkmate gap answer ${input.planId} <gapId> --kind clarify --value "<answer>" --source <file>`
+    gapAnswerCommand(input.planId, "<gapId>")
   );
   const value2 = `Drop ${requirement.id} "${requirement.text}". ${input.rationale}`;
   if (covering.length) {
@@ -42850,7 +42849,7 @@ function decisionSnapshot(row2) {
 }
 function migrationTests(plan) {
   return plan.tests.filter(
-    (test) => test.assertions.some(
+    (test) => testAssertions(test).some(
       (assertion) => unverifiedCheck(assertion) || compoundCheck(assertion.check) || combinedMatchers(assertion.expected ?? "")
     )
   ).map((test) => test.id);
@@ -43619,12 +43618,14 @@ function planChanges(before, after) {
     (test) => test.title,
     ["assertions"],
     (old, test) => {
-      for (const assertion of old.assertions)
-        if (!test.assertions.some((item) => item.id === assertion.id))
+      const before2 = testAssertions(old);
+      const after2 = testAssertions(test);
+      for (const assertion of before2)
+        if (!after2.some((item) => item.id === assertion.id))
           lines.push(`${test.id}.${assertion.id} removed: ${show(assertion.check)}`);
-      for (const assertion of testAssertions(test)) {
-        const previous = old.assertions.find((item) => item.id === assertion.id);
-        if (previous) fields(`${test.id}.${assertion.id}`, previous, assertion);
+      for (const assertion of after2) {
+        const previous = before2.find((item) => item.id === assertion.id);
+        if (previous) fields(`${test.id}.${assertion.id}`, previous, assertion, ["body"]);
         else lines.push(`${test.id}.${assertion.id} added: ${show(assertion.check)}`);
       }
     }
@@ -45430,8 +45431,9 @@ function refuse3(res, status, text3) {
   res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
   res.end(text3);
 }
-function reply(res, body) {
-  const text3 = JSON.stringify(body);
+function reply(res, body, topLevel) {
+  const { data, ...envelope } = body;
+  const text3 = JSON.stringify(topLevel ? { ...envelope, ...data } : body);
   res.writeHead(200, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
@@ -45580,7 +45582,7 @@ function createWorkApi(store, workspace2, types = workTypes) {
     } catch (error) {
       answer2 = isBusy(error) ? { status: "operational_error", subject: name2, reasons: [busyReason], data: {} } : refused("rejected", name2, error);
     }
-    if (!res.destroyed) reply(res, actionRecovery(name2, answer2));
+    if (!res.destroyed) reply(res, actionRecovery(name2, answer2), name2 === "next_work" || name2 === "claim_work");
   }
   return {
     handles: (pathname) => pathname.startsWith(prefix),
@@ -66050,6 +66052,7 @@ var commands = {
           instance.instanceId,
           instance.retired ? "retired" : "active",
           instance.environment ?? "-",
+          instance.build ? `build=${instance.build}` : "-",
           slotsText2(instance),
           {
             preformatted: Object.entries(instance.entries).map(
@@ -67927,7 +67930,7 @@ function showPlan(store, args) {
       ["id", test.id],
       ...(fields ?? ["readiness", "capability", "title"]).map((field2) => [
         field2,
-        test[field2]
+        field2 === "assertions" ? testAssertions(test).map(({ body: _body, ...assertion }) => assertion) : test[field2]
       ])
     ])
   );
@@ -67952,7 +67955,11 @@ function testLines(test) {
     [test.id, test.readiness, test.capability, test.title],
     [test.id, "body", test.body],
     ...(test.steps ?? []).map((step) => [test.id, step.id, step.body]),
-    ...test.assertions.map((assertion) => [`${test.id}.${assertion.id}`, assertion.checkKind, assertion.check])
+    ...testAssertions(test).map((assertion) => [
+      [test.id, assertion.stepId, assertion.id].filter(Boolean).join("."),
+      assertion.checkKind,
+      assertion.check
+    ])
   ];
 }
 function observedValue(args) {
@@ -67975,7 +67982,7 @@ function printPlan(reply2) {
       lines: tests.flatMap((test) => [
         [test.id, ...fields.filter((field2) => field2 !== "assertions").map((field2) => test[field2])],
         ...fields.includes("assertions") ? test.assertions.map((assertion) => [
-          `${test.id}.${assertion.id}`,
+          [test.id, assertion.stepId, assertion.id].filter(Boolean).join("."),
           assertion.checkKind,
           assertion.check
         ]) : []
@@ -68153,14 +68160,15 @@ function parse(name2, tokens) {
       positionals.push(token);
       continue;
     }
-    const flag = token.slice(2);
+    const hostValue = token.startsWith("--claude-arg=") ? token.slice("--claude-arg=".length) : void 0;
+    const flag = hostValue === void 0 ? token.slice(2) : "claude-arg";
     const kind = flags[flag];
     if (!kind) throw wrong(`Unknown option ${token} for ${name2}`);
     if (kind === "switch") {
       args[flag] = true;
       continue;
     }
-    const next = tokens[++i];
+    const next = hostValue ?? tokens[++i];
     if (next === void 0 || next.startsWith("--") && flag !== "claude-arg")
       throw wrong(`Missing value for ${token}`);
     if (command.prepare && typeof kind === "object" && "min" in kind)

@@ -47,19 +47,6 @@
 						"minItems": 0,
 						"uniqueItems": true
 					},
-					"preconditions": {
-						"type": "array",
-						"items": {
-							"type": "string",
-							"minLength": 1
-						},
-						"minItems": 0,
-						"uniqueItems": true
-					},
-					"action": {
-						"type": "string",
-						"minLength": 1
-					},
 					"assertions": {
 						"type": "array",
 						"items": {
@@ -70,19 +57,16 @@
 					},
 					"metadata": {
 						"$ref": "plan.schema.json#/definitions/metadata"
+					},
+					"steps": {
+						"$ref": "plan.schema.json#/definitions/steps"
+					},
+					"body": {
+						"type": "string",
+						"minLength": 1
 					}
 				},
-				"required": [
-					"id",
-					"title",
-					"requirementIds",
-					"capability",
-					"operations",
-					"dependsOn",
-					"preconditions",
-					"action",
-					"assertions"
-				],
+				"required": ["id", "title", "requirementIds", "capability", "operations", "dependsOn", "body", "assertions"],
 				"additionalProperties": false
 			},
 			"minItems": 0,
@@ -109,8 +93,6 @@
 					"capability": "browser",
 					"operations": ["read_orders"],
 					"dependsOn": [],
-					"preconditions": [],
-					"action": "Open the order confirmation.",
 					"assertions": [
 						{
 							"id": "A1",
@@ -120,7 +102,10 @@
 							"expected": "240 PLN"
 						}
 					],
-					"metadata": { "type": "regression" }
+					"metadata": {
+						"type": "regression"
+					},
+					"body": "Open the order confirmation."
 				}
 			],
 			"gaps": []

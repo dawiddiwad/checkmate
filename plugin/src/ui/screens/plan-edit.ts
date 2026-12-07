@@ -37,13 +37,6 @@ function words(values: string) {
 		.filter(Boolean)
 }
 
-function lines(values: string) {
-	return values
-		.split('\n')
-		.map((value) => value.trim())
-		.filter(Boolean)
-}
-
 function checkKind(value: string | null, fallback: CheckKind): CheckKind {
 	return value === 'deterministic' || value === 'agent_observation' ? value : fallback
 }
@@ -63,8 +56,8 @@ export function candidateFromForm(base: Candidate, form: URLSearchParams): Candi
 			capability: text(`t${i}.capability`, test.capability),
 			operations: words(form.get(`t${i}.operations`) ?? test.operations.join(', ')),
 			dependsOn: words(form.get(`t${i}.dependsOn`) ?? test.dependsOn.join(', ')),
-			preconditions: lines(form.get(`t${i}.preconditions`) ?? test.preconditions.join('\n')),
-			action: text(`t${i}.action`, test.action),
+
+			body: text(`t${i}.body`, test.body),
 			requirementIds: base.requirements
 				.filter((requirement) => covered.has(`${test.id} ${requirement.id}`))
 				.map((requirement) => requirement.id),
@@ -87,7 +80,7 @@ export function emptyField(base: Candidate, form: URLSearchParams) {
 		...base.tests.flatMap((test, i) => [
 			[`t${i}.title`, `${test.id} Title`],
 			[`t${i}.capability`, `${test.id} Capability`],
-			[`t${i}.action`, `${test.id} Action`],
+			[`t${i}.body`, `${test.id} Body`],
 			...test.assertions.map((assertion, j) => [`t${i}.a${j}.check`, `${assertion.id}`]),
 		]),
 	]
@@ -183,8 +176,7 @@ function testFields(test: Test, i: number) {
 			test.dependsOn.join(', '),
 			'Test IDs, separated with commas. Use plan:T1 for a test in another plan.'
 		)}
-		${areaField('Preconditions', `t${i}.preconditions`, test.preconditions.join('\n'), 2, 'One per line.')}
-		${areaField('Action', `t${i}.action`, test.action, 2)}
+		${areaField('Body', `t${i}.body`, test.body, 2)}
 		<div class="sc-field">
 			<p class="sc-label">Assertions</p>
 			${

@@ -511,5 +511,17 @@
 		"name": "Open work blocks archive and a live plan writer blocks edits until cancelled",
 		"status": "covered",
 		"test": "Open work blocks archive and a live plan writer blocks edits until cancelled"
+	},
+	{
+		"number": 85,
+		"name": "A step run waits without a partial grant and records outcomes under its pinned account roles",
+		"status": "covered",
+		"test": "A step run waits without a partial grant and records outcomes under its pinned account roles"
+	},
+	{
+		"number": 86,
+		"name": "A step can name an archived environment in the draft and run start explains why it cannot use it",
+		"status": "covered",
+		"test": "A step can name an archived environment in the draft and run start explains why it cannot use it"
 	}
 ]

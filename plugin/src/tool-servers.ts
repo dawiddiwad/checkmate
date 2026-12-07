@@ -30,12 +30,13 @@ export function attachedServers(
 	toolNames: string[],
 	values: SessionValues,
 	script: string,
-	entries: Record<string, string>
+	entries: Record<string, string>,
+	suffix = ''
 ): AttachedServer[] {
 	return recipesFor(workspace, testerTools(workspace, toolNames, true))
 		.filter((recipe) => recipe.kind === 'mcp')
 		.map((recipe) => ({
-			name: serverName(recipe),
+			name: serverName(recipe) + suffix,
 			command: process.execPath,
 			args: [
 				script,
@@ -46,7 +47,7 @@ export function attachedServers(
 				workspace,
 				...(recipe.name === 'maestro-mcp' && entries.device ? [`device=${entries.device}`] : []),
 			],
-			tools: mcpTargetTools(recipe.name).map((tool) => `mcp__${serverName(recipe)}__${tool}`),
+			tools: mcpTargetTools(recipe.name).map((tool) => `mcp__${serverName(recipe)}${suffix}__${tool}`),
 		}))
 }
 

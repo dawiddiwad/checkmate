@@ -134,8 +134,8 @@ test('13–16 packaged oracle answers update the next actor, and the UI reflects
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: 'Read the quote.',
+
+				body: 'Read the quote.',
 				assertions: [
 					{
 						id: 'A1',

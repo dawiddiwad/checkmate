@@ -90,8 +90,6 @@ export type Actions = {
 				capability: string
 				operations: Array<string>
 				dependsOn: Array<string>
-				preconditions: Array<string>
-				action: string
 				assertions: Array<{
 					id: string
 					check: string
@@ -102,6 +100,26 @@ export type Actions = {
 					observeFrom?: string
 				}>
 				metadata?: Record<string, string | number | boolean>
+				steps?: Array<{
+					id: string
+					body: string
+					target?: string
+					instance?: string
+					accountRole?: {
+						label: string
+						kind?: string
+					}
+					assertions?: Array<{
+						id: string
+						check: string
+						checkKind: 'deterministic' | 'agent_observation'
+						observe?: string
+						expected?: string
+						request?: string
+						observeFrom?: string
+					}>
+				}>
+				body: string
 			}>
 			gaps: Array<{
 				id: string
@@ -136,8 +154,6 @@ export type Actions = {
 					capability?: string
 					operations?: Array<string>
 					dependsOn?: Array<string>
-					preconditions?: Array<string>
-					action?: string
 					assertions?: Record<
 						string,
 						{
@@ -150,6 +166,31 @@ export type Actions = {
 						} | null
 					>
 					metadata?: Record<string, string | number | boolean>
+					steps?: Record<
+						string,
+						{
+							body?: string
+							target?: string | null
+							instance?: string | null
+							accountRole?: {
+								label: string
+								kind?: string
+							} | null
+							assertions?: Record<
+								string,
+								{
+									check?: string
+									checkKind?: 'deterministic' | 'agent_observation'
+									observe?: string | null
+									expected?: string | null
+									request?: string | null
+									observeFrom?: string | null
+								} | null
+							> | null
+						} | null
+					>
+					body?: string
+					stepsOrder?: Array<string>
 				} | null
 			>
 			gaps?: Record<
@@ -206,8 +247,6 @@ export type Actions = {
 				capability: string
 				operations: Array<string>
 				dependsOn: Array<string>
-				preconditions: Array<string>
-				action: string
 				assertions: Array<{
 					id: string
 					check: string
@@ -218,6 +257,26 @@ export type Actions = {
 					observeFrom?: string
 				}>
 				metadata?: Record<string, string | number | boolean>
+				steps?: Array<{
+					id: string
+					body: string
+					target?: string
+					instance?: string
+					accountRole?: {
+						label: string
+						kind?: string
+					}
+					assertions?: Array<{
+						id: string
+						check: string
+						checkKind: 'deterministic' | 'agent_observation'
+						observe?: string
+						expected?: string
+						request?: string
+						observeFrom?: string
+					}>
+				}>
+				body: string
 			}>
 			gaps: Array<{
 				id: string
@@ -256,8 +315,6 @@ export type Actions = {
 					capability?: string
 					operations?: Array<string>
 					dependsOn?: Array<string>
-					preconditions?: Array<string>
-					action?: string
 					assertions?: Array<{
 						check: string
 						checkKind: 'deterministic' | 'agent_observation'
@@ -266,6 +323,26 @@ export type Actions = {
 						request?: string
 						observeFrom?: string
 					}>
+					steps?: Array<{
+						id: string
+						body: string
+						target?: string
+						instance?: string
+						accountRole?: {
+							label: string
+							kind?: string
+						}
+						assertions?: Array<{
+							id: string
+							check: string
+							checkKind: 'deterministic' | 'agent_observation'
+							observe?: string
+							expected?: string
+							request?: string
+							observeFrom?: string
+						}>
+					}>
+					body?: string
 				}
 			>
 			gaps?: Record<
@@ -359,6 +436,7 @@ export type Actions = {
 	close_test?: {
 		runId: string
 		testId: string
+		stepId?: string
 		outcome?: 'blocked' | 'not_run' | 'error'
 		cause?: 'deadline'
 		reason?: string
@@ -742,8 +820,6 @@ export type PlanCandidate = {
 		capability: string
 		operations: Array<string>
 		dependsOn: Array<string>
-		preconditions: Array<string>
-		action: string
 		assertions: Array<{
 			id: string
 			check: string
@@ -754,6 +830,26 @@ export type PlanCandidate = {
 			observeFrom?: string
 		}>
 		metadata?: Record<string, string | number | boolean>
+		steps?: Array<{
+			id: string
+			body: string
+			target?: string
+			instance?: string
+			accountRole?: {
+				label: string
+				kind?: string
+			}
+			assertions?: Array<{
+				id: string
+				check: string
+				checkKind: 'deterministic' | 'agent_observation'
+				observe?: string
+				expected?: string
+				request?: string
+				observeFrom?: string
+			}>
+		}>
+		body: string
 	}>
 	gaps: Array<{
 		id: string
@@ -786,8 +882,6 @@ export type PlanDelta = {
 			capability?: string
 			operations?: Array<string>
 			dependsOn?: Array<string>
-			preconditions?: Array<string>
-			action?: string
 			assertions?: Array<{
 				check: string
 				checkKind: 'deterministic' | 'agent_observation'
@@ -796,6 +890,26 @@ export type PlanDelta = {
 				request?: string
 				observeFrom?: string
 			}>
+			steps?: Array<{
+				id: string
+				body: string
+				target?: string
+				instance?: string
+				accountRole?: {
+					label: string
+					kind?: string
+				}
+				assertions?: Array<{
+					id: string
+					check: string
+					checkKind: 'deterministic' | 'agent_observation'
+					observe?: string
+					expected?: string
+					request?: string
+					observeFrom?: string
+				}>
+			}>
+			body?: string
 		}
 	>
 	gaps?: Record<
@@ -826,8 +940,6 @@ export type PlanPatch = {
 			capability?: string
 			operations?: Array<string>
 			dependsOn?: Array<string>
-			preconditions?: Array<string>
-			action?: string
 			assertions?: Record<
 				string,
 				{
@@ -840,6 +952,31 @@ export type PlanPatch = {
 				} | null
 			>
 			metadata?: Record<string, string | number | boolean>
+			steps?: Record<
+				string,
+				{
+					body?: string
+					target?: string | null
+					instance?: string | null
+					accountRole?: {
+						label: string
+						kind?: string
+					} | null
+					assertions?: Record<
+						string,
+						{
+							check?: string
+							checkKind?: 'deterministic' | 'agent_observation'
+							observe?: string | null
+							expected?: string | null
+							request?: string | null
+							observeFrom?: string | null
+						} | null
+					> | null
+				} | null
+			>
+			body?: string
+			stepsOrder?: Array<string>
 		} | null
 	>
 	gaps?: Record<
@@ -941,8 +1078,6 @@ export type Plan = {
 		readiness: 'ready' | 'blocked' | 'deferred'
 		gapIds: Array<string>
 		dependsOn: Array<string>
-		preconditions: Array<string>
-		action: string
 		assertions: Array<{
 			id: string
 			check: string
@@ -953,6 +1088,26 @@ export type Plan = {
 			observeFrom?: string
 		}>
 		metadata?: Record<string, string | number | boolean>
+		steps?: Array<{
+			id: string
+			body: string
+			target?: string
+			instance?: string
+			accountRole?: {
+				label: string
+				kind?: string
+			}
+			assertions?: Array<{
+				id: string
+				check: string
+				checkKind: 'deterministic' | 'agent_observation'
+				observe?: string
+				expected?: string
+				request?: string
+				observeFrom?: string
+			}>
+		}>
+		body: string
 	}>
 	gaps: Array<{
 		id: string
@@ -1109,10 +1264,23 @@ export type Result = {
 			assertionId: string
 			check: string
 			checkKind: 'deterministic' | 'agent_observation'
+			stepId?: string
 			result: 'passed' | 'failed' | 'inconclusive' | 'not_checked'
 			observed: string | null
 			reason: string | null
 			evidenceIds: Array<string>
+		}>
+		steps?: Array<{
+			stepId: string
+			outcome: 'passed' | 'failed' | 'blocked' | 'not_run'
+			reason: string | null
+			environment: {
+				targetId: string
+				targetRevision: number
+				targetSha256: string
+				instanceId: string
+				build: string
+			}
 		}>
 	}>
 	findings: Array<{
@@ -1148,6 +1316,14 @@ export type Result = {
 		mediaType: string
 		sha256: string
 		size: number
+		stepId?: string
+		environment?: {
+			targetId: string
+			targetRevision: number
+			targetSha256: string
+			instanceId: string
+			build: string
+		}
 	}>
 	cleanup: {
 		status: 'completed' | 'failed' | 'not_applicable'

@@ -177,8 +177,8 @@ const testFields = [
 	'requirementIds',
 	'gapIds',
 	'dependsOn',
-	'preconditions',
-	'action',
+	'body',
+	'steps',
 	'assertions',
 ]
 
@@ -1455,7 +1455,7 @@ const commands: Record<string, Command> = {
 	),
 	'run gate': {
 		positionals: ['reference'],
-		flags: { tests: 'list', build: 'value', partial: partialModes, 'retest-of': 'value' },
+		flags: { tests: 'list', build: 'value', instance: 'value', partial: partialModes, 'retest-of': 'value' },
 		required: ['build'],
 		readOnly: true,
 		run: (store, args) =>
@@ -1463,6 +1463,7 @@ const commands: Record<string, Command> = {
 				reference: value(args, 'reference')!,
 				tests: list(args, 'tests'),
 				build: value(args, 'build')!,
+				instance: value(args, 'instance'),
 				partial: value(args, 'partial'),
 				retestOf: value(args, 'retest-of') ?? null,
 			}).reply,
@@ -1568,7 +1569,10 @@ const commands: Record<string, Command> = {
 			evidence: evidence(args, context),
 		})),
 		print: (reply) => ({
-			facts: { [`${reply.data.testId}.${reply.data.assertionId}`]: reply.data.result },
+			facts: {
+				[[reply.data.testId, reply.data.stepId, reply.data.assertionId].filter(Boolean).join('.')]:
+					reply.data.result,
+			},
 			lines: [
 				...(reply.data.reason ? [['reason', reply.data.reason]] : []),
 				...(reply.data.evidenceIds as string[]).map((id) => [id, 'evidence']),
@@ -1577,18 +1581,19 @@ const commands: Record<string, Command> = {
 	},
 	'run close': {
 		positionals: ['runId', 'testId'],
-		flags: { outcome: closeOutcomes, cause: closeCauses, reason: 'value', evidence: 'repeat' },
+		flags: { step: 'value', outcome: closeOutcomes, cause: closeCauses, reason: 'value', evidence: 'repeat' },
 		write: true,
 		...actionCommand('close_test', (args, context) => ({
 			runId: value(args, 'runId'),
 			testId: value(args, 'testId'),
+			stepId: value(args, 'step'),
 			outcome: value(args, 'outcome'),
 			cause: value(args, 'cause'),
 			reason: value(args, 'reason'),
 			evidence: evidence(args, context),
 		})),
 		print: (reply) => ({
-			facts: { [String(reply.data.testId)]: reply.data.outcome },
+			facts: { [[reply.data.testId, reply.data.stepId].filter(Boolean).join('.')]: reply.data.outcome },
 			lines: reply.data.reason ? [['reason', reply.data.reason]] : [],
 		}),
 	},
@@ -1744,7 +1749,7 @@ const commands: Record<string, Command> = {
 							...(test.reason ? [test.reason] : []),
 						],
 						...test.assertions.map((assertion) => [
-							`${test.testId}.${assertion.assertionId}`,
+							[test.testId, assertion.stepId, assertion.assertionId].filter(Boolean).join('.'),
 							assertion.result ?? 'unchecked',
 							assertion.observed ?? assertion.check,
 							...(assertion.reason ? [assertion.reason] : []),
@@ -3008,8 +3013,8 @@ function rationaleOf(input: unknown) {
 function testLines(test: Plan['tests'][number]) {
 	return [
 		[test.id, test.readiness, test.capability, test.title],
-		[test.id, 'action', test.action],
-		...test.preconditions.map((precondition) => [test.id, 'precondition', precondition]),
+		[test.id, 'body', test.body],
+		...(test.steps ?? []).map((step) => [test.id, step.id, step.body]),
 		...test.assertions.map((assertion) => [`${test.id}.${assertion.id}`, assertion.checkKind, assertion.check]),
 	]
 }

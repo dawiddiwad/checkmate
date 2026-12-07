@@ -145,7 +145,7 @@ A consumer asks for a lease under a live claim. Core derives the instance, build
 
 ### Store and telemetry
 
-The current workspace schema is 21. It contains `work`, `work_events`, `work_event_costs`, `work_links`, `resources`, `resource_retirements`, `leases`, and `lease_events`. `operations.work_id` links record writes to their work. There is no migration from an older workspace schema.
+The current workspace schema is 23. It contains `work`, `work_events`, `work_event_costs`, `work_links`, `resources`, `resource_retirements`, `leases`, and `lease_events`. `operations.work_id` links record writes to their work. There is no migration from an older workspace schema.
 
 `exploration_steps` and `turn_steps` expose every event of the respective work types. An exploration joins by `input.explorationId`. A chat turn joins by the request ID in the work's dedupe key. The record readers filter for their steps. `work_events` row IDs give the event order. `work_event_costs` records late Pi cost recovery by source operation, step, and actor.
 
@@ -170,7 +170,7 @@ The following slices implemented the design. The sections above describe the cur
 | `services/links`                                         | Automatic links, including `reviseAfterAnswer`, with requests or refusal reasons stored in `work_links`.                                                                                       |
 | Services review fixes                                    | Build-bound leases, session-fence recovery, fresh follow-up grants, bounded cleanup, and testable Factory deliveries. Oracle rerouting, permission stops, and stage and telemetry corrections. |
 
-Schema 11 added work and leases. Schema 12 added plan modes and the exploration promotion basis. Schema 14 added instance redeployment records and removed handoffs. Schema 15 made chat turns work. Schema 16 attributed chat commands to their turn. Schema 17 folded exploration and turn events into the work log. Schema 18 added `work_links`. Schema 19 removed the stored session route option. Schema 20 adds archive records and edit history for plan requests, instances, and resources.
+Schema 11 added work and leases. Schema 12 added plan modes and the exploration promotion basis. Schema 14 added instance redeployment records and removed handoffs. Schema 15 made chat turns work. Schema 16 attributed chat commands to their turn. Schema 17 folded exploration and turn events into the work log. Schema 18 added `work_links`. Schema 19 removed the stored session route option. Schema 20 added archive records and edit history for plan requests, instances, and resources. Schema 21 stores test bodies and steps and pins their environments in the run.
 
 A webhook notifier and an external assistant request API remain separate proposals.
 

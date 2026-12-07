@@ -64,13 +64,13 @@
 							"dependsOn": {
 								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn"
 							},
-							"preconditions": {
-								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/preconditions"
-							},
-							"action": {
-								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/action"
-							},
 							"assertions": {
+								"$ref": "#/definitions/assertionChanges"
+							},
+							"metadata": {
+								"$ref": "plan.schema.json#/definitions/metadata"
+							},
+							"steps": {
 								"type": "object",
 								"propertyNames": {
 									"$ref": "identifier.schema.json"
@@ -79,71 +79,65 @@
 									"anyOf": [
 										{
 											"type": "object",
+											"minProperties": 1,
+											"additionalProperties": false,
 											"properties": {
-												"check": {
-													"type": "string",
-													"minLength": 1
+												"body": {
+													"$ref": "text.schema.json"
 												},
-												"checkKind": {
-													"enum": ["deterministic", "agent_observation"]
-												},
-												"observe": {
+												"target": {
 													"anyOf": [
 														{
-															"type": "string",
-															"minLength": 1
+															"$ref": "revision-reference.schema.json"
 														},
 														{
 															"type": "null"
 														}
 													]
 												},
-												"expected": {
+												"instance": {
 													"anyOf": [
 														{
-															"type": "string",
-															"minLength": 1
+															"$ref": "identifier.schema.json"
 														},
 														{
 															"type": "null"
 														}
 													]
 												},
-												"request": {
+												"accountRole": {
 													"anyOf": [
 														{
-															"type": "string",
-															"pattern": "^(GET|POST|PUT|PATCH|DELETE) /"
+															"$ref": "plan.schema.json#/definitions/steps/items/properties/accountRole"
 														},
 														{
 															"type": "null"
 														}
 													]
 												},
-												"observeFrom": {
+												"assertions": {
 													"anyOf": [
 														{
-															"type": "string",
-															"pattern": "^[a-z][a-z0-9_]{0,39}$"
+															"$ref": "#/definitions/assertionChanges"
 														},
 														{
 															"type": "null"
 														}
 													]
 												}
-											},
-											"additionalProperties": false,
-											"minProperties": 1
+											}
 										},
 										{
 											"type": "null"
 										}
 									]
-								},
-								"minProperties": 1
+								}
 							},
-							"metadata": {
-								"$ref": "plan.schema.json#/definitions/metadata"
+							"body": {
+								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/body"
+							},
+							"stepsOrder": {
+								"$ref": "#/definitions/order"
 							}
 						},
 						"additionalProperties": false,
@@ -278,6 +272,78 @@
 				"$ref": "identifier.schema.json"
 			},
 			"uniqueItems": true
+		},
+		"assertionChanges": {
+			"type": "object",
+			"propertyNames": {
+				"$ref": "identifier.schema.json"
+			},
+			"additionalProperties": {
+				"anyOf": [
+					{
+						"type": "object",
+						"properties": {
+							"check": {
+								"type": "string",
+								"minLength": 1
+							},
+							"checkKind": {
+								"enum": ["deterministic", "agent_observation"]
+							},
+							"observe": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"expected": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"request": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^(GET|POST|PUT|PATCH|DELETE) /"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"observeFrom": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]{0,39}$"
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"additionalProperties": false,
+						"minProperties": 1
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
+			"minProperties": 1
 		}
 	}
 }

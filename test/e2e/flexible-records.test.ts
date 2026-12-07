@@ -1100,7 +1100,7 @@ test('Replay reopens a test blocked by a replayed prerequisite', ({ t }) => {
 	)
 	const second = claimRun(workspace, 'fork')
 	for (const id of ['T1', 'T2', 'T3']) assert.equal(checkAndClose(second.token, id, '1').outcome, 'passed')
-	assert.equal(completed(workspace, ['work', 'finish'], undefined, second.token).completion, 'completed')
+	assert.equal(completed(workspace, ['work', 'finish'], undefined, second.token).completed.completion, 'completed')
 	assert.deepEqual(
 		queryRows(workspace, "SELECT attempt, outcome FROM outcomes WHERE test_id = 'T2' ORDER BY attempt"),
 		[

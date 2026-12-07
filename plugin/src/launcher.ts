@@ -895,22 +895,26 @@ function stepLines(
 		const use = Object.keys(variables)
 			.map((name) => `${name}="$CHECKMATE_STEP_${index}_${name}"`)
 			.join(' ')
-		const recipeFiles = recipeFilesFor(workspace, tools)
+		const recipes = recipesFor(workspace, tools)
+		const cliTools = recipes.filter(({ kind }) => kind === 'cli').map(({ name }) => name)
+		const recipeFiles = recipeFilesFor(workspace, cliTools)
+		const instructions = recipes.flatMap((recipe) => {
+			const render = (line: string) =>
+				filled(line, session).replaceAll(
+					`mcp__${serverName(recipe)}__`,
+					`mcp__${serverName(recipe)}${suffix}__`
+				)
+			return [
+				...(recipe.kind === 'mcp' ? (recipe.usage ?? []).map(render) : []),
+				...(recipe.delegatedInstruction ? [render(recipe.delegatedInstruction)] : []),
+			]
+		})
 		steps.push(
 			[
 				`Environment ${environmentId(environment)}.`,
 				`Tools: ${toolStatus(workspace, planRequest, profile, suffix).join(', ')}.`,
 				...(recipeFiles.length ? [`Read the usage field of the recipe: ${recipeFiles.join(', ')}.`] : []),
-				...recipesFor(workspace, tools).flatMap((recipe) =>
-					recipe.delegatedInstruction
-						? [
-								filled(recipe.delegatedInstruction, session).replaceAll(
-									`mcp__${serverName(recipe)}__`,
-									`mcp__${serverName(recipe)}${suffix}__`
-								),
-							]
-						: []
-				),
+				...instructions,
 				...(use ? [`For CLI commands in this environment, pass ${use} before the command.`] : []),
 				...dataLines(workspace, profile, run.run_id, grant?.marker ?? ''),
 				...leaseLines(workspace, execution, test.id, environment),

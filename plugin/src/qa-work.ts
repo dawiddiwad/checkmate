@@ -25,6 +25,7 @@ import {
 	currentAttempt,
 	recordFinish,
 	requirePermanentSelection,
+	requireRunResume,
 	runOutcomes,
 	runState,
 	runLeaseReason,
@@ -434,6 +435,7 @@ function subjectInput(store: Store, request: QaRequest) {
 		return { planId: subject }
 	}
 	const run = startedRun(store, subject)
+	requireRunResume(store, subject, JSON.parse(run.request) as RunRequest)
 	requireCurrentAuthentication(store, run)
 	requirePermanentSelection(store, subject)
 	return { runId: subject, attempt: currentAttempt(store, subject) }

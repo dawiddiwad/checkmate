@@ -11,7 +11,7 @@ type Report = {
 	suites: Suite[]
 }
 
-const expected = 311
+const expected = 312
 const shardCount = 4
 const reportPath = 'test-results/results.json'
 const args = process.argv.slice(2)

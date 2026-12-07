@@ -24424,10 +24424,9 @@ function instanceHolds(store, targetId, instanceId, now, workIds) {
 function sameRequest(a, b) {
   return a.workId === b.workId && a.claim === b.claim;
 }
-function instanceRequiresLease(store, targetId, instanceId, reset) {
-  const profile = targetRevision(store, targetId).profile;
+function instanceRequiresLease(store, targetId, instanceId, profile) {
   const instance = findInstance(store, targetId, instanceId);
-  return slotsOf(reset, instance.slots) !== null || slotsOf(profile.reset, instance.slots) !== null || Object.keys(profile.leases ?? {}).length > 0 || holds(store, { targetId, instanceId }).some(
+  return slotsOf(profile.reset, instance.slots) !== null || Object.keys(profile.leases ?? {}).length > 0 || holds(store, { targetId, instanceId }).some(
     ({ lease }) => lease.kind !== slotKind || typeof lease.granted?.detail.slots === "number"
   );
 }
@@ -25247,7 +25246,7 @@ function runLeaseReason(store, run2, workId) {
   if (run2.request.findingsOf) return void 0;
   const { run_id: runId, target_id: targetId, instance_id: instanceId, target_revision: revision } = run2.row;
   if (workId !== void 0 && readySlot(store, workId, targetId, instanceId)) return void 0;
-  if (!instanceRequiresLease(store, targetId, instanceId, targetRevision(store, targetId, revision).profile.reset))
+  if (!instanceRequiresLease(store, targetId, instanceId, targetRevision(store, targetId, revision).profile))
     return void 0;
   return `Run ${runId} is on ${targetId}/${instanceId}, which requires a ready lease. A test of the run is recorded only under a claim that holds that lease.`;
 }

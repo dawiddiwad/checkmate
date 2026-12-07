@@ -237,7 +237,7 @@ export function runLeaseReason(store: Store, run: RunState, workId: string | und
 	if (run.request.findingsOf) return undefined
 	const { run_id: runId, target_id: targetId, instance_id: instanceId, target_revision: revision } = run.row
 	if (workId !== undefined && readySlot(store, workId, targetId, instanceId)) return undefined
-	if (!instanceRequiresLease(store, targetId, instanceId, targetRevision(store, targetId, revision).profile.reset))
+	if (!instanceRequiresLease(store, targetId, instanceId, targetRevision(store, targetId, revision).profile))
 		return undefined
 	return `Run ${runId} is on ${targetId}/${instanceId}, which requires a ready lease. A test of the run is recorded only under a claim that holds that lease.`
 }

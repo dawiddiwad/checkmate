@@ -39256,7 +39256,9 @@ function startWorkRunner(workspace2, workId, attempt, env, reserved = false) {
   if (!reserved && !reserveRunner(workspace2, workId, attempt)) return false;
   const marker2 = markerPath(workspace2, workId, attempt);
   try {
-    const log = openSync3(join19(workspace2, ".checkmate", "tmp", `work-${workId}.log`), "a");
+    const folder = join19(workspace2, ".checkmate", "tmp");
+    mkdirSync9(folder, { recursive: true });
+    const log = openSync3(join19(folder, `work-${workId}.log`), "a");
     try {
       const child = spawn10(
         process.execPath,

@@ -1,6 +1,6 @@
 # CLI and record reference
 
-This version uses schema version 16 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
+This version uses schema version 20 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
 
 Use `checkmate --help` for the complete command list from the installed version. Add `--json` for structured output. Add `--workspace <path>` to use another project directory.
 
@@ -54,6 +54,31 @@ checkmate setup --target shop-app --data environment --policy "The simulator is 
 Setup records the installed tools whose recipes fit the entries. A tool that needs an entry that you did not give is not recorded. Setup refuses an entry that no recipe declares, a value that does not match the pattern of its entry, and entries that no installed tool fits. The refusal names the entries that are missing. Setup runs the reachability checks that the recipes give. A recipe without a check leaves the instance not checked, and setup says so. A setup with only `--target` and a data flag records the data policy of a target that is set up and leaves its instances as they are.
 
 The prompts of the QA stage workers name the entries from the profile, for example "the app and device entries", and the plan prompt lists the `observeFrom` values of the target tools. `checkmate plan request <planId>` prints them.
+
+## Edit, archive, and delete records
+
+| Change                  | CLI                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| Save a profile revision | `checkmate target edit <targetId> [--expect-sha <digest>]`                   |
+| Edit instance values    | `checkmate target instance edit <targetId> <instanceId>`                     |
+| Edit resource values    | `checkmate target resource edit <targetId> <instanceId> <kind> <resourceId>` |
+| Save a plan revision    | `checkmate plan edit <planId> --patch [--expect-sha <digest>]`               |
+
+Send a JSON object on standard input. For a profile, give the fields to change. Give `null` to remove an optional field. For an instance or resource, give the complete values. For a plan patch, use `requirements`, `tests` and `gaps` to edit by ID. Give `target` to change the pinned target profile. Give `request` to edit the title, subject, objective, context, tools, mode, build or references. The digest check uses the current revision. An edited plan needs a new approval when its policy requires one.
+
+```json
+{
+	"request": {
+		"references": ["SHOP-12", "Runbook at https://example.test/shop/checkouts"]
+	}
+}
+```
+
+Give any array of strings for `references`. Use `--reference` once for each string on `plan open` or send the array in the plan request JSON. Plan show, plan request, briefs and reports include the strings.
+
+Use `archive` or `unarchive` after `plan`, `target`, or `target instance`. Give the same IDs as for edit. Archive keeps history and stops new work. Archiving a target keeps its plans and instances. Use `list --archived` to find records to restore.
+
+Use `delete` with the same IDs to preview the cascade. Read the listed records and work files. Repeat the command with `--confirm <id>` to delete them. For an instance, repeat the instance ID. A target delete includes plans that reference the target. An instance delete includes the runs and explorations on it. If open work or a lease holds a record, the reply names the hold and the command that can end it.
 
 ## Add a project tool recipe
 

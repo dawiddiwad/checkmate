@@ -1,4 +1,5 @@
 import type { WriteTarget } from './store.ts'
+import { requireWorkRecordsActive } from './record-work.ts'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import {
@@ -571,6 +572,7 @@ export function insertWork(
 		deadlineSeconds: checked.deadlineSeconds,
 		attempts: checked.attempts,
 	})
+	requireWorkRecordsActive(store, body)
 	const sha256 = digest(canonical(body))
 	execute(
 		store,

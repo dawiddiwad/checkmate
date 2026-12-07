@@ -1,12 +1,12 @@
 import type { Reply, Store } from './store.ts'
 import { all, completed, execute, one, write } from './store.ts'
-import { Refusal, requireChoice, requireCondition, requireText } from './contracts.ts'
+import { Refusal, requireChoice, requireText } from './contracts.ts'
 import { planRequest } from './plans.ts'
 import { instanceAddCommand, instanceList, targetRevision } from './targets.ts'
-import { openDuplicate, openWork } from './work.ts'
+import { openDuplicate } from './work.ts'
 import { buildKey } from './factory-work.ts'
 import { routeOf } from './settings.ts'
-import { explorationStates, runningExploration } from './views.ts'
+import { recordEffects, requireNoRecordWriter } from './record-state.ts'
 
 export const planModes = ['exploratory', 'plan'] as const
 export type PlanMode = (typeof planModes)[number]
@@ -43,7 +43,7 @@ export function setPlanMode(
 		const previous = planMode(store, input.planId)
 		const data = { planId: input.planId, mode, previous }
 		if (mode === previous) return { reply: completed(input.planId, { ...data, recorded: false }), subjects: [] }
-		requireNoOpenQa(store, input.planId, at)
+		requireNoRecordWriter(store, { kind: 'plan', id: input.planId }, at)
 		execute(
 			store,
 			'INSERT INTO plan_modes (plan_id, mode, rationale, actor, operation_id) VALUES (?, ?, ?, ?, ?)',
@@ -53,27 +53,15 @@ export function setPlanMode(
 			writer,
 			operationId
 		)
-		return { reply: completed(input.planId, { ...data, recorded: true }), subjects: [`plan:${input.planId}`] }
+		return {
+			reply: completed(input.planId, {
+				...data,
+				recorded: true,
+				pinned: recordEffects(store, 'plan', input.planId),
+			}),
+			subjects: [`plan:${input.planId}`],
+		}
 	})
-}
-
-function requireNoOpenQa(store: Store, planId: string, at: string) {
-	const work = openWork(store, 'qa', new Date(at)).find((item) =>
-		item.type === 'qa.execute'
-			? one(store, 'SELECT 1 FROM runs WHERE run_id = ? AND plan_id = ?', item.subject, planId)
-			: item.subject === planId
-	)
-	requireCondition(
-		!work,
-		`Plan ${planId} has open QA work ${work?.workId} (${work?.type}). The mode cannot change while it is open.`,
-		`Wait for it, or stop it: checkmate work cancel ${work?.workId} --reason "<why>"`
-	)
-	const running = explorationStates(store, planId).find((item) => runningExploration.includes(item.state))
-	requireCondition(
-		!running,
-		`Plan ${planId} has a running exploration ${running?.explorationId}. The mode cannot change while it runs.`,
-		`Wait for it, or stop it: checkmate explore stop ${running?.explorationId} --reason "<why>"`
-	)
 }
 
 // The open factory.build work of a plan, or null.

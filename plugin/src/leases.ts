@@ -46,6 +46,7 @@ import {
 	workTypes,
 } from './work.ts'
 import { cleanupKey, prepareKey, requireFactoryRoute } from './factory-work.ts'
+import { recordEffects, requireNoRecordWriter } from './record-state.ts'
 
 export type LeaseNeed = {
 	targetId: string
@@ -186,7 +187,10 @@ export type ResourceRecord = {
 export function resourceList(store: Store, targetId: string, instanceId?: string): ResourceRecord[] {
 	return all<{ instance_id: string; kind: string; resource_id: string; body: string; retired: number }>(
 		store,
-		`SELECT r.instance_id, r.kind, r.resource_id, r.body, EXISTS (SELECT 1 FROM resource_retirements x
+		`SELECT r.instance_id, r.kind, r.resource_id, coalesce(
+			(SELECT e.body FROM resource_edits e WHERE e.target_id = r.target_id AND e.instance_id = r.instance_id
+				AND e.kind = r.kind AND e.resource_id = r.resource_id ORDER BY e.rowid DESC LIMIT 1), r.body) AS body,
+			EXISTS (SELECT 1 FROM resource_retirements x
 				WHERE x.target_id = r.target_id AND x.instance_id = r.instance_id AND x.kind = r.kind
 				AND x.resource_id = r.resource_id) AS retired
 			FROM resources r WHERE r.target_id = ? AND (? IS NULL OR r.instance_id = ?) ORDER BY r.rowid`,
@@ -212,6 +216,45 @@ function pool(store: Store, targetId: string, instanceId: string, kind: string) 
 }
 
 export type ResourceInput = { targetId: string; instanceId: string; kind: string; resourceId: string }
+
+export function editResource(store: Store, actor: string | undefined, input: ResourceInput & { resource: unknown }) {
+	return write(
+		store,
+		{ actor, command: 'target resource edit', subject: input.targetId, input },
+		(operationId, at) => {
+			const { targetId, instanceId, kind, resourceId } = input
+			requireNoRecordWriter(store, { kind: 'instance', id: instanceId, targetId }, at)
+			requireCondition(
+				one(
+					store,
+					'SELECT 1 FROM resources WHERE target_id = ? AND instance_id = ? AND kind = ? AND resource_id = ?',
+					targetId,
+					instanceId,
+					kind,
+					resourceId
+				),
+				`Unknown resource ${targetId}/${instanceId}/${kind}/${resourceId}.`
+			)
+			const body = canonical(validate('resource', input.resource))
+			execute(
+				store,
+				'INSERT INTO resource_edits VALUES (?, ?, ?, ?, ?, ?)',
+				targetId,
+				instanceId,
+				kind,
+				resourceId,
+				body,
+				operationId
+			)
+			return {
+				reply: completed(`${targetId}/${instanceId}/${kind}/${resourceId}`, {
+					pinned: recordEffects(store, 'target', targetId, instanceId),
+				}),
+				subjects: [`target:${targetId}`, leasesSubject],
+			}
+		}
+	)
+}
 
 // A resource record holds names, facts, and references to host secrets. It never holds a secret.
 export function addResource(
@@ -425,7 +468,7 @@ function slotOf(store: Store, lease: Lease) {
 // stored release, the prepare hook of the grant cannot touch the data, the processes of its claim are
 // proven gone, the grant owes no cleanup, and Factory has cleaned the data of a Factory grant. A debt has
 // the ID of its own grant, so a later grant, also one for the same data, waits for it.
-function holds(store: Store, instance?: { targetId: string; instanceId: string }): Hold[] {
+function holds(store: Store, instance?: { targetId: string; instanceId: string }, now = new Date()): Hold[] {
 	const records = ownedRecords(store)
 	const fences = openFences(store)
 	const debts = owedCleanups(store).map((item) => item.leaseId)
@@ -446,7 +489,7 @@ function holds(store: Store, instance?: { targetId: string; instanceId: string }
 	)
 	return rows.flatMap((lease): Hold[] => {
 		const slot = slotOf(store, lease)
-		if (!lease.released) return [{ lease, why: 'held', prepare: slot && prepareWork(store, slot, new Date()) }]
+		if (!lease.released) return [{ lease, why: 'held', prepare: slot && prepareWork(store, slot, now) }]
 		const fence = fences.find((item) => item.workId === lease.workId && item.claim === lease.claim)
 		if (fence)
 			return [
@@ -463,7 +506,7 @@ function holds(store: Store, instance?: { targetId: string; instanceId: string }
 			return [{ lease, why: 'processes' }]
 		if (slot && debts.includes(slot.leaseId)) return [{ lease, why: 'cleanup' }]
 		if (slot && factoryUnsettled(store, slot))
-			return [{ lease, why: 'factory', cleanup: openCleanup(store, slot, new Date()) }]
+			return [{ lease, why: 'factory', cleanup: openCleanup(store, slot, now) }]
 		return []
 	})
 }
@@ -528,8 +571,10 @@ function holdText({ lease, why, detail, cleanup, prepare }: Hold) {
 }
 
 // What holds an instance now, one sentence for each hold. A delivery does not redeploy an instance that is held.
-export function instanceHolds(store: Store, targetId: string, instanceId: string) {
-	return holds(store, { targetId, instanceId }).map(holdText)
+export function instanceHolds(store: Store, targetId?: string, instanceId?: string, now?: Date, workIds?: string[]) {
+	return holds(store, targetId && instanceId ? { targetId, instanceId } : undefined, now)
+		.filter(({ lease }) => workIds === undefined || workIds.includes(lease.workId))
+		.map(holdText)
 }
 
 function sameRequest(a: Pick<Lease, 'workId' | 'claim'>, b: Pick<Lease, 'workId' | 'claim'>) {
@@ -679,11 +724,9 @@ function needOf(store: Store, body: WorkBody): LeaseNeed {
 	return need
 }
 
-function resourceOf(store: Store, lease: Lease) {
+function resourceOf(lease: Lease) {
 	const resourceId = (lease.granted?.detail.resourceId ?? null) as string | null
-	const record = resourceList(store, lease.targetId, lease.instanceId).find(
-		(item) => item.kind === lease.kind && item.resourceId === resourceId
-	)
+	const record = lease.granted?.detail.resource as Pick<ResourceRecord, 'references' | 'facts'> | undefined
 	return {
 		leaseId: lease.leaseId,
 		kind: lease.kind,
@@ -696,7 +739,7 @@ function resourceOf(store: Store, lease: Lease) {
 // The prepare command that this caller owns now and must run: its grant, its owner token, and the command.
 type Prepare = FrozenPrepare & { leaseId: string; token: string; marker: string }
 
-function grantData(store: Store, body: WorkBody, rows: Lease[], need: LeaseNeed) {
+function grantData(body: WorkBody, rows: Lease[], need: LeaseNeed) {
 	const slot = rows.find((lease) => lease.kind === slotKind)!
 	return {
 		workId: body.workId,
@@ -704,7 +747,7 @@ function grantData(store: Store, body: WorkBody, rows: Lease[], need: LeaseNeed)
 		targetId: need.targetId,
 		instanceId: need.instanceId,
 		marker: slot.granted!.detail.marker as string,
-		leases: rows.map((lease) => resourceOf(store, lease)),
+		leases: rows.map(resourceOf),
 		facts: (slot.prepared?.detail.facts as string | undefined) ?? '',
 		limitAt: (slot.granted!.detail.limitAt as string | null) ?? null,
 	}
@@ -724,7 +767,7 @@ function heldReply(
 	at: string
 ): Reply {
 	const slot = rows.find((lease) => lease.kind === slotKind)!
-	const data = grantData(store, body, rows, need)
+	const data = grantData(body, rows, need)
 	if (isFactoryGrant(slot) && !slot.prepared)
 		return factoryPrepared(store, body, rows, slot, data, recorded, operationId, at)
 	const frozen = slot.granted!.detail.prepare as FrozenPrepare | null
@@ -934,13 +977,21 @@ function decideRequest(
 	const limitAt = plan.maxSeconds === null ? null : plusSeconds(at, plan.maxSeconds)
 	const { slots } = decided
 	const left = [...decided.grant]
+	const resources = resourceList(store, need.targetId, need.instanceId)
 	for (const lease of waiting) {
 		const index = left.findIndex((grant) => grant.kind === lease.kind)
 		const [grant] = left.splice(index, 1)
+		const resource = resources.find(
+			({ kind, resourceId }) => kind === grant.kind && resourceId === grant.resourceId
+		)
 		const detail =
 			lease.kind === slotKind
 				? { resourceId: null, marker, limitAt, prepare, slots, ...(factory ? { reset: 'factory' } : {}) }
-				: { resourceId: grant.resourceId, perTester: plan.profile.leases?.[lease.kind]?.per === 'tester' }
+				: {
+						resourceId: grant.resourceId,
+						perTester: plan.profile.leases?.[lease.kind]?.per === 'tester',
+						resource: { references: resource?.references ?? [], facts: resource?.facts ?? null },
+					}
 		addEvent(store, lease.leaseId, 'granted', detail, operationId, at)
 	}
 	// The cleanup is owed from the grant, so a consumer that stops after the grant leaves the debt. The debt of a
@@ -1098,7 +1149,7 @@ export function recordPrepared(
 		return {
 			reply: completed(body.workId, {
 				lease: 'granted',
-				...grantData(store, body, rows, needOf(store, body)),
+				...grantData(body, rows, needOf(store, body)),
 				prepare: null,
 				recorded: true,
 			}),
@@ -1341,7 +1392,7 @@ export function leaseRules(store: Store, markerId: string, tester = 0) {
 		const ofKind = rows.filter((lease) => lease.kind === kind)
 		const perTester = ofKind[0].granted!.detail.perTester ?? ofKind.length > 1
 		const own = perTester ? [ofKind[tester] ?? ofKind[0]] : ofKind
-		for (const item of own.map((lease) => resourceOf(store, lease)))
+		for (const item of own.map(resourceOf))
 			lines.push(
 				[
 					`Leased ${kind}: ${item.resourceId}. Use only this ${kind}. No other test uses it now.`,

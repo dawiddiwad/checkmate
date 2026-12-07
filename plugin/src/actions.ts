@@ -36,6 +36,9 @@ import { dataRules } from './resets.ts'
 import { toolName } from './tool-names.ts'
 import { cancelWork, claimWork, failWork, finishWork, listWork, nextWork, reportWork, showWork } from './work.ts'
 import { leaseBoard, leaseResources, preparedFacts, releaseResources, withSlots } from './leases.ts'
+import { editInstance, editTarget } from './targets.ts'
+import { editResource } from './leases.ts'
+import { archiveRecord, deleteRecord } from './record-commands.ts'
 
 export type ActionName = keyof Actions
 
@@ -60,6 +63,11 @@ const handlers: {
 	) => Reply
 } = {
 	setup: (store, input, { actor, env }) => setupTarget(store, actor, { ...input, env }),
+	edit_target: (store, input, { actor }) => editTarget(store, actor, input),
+	edit_instance: (store, input, { actor }) => editInstance(store, actor, input),
+	edit_resource: (store, input, { actor }) => editResource(store, actor, input),
+	archive_record: (store, input, { actor }) => archiveRecord(store, actor, input),
+	delete_record: (store, input, { actor }) => deleteRecord(store, actor, input),
 	replace_instance: (store, input, { actor }) => replaceInstance(store, actor, input),
 	list_targets: (store) => completed('targets', { targets: targetList(store) }),
 	show_target: (store, input) => {
@@ -78,11 +86,7 @@ const handlers: {
 			},
 		}
 	},
-	open_plan: (store, input, { actor }) => {
-		const target = revisionReference(input.target, 'target')
-		const revision = targetRevision(store, target.id, target.revision).revision
-		return openPlan(store, actor, { ...input, target: `${target.id}@${revision}` })
-	},
+	open_plan: (store, input, { actor }) => openPlan(store, actor, input),
 	read_plan_request: (store, input) => showPlanRequest(store, input.planId),
 	save_plan: (store, input, { actor }) => savePlan(store, actor, input),
 	edit_plan: (store, input, { actor }) =>

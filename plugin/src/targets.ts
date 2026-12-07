@@ -47,6 +47,8 @@ import {
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { archived, recordEffects, requireActive, requireNoRecordWriter } from './record-state.ts'
+import { expectDigest } from './contracts.ts'
 
 export type ToolKind = Profile['tools'][number]['kind']
 export type RequestedTool = { name: string; kind: ToolKind; purpose: string }
@@ -218,6 +220,7 @@ export function targetRequest(store: Store, targetId: string): TargetRequest {
 }
 
 export function showTargetRequest(store: Store, targetId: string) {
+	requireActive(store, { kind: 'target', id: targetId })
 	return completed(targetId, { request: targetRequest(store, targetId) })
 }
 
@@ -228,44 +231,96 @@ export function saveTarget(store: Store, actor: string | undefined, input: { tar
 }
 
 function save(store: Store, actor: string | undefined, input: { targetId: string; profile: unknown }) {
-	return write(store, { actor, command: 'target save', subject: input.targetId, input }, (operationId) =>
-		insertProfile(store, operationId, input)
-	)
+	return write(store, { actor, command: 'target save', subject: input.targetId, input }, (operationId, at) => {
+		requireNoRecordWriter(store, { kind: 'target', id: input.targetId }, at)
+		return insertProfile(store, operationId, input)
+	})
 }
 
-function insertProfile(store: Store, operationId: string, input: { targetId: string; profile: unknown }): Change {
+export function editTarget(
+	store: Store,
+	actor: string | undefined,
+	input: { targetId: string; profile: unknown; expectSha256?: string }
+) {
+	return write(store, { actor, command: 'target edit', subject: input.targetId, input }, (operationId, at) => {
+		const latest = targetRevision(store, input.targetId)
+		requireNoRecordWriter(store, { kind: 'target', id: input.targetId }, at)
+		expectDigest(latest.sha256, input.expectSha256, input.targetId)
+		requireWellFormed(
+			input.profile && typeof input.profile === 'object' && !Array.isArray(input.profile),
+			'Give a profile object.'
+		)
+		const profile = profileCheck(
+			Object.fromEntries(
+				Object.entries({ ...latest.profile, ...input.profile, revision: latest.revision + 1 }).filter(
+					([, value]) => value !== null
+				)
+			)
+		)
+		const change = insertProfile(store, operationId, { targetId: input.targetId, profile }, true)
+		const warnings = instanceList(store, input.targetId, true).flatMap((instance) => {
+			try {
+				instanceCheck(profile.entryPoints, { entries: instance.entries })
+				return []
+			} catch (error) {
+				return [`${instance.instanceId}: ${error instanceof Error ? error.message : String(error)}`]
+			}
+		})
+		warnings.push(
+			...listRecipes(store.workspace)
+				.invalid.filter((recipe) => profile.tools.some(({ name }) => name === recipe.name))
+				.map(recipeProblem)
+		)
+		warnings.push(
+			...profile.tools.filter((tool) => !tool.reachable).map((tool) => `Tool ${tool.name} is unreachable.`)
+		)
+		change.reply.data.warnings = warnings
+		change.reply.data.pinned = recordEffects(store, 'target', input.targetId)
+		return change
+	})
+}
+
+function insertProfile(
+	store: Store,
+	operationId: string,
+	input: { targetId: string; profile: unknown },
+	editing = false
+): Change {
 	const request = targetRequest(store, input.targetId)
 	const profile = profileCheck(input.profile)
-	requireValidRecipes(
-		store.workspace,
-		profile.tools.map((tool) => tool.name)
-	)
+	if (!editing)
+		requireValidRecipes(
+			store.workspace,
+			profile.tools.map((tool) => tool.name)
+		)
 	requireCondition(
 		profile.targetId === request.targetId,
 		`Profile targetId ${profile.targetId} differs from ${request.targetId}`
 	)
-	requireCondition(
-		same(profile.entryPoints, request.entryPoints),
-		'Profile entryPoints differ from the setup request'
-	)
-	requireCondition(
-		same(profile.capabilities, request.capabilities),
-		'Profile capabilities differ from the setup request'
-	)
-	requireCondition(
-		same(profile.allowedOperations, request.allowedOperations),
-		'Profile allowedOperations differ from the setup request'
-	)
-	for (const requested of request.tools) {
-		const tool = profile.tools.find((tool) => tool.name === requested.name)
-		requireCondition(tool, `Profile has no entry for the requested tool ${requested.name}`)
+	if (!editing) {
 		requireCondition(
-			tool.kind === requested.kind,
-			`Tool ${tool.name} is ${tool.kind} in the profile, not ${requested.kind}`
+			same(profile.entryPoints, request.entryPoints),
+			'Profile entryPoints differ from the setup request'
 		)
+		requireCondition(
+			same(profile.capabilities, request.capabilities),
+			'Profile capabilities differ from the setup request'
+		)
+		requireCondition(
+			same(profile.allowedOperations, request.allowedOperations),
+			'Profile allowedOperations differ from the setup request'
+		)
+		for (const requested of request.tools) {
+			const tool = profile.tools.find((tool) => tool.name === requested.name)
+			requireCondition(tool, `Profile has no entry for the requested tool ${requested.name}`)
+			requireCondition(
+				tool.kind === requested.kind,
+				`Tool ${tool.name} is ${tool.kind} in the profile, not ${requested.kind}`
+			)
+		}
 	}
 	if (profile.allowedOperations.includes(anyTestOperation)) {
-		const production = instanceList(store, profile.targetId).filter(
+		const production = instanceList(store, profile.targetId, true).filter(
 			(instance) => !instance.retired && isProduction(instance.instanceId, instance.environment)
 		)
 		requireCondition(
@@ -282,7 +337,7 @@ function insertProfile(store: Store, operationId: string, input: { targetId: str
 		.filter((tool) => !tool.reachable && request.tools.some((requested) => requested.name === tool.name))
 		.map((tool) => `Requested tool ${tool.name} (${tool.kind}) is not reachable`)
 	requireCondition(
-		!unreachable.length || !profile.readyForLiveExecution,
+		editing || !unreachable.length || !profile.readyForLiveExecution,
 		`${unreachable.join('. ')}. Set readyForLiveExecution to false.`
 	)
 	const body = canonical(profile)
@@ -340,6 +395,8 @@ export function targetRevision(store: Store, targetId: string, revision: number 
 
 export function showTarget(store: Store, reference: string, instanceId?: string) {
 	const { id, revision } = revisionReference(reference, 'target reference')
+	requireActive(store, { kind: 'target', id })
+	if (instanceId !== undefined) requireActive(store, { kind: 'instance', id: instanceId, targetId: id })
 	const target = targetRevision(store, id, revision)
 	return completed(`${id}@${target.revision}`, {
 		targetId: id,
@@ -357,11 +414,15 @@ export function targetList(store: Store) {
 		store,
 		`SELECT r.target_id, ${currentRequestBody} AS body, (SELECT max(revision) FROM profiles p WHERE p.target_id = r.target_id) AS revision,
 			(SELECT count(*) FROM instances i WHERE i.target_id = r.target_id AND NOT EXISTS
-				(SELECT 1 FROM instance_retirements x WHERE x.target_id = i.target_id AND x.instance_id = i.instance_id))
+				(SELECT 1 FROM instance_retirements x WHERE x.target_id = i.target_id AND x.instance_id = i.instance_id)
+				AND i.target_id || '/' || i.instance_id NOT IN (SELECT record_id FROM archived_records WHERE kind = 'instance'))
 				AS instances
-		FROM target_requests r ORDER BY r.target_id`
+		FROM target_requests r WHERE r.target_id NOT IN (SELECT record_id FROM archived_records WHERE kind = 'target') ORDER BY r.target_id`
 	).map((row) => {
-		const request = JSON.parse(row.body) as TargetRequest
+		const request =
+			row.revision === null
+				? (JSON.parse(row.body) as TargetRequest)
+				: targetRevision(store, row.target_id, row.revision).profile
 		return {
 			targetId: row.target_id,
 			revision: row.revision,
@@ -396,18 +457,23 @@ export function targetHistory(store: Store, targetId: string) {
 	})
 }
 
-export function instanceCheck(entryPoints: EntryPoint[], value: unknown): Instance {
+export function instanceCheck(entryPoints: EntryPoint[], value: unknown, warnings?: string[]): Instance {
 	const instance = validate('instance', value)
 	const names = Object.keys(instance.entries)
 	const missing = entryPoints.filter((entry) => !names.includes(entry.name)).map((entry) => entry.name)
 	const unknown = names.filter((name) => !entryPoints.some((entry) => entry.name === name))
-	requireCondition(!missing.length, `Missing value for entry point: ${missing.join(', ')}`)
-	requireCondition(
-		!unknown.length,
-		`Unknown entry point: ${unknown.join(', ')}. The target has: ${entryPoints.map((entry) => entry.name).join(', ')}.`
-	)
-	const entries: Record<string, string> = {}
+	const report = (message: string) => {
+		if (warnings) warnings.push(message)
+		else requireCondition(false, message)
+	}
+	if (missing.length) report(`Missing value for entry point: ${missing.join(', ')}`)
+	if (unknown.length)
+		report(
+			`Unknown entry point: ${unknown.join(', ')}. The target has: ${entryPoints.map((entry) => entry.name).join(', ')}.`
+		)
+	const entries: Record<string, string> = warnings ? { ...instance.entries } : {}
 	for (const entry of entryPoints) {
+		if (!Object.hasOwn(instance.entries, entry.name)) continue
 		const text = requireText(instance.entries[entry.name], `value for entry point ${entry.name}`).trim()
 		entries[entry.name] = text
 		if (entry.kind !== 'url') continue
@@ -459,14 +525,15 @@ export function checkedInstance(
 		"Give a name for the instance, for example local or staging: checkmate target instance add <targetId> <instanceId> <<'EOF'."
 	)
 	const instanceId = requireIdentifier(input.instanceId, 'instance ID')
-	const instance = instanceCheck(request.entryPoints, input.instance)
 	const subject = `${input.targetId}/${instanceId}`
 	const latest = one<{ body: string }>(
 		store,
 		'SELECT body FROM profiles WHERE target_id = ? ORDER BY revision DESC LIMIT 1',
 		input.targetId
 	)
-	const operations = latest ? (JSON.parse(latest.body) as Profile).allowedOperations : request.allowedOperations
+	const definition = latest ? (JSON.parse(latest.body) as Profile) : request
+	const instance = instanceCheck(definition.entryPoints, input.instance)
+	const operations = definition.allowedOperations
 	requireCondition(
 		!isProduction(instanceId, instance.environment) || !operations.includes(anyTestOperation),
 		`Instance ${subject} is a production instance. ${anyTestOperation} is not permitted on it.`,
@@ -652,23 +719,32 @@ function retirement(store: Store, targetId: string, instanceId: string) {
 type InstanceRow = { instance_id: string; body: string; at: string; actor: string }
 
 function instanceRecord(store: Store, targetId: string, row: InstanceRow): InstanceRecord {
-	const body = JSON.parse(row.body) as Instance
-	const order = targetRequest(store, targetId).entryPoints.map((entry) => entry.name)
-	const retired = retirement(store, targetId, row.instance_id)
-	const redeploys = all<{ build: string }>(
+	const edit = one<{ body: string; position: number }>(
 		store,
-		'SELECT build FROM instance_builds WHERE target_id = ? AND instance_id = ? ORDER BY rowid',
+		'SELECT e.body, o.rowid AS position FROM instance_edits e JOIN operations o ON o.id = e.operation_id WHERE e.target_id = ? AND e.instance_id = ? ORDER BY e.rowid DESC LIMIT 1',
 		targetId,
 		row.instance_id
-	).map((item) => item.build)
-	const builds = [...(body.build === undefined ? [] : [body.build]), ...redeploys]
+	)
+	const body = JSON.parse(edit?.body ?? row.body) as Instance
+	const order = targetRequest(store, targetId).entryPoints.map((entry) => entry.name)
+	const retired = retirement(store, targetId, row.instance_id)
+	const redeploys = all<{ build: string; position: number }>(
+		store,
+		'SELECT b.build, o.rowid AS position FROM instance_builds b JOIN operations o ON o.id = b.operation_id WHERE b.target_id = ? AND b.instance_id = ? ORDER BY b.rowid',
+		targetId,
+		row.instance_id
+	)
+	const builds = [
+		...(body.build === undefined ? [] : [body.build]),
+		...redeploys.filter((item) => item.position > (edit?.position ?? 0)).map((item) => item.build),
+	]
 	return {
 		targetId,
 		instanceId: row.instance_id,
 		entries: Object.fromEntries(order.map((name) => [name, body.entries[name]])),
 		environment: body.environment ?? null,
 		references: body.references ?? [],
-		build: redeploys.at(-1) ?? body.build ?? null,
+		build: builds.at(-1) ?? null,
 		earlierBuilds: builds.slice(0, -1),
 		slots: body.slots ?? null,
 		addedAt: row.at,
@@ -677,14 +753,56 @@ function instanceRecord(store: Store, targetId: string, row: InstanceRow): Insta
 	}
 }
 
-export function instanceList(store: Store, targetId: string): InstanceRecord[] {
+export function editInstance(
+	store: Store,
+	actor: string | undefined,
+	input: { targetId: string; instanceId: string; instance: unknown }
+) {
+	return write(
+		store,
+		{ actor, command: 'target instance edit', subject: input.targetId, input },
+		(operationId, at) => {
+			const { targetId, instanceId } = input
+			findInstance(store, targetId, instanceId)
+			requireNoRecordWriter(store, { kind: 'instance', id: instanceId, targetId }, at)
+			const { profile } = targetRevision(store, targetId)
+			const warnings: string[] = []
+			const checked = instanceCheck(profile.entryPoints, input.instance, warnings)
+			requireCondition(
+				!isProduction(instanceId, checked.environment) || !operationAllowed(profile, anyTestOperation),
+				`Instance ${targetId}/${instanceId} is a production instance. ${anyTestOperation} is not permitted on it.`,
+				productionHint
+			)
+			execute(
+				store,
+				'INSERT INTO instance_edits VALUES (?, ?, ?, ?)',
+				targetId,
+				instanceId,
+				canonical(checked),
+				operationId
+			)
+			return {
+				reply: completed(`${targetId}/${instanceId}`, {
+					instanceId,
+					warnings,
+					pinned: recordEffects(store, 'target', targetId, instanceId),
+				}),
+				subjects: [`target:${targetId}`, 'leases'],
+			}
+		}
+	)
+}
+
+export function instanceList(store: Store, targetId: string, includeArchived = false): InstanceRecord[] {
 	targetRequest(store, targetId)
 	return all<InstanceRow>(
 		store,
 		`SELECT i.instance_id, i.body, o.at, o.actor FROM instances i JOIN operations o ON o.id = i.operation_id
 		WHERE i.target_id = ? ORDER BY i.rowid`,
 		targetId
-	).map((row) => instanceRecord(store, targetId, row))
+	)
+		.filter((row) => includeArchived || !archived(store, { kind: 'instance', targetId, id: row.instance_id }))
+		.map((row) => instanceRecord(store, targetId, row))
 }
 
 // How a prompt names the entries of an instance. A target with one url entry keeps "the url entry";
@@ -773,6 +891,8 @@ export function runInstance(
 	build: string
 ): InstanceRecord {
 	const instance = selectInstance(store, targetId, instanceId)
+	const { profile } = targetRevision(store, targetId)
+	instanceCheck(profile.entryPoints, { entries: instance.entries })
 	if (instance.build && instance.build !== build)
 		throw new Refusal(
 			'prohibited',
@@ -783,7 +903,9 @@ export function runInstance(
 }
 
 function selectInstance(store: Store, targetId: string, instanceId: string | undefined): InstanceRecord {
+	requireActive(store, { kind: 'target', id: targetId })
 	if (instanceId !== undefined) {
+		requireActive(store, { kind: 'instance', targetId, id: instanceId })
 		const instance = findInstance(store, targetId, instanceId)
 		requireCondition(
 			!instance.retired,
@@ -1479,8 +1601,9 @@ export function saveLeaseRule(
 	input: { targetId: string; kind: string; rule: LeaseRule | null }
 ) {
 	const command = input.rule ? 'target lease set' : 'target lease remove'
-	return write(store, { actor, command, subject: input.targetId, input }, (operationId) => {
+	return write(store, { actor, command, subject: input.targetId, input }, (operationId, at) => {
 		const kind = requireIdentifier(input.kind, 'resource kind')
+		requireNoRecordWriter(store, { kind: 'target', id: input.targetId }, at)
 		const latest = targetRevision(store, input.targetId)
 		const { [kind]: _old, ...others } = latest.profile.leases ?? {}
 		const leases = input.rule ? { ...others, [kind]: input.rule } : others
@@ -1491,12 +1614,26 @@ export function saveLeaseRule(
 				subjects: [],
 			}
 		const { leases: _leases, ...profile } = latest.profile
-		const saved = insertProfile(store, operationId, {
-			targetId: input.targetId,
-			profile: { ...profile, revision: latest.revision + 1, ...(Object.keys(leases).length ? { leases } : {}) },
-		})
+		const saved = insertProfile(
+			store,
+			operationId,
+			{
+				targetId: input.targetId,
+				profile: {
+					...profile,
+					revision: latest.revision + 1,
+					...(Object.keys(leases).length ? { leases } : {}),
+				},
+			},
+			true
+		)
 		return {
-			reply: completed(input.targetId, { ...data, revision: latest.revision + 1, recorded: true }),
+			reply: completed(input.targetId, {
+				...data,
+				revision: latest.revision + 1,
+				recorded: true,
+				pinned: recordEffects(store, 'target', input.targetId),
+			}),
 			subjects: saved.subjects,
 		}
 	})

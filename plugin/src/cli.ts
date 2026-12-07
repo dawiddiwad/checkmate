@@ -73,6 +73,7 @@ import {
 	runList,
 } from './views.ts'
 import { exportExploration, exportPlan, exportRun, explorationFormats, formats, runFormats } from './render.ts'
+import { archivedRecords, requireActive } from './record-state.ts'
 import { startUi } from './ui/server.ts'
 import { contactUi, withUiStartupLock } from './ui/lifecycle.ts'
 import { defaultActor, hostSession, requestOfEnv } from './actor.ts'
@@ -209,6 +210,47 @@ function actionCommand(
 	}
 }
 
+function recordCommand(kind: 'target' | 'plan' | 'instance', verb: 'archive' | 'unarchive' | 'delete'): Command {
+	const instance = kind === 'instance'
+	const remove = verb === 'delete'
+	return {
+		positionals: instance ? ['targetId', 'id'] : ['id'],
+		write: true,
+		...(remove ? { flags: { confirm: 'value' } } : {}),
+		...actionCommand(remove ? 'delete_record' : 'archive_record', (args) => ({
+			kind,
+			id: value(args, 'id'),
+			targetId: value(args, 'targetId'),
+			...(remove ? { confirm: value(args, 'confirm') } : { archived: verb === 'archive' }),
+		})),
+		print: (reply) => ({
+			facts: { dryRun: reply.data.dryRun, archived: reply.data.archived, recorded: reply.data.recorded },
+			lines: [
+				...(reply.data.confirm ? [['confirm', `--confirm ${reply.data.confirm}`]] : []),
+				...Object.entries((reply.data.rows ?? {}) as Record<string, number>).map(([table, count]) => [
+					'rows',
+					table,
+					count,
+				]),
+				...['plans', 'runs', 'explorations', 'work', 'leases', 'files'].flatMap((key) =>
+					((reply.data[key] ?? []) as string[]).map((id) => [key, id])
+				),
+			],
+		}),
+	}
+}
+
+function editEffects(reply: Reply) {
+	const pinned = reply.data.pinned as { runs: string[]; leases: string[] } | undefined
+	const invalidated = reply.data.invalidated as { approval: string | null; decisions: string[] } | undefined
+	return [
+		...(invalidated?.approval ? [['approval superseded', invalidated.approval]] : []),
+		...(invalidated?.decisions ?? []).map((id) => ['decision superseded', id]),
+		...(pinned?.runs ?? []).map((id) => ['run on earlier record', id]),
+		...(pinned?.leases ?? []).map((id) => ['lease on earlier record', id]),
+	]
+}
+
 function optionValue(token: string, kind: FlagKind, text: string) {
 	if (Array.isArray(kind))
 		requireWellFormed(kind.includes(text), `Invalid ${token}: ${text}. Use one of: ${kind.join(', ')}.`)
@@ -339,7 +381,14 @@ function planRequestInput(args: Args, stdin: () => unknown) {
 	const instructions = value(args, 'instructions')
 	const mode = value(args, 'mode')
 	const build = value(args, 'build')
-	const chosen = { ...(mode === undefined ? {} : { mode }), ...(build === undefined ? {} : { build }) }
+	const title = value(args, 'title')
+	const references = list(args, 'reference')
+	const chosen = {
+		...(mode === undefined ? {} : { mode }),
+		...(build === undefined ? {} : { build }),
+		...(title === undefined ? {} : { title }),
+		...(references === undefined ? {} : { references }),
+	}
 	if (objective === undefined) {
 		requireWellFormed(
 			!sources && instructions === undefined,
@@ -720,18 +769,73 @@ const commands: Record<string, Command> = {
 			saveTarget(store, actor, { targetId: value(args, 'targetId')!, profile: stdin() }),
 		print: (reply) => ({ facts: { sha256: short(reply.data.sha256), recorded: reply.data.recorded } }),
 	},
+	'target edit': {
+		positionals: ['targetId'],
+		flags: { 'expect-sha': 'value' },
+		write: true,
+		stdin: true,
+		...actionCommand('edit_target', (args, { stdin }) => ({
+			targetId: value(args, 'targetId'),
+			profile: stdin(),
+			expectSha256: value(args, 'expect-sha'),
+		})),
+		print: (reply) => ({ facts: { sha256: short(reply.data.sha256) }, lines: editEffects(reply) }),
+	},
+	'target archive': recordCommand('target', 'archive'),
+	'target unarchive': recordCommand('target', 'unarchive'),
+	'target delete': recordCommand('target', 'delete'),
+	'target instance archive': recordCommand('instance', 'archive'),
+	'target instance unarchive': recordCommand('instance', 'unarchive'),
+	'target instance delete': recordCommand('instance', 'delete'),
+	'target instance edit': {
+		positionals: ['targetId', 'instanceId'],
+		write: true,
+		stdin: true,
+		...actionCommand('edit_instance', (args, { stdin }) => ({
+			targetId: value(args, 'targetId'),
+			instanceId: value(args, 'instanceId'),
+			instance: stdin(),
+		})),
+		print: (reply) => ({ lines: editEffects(reply) }),
+	},
+	'target resource edit': {
+		positionals: ['targetId', 'instanceId', 'kind', 'resourceId'],
+		write: true,
+		stdin: true,
+		...actionCommand('edit_resource', (args, { stdin }) => ({
+			targetId: value(args, 'targetId'),
+			instanceId: value(args, 'instanceId'),
+			kind: value(args, 'kind'),
+			resourceId: value(args, 'resourceId'),
+			resource: stdin(),
+		})),
+		print: (reply) => ({ lines: editEffects(reply) }),
+	},
 	'target list': {
 		action: 'list_targets',
 		positionals: [],
+		flags: { archived: 'switch' },
 		readOnly: true,
-		run: (store, _args, context) => performAction(store, 'list_targets', {}, context),
+		run: (store, args, context) =>
+			args.archived
+				? completed('targets', { archived: archivedRecords(store, 'target') })
+				: performAction(store, 'list_targets', {}, context),
 		print: (reply) => ({
-			facts: { count: (reply.data.targets as unknown[]).length },
-			lines: (reply.data.targets as ReturnType<typeof targetList>).map((target) => [
-				target.revision === null ? target.targetId : `${target.targetId}@${target.revision}`,
-				`capabilities=${cell(target.capabilities)}`,
-				`instances=${target.activeInstances}`,
-			]),
+			...(reply.data.archived
+				? {
+						lines: (reply.data.archived as ReturnType<typeof archivedRecords>).map(({ id }) => [
+							id,
+							'archived',
+						]),
+					}
+				: {
+						facts: { count: (reply.data.targets as unknown[]).length },
+						lines: (reply.data.targets as ReturnType<typeof targetList>).map((target) => [
+							target.revision === null ? target.targetId : `${target.targetId}@${target.revision}`,
+							`capabilities=${cell(target.capabilities)}`,
+							`instances=${target.activeInstances}`,
+						]),
+					}),
 		}),
 	},
 	'target show': {
@@ -863,24 +967,42 @@ const commands: Record<string, Command> = {
 	},
 	'target instance list': {
 		positionals: ['targetId'],
+		flags: { archived: 'switch' },
 		readOnly: true,
 		run: (store, args) => {
 			const targetId = value(args, 'targetId')!
+			if (args.archived)
+				return completed(targetId, {
+					archived: archivedRecords(store, 'instance').filter(({ id }) => id.startsWith(`${targetId}/`)),
+				})
+			requireActive(store, { kind: 'target', id: targetId })
 			return completed(targetId, { instances: instanceSlots(store, targetId) })
 		},
 		print: (reply) => ({
-			facts: { count: (reply.data.instances as unknown[]).length },
-			lines: (reply.data.instances as SlottedInstance[]).map((instance) => [
-				instance.instanceId,
-				instance.retired ? 'retired' : 'active',
-				instance.environment ?? '-',
-				slotsText(instance),
-				{
-					preformatted: Object.entries(instance.entries)
-						.map(([name, entry]) => `${name}=${/[\s,="\\]/.test(entry) ? JSON.stringify(entry) : entry}`)
-						.join(','),
-				},
-			]),
+			...(reply.data.archived
+				? {
+						lines: (reply.data.archived as ReturnType<typeof archivedRecords>).map(({ id }) => [
+							id,
+							'archived',
+						]),
+					}
+				: {
+						facts: { count: (reply.data.instances as unknown[]).length },
+						lines: (reply.data.instances as SlottedInstance[]).map((instance) => [
+							instance.instanceId,
+							instance.retired ? 'retired' : 'active',
+							instance.environment ?? '-',
+							slotsText(instance),
+							{
+								preformatted: Object.entries(instance.entries)
+									.map(
+										([name, entry]) =>
+											`${name}=${/[\s,="\\]/.test(entry) ? JSON.stringify(entry) : entry}`
+									)
+									.join(','),
+							},
+						]),
+					}),
 		}),
 	},
 	'target resource add': {
@@ -965,6 +1087,8 @@ const commands: Record<string, Command> = {
 			target: 'value',
 			objective: 'value',
 			source: 'repeat',
+			reference: 'repeat',
+			title: 'value',
 			instructions: 'value',
 			mode: planModes,
 			build: 'value',
@@ -996,6 +1120,9 @@ const commands: Record<string, Command> = {
 			},
 		}),
 	},
+	'plan archive': recordCommand('plan', 'archive'),
+	'plan unarchive': recordCommand('plan', 'unarchive'),
+	'plan delete': recordCommand('plan', 'delete'),
 	'plan request': {
 		action: 'read_plan_request',
 		positionals: ['planId'],
@@ -1006,6 +1133,8 @@ const commands: Record<string, Command> = {
 			const data = reply.data as ReturnType<typeof showPlanRequest>['data'] & {
 				target: string
 				objective: string
+				title?: string
+				references: string[]
 				requirements: Plan['requirements']
 				sourceContext: Array<{ uri: string; content: string }>
 				context: { sources: string[]; instructions?: string }
@@ -1020,6 +1149,8 @@ const commands: Record<string, Command> = {
 				lines: [
 					...(data.data.policy ? [['data policy', data.data.policy]] : []),
 					['objective', data.objective],
+					...(data.title ? [['title', data.title]] : []),
+					...data.references.map((reference) => ['reference', reference]),
 					...data.requirements.map((requirement) => [requirement.id, requirement.text, requirement.source]),
 					...data.context.sources.map((source) => ['source', source]),
 					...(data.context.instructions ? [['instructions', data.context.instructions]] : []),
@@ -1054,6 +1185,7 @@ const commands: Record<string, Command> = {
 			}),
 		print: (reply) => ({
 			facts: { mode: reply.data.mode, previous: reply.data.previous, recorded: reply.data.recorded },
+			lines: editEffects(reply),
 		}),
 	},
 	'plan promote': {
@@ -1109,9 +1241,16 @@ const commands: Record<string, Command> = {
 	},
 	'plan list': {
 		positionals: [],
-		flags: { 'needs-decision': 'switch', 'awaiting-approval': 'switch', blocked: 'switch', 'waits-on': roles },
+		flags: {
+			'needs-decision': 'switch',
+			'awaiting-approval': 'switch',
+			blocked: 'switch',
+			'waits-on': roles,
+			archived: 'switch',
+		},
 		readOnly: true,
 		run: (store, args) => {
+			if (args.archived) return completed('plans', { archived: archivedRecords(store, 'plan') })
 			const waitsOn = value(args, 'waits-on')
 			const plans = planList(store).filter(
 				(plan) =>
@@ -1123,19 +1262,33 @@ const commands: Record<string, Command> = {
 			return completed('plans', { plans })
 		},
 		print: (reply) => ({
-			facts: { count: (reply.data.plans as unknown[]).length },
-			lines: (reply.data.plans as ReturnType<typeof planList>).map((plan) =>
-				plan.status === 'requested'
-					? [plan.planId, 'status=requested', `state=${plan.loop.state}`, `waitsOn=${plan.loop.waitsOn}`]
-					: [
-							`${plan.planId}@${plan.revision}`,
-							`gaps=${cell(plan.openBlockingGaps)}`,
-							`approval=${plan.approval}`,
-							`blocked=${cell(plan.blocked.map((block) => `${block.testId}<-${block.dependency}: ${block.cause}`))}`,
-							`state=${plan.loop.state}`,
-							`waitsOn=${plan.loop.waitsOn}`,
-						]
-			),
+			...(reply.data.archived
+				? {
+						lines: (reply.data.archived as ReturnType<typeof archivedRecords>).map(({ id }) => [
+							id,
+							'archived',
+						]),
+					}
+				: {
+						facts: { count: (reply.data.plans as unknown[]).length },
+						lines: (reply.data.plans as ReturnType<typeof planList>).map((plan) =>
+							plan.status === 'requested'
+								? [
+										plan.planId,
+										'status=requested',
+										`state=${plan.loop.state}`,
+										`waitsOn=${plan.loop.waitsOn}`,
+									]
+								: [
+										`${plan.planId}@${plan.revision}`,
+										`gaps=${cell(plan.openBlockingGaps)}`,
+										`approval=${plan.approval}`,
+										`blocked=${cell(plan.blocked.map((block) => `${block.testId}<-${block.dependency}: ${block.cause}`))}`,
+										`state=${plan.loop.state}`,
+										`waitsOn=${plan.loop.waitsOn}`,
+									]
+						),
+					}),
 		}),
 	},
 	'plan diff': {
@@ -1269,6 +1422,7 @@ const commands: Record<string, Command> = {
 			),
 		print: (reply) => ({
 			facts: { sha256: short(reply.data.sha256), edit: reply.data.edit, removed: reply.data.removed },
+			lines: editEffects(reply),
 		}),
 	},
 	'plan adopt-gaps': {
@@ -1567,6 +1721,7 @@ const commands: Record<string, Command> = {
 				},
 				lines: [
 					...gateReasonLines(reply.data.gate as GateReason | undefined, detail.planId),
+					...detail.recordChanges.map(({ at, command }) => ['record changed during run', at, command]),
 					...(detail.data.policy ? [[`data policy: ${detail.data.policy}`]] : []),
 					[
 						'time',
@@ -2791,6 +2946,7 @@ function verdictCommand(
 
 function showPlan(store: Store, args: Args) {
 	const { id, revision } = revisionReference(value(args, 'reference')!, 'plan reference')
+	requireActive(store, { kind: 'plan', id })
 	const detail = planDetail(store, id, revision)
 	const subject = `${id}@${detail.revision}`
 	const tests = list(args, 'tests')
@@ -2894,6 +3050,8 @@ function printPlan(reply: Reply): Printed {
 			...(detail.latestRevision !== detail.revision ? { latest: detail.latestRevision } : {}),
 		},
 		lines: [
+			...(plan.title ? [['title', plan.title]] : []),
+			...(plan.references ?? []).map((reference) => ['reference', reference]),
 			...plan.requirements.map((requirement) => {
 				const tests = plan.tests
 					.filter((test) => test.requirementIds.includes(requirement.id))

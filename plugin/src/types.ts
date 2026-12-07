@@ -65,6 +65,9 @@ export type Actions = {
 			>
 			mode?: 'exploratory' | 'plan'
 			build?: string
+			title?: string
+			references?: Array<string>
+			subject?: string
 		}
 	}
 	read_plan_request?: {
@@ -159,6 +162,31 @@ export type Actions = {
 					consequence?: string
 				} | null
 			>
+			target?: string
+			request?: {
+				objective?: string
+				title?: string | null
+				references?: Array<string>
+				context?: {
+					sources: Array<string>
+					instructions?: string
+				} | null
+				sourceContext?: Array<{
+					uri: string
+					content: string
+				}>
+				tools?: Array<
+					| string
+					| {
+							name: string
+							kind: 'cli' | 'mcp' | 'skill'
+							purpose: string
+					  }
+				>
+				mode?: 'exploratory' | 'plan'
+				build?: string | null
+				subject?: string | null
+			}
 		}
 		candidate?: {
 			requirements?: Array<{
@@ -487,6 +515,44 @@ export type Actions = {
 		token: string
 	}
 	list_leases?: Record<string, never>
+	edit_target?: {
+		targetId: string
+		profile: Record<string, unknown>
+		expectSha256?: string
+	}
+	edit_instance?: {
+		targetId: string
+		instanceId: string
+		instance: {
+			entries: Record<string, string>
+			environment?: string
+			build?: string
+			references?: Array<string>
+			slots?: number
+		}
+	}
+	edit_resource?: {
+		targetId: string
+		instanceId: string
+		kind: string
+		resourceId: string
+		resource: {
+			references?: Array<string>
+			facts?: string
+		}
+	}
+	archive_record?: {
+		kind: 'target' | 'plan' | 'instance'
+		id: string
+		targetId?: string
+		archived: boolean
+	}
+	delete_record?: {
+		kind: 'target' | 'plan' | 'instance'
+		id: string
+		targetId?: string
+		confirm?: string
+	}
 }
 
 export type Build = string
@@ -792,6 +858,31 @@ export type PlanPatch = {
 			consequence?: string
 		} | null
 	>
+	target?: string
+	request?: {
+		objective?: string
+		title?: string | null
+		references?: Array<string>
+		context?: {
+			sources: Array<string>
+			instructions?: string
+		} | null
+		sourceContext?: Array<{
+			uri: string
+			content: string
+		}>
+		tools?: Array<
+			| string
+			| {
+					name: string
+					kind: 'cli' | 'mcp' | 'skill'
+					purpose: string
+			  }
+		>
+		mode?: 'exploratory' | 'plan'
+		build?: string | null
+		subject?: string | null
+	}
 }
 
 export type PlanRequest = {
@@ -821,6 +912,9 @@ export type PlanRequest = {
 	>
 	mode?: 'exploratory' | 'plan'
 	build?: string
+	title?: string
+	references?: Array<string>
+	subject?: string
 }
 
 export type Plan = {
@@ -901,6 +995,15 @@ export type Plan = {
 		testIds: Array<string>
 		status: 'planned' | 'blocked' | 'deferred'
 	}>
+	title?: string
+	references?: Array<string>
+	subject?: string
+	context?: {
+		sources: Array<string>
+		instructions?: string
+	}
+	build?: string
+	mode?: 'exploratory' | 'plan'
 }
 
 export type Profile = {

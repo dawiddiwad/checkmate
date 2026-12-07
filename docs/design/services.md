@@ -61,7 +61,7 @@ A request reserves the built-in runner when it plans a local launch. QA stage la
 
 QA stages and exploration phases have one attempt. A failed, cancelled, or expired execute work leaves the run started with its records. A person can resume the run and request new execution. Only the finishing work finishes a run with open execution work.
 
-The plan request sets the initial mode. The default is `exploratory`. The latest `plan mode <planId> <mode> --rationale <text>` decision overrides it. The write refuses changes while the plan has open QA work, including requested or claimed execution of any of its runs, or a running exploration. The operator or assistant can change the mode.
+The plan request sets the initial mode. The default is `exploratory`. The operator or assistant can change it with `plan mode <planId> <mode> --rationale <text>` or a plan request edit. A live claim that writes the plan holds the change. An edit names started runs and grants that use earlier records.
 
 - An exploratory plan can start on the available product. If its request names a build and the profile has `startup.waitForBuild`, it waits for an instance that serves that build.
 - A plan in plan mode with no revision or exploration waits for an active instance. When the request names a build, that instance must serve the named build. When the request names no build, an active instance without a recorded build satisfies the initial wait. The `qa plan` request still needs a build ID. If the selected instance records a build, that ID must match.
@@ -170,7 +170,7 @@ The following slices implemented the design. The sections above describe the cur
 | `services/links`                                         | Automatic links, including `reviseAfterAnswer`, with requests or refusal reasons stored in `work_links`.                                                                                       |
 | Services review fixes                                    | Build-bound leases, session-fence recovery, fresh follow-up grants, bounded cleanup, and testable Factory deliveries. Oracle rerouting, permission stops, and stage and telemetry corrections. |
 
-Schema 11 added work and leases. Schema 12 added plan modes and the exploration promotion basis. Schema 14 added instance redeployment records and removed handoffs. Schema 15 made chat turns work. Schema 16 attributed chat commands to their turn. Schema 17 folded exploration and turn events into the work log. Schema 18 added `work_links`. Schema 19 removes the stored session route option.
+Schema 11 added work and leases. Schema 12 added plan modes and the exploration promotion basis. Schema 14 added instance redeployment records and removed handoffs. Schema 15 made chat turns work. Schema 16 attributed chat commands to their turn. Schema 17 folded exploration and turn events into the work log. Schema 18 added `work_links`. Schema 19 removed the stored session route option. Schema 20 adds archive records and edit history for plan requests, instances, and resources.
 
 A webhook notifier and an external assistant request API remain separate proposals.
 

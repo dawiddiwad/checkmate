@@ -605,12 +605,12 @@ test('S7: the tester task has the owner mark, its record exists before the first
 	await until(() => marked.pid !== undefined && sibling.pid !== undefined, 'The children did not start.')
 
 	// The work page takes the work over and keeps the token of the person in the claim file.
-	const taken = takeWork(opened(), 'dawid', { workId: started.workId, over: 1 })
+	const taken = takeWork(opened(), 'qa-lead', { workId: started.workId, over: 1 })
 	const personToken = taken.data.token as string
 	keepClaimToken(workspace, started.workId, personToken)
 	const refused = await run('explore', 'done', id, 'a1', 'study', '--agent', 'a1-agent')
 	assert.equal(refused.code, 1, refused.output)
-	assert.match(refused.output, /claimed by dawid\. This session does not hold the claim\./)
+	assert.match(refused.output, /claimed by qa-lead\. This session does not hold the claim\./)
 	assert.match(refused.output, new RegExp(`checkmate explore stop ${id}`))
 	await until(() => !alive(marked.pid!), 'The process with the mark is alive.')
 	assert.equal(existsSync(record), false, 'The record of the claim stays.')
@@ -621,7 +621,7 @@ test('S7: the tester task has the owner mark, its record exists before the first
 	const [claim] = (await ok('work', 'show', started.workId)).events
 		.filter((event: { step: string }) => event.step === 'claimed')
 		.slice(-1)
-	assert.equal(claim.who, 'dawid')
+	assert.equal(claim.who, 'qa-lead')
 })
 
 test('A stale session follow-up reports the build refusal and records one failure.', async ({ t }) => {

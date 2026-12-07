@@ -156,7 +156,7 @@ test('Route lookup: a type route wins, guarded oracle types stay with a person, 
 	})
 
 	const workId = request(opened, 'factory.sample')
-	const claim = claimWork(opened, actor, { workId, consumer: 'dawid', kind: 'human' })
+	const claim = claimWork(opened, actor, { workId, consumer: 'qa-lead', kind: 'human' })
 	const hours = (Date.parse(claim.data.expiresAt as string) - Date.now()) / 3_600_000
 	assert.ok(hours > 7.9 && hours <= 8, `factory claim lasts ${hours} hours`)
 })
@@ -322,7 +322,7 @@ test('A built-in claim checks the route inside its write: a revoked built-in ora
 		/A built-in claim needs a built-in route/
 	)
 	assert.deepEqual(steps(opened, workId), ['requested:tester'])
-	assert.equal(claimWork(opened, actor, { workId, consumer: 'dawid', kind: 'human' }).status, 'completed')
+	assert.equal(claimWork(opened, actor, { workId, consumer: 'qa-lead', kind: 'human' }).status, 'completed')
 })
 
 test('Assistant work has no route: a request starts no runner and the runner refuses it', async ({ t }) => {

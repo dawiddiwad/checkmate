@@ -463,7 +463,7 @@ function seedLoginRun(store: Store) {
 		build: 'fixture-build-2',
 		instance: 'local',
 	})
-	check(store, 'run-3', 'T1.A1', 'passed', 'Account page shows "Anna Nowak".', [
+	check(store, 'run-3', 'T1.A1', 'passed', 'Account page shows "Test Customer".', [
 		'T1-account.png',
 		pageShot('account'),
 	])
@@ -672,7 +672,7 @@ const accountCandidate: PlanCandidate = {
 					check: 'The header shows the new name.',
 					checkKind: 'deterministic',
 					observe: 'the name shown in the header after the save',
-					expected: 'Anna Nowak',
+					expected: 'Test Customer',
 				},
 			],
 		},
@@ -721,7 +721,7 @@ function seedStartedRun(store: Store) {
 		instance: 'staging',
 	})
 	minutesAgo(3)
-	check(store, 'run-8', 'T1.A1', 'passed', 'Account page shows "Anna Nowak".', [
+	check(store, 'run-8', 'T1.A1', 'passed', 'Account page shows "Test Customer".', [
 		'T1-account.png',
 		pageShot('account'),
 	])

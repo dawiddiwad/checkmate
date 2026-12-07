@@ -7,7 +7,7 @@ export const examples: Array<[string, Html | string]> = [
 		blockingBanner({
 			count: 1,
 			title: 'question blocks testing',
-			text: 'Testers wait on these answers. Everything else can wait.',
+			text: 'Replicants wait on these answers. Everything else can wait.',
 			action: 'Answer the first',
 			href: '#',
 		}),
@@ -17,7 +17,7 @@ export const examples: Array<[string, Html | string]> = [
 		blockingBanner({
 			count: 3,
 			title: 'questions block testing',
-			text: 'Testers wait on these answers. Everything else can wait.',
+			text: 'Replicants wait on these answers. Everything else can wait.',
 			action: 'Answer the first',
 			href: '#',
 		}),

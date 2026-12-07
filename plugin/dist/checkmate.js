@@ -44924,7 +44924,7 @@ function failureOf(reason, hint2, events) {
       const auth = authenticationFailed({ failure: ["operational_error", diagnostic] });
       const guidance = typeof failed2?.detail.hint === "string" ? piErrorText(failed2.detail.hint) : "";
       return {
-        cause: `Tester ${failed2?.explorer ?? ""} failed: ${diagnostic}`,
+        cause: `Replicant ${failed2?.explorer ?? ""} failed: ${diagnostic}`,
         next: auth ? "Check the provider login in Pi, then test again." : guidance || "Check the Pi configuration, then test again.",
         detail: null
       };
@@ -44945,7 +44945,7 @@ function failureOf(reason, hint2, events) {
   const slow = events.map((item) => /did not end in (\d+) seconds/.exec(String(item.detail.reason ?? ""))).find((found) => found);
   if (slow)
     return {
-      cause: `A tester did not end in ${slow[1]} seconds. Checkmate stopped it.`,
+      cause: `A replicant did not end in ${slow[1]} seconds. Checkmate stopped it.`,
       next: "Test again with the level smoke, or run checkmate test with a longer --timeout.",
       detail: null
     };
@@ -45863,7 +45863,7 @@ var evidenceOverlay = html2`<div
 	</div>
 </div>`;
 function evidenceFiles2({ files: files3, base: base2, current: current2, inViewer: viewer = false }) {
-  if (!files3.length) return html2`<p class="e84-evidence__none">The tester gave no evidence.</p>`;
+  if (!files3.length) return html2`<p class="e84-evidence__none">The replicant gave no evidence.</p>`;
   return html2`<div class="e84-files" role="listbox" aria-label="Evidence">
 		${files3.map(
     (file, index2) => html2`<a
@@ -46159,7 +46159,7 @@ function promptStatus(context2) {
 		<a
 			class="e84-prompt__link e84-hot"
 			href="/permissions"
-			title="Permission requests of testers that wait for you"
+			title="Permission requests of replicants that wait for you"
 			data-region="permissions-link"
 			${context2.permissions ? "" : html2`hidden`}
 			>${markGlyph("you")}${context2.permissions} ${context2.permissions === 1 ? "permission" : "permissions"}</a
@@ -46546,7 +46546,7 @@ var things = {
 };
 function askerName(item) {
   if (item.fromRequest) return `Chat message ${item.askerId}`;
-  if (item.tester) return `Tester ${item.who}`;
+  if (item.tester) return `Replicant ${item.who}`;
   if (item.who.startsWith("record-")) return `The recorder of ${item.who.slice("record-".length)}`;
   return `Step ${item.who}`;
 }
@@ -46585,7 +46585,7 @@ function choicesOf(item) {
   const rule = item.rule;
   const chat = item.fromRequest;
   const scope = chat ? "chat" : "test";
-  const everyone = chat ? "later messages in this chat using the same harness" : "any tester of this run";
+  const everyone = chat ? "later messages in this chat using the same harness" : "any replicant of this run";
   const where = chat ? `message ${run2}` : `run ${run2}`;
   const ends = chat ? "The rule applies only to this chat." : "The rule ends with the run.";
   return [
@@ -46637,13 +46637,13 @@ function stopChoice(item) {
     };
   return {
     decision: "stop",
-    label: item.tester ? `Stop tester ${item.who}\u2026` : "Stop the run\u2026",
+    label: item.tester ? `Stop replicant ${item.who}\u2026` : "Stop the run\u2026",
     ask: {
-      title: item.tester ? `Stop tester ${item.who}?` : "Stop the run?",
-      text: item.tester ? `Checkmate denies this call and ends tester ${item.who}. The other testers go on.` : `Checkmate denies this call and stops the whole run ${run2}.`,
-      yes: item.tester ? `Stop tester ${item.who}` : "Stop the run"
+      title: item.tester ? `Stop replicant ${item.who}?` : "Stop the run?",
+      text: item.tester ? `Checkmate denies this call and ends replicant ${item.who}. The other replicants go on.` : `Checkmate denies this call and stops the whole run ${run2}.`,
+      yes: item.tester ? `Stop replicant ${item.who}` : "Stop the run"
     },
-    text: item.tester ? `Answers no and ends tester ${item.who}. The other testers go on. You confirm first.` : `Answers no and stops the whole run ${run2}. You confirm first.`
+    text: item.tester ? `Answers no and ends replicant ${item.who}. The other replicants go on. You confirm first.` : `Answers no and stops the whole run ${run2}. You confirm first.`
   };
 }
 function optionCount(item) {
@@ -47384,7 +47384,7 @@ function optionsOf(context2, review, item) {
         "Right as built",
         {
           title: `Answer ${item.id} as right as built?`,
-          text: `Checkmate records \u201C${right}\u201D as the answer to \u201C${item.title}\u201D. The testers work with it.`
+          text: `Checkmate records \u201C${right}\u201D as the answer to \u201C${item.title}\u201D. The replicants work with it.`
         }
       ),
       reveal(2, "Different", "answer", item, "It should be different"),
@@ -47550,8 +47550,8 @@ function testersEnd(review, testers) {
   return count(testers.explorers ?? 0, false);
 }
 function testersLabel(review, testers) {
-  if (review.running) return review.phase ? `Testers now \xB7 ${review.phase}` : "Testers now";
-  return ["stopped", "interrupted", "failed"].includes(testers.state) ? `Testers \xB7 ${words2(testers.state)}` : "Testers";
+  if (review.running) return review.phase ? `Replicants now \xB7 ${review.phase}` : "Replicants now";
+  return ["stopped", "interrupted", "failed"].includes(testers.state) ? `Replicants \xB7 ${words2(testers.state)}` : "Replicants";
 }
 function navigator(review, current2, exploration2 = null, chat = { href: reviewHref(review.planId, current2, "&chat=list"), active: false }) {
   const { planId } = review;
@@ -47673,7 +47673,7 @@ function viewTitle(review, view) {
 }
 function buildHeadline(review, defects, critical) {
   if (review.running)
-    return `Build ${review.qa.activeBuild} is under test now by ${plural(review.running.explorers ?? 0, "tester")}.`;
+    return `Build ${review.qa.activeBuild} is under test now by ${plural(review.running.explorers ?? 0, "replicant")}.`;
   const last = review.explorations.at(-1);
   if (last && (last.state === "stopped" || last.state === "interrupted"))
     return `The test of build ${last.build} was ${last.state}.`;
@@ -47753,9 +47753,9 @@ function radioGroup({ label, name: name2, choices: choices2, attrs }) {
 
 // plugin/src/ui/actions.ts
 var levelNotes = {
-  smoke: "1 tester, no verifier",
-  normal: "2 testers and a verifier",
-  deep: "3 testers and a verifier"
+  smoke: "1 replicant, no verifier",
+  normal: "2 replicants and a verifier",
+  deep: "3 replicants and a verifier"
 };
 function shell(id2, title2, gone2, action2, context2, body2) {
   return html2`<dialog
@@ -47821,16 +47821,18 @@ function instanceField(choice3, shown3) {
   });
 }
 function testerToolHelp(harness) {
-  return harness === "pi" ? "List tool names, for example read bash. Pi enables the listed tools for the tester." : "List tool rules, for example Read Bash. With the rule, a tester does not ask. Without it, each call asks you here.";
+  return harness === "pi" ? "List tool names, for example read bash. Pi enables the listed tools for the replicant." : "List tool rules, for example Read Bash. With the rule, a replicant does not ask. Without it, each call asks you here.";
 }
 function testerModels(context2) {
   return html2`<details class="e84-fold" data-tester-models data-harness="${context2.harness}">
-		<summary data-stop>Models by tester</summary>
-		<p class="e84-field__help">Choose a model for a tester, or use the workspace tester model.</p>
+		<summary data-stop>Dolls by replicant</summary>
+		<p class="e84-field__help">
+			Choose a doll (model) for each replicant (tester agent), or use the workspace replicant doll.
+		</p>
 		<p class="e84-field__help" role="status" data-tester-count-status></p>
-		<p class="e84-field__help" role="status" data-tester-model-status>Open to load models.</p>
-		${formButton({ label: "Refresh models", attrs: { type: "button", "data-stop": true, "data-tester-model-refresh": true } })}
-		<label class="e84-field__label" for="tester-model-filter">Filter models</label>
+		<p class="e84-field__help" role="status" data-tester-model-status>Open to load dolls.</p>
+		${formButton({ label: "Refresh dolls", attrs: { type: "button", "data-stop": true, "data-tester-model-refresh": true } })}
+		<label class="e84-field__label" for="tester-model-filter">Filter dolls</label>
 		<input
 			class="e84-input"
 			id="tester-model-filter"
@@ -47842,7 +47844,7 @@ function testerModels(context2) {
 		${Array.from(
     { length: 10 },
     (_, index2) => html2`<div class="e84-field" data-tester-model-row="${index2 + 1}" hidden>
-					<label class="e84-field__label" for="tester-model-a${index2 + 1}">Tester a${index2 + 1}</label>
+					<label class="e84-field__label" for="tester-model-a${index2 + 1}">Replicant a${index2 + 1}</label>
 					<select
 						class="e84-input"
 						id="tester-model-a${index2 + 1}"
@@ -47851,11 +47853,11 @@ function testerModels(context2) {
 						data-tester-model-select
 						disabled
 					>
-						<option value="">Use workspace tester model</option>
+						<option value="">Use workspace replicant doll</option>
 					</select>
 					<div hidden>
 						<label class="e84-field__label" for="tester-effort-a${index2 + 1}"
-							>Reasoning effort for tester a${index2 + 1}</label
+							>Reasoning effort for replicant a${index2 + 1}</label
 						>
 						<select
 							class="e84-input"
@@ -47881,7 +47883,7 @@ function testDialog(context2, planId, values, fallbackBuild = "", instances = []
     context2,
     html2`<input type="hidden" name="harness" value="${context2.harness}" />
 			<p class="e84-dialog__text">
-				Start a test of the plan on this computer. The testers run in the background.
+				Start a test of the plan on this computer. The replicants run in the background.
 			</p>
 			${dialogField("act-test-build", "Build", "build", shown3.build, "Write the build name.")}
 			${instances.map((choice3) => instanceField(choice3, choice3.planId === planId))}
@@ -47894,7 +47896,7 @@ function testDialog(context2, planId, values, fallbackBuild = "", instances = []
         checked: level === shown3.level
       }))
     })}
-			<label class="e84-field__label" for="act-test-rules">Testers may use without asking</label>
+			<label class="e84-field__label" for="act-test-rules">Replicants may use without asking</label>
 			<input
 				class="e84-input"
 				id="act-test-rules"
@@ -47995,7 +47997,7 @@ function followDialog(context2, planId, subject, count3) {
     context2,
     html2`<input type="hidden" name="exploration" value="${subject.explorationId}" />
 			<p class="e84-dialog__text">
-				${planId}, build ${subject.build}: the testers read ${answers} of the product owner and test again.
+				${planId}, build ${subject.build}: the replicants read ${answers} of the product owner and test again.
 			</p>
 			${subject.session ? html2`<p class="e84-dialog__text" data-key="follow-session">
 							${subject.explorationId} runs in the session that started it. Checkmate starts no process.
@@ -48037,7 +48039,7 @@ function stopDialog(context2, subject) {
     context2,
     html2`<p class="e84-dialog__text">
 				Stop the test of ${subject.planId}, build ${subject.build}?
-				${subject.session ? "The testers run in the session that started the test. Checkmate cannot end them. It records the stop and gives that session no more work. End the testers in the session." : "The testers end now."}
+				${subject.session ? "The replicants run in the session that started the test. Checkmate cannot end them. It records the stop and gives that session no more work. End the replicants in the session." : "The replicants end now."}
 				The record and the work folder stay.
 			</p>
 			${dialogField(`act-stop-${subject.explorationId}-reason`, "Reason (optional)", "reason", "")}
@@ -48050,17 +48052,17 @@ function stopDialog(context2, subject) {
 function stopTesterDialog(context2, subject, explorer) {
   return shell(
     `stop-${subject.explorationId}-${explorer}`,
-    `Stop tester ${explorer}`,
-    `Tester ${explorer} has finished. Nothing was stopped.`,
+    `Stop replicant ${explorer}`,
+    `Replicant ${explorer} has finished. Nothing was stopped.`,
     `/explorations/${subject.explorationId}/explorers/${explorer}/stop`,
     context2,
     html2`<p class="e84-dialog__text">
-				Stop tester ${explorer} of ${subject.planId}, build ${subject.build}? The other testers go on.
+				Stop replicant ${explorer} of ${subject.planId}, build ${subject.build}? The other replicants go on.
 			</p>
 			${dialogField(`act-stop-${subject.explorationId}-${explorer}-reason`, "Reason (optional)", "reason", "")}
 			<div class="e84-dialog__actions">
 				${button({ label: "Keep testing", keyName: "1", attrs: { type: "button", "data-act-cancel": true, "data-stop": true, "data-key-n": "1" } })}
-				${button({ label: `Stop tester ${explorer}`, keyName: "2", emphasis: "primary", attrs: { "data-stop": true, "data-key-n": "2" } })}
+				${button({ label: `Stop replicant ${explorer}`, keyName: "2", emphasis: "primary", attrs: { "data-stop": true, "data-key-n": "2" } })}
 			</div>`
   );
 }
@@ -48136,7 +48138,7 @@ function testerStopOption(explorationId, explorer, n) {
   return optionButton({
     n,
     label: "Stop",
-    name: `Stop tester ${explorer}`,
+    name: `Stop replicant ${explorer}`,
     attrs: { type: "button", "data-act": `stop-${explorationId}-${explorer}` }
   });
 }
@@ -49179,12 +49181,12 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
   );
   const rules = titledFrame(
     "claude-rules",
-    "Tool rules of testers",
+    "Tool rules of replicants",
     html2`<p class="e84-setup__desc" data-key="permission-bash">
-				${pi ? "With Bash, testers can run commands. Without it, they cannot use Bash." : "With Bash, testers run commands without asking. Without it, each command asks you here. A tester waits up to 10 minutes for an answer."}
+				${pi ? "With Bash, replicants can run commands. Without it, they cannot use Bash." : "With Bash, replicants run commands without asking. Without it, each command asks you here. A replicant waits up to 10 minutes for an answer."}
 			</p>
 			<p class="e84-setup__desc" data-region="permission-hook">
-				${liveUi(context2.workspace) ? "Testers that start now can ask you in this UI when a tool needs a permission." : "Testers that start now cannot ask you. The UI of this folder does not run. A tool that needs a permission is denied."}
+				${liveUi(context2.workspace) ? "Replicants that start now can ask you in this UI when a tool needs a permission." : "Replicants that start now cannot ask you. The UI of this folder does not run. A tool that needs a permission is denied."}
 			</p>
 			<form method="post" action="/settings/harness/rules" class="e84-form">
 				<input type="hidden" name="csrf" value="${context2.csrf}" />
@@ -49217,19 +49219,19 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
   );
   const models = titledFrame(
     "model-settings",
-    "Models",
+    "Dolls",
     html2`<p class="e84-setup__desc">
-				Choose a model for each kind of work. Choose a default or a model from the list. If the coding harness
-				cannot use a saved model, a delegated worker uses the harness default.
+				Choose a doll (the model that does the work) for each kind of work. Choose a default or a doll from the
+				list. If the coding harness cannot use a saved doll, a delegated worker uses the harness default.
 			</p>
-			<p class="e84-setup__desc" role="status" data-model-status>Loading models from ${host}…</p>
+			<p class="e84-setup__desc" role="status" data-model-status>Loading dolls from ${host}…</p>
 			<div class="e84-setup">
 				${setupRow2({
       id: "model-filter",
-      label: "Filter models",
+      label: "Filter dolls",
       control: textInput({
         id: "model-filter",
-        attrs: { type: "search", autocomplete: "off", placeholder: "Search available models" }
+        attrs: { type: "search", autocomplete: "off", placeholder: "Search available dolls" }
       })
     })}
 			</div>
@@ -49239,7 +49241,7 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 				<div class="e84-setup">
 					${setupRow2({
       id: "tester-model",
-      label: "Model for testers",
+      label: "Doll for replicants",
       control: html2`<div class="e84-select">
 							<select
 								class="e84-input"
@@ -49252,14 +49254,14 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 								${testerValue ? html2`<option value="${testerValue}" selected>${testerValue}</option>` : ""}
 							</select>
 						</div>`,
-      help: html2`${pi ? "The Pi default is the model configured in Pi." : "The test level selects its default model."}
-						Delegated execute workers also use this model${pi ? "" : ", or the Claude Code default"}.`,
+      help: html2`${pi ? "The Pi default is the doll configured in Pi." : "The test level selects its default doll."}
+						Delegated execute workers also use this doll${pi ? "" : ", or the Claude Code default"}.`,
       helpId: "tester-model-help",
       helpHidden: true
     })}
 					${setupRow2({
       id: "request-model",
-      label: "Model for chats",
+      label: "Doll for chats",
       control: html2`<div class="e84-select">
 							<select
 								class="e84-input"
@@ -49272,12 +49274,12 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 								${requestValue ? html2`<option value="${requestValue}" selected>${requestValue}</option>` : ""}
 							</select>
 						</div>`,
-      help: html2`The default is the model configured in ${host}. Delegated setup, plan, and revise
-						workers and the built-in AI Oracle also use this model.`,
+      help: html2`The default is the doll configured in ${host}. Delegated setup, plan, and revise
+						workers and the built-in AI Oracle also use this doll.`,
       helpId: "request-model-help",
       helpHidden: true
     })}
-					${effortRow("tester-effort", "Reasoning effort for testers", "tester-model", "testerEffort", testerEffortText(store, harness))}
+					${effortRow("tester-effort", "Reasoning effort for replicants", "tester-model", "testerEffort", testerEffortText(store, harness))}
 					${effortRow("request-effort", "Reasoning effort for chats", "request-model", "requestEffort", requestEffortText(store, harness))}
 				</div>
 				<p class="e84-setup__desc" data-model-unavailable="tester-model" hidden></p>
@@ -49285,9 +49287,9 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
 				<p class="e84-setup__desc" data-model-unavailable="request-model" hidden></p>
 				${model?.error ? html2`<p class="e84-field__error e84-setup__desc" role="alert" data-field="model">${model.error}</p>` : ""}
 				<div class="e84-actions">
-					${formButton({ label: "Refresh models", attrs: { type: "button", "data-model-refresh": true } })}
-					${formButton({ label: "Save models", emphasis: "primary", attrs: { autofocus: focused === "models" && !model?.error && !testerModel?.error } })}
-					${current(`Testers: ${testerValue || (pi ? "Pi default" : "test level default")} \xB7 Chats: ${requestValue || (pi ? "Pi default" : "Claude Code default")}`)}
+					${formButton({ label: "Refresh dolls", attrs: { type: "button", "data-model-refresh": true } })}
+					${formButton({ label: "Save dolls", emphasis: "primary", attrs: { autofocus: focused === "models" && !model?.error && !testerModel?.error } })}
+					${current(`Replicants: ${testerValue || (pi ? "Pi default" : "test level default")} \xB7 Chats: ${requestValue || (pi ? "Pi default" : "Claude Code default")}`)}
 				</div>
 			</form>`,
     { "data-model-catalog": harness, "data-tester-default": testerDefault }
@@ -49296,7 +49298,7 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
     "chat-settings",
     "Chats",
     html2`<p class="e84-setup__desc">
-				New chats use ${host} and your chat model by default. Change the harness, model, or effort for the next
+				New chats use ${host} and your chat doll by default. Change the harness, doll, or effort for the next
 				message in the chat.
 			</p>
 			<div class="e84-actions">
@@ -49305,7 +49307,7 @@ function harnessPage(store, context2, env, form = null, model = null, testerMode
   );
   const body2 = html2`<div class="e84-split">
 		<div class="e84-stack">${program} ${rules} ${models} ${chats}</div>
-		${itemHelp("Coding harness", "Choose the program, the tool rules, and the models that run tests and chats in this workspace. Each group has its own Save.")}
+		${itemHelp("Coding harness", "Choose the program, the tool rules, and the dolls that run tests and chats in this workspace. Each group has its own Save.")}
 	</div>`;
   return settingsPage("/settings/harness", "Coding harness", ["*"], body2);
 }
@@ -49441,7 +49443,7 @@ function serviceSection(context2, service, services, workspace2, form) {
   const described = (name2) => ({ "aria-describedby": `${id2}-${name2}-help` });
   const rows3 = html2`<div class="e84-setup">
 		${servicesRow(`${id2}-consumer`, "Consumer", selectBox(consumerSelect(`${id2}-consumer`, "consumer", route2.consumer, service, described("consumer"))), "Who claims the work of this service. A work type route in Work types wins over this route.")}
-		${service === "factory" ? "" : servicesRow(`${id2}-harness`, html2`Harness <span class="e84-muted">(built-in agent)</span>`, selectBox(harnessSelect(`${id2}-harness`, "harness", route2.harness, workspace2, described("harness"))), "The host keeps the models, the credentials, and the permissions.")}
+		${service === "factory" ? "" : servicesRow(`${id2}-harness`, html2`Harness <span class="e84-muted">(built-in agent)</span>`, selectBox(harnessSelect(`${id2}-harness`, "harness", route2.harness, workspace2, described("harness"))), "The host keeps the dolls (models), the credentials, and the permissions.")}
 		${servicesRow(`${id2}-name`, html2`Name <span class="e84-muted">(external system)</span>`, nameInput(`${id2}-name`, "name", route2.name, described("name")), html2`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.`)}
 		${service === "qa" ? servicesRow(`${id2}-session`, "Session period in seconds", secondsInput(`${id2}-session`, "sessionSeconds", route2.sessionSeconds, 60, defaultSessionSeconds), "A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600.") : ""}
 		${servicesRow(`${id2}-claim`, "Claim time in seconds", secondsInput(`${id2}-claim`, "claimSeconds", route2.claimSeconds, 1, defaultClaimSeconds), "A claim expires when no report comes in this time.")}
@@ -55013,13 +55015,17 @@ var workForms = {
       return [
         `Prepare the test data of ${marker2} on instance ${targetId}/${instanceId}.`,
         leasedWords(resources),
-        "Choose completed, and give the facts that the testers need, for example the user names.",
+        "Choose completed, and give the facts that the replicants need, for example the user names.",
         "If you cannot prepare the data, choose failed and give the reason. Checkmate refuses the lease."
       ];
     },
     fields: [
       statusField("Completed grants the lease. Failed refuses it."),
-      { name: "facts", label: "Facts for the testers", help: "Empty means no facts. At most 8192 characters." },
+      {
+        name: "facts",
+        label: "Facts for the replicants",
+        help: "Empty means no facts. At most 8192 characters."
+      },
       { name: "reason", label: "Reason", help: "Necessary for failed." }
     ],
     reply: statusReply
@@ -55247,7 +55253,7 @@ function oracleMove(store, detail) {
 				${outcome(detail)}
 				${facts({
         rows: [
-          ["Model", usage2.observedModels?.join(", ") ?? false],
+          ["Doll", usage2.observedModels?.join(", ") ?? false],
           [
             "Reported cost",
             usage2.costUsd === void 0 ? false : costText(usage2.costUsd, usage2.costPartial === true)
@@ -55990,8 +55996,8 @@ function testersFrame(store, explorationId) {
 			</div>`
   );
   return frame({
-    title: "Testers",
-    body: lines.length ? html2`${lines}` : html2`<p class="e84-note">No tester has started yet.</p>`,
+    title: "Replicants",
+    body: lines.length ? html2`${lines}` : html2`<p class="e84-note">No replicant has started yet.</p>`,
     attrs: { "data-region": "activity-testers" }
   });
 }
@@ -56642,11 +56648,11 @@ function composer({ csrf, action: action2, selection, screen = "", back = "", at
 				</select></label
 			>
 			<label class="e84-field e84-composer__search"
-				><span class="e84-field__label">Search models</span>
+				><span class="e84-field__label">Search dolls</span>
 				<input class="e84-input" type="search" data-chat-model-search autocomplete="off" placeholder="Filter"
 			/></label>
 			<label class="e84-field e84-composer__model"
-				><span class="e84-field__label">Model</span>
+				><span class="e84-field__label">Doll</span>
 				<select class="e84-input" name="model" data-chat-model>
 					${model ? html2`<option value="${model}" selected>${model}</option>` : ""}
 					<option value="">Host default</option>
@@ -57111,14 +57117,20 @@ function questionsList(planId, questions) {
 function claimEvidenceFiles(store, planId, claim3) {
   return claim3.evidence.map((item, index2) => {
     if ("text" in item)
-      return { name: "What the tester saw", mediaType: "text/plain", size: 0, href: null, text: () => item.text };
+      return {
+        name: "What the replicant saw",
+        mediaType: "text/plain",
+        size: 0,
+        href: null,
+        text: () => item.text
+      };
     const href = `/explorations/${claim3.explorationId}/claims/${claim3.id}/evidence/${index2}`;
     const file = claimEvidence(store, planId, claim3.id, index2);
     return { ...file, href, text: () => new TextDecoder().decode(file.bytes) };
   });
 }
 function claimEvidenceList2(store, planId, claim3) {
-  return evidenceList(claimEvidenceFiles(store, planId, claim3), "The tester gave no evidence.");
+  return evidenceList(claimEvidenceFiles(store, planId, claim3), "The replicant gave no evidence.");
 }
 function dataLine(reason, data) {
   return html2`${reason ?? "No reason is recorded."}
@@ -57233,7 +57245,7 @@ function failedLine(run2, live) {
 function strayLines(live) {
   return live.explorers.filter((item) => item.stray.length).map(
     (item) => html2`<p class="e84-field__help" data-key="stray-${item.explorer}">
-					Workspace entries appeared outside the work folder during tester ${item.explorer}’s turns:
+					Workspace entries appeared outside the work folder during replicant ${item.explorer}’s turns:
 					<code>${item.stray.join(", ")}</code>. Checkmate did not touch them.
 				</p>`
   );
@@ -57259,8 +57271,8 @@ function stateLine(store, live, run2, leaseWait2) {
     return notice({
       kind: "info",
       content: html2`<span data-key="stopping"
-				><strong>Stopping ${live.explorationId}…</strong> The testers end now. This page shows the result when
-				they have ended.</span
+				><strong>Stopping ${live.explorationId}…</strong> The replicants end now. This page shows the result
+				when they have ended.</span
 			>`
     });
   if (live.running && live.paused)
@@ -57464,7 +57476,7 @@ function explorationList(context2, live, others, asking) {
     });
   });
   const steps3 = timeline({
-    label: "After the testers",
+    label: "After the replicants",
     events: live.phases.map((row3, index2) => phaseRow(live, row3, index2))
   });
   const sessions = dataTable({
@@ -57474,14 +57486,14 @@ function explorationList(context2, live, others, asking) {
   });
   return html2`<section class="e84-sec" aria-labelledby="testers-h">
 			<h2 class="e84-section" id="testers-h">
-				${live.running ? "Testers now" : "Testers"}<b>${explorers.length}</b>
+				${live.running ? "Replicants now" : "Replicants"}<b>${explorers.length}</b>
 			</h2>
-			<div class="e84-list e84-tcards" role="listbox" aria-label="Testers of ${live.explorationId}" data-list>
-				${explorers.length ? explorers : emptyLine({ text: "No tester has started yet." })}
+			<div class="e84-list e84-tcards" role="listbox" aria-label="Replicants of ${live.explorationId}" data-list>
+				${explorers.length ? explorers : emptyLine({ text: "No replicant has started yet." })}
 			</div>
 		</section>
 		<section class="e84-sec" aria-labelledby="after-h">
-			<h2 class="e84-section" id="after-h">After the testers<b>${live.phases.length}</b></h2>
+			<h2 class="e84-section" id="after-h">After the replicants<b>${live.phases.length}</b></h2>
 			${steps3}
 		</section>
 		${others.length ? html2`<section class="e84-sec" aria-labelledby="others-h">
@@ -57626,7 +57638,7 @@ function optionList(items2) {
 function explorerFacts(live, item) {
   return facts({
     rows: [
-      ["Model", item.model ? html2`<code>${item.model}</code>` : false],
+      ["Doll", item.model ? html2`<code>${item.model}</code>` : false],
       ["Reported cost", costText(item.costUsd, item.costPartial)],
       [live.path === "session" ? "Step" : "Turn", item.turn ?? none3],
       [live.path === "session" ? "Since" : "Started", item.startedAt ? time(item.startedAt) : none3],
@@ -57646,7 +57658,7 @@ function explorerDetail(store, live, item) {
 		${["failed", "operational_error"].includes(item.state ?? "") && item.reason ? html2`<div class="e84-notice e84-notice--error" role="alert">
 						<span class="e84-notice__mark" aria-hidden="true"></span
 						><span class="e84-notice__text"
-							><strong>Tester failed.</strong>
+							><strong>Replicant failed.</strong>
 							${Array.isArray(item.reason) ? item.reason.join(" ") : item.reason}
 							${item.hint ? html2`<p>${item.hint}</p>` : ""}</span
 						>
@@ -57657,7 +57669,7 @@ function explorerDetail(store, live, item) {
 						${optionList([
     {
       option: testerStopOption(live.explorationId, item.explorer, 1),
-      help: "Ends this tester. The other testers go on."
+      help: "Ends this replicant. The other replicants go on."
     }
   ])}
 					</section>` : ""}
@@ -57718,7 +57730,7 @@ function runChoices(live, others) {
 function runOptions(live, run2, others) {
   const { stoppable, again } = runChoices(live, others);
   const items2 = [
-    ...stoppable ? [{ option: stopOption(live.explorationId, 1), help: "Ends all testers of this test." }] : [],
+    ...stoppable ? [{ option: stopOption(live.explorationId, 1), help: "Ends all replicants of this test." }] : [],
     ...again ? [
       {
         option: testAgainOption({ ...run2, planId: live.planId }, stoppable ? 2 : 1),
@@ -57768,9 +57780,9 @@ function spentTime(live, run2) {
   return run2.endedAt ? duration2(Date.parse(run2.endedAt) - Date.parse(run2.startedAt)) : "\u2014";
 }
 var testerKeys = [
-  ["\u2191\u2193", "testers"],
+  ["\u2191\u2193", "replicants"],
   ["\u21B5", "open"],
-  ["1", "stop tester"],
+  ["1", "stop replicant"],
   ["/", "find"],
   ["?", "keys"]
 ];
@@ -57789,7 +57801,7 @@ function explorationSide(store, live, run2) {
         ["Level", live.level ?? "none"],
         ["Time", spentTime(live, run2)],
         ["Cost", costText(live.costUsd, live.costPartial)],
-        ["Testers", String(live.explorers.length)]
+        ["Replicants", String(live.explorers.length)]
       ]
     }),
     attrs: { "data-region": "exploration-facts" }
@@ -57806,7 +57818,7 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
   const phase = live.phases.find((row3) => `phase:${row3.phase}` === asked2);
   const label = explorer ? explorer.explorer : phase ? phase.phase : null;
   const review = reviewOf(store, live.planId);
-  const title2 = live.running ? "Testers now" : "Testers";
+  const title2 = live.running ? "Replicants now" : "Replicants";
   const others = review.explorations.filter((item) => item.explorationId !== explorationId).reverse();
   const permissions = explorationPermissions(store, explorationId);
   const open = permissions.filter((item) => !item.decision);
@@ -57866,7 +57878,9 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
 				data-region="exploration-detail"
 				data-key="detail:${label ? asked2 : "summary"}"
 			>
-				<h2 class="e84-section">${label ? explorer ? `Tester ${label}` : `Phase ${label}` : "Overview"}</h2>
+				<h2 class="e84-section">
+					${label ? explorer ? `Replicant ${label}` : `Phase ${label}` : "Overview"}
+				</h2>
 				${detail}
 			</section>`
   };
@@ -58070,9 +58084,9 @@ var modeNotes = {
   plan: "QA waits for the build, then writes the rules and the tests from the context. Checkmate opens the plan and starts no test."
 };
 var levelNotes2 = {
-  smoke: "1 tester, no verifier",
-  normal: "2 testers and a verifier",
-  deep: "3 testers and a verifier"
+  smoke: "1 replicant, no verifier",
+  normal: "2 replicants and a verifier",
+  deep: "3 replicants and a verifier"
 };
 function entryField(id2, name2, label, help3, extra = {}, value2 = "", stack = false) {
   return setupRow({
@@ -58204,7 +58218,7 @@ var setupKeys = [
 ];
 var setupHelp = html2`<p>Give the address of the application to test. Checkmate makes a target from it.</p>
 	<p class="e84-muted">
-		Testers may change data sets what the testers may do: any action of a test user, or only read.
+		Replicants may change data sets what the replicants may do: any action of a test user, or only read.
 	</p>`;
 function setupForm(context2, workspace2, invalidAddress, titled = false) {
   const body2 = html2`<div class="e84-setup">
@@ -58212,7 +58226,7 @@ function setupForm(context2, workspace2, invalidAddress, titled = false) {
     "setup-url",
     "url",
     "Address of the application",
-    "The web address that the testers open, for example http://localhost:3000.",
+    "The web address that the replicants open, for example http://localhost:3000.",
     {
       required: true,
       autofocus: true,
@@ -58243,10 +58257,10 @@ function setupForm(context2, workspace2, invalidAddress, titled = false) {
 		<div class="e84-setup">
 			${choice2(
     "operations",
-    "Testers may change data",
+    "Replicants may change data",
     [
-      ["yes", "Yes", "Testers may do any action that the application offers to a test user."],
-      ["no", "No", "Testers only read."]
+      ["yes", "Yes", "Replicants may do any action that the application offers to a test user."],
+      ["no", "No", "Replicants only read."]
     ],
     invalidAddress?.operations ?? ""
   )}
@@ -58381,7 +58395,7 @@ function newChangePage(context2, defaults, onHome) {
     "normal"
   )}
 			<input type="hidden" name="harness" value="${context2.harness}" />
-			${entryField("change-rules", "rules", "Testers may use without asking", testerToolHelp(context2.harness), {}, context2.testerRules)}
+			${entryField("change-rules", "rules", "Replicants may use without asking", testerToolHelp(context2.harness), {}, context2.testerRules)}
 		</div>
 		<div class="e84-start__folds">
 			${testerModels(context2)}
@@ -58447,7 +58461,7 @@ function requestList(store, item, from) {
     action: "Answer",
     href: requestHref(open[0], from)
   }) : ""}
-		<p class="e84-lede">A tester asks before it uses a tool you did not allow.</p>
+		<p class="e84-lede">A replicant (a tester agent) asks before it uses a tool you did not allow.</p>
 		<nav class="e84-list" aria-label="Permission requests">
 			<div class="e84-frame__head" aria-hidden="true">
 				<span></span><span>St</span><span>Id</span><span>Request</span
@@ -58478,13 +58492,13 @@ function optionsSection(context2, item, from, refusal) {
 		<div class="e84-row__extra" data-extra="deny" ${refusal?.field ? "" : html2`hidden`}>
 			<form method="post" action="${recordPath(item)}" class="e84-form" id="deny" data-field-form>
 				${hidden2("csrf", context2.csrf)}${from ? hidden2("from", from) : ""}${hidden2("decision", "deny")}
-				<label for="deny-text">Why do you deny it? The tester gets this text.</label>
+				<label for="deny-text">Why do you deny it? The replicant gets this text.</label>
 				<textarea
 					id="deny-text"
 					name="reason"
 					rows="3"
 					required
-					data-missing="Write the reason first. The tester gets it."
+					data-missing="Write the reason first. The replicant gets it."
 				>
 ${refusal?.reason ?? ""}</textarea>
 				${refusal?.field ? html2`<p class="e84-field__error" role="alert" data-field="reason">${refusal.error}</p>` : ""}
@@ -60511,7 +60525,7 @@ function strip(detail) {
 		${fact("Coverage", result ? words2(result.coverage.status) : "\u2014")}
 		${fact("Tests", statusCounts({ counts: outcomeCounts2(detail) }))}
 		${fact("Cleanup", result ? words2(result.cleanup.status) : "\u2014")}
-		${fact(detail.observedModels.length > 1 ? "Models" : "Model", detail.observedModels.join(", ") || "\u2014")}
+		${fact(detail.observedModels.length > 1 ? "Dolls" : "Doll", detail.observedModels.join(", ") || "\u2014")}
 		${fact("Cost", costText(detail.costUsd, detail.costPartial))}
 	</dl>`;
 }
@@ -61331,7 +61345,7 @@ function blockingOf(review, groups, view) {
   return blockingBanner({
     count: blocking.length,
     title: `${blocking.length === 1 ? "question blocks" : "questions block"} testing`,
-    text: "Testers wait on these answers. Everything else can wait.",
+    text: "Replicants wait on these answers. Everything else can wait.",
     action: "Answer the first",
     href: openedHref(review, blocking[0], view)
   });
@@ -61362,7 +61376,7 @@ function viewHead(review, view) {
     const origin2 = review.map.rulesOrigin;
     const rows3 = review.map.rows.filter((row3) => row3.rule.id !== outside);
     const stored = rows3.filter((row3) => row3.storedTests).length;
-    const edit = origin2 === "harvested" ? `The tester derived these rules from the sources. Edit the rules that have no stored test here, or with checkmate plan edit ${review.planId} --patch. Edit the others in the plan editor.` : origin2 === "derived" || origin2 === "corrected" ? `The tester derived these rules from the sources${origin2 === "corrected" ? ", and they were corrected" : ""}. Edit them here, or with checkmate plan edit ${review.planId} --patch.` : origin2 ? "The rules come from the plan. Edit them in the plan editor." : "This plan has no rules yet.";
+    const edit = origin2 === "harvested" ? `The replicant derived these rules from the sources. Edit the rules that have no stored test here, or with checkmate plan edit ${review.planId} --patch. Edit the others in the plan editor.` : origin2 === "derived" || origin2 === "corrected" ? `The replicant derived these rules from the sources${origin2 === "corrected" ? ", and they were corrected" : ""}. Edit them here, or with checkmate plan edit ${review.planId} --patch.` : origin2 ? "The rules come from the plan. Edit them in the plan editor." : "This plan has no rules yet.";
     return {
       sub: stored ? `${stored} of ${rows3.length} rules have a stored test. ${edit}` : edit,
       pills: html2``
@@ -61771,7 +61785,7 @@ function nextStep(review) {
   if (review.items.some((item) => item.needs))
     return { label: "Decide what waits", href: href("needs"), unblocks: false };
   if (review.running)
-    return { label: "Watch the testers", href: `/explorations/${review.running.explorationId}`, unblocks: false };
+    return { label: "Watch the replicants", href: `/explorations/${review.running.explorationId}`, unblocks: false };
   return { label: "Open the plan", href: href("all"), unblocks: false };
 }
 var roleWords = {
@@ -62034,7 +62048,7 @@ function profileForm(context2, targetId, revision, sha256, profile) {
 		</section>
 		<section class="e84-sec" aria-labelledby="edit-leases">
 			<h2 class="e84-section" id="edit-leases">Lease rules</h2>
-			${listEditor({ name: "leases", label: "Lease rules", add: "Add lease rule", keyBy: "kind", help: "The resources that each work or tester holds while it tests.", items: leases2.map((rule, i) => leaseItem(`lease-${i}`, rule)), template: leaseItem("lease-__i__", null) })}
+			${listEditor({ name: "leases", label: "Lease rules", add: "Add lease rule", keyBy: "kind", help: "The resources that each work or replicant holds while it tests.", items: leases2.map((rule, i) => leaseItem(`lease-${i}`, rule)), template: leaseItem("lease-__i__", null) })}
 		</section>
 		<section class="e84-sec" aria-labelledby="edit-reset">
 			<h2 class="e84-section" id="edit-reset">Reset</h2>
@@ -62082,7 +62096,7 @@ function resourceForm(context2, resource) {
 				${pathField({ id: `${id2}-kind`, label: "Kind", path: "kind", value: resource.kind, required: true, help: "A new kind or ID renames the resource." })}
 				${pathField({ id: `${id2}-id`, label: "Resource ID", path: "resourceId", value: resource.resourceId, required: true })}
 			</div>
-			${pathField({ id: `${id2}-facts`, label: "Facts", path: "facts", value: resource.facts, rows: 2, help: "What a tester needs to know. No secrets." })}
+			${pathField({ id: `${id2}-facts`, label: "Facts", path: "facts", value: resource.facts, rows: 2, help: "What a replicant needs to know. No secrets." })}
 			${referencesEditor(id2, resource.references)}`,
     save: `Save ${resource.resourceId}`
   });
@@ -62178,7 +62192,7 @@ var examples = [
     blockingBanner({
       count: 1,
       title: "question blocks testing",
-      text: "Testers wait on these answers. Everything else can wait.",
+      text: "Replicants wait on these answers. Everything else can wait.",
       action: "Answer the first",
       href: "#"
     })
@@ -62188,7 +62202,7 @@ var examples = [
     blockingBanner({
       count: 3,
       title: "questions block testing",
-      text: "Testers wait on these answers. Everything else can wait.",
+      text: "Replicants wait on these answers. Everything else can wait.",
       action: "Answer the first",
       href: "#"
     })
@@ -62507,7 +62521,7 @@ var examples13 = [
   ["evidenceFiles empty", evidenceFiles2({ files: [], base: "#", current: null })],
   ...files2.map((file) => [`evidencePreview ${file.mediaType}`, evidencePreview({ file })]),
   ["evidenceList", evidenceList(files2)],
-  ["evidenceList empty", evidenceList([], "The tester gave no evidence.")],
+  ["evidenceList empty", evidenceList([], "The replicant gave no evidence.")],
   ["evidenceOverlay (hidden until a file is opened)", evidenceOverlay]
 ];
 
@@ -62803,7 +62817,7 @@ var examples23 = [
   [
     "listPageRow link",
     html2`<ul>
-			${listPageRow({ key: "run:run-1", href: "#", top: "run-1 \xB7 checkout@2", tags: statusMark({ state: "approved", label: "accepted" }), lines: ["3 passed", html2`<span class="e84-muted">Model sonnet</span>`] })}
+			${listPageRow({ key: "run:run-1", href: "#", top: "run-1 \xB7 checkout@2", tags: statusMark({ state: "approved", label: "accepted" }), lines: ["3 passed", html2`<span class="e84-muted">Doll sonnet</span>`] })}
 		</ul>`
   ],
   [
@@ -62870,7 +62884,7 @@ var examples26 = [
 			${railRow({ target: "rule:R1", href: "#", id: "R1", text: "A coupon applies before tax", end: cells, current: false, focusable: false, kind: "rule", level: 2, area: "Coupons" })}
 			${railRow({ target: "rule:R2", href: "#", id: "R2", text: "Hidden rule of a closed area", end: cells, current: false, focusable: false, kind: "rule", level: 2, area: "Coupons", hidden: true })}`,
       builds: html2`${railRow({ target: "build:build-3", href: "#", id: "B3", text: "build-3", end: railCount({ value: 4 }), current: false, focusable: false })}`,
-      links: html2`${railRow({ target: "testers", href: "#", id: "", text: "Testers now", end: railCount({ value: "4 min", waitsOnYou: true, title: "Paused" }), current: false, focusable: false, kind: "link" })}`
+      links: html2`${railRow({ target: "testers", href: "#", id: "", text: "Replicants now", end: railCount({ value: "4 min", waitsOnYou: true, title: "Paused" }), current: false, focusable: false, kind: "link" })}`
     })
   ]
 ];
@@ -62953,7 +62967,7 @@ var examples29 = [
         waitsOn: null,
         cost: null,
         blocking: 0,
-        next: { label: "Watch the testers", href: "#", unblocks: false }
+        next: { label: "Watch the replicants", href: "#", unblocks: false }
       })
     )
   ],
@@ -62996,9 +63010,9 @@ var examples31 = [
       label: "Level",
       name: "catalogue-level",
       choices: [
-        { value: "smoke", title: "1 tester", checked: false },
-        { value: "normal", title: "2 testers", checked: true },
-        { value: "deep", title: "3 testers", checked: false }
+        { value: "smoke", title: "1 replicant", checked: false },
+        { value: "normal", title: "2 replicants", checked: true },
+        { value: "deep", title: "3 replicants", checked: false }
       ]
     })
   ],
@@ -63194,7 +63208,7 @@ var examples36 = [
   [
     "timeline",
     timeline({
-      label: "After the testers",
+      label: "After the replicants",
       events: [
         {
           id: "p-1",
@@ -63333,7 +63347,7 @@ function kindText2(recipe) {
 function detection(recipe) {
   return recipe.detect === "runtime" ? html2`The Node.js that runs Checkmate` : html2`<code>${toolExecutable(recipe)}</code> on <code>PATH</code>`;
 }
-var recipesLede = html2`Tool descriptions for Checkmate. The target sets what testers may do. Built-in recipes come
+var recipesLede = html2`Tool descriptions for Checkmate. The target sets what replicants may do. Built-in recipes come
 	with Checkmate. Custom recipes come from <code>.checkmate/recipes/</code> in this workspace.`;
 function recipeList(workspace2, catalog2, open) {
   const { recipes: recipes2, invalid, error } = catalog2;
@@ -63592,7 +63606,7 @@ var columns2 = [
   ["Build", "build"],
   ["Instance", "instance"],
   ["Coverage", "coverage"],
-  ["Model \xB7 Cost", null],
+  ["Doll \xB7 Cost", null],
   ["Started", "started"]
 ];
 function header2(state) {
@@ -64862,7 +64876,7 @@ data: ${matched.join(",") || "*"}
       return refuse5(engineText(error));
     }
     const session = explorationStatus(store, explorationId).path === "session";
-    const flash = explorer ? `Stopping tester ${explorer} of ${explorationId}\u2026` : session ? `Stopped ${explorationId}. End its testers in the session` : `Stopping ${explorationId}\u2026`;
+    const flash = explorer ? `Stopping replicant ${explorer} of ${explorationId}\u2026` : session ? `Stopped ${explorationId}. End its replicants in the session` : `Stopping ${explorationId}\u2026`;
     redirect(request3.res, back, [...cookies, cookie("checkmate_toast", flash, 60)]);
   }
   function sameSiteFrom(value2) {
@@ -65216,7 +65230,7 @@ data: ${matched.join(",") || "*"}
         return sendJson(409, { error: "The coding harness changed. Reload the page." });
       return sendJson(200, chat ? { ...models, ...chatModelOrder(models) } : models);
     } catch {
-      return sendJson(503, { error: "Could not load models. Try again." });
+      return sendJson(503, { error: "Could not load dolls. Try again." });
     }
   }
   function saveHarness(request3, form) {
@@ -65276,7 +65290,7 @@ data: ${matched.join(",") || "*"}
       ...cookies,
       cookie(
         "checkmate_toast",
-        typed.trim() ? "Saved the model for chats" : "Chats use the model of the coding harness",
+        typed.trim() ? "Saved the doll for chats" : "Chats use the doll of the coding harness",
         60
       )
     ]);
@@ -65305,7 +65319,7 @@ data: ${matched.join(",") || "*"}
         cookies
       );
     if (!form.has("requestModel") || !form.has("testerModel"))
-      return refuse4(request3, page2("Reload the page to save both model choices."), cookies);
+      return refuse4(request3, page2("Reload the page to save both doll choices."), cookies);
     try {
       saveModels(
         store,
@@ -65321,7 +65335,7 @@ data: ${matched.join(",") || "*"}
     }
     redirect(request3.res, "/settings/harness?section=models", [
       ...cookies,
-      cookie("checkmate_toast", "Saved the models", 60)
+      cookie("checkmate_toast", "Saved the dolls", 60)
     ]);
   }
   function saveRules2(request3, form) {
@@ -65346,7 +65360,7 @@ data: ${matched.join(",") || "*"}
     }
     redirect(request3.res, "/settings/harness?section=rules", [
       ...cookies,
-      cookie("checkmate_toast", "Saved the tool rules of testers", 60)
+      cookie("checkmate_toast", "Saved the tool rules of replicants", 60)
     ]);
   }
   function setupChoice(form, url) {
@@ -65423,7 +65437,7 @@ data: ${matched.join(",") || "*"}
     const choice3 = setupChoice(form, url);
     if (!choice3.chosen)
       return refuse5(
-        `${address2?.host} is not a local address. Choose whether testers may change data there.`,
+        `${address2?.host} is not a local address. Choose whether replicants may change data there.`,
         "operations"
       );
     if (!choice3.local && form.get("confirmed") !== "1")

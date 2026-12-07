@@ -20,9 +20,9 @@ const modeNotes = {
 }
 
 const levelNotes: Record<string, string> = {
-	smoke: '1 tester, no verifier',
-	normal: '2 testers and a verifier',
-	deep: '3 testers and a verifier',
+	smoke: '1 replicant, no verifier',
+	normal: '2 replicants and a verifier',
+	deep: '3 replicants and a verifier',
 }
 
 function entryField(
@@ -181,7 +181,7 @@ const setupKeys: Array<[string, string]> = [
 
 const setupHelp = html`<p>Give the address of the application to test. Checkmate makes a target from it.</p>
 	<p class="e84-muted">
-		Testers may change data sets what the testers may do: any action of a test user, or only read.
+		Replicants may change data sets what the replicants may do: any action of a test user, or only read.
 	</p>`
 
 export function setupForm(
@@ -195,7 +195,7 @@ export function setupForm(
 				'setup-url',
 				'url',
 				'Address of the application',
-				'The web address that the testers open, for example http://localhost:3000.',
+				'The web address that the replicants open, for example http://localhost:3000.',
 				{
 					required: true,
 					autofocus: true,
@@ -226,10 +226,10 @@ export function setupForm(
 		<div class="e84-setup">
 			${choice(
 				'operations',
-				'Testers may change data',
+				'Replicants may change data',
 				[
-					['yes', 'Yes', 'Testers may do any action that the application offers to a test user.'],
-					['no', 'No', 'Testers only read.'],
+					['yes', 'Yes', 'Replicants may do any action that the application offers to a test user.'],
+					['no', 'No', 'Replicants only read.'],
 				],
 				invalidAddress?.operations ?? ''
 			)}
@@ -382,7 +382,7 @@ export function newChangePage(context: Context, defaults: NewChangeDefaults, onH
 				'normal'
 			)}
 			<input type="hidden" name="harness" value="${context.harness}" />
-			${entryField('change-rules', 'rules', 'Testers may use without asking', testerToolHelp(context.harness), {}, context.testerRules)}
+			${entryField('change-rules', 'rules', 'Replicants may use without asking', testerToolHelp(context.harness), {}, context.testerRules)}
 		</div>
 		<div class="e84-start__folds">
 			${testerModels(context)}

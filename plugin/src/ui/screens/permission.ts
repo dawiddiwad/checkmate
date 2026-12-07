@@ -77,7 +77,7 @@ function requestList(store: Store, item: Permission, from: string | null) {
 					})
 				: ''
 		}
-		<p class="e84-lede">A tester asks before it uses a tool you did not allow.</p>
+		<p class="e84-lede">A replicant (a tester agent) asks before it uses a tool you did not allow.</p>
 		<nav class="e84-list" aria-label="Permission requests">
 			<div class="e84-frame__head" aria-hidden="true">
 				<span></span><span>St</span><span>Id</span><span>Request</span
@@ -110,13 +110,13 @@ function optionsSection(context: Context, item: Permission, from: string | null,
 		<div class="e84-row__extra" data-extra="deny" ${refusal?.field ? '' : html`hidden`}>
 			<form method="post" action="${recordPath(item)}" class="e84-form" id="deny" data-field-form>
 				${hidden('csrf', context.csrf)}${from ? hidden('from', from) : ''}${hidden('decision', 'deny')}
-				<label for="deny-text">Why do you deny it? The tester gets this text.</label>
+				<label for="deny-text">Why do you deny it? The replicant gets this text.</label>
 				<textarea
 					id="deny-text"
 					name="reason"
 					rows="3"
 					required
-					data-missing="Write the reason first. The tester gets it."
+					data-missing="Write the reason first. The replicant gets it."
 				>
 ${refusal?.reason ?? ''}</textarea>
 				${refusal?.field ? html`<p class="e84-field__error" role="alert" data-field="reason">${refusal.error}</p>` : ''}

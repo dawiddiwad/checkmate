@@ -2,6 +2,8 @@
 
 Use this path when a person makes the decisions and an installed host does the planning or test work. The person is the oracle. The host supplies the model and permissions. Checkmate stores the record and evidence.
 
+The review UI calls a tester a **replicant** and a model a **doll**. The CLI, the records, and this guide keep the words tester and model.
+
 ## Before you start
 
 - Install Node.js 24.12.0 or later and the Checkmate CLI. Follow [Start Checkmate](start.md).

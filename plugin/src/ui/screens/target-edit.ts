@@ -100,7 +100,7 @@ function profileForm(context: Context, targetId: string, revision: number, sha25
 		</section>
 		<section class="e84-sec" aria-labelledby="edit-leases">
 			<h2 class="e84-section" id="edit-leases">Lease rules</h2>
-			${listEditor({ name: 'leases', label: 'Lease rules', add: 'Add lease rule', keyBy: 'kind', help: 'The resources that each work or tester holds while it tests.', items: leases.map((rule, i) => leaseItem(`lease-${i}`, rule)), template: leaseItem('lease-__i__', null) })}
+			${listEditor({ name: 'leases', label: 'Lease rules', add: 'Add lease rule', keyBy: 'kind', help: 'The resources that each work or replicant holds while it tests.', items: leases.map((rule, i) => leaseItem(`lease-${i}`, rule)), template: leaseItem('lease-__i__', null) })}
 		</section>
 		<section class="e84-sec" aria-labelledby="edit-reset">
 			<h2 class="e84-section" id="edit-reset">Reset</h2>
@@ -149,7 +149,7 @@ function resourceForm(context: Context, resource: ResourceRecord) {
 				${pathField({ id: `${id}-kind`, label: 'Kind', path: 'kind', value: resource.kind, required: true, help: 'A new kind or ID renames the resource.' })}
 				${pathField({ id: `${id}-id`, label: 'Resource ID', path: 'resourceId', value: resource.resourceId, required: true })}
 			</div>
-			${pathField({ id: `${id}-facts`, label: 'Facts', path: 'facts', value: resource.facts, rows: 2, help: 'What a tester needs to know. No secrets.' })}
+			${pathField({ id: `${id}-facts`, label: 'Facts', path: 'facts', value: resource.facts, rows: 2, help: 'What a replicant needs to know. No secrets.' })}
 			${referencesEditor(id, resource.references)}`,
 		save: `Save ${resource.resourceId}`,
 	})

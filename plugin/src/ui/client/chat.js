@@ -59,7 +59,7 @@ export function attachChat() {
 				? models.filter((item) => `${item.value} ${item.label}`.toLowerCase().includes(query))
 				: shown
 			setModelOptions(model, shown, query, 'Host default')
-			status.textContent = query && !matches.length ? 'No model matches this search.' : ''
+			status.textContent = query && !matches.length ? 'No doll matches this search.' : ''
 		}
 		search.addEventListener('input', () => {
 			showModels()
@@ -77,13 +77,13 @@ export function attachChat() {
 		}
 		async function loadChatModels() {
 			const ticket = ++sequence
-			status.textContent = 'Loading models…'
+			status.textContent = 'Loading dolls…'
 			try {
 				const response = await fetch(
 					`/settings/harness/models?harness=${encodeURIComponent(harness.value)}&scope=chat`
 				)
 				const data = await response.json()
-				if (!response.ok) throw new Error(data.error || 'Could not load models.')
+				if (!response.ok) throw new Error(data.error || 'Could not load dolls.')
 				if (ticket !== sequence) return
 				models = data.models
 				primary = data.primary ?? null
@@ -96,7 +96,7 @@ export function attachChat() {
 				primary = null
 				setModelOptions(model, [], '', 'Host default')
 				showEffort()
-				status.textContent = error.message || 'Could not load models.'
+				status.textContent = error.message || 'Could not load dolls.'
 			}
 		}
 		form.addEventListener('submit', async (event) => {

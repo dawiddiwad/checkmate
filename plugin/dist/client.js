@@ -278,7 +278,7 @@
     const setup = form.getAttribute("action") === "/setup";
     const sure = await ask({
       title: "Use an address that is not local?",
-      text: setup ? `${address2} is not a local address. Checkmate will set up a target there, and the testers will open it from this computer.` : `${address2} is not a local address. The testers will test the application there.`,
+      text: setup ? `${address2} is not a local address. Checkmate will set up a target there, and the replicants will open it from this computer.` : `${address2} is not a local address. The replicants will test the application there.`,
       yes: setup ? "Set up the target" : "Start the test",
       no: "Cancel"
     });
@@ -433,7 +433,7 @@
           radios[0].checked = false;
           automatic = false;
         }
-        help.textContent = reply.local ? "A local address: testers may change data unless you choose No." : `${reply.address} is not a local address. Choose Yes or No. Checkmate asks once more before it sets up the target.`;
+        help.textContent = reply.local ? "A local address: replicants may change data unless you choose No." : `${reply.address} is not a local address. Choose Yes or No. Checkmate asks once more before it sets up the target.`;
       };
       const later = () => {
         clearTimeout(timer);
@@ -1832,12 +1832,12 @@
     const answer = await ask(
       action === "allow" ? {
         title: "Allow once",
-        text: `Allow ${count} once? Each tester gets yes for its own call. Checkmate stores no rule.`,
+        text: `Allow ${count} once? Each replicant gets yes for its own call. Checkmate stores no rule.`,
         yes: `Allow once (${keys.length})`
       } : {
         title: "Deny",
-        text: `Deny ${count}? Each tester gets your reason.`,
-        field: "Reason for the testers",
+        text: `Deny ${count}? Each replicant gets your reason.`,
+        field: "Reason for the replicants",
         yes: `Deny (${keys.length})`
       }
     );
@@ -2805,7 +2805,7 @@
   async function fetchModelCatalog(harness) {
     const response = await fetch(`/settings/harness/models?harness=${encodeURIComponent(harness)}`);
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Could not load models. Try again.");
+    if (!response.ok) throw new Error(data.error || "Could not load dolls. Try again.");
     return data;
   }
   function modelEfforts(catalog, value) {
@@ -2840,7 +2840,7 @@
         const note = panel2.querySelector(`[data-model-unavailable="${field.id}"]`);
         const missing = models && selected && !found;
         note.hidden = !missing;
-        note.textContent = missing ? "This saved model is not in the current list. You can keep it or choose another." : "";
+        note.textContent = missing ? "This saved doll is not in the current list. You can keep it or choose another." : "";
         const value = selected || (field.id === "tester-model" ? panel2.dataset.testerDefault : "");
         const levels = modelEfforts(catalog, value);
         const effort = panel2.querySelector(`[data-effort-for="${field.id}"]`);
@@ -2849,14 +2849,14 @@
     }
     async function load() {
       refresh2.disabled = true;
-      status.textContent = "Loading models\u2026";
+      status.textContent = "Loading dolls\u2026";
       try {
         catalog = await fetchModelCatalog(panel2.dataset.modelCatalog);
         const models = catalog.models;
-        status.textContent = models.length ? `${models.length} models available. Use the filter to narrow the list.` : "No models found. Check the host settings and refresh.";
+        status.textContent = models.length ? `${models.length} dolls available. Use the filter to narrow the list.` : "No dolls found. Check the host settings and refresh.";
         showModels();
       } catch (error) {
-        status.textContent = error.message || "Could not load models. Try again.";
+        status.textContent = error.message || "Could not load dolls. Try again.";
       } finally {
         refresh2.disabled = false;
       }
@@ -2887,7 +2887,7 @@
     for (const row of details.querySelectorAll("[data-tester-model-row]")) {
       if (row.hidden) continue;
       const select = row.querySelector("[data-tester-model-select]");
-      setModelOptions(select, state2.catalog?.models ?? [], query, "Use workspace tester model");
+      setModelOptions(select, state2.catalog?.models ?? [], query, "Use workspace replicant doll");
       const value = select.value || state2.model || "";
       const levels = modelEfforts(state2.catalog, value);
       const automatic = !select.value && state2.effort ? levels.includes(state2.effort) ? state2.effort : "" : levels.includes("medium") ? "medium" : "";
@@ -2929,7 +2929,7 @@
     try {
       const response = await fetch(`/settings/harness/tester-count?${params}`);
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not load testers.");
+      if (!response.ok) throw new Error(data.error || "Could not load replicants.");
       if (sequence !== state2.sequence) return;
       state2.countError = false;
       state2.model = data.model;
@@ -2952,7 +2952,7 @@
       }
       state2.countLoading = false;
       state2.countError = true;
-      details.querySelector("[data-tester-count-status]").textContent = error.message || "Could not load testers.";
+      details.querySelector("[data-tester-count-status]").textContent = error.message || "Could not load replicants.";
     }
   }
   async function loadTesterModels(details) {
@@ -2967,14 +2967,14 @@
     const status = details.querySelector("[data-tester-model-status]");
     const refresh2 = details.querySelector("[data-tester-model-refresh]");
     refresh2.disabled = true;
-    status.textContent = "Loading models\u2026";
+    status.textContent = "Loading dolls\u2026";
     try {
       state2.catalog = await fetchModelCatalog(details.dataset.harness);
       showTesterModels(details);
       const { models } = state2.catalog;
-      status.textContent = models.length ? `${models.length} models available.` : "No models found. Check the host settings and refresh.";
+      status.textContent = models.length ? `${models.length} dolls available.` : "No dolls found. Check the host settings and refresh.";
     } catch (error) {
-      status.textContent = error.message || "Could not load models. Try again.";
+      status.textContent = error.message || "Could not load dolls. Try again.";
     } finally {
       state2.loading = false;
       refresh2.disabled = false;
@@ -3022,7 +3022,7 @@
         event.preventDefault();
         event.stopImmediatePropagation();
         details.open = true;
-        details.querySelector("[data-tester-count-status]").textContent = state2.countError ? "Could not check the tester count. Refresh or reload before starting." : "Wait for the tester count before starting.";
+        details.querySelector("[data-tester-count-status]").textContent = state2.countError ? "Could not check the replicant count. Refresh or reload before starting." : "Wait for the replicant count before starting.";
       },
       true
     );
@@ -3060,7 +3060,7 @@
         const shown2 = query || !primary ? models : models.filter((item) => item.value.startsWith(`${primary}/`));
         const matches = query ? models.filter((item) => `${item.value} ${item.label}`.toLowerCase().includes(query)) : shown2;
         setModelOptions(model, shown2, query, "Host default");
-        status.textContent = query && !matches.length ? "No model matches this search." : "";
+        status.textContent = query && !matches.length ? "No doll matches this search." : "";
       }, showEffort3 = function() {
         const selected = models.find((item) => item.value === (model.value || defaultModel));
         const levels = selected?.effortLevels ?? [];
@@ -3091,13 +3091,13 @@
       });
       async function loadChatModels() {
         const ticket = ++sequence;
-        status.textContent = "Loading models\u2026";
+        status.textContent = "Loading dolls\u2026";
         try {
           const response = await fetch(
             `/settings/harness/models?harness=${encodeURIComponent(harness.value)}&scope=chat`
           );
           const data = await response.json();
-          if (!response.ok) throw new Error(data.error || "Could not load models.");
+          if (!response.ok) throw new Error(data.error || "Could not load dolls.");
           if (ticket !== sequence) return;
           models = data.models;
           primary = data.primary ?? null;
@@ -3110,7 +3110,7 @@
           primary = null;
           setModelOptions(model, [], "", "Host default");
           showEffort3();
-          status.textContent = error2.message || "Could not load models.";
+          status.textContent = error2.message || "Could not load dolls.";
         }
       }
       form.addEventListener("submit", async (event) => {

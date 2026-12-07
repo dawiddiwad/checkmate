@@ -59,7 +59,7 @@ const things: Record<string, string> = {
 
 export function askerName(item: Permission) {
 	if (item.fromRequest) return `Chat message ${item.askerId}`
-	if (item.tester) return `Tester ${item.who}`
+	if (item.tester) return `Replicant ${item.who}`
 	if (item.who.startsWith('record-')) return `The recorder of ${item.who.slice('record-'.length)}`
 	return `Step ${item.who}`
 }
@@ -115,7 +115,7 @@ export function choicesOf(item: Permission): Choice[] {
 	const rule = item.rule
 	const chat = item.fromRequest
 	const scope = chat ? 'chat' : 'test'
-	const everyone = chat ? 'later messages in this chat using the same harness' : 'any tester of this run'
+	const everyone = chat ? 'later messages in this chat using the same harness' : 'any replicant of this run'
 	const where = chat ? `message ${run}` : `run ${run}`
 	const ends = chat ? 'The rule applies only to this chat.' : 'The rule ends with the run.'
 	return [
@@ -172,16 +172,16 @@ function stopChoice(item: Permission): Choice {
 		}
 	return {
 		decision: 'stop',
-		label: item.tester ? `Stop tester ${item.who}…` : 'Stop the run…',
+		label: item.tester ? `Stop replicant ${item.who}…` : 'Stop the run…',
 		ask: {
-			title: item.tester ? `Stop tester ${item.who}?` : 'Stop the run?',
+			title: item.tester ? `Stop replicant ${item.who}?` : 'Stop the run?',
 			text: item.tester
-				? `Checkmate denies this call and ends tester ${item.who}. The other testers go on.`
+				? `Checkmate denies this call and ends replicant ${item.who}. The other replicants go on.`
 				: `Checkmate denies this call and stops the whole run ${run}.`,
-			yes: item.tester ? `Stop tester ${item.who}` : 'Stop the run',
+			yes: item.tester ? `Stop replicant ${item.who}` : 'Stop the run',
 		},
 		text: item.tester
-			? `Answers no and ends tester ${item.who}. The other testers go on. You confirm first.`
+			? `Answers no and ends replicant ${item.who}. The other replicants go on. You confirm first.`
 			: `Answers no and stops the whole run ${run}. You confirm first.`,
 	}
 }

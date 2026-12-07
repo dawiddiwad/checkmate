@@ -156,7 +156,7 @@ export const evidenceOverlay = html`<div
 export type EvidenceFiles = { files: EvidenceFile[]; base: string; current: number | null; inViewer?: boolean }
 
 export function evidenceFiles({ files, base, current, inViewer: viewer = false }: EvidenceFiles) {
-	if (!files.length) return html`<p class="e84-evidence__none">The tester gave no evidence.</p>`
+	if (!files.length) return html`<p class="e84-evidence__none">The replicant gave no evidence.</p>`
 	return html`<div class="e84-files" role="listbox" aria-label="Evidence">
 		${files.map(
 			(file, index) =>

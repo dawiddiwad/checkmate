@@ -48,7 +48,7 @@ export const examples: Array<[string, Html | string]> = [
 	[
 		'timeline',
 		timeline({
-			label: 'After the testers',
+			label: 'After the replicants',
 			events: [
 				{
 					id: 'p-1',

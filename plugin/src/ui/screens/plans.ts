@@ -48,7 +48,7 @@ function nextStep(review: Review) {
 	if (review.items.some((item) => item.needs))
 		return { label: 'Decide what waits', href: href('needs'), unblocks: false }
 	if (review.running)
-		return { label: 'Watch the testers', href: `/explorations/${review.running.explorationId}`, unblocks: false }
+		return { label: 'Watch the replicants', href: `/explorations/${review.running.explorationId}`, unblocks: false }
 	return { label: 'Open the plan', href: href('all'), unblocks: false }
 }
 

@@ -195,7 +195,7 @@ function strip(detail: Detail) {
 		${fact('Coverage', result ? words(result.coverage.status) : '—')}
 		${fact('Tests', statusCounts({ counts: outcomeCounts(detail) }))}
 		${fact('Cleanup', result ? words(result.cleanup.status) : '—')}
-		${fact(detail.observedModels.length > 1 ? 'Models' : 'Model', detail.observedModels.join(', ') || '—')}
+		${fact(detail.observedModels.length > 1 ? 'Dolls' : 'Doll', detail.observedModels.join(', ') || '—')}
 		${fact('Cost', costText(detail.costUsd, detail.costPartial))}
 	</dl>`
 }

@@ -64,7 +64,7 @@ function detection(recipe: Recipe) {
 		: html`<code>${toolExecutable(recipe)}</code> on <code>PATH</code>`
 }
 
-const recipesLede = html`Tool descriptions for Checkmate. The target sets what testers may do. Built-in recipes come
+const recipesLede = html`Tool descriptions for Checkmate. The target sets what replicants may do. Built-in recipes come
 	with Checkmate. Custom recipes come from <code>.checkmate/recipes/</code> in this workspace.`
 
 function recipeList(workspace: string, catalog: ReturnType<typeof readCatalog>, open: string | null) {

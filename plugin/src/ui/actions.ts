@@ -26,9 +26,9 @@ type Subject = { explorationId: string; planId: string; build: string; session: 
 type Again = Omit<TestValues, 'level' | 'instance'> & { planId: string; level: string | null; instanceId: string }
 
 const levelNotes: Record<string, string> = {
-	smoke: '1 tester, no verifier',
-	normal: '2 testers and a verifier',
-	deep: '3 testers and a verifier',
+	smoke: '1 replicant, no verifier',
+	normal: '2 replicants and a verifier',
+	deep: '3 replicants and a verifier',
 }
 
 function shell(id: string, title: string, gone: string, action: string, context: Context, body: Html) {
@@ -104,18 +104,20 @@ export function instanceField(choice: InstanceChoice, shown: boolean) {
 
 export function testerToolHelp(harness: Context['harness']) {
 	return harness === 'pi'
-		? 'List tool names, for example read bash. Pi enables the listed tools for the tester.'
-		: 'List tool rules, for example Read Bash. With the rule, a tester does not ask. Without it, each call asks you here.'
+		? 'List tool names, for example read bash. Pi enables the listed tools for the replicant.'
+		: 'List tool rules, for example Read Bash. With the rule, a replicant does not ask. Without it, each call asks you here.'
 }
 
 export function testerModels(context: Context) {
 	return html`<details class="e84-fold" data-tester-models data-harness="${context.harness}">
-		<summary data-stop>Models by tester</summary>
-		<p class="e84-field__help">Choose a model for a tester, or use the workspace tester model.</p>
+		<summary data-stop>Dolls by replicant</summary>
+		<p class="e84-field__help">
+			Choose a doll (model) for each replicant (tester agent), or use the workspace replicant doll.
+		</p>
 		<p class="e84-field__help" role="status" data-tester-count-status></p>
-		<p class="e84-field__help" role="status" data-tester-model-status>Open to load models.</p>
-		${formButton({ label: 'Refresh models', attrs: { type: 'button', 'data-stop': true, 'data-tester-model-refresh': true } })}
-		<label class="e84-field__label" for="tester-model-filter">Filter models</label>
+		<p class="e84-field__help" role="status" data-tester-model-status>Open to load dolls.</p>
+		${formButton({ label: 'Refresh dolls', attrs: { type: 'button', 'data-stop': true, 'data-tester-model-refresh': true } })}
+		<label class="e84-field__label" for="tester-model-filter">Filter dolls</label>
 		<input
 			class="e84-input"
 			id="tester-model-filter"
@@ -128,7 +130,7 @@ export function testerModels(context: Context) {
 			{ length: 10 },
 			(_, index) =>
 				html`<div class="e84-field" data-tester-model-row="${index + 1}" hidden>
-					<label class="e84-field__label" for="tester-model-a${index + 1}">Tester a${index + 1}</label>
+					<label class="e84-field__label" for="tester-model-a${index + 1}">Replicant a${index + 1}</label>
 					<select
 						class="e84-input"
 						id="tester-model-a${index + 1}"
@@ -137,11 +139,11 @@ export function testerModels(context: Context) {
 						data-tester-model-select
 						disabled
 					>
-						<option value="">Use workspace tester model</option>
+						<option value="">Use workspace replicant doll</option>
 					</select>
 					<div hidden>
 						<label class="e84-field__label" for="tester-effort-a${index + 1}"
-							>Reasoning effort for tester a${index + 1}</label
+							>Reasoning effort for replicant a${index + 1}</label
 						>
 						<select
 							class="e84-input"
@@ -174,7 +176,7 @@ export function testDialog(
 		context,
 		html`<input type="hidden" name="harness" value="${context.harness}" />
 			<p class="e84-dialog__text">
-				Start a test of the plan on this computer. The testers run in the background.
+				Start a test of the plan on this computer. The replicants run in the background.
 			</p>
 			${dialogField('act-test-build', 'Build', 'build', shown.build, 'Write the build name.')}
 			${instances.map((choice) => instanceField(choice, choice.planId === planId))}
@@ -187,7 +189,7 @@ export function testDialog(
 					checked: level === shown.level,
 				})),
 			})}
-			<label class="e84-field__label" for="act-test-rules">Testers may use without asking</label>
+			<label class="e84-field__label" for="act-test-rules">Replicants may use without asking</label>
 			<input
 				class="e84-input"
 				id="act-test-rules"
@@ -295,7 +297,7 @@ export function followDialog(context: Context, planId: string, subject: Subject,
 		context,
 		html`<input type="hidden" name="exploration" value="${subject.explorationId}" />
 			<p class="e84-dialog__text">
-				${planId}, build ${subject.build}: the testers read ${answers} of the product owner and test again.
+				${planId}, build ${subject.build}: the replicants read ${answers} of the product owner and test again.
 			</p>
 			${
 				subject.session
@@ -345,8 +347,8 @@ export function stopDialog(context: Context, subject: Subject) {
 				Stop the test of ${subject.planId}, build ${subject.build}?
 				${
 					subject.session
-						? 'The testers run in the session that started the test. Checkmate cannot end them. It records the stop and gives that session no more work. End the testers in the session.'
-						: 'The testers end now.'
+						? 'The replicants run in the session that started the test. Checkmate cannot end them. It records the stop and gives that session no more work. End the replicants in the session.'
+						: 'The replicants end now.'
 				}
 				The record and the work folder stay.
 			</p>
@@ -361,17 +363,17 @@ export function stopDialog(context: Context, subject: Subject) {
 export function stopTesterDialog(context: Context, subject: Subject, explorer: string) {
 	return shell(
 		`stop-${subject.explorationId}-${explorer}`,
-		`Stop tester ${explorer}`,
-		`Tester ${explorer} has finished. Nothing was stopped.`,
+		`Stop replicant ${explorer}`,
+		`Replicant ${explorer} has finished. Nothing was stopped.`,
 		`/explorations/${subject.explorationId}/explorers/${explorer}/stop`,
 		context,
 		html`<p class="e84-dialog__text">
-				Stop tester ${explorer} of ${subject.planId}, build ${subject.build}? The other testers go on.
+				Stop replicant ${explorer} of ${subject.planId}, build ${subject.build}? The other replicants go on.
 			</p>
 			${dialogField(`act-stop-${subject.explorationId}-${explorer}-reason`, 'Reason (optional)', 'reason', '')}
 			<div class="e84-dialog__actions">
 				${button({ label: 'Keep testing', keyName: '1', attrs: { type: 'button', 'data-act-cancel': true, 'data-stop': true, 'data-key-n': '1' } })}
-				${button({ label: `Stop tester ${explorer}`, keyName: '2', emphasis: 'primary', attrs: { 'data-stop': true, 'data-key-n': '2' } })}
+				${button({ label: `Stop replicant ${explorer}`, keyName: '2', emphasis: 'primary', attrs: { 'data-stop': true, 'data-key-n': '2' } })}
 			</div>`
 	)
 }
@@ -455,7 +457,7 @@ export function testerStopOption(explorationId: string, explorer: string, n: num
 	return optionButton({
 		n,
 		label: 'Stop',
-		name: `Stop tester ${explorer}`,
+		name: `Stop replicant ${explorer}`,
 		attrs: { type: 'button', 'data-act': `stop-${explorationId}-${explorer}` },
 	})
 }

@@ -691,15 +691,15 @@ export function harnessPage(
 	)
 	const rules = titledFrame(
 		'claude-rules',
-		'Tool rules of testers',
+		'Tool rules of replicants',
 		html`<p class="e84-setup__desc" data-key="permission-bash">
-				${pi ? 'With Bash, testers can run commands. Without it, they cannot use Bash.' : 'With Bash, testers run commands without asking. Without it, each command asks you here. A tester waits up to 10 minutes for an answer.'}
+				${pi ? 'With Bash, replicants can run commands. Without it, they cannot use Bash.' : 'With Bash, replicants run commands without asking. Without it, each command asks you here. A replicant waits up to 10 minutes for an answer.'}
 			</p>
 			<p class="e84-setup__desc" data-region="permission-hook">
 				${
 					liveUi(context.workspace)
-						? 'Testers that start now can ask you in this UI when a tool needs a permission.'
-						: 'Testers that start now cannot ask you. The UI of this folder does not run. A tool that needs a permission is denied.'
+						? 'Replicants that start now can ask you in this UI when a tool needs a permission.'
+						: 'Replicants that start now cannot ask you. The UI of this folder does not run. A tool that needs a permission is denied.'
 				}
 			</p>
 			<form method="post" action="/settings/harness/rules" class="e84-form">
@@ -733,19 +733,19 @@ export function harnessPage(
 	)
 	const models = titledFrame(
 		'model-settings',
-		'Models',
+		'Dolls',
 		html`<p class="e84-setup__desc">
-				Choose a model for each kind of work. Choose a default or a model from the list. If the coding harness
-				cannot use a saved model, a delegated worker uses the harness default.
+				Choose a doll (the model that does the work) for each kind of work. Choose a default or a doll from the
+				list. If the coding harness cannot use a saved doll, a delegated worker uses the harness default.
 			</p>
-			<p class="e84-setup__desc" role="status" data-model-status>Loading models from ${host}…</p>
+			<p class="e84-setup__desc" role="status" data-model-status>Loading dolls from ${host}…</p>
 			<div class="e84-setup">
 				${setupRow({
 					id: 'model-filter',
-					label: 'Filter models',
+					label: 'Filter dolls',
 					control: textInput({
 						id: 'model-filter',
-						attrs: { type: 'search', autocomplete: 'off', placeholder: 'Search available models' },
+						attrs: { type: 'search', autocomplete: 'off', placeholder: 'Search available dolls' },
 					}),
 				})}
 			</div>
@@ -755,7 +755,7 @@ export function harnessPage(
 				<div class="e84-setup">
 					${setupRow({
 						id: 'tester-model',
-						label: 'Model for testers',
+						label: 'Doll for replicants',
 						control: html`<div class="e84-select">
 							<select
 								class="e84-input"
@@ -768,14 +768,14 @@ export function harnessPage(
 								${testerValue ? html`<option value="${testerValue}" selected>${testerValue}</option>` : ''}
 							</select>
 						</div>`,
-						help: html`${pi ? 'The Pi default is the model configured in Pi.' : 'The test level selects its default model.'}
-						Delegated execute workers also use this model${pi ? '' : ', or the Claude Code default'}.`,
+						help: html`${pi ? 'The Pi default is the doll configured in Pi.' : 'The test level selects its default doll.'}
+						Delegated execute workers also use this doll${pi ? '' : ', or the Claude Code default'}.`,
 						helpId: 'tester-model-help',
 						helpHidden: true,
 					})}
 					${setupRow({
 						id: 'request-model',
-						label: 'Model for chats',
+						label: 'Doll for chats',
 						control: html`<div class="e84-select">
 							<select
 								class="e84-input"
@@ -788,12 +788,12 @@ export function harnessPage(
 								${requestValue ? html`<option value="${requestValue}" selected>${requestValue}</option>` : ''}
 							</select>
 						</div>`,
-						help: html`The default is the model configured in ${host}. Delegated setup, plan, and revise
-						workers and the built-in AI Oracle also use this model.`,
+						help: html`The default is the doll configured in ${host}. Delegated setup, plan, and revise
+						workers and the built-in AI Oracle also use this doll.`,
 						helpId: 'request-model-help',
 						helpHidden: true,
 					})}
-					${effortRow('tester-effort', 'Reasoning effort for testers', 'tester-model', 'testerEffort', testerEffortText(store, harness))}
+					${effortRow('tester-effort', 'Reasoning effort for replicants', 'tester-model', 'testerEffort', testerEffortText(store, harness))}
 					${effortRow('request-effort', 'Reasoning effort for chats', 'request-model', 'requestEffort', requestEffortText(store, harness))}
 				</div>
 				<p class="e84-setup__desc" data-model-unavailable="tester-model" hidden></p>
@@ -801,9 +801,9 @@ export function harnessPage(
 				<p class="e84-setup__desc" data-model-unavailable="request-model" hidden></p>
 				${model?.error ? html`<p class="e84-field__error e84-setup__desc" role="alert" data-field="model">${model.error}</p>` : ''}
 				<div class="e84-actions">
-					${formButton({ label: 'Refresh models', attrs: { type: 'button', 'data-model-refresh': true } })}
-					${formButton({ label: 'Save models', emphasis: 'primary', attrs: { autofocus: focused === 'models' && !model?.error && !testerModel?.error } })}
-					${current(`Testers: ${testerValue || (pi ? 'Pi default' : 'test level default')} · Chats: ${requestValue || (pi ? 'Pi default' : 'Claude Code default')}`)}
+					${formButton({ label: 'Refresh dolls', attrs: { type: 'button', 'data-model-refresh': true } })}
+					${formButton({ label: 'Save dolls', emphasis: 'primary', attrs: { autofocus: focused === 'models' && !model?.error && !testerModel?.error } })}
+					${current(`Replicants: ${testerValue || (pi ? 'Pi default' : 'test level default')} · Chats: ${requestValue || (pi ? 'Pi default' : 'Claude Code default')}`)}
 				</div>
 			</form>`,
 		{ 'data-model-catalog': harness, 'data-tester-default': testerDefault }
@@ -812,7 +812,7 @@ export function harnessPage(
 		'chat-settings',
 		'Chats',
 		html`<p class="e84-setup__desc">
-				New chats use ${host} and your chat model by default. Change the harness, model, or effort for the next
+				New chats use ${host} and your chat doll by default. Change the harness, doll, or effort for the next
 				message in the chat.
 			</p>
 			<div class="e84-actions">
@@ -821,7 +821,7 @@ export function harnessPage(
 	)
 	const body = html`<div class="e84-split">
 		<div class="e84-stack">${program} ${rules} ${models} ${chats}</div>
-		${itemHelp('Coding harness', 'Choose the program, the tool rules, and the models that run tests and chats in this workspace. Each group has its own Save.')}
+		${itemHelp('Coding harness', 'Choose the program, the tool rules, and the dolls that run tests and chats in this workspace. Each group has its own Save.')}
 	</div>`
 	return settingsPage('/settings/harness', 'Coding harness', ['*'], body)
 }
@@ -1004,7 +1004,7 @@ function serviceSection(
 	const described = (name: string) => ({ 'aria-describedby': `${id}-${name}-help` })
 	const rows = html`<div class="e84-setup">
 		${servicesRow(`${id}-consumer`, 'Consumer', selectBox(consumerSelect(`${id}-consumer`, 'consumer', route.consumer, service, described('consumer'))), 'Who claims the work of this service. A work type route in Work types wins over this route.')}
-		${service === 'factory' ? '' : servicesRow(`${id}-harness`, html`Harness <span class="e84-muted">(built-in agent)</span>`, selectBox(harnessSelect(`${id}-harness`, 'harness', route.harness, workspace, described('harness'))), 'The host keeps the models, the credentials, and the permissions.')}
+		${service === 'factory' ? '' : servicesRow(`${id}-harness`, html`Harness <span class="e84-muted">(built-in agent)</span>`, selectBox(harnessSelect(`${id}-harness`, 'harness', route.harness, workspace, described('harness'))), 'The host keeps the dolls (models), the credentials, and the permissions.')}
 		${servicesRow(`${id}-name`, html`Name <span class="e84-muted">(external system)</span>`, nameInput(`${id}-name`, 'name', route.name, described('name')), html`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.`)}
 		${service === 'qa' ? servicesRow(`${id}-session`, 'Session period in seconds', secondsInput(`${id}-session`, 'sessionSeconds', route.sessionSeconds, 60, defaultSessionSeconds), 'A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600.') : ''}
 		${servicesRow(`${id}-claim`, 'Claim time in seconds', secondsInput(`${id}-claim`, 'claimSeconds', route.claimSeconds, 1, defaultClaimSeconds), 'A claim expires when no report comes in this time.')}

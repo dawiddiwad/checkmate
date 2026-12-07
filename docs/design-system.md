@@ -94,6 +94,10 @@ Use a container query when a component depends on the width of its container.
 - `e84-bleed` lets a child reach the frame line.
 - When `[data-scroll]` has more content below, `client/scroll-mark.js` sets `is-more` on it. The frame then shows `▼ More` at the bottom. Do not clip a row to fit the frame. Let the frame scroll.
 
+## Names in the UI
+
+The UI calls a tester a replicant and a model a doll. Use these names only in display text: labels, headings, help, notices, and errors. Routes, form fields, `data-*` hooks, stored values, CLI commands, and the docs keep `tester` and `model`. When a new user must act on a doll or a replicant, add the plain word once, for example "a doll (model)".
+
 ## Status language
 
 | State                 | Glyph  | Class                | Word                      |

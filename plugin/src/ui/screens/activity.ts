@@ -136,8 +136,8 @@ function testersFrame(store: Store, explorationId: string) {
 			</div>`
 	)
 	return frame({
-		title: 'Testers',
-		body: lines.length ? html`${lines}` : html`<p class="e84-note">No tester has started yet.</p>`,
+		title: 'Replicants',
+		body: lines.length ? html`${lines}` : html`<p class="e84-note">No replicant has started yet.</p>`,
 		attrs: { 'data-region': 'activity-testers' },
 	})
 }

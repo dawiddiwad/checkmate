@@ -32,7 +32,7 @@ Use `checkmate --help` for the complete command list from the installed version.
 
 The examples omit optional `--actor` and `--workspace` flags. The built-in QA consumer gives Claude Code the tester rules of the workspace. `--allow <rule>` replaces them for one request. Pi stage work uses `CHECKMATE_HARNESS=pi` and omits `--allow` and `--claude-arg`. The host enforces its own permissions.
 
-The workers of the built-in QA consumer use the models that you save on the Settings page of the review UI. The `qa` commands and the `request_work` tool use the same rules:
+The workers of the built-in QA consumer use the models that you save in Settings › Coding harness › Dolls of the review UI. The `qa` commands and the `request_work` tool use the same rules:
 
 - Execute workers and probes use the tester model and the tester effort.
 - Setup, plan, and revise workers use the chat model and the chat effort.

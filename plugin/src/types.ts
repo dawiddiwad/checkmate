@@ -166,26 +166,31 @@ export type Actions = {
 						} | null
 					>
 					metadata?: Record<string, string | number | boolean>
-					steps?: Array<{
-						id: string
-						body: string
-						target?: string
-						instance?: string
-						accountRole?: {
-							label: string
-							kind?: string
-						}
-						assertions?: Array<{
-							id: string
-							check: string
-							checkKind: 'deterministic' | 'agent_observation'
-							observe?: string
-							expected?: string
-							request?: string
-							observeFrom?: string
-						}>
-					}>
+					steps?: Record<
+						string,
+						{
+							body?: string
+							target?: string | null
+							instance?: string | null
+							accountRole?: {
+								label: string
+								kind?: string
+							} | null
+							assertions?: Record<
+								string,
+								{
+									check?: string
+									checkKind?: 'deterministic' | 'agent_observation'
+									observe?: string | null
+									expected?: string | null
+									request?: string | null
+									observeFrom?: string | null
+								} | null
+							>
+						} | null
+					>
 					body?: string
+					stepsOrder?: Array<string>
 				} | null
 			>
 			gaps?: Record<
@@ -431,6 +436,7 @@ export type Actions = {
 	close_test?: {
 		runId: string
 		testId: string
+		stepId?: string
 		outcome?: 'blocked' | 'not_run' | 'error'
 		cause?: 'deadline'
 		reason?: string
@@ -946,26 +952,31 @@ export type PlanPatch = {
 				} | null
 			>
 			metadata?: Record<string, string | number | boolean>
-			steps?: Array<{
-				id: string
-				body: string
-				target?: string
-				instance?: string
-				accountRole?: {
-					label: string
-					kind?: string
-				}
-				assertions?: Array<{
-					id: string
-					check: string
-					checkKind: 'deterministic' | 'agent_observation'
-					observe?: string
-					expected?: string
-					request?: string
-					observeFrom?: string
-				}>
-			}>
+			steps?: Record<
+				string,
+				{
+					body?: string
+					target?: string | null
+					instance?: string | null
+					accountRole?: {
+						label: string
+						kind?: string
+					} | null
+					assertions?: Record<
+						string,
+						{
+							check?: string
+							checkKind?: 'deterministic' | 'agent_observation'
+							observe?: string | null
+							expected?: string | null
+							request?: string | null
+							observeFrom?: string | null
+						} | null
+					>
+				} | null
+			>
 			body?: string
+			stepsOrder?: Array<string>
 		} | null
 	>
 	gaps?: Record<
@@ -1259,6 +1270,18 @@ export type Result = {
 			reason: string | null
 			evidenceIds: Array<string>
 		}>
+		steps?: Array<{
+			stepId: string
+			outcome: 'passed' | 'failed' | 'blocked' | 'not_run'
+			reason: string | null
+			environment: {
+				targetId: string
+				targetRevision: number
+				targetSha256: string
+				instanceId: string
+				build: string
+			}
+		}>
 	}>
 	findings: Array<{
 		id: string
@@ -1293,6 +1316,14 @@ export type Result = {
 		mediaType: string
 		sha256: string
 		size: number
+		stepId?: string
+		environment?: {
+			targetId: string
+			targetRevision: number
+			targetSha256: string
+			instanceId: string
+			build: string
+		}
 	}>
 	cleanup: {
 		status: 'completed' | 'failed' | 'not_applicable'

@@ -1581,18 +1581,19 @@ const commands: Record<string, Command> = {
 	},
 	'run close': {
 		positionals: ['runId', 'testId'],
-		flags: { outcome: closeOutcomes, cause: closeCauses, reason: 'value', evidence: 'repeat' },
+		flags: { step: 'value', outcome: closeOutcomes, cause: closeCauses, reason: 'value', evidence: 'repeat' },
 		write: true,
 		...actionCommand('close_test', (args, context) => ({
 			runId: value(args, 'runId'),
 			testId: value(args, 'testId'),
+			stepId: value(args, 'step'),
 			outcome: value(args, 'outcome'),
 			cause: value(args, 'cause'),
 			reason: value(args, 'reason'),
 			evidence: evidence(args, context),
 		})),
 		print: (reply) => ({
-			facts: { [String(reply.data.testId)]: reply.data.outcome },
+			facts: { [[reply.data.testId, reply.data.stepId].filter(Boolean).join('.')]: reply.data.outcome },
 			lines: reply.data.reason ? [['reason', reply.data.reason]] : [],
 		}),
 	},

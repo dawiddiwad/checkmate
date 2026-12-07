@@ -343,14 +343,25 @@ function runDocument(report: RunReport): Report {
 			? ([
 					{ heading: 'Steps' },
 					{
-						table: ['Test', 'Step', 'Body', 'Account role'],
+						table: ['Test', 'Step', 'Body', 'Account role', 'Status', 'Environment', 'Reason'],
 						rows: plan.tests.flatMap((test) =>
-							(test.steps ?? []).map((step) => [
-								test.id,
-								step.id,
-								step.body,
-								step.accountRole?.label ?? none,
-							])
+							(test.steps ?? []).map((step) => {
+								const record = result.tests
+									.find(({ testId }) => testId === test.id)
+									?.steps?.find(({ stepId }) => stepId === step.id)
+								const env = record?.environment
+								return [
+									test.id,
+									step.id,
+									step.body,
+									step.accountRole?.label ?? none,
+									record?.outcome ?? 'not_run',
+									env
+										? `${env.targetId}@${env.targetRevision}/${env.instanceId} (${env.build})`
+										: none,
+									record?.reason ?? none,
+								]
+							})
 						),
 					},
 				] as Block[])
@@ -430,7 +441,7 @@ function runDocument(report: RunReport): Report {
 	else {
 		blocks.push({
 			evidence: result.evidence.map((entry) => ({
-				label: entry.assertionId ? `${entry.testId}.${entry.assertionId}` : entry.testId,
+				label: [entry.testId, entry.stepId, entry.assertionId].filter(Boolean).join('.'),
 				name: entry.name,
 				mediaType: entry.mediaType,
 				size: entry.size,
@@ -438,15 +449,18 @@ function runDocument(report: RunReport): Report {
 			})),
 		})
 		blocks.push({
-			table: ['Evidence', 'Assertion', 'Kind', 'Name', 'Media type', 'Size', 'SHA-256'],
+			table: ['Evidence', 'Assertion', 'Kind', 'Name', 'Media type', 'Size', 'SHA-256', 'Environment'],
 			rows: result.evidence.map((entry) => [
 				entry.id,
-				entry.assertionId ? `${entry.testId}.${entry.assertionId}` : entry.testId,
+				[entry.testId, entry.stepId, entry.assertionId].filter(Boolean).join('.'),
 				entry.kind,
 				entry.name,
 				entry.mediaType,
 				String(entry.size),
 				entry.sha256,
+				entry.environment
+					? `${entry.environment.targetId}@${entry.environment.targetRevision}/${entry.environment.instanceId} (${entry.environment.build})`
+					: none,
 			]),
 		})
 	}
@@ -667,12 +681,13 @@ function junit(report: RunReport) {
 		skipped: count('blocked', 'not_run') + notSelected.length,
 		time: (Date.parse(result.finishedAt) - Date.parse(result.startedAt)) / 1000,
 	}
-	const properties = (planned: RunReport['plan']['tests'][number]) =>
+	const properties = (planned: RunReport['plan']['tests'][number], test?: Result['tests'][number]) =>
 		xmlProperties([
 			['title', planned.title],
 			['requirements', planned.requirementIds.join(',')],
 			...(planned.steps ?? []).flatMap((step): Array<[string, string]> => [
 				[`step.${step.id}`, step.body],
+				[`step.${step.id}.status`, test?.steps?.find(({ stepId }) => stepId === step.id)?.outcome ?? 'not_run'],
 				...(step.assertions ?? []).map((assertion): [string, string] => [
 					`step.${step.id}.assertion.${assertion.id}`,
 					assertion.check,
@@ -688,7 +703,7 @@ function junit(report: RunReport) {
 		return xmlTag(
 			'testcase',
 			{ classname: plan.planId, name: planned.id, time: report.times[test.testId] ?? 0 },
-			properties(planned) + junitStatus(report, test)
+			properties(planned, test) + junitStatus(report, test)
 		)
 	})
 	const skippedCases = notSelected.map((planned) =>

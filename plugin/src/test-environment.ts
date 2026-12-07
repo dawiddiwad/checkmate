@@ -1,4 +1,5 @@
-import type { Plan, Profile } from './types.ts'
+import { executionToolNames } from './plans.ts'
+import type { Plan, PlanRequest, Profile } from './types.ts'
 import type { Store } from './store.ts'
 import type { InstanceRecord, TargetRevision } from './targets.ts'
 import { requireCondition, revisionReference } from './contracts.ts'
@@ -33,7 +34,8 @@ export function stepEnvironments(
 	tests: Plan['tests'],
 	target: TargetRevision,
 	instance: InstanceRecord,
-	build: string
+	build: string,
+	planning: PlanRequest
 ): StepEnvironments {
 	const byTest: StepEnvironments = Object.create(null)
 	const profiles = new Map<string, number>([[`${instance.targetId}/${instance.instanceId}`, target.revision]])
@@ -56,7 +58,9 @@ export function stepEnvironments(
 				`${name} needs profile revision ${pinned.revision} for ${key}. The run already uses revision ${profiles.get(key)} there.`
 			)
 			profiles.set(key, pinned.revision)
-			checkProfile(store, name, test, profile, step.assertions ?? [])
+			const request =
+				key === `${instance.targetId}/${instance.instanceId}` ? planning : { objective: planning.objective }
+			checkProfile(store, name, test, profile, request, step.assertions ?? [])
 			;(byTest[test.id] ??= Object.create(null))[step.id] = pinEnvironment(pinned, selected, build)
 		}
 	}
@@ -76,6 +80,7 @@ export function checkProfile(
 	name: string,
 	test: Pick<Plan['tests'][number], 'capability' | 'operations'>,
 	profile: Profile,
+	request: PlanRequest,
 	assertions: Array<{ id: string; observeFrom?: string }>
 ) {
 	requireCondition(profile.readyForLiveExecution, `${name} target ${profile.targetId} is not ready.`)
@@ -88,7 +93,7 @@ export function checkProfile(
 		!refused.length,
 		`${name} uses operations that ${profile.targetId} does not permit: ${refused.join(', ')}.`
 	)
-	const tools = profile.tools.map((tool) => tool.name)
+	const tools = executionToolNames(store.workspace, request, profile)
 	requireValidRecipes(store.workspace, tools)
 	const observe = observeFromValues(store.workspace, tools)
 	for (const assertion of assertions)
@@ -113,4 +118,8 @@ export function testEnvironments(primary: TestEnvironment, steps: StepEnvironmen
 export function environmentReference(environment: TestEnvironment) {
 	const { targetId, targetRevision, targetSha256, instanceId, build } = environment
 	return { targetId, targetRevision, targetSha256, instanceId, build }
+}
+
+export function environmentMarker(runId: string, index: number) {
+	return index === 0 ? runId : `${runId.slice(0, 76)}-env-${index}`
 }

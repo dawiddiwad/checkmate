@@ -959,7 +959,7 @@ function patchedCandidate(
 			patch.tests,
 			'test',
 			(item, id, change) => {
-				const { assertions, ...fields } = change
+				const { assertions, steps, stepsOrder, ...fields } = change
 				const test = item
 					? { ...item, ...fields }
 					: {
@@ -972,13 +972,25 @@ function patchedCandidate(
 								{ dependsOn: [] }
 							),
 						}
-				test.assertions = patchList(test.assertions, assertions, `assertion in test ${id}`, (old, key, value) =>
-					withoutNullFields(
-						old
-							? { ...old, ...value }
-							: { id: key, ...newFields(`assertion ${id}.${key}`, value, ['check', 'checkKind']) }
+				test.assertions = patchAssertions(test.assertions, assertions, id)
+				if (steps || stepsOrder)
+					test.steps = patchList(
+						test.steps ?? [],
+						steps,
+						`step in test ${id}`,
+						(old, key, change) => {
+							const { assertions, ...stepFields } = change
+							const step = withoutNullFields(
+								old
+									? { ...old, ...stepFields }
+									: { id: key, ...newFields(`step ${id}.${key}`, stepFields, ['body']) }
+							)
+							if (assertions)
+								step.assertions = patchAssertions(old?.assertions ?? [], assertions, `${id}.${key}`)
+							return step
+						},
+						stepsOrder
 					)
-				)
 				return test
 			},
 			patch.testsOrder
@@ -1005,6 +1017,22 @@ function patchedCandidate(
 			patch.gapsOrder
 		),
 	}
+}
+
+type AssertionPatch = NonNullable<NonNullable<NonNullable<PlanPatch['tests']>[string]>['assertions']>
+
+function patchAssertions(
+	items: Plan['tests'][number]['assertions'],
+	patch: AssertionPatch | undefined,
+	subject: string
+) {
+	return patchList(items, patch, `assertion in ${subject}`, (old, id, fields) =>
+		withoutNullFields(
+			old
+				? { ...old, ...fields }
+				: { id, ...newFields(`assertion ${subject}.${id}`, fields, ['check', 'checkKind']) }
+		)
+	)
 }
 
 export function patchList<T extends { id: string }, C extends object>(
@@ -1943,7 +1971,8 @@ export function gate(
 					selectedTests,
 					target,
 					runInstance(store, target.profile.targetId, input.instance, build, target.profile),
-					build
+					build,
+					planning
 				)
 			: {})
 	return {

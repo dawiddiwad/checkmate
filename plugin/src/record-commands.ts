@@ -214,6 +214,7 @@ function deletion(store: Store, key: RecordKey, at: string) {
 			'assertion_corrections',
 			'assertion_results',
 			'outcomes',
+			'run_step_outcomes',
 			'run_attempts',
 			'evidence',
 			'findings',

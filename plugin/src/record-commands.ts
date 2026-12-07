@@ -1,7 +1,11 @@
-import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { requireChoice, requireCondition, requireIdentifier } from './contracts.ts'
 import { workFolder } from './explorations.ts'
+import { explorationState } from './explorers.ts'
+import { runningExploration } from './views.ts'
+import { evidenceDirectory } from './runs.ts'
+import { planClaims } from './journal.ts'
 import { instanceHolds } from './leases.ts'
 import { archived, recordId } from './record-state.ts'
 import type { RecordKey } from './record-state.ts'
@@ -53,10 +57,13 @@ function workEndCommand(body: WorkBody) {
 	}
 }
 
-function requireIdle(store: Store, key: RecordKey, at: string) {
+function requireIdle(store: Store, key: RecordKey, at: string, archiving = false) {
 	const own = store.work?.(at)
 	const open = workOnRecord(store, key, at).find(
-		({ body, state }) => body.workId !== own && (state.state === 'requested' || state.state === 'claimed')
+		({ body, state }) =>
+			body.workId !== own &&
+			(state.state === 'requested' || state.state === 'claimed') &&
+			!(archiving && state.state === 'requested' && body.type.startsWith('oracle.'))
 	)
 	requireCondition(
 		!open,
@@ -81,7 +88,7 @@ export function archiveRecord(store: Store, actor: string | undefined, input: Re
 		const id = recordId(key)
 		const recorded = archived(store, key) !== input.archived
 		if (recorded) {
-			if (input.archived) requireIdle(store, key, at)
+			if (input.archived) requireIdle(store, key, at, true)
 			execute(
 				store,
 				'INSERT INTO record_archives VALUES (?, ?, ?, ?)',
@@ -104,15 +111,33 @@ type Selection = { table: string; where: string; values: string[] }
 
 function deletion(store: Store, key: RecordKey, at: string) {
 	const instances = instancesOf(store, key)
+	if (key.kind === 'target') {
+		const historical = all<{ plan_id: string }>(
+			store,
+			`SELECT p.plan_id FROM current_plan_requests p
+			WHERE p.target_id != ? AND (
+				EXISTS (SELECT 1 FROM plan_requests r WHERE r.plan_id = p.plan_id AND r.target_id = ?)
+				OR EXISTS (SELECT 1 FROM plan_request_edits e WHERE e.plan_id = p.plan_id AND e.target_id = ?)
+				OR EXISTS (SELECT 1 FROM plan_revisions r WHERE r.plan_id = p.plan_id AND r.body ->> '$.target.targetId' = ?)
+			) ORDER BY p.plan_id`,
+			key.id,
+			key.id,
+			key.id,
+			key.id
+		)
+		requireCondition(
+			!historical.length,
+			`Target ${key.id} is in the history of plans ${historical.map(({ plan_id }) => plan_id).join(', ')}.`,
+			'Archive the target, or delete those plans before deleting the target.'
+		)
+	}
 	const plans =
 		key.kind === 'plan'
 			? [key.id]
 			: key.kind === 'target'
 				? all<{ plan_id: string }>(
 						store,
-						`SELECT plan_id FROM plan_requests WHERE target_id = ?
-			UNION SELECT plan_id FROM plan_request_edits WHERE target_id = ?`,
-						key.id,
+						'SELECT plan_id FROM current_plan_requests WHERE target_id = ?',
 						key.id
 					).map((row) => row.plan_id)
 				: []
@@ -188,7 +213,11 @@ function deletion(store: Store, key: RecordKey, at: string) {
 		'run_id',
 		runs
 	)
-	byIds(['approvals'], 'subject_id', runs)
+	select(
+		['approvals'],
+		"subject_kind = 'result' AND subject_id IN (SELECT value FROM json_each(?))",
+		JSON.stringify(runs)
+	)
 	byIds(['journal_entries'], 'exploration_id', explorations)
 	byIds(['lease_events'], 'lease_id', leases)
 	byIds(['leases', 'work_events'], 'work_id', work)
@@ -198,6 +227,28 @@ function deletion(store: Store, key: RecordKey, at: string) {
 		JSON.stringify(work),
 		JSON.stringify(work),
 		JSON.stringify(plans)
+	)
+	select(
+		['approvals'],
+		"subject_kind = 'claim' AND substr(subject_id, 1, instr(subject_id, ':') - 1) IN (SELECT value FROM json_each(?))",
+		JSON.stringify(plans)
+	)
+	const journalPlans = all<{ plan_id: string }>(
+		store,
+		'SELECT DISTINCT plan_id FROM explorations WHERE exploration_id IN (SELECT value FROM json_each(?))',
+		JSON.stringify(explorations)
+	).map(({ plan_id }) => plan_id)
+	const claims = journalPlans
+		.filter((id) => !plans.includes(id))
+		.flatMap((planId) =>
+			planClaims(store, planId)
+				.filter((claim) => explorations.includes(claim.explorationId))
+				.map((claim) => `${planId}:${claim.id}`)
+		)
+	select(
+		['approvals'],
+		"subject_kind = 'claim' AND subject_id IN (SELECT value FROM json_each(?))",
+		JSON.stringify(claims)
 	)
 	byIds(['runs'], 'run_id', runs)
 	byIds(['explorations'], 'exploration_id', explorations)
@@ -265,100 +316,148 @@ function deletion(store: Store, key: RecordKey, at: string) {
 		]),
 	]
 	byIds(['work_event_costs'], 'source_operation_id', operations)
-	const files = [...new Set([...runs, ...explorations, ...work])]
-		.map((id) => workFolder(requireIdentifier(id, 'work directory')))
-		.filter((path) => existsSync(join(store.workspace, path)))
+	const files = [
+		...[...new Set([...runs, ...explorations, ...work])].map((id) =>
+			workFolder(requireIdentifier(id, 'work directory'))
+		),
+		...runs.map((id) => evidenceDirectory(requireIdentifier(id, 'run directory'))),
+	].filter((path) => existsSync(join(store.workspace, path)))
 	return { selections, files, plans, runs, explorations, work, leases, blobs, affected, instances, operations }
 }
 
-export function deleteRecord(store: Store, actor: string | undefined, input: RecordInput & { confirm?: string }) {
-	const staged: Array<{ from: string; to: string }> = []
-	let quarantine: string | undefined
-	try {
-		const reply = recordDeletion(store, actor, input, (operationId, files) => {
-			if (!files.length) return
-			quarantine = join(store.workspace, '.checkmate', 'tmp', `deleted-${operationId}`)
-			mkdirSync(quarantine, { recursive: true })
-			for (const [index, path] of files.entries()) {
-				const from = join(store.workspace, path)
-				const to = join(quarantine, String(index))
-				renameSync(from, to)
-				staged.push({ from, to })
-			}
-		})
-		if (quarantine) {
-			try {
-				rmSync(quarantine, { recursive: true, force: true })
-			} catch (error) {
-				reply.reasons.push(`The database records were deleted. Could not clear ${quarantine}: ${String(error)}`)
-			}
+export function removeOrphanRecordFolders(store: Store) {
+	const keep = new Set(
+		all<{ id: string }>(
+			store,
+			'SELECT run_id AS id FROM runs UNION SELECT exploration_id FROM explorations UNION SELECT work_id FROM work'
+		).map(({ id }) => id)
+	)
+	const setup = new Set(
+		all<{ id: string }>(store, "SELECT 'setup-' || target_id AS id FROM target_requests").map(({ id }) => id)
+	)
+	const infrastructure = new Set(['hooks', 'owned', 'runners'])
+	const removed: string[] = []
+	for (const area of ['work', 'tmp']) {
+		const root = join(store.workspace, '.checkmate', area)
+		if (!existsSync(root)) continue
+		for (const entry of readdirSync(root, { withFileTypes: true })) {
+			if (!entry.isDirectory() || keep.has(entry.name)) continue
+			if (area === 'tmp' && (infrastructure.has(entry.name) || setup.has(entry.name))) continue
+			rmSync(join(root, entry.name), { recursive: true, force: true })
+			removed.push(join('.checkmate', area, entry.name))
 		}
-		return reply
-	} catch (error) {
-		for (const { from, to } of staged.reverse()) renameSync(to, from)
-		if (quarantine) rmSync(quarantine, { recursive: true, force: true })
-		throw error
+	}
+	return removed
+}
+
+function applyRemoval(store: Store, removal: ReturnType<typeof deletion>) {
+	return deleteRecords(store, () => {
+		store.db.exec('PRAGMA defer_foreign_keys = ON')
+		const rows: Record<string, number> = {}
+		for (const { table, where, values } of removal.selections) {
+			const removed = store.db.prepare('DELETE FROM ' + table + ' WHERE ' + where).run(...values).changes
+			if (removed) rows[table] = (rows[table] ?? 0) + Number(removed)
+		}
+		const blobs = all<{ sha256: string }>(
+			store,
+			'DELETE FROM blobs WHERE sha256 IN (SELECT value FROM json_each(?)) AND sha256 NOT IN (SELECT sha256 FROM evidence) ' +
+				"AND NOT EXISTS (SELECT 1 FROM work_events e, json_each(e.detail, '$.files') f WHERE e.step = 'files' " +
+				"AND f.value ->> '$.sha256' = blobs.sha256) RETURNING sha256",
+			JSON.stringify(removal.blobs)
+		).map(({ sha256 }) => sha256)
+		const operations = deleteUnreferencedOperations(store, removal.operations)
+		if (blobs.length) rows.blobs = blobs.length
+		if (operations.length) rows.operations = operations.length
+		return { rows, operations, blobs }
+	})
+}
+
+function removalInventory(store: Store, removal: ReturnType<typeof deletion>) {
+	store.db.exec('SAVEPOINT deletion_inventory')
+	try {
+		return applyRemoval(store, removal)
+	} finally {
+		store.db.exec('ROLLBACK TO deletion_inventory; RELEASE deletion_inventory')
 	}
 }
 
-function recordDeletion(
-	store: Store,
-	actor: string | undefined,
-	input: RecordInput & { confirm?: string },
-	moveFiles: (operationId: string, files: string[]) => void
-) {
-	return write(store, { actor, command: `${input.kind} delete`, subject: input.id, input }, (operationId, at) => {
-		const key = checkedKey(store, input)
-		const id = recordId(key)
-		requireCondition(input.confirm === undefined || input.confirm === key.id, `Confirm with --confirm ${key.id}.`)
-		const { selections, affected, blobs, operations, ...inventory } = deletion(store, key, at)
-		const dryRun = input.confirm === undefined
-		const rows: Record<string, number> = {}
-		for (const { table, where, values } of selections) {
-			const count = one<{ count: number }>(
-				store,
-				`SELECT count(*) AS count FROM ${table} WHERE ${where}`,
-				...values
-			)!.count
-			if (count) rows[table] = (rows[table] ?? 0) + count
+function requireDeletable(store: Store, removal: ReturnType<typeof deletion>, at: string) {
+	const started = removal.runs.find((runId) => !one(store, 'SELECT 1 FROM results WHERE run_id = ?', runId))
+	requireCondition(
+		!started,
+		'Run ' + started + ' is started.',
+		'End it with checkmate run finish ' +
+			started +
+			' --completion interrupted --cause host_stopped --reason "<why>" --cleanup not_applicable --cleanup-reason "<why>".'
+	)
+	const running = removal.explorations.find((id) => runningExploration.includes(explorationState(store, id)))
+	requireCondition(
+		!running,
+		'Exploration ' + running + ' is running.',
+		'End it with checkmate explore stop ' + running + ' --reason "<why>".'
+	)
+	for (const item of removal.affected) requireIdle(store, item, at)
+	for (const workId of removal.work) {
+		const { body, state } = loadWork(store, workId, new Date(at))
+		requireCondition(
+			state.state !== 'requested' && state.state !== 'claimed',
+			'Work ' + workId + ' (' + body.type + ') is ' + state.state + '.',
+			'End it with ' + workEndCommand(body) + '.'
+		)
+	}
+	const holds = instanceHolds(store, undefined, undefined, new Date(at), removal.work)
+	requireCondition(!holds.length, holds.join(' '))
+}
+
+export function recoverFolders(store: Store) {
+	store.db.exec('BEGIN IMMEDIATE')
+	try {
+		return removeOrphanRecordFolders(store)
+	} finally {
+		store.db.exec('COMMIT')
+	}
+}
+
+export function deleteRecord(store: Store, actor: string | undefined, input: RecordInput & { confirm?: string }) {
+	if (input.confirm === undefined) {
+		store.db.exec('BEGIN IMMEDIATE')
+		try {
+			const key = checkedKey(store, input)
+			const removal = deletion(store, key, new Date().toISOString())
+			const { selections, affected, operations, blobs, ...inventory } = removal
+			return completed(recordId(key), {
+				dryRun: true,
+				confirm: key.id,
+				...inventory,
+				...removalInventory(store, removal),
+			})
+		} finally {
+			store.db.exec('ROLLBACK')
 		}
-		if (!dryRun) {
-			for (const item of affected) requireIdle(store, item, at)
-			for (const workId of inventory.work) {
-				const { body, state } = loadWork(store, workId, new Date(at))
-				requireCondition(
-					state.state !== 'requested' && state.state !== 'claimed',
-					`Work ${workId} (${body.type}) is ${state.state}${state.claim ? ` by ${state.claim.consumer}` : ''}.`,
-					`End it with ${workEndCommand(body)}.`
-				)
+	}
+	recoverFolders(store)
+	const reply = write(
+		store,
+		{ actor, command: input.kind + ' delete', subject: input.id, input },
+		(_operationId, at) => {
+			const key = checkedKey(store, input)
+			requireCondition(input.confirm === key.id, 'Confirm with --confirm ' + key.id + '.')
+			const removal = deletion(store, key, at)
+			requireDeletable(store, removal, at)
+			const { selections, affected, operations, blobs, ...inventory } = removal
+			return {
+				reply: completed(recordId(key), { dryRun: false, ...inventory, ...removalInventory(store, removal) }),
+				after: () => {
+					applyRemoval(store, removal)
+				},
+				subjects: [...affected.map((item) => item.kind + ':' + recordId(item)), 'inbox'],
 			}
-			const holds = instanceHolds(store, undefined, undefined, new Date(at), inventory.work)
-			requireCondition(!holds.length, holds.join(' '))
 		}
-		const after = dryRun
-			? undefined
-			: () => {
-					deleteRecords(store, () => {
-						// Work can reference a parent that is also in the selection.
-						store.db.exec('PRAGMA defer_foreign_keys = ON')
-						for (const { table, where, values } of selections)
-							execute(store, `DELETE FROM ${table} WHERE ${where}`, ...values)
-						execute(
-							store,
-							`DELETE FROM blobs WHERE sha256 IN (SELECT value FROM json_each(?))
-						AND sha256 NOT IN (SELECT sha256 FROM evidence)
-						AND NOT EXISTS (SELECT 1 FROM work_events e, json_each(e.detail, '$.files') f
-							WHERE e.step = 'files' AND f.value ->> '$.sha256' = blobs.sha256)`,
-							JSON.stringify(blobs)
-						)
-						deleteUnreferencedOperations(store, operations)
-					})
-					moveFiles(operationId, inventory.files)
-				}
-		return {
-			reply: completed(id, { dryRun, ...inventory, rows, operations, ...(dryRun ? { confirm: key.id } : {}) }),
-			after,
-			subjects: dryRun ? [] : [`${key.kind}:${id}`, ...(key.targetId ? [`target:${key.targetId}`] : []), 'inbox'],
-		}
-	})
+	)
+	try {
+		recoverFolders(store)
+	} catch (error) {
+		reply.reasons.push('Records were deleted. Run checkmate work recover to retry file removal: ' + String(error))
+	}
+	return reply
 }

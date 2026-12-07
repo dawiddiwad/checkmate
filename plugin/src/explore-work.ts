@@ -113,6 +113,7 @@ export function exploreNeeds(store: Store, work: WorkBody): LeaseNeed {
 		markerId: explorationId,
 		prepares: true,
 		reset: targetRevision(store, row.target_id, row.target_revision).profile.reset,
+		rules: targetRevision(store, row.target_id, row.target_revision).profile.leases ?? {},
 	}
 }
 

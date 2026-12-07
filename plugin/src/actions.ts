@@ -11,6 +11,7 @@ import {
 	openPlan,
 	patchPlan,
 	planRevision,
+	qaPlanPin,
 	revisePlan,
 	savePlan,
 	showPending,
@@ -34,7 +35,17 @@ import { explorationReport, explorationStatus, startFollow, waitExploration } fr
 import { nextActions, pauseRun, stepDone, stepsStarted } from './agents.ts'
 import { dataRules } from './resets.ts'
 import { toolName } from './tool-names.ts'
-import { cancelWork, claimWork, failWork, finishWork, listWork, nextWork, reportWork, showWork } from './work.ts'
+import {
+	cancelWork,
+	claimWork,
+	failWork,
+	finishWork,
+	listWork,
+	nextWork,
+	reportWork,
+	showWork,
+	tokenWork,
+} from './work.ts'
 import { leaseBoard, leaseResources, preparedFacts, releaseResources, withSlots } from './leases.ts'
 import { editInstance, editTarget } from './targets.ts'
 import { editResource } from './leases.ts'
@@ -70,13 +81,24 @@ const handlers: {
 	delete_record: (store, input, { actor }) => deleteRecord(store, actor, input),
 	replace_instance: (store, input, { actor }) => replaceInstance(store, actor, input),
 	list_targets: (store) => completed('targets', { targets: targetList(store) }),
-	show_target: (store, input) => {
-		const reply = showTarget(store, input.reference, input.instance)
+	show_target: (store, input, { env }) => {
+		const pin = qaPlanPin(store, tokenWork(store, env.CHECKMATE_WORK))
+		const reference = revisionReference(input.reference, 'target reference')
+		const selected =
+			pin?.targetId === reference.id &&
+			(reference.revision === null || reference.revision === pin.targetRevision) &&
+			input.instance === pin.instance
+		const reply = showTarget(
+			store,
+			selected ? `${pin.targetId}@${pin.targetRevision}` : input.reference,
+			input.instance
+		)
 		const { profile, instances, instance } = reply.data as {
 			profile: Profile
 			instances: InstanceRecord[]
 			instance?: InstanceRecord
 		}
+		if (selected && instance) instance.entries = pin.entries
 		return {
 			...reply,
 			data: {
@@ -87,7 +109,8 @@ const handlers: {
 		}
 	},
 	open_plan: (store, input, { actor }) => openPlan(store, actor, input),
-	read_plan_request: (store, input) => showPlanRequest(store, input.planId),
+	read_plan_request: (store, input, { env }) =>
+		showPlanRequest(store, input.planId, tokenWork(store, env.CHECKMATE_WORK)),
 	save_plan: (store, input, { actor }) => savePlan(store, actor, input),
 	edit_plan: (store, input, { actor }) =>
 		input.patch === undefined

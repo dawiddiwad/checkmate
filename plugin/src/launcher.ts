@@ -5,12 +5,12 @@ import type { BuiltinRun, WorkBody } from './work.ts'
 import type { Launch, RunRow } from './qa-work.ts'
 import { Refusal, validate } from './contracts.ts'
 import { closeStore, one, openReadOnlyStore, openStore, removeTemporaryDirectory } from './store.ts'
-import { findInstance } from './targets.ts'
+import { targetRevision } from './targets.ts'
 import { rejectionLines } from './views.ts'
 import type { Harness } from './pi.ts'
 import { piArgs, piResult, piSavedModelEnv, resolvePiModelArgsHeld } from './pi.ts'
 import { discoverModelCatalog, effortArgs, resolvedEffort } from './model-catalog.ts'
-import { planRequest, planTools } from './plans.ts'
+import { planTools } from './plans.ts'
 import { checkRequest, plannedRequest } from './routes.ts'
 import { hold, runHeld, signalHeld } from './processes.ts'
 import { savedModel, workspaceEnv, type SavedModel } from './settings.ts'
@@ -56,6 +56,7 @@ import {
 	runState,
 	type CloseInput,
 	type RunState,
+	type RunRequest,
 } from './runs.ts'
 import type { Actions, PlanRequest } from './types.ts'
 import { failWork, finishWork, guardWorkWrites, liveClaim, reportWork, tokenWork, workTypes } from './work.ts'
@@ -479,8 +480,7 @@ function toolNames(workspace: string, execution: Pick<Execution, 'planRequest' |
 
 function workerServers(workspace: string, execution: Execution, pluginRoot: string) {
 	const script = join(pluginRoot, 'dist', 'checkmate.js')
-	const { target_id, instance_id } = execution.run
-	const entries = withStore(workspace, (store) => findInstance(store, target_id, instance_id).entries)
+	const entries = (JSON.parse(execution.run.request) as RunRequest).instance.entries
 	return attachedServers(
 		workspace,
 		toolNames(workspace, execution),
@@ -533,23 +533,22 @@ const presencePlanInstruction =
 const presenceEvidenceInstruction = 'For a presence or absence check, attach the action output verbatim.'
 
 // The observeFrom rule for the plan of a subject, from the tools of its target.
-function planObserveRule(store: Store, subject: string) {
-	const { request, target } = planRequest(store, subject.split('@')[0])
+function planObserveRule(store: Store, work: WorkBody) {
+	const { planning, targetId, targetRevision: revision } = work.input as WorkQaPlan
+	const { profile } = targetRevision(store, targetId, revision)
 	return observeFromRule(
 		store.workspace,
-		planTools(request, target.profile).map((tool) => tool.name)
+		planTools(planning, profile).map((tool) => tool.name)
 	)
 }
 
 // The build and the instance of a qa.plan work, and what the QA worker does with a defect that the build shows at once.
-function planBrief(store: Store, work: WorkBody) {
+function planBrief(work: WorkBody) {
 	if (work.type !== 'qa.plan') return []
-	const { planId, build, instance } = work.input as WorkQaPlan
-	const { request, target } = planRequest(store, planId)
-	const targetId = target.profile.targetId
+	const { planId, build, instance, entries, planning: request } = work.input as WorkQaPlan
 	return [
 		...(request.references?.length ? [`Plan references: ${JSON.stringify(request.references)}`] : []),
-		`Build: ${build}. Instance: ${instance}. Read its entries with \`checkmate target show ${targetId} --instance ${instance}\`.`,
+		`Build: ${build}. Instance: ${instance}. Pinned entries: ${JSON.stringify(entries)}.`,
 		`When the running build contradicts a value that a source states, open one exploration with \`checkmate explore open ${planId} --build ${shellWord(build)} --instance ${instance}\`. Log the defect with \`checkmate explore log <explorationId>\`: send a JSON array of entries on standard input. ${entryText(['defect'])}`,
 	]
 }
@@ -811,7 +810,7 @@ function probePrompt(execution: Execution, workspace: string, actor: string, plu
 	return [
 		'This is a delegated Checkmate exploration probe. The selected tests are done. Probe for defects that the plan does not check. Do not record passed or failed results. Do not close tests. Do not run run gate, run begin, or run finish.',
 		`Checkmate commands: ${cli} <command>. Run them from the workspace.`,
-		`Run: ${runId}. Plan: ${run.plan_id}@${run.plan_revision}. Build: ${run.application_build}. Instance: ${run.instance_id}. Run \`${cli} target show ${run.target_id} --instance ${run.instance_id}\` once for the entry values. Run that command exactly as written: target show takes one target and --instance <instance>. Use ${entriesWords(execution.profile.entryPoints)} for every action. Do not write entry values into evidence.`,
+		`Run: ${runId}. Plan: ${run.plan_id}@${run.plan_revision}. Build: ${run.application_build}. Instance: ${run.instance_id}. Use the pinned entries ${JSON.stringify((JSON.parse(run.request) as RunRequest).instance.entries)}. Use ${entriesWords(execution.profile.entryPoints)} for every action. Do not write entry values into evidence.`,
 		...leaseLines(workspace, runId),
 		'Make at most 10 probe actions. Probe the rules of the selected tests: a value at a limit, the other entry point, extra spaces, a total in a second view. Use only the instance entries and new data.',
 		...contextLines(execution, workspace, toolStatus(workspace, execution.planRequest, execution.profile)),
@@ -858,7 +857,7 @@ function testPrompt(
 		...(JSON.parse(run.request).permanent
 			? ['This is a permanent run. Run only this test. Do not explore, probe, or record gaps.']
 			: []),
-		`Run: ${runId}. Plan: ${run.plan_id}@${run.plan_revision}. Build: ${run.application_build}. Instance: ${run.instance_id}. Run \`${cli} target show ${run.target_id} --instance ${run.instance_id}\` once for the entry values. Run that command exactly as written: target show takes one target and --instance <instance>. Use ${entriesWords(execution.profile.entryPoints)} for every action. Do not write entry values into evidence.`,
+		`Run: ${runId}. Plan: ${run.plan_id}@${run.plan_revision}. Build: ${run.application_build}. Instance: ${run.instance_id}. Use the pinned entries ${JSON.stringify((JSON.parse(run.request) as RunRequest).instance.entries)}. Use ${entriesWords(execution.profile.entryPoints)} for every action. Do not write entry values into evidence.`,
 		`Test ${test.id}: ${test.title}`,
 		...rejections,
 		...leaseLines(workspace, runId),
@@ -919,7 +918,7 @@ function nativeTestPrompt(execution: Execution, workspace: string, test: Test, r
 function nativeProbePrompt(execution: Execution, workspace: string) {
 	const { run, profile, planRequest } = execution
 	return [
-		`You are an independent probe tester for ${run.run_id}. Checkmate already ran the selected tests. Read the pinned entry values with ${toolName('show_target')}: give reference ${run.target_id} and instance ${run.instance_id}, exactly as written. Use its ${entryNoun(profile.entryPoints)} and only permitted operations. Never run a reset.`,
+		`You are an independent probe tester for ${run.run_id}. Checkmate already ran the selected tests. Use the pinned entries ${JSON.stringify((JSON.parse(run.request) as RunRequest).instance.entries)}. Use its ${entryNoun(profile.entryPoints)} and only permitted operations. Never run a reset.`,
 		`Make at most 10 probe actions before 75% of the run deadline. Look for boundary cases of stated requirements outside the selected tests. Record only a contradiction of a stated requirement with ${toolName('record_finding')}; use type potential_issue, empty assertionIds and the evidence in observed and reproduction.`,
 		...contextLines(execution, workspace, toolStatus(workspace, planRequest, profile)),
 		...dataLines(workspace, profile, run.run_id, JSON.parse(run.request).marker ?? `qa-${run.run_id}`),
@@ -1049,7 +1048,11 @@ async function executeStage(run: Stagework) {
 	const subject = run.work.subject
 	const execution: Execution = withStore(workspace, (store) => {
 		const row = startedRun(store, subject)
-		return { run: row, profile: runProfile(store, row), planRequest: planRequest(store, row.plan_id).request }
+		return {
+			run: row,
+			profile: runProfile(store, row),
+			planRequest: (JSON.parse(row.request) as RunRequest).planning,
+		}
 	})
 	// A run that a link began has no evidence folder yet: the link writes no file in the write of its trigger.
 	mkdirSync(join(workspace, evidenceDirectory(subject)), { recursive: true })
@@ -1150,8 +1153,8 @@ async function workerStage(run: Stagework) {
 	const { workspace, work, stage, actor, harness, launch, env, model } = run
 	const subject = work.subject
 	const { observeRule, brief } = withStore(workspace, (store) => ({
-		observeRule: stage === 'plan' ? planObserveRule(store, subject) : '',
-		brief: planBrief(store, work),
+		observeRule: stage === 'plan' ? planObserveRule(store, work) : '',
+		brief: planBrief(work),
 	}))
 	const executable = harness === 'pi' ? 'pi' : 'claude'
 	const timeoutSeconds = launch.timeoutSeconds ?? defaultTimeoutSeconds

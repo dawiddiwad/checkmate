@@ -88,8 +88,8 @@ export function noNeeds(): undefined {
 // The QA worker of qa.plan looks at the application, so it needs a slot of its instance and one account. It prepares
 // no data.
 export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
-	const { planId, instance, build } = work.input as WorkQaPlan
-	const { profile } = planRequest(store, planId).target
+	const { planId, instance, build, targetId, targetRevision: revision } = work.input as WorkQaPlan
+	const { profile } = targetRevision(store, targetId, revision)
 	return {
 		targetId: profile.targetId,
 		instanceId: instance,
@@ -98,6 +98,7 @@ export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
 		markerId: planId,
 		prepares: false,
 		reset: profile.reset,
+		rules: profile.leases ?? {},
 	}
 }
 
@@ -117,6 +118,7 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 		markerId: runId,
 		prepares: true,
 		reset: runProfile(store, run).reset,
+		rules: runProfile(store, run).leases ?? {},
 	}
 }
 
@@ -211,7 +213,7 @@ export function planComplete(store: Store, work: WorkBody) {
 function pendingDecisions(store: Store, planId: string) {
 	return one<{ count: number }>(
 		store,
-		'SELECT count(*) AS count FROM decisions WHERE plan_id = ? AND applied_revision IS NULL',
+		'SELECT count(*) AS count FROM decisions WHERE plan_id = ? AND applied_revision IS NULL AND invalidated_revision IS NULL',
 		planId
 	)!.count
 }
@@ -228,7 +230,7 @@ export function reviseCheck(store: Store, work: WorkBody) {
 		? one(
 				store,
 				`SELECT 1 FROM decisions d JOIN operations o ON o.id = d.operation_id
-			WHERE d.plan_id = ? AND d.applied_revision IS NULL
+			WHERE d.plan_id = ? AND d.applied_revision IS NULL AND d.invalidated_revision IS NULL
 				AND o.rowid <= (SELECT rowid FROM operations WHERE id = ?)`,
 				work.subject,
 				saved.id
@@ -367,7 +369,15 @@ function subjectInput(store: Store, request: QaRequest) {
 			store.workspace,
 			planTools(planned, target.profile).map((tool) => tool.name)
 		)
-		return { planId: subject, build, instance: instance.instanceId }
+		return {
+			planId: subject,
+			build,
+			instance: instance.instanceId,
+			targetId: target.profile.targetId,
+			targetRevision: target.revision,
+			entries: instance.entries,
+			planning: planned,
+		}
 	}
 	if (type === 'qa.revise') {
 		requireCondition(

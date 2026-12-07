@@ -1,6 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import type { Gap, Plan, PlanCandidate, PlanDelta, PlanPatch, PlanRequest, Profile, Result } from './types.ts'
+import type {
+	Gap,
+	Plan,
+	PlanCandidate,
+	PlanDelta,
+	PlanPatch,
+	PlanRequest,
+	Profile,
+	Result,
+	WorkQaPlan,
+} from './types.ts'
 import type { Change, Reply, Store } from './store.ts'
 import { answerQuestion } from './journal.ts'
 import { patchRules, storedRules } from './rules.ts'
@@ -10,7 +20,7 @@ import { observeFromValues } from './recipes.ts'
 import { all, canonical, completed, digest, execute, one, ulid, write } from './store.ts'
 import { decideWait, waitWorkId } from './work.ts'
 import { reviseAfterAnswer } from './links.ts'
-import { answerWait, approveWait } from './oracle.ts'
+import { currentAnswerWait, approveWait } from './oracle.ts'
 import { requireBuild, softProblems, uncoveredRequirements, unverifiedAssertions } from './contracts.ts'
 import type { PlanDraft, Test } from './contracts.ts'
 import {
@@ -222,6 +232,12 @@ export function planRequest(store: Store, planId: string) {
 	return { request, target: targetRevision(store, row.target_id, row.target_revision) }
 }
 
+export function qaPlanPin(store: Store, workId: string | undefined) {
+	const row =
+		workId && one<{ body: string }>(store, "SELECT body FROM work WHERE work_id = ? AND type = 'qa.plan'", workId)
+	return row ? (JSON.parse(row.body).input as WorkQaPlan) : undefined
+}
+
 // A target correction applies to a plan until it records its first run. The
 // saved request and plan content stay immutable so earlier work remains auditable.
 export function executionTarget(store: Store, planId: string, targetId: string, revision: number) {
@@ -274,9 +290,12 @@ function requestToolWarnings(request: PlanRequest, profile: Profile) {
 	})
 }
 
-export function showPlanRequest(store: Store, planId: string) {
-	requireActive(store, { kind: 'plan', id: planId })
-	const { request, target } = planRequest(store, planId)
+export function showPlanRequest(store: Store, planId: string, workId?: string) {
+	const pin = qaPlanPin(store, workId)
+	const { request, target } =
+		pin?.planId === planId
+			? { request: pin.planning, target: targetRevision(store, pin.targetId, pin.targetRevision) }
+			: planRequest(store, planId)
 	return completed(planId, {
 		planId,
 		target: `${target.profile.targetId}@${target.revision}`,
@@ -324,7 +343,7 @@ export function planRevision(store: Store, planId: string, revision: number | nu
 export function latestPlans(store: Store) {
 	const rows = all<{ plan_id: string; body: string }>(
 		store,
-		"SELECT plan_id, body FROM latest_plans WHERE plan_id NOT IN (SELECT record_id FROM archived_records WHERE kind = 'plan') ORDER BY plan_id"
+		'SELECT plan_id, body FROM latest_plans ORDER BY plan_id'
 	)
 	return new Map(rows.map((row) => [row.plan_id, JSON.parse(row.body) as Plan]))
 }
@@ -561,7 +580,7 @@ export function editPlan(
 			return change
 		}
 		const base = editableRevision(store, input.reference, input.expectSha256)
-		return storeEditedPlan(store, operationId, base, candidate, writer, input.rationale)
+		return storeEditedPlan(store, operationId, at, base, candidate, writer, input.rationale)
 	})
 }
 
@@ -636,7 +655,7 @@ export function patchPlan(
 		}
 		const candidate = patchedCandidate(base.plan, patch)
 		const settings = patch.request || patch.target ? editRequest(store, operationId, writer, id, patch) : undefined
-		return storeEditedPlan(store, operationId, base, candidate, writer, input.rationale, settings)
+		return storeEditedPlan(store, operationId, at, base, candidate, writer, input.rationale, settings)
 	})
 }
 
@@ -715,6 +734,7 @@ function withoutRemovedTests(
 function storeEditedPlan(
 	store: Store,
 	operationId: string,
+	at: string,
 	base: PlanRevision,
 	candidate: PlanCandidate & { tests: Array<{ id: string; requirementIds: string[] }>; gaps: Gap[] },
 	actor: string,
@@ -773,7 +793,7 @@ function storeEditedPlan(
 	draft.assumptions = plan.assumptions.filter(({ decisionId }) => !invalidated.includes(decisionId))
 	for (const { id, gap_id } of pendingDecisions(store, plan.planId)) {
 		if (!changedGaps.has(gap_id)) continue
-		execute(store, 'UPDATE decisions SET applied_revision = ? WHERE id = ?', revision, id)
+		execute(store, 'UPDATE decisions SET invalidated_revision = ? WHERE id = ?', revision, id)
 		invalidated.push(id)
 	}
 	for (const test of draft.tests) {
@@ -802,7 +822,7 @@ function storeEditedPlan(
 			approval: approval?.verdict === 'approved' ? `${plan.planId}@${plan.revision}` : null,
 			decisions: invalidated,
 		},
-		pinned: recordEffects(store, 'plan', plan.planId),
+		pinned: recordEffects(store, 'plan', plan.planId, at),
 	})
 	return change
 }
@@ -887,7 +907,7 @@ export function planRunGaps(store: Store, planId: string): RunGap[] {
 export function openPlanGaps(store: Store, plan: Plan) {
 	const pendingDecisions = all<{ id: string; gap_id: string; kind: string }>(
 		store,
-		'SELECT id, gap_id, kind FROM decisions WHERE plan_id = ? AND applied_revision IS NULL ORDER BY rowid',
+		'SELECT id, gap_id, kind FROM decisions WHERE plan_id = ? AND applied_revision IS NULL AND invalidated_revision IS NULL ORDER BY rowid',
 		plan.planId
 	).map((row) => ({ id: row.id, gapId: row.gap_id, kind: row.kind }))
 	const gaps = [
@@ -1082,7 +1102,11 @@ export function savePlan(
 	input: { planId: string; candidate: unknown; fromExploration?: true }
 ) {
 	return write(store, { actor, command: 'plan save', subject: input.planId, input }, (operationId, at) => {
-		const { request, target } = planRequest(store, input.planId)
+		const pin = qaPlanPin(store, store.work?.(at))
+		const { request, target } =
+			pin?.planId === input.planId
+				? { request: pin.planning, target: targetRevision(store, pin.targetId, pin.targetRevision) }
+				: planRequest(store, input.planId)
 		requireNoRecordWriter(store, { kind: 'plan', id: input.planId }, at)
 		requireCondition(
 			!input.fromExploration || planMode(store, input.planId) === 'exploratory',
@@ -1163,7 +1187,7 @@ function candidateWarnings(request: PlanRequest, drafted: Plan['requirements'], 
 function pendingDecisions(store: Store, planId: string) {
 	return all<DecisionRow>(
 		store,
-		'SELECT * FROM decisions WHERE plan_id = ? AND applied_revision IS NULL ORDER BY rowid',
+		'SELECT * FROM decisions WHERE plan_id = ? AND applied_revision IS NULL AND invalidated_revision IS NULL ORDER BY rowid',
 		planId
 	)
 }
@@ -1240,7 +1264,7 @@ export function answerGap(store: Store, actor: string | undefined, input: GapAns
 		const source = input.source ?? null
 		if (source !== null) requireText(source, 'source (--source)')
 		requireWellFormed(kind !== 'clarify' || source, 'A clarification needs a source (--source)')
-		const wait = answerWait(input.planId, input.gapId)
+		const wait = currentAnswerWait(store, input.planId, input.gapId)
 		const ended = decideWait(store, operationId, at, actor, 'gap answer', wait)
 		if (input.gapId.includes('/')) {
 			planRequest(store, input.planId)
@@ -1824,25 +1848,33 @@ export function planApproval(store: Store, plan: Plan, sha256: string) {
 	return approvalState(store, 'plan', `${plan.planId}@${plan.revision}`, sha256, policy)
 }
 
-export function gate(store: Store, input: GateInput) {
+export function gate(
+	store: Store,
+	input: GateInput,
+	pinned?: { target: ReturnType<typeof targetRevision>; planning: PlanRequest }
+) {
 	const reference = revisionReference(requireText(input.reference, 'plan reference'), 'plan reference')
 	requireWellFormed(reference.revision !== null, `Name the plan revision: ${reference.id}@<revision>`)
 	const revision = planRevision(store, reference.id, reference.revision)
 	const { plan } = revision
-	requireActive(store, { kind: 'plan', id: plan.planId })
-	requireActive(store, { kind: 'target', id: plan.target.targetId })
+	if (!pinned) {
+		requireActive(store, { kind: 'plan', id: plan.planId })
+		requireActive(store, { kind: 'target', id: plan.target.targetId })
+	}
 	const subject = `${plan.planId}@${plan.revision}`
-	const permanent = input.permanent ? permanentSelection(store, plan.planId, input.permanent) : null
+	const permanent = !pinned && input.permanent ? permanentSelection(store, plan.planId, input.permanent) : null
 	if (permanent) {
 		requireCondition(permanent.revision === plan.revision, `Run must use ${permanent.reference}.`)
 		requireCondition(
 			JSON.stringify(input.tests) === JSON.stringify(permanent.tests),
 			`Permanent run must select exactly the tests of ${permanent.reference}.`
 		)
-	} else latestCheck(store, plan.planId, plan.revision)
-	const target = permanent
-		? targetRevision(store, plan.target.targetId, plan.target.revision)
-		: executionTarget(store, plan.planId, plan.target.targetId, plan.target.revision)
+	} else if (!pinned) latestCheck(store, plan.planId, plan.revision)
+	const target =
+		pinned?.target ??
+		(permanent
+			? targetRevision(store, plan.target.targetId, plan.target.revision)
+			: executionTarget(store, plan.planId, plan.target.targetId, plan.target.revision))
 	const build = requireBuild(input.build)
 	const partial = requireChoice(input.partial ?? 'ready_only', partialModes, 'partial execution (--partial)')
 	const tests = index(plan.tests, 'id', 'test')
@@ -1854,7 +1886,7 @@ export function gate(store: Store, input: GateInput) {
 		input.tests === undefined && partial === 'ready_only' ? ready! : givenSelection(input.tests, tests, subject)
 	const selected = selection.tests
 	requireDataFor(
-		targetRevision(store, target.profile.targetId).profile,
+		pinned ? target.profile : targetRevision(store, target.profile.targetId).profile,
 		selected.flatMap((id) => tests.get(id)?.operations ?? []),
 		`Run ${subject}`,
 		dataFlags(store, target.profile.targetId)
@@ -1876,13 +1908,13 @@ export function gate(store: Store, input: GateInput) {
 				hints.push(`Add ${id} to --tests.`)
 			}
 	// Readiness belongs to the latest profile: setup saves a new revision when the application answers.
-	const live = targetRevision(store, plan.target.targetId)
+	const live = pinned?.target ?? targetRevision(store, plan.target.targetId)
 	if (!live.profile.readyForLiveExecution) {
 		reasons.push(`Target prerequisites are not ready: ${plan.target.targetId}@${live.revision}`)
 		hints.push(readinessHint(store, plan.target.targetId))
 	}
 	const approval = planApproval(store, plan, revision.sha256)
-	if (permanent ? approval.rejected : approval.policy === 'required' && !approval.approved) {
+	if (input.permanent ? approval.rejected : approval.policy === 'required' && !approval.approved) {
 		reasons.push(`Plan ${subject} is not approved`)
 		hints.push(`The oracle must approve ${subject}. ${status}`)
 	}
@@ -1893,9 +1925,25 @@ export function gate(store: Store, input: GateInput) {
 				hints.push(partialHint)
 			}
 	const runGaps = partial === 'wait_for_resolution' ? blockingRunGaps(store, plan.planId) : []
+	const planning = pinned?.planning ?? planRequest(store, plan.planId).request
+	const readers = observeFromValues(
+		store.workspace,
+		planTools(planning, target.profile)
+			.filter(
+				(tool) =>
+					target.profile.tools.some(
+						(declared) => declared.name === tool.name && declared.kind === tool.kind
+					) || !target.profile.tools.some((declared) => declared.name === tool.name)
+			)
+			.map(({ name }) => name)
+	)
 	for (const id of selected) {
 		const test = tests.get(id)!
 		for (const assertion of test.assertions) {
+			if (assertion.observeFrom && !readers.some(({ value }) => value === assertion.observeFrom))
+				reasons.push(
+					`Assertion ${id}.${assertion.id} has no ${assertion.observeFrom} reader on ${target.profile.targetId}@${target.revision}.`
+				)
 			if (compoundCheck(assertion.check) || combinedMatchers(assertion.expected ?? '')) {
 				reasons.push(`Assertion ${id}.${assertion.id} checks more than one value: ${assertion.check}`)
 				hints.push(

@@ -2,7 +2,9 @@ import type { RecordKey } from './record-state.ts'
 import type { Store } from './store.ts'
 import type { WorkBody } from './work.ts'
 import { requireCondition } from './contracts.ts'
-import { requireActive, recordId, setRecordWriterCheck } from './record-state.ts'
+import { requireActive, recordId, setRecordUsage, setRecordWriterCheck } from './record-state.ts'
+import { explorationState } from './explorers.ts'
+import { runningExploration } from './views.ts'
 import { all, one } from './store.ts'
 import { loadWork, workSubjects } from './work.ts'
 
@@ -35,7 +37,7 @@ export function workRecords(store: Store, body: WorkBody): RecordKey[] {
 				{ kind: 'instance', id: execution.instance_id, targetId: execution.target_id }
 			)
 	}
-	const plan = keys.find((key) => key.kind === 'plan')
+	const plan = keys.some((key) => key.kind === 'target') ? undefined : keys.find((key) => key.kind === 'plan')
 	const target = plan
 		? one<{ target_id: string }>(store, 'SELECT target_id FROM current_plan_requests WHERE plan_id = ?', plan.id)
 				?.target_id
@@ -59,6 +61,26 @@ export function workOnRecord(store: Store, key: RecordKey, at: string) {
 			: []
 	})
 }
+
+setRecordUsage(
+	(store, key, at) =>
+		workOnRecord(store, key, at)
+			.filter(({ state }) => state.state === 'requested' || state.state === 'claimed')
+			.map(({ body, state }) => ({ workId: body.workId, type: body.type, state: state.state })),
+	(store, key) => {
+		const rows = all<{ exploration_id: string }>(
+			store,
+			`SELECT exploration_id FROM explorations WHERE ${key.kind === 'plan' ? 'plan_id' : 'target_id'} = ?
+			AND (? IS NULL OR instance_id = ?)`,
+			key.targetId ?? key.id,
+			key.targetId ? key.id : null,
+			key.targetId ? key.id : null
+		)
+		return rows
+			.map(({ exploration_id }) => exploration_id)
+			.filter((id) => runningExploration.includes(explorationState(store, id)))
+	}
+)
 
 setRecordWriterCheck((store, key, at) => {
 	const own = store.work?.(at)

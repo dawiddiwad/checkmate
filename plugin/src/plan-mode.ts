@@ -57,7 +57,7 @@ export function setPlanMode(
 			reply: completed(input.planId, {
 				...data,
 				recorded: true,
-				pinned: recordEffects(store, 'plan', input.planId),
+				pinned: recordEffects(store, 'plan', input.planId, at),
 			}),
 			subjects: [`plan:${input.planId}`],
 		}

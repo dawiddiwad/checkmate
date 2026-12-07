@@ -1,4 +1,5 @@
-import type { Actions, Gap, Plan, Result } from './types.ts'
+import type { Actions, Gap, Plan, PlanRequest, Result } from './types.ts'
+import type { InstanceRecord } from './targets.ts'
 import actionSchema from '../contracts/actions.schema.json' with { type: 'json' }
 import type { Store } from './store.ts'
 import { all, canonical, completed, digest, execute, one, removeTemporaryDirectory, ulid, write } from './store.ts'
@@ -33,6 +34,7 @@ import {
 	latestPlans,
 	openRunGapReasons,
 	planRevision,
+	planRequest,
 	planRunGaps,
 	recordApproval,
 } from './plans.ts'
@@ -73,6 +75,8 @@ export type RunRow = {
 	deadline_seconds: number
 }
 export type RunRequest = {
+	instance: InstanceRecord
+	planning: PlanRequest
 	selectedTestIds: string[]
 	partialExecution: string
 	onNewBlocker: string
@@ -468,6 +472,8 @@ export function insertRun(
 	)
 	const marker = markerFor(store, runId)
 	const request: RunRequest = {
+		instance,
+		planning: planRequest(store, plan.planId).request,
 		selectedTestIds: checked.tests,
 		partialExecution: checked.partial,
 		onNewBlocker,
@@ -1332,21 +1338,29 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 			`Instance ${instance.targetId}/${instance.instanceId} is retired. Run ${input.runId} cannot resume on it.`,
 			`Finish ${input.runId} to keep its recorded results. Start a new run on an active instance.`
 		)
-		const target = targetRevision(store, run.row.target_id)
+		requireCondition(
+			!instance.build || instance.build === run.row.application_build,
+			`Instance ${instance.targetId}/${instance.instanceId} serves build ${instance.build}, not ${run.row.application_build}.`
+		)
+		const target = targetRevision(store, run.row.target_id, run.row.target_revision)
 		requireCondition(
 			target.profile.readyForLiveExecution,
 			`Target prerequisites are not ready: ${run.row.target_id}@${target.revision}`,
 			readinessHint(store, run.row.target_id)
 		)
-		const checked = gate(store, {
-			reference: `${run.plan.planId}@${run.plan.revision}`,
-			tests: run.request.selectedTestIds,
-			build: run.row.application_build,
-			instance: run.row.instance_id,
-			partial: run.request.partialExecution,
-			retestOf: run.request.retestOf,
-			...(run.request.permanent ? { permanent: run.request.permanent.reference } : {}),
-		})
+		const checked = gate(
+			store,
+			{
+				reference: `${run.plan.planId}@${run.plan.revision}`,
+				tests: run.request.selectedTestIds,
+				build: run.row.application_build,
+				instance: run.row.instance_id,
+				partial: run.request.partialExecution,
+				retestOf: run.request.retestOf,
+				...(run.request.permanent ? { permanent: run.request.permanent.reference } : {}),
+			},
+			{ target, planning: run.request.planning }
+		)
 		const outcomes = runOutcomes(store, input.runId)
 		const openTests = run.plan.tests.filter(
 			(test) => run.request.selectedTestIds.includes(test.id) && !outcomes.has(test.id)

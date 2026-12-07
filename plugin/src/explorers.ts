@@ -85,7 +85,7 @@ import {
 	verifierRepairPrompt,
 } from './briefs.ts'
 import { checkedRules, ruleSources, rulesNeeded, saveRules } from './rules.ts'
-import { dataFlags, findInstance, targetRevision } from './targets.ts'
+import { dataFlags, targetRevision } from './targets.ts'
 import { dataRules, markerFor, requireDataFor } from './resets.ts'
 import { awaitLease, leaseRules, testerLimit } from './leases.ts'
 import { bornOf, endHeld, hold } from './processes.ts'
@@ -768,7 +768,7 @@ function failureHint(launch: Launch, call: ChildCall, testerModel?: string) {
 export function entryValues(store: Store, explorationId: string) {
 	const opened = exploration(store, explorationId)
 	const profile = targetRevision(store, opened.target_id, opened.target_revision).profile
-	const instance = findInstance(store, opened.target_id, opened.instance_id)
+	const instance = opened.charter.instance
 	return profile.entryPoints.map((entry) => ({ ...entry, value: instance.entries[entry.name] ?? '' }))
 }
 
@@ -1123,8 +1123,8 @@ async function mergeReports(store: Store, actor: string, explorationId: string, 
 
 async function deriveRules(store: Store, actor: string, explorationId: string, launch: Launch, env: Env) {
 	const opened = exploration(store, explorationId)
-	if (!rulesNeeded(store, opened.plan_id)) return
-	const sources = ruleSources(store, opened.plan_id)
+	if (!rulesNeeded(store, opened.plan_id, opened.charter.planning)) return
+	const sources = ruleSources(store, opened.plan_id, opened.charter.planning)
 	const names = sources.filter((source) => source.text !== null).map((source) => source.name)
 	const session = randomUUID()
 	const call = (args: string[], prompt: string) => {
@@ -1168,7 +1168,7 @@ async function deriveRules(store: Store, actor: string, explorationId: string, l
 		},
 	}
 	write(store, { actor, command: 'explore rules', subject: explorationId, input: item }, (operationId, at) => {
-		if (checked.rules.length && rulesNeeded(store, opened.plan_id))
+		if (checked.rules.length && rulesNeeded(store, opened.plan_id, opened.charter.planning))
 			saveRules(store, operationId, opened.plan_id, checked.rules, 'derived')
 		addEvent(store, explorationId, item, operationId, at)
 		return { reply: completed(explorationId), subjects: [`exploration:${explorationId}`, `plan:${opened.plan_id}`] }

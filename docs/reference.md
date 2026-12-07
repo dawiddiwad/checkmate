@@ -1,6 +1,6 @@
 # CLI and record reference
 
-This version uses schema version 20 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
+This version uses schema version 21 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
 
 Use `checkmate --help` for the complete command list from the installed version. Add `--json` for structured output. Add `--workspace <path>` to use another project directory.
 
@@ -64,7 +64,7 @@ The prompts of the QA stage workers name the entries from the profile, for examp
 | Edit resource values    | `checkmate target resource edit <targetId> <instanceId> <kind> <resourceId>` |
 | Save a plan revision    | `checkmate plan edit <planId> --patch [--expect-sha <digest>]`               |
 
-Send a JSON object on standard input. For a profile, give the fields to change. Give `null` to remove an optional field. For an instance or resource, give the complete values. For a plan patch, use `requirements`, `tests` and `gaps` to edit by ID. Give `target` to change the pinned target profile. Give `request` to edit the title, subject, objective, context, tools, mode, build or references. The digest check uses the current revision. An edited plan needs a new approval when its policy requires one.
+Send a JSON object on standard input. For a profile, give the fields to change. Give `null` to remove an optional field. For an instance or resource, give the fields to change. For a plan patch, use `requirements`, `tests` and `gaps` to edit by ID. Give `target` to change the pinned target profile. Give `request` to edit the title, subject, objective, context, tools, mode, build or references. The digest check uses the current revision. An edited plan needs a new approval when its policy requires one.
 
 ```json
 {
@@ -76,9 +76,9 @@ Send a JSON object on standard input. For a profile, give the fields to change. 
 
 Give any array of strings for `references`. Use `--reference` once for each string on `plan open` or send the array in the plan request JSON. Plan show, plan request, briefs and reports include the strings.
 
-Use `archive` or `unarchive` after `plan`, `target`, or `target instance`. Give the same IDs as for edit. Archive keeps history and stops new work. Archiving a target keeps its plans and instances. Use `list --archived` to find records to restore.
+Use `archive` or `unarchive` after `plan`, `target`, or `target instance`. Give the same IDs as for edit. Archive keeps history, named reads, and existing Oracle waits. It stops new work. Archiving a target keeps its plans and instances. Use `list --archived` to find records to restore.
 
-Use `delete` with the same IDs to preview the cascade. Read the listed records and work files. Repeat the command with `--confirm <id>` to delete them. For an instance, repeat the instance ID. A target delete includes plans that reference the target. An instance delete includes the runs and explorations on it. If open work or a lease holds a record, the reply names the hold and the command that can end it.
+Use `delete` with the same IDs to preview the cascade. Read the listed records and work files. Repeat the command with `--confirm <id>` to delete them. For an instance, repeat the instance ID. A target delete includes plans that use it as their current target. If a plan on another target retains it in history, delete that plan first or archive the target. An instance delete includes the runs and explorations on it. If open work or a lease holds a record, the reply names the hold and the command that can end it.
 
 ## Add a project tool recipe
 

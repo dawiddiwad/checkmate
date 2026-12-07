@@ -1088,7 +1088,8 @@
 					"$ref": "identifier.schema.json"
 				},
 				"instance": {
-					"$ref": "instance.schema.json"
+					"type": "object",
+					"additionalProperties": {}
 				}
 			},
 			"required": ["targetId", "instanceId", "instance"],
@@ -1112,7 +1113,8 @@
 					"$ref": "identifier.schema.json"
 				},
 				"resource": {
-					"$ref": "resource.schema.json"
+					"type": "object",
+					"additionalProperties": {}
 				}
 			},
 			"required": ["targetId", "instanceId", "kind", "resourceId", "resource"],

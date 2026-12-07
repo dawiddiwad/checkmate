@@ -30973,6 +30973,7 @@ function toolIdentity(marker2, explorer) {
 }
 function explorerWork(store, explorationId, explorer, launch) {
   const folder = workFolder(explorationId, explorer);
+  createRecordFolder(store.workspace, workFolder(explorationId), "exploration");
   mkdirSync7(join12(store.workspace, folder), { recursive: true });
   const others = explorerNames(launch.explorers).filter((name2) => name2 !== explorer);
   const { session, dataPrefix } = launch.toolIdentities[explorer];
@@ -33308,6 +33309,7 @@ function answerNext(store, actor, explorationId, actions2, word, held2, seen = 0
     (operationId, at3) => {
       if (held2) requireLease(store, explorationId, held2);
       requireStillDue(store, explorationId, actions2, seen);
+      createRecordFolder(store.workspace, workFolder(explorationId), "exploration");
       for (const action2 of actions2) {
         writeFile(store, action2.task, action2.text.trimEnd());
         if (action2.answer) rmSync8(join14(store.workspace, action2.answer), { force: true });

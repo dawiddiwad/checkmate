@@ -2112,6 +2112,10 @@ details.menu > summary::-webkit-details-marker {
 	flex: 1;
 	min-width: 0;
 }
+.sc-notice.is-stack {
+	flex-direction: column;
+	gap: var(--space-2);
+}
 .sc-notice.is-ok {
 	background: var(--pass-soft);
 	border-color: var(--pass);
@@ -2839,6 +2843,9 @@ details.menu > summary::-webkit-details-marker {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--space-2);
+}
+.sc-h-refs {
+	flex-basis: 100%;
 }
 .sc-h-marks {
 	display: flex;
@@ -4370,6 +4377,265 @@ main a:active {
 	}
 }
 
+/* components/reference-chip.css */
+.sc-refs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.sc-ref {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-1);
+	min-height: 24px;
+	max-width: 100%;
+	padding: 0 var(--space-2);
+	border: var(--hairline) solid var(--edge-soft);
+	color: var(--ink);
+	font: 400 13px/22px var(--font-sans);
+	overflow-wrap: anywhere;
+}
+.sc-ref-link {
+	display: inline-flex;
+	align-items: baseline;
+	gap: var(--space-1);
+	color: var(--ink);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.sc-ref-link b {
+	font: 600 12px/16px var(--font-sans);
+}
+.sc-ref-link span {
+	font: 500 12px/16px var(--font-mono);
+}
+.sc-ref-text {
+	white-space: pre-wrap;
+}
+
+/* components/test-steps.css */
+.sc-test-steps {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+}
+.sc-steps {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	list-style: none;
+}
+.sc-step {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	padding: var(--space-2) var(--space-3);
+	border-left: var(--rule) solid var(--hair);
+}
+.sc-step-h {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+	font: 600 12px/16px var(--font-mono);
+}
+.sc-test-steps .checklist > .asr {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--space-2);
+}
+.sc-test-steps .checklist > .asr > .aid {
+	font: 600 12px/16px var(--font-mono);
+}
+
+/* components/list-editor.css */
+.sc-list-ed {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	min-width: 0;
+}
+.sc-list-ed-items {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	list-style: none;
+}
+.sc-list-ed-items:empty {
+	display: none;
+}
+.sc-list-ed-item {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+	padding: var(--space-3) var(--space-4);
+	background: var(--surface);
+	border: var(--hairline) solid var(--hair);
+	border-left: var(--rule) solid var(--edge);
+}
+.sc-list-ed-item:focus-within {
+	border-left-color: var(--ink);
+}
+.sc-list-ed-item .sc-list-ed-item {
+	background: var(--ground);
+}
+.sc-list-ed-h {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2);
+}
+.sc-list-ed-title {
+	font: 600 12px/16px var(--font-mono);
+}
+.sc-list-ed-btns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1);
+}
+.sc-list-ed-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: var(--space-3);
+}
+.sc-list-ed-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+}
+.sc-list-ed-item[data-fold]:not(.is-open) > .sc-list-ed-body {
+	display: none;
+}
+.sc-list-ed-toggle {
+	display: flex;
+	flex: 1;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: var(--space-2);
+	min-width: 0;
+	min-height: var(--ctl);
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--ink);
+	text-align: left;
+	cursor: pointer;
+}
+.sc-list-ed-toggle::before {
+	content: '▸';
+	color: var(--muted);
+}
+.sc-list-ed-item.is-open > .sc-list-ed-h > .sc-list-ed-toggle::before {
+	content: '▾';
+}
+.sc-list-ed-sum {
+	display: flex;
+	flex: 1;
+	flex-wrap: nowrap;
+	overflow: hidden;
+	align-items: center;
+	gap: var(--space-2);
+	min-width: 0;
+	color: var(--muted);
+	font: 400 13px/18px var(--font-sans);
+}
+.sc-list-ed-sum > * {
+	flex: none;
+}
+.sc-list-ed-sum > .sc-list-ed-sum-text {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--ink);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* components/delete-dialog.css */
+.sc-confirm.is-delete {
+	width: 560px;
+}
+.sc-delete-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	max-height: 40vh;
+	overflow: auto;
+	font: 400 13px/18px var(--font-sans);
+}
+.sc-delete-list:empty {
+	display: none;
+}
+.sc-delete-list .sc-delete-summary {
+	color: var(--ink);
+	font: 500 14px/20px var(--font-sans);
+}
+.sc-delete-list [data-delete-section='work'] ul {
+	flex-direction: column;
+}
+.sc-delete-list ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1) var(--space-3);
+	list-style: none;
+	font: 400 12px/16px var(--font-mono);
+}
+.sc-undo {
+	position: fixed;
+	z-index: 96;
+	left: 0;
+	right: 0;
+	bottom: calc(var(--bar-h) + env(safe-area-inset-bottom, 0px) + var(--bulk-h, 0px) + var(--say-h, 0px));
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--bar-h);
+	padding: var(--space-1) var(--space-4);
+	border-top: var(--hairline) solid var(--edge);
+	background: var(--surface);
+	color: var(--ink);
+	font: 500 12px/16px var(--font-mono);
+}
+.sc-undo[hidden] {
+	display: none;
+}
+.sc-check {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	font: 400 14px/20px var(--font-sans);
+}
+.sc-record-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--ctl-lg);
+	padding: var(--space-2) var(--space-4);
+	background: var(--surface);
+	border: var(--hairline) solid var(--hair);
+}
+.sc-record-row > strong {
+	font: 600 14px/20px var(--font-sans);
+}
+.sc-record-row > .sc-row-btns {
+	margin-left: auto;
+}
+.sc-record-row.is-sel {
+	background: var(--surface-2);
+	box-shadow: inset var(--bar) 0 0 var(--ink);
+}
+
 /* screens/catalogue.css */
 .catalogue-index {
 	display: flex;
@@ -4399,4 +4665,7 @@ main a:active {
 }
 .catalogue-render:has(> .sc-bar) {
 	min-height: calc(var(--bar-h) + 8px);
+}
+.catalogue-render > .sc-undo {
+	position: static;
 }

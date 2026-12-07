@@ -523,5 +523,47 @@
 		"name": "A step can name an archived environment in the draft and run start explains why it cannot use it",
 		"status": "covered",
 		"test": "A step can name an archived environment in the draft and run start explains why it cannot use it"
+	},
+	{
+		"number": 87,
+		"name": "Edit a plan test with ordered steps, environments and step assertions from the keyboard",
+		"status": "covered",
+		"test": "Edit a plan test with ordered steps, environments and step assertions from the keyboard"
+	},
+	{
+		"number": 88,
+		"name": "Edit a target profile, an instance, and a resource in place, each as its own save",
+		"status": "covered",
+		"test": "Edit a target profile, an instance, and a resource in place, each as its own save"
+	},
+	{
+		"number": 89,
+		"name": "Archive a plan with an undo notice, then restore it from the Archived view",
+		"status": "covered",
+		"test": "Archive a plan with an undo notice, then restore it from the Archived view"
+	},
+	{
+		"number": 90,
+		"name": "Delete shows the dry run, needs the exact ID, and a refused delete links to what holds it",
+		"status": "covered",
+		"test": "Delete shows the dry run, needs the exact ID, and a refused delete links to what holds it"
+	},
+	{
+		"number": 91,
+		"name": "References show each string as written with known links named, and edit in place on the plan view",
+		"status": "covered",
+		"test": "References show each string as written with known links named, and edit in place on the plan view"
+	},
+	{
+		"number": 92,
+		"name": "A failed step assertion names its step on the run, and the test card shows the step environment",
+		"status": "covered",
+		"test": "A failed step assertion names its step on the run, and the test card shows the step environment"
+	},
+	{
+		"number": 93,
+		"name": "A plan with only a request opens its editor with E and saves the request",
+		"status": "covered",
+		"test": "A plan with only a request opens its editor with E and saves the request"
 	}
 ]

@@ -37,6 +37,10 @@ import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
 import { statusCounts, statusMark } from '../components/status-mark.ts'
 import { jumpLinks } from '../components/tabs.ts'
+import { referenceList } from '../components/reference-chip.ts'
+import { testSteps } from '../components/test-steps.ts'
+import { recordAction, recordForm, recordRow } from '../record-form.ts'
+import { referencesEditor } from './plan-edit.ts'
 import { emptyState, gapPanel, heldNotice, recordPanel, verdictPanel } from '../forms.ts'
 import { costText, glyph, hasMetadata, html, join, metadataList, plural, short, time, words } from '../html.ts'
 import { loopState, runStatus } from '../lists.ts'
@@ -88,7 +92,12 @@ export function testCard(detail: Detail, test: Test, remove: Html | '' = '') {
 			${statusMark({ state: test.readiness })}
 			<a class="id" href="#${test.id}">${test.id}</a>
 			<h3>${test.title}</h3>
-			<span class="count">${test.capability} · ${plural(test.assertions.length, 'assertion')}</span>
+			<span class="count"
+				>${test.capability} ·
+				${plural(testAssertions(test).length, 'assertion')}${
+					test.steps?.length ? ` · ${plural(test.steps.length, 'step')}` : ''
+				}</span
+			>
 		</header>
 		<div class="test-b">
 			${facts({
@@ -110,33 +119,14 @@ export function testCard(detail: Detail, test: Test, remove: Html | '' = '') {
 						'Operations',
 						test.operations.length > 0 && html`<span class="sc-mono">${test.operations.join(', ')}</span>`,
 					],
-					[
-						'Steps',
-						Boolean(test.steps?.length) &&
-							html`<ul class="sc-plain">
-								${test.steps?.map((step) => html`<li>${step.id} ${step.body}</li>`)}
-							</ul>`,
-					],
-					['Body', test.body],
 					['Metadata', hasMetadata(test.metadata) && metadataList(test.metadata)],
 				],
 			})}
+			${testSteps({ testId: test.id, body: test.body, steps: test.steps, assertions: test.assertions })}
 		</div>
 		${
 			testAssertions(test).length
-				? html`<ul class="checklist" aria-label="Assertions of ${test.id}">
-						${testAssertions(test).map(
-							(assertion) =>
-								html`<li class="asr" id="${test.id}.${assertion.id}">
-									<span class="box" aria-hidden="true"></span>
-									<span class="aid"
-										>${assertion.stepId ? `${assertion.stepId}.` : ''}${assertion.id}</span
-									>
-									<span class="check">${assertion.check}</span>
-									<span class="sc-chip">${words(assertion.checkKind)}</span>
-								</li>`
-						)}
-					</ul>`
+				? ''
 				: html`<p class="test-note">No assertions yet. A blocking gap must be answered first.</p>`
 		}
 		${remove}
@@ -821,7 +811,7 @@ function testsTable(detail: Detail) {
 					test.gapIds.length && test.readiness === 'blocked'
 						? statusMark({ state: 'blocking', label: `waits on ${test.gapIds.join(', ')}` })
 						: statusMark({ state: test.readiness }),
-					{ content: plural(test.assertions.length, 'check'), attrs: { class: 'is-muted' } },
+					{ content: plural(testAssertions(test).length, 'check'), attrs: { class: 'is-muted' } },
 				],
 			})
 		),
@@ -854,6 +844,46 @@ function questionsSection(planId: string, detail: Detail, found: PlanContext, pl
 	return place === 'work'
 		? section('questions', 'Questions', open, body, 'questions')
 		: recordSection('questions', 'Questions', all, body, false, 'questions')
+}
+
+function referencesSection(context: Context, detail: Detail, latest: boolean) {
+	const references = detail.plan.references ?? []
+	const subject = `${detail.planId}@${detail.revision}`
+	const editor = latest
+		? recordForm({
+				context,
+				kind: 'references',
+				id: 'references-edit',
+				label: `References of ${subject}`,
+				action: '/records/plan/edit',
+				input: { reference: subject, expectSha256: detail.sha256 },
+				next: `/plans/${subject}`,
+				body: referencesEditor('refs', references),
+				save: 'Save references',
+			})
+		: ''
+	return fold({
+		key: 'section:references',
+		title: 'References',
+		headingId: 'references-h',
+		bodyId: 'references',
+		count: references.length,
+		row: true,
+		body: html`${referenceList(references) || html`<p class="sc-empty is-line">No reference yet.</p>`} ${editor}`,
+	})
+}
+
+function lifecycleRow(planId: string) {
+	return recordRow({
+		key: 'record:lifecycle',
+		label: 'Archive or delete',
+		title: 'Archive or delete',
+		note: `Archive hides ${planId} and stops new work. Delete removes it for good.`,
+		actions: [
+			recordAction({ action: 'archive', kind: 'plan', id: planId, after: '/', n: 1 }),
+			recordAction({ action: 'delete', kind: 'plan', id: planId, after: '/', n: 2 }),
+		],
+	})
 }
 
 export function planPage(
@@ -896,7 +926,9 @@ export function planPage(
 	const approving = detail.approval.state === 'pending' || detail.approval.state === 'rejected'
 	const versions = planHistory(store, planId).length
 	const actions = html`${downloadMenu({ label: 'Export', base: `/plans/${subject}/export`, note: 'The HTML export is print-ready. Open it and print to PDF.' })}
-	${latest ? formButton({ label: 'Edit plan', href: `/plans/${subject}/edit`, inline: true, attrs: { 'data-edit-key': true } }) : ''}`
+	${latest ? formButton({ label: 'Edit plan', href: `/plans/${subject}/edit`, inline: true, attrs: { 'data-edit-key': true } }) : ''}
+	${recordAction({ action: 'archive', kind: 'plan', id: planId, after: '/' })}
+	${recordAction({ action: 'delete', kind: 'plan', id: planId, after: '/' })}`
 	const editLink = (hash: string) =>
 		latest ? html`<a class="sc-h-link" href="/plans/${subject}/edit#${hash}">Edit</a>` : ''
 	const rules = ruleBoard(review).rows.filter((row) => row.id !== outside).length
@@ -934,6 +966,7 @@ export function planPage(
 			sub: null,
 			meta,
 			actions,
+			references: referenceList(plan.references ?? []),
 		})}
 		${nextLine(store, context, subject, plan.gaps, review, found)} ${tabs}
 		<div data-region="banners">
@@ -1003,7 +1036,7 @@ export function planPage(
 						found.explorations.some((item) => item.running),
 						'explorations'
 					)}
-					${linksSection(store, planId)}
+					${linksSection(store, planId)} ${referencesSection(context, detail, latest)}
 					${recordSection(
 						'history',
 						'Versions',
@@ -1013,6 +1046,7 @@ export function planPage(
 						'history'
 					)}
 				</div>
+				${lifecycleRow(planId)}
 			</section>
 			<p class="sc-note" data-region="plan-cost">
 				Total cost ${cost.costUsd === null ? '—' : costText(cost.costUsd, cost.costPartial)}
@@ -1105,7 +1139,14 @@ export function requestPage(store: Store, context: Context, planId: string): Pag
 			${found.status.why.map((line) => html`<p>${line}</p>`)}
 			${found.status.next.map((line) => html`<code>${line}</code>`)}
 		</section>`
-	const body = html`${heading({ title: planId, sub: request.objective, meta })} ${planBanner([], review)} ${next}
+	const actions = formButton({
+		label: 'Edit request',
+		href: `/plans/${planId}/request/edit`,
+		inline: true,
+		attrs: { 'data-edit-key': true },
+	})
+	const body = html`${heading({ title: planId, sub: request.objective, meta, actions, references: referenceList(request.references ?? []) })}
+		${planBanner([], review)} ${next}
 		${jumpLinks({
 			links: [
 				{ href: '#request', label: 'Request' },

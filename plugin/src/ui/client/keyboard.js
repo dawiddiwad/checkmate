@@ -24,6 +24,7 @@ import {
 } from './navigation.js'
 import { canChoose } from './navigator.js'
 import { pageForm, pageFormKey } from './page-form.js'
+import { recordKeys } from './records.js'
 import { body, chatPage, chatView, review, state } from './page-state.js'
 import { extend, toggleSelect } from './picks.js'
 import { setSay, showHints, tell } from './status-bar.js'
@@ -157,7 +158,7 @@ export const keyTable = [
 	{
 		cap: 'E',
 		caps: ['E'],
-		help: 'Edit the plan, when the page shows Edit plan.',
+		help: 'Edit the record of the page: the plan, the request of a plan with no revision yet, or the target. The page shows the Edit button.',
 		test: (event) => event.key === 'e' && plain(event),
 		run: () => (editLink() ? location.assign(editLink().href) : tell('Nothing to edit here.')),
 		hint: () => null,
@@ -195,7 +196,7 @@ function keyCaps(caps) {
 function keysTable() {
 	const row = (entry) =>
 		`<tr><th scope="row"><span class="sc-keyset">${keyCaps(entry.caps)}</span></th><td>${entry.help}</td></tr>`
-	return `<table class="sc-table sc-keys-table">${keyTable.map(row).join('')}<tr><th scope="row" colspan="2" class="sc-keys-sub">In a text field</th></tr>${fieldTable.map(row).join('')}</table><p class="sc-note">Tab and Shift+Tab move between the regions: the navigator, the list, the record, and the status bar. The navigator and the list each keep one stop at the highlighted row, so Tab returns to the same row. Inside a region the arrows move. Each action also works with the mouse.</p>`
+	return `<table class="sc-table sc-keys-table">${keyTable.map(row).join('')}<tr><th scope="row" colspan="2" class="sc-keys-sub">In a text field</th></tr>${fieldTable.map(row).join('')}<tr><th scope="row" colspan="2" class="sc-keys-sub">In an edit form and after an archive</th></tr>${recordKeys.map(row).join('')}</table><p class="sc-note">Tab and Shift+Tab move between the regions: the navigator, the list, the record, and the status bar. The navigator and the list each keep one stop at the highlighted row, so Tab returns to the same row. Inside a region the arrows move. Each action also works with the mouse.</p>`
 }
 
 export function typingIn(target) {

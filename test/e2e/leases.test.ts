@@ -529,23 +529,31 @@ test('L4: an expired claim with a prepare hook, a process record, or an owed cle
 test('L5: the oldest waiting request is decided first — a request that asks again first still waits behind the older one.', async ({
 	t,
 }) => {
-	const { ok, explore, claim, lease, granted } = await leased(t, reset)
+	// Queue order depends only on the slot. There is no prepare hook to start or recover.
+	const { app, ok, explore, claim, granted } = await leased(t, [
+		'--data',
+		'environment',
+		'--policy',
+		'The fixture keeps no records.',
+	])
+	await ok('target', 'instance', 'replace', 'shop', 'local', '--entry', `web=${app.baseUrl}`, '--slots', '1')
 	const a = await explore('p1')
 	const b = await explore('p2')
 	const c = await explore('p3')
-	await granted(await claim(a.workId))
-	const bToken = await claim(b.workId)
-	const cToken = await claim(c.workId)
-	assert.equal((await lease(bToken)).body.lease, 'waiting')
-	const third = await lease(cToken)
-	assert.deepEqual([third.body.lease, third.body.position], ['waiting', 2])
-	assert.deepEqual(third.body.waitsFor, [`Work ${b.workId} asked first and waits.`])
+	granted(claim(a.workId))
+	const bToken = claim(b.workId)
+	const cToken = claim(c.workId)
+	const request = (token: string) => ok('lease', 'request', '--token', token)
+	assert.equal((await request(bToken)).lease, 'waiting')
+	const third = await request(cToken)
+	assert.deepEqual([third.lease, third.position], ['waiting', 2])
+	assert.deepEqual(third.waitsFor, [`Work ${b.workId} asked first and waits.`])
 	await ok('work', 'cancel', a.workId, '--reason', 'Done.')
-	const again = await lease(cToken)
-	assert.deepEqual([again.body.lease, again.body.position], ['waiting', 2])
-	await granted(bToken)
-	const behind = await lease(cToken)
-	assert.deepEqual(behind.body.waitsFor, [
+	const again = await request(cToken)
+	assert.deepEqual([again.lease, again.position], ['waiting', 2])
+	granted(bToken)
+	const behind = await request(cToken)
+	assert.deepEqual(behind.waitsFor, [
 		`Work ${b.workId} holds a slot of shop/local. Wait for the work, or stop it: checkmate work cancel ${b.workId} --reason "<why>".`,
 	])
 })

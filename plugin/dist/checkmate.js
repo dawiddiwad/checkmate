@@ -18310,6 +18310,9 @@ function markerFor(store, id2) {
   execute(store, "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", "markerNonce", created);
   return `qa-${created}-${id2}`;
 }
+function runMarker(store, runId, index2 = 0) {
+  return markerFor(store, `run-${runId}-env-${index2}`);
+}
 function requireDataFor(profile, operations, subject, flags) {
   const changing = operations.filter(changesData);
   requireCondition(
@@ -25793,10 +25796,7 @@ function decideRequest(store, body, claim3, operationId, at3) {
   return heldReply(store, body, held2, need, true, operationId, at3);
 }
 function grantGroup(store, body, need, rows3, rules, grants, slots, limitAt, operationId, at3) {
-  const marker2 = markerFor(
-    store,
-    need.environmentIndex === void 0 ? need.markerId : `${body.workId}-${rows3[0].claim}-env-${need.environmentIndex}`
-  );
+  const marker2 = need.environmentIndex === void 0 ? markerFor(store, need.markerId) : runMarker(store, need.markerId, need.environmentIndex);
   const { reset } = need;
   const factory = need.prepares && reset?.owner === "factory";
   const prepare2 = need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null;
@@ -26339,9 +26339,11 @@ function runLeaseReason(store, run2, workId) {
     return void 0;
   return `Run ${runId} is on ${targetId}/${instanceId}, which requires a ready lease. A test of the run is recorded only under a claim that holds that lease.`;
 }
-function testedRun(store, runId, at3) {
+function testedRun(store, runId, at3, closingInterruptedTest = false) {
   const run2 = startedRun(store, runId, at3);
-  const reason = runLeaseReason(store, run2, store.work?.(at3));
+  const workId = store.work?.(at3);
+  if (!closingInterruptedTest) requireRunResume(store, runId, run2.request, workId);
+  const reason = runLeaseReason(store, run2, workId);
   requireCondition(
     reason === void 0,
     reason ?? "",
@@ -26395,6 +26397,23 @@ function refuseEarlyDeadline(store, row2, at3) {
 }
 function currentAttempt(store, runId) {
   return one(store, "SELECT max(attempt) AS attempt FROM run_attempts WHERE run_id = ?", runId).attempt;
+}
+function requireRunResume(store, runId, request3, workId) {
+  const previous = one(
+    store,
+    `SELECT work_id FROM work WHERE type = 'qa.execute' AND subject = ?
+		AND body ->> '$.input.attempt' = ? ORDER BY rowid DESC LIMIT 1`,
+    runId,
+    currentAttempt(store, runId)
+  );
+  if (!previous || previous.work_id === workId) return;
+  const closed = runOutcomes(store, runId);
+  const unfinished = request3.selectedTestIds.filter((testId) => !closed.has(testId));
+  requireCondition(
+    !unfinished.length,
+    `Work ${previous.work_id} ended before ${unfinished.join(", ")} finished in run ${runId}.`,
+    `Run checkmate run resume ${runId}.`
+  );
 }
 function runOutcomes(store, runId) {
   const rows3 = all(
@@ -26582,7 +26601,7 @@ function insertRun(store, operationId, at3, actor, input, permanent, findingsOf)
     store.workspace,
     targetRevision(store, plan.target.targetId, plan.target.revision).profile.tools.map((tool) => tool.name)
   );
-  const marker2 = markerFor(store, runId);
+  const marker2 = runMarker(store, runId);
   const request3 = {
     instance,
     planning: planRequest(store, plan.planId).request,
@@ -26956,7 +26975,8 @@ function checkAssertion(store, actor, input) {
 function closeTest(store, actor, input) {
   let files3 = [];
   const reply2 = write(store, { actor, command: "run close", subject: input.runId, input }, (operationId, at3) => {
-    const run2 = testedRun(store, input.runId, at3);
+    const closingInterruptedTest = !input.stepId && (input.outcome === "blocked" || input.outcome === "error");
+    const run2 = testedRun(store, input.runId, at3, closingInterruptedTest);
     if (run2.request.permanent && input.outcome === void 0) requirePermanentSelection(store, input.runId);
     const test = selectedTest(run2, input.testId);
     requireOpen(store, input.runId, test.id);
@@ -27481,19 +27501,11 @@ function resumeRun(store, actor, input) {
         },
         subjects: []
       };
-    const attempt = currentAttempt(store, input.runId) + 1;
-    execute(
-      store,
-      "INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, ?, ?, ?)",
-      input.runId,
-      attempt,
-      at3,
-      actor2
-    );
+    let attempt = currentAttempt(store, input.runId);
     for (const testId of stalled) {
       const test = selectedTest(run2, testId);
-      skipOpenSteps(store, operationId, input.runId, test, reason);
       requireOpen(store, input.runId, testId);
+      skipOpenSteps(store, operationId, input.runId, test, reason);
       execute(
         store,
         "INSERT INTO outcomes (run_id, test_id, attempt, outcome, reason, recorded_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -27506,8 +27518,20 @@ function resumeRun(store, actor, input) {
         operationId
       );
     }
+    const replay = openTests2.filter((test) => !stalled.includes(test.id));
+    if (replay.length) {
+      attempt += 1;
+      execute(
+        store,
+        "INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, ?, ?, ?)",
+        input.runId,
+        attempt,
+        at3,
+        actor2
+      );
+    }
     const results = runAssertions(store, input.runId);
-    const tests = openTests2.filter((test) => !stalled.includes(test.id)).map((test) => ({
+    const tests = replay.map((test) => ({
       testId: test.id,
       recorded: testAssertions(test).filter((assertion) => results.has(`${test.id}.${assertion.id}`)).length,
       assertions: testAssertions(test).filter((assertion) => !results.has(`${test.id}.${assertion.id}`))
@@ -27518,7 +27542,7 @@ function resumeRun(store, actor, input) {
         attempt,
         toolSession: run2.row.tool_session,
         deadlineSeconds: run2.row.deadline_seconds,
-        deadline: new Date(Date.parse(at3) + run2.row.deadline_seconds * 1e3).toISOString(),
+        deadline: runClock(store, run2.row, at3).deadline,
         evidenceDirectory: evidenceDirectory(input.runId),
         closed: stalled,
         tests
@@ -37001,20 +37025,25 @@ function stepLines(execution, workspace2, test, text3) {
   for (const binding of environments2.filter(({ index: index2 }) => index2 !== 0)) {
     const { profile, planRequest: planRequest2, session, tools, environment, variables, index: index2, grant, suffix } = binding;
     const use = Object.keys(variables).map((name2) => `${name2}="$CHECKMATE_STEP_${index2}_${name2}"`).join(" ");
-    const recipeFiles2 = recipeFilesFor(workspace2, tools);
+    const recipes2 = recipesFor(workspace2, tools);
+    const cliTools = recipes2.filter(({ kind }) => kind === "cli").map(({ name: name2 }) => name2);
+    const recipeFiles2 = recipeFilesFor(workspace2, cliTools);
+    const instructions = recipes2.flatMap((recipe) => {
+      const render = (line) => filled(line, session).replaceAll(
+        `mcp__${serverName(recipe)}__`,
+        `mcp__${serverName(recipe)}${suffix}__`
+      );
+      return [
+        ...recipe.kind === "mcp" ? (recipe.usage ?? []).map(render) : [],
+        ...recipe.delegatedInstruction ? [render(recipe.delegatedInstruction)] : []
+      ];
+    });
     steps3.push(
       [
         `Environment ${environmentId(environment)}.`,
         `Tools: ${toolStatus(workspace2, planRequest2, profile, suffix).join(", ")}.`,
         ...recipeFiles2.length ? [`Read the usage field of the recipe: ${recipeFiles2.join(", ")}.`] : [],
-        ...recipesFor(workspace2, tools).flatMap(
-          (recipe) => recipe.delegatedInstruction ? [
-            filled(recipe.delegatedInstruction, session).replaceAll(
-              `mcp__${serverName(recipe)}__`,
-              `mcp__${serverName(recipe)}${suffix}__`
-            )
-          ] : []
-        ),
+        ...instructions,
         ...use ? [`For CLI commands in this environment, pass ${use} before the command.`] : [],
         ...dataLines(workspace2, profile, run2.run_id, grant?.marker ?? ""),
         ...leaseLines(workspace2, execution, test.id, environment)
@@ -37939,6 +37968,7 @@ function subjectInput(store, request3) {
     return { planId: subject };
   }
   const run2 = startedRun2(store, subject);
+  requireRunResume(store, subject, JSON.parse(run2.request));
   requireCurrentAuthentication(store, run2);
   requirePermanentSelection(store, subject);
   return { runId: subject, attempt: currentAttempt(store, subject) };

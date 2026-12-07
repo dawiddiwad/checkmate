@@ -748,7 +748,7 @@ test('A qa.execute work waits under its claim while another work holds the slot 
 	assert.ok(steps.includes('granted'), JSON.stringify(steps))
 	assert.ok(steps.includes('preparing') && steps.includes('prepared'), JSON.stringify(steps))
 	const resets = readFileSync(join(workspace, 'resets.log'), 'utf8').trim().split('\n')
-	assert.match(resets[0], new RegExp(`^hook qa-.+-${requested.workId}-1-env-0$`), resets.join('\n'))
+	assert.match(resets[0], /^hook qa-.+-run-run-1-env-0$/, resets.join('\n'))
 })
 
 test('A qa.execute work names its leased account in the brief of each tester; with no free account of a required kind the work fails as resource_unavailable.', async ({
@@ -889,7 +889,7 @@ test('A run that a person drives by hand on a target with a reset command record
 		lines.join('\n')
 	)
 	assert.ok(
-		lines.every((line, index) => line.endsWith(`-${index < 4 ? requested.workId : again.workId}-1-env-0`)),
+		lines.every((line) => line.endsWith('-run-run-1-env-0')),
 		lines.join('\n')
 	)
 })

@@ -15,6 +15,7 @@ import {
 	hookOwner,
 	hookSeconds,
 	markerFor,
+	runMarker,
 	openHooks,
 	owe,
 	owedCleanups,
@@ -1202,12 +1203,10 @@ function grantGroup(
 	operationId: string,
 	at: string
 ) {
-	const marker = markerFor(
-		store,
+	const marker =
 		need.environmentIndex === undefined
-			? need.markerId
-			: `${body.workId}-${rows[0].claim}-env-${need.environmentIndex}`
-	)
+			? markerFor(store, need.markerId)
+			: runMarker(store, need.markerId, need.environmentIndex)
 	const { reset } = need
 	const factory = need.prepares && reset?.owner === 'factory'
 	const prepare: FrozenPrepare | null =

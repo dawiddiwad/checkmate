@@ -32,7 +32,7 @@ export type WriteTarget = { command: string; subject: string; input?: unknown; a
 export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '23'
+const schemaVersion = '24'
 
 export class WorkspaceSchemaError extends Error {}
 

@@ -21,6 +21,7 @@ import {
 	beginRun,
 	checkAssertion,
 	closeTest,
+	currentAttempt,
 	finishRun,
 	recordFinding,
 	recordGap,
@@ -34,6 +35,7 @@ import { runTest } from './modes.ts'
 import { explorationReport, explorationStatus, startFollow, waitExploration } from './explorers.ts'
 import { nextActions, pauseRun, stepDone, stepsStarted } from './agents.ts'
 import { dataRules } from './resets.ts'
+import { testMarker } from './test-environment.ts'
 import { toolName } from './tool-names.ts'
 import {
 	cancelWork,
@@ -186,7 +188,7 @@ const handlers: {
 				dataRules: dataRules(
 					store.workspace,
 					profile.reset,
-					grant?.marker ?? run.request.marker ?? run.row.run_id,
+					grant?.marker ?? testMarker(run.request.marker, 0, currentAttempt(store, input.runId)),
 					grant?.facts
 				),
 			}

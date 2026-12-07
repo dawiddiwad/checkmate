@@ -1,4 +1,4 @@
-import { environmentId, testEnvironments } from './test-environment.ts'
+import { environmentId, testEnvironments, testMarker } from './test-environment.ts'
 import type { Reply, Store } from './store.ts'
 import type { Profile, WorkQaExecute, WorkQaPlan, WorkQaSetup } from './types.ts'
 import type { WorkBody } from './work.ts'
@@ -111,7 +111,7 @@ export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
 // no grant continues on data that a cleanup removed. The data reset is the one of the profile that the run is
 // pinned to.
 export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
-	const { runId } = work.input as WorkQaExecute
+	const { runId, attempt } = work.input as WorkQaExecute
 	const run = one<RunRow>(store, 'SELECT * FROM runs WHERE run_id = ?', runId)
 	requireCondition(run, `Unknown run: ${runId}.`)
 	const { request, plan } = runState(store, runId)
@@ -121,7 +121,7 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 		build: run.application_build,
 		testers: 1,
 		markerId: runId,
-		marker: request.marker,
+		marker: testMarker(request.marker, 0, attempt),
 		prepares: true,
 		reset: runProfile(store, run).reset,
 		rules: request.leaseRules,
@@ -139,7 +139,7 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 						build: pinned.build,
 						testers: 1,
 						markerId: runId,
-						marker: `${request.marker}-env-${index}`,
+						marker: testMarker(request.marker, index, attempt),
 						prepares: true,
 						reset: profile.reset,
 						rules: profile.leases ?? {},

@@ -30,6 +30,7 @@ import {
 	addEvent as addWorkEvent,
 	endLostProcesses,
 	hostSessionState,
+	insertCancel,
 	insertWork,
 	liveClaim,
 	loadWork,
@@ -1517,21 +1518,25 @@ export function releaseResources(store: Store, actor: string | undefined, input:
 		{ actor, command: 'lease release', subject: workId ?? 'work', input: {} },
 		(operationId, at) => {
 			const { body, claim } = liveClaim(store, input.token, new Date(at))
-			const released = releaseRows(
-				store,
-				claimLeases(store, body.workId, claim.attempt),
-				'released',
-				operationId,
-				at
-			)
+			const rows = claimLeases(store, body.workId, claim.attempt)
+			const ended = body.type === 'qa.execute'
+			const released = ended
+				? rows.filter((lease) => !lease.released && !lease.refused).length
+				: releaseRows(store, rows, 'released', operationId, at)
+			if (ended)
+				insertCancel(store, operationId, at, claim.consumer, {
+					workId: body.workId,
+					reason: 'The tester released the leases.',
+				})
 			return {
 				reply: completed(body.workId, {
 					workId: body.workId,
 					claim: claim.attempt,
 					released,
-					recorded: released > 0,
+					recorded: ended || released > 0,
+					...(ended ? { state: 'cancelled' } : {}),
 				}),
-				subjects: released ? [...workSubjects(body), leasesSubject] : [],
+				subjects: ended || released ? [...workSubjects(body), leasesSubject] : [],
 			}
 		}
 	)

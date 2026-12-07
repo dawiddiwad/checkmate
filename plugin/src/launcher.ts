@@ -1,5 +1,5 @@
 import { createRecordFolder } from './record-folders.ts'
-import { environmentId, testEnvironments, type TestEnvironment } from './test-environment.ts'
+import { environmentId, testEnvironments, testMarker, type TestEnvironment } from './test-environment.ts'
 import type { Status, Store } from './store.ts'
 import type { Profile } from './types.ts'
 import type { Test } from './contracts.ts'
@@ -46,6 +46,7 @@ import {
 } from './tool-servers.ts'
 import {
 	closeTest,
+	currentAttempt,
 	deadlineShare,
 	evidenceDirectory,
 	recordFinding,
@@ -507,7 +508,7 @@ function executionEnvironments(workspace: string, execution: Execution, testId?:
 					grant,
 					variables: {
 						...testerEnvironment(workspace, session, tools, primary),
-						...(!primary && grant ? { CHECKMATE_MARKER: grant.marker } : {}),
+						CHECKMATE_MARKER: testMarker(request.marker, index, execution.attempt),
 					},
 				},
 			]
@@ -541,14 +542,30 @@ function leaseLines(workspace: string, execution: Execution, testId?: string, en
 	return withStore(workspace, (store) => runLeaseRules(store, { ...execution.claim, ...pinned }, testId))
 }
 
-function executionMarker(workspace: string, execution: Execution, test?: Test, stepId?: string) {
-	const request = JSON.parse(execution.run.request) as RunRequest
-	const environment =
-		(test && stepId ? request.environments[test.id]?.[stepId] : undefined) ?? request.defaultEnvironment
-	return (
-		withStore(workspace, (store) => grantContext(store, { ...execution.claim, ...environment })?.marker) ??
-		request.marker
+function executionMarker(execution: Execution, test?: Test, stepId?: string) {
+	const { defaultEnvironment, environments, marker } = JSON.parse(execution.run.request) as RunRequest
+	const environment = (test && stepId ? environments[test.id]?.[stepId] : undefined) ?? defaultEnvironment
+	const index = testEnvironments(defaultEnvironment, environments).findIndex(
+		(item) => environmentId(item) === environmentId(environment)
 	)
+	return testMarker(marker, index, execution.attempt)
+}
+
+function prerequisiteMarkers(workspace: string, execution: Execution, test: Test) {
+	if (!test.dependsOn.length) return []
+	const { run } = execution
+	const { defaultEnvironment, environments, marker } = JSON.parse(run.request) as RunRequest
+	const allEnvironments = testEnvironments(defaultEnvironment, environments)
+	const outcomes = withStore(workspace, (store) => runOutcomes(store, run.run_id))
+	return test.dependsOn.flatMap((id) => {
+		const outcome = outcomes.get(id)
+		if (outcome?.outcome !== 'passed') return []
+		return testEnvironments(defaultEnvironment, environments, id).map((environment) => {
+			const key = environmentId(environment)
+			const index = allEnvironments.findIndex((item) => environmentId(item) === key)
+			return `Prerequisite ${id} used data prefix ${testMarker(marker, index, outcome.attempt)}-${id} in ${key}.`
+		})
+	})
 }
 
 function dataLines(workspace: string, profile: Profile, runId: string, marker: string, facts?: string) {
@@ -572,6 +589,7 @@ function lastRefusal(store: Store, stage: Stage, workId: string): string | null 
 
 type Execution = {
 	run: RunRow
+	attempt: number
 	profile: Profile
 	planRequest: PlanRequest
 	claim: Pick<ClaimInstance, 'workId' | 'claim'>
@@ -972,9 +990,9 @@ function testPrompt(
 	const runId = run.run_id
 	const tools = toolStatus(workspace, planning, profile)
 	// The plan names the run marker as {{marker}}; the child sees this run's marker.
-	const marker = executionMarker(workspace, execution)
+	const marker = executionMarker(execution)
 	const text = (value: string, stepId?: string) =>
-		value.replaceAll('{{marker}}', stepId ? executionMarker(workspace, execution, test, stepId) : marker)
+		value.replaceAll('{{marker}}', stepId ? executionMarker(execution, test, stepId) : marker)
 	return [
 		`This is a delegated Checkmate execute step. Record the result of test ${test.id} only. Do not run other tests. Do not run run gate, run begin, or run finish.`,
 		`Checkmate commands: ${cli} <command>. Run them from the workspace.`,
@@ -986,6 +1004,7 @@ function testPrompt(
 		...rejections,
 		...leaseLines(workspace, execution, test.id),
 		`Your unique prefix for this test is ${marker}-${test.id}. Start the name of every record you create with it, and never create two records with the same name in one run. A duplicate that you created is your data, not an app defect.`,
+		...prerequisiteMarkers(workspace, execution, test),
 		`Body: ${text(test.body)}`,
 		...(test.steps?.length
 			? [
@@ -1028,15 +1047,16 @@ function pinned(entryPoints: Profile['entryPoints']) {
 
 function nativeTestPrompt(execution: Execution, workspace: string, test: Test, rejections: string[]) {
 	const { run, profile, planRequest } = execution
-	const marker = executionMarker(workspace, execution)
+	const marker = executionMarker(execution)
 	const text = (value: string, stepId?: string) =>
-		value.replaceAll('{{marker}}', stepId ? executionMarker(workspace, execution, test, stepId) : marker)
+		value.replaceAll('{{marker}}', stepId ? executionMarker(execution, test, stepId) : marker)
 	const requests = assertionRequests(test, text)
 	return [
 		`You are an independent tester. Run ${test.id} only, from stored run ${run.run_id}. Read it with ${toolName('read_run')} {includePlan: true, tests: ["${test.id}"]}. The reply has the default ${pinned(profile.entryPoints)} and the pinned step environments. Use only those entry values. Never run a reset.`,
 		...rejections,
 		...leaseLines(workspace, execution, test.id),
 		`Use the prefix ${marker}-${test.id} for names you create in the default environment.`,
+		...prerequisiteMarkers(workspace, execution, test),
 		...stepLines(execution, workspace, test, text),
 		...(test.steps?.length
 			? [
@@ -1064,7 +1084,7 @@ function nativeProbePrompt(execution: Execution, workspace: string) {
 		`You are an independent probe tester for ${run.run_id}. Checkmate already ran the selected tests. Use the pinned entries ${JSON.stringify((JSON.parse(run.request) as RunRequest).instance.entries)}. Use its ${entryNoun(profile.entryPoints)} and only permitted operations. Never run a reset.`,
 		`Make at most 10 probe actions before 75% of the run deadline. Look for boundary cases of stated requirements outside the selected tests. Record only a contradiction of a stated requirement with ${toolName('record_finding')}; use type potential_issue, empty assertionIds and the evidence in observed and reproduction.`,
 		...contextLines(execution, workspace, toolStatus(workspace, planRequest, profile)),
-		...dataLines(workspace, profile, run.run_id, executionMarker(workspace, execution)),
+		...dataLines(workspace, profile, run.run_id, executionMarker(execution)),
 		...leaseLines(workspace, execution),
 		`Return only {"status":"completed","subject":"${run.run_id}","reasons":[]}.`,
 	].join('\n\n')
@@ -1118,7 +1138,7 @@ async function runChild(
 					CHECKMATE_TOOL_ROLE: role,
 					CHECKMATE_TOOL_SUBJECT: execution.run.run_id,
 					CHECKMATE_TOOL_TEST: testId,
-					CHECKMATE_MARKER: executionMarker(workspace, execution),
+					CHECKMATE_MARKER: executionMarker(execution),
 				},
 			})
 		)
@@ -1193,6 +1213,7 @@ async function executeStage(run: Stagework) {
 		const row = startedRun(store, subject)
 		return {
 			run: row,
+			attempt: currentAttempt(store, subject),
 			claim: { workId: run.work.workId, claim: run.claim },
 			profile: runProfile(store, row),
 			planRequest: (JSON.parse(row.request) as RunRequest).planning,

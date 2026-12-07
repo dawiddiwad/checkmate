@@ -2539,7 +2539,7 @@ test('Refuse an older workspace without changing its database.', async ({ t }) =
 	}
 })
 
-test('Refuse a workspace of schema version 15, without changing its database.', async ({ t }) => {
+test('Refuse a workspace of schema version 23, without changing its database.', async ({ t }) => {
 	const workspace = realpathSync(directory(t))
 	mkdirSync(join(workspace, '.checkmate'))
 	const path = join(workspace, '.checkmate/checkmate.db')
@@ -2547,7 +2547,7 @@ test('Refuse a workspace of schema version 15, without changing its database.', 
 	const db = new DatabaseSync(path)
 	const trigger = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'meta_update'").get() as { sql: string }
 	db.exec('DROP TRIGGER meta_update')
-	db.exec("UPDATE meta SET value = '15' WHERE key = 'schemaVersion'")
+	db.exec("UPDATE meta SET value = '23' WHERE key = 'schemaVersion'")
 	db.exec(trigger.sql)
 	db.close()
 	const original = readFileSync(path)
@@ -2697,7 +2697,7 @@ const plugin = process.argv[process.argv.indexOf('--plugin-dir') + 1]
 writeFileSync('worker.pid', String(process.pid))
 fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r.json()).then(quote => {
   if (quote.totalPLN !== 240) throw Error('Bad build')
-  if (!process.env.QA_FINISH) execFileSync(process.execPath, [plugin + '/dist/checkmate.js', 'run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-'], { input: JSON.stringify(quote), stdio: ['pipe', 'pipe', 'inherit'] })
+  execFileSync(process.execPath, [plugin + '/dist/checkmate.js', 'run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-'], { input: JSON.stringify(quote), stdio: ['pipe', 'pipe', 'inherit'] })
   if (process.env.QA_FINISH) {
     execFileSync(process.execPath, [plugin + '/dist/checkmate.js', 'run', 'close', 'run-1', 'T1'])
     console.log(JSON.stringify({type:'result',subtype:'success',structured_output:{status:'completed',subject:'run-1',reasons:[]}}))
@@ -2750,7 +2750,7 @@ fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r
 	assert.deepEqual(records.rows, [{ test_id: 'T1', assertion_id: 'A1', result: 'passed' }])
 	const resumed = await ok('run', 'resume', 'run-1')
 	assert.equal(resumed.attempt, 2)
-	assert.equal(resumed.tests[0].recorded, 1)
+	assert.equal(resumed.tests[0].recorded, 0)
 	const completed = await invoke(entry, workspace, { ...env, QA_FINISH: '1' }, '', [
 		'qa',
 		'execute',

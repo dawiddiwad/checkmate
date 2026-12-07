@@ -755,9 +755,9 @@ test('A qa.execute work names its leased account in the brief of each tester; wi
 	t,
 }) => {
 	const { workspace, env, ok, run, runReady, workers } = await prepared(t)
-	await runReady()
 	await ok(['target', 'lease', 'set', 'shop', 'account', '--per', 'tester'])
 	await ok(['target', 'resource', 'add', 'shop', 'local', 'account', 'acc1'])
+	await runReady()
 	const [, , reply] = await mcpCalls(workspace, env, [
 		['checkmate_request_work', { type: 'qa.execute', subject: 'run-1', waitSeconds: 60 }],
 	])
@@ -813,9 +813,9 @@ const dataLog = (workspace: string) =>
 
 test('A hook-free account limit blocks hand-driven run records until qa.execute holds its lease.', async ({ t }) => {
 	const { ok, run, route, runReady, holdSlot } = await prepared(t)
-	await runReady()
 	await ok(['target', 'lease', 'set', 'shop', 'account', '--per', 'work'])
 	await ok(['target', 'resource', 'add', 'shop', 'local', 'account', 'one'])
+	await runReady()
 	const holder = await holdSlot()
 	const args = ['run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-']
 	const outside = await run(args, 'HTTP 200: 240')

@@ -914,7 +914,7 @@ test('A follow-up tester gets fresh data, prepare facts, and the leased account 
 	await until(() => lines('cleaned.log').includes('fixture-2'), 'The follow-up cleanup did not run.')
 })
 
-test('A follow-up whose grant has only a slot tells the tester that the account of the first turn is not its own now — a follow-up that uses an account that the rules no longer give it.', async ({
+test('A follow-up whose grant has only a slot tells the tester that the account of the first turn is not its own now — a follow-up that uses an account that is no longer available.', async ({
 	t,
 }) => {
 	const question = { kind: 'question', id: 'Q1', question: 'Does the promotion replace loyalty?' }
@@ -923,11 +923,11 @@ test('A follow-up whose grant has only a slot tells the tester that the account 
 		['--data', 'environment', '--policy', 'The fixture keeps no records.'],
 		{ builtin: true, replies: { rules: [rule], recorder: [question] } }
 	)
-	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'tester')
+	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'tester', '--optional')
 	await ok('target', 'resource', 'add', 'shop', 'local', 'account', 'acc1')
 	const work = await explore('p1', '--explorers', '1')
 	assert.equal((await ok('explore', 'wait', work.explorationId, '--timeout', '60')).state, 'completed')
-	await ok('target', 'lease', 'remove', 'shop', 'account')
+	await ok('target', 'resource', 'retire', 'shop', 'local', 'account', 'acc1')
 	await ok(
 		'gap',
 		'answer',

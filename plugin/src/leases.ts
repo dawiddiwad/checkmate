@@ -601,11 +601,9 @@ function sameRequest(a: Pick<Lease, 'workId' | 'claim'>, b: Pick<Lease, 'workId'
 	return a.workId === b.workId && a.claim === b.claim
 }
 
-export function instanceRequiresLease(store: Store, targetId: string, instanceId: string, reset: Profile['reset']) {
-	const profile = targetRevision(store, targetId).profile
+export function instanceRequiresLease(store: Store, targetId: string, instanceId: string, profile: Profile) {
 	const instance = findInstance(store, targetId, instanceId)
 	return (
-		slotsOf(reset, instance.slots) !== null ||
 		slotsOf(profile.reset, instance.slots) !== null ||
 		Object.keys(profile.leases ?? {}).length > 0 ||
 		holds(store, { targetId, instanceId }).some(

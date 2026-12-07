@@ -472,7 +472,7 @@ test('L4: an expired claim with a prepare hook, a process record, or an owed cle
 	// The claim must outlive the lease request on a loaded machine. The case then waits for its stored expiry.
 	const lostClaim = claimed(lost.workId, 10)
 	await granted(lostClaim.token)
-	const owned = join(workspace, '.checkmate', 'tmp', 'owned')
+	const owned = join(workspace, '.checkmate', 'runtime', 'owned')
 	mkdirSync(owned, { recursive: true })
 	writeFileSync(join(owned, `${lost.workId}.1`), JSON.stringify({ owner: randomBytes(8).toString('hex'), seen: [] }))
 	writeFileSync(join(workspace, 'cleanup.fail'), '')
@@ -529,23 +529,31 @@ test('L4: an expired claim with a prepare hook, a process record, or an owed cle
 test('L5: the oldest waiting request is decided first — a request that asks again first still waits behind the older one.', async ({
 	t,
 }) => {
-	const { ok, explore, claim, lease, granted } = await leased(t, reset)
+	// Queue order depends only on the slot. There is no prepare hook to start or recover.
+	const { ok, send, explore, claim, granted } = await leased(t, [
+		'--data',
+		'environment',
+		'--policy',
+		'The fixture keeps no records.',
+	])
+	await send(JSON.stringify({ slots: 1 }), 'target', 'instance', 'edit', 'shop', 'local')
 	const a = await explore('p1')
 	const b = await explore('p2')
 	const c = await explore('p3')
-	await granted(await claim(a.workId))
-	const bToken = await claim(b.workId)
-	const cToken = await claim(c.workId)
-	assert.equal((await lease(bToken)).body.lease, 'waiting')
-	const third = await lease(cToken)
-	assert.deepEqual([third.body.lease, third.body.position], ['waiting', 2])
-	assert.deepEqual(third.body.waitsFor, [`Work ${b.workId} asked first and waits.`])
+	granted(claim(a.workId))
+	const bToken = claim(b.workId)
+	const cToken = claim(c.workId)
+	const request = (token: string) => ok('lease', 'request', '--token', token)
+	assert.equal((await request(bToken)).lease, 'waiting')
+	const third = await request(cToken)
+	assert.deepEqual([third.lease, third.position], ['waiting', 2])
+	assert.deepEqual(third.waitsFor, [`Work ${b.workId} asked first and waits.`])
 	await ok('work', 'cancel', a.workId, '--reason', 'Done.')
-	const again = await lease(cToken)
-	assert.deepEqual([again.body.lease, again.body.position], ['waiting', 2])
-	await granted(bToken)
-	const behind = await lease(cToken)
-	assert.deepEqual(behind.body.waitsFor, [
+	const again = await request(cToken)
+	assert.deepEqual([again.lease, again.position], ['waiting', 2])
+	granted(bToken)
+	const behind = await request(cToken)
+	assert.deepEqual(behind.waitsFor, [
 		`Work ${b.workId} holds a slot of shop/local. Wait for the work, or stop it: checkmate work cancel ${b.workId} --reason "<why>".`,
 	])
 })
@@ -914,7 +922,7 @@ test('A follow-up tester gets fresh data, prepare facts, and the leased account 
 	await until(() => lines('cleaned.log').includes('fixture-2'), 'The follow-up cleanup did not run.')
 })
 
-test('A follow-up whose grant has only a slot tells the tester that the account of the first turn is not its own now — a follow-up that uses an account that the rules no longer give it.', async ({
+test('A follow-up whose grant has only a slot tells the tester that the account of the first turn is not its own now — a follow-up that uses an account that is no longer available.', async ({
 	t,
 }) => {
 	const question = { kind: 'question', id: 'Q1', question: 'Does the promotion replace loyalty?' }
@@ -923,11 +931,11 @@ test('A follow-up whose grant has only a slot tells the tester that the account 
 		['--data', 'environment', '--policy', 'The fixture keeps no records.'],
 		{ builtin: true, replies: { rules: [rule], recorder: [question] } }
 	)
-	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'tester')
+	await ok('target', 'lease', 'set', 'shop', 'account', '--per', 'tester', '--optional')
 	await ok('target', 'resource', 'add', 'shop', 'local', 'account', 'acc1')
 	const work = await explore('p1', '--explorers', '1')
 	assert.equal((await ok('explore', 'wait', work.explorationId, '--timeout', '60')).state, 'completed')
-	await ok('target', 'lease', 'remove', 'shop', 'account')
+	await ok('target', 'resource', 'retire', 'shop', 'local', 'account', 'acc1')
 	await ok(
 		'gap',
 		'answer',

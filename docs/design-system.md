@@ -173,6 +173,11 @@ Each component is one function in `plugin/src/ui/components/<name>.ts`, with its
 | Composer       | `composer`                                     | `e84-composer`                                                      |
 | Tester card    | `testerCard`, `timeline`                       | `e84-tcard`, `e84-phases`, `e84-timeline`, `e84-step`               |
 | Instance card  | `instanceCard`, `instanceCards`                | `e84-target`, `e84-instances`, `e84-instance`                       |
+| Reference chip | `referenceChip`, `referenceList`               | `e84-ref`, `e84-ref__link`, `e84-refs`                              |
+| Test steps     | `testSteps`                                    | `e84-steps`, `e84-steps__item`, `e84-steps__checks`                 |
+| List editor    | `listEditor`, `listItem`                       | `e84-list-ed`, `e84-list-ed__item`, `e84-list-ed__head`             |
+| Record row     | `recordRow`, `recordAction`, `recordForm`      | `e84-record-row`, `e84-edit`, `e84-edit__save`                      |
+| Delete dialog  | `deleteDialog`, `undoNotice`                   | `e84-dialog--danger`, `e84-delete`, `e84-undo`                      |
 
 ## Text
 
@@ -217,18 +222,26 @@ The service pages show work, leases, and routes. The design has no screen for th
 Every action has a key, shown in brackets before its word. The prompt line shows at most three key hints.
 
 - F1 to F10 press the keys of the F-key bar: 1 Help, 2 Plans, 3 Runs, 4 Chats, 5 Modem, 6 Log, 7 Find, 8 Answer, 9 Setup, 10 Quit. Modem is the activity page. Answer opens what waits on you. Quit leaves the current view.
-- The arrows move. Up and Down move the highlight. Right goes one step deeper. Left goes one step back.
+- The arrows move. Up and Down move the highlight. J and K do the same. Right goes one step deeper. Left goes one step back.
+- The highlight crosses the section headings. `[` and `]` go to the first row of the previous or next section.
+- On an open item, N and P open the next and previous item of its list. Left goes back to the row of the item that is open.
+- Tab moves between the regions. The navigator and the list each keep one Tab stop, at the highlighted row or the current view.
+- E edits the plan, or the target on a target page. Keep E for edit.
+- In an edit form, Ctrl+Enter saves. Alt+Enter adds an item after the current item of a list, Alt+↑ and Alt+↓ move it, and Alt+Delete removes it. Esc leaves the field, and Esc again leaves the page.
+- A list item with a `summary` folds to one line (`data-fold`). The focus opens it. → opens and ← closes it on its line. Esc in its fields goes to its line.
+- After an archive, U undoes it while the notice shows.
+- Each row of the plan page is a row: a gap, a question, a run, a rule, a test, a claim, a decision, an exploration, and a version. A version row opens that revision.
 - The numbers decide. A number chooses the option with that key. The options belong to the highlighted record, or to the open record in the drawer.
 - A record is decided where it is. A question, a finding, a run, and a plan each have their decision in the row or in the drawer. The full run or plan is one link away.
 - An option that records a decision with one key asks first. The question shows the text that Checkmate records. Enter records it, and Esc records nothing. An option that only defers does not ask.
 - On a page that waits for a decision, the decisions have the numbers. A number goes to the rationale when the decision needs one. Ctrl+Enter in the rationale goes to the numbered decisions.
 - A number never records a decision that needs a rationale without the rationale and a confirmation.
-- A closed section acts as a row: Right opens it, Left closes it, and Left on a closed section goes back.
+- A closed section acts as a row: Right opens it, Left closes it, Enter opens or closes it, and Left on a closed section goes back.
 
 ## Accessibility
 
 - In the `crt` theme, text and background pairs meet a 4.5:1 contrast ratio. In the `contrast` theme, they meet 7:1. Control borders meet 3:1. `--rule-faint` is a decorative line and carries no information.
-- Every interactive element shows the dotted 2 px `--focus` ring on `:focus-visible`. Inside a fill, the ring is dark. Rows that the arrow keys move through (`[data-row]`, `[data-nav]`, `[data-sub]`, `[data-vfile]`) show `is-sel` instead.
+- Every interactive element shows the dotted 2 px `--focus` ring on `:focus-visible`. Inside a fill, the ring is dark. Rows that the arrow keys move through (`[data-row]`, `[data-nav]`, `[data-sub]`, `[data-vfile]`) show `is-sel` instead. A section heading and a list item without a row style keep the focus ring.
 - A status never relies on colour alone. It always has a glyph and a word.
 - The stylesheet draws the glyphs and the frame characters. A screen reader reads the words only.
 - The cursor can blink. The blink and the flicker stop under `prefers-reduced-motion`.

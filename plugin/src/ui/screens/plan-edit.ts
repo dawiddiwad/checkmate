@@ -1,24 +1,28 @@
 import type { Store } from '../../store.ts'
-import { frozenRevision, jsonPatch, planCandidate } from '../../plans.ts'
+import { frozenRevision, jsonPatch, planCandidate, planRequest } from '../../plans.ts'
 import { planDetail } from '../../views.ts'
+import { instanceList, targetList, targetRevision } from '../../targets.ts'
+import { resourceList } from '../../leases.ts'
 import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
 import { formButton } from '../components/button.ts'
-import { dataTable } from '../components/data-table.ts'
-import { textArea, textInput } from '../components/field.ts'
-import { frame, sectionHeading } from '../components/frame.ts'
+import { field, textInput } from '../components/field.ts'
+import { listEditor, listItem } from '../components/list-editor.ts'
 import { notice } from '../components/notice.ts'
-import { setupRow } from '../forms.ts'
-import { actorLimit, html, short } from '../html.ts'
+import { frame, sectionHeading } from '../components/frame.ts'
+import { actorLimit, html, plural, short } from '../html.ts'
+import { dataList, pathField, pathSelect, recordForm } from '../record-form.ts'
 import { navigator, reviewOf } from '../review.ts'
 
 type Candidate = ReturnType<typeof planCandidate>
 type Requirement = Candidate['requirements'][number]
+type Gap = Candidate['gaps'][number]
 type Test = Candidate['tests'][number]
-type CheckKind = Test['assertions'][number]['checkKind']
+type Assertion = Test['assertions'][number]
+type Step = NonNullable<Test['steps']>[number]
 
 export type EditState = {
-	mode: 'form' | 'json'
+	mode: 'json'
 	candidate: Candidate
 	json: string
 	actor: string
@@ -29,71 +33,6 @@ export type EditState = {
 	orig: string
 	removed: string[]
 	rationale: string
-}
-
-function words(values: string) {
-	return values
-		.split(/[\s,]+/)
-		.map((value) => value.trim())
-		.filter(Boolean)
-}
-
-function lines(values: string) {
-	return values
-		.split('\n')
-		.map((value) => value.trim())
-		.filter(Boolean)
-}
-
-function checkKind(value: string | null, fallback: CheckKind): CheckKind {
-	return value === 'deterministic' || value === 'agent_observation' ? value : fallback
-}
-
-export function candidateFromForm(base: Candidate, form: URLSearchParams): Candidate {
-	const text = (name: string, fallback: string) => (form.get(name) ?? fallback).trim()
-	const covered = new Set(form.getAll('cover'))
-	return {
-		requirements: base.requirements.map((requirement, i) => ({
-			...requirement,
-			text: text(`r${i}.text`, requirement.text),
-			source: text(`r${i}.source`, requirement.source),
-		})),
-		tests: base.tests.map((test, i) => ({
-			...test,
-			title: text(`t${i}.title`, test.title),
-			capability: text(`t${i}.capability`, test.capability),
-			operations: words(form.get(`t${i}.operations`) ?? test.operations.join(', ')),
-			dependsOn: words(form.get(`t${i}.dependsOn`) ?? test.dependsOn.join(', ')),
-			preconditions: lines(form.get(`t${i}.preconditions`) ?? test.preconditions.join('\n')),
-			action: text(`t${i}.action`, test.action),
-			requirementIds: base.requirements
-				.filter((requirement) => covered.has(`${test.id} ${requirement.id}`))
-				.map((requirement) => requirement.id),
-			assertions: test.assertions.map((assertion, j) => ({
-				...assertion,
-				check: text(`t${i}.a${j}.check`, assertion.check),
-				checkKind: checkKind(form.get(`t${i}.a${j}.kind`), assertion.checkKind),
-			})),
-		})),
-		gaps: base.gaps,
-	}
-}
-
-export function emptyField(base: Candidate, form: URLSearchParams) {
-	const fields = [
-		...base.requirements.flatMap((requirement, i) => [
-			[`r${i}.text`, `${requirement.id} Text`],
-			[`r${i}.source`, `${requirement.id} Source`],
-		]),
-		...base.tests.flatMap((test, i) => [
-			[`t${i}.title`, `${test.id} Title`],
-			[`t${i}.capability`, `${test.id} Capability`],
-			[`t${i}.action`, `${test.id} Action`],
-			...test.assertions.map((assertion, j) => [`t${i}.a${j}.check`, `${assertion.id}`]),
-		]),
-	]
-	const found = fields.find(([name]) => form.has(name) && !form.get(name)!.trim())
-	return found ? { name: found[0], label: found[1] } : null
 }
 
 export function candidateJson(candidate: unknown) {
@@ -120,15 +59,13 @@ export function removedTests(base: Candidate, candidate: unknown) {
 	return base.tests.map((test) => test.id).filter((id) => !kept.has(id))
 }
 
-export function ownChanges(form: URLSearchParams, fresh: Candidate) {
+export function ownChanges(form: URLSearchParams) {
 	if (form.get('mode') === 'remove') return `${form.get('test') ?? ''}: removed`
 	const json = form.get('json') ?? ''
 	try {
-		const orig = JSON.parse(form.get('orig') ?? '') as Candidate
-		if (form.get('mode') === 'json') return changeLines(orig, JSON.parse(json))
-		return changeLines(orig, candidateFromForm(orig, form))
+		return changeLines(JSON.parse(form.get('orig') ?? '') as Candidate, JSON.parse(json))
 	} catch {
-		return form.get('mode') === 'json' ? json : changeLines(fresh, candidateFromForm(fresh, form))
+		return json
 	}
 }
 
@@ -144,146 +81,310 @@ function unsavedPanel(unsaved: string) {
 }
 
 function removalField(state: EditState) {
-	return html`<div
-		class="e84-setup__row e84-setup__row--stack"
-		data-removal${state.removed.length ? '' : html` hidden`}
-	>
-		<label class="e84-setup__label" for="removal">Reason for removal</label>
-		<p class="e84-setup__help" id="removal-help">
+	return html`<div class="e84-field" data-removal${state.removed.length ? '' : html` hidden`}>
+		<label class="e84-field__label" for="removal">Reason for removal</label>
+		<p class="e84-field__help" id="removal-help">
 			The edit removes <span data-removal-tests>${state.removed.join(', ')}</span>. Checkmate records who removed
 			which tests and why.
 		</p>
-		<div class="e84-setup__value">
-			<textarea class="e84-input" id="removal" name="rationale" rows="2" aria-describedby="removal-help">
+		<textarea class="e84-input" id="removal" name="rationale" rows="2" aria-describedby="removal-help">
 ${state.rationale}</textarea>
-		</div>
 	</div>`
 }
 
-function inputField(label: string, name: string, value: string, help = '') {
-	return setupRow({ id: name, label, control: textInput({ id: name, name, value }), help: help || undefined })
+const checkKinds: Array<[string, string]> = [
+	['agent_observation', 'agent observation'],
+	['deterministic', 'deterministic'],
+]
+
+function idField(id: string, value: string, prefix: string, known: boolean) {
+	return pathField({
+		id,
+		label: 'ID',
+		path: 'id',
+		value,
+		next: prefix,
+		readonly: known,
+		required: true,
+		attrs: { pattern: '[A-Za-z0-9][A-Za-z0-9_\\-]{0,95}' },
+	})
 }
 
-function areaField(label: string, name: string, value: string, rows: number, help = '') {
-	return setupRow({
-		id: name,
+function assertionItem(at: string, assertion: Assertion | null) {
+	const id = `${at}-a`
+	return listItem({
+		noun: 'assertion',
+		title: assertion ? assertion.id : 'New assertion',
+		base: assertion ?? undefined,
+		body: html`<div class="e84-list-ed__fields">
+				${idField(`${id}-id`, assertion?.id ?? '', 'A', Boolean(assertion))}
+				${pathSelect({ id: `${id}-kind`, label: 'Check kind', path: 'checkKind', value: assertion?.checkKind ?? 'agent_observation', options: checkKinds })}
+				${pathField({ id: `${id}-expected`, label: 'Expected value', path: 'expected', value: assertion?.expected, help: 'For a deterministic check.' })}
+			</div>
+			${pathField({ id: `${id}-check`, label: 'Check', path: 'check', value: assertion?.check, rows: 2, required: true })}`,
+	})
+}
+
+function assertionList(at: string, assertions: Assertion[], label: string) {
+	return listEditor({
+		name: 'assertions',
 		label,
-		control: textArea({ id: name, name, rows, value }),
-		help: help || undefined,
-		stack: true,
+		add: 'Add assertion',
+		items: assertions.map((assertion, i) => assertionItem(`${at}-a${i}`, assertion)),
+		template: assertionItem(`${at}-a__i__`, null),
 	})
 }
 
-function requirementFields(requirement: Requirement, i: number) {
-	return frame({
-		element: 'fieldset',
-		title: requirement.id,
-		attrs: { class: 'e84-edit__card', id: `edit-${requirement.id}` },
-		body: html`<div class="e84-setup">
-			${areaField('Text', `r${i}.text`, requirement.text, 2)}
-			${inputField('Source', `r${i}.source`, requirement.source, 'Where the requirement comes from.')}
-		</div>`,
-	})
+function stepSummary(step: Step | null) {
+	const place = [step?.target, step?.instance].filter(Boolean).join(' · ')
+	const role = step?.accountRole?.label
+	return html`<span class="e84-list-ed__sum-text">${step?.body.split('\n')[0] ?? ''}</span>
+		${place ? html`<span class="e84-chip">${place}</span>` : ''}
+		${role ? html`<span class="e84-chip e84-chip--solid">${role}</span>` : ''}
+		<span>${plural(step?.assertions?.length ?? 0, 'assertion')}</span>`
 }
 
-function assertionRow(test: Test, i: number) {
-	return (assertion: Test['assertions'][number], j: number) =>
-		html`<div class="e84-setup__row">
-			<label class="e84-setup__label" for="t${i}.a${j}.check">${assertion.id}</label>
-			<div class="e84-setup__value">
-				<textarea class="e84-input" id="t${i}.a${j}.check" name="t${i}.a${j}.check" rows="1">
-${assertion.check}</textarea>
+function stepItem(at: string, step: Step | null) {
+	const role = step?.accountRole
+	return listItem({
+		noun: 'step',
+		title: step ? step.id : 'New step',
+		summary: stepSummary(step),
+		base: step ?? undefined,
+		body: html`<div class="e84-list-ed__fields">
+				${idField(`${at}-id`, step?.id ?? '', 'S', Boolean(step))}
+				${pathField({ id: `${at}-target`, label: 'Target', path: 'target', value: step?.target, list: 'edit-targets', help: 'Empty uses the target of the run.' })}
+				${pathField({ id: `${at}-instance`, label: 'Instance', path: 'instance', value: step?.instance, list: 'edit-instances', help: 'Empty uses the instance of the run.', attrs: { 'data-list-by-target': '' } })}
+				${pathField({ id: `${at}-role`, label: 'Account role', path: 'accountRole.label', value: role?.label, list: 'edit-roles', help: 'A test user, for example buyer.', attrs: { 'data-list-gather': '' } })}
+				${pathField({ id: `${at}-kind`, label: 'Role resource kind', path: 'accountRole.kind', value: role?.kind, list: 'edit-kinds', help: 'Empty is account.' })}
 			</div>
-			<div class="e84-setup__value">
-				<label class="e84-sr" for="t${i}.a${j}.kind">Check kind of ${assertion.id}</label>
-				<select class="e84-input" id="t${i}.a${j}.kind" name="t${i}.a${j}.kind">
-					${['deterministic', 'agent_observation'].map(
-						(kind) =>
-							html`<option value="${kind}" ${kind === assertion.checkKind ? html`selected` : ''}>
-								${kind.replace('_', ' ')}
-							</option>`
-					)}
-				</select>
+			${pathField({ id: `${at}-body`, label: 'Step', path: 'body', value: step?.body, rows: 2, required: true })}
+			${assertionList(at, step?.assertions ?? [], 'Assertions of the step')}`,
+	})
+}
+
+function testItem(at: string, test: Test | null) {
+	return listItem({
+		noun: 'test',
+		title: test ? `${test.id} ${test.title}` : 'New test',
+		base: test ?? undefined,
+		body: html`<div class="e84-list-ed__fields">
+				${idField(`${at}-id`, test?.id ?? '', 'T', Boolean(test))}
+				${pathField({ id: `${at}-title`, label: 'Title', path: 'title', value: test?.title, required: true })}
+				${pathField({ id: `${at}-capability`, label: 'Capability', path: 'capability', value: test?.capability, required: true })}
+				${pathField({ id: `${at}-operations`, label: 'Operations', path: 'operations', type: 'words', value: test?.operations.join(', '), help: 'Separate with commas.' })}
+				${pathField({ id: `${at}-rules`, label: 'Rules', path: 'requirementIds', type: 'words', value: test?.requirementIds.join(', '), help: 'The rule IDs that the test covers.' })}
+				${pathField({ id: `${at}-depends`, label: 'Depends on', path: 'dependsOn', type: 'words', value: test?.dependsOn.join(', '), help: 'Test IDs. Use plan:T1 for another plan.' })}
 			</div>
-		</div>`
-}
-
-function testFields(test: Test, i: number) {
-	return frame({
-		element: 'fieldset',
-		title: html`<span>${test.id}</span> ${test.title}`,
-		attrs: { class: 'e84-edit__card', id: `edit-${test.id}` },
-		body: html`<div class="e84-setup">
-			${inputField('Title', `t${i}.title`, test.title)}
-			${inputField('Capability', `t${i}.capability`, test.capability)}
-			${inputField('Operations', `t${i}.operations`, test.operations.join(', '), 'Separate with commas.')}
-			${inputField(
-				'Depends on',
-				`t${i}.dependsOn`,
-				test.dependsOn.join(', '),
-				'Test IDs, separated with commas. Use plan:T1 for a test in another plan.'
-			)}
-			${areaField('Preconditions', `t${i}.preconditions`, test.preconditions.join('\n'), 2, 'One per line.')}
-			${areaField('Action', `t${i}.action`, test.action, 2)}
-			<p class="e84-setup__desc e84-edit__assertions">Assertions</p>
-			${
-				test.assertions.length
-					? test.assertions.map(assertionRow(test, i))
-					: html`<p class="e84-setup__desc">No assertions. Add them in the JSON editor.</p>`
-			}
-		</div>`,
+			${pathField({ id: `${at}-body`, label: 'Body', path: 'body', value: test?.body, rows: 4, required: true, help: 'Plain text, Given/When/Then, or a Markdown table. The plan shows it as Markdown.' })}
+			${listEditor({
+				name: 'steps',
+				label: 'Steps',
+				add: 'Add step',
+				help: 'In order. A step can use another target, instance, or test user.',
+				items: (test?.steps ?? []).map((step, i) => stepItem(`${at}-s${i}`, step)),
+				template: stepItem(`${at}-s__i__`, null),
+			})}
+			${assertionList(at, test?.assertions ?? [], 'Assertions of the test')}`,
 	})
 }
 
-function coverageMatrix(candidate: Candidate) {
-	return dataTable({
-		columns: ['Requirement', ...candidate.tests.map((test) => test.id)],
-		scroll: true,
-		attrs: { class: 'e84-edit__matrix' },
-		rows: candidate.requirements.map(
-			(requirement) =>
-				html`<tr>
-					<th scope="row">
-						<span>${requirement.id}</span>
-						<span class="e84-note e84-edit__rule">${requirement.text}</span>
-					</th>
-					${candidate.tests.map(
-						(test) =>
-							html`<td>
-								<label class="e84-check"
-									><input
-										type="checkbox"
-										name="cover"
-										value="${test.id} ${requirement.id}"
-										aria-label="${test.id} covers ${requirement.id}"
-										${test.requirementIds.includes(requirement.id) ? html`checked` : ''} /><span
-										class="e84-check__box"
-										aria-hidden="true"
-									></span
-								></label>
-							</td>`
-					)}
-				</tr>`
-		),
+function ruleItem(at: string, rule: Requirement | null) {
+	return listItem({
+		noun: 'rule',
+		title: rule ? rule.id : 'New rule',
+		base: rule ?? undefined,
+		body: html`<div class="e84-list-ed__fields">
+				${idField(`${at}-id`, rule?.id ?? '', 'R', Boolean(rule))}
+				${pathField({ id: `${at}-source`, label: 'Source', path: 'source', value: rule?.source, required: true })}
+			</div>
+			${pathField({ id: `${at}-text`, label: 'Rule', path: 'text', value: rule?.text, rows: 2, required: true })}`,
 	})
 }
 
-function hidden(context: Context, sha256: string, mode: string, orig: string) {
+function gapItem(at: string, gap: Gap | null) {
+	return listItem({
+		noun: 'gap',
+		title: gap ? gap.id : 'New gap',
+		base: gap ?? undefined,
+		body: html`<div class="e84-list-ed__fields">
+				${idField(`${at}-id`, gap?.id ?? '', 'G', Boolean(gap))}
+				${pathSelect({
+					id: `${at}-severity`,
+					label: 'Severity',
+					path: 'severity',
+					value: gap?.severity ?? 'blocking',
+					options: [
+						['blocking', 'blocking'],
+						['non_blocking', 'non blocking'],
+					],
+				})}
+				${pathField({ id: `${at}-rules`, label: 'Rules', path: 'requirementIds', type: 'words', value: gap?.requirementIds.join(', ') })}
+				${pathField({ id: `${at}-tests`, label: 'Tests', path: 'testIds', type: 'words', value: gap?.testIds.join(', ') })}
+			</div>
+			${pathField({ id: `${at}-question`, label: 'Question', path: 'question', value: gap?.question, rows: 2, required: true })}
+			${pathField({ id: `${at}-consequence`, label: 'Consequence', path: 'consequence', value: gap?.consequence, rows: 2, required: true })}`,
+	})
+}
+
+function referenceItem(at: string, value: string) {
+	return listItem({
+		noun: 'reference',
+		title: 'Reference',
+		body: pathField({
+			id: `${at}-text`,
+			label: 'Reference',
+			path: 'value',
+			value,
+			help: 'A ticket key, a link, or text with links. Checkmate never opens the link.',
+		}),
+	})
+}
+
+export function referencesEditor(at: string, references: string[]) {
+	return listEditor({
+		name: 'references',
+		label: 'References',
+		add: 'Add reference',
+		scalar: true,
+		items: references.map((reference, i) => referenceItem(`${at}-r${i}`, reference)),
+		template: referenceItem(`${at}-r__i__`, ''),
+	})
+}
+
+function pickers(store: Store, candidate: Candidate, planTarget: string) {
+	const targets = targetList(store)
+	const instancesOf = (targetId: string) =>
+		instanceList(store, targetId)
+			.filter((item) => !item.retired)
+			.map((item) => item.instanceId)
+	const kinds = targets.flatMap((target) => [
+		...resourceList(store, target.targetId).map((item) => item.kind),
+		...(target.revision === null
+			? []
+			: Object.keys(targetRevision(store, target.targetId, target.revision).profile.leases ?? {})),
+	])
+	const roles = candidate.tests.flatMap((test) => (test.steps ?? []).flatMap((step) => step.accountRole?.label ?? []))
+	return html`${dataList(
+		'edit-targets',
+		targets.flatMap((target) => [
+			target.targetId,
+			...(target.revision === null ? [] : [`${target.targetId}@${target.revision}`]),
+		])
+	)}
+	${dataList('edit-instances', instancesOf(planTarget.split('@')[0]))}
+	${targets.map((target) => dataList(`edit-instances-${target.targetId}`, instancesOf(target.targetId)))}
+	${dataList('edit-kinds', ['account', ...kinds])} ${dataList('edit-roles', roles)}`
+}
+
+function planFields(store: Store, planId: string, target: string) {
+	const { request } = planRequest(store, planId)
+	const sources = request.context?.sources ?? []
+	return html`<div class="e84-list-ed__fields">
+			${pathField({ id: 'edit-title', label: 'Title', path: 'request.title', value: request.title })}
+			${pathField({ id: 'edit-subject', label: 'Subject', path: 'request.subject', value: request.subject, help: 'What the plan tests, for example a ticket.' })}
+			${pathSelect({
+				id: 'edit-mode',
+				label: 'Mode',
+				path: 'request.mode',
+				value: request.mode ?? 'exploratory',
+				options: [
+					['exploratory', 'exploratory'],
+					['plan', 'plan'],
+				],
+			})}
+			${pathField({ id: 'edit-build', label: 'Build', path: 'request.build', value: request.build })}
+			${pathField({ id: 'edit-target', label: 'Target', path: 'target', value: target, list: 'edit-targets', required: true, help: 'The default target of the runs.' })}
+		</div>
+		${pathField({ id: 'edit-objective', label: 'Objective', path: 'request.objective', value: request.objective, rows: 2, required: true })}
+		${pathField({ id: 'edit-sources', label: 'Sources', path: 'request.context.sources', type: 'lines', value: sources.join('\n'), rows: 2, help: 'Workspace files, one per line.' })}
+		${pathField({ id: 'edit-instructions', label: 'Instructions', path: 'request.context.instructions', value: request.context?.instructions, rows: 2 })}
+		${referencesEditor('edit', request.references ?? [])}`
+}
+
+function section(id: string, title: string, count: number | null, body: Html) {
+	return html`<section class="e84-sec" aria-labelledby="${id}">
+		${sectionHeading({ title, count: count ?? undefined, id })} ${body}
+	</section>`
+}
+
+function editForm(store: Store, context: Context, planId: string, revision: number, candidate: Candidate) {
+	const detail = planDetail(store, planId, revision)
+	const subject = `${planId}@${revision}`
+	const target = `${detail.plan.target.targetId}@${detail.plan.target.revision}`
+	const body = html`${pickers(store, candidate, target)}
+	${section('edit-plan', 'Plan', null, planFields(store, planId, target))}
+	${section(
+		'edit-requirements',
+		'Rules',
+		candidate.requirements.length,
+		listEditor({
+			name: 'requirements',
+			label: 'Rules',
+			add: 'Add rule',
+			items: candidate.requirements.map((rule, i) => ruleItem(`edit-r${i}`, rule)),
+			template: ruleItem('edit-r__i__', null),
+		})
+	)}
+	${section(
+		'edit-gaps',
+		'Gaps',
+		candidate.gaps.length,
+		listEditor({
+			name: 'gaps',
+			label: 'Gaps',
+			add: 'Add gap',
+			help: 'A changed gap reopens its decision.',
+			items: candidate.gaps.map((gap, i) => gapItem(`edit-g${i}`, gap)),
+			template: gapItem('edit-g__i__', null),
+		})
+	)}
+	${section(
+		'edit-tests',
+		'Tests',
+		candidate.tests.length,
+		listEditor({
+			name: 'tests',
+			label: 'Tests',
+			add: 'Add test',
+			items: candidate.tests.map((test, i) => testItem(`edit-t${i}`, test)),
+			template: testItem('edit-t__i__', null),
+		})
+	)}`
+	return recordForm({
+		context,
+		kind: 'plan',
+		id: 'plan-edit',
+		label: `Edit ${subject}`,
+		action: '/records/plan/edit',
+		input: { reference: subject, expectSha256: detail.sha256 },
+		next: `/plans/${subject}`,
+		body,
+		save: frozenRevision(store, planId, revision) ? `Save as ${planId}@${revision + 1}` : 'Save changes',
+		cancel: `/plans/${subject}`,
+	})
+}
+
+function jsonHidden(context: Context, sha256: string, orig: string) {
 	return html`<input type="hidden" name="csrf" value="${context.csrf}" />
 		<input type="hidden" name="sha" value="${sha256}" />
-		<input type="hidden" name="mode" value="${mode}" />
+		<input type="hidden" name="mode" value="json" />
 		<input type="hidden" name="orig" value="${orig}" />`
 }
 
-function actorLine(context: Context, state: EditState, path: string, mode: string) {
-	if (context.actor)
-		return html`<p class="e84-note">
-			Saving as <strong>${context.actor}</strong>.
-			<a href="/actor?back=${encodeURIComponent(path)}">Change name</a>
-		</p>`
-	return html`<div class="e84-setup">
-		${setupRow({ id: `actor-${mode}`, label: 'Your name', control: textInput({ id: `actor-${mode}`, name: 'actor', value: state.actor, attrs: { required: true, maxlength: actorLimit, autocomplete: 'name' } }), help: 'Checkmate records it with the edit.' })}
-	</div>`
+function jsonActor(context: Context, state: EditState) {
+	if (context.actor) return html`<p class="e84-note">Saving as <strong>${context.actor}</strong>.</p>`
+	return field({
+		id: 'actor-json',
+		label: 'Your name',
+		control: textInput({
+			id: 'actor-json',
+			name: 'actor',
+			value: state.actor,
+			attrs: { required: true, maxlength: actorLimit, autocomplete: 'name' },
+		}),
+		help: 'Checkmate records it with the edit.',
+	})
 }
 
 export function editPage(
@@ -315,7 +416,6 @@ export function editPage(
 	const frozen = frozenRevision(store, planId, revision)
 	const needsApproval = detail.approval.policy !== 'none'
 	const next = revision + 1
-	const save = frozen ? `Save as ${planId}@${next}` : 'Save changes'
 	const why =
 		frozen === 'run'
 			? `A run uses ${subject}.`
@@ -332,31 +432,23 @@ export function editPage(
 			})
 		: notice({
 				kind: 'info',
-				content: html`<strong>Edits change this revision in place.</strong> ${subject} is not approved and no
-					run uses it.`,
+				content: html`<strong>Saving creates revision ${next}.</strong> ${subject} stays in the history.`,
 			})
+	const candidate = planCandidate(detail.plan)
 	const shown = state ?? {
-		mode: 'form' as const,
-		candidate: planCandidate(detail.plan),
-		json: candidateJson(planCandidate(detail.plan)),
+		mode: 'json' as const,
+		candidate,
+		json: candidateJson(candidate),
 		actor: '',
 		error: null,
 		stale: null,
 		unsaved: null,
-		orig: JSON.stringify(planCandidate(detail.plan)),
+		orig: JSON.stringify(candidate),
 		removed: [],
 		rationale: '',
 	}
 	const messages = html`${shown.stale ? notice({ kind: 'warn', content: shown.stale }) : ''}
 	${shown.error ? html`<p class="e84-field__error" role="alert" data-field="${shown.field ?? ''}">${shown.error}</p>` : ''}`
-	const buttons = (mode: string) =>
-		html`<div class="e84-edit__save">
-			<div class="e84-actions">
-				${formButton({ label: save, emphasis: 'primary' })}
-				${formButton({ label: 'Cancel', href: `/plans/${subject}` })}
-			</div>
-			${actorLine(context, shown, path, mode)}
-		</div>`
 	const body = html`<p class="e84-statline">
 			<a href="/plans/${subject}">${subject}</a>
 			<span class="e84-muted" title="${detail.sha256}">sha256 <code>${short(detail.sha256)}</code></span>
@@ -365,26 +457,8 @@ export function editPage(
 		${shown.unsaved === null ? '' : unsavedPanel(shown.unsaved)}
 		<div data-region="edit" data-stale-message="${planId} changed. Review it before you save.">
 			<div data-stale-slot>${status} ${messages}</div>
-			<form method="post" action="${path}" class="e84-form e84-edit" data-edit-form>
-				${hidden(context, detail.sha256, 'form', shown.orig)}
-				<section class="e84-sec" aria-labelledby="edit-requirements">
-					${sectionHeading({ title: 'Requirements', count: shown.candidate.requirements.length, id: 'edit-requirements' })}
-					${shown.candidate.requirements.map(requirementFields)}
-				</section>
-				<section class="e84-sec" aria-labelledby="edit-tests">
-					${sectionHeading({ title: 'Tests', count: shown.candidate.tests.length, id: 'edit-tests' })}
-					${shown.candidate.tests.map(testFields)}
-				</section>
-				<section class="e84-sec" aria-labelledby="edit-coverage">
-					${sectionHeading({ title: 'Coverage', id: 'edit-coverage' })}
-					<p class="e84-setup__desc">
-						Mark the requirements that each test covers. Each test covers one or more.
-					</p>
-					${coverageMatrix(shown.candidate)}
-				</section>
-				${buttons('form')}
-			</form>
-			<details class="e84-details e84-edit__json" ${shown.mode === 'json' ? html`open` : ''}>
+			${editForm(store, context, planId, revision, candidate)}
+			<details class="e84-details e84-edit__json" ${state ? html`open` : ''}>
 				<summary>Edit as JSON</summary>
 				<form
 					method="post"
@@ -393,16 +467,20 @@ export function editPage(
 					data-edit-form
 					data-test-ids="${detail.plan.tests.map((test) => test.id).join(' ')}"
 				>
-					${hidden(context, detail.sha256, 'json', shown.orig)}
+					${jsonHidden(context, detail.sha256, shown.orig)}
 					<p class="e84-setup__desc">
-						Add or remove requirements, tests, assertions, and gaps. The JSON has the fields of a plan
-						candidate:
-						<code>requirements</code>, <code>tests</code>, and <code>gaps</code>.
+						Replace the whole candidate: <code>requirements</code>, <code>tests</code>, and
+						<code>gaps</code>.
 					</p>
 					<label class="e84-sr" for="json">Plan candidate JSON</label>
 					<textarea id="json" name="json" rows="24" class="e84-input e84-edit__code" spellcheck="false">
 ${shown.json}</textarea>
-					${removalField(shown)} ${buttons('json')}
+					${removalField(shown)}
+					<div class="e84-actions">
+						${formButton({ label: frozen ? `Save as ${planId}@${next}` : 'Save changes', emphasis: 'primary' })}
+						${formButton({ label: 'Cancel', href: `/plans/${subject}` })}
+					</div>
+					${jsonActor(context, shown)}
 				</form>
 			</details>
 		</div>`
@@ -420,6 +498,52 @@ ${shown.json}</textarea>
 		],
 		back: `/plans/${subject}`,
 		address: `/plans/${subject}/edit`,
+		nav: navigator(reviewOf(store, planId), 'plan'),
+	}
+}
+
+export function requestEditPage(store: Store, context: Context, planId: string): Page {
+	const { request, target } = planRequest(store, planId)
+	const title = `Edit ${planId}`
+	const reference = `${target.profile.targetId}@${target.revision}`
+	const back = `/plans/${planId}/request`
+	const body = html`<p class="e84-statline">
+			<a href="${back}">${planId}</a>
+			<span class="e84-muted">No revision yet. A save changes the request.</span>
+		</p>
+		<p class="e84-lede">${request.objective}</p>
+		${dataList(
+			'edit-targets',
+			targetList(store).flatMap((item) => [
+				item.targetId,
+				...(item.revision === null ? [] : [`${item.targetId}@${item.revision}`]),
+			])
+		)}
+		${recordForm({
+			context,
+			kind: 'plan',
+			id: 'plan-edit',
+			label: title,
+			action: '/records/plan/edit',
+			input: { reference: planId },
+			next: back,
+			body: section('edit-plan', 'Request', null, planFields(store, planId, reference)),
+			save: 'Save request',
+			cancel: back,
+		})}`
+	return {
+		title,
+		frame: `${planId}\\Edit request`,
+		section: 'home',
+		subjects: [`plan:${planId}`],
+		body,
+		crumbs: [
+			['Plans', '/'],
+			[planId, back],
+			['Edit', null],
+		],
+		back,
+		address: `${back}/edit`,
 		nav: navigator(reviewOf(store, planId), 'plan'),
 	}
 }

@@ -16,6 +16,7 @@ import { downloadMenu } from '../components/menu.ts'
 import { notice } from '../components/notice.ts'
 import { crumbBar } from '../components/page-heading.ts'
 import { statusCounts, statusMark } from '../components/status-mark.ts'
+import { testSteps } from '../components/test-steps.ts'
 import { shownAsText } from '../evidence.ts'
 import { emptyState, heldNotice, recordPanel, returnFields, verdictPanel } from '../forms.ts'
 import { costText, hasMetadata, html, join, metadataList, plural, short, time, words } from '../html.ts'
@@ -64,12 +65,17 @@ function findingRefs(detail: Detail, reference: string) {
 	)}`
 }
 
+function shownId(test: RunTest, assertion: Assertion) {
+	return `${test.testId}.${assertion.stepId ? `${assertion.stepId}.` : ''}${assertion.assertionId}`
+}
+
 function assertionRow(store: Store, detail: Detail, test: RunTest, assertion: Assertion) {
 	const reference = `${test.testId}.${assertion.assertionId}`
+	const aid = assertion.stepId ? `${assertion.stepId}.${assertion.assertionId}` : assertion.assertionId
 	if (!assertion.result)
 		return html`<li class="e84-run-check e84-run-check--waiting" id="${reference}" data-key="${reference}">
 			<div class="e84-run-check__row">
-				${resultCell({ result: null })}<span class="e84-run-check__id">${assertion.assertionId}</span>
+				${resultCell({ result: null })}<span class="e84-run-check__id">${aid}</span>
 				<div class="e84-run-check__text">
 					${assertion.check}
 					<div class="e84-run-check__seen">No result yet.</div>
@@ -81,13 +87,11 @@ function assertionRow(store: Store, detail: Detail, test: RunTest, assertion: As
 		class="e84-run-check${tone(assertion.result)}"
 		id="${reference}"
 		data-key="${reference}"
-		data-announce="${reference} ${words(assertion.result)}"
+		data-announce="${shownId(test, assertion)} ${words(assertion.result)}"
 	>
 		<details ${open ? html`open` : ''} data-open-key="${reference}">
 			<summary class="e84-run-check__row">
-				${resultCell({ result: assertion.result })}<span class="e84-run-check__id"
-					>${assertion.assertionId}</span
-				>
+				${resultCell({ result: assertion.result })}<span class="e84-run-check__id">${aid}</span>
 				<div class="e84-run-check__text">
 					${assertion.check}
 					${
@@ -114,6 +118,28 @@ function testState(test: RunTest, detail: Detail) {
 	return test.assertions.some((assertion) => assertion.result)
 		? statusMark({ state: 'running' })
 		: statusMark({ state: 'waiting' })
+}
+
+function testShape(store: Store, detail: Detail, test: RunTest) {
+	const planned = planRevision(store, detail.planId, detail.revision).plan.tests.find(
+		(each) => each.id === test.testId
+	)
+	const row = (id: string) => {
+		const assertion = test.assertions.find((each) => each.assertionId === id)
+		return assertion ? assertionRow(store, detail, test, assertion) : ''
+	}
+	if (!planned)
+		return html`<ul class="e84-run-checks">
+			${test.assertions.map((assertion) => assertionRow(store, detail, test, assertion))}
+		</ul>`
+	return testSteps({
+		testId: test.testId,
+		body: planned.body,
+		steps: planned.steps,
+		assertions: planned.assertions,
+		places: detail.request.environments[test.testId],
+		assertion: (assertion) => row(assertion.id),
+	})
 }
 
 function testCard(store: Store, detail: Detail, test: RunTest) {
@@ -145,10 +171,7 @@ function testCard(store: Store, detail: Detail, test: RunTest) {
 					${runEvidence(store, test.evidence)}`
 				: ''
 		}
-		${sectionHeading({ title: 'Checks', count: test.assertions.length })}
-		<ul class="e84-run-checks">
-			${test.assertions.map((assertion) => assertionRow(store, detail, test, assertion))}
-		</ul>
+		${sectionHeading({ title: 'Checks', count: test.assertions.length })} ${testShape(store, detail, test)}
 	</article>`
 }
 
@@ -532,7 +555,7 @@ function notPassed(detail: Detail, selected: string) {
 					detail.runId,
 					`check:${reference}`,
 					selected,
-					reference,
+					shownId(test, assertion),
 					[
 						nowrap(statusMark({ state: assertion.result ?? 'waiting' })),
 						'',
@@ -764,7 +787,7 @@ export function runSummary(store: Store, runId: string) {
 			.filter((assertion) => assertion.result && assertion.result !== 'passed')
 			.map(
 				(assertion) =>
-					html`<dt><code>${test.testId}.${assertion.assertionId}</code></dt>
+					html`<dt><code>${shownId(test, assertion)}</code></dt>
 						<dd>
 							${statusMark({ state: assertion.result ?? 'waiting' })}
 							${sentence(assertion.check)}${assertion.observed ? html` Observed: ${assertion.observed}` : ''}

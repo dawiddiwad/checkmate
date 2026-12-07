@@ -342,8 +342,8 @@ test('M3: one gate for each mode — a plan in plan mode needs --run, and the ru
 					capability: 'http',
 					operations: ['any_test_operation'],
 					dependsOn: [],
-					preconditions: [],
-					action: 'Read the quote.',
+
+					body: 'Read the quote.',
 					assertions: [
 						{
 							id: 'A1',
@@ -833,9 +833,9 @@ test('M2: plan mode is refused while QA work of the plan is open, writes nothing
 	await ok(['work', 'claim', workId, '--consumer', 'ada', '--kind', 'human'])
 	const body = await refused(
 		['plan', 'mode', 'cart', 'exploratory', '--rationale', 'No plan.'],
-		new RegExp(`Plan cart has open QA work ${workId} \\(qa\\.plan\\)\\. The mode cannot change while it is open\\.`)
+		new RegExp(`ada holds claim ${workId} on cart`)
 	)
-	assert.equal(body.hint, `Wait for it, or stop it: checkmate work cancel ${workId} --reason "<why>"`)
+	assert.equal(body.hint, `End it with checkmate work cancel ${workId} --reason "<why>".`)
 	assert.deepEqual(await query('SELECT mode FROM plan_modes'), [])
 	await ok(['work', 'cancel', workId, '--reason', 'The ticket changed.'])
 	assert.equal((await ok(['plan', 'mode', 'cart', 'exploratory', '--rationale', 'No plan.'])).recorded, true)

@@ -396,12 +396,12 @@ export function filled(text: string, values: SessionValues) {
 }
 
 // The environment of a recipe of kind mcp is the environment of its server, not of the tester.
-export function testerEnvironment(workspace: string, values: SessionValues, toolNames: string[]) {
+export function testerEnvironment(workspace: string, values: SessionValues, toolNames: string[], builtIn = true) {
 	return Object.fromEntries(
 		listRecipes(workspace)
 			.recipes.filter(
 				({ source, recipe }) =>
-					recipe.kind === 'cli' && (source === 'built-in' || toolNames.includes(recipe.name))
+					recipe.kind === 'cli' && ((builtIn && source === 'built-in') || toolNames.includes(recipe.name))
 			)
 			.flatMap(({ recipe }) =>
 				Object.entries(recipe.environment).map(([name, value]) => [name, filled(value, values)])
@@ -526,7 +526,7 @@ export function observeFromRule(workspace: string, toolNames: string[], quote = 
 	const listed = values.map(({ value, reading }) => `${q(value)} (${reading}: ${readingText[reading]})`).join(', ')
 	return [
 		`An assertion on a state-changing action (add, apply, clear, delete, save) checks the source of truth: the stored state. What the tool shows now does not show that the state changed. Set ${q('observeFrom')} to one of the values of the tools of this target: ${listed}.`,
-		'Use a state value for a check of a state change. Use a view value only for a check that is not a state change. A state-changing test whose checks all use a view value is refused once and then saved as not ready.',
+		'Use a state value for a check of a state change. Use a view value only for a check that is not a state change. A state-changing test whose checks all use a view value is saved with a warning.',
 	].join(' ')
 }
 

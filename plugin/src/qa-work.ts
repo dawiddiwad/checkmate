@@ -1,3 +1,4 @@
+import { environmentId, testEnvironments, testMarker } from './test-environment.ts'
 import type { Reply, Store } from './store.ts'
 import type { Profile, WorkQaExecute, WorkQaPlan, WorkQaSetup } from './types.ts'
 import type { WorkBody } from './work.ts'
@@ -24,9 +25,11 @@ import {
 	currentAttempt,
 	recordFinish,
 	requirePermanentSelection,
+	requireRunResume,
 	runOutcomes,
 	runState,
 	runLeaseReason,
+	type RunRequest,
 } from './runs.ts'
 import { routeOf, ruleTokens, servicesSetting, testerRulesText, workspaceEnv } from './settings.ts'
 import { selectedHarness } from './pi.ts'
@@ -35,6 +38,7 @@ import { requestEnv, requireNoLostProcesses } from './explorers.ts'
 import { checkStageArgs, minimumRules } from './launcher.ts'
 import { qaCommand } from './views.ts'
 import { planMode, requireNoBuildWait } from './plan-mode.ts'
+import type { LeaseRole } from './leases.ts'
 
 export const qaTypes = ['qa.setup', 'qa.plan', 'qa.revise', 'qa.execute'] as const
 export type QaType = (typeof qaTypes)[number]
@@ -88,8 +92,8 @@ export function noNeeds(): undefined {
 // The QA worker of qa.plan looks at the application, so it needs a slot of its instance and one account. It prepares
 // no data.
 export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
-	const { planId, instance, build } = work.input as WorkQaPlan
-	const { profile } = planRequest(store, planId).target
+	const { planId, instance, build, targetId, targetRevision: revision } = work.input as WorkQaPlan
+	const { profile } = targetRevision(store, targetId, revision)
 	return {
 		targetId: profile.targetId,
 		instanceId: instance,
@@ -98,6 +102,7 @@ export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
 		markerId: planId,
 		prepares: false,
 		reset: profile.reset,
+		rules: profile.leases ?? {},
 	}
 }
 
@@ -106,18 +111,57 @@ export function planNeeds(store: Store, work: WorkBody): LeaseNeed {
 // no grant continues on data that a cleanup removed. The data reset is the one of the profile that the run is
 // pinned to.
 export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
-	const { runId } = work.input as WorkQaExecute
+	const { runId, attempt } = work.input as WorkQaExecute
 	const run = one<RunRow>(store, 'SELECT * FROM runs WHERE run_id = ?', runId)
 	requireCondition(run, `Unknown run: ${runId}.`)
-	return {
+	const { request, plan } = runState(store, runId)
+	const primary: LeaseNeed = {
 		targetId: run.target_id,
 		instanceId: run.instance_id,
 		build: run.application_build,
 		testers: 1,
 		markerId: runId,
+		marker: testMarker(request.marker, 0, attempt),
 		prepares: true,
 		reset: runProfile(store, run).reset,
+		rules: request.leaseRules,
 	}
+	const groups = new Map<string, LeaseNeed>()
+	for (const [index, pinned] of testEnvironments(request.defaultEnvironment, request.environments).entries()) {
+		const { profile } = targetRevision(store, pinned.targetId, pinned.targetRevision)
+		groups.set(
+			environmentId(pinned),
+			index === 0
+				? primary
+				: {
+						targetId: pinned.targetId,
+						instanceId: pinned.instanceId,
+						build: pinned.build,
+						testers: 1,
+						markerId: runId,
+						marker: testMarker(request.marker, index, attempt),
+						prepares: true,
+						reset: profile.reset,
+						rules: profile.leases ?? {},
+					}
+		)
+	}
+	for (const test of plan.tests.filter((item) => request.selectedTestIds.includes(item.id))) {
+		const assigned = new Set<string>()
+		for (const step of test.steps ?? []) {
+			const pinned = request.environments[test.id][step.id]
+			const need = groups.get(environmentId(pinned))!
+			if (!step.accountRole || assigned.has(step.accountRole.label)) continue
+			const role: LeaseRole = {
+				testId: test.id,
+				label: step.accountRole.label,
+				kind: step.accountRole.kind ?? 'account',
+			}
+			;(need.roles ??= []).push(role)
+			assigned.add(role.label)
+		}
+	}
+	return { ...primary, also: [...groups.values()].slice(1) }
 }
 
 // The harness that the request fixed for the built-in consumer.
@@ -211,7 +255,7 @@ export function planComplete(store: Store, work: WorkBody) {
 function pendingDecisions(store: Store, planId: string) {
 	return one<{ count: number }>(
 		store,
-		'SELECT count(*) AS count FROM decisions WHERE plan_id = ? AND applied_revision IS NULL',
+		'SELECT count(*) AS count FROM decisions WHERE plan_id = ? AND applied_revision IS NULL AND invalidated_revision IS NULL',
 		planId
 	)!.count
 }
@@ -228,7 +272,7 @@ export function reviseCheck(store: Store, work: WorkBody) {
 		? one(
 				store,
 				`SELECT 1 FROM decisions d JOIN operations o ON o.id = d.operation_id
-			WHERE d.plan_id = ? AND d.applied_revision IS NULL
+			WHERE d.plan_id = ? AND d.applied_revision IS NULL AND d.invalidated_revision IS NULL
 				AND o.rowid <= (SELECT rowid FROM operations WHERE id = ?)`,
 				work.subject,
 				saved.id
@@ -249,7 +293,7 @@ export function reviseComplete(store: Store, work: WorkBody) {
 function countedOutcomes(store: Store, work: WorkBody, runId: string) {
 	return all<{ test_id: string }>(
 		store,
-		`SELECT o.test_id FROM outcomes o JOIN operations p ON p.id = o.operation_id
+		`SELECT o.test_id FROM current_outcomes o JOIN operations p ON p.id = o.operation_id
 			WHERE o.run_id = ? AND (p.work_id = ? OR p.rowid < (
 				SELECT q.rowid FROM work w JOIN operations q ON q.id = w.operation_id WHERE w.work_id = ?))`,
 		runId,
@@ -281,19 +325,21 @@ function replyText(reply: unknown, field: string) {
 export function executeComplete(store: Store, work: WorkBody, reply: unknown, operationId: string, at: string) {
 	const { runId } = work.input as WorkQaExecute
 	const outcomes = [...runOutcomes(store, runId).values()]
-	const notRun = outcomes.find((item) => item.outcome === 'not_run')
+	const deadline = outcomes.find((item) => item.outcome === 'not_run' && item.cause === 'deadline')
+	const skipped = outcomes.find((item) => item.outcome === 'not_run')
 	const cleanup = replyText(reply, 'cleanup')
-	const ending = notRun
+	const ending = deadline
 		? {
 				completion: 'interrupted',
-				cause: notRun.cause ?? 'deadline',
-				reason: notRun.reason ?? 'The deadline is used up before every selected test ran.',
+				cause: 'deadline',
+				reason: deadline.reason ?? 'The deadline is used up before every selected test ran.',
 			}
 		: {
 				completion:
-					cleanup === 'failed' || outcomes.some((item) => item.outcome === 'error')
+					skipped || cleanup === 'failed' || outcomes.some((item) => item.outcome === 'error')
 						? 'operational_error'
 						: 'completed',
+				reason: skipped?.reason ?? undefined,
 			}
 	const change = recordFinish(store, operationId, at, {
 		runId,
@@ -367,7 +413,15 @@ function subjectInput(store: Store, request: QaRequest) {
 			store.workspace,
 			planTools(planned, target.profile).map((tool) => tool.name)
 		)
-		return { planId: subject, build, instance: instance.instanceId }
+		return {
+			planId: subject,
+			build,
+			instance: instance.instanceId,
+			targetId: target.profile.targetId,
+			targetRevision: target.revision,
+			entries: instance.entries,
+			planning: planned,
+		}
 	}
 	if (type === 'qa.revise') {
 		requireCondition(
@@ -381,6 +435,7 @@ function subjectInput(store: Store, request: QaRequest) {
 		return { planId: subject }
 	}
 	const run = startedRun(store, subject)
+	requireRunResume(store, subject, JSON.parse(run.request) as RunRequest)
 	requireCurrentAuthentication(store, run)
 	requirePermanentSelection(store, subject)
 	return { runId: subject, attempt: currentAttempt(store, subject) }

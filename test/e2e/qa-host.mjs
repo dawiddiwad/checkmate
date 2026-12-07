@@ -45,6 +45,17 @@ else if (role === 'setup') {
 	answer('completed')
 } else if (role === 'execute') {
 	const testId = process.env.CHECKMATE_TOOL_TEST
+	if (mode === 'step-environment') {
+		const config = JSON.parse(args[args.indexOf('--mcp-config') + 1])
+		appendFileSync(
+			process.env.QA_ENV_LOG,
+			JSON.stringify({
+				config,
+				session: process.env.CHECKMATE_STEP_1_REVIEW_SESSION,
+			}) + '\n'
+		)
+		cli(['run', 'close', subject, testId, '--step', 'review'])
+	}
 	cli(['run', 'check', subject, testId, 'A1', '--observed', '240', '--evidence', '-'], 'HTTP 200: 240')
 	cli(['run', 'close', subject, testId])
 	answer('completed')
@@ -75,8 +86,8 @@ else if (role === 'setup') {
 					capability: 'http',
 					operations: ['read_catalog'],
 					dependsOn: [],
-					preconditions: [],
-					action: 'Read the quote.',
+
+					body: 'Read the quote.',
 					assertions: [
 						{
 							id: 'A1',

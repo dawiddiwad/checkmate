@@ -804,7 +804,7 @@ test('Show disputed/failed retest without closing a claim — unresolved defect 
 		'Read'
 	)
 	assert.equal((await ok('explore', 'wait', first.explorationId, '--timeout', '60')).state, 'completed')
-	const owned = join(workspace, '.checkmate', 'tmp', 'owned')
+	const owned = join(workspace, '.checkmate', 'runtime', 'owned')
 	mkdirSync(owned, { recursive: true })
 	writeFileSync(join(owned, `${first.workId}.1`), JSON.stringify({ owner: 'fixture', seen: [] }))
 	const ending = await command(workspace, env, 'explore', 'wait', first.explorationId, '--timeout', '1')
@@ -994,8 +994,8 @@ test('Answer, revise, and approve the named revision — execution against the w
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: 'Read the quote.',
+
+				body: 'Read the quote.',
 				assertions: [
 					{
 						id: 'A1',
@@ -1393,7 +1393,7 @@ test('Run ready tests and report blocked tests — partial execution misreported
 		'--source',
 		'ticket.md',
 	])
-	const common = { capability: 'http', operations: ['read_catalog'], dependsOn: [], preconditions: [] }
+	const common = { capability: 'http', operations: ['read_catalog'], dependsOn: [] }
 	const compound = await inputCommand(
 		workspace,
 		env,
@@ -1405,7 +1405,7 @@ test('Run ready tests and report blocked tests — partial execution misreported
 					id: 'T1',
 					title: 'Quote',
 					requirementIds: ['R1'],
-					action: 'Read the quote.',
+					body: 'Read the quote.',
 					assertions: [
 						{ id: 'A1', check: 'The quote is 240 and the refund is 30 days.', checkKind: 'deterministic' },
 					],
@@ -1418,7 +1418,7 @@ test('Run ready tests and report blocked tests — partial execution misreported
 		'ticket'
 	)
 	assert.equal(compound.code, 1, compound.output)
-	assert.match(compound.output, /checks more than one value/)
+	assert.match(compound.output, /deterministic check without an observed item and an expected value/)
 	await ok(['plan', 'save', 'ticket'], {
 		requirements: [
 			{ id: 'R1', text: 'The quote is 240.', source: 'ticket.md' },
@@ -1430,7 +1430,7 @@ test('Run ready tests and report blocked tests — partial execution misreported
 				id: 'T1',
 				title: 'Quote',
 				requirementIds: ['R1'],
-				action: 'Read the quote.',
+				body: 'Read the quote.',
 				assertions: [
 					{
 						id: 'A1',
@@ -1446,7 +1446,7 @@ test('Run ready tests and report blocked tests — partial execution misreported
 				id: 'T2',
 				title: 'Refund',
 				requirementIds: ['R2'],
-				action: 'Check the refund.',
+				body: 'Check the refund.',
 				assertions: [],
 			},
 		],
@@ -2365,8 +2365,8 @@ test('Run a narrow retest with prerequisites and regressions — uncovered tests
 		requirementIds: ['R1'],
 		capability: 'http',
 		operations: ['read_catalog'],
-		preconditions: [],
-		action: 'Read quote.',
+
+		body: 'Read quote.',
 	}
 	await ok(['plan', 'save', 'ticket'], {
 		requirements: [{ id: 'R1', text: 'The quote is 240.', source: 'ticket.md' }],
@@ -2539,7 +2539,7 @@ test('Refuse an older workspace without changing its database.', async ({ t }) =
 	}
 })
 
-test('Refuse a workspace of schema version 15, without changing its database.', async ({ t }) => {
+test('Refuse a workspace of schema version 24, without changing its database.', async ({ t }) => {
 	const workspace = realpathSync(directory(t))
 	mkdirSync(join(workspace, '.checkmate'))
 	const path = join(workspace, '.checkmate/checkmate.db')
@@ -2547,7 +2547,7 @@ test('Refuse a workspace of schema version 15, without changing its database.', 
 	const db = new DatabaseSync(path)
 	const trigger = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'meta_update'").get() as { sql: string }
 	db.exec('DROP TRIGGER meta_update')
-	db.exec("UPDATE meta SET value = '15' WHERE key = 'schemaVersion'")
+	db.exec("UPDATE meta SET value = '24' WHERE key = 'schemaVersion'")
 	db.exec(trigger.sql)
 	db.close()
 	const original = readFileSync(path)
@@ -2697,7 +2697,7 @@ const plugin = process.argv[process.argv.indexOf('--plugin-dir') + 1]
 writeFileSync('worker.pid', String(process.pid))
 fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r.json()).then(quote => {
   if (quote.totalPLN !== 240) throw Error('Bad build')
-  if (!process.env.QA_FINISH) execFileSync(process.execPath, [plugin + '/dist/checkmate.js', 'run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-'], { input: JSON.stringify(quote), stdio: ['pipe', 'pipe', 'inherit'] })
+  execFileSync(process.execPath, [plugin + '/dist/checkmate.js', 'run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-'], { input: JSON.stringify(quote), stdio: ['pipe', 'pipe', 'inherit'] })
   if (process.env.QA_FINISH) {
     execFileSync(process.execPath, [plugin + '/dist/checkmate.js', 'run', 'close', 'run-1', 'T1'])
     console.log(JSON.stringify({type:'result',subtype:'success',structured_output:{status:'completed',subject:'run-1',reasons:[]}}))
@@ -2750,7 +2750,7 @@ fetch(process.env.QA_APP_URL + '/quote?promotion=true&loyalty=true').then(r => r
 	assert.deepEqual(records.rows, [{ test_id: 'T1', assertion_id: 'A1', result: 'passed' }])
 	const resumed = await ok('run', 'resume', 'run-1')
 	assert.equal(resumed.attempt, 2)
-	assert.equal(resumed.tests[0].recorded, 1)
+	assert.equal(resumed.tests[0].recorded, 0)
 	const completed = await invoke(entry, workspace, { ...env, QA_FINISH: '1' }, '', [
 		'qa',
 		'execute',
@@ -2885,11 +2885,11 @@ test('Decide a structured assertion by comparing the observed value with the exp
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
+
 				id: 'T1',
 				title: 'Price',
 				requirementIds: ['R1'],
-				action: 'Read the price.',
+				body: 'Read the price.',
 				assertions: [
 					structured('A1', 'the price value labelled Price', '240 PLN'),
 					structured('A2', 'the unit price in the quote', '240 PLN'),
@@ -3033,8 +3033,8 @@ function recipePlan(capability: string, observeFrom: Array<string | undefined>) 
 				capability,
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: 'Open the catalog.',
+
+				body: 'Open the catalog.',
 				assertions: observeFrom.map((value, index) => ({
 					id: `A${index + 1}`,
 					check: `The catalog shows the kettle (${index + 1}).`,
@@ -3458,11 +3458,11 @@ test('A retest verdict follows the assertions its defect was recorded against �
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
+
 				id: 'T1',
 				title: 'Quote',
 				requirementIds: ['R1'],
-				action: 'Read quote.',
+				body: 'Read quote.',
 				assertions: [
 					{
 						id: 'A1',

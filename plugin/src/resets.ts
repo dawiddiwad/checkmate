@@ -229,7 +229,7 @@ export function hookOwner(): HookOwner {
 }
 
 function hookFile(workspace: string, key: string, phase: Phase) {
-	return join(workspace, '.checkmate', 'tmp', 'hooks', `${key}.${phase}`)
+	return join(workspace, '.checkmate', 'runtime', 'hooks', `${key}.${phase}`)
 }
 
 export function hookOpen(workspace: string, key: string, phase: Phase) {
@@ -258,7 +258,7 @@ export function endHook(workspace: string, key: string, phase: Phase) {
 }
 
 export function openHooks(workspace: string, phase: Phase) {
-	const folder = join(workspace, '.checkmate', 'tmp', 'hooks')
+	const folder = join(workspace, '.checkmate', 'runtime', 'hooks')
 	if (!existsSync(folder)) return []
 	return readdirSync(folder).flatMap((name) => (name.endsWith(`.${phase}`) ? [name.slice(0, -phase.length - 1)] : []))
 }
@@ -347,12 +347,18 @@ async function cleanupChild({ workspace, leaseId, token }: HookRequest): Promise
 
 // A cleanup is owed from the grant of a lease until it has run. A dead process keeps the debt. leaseId is
 // the slot lease of the grant.
-export function owe(store: Store, id: string, reset: Reset | null | undefined, leaseId: string) {
+export function owe(
+	store: Store,
+	id: string,
+	reset: Reset | null | undefined,
+	leaseId: string,
+	marker = markerFor(store, id)
+) {
 	if (!reset?.cleanup) return
 	const debt: OwedCleanup = {
 		id,
 		leaseId,
-		marker: markerFor(store, id),
+		marker,
 		command: reset.cleanup,
 		timeoutSeconds: hookSeconds(reset),
 	}

@@ -1,6 +1,8 @@
 import type { Store } from './store.ts'
 import type { KeptWork, Wait } from './work.ts'
-import { all, execute, onWrite } from './store.ts'
+import { all, canonical, digest, execute, onWrite } from './store.ts'
+import type { Gap } from './types.ts'
+import { planRevision, planRunGaps } from './plans.ts'
 import { requireWellFormed } from './contracts.ts'
 import type { WaitCategory, WaitProblem } from './views.ts'
 import { oracleWaits } from './views.ts'
@@ -9,8 +11,17 @@ import { endWait, heldKeys, insertWork, keptWork, settlePending, waitOf, withdra
 type Field = 'text' | 'revision'
 type OracleWait = { type: string; subject: string; key: string; input: Record<string, unknown> }
 
-export function answerWait(planId: string, gapId: string): Wait {
-	return waitOf('oracle.answer', planId, gapId)
+export function answerWait(planId: string, gapId: string, gap?: Gap): Wait {
+	return gap ? waitOf('oracle.answer', planId, gapId, digest(canonical(gap))) : waitOf('oracle.answer', planId, gapId)
+}
+
+export function currentAnswerWait(store: Store, planId: string, gapId: string) {
+	if (gapId.includes('/')) return answerWait(planId, gapId)
+	const { plan } = planRevision(store, planId)
+	const gap =
+		plan.gaps.find(({ id }) => id === gapId) ??
+		planRunGaps(store, planId).find((item) => item.gap.id === gapId && !item.adopted)?.gap
+	return answerWait(planId, gapId, gap)
 }
 
 export function approveWait(planId: string, revision: number, sha256: string): Wait {

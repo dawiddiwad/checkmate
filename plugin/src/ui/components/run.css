@@ -67,7 +67,7 @@
 }
 .e84-run-check__row {
 	display: grid;
-	grid-template-columns: var(--cell-sm) 4ch minmax(0, 1fr);
+	grid-template-columns: var(--cell-sm) 6ch minmax(0, 1fr);
 	gap: 0 var(--space-3);
 	align-items: baseline;
 	min-height: var(--row-h);

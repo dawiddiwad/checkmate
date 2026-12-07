@@ -1,10 +1,12 @@
-import type { Actions, Gap, Plan, Result } from './types.ts'
+import { createRecordFolder } from './record-folders.ts'
+import type { Actions, Gap, Plan, PlanRequest, Profile, Result } from './types.ts'
+import type { InstanceRecord } from './targets.ts'
 import actionSchema from '../contracts/actions.schema.json' with { type: 'json' }
 import type { Store } from './store.ts'
 import { all, canonical, completed, digest, execute, one, removeTemporaryDirectory, ulid, write } from './store.ts'
 import { decideWait, openQaWork } from './work.ts'
 import { acceptWait } from './oracle.ts'
-import type { AssertionResult, ResultTest, Test } from './contracts.ts'
+import type { AssertionResult, ResultTest, Test, TestAssertion } from './contracts.ts'
 import type { RetestDefect } from './plans.ts'
 import {
 	Refusal,
@@ -20,6 +22,7 @@ import {
 	resultCoverage,
 	revisionReference,
 	testOutcome,
+	testAssertions,
 	testReference,
 	unusedId,
 	validate,
@@ -30,9 +33,11 @@ import {
 	dependencyBlock,
 	expectDecision,
 	gate,
+	executionTarget,
 	latestPlans,
 	openRunGapReasons,
 	planRevision,
+	planRequest,
 	planRunGaps,
 	recordApproval,
 } from './plans.ts'
@@ -41,7 +46,7 @@ import { changesData, markerFor } from './resets.ts'
 import { addPlanBuild } from './journal.ts'
 import { permanentSelection } from './permanent.ts'
 import { instanceRequiresLease, readySlot } from './leases.ts'
-import { mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
@@ -57,6 +62,14 @@ import {
 } from './expectation.ts'
 import { checkRequest, requestMatches } from './routes.ts'
 import { choiceText, evidenceChoices, evidenceKindOfFile, givenBy, requireValidRecipes } from './recipes.ts'
+import {
+	environmentId,
+	environmentReference,
+	pinEnvironment,
+	testEnvironments,
+	testMarker,
+} from './test-environment.ts'
+import type { StepEnvironments, TestEnvironment } from './test-environment.ts'
 
 export type RunRow = {
 	run_id: string
@@ -73,6 +86,11 @@ export type RunRow = {
 	deadline_seconds: number
 }
 export type RunRequest = {
+	instance: InstanceRecord
+	planning: PlanRequest
+	leaseRules: NonNullable<Profile['leases']>
+	defaultEnvironment: TestEnvironment
+	environments: StepEnvironments
 	selectedTestIds: string[]
 	partialExecution: string
 	onNewBlocker: string
@@ -82,7 +100,7 @@ export type RunRequest = {
 	permanent?: { reference: string; sourceRevision: number; resultSha256: string | null }
 	// The exploration whose claims this run records. Such a run tests nothing on the target.
 	findingsOf?: string
-	marker?: string
+	marker: string
 }
 export type RunState = { row: RunRow; request: RunRequest; plan: Plan; finished: boolean }
 export type OutcomeRow = {
@@ -104,6 +122,7 @@ export type EvidenceRow = {
 	id: string
 	test_id: string
 	assertion_id: string | null
+	step_id: string | null
 	kind: Result['evidence'][number]['kind']
 	name: string
 	media_type: string
@@ -182,9 +201,9 @@ export function runState(store: Store, runId: string): RunState {
 	const content = JSON.parse(plan.body) as Plan
 	const correct = correctedEntryText(store, row.target_id, row.instance_id)
 	for (const test of content.tests) {
-		test.action = correct(test.action)
-		test.preconditions = test.preconditions.map(correct)
-		for (const assertion of test.assertions) {
+		test.body = correct(test.body)
+		for (const step of test.steps ?? []) step.body = correct(step.body)
+		for (const assertion of [...test.assertions, ...(test.steps ?? []).flatMap((step) => step.assertions ?? [])]) {
 			if (assertion.request) assertion.request = correct(assertion.request)
 		}
 	}
@@ -232,15 +251,32 @@ function startedRun(store: Store, runId: string, at: string) {
 export function runLeaseReason(store: Store, run: RunState, workId: string | undefined) {
 	if (run.request.findingsOf) return undefined
 	const { run_id: runId, target_id: targetId, instance_id: instanceId, target_revision: revision } = run.row
+	const required = Object.values(run.request.environments ?? {}).flatMap(Object.values)
+	const usesRoles = run.plan.tests.some(
+		(test) => run.request.selectedTestIds.includes(test.id) && test.steps?.some(({ accountRole }) => accountRole)
+	)
+	const missing = required.find(
+		(environment) =>
+			(usesRoles || environment.targetId !== targetId || environment.instanceId !== instanceId) &&
+			(!workId || !readySlot(store, workId, environment.targetId, environment.instanceId))
+	)
+	if (missing) return `Run ${runId} needs a ready lease for ${missing.targetId}/${missing.instanceId}.`
 	if (workId !== undefined && readySlot(store, workId, targetId, instanceId)) return undefined
-	if (!instanceRequiresLease(store, targetId, instanceId, targetRevision(store, targetId, revision).profile.reset))
+	if (
+		!instanceRequiresLease(store, targetId, instanceId, {
+			...targetRevision(store, targetId, revision).profile,
+			leases: run.request.leaseRules,
+		})
+	)
 		return undefined
 	return `Run ${runId} is on ${targetId}/${instanceId}, which requires a ready lease. A test of the run is recorded only under a claim that holds that lease.`
 }
 
-function testedRun(store: Store, runId: string, at: string) {
+function testedRun(store: Store, runId: string, at: string, closingInterruptedTest = false) {
 	const run = startedRun(store, runId, at)
-	const reason = runLeaseReason(store, run, store.work?.(at))
+	const workId = store.work?.(at)
+	if (!closingInterruptedTest) requireRunResume(store, runId, run.request, workId)
+	const reason = runLeaseReason(store, run, workId)
 	requireCondition(
 		reason === undefined,
 		reason ?? '',
@@ -308,22 +344,120 @@ export function currentAttempt(store: Store, runId: string) {
 		.attempt
 }
 
+function claimedExecuteWork(store: Store, runId: string, attempt: number) {
+	return one<{ work_id: string }>(
+		store,
+		`SELECT w.work_id FROM work w WHERE w.type = 'qa.execute' AND w.subject = ?
+		AND w.body ->> '$.input.attempt' = ?
+		AND EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id AND e.step = 'claimed')
+		ORDER BY w.rowid DESC LIMIT 1`,
+		runId,
+		attempt
+	)
+}
+
+// A closed execute work leaves its attempt in place until the operator resumes the run.
+export function requireRunResume(store: Store, runId: string, request: RunRequest, workId?: string) {
+	const previous = claimedExecuteWork(store, runId, currentAttempt(store, runId))
+	if (!previous || previous.work_id === workId) return
+	const closed = runOutcomes(store, runId)
+	const unfinished = request.selectedTestIds.filter((testId) => !closed.has(testId))
+	requireCondition(
+		!unfinished.length,
+		`Work ${previous.work_id} ended before ${unfinished.join(', ')} finished in run ${runId}.`,
+		`Run checkmate run resume ${runId}.`
+	)
+}
+
 export function runOutcomes(store: Store, runId: string) {
 	const rows = all<OutcomeRow>(
 		store,
 		`SELECT o.*, CASE p.command WHEN 'run close' THEN json_extract(p.arguments, '$.cause') END AS cause
-		FROM outcomes o LEFT JOIN operations p ON p.id = o.operation_id WHERE o.run_id = ? ORDER BY o.rowid`,
+		FROM current_outcomes o JOIN outcomes history USING (run_id, test_id, attempt)
+		LEFT JOIN operations p ON p.id = o.operation_id WHERE o.run_id = ? ORDER BY history.rowid`,
 		runId
 	)
 	return new Map(rows.map((row) => [row.test_id, row]))
 }
 
+type StepOutcome = 'passed' | 'failed' | 'blocked' | 'not_run'
+type StepOutcomeRow = { step_id: string; outcome: StepOutcome; reason: string | null; tool_error: number }
+
+export function runStepOutcomes(store: Store, runId: string, testId: string) {
+	const rows = all<StepOutcomeRow>(
+		store,
+		`SELECT s.* FROM run_step_outcomes s JOIN run_test_attempts a USING (run_id, test_id, attempt)
+		WHERE s.run_id = ? AND s.test_id = ?`,
+		runId,
+		testId
+	)
+	return new Map(rows.map((row) => [row.step_id, row]))
+}
+
+function recordStepOutcome(
+	store: Store,
+	operationId: string,
+	runId: string,
+	testId: string,
+	stepId: string,
+	outcome: StepOutcome,
+	reason: string | null,
+	toolError = false
+) {
+	execute(
+		store,
+		'INSERT INTO run_step_outcomes (run_id, test_id, step_id, attempt, outcome, reason, tool_error, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+		runId,
+		testId,
+		stepId,
+		currentAttempt(store, runId),
+		outcome,
+		reason,
+		Number(toolError),
+		operationId
+	)
+}
+
+function skipOpenSteps(store: Store, operationId: string, runId: string, test: Test, reason: string | null) {
+	if (!test.steps?.length) return
+	const closed = runStepOutcomes(store, runId, test.id)
+	for (const step of test.steps)
+		if (!closed.has(step.id)) recordStepOutcome(store, operationId, runId, test.id, step.id, 'not_run', reason)
+}
+
+export function evidenceSummary(row: EvidenceRow, request: RunRequest): Result['evidence'][number] {
+	const step = row.step_id
+	return {
+		id: row.id,
+		testId: row.test_id,
+		assertionId: row.assertion_id,
+		...(step ? { stepId: step } : {}),
+		environment: environmentReference(
+			(step ? request.environments[row.test_id]?.[step] : undefined) ?? request.defaultEnvironment
+		),
+		kind: row.kind,
+		name: row.name,
+		mediaType: row.media_type,
+		sha256: row.sha256,
+		size: row.size,
+	}
+}
+
+// A test keeps its last assigned attempt, even if a different test has since replayed.
+const currentObservation = `a.attempt = (
+	SELECT t.attempt FROM run_test_attempts t WHERE t.run_id = a.run_id AND t.test_id = a.test_id
+)`
+
 export function runAssertions(store: Store, runId: string) {
-	const rows = all<AssertionRow>(store, 'SELECT * FROM assertion_results WHERE run_id = ? ORDER BY rowid', runId)
+	const rows = all<AssertionRow>(
+		store,
+		`SELECT a.* FROM assertion_results a WHERE a.run_id = ? AND ${currentObservation} ORDER BY a.rowid`,
+		runId
+	)
 	// A correction comes after the result it corrects, so the last row for an assertion is its current result.
 	const corrections = all<AssertionRow>(
 		store,
-		'SELECT * FROM assertion_corrections WHERE run_id = ? ORDER BY rowid',
+		`SELECT a.* FROM assertion_corrections a WHERE a.run_id = ? AND ${currentObservation} ORDER BY a.rowid`,
 		runId
 	)
 	return new Map([...rows, ...corrections].map((row) => [`${row.test_id}.${row.assertion_id}`, row]))
@@ -332,7 +466,8 @@ export function runAssertions(store: Store, runId: string) {
 export function runEvidence(store: Store, runId: string) {
 	return all<EvidenceRow>(
 		store,
-		'SELECT e.id, e.test_id, e.assertion_id, e.kind, e.name, e.media_type, e.sha256, b.size FROM evidence e JOIN blobs b ON b.sha256 = e.sha256 WHERE e.run_id = ? ORDER BY e.rowid',
+		`SELECT a.id, a.test_id, a.assertion_id, a.step_id, a.kind, a.name, a.media_type, a.sha256, b.size
+		FROM evidence a JOIN blobs b ON b.sha256 = a.sha256 WHERE a.run_id = ? AND ${currentObservation} ORDER BY a.rowid`,
 		runId
 	)
 }
@@ -343,6 +478,13 @@ export function runFindings(store: Store, runId: string): Result['findings'] {
 	)
 }
 
+export function currentRunFindings(store: Store, runId: string) {
+	const evidence = new Set(runEvidence(store, runId).map(({ id }) => id))
+	return runFindings(store, runId).filter(
+		(finding) => !finding.evidenceIds.length || finding.evidenceIds.every((id) => evidence.has(id))
+	)
+}
+
 // A test closed as error observed nothing. A defect that names only such tests is not a verdict; it stays stored.
 export function isVerdict(finding: Result['findings'][number], outcomes: ReturnType<typeof runOutcomes>) {
 	return finding.type !== 'defect' || !finding.testIds.every((id) => outcomes.get(id)?.outcome === 'error')
@@ -350,7 +492,7 @@ export function isVerdict(finding: Result['findings'][number], outcomes: ReturnT
 
 export function verdictFindings(store: Store, runId: string): Result['findings'] {
 	const outcomes = runOutcomes(store, runId)
-	return runFindings(store, runId).filter((finding) => isVerdict(finding, outcomes))
+	return currentRunFindings(store, runId).filter((finding) => isVerdict(finding, outcomes))
 }
 
 export function runGaps(store: Store, runId: string): Gap[] {
@@ -411,8 +553,7 @@ function begin(
 		},
 		(operationId, at, actor) => insertRun(store, operationId, at, actor, input, permanent, findingsOf)
 	)
-	if (reply.status === 'completed')
-		mkdirSync(join(store.workspace, evidenceDirectory(input.runId)), { recursive: true })
+	if (reply.status === 'completed') createRecordFolder(store.workspace, evidenceDirectory(input.runId), 'run')
 	return reply
 }
 
@@ -452,7 +593,8 @@ export function insertRun(
 				permanent: selection.reference,
 			}
 		: input
-	const instance = runInstance(store, plannedTarget(store, requested.reference), input.instance, build)
+	const resolved = plannedTarget(store, requested.reference, Boolean(selection))
+	const instance = runInstance(store, resolved.profile.targetId, input.instance, build, resolved.profile)
 	const checked = gate(store, { ...requested, instance: instance.instanceId })
 	if (checked.reply.status !== 'completed') {
 		const reasons = [refusalReasons.prohibited, ...checked.reply.reasons]
@@ -466,8 +608,14 @@ export function insertRun(
 		store.workspace,
 		targetRevision(store, plan.target.targetId, plan.target.revision).profile.tools.map((tool) => tool.name)
 	)
-	const marker = markerFor(store, runId)
+	// Include the creation operation so a deleted run ID can be used again with a fresh marker.
+	const marker = markerFor(store, `run-${runId}-${operationId}`)
 	const request: RunRequest = {
+		instance,
+		planning: planRequest(store, plan.planId).request,
+		leaseRules: targetRevision(store, plan.target.targetId).profile.leases ?? {},
+		defaultEnvironment: pinEnvironment(checked.target, instance, build),
+		environments: checked.environments,
 		selectedTestIds: checked.tests,
 		partialExecution: checked.partial,
 		onNewBlocker,
@@ -507,8 +655,9 @@ export function insertRun(
 	addPlanBuild(store, plan.planId, checked.build, at, operationId)
 	execute(
 		store,
-		'INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, 1, ?, ?)',
+		'INSERT INTO run_attempts (run_id, attempt, tests, started_at, actor) VALUES (?, 1, ?, ?, ?)',
 		runId,
+		canonical(checked.tests),
 		at,
 		actor
 	)
@@ -530,16 +679,22 @@ export function insertRun(
 	}
 }
 
-function plannedTarget(store: Store, text: string) {
+function plannedTarget(store: Store, text: string, permanent: boolean) {
 	const reference = revisionReference(requireText(text, 'plan reference'), 'plan reference')
-	return planRevision(store, reference.id, reference.revision).plan.target.targetId
+	const { plan } = planRevision(store, reference.id, reference.revision)
+	const { targetId, revision } = plan.target
+	return permanent
+		? targetRevision(store, targetId, revision)
+		: executionTarget(store, plan.planId, targetId, revision)
 }
 
 type EvidenceFile = { path: string | null; name: string; kind: string; mediaType: string; bytes: Buffer }
 
-function evidenceKinds(store: Store, runId: string) {
+function evidenceKinds(store: Store, runId: string, environment?: TestEnvironment) {
 	const run = one<RunRow>(store, 'SELECT * FROM runs WHERE run_id = ?', runId)!
-	const profile = targetRevision(store, run.target_id, run.target_revision).profile
+	const profile = environment
+		? targetRevision(store, environment.targetId, environment.targetRevision).profile
+		: targetRevision(store, run.target_id, run.target_revision).profile
 	const tools = profile.tools.map((tool) => tool.name)
 	return {
 		workspace: store.workspace,
@@ -629,7 +784,8 @@ function storeEvidence(
 	testId: string,
 	assertionId: string | null,
 	files: EvidenceFile[],
-	operationId: string
+	operationId: string,
+	stepId: string | null = null
 ) {
 	return files.map((file) => {
 		const sha256 = digest(file.bytes)
@@ -643,7 +799,7 @@ function storeEvidence(
 		const id = ulid()
 		execute(
 			store,
-			'INSERT INTO evidence (id, run_id, test_id, assertion_id, kind, name, media_type, sha256, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+			'INSERT INTO evidence (id, run_id, test_id, assertion_id, kind, name, media_type, sha256, operation_id, step_id, attempt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
 			id,
 			runId,
 			testId,
@@ -652,14 +808,22 @@ function storeEvidence(
 			file.name,
 			file.mediaType,
 			sha256,
-			operationId
+			operationId,
+			stepId,
+			currentAttempt(store, runId)
 		)
 		return id
 	})
 }
 
-function evidenceFiles(store: Store, runId: string, name: string, specs: EvidenceInput[] = []) {
-	const allowed = evidenceKinds(store, runId)
+function evidenceFiles(
+	store: Store,
+	runId: string,
+	name: string,
+	specs: EvidenceInput[] = [],
+	environment?: TestEnvironment
+) {
+	const allowed = evidenceKinds(store, runId, environment)
 	const files = specs.map((spec) =>
 		'file' in spec ? readEvidence(store, runId, spec, allowed) : textEvidence(spec, name, allowed)
 	)
@@ -712,11 +876,11 @@ function checkedResult(result: CheckInput['result'], assertion: Assertion, obser
 function structuredResult(
 	input: CheckInput,
 	test: Test,
-	assertion: Assertion,
+	assertion: TestAssertion,
 	observed: string | null,
 	marker: string
 ) {
-	const planned = checkRequest(test.action, assertion.request)
+	const planned = checkRequest(assertion.body, assertion.request)
 	const reasons: string[] = []
 	if (input.result === 'not_checked' && observed !== null)
 		reasons.push(
@@ -768,13 +932,20 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 		const run = testedRun(store, input.runId, at)
 		if (run.request.permanent) requirePermanentSelection(store, input.runId)
 		const test = selectedTest(run, input.testId)
-		const assertion = test.assertions.find((assertion) => assertion.id === input.assertionId)
+		const assertion = testAssertions(test).find((assertion) => assertion.id === input.assertionId)
 		requireWellFormed(
 			assertion,
 			`Unknown assertion ${test.id}.${input.assertionId}`,
-			`Use one of: ${test.assertions.map((item) => item.id).join(', ')}.`
+			`Use one of: ${testAssertions(test)
+				.map((item) => item.id)
+				.join(', ')}.`
 		)
 		requireOpen(store, input.runId, test.id)
+		if (assertion.stepId)
+			requireCondition(
+				!runStepOutcomes(store, input.runId, test.id).has(assertion.stepId),
+				`Step ${test.id}.${assertion.stepId} is already closed.`
+			)
 		// A check can be corrected while the test is open. The earlier result stays in the record; the last one counts.
 		const prior = runAssertions(store, input.runId).get(`${test.id}.${assertion.id}`)
 		requireWellFormed(
@@ -812,12 +983,19 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 			`The observed value "${observed}" looks like a shell path, not the value. The shell expanded it before Checkmate got it.`,
 			"Record --observed in single quotes, for example --observed '$0', so the shell passes the value unchanged."
 		)
+		const { defaultEnvironment, environments, marker: baseMarker } = run.request
+		const environment =
+			(assertion.stepId ? environments[test.id]?.[assertion.stepId] : undefined) ?? defaultEnvironment
+		const index = testEnvironments(defaultEnvironment, environments).findIndex(
+			(item) => environmentId(item) === environmentId(environment)
+		)
+		const marker = testMarker(baseMarker, index, currentAttempt(store, input.runId))
 		const reason = input.reason ?? null
 		const compared =
 			assertion.expected === undefined
 				? checkedResult(input.result, assertion, observed)
-				: structuredResult(input, test, assertion, observed, run.request.marker ?? '')
-		files = evidenceFiles(store, input.runId, `${test.id}-${assertion.id}`, input.evidence)
+				: structuredResult(input, test, assertion, observed, marker)
+		files = evidenceFiles(store, input.runId, `${test.id}-${assertion.id}`, input.evidence, environment)
 		if (compared !== 'not_checked')
 			requireWellFormed(
 				observed && files.length > 0,
@@ -836,7 +1014,7 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 				? presenceContradiction(
 						input.absent ? null : observed,
 						assertion.expected,
-						run.request.marker ?? '',
+						marker,
 						textAttachments(files)
 					)
 				: undefined
@@ -863,12 +1041,21 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 			at,
 			operationId
 		)
-		const evidenceIds = storeEvidence(store, input.runId, test.id, assertion.id, files, operationId)
+		const evidenceIds = storeEvidence(
+			store,
+			input.runId,
+			test.id,
+			assertion.id,
+			files,
+			operationId,
+			assertion.stepId
+		)
 		return {
 			reply: completed(input.runId, {
 				runId: input.runId,
 				testId: test.id,
 				assertionId: assertion.id,
+				...(assertion.stepId ? { stepId: assertion.stepId } : {}),
 				result,
 				...(contradiction ? { reason: contradiction } : {}),
 				evidenceIds,
@@ -883,27 +1070,55 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 export function closeTest(store: Store, actor: string | undefined, input: CloseInput) {
 	let files: EvidenceFile[] = []
 	const reply = write(store, { actor, command: 'run close', subject: input.runId, input }, (operationId, at) => {
-		const run = testedRun(store, input.runId, at)
+		const closingInterruptedTest = !input.stepId && (input.outcome === 'blocked' || input.outcome === 'error')
+		const run = testedRun(store, input.runId, at, closingInterruptedTest)
 		if (run.request.permanent && input.outcome === undefined) requirePermanentSelection(store, input.runId)
 		const test = selectedTest(run, input.testId)
 		requireOpen(store, input.runId, test.id)
 		const results = runAssertions(store, input.runId)
-		const recorded = test.assertions.flatMap((assertion) => results.get(`${test.id}.${assertion.id}`) ?? [])
+		const step = input.stepId === undefined ? undefined : test.steps?.find(({ id }) => id === input.stepId)
+		requireWellFormed(input.stepId === undefined || step, `Unknown step ${test.id}.${input.stepId}`)
+		const closedSteps = test.steps?.length
+			? runStepOutcomes(store, input.runId, test.id)
+			: new Map<string, StepOutcomeRow>()
+		requireCondition(!step || !closedSteps.has(step.id), `Step ${test.id}.${input.stepId} is already closed.`)
+		const assertions = step ? (step.assertions ?? []) : input.outcome ? testAssertions(test) : test.assertions
+		const recorded = assertions.flatMap((assertion) => results.get(`${test.id}.${assertion.id}`) ?? [])
 		let outcome: ResultTest['outcome']
 		let reason: string | null
 		if (input.outcome === undefined) {
-			const missing = test.assertions.filter((assertion) => !results.has(`${test.id}.${assertion.id}`))
+			if (!step) {
+				const open = (test.steps ?? []).filter(({ id }) => !closedSteps.has(id))
+				requireCondition(
+					!open.length,
+					`Steps without an outcome: ${open.map(({ id }) => id).join(', ')}.`,
+					`Close each step with checkmate run close ${input.runId} ${test.id} --step <stepId>.`
+				)
+			}
+			const missing = assertions.filter((assertion) => !results.has(`${test.id}.${assertion.id}`))
 			requireCondition(
 				!missing.length,
 				`Assertions without a result: ${missing.map((assertion) => `${test.id}.${assertion.id}`).join(', ')}`,
 				`Record each one with checkmate run check ${input.runId} ${test.id} <assertionId> --result <passed|failed|inconclusive|not_checked>. Or close ${test.id} with --outcome error --reason "<why>".`
 			)
 			outcome = testOutcome(recorded.map((row) => row.result))
+			const steps = [...closedSteps.values()]
+			const failedStep = steps.find((row) => row.outcome === 'failed' && !row.tool_error)
+			const otherStep =
+				steps.find((row) => row.tool_error) ??
+				steps.find((row) => row.outcome === 'blocked') ??
+				steps.find((row) => row.outcome === 'not_run')
+			const cause = failedStep ?? otherStep
+			if (!step && failedStep) outcome = 'failed'
+			else if (!step && otherStep && outcome === 'passed')
+				outcome = otherStep.tool_error ? 'error' : otherStep.outcome
 			const unchecked = recorded.filter((row) => row.result === 'not_checked')
 			reason =
-				outcome === 'error'
-					? `Assertions not checked: ${unchecked.map((row) => `${test.id}.${row.assertion_id}`).join(', ')}`
-					: null
+				!step && cause
+					? `Step ${cause.step_id}: ${cause.reason ?? cause.outcome}`
+					: outcome === 'error'
+						? `Assertions not checked: ${unchecked.map((row) => `${test.id}.${row.assertion_id}`).join(', ')}`
+						: null
 		} else {
 			outcome = input.outcome
 			reason = input.reason!
@@ -917,22 +1132,51 @@ export function closeTest(store: Store, actor: string | undefined, input: CloseI
 				'An error close needs the output of the failed tool.',
 				`Run the failed tool once. Then close with --outcome error --reason "<cause>" --evidence - and send the tool output on standard input.`
 			)
-			files = evidenceFiles(store, input.runId, test.id, input.evidence)
+			files = evidenceFiles(
+				store,
+				input.runId,
+				step ? `${test.id}.${step.id}` : test.id,
+				input.evidence,
+				step && run.request.environments[test.id][step.id]
+			)
 		}
-		execute(
-			store,
-			'INSERT INTO outcomes (run_id, test_id, attempt, outcome, reason, recorded_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-			input.runId,
-			test.id,
-			currentAttempt(store, input.runId),
-			outcome,
-			reason,
-			at,
-			operationId
-		)
-		const evidenceIds = storeEvidence(store, input.runId, test.id, null, files, operationId)
+		if (step) {
+			const stepOutcome = outcome === 'inconclusive' || outcome === 'error' ? 'failed' : outcome
+			recordStepOutcome(
+				store,
+				operationId,
+				input.runId,
+				test.id,
+				step.id,
+				stepOutcome,
+				reason,
+				outcome === 'error' || outcome === 'inconclusive'
+			)
+			outcome = stepOutcome
+		} else {
+			skipOpenSteps(store, operationId, input.runId, test, reason)
+			execute(
+				store,
+				'INSERT INTO outcomes (run_id, test_id, attempt, outcome, reason, recorded_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+				input.runId,
+				test.id,
+				currentAttempt(store, input.runId),
+				outcome,
+				reason,
+				at,
+				operationId
+			)
+		}
+		const evidenceIds = storeEvidence(store, input.runId, test.id, null, files, operationId, step?.id)
 		return {
-			reply: completed(input.runId, { runId: input.runId, testId: test.id, outcome, reason, evidenceIds }),
+			reply: completed(input.runId, {
+				runId: input.runId,
+				testId: test.id,
+				...(step ? { stepId: step.id } : {}),
+				outcome,
+				reason,
+				evidenceIds,
+			}),
 			subjects: [`run:${input.runId}`, `plan:${run.plan.planId}`],
 		}
 	})
@@ -965,7 +1209,7 @@ export function recordFinding(store: Store, actor: string | undefined, input: { 
 			const [testId, assertionId] = reference.split('.')
 			const test = selectedTest(run, testId)
 			requireWellFormed(
-				test.assertions.some((assertion) => assertion.id === assertionId),
+				testAssertions(test).some((assertion) => assertion.id === assertionId),
 				`Unknown assertion in finding ${finding.id}: ${reference}`
 			)
 			if (finding.type === 'defect')
@@ -1059,7 +1303,7 @@ export function recordGap(store: Store, actor: string | undefined, input: { runI
 
 export function finishRun(store: Store, actor: string | undefined, input: FinishInput) {
 	const reply = finish(store, actor, input)
-	removeTemporaryDirectory(store, input.runId)
+	removeTemporaryDirectory(store, input.runId, 'run')
 	return reply
 }
 
@@ -1105,7 +1349,8 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 			`Selected tests are not closed: ${unclosed.join(', ')}. Close them, or finish as interrupted.`,
 			`Close each test with checkmate run close ${input.runId} <testId>. Or finish with --completion interrupted --cause <deadline|host_stopped|tool_unavailable> --reason "<why>".`
 		)
-	for (const testId of unclosed)
+	for (const testId of unclosed) {
+		skipOpenSteps(store, operationId, input.runId, selectedTest(run, testId), stoppedReason)
 		execute(
 			store,
 			'INSERT INTO outcomes (run_id, test_id, attempt, outcome, reason, recorded_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -1117,6 +1362,7 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 			at,
 			operationId
 		)
+	}
 	const outcomes = runOutcomes(store, input.runId)
 	if (
 		run.request.permanent &&
@@ -1125,7 +1371,7 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 	)
 		requirePermanentSelection(store, input.runId)
 	const results = runAssertions(store, input.runId)
-	const findings = runFindings(store, input.runId)
+	const findings = currentRunFindings(store, input.runId)
 	const newGaps = runGaps(store, input.runId)
 	// A partial observation in a test closed as error does not establish a test verdict.
 	for (const row of results.values())
@@ -1177,17 +1423,32 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 	const evidence = runEvidence(store, input.runId)
 	const tests: ResultTest[] = run.plan.tests.map((test) => {
 		const closed = outcomes.get(test.id)
+		const stepOutcomes = test.steps?.length && closed ? runStepOutcomes(store, input.runId, test.id) : null
 		if (!closed) return { testId: test.id, outcome: 'not_run', reason: 'Test was not selected.', assertions: [] }
 		return {
 			testId: test.id,
 			outcome: closed.outcome,
 			reason: closed.reason,
 			...(closed.cause ? { cause: closed.cause as 'deadline' } : {}),
-			assertions: test.assertions.flatMap((assertion) => {
+			...(test.steps?.length
+				? {
+						steps: test.steps.map((step) => {
+							const stored = stepOutcomes!.get(step.id)!
+							return {
+								stepId: step.id,
+								outcome: stored.outcome,
+								reason: stored.reason,
+								environment: environmentReference(run.request.environments[test.id][step.id]),
+							}
+						}),
+					}
+				: {}),
+			assertions: testAssertions(test).flatMap((assertion) => {
 				const row = results.get(`${test.id}.${assertion.id}`)
 				if (!row) return []
 				return {
 					assertionId: assertion.id,
+					...(assertion.stepId ? { stepId: assertion.stepId } : {}),
 					check: assertion.check,
 					checkKind: assertion.checkKind,
 					result: row.result,
@@ -1205,7 +1466,11 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 		contractVersion: 'toolkit-2',
 		runId: input.runId,
 		plan: { planId: run.plan.planId, revision: run.plan.revision, sha256: run.row.plan_sha256 },
-		target: run.plan.target,
+		target: {
+			targetId: run.row.target_id,
+			revision: run.row.target_revision,
+			sha256: run.request.defaultEnvironment.targetSha256,
+		},
 		instanceId: run.row.instance_id,
 		applicationBuild: run.row.application_build,
 		selectedTestIds: selected,
@@ -1219,16 +1484,7 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 		tests,
 		findings,
 		newGaps,
-		evidence: evidence.map((row) => ({
-			id: row.id,
-			testId: row.test_id,
-			assertionId: row.assertion_id,
-			kind: row.kind,
-			name: row.name,
-			mediaType: row.media_type,
-			sha256: row.sha256,
-			size: row.size,
-		})),
+		evidence: evidence.map((row) => evidenceSummary(row, run.request)),
 		cleanup,
 		coverage,
 	})
@@ -1319,6 +1575,24 @@ export function outcomeCounts(tests: ResultTest[]) {
 	return counts
 }
 
+function replayChain(run: RunState, open: Test[], stalled: string[], outcomes: ReadonlyMap<string, OutcomeRow>) {
+	const selected = run.plan.tests.filter((test) => run.request.selectedTestIds.includes(test.id))
+	const byId = new Map(selected.map((test) => [test.id, test]))
+	const blocked = selected.filter(({ id }) => outcomes.get(id)?.outcome === 'blocked')
+	const replay = new Set<string>()
+	const pending = open.map(({ id }) => id)
+	while (pending.length) {
+		const id = pending.pop()!
+		const test = byId.get(id)
+		if (!test || replay.has(id) || stalled.includes(id)) continue
+		replay.add(id)
+		pending.push(...test.dependsOn)
+		if (outcomes.get(id)?.outcome !== 'passed')
+			for (const test of blocked) if (test.dependsOn.includes(id)) pending.push(test.id)
+	}
+	return selected.filter(({ id }) => replay.has(id))
+}
+
 export function resumeRun(store: Store, actor: string | undefined, input: ResumeInput) {
 	return write(store, { actor, command: 'run resume', subject: input.runId, input }, (operationId, at, actor) => {
 		requireNoExecuteWork(store, input.runId, at)
@@ -1326,33 +1600,44 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 		const stalled = input.error ?? []
 		requireWellFormed(stalled.length > 0 || input.reason === undefined, '--reason applies only with --error')
 		const reason = stalled.length ? requireText(input.reason, 'reason (--reason) for --error') : null
-		const instance = findInstance(store, run.row.target_id, run.row.instance_id)
-		requireCondition(
-			!instance.retired,
-			`Instance ${instance.targetId}/${instance.instanceId} is retired. Run ${input.runId} cannot resume on it.`,
-			`Finish ${input.runId} to keep its recorded results. Start a new run on an active instance.`
-		)
-		const target = targetRevision(store, run.row.target_id)
+		for (const environment of testEnvironments(run.request.defaultEnvironment, run.request.environments)) {
+			const instance = findInstance(store, environment.targetId, environment.instanceId)
+			const where = `${instance.targetId}/${instance.instanceId}`
+			requireCondition(
+				!instance.retired,
+				`Instance ${where} is retired. Run ${input.runId} cannot resume on it.`,
+				`Finish ${input.runId} to keep its recorded results. Start a new run on an active instance.`
+			)
+			requireCondition(
+				!instance.build || instance.build === environment.build,
+				`Instance ${where} serves build ${instance.build}, not ${environment.build}.`
+			)
+		}
+		const target = targetRevision(store, run.row.target_id, run.row.target_revision)
 		requireCondition(
 			target.profile.readyForLiveExecution,
 			`Target prerequisites are not ready: ${run.row.target_id}@${target.revision}`,
 			readinessHint(store, run.row.target_id)
 		)
-		const checked = gate(store, {
-			reference: `${run.plan.planId}@${run.plan.revision}`,
-			tests: run.request.selectedTestIds,
-			build: run.row.application_build,
-			instance: run.row.instance_id,
-			partial: run.request.partialExecution,
-			retestOf: run.request.retestOf,
-			...(run.request.permanent ? { permanent: run.request.permanent.reference } : {}),
-		})
+		const checked = gate(
+			store,
+			{
+				reference: `${run.plan.planId}@${run.plan.revision}`,
+				tests: run.request.selectedTestIds,
+				build: run.row.application_build,
+				instance: run.row.instance_id,
+				partial: run.request.partialExecution,
+				retestOf: run.request.retestOf,
+				...(run.request.permanent ? { permanent: run.request.permanent.reference } : {}),
+			},
+			{ target, planning: run.request.planning, environments: run.request.environments }
+		)
 		const outcomes = runOutcomes(store, input.runId)
 		const openTests = run.plan.tests.filter(
 			(test) => run.request.selectedTestIds.includes(test.id) && !outcomes.has(test.id)
 		)
-		const runGapReasons =
-			checked.partial === 'ready_only' ? openRunGapReasons(store, run.plan.planId, openTests) : []
+		const replay = replayChain(run, openTests, stalled, outcomes)
+		const runGapReasons = checked.partial === 'ready_only' ? openRunGapReasons(store, run.plan.planId, replay) : []
 		if (checked.reply.status !== 'completed' || runGapReasons.length)
 			return {
 				reply: {
@@ -1367,33 +1652,41 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				},
 				subjects: [],
 			}
-		const changing = openTests.filter((test) => !stalled.includes(test.id) && test.operations.some(changesData))
-		const reset = target.profile.reset
-		if (changing.length && reset?.owner === 'environment')
+		let attempt = currentAttempt(store, input.runId)
+		// An unclaimed request says nothing about manual actions on the application.
+		const unsafe = replay
+			.filter((test) => test.operations.some(changesData))
+			.flatMap((test) => {
+				const needed = testEnvironments(run.request.defaultEnvironment, run.request.environments, test.id)
+				return needed.flatMap((environment) => {
+					const { profile } = targetRevision(store, environment.targetId, environment.targetRevision)
+					return profile.reset?.owner === 'environment'
+						? [{ testId: test.id, where: `${environment.targetId}/${environment.instanceId}` }]
+						: []
+				})
+			})
+		const changing = [...new Set(unsafe.map(({ testId }) => testId))]
+		if (changing.length) {
+			const roots = openTests
+				.filter((test) => replayChain(run, [test], stalled, outcomes).some(({ id }) => changing.includes(id)))
+				.map(({ id }) => id)
 			return {
 				reply: {
 					status: 'needs_decision',
 					subject: input.runId,
 					reasons: [
-						`Actions may have occurred in ${changing.map((test) => test.id).join(', ')}, and Checkmate cannot reset the data of ${run.row.target_id} (${reset ? `data kind ${reset.owner}` : 'no data policy recorded'}).`,
+						`Actions may have occurred in ${changing.join(', ')}, and Checkmate cannot reset the data of ${[...new Set(unsafe.map(({ where }) => where))].join(', ')} (data kind environment).`,
 					],
-					hint: `Decide for each test. Close it as error with a reason: checkmate run resume ${input.runId} --error ${changing.map((test) => test.id).join(',')} --reason "<why>". Or restore the data outside Checkmate, then run checkmate run resume ${input.runId} again.`,
+					hint: `To skip the affected open tests, close them as error with a reason: checkmate run resume ${input.runId} --error ${roots.join(',')} --reason "<why>". Or restore the data outside Checkmate, then run checkmate run resume ${input.runId} again.`,
 					data: {},
 				},
 				subjects: [],
 			}
-		const attempt = currentAttempt(store, input.runId) + 1
-		execute(
-			store,
-			'INSERT INTO run_attempts (run_id, attempt, started_at, actor) VALUES (?, ?, ?, ?)',
-			input.runId,
-			attempt,
-			at,
-			actor
-		)
+		}
 		for (const testId of stalled) {
-			selectedTest(run, testId)
+			const test = selectedTest(run, testId)
 			requireOpen(store, input.runId, testId)
+			skipOpenSteps(store, operationId, input.runId, test, reason)
 			execute(
 				store,
 				'INSERT INTO outcomes (run_id, test_id, attempt, outcome, reason, recorded_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -1406,21 +1699,31 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				operationId
 			)
 		}
+		if (replay.length) {
+			attempt += 1
+			execute(
+				store,
+				'INSERT INTO run_attempts (run_id, attempt, tests, started_at, actor) VALUES (?, ?, ?, ?, ?)',
+				input.runId,
+				attempt,
+				canonical(replay.map(({ id }) => id)),
+				at,
+				actor
+			)
+		}
 		const results = runAssertions(store, input.runId)
-		const tests = openTests
-			.filter((test) => !stalled.includes(test.id))
-			.map((test) => ({
-				testId: test.id,
-				recorded: test.assertions.filter((assertion) => results.has(`${test.id}.${assertion.id}`)).length,
-				assertions: test.assertions.filter((assertion) => !results.has(`${test.id}.${assertion.id}`)),
-			}))
+		const tests = replay.map((test) => ({
+			testId: test.id,
+			recorded: testAssertions(test).filter((assertion) => results.has(`${test.id}.${assertion.id}`)).length,
+			assertions: testAssertions(test).filter((assertion) => !results.has(`${test.id}.${assertion.id}`)),
+		}))
 		return {
 			reply: completed(input.runId, {
 				runId: input.runId,
 				attempt,
 				toolSession: run.row.tool_session,
 				deadlineSeconds: run.row.deadline_seconds,
-				deadline: new Date(Date.parse(at) + run.row.deadline_seconds * 1000).toISOString(),
+				deadline: runClock(store, run.row, at).deadline,
 				evidenceDirectory: evidenceDirectory(input.runId),
 				closed: stalled,
 				tests,

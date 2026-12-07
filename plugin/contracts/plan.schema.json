@@ -75,7 +75,6 @@
 				"required": ["id", "text", "source"],
 				"additionalProperties": false
 			},
-			"minItems": 1,
 			"uniqueItems": true
 		},
 		"tests": {
@@ -229,6 +228,29 @@
 			},
 			"minItems": 1,
 			"uniqueItems": true
+		},
+		"title": {
+			"type": "string",
+			"minLength": 1
+		},
+		"references": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			}
+		},
+		"subject": {
+			"type": "string",
+			"minLength": 1
+		},
+		"context": {
+			"$ref": "plan-request.schema.json#/properties/context"
+		},
+		"build": {
+			"$ref": "build.schema.json"
+		},
+		"mode": {
+			"$ref": "plan-request.schema.json#/properties/mode"
 		}
 	},
 	"required": [
@@ -297,19 +319,6 @@
 					"minItems": 0,
 					"uniqueItems": true
 				},
-				"preconditions": {
-					"type": "array",
-					"items": {
-						"type": "string",
-						"minLength": 1
-					},
-					"minItems": 0,
-					"uniqueItems": true
-				},
-				"action": {
-					"type": "string",
-					"minLength": 1
-				},
 				"assertions": {
 					"type": "array",
 					"items": {
@@ -320,6 +329,13 @@
 				},
 				"metadata": {
 					"$ref": "#/definitions/metadata"
+				},
+				"steps": {
+					"$ref": "plan.schema.json#/definitions/steps"
+				},
+				"body": {
+					"type": "string",
+					"minLength": 1
 				}
 			},
 			"required": [
@@ -331,8 +347,7 @@
 				"readiness",
 				"gapIds",
 				"dependsOn",
-				"preconditions",
-				"action",
+				"body",
 				"assertions"
 			],
 			"additionalProperties": false
@@ -380,6 +395,48 @@
 				"maxLength": 500
 			},
 			"maxProperties": 20
+		},
+		"steps": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"$ref": "identifier.schema.json"
+					},
+					"body": {
+						"type": "string",
+						"minLength": 1
+					},
+					"target": {
+						"$ref": "revision-reference.schema.json"
+					},
+					"instance": {
+						"$ref": "identifier.schema.json"
+					},
+					"accountRole": {
+						"type": "object",
+						"properties": {
+							"label": {
+								"$ref": "identifier.schema.json"
+							},
+							"kind": {
+								"$ref": "identifier.schema.json"
+							}
+						},
+						"required": ["label"],
+						"additionalProperties": false
+					},
+					"assertions": {
+						"type": "array",
+						"items": {
+							"$ref": "#/definitions/assertion"
+						}
+					}
+				},
+				"required": ["id", "body"],
+				"additionalProperties": false
+			}
 		}
 	}
 }

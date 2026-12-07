@@ -20,9 +20,10 @@ export type Heading = {
 	meta?: Html | ''
 	actions?: Html | ''
 	extra?: Html | string
+	references?: Html | ''
 }
 
-export function heading({ title, sub = null, crumbs, meta = '', actions = '', extra = '' }: Heading) {
+export function heading({ title, sub = null, crumbs, meta = '', actions = '', extra = '', references = '' }: Heading) {
 	return html`<header class="e84-heading">
 		<div class="e84-heading__text">
 			${crumbs ? crumbBar({ crumbs }) : ''}
@@ -30,6 +31,7 @@ export function heading({ title, sub = null, crumbs, meta = '', actions = '', ex
 			${meta ? html`<div class="e84-statline">${meta}</div>` : ''}
 			${sub ? html`<p class="e84-lede">${sub}</p>` : ''}
 		</div>
-		${actions ? html`<div class="e84-actions">${actions}</div>` : ''} ${extra}
+		${actions ? html`<div class="e84-actions">${actions}</div>` : ''}
+		${references ? html`<div class="e84-heading__refs">${references}</div>` : ''} ${extra}
 	</header>`
 }

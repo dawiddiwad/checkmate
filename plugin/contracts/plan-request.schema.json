@@ -35,7 +35,6 @@
 				"required": ["id", "text", "source"],
 				"additionalProperties": false
 			},
-			"minItems": 1,
 			"uniqueItems": true
 		},
 		"sourceContext": {
@@ -114,6 +113,20 @@
 		},
 		"build": {
 			"$ref": "build.schema.json"
+		},
+		"title": {
+			"type": "string",
+			"minLength": 1
+		},
+		"references": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			}
+		},
+		"subject": {
+			"type": "string",
+			"minLength": 1
 		}
 	},
 	"required": ["objective"],

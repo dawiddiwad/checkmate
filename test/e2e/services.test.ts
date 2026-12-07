@@ -299,7 +299,7 @@ test('A runner that cannot start leaves the work requested, and the next request
 	assert.deepEqual([again.subject, again.data.recorded, again.data.runner], [first.subject, false, 'started'])
 	await settled(workspace, first.subject)
 	assert.deepEqual(steps(opened, first.subject), ['requested:tester', 'claimed:qa:claude', 'failed:qa:claude'])
-	assert.deepEqual(readdirSync(join(workspace, '.checkmate', 'tmp', 'runners')), [`${first.subject}.0`])
+	assert.deepEqual(readdirSync(join(workspace, '.checkmate', 'runtime', 'runners')), [`${first.subject}.0`])
 })
 
 test('A built-in claim checks the route inside its write: a revoked built-in oracle route refuses it', async ({
@@ -396,7 +396,7 @@ test('A runner that gets SIGTERM stores the end of its claim first, and its proc
 	assert.equal(shown.data.state, 'failed')
 	const failure = (shown.data.events as Array<{ step: string; detail: Record<string, unknown> }>).at(-1)!
 	assert.deepEqual(failure.detail.reasons, ['The runner got SIGTERM.'])
-	assert.equal(existsSync(join(workspace, '.checkmate', 'tmp', 'owned', `${workId}.1`)), false)
+	assert.equal(existsSync(join(workspace, '.checkmate', 'runtime', 'owned', `${workId}.1`)), false)
 })
 
 async function startUi(t: TestContext, workspace: string) {
@@ -574,7 +574,7 @@ test('I2 and I5: a runner claims only the attempt it was started for and removes
 	saveServices(opened, actor, services({ qa: { consumer: 'human' } }))
 	const workId = request(opened, 'qa.sample')
 	saveServices(opened, actor, services({ qa: { consumer: 'builtin' } }))
-	const runners = join(workspace, '.checkmate', 'tmp', 'runners')
+	const runners = join(workspace, '.checkmate', 'runtime', 'runners')
 	mkdirSync(runners, { recursive: true })
 	for (const attempt of [0, 1]) writeFileSync(join(runners, `${workId}.${attempt}`), '{}')
 	assert.match(

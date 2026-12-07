@@ -421,7 +421,7 @@ test('After a take over, the runner of the earlier claim blocks Finish and a new
 	claimBuiltinWork(opened, workId, 0)
 	const runner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' })
 	t.after(() => runner.kill())
-	const runners = join(workspace, '.checkmate', 'tmp', 'runners')
+	const runners = join(workspace, '.checkmate', 'runtime', 'runners')
 	mkdirSync(runners, { recursive: true })
 	writeFileSync(join(runners, `${workId}.0`), JSON.stringify({ pid: runner.pid }))
 	const url = await ui(t, workspace)

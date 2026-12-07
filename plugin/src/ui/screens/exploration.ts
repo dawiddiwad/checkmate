@@ -77,7 +77,13 @@ function claimRow(planId: string, claim: Claim) {
 			claim.actors.join(', '),
 			html`${claim.title}${claim.reason ? html`<p class="e84-field__help">${claim.reason}</p>` : ''}`,
 		],
-		attrs: { id: claim.id, 'data-key': `claim:${claim.id}` },
+		attrs: {
+			id: claim.id,
+			'data-key': `claim:${claim.id}`,
+			'data-row': true,
+			'data-label': claim.id,
+			'data-href': `/plans/${planId}?view=all&item=${key}`,
+		},
 	})
 }
 
@@ -93,9 +99,23 @@ export function claimsTable(planId: string, claims: Claim[]) {
 	})
 }
 
-function linkRow({ key, href, id, title, end }: { key: string; href: string; id: string; title: Html; end: Html }) {
+function linkRow({
+	key,
+	href,
+	id,
+	title,
+	end,
+	row = false,
+}: {
+	key: string
+	href: string
+	id: string
+	title: Html
+	end: Html
+	row?: boolean
+}) {
 	return html`<li data-key="${key}">
-		<a class="e84-links__row" href="${href}"
+		<a class="e84-links__row" href="${href}" ${row ? html`data-row data-label="${id}" data-href="${href}"` : ''}
 			><span class="e84-links__id">${id}</span><span class="e84-links__title">${title}</span
 			><span class="e84-links__end">${end}</span></a
 		>
@@ -129,6 +149,7 @@ export function questionsList(planId: string, questions: Question[]) {
 		${questions.map((question) =>
 			linkRow({
 				key: `question:${question.id}`,
+				row: true,
 				href: `/plans/${planId}?view=all&item=${encodeURIComponent(`q:${question.id}`)}`,
 				id: question.id,
 				title: html`${question.question}`,
@@ -235,7 +256,12 @@ export function explorationsTable(explorations: Listed[]) {
 						attrs: { class: 'e84-num', title: 'Reported exploration cost' },
 					},
 				],
-				attrs: { 'data-key': `exploration:${item.explorationId}` },
+				attrs: {
+					'data-key': `exploration:${item.explorationId}`,
+					'data-row': true,
+					'data-label': item.explorationId,
+					'data-href': `/explorations/${item.explorationId}`,
+				},
 			})
 		),
 		scroll: true,

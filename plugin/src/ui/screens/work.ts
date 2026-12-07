@@ -28,6 +28,8 @@ import { facts } from '../components/facts.ts'
 import { textArea, textInput } from '../components/field.ts'
 import { fold } from '../components/fold.ts'
 import { sectionHeading } from '../components/frame.ts'
+import { testSteps } from '../components/test-steps.ts'
+import { testAssertions } from '../../contracts.ts'
 import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
@@ -597,7 +599,8 @@ function runTests(store: Store, detail: WorkDetail) {
 		.map((test) => ({
 			...test,
 			outcome: outcomes.get(test.id),
-			results: test.assertions.map((assertion) => results.get(`${test.id}.${assertion.id}`)),
+			checks: testAssertions(test),
+			results: testAssertions(test).map((assertion) => results.get(`${test.id}.${assertion.id}`)),
 		}))
 	return { runId, finished: run.finished, tests }
 }
@@ -620,10 +623,13 @@ function testMark(test: RunTest) {
 }
 
 function testFold(workId: string, test: RunTest) {
-	const rows = test.assertions.map((assertion, index) =>
+	const rows = test.checks.map((assertion, index) =>
 		tableRow({
 			cells: [
-				{ content: `${test.id}.${assertion.id}`, attrs: { class: 'e84-nowrap' } },
+				{
+					content: `${test.id}.${assertion.stepId ? `${assertion.stepId}.` : ''}${assertion.id}`,
+					attrs: { class: 'e84-nowrap' },
+				},
 				{
 					content: assertion.expected ?? 'None',
 					attrs: { class: assertion.expected ? 'e84-lower' : 'e84-muted' },
@@ -638,18 +644,23 @@ function testFold(workId: string, test: RunTest) {
 		key: `work-test:${workId}:${test.id}`,
 		title: html`${testMark(test)} ${test.id} · ${test.title}`,
 		open: !test.outcome,
-		body: html`<p class="e84-prose">${test.action}</p>
-			${test.outcome?.reason ? html`<p class="e84-prose">Reason: ${test.outcome.reason}</p>` : ''}
-			${
-				rows.length
-					? dataTable({
-							columns: ['Assertion', 'Expected', 'Check', 'Result'],
-							rows,
-							scroll: true,
-							attrs: { 'aria-label': `Assertions of ${test.id}` },
-						})
-					: html`<p>This test has no assertions.</p>`
-			}`,
+		body: html`${testSteps({
+			testId: test.id,
+			body: test.body,
+			steps: test.steps?.map(({ assertions: _assertions, ...step }) => step),
+			assertions: [],
+		})}
+		${test.outcome?.reason ? html`<p class="e84-prose">Reason: ${test.outcome.reason}</p>` : ''}
+		${
+			rows.length
+				? dataTable({
+						columns: ['Assertion', 'Expected', 'Check', 'Result'],
+						rows,
+						scroll: true,
+						attrs: { 'aria-label': `Assertions of ${test.id}` },
+					})
+				: html`<p>This test has no assertions.</p>`
+		}`,
 	})
 }
 
@@ -670,13 +681,13 @@ function openTests(run: RunTests) {
 function checkForm(context: Context, detail: WorkDetail, state: WorkPageState, run: RunTests, n: number) {
 	const tests = openTests(run)
 	const options = tests.flatMap((test) =>
-		test.assertions.map((assertion): Option => {
+		test.checks.map((assertion): Option => {
 			const reference = `${test.id}.${assertion.id}`
 			return [reference, `${reference} · ${assertion.observe ?? assertion.check}`]
 		})
 	)
 	const values = state.values
-	const requests = tests.some((test) => test.assertions.some((assertion) => assertion.request))
+	const requests = tests.some((test) => test.checks.some((assertion) => assertion.request))
 	return panel(
 		'work-check-h',
 		'Record a check',

@@ -6,7 +6,7 @@ import { fixture } from '../fixture.ts'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Browser, BrowserContext } from 'playwright-core'
+import type { Browser, BrowserContext, Page } from 'playwright-core'
 import { closeStore, openStore } from '../../plugin/src/store.ts'
 import { startUi as startSourceUi } from '../../plugin/src/ui/server.ts'
 import { seedDemo } from '../../scripts/ui-demo.ts'
@@ -18,7 +18,7 @@ import { answerGap } from '../../plugin/src/plans.ts'
 import { mergedClaims } from '../../plugin/src/views.ts'
 import { fakeClaude } from '../claude.ts'
 import { binary as cli, stopProcess } from './packed-cli.ts'
-import { beginRun, checkAssertion, closeTest, finishRun } from '../../plugin/src/runs.ts'
+import { beginRun, checkAssertion, closeTest, finishRun, rejectResult } from '../../plugin/src/runs.ts'
 
 let browser: Browser
 
@@ -134,8 +134,8 @@ test('13–16 packaged oracle answers update the next actor, and the UI reflects
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: 'Read the quote.',
+
+				body: 'Read the quote.',
 				assertions: [
 					{
 						id: 'A1',
@@ -483,6 +483,139 @@ test('18 keyboard review opens persisted finding evidence and returns to the cla
 	assert(list && line)
 	assert(line.width > list.width - 4, `The empty state is ${line.width}px wide in a list ${list.width}px wide.`)
 	assert(line.height < 80, `The empty state is ${line.height}px tall.`)
+})
+
+function focused(page: Page) {
+	return page.evaluate(() => {
+		const element = document.activeElement as HTMLElement
+		return element.dataset.key ?? element.dataset.target ?? element.tagName
+	})
+}
+
+async function pressUntil(page: Page, key: string, wanted: string) {
+	for (let tries = 0; tries < 60 && (await focused(page)) !== wanted; tries++) await page.keyboard.press(key)
+	assert.equal(await focused(page), wanted)
+}
+
+async function demoWithBuilds(t: TestContext) {
+	const workspace = directory(t)
+	seedDemo(workspace)
+	const opened = store(t, workspace)
+	for (const [index, build] of ['build-a', 'build-b'].entries()) {
+		const id = `keys-${build}`
+		openTest(opened, 'checkout', id, build, 'local')
+		launched(opened, id, 'tester')
+		ended(opened, id, 'tester', [
+			{
+				kind: 'defect',
+				id: `D${11 + index}`,
+				title: `The total is wrong on ${build}`,
+				severity: 'high',
+				expected: '400 PLN',
+				actual: '380 PLN',
+				evidence: [evidenceFile(opened, id, 'total.txt', 'HTTP 200: total=380')],
+			},
+		])
+		done(opened, id)
+	}
+	closeStore(opened)
+	return { workspace, ...(await startUi(t, workspace)) }
+}
+
+test('A keyboard-only pass moves through the plan view, opens items and returns, and switches views, builds, and revisions', async ({
+	t,
+}) => {
+	const { url } = await demoWithBuilds(t)
+	const { page } = await pageFor(t, url)
+	await page.goto(new URL('/plans/checkout?view=needs&focus=list', url).href)
+	await page.waitForFunction(() => document.activeElement?.matches('[data-panel="needs"] [data-row]'))
+	const rows = await page.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>('[data-panel="needs"] [data-row]')].map((row) => row.dataset.key!)
+	)
+	const starts = await page.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>('[data-panel="needs"] .e84-group + [data-row]')].map(
+			(row) => row.dataset.key!
+		)
+	)
+	assert(starts.length > 2, 'The demo needs list has three sections.')
+	await page.keyboard.press('j')
+	assert.equal(await focused(page), rows[1])
+	await page.keyboard.press('k')
+	assert.equal(await focused(page), rows[0])
+	await page.keyboard.press(']')
+	assert.equal(await focused(page), starts[1])
+	await page.keyboard.press('Enter')
+	await page.waitForURL((address) => address.searchParams.get('item') === starts[1])
+	await page.keyboard.press('n')
+	await page.waitForURL((address) => address.searchParams.get('item') === starts[2])
+	await page.keyboard.press('Escape')
+	await page.waitForURL((address) => !address.searchParams.has('item'))
+	await page.waitForFunction((key) => document.activeElement?.getAttribute('data-key') === key, starts[2])
+
+	await page.keyboard.press('ArrowLeft')
+	assert.equal(await focused(page), 'needs')
+	await pressUntil(page, 'j', 'rules')
+	await page.keyboard.press('ArrowRight')
+	assert.equal(await focused(page), 'rule:R1')
+	await page.keyboard.press('Enter')
+	await page.waitForURL((address) => address.searchParams.get('view') === 'rule:R1')
+	await page.keyboard.press('Escape')
+	await page.waitForURL((address) => address.searchParams.get('view') === 'rules')
+	assert.equal(await focused(page), 'rule:R1')
+
+	await page.keyboard.press('ArrowLeft')
+	await pressUntil(page, 'k', 'rule:R1')
+	await page.keyboard.press('2')
+	await page.waitForURL((address) => address.searchParams.get('build') === 'build-b')
+	assert.equal(await focused(page), 'rule:R1')
+
+	await pressUntil(page, 'j', 'plan')
+	await page.keyboard.press('Enter')
+	await page.waitForURL((address) => address.pathname === '/plans/checkout@2')
+	await page.waitForFunction(() => document.activeElement?.matches('[data-row]'))
+	// The version history is an open frame at the side of the plan. ] goes to its first row.
+	await pressUntil(page, ']', 'revision:2')
+	await pressUntil(page, 'j', 'revision:1')
+	await page.keyboard.press('Enter')
+	await page.waitForURL((address) => address.pathname === '/plans/checkout@1')
+	await page.waitForFunction(() => document.activeElement?.matches('[data-row]'))
+	await page.keyboard.press('Escape')
+	await page.waitForURL((address) => address.pathname === '/plans/checkout')
+	await page.waitForFunction(() => document.activeElement?.matches('[data-nav][data-target="plan"]'))
+})
+
+test('Keyboard focus in the plan rail survives a live refresh, and Tab returns to the highlighted row', async ({
+	t,
+}) => {
+	const { workspace, url } = await demoWithBuilds(t)
+	const { page } = await pageFor(t, url)
+	await page.goto(new URL('/plans/checkout@2', url).href)
+	await page.waitForFunction(() => document.activeElement?.matches('[data-row]'))
+	const row = await focused(page)
+	assert.equal(await page.locator('[data-nav][tabindex="0"]').count(), 1)
+	for (
+		let tries = 0;
+		tries < 60 && !(await page.evaluate(() => document.activeElement?.matches('[data-nav]')));
+		tries++
+	)
+		await page.keyboard.press('Shift+Tab')
+	assert.equal(await focused(page), 'plan')
+	await page.keyboard.press('k')
+	const rail = await focused(page)
+	assert.notEqual(rail, 'plan')
+	const count = await page.locator('[data-nav][data-target="needs"]').textContent()
+	const opened = openStore(workspace)
+	rejectResult(opened, 'oracle', { runId: 'run-7', rationale: 'Keyboard refresh check.' })
+	closeStore(opened)
+	await page.waitForFunction(
+		(before) => document.querySelector('[data-nav][data-target="needs"]')?.textContent !== before,
+		count
+	)
+	assert.equal(await focused(page), rail)
+	await page.keyboard.press('j')
+	assert.equal(await focused(page), 'plan')
+	for (let tries = 0; tries < 60 && (await focused(page)) !== row; tries++) await page.keyboard.press('Tab')
+	assert.equal(await focused(page), row)
 })
 
 test('25 one browser answer resolves a real host permission request', async ({ t }) => {

@@ -40,6 +40,8 @@ import { statusMark } from '../components/status-mark.ts'
 import { jumpLinks } from '../components/tabs.ts'
 import { listPageRow } from '../components/list-row.ts'
 import { attributes, html, join, plural, short, time } from '../html.ts'
+import { recordAction, recordRow } from '../record-form.ts'
+import { archivedRecords } from '../../record-state.ts'
 
 export type InstanceForm = { values: Record<string, string>; error: string | null; field?: string | null }
 export type RulesForm = { value: string; error: string }
@@ -161,12 +163,34 @@ function targetsList(store: Store, open: string | null) {
 	</div>`
 }
 
+function archivedTargets(store: Store) {
+	const targets = archivedRecords(store, 'target')
+	if (!targets.length) return ''
+	return html`<section class="e84-sec" aria-labelledby="archived-targets" data-region="archived-targets">
+		<h2 class="e84-section" id="archived-targets">Archived targets <b>${targets.length}</b></h2>
+		<div class="e84-stack e84-stack--tight" data-list>
+			${targets.map(({ id }) =>
+				recordRow({
+					key: `archived-target:${id}`,
+					label: id,
+					title: id,
+					note: 'No new plan or work can use it.',
+					actions: [
+						recordAction({ action: 'unarchive', kind: 'target', id, after: '/settings/targets', n: 1 }),
+						recordAction({ action: 'delete', kind: 'target', id, after: '/settings/targets', n: 2 }),
+					],
+				})
+			)}
+		</div>
+	</section>`
+}
+
 function targetsLayout(store: Store, open: string | null, detail: Html | '') {
 	return html`<div class="e84-heading">
 			<p class="e84-lede">Each target with its latest revision and its active instances.</p>
 			<div class="e84-actions">${button({ label: 'New target', href: '/setup' })}</div>
 		</div>
-		${targetsList(store, open)} ${detail}`
+		${targetsList(store, open)} ${detail} ${archivedTargets(store)}`
 }
 
 export function targetsPage(store: Store, context: Context, form: Html | '' = '', status?: number): Page {
@@ -364,11 +388,54 @@ function instancesList(
 					),
 					resources.filter((item) => item.instanceId === instance.instanceId)
 				),
-				action: retireControl(context, targetId, instance, retire),
+				action: html`<span class="e84-actions"
+					>${retireControl(context, targetId, instance, retire)}
+					${recordAction({ action: 'archive', kind: 'instance', id: instance.instanceId, targetId, after: `/settings/targets/${targetId}` })}
+					${recordAction({ action: 'delete', kind: 'instance', id: instance.instanceId, targetId, after: `/settings/targets/${targetId}` })}</span
+				>`,
 				retired: Boolean(instance.retired),
 			})
 		)
 	)
+}
+
+function archivedInstances(store: Store, targetId: string) {
+	const archived = archivedRecords(store, 'instance')
+		.map(({ id }) => id.split('/'))
+		.filter(([target]) => target === targetId)
+		.map(([, instanceId]) => instanceId)
+	if (!archived.length) return ''
+	return html`<section class="e84-sec" aria-labelledby="archived-instances" data-region="archived-instances">
+		<h3 class="e84-section" id="archived-instances">Archived instances <b>${archived.length}</b></h3>
+		<div class="e84-stack e84-stack--tight" data-list>
+			${archived.map((id) =>
+				recordRow({
+					key: `archived-instance:${id}`,
+					label: id,
+					title: id,
+					note: 'No new run can use it.',
+					actions: [
+						recordAction({
+							action: 'unarchive',
+							kind: 'instance',
+							id,
+							targetId,
+							after: `/settings/targets/${targetId}`,
+							n: 1,
+						}),
+						recordAction({
+							action: 'delete',
+							kind: 'instance',
+							id,
+							targetId,
+							after: `/settings/targets/${targetId}`,
+							n: 2,
+						}),
+					],
+				})
+			)}
+		</div>
+	</section>`
 }
 
 function addForm(context: Context, targetId: string, entryPoints: EntryPoint[], form: InstanceForm | null) {
@@ -452,6 +519,11 @@ function targetDetail(
 				<span>${statusMark({ state: 'active', label: instancesText })}</span>
 			</div>
 			<p class="e84-target__meta">${meta}</p>
+			<div class="e84-actions">
+				${shown ? formButton({ label: 'Edit target', href: `/settings/targets/${targetId}/edit`, inline: true, attrs: { 'data-edit-key': true } }) : ''}
+				${recordAction({ action: 'archive', kind: 'target', id: targetId, after: '/settings/targets' })}
+				${recordAction({ action: 'delete', kind: 'target', id: targetId, after: '/settings/targets' })}
+			</div>
 			${jumpLinks({
 				links: [
 					{ href: '#instances', label: 'Instances' },
@@ -475,6 +547,7 @@ function targetDetail(
 				}
 				${instancesList(store, context, targetId, instances, retire)}
 			</section>
+			${archivedInstances(store, targetId)}
 			<section class="e84-sec" aria-labelledby="entry-points">
 				<h3 class="e84-section" id="entry-points">Entry points <b>${request.entryPoints.length}</b></h3>
 				${entryPointsTable(request.entryPoints)}

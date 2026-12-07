@@ -783,7 +783,6 @@ function steppedPlan(
 		role?: string
 		plain?: boolean
 		secondStep?: boolean
-		dependent?: boolean
 		laterStep?: boolean
 	} = {}
 ) {
@@ -817,13 +816,13 @@ function steppedPlan(
 				...(options.plain
 					? [{ ...original, id: 'T2', title: 'Check the account without an explicit role' }]
 					: []),
-				...(options.secondStep || options.dependent
+				...(options.secondStep
 					? [
 							{
 								...first,
 								id: 'T2',
 								title: 'Review the submitted order',
-								dependsOn: options.dependent ? ['T1'] : [],
+								dependsOn: [],
 							},
 						]
 					: []),
@@ -931,32 +930,66 @@ test('An interrupted stepped test replays its checks and steps in the next attem
 	assert.equal(result.tests[0].steps[0].outcome, 'passed')
 })
 
-test('An isolation replay gets a fresh test marker and the closed prerequisite marker in its brief', ({ t }) => {
+test('Replay checks the whole prerequisite chain with the current attempt marker', ({ t }) => {
 	const opened = store(t)
 	const { workspace } = opened
 	target(opened, { approvals: testRefusalApprovals, reset: isolatedData })
 	target(opened, { targetId: 'backoffice', approvals: testRefusalApprovals, reset: isolatedData })
 	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
-	const assertion = steppedPlan(opened, { target: 'backoffice', dependent: true })
+	const request = planRequest()
+	openPlan(opened, actor, {
+		planId,
+		target: targetId,
+		request: { ...request, requirements: request.requirements!.slice(0, 1) },
+	})
+	const original = candidate().tests[0]
+	const assertion = { ...original.assertions[1], expected: '{{marker}}-T1-order' }
+	savePlan(opened, actor, {
+		planId,
+		candidate: {
+			tests: ['T1', 'T2', 'T3', 'T4'].map((id, index) => ({
+				...original,
+				id,
+				title: `Observe the order for ${id}`,
+				dependsOn: index === 1 ? ['T1'] : index === 2 ? ['T2'] : [],
+				assertions: [],
+				steps: [
+					{
+						id: 'check',
+						target: 'backoffice',
+						body: 'Observe the submitted order.',
+						assertions: [id === 'T4' ? original.assertions[1] : assertion],
+					},
+				],
+			})),
+			gaps: [],
+		},
+	})
 	completed(workspace, ['run', 'begin', 'dependency', `${planId}@1`, '--build', 'b1'])
 	const first = claimRun(workspace, 'dependency')
-	const original = first.grant.instances[1].marker
-	writeFileSync(join(workspace, `${original}-T1-order`), 'Order from the first test.')
-	completed(
-		workspace,
-		['run', 'check', 'dependency', 'T1', assertion, '--observed', '1', '--evidence', '-'],
-		'The order was submitted.',
-		first.token
-	)
-	completed(workspace, ['run', 'close', 'dependency', 'T1', '--step', 'check'], undefined, first.token)
-	completed(workspace, ['run', 'close', 'dependency', 'T1'], undefined, first.token)
-	writeFileSync(join(workspace, `${original}-T2-order`), 'Order left by the interrupted test.')
+	const originalMarker = first.grant.instances[1].marker
+	const originalName = `${originalMarker}-T1-order`
+	writeFileSync(join(workspace, originalName), originalName, { flag: 'wx' })
+	for (const [id, observed] of [
+		['T1', originalName],
+		['T2', originalName],
+		['T4', '1'],
+	]) {
+		completed(
+			workspace,
+			['run', 'check', 'dependency', id, assertion.id, '--observed', observed, '--evidence', '-'],
+			observed,
+			first.token
+		)
+		completed(workspace, ['run', 'close', 'dependency', id, '--step', 'check'], undefined, first.token)
+		completed(workspace, ['run', 'close', 'dependency', id], undefined, first.token)
+	}
 	completed(workspace, ['work', 'cancel', first.workId, '--reason', 'The tester was interrupted.'])
 
 	const resumed = completed(workspace, ['run', 'resume', 'dependency'])
 	assert.deepEqual(
 		resumed.tests.map(({ testId }: { testId: string }) => testId),
-		['T2']
+		['T1', 'T2', 'T3']
 	)
 	saveServices(opened, actor, defaultServices)
 	const bin = join(workspace, 'bin')
@@ -969,18 +1002,18 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 const prompt = readFileSync(0, 'utf8')
 if (process.env.CHECKMATE_TOOL_ROLE === 'execute') {
-	const original = ${JSON.stringify(original)}
 	const marker = process.env.CHECKMATE_STEP_1_CHECKMATE_MARKER
 	const id = process.env.CHECKMATE_TOOL_TEST
-	assert.equal(id, 'T2')
-	assert.equal(marker, original + '-attempt-2')
-	assert.ok(prompt.includes('Use data prefix ' + marker + '-T2'))
-	assert.ok(prompt.includes('Prerequisite T1 used data prefix ' + original + '-T1 in backoffice/local.'))
-	assert.equal(readFileSync(original + '-T1-order', 'utf8'), 'Order from the first test.')
-	writeFileSync(marker + '-T2-order', 'Order from the replay.', { flag: 'wx' })
+	assert.ok(['T1', 'T2', 'T3'].includes(id))
+	assert.equal(marker, ${JSON.stringify(originalMarker)} + '-attempt-2')
+	const order = marker + '-T1-order'
+	assert.ok(prompt.includes('Expected value: ' + order))
+	assert.ok(!prompt.includes('used data prefix'))
+	if (id === 'T1') writeFileSync(order, order, { flag: 'wx' })
+	const observed = readFileSync(order, 'utf8')
 	const plugin = process.argv[process.argv.indexOf('--plugin-dir') + 1]
 	const record = (args, input) => execFileSync(process.execPath, [plugin + '/dist/checkmate.js', ...args], { input })
-	record(['run', 'check', 'dependency', id, ${JSON.stringify(assertion)}, '--observed', '1', '--evidence', '-'], 'The replay created the order.')
+	record(['run', 'check', 'dependency', id, ${JSON.stringify(assertion.id)}, '--observed', observed, '--evidence', '-'], observed)
 	record(['run', 'close', 'dependency', id, '--step', 'check'])
 	record(['run', 'close', 'dependency', id])
 }
@@ -993,7 +1026,25 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', structured_outp
 		CHECKMATE_HARNESS: 'claude',
 	})
 	assert.equal(result.code, 0, JSON.stringify(result.body))
-	assert.equal(readFileSync(join(workspace, `${original}-attempt-2-T2-order`), 'utf8'), 'Order from the replay.')
+	const report = JSON.parse(exportRun(opened, 'dependency', 'json')).result
+	assert.deepEqual(
+		report.tests.map(({ testId, outcome }: { testId: string; outcome: string }) => [testId, outcome]),
+		[
+			['T1', 'passed'],
+			['T2', 'passed'],
+			['T3', 'passed'],
+			['T4', 'passed'],
+		]
+	)
+	assert.equal(report.evidence.length, 4)
+	assert.deepEqual(queryRows(workspace, 'SELECT test_id, attempt FROM outcomes ORDER BY attempt, test_id'), [
+		{ test_id: 'T1', attempt: 1 },
+		{ test_id: 'T2', attempt: 1 },
+		{ test_id: 'T4', attempt: 1 },
+		{ test_id: 'T1', attempt: 2 },
+		{ test_id: 'T2', attempt: 2 },
+		{ test_id: 'T3', attempt: 2 },
+	])
 })
 
 test('Releasing an execute lease ends the claim and requires resume', ({ t }) => {
@@ -1032,11 +1083,21 @@ test('Cancelling an unclaimed execute request does not interrupt the run', ({ t 
 	completed(workspace, ['work', 'cancel', first.workId, '--reason', 'No tester was available.'])
 	const second = completed(workspace, ['qa', 'execute', 'untouched'])
 	assert.notEqual(second.workId, first.workId)
-	completed(workspace, ['work', 'cancel', second.workId, '--reason', 'No tester was available.'])
-	assert.deepEqual(
-		completed(workspace, ['run', 'resume', 'untouched']).tests.map(({ testId }: { testId: string }) => testId),
-		['T1']
-	)
+})
+
+test('Resume protects externally managed data after a manual interruption and unclaimed cancellation', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	steppedPlan(opened)
+	completed(workspace, ['run', 'begin', 'manual', `${planId}@1`, '--build', 'b1'])
+	writeFileSync(join(workspace, 'order'), 'Order from the manual tester.', { flag: 'wx' })
+	const request = completed(workspace, ['qa', 'execute', 'manual'])
+	completed(workspace, ['work', 'cancel', request.workId, '--reason', 'No tester was available.'])
+	const resumed = command(workspace, ['run', 'resume', 'manual'])
+	assert.equal(resumed.body.status, 'needs_decision')
+	assert.match(resumed.body.reasons.join(' '), /cannot reset the data of checkout-local\/local/)
 })
 
 test('Resume error keeps the completed step and evidence on the interrupted attempt', ({ t }) => {

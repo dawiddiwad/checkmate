@@ -2539,7 +2539,7 @@ test('Refuse an older workspace without changing its database.', async ({ t }) =
 	}
 })
 
-test('Refuse a workspace of schema version 23, without changing its database.', async ({ t }) => {
+test('Refuse a workspace of schema version 24, without changing its database.', async ({ t }) => {
 	const workspace = realpathSync(directory(t))
 	mkdirSync(join(workspace, '.checkmate'))
 	const path = join(workspace, '.checkmate/checkmate.db')
@@ -2547,7 +2547,7 @@ test('Refuse a workspace of schema version 23, without changing its database.', 
 	const db = new DatabaseSync(path)
 	const trigger = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'meta_update'").get() as { sql: string }
 	db.exec('DROP TRIGGER meta_update')
-	db.exec("UPDATE meta SET value = '23' WHERE key = 'schemaVersion'")
+	db.exec("UPDATE meta SET value = '24' WHERE key = 'schemaVersion'")
 	db.exec(trigger.sql)
 	db.close()
 	const original = readFileSync(path)

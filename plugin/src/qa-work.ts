@@ -293,7 +293,7 @@ export function reviseComplete(store: Store, work: WorkBody) {
 function countedOutcomes(store: Store, work: WorkBody, runId: string) {
 	return all<{ test_id: string }>(
 		store,
-		`SELECT o.test_id FROM outcomes o JOIN operations p ON p.id = o.operation_id
+		`SELECT o.test_id FROM current_outcomes o JOIN operations p ON p.id = o.operation_id
 			WHERE o.run_id = ? AND (p.work_id = ? OR p.rowid < (
 				SELECT q.rowid FROM work w JOIN operations q ON q.id = w.operation_id WHERE w.work_id = ?))`,
 		runId,

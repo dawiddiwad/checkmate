@@ -985,7 +985,8 @@ function patchedCandidate(
 									? { ...old, ...stepFields }
 									: { id: key, ...newFields(`step ${id}.${key}`, stepFields, ['body']) }
 							)
-							if (assertions)
+							if (assertions === null) delete step.assertions
+							else if (assertions)
 								step.assertions = patchAssertions(old?.assertions ?? [], assertions, `${id}.${key}`)
 							return step
 						},

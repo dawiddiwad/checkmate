@@ -509,7 +509,7 @@ test('A step run waits without a partial grant and records outcomes under its pi
 		tests: {
 			T1: {
 				stepsOrder: ['login', 'revisit', 'review', 'outage'],
-				steps: { revisit: { target: null, accountRole: null } },
+				steps: { revisit: { target: null, accountRole: null }, review: { assertions: null } },
 			},
 		},
 	})
@@ -522,6 +522,7 @@ test('A step run waits without a partial grant and records outcomes under its pi
 	)
 	assert.equal(revised.steps[1].target, undefined)
 	assert.equal(revised.steps[1].accountRole, undefined)
+	assert.equal(revised.steps[2].assertions, undefined)
 })
 
 test('A delegated step receives its own tool sessions, prepare facts, and leases', ({ t }) => {

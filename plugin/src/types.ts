@@ -186,7 +186,7 @@ export type Actions = {
 									request?: string | null
 									observeFrom?: string | null
 								} | null
-							>
+							> | null
 						} | null
 					>
 					body?: string
@@ -972,7 +972,7 @@ export type PlanPatch = {
 							request?: string | null
 							observeFrom?: string | null
 						} | null
-					>
+					> | null
 				} | null
 			>
 			body?: string

@@ -64,12 +64,6 @@
 							"dependsOn": {
 								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn"
 							},
-							"preconditions": {
-								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/preconditions"
-							},
-							"action": {
-								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/action"
-							},
 							"assertions": {
 								"type": "object",
 								"propertyNames": {
@@ -144,6 +138,12 @@
 							},
 							"metadata": {
 								"$ref": "plan.schema.json#/definitions/metadata"
+							},
+							"steps": {
+								"$ref": "plan.schema.json#/definitions/steps"
+							},
+							"body": {
+								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/body"
 							}
 						},
 						"additionalProperties": false,

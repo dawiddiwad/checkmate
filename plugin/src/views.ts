@@ -1,6 +1,7 @@
 import type { QaType } from './qa-work.ts'
 import type { Plan, Result } from './types.ts'
 import { archived } from './record-state.ts'
+import { testAssertions } from './contracts.ts'
 import type { Store } from './store.ts'
 import type { ExplorationEvent } from './explorations.ts'
 import type { Evidence, Row } from './journal.ts'
@@ -1689,12 +1690,12 @@ function planRecord(store: Store, plan: Plan) {
 }
 
 function testDefinition(plan: Plan, test: Plan['tests'][number]) {
-	const { action, preconditions, assertions, dependsOn, capability, operations, requirementIds } = test
+	const { body, steps, assertions, dependsOn, capability, operations, requirementIds } = test
 	const requirements = requirementIds.map((id) => plan.requirements.find((item) => item.id === id)?.text ?? null)
 	return digest(
 		canonical({
-			action,
-			preconditions,
+			body,
+			steps,
 			assertions,
 			dependsOn,
 			capability,
@@ -1824,10 +1825,11 @@ export function runDetail(store: Store, runId: string) {
 				cause: closed?.cause ?? null,
 				reason: closed?.reason ?? null,
 				evidence: evidence.filter((item) => item.testId === test.id && item.assertionId === null),
-				assertions: test.assertions.map((assertion) => {
+				assertions: testAssertions(test).map((assertion) => {
 					const row = results.get(`${test.id}.${assertion.id}`)
 					return {
 						assertionId: assertion.id,
+						...(assertion.stepId ? { stepId: assertion.stepId } : {}),
 						check: assertion.check,
 						checkKind: assertion.checkKind,
 						result: closed?.outcome === 'error' ? 'not_checked' : (row?.result ?? null),

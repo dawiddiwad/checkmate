@@ -164,8 +164,8 @@ function harvested(
 			capability: capabilityOf(item.via, capabilities),
 			operations,
 			dependsOn: [],
-			preconditions: [`Make new test data that starts with ${markerPlaceholder}-${id}.`],
-			action: item.action,
+			steps: [{ id: 'S1', body: `Make new test data that starts with ${markerPlaceholder}-${id}.` }],
+			body: item.action,
 			assertions: [
 				...item.checks.map((check, index) => ({
 					id: `A${index + 1}`,

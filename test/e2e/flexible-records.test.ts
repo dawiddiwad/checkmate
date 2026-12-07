@@ -12,6 +12,7 @@ import { recordFinish } from '../../plugin/src/runs.ts'
 import { createRecordFolder } from '../../plugin/src/record-folders.ts'
 import { planRules, saveRules } from '../../plugin/src/rules.ts'
 import { completed as receipt, execute, write } from '../../plugin/src/store.ts'
+import { exportRun } from '../../plugin/src/render.ts'
 
 function command(workspace: string, args: string[], input?: unknown, token?: string) {
 	const call = spawnSync(binary, [...args, '--json'], {
@@ -282,6 +283,188 @@ test('Edit target and plan fields through the packaged CLI and retain the prior 
 	)
 	assert.deepEqual(completed(workspace, ['plan', 'show', planId]).plan.references, references)
 	assert.deepEqual(completed(workspace, ['plan', 'show', `${planId}@1`]).plan.references, [])
+})
+
+test('A step run waits without a partial grant and records outcomes under its pinned account roles', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	const approvals = { plan: 'none', result: 'none' } as const
+	target(opened, { approvals })
+	target(opened, { targetId: 'backoffice', approvals })
+	for (const target of [targetId, 'backoffice'])
+		completed(workspace, ['target', 'instance', 'edit', target, 'local'], {
+			entries: { web: 'http://127.0.0.1:5321' },
+			build: 'b1',
+			slots: 1,
+		})
+	completed(workspace, ['target', 'resource', 'add', targetId, 'local', 'account', 'buyer-one'])
+	completed(workspace, ['target', 'resource', 'add', 'backoffice', 'local', 'account-admin', 'admin-one'])
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	const request = planRequest()
+	const first = candidate().tests[0]
+	for (const [id, target] of [
+		['hold', 'backoffice'],
+		[planId, targetId],
+	])
+		openPlan(opened, actor, {
+			planId: id,
+			target,
+			request: { ...request, requirements: request.requirements!.slice(0, 1) },
+		})
+	savePlan(opened, actor, { planId: 'hold', candidate: { tests: [first], gaps: [] } })
+	savePlan(opened, actor, {
+		planId,
+		candidate: {
+			tests: [
+				{
+					...first,
+					body: 'Given a buyer, when the order is submitted, then an admin reviews it.',
+					assertions: [],
+					steps: [
+						{
+							id: 'login',
+							body: 'Sign in and submit the order.',
+							accountRole: { label: 'buyer' },
+							assertions: [
+								{
+									id: 'submitted',
+									check: 'Order is submitted.',
+									checkKind: 'deterministic',
+									observe: 'Order status',
+									expected: 'submitted',
+								},
+							],
+						},
+						{
+							id: 'review',
+							body: 'Open the order in the back office.',
+							target: 'backoffice',
+							accountRole: { label: 'reviewer', kind: 'account-admin' },
+							assertions: [
+								{
+									id: 'visible',
+									check: 'Order is visible.',
+									checkKind: 'deterministic',
+									observe: 'Order status',
+									expected: 'visible',
+								},
+							],
+						},
+						{
+							id: 'revisit',
+							body: 'Check the buyer view from the back office.',
+							target: 'backoffice',
+							accountRole: { label: 'buyer' },
+						},
+					],
+				},
+			],
+			gaps: [],
+		},
+	})
+	function claim(runId: string, planId: string) {
+		completed(workspace, ['run', 'begin', runId, `${planId}@1`, '--build', 'b1'])
+		const { workId } = completed(workspace, ['qa', 'execute', runId])
+		const { token } = completed(workspace, ['work', 'claim', workId, '--consumer', 'tester', '--kind', 'human'])
+		return { token, workId }
+	}
+	const blocker = claim('blocker', 'hold')
+	assert.equal(completed(workspace, ['lease', 'request'], undefined, blocker.token).lease, 'granted')
+	const run = claim('steps', planId)
+	assert.equal(completed(workspace, ['lease', 'request'], undefined, run.token).lease, 'waiting')
+	assert.deepEqual(
+		queryRows(
+			workspace,
+			`SELECT e.step FROM lease_events e JOIN leases l USING (lease_id) WHERE l.work_id = '${run.workId}' AND e.step = 'granted'`
+		),
+		[]
+	)
+	completed(workspace, ['work', 'cancel', blocker.workId, '--reason', 'The slot is free.'])
+	const grant = completed(workspace, ['lease', 'request'], undefined, run.token)
+	assert.equal(grant.lease, 'granted')
+	assert.deepEqual(
+		grant.instances.map(({ targetId }: { targetId: string }) => targetId),
+		[targetId, 'backoffice']
+	)
+	assert.deepEqual(
+		grant.leases.flatMap((lease: { role?: { label: string }; resourceId: string }) =>
+			lease.roles.map((role: { label: string }) => [role.label, lease.resourceId])
+		),
+		[
+			['buyer', 'buyer-one'],
+			['reviewer', 'admin-one'],
+		]
+	)
+	const record = completed(
+		workspace,
+		['run', 'check', 'steps', 'T1', 'submitted', '--observed', 'submitted', '--evidence', '-'],
+		'The buyer sees a submitted order.',
+		run.token
+	)
+	assert.equal(record.stepId, 'login')
+	const failed = completed(
+		workspace,
+		['run', 'check', 'steps', 'T1', 'visible', '--observed', 'hidden', '--evidence', '-'],
+		'The reviewer sees a hidden order.',
+		run.token
+	)
+	assert.deepEqual([failed.stepId, failed.result], ['review', 'failed'])
+	completed(
+		workspace,
+		['run', 'finding', 'steps'],
+		{
+			id: 'F1',
+			type: 'defect',
+			severity: 'medium',
+			assertionIds: ['T1.visible'],
+			requirementIds: ['R1'],
+			title: 'Order is hidden',
+			expected: 'visible',
+			observed: 'hidden',
+			reproduction: ['Open the order in the back office'],
+			evidenceIds: failed.evidenceIds,
+		},
+		run.token
+	)
+	completed(workspace, ['run', 'close', 'steps', 'T1'], undefined, run.token)
+	completed(workspace, ['work', 'finish'], undefined, run.token)
+	const junit = exportRun(opened, 'steps', 'junit')
+	assert.match(junit, /step.review.assertion.visible/)
+	assert.match(junit, /Open the order in the back office/)
+	assert.match(junit, /Step review: Order is hidden/)
+})
+
+test('A step can name an archived environment in the draft and run start explains why it cannot use it', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	const approvals = { plan: 'none', result: 'none' } as const
+	target(opened, { approvals })
+	target(opened, { targetId: 'backoffice', approvals })
+	completed(workspace, ['target', 'archive', 'backoffice'])
+	const request = planRequest()
+	openPlan(opened, actor, {
+		planId,
+		target: targetId,
+		request: { ...request, requirements: request.requirements!.slice(0, 1) },
+	})
+	const test = {
+		...candidate().tests[0],
+		steps: [{ id: 'review', body: 'Review the submitted order.', target: 'backoffice' }],
+	}
+	assert.equal(savePlan(opened, actor, { planId, candidate: { tests: [test], gaps: [] } }).status, 'completed')
+	const args = ['run', 'begin', 'review', `${planId}@1`, '--build', 'b1']
+	const archived = command(workspace, args)
+	assert.notEqual(archived.code, 0)
+	assert.match(archived.body.reasons.join(' '), /backoffice is archived/i)
+	completed(workspace, ['target', 'unarchive', 'backoffice'])
+	completed(workspace, ['target', 'instance', 'edit', 'backoffice', 'local'], {
+		entries: { web: 'http://127.0.0.1:5321' },
+		build: 'different',
+	})
+	const mismatched = command(workspace, args)
+	assert.notEqual(mismatched.code, 0)
+	assert.match(mismatched.body.reasons.join(' '), /backoffice\/local serves build different, not b1/)
+	assert.deepEqual(queryRows(workspace, 'SELECT run_id FROM runs'), [])
 })
 
 test('Archive filters plans, targets and instances and stops work until restored', ({ t }) => {

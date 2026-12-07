@@ -178,6 +178,9 @@ const handlers: {
 			const profile = targetRevision(store, run.row.target_id, run.row.target_revision).profile
 			execution = {
 				tests: run.plan.tests.filter((test) => tests.some((selected) => selected.testId === test.id)),
+				environments: Object.fromEntries(
+					tests.map(({ testId }) => [testId, run.request.environments[testId] ?? {}])
+				),
 				dataRules: dataRules(
 					store.workspace,
 					profile.reset,

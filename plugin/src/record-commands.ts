@@ -159,9 +159,20 @@ function deletion(store: Store, key: RecordKey, at: string) {
 			: key.kind === 'target'
 				? [key.id, JSON.stringify(plans)]
 				: [key.id]
-	const runs = all<{ run_id: string }>(store, `SELECT run_id FROM runs WHERE ${scope}`, ...values).map(
-		(row) => row.run_id
-	)
+	const stepped =
+		key.kind === 'plan'
+			? ''
+			: ` OR EXISTS (
+		SELECT 1 FROM json_each(runs.request, '$.environments') t, json_each(t.value) s
+		WHERE s.value ->> '$.targetId' = ?${key.kind === 'instance' ? " AND s.value ->> '$.instanceId' = ?" : ''}
+	)`
+	const extra = key.kind === 'plan' ? [] : key.kind === 'target' ? [key.id] : [key.targetId!, key.id]
+	const runs = all<{ run_id: string }>(
+		store,
+		`SELECT run_id FROM runs WHERE ${scope}${stepped}`,
+		...values,
+		...extra
+	).map((row) => row.run_id)
 	const explorations = all<{ exploration_id: string }>(
 		store,
 		`SELECT exploration_id FROM explorations WHERE ${scope}`,

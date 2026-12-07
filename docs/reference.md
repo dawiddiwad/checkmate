@@ -167,7 +167,11 @@ The CLI still serves scripts, factory stages, review UI chat, exports, permanent
 
 ## Plans and contracts
 
-A plan revision contains requirements, tests, and gaps. A test names its rules, capability, operations, preconditions, action, and assertions. An assertion has a known expected value. An unknown expected value belongs in an open gap.
+A plan revision contains requirements, tests, and gaps. Write each test scenario in `body`. Use prose, Given/When/Then, or a Markdown table. Use `steps` for ordered actions with their own context or assertions. A test with no steps runs on the run defaults.
+
+A step has an ID, a body, and optional `target`, `instance`, `accountRole` and `assertions`. Use a target ID or target revision as the target selector. Use an instance ID as the instance selector. Give `accountRole` as an object with a `label` and an optional `kind`. The default kind is `account`. The first step that uses a label selects its pool. Later steps use the same resource for that label. Give each assertion a unique ID within the test. Record an assertion with that ID, whether it belongs to a step or to the whole test.
+
+Run start resolves the selected profiles and instances and checks the named build. It gives the reason when a selected environment is archived or unavailable. The execution lease queues on each required instance before it takes anything. It grants every slot and account role in one write when all are available. The brief maps each role to the resource it holds. The host provides credentials. Run reports and JUnit identify the step of a step assertion.
 
 Use `contains:TEXT` when the action output must include a value, or `absent:TEXT` when it must exclude one. For example, use `absent:NUT-2` to check that the output excludes that SKU. Plan save refuses prose expectations such as `NUT-2 absent` and `NUT-2 present`.
 

@@ -105,8 +105,8 @@ const loginCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['sign_in'],
 			dependsOn: [],
-			preconditions: ['Fixture customer anna@example.test exists.'],
-			action: 'Open the sign-in page, enter valid credentials, and submit.',
+			steps: [{ id: 'S1', body: 'Fixture customer anna@example.test exists.' }],
+			body: 'Open the sign-in page, enter valid credentials, and submit.',
 			assertions: [
 				{ id: 'A1', check: 'The account page shows the customer name.', checkKind: 'agent_observation' },
 				{
@@ -125,8 +125,8 @@ const loginCandidate: PlanCandidate = {
 			capability: 'http',
 			operations: ['sign_in'],
 			dependsOn: [],
-			preconditions: ['Fixture customer ben@example.test has no failed attempts.'],
-			action: 'Send six sign-in requests with a wrong password.',
+			steps: [{ id: 'S1', body: 'Fixture customer ben@example.test has no failed attempts.' }],
+			body: 'Send six sign-in requests with a wrong password.',
 			assertions: [
 				{
 					id: 'A1',
@@ -178,8 +178,8 @@ const checkoutCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['create_fixture_order'],
 			dependsOn: ['login:T1'],
-			preconditions: ['Signed-in customer with an empty cart.'],
-			action: 'Add the 400 PLN item, complete checkout, and read the confirmation.',
+			steps: [{ id: 'S1', body: 'Signed-in customer with an empty cart.' }],
+			body: 'Add the 400 PLN item, complete checkout, and read the confirmation.',
 			assertions: [
 				{ id: 'A1', check: 'The confirmation shows a total of 400 PLN.', checkKind: 'agent_observation' },
 				{
@@ -198,8 +198,8 @@ const checkoutCandidate: PlanCandidate = {
 			capability: 'http',
 			operations: ['apply_fixture_discount'],
 			dependsOn: ['T1'],
-			preconditions: ['Cart with one 400 PLN item and a 20 PLN loyalty credit.'],
-			action: 'Apply the code SPRING40 and read the quote.',
+			steps: [{ id: 'S1', body: 'Cart with one 400 PLN item and a 20 PLN loyalty credit.' }],
+			body: 'Apply the code SPRING40 and read the quote.',
 			metadata: { priority: 'high', component: 'pricing', xrayKey: 'SHOP-T7' },
 			assertions: [
 				{
@@ -232,8 +232,8 @@ const checkoutCandidate: PlanCandidate = {
 			capability: 'http',
 			operations: ['read_catalog'],
 			dependsOn: [],
-			preconditions: ['A delivered fixture order.'],
-			action: 'Request a refund for the delivered order.',
+			steps: [{ id: 'S1', body: 'A delivered fixture order.' }],
+			body: 'Request a refund for the delivered order.',
 			assertions: [],
 		},
 		{
@@ -243,8 +243,8 @@ const checkoutCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['read_catalog'],
 			dependsOn: [],
-			preconditions: ['Cart with one item.'],
-			action: 'Open the checkout page and read the banner.',
+			steps: [{ id: 'S1', body: 'Cart with one item.' }],
+			body: 'Open the checkout page and read the banner.',
 			assertions: [
 				{ id: 'A1', check: 'The checkout page shows a promotion banner.', checkKind: 'agent_observation' },
 				{ id: 'A2', check: 'The banner states a 40 percent discount.', checkKind: 'agent_observation' },
@@ -303,8 +303,8 @@ const searchCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['read_catalog'],
 			dependsOn: [],
-			preconditions: ['The fixture catalog is loaded.'],
-			action: 'Search for "lamp" and read the first five results.',
+			steps: [{ id: 'S1', body: 'The fixture catalog is loaded.' }],
+			body: 'Search for "lamp" and read the first five results.',
 			assertions: [
 				{ id: 'A1', check: 'The first three results are lamps.', checkKind: 'agent_observation' },
 				{
@@ -323,8 +323,7 @@ const searchCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['read_catalog'],
 			dependsOn: [],
-			preconditions: [],
-			action: 'Search for "zzqx".',
+			body: 'Search for "zzqx".',
 			assertions: [
 				{
 					id: 'A1',
@@ -644,8 +643,8 @@ const accountCandidate: PlanCandidate = {
 			capability: 'browser',
 			operations: ['sign_in'],
 			dependsOn: [],
-			preconditions: ['Signed in as anna@example.test.'],
-			action: 'Open the profile page and save a new display name.',
+			steps: [{ id: 'S1', body: 'Signed in as anna@example.test.' }],
+			body: 'Open the profile page and save a new display name.',
 			assertions: [
 				{
 					id: 'A1',
@@ -868,8 +867,7 @@ export function acceptedPlan(store: Store, plan: (typeof showcasePlans)[number],
 				capability: 'browser',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: `Check that ${check.charAt(0).toLowerCase()}${check.slice(1)}`,
+				body: `Check that ${check.charAt(0).toLowerCase()}${check.slice(1)}`,
 				assertions: [{ id: 'A1', check, checkKind: 'agent_observation' }],
 			})),
 			gaps: [],

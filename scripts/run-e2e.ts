@@ -36,7 +36,7 @@ function verifyCases(cases: Spec[]) {
 		throw Error(`Expected ${expected} distinct passed cases; got ${cases.length} case results.`)
 	const executed = new Set(cases.map((test) => test.title))
 	const catalog = JSON.parse(readFileSync('test/e2e/scenarios.json', 'utf8')) as Array<{ test?: string }>
-	if (catalog.length !== 83) throw Error(`Expected 83 packaged scenarios; got ${catalog.length}.`)
+	if (catalog.length !== 85) throw Error(`Expected 85 packaged scenarios; got ${catalog.length}.`)
 	for (const scenario of catalog) {
 		if (scenario.test && !executed.has(scenario.test))
 			throw Error(`Required scenario case did not execute: ${scenario.test}`)

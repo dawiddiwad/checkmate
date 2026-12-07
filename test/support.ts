@@ -149,8 +149,8 @@ export function candidate(): PlanCandidate {
 				capability: 'browser',
 				operations: ['create_fixture_order'],
 				dependsOn: [],
-				preconditions: ['Fresh cart with one 400 PLN item.'],
-				action: 'Complete checkout and read the confirmation.',
+				steps: [{ id: 'S1', body: 'Fresh cart with one 400 PLN item.' }],
+				body: 'Complete checkout and read the confirmation.',
 				assertions: [
 					{ id: 'A1', check: 'The confirmation shows 400 PLN.', checkKind: 'agent_observation' },
 					{
@@ -169,8 +169,8 @@ export function candidate(): PlanCandidate {
 				capability: 'http',
 				operations: ['apply_fixture_discount'],
 				dependsOn: ['T1'],
-				preconditions: ['Cart with 400 PLN and 20 PLN loyalty.'],
-				action: 'Apply the promotion and read the quote.',
+				steps: [{ id: 'S1', body: 'Cart with 400 PLN and 20 PLN loyalty.' }],
+				body: 'Apply the promotion and read the quote.',
 				assertions: [
 					{
 						id: 'A1',
@@ -188,8 +188,8 @@ export function candidate(): PlanCandidate {
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: 'Request a refund.',
+
+				body: 'Request a refund.',
 				assertions: [],
 			},
 		],

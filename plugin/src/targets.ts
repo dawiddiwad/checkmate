@@ -915,10 +915,10 @@ export function runInstance(
 	store: Store,
 	targetId: string,
 	instanceId: string | undefined,
-	build: string
+	build: string,
+	profile = targetRevision(store, targetId).profile
 ): InstanceRecord {
 	const instance = selectInstance(store, targetId, instanceId)
-	const { profile } = targetRevision(store, targetId)
 	instanceCheck(profile.entryPoints, { entries: instance.entries })
 	if (instance.build && instance.build !== build)
 		throw new Refusal(

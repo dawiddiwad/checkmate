@@ -75,8 +75,8 @@ else if (role === 'setup') {
 					capability: 'http',
 					operations: ['read_catalog'],
 					dependsOn: [],
-					preconditions: [],
-					action: 'Read the quote.',
+
+					body: 'Read the quote.',
 					assertions: [
 						{
 							id: 'A1',

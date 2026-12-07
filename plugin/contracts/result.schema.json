@@ -138,6 +138,9 @@
 								"checkKind": {
 									"enum": ["deterministic", "agent_observation"]
 								},
+								"stepId": {
+									"$ref": "identifier.schema.json"
+								},
 								"result": {
 									"enum": ["passed", "failed", "inconclusive", "not_checked"]
 								},

@@ -142,8 +142,8 @@ test('Factory pins a ticket to built previews, retains failed evidence, and prom
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: 'GET /quote on the pinned build.',
+
+				body: 'GET /quote on the pinned build.',
 				assertions: [
 					{
 						id: 'A1',
@@ -191,7 +191,7 @@ test('Factory pins a ticket to built previews, retains failed evidence, and prom
 		archive,
 		'qa',
 		['plan', 'revise', 'SHOP-12'],
-		JSON.stringify({ tests: { T1: { action: 'Verify the seeded combined quote is 240 PLN.' } } })
+		JSON.stringify({ tests: { T1: { body: 'Verify the seeded combined quote is 240 PLN.' } } })
 	)
 	assert.ok(revision.sha256)
 	ok(archive, 'oracle', ['plan', 'approve', 'SHOP-12@2', '--rationale', 'Ticket and answer are applied.'])

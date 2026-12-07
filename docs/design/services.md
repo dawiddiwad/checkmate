@@ -170,7 +170,7 @@ The following slices implemented the design. The sections above describe the cur
 | `services/links`                                         | Automatic links, including `reviseAfterAnswer`, with requests or refusal reasons stored in `work_links`.                                                                                       |
 | Services review fixes                                    | Build-bound leases, session-fence recovery, fresh follow-up grants, bounded cleanup, and testable Factory deliveries. Oracle rerouting, permission stops, and stage and telemetry corrections. |
 
-Schema 11 added work and leases. Schema 12 added plan modes and the exploration promotion basis. Schema 14 added instance redeployment records and removed handoffs. Schema 15 made chat turns work. Schema 16 attributed chat commands to their turn. Schema 17 folded exploration and turn events into the work log. Schema 18 added `work_links`. Schema 19 removed the stored session route option. Schema 20 adds archive records and edit history for plan requests, instances, and resources.
+Schema 11 added work and leases. Schema 12 added plan modes and the exploration promotion basis. Schema 14 added instance redeployment records and removed handoffs. Schema 15 made chat turns work. Schema 16 attributed chat commands to their turn. Schema 17 folded exploration and turn events into the work log. Schema 18 added `work_links`. Schema 19 removed the stored session route option. Schema 20 added archive records and edit history for plan requests, instances, and resources. Schema 21 stores test bodies and steps and pins their environments in the run.
 
 A webhook notifier and an external assistant request API remain separate proposals.
 

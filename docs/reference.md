@@ -1,6 +1,6 @@
 # CLI and record reference
 
-This version uses schema version 23 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
+This version uses schema version 25 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
 
 Use `checkmate --help` for the complete command list from the installed version. Add `--json` for structured output. Add `--workspace <path>` to use another project directory.
 
@@ -37,7 +37,7 @@ The workers of the built-in QA consumer use the models that you save on the Sett
 - Execute workers and probes use the tester model and the tester effort.
 - Setup, plan, and revise workers use the chat model and the chat effort.
 - An empty model setting uses the default model of the harness.
-- An explicit model of the caller takes precedence over the setting and its effort: `--claude-arg --model <id>` for Claude Code, or `CHECKMATE_PI_MODEL` for Pi.
+- An explicit model of the caller takes precedence over the setting and its effort: `--claude-arg --model <id>` for Claude Code, or `CHECKMATE_PI_MODEL` for Pi. You can also give each host argument with an equals sign, for example `--claude-arg=--model --claude-arg=<id>`.
 - Checkmate sends a saved effort only when the host catalog advertises that effort for the model.
 
 If the host refuses the saved model before the worker writes, the worker runs again on the harness default. The other workers of the same work also use the harness default. The usage in the progress of the work then has `modelFallback`, with the saved model and the refusal of the host. `checkmate work wait` gives `modelFallback`, and `observedModels` with the models that ran.
@@ -399,7 +399,7 @@ Mutating work and lease commands settle pending requeues and expiries. An explic
 
 ### Work over HTTP
 
-An external system can take work through the UI server while `checkmate ui` runs. Send each call as `POST /api/actions/<action>` to the URL that `checkmate ui` printed. The body is the JSON input of the action. The reply is the JSON reply of the action, with HTTP status 200.
+An external system can take work through the UI server while `checkmate ui` runs. Send each call as `POST /api/actions/<action>` to the URL that `checkmate ui` printed. The body is the JSON input of the action. The reply has HTTP status 200. For `next_work` and `claim_work`, the result fields are at the top level, as in CLI JSON. Read `work` from the next reply and `token` from the claim reply. The other HTTP actions put their result fields under `data`.
 
 | Action             | Input                                                      |
 | ------------------ | ---------------------------------------------------------- |

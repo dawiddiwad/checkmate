@@ -1,5 +1,7 @@
 # Flexible records
 
+The workspace database uses schema version 25.
+
 A plan revision pins one target profile by revision and digest. A test stores a free-form body, optional ordered steps, and test-wide or step assertions. A run pins the environment of each selected step, and its work claim leases the resources of those environments. Recipes define the available observation readers and evidence kinds.
 
 | Write check                                                                                                                                  | Decision and reason                                                                                                                                                                                                            |

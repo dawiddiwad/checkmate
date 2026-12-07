@@ -19,7 +19,7 @@ async function call(action, input, query = '') {
 	if (response.status !== 200) throw new Error(`${action}: HTTP ${response.status}: ${await response.text()}`)
 	const reply = await response.json()
 	if (reply.status !== 'completed') throw new Error(`${action}: ${reply.reasons.join(' ')}`)
-	return reply.data
+	return action === 'next_work' || action === 'claim_work' ? reply : reply.data
 }
 
 const { work } = await call('next_work', {}, '?wait=10')

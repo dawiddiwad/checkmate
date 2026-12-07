@@ -65,76 +65,7 @@
 								"$ref": "plan-candidate.schema.json#/properties/tests/items/properties/dependsOn"
 							},
 							"assertions": {
-								"type": "object",
-								"propertyNames": {
-									"$ref": "identifier.schema.json"
-								},
-								"additionalProperties": {
-									"anyOf": [
-										{
-											"type": "object",
-											"properties": {
-												"check": {
-													"type": "string",
-													"minLength": 1
-												},
-												"checkKind": {
-													"enum": ["deterministic", "agent_observation"]
-												},
-												"observe": {
-													"anyOf": [
-														{
-															"type": "string",
-															"minLength": 1
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"expected": {
-													"anyOf": [
-														{
-															"type": "string",
-															"minLength": 1
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"request": {
-													"anyOf": [
-														{
-															"type": "string",
-															"pattern": "^(GET|POST|PUT|PATCH|DELETE) /"
-														},
-														{
-															"type": "null"
-														}
-													]
-												},
-												"observeFrom": {
-													"anyOf": [
-														{
-															"type": "string",
-															"pattern": "^[a-z][a-z0-9_]{0,39}$"
-														},
-														{
-															"type": "null"
-														}
-													]
-												}
-											},
-											"additionalProperties": false,
-											"minProperties": 1
-										},
-										{
-											"type": "null"
-										}
-									]
-								},
-								"minProperties": 1
+								"$ref": "#/definitions/assertionChanges"
 							},
 							"metadata": {
 								"$ref": "plan.schema.json#/definitions/metadata"
@@ -185,76 +116,14 @@
 													]
 												},
 												"assertions": {
-													"type": "object",
-													"propertyNames": {
-														"$ref": "identifier.schema.json"
-													},
-													"additionalProperties": {
-														"anyOf": [
-															{
-																"type": "object",
-																"properties": {
-																	"check": {
-																		"type": "string",
-																		"minLength": 1
-																	},
-																	"checkKind": {
-																		"enum": ["deterministic", "agent_observation"]
-																	},
-																	"observe": {
-																		"anyOf": [
-																			{
-																				"type": "string",
-																				"minLength": 1
-																			},
-																			{
-																				"type": "null"
-																			}
-																		]
-																	},
-																	"expected": {
-																		"anyOf": [
-																			{
-																				"type": "string",
-																				"minLength": 1
-																			},
-																			{
-																				"type": "null"
-																			}
-																		]
-																	},
-																	"request": {
-																		"anyOf": [
-																			{
-																				"type": "string",
-																				"pattern": "^(GET|POST|PUT|PATCH|DELETE) /"
-																			},
-																			{
-																				"type": "null"
-																			}
-																		]
-																	},
-																	"observeFrom": {
-																		"anyOf": [
-																			{
-																				"type": "string",
-																				"pattern": "^[a-z][a-z0-9_]{0,39}$"
-																			},
-																			{
-																				"type": "null"
-																			}
-																		]
-																	}
-																},
-																"additionalProperties": false,
-																"minProperties": 1
-															},
-															{
-																"type": "null"
-															}
-														]
-													},
-													"minProperties": 1
+													"anyOf": [
+														{
+															"$ref": "#/definitions/assertionChanges"
+														},
+														{
+															"type": "null"
+														}
+													]
 												}
 											}
 										},
@@ -403,6 +272,78 @@
 				"$ref": "identifier.schema.json"
 			},
 			"uniqueItems": true
+		},
+		"assertionChanges": {
+			"type": "object",
+			"propertyNames": {
+				"$ref": "identifier.schema.json"
+			},
+			"additionalProperties": {
+				"anyOf": [
+					{
+						"type": "object",
+						"properties": {
+							"check": {
+								"type": "string",
+								"minLength": 1
+							},
+							"checkKind": {
+								"enum": ["deterministic", "agent_observation"]
+							},
+							"observe": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"expected": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"request": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^(GET|POST|PUT|PATCH|DELETE) /"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"observeFrom": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]{0,39}$"
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"additionalProperties": false,
+						"minProperties": 1
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
+			"minProperties": 1
 		}
 	}
 }

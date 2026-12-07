@@ -1,3 +1,4 @@
+import { ownsRecordFolder } from './record-folders.ts'
 import type { SQLInputValue } from 'node:sqlite'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomBytes } from 'node:crypto'
@@ -547,7 +548,8 @@ export function databasePath(workspace: string) {
 	return join(workspace, '.checkmate', 'checkmate.db')
 }
 
-export function removeTemporaryDirectory(store: Store, name: string) {
+export function removeTemporaryDirectory(store: Store, name: string, record?: 'run') {
+	if (record && !ownsRecordFolder(store.workspace, join('.checkmate', 'tmp', name), record)) return
 	const temporary = join(store.workspace, '.checkmate', 'tmp')
 	rmSync(join(temporary, name), { recursive: true, force: true })
 	try {

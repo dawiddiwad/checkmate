@@ -321,7 +321,7 @@ test('Q3: a request for a route that is not built in fixes no launch and starts 
 }) => {
 	const { workspace, ok, run, query, route, runReady } = await prepared(t)
 	await runReady()
-	const runners = join(workspace, '.checkmate', 'tmp', 'runners')
+	const runners = join(workspace, '.checkmate', 'runtime', 'runners')
 	const markers = () => (existsSync(runners) ? readdirSync(runners) : [])
 	for (const consumer of ['human', 'external'] as const) {
 		await route(consumer === 'human' ? { consumer } : { consumer, name: 'bot' })
@@ -364,7 +364,7 @@ test('Q4: a second request for the same subject returns the open work and starts
 	await sleeper()
 	const second = await ok(['qa', 'execute', 'run-1'], '', { QA_MODE: 'sleep' })
 	assert.deepEqual([second.workId, second.recorded, second.runner], [first.workId, false, null])
-	assert.deepEqual(readdirSync(join(workspace, '.checkmate', 'tmp', 'runners')), [`${first.workId}.0`])
+	assert.deepEqual(readdirSync(join(workspace, '.checkmate', 'runtime', 'runners')), [`${first.workId}.0`])
 	const [counts] = await query(
 		"SELECT (SELECT count(*) FROM work WHERE type = 'qa.execute') AS works, (SELECT count(*) FROM work_events WHERE step = 'claimed') AS claims"
 	)
@@ -435,7 +435,7 @@ test('Q6 and Q7: a cancel ends the worker of a built-in qa.execute and leaves th
 	await route({ consumer: 'builtin', claimSeconds: 3 })
 	const lost = await ok(['qa', 'execute', 'run-2'], '', { QA_MODE: 'sleep' })
 	const child = await sleeper()
-	const marker = join(workspace, '.checkmate', 'tmp', 'runners', `${lost.workId}.0`)
+	const marker = join(workspace, '.checkmate', 'runtime', 'runners', `${lost.workId}.0`)
 	const runner = (JSON.parse(readFileSync(marker, 'utf8')) as { pid: number }).pid
 	process.kill(runner, 'SIGKILL')
 	const expired = (await run(['work', 'wait', lost.workId, '--timeout', '5'])).body

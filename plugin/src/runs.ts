@@ -1,3 +1,4 @@
+import { createRecordFolder } from './record-folders.ts'
 import type { Actions, Gap, Plan, PlanRequest, Profile, Result } from './types.ts'
 import type { InstanceRecord } from './targets.ts'
 import actionSchema from '../contracts/actions.schema.json' with { type: 'json' }
@@ -43,7 +44,7 @@ import { changesData, markerFor } from './resets.ts'
 import { addPlanBuild } from './journal.ts'
 import { permanentSelection } from './permanent.ts'
 import { instanceRequiresLease, readySlot } from './leases.ts'
-import { mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
@@ -421,8 +422,7 @@ function begin(
 		},
 		(operationId, at, actor) => insertRun(store, operationId, at, actor, input, permanent, findingsOf)
 	)
-	if (reply.status === 'completed')
-		mkdirSync(join(store.workspace, evidenceDirectory(input.runId)), { recursive: true })
+	if (reply.status === 'completed') createRecordFolder(store.workspace, evidenceDirectory(input.runId), 'run')
 	return reply
 }
 
@@ -1072,7 +1072,7 @@ export function recordGap(store: Store, actor: string | undefined, input: { runI
 
 export function finishRun(store: Store, actor: string | undefined, input: FinishInput) {
 	const reply = finish(store, actor, input)
-	removeTemporaryDirectory(store, input.runId)
+	removeTemporaryDirectory(store, input.runId, 'run')
 	return reply
 }
 

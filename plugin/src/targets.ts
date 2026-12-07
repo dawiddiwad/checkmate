@@ -716,33 +716,40 @@ function retirement(store: Store, targetId: string, instanceId: string) {
 type InstanceRow = { instance_id: string; body: string; at: string; actor: string }
 
 function instanceRecord(store: Store, targetId: string, row: InstanceRow): InstanceRecord {
-	const edit = one<{ body: string; position: number }>(
+	const edit = one<{ body: string }>(
 		store,
-		'SELECT e.body, o.rowid AS position FROM instance_edits e JOIN operations o ON o.id = e.operation_id WHERE e.target_id = ? AND e.instance_id = ? ORDER BY e.rowid DESC LIMIT 1',
+		'SELECT body FROM instance_edits WHERE target_id = ? AND instance_id = ? ORDER BY rowid DESC LIMIT 1',
 		targetId,
 		row.instance_id
 	)
 	const body = JSON.parse(edit?.body ?? row.body) as Instance
-	const order = targetRequest(store, targetId).entryPoints.map((entry) => entry.name)
+	const order = targetRevision(store, targetId).profile.entryPoints.map(({ name }) => name)
 	const retired = retirement(store, targetId, row.instance_id)
-	const redeploys = all<{ build: string; position: number }>(
+	const changes = all<{ build: string | null }>(
 		store,
-		'SELECT b.build, o.rowid AS position FROM instance_builds b JOIN operations o ON o.id = b.operation_id WHERE b.target_id = ? AND b.instance_id = ? ORDER BY b.rowid',
+		`SELECT b.build, o.rowid AS position FROM instance_builds b JOIN operations o ON o.id = b.operation_id
+		WHERE b.target_id = ? AND b.instance_id = ?
+		UNION ALL
+		SELECT json_extract(e.body, '$.build'), o.rowid FROM instance_edits e JOIN operations o ON o.id = e.operation_id
+		WHERE e.target_id = ? AND e.instance_id = ? AND json_type(o.arguments, '$.instance.build') IS NOT NULL
+		ORDER BY position`,
+		targetId,
+		row.instance_id,
 		targetId,
 		row.instance_id
 	)
-	const builds = [
-		...(body.build === undefined ? [] : [body.build]),
-		...redeploys.filter((item) => item.position > (edit?.position ?? 0)).map((item) => item.build),
-	]
+	const builds = [(JSON.parse(row.body) as Instance).build ?? null, ...changes.map(({ build }) => build)]
+
 	return {
 		targetId,
 		instanceId: row.instance_id,
-		entries: Object.fromEntries(order.map((name) => [name, body.entries[name]])),
+		entries: Object.fromEntries(
+			order.flatMap((name) => (Object.hasOwn(body.entries, name) ? [[name, body.entries[name]]] : []))
+		),
 		environment: body.environment ?? null,
 		references: body.references ?? [],
 		build: builds.at(-1) ?? null,
-		earlierBuilds: builds.slice(0, -1),
+		earlierBuilds: builds.slice(0, -1).filter((build): build is string => build !== null),
 		slots: body.slots ?? null,
 		addedAt: row.at,
 		addedBy: row.actor,
@@ -769,7 +776,16 @@ export function editInstance(
 				'Give an instance patch object.'
 			)
 			const patch = input.instance as Partial<Instance>
-			const { entries, environment, references, build, slots } = current
+			const { environment, references, build, slots } = current
+			const saved = one<{ body: string }>(
+				store,
+				`SELECT COALESCE(
+				(SELECT body FROM instance_edits e WHERE e.target_id = i.target_id AND e.instance_id = i.instance_id ORDER BY e.rowid DESC LIMIT 1),
+				i.body) AS body FROM instances i WHERE target_id = ? AND instance_id = ?`,
+				targetId,
+				instanceId
+			)!
+			const { entries } = JSON.parse(saved.body) as Instance
 			const checked = instanceCheck(
 				profile.entryPoints,
 				Object.fromEntries(

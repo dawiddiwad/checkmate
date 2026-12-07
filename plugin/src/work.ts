@@ -1902,7 +1902,7 @@ const ownedRefreshTicks = 2
 const ownerOfName = 'CHECKMATE_OWNER_OF'
 
 function runnersFolder(workspace: string) {
-	return join(workspace, '.checkmate', 'tmp', 'runners')
+	return join(workspace, '.checkmate', 'runtime', 'runners')
 }
 
 function markerPath(workspace: string, workId: string, attempt: number) {
@@ -2097,7 +2097,7 @@ export function strandedText(workId: string) {
 }
 
 function ownedFolder(workspace: string) {
-	return join(workspace, '.checkmate', 'tmp', 'owned')
+	return join(workspace, '.checkmate', 'runtime', 'owned')
 }
 
 // Whether a claim has ended for good: the work has a stored end, a stored requeue, or a later claim.

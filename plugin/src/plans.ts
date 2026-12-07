@@ -16,7 +16,7 @@ import { answerQuestion } from './journal.ts'
 import { patchRules, storedRules } from './rules.ts'
 import { dataFlags, operationAllowed, readinessHint } from './targets.ts'
 import { dataSummary, requireDataFor } from './resets.ts'
-import { observeFromValues } from './recipes.ts'
+import { observeFromValues, recipes, testerTools } from './recipes.ts'
 import { all, canonical, completed, digest, execute, one, ulid, write } from './store.ts'
 import { decideWait, waitWorkId } from './work.ts'
 import { reviseAfterAnswer } from './links.ts'
@@ -288,6 +288,17 @@ function requestToolWarnings(request: PlanRequest, profile: Profile) {
 			? []
 			: [`Tool ${tool} is unavailable on ${profile.targetId}.`]
 	})
+}
+
+export function executionToolNames(workspace: string, request: PlanRequest, profile: Profile) {
+	const kinds = new Map(recipes(workspace).map(({ name, kind }) => [name, kind]))
+	return testerTools(
+		workspace,
+		planTools(request, profile)
+			.filter(({ name, kind }) => kind === (kinds.get(name) ?? 'cli'))
+			.map(({ name }) => name),
+		true
+	)
 }
 
 export function showPlanRequest(store: Store, planId: string, workId?: string) {
@@ -638,29 +649,33 @@ export function patchPlan(
 					request: settings.request,
 					target: settings.target.profile.targetId,
 					warnings: settings.warnings,
+					pinned: recordEffects(store, 'plan', id, at),
 				}),
 				subjects: [`plan:${id}`, 'inbox'],
 			}
 		}
 		const base = editableRevision(store, input.reference, input.expectSha256)
+		const harvested = storedRules(store, id)?.origin === 'harvested'
 		if (
 			!patch.request &&
 			!patch.target &&
-			!input.reference.includes('@') &&
-			!patch.requirementsOrder &&
+			(!input.reference.includes('@') || patch.requirementsOrder !== undefined) &&
 			!patch.tests &&
 			!patch.testsOrder &&
 			!patch.gaps &&
 			!patch.gapsOrder &&
-			storedRules(store, id)?.origin === 'harvested'
+			harvested
 		) {
 			const held = new Set(base.plan.requirements.map(({ id }) => id))
 			if (Object.keys(patch.requirements ?? {}).every((id) => !held.has(id)))
 				return patchRules(store, operationId, id, patch)
 		}
-		const candidate = patchedCandidate(base.plan, patch)
+		const candidate = patchedCandidate(base.plan, harvested ? { ...patch, requirementsOrder: undefined } : patch)
 		const settings = patch.request || patch.target ? editRequest(store, operationId, writer, id, patch) : undefined
-		return storeEditedPlan(store, operationId, at, base, candidate, writer, input.rationale, settings)
+		const change = storeEditedPlan(store, operationId, at, base, candidate, writer, input.rationale, settings)
+		if (harvested && patch.requirementsOrder)
+			patchRules(store, operationId, id, { requirementsOrder: patch.requirementsOrder })
+		return change
 	})
 }
 
@@ -1962,17 +1977,7 @@ export function gate(
 			}
 	const runGaps = partial === 'wait_for_resolution' ? blockingRunGaps(store, plan.planId) : []
 	const planning = pinned?.planning ?? planRequest(store, plan.planId).request
-	const readers = observeFromValues(
-		store.workspace,
-		planTools(planning, target.profile)
-			.filter(
-				(tool) =>
-					target.profile.tools.some(
-						(declared) => declared.name === tool.name && declared.kind === tool.kind
-					) || !target.profile.tools.some((declared) => declared.name === tool.name)
-			)
-			.map(({ name }) => name)
-	)
+	const readers = observeFromValues(store.workspace, executionToolNames(store.workspace, planning, target.profile))
 	for (const id of selected) {
 		const test = tests.get(id)!
 		for (const assertion of test.assertions) {

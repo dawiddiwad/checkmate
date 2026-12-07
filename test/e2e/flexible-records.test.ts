@@ -8,6 +8,10 @@ import { actor, candidate, planRequest, store, target } from '../support.ts'
 import { openPlan, savePlan } from '../../plugin/src/plans.ts'
 import { saveServices, defaultServices } from '../../plugin/src/settings.ts'
 import { entryValues } from '../../plugin/src/explorers.ts'
+import { recordFinish } from '../../plugin/src/runs.ts'
+import { createRecordFolder } from '../../plugin/src/record-folders.ts'
+import { planRules, saveRules } from '../../plugin/src/rules.ts'
+import { completed as receipt, execute, write } from '../../plugin/src/store.ts'
 
 function command(workspace: string, args: string[], input?: unknown, token?: string) {
 	const call = spawnSync(binary, [...args, '--json'], {
@@ -70,9 +74,18 @@ test('Resume checks the run revision after the operator edits the head', ({ t })
 test('Recovery removes orphan record folders and preserves folders with live records', ({ t }) => {
 	const { workspace } = drafted(t)
 	completed(workspace, ['run', 'begin', 'live', `${planId}@1`, '--build', 'b1'])
-	for (const area of ['work', 'tmp']) mkdirSync(join(workspace, '.checkmate', area, 'orphan'), { recursive: true })
+	for (const [area, owner] of [
+		['work', 'exploration'],
+		['tmp', 'run'],
+	] as const) {
+		createRecordFolder(workspace, join('.checkmate', area, 'orphan'), owner)
+		mkdirSync(join(workspace, '.checkmate', area, 'operator-notes'), { recursive: true })
+	}
 	completed(workspace, ['work', 'recover'])
-	for (const area of ['work', 'tmp']) assert.equal(existsSync(join(workspace, '.checkmate', area, 'orphan')), false)
+	for (const area of ['work', 'tmp']) {
+		assert.equal(existsSync(join(workspace, '.checkmate', area, 'orphan')), false)
+		assert.equal(existsSync(join(workspace, '.checkmate', area, 'operator-notes')), true)
+	}
 	assert.ok(existsSync(join(workspace, '.checkmate', 'tmp', 'live')))
 })
 
@@ -120,21 +133,29 @@ test('A changed gap replaces its queued answer and invalidates a displaced decis
 	assert.match(JSON.stringify(completed(workspace, ['inbox']).problems), /invalidated by revision/)
 })
 
-test('Run start refuses an assertion reader that the pinned tools cannot supply', ({ t }) => {
+test('Run start refuses a reader whose tool the tester cannot use', ({ t }) => {
 	const { workspace } = drafted(t)
-	const edited = completed(workspace, ['plan', 'edit', planId, '--patch'], {
-		tests: { T1: { assertions: { A1: { observeFrom: 'impossible' } } } },
+	const profile = completed(workspace, ['target', 'show', targetId]).profile
+	completed(workspace, ['target', 'edit', targetId], {
+		tools: profile.tools.map((tool: { name: string }) =>
+			tool.name === 'playwright-cli' ? { ...tool, kind: 'mcp' } : tool
+		),
 	})
-	assert.match(edited.warnings.join(' '), /impossible/)
+	completed(workspace, ['plan', 'edit', planId, '--patch'], {
+		target: `${targetId}@2`,
+		tests: { T1: { assertions: { A1: { observeFrom: 'page' } } } },
+	})
 	const reply = command(workspace, ['run', 'begin', 'reader', `${planId}@2`, '--build', 'b1'])
-	assert.match(reply.body.reasons.join(' '), /no impossible reader/)
+	assert.match(reply.body.reasons.join(' '), /no page reader/)
 })
 
 test('A request-only plan accepts request edits without creating its first revision', ({ t }) => {
 	const opened = store(t)
 	target(opened)
 	target(opened, { targetId: 'other' })
-	openPlan(opened, actor, { planId, target: targetId, request: planRequest() })
+	openPlan(opened, actor, { planId, target: targetId, request: { ...planRequest(), mode: 'plan' } })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	const { workId } = completed(opened.workspace, ['qa', 'plan', planId, '--build', 'b1'])
 	const request = {
 		title: 'Updated request',
 		subject: 'Signed-in checkout',
@@ -143,11 +164,48 @@ test('A request-only plan accepts request edits without creating its first revis
 		build: 'b2',
 		mode: 'plan',
 	}
-	completed(opened.workspace, ['plan', 'edit', planId, '--patch'], { target: 'other', request })
+	const edited = completed(opened.workspace, ['plan', 'edit', planId, '--patch'], { target: 'other', request })
+	assert.equal(edited.pinned.work[0].workId, workId)
 	const shown = completed(opened.workspace, ['plan', 'request', planId])
 	for (const [field, value] of Object.entries(request)) assert.deepEqual(shown[field], value)
 	assert.equal(shown.target, 'other@1')
 	assert.deepEqual(queryRows(opened.workspace, 'SELECT revision FROM plan_revisions'), [])
+})
+
+test('Instance patches use the current profile entries and retain earlier Factory builds', ({ t }) => {
+	const opened = drafted(t)
+	const { workspace } = opened
+	write(opened, { actor, command: 'allocate fixture build', subject: targetId, input: {} }, (operationId) => {
+		for (const build of ['old', 'current'])
+			execute(opened, 'INSERT INTO instance_builds VALUES (?, ?, ?, ?)', targetId, 'local', build, operationId)
+		return { reply: receipt(targetId), subjects: [] }
+	})
+	completed(workspace, ['target', 'edit', targetId], {
+		entryPoints: [
+			{ name: 'web', kind: 'url', purpose: 'The application.' },
+			{ name: 'region', kind: 'value', purpose: 'Fixture region.' },
+		],
+	})
+	completed(workspace, ['target', 'instance', 'edit', targetId, 'local'], {
+		entries: { web: 'http://127.0.0.1:5321', region: 'west' },
+	})
+	completed(workspace, ['target', 'instance', 'edit', targetId, 'local'], { slots: 2 })
+	const detail = completed(workspace, ['target', 'show', targetId, '--instance', 'local']).instance
+	assert.equal(detail.entries.region, 'west')
+	assert.deepEqual([detail.build, detail.earlierBuilds, detail.slots], ['current', ['old'], 2])
+})
+
+test('Ordering harvested rules includes the rules without a saved test', ({ t }) => {
+	const opened = drafted(t)
+	write(opened, { actor, command: 'harvest fixture rules', subject: planId, input: {} }, (operationId) => {
+		saveRules(opened, operationId, planId, planRequest().requirements!.slice(0, 2), 'harvested')
+		return { reply: receipt(planId), subjects: [] }
+	})
+	completed(opened.workspace, ['plan', 'edit', planId, '--patch'], { requirementsOrder: ['R2', 'R1'] })
+	assert.deepEqual(
+		planRules(opened, planId).rules.map(({ id }) => id),
+		['R2', 'R1']
+	)
 })
 
 test('Edit target and plan fields through the packaged CLI and retain the prior revisions', ({ t }) => {
@@ -262,13 +320,17 @@ test('Delete previews the cascade, requires the exact ID, and removes its eviden
 	})
 	savePlan(opened, actor, { planId, candidate: { tests: candidate().tests.slice(0, 1), gaps: [] } })
 	const { workspace } = opened
-	completed(workspace, ['run', 'begin', 'run-1', `${planId}@1`, '--build', 'b1', '--tests', 'T1'])
+	completed(workspace, ['run', 'begin', 'hooks', `${planId}@1`, '--build', 'b1', '--tests', 'T1'])
 	const exploration = completed(workspace, ['explore', 'open', planId, '--build', 'b1']).subject
 	const folder = join(workspace, '.checkmate', 'work', exploration)
 	mkdirSync(folder, { recursive: true })
 	writeFileSync(join(folder, 'evidence.txt'), 'fixture')
-	const evidence = join(workspace, '.checkmate', 'tmp', 'run-1')
+	const evidence = join(workspace, '.checkmate', 'tmp', 'hooks')
 	writeFileSync(join(evidence, 'run.txt'), 'fixture')
+	const notes = join(workspace, '.checkmate', 'work', 'operator-notes')
+	mkdirSync(notes, { recursive: true })
+	const orphan = join('.checkmate', 'tmp', 'finished-deletion')
+	createRecordFolder(workspace, orphan, 'run')
 	const count = () => queryRows(workspace, 'SELECT count(*) AS count FROM operations')
 	const before = count()
 	const preview = completed(workspace, ['target', 'delete', targetId])
@@ -276,32 +338,35 @@ test('Delete previews the cascade, requires the exact ID, and removes its eviden
 	assert.equal(preview.dryRun, true)
 	assert.deepEqual(preview.plans, [planId])
 	assert.deepEqual(preview.explorations, [exploration])
-	assert.deepEqual(preview.runs, ['run-1'])
+	assert.deepEqual(preview.runs, ['hooks'])
 	assert.ok(existsSync(folder))
+	assert.deepEqual(
+		[...preview.files].sort(),
+		[join('.checkmate', 'work', exploration), join('.checkmate', 'tmp', 'hooks'), orphan].sort()
+	)
 	assert.notEqual(command(workspace, ['target', 'delete', targetId, '--confirm', planId]).code, 0)
 	assert.match(
 		command(workspace, ['target', 'delete', targetId, '--confirm', targetId]).body.reasons.join(' '),
-		/Run run-1 is started/
+		/Run hooks is started/
 	)
-	const finished = command(workspace, [
-		'run',
-		'finish',
-		'run-1',
-		'--completion',
-		'interrupted',
-		'--cause',
-		'host_stopped',
-		'--reason',
-		'Stopped for deletion.',
-		'--cleanup',
-		'not_applicable',
-		'--cleanup-reason',
-		'No state changed.',
-	])
-	assert.equal(finished.body.status, 'interrupted')
-	mkdirSync(evidence, { recursive: true })
-	writeFileSync(join(evidence, 'run.txt'), 'fixture')
-	completed(workspace, ['target', 'delete', targetId, '--confirm', targetId])
+	assert.ok(existsSync(notes))
+	assert.ok(existsSync(join(workspace, orphan)))
+	// The result was committed, but the process exited before cleaning its evidence folder.
+	const finished = write(opened, { actor, command: 'run finish', subject: 'hooks', input: {} }, (operationId, at) =>
+		recordFinish(opened, operationId, at, {
+			runId: 'hooks',
+			completion: 'interrupted',
+			cause: 'host_stopped',
+			reason: 'Stopped for deletion.',
+			cleanup: 'not_applicable',
+			cleanupReason: 'No state changed.',
+		})
+	)
+	assert.equal(finished.status, 'interrupted')
+	const deleted = completed(workspace, ['target', 'delete', targetId, '--confirm', targetId])
+	assert.deepEqual(deleted.files, preview.files)
+	assert.ok(existsSync(notes))
+	assert.equal(existsSync(join(workspace, orphan)), false)
 	assert.equal(existsSync(folder), false)
 	assert.equal(existsSync(evidence), false)
 	assert.deepEqual(completed(workspace, ['plan', 'list']).plans, [])

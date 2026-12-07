@@ -1,27 +1,34 @@
+import { createRecordFolder } from './record-folders.ts'
 import type { Store } from './store.ts'
-import type { Exploration, Plan } from './types.ts'
+import type { Exploration, Plan, PlanRequest } from './types.ts'
+import type { InstanceRecord } from './targets.ts'
 import type { Change } from './change.ts'
 import { all, canonical, completed, execute, one, write } from './store.ts'
 import { requireCondition, unusedId } from './contracts.ts'
 import { addRecordEvent, workSteps } from './work.ts'
 import explorationSchema from '../contracts/exploration.schema.json' with { type: 'json' }
-import { executionTarget, planRequest, planTools } from './plans.ts'
-import { correctedEntryText, runInstance } from './targets.ts'
+import { executionTarget, planRequest, planTools, qaPlanPin } from './plans.ts'
+import { correctedEntryText, runInstance, targetRevision } from './targets.ts'
+import type { TargetRevision } from './targets.ts'
 import { requireValidRecipes } from './recipes.ts'
 import { requireNoBuildWait } from './plan-mode.ts'
 import { explorationRules, planRules } from './rules.ts'
 import type { Claim } from './journal.ts'
 import { addPlanBuild, explorationRow, journal, planClaims, planQuestions } from './journal.ts'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { requireActive } from './record-state.ts'
 
 export const explorationModes = explorationSchema.properties.mode.enum
 export type Charter = {
+	planning: PlanRequest
+	instance: InstanceRecord
 	goal: string
 	dataRules?: string[]
 	requirements: Array<{ id: string; text: string }>
 	decisions?: Array<Pick<Plan['decisions'][number], 'gapId' | 'kind' | 'value' | 'source'> & { question: string }>
 	sources: string[]
+	references?: string[]
 	instructions: string | null
 	capabilities: string[]
 	operations: string[]
@@ -54,13 +61,15 @@ function charterOf(
 	plan: Plan | undefined,
 	scope: string[],
 	change: Change | null,
-	instanceId: string,
+	instance: InstanceRecord,
+	request: PlanRequest,
+	target: TargetRevision,
 	knownState: { path: string; answerIds: string[] } | null
 ): Charter {
-	const { request, target: pinned } = planRequest(store, planId)
-	const target = executionTarget(store, planId, pinned.profile.targetId, pinned.revision)
-	const correct = correctedEntryText(store, target.profile.targetId, instanceId)
+	const correct = correctedEntryText(store, target.profile.targetId, instance.instanceId)
 	return {
+		planning: request,
+		instance,
 		goal: correct(request.objective),
 		requirements: planRules(store, planId).rules.map(({ id, text }) => ({ id, text })),
 		decisions:
@@ -72,6 +81,7 @@ function charterOf(
 				return [{ gapId, kind, question: gap.question, value, source }]
 			}) ?? [],
 		sources: request.context?.sources ?? [],
+		references: request.references ?? [],
 		instructions: request.context?.instructions ? correct(request.context.instructions) : null,
 		capabilities: target.profile.capabilities,
 		operations: target.profile.allowedOperations,
@@ -212,7 +222,7 @@ function writeKnownState(store: Store, planId: string, explorationId: string, bu
 	if (!store.committed) throw new Error('An exploration is opened only inside a write.')
 	store.committed.push(() => {
 		if (!one(store, 'SELECT 1 FROM explorations WHERE exploration_id = ?', explorationId)) return
-		mkdirSync(join(store.workspace, workFolder(explorationId)), { recursive: true })
+		createRecordFolder(store.workspace, workFolder(explorationId), 'exploration')
 		writeFileSync(join(store.workspace, path), text)
 	})
 	return { path, answerIds }
@@ -231,17 +241,34 @@ export type OpenInput = Pick<Exploration, 'planId' | 'build' | 'instance' | 'mod
 	explorationId?: string
 }
 
-export function insertExploration(store: Store, input: OpenInput, operationId: string, at: string) {
+export function insertExploration(
+	store: Store,
+	input: OpenInput,
+	operationId: string,
+	at: string,
+	pin?: ReturnType<typeof qaPlanPin>
+) {
 	const { planId, build } = input
-	const { target: pinned } = planRequest(store, planId)
-	const target = executionTarget(store, planId, pinned.profile.targetId, pinned.revision)
+	requireActive(store, { kind: 'plan', id: planId })
+	const { request, target: pinned } = planRequest(store, planId)
+	const planning = pin?.planId === planId ? pin.planning : request
+	const target =
+		pin?.planId === planId
+			? targetRevision(store, pin.targetId, pin.targetRevision)
+			: executionTarget(store, planId, pinned.profile.targetId, pinned.revision)
 	const mode = input.mode ?? 'exploratory'
 	requireValidRecipes(
 		store.workspace,
-		planTools(planRequest(store, planId).request, target.profile).map((tool) => tool.name)
+		planTools(planning, target.profile).map((tool) => tool.name)
 	)
 	const instance = runInstance(store, target.profile.targetId, input.instance, build)
+	if (pin?.planId === planId && pin.instance === instance.instanceId) instance.entries = pin.entries
 	const explorationId = input.explorationId ?? nextExplorationId(store)
+	if (!store.committed) throw new Error('An exploration is opened only inside a write.')
+	store.committed.push(() => {
+		if (one(store, 'SELECT 1 FROM explorations WHERE exploration_id = ?', explorationId))
+			createRecordFolder(store.workspace, workFolder(explorationId), 'exploration')
+	})
 	const revision = latestRevision(store, planId)
 	const charter = charterOf(
 		store,
@@ -249,7 +276,9 @@ export function insertExploration(store: Store, input: OpenInput, operationId: s
 		revision?.plan,
 		input.scope ?? [],
 		input.change ?? null,
-		instance.instanceId,
+		instance,
+		planning,
+		target,
 		writeKnownState(store, planId, explorationId, build)
 	)
 	execute(
@@ -274,7 +303,7 @@ export function insertExploration(store: Store, input: OpenInput, operationId: s
 export function openExploration(store: Store, actor: string | undefined, input: OpenInput) {
 	return write(store, { actor, command: 'explore open', subject: input.planId, input }, (operationId, at) => {
 		requireNoBuildWait(store, input.planId)
-		const opened = insertExploration(store, input, operationId, at)
+		const opened = insertExploration(store, input, operationId, at, qaPlanPin(store, store.work?.(at)))
 		return {
 			reply: completed(opened.explorationId, {
 				...opened,

@@ -804,7 +804,7 @@ test('Show disputed/failed retest without closing a claim — unresolved defect 
 		'Read'
 	)
 	assert.equal((await ok('explore', 'wait', first.explorationId, '--timeout', '60')).state, 'completed')
-	const owned = join(workspace, '.checkmate', 'tmp', 'owned')
+	const owned = join(workspace, '.checkmate', 'runtime', 'owned')
 	mkdirSync(owned, { recursive: true })
 	writeFileSync(join(owned, `${first.workId}.1`), JSON.stringify({ owner: 'fixture', seen: [] }))
 	const ending = await command(workspace, env, 'explore', 'wait', first.explorationId, '--timeout', '1')

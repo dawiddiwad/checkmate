@@ -1,5 +1,6 @@
 import type { QaType } from './qa-work.ts'
 import type { Plan, Result } from './types.ts'
+import { archived } from './record-state.ts'
 import type { Store } from './store.ts'
 import type { ExplorationEvent } from './explorations.ts'
 import type { Evidence, Row } from './journal.ts'
@@ -67,7 +68,7 @@ import {
 	runState,
 } from './runs.ts'
 import type { RunRow } from './runs.ts'
-import { findInstance, instanceList, targetRevision } from './targets.ts'
+import { instanceList, targetRevision } from './targets.ts'
 import { findingsRunId } from './findingsRun.ts'
 import { buildWait, planMode } from './plan-mode.ts'
 import { cleanRules, latestPlanBuild, promotedRevision } from './promotion.ts'
@@ -105,7 +106,7 @@ function latestRevisionRows(store: Store, planIds?: string[]) {
 		store,
 		`SELECT p.plan_id, p.revision, p.sha256, p.body, o.at, o.actor FROM latest_plans p
 		JOIN operations o ON o.id = p.operation_id
-		WHERE ? IS NULL OR p.plan_id IN (SELECT value FROM json_each(?)) ORDER BY p.plan_id`,
+		WHERE (? IS NULL OR p.plan_id IN (SELECT value FROM json_each(?))) ORDER BY p.plan_id`,
 		planIds ? JSON.stringify(planIds) : null,
 		planIds ? JSON.stringify(planIds) : null
 	)
@@ -122,9 +123,10 @@ function latestRevisions(store: Store) {
 function requestedPlans(store: Store) {
 	return all<{ plan_id: string; target_id: string; target_revision: number; body: string; at: string }>(
 		store,
-		`SELECT r.plan_id, r.target_id, r.target_revision, r.body, o.at FROM plan_requests r
+		`SELECT r.plan_id, r.target_id, r.target_revision, r.body, o.at FROM current_plan_requests r
 		JOIN operations o ON o.id = r.operation_id
-		WHERE NOT EXISTS (SELECT 1 FROM plan_revisions p WHERE p.plan_id = r.plan_id) ORDER BY r.plan_id`
+		WHERE r.plan_id NOT IN (SELECT record_id FROM archived_records WHERE kind = 'plan')
+		AND NOT EXISTS (SELECT 1 FROM plan_revisions p WHERE p.plan_id = r.plan_id) ORDER BY r.plan_id`
 	).map((row) => ({
 		planId: row.plan_id,
 		target: `${row.target_id}@${row.target_revision}`,
@@ -163,7 +165,7 @@ function gapWaits(store: Store, planId: string, row: PlanRow | undefined, explor
 	const pending = new Set(
 		all<{ gap_id: string }>(
 			store,
-			'SELECT gap_id FROM decisions WHERE plan_id = ? AND applied_revision IS NULL',
+			'SELECT gap_id FROM decisions WHERE plan_id = ? AND applied_revision IS NULL AND invalidated_revision IS NULL',
 			planId
 		).map((decision) => decision.gap_id)
 	)
@@ -180,7 +182,7 @@ function gapWaits(store: Store, planId: string, row: PlanRow | undefined, explor
 						since: row.at,
 						runId: null as string | null,
 						explorationId: null as string | null,
-						key: answerWait(planId, gap.id).key,
+						key: answerWait(planId, gap.id, gap).key,
 					})),
 				...planRunGaps(store, planId)
 					.filter((item) => !item.adopted)
@@ -193,7 +195,7 @@ function gapWaits(store: Store, planId: string, row: PlanRow | undefined, explor
 						since: item.at,
 						runId: item.runId as string | null,
 						explorationId: null as string | null,
-						key: answerWait(planId, item.gap.id).key,
+						key: answerWait(planId, item.gap.id, item.gap).key,
 					})),
 			]
 		: []
@@ -369,6 +371,19 @@ function openRequests(store: Store, problems: WaitProblem[]) {
 export function inbox(store: Store) {
 	const waits = oracleWaits(store)
 	const problems = [...waits.problems]
+	for (const { plan_id, gap_id, id, invalidated_revision } of all<{
+		plan_id: string
+		gap_id: string
+		id: string
+		invalidated_revision: number
+	}>(
+		store,
+		'SELECT plan_id, gap_id, id, invalidated_revision FROM decisions WHERE invalidated_revision IS NOT NULL ORDER BY rowid'
+	))
+		problems.push({
+			planId: plan_id,
+			reason: `Decision ${id} on ${gap_id} was invalidated by revision ${invalidated_revision}.`,
+		})
 	const withWork = <T extends { key: string; planId: string }>(type: string, items: T[], name: (item: T) => string) =>
 		items.flatMap((item) => {
 			try {
@@ -411,35 +426,37 @@ function testCounts(plan: Plan) {
 
 export function planList(store: Store): PlanListRow[] {
 	const costs = planCosts(store)
-	const drafted = latestRevisions(store).map((row): PlanListRow => {
-		const open = [
-			...row.plan.gaps.filter((gap) => gap.status === 'open'),
-			...planRunGaps(store, row.plan_id)
-				.filter((item) => !item.adopted)
-				.map((item) => item.gap),
-		]
-		return {
-			...(costs.get(row.plan_id) ?? noModelCost),
-			planId: row.plan_id,
-			status: 'drafted',
-			revision: row.revision,
-			sha256: row.sha256,
-			since: row.at,
-			openGaps: open.map((gap) => gap.id),
-			openBlockingGaps: open.filter((gap) => gap.severity === 'blocking').map((gap) => gap.id),
-			tests: testCounts(row.plan),
-			approval: approvalLabel(planApproval(store, row.plan, row.sha256)),
-			blocked: row.plan.tests.flatMap((test) =>
-				test.dependsOn
-					.filter((dependency) => dependency.includes(':'))
-					.flatMap((dependency) => {
-						const cause = dependencyBlock(store, dependency, null)
-						return cause ? [{ testId: test.id, dependency, cause }] : []
-					})
-			),
-			loop: loopOf(store, row.plan_id),
-		}
-	})
+	const drafted = latestRevisions(store)
+		.filter((row) => !archived(store, { kind: 'plan', id: row.plan_id }))
+		.map((row): PlanListRow => {
+			const open = [
+				...row.plan.gaps.filter((gap) => gap.status === 'open'),
+				...planRunGaps(store, row.plan_id)
+					.filter((item) => !item.adopted)
+					.map((item) => item.gap),
+			]
+			return {
+				...(costs.get(row.plan_id) ?? noModelCost),
+				planId: row.plan_id,
+				status: 'drafted',
+				revision: row.revision,
+				sha256: row.sha256,
+				since: row.at,
+				openGaps: open.map((gap) => gap.id),
+				openBlockingGaps: open.filter((gap) => gap.severity === 'blocking').map((gap) => gap.id),
+				tests: testCounts(row.plan),
+				approval: approvalLabel(planApproval(store, row.plan, row.sha256)),
+				blocked: row.plan.tests.flatMap((test) =>
+					test.dependsOn
+						.filter((dependency) => dependency.includes(':'))
+						.flatMap((dependency) => {
+							const cause = dependencyBlock(store, dependency, null)
+							return cause ? [{ testId: test.id, dependency, cause }] : []
+						})
+				),
+				loop: loopOf(store, row.plan_id),
+			}
+		})
 	const requested = requestedPlans(store).map((request): PlanListRow => ({
 		...(costs.get(request.planId) ?? noModelCost),
 		planId: request.planId,
@@ -475,7 +492,7 @@ export function planDetail(store: Store, planId: string, revision: number | null
 		latest.plan.revision === selected.plan.revision
 			? all<{ id: string; gap_id: string; kind: string; value: string; actor: string; rationale: string }>(
 					store,
-					'SELECT id, gap_id, kind, value, actor, rationale FROM decisions WHERE plan_id = ? AND applied_revision IS NULL ORDER BY rowid',
+					'SELECT id, gap_id, kind, value, actor, rationale FROM decisions WHERE plan_id = ? AND applied_revision IS NULL AND invalidated_revision IS NULL ORDER BY rowid',
 					planId
 				).map((row) => ({
 					id: row.id,
@@ -492,13 +509,13 @@ export function planDetail(store: Store, planId: string, revision: number | null
 		latestRevision: latest.plan.revision,
 		sha256: selected.sha256,
 		approval: { state: approvalLabel(approval), policy: approval.policy, latest: approval.latest },
-		plannedFrom:
-			(
-				JSON.parse(
-					one<{ body: string }>(store, 'SELECT body FROM plan_requests WHERE plan_id = ?', planId)!.body
-				) as { context?: { sources?: string[] } }
-			).context?.sources ?? [],
+		plannedFrom: selected.plan.context?.sources ?? planRequest(store, planId).request.context?.sources ?? [],
 		pendingDecisions: pending,
+		invalidatedDecisions: all<{ id: string; gap_id: string; invalidated_revision: number }>(
+			store,
+			'SELECT id, gap_id, invalidated_revision FROM decisions WHERE plan_id = ? AND invalidated_revision IS NOT NULL ORDER BY rowid',
+			planId
+		).map(({ id, gap_id, invalidated_revision }) => ({ id, gapId: gap_id, revision: invalidated_revision })),
 		legacyChecks: legacyChecks(store.workspace, selected.plan),
 		plan: selected.plan,
 		runs: runList(store, { planId }).map((run) => ({
@@ -915,7 +932,11 @@ function foundEntries(
 const overlaid: LoopState[] = ['needs_plan', 'ready_to_run', 'nothing_to_run', 'needs_retest', 'passed', 'accepted']
 
 function planDataSummary(store: Store, planId: string) {
-	const row = one<{ target_id: string }>(store, 'SELECT target_id FROM plan_requests WHERE plan_id = ?', planId)
+	const row = one<{ target_id: string }>(
+		store,
+		'SELECT target_id FROM current_plan_requests WHERE plan_id = ?',
+		planId
+	)
 	if (!row) return dataSummary(store.workspace, null)
 	return dataSummary(store.workspace, targetRevision(store, row.target_id).profile.reset)
 }
@@ -1819,18 +1840,28 @@ export function runDetail(store: Store, runId: string) {
 				}),
 			}
 		})
+	const recordChanges = all<{ id: string; at: string; command: string }>(
+		store,
+		`SELECT o.id, o.at, o.command FROM operations o
+		WHERE o.rowid > (SELECT started.rowid FROM runs r JOIN operations started ON started.id = r.operation_id WHERE r.run_id = ?)
+		AND EXISTS (SELECT 1 FROM json_each(o.response, '$.data.pinned.runs') WHERE value = ?)
+		ORDER BY o.rowid`,
+		runId,
+		runId
+	)
 	return {
 		data: dataSummary(
 			store.workspace,
 			targetRevision(store, run.row.target_id, run.row.target_revision).profile.reset
 		),
 		runId,
+		recordChanges,
 		...(runUsages(store, { runId }).get(runId) ?? noRunUsage),
 		planId: run.row.plan_id,
 		revision: run.row.plan_revision,
 		planSha256: run.row.plan_sha256,
 		target: `${run.row.target_id}@${run.row.target_revision}`,
-		instance: findInstance(store, run.row.target_id, run.row.instance_id),
+		instance: run.request.instance,
 		build: run.row.application_build,
 		startedAt: run.row.started_at,
 		toolSession: run.row.tool_session,

@@ -106,7 +106,7 @@ import { launchPlan } from '../explorers.ts'
 import { maxAreaCharacters, outsideRule, planRules, ticketFile } from '../rules.ts'
 import { ruleMap } from '../rulemap.ts'
 import { requireCondition, requireIdentifier, unusedId, validate } from '../contracts.ts'
-import { actionInput } from '../actions.ts'
+import { actionInput, performAction } from '../actions.ts'
 import { harvestExploration, storableDefects } from '../harvest.ts'
 import { developerText } from '../developer.ts'
 import {
@@ -3001,6 +3001,15 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		})
 	}
 
+	const recordActions = new Map([
+		['/records/plan/edit', 'edit_plan'],
+		['/records/target/edit', 'edit_target'],
+		['/records/instance/edit', 'edit_instance'],
+		['/records/resource/edit', 'edit_resource'],
+		['/records/archive', 'archive_record'],
+		['/records/delete', 'delete_record'],
+	] as const)
+
 	async function post(request: Request) {
 		const origin = request.req.headers.origin
 		if (origin !== undefined && origin !== `http://${request.req.headers.host}`)
@@ -3026,6 +3035,21 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				'This form came from an earlier start of the UI. Load the page again, then send the form again.'
 			)
 		const { pathname } = request.url
+		const recordAction = recordActions.get(pathname as Parameters<typeof recordActions.get>[0])
+		if (recordAction) {
+			const { actor } = actorFrom(request, form)
+			const sendReply = (status: number, reply: unknown) =>
+				send(request.res, status, 'application/json; charset=utf-8', JSON.stringify(reply), {
+					'Cache-Control': 'no-store',
+				})
+			if (!actor) return sendReply(422, { error: 'Enter your name to change the record.' })
+			try {
+				const input: unknown = JSON.parse(form.get('input') ?? '{}')
+				return sendReply(200, performAction(store, recordAction, input, { actor, env }))
+			} catch (error) {
+				return sendReply(422, { error: engineText(error) })
+			}
+		}
 		if (pathname === '/theme') {
 			const theme = form.get('theme') as Theme
 			return redirect(request.res, safeBack(form.get('back')), [

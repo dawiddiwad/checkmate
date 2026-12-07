@@ -1,5 +1,5 @@
 import type { Store } from './store.ts'
-import type { Plan, PlanPatch, WorkerRule } from './types.ts'
+import type { Plan, PlanPatch, PlanRequest, WorkerRule } from './types.ts'
 import { canonical, digest, execute, one } from './store.ts'
 import { requireCondition, requireWellFormed, schemaProblems } from './contracts.ts'
 import { newFields, patchList, planRequest } from './plans.ts'
@@ -107,13 +107,19 @@ export function ticketFile(store: Store, typed: string) {
 	return path.slice(workspace.length + 1)
 }
 
-export function ruleSources(store: Store, planId: string): RuleSource[] {
-	const { request } = planRequest(store, planId)
+export function ruleSources(
+	store: Store,
+	planId: string,
+	request: PlanRequest = planRequest(store, planId).request
+): RuleSource[] {
 	return (request.context?.sources ?? []).map((name) => ({ name, text: sourceText(store, name) }))
 }
 
-export function rulesNeeded(store: Store, planId: string) {
-	return !planRules(store, planId).rules.length && ruleSources(store, planId).some((source) => source.text !== null)
+export function rulesNeeded(store: Store, planId: string, request?: PlanRequest) {
+	return (
+		!planRules(store, planId).rules.length &&
+		ruleSources(store, planId, request).some((source) => source.text !== null)
+	)
 }
 
 export function checkedRules(reply: unknown[] | undefined, sources: string[]) {
@@ -209,10 +215,16 @@ export function patchRules(store: Store, operationId: string, planId: string, pa
 			!held?.ids.has(id),
 			`Rule ${id} has a stored test, so it belongs to revision ${held?.revision}. Correct it with checkmate plan edit ${planId}@${held?.revision} --patch.`
 		)
-	const rules = patchList(stored.rules, patch.requirements, 'rule', (item, id, change) => {
-		requireWellFormed(!change.metadata, `A derived rule has no metadata: ${id}`)
-		return item ? { ...item, ...change } : { id, ...newFields(`rule ${id}`, change, ['text', 'source']) }
-	}) as Rule[]
+	const rules = patchList(
+		patch.requirementsOrder ? planRules(store, planId).rules : stored.rules,
+		patch.requirements,
+		'rule',
+		(item, id, change) => {
+			requireWellFormed(!change.metadata, `A derived rule has no metadata: ${id}`)
+			return item ? { ...item, ...change } : { id, ...newFields(`rule ${id}`, change, ['text', 'source']) }
+		},
+		patch.requirementsOrder
+	) as Rule[]
 	requireWellFormed(rules.length, `Keep at least one rule of plan ${planId}.`)
 	for (const rule of rules) requireWellFormed(rule.text.trim(), `The rule ${rule.id} needs text.`)
 	const origin = stored.origin === 'harvested' ? 'harvested' : 'corrected'

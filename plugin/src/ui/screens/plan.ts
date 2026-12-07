@@ -884,6 +884,13 @@ export function planPage(
 				${detail.pendingDecisions.map((item) => `${item.gapId} ${words(item.kind)}`).join(', ')}.`,
 			})
 		: ''
+	const invalidated = detail.invalidatedDecisions.length
+		? notice({
+				kind: 'info',
+				content: html`An edit invalidated decisions for
+				${detail.invalidatedDecisions.map((item) => item.gapId).join(', ')}.`,
+			})
+		: ''
 	const approving = detail.approval.state === 'pending' || detail.approval.state === 'rejected'
 	const versions = planHistory(store, planId).length
 	const actions = html`${downloadMenu({ label: 'Export', base: `/plans/${subject}/export`, note: 'The HTML export is print-ready. Open it and print to PDF.' })}
@@ -927,7 +934,9 @@ export function planPage(
 			actions,
 		})}
 		${nextLine(store, context, subject, plan.gaps, review, found)} ${tabs}
-		<div data-region="banners">${newerBanner(detail)} ${pending} ${explorationBanners(found.explorations)}</div>
+		<div data-region="banners">
+			${newerBanner(detail)} ${pending} ${invalidated} ${explorationBanners(found.explorations)}
+		</div>
 		<div class="sc-stack is-loose">
 			${approving ? approval : ''}
 			<p class="sc-lead">${plan.objective}</p>

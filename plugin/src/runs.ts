@@ -1,4 +1,6 @@
-import type { Actions, Gap, Plan, Result } from './types.ts'
+import { createRecordFolder } from './record-folders.ts'
+import type { Actions, Gap, Plan, PlanRequest, Profile, Result } from './types.ts'
+import type { InstanceRecord } from './targets.ts'
 import actionSchema from '../contracts/actions.schema.json' with { type: 'json' }
 import type { Store } from './store.ts'
 import { all, canonical, completed, digest, execute, one, removeTemporaryDirectory, ulid, write } from './store.ts'
@@ -33,6 +35,7 @@ import {
 	latestPlans,
 	openRunGapReasons,
 	planRevision,
+	planRequest,
 	planRunGaps,
 	recordApproval,
 } from './plans.ts'
@@ -41,7 +44,7 @@ import { changesData, markerFor } from './resets.ts'
 import { addPlanBuild } from './journal.ts'
 import { permanentSelection } from './permanent.ts'
 import { instanceRequiresLease, readySlot } from './leases.ts'
-import { mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
@@ -73,6 +76,9 @@ export type RunRow = {
 	deadline_seconds: number
 }
 export type RunRequest = {
+	instance: InstanceRecord
+	planning: PlanRequest
+	leaseRules: NonNullable<Profile['leases']>
 	selectedTestIds: string[]
 	partialExecution: string
 	onNewBlocker: string
@@ -233,7 +239,12 @@ export function runLeaseReason(store: Store, run: RunState, workId: string | und
 	if (run.request.findingsOf) return undefined
 	const { run_id: runId, target_id: targetId, instance_id: instanceId, target_revision: revision } = run.row
 	if (workId !== undefined && readySlot(store, workId, targetId, instanceId)) return undefined
-	if (!instanceRequiresLease(store, targetId, instanceId, targetRevision(store, targetId, revision).profile.reset))
+	if (
+		!instanceRequiresLease(store, targetId, instanceId, {
+			...targetRevision(store, targetId, revision).profile,
+			leases: run.request.leaseRules,
+		})
+	)
 		return undefined
 	return `Run ${runId} is on ${targetId}/${instanceId}, which requires a ready lease. A test of the run is recorded only under a claim that holds that lease.`
 }
@@ -411,8 +422,7 @@ function begin(
 		},
 		(operationId, at, actor) => insertRun(store, operationId, at, actor, input, permanent, findingsOf)
 	)
-	if (reply.status === 'completed')
-		mkdirSync(join(store.workspace, evidenceDirectory(input.runId)), { recursive: true })
+	if (reply.status === 'completed') createRecordFolder(store.workspace, evidenceDirectory(input.runId), 'run')
 	return reply
 }
 
@@ -468,6 +478,9 @@ export function insertRun(
 	)
 	const marker = markerFor(store, runId)
 	const request: RunRequest = {
+		instance,
+		planning: planRequest(store, plan.planId).request,
+		leaseRules: targetRevision(store, plan.target.targetId).profile.leases ?? {},
 		selectedTestIds: checked.tests,
 		partialExecution: checked.partial,
 		onNewBlocker,
@@ -1059,7 +1072,7 @@ export function recordGap(store: Store, actor: string | undefined, input: { runI
 
 export function finishRun(store: Store, actor: string | undefined, input: FinishInput) {
 	const reply = finish(store, actor, input)
-	removeTemporaryDirectory(store, input.runId)
+	removeTemporaryDirectory(store, input.runId, 'run')
 	return reply
 }
 
@@ -1332,21 +1345,29 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 			`Instance ${instance.targetId}/${instance.instanceId} is retired. Run ${input.runId} cannot resume on it.`,
 			`Finish ${input.runId} to keep its recorded results. Start a new run on an active instance.`
 		)
-		const target = targetRevision(store, run.row.target_id)
+		requireCondition(
+			!instance.build || instance.build === run.row.application_build,
+			`Instance ${instance.targetId}/${instance.instanceId} serves build ${instance.build}, not ${run.row.application_build}.`
+		)
+		const target = targetRevision(store, run.row.target_id, run.row.target_revision)
 		requireCondition(
 			target.profile.readyForLiveExecution,
 			`Target prerequisites are not ready: ${run.row.target_id}@${target.revision}`,
 			readinessHint(store, run.row.target_id)
 		)
-		const checked = gate(store, {
-			reference: `${run.plan.planId}@${run.plan.revision}`,
-			tests: run.request.selectedTestIds,
-			build: run.row.application_build,
-			instance: run.row.instance_id,
-			partial: run.request.partialExecution,
-			retestOf: run.request.retestOf,
-			...(run.request.permanent ? { permanent: run.request.permanent.reference } : {}),
-		})
+		const checked = gate(
+			store,
+			{
+				reference: `${run.plan.planId}@${run.plan.revision}`,
+				tests: run.request.selectedTestIds,
+				build: run.row.application_build,
+				instance: run.row.instance_id,
+				partial: run.request.partialExecution,
+				retestOf: run.request.retestOf,
+				...(run.request.permanent ? { permanent: run.request.permanent.reference } : {}),
+			},
+			{ target, planning: run.request.planning }
+		)
 		const outcomes = runOutcomes(store, input.runId)
 		const openTests = run.plan.tests.filter(
 			(test) => run.request.selectedTestIds.includes(test.id) && !outcomes.has(test.id)

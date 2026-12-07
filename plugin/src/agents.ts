@@ -1,3 +1,4 @@
+import { createRecordFolder } from './record-folders.ts'
 import type { Reply, Store } from './store.ts'
 import type { ExplorationEvent } from './explorations.ts'
 import type { Launch } from './explorers.ts'
@@ -416,6 +417,7 @@ function answerNext(
 		(operationId, at) => {
 			if (held) requireLease(store, explorationId, held)
 			requireStillDue(store, explorationId, actions, seen)
+			createRecordFolder(store.workspace, workFolder(explorationId), 'exploration')
 			for (const action of actions) {
 				writeFile(store, action.task, action.text.trimEnd())
 				if (action.answer) rmSync(join(store.workspace, action.answer), { force: true })
@@ -641,7 +643,7 @@ function liveSession(store: Store, token: string, host: string) {
 }
 
 function ownedFile(workspace: string, workId: string, claim: number) {
-	return join(workspace, '.checkmate', 'tmp', 'owned', `${workId}.${claim}`)
+	return join(workspace, '.checkmate', 'runtime', 'owned', `${workId}.${claim}`)
 }
 
 // The first step of the host session claims the work of the phase in one write. The claim stores the digest

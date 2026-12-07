@@ -45,7 +45,7 @@ import { correctedEntryText, findInstance, readinessHint, runInstance, targetRev
 import { changesData, markerFor } from './resets.ts'
 import { addPlanBuild } from './journal.ts'
 import { permanentSelection } from './permanent.ts'
-import { instanceRequiresLease, readySlot, runGrantContext } from './leases.ts'
+import { instanceRequiresLease, readySlot } from './leases.ts'
 import { readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -62,7 +62,13 @@ import {
 } from './expectation.ts'
 import { checkRequest, requestMatches } from './routes.ts'
 import { choiceText, evidenceChoices, evidenceKindOfFile, givenBy, requireValidRecipes } from './recipes.ts'
-import { environmentReference, pinEnvironment, testEnvironments } from './test-environment.ts'
+import {
+	environmentId,
+	environmentReference,
+	pinEnvironment,
+	testEnvironments,
+	testMarker,
+} from './test-environment.ts'
 import type { StepEnvironments, TestEnvironment } from './test-environment.ts'
 
 export type RunRow = {
@@ -338,15 +344,21 @@ export function currentAttempt(store: Store, runId: string) {
 		.attempt
 }
 
+function claimedExecuteWork(store: Store, runId: string, attempt: number) {
+	return one<{ work_id: string }>(
+		store,
+		`SELECT w.work_id FROM work w WHERE w.type = 'qa.execute' AND w.subject = ?
+		AND w.body ->> '$.input.attempt' = ?
+		AND EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id AND e.step = 'claimed')
+		ORDER BY w.rowid DESC LIMIT 1`,
+		runId,
+		attempt
+	)
+}
+
 // A closed execute work leaves its attempt in place until the operator resumes the run.
 export function requireRunResume(store: Store, runId: string, request: RunRequest, workId?: string) {
-	const previous = one<{ work_id: string }>(
-		store,
-		`SELECT work_id FROM work WHERE type = 'qa.execute' AND subject = ?
-		AND body ->> '$.input.attempt' = ? ORDER BY rowid DESC LIMIT 1`,
-		runId,
-		currentAttempt(store, runId)
-	)
+	const previous = claimedExecuteWork(store, runId, currentAttempt(store, runId))
 	if (!previous || previous.work_id === workId) return
 	const closed = runOutcomes(store, runId)
 	const unfinished = request.selectedTestIds.filter((testId) => !closed.has(testId))
@@ -434,14 +446,10 @@ export function evidenceSummary(row: EvidenceRow, request: RunRequest): Result['
 	}
 }
 
-// A stepped test replays from the beginning of its attempt. A closed test keeps the attempt that closed it.
-const currentObservation = `(
-	NOT EXISTS (SELECT 1 FROM runs r JOIN plan_tests p ON p.plan_id = r.plan_id AND p.revision = r.plan_revision
-		WHERE r.run_id = a.run_id AND p.test_id = a.test_id AND json_array_length(p.test, '$.steps') > 0)
-	OR a.attempt = COALESCE(
-		(SELECT o.attempt FROM outcomes o WHERE o.run_id = a.run_id AND o.test_id = a.test_id),
-		(SELECT max(b.attempt) FROM run_attempts b WHERE b.run_id = a.run_id)
-	)
+// A test uses the observations of its own attempt. A closed test keeps the attempt that closed it.
+const currentObservation = `a.attempt = COALESCE(
+	(SELECT o.attempt FROM outcomes o WHERE o.run_id = a.run_id AND o.test_id = a.test_id),
+	(SELECT max(b.attempt) FROM run_attempts b WHERE b.run_id = a.run_id)
 )`
 
 export function runAssertions(store: Store, runId: string) {
@@ -978,10 +986,13 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 			`The observed value "${observed}" looks like a shell path, not the value. The shell expanded it before Checkmate got it.`,
 			"Record --observed in single quotes, for example --observed '$0', so the shell passes the value unchanged."
 		)
-		const environment = assertion.stepId ? run.request.environments[test.id]?.[assertion.stepId] : undefined
-		const marker =
-			runGrantContext(store, store.work?.(at), input.runId, environment ?? run.request.defaultEnvironment, at)
-				?.marker ?? run.request.marker
+		const { defaultEnvironment, environments, marker: baseMarker } = run.request
+		const environment =
+			(assertion.stepId ? environments[test.id]?.[assertion.stepId] : undefined) ?? defaultEnvironment
+		const index = testEnvironments(defaultEnvironment, environments).findIndex(
+			(item) => environmentId(item) === environmentId(environment)
+		)
+		const marker = testMarker(baseMarker, index, currentAttempt(store, input.runId))
 		const reason = input.reason ?? null
 		const compared =
 			assertion.expected === undefined
@@ -1626,8 +1637,18 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				},
 				subjects: [],
 			}
+		let attempt = currentAttempt(store, input.runId)
+		const interrupted = claimedExecuteWork(store, input.runId, attempt)
+		const observations = runAssertions(store, input.runId)
 		const unsafe = openTests
-			.filter((test) => !stalled.includes(test.id) && test.operations.some(changesData))
+			.filter(
+				(test) =>
+					!stalled.includes(test.id) &&
+					test.operations.some(changesData) &&
+					(interrupted ||
+						testAssertions(test).some(({ id }) => observations.has(`${test.id}.${id}`)) ||
+						runStepOutcomes(store, input.runId, test.id).size)
+			)
 			.flatMap((test) => {
 				const needed = testEnvironments(run.request.defaultEnvironment, run.request.environments, test.id)
 				return needed.flatMap((environment) => {
@@ -1651,7 +1672,6 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				},
 				subjects: [],
 			}
-		let attempt = currentAttempt(store, input.runId)
 		for (const testId of stalled) {
 			const test = selectedTest(run, testId)
 			requireOpen(store, input.runId, testId)

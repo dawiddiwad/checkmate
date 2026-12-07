@@ -751,6 +751,11 @@ export function takeWork(store: Store, actor: string | undefined, input: { workI
 					`Work ${input.workId} is claimed by ${state.claim!.consumer}.`,
 					'Load the page again. Then take the work over.'
 				)
+				requireCondition(
+					body.type !== 'qa.execute' || claimLease(store, body.workId, state.claim!.attempt) !== 'granted',
+					`Work ${input.workId} is already executing run ${body.subject} with a lease.`,
+					`Cancel the work, then run checkmate run resume ${body.subject}.`
+				)
 				addEvent(
 					store,
 					input.workId,
@@ -1234,6 +1239,16 @@ export function releaseWork(store: Store, actor: string | undefined, input: { to
 					subjects: [],
 				}
 			const { body, claim } = liveClaim(store, input.token, new Date(at))
+			if (body.type === 'qa.execute') {
+				insertCancel(store, operationId, at, claim.consumer, {
+					workId: body.workId,
+					reason: reason ?? 'The tester released the claim.',
+				})
+				return {
+					reply: completed(body.workId, { workId: body.workId, state: 'cancelled', recorded: true }),
+					subjects: workSubjects(body),
+				}
+			}
 			addEvent(
 				store,
 				body.workId,

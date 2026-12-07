@@ -316,7 +316,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync as mkdirSync2, rmdirSync, rmSync } from "node:fs";
 import { join as join2 } from "node:path";
 var contractVersion = "toolkit-2";
-var schemaVersion = "23";
+var schemaVersion = "24";
 var WorkspaceSchemaError = class extends Error {
 };
 var operationReference = "REFERENCES operations(id) DEFERRABLE INITIALLY DEFERRED";
@@ -21507,6 +21507,10 @@ function testEnvironments(primary, steps3, testId) {
     unique.set(environmentId(environment), environment);
   return [...unique.values()];
 }
+function testMarker(marker2, environmentIndex, attempt) {
+  const environment = environmentIndex ? `${marker2}-env-${environmentIndex}` : marker2;
+  return attempt === 1 ? environment : `${environment}-attempt-${attempt}`;
+}
 function environmentReference(environment) {
   const { targetId, targetRevision: targetRevision2, targetSha256, instanceId, build } = environment;
   return { targetId, targetRevision: targetRevision2, targetSha256, instanceId, build };
@@ -26027,21 +26031,23 @@ function releaseResources(store, actor, input) {
     { actor, command: "lease release", subject: workId ?? "work", input: {} },
     (operationId, at3) => {
       const { body, claim: claim3 } = liveClaim(store, input.token, new Date(at3));
-      const released = releaseRows(
-        store,
-        claimLeases(store, body.workId, claim3.attempt),
-        "released",
-        operationId,
-        at3
-      );
+      const rows3 = claimLeases(store, body.workId, claim3.attempt);
+      const ended = body.type === "qa.execute";
+      const released = ended ? rows3.filter((lease) => !lease.released && !lease.refused).length : releaseRows(store, rows3, "released", operationId, at3);
+      if (ended)
+        insertCancel(store, operationId, at3, claim3.consumer, {
+          workId: body.workId,
+          reason: "The tester released the leases."
+        });
       return {
         reply: completed(body.workId, {
           workId: body.workId,
           claim: claim3.attempt,
           released,
-          recorded: released > 0
+          recorded: ended || released > 0,
+          ...ended ? { state: "cancelled" } : {}
         }),
-        subjects: released ? [...workSubjects(body), leasesSubject] : []
+        subjects: ended || released ? [...workSubjects(body), leasesSubject] : []
       };
     }
   );
@@ -26396,14 +26402,19 @@ function refuseEarlyDeadline(store, row2, at3) {
 function currentAttempt(store, runId) {
   return one(store, "SELECT max(attempt) AS attempt FROM run_attempts WHERE run_id = ?", runId).attempt;
 }
-function requireRunResume(store, runId, request3, workId) {
-  const previous = one(
+function claimedExecuteWork(store, runId, attempt) {
+  return one(
     store,
-    `SELECT work_id FROM work WHERE type = 'qa.execute' AND subject = ?
-		AND body ->> '$.input.attempt' = ? ORDER BY rowid DESC LIMIT 1`,
+    `SELECT w.work_id FROM work w WHERE w.type = 'qa.execute' AND w.subject = ?
+		AND w.body ->> '$.input.attempt' = ?
+		AND EXISTS (SELECT 1 FROM work_events e WHERE e.work_id = w.work_id AND e.step = 'claimed')
+		ORDER BY w.rowid DESC LIMIT 1`,
     runId,
-    currentAttempt(store, runId)
+    attempt
   );
+}
+function requireRunResume(store, runId, request3, workId) {
+  const previous = claimedExecuteWork(store, runId, currentAttempt(store, runId));
   if (!previous || previous.work_id === workId) return;
   const closed = runOutcomes(store, runId);
   const unfinished = request3.selectedTestIds.filter((testId) => !closed.has(testId));
@@ -26473,13 +26484,9 @@ function evidenceSummary(row2, request3) {
     size: row2.size
   };
 }
-var currentObservation = `(
-	NOT EXISTS (SELECT 1 FROM runs r JOIN plan_tests p ON p.plan_id = r.plan_id AND p.revision = r.plan_revision
-		WHERE r.run_id = a.run_id AND p.test_id = a.test_id AND json_array_length(p.test, '$.steps') > 0)
-	OR a.attempt = COALESCE(
-		(SELECT o.attempt FROM outcomes o WHERE o.run_id = a.run_id AND o.test_id = a.test_id),
-		(SELECT max(b.attempt) FROM run_attempts b WHERE b.run_id = a.run_id)
-	)
+var currentObservation = `a.attempt = COALESCE(
+	(SELECT o.attempt FROM outcomes o WHERE o.run_id = a.run_id AND o.test_id = a.test_id),
+	(SELECT max(b.attempt) FROM run_attempts b WHERE b.run_id = a.run_id)
 )`;
 function runAssertions(store, runId) {
   const rows3 = all(
@@ -26904,8 +26911,12 @@ function checkAssertion(store, actor, input) {
       `The observed value "${observed}" looks like a shell path, not the value. The shell expanded it before Checkmate got it.`,
       "Record --observed in single quotes, for example --observed '$0', so the shell passes the value unchanged."
     );
-    const environment = assertion.stepId ? run2.request.environments[test.id]?.[assertion.stepId] : void 0;
-    const marker2 = runGrantContext(store, store.work?.(at3), input.runId, environment ?? run2.request.defaultEnvironment, at3)?.marker ?? run2.request.marker;
+    const { defaultEnvironment, environments: environments2, marker: baseMarker } = run2.request;
+    const environment = (assertion.stepId ? environments2[test.id]?.[assertion.stepId] : void 0) ?? defaultEnvironment;
+    const index2 = testEnvironments(defaultEnvironment, environments2).findIndex(
+      (item) => environmentId(item) === environmentId(environment)
+    );
+    const marker2 = testMarker(baseMarker, index2, currentAttempt(store, input.runId));
     const reason = input.reason ?? null;
     const compared = assertion.expected === void 0 ? checkedResult(input.result, assertion, observed) : structuredResult(input, test, assertion, observed, marker2);
     files3 = evidenceFiles(store, input.runId, `${test.id}-${assertion.id}`, input.evidence, environment);
@@ -27478,7 +27489,12 @@ function resumeRun(store, actor, input) {
         },
         subjects: []
       };
-    const unsafe = openTests2.filter((test) => !stalled.includes(test.id) && test.operations.some(changesData)).flatMap((test) => {
+    let attempt = currentAttempt(store, input.runId);
+    const interrupted = claimedExecuteWork(store, input.runId, attempt);
+    const observations = runAssertions(store, input.runId);
+    const unsafe = openTests2.filter(
+      (test) => !stalled.includes(test.id) && test.operations.some(changesData) && (interrupted || testAssertions(test).some(({ id: id2 }) => observations.has(`${test.id}.${id2}`)) || runStepOutcomes(store, input.runId, test.id).size)
+    ).flatMap((test) => {
       const needed = testEnvironments(run2.request.defaultEnvironment, run2.request.environments, test.id);
       return needed.flatMap((environment) => {
         const { profile } = targetRevision(store, environment.targetId, environment.targetRevision);
@@ -27499,7 +27515,6 @@ function resumeRun(store, actor, input) {
         },
         subjects: []
       };
-    let attempt = currentAttempt(store, input.runId);
     for (const testId of stalled) {
       const test = selectedTest(run2, testId);
       requireOpen(store, input.runId, testId);
@@ -35651,7 +35666,7 @@ var handlers = {
         dataRules: dataRules(
           store.workspace,
           profile.reset,
-          grant?.marker ?? run2.request.marker ?? run2.row.run_id,
+          grant?.marker ?? testMarker(run2.request.marker, 0, currentAttempt(store, input.runId)),
           grant?.facts
         )
       };
@@ -36743,7 +36758,7 @@ function executionEnvironments(workspace2, execution, testId, all2 = false) {
           grant,
           variables: {
             ...testerEnvironment(workspace2, session, tools, primary),
-            ...!primary && grant ? { CHECKMATE_MARKER: grant.marker } : {}
+            CHECKMATE_MARKER: testMarker(request3.marker, index2, execution.attempt)
           }
         }
       ];
@@ -36770,10 +36785,29 @@ function leaseLines(workspace2, execution, testId, environment) {
   const pinned2 = environment ?? JSON.parse(execution.run.request).defaultEnvironment;
   return withStore(workspace2, (store) => runLeaseRules(store, { ...execution.claim, ...pinned2 }, testId));
 }
-function executionMarker(workspace2, execution, test, stepId) {
-  const request3 = JSON.parse(execution.run.request);
-  const environment = (test && stepId ? request3.environments[test.id]?.[stepId] : void 0) ?? request3.defaultEnvironment;
-  return withStore(workspace2, (store) => grantContext(store, { ...execution.claim, ...environment })?.marker) ?? request3.marker;
+function executionMarker(execution, test, stepId) {
+  const { defaultEnvironment, environments: environments2, marker: marker2 } = JSON.parse(execution.run.request);
+  const environment = (test && stepId ? environments2[test.id]?.[stepId] : void 0) ?? defaultEnvironment;
+  const index2 = testEnvironments(defaultEnvironment, environments2).findIndex(
+    (item) => environmentId(item) === environmentId(environment)
+  );
+  return testMarker(marker2, index2, execution.attempt);
+}
+function prerequisiteMarkers(workspace2, execution, test) {
+  if (!test.dependsOn.length) return [];
+  const { run: run2 } = execution;
+  const { defaultEnvironment, environments: environments2, marker: marker2 } = JSON.parse(run2.request);
+  const allEnvironments = testEnvironments(defaultEnvironment, environments2);
+  const outcomes = withStore(workspace2, (store) => runOutcomes(store, run2.run_id));
+  return test.dependsOn.flatMap((id2) => {
+    const outcome2 = outcomes.get(id2);
+    if (outcome2?.outcome !== "passed") return [];
+    return testEnvironments(defaultEnvironment, environments2, id2).map((environment) => {
+      const key2 = environmentId(environment);
+      const index2 = allEnvironments.findIndex((item) => environmentId(item) === key2);
+      return `Prerequisite ${id2} used data prefix ${testMarker(marker2, index2, outcome2.attempt)}-${id2} in ${key2}.`;
+    });
+  });
 }
 function dataLines(workspace2, profile, runId, marker2, facts2) {
   return dataRules(workspace2, profile.reset, marker2, facts2 ?? "").map(
@@ -37086,8 +37120,8 @@ function testPrompt(execution, workspace2, test, actor, pluginRoot2, rejections)
   const cli = `cd '${workspace2.replaceAll("'", "'\\''")}' && node '${join17(pluginRoot2, "dist", "checkmate.js").replaceAll("'", "'\\''")}'`;
   const runId = run2.run_id;
   const tools = toolStatus(workspace2, planning, profile);
-  const marker2 = executionMarker(workspace2, execution);
-  const text3 = (value2, stepId) => value2.replaceAll("{{marker}}", stepId ? executionMarker(workspace2, execution, test, stepId) : marker2);
+  const marker2 = executionMarker(execution);
+  const text3 = (value2, stepId) => value2.replaceAll("{{marker}}", stepId ? executionMarker(execution, test, stepId) : marker2);
   return [
     `This is a delegated Checkmate execute step. Record the result of test ${test.id} only. Do not run other tests. Do not run run gate, run begin, or run finish.`,
     `Checkmate commands: ${cli} <command>. Run them from the workspace.`,
@@ -37097,6 +37131,7 @@ function testPrompt(execution, workspace2, test, actor, pluginRoot2, rejections)
     ...rejections,
     ...leaseLines(workspace2, execution, test.id),
     `Your unique prefix for this test is ${marker2}-${test.id}. Start the name of every record you create with it, and never create two records with the same name in one run. A duplicate that you created is your data, not an app defect.`,
+    ...prerequisiteMarkers(workspace2, execution, test),
     `Body: ${text3(test.body)}`,
     ...test.steps?.length ? [
       "Follow the steps in the order shown. Record each step assertion after its step. Record test-wide assertions after the steps."
@@ -37128,14 +37163,15 @@ function pinned(entryPoints2) {
 }
 function nativeTestPrompt(execution, workspace2, test, rejections) {
   const { run: run2, profile, planRequest: planRequest2 } = execution;
-  const marker2 = executionMarker(workspace2, execution);
-  const text3 = (value2, stepId) => value2.replaceAll("{{marker}}", stepId ? executionMarker(workspace2, execution, test, stepId) : marker2);
+  const marker2 = executionMarker(execution);
+  const text3 = (value2, stepId) => value2.replaceAll("{{marker}}", stepId ? executionMarker(execution, test, stepId) : marker2);
   const requests = assertionRequests(test, text3);
   return [
     `You are an independent tester. Run ${test.id} only, from stored run ${run2.run_id}. Read it with ${toolName("read_run")} {includePlan: true, tests: ["${test.id}"]}. The reply has the default ${pinned(profile.entryPoints)} and the pinned step environments. Use only those entry values. Never run a reset.`,
     ...rejections,
     ...leaseLines(workspace2, execution, test.id),
     `Use the prefix ${marker2}-${test.id} for names you create in the default environment.`,
+    ...prerequisiteMarkers(workspace2, execution, test),
     ...stepLines(execution, workspace2, test, text3),
     ...test.steps?.length ? [
       `Close every step with ${toolName("close_test")} and its stepId, even when it has no assertions. Omit outcome for a successful step. For a tool error use ${toolName("close_test")} {"runId":"${run2.run_id}","testId":"${test.id}","stepId":"<stepId>","outcome":"error","reason":"<cause>","evidence":[{"text":"<tool output>"}]}.`
@@ -37158,7 +37194,7 @@ function nativeProbePrompt(execution, workspace2) {
     `You are an independent probe tester for ${run2.run_id}. Checkmate already ran the selected tests. Use the pinned entries ${JSON.stringify(JSON.parse(run2.request).instance.entries)}. Use its ${entryNoun(profile.entryPoints)} and only permitted operations. Never run a reset.`,
     `Make at most 10 probe actions before 75% of the run deadline. Look for boundary cases of stated requirements outside the selected tests. Record only a contradiction of a stated requirement with ${toolName("record_finding")}; use type potential_issue, empty assertionIds and the evidence in observed and reproduction.`,
     ...contextLines(execution, workspace2, toolStatus(workspace2, planRequest2, profile)),
-    ...dataLines(workspace2, profile, run2.run_id, executionMarker(workspace2, execution)),
+    ...dataLines(workspace2, profile, run2.run_id, executionMarker(execution)),
     ...leaseLines(workspace2, execution),
     `Return only {"status":"completed","subject":"${run2.run_id}","reasons":[]}.`
   ].join("\n\n");
@@ -37201,7 +37237,7 @@ async function runChild(run2, execution, prompt2, remaining, testId) {
           CHECKMATE_TOOL_ROLE: role,
           CHECKMATE_TOOL_SUBJECT: execution.run.run_id,
           CHECKMATE_TOOL_TEST: testId,
-          CHECKMATE_MARKER: executionMarker(workspace2, execution)
+          CHECKMATE_MARKER: executionMarker(execution)
         }
       })
     );
@@ -37266,6 +37302,7 @@ async function executeStage(run2) {
     const row2 = startedRun2(store, subject);
     return {
       run: row2,
+      attempt: currentAttempt(store, subject),
       claim: { workId: run2.work.workId, claim: run2.claim },
       profile: runProfile(store, row2),
       planRequest: JSON.parse(row2.request).planning
@@ -37692,7 +37729,7 @@ function planNeeds(store, work) {
   };
 }
 function executeNeeds(store, work) {
-  const { runId } = work.input;
+  const { runId, attempt } = work.input;
   const run2 = one(store, "SELECT * FROM runs WHERE run_id = ?", runId);
   requireCondition(run2, `Unknown run: ${runId}.`);
   const { request: request3, plan } = runState(store, runId);
@@ -37702,7 +37739,7 @@ function executeNeeds(store, work) {
     build: run2.application_build,
     testers: 1,
     markerId: runId,
-    marker: request3.marker,
+    marker: testMarker(request3.marker, 0, attempt),
     prepares: true,
     reset: runProfile(store, run2).reset,
     rules: request3.leaseRules
@@ -37718,7 +37755,7 @@ function executeNeeds(store, work) {
         build: pinned2.build,
         testers: 1,
         markerId: runId,
-        marker: `${request3.marker}-env-${index2}`,
+        marker: testMarker(request3.marker, index2, attempt),
         prepares: true,
         reset: profile.reset,
         rules: profile.leases ?? {}
@@ -39516,6 +39553,11 @@ function takeWork(store, actor, input) {
           `Work ${input.workId} is claimed by ${state.claim.consumer}.`,
           "Load the page again. Then take the work over."
         );
+        requireCondition(
+          body.type !== "qa.execute" || claimLease(store, body.workId, state.claim.attempt) !== "granted",
+          `Work ${input.workId} is already executing run ${body.subject} with a lease.`,
+          `Cancel the work, then run checkmate run resume ${body.subject}.`
+        );
         addEvent2(
           store,
           input.workId,
@@ -39930,6 +39972,16 @@ function releaseWork(store, actor, input) {
           subjects: []
         };
       const { body, claim: claim3 } = liveClaim(store, input.token, new Date(at3));
+      if (body.type === "qa.execute") {
+        insertCancel(store, operationId, at3, claim3.consumer, {
+          workId: body.workId,
+          reason: reason ?? "The tester released the claim."
+        });
+        return {
+          reply: completed(body.workId, { workId: body.workId, state: "cancelled", recorded: true }),
+          subjects: workSubjects(body)
+        };
+      }
       addEvent2(
         store,
         body.workId,
@@ -68276,7 +68328,8 @@ function run(argv, io) {
     if (command.write && workCommand && (!explicitClaim || reply2.status === "completed")) {
       if (explicitClaim && reply2.data.recorded !== false) settleWork(store);
       if (name2 !== "work recover") endLostProcesses(store);
-      if (["work finish", "work fail", "work cancel", "work unfence"].includes(name2)) settleEnded(store);
+      if (["work finish", "work fail", "work cancel", "work unfence"].includes(name2) || name2 === "lease release" && reply2.data.state === "cancelled")
+        settleEnded(store);
       dispatchWork(store, io.env);
     } else if (command.write) startDeferredRunners(store, io.env);
     if (command.action) reply2 = actionRecovery(command.action, reply2);

@@ -28,8 +28,10 @@ A profile marked ready can still name an unreachable optional tool. This readine
 
 Runs, explorations and QA planning pin their request, profile and instance entries before work begins. Each environment supplies its own tools, prepare facts, resources and reset. Close all tool sessions at the end. Use the same environment set for validation, reset, session close and resume. The default environment is always part of the set because the body can act on it. Resume checks the saved environments for possible data changes. Archive preserves named reads, dependencies and queued Oracle decisions. A changed gap replaces its wait by digest. A superseded decision is invalidated. Delete commits its rows before file removal. Recovery clears orphan record folders. Deletion protects open work and plans that retain a historical target.
 
-A run with an unfinished test after its execute work ends must use `checkmate run resume` before it can continue. A replay starts at the first step. Closed tests keep their results.
+Releasing an execute claim or its leases ends the work. Use `checkmate run resume` before continuing an interrupted test.
 
-Each run environment keeps the same data marker across work and attempts. A resumed test can find data from a closed prerequisite.
+A test adds its attempt number to the run environment marker after attempt 1. Replay starts with a fresh name, and the brief names the markers of closed prerequisites.
+
+Only execute work that held a claim can interrupt a run. Cancelling an unclaimed request leaves the run available for execution.
 
 `checkmate run resume --error <test>` closes the test on the interrupted attempt, keeps recorded step outcomes and evidence, and marks unfinished steps `not_run`. Only replayed tests use a new attempt.

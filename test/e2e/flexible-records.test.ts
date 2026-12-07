@@ -765,6 +765,9 @@ test('A step can name an archived environment in the draft and run start explain
 	completed(workspace, ['target', 'instance', 'edit', 'backoffice', 'local'], {
 		entries: { different: 'For later runs only.' },
 	})
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	const { workId } = claimRun(workspace, 'review')
+	completed(workspace, ['work', 'cancel', workId, '--reason', 'The tester was interrupted.'])
 	const resumed = command(workspace, ['run', 'resume', 'review'])
 	assert.equal(resumed.body.status, 'needs_decision')
 	assert.match(resumed.body.reasons.join(' '), /cannot reset the data of backoffice\/local/)
@@ -931,7 +934,7 @@ test('An interrupted stepped test replays its checks and steps in the next attem
 	assert.equal(result.tests[0].steps[0].outcome, 'passed')
 })
 
-test('A resumed dependent test keeps the data marker of its completed prerequisite', ({ t }) => {
+test('An isolation replay gets a fresh test marker and the closed prerequisite marker in its brief', ({ t }) => {
 	const opened = store(t)
 	const { workspace } = opened
 	target(opened, { approvals: testRefusalApprovals, reset: isolatedData })
@@ -950,6 +953,7 @@ test('A resumed dependent test keeps the data marker of its completed prerequisi
 	)
 	completed(workspace, ['run', 'close', 'dependency', 'T1', '--step', 'check'], undefined, first.token)
 	completed(workspace, ['run', 'close', 'dependency', 'T1'], undefined, first.token)
+	writeFileSync(join(workspace, `${original}-T2-order`), 'Order left by the interrupted test.')
 	completed(workspace, ['work', 'cancel', first.workId, '--reason', 'The tester was interrupted.'])
 
 	const resumed = completed(workspace, ['run', 'resume', 'dependency'])
@@ -957,9 +961,85 @@ test('A resumed dependent test keeps the data marker of its completed prerequisi
 		resumed.tests.map(({ testId }: { testId: string }) => testId),
 		['T2']
 	)
-	const resumedMarker = claimRun(workspace, 'dependency').grant.instances[1].marker
-	assert.equal(resumedMarker, original)
-	assert.equal(readFileSync(join(workspace, `${resumedMarker}-T1-order`), 'utf8'), 'Order from the first test.')
+	saveServices(opened, actor, defaultServices)
+	const bin = join(workspace, 'bin')
+	mkdirSync(bin)
+	writeFileSync(
+		join(bin, 'claude'),
+		`#!/usr/bin/env node
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+const prompt = readFileSync(0, 'utf8')
+if (process.env.CHECKMATE_TOOL_ROLE === 'execute') {
+	const original = ${JSON.stringify(original)}
+	const marker = process.env.CHECKMATE_STEP_1_CHECKMATE_MARKER
+	const id = process.env.CHECKMATE_TOOL_TEST
+	assert.equal(id, 'T2')
+	assert.equal(marker, original + '-attempt-2')
+	assert.ok(prompt.includes('Use data prefix ' + marker + '-T2'))
+	assert.ok(prompt.includes('Prerequisite T1 used data prefix ' + original + '-T1 in backoffice/local.'))
+	assert.equal(readFileSync(original + '-T1-order', 'utf8'), 'Order from the first test.')
+	writeFileSync(marker + '-T2-order', 'Order from the replay.', { flag: 'wx' })
+	const plugin = process.argv[process.argv.indexOf('--plugin-dir') + 1]
+	const record = (args, input) => execFileSync(process.execPath, [plugin + '/dist/checkmate.js', ...args], { input })
+	record(['run', 'check', 'dependency', id, ${JSON.stringify(assertion)}, '--observed', '1', '--evidence', '-'], 'The replay created the order.')
+	record(['run', 'close', 'dependency', id, '--step', 'check'])
+	record(['run', 'close', 'dependency', id])
+}
+console.log(JSON.stringify({ type: 'result', subtype: 'success', structured_output: { status: 'completed', subject: 'dependency', reasons: [] } }))
+`,
+		{ mode: 0o755 }
+	)
+	const result = command(workspace, ['qa', 'execute', 'dependency', '--wait', '60'], undefined, undefined, {
+		PATH: bin + delimiter + process.env.PATH,
+		CHECKMATE_HARNESS: 'claude',
+	})
+	assert.equal(result.code, 0, JSON.stringify(result.body))
+	assert.equal(readFileSync(join(workspace, `${original}-attempt-2-T2-order`), 'utf8'), 'Order from the replay.')
+})
+
+test('Releasing an execute lease ends the claim and requires resume', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals, reset: isolatedData })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	const assertion = steppedPlan(opened)
+	completed(workspace, ['run', 'begin', 'release', `${planId}@1`, '--build', 'b1'])
+	const first = claimRun(workspace, 'release')
+	completed(
+		workspace,
+		['run', 'check', 'release', 'T1', assertion, '--observed', '1', '--evidence', '-'],
+		'The first attempt read the order.',
+		first.token
+	)
+	completed(workspace, ['run', 'close', 'release', 'T1', '--step', 'check'], undefined, first.token)
+	const released = completed(workspace, ['lease', 'release'], undefined, first.token)
+	assert.equal(released.state, 'cancelled')
+	assert.equal(completed(workspace, ['work', 'show', first.workId]).state, 'cancelled')
+	const reacquire = command(workspace, ['lease', 'request'], undefined, first.token)
+	assert.match(reacquire.body.reasons.join(' '), /claim .* is not live: cancelled/)
+	const executeAgain = command(workspace, ['qa', 'execute', 'release'])
+	assert.match(executeAgain.body.hint, /checkmate run resume release/)
+	assert.equal(completed(workspace, ['run', 'resume', 'release']).tests[0].recorded, 0)
+})
+
+test('Cancelling an unclaimed execute request does not interrupt the run', ({ t }) => {
+	const opened = store(t)
+	const { workspace } = opened
+	target(opened, { approvals: testRefusalApprovals })
+	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
+	steppedPlan(opened)
+	completed(workspace, ['run', 'begin', 'untouched', `${planId}@1`, '--build', 'b1'])
+	const first = completed(workspace, ['qa', 'execute', 'untouched'])
+	completed(workspace, ['work', 'cancel', first.workId, '--reason', 'No tester was available.'])
+	const second = completed(workspace, ['qa', 'execute', 'untouched'])
+	assert.notEqual(second.workId, first.workId)
+	completed(workspace, ['work', 'cancel', second.workId, '--reason', 'No tester was available.'])
+	assert.deepEqual(
+		completed(workspace, ['run', 'resume', 'untouched']).tests.map(({ testId }: { testId: string }) => testId),
+		['T1']
+	)
 })
 
 test('Resume error keeps the completed step and evidence on the interrupted attempt', ({ t }) => {

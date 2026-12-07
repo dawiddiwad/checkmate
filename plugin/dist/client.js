@@ -478,13 +478,16 @@
     keysDialog.querySelector("[data-keys-close]").focus();
   }
   var arrows = (event) => event.key === "ArrowUp" || event.key === "ArrowDown";
-  var down = (event) => event.key === "ArrowDown" ? 1 : -1;
+  var rowKeys = (event) => arrows(event) || event.key === "j" || event.key === "k";
+  var down = (event) => event.key === "ArrowDown" || event.key === "j" ? 1 : -1;
+  var plain = (event) => !event.shiftKey && !event.ctrlKey && !event.metaKey;
+  var editLink = () => document.querySelector("[data-edit-key]");
   var keyTable = [
     {
       cap: "\u2191\u2193",
-      caps: ["\u2191", "\u2193"],
-      help: "Move the highlight through the rows where you are: the plans, the navigator, the records, the files.",
-      test: (event) => arrows(event) && !event.shiftKey && rowsAt().length > 0,
+      caps: ["\u2191", "\u2193", "J", "K"],
+      help: "Move the highlight through the rows where you are: the plans, the navigator, the records, the sections of a page, the files. The highlight crosses the section headings. J moves down and K moves up.",
+      test: (event) => rowKeys(event) && !event.shiftKey && rowsAt().length > 0,
       run: (event) => step(down(event)),
       hint: () => rowsAt().length > (state.level === "detail" || state.level === "viewer" ? 1 : 0) ? {
         nav: "views",
@@ -496,7 +499,7 @@
     {
       cap: "\u2192",
       caps: ["\u2192", "Enter"],
-      help: "Go one step deeper: open the plan, enter the list, open the record, view the file. An area of rules expands.",
+      help: "Go one step deeper: open the plan, enter the list, open the record, view the file. An area of rules or a section of a page expands. Enter on an open section collapses it.",
       test: (event) => event.key === "ArrowRight" || event.key === "Enter",
       run: deeper,
       hint: () => {
@@ -506,16 +509,33 @@
         if (state.level === "detail") return row.dataset.href ? "view" : null;
         if (state.level === "viewer") return null;
         if (row.classList.contains("is-many") || row.querySelector(":scope > .asks")) return "options";
-        return row.dataset.href ? "open" : null;
+        if (row.dataset.href) return "open";
+        return foldOf(row) && !foldOf(row).open ? "expand" : null;
       }
     },
     {
       cap: "\u2190",
       caps: ["\u2190", "Esc"],
-      help: "Go one step back: close the viewer, close the record, return to the navigator, return to the plans. An area collapses. Esc first clears a selection.",
+      help: "Go one step back: close the viewer, close the record, return to the navigator, return to the plans. An area or a section collapses. Esc first clears a selection.",
       test: (event) => event.key === "ArrowLeft" || event.key === "Escape",
       run: back,
-      hint: () => state.level === "list" && review || state.level === "detail" || state.level === "viewer" || body.dataset.back ? "back" : null
+      hint: () => state.level === "list" && current() && foldOf(current())?.open ? "collapse" : state.level === "list" && review || state.level === "detail" || state.level === "viewer" || body.dataset.back ? "back" : null
+    },
+    {
+      cap: "[ ]",
+      caps: ["[", "]"],
+      help: "Go to the first row of the previous or next section: a group of the list, a part of the navigator, or a part of the plan page.",
+      test: (event) => (event.key === "[" || event.key === "]") && plain(event) && rowsAt().length > 0,
+      run: (event) => jumpSection(event.key === "]" ? 1 : -1),
+      hint: () => (state.level === "list" || state.level === "nav") && sections().starts.length > 1 ? "sections" : null
+    },
+    {
+      cap: "N P",
+      caps: ["N", "P"],
+      help: "On an open item, open the next or previous item of its list. The list and its order stay the same.",
+      test: (event) => (event.key === "n" || event.key === "p") && plain(event),
+      run: (event) => stepItem(event.key === "n" ? 1 : -1),
+      hint: () => openItem() ? "next item" : null
     },
     {
       caps: ["1", "2", "3", "\u2026", "9"],
@@ -550,6 +570,14 @@
       hint: () => null
     },
     {
+      cap: "E",
+      caps: ["E"],
+      help: "Edit the plan, when the page shows Edit plan.",
+      test: (event) => event.key === "e" && plain(event),
+      run: () => editLink() ? location.assign(editLink().href) : tell("Nothing to edit here."),
+      hint: () => null
+    },
+    {
       cap: "/",
       caps: ["/", "Ctrl+K"],
       help: "Find a plan, a defect, or a question, or ask Checkmate. In the find bar, Up and Down move in the results, Enter opens one, Left and Right move the caret, and Esc closes it.",
@@ -578,7 +606,7 @@
   }
   function keysTable() {
     const row = (entry) => `<tr><th scope="row"><span class="sc-keyset">${keyCaps(entry.caps)}</span></th><td>${entry.help}</td></tr>`;
-    return `<table class="sc-table sc-keys-table">${keyTable.map(row).join("")}<tr><th scope="row" colspan="2" class="sc-keys-sub">In a text field</th></tr>${fieldTable.map(row).join("")}</table><p class="sc-note">Tab moves between the regions: the top bar, the navigator, the list, the record, and the status bar. Inside a region the arrows move. Each action also works with the mouse.</p>`;
+    return `<table class="sc-table sc-keys-table">${keyTable.map(row).join("")}<tr><th scope="row" colspan="2" class="sc-keys-sub">In a text field</th></tr>${fieldTable.map(row).join("")}</table><p class="sc-note">Tab and Shift+Tab move between the regions: the navigator, the list, the record, and the status bar. The navigator and the list each keep one stop at the highlighted row, so Tab returns to the same row. Inside a region the arrows move. Each action also works with the mouse.</p>`;
   }
   function typingIn(target) {
     return target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
@@ -735,9 +763,9 @@
   }
   var hints = document.querySelector("[data-hints]");
   function capsOf(cap) {
-    return /^[↑↓←→]+$/.test(cap) ? [...cap] : [cap];
+    return /^[↑↓←→]+$/.test(cap) ? [...cap] : cap.split(" ");
   }
-  var hintOrder = ["?", "\u2191\u2193", "1", "\u2192", "\u2190", "Space", "/"];
+  var hintOrder = ["?", "\u2191\u2193", "1", "\u2192", "\u2190", "N P", "[ ]", "Space", "/"];
   function fitHints() {
     const rank = (hint) => hintOrder.findIndex((cap) => hint.dataset.cap.startsWith(cap));
     const order = [...hints.children].sort((a, b) => rank(b) - rank(a));
@@ -896,8 +924,9 @@
     const marks = [...row.querySelectorAll("[data-mark]")];
     const mark2 = marks[n - 1];
     if (!mark2) return tell(`The build columns go from 1 to ${marks.length}.`);
-    if (chatNavigator) {
+    if (chatNavigator || !review || state.drawer) {
       const destination = new URL(row.href);
+      destination.searchParams.set("focus", "nav");
       destination.searchParams.set("build", mark2.dataset.mark);
       return location.assign(destination.href);
     }
@@ -1265,7 +1294,7 @@
       const option2 = selection[n - 1];
       return option2 ? option2.click() : tell(`The options go from 1 to ${selection.length}.`);
     }
-    if (state.level === "nav" && review) return chooseBuild(n);
+    if (state.level === "nav" && current("nav")) return chooseBuild(n);
     const options = optionsNow();
     if (state.level === "list" && current("list")?.classList.contains("is-many") && !options.length)
       return tell("The options do not fit in the row. Open the row to see them.");
@@ -1406,6 +1435,7 @@
       other.classList.toggle("is-sel", other === row);
       other.tabIndex = other === row ? 0 : -1;
     }
+    railStop();
     if (!row) return;
     if (chatView === "list" && where === "list") state.chatListAt = row.dataset.key;
     fitOptions(row);
@@ -1431,11 +1461,21 @@
     const beside = meta && window.getComputedStyle(meta).display !== "none" ? meta.offsetWidth + 12 : 0;
     row.style.setProperty("--title-pad", `${Math.max(0, options.offsetWidth + 12 - beside)}px`);
   }
+  function railStop() {
+    const rows = navRows();
+    if (!rows.length) return;
+    const stop = rows.find((row) => row.classList.contains("is-sel")) ?? rows.find((row) => row.getAttribute("aria-selected") === "true") ?? rows[0];
+    for (const row of rows) row.tabIndex = row === stop ? 0 : -1;
+  }
+  function hashTarget() {
+    return location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+  }
   function startRow() {
     const rows = listRows();
     const wanted = chatView === "list" ? state.chatListAt : address.searchParams.get("at") ?? address.searchParams.get("item");
     if (location.hash === "#last") return rows.at(-1);
-    return rows.find((row) => row.dataset.key === wanted) ?? rows.find((row) => row.classList.contains("is-open")) ?? rows.find((row) => "needs" in row.dataset) ?? (chatView === "thread" ? rows.at(-1) : rows[0]);
+    const target = hashTarget();
+    return rows.find((row) => row.dataset.key === wanted) ?? (target && rows.find((row) => row.contains(target) || target.contains(row))) ?? rows.find((row) => row.classList.contains("is-open")) ?? rows.find((row) => "needs" in row.dataset) ?? (chatView === "thread" ? rows.at(-1) : rows[0]);
   }
   function focusTarget() {
     const target = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)));
@@ -1484,6 +1524,7 @@
         state.level = "nav";
         return settle();
       }
+      railStop();
     }
     showPath();
     showHints();
@@ -1493,11 +1534,11 @@
   function keysOnLater() {
     window.requestAnimationFrame(keysOn);
   }
-  function step(by) {
+  function step(by, to = null) {
     const rows = rowsAt();
     if (!rows.length) return;
     const index = rows.indexOf(current());
-    const next = index < 0 ? 0 : index + by;
+    const next = to ?? (index < 0 ? 0 : index + by);
     const region = !review && state.level === "list" ? current()?.closest("[data-list-region]") : null;
     const turn = region?.querySelector(`a[rel="${by > 0 ? "next" : "prev"}"]`);
     if ((next < 0 || next >= rows.length) && turn) return void location.assign(turn.href + (by > 0 ? "" : "#last"));
@@ -1508,7 +1549,7 @@
     state.anchor = null;
     state.rangeBase = null;
     if (state.level === "nav") {
-      if (hasPanel(rows[next].dataset.target)) {
+      if (review && !state.drawer && hasPanel(rows[next].dataset.target)) {
         state.chosenBuild = null;
         showView(rows[next].dataset.target);
       }
@@ -1529,12 +1570,76 @@
     state.level = "list";
     settle();
   }
-  function open(row) {
+  function foldOf(row) {
+    return row.matches("summary") ? row.parentElement : row.querySelector(":scope > details");
+  }
+  function viewOf(href) {
+    const url = new URL(href, location.href);
+    return url.pathname === location.pathname && !url.searchParams.has("item") ? url.searchParams.get("view") : null;
+  }
+  function openView(view) {
+    remember();
+    const url = new URL(location.href);
+    url.searchParams.set("view", view);
+    url.searchParams.delete("at");
+    url.searchParams.delete("build");
+    url.searchParams.set("focus", "list");
+    window.history.pushState({ level: "list", opened: view }, "", url.pathname + url.search);
+    const rail = document.querySelector(`[data-nav][data-target="${CSS.escape(view)}"]`);
+    const area = rail && areaOf(rail);
+    if (area?.getAttribute("aria-expanded") === "false") expand(area, true);
+    state.chosenBuild = null;
+    showView(view);
+    for (const each of listRows()) each.classList.remove("is-sel");
+    state.level = startRow() ? "list" : "nav";
+    if (state.level === "nav") highlight(rail ?? null, "nav");
+    settle();
+  }
+  function open(row, event) {
+    const fold = !row?.dataset.href && row && foldOf(row);
+    if (fold) {
+      fold.open = event?.key === "Enter" ? !fold.open : true;
+      return showHints();
+    }
     if (!row?.dataset.href) return tell("Nothing deeper.");
     keepReviewPicks();
+    const view = review && !state.drawer && viewOf(row.dataset.href);
+    if (view && hasPanel(view)) return openView(view);
     location.assign(row.dataset.href);
   }
-  function deeper() {
+  function groupOf(row) {
+    for (let before = row.previousElementSibling; before; before = before.previousElementSibling)
+      if (before.matches(".sc-group-h")) return before;
+    return row.closest("details, section, .sc-rail-sec, .sc-rail-nav, [data-list-region], table, ul, ol") ?? body;
+  }
+  function sections() {
+    const rows = rowsAt();
+    const starts = rows.filter((row, index) => index === 0 || groupOf(row) !== groupOf(rows[index - 1]));
+    return { rows, starts };
+  }
+  function jumpSection(by) {
+    const { rows, starts } = sections();
+    if (starts.length < 2) return tell("This list has one section.");
+    const at = rows.indexOf(current());
+    const here = starts.findLastIndex((row) => rows.indexOf(row) <= at);
+    const onStart = starts[here] === rows[at];
+    const target = by > 0 ? starts[here + 1] : onStart || here < 0 ? starts[here - 1] : starts[here];
+    if (!target) return tell(by > 0 ? "This is the last section." : "This is the first section.");
+    step(0, rows.indexOf(target));
+  }
+  function openItem() {
+    const open2 = review?.dataset.open ?? address.searchParams.get("item");
+    return open2 ? listRows().find((row) => row.dataset.key === open2) ?? null : null;
+  }
+  function stepItem(by) {
+    const row = openItem();
+    if (!row) return tell("Open an item first. Then N and P move to the next and previous item.");
+    const rows = listRows();
+    const next = rows[rows.indexOf(row) + by];
+    if (!next?.dataset.href) return tell(by > 0 ? "This is the last item." : "This is the first item.");
+    location.assign(next.dataset.href);
+  }
+  function deeper(event) {
     const row = current();
     if (state.level === "viewer") return tell("Nothing deeper.");
     if (state.level === "detail") return row?.dataset.href ? location.assign(row.dataset.href) : tell("Nothing deeper.");
@@ -1547,10 +1652,10 @@
         return showHints();
       }
       if (chatNavigator && row.dataset.target === "chats") return enterList();
-      if (!hasPanel(row.dataset.target)) return void location.assign(row.href);
+      if (!review || state.drawer || !hasPanel(row.dataset.target)) return void location.assign(row.href);
       return enterList();
     }
-    open(row);
+    open(row, event);
   }
   function back(event) {
     if (state.level === "viewer") return leave(viewerPane.dataset.back);
@@ -1558,6 +1663,11 @@
     if (event.key === "Escape" && picks.size) {
       clearPicks();
       return tell("The selection is cleared.");
+    }
+    const fold = state.level === "list" && current() && foldOf(current());
+    if (fold?.open) {
+      fold.open = false;
+      return showHints();
     }
     if (state.level === "list" && chatNavigator) {
       state.level = "nav";
@@ -1570,6 +1680,10 @@
     }
     if (state.level === "nav") {
       const row = current();
+      if (review && window.history.state?.opened === row?.dataset.target) {
+        state.level = "list";
+        return window.history.back();
+      }
       if (row?.getAttribute("aria-expanded") === "true") {
         expand(row, false);
         keepAreas();
@@ -1625,9 +1739,16 @@
         state.level = "list";
         if (chatNavigator) highlight(null, "nav");
         highlight(target, "list");
-      } else if (chatNavigator && target.matches("[data-nav]:not(.is-sel)")) {
+      } else if (target.matches("[data-nav]:not(.is-sel)") && !viewerPane) {
         state.level = "nav";
+        for (const each of listRows()) each.classList.remove("is-sel");
         highlight(target, "nav");
+        keysOn();
+      } else if (!lane && !state.drawer && target.closest("[data-row]:not(.is-sel)")) {
+        state.level = "list";
+        for (const each of navRows()) each.classList.remove("is-sel");
+        highlight(target.closest("[data-row]"), "list");
+        if (review) remember();
       }
       showHints();
     });
@@ -1710,7 +1831,7 @@
       const row = event.target.closest("[data-row]");
       const link = event.target.closest("a[href]");
       if (link && row?.dataset.href === link.getAttribute("href")) keepReviewPicks();
-      if (!row || row.hasAttribute("data-chat-turn") || event.target.closest("a, button, input, textarea, label, select, form"))
+      if (!row || row.matches("summary") || row.hasAttribute("data-chat-turn") || event.target.closest("a, button, input, textarea, label, select, form"))
         return;
       state.level = "list";
       if (review) for (const each of navRows()) each.classList.remove("is-sel");
@@ -2380,6 +2501,7 @@
     const rowAsk = current("list")?.dataset.ask ?? "";
     const rowTop = current("list")?.getBoundingClientRect().top ?? 0;
     const order = listRows().map(keyOf);
+    const listStop = keyOf(listRows().find((row) => row.tabIndex === 0));
     const areas = [...document.querySelectorAll('[data-nav][aria-expanded="true"]')].map((row) => row.dataset.label);
     const actFocus = document.activeElement?.closest?.("[data-actions]") ? document.activeElement.dataset.act : null;
     const next = document.importNode(fresh, true);
@@ -2419,12 +2541,13 @@
     }
     next.scrollTop = scrolled;
     if (next.matches("[data-drawer]")) state.drawer = next;
-    if (review) {
-      for (const area of document.querySelectorAll("[data-nav][aria-expanded]"))
-        expand(area, areas.includes(area.dataset.label));
-      if (view) showView(view);
-      if (state.level === "nav") mark(navRows().find((row) => row.dataset.target === navKey) ?? navRows()[0], "nav");
-    }
+    for (const area of document.querySelectorAll("[data-nav][aria-expanded]"))
+      expand(area, areas.includes(area.dataset.label));
+    if (review && view) showView(view);
+    const railFocus = state.level === "nav" && (region.contains(active) || active === body);
+    if (railFocus && next.matches("[data-navigator]"))
+      mark(navRows().find((row) => row.dataset.target === navKey) ?? navRows()[0], "nav");
+    else if (next.matches("[data-navigator]")) railStop();
     const onRow = review || document.activeElement === body || focusedKey === rowKey;
     const lost = state.level === "list" && rowKey && !current("list");
     const refocus = lost && onRow;
@@ -2459,10 +2582,12 @@
       const target = owner?.matches("[data-row]") ? owner : owner?.querySelector("a, summary");
       target?.focus({ preventScroll: true });
     }
+    const stop = !current("list") && listRows().find((row) => keyOf(row) === listStop);
+    if (stop) stop.tabIndex = 0;
     if (actFocus) document.querySelector(`[data-actions] button[data-act="${CSS.escape(actFocus)}"]`)?.focus();
     if (detailMarked && next.matches("[data-drawer]")) {
-      const sections = rowsAt("detail");
-      mark(sections.find((section) => section.dataset.label === detailLabel) ?? sections[0], "detail");
+      const sections2 = rowsAt("detail");
+      mark(sections2.find((section) => section.dataset.label === detailLabel) ?? sections2[0], "detail");
     }
     const messages = markChanged(before, next);
     syncRationale(next);

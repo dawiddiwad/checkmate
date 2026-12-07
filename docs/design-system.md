@@ -123,16 +123,21 @@ A page shows the open work first and the record after it.
 
 Every action has a key, shown as a cap before its word. The status bar shows at most three key hints.
 
-- The arrows move. Up and Down move the highlight. Right goes one step deeper. Left goes one step back.
+- The arrows move. Up and Down move the highlight. J and K do the same. Right goes one step deeper. Left goes one step back.
+- The highlight crosses the section headings. `[` and `]` go to the first row of the previous or next section.
+- On an open item, N and P open the next and previous item of its list. Left goes back to the row of the item that is open.
+- Tab moves between the regions. The navigator and the list each keep one Tab stop, at the highlighted row or the current view.
+- E edits the plan. Keep E for edit.
+- Each row of the plan page is a row: a gap, a question, a run, a rule, a test, a claim, a decision, an exploration, and a version. A version row opens that revision.
 - The numbers decide. A number chooses the option with that cap. The options belong to the highlighted record, or to the open record in the drawer.
 - A record is decided where it is. A question, a finding, a run, and a plan each have their decision in the row or in the drawer. The full run or plan is one link away.
 - An option that records a decision with one key asks first. The question shows the text that Checkmate records. Enter records it, and Esc records nothing. An option that only defers does not ask.
 - On a page that waits for a decision, the decisions have the numbers. A number goes to the rationale when the decision needs one. Ctrl+Enter in the rationale goes to the numbered decisions.
 - A number never records a decision that needs a rationale without the rationale and a confirmation.
-- A closed section acts as a row: Right opens it, Left closes it, and Left on a closed section goes back.
+- A closed section acts as a row: Right opens it, Left closes it, Enter opens or closes it, and Left on a closed section goes back.
 
 ## Accessibility
 
 - Text and background pairs meet a 4.5:1 contrast ratio, and 3:1 for text of 24 px and larger. Control borders meet 3:1.
-- Every interactive element shows the 2 px `--focus` ring on `:focus-visible`. `--focus` has the value of `--ink`. Rows that the arrow keys move through (`[data-row]`, `[data-nav]`, `[data-sub]`, `[data-vfile]`) show `is-sel` instead.
+- Every interactive element shows the 2 px `--focus` ring on `:focus-visible`. `--focus` has the value of `--ink`. Rows that the arrow keys move through (`[data-row]`, `[data-nav]`, `[data-sub]`, `[data-vfile]`) show `is-sel` instead. A section heading and a list item without a row style keep the focus ring.
 - A status never relies on colour alone. It always has a mark and a word.

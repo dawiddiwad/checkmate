@@ -527,6 +527,42 @@ test('A step run waits without a partial grant and records outcomes under its pi
 	assert.equal(revised.steps[2].assertions, undefined)
 })
 
+test('A plan patch reorders test and step assertions by ID', ({ t }) => {
+	const { workspace } = drafted(t)
+	completed(workspace, ['plan', 'edit', planId, '--patch'], {
+		tests: {
+			T1: {
+				steps: {
+					review: {
+						body: 'Review the submitted order.',
+						assertions: {
+							total: { check: 'Check the total.', checkKind: 'agent_observation' },
+							items: { check: 'Check the items.', checkKind: 'agent_observation' },
+						},
+					},
+				},
+			},
+		},
+	})
+	completed(workspace, ['plan', 'edit', planId, '--patch'], {
+		tests: {
+			T1: {
+				assertionsOrder: ['A2', 'A1'],
+				steps: { review: { assertionsOrder: ['items', 'total'] } },
+			},
+		},
+	})
+	const [test] = completed(workspace, ['plan', 'show', planId]).plan.tests
+	assert.deepEqual(
+		test.assertions.map(({ id }: { id: string }) => id),
+		['A2', 'A1']
+	)
+	assert.deepEqual(
+		test.steps[0].assertions.map(({ id }: { id: string }) => id),
+		['items', 'total']
+	)
+})
+
 test('A delegated step receives its own tool sessions, prepare facts, and leases', ({ t }) => {
 	const opened = store(t)
 	const { workspace } = opened

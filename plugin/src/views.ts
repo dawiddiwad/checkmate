@@ -40,6 +40,7 @@ import { acceptWait, answerWait, approveWait, triageWait } from './oracle.ts'
 import {
 	approvalState,
 	dependencyBlock,
+	gapAnswerCommand,
 	latestApproval,
 	planApproval,
 	planChanges,
@@ -1035,7 +1036,7 @@ export function planFollowActions(store: Store, explorations: ExplorationState[]
 }
 
 export function answerCommand(planId: string, questionId = '<questionId>') {
-	return `checkmate gap answer ${planId} ${questionId} --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`
+	return gapAnswerCommand(planId, questionId)
 }
 
 function testCommand(store: Store, planId: string, build: string, testedExplorationId: string | undefined) {
@@ -1428,9 +1429,7 @@ function checkStatus(store: Store, planId: string) {
 				[rejection(store, 'plan', subject)],
 				[`checkmate plan edit ${subject} --patch`]
 			)
-		const answer = [
-			`checkmate gap answer ${planId} <gapId> --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`,
-		]
+		const answer = [gapAnswerCommand(planId, '<gapId>')]
 		if (approval === 'pending')
 			return gaps.length
 				? loop(

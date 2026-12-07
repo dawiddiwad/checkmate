@@ -1770,7 +1770,7 @@ export function runList(store: Store, filters: { planId?: string; build?: string
 		counts: Object.fromEntries(
 			all<{ outcome: string; count: number }>(
 				store,
-				'SELECT outcome, count(*) AS count FROM outcomes WHERE run_id = ? GROUP BY outcome ORDER BY outcome',
+				'SELECT outcome, count(*) AS count FROM current_outcomes WHERE run_id = ? GROUP BY outcome ORDER BY outcome',
 				row.run_id
 			).map((count) => [count.outcome, count.count])
 		) as Record<string, number>,

@@ -1551,9 +1551,9 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		}
 		const session = explorationStatus(store, explorationId).path === 'session'
 		const flash = explorer
-			? `Stopping tester ${explorer} of ${explorationId}…`
+			? `Stopping replicant ${explorer} of ${explorationId}…`
 			: session
-				? `Stopped ${explorationId}. End its testers in the session`
+				? `Stopped ${explorationId}. End its replicants in the session`
 				: `Stopping ${explorationId}…`
 		redirect(request.res, back, [...cookies, cookie('checkmate_toast', flash, 60)])
 	}
@@ -1957,7 +1957,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				return sendJson(409, { error: 'The coding harness changed. Reload the page.' })
 			return sendJson(200, chat ? { ...models, ...chatModelOrder(models) } : models)
 		} catch {
-			return sendJson(503, { error: 'Could not load models. Try again.' })
+			return sendJson(503, { error: 'Could not load dolls. Try again.' })
 		}
 	}
 
@@ -2021,7 +2021,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			...cookies,
 			cookie(
 				'checkmate_toast',
-				typed.trim() ? 'Saved the model for chats' : 'Chats use the model of the coding harness',
+				typed.trim() ? 'Saved the doll for chats' : 'Chats use the doll of the coding harness',
 				60
 			),
 		])
@@ -2053,7 +2053,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				cookies
 			)
 		if (!form.has('requestModel') || !form.has('testerModel'))
-			return refuse(request, page('Reload the page to save both model choices.'), cookies)
+			return refuse(request, page('Reload the page to save both doll choices.'), cookies)
 		try {
 			saveModels(
 				store,
@@ -2069,7 +2069,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		}
 		redirect(request.res, '/settings/harness?section=models', [
 			...cookies,
-			cookie('checkmate_toast', 'Saved the models', 60),
+			cookie('checkmate_toast', 'Saved the dolls', 60),
 		])
 	}
 
@@ -2096,7 +2096,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		}
 		redirect(request.res, '/settings/harness?section=rules', [
 			...cookies,
-			cookie('checkmate_toast', 'Saved the tool rules of testers', 60),
+			cookie('checkmate_toast', 'Saved the tool rules of replicants', 60),
 		])
 	}
 
@@ -2186,7 +2186,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const choice = setupChoice(form, url)
 		if (!choice.chosen)
 			return refuse(
-				`${address?.host} is not a local address. Choose whether testers may change data there.`,
+				`${address?.host} is not a local address. Choose whether replicants may change data there.`,
 				'operations'
 			)
 		if (!choice.local && form.get('confirmed') !== '1')

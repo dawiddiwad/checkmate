@@ -57,13 +57,13 @@ async function bulkRequests(action) {
 		action === 'allow'
 			? {
 					title: 'Allow once',
-					text: `Allow ${count} once? Each tester gets yes for its own call. Checkmate stores no rule.`,
+					text: `Allow ${count} once? Each replicant gets yes for its own call. Checkmate stores no rule.`,
 					yes: `Allow once (${keys.length})`,
 				}
 			: {
 					title: 'Deny',
-					text: `Deny ${count}? Each tester gets your reason.`,
-					field: 'Reason for the testers',
+					text: `Deny ${count}? Each replicant gets your reason.`,
+					field: 'Reason for the replicants',
 					yes: `Deny (${keys.length})`,
 				}
 	)

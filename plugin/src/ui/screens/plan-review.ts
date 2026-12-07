@@ -156,7 +156,7 @@ function blockingOf(review: Review, groups: Group[], view: string) {
 	return blockingBanner({
 		count: blocking.length,
 		title: `${blocking.length === 1 ? 'question blocks' : 'questions block'} testing`,
-		text: 'Testers wait on these answers. Everything else can wait.',
+		text: 'Replicants wait on these answers. Everything else can wait.',
 		action: 'Answer the first',
 		href: openedHref(review, blocking[0], view),
 	})
@@ -193,9 +193,9 @@ function viewHead(review: Review, view: string) {
 		const stored = rows.filter((row) => row.storedTests).length
 		const edit =
 			origin === 'harvested'
-				? `The tester derived these rules from the sources. Edit the rules that have no stored test here, or with checkmate plan edit ${review.planId} --patch. Edit the others in the plan editor.`
+				? `The replicant derived these rules from the sources. Edit the rules that have no stored test here, or with checkmate plan edit ${review.planId} --patch. Edit the others in the plan editor.`
 				: origin === 'derived' || origin === 'corrected'
-					? `The tester derived these rules from the sources${origin === 'corrected' ? ', and they were corrected' : ''}. Edit them here, or with checkmate plan edit ${review.planId} --patch.`
+					? `The replicant derived these rules from the sources${origin === 'corrected' ? ', and they were corrected' : ''}. Edit them here, or with checkmate plan edit ${review.planId} --patch.`
 					: origin
 						? 'The rules come from the plan. Edit them in the plan editor.'
 						: 'This plan has no rules yet.'

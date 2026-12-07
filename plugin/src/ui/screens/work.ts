@@ -271,7 +271,7 @@ function oracleMove(store: Store, detail: WorkDetail) {
 				${outcome(detail)}
 				${facts({
 					rows: [
-						['Model', usage.observedModels?.join(', ') ?? false],
+						['Doll', usage.observedModels?.join(', ') ?? false],
 						[
 							'Reported cost',
 							usage.costUsd === undefined ? false : costText(usage.costUsd, usage.costPartial === true),

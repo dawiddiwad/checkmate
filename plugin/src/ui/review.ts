@@ -448,7 +448,7 @@ export function optionsOf(context: Context, review: Review, item: Item): Html[] 
 				'Right as built',
 				{
 					title: `Answer ${item.id} as right as built?`,
-					text: `Checkmate records “${right}” as the answer to “${item.title}”. The testers work with it.`,
+					text: `Checkmate records “${right}” as the answer to “${item.title}”. The replicants work with it.`,
 				}
 			),
 			reveal(2, 'Different', 'answer', item, 'It should be different'),
@@ -647,10 +647,10 @@ function testersEnd(review: Review, testers: Review['explorations'][number]) {
 }
 
 function testersLabel(review: Review, testers: Review['explorations'][number]) {
-	if (review.running) return review.phase ? `Testers now · ${review.phase}` : 'Testers now'
+	if (review.running) return review.phase ? `Replicants now · ${review.phase}` : 'Replicants now'
 	return ['stopped', 'interrupted', 'failed'].includes(testers.state)
-		? `Testers · ${words(testers.state)}`
-		: 'Testers'
+		? `Replicants · ${words(testers.state)}`
+		: 'Replicants'
 }
 
 export function navigator(
@@ -783,7 +783,7 @@ export function viewTitle(review: Review, view: string) {
 
 function buildHeadline(review: Review, defects: number, critical: number) {
 	if (review.running)
-		return `Build ${review.qa.activeBuild} is under test now by ${plural(review.running.explorers ?? 0, 'tester')}.`
+		return `Build ${review.qa.activeBuild} is under test now by ${plural(review.running.explorers ?? 0, 'replicant')}.`
 	const last = review.explorations.at(-1)
 	if (last && (last.state === 'stopped' || last.state === 'interrupted'))
 		return `The test of build ${last.build} was ${last.state}.`

@@ -225,13 +225,17 @@ export const workForms: Record<string, WorkForm> = {
 			return [
 				`Prepare the test data of ${marker} on instance ${targetId}/${instanceId}.`,
 				leasedWords(resources),
-				'Choose completed, and give the facts that the testers need, for example the user names.',
+				'Choose completed, and give the facts that the replicants need, for example the user names.',
 				'If you cannot prepare the data, choose failed and give the reason. Checkmate refuses the lease.',
 			]
 		},
 		fields: [
 			statusField('Completed grants the lease. Failed refuses it.'),
-			{ name: 'facts', label: 'Facts for the testers', help: 'Empty means no facts. At most 8192 characters.' },
+			{
+				name: 'facts',
+				label: 'Facts for the replicants',
+				help: 'Empty means no facts. At most 8192 characters.',
+			},
 			{ name: 'reason', label: 'Reason', help: 'Necessary for failed.' },
 		],
 		reply: statusReply,

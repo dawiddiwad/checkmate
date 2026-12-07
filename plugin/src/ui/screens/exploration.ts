@@ -162,7 +162,13 @@ export function questionsList(planId: string, questions: Question[]) {
 export function claimEvidenceFiles(store: Store, planId: string, claim: Claim): EvidenceFile[] {
 	return claim.evidence.map((item, index) => {
 		if ('text' in item)
-			return { name: 'What the tester saw', mediaType: 'text/plain', size: 0, href: null, text: () => item.text }
+			return {
+				name: 'What the replicant saw',
+				mediaType: 'text/plain',
+				size: 0,
+				href: null,
+				text: () => item.text,
+			}
 		const href = `/explorations/${claim.explorationId}/claims/${claim.id}/evidence/${index}`
 		const file = claimEvidence(store, planId, claim.id, index)
 		return { ...file, href, text: () => new TextDecoder().decode(file.bytes) }
@@ -170,7 +176,7 @@ export function claimEvidenceFiles(store: Store, planId: string, claim: Claim): 
 }
 
 export function claimEvidenceList(store: Store, planId: string, claim: Claim) {
-	return evidenceList(claimEvidenceFiles(store, planId, claim), 'The tester gave no evidence.')
+	return evidenceList(claimEvidenceFiles(store, planId, claim), 'The replicant gave no evidence.')
 }
 
 function dataLine(reason: string | null, data: string[]) {
@@ -323,7 +329,7 @@ function strayLines(live: Live) {
 		.map(
 			(item) =>
 				html`<p class="e84-field__help" data-key="stray-${item.explorer}">
-					Workspace entries appeared outside the work folder during tester ${item.explorer}’s turns:
+					Workspace entries appeared outside the work folder during replicant ${item.explorer}’s turns:
 					<code>${item.stray.join(', ')}</code>. Checkmate did not touch them.
 				</p>`
 		)
@@ -353,8 +359,8 @@ function stateLine(store: Store, live: Live, run: Run, leaseWait: LeaseWait | nu
 		return notice({
 			kind: 'info',
 			content: html`<span data-key="stopping"
-				><strong>Stopping ${live.explorationId}…</strong> The testers end now. This page shows the result when
-				they have ended.</span
+				><strong>Stopping ${live.explorationId}…</strong> The replicants end now. This page shows the result
+				when they have ended.</span
 			>`,
 		})
 	if (live.running && live.paused)
@@ -583,7 +589,7 @@ function explorationList(context: Context, live: Live, others: Listed[], asking:
 		})
 	})
 	const steps = timeline({
-		label: 'After the testers',
+		label: 'After the replicants',
 		events: live.phases.map((row, index) => phaseRow(live, row, index)),
 	})
 	const sessions = dataTable({
@@ -593,14 +599,14 @@ function explorationList(context: Context, live: Live, others: Listed[], asking:
 	})
 	return html`<section class="e84-sec" aria-labelledby="testers-h">
 			<h2 class="e84-section" id="testers-h">
-				${live.running ? 'Testers now' : 'Testers'}<b>${explorers.length}</b>
+				${live.running ? 'Replicants now' : 'Replicants'}<b>${explorers.length}</b>
 			</h2>
-			<div class="e84-list e84-tcards" role="listbox" aria-label="Testers of ${live.explorationId}" data-list>
-				${explorers.length ? explorers : emptyLine({ text: 'No tester has started yet.' })}
+			<div class="e84-list e84-tcards" role="listbox" aria-label="Replicants of ${live.explorationId}" data-list>
+				${explorers.length ? explorers : emptyLine({ text: 'No replicant has started yet.' })}
 			</div>
 		</section>
 		<section class="e84-sec" aria-labelledby="after-h">
-			<h2 class="e84-section" id="after-h">After the testers<b>${live.phases.length}</b></h2>
+			<h2 class="e84-section" id="after-h">After the replicants<b>${live.phases.length}</b></h2>
 			${steps}
 		</section>
 		${
@@ -774,7 +780,7 @@ function optionList(items: Array<{ option: Html; help: string }>) {
 function explorerFacts(live: Live, item: LiveExplorer) {
 	return facts({
 		rows: [
-			['Model', item.model ? html`<code>${item.model}</code>` : false],
+			['Doll', item.model ? html`<code>${item.model}</code>` : false],
 			['Reported cost', costText(item.costUsd, item.costPartial)],
 			[live.path === 'session' ? 'Step' : 'Turn', item.turn ?? none],
 			[live.path === 'session' ? 'Since' : 'Started', item.startedAt ? time(item.startedAt) : none],
@@ -799,7 +805,7 @@ function explorerDetail(store: Store, live: Live, item: LiveExplorer) {
 				? html`<div class="e84-notice e84-notice--error" role="alert">
 						<span class="e84-notice__mark" aria-hidden="true"></span
 						><span class="e84-notice__text"
-							><strong>Tester failed.</strong>
+							><strong>Replicant failed.</strong>
 							${Array.isArray(item.reason) ? item.reason.join(' ') : item.reason}
 							${item.hint ? html`<p>${item.hint}</p>` : ''}</span
 						>
@@ -814,7 +820,7 @@ function explorerDetail(store: Store, live: Live, item: LiveExplorer) {
 						${optionList([
 							{
 								option: testerStopOption(live.explorationId, item.explorer, 1),
-								help: 'Ends this tester. The other testers go on.',
+								help: 'Ends this replicant. The other replicants go on.',
 							},
 						])}
 					</section>`
@@ -894,7 +900,9 @@ function runChoices(live: Live, others: Listed[]) {
 function runOptions(live: Live, run: Run, others: Listed[]) {
 	const { stoppable, again } = runChoices(live, others)
 	const items: Array<{ option: Html; help: string }> = [
-		...(stoppable ? [{ option: stopOption(live.explorationId, 1), help: 'Ends all testers of this test.' }] : []),
+		...(stoppable
+			? [{ option: stopOption(live.explorationId, 1), help: 'Ends all replicants of this test.' }]
+			: []),
 		...(again
 			? [
 					{
@@ -956,9 +964,9 @@ function spentTime(live: Live, run: Run) {
 }
 
 const testerKeys: Array<[string, string]> = [
-	['↑↓', 'testers'],
+	['↑↓', 'replicants'],
 	['↵', 'open'],
-	['1', 'stop tester'],
+	['1', 'stop replicant'],
 	['/', 'find'],
 	['?', 'keys'],
 ]
@@ -978,7 +986,7 @@ function explorationSide(store: Store, live: Live, run: Run) {
 					['Level', live.level ?? 'none'],
 					['Time', spentTime(live, run)],
 					['Cost', costText(live.costUsd, live.costPartial)],
-					['Testers', String(live.explorers.length)],
+					['Replicants', String(live.explorers.length)],
 				],
 			}),
 			attrs: { 'data-region': 'exploration-facts' },
@@ -1001,7 +1009,7 @@ export function explorationPage(
 	const phase = live.phases.find((row) => `phase:${row.phase}` === asked)
 	const label = explorer ? explorer.explorer : phase ? phase.phase : null
 	const review = reviewOf(store, live.planId)
-	const title = live.running ? 'Testers now' : 'Testers'
+	const title = live.running ? 'Replicants now' : 'Replicants'
 	const others = review.explorations.filter((item) => item.explorationId !== explorationId).reverse()
 	const permissions = explorationPermissions(store, explorationId)
 	const open = permissions.filter((item) => !item.decision)
@@ -1065,7 +1073,9 @@ export function explorationPage(
 				data-region="exploration-detail"
 				data-key="detail:${label ? asked : 'summary'}"
 			>
-				<h2 class="e84-section">${label ? (explorer ? `Tester ${label}` : `Phase ${label}`) : 'Overview'}</h2>
+				<h2 class="e84-section">
+					${label ? (explorer ? `Replicant ${label}` : `Phase ${label}`) : 'Overview'}
+				</h2>
 				${detail}
 			</section>`,
 	}

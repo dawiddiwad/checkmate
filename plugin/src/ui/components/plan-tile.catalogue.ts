@@ -54,7 +54,7 @@ export const examples: Array<[string, Html | string]> = [
 				waitsOn: null,
 				cost: null,
 				blocking: 0,
-				next: { label: 'Watch the testers', href: '#', unblocks: false },
+				next: { label: 'Watch the replicants', href: '#', unblocks: false },
 			})
 		),
 	],

@@ -41,11 +41,11 @@ export function composer({ csrf, action, selection, screen = '', back = '', atta
 				</select></label
 			>
 			<label class="e84-field e84-composer__search"
-				><span class="e84-field__label">Search models</span>
+				><span class="e84-field__label">Search dolls</span>
 				<input class="e84-input" type="search" data-chat-model-search autocomplete="off" placeholder="Filter"
 			/></label>
 			<label class="e84-field e84-composer__model"
-				><span class="e84-field__label">Model</span>
+				><span class="e84-field__label">Doll</span>
 				<select class="e84-input" name="model" data-chat-model>
 					${model ? html`<option value="${model}" selected>${model}</option>` : ''}
 					<option value="">Host default</option>

@@ -93,7 +93,7 @@ export function failureOf(reason: string | null, hint: string | null, events: Ex
 			const auth = authenticationFailed({ failure: ['operational_error', diagnostic] })
 			const guidance = typeof failed?.detail.hint === 'string' ? piErrorText(failed.detail.hint) : ''
 			return {
-				cause: `Tester ${failed?.explorer ?? ''} failed: ${diagnostic}`,
+				cause: `Replicant ${failed?.explorer ?? ''} failed: ${diagnostic}`,
 				next: auth
 					? 'Check the provider login in Pi, then test again.'
 					: guidance || 'Check the Pi configuration, then test again.',
@@ -121,7 +121,7 @@ export function failureOf(reason: string | null, hint: string | null, events: Ex
 		.find((found) => found)
 	if (slow)
 		return {
-			cause: `A tester did not end in ${slow[1]} seconds. Checkmate stopped it.`,
+			cause: `A replicant did not end in ${slow[1]} seconds. Checkmate stopped it.`,
 			next: 'Test again with the level smoke, or run checkmate test with a longer --timeout.',
 			detail: null,
 		}

@@ -48,7 +48,7 @@ const columns: Array<[string, string | null]> = [
 	['Build', 'build'],
 	['Instance', 'instance'],
 	['Coverage', 'coverage'],
-	['Model · Cost', null],
+	['Doll · Cost', null],
 	['Started', 'started'],
 ]
 

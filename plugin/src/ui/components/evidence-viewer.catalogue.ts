@@ -23,6 +23,6 @@ export const examples: Array<[string, Html | string]> = [
 	['evidenceFiles empty', evidenceFiles({ files: [], base: '#', current: null })],
 	...files.map((file): [string, Html | string] => [`evidencePreview ${file.mediaType}`, evidencePreview({ file })]),
 	['evidenceList', evidenceList(files)],
-	['evidenceList empty', evidenceList([], 'The tester gave no evidence.')],
+	['evidenceList empty', evidenceList([], 'The replicant gave no evidence.')],
 	['evidenceOverlay (hidden until a file is opened)', evidenceOverlay],
 ]

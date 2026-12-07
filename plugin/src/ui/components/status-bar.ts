@@ -47,7 +47,7 @@ function promptStatus(context: Context) {
 		<a
 			class="e84-prompt__link e84-hot"
 			href="/permissions"
-			title="Permission requests of testers that wait for you"
+			title="Permission requests of replicants that wait for you"
 			data-region="permissions-link"
 			${context.permissions ? '' : html`hidden`}
 			>${markGlyph('you')}${context.permissions} ${context.permissions === 1 ? 'permission' : 'permissions'}</a

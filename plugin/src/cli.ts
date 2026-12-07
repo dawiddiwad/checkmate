@@ -74,6 +74,7 @@ import {
 } from './views.ts'
 import { exportExploration, exportPlan, exportRun, explorationFormats, formats, runFormats } from './render.ts'
 import { archivedRecords, requireActive } from './record-state.ts'
+import { recoverFolders } from './record-commands.ts'
 import { startUi } from './ui/server.ts'
 import { contactUi, withUiStartupLock } from './ui/lifecycle.ts'
 import { defaultActor, hostSession, requestOfEnv } from './actor.ts'
@@ -241,13 +242,18 @@ function recordCommand(kind: 'target' | 'plan' | 'instance', verb: 'archive' | '
 }
 
 function editEffects(reply: Reply) {
-	const pinned = reply.data.pinned as { runs: string[]; leases: string[] } | undefined
+	const pinned = reply.data.pinned as
+		| { runs: string[]; explorations: string[]; work: string[]; leases: string[]; waitingLeases: string[] }
+		| undefined
 	const invalidated = reply.data.invalidated as { approval: string | null; decisions: string[] } | undefined
 	return [
 		...(invalidated?.approval ? [['approval superseded', invalidated.approval]] : []),
 		...(invalidated?.decisions ?? []).map((id) => ['decision superseded', id]),
 		...(pinned?.runs ?? []).map((id) => ['run on earlier record', id]),
+		...(pinned?.explorations ?? []).map((id) => ['exploration on earlier record', id]),
+		...(pinned?.work ?? []).map((id) => ['work on earlier record', id]),
 		...(pinned?.leases ?? []).map((id) => ['lease on earlier record', id]),
+		...(pinned?.waitingLeases ?? []).map((id) => ['lease waiting on earlier record', id]),
 	]
 }
 
@@ -2697,11 +2703,12 @@ const commands: Record<string, Command> = {
 			settleFences(store)
 			const lost = endLostProcesses(store)
 			const failures = settleEnded(store)
+			const orphanFolders = recoverFolders(store)
 			return {
 				status: isHeld(lost) || failures.length ? 'operational_error' : 'completed',
 				subject: 'work',
 				reasons: [...(lost.length ? [lostText(lost)] : []), ...failures],
-				data: { lost, cleanupFailures: failures },
+				data: { lost, cleanupFailures: failures, orphanFolders },
 			}
 		},
 		print: (reply) => ({
@@ -2946,7 +2953,6 @@ function verdictCommand(
 
 function showPlan(store: Store, args: Args) {
 	const { id, revision } = revisionReference(value(args, 'reference')!, 'plan reference')
-	requireActive(store, { kind: 'plan', id })
 	const detail = planDetail(store, id, revision)
 	const subject = `${id}@${detail.revision}`
 	const tests = list(args, 'tests')
@@ -3078,6 +3084,12 @@ function printPlan(reply: Reply): Printed {
 				`pending ${decision.kind}`,
 				decision.value,
 				decision.rationale,
+			]),
+			...detail.invalidatedDecisions.map((decision) => [
+				decision.id,
+				decision.gapId,
+				'invalidated by edit',
+				decision.revision,
 			]),
 			...decisionLines(detail.approval.latest),
 			...legacyLine(detail.legacyChecks, plan.planId),

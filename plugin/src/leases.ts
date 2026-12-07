@@ -56,6 +56,7 @@ export type LeaseNeed = {
 	markerId: string
 	prepares: boolean
 	reset: Profile['reset']
+	rules?: Profile['leases']
 }
 
 export const leaseRetrySeconds = 5
@@ -235,7 +236,25 @@ export function editResource(store: Store, actor: string | undefined, input: Res
 				),
 				`Unknown resource ${targetId}/${instanceId}/${kind}/${resourceId}.`
 			)
-			const body = canonical(validate('resource', input.resource))
+			requireCondition(
+				input.resource && typeof input.resource === 'object' && !Array.isArray(input.resource),
+				'Give a resource patch object.'
+			)
+			const current = resourceList(store, targetId, instanceId).find(
+				(item) => item.kind === kind && item.resourceId === resourceId
+			)!
+			const body = canonical(
+				validate(
+					'resource',
+					Object.fromEntries(
+						Object.entries({
+							references: current.references,
+							facts: current.facts,
+							...input.resource,
+						}).filter(([, value]) => value !== null)
+					)
+				)
+			)
 			execute(
 				store,
 				'INSERT INTO resource_edits VALUES (?, ?, ?, ?, ?, ?)',
@@ -248,7 +267,7 @@ export function editResource(store: Store, actor: string | undefined, input: Res
 			)
 			return {
 				reply: completed(`${targetId}/${instanceId}/${kind}/${resourceId}`, {
-					pinned: recordEffects(store, 'target', targetId, instanceId),
+					pinned: recordEffects(store, 'target', targetId, at, instanceId),
 				}),
 				subjects: [`target:${targetId}`, leasesSubject],
 			}
@@ -374,7 +393,8 @@ function planOf(store: Store, need: LeaseNeed) {
 	if (instance.retired) refusals.push(`Instance ${where} is retired.`)
 	const units: Unit[] = [{ kind: slotKind, count: 1 }]
 	const limits: number[] = []
-	for (const [kind, rule] of Object.entries(profile.leases ?? {})) {
+	const rules = need.rules ?? profile.leases
+	for (const [kind, rule] of Object.entries(rules ?? {})) {
 		const size = pool(store, need.targetId, need.instanceId, kind).length
 		const count = rule.per === 'tester' ? Math.max(1, need.testers) : 1
 		if (!size && !rule.required) continue
@@ -387,7 +407,7 @@ function planOf(store: Store, need: LeaseNeed) {
 		units.push({ kind, count })
 		if (rule.maxSeconds !== undefined) limits.push(rule.maxSeconds)
 	}
-	return { profile, units, refusals, maxSeconds: limits.length ? Math.min(...limits) : null }
+	return { rules, units, refusals, maxSeconds: limits.length ? Math.min(...limits) : null }
 }
 
 // Why the prepare command of a grant can still touch the data: its hook has a record, or its owner lives
@@ -989,7 +1009,7 @@ function decideRequest(
 				? { resourceId: null, marker, limitAt, prepare, slots, ...(factory ? { reset: 'factory' } : {}) }
 				: {
 						resourceId: grant.resourceId,
-						perTester: plan.profile.leases?.[lease.kind]?.per === 'tester',
+						perTester: plan.rules?.[lease.kind]?.per === 'tester',
 						resource: { references: resource?.references ?? [], facts: resource?.facts ?? null },
 					}
 		addEvent(store, lease.leaseId, 'granted', detail, operationId, at)

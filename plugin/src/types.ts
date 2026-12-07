@@ -523,23 +523,14 @@ export type Actions = {
 	edit_instance?: {
 		targetId: string
 		instanceId: string
-		instance: {
-			entries: Record<string, string>
-			environment?: string
-			build?: string
-			references?: Array<string>
-			slots?: number
-		}
+		instance: Record<string, unknown>
 	}
 	edit_resource?: {
 		targetId: string
 		instanceId: string
 		kind: string
 		resourceId: string
-		resource: {
-			references?: Array<string>
-			facts?: string
-		}
+		resource: Record<string, unknown>
 	}
 	archive_record?: {
 		kind: 'target' | 'plan' | 'instance'
@@ -1301,6 +1292,40 @@ export type WorkQaPlan = {
 	planId: string
 	build: string
 	instance: string
+	targetId: string
+	targetRevision: number
+	entries: Record<string, string>
+	planning: {
+		objective: string
+		requirements?: Array<{
+			id: string
+			text: string
+			source: string
+			area?: string
+			metadata?: Record<string, string | number | boolean>
+		}>
+		sourceContext?: Array<{
+			uri: string
+			content: string
+		}>
+		context?: {
+			sources: Array<string>
+			instructions?: string
+		}
+		tools?: Array<
+			| string
+			| {
+					name: string
+					kind: 'cli' | 'mcp' | 'skill'
+					purpose: string
+			  }
+		>
+		mode?: 'exploratory' | 'plan'
+		build?: string
+		title?: string
+		references?: Array<string>
+		subject?: string
+	}
 	launch?: {
 		harness: 'claude' | 'pi'
 		allow: Array<string>

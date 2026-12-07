@@ -23,3 +23,7 @@ An account role has a label and an optional resource kind. The default kind is `
 At run start, check each selected environment and pin its profile, instance and build. Give the blocking reason for an archive, unavailable instance, or build mismatch. Queue the lease request on every participating instance with one order across queues. Grant when the request is eligible on every queue and every slot and role is available. A waiting request holds nothing. Release the grant when the claim ends.
 
 Record each outcome against the revision, test ID, step ID when present, and assertion ID. Store the resolved environment with the observations and evidence. Show steps and their assertions in reports and JUnit. Include the step ID in assertion failures. Keep evidence kinds, deterministic comparisons and result completeness strict.
+
+A profile marked ready can still name an unreachable optional tool. This readiness check is deferred.
+
+Runs, explorations and QA planning pin their request, profile and instance entries before work begins. Resume uses that run's revision. Archive preserves named reads, dependencies and queued Oracle decisions. A changed gap replaces its wait by digest. A superseded decision is invalidated. Delete commits its rows before file removal. Recovery clears orphan record folders. Deletion protects open work and plans that retain a historical target.

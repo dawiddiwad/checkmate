@@ -31,7 +31,7 @@ export type WriteTarget = { command: string; subject: string; input?: unknown; a
 export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '20'
+const schemaVersion = '21'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -114,6 +114,7 @@ CREATE TABLE decisions (
 	rationale TEXT NOT NULL,
 	actor TEXT NOT NULL,
 	applied_revision INTEGER,
+	invalidated_revision INTEGER,
 	operation_id TEXT NOT NULL ${operationReference},
 	FOREIGN KEY (plan_id, base_revision) REFERENCES plan_revisions(plan_id, revision),
 	UNIQUE (plan_id, base_revision, gap_id)
@@ -475,10 +476,11 @@ const decisionColumns = [
 function updateTrigger(table: string) {
 	if (table === 'decisions')
 		return `CREATE TRIGGER decisions_update BEFORE UPDATE ON decisions
-	WHEN OLD.applied_revision IS NOT NULL OR NEW.applied_revision IS NULL OR ${decisionColumns
+	WHEN OLD.applied_revision IS NOT NULL OR OLD.invalidated_revision IS NOT NULL
+	OR (NEW.applied_revision IS NULL) = (NEW.invalidated_revision IS NULL) OR ${decisionColumns
 		.map((column) => `NEW.${column} IS NOT OLD.${column}`)
 		.join(' OR ')}
-	BEGIN SELECT RAISE(ABORT, 'Decisions are immutable. Only applied_revision can change, once, from NULL'); END;`
+	BEGIN SELECT RAISE(ABORT, 'Decisions can be applied or invalidated once'); END;`
 	if (table === 'plan_revisions')
 		return `CREATE TRIGGER plan_revisions_update BEFORE UPDATE ON plan_revisions
 	WHEN NEW.plan_id IS NOT OLD.plan_id OR NEW.revision IS NOT OLD.revision
@@ -509,6 +511,7 @@ const deleting = new WeakSet<Store>()
 
 export function deleteRecords<T>(store: Store, action: () => T): T {
 	if (!store.db.isTransaction) throw new Error('Deleting records requires a write transaction.')
+	store.db.function('checkmate_deleting', () => (deleting.has(store) ? 1 : 0))
 	deleting.add(store)
 	try {
 		return action()
@@ -533,11 +536,11 @@ export function deleteUnreferencedOperations(store: Store, ids: string[]) {
 			))
 				shared.add(row.id)
 	}
-	execute(
+	return all<{ id: string }>(
 		store,
-		'DELETE FROM operations WHERE id IN (SELECT value FROM json_each(?))',
+		'DELETE FROM operations WHERE id IN (SELECT value FROM json_each(?)) RETURNING id',
 		JSON.stringify(ids.filter((id) => !shared.has(id)))
-	)
+	).map(({ id }) => id)
 }
 
 export function databasePath(workspace: string) {

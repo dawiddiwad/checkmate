@@ -1,5 +1,5 @@
 import type { Store } from './store.ts'
-import type { Plan, PlanPatch, WorkerRule } from './types.ts'
+import type { Plan, PlanPatch, PlanRequest, WorkerRule } from './types.ts'
 import { canonical, digest, execute, one } from './store.ts'
 import { requireCondition, requireWellFormed, schemaProblems } from './contracts.ts'
 import { newFields, patchList, planRequest } from './plans.ts'
@@ -107,13 +107,19 @@ export function ticketFile(store: Store, typed: string) {
 	return path.slice(workspace.length + 1)
 }
 
-export function ruleSources(store: Store, planId: string): RuleSource[] {
-	const { request } = planRequest(store, planId)
+export function ruleSources(
+	store: Store,
+	planId: string,
+	request: PlanRequest = planRequest(store, planId).request
+): RuleSource[] {
 	return (request.context?.sources ?? []).map((name) => ({ name, text: sourceText(store, name) }))
 }
 
-export function rulesNeeded(store: Store, planId: string) {
-	return !planRules(store, planId).rules.length && ruleSources(store, planId).some((source) => source.text !== null)
+export function rulesNeeded(store: Store, planId: string, request?: PlanRequest) {
+	return (
+		!planRules(store, planId).rules.length &&
+		ruleSources(store, planId, request).some((source) => source.text !== null)
+	)
 }
 
 export function checkedRules(reply: unknown[] | undefined, sources: string[]) {

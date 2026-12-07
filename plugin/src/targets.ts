@@ -220,7 +220,6 @@ export function targetRequest(store: Store, targetId: string): TargetRequest {
 }
 
 export function showTargetRequest(store: Store, targetId: string) {
-	requireActive(store, { kind: 'target', id: targetId })
 	return completed(targetId, { request: targetRequest(store, targetId) })
 }
 
@@ -275,7 +274,7 @@ export function editTarget(
 			...profile.tools.filter((tool) => !tool.reachable).map((tool) => `Tool ${tool.name} is unreachable.`)
 		)
 		change.reply.data.warnings = warnings
-		change.reply.data.pinned = recordEffects(store, 'target', input.targetId)
+		change.reply.data.pinned = recordEffects(store, 'target', input.targetId, at)
 		return change
 	})
 }
@@ -395,8 +394,6 @@ export function targetRevision(store: Store, targetId: string, revision: number 
 
 export function showTarget(store: Store, reference: string, instanceId?: string) {
 	const { id, revision } = revisionReference(reference, 'target reference')
-	requireActive(store, { kind: 'target', id })
-	if (instanceId !== undefined) requireActive(store, { kind: 'instance', id: instanceId, targetId: id })
 	const target = targetRevision(store, id, revision)
 	return completed(`${id}@${target.revision}`, {
 		targetId: id,
@@ -763,11 +760,25 @@ export function editInstance(
 		{ actor, command: 'target instance edit', subject: input.targetId, input },
 		(operationId, at) => {
 			const { targetId, instanceId } = input
-			findInstance(store, targetId, instanceId)
+			const current = findInstance(store, targetId, instanceId)
 			requireNoRecordWriter(store, { kind: 'instance', id: instanceId, targetId }, at)
 			const { profile } = targetRevision(store, targetId)
 			const warnings: string[] = []
-			const checked = instanceCheck(profile.entryPoints, input.instance, warnings)
+			requireWellFormed(
+				input.instance && typeof input.instance === 'object' && !Array.isArray(input.instance),
+				'Give an instance patch object.'
+			)
+			const patch = input.instance as Partial<Instance>
+			const { entries, environment, references, build, slots } = current
+			const checked = instanceCheck(
+				profile.entryPoints,
+				Object.fromEntries(
+					Object.entries({ entries, environment, references, build, slots, ...patch }).filter(
+						([, value]) => value !== null
+					)
+				),
+				warnings
+			)
 			requireCondition(
 				!isProduction(instanceId, checked.environment) || !operationAllowed(profile, anyTestOperation),
 				`Instance ${targetId}/${instanceId} is a production instance. ${anyTestOperation} is not permitted on it.`,
@@ -785,7 +796,7 @@ export function editInstance(
 				reply: completed(`${targetId}/${instanceId}`, {
 					instanceId,
 					warnings,
-					pinned: recordEffects(store, 'target', targetId, instanceId),
+					pinned: recordEffects(store, 'target', targetId, at, instanceId),
 				}),
 				subjects: [`target:${targetId}`, 'leases'],
 			}
@@ -1632,7 +1643,7 @@ export function saveLeaseRule(
 				...data,
 				revision: latest.revision + 1,
 				recorded: true,
-				pinned: recordEffects(store, 'target', input.targetId),
+				pinned: recordEffects(store, 'target', input.targetId, at),
 			}),
 			subjects: saved.subjects,
 		}

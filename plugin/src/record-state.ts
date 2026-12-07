@@ -6,9 +6,19 @@ export type RecordKind = 'plan' | 'target' | 'instance'
 export type RecordKey = { kind: RecordKind; id: string; targetId?: string }
 
 export let requireNoRecordWriter: (store: Store, key: RecordKey, at: string) => void
+export let relatedWork: (
+	store: Store,
+	key: RecordKey,
+	at: string
+) => Array<{ workId: string; type: string; state: string }>
+export let relatedExplorations: (store: Store, key: RecordKey) => string[]
 
 export function setRecordWriterCheck(check: typeof requireNoRecordWriter) {
 	requireNoRecordWriter = check
+}
+export function setRecordUsage(work: typeof relatedWork, explorations: typeof relatedExplorations) {
+	relatedWork = work
+	relatedExplorations = explorations
 }
 
 export function recordId(key: RecordKey) {
@@ -39,8 +49,10 @@ export function archivedRecords(store: Store, kind?: RecordKind) {
 	).map(({ kind, record_id }) => ({ kind, id: record_id }))
 }
 
-export function recordEffects(store: Store, kind: 'plan' | 'target', id: string, instanceId?: string) {
+export function recordEffects(store: Store, kind: 'plan' | 'target', id: string, at: string, instanceId?: string) {
 	const by = kind === 'plan' ? 'plan_id' : 'target_id'
+	const key: RecordKey = instanceId ? { kind: 'instance', id: instanceId, targetId: id } : { kind, id }
+	const work = relatedWork(store, key, at)
 	const runs = all<{ run_id: string }>(
 		store,
 		`SELECT r.run_id FROM runs r WHERE r.${by} = ? AND (? IS NULL OR r.instance_id = ?)
@@ -49,21 +61,28 @@ export function recordEffects(store: Store, kind: 'plan' | 'target', id: string,
 		instanceId ?? null,
 		instanceId ?? null
 	).map((row) => row.run_id)
-	const leases = all<{ lease_id: string }>(
+	const reservations = all<{ lease_id: string; granted: number }>(
 		store,
-		`SELECT l.lease_id FROM leases l JOIN work w ON w.work_id = l.work_id
-		WHERE ${
+		`SELECT l.lease_id, EXISTS (SELECT 1 FROM lease_events g WHERE g.lease_id = l.lease_id AND g.step = 'granted') AS granted
+		FROM leases l JOIN work w ON w.work_id = l.work_id
+		WHERE (${
 			kind === 'plan'
 				? `(w.body ->> '$.input.planId' = ? OR w.subject = ? OR EXISTS
 				(SELECT 1 FROM runs r WHERE r.plan_id = ? AND r.run_id = w.body ->> '$.input.runId'))`
 				: 'l.target_id = ?'
-		}
+		} OR w.work_id IN (SELECT value FROM json_each(?)))
 		AND (? IS NULL OR l.instance_id = ?)
-		AND EXISTS (SELECT 1 FROM lease_events e WHERE e.lease_id = l.lease_id AND e.step = 'granted')
-		AND NOT EXISTS (SELECT 1 FROM lease_events e WHERE e.lease_id = l.lease_id AND e.step = 'released')`,
+		AND NOT EXISTS (SELECT 1 FROM lease_events e WHERE e.lease_id = l.lease_id AND e.step IN ('released', 'refused'))`,
 		...(kind === 'plan' ? [id, id, id] : [id]),
+		JSON.stringify(work.map(({ workId }) => workId)),
 		instanceId ?? null,
 		instanceId ?? null
-	).map((row) => row.lease_id)
-	return { runs, leases }
+	)
+	return {
+		runs,
+		work,
+		explorations: relatedExplorations(store, key),
+		leases: reservations.filter(({ granted }) => granted).map(({ lease_id }) => lease_id),
+		waitingLeases: reservations.filter(({ granted }) => !granted).map(({ lease_id }) => lease_id),
+	}
 }

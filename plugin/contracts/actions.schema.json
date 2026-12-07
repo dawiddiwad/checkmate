@@ -480,7 +480,7 @@
 				},
 				"includePlan": {
 					"type": "boolean",
-					"description": "Include the action, preconditions, dependencies and checks of each selected test."
+					"description": "Include the body, steps, dependencies and checks of each selected test."
 				}
 			},
 			"required": ["runId"]

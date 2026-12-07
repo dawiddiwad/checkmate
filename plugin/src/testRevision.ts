@@ -80,8 +80,8 @@ function ruleTest(rule: Pick<Rule, 'id' | 'text'>, profile: Profile): PlanCandid
 		capability: capabilityOf(profile) ?? 'http',
 		operations: [operationOf(profile) ?? anyTestOperation],
 		dependsOn: [],
-		preconditions: [],
-		action: 'Perform the check of this rule on the running application, and record what you observe.',
+
+		body: 'Perform the check of this rule on the running application, and record what you observe.',
 		assertions: [{ id: 'A1', check: rule.text, checkKind: 'agent_observation' }],
 	}
 }

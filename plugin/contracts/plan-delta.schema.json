@@ -72,17 +72,6 @@
 							"minLength": 1
 						}
 					},
-					"preconditions": {
-						"type": "array",
-						"items": {
-							"type": "string",
-							"minLength": 1
-						}
-					},
-					"action": {
-						"type": "string",
-						"minLength": 1
-					},
 					"assertions": {
 						"type": "array",
 						"items": {
@@ -116,6 +105,13 @@
 							"required": ["check", "checkKind"],
 							"additionalProperties": false
 						}
+					},
+					"steps": {
+						"$ref": "plan.schema.json#/definitions/steps"
+					},
+					"body": {
+						"type": "string",
+						"minLength": 1
 					}
 				},
 				"additionalProperties": false,
@@ -164,8 +160,6 @@
 					"capability": "browser",
 					"operations": ["read_orders"],
 					"dependsOn": [],
-					"preconditions": [],
-					"action": "Open the order confirmation.",
 					"assertions": [
 						{
 							"check": "The order total is 240 PLN.",
@@ -173,7 +167,8 @@
 							"observe": "Order total",
 							"expected": "240 PLN"
 						}
-					]
+					],
+					"body": "Open the order confirmation."
 				}
 			}
 		}

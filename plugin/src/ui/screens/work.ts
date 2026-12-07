@@ -587,7 +587,7 @@ function testFold(workId: string, test: RunTest) {
 		key: `work-test:${workId}:${test.id}`,
 		title: html`${testMark(test)} ${test.id} · ${test.title}`,
 		open: !test.outcome,
-		body: html`<p>${test.action}</p>
+		body: html`<p>${test.body}</p>
 			${test.outcome?.reason ? html`<p>Reason: ${test.outcome.reason}</p>` : ''}
 			${
 				rows.length

@@ -342,8 +342,8 @@ test('M3: one gate for each mode — a plan in plan mode needs --run, and the ru
 					capability: 'http',
 					operations: ['any_test_operation'],
 					dependsOn: [],
-					preconditions: [],
-					action: 'Read the quote.',
+
+					body: 'Read the quote.',
 					assertions: [
 						{
 							id: 'A1',

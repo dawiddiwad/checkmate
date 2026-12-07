@@ -18,7 +18,7 @@ Today a plan revision pins one target profile by revision and digest. A test has
 
 Replace the action and preconditions with a free-form `body` and ordered `steps`. The body can contain plain text, Given/When/Then or a table. A step has a stable ID, body, optional `target`, `instance` and `accountRole`, and any number of assertions. A test with no steps uses the run defaults. A test can also have assertions of its own.
 
-An account role has a label and an optional resource kind. The default kind is `account`. Different labels get different resources. The same label keeps its resource for the test. The brief maps labels to the granted resources.
+An account role has a label and an optional resource kind. The default kind is `account`. Different labels get different resources. The first step that uses a label selects its pool. That label keeps its resource for the test. The brief maps labels to the granted resources.
 
 At run start, check each selected environment and pin its profile, instance and build. Give the blocking reason for an archive, unavailable instance, or build mismatch. Queue the lease request on every participating instance with one order across queues. Grant when the request is eligible on every queue and every slot and role is available. A waiting request holds nothing. Release the grant when the claim ends.
 

@@ -6,6 +6,7 @@ import { targetRevision } from './targets.ts'
 import type { Approval } from './plans.ts'
 import type { ApprovalLabel } from './views.ts'
 import { requireChoice, requireCondition, revisionReference } from './contracts.ts'
+import { testAssertions } from './contracts.ts'
 import { planApproval, planRevision } from './plans.ts'
 import {
 	outcomeCounts,
@@ -338,12 +339,28 @@ function runDocument(report: RunReport): Report {
 					pairs(planned.get(test.testId)?.metadata),
 				]),
 		},
+		...(plan.tests.some((test) => test.steps?.length)
+			? ([
+					{ heading: 'Steps' },
+					{
+						table: ['Test', 'Step', 'Body', 'Account role'],
+						rows: plan.tests.flatMap((test) =>
+							(test.steps ?? []).map((step) => [
+								test.id,
+								step.id,
+								step.body,
+								step.accountRole?.label ?? none,
+							])
+						),
+					},
+				] as Block[])
+			: []),
 		{ heading: 'Assertions' },
 		{
 			table: ['Assertion', 'Result', 'Check kind', 'Check', 'Observed', 'Reason', 'Evidence'],
 			rows: result.tests.flatMap((test) =>
 				test.assertions.map((assertion) => [
-					`${test.testId}.${assertion.assertionId}`,
+					[test.testId, assertion.stepId, assertion.assertionId].filter(Boolean).join('.'),
 					assertion.result,
 					assertion.checkKind,
 					assertion.check,
@@ -486,15 +503,15 @@ function planReport(plan: Plan, sha256: string): Report {
 		},
 		{ heading: 'Tests' },
 		{
-			table: ['Test', 'Title', 'Readiness', 'Requirements', 'Depends on', 'Preconditions', 'Action', 'Metadata'],
+			table: ['Test', 'Title', 'Readiness', 'Requirements', 'Depends on', 'Steps', 'Body', 'Metadata'],
 			rows: plan.tests.map((test) => [
 				test.id,
 				test.title,
 				test.readiness,
 				join(test.requirementIds),
 				join(test.dependsOn),
-				join(test.preconditions),
-				test.action,
+				join((test.steps ?? []).map(({ id, body }) => `${id} ${body}`)),
+				test.body,
 				pairs(test.metadata),
 			]),
 		},
@@ -502,7 +519,11 @@ function planReport(plan: Plan, sha256: string): Report {
 		{
 			table: ['Assertion', 'Check kind', 'Check'],
 			rows: plan.tests.flatMap((test) =>
-				test.assertions.map((assertion) => [`${test.id}.${assertion.id}`, assertion.checkKind, assertion.check])
+				testAssertions(test).map((assertion) => [
+					[test.id, assertion.stepId, assertion.id].filter(Boolean).join('.'),
+					assertion.checkKind,
+					assertion.check,
+				])
 			),
 		},
 		{ heading: 'Gaps' },
@@ -596,18 +617,35 @@ function junitStatus(report: RunReport, test: Result['tests'][number]) {
 		.filter((finding) => finding.testIds.includes(test.testId))
 		.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }))
 	const defect = findings.find((finding) => finding.type === 'defect')
-	const text = findings.map((finding) =>
-		[
-			`${finding.id} ${finding.type} ${finding.severity}: ${finding.title}`,
-			`Expected: ${finding.expected}`,
-			`Observed: ${finding.observed}`,
-			'Reproduction:',
-			...finding.reproduction.map((step, i) => `${i + 1}. ${step}`),
-		].join('\n')
-	)
+	const failed = test.assertions
+		.filter(({ result }) => result === 'failed')
+		.flatMap((assertion) =>
+			assertion.stepId
+				? [
+						`Step ${assertion.stepId}, assertion ${assertion.assertionId}: ${assertion.observed ?? assertion.reason ?? assertion.check}`,
+					]
+				: []
+		)
+	const text = [
+		...failed,
+		...findings.map((finding) =>
+			[
+				`${finding.id} ${finding.type} ${finding.severity}: ${finding.title}`,
+				`Expected: ${finding.expected}`,
+				`Observed: ${finding.observed}`,
+				'Reproduction:',
+				...finding.reproduction.map((step, i) => `${i + 1}. ${step}`),
+			].join('\n')
+		),
+	]
 	return xmlTag(
 		'failure',
-		{ type: defect?.type ?? 'failed', message: defect?.title ?? reason },
+		{
+			type: defect?.type ?? 'failed',
+			message: unpassed?.stepId
+				? `Step ${unpassed.stepId}: ${defect?.title ?? reason}`
+				: (defect?.title ?? reason),
+		},
 		xmlText(text.join('\n\n') || reason)
 	)
 }
@@ -633,6 +671,13 @@ function junit(report: RunReport) {
 		xmlProperties([
 			['title', planned.title],
 			['requirements', planned.requirementIds.join(',')],
+			...(planned.steps ?? []).flatMap((step): Array<[string, string]> => [
+				[`step.${step.id}`, step.body],
+				...(step.assertions ?? []).map((assertion): [string, string] => [
+					`step.${step.id}.assertion.${assertion.id}`,
+					assertion.check,
+				]),
+			]),
 			...Object.entries(planned.metadata ?? {}).map(([key, value]): [string, string | number | boolean] => [
 				`metadata.${key}`,
 				value,

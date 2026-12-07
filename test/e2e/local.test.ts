@@ -994,8 +994,8 @@ test('Answer, revise, and approve the named revision — execution against the w
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: 'Read the quote.',
+
+				body: 'Read the quote.',
 				assertions: [
 					{
 						id: 'A1',
@@ -1393,7 +1393,7 @@ test('Run ready tests and report blocked tests — partial execution misreported
 		'--source',
 		'ticket.md',
 	])
-	const common = { capability: 'http', operations: ['read_catalog'], dependsOn: [], preconditions: [] }
+	const common = { capability: 'http', operations: ['read_catalog'], dependsOn: [] }
 	const compound = await inputCommand(
 		workspace,
 		env,
@@ -1405,7 +1405,7 @@ test('Run ready tests and report blocked tests — partial execution misreported
 					id: 'T1',
 					title: 'Quote',
 					requirementIds: ['R1'],
-					action: 'Read the quote.',
+					body: 'Read the quote.',
 					assertions: [
 						{ id: 'A1', check: 'The quote is 240 and the refund is 30 days.', checkKind: 'deterministic' },
 					],
@@ -1418,7 +1418,7 @@ test('Run ready tests and report blocked tests — partial execution misreported
 		'ticket'
 	)
 	assert.equal(compound.code, 1, compound.output)
-	assert.match(compound.output, /checks more than one value/)
+	assert.match(compound.output, /deterministic check without an observed item and an expected value/)
 	await ok(['plan', 'save', 'ticket'], {
 		requirements: [
 			{ id: 'R1', text: 'The quote is 240.', source: 'ticket.md' },
@@ -1430,7 +1430,7 @@ test('Run ready tests and report blocked tests — partial execution misreported
 				id: 'T1',
 				title: 'Quote',
 				requirementIds: ['R1'],
-				action: 'Read the quote.',
+				body: 'Read the quote.',
 				assertions: [
 					{
 						id: 'A1',
@@ -1446,7 +1446,7 @@ test('Run ready tests and report blocked tests — partial execution misreported
 				id: 'T2',
 				title: 'Refund',
 				requirementIds: ['R2'],
-				action: 'Check the refund.',
+				body: 'Check the refund.',
 				assertions: [],
 			},
 		],
@@ -2365,8 +2365,8 @@ test('Run a narrow retest with prerequisites and regressions — uncovered tests
 		requirementIds: ['R1'],
 		capability: 'http',
 		operations: ['read_catalog'],
-		preconditions: [],
-		action: 'Read quote.',
+
+		body: 'Read quote.',
 	}
 	await ok(['plan', 'save', 'ticket'], {
 		requirements: [{ id: 'R1', text: 'The quote is 240.', source: 'ticket.md' }],
@@ -2885,11 +2885,11 @@ test('Decide a structured assertion by comparing the observed value with the exp
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
+
 				id: 'T1',
 				title: 'Price',
 				requirementIds: ['R1'],
-				action: 'Read the price.',
+				body: 'Read the price.',
 				assertions: [
 					structured('A1', 'the price value labelled Price', '240 PLN'),
 					structured('A2', 'the unit price in the quote', '240 PLN'),
@@ -3033,8 +3033,8 @@ function recipePlan(capability: string, observeFrom: Array<string | undefined>) 
 				capability,
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: 'Open the catalog.',
+
+				body: 'Open the catalog.',
 				assertions: observeFrom.map((value, index) => ({
 					id: `A${index + 1}`,
 					check: `The catalog shows the kettle (${index + 1}).`,
@@ -3458,11 +3458,11 @@ test('A retest verdict follows the assertions its defect was recorded against �
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
+
 				id: 'T1',
 				title: 'Quote',
 				requirementIds: ['R1'],
-				action: 'Read quote.',
+				body: 'Read quote.',
 				assertions: [
 					{
 						id: 'A1',

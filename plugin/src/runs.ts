@@ -6,7 +6,7 @@ import type { Store } from './store.ts'
 import { all, canonical, completed, digest, execute, one, removeTemporaryDirectory, ulid, write } from './store.ts'
 import { decideWait, openQaWork } from './work.ts'
 import { acceptWait } from './oracle.ts'
-import type { AssertionResult, ResultTest, Test } from './contracts.ts'
+import type { AssertionResult, ResultTest, Test, TestAssertion } from './contracts.ts'
 import type { RetestDefect } from './plans.ts'
 import {
 	Refusal,
@@ -22,6 +22,7 @@ import {
 	resultCoverage,
 	revisionReference,
 	testOutcome,
+	testAssertions,
 	testReference,
 	unusedId,
 	validate,
@@ -32,6 +33,7 @@ import {
 	dependencyBlock,
 	expectDecision,
 	gate,
+	executionTarget,
 	latestPlans,
 	openRunGapReasons,
 	planRevision,
@@ -60,6 +62,8 @@ import {
 } from './expectation.ts'
 import { checkRequest, requestMatches } from './routes.ts'
 import { choiceText, evidenceChoices, evidenceKindOfFile, givenBy, requireValidRecipes } from './recipes.ts'
+import { pinEnvironment, testEnvironments } from './test-environment.ts'
+import type { StepEnvironments, TestEnvironment } from './test-environment.ts'
 
 export type RunRow = {
 	run_id: string
@@ -79,6 +83,8 @@ export type RunRequest = {
 	instance: InstanceRecord
 	planning: PlanRequest
 	leaseRules: NonNullable<Profile['leases']>
+	defaultEnvironment: TestEnvironment
+	environments: StepEnvironments
 	selectedTestIds: string[]
 	partialExecution: string
 	onNewBlocker: string
@@ -188,9 +194,9 @@ export function runState(store: Store, runId: string): RunState {
 	const content = JSON.parse(plan.body) as Plan
 	const correct = correctedEntryText(store, row.target_id, row.instance_id)
 	for (const test of content.tests) {
-		test.action = correct(test.action)
-		test.preconditions = test.preconditions.map(correct)
-		for (const assertion of test.assertions) {
+		test.body = correct(test.body)
+		for (const step of test.steps ?? []) step.body = correct(step.body)
+		for (const assertion of [...test.assertions, ...(test.steps ?? []).flatMap((step) => step.assertions ?? [])]) {
 			if (assertion.request) assertion.request = correct(assertion.request)
 		}
 	}
@@ -238,6 +244,16 @@ function startedRun(store: Store, runId: string, at: string) {
 export function runLeaseReason(store: Store, run: RunState, workId: string | undefined) {
 	if (run.request.findingsOf) return undefined
 	const { run_id: runId, target_id: targetId, instance_id: instanceId, target_revision: revision } = run.row
+	const required = Object.values(run.request.environments ?? {}).flatMap(Object.values)
+	const usesRoles = run.plan.tests.some(
+		(test) => run.request.selectedTestIds.includes(test.id) && test.steps?.some(({ accountRole }) => accountRole)
+	)
+	const missing = required.find(
+		(environment) =>
+			(usesRoles || environment.targetId !== targetId || environment.instanceId !== instanceId) &&
+			(!workId || !readySlot(store, workId, environment.targetId, environment.instanceId))
+	)
+	if (missing) return `Run ${runId} needs a ready lease for ${missing.targetId}/${missing.instanceId}.`
 	if (workId !== undefined && readySlot(store, workId, targetId, instanceId)) return undefined
 	if (
 		!instanceRequiresLease(store, targetId, instanceId, {
@@ -462,7 +478,8 @@ export function insertRun(
 				permanent: selection.reference,
 			}
 		: input
-	const instance = runInstance(store, plannedTarget(store, requested.reference), input.instance, build)
+	const resolved = plannedTarget(store, requested.reference, Boolean(selection))
+	const instance = runInstance(store, resolved.profile.targetId, input.instance, build, resolved.profile)
 	const checked = gate(store, { ...requested, instance: instance.instanceId })
 	if (checked.reply.status !== 'completed') {
 		const reasons = [refusalReasons.prohibited, ...checked.reply.reasons]
@@ -481,6 +498,8 @@ export function insertRun(
 		instance,
 		planning: planRequest(store, plan.planId).request,
 		leaseRules: targetRevision(store, plan.target.targetId).profile.leases ?? {},
+		defaultEnvironment: pinEnvironment(checked.target, instance, build),
+		environments: checked.environments,
 		selectedTestIds: checked.tests,
 		partialExecution: checked.partial,
 		onNewBlocker,
@@ -543,16 +562,22 @@ export function insertRun(
 	}
 }
 
-function plannedTarget(store: Store, text: string) {
+function plannedTarget(store: Store, text: string, permanent: boolean) {
 	const reference = revisionReference(requireText(text, 'plan reference'), 'plan reference')
-	return planRevision(store, reference.id, reference.revision).plan.target.targetId
+	const { plan } = planRevision(store, reference.id, reference.revision)
+	const { targetId, revision } = plan.target
+	return permanent
+		? targetRevision(store, targetId, revision)
+		: executionTarget(store, plan.planId, targetId, revision)
 }
 
 type EvidenceFile = { path: string | null; name: string; kind: string; mediaType: string; bytes: Buffer }
 
-function evidenceKinds(store: Store, runId: string) {
+function evidenceKinds(store: Store, runId: string, environment?: TestEnvironment) {
 	const run = one<RunRow>(store, 'SELECT * FROM runs WHERE run_id = ?', runId)!
-	const profile = targetRevision(store, run.target_id, run.target_revision).profile
+	const profile = environment
+		? targetRevision(store, environment.targetId, environment.targetRevision).profile
+		: targetRevision(store, run.target_id, run.target_revision).profile
 	const tools = profile.tools.map((tool) => tool.name)
 	return {
 		workspace: store.workspace,
@@ -671,8 +696,14 @@ function storeEvidence(
 	})
 }
 
-function evidenceFiles(store: Store, runId: string, name: string, specs: EvidenceInput[] = []) {
-	const allowed = evidenceKinds(store, runId)
+function evidenceFiles(
+	store: Store,
+	runId: string,
+	name: string,
+	specs: EvidenceInput[] = [],
+	environment?: TestEnvironment
+) {
+	const allowed = evidenceKinds(store, runId, environment)
 	const files = specs.map((spec) =>
 		'file' in spec ? readEvidence(store, runId, spec, allowed) : textEvidence(spec, name, allowed)
 	)
@@ -725,11 +756,11 @@ function checkedResult(result: CheckInput['result'], assertion: Assertion, obser
 function structuredResult(
 	input: CheckInput,
 	test: Test,
-	assertion: Assertion,
+	assertion: TestAssertion,
 	observed: string | null,
 	marker: string
 ) {
-	const planned = checkRequest(test.action, assertion.request)
+	const planned = checkRequest(assertion.body, assertion.request)
 	const reasons: string[] = []
 	if (input.result === 'not_checked' && observed !== null)
 		reasons.push(
@@ -781,11 +812,13 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 		const run = testedRun(store, input.runId, at)
 		if (run.request.permanent) requirePermanentSelection(store, input.runId)
 		const test = selectedTest(run, input.testId)
-		const assertion = test.assertions.find((assertion) => assertion.id === input.assertionId)
+		const assertion = testAssertions(test).find((assertion) => assertion.id === input.assertionId)
 		requireWellFormed(
 			assertion,
 			`Unknown assertion ${test.id}.${input.assertionId}`,
-			`Use one of: ${test.assertions.map((item) => item.id).join(', ')}.`
+			`Use one of: ${testAssertions(test)
+				.map((item) => item.id)
+				.join(', ')}.`
 		)
 		requireOpen(store, input.runId, test.id)
 		// A check can be corrected while the test is open. The earlier result stays in the record; the last one counts.
@@ -830,7 +863,8 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 			assertion.expected === undefined
 				? checkedResult(input.result, assertion, observed)
 				: structuredResult(input, test, assertion, observed, run.request.marker ?? '')
-		files = evidenceFiles(store, input.runId, `${test.id}-${assertion.id}`, input.evidence)
+		const environment = assertion.stepId ? run.request.environments[test.id]?.[assertion.stepId] : undefined
+		files = evidenceFiles(store, input.runId, `${test.id}-${assertion.id}`, input.evidence, environment)
 		if (compared !== 'not_checked')
 			requireWellFormed(
 				observed && files.length > 0,
@@ -882,6 +916,7 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 				runId: input.runId,
 				testId: test.id,
 				assertionId: assertion.id,
+				...(assertion.stepId ? { stepId: assertion.stepId } : {}),
 				result,
 				...(contradiction ? { reason: contradiction } : {}),
 				evidenceIds,
@@ -901,11 +936,11 @@ export function closeTest(store: Store, actor: string | undefined, input: CloseI
 		const test = selectedTest(run, input.testId)
 		requireOpen(store, input.runId, test.id)
 		const results = runAssertions(store, input.runId)
-		const recorded = test.assertions.flatMap((assertion) => results.get(`${test.id}.${assertion.id}`) ?? [])
+		const recorded = testAssertions(test).flatMap((assertion) => results.get(`${test.id}.${assertion.id}`) ?? [])
 		let outcome: ResultTest['outcome']
 		let reason: string | null
 		if (input.outcome === undefined) {
-			const missing = test.assertions.filter((assertion) => !results.has(`${test.id}.${assertion.id}`))
+			const missing = testAssertions(test).filter((assertion) => !results.has(`${test.id}.${assertion.id}`))
 			requireCondition(
 				!missing.length,
 				`Assertions without a result: ${missing.map((assertion) => `${test.id}.${assertion.id}`).join(', ')}`,
@@ -978,7 +1013,7 @@ export function recordFinding(store: Store, actor: string | undefined, input: { 
 			const [testId, assertionId] = reference.split('.')
 			const test = selectedTest(run, testId)
 			requireWellFormed(
-				test.assertions.some((assertion) => assertion.id === assertionId),
+				testAssertions(test).some((assertion) => assertion.id === assertionId),
 				`Unknown assertion in finding ${finding.id}: ${reference}`
 			)
 			if (finding.type === 'defect')
@@ -1196,11 +1231,12 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 			outcome: closed.outcome,
 			reason: closed.reason,
 			...(closed.cause ? { cause: closed.cause as 'deadline' } : {}),
-			assertions: test.assertions.flatMap((assertion) => {
+			assertions: testAssertions(test).flatMap((assertion) => {
 				const row = results.get(`${test.id}.${assertion.id}`)
 				if (!row) return []
 				return {
 					assertionId: assertion.id,
+					...(assertion.stepId ? { stepId: assertion.stepId } : {}),
 					check: assertion.check,
 					checkKind: assertion.checkKind,
 					result: row.result,
@@ -1339,16 +1375,19 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 		const stalled = input.error ?? []
 		requireWellFormed(stalled.length > 0 || input.reason === undefined, '--reason applies only with --error')
 		const reason = stalled.length ? requireText(input.reason, 'reason (--reason) for --error') : null
-		const instance = findInstance(store, run.row.target_id, run.row.instance_id)
-		requireCondition(
-			!instance.retired,
-			`Instance ${instance.targetId}/${instance.instanceId} is retired. Run ${input.runId} cannot resume on it.`,
-			`Finish ${input.runId} to keep its recorded results. Start a new run on an active instance.`
-		)
-		requireCondition(
-			!instance.build || instance.build === run.row.application_build,
-			`Instance ${instance.targetId}/${instance.instanceId} serves build ${instance.build}, not ${run.row.application_build}.`
-		)
+		for (const environment of testEnvironments(run.request.defaultEnvironment, run.request.environments)) {
+			const instance = findInstance(store, environment.targetId, environment.instanceId)
+			const where = `${instance.targetId}/${instance.instanceId}`
+			requireCondition(
+				!instance.retired,
+				`Instance ${where} is retired. Run ${input.runId} cannot resume on it.`,
+				`Finish ${input.runId} to keep its recorded results. Start a new run on an active instance.`
+			)
+			requireCondition(
+				!instance.build || instance.build === environment.build,
+				`Instance ${where} serves build ${instance.build}, not ${environment.build}.`
+			)
+		}
 		const target = targetRevision(store, run.row.target_id, run.row.target_revision)
 		requireCondition(
 			target.profile.readyForLiveExecution,
@@ -1366,7 +1405,7 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				retestOf: run.request.retestOf,
 				...(run.request.permanent ? { permanent: run.request.permanent.reference } : {}),
 			},
-			{ target, planning: run.request.planning }
+			{ target, planning: run.request.planning, environments: run.request.environments }
 		)
 		const outcomes = runOutcomes(store, input.runId)
 		const openTests = run.plan.tests.filter(
@@ -1388,17 +1427,30 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 				},
 				subjects: [],
 			}
-		const changing = openTests.filter((test) => !stalled.includes(test.id) && test.operations.some(changesData))
-		const reset = target.profile.reset
-		if (changing.length && reset?.owner === 'environment')
+		const unsafe = openTests
+			.filter((test) => !stalled.includes(test.id) && test.operations.some(changesData))
+			.flatMap((test) => {
+				const needed =
+					test.steps?.length && !test.assertions.length
+						? Object.values(run.request.environments[test.id] ?? {})
+						: testEnvironments(run.request.defaultEnvironment, run.request.environments, test.id)
+				return needed.flatMap((environment) => {
+					const { profile } = targetRevision(store, environment.targetId, environment.targetRevision)
+					return profile.reset?.owner === 'environment'
+						? [{ testId: test.id, where: `${environment.targetId}/${environment.instanceId}` }]
+						: []
+				})
+			})
+		const changing = [...new Set(unsafe.map(({ testId }) => testId))]
+		if (changing.length)
 			return {
 				reply: {
 					status: 'needs_decision',
 					subject: input.runId,
 					reasons: [
-						`Actions may have occurred in ${changing.map((test) => test.id).join(', ')}, and Checkmate cannot reset the data of ${run.row.target_id} (${reset ? `data kind ${reset.owner}` : 'no data policy recorded'}).`,
+						`Actions may have occurred in ${changing.join(', ')}, and Checkmate cannot reset the data of ${[...new Set(unsafe.map(({ where }) => where))].join(', ')} (data kind environment).`,
 					],
-					hint: `Decide for each test. Close it as error with a reason: checkmate run resume ${input.runId} --error ${changing.map((test) => test.id).join(',')} --reason "<why>". Or restore the data outside Checkmate, then run checkmate run resume ${input.runId} again.`,
+					hint: `Decide for each test. Close it as error with a reason: checkmate run resume ${input.runId} --error ${changing.join(',')} --reason "<why>". Or restore the data outside Checkmate, then run checkmate run resume ${input.runId} again.`,
 					data: {},
 				},
 				subjects: [],
@@ -1432,8 +1484,8 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 			.filter((test) => !stalled.includes(test.id))
 			.map((test) => ({
 				testId: test.id,
-				recorded: test.assertions.filter((assertion) => results.has(`${test.id}.${assertion.id}`)).length,
-				assertions: test.assertions.filter((assertion) => !results.has(`${test.id}.${assertion.id}`)),
+				recorded: testAssertions(test).filter((assertion) => results.has(`${test.id}.${assertion.id}`)).length,
+				assertions: testAssertions(test).filter((assertion) => !results.has(`${test.id}.${assertion.id}`)),
 			}))
 		return {
 			reply: completed(input.runId, {

@@ -55,8 +55,8 @@ const test = {
 	capability: 'http',
 	operations: ['read_health'],
 	dependsOn: [],
-	preconditions: [],
-	action: 'GET /health',
+
+	body: 'GET /health',
 	assertions: [
 		{ id: 'A1', check: 'HTTP status is 200.', checkKind: 'deterministic', observe: 'HTTP status', expected: '200' },
 	],

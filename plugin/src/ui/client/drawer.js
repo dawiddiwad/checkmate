@@ -98,7 +98,7 @@ export function choose(n) {
 		const option = selection[n - 1]
 		return option ? option.click() : tell(`The options go from 1 to ${selection.length}.`)
 	}
-	if (state.level === 'nav' && review) return chooseBuild(n)
+	if (state.level === 'nav' && current('nav')) return chooseBuild(n)
 	const options = optionsNow()
 	if (state.level === 'list' && current('list')?.classList.contains('is-many') && !options.length)
 		return tell('The options do not fit in the row. Open the row to see them.')

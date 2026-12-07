@@ -149,8 +149,7 @@ export function candidate(): PlanCandidate {
 				capability: 'browser',
 				operations: ['create_fixture_order'],
 				dependsOn: [],
-				steps: [{ id: 'S1', body: 'Fresh cart with one 400 PLN item.' }],
-				body: 'Complete checkout and read the confirmation.',
+				body: 'Fresh cart with one 400 PLN item. Complete checkout and read the confirmation.',
 				assertions: [
 					{ id: 'A1', check: 'The confirmation shows 400 PLN.', checkKind: 'agent_observation' },
 					{
@@ -169,8 +168,7 @@ export function candidate(): PlanCandidate {
 				capability: 'http',
 				operations: ['apply_fixture_discount'],
 				dependsOn: ['T1'],
-				steps: [{ id: 'S1', body: 'Cart with 400 PLN and 20 PLN loyalty.' }],
-				body: 'Apply the promotion and read the quote.',
+				body: 'Cart with 400 PLN and 20 PLN loyalty. Apply the promotion and read the quote.',
 				assertions: [
 					{
 						id: 'A1',

@@ -1,6 +1,6 @@
 # CLI and record reference
 
-This version uses schema version 21 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
+This version uses schema version 22 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
 
 Use `checkmate --help` for the complete command list from the installed version. Add `--json` for structured output. Add `--workspace <path>` to use another project directory.
 
@@ -171,7 +171,7 @@ A plan revision contains requirements, tests, and gaps. Write each test scenario
 
 A step has an ID, a body, and optional `target`, `instance`, `accountRole` and `assertions`. Use a target ID or target revision as the target selector. Use an instance ID as the instance selector. Give `accountRole` as an object with a `label` and an optional `kind`. The default kind is `account`. The first step that uses a label selects its pool. Later steps use the same resource for that label. Give each assertion a unique ID within the test. Record an assertion with that ID, whether it belongs to a step or to the whole test.
 
-Run start resolves the selected profiles and instances and checks the named build. It gives the reason when a selected environment is archived or unavailable. The execution lease queues on each required instance before it takes anything. It grants every slot and account role in one write when all are available. The brief maps each role to the resource it holds. The host provides credentials. Run reports and JUnit identify the step of a step assertion.
+Run start resolves the selected profiles and instances and checks the named build. It gives the reason when a selected environment is archived or unavailable. The execution lease queues on each required instance before it takes anything. It grants every slot and account role in one write when all are available. The brief maps each role to the resource it holds. The host provides credentials. Close each step with `checkmate run close <runId> <testId> --step <stepId>`, including steps with no assertions. Use `--step` to attach evidence for a tool error. Run reports and JUnit show each step status. Results and the evidence index give the resolved environment without its entry values. Edit steps by ID with `tests.<testId>.steps`. Use null to clear a step’s optional target, instance or account role. Set `tests.<testId>.stepsOrder` with all remaining step IDs to reorder them.
 
 Use `contains:TEXT` when the action output must include a value, or `absent:TEXT` when it must exclude one. For example, use `absent:NUT-2` to check that the output excludes that SKU. Plan save refuses prose expectations such as `NUT-2 absent` and `NUT-2 present`.
 

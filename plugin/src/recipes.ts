@@ -396,12 +396,12 @@ export function filled(text: string, values: SessionValues) {
 }
 
 // The environment of a recipe of kind mcp is the environment of its server, not of the tester.
-export function testerEnvironment(workspace: string, values: SessionValues, toolNames: string[]) {
+export function testerEnvironment(workspace: string, values: SessionValues, toolNames: string[], builtIn = true) {
 	return Object.fromEntries(
 		listRecipes(workspace)
 			.recipes.filter(
 				({ source, recipe }) =>
-					recipe.kind === 'cli' && (source === 'built-in' || toolNames.includes(recipe.name))
+					recipe.kind === 'cli' && ((builtIn && source === 'built-in') || toolNames.includes(recipe.name))
 			)
 			.flatMap(({ recipe }) =>
 				Object.entries(recipe.environment).map(([name, value]) => [name, filled(value, values)])

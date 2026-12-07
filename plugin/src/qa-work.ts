@@ -1,3 +1,4 @@
+import { environmentMarker, testEnvironments } from './test-environment.ts'
 import type { Reply, Store } from './store.ts'
 import type { Profile, WorkQaExecute, WorkQaPlan, WorkQaSetup } from './types.ts'
 import type { WorkBody } from './work.ts'
@@ -124,24 +125,30 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 	}
 	const { request, plan } = runState(store, runId)
 	const key = (targetId: string, instanceId: string) => `${targetId}/${instanceId}`
-	const groups = new Map<string, LeaseNeed>([[key(primary.targetId, primary.instanceId), primary]])
+	const groups = new Map<string, LeaseNeed>()
+	for (const [index, pinned] of testEnvironments(request.defaultEnvironment, request.environments).entries()) {
+		const { profile } = targetRevision(store, pinned.targetId, pinned.targetRevision)
+		groups.set(
+			key(pinned.targetId, pinned.instanceId),
+			index === 0
+				? primary
+				: {
+						targetId: pinned.targetId,
+						instanceId: pinned.instanceId,
+						build: pinned.build,
+						testers: 1,
+						markerId: environmentMarker(runId, index),
+						prepares: true,
+						reset: profile.reset,
+						rules: profile.leases ?? {},
+					}
+		)
+	}
 	for (const test of plan.tests.filter((item) => request.selectedTestIds.includes(item.id))) {
 		const assigned = new Set<string>()
 		for (const step of test.steps ?? []) {
 			const pinned = request.environments[test.id][step.id]
-			const id = key(pinned.targetId, pinned.instanceId)
-			const known = groups.get(id)
-			const need: LeaseNeed = known ?? {
-				targetId: pinned.targetId,
-				instanceId: pinned.instanceId,
-				build: pinned.build,
-				testers: 1,
-				markerId: `${runId.slice(0, 76)}-env-${groups.size}`,
-				prepares: true,
-				reset: targetRevision(store, pinned.targetId, pinned.targetRevision).profile.reset,
-				rules: targetRevision(store, pinned.targetId, pinned.targetRevision).profile.leases ?? {},
-			}
-			groups.set(id, need)
+			const need = groups.get(key(pinned.targetId, pinned.instanceId))!
 			if (!step.accountRole || assigned.has(step.accountRole.label)) continue
 			const role: LeaseRole = {
 				testId: test.id,

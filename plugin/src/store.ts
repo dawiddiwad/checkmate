@@ -32,7 +32,7 @@ export type WriteTarget = { command: string; subject: string; input?: unknown; a
 export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '21'
+const schemaVersion = '22'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -179,11 +179,22 @@ CREATE TABLE outcomes (
 	PRIMARY KEY (run_id, test_id),
 	FOREIGN KEY (run_id, attempt) REFERENCES run_attempts(run_id, attempt)
 ) STRICT;
+CREATE TABLE run_step_outcomes (
+	run_id TEXT NOT NULL REFERENCES runs(run_id),
+	test_id TEXT NOT NULL,
+	step_id TEXT NOT NULL,
+	outcome TEXT NOT NULL CHECK(outcome IN ('passed', 'failed', 'blocked', 'not_run')),
+	reason TEXT,
+	tool_error INTEGER NOT NULL CHECK(tool_error IN (0, 1)),
+	operation_id TEXT NOT NULL ${operationReference},
+	PRIMARY KEY (run_id, test_id, step_id)
+) STRICT;
 CREATE TABLE evidence (
 	id TEXT PRIMARY KEY,
 	run_id TEXT NOT NULL REFERENCES runs(run_id),
 	test_id TEXT NOT NULL,
 	assertion_id TEXT,
+	step_id TEXT,
 	kind TEXT NOT NULL,
 	name TEXT NOT NULL,
 	media_type TEXT NOT NULL,

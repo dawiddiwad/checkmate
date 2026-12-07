@@ -1,3 +1,4 @@
+import { environmentReference } from './test-environment.ts'
 import type { QaType } from './qa-work.ts'
 import type { Plan, Result } from './types.ts'
 import { archived } from './record-state.ts'
@@ -59,6 +60,8 @@ import {
 	resultAcceptance,
 	runAssertions,
 	runClock,
+	evidenceSummary,
+	runStepOutcomes,
 	runEvidence,
 	isVerdict,
 	verdictFindings,
@@ -1779,16 +1782,7 @@ export function runDetail(store: Store, runId: string) {
 	const run = runState(store, runId)
 	const outcomes = runOutcomes(store, runId)
 	const results = runAssertions(store, runId)
-	const evidence = runEvidence(store, runId).map((row) => ({
-		id: row.id,
-		testId: row.test_id,
-		assertionId: row.assertion_id,
-		kind: row.kind,
-		name: row.name,
-		mediaType: row.media_type,
-		sha256: row.sha256,
-		size: row.size,
-	}))
+	const evidence = runEvidence(store, runId).map((row) => evidenceSummary(row, run.request))
 	const finished = runResult(store, runId)
 	const { attempt: _attempt, ...clock } = runClock(store, run.row, finished?.result.finishedAt)
 	// The end of each qa.execute work of the run that did not finish it.
@@ -1817,6 +1811,7 @@ export function runDetail(store: Store, runId: string) {
 		.filter((test) => run.request.selectedTestIds.includes(test.id))
 		.map((test) => {
 			const closed = outcomes.get(test.id)
+			const stepOutcomes = test.steps?.length ? runStepOutcomes(store, runId, test.id) : new Map()
 			return {
 				testId: test.id,
 				title: test.title,
@@ -1825,6 +1820,18 @@ export function runDetail(store: Store, runId: string) {
 				cause: closed?.cause ?? null,
 				reason: closed?.reason ?? null,
 				evidence: evidence.filter((item) => item.testId === test.id && item.assertionId === null),
+				steps: (test.steps ?? []).map((step) => {
+					const recorded = stepOutcomes.get(step.id)
+					return {
+						stepId: step.id,
+						outcome: recorded?.outcome ?? null,
+						reason: recorded?.reason ?? null,
+						environment: environmentReference(run.request.environments[test.id][step.id]),
+						evidence: evidence.filter(
+							(item) => item.testId === test.id && item.stepId === step.id && item.assertionId === null
+						),
+					}
+				}),
 				assertions: testAssertions(test).map((assertion) => {
 					const row = results.get(`${test.id}.${assertion.id}`)
 					return {

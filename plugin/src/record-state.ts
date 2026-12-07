@@ -53,13 +53,20 @@ export function recordEffects(store: Store, kind: 'plan' | 'target', id: string,
 	const by = kind === 'plan' ? 'plan_id' : 'target_id'
 	const key: RecordKey = instanceId ? { kind: 'instance', id: instanceId, targetId: id } : { kind, id }
 	const work = relatedWork(store, key, at)
+	const usesStep =
+		kind === 'target'
+			? `OR EXISTS (
+		SELECT 1 FROM json_each(r.request, '$.environments') t, json_each(t.value) s
+		WHERE s.value ->> '$.targetId' = ? AND (? IS NULL OR s.value ->> '$.instanceId' = ?)
+	)`
+			: ''
+	const scope = [id, instanceId ?? null, instanceId ?? null]
 	const runs = all<{ run_id: string }>(
 		store,
-		`SELECT r.run_id FROM runs r WHERE r.${by} = ? AND (? IS NULL OR r.instance_id = ?)
+		`SELECT r.run_id FROM runs r WHERE ((r.${by} = ? AND (? IS NULL OR r.instance_id = ?)) ${usesStep})
 		AND NOT EXISTS (SELECT 1 FROM results s WHERE s.run_id = r.run_id)`,
-		id,
-		instanceId ?? null,
-		instanceId ?? null
+		...scope,
+		...(usesStep ? scope : [])
 	).map((row) => row.run_id)
 	const reservations = all<{ lease_id: string; granted: number }>(
 		store,

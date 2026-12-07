@@ -1,5 +1,6 @@
 import type { QaType } from './qa-work.ts'
 import type { Plan, Result } from './types.ts'
+import { archived, requireActive } from './record-state.ts'
 import type { Store } from './store.ts'
 import type { ExplorationEvent } from './explorations.ts'
 import type { Evidence, Row } from './journal.ts'
@@ -105,7 +106,8 @@ function latestRevisionRows(store: Store, planIds?: string[]) {
 		store,
 		`SELECT p.plan_id, p.revision, p.sha256, p.body, o.at, o.actor FROM latest_plans p
 		JOIN operations o ON o.id = p.operation_id
-		WHERE ? IS NULL OR p.plan_id IN (SELECT value FROM json_each(?)) ORDER BY p.plan_id`,
+		WHERE p.plan_id NOT IN (SELECT record_id FROM archived_records WHERE kind = 'plan')
+		AND (? IS NULL OR p.plan_id IN (SELECT value FROM json_each(?))) ORDER BY p.plan_id`,
 		planIds ? JSON.stringify(planIds) : null,
 		planIds ? JSON.stringify(planIds) : null
 	)
@@ -122,9 +124,10 @@ function latestRevisions(store: Store) {
 function requestedPlans(store: Store) {
 	return all<{ plan_id: string; target_id: string; target_revision: number; body: string; at: string }>(
 		store,
-		`SELECT r.plan_id, r.target_id, r.target_revision, r.body, o.at FROM plan_requests r
+		`SELECT r.plan_id, r.target_id, r.target_revision, r.body, o.at FROM current_plan_requests r
 		JOIN operations o ON o.id = r.operation_id
-		WHERE NOT EXISTS (SELECT 1 FROM plan_revisions p WHERE p.plan_id = r.plan_id) ORDER BY r.plan_id`
+		WHERE r.plan_id NOT IN (SELECT record_id FROM archived_records WHERE kind = 'plan')
+		AND NOT EXISTS (SELECT 1 FROM plan_revisions p WHERE p.plan_id = r.plan_id) ORDER BY r.plan_id`
 	).map((row) => ({
 		planId: row.plan_id,
 		target: `${row.target_id}@${row.target_revision}`,
@@ -303,6 +306,7 @@ export function oracleWaits(store: Store, scope?: ReadonlyMap<string, ReadonlySe
 		const planIds = scope ? [...scope.keys()] : [...new Set([...revisions.keys(), ...explored])]
 		for (const planId of planIds.sort()) {
 			try {
+				if (archived(store, { kind: 'plan', id: planId })) continue
 				const row = revisions.get(planId)
 				const waits = planWaits(
 					store,
@@ -468,6 +472,7 @@ export function legacyChecks(workspace: string, plan: Plan) {
 }
 
 export function planDetail(store: Store, planId: string, revision: number | null = null) {
+	requireActive(store, { kind: 'plan', id: planId })
 	const selected = planRevision(store, planId, revision)
 	const latest = planRevision(store, planId)
 	const approval = planApproval(store, selected.plan, selected.sha256)
@@ -492,12 +497,7 @@ export function planDetail(store: Store, planId: string, revision: number | null
 		latestRevision: latest.plan.revision,
 		sha256: selected.sha256,
 		approval: { state: approvalLabel(approval), policy: approval.policy, latest: approval.latest },
-		plannedFrom:
-			(
-				JSON.parse(
-					one<{ body: string }>(store, 'SELECT body FROM plan_requests WHERE plan_id = ?', planId)!.body
-				) as { context?: { sources?: string[] } }
-			).context?.sources ?? [],
+		plannedFrom: selected.plan.context?.sources ?? planRequest(store, planId).request.context?.sources ?? [],
 		pendingDecisions: pending,
 		legacyChecks: legacyChecks(store.workspace, selected.plan),
 		plan: selected.plan,
@@ -915,7 +915,11 @@ function foundEntries(
 const overlaid: LoopState[] = ['needs_plan', 'ready_to_run', 'nothing_to_run', 'needs_retest', 'passed', 'accepted']
 
 function planDataSummary(store: Store, planId: string) {
-	const row = one<{ target_id: string }>(store, 'SELECT target_id FROM plan_requests WHERE plan_id = ?', planId)
+	const row = one<{ target_id: string }>(
+		store,
+		'SELECT target_id FROM current_plan_requests WHERE plan_id = ?',
+		planId
+	)
 	if (!row) return dataSummary(store.workspace, null)
 	return dataSummary(store.workspace, targetRevision(store, row.target_id).profile.reset)
 }
@@ -1819,12 +1823,22 @@ export function runDetail(store: Store, runId: string) {
 				}),
 			}
 		})
+	const recordChanges = all<{ id: string; at: string; command: string }>(
+		store,
+		`SELECT o.id, o.at, o.command FROM operations o
+		WHERE o.rowid > (SELECT started.rowid FROM runs r JOIN operations started ON started.id = r.operation_id WHERE r.run_id = ?)
+		AND EXISTS (SELECT 1 FROM json_each(o.response, '$.data.pinned.runs') WHERE value = ?)
+		ORDER BY o.rowid`,
+		runId,
+		runId
+	)
 	return {
 		data: dataSummary(
 			store.workspace,
 			targetRevision(store, run.row.target_id, run.row.target_revision).profile.reset
 		),
 		runId,
+		recordChanges,
 		...(runUsages(store, { runId }).get(runId) ?? noRunUsage),
 		planId: run.row.plan_id,
 		revision: run.row.plan_revision,

@@ -502,13 +502,6 @@ export function planCheck(value: unknown): Plan {
 			return planId === null
 		})
 	for (const gap of plan.gaps) {
-		// One question for several requirements hides the criteria that need a test. Each one must be named.
-		const namesEach = gap.requirementIds.every((id) => new RegExp(`(?<![\\w-])${id}(?![\\w-])`).test(gap.question))
-		requireWellFormed(
-			gap.requirementIds.length <= maxGapRequirements || namesEach,
-			`Gap ${gap.id} covers ${gap.requirementIds.length} requirements with one question. Write tests for ${gap.requirementIds.join(', ')}; raise a gap only where you can state the missing fact for each one.`,
-			`Name each requirement in the question, for example "${gap.requirementIds[0]}: <the missing fact>", or give each requirement its own gap.`
-		)
 		references(gap.requirementIds, requirements, `requirement in gap ${gap.id}`)
 		references(localReferences(gap.testIds), tests, `test in gap ${gap.id}`)
 		if (gap.status === 'open') requireWellFormed(gap.decisionId === null, `Open gap ${gap.id} has a decision`)
@@ -589,7 +582,22 @@ export function planCheck(value: unknown): Plan {
 	return plan
 }
 
-export function planTargetCheck(workspace: string, plan: Plan, profile: Profile) {
+export function gapWarnings(plan: Plan) {
+	return plan.gaps.flatMap((gap) => {
+		const unnamed = gap.requirementIds.filter((id) => !new RegExp(`(?<![\\w-])${id}(?![\\w-])`).test(gap.question))
+		return gap.requirementIds.length > maxGapRequirements && unnamed.length
+			? [`Gap ${gap.id} groups rules without naming ${unnamed.join(', ')} in its question.`]
+			: []
+	})
+}
+
+export function planTargetCheck(workspace: string, plan: Plan, profile: Profile, editing = false) {
+	const warnings: string[] = []
+	const report = (condition: unknown, reason: string, hint?: string) => {
+		if (condition) return
+		if (editing) warnings.push(reason)
+		else requireWellFormed(false, reason, hint)
+	}
 	const observeFrom = observeFromChoices(
 		workspace,
 		profile.tools.map((tool) => tool.name)
@@ -597,7 +605,7 @@ export function planTargetCheck(workspace: string, plan: Plan, profile: Profile)
 	for (const test of plan.tests) {
 		for (const { id, observeFrom: value } of test.assertions)
 			if (value !== undefined && !observeFrom.some((choice) => choice.value === value))
-				requireWellFormed(
+				report(
 					false,
 					`Test ${test.id} assertion ${id} observes from ${value}, which no tool of target ${profile.targetId} gives (${givenBy(workspace, value)}). Allowed values: ${choiceText(observeFrom)}.`,
 					observeFrom.length
@@ -605,21 +613,23 @@ export function planTargetCheck(workspace: string, plan: Plan, profile: Profile)
 						: `Omit observeFrom or add the tool that gives ${value} to the target.`
 				)
 		if (test.readiness !== 'ready') continue
-		requireCondition(
+		report(
 			profile.capabilities.includes(test.capability),
 			`Test ${test.id} needs capability ${test.capability}, which the target lacks. Record a planning gap.`
 		)
 		for (const operation of test.operations)
-			requireCondition(
+			report(
 				operationAllowed(profile, operation),
 				`Test ${test.id} uses operation ${operation}, which the target does not permit`
 			)
 	}
+	return warnings
 }
 
 // The references of the saved plan, and the references of other plans to it, must name a test. A dependency
 // cycle that the save makes goes through a test of the saved plan, so the search starts there.
-export function dependencyCheck(plan: Plan, latest: ReadonlyMap<string, Plan>) {
+export function dependencyCheck(plan: Plan, latest: ReadonlyMap<string, Plan>, editing = false) {
+	const warnings: string[] = []
 	const plans = new Map(latest).set(plan.planId, plan)
 	const referencesOf = (other: Plan) =>
 		[...other.tests.flatMap((test) => test.dependsOn), ...other.gaps.flatMap((gap) => gap.testIds)].filter((id) =>
@@ -632,11 +642,12 @@ export function dependencyCheck(plan: Plan, latest: ReadonlyMap<string, Plan>) {
 	for (const reference of crossReferences) {
 		const { planId, testId } = testReference(reference)
 		const other = plans.get(planId!)
-		requireWellFormed(other, `Unknown plan in ${reference}: ${planId}`)
-		requireWellFormed(
-			other.tests.some((test) => test.id === testId),
-			`Unknown test in ${reference}: ${testId} is not in ${planId}@${other.revision}`
-		)
+		if (other?.tests.some((test) => test.id === testId)) continue
+		const reason = other
+			? `Unknown test in ${reference}: ${testId} is not in ${planId}@${other.revision}`
+			: `Unknown plan in ${reference}: ${planId}`
+		if (editing) warnings.push(reason)
+		else requireWellFormed(false, reason)
 	}
 	const edges = new Map<string, string[]>()
 	for (const [planId, other] of plans)
@@ -657,6 +668,7 @@ export function dependencyCheck(plan: Plan, latest: ReadonlyMap<string, Plan>) {
 		visited.add(node)
 	}
 	for (const test of plan.tests) visit(`${plan.planId}:${test.id}`)
+	return warnings
 }
 
 export function unusedId(prefix: string, used: string[]) {

@@ -14,6 +14,7 @@ import type { Claim } from './journal.ts'
 import { addPlanBuild, explorationRow, journal, planClaims, planQuestions } from './journal.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { requireActive } from './record-state.ts'
 
 export const explorationModes = explorationSchema.properties.mode.enum
 export type Charter = {
@@ -22,6 +23,7 @@ export type Charter = {
 	requirements: Array<{ id: string; text: string }>
 	decisions?: Array<Pick<Plan['decisions'][number], 'gapId' | 'kind' | 'value' | 'source'> & { question: string }>
 	sources: string[]
+	references?: string[]
 	instructions: string | null
 	capabilities: string[]
 	operations: string[]
@@ -72,6 +74,7 @@ function charterOf(
 				return [{ gapId, kind, question: gap.question, value, source }]
 			}) ?? [],
 		sources: request.context?.sources ?? [],
+		references: request.references ?? [],
 		instructions: request.context?.instructions ? correct(request.context.instructions) : null,
 		capabilities: target.profile.capabilities,
 		operations: target.profile.allowedOperations,
@@ -233,6 +236,7 @@ export type OpenInput = Pick<Exploration, 'planId' | 'build' | 'instance' | 'mod
 
 export function insertExploration(store: Store, input: OpenInput, operationId: string, at: string) {
 	const { planId, build } = input
+	requireActive(store, { kind: 'plan', id: planId })
 	const { target: pinned } = planRequest(store, planId)
 	const target = executionTarget(store, planId, pinned.profile.targetId, pinned.revision)
 	const mode = input.mode ?? 'exploratory'

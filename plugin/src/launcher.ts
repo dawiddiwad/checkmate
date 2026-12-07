@@ -545,8 +545,10 @@ function planObserveRule(store: Store, subject: string) {
 function planBrief(store: Store, work: WorkBody) {
 	if (work.type !== 'qa.plan') return []
 	const { planId, build, instance } = work.input as WorkQaPlan
-	const targetId = planRequest(store, planId).target.profile.targetId
+	const { request, target } = planRequest(store, planId)
+	const targetId = target.profile.targetId
 	return [
+		...(request.references?.length ? [`Plan references: ${JSON.stringify(request.references)}`] : []),
 		`Build: ${build}. Instance: ${instance}. Read its entries with \`checkmate target show ${targetId} --instance ${instance}\`.`,
 		`When the running build contradicts a value that a source states, open one exploration with \`checkmate explore open ${planId} --build ${shellWord(build)} --instance ${instance}\`. Log the defect with \`checkmate explore log <explorationId>\`: send a JSON array of entries on standard input. ${entryText(['defect'])}`,
 	]

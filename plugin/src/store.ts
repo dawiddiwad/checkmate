@@ -31,7 +31,7 @@ export type WriteTarget = { command: string; subject: string; input?: unknown; a
 export type Operation = WriteTarget & { actor: string | undefined; input: unknown }
 
 export const contractVersion = 'toolkit-2'
-const schemaVersion = '19'
+const schemaVersion = '20'
 
 export class WorkspaceSchemaError extends Error {}
 
@@ -380,8 +380,50 @@ CREATE TABLE lease_events (
 	detail TEXT NOT NULL,
 	operation_id TEXT NOT NULL ${operationReference}
 ) STRICT;
+CREATE TABLE record_archives (
+	kind TEXT NOT NULL CHECK (kind IN ('plan', 'target', 'instance')),
+	record_id TEXT NOT NULL,
+	archived INTEGER NOT NULL CHECK (archived IN (0, 1)),
+	operation_id TEXT NOT NULL ${operationReference}
+) STRICT;
+CREATE TABLE plan_request_edits (
+	plan_id TEXT NOT NULL REFERENCES plan_requests(plan_id),
+	target_id TEXT NOT NULL,
+	target_revision INTEGER NOT NULL,
+	body TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference},
+	FOREIGN KEY (target_id, target_revision) REFERENCES profiles(target_id, revision)
+) STRICT;
+CREATE TABLE instance_edits (
+	target_id TEXT NOT NULL,
+	instance_id TEXT NOT NULL,
+	body TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference},
+	FOREIGN KEY (target_id, instance_id) REFERENCES instances(target_id, instance_id)
+) STRICT;
+CREATE TABLE resource_edits (
+	target_id TEXT NOT NULL,
+	instance_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	resource_id TEXT NOT NULL,
+	body TEXT NOT NULL,
+	operation_id TEXT NOT NULL ${operationReference},
+	FOREIGN KEY (target_id, instance_id, kind, resource_id)
+		REFERENCES resources(target_id, instance_id, kind, resource_id)
+) STRICT;
 `
 const views = `
+CREATE VIEW archived_records AS
+	SELECT a.kind, a.record_id FROM record_archives a
+	WHERE a.archived = 1 AND a.rowid = (
+		SELECT max(rowid) FROM record_archives WHERE kind = a.kind AND record_id = a.record_id
+	);
+CREATE VIEW current_plan_requests AS
+	SELECT r.plan_id, coalesce(e.target_id, r.target_id) AS target_id,
+		coalesce(e.target_revision, r.target_revision) AS target_revision,
+		coalesce(e.body, r.body) AS body, r.operation_id
+	FROM plan_requests r LEFT JOIN plan_request_edits e ON e.rowid =
+		(SELECT max(rowid) FROM plan_request_edits WHERE plan_id = r.plan_id);
 CREATE INDEX instance_builds_instance ON instance_builds (target_id, instance_id);
 CREATE INDEX leases_instance ON leases (target_id, instance_id);
 CREATE INDEX leases_work ON leases (work_id);
@@ -454,12 +496,48 @@ const triggersOf = (ddl: string) =>
 		.map(
 			(table) => `${updateTrigger(table)}
 CREATE TRIGGER ${table}_delete BEFORE DELETE ON ${table}
+	WHEN checkmate_deleting() = 0
 	BEGIN SELECT RAISE(ABORT, 'Rows of ${table} are immutable'); END;`
 		)
 		.join('\n')
 
 export function completed(subject: string, data: Record<string, unknown> = {}): Reply {
 	return { status: 'completed', subject, reasons: [], data }
+}
+
+const deleting = new WeakSet<Store>()
+
+export function deleteRecords<T>(store: Store, action: () => T): T {
+	if (!store.db.isTransaction) throw new Error('Deleting records requires a write transaction.')
+	deleting.add(store)
+	try {
+		return action()
+	} finally {
+		deleting.delete(store)
+	}
+}
+
+// An operation can describe several records. Keep it when any of those records still refers to it.
+export function deleteUnreferencedOperations(store: Store, ids: string[]) {
+	const wanted = JSON.stringify(ids)
+	const shared = new Set<string>()
+	for (const table of tableNamesOf(tables)) {
+		const refs = all<{ table: string; from: string }>(store, `PRAGMA foreign_key_list(${table})`).filter(
+			(ref) => ref.table === 'operations'
+		)
+		for (const ref of refs)
+			for (const row of all<{ id: string }>(
+				store,
+				`SELECT DISTINCT "${ref.from}" AS id FROM ${table} WHERE "${ref.from}" IN (SELECT value FROM json_each(?))`,
+				wanted
+			))
+				shared.add(row.id)
+	}
+	execute(
+		store,
+		'DELETE FROM operations WHERE id IN (SELECT value FROM json_each(?))',
+		JSON.stringify(ids.filter((id) => !shared.has(id)))
+	)
 }
 
 export function databasePath(workspace: string) {
@@ -629,6 +707,7 @@ export function write(
 	if (!actor) throw new Error('A write needs an actor. Use --actor <name> or set CHECKMATE_ACTOR.')
 	let workId: string | undefined
 	if (!prepared.has(store)) {
+		store.db.function('checkmate_deleting', () => (deleting.has(store) ? 1 : 0))
 		beforeFirstWrite?.(store)
 		prepared.add(store)
 	}

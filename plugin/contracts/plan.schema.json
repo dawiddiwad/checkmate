@@ -75,7 +75,6 @@
 				"required": ["id", "text", "source"],
 				"additionalProperties": false
 			},
-			"minItems": 1,
 			"uniqueItems": true
 		},
 		"tests": {
@@ -229,6 +228,29 @@
 			},
 			"minItems": 1,
 			"uniqueItems": true
+		},
+		"title": {
+			"type": "string",
+			"minLength": 1
+		},
+		"references": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			}
+		},
+		"subject": {
+			"type": "string",
+			"minLength": 1
+		},
+		"context": {
+			"$ref": "plan-request.schema.json#/properties/context"
+		},
+		"build": {
+			"$ref": "build.schema.json"
+		},
+		"mode": {
+			"$ref": "plan-request.schema.json#/properties/mode"
 		}
 	},
 	"required": [

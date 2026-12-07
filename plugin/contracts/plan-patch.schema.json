@@ -161,6 +161,75 @@
 					}
 				]
 			}
+		},
+		"target": {
+			"$ref": "revision-reference.schema.json"
+		},
+		"request": {
+			"type": "object",
+			"properties": {
+				"objective": {
+					"$ref": "plan-request.schema.json#/properties/objective"
+				},
+				"title": {
+					"anyOf": [
+						{
+							"type": "string",
+							"minLength": 1
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"references": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"context": {
+					"anyOf": [
+						{
+							"$ref": "plan-request.schema.json#/properties/context"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"sourceContext": {
+					"$ref": "plan-request.schema.json#/properties/sourceContext"
+				},
+				"tools": {
+					"$ref": "plan-request.schema.json#/properties/tools"
+				},
+				"mode": {
+					"$ref": "plan-request.schema.json#/properties/mode"
+				},
+				"build": {
+					"anyOf": [
+						{
+							"$ref": "build.schema.json"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"subject": {
+					"anyOf": [
+						{
+							"$ref": "plan-request.schema.json#/properties/subject"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"minProperties": 1,
+			"additionalProperties": false
 		}
 	},
 	"additionalProperties": false,

@@ -308,8 +308,8 @@ test('Q2: a worker that says completed and saved nothing fails its work as refus
 	// A person claims the work. A save under no work is not a save of this work.
 	await route({ consumer: 'human' })
 	const requested = await ok(['qa', 'plan', 'ticket', '--build', 'b1'])
-	const claimed = await ok(['work', 'claim', requested.workId, '--consumer', 'ada', '--kind', 'human'])
 	await ok(['plan', 'save', 'ticket'], JSON.stringify(planBody))
+	const claimed = await ok(['work', 'claim', requested.workId, '--consumer', 'ada', '--kind', 'human'])
 	const finish = await run(['work', 'finish'], '', { CHECKMATE_WORK: claimed.token })
 	assert.equal(finish.code, 1, finish.output)
 	assert.match(finish.output, new RegExp(`No plan save for ticket is recorded under work ${requested.workId}`))
@@ -969,20 +969,21 @@ test('Two built-in qa.execute works of two runs on one instance with a reset and
 	)
 })
 
-test('Plan mode refuses a change while a run of the plan has requested or claimed execution', async ({ t }) => {
-	const { ok, run, query, route, runReady } = await prepared(t)
+test('Plan mode changes while a run has requested or claimed execution and names the pinned run', async ({ t }) => {
+	const { ok, query, route, runReady } = await prepared(t)
 	await runReady()
 	await route({ consumer: 'external', name: 'runner' })
 	const { workId } = await ok(['qa', 'execute', 'run-1'])
 	const change = ['plan', 'mode', 'ticket', 'exploratory', '--rationale', 'Explore first.']
-	const requested = await run(change)
-	assert.equal(requested.code, 1, requested.output)
-	assert.match(requested.body.reasons.join(' '), new RegExp(`open QA work ${workId}`))
+	const requested = await ok(change)
+	assert.deepEqual(requested.pinned.runs, ['run-1'])
 	await ok(['work', 'claim', workId, '--consumer', 'runner'])
-	const claimed = await run(change)
-	assert.equal(claimed.code, 1, claimed.output)
-	assert.match(claimed.body.reasons.join(' '), new RegExp(`open QA work ${workId}`))
-	assert.deepEqual(await query('SELECT mode FROM plan_modes'), [])
+	const claimed = await ok(['plan', 'mode', 'ticket', 'plan', '--rationale', 'Run the plan first.'])
+	assert.deepEqual(claimed.pinned.runs, ['run-1'])
+	assert.deepEqual(await query('SELECT mode FROM plan_modes ORDER BY rowid'), [
+		{ mode: 'exploratory' },
+		{ mode: 'plan' },
+	])
 })
 
 test('A native setup with an unknown claim refuses before probing a version or the target', async ({ t }) => {

@@ -91,7 +91,11 @@ function steps(opened: Store, workId: string) {
 }
 
 function operationOf(opened: Store, command: string) {
-	return one<{ id: string }>(opened, 'SELECT id FROM operations WHERE command = ? ORDER BY rowid DESC', command)!.id
+	return one<{ id: string }>(
+		opened,
+		"SELECT id FROM operations WHERE command = ? AND status = 'completed' ORDER BY rowid DESC",
+		command
+	)!.id
 }
 
 function noChange(opened: Store) {
@@ -241,8 +245,12 @@ test('The built-in Oracle answers an exploration question on Pi under its own wo
 	assert.match(host.answers().join('\n'), /cannot decide another wait/)
 	assert.match(host.answers().join('\n'), /Record this decision as oracle:built-in-ai-pi/)
 	assert.equal(
-		inbox(opened).gaps.some((gap) => gap.gapId === 'G1'),
-		true
+		one(
+			opened,
+			"SELECT 1 FROM decisions d JOIN operations o ON o.id = d.operation_id WHERE d.gap_id = 'G1' AND o.work_id = ?",
+			workId
+		),
+		undefined
 	)
 	assert.equal(
 		inbox(opened).gaps.some((gap) => gap.gapId === 'a1/Q1'),
@@ -1064,7 +1072,7 @@ test('A failed oracle work is not requested again: the inbox says what happened,
 })
 
 function patchGap(opened: Store, gap: object | null) {
-	const reply = patchPlan(opened, actor, { reference: 'checkout@1', patch: { gaps: { G3: gap } } })
+	const reply = patchPlan(opened, actor, { reference: 'checkout', patch: { gaps: { G3: gap } } })
 	assert.equal(reply.status, 'completed', reply.reasons.join(' '))
 }
 
@@ -1104,7 +1112,7 @@ test('A plan that changes after its approval work failed gets new approval work 
 	const before = approveKey(opened, 1)
 	const old = failed(opened, before)
 	patchGap(opened, refundLimit)
-	const after = approveKey(opened, 1)
+	const after = approveKey(opened, 2)
 	assert.notEqual(after, before)
 	assert.deepEqual(steps(opened, old), ['requested', 'claimed', 'failed', 'wait_ended'])
 	const waiting = inbox(opened).plans[0]

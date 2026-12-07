@@ -2545,6 +2545,15 @@ test('Refuse a workspace of schema version 24, without changing its database.', 
 	const path = join(workspace, '.checkmate/checkmate.db')
 	writeFileSync(path, gunzipSync(readFileSync(join(root, 'test/e2e/fixtures/workspace-plan.db.gz'))))
 	const db = new DatabaseSync(path)
+	const { value: version } = db.prepare("SELECT value FROM meta WHERE key = 'schemaVersion'").get() as {
+		value: string
+	}
+	for (const file of ['reference.md', 'design/services.md', 'design/flexible-records.md'])
+		assert.match(
+			readFileSync(join(root, 'docs', file), 'utf8'),
+			new RegExp(`schema version ${version}\\b`, 'i'),
+			file
+		)
 	const trigger = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'meta_update'").get() as { sql: string }
 	db.exec('DROP TRIGGER meta_update')
 	db.exec("UPDATE meta SET value = '24' WHERE key = 'schemaVersion'")

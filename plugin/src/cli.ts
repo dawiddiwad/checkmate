@@ -22,6 +22,7 @@ import {
 	requireCondition,
 	requireWellFormed,
 	revisionReference,
+	testAssertions,
 	validate,
 } from './contracts.ts'
 import {
@@ -998,6 +999,7 @@ const commands: Record<string, Command> = {
 							instance.instanceId,
 							instance.retired ? 'retired' : 'active',
 							instance.environment ?? '-',
+							instance.build ? `build=${instance.build}` : '-',
 							slotsText(instance),
 							{
 								preformatted: Object.entries(instance.entries)
@@ -2987,7 +2989,9 @@ function showPlan(store: Store, args: Args) {
 				['id', test.id],
 				...(fields ?? ['readiness', 'capability', 'title']).map((field) => [
 					field,
-					test[field as keyof typeof test],
+					field === 'assertions'
+						? testAssertions(test).map(({ body: _body, ...assertion }) => assertion)
+						: test[field as keyof typeof test],
 				]),
 			])
 		)
@@ -3015,7 +3019,11 @@ function testLines(test: Plan['tests'][number]) {
 		[test.id, test.readiness, test.capability, test.title],
 		[test.id, 'body', test.body],
 		...(test.steps ?? []).map((step) => [test.id, step.id, step.body]),
-		...test.assertions.map((assertion) => [`${test.id}.${assertion.id}`, assertion.checkKind, assertion.check]),
+		...testAssertions(test).map((assertion) => [
+			[test.id, assertion.stepId, assertion.id].filter(Boolean).join('.'),
+			assertion.checkKind,
+			assertion.check,
+		]),
 	]
 }
 
@@ -3041,8 +3049,8 @@ function printPlan(reply: Reply): Printed {
 			lines: tests.flatMap((test) => [
 				[test.id, ...fields.filter((field) => field !== 'assertions').map((field) => test[field])],
 				...(fields.includes('assertions')
-					? (test.assertions as Plan['tests'][number]['assertions']).map((assertion) => [
-							`${test.id}.${assertion.id}`,
+					? (test.assertions as ReturnType<typeof testAssertions>).map((assertion) => [
+							[test.id, assertion.stepId, assertion.id].filter(Boolean).join('.'),
 							assertion.checkKind,
 							assertion.check,
 						])
@@ -3250,14 +3258,15 @@ function parse(name: string, tokens: string[]) {
 			positionals.push(token)
 			continue
 		}
-		const flag = token.slice(2)
+		const hostValue = token.startsWith('--claude-arg=') ? token.slice('--claude-arg='.length) : undefined
+		const flag = hostValue === undefined ? token.slice(2) : 'claude-arg'
 		const kind = flags[flag]
 		if (!kind) throw wrong(`Unknown option ${token} for ${name}`)
 		if (kind === 'switch') {
 			args[flag] = true
 			continue
 		}
-		const next = tokens[++i]
+		const next = hostValue ?? tokens[++i]
 		if (next === undefined || (next.startsWith('--') && flag !== 'claude-arg'))
 			throw wrong(`Missing value for ${token}`)
 		if (command.prepare && typeof kind === 'object' && 'min' in kind)

@@ -1141,7 +1141,7 @@ test('Explore again keeps the preceding exploration tool and host arguments', as
 		})
 	)
 	assert.equal(settings.code, 0, settings.output)
-	const first = await start('b1', '--claude-arg', '--model', '--claude-arg', 'fixture-model')
+	const first = await start('b1', '--claude-arg=--model', '--claude-arg=fixture-model')
 	await ok('work', 'wait', first.workId, '--timeout', '60')
 	const launches = (await query("SELECT detail FROM exploration_steps WHERE step = 'start' ORDER BY position")).map(
 		({ detail }) => JSON.parse(String(detail))

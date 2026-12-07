@@ -5,6 +5,7 @@ import { recordFolders } from './record-folders.ts'
 import { explorationState } from './explorers.ts'
 import { runningExploration } from './views.ts'
 import { planClaims } from './journal.ts'
+import { decisionKinds } from './plans.ts'
 import { instanceHolds } from './leases.ts'
 import { archived, recordId } from './record-state.ts'
 import type { RecordKey } from './record-state.ts'
@@ -67,7 +68,10 @@ function requireIdle(store: Store, key: RecordKey, at: string, archiving = false
 	requireCondition(
 		!open,
 		`Work ${open?.body.workId} (${open?.body.type}) is ${open?.state.state}${open?.state.claim ? ` by ${open.state.claim.consumer}` : ''} on ${recordId(key)}.`,
-		open && `End it with ${workEndCommand(open.body)}.`
+		open &&
+			`End it with ${workEndCommand(open.body)}.${
+				open.body.type === 'oracle.answer' ? ` Accepted --kind values: ${decisionKinds.join(', ')}.` : ''
+			}`
 	)
 	const instances = instancesOf(store, key)
 	const workIds = key.kind === 'plan' ? workOnRecord(store, key, at).map(({ body }) => body.workId) : undefined

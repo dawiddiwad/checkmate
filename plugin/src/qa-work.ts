@@ -114,18 +114,18 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 	const { runId } = work.input as WorkQaExecute
 	const run = one<RunRow>(store, 'SELECT * FROM runs WHERE run_id = ?', runId)
 	requireCondition(run, `Unknown run: ${runId}.`)
+	const { request, plan } = runState(store, runId)
 	const primary: LeaseNeed = {
 		targetId: run.target_id,
 		instanceId: run.instance_id,
 		build: run.application_build,
 		testers: 1,
 		markerId: runId,
-		environmentIndex: 0,
+		marker: request.marker,
 		prepares: true,
 		reset: runProfile(store, run).reset,
-		rules: (JSON.parse(run.request) as RunRequest).leaseRules,
+		rules: request.leaseRules,
 	}
-	const { request, plan } = runState(store, runId)
 	const groups = new Map<string, LeaseNeed>()
 	for (const [index, pinned] of testEnvironments(request.defaultEnvironment, request.environments).entries()) {
 		const { profile } = targetRevision(store, pinned.targetId, pinned.targetRevision)
@@ -139,7 +139,7 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 						build: pinned.build,
 						testers: 1,
 						markerId: runId,
-						environmentIndex: index,
+						marker: `${request.marker}-env-${index}`,
 						prepares: true,
 						reset: profile.reset,
 						rules: profile.leases ?? {},

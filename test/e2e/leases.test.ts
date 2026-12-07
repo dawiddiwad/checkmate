@@ -530,13 +530,13 @@ test('L5: the oldest waiting request is decided first — a request that asks ag
 	t,
 }) => {
 	// Queue order depends only on the slot. There is no prepare hook to start or recover.
-	const { app, ok, explore, claim, granted } = await leased(t, [
+	const { ok, send, explore, claim, granted } = await leased(t, [
 		'--data',
 		'environment',
 		'--policy',
 		'The fixture keeps no records.',
 	])
-	await ok('target', 'instance', 'replace', 'shop', 'local', '--entry', `web=${app.baseUrl}`, '--slots', '1')
+	await send(JSON.stringify({ slots: 1 }), 'target', 'instance', 'edit', 'shop', 'local')
 	const a = await explore('p1')
 	const b = await explore('p2')
 	const c = await explore('p3')

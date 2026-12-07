@@ -834,7 +834,7 @@ test('Run lease briefs use the claim and instance even when a run ID resembles a
 	assert.notEqual(grant.instances[1].marker, second.grant.marker)
 	const key = { workId, claim: grant.claim, targetId: 'backoffice', instanceId: 'local' }
 	assert.match(runLeaseRules(opened, key, 'T1').join(' '), /reviewer: use leased account right/)
-	assert.match(grant.instances[1].marker, /-run-multi-env-1$/)
+	assert.equal(grant.instances[1].marker, `${grant.instances[0].marker}-env-1`)
 	assert.notEqual(grant.instances[0].marker, grant.instances[1].marker)
 })
 

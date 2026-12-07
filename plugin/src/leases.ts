@@ -15,7 +15,6 @@ import {
 	hookOwner,
 	hookSeconds,
 	markerFor,
-	runMarker,
 	openHooks,
 	owe,
 	owedCleanups,
@@ -55,7 +54,7 @@ export type LeaseNeed = {
 	build: string
 	testers: number
 	markerId: string
-	environmentIndex?: number
+	marker?: string
 	prepares: boolean
 	reset: Profile['reset']
 	rules?: Profile['leases']
@@ -1203,10 +1202,7 @@ function grantGroup(
 	operationId: string,
 	at: string
 ) {
-	const marker =
-		need.environmentIndex === undefined
-			? markerFor(store, need.markerId)
-			: runMarker(store, need.markerId, need.environmentIndex)
+	const marker = need.marker ?? markerFor(store, need.markerId)
 	const { reset } = need
 	const factory = need.prepares && reset?.owner === 'factory'
 	const prepare: FrozenPrepare | null =

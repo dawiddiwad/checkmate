@@ -1,4 +1,4 @@
-import { ownsRecordFolder } from './record-folders.ts'
+import { createRecordFolder, ownsRecordFolder } from './record-folders.ts'
 import type { Reply, Store } from './store.ts'
 import type { Actions, Exploration, Profile, Verification, WorkQaExplore } from './types.ts'
 import type { ChildContext, ChildCall, Env } from './sessions.ts'
@@ -348,6 +348,7 @@ function toolIdentity(marker: string, explorer: string) {
 
 function explorerWork(store: Store, explorationId: string, explorer: string, launch: Launch) {
 	const folder = workFolder(explorationId, explorer)
+	createRecordFolder(store.workspace, workFolder(explorationId), 'exploration')
 	mkdirSync(join(store.workspace, folder), { recursive: true })
 	const others = explorerNames(launch.explorers).filter((name) => name !== explorer)
 	const { session, dataPrefix } = launch.toolIdentities[explorer]

@@ -81,22 +81,22 @@ export function referenceParts(text: string): ReferencePart[] {
 }
 
 function linkMarkup({ href, site, label }: ReferenceLink) {
-	return html`<a class="sc-ref-link" href="${href}" title="${href}" target="_blank" rel="noopener noreferrer"
+	return html`<a class="e84-ref__link" href="${href}" title="${href}" target="_blank" rel="noopener noreferrer"
 		>${site ? html`<b>${site}</b> ` : ''}<span>${label}</span></a
 	>`
 }
 
 export function referenceChip(text: string) {
-	return html`<span class="sc-ref" data-reference
+	return html`<span class="e84-ref" data-reference
 		>${referenceParts(text).map((part) =>
-			'link' in part ? linkMarkup(part.link) : html`<span class="sc-ref-text">${part.text}</span>`
+			'link' in part ? linkMarkup(part.link) : html`<span class="e84-ref__text">${part.text}</span>`
 		)}</span
 	>`
 }
 
 export function referenceList(references: string[], label = 'References'): Html | '' {
 	if (!references.length) return ''
-	return html`<ul class="sc-refs" aria-label="${label}">
+	return html`<ul class="e84-refs" aria-label="${label}">
 		${references.map((reference) => html`<li>${referenceChip(reference)}</li>`)}
 	</ul>`
 }

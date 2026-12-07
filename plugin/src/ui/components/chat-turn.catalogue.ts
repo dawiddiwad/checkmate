@@ -21,7 +21,7 @@ const request: RequestRecord = {
 	state: 'answered',
 	sessionId: null,
 	activity: [{ at, line: 'Read the run report' }],
-	reply: '**Two** tests failed: T1 and T2.',
+	reply: '## Result\n\n**Two** tests failed: `T1` and `T2`.\n\n- T1 stops at the payment step.\n- T2 shows the wrong total.\n\n| Test | Outcome |\n| :--- | ---: |\n| T1 | failed |\n| T2 | failed |',
 	observedModels: [],
 	costUsd: 0.02,
 	costPartial: false,

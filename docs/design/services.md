@@ -11,6 +11,7 @@ A route selects a consumer for a service or work type. Requests and decisions ca
 A work envelope contains `workId`, `type`, `subject`, `input`, `cause`, `dedupeKey`, `requestedBy`, `requestedAt`, `deadlineSeconds`, and `attempts`. Its body is immutable. The work row stores its SHA-256 digest. The input schema for each type is in [the contracts directory](../../plugin/contracts/).
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'darkMode': true, 'background': '#0a0600', 'primaryColor': '#0a0600', 'primaryTextColor': '#ffb000', 'primaryBorderColor': '#ffb000', 'secondaryColor': '#1a1200', 'tertiaryColor': '#1a1200', 'lineColor': '#b37a00', 'textColor': '#b37a00', 'transitionColor': '#b37a00', 'transitionLabelColor': '#ffb000', 'labelBackgroundColor': '#0a0600', 'noteBkgColor': '#1a1200', 'noteTextColor': '#ffb000', 'noteBorderColor': '#b37a00'}}}%%
 stateDiagram-v2
   [*] --> requested
   requested --> claimed: claim

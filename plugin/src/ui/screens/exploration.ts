@@ -25,17 +25,19 @@ import {
 	testDialog,
 	testerStopOption,
 } from '../actions.ts'
-import { failureOf, phases, runsOf } from '../activity.ts'
+import { failureOf, modemLines, phases, runsOf } from '../activity.ts'
 import { formButton } from '../components/button.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { emptyLine } from '../components/empty-state.ts'
 import { evidenceList, viewLink } from '../components/evidence-viewer.ts'
+import { facts } from '../components/facts.ts'
+import { frame } from '../components/frame.ts'
 import { optionsBox } from '../components/list-row.ts'
-import { testerCard, timeline } from '../components/tester-card.ts'
+import { meter, testerCard, timeline } from '../components/tester-card.ts'
 import { downloadMenu } from '../components/menu.ts'
 import { notice } from '../components/notice.ts'
 import { crumbBar, heading } from '../components/page-heading.ts'
-import { statusMark, statusWord, wordMark } from '../components/status-mark.ts'
+import { markGlyph, markKindOf, settledWord, statusMark, statusWord, wordMark } from '../components/status-mark.ts'
 import { shownAsText } from '../evidence.ts'
 import {
 	actorField,
@@ -59,6 +61,7 @@ import {
 	waitsFor,
 } from '../permissions.ts'
 import { navigator, reviewOf } from '../review.ts'
+import { keysFrame, modemFrame } from './activity.ts'
 
 type Live = ReturnType<typeof explorationLive>
 type Question = Live['questions'][number]
@@ -68,14 +71,11 @@ function claimRow(planId: string, claim: Claim) {
 	const key = encodeURIComponent(`c:${claim.id}`)
 	return tableRow({
 		cells: [
-			html`<a class="sc-mono" href="/plans/${planId}?view=all&amp;item=${key}">${claim.id}</a>`,
+			html`<a href="/plans/${planId}?view=all&amp;item=${key}">${claim.id}</a>`,
 			statusMark({ state: claim.state }),
 			statusMark({ state: claim.severity }),
 			claim.actors.join(', '),
-			{
-				content: html`${claim.title}${claim.reason ? html`<p class="sc-help">${claim.reason}</p>` : ''}`,
-				attrs: { class: 'is-title' },
-			},
+			html`${claim.title}${claim.reason ? html`<p class="e84-field__help">${claim.reason}</p>` : ''}`,
 		],
 		attrs: {
 			id: claim.id,
@@ -89,7 +89,9 @@ function claimRow(planId: string, claim: Claim) {
 
 export function claimsTable(planId: string, claims: Claim[]) {
 	if (!claims.length)
-		return html`<p class="sc-empty is-line">No claim. Claims show here when an explorer reports a defect.</p>`
+		return html`<p class="e84-empty e84-empty--line">
+			No claim. Claims show here when an explorer reports a defect.
+		</p>`
 	return dataTable({
 		columns: ['Claim', 'State', 'Severity', 'Reporters', 'Title'],
 		rows: claims.map((claim) => claimRow(planId, claim)),
@@ -97,47 +99,62 @@ export function claimsTable(planId: string, claims: Claim[]) {
 	})
 }
 
+function linkRow({
+	key,
+	href,
+	id,
+	title,
+	end,
+	row = false,
+}: {
+	key: string
+	href: string
+	id: string
+	title: Html
+	end: Html
+	row?: boolean
+}) {
+	return html`<li data-key="${key}">
+		<a class="e84-links__row" href="${href}" ${row ? html`data-row data-label="${id}" data-href="${href}"` : ''}
+			><span class="e84-links__id">${id}</span><span class="e84-links__title">${title}</span
+			><span class="e84-links__end">${end}</span></a
+		>
+	</li>`
+}
+
 function claimLinks(planId: string, claims: Claim[]) {
 	if (!claims.length)
-		return html`<p class="sc-empty is-line">No claim. Claims show here when an explorer reports a defect.</p>`
-	return html`<ul class="sc-links">
-		${claims.map(
-			(claim) =>
-				html`<li data-key="claim:${claim.id}">
-					<a
-						class="sc-link-row"
-						href="/plans/${planId}?view=all&amp;item=${encodeURIComponent(`c:${claim.id}`)}"
-						><span class="sc-c-id">${claim.id}</span
-						><span class="sc-c-title"
-							>${claim.title}${claim.reason ? html`<span class="sc-help"> ${claim.reason}</span>` : ''}</span
-						><span class="sc-link-end"
-							>${statusMark({ state: claim.severity })} ${statusMark({ state: claim.state })}</span
-						></a
-					>
-				</li>`
+		return html`<p class="e84-empty e84-empty--line">
+			No claim. Claims show here when an explorer reports a defect.
+		</p>`
+	return html`<ul class="e84-links">
+		${claims.map((claim) =>
+			linkRow({
+				key: `claim:${claim.id}`,
+				href: `/plans/${planId}?view=all&item=${encodeURIComponent(`c:${claim.id}`)}`,
+				id: claim.id,
+				title: html`${claim.title}${claim.reason ? html`<span class="e84-field__help"> ${claim.reason}</span>` : ''}`,
+				end: html`${statusMark({ state: claim.severity })} ${statusMark({ state: claim.state })}`,
+			})
 		)}
 	</ul>`
 }
 
 export function questionsList(planId: string, questions: Question[]) {
 	if (!questions.length)
-		return html`<p class="sc-empty is-line">No question. Questions show here when an explorer asks one.</p>`
-	return html`<ul class="sc-links">
-		${questions.map(
-			(question) =>
-				html`<li data-key="question:${question.id}">
-					<a
-						class="sc-link-row"
-						data-row
-						data-label="${question.id}"
-						data-href="/plans/${planId}?view=all&amp;item=${encodeURIComponent(`q:${question.id}`)}"
-						href="/plans/${planId}?view=all&amp;item=${encodeURIComponent(`q:${question.id}`)}"
-						><span class="sc-c-id">${question.id}</span><span class="sc-c-title">${question.question}</span
-						><span class="sc-link-end"
-							>${question.blocking ? html`${statusMark({ state: 'blocking' })} ` : ''}${statusMark({ state: question.answer === null ? 'open' : 'answered' })}</span
-						></a
-					>
-				</li>`
+		return html`<p class="e84-empty e84-empty--line">
+			No question. Questions show here when an explorer asks one.
+		</p>`
+	return html`<ul class="e84-links">
+		${questions.map((question) =>
+			linkRow({
+				key: `question:${question.id}`,
+				row: true,
+				href: `/plans/${planId}?view=all&item=${encodeURIComponent(`q:${question.id}`)}`,
+				id: question.id,
+				title: html`${question.question}`,
+				end: html`${question.blocking ? html`${question.answer === null ? statusMark({ state: 'blocking' }) : settledWord({ state: 'blocking' })} ` : ''}${statusMark({ state: question.answer === null ? 'open' : 'answered' })}`,
+			})
 		)}
 	</ul>`
 }
@@ -208,33 +225,35 @@ export function explorationBanners(explorations: Listed[]) {
 
 export function explorationsTable(explorations: Listed[]) {
 	if (!explorations.length)
-		return html`<p class="sc-empty is-line">No exploration yet. Start one with <code>checkmate test</code>.</p>`
+		return html`<p class="e84-empty e84-empty--line">
+			No exploration yet. Start one with <code>checkmate test</code>.
+		</p>`
 	return dataTable({
 		columns: ['Exploration', 'State', 'Build', 'Instance', 'Level', 'Started', 'Cost'],
 		rows: [...explorations].reverse().map((item) =>
 			tableRow({
 				cells: [
-					html`<a class="sc-mono" href="/explorations/${item.explorationId}">${item.explorationId}</a>`,
+					html`<a href="/explorations/${item.explorationId}">${item.explorationId}</a>`,
 					html`${statusMark({ state: item.state })}
-					${item.reason !== null ? html`<p class="sc-help">${dataLine(item.reason, item.data)}</p>` : ''}
+					${item.reason !== null ? html`<p class="e84-field__help">${dataLine(item.reason, item.data)}</p>` : ''}
 					${
 						item.follow === 'failed' || item.follow === 'stopped' || item.follow === 'interrupted'
-							? html`<p class="sc-help">
+							? html`<p class="e84-field__help">
 									Follow-up ${item.follow}: ${dataLine(item.followReason, item.data)}
 								</p>`
 							: ''
 					}`,
-					{ content: item.build, attrs: { class: 'is-mono' } },
-					{ content: item.instanceId, attrs: { class: 'is-mono' } },
-					html`${item.level ?? html`<span class="sc-muted">none</span>`}${
+					{ content: item.build, attrs: { class: 'e84-nowrap' } },
+					{ content: item.instanceId, attrs: { class: 'e84-nowrap' } },
+					html`${item.level ?? html`<span class="e84-muted">none</span>`}${
 						item.explorers === null
 							? ''
-							: html` <span class="sc-muted">· ${plural(item.explorers, 'explorer')}</span>`
+							: html` <span class="e84-muted">· ${plural(item.explorers, 'explorer')}</span>`
 					}`,
-					{ content: time(item.startedAt), attrs: { class: 'is-muted' } },
+					{ content: time(item.startedAt), attrs: { class: 'e84-muted' } },
 					{
 						content: costText(item.costUsd, item.costPartial),
-						attrs: { class: 'is-num', title: 'Reported exploration cost' },
+						attrs: { class: 'e84-num', title: 'Reported exploration cost' },
 					},
 				],
 				attrs: {
@@ -252,7 +271,7 @@ export function explorationsTable(explorations: Listed[]) {
 type LiveExplorer = Live['explorers'][number]
 type Found = Live['found'][number]
 
-const none = html`<span class="sc-muted">–</span>`
+const none = html`<span class="e84-muted">–</span>`
 
 function explorerState(item: LiveExplorer) {
 	return item.state ? statusMark({ state: item.state }) : statusMark({ state: 'pending', label: 'not started' })
@@ -261,14 +280,14 @@ function explorerState(item: LiveExplorer) {
 function inState(item: LiveExplorer) {
 	if (item.elapsedMs === null) return ''
 	if (item.pausedAt)
-		return html`<span class="age"
+		return html`<span
 			>paused for
 			<span data-since="${item.pausedAt}">${duration(Date.now() - Date.parse(item.pausedAt))}</span></span
 		>`
 	const live = item.startedAt && (item.state === 'running' || item.state === 'given')
 	return live
-		? html`<span class="age" data-since="${item.startedAt}">${duration(item.elapsedMs)}</span>`
-		: html`<span class="age">${duration(item.elapsedMs)}</span>`
+		? html`<span data-since="${item.startedAt}">${duration(item.elapsedMs)}</span>`
+		: html`<span>${duration(item.elapsedMs)}</span>`
 }
 
 function explorationHref(explorationId: string, key: string | null) {
@@ -294,7 +313,8 @@ function workNote(live: Live) {
 function failedLine(run: Run, live: Live) {
 	if (!run.failure) return html`<strong>${run.outcome}</strong>`
 	return html`<strong>${run.failure.cause}</strong> ${run.failure.next}
-		${run.failure.detail ? html`<span class="sc-help">${run.failure.detail}</span>` : ''} ${dataLine('', live.data)}`
+		${run.failure.detail ? html`<span class="e84-field__help">${run.failure.detail}</span>` : ''}
+		${dataLine('', live.data)}`
 }
 
 function strayLines(live: Live) {
@@ -302,7 +322,7 @@ function strayLines(live: Live) {
 		.filter((item) => item.stray.length)
 		.map(
 			(item) =>
-				html`<p class="sc-help" data-key="stray-${item.explorer}">
+				html`<p class="e84-field__help" data-key="stray-${item.explorer}">
 					Workspace entries appeared outside the work folder during tester ${item.explorer}’s turns:
 					<code>${item.stray.join(', ')}</code>. Checkmate did not touch them.
 				</p>`
@@ -443,7 +463,7 @@ function testerLine(item: LiveExplorer) {
 		return item.reason
 	const busy = item.state === 'running' || item.state === 'given'
 	if (item.activity && item.activityAt)
-		return html`${item.activity} · <span class="age">${ago(item.activityAt)}</span>`
+		return html`${item.activity} · <span class="e84-muted">${ago(item.activityAt)}</span>`
 	if (item.activity) return item.activity
 	if (!busy) return 'No activity line in the record.'
 	if (item.turn === 'study') return 'In its study turn. The first activity line comes when the turn ends.'
@@ -455,7 +475,7 @@ function stepAsks(open: Permission[]) {
 		.filter((item) => !item.tester)
 		.map(
 			(item) =>
-				html`<p class="sc-help sc-asks" data-key="step-asks-${item.id}">
+				html`<p class="e84-field__help" data-key="step-asks-${item.id}">
 					<a href="${requestHref(item, null)}">Step ${item.who} asks to ${asksFor(item)}</a>
 				</p>`
 		)
@@ -472,12 +492,70 @@ function stoppableTester(live: Live, item: LiveExplorer) {
 	return live.running && live.state !== 'following' && live.path !== 'session' && item.state === 'running'
 }
 
+const testerTurns = ['study', 'test']
+
+function turnsDone(item: LiveExplorer) {
+	if (['ended', 'completed'].includes(item.state ?? '')) return testerTurns.length
+	return Math.max(0, testerTurns.indexOf(item.turn ?? ''))
+}
+
 function testerStats(live: Live, item: LiveExplorer) {
 	const raw = rawCount(live, item.explorer)
-	return [
-		inState(item) || '—',
-		`cost ${costText(item.costUsd, item.costPartial)}${raw ? ` · ${raw} not merged` : ''}`,
-	]
+	const turns = testerTurns.includes(item.turn ?? '')
+		? [
+				html`turns ${meter({ done: turnsDone(item), total: testerTurns.length })} ${turnsDone(item)} of
+				${testerTurns.length}`,
+			]
+		: []
+	return [...turns, `cost ${costText(item.costUsd, item.costPartial)}${raw ? ` · ${raw} not merged` : ''}`]
+}
+
+function testerPhase(item: LiveExplorer) {
+	const spent = inState(item)
+	if (!item.turn) return spent || '—'
+	return spent ? html`${item.turn} · ${spent}` : item.turn
+}
+
+const stepStates: Record<string, string> = {
+	running: 'e84-phase--now',
+	completed: 'e84-phase--done',
+	pending: 'e84-phase--todo',
+}
+
+function phaseRow(live: Live, row: Live['phases'][number], index: number) {
+	return {
+		id: `phase-${index}`,
+		key: `phase:${row.phase}`,
+		href: explorationHref(live.explorationId, `phase:${row.phase}`),
+		label: row.phase,
+		mark: markGlyph(markKindOf(row.state)),
+		text: row.reason ?? phaseNote(row.state),
+		meta: words(row.state),
+		current: row.state === 'running',
+		dim: markKindOf(row.state) === 'none',
+	}
+}
+
+function sessionRow(item: Listed) {
+	return tableRow({
+		attrs: {
+			class: item.state === 'completed' ? 'e84-tr--dim' : null,
+			'data-row': true,
+			'data-key': `exploration:${item.explorationId}`,
+			'data-href': `/explorations/${item.explorationId}`,
+			'data-label': item.explorationId,
+		},
+		cells: [
+			{
+				content: html`<a href="/explorations/${item.explorationId}">${item.explorationId}</a>`,
+				attrs: { class: 'e84-nowrap' },
+			},
+			statusMark({ state: item.running && item.paused ? 'paused' : item.state }),
+			html`Build <code>${item.build}</code> on
+				<code>${item.instanceId}</code>${item.reason ? `: ${item.reason}` : ''}`,
+			{ content: time(item.startedAt), attrs: { class: 'e84-muted e84-nowrap' } },
+		],
+	})
 }
 
 function explorationList(context: Context, live: Live, others: Listed[], asking: Map<string, Permission>) {
@@ -491,7 +569,7 @@ function explorationList(context: Context, live: Live, others: Listed[], asking:
 			href: asked ? requestHref(asked, from) : explorationHref(live.explorationId, `explorer:${item.explorer}`),
 			label: item.explorer,
 			mark: asked ? askingPill() : testerState(live, item),
-			phase: item.turn ?? '',
+			phase: testerPhase(item),
 			line: asked ? html`Asks to ${asksFor(asked)} · ${waitsFor(asked)}` : testerLine(item),
 			stats: testerStats(live, item),
 			options: asked
@@ -500,64 +578,37 @@ function explorationList(context: Context, live: Live, others: Listed[], asking:
 					? optionsBox([testerStopOption(live.explorationId, item.explorer, 1)])
 					: '',
 			done: ['ended', 'completed'].includes(item.state ?? ''),
+			waitsOnYou: Boolean(asked),
 			attrs: { 'data-ask': asked ? `${asked.askerId}/${asked.id}` : null },
 		})
 	})
-	const phases = timeline({
+	const steps = timeline({
 		label: 'After the testers',
-		events: live.phases.map((row, index) => ({
-			id: `phase-${index}`,
-			key: `phase:${row.phase}`,
-			href: explorationHref(live.explorationId, `phase:${row.phase}`),
-			label: row.phase,
-			mark: statusMark({ state: row.state, label: '' }),
-			text: row.reason ?? phaseNote(row.state),
-			meta: words(row.state),
-		})),
+		events: live.phases.map((row, index) => phaseRow(live, row, index)),
 	})
 	const sessions = dataTable({
 		columns: ['Session', 'State', 'Build and instance', 'Started'],
-		rows: others.map((item) =>
-			tableRow({
-				attrs: {
-					'data-row': true,
-					'data-key': `exploration:${item.explorationId}`,
-					'data-href': `/explorations/${item.explorationId}`,
-					'data-label': item.explorationId,
-				},
-				cells: [
-					{
-						content: html`<a href="/explorations/${item.explorationId}">${item.explorationId}</a>`,
-						attrs: { class: 'is-mono' },
-					},
-					statusMark({ state: item.running && item.paused ? 'paused' : item.state }),
-					{
-						content: html`Build <code>${item.build}</code> on
-							<code>${item.instanceId}</code>${item.reason ? `: ${item.reason}` : ''}`,
-						attrs: { class: 'is-title' },
-					},
-					{ content: time(item.startedAt), attrs: { class: 'is-muted' } },
-				],
-			})
-		),
+		rows: others.map(sessionRow),
 		scroll: true,
 	})
-	return html`<section class="sc-sec" aria-labelledby="testers-h">
-			<h2 class="sc-sec-h" id="testers-h">
+	return html`<section class="e84-sec" aria-labelledby="testers-h">
+			<h2 class="e84-section" id="testers-h">
 				${live.running ? 'Testers now' : 'Testers'}<b>${explorers.length}</b>
 			</h2>
-			<div class="sc-list" role="listbox" aria-label="Testers of ${live.explorationId}" data-list>
+			<div class="e84-list e84-tcards" role="listbox" aria-label="Testers of ${live.explorationId}" data-list>
 				${explorers.length ? explorers : emptyLine({ text: 'No tester has started yet.' })}
 			</div>
 		</section>
-		<section class="sc-sec" aria-labelledby="after-h">
-			<h2 class="sc-sec-h" id="after-h">After the testers<b>${live.phases.length}</b></h2>
-			${phases}
+		<section class="e84-sec" aria-labelledby="after-h">
+			<h2 class="e84-section" id="after-h">After the testers<b>${live.phases.length}</b></h2>
+			${steps}
 		</section>
 		${
 			others.length
-				? html`<section class="sc-sec" aria-labelledby="others-h">
-						<h2 class="sc-sec-h" id="others-h">Other sessions of ${live.planId}<b>${others.length}</b></h2>
+				? html`<section class="e84-sec" aria-labelledby="others-h">
+						<h2 class="e84-section" id="others-h">
+							Other sessions of ${live.planId}<b>${others.length}</b>
+						</h2>
 						${sessions}
 					</section>`
 				: ''
@@ -588,43 +639,52 @@ function foundFiles(store: Store, live: Live, entry: Found): EvidenceFile[] {
 	})
 }
 
+function foundLink(live: Live, entry: Found) {
+	if (entry.claimId)
+		return html`<a href="/plans/${live.planId}?view=all&amp;item=${encodeURIComponent(`c:${entry.claimId}`)}"
+			>${entry.claimId}</a
+		>`
+	if (entry.questionId)
+		return html`<a href="/plans/${live.planId}?view=all&amp;item=${encodeURIComponent(`q:${entry.questionId}`)}"
+			>${entry.questionId}</a
+		>`
+	return ''
+}
+
 function foundRow(store: Store, live: Live, entry: Found) {
-	const link = entry.claimId
-		? html`<a
-				class="sc-mono"
-				href="/plans/${live.planId}?view=all&amp;item=${encodeURIComponent(`c:${entry.claimId}`)}"
-				>${entry.claimId}</a
-			>`
-		: entry.questionId
-			? html`<a
-					class="sc-mono"
-					href="/plans/${live.planId}?view=all&amp;item=${encodeURIComponent(`q:${entry.questionId}`)}"
-					>${entry.questionId}</a
-				>`
-			: ''
+	const link = foundLink(live, entry)
 	const marker = entry.merged
 		? html`${statusMark({ state: 'completed', label: 'merged' })}${link ? html` into ${link}` : ''}`
 		: statusMark({ state: 'pending', label: `${entry.kind}, not merged` })
-	return html`<li class="found${entry.merged ? '' : ' raw'}" data-key="${entry.merged ? 'found' : 'raw'}:${entry.id}">
-		<div class="found-h">
-			<span class="sc-mono">${entry.id}</span>
+	return html`<li
+		class="e84-found__item${entry.merged ? '' : ' e84-found__item--raw'}"
+		data-key="${entry.merged ? 'found' : 'raw'}:${entry.id}"
+	>
+		<div class="e84-found__head">
+			<span class="e84-found__id">${entry.id}</span>
 			${entry.severity ? statusMark({ state: entry.severity }) : entry.blocking ? statusMark({ state: 'blocking' }) : ''}
-			${marker}
+			· ${marker}
 		</div>
-		<p>${entry.text}</p>
+		<p class="e84-found__text">${entry.text}</p>
 		${evidenceList(foundFiles(store, live, entry))}
 	</li>`
 }
 
+function subHeading(id: string, title: Html | string, count?: number) {
+	return html`<h3 class="e84-section e84-section--sub" id="${id}">
+		${title}${count === undefined ? '' : html`<b>${count}</b>`}
+	</h3>`
+}
+
 function rawSection(store: Store, live: Live, entries: Found[]) {
 	if (!entries.length) return ''
-	return html`<section class="raw-box" aria-labelledby="unmerged-title" data-key="unmerged">
-		<h3 class="sc-card-h" id="unmerged-title">Not merged yet <span class="sc-count-n">${entries.length}</span></h3>
-		<p class="sc-help">
+	return html`<section class="e84-sec" aria-labelledby="unmerged-title" data-key="unmerged">
+		${subHeading('unmerged-title', 'Not merged yet', entries.length)}
+		<p class="e84-note">
 			These are the raw questions and defects of single explorers. They can change before the exploration is
 			completed. Needs you and the plan page do not show them.
 		</p>
-		<ul class="found-list">
+		<ul class="e84-found">
 			${entries.map((entry) => foundRow(store, live, entry))}
 		</ul>
 	</section>`
@@ -642,7 +702,7 @@ function fileOpeners(live: Live, item: LiveExplorer) {
 
 function savedFiles(store: Store, live: Live, item: LiveExplorer) {
 	if (!item.files.length)
-		return html`<p class="sc-empty is-line">
+		return html`<p class="e84-empty e84-empty--line">
 			${live.running ? 'The files show when the explorer ends.' : 'The record keeps no file of this explorer.'}
 		</p>`
 	const texts = explorationReport(store, live.explorationId).files
@@ -663,87 +723,100 @@ function savedFiles(store: Store, live: Live, item: LiveExplorer) {
 	)
 }
 
-function summaryDetail(store: Store, live: Live, crumbs: Html, options: Html | '') {
+function summaryDetail(store: Store, live: Live, options: Html | '') {
 	const merged = live.state === 'completed' || live.claims.length + live.questions.length > 0
 	const files = live.explorers.flatMap((item) =>
 		fileOpeners(live, item).map(
-			(file) => html`<li>${item.explorer}: ${viewLink(file.opener, file.label, undefined, 'tap')}</li>`
+			(file) => html`<li>${item.explorer}: ${viewLink(file.opener, file.label, undefined, '')}</li>`
 		)
 	)
-	return html`${crumbs} ${options} ${rawSection(store, live, live.unmerged)}
-		<section aria-labelledby="claims-title">
-			<h3 class="sc-card-h" id="claims-title">Claims <span class="sc-count-n">${live.claims.length}</span></h3>
-			${merged ? claimLinks(live.planId, live.claims) : html`<p class="sc-empty is-line">The claims show when the exploration is completed.</p>`}
+	return html`${options} ${rawSection(store, live, live.unmerged)}
+		<section class="e84-sec" aria-labelledby="claims-title">
+			${subHeading('claims-title', 'Claims', live.claims.length)}
+			${merged ? claimLinks(live.planId, live.claims) : html`<p class="e84-empty e84-empty--line">The claims show when the exploration is completed.</p>`}
 		</section>
-		<section aria-labelledby="questions-title">
-			<h3 class="sc-card-h" id="questions-title">
-				Questions <span class="sc-count-n">${live.questions.length}</span>
-			</h3>
+		<section class="e84-sec" aria-labelledby="questions-title">
+			${subHeading('questions-title', 'Questions', live.questions.length)}
 			${
 				merged
 					? questionsList(live.planId, live.questions)
-					: html`<p class="sc-empty is-line">The merged questions show when the exploration is completed.</p>`
+					: html`<p class="e84-empty e84-empty--line">
+							The merged questions show when the exploration is completed.
+						</p>`
 			}
 		</section>
 		${
 			files.length
-				? html`<section aria-labelledby="files-title">
-						<h3 class="sc-card-h" id="files-title">Saved files</h3>
-						<ul class="sc-plain">
+				? html`<section class="e84-sec" aria-labelledby="files-title">
+						${subHeading('files-title', 'Saved files')}
+						<ul class="e84-files">
 							${files}
 						</ul>
 					</section>`
 				: ''
 		}
-		<div class="sc-row-btns">
+		<div class="e84-actions">
 			${downloadMenu({ label: 'Download report', base: `/explorations/${live.explorationId}/export`, note: 'The record of this exploration.', formats: ['md', 'json'] })}
 		</div>`
 }
 
-function explorerDetail(store: Store, live: Live, item: LiveExplorer, crumbs: Html) {
+function optionList(items: Array<{ option: Html; help: string }>) {
+	return html`<ul class="e84-options e84-optlist">
+		${items.map(
+			(item) =>
+				html`<li class="e84-optlist__item">
+					${item.option}<span class="e84-optlist__why">${item.help}</span>
+				</li>`
+		)}
+	</ul>`
+}
+
+function explorerFacts(live: Live, item: LiveExplorer) {
+	return facts({
+		rows: [
+			['Model', item.model ? html`<code>${item.model}</code>` : false],
+			['Reported cost', costText(item.costUsd, item.costPartial)],
+			[live.path === 'session' ? 'Step' : 'Turn', item.turn ?? none],
+			[live.path === 'session' ? 'Since' : 'Started', item.startedAt ? time(item.startedAt) : none],
+			['Last activity', item.activity ?? none],
+			[
+				'Record',
+				item.recorded
+					? html`${statusMark({ state: item.recorded })} ${plural(item.saved, 'entry', 'entries')}`
+					: none,
+			],
+		],
+	})
+}
+
+function explorerDetail(store: Store, live: Live, item: LiveExplorer) {
 	const found = live.found.filter((entry) => entry.explorer === item.explorer)
-	return html`${crumbs}
-		<h2 class="sc-sec-h">Explorer ${item.explorer}</h2>
-		<p class="sc-h-meta">${explorerState(item)} ${inState(item)}</p>
-		${['failed', 'operational_error'].includes(item.state ?? '') && item.reason ? html`<div class="sc-notice is-error" role="alert"><strong>Tester failed.</strong> ${Array.isArray(item.reason) ? item.reason.join(' ') : item.reason} ${item.hint ? html`<p>${item.hint}</p>` : ''}</div>` : ''}
-		<dl class="sc-facts">
-			${
-				item.model
-					? html`
-							<dt>Model</dt>
-							<dd><code>${item.model}</code></dd>
-						`
-					: ''
-			}
-
-			<dt>Reported cost</dt>
-			<dd>${costText(item.costUsd, item.costPartial)}</dd>
-
-			<dt>${live.path === 'session' ? 'Step' : 'Turn'}</dt>
-			<dd>${item.turn ?? none}</dd>
-
-			<dt>${live.path === 'session' ? 'Since' : 'Started'}</dt>
-			<dd>${item.startedAt ? time(item.startedAt) : none}</dd>
-
-			<dt>Last activity</dt>
-			<dd>${item.activity ?? none}</dd>
-
-			<dt>Record</dt>
-			<dd>
-				${item.recorded ? html`${statusMark({ state: item.recorded })} ${plural(item.saved, 'entry', 'entries')}` : none}
-			</dd>
-		</dl>
+	const merged = found.filter((entry) => entry.merged)
+	return html`<h2 class="e84-section">Explorer ${item.explorer}</h2>
+		<p class="e84-statline">${explorerState(item)} ${inState(item)}</p>
+		${
+			['failed', 'operational_error'].includes(item.state ?? '') && item.reason
+				? html`<div class="e84-notice e84-notice--error" role="alert">
+						<span class="e84-notice__mark" aria-hidden="true"></span
+						><span class="e84-notice__text"
+							><strong>Tester failed.</strong>
+							${Array.isArray(item.reason) ? item.reason.join(' ') : item.reason}
+							${item.hint ? html`<p>${item.hint}</p>` : ''}</span
+						>
+					</div>`
+				: ''
+		}
+		${explorerFacts(live, item)}
 		${
 			stoppableTester(live, item)
-				? html`<section aria-labelledby="options-title" data-key="options:${item.explorer}">
-						<h3 class="sc-card-h" id="options-title">Options</h3>
-						<ul class="sc-ask-list">
-							<li>
-								${testerStopOption(live.explorationId, item.explorer, 1)}<span class="sc-help"
-									>Ends this tester. The other testers go on.</span
-								>
-							</li>
-						</ul>
+				? html`<section class="e84-sec" aria-labelledby="options-title" data-key="options:${item.explorer}">
+						${subHeading('options-title', 'Options')}
+						${optionList([
+							{
+								option: testerStopOption(live.explorationId, item.explorer, 1),
+								help: 'Ends this tester. The other testers go on.',
+							},
+						])}
 					</section>`
 				: ''
 		}
@@ -752,31 +825,27 @@ function explorerDetail(store: Store, live: Live, item: LiveExplorer, crumbs: Ht
 			live,
 			found.filter((entry) => !entry.merged)
 		)}
-		<section aria-labelledby="found-title">
-			<h3 class="sc-card-h" id="found-title">
-				Merged <span class="sc-count-n">${found.filter((entry) => entry.merged).length}</span>
-			</h3>
+		<section class="e84-sec" aria-labelledby="found-title">
+			${subHeading('found-title', 'Merged', merged.length)}
 			${
-				found.some((entry) => entry.merged)
-					? html`<ul class="found-list">
-							${found.filter((entry) => entry.merged).map((entry) => foundRow(store, live, entry))}
+				merged.length
+					? html`<ul class="e84-found">
+							${merged.map((entry) => foundRow(store, live, entry))}
 						</ul>`
-					: html`<p class="sc-empty is-line">No entry of ${item.explorer} is merged yet.</p>`
+					: html`<p class="e84-empty e84-empty--line">No entry of ${item.explorer} is merged yet.</p>`
 			}
 		</section>
-		<section aria-labelledby="saved-title">
-			<h3 class="sc-card-h" id="saved-title">Saved files</h3>
-			${savedFiles(store, live, item)}
+		<section class="e84-sec" aria-labelledby="saved-title">
+			${subHeading('saved-title', 'Saved files')} ${savedFiles(store, live, item)}
 		</section>`
 }
 
-function phaseDetail(live: Live, row: Live['phases'][number], crumbs: Html) {
+function phaseDetail(live: Live, row: Live['phases'][number]) {
 	const failed = row.state === 'failed' || row.state === 'stopped'
-	return html`${crumbs}
-		<h2 class="sc-sec-h">Phase ${row.phase}</h2>
-		<p class="sc-h-meta">${statusMark({ state: row.state })}</p>
-		<p>${row.reason ?? phaseNote(row.state)}</p>
-		${failed ? html`<p class="sc-help">${dataLine(null, live.data)}</p>` : ''}`
+	return html`<h2 class="e84-section">Phase ${row.phase}</h2>
+		<p class="e84-statline">${statusMark({ state: row.state })}</p>
+		<p class="e84-prose">${row.reason ?? phaseNote(row.state)}</p>
+		${failed ? html`<p class="e84-field__help">${dataLine(null, live.data)}</p>` : ''}`
 }
 
 function timeLine(live: Live, run: Run) {
@@ -784,6 +853,12 @@ function timeLine(live: Live, run: Run) {
 	if (live.running || !run.endedAt) return started
 	const took = duration(Date.parse(run.endedAt) - Date.parse(run.startedAt))
 	return html`${started}, ended ${ago(run.endedAt)}, took ${took}`
+}
+
+function phaseStep(phase: string, state: string, label: Html | string) {
+	return html`<li class="e84-phase ${stepStates[state] ?? 'e84-phase--todo'}" data-phase="${phase}">
+		${statusWord({ state, label })}
+	</li>`
 }
 
 function phaseStrip(live: Live, run: Run) {
@@ -794,18 +869,15 @@ function phaseStrip(live: Live, run: Run) {
 		live.running && run.phase
 			? phases.map((phase) =>
 					phase === run.phase
-						? html`<li aria-current="step" data-phase="${phase}">
+						? html`<li class="e84-phase e84-phase--now" aria-current="step" data-phase="${phase}">
 								${statusMark({ state: 'running', label: phase })}
 							</li>`
-						: html`<li data-phase="${phase}">${statusWord({ state: 'not_started', label: phase })}</li>`
+						: phaseStep(phase, 'not_started', phase)
 				)
-			: live.phases.map(
-					(row) =>
-						html`<li data-phase="${row.phase}">${statusWord({ state: row.state, label: row.phase })}</li>`
-				)
+			: live.phases.map((row) => phaseStep(row.phase, row.state, row.phase))
 	return html`<div data-region="exploration-state">
-		<ol class="sc-phases" aria-label="Phases of ${live.explorationId}">
-			<li>${state}</li>
+		<ol class="e84-phases" aria-label="Phases of ${live.explorationId}">
+			<li class="e84-phase e84-phase--now">${state}</li>
 			${steps}
 		</ol>
 	</div>`
@@ -833,11 +905,8 @@ function runOptions(live: Live, run: Run, others: Listed[]) {
 			: []),
 	]
 	if (!items.length) return ''
-	return html`<section aria-labelledby="run-options-title" data-key="options:run">
-		<h3 class="sc-card-h" id="run-options-title">Options</h3>
-		<ul class="sc-ask-list">
-			${items.map((item) => html`<li>${item.option}<span class="sc-help">${item.help}</span></li>`)}
-		</ul>
+	return html`<section class="e84-sec" aria-labelledby="run-options-title" data-key="options:run">
+		${subHeading('run-options-title', 'Options')} ${optionList(items)}
 	</section>`
 }
 
@@ -866,8 +935,8 @@ function runActions(
 		instance: live.instanceId,
 	}
 	return {
-		buttons: html`<div class="sc-h-act" data-region="exploration-actions">
-			<div class="sc-tools" data-actions>
+		buttons: html`<div data-region="exploration-actions">
+			<div class="e84-actions" data-actions>
 				${stoppable ? stopButton(live.explorationId) : ''}
 				${again ? testButton(live.planId, 'Test build… again', values) : ''}
 			</div>
@@ -878,6 +947,44 @@ function runActions(
 			${again ? testDialog(context, live.planId, values, workspaceBuild, asList(choice)) : ''}
 		</div>`,
 	}
+}
+
+function spentTime(live: Live, run: Run) {
+	if (live.running)
+		return html`<span data-since="${run.startedAt}">${duration(Date.now() - Date.parse(run.startedAt))}</span>`
+	return run.endedAt ? duration(Date.parse(run.endedAt) - Date.parse(run.startedAt)) : '—'
+}
+
+const testerKeys: Array<[string, string]> = [
+	['↑↓', 'testers'],
+	['↵', 'open'],
+	['1', 'stop tester'],
+	['/', 'find'],
+	['?', 'keys'],
+]
+
+function explorationSide(store: Store, live: Live, run: Run) {
+	return html`<aside class="e84-col e84-col--side e84-col--end" aria-label="Modem of ${live.explorationId}">
+		${modemFrame({
+			explorationId: live.explorationId,
+			lines: modemLines(explorationEvents(store, live.explorationId)),
+			region: 'exploration-modem',
+		})}
+		${frame({
+			title: `Exploration ${live.explorationId}`,
+			body: facts({
+				rows: [
+					['Phase', run.phase ?? live.phase ?? words(live.state)],
+					['Level', live.level ?? 'none'],
+					['Time', spentTime(live, run)],
+					['Cost', costText(live.costUsd, live.costPartial)],
+					['Testers', String(live.explorers.length)],
+				],
+			}),
+			attrs: { 'data-region': 'exploration-facts' },
+		})}
+		${keysFrame(testerKeys)}
+	</aside>`
 }
 
 export function explorationPage(
@@ -908,13 +1015,14 @@ export function explorationPage(
 		instanceChoice(store, live.planId)
 	)
 	const detail = explorer
-		? explorerDetail(store, live, explorer, html``)
+		? explorerDetail(store, live, explorer)
 		: phase
-			? phaseDetail(live, phase, html``)
-			: summaryDetail(store, live, html``, runOptions(live, run, others))
+			? phaseDetail(live, phase)
+			: summaryDetail(store, live, runOptions(live, run, others))
 	return {
 		viewer: true,
 		title: label ? `${explorationId} · ${label}` : `${title} · ${explorationId}`,
+		frame: `${live.planId}\\${title}${label ? `\\${label}` : ''}`,
 		section: 'home',
 		subjects: [`exploration:${explorationId}`, `plan:${live.planId}`, leasesSubject],
 		crumbs: [
@@ -925,43 +1033,39 @@ export function explorationPage(
 		],
 		back: label ? `/explorations/${explorationId}` : `/plans/${live.planId}?nav=testers`,
 		nav: navigator(review, 'testers', explorationId),
-		body: html`<header class="sc-h">
-				<div class="sc-h-text" data-region="exploration-head">
-					${crumbBar({
-						crumbs: [
-							[live.planId, `/plans/${live.planId}`],
-							[review.target, null],
-						],
-					})}
-					<h1>${title}</h1>
-					<p>
-						Session ${explorationId} on build ${live.build} · ${live.instanceId} ·
-						${live.level ?? 'no level'} ·
-						${timeLine(live, run)}${live.costUsd === null ? '' : ` · total cost ${costText(live.costUsd, live.costPartial)}`}.
-						${live.goal}
-					</p>
-				</div>
-				${actions.buttons}
+		side: explorationSide(store, live, run),
+		body: html`<header class="e84-xhead" data-region="exploration-head">
+				${crumbBar({
+					crumbs: [
+						[live.planId, `/plans/${live.planId}`],
+						[review.target, null],
+					],
+				})}
+				<p class="e84-lede">
+					Session ${explorationId} on build ${live.build} · ${live.instanceId} · ${live.level ?? 'no level'} ·
+					${timeLine(live, run)}${live.costUsd === null ? '' : ` · total cost ${costText(live.costUsd, live.costPartial)}`}.
+					${live.goal}
+				</p>
 			</header>
-			${phaseStrip(live, run)}
+			${actions.buttons} ${phaseStrip(live, run)}
 			<div data-region="exploration-banner">
 				${stateLine(store, live, run, leaseWaitOf(store, explorationId))}${strayLines(live)}${stepAsks(open)}${rulesLines(permissionRules(store, explorationId))}
 				${live.warnings.map((warning) => notice({ kind: 'warn', content: warning }))}
 			</div>
 			${actions.dialogs}
-			<div class="sc-stack is-loose" data-region="exploration-list">
+			<div class="e84-stack" data-region="exploration-list">
 				${explorationList(context, live, others, asking)}
 			</div>
 			<div data-region="permission-history">
 				${permissionHistory(store, explorationId, params, historyFrom(explorationId, params))}
 			</div>
 			<section
-				class="sc-detail"
+				class="e84-sec"
 				aria-label="${label ?? 'Overview'}"
 				data-region="exploration-detail"
 				data-key="detail:${label ? asked : 'summary'}"
 			>
-				<h2 class="sc-sec-h">${label ? (explorer ? `Tester ${label}` : `Phase ${label}`) : 'Overview'}</h2>
+				<h2 class="e84-section">${label ? (explorer ? `Tester ${label}` : `Phase ${label}`) : 'Overview'}</h2>
 				${detail}
 			</section>`,
 	}
@@ -996,7 +1100,10 @@ export function explorerFilePage(
 			<p>
 				<a href="/explorations/${explorationId}">Exploration ${explorationId}</a> · ${plural(file.size, 'byte')}
 			</p>
-			<section class="sc-card" aria-label="${name}"><pre class="report">${file.text}</pre></section>`,
+			<section class="e84-code" aria-label="${name}">
+				<div class="e84-code__bar"><span>${name}</span></div>
+				<pre class="e84-code__pre e84-code__pre--wrap" tabindex="0">${file.text}</pre>
+			</section>`,
 	}
 }
 
@@ -1030,8 +1137,8 @@ export function questionPage(
 				)
 			: recordPanel(
 					'Answer',
-					html`<blockquote>${question.answer}</blockquote>
-						<p class="sc-help">By ${question.answerActor}</p>`
+					html`<blockquote class="e84-prose">${question.answer}</blockquote>
+						<p class="e84-field__help">By ${question.answerActor}</p>`
 				)
 	return {
 		title: `${report.planId} · ${question.id}`,
@@ -1054,6 +1161,29 @@ export function questionPage(
 	}
 }
 
+function decisionPanel(context: Context, explorationId: string, claim: Claim, shown: FormState) {
+	if (claim.decision)
+		return recordPanel(
+			'Decision',
+			html`<div>${messages(shown)}</div>
+				<p class="e84-decide__subject">${statusMark({ state: claim.state })} ${claim.id}</p>
+				<p class="e84-field__help">By ${claim.decision.actor}. Rationale: ${claim.decision.rationale}</p>
+				${keptText(shown)}`
+		)
+	return html`<section class="e84-card e84-decide" id="decide" aria-labelledby="decide-title" data-region="decision">
+		<h2 class="e84-card__title" id="decide-title">Decision</h2>
+		<p class="e84-decide__subject">Is ${claim.id} a defect?</p>
+		<div>${messages(shown)}</div>
+		<form method="post" action="/explorations/${explorationId}/claims/${claim.id}" class="e84-form">
+			${hidden(context, '')} ${actorField(context, shown)} ${rationaleField(shown, 'Why do you decide this?')}
+			<div class="e84-actions">
+				${formButton({ label: 'Accept as a defect', emphasis: 'primary', attrs: { name: 'verdict', value: 'approved' } })}
+				${formButton({ label: 'Reject', attrs: { name: 'verdict', value: 'rejected' } })}
+			</div>
+		</form>
+	</section>`
+}
+
 export function claimPage(
 	store: Store,
 	context: Context,
@@ -1065,27 +1195,6 @@ export function claimPage(
 	const claim = report.claims.find((item) => item.id === claimId)
 	if (!claim) throw new Error(`Unknown claim ${claimId} in ${explorationId}`)
 	const shown = state ?? emptyState()
-	const panel = claim.decision
-		? recordPanel(
-				'Decision',
-				html`<div>${messages(shown)}</div>
-					<p class="subj">${statusMark({ state: claim.state })} ${claim.id}</p>
-					<p class="sc-help">By ${claim.decision.actor}. Rationale: ${claim.decision.rationale}</p>
-					${keptText(shown)}`
-			)
-		: html`<section class="sc-card decision" id="decide" aria-labelledby="decide-title" data-region="decision">
-				<h2 class="sc-card-h" id="decide-title">Decision</h2>
-				<p class="subj">Is ${claim.id} a defect?</p>
-				<div>${messages(shown)}</div>
-				<form method="post" action="/explorations/${explorationId}/claims/${claim.id}" class="sc-form">
-					${hidden(context, '')} ${actorField(context, shown)}
-					${rationaleField(shown, 'Why do you decide this?')}
-					<div class="sc-row-btns">
-						${formButton({ label: 'Accept as a defect', emphasis: 'primary', attrs: { name: 'verdict', value: 'approved' } })}
-						${formButton({ label: 'Reject', attrs: { name: 'verdict', value: 'rejected' } })}
-					</div>
-				</form>
-			</section>`
 	const steps = [claim.steps ?? []].flat()
 	return {
 		title: `${report.planId} · ${claim.id}`,
@@ -1098,36 +1207,36 @@ export function claimPage(
 		],
 		subjects: [`exploration:${explorationId}`, 'inbox'],
 		body: html`${heading({ title: html`${report.planId} · ${claim.id}`, sub: claim.title, meta: html`${statusMark({ state: claim.state })} ${statusMark({ state: claim.severity })}` })}
-			<div class="sc-split">
-				<section class="sc-card" aria-labelledby="claim-title">
-					<h2 class="sc-card-h" id="claim-title">Claim</h2>
+			<div class="e84-split">
+				<section class="e84-card" aria-labelledby="claim-title">
+					<h2 class="e84-card__title" id="claim-title">Claim</h2>
 					<p>
 						<a href="/plans/${report.planId}">Plan ${report.planId}</a> ·
 						<a href="/explorations/${explorationId}">Exploration ${explorationId}</a> · build ${claim.build}
 					</p>
-					<div class="sc-compare">
-						<div>
-							<span class="sc-kicker">Expected</span>
-							<p>${claim.expected}</p>
+					<div class="e84-compare">
+						<div class="e84-compare__side">
+							<span class="e84-compare__label">Expected</span>
+							<p class="e84-compare__text">${claim.expected}</p>
 						</div>
-						<div>
-							<span class="sc-kicker">Actual</span>
-							<p>${claim.actual}</p>
+						<div class="e84-compare__side">
+							<span class="e84-compare__label">Actual</span>
+							<p class="e84-compare__text">${claim.actual}</p>
 						</div>
 					</div>
 					${
 						steps.length
-							? html`<span class="sc-kicker">Steps</span>
-									<ol class="sc-steps">
+							? html`<span class="e84-muted">Steps</span>
+									<ol class="e84-steps">
 										${steps.map((step) => html`<li>${step}</li>`)}
 									</ol>`
 							: ''
 					}
-					<p class="sc-label">Evidence</p>
+					<p class="e84-field__label">Evidence</p>
 					${claimEvidenceList(store, report.planId, claim)}
-					<p class="sc-help">Reported by ${claim.actors.join(', ')}. ${claim.reason ?? ''}</p>
+					<p class="e84-field__help">Reported by ${claim.actors.join(', ')}. ${claim.reason ?? ''}</p>
 				</section>
-				${panel}
+				${decisionPanel(context, explorationId, claim, shown)}
 			</div>`,
 	}
 }

@@ -8,7 +8,6 @@ import type { Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
 import { listEditor, listItem } from '../components/list-editor.ts'
 import { notice } from '../components/notice.ts'
-import { heading } from '../components/page-heading.ts'
 import { jumpLinks } from '../components/tabs.ts'
 import { html, short } from '../html.ts'
 import { pathCheck, pathField, pathSelect, recordForm } from '../record-form.ts'
@@ -28,7 +27,7 @@ function entryItem(at: string, entry: EntryPoint | null) {
 		noun: 'entry point',
 		title: entry ? entry.name : 'New entry point',
 		base: entry ?? undefined,
-		body: html`<div class="sc-list-ed-fields">
+		body: html`<div class="e84-list-ed__fields">
 			${pathField({ id: `${at}-name`, label: 'Name', path: 'name', value: entry?.name, required: true })}
 			${pathSelect({ id: `${at}-kind`, label: 'Kind', path: 'kind', value: entry?.kind ?? 'url', options: options(['url', 'command', 'value']) })}
 			${pathField({ id: `${at}-purpose`, label: 'Purpose', path: 'purpose', value: entry?.purpose, required: true })}
@@ -41,7 +40,7 @@ function toolItem(at: string, tool: Tool | null) {
 		noun: 'tool',
 		title: tool ? tool.name : 'New tool',
 		base: tool ?? { reachable: false },
-		body: html`<div class="sc-list-ed-fields">
+		body: html`<div class="e84-list-ed__fields">
 				${pathField({ id: `${at}-name`, label: 'Name', path: 'name', value: tool?.name, required: true })}
 				${pathSelect({ id: `${at}-kind`, label: 'Kind', path: 'kind', value: tool?.kind ?? 'cli', options: options(['cli', 'mcp', 'skill']) })}
 				${pathField({ id: `${at}-version`, label: 'Version', path: 'version', value: tool?.version })}
@@ -56,7 +55,7 @@ function leaseItem(at: string, rule: LeaseRule | null) {
 	return listItem({
 		noun: 'lease rule',
 		title: rule ? rule.kind : 'New lease rule',
-		body: html`<div class="sc-list-ed-fields">
+		body: html`<div class="e84-list-ed__fields">
 			${pathField({ id: `${at}-kind`, label: 'Resource kind', path: 'kind', value: rule?.kind, required: true, help: 'For example account.' })}
 			${pathSelect({ id: `${at}-per`, label: 'One for each', path: 'per', value: rule?.per ?? 'work', options: options(['work', 'tester']) })}
 			${pathField({ id: `${at}-max`, label: 'Longest hold (seconds)', path: 'maxSeconds', type: 'int', value: rule?.maxSeconds })}
@@ -68,9 +67,9 @@ function leaseItem(at: string, rule: LeaseRule | null) {
 function profileForm(context: Context, targetId: string, revision: number, sha256: string, profile: Profile) {
 	const approvals = profile.approvals ?? { plan: 'required', result: 'required' }
 	const leases = Object.entries(profile.leases ?? {}).map(([kind, rule]) => ({ kind, ...rule }))
-	const body = html`<section aria-labelledby="edit-profile">
-			<h2 id="edit-profile">Profile</h2>
-			<div class="sc-list-ed-fields">
+	const body = html`<section class="e84-sec" aria-labelledby="edit-profile">
+			<h2 class="e84-section" id="edit-profile">Profile</h2>
+			<div class="e84-list-ed__fields">
 				${pathField({ id: 'profile-capabilities', label: 'Capabilities', path: 'capabilities', type: 'words', value: profile.capabilities.join(', '), required: true })}
 				${pathField({ id: 'profile-operations', label: 'Allowed operations', path: 'allowedOperations', type: 'words', value: profile.allowedOperations.join(', '), required: true })}
 				${pathSelect({ id: 'profile-auth', label: 'Authentication', path: 'authentication.kind', value: profile.authentication.kind, options: options(['none', 'environment', 'browser_session']) })}
@@ -91,21 +90,21 @@ function profileForm(context: Context, targetId: string, revision: number, sha25
 			${pathField({ id: 'profile-cleanup', label: 'Cleanup', path: 'cleanup', value: profile.cleanup, rows: 2, required: true })}
 			${pathCheck({ id: 'profile-ready', label: 'Ready for live execution', path: 'readyForLiveExecution', checked: profile.readyForLiveExecution })}
 		</section>
-		<section aria-labelledby="edit-entry-points">
-			<h2 id="edit-entry-points">Entry points</h2>
+		<section class="e84-sec" aria-labelledby="edit-entry-points">
+			<h2 class="e84-section" id="edit-entry-points">Entry points</h2>
 			${listEditor({ name: 'entryPoints', label: 'Entry points', add: 'Add entry point', items: profile.entryPoints.map((entry, i) => entryItem(`entry-${i}`, entry)), template: entryItem('entry-__i__', null) })}
 		</section>
-		<section aria-labelledby="edit-tools">
-			<h2 id="edit-tools">Tools</h2>
+		<section class="e84-sec" aria-labelledby="edit-tools">
+			<h2 class="e84-section" id="edit-tools">Tools</h2>
 			${listEditor({ name: 'tools', label: 'Tools', add: 'Add tool', items: profile.tools.map((tool, i) => toolItem(`tool-${i}`, tool)), template: toolItem('tool-__i__', null) })}
 		</section>
-		<section aria-labelledby="edit-leases">
-			<h2 id="edit-leases">Lease rules</h2>
+		<section class="e84-sec" aria-labelledby="edit-leases">
+			<h2 class="e84-section" id="edit-leases">Lease rules</h2>
 			${listEditor({ name: 'leases', label: 'Lease rules', add: 'Add lease rule', keyBy: 'kind', help: 'The resources that each work or tester holds while it tests.', items: leases.map((rule, i) => leaseItem(`lease-${i}`, rule)), template: leaseItem('lease-__i__', null) })}
 		</section>
-		<section aria-labelledby="edit-reset">
-			<h2 id="edit-reset">Reset</h2>
-			<div class="sc-list-ed-fields">
+		<section class="e84-sec" aria-labelledby="edit-reset">
+			<h2 class="e84-section" id="edit-reset">Reset</h2>
+			<div class="e84-list-ed__fields">
 				${pathSelect({ id: 'reset-owner', label: 'Reset owner', path: 'reset.owner', value: profile.reset?.owner ?? '', options: [['', 'no reset'], ...options(['checkmate', 'environment', 'isolation', 'factory'])] })}
 				${pathField({ id: 'reset-timeout', label: 'Timeout (seconds)', path: 'reset.timeoutSeconds', type: 'int', value: profile.reset?.timeoutSeconds })}
 			</div>
@@ -143,10 +142,10 @@ function resourceForm(context: Context, resource: ResourceRecord) {
 			resourceId: resource.resourceId,
 		},
 		next: `/settings/targets/${resource.targetId}#instance-${resource.instanceId}`,
-		body: html`<h4 class="sc-mono">
+		body: html`<h4 class="e84-list-ed__title">
 				${resource.kind} ${resource.resourceId}${resource.retired ? ' · retired' : ''}
 			</h4>
-			<div class="sc-list-ed-fields">
+			<div class="e84-list-ed__fields">
 				${pathField({ id: `${id}-kind`, label: 'Kind', path: 'kind', value: resource.kind, required: true, help: 'A new kind or ID renames the resource.' })}
 				${pathField({ id: `${id}-id`, label: 'Resource ID', path: 'resourceId', value: resource.resourceId, required: true })}
 			</div>
@@ -177,7 +176,7 @@ function instanceForm(context: Context, profile: Profile, instance: InstanceReco
 		input: { targetId: profile.targetId, instanceId: instance.instanceId },
 		base,
 		next: `/settings/targets/${profile.targetId}#instance-${instance.instanceId}`,
-		body: html`<div class="sc-list-ed-fields">
+		body: html`<div class="e84-list-ed__fields">
 				${entryNames.map((name) =>
 					pathField({
 						id: `${id}-entry-${name}`,
@@ -193,12 +192,12 @@ function instanceForm(context: Context, profile: Profile, instance: InstanceReco
 			${referencesEditor(id, instance.references)}`,
 		save: `Save ${instance.instanceId}`,
 	})
-	return html`<section class="sc-card" id="${id}" aria-labelledby="${id}-h">
-		<h3 class="sc-card-h" id="${id}-h">Instance <span class="sc-mono">${instance.instanceId}</span></h3>
+	return html`<section class="e84-frame e84-frame--single e84-frame--titled" id="${id}" aria-labelledby="${id}-h">
+		<h3 class="e84-frame__title" id="${id}-h">Instance ${instance.instanceId}</h3>
 		${form}
 		${
 			resources.length
-				? html`<h4>Resources <span class="sc-count-n">${resources.length}</span></h4>
+				? html`<h4 class="e84-section">Resources <b>${resources.length}</b></h4>
 						${resources.map((resource) => resourceForm(context, resource))}`
 				: ''
 		}
@@ -209,12 +208,14 @@ export function targetEditPage(store: Store, context: Context, targetId: string)
 	const latest = targetRevision(store, targetId)
 	const instances = instanceList(store, targetId).filter((instance) => !instance.retired)
 	const resources = resourceList(store, targetId).filter((item) => !item.retired)
-	const body: Html = html`${heading({
-			title: `Edit ${targetId}`,
-			sub: 'Each part saves on its own. A profile save creates a new revision. Runs in progress keep the revision that they started with.',
-			meta: html`<a class="sc-mono" href="/settings/targets/${targetId}">${targetId}@${latest.revision}</a>
-				<span title="${latest.sha256}">sha256 <code>${short(latest.sha256)}</code></span>`,
-		})}
+	const body: Html = html`<p class="e84-statline">
+			<a href="/settings/targets/${targetId}">${targetId}@${latest.revision}</a>
+			<span class="e84-muted" title="${latest.sha256}">sha256 <code>${short(latest.sha256)}</code></span>
+		</p>
+		<p class="e84-lede">
+			Each part saves on its own. A profile save creates a new revision. Runs in progress keep the revision that
+			they started with.
+		</p>
 		${jumpLinks({
 			links: [
 				{ href: '#edit-profile', label: 'Profile' },
@@ -225,10 +226,10 @@ export function targetEditPage(store: Store, context: Context, targetId: string)
 				{ href: '#edit-instances', label: 'Instances', count: instances.length },
 			],
 		})}
-		<div class="sc-stack" data-region="target-edit">
+		<div class="e84-stack" data-region="target-edit">
 			${profileForm(context, targetId, latest.revision, latest.sha256, latest.profile)}
-			<section aria-labelledby="edit-instances" class="sc-stack">
-				<h2 id="edit-instances">Instances <span class="sc-count-n">${instances.length}</span></h2>
+			<section class="e84-sec e84-stack" aria-labelledby="edit-instances">
+				<h2 class="e84-section" id="edit-instances">Instances <b>${instances.length}</b></h2>
 				${
 					instances.length
 						? instances.map((instance) =>

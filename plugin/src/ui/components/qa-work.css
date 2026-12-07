@@ -1,0 +1,27 @@
+.e84-qawork {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+}
+.e84-qawork > code {
+	display: block;
+	overflow-wrap: anywhere;
+	color: var(--muted);
+}
+.e84-qawork__form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+}
+.e84-qawork__reasons {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.e84-qawork__reasons li::before {
+	content: '[X] ' / '';
+	color: var(--fail);
+}

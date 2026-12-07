@@ -335,8 +335,19 @@ const tags: Record<string, string> = {
 	low: 'Low',
 }
 
+function returned(item: Item) {
+	return item.work?.state === 'failed' || item.work?.state === 'expired'
+}
+
+function heldByConsumer(item: Item) {
+	return item.work?.state === 'claimed' && item.work.claim !== null
+}
+
 export function itemTag(item: Item) {
 	if (item.permission) return askBadge()
+	if (item.work?.state === 'failed') return wordMark({ state: 'failed', label: 'Failed' })
+	if (item.work?.state === 'expired') return wordMark({ state: 'failed', label: 'Expired' })
+	if (heldByConsumer(item)) return wordMark({ state: 'taken', label: 'Taken' })
 	if (item.blocking) return wordMark({ state: 'blocks', label: 'Blocks' })
 	const state = item.kind === 'defect' ? (item.severity ?? 'low') : item.kind
 	return tags[state] ? wordMark({ state, label: tags[state] }) : wordMark({ state: 'low', label: tags.low })
@@ -367,14 +378,14 @@ function optionForm(
 	ask?: { title: string; text: string }
 ) {
 	const attrs = ask ? { 'data-ask-title': ask.title, 'data-ask-text': ask.text, 'data-ask-yes': 'Record' } : {}
-	return html`<form method="post" action="${action(item)}" class="sc-opt-form">
+	return html`<form method="post" action="${action(item)}" class="e84-option-form">
 		${hiddenFields(context, item, fields)}${optionButton({ n, label, name, attrs })}
 	</form>`
 }
 
 // The route of factory.fix decides who fixes the defect, so the request names no one.
 function fixForm(context: Context, review: Review, item: Item) {
-	return html`<form method="post" action="/plans/${review.planId}/handoff" class="sc-opt-form">
+	return html`<form method="post" action="/plans/${review.planId}/handoff" class="e84-option-form">
 		${hiddenFields(context, item, [['claim', item.id]])}${optionButton({
 			n: 1,
 			label: 'Request fix',
@@ -449,14 +460,14 @@ export function optionsOf(context: Context, review: Review, item: Item): Html[] 
 
 export function extraOf(context: Context, review: Review, item: Item) {
 	const form = (field: string, label: string, name: string, fields: Array<[string, string]>) =>
-		html`<div class="sc-c-extra" data-extra="${field}" hidden>
-			<form method="post" action="${action(item)}" class="sc-form" data-field-form>
+		html`<div class="e84-row__extra" data-extra="${field}" hidden>
+			<form method="post" action="${action(item)}" class="e84-form" data-field-form>
 				${hiddenFields(context, item, fields)} ${item.kind === 'gap' ? html`<div data-stale-slot></div>` : ''}
-				<label for="${field}-${item.key}">${label}</label>
-				<textarea id="${field}-${item.key}" name="${name}" rows="2" required></textarea>
-				<div class="sc-row-btns">
+				<label class="e84-field__label" for="${field}-${item.key}">${label}</label>
+				<textarea class="e84-input" id="${field}-${item.key}" name="${name}" rows="2" required></textarea>
+				<div class="e84-actions">
 					${button({ label: 'Send', emphasis: 'primary' })}
-					<span class="sc-note">Enter sends. Shift+Enter starts a new line. Esc keeps the draft.</span>
+					<span class="e84-note">Enter sends. Shift+Enter starts a new line. Esc keeps the draft.</span>
 				</div>
 			</form>
 		</div>`
@@ -499,7 +510,7 @@ export function itemRow(context: Context, review: Review, item: Item, id: string
 		href: opened,
 		label: item.id,
 		settled: dim,
-		blocking: item.blocking,
+		blocking: item.blocking && !heldByConsumer(item) && !returned(item),
 		attrs: {
 			'data-builds': JSON.stringify(item.builds),
 			'data-needs': item.needs,
@@ -732,7 +743,7 @@ export function navigator(
 			active,
 			`rule:${outside}`,
 			href(`rule:${outside}`),
-			'Out',
+			'',
 			'Outside the rules',
 			marks(
 				review,
@@ -784,6 +795,34 @@ function buildHeadline(review: Review, defects: number, critical: number) {
 	const outcome =
 		run.completion === 'completed' && counts.length ? counts.join(', ') : words(run.completion ?? 'finalized')
 	return `Build ${run.build}: ${outcome}.`
+}
+
+export function frameOf(review: Review, view: string) {
+	const count = view === 'rules' ? review.map.rows.length - 1 : itemsOf(review, view).length
+	const hot = view === 'needs' && count > 0
+	return html`${review.planId}\\${viewTitle(review, view)}
+	${hot ? html`<span class="e84-hot">${count}</span>` : count}`
+}
+
+export function listCounts(items: Item[]) {
+	const counted = (kind: Kind, blocking = false) =>
+		items.filter((item) => item.kind === kind && item.blocking === blocking).length
+	const open = counted('question') + counted('gap')
+	const blocking = counted('question', true) + counted('gap', true)
+	return [
+		plural(items.length, 'item'),
+		counted('permission') ? plural(counted('permission'), 'permission request') : null,
+		blocking ? `${blocking} block` : null,
+		counted('finding') ? `${counted('finding')} triage` : null,
+		counted('defect') ? plural(counted('defect'), 'defect') : null,
+		counted('approval') ? `${counted('approval')} approve` : null,
+		open ? `${open} ask` : null,
+		counted('deferred') ? `${counted('deferred')} deferred` : null,
+		counted('answered') ? `${counted('answered')} answered` : null,
+		counted('rejected') ? `${counted('rejected')} rejected` : null,
+	]
+		.filter(Boolean)
+		.join(' · ')
 }
 
 export function verdictLine(review: Review) {

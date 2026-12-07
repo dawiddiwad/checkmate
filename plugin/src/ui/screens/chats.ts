@@ -5,11 +5,12 @@ import { chatOf, isUnread, listedChats } from '../../requests.ts'
 import { explorationPermissions } from '../../permissions.ts'
 import type { Attrs, Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
-import { formButton } from '../components/button.ts'
+import { button } from '../components/button.ts'
 import { chatTurn } from '../components/chat-turn.ts'
 import { composer } from '../components/composer.ts'
 import { emptyNotice } from '../components/empty-state.ts'
-import { heading } from '../components/page-heading.ts'
+import { key } from '../components/key.ts'
+import { crumbBar } from '../components/page-heading.ts'
 import { statusMark } from '../components/status-mark.ts'
 import { ago, attributes, costText, glyph, html } from '../html.ts'
 import { requestHref } from '../permissions.ts'
@@ -52,7 +53,7 @@ function origin(request: RequestRecord) {
 				: page
 					? html`<a href="${page[1]}">${page[0]}</a>`
 					: ''
-	return start ? html`<p class="sc-help">Started from ${start}.</p>` : ''
+	return start ? html`Started from ${start}` : ''
 }
 
 function commandOf(input: unknown, tool: string) {
@@ -78,31 +79,30 @@ function turn(store: Store, request: RequestRecord, context: Context, number: nu
 	})
 }
 
+function chatItem(chat: Chat, href: (chat: Chat) => string, selected?: string) {
+	const last = chat.turns.at(-1)!
+	const unread = chat.turns.filter(isUnread).length
+	const first = title(chat.turns[0].text)
+	const link = href(chat)
+	const open = chat.id === selected
+	return html`<a
+		class="e84-chatitem${open ? ' e84-chatitem--selected' : ''}"
+		id="chat-${chat.id}"
+		href="${link}"
+		${chatRow(`chat:${chat.id}`, link, first)}
+		${open ? html`aria-current="page"` : ''}
+		><span class="e84-chatitem__title">${first}</span
+		><span class="e84-chatitem__meta"
+			>${unread ? html`<span class="e84-chatitem__unread">${unread} unread</span> · ` : ''}${statusMark({ state: last.state })}
+			· ${ago(last.askedAt)} · ${chat.turns.length} ${chat.turns.length === 1 ? 'message' : 'messages'} ·
+			<span title="Chat cost">${costText(chat.costUsd, chat.costPartial)}</span></span
+		></a
+	>`
+}
+
 function chatList(chats: Chat[], href: (chat: Chat) => string, empty: Html, selected?: string) {
-	return html`<div class="${chats.length ? 'sc-chat-items' : ''}" data-region="chat-list">
-		${
-			chats.length
-				? chats.map((chat) => {
-						const last = chat.turns.at(-1)!
-						const unread = chat.turns.filter(isUnread).length
-						const first = title(chat.turns[0].text)
-						const link = href(chat)
-						return html`<a
-							class="sc-chat-item"
-							id="chat-${chat.id}"
-							href="${link}"
-							${chatRow(`chat:${chat.id}`, link, first)}
-							${chat.id === selected ? html`aria-current="page"` : ''}
-							><strong>${first}</strong
-							><span>
-								${unread ? html`<span class="sc-chat-unread">${unread} unread</span> · ` : ''}${last.state === 'answered' ? '' : html`${statusMark({ state: last.state })} · `}${ago(last.askedAt)}
-								· ${chat.turns.length} ${chat.turns.length === 1 ? 'message' : 'messages'} ·
-								<span title="Chat cost">${costText(chat.costUsd, chat.costPartial)}</span></span
-							></a
-						>`
-					})
-				: empty
-		}
+	return html`<div class="e84-chatlist">
+		${chats.length ? chats.map((chat) => chatItem(chat, href, selected)) : empty}
 	</div>`
 }
 
@@ -112,16 +112,38 @@ function globalChatHref({ id, context }: Chat) {
 		: `/chats/${id}`
 }
 
-function workspace(view: 'thread' | 'new' | 'list', newHref: string, list: Html, conversation?: Html) {
-	return html`<div class="sc-chat" data-chat-view="${view}">
-		<aside class="sc-chat-list" aria-label="Conversations" data-chat-lane="list">
-			<div class="sc-chat-list-h">
-				<h2>Conversations</h2>
-				${formButton({ label: 'New chat', href: newHref, attrs: chatRowAttrs('chat:new', newHref, 'New chat') })}
-			</div>
-			${list}
+function hint(name: string, label: string) {
+	return html`<span class="e84-hint">${key({ name, spoken: false })} ${label}</span>`
+}
+
+const chatKeys = html`<section class="e84-frame e84-frame--single e84-frame--titled" aria-label="Keys">
+	<h2 class="e84-frame__title">Keys</h2>
+	<div class="e84-hints">
+		${hint('↑↓', 'chats')} ${hint('→', 'open')} ${hint('←', 'back')} ${hint('N', 'new chat')} ${hint('S', 'stop')}
+		${hint('/', 'find')} ${hint('?', 'keys')}
+	</div>
+</section>`
+
+function workspace(view: 'thread' | 'new' | 'list', newHref: string, count: number, list: Html, conversation?: Html) {
+	return html`<div class="e84-chat" data-chat-view="${view}">
+		<aside class="e84-chat__side" aria-label="Conversations" data-chat-lane="list">
+			<section class="e84-frame e84-frame--single e84-frame--titled e84-chat__list" data-region="chat-list">
+				<h2 class="e84-frame__title">Chats ${count}</h2>
+				<div class="e84-actions">
+					${button({
+						label: 'New chat',
+						href: newHref,
+						keyName: 'N',
+						keySpoken: false,
+						emphasis: 'primary',
+						attrs: { ...chatRowAttrs('chat:new', newHref, 'New chat'), 'data-chat-new': true },
+					})}
+				</div>
+				${list}
+			</section>
+			${chatKeys}
 		</aside>
-		${conversation || html`<div class="sc-chat-empty">${emptyNotice({ what: 'Choose a conversation.', next: 'Start a new chat to ask Checkmate.' })}</div>`}
+		${conversation || html`<div class="e84-chat__empty">${emptyNotice({ what: 'Choose a conversation.', next: 'Start a new chat to ask Checkmate.' })}</div>`}
 	</div>`
 }
 
@@ -130,18 +152,22 @@ export function chatsPage(store: Store, context: Context, params: URLSearchParam
 	const fresh = params.has('new')
 	return {
 		title: 'Chats',
+		frame: 'Chats',
 		section: 'chats',
 		subjects: ['requests'],
 		back: fresh ? '/chats' : '/',
-		body: html`${heading({ title: 'Chats' })}
-		${workspace(
+		body: workspace(
 			fresh ? 'new' : 'list',
 			'/chats?new=1',
-			chatList(chats, globalChatHref, html`<p class="sc-help">No chats yet.</p>`),
+			chats.length,
+			chatList(chats, globalChatHref, html`<p class="e84-field__help">No chats yet.</p>`),
 			fresh
-				? newThread(context, '/chats', chatPreferences(store, env), '/chats', params.get('screen') ?? '')
+				? newThread(context, '/chats', chatPreferences(store, env), {
+						list: '/chats',
+						screen: params.get('screen') ?? '',
+					})
 				: undefined
-		)}`,
+		),
 	}
 }
 
@@ -156,7 +182,7 @@ function chatSelection(store: Store, env: Env, chat: Chat) {
 
 function history(store: Store, context: Context, chat: Chat, back: string) {
 	return html`<div
-		class="sc-turns"
+		class="e84-turns"
 		data-region="chat-history"
 		data-chat-history
 		data-chat-lane="thread"
@@ -173,21 +199,26 @@ function thread(
 	context: Context,
 	env: Env,
 	chat: Chat,
-	options: { list: string; back: string; action: string; origin?: boolean }
+	options: { list: string; back: string; action: string; attached: Html | '' }
 ) {
-	return html`<section class="sc-chat-main" aria-label="Current conversation">
-		<header class="sc-chat-head">
-			<a class="sc-chat-back" href="${options.list}">${glyph('←')} All chats</a>
-			<div class="sc-chat-title">
-				<h2>${title(chat.turns[0].text)}</h2>
-				<p class="sc-chat-cost" data-region="chat-cost">
-					Chat cost ${costText(chat.costUsd, chat.costPartial)}
-				</p>
-			</div>
-			${options.origin ? origin(chat.turns[0]) : ''}
+	const last = chat.turns.at(-1)!
+	return html`<section class="e84-thread" aria-label="Current conversation">
+		<header class="e84-thread__head">
+			<a class="e84-thread__back" href="${options.list}">${glyph('←')} All chats</a>
+			<h2 class="e84-thread__title">${title(chat.turns[0].text)}</h2>
+			<p class="e84-thread__cost" data-region="chat-cost">
+				${statusMark({ state: last.state })}
+				<span>Chat cost ${costText(chat.costUsd, chat.costPartial)}</span>
+			</p>
 		</header>
 		${history(store, context, chat, options.back)}
-		${composer({ csrf: context.csrf, action: options.action, selection: chatSelection(store, env, chat), back: options.back })}
+		${composer({
+			csrf: context.csrf,
+			action: options.action,
+			selection: chatSelection(store, env, chat),
+			back: options.back,
+			attached: options.attached,
+		})}
 	</section>`
 }
 
@@ -195,16 +226,14 @@ function newThread(
 	context: Context,
 	action: string,
 	selection: RequestSelection,
-	list: string,
-	screen = '',
-	back = ''
+	options: { list: string; screen?: string; back?: string; attached?: Html | '' }
 ) {
-	return html`<section class="sc-chat-main" aria-label="New chat">
-		<header class="sc-chat-head">
-			<a class="sc-chat-back" href="${list}">${glyph('←')} All chats</a>
-			<h2>New chat</h2>
+	return html`<section class="e84-thread" aria-label="New chat">
+		<header class="e84-thread__head">
+			<a class="e84-thread__back" href="${options.list}">${glyph('←')} All chats</a>
+			<h2 class="e84-thread__title">New chat</h2>
 		</header>
-		${composer({ csrf: context.csrf, action, selection, screen, back })}
+		${composer({ csrf: context.csrf, action, selection, screen: options.screen, back: options.back, attached: options.attached })}
 	</section>`
 }
 
@@ -227,27 +256,30 @@ export function planChat(
 	}
 	const list = address('chat', 'list')
 	const newChat = address('newChat', '1')
+	const plan = decodeURIComponent(path.slice('/plans/'.length))
+	const attached = html`Plan <a href="${path}">${plan}</a>`
 	return {
 		back: chat || fresh ? list : address(),
+		frame: `${plan.split('@')[0]}\\Plan chats`,
 		body: html`<section
-			class="sc-chat-plan"
+			class="e84-chat-plan"
 			aria-label="Plan chats"
 			data-plan-chat="${path.slice('/plans/'.length).split('@')[0]}"
 		>
-			${heading({
-				title: 'Plan chats',
+			${crumbBar({
 				crumbs: [
 					['Plan', address()],
-					[decodeURIComponent(path.slice('/plans/'.length)), null],
+					[plan, null],
 				],
 			})}
 			${workspace(
 				chat ? 'thread' : fresh ? 'new' : 'list',
 				newChat,
+				chats.length,
 				chatList(
 					chats,
 					(item) => address('chat', item.id),
-					html`<p class="sc-help">No chats yet.</p>`,
+					html`<p class="e84-field__help">No chats yet.</p>`,
 					chat?.id
 				),
 				chat
@@ -255,9 +287,14 @@ export function planChat(
 							list,
 							back: address('chat', chat.id),
 							action: `${path}/chats/${encodeURIComponent(chat.id)}/turns`,
+							attached,
 						})
 					: fresh
-						? newThread(context, `${path}/chats`, chatPreferences(store, env), list, '', newChat)
+						? newThread(context, `${path}/chats`, chatPreferences(store, env), {
+								list,
+								back: newChat,
+								attached,
+							})
 						: undefined
 			)}
 		</section>`,
@@ -268,6 +305,7 @@ export function chatPage(store: Store, context: Context, id: string, env: Env): 
 	const chat = chatOf(store, id)
 	if (!chat) return null
 	const list = `/chats?at=${encodeURIComponent(`chat:${id}`)}`
+	const chats = listedChats(store)
 	return {
 		title: 'Chat',
 		section: 'chats',
@@ -277,17 +315,18 @@ export function chatPage(store: Store, context: Context, id: string, env: Env): 
 			['Chats', '/chats'],
 			['Chat', null],
 		],
-		body: html`${heading({ title: 'Chats' })}
-		${workspace(
+		frame: 'Chats',
+		body: workspace(
 			'thread',
 			'/chats?new=1',
-			chatList(listedChats(store), globalChatHref, html``, id),
+			chats.length,
+			chatList(chats, globalChatHref, html``, id),
 			thread(store, context, env, chat, {
 				list,
 				back: `/chats/${id}`,
 				action: `/chats/${id}/turns`,
-				origin: true,
+				attached: origin(chat.turns[0]),
 			})
-		)}`,
+		),
 	}
 }

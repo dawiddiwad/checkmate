@@ -27,22 +27,24 @@ import { planLinks } from '../../links.ts'
 import { blockingBanner } from '../components/banner.ts'
 import { boardCell } from '../components/board.ts'
 import { button, formButton } from '../components/button.ts'
+import { linkLabel } from './settings.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { emptyNotice } from '../components/empty-state.ts'
 import { facts } from '../components/facts.ts'
 import { field, textArea, textInput } from '../components/field.ts'
+import { frame, sectionHeading } from '../components/frame.ts'
 import { fold } from '../components/fold.ts'
 import { downloadMenu } from '../components/menu.ts'
 import { notice } from '../components/notice.ts'
 import { heading } from '../components/page-heading.ts'
-import { statusCounts, statusMark } from '../components/status-mark.ts'
+import { settledWord, statusCounts, statusMark } from '../components/status-mark.ts'
 import { jumpLinks } from '../components/tabs.ts'
 import { referenceList } from '../components/reference-chip.ts'
 import { testSteps } from '../components/test-steps.ts'
 import { recordAction, recordForm, recordRow } from '../record-form.ts'
 import { referencesEditor } from './plan-edit.ts'
 import { emptyState, gapPanel, heldNotice, recordPanel, verdictPanel } from '../forms.ts'
-import { costText, glyph, hasMetadata, html, join, metadataList, plural, short, time, words } from '../html.ts'
+import { costText, glyph, hasMetadata, html, join, metadataList, plural, short, shortId, time, words } from '../html.ts'
 import { loopState, runStatus } from '../lists.ts'
 import type { Review } from '../review.ts'
 import { navigator, openedHref, outside, reviewOf, ruleBoard } from '../review.ts'
@@ -55,12 +57,12 @@ type Gap = Plan['gaps'][number]
 function testLink(planId: string, revision: number, reference: string) {
 	const [owner, id] = reference.includes(':') ? reference.split(':') : [null, reference]
 	return owner
-		? html`<a class="sc-mono" href="/plans/${owner}#${id}">${reference}</a>`
-		: html`<a class="sc-mono" href="/plans/${planId}@${revision}#${id}">${reference}</a>`
+		? html`<a href="/plans/${owner}#${id}">${reference}</a>`
+		: html`<a href="/plans/${planId}@${revision}#${id}">${reference}</a>`
 }
 
 function ids(values: string[], link: (id: string) => Html) {
-	return values.length ? join(values.map(link), ', ') : html`<span class="sc-muted">none</span>`
+	return values.length ? join(values.map(link), ', ') : html`<span class="e84-muted">none</span>`
 }
 
 function removeTest(context: Context, detail: Detail, test: Test) {
@@ -68,17 +70,19 @@ function removeTest(context: Context, detail: Detail, test: Test) {
 	const actor = context.actor
 		? ''
 		: html`${field({ id: `remove-actor-${test.id}`, label: 'Your name', control: textInput({ id: `remove-actor-${test.id}`, name: 'actor', attrs: { required: true, autocomplete: 'name' } }) })}`
-	return html`<details class="test-remove" data-open-key="remove:${test.id}">
+	return html`<details class="e84-plan-test__remove" data-open-key="remove:${test.id}">
 		${formButton({ label: `Remove ${test.id}`, element: 'summary', inline: true })}
-		<form method="post" action="/plans/${subject}/edit" class="sc-form">
+		<form method="post" action="/plans/${subject}/edit" class="e84-form">
 			<input type="hidden" name="csrf" value="${context.csrf}" />
 			<input type="hidden" name="sha" value="${detail.sha256}" />
 			<input type="hidden" name="mode" value="remove" />
 			<input type="hidden" name="test" value="${test.id}" />
 			${field({ id: `remove-${test.id}`, label: 'Reason for removal', control: textArea({ id: `remove-${test.id}`, name: 'rationale', rows: 2, attrs: { required: true, 'data-rationale': true } }) })}
 			${actor}
-			<p class="sc-help">Checkmate saves a new revision without ${test.id} and records who removed it and why.</p>
-			<div class="sc-row-btns">
+			<p class="e84-field__help">
+				Checkmate saves a new revision without ${test.id} and records who removed it and why.
+			</p>
+			<div class="e84-actions">
 				${formButton({ label: `Remove ${test.id}`, attrs: { 'data-needs-rationale': true } })}
 			</div>
 		</form>
@@ -87,47 +91,35 @@ function removeTest(context: Context, detail: Detail, test: Test) {
 
 export function testCard(detail: Detail, test: Test, remove: Html | '' = '') {
 	const { planId, revision } = detail
-	return html`<article class="test" id="${test.id}" data-key="test:${test.id}">
-		<header class="test-h">
+	return html`<article class="e84-plan-test" id="${test.id}" data-key="test:${test.id}">
+		<header class="e84-plan-test__head">
 			${statusMark({ state: test.readiness })}
-			<a class="id" href="#${test.id}">${test.id}</a>
-			<h3>${test.title}</h3>
-			<span class="count"
+			<a class="e84-plan-test__id" href="#${test.id}">${test.id}</a>
+			<h3 class="e84-plan-test__title">${test.title}</h3>
+			<span class="e84-muted"
 				>${test.capability} ·
 				${plural(testAssertions(test).length, 'assertion')}${
 					test.steps?.length ? ` · ${plural(test.steps.length, 'step')}` : ''
 				}</span
 			>
 		</header>
-		<div class="test-b">
-			${facts({
-				rows: [
-					[
-						'Requirements',
-						ids(test.requirementIds, (id) => html`<a class="sc-mono" href="#${id}">${id}</a>`),
-					],
-					[
-						'Depends on',
-						test.dependsOn.length > 0 && ids(test.dependsOn, (id) => testLink(planId, revision, id)),
-					],
-					[
-						'Gaps',
-						test.gapIds.length > 0 &&
-							ids(test.gapIds, (id) => html`<a class="sc-mono" href="#${id}">${id}</a>`),
-					],
-					[
-						'Operations',
-						test.operations.length > 0 && html`<span class="sc-mono">${test.operations.join(', ')}</span>`,
-					],
-					['Metadata', hasMetadata(test.metadata) && metadataList(test.metadata)],
+		${facts({
+			rows: [
+				['Requirements', ids(test.requirementIds, (id) => html`<a href="#${id}">${id}</a>`)],
+				[
+					'Depends on',
+					test.dependsOn.length > 0 && ids(test.dependsOn, (id) => testLink(planId, revision, id)),
 				],
-			})}
-			${testSteps({ testId: test.id, body: test.body, steps: test.steps, assertions: test.assertions })}
-		</div>
+				['Gaps', test.gapIds.length > 0 && ids(test.gapIds, (id) => html`<a href="#${id}">${id}</a>`)],
+				['Operations', test.operations.length > 0 && html`<span>${test.operations.join(', ')}</span>`],
+				['Metadata', hasMetadata(test.metadata) && metadataList(test.metadata)],
+			],
+		})}
+		${testSteps({ testId: test.id, body: test.body, steps: test.steps, assertions: test.assertions })}
 		${
 			testAssertions(test).length
 				? ''
-				: html`<p class="test-note">No assertions yet. A blocking gap must be answered first.</p>`
+				: html`<p class="e84-note">No assertions yet. A blocking gap must be answered first.</p>`
 		}
 		${remove}
 	</article>`
@@ -137,98 +129,124 @@ function decisionFor(plan: Plan, gap: Gap) {
 	return plan.decisions.find((decision) => decision.id === gap.decisionId)
 }
 
-function gapRow(detail: Detail, gap: Gap) {
+function severityMark(gap: Gap) {
+	return gap.status === 'open' ? statusMark({ state: gap.severity }) : settledWord({ state: gap.severity })
+}
+
+function gapHead(gap: Gap, waits: boolean) {
+	const affects = [...gap.requirementIds, ...gap.testIds]
+	return html`<span class="e84-gap__id${waits ? ' e84-hot' : ''}">${gap.id}</span>
+		${severityMark(gap)} ${statusMark({ state: gap.status })}
+		<span class="e84-muted">${affects.length ? `affects ${affects.join(', ')}` : 'affects the whole plan'}</span>`
+}
+
+function canAnswer(detail: Detail, gap: Gap) {
+	const pending = detail.pendingDecisions.some((item) => item.gapId === gap.id)
+	return gap.status === 'open' && !pending && detail.revision === detail.latestRevision
+}
+
+function gapContent(detail: Detail, gap: Gap) {
 	const decision = decisionFor(detail.plan, gap)
 	const pending = detail.pendingDecisions.find((item) => item.gapId === gap.id)
-	const answerable = gap.status === 'open' && !pending && detail.revision === detail.latestRevision
-	const affects = [...gap.requirementIds, ...gap.testIds]
+	const answerable = canAnswer(detail, gap)
 	const answer = `/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}`
-	const head = html`<span class="id sc-mono">${gap.id}</span>
-		${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
-		<span class="gap-refs sc-muted"
-			>${affects.length ? `affects ${affects.join(', ')}` : 'affects the whole plan'}</span
-		>`
-	const content = html`<p class="sc-muted">${gap.consequence}</p>
+	return html`<p class="e84-gap__why">${gap.consequence}</p>
 		${
 			decision
-				? html`<p class="gap-d">
-						${statusMark({ state: decision.kind })} ${decision.value}
-						<span class="sc-muted">· ${decision.actor}</span>
+				? html`<p class="e84-gap__decision">
+						${statusMark({ state: decision.kind })} <span class="e84-lower">${decision.value}</span>
+						<span class="e84-muted">· ${decision.actor}</span>
 					</p>`
 				: ''
 		}
 		${
 			pending
-				? html`<p class="gap-d">
+				? html`<p class="e84-gap__decision">
 						${statusMark({ state: 'pending', label: 'decision pending' })} ${words(pending.kind)}:
-						${pending.value}
-						<span class="sc-muted">· ${pending.actor} · applies in the next revision</span>
+						<span class="e84-lower">${pending.value}</span>
+						<span class="e84-muted">· ${pending.actor} · applies in the next revision</span>
 					</p>`
 				: ''
 		}
 		${
 			answerable
-				? html`<p>
-						${formButton({ label: `Answer ${gap.id}`, href: answer, inline: true, attrs: { 'data-option': true } })}
-					</p>`
+				? html`<div class="e84-actions">
+						${button({ label: `Answer ${gap.id}`, href: answer, emphasis: 'unblocks', attrs: { 'data-option': true } })}
+					</div>`
 				: ''
 		}`
+}
+
+function gapRow(detail: Detail, gap: Gap) {
 	if (gap.status === 'open')
 		return html`<li
-			class="gap"
+			class="e84-gap"
 			id="${gap.id}"
 			data-key="gap:${gap.id}"
 			data-row
 			data-label="${gap.id}"
-			${answerable ? html`data-href="${answer}"` : ''}
+			${canAnswer(detail, gap) ? html`data-href="/plans/${detail.planId}@${detail.revision}/gaps/${gap.id}"` : ''}
 		>
-			<div class="gap-h">${head}</div>
-			<p class="gap-q">${gap.question}</p>
-			${content}
+			<div class="e84-gap__head">${gapHead(gap, true)}</div>
+			<p class="e84-gap__q">${gap.question}</p>
+			${gapContent(detail, gap)}
 		</li>`
-	return html`<li class="gap closed" id="${gap.id}" data-key="gap:${gap.id}" data-row data-label="${gap.id}">
+	return html`<li
+		class="e84-gap e84-gap--closed"
+		id="${gap.id}"
+		data-key="gap:${gap.id}"
+		data-row
+		data-label="${gap.id}"
+	>
 		<details data-open-key="gap:${gap.id}">
-			<summary>
-				<span class="gap-h">${head}</span>
-				<span class="gap-q">${gap.question}</span>
-			</summary>
-			<div class="gap-b">${content}</div>
+			<summary class="e84-gap__head">${gapHead(gap, false)}</summary>
+			<div class="e84-gap__body">
+				<p class="e84-gap__q">${gap.question}</p>
+				${gapContent(detail, gap)}
+			</div>
 		</details>
 	</li>`
 }
 
 function gapsList(detail: Detail) {
 	const gaps = detail.plan.gaps
-	if (!gaps.length) return html`<p class="sc-empty is-line">No gap. The plan has no open question.</p>`
 	const open = gaps.filter((gap) => gap.status === 'open')
 	const closed = gaps.filter((gap) => gap.status !== 'open')
-	return html`<ul class="gaps">
+	return html`<ul class="e84-gaps">
 		${[...open, ...closed].map((gap) => gapRow(detail, gap))}
 	</ul>`
 }
 
+function awaitsAcceptance(run: Detail['runs'][number]) {
+	return run.state !== 'started' && run.acceptance === 'pending'
+}
+
 function runsTable(detail: Detail) {
 	if (!detail.runs.length)
-		return html`<p class="sc-empty is-line">
+		return html`<p class="e84-empty e84-empty--line">
 			No run uses this plan yet. Approve the plan, then choose <strong>Test build…</strong> on its review page.
 		</p>`
 	return dataTable({
-		columns: ['Run', 'Revision', 'Build', 'Instance', 'Tests', 'Completion', 'Acceptance', 'Started'],
+		columns: ['Run', 'Acceptance', 'Completion', 'Tests', 'Build', 'Instance', 'Revision', 'Started'],
 		rows: [...detail.runs].reverse().map((run) =>
 			tableRow({
 				cells: [
-					html`<a class="sc-mono" href="/runs/${run.runId}">${run.runId}</a>`,
-					html`<a class="sc-mono" href="/plans/${detail.planId}@${run.revision}">@${run.revision}</a>`,
-					{ content: run.build, attrs: { class: 'is-mono' } },
-					{ content: run.instanceId, attrs: { class: 'is-mono' } },
-					statusCounts({ counts: run.counts }),
+					{ content: html`<a href="/runs/${run.runId}">${run.runId}</a>`, attrs: { class: 'e84-nowrap' } },
+					runStatus(run),
 					run.completion
 						? statusMark({ state: run.completion })
-						: html`<span class="sc-muted">running</span>`,
-					runStatus(run),
-					{ content: time(run.startedAt), attrs: { class: 'is-muted' } },
+						: html`<span class="e84-muted">running</span>`,
+					{ content: statusCounts({ counts: run.counts }), attrs: { class: 'e84-nowrap' } },
+					{ content: run.build, attrs: { class: 'e84-nowrap' } },
+					{ content: run.instanceId, attrs: { class: 'e84-nowrap' } },
+					{
+						content: html`<a href="/plans/${detail.planId}@${run.revision}">@${run.revision}</a>`,
+						attrs: { class: 'e84-nowrap' },
+					},
+					{ content: time(run.startedAt), attrs: { class: 'e84-nowrap e84-muted' } },
 				],
 				attrs: {
+					class: awaitsAcceptance(run) ? 'e84-tr--hot' : undefined,
 					'data-key': `run:${run.runId}`,
 					'data-row': true,
 					'data-label': run.runId,
@@ -247,15 +265,19 @@ function requirementsTable(plan: Plan) {
 			const coverage = plan.coverage.find((row) => row.requirementId === requirement.id)
 			return tableRow({
 				cells: [
-					{ content: requirement.id, attrs: { class: 'is-mono' } },
+					{ content: requirement.id, attrs: { class: 'e84-nowrap' } },
 					html`${requirement.text}
-						<div class="sc-muted sc-note">Source <code>${requirement.source}</code></div>
-						${hasMetadata(requirement.metadata) ? html`<div class="sc-note">${metadataList(requirement.metadata)}</div>` : ''}`,
-					html`${ids(coverage?.testIds ?? [], (id) => html`<a class="sc-mono" href="#${id}">${id}</a>`)}`,
-					coverage ? statusMark({ state: coverage.status }) : '',
+						<div class="e84-muted">Source <code>${requirement.source}</code></div>
+						${hasMetadata(requirement.metadata) ? html`<div class="e84-note">${metadataList(requirement.metadata)}</div>` : ''}`,
+					{
+						content: ids(coverage?.testIds ?? [], (id) => html`<a href="#${id}">${id}</a>`),
+						attrs: { class: 'e84-nowrap' },
+					},
+					{ content: coverage ? statusMark({ state: coverage.status }) : '', attrs: { class: 'e84-nowrap' } },
 				],
 				attrs: {
 					id: requirement.id,
+					class: coverage?.status === 'blocked' ? 'e84-tr--hot' : undefined,
 					'data-key': `requirement:${requirement.id}`,
 					'data-row': true,
 					'data-label': requirement.id,
@@ -268,7 +290,7 @@ function requirementsTable(plan: Plan) {
 
 function decisionsList(plan: Plan) {
 	if (!plan.decisions.length && !plan.assumptions.length)
-		return html`<p class="sc-empty is-line">No decision applied yet.</p>`
+		return html`<p class="e84-empty e84-empty--line">No decision applied yet.</p>`
 	return html`${
 		plan.decisions.length
 			? dataTable({
@@ -283,17 +305,14 @@ function decisionsList(plan: Plan) {
 								'data-href': `#${decision.gapId}`,
 							},
 							cells: [
-								html`<a class="sc-mono" href="#${decision.gapId}">${decision.gapId}</a>`,
-								statusMark({ state: decision.kind }),
-								{
-									content: html`${decision.value}
-										<div class="sc-muted sc-note">
-											Rationale:
-											${decision.rationale}${decision.source ? html` · Source <code>${decision.source}</code>` : ''}
-										</div>`,
-									attrs: { class: 'is-title' },
-								},
-								{ content: decision.actor, attrs: { class: 'is-muted' } },
+								html`<a href="#${decision.gapId}">${decision.gapId}</a>`,
+								{ content: statusMark({ state: decision.kind }), attrs: { class: 'e84-nowrap' } },
+								html`<span class="e84-lower">${decision.value}</span>
+									<div class="e84-note">
+										Rationale:
+										${decision.rationale}${decision.source ? html` · Source <code>${decision.source}</code>` : ''}
+									</div>`,
+								{ content: decision.actor, attrs: { class: 'e84-muted' } },
 							],
 						})
 					),
@@ -303,8 +322,8 @@ function decisionsList(plan: Plan) {
 	}
 	${
 		plan.assumptions.length
-			? html`<h3 class="sc-sub-h">Assumptions</h3>
-					<ul class="sc-plain">
+			? html`<h3 class="e84-section e84-section--sub">Assumptions</h3>
+					<ul class="e84-plan-assumptions">
 						${plan.assumptions.map((item) => html`<li>${item.text}</li>`)}
 					</ul>`
 			: ''
@@ -323,23 +342,25 @@ function plainValue(value: string) {
 function changeLine(line: string) {
 	const added = /^(\S+) (added|removed): (.*)$/.exec(line)
 	if (added)
-		return html`<li class="${added[2] === 'added' ? 'is-add' : 'is-del'}">
-			<span class="sc-diff-op" aria-label="${added[2]}">${added[2] === 'added' ? '+' : '−'}</span>
-			<span class="sc-diff-id">${added[1]}</span>
-			<span>${plainValue(added[3])}</span>
+		return html`<li class="e84-diff__line e84-diff__line--${added[2] === 'added' ? 'add' : 'del'}">
+			<span class="e84-diff__sign"><span class="e84-sr">${added[2]}</span></span>
+			<span class="e84-diff__id">${added[1]}</span>
+			<span class="${added[2] === 'added' ? 'e84-diff__now' : 'e84-diff__was'}">${plainValue(added[3])}</span>
 		</li>`
 	const changed = /^(\S+) (\S+): (.*) → (.*)$/.exec(line)
 	if (!changed)
-		return html`<li>
-			<span class="sc-diff-op" aria-hidden="true">·</span><span class="sc-diff-id"></span><span>${line}</span>
+		return html`<li class="e84-diff__line">
+			<span class="e84-diff__sign"></span><span class="e84-diff__id"></span
+			><span class="e84-diff__now">${line}</span>
 		</li>`
-	return html`<li class="is-mod">
-		<span class="sc-diff-op" aria-label="changed">~</span>
-		<span class="sc-diff-id">${changed[1]}</span>
+	return html`<li class="e84-diff__line e84-diff__line--chg">
+		<span class="e84-diff__sign"><span class="e84-sr">changed</span></span>
+		<span class="e84-diff__id">${changed[1]}</span>
 		<span
-			>${changed[2]}: <span class="was">${plainValue(changed[3])}</span
-			><span aria-hidden="true" class="arrow">${glyph('→')}</span
-			><span class="sc-sr">changed to</span>${plainValue(changed[4])}</span
+			><span class="e84-diff__field">${changed[2]}:</span>
+			<span class="e84-diff__was">${plainValue(changed[3])}</span>
+			<span class="e84-diff__arrow">${glyph('→')}</span><span class="e84-sr">changed to</span>
+			<span class="e84-diff__now">${plainValue(changed[4])}</span></span
 		>
 	</li>`
 }
@@ -351,30 +372,32 @@ export function planHistoryList(store: Store, detail: Detail, all: boolean) {
 	const shown = all ? revisions : revisions.slice(0, historyShown)
 	const hidden = revisions.length - shown.length
 	const subject = `${detail.planId}@${detail.revision}`
-	return html`<div class="history-wrap" data-history>
-		<ol class="history${hidden ? ' clipped' : ''}">
+	return html`<div class="e84-plan-history" data-history>
+		<ol class="e84-versions">
 			${shown.map(
 				(item, index) =>
 					html`<li
-						class="sc-ver${item.revision === detail.revision ? ' is-cur' : ''}"
+						class="e84-version${item.revision === detail.revision ? ' e84-version--current' : ''}"
 						data-row
 						data-key="revision:${item.revision}"
 						data-label="${detail.planId}@${item.revision}"
 						${item.revision === detail.revision ? '' : html`data-href="/plans/${detail.planId}@${item.revision}"`}
 					>
 						<details ${index === 0 ? html`open` : ''} data-open-key="revision:${item.revision}">
-							<summary class="sc-ver-h">
-								<span class="sc-ver-id">${detail.planId}@${item.revision}</span>
+							<summary class="e84-version__head">
+								<span class="e84-version__id">${detail.planId}@${item.revision}</span>
 								${item.revision === detail.revision ? statusMark({ state: detail.approval.state }) : ''}
-								<span class="sc-ver-m"
-									>by ${item.actor} · ${time(item.at)} ·
-									<code title="${item.sha256}">${short(item.sha256)}</code> ·
-									${item.changes.length ? plural(item.changes.length, 'change') : 'first revision'}</span
+								<span class="e84-muted">by ${item.actor} · ${time(item.at)}</span>
+								<span class="e84-version__sha" title="${item.sha256}"
+									>sha256 ${short(item.sha256)}</span
+								>
+								<span class="e84-muted"
+									>${item.changes.length ? plural(item.changes.length, 'change') : 'first revision'}</span
 								>
 							</summary>
 							${
 								item.changes.length
-									? html`<ul class="sc-diff">
+									? html`<ul class="e84-diff" aria-label="Changed rules">
 											${item.changes.map(changeLine)}
 										</ul>`
 									: ''
@@ -382,7 +405,7 @@ export function planHistoryList(store: Store, detail: Detail, all: boolean) {
 							${
 								item.revision === detail.revision
 									? ''
-									: html`<p class="sc-ver-open">
+									: html`<p class="e84-version__open">
 											<a href="/plans/${detail.planId}@${item.revision}"
 												>Open ${detail.planId}@${item.revision}</a
 											>
@@ -395,7 +418,7 @@ export function planHistoryList(store: Store, detail: Detail, all: boolean) {
 		${
 			hidden
 				? html`<a
-						class="history-more"
+						class="e84-version__more"
 						href="/plans/${subject}?history=all#history"
 						data-history-more="/plans/${subject}/history"
 						>${formButton({ label: `Show full history · ${plural(hidden, 'earlier revision')}`, element: 'span', inline: true })}</a
@@ -415,12 +438,15 @@ export function approvalPanel(
 	const subject = `${detail.planId}@${detail.revision}`
 	const latest = detail.approval.latest
 	if (detail.approval.policy === 'none')
-		return recordPanel('Approval', html`<p class="sc-help">The target policy does not require plan approval.</p>`)
+		return recordPanel(
+			'Approval',
+			html`<p class="e84-field__help">The target policy does not require plan approval.</p>`
+		)
 	if (latest && latest.sha256 === detail.sha256 && !state)
 		return recordPanel(
 			'Approval',
-			html`<p class="subj">${statusMark({ state: latest.verdict })} ${subject}</p>
-				<p class="sc-help">
+			html`<p class="e84-plan-subj">${statusMark({ state: latest.verdict })} ${subject}</p>
+				<p class="e84-field__help">
 					By ${latest.actor} · ${time(latest.at)} · sha256 <code>${short(latest.sha256)}</code>
 				</p>
 				<blockquote>${latest.rationale}</blockquote>
@@ -451,7 +477,7 @@ export function approvalPanel(
 			staleMessage: `${detail.planId} changed. Review it before you decide.`,
 			...(extra ? { extra } : {}),
 			intro: html`${heldNotice(approvalClaim(store, detail))}
-				<p class="sc-help">${planSummaryLine(detail.plan)}</p>`,
+				<p class="e84-field__help">${planSummaryLine(detail.plan)}</p>`,
 		},
 		state ?? emptyState()
 	)
@@ -479,8 +505,8 @@ function newerBanner(detail: Detail) {
 	})
 }
 
-function side(content: Html) {
-	return html`<aside class="side" aria-label="Decision">${content}</aside>`
+function decide(content: Html, waitsOnYou: boolean) {
+	return html`<div class="e84-plan-decide${waitsOnYou ? ' e84-plan-decide--hot' : ''}">${content}</div>`
 }
 
 type PlanContext = {
@@ -550,24 +576,28 @@ export function qaAction(
 	const n = request.n ?? 1
 	const workId = openQaWork(store, request.type, request.subject, new Date().toISOString())
 	if (workId)
-		return html`<div class="sc-row-btns" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`
-	return html`<form method="post" action="${request.action}" class="sc-form">
+		return html`<div class="e84-actions" data-choose>
+			${qaChoice(n, `Open work ${shortId(workId)}`, `/work/${workId}`)}
+		</div>`
+	return html`<form method="post" action="${request.action}" class="e84-form e84-qawork__form">
 		<input type="hidden" name="csrf" value="${context.csrf}" />
 		<input type="hidden" name="back" value="${request.back}" />
 		${fields}
-		<div class="sc-row-btns" data-choose>${qaChoice(n, request.label)}</div>
+		<div class="e84-actions" data-choose>${qaChoice(n, request.label)}</div>
 	</form>`
 }
 
 function openWorkChoice(n: number, workId: string) {
-	return html`<div class="sc-row-btns" data-choose>${qaChoice(n, `Open work ${workId}`, `/work/${workId}`)}</div>`
+	return html`<div class="e84-actions" data-choose>
+		${qaChoice(n, `Open work ${shortId(workId)}`, `/work/${workId}`)}
+	</div>`
 }
 
 function factoryAction(context: Context, planId: string, kind: 'build' | 'fix', label: string, back: string) {
-	return html`<form method="post" action="/plans/${planId}/factory-${kind}" class="sc-form">
+	return html`<form method="post" action="/plans/${planId}/factory-${kind}" class="e84-form e84-qawork__form">
 		<input type="hidden" name="csrf" value="${context.csrf}" />
 		<input type="hidden" name="back" value="${back}" />
-		<div class="sc-row-btns" data-choose>${qaChoice(1, label)}</div>
+		<div class="e84-actions" data-choose>${qaChoice(1, label)}</div>
 	</form>`
 }
 
@@ -579,7 +609,7 @@ function fixWork(store: Store, context: Context, planId: string, status: Status,
 	const open = fixWorks(store, planId).filter((work) => work.state === 'requested' || work.state === 'claimed')
 	if (!asks && !open.length) return null
 	const retests = status.state === 'needs_retest' ? status.next.map((line) => html`<code>${line}</code>`) : ''
-	return html`${status.why.map((line) => html`<p>${line}</p>`)}${retests}
+	return html`${status.why.map((line) => html`<p class="e84-lower">${line}</p>`)}${retests}
 	${asks ? factoryAction(context, planId, 'fix', 'Request fix', back) : ''}
 	${open.map((work, index) => openWorkChoice(index + (asks ? 2 : 1), work.workId))}`
 }
@@ -605,19 +635,19 @@ function planFields(store: Store, planId: string) {
 
 function exploreAgain(store: Store, context: Context, planId: string, build: string, back: string) {
 	const instance = exploreAgainInstance(store, planId, build)
-	return html`<form method="post" action="/plans/${planId}/test" class="sc-form">
+	return html`<form method="post" action="/plans/${planId}/test" class="e84-form e84-qawork__form">
 		<input type="hidden" name="csrf" value="${context.csrf}" />
 		<input type="hidden" name="back" value="${back}" />
 		<input type="hidden" name="harness" value="${context.harness}" />
 		<input type="hidden" name="build" value="${build}" />
 		${instance ? html`<input type="hidden" name="instance" value="${instance}" />` : ''}
 		<input type="hidden" name="rules" value="${context.testerRules}" />
-		<div class="sc-row-btns" data-choose>${qaChoice(1, 'Explore again')}</div>
+		<div class="e84-actions" data-choose>${qaChoice(1, 'Explore again')}</div>
 	</form>`
 }
 
 function qaWorkBody(store: Store, context: Context, planId: string, status: Status, back: string) {
-	const why = status.why.map((line) => html`<p>${line}</p>`)
+	const why = status.why.map((line) => html`<p class="e84-lower">${line}</p>`)
 	const next = status.next.map((line) => html`<code>${line}</code>`)
 	const plan = (type: QaType, label: string, fields: Html | '' = '') =>
 		qaAction(
@@ -650,10 +680,10 @@ function qaWorkBody(store: Store, context: Context, planId: string, status: Stat
 	if (status.state === 'ready_to_test' && status.clean)
 		return html`${status.why
 				.filter((line) => !status.clean?.reasons.includes(line))
-				.map((line) => html`<p>${line}</p>`)}
-			<h3 class="sc-sub-h">Rules are not clean on build ${status.clean.build}</h3>
-			<ul class="sc-plain">
-				${status.clean.reasons.map((reason) => html`<li>${reason}</li>`)}
+				.map((line) => html`<p class="e84-lower">${line}</p>`)}
+			<h3 class="e84-subgroup">Rules are not clean on build ${status.clean.build}</h3>
+			<ul class="e84-qawork__reasons">
+				${status.clean.reasons.map((reason) => html`<li class="e84-lower">${reason}</li>`)}
 			</ul>
 			${exploreAgain(store, context, planId, status.clean.build, back)}`
 	return null
@@ -662,9 +692,14 @@ function qaWorkBody(store: Store, context: Context, planId: string, status: Stat
 function qaWork(store: Store, context: Context, planId: string, status: Status, back: string, region: string) {
 	const body = qaWorkBody(store, context, planId, status, back)
 	if (!body) return null
-	return html`<section class="next-line" aria-labelledby="qa-work" data-region="${region}">
-		<h2 class="sc-card-h" id="qa-work">${status.waitsOn === 'factory' ? 'Factory work' : 'QA work'}</h2>
-		${loopState(status)} ${body}
+	return html`<section
+		class="e84-frame e84-frame--single e84-frame--titled e84-qawork"
+		aria-labelledby="qa-work"
+		data-region="${region}"
+	>
+		<h2 class="e84-frame__title" id="qa-work">${status.waitsOn === 'factory' ? 'Factory work' : 'QA work'}</h2>
+		<div class="e84-statline">${loopState(status)}</div>
+		${body}
 	</section>`
 }
 
@@ -677,33 +712,39 @@ function nextLine(store: Store, context: Context, subject: string, gaps: Gap[], 
 	const waiting = review.items.filter((item) => item.needs)
 	const why = found.status.why[0]
 	const action = waiting.length
-		? formButton({
+		? button({
 				label: `Decide ${plural(waiting.length, 'item')} in Needs you`,
 				href: `/plans/${planId}?view=needs&focus=list`,
-				emphasis: 'primary',
-				inline: true,
+				emphasis: 'unblocks',
 			})
 		: found.status.next[0]
 			? html`<code>${found.status.next[0]}</code>`
 			: ''
-	return html`<div class="next-line" data-region="next">
-		${loopState(found.status)} ${why ? html`<span>${why}</span>` : ''} ${action}
+	return html`<div data-region="next">
+		<div class="e84-statline e84-plan-next">
+			${loopState(found.status)} ${why ? html`<span class="e84-lower">${why}</span>` : ''} ${action}
+		</div>
 	</div>`
 }
 
-// What each link of Settings > Services did for this plan: the work that it requested, or why it requested none.
 // The links of Settings > Services that acted for the plan: the work that each requested, or why it requested none.
 function linksList(store: Store, planId: string) {
 	const records = planLinks(store, planId)
-	const body = html`<ul class="sc-plain">
-		${records.map((item) => {
-			const after = item.cause ? html` after <a href="/work/${item.cause}">${item.cause}</a>` : ''
-			const outcome = item.workId
-				? html`requested <a href="/work/${item.workId}">${item.workId}</a>`
-				: html`requested nothing. ${item.reason}`
-			return html`<li><b>${item.link}</b>${after}: ${outcome}</li>`
-		})}
-	</ul>`
+	const workLink = (workId: string) => html`<a href="/work/${workId}" title="${workId}">${shortId(workId)}</a>`
+	const body = dataTable({
+		columns: ['Link', 'After', 'Result'],
+		rows: records.map((item) =>
+			tableRow({
+				cells: [
+					{ content: linkLabel(item.link), attrs: { class: 'e84-nowrap' } },
+					{ content: item.cause ? workLink(item.cause) : '—', attrs: { class: 'e84-nowrap' } },
+					item.workId
+						? html`Requested ${workLink(item.workId)}`
+						: html`Requested nothing. <span class="e84-lower">${item.reason}</span>`,
+				],
+			})
+		),
+	})
 	return { records, body }
 }
 
@@ -753,35 +794,36 @@ function section(
 ) {
 	if (count === 0) return html`<div id="${id}" ${region ? html`data-region="${region}"` : ''} hidden></div>`
 	return html`<section
-		class="sc-sec"
+		class="e84-sec"
 		id="${id}"
 		aria-labelledby="${id}-h"
 		${region ? html`data-region="${region}"` : ''}
 	>
-		<h2 class="sc-sec-h" id="${id}-h">${title}${count === null ? '' : html`<b>${count}</b>`}${link}</h2>
-		${body}
+		${sectionHeading({ title, count: count ?? undefined, id: `${id}-h`, link })} ${body}
 	</section>`
 }
 
 function rulesTable(review: Review) {
 	const board = ruleBoard(review)
 	if (!board.builds.length && board.rows.length <= 1)
-		return html`<p class="sc-empty is-line">No rule is tested yet. Rules come from the first exploration.</p>`
+		return html`<p class="e84-empty e84-empty--line">
+			No rule is tested yet. Rules come from the first exploration.
+		</p>`
 	return dataTable({
-		columns: ['Rule', 'Name', { label: 'Tests', attrs: { class: 'is-num' } }, ...board.builds],
+		columns: ['Rule', 'Name', { label: 'Tests', attrs: { class: 'e84-num' } }, ...board.builds],
 		rows: board.rows.map((row) =>
 			tableRow({
 				attrs: {
-					class: row.id === outside ? 'is-dim' : undefined,
+					class: row.id === outside ? 'e84-tr--dim' : undefined,
 					'data-key': `rule:${row.id}`,
 					'data-row': true,
 					'data-label': row.id === outside ? 'Outside the rules' : row.id,
 					'data-href': `/plans/${review.planId}?view=${encodeURIComponent(`rule:${row.id}`)}&focus=list`,
 				},
 				cells: [
-					{ content: row.id === outside ? 'Out' : row.id, attrs: { class: 'is-mono' } },
+					{ content: row.id === outside ? 'Out' : row.id, attrs: { class: 'e84-nowrap' } },
 					row.text,
-					{ content: row.storedTests || '—', attrs: { class: 'is-num' } },
+					{ content: row.storedTests || '—', attrs: { class: 'e84-num' } },
 					...row.cells.map((cell) => boardCell(cell)),
 				],
 			})
@@ -792,26 +834,30 @@ function rulesTable(review: Review) {
 
 function testsTable(detail: Detail) {
 	const { plan } = detail
-	if (!plan.tests.length) return html`<p class="sc-empty is-line">The plan has no test yet.</p>`
+	if (!plan.tests.length) return html`<p class="e84-empty e84-empty--line">The plan has no test yet.</p>`
 	return dataTable({
 		columns: ['Test', 'Name', 'Requirements', 'Readiness', 'Checks'],
 		rows: plan.tests.map((test) =>
 			tableRow({
 				attrs: {
-					class: test.readiness === 'blocked' ? 'is-block' : undefined,
+					class: test.readiness === 'blocked' ? 'e84-tr--hot' : undefined,
 					'data-key': `test-row:${test.id}`,
 					'data-row': true,
 					'data-label': test.id,
 					'data-href': `#${test.id}`,
 				},
 				cells: [
-					{ content: html`<a href="#${test.id}">${test.id}</a>`, attrs: { class: 'is-mono' } },
-					{ content: test.title, attrs: { class: 'is-title' } },
-					{ content: test.requirementIds.join(', ') || '—', attrs: { class: 'is-mono is-muted' } },
-					test.gapIds.length && test.readiness === 'blocked'
-						? statusMark({ state: 'blocking', label: `waits on ${test.gapIds.join(', ')}` })
-						: statusMark({ state: test.readiness }),
-					{ content: plural(testAssertions(test).length, 'check'), attrs: { class: 'is-muted' } },
+					{ content: html`<a href="#${test.id}">${test.id}</a>`, attrs: { class: 'e84-nowrap' } },
+					test.title,
+					{ content: test.requirementIds.join(', ') || '—', attrs: { class: 'e84-muted' } },
+					{
+						content:
+							test.gapIds.length && test.readiness === 'blocked'
+								? statusMark({ state: 'blocking', label: `waits on ${test.gapIds.join(', ')}` })
+								: statusMark({ state: test.readiness }),
+						attrs: { class: 'e84-nowrap' },
+					},
+					{ content: plural(testAssertions(test).length, 'check'), attrs: { class: 'e84-nowrap e84-muted' } },
 				],
 			})
 		),
@@ -819,31 +865,39 @@ function testsTable(detail: Detail) {
 	})
 }
 
-function questionsSection(planId: string, detail: Detail, found: PlanContext, place: 'work' | 'record') {
-	const open =
-		found.questions.filter((question) => question.answer === null).length +
-		detail.plan.gaps.filter((gap) => gap.status === 'open').length
-	const all = found.questions.length + detail.plan.gaps.length
+function questionsSection(planId: string, found: PlanContext, place: 'work' | 'record') {
+	const open = found.questions.filter((question) => question.answer === null).length
 	if ((place === 'work') !== open > 0) return ''
-	const body = html`${
-		detail.plan.gaps.length
-			? html`<h3 class="sc-sub-h" id="gaps">
-						Gaps of the plan <span class="sc-count-n">${detail.plan.gaps.length}</span>
-					</h3>
-					<div data-region="gaps">${gapsList(detail)}</div>`
-			: ''
-	}
-	${
-		found.questions.length
-			? html`<h3 class="sc-sub-h">
-						Questions of the testers <span class="sc-count-n">${found.questions.length}</span>
-					</h3>
-					${questionsList(planId, found.questions)}`
-			: ''
-	}`
+	const body = questionsList(planId, found.questions)
 	return place === 'work'
 		? section('questions', 'Questions', open, body, 'questions')
-		: recordSection('questions', 'Questions', all, body, false, 'questions')
+		: recordSection('questions', 'Questions', found.questions.length, body, false, 'questions')
+}
+
+function sideFrame(id: string, title: string, count: number | null, body: Html, region = '') {
+	if (count === 0) return html`<div id="${id}" ${region ? html`data-region="${region}"` : ''} hidden></div>`
+	return frame({
+		title: html`${title}${count === null ? '' : html` <b>${count}</b>`}`,
+		body,
+		attrs: { id, ...(region ? { 'data-region': region } : {}) },
+	})
+}
+
+function planSide(
+	store: Store,
+	context: Context,
+	detail: Detail,
+	found: PlanContext,
+	state: FormState | null,
+	allHistory: boolean
+) {
+	const approving = detail.approval.state === 'pending' || detail.approval.state === 'rejected'
+	return html`<div class="e84-split__side e84-stack e84-plan-side">
+		${decide(approvalPanel(store, context, detail, state), approving)}
+		${sideFrame('gaps', 'Gaps of the plan', detail.plan.gaps.length, gapsList(detail), 'gaps')}
+		${sideFrame('history', 'Version history', planHistory(store, detail.planId).length, planHistoryList(store, detail, allHistory), 'history')}
+		${sideFrame('explorations', 'Explorations', found.explorations.length, explorationsTable(found.explorations), 'explorations')}
+	</div>`
 }
 
 function referencesSection(context: Context, detail: Detail, latest: boolean) {
@@ -869,7 +923,8 @@ function referencesSection(context: Context, detail: Detail, latest: boolean) {
 		bodyId: 'references',
 		count: references.length,
 		row: true,
-		body: html`${referenceList(references) || html`<p class="sc-empty is-line">No reference yet.</p>`} ${editor}`,
+		body: html`${referenceList(references) || html`<p class="e84-empty e84-empty--line">No reference yet.</p>`}
+		${editor}`,
 	})
 }
 
@@ -904,9 +959,9 @@ export function planPage(
 	const cost = planCost(store, planId)
 	const meta = html`
 		${statusMark({ state: detail.approval.state })}
-		<span>target <code>${plan.target.targetId}@${plan.target.revision}</code></span>
-		<span>mode <code>${found.status.mode}</code></span>
-		<span title="${detail.sha256}">sha256 <code>${short(detail.sha256)}</code></span>
+		<span class="e84-muted">target <code>${plan.target.targetId}@${plan.target.revision}</code></span>
+		<span class="e84-muted">mode <code>${found.status.mode}</code></span>
+		<span class="e84-muted" title="${detail.sha256}">sha256 <code>${short(detail.sha256)}</code></span>
 	`
 	const pending = detail.pendingDecisions.length
 		? notice({
@@ -925,12 +980,12 @@ export function planPage(
 		: ''
 	const approving = detail.approval.state === 'pending' || detail.approval.state === 'rejected'
 	const versions = planHistory(store, planId).length
-	const actions = html`${downloadMenu({ label: 'Export', base: `/plans/${subject}/export`, note: 'The HTML export is print-ready. Open it and print to PDF.' })}
-	${latest ? formButton({ label: 'Edit plan', href: `/plans/${subject}/edit`, inline: true, attrs: { 'data-edit-key': true } }) : ''}
+	const actions = html`${latest ? formButton({ label: 'Edit plan', href: `/plans/${subject}/edit`, inline: true, attrs: { 'data-edit-key': true } }) : ''}
+	${downloadMenu({ label: 'Export', base: `/plans/${subject}/export`, note: 'The HTML export is print-ready. Open it and print to PDF.' })}
 	${recordAction({ action: 'archive', kind: 'plan', id: planId, after: '/' })}
 	${recordAction({ action: 'delete', kind: 'plan', id: planId, after: '/' })}`
 	const editLink = (hash: string) =>
-		latest ? html`<a class="sc-h-link" href="/plans/${subject}/edit#${hash}">Edit</a>` : ''
+		latest ? html`<a class="e84-section__link" href="/plans/${subject}/edit#${hash}">Edit</a>` : ''
 	const rules = ruleBoard(review).rows.filter((row) => row.id !== outside).length
 	const tabs = jumpLinks({
 		links: [
@@ -943,7 +998,7 @@ export function planPage(
 				hot: found.waiting.some((item) => item.kind === 'claim'),
 			},
 			{
-				href: '#questions',
+				href: found.questions.length ? '#questions' : '#gaps',
 				label: 'Questions',
 				count:
 					found.questions.filter((question) => question.answer === null).length +
@@ -955,7 +1010,66 @@ export function planPage(
 			{ href: '#history', label: 'Versions', count: versions },
 		].filter((link) => link.count > 0),
 	})
-	const approval = approvalPanel(store, context, detail, state)
+	const main = html`<div class="e84-stack e84-plan-main">
+		<p class="e84-lede">${plan.objective}</p>
+		${questionsSection(planId, found, 'work')}
+		${section('runs', 'Runs', detail.runs.length, runsTable(detail), 'plan-runs')}
+		<section class="e84-sec" aria-labelledby="record-h">
+			${sectionHeading({ title: 'Record', id: 'record-h' })}
+			<div class="e84-stack e84-stack--tight">
+				${recordSection('rules', 'Rules and builds', rules, rulesTable(review), approving)}
+				${recordSection(
+					'requirements',
+					'Requirements and coverage',
+					plan.requirements.length,
+					html`<p class="e84-field__help">${planSummaryLine(plan)}</p>
+						${requirementsTable(plan)}`,
+					approving,
+					'',
+					editLink('edit-requirements')
+				)}
+				${recordSection(
+					'tests',
+					'Permanent tests',
+					plan.tests.length,
+					html`${testsTable(detail)}
+					${fold({
+						key: 'section:test-steps',
+						title: 'Steps and checks of each test',
+						headingId: 'test-steps',
+						row: true,
+						count: null,
+						open: approving,
+						body: html`<div class="e84-stack">
+							${plan.tests.map((test) => testCard(detail, test, latest ? removeTest(context, detail, test) : ''))}
+						</div>`,
+					})}`,
+					approving,
+					'tests',
+					editLink('edit-tests')
+				)}
+				${recordSection(
+					'claims',
+					'Claims',
+					found.claims.length,
+					html`<p class="e84-field__help">
+							The merged claims of completed explorations.
+							<a href="/plans/${planId}?view=all">Open them in All items</a>.
+						</p>
+						${claimsTable(planId, found.claims)}`,
+					false,
+					'claims'
+				)}
+				${questionsSection(planId, found, 'record')}
+				${recordSection('decisions', 'Decisions', plan.decisions.length, decisionsList(plan), approving)}
+				${linksSection(store, planId)} ${referencesSection(context, detail, latest)}
+			</div>
+			${lifecycleRow(planId)}
+		</section>
+		<p class="e84-note" data-region="plan-cost">
+			Total cost ${cost.costUsd === null ? '—' : costText(cost.costUsd, cost.costPartial)}
+		</p>
+	</div>`
 	const body = html`${heading({
 			title: subject,
 			crumbs: [
@@ -972,86 +1086,7 @@ export function planPage(
 		<div data-region="banners">
 			${newerBanner(detail)} ${pending} ${invalidated} ${explorationBanners(found.explorations)}
 		</div>
-		<div class="sc-stack is-loose">
-			${approving ? approval : ''}
-			<p class="sc-lead">${plan.objective}</p>
-			${questionsSection(planId, detail, found, 'work')}
-			${section('runs', 'Runs', detail.runs.length, runsTable(detail), 'plan-runs')}
-			<section class="sc-sec" aria-labelledby="record-h">
-				<h2 class="sc-sec-h" id="record-h">Record</h2>
-				<div class="sc-stack is-tight">
-					${approving ? '' : fold({ key: 'section:approval', title: 'Approval', row: true, body: approval })}
-					${recordSection('rules', 'Rules and builds', rules, rulesTable(review), approving)}
-					${recordSection(
-						'tests',
-						'Permanent tests',
-						plan.tests.length,
-						html`${testsTable(detail)}
-						${fold({
-							key: 'section:test-steps',
-							title: 'Steps and checks of each test',
-							headingId: 'test-steps',
-							row: true,
-							count: null,
-							open: approving,
-							body: html`<div class="sc-stack">
-								${plan.tests.map((test) =>
-									testCard(detail, test, latest ? removeTest(context, detail, test) : '')
-								)}
-							</div>`,
-						})}`,
-						approving,
-						'tests',
-						editLink('edit-tests')
-					)}
-					${recordSection(
-						'requirements',
-						'Requirements and coverage',
-						plan.requirements.length,
-						html`<p class="sc-help">${planSummaryLine(plan)}</p>
-							${requirementsTable(plan)}`,
-						approving,
-						'',
-						editLink('edit-requirements')
-					)}
-					${recordSection(
-						'claims',
-						'Claims',
-						found.claims.length,
-						html`<p class="sc-help">
-								The merged claims of completed explorations.
-								<a href="/plans/${planId}?view=all">Open them in All items</a>.
-							</p>
-							${claimsTable(planId, found.claims)}`,
-						false,
-						'claims'
-					)}
-					${questionsSection(planId, detail, found, 'record')}
-					${recordSection('decisions', 'Decisions', plan.decisions.length, decisionsList(plan), approving)}
-					${recordSection(
-						'explorations',
-						'Explorations',
-						found.explorations.length,
-						explorationsTable(found.explorations),
-						found.explorations.some((item) => item.running),
-						'explorations'
-					)}
-					${linksSection(store, planId)} ${referencesSection(context, detail, latest)}
-					${recordSection(
-						'history',
-						'Versions',
-						versions,
-						planHistoryList(store, detail, allHistory),
-						allHistory,
-						'history'
-					)}
-				</div>
-				${lifecycleRow(planId)}
-			</section>
-			<p class="sc-note" data-region="plan-cost">
-				Total cost ${cost.costUsd === null ? '—' : costText(cost.costUsd, cost.costPartial)}
-			</p>
-		</div>`
+		<div class="e84-split e84-plan">${main} ${planSide(store, context, detail, found, state, allHistory)}</div>`
 	return {
 		title: subject,
 		section: 'home',
@@ -1067,6 +1102,7 @@ export function planPage(
 			[planId, `/plans/${planId}`],
 			[subject, null],
 		],
+		frame: `${planId}\\Plan @${revision}`,
 		back: `/plans/${planId}?nav=plan`,
 		nav: navigator(review, 'plan', null, {
 			href: `/plans/${subject}?chat=list${allHistory ? '&history=all' : ''}`,
@@ -1091,9 +1127,7 @@ export function requestPage(store: Store, context: Context, planId: string): Pag
 	const { request, target } = planRequest(store, planId)
 	const found = planContext(store, planId)
 	const targetRef = `${target.profile.targetId}@${target.revision}`
-	const targetLink = html`<a
-		class="sc-mono"
-		href="/settings/targets/${target.profile.targetId}?revision=${target.revision}"
+	const targetLink = html`<a href="/settings/targets/${target.profile.targetId}?revision=${target.revision}"
 		>${targetRef}</a
 	>`
 	const instances = [...new Set(found.explorations.map((item) => item.instanceId))]
@@ -1109,23 +1143,23 @@ export function requestPage(store: Store, context: Context, planId: string): Pag
 			[
 				'Instance',
 				instances.length
-					? html`<span class="sc-mono">${instances.join(', ')}</span>`
-					: html`<span class="sc-muted">none yet</span>`,
+					? html`<span>${instances.join(', ')}</span>`
+					: html`<span class="e84-muted">none yet</span>`,
 			],
 			[
 				'Sources',
 				sources.length
-					? html`<ul class="sc-plain">
+					? html`<ul>
 							${sources.map((source) => html`<li><code>${source}</code></li>`)}
 						</ul>`
-					: html`<span class="sc-muted">none</span>`,
+					: html`<span class="e84-muted">none</span>`,
 			],
 			['Instructions', request.context?.instructions || false],
 			[
 				'Requirements',
 				(request.requirements ?? []).length > 0 &&
-					html`<ul class="sc-plain">
-						${(request.requirements ?? []).map((item) => html`<li><span class="sc-mono">${item.id}</span> ${item.text}</li>`)}
+					html`<ul>
+						${(request.requirements ?? []).map((item) => html`<li><span>${item.id}</span> ${item.text}</li>`)}
 					</ul>`,
 			],
 		],
@@ -1134,9 +1168,13 @@ export function requestPage(store: Store, context: Context, planId: string): Pag
 	const links = linksList(store, planId)
 	const next =
 		qaWork(store, context, planId, found.status, `/plans/${planId}/request`, 'request-next') ??
-		html`<section class="next-line" aria-labelledby="request-next" data-region="request-next">
-			<h2 class="sc-card-h" id="request-next">Next</h2>
-			${found.status.why.map((line) => html`<p>${line}</p>`)}
+		html`<section
+			class="e84-frame e84-frame--single e84-frame--titled"
+			aria-labelledby="request-next"
+			data-region="request-next"
+		>
+			<h2 class="e84-frame__title" id="request-next">Next</h2>
+			${found.status.why.map((line) => html`<p class="e84-lower">${line}</p>`)}
 			${found.status.next.map((line) => html`<code>${line}</code>`)}
 		</section>`
 	const actions = formButton({
@@ -1161,13 +1199,13 @@ export function requestPage(store: Store, context: Context, planId: string): Pag
 			],
 		})}
 		<div data-region="banners">${explorationBanners(found.explorations)}</div>
-		<div class="sc-stack is-loose">
+		<div class="e84-stack e84-stack--loose">
 			${section('request', 'Request', null, overview)}
 			${section(
 				'claims',
 				'Claims',
 				found.claims.length,
-				html`<p class="sc-help">The merged claims of completed explorations.</p>
+				html`<p class="e84-field__help">The merged claims of completed explorations.</p>
 					${claimsTable(planId, found.claims)}`,
 				'claims'
 			)}
@@ -1186,6 +1224,7 @@ export function requestPage(store: Store, context: Context, planId: string): Pag
 			[planId, `/plans/${planId}`],
 			['Request', null],
 		],
+		frame: `${planId}\\Plan request`,
 		back: `/plans/${planId}?nav=plan`,
 		nav: navigator(review, 'plan'),
 	}
@@ -1214,13 +1253,13 @@ export function gapPage(
 	const runBanner = fromRun
 		? notice({
 				kind: 'info',
-				content: html`This gap comes from run
-					<a class="sc-mono" href="/runs/${fromRun.runId}">${fromRun.runId}</a>. Your answer adds it to
-					${planId}.`,
+				content: html`This gap comes from run <a href="/runs/${fromRun.runId}">${fromRun.runId}</a>. Your answer
+					adds it to ${planId}.`,
 			})
 		: ''
 	let panel: Html
-	if (state || (latest && gap.status === 'open' && !pending))
+	const waits = Boolean(state || (latest && gap.status === 'open' && !pending))
+	if (waits)
 		panel = gapPanel(
 			context,
 			{
@@ -1236,70 +1275,75 @@ export function gapPage(
 	else if (pending)
 		panel = recordPanel(
 			'Answer recorded',
-			html`<p class="subj">${statusMark({ state: pending.kind })} ${gap.id}</p>
+			html`<p class="e84-plan-subj">${statusMark({ state: pending.kind })} ${gap.id}</p>
 				<blockquote>${pending.value}</blockquote>
-				<p class="sc-help">By ${pending.actor}. The agent applies it in the next revision of ${planId}.</p>`
+				<p class="e84-field__help">
+					By ${pending.actor}. The agent applies it in the next revision of ${planId}.
+				</p>`
 		)
 	else if (decision)
 		panel = recordPanel(
 			'Decision',
-			html`<p class="subj">${statusMark({ state: decision.kind })} ${gap.id}</p>
+			html`<p class="e84-plan-subj">${statusMark({ state: decision.kind })} ${gap.id}</p>
 				<blockquote>${decision.value}</blockquote>
-				<p class="sc-help">By ${decision.actor}. Rationale: ${decision.rationale}</p>`
+				<p class="e84-field__help">By ${decision.actor}. Rationale: ${decision.rationale}</p>`
 		)
 	else
 		panel = recordPanel(
 			'Answer gap',
-			html`<p class="sc-help">Answer this gap on the latest revision.</p>
+			html`<p class="e84-field__help">Answer this gap on the latest revision.</p>
 				<p>
 					${formButton({ label: `Open ${planId}@${detail.latestRevision}`, href: `/plans/${planId}@${detail.latestRevision}/gaps/${gap.id}` })}
 				</p>`
 		)
-	const meta = html` ${statusMark({ state: gap.severity })} ${statusMark({ state: gap.status })}
-		<a class="sc-mono" href="/plans/${subject}">${subject}</a>`
+	const meta = html` ${severityMark(gap)} ${statusMark({ state: gap.status })}
+		<a href="/plans/${subject}">${subject}</a>`
 	const work =
 		latest && gap.status === 'open' && !pending
 			? inbox(store).gaps.find((item) => item.planId === planId && item.gapId === gapId)?.work
 			: null
 	const body = html`${heading({ title: html`${planId} · ${gap.id}`, sub: gap.question, meta })}
 		<div data-region="banners">${newerBanner(detail)} ${runBanner}</div>
-		<div class="sc-split">
-			<div class="sc-stack">
-				<section aria-labelledby="consequence">
-					<h2 id="consequence">Consequence</h2>
-					<p class="sc-lead">${gap.consequence}</p>
+		<div class="e84-split">
+			<div class="e84-stack">
+				<section class="e84-sec" aria-labelledby="consequence">
+					${sectionHeading({ title: 'Consequence', id: 'consequence' })}
+					<p class="e84-lede">${gap.consequence}</p>
 				</section>
 				${
 					requirements.length
-						? html`<section aria-labelledby="gap-requirements">
-								<h2 id="gap-requirements">Requirements</h2>
-								<ul class="records">
-									${requirements.map(
-										(requirement) =>
-											html`<li>
-												<div class="record-h">
-													<span class="sc-mono">${requirement.id}</span>
-												</div>
-												<p>${requirement.text}</p>
-												<p class="sc-muted sc-note">
-													Source <code>${requirement.source}</code>
-												</p>
-											</li>`
-									)}
-								</ul>
+						? html`<section class="e84-sec" aria-labelledby="gap-requirements">
+								${sectionHeading({ title: 'Requirements', id: 'gap-requirements' })}
+								${dataTable({
+									columns: ['ID', 'Requirement'],
+									rows: requirements.map((requirement) =>
+										tableRow({
+											cells: [
+												{ content: requirement.id, attrs: { class: 'e84-nowrap' } },
+												html`${requirement.text}
+													<div class="e84-muted">
+														Source <code>${requirement.source}</code>
+													</div>`,
+											],
+										})
+									),
+									scroll: true,
+								})}
 							</section>`
 						: ''
 				}
-				<section aria-labelledby="gap-tests">
-					<h2 id="gap-tests">Affected tests <span class="sc-count-n">${tests.length}</span></h2>
+				<section class="e84-sec" aria-labelledby="gap-tests">
+					${sectionHeading({ title: 'Affected tests', count: tests.length, id: 'gap-tests' })}
 					${
 						tests.length
-							? html`<div class="stack">${tests.map((test) => testCard(detail, test))}</div>`
-							: html`<p class="sc-empty is-line">No test names this gap.</p>`
+							? html`<div class="e84-stack">${tests.map((test) => testCard(detail, test))}</div>`
+							: html`<p class="e84-empty e84-empty--line">No test names this gap.</p>`
 					}
 				</section>
 			</div>
-			${side(html`${heldNotice(work ?? null)}${panel}`)}
+			<aside class="e84-split__side" aria-label="Decision">
+				${decide(html`${heldNotice(work ?? null)}${panel}`, waits)}
+			</aside>
 		</div>`
 	return {
 		title: `${planId} ${gap.id}`,
@@ -1310,6 +1354,7 @@ export function gapPage(
 			[subject, `/plans/${subject}`],
 			[gap.id, null],
 		],
+		frame: `${planId}\\${gap.id}`,
 		back: `/plans/${subject}`,
 		nav: navigator(reviewOf(store, planId), 'plan'),
 		subjects: [`plan:${planId}`, 'inbox', ...(fromRun ? [`run:${fromRun.runId}`] : [])],

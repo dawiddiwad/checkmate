@@ -26,19 +26,20 @@ import type { Env } from '../../sessions.ts'
 import type { ResourceRecord } from '../../leases.ts'
 import { instanceSlots, leasesSubject, resourceList } from '../../leases.ts'
 import { instanceList, targetHistory, targetList, targetRequest, targetRevision } from '../../targets.ts'
-import type { Html } from '../html.ts'
+import type { Attrs, Html } from '../html.ts'
 import type { Context, Page } from '../layout.ts'
 import { button, formButton } from '../components/button.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
-import { emptyNotice } from '../components/empty-state.ts'
-import { field, textArea, textInput } from '../components/field.ts'
-import { listPageRow } from '../components/list-row.ts'
+import { emptyLine, emptyNotice } from '../components/empty-state.ts'
+import { textArea, textInput } from '../components/field.ts'
+import { frame } from '../components/frame.ts'
+import { key } from '../components/key.ts'
 import { notice } from '../components/notice.ts'
-import { heading } from '../components/page-heading.ts'
 import { instanceCard, instanceCards } from '../components/instance-card.ts'
 import { statusMark } from '../components/status-mark.ts'
-import { jumpLinks, pageTabs } from '../components/tabs.ts'
-import { html, join, plural, short, time } from '../html.ts'
+import { jumpLinks } from '../components/tabs.ts'
+import { listPageRow } from '../components/list-row.ts'
+import { attributes, html, join, plural, short, time } from '../html.ts'
 import { recordAction, recordRow } from '../record-form.ts'
 import { archivedRecords } from '../../record-state.ts'
 
@@ -54,11 +55,14 @@ const settingsPages = [
 ]
 
 function settingsNav(current: string) {
-	return pageTabs({
-		label: 'Settings pages',
-		tabs: settingsPages.map((page) => ({ href: page.path, label: page.label })),
-		current,
-	})
+	return html`<nav class="e84-tabs e84-tabs--bios" aria-label="Settings pages">
+		${settingsPages.map(
+			(page) =>
+				html`<a class="e84-tab" href="${page.path}" ${page.path === current ? html`aria-current="page"` : ''}
+					>${page.label}</a
+				>`
+		)}
+	</nav>`
 }
 
 export function settingsPage(current: string, title: string, subjects: string[], body: Html, status?: number): Page {
@@ -69,6 +73,7 @@ export function settingsPage(current: string, title: string, subjects: string[],
 		section: 'settings',
 		subjects,
 		status,
+		frame: `Setup · ${parent.label}`,
 		crumbs: [
 			['Settings', '/settings/targets'],
 			...(detail
@@ -80,8 +85,36 @@ export function settingsPage(current: string, title: string, subjects: string[],
 	}
 }
 
+type SetupRow = {
+	id: string
+	label: Html | string
+	control: Html
+	help?: Html | string
+	helpId?: string
+	helpHidden?: boolean
+	stack?: boolean
+	attrs?: Attrs
+}
+
+function setupRow({ id, label, control, help, helpId, helpHidden = false, stack = false, attrs }: SetupRow) {
+	const helpClass = `e84-setup__help${helpHidden ? ' e84-sr' : ''}`
+	return html`<div class="e84-setup__row${stack ? ' e84-setup__row--stack' : ''}" ${attributes(attrs)}>
+		<label class="e84-setup__label" for="${id}">${label}</label>
+		<div class="e84-setup__value">${control}</div>
+		${help === undefined ? '' : html`<span class="${helpClass}" ${attributes({ id: helpId })}>${help}</span>`}
+	</div>`
+}
+
+function titledFrame(id: string, title: string, body: Html, attrs: Attrs = {}) {
+	return frame({
+		title: html`<span id="${id}">${title}</span>`,
+		body,
+		attrs: { class: 'e84-setupframe', 'aria-labelledby': id, ...attrs },
+	})
+}
+
 function none(text = 'none') {
-	return html`<span class="sc-muted">${text}</span>`
+	return html`<span class="e84-muted">${text}</span>`
 }
 
 function words(items: string[]) {
@@ -93,38 +126,49 @@ function words(items: string[]) {
 		: none()
 }
 
+function targetRow(target: ReturnType<typeof targetList>[number], open: string | null) {
+	const href = `/settings/targets/${target.targetId}`
+	const opened = target.targetId === open
+	return tableRow({
+		attrs: {
+			class: opened ? 'e84-tr--selected is-open' : null,
+			'data-row': true,
+			'data-key': `target:${target.targetId}`,
+			'data-href': href,
+			'data-label': target.targetId,
+		},
+		cells: [
+			html`<a class="e84-cell-link" href="${href}">${target.targetId}</a>`,
+			target.revision === null ? none('no profile yet') : `@${target.revision}`,
+			target.capabilities.join(' ') || none('no capability'),
+			target.entryPoints.join(', ') || none('no entry point'),
+			String(target.activeInstances).padStart(2, '0'),
+		],
+	})
+}
+
 function targetsList(store: Store, open: string | null) {
 	const targets = targetList(store)
 	if (!targets.length)
 		return html`<div data-region="targets">
 			${emptyNotice({ what: 'No target yet.', next: html`Record one with <code>checkmate target open</code>.` })}
 		</div>`
-	return html`<ul class="sc-recipes is-list" aria-label="Targets" data-region="targets" data-list>
-		${targets.map((target) =>
-			listPageRow({
-				key: `target:${target.targetId}`,
-				href: `/settings/targets/${target.targetId}`,
-				top: target.targetId,
-				tags: html`<span class="sc-muted"
-					>${target.revision === null ? 'no profile yet' : `@${target.revision}`}</span
-				>`,
-				lines: [
-					html`<code>${target.capabilities.join(' ') || 'no capability'}</code> ·
-						${target.entryPoints.join(', ') || 'no entry point'}`,
-					plural(target.activeInstances, 'active instance'),
-				],
-				open: target.targetId === open,
-			})
-		)}
-	</ul>`
+	return html`<div data-region="targets">
+		${dataTable({
+			columns: ['Target', 'Revision', 'Capabilities', 'Entry points', 'Active instances'],
+			rows: targets.map((target) => targetRow(target, open)),
+			scroll: true,
+			attrs: { 'aria-label': 'Targets' },
+		})}
+	</div>`
 }
 
 function archivedTargets(store: Store) {
 	const targets = archivedRecords(store, 'target')
 	if (!targets.length) return ''
-	return html`<section class="sc-stack is-tight" aria-labelledby="archived-targets" data-region="archived-targets">
-		<h2 id="archived-targets">Archived targets <span class="sc-count-n">${targets.length}</span></h2>
-		<div class="sc-stack is-tight" data-list>
+	return html`<section class="e84-sec" aria-labelledby="archived-targets" data-region="archived-targets">
+		<h2 class="e84-section" id="archived-targets">Archived targets <b>${targets.length}</b></h2>
+		<div class="e84-stack e84-stack--tight" data-list>
 			${targets.map(({ id }) =>
 				recordRow({
 					key: `archived-target:${id}`,
@@ -142,13 +186,11 @@ function archivedTargets(store: Store) {
 }
 
 function targetsLayout(store: Store, open: string | null, detail: Html | '') {
-	return html`${heading({
-			title: 'Targets',
-			sub: 'Each target with its latest revision and its active instances.',
-			actions: button({ label: 'New target', href: '/setup' }),
-		})}
-		<div class="sc-split is-list-first">${targetsList(store, open)} ${detail}</div>
-		${archivedTargets(store)}`
+	return html`<div class="e84-heading">
+			<p class="e84-lede">Each target with its latest revision and its active instances.</p>
+			<div class="e84-actions">${button({ label: 'New target', href: '/setup' })}</div>
+		</div>
+		${targetsList(store, open)} ${detail} ${archivedTargets(store)}`
 }
 
 export function targetsPage(store: Store, context: Context, form: Html | '' = '', status?: number): Page {
@@ -166,9 +208,9 @@ function entryPointsTable(entryPoints: EntryPoint[]) {
 		rows: entryPoints.map((entry) =>
 			tableRow({
 				cells: [
-					{ content: entry.name, attrs: { class: 'is-mono' } },
-					{ content: entry.kind, attrs: { class: 'is-mono' } },
-					entry.purpose,
+					{ content: entry.name, attrs: { class: 'e84-nowrap' } },
+					{ content: entry.kind, attrs: { class: 'e84-nowrap' } },
+					{ content: entry.purpose, attrs: { class: 'e84-lower' } },
 				],
 			})
 		),
@@ -177,19 +219,19 @@ function entryPointsTable(entryPoints: EntryPoint[]) {
 }
 
 function toolsTable(profile: Profile) {
-	if (!profile.tools.length) return html`<p class="sc-empty is-line">No tools.</p>`
+	if (!profile.tools.length) return emptyLine({ text: 'No tools.' })
 	return dataTable({
 		columns: ['Tool', 'Kind', 'Version', 'At setup', 'Purpose'],
 		rows: profile.tools.map((tool) =>
 			tableRow({
 				cells: [
-					{ content: tool.name, attrs: { class: 'is-mono' } },
-					{ content: tool.kind, attrs: { class: 'is-mono' } },
-					{ content: tool.version ?? '–', attrs: { class: 'is-mono' } },
+					{ content: tool.name, attrs: { class: 'e84-nowrap' } },
+					{ content: tool.kind, attrs: { class: 'e84-nowrap' } },
+					{ content: tool.version ?? '–', attrs: { class: 'e84-nowrap' } },
 					tool.reachable
 						? statusMark({ state: 'passed', label: 'reachable' })
 						: statusMark({ state: 'failed', label: 'unreachable' }),
-					tool.purpose,
+					{ content: tool.purpose, attrs: { class: 'e84-lower' } },
 				],
 			})
 		),
@@ -199,7 +241,7 @@ function toolsTable(profile: Profile) {
 
 function profileFacts(profile: Profile) {
 	const approvals = profile.approvals ?? { plan: 'required', result: 'required' }
-	return html`<dl class="sc-facts">
+	return html`<dl class="e84-facts e84-facts--wide">
 		<dt>Capabilities</dt>
 		<dd>${words(profile.capabilities)}</dd>
 		<dt>Operations</dt>
@@ -213,7 +255,7 @@ function profileFacts(profile: Profile) {
 			${profile.startup.owner}${profile.startup.command ? html` · <code>${profile.startup.command.join(' && ')}</code>` : ''}
 		</dd>
 		<dt>Cleanup</dt>
-		<dd>${profile.cleanup}</dd>
+		<dd class="e84-lower">${profile.cleanup}</dd>
 		${
 			profile.reset
 				? html`<dt>Reset</dt>
@@ -228,7 +270,7 @@ function profileFacts(profile: Profile) {
 				profile.readyForLiveExecution
 					? statusMark({ state: 'ready' })
 					: html`${statusMark({ state: 'blocked', label: 'not ready' })}
-							<p class="sc-help">
+							<p class="e84-field__help">
 								Check the active instances below. Then run
 								<code>checkmate qa setup ${profile.targetId}</code>
 								to recheck the prerequisites and save a profile revision.
@@ -240,49 +282,64 @@ function profileFacts(profile: Profile) {
 
 function historyList(store: Store, targetId: string, shown: number) {
 	const revisions = targetHistory(store, targetId).reverse()
-	if (!revisions.length) return html`<p class="sc-empty is-line">No profile yet.</p>`
-	return html`<ol class="history">
+	if (!revisions.length) return emptyLine({ text: 'No profile yet.' })
+	return html`<ol class="e84-revs">
 		${revisions.map(
 			(item) =>
-				html`<li class="${item.revision === shown ? 'current' : ''}">
-					<div class="record-h">
-						<a class="sc-mono rev" href="/settings/targets/${targetId}?revision=${item.revision}"
-							>${targetId}@${item.revision}</a
-						>
-						<span class="sc-muted">by ${item.actor} · ${time(item.at)}</span>
-						<code class="sc-muted sc-note" title="${item.sha256}">${short(item.sha256)}</code>
-						<span class="sc-muted sc-note"
-							>${item.changed.length ? html`changed ${item.changed.join(', ')}` : 'first revision'}</span
-						>
-					</div>
+				html`<li class="e84-revs__item${item.revision === shown ? ' is-open' : ''}">
+					<a class="e84-revs__id" href="/settings/targets/${targetId}?revision=${item.revision}"
+						>${targetId}@${item.revision}</a
+					>
+					<span class="e84-muted">by ${item.actor} · ${time(item.at)}</span>
+					<code class="e84-muted" title="${item.sha256}">${short(item.sha256)}</code>
+					<span class="e84-note"
+						>${item.changed.length ? html`changed ${item.changed.join(', ')}` : 'first revision'}</span
+					>
 				</li>`
 		)}
 	</ol>`
 }
 
-function actorInput(context: Context, id: string) {
+function actorRow(context: Context, id: string) {
 	if (context.actor) return ''
-	return html`${field({ id: id, label: 'Your name', control: textInput({ id: id, name: 'actor', attrs: { required: true, autocomplete: 'name' } }) })}`
+	return setupRow({
+		id,
+		label: 'Your name',
+		control: textInput({ id, name: 'actor', attrs: { required: true, autocomplete: 'name' } }),
+	})
 }
 
 function retireControl(context: Context, targetId: string, instance: InstanceRecord, retire: RetireState) {
-	if (instance.retired) return html`<span class="sc-muted sc-note">retired by ${instance.retired.actor}</span>`
+	if (instance.retired) return html`<span class="e84-note">retired by ${instance.retired.actor}</span>`
 	const failed = retire?.instanceId === instance.instanceId ? retire.error : null
-	return html`<details class="retire" ${failed ? html`open` : ''} data-open-key="retire:${instance.instanceId}">
+	return html`<details
+		class="e84-instance__retire"
+		${failed ? html`open` : ''}
+		data-open-key="retire:${instance.instanceId}"
+	>
 		${formButton({ label: 'Retire', element: 'summary', inline: true, attrs: { 'aria-label': `Retire ${instance.instanceId}` } })}
 		<form
 			method="post"
 			action="/settings/targets/${targetId}/instances/${instance.instanceId}/retire"
-			class="confirm-box"
+			class="e84-card e84-form"
 		>
 			<input type="hidden" name="csrf" value="${context.csrf}" />
 			<input type="hidden" name="confirmed" value="1" />
-			<p>Retire <code>${instance.instanceId}</code>? No new run can start on it. Its runs stay as they are.</p>
-			${failed ? html`<p class="sc-error" role="alert">${failed}</p>` : ''}
-			${actorInput(context, `retire-actor-${instance.instanceId}`)}
-			<div class="sc-row-btns">${formButton({ label: 'Confirm retire', emphasis: 'primary' })}</div>
+			<p class="e84-lower">
+				Retire <code>${instance.instanceId}</code>? No new run can start on it. Its runs stay as they are.
+			</p>
+			${failed ? html`<p class="e84-field__error" role="alert">${failed}</p>` : ''}
+			<div class="e84-setup">${actorRow(context, `retire-actor-${instance.instanceId}`)}</div>
+			<div class="e84-actions">${formButton({ label: 'Confirm retire', emphasis: 'primary' })}</div>
 		</form>
 	</details>`
+}
+
+function instanceAddress(entries: Record<string, string>) {
+	const pairs = Object.entries(entries)
+	if (!pairs.length) return '—'
+	if (pairs.length === 1) return pairs[0][1]
+	return pairs.map(([name, value]) => `${name} ${value}`).join(' · ')
 }
 
 function slotsText(declared: number | null, effective: number | null) {
@@ -292,16 +349,19 @@ function slotsText(declared: number | null, effective: number | null) {
 }
 
 function resourceLine(item: ResourceRecord) {
-	return html`<div>
+	return html`<span class="e84-instance__resource">
 		<code>${item.kind} ${item.resourceId}</code
-		>${item.retired ? html` <span class="sc-muted">retired</span>` : ''}${
+		>${item.retired ? html` <span class="e84-muted">retired</span>` : ''}${
 			item.facts ? html` · ${item.facts}` : ''
 		}${item.references.length ? html` · references ${words(item.references)}` : ''}
-	</div>`
+	</span>`
 }
 
-function resourcesText(items: ResourceRecord[]) {
-	return items.length ? html`${items.map(resourceLine)}` : none()
+function instanceNote(instance: InstanceRecord, slots: string, resources: ResourceRecord[]) {
+	const references = instance.references.length ? instance.references.join(' ') : 'none'
+	return html`${instance.environment ?? 'No environment'} · references ${references} · slots ${slots} · added by
+	${instance.addedBy} ${time(instance.addedAt)}
+	${resources.length ? html`<span class="e84-instance__resources">Resources: ${resources.map(resourceLine)}</span>` : html`· resources none`}`
 }
 
 function instancesList(
@@ -311,7 +371,7 @@ function instancesList(
 	instances: InstanceRecord[],
 	retire: RetireState
 ) {
-	if (!instances.length) return html`<p class="sc-empty is-line">No instance yet. Add one to start runs.</p>`
+	if (!instances.length) return emptyLine({ text: 'No instance yet. Add one to start runs.' })
 	const slots = instanceSlots(store, targetId)
 	const resources = resourceList(store, targetId)
 	return instanceCards(
@@ -319,25 +379,21 @@ function instancesList(
 			instanceCard({
 				id: instance.instanceId,
 				mark: instance.retired ? statusMark({ state: 'retired' }) : statusMark({ state: 'active' }),
-				added: html`Added by ${instance.addedBy} · ${time(instance.addedAt)}`,
-				action: html`<span class="sc-row-btns"
+				address: instanceAddress(instance.entries),
+				note: instanceNote(
+					instance,
+					slotsText(
+						instance.slots,
+						slots.find((item) => item.instanceId === instance.instanceId)?.effectiveSlots ?? null
+					),
+					resources.filter((item) => item.instanceId === instance.instanceId)
+				),
+				action: html`<span class="e84-actions"
 					>${retireControl(context, targetId, instance, retire)}
 					${recordAction({ action: 'archive', kind: 'instance', id: instance.instanceId, targetId, after: `/settings/targets/${targetId}` })}
 					${recordAction({ action: 'delete', kind: 'instance', id: instance.instanceId, targetId, after: `/settings/targets/${targetId}` })}</span
 				>`,
-				entries: Object.entries(instance.entries),
-				rows: [
-					['Environment', instance.environment ?? none()],
-					['References', words(instance.references)],
-					[
-						'Slots',
-						slotsText(
-							instance.slots,
-							slots.find((item) => item.instanceId === instance.instanceId)?.effectiveSlots ?? null
-						),
-					],
-					['Resources', resourcesText(resources.filter((item) => item.instanceId === instance.instanceId))],
-				],
+				retired: Boolean(instance.retired),
 			})
 		)
 	)
@@ -349,18 +405,14 @@ function archivedInstances(store: Store, targetId: string) {
 		.filter(([target]) => target === targetId)
 		.map(([, instanceId]) => instanceId)
 	if (!archived.length) return ''
-	return html`<section
-		aria-labelledby="archived-instances"
-		data-region="archived-instances"
-		class="sc-stack is-tight"
-	>
-		<h2 id="archived-instances">Archived instances <span class="sc-count-n">${archived.length}</span></h2>
-		<div class="sc-stack is-tight" data-list>
+	return html`<section class="e84-sec" aria-labelledby="archived-instances" data-region="archived-instances">
+		<h3 class="e84-section" id="archived-instances">Archived instances <b>${archived.length}</b></h3>
+		<div class="e84-stack e84-stack--tight" data-list>
 			${archived.map((id) =>
 				recordRow({
 					key: `archived-instance:${id}`,
 					label: id,
-					title: html`<span class="sc-mono">${id}</span>`,
+					title: id,
 					note: 'No new run can use it.',
 					actions: [
 						recordAction({
@@ -388,46 +440,44 @@ function archivedInstances(store: Store, targetId: string) {
 
 function addForm(context: Context, targetId: string, entryPoints: EntryPoint[], form: InstanceForm | null) {
 	const value = (name: string) => form?.values[name] ?? ''
-	return html`<section
-		class="sc-card decision"
-		aria-labelledby="add-instance"
-		data-region="instance-form"
-		data-stale-message="${targetId} changed. Review it before you add the instance."
-	>
-		<h2 class="sc-card-h" id="add-instance">Add instance</h2>
-		<p class="sc-help">
+	const body = html`<p class="e84-setup__desc">
 			An instance is one place where the target runs. Adding one needs no new revision and no approval.
 		</p>
 		<div data-stale-slot>
 			${
 				form?.error
-					? html`<p class="sc-error" role="alert" data-field="${form.field ?? ''}">${form.error}</p>`
+					? html`<p class="e84-field__error" role="alert" data-field="${form.field ?? ''}">${form.error}</p>`
 					: ''
 			}
 		</div>
-		<form method="post" action="/settings/targets/${targetId}/instances" class="sc-form">
+		<form method="post" action="/settings/targets/${targetId}/instances" class="e84-form">
 			<input type="hidden" name="csrf" value="${context.csrf}" />
-			${field({ id: 'instance-id', label: 'Instance ID', control: textInput({ id: 'instance-id', name: 'instanceId', value: value('instanceId'), attrs: { required: true, pattern: '[A-Za-z0-9][A-Za-z0-9_\\-]{0,95}', placeholder: 'staging' } }), help: 'Letters, digits, _ or -. An instance ID is not used again.' })}
-			${entryPoints.map((entry) =>
-				field({
-					id: `entry-${entry.name}`,
-					label: html`${entry.name} <span class="sc-req">${entry.kind}</span>`,
-					control: textInput({
+			<div class="e84-setup">
+				${setupRow({ id: 'instance-id', label: 'Instance ID', control: textInput({ id: 'instance-id', name: 'instanceId', value: value('instanceId'), attrs: { required: true, pattern: '[A-Za-z0-9][A-Za-z0-9_\\-]{0,95}', placeholder: 'staging', 'aria-describedby': 'instance-id-help' } }), help: 'Letters, digits, _ or -. An instance ID is not used again.', helpId: 'instance-id-help' })}
+				${entryPoints.map((entry) =>
+					setupRow({
 						id: `entry-${entry.name}`,
-						name: `entry.${entry.name}`,
-						value: value(`entry.${entry.name}`),
-						attrs: { required: true, 'aria-describedby': `entry-${entry.name}-help` },
-					}),
-					help: entry.purpose,
-					helpId: `entry-${entry.name}-help`,
-				})
-			)}
-			${field({ id: 'environment', label: html`Environment <span class="sc-req">optional</span>`, control: textInput({ id: 'environment', name: 'environment', value: value('environment'), attrs: { placeholder: 'UAT sandbox' } }) })}
-			${field({ id: 'references', label: html`References <span class="sc-req">optional</span>`, control: textArea({ id: 'references', name: 'references', rows: 2, value: value('references'), attrs: { 'aria-describedby': 'references-help' } }), help: 'One per line, for example an authentication alias. No secrets.', helpId: 'references-help' })}
-			${actorInput(context, 'instance-actor')}
-			<div class="sc-row-btns">${formButton({ label: 'Add instance', emphasis: 'primary' })}</div>
-		</form>
-	</section>`
+						label: html`${entry.name} <span class="e84-muted">${entry.kind}</span>`,
+						control: textInput({
+							id: `entry-${entry.name}`,
+							name: `entry.${entry.name}`,
+							value: value(`entry.${entry.name}`),
+							attrs: { required: true, 'aria-describedby': `entry-${entry.name}-help` },
+						}),
+						help: entry.purpose,
+						helpId: `entry-${entry.name}-help`,
+					})
+				)}
+				${setupRow({ id: 'environment', label: html`Environment <span class="e84-muted">optional</span>`, control: textInput({ id: 'environment', name: 'environment', value: value('environment'), attrs: { placeholder: 'UAT sandbox' } }) })}
+				${setupRow({ id: 'references', label: html`References <span class="e84-muted">optional</span>`, control: textArea({ id: 'references', name: 'references', rows: 2, value: value('references'), attrs: { 'aria-describedby': 'references-help' } }), help: 'One per line, for example an authentication alias. No secrets.', helpId: 'references-help' })}
+				${actorRow(context, 'instance-actor')}
+			</div>
+			<div class="e84-actions">${formButton({ label: 'Add instance', emphasis: 'primary' })}</div>
+		</form>`
+	return titledFrame('add-instance', 'Add instance', body, {
+		'data-region': 'instance-form',
+		'data-stale-message': `${targetId} changed. Review it before you add the instance.`,
+	})
 }
 
 function targetDetail(
@@ -444,66 +494,72 @@ function targetDetail(
 	const instances = instanceList(store, targetId)
 	const active = instances.filter((instance) => !instance.retired).length
 	const instancesText = plural(active, 'active instance')
+	const capabilities = shown?.profile.capabilities.join(' ') || 'none'
+	const entryNames = request.entryPoints.map((entry) => entry.name).join(', ') || 'none'
 	const older = html` · <a href="/settings/targets/${targetId}">latest is ${latest}</a>`
-	const revisionText = shown ? `Revision ${shown.revision}` : ''
-	const sub = shown
-		? html`${revisionText}${shown.revision === latest ? ' (latest)' : older} · ${instancesText}`
-		: html`No profile yet. Run <code>checkmate qa setup ${targetId}</code>. ${instancesText}.`
-	const shape = shown
-		? html`<section aria-labelledby="tools">
-					<h2 id="tools">Tools <span class="sc-count-n">${shown.profile.tools.length}</span></h2>
+	const meta = shown
+		? html`Revision ${shown.revision}${shown.revision === latest ? ' (latest)' : older} · sha256
+				<code title="${shown.sha256}">${short(shown.sha256)}</code>`
+		: html`No profile yet. Run <code>checkmate qa setup ${targetId}</code>.`
+	const profile = shown
+		? html`<section class="e84-sec" aria-labelledby="tools">
+					<h3 class="e84-section" id="tools">Tools <b>${shown.profile.tools.length}</b></h3>
 					${toolsTable(shown.profile)}
 				</section>
-				<section aria-labelledby="profile">
-					<h2 id="profile">Profile</h2>
+				<section class="e84-sec" aria-labelledby="profile">
+					<h3 class="e84-section" id="profile">Profile</h3>
 					${profileFacts(shown.profile)}
 				</section>`
 		: notice({ kind: 'info', content: html`The setup request is recorded. The profile is not saved yet.` })
-	return html`<div class="sc-stack" data-region="target">
-		<header class="sc-h is-sub">
-			<div class="sc-h-text">
-				<h2 class="sc-h-title">${targetId}</h2>
-				<p>${sub}</p>
+	const card = frame({
+		title: shown ? `${targetId}@${shown.revision}` : targetId,
+		attrs: { class: 'e84-target', 'aria-label': `Target ${targetId}` },
+		body: html`<div class="e84-target__head">
+				<span>Capabilities: ${capabilities} · Entry points: ${entryNames}</span>
+				<span>${statusMark({ state: 'active', label: instancesText })}</span>
 			</div>
-			<div class="sc-h-act">
-				${shown ? html`<span class="sc-note" title="${shown.sha256}">sha256 <code>${short(shown.sha256)}</code></span>` : ''}
+			<p class="e84-target__meta">${meta}</p>
+			<div class="e84-actions">
 				${shown ? formButton({ label: 'Edit target', href: `/settings/targets/${targetId}/edit`, inline: true, attrs: { 'data-edit-key': true } }) : ''}
 				${recordAction({ action: 'archive', kind: 'target', id: targetId, after: '/settings/targets' })}
 				${recordAction({ action: 'delete', kind: 'target', id: targetId, after: '/settings/targets' })}
 			</div>
-		</header>
-		${jumpLinks({
-			links: [
-				{ href: '#entry-points', label: 'Entry points' },
-				{ href: '#instances', label: 'Instances' },
-				...(shown
-					? [
-							{ href: '#tools', label: 'Tools' },
-							{ href: '#profile', label: 'Profile' },
-						]
-					: []),
-				{ href: '#history', label: 'History' },
-			],
-		})}
-		<section aria-labelledby="entry-points">
-			<h2 id="entry-points">Entry points <span class="sc-count-n">${request.entryPoints.length}</span></h2>
-			${entryPointsTable(request.entryPoints)}
-		</section>
-		<section aria-labelledby="instances" data-region="instances">
-			<h2 id="instances">Instances <span class="sc-count-n">${instances.length}</span></h2>
-			${
-				retire && !instances.some((instance) => instance.instanceId === retire.instanceId && !instance.retired)
-					? html`<p class="sc-error" role="alert">${retire.error}</p>`
-					: ''
-			}
-			${instancesList(store, context, targetId, instances, retire)}
-		</section>
-		${archivedInstances(store, targetId)} ${shape}
-		<section aria-labelledby="history" data-region="target-history">
-			<h2 id="history">History</h2>
-			${historyList(store, targetId, shown?.revision ?? 0)}
-		</section>
-		${addForm(context, targetId, request.entryPoints, form)}
+			${jumpLinks({
+				links: [
+					{ href: '#instances', label: 'Instances' },
+					{ href: '#entry-points', label: 'Entry points' },
+					...(shown
+						? [
+								{ href: '#tools', label: 'Tools' },
+								{ href: '#profile', label: 'Profile' },
+							]
+						: []),
+					{ href: '#history', label: 'History' },
+				],
+			})}
+			<section class="e84-sec" aria-labelledby="instances" data-region="instances">
+				<h3 class="e84-section" id="instances">Instances <b>${instances.length}</b></h3>
+				${
+					retire &&
+					!instances.some((instance) => instance.instanceId === retire.instanceId && !instance.retired)
+						? html`<p class="e84-field__error" role="alert">${retire.error}</p>`
+						: ''
+				}
+				${instancesList(store, context, targetId, instances, retire)}
+			</section>
+			${archivedInstances(store, targetId)}
+			<section class="e84-sec" aria-labelledby="entry-points">
+				<h3 class="e84-section" id="entry-points">Entry points <b>${request.entryPoints.length}</b></h3>
+				${entryPointsTable(request.entryPoints)}
+			</section>
+			${profile}
+			<section class="e84-sec" aria-labelledby="history" data-region="target-history">
+				<h3 class="e84-section" id="history">History</h3>
+				${historyList(store, targetId, shown?.revision ?? 0)}
+			</section>`,
+	})
+	return html`<div class="e84-stack" data-region="target">
+		${card} ${addForm(context, targetId, request.entryPoints, form)}
 	</div>`
 }
 
@@ -545,17 +601,45 @@ function harnessProgram(env: Env) {
 		return html`<code>${program}</code>`
 	} catch (error) {
 		if (!(error instanceof Refusal)) throw error
-		return html`<span class="sc-error" role="status">${error.message} ${error.hint ?? ''}</span>`
+		return html`<span class="e84-field__error" role="status">${error.message} ${error.hint ?? ''}</span>`
 	}
 }
 
-const harnessSections = ['program', 'rules', 'models', 'chats'] as const
-type HarnessSection = (typeof harnessSections)[number]
-const harnessTitles: Record<HarnessSection, string> = {
-	program: 'Program',
-	rules: 'Tool rules of testers',
-	models: 'Models',
-	chats: 'Chats',
+function current(text: Html | string, id?: string) {
+	return html`<span class="e84-note" ${attributes({ id })}>${text}</span>`
+}
+
+function itemHelp(title: string, text: string, top: Html | '' = '') {
+	return html`<div class="e84-split__side e84-stack e84-stack--tight">
+		${top}
+		<aside class="e84-setuphelp" aria-label="Item help" data-item-help>
+			<h2 class="e84-frame__title">Item help</h2>
+			<p><strong class="e84-setuphelp__title" data-item-help-title>${title}</strong></p>
+			<p data-item-help-text>${text}</p>
+		</aside>
+		<div class="e84-setupkeys">
+			<span class="e84-hint">${key({ name: 'Tab' })} select item</span>
+			<span class="e84-hint">${key({ name: '↑' })}${key({ name: '↓' })} change</span>
+			<span class="e84-hint">${key({ name: '↵' })} save</span>
+			<span class="e84-hint">${key({ name: '←' })} back</span>
+		</div>
+	</div>`
+}
+
+function effortRow(id: string, label: string, modelId: string, name: string, saved: string) {
+	return setupRow({
+		id,
+		label,
+		control: html`<select
+			class="e84-input"
+			id="${id}"
+			name="${name}"
+			data-effort-for="${modelId}"
+			data-saved-effort="${saved}"
+			disabled
+		></select>`,
+		attrs: { hidden: true, 'data-effort-field': true },
+	})
 }
 
 export function harnessPage(
@@ -570,188 +654,175 @@ export function harnessPage(
 	const effectiveEnv = workspaceUiEnv(store, env)
 	const harness = selectedHarness(effectiveEnv)
 	const pi = harness === 'pi'
+	const host = pi ? 'Pi' : 'Claude Code'
 	const testerValue = testerModel?.value ?? testerModelText(store, harness)
 	const requestValue = model?.value ?? requestModelText(store, harness)
 	const levelModels = [...new Set(Object.values(testLevels).map((level) => level.model))]
 	const testerDefault = !pi && levelModels.length === 1 ? levelModels[0] : ''
-	const sections: Record<HarnessSection, Html> = {
-		program: html`<section class="sc-card" aria-labelledby="harness-program-h">
-			<h2 class="sc-card-h" id="harness-program-h">Program for this workspace</h2>
-			<form method="post" action="/settings/harness/select" class="sc-form">
-				<input type="hidden" name="csrf" value="${context.csrf}" />
-				${field({
+	const focused = form ? 'rules' : model || testerModel ? 'models' : section
+	const program = titledFrame(
+		'harness-program-h',
+		'Program for this workspace',
+		html`<form method="post" action="/settings/harness/select" class="e84-form">
+			<input type="hidden" name="csrf" value="${context.csrf}" />
+			<div class="e84-setup">
+				${setupRow({
 					id: 'coding-harness',
 					label: 'Program',
-					control: html`<select id="coding-harness" name="harness">
-						<option value="claude" ${harness === 'claude' ? html`selected` : ''}>Claude Code</option>
-						<option value="pi" ${harness === 'pi' ? html`selected` : ''}>Pi</option>
-					</select>`,
-					help: 'Applies to new tests and chats in this workspace.',
+					control: html`<div class="e84-select">
+						<select
+							class="e84-input"
+							id="coding-harness"
+							name="harness"
+							aria-describedby="coding-harness-help"
+						>
+							<option value="claude" ${harness === 'claude' ? html`selected` : ''}>Claude Code</option>
+							<option value="pi" ${harness === 'pi' ? html`selected` : ''}>Pi</option>
+						</select>
+					</div>`,
 				})}
-				<div class="sc-row-btns">${formButton({ label: 'Save the program' })}</div>
-			</form>
-			<p class="sc-note" id="harness-program">Current executable · ${harnessProgram(effectiveEnv)}</p>
-		</section>`,
-		rules: html`<section class="sc-card" aria-labelledby="claude-rules">
-			<h2 class="sc-card-h" id="claude-rules">Tool rules of testers</h2>
-			<p class="sc-help" data-key="permission-bash">
+			</div>
+			<p class="e84-setup__desc" id="coding-harness-help">Applies to new tests and chats in this workspace.</p>
+			<div class="e84-actions">
+				${formButton({ label: 'Save the program', emphasis: 'primary', attrs: { autofocus: focused === 'program' } })}
+				${current(html`Current executable · ${harnessProgram(effectiveEnv)}`, 'harness-program')}
+			</div>
+		</form>`
+	)
+	const rules = titledFrame(
+		'claude-rules',
+		'Tool rules of testers',
+		html`<p class="e84-setup__desc" data-key="permission-bash">
 				${pi ? 'With Bash, testers can run commands. Without it, they cannot use Bash.' : 'With Bash, testers run commands without asking. Without it, each command asks you here. A tester waits up to 10 minutes for an answer.'}
 			</p>
-			<p class="sc-help" data-region="permission-hook">
+			<p class="e84-setup__desc" data-region="permission-hook">
 				${
 					liveUi(context.workspace)
 						? 'Testers that start now can ask you in this UI when a tool needs a permission.'
 						: 'Testers that start now cannot ask you. The UI of this folder does not run. A tool that needs a permission is denied.'
 				}
 			</p>
-			<form method="post" action="/settings/harness/rules" class="sc-form">
+			<form method="post" action="/settings/harness/rules" class="e84-form">
 				<input type="hidden" name="csrf" value="${context.csrf}" />
 				<input type="hidden" name="harness" value="${harness}" />
-				<div class="sc-field">
-					<label class="sc-label" for="tester-rules">Default tools for new tests</label>
-					<input
-						id="tester-rules"
-						name="rules"
-						maxlength="400"
-						autocomplete="off"
-						value="${form?.value ?? context.testerRules}"
-						aria-describedby="tester-rules-help"
-						${form ? html`autofocus` : ''}
-					/>
-					<p class="sc-help" id="tester-rules-help">
-						${pi ? 'Enter tool names separated by spaces, for example read bash.' : 'Enter tool rules separated by spaces, for example Read Bash.'}
-					</p>
-					${form ? html`<p class="sc-error" role="alert" data-field="rules">${form.error}</p>` : ''}
+				<div class="e84-setup">
+					${setupRow({
+						id: 'tester-rules',
+						label: 'Default tools for new tests',
+						control: html`<input
+							class="e84-input"
+							id="tester-rules"
+							name="rules"
+							maxlength="400"
+							autocomplete="off"
+							value="${form?.value ?? context.testerRules}"
+							aria-describedby="tester-rules-help"
+							${form ? html`autofocus` : ''}
+						/>`,
+					})}
 				</div>
-				<div class="sc-row-btns">${formButton({ label: 'Save the rules' })}</div>
-			</form>
-		</section>`,
-		models: html`<section
-			class="sc-card"
-			aria-labelledby="model-settings"
-			data-model-catalog="${harness}"
-			data-tester-default="${testerDefault}"
-		>
-			<h2 class="sc-card-h" id="model-settings">
-				Models ${formButton({ label: 'Refresh models', attrs: { type: 'button', 'data-model-refresh': true } })}
-			</h2>
-			<p class="sc-help">
+				${form ? html`<p class="e84-field__error e84-setup__desc" role="alert" data-field="rules">${form.error}</p>` : ''}
+				<p class="e84-setup__desc" id="tester-rules-help">
+					${pi ? 'Enter tool names separated by spaces, for example read bash.' : 'Enter tool rules separated by spaces, for example Read Bash.'}
+				</p>
+				<div class="e84-actions">
+					${formButton({ label: 'Save the rules', emphasis: 'primary', attrs: { autofocus: focused === 'rules' && !form } })}
+					${current(html`Current rules · <code>${context.testerRules || 'none'}</code>`)}
+				</div>
+			</form>`
+	)
+	const models = titledFrame(
+		'model-settings',
+		'Models',
+		html`<p class="e84-setup__desc">
 				Choose a model for each kind of work. Choose a default or a model from the list. If the coding harness
-				cannot use a saved model, a delegated worker uses the harness default. The reply says so.
+				cannot use a saved model, a delegated worker uses the harness default.
 			</p>
-			<p class="sc-help" role="status" data-model-status>Loading models from ${pi ? 'Pi' : 'Claude Code'}…</p>
-			${field({
-				id: 'model-filter',
-				label: 'Filter models',
-				control: textInput({
+			<p class="e84-setup__desc" role="status" data-model-status>Loading models from ${host}…</p>
+			<div class="e84-setup">
+				${setupRow({
 					id: 'model-filter',
-					attrs: { type: 'search', autocomplete: 'off', placeholder: 'Search available models' },
-				}),
-			})}
-			<form method="post" action="/settings/harness/models" class="sc-form">
+					label: 'Filter models',
+					control: textInput({
+						id: 'model-filter',
+						attrs: { type: 'search', autocomplete: 'off', placeholder: 'Search available models' },
+					}),
+				})}
+			</div>
+			<form method="post" action="/settings/harness/models" class="e84-form">
 				<input type="hidden" name="csrf" value="${context.csrf}" />
 				<input type="hidden" name="harness" value="${harness}" />
-				<div class="sc-pair is-model">
-					<div class="sc-field">
-						<label class="sc-label" for="tester-model">Model for testers</label>
-						<select
-							id="tester-model"
-							name="testerModel"
-							aria-describedby="tester-model-help"
-							data-model-select
-						>
-							<option value="">${pi ? 'Pi default' : 'Test level default'}</option>
-							${testerValue ? html`<option value="${testerValue}" selected>${testerValue}</option>` : ''}
-						</select>
-						<p class="sc-help" id="tester-model-help">
-							${pi ? 'The Pi default is the model configured in Pi.' : 'The test level selects its default model.'}
-							Delegated execute workers also use this model${pi ? '' : ', or the Claude Code default'}.
-						</p>
-						<p class="sc-help" data-model-unavailable="tester-model" hidden></p>
-						${testerModel?.error ? html`<p class="sc-error" role="alert" data-field="model">${testerModel.error}</p>` : ''}
-					</div>
-					<div class="sc-field" hidden>
-						<label class="sc-label" for="tester-effort">Reasoning effort for testers</label>
-						<select
-							id="tester-effort"
-							name="testerEffort"
-							data-effort-for="tester-model"
-							data-saved-effort="${testerEffortText(store, harness)}"
-							disabled
-						></select>
-					</div>
+				<div class="e84-setup">
+					${setupRow({
+						id: 'tester-model',
+						label: 'Model for testers',
+						control: html`<div class="e84-select">
+							<select
+								class="e84-input"
+								id="tester-model"
+								name="testerModel"
+								aria-describedby="tester-model-help"
+								data-model-select
+							>
+								<option value="">${pi ? 'Pi default' : 'Test level default'}</option>
+								${testerValue ? html`<option value="${testerValue}" selected>${testerValue}</option>` : ''}
+							</select>
+						</div>`,
+						help: html`${pi ? 'The Pi default is the model configured in Pi.' : 'The test level selects its default model.'}
+						Delegated execute workers also use this model${pi ? '' : ', or the Claude Code default'}.`,
+						helpId: 'tester-model-help',
+						helpHidden: true,
+					})}
+					${setupRow({
+						id: 'request-model',
+						label: 'Model for chats',
+						control: html`<div class="e84-select">
+							<select
+								class="e84-input"
+								id="request-model"
+								name="requestModel"
+								aria-describedby="request-model-help"
+								data-model-select
+							>
+								<option value="">${pi ? 'Pi default' : 'Claude Code default'}</option>
+								${requestValue ? html`<option value="${requestValue}" selected>${requestValue}</option>` : ''}
+							</select>
+						</div>`,
+						help: html`The default is the model configured in ${host}. Delegated setup, plan, and revise
+						workers and the built-in AI Oracle also use this model.`,
+						helpId: 'request-model-help',
+						helpHidden: true,
+					})}
+					${effortRow('tester-effort', 'Reasoning effort for testers', 'tester-model', 'testerEffort', testerEffortText(store, harness))}
+					${effortRow('request-effort', 'Reasoning effort for chats', 'request-model', 'requestEffort', requestEffortText(store, harness))}
 				</div>
-
-				<div class="sc-pair is-model">
-					<div class="sc-field">
-						<label class="sc-label" for="request-model">Model for chats</label>
-						<select
-							id="request-model"
-							name="requestModel"
-							aria-describedby="request-model-help"
-							data-model-select
-						>
-							<option value="">${pi ? 'Pi default' : 'Claude Code default'}</option>
-							${requestValue ? html`<option value="${requestValue}" selected>${requestValue}</option>` : ''}
-						</select>
-						<p class="sc-help" id="request-model-help">
-							The default is the model configured in ${pi ? 'Pi' : 'Claude Code'}. Delegated setup, plan,
-							and revise workers and the built-in AI Oracle also use this model.
-						</p>
-						<p class="sc-help" data-model-unavailable="request-model" hidden></p>
-						${model?.error ? html`<p class="sc-error" role="alert" data-field="model">${model.error}</p>` : ''}
-					</div>
-					<div class="sc-field" hidden>
-						<label class="sc-label" for="request-effort">Reasoning effort for chats</label>
-						<select
-							id="request-effort"
-							name="requestEffort"
-							data-effort-for="request-model"
-							data-saved-effort="${requestEffortText(store, harness)}"
-							disabled
-						></select>
-					</div>
+				<p class="e84-setup__desc" data-model-unavailable="tester-model" hidden></p>
+				${testerModel?.error ? html`<p class="e84-field__error e84-setup__desc" role="alert" data-field="model">${testerModel.error}</p>` : ''}
+				<p class="e84-setup__desc" data-model-unavailable="request-model" hidden></p>
+				${model?.error ? html`<p class="e84-field__error e84-setup__desc" role="alert" data-field="model">${model.error}</p>` : ''}
+				<div class="e84-actions">
+					${formButton({ label: 'Refresh models', attrs: { type: 'button', 'data-model-refresh': true } })}
+					${formButton({ label: 'Save models', emphasis: 'primary', attrs: { autofocus: focused === 'models' && !model?.error && !testerModel?.error } })}
+					${current(`Testers: ${testerValue || (pi ? 'Pi default' : 'test level default')} · Chats: ${requestValue || (pi ? 'Pi default' : 'Claude Code default')}`)}
 				</div>
-				<div class="sc-row-btns">${formButton({ label: 'Save models', emphasis: 'primary' })}</div>
-			</form>
-		</section>`,
-		chats: html`<section class="sc-card" aria-labelledby="chat-settings">
-			<h2 class="sc-card-h" id="chat-settings">Chats</h2>
-
-			<p class="sc-help">
-				New chats use ${pi ? 'Pi' : 'Claude Code'} and your chat model by default. Change the harness, model, or
-				effort for the next message in the chat.
+			</form>`,
+		{ 'data-model-catalog': harness, 'data-tester-default': testerDefault }
+	)
+	const chats = titledFrame(
+		'chat-settings',
+		'Chats',
+		html`<p class="e84-setup__desc">
+				New chats use ${host} and your chat model by default. Change the harness, model, or effort for the next
+				message in the chat.
 			</p>
-			<div class="sc-row-btns">${formButton({ label: 'Open Chats', href: '/chats' })}</div>
-		</section>`,
-	}
-	const shown: HarnessSection = form
-		? 'rules'
-		: model || testerModel
-			? 'models'
-			: (harnessSections.find((item) => item === section) ?? 'program')
-	const summary: Record<HarnessSection, Html | string> = {
-		program: pi ? 'Pi' : 'Claude Code',
-		rules: html`<code>${context.testerRules || 'none'}</code>`,
-		models: `Testers: ${testerValue || (pi ? 'Pi default' : 'test level default')} · Chats: ${requestValue || (pi ? 'Pi default' : 'Claude Code default')}`,
-		chats: 'The harness and model of new chats.',
-	}
-	const body = html`${heading({ title: 'Coding harness', sub: null })}
-		<div class="sc-split is-list-first">
-			<ul class="sc-recipes is-list" aria-label="Coding harness settings" data-region="harness-sections">
-				${harnessSections.map((item) =>
-					listPageRow({
-						key: `section:${item}`,
-						href: `/settings/harness?section=${item}`,
-						top: harnessTitles[item],
-						tags: '',
-						lines: [summary[item]],
-						open: item === shown,
-					})
-				)}
-			</ul>
-			<div class="sc-stack" data-region="harness-section">${sections[shown]}</div>
-		</div>`
+			<div class="e84-actions">
+				${formButton({ label: 'Open Chats', href: '/chats', attrs: { autofocus: focused === 'chats' } })}
+			</div>`
+	)
+	const body = html`<div class="e84-split">
+		<div class="e84-stack">${program} ${rules} ${models} ${chats}</div>
+		${itemHelp('Coding harness', 'Choose the program, the tool rules, and the models that run tests and chats in this workspace. Each group has its own Save.')}
+	</div>`
 	return settingsPage('/settings/harness', 'Coding harness', ['*'], body)
 }
 
@@ -782,12 +853,16 @@ const nextLinks = [
 	['planAfterBuild', 'Plan after a build', 'A factory.build result requests qa.plan for a plan in plan mode.'],
 ] as const
 const servicesSections = [...routedServices, 'types', 'next'] as const
+
+export function linkLabel(link: string) {
+	if (link === 'exploreAgain') return 'Explore again'
+	return nextLinks.find(([name]) => name === link)?.[1] ?? link
+}
 type ServicesSection = (typeof servicesSections)[number]
 const servicesTitles: Record<ServicesSection, string> = { ...serviceTitles, types: 'Work types', next: 'Next work' }
 
 export type ServicesForm = { section: string; services: Services; error: string }
 
-// Factory has no built-in agent in this version, so its routes do not offer one.
 function offeredConsumers(where: string) {
 	return where.startsWith('factory') ? consumers.filter((consumer) => consumer !== 'builtin') : consumers
 }
@@ -797,10 +872,10 @@ function consumerSelect(
 	name: string,
 	value: string | undefined,
 	where: string,
-	blank?: string,
-	label?: string
+	attrs: Attrs,
+	blank?: string
 ) {
-	return html`<select id="${id}" name="${name}" ${label ? html`aria-label="${label}"` : ''}>
+	return html`<select class="e84-input" id="${id}" name="${name}" ${attributes(attrs)}>
 		${blank === undefined ? '' : html`<option value="" ${value === undefined ? html`selected` : ''}>${blank}</option>`}
 		${offeredConsumers(where).map(
 			(consumer) =>
@@ -811,8 +886,8 @@ function consumerSelect(
 	</select>`
 }
 
-function harnessSelect(id: string, name: string, value: string | undefined, workspace: string, label?: string) {
-	return html`<select id="${id}" name="${name}" ${label ? html`aria-label="${label}"` : ''}>
+function harnessSelect(id: string, name: string, value: string | undefined, workspace: string, attrs: Attrs) {
+	return html`<select class="e84-input" id="${id}" name="${name}" ${attributes(attrs)}>
 		<option value="" ${value === undefined ? html`selected` : ''}>Workspace harness (${workspace})</option>
 		${(['claude', 'pi'] as const).map(
 			(harness) =>
@@ -823,45 +898,63 @@ function harnessSelect(id: string, name: string, value: string | undefined, work
 	</select>`
 }
 
-function nameInput(id: string, name: string, value: string | undefined, label?: string) {
+function nameInput(id: string, name: string, value: string | undefined, attrs: Attrs) {
 	return textInput({
 		id,
 		name,
 		value: value ?? '',
-		attrs: {
-			autocomplete: 'off',
-			pattern: '[a-z0-9][a-z0-9\\-]{0,63}',
-			placeholder: 'ci-runner',
-			...(label ? { 'aria-label': label } : {}),
-		},
+		attrs: { autocomplete: 'off', pattern: '[a-z0-9][a-z0-9\\-]{0,63}', placeholder: 'ci-runner', ...attrs },
 	})
 }
 
-function check(name: string, label: string, checked: boolean, title = '') {
-	return html`<label class="sc-radio" title="${title}"
-		><input type="checkbox" name="${name}" value="on" ${checked ? html`checked` : ''} /><span>${label}</span></label
+function checkBox(id: string, name: string, checked: boolean, text: string, attrs: Attrs) {
+	return html`<label class="e84-check"
+		><input
+			type="checkbox"
+			id="${id}"
+			name="${name}"
+			value="on"
+			${checked ? html`checked` : ''}
+			${attributes(attrs)}
+		/><span class="e84-check__box" aria-hidden="true"></span><span>${text}</span></label
 	>`
 }
 
-function disclaimer(name: string, checked: boolean) {
-	return html`${notice({ kind: 'warn', content: aiOracleDisclaimer })}
-		<fieldset class="sc-radios">
-			<legend class="sc-label">Built-in AI oracle</legend>
-			${check(name, 'I confirm the disclaimer for a built-in oracle', checked)}
-		</fieldset>`
+function toggle(id: string, name: string, checked: boolean) {
+	return html`<label class="e84-toggle"
+		><input
+			type="checkbox"
+			id="${id}"
+			name="${name}"
+			value="on"
+			aria-describedby="${id}-help"
+			${checked ? html`checked` : ''} /><span class="e84-toggle__box" aria-hidden="true"></span
+	></label>`
+}
+
+function servicesRow(id: string, label: Html | string, control: Html, help: Html | string) {
+	return setupRow({ id, label, control, help, helpId: `${id}-help` })
+}
+
+function selectBox(control: Html) {
+	return html`<div class="e84-select">${control}</div>`
+}
+
+function disclaimerNotice() {
+	return notice({ kind: 'warn', content: html`<span class="e84-lower">${aiOracleDisclaimer}</span>` })
 }
 
 function typeConsent(type: string, route: TypeRoute | undefined) {
 	if (!type.startsWith('oracle.')) return ''
-	return html`<label class="sc-radio"
-		><input
-			type="checkbox"
-			name="${type}.confirmed"
-			value="on"
-			aria-label="${type}: I confirm the disclaimer for a built-in oracle"
-			${route?.confirmed === 'ai-oracle' ? html`checked` : ''}
-		/><span>Confirm</span></label
-	>`
+	return checkBox(
+		`type-${type.replace('.', '-')}-confirmed`,
+		`${type}.confirmed`,
+		route?.confirmed === 'ai-oracle',
+		'Confirm',
+		{
+			'aria-label': `${type}: I confirm the disclaimer for a built-in oracle`,
+		}
+	)
 }
 
 function routeText(route: TypeRoute) {
@@ -877,7 +970,26 @@ function routeText(route: TypeRoute) {
 }
 
 function formError(form: ServicesForm | null, section: ServicesSection) {
-	return form?.section === section ? html`<p class="sc-error" role="alert">${form.error}</p>` : ''
+	return form?.section === section
+		? html`<p class="e84-field__error e84-setup__desc" role="alert">${form.error}</p>`
+		: ''
+}
+
+function sectionForm(context: Context, section: ServicesSection, body: Html) {
+	return html`<form method="post" action="/settings/services" class="e84-form">
+		<input type="hidden" name="csrf" value="${context.csrf}" />
+		<input type="hidden" name="section" value="${section}" />
+		${body}
+	</form>`
+}
+
+function secondsInput(id: string, name: string, value: number | undefined, min: number, fallback: number) {
+	return textInput({
+		id,
+		name,
+		value: value === undefined ? '' : String(value),
+		attrs: { type: 'number', min, max: 86400, placeholder: String(fallback), 'aria-describedby': `${id}-help` },
+	})
 }
 
 function serviceSection(
@@ -889,32 +1001,37 @@ function serviceSection(
 ) {
 	const route = services[service]
 	const id = `service-${service}`
-	return html`<section class="sc-card" aria-labelledby="${id}-h">
-		<h2 class="sc-card-h" id="${id}-h">${serviceTitles[service]}</h2>
-		<p class="sc-help">${serviceHelp[service]} A person can take any work, whatever its route says.</p>
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context.csrf}" />
-			<input type="hidden" name="section" value="${service}" />
-			${field({ id: `${id}-consumer`, label: 'Consumer', control: consumerSelect(`${id}-consumer`, 'consumer', route.consumer, service), help: 'Who claims the work of this service. A work type route in Work types wins over this route.' })}
-			${service === 'factory' ? '' : field({ id: `${id}-harness`, label: html`Harness <span class="sc-req">built-in agent</span>`, control: harnessSelect(`${id}-harness`, 'harness', route.harness, workspace), help: 'The host keeps the models, the credentials, and the permissions.' })}
-			${field({ id: `${id}-name`, label: html`Name <span class="sc-req">external system</span>`, control: nameInput(`${id}-name`, 'name', route.name), help: html`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.` })}
-			${service === 'qa' ? field({ id: `${id}-session`, label: 'Session period in seconds', control: textInput({ id: `${id}-session`, name: 'sessionSeconds', value: route.sessionSeconds === undefined ? '' : String(route.sessionSeconds), attrs: { type: 'number', min: 60, max: 86400, placeholder: String(defaultSessionSeconds) } }), help: 'A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600.' }) : ''}
-			${field({ id: `${id}-claim`, label: 'Claim time in seconds', control: textInput({ id: `${id}-claim`, name: 'claimSeconds', value: route.claimSeconds === undefined ? '' : String(route.claimSeconds), attrs: { type: 'number', min: 1, max: 86400, placeholder: String(defaultClaimSeconds) } }), help: 'A claim expires when no report comes in this time.' })}
-			${
-				service === 'oracle'
-					? html`<p class="sc-help">
-								Approval and acceptance stay with a person until you give each of them a route in Work
-								types.
-							</p>
-							${disclaimer('confirmed', route.confirmed === 'ai-oracle')}`
-					: ''
-			}
-			${formError(form, service)}
-			<div class="sc-row-btns">
-				${formButton({ label: `Save the ${serviceTitles[service]} route`, emphasis: 'primary' })}
-			</div>
-		</form>
-	</section>`
+	const described = (name: string) => ({ 'aria-describedby': `${id}-${name}-help` })
+	const rows = html`<div class="e84-setup">
+		${servicesRow(`${id}-consumer`, 'Consumer', selectBox(consumerSelect(`${id}-consumer`, 'consumer', route.consumer, service, described('consumer'))), 'Who claims the work of this service. A work type route in Work types wins over this route.')}
+		${service === 'factory' ? '' : servicesRow(`${id}-harness`, html`Harness <span class="e84-muted">(built-in agent)</span>`, selectBox(harnessSelect(`${id}-harness`, 'harness', route.harness, workspace, described('harness'))), 'The host keeps the models, the credentials, and the permissions.')}
+		${servicesRow(`${id}-name`, html`Name <span class="e84-muted">(external system)</span>`, nameInput(`${id}-name`, 'name', route.name, described('name')), html`Checkmate records the consumer as <code>${service}:&lt;name&gt;</code>.`)}
+		${service === 'qa' ? servicesRow(`${id}-session`, 'Session period in seconds', secondsInput(`${id}-session`, 'sessionSeconds', route.sessionSeconds, 60, defaultSessionSeconds), 'A test in a Claude Code session expires when the session calls no step in this time. A session that a person attends for long can set 3600.') : ''}
+		${servicesRow(`${id}-claim`, 'Claim time in seconds', secondsInput(`${id}-claim`, 'claimSeconds', route.claimSeconds, 1, defaultClaimSeconds), 'A claim expires when no report comes in this time.')}
+		${service === 'oracle' ? servicesRow(`${id}-confirmed`, 'Built-in AI oracle', checkBox(`${id}-confirmed`, 'confirmed', route.confirmed === 'ai-oracle', 'I confirm the disclaimer for a built-in oracle', described('confirmed')), 'A built-in oracle needs this confirmation.') : ''}
+	</div>`
+	const oracle =
+		service === 'oracle'
+			? html`<p class="e84-setup__desc e84-lower">
+						Approval and acceptance stay with a person until you give each of them a route in Work types.
+					</p>
+					${disclaimerNotice()}`
+			: ''
+	return titledFrame(
+		`${id}-h`,
+		serviceTitles[service],
+		html`<p class="e84-setup__desc e84-lower">
+				${serviceHelp[service]} A person can take any work, whatever its route says.
+			</p>
+			${sectionForm(
+				context,
+				service,
+				html`${oracle} ${rows} ${formError(form, service)}
+					<div class="e84-actions">
+						${formButton({ label: `Save the ${serviceTitles[service]} route`, emphasis: 'primary' })}
+					</div>`
+			)}`
+	)
 }
 
 function typeList(services: Services) {
@@ -930,41 +1047,46 @@ function typesSection(context: Context, services: Services, workspace: string, f
 		return tableRow({
 			attrs: { 'data-type': type },
 			cells: [
-				html`<code>${type}</code>${guarded ? html` <span class="sc-req">guarded</span>` : ''}`,
+				html`<code>${type}</code>${guarded ? html` <span class="e84-muted">guarded</span>` : ''}`,
 				consumerSelect(
 					`${id}-consumer`,
 					`${type}.consumer`,
 					route?.consumer,
 					type,
-					guarded ? 'Person (guarded)' : 'Service route',
-					`${type} consumer`
+					{ 'aria-label': `${type} consumer` },
+					guarded ? 'Person (guarded)' : 'Service route'
 				),
 				type.startsWith('factory.')
 					? ''
-					: harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace, `${type} harness`),
-				nameInput(`${id}-name`, `${type}.name`, route?.name, `${type} external name`),
+					: harnessSelect(`${id}-harness`, `${type}.harness`, route?.harness, workspace, {
+							'aria-label': `${type} harness`,
+						}),
+				nameInput(`${id}-name`, `${type}.name`, route?.name, { 'aria-label': `${type} external name` }),
 				typeConsent(type, route),
 			],
 		})
 	})
-	return html`<section class="sc-card" aria-labelledby="service-types-h">
-		<h2 class="sc-card-h" id="service-types-h">Work types</h2>
-		<p class="sc-help">
-			A work type route wins over the route of its service. Guarded types do not take the route of the oracle.
-			They stay with a person until you set a route here.
-		</p>
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context.csrf}" />
-			<input type="hidden" name="section" value="types" />
-			${notice({ kind: 'warn', content: aiOracleDisclaimer })}
-			<p class="sc-help">
-				A built-in route of an oracle type needs its own confirmation in the AI oracle column.
+	return titledFrame(
+		'service-types-h',
+		'Work types',
+		html`<p class="e84-setup__desc e84-lower">
+				A work type route wins over the route of its service. Guarded types do not take the route of the oracle.
+				They stay with a person until you set a route here.
 			</p>
-			${dataTable({ columns: ['Work type', 'Consumer', 'Harness', 'Name', 'AI oracle'], rows, scroll: true })}
-			${formError(form, 'types')}
-			<div class="sc-row-btns">${formButton({ label: 'Save the work type routes', emphasis: 'primary' })}</div>
-		</form>
-	</section>`
+			${sectionForm(
+				context,
+				'types',
+				html`${disclaimerNotice()}
+					<p class="e84-setup__desc e84-lower">
+						A built-in route of an oracle type needs its own confirmation in the AI oracle column.
+					</p>
+					${dataTable({ columns: ['Work type', 'Consumer', 'Harness', 'Name', 'AI oracle'], rows, scroll: true, attrs: { class: 'e84-routes', 'aria-label': 'Work type routes' } })}
+					${formError(form, 'types')}
+					<div class="e84-actions">
+						${formButton({ label: 'Save the work type routes', emphasis: 'primary' })}
+					</div>`
+			)}`
+	)
 }
 
 function onLinks(next: Services['next']) {
@@ -977,35 +1099,37 @@ function onLinks(next: Services['next']) {
 function nextSection(context: Context, services: Services, form: ServicesForm | null) {
 	const { next } = services
 	const on = onLinks(next)
-	return html`<section class="sc-card" aria-labelledby="service-next-h">
-		<h2 class="sc-card-h" id="service-next-h">Next work</h2>
-		<p class="sc-help">
-			By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. A link
-			that is on requests its next work in the write of its trigger, through the route of that work. A link that
-			cannot request records why on the plan page.
-		</p>
-		${notice({
-			kind: on.length ? 'warn' : 'info',
-			content: on.length
-				? html`<p>
-						<strong>On: ${on.join(', ')}.</strong> A link starts paid agent work with nobody asking, when
-						the route of its work is the built-in agent.
-					</p>`
-				: html`<p>All links are off. Nothing requests work automatically.</p>`,
-		})}
-		<form method="post" action="/settings/services" class="sc-form">
-			<input type="hidden" name="csrf" value="${context.csrf}" />
-			<input type="hidden" name="section" value="next" />
-			<fieldset class="sc-radios">
-				<legend class="sc-label">Links</legend>
-				${nextLinks.map(([name, label, help]) => check(name, label, next[name], help))}
-				${check('exploreAgain', 'Explore again', next.exploreAgain.on, 'A qa.explore result with rules that are not clean requests the next qa.explore.')}
-			</fieldset>
-			${field({ id: 'next-max-explorations', label: 'Explorations for each build', control: textInput({ id: 'next-max-explorations', name: 'maxExplorations', value: String(next.exploreAgain.maxExplorations), attrs: { type: 'number', min: 1, max: 20, required: true } }), help: 'Explore again stops at this number of explorations for one build.' })}
-			${formError(form, 'next')}
-			<div class="sc-row-btns">${formButton({ label: 'Save the links', emphasis: 'primary' })}</div>
-		</form>
-	</section>`
+	const linkRow = (name: string, label: string, on: boolean, help: string) =>
+		servicesRow(`next-${name}`, label, toggle(`next-${name}`, name, on), help)
+	return titledFrame(
+		'service-next-h',
+		'Next work',
+		html`<p class="e84-setup__desc e84-lower">
+				By default Checkmate requests no work by itself. A person, a skill, or a pipeline requests each work. A
+				link that is on requests its next work in the write of its trigger, through the route of that work. A
+				link that cannot request records why on the plan page.
+			</p>
+			${notice({
+				kind: on.length ? 'warn' : 'info',
+				content: on.length
+					? html`<p class="e84-lower">
+							<strong>On: ${on.join(', ')}.</strong> A link starts paid agent work with nobody asking,
+							when the route of its work is the built-in agent.
+						</p>`
+					: html`<p class="e84-lower">All links are off. Nothing requests work automatically.</p>`,
+			})}
+			${sectionForm(
+				context,
+				'next',
+				html`<div class="e84-setup" role="group" aria-label="Links">
+						${nextLinks.map(([name, label, help]) => linkRow(name, label, next[name], help))}
+						${linkRow('exploreAgain', 'Explore again', next.exploreAgain.on, 'A qa.explore result with rules that are not clean requests the next qa.explore.')}
+						${servicesRow('next-max-explorations', 'Explorations for each build', textInput({ id: 'next-max-explorations', name: 'maxExplorations', value: String(next.exploreAgain.maxExplorations), attrs: { type: 'number', min: 1, max: 20, required: true, 'aria-describedby': 'next-max-explorations-help' } }), 'Explore again stops at this number of explorations for one build.')}
+					</div>
+					${formError(form, 'next')}
+					<div class="e84-actions">${formButton({ label: 'Save the links', emphasis: 'primary' })}</div>`
+			)}`
+	)
 }
 
 function nextText(next: Services['next']) {
@@ -1015,7 +1139,7 @@ function nextText(next: Services['next']) {
 
 function servicesNotices(store: Store, warnings: string[]) {
 	const stranded = listWork(store, { open: true }).filter((row) => row.runner === 'stranded')
-	return html`<div data-region="services-notices">
+	return html`<div class="e84-stack e84-stack--tight" data-region="services-notices">
 		${warnings.length ? notice({ kind: 'fail', content: html`${warnings.map((text) => html`<p>${text}</p>`)}` }) : ''}
 		${stranded.map((row) => notice({ kind: 'warn', content: html`${strandedText(row.workId)}` }))}
 	</div>`
@@ -1049,22 +1173,28 @@ export function servicesPage(
 		types: () => typesSection(context, services, workspace, form),
 		next: () => nextSection(context, services, form),
 	}
-	const body = html`${heading({ title: 'Services', sub: 'Who takes the work of each service, and which next work Checkmate requests.' })}
+	const list = frame({
+		title: 'Services',
+		body: html`<ul class="e84-recipes" aria-label="Services settings" data-region="services-sections">
+			${servicesSections.map((item) =>
+				listPageRow({
+					key: `section:${item}`,
+					href: `/settings/services?section=${item}`,
+					top: servicesTitles[item],
+					tags: '',
+					lines: [summary[item]],
+					open: item === shown,
+				})
+			)}
+		</ul>`,
+	})
+	const body = html`<p class="e84-lede">
+			Who takes the work of each service, and which next work Checkmate requests.
+		</p>
 		${servicesNotices(store, warnings)}
-		<div class="sc-split is-list-first">
-			<ul class="sc-recipes is-list" aria-label="Services settings" data-region="services-sections">
-				${servicesSections.map((item) =>
-					listPageRow({
-						key: `section:${item}`,
-						href: `/settings/services?section=${item}`,
-						top: servicesTitles[item],
-						tags: '',
-						lines: [summary[item]],
-						open: item === shown,
-					})
-				)}
-			</ul>
-			<div class="sc-stack" data-region="services-section">${sections[shown]()}</div>
+		<div class="e84-split">
+			<div class="e84-stack e84-services" data-region="services-section">${sections[shown]()}</div>
+			${itemHelp('Services', 'Choose who takes the work of each service and which next work Checkmate requests. Each group has its own Save.', list)}
 		</div>`
 	return settingsPage('/settings/services', 'Services', ['*'], body, form ? 422 : undefined)
 }

@@ -9,7 +9,7 @@ import { formButton } from '../components/button.ts'
 import { field, textInput } from '../components/field.ts'
 import { listEditor, listItem } from '../components/list-editor.ts'
 import { notice } from '../components/notice.ts'
-import { heading } from '../components/page-heading.ts'
+import { frame, sectionHeading } from '../components/frame.ts'
 import { actorLimit, html, plural, short } from '../html.ts'
 import { dataList, pathField, pathSelect, recordForm } from '../record-form.ts'
 import { navigator, reviewOf } from '../review.ts'
@@ -70,24 +70,25 @@ export function ownChanges(form: URLSearchParams) {
 }
 
 function unsavedPanel(unsaved: string) {
-	return html`<section class="sc-card unsaved" aria-labelledby="unsaved-title">
-		<h2 class="sc-card-h" id="unsaved-title">Your changes (not saved)</h2>
-		<p class="sc-help">
-			The editor below shows the latest version. These are the values that you changed. Apply the changes again,
-			then save.
-		</p>
-		<pre class="code">${unsaved || 'You changed no values.'}</pre>
-	</section>`
+	return frame({
+		title: 'Your changes (not saved)',
+		body: html`<p class="e84-setup__desc">
+				The editor below shows the latest version. These are the values that you changed. Apply the changes
+				again, then save.
+			</p>
+			<pre class="e84-code__pre">${unsaved || 'You changed no values.'}</pre>`,
+	})
 }
 
 function removalField(state: EditState) {
-	return html`<div class="sc-field" data-removal${state.removed.length ? '' : html` hidden`}>
-		<label class="sc-label" for="removal">Reason for removal</label>
-		<p class="sc-help" id="removal-help">
-			The edit removes <span class="sc-mono" data-removal-tests>${state.removed.join(', ')}</span>. Checkmate
-			records who removed which tests and why.
+	return html`<div class="e84-field" data-removal${state.removed.length ? '' : html` hidden`}>
+		<label class="e84-field__label" for="removal">Reason for removal</label>
+		<p class="e84-field__help" id="removal-help">
+			The edit removes <span data-removal-tests>${state.removed.join(', ')}</span>. Checkmate records who removed
+			which tests and why.
 		</p>
-		<textarea id="removal" name="rationale" rows="2" aria-describedby="removal-help">${state.rationale}</textarea>
+		<textarea class="e84-input" id="removal" name="rationale" rows="2" aria-describedby="removal-help">
+${state.rationale}</textarea>
 	</div>`
 }
 
@@ -115,7 +116,7 @@ function assertionItem(at: string, assertion: Assertion | null) {
 		noun: 'assertion',
 		title: assertion ? assertion.id : 'New assertion',
 		base: assertion ?? undefined,
-		body: html`<div class="sc-list-ed-fields">
+		body: html`<div class="e84-list-ed__fields">
 				${idField(`${id}-id`, assertion?.id ?? '', 'A', Boolean(assertion))}
 				${pathSelect({ id: `${id}-kind`, label: 'Check kind', path: 'checkKind', value: assertion?.checkKind ?? 'agent_observation', options: checkKinds })}
 				${pathField({ id: `${id}-expected`, label: 'Expected value', path: 'expected', value: assertion?.expected, help: 'For a deterministic check.' })}
@@ -137,9 +138,9 @@ function assertionList(at: string, assertions: Assertion[], label: string) {
 function stepSummary(step: Step | null) {
 	const place = [step?.target, step?.instance].filter(Boolean).join(' · ')
 	const role = step?.accountRole?.label
-	return html`<span class="sc-list-ed-sum-text">${step?.body.split('\n')[0] ?? ''}</span>
-		${place ? html`<span class="sc-chip">${place}</span>` : ''}
-		${role ? html`<span class="sc-chip is-solid">${role}</span>` : ''}
+	return html`<span class="e84-list-ed__sum-text">${step?.body.split('\n')[0] ?? ''}</span>
+		${place ? html`<span class="e84-chip">${place}</span>` : ''}
+		${role ? html`<span class="e84-chip e84-chip--solid">${role}</span>` : ''}
 		<span>${plural(step?.assertions?.length ?? 0, 'assertion')}</span>`
 }
 
@@ -150,7 +151,7 @@ function stepItem(at: string, step: Step | null) {
 		title: step ? step.id : 'New step',
 		summary: stepSummary(step),
 		base: step ?? undefined,
-		body: html`<div class="sc-list-ed-fields">
+		body: html`<div class="e84-list-ed__fields">
 				${idField(`${at}-id`, step?.id ?? '', 'S', Boolean(step))}
 				${pathField({ id: `${at}-target`, label: 'Target', path: 'target', value: step?.target, list: 'edit-targets', help: 'Empty uses the target of the run.' })}
 				${pathField({ id: `${at}-instance`, label: 'Instance', path: 'instance', value: step?.instance, list: 'edit-instances', help: 'Empty uses the instance of the run.', attrs: { 'data-list-by-target': '' } })}
@@ -167,7 +168,7 @@ function testItem(at: string, test: Test | null) {
 		noun: 'test',
 		title: test ? `${test.id} ${test.title}` : 'New test',
 		base: test ?? undefined,
-		body: html`<div class="sc-list-ed-fields">
+		body: html`<div class="e84-list-ed__fields">
 				${idField(`${at}-id`, test?.id ?? '', 'T', Boolean(test))}
 				${pathField({ id: `${at}-title`, label: 'Title', path: 'title', value: test?.title, required: true })}
 				${pathField({ id: `${at}-capability`, label: 'Capability', path: 'capability', value: test?.capability, required: true })}
@@ -193,7 +194,7 @@ function ruleItem(at: string, rule: Requirement | null) {
 		noun: 'rule',
 		title: rule ? rule.id : 'New rule',
 		base: rule ?? undefined,
-		body: html`<div class="sc-list-ed-fields">
+		body: html`<div class="e84-list-ed__fields">
 				${idField(`${at}-id`, rule?.id ?? '', 'R', Boolean(rule))}
 				${pathField({ id: `${at}-source`, label: 'Source', path: 'source', value: rule?.source, required: true })}
 			</div>
@@ -206,7 +207,7 @@ function gapItem(at: string, gap: Gap | null) {
 		noun: 'gap',
 		title: gap ? gap.id : 'New gap',
 		base: gap ?? undefined,
-		body: html`<div class="sc-list-ed-fields">
+		body: html`<div class="e84-list-ed__fields">
 				${idField(`${at}-id`, gap?.id ?? '', 'G', Boolean(gap))}
 				${pathSelect({
 					id: `${at}-severity`,
@@ -279,7 +280,7 @@ function pickers(store: Store, candidate: Candidate, planTarget: string) {
 function planFields(store: Store, planId: string, target: string) {
 	const { request } = planRequest(store, planId)
 	const sources = request.context?.sources ?? []
-	return html`<div class="sc-list-ed-fields">
+	return html`<div class="e84-list-ed__fields">
 			${pathField({ id: 'edit-title', label: 'Title', path: 'request.title', value: request.title })}
 			${pathField({ id: 'edit-subject', label: 'Subject', path: 'request.subject', value: request.subject, help: 'What the plan tests, for example a ticket.' })}
 			${pathSelect({
@@ -302,9 +303,8 @@ function planFields(store: Store, planId: string, target: string) {
 }
 
 function section(id: string, title: string, count: number | null, body: Html) {
-	return html`<section aria-labelledby="${id}">
-		<h2 id="${id}">${title}${count === null ? '' : html` <span class="sc-count-n">${count}</span>`}</h2>
-		${body}
+	return html`<section class="e84-sec" aria-labelledby="${id}">
+		${sectionHeading({ title, count: count ?? undefined, id })} ${body}
 	</section>`
 }
 
@@ -373,7 +373,7 @@ function jsonHidden(context: Context, sha256: string, orig: string) {
 }
 
 function jsonActor(context: Context, state: EditState) {
-	if (context.actor) return html`<p class="sc-help">Saving as <strong>${context.actor}</strong>.</p>`
+	if (context.actor) return html`<p class="e84-note">Saving as <strong>${context.actor}</strong>.</p>`
 	return field({
 		id: 'actor-json',
 		label: 'Your name',
@@ -403,14 +403,15 @@ export function editPage(
 			title,
 			section: 'home',
 			subjects: [`plan:${planId}`],
-			body: html`${heading({ title, sub: detail.plan.objective })}
-			${notice({
-				kind: 'info',
-				content: html`Only the latest revision can change.
-					<a href="/plans/${planId}@${detail.latestRevision}/edit"
-						>Edit ${planId}@${detail.latestRevision}</a
-					>`,
-			})}`,
+			frame: `${subject}\\Edit`,
+			body: html`<p class="e84-lede">${detail.plan.objective}</p>
+				${notice({
+					kind: 'info',
+					content: html`Only the latest revision can change.
+						<a href="/plans/${planId}@${detail.latestRevision}/edit"
+							>Edit ${planId}@${detail.latestRevision}</a
+						>`,
+				})}`,
 		}
 	const frozen = frozenRevision(store, planId, revision)
 	const needsApproval = detail.approval.policy !== 'none'
@@ -447,37 +448,35 @@ export function editPage(
 		rationale: '',
 	}
 	const messages = html`${shown.stale ? notice({ kind: 'warn', content: shown.stale }) : ''}
-	${shown.error ? html`<p class="sc-error" role="alert" data-field="${shown.field ?? ''}">${shown.error}</p>` : ''}`
-	const body = html`${heading({
-			title,
-			sub: detail.plan.objective,
-			meta: html`
-				<a class="sc-mono" href="/plans/${subject}">${subject}</a>
-				<span title="${detail.sha256}">sha256 <code>${short(detail.sha256)}</code></span>
-			`,
-		})}
+	${shown.error ? html`<p class="e84-field__error" role="alert" data-field="${shown.field ?? ''}">${shown.error}</p>` : ''}`
+	const body = html`<p class="e84-statline">
+			<a href="/plans/${subject}">${subject}</a>
+			<span class="e84-muted" title="${detail.sha256}">sha256 <code>${short(detail.sha256)}</code></span>
+		</p>
+		<p class="e84-lede">${detail.plan.objective}</p>
 		${shown.unsaved === null ? '' : unsavedPanel(shown.unsaved)}
 		<div data-region="edit" data-stale-message="${planId} changed. Review it before you save.">
 			<div data-stale-slot>${status} ${messages}</div>
 			${editForm(store, context, planId, revision, candidate)}
-			<details class="edit-json" ${state ? html`open` : ''}>
+			<details class="e84-details e84-edit__json" ${state ? html`open` : ''}>
 				<summary>Edit as JSON</summary>
 				<form
 					method="post"
 					action="${path}"
-					class="edit-form"
+					class="e84-form e84-edit"
 					data-edit-form
 					data-test-ids="${detail.plan.tests.map((test) => test.id).join(' ')}"
 				>
 					${jsonHidden(context, detail.sha256, shown.orig)}
-					<p class="sc-help">
+					<p class="e84-setup__desc">
 						Replace the whole candidate: <code>requirements</code>, <code>tests</code>, and
 						<code>gaps</code>.
 					</p>
-					<label class="sc-sr" for="json">Plan candidate JSON</label>
-					<textarea id="json" name="json" rows="24" class="code" spellcheck="false">${shown.json}</textarea>
+					<label class="e84-sr" for="json">Plan candidate JSON</label>
+					<textarea id="json" name="json" rows="24" class="e84-input e84-edit__code" spellcheck="false">
+${shown.json}</textarea>
 					${removalField(shown)}
-					<div class="sc-row-btns">
+					<div class="e84-actions">
 						${formButton({ label: frozen ? `Save as ${planId}@${next}` : 'Save changes', emphasis: 'primary' })}
 						${formButton({ label: 'Cancel', href: `/plans/${subject}` })}
 					</div>
@@ -487,6 +486,7 @@ export function editPage(
 		</div>`
 	return {
 		title,
+		frame: `${subject}\\Edit`,
 		section: 'home',
 		subjects: [`plan:${planId}`],
 		body,
@@ -507,32 +507,33 @@ export function requestEditPage(store: Store, context: Context, planId: string):
 	const title = `Edit ${planId}`
 	const reference = `${target.profile.targetId}@${target.revision}`
 	const back = `/plans/${planId}/request`
-	const body = html`${heading({
-		title,
-		sub: request.objective,
-		meta: html`<span>No revision yet. A save changes the request.</span>`,
-	})}
-	${dataList(
-		'edit-targets',
-		targetList(store).flatMap((item) => [
-			item.targetId,
-			...(item.revision === null ? [] : [`${item.targetId}@${item.revision}`]),
-		])
-	)}
-	${recordForm({
-		context,
-		kind: 'plan',
-		id: 'plan-edit',
-		label: title,
-		action: '/records/plan/edit',
-		input: { reference: planId },
-		next: back,
-		body: section('edit-plan', 'Request', null, planFields(store, planId, reference)),
-		save: 'Save request',
-		cancel: back,
-	})}`
+	const body = html`<p class="e84-statline">
+			<a href="${back}">${planId}</a>
+			<span class="e84-muted">No revision yet. A save changes the request.</span>
+		</p>
+		<p class="e84-lede">${request.objective}</p>
+		${dataList(
+			'edit-targets',
+			targetList(store).flatMap((item) => [
+				item.targetId,
+				...(item.revision === null ? [] : [`${item.targetId}@${item.revision}`]),
+			])
+		)}
+		${recordForm({
+			context,
+			kind: 'plan',
+			id: 'plan-edit',
+			label: title,
+			action: '/records/plan/edit',
+			input: { reference: planId },
+			next: back,
+			body: section('edit-plan', 'Request', null, planFields(store, planId, reference)),
+			save: 'Save request',
+			cancel: back,
+		})}`
 	return {
 		title,
+		frame: `${planId}\\Edit request`,
 		section: 'home',
 		subjects: [`plan:${planId}`],
 		body,

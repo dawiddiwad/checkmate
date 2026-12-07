@@ -6,7 +6,7 @@ import { statusMark } from './status-mark.ts'
 const rows = [
 	tableRow({
 		cells: [
-			html`<a class="sc-mono" href="#">run-1</a>`,
+			html`<a href="#">run-1</a>`,
 			statusMark({ state: 'completed' }),
 			{ content: 'build-2', attrs: { class: 'is-mono' } },
 			3,
@@ -15,7 +15,7 @@ const rows = [
 	}),
 	tableRow({
 		cells: [
-			html`<a class="sc-mono" href="#">run-2</a>`,
+			html`<a href="#">run-2</a>`,
 			statusMark({ state: 'running' }),
 			{ content: 'build-3', attrs: { class: 'is-mono' } },
 			0,

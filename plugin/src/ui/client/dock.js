@@ -4,7 +4,7 @@ import { body, reducedMotion } from './page-state.js'
 export function dockRoom() {
 	const bulk = document.querySelector('[data-bulk]:not([hidden])')?.offsetHeight ?? 0
 	const message = document.querySelector('[data-say-strip]:not([hidden])')?.offsetHeight ?? 0
-	const note = document.querySelector('.toast')
+	const note = document.querySelector('[data-toast]')
 	if (note) note.hidden = false
 	let toast = note?.offsetHeight ?? 0
 	if (note && bulk && bulk + message + toast > window.innerHeight / 3) {
@@ -21,7 +21,7 @@ export function dockRoom() {
 export function showToast(text) {
 	document.querySelector('[data-toast]')?.remove()
 	const note = document.createElement('div')
-	note.className = 'toast'
+	note.className = 'e84-notice e84-notice--toast'
 	note.setAttribute('role', 'status')
 	note.dataset.toast = ''
 	note.textContent = text

@@ -5,6 +5,7 @@ export const examples: Array<[string, Html | string]> = [
 	...statusStates.map((state): [string, Html | string] => [`statusMark ${state}`, statusMark({ state })]),
 	['statusMark unknown state', statusMark({ state: 'something_new' })],
 	['statusMark with label', statusMark({ state: 'approved', label: 'accepted' })],
+	['statusMark queued work', statusMark({ state: 'queued', label: 'Requested' })],
 	...wordStates.map((state): [string, Html | string] => [`wordMark ${state}`, wordMark({ state, label: state })]),
 	['wordMark neutral', wordMark({ state: 'question', label: 'Question' })],
 	['wordMark fix in progress', wordMark({ state: 'fixing', label: 'Fix in progress' })],

@@ -245,8 +245,15 @@ function element(tag, text, attrs = {}) {
 	return node
 }
 
+function noticeBox(kind, attrs) {
+	const box = element('div', undefined, { class: `e84-notice e84-notice--${kind}`, ...attrs })
+	const text = element('div', undefined, { class: 'e84-notice__text e84-notice__text--stack' })
+	box.append(element('span', undefined, { class: 'e84-notice__mark', 'aria-hidden': 'true' }), text)
+	return { box, text }
+}
+
 function linkList(links) {
-	const list = element('ul', undefined, { class: 'sc-plain' })
+	const list = element('ul', undefined, { class: 'e84-notice__list' })
 	for (const { label, href } of links) {
 		const item = element('li')
 		item.append(element('a', label, { href }))
@@ -287,14 +294,14 @@ function flash(value) {
 }
 
 function showRefusal(slot, error, holds) {
-	const alert = element('div', undefined, { class: 'sc-notice is-error is-stack', role: 'alert', tabindex: '-1' })
-	alert.append(element('p', error))
+	const { box, text } = noticeBox('error', { role: 'alert', tabindex: '-1' })
+	text.append(element('p', error))
 	if (holds.length) {
-		alert.append(element('p', 'What holds it:'))
-		alert.append(linkList(holds))
+		text.append(element('p', 'What holds it:'))
+		text.append(linkList(holds))
 	}
-	slot.replaceChildren(alert)
-	return alert
+	slot.replaceChildren(box)
+	return box
 }
 
 async function save(form) {
@@ -322,14 +329,14 @@ async function save(form) {
 	}
 	for (const child of form.children) if (child !== slot && child.type !== 'hidden') child.hidden = true
 	slot.replaceChildren()
-	const box = element('div', undefined, { class: 'sc-notice is-warn is-stack', role: 'status' })
-	box.append(element('strong', `Saved ${reply.subject}. Read the warnings of the save.`))
-	const list = element('ul', undefined, { class: 'sc-plain' })
+	const { box, text } = noticeBox('warn', { role: 'status' })
+	text.append(element('strong', `Saved ${reply.subject}. Read the warnings of the save.`))
+	const list = element('ul', undefined, { class: 'e84-notice__list' })
 	for (const note of notes) list.append(element('li', note))
-	box.append(list)
-	if (links.length) box.append(linkList(links))
-	const open = element('a', `Open ${reply.subject}`, { class: 'sc-btn is-primary', href: next })
-	box.append(open)
+	text.append(list)
+	if (links.length) text.append(linkList(links))
+	const open = element('a', `Open ${reply.subject}`, { class: 'e84-btn e84-btn--primary', href: next })
+	text.append(open)
 	slot.append(box)
 	open.focus()
 }
@@ -344,7 +351,7 @@ function nextId(list, field) {
 }
 
 function recount(list) {
-	const count = list.querySelector(':scope > .sc-label [data-list-count]')
+	const count = list.querySelector(':scope > .e84-list-ed__label [data-list-count]')
 	if (count) count.textContent = list.querySelector(':scope > [data-items]').children.length
 }
 
@@ -362,18 +369,20 @@ function plural(count, one) {
 
 function itemSummary(item) {
 	const step = readRecord(item)
-	const nodes = [element('span', (step.body ?? '').split('\n')[0], { class: 'sc-list-ed-sum-text' })]
+	const nodes = [element('span', (step.body ?? '').split('\n')[0], { class: 'e84-list-ed__sum-text' })]
 	const place = [step.target, step.instance].filter(Boolean).join(' · ')
-	if (place) nodes.push(element('span', place, { class: 'sc-chip' }))
-	if (step.accountRole?.label) nodes.push(element('span', step.accountRole.label, { class: 'sc-chip is-solid' }))
+	if (place) nodes.push(element('span', place, { class: 'e84-chip' }))
+	if (step.accountRole?.label)
+		nodes.push(element('span', step.accountRole.label, { class: 'e84-chip e84-chip--solid' }))
 	nodes.push(element('span', plural(step.assertions?.length ?? 0, 'assertion')))
-	item.querySelector(':scope > .sc-list-ed-h [data-item-summary]').replaceChildren(...nodes)
-	item.querySelector(':scope > .sc-list-ed-h [data-item-title]').textContent = step.id || `New ${item.dataset.noun}`
+	item.querySelector(':scope > .e84-list-ed__head [data-item-summary]').replaceChildren(...nodes)
+	item.querySelector(':scope > .e84-list-ed__head [data-item-title]').textContent =
+		step.id || `New ${item.dataset.noun}`
 }
 
 function setFold(item, open) {
 	item.classList.toggle('is-open', open)
-	item.querySelector(':scope > .sc-list-ed-h [data-fold-toggle]').setAttribute('aria-expanded', String(open))
+	item.querySelector(':scope > .e84-list-ed__head [data-fold-toggle]').setAttribute('aria-expanded', String(open))
 }
 
 function openFolds(target) {
@@ -386,7 +395,7 @@ function openFolds(target) {
 
 function itemFocus(item) {
 	return item.matches('[data-fold]')
-		? item.querySelector(':scope > .sc-list-ed-h [data-fold-toggle]')
+		? item.querySelector(':scope > .e84-list-ed__head [data-fold-toggle]')
 		: firstField(item)
 }
 
@@ -423,7 +432,7 @@ function foldKey(event) {
 	}
 	const body = event.target.closest?.('[data-fold] > [data-item-body]')
 	if (body && event.key === 'Escape' && typing(event.target)) {
-		body.parentElement.querySelector(':scope > .sc-list-ed-h [data-fold-toggle]').focus()
+		body.parentElement.querySelector(':scope > .e84-list-ed__head [data-fold-toggle]').focus()
 		return true
 	}
 	return false
@@ -452,7 +461,7 @@ function removeItem(item) {
 	const next = item.nextElementSibling ?? item.previousElementSibling
 	item.remove()
 	recount(list)
-	;(next ? itemFocus(next) : list.querySelector(':scope > .sc-row-btns [data-list-add]'))?.focus()
+	;(next ? itemFocus(next) : list.querySelector(':scope > .e84-actions [data-list-add]'))?.focus()
 	list.closest('form')?.dispatchEvent(new window.Event('input', { bubbles: true }))
 }
 
@@ -470,7 +479,7 @@ function recordKey(event) {
 	const item = event.target.closest?.('[data-record] [data-item]')
 	if (!event.altKey || !item) return false
 	if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-		if (item.querySelector(':scope > .sc-list-ed-h [data-item-move]'))
+		if (item.querySelector(':scope > .e84-list-ed__head [data-item-move]'))
 			moveItem(item, event.key === 'ArrowUp' ? -1 : 1)
 	} else if (event.key === 'Enter') addItem(item.closest('[data-list]'), item)
 	else if (event.key === 'Delete' || event.key === 'Backspace') removeItem(item)
@@ -553,7 +562,7 @@ function shortened(lines) {
 }
 
 function deleteText(data) {
-	const parts = [element('p', deleteSummary(data), { class: 'sc-delete-summary', 'data-delete-summary': '' })]
+	const parts = [element('p', deleteSummary(data), { class: 'e84-delete__summary', 'data-delete-summary': '' })]
 	const section = (label, lines) => {
 		if (!lines?.length) return
 		const block = element('div', undefined, { 'data-delete-section': label.toLowerCase() })

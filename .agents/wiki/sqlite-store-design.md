@@ -546,13 +546,13 @@ The UI has one job: show the human what waits for a decision, and let them decid
 
 ### Visual language
 
-- **Mark.** Four squares in a row. The third square is filled. It appears in the top bar.
-- **Layout.** A top bar, a navigator at the left on the pages of a plan, the centre, and a status bar with the path and the keys of the current place. The design is "Spine in Console".
-- **Type.** IBM Plex Sans for words and IBM Plex Mono for data. The UI loads both from Google Fonts, as the Scoresheet design system does. The Content-Security-Policy allows `fonts.googleapis.com` for styles and `fonts.gstatic.com` for fonts. A system font stack is the fallback, so the UI still renders offline.
-- **Color.** A near-black or a light-grey ground, one cyan or teal accent for the highlight, and colour only for status and for what needs attention. The UI follows the system light or dark setting. A switch in the top bar overrides it.
-- **Status in form and text.** Each status has an icon or a word and a color, for example `✓ passed`, `✗ failed`, and `? inconclusive`. Color is never the only signal.
-- **Restraint.** One border width (1 px), one radius (2 px), no shadows, no glass. The UI respects `prefers-reduced-motion`.
-- **Accessibility.** Text contrast is at least 4.5:1 in both themes. The navigator is a tree, the lists are list boxes with one tab stop, and the highlighted row holds the focus.
+- **Mark.** Four squares in a two by two grid. The third square is filled. The wordmark `CHECKMATE` shows on the plans page.
+- **Layout.** A piece of glass in a dark bezel. A navigator at the left on the pages of a plan, the main frame in the centre, and at the bottom the prompt line with the path and the keys of the current place, then the F-key bar. There is no top bar. The design is Sodium '84. See [the design system](../../docs/design-system.md).
+- **Type.** VT323 for everything, in upper case. The UI loads it from Google Fonts. The Content-Security-Policy allows `fonts.googleapis.com` for styles and `fonts.gstatic.com` for fonts. Courier New is the fallback, so the UI still renders offline.
+- **Color.** An amber phosphor on a near-black ground. Cyan only for what needs a person. Flare only for failed and critical. There are two themes, `crt` and `contrast`. A switch in the prompt line changes the theme. A second switch turns the screen effects off.
+- **Status in form and text.** Each status has a bracket glyph and a word, for example `[█] passed`, `[X] failed`, and `[?] inconclusive`. Color is never the only signal.
+- **Restraint.** Double frames for panels, single frames for groups, no radius inside the glass, and a hard block shadow only on dialogs and filled buttons. The UI respects `prefers-reduced-motion`: it starts with the effects off.
+- **Accessibility.** Text contrast is at least 4.5:1 in the `crt` theme and 7:1 in the `contrast` theme. The navigator is a tree, the lists are list boxes with one tab stop, and the highlighted row holds the focus.
 
 ### Pages
 

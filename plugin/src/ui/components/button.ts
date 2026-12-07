@@ -5,8 +5,8 @@ import { key } from './key.ts'
 export type Emphasis = 'primary' | 'unblocks'
 
 const emphasisClass: Record<Emphasis, string> = {
-	primary: ' is-primary',
-	unblocks: ' is-you',
+	primary: ' e84-btn--primary',
+	unblocks: ' e84-btn--needs-you',
 }
 
 export type Button = {
@@ -21,7 +21,7 @@ export type Button = {
 }
 
 export function button({ label, href, keyName, keySpoken = true, emphasis, mainAction, quiet, attrs }: Button) {
-	const look = `sc-btn${emphasis ? emphasisClass[emphasis] : ''}${mainAction ? ' is-lg' : ''}${quiet ? ' is-quiet' : ''}${keyName === undefined ? '' : ' has-key'}`
+	const look = `e84-btn${emphasis ? emphasisClass[emphasis] : ''}${mainAction ? ' e84-btn--lg' : ''}${quiet ? ' e84-btn--quiet' : ''}`
 	const inner = html`${keyName === undefined ? '' : key({ name: keyName, spoken: keySpoken })}<span>${label}</span>`
 	return href === undefined
 		? html`<button class="${look}" ${attributes(attrs)}>${inner}</button>`
@@ -51,7 +51,7 @@ export type FormButton = {
 }
 
 export function formButton({ label, href, element, emphasis, inline = false, quiet = false, attrs }: FormButton) {
-	const look = `sc-btn${emphasis ? ' is-primary' : ''}${quiet ? ' is-quiet' : ''}${inline ? ' is-inline' : ''}`
+	const look = `e84-btn${emphasis ? ' e84-btn--primary' : ''}${quiet ? ' e84-btn--quiet' : ''}${inline ? ' e84-btn--inline' : ''}`
 	if (href !== undefined) return html`<a class="${look}" href="${href}" ${attributes(attrs)}>${label}</a>`
 	if (element === 'summary') return html`<summary class="${look}" ${attributes(attrs)}>${label}</summary>`
 	if (element === 'span') return html`<span class="${look}" ${attributes(attrs)}>${label}</span>`

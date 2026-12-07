@@ -19,6 +19,7 @@ import { attachPageForm } from './page-form.js'
 import { attachRecords } from './records.js'
 import { chatView, replaceAddress, review, state } from './page-state.js'
 import { restoreReviewPicks } from './picks.js'
+import { attachScrollMark } from './scroll-mark.js'
 import { attachStatusBar, showHints } from './status-bar.js'
 import { attachTheme } from './theme.js'
 
@@ -40,6 +41,7 @@ attachMoveOn()
 attachLive()
 attachLists()
 attachMenus()
+attachScrollMark()
 
 const docked = new window.ResizeObserver(() => dockRoom())
 for (const element of document.querySelectorAll('[data-bulk], [data-say-strip]')) docked.observe(element)

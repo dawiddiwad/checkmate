@@ -281,12 +281,12 @@ test('Take a work in the UI, report on it, and finish it after a refused finish'
 	const url = await ui(t, workspace)
 	const page = await browserPage(t, url)
 	await page.goto(new URL(`/work/${workId}`, url).href)
-	assert.match(await page.locator('main').innerText(), /This work waits for a person\./)
+	assert.match(await page.locator('main').innerText(), /This work waits for a person\./i)
 	await page.keyboard.press('1')
 	await page.getByRole('heading', { name: 'Report progress' }).waitFor()
 	const file = claimTokenPath(workspace, workId)
 	assert.equal(statSync(file).mode & 0o777, 0o600)
-	assert.match(await page.locator('main').innerText(), /The completion check still needs:\s*Record a journal entry/)
+	assert.match(await page.locator('main').innerText(), /The completion check still needs:\s*Record a journal entry/i)
 	assert.match(
 		await page.locator('main').innerText(),
 		new RegExp(`CHECKMATE_WORK="\\$\\(cat \\.checkmate/claims/${workId}\\)"`)
@@ -310,7 +310,7 @@ test('Take a work in the UI, report on it, and finish it after a refused finish'
 	assert.equal(workDetail(opened, workId).state, 'result')
 	assert.deepEqual(steps(opened, workId).at(-1)!.detail.reply, { reason: 'The build did not start.' })
 	assert.equal(existsSync(file), false)
-	assert.match(await page.locator('main').innerText(), /Finished by dana/)
+	assert.match(await page.locator('main').innerText(), /Finished by dana/i)
 })
 
 test('H5: the UI uses a kept token only for the person that the claim names', async ({ t }) => {
@@ -384,7 +384,7 @@ test('Ctrl+Enter in the Finish form asks before it finishes, and a live report d
 	await reason.fill('The build did not start.')
 	await reason.press('Control+Enter')
 	await dialog.waitFor()
-	assert.match(await dialog.innerText(), new RegExp(`Finish ${explore}\\?`))
+	assert.match(await dialog.innerText(), new RegExp(`Finish ${explore}\\?`, 'i'))
 	assert.equal(workDetail(opened, explore).state, 'claimed')
 	const before = steps(opened, explore).length
 	await page.keyboard.press('Escape')

@@ -1,31 +1,19 @@
-.sc-confirm.is-keys {
-	width: 850px;
-	max-height: calc(100vh - var(--bar-h) - var(--space-7));
-	overflow: auto;
+.e84-keys {
+	width: 100%;
 }
-.sc-confirm .sc-card-h {
-	display: flex;
-	align-items: center;
-	gap: var(--space-3);
+.e84-keys th {
+	width: 12ch;
+	white-space: nowrap;
+	color: var(--ink);
+	border-bottom-color: var(--rule-faint);
 }
-.sc-confirm .sc-card-h .sc-btn {
-	margin-left: auto;
+.e84-keys td {
+	text-transform: none;
 }
-.sc-keys-table td,
-.sc-keys-table th {
-	height: auto;
-	padding: var(--space-2) var(--space-3);
-	white-space: normal;
+.e84-keys__sub {
+	color: var(--muted);
+	padding-top: var(--space-3);
 }
-.sc-keys-table th {
-	background: transparent;
-	font-weight: 400;
-}
-.sc-keys-table .sc-keys-sub {
-	background: var(--surface-2);
-	font-weight: 600;
-}
-.sc-keyset {
+.e84-keyset {
 	display: inline-flex;
-	gap: var(--space-1);
 }

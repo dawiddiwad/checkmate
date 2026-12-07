@@ -8,11 +8,17 @@
 
 Checkmate turns a ticket into tests that an agent can run. It records the open questions, guides each test run, and keeps the evidence and every decision in one database. Agents and people read and write that record.
 
-[![The QA loop on ticket SHOP-12: QA explores build b1 and finds 3 gaps and 2 defects. The oracle answers, QA revises the plan to plan@2 and follows up. The oracle requests a fix of the defects from the factory. Build b2 has 1 defect and 2 new gaps; the oracle escalates the gaps to a human, QA revises the plan to plan@3, and the factory delivers build b3. QA finds nothing new, the oracle accepts and promotes the tests, and a permanent run confirms them.](docs/img/onboarding.gif)](docs/img/onboarding.gif)
+<img src="docs/img/loop.svg" width="900" alt="The QA loop on ticket SHOP-12: QA turns the ticket into plan@1 and tests build b1: 3 gaps and 2 defects. The oracle answers the gaps and QA revises the plan to plan@2. The factory fixes the defects and delivers build b2. The rules are clean on b2, the oracle promotes the tests, and permanent runs keep them.">
 
 The Human review UI shows what waits for you: the evidence, findings and gaps. You can also chat with your harness directly.
 
-[![The review UI on sample records: the plans list with rules on two builds, the checkout plan on Needs you, a finding with its screenshot and JSON evidence accepted as a defect, a gap answered, a chat turn that saves a gap answer, and a list of more features.](docs/media/ui/review.gif)](docs/media/ui/review.gif)
+<img width="1501" height="843" alt="Zrzut ekranu 2026-11-29 o 22 37 15" src="https://github.com/user-attachments/assets/deb63caf-2269-465c-9dd0-352efa5e0fcb" />
+
+<img width="1489" height="840" alt="Zrzut ekranu 2026-11-29 o 22 38 24" src="https://github.com/user-attachments/assets/51f0b5b0-6450-46d1-b131-40c2cf35fc9a" />
+
+<img width="1497" height="840" alt="Zrzut ekranu 2026-11-29 o 22 37 35" src="https://github.com/user-attachments/assets/b660eff3-3a15-41fc-93a6-874802ca7161" />
+
+<img width="1489" height="838" alt="Zrzut ekranu 2026-11-29 o 22 42 40" src="https://github.com/user-attachments/assets/22536b11-181d-45b4-bb5b-459696f891cc" />
 
 ## In one minute
 
@@ -33,7 +39,7 @@ QA sits at the center of the agentic dev lifecycle and indirectly drives each it
 
 Early evidence shows that it helps the agentic loops to self-align better with true intent.
 
-<img src="docs/img/core-idea-control-loop.png" width="420" alt="A closed-loop control analogy. Intent is the reference value. The factory is the controller. The software is the actual state. Checkmate and QA measure the divergence from evidence, failures and coverage, and feed it back to the controller. The oracle can clarify the reference. It is a conceptual analogy, not a formal model of Checkmate.">
+<img src="docs/img/control-loop.svg" width="480" alt="A closed-loop control analogy. Intent is the reference value. The factory is the controller. The software is the actual state. Checkmate and QA measure the divergence from evidence, defects, and gaps, and feed it back to the controller. The oracle can clarify the reference. It is a conceptual analogy, not a formal model of Checkmate.">
 
 At core it is a double-loop system. It is inspired by TDD/BDD concepts applied with a twist specific to the agentic era.
 

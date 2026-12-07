@@ -1,104 +1,129 @@
-.sc-list-ed {
+.e84-list-ed {
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-2);
 	min-width: 0;
 }
-.sc-list-ed-items {
+.e84-list-ed__label {
+	color: var(--muted);
+	letter-spacing: 0.04em;
+}
+.e84-list-ed__label > b {
+	color: var(--ink);
+}
+.e84-list-ed__items {
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-2);
+	margin: 0;
+	padding: 0;
 	list-style: none;
 }
-.sc-list-ed-items:empty {
+.e84-list-ed__items:empty {
 	display: none;
 }
-.sc-list-ed-item {
+.e84-list-ed__item {
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-3);
 	min-width: 0;
-	padding: var(--space-3) var(--space-4);
-	background: var(--surface);
-	border: var(--hairline) solid var(--hair);
-	border-left: var(--rule) solid var(--edge);
+	padding: var(--space-2) var(--space-4) var(--space-3);
+	border: var(--frame-single) var(--rule);
+	background: var(--glass);
 }
-.sc-list-ed-item:focus-within {
-	border-left-color: var(--ink);
+.e84-list-ed__item:focus-within {
+	border-color: var(--amber);
 }
-.sc-list-ed-item .sc-list-ed-item {
-	background: var(--ground);
+.e84-list-ed__item .e84-list-ed__item {
+	background: var(--panel);
 }
-.sc-list-ed-h {
+.e84-list-ed__head {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: var(--space-2);
+	gap: var(--space-2) var(--space-3);
+	min-width: 0;
 }
-.sc-list-ed-title {
-	font: 600 12px/16px var(--font-mono);
+.e84-list-ed__title {
+	color: var(--ink);
 }
-.sc-list-ed-btns {
+.e84-list-ed__btns {
 	display: flex;
 	flex-wrap: wrap;
-	gap: var(--space-1);
+	gap: var(--space-2);
 }
-.sc-list-ed-fields {
+.e84-list-ed__fields {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 	gap: var(--space-3);
 }
-.sc-list-ed-body {
+.e84-list-ed__body {
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-3);
 	min-width: 0;
 }
-.sc-list-ed-item[data-fold]:not(.is-open) > .sc-list-ed-body {
+.e84-list-ed__item[data-fold]:not(.is-open) > .e84-list-ed__body {
 	display: none;
 }
-.sc-list-ed-toggle {
+.e84-list-ed__toggle {
 	display: flex;
 	flex: 1;
-	flex-wrap: nowrap;
-	align-items: center;
+	align-items: baseline;
 	gap: var(--space-2);
 	min-width: 0;
-	min-height: var(--ctl);
+	min-height: var(--control-h);
 	padding: 0;
 	border: 0;
 	background: none;
 	color: var(--ink);
+	font: inherit;
 	text-align: left;
+	text-transform: inherit;
 	cursor: pointer;
 }
-.sc-list-ed-toggle::before {
-	content: '▸';
+.e84-list-ed__toggle::before {
+	content: '►' / '';
 	color: var(--muted);
 }
-.sc-list-ed-item.is-open > .sc-list-ed-h > .sc-list-ed-toggle::before {
-	content: '▾';
+.e84-list-ed__item.is-open > .e84-list-ed__head > .e84-list-ed__toggle::before {
+	content: '▼' / '';
 }
-.sc-list-ed-sum {
+.e84-list-ed__toggle:hover .e84-list-ed__title {
+	text-decoration: underline;
+}
+.e84-list-ed__toggle:focus-visible {
+	outline: var(--focus-ring) var(--focus);
+	outline-offset: 2px;
+}
+.e84-list-ed__sum {
 	display: flex;
 	flex: 1;
-	flex-wrap: nowrap;
 	overflow: hidden;
-	align-items: center;
+	align-items: baseline;
 	gap: var(--space-2);
 	min-width: 0;
 	color: var(--muted);
-	font: 400 13px/18px var(--font-sans);
 }
-.sc-list-ed-sum > * {
+.e84-list-ed__sum > * {
 	flex: none;
 }
-.sc-list-ed-sum > .sc-list-ed-sum-text {
+.e84-list-ed__sum > .e84-list-ed__sum-text {
 	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	color: var(--ink);
 	text-overflow: ellipsis;
+	text-transform: none;
+	white-space: nowrap;
+}
+/* The section heading names a top-level list. The label stays for screen readers and keeps the live count. */
+.e84-sec > .e84-list-ed > .e84-list-ed__label {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
 	white-space: nowrap;
 }

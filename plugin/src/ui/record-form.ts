@@ -68,7 +68,7 @@ export function pathSelect({
 	return field({
 		id,
 		label,
-		control: html`<select class="sc-input" id="${id}" data-path="${path}">
+		control: html`<select class="e84-input" id="${id}" data-path="${path}">
 			${options.map(
 				([option, text]) =>
 					html`<option value="${option}" ${option === value ? html`selected` : ''}>${text}</option>`
@@ -78,10 +78,15 @@ export function pathSelect({
 }
 
 export function pathCheck({ id, label, path, checked }: { id: string; label: string; path: string; checked: boolean }) {
-	return html`<div class="sc-field">
-		<label class="sc-check" for="${id}"
-			><input type="checkbox" id="${id}" data-path="${path}" data-type="bool" ${checked ? html`checked` : ''} />
-			${label}</label
+	return html`<div class="e84-field">
+		<label class="e84-check" for="${id}"
+			><input
+				type="checkbox"
+				id="${id}"
+				data-path="${path}"
+				data-type="bool"
+				${checked ? html`checked` : ''}
+			/><span class="e84-check__box" aria-hidden="true"></span> ${label}</label
 		>
 	</div>`
 }
@@ -93,7 +98,7 @@ export function dataList(id: string, values: string[]) {
 }
 
 function actorField(context: Context, id: string) {
-	if (context.actor) return html`<p class="sc-help">Saving as <strong>${context.actor}</strong>.</p>`
+	if (context.actor) return html`<p class="e84-note">Saving as <strong>${context.actor}</strong>.</p>`
 	return field({
 		id,
 		label: 'Your name',
@@ -122,7 +127,7 @@ export type RecordForm = {
 
 export function recordForm({ context, kind, id, action, input, base, next, body, save, cancel, label }: RecordForm) {
 	return html`<form
-		class="edit-form sc-form"
+		class="e84-form e84-edit"
 		id="${id}"
 		action="${action}"
 		aria-label="${label}"
@@ -135,8 +140,8 @@ export function recordForm({ context, kind, id, action, input, base, next, body,
 		<input type="hidden" name="csrf" value="${context.csrf}" />
 		<div data-record-status></div>
 		${body}
-		<div class="edit-save">
-			<div class="sc-row-btns">
+		<div class="e84-edit__save">
+			<div class="e84-actions">
 				${button({ label: save, emphasis: 'primary', keyName: 'Ctrl+Enter', attrs: { type: 'submit' } })}
 				${cancel ? formButton({ label: 'Cancel', href: cancel }) : ''}
 			</div>
@@ -190,9 +195,9 @@ export function recordRow({
 	note: Html | string
 	actions: Html[]
 }) {
-	return html`<div class="sc-record-row" data-row data-key="${key}" data-label="${label}">
-		<strong>${title}</strong>
-		<span class="sc-muted">${note}</span>
-		<span class="sc-row-btns">${actions}</span>
+	return html`<div class="e84-record-row" data-row data-key="${key}" data-label="${label}">
+		<span class="e84-record-row__title">${title}</span>
+		<span class="e84-muted e84-record-row__note">${note}</span>
+		<span class="e84-actions">${actions}</span>
 	</div>`
 }

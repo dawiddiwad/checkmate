@@ -71,7 +71,7 @@ async function pressUntil(page: Page, key: string, wanted: string) {
 }
 
 async function saved(page: Page, path: string) {
-	const open = page.locator('[data-record-status] a.sc-btn')
+	const open = page.locator('[data-record-status] a.e84-btn')
 	await Promise.race([page.waitForURL((address) => address.pathname === path), open.waitFor()])
 	if (new URL(page.url()).pathname !== path) {
 		await page.keyboard.press('Enter')
@@ -89,7 +89,7 @@ test('Edit a plan test with ordered steps, environments and step assertions from
 	await page.locator('#edit-subject').fill('AUTH-7')
 	const test = page.locator('[data-noun="test"]').first()
 	const steps = test.locator('[data-noun="step"]')
-	await test.locator('[data-list="steps"] > .sc-row-btns [data-list-add]').focus()
+	await test.locator('[data-list="steps"] > .e84-actions [data-list-add]').focus()
 	await page.keyboard.press('Enter')
 	assert.equal(await steps.first().locator('[data-path="id"]').inputValue(), 'S1')
 	await page.keyboard.type('Open the sign-in page.')
@@ -100,7 +100,7 @@ test('Edit a plan test with ordered steps, environments and step assertions from
 	assert.equal(await steps.first().evaluate((item) => item.classList.contains('is-open')), false)
 	assert.match(
 		await steps.first().locator('[data-item-summary]').innerText(),
-		/Open the sign-in page\.[\s\S]*0 assertions/
+		/Open the sign-in page\.[\s\S]*0 assertions/i
 	)
 	await added.locator('[data-path="target"]').fill('shop-local')
 	await added.locator('[data-path="instance"]').focus()
@@ -120,7 +120,7 @@ test('Edit a plan test with ordered steps, environments and step assertions from
 	assert.equal(await page.evaluate(() => document.activeElement?.matches('[data-fold-toggle]')), true)
 	assert.match(
 		await moved.locator('[data-item-summary]').innerText(),
-		/shop-local · staging[\s\S]*clerk[\s\S]*1 assertion/
+		/shop-local · staging[\s\S]*clerk[\s\S]*1 assertion/i
 	)
 	await steps.nth(1).locator('[data-fold-toggle]').focus()
 	assert.equal(await steps.nth(1).evaluate((item) => item.classList.contains('is-open')), true)
@@ -233,7 +233,7 @@ test('A plan with only a request opens its editor with E and saves the request',
 	await page.keyboard.type('https://acme.atlassian.net/browse/SHOP-9')
 	await page.keyboard.press('Control+Enter')
 	await saved(page, '/plans/wishlist/request')
-	assert.match(await page.locator('header.sc-h .sc-refs').innerText(), /Jira[\s\S]*SHOP-9/)
+	assert.match(await page.locator('header.e84-heading .e84-refs').innerText(), /Jira[\s\S]*SHOP-9/i)
 	const request = withStore(workspace, (store) => planRequest(store, 'wishlist').request)
 	assert.equal(request.subject, 'SHOP-9')
 	assert.deepEqual(request.references, ['https://acme.atlassian.net/browse/SHOP-9'])
@@ -286,7 +286,7 @@ test('Delete shows the dry run, needs the exact ID, and a refused delete links t
 	await page.keyboard.press('Enter')
 	const hold = dialog.locator('[data-delete-error] a[href^="/work/"]').first()
 	await hold.waitFor()
-	assert.match(await dialog.locator('[data-delete-title]').innerText(), /cannot delete checkout/)
+	assert.match(await dialog.locator('[data-delete-title]').innerText(), /cannot delete checkout/i)
 	await page.keyboard.press('Escape')
 	assert.equal(await dialog.evaluate((element) => (element as HTMLDialogElement).open), false)
 
@@ -327,7 +327,7 @@ test('References show each string as written with known links named, and edit in
 }) => {
 	const { workspace, page, go } = await demo(t)
 	await go('/plans/checkout@2')
-	const header = page.locator('header.sc-h .sc-refs')
+	const header = page.locator('header.e84-heading .e84-refs')
 	const links = await header
 		.locator('a')
 		.evaluateAll((items) =>
@@ -366,7 +366,7 @@ test('References show each string as written with known links named, and edit in
 		withStore(workspace, (store) => planRevision(store, 'login').plan.references),
 		['Ticket https://linear.app/acme/issue/SHOP-9/stack-discounts', 'SHOP-7']
 	)
-	assert.equal(await page.locator('header.sc-h .sc-refs a', { hasText: 'Linear SHOP-9' }).count(), 1)
+	assert.equal(await page.locator('header.e84-heading .e84-refs a', { hasText: 'Linear SHOP-9' }).count(), 1)
 })
 
 test('A failed step assertion names its step on the run, and the test card shows the step environment', async ({

@@ -1,6 +1,8 @@
+import { environmentReference } from './test-environment.ts'
 import type { QaType } from './qa-work.ts'
 import type { Plan, Result } from './types.ts'
 import { archived } from './record-state.ts'
+import { testAssertions } from './contracts.ts'
 import type { Store } from './store.ts'
 import type { ExplorationEvent } from './explorations.ts'
 import type { Evidence, Row } from './journal.ts'
@@ -58,8 +60,9 @@ import {
 	resultAcceptance,
 	runAssertions,
 	runClock,
+	evidenceSummary,
+	runStepOutcomes,
 	runEvidence,
-	isVerdict,
 	verdictFindings,
 	runGaps,
 	runOutcomes,
@@ -1689,12 +1692,12 @@ function planRecord(store: Store, plan: Plan) {
 }
 
 function testDefinition(plan: Plan, test: Plan['tests'][number]) {
-	const { action, preconditions, assertions, dependsOn, capability, operations, requirementIds } = test
+	const { body, steps, assertions, dependsOn, capability, operations, requirementIds } = test
 	const requirements = requirementIds.map((id) => plan.requirements.find((item) => item.id === id)?.text ?? null)
 	return digest(
 		canonical({
-			action,
-			preconditions,
+			body,
+			steps,
 			assertions,
 			dependsOn,
 			capability,
@@ -1778,16 +1781,7 @@ export function runDetail(store: Store, runId: string) {
 	const run = runState(store, runId)
 	const outcomes = runOutcomes(store, runId)
 	const results = runAssertions(store, runId)
-	const evidence = runEvidence(store, runId).map((row) => ({
-		id: row.id,
-		testId: row.test_id,
-		assertionId: row.assertion_id,
-		kind: row.kind,
-		name: row.name,
-		mediaType: row.media_type,
-		sha256: row.sha256,
-		size: row.size,
-	}))
+	const evidence = runEvidence(store, runId).map((row) => evidenceSummary(row, run.request))
 	const finished = runResult(store, runId)
 	const { attempt: _attempt, ...clock } = runClock(store, run.row, finished?.result.finishedAt)
 	// The end of each qa.execute work of the run that did not finish it.
@@ -1816,6 +1810,7 @@ export function runDetail(store: Store, runId: string) {
 		.filter((test) => run.request.selectedTestIds.includes(test.id))
 		.map((test) => {
 			const closed = outcomes.get(test.id)
+			const stepOutcomes = test.steps?.length ? runStepOutcomes(store, runId, test.id) : new Map()
 			return {
 				testId: test.id,
 				title: test.title,
@@ -1824,10 +1819,23 @@ export function runDetail(store: Store, runId: string) {
 				cause: closed?.cause ?? null,
 				reason: closed?.reason ?? null,
 				evidence: evidence.filter((item) => item.testId === test.id && item.assertionId === null),
-				assertions: test.assertions.map((assertion) => {
+				steps: (test.steps ?? []).map((step) => {
+					const recorded = stepOutcomes.get(step.id)
+					return {
+						stepId: step.id,
+						outcome: recorded?.outcome ?? null,
+						reason: recorded?.reason ?? null,
+						environment: environmentReference(run.request.environments[test.id][step.id]),
+						evidence: evidence.filter(
+							(item) => item.testId === test.id && item.stepId === step.id && item.assertionId === null
+						),
+					}
+				}),
+				assertions: testAssertions(test).map((assertion) => {
 					const row = results.get(`${test.id}.${assertion.id}`)
 					return {
 						assertionId: assertion.id,
+						...(assertion.stepId ? { stepId: assertion.stepId } : {}),
 						check: assertion.check,
 						checkKind: assertion.checkKind,
 						result: closed?.outcome === 'error' ? 'not_checked' : (row?.result ?? null),
@@ -1908,8 +1916,13 @@ export function findingList(store: Store, filters: { planId?: string; open?: boo
 				)
 			: []
 	)
+	const visible = new Set(
+		[...new Set(rows.map(({ run_id }) => run_id))].flatMap((runId) =>
+			verdictFindings(store, runId).map(({ id }) => `${runId}/${id}`)
+		)
+	)
 	return rows
-		.filter((row) => isVerdict(JSON.parse(row.body), runOutcomes(store, row.run_id)))
+		.filter((row) => visible.has(`${row.run_id}/${(JSON.parse(row.body) as Result['findings'][number]).id}`))
 		.map((row) => {
 			const finding = JSON.parse(row.body) as Result['findings'][number]
 			return {

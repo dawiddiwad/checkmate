@@ -46,7 +46,7 @@ import {
 	showWork,
 	tokenWork,
 } from './work.ts'
-import { leaseBoard, leaseResources, preparedFacts, releaseResources, withSlots } from './leases.ts'
+import { leaseBoard, leaseResources, runGrantContext, releaseResources, withSlots } from './leases.ts'
 import { editInstance, editTarget } from './targets.ts'
 import { editResource } from './leases.ts'
 import { archiveRecord, deleteRecord } from './record-commands.ts'
@@ -176,13 +176,18 @@ const handlers: {
 		if (input.includePlan) {
 			const run = runState(store, input.runId)
 			const profile = targetRevision(store, run.row.target_id, run.row.target_revision).profile
+			const at = new Date().toISOString()
+			const grant = runGrantContext(store, store.work?.(at), input.runId, run.request.defaultEnvironment, at)
 			execution = {
 				tests: run.plan.tests.filter((test) => tests.some((selected) => selected.testId === test.id)),
+				environments: Object.fromEntries(
+					tests.map(({ testId }) => [testId, run.request.environments[testId] ?? {}])
+				),
 				dataRules: dataRules(
 					store.workspace,
 					profile.reset,
-					run.request.marker ?? run.row.run_id,
-					preparedFacts(store, run.row.run_id)
+					grant?.marker ?? run.request.marker ?? run.row.run_id,
+					grant?.facts
 				),
 			}
 		}

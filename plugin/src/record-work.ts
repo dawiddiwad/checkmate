@@ -1,6 +1,7 @@
 import type { RecordKey } from './record-state.ts'
 import type { Store } from './store.ts'
 import type { WorkBody } from './work.ts'
+import type { RunRequest } from './runs.ts'
 import { requireCondition } from './contracts.ts'
 import { requireActive, recordId, setRecordUsage, setRecordWriterCheck } from './record-state.ts'
 import { explorationState } from './explorers.ts'
@@ -18,7 +19,7 @@ export function workRecords(store: Store, body: WorkBody): RecordKey[] {
 		if (kind === 'plan' || kind === 'target') keys.push({ kind, id })
 		const execution =
 			kind === 'run'
-				? one<{ plan_id: string; target_id: string; instance_id: string }>(
+				? one<{ plan_id: string; target_id: string; instance_id: string; request: string }>(
 						store,
 						'SELECT * FROM runs WHERE run_id = ?',
 						id
@@ -36,6 +37,11 @@ export function workRecords(store: Store, body: WorkBody): RecordKey[] {
 				{ kind: 'target', id: execution.target_id },
 				{ kind: 'instance', id: execution.instance_id, targetId: execution.target_id }
 			)
+		if (execution && 'request' in execution) {
+			const request = JSON.parse(String(execution.request)) as RunRequest
+			for (const { targetId, instanceId } of Object.values(request.environments).flatMap(Object.values))
+				keys.push({ kind: 'target', id: targetId }, { kind: 'instance', id: instanceId, targetId })
+		}
 	}
 	const plan = keys.some((key) => key.kind === 'target') ? undefined : keys.find((key) => key.kind === 'plan')
 	const target = plan

@@ -347,12 +347,18 @@ async function cleanupChild({ workspace, leaseId, token }: HookRequest): Promise
 
 // A cleanup is owed from the grant of a lease until it has run. A dead process keeps the debt. leaseId is
 // the slot lease of the grant.
-export function owe(store: Store, id: string, reset: Reset | null | undefined, leaseId: string) {
+export function owe(
+	store: Store,
+	id: string,
+	reset: Reset | null | undefined,
+	leaseId: string,
+	marker = markerFor(store, id)
+) {
 	if (!reset?.cleanup) return
 	const debt: OwedCleanup = {
 		id,
 		leaseId,
-		marker: markerFor(store, id),
+		marker,
 		command: reset.cleanup,
 		timeoutSeconds: hookSeconds(reset),
 	}

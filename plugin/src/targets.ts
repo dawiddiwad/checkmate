@@ -715,7 +715,7 @@ function retirement(store: Store, targetId: string, instanceId: string) {
 
 type InstanceRow = { instance_id: string; body: string; at: string; actor: string }
 
-function instanceRecord(store: Store, targetId: string, row: InstanceRow): InstanceRecord {
+function instanceRecord(store: Store, targetId: string, row: InstanceRow, entryPoints: EntryPoint[]): InstanceRecord {
 	const edit = one<{ body: string }>(
 		store,
 		'SELECT body FROM instance_edits WHERE target_id = ? AND instance_id = ? ORDER BY rowid DESC LIMIT 1',
@@ -723,7 +723,7 @@ function instanceRecord(store: Store, targetId: string, row: InstanceRow): Insta
 		row.instance_id
 	)
 	const body = JSON.parse(edit?.body ?? row.body) as Instance
-	const order = targetRevision(store, targetId).profile.entryPoints.map(({ name }) => name)
+	const order = entryPoints.map(({ name }) => name)
 	const retired = retirement(store, targetId, row.instance_id)
 	const changes = all<{ build: string | null }>(
 		store,
@@ -820,16 +820,23 @@ export function editInstance(
 	)
 }
 
-export function instanceList(store: Store, targetId: string, includeArchived = false): InstanceRecord[] {
+export function instanceList(
+	store: Store,
+	targetId: string,
+	includeArchived = false,
+	entryPoints?: EntryPoint[]
+): InstanceRecord[] {
 	targetRequest(store, targetId)
-	return all<InstanceRow>(
+	const rows = all<InstanceRow>(
 		store,
 		`SELECT i.instance_id, i.body, o.at, o.actor FROM instances i JOIN operations o ON o.id = i.operation_id
 		WHERE i.target_id = ? ORDER BY i.rowid`,
 		targetId
 	)
+	const entries = entryPoints ?? (rows.length ? targetRevision(store, targetId).profile.entryPoints : [])
+	return rows
 		.filter((row) => includeArchived || !archived(store, { kind: 'instance', targetId, id: row.instance_id }))
-		.map((row) => instanceRecord(store, targetId, row))
+		.map((row) => instanceRecord(store, targetId, row, entries))
 }
 
 // How a prompt names the entries of an instance. A target with one url entry keeps "the url entry";
@@ -877,7 +884,12 @@ function buildEntryFlags(entryPoints: EntryPoint[], build: string) {
 		.join(' ')
 }
 
-export function findInstance(store: Store, targetId: string, instanceId: string): InstanceRecord {
+export function findInstance(
+	store: Store,
+	targetId: string,
+	instanceId: string,
+	entryPoints?: EntryPoint[]
+): InstanceRecord {
 	targetRequest(store, targetId)
 	const row = one<InstanceRow>(
 		store,
@@ -891,7 +903,7 @@ export function findInstance(store: Store, targetId: string, instanceId: string)
 		`Unknown instance: ${targetId}/${instanceId}. Run target instance list ${targetId}.`,
 		`Add the build with checkmate target instance add ${targetId} ${instanceId} ${buildEntryFlags(targetRequest(store, targetId).entryPoints, 'that build')}, then run again. A run that can change data also needs the data kind of ${targetId}: ask the person for it, and do not write a reset command, a policy, or a hook.`
 	)
-	return instanceRecord(store, targetId, row)
+	return instanceRecord(store, targetId, row, entryPoints ?? targetRevision(store, targetId).profile.entryPoints)
 }
 
 function instanceForBuildHint(store: Store, targetId: string, build: string): string {
@@ -915,10 +927,10 @@ export function runInstance(
 	store: Store,
 	targetId: string,
 	instanceId: string | undefined,
-	build: string
+	build: string,
+	profile = targetRevision(store, targetId).profile
 ): InstanceRecord {
-	const instance = selectInstance(store, targetId, instanceId)
-	const { profile } = targetRevision(store, targetId)
+	const instance = selectInstance(store, targetId, instanceId, profile.entryPoints)
 	instanceCheck(profile.entryPoints, { entries: instance.entries })
 	if (instance.build && instance.build !== build)
 		throw new Refusal(
@@ -929,18 +941,23 @@ export function runInstance(
 	return instance
 }
 
-function selectInstance(store: Store, targetId: string, instanceId: string | undefined): InstanceRecord {
+function selectInstance(
+	store: Store,
+	targetId: string,
+	instanceId: string | undefined,
+	entryPoints: EntryPoint[]
+): InstanceRecord {
 	requireActive(store, { kind: 'target', id: targetId })
 	if (instanceId !== undefined) {
 		requireActive(store, { kind: 'instance', targetId, id: instanceId })
-		const instance = findInstance(store, targetId, instanceId)
+		const instance = findInstance(store, targetId, instanceId, entryPoints)
 		requireCondition(
 			!instance.retired,
 			`Instance ${targetId}/${instanceId} is retired. A retired instance cannot start a run.`
 		)
 		return instance
 	}
-	const active = instanceList(store, targetId).filter((instance) => !instance.retired)
+	const active = instanceList(store, targetId, false, entryPoints).filter((instance) => !instance.retired)
 	requireCondition(
 		active.length,
 		`Target ${targetId} has no active instance. Add one with target instance add ${targetId} <instanceId>.`

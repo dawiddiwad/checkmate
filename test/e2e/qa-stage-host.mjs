@@ -55,8 +55,8 @@ if (process.env.QA_STAGE === 'setup') {
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: 'Read the quote.',
+
+				body: 'Read the quote.',
 				assertions: [
 					{
 						id: 'A1',
@@ -71,7 +71,7 @@ if (process.env.QA_STAGE === 'setup') {
 		gaps: [],
 	})
 } else if (process.env.QA_STAGE === 'plan-retry') {
-	// The first save leaves R2 without a test, and the reply gives no reason. The retry must carry the refusal.
+	// The first save gives an incomplete deterministic check. The retry must carry the refusal.
 	const attempt = existsSync('plan-attempts.txt') ? Number(readFileSync('plan-attempts.txt', 'utf8')) + 1 : 1
 	writeFileSync('plan-attempts.txt', String(attempt))
 	const quote = {
@@ -81,8 +81,8 @@ if (process.env.QA_STAGE === 'setup') {
 		capability: 'http',
 		operations: ['read_catalog'],
 		dependsOn: [],
-		preconditions: [],
-		action: 'Read the quote.',
+
+		body: 'Read the quote.',
 		assertions: [
 			{ id: 'A1', check: 'The quote is 240.', checkKind: 'deterministic', observe: 'the quote', expected: '240' },
 		],
@@ -93,13 +93,18 @@ if (process.env.QA_STAGE === 'setup') {
 	]
 	if (attempt === 1) {
 		try {
-			run(['plan', 'save', 'ticket'], { requirements, tests: [quote], gaps: [] })
+			run(['plan', 'save', 'ticket'], {
+				requirements,
+				tests: [{ ...quote, assertions: [{ id: 'A1', check: 'Quote total', checkKind: 'deterministic' }] }],
+				gaps: [],
+			})
 		} catch {
 			// The save is refused on purpose. The refusal is recorded.
 		}
 		result = { status: 'needs_decision', subject: 'ticket', reasons: [] }
 	} else {
-		if (!prompt.includes('Requirement R2 has no test or gap')) throw Error('The retry does not carry the refusal')
+		if (!prompt.includes('deterministic check without an observed item and an expected value'))
+			throw Error('The retry does not carry the refusal')
 		const newest = {
 			...quote,
 			id: 'T2',

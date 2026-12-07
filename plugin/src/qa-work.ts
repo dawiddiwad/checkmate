@@ -1,3 +1,4 @@
+import { environmentId, testEnvironments } from './test-environment.ts'
 import type { Reply, Store } from './store.ts'
 import type { Profile, WorkQaExecute, WorkQaPlan, WorkQaSetup } from './types.ts'
 import type { WorkBody } from './work.ts'
@@ -36,6 +37,7 @@ import { requestEnv, requireNoLostProcesses } from './explorers.ts'
 import { checkStageArgs, minimumRules } from './launcher.ts'
 import { qaCommand } from './views.ts'
 import { planMode, requireNoBuildWait } from './plan-mode.ts'
+import type { LeaseRole } from './leases.ts'
 
 export const qaTypes = ['qa.setup', 'qa.plan', 'qa.revise', 'qa.execute'] as const
 export type QaType = (typeof qaTypes)[number]
@@ -111,16 +113,54 @@ export function executeNeeds(store: Store, work: WorkBody): LeaseNeed {
 	const { runId } = work.input as WorkQaExecute
 	const run = one<RunRow>(store, 'SELECT * FROM runs WHERE run_id = ?', runId)
 	requireCondition(run, `Unknown run: ${runId}.`)
-	return {
+	const primary: LeaseNeed = {
 		targetId: run.target_id,
 		instanceId: run.instance_id,
 		build: run.application_build,
 		testers: 1,
 		markerId: runId,
+		environmentIndex: 0,
 		prepares: true,
 		reset: runProfile(store, run).reset,
 		rules: (JSON.parse(run.request) as RunRequest).leaseRules,
 	}
+	const { request, plan } = runState(store, runId)
+	const groups = new Map<string, LeaseNeed>()
+	for (const [index, pinned] of testEnvironments(request.defaultEnvironment, request.environments).entries()) {
+		const { profile } = targetRevision(store, pinned.targetId, pinned.targetRevision)
+		groups.set(
+			environmentId(pinned),
+			index === 0
+				? primary
+				: {
+						targetId: pinned.targetId,
+						instanceId: pinned.instanceId,
+						build: pinned.build,
+						testers: 1,
+						markerId: runId,
+						environmentIndex: index,
+						prepares: true,
+						reset: profile.reset,
+						rules: profile.leases ?? {},
+					}
+		)
+	}
+	for (const test of plan.tests.filter((item) => request.selectedTestIds.includes(item.id))) {
+		const assigned = new Set<string>()
+		for (const step of test.steps ?? []) {
+			const pinned = request.environments[test.id][step.id]
+			const need = groups.get(environmentId(pinned))!
+			if (!step.accountRole || assigned.has(step.accountRole.label)) continue
+			const role: LeaseRole = {
+				testId: test.id,
+				label: step.accountRole.label,
+				kind: step.accountRole.kind ?? 'account',
+			}
+			;(need.roles ??= []).push(role)
+			assigned.add(role.label)
+		}
+	}
+	return { ...primary, also: [...groups.values()].slice(1) }
 }
 
 // The harness that the request fixed for the built-in consumer.
@@ -284,19 +324,21 @@ function replyText(reply: unknown, field: string) {
 export function executeComplete(store: Store, work: WorkBody, reply: unknown, operationId: string, at: string) {
 	const { runId } = work.input as WorkQaExecute
 	const outcomes = [...runOutcomes(store, runId).values()]
-	const notRun = outcomes.find((item) => item.outcome === 'not_run')
+	const deadline = outcomes.find((item) => item.outcome === 'not_run' && item.cause === 'deadline')
+	const skipped = outcomes.find((item) => item.outcome === 'not_run')
 	const cleanup = replyText(reply, 'cleanup')
-	const ending = notRun
+	const ending = deadline
 		? {
 				completion: 'interrupted',
-				cause: notRun.cause ?? 'deadline',
-				reason: notRun.reason ?? 'The deadline is used up before every selected test ran.',
+				cause: 'deadline',
+				reason: deadline.reason ?? 'The deadline is used up before every selected test ran.',
 			}
 		: {
 				completion:
-					cleanup === 'failed' || outcomes.some((item) => item.outcome === 'error')
+					skipped || cleanup === 'failed' || outcomes.some((item) => item.outcome === 'error')
 						? 'operational_error'
 						: 'completed',
+				reason: skipped?.reason ?? undefined,
 			}
 	const change = recordFinish(store, operationId, at, {
 		runId,

@@ -12,7 +12,7 @@ import {
 	planStatus,
 } from '../../views.ts'
 import { decisionToken, planRequest, planRunGaps } from '../../plans.ts'
-import { gapsAffecting } from '../../contracts.ts'
+import { gapsAffecting, testAssertions } from '../../contracts.ts'
 import { planCost } from '../../costs.ts'
 import type { FormState } from '../forms.ts'
 import type { Html } from '../html.ts'
@@ -111,25 +111,27 @@ export function testCard(detail: Detail, test: Test, remove: Html | '' = '') {
 						test.operations.length > 0 && html`<span class="sc-mono">${test.operations.join(', ')}</span>`,
 					],
 					[
-						'Preconditions',
-						test.preconditions.length > 0 &&
+						'Steps',
+						Boolean(test.steps?.length) &&
 							html`<ul class="sc-plain">
-								${test.preconditions.map((item) => html`<li>${item}</li>`)}
+								${test.steps?.map((step) => html`<li>${step.id} ${step.body}</li>`)}
 							</ul>`,
 					],
-					['Action', test.action],
+					['Body', test.body],
 					['Metadata', hasMetadata(test.metadata) && metadataList(test.metadata)],
 				],
 			})}
 		</div>
 		${
-			test.assertions.length
+			testAssertions(test).length
 				? html`<ul class="checklist" aria-label="Assertions of ${test.id}">
-						${test.assertions.map(
+						${testAssertions(test).map(
 							(assertion) =>
 								html`<li class="asr" id="${test.id}.${assertion.id}">
 									<span class="box" aria-hidden="true"></span>
-									<span class="aid">${assertion.id}</span>
+									<span class="aid"
+										>${assertion.stepId ? `${assertion.stepId}.` : ''}${assertion.id}</span
+									>
 									<span class="check">${assertion.check}</span>
 									<span class="sc-chip">${words(assertion.checkKind)}</span>
 								</li>`

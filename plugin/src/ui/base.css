@@ -117,7 +117,8 @@ html {
 	width: 100%;
 	height: calc(100vh - 2 * var(--bezel-pad));
 	height: calc(100dvh - 2 * var(--bezel-pad));
-	overflow: hidden;
+	/* clip, not hidden: a focused field must not scroll the whole screen inside the glass. */
+	overflow: clip;
 	border-radius: var(--radius-glass);
 	background: var(--glass);
 	color: var(--ink);

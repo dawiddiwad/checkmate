@@ -1997,7 +1997,9 @@ export function startWorkRunner(workspace: string, workId: string, attempt: numb
 	if (!reserved && !reserveRunner(workspace, workId, attempt)) return false
 	const marker = markerPath(workspace, workId, attempt)
 	try {
-		const log = openSync(join(workspace, '.checkmate', 'tmp', `work-${workId}.log`), 'a')
+		const folder = join(workspace, '.checkmate', 'tmp')
+		mkdirSync(folder, { recursive: true })
+		const log = openSync(join(folder, `work-${workId}.log`), 'a')
 		try {
 			const child = spawn(
 				process.execPath,

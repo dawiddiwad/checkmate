@@ -65,6 +65,9 @@ export type Actions = {
 			>
 			mode?: 'exploratory' | 'plan'
 			build?: string
+			title?: string
+			references?: Array<string>
+			subject?: string
 		}
 	}
 	read_plan_request?: {
@@ -140,10 +143,10 @@ export type Actions = {
 						{
 							check?: string
 							checkKind?: 'deterministic' | 'agent_observation'
-							observe?: string
-							expected?: string
-							request?: string
-							observeFrom?: string
+							observe?: string | null
+							expected?: string | null
+							request?: string | null
+							observeFrom?: string | null
 						} | null
 					>
 					metadata?: Record<string, string | number | boolean>
@@ -159,6 +162,34 @@ export type Actions = {
 					consequence?: string
 				} | null
 			>
+			target?: string
+			request?: {
+				objective?: string
+				title?: string | null
+				references?: Array<string>
+				context?: {
+					sources: Array<string>
+					instructions?: string
+				} | null
+				sourceContext?: Array<{
+					uri: string
+					content: string
+				}>
+				tools?: Array<
+					| string
+					| {
+							name: string
+							kind: 'cli' | 'mcp' | 'skill'
+							purpose: string
+					  }
+				>
+				mode?: 'exploratory' | 'plan'
+				build?: string | null
+				subject?: string | null
+			}
+			requirementsOrder?: Array<string>
+			testsOrder?: Array<string>
+			gapsOrder?: Array<string>
 		}
 		candidate?: {
 			requirements?: Array<{
@@ -487,6 +518,35 @@ export type Actions = {
 		token: string
 	}
 	list_leases?: Record<string, never>
+	edit_target?: {
+		targetId: string
+		profile: Record<string, unknown>
+		expectSha256?: string
+	}
+	edit_instance?: {
+		targetId: string
+		instanceId: string
+		instance: Record<string, unknown>
+	}
+	edit_resource?: {
+		targetId: string
+		instanceId: string
+		kind: string
+		resourceId: string
+		resource: Record<string, unknown>
+	}
+	archive_record?: {
+		kind: 'target' | 'plan' | 'instance'
+		id: string
+		targetId?: string
+		archived: boolean
+	}
+	delete_record?: {
+		kind: 'target' | 'plan' | 'instance'
+		id: string
+		targetId?: string
+		confirm?: string
+	}
 }
 
 export type Build = string
@@ -773,10 +833,10 @@ export type PlanPatch = {
 				{
 					check?: string
 					checkKind?: 'deterministic' | 'agent_observation'
-					observe?: string
-					expected?: string
-					request?: string
-					observeFrom?: string
+					observe?: string | null
+					expected?: string | null
+					request?: string | null
+					observeFrom?: string | null
 				} | null
 			>
 			metadata?: Record<string, string | number | boolean>
@@ -792,6 +852,34 @@ export type PlanPatch = {
 			consequence?: string
 		} | null
 	>
+	target?: string
+	request?: {
+		objective?: string
+		title?: string | null
+		references?: Array<string>
+		context?: {
+			sources: Array<string>
+			instructions?: string
+		} | null
+		sourceContext?: Array<{
+			uri: string
+			content: string
+		}>
+		tools?: Array<
+			| string
+			| {
+					name: string
+					kind: 'cli' | 'mcp' | 'skill'
+					purpose: string
+			  }
+		>
+		mode?: 'exploratory' | 'plan'
+		build?: string | null
+		subject?: string | null
+	}
+	requirementsOrder?: Array<string>
+	testsOrder?: Array<string>
+	gapsOrder?: Array<string>
 }
 
 export type PlanRequest = {
@@ -821,6 +909,9 @@ export type PlanRequest = {
 	>
 	mode?: 'exploratory' | 'plan'
 	build?: string
+	title?: string
+	references?: Array<string>
+	subject?: string
 }
 
 export type Plan = {
@@ -901,6 +992,15 @@ export type Plan = {
 		testIds: Array<string>
 		status: 'planned' | 'blocked' | 'deferred'
 	}>
+	title?: string
+	references?: Array<string>
+	subject?: string
+	context?: {
+		sources: Array<string>
+		instructions?: string
+	}
+	build?: string
+	mode?: 'exploratory' | 'plan'
 }
 
 export type Profile = {
@@ -1198,6 +1298,40 @@ export type WorkQaPlan = {
 	planId: string
 	build: string
 	instance: string
+	targetId: string
+	targetRevision: number
+	entries: Record<string, string>
+	planning: {
+		objective: string
+		requirements?: Array<{
+			id: string
+			text: string
+			source: string
+			area?: string
+			metadata?: Record<string, string | number | boolean>
+		}>
+		sourceContext?: Array<{
+			uri: string
+			content: string
+		}>
+		context?: {
+			sources: Array<string>
+			instructions?: string
+		}
+		tools?: Array<
+			| string
+			| {
+					name: string
+					kind: 'cli' | 'mcp' | 'skill'
+					purpose: string
+			  }
+		>
+		mode?: 'exploratory' | 'plan'
+		build?: string
+		title?: string
+		references?: Array<string>
+		subject?: string
+	}
 	launch?: {
 		harness: 'claude' | 'pi'
 		allow: Array<string>

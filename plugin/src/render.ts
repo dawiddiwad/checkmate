@@ -39,7 +39,16 @@ export type RunReport = {
 	planApproval: { state: ApprovalLabel; latest: Approval | null }
 	plan: Pick<
 		Plan,
-		'planId' | 'revision' | 'objective' | 'requirements' | 'tests' | 'gaps' | 'decisions' | 'assumptions'
+		| 'planId'
+		| 'revision'
+		| 'objective'
+		| 'title'
+		| 'references'
+		| 'requirements'
+		| 'tests'
+		| 'gaps'
+		| 'decisions'
+		| 'assumptions'
 	>
 	inline: Record<string, { image?: string; text?: string }>
 	retest: ReturnType<typeof retestVerdicts>
@@ -281,6 +290,7 @@ function runDocument(report: RunReport): Report {
 			rows: [
 				['Run', result.runId],
 				['Objective', plan.objective],
+				...(plan.references ?? []).map((reference) => ['Reference', reference]),
 				['Application build', result.applicationBuild],
 				['Data', `${report.data.kind}${report.data.policy ? `. Policy: ${report.data.policy}` : ''}`],
 				['Plan', `${result.plan.planId}@${result.plan.revision}`],
@@ -459,6 +469,7 @@ function planReport(plan: Plan, sha256: string): Report {
 				['Previous revision', plan.previousRevision === null ? none : String(plan.previousRevision)],
 				['Target', `${plan.target.targetId}@${plan.target.revision}`],
 				['Objective', plan.objective],
+				...(plan.references ?? []).map((reference) => ['Reference', reference]),
 				['Plan digest', sha256],
 			],
 		},
@@ -658,6 +669,10 @@ function junit(report: RunReport) {
 			['target', `${result.target.targetId}@${result.target.revision}`],
 			['completion', result.completion],
 			['coverage', result.coverage.status],
+			...(plan.references ?? []).map((reference, index): [string, string] => [
+				`reference.${index + 1}`,
+				reference,
+			]),
 			...report.retest.flatMap((item): Array<[string, string]> => {
 				const name = `retest.${item.runId}/${item.findingId}`
 				return [
@@ -701,7 +716,8 @@ export function runReport(store: Store, runId: string): RunReport {
 	requireCondition(finished, `Run ${runId} has no result. Finish it before you export it.`)
 	const state = resultAcceptance(store, run.row, finished.sha256)
 	const approval = planApproval(store, run.plan, run.row.plan_sha256)
-	const { planId, revision, objective, requirements, tests, gaps, decisions, assumptions } = run.plan
+	const { planId, revision, objective, title, references, requirements, tests, gaps, decisions, assumptions } =
+		run.plan
 	const inline: RunReport['inline'] = {}
 	for (const entry of finished.result.evidence) {
 		const image = inlineImages.includes(entry.mediaType) && entry.size <= maxInlineImage
@@ -721,7 +737,7 @@ export function runReport(store: Store, runId: string): RunReport {
 		sha256: finished.sha256,
 		acceptance: { state: approvalLabel(state), latest: state.latest },
 		planApproval: { state: approvalLabel(approval), latest: approval.latest },
-		plan: { planId, revision, objective, requirements, tests, gaps, decisions, assumptions },
+		plan: { planId, revision, objective, title, references, requirements, tests, gaps, decisions, assumptions },
 		inline,
 		retest: retestVerdicts(run, runOutcomes(store, runId), runAssertions(store, runId)),
 		times: testTimes(store, runId),
@@ -764,6 +780,7 @@ export function exportExploration(store: Store, explorationId: string, format: s
 		`Level ${report.level ?? '-'}, ${report.explorerCount ?? 0} explorers, model ${report.model ?? '-'}, verifier ${report.verifier ?? '-'}.`,
 		'',
 		`Goal: ${report.charter.goal}`,
+		...(report.charter.references ?? []).map((reference) => `- Reference: ${mdCell(reference)}`),
 		'',
 		'## Claims',
 		'',

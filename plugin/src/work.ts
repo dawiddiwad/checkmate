@@ -1,4 +1,5 @@
 import type { WriteTarget } from './store.ts'
+import { requireWorkRecordsActive } from './record-work.ts'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import {
@@ -571,6 +572,7 @@ export function insertWork(
 		deadlineSeconds: checked.deadlineSeconds,
 		attempts: checked.attempts,
 	})
+	requireWorkRecordsActive(store, body)
 	const sha256 = digest(canonical(body))
 	execute(
 		store,
@@ -1900,7 +1902,7 @@ const ownedRefreshTicks = 2
 const ownerOfName = 'CHECKMATE_OWNER_OF'
 
 function runnersFolder(workspace: string) {
-	return join(workspace, '.checkmate', 'tmp', 'runners')
+	return join(workspace, '.checkmate', 'runtime', 'runners')
 }
 
 function markerPath(workspace: string, workId: string, attempt: number) {
@@ -1995,7 +1997,9 @@ export function startWorkRunner(workspace: string, workId: string, attempt: numb
 	if (!reserved && !reserveRunner(workspace, workId, attempt)) return false
 	const marker = markerPath(workspace, workId, attempt)
 	try {
-		const log = openSync(join(workspace, '.checkmate', 'tmp', `work-${workId}.log`), 'a')
+		const folder = join(workspace, '.checkmate', 'tmp')
+		mkdirSync(folder, { recursive: true })
+		const log = openSync(join(folder, `work-${workId}.log`), 'a')
 		try {
 			const child = spawn(
 				process.execPath,
@@ -2095,7 +2099,7 @@ export function strandedText(workId: string) {
 }
 
 function ownedFolder(workspace: string) {
-	return join(workspace, '.checkmate', 'tmp', 'owned')
+	return join(workspace, '.checkmate', 'runtime', 'owned')
 }
 
 // Whether a claim has ended for good: the work has a stored end, a stored requeue, or a later claim.

@@ -28,7 +28,7 @@ import {
 } from '../plugin/src/index.ts'
 import { openExploration } from '../plugin/src/explorations.ts'
 import { claimWork, openWork } from '../plugin/src/work.ts'
-import { answerWait } from '../plugin/src/oracle.ts'
+import { currentAnswerWait } from '../plugin/src/oracle.ts'
 import { done, ended, event, launch, launched } from '../test/explorations.ts'
 
 export const human = 'qa-lead'
@@ -758,7 +758,9 @@ function seedAll(store: Store) {
 }
 
 function seedTakenWork(store: Store) {
-	const work = openWork(store, 'oracle').find((item) => item.dedupeKey === answerWait('checkout', 'G4').key)!
+	const work = openWork(store, 'oracle').find(
+		(item) => item.dedupeKey === currentAnswerWait(store, 'checkout', 'G4').key
+	)!
 	claimWork(store, 'oracle-bot', {
 		workId: work.workId,
 		consumer: 'oracle-bot',

@@ -145,7 +145,7 @@ async function prepared(t: SeededContext, reset?: string, data: string[] = []) {
 			'open',
 			'other',
 			'--target',
-			'shop@1',
+			'shop',
 			'--objective',
 			'Check the list.',
 			'--source',
@@ -308,8 +308,8 @@ test('Q2: a worker that says completed and saved nothing fails its work as refus
 	// A person claims the work. A save under no work is not a save of this work.
 	await route({ consumer: 'human' })
 	const requested = await ok(['qa', 'plan', 'ticket', '--build', 'b1'])
-	const claimed = await ok(['work', 'claim', requested.workId, '--consumer', 'ada', '--kind', 'human'])
 	await ok(['plan', 'save', 'ticket'], JSON.stringify(planBody))
+	const claimed = await ok(['work', 'claim', requested.workId, '--consumer', 'ada', '--kind', 'human'])
 	const finish = await run(['work', 'finish'], '', { CHECKMATE_WORK: claimed.token })
 	assert.equal(finish.code, 1, finish.output)
 	assert.match(finish.output, new RegExp(`No plan save for ticket is recorded under work ${requested.workId}`))
@@ -321,7 +321,7 @@ test('Q3: a request for a route that is not built in fixes no launch and starts 
 }) => {
 	const { workspace, ok, run, query, route, runReady } = await prepared(t)
 	await runReady()
-	const runners = join(workspace, '.checkmate', 'tmp', 'runners')
+	const runners = join(workspace, '.checkmate', 'runtime', 'runners')
 	const markers = () => (existsSync(runners) ? readdirSync(runners) : [])
 	for (const consumer of ['human', 'external'] as const) {
 		await route(consumer === 'human' ? { consumer } : { consumer, name: 'bot' })
@@ -364,7 +364,7 @@ test('Q4: a second request for the same subject returns the open work and starts
 	await sleeper()
 	const second = await ok(['qa', 'execute', 'run-1'], '', { QA_MODE: 'sleep' })
 	assert.deepEqual([second.workId, second.recorded, second.runner], [first.workId, false, null])
-	assert.deepEqual(readdirSync(join(workspace, '.checkmate', 'tmp', 'runners')), [`${first.workId}.0`])
+	assert.deepEqual(readdirSync(join(workspace, '.checkmate', 'runtime', 'runners')), [`${first.workId}.0`])
 	const [counts] = await query(
 		"SELECT (SELECT count(*) FROM work WHERE type = 'qa.execute') AS works, (SELECT count(*) FROM work_events WHERE step = 'claimed') AS claims"
 	)
@@ -435,7 +435,7 @@ test('Q6 and Q7: a cancel ends the worker of a built-in qa.execute and leaves th
 	await route({ consumer: 'builtin', claimSeconds: 3 })
 	const lost = await ok(['qa', 'execute', 'run-2'], '', { QA_MODE: 'sleep' })
 	const child = await sleeper()
-	const marker = join(workspace, '.checkmate', 'tmp', 'runners', `${lost.workId}.0`)
+	const marker = join(workspace, '.checkmate', 'runtime', 'runners', `${lost.workId}.0`)
 	const runner = (JSON.parse(readFileSync(marker, 'utf8')) as { pid: number }).pid
 	process.kill(runner, 'SIGKILL')
 	const expired = (await run(['work', 'wait', lost.workId, '--timeout', '5'])).body
@@ -755,9 +755,9 @@ test('A qa.execute work names its leased account in the brief of each tester; wi
 	t,
 }) => {
 	const { workspace, env, ok, run, runReady, workers } = await prepared(t)
-	await runReady()
 	await ok(['target', 'lease', 'set', 'shop', 'account', '--per', 'tester'])
 	await ok(['target', 'resource', 'add', 'shop', 'local', 'account', 'acc1'])
+	await runReady()
 	const [, , reply] = await mcpCalls(workspace, env, [
 		['checkmate_request_work', { type: 'qa.execute', subject: 'run-1', waitSeconds: 60 }],
 	])
@@ -813,9 +813,9 @@ const dataLog = (workspace: string) =>
 
 test('A hook-free account limit blocks hand-driven run records until qa.execute holds its lease.', async ({ t }) => {
 	const { ok, run, route, runReady, holdSlot } = await prepared(t)
-	await runReady()
 	await ok(['target', 'lease', 'set', 'shop', 'account', '--per', 'work'])
 	await ok(['target', 'resource', 'add', 'shop', 'local', 'account', 'one'])
+	await runReady()
 	const holder = await holdSlot()
 	const args = ['run', 'check', 'run-1', 'T1', 'A1', '--observed', '240', '--evidence', '-']
 	const outside = await run(args, 'HTTP 200: 240')
@@ -969,20 +969,21 @@ test('Two built-in qa.execute works of two runs on one instance with a reset and
 	)
 })
 
-test('Plan mode refuses a change while a run of the plan has requested or claimed execution', async ({ t }) => {
-	const { ok, run, query, route, runReady } = await prepared(t)
+test('Plan mode changes while a run has requested or claimed execution and names the pinned run', async ({ t }) => {
+	const { ok, query, route, runReady } = await prepared(t)
 	await runReady()
 	await route({ consumer: 'external', name: 'runner' })
 	const { workId } = await ok(['qa', 'execute', 'run-1'])
 	const change = ['plan', 'mode', 'ticket', 'exploratory', '--rationale', 'Explore first.']
-	const requested = await run(change)
-	assert.equal(requested.code, 1, requested.output)
-	assert.match(requested.body.reasons.join(' '), new RegExp(`open QA work ${workId}`))
+	const requested = await ok(change)
+	assert.deepEqual(requested.pinned.runs, ['run-1'])
 	await ok(['work', 'claim', workId, '--consumer', 'runner'])
-	const claimed = await run(change)
-	assert.equal(claimed.code, 1, claimed.output)
-	assert.match(claimed.body.reasons.join(' '), new RegExp(`open QA work ${workId}`))
-	assert.deepEqual(await query('SELECT mode FROM plan_modes'), [])
+	const claimed = await ok(['plan', 'mode', 'ticket', 'plan', '--rationale', 'Run the plan first.'])
+	assert.deepEqual(claimed.pinned.runs, ['run-1'])
+	assert.deepEqual(await query('SELECT mode FROM plan_modes ORDER BY rowid'), [
+		{ mode: 'exploratory' },
+		{ mode: 'plan' },
+	])
 })
 
 test('A native setup with an unknown claim refuses before probing a version or the target', async ({ t }) => {

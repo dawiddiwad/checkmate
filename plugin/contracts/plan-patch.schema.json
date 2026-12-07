@@ -88,20 +88,48 @@
 													"enum": ["deterministic", "agent_observation"]
 												},
 												"observe": {
-													"type": "string",
-													"minLength": 1
+													"anyOf": [
+														{
+															"type": "string",
+															"minLength": 1
+														},
+														{
+															"type": "null"
+														}
+													]
 												},
 												"expected": {
-													"type": "string",
-													"minLength": 1
+													"anyOf": [
+														{
+															"type": "string",
+															"minLength": 1
+														},
+														{
+															"type": "null"
+														}
+													]
 												},
 												"request": {
-													"type": "string",
-													"pattern": "^(GET|POST|PUT|PATCH|DELETE) /"
+													"anyOf": [
+														{
+															"type": "string",
+															"pattern": "^(GET|POST|PUT|PATCH|DELETE) /"
+														},
+														{
+															"type": "null"
+														}
+													]
 												},
 												"observeFrom": {
-													"type": "string",
-													"pattern": "^[a-z][a-z0-9_]{0,39}$"
+													"anyOf": [
+														{
+															"type": "string",
+															"pattern": "^[a-z][a-z0-9_]{0,39}$"
+														},
+														{
+															"type": "null"
+														}
+													]
 												}
 											},
 											"additionalProperties": false,
@@ -161,8 +189,95 @@
 					}
 				]
 			}
+		},
+		"target": {
+			"$ref": "revision-reference.schema.json"
+		},
+		"request": {
+			"type": "object",
+			"properties": {
+				"objective": {
+					"$ref": "plan-request.schema.json#/properties/objective"
+				},
+				"title": {
+					"anyOf": [
+						{
+							"type": "string",
+							"minLength": 1
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"references": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"context": {
+					"anyOf": [
+						{
+							"$ref": "plan-request.schema.json#/properties/context"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"sourceContext": {
+					"$ref": "plan-request.schema.json#/properties/sourceContext"
+				},
+				"tools": {
+					"$ref": "plan-request.schema.json#/properties/tools"
+				},
+				"mode": {
+					"$ref": "plan-request.schema.json#/properties/mode"
+				},
+				"build": {
+					"anyOf": [
+						{
+							"$ref": "build.schema.json"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"subject": {
+					"anyOf": [
+						{
+							"$ref": "plan-request.schema.json#/properties/subject"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"minProperties": 1,
+			"additionalProperties": false
+		},
+		"requirementsOrder": {
+			"$ref": "#/definitions/order"
+		},
+		"testsOrder": {
+			"$ref": "#/definitions/order"
+		},
+		"gapsOrder": {
+			"$ref": "#/definitions/order"
 		}
 	},
 	"additionalProperties": false,
-	"minProperties": 1
+	"minProperties": 1,
+	"definitions": {
+		"order": {
+			"type": "array",
+			"items": {
+				"$ref": "identifier.schema.json"
+			},
+			"uniqueItems": true
+		}
+	}
 }

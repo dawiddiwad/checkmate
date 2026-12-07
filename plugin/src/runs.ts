@@ -1639,6 +1639,15 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 			}
 		let attempt = currentAttempt(store, input.runId)
 		const interrupted = claimedExecuteWork(store, input.runId, attempt)
+		// A manual run can act without a claim. A queued execute request is not evidence that it ran.
+		const manual =
+			!interrupted &&
+			!one(
+				store,
+				`SELECT 1 FROM work WHERE type = 'qa.execute' AND subject = ? AND body ->> '$.input.attempt' = ?`,
+				input.runId,
+				attempt
+			)
 		const observations = runAssertions(store, input.runId)
 		const unsafe = openTests
 			.filter(
@@ -1646,6 +1655,7 @@ export function resumeRun(store: Store, actor: string | undefined, input: Resume
 					!stalled.includes(test.id) &&
 					test.operations.some(changesData) &&
 					(interrupted ||
+						manual ||
 						testAssertions(test).some(({ id }) => observations.has(`${test.id}.${id}`)) ||
 						runStepOutcomes(store, input.runId, test.id).size)
 			)

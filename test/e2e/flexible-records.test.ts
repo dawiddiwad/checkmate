@@ -765,9 +765,6 @@ test('A step can name an archived environment in the draft and run start explain
 	completed(workspace, ['target', 'instance', 'edit', 'backoffice', 'local'], {
 		entries: { different: 'For later runs only.' },
 	})
-	saveServices(opened, actor, { ...defaultServices, qa: { consumer: 'human' } })
-	const { workId } = claimRun(workspace, 'review')
-	completed(workspace, ['work', 'cancel', workId, '--reason', 'The tester was interrupted.'])
 	const resumed = command(workspace, ['run', 'resume', 'review'])
 	assert.equal(resumed.body.status, 'needs_decision')
 	assert.match(resumed.body.reasons.join(' '), /cannot reset the data of backoffice\/local/)

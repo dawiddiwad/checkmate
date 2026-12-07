@@ -52,6 +52,17 @@ function drafted(t: Parameters<typeof store>[0]) {
 	return opened
 }
 
+test('Compact instance lists include the deployed build', ({ t }) => {
+	const { workspace } = drafted(t)
+	completed(workspace, ['target', 'instance', 'edit', targetId, 'local'], { build: 'todo-b1' })
+	const args = ['target', 'instance', 'list', targetId]
+	const [local] = completed(workspace, args).instances
+	const compact = spawnSync(binary, args, { cwd: workspace, encoding: 'utf8' })
+	assert.ifError(compact.error)
+	assert.equal(compact.status, 0, compact.stderr)
+	assert.ok(compact.stdout.includes(`\tbuild=${local.build}\t`), compact.stdout)
+})
+
 test('A record edit cannot redirect a run or exploration that already started', ({ t }) => {
 	const opened = drafted(t)
 	const { workspace } = opened

@@ -7,6 +7,7 @@ import { archived, recordId } from './record-state.ts'
 import type { RecordKey } from './record-state.ts'
 import { workOnRecord } from './record-work.ts'
 import { loadWork } from './work.ts'
+import type { WorkBody } from './work.ts'
 import { all, completed, deleteRecords, deleteUnreferencedOperations, execute, one, write } from './store.ts'
 import type { Store } from './store.ts'
 
@@ -36,6 +37,22 @@ function instancesOf(store: Store, key: RecordKey) {
 	return all<Instance>(store, 'SELECT target_id, instance_id FROM instances WHERE target_id = ?', key.id)
 }
 
+function workEndCommand(body: WorkBody) {
+	const input = body.input as Record<string, unknown>
+	switch (body.type) {
+		case 'oracle.answer':
+			return `checkmate gap answer ${input.planId} ${input.gapId} --kind defer --value "<condition>" --rationale "<why>"`
+		case 'oracle.approve':
+			return `checkmate plan reject ${input.planId}@${input.revision} --rationale "<why>"`
+		case 'oracle.accept':
+			return `checkmate result reject ${input.runId} --rationale "<why>"`
+		case 'oracle.triage':
+			return `checkmate claim reject ${input.planId} ${input.claimId} --rationale "<why>"`
+		default:
+			return `checkmate work cancel ${body.workId} --reason "<why>"`
+	}
+}
+
 function requireIdle(store: Store, key: RecordKey, at: string) {
 	const own = store.work?.(at)
 	const open = workOnRecord(store, key, at).find(
@@ -44,7 +61,7 @@ function requireIdle(store: Store, key: RecordKey, at: string) {
 	requireCondition(
 		!open,
 		`Work ${open?.body.workId} (${open?.body.type}) is ${open?.state.state}${open?.state.claim ? ` by ${open.state.claim.consumer}` : ''} on ${recordId(key)}.`,
-		`End it with checkmate work cancel ${open?.body.workId} --reason "<why>".`
+		open && `End it with ${workEndCommand(open.body)}.`
 	)
 	const instances = instancesOf(store, key)
 	const workIds = key.kind === 'plan' ? workOnRecord(store, key, at).map(({ body }) => body.workId) : undefined
@@ -312,7 +329,7 @@ function recordDeletion(
 				requireCondition(
 					state.state !== 'requested' && state.state !== 'claimed',
 					`Work ${workId} (${body.type}) is ${state.state}${state.claim ? ` by ${state.claim.consumer}` : ''}.`,
-					`End it with checkmate work cancel ${workId} --reason "<why>".`
+					`End it with ${workEndCommand(body)}.`
 				)
 			}
 			const holds = instanceHolds(store, undefined, undefined, new Date(at), inventory.work)

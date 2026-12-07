@@ -33756,6 +33756,21 @@ function instancesOf(store, key2) {
   if (key2.kind === "instance") return [{ target_id: key2.targetId, instance_id: key2.id }];
   return all(store, "SELECT target_id, instance_id FROM instances WHERE target_id = ?", key2.id);
 }
+function workEndCommand(body) {
+  const input = body.input;
+  switch (body.type) {
+    case "oracle.answer":
+      return `checkmate gap answer ${input.planId} ${input.gapId} --kind defer --value "<condition>" --rationale "<why>"`;
+    case "oracle.approve":
+      return `checkmate plan reject ${input.planId}@${input.revision} --rationale "<why>"`;
+    case "oracle.accept":
+      return `checkmate result reject ${input.runId} --rationale "<why>"`;
+    case "oracle.triage":
+      return `checkmate claim reject ${input.planId} ${input.claimId} --rationale "<why>"`;
+    default:
+      return `checkmate work cancel ${body.workId} --reason "<why>"`;
+  }
+}
 function requireIdle(store, key2, at2) {
   const own = store.work?.(at2);
   const open = workOnRecord(store, key2, at2).find(
@@ -33764,7 +33779,7 @@ function requireIdle(store, key2, at2) {
   requireCondition(
     !open,
     `Work ${open?.body.workId} (${open?.body.type}) is ${open?.state.state}${open?.state.claim ? ` by ${open.state.claim.consumer}` : ""} on ${recordId(key2)}.`,
-    `End it with checkmate work cancel ${open?.body.workId} --reason "<why>".`
+    open && `End it with ${workEndCommand(open.body)}.`
   );
   const instances = instancesOf(store, key2);
   const workIds = key2.kind === "plan" ? workOnRecord(store, key2, at2).map(({ body }) => body.workId) : void 0;
@@ -33997,7 +34012,7 @@ function recordDeletion(store, actor, input, moveFiles) {
         requireCondition(
           state.state !== "requested" && state.state !== "claimed",
           `Work ${workId} (${body.type}) is ${state.state}${state.claim ? ` by ${state.claim.consumer}` : ""}.`,
-          `End it with checkmate work cancel ${workId} --reason "<why>".`
+          `End it with ${workEndCommand(body)}.`
         );
       }
       const holds2 = instanceHolds(store, void 0, void 0, new Date(at2), inventory.work);

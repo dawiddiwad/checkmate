@@ -224,7 +224,7 @@ export function editResource(store: Store, actor: string | undefined, input: Res
 		{ actor, command: 'target resource edit', subject: input.targetId, input },
 		(operationId, at) => {
 			const { targetId, instanceId, kind, resourceId } = input
-			requireNoRecordWriter(store, { kind: 'instance', id: instanceId, targetId }, at)
+
 			requireCondition(
 				one(
 					store,
@@ -243,6 +243,26 @@ export function editResource(store: Store, actor: string | undefined, input: Res
 			const current = resourceList(store, targetId, instanceId).find(
 				(item) => item.kind === kind && item.resourceId === resourceId
 			)!
+			const { kind: renameKind, resourceId: renameId, ...fields } = input.resource as Record<string, unknown>
+			const nextKind = renameKind === undefined ? kind : requireIdentifier(renameKind, 'resource kind')
+			const nextId = renameId === undefined ? resourceId : requireIdentifier(renameId, 'resource ID')
+			const rename = nextKind !== kind || nextId !== resourceId
+			if (rename) {
+				const held = holds(store, { targetId, instanceId }, new Date(at)).find(
+					({ lease }) => lease.kind === kind && lease.granted?.detail.resourceId === resourceId
+				)
+				requireCondition(!held, held ? holdText(held) : '')
+				requireCondition(
+					nextKind !== slotKind,
+					`The kind ${slotKind} is the slot of an instance. Use another kind.`
+				)
+				requireCondition(
+					!resourceList(store, targetId, instanceId).some(
+						(item) => item.kind === nextKind && item.resourceId === nextId
+					),
+					`Resource ${targetId}/${instanceId}/${nextKind}/${nextId} already exists. Choose a new ID.`
+				)
+			} else requireNoRecordWriter(store, { kind: 'instance', id: instanceId, targetId }, at)
 			const body = canonical(
 				validate(
 					'resource',
@@ -250,23 +270,47 @@ export function editResource(store: Store, actor: string | undefined, input: Res
 						Object.entries({
 							references: current.references,
 							facts: current.facts,
-							...input.resource,
+							...fields,
 						}).filter(([, value]) => value !== null)
 					)
 				)
 			)
-			execute(
-				store,
-				'INSERT INTO resource_edits VALUES (?, ?, ?, ?, ?, ?)',
-				targetId,
-				instanceId,
-				kind,
-				resourceId,
-				body,
-				operationId
-			)
+			if (rename) {
+				if (!current.retired)
+					execute(
+						store,
+						'INSERT INTO resource_retirements VALUES (?, ?, ?, ?, ?)',
+						targetId,
+						instanceId,
+						kind,
+						resourceId,
+						operationId
+					)
+				execute(
+					store,
+					'INSERT INTO resources VALUES (?, ?, ?, ?, ?, ?)',
+					targetId,
+					instanceId,
+					nextKind,
+					nextId,
+					body,
+					operationId
+				)
+			} else
+				execute(
+					store,
+					'INSERT INTO resource_edits VALUES (?, ?, ?, ?, ?, ?)',
+					targetId,
+					instanceId,
+					kind,
+					resourceId,
+					body,
+					operationId
+				)
 			return {
-				reply: completed(`${targetId}/${instanceId}/${kind}/${resourceId}`, {
+				reply: completed(`${targetId}/${instanceId}/${nextKind}/${nextId}`, {
+					kind: nextKind,
+					resourceId: nextId,
 					pinned: recordEffects(store, 'target', targetId, at, instanceId),
 				}),
 				subjects: [`target:${targetId}`, leasesSubject],

@@ -88,20 +88,48 @@
 													"enum": ["deterministic", "agent_observation"]
 												},
 												"observe": {
-													"type": "string",
-													"minLength": 1
+													"anyOf": [
+														{
+															"type": "string",
+															"minLength": 1
+														},
+														{
+															"type": "null"
+														}
+													]
 												},
 												"expected": {
-													"type": "string",
-													"minLength": 1
+													"anyOf": [
+														{
+															"type": "string",
+															"minLength": 1
+														},
+														{
+															"type": "null"
+														}
+													]
 												},
 												"request": {
-													"type": "string",
-													"pattern": "^(GET|POST|PUT|PATCH|DELETE) /"
+													"anyOf": [
+														{
+															"type": "string",
+															"pattern": "^(GET|POST|PUT|PATCH|DELETE) /"
+														},
+														{
+															"type": "null"
+														}
+													]
 												},
 												"observeFrom": {
-													"type": "string",
-													"pattern": "^[a-z][a-z0-9_]{0,39}$"
+													"anyOf": [
+														{
+															"type": "string",
+															"pattern": "^[a-z][a-z0-9_]{0,39}$"
+														},
+														{
+															"type": "null"
+														}
+													]
 												}
 											},
 											"additionalProperties": false,
@@ -230,8 +258,26 @@
 			},
 			"minProperties": 1,
 			"additionalProperties": false
+		},
+		"requirementsOrder": {
+			"$ref": "#/definitions/order"
+		},
+		"testsOrder": {
+			"$ref": "#/definitions/order"
+		},
+		"gapsOrder": {
+			"$ref": "#/definitions/order"
 		}
 	},
 	"additionalProperties": false,
-	"minProperties": 1
+	"minProperties": 1,
+	"definitions": {
+		"order": {
+			"type": "array",
+			"items": {
+				"$ref": "identifier.schema.json"
+			},
+			"uniqueItems": true
+		}
+	}
 }

@@ -64,6 +64,8 @@ The prompts of the QA stage workers name the entries from the profile, for examp
 | Edit resource values    | `checkmate target resource edit <targetId> <instanceId> <kind> <resourceId>` |
 | Save a plan revision    | `checkmate plan edit <planId> --patch [--expect-sha <digest>]`               |
 
+Use the same plan patch before the first revision. Set the target at the top level and edit request fields under `request`. To reorder records after applying additions and removals, give every remaining ID once in `requirementsOrder`, `testsOrder` or `gapsOrder`. Use null to clear an optional assertion field. To change a resource identity, give `kind` or `resourceId` in its patch. This retires the old identity and creates the new one in one write. Release its lease before renaming it.
+
 Send a JSON object on standard input. For a profile, give the fields to change. Give `null` to remove an optional field. For an instance or resource, give the fields to change. For a plan patch, use `requirements`, `tests` and `gaps` to edit by ID. Give `target` to change the pinned target profile. Give `request` to edit the title, subject, objective, context, tools, mode, build or references. The digest check uses the current revision. An edited plan needs a new approval when its policy requires one.
 
 ```json

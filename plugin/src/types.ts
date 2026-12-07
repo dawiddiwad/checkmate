@@ -143,10 +143,10 @@ export type Actions = {
 						{
 							check?: string
 							checkKind?: 'deterministic' | 'agent_observation'
-							observe?: string
-							expected?: string
-							request?: string
-							observeFrom?: string
+							observe?: string | null
+							expected?: string | null
+							request?: string | null
+							observeFrom?: string | null
 						} | null
 					>
 					metadata?: Record<string, string | number | boolean>
@@ -187,6 +187,9 @@ export type Actions = {
 				build?: string | null
 				subject?: string | null
 			}
+			requirementsOrder?: Array<string>
+			testsOrder?: Array<string>
+			gapsOrder?: Array<string>
 		}
 		candidate?: {
 			requirements?: Array<{
@@ -830,10 +833,10 @@ export type PlanPatch = {
 				{
 					check?: string
 					checkKind?: 'deterministic' | 'agent_observation'
-					observe?: string
-					expected?: string
-					request?: string
-					observeFrom?: string
+					observe?: string | null
+					expected?: string | null
+					request?: string | null
+					observeFrom?: string | null
 				} | null
 			>
 			metadata?: Record<string, string | number | boolean>
@@ -874,6 +877,9 @@ export type PlanPatch = {
 		build?: string | null
 		subject?: string | null
 	}
+	requirementsOrder?: Array<string>
+	testsOrder?: Array<string>
+	gapsOrder?: Array<string>
 }
 
 export type PlanRequest = {

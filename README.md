@@ -8,7 +8,7 @@
 
 Checkmate turns a ticket into tests that an agent can run. It records the open questions, guides each test run, and keeps the evidence and every decision in one database. Agents and people read and write that record.
 
-<img src="docs/img/loop.svg" width="900" alt="The QA loop on ticket SHOP-12: QA turns the ticket into plan@1 and tests build b1: 3 gaps and 2 defects. The oracle answers the gaps and QA revises the plan to plan@2. The factory fixes the defects and delivers build b2. The rules are clean on b2, the oracle promotes the tests, and permanent runs keep them.">
+<img src="docs/img/loop.svg" width="880" alt="The QA loop on ticket SHOP-12, on two paths. In plan mode, QA writes plan@1 with rules, tests, and gaps, and runs the tests on build b1. In explore mode, the default, QA explores build b1 with no plan first, and what it finds sets the rules and the tests. Gaps go to the oracle for a new plan revision, and defects go to the factory for a new build. When the rules are clean, the oracle promotes the tests and permanent runs keep them.">
 
 The Human review UI shows what waits for you: the evidence, findings and gaps. You can also chat with your harness directly.
 
@@ -39,7 +39,7 @@ QA sits at the center of the agentic dev lifecycle and indirectly drives each it
 
 Early evidence shows that it helps the agentic loops to self-align better with true intent.
 
-<img src="docs/img/control-loop.svg" width="480" alt="A closed-loop control analogy. Intent is the reference value. The factory is the controller. The software is the actual state. Checkmate and QA measure the divergence from evidence, defects, and gaps, and feed it back to the controller. The oracle can clarify the reference. It is a conceptual analogy, not a formal model of Checkmate.">
+<img src="docs/img/control-loop.svg" width="640" alt="A closed-loop control analogy. Intent is the reference value. The factory is the controller. The software is the actual state. Checkmate and QA measure the divergence from evidence, defects, and gaps, and feed it back to the controller. The oracle can clarify the reference. It is a conceptual analogy, not a formal model of Checkmate.">
 
 At core it is a double-loop system. It is inspired by TDD/BDD concepts applied with a twist specific to the agentic era.
 

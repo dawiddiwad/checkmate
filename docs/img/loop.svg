@@ -1,17 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" role="img" aria-labelledby="t d">
 <title id="t">The Checkmate QA loop</title>
-<desc id="d">QA turns ticket SHOP-12 into plan@1 and tests build b1: 3 gaps and 2 defects. The oracle answers the gaps and QA revises the plan to plan@2. The factory fixes the defects and delivers build b2. The rules are clean on b2, the oracle promotes the tests, and permanent runs keep them.</desc>
+<desc id="d">Ticket SHOP-12 takes one of two paths. In plan mode, QA writes plan@1 with rules, tests, and gaps, then runs the tests on build b1; the oracle accepts a passing run and promotes the tests. In explore mode, the default, QA explores build b1 with no plan first; what it finds sets the rules and the tests. Gaps go to the oracle, who answers them for a new plan revision. Defects go to the factory, which delivers a new build. When the rules are clean, the oracle promotes the tests and permanent runs keep them. Font: VT323 by Peter Hull, SIL Open Font License 1.1.</desc>
 <style>
-text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace; fill: #ffb000; font-size: 16px; }
-.lbl { font-size: 17px; letter-spacing: 1px; }
+@font-face { font-family: VT323; src: url(data:font/woff2;base64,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) format('woff2'); }
+text { font-family: VT323, 'Courier New', monospace; font-size: 22px; fill: #ffb000; dominant-baseline: central; }
+.mid { text-anchor: middle; }
 .dim { fill: #b37a00; }
 .you { fill: #00e5ff; }
 .bad { fill: #ff5a3c; }
 .ink { fill: #0a0600; }
-.box { fill: #0a0600; stroke: #b37a00; stroke-width: 1.5; }
+.box { fill: #0a0600; stroke: #b37a00; stroke-width: 1; }
+.fill { fill: #ffb000; }
 .wire { fill: none; stroke: #b37a00; stroke-width: 1.5; }
 .head { fill: #b37a00; }
-.fill { fill: #ffb000; }
 .hot { fill: none; stroke: #ffb000; stroke-width: 3; }
 .hothead { fill: #ffb000; }
 .on { opacity: 0; animation: on 17.5s infinite; }
@@ -19,82 +20,105 @@ text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans 
 .s3 { animation-delay: 7s; }
 .s4 { animation-delay: 10.5s; }
 .s5 { animation-delay: 14s; }
-.still { opacity: 0; }
 @keyframes on { 0%, 19.5% { opacity: 1; } 20%, 100% { opacity: 0; } }
+.flicker { animation: flicker 6s steps(1) infinite; }
+@keyframes flicker { 0%, 100% { opacity: 1; } 91% { opacity: 0.96; } 93% { opacity: 1; } 97% { opacity: 0.97; } }
+.blink { animation: blink 1.06s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-	.on { animation: none; }
-	.still { opacity: 1; }
+	.on, .flicker, .blink { animation: none; }
 }
 </style>
-<rect width="900" height="520" fill="#0a0600"/>
-<rect x="6" y="6" width="888" height="508" fill="none" stroke="#ffb000" stroke-width="1.5"/>
-<rect x="10" y="10" width="880" height="500" fill="none" stroke="#ffb000" stroke-width="1.5"/>
-<rect x="34" y="0" width="346" height="20" fill="#0a0600"/>
-<g fill="none" stroke="#ffb000" stroke-width="2"><rect x="44" y="4" width="10" height="10"/><rect x="60" y="4" width="10" height="10"/><rect x="76" y="4" width="10" height="10" fill="#ffb000"/><rect x="92" y="4" width="10" height="10"/></g>
-<text x="114" y="15" class="lbl">CHECKMATE · THE QA LOOP</text>
+<defs>
+	<clipPath id="glass"><rect x="20" y="20" width="920" height="560" rx="28"/></clipPath>
+	<pattern id="scan" width="4" height="3" patternUnits="userSpaceOnUse" y="2"><rect width="4" height="1" fill="#000" fill-opacity="0.35"/></pattern>
+	<filter id="glow" x="-5%" y="-20%" width="110%" height="140%">
+		<feGaussianBlur in="SourceGraphic" stdDeviation="3" result="b"/>
+		<feComponentTransfer in="b" result="g"><feFuncA type="linear" slope="0.55"/></feComponentTransfer>
+		<feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge>
+	</filter>
+	<filter id="vignette" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="80"/></filter>
+</defs>
+<rect width="960" height="600" fill="#17130e"/>
+<rect x="20" y="20" width="920" height="560" rx="28" fill="#0a0600"/>
+<g clip-path="url(#glass)">
+<g class="flicker">
+<rect x="44.7" y="50.7" width="870.6" height="468.6" fill="none" stroke="#ffb000" stroke-width="1.4"/>
+<rect x="47.3" y="53.3" width="865.4" height="463.4" fill="none" stroke="#ffb000" stroke-width="1.4"/>
+<rect x="352" y="38" width="256" height="26" fill="#0a0600"/>
 
-<text x="405" y="72" text-anchor="middle" class="dim"><tspan class="you">?</tspan> GAP · THE ORACLE ANSWERS · QA REVISES THE PLAN</text>
-<path class="wire" d="M575 128 V84 H235 V122"/><path class="head" d="M229 120 h12 l-6 8 z"/>
-<text x="490" y="292" text-anchor="middle" class="dim"><tspan class="bad">X</tspan> DEFECT · THE FACTORY FIXES · QA TESTS THE NEW BUILD</text>
-<path class="wire" d="M575 172 V232 H561"/><path class="head" d="M563 226 v12 l-8 -6 z"/>
-<path class="wire" d="M425 232 H405 V178"/><path class="head" d="M399 180 h12 l-6 -8 z"/>
-<path class="wire" d="M130 150 H164 M300 150 H334 M470 150 H504 M640 150 H684"/>
-<path class="head" d="M162 144 v12 l8 -6 z M332 144 v12 l8 -6 z M502 144 v12 l8 -6 z M682 144 v12 l8 -6 z"/>
+<path class="wire" d="M160 185 H187 M190 185 V140 H214 M190 185 V230 H214 M332 140 H358 M466 140 H500 V185 M466 230 H500 V185 M500 185 H522 M630 185 H672"/>
+<path class="head" d="M214 134 v12 l8 -6 z M214 224 v12 l8 -6 z M358 134 v12 l8 -6 z M522 179 v12 l8 -6 z M672 179 v12 l8 -6 z"/>
+<path class="wire" d="M580 165 V92 H190 V173"/><path class="head" d="M184 172 h12 l-6 8 z"/>
+<path class="wire" d="M580 205 V282"/><path class="head" d="M574 282 h12 l-6 8 z"/>
+<path class="wire" d="M525 310 H190 V198"/><path class="head" d="M184 198 h12 l-6 -8 z"/>
+<circle cx="190" cy="185" r="3.5" fill="#b37a00"/><circle cx="500" cy="185" r="3.5" fill="#b37a00"/>
 
-<rect class="box" x="20" y="128" width="110" height="44"/><text x="75" y="156" text-anchor="middle" class="lbl">TICKET</text>
-<rect class="box" x="170" y="128" width="130" height="44"/><text x="235" y="156" text-anchor="middle" class="lbl">QA PLAN</text>
-<rect class="box" x="340" y="128" width="130" height="44"/><text x="405" y="156" text-anchor="middle" class="lbl">QA TEST</text>
-<rect class="box" x="510" y="128" width="130" height="44"/><text x="575" y="156" text-anchor="middle" class="lbl">ORACLE</text>
-<rect class="box" x="690" y="128" width="190" height="44"/><text x="785" y="156" text-anchor="middle" class="lbl">PERMANENT TESTS</text>
-<rect class="box" x="425" y="210" width="130" height="44"/><text x="490" y="238" text-anchor="middle" class="lbl">FACTORY</text>
+<rect class="box" x="64" y="165" width="96" height="40"/>
+<rect class="box" x="222" y="120" width="110" height="40"/>
+<rect class="box" x="366" y="120" width="100" height="40"/>
+<rect class="box" x="222" y="210" width="244" height="40"/>
+<rect class="box" x="530" y="165" width="100" height="40"/>
+<rect class="box" x="680" y="165" width="196" height="40"/>
+<rect class="box" x="525" y="290" width="110" height="40"/>
+<path d="M60 350 H900" stroke="#3a2a00" stroke-width="1"/>
+
+<g filter="url(#glow)">
+<text x="480" y="50" class="mid">[ CHECKMATE · THE QA LOOP ]</text>
+<text x="190" y="76" class="you">?</text><text x="208" y="76" class="dim">GAP · THE ORACLE ANSWERS · NEW PLAN REVISION</text>
+<text x="650" y="310" class="bad">X</text><text x="668" y="310" class="dim">DEFECT · FIX · NEW BUILD</text>
+<text x="222" y="106" class="dim">PLAN MODE</text>
+<text x="222" y="268" class="dim">EXPLORE MODE · DEFAULT</text>
+<text x="112" y="185" class="mid">TICKET</text>
+<text x="277" y="140" class="mid">QA PLAN</text>
+<text x="416" y="140" class="mid">QA RUN</text>
+<text x="344" y="230" class="mid">EXPLORE THE BUILD</text>
+<text x="580" y="185" class="mid">ORACLE</text>
+<text x="778" y="185" class="mid">PERMANENT TESTS</text>
+<text x="580" y="310" class="mid">FACTORY</text>
+<text x="76" y="374" class="dim">1  Plan mode: QA writes plan@1 from the ticket and the build: rules, tests, and gaps.</text>
+<text x="76" y="404" class="dim">2  QA runs the tests on build b1. The oracle accepts a passing run and promotes the tests.</text>
+<text x="76" y="434" class="dim">3  Explore mode, the default: QA explores build b1 with no plan first.</text>
+<text x="76" y="464" class="dim">4  What it finds sets the rules and the tests. Gaps go to the oracle, defects to the factory.</text>
+<text x="76" y="494" class="dim">5  QA explores the new build until the rules are clean. The oracle promotes the tests.</text>
+<text x="44" y="548">C:\CHECKMATE\LOOP&gt;</text>
+</g>
+<rect class="blink" x="216" y="538" width="11" height="20" fill="#ffb000"/>
 
 <g class="on s1">
-	<path class="hot" d="M130 150 H164"/><path class="hothead" d="M162 144 v12 l8 -6 z"/>
-	<rect class="fill" x="20" y="128" width="110" height="44"/><text x="75" y="156" text-anchor="middle" class="lbl ink">TICKET</text>
-	<rect class="fill" x="170" y="128" width="130" height="44"/><text x="235" y="156" text-anchor="middle" class="lbl ink">QA PLAN</text>
+	<path class="hot" d="M160 185 H187 M190 185 V140 H214"/><path class="hothead" d="M214 134 v12 l8 -6 z"/>
+	<rect class="fill" x="64" y="165" width="96" height="40"/><text x="112" y="185" class="mid ink">TICKET</text>
+	<rect class="fill" x="222" y="120" width="110" height="40"/><text x="277" y="140" class="mid ink">QA PLAN</text>
+	<rect class="fill" x="60" y="360" width="840" height="28"/><text x="64" y="374" class="ink">► 1  Plan mode: QA writes plan@1 from the ticket and the build: rules, tests, and gaps.</text>
 </g>
 <g class="on s2">
-	<path class="hot" d="M300 150 H334"/><path class="hothead" d="M332 144 v12 l8 -6 z"/>
-	<rect class="fill" x="340" y="128" width="130" height="44"/><text x="405" y="156" text-anchor="middle" class="lbl ink">QA TEST</text>
+	<path class="hot" d="M332 140 H358 M466 140 H500 V185 M500 185 H522 M630 185 H672"/><path class="hothead" d="M358 134 v12 l8 -6 z M522 179 v12 l8 -6 z M672 179 v12 l8 -6 z"/>
+	<rect class="fill" x="366" y="120" width="100" height="40"/><text x="416" y="140" class="mid ink">QA RUN</text>
+	<rect class="fill" x="530" y="165" width="100" height="40"/><text x="580" y="185" class="mid ink">ORACLE</text>
+	<rect class="fill" x="680" y="165" width="196" height="40"/><text x="778" y="185" class="mid ink">PERMANENT TESTS</text>
+	<rect class="fill" x="60" y="390" width="840" height="28"/><text x="64" y="404" class="ink">► 2  QA runs the tests on build b1. The oracle accepts a passing run and promotes the tests.</text>
 </g>
 <g class="on s3">
-	<path class="hot" d="M470 150 H504"/><path class="hothead" d="M502 144 v12 l8 -6 z"/>
-	<path class="hot" d="M575 128 V84 H235 V122"/><path class="hothead" d="M229 120 h12 l-6 8 z"/>
-	<rect class="fill" x="510" y="128" width="130" height="44"/><text x="575" y="156" text-anchor="middle" class="lbl ink">ORACLE</text>
-	<rect class="fill" x="170" y="128" width="130" height="44"/><text x="235" y="156" text-anchor="middle" class="lbl ink">QA PLAN</text>
+	<path class="hot" d="M160 185 H187 M190 185 V230 H214"/><path class="hothead" d="M214 224 v12 l8 -6 z"/>
+	<rect class="fill" x="64" y="165" width="96" height="40"/><text x="112" y="185" class="mid ink">TICKET</text>
+	<rect class="fill" x="222" y="210" width="244" height="40"/><text x="344" y="230" class="mid ink">EXPLORE THE BUILD</text>
+	<rect class="fill" x="60" y="420" width="840" height="28"/><text x="64" y="434" class="ink">► 3  Explore mode, the default: QA explores build b1 with no plan first.</text>
 </g>
 <g class="on s4">
-	<path class="hot" d="M575 172 V232 H561"/><path class="hothead" d="M563 226 v12 l-8 -6 z"/>
-	<path class="hot" d="M425 232 H405 V178"/><path class="hothead" d="M399 180 h12 l-6 -8 z"/>
-	<rect class="fill" x="425" y="210" width="130" height="44"/><text x="490" y="238" text-anchor="middle" class="lbl ink">FACTORY</text>
-	<rect class="fill" x="340" y="128" width="130" height="44"/><text x="405" y="156" text-anchor="middle" class="lbl ink">QA TEST</text>
+	<path class="hot" d="M466 230 H500 V185 M500 185 H522 M580 165 V92 H190 V173 M580 205 V282 M525 310 H190 V198"/><path class="hothead" d="M522 179 v12 l8 -6 z M184 172 h12 l-6 8 z M574 282 h12 l-6 8 z M184 198 h12 l-6 -8 z"/>
+	<rect class="fill" x="530" y="165" width="100" height="40"/><text x="580" y="185" class="mid ink">ORACLE</text>
+	<rect class="fill" x="525" y="290" width="110" height="40"/><text x="580" y="310" class="mid ink">FACTORY</text>
+	<rect class="fill" x="60" y="450" width="840" height="28"/><text x="64" y="464" class="ink">► 4  What it finds sets the rules and the tests. Gaps go to the oracle, defects to the factory.</text>
 </g>
 <g class="on s5">
-	<path class="hot" d="M640 150 H684"/><path class="hothead" d="M682 144 v12 l8 -6 z"/>
-	<rect class="fill" x="510" y="128" width="130" height="44"/><text x="575" y="156" text-anchor="middle" class="lbl ink">ORACLE</text>
-	<rect class="fill" x="690" y="128" width="190" height="44"/><text x="785" y="156" text-anchor="middle" class="lbl ink">PERMANENT TESTS</text>
+	<path class="hot" d="M190 185 V230 H214 M466 230 H500 V185 M500 185 H522 M630 185 H672"/><path class="hothead" d="M214 224 v12 l8 -6 z M522 179 v12 l8 -6 z M672 179 v12 l8 -6 z"/>
+	<rect class="fill" x="222" y="210" width="244" height="40"/><text x="344" y="230" class="mid ink">EXPLORE THE BUILD</text>
+	<rect class="fill" x="530" y="165" width="100" height="40"/><text x="580" y="185" class="mid ink">ORACLE</text>
+	<rect class="fill" x="680" y="165" width="196" height="40"/><text x="778" y="185" class="mid ink">PERMANENT TESTS</text>
+	<rect class="fill" x="60" y="480" width="840" height="28"/><text x="64" y="494" class="ink">► 5  QA explores the new build until the rules are clean. The oracle promotes the tests.</text>
 </g>
-
-<rect x="20" y="314" width="860" height="44" fill="none" stroke="#b37a00" stroke-width="1.5"/>
-<rect x="36" y="305" width="118" height="18" fill="#0a0600"/>
-<text x="42" y="319" class="dim" font-size="14">THE RECORD</text>
-<text x="40" y="343" class="still">plan@2 · 5 tests · 0 open · build b2 · promoted · permanent run passed</text>
-<text x="40" y="343" class="on s1">plan@1 · 4 tests · <tspan class="you">3 open gaps</tspan></text>
-<text x="40" y="343" class="on s2">exploration x-1 on build b1 · <tspan class="you">G1–G3 open</tspan> · <tspan class="bad">F1 F2 defects</tspan></text>
-<text x="40" y="343" class="on s3">G1–G3 answered · plan@2 · 5 tests</text>
-<text x="40" y="343" class="on s4">build b2 · F1 F2 fixed · retest passed</text>
-<text x="40" y="343" class="on s5">promotion of plan@2 on b2 · permanent run passed</text>
-
-<g font-size="15">
-<text x="40" y="396" class="dim">1  QA turns ticket SHOP-12 into plan@1: rules, tests, and open gaps.</text>
-<text x="40" y="422" class="dim">2  QA tests build b1. Code compares each check: 3 gaps, 2 defects.</text>
-<text x="40" y="448" class="dim">3  The oracle answers the gaps. QA revises the plan: plan@2. The intent loop.</text>
-<text x="40" y="474" class="dim">4  The factory fixes the defects and delivers build b2. QA tests it. The build loop.</text>
-<text x="40" y="500" class="dim">5  The rules are clean on b2. The oracle promotes the tests. Permanent runs keep them.</text>
-<g class="on s1"><rect class="fill" x="20" y="379" width="860" height="24"/><text x="24" y="396" class="ink">► 1  QA turns ticket SHOP-12 into plan@1: rules, tests, and open gaps.</text></g>
-<g class="on s2"><rect class="fill" x="20" y="405" width="860" height="24"/><text x="24" y="422" class="ink">► 2  QA tests build b1. Code compares each check: 3 gaps, 2 defects.</text></g>
-<g class="on s3"><rect class="fill" x="20" y="431" width="860" height="24"/><text x="24" y="448" class="ink">► 3  The oracle answers the gaps. QA revises the plan: plan@2. The intent loop.</text></g>
-<g class="on s4"><rect class="fill" x="20" y="457" width="860" height="24"/><text x="24" y="474" class="ink">► 4  The factory fixes the defects and delivers build b2. QA tests it. The build loop.</text></g>
-<g class="on s5"><rect class="fill" x="20" y="483" width="860" height="24"/><text x="24" y="500" class="ink">► 5  The rules are clean on b2. The oracle promotes the tests. Permanent runs keep them.</text></g>
+</g>
+<rect x="20" y="20" width="920" height="560" fill="url(#scan)"/>
+<path d="M-200 -200 H1160 V800 H-200 Z M48 20 H912 A28 28 0 0 1 940 48 V552 A28 28 0 0 1 912 580 H48 A28 28 0 0 1 20 552 V48 A28 28 0 0 1 48 20 Z" fill="#000" fill-opacity="0.85" fill-rule="evenodd" filter="url(#vignette)"/>
 </g>
 </svg>

@@ -42,7 +42,7 @@ import {
 	recordApproval,
 } from './plans.ts'
 import { correctedEntryText, findInstance, readinessHint, runInstance, targetRevision } from './targets.ts'
-import { changesData, runMarker } from './resets.ts'
+import { changesData, markerFor } from './resets.ts'
 import { addPlanBuild } from './journal.ts'
 import { permanentSelection } from './permanent.ts'
 import { instanceRequiresLease, readySlot, runGrantContext } from './leases.ts'
@@ -94,7 +94,7 @@ export type RunRequest = {
 	permanent?: { reference: string; sourceRevision: number; resultSha256: string | null }
 	// The exploration whose claims this run records. Such a run tests nothing on the target.
 	findingsOf?: string
-	marker?: string
+	marker: string
 }
 export type RunState = { row: RunRow; request: RunRequest; plan: Plan; finished: boolean }
 export type OutcomeRow = {
@@ -604,7 +604,8 @@ export function insertRun(
 		store.workspace,
 		targetRevision(store, plan.target.targetId, plan.target.revision).profile.tools.map((tool) => tool.name)
 	)
-	const marker = runMarker(store, runId)
+	// Include the creation operation so a deleted run ID can be used again with a fresh marker.
+	const marker = markerFor(store, `run-${runId}-${operationId}`)
 	const request: RunRequest = {
 		instance,
 		planning: planRequest(store, plan.planId).request,
@@ -980,9 +981,7 @@ export function checkAssertion(store: Store, actor: string | undefined, input: C
 		const environment = assertion.stepId ? run.request.environments[test.id]?.[assertion.stepId] : undefined
 		const marker =
 			runGrantContext(store, store.work?.(at), input.runId, environment ?? run.request.defaultEnvironment, at)
-				?.marker ??
-			run.request.marker ??
-			''
+				?.marker ?? run.request.marker
 		const reason = input.reason ?? null
 		const compared =
 			assertion.expected === undefined

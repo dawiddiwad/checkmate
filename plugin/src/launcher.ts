@@ -547,8 +547,7 @@ function executionMarker(workspace: string, execution: Execution, test?: Test, s
 		(test && stepId ? request.environments[test.id]?.[stepId] : undefined) ?? request.defaultEnvironment
 	return (
 		withStore(workspace, (store) => grantContext(store, { ...execution.claim, ...environment })?.marker) ??
-		request.marker ??
-		''
+		request.marker
 	)
 }
 

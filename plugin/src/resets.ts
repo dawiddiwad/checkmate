@@ -32,10 +32,6 @@ export function markerFor(store: Store, id: string) {
 	return `qa-${created}-${id}`
 }
 
-export function runMarker(store: Store, runId: string, index = 0) {
-	return markerFor(store, `run-${runId}-env-${index}`)
-}
-
 export function requireDataFor(profile: Profile, operations: string[], subject: string, flags: string) {
 	const changing = operations.filter(changesData)
 	requireCondition(

@@ -18310,9 +18310,6 @@ function markerFor(store, id2) {
   execute(store, "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", "markerNonce", created);
   return `qa-${created}-${id2}`;
 }
-function runMarker(store, runId, index2 = 0) {
-  return markerFor(store, `run-${runId}-env-${index2}`);
-}
 function requireDataFor(profile, operations, subject, flags) {
   const changing = operations.filter(changesData);
   requireCondition(
@@ -25796,7 +25793,7 @@ function decideRequest(store, body, claim3, operationId, at3) {
   return heldReply(store, body, held2, need, true, operationId, at3);
 }
 function grantGroup(store, body, need, rows3, rules, grants, slots, limitAt, operationId, at3) {
-  const marker2 = need.environmentIndex === void 0 ? markerFor(store, need.markerId) : runMarker(store, need.markerId, need.environmentIndex);
+  const marker2 = need.marker ?? markerFor(store, need.markerId);
   const { reset } = need;
   const factory = need.prepares && reset?.owner === "factory";
   const prepare2 = need.prepares && reset?.command && !factory ? { command: reset.command, seconds: hookSeconds(reset) } : null;
@@ -26601,7 +26598,7 @@ function insertRun(store, operationId, at3, actor, input, permanent, findingsOf)
     store.workspace,
     targetRevision(store, plan.target.targetId, plan.target.revision).profile.tools.map((tool) => tool.name)
   );
-  const marker2 = runMarker(store, runId);
+  const marker2 = markerFor(store, `run-${runId}-${operationId}`);
   const request3 = {
     instance,
     planning: planRequest(store, plan.planId).request,
@@ -26907,7 +26904,7 @@ function checkAssertion(store, actor, input) {
       "Record --observed in single quotes, for example --observed '$0', so the shell passes the value unchanged."
     );
     const environment = assertion.stepId ? run2.request.environments[test.id]?.[assertion.stepId] : void 0;
-    const marker2 = runGrantContext(store, store.work?.(at3), input.runId, environment ?? run2.request.defaultEnvironment, at3)?.marker ?? run2.request.marker ?? "";
+    const marker2 = runGrantContext(store, store.work?.(at3), input.runId, environment ?? run2.request.defaultEnvironment, at3)?.marker ?? run2.request.marker;
     const reason = input.reason ?? null;
     const compared = assertion.expected === void 0 ? checkedResult(input.result, assertion, observed) : structuredResult(input, test, assertion, observed, marker2);
     files3 = evidenceFiles(store, input.runId, `${test.id}-${assertion.id}`, input.evidence, environment);
@@ -36775,7 +36772,7 @@ function leaseLines(workspace2, execution, testId, environment) {
 function executionMarker(workspace2, execution, test, stepId) {
   const request3 = JSON.parse(execution.run.request);
   const environment = (test && stepId ? request3.environments[test.id]?.[stepId] : void 0) ?? request3.defaultEnvironment;
-  return withStore(workspace2, (store) => grantContext(store, { ...execution.claim, ...environment })?.marker) ?? request3.marker ?? "";
+  return withStore(workspace2, (store) => grantContext(store, { ...execution.claim, ...environment })?.marker) ?? request3.marker;
 }
 function dataLines(workspace2, profile, runId, marker2, facts2) {
   return dataRules(workspace2, profile.reset, marker2, facts2 ?? "").map(
@@ -37697,18 +37694,18 @@ function executeNeeds(store, work) {
   const { runId } = work.input;
   const run2 = one(store, "SELECT * FROM runs WHERE run_id = ?", runId);
   requireCondition(run2, `Unknown run: ${runId}.`);
+  const { request: request3, plan } = runState(store, runId);
   const primary = {
     targetId: run2.target_id,
     instanceId: run2.instance_id,
     build: run2.application_build,
     testers: 1,
     markerId: runId,
-    environmentIndex: 0,
+    marker: request3.marker,
     prepares: true,
     reset: runProfile(store, run2).reset,
-    rules: JSON.parse(run2.request).leaseRules
+    rules: request3.leaseRules
   };
-  const { request: request3, plan } = runState(store, runId);
   const groups = /* @__PURE__ */ new Map();
   for (const [index2, pinned2] of testEnvironments(request3.defaultEnvironment, request3.environments).entries()) {
     const { profile } = targetRevision(store, pinned2.targetId, pinned2.targetRevision);
@@ -37720,7 +37717,7 @@ function executeNeeds(store, work) {
         build: pinned2.build,
         testers: 1,
         markerId: runId,
-        environmentIndex: index2,
+        marker: `${request3.marker}-env-${index2}`,
         prepares: true,
         reset: profile.reset,
         rules: profile.leases ?? {}

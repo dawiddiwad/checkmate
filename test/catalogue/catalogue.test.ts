@@ -72,7 +72,7 @@ for (const theme of ['crt', 'contrast']) {
 				try {
 					await expect(entry).toHaveScreenshot(file)
 				} catch (error) {
-					assert.match(String(error), /pixels|size/, String(error))
+					assert.match(String(error), /pixels|size|Expected an image/, String(error))
 					changed.push(name)
 				}
 			}

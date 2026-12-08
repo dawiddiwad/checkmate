@@ -16,7 +16,7 @@ The Human review UI shows what waits for you: the evidence, findings and gaps. Y
 
 <img src="https://raw.githubusercontent.com/dawiddiwad/checkmate/1312b13c1338dc8899f6d14c11e78693fdfa954b/ui/plan-needs.webp" width="1440" alt="Needs you on a plan: the questions that block testing, the findings, and the approvals.">
 
-<img src="https://raw.githubusercontent.com/dawiddiwad/checkmate/1312b13c1338dc8899f6d14c11e78693fdfa954b/ui/plan-all.webp" width="1440" alt="All items of a plan: questions, findings, defects, and approvals with their state.">
+<img src="https://raw.githubusercontent.com/dawiddiwad/checkmate/f245d032365ed7c38a24fd2664ad2c7407346aa4/ui/plan-rule-evidence.webp" width="1440" alt="One rule of a plan: the rule tree with one rule open, the question and the defect for that rule, and the evidence of the defect with its files and a preview of the first screenshot.">
 
 <img src="https://raw.githubusercontent.com/dawiddiwad/checkmate/1312b13c1338dc8899f6d14c11e78693fdfa954b/ui/run.webp" width="1440" alt="A run: completion, coverage, the checks that did not pass, the tests, and the decision panel.">
 

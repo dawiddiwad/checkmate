@@ -2,7 +2,7 @@ import { actDialog, actKey, actionsKey } from './actions.js'
 import { bulkOptions } from './bulk.js'
 import { confirmDialog, confirmKey } from './confirm-dialog.js'
 import { choose, hideExtra, optionsNow, trapDrawerFocus } from './drawer.js'
-import { trapViewer, viewer, viewerKey } from './evidence-viewer.js'
+import { openerOf, trapViewer, viewer, viewerKey } from './evidence-viewer.js'
 import { findDialog, findKey, openFind } from './find.js'
 import { glyphHtml } from './format.js'
 import { fieldError } from './forms.js'
@@ -82,11 +82,12 @@ export const keyTable = [
 			const row = current()
 			if (!row) return null
 			if (state.level === 'nav') return row.getAttribute('aria-expanded') === 'false' ? 'expand' : 'enter list'
-			if (state.level === 'detail') return row.dataset.href ? 'view' : null
-			if (state.level === 'viewer') return null
+			if (state.level === 'detail')
+				return row.matches('[data-evidence]') && openerOf(row) ? 'full view' : row.dataset.href ? 'view' : null
+			if (state.level === 'viewer') return openerOf(row) ? 'full view' : null
 			if (row.classList.contains('is-many') || row.querySelector(':scope > .e84-row__options--asks'))
 				return 'options'
-			if (row.matches('[data-evidence]')) return row.querySelector('a[data-view]') ? 'full view' : null
+			if (row.matches('[data-evidence]')) return openerOf(row) ? 'full view' : null
 			if (row.dataset.href) return 'open'
 			return foldOf(row) && !foldOf(row).open ? 'expand' : null
 		},

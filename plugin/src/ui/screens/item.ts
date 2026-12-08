@@ -9,10 +9,9 @@ import { notice } from '../components/notice.ts'
 import type { Emphasis } from '../components/button.ts'
 import { button } from '../components/button.ts'
 import { closeButton, drawer, drawerHead } from '../components/drawer.ts'
-import { evidenceFiles, evidencePreview } from '../components/evidence-viewer.ts'
+import { evidenceFiles, evidencePane } from '../components/evidence-viewer.ts'
 import { recordFacts } from '../components/facts.ts'
 import { wordMark } from '../components/status-mark.ts'
-import { size } from '../evidence.ts'
 import { heldNotice, keptText, returnFields } from '../forms.ts'
 import { planDetail } from '../../views.ts'
 import { html, plural, time, words } from '../html.ts'
@@ -140,7 +139,8 @@ function claimBody(
 				: ''
 		}
 		<div class="e84-record__part">
-			<span class="e84-record__label">Evidence</span>${evidenceFiles({ files, base, current: null })}
+			<span class="e84-record__label">Evidence</span
+			>${evidenceFiles({ files, base, current: null, supports: `${item.id} ${item.title}` })}
 		</div>
 		${recordFacts({
 			rows: [
@@ -332,22 +332,6 @@ export function evidenceViewer(store: Store, review: Review, item: Item, view: s
 			</p>
 			${closeButton({ href: base })}
 		</div>
-		<div class="e84-viewer__body">
-			${evidenceFiles({ files, base, current: shown, inViewer: true })}
-			<div class="e84-viewer__figures">
-				${files.map(
-					(file, n) =>
-						html`<figure class="e84-viewer__shot" data-vfig="${n}" ${n === shown ? '' : html`hidden`}>
-							${evidencePreview({ file })}
-							<figcaption class="e84-viewer__caption">
-								<span class="e84-ell" title="${file.name}"
-									>${file.name}${file.size ? ` · ${size(file.size)}` : ''}</span
-								>
-								${file.href ? button({ label: 'Download', href: file.href, attrs: { download: file.name } }) : ''}
-							</figcaption>
-						</figure>`
-				)}
-			</div>
-		</div>
+		${evidencePane({ files, base, shown, supports: `${item.id} ${item.title}` })}
 	</section>`
 }

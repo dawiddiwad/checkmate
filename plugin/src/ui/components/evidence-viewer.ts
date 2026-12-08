@@ -46,6 +46,20 @@ function openerAttrs(file: EvidenceFile, look: Look, supports: string): Attrs {
 	}
 }
 
+export function evidenceLinkRow({ opener, label }: { opener: Opener; label: string }) {
+	return html`<li
+		class="e84-file e84-file--link"
+		tabindex="-1"
+		data-row
+		data-evidence
+		data-key="evidence:${opener.page}"
+		data-label="${label}"
+	>
+		<span class="e84-file__name e84-ell" title="${label}">${label}</span>
+		<span class="e84-file__open">${viewLink(opener, 'View')}</span>
+	</li>`
+}
+
 export function viewLink(opener: Opener, content: Html | string, label = `View ${opener.name}`, extra = '') {
 	return html`<a
 		class="${extra}"
@@ -56,6 +70,12 @@ export function viewLink(opener: Opener, content: Html | string, label = `View $
 		aria-label="${label}"
 		>${content}</a
 	>`
+}
+
+export function evidenceOpener(file: EvidenceFile, supports: string, label: Html | string = 'View') {
+	const look = lookOfFile(file)
+	if (look.kind === 'empty') return ''
+	return formButton({ label, href: file.href ?? '#', quiet: true, attrs: openerAttrs(file, look, supports) })
 }
 
 function cutNote(part: { lines: number; total: number }, more: string) {
@@ -100,8 +120,7 @@ function tileBody(file: EvidenceFile, look: Look, open: Attrs) {
 export function evidenceItem(file: EvidenceFile, supports = '') {
 	const look = lookOfFile(file)
 	const open = openerAttrs(file, look, supports)
-	const view =
-		look.kind === 'empty' ? '' : formButton({ label: 'View', href: file.href ?? '#', quiet: true, attrs: open })
+	const view = evidenceOpener(file, supports)
 	return html`<figure
 		class="e84-evidence"
 		tabindex="-1"
@@ -184,9 +203,15 @@ export const evidenceOverlay = html`<div
 	</div>
 </div>`
 
-export type EvidenceFiles = { files: EvidenceFile[]; base: string; current: number | null; inViewer?: boolean }
+export type EvidenceFiles = {
+	files: EvidenceFile[]
+	base: string
+	current: number | null
+	inViewer?: boolean
+	supports?: string
+}
 
-export function evidenceFiles({ files, base, current, inViewer: viewer = false }: EvidenceFiles) {
+export function evidenceFiles({ files, base, current, inViewer: viewer = false, supports = '' }: EvidenceFiles) {
 	if (!files.length) return html`<p class="e84-evidence__none">The replicant gave no evidence.</p>`
 	return html`<div class="e84-files" role="listbox" aria-label="Evidence">
 		${files.map(
@@ -197,7 +222,8 @@ export function evidenceFiles({ files, base, current, inViewer: viewer = false }
 					aria-selected="${current === index ? 'true' : 'false'}"
 					tabindex="-1"
 					href="${`${base}&file=${index}`}"
-					${viewer ? html`data-vfile="${index}"` : html`id="file-${index}" data-sub data-href="${`${base}&file=${index}`}"`}
+					data-evidence
+					${viewer ? html`data-vfile="${index}"` : html`id="file-${index}" data-sub ${attributes({ ...openerAttrs(file, lookOfFile(file), supports), 'aria-label': null })}`}
 					data-label="${file.name}"
 					><span class="e84-file__n">${index + 1}</span
 					><span class="e84-file__name e84-ell" title="${file.name}">${file.name}</span
@@ -236,4 +262,27 @@ export function evidencePreview({ file }: { file: EvidenceFile }) {
 			${cutNote(part, 'Download the file to see all of it.')}`
 	}
 	return binaryNote(file, look)
+}
+
+export type EvidencePane = { files: EvidenceFile[]; base: string; shown: number; supports: string }
+
+export function evidencePane({ files, base, shown, supports }: EvidencePane) {
+	return html`<div class="e84-viewer__body">
+		${evidenceFiles({ files, base, current: shown, inViewer: true })}
+		<div class="e84-viewer__figures">
+			${files.map(
+				(file, n) =>
+					html`<figure class="e84-viewer__shot" data-vfig="${n}" ${n === shown ? '' : html`hidden`}>
+						${evidencePreview({ file })}
+						<figcaption class="e84-viewer__caption">
+							<span class="e84-ell" title="${file.name}"
+								>${file.name}${file.size ? ` · ${size(file.size)}` : ''}</span
+							>
+							${evidenceOpener(file, supports, html`${key({ name: '↵', spoken: false })} Full view`)}
+							${download(file)}
+						</figcaption>
+					</figure>`
+			)}
+		</div>
+	</div>`
 }

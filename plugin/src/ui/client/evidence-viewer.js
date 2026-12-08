@@ -1,4 +1,4 @@
-import { mark, plainClick, shown } from './navigation.js'
+import { mark, plainClick, showFile, shown } from './navigation.js'
 import { state } from './page-state.js'
 import { showHints, tell } from './status-bar.js'
 
@@ -99,6 +99,25 @@ function stopVideo() {
 	viewerVideo.load()
 }
 
+export function openerOf(row) {
+	if (!row) return null
+	if (row.matches('[data-vfile]')) return document.querySelector(`[data-vfig="${row.dataset.vfile}"] a[data-view]`)
+	return row.matches('a[data-view]') ? row : row.querySelector('a[data-view]')
+}
+
+function rowOf(link) {
+	const figure = link.closest('[data-vfig]')
+	if (figure) return document.querySelector(`[data-vfile="${figure.dataset.vfig}"]`)
+	return link.closest('[data-evidence]')
+}
+
+function markRow(row) {
+	const level = row.matches('[data-vfile]') ? 'viewer' : row.matches('[data-sub]') ? 'detail' : 'list'
+	state.level = level
+	mark(row, level)
+	if (level === 'viewer') showFile(row)
+}
+
 function evidenceRows() {
 	return [...document.querySelectorAll('[data-evidence]')].filter(shown)
 }
@@ -113,7 +132,7 @@ function viewerMeta(link) {
 
 function showEvidence(link) {
 	viewerOpener = link
-	viewerRow = link.closest('[data-evidence]')
+	viewerRow = rowOf(link)
 	const kind = link.dataset.view
 	const text = kind === 'text' || kind === 'html'
 	viewer.dataset.kind = kind
@@ -139,6 +158,7 @@ function showEvidence(link) {
 		viewerImage.src = link.dataset.src || link.href
 		viewerImage.alt = link.querySelector('img')?.alt ?? link.dataset.name ?? ''
 		zoomViewer('fit')
+		if (viewerImage.complete && viewerImage.naturalWidth) zoomViewer('actual')
 	} else if (kind === 'video') {
 		viewerVideo.src = link.dataset.src
 		viewerVideo.setAttribute('aria-label', `Evidence ${link.dataset.name}`)
@@ -151,10 +171,7 @@ function showEvidence(link) {
 				? 'Empty file.'
 				: `${link.dataset.kind}${link.dataset.size ? ` · ${link.dataset.size}` : ''}. Checkmate does not preview a binary file. Download it to open it.`
 		)
-	if (viewerRow) {
-		state.level = 'list'
-		mark(viewerRow, 'list')
-	}
+	if (viewerRow) markRow(viewerRow)
 	const focus = kind === 'video' ? viewerVideo : viewerStage
 	focus.focus({ preventScroll: true })
 }
@@ -171,7 +188,7 @@ function stepViewer(by) {
 	const rows = evidenceRows()
 	const at = rows.indexOf(viewerRow)
 	const next = at < 0 ? null : rows[at + by]
-	const link = next?.querySelector('a[data-view]')
+	const link = openerOf(next)
 	if (!link) return tell(by > 0 ? 'This is the last evidence.' : 'This is the first evidence.')
 	showEvidence(link)
 }
@@ -200,8 +217,7 @@ export function closeViewer() {
 	stopVideo()
 	viewerText.textContent = ''
 	if (viewerRow?.isConnected) {
-		state.level = 'list'
-		mark(viewerRow, 'list')
+		markRow(viewerRow)
 		showHints()
 	} else viewerOpener?.focus()
 	return true
@@ -230,6 +246,9 @@ function brokenImage(image) {
 }
 
 export function attachEvidenceViewer() {
+	viewerImage?.addEventListener('load', () => {
+		if (!viewer.hidden && viewerScale === 0) zoomViewer('actual')
+	})
 	viewerImage?.addEventListener('error', () => {
 		if (!viewer.hidden && viewerImage.getAttribute('src')) viewerMessage('This image cannot be shown.')
 	})

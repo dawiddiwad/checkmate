@@ -1,15 +1,7 @@
 import type { Html } from '../html.ts'
-import { html } from '../html.ts'
 import type { EvidenceFile } from '../evidence.ts'
 import { textFile } from '../evidence.ts'
-import {
-	evidenceFiles,
-	evidenceLinkRow,
-	evidenceList,
-	evidenceOverlay,
-	evidencePane,
-	evidencePreview,
-} from './evidence-viewer.ts'
+import { evidenceFiles, evidenceList, evidenceOverlay, evidencePane, evidencePreview } from './evidence-viewer.ts'
 
 const pixel =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
@@ -40,11 +32,5 @@ export const examples: Array<[string, Html | string]> = [
 	['evidenceList', evidenceList({ files, supports: 'T2.A4 totalPLN equals 240.' })],
 	['evidenceList empty', evidenceList({ files: [], none: 'The replicant gave no evidence.' })],
 	['evidencePane, third file shown', evidencePane({ files, base: '#', shown: 2, supports: 'D1 The quote stacks' })],
-	[
-		'evidenceLinkRow',
-		html`<ul class="e84-files">
-			${evidenceLinkRow({ opener: { name: 'q1 · report.md', kind: 'text', page: '#', src: '#' }, label: 'q1: report.md' })}
-		</ul>`,
-	],
 	['evidenceOverlay (hidden until a file is opened)', evidenceOverlay],
 ]

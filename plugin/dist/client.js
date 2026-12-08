@@ -1633,7 +1633,7 @@
     {
       cap: "\u2192",
       caps: ["\u2192", "Enter"],
-      help: "Go one step deeper: open the plan, enter the list, open the record, open the full view of the evidence. An area of rules or a section of a page expands. Enter on an open section collapses it.",
+      help: "Go one step deeper: open the plan, enter the list, open the record. On a file of evidence, the first press shows its preview and the next press opens its full view. An area of rules or a section of a page expands. Enter on an open section collapses it.",
       test: (event) => event.key === "ArrowRight" || event.key === "Enter",
       run: deeper,
       hint: () => {
@@ -1641,7 +1641,7 @@
         if (!row) return null;
         if (state.level === "nav") return row.getAttribute("aria-expanded") === "false" ? "expand" : "enter list";
         if (state.level === "detail")
-          return row.matches("[data-evidence]") && openerOf(row) ? "full view" : row.dataset.href ? "view" : null;
+          return row.dataset.href ? "preview" in row.dataset ? "preview" : "view" : null;
         if (state.level === "viewer") return openerOf(row) ? "full view" : null;
         if (row.classList.contains("is-many") || row.querySelector(":scope > .e84-row__options--asks"))
           return "options";
@@ -1653,7 +1653,7 @@
     {
       cap: "\u2190",
       caps: ["\u2190", "Esc"],
-      help: "Go one step back: close the viewer, close the record, return to the navigator, return to the plans. An area or a section collapses. Esc first clears a selection.",
+      help: "Go one step back: from the full view of evidence to its preview, from the preview to the files of the record, close the record, return to the navigator, return to the plans. An area or a section collapses. Esc first clears a selection.",
       test: (event) => event.key === "ArrowLeft" || event.key === "Escape",
       run: back,
       hint: () => state.level === "list" && current() && foldOf(current())?.open ? "collapse" : state.level === "list" && review || state.level === "detail" || state.level === "viewer" || body.dataset.back ? "back" : null
@@ -1733,12 +1733,16 @@
   ];
   var viewerTable = [
     { caps: ["\u2191", "\u2193", "J", "K", "N", "P"], help: "Show the previous or next evidence of the page." },
-    { caps: ["\u2190", "Esc"], help: "Close the full view. The highlight returns to the row of the evidence." },
+    { caps: ["\u2190", "Esc"], help: "Close the full view. The highlight returns to the preview of the same file." },
     { caps: ["PgUp", "PgDn", "Home", "End"], help: "Scroll the file." },
     { caps: ["W"], help: "Wrap the lines of a text file, or stop the wrap." },
     { caps: ["+", "-", "0"], help: "Zoom in, zoom out, or fit an image to the window." },
     { caps: ["Space"], help: "Play or pause a video." }
   ];
+  function viewerHints() {
+    const tool = { image: ["+ -", "zoom"], text: ["W", "wrap"], html: ["W", "wrap"] }[viewer.dataset.kind];
+    return [["\u2191\u2193", "files"], ["\u2190", "preview"], ...tool ? [tool] : [], ["?", "keys"]];
+  }
   var fieldTable = [
     { caps: ["Enter"], help: "Send a one-line answer, a reason, or a name." },
     { caps: ["Shift+Enter"], help: "Start a new line." },
@@ -1955,6 +1959,7 @@
     const list = [];
     if (document.activeElement?.closest?.("[data-field-form]"))
       list.push(["Enter", "send"], ["Shift+Enter", "new line"], ["Esc", "leave"]);
+    else if (viewer && !viewer.hidden) list.push(...viewerHints());
     else
       for (const entry of keyTable) {
         const hint = entry.hint();
@@ -2147,6 +2152,7 @@
     if (viewerRow) markRow(viewerRow);
     const focus = kind === "video" ? viewerVideo : viewerStage;
     focus.focus({ preventScroll: true });
+    showHints();
   }
   function openViewer(link) {
     if (!viewer) return false;
@@ -2185,10 +2191,9 @@
     viewerImage.style.width = "";
     stopVideo();
     viewerText.textContent = "";
-    if (viewerRow?.isConnected) {
-      markRow(viewerRow);
-      showHints();
-    } else viewerOpener?.focus();
+    if (viewerRow?.isConnected) markRow(viewerRow);
+    else viewerOpener?.focus();
+    showHints();
     return true;
   }
   var viewerSteps = { ArrowDown: 1, j: 1, n: 1, ArrowUp: -1, k: -1, p: -1 };
@@ -2271,6 +2276,11 @@
     if (referrer && referrer.origin === location.origin && referrer.pathname + referrer.search === target)
       return window.history.back();
     location.assign(target);
+  }
+  function leavePane() {
+    const file = current()?.dataset.vfile ?? "0";
+    if (file === (address.searchParams.get("file") ?? "0")) return leave(viewerPane.dataset.back);
+    location.replace(`${viewerPane.dataset.back}#file-${file}`);
   }
   function showFile(row) {
     for (const figure of document.querySelectorAll("[data-vfig]"))
@@ -2511,7 +2521,6 @@
     const row = current();
     if (state.level === "viewer") return openerOf(row) ? openViewer(openerOf(row)) : tell("Nothing deeper.");
     if (state.level === "detail") {
-      if (row?.matches("[data-evidence]") && openerOf(row)) return openViewer(openerOf(row));
       if (!row?.dataset.href) return tell("Nothing deeper.");
       if (row.id)
         window.history.replaceState(window.history.state, "", `${location.pathname}${location.search}#${row.id}`);
@@ -2532,7 +2541,7 @@
     open(row, event);
   }
   function back(event) {
-    if (state.level === "viewer") return leave(viewerPane.dataset.back);
+    if (state.level === "viewer") return leavePane();
     if (state.level === "detail") return leave(state.drawer.dataset.back);
     if (event.key === "Escape" && picks.size) {
       clearPicks();

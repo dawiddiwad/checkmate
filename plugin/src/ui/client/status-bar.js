@@ -1,6 +1,7 @@
 import { dockRoom } from './dock.js'
+import { viewer } from './evidence-viewer.js'
 import { glyphHtml } from './format.js'
-import { keyTable } from './keyboard.js'
+import { keyTable, viewerHints } from './keyboard.js'
 import { current, fitOptions, padTitle, panel } from './navigation.js'
 import { review, state, viewerPane } from './page-state.js'
 
@@ -103,6 +104,7 @@ export function showHints() {
 	const list = []
 	if (document.activeElement?.closest?.('[data-field-form]'))
 		list.push(['Enter', 'send'], ['Shift+Enter', 'new line'], ['Esc', 'leave'])
+	else if (viewer && !viewer.hidden) list.push(...viewerHints())
 	else
 		for (const entry of keyTable) {
 			const hint = entry.hint()

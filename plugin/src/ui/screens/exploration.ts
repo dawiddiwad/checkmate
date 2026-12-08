@@ -29,7 +29,7 @@ import { failureOf, modemLines, phases, runsOf } from '../activity.ts'
 import { formButton } from '../components/button.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { emptyLine } from '../components/empty-state.ts'
-import { evidenceLinkRow, evidenceList } from '../components/evidence-viewer.ts'
+import { evidenceList } from '../components/evidence-viewer.ts'
 import { facts } from '../components/facts.ts'
 import { frame } from '../components/frame.ts'
 import { optionsBox } from '../components/list-row.ts'
@@ -691,12 +691,19 @@ function rawSection(store: Store, live: Live, entries: Found[]) {
 	</section>`
 }
 
-function fileOpeners(live: Live, item: LiveExplorer) {
+function explorerFiles(store: Store, live: Live, item: LiveExplorer): EvidenceFile[] {
+	const texts = explorationReport(store, live.explorationId).files
 	return item.files.map((file) => {
 		const page = `/explorations/${live.explorationId}/explorers/${item.explorer}/${file.phase}/${file.name}`
+		const saved = texts.find(
+			(entry) => entry.explorer === item.explorer && entry.phase === file.phase && entry.name === file.name
+		)
 		return {
-			label: `${file.name}${file.phase === 'test' ? '' : ` (${file.phase})`}`,
-			opener: { name: `${item.explorer} · ${file.name}`, kind: 'text' as const, page, src: `${page}?download=1` },
+			name: `${file.name}${file.phase === 'test' ? '' : ` (${file.phase})`}`,
+			mediaType: 'text/markdown',
+			size: saved?.size ?? 0,
+			href: `${page}?download=1`,
+			bytes: () => new TextEncoder().encode(saved?.text ?? ''),
 		}
 	})
 }
@@ -706,31 +713,13 @@ function savedFiles(store: Store, live: Live, item: LiveExplorer) {
 		return html`<p class="e84-empty e84-empty--line">
 			${live.running ? 'The files show when the explorer ends.' : 'The record keeps no file of this explorer.'}
 		</p>`
-	const texts = explorationReport(store, live.explorationId).files
-	return evidenceList({
-		supports: `Explorer ${item.explorer}`,
-		files: item.files.map((file) => {
-			const page = `/explorations/${live.explorationId}/explorers/${item.explorer}/${file.phase}/${file.name}`
-			const saved = texts.find(
-				(entry) => entry.explorer === item.explorer && entry.phase === file.phase && entry.name === file.name
-			)
-			return {
-				name: `${file.name}${file.phase === 'test' ? '' : ` (${file.phase})`}`,
-				mediaType: 'text/markdown',
-				size: saved?.size ?? 0,
-				href: `${page}?download=1`,
-				bytes: () => new TextEncoder().encode(saved?.text ?? ''),
-			}
-		}),
-	})
+	return evidenceList({ supports: `Explorer ${item.explorer}`, files: explorerFiles(store, live, item) })
 }
 
 function summaryDetail(store: Store, live: Live, options: Html | '') {
 	const merged = live.state === 'completed' || live.claims.length + live.questions.length > 0
 	const files = live.explorers.flatMap((item) =>
-		fileOpeners(live, item).map((file) =>
-			evidenceLinkRow({ opener: file.opener, label: `${item.explorer}: ${file.label}` })
-		)
+		explorerFiles(store, live, item).map((file) => ({ ...file, name: `${item.explorer} · ${file.name}` }))
 	)
 	return html`${options} ${rawSection(store, live, live.unmerged)}
 		<section class="e84-sec" aria-labelledby="claims-title">
@@ -750,10 +739,7 @@ function summaryDetail(store: Store, live: Live, options: Html | '') {
 		${
 			files.length
 				? html`<section class="e84-sec" aria-labelledby="files-title">
-						${subHeading('files-title', 'Saved files')}
-						<ul class="e84-files">
-							${files}
-						</ul>
+						${subHeading('files-title', 'Saved files')} ${evidenceList({ files, supports: 'Explorers' })}
 					</section>`
 				: ''
 		}

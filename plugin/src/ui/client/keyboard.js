@@ -75,7 +75,7 @@ export const keyTable = [
 	{
 		cap: '→',
 		caps: ['→', 'Enter'],
-		help: 'Go one step deeper: open the plan, enter the list, open the record, open the full view of the evidence. An area of rules or a section of a page expands. Enter on an open section collapses it.',
+		help: 'Go one step deeper: open the plan, enter the list, open the record. On a file of evidence, the first press shows its preview and the next press opens its full view. An area of rules or a section of a page expands. Enter on an open section collapses it.',
 		test: (event) => event.key === 'ArrowRight' || event.key === 'Enter',
 		run: deeper,
 		hint: () => {
@@ -83,7 +83,7 @@ export const keyTable = [
 			if (!row) return null
 			if (state.level === 'nav') return row.getAttribute('aria-expanded') === 'false' ? 'expand' : 'enter list'
 			if (state.level === 'detail')
-				return row.matches('[data-evidence]') && openerOf(row) ? 'full view' : row.dataset.href ? 'view' : null
+				return row.dataset.href ? ('preview' in row.dataset ? 'preview' : 'view') : null
 			if (state.level === 'viewer') return openerOf(row) ? 'full view' : null
 			if (row.classList.contains('is-many') || row.querySelector(':scope > .e84-row__options--asks'))
 				return 'options'
@@ -95,7 +95,7 @@ export const keyTable = [
 	{
 		cap: '←',
 		caps: ['←', 'Esc'],
-		help: 'Go one step back: close the viewer, close the record, return to the navigator, return to the plans. An area or a section collapses. Esc first clears a selection.',
+		help: 'Go one step back: from the full view of evidence to its preview, from the preview to the files of the record, close the record, return to the navigator, return to the plans. An area or a section collapses. Esc first clears a selection.',
 		test: (event) => event.key === 'ArrowLeft' || event.key === 'Escape',
 		run: back,
 		hint: () =>
@@ -186,12 +186,17 @@ export const keyTable = [
 
 const viewerTable = [
 	{ caps: ['↑', '↓', 'J', 'K', 'N', 'P'], help: 'Show the previous or next evidence of the page.' },
-	{ caps: ['←', 'Esc'], help: 'Close the full view. The highlight returns to the row of the evidence.' },
+	{ caps: ['←', 'Esc'], help: 'Close the full view. The highlight returns to the preview of the same file.' },
 	{ caps: ['PgUp', 'PgDn', 'Home', 'End'], help: 'Scroll the file.' },
 	{ caps: ['W'], help: 'Wrap the lines of a text file, or stop the wrap.' },
 	{ caps: ['+', '-', '0'], help: 'Zoom in, zoom out, or fit an image to the window.' },
 	{ caps: ['Space'], help: 'Play or pause a video.' },
 ]
+
+export function viewerHints() {
+	const tool = { image: ['+ -', 'zoom'], text: ['W', 'wrap'], html: ['W', 'wrap'] }[viewer.dataset.kind]
+	return [['↑↓', 'files'], ['←', 'preview'], ...(tool ? [tool] : []), ['?', 'keys']]
+}
 
 const fieldTable = [
 	{ caps: ['Enter'], help: 'Send a one-line answer, a reason, or a name.' },

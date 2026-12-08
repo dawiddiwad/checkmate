@@ -470,10 +470,15 @@ test('18 keyboard review opens persisted finding evidence and returns to the cla
 	await page.waitForURL((address) => address.searchParams.get('item') === key)
 	await page.getByText('Promotion quote is wrong').first().waitFor()
 	await page.locator('[data-drawer] [data-sub][data-label="quote.txt"]').click()
-	await page.locator('.e84-viewer').waitFor()
-	assert.match((await page.locator('.e84-viewer').textContent()) ?? '', /HTTP 200: totalPLN=220/)
+	await page.locator('[data-viewer] [data-viewer-text]').filter({ hasText: 'HTTP 200: totalPLN=220' }).waitFor()
 	await page.keyboard.press('Escape')
-	await page.locator('[data-drawer]').waitFor()
+	await page.locator('[data-viewer]').waitFor({ state: 'hidden' })
+	assert.equal(
+		await page.evaluate(() =>
+			document.activeElement?.closest('[data-drawer]')?.querySelector('.is-sel')?.getAttribute('data-label')
+		),
+		'quote.txt'
+	)
 	// A running test with no tester shows its empty state as one line across the list.
 	await page.goto(new URL('/explorations/no-tester-yet', ui.url).href)
 	const empty = page.locator('.e84-list > .e84-empty')

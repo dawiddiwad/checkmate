@@ -1,4 +1,5 @@
 import { enterActions } from './actions.js'
+import { openViewer } from './evidence-viewer.js'
 import { focusField, showExtra } from './drawer.js'
 import { leavePage } from './forms.js'
 import { dropLayer } from './layers.js'
@@ -161,7 +162,8 @@ export function settle() {
 			listed.scrollIntoView({ block: 'nearest' })
 		}
 		const rows = rowsAt()
-		mark(rows.find((row) => row.classList.contains('is-sel')) ?? rows[0], state.level)
+		const kept = location.hash.length > 1 && rows.find((row) => row.id === location.hash.slice(1))
+		mark(kept || (rows.find((row) => row.classList.contains('is-sel')) ?? rows[0]), state.level)
 		const field = state.drawer?.querySelector('.e84-field__error')
 			? state.drawer.querySelector('[data-field-form] textarea')
 			: null
@@ -185,7 +187,10 @@ export function settle() {
 			each.tabIndex = -1
 		}
 		const row = current('list') ?? startRow()
-		if (row) mark(row, 'list')
+		if (row?.matches('[data-evidence]') && !hashTarget()?.contains(row)) {
+			highlight(row, 'list')
+			row.focus({ preventScroll: true })
+		} else if (row) mark(row, 'list')
 		else if (review) {
 			state.level = 'nav'
 			return settle()
@@ -269,6 +274,8 @@ function openView(view) {
 }
 
 function open(row, event) {
+	const evidence = row?.matches('[data-evidence]') && row.querySelector('a[data-view]')
+	if (evidence) return openViewer(evidence)
 	const fold = !row?.dataset.href && row && foldOf(row)
 	if (fold) {
 		fold.open = event?.key === 'Enter' ? !fold.open : true
@@ -321,7 +328,12 @@ export function stepItem(by) {
 export function deeper(event) {
 	const row = current()
 	if (state.level === 'viewer') return tell('Nothing deeper.')
-	if (state.level === 'detail') return row?.dataset.href ? location.assign(row.dataset.href) : tell('Nothing deeper.')
+	if (state.level === 'detail') {
+		if (!row?.dataset.href) return tell('Nothing deeper.')
+		if (row.id)
+			window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}#${row.id}`)
+		return location.assign(row.dataset.href)
+	}
 	if (state.level === 'nav') {
 		if (!row) return
 		if (row.getAttribute('aria-expanded') === 'false') {

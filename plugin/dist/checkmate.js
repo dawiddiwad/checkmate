@@ -289,8 +289,8 @@ function createRecordFolder(workspace2, path, owner) {
 }
 function ownsRecordFolder(workspace2, path, owner) {
   const folder = join(workspace2, path);
-  const file = join(folder, marker);
-  return lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() && lstatSync(file, { throwIfNoEntry: false })?.isFile() && readFileSync(file, "utf8") === owner;
+  const file2 = join(folder, marker);
+  return lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() && lstatSync(file2, { throwIfNoEntry: false })?.isFile() && readFileSync(file2, "utf8") === owner;
 }
 function recordFolders(workspace2) {
   const owned = [];
@@ -300,9 +300,9 @@ function recordFolders(workspace2) {
     for (const child of readdirSync(root, { withFileTypes: true })) {
       if (!child.isDirectory()) continue;
       const path = normalize(join(".checkmate", area, child.name));
-      const file = join(workspace2, path, marker);
-      if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
-      const owner = readFileSync(file, "utf8");
+      const file2 = join(workspace2, path, marker);
+      if (!lstatSync(file2, { throwIfNoEntry: false })?.isFile()) continue;
+      const owner = readFileSync(file2, "utf8");
       if (area === "work" ? owner === "exploration" || owner === "work" : owner === "run")
         owned.push({ path, owner, id: basename(path) });
     }
@@ -16540,51 +16540,51 @@ function signalMarked(name2, value2, signal) {
 `);
   return sent;
 }
-function readOwned(file) {
+function readOwned(file2) {
   try {
-    const owned = JSON.parse(readFileSync2(file, "utf8"));
+    const owned = JSON.parse(readFileSync2(file2, "utf8"));
     return typeof owned.owner === "string" && Array.isArray(owned.seen) ? owned : void 0;
   } catch {
     return void 0;
   }
 }
-function writeOwned(file, owned) {
-  const next = `${file}.${process.pid}.tmp`;
+function writeOwned(file2, owned) {
+  const next = `${file2}.${process.pid}.tmp`;
   writeFileSync2(next, JSON.stringify(owned));
-  renameSync(next, file);
+  renameSync(next, file2);
 }
 var owning;
 function ownerEnv() {
   return owning ? { [ownerName]: owning.owner } : {};
 }
-function startOwning(file, owner) {
-  mkdirSync3(dirname2(file), { recursive: true });
-  writeOwned(file, { owner, seen: [] });
-  owning = { file, owner };
+function startOwning(file2, owner) {
+  mkdirSync3(dirname2(file2), { recursive: true });
+  writeOwned(file2, { owner, seen: [] });
+  owning = { file: file2, owner };
 }
-function startOwned(file, name2, owner) {
-  mkdirSync3(dirname2(file), { recursive: true });
-  writeOwned(file, { owner, seen: [], name: name2 });
+function startOwned(file2, name2, owner) {
+  mkdirSync3(dirname2(file2), { recursive: true });
+  writeOwned(file2, { owner, seen: [], name: name2 });
 }
-function addStarted(file, pid) {
-  const owned = readOwned(file);
+function addStarted(file2, pid) {
+  const owned = readOwned(file2);
   const row3 = table(ownerName, "", pid).find((item) => item.pid === pid && !item.ended);
   if (!owned || !row3) return;
-  writeOwned(file, { ...owned, started: [...owned.started ?? [], { pid, born: row3.born, command: row3.command }] });
+  writeOwned(file2, { ...owned, started: [...owned.started ?? [], { pid, born: row3.born, command: row3.command }] });
 }
-function createOwned(file, name2, owner) {
-  mkdirSync3(dirname2(file), { recursive: true });
-  const next = `${file}.${process.pid}.tmp`;
+function createOwned(file2, name2, owner) {
+  mkdirSync3(dirname2(file2), { recursive: true });
+  const next = `${file2}.${process.pid}.tmp`;
   const owned = { owner, seen: [], name: name2 };
   writeFileSync2(next, JSON.stringify(owned));
   try {
-    linkSync(next, file);
+    linkSync(next, file2);
   } finally {
     rmSync2(next, { force: true });
   }
 }
-function readOwner(file) {
-  return readOwned(file)?.owner;
+function readOwner(file2) {
+  return readOwned(file2)?.owner;
 }
 function stopOwning() {
   owning = void 0;
@@ -16619,8 +16619,8 @@ function waitUntil(done, milliseconds) {
   while (!done() && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   return done();
 }
-function lockEnding(file) {
-  const lock = `${file}.ending`;
+function lockEnding(file2) {
+  const lock = `${file2}.ending`;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       writeFileSync2(lock, String(process.pid), { flag: "wx" });
@@ -16640,11 +16640,11 @@ function lockEnding(file) {
   }
   return void 0;
 }
-function endOwned(file, graceMilliseconds = 5e3, killMilliseconds = 2e3, keep = false) {
-  const owned = readOwned(file);
+function endOwned(file2, graceMilliseconds = 5e3, killMilliseconds = 2e3, keep = false) {
+  const owned = readOwned(file2);
   if (!owned)
-    return { left: [], unproven: [], unknown: existsSync2(file) ? `The record ${file} cannot be read.` : void 0 };
-  const unlock = lockEnding(file);
+    return { left: [], unproven: [], unknown: existsSync2(file2) ? `The record ${file2} cannot be read.` : void 0 };
+  const unlock = lockEnding(file2);
   if (!unlock) return { left: [], unproven: [], unknown: "Another process ends these processes now." };
   try {
     const mark = owned.name ?? ownerName;
@@ -16679,7 +16679,7 @@ function endOwned(file, graceMilliseconds = 5e3, killMilliseconds = 2e3, keep = 
     const stays = owned.seen.filter((seen) => seen.pid !== process.pid && !left.includes(seen.pid));
     const unproven = stays.filter((seen) => gone(seen, byPid) === false);
     const unlisted = stays.filter((seen) => gone(seen, byPid) === void 0).map((seen) => seen.pid);
-    if (!keep && !left.length && !unproven.length && !unlisted.length) rmSync2(file, { force: true });
+    if (!keep && !left.length && !unproven.length && !unlisted.length) rmSync2(file2, { force: true });
     return {
       left,
       unproven: unproven.map(({ pid, command }) => ({ pid, command })),
@@ -17047,7 +17047,7 @@ function invalidRecipe(path, problems, recipe) {
   };
 }
 function readRecipe(path, source) {
-  const file = basename2(path);
+  const file2 = basename2(path);
   let recipe;
   let jsonText;
   try {
@@ -17067,7 +17067,7 @@ function readRecipe(path, source) {
   for (const field2 of ["tools", "refusedArguments", "entryArguments"])
     if (Object.hasOwn(recipe, field2))
       refuse4(`${field2} is not a recipe field. Put tool limits in the target or skill.`);
-  if (recipe.name !== void 0 && (!isIdentifier(recipe.name) || `${recipe.name}.json` !== file))
+  if (recipe.name !== void 0 && (!isIdentifier(recipe.name) || `${recipe.name}.json` !== file2))
     refuse4("name must match the file name without .json and use letters, numbers, dashes, or underscores.");
   if (recipe.capability !== void 0 && !isIdentifier(recipe.capability))
     refuse4("capability must use 1 to 96 letters, digits, dashes, or underscores, starting with a letter or digit.");
@@ -17189,7 +17189,7 @@ function refuseInvalidRecipes(items2) {
   );
 }
 function recipeFiles(folder) {
-  return readdirSync2(folder).filter((file) => file.endsWith(".json")).sort().map((file) => join3(folder, file));
+  return readdirSync2(folder).filter((file2) => file2.endsWith(".json")).sort().map((file2) => join3(folder, file2));
 }
 function conflicts(recipe, accepted) {
   const problems = [];
@@ -17712,20 +17712,20 @@ function running(pid) {
 }
 function readUiFile(workspace2) {
   try {
-    const file = JSON.parse(readFileSync4(uiFilePath(workspace2), "utf8"));
-    const valid = Number.isInteger(file.port) && Number.isInteger(file.pid) && typeof file.hookToken === "string" && file.hookToken !== "";
-    return valid ? file : null;
+    const file2 = JSON.parse(readFileSync4(uiFilePath(workspace2), "utf8"));
+    const valid = Number.isInteger(file2.port) && Number.isInteger(file2.pid) && typeof file2.hookToken === "string" && file2.hookToken !== "";
+    return valid ? file2 : null;
   } catch {
     return null;
   }
 }
 function liveUi(workspace2) {
-  const file = readUiFile(workspace2);
-  return file && running(file.pid) ? file : null;
+  const file2 = readUiFile(workspace2);
+  return file2 && running(file2.pid) ? file2 : null;
 }
-function writeUiFile(workspace2, file) {
+function writeUiFile(workspace2, file2) {
   mkdirSync5(join5(workspace2, ".checkmate"), { recursive: true });
-  writeFileSync3(uiFilePath(workspace2), JSON.stringify(file), { mode: 384 });
+  writeFileSync3(uiFilePath(workspace2), JSON.stringify(file2), { mode: 384 });
   chmodSync(uiFilePath(workspace2), 384);
 }
 function removeUiFile(workspace2, port) {
@@ -17745,11 +17745,11 @@ function tokenFile(path, renew) {
 }
 function readPrivateFile(path) {
   try {
-    const file = openSync(path, "r");
+    const file2 = openSync(path, "r");
     try {
-      return (fstatSync(file).mode & 63) === 0 ? readFileSync4(file, "utf8").trim() : void 0;
+      return (fstatSync(file2).mode & 63) === 0 ? readFileSync4(file2, "utf8").trim() : void 0;
     } finally {
-      closeSync(file);
+      closeSync(file2);
     }
   } catch {
     return void 0;
@@ -18069,8 +18069,8 @@ function launchChild(executable, args, prompt2, cwd, env, seconds, onStart, harn
         const value2 = piEvent(line);
         if (value2?.type === "response" && value2.id === "checkmate-child-ready") {
           const commands2 = Array.isArray(value2.data?.commands) ? value2.data.commands : [];
-          const loaded = (name2, file) => commands2.some(
-            (command) => command.name === name2 && command.source === "extension" && command.sourceInfo?.path === join5(pluginRoot, "pi", file)
+          const loaded = (name2, file2) => commands2.some(
+            (command) => command.name === name2 && command.source === "extension" && command.sourceInfo?.path === join5(pluginRoot, "pi", file2)
           );
           if (!value2.success || !loaded("checkmate-child-ready", "child.mjs") || env.CHECKMATE_PI_HOOK && !loaded("checkmate-permission-ready", "permission.mjs")) {
             rpcError = "Pi did not load the Checkmate tool policy or permission hook.";
@@ -22219,19 +22219,19 @@ var files = {
 var commonFields = ["kind", "id", "supersedes"];
 var teamFields = ["confirms", "refutes"];
 var recordedKinds = ["criterion", "observation", "defect", "question", "verdict", "note"];
-function resolved(node, file) {
-  if (!node.$ref) return [node, file];
+function resolved(node, file2) {
+  if (!node.$ref) return [node, file2];
   const [path, pointer] = node.$ref.split("#");
-  const target = path || file;
+  const target = path || file2;
   let found = files[target];
   for (const key2 of (pointer ?? "").split("/").filter(Boolean)) found = found[key2];
   const [inner, at3] = resolved(found, target);
   const { $ref, ...own } = node;
   return [{ ...inner, ...own }, at3];
 }
-function fieldsOf(node, file, prefix2) {
+function fieldsOf(node, file2, prefix2) {
   return Object.entries(node.properties ?? {}).flatMap(([name2, child]) => {
-    const [field2, at3] = resolved(child, file);
+    const [field2, at3] = resolved(child, file2);
     const [items2, itemsAt] = field2.items ? resolved(field2.items, at3) : [void 0, at3];
     const path = `${prefix2}${name2}`;
     const type = field2.enum ? field2.enum.join("|") : items2 ? `${items2.properties ? "object" : items2.type ?? "entry"}[]` : field2.type ?? "value";
@@ -22254,16 +22254,16 @@ function fieldText(fields, described) {
   }).join(" ");
 }
 function kindText(kind, keep, described) {
-  const file = `journal-${kind}.schema.json`;
-  const fields = fieldsOf(files[file], file, "").filter((field2) => !commonFields.includes(field2.path) && keep(field2));
-  return `Kind ${kind}: ${files[file].description} ${fieldText(fields, described)}`;
+  const file2 = `journal-${kind}.schema.json`;
+  const fields = fieldsOf(files[file2], file2, "").filter((field2) => !commonFields.includes(field2.path) && keep(field2));
+  return `Kind ${kind}: ${files[file2].description} ${fieldText(fields, described)}`;
 }
 function commonText(kinds4, described) {
-  const file = "journal-entry.schema.json";
-  const fields = fieldsOf(files[file], file, "").map(
+  const file2 = "journal-entry.schema.json";
+  const fields = fieldsOf(files[file2], file2, "").map(
     (field2) => field2.path === "kind" ? { ...field2, type: kinds4.join("|") } : field2
   );
-  return `${files[file].description} Every entry has: ${fieldText(fields, described)}`;
+  return `${files[file2].description} Every entry has: ${fieldText(fields, described)}`;
 }
 function entryText(kinds4 = recordedKinds, keep = (field2) => !teamFields.includes(field2.path)) {
   const described = /* @__PURE__ */ new Set();
@@ -23022,8 +23022,8 @@ function recordLocked(store, operation, input, plan, env, cwd, started) {
     unknownRules,
     evidenceCwd
   );
-  const file = join9(work, "findings.jsonl");
-  const findings = existsSync6(file) ? readFileSync9(file, "utf8").split("\n").filter((line) => line.trim()) : [];
+  const file2 = join9(work, "findings.jsonl");
+  const findings = existsSync6(file2) ? readFileSync9(file2, "utf8").split("\n").filter((line) => line.trim()) : [];
   const staged = findings.flatMap((line) => {
     try {
       return [JSON.parse(line)];
@@ -26849,14 +26849,14 @@ function readEvidence(store, runId, { file: name2, kind }, allowed2) {
   };
 }
 function storeEvidence(store, runId, testId, assertionId, files3, operationId, stepId = null) {
-  return files3.map((file) => {
-    const sha256 = digest(file.bytes);
+  return files3.map((file2) => {
+    const sha256 = digest(file2.bytes);
     execute(
       store,
       "INSERT OR IGNORE INTO blobs (sha256, size, bytes) VALUES (?, ?, ?)",
       sha256,
-      file.bytes.length,
-      file.bytes
+      file2.bytes.length,
+      file2.bytes
     );
     const id2 = ulid();
     execute(
@@ -26866,9 +26866,9 @@ function storeEvidence(store, runId, testId, assertionId, files3, operationId, s
       runId,
       testId,
       assertionId,
-      file.kind,
-      file.name,
-      file.mediaType,
+      file2.kind,
+      file2.name,
+      file2.mediaType,
       sha256,
       operationId,
       stepId,
@@ -26882,24 +26882,24 @@ function evidenceFiles(store, runId, name2, specs = [], environment) {
   const files3 = specs.map(
     (spec2) => "file" in spec2 ? readEvidence(store, runId, spec2, allowed2) : textEvidence(spec2, name2, allowed2)
   );
-  const paths = files3.flatMap((file) => file.path ?? []);
+  const paths = files3.flatMap((file2) => file2.path ?? []);
   requireWellFormed(new Set(paths).size === paths.length, "An evidence file is listed twice");
   return files3;
 }
 function* textAttachments(files3) {
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  for (const file of files3) {
-    if (!file.mediaType.startsWith("text/") && !["application/json", "application/xml"].includes(file.mediaType))
+  for (const file2 of files3) {
+    if (!file2.mediaType.startsWith("text/") && !["application/json", "application/xml"].includes(file2.mediaType))
       continue;
     try {
-      yield decoder.decode(file.bytes);
+      yield decoder.decode(file2.bytes);
     } catch {
       continue;
     }
   }
 }
 function removeFiles(files3) {
-  for (const file of files3) if (file.path) rmSync6(file.path, { force: true });
+  for (const file2 of files3) if (file2.path) rmSync6(file2.path, { force: true });
 }
 function optionalText(value2, name2) {
   return value2 === void 0 ? null : requireText(value2, name2);
@@ -28845,9 +28845,9 @@ function sessionExplorerLive(events, item, now) {
   const outcomeAction = outcome2 && own.slice(0, own.indexOf(outcome2)).findLast((event2) => event2.step === "action");
   const state = !last ? null : last.step === "action" ? "given" : last.step === "started" ? "running" : last.status === "operational_error" ? "failed" : "ended";
   const files3 = events.filter((event2) => event2.explorer === item.explorer && event2.step === "files").flatMap(
-    (event2) => event2.detail.files.map((file) => ({
+    (event2) => event2.detail.files.map((file2) => ({
       phase: String(event2.detail.phase),
-      name: file.name
+      name: file2.name
     }))
   );
   const busy = state === "given" || state === "running";
@@ -28893,9 +28893,9 @@ function explorerLive(store, explorationId, events, item, running3, now) {
   const until = endedAt ? Date.parse(endedAt) : pausedAt ? Date.parse(pausedAt) : running3 ? now : null;
   const activity = own.findLast((event2) => typeof event2.detail.activity === "string" && event2.detail.activity);
   const files3 = own.filter((event2) => event2.step === "files").flatMap(
-    (event2) => event2.detail.files.map((file) => ({
+    (event2) => event2.detail.files.map((file2) => ({
       phase: String(event2.detail.phase),
-      name: file.name
+      name: file2.name
     }))
   );
   return {
@@ -32280,7 +32280,7 @@ function keepWorkFiles(store, actor, explorationId, explorer, phase) {
     return existsSync8(path) ? [{ name: name2, bytes: readFileSync11(path) }] : [];
   });
   if (!files3.length) return;
-  const input = { explorer, phase, files: files3.map((file) => file.name) };
+  const input = { explorer, phase, files: files3.map((file2) => file2.name) };
   write(store, { actor, command: "explore files", subject: explorationId, input }, (operationId, at3) => {
     const saved = files3.map(({ name: name2, bytes }) => ({ name: name2, ...saveBlob(store, bytes) }));
     addEvent(
@@ -33959,12 +33959,12 @@ function explorationReport(store, explorationId) {
     observations: own.filter((entry2) => entry2.kind === "observation").length,
     observationEntries: own.filter((entry2) => entry2.kind === "observation"),
     files: explorationEvents(store, explorationId).filter((item) => item.step === "files").flatMap(
-      (item) => item.detail.files.map((file) => ({
+      (item) => item.detail.files.map((file2) => ({
         explorer: item.explorer,
         phase: item.detail.phase,
-        ...file,
+        ...file2,
         text: Buffer.from(
-          one(store, "SELECT bytes FROM blobs WHERE sha256 = ?", file.sha256).bytes
+          one(store, "SELECT bytes FROM blobs WHERE sha256 = ?", file2.sha256).bytes
         ).toString("utf8")
       }))
     )
@@ -34382,13 +34382,13 @@ function testerAction(store, explorationId, explorer, due, phase, mark) {
   const own = phase.events.filter((item) => item.explorer === explorer);
   const agent = agentOf(explorationEvents(store, explorationId), explorer);
   const answer2 = `${folder}/entries.json`;
-  const action2 = (step, file, text3, extra, answered = false) => ({
+  const action2 = (step, file2, text3, extra, answered = false) => ({
     action: step === "study" ? "start" : "message",
     explorer,
     name: explorer,
     step,
     to: step === "study" ? testerAgent : agent,
-    task: `${folder}/${file}`,
+    task: `${folder}/${file2}`,
     ...answered ? { answer: answer2 } : {},
     text: `${text3}
 
@@ -34460,13 +34460,13 @@ function rulesAction(store, explorationId, round, phase) {
   const folder = `${workFolder(explorationId)}/rules`;
   const answer2 = `${folder}/answer.json`;
   const own = phase.events.filter((item) => ownerOf(item) === "rules");
-  const action2 = (file, text3) => ({
+  const action2 = (file2, text3) => ({
     action: round === "rules" ? "start" : "message",
     explorer: null,
     name: "rules",
     step: "rules",
     to: round === "rules" ? clerkAgent : agentOf(own, "rules"),
-    task: `${folder}/${file}`,
+    task: `${folder}/${file2}`,
     answer: answer2,
     text: text3,
     extra: { round }
@@ -34483,13 +34483,13 @@ function mergeAction(store, explorationId, round, phase) {
   const answer2 = `${folder}/answer.json`;
   const own = phase.events.filter((item) => ownerOf(item) === "merge");
   const last = own.findLast((item) => item.step === "merge-round");
-  const action2 = (file, text3, extra) => ({
+  const action2 = (file2, text3, extra) => ({
     action: round === "merge" ? "start" : "message",
     explorer: null,
     name: "merge",
     step: "merge",
     to: round === "merge" ? clerkAgent : agentOf(own, "merge"),
-    task: `${folder}/${file}`,
+    task: `${folder}/${file2}`,
     answer: answer2,
     text: text3,
     extra: { round, ...extra }
@@ -34511,13 +34511,13 @@ function verifyAction(store, explorationId, round, phase, mark) {
   const folder = `${workFolder(explorationId)}/verify`;
   const answer2 = `${folder}/answer.json`;
   const own = phase.events.filter((item) => ownerOf(item) === "verify");
-  const action2 = (file, text3, extra) => ({
+  const action2 = (file2, text3, extra) => ({
     action: round === "verify" ? "start" : "message",
     explorer: null,
     name: "verify",
     step: "verify",
     to: round === "verify" ? testerAgent : agentOf(own, "verify"),
-    task: `${folder}/${file}`,
+    task: `${folder}/${file2}`,
     answer: answer2,
     text: `${text3}
 
@@ -34781,7 +34781,7 @@ function claimSession(store, actor, workId, host) {
       }
     );
   } catch (error) {
-    for (const file of made) rmSync9(file, { force: true });
+    for (const file2 of made) rmSync9(file2, { force: true });
     throw error;
   }
 }
@@ -36039,25 +36039,25 @@ function schemaFiles() {
     return parsed;
   };
 }
-function inlineSchema(value2, file, read) {
-  if (Array.isArray(value2)) return value2.map((entry2) => inlineSchema(entry2, file, read));
+function inlineSchema(value2, file2, read) {
+  if (Array.isArray(value2)) return value2.map((entry2) => inlineSchema(entry2, file2, read));
   if (!value2 || typeof value2 !== "object") return value2;
   const node = value2;
   if (node.$ref) {
     const [path, pointer] = node.$ref.split("#");
-    const nextFile = path || file;
+    const nextFile = path || file2;
     let target = read(nextFile);
     for (const key2 of (pointer ?? "").split("/").filter(Boolean)) target = target[key2];
     return inlineSchema(target, nextFile, read);
   }
   return Object.fromEntries(
-    Object.entries(value2).filter(([key2]) => !["$id", "$schema", "definitions"].includes(key2)).map(([key2, entry2]) => [key2, inlineSchema(entry2, file, read)])
+    Object.entries(value2).filter(([key2]) => !["$id", "$schema", "definitions"].includes(key2)).map(([key2, entry2]) => [key2, inlineSchema(entry2, file2, read)])
   );
 }
 function actionToolDefinitions(env = process.env) {
-  const file = "actions.schema.json";
+  const file2 = "actions.schema.json";
   const read = schemaFiles();
-  return Object.entries(read(file).properties ?? {}).flatMap(([key2, schema]) => {
+  return Object.entries(read(file2).properties ?? {}).flatMap(([key2, schema]) => {
     const name2 = key2;
     if (!allowed(name2, env)) return [];
     const { description, ...input } = schema;
@@ -36065,7 +36065,7 @@ function actionToolDefinitions(env = process.env) {
       {
         name: toolName(name2),
         description: description ?? name2,
-        inputSchema: inlineSchema(input, file, read)
+        inputSchema: inlineSchema(input, file2, read)
       }
     ];
   });
@@ -40674,19 +40674,19 @@ function processAlive(pid) {
 function runnerOf(workspace2, workId, state) {
   if (state.state !== "requested") return null;
   const path = markerPath(workspace2, workId, state.attempt);
-  const file = statSync5(path, { throwIfNoEntry: false });
-  if (!file) return null;
+  const file2 = statSync5(path, { throwIfNoEntry: false });
+  if (!file2) return null;
   let pid = null;
   try {
     pid = JSON.parse(readFileSync15(path, "utf8")).pid;
   } catch {
   }
-  const old = Date.now() - file.mtimeMs > strandedSeconds * 1e3;
+  const old = Date.now() - file2.mtimeMs > strandedSeconds * 1e3;
   const stranded = pid === null ? old : !processAlive(pid);
   return {
     attempt: state.attempt,
     pid,
-    startedAt: file.mtime.toISOString(),
+    startedAt: file2.mtime.toISOString(),
     state: stranded ? "stranded" : "starting",
     recovery: `checkmate work run ${workId}`
   };
@@ -40853,8 +40853,8 @@ function endClaimProcesses(store, workId, claim3, runnerFinished = false) {
   if (!ended) return none4;
   if (!runnerFinished && oracleReporting(store, workId, claim3)) return none4;
   const keep = openFences(store, workId).some((fence3) => fence3.claim === claim3);
-  const file = join20(ownedFolder(store.workspace), `${workId}.${claim3}`);
-  return { ...none4, ...endOwned(file, void 0, void 0, keep) };
+  const file2 = join20(ownedFolder(store.workspace), `${workId}.${claim3}`);
+  return { ...none4, ...endOwned(file2, void 0, void 0, keep) };
 }
 function openFences(store, workId) {
   const claims = all(
@@ -42008,12 +42008,12 @@ function requireUnnamedSources(workspace2, sources2, objective) {
   }
   for (const [origin2, text3] of mentions) {
     for (const match of text3.matchAll(/[A-Za-z0-9_./-]+\.(?:md|txt|json|csv|ya?ml|feature|html)\b/g)) {
-      const file = match[0].replace(/^\.\//, "");
-      if (named.has(file) || !existsSync12(join22(workspace2, file)) || file === origin2) continue;
-      const all2 = [...sources2, file];
+      const file2 = match[0].replace(/^\.\//, "");
+      if (named.has(file2) || !existsSync12(join22(workspace2, file2)) || file2 === origin2) continue;
+      const all2 = [...sources2, file2];
       requireWellFormed(
         false,
-        `${origin2} refers to ${file}, which exists and was not named as a source. The plan would be built from ${sources2.join(", ") || "no source"} only.`,
+        `${origin2} refers to ${file2}, which exists and was not named as a source. The plan would be built from ${sources2.join(", ") || "no source"} only.`,
         `Open the plan again with every source: checkmate plan open <planId> --target <target>@<revision> ${all2.map((item) => `--source ${item}`).join(" ")}.`
       );
     }
@@ -44915,9 +44915,9 @@ async function recoverPiCosts(store, env) {
   const folder = env.PI_CODING_AGENT_SESSION_DIR ? expand(env.PI_CODING_AGENT_SESSION_DIR) : join24(agent, "sessions", project);
   const files3 = await readdir(folder, { withFileTypes: true }).catch(() => []);
   const paths = /* @__PURE__ */ new Map();
-  for (const file of files3) {
-    const id2 = /_([0-9a-f-]{36})\.jsonl$/i.exec(file.name)?.[1];
-    if (file.isFile() && id2) paths.set(id2, join24(folder, file.name));
+  for (const file2 of files3) {
+    const id2 = /_([0-9a-f-]{36})\.jsonl$/i.exec(file2.name)?.[1];
+    if (file2.isFile() && id2) paths.set(id2, join24(folder, file2.name));
   }
   const sessions = /* @__PURE__ */ new Map();
   function load(id2) {
@@ -45392,15 +45392,83 @@ function heading({ title: title2, sub = null, crumbs, meta = "", actions: action
 // plugin/src/ui/evidence.ts
 var imageTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 var htmlType = "text/html";
-var textTypes = ["text/plain", "text/markdown", "application/json", "application/xml", "text/csv"];
-var inlineLimit = 64 * 1024;
+var inlineCap = { lines: 200, chars: 64 * 1024 };
+var sniffBytes = 8192;
+var videoTypes = {
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  ogv: "video/ogg"
+};
 function size(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
-function shownAsText(mediaType, bytes) {
-  return textTypes.includes(mediaType) && bytes <= inlineLimit;
+function textFile(name2, text3) {
+  return { name: name2, mediaType: "text/plain", size: 0, href: null, bytes: () => new TextEncoder().encode(text3) };
+}
+function extensionOf(name2) {
+  const dot = name2.lastIndexOf(".");
+  return dot > 0 ? name2.slice(dot + 1).toLowerCase() : "";
+}
+function startsWith(bytes, prefix2, at3 = 0) {
+  return prefix2.every((byte, index2) => bytes[at3 + index2] === byte);
+}
+function imageType(bytes, mediaType) {
+  if (startsWith(bytes, [137, 80, 78, 71])) return "image/png";
+  if (startsWith(bytes, [255, 216, 255])) return "image/jpeg";
+  if (startsWith(bytes, [71, 73, 70, 56])) return "image/gif";
+  if (startsWith(bytes, [82, 73, 70, 70]) && startsWith(bytes, [87, 69, 66, 80], 8))
+    return "image/webp";
+  return imageTypes.includes(mediaType) ? mediaType : null;
+}
+function videoType(bytes, name2, mediaType) {
+  if (startsWith(bytes, [26, 69, 223, 163])) return "video/webm";
+  if (startsWith(bytes, [102, 116, 121, 112], 4))
+    return startsWith(bytes, [113, 116], 8) ? "video/quicktime" : "video/mp4";
+  if (mediaType.startsWith("video/")) return mediaType;
+  return videoTypes[extensionOf(name2)] ?? null;
+}
+function controlBytes(bytes) {
+  let count3 = 0;
+  for (const byte of bytes) if (byte < 7 || byte > 13 && byte < 32 && byte !== 27) count3++;
+  return count3;
+}
+function textOf2(bytes) {
+  if (startsWith(bytes, [255, 254])) return new TextDecoder("utf-16le").decode(bytes);
+  if (startsWith(bytes, [254, 255])) return new TextDecoder("utf-16be").decode(bytes);
+  const head = bytes.subarray(0, sniffBytes);
+  if (head.includes(0) || controlBytes(head) * 100 > head.length) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+function binaryLabel(name2) {
+  const extension = extensionOf(name2);
+  return extension ? `${extension.toUpperCase()} file` : "Binary file";
+}
+function lookOf(name2, mediaType, bytes) {
+  if (!bytes.length) return { kind: "empty", label: "Empty file" };
+  const image2 = imageType(bytes, mediaType);
+  if (image2) return { kind: "image", label: "Image", type: image2 };
+  const text3 = textOf2(bytes);
+  const video = text3 === null ? videoType(bytes, name2, mediaType) : null;
+  if (video) return { kind: "video", label: "Video", type: video };
+  if (text3 === null) return { kind: "binary", label: binaryLabel(name2) };
+  if (mediaType === htmlType || ["html", "htm"].includes(extensionOf(name2)))
+    return { kind: "html", label: "HTML", text: text3 };
+  return { kind: "text", label: "Text", text: text3 };
+}
+function excerpt3(text3, cap) {
+  const all2 = text3.split("\n");
+  const total = all2.length - (text3.endsWith("\n") ? 1 : 0);
+  const cut3 = all2.slice(0, cap.lines).join("\n").slice(0, cap.chars);
+  if (cut3.length >= text3.length - (text3.endsWith("\n") ? 1 : 0)) return { text: text3, lines: total, total };
+  return { text: cut3, lines: cut3.split("\n").length, total };
 }
 
 // plugin/src/ui/components/notice.ts
@@ -45914,41 +45982,41 @@ function undoNotice() {
 }
 
 // plugin/src/ui/components/evidence-viewer.ts
-function htmlPreview(file) {
-  if (!file.href || file.mediaType !== htmlType) return null;
+var fullCap = { lines: 5e3, chars: 1024 * 1024 };
+function htmlPreview(file2) {
+  if (!file2.href) return null;
   return html2`<iframe
 		class="e84-evidence__frame"
-		src="${file.href}?preview=1"
-		title="Preview of ${file.name}"
+		src="${file2.href}?preview=1"
+		title="Preview of ${file2.name}"
 		loading="lazy"
 		sandbox=""
 		referrerpolicy="no-referrer"
 	></iframe>`;
 }
-function kindOf(file) {
-  if (imageTypes.includes(file.mediaType)) return "Image";
-  if (file.mediaType === htmlType) return "HTML";
-  if (file.mediaType.startsWith("text/") || file.mediaType.endsWith("json") || file.mediaType.endsWith("xml"))
-    return "Text";
-  return "File";
+function lookOfFile(file2) {
+  return lookOf(file2.name, file2.mediaType, file2.bytes());
 }
-function download(file) {
-  if (!file.href) return "";
+function download(file2) {
+  if (!file2.href) return "";
   return formButton({
     label: "Download",
-    href: file.href,
+    href: file2.href,
     quiet: true,
-    attrs: { download: file.name, "aria-label": `Download ${file.name}` }
+    attrs: { download: file2.name, "aria-label": `Download ${file2.name}` }
   });
 }
-function bar(file, open = "") {
-  return html2`<figcaption class="e84-evidence__bar">
-		<span class="e84-evidence__title"
-			><span class="e84-evidence__name e84-ell" title="${file.name}">${file.name}</span
-			>${file.size ? html2`<span class="e84-evidence__size">${size(file.size)}</span>` : ""}</span
-		>
-		<span class="e84-evidence__acts">${open}${download(file)}</span>
-	</figcaption>`;
+function openerAttrs(file2, look3, supports) {
+  return {
+    "data-view": look3.kind,
+    "data-name": file2.name,
+    "data-src": file2.href ?? "",
+    "data-kind": look3.label,
+    "data-size": file2.size ? size(file2.size) : "",
+    "data-type": look3.kind === "video" || look3.kind === "image" ? look3.type : "",
+    "data-supports": supports,
+    "aria-label": `View ${file2.name}`
+  };
 }
 function viewLink(opener, content, label = `View ${opener.name}`, extra = "") {
   return html2`<a
@@ -45961,51 +46029,64 @@ function viewLink(opener, content, label = `View ${opener.name}`, extra = "") {
 		>${content}</a
 	>`;
 }
-function figure2(file, body2, open = "") {
-  return html2`<figure class="e84-evidence">
-		${bar(file, open)}
-		<div class="e84-evidence__body">${body2}</div>
+function cutNote(part, more) {
+  if (part.lines === part.total) return "";
+  return html2`<p class="e84-evidence__cut" data-evidence-cut>
+		Showing the first ${part.lines} of ${part.total} lines. ${more}
+	</p>`;
+}
+function binaryNote(file2, look3) {
+  return html2`<p class="e84-evidence__none">
+		${look3.label}${file2.size ? ` \xB7 ${size(file2.size)}` : ""}. Checkmate does not preview a binary file.
+	</p>`;
+}
+function tileBody(file2, look3, open) {
+  if (look3.kind === "empty") return html2`<p class="e84-evidence__none">Empty file</p>`;
+  if (look3.kind === "image")
+    return html2`<a class="e84-evidence__shot" href="${file2.href ?? "#"}" ${attributes(open)} tabindex="-1">
+			<img src="${file2.href ?? ""}" alt="Evidence ${file2.name}" loading="lazy" data-ev-image />
+			<span class="e84-evidence__none" hidden>This image cannot be shown.</span>
+		</a>`;
+  if (look3.kind === "video")
+    return html2`<a class="e84-evidence__shot" href="${file2.href ?? "#"}" ${attributes(open)} tabindex="-1">
+			<video src="${file2.href ?? ""}#t=0.1" preload="metadata" muted playsinline data-ev-video></video>
+			<span class="e84-evidence__play" aria-hidden="true">▶</span>
+		</a>`;
+  if (look3.kind === "html") return htmlPreview(file2) ?? binaryNote(file2, look3);
+  if (look3.kind === "text") {
+    const part = excerpt3(look3.text, inlineCap);
+    const source = !file2.href && part.lines < part.total ? html2`<template data-view-source>${excerpt3(look3.text, fullCap).text}</template>` : "";
+    const whole = part.lines === part.total ? html2`data-view-source` : "";
+    return html2`<pre class="e84-code__pre e84-evidence__text" tabindex="-1" ${whole}>${part.text}</pre>
+			${cutNote(part, "View shows more.")}${source}`;
+  }
+  return binaryNote(file2, look3);
+}
+function evidenceItem(file2, supports = "") {
+  const look3 = lookOfFile(file2);
+  const open = openerAttrs(file2, look3, supports);
+  const view = look3.kind === "empty" ? "" : formButton({ label: "View", href: file2.href ?? "#", quiet: true, attrs: open });
+  return html2`<figure
+		class="e84-evidence"
+		tabindex="-1"
+		data-row
+		data-evidence
+		data-key="evidence:${file2.href ?? `${supports}:${file2.name}`}"
+		data-label="${file2.name}"
+	>
+		<figcaption class="e84-evidence__bar">
+			<span class="e84-evidence__title"
+				><span class="e84-evidence__name e84-ell" title="${file2.name}">${file2.name}</span
+				><span class="e84-evidence__size">${look3.label}${file2.size ? ` \xB7 ${size(file2.size)}` : ""}</span></span
+			>
+			<span class="e84-evidence__acts">${view}${download(file2)}</span>
+		</figcaption>
+		<div class="e84-evidence__body">${tileBody(file2, look3, open)}</div>
 	</figure>`;
 }
-function textOpener(file) {
-  if (!file.href) return "";
-  return viewLink(
-    { name: file.name, kind: "text", page: file.href, src: file.href },
-    "View",
-    void 0,
-    "e84-btn e84-btn--quiet"
-  );
-}
-function evidenceItem(file) {
-  if (file.size === 0) return figure2(file, html2`<p class="e84-evidence__none">Empty file</p>`);
-  if (file.href && imageTypes.includes(file.mediaType))
-    return figure2(
-      file,
-      html2`<a
-				class="e84-evidence__shot"
-				href="${file.href}"
-				data-view="image"
-				data-name="${file.name}"
-				data-src="${file.href}"
-				aria-label="View ${file.name}"
-			>
-				<img src="${file.href}" alt="Evidence ${file.name}" loading="lazy" data-ev-image />
-				<span class="e84-evidence__none" hidden>This image cannot be shown.</span>
-			</a>`
-    );
-  const frame2 = htmlPreview(file);
-  if (frame2) return figure2(file, frame2);
-  if (file.text && (!file.href || shownAsText(file.mediaType, file.size)))
-    return figure2(
-      file,
-      html2`<pre class="e84-code__pre e84-evidence__text" tabindex="0" data-view-source>${file.text()}</pre>`,
-      textOpener(file)
-    );
-  return figure2(file, html2`<p class="e84-evidence__none">No preview for this file type.</p>`);
-}
-function evidenceList(files3, none4 = "") {
+function evidenceList({ files: files3, supports = "", none: none4 = "" }) {
   if (!files3.length) return none4 ? html2`<p class="e84-evidence__none">${none4}</p>` : "";
-  return html2`<div class="e84-evidence-list">${files3.map(evidenceItem)}</div>`;
+  return html2`<div class="e84-evidence-list">${files3.map((file2) => evidenceItem(file2, supports))}</div>`;
 }
 function zoomButton(glyph2, zoom, label, title2) {
   return formButton({
@@ -46020,10 +46101,13 @@ var evidenceOverlay = html2`<div
 	hidden
 	role="dialog"
 	aria-modal="true"
-	aria-label="Evidence viewer"
+	aria-labelledby="viewer-name"
 >
 	<div class="e84-evidence__bar">
-		<span class="e84-evidence__name" data-viewer-name></span>
+		<span class="e84-evidence__head">
+			<span class="e84-evidence__name" id="viewer-name" data-viewer-name></span>
+			<span class="e84-evidence__size" data-viewer-meta></span>
+		</span>
 		<span class="e84-evidence__acts">
 			<span class="e84-evidence__tools" data-viewer-tools="image">
 				${zoomButton("-", "out", "Zoom out", "Zoom out (-)")}
@@ -46038,13 +46122,20 @@ var evidenceOverlay = html2`<div
 				></span>
 				Wrap lines ${key({ name: "w" })}</label
 			>
+			${formButton({ label: html2`${key({ name: "\u2191", spoken: false })} Previous`, quiet: true, attrs: { type: "button", "data-viewer-step": "-1", "aria-label": "Previous evidence" } })}
+			${formButton({ label: html2`${key({ name: "\u2193", spoken: false })} Next`, quiet: true, attrs: { type: "button", "data-viewer-step": "1", "aria-label": "Next evidence" } })}
 			${formButton({ label: "Download", href: "#", quiet: true, attrs: { "data-viewer-download": true, download: true } })}
 			${formButton({ label: html2`${key({ name: "Esc" })} Close`, quiet: true, attrs: { type: "button", "data-viewer-close": true } })}
 		</span>
 	</div>
-	<div class="e84-evidence__stage" data-viewer-body>
+	<p class="e84-evidence__supports" data-viewer-supports hidden></p>
+	<div class="e84-evidence__stage" data-viewer-body tabindex="0">
 		<img data-viewer-image alt="" hidden />
-		<pre class="e84-code__pre e84-evidence__text" data-viewer-text tabindex="0" hidden></pre>
+		<video data-viewer-video controls preload="metadata" hidden></video>
+		<div class="e84-evidence__full" data-viewer-full hidden>
+			<pre class="e84-code__pre e84-evidence__text" data-viewer-text></pre>
+			<p class="e84-evidence__cut" data-viewer-cut hidden></p>
+		</div>
 		<div class="e84-evidence__note" data-viewer-note hidden>
 			<p data-viewer-message></p>
 			${formButton({ label: "Download", href: "#", attrs: { "data-viewer-note-download": true, download: true } })}
@@ -46055,18 +46146,18 @@ function evidenceFiles2({ files: files3, base: base2, current: current2, inViewe
   if (!files3.length) return html2`<p class="e84-evidence__none">The replicant gave no evidence.</p>`;
   return html2`<div class="e84-files" role="listbox" aria-label="Evidence">
 		${files3.map(
-    (file, index2) => html2`<a
+    (file2, index2) => html2`<a
 					class="e84-file${current2 === index2 ? " is-sel" : ""}"
 					role="option"
 					aria-selected="${current2 === index2 ? "true" : "false"}"
 					tabindex="-1"
 					href="${`${base2}&file=${index2}`}"
-					${viewer ? html2`data-vfile="${index2}"` : html2`data-sub data-href="${`${base2}&file=${index2}`}"`}
-					data-label="${file.name}"
+					${viewer ? html2`data-vfile="${index2}"` : html2`id="file-${index2}" data-sub data-href="${`${base2}&file=${index2}`}"`}
+					data-label="${file2.name}"
 					><span class="e84-file__n">${index2 + 1}</span
-					><span class="e84-file__name e84-ell" title="${file.name}">${file.name}</span
-					><span class="e84-file__size">${file.size ? size(file.size) : ""}</span
-					><span class="e84-file__kind">${kindOf(file)}</span
+					><span class="e84-file__name e84-ell" title="${file2.name}">${file2.name}</span
+					><span class="e84-file__size">${file2.size ? size(file2.size) : ""}</span
+					><span class="e84-file__kind">${lookOfFile(file2).label}</span
 					><span class="e84-file__open"
 						>${viewer ? "" : html2`${key({ name: "\u21B5", spoken: false })} View`}</span
 					></a
@@ -46074,17 +46165,31 @@ function evidenceFiles2({ files: files3, base: base2, current: current2, inViewe
   )}
 	</div>`;
 }
-function evidencePreview({ file }) {
-  if (file.size === 0 && file.href) return html2`<p class="e84-evidence__none">Empty file.</p>`;
-  if (file.href && imageTypes.includes(file.mediaType))
-    return html2`<img class="e84-evidence__img" src="${file.href}" alt="Evidence ${file.name}" data-ev-image /><span
-				class="e84-evidence__none"
-				hidden
-				>This image cannot be shown.</span
-			>`;
-  if (file.text && (!file.href || shownAsText(file.mediaType, file.size)))
-    return html2`<pre class="e84-code__pre e84-evidence__text" tabindex="0">${file.text()}</pre>`;
-  return htmlPreview(file) ?? html2`<p class="e84-evidence__none">No preview for this file type.</p>`;
+function evidencePreview({ file: file2 }) {
+  const look3 = lookOfFile(file2);
+  if (look3.kind === "empty") return html2`<p class="e84-evidence__none">Empty file.</p>`;
+  if (look3.kind === "image")
+    return html2`<img
+				class="e84-evidence__img"
+				src="${file2.href ?? ""}"
+				alt="Evidence ${file2.name}"
+				data-ev-image
+			/><span class="e84-evidence__none" hidden>This image cannot be shown.</span>`;
+  if (look3.kind === "video")
+    return html2`<video
+			class="e84-evidence__video"
+			src="${file2.href ?? ""}"
+			controls
+			preload="metadata"
+			aria-label="Evidence ${file2.name}"
+		></video>`;
+  if (look3.kind === "html") return htmlPreview(file2) ?? binaryNote(file2, look3);
+  if (look3.kind === "text") {
+    const part = excerpt3(look3.text, fullCap);
+    return html2`<pre class="e84-code__pre e84-evidence__text" tabindex="0">${part.text}</pre>
+			${cutNote(part, "Download the file to see all of it.")}`;
+  }
+  return binaryNote(file2, look3);
 }
 
 // plugin/src/ui/components/find-palette.ts
@@ -46490,7 +46595,7 @@ function layout(context2, page2) {
 				</div>
 				<div class="e84-sr" aria-live="polite" data-announcer></div>
 				${undoNotice()} ${keysHelp()} ${findPalette({ harness: context2.harness })} ${confirmDialog()}
-				${deleteDialog()} ${page2.viewer ? evidenceOverlay : ""}
+				${deleteDialog()} ${evidenceOverlay}
 			</body>
 		</html>`;
 }
@@ -46528,9 +46633,9 @@ async function withUiStartupLock(workspace2, run2) {
 }
 function uiMarker(workspace2) {
   try {
-    const file = JSON.parse(readFileSync18(uiFilePath(workspace2), "utf8"));
-    if (Number.isInteger(file.port) && file.port > 0 && file.port <= 65535 && Number.isSafeInteger(file.pid) && file.pid > 0)
-      return file;
+    const file2 = JSON.parse(readFileSync18(uiFilePath(workspace2), "utf8"));
+    if (Number.isInteger(file2.port) && file2.port > 0 && file2.port <= 65535 && Number.isSafeInteger(file2.pid) && file2.pid > 0)
+      return file2;
   } catch {
   }
   return null;
@@ -57305,21 +57410,18 @@ function questionsList(planId, questions) {
 }
 function claimEvidenceFiles(store, planId, claim3) {
   return claim3.evidence.map((item, index2) => {
-    if ("text" in item)
-      return {
-        name: "What the replicant saw",
-        mediaType: "text/plain",
-        size: 0,
-        href: null,
-        text: () => item.text
-      };
+    if ("text" in item) return textFile("What the replicant saw", item.text);
     const href = `/explorations/${claim3.explorationId}/claims/${claim3.id}/evidence/${index2}`;
-    const file = claimEvidence(store, planId, claim3.id, index2);
-    return { ...file, href, text: () => new TextDecoder().decode(file.bytes) };
+    const file2 = claimEvidence(store, planId, claim3.id, index2);
+    return { name: file2.name, mediaType: file2.mediaType, size: file2.size, href, bytes: () => file2.bytes };
   });
 }
 function claimEvidenceList2(store, planId, claim3) {
-  return evidenceList(claimEvidenceFiles(store, planId, claim3), "The replicant gave no evidence.");
+  return evidenceList({
+    files: claimEvidenceFiles(store, planId, claim3),
+    supports: `${claim3.id} ${claim3.actual}`,
+    none: "The replicant gave no evidence."
+  });
 }
 function dataLine(reason, data) {
   return html2`${reason ?? "No reason is recorded."}
@@ -57704,11 +57806,11 @@ function phaseNote(state) {
   return phaseNotes[state] ?? "No reason is recorded.";
 }
 function foundFiles(store, live, entry2) {
-  return entry2.evidence.map((file) => {
-    if (file.text !== null) return { ...file, href: null, text: () => file.text };
-    const href = `/explorations/${live.explorationId}/entries/${entry2.id}/evidence/${file.index}`;
-    const text3 = shownAsText(file.mediaType, file.size) ? () => new TextDecoder().decode(entryEvidence(store, live.explorationId, entry2.id, file.index).bytes) : null;
-    return { ...file, href, text: text3 };
+  return entry2.evidence.map((file2) => {
+    if (file2.text !== null) return textFile(file2.name, file2.text);
+    const href = `/explorations/${live.explorationId}/entries/${entry2.id}/evidence/${file2.index}`;
+    const bytes = () => entryEvidence(store, live.explorationId, entry2.id, file2.index).bytes;
+    return { name: file2.name, mediaType: file2.mediaType, size: file2.size, href, bytes };
   });
 }
 function foundLink(live, entry2) {
@@ -57735,7 +57837,7 @@ function foundRow(store, live, entry2) {
 			· ${marker2}
 		</div>
 		<p class="e84-found__text">${entry2.text}</p>
-		${evidenceList(foundFiles(store, live, entry2))}
+		${evidenceList({ files: foundFiles(store, live, entry2), supports: `${entry2.id} ${entry2.text}` })}
 	</li>`;
 }
 function subHeading(id2, title2, count3) {
@@ -57757,11 +57859,11 @@ function rawSection(store, live, entries2) {
 	</section>`;
 }
 function fileOpeners(live, item) {
-  return item.files.map((file) => {
-    const page2 = `/explorations/${live.explorationId}/explorers/${item.explorer}/${file.phase}/${file.name}`;
+  return item.files.map((file2) => {
+    const page2 = `/explorations/${live.explorationId}/explorers/${item.explorer}/${file2.phase}/${file2.name}`;
     return {
-      label: `${file.name}${file.phase === "test" ? "" : ` (${file.phase})`}`,
-      opener: { name: `${item.explorer} \xB7 ${file.name}`, kind: "text", page: page2, src: `${page2}?download=1` }
+      label: `${file2.name}${file2.phase === "test" ? "" : ` (${file2.phase})`}`,
+      opener: { name: `${item.explorer} \xB7 ${file2.name}`, kind: "text", page: page2, src: `${page2}?download=1` }
     };
   });
 }
@@ -57771,27 +57873,28 @@ function savedFiles(store, live, item) {
 			${live.running ? "The files show when the explorer ends." : "The record keeps no file of this explorer."}
 		</p>`;
   const texts2 = explorationReport(store, live.explorationId).files;
-  return evidenceList(
-    item.files.map((file) => {
-      const page2 = `/explorations/${live.explorationId}/explorers/${item.explorer}/${file.phase}/${file.name}`;
+  return evidenceList({
+    supports: `Explorer ${item.explorer}`,
+    files: item.files.map((file2) => {
+      const page2 = `/explorations/${live.explorationId}/explorers/${item.explorer}/${file2.phase}/${file2.name}`;
       const saved = texts2.find(
-        (entry2) => entry2.explorer === item.explorer && entry2.phase === file.phase && entry2.name === file.name
+        (entry2) => entry2.explorer === item.explorer && entry2.phase === file2.phase && entry2.name === file2.name
       );
       return {
-        name: `${file.name}${file.phase === "test" ? "" : ` (${file.phase})`}`,
+        name: `${file2.name}${file2.phase === "test" ? "" : ` (${file2.phase})`}`,
         mediaType: "text/markdown",
         size: saved?.size ?? 0,
         href: `${page2}?download=1`,
-        text: () => saved?.text ?? ""
+        bytes: () => new TextEncoder().encode(saved?.text ?? "")
       };
     })
-  );
+  });
 }
 function summaryDetail(store, live, options5) {
   const merged = live.state === "completed" || live.claims.length + live.questions.length > 0;
   const files3 = live.explorers.flatMap(
     (item) => fileOpeners(live, item).map(
-      (file) => html2`<li>${item.explorer}: ${viewLink(file.opener, file.label, void 0, "")}</li>`
+      (file2) => html2`<li>${item.explorer}: ${viewLink(file2.opener, file2.label, void 0, "")}</li>`
     )
   );
   return html2`${options5} ${rawSection(store, live, live.unmerged)}
@@ -58022,7 +58125,6 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
   );
   const detail = explorer ? explorerDetail(store, live, explorer) : phase ? phaseDetail(live, phase) : summaryDetail(store, live, runOptions(live, run2, others));
   return {
-    viewer: true,
     title: label ? `${explorationId} \xB7 ${label}` : `${title2} \xB7 ${explorationId}`,
     frame: `${live.planId}\\${title2}${label ? `\\${label}` : ""}`,
     section: "home",
@@ -58075,14 +58177,14 @@ function explorationPage(store, context2, explorationId, params = new URLSearchP
   };
 }
 function explorerFile(store, explorationId, explorer, phase, name2) {
-  const file = explorationReport(store, explorationId).files.find(
+  const file2 = explorationReport(store, explorationId).files.find(
     (item) => item.explorer === explorer && item.phase === phase && item.name === name2
   );
-  if (!file) throw new Error(`Unknown file ${name2} of ${explorer} in ${explorationId}`);
-  return file;
+  if (!file2) throw new Error(`Unknown file ${name2} of ${explorer} in ${explorationId}`);
+  return file2;
 }
 function explorerFilePage(store, explorationId, explorer, phase, name2) {
-  const file = explorerFile(store, explorationId, explorer, phase, name2);
+  const file2 = explorerFile(store, explorationId, explorer, phase, name2);
   return {
     title: `${explorationId} \xB7 ${explorer} \xB7 ${name2}`,
     section: "home",
@@ -58094,11 +58196,11 @@ function explorerFilePage(store, explorationId, explorer, phase, name2) {
     subjects: [`exploration:${explorationId}`],
     body: html2`${heading({ title: html2`${explorationId} · ${explorer} · ${name2}`, sub: `Saved in the record after the ${phase} turn.` })}
 			<p>
-				<a href="/explorations/${explorationId}">Exploration ${explorationId}</a> · ${plural(file.size, "byte")}
+				<a href="/explorations/${explorationId}">Exploration ${explorationId}</a> · ${plural(file2.size, "byte")}
 			</p>
 			<section class="e84-code" aria-label="${name2}">
 				<div class="e84-code__bar"><span>${name2}</span></div>
-				<pre class="e84-code__pre e84-code__pre--wrap" tabindex="0">${file.text}</pre>
+				<pre class="e84-code__pre e84-code__pre--wrap" tabindex="0">${file2.text}</pre>
 			</section>`
   };
 }
@@ -60580,11 +60682,11 @@ function runFiles(store, items2) {
     mediaType: item.mediaType,
     size: item.size,
     href: `/evidence/${item.id}`,
-    text: shownAsText(item.mediaType, item.size) ? () => new TextDecoder().decode(evidenceBytes(store, item.id).bytes) : null
+    bytes: () => evidenceBytes(store, item.id).bytes
   }));
 }
-function runEvidence2(store, items2) {
-  return evidenceList(runFiles(store, items2));
+function runEvidence2(store, items2, supports) {
+  return evidenceList({ files: runFiles(store, items2), supports });
 }
 function tone(result) {
   if (result === "failed") return " e84-run-check--failed";
@@ -60639,7 +60741,7 @@ function assertionRow(store, detail, test, assertion) {
 			<div class="e84-run-check__body">
 				${assertion.reason ? html2`<p class="e84-run-check__reason"><strong>Reason</strong> ${assertion.reason}</p>` : ""}
 				<p class="e84-muted e84-note">${words2(assertion.checkKind)} · ${words2(assertion.result)}</p>
-				${runEvidence2(store, assertion.evidence)}
+				${runEvidence2(store, assertion.evidence, `${shownId(test, assertion)} ${assertion.check}`)}
 			</div>
 		</details>
 	</li>`;
@@ -60692,7 +60794,7 @@ function testCard2(store, detail, test) {
 		${hasMetadata(test.metadata) ? html2`<p class="e84-note">${metadataList(test.metadata)}</p>` : ""}
 		${test.reason ? html2`<p class="e84-note">${test.reason}</p>` : ""}
 		${test.evidence.length ? html2`${sectionHeading({ title: "Evidence", count: test.evidence.length })}
-					${runEvidence2(store, test.evidence)}` : ""}
+					${runEvidence2(store, test.evidence, `${test.testId} ${test.title}`)}` : ""}
 		${sectionHeading({ title: "Checks", count: test.assertions.length })} ${testShape(store, detail, test)}
 	</article>`;
 }
@@ -60760,7 +60862,8 @@ function findingCard(store, detail, finding) {
 			${sectionHeading({ title: "Evidence", count: finding.evidenceIds.length })}
 			${runEvidence2(
     store,
-    evidence2.filter((item) => finding.evidenceIds.includes(item.id))
+    evidence2.filter((item) => finding.evidenceIds.includes(item.id)),
+    `${finding.id} ${finding.title}`
   )}
 		</div>
 	</article>`;
@@ -61139,7 +61242,6 @@ function runPage(store, context2, runId, params = new URLSearchParams(), state =
 								${sectionHeading({ title: "Cleanup and attempts", id: "cleanup" })} ${cleanup(detail)}
 							</section>` : runSections(detail, selected2);
   return {
-    viewer: true,
     title: label ? `${runId} \xB7 ${label}` : runId,
     frame: label ? `Runs\\${runId}\\${label}` : `Runs\\${runId}`,
     section: "runs",
@@ -61424,13 +61526,13 @@ function evidenceViewer(store, review, item, view, index2) {
 			${evidenceFiles2({ files: files3, base: base2, current: shown3, inViewer: true })}
 			<div class="e84-viewer__figures">
 				${files3.map(
-    (file, n) => html2`<figure class="e84-viewer__shot" data-vfig="${n}" ${n === shown3 ? "" : html2`hidden`}>
-							${evidencePreview({ file })}
+    (file2, n) => html2`<figure class="e84-viewer__shot" data-vfig="${n}" ${n === shown3 ? "" : html2`hidden`}>
+							${evidencePreview({ file: file2 })}
 							<figcaption class="e84-viewer__caption">
-								<span class="e84-ell" title="${file.name}"
-									>${file.name}${file.size ? ` \xB7 ${size(file.size)}` : ""}</span
+								<span class="e84-ell" title="${file2.name}"
+									>${file2.name}${file2.size ? ` \xB7 ${size(file2.size)}` : ""}</span
 								>
-								${file.href ? button({ label: "Download", href: file.href, attrs: { download: file.name } }) : ""}
+								${file2.href ? button({ label: "Download", href: file2.href, attrs: { download: file2.name } }) : ""}
 							</figcaption>
 						</figure>`
   )}
@@ -61751,8 +61853,8 @@ function reviewPage(store, context2, planId, params, refusal = null, notice2 = n
 					<h2 id="refused-answer">Answer for ${refusal.subject}</h2>
 					${messages(refusal.state)}${keptText(refusal.state)}
 				</section>` : "";
-  const file = params.get("file");
-  const record2 = item ? file !== null && /^[0-9]{1,3}$/.test(file) && item.claim ? evidenceViewer(store, review, item, current2, Number(file)) : recordDrawer(store, context2, review, item, current2, refusal) : "";
+  const file2 = params.get("file");
+  const record2 = item ? file2 !== null && /^[0-9]{1,3}$/.test(file2) && item.claim ? evidenceViewer(store, review, item, current2, Number(file2)) : recordDrawer(store, context2, review, item, current2, refusal) : "";
   const cost = planCost(store, planId);
   const references2 = planRequest(store, planId).request.references ?? [];
   const panels = views2.map(
@@ -62693,24 +62795,28 @@ var examples12 = [
 
 // plugin/src/ui/components/evidence-viewer.catalogue.ts
 var pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+function file(name2, mediaType, content, href = null) {
+  const bytes = typeof content === "string" ? new TextEncoder().encode(content) : new Uint8Array(content);
+  return { name: name2, mediaType, size: bytes.length, href, bytes: () => bytes };
+}
+var pixelBytes = [...Buffer.from(pixel.slice(pixel.indexOf(",") + 1), "base64")];
+var longLog = Array.from({ length: 240 }, (_, line) => `GET /api/items/${line} 200`).join("\n");
 var files2 = [
-  { name: "T1-account.png", mediaType: "image/png", size: 68, href: pixel, text: null },
-  {
-    name: "console.log",
-    mediaType: "text/plain",
-    size: 24,
-    href: null,
-    text: () => "GET /account 200\nGET /api 500"
-  },
-  { name: "trace.zip", mediaType: "application/zip", size: 2048, href: null, text: null }
+  file("T1-account.png", "image/png", pixelBytes, pixel),
+  textFile("console.log", "GET /account 200\nGET /api 500"),
+  file("quote.yaml", "application/octet-stream", "total: 220\ncurrency: PLN\ncredit: 20\n"),
+  file("server.log", "text/plain", longLog),
+  file("checkout.webm", "application/octet-stream", [26, 69, 223, 163, 159, 66, 134, 129]),
+  file("trace.zip", "application/zip", [80, 75, 3, 4, 20, 0, 0, 0, 8, 0]),
+  file("empty.txt", "text/plain", "")
 ];
 var examples13 = [
   ["evidenceFiles in a drawer", evidenceFiles2({ files: files2, base: "#", current: null })],
   ["evidenceFiles in the viewer, second chosen", evidenceFiles2({ files: files2, base: "#", current: 1, inViewer: true })],
   ["evidenceFiles empty", evidenceFiles2({ files: [], base: "#", current: null })],
-  ...files2.map((file) => [`evidencePreview ${file.mediaType}`, evidencePreview({ file })]),
-  ["evidenceList", evidenceList(files2)],
-  ["evidenceList empty", evidenceList([], "The replicant gave no evidence.")],
+  ...files2.map((each) => [`evidencePreview ${each.name}`, evidencePreview({ file: each })]),
+  ["evidenceList", evidenceList({ files: files2, supports: "T2.A4 totalPLN equals 240." })],
+  ["evidenceList empty", evidenceList({ files: [], none: "The replicant gave no evidence." })],
   ["evidenceOverlay (hidden until a file is opened)", evidenceOverlay]
 ];
 
@@ -63683,10 +63789,10 @@ function recipeHeading(name2, purpose, badge) {
 		${badge}
 	</header>`;
 }
-function invalidRecipePage(workspace2, file) {
+function invalidRecipePage(workspace2, file2) {
   const { invalid, error } = readCatalog(workspace2);
-  if (error) return catalogFailure(file, error);
-  const item = invalid.find((candidate) => fileName2(candidate.path) === file);
+  if (error) return catalogFailure(file2, error);
+  const item = invalid.find((candidate) => fileName2(candidate.path) === file2);
   if (!item) return null;
   const body2 = frame({
     title: `Recipe ${item.name}`,
@@ -63702,7 +63808,7 @@ function invalidRecipePage(workspace2, file) {
 			</dl>
 			${allRecipes()}`
   });
-  return settingsPage("/settings/recipes", file, ["recipes"], body2);
+  return settingsPage("/settings/recipes", file2, ["recipes"], body2);
 }
 function recipeDetail(entry2) {
   const { recipe, jsonText } = entry2;
@@ -63912,12 +64018,12 @@ var documentTypes = {
 var themes = ["crt", "contrast"];
 var effectsChoices = ["auto", "on", "off"];
 var maxForm = 256 * 1024;
-function directory(candidates, file) {
+function directory(candidates, file2) {
   for (const candidate of candidates) {
     const path = fileURLToPath2(new URL(candidate, import.meta.url));
-    if (existsSync13(path + file)) return path;
+    if (existsSync13(path + file2)) return path;
   }
-  throw new Error(`Checkmate UI files are missing: ${file} not found in ${candidates.join(", ")}`);
+  throw new Error(`Checkmate UI files are missing: ${file2} not found in ${candidates.join(", ")}`);
 }
 function assets() {
   const files3 = directory(["./assets/", "../src/ui/assets/", "../plugin/src/ui/assets/"], "favicon.svg");
@@ -64092,8 +64198,8 @@ data: ${matched.join(",") || "*"}
   const recipeFiles2 = () => {
     try {
       return readdirSync7(recipeFolder).sort().map((name2) => {
-        const file = statSync7(join28(recipeFolder, name2), { throwIfNoEntry: false });
-        return `${name2}:${file?.size}:${file?.mtimeMs}`;
+        const file2 = statSync7(join28(recipeFolder, name2), { throwIfNoEntry: false });
+        return `${name2}:${file2?.size}:${file2?.mtimeMs}`;
       }).join(",");
     } catch {
       return "";
@@ -64197,8 +64303,10 @@ data: ${matched.join(",") || "*"}
         "X-Frame-Options": "SAMEORIGIN"
       });
     }
-    const inline2 = imageTypes.includes(evidence2.mediaType) || evidence2.mediaType === "text/plain";
-    send(request3.res, 200, evidence2.mediaType, evidence2.bytes, {
+    const look3 = lookOf(evidence2.name, evidence2.mediaType, evidence2.bytes);
+    const inline2 = look3.kind === "image" || look3.kind === "video" || look3.kind === "text";
+    const served = look3.kind === "image" || look3.kind === "video" ? look3.type : look3.kind === "text" ? "text/plain; charset=utf-8" : evidence2.mediaType;
+    send(request3.res, 200, served, evidence2.bytes, {
       "Content-Disposition": `${inline2 ? "inline" : "attachment"}; ${attachmentName(evidence2.name)}`,
       "Cache-Control": "private, max-age=31536000, immutable"
     });
@@ -64293,10 +64401,10 @@ data: ${matched.join(",") || "*"}
     if (pathname === "/settings/targets") return render(request3, targetsPage(store, shown3));
     if (pathname === "/settings/recipes") return render(request3, recipesPage(options5.workspace));
     if (pathname === "/settings/invalid-recipes") {
-      const file2 = searchParams.get("file") ?? "";
-      const page2 = invalidRecipePage(options5.workspace, file2);
+      const file3 = searchParams.get("file") ?? "";
+      const page2 = invalidRecipePage(options5.workspace, file3);
       if (!page2)
-        return errorPage(request3, 404, "Recipe not found", `Checkmate has no invalid recipe file ${file2}.`);
+        return errorPage(request3, 404, "Recipe not found", `Checkmate has no invalid recipe file ${file3}.`);
       return render(request3, page2);
     }
     const recipe = routes.recipe.exec(pathname);
@@ -64377,13 +64485,13 @@ data: ${matched.join(",") || "*"}
     }
     const exploration2 = routes.exploration.exec(pathname);
     if (exploration2) return render(request3, explorationPage(store, shown3, exploration2[1], searchParams));
-    const file = routes.explorerFile.exec(pathname);
-    if (file && searchParams.has("download")) {
-      const [, explorationId, explorer, phase, name2] = file;
+    const file2 = routes.explorerFile.exec(pathname);
+    if (file2 && searchParams.has("download")) {
+      const [, explorationId, explorer, phase, name2] = file2;
       const saved = explorerFile(store, explorationId, explorer, phase, name2);
       return download2(request3, saved.text, "md", `${explorationId}-${explorer}-${name2}`);
     }
-    if (file) return render(request3, explorerFilePage(store, file[1], file[2], file[3], file[4]));
+    if (file2) return render(request3, explorerFilePage(store, file2[1], file2[2], file2[3], file2[4]));
     const explorationExport = routes.explorationExport.exec(pathname);
     if (explorationExport) {
       const [, explorationId, format3] = explorationExport;
@@ -66617,11 +66725,11 @@ function piDeclarations(env, cwd) {
     ["global", join29(agentDirectory, "settings.json")],
     ["project", join29(cwd, ".pi", "settings.json")]
   ];
-  return files3.flatMap(([scope, file]) => {
-    if (!existsSync14(file)) return [];
+  return files3.flatMap(([scope, file2]) => {
+    if (!existsSync14(file2)) return [];
     let packages;
     try {
-      packages = JSON.parse(readFileSync20(file, "utf8")).packages;
+      packages = JSON.parse(readFileSync20(file2, "utf8")).packages;
     } catch {
       return [];
     }
@@ -66629,8 +66737,8 @@ function piDeclarations(env, cwd) {
     return packages.map((entry2) => typeof entry2 === "string" ? entry2 : entry2?.source).filter((source) => typeof source === "string" && /checkmate/i.test(source)).map((source) => ({ scope, source }));
   });
 }
-function packageRootOf(file) {
-  let folder = dirname5(file);
+function packageRootOf(file2) {
+  let folder = dirname5(file2);
   while (!existsSync14(join29(folder, "package.json")) && dirname5(folder) !== folder) folder = dirname5(folder);
   return folder;
 }
@@ -68678,7 +68786,7 @@ var commands = {
           ...report3.criteria.map((criterion) => [criterion.id, "criterion", criterion.text]),
           ...report3.observationEntries.map((entry2) => [entry2.id, "observation", entry2.saw ?? ""]),
           ...report3.notes.filter((entry2) => entry2.area !== "Unchecked").map((entry2) => [entry2.id, "note", entry2.text]),
-          ...report3.files.map((file) => [file.explorer, "file", file.phase, file.name, `${file.size} bytes`])
+          ...report3.files.map((file2) => [file2.explorer, "file", file2.phase, file2.name, `${file2.size} bytes`])
         ]
       };
     }
@@ -69323,14 +69431,14 @@ function testLines(test) {
   ];
 }
 function observedValue(args) {
-  const file = value(args, "observed-file");
-  if (file === void 0) return value(args, "observed");
+  const file2 = value(args, "observed-file");
+  if (file2 === void 0) return value(args, "observed");
   requireWellFormed(
     value(args, "observed") === void 0,
     "Give either --observed or --observed-file, not both.",
     "Use --observed-file when the value holds a dollar sign or a backtick."
   );
-  return readFileSync21(file, "utf8").replace(/\r?\n$/, "");
+  return readFileSync21(file2, "utf8").replace(/\r?\n$/, "");
 }
 function printPlan(reply2) {
   const facts2 = { sha256: short3(reply2.data.sha256) };

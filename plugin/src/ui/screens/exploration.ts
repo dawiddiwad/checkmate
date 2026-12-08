@@ -38,7 +38,7 @@ import { downloadMenu } from '../components/menu.ts'
 import { notice } from '../components/notice.ts'
 import { crumbBar, heading } from '../components/page-heading.ts'
 import { markGlyph, markKindOf, settledWord, statusMark, statusWord, wordMark } from '../components/status-mark.ts'
-import { shownAsText } from '../evidence.ts'
+import { textFile } from '../evidence.ts'
 import {
 	actorField,
 	emptyState,
@@ -161,22 +161,19 @@ export function questionsList(planId: string, questions: Question[]) {
 
 export function claimEvidenceFiles(store: Store, planId: string, claim: Claim): EvidenceFile[] {
 	return claim.evidence.map((item, index) => {
-		if ('text' in item)
-			return {
-				name: 'What the replicant saw',
-				mediaType: 'text/plain',
-				size: 0,
-				href: null,
-				text: () => item.text,
-			}
+		if ('text' in item) return textFile('What the replicant saw', item.text)
 		const href = `/explorations/${claim.explorationId}/claims/${claim.id}/evidence/${index}`
 		const file = claimEvidence(store, planId, claim.id, index)
-		return { ...file, href, text: () => new TextDecoder().decode(file.bytes) }
+		return { name: file.name, mediaType: file.mediaType, size: file.size, href, bytes: () => file.bytes }
 	})
 }
 
 export function claimEvidenceList(store: Store, planId: string, claim: Claim) {
-	return evidenceList(claimEvidenceFiles(store, planId, claim), 'The replicant gave no evidence.')
+	return evidenceList({
+		files: claimEvidenceFiles(store, planId, claim),
+		supports: `${claim.id} ${claim.actual}`,
+		none: 'The replicant gave no evidence.',
+	})
 }
 
 function dataLine(reason: string | null, data: string[]) {
@@ -636,12 +633,10 @@ function phaseNote(state: string) {
 
 function foundFiles(store: Store, live: Live, entry: Found): EvidenceFile[] {
 	return entry.evidence.map((file) => {
-		if (file.text !== null) return { ...file, href: null, text: () => file.text! }
+		if (file.text !== null) return textFile(file.name, file.text)
 		const href = `/explorations/${live.explorationId}/entries/${entry.id}/evidence/${file.index}`
-		const text = shownAsText(file.mediaType, file.size)
-			? () => new TextDecoder().decode(entryEvidence(store, live.explorationId, entry.id, file.index).bytes)
-			: null
-		return { ...file, href, text }
+		const bytes = () => entryEvidence(store, live.explorationId, entry.id, file.index).bytes
+		return { name: file.name, mediaType: file.mediaType, size: file.size, href, bytes }
 	})
 }
 
@@ -672,7 +667,7 @@ function foundRow(store: Store, live: Live, entry: Found) {
 			· ${marker}
 		</div>
 		<p class="e84-found__text">${entry.text}</p>
-		${evidenceList(foundFiles(store, live, entry))}
+		${evidenceList({ files: foundFiles(store, live, entry), supports: `${entry.id} ${entry.text}` })}
 	</li>`
 }
 
@@ -712,8 +707,9 @@ function savedFiles(store: Store, live: Live, item: LiveExplorer) {
 			${live.running ? 'The files show when the explorer ends.' : 'The record keeps no file of this explorer.'}
 		</p>`
 	const texts = explorationReport(store, live.explorationId).files
-	return evidenceList(
-		item.files.map((file) => {
+	return evidenceList({
+		supports: `Explorer ${item.explorer}`,
+		files: item.files.map((file) => {
 			const page = `/explorations/${live.explorationId}/explorers/${item.explorer}/${file.phase}/${file.name}`
 			const saved = texts.find(
 				(entry) => entry.explorer === item.explorer && entry.phase === file.phase && entry.name === file.name
@@ -723,10 +719,10 @@ function savedFiles(store: Store, live: Live, item: LiveExplorer) {
 				mediaType: 'text/markdown',
 				size: saved?.size ?? 0,
 				href: `${page}?download=1`,
-				text: () => saved?.text ?? '',
+				bytes: () => new TextEncoder().encode(saved?.text ?? ''),
 			}
-		})
-	)
+		}),
+	})
 }
 
 function summaryDetail(store: Store, live: Live, options: Html | '') {
@@ -1028,7 +1024,6 @@ export function explorationPage(
 			? phaseDetail(live, phase)
 			: summaryDetail(store, live, runOptions(live, run, others))
 	return {
-		viewer: true,
 		title: label ? `${explorationId} · ${label}` : `${title} · ${explorationId}`,
 		frame: `${live.planId}\\${title}${label ? `\\${label}` : ''}`,
 		section: 'home',

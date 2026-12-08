@@ -589,5 +589,23 @@
 		"name": "Retry a failed browser start and reopen a closed session once",
 		"status": "covered",
 		"test": "The launcher retries a failed browser start and reopens a closed session once"
+	},
+	{
+		"number": 98,
+		"name": "Open the full view of the evidence of a defect from the keyboard and return to the same row",
+		"status": "covered",
+		"test": "Open the full view of the evidence of a defect from the keyboard and return to the same row"
+	},
+	{
+		"number": 99,
+		"name": "YAML, txt, and text with no extension render as text inline and in the full view",
+		"status": "covered",
+		"test": "YAML, txt, and text with no extension render as text inline and in the full view"
+	},
+	{
+		"number": 100,
+		"name": "A binary file is never previewed, and a video shows a player",
+		"status": "covered",
+		"test": "A binary file is never previewed, and a video shows a player"
 	}
 ]

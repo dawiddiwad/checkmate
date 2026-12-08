@@ -137,7 +137,7 @@ import { claudeMissing, runningCount } from './activity.ts'
 import { answerDefaults, bulkProblem, claimDefaults } from './bulk.ts'
 import { formButton } from './components/button.ts'
 import { heading } from './components/page-heading.ts'
-import { htmlType, imageTypes } from './evidence.ts'
+import { htmlType, lookOf } from './evidence.ts'
 import { emptyState, setupRow, setupSide } from './forms.ts'
 import { createHooks, sameSecret } from './hooks.ts'
 import { createWorkApi } from './work-api.ts'
@@ -610,8 +610,15 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				'X-Frame-Options': 'SAMEORIGIN',
 			})
 		}
-		const inline = imageTypes.includes(evidence.mediaType) || evidence.mediaType === 'text/plain'
-		send(request.res, 200, evidence.mediaType, evidence.bytes, {
+		const look = lookOf(evidence.name, evidence.mediaType, evidence.bytes)
+		const inline = look.kind === 'image' || look.kind === 'video' || look.kind === 'text'
+		const served =
+			look.kind === 'image' || look.kind === 'video'
+				? look.type
+				: look.kind === 'text'
+					? 'text/plain; charset=utf-8'
+					: evidence.mediaType
+		send(request.res, 200, served, evidence.bytes, {
 			'Content-Disposition': `${inline ? 'inline' : 'attachment'}; ${attachmentName(evidence.name)}`,
 			'Cache-Control': 'private, max-age=31536000, immutable',
 		})

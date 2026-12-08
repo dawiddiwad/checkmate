@@ -143,45 +143,45 @@ The client sets these classes. A stylesheet reads them. Do not use them for a lo
 
 Each component is one function in `plugin/src/ui/components/<name>.ts`, with its rules in `<name>.css` and its catalogue examples in `<name>.catalogue.ts`.
 
-| Component      | Function                                       | Classes                                                             |
-| -------------- | ---------------------------------------------- | ------------------------------------------------------------------- |
-| Frame          | `frame`, `sectionHeading`                      | `e84-frame`, `e84-frame--single`, `e84-frame__title`, `e84-section` |
-| Status mark    | `statusMark`, `wordMark`, `statusCounts`       | `e84-status`, `e84-mark--*`, `e84-word`                             |
-| Board          | `boardCell`, `board`, `boardKey`, `resultCell` | `e84-board`, `e84-cell--*`, `e84-legend`                            |
-| Button         | `button`, `optionButton`, `formButton`         | `e84-btn`, `--primary`, `--needs-you`, `--danger`, `--quiet`        |
-| Key            | `key`                                          | `e84-key`, `e84-hint`, `e84-hints`                                  |
-| List row       | `listRow`, `groupHeader`, `listPageRow`        | `e84-list`, `e84-group`, `e84-row`, `e84-recipe`                    |
-| Plan row       | `planTile`, `newChangeTile`                    | `e84-planrow`, `e84-plan`                                           |
-| Metric         | `metrics`                                      | `e84-metric`, `e84-metric--hot`                                     |
-| Banner         | `blockingBanner`                               | `e84-banner`, `e84-banner--bar`                                     |
-| Notice         | `notice`                                       | `e84-notice`, `--info`, `--warn`, `--error`, `--toast`              |
-| Nav rail       | `navRail`, `railRow`                           | `e84-rail`, `e84-rail__item`                                        |
-| Status bar     | `statusBar`                                    | `e84-prompt`, `e84-fbar`, `e84-fkey`                                |
-| Brand          | `brand`, `logo`                                | `e84-brand`, `e84-logo`                                             |
-| Drawer         | `drawer`, `drawerHead`                         | `e84-drawer`, `e84-options`                                         |
-| Page heading   | `heading`, `crumbBar`                          | `e84-heading`, `e84-statline`, `e84-actions`, `e84-crumb`           |
-| Facts          | `facts`, `recordFacts`                         | `e84-facts`                                                         |
-| Field          | `field`, `textInput`, `textArea`               | `e84-field`, `e84-input`, `e84-setup`, `e84-toggle`, `e84-check`    |
-| Radio group    | `radioGroup`                                   | `e84-radios`, `e84-radio`                                           |
-| Data table     | `dataTable`, `tableRow`                        | `e84-table`, `e84-tablewrap`, `e84-filters`, `e84-pager`            |
-| Tabs           | `pageTabs`, `jumpLinks`                        | `e84-tabs`, `e84-tabs--bios`, `e84-tab`                             |
-| Fold           | `fold`                                         | `e84-fold`                                                          |
-| Empty state    | `emptyNotice`, `emptyLine`                     | `e84-empty`                                                         |
-| Menu           | `downloadMenu`                                 | `e84-menu`                                                          |
-| Find palette   | `findPalette`                                  | `e84-find`                                                          |
-| Confirm dialog | `confirmDialog`                                | `e84-dialog`, `e84-dialog--danger`                                  |
-| Keys help      | `keysHelp`                                     | `e84-dialog--keys`, `e84-keys`                                      |
-| Bulk bar       | `bulkBar`                                      | `e84-bulk`                                                          |
-| Evidence       | `evidenceFiles`, `evidencePreview`             | `e84-evidence`, `e84-files`, `e84-file`                             |
-| Chat turn      | `chatTurn`                                     | `e84-turn`, `e84-chatlist`, `e84-chatitem`                          |
-| Composer       | `composer`                                     | `e84-composer`                                                      |
-| Tester card    | `testerCard`, `timeline`                       | `e84-tcard`, `e84-phases`, `e84-timeline`, `e84-step`               |
-| Instance card  | `instanceCard`, `instanceCards`                | `e84-target`, `e84-instances`, `e84-instance`                       |
-| Reference chip | `referenceChip`, `referenceList`               | `e84-ref`, `e84-ref__link`, `e84-refs`                              |
-| Test steps     | `testSteps`                                    | `e84-steps`, `e84-steps__item`, `e84-steps__checks`                 |
-| List editor    | `listEditor`, `listItem`                       | `e84-list-ed`, `e84-list-ed__item`, `e84-list-ed__head`             |
-| Record row     | `recordRow`, `recordAction`, `recordForm`      | `e84-record-row`, `e84-edit`, `e84-edit__save`                      |
-| Delete dialog  | `deleteDialog`, `undoNotice`                   | `e84-dialog--danger`, `e84-delete`, `e84-undo`                      |
+| Component      | Function                                                              | Classes                                                             |
+| -------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Frame          | `frame`, `sectionHeading`                                             | `e84-frame`, `e84-frame--single`, `e84-frame__title`, `e84-section` |
+| Status mark    | `statusMark`, `wordMark`, `statusCounts`                              | `e84-status`, `e84-mark--*`, `e84-word`                             |
+| Board          | `boardCell`, `board`, `boardKey`, `resultCell`                        | `e84-board`, `e84-cell--*`, `e84-legend`                            |
+| Button         | `button`, `optionButton`, `formButton`                                | `e84-btn`, `--primary`, `--needs-you`, `--danger`, `--quiet`        |
+| Key            | `key`                                                                 | `e84-key`, `e84-hint`, `e84-hints`                                  |
+| List row       | `listRow`, `groupHeader`, `listPageRow`                               | `e84-list`, `e84-group`, `e84-row`, `e84-recipe`                    |
+| Plan row       | `planTile`, `newChangeTile`                                           | `e84-planrow`, `e84-plan`                                           |
+| Metric         | `metrics`                                                             | `e84-metric`, `e84-metric--hot`                                     |
+| Banner         | `blockingBanner`                                                      | `e84-banner`, `e84-banner--bar`                                     |
+| Notice         | `notice`                                                              | `e84-notice`, `--info`, `--warn`, `--error`, `--toast`              |
+| Nav rail       | `navRail`, `railRow`                                                  | `e84-rail`, `e84-rail__item`                                        |
+| Status bar     | `statusBar`                                                           | `e84-prompt`, `e84-fbar`, `e84-fkey`                                |
+| Brand          | `brand`, `logo`                                                       | `e84-brand`, `e84-logo`                                             |
+| Drawer         | `drawer`, `drawerHead`                                                | `e84-drawer`, `e84-options`                                         |
+| Page heading   | `heading`, `crumbBar`                                                 | `e84-heading`, `e84-statline`, `e84-actions`, `e84-crumb`           |
+| Facts          | `facts`, `recordFacts`                                                | `e84-facts`                                                         |
+| Field          | `field`, `textInput`, `textArea`                                      | `e84-field`, `e84-input`, `e84-setup`, `e84-toggle`, `e84-check`    |
+| Radio group    | `radioGroup`                                                          | `e84-radios`, `e84-radio`                                           |
+| Data table     | `dataTable`, `tableRow`                                               | `e84-table`, `e84-tablewrap`, `e84-filters`, `e84-pager`            |
+| Tabs           | `pageTabs`, `jumpLinks`                                               | `e84-tabs`, `e84-tabs--bios`, `e84-tab`                             |
+| Fold           | `fold`                                                                | `e84-fold`                                                          |
+| Empty state    | `emptyNotice`, `emptyLine`                                            | `e84-empty`                                                         |
+| Menu           | `downloadMenu`                                                        | `e84-menu`                                                          |
+| Find palette   | `findPalette`                                                         | `e84-find`                                                          |
+| Confirm dialog | `confirmDialog`                                                       | `e84-dialog`, `e84-dialog--danger`                                  |
+| Keys help      | `keysHelp`                                                            | `e84-dialog--keys`, `e84-keys`                                      |
+| Bulk bar       | `bulkBar`                                                             | `e84-bulk`                                                          |
+| Evidence       | `evidenceList`, `evidenceFiles`, `evidencePreview`, `evidenceOverlay` | `e84-evidence`, `e84-files`, `e84-file`                             |
+| Chat turn      | `chatTurn`                                                            | `e84-turn`, `e84-chatlist`, `e84-chatitem`                          |
+| Composer       | `composer`                                                            | `e84-composer`                                                      |
+| Tester card    | `testerCard`, `timeline`                                              | `e84-tcard`, `e84-phases`, `e84-timeline`, `e84-step`               |
+| Instance card  | `instanceCard`, `instanceCards`                                       | `e84-target`, `e84-instances`, `e84-instance`                       |
+| Reference chip | `referenceChip`, `referenceList`                                      | `e84-ref`, `e84-ref__link`, `e84-refs`                              |
+| Test steps     | `testSteps`                                                           | `e84-steps`, `e84-steps__item`, `e84-steps__checks`                 |
+| List editor    | `listEditor`, `listItem`                                              | `e84-list-ed`, `e84-list-ed__item`, `e84-list-ed__head`             |
+| Record row     | `recordRow`, `recordAction`, `recordForm`                             | `e84-record-row`, `e84-edit`, `e84-edit__save`                      |
+| Delete dialog  | `deleteDialog`, `undoNotice`                                          | `e84-dialog--danger`, `e84-delete`, `e84-undo`                      |
 
 ## Text
 
@@ -241,11 +241,26 @@ Every action has a key, shown in brackets before its word. The prompt line shows
 - On a page that waits for a decision, the decisions have the numbers. A number goes to the rationale when the decision needs one. Ctrl+Enter in the rationale goes to the numbered decisions.
 - A number never records a decision that needs a rationale without the rationale and a confirmation.
 - A closed section acts as a row: Right opens it, Left closes it, Enter opens or closes it, and Left on a closed section goes back.
+- Each evidence tile is a row. Enter or Right opens the full view of the file. In the full view, Up and Down, J and K, or N and P show the previous or next evidence of the page. Left or Esc closes the full view, and the highlight returns to the row of the evidence.
+
+## Evidence
+
+Checkmate reads the bytes of a file to choose how to show it. The file extension alone does not decide.
+
+| Kind   | Tile                                            | Full view                               |
+| ------ | ----------------------------------------------- | --------------------------------------- |
+| Text   | The first 200 lines, then a note with the count | The first 5000 lines, then a note       |
+| HTML   | The page in a sandboxed frame                   | The source as text                      |
+| Image  | The image                                       | The image with zoom                     |
+| Video  | The first frame with a play mark                | A player with controls                  |
+| Binary | The kind, the size, and Download                | The same note. Checkmate shows no bytes |
+
+Text is valid UTF-8, or UTF-16 with a byte order mark, with no NUL byte. A file with no extension or an unknown extension is text when its bytes are text.
 
 ## Accessibility
 
 - In the `crt` theme, text and background pairs meet a 4.5:1 contrast ratio. In the `contrast` theme, they meet 7:1. Control borders meet 3:1. `--rule-faint` is a decorative line and carries no information.
-- Every interactive element shows the dotted 2 px `--focus` ring on `:focus-visible`. Inside a fill, the ring is dark. Rows that the arrow keys move through (`[data-row]`, `[data-nav]`, `[data-sub]`, `[data-vfile]`) show `is-sel` instead. A section heading and a list item without a row style keep the focus ring.
+- Every interactive element shows the dotted 2 px `--focus` ring on `:focus-visible`. Inside a fill, the ring is dark. Rows that the arrow keys move through (`[data-row]`, `[data-nav]`, `[data-sub]`, `[data-vfile]`, and an evidence tile) show `is-sel` instead. A section heading and a list item without a row style keep the focus ring.
 - A status never relies on colour alone. It always has a glyph and a word.
 - The stylesheet draws the glyphs and the frame characters. A screen reader reads the words only.
 - The cursor can blink. The blink and the flicker stop under `prefers-reduced-motion`.

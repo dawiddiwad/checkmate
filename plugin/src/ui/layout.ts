@@ -48,7 +48,6 @@ export type Page = {
 	side?: Html
 	back?: string | null
 	address?: string
-	viewer?: boolean
 	drawer?: boolean
 }
 
@@ -106,7 +105,7 @@ export function layout(context: Context, page: Page) {
 				</div>
 				<div class="e84-sr" aria-live="polite" data-announcer></div>
 				${undoNotice()} ${keysHelp()} ${findPalette({ harness: context.harness })} ${confirmDialog()}
-				${deleteDialog()} ${page.viewer ? evidenceOverlay : ''}
+				${deleteDialog()} ${evidenceOverlay}
 			</body>
 		</html>`
 }

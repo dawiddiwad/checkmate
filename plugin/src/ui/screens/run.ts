@@ -17,7 +17,6 @@ import { notice } from '../components/notice.ts'
 import { crumbBar } from '../components/page-heading.ts'
 import { statusCounts, statusMark } from '../components/status-mark.ts'
 import { testSteps } from '../components/test-steps.ts'
-import { shownAsText } from '../evidence.ts'
 import { emptyState, heldNotice, recordPanel, returnFields, verdictPanel } from '../forms.ts'
 import { costText, hasMetadata, html, join, metadataList, plural, short, time, words } from '../html.ts'
 import { runStatus } from '../lists.ts'
@@ -35,14 +34,12 @@ function runFiles(store: Store, items: Evidence[]): EvidenceFile[] {
 		mediaType: item.mediaType,
 		size: item.size,
 		href: `/evidence/${item.id}`,
-		text: shownAsText(item.mediaType, item.size)
-			? () => new TextDecoder().decode(evidenceBytes(store, item.id).bytes)
-			: null,
+		bytes: () => evidenceBytes(store, item.id).bytes,
 	}))
 }
 
-function runEvidence(store: Store, items: Evidence[]) {
-	return evidenceList(runFiles(store, items))
+function runEvidence(store: Store, items: Evidence[], supports: string) {
+	return evidenceList({ files: runFiles(store, items), supports })
 }
 
 function tone(result: string | null) {
@@ -106,7 +103,7 @@ function assertionRow(store: Store, detail: Detail, test: RunTest, assertion: As
 			<div class="e84-run-check__body">
 				${assertion.reason ? html`<p class="e84-run-check__reason"><strong>Reason</strong> ${assertion.reason}</p>` : ''}
 				<p class="e84-muted e84-note">${words(assertion.checkKind)} · ${words(assertion.result)}</p>
-				${runEvidence(store, assertion.evidence)}
+				${runEvidence(store, assertion.evidence, `${shownId(test, assertion)} ${assertion.check}`)}
 			</div>
 		</details>
 	</li>`
@@ -168,7 +165,7 @@ function testCard(store: Store, detail: Detail, test: RunTest) {
 		${
 			test.evidence.length
 				? html`${sectionHeading({ title: 'Evidence', count: test.evidence.length })}
-					${runEvidence(store, test.evidence)}`
+					${runEvidence(store, test.evidence, `${test.testId} ${test.title}`)}`
 				: ''
 		}
 		${sectionHeading({ title: 'Checks', count: test.assertions.length })} ${testShape(store, detail, test)}
@@ -247,7 +244,8 @@ function findingCard(store: Store, detail: Detail, finding: Detail['findings'][n
 			${sectionHeading({ title: 'Evidence', count: finding.evidenceIds.length })}
 			${runEvidence(
 				store,
-				evidence.filter((item) => finding.evidenceIds.includes(item.id))
+				evidence.filter((item) => finding.evidenceIds.includes(item.id)),
+				`${finding.id} ${finding.title}`
 			)}
 		</div>
 	</article>`
@@ -728,7 +726,6 @@ export function runPage(
 							</section>`
 						: runSections(detail, selected)
 	return {
-		viewer: true,
 		title: label ? `${runId} · ${label}` : runId,
 		frame: label ? `Runs\\${runId}\\${label}` : `Runs\\${runId}`,
 		section: 'runs',

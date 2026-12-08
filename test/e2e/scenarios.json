@@ -571,5 +571,23 @@
 		"name": "Reorder the assertions of a test and of a step from the keyboard",
 		"status": "covered",
 		"test": "Reorder the assertions of a test and of a step from the keyboard"
+	},
+	{
+		"number": 95,
+		"name": "Publish exploration findings and unchecked checks after a tool error",
+		"status": "covered",
+		"test": "A failed exploration turn publishes findings on both sides of a tool error"
+	},
+	{
+		"number": 96,
+		"name": "Keep assertions and step outcomes after a tool error and run the next test",
+		"status": "covered",
+		"test": "An execute tool error preserves recorded assertions and runs the next test"
+	},
+	{
+		"number": 97,
+		"name": "Retry a failed browser start and reopen a closed session once",
+		"status": "covered",
+		"test": "The launcher retries a failed browser start and reopens a closed session once"
 	}
 ]

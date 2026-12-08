@@ -2,7 +2,7 @@
 // A Claude Code stand-in for the workers of qa.setup, qa.plan, qa.revise and qa.execute. QA_MODE picks what it does:
 // save (default), lie (says completed and saves nothing), explore (opens an exploration and logs a defect
 // before it saves), and sleep (writes its process ID to QA_PID and waits).
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { setInterval } from 'node:timers'
 
@@ -45,6 +45,40 @@ else if (role === 'setup') {
 	answer('completed')
 } else if (role === 'execute') {
 	const testId = process.env.CHECKMATE_TOOL_TEST
+	if (mode === 'tool-error' && testId === 'T1') {
+		cli(['run', 'check', subject, testId, 'A1', '--observed', '240', '--evidence', '-'], 'HTTP 200: 240')
+		cli(['run', 'check', subject, testId, 'A4', '--observed', '220', '--evidence', '-'], 'HTTP 200: 220')
+		cli(['run', 'close', subject, testId, '--step', 'read'])
+		const tool = spawnSync(
+			process.execPath,
+			['-e', 'console.error("Control is no longer available"); process.exit(1)'],
+			{ encoding: 'utf8' }
+		)
+		cli(
+			[
+				'run',
+				'close',
+				subject,
+				testId,
+				'--step',
+				'open',
+				'--outcome',
+				'error',
+				'--reason',
+				tool.stderr.trim(),
+				'--evidence',
+				'-',
+			],
+			tool.stderr
+		)
+		console.error(tool.stderr.trim())
+		process.exit(tool.status)
+	}
+	if (mode === 'browser-retry') {
+		const session = '-s=' + process.env.PLAYWRIGHT_CLI_SESSION
+		execFileSync('playwright-cli', [session, 'open', 'about:blank'])
+		execFileSync('playwright-cli', [session, 'snapshot'])
+	}
 	if (mode === 'step-environment') {
 		const config = JSON.parse(args[args.indexOf('--mcp-config') + 1])
 		appendFileSync(

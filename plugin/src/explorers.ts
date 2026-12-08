@@ -1,3 +1,4 @@
+import { browserToolEnv } from './browser-tool.ts'
 import { createRecordFolder, ownsRecordFolder } from './record-folders.ts'
 import type { Reply, Store } from './store.ts'
 import type { Actions, Exploration, Profile, Verification, WorkQaExplore } from './types.ts'
@@ -860,7 +861,7 @@ async function watchedTurns<T>(
 				childArgs(context, own, rules),
 				prompt,
 				store.workspace,
-				childEnv(env, work.extraEnv, hook, context, rules),
+				childEnv(env, { ...work.extraEnv, ...browserToolEnv(env) }, hook, context, rules),
 				launch.timeoutSeconds,
 				noteChild(store, actor, explorationId, explorer),
 				context.harness
@@ -872,6 +873,14 @@ async function watchedTurns<T>(
 	} finally {
 		watch.stop()
 	}
+}
+
+function exploreRecording(folder: string) {
+	return [
+		`Record each finding as soon as you have it. Append one Checkmate journal entry as a JSON object on one line in ${folder}/findings.jsonl. Include its kind and any evidence. Keep earlier lines.`,
+		'Use kind observation with saw for what you observed. Use kind note with text for a check you could not do.',
+		'If a tool blocks a check, use a note with area "Unchecked". Put the check and the tool message in its text. Continue with the checks you can do. For example, dismiss a blocking prompt or refresh the snapshot and look up the control again.',
+	].join('\n')
 }
 
 async function launchExplorers(
@@ -948,7 +957,7 @@ async function launchExplorers(
 					await turn(
 						contextForModel(tester, study.observedModels?.at(-1)),
 						['--resume', session],
-						brief.test,
+						`${brief.test}\n${exploreRecording(work.folder)}`,
 						'test'
 					),
 				]
@@ -1423,9 +1432,7 @@ async function driveExploration(store: Store, actor: string, work: ClaimedWork, 
 					actor,
 					work,
 					explorationId,
-					ended.filter(
-						(item) => item.calls.length === 2 && item.calls[1].failure?.[0] !== 'operational_error'
-					),
+					ended.filter((item) => item.calls.length === 2),
 					env
 				)
 			for (const { explorer } of ended) keepWorkFiles(store, actor, explorationId, explorer, 'test')
@@ -1442,7 +1449,7 @@ async function driveExploration(store: Store, actor: string, work: ClaimedWork, 
 		const ok = explorationEvents(store, explorationId).filter(
 			(item) => item.step === 'record' && item.status === 'completed'
 		).length
-		if (!ok) {
+		if (!ok && !workEntryCount(store, explorationId, work.workId)) {
 			keepToolFolders(store, explorationId)
 			const authentication = hostAuthentication(store, explorationId)
 			const reason = authentication
@@ -1779,12 +1786,12 @@ async function driveFollow(store: Store, actor: string, work: ClaimedWork, explo
 							turn(
 								tester,
 								['--resume', session],
-								followBrief(
+								`${followBrief(
 									plan.questions,
 									folder,
 									plan.seconds,
 									leaseRules(store, explorationId, explorerNames(launch.explorers).indexOf(explorer))
-								),
+								)}\n${exploreRecording(folder)}`,
 								'follow-up'
 							)
 					)
@@ -1810,12 +1817,12 @@ async function driveFollow(store: Store, actor: string, work: ClaimedWork, explo
 				},
 			})
 		}
-		const resumed = ended.filter((item) => item.call.failure?.[0] !== 'operational_error')
-		const recorded = (await recordExplorers(store, actor, work, explorationId, resumed, env)).filter(
+		const recorded = (await recordExplorers(store, actor, work, explorationId, ended, env)).filter(
 			(status) => status === 'completed'
 		).length
 		for (const { explorer } of ended) keepWorkFiles(store, actor, explorationId, explorer, phase)
-		if (recorded) {
+		const entries = workEntryCount(store, explorationId, work.workId)
+		if (recorded || entries) {
 			const review = {
 				...initial,
 				context: contextForEffort(
@@ -1835,12 +1842,10 @@ async function driveFollow(store: Store, actor: string, work: ClaimedWork, explo
 		const skipped = [
 			...sessions.flatMap((item) => (item.skipped ? [item.skipped] : [])),
 			...ended.flatMap((item) =>
-				item.call.failure?.[0] === 'operational_error'
-					? [`The session of ${item.explorer} could not resume: ${item.call.failure[1]}`]
-					: []
+				item.call.failure ? [`${item.explorer} could not finish the follow-up: ${item.call.failure[1]}`] : []
 			),
 		]
-		if (!recorded) {
+		if (!recorded && !entries) {
 			const reason = 'No explorer session of the follow-up was recorded.'
 			failWork(
 				store,
@@ -1858,9 +1863,7 @@ async function driveFollow(store: Store, actor: string, work: ClaimedWork, explo
 		exploredRevision(store, actor, explorationRow(store, explorationId).plan_id, explorationId)
 		const reply = {
 			skipped,
-			...(workEntryCount(store, explorationId, work.workId)
-				? {}
-				: { reason: 'The recorded sessions of the follow-up gave no entry.' }),
+			...(entries ? {} : { reason: 'The recorded sessions of the follow-up gave no entry.' }),
 		}
 		const finished = finishWork(store, actor, { token: work.token, reply })
 		if (finished.status === 'rejected')
@@ -2329,6 +2332,18 @@ export function explorationStatus(store: Store, explorationId: string) {
 			.filter((item) => ['merge', 'verify', 'follow', 'followed'].includes(item.step))
 			.map((item) => ({ step: item.step, status: item.status, detail: item.detail })),
 		doneHint: (done?.detail.hint ?? null) as string | null,
+		unchecked: [
+			...new Set(
+				events.flatMap(
+					(item) =>
+						((item.step === 'done'
+							? item.detail.unchecked
+							: item.step === 'followed'
+								? item.detail.skipped
+								: []) ?? []) as string[]
+				)
+			),
+		],
 		workFolder:
 			(['failed', 'stopped', 'interrupted'].includes(state) ||
 				['failed', 'stopped', 'interrupted'].includes(follow ?? '')) &&
@@ -2440,6 +2455,7 @@ export function explorationReport(store: Store, explorationId: string) {
 			.filter((entry) => entry.kind === 'note')
 			.map(({ id, text, area }) => ({ id, text: text!, area: area ?? null })),
 		observations: own.filter((entry) => entry.kind === 'observation').length,
+		observationEntries: own.filter((entry) => entry.kind === 'observation'),
 		files: explorationEvents(store, explorationId)
 			.filter((item) => item.step === 'files')
 			.flatMap((item) =>

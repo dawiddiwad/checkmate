@@ -449,6 +449,7 @@ function explorationLines(reply: Reply): Printed {
 		},
 		lines: [
 			...(status.next ?? []).map((command) => ['next', command]),
+			...(status.unchecked ?? []).map((reason) => ['unchecked', reason]),
 			...status.explorers.map((item) => [
 				item.explorer,
 				status.path === 'session' ? `agent=${item.session ?? '-'}` : (item.session ?? '-'),
@@ -503,6 +504,7 @@ function workLines(reply: Reply): Printed {
 			work: data.workId,
 			type: data.type,
 			state: data.state,
+			completion: data.completion,
 			cause: data.cause,
 			recorded: data.recorded,
 			route: data.route,
@@ -1644,7 +1646,11 @@ const commands: Record<string, Command> = {
 				context
 			),
 		print: (reply) => ({
-			facts: { coverage: reply.data.coverage, sha256: short(reply.data.sha256) },
+			facts: {
+				completion: reply.data.completion,
+				coverage: reply.data.coverage,
+				sha256: short(reply.data.sha256),
+			},
 			lines: Object.entries(reply.data.counts as Record<string, number>),
 		}),
 	},
@@ -2341,6 +2347,10 @@ const commands: Record<string, Command> = {
 						...(entry.saw ? [entry.saw] : []),
 					]),
 					...report.criteria.map((criterion) => [criterion.id, 'criterion', criterion.text]),
+					...report.observationEntries.map((entry) => [entry.id, 'observation', entry.saw ?? '']),
+					...report.notes
+						.filter((entry) => entry.area !== 'Unchecked')
+						.map((entry) => [entry.id, 'note', entry.text]),
 					...report.files.map((file) => [file.explorer, 'file', file.phase, file.name, `${file.size} bytes`]),
 				],
 			}

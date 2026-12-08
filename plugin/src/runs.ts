@@ -109,6 +109,7 @@ export type OutcomeRow = {
 	outcome: ResultTest['outcome']
 	reason: string | null
 	cause: string | null
+	tool_error: number | null
 }
 export type AssertionRow = {
 	test_id: string
@@ -372,7 +373,8 @@ export function requireRunResume(store: Store, runId: string, request: RunReques
 export function runOutcomes(store: Store, runId: string) {
 	const rows = all<OutcomeRow>(
 		store,
-		`SELECT o.*, CASE p.command WHEN 'run close' THEN json_extract(p.arguments, '$.cause') END AS cause
+		`SELECT o.*, CASE p.command WHEN 'run close' THEN json_extract(p.arguments, '$.cause') END AS cause,
+			p.command = 'run close' AND p.arguments ->> '$.outcome' = 'error' AS tool_error
 		FROM current_outcomes o JOIN outcomes history USING (run_id, test_id, attempt)
 		LEFT JOIN operations p ON p.id = o.operation_id WHERE o.run_id = ? ORDER BY history.rowid`,
 		runId
@@ -380,13 +382,18 @@ export function runOutcomes(store: Store, runId: string) {
 	return new Map(rows.map((row) => [row.test_id, row]))
 }
 
-type StepOutcome = 'passed' | 'failed' | 'blocked' | 'not_run'
-type StepOutcomeRow = { step_id: string; outcome: StepOutcome; reason: string | null; tool_error: number }
+type StepOutcome = 'passed' | 'failed' | 'blocked' | 'not_run' | 'error' | 'inconclusive'
+type StepOutcomeRow = { step_id: string; outcome: StepOutcome; reason: string | null }
 
 export function runStepOutcomes(store: Store, runId: string, testId: string) {
 	const rows = all<StepOutcomeRow>(
 		store,
-		`SELECT s.* FROM run_step_outcomes s JOIN run_test_attempts a USING (run_id, test_id, attempt)
+		`SELECT s.step_id, s.reason, CASE
+			WHEN s.tool_error = 0 THEN s.outcome
+			WHEN p.response ->> '$.data.outcome' = 'inconclusive' THEN 'inconclusive'
+			ELSE 'error' END AS outcome
+		FROM run_step_outcomes s JOIN run_test_attempts a USING (run_id, test_id, attempt)
+		LEFT JOIN operations p ON p.id = s.operation_id
 		WHERE s.run_id = ? AND s.test_id = ?`,
 		runId,
 		testId
@@ -401,9 +408,9 @@ function recordStepOutcome(
 	testId: string,
 	stepId: string,
 	outcome: StepOutcome,
-	reason: string | null,
-	toolError = false
+	reason: string | null
 ) {
+	const toolError = outcome === 'error' || outcome === 'inconclusive'
 	execute(
 		store,
 		'INSERT INTO run_step_outcomes (run_id, test_id, step_id, attempt, outcome, reason, tool_error, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -411,7 +418,7 @@ function recordStepOutcome(
 		testId,
 		stepId,
 		currentAttempt(store, runId),
-		outcome,
+		toolError ? 'failed' : outcome,
 		reason,
 		Number(toolError),
 		operationId
@@ -1082,36 +1089,40 @@ export function closeTest(store: Store, actor: string | undefined, input: CloseI
 			? runStepOutcomes(store, input.runId, test.id)
 			: new Map<string, StepOutcomeRow>()
 		requireCondition(!step || !closedSteps.has(step.id), `Step ${test.id}.${input.stepId} is already closed.`)
+		const stepError = [...closedSteps.values()].find((row) => row.outcome === 'error')
 		const assertions = step ? (step.assertions ?? []) : input.outcome ? testAssertions(test) : test.assertions
 		const recorded = assertions.flatMap((assertion) => results.get(`${test.id}.${assertion.id}`) ?? [])
+		const failedAssertion =
+			!step && testAssertions(test).some(({ id }) => results.get(`${test.id}.${id}`)?.result === 'failed')
 		let outcome: ResultTest['outcome']
 		let reason: string | null
 		if (input.outcome === undefined) {
 			if (!step) {
 				const open = (test.steps ?? []).filter(({ id }) => !closedSteps.has(id))
 				requireCondition(
-					!open.length,
+					stepError || !open.length,
 					`Steps without an outcome: ${open.map(({ id }) => id).join(', ')}.`,
 					`Close each step with checkmate run close ${input.runId} ${test.id} --step <stepId>.`
 				)
 			}
 			const missing = assertions.filter((assertion) => !results.has(`${test.id}.${assertion.id}`))
 			requireCondition(
-				!missing.length,
+				(!step && stepError) || !missing.length,
 				`Assertions without a result: ${missing.map((assertion) => `${test.id}.${assertion.id}`).join(', ')}`,
 				`Record each one with checkmate run check ${input.runId} ${test.id} <assertionId> --result <passed|failed|inconclusive|not_checked>. Or close ${test.id} with --outcome error --reason "<why>".`
 			)
 			outcome = testOutcome(recorded.map((row) => row.result))
 			const steps = [...closedSteps.values()]
-			const failedStep = steps.find((row) => row.outcome === 'failed' && !row.tool_error)
+			const failedStep = steps.find((row) => row.outcome === 'failed')
 			const otherStep =
-				steps.find((row) => row.tool_error) ??
+				stepError ??
+				steps.find((row) => row.outcome === 'inconclusive') ??
 				steps.find((row) => row.outcome === 'blocked') ??
 				steps.find((row) => row.outcome === 'not_run')
 			const cause = failedStep ?? otherStep
-			if (!step && failedStep) outcome = 'failed'
-			else if (!step && otherStep && outcome === 'passed')
-				outcome = otherStep.tool_error ? 'error' : otherStep.outcome
+			if (!step && (failedStep || failedAssertion)) outcome = 'failed'
+			else if (!step && outcome !== 'failed' && stepError) outcome = 'error'
+			else if (!step && otherStep && outcome === 'passed') outcome = otherStep.outcome
 			const unchecked = recorded.filter((row) => row.result === 'not_checked')
 			reason =
 				!step && cause
@@ -1141,20 +1152,10 @@ export function closeTest(store: Store, actor: string | undefined, input: CloseI
 			)
 		}
 		if (step) {
-			const stepOutcome = outcome === 'inconclusive' || outcome === 'error' ? 'failed' : outcome
-			recordStepOutcome(
-				store,
-				operationId,
-				input.runId,
-				test.id,
-				step.id,
-				stepOutcome,
-				reason,
-				outcome === 'error' || outcome === 'inconclusive'
-			)
-			outcome = stepOutcome
+			recordStepOutcome(store, operationId, input.runId, test.id, step.id, outcome, reason)
 		} else {
-			skipOpenSteps(store, operationId, input.runId, test, reason)
+			skipOpenSteps(store, operationId, input.runId, test, stepError?.reason ?? reason)
+			if (outcome === 'error' && failedAssertion) outcome = 'failed'
 			execute(
 				store,
 				'INSERT INTO outcomes (run_id, test_id, attempt, outcome, reason, recorded_at, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -1373,9 +1374,8 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 	const results = runAssertions(store, input.runId)
 	const findings = currentRunFindings(store, input.runId)
 	const newGaps = runGaps(store, input.runId)
-	// A partial observation in a test closed as error does not establish a test verdict.
 	for (const row of results.values())
-		if (row.result === 'failed' && outcomes.get(row.test_id)?.outcome !== 'error')
+		if (row.result === 'failed')
 			requireCondition(
 				findings.some(
 					(finding) =>
@@ -1385,12 +1385,6 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 				defectHint(store, run, row, findings)
 			)
 	if (completion === 'completed') {
-		const failures = selected.filter((id) => outcomes.get(id)!.outcome === 'error')
-		requireCondition(
-			!failures.length,
-			`Operational failure cannot be completed: ${failures.join(', ')} closed as error`,
-			'Finish with --completion operational_error.'
-		)
 		requireCondition(
 			cleanup.status !== 'failed',
 			'Cleanup failed, so the run cannot be completed',
@@ -1445,15 +1439,20 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 				: {}),
 			assertions: testAssertions(test).flatMap((assertion) => {
 				const row = results.get(`${test.id}.${assertion.id}`)
-				if (!row) return []
+				const unchecked = uncheckedReason(
+					closed,
+					assertion.stepId ? stepOutcomes?.get(assertion.stepId) : undefined,
+					stepOutcomes
+				)
+				if (!row && !unchecked) return []
 				return {
 					assertionId: assertion.id,
 					...(assertion.stepId ? { stepId: assertion.stepId } : {}),
 					check: assertion.check,
 					checkKind: assertion.checkKind,
-					result: row.result,
-					observed: row.observed,
-					reason: row.reason,
+					result: row?.result ?? 'not_checked',
+					observed: row?.observed ?? null,
+					reason: row?.reason ?? unchecked,
 					evidenceIds: evidence
 						.filter((item) => item.test_id === test.id && item.assertion_id === assertion.id)
 						.map((item) => item.id),
@@ -1461,6 +1460,30 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 			}),
 		}
 	})
+	const unchecked = tests
+		.filter((test) => selected.includes(test.testId))
+		.flatMap((test) => {
+			const steps = (test.steps ?? []).filter(
+				({ outcome }) => outcome === 'error' || outcome === 'not_run' || outcome === 'blocked'
+			)
+			const testError = outcomes.get(test.testId)?.tool_error
+			const message = `${test.testId}: ${test.reason ?? test.outcome}`
+			if (testError)
+				return [
+					message,
+					...steps.map((step) => `${test.testId}.${step.stepId}: ${step.reason ?? step.outcome}`),
+				]
+			if (steps.length)
+				return steps.map((step) => `${test.testId}.${step.stepId}: ${step.reason ?? step.outcome}`)
+			return ['error', 'not_run', 'blocked'].includes(test.outcome) ? [message] : []
+		})
+	const errors = tests.some(
+		(test) =>
+			test.outcome === 'error' ||
+			outcomes.get(test.testId)?.tool_error ||
+			test.steps?.some((step) => step.outcome === 'error')
+	)
+	const resultCompletion = completion === 'completed' && errors ? 'completed_with_errors' : completion
 	const coverage = resultCoverage(run.plan, tests, newGaps)
 	const result: Result = validate('result', {
 		contractVersion: 'toolkit-2',
@@ -1478,9 +1501,9 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 		startedAt: run.row.started_at,
 		finishedAt: at,
 		attempts: attempt,
-		completion,
+		completion: resultCompletion,
 		completionCause: cause,
-		completionReason: reason,
+		completionReason: reason ?? (errors ? unchecked.join('\n') || null : null),
 		tests,
 		findings,
 		newGaps,
@@ -1494,7 +1517,7 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 		store,
 		'INSERT INTO results (run_id, completion, coverage, finished_at, sha256, body, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
 		input.runId,
-		completion,
+		resultCompletion,
 		coverage.status,
 		at,
 		sha256,
@@ -1505,10 +1528,11 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 		reply: {
 			status: completion,
 			subject: input.runId,
-			reasons: [],
+			reasons: unchecked,
 			data: {
 				runId: input.runId,
-				completion,
+				completion: resultCompletion,
+				unchecked,
 				coverage: coverage.status,
 				sha256,
 				counts: outcomeCounts(tests.filter((test) => selected.includes(test.testId))),
@@ -1516,6 +1540,19 @@ export function recordFinish(store: Store, operationId: string, at: string, inpu
 		},
 		subjects: [`run:${input.runId}`, `plan:${run.plan.planId}`, 'inbox'],
 	}
+}
+
+export function uncheckedReason(
+	test: OutcomeRow | undefined,
+	step: StepOutcomeRow | undefined,
+	steps?: ReadonlyMap<string, StepOutcomeRow> | null
+) {
+	if (step && ['error', 'not_run', 'blocked'].includes(step.outcome))
+		return step.reason ?? 'The step was not checked.'
+	if (test?.outcome === 'error' || test?.tool_error) return test.reason ?? 'The test was not checked.'
+	return test && !step && steps
+		? ([...steps.values()].find((item) => item.outcome === 'error')?.reason ?? null)
+		: null
 }
 
 function defectHint(store: Store, run: RunState, row: AssertionRow, findings: Result['findings']) {

@@ -63,6 +63,7 @@ import {
 	runClock,
 	evidenceSummary,
 	runStepOutcomes,
+	uncheckedReason,
 	runEvidence,
 	verdictFindings,
 	runGaps,
@@ -1832,14 +1833,19 @@ export function runDetail(store: Store, runId: string) {
 				}),
 				assertions: testAssertions(test).map((assertion) => {
 					const row = results.get(`${test.id}.${assertion.id}`)
+					const unchecked = uncheckedReason(
+						closed,
+						assertion.stepId ? stepOutcomes.get(assertion.stepId) : undefined,
+						stepOutcomes
+					)
 					return {
 						assertionId: assertion.id,
 						...(assertion.stepId ? { stepId: assertion.stepId } : {}),
 						check: assertion.check,
 						checkKind: assertion.checkKind,
-						result: closed?.outcome === 'error' ? 'not_checked' : (row?.result ?? null),
+						result: row?.result ?? (unchecked ? 'not_checked' : null),
 						observed: row?.observed ?? null,
-						reason: row?.reason ?? null,
+						reason: row?.reason ?? unchecked,
 						evidence: evidence.filter(
 							(item) => item.testId === test.id && item.assertionId === assertion.id
 						),
@@ -2507,8 +2513,7 @@ export function runGate(store: Store, runId: string) {
 		.filter((gap) => gap.status === 'open' && gap.severity === 'blocking')
 		.map((gap) => gap.id)
 	const completion = detail.result?.completion ?? null
-	const couldNotTest =
-		!detail.result || errored.length > 0 || completion === 'operational_error' || completion === 'interrupted'
+	const couldNotTest = !detail.result || errored.length > 0 || completion !== 'completed'
 	const coverage = detail.result?.coverage.status ?? null
 	const partial = coverage !== 'complete'
 	const unverified = [

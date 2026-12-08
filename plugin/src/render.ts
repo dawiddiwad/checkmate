@@ -860,6 +860,22 @@ export function exportExploration(store: Store, explorationId: string, format: s
 				)
 			: ['None.']),
 		'',
+		...(report.observationEntries.length
+			? ['## Observations', '', ...report.observationEntries.map((entry) => `- ${entry.id}: ${entry.saw}`), '']
+			: []),
+		...(report.unchecked.length
+			? ['## Unchecked', '', ...report.unchecked.map((reason) => `- ${reason}`), '']
+			: []),
+		...(report.notes.some((entry) => entry.area !== 'Unchecked')
+			? [
+					'## Notes',
+					'',
+					...report.notes
+						.filter((entry) => entry.area !== 'Unchecked')
+						.map((entry) => `- ${entry.id}: ${entry.text}`),
+					'',
+				]
+			: []),
 		'## Explorers',
 		'',
 		...report.explorers.map(

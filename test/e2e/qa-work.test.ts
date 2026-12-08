@@ -296,6 +296,95 @@ test('Q1: each write of a qa.plan and a qa.execute work is under its claim, and 
 	assert.ok(await ended(pid), 'The worker of the cancelled work still runs.')
 })
 
+test('An execute tool error preserves recorded assertions and runs the next test', async ({ t }) => {
+	const { ok } = await prepared(t)
+	const first = planBody.tests[0]
+	const steps = ['read', 'open', 'review'].map((id, index) => ({
+		id,
+		body: first.body,
+		assertions: [
+			{ ...first.assertions[0], id: `A${index + 1}` },
+			...(index === 0
+				? [{ ...first.assertions[0], id: 'A4', check: 'The subtotal is 240.', observe: 'the subtotal' }]
+				: []),
+		],
+	}))
+	await ok(
+		['plan', 'save', 'ticket'],
+		JSON.stringify({
+			...planBody,
+			tests: [
+				{ ...first, assertions: [], steps },
+				{ ...first, id: 'T2' },
+			],
+		})
+	)
+	await ok(['plan', 'approve', 'ticket@1', '--rationale', 'Run both tests.'])
+	await ok(['run', 'begin', 'partial', 'ticket@1', '--build', 'b1', '--tests', 'T1,T2'])
+	const { workId } = await ok(['qa', 'execute', 'partial'], '', { QA_MODE: 'tool-error' })
+	const receipt = await ok(['work', 'wait', workId, '--timeout', '60'])
+	assert.equal(receipt.completion, 'completed_with_errors')
+	assert.match(receipt.reasons.join(' '), /T1.open.*Control is no longer available/)
+	const { tests } = await ok(['run', 'show', 'partial'])
+	assert.deepEqual(
+		tests.map(({ outcome }: { outcome: string }) => outcome),
+		['failed', 'passed']
+	)
+	assert.deepEqual(
+		tests[0].steps.map(({ outcome }: { outcome: string }) => outcome),
+		['failed', 'error', 'not_run']
+	)
+	assert.deepEqual(
+		tests[0].assertions.map(({ result }: { result: string }) => result),
+		['passed', 'failed', 'not_checked', 'not_checked']
+	)
+	assert.equal(receipt.coverage, 'partial')
+	const { content } = await ok(['export', 'run', 'partial', '--format', 'json'])
+	const exported = JSON.parse(content).result
+	assert.equal(exported.tests[0].assertions[0].result, 'passed')
+	assert.equal(exported.findings[0].assertionIds[0], 'T1.A4')
+	assert.equal(tests[0].steps[1].evidence.length, 1)
+})
+
+test('The launcher retries a failed browser start and reopens a closed session once', async ({ t }) => {
+	const { env, ok, runReady, workspace } = await prepared(t)
+	const browser = join(workspace, 'bin', 'playwright-cli')
+	const calls = join(workspace, 'browser-calls')
+	writeFileSync(
+		browser,
+		`#!/usr/bin/env node
+		const { appendFileSync, existsSync, readFileSync } = require('node:fs')
+		const path = process.env.QA_BROWSER_CALLS
+		const command = process.argv[3]
+		const previous = existsSync(path) ? readFileSync(path, 'utf8') : ''
+		appendFileSync(path, command + '\\n')
+		if (command === 'open' && previous === '') {
+			console.error('Browser failed to launch')
+			process.exit(1)
+		}
+		if (command === 'snapshot' && !previous.includes('snapshot')) {
+			console.log("The browser 'fixture' is not open, please run open first")
+			process.exit(1)
+		}
+	`,
+		{ mode: 0o755 }
+	)
+	await runReady()
+	const { workId } = await ok(['qa', 'execute', 'run-1'], '', {
+		PATH: env.PATH,
+		QA_MODE: 'browser-retry',
+		QA_BROWSER_CALLS: calls,
+	})
+	assert.equal((await ok(['work', 'wait', workId, '--timeout', '60'])).completion, 'completed')
+	assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n').slice(0, 5), [
+		'open',
+		'open',
+		'snapshot',
+		'open',
+		'snapshot',
+	])
+})
+
 test('Q2: a worker that says completed and saved nothing fails its work as refused, and a plan save outside the work does not let the work finish.', async ({
 	t,
 }) => {

@@ -60,11 +60,7 @@ function addedEntries(store: Store, explorationId: string, actor: string, after:
 export function launchContext(store: Store, explorationId: string, explorer: string, session: string) {
 	const events = explorationEvents(store, explorationId)
 	const turn = events.findLastIndex(
-		(event) =>
-			event.step === 'follow-turn' &&
-			event.status !== 'operational_error' &&
-			event.explorer === explorer &&
-			event.detail.session === session
+		(event) => event.step === 'follow-turn' && event.explorer === explorer && event.detail.session === session
 	)
 	const follow = turn === -1 ? undefined : events.slice(0, turn).findLast((event) => event.step === 'follow')
 	const launch = events.findLast(
@@ -75,7 +71,7 @@ export function launchContext(store: Store, explorationId: string, explorer: str
 	if (context?.harness !== 'pi') return context
 	const used = events.findLast(
 		(item) =>
-			(item.step === 'end' || (item.step === 'follow-turn' && item.status !== 'operational_error')) &&
+			(item.step === 'end' || item.step === 'follow-turn') &&
 			item.explorer === explorer &&
 			item.detail.session === session &&
 			Array.isArray(item.detail.observedModels) &&
@@ -378,23 +374,6 @@ function recordLocked(
 	const childEnvironment = childEnv(env, { CHECKMATE_RECORDER: '1' }, hook, context, allow)
 	const left = () => input.timeoutSeconds - Math.floor((Date.now() - started) / 1000)
 	const after = lastEntry(store)
-	const earlier = savedEntries(store, exploration.plan_id, exploration.exploration_id, actor)
-	const prompt = promptOf(store, exploration, actor, earlier)
-	const resume =
-		plan.harness === 'pi'
-			? ['--fork', input.session, '--session-id', plan.recorder]
-			: ['--resume', input.session, '--fork-session', '--session-id', plan.recorder]
-	const ask = (args: string[], prompt: string, seconds: number) =>
-		callChild(
-			plan.executable,
-			childArgs(context, args, allow),
-			prompt,
-			cwd,
-			childEnvironment,
-			seconds,
-			plan.harness
-		)
-	const calls = [ask(resume, prompt, Math.max(1, left()))]
 	const missing: string[] = []
 	const dropped: string[] = []
 	const unknownRules: string[] = []
@@ -412,9 +391,42 @@ function recordLocked(
 			unknownRules,
 			evidenceCwd
 		)
+	const file = join(work, 'findings.jsonl')
+	const findings = existsSync(file)
+		? readFileSync(file, 'utf8')
+				.split('\n')
+				.filter((line) => line.trim())
+		: []
+	const staged = findings.flatMap((line) => {
+		try {
+			return [JSON.parse(line) as unknown]
+		} catch {
+			return []
+		}
+	})
+	const earlierFindings = savedEntries(store, exploration.plan_id, exploration.exploration_id, actor)
+	const freshFindings = newEntries(staged, earlierFindings)
+	const stagingRefusals = freshFindings.length ? log(freshFindings) : []
+	const earlier = savedEntries(store, exploration.plan_id, exploration.exploration_id, actor)
+	const prompt = promptOf(store, exploration, actor, earlier)
+	const resume =
+		plan.harness === 'pi'
+			? ['--fork', input.session, '--session-id', plan.recorder]
+			: ['--resume', input.session, '--fork-session', '--session-id', plan.recorder]
+	const ask = (args: string[], prompt: string, seconds: number) =>
+		callChild(
+			plan.executable,
+			childArgs(context, args, allow),
+			prompt,
+			cwd,
+			childEnvironment,
+			seconds,
+			plan.harness
+		)
+	const calls = [ask(resume, prompt, Math.max(1, left()))]
 	const given = replyArray(calls[0].result)
 	const first = given && newEntries(given, earlier)
-	const repeated = given && first ? given.length - first.length : 0
+	const repeated = staged.length - freshFindings.length + (given && first ? given.length - first.length : 0)
 	let refusals = first?.length ? log(first) : []
 	if (!calls[0].failure && refusals.length && left() > 0) {
 		calls.push(ask(['--resume', plan.recorder], repairPrompt(refusals), left()))
@@ -432,6 +444,8 @@ function recordLocked(
 	const reasons = [
 		...calls.flatMap((call) => (call.failure ? [call.failure[1]] : [])),
 		...(first || calls[0].failure ? [] : ['The reply of the recorder has no JSON array of entries.']),
+		...(staged.length !== findings.length ? ['Some finding lines could not be read as JSON.'] : []),
+		...stagingRefusals.map((refusal) => `Refused: ${refusal}`),
 		...(first && !saved && !repeated ? [`The recorder added no entry to ${exploration.exploration_id}.`] : []),
 		...refusals.map((refusal) => `Refused: ${refusal}`),
 	]
@@ -443,7 +457,7 @@ function recordLocked(
 		calls: calls.length,
 		saved,
 		repeated,
-		refused: refusals.length,
+		refused: refusals.length + stagingRefusals.length,
 		added,
 		evidenceMissing: missing.length,
 		...(missing.length ? { missingEvidence: missing } : {}),

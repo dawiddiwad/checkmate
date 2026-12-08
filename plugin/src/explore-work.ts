@@ -5,7 +5,7 @@ import type { Harness } from './pi.ts'
 import type { LeaseNeed } from './leases.ts'
 import { stateOfWork } from './work.ts'
 import type { ExplorationEvent } from './explorations.ts'
-import { one } from './store.ts'
+import { all, one } from './store.ts'
 import { validate } from './contracts.ts'
 import { addEvent, explorationEvents } from './explorations.ts'
 import { explorationRow } from './journal.ts'
@@ -136,11 +136,31 @@ export function exploreCheck(store: Store, work: WorkBody, reply: unknown) {
 	]
 }
 
+function uncheckedNotes(store: Store, explorationId: string, workId: string) {
+	return all<{ text: string }>(
+		store,
+		`SELECT j.body ->> '$.text' AS text FROM journal_entries j JOIN operations o ON o.id = j.operation_id
+		WHERE j.exploration_id = ? AND o.work_id = ? AND j.kind = 'note' AND j.body ->> '$.area' = 'Unchecked'
+		ORDER BY j.rowid`,
+		explorationId,
+		workId
+	).map(({ text }) => text)
+}
+
+function incompleteTurns(events: ExplorationEvent[]) {
+	return events.flatMap(({ step, explorer, status, detail }) =>
+		(step === 'end' || step === 'follow-turn') && status !== 'completed' && typeof detail.reason === 'string'
+			? [`${explorer} could not finish the ${detail.turn ?? 'follow-up'}: ${detail.reason}`]
+			: []
+	)
+}
+
 export function exploreComplete(store: Store, work: WorkBody, reply: unknown, operationId: string, at: string) {
 	const { explorationId } = work.input as WorkQaExplore
 	const events = explorationEvents(store, explorationId)
 	const runId = findingsRunId(explorationId)
 	const findingsRun = one(store, 'SELECT 1 FROM runs WHERE run_id = ?', runId) ? runId : null
+	const unchecked = [...uncheckedNotes(store, explorationId, work.workId), ...incompleteTurns(events)]
 	if (!stopOf(events))
 		addEvent(
 			store,
@@ -151,6 +171,7 @@ export function exploreComplete(store: Store, work: WorkBody, reply: unknown, op
 				status: 'completed',
 				detail: {
 					recorded: recordedCount(events),
+					unchecked,
 					...(findingsRun ? { findingsRun } : {}),
 					...texts(reply, ['findingsReason', 'revisionReason', 'reason', 'rulesReason']),
 				},
@@ -158,7 +179,7 @@ export function exploreComplete(store: Store, work: WorkBody, reply: unknown, op
 			operationId,
 			at
 		)
-	return { explorationId, entries: journalEntryCount(store, explorationId), findingsRun }
+	return { explorationId, entries: journalEntryCount(store, explorationId), findingsRun, unchecked }
 }
 
 export function followInput(value: unknown) {
@@ -177,6 +198,10 @@ export function followComplete(store: Store, work: WorkBody, reply: unknown, ope
 	const events = explorationEvents(store, explorationId)
 	const entries = workEntryCount(store, explorationId, work.workId)
 	const skipped = (reply as Reply)?.skipped
+	const unchecked = [
+		...uncheckedNotes(store, explorationId, work.workId),
+		...(Array.isArray(skipped) ? skipped.filter((item) => typeof item === 'string') : []),
+	]
 	if (!stopOf(events))
 		addEvent(
 			store,
@@ -189,13 +214,13 @@ export function followComplete(store: Store, work: WorkBody, reply: unknown, ope
 					recorded: recordedCount(events.slice(events.findLastIndex((item) => item.step === 'follow') + 1)),
 					answers: entries ? answers : [],
 					...texts(reply, ['reason']),
-					skipped: Array.isArray(skipped) ? skipped.filter((item) => typeof item === 'string') : [],
+					skipped: unchecked,
 				},
 			},
 			operationId,
 			at
 		)
-	return { explorationId, entries }
+	return { explorationId, entries, unchecked }
 }
 
 // A cancel of the work stops the exploration in the same transaction. The stop command writes its own

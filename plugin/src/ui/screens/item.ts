@@ -139,8 +139,7 @@ function claimBody(
 				: ''
 		}
 		<div class="e84-record__part">
-			<span class="e84-record__label">Evidence</span
-			>${evidenceFiles({ files, base, current: null, supports: `${item.id} ${item.title}` })}
+			<span class="e84-record__label">Evidence</span>${evidenceFiles({ files, base, current: null })}
 		</div>
 		${recordFacts({
 			rows: [

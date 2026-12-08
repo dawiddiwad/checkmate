@@ -174,6 +174,7 @@ function showEvidence(link) {
 	if (viewerRow) markRow(viewerRow)
 	const focus = kind === 'video' ? viewerVideo : viewerStage
 	focus.focus({ preventScroll: true })
+	showHints()
 }
 
 export function openViewer(link) {
@@ -216,10 +217,9 @@ export function closeViewer() {
 	viewerImage.style.width = ''
 	stopVideo()
 	viewerText.textContent = ''
-	if (viewerRow?.isConnected) {
-		markRow(viewerRow)
-		showHints()
-	} else viewerOpener?.focus()
+	if (viewerRow?.isConnected) markRow(viewerRow)
+	else viewerOpener?.focus()
+	showHints()
 	return true
 }
 

@@ -48,6 +48,12 @@ function leave(target) {
 	location.assign(target)
 }
 
+function leavePane() {
+	const file = current()?.dataset.vfile ?? '0'
+	if (file === (address.searchParams.get('file') ?? '0')) return leave(viewerPane.dataset.back)
+	location.replace(`${viewerPane.dataset.back}#file-${file}`)
+}
+
 export function showFile(row) {
 	for (const figure of document.querySelectorAll('[data-vfig]'))
 		figure.hidden = figure.dataset.vfig !== row.dataset.vfile
@@ -331,7 +337,6 @@ export function deeper(event) {
 	const row = current()
 	if (state.level === 'viewer') return openerOf(row) ? openViewer(openerOf(row)) : tell('Nothing deeper.')
 	if (state.level === 'detail') {
-		if (row?.matches('[data-evidence]') && openerOf(row)) return openViewer(openerOf(row))
 		if (!row?.dataset.href) return tell('Nothing deeper.')
 		if (row.id)
 			window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}#${row.id}`)
@@ -353,7 +358,7 @@ export function deeper(event) {
 }
 
 export function back(event) {
-	if (state.level === 'viewer') return leave(viewerPane.dataset.back)
+	if (state.level === 'viewer') return leavePane()
 	if (state.level === 'detail') return leave(state.drawer.dataset.back)
 	if (event.key === 'Escape' && picks.size) {
 		clearPicks()

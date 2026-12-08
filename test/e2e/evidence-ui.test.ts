@@ -4,6 +4,11 @@ import type { Browser, Page } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
 import { directory } from '../support.ts'
 import { binary as cli, stopProcess } from './packed-cli.ts'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { closeStore, openStore } from '../../plugin/src/index.ts'
+import { workFolder } from '../../plugin/src/explorations.ts'
+import { keepWorkFiles } from '../../plugin/src/explorers.ts'
 import { seedDemo, seedServices } from '../../scripts/ui-demo.ts'
 
 let browser: Browser
@@ -31,10 +36,23 @@ async function startUi(t: TestContext, workspace: string) {
 	})
 }
 
+function keepReport(workspace: string) {
+	const folder = join(workspace, workFolder('x-2', 'a1'))
+	mkdirSync(folder, { recursive: true })
+	writeFileSync(join(folder, 'report.md'), '# Report of a1\n\nThe SPRING code stacks with the loyalty credit.\n')
+	const store = openStore(workspace)
+	try {
+		keepWorkFiles(store, 'checkmate-agent', 'x-2', 'a1', 'test')
+	} finally {
+		closeStore(store)
+	}
+}
+
 async function defectEvidence(t: TestContext, path = '/runs/run-7?item=finding%3AF1', ready = '[data-evidence]') {
 	const workspace = directory(t)
 	seedDemo(workspace)
-	if (path.startsWith('/plans/')) seedServices(workspace)
+	if (!path.startsWith('/runs/')) seedServices(workspace)
+	if (path.startsWith('/explorations/')) keepReport(workspace)
 	const url = await startUi(t, workspace)
 	const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 	t.after(() => context.close())
@@ -50,7 +68,15 @@ async function defectEvidence(t: TestContext, path = '/runs/run-7?item=finding%3
 }
 
 function focusedLabel(page: Page) {
-	return page.evaluate(() => document.activeElement?.closest('[data-evidence]')?.getAttribute('data-label') ?? null)
+	return page.evaluate(() => document.activeElement?.getAttribute('data-label') ?? null)
+}
+
+function hintFor(page: Page, cap: string, text: string) {
+	return page.waitForFunction(
+		([wanted, said]) =>
+			document.querySelector(`[data-hints] [data-cap="${wanted}"]`)?.textContent?.trim().endsWith(said),
+		[cap, text]
+	)
 }
 
 async function keyTo(page: Page, label: string) {
@@ -67,9 +93,11 @@ test('Open the full view of the evidence of a defect from the keyboard and retur
 	const { page } = await defectEvidence(t)
 	const viewer = page.locator('[data-viewer]')
 	await keyTo(page, 'T2-quote.yaml')
+	await hintFor(page, '→', 'full view')
 	await page.keyboard.press('Enter')
 	await viewer.waitFor({ state: 'visible' })
 	assert.equal(await viewer.locator('[data-viewer-name]').textContent(), 'T2-quote.yaml')
+	await hintFor(page, '←', 'preview')
 	assert.match((await viewer.locator('[data-viewer-meta]').textContent()) ?? '', /^Text · 95 B · 2 of 6$/)
 	assert.match(
 		(await viewer.locator('[data-viewer-supports]').textContent()) ?? '',
@@ -145,32 +173,74 @@ test('A binary file is never previewed, and a video shows a player', async ({ t 
 	assert.equal(video.headers.get('content-type'), 'video/webm')
 })
 
-test('In the items list, a file of the evidence panel opens in the full view and returns to the same file', async ({
+test('In the items list, the first Enter on a file shows its preview and the next Enter opens the full view', async ({
 	t,
 }) => {
 	const { page } = await defectEvidence(t, '/plans/checkout?view=all&item=c%3Aa1%2FD1', '[data-sub]')
 	const viewer = page.locator('[data-viewer]')
 	await keyTo(page, 'a1-checkout.png')
-	await page.waitForFunction(() => /full view/i.test(document.querySelector('[data-hints]')?.textContent ?? ''))
+	await hintFor(page, '→', 'preview')
+	await page.keyboard.press('ArrowRight')
+	await page.waitForURL((address) => address.searchParams.get('file') === '0')
+	await page.waitForFunction(() => document.activeElement?.matches('[data-vfile]'))
+	assert.equal(await page.locator('[data-vfig="0"] img').isVisible(), true)
+	assert.equal(await viewer.isHidden(), true)
+	await hintFor(page, '→', 'full view')
 	await page.keyboard.press('ArrowRight')
 	await viewer.waitFor({ state: 'visible' })
 	assert.equal(await viewer.locator('[data-viewer-name]').textContent(), 'a1-checkout.png')
 	assert.match((await viewer.locator('[data-viewer-supports]').textContent()) ?? '', /Supports a1\/D1/)
 	await page.waitForFunction(() => document.querySelector('[data-viewer-scale]')?.textContent === '100 %')
+	await hintFor(page, '←', 'preview')
+	assert.match((await viewer.locator('[data-viewer-close]').textContent()) ?? '', /Back to preview/)
 	await page.keyboard.press('ArrowDown')
 	await viewer.locator('[data-viewer-text]').filter({ hasText: 'SPRING' }).waitFor()
 	await page.keyboard.press('Escape')
 	await viewer.waitFor({ state: 'hidden' })
 	assert.equal(await focusedLabel(page), 'a1-quote.json')
-	await page.goto(new URL('/plans/checkout?view=all&item=c%3Aa1%2FD1&file=0', page.url()).href)
+	assert.equal(await page.locator('[data-vfig="1"]').isVisible(), true)
+	await page.keyboard.press('ArrowLeft')
+	await page.waitForFunction(() => document.activeElement?.matches('[data-sub]'))
+	assert.equal(await focusedLabel(page), 'a1-quote.json')
+	await page.keyboard.press('Enter')
+	await page.waitForURL((address) => address.searchParams.get('file') === '1')
 	await page.waitForFunction(() => document.activeElement?.matches('[data-vfile]'))
 	await page.keyboard.press('Enter')
-	await viewer.waitFor({ state: 'visible' })
-	assert.equal(await viewer.locator('[data-viewer-name]').textContent(), 'a1-checkout.png')
-	await page.keyboard.press('j')
-	await page.waitForFunction(() => document.querySelector('[data-viewer-name]')?.textContent === 'a1-quote.json')
-	assert.equal(await page.locator('[data-vfig="1"]').isVisible(), true)
+	await viewer.locator('[data-viewer-text]').filter({ hasText: 'SPRING' }).waitFor()
 	await page.keyboard.press('ArrowLeft')
 	await viewer.waitFor({ state: 'hidden' })
 	assert.equal(await focusedLabel(page), 'a1-quote.json')
+	await page.keyboard.press('Escape')
+	await page.waitForFunction(() => document.activeElement?.matches('[data-sub]'))
+	assert.equal(await focusedLabel(page), 'a1-quote.json')
+})
+
+test('On the replicants page, a tile shows its preview and Enter opens the full view of a found file and a saved file', async ({
+	t,
+}) => {
+	const { page } = await defectEvidence(t, '/explorations/x-2?item=explorer%3Aa1', '[data-row]')
+	const viewer = page.locator('[data-viewer]')
+	for (const [name, text] of [
+		['a1-quote.json', 'SPRING'],
+		['report.md', 'loyalty credit'],
+	]) {
+		await keyTo(page, name)
+		assert.equal(await tile(page, name).locator('.e84-evidence__body').isVisible(), true)
+		await hintFor(page, '→', 'full view')
+		await page.keyboard.press('Enter')
+		await viewer.locator('[data-viewer-text]').filter({ hasText: text }).waitFor()
+		await hintFor(page, '←', 'preview')
+		await page.keyboard.press('ArrowLeft')
+		await viewer.waitFor({ state: 'hidden' })
+		assert.equal(await focusedLabel(page), name)
+	}
+	await page.goto(new URL('/explorations/x-2', page.url()).href)
+	await page.waitForFunction(() => document.activeElement?.matches('[data-row]'))
+	await keyTo(page, 'a1 · report.md')
+	assert.match((await tile(page, 'a1 · report.md').locator('pre').textContent()) ?? '', /SPRING code stacks/)
+	await page.keyboard.press('ArrowRight')
+	await viewer.locator('[data-viewer-text]').filter({ hasText: 'loyalty credit' }).waitFor()
+	await page.keyboard.press('Escape')
+	await viewer.waitFor({ state: 'hidden' })
+	assert.equal(await focusedLabel(page), 'a1 · report.md')
 })

@@ -46018,30 +46018,6 @@ function openerAttrs(file2, look3, supports) {
     "aria-label": `View ${file2.name}`
   };
 }
-function evidenceLinkRow({ opener, label }) {
-  return html2`<li
-		class="e84-file e84-file--link"
-		tabindex="-1"
-		data-row
-		data-evidence
-		data-key="evidence:${opener.page}"
-		data-label="${label}"
-	>
-		<span class="e84-file__name e84-ell" title="${label}">${label}</span>
-		<span class="e84-file__open">${viewLink(opener, "View")}</span>
-	</li>`;
-}
-function viewLink(opener, content, label = `View ${opener.name}`, extra = "") {
-  return html2`<a
-		class="${extra}"
-		href="${opener.page}"
-		data-view="${opener.kind}"
-		data-name="${opener.name}"
-		data-src="${opener.src}"
-		aria-label="${label}"
-		>${content}</a
-	>`;
-}
 function evidenceOpener(file2, supports, label = "View") {
   const look3 = lookOfFile(file2);
   if (look3.kind === "empty") return "";
@@ -46143,7 +46119,7 @@ var evidenceOverlay = html2`<div
 			${formButton({ label: html2`${key({ name: "\u2191", spoken: false })} Previous`, quiet: true, attrs: { type: "button", "data-viewer-step": "-1", "aria-label": "Previous evidence" } })}
 			${formButton({ label: html2`${key({ name: "\u2193", spoken: false })} Next`, quiet: true, attrs: { type: "button", "data-viewer-step": "1", "aria-label": "Next evidence" } })}
 			${formButton({ label: "Download", href: "#", quiet: true, attrs: { "data-viewer-download": true, download: true } })}
-			${formButton({ label: html2`${key({ name: "Esc" })} Close`, quiet: true, attrs: { type: "button", "data-viewer-close": true } })}
+			${formButton({ label: html2`${key({ name: "Esc" })} Back to preview`, quiet: true, attrs: { type: "button", "data-viewer-close": true } })}
 		</span>
 	</div>
 	<p class="e84-evidence__supports" data-viewer-supports hidden></p>
@@ -46160,7 +46136,7 @@ var evidenceOverlay = html2`<div
 		</div>
 	</div>
 </div>`;
-function evidenceFiles2({ files: files3, base: base2, current: current2, inViewer: viewer = false, supports = "" }) {
+function evidenceFiles2({ files: files3, base: base2, current: current2, inViewer: viewer = false }) {
   if (!files3.length) return html2`<p class="e84-evidence__none">The replicant gave no evidence.</p>`;
   return html2`<div class="e84-files" role="listbox" aria-label="Evidence">
 		${files3.map(
@@ -46170,15 +46146,14 @@ function evidenceFiles2({ files: files3, base: base2, current: current2, inViewe
 					aria-selected="${current2 === index2 ? "true" : "false"}"
 					tabindex="-1"
 					href="${`${base2}&file=${index2}`}"
-					data-evidence
-					${viewer ? html2`data-vfile="${index2}"` : html2`id="file-${index2}" data-sub ${attributes({ ...openerAttrs(file2, lookOfFile(file2), supports), "aria-label": null })}`}
+					${viewer ? html2`data-vfile="${index2}" data-evidence` : html2`id="file-${index2}" data-sub data-preview data-href="${`${base2}&file=${index2}`}"`}
 					data-label="${file2.name}"
 					><span class="e84-file__n">${index2 + 1}</span
 					><span class="e84-file__name e84-ell" title="${file2.name}">${file2.name}</span
 					><span class="e84-file__size">${file2.size ? size(file2.size) : ""}</span
 					><span class="e84-file__kind">${lookOfFile(file2).label}</span
 					><span class="e84-file__open"
-						>${viewer ? "" : html2`${key({ name: "\u21B5", spoken: false })} View`}</span
+						>${viewer ? "" : html2`${key({ name: "\u21B5", spoken: false })} Preview`}</span
 					></a
 				>`
   )}
@@ -57896,12 +57871,19 @@ function rawSection(store, live, entries2) {
 		</ul>
 	</section>`;
 }
-function fileOpeners(live, item) {
+function explorerFiles(store, live, item) {
+  const texts2 = explorationReport(store, live.explorationId).files;
   return item.files.map((file2) => {
     const page2 = `/explorations/${live.explorationId}/explorers/${item.explorer}/${file2.phase}/${file2.name}`;
+    const saved = texts2.find(
+      (entry2) => entry2.explorer === item.explorer && entry2.phase === file2.phase && entry2.name === file2.name
+    );
     return {
-      label: `${file2.name}${file2.phase === "test" ? "" : ` (${file2.phase})`}`,
-      opener: { name: `${item.explorer} \xB7 ${file2.name}`, kind: "text", page: page2, src: `${page2}?download=1` }
+      name: `${file2.name}${file2.phase === "test" ? "" : ` (${file2.phase})`}`,
+      mediaType: "text/markdown",
+      size: saved?.size ?? 0,
+      href: `${page2}?download=1`,
+      bytes: () => new TextEncoder().encode(saved?.text ?? "")
     };
   });
 }
@@ -57910,30 +57892,12 @@ function savedFiles(store, live, item) {
     return html2`<p class="e84-empty e84-empty--line">
 			${live.running ? "The files show when the explorer ends." : "The record keeps no file of this explorer."}
 		</p>`;
-  const texts2 = explorationReport(store, live.explorationId).files;
-  return evidenceList({
-    supports: `Explorer ${item.explorer}`,
-    files: item.files.map((file2) => {
-      const page2 = `/explorations/${live.explorationId}/explorers/${item.explorer}/${file2.phase}/${file2.name}`;
-      const saved = texts2.find(
-        (entry2) => entry2.explorer === item.explorer && entry2.phase === file2.phase && entry2.name === file2.name
-      );
-      return {
-        name: `${file2.name}${file2.phase === "test" ? "" : ` (${file2.phase})`}`,
-        mediaType: "text/markdown",
-        size: saved?.size ?? 0,
-        href: `${page2}?download=1`,
-        bytes: () => new TextEncoder().encode(saved?.text ?? "")
-      };
-    })
-  });
+  return evidenceList({ supports: `Explorer ${item.explorer}`, files: explorerFiles(store, live, item) });
 }
 function summaryDetail(store, live, options5) {
   const merged = live.state === "completed" || live.claims.length + live.questions.length > 0;
   const files3 = live.explorers.flatMap(
-    (item) => fileOpeners(live, item).map(
-      (file2) => evidenceLinkRow({ opener: file2.opener, label: `${item.explorer}: ${file2.label}` })
-    )
+    (item) => explorerFiles(store, live, item).map((file2) => ({ ...file2, name: `${item.explorer} \xB7 ${file2.name}` }))
   );
   return html2`${options5} ${rawSection(store, live, live.unmerged)}
 		<section class="e84-sec" aria-labelledby="claims-title">
@@ -57947,10 +57911,7 @@ function summaryDetail(store, live, options5) {
 						</p>`}
 		</section>
 		${files3.length ? html2`<section class="e84-sec" aria-labelledby="files-title">
-						${subHeading("files-title", "Saved files")}
-						<ul class="e84-files">
-							${files3}
-						</ul>
+						${subHeading("files-title", "Saved files")} ${evidenceList({ files: files3, supports: "Explorers" })}
 					</section>` : ""}
 		<div class="e84-actions">
 			${downloadMenu({ label: "Download report", base: `/explorations/${live.explorationId}/export`, note: "The record of this exploration.", formats: ["md", "json"] })}
@@ -61414,8 +61375,7 @@ function claimBody(context2, store, review, item, base2, back, state) {
 						</ol>
 					</div>` : ""}
 		<div class="e84-record__part">
-			<span class="e84-record__label">Evidence</span
-			>${evidenceFiles2({ files: files3, base: base2, current: null, supports: `${item.id} ${item.title}` })}
+			<span class="e84-record__label">Evidence</span>${evidenceFiles2({ files: files3, base: base2, current: null })}
 		</div>
 		${recordFacts({
     rows: [
@@ -62842,12 +62802,6 @@ var examples13 = [
   ["evidenceList", evidenceList({ files: files2, supports: "T2.A4 totalPLN equals 240." })],
   ["evidenceList empty", evidenceList({ files: [], none: "The replicant gave no evidence." })],
   ["evidencePane, third file shown", evidencePane({ files: files2, base: "#", shown: 2, supports: "D1 The quote stacks" })],
-  [
-    "evidenceLinkRow",
-    html2`<ul class="e84-files">
-			${evidenceLinkRow({ opener: { name: "q1 \xB7 report.md", kind: "text", page: "#", src: "#" }, label: "q1: report.md" })}
-		</ul>`
-  ],
   ["evidenceOverlay (hidden until a file is opened)", evidenceOverlay]
 ];
 

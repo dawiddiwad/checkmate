@@ -46,20 +46,6 @@ function openerAttrs(file: EvidenceFile, look: Look, supports: string): Attrs {
 	}
 }
 
-export function evidenceLinkRow({ opener, label }: { opener: Opener; label: string }) {
-	return html`<li
-		class="e84-file e84-file--link"
-		tabindex="-1"
-		data-row
-		data-evidence
-		data-key="evidence:${opener.page}"
-		data-label="${label}"
-	>
-		<span class="e84-file__name e84-ell" title="${label}">${label}</span>
-		<span class="e84-file__open">${viewLink(opener, 'View')}</span>
-	</li>`
-}
-
 export function viewLink(opener: Opener, content: Html | string, label = `View ${opener.name}`, extra = '') {
 	return html`<a
 		class="${extra}"
@@ -185,7 +171,7 @@ export const evidenceOverlay = html`<div
 			${formButton({ label: html`${key({ name: '↑', spoken: false })} Previous`, quiet: true, attrs: { type: 'button', 'data-viewer-step': '-1', 'aria-label': 'Previous evidence' } })}
 			${formButton({ label: html`${key({ name: '↓', spoken: false })} Next`, quiet: true, attrs: { type: 'button', 'data-viewer-step': '1', 'aria-label': 'Next evidence' } })}
 			${formButton({ label: 'Download', href: '#', quiet: true, attrs: { 'data-viewer-download': true, download: true } })}
-			${formButton({ label: html`${key({ name: 'Esc' })} Close`, quiet: true, attrs: { type: 'button', 'data-viewer-close': true } })}
+			${formButton({ label: html`${key({ name: 'Esc' })} Back to preview`, quiet: true, attrs: { type: 'button', 'data-viewer-close': true } })}
 		</span>
 	</div>
 	<p class="e84-evidence__supports" data-viewer-supports hidden></p>
@@ -203,15 +189,9 @@ export const evidenceOverlay = html`<div
 	</div>
 </div>`
 
-export type EvidenceFiles = {
-	files: EvidenceFile[]
-	base: string
-	current: number | null
-	inViewer?: boolean
-	supports?: string
-}
+export type EvidenceFiles = { files: EvidenceFile[]; base: string; current: number | null; inViewer?: boolean }
 
-export function evidenceFiles({ files, base, current, inViewer: viewer = false, supports = '' }: EvidenceFiles) {
+export function evidenceFiles({ files, base, current, inViewer: viewer = false }: EvidenceFiles) {
 	if (!files.length) return html`<p class="e84-evidence__none">The replicant gave no evidence.</p>`
 	return html`<div class="e84-files" role="listbox" aria-label="Evidence">
 		${files.map(
@@ -222,15 +202,14 @@ export function evidenceFiles({ files, base, current, inViewer: viewer = false, 
 					aria-selected="${current === index ? 'true' : 'false'}"
 					tabindex="-1"
 					href="${`${base}&file=${index}`}"
-					data-evidence
-					${viewer ? html`data-vfile="${index}"` : html`id="file-${index}" data-sub ${attributes({ ...openerAttrs(file, lookOfFile(file), supports), 'aria-label': null })}`}
+					${viewer ? html`data-vfile="${index}" data-evidence` : html`id="file-${index}" data-sub data-preview data-href="${`${base}&file=${index}`}"`}
 					data-label="${file.name}"
 					><span class="e84-file__n">${index + 1}</span
 					><span class="e84-file__name e84-ell" title="${file.name}">${file.name}</span
 					><span class="e84-file__size">${file.size ? size(file.size) : ''}</span
 					><span class="e84-file__kind">${lookOfFile(file).label}</span
 					><span class="e84-file__open"
-						>${viewer ? '' : html`${key({ name: '↵', spoken: false })} View`}</span
+						>${viewer ? '' : html`${key({ name: '↵', spoken: false })} Preview`}</span
 					></a
 				>`
 		)}

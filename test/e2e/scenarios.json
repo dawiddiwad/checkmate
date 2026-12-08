@@ -610,8 +610,14 @@
 	},
 	{
 		"number": 101,
-		"name": "In the items list, a file of the evidence panel opens in the full view and returns to the same file",
+		"name": "In the items list, the first Enter on a file shows its preview and the next Enter opens the full view",
 		"status": "covered",
-		"test": "In the items list, a file of the evidence panel opens in the full view and returns to the same file"
+		"test": "In the items list, the first Enter on a file shows its preview and the next Enter opens the full view"
+	},
+	{
+		"number": 102,
+		"name": "On the replicants page, a tile shows its preview and Enter opens the full view of a found file and a saved file",
+		"status": "covered",
+		"test": "On the replicants page, a tile shows its preview and Enter opens the full view of a found file and a saved file"
 	}
 ]

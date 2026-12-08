@@ -320,8 +320,7 @@ function replyText(reply: unknown, field: string) {
 	return typeof value === 'string' && value.trim() ? value : undefined
 }
 
-// Finishes the run in the transaction of the work finish. A run that cannot be completed for a failed
-// cleanup or a test closed as error finishes as an operational error.
+// Finishes the run in the transaction of the work finish.
 export function executeComplete(store: Store, work: WorkBody, reply: unknown, operationId: string, at: string) {
 	const { runId } = work.input as WorkQaExecute
 	const outcomes = [...runOutcomes(store, runId).values()]
@@ -335,10 +334,7 @@ export function executeComplete(store: Store, work: WorkBody, reply: unknown, op
 				reason: deadline.reason ?? 'The deadline is used up before every selected test ran.',
 			}
 		: {
-				completion:
-					skipped || cleanup === 'failed' || outcomes.some((item) => item.outcome === 'error')
-						? 'operational_error'
-						: 'completed',
+				completion: skipped || cleanup === 'failed' ? 'operational_error' : 'completed',
 				reason: skipped?.reason ?? undefined,
 			}
 	const change = recordFinish(store, operationId, at, {

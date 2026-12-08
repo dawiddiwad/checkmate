@@ -228,6 +228,47 @@ test('A stop of the whole exploration cancels its work in the same operation, an
 	assert.equal((await ok('explore', 'wait', again.explorationId, '--timeout', '60')).state, 'completed')
 })
 
+test('A failed exploration turn publishes findings on both sides of a tool error', async ({ t }) => {
+	const { env, start, ok } = await prepared(t, { rules: [rule] })
+	const replay = join(directory(t), 'replay.mjs')
+	writeFileSync(
+		replay,
+		`
+		import { spawnSync } from 'node:child_process'
+		import { appendFileSync } from 'node:fs'
+		import { join } from 'node:path'
+		export function replay(role) {
+			if (role === 'recorder') return [{ kind: 'note', text: 'Recovered from the session.' }]
+			const log = (entry) => appendFileSync(join(process.env.PLAYWRIGHT_MCP_OUTPUT_DIR, 'findings.jsonl'),
+				JSON.stringify(entry) + '\\n')
+			log({ kind: 'observation', saw: 'The first panel opened.' })
+			const tool = spawnSync(process.execPath, ['-e', 'console.error("Control is no longer available"); process.exit(1)'],
+				{ encoding: 'utf8' })
+			log({ kind: 'note', area: 'Unchecked', text: 'The optional switch could not be checked. ' + tool.stderr.trim() })
+			log({ kind: 'observation', saw: 'The second panel opened.' })
+			throw Error(tool.stderr.trim())
+		}
+	`
+	)
+	Object.assign(env, { FAKE_CLAUDE_REPLAY: replay })
+	const started = await start('b1')
+	const receipt = await ok('work', 'wait', started.workId, '--timeout', '60')
+	assert.equal(receipt.entries, 4)
+	assert.equal(receipt.unchecked[0], 'The optional switch could not be checked. Control is no longer available')
+	assert.match(receipt.reasons[1], /Control is no longer available/)
+	const shown = await ok('explore', 'show', started.explorationId)
+	assert.equal(shown.state, 'completed')
+	assert.deepEqual(
+		shown.observationEntries.map(({ saw }: { saw: string }) => saw),
+		['The first panel opened.', 'The second panel opened.']
+	)
+	assert.equal(shown.notes[1].text, 'Recovered from the session.')
+	const exported = await ok('export', 'exploration', started.explorationId, '--format', 'md')
+	assert.match(exported.content, /The first panel opened/)
+	assert.match(exported.content, /The second panel opened/)
+	assert.match(exported.content, /The optional switch could not be checked/)
+})
+
 test('An exploration that records no session fails its work as agent_unavailable — a failed host reads as a finished work.', async ({
 	t,
 }) => {

@@ -4,6 +4,7 @@ import { pluginRoot } from '../../plugin/src/sessions.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { serveActions } from '../../plugin/src/action-mcp.ts'
+import { browserTool } from '../../plugin/src/browser-tool.ts'
 import { serveToolServer } from '../../plugin/src/tool-servers.ts'
 export { actionToolDefinitions, callActionTool } from '../../plugin/src/action-tools.ts'
 
@@ -25,6 +26,7 @@ if (import.meta.main) {
 	if (argv[0] === 'mcp' && argv.length === 1) await serveActions()
 	else if (argv[0] === 'tool-server' && argv.length >= 5)
 		serveToolServer(argv[1], argv[2], argv[3], argv[4], argv.slice(5))
+	else if (argv[0] === 'browser-tool') process.exitCode = browserTool(argv.slice(1), process.env)
 	else if (argv[0] === '--version') process.stdout.write(version() + '\n')
 	else if (!argv.length || argv[0] === '--help' || (argv[0] === '--json' && argv[1] === '--help'))
 		process.stdout.write(help(argv.includes('--json')) + '\n')

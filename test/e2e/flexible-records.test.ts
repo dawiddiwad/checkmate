@@ -472,9 +472,7 @@ test('A step run waits without a partial grant and records outcomes under its pi
 		'The tool stopped before it could observe anything.',
 		run.token
 	)
-	assert.equal(outage.outcome, 'failed')
-	const premature = command(workspace, ['run', 'close', 'steps', 'T1'], undefined, run.token)
-	assert.match(premature.body.reasons.join(' '), /Steps without an outcome: revisit/)
+	assert.equal(outage.outcome, 'error')
 	completed(workspace, ['run', 'close', 'steps', 'T1', '--step', 'revisit'], undefined, run.token)
 	completed(workspace, ['run', 'close', 'steps', 'T1'], undefined, run.token)
 	completed(workspace, ['run', 'close', 'steps', 'T2', '--step', 'login'], undefined, run.token)
@@ -494,7 +492,7 @@ test('A step run waits without a partial grant and records outcomes under its pi
 	completed(workspace, ['work', 'finish'], undefined, run.token)
 	const junit = exportRun(opened, 'steps', 'junit')
 	assert.match(junit, /step.review.status" value="failed"/)
-	assert.match(junit, /step.outage.status" value="failed"/)
+	assert.match(junit, /step.outage.status" value="error"/)
 	assert.match(junit, /step.revisit.status" value="passed"/)
 	assert.match(junit, /step.review.assertion.visible/)
 	const report = JSON.parse(exportRun(opened, 'steps', 'json'))

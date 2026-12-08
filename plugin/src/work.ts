@@ -1651,7 +1651,9 @@ function endedWorkReply(store: Store, workId: string, now = new Date()): Reply |
 			? detail.completed.notReady
 			: Array.isArray(detail.reply?.reasons)
 				? detail.reply.reasons
-				: []
+				: Array.isArray(detail.completed.unchecked)
+					? detail.completed.unchecked
+					: []
 		return {
 			...completed(workId, { ...data, ...detail.completed, ...workUsage(store, workId) }),
 			reasons: reasons as string[],

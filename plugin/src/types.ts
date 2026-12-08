@@ -1256,7 +1256,7 @@ export type Result = {
 	startedAt: string
 	finishedAt: string
 	attempts: number
-	completion: 'completed' | 'interrupted' | 'operational_error'
+	completion: 'completed' | 'completed_with_errors' | 'interrupted' | 'operational_error'
 	completionCause?: 'deadline' | 'host_stopped' | 'tool_unavailable' | null
 	completionReason?: string | null
 	tests: Array<{
@@ -1276,7 +1276,7 @@ export type Result = {
 		}>
 		steps?: Array<{
 			stepId: string
-			outcome: 'passed' | 'failed' | 'blocked' | 'not_run'
+			outcome: 'passed' | 'failed' | 'inconclusive' | 'blocked' | 'not_run' | 'error'
 			reason: string | null
 			environment: {
 				targetId: string

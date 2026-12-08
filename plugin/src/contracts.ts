@@ -726,7 +726,19 @@ export function testOutcome(results: AssertionResult[]): 'passed' | 'failed' | '
 
 export function resultCoverage(plan: Plan, tests: ResultTest[], newGaps: Gap[]): Result['coverage'] {
 	const outcomes = new Map(tests.map((test) => [test.testId, test.outcome]))
-	const conclusive = (test: Plan['tests'][number]) => ['passed', 'failed'].includes(outcomes.get(test.id) ?? '')
+	const incomplete = new Set(
+		tests
+			.filter(
+				(test) =>
+					test.assertions.some((assertion) => assertion.result === 'not_checked') ||
+					test.steps?.some(
+						(step) => step.outcome === 'error' || step.outcome === 'not_run' || step.outcome === 'blocked'
+					)
+			)
+			.map((test) => test.testId)
+	)
+	const conclusive = (test: Plan['tests'][number]) =>
+		!incomplete.has(test.id) && ['passed', 'failed'].includes(outcomes.get(test.id) ?? '')
 	const requirements = plan.requirements.map((requirement) => {
 		const planned = plan.tests.filter((test) => test.requirementIds.includes(requirement.id))
 		const gaps = [...plan.gaps, ...newGaps].filter(

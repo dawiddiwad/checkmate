@@ -194,7 +194,7 @@ A plan revision contains requirements, tests, and gaps. Write each test scenario
 
 A step has an ID, a body, and optional `target`, `instance`, `accountRole` and `assertions`. Use a target ID or target revision as the target selector. Use an instance ID as the instance selector. Give `accountRole` as an object with a `label` and an optional `kind`. The default kind is `account`. The first step that uses a label selects its pool. Later steps use the same resource for that label. Give each assertion a unique ID within the test. Record an assertion with that ID, whether it belongs to a step or to the whole test.
 
-Run start resolves the selected profiles and instances and checks the named build. It gives the reason when a selected environment is archived or unavailable. The execution lease queues on each required instance before it takes anything. It grants every slot and account role in one write when all are available. The brief maps each role to the resource it holds. The host provides credentials. Close each step with `checkmate run close <runId> <testId> --step <stepId>`, including steps with no assertions. Use `--step` to attach evidence for a tool error. Run reports and JUnit show each step status. Results and the evidence index give the resolved environment without its entry values. Edit steps by ID with `tests.<testId>.steps`. Use null to clear a step’s optional target, instance, account role or assertions. Set `tests.<testId>.stepsOrder` with all remaining step IDs to reorder them. Set `assertionsOrder` in a test or step patch to reorder its assertions. Give every remaining assertion ID once.
+Run start resolves the selected profiles and instances and checks the named build. It gives the reason when a selected environment is archived or unavailable. The execution lease queues on each required instance before it takes anything. It grants every slot and account role in one write when all are available. The brief maps each role to the resource it holds. The host provides credentials. Close each step with `checkmate run close <runId> <testId> --step <stepId>`, including steps with no assertions. Record each assertion and step outcome immediately. If a tool blocks a step, use `--step <stepId> --outcome error` and attach the tool message as evidence. Run the remaining steps that you can check. Close the test to mark the remaining open steps as `not_run`. Earlier assertions keep their verdicts. Run reports and JUnit show each step status. Results and the evidence index give the resolved environment without its entry values. Edit steps by ID with `tests.<testId>.steps`. Use null to clear a step’s optional target, instance, account role or assertions. Set `tests.<testId>.stepsOrder` with all remaining step IDs to reorder them. Set `assertionsOrder` in a test or step patch to reorder its assertions. Give every remaining assertion ID once.
 
 Use `contains:TEXT` when the action output must include a value, or `absent:TEXT` when it must exclude one. For example, use `absent:NUT-2` to check that the output excludes that SKU. Plan save refuses prose expectations such as `NUT-2 absent` and `NUT-2 present`.
 
@@ -383,15 +383,15 @@ Checkmate derives the state of a work from its events and the clock. No command 
 
 `work wait` waits for the end of a work. It reads the work every 500 ms until the work ends, its runner is stranded, or `--timeout` passes. At the end of the work, the wait stores an expiry that only the clock knows, and ends the processes of the claims of the work. So a wait also ends them when their runner is gone. The default is 3600 seconds, the maximum is 86400. The reply gives `workId`, `type`, `subject`, `state`, and the usage that the consumer reported in its progress: `observedModels`, `costUsd`, `costPartial`, and `modelFallback`.
 
-| State of the work          | Status              | Reasons and data                                                                          | Exit code |
-| -------------------------- | ------------------- | ----------------------------------------------------------------------------------------- | --------- |
-| `result`                   | `completed`         | The `completed` detail of the work. The reasons of the reply, or `notReady` of `qa.plan`. | 0         |
-| `failed`, cause `deadline` | `interrupted`       | The reasons of the failure. `cause` in the data.                                          | 1         |
-| `failed`, other cause      | `operational_error` | The reasons of the failure. `cause` in the data.                                          | 1         |
-| `cancelled`                | `interrupted`       | Who cancelled the work, and the reason.                                                   | 1         |
-| `expired`                  | `interrupted`       | The claim that ended with no result, or no claim.                                         | 1         |
-| Open, runner stranded      | `operational_error` | The runner stopped before it claimed. The hint is `Run checkmate work run <workId>.`      | 1         |
-| Open at the time limit     | `running`           | The hint is `Run checkmate work wait <workId> again.`                                     | 0         |
+| State of the work          | Status              | Reasons and data                                                                     | Exit code |
+| -------------------------- | ------------------- | ------------------------------------------------------------------------------------ | --------- |
+| `result`                   | `completed`         | The `completed` detail of the work. This can include `unchecked` checks and reasons. | 0         |
+| `failed`, cause `deadline` | `interrupted`       | The reasons of the failure. `cause` in the data.                                     | 1         |
+| `failed`, other cause      | `operational_error` | The reasons of the failure. `cause` in the data.                                     | 1         |
+| `cancelled`                | `interrupted`       | Who cancelled the work, and the reason.                                              | 1         |
+| `expired`                  | `interrupted`       | The claim that ended with no result, or no claim.                                    | 1         |
+| Open, runner stranded      | `operational_error` | The runner stopped before it claimed. The hint is `Run checkmate work run <workId>.` | 1         |
+| Open at the time limit     | `running`           | The hint is `Run checkmate work wait <workId> again.`                                | 0         |
 
 The `work report`, `work finish`, `work fail`, `lease request`, and `lease release` commands take the token from `--token` or `CHECKMATE_WORK`. If you supply both, use the same token. Set `CHECKMATE_WORK` to the token when a consumer writes records under its claim. This applies to the commands of the plugin CLI and to the action tools. Each of these write commands then records the work ID in its operation. A token that is not live refuses the write before it changes a record. Checkmate checks the claim again inside the transaction of each write. The built-in QA consumer gives its token to each worker that it starts in `CHECKMATE_WORK`.
 
@@ -681,6 +681,8 @@ When the claim of the supervisor has ended, for example after a cancel or an exp
 
 A runner that cannot read the state of its claim ends no process. It continues until it can read the state. A built-in consumer that returns with no result fails its work first, and its processes end after that.
 
+A built-in explorer appends each observation, defect, or question to its findings file as it works. If a tool blocks a check, the explorer records the check and the tool message. The recorder saves those findings even if the test turn ends with an error. The exploration report and work receipt list unchecked checks and their reasons.
+
 A work of an exploration has one attempt and no deadline. A supervisor that stops reporting leaves the work `expired` when its claim expires. Until then the exploration shows its last state. Checkmate does not run the exploration again. Start a new test: `explore start` for the same plan and build requests a new work with a new exploration.
 
 A suspended computer does not report. When the suspend is longer than the claim time, the work expires and the exploration is `interrupted`. To let a test continue after a longer suspend, set a longer `claimSeconds` on the QA route in Settings > Services.
@@ -700,7 +702,7 @@ The check reads only the operations that have the work ID of this work, in the t
 
 While a `qa.execute` work is open, its run belongs to the work. A check, a close, a finding, or a gap of the run is accepted only under the claim of the work. `run finish` and `run resume` are refused, also under the claim: only the finish of the work finishes the run. An outcome that the run had before the request stays and counts.
 
-The finish of `qa.execute` finishes the run in the same transaction. The completion is `interrupted` when a test is `not_run`, `operational_error` when a test is an `error` or the cleanup is `failed`, and else `completed`. The reply of the finish can give `cleanup` and `cleanupReason`. The defaults are `not_applicable` and `The consumer reported no tool session.`. A failed check needs a defect finding before the finish. Record it under the claim with `checkmate run finding <runId>`.
+The finish of `qa.execute` finishes the run in the same transaction. The work receipt gives the run's `completion`, verdict counts, coverage, and an `unchecked` list with reasons. A run with a test or step tool error finishes as `completed_with_errors`. A deadline finishes the run as `interrupted`. A test skipped for an operational reason or a failed cleanup can finish the run as `operational_error`. The built-in launcher retries a failed Playwright CLI browser start once. If a session closes, it tries to reopen that session once. Take a new snapshot before retrying an action. A failed assertion needs a defect finding before the finish. Record it under the claim with `checkmate run finding <runId>`. The reply can give `cleanup` and `cleanupReason`. The defaults are `not_applicable` and `The consumer reported no tool session.`.
 
 #### Request stage work
 

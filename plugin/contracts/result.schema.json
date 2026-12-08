@@ -82,7 +82,7 @@
 			"minimum": 1
 		},
 		"completion": {
-			"enum": ["completed", "interrupted", "operational_error"]
+			"enum": ["completed", "completed_with_errors", "interrupted", "operational_error"]
 		},
 		"completionCause": {
 			"enum": ["deadline", "host_stopped", "tool_unavailable", null]
@@ -190,7 +190,7 @@
 									"$ref": "identifier.schema.json"
 								},
 								"outcome": {
-									"enum": ["passed", "failed", "blocked", "not_run"]
+									"enum": ["passed", "failed", "inconclusive", "blocked", "not_run", "error"]
 								},
 								"reason": {
 									"type": ["string", "null"]

@@ -8,7 +8,7 @@
 
 Checkmate turns a ticket into tests that agents can run. It records the open questions, gaps, each run, and keeps the evidence with every decision in one database. Agents and people share that record.
 
-<img src="docs/img/loop.svg" width="880" alt="The double loop. A ticket goes to QA in one of two ways. In plan mode, QA writes the permanent tests from the ticket, then tests the build. In explore mode, a swarm of replicants (testers) tests the build with no plan first. In the intent loop, a gap goes to the oracle, and the answer makes a new plan revision. In the build loop, a defect goes to the factory, and the fix comes as a new build. In explore mode, when no gap and no defect is open, the oracle promotes the tests to permanent tests.">
+<img src="docs/img/loop.svg" width="880" alt="The double loop. A ticket goes to QA in one of two ways. In explore mode, a swarm of replicants (testers) tests the build with no plan first. In plan mode, QA writes the permanent tests from the ticket, then tests the build. In the intent loop, a gap goes to the oracle, and the answer makes a new plan revision. In the build loop, a defect goes to the factory, and the fix comes as a new build. In explore mode, when no gap and no defect is open, the oracle promotes the tests to permanent tests. Plan mode runs the same two loops, and has no promotion: its tests are permanent from the start.">
 
 The Human review UI shows what waits for you: the evidence, findings and gaps. You can also chat with your harness directly.
 

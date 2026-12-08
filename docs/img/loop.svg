@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 824" width="960" height="824" role="img" aria-labelledby="t d">
 <title id="t">The double loop of Checkmate</title>
-<desc id="d">A ticket goes to QA in one of two ways. In plan mode, QA writes the permanent tests from the ticket, then tests the build. In explore mode, a swarm of replicants (testers) tests the build with no plan first. QA is in two loops. In the intent loop, a gap goes to the oracle, and the answer makes a new plan revision. In the build loop, a defect goes to the factory, and the fix comes as a new build. In explore mode, when no gap and no defect is open, the oracle promotes the tests to permanent tests. Font: VT323 by Peter Hull, SIL Open Font License 1.1.</desc>
+<desc id="d">A ticket goes to QA in one of two ways. In explore mode, a swarm of replicants (testers) tests the build with no plan first. In plan mode, QA writes the permanent tests from the ticket, then tests the build. QA is in two loops. In the intent loop, a gap goes to the oracle, and the answer makes a new plan revision. In the build loop, a defect goes to the factory, and the fix comes as a new build. In explore mode, when no gap and no defect is open, the oracle promotes the tests to permanent tests. Plan mode runs the same two loops, and has no promotion: its tests are permanent from the start. Font: VT323 by Peter Hull, SIL Open Font License 1.1.</desc>
 <style>
 @font-face { font-family: VT323; src: url(data:font/woff2;base64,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) format('woff2'); }
 text { font-family: VT323, 'Courier New', monospace; font-size: 24px; fill: #ffb000; dominant-baseline: central; text-anchor: middle; }
@@ -20,42 +20,39 @@ text { font-family: VT323, 'Courier New', monospace; font-size: 24px; fill: #ffb
 .wire { fill: none; stroke: #b37a00; stroke-width: 1.5; }
 .head { fill: #b37a00; }
 .hot { fill: none; stroke: #ffb000; stroke-width: 3; stroke-dasharray: 100; }
-.plan, .explore, .step, .long, .loops, .beat, .mid, .late, .still { opacity: 0; }
-.plan { animation: plan 35s step-end infinite; }
-.explore { animation: explore 35s step-end infinite; }
-.step { animation: step 35s step-end infinite; }
-.long { animation: long 35s step-end infinite; }
-.loops { animation: loops 35s step-end infinite; }
-.late { animation: late 35s step-end infinite; }
-.hot { animation: draw 35s infinite; }
-.out { animation: out 35s linear infinite; }
-.beat { animation: beat 5s step-end infinite; }
-.beat .mid { animation: beat-mid 5s step-end infinite; }
-.beat .late { animation: beat-late 5s step-end infinite; }
-.beat .hot { animation: beat-draw 5s infinite; }
-.build, .build .mid, .build .late, .build .hot { animation-delay: 2.5s; }
-.at5 { animation-delay: 5s; }
+.explore, .plan, .first, .loops, .intent, .build, .promote, .mid, .late, .still { opacity: 0; }
+.explore { animation: explore 22s step-end infinite; }
+.first { animation: first 22s step-end infinite; }
+.loops { animation: loops 22s step-end infinite; }
+.intent { animation: intent 22s step-end infinite; }
+.build { animation: build 22s step-end infinite; }
+.promote { animation: promote 22s step-end infinite; }
+.plan { animation: plan 22s step-end infinite; }
+.mid { animation: mid 22s step-end infinite; }
+.late { animation: late 22s step-end infinite; }
+.hot { animation: draw 22s infinite; }
+.out { animation: out 22s linear infinite; }
+.at4 { animation-delay: 4s; }
+.at7 { animation-delay: 7.5s; }
+.at11 { animation-delay: 11s; }
 .at15 { animation-delay: 15s; }
-.at20 { animation-delay: 20s; }
-.at30 { animation-delay: 30s; }
-@keyframes plan { 0% { opacity: 1; } 42.86% { opacity: 0; } }
-@keyframes explore { 0% { opacity: 0; } 42.86% { opacity: 1; } }
-@keyframes step { 0% { opacity: 1; } 14.29% { opacity: 0; } }
-@keyframes long { 0% { opacity: 1; } 28.57% { opacity: 0; } }
-@keyframes loops { 0% { opacity: 0; } 14.29% { opacity: 1; } 42.86% { opacity: 0; } 57.14% { opacity: 1; } 85.71% { opacity: 0; } }
-@keyframes late { 0% { opacity: 0; } 5% { opacity: 1; } }
-@keyframes draw { 0% { stroke-dashoffset: 100; } 5%, 100% { stroke-dashoffset: 0; } }
-@keyframes out { 0% { opacity: 1; } 2%, 42.86% { opacity: 0; } 44.86%, 100% { opacity: 1; } }
-@keyframes beat { 0% { opacity: 1; } 50% { opacity: 0; } }
-@keyframes beat-mid { 0% { opacity: 0; } 8.75% { opacity: 1; } }
-@keyframes beat-late { 0% { opacity: 0; } 17.5% { opacity: 1; } }
-@keyframes beat-draw { 0% { stroke-dashoffset: 100; } 17.5%, 100% { stroke-dashoffset: 0; } }
+@keyframes explore { 0% { opacity: 1; } 68.18% { opacity: 0; } }
+@keyframes first { 0% { opacity: 1; } 18.18% { opacity: 0; } }
+@keyframes loops { 0% { opacity: 0; } 18.18% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes intent { 0% { opacity: 0; } 18.18% { opacity: 1; } 34.09% { opacity: 0; } }
+@keyframes build { 0% { opacity: 0; } 34.09% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes promote { 0% { opacity: 0; } 50% { opacity: 1; } 68.18% { opacity: 0; } }
+@keyframes plan { 0% { opacity: 0; } 68.18% { opacity: 1; } }
+@keyframes mid { 0% { opacity: 0; } 2.73% { opacity: 1; } }
+@keyframes late { 0% { opacity: 0; } 5.45% { opacity: 1; } }
+@keyframes draw { 0% { stroke-dashoffset: 100; } 5.45%, 100% { stroke-dashoffset: 0; } }
+@keyframes out { 0% { opacity: 0; } 3.2%, 68.18% { opacity: 1; } 71.4%, 100% { opacity: 0; } }
 .flicker { animation: flicker 6s steps(1) infinite; }
 @keyframes flicker { 0%, 100% { opacity: 1; } 91% { opacity: 0.96; } 93% { opacity: 1; } 97% { opacity: 0.97; } }
 .blink { animation: blink 1.06s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-	.plan, .explore, .step, .long, .loops, .beat, .mid, .late, .hot, .out, .flicker, .blink { animation: none; }
+	.explore, .plan, .first, .loops, .intent, .build, .promote, .mid, .late, .hot, .out, .flicker, .blink { animation: none; }
 	.still { opacity: 1; }
 	.pips { display: none; }
 }
@@ -87,20 +84,18 @@ text { font-family: VT323, 'Courier New', monospace; font-size: 24px; fill: #ffb
 <!-- The way out. It fades out for the plan route, where the tests are permanent from the start. -->
 <g class="out"><path class="wire" d="M480 430 V540"/><path class="head" d="M474 540 h12 l-6 9 z"/></g>
 
-<!-- The lit route of each scenario, the two loops in turn, and the promotion. -->
-<g class="plan"><path class="hot" pathLength="100" d="M480 130 V152 H330 V262 H480 V340"/><path class="late amber" d="M474 340 h12 l-6 9 z"/></g>
-<g class="explore"><path class="hot at15" pathLength="100" d="M480 130 V152 H630 V262 H480 V340"/><path class="late at15 amber" d="M474 340 h12 l-6 9 z"/></g>
-<g class="loops">
-	<g class="beat"><path class="hot" pathLength="100" d="M420 350 V306 H150 V474 H420 V440"/><path class="mid amber" d="M144 348 h12 l-6 9 z"/><path class="late amber" d="M414 440 h12 l-6 -9 z"/></g>
-	<g class="beat build"><path class="hot" pathLength="100" d="M540 350 V306 H810 V474 H540 V440"/><path class="mid amber" d="M804 348 h12 l-6 9 z"/><path class="late amber" d="M534 440 h12 l-6 -9 z"/></g>
-</g>
-<g class="step at30"><path class="hot at30" pathLength="100" d="M480 430 V540"/><path class="late at30 amber" d="M474 540 h12 l-6 9 z"/></g>
+<!-- The lit paths: the explore route, each loop once, the promotion, then the plan route. -->
+<g class="explore"><path class="hot" pathLength="100" d="M480 130 V152 H630 V262 H480 V340"/><path class="late amber" d="M474 340 h12 l-6 9 z"/></g>
+<g class="intent"><path class="hot at4" pathLength="100" d="M420 350 V306 H150 V474 H420 V440"/><path class="mid at4 amber" d="M144 348 h12 l-6 9 z"/><path class="late at4 amber" d="M414 440 h12 l-6 -9 z"/></g>
+<g class="build"><path class="hot at7" pathLength="100" d="M540 350 V306 H810 V474 H540 V440"/><path class="mid at7 amber" d="M804 348 h12 l-6 9 z"/><path class="late at7 amber" d="M534 440 h12 l-6 -9 z"/></g>
+<g class="promote"><path class="hot at11" pathLength="100" d="M480 430 V540"/><path class="late at11 amber" d="M474 540 h12 l-6 9 z"/></g>
+<g class="plan"><path class="hot at15" pathLength="100" d="M480 130 V152 H330 V262 H480 V340"/><path class="late at15 amber" d="M474 340 h12 l-6 9 z"/></g>
 
 </g>
 
 <!-- Boxes, and the glass behind each label on a wire. No glow here: WebKit tints a dark fill in a filter. -->
 <rect class="glass" x="384" y="38" width="192" height="26"/>
-<rect class="glass pips" x="770" y="729" width="124" height="26"/>
+<rect class="glass pips" x="792" y="729" width="102" height="26"/>
 <rect class="glass" x="250" y="174" width="160" height="58"/>
 <rect class="glass" x="532" y="174" width="196" height="58"/>
 <rect class="glass" x="254" y="293" width="74" height="26"/>
@@ -140,56 +135,55 @@ text { font-family: VT323, 'Courier New', monospace; font-size: 24px; fill: #ffb
 <text x="480" y="492" class="dim out">PROMOTE</text>
 <text x="480" y="574" class="big out">PERMANENT TESTS</text>
 <text x="44" y="772" class="start">C:\CHECKMATE\LOOP&gt;</text>
-<g class="pips"><path class="wire" d="M784 736 h12 v12 h-12 z m22 0 h12 v12 h-12 z m22 0 h12 v12 h-12 z m22 0 h12 v12 h-12 z m22 0 h12 v12 h-12 z"/></g>
+<g class="pips"><path class="wire" d="M806 736 h12 v12 h-12 z m22 0 h12 v12 h-12 z m22 0 h12 v12 h-12 z m22 0 h12 v12 h-12 z"/></g>
 <g class="still"><text x="480" y="668" class="cap">A gap revises the plan. A defect brings a new build.</text><text x="480" y="700" class="cap">The tests that hold become permanent.</text></g>
 <rect class="blink amber" x="216" y="762" width="11" height="20"/>
 
-<!-- Each scenario keeps its route lit. The first step of a scenario lights the ticket and shows the caption of the route. -->
-<g class="plan">
-	<rect class="amber" x="280" y="177" width="100" height="26"/><text x="330" y="190" class="ink">PLAN MODE</text><text x="330" y="216">permanent tests</text>
-	<g class="late"><rect class="amber" x="380" y="350" width="200" height="80"/><text x="480" y="378" class="big ink">QA</text><text x="480" y="404" class="ink">tests the build</text></g>
-	<g class="step">
-		<rect class="amber" x="415" y="82" width="130" height="48"/><text x="480" y="106" class="big ink">TICKET</text>
-		<rect class="amber" x="784" y="736" width="12" height="12"/>
-		<text x="480" y="668" class="cap">PLAN MODE: QA writes the permanent tests from the ticket.</text><text x="480" y="700" class="cap">Then it tests the build.</text>
-	</g>
-</g>
+<!-- The explore route. It stays lit until the promotion ends. Its first step lights the ticket and shows its caption. -->
 <g class="explore">
 	<rect class="amber" x="566" y="177" width="128" height="26"/><text x="630" y="190" class="ink">EXPLORE MODE</text><text x="630" y="216">swarm of replicants</text>
-	<g class="late at15"><rect class="amber" x="380" y="350" width="200" height="80"/><text x="480" y="378" class="big ink">QA</text><text x="480" y="404" class="ink">tests the build</text></g>
-	<g class="step at15">
-		<rect class="amber" x="415" y="82" width="130" height="48"/><text x="480" y="106" class="big ink">TICKET</text>
-		<rect class="amber" x="828" y="736" width="12" height="12"/>
-		<text x="480" y="668" class="cap">EXPLORE MODE: a swarm of replicants tests the build.</text><text x="480" y="700" class="cap">No plan first.</text>
-	</g>
+	<g class="late"><rect class="amber" x="380" y="350" width="200" height="80"/><text x="480" y="378" class="big ink">QA</text><text x="480" y="404" class="ink">tests the build</text></g>
+</g>
+<g class="first">
+	<rect class="amber" x="415" y="82" width="130" height="48"/><text x="480" y="106" class="big ink">TICKET</text>
+	<rect class="amber" x="806" y="736" width="12" height="12"/>
+	<text x="480" y="668" class="cap">EXPLORE MODE: a swarm of replicants tests the build.</text><text x="480" y="700" class="cap">No plan first.</text>
 </g>
 
-<!-- The loops phase. The two lines stay. The line of the loop that turns is bright. -->
+<!-- The double loop, each loop once. The two lines stay. The line of the loop that turns is bright. -->
 <g class="loops">
 	<text x="480" y="668" class="cap dim">INTENT LOOP: a gap goes to the oracle. The answer is a new revision.</text>
 	<text x="480" y="700" class="cap dim">BUILD LOOP: a defect goes to the factory. The fix is a new build.</text>
-	<g class="beat">
-		<g class="mid"><rect class="cyan" x="85" y="358" width="130" height="64"/><text x="150" y="378" class="big ink">ORACLE</text><text x="150" y="404" class="ink">answers</text></g>
-		<text x="297" y="378">INTENT</text><text x="297" y="402">LOOP</text>
-		<text x="291" y="474" class="late">NEW REVISION</text>
-		<text x="480" y="668" class="cap">INTENT LOOP: a gap goes to the oracle. The answer is a new revision.</text>
-	</g>
-	<g class="beat build">
-		<g class="mid"><rect class="amber" x="745" y="358" width="130" height="64"/><text x="810" y="378" class="big ink">FACTORY</text><text x="810" y="404" class="ink">fixes</text></g>
-		<text x="663" y="378">BUILD</text><text x="663" y="402">LOOP</text>
-		<text x="669" y="474" class="late">NEW BUILD</text>
-		<text x="480" y="700" class="cap">BUILD LOOP: a defect goes to the factory. The fix is a new build.</text>
-	</g>
+	<rect class="amber" x="828" y="736" width="12" height="12"/>
 </g>
-<rect class="amber long at5" x="806" y="736" width="12" height="12"/>
-<rect class="amber long at20" x="850" y="736" width="12" height="12"/>
+<g class="intent">
+	<g class="mid at4"><rect class="cyan" x="85" y="358" width="130" height="64"/><text x="150" y="378" class="big ink">ORACLE</text><text x="150" y="404" class="ink">answers</text></g>
+	<text x="297" y="378">INTENT</text><text x="297" y="402">LOOP</text>
+	<text x="291" y="474" class="late at4">NEW REVISION</text>
+	<text x="480" y="668" class="cap">INTENT LOOP: a gap goes to the oracle. The answer is a new revision.</text>
+</g>
+<g class="build">
+	<g class="mid at7"><rect class="amber" x="745" y="358" width="130" height="64"/><text x="810" y="378" class="big ink">FACTORY</text><text x="810" y="404" class="ink">fixes</text></g>
+	<text x="663" y="378">BUILD</text><text x="663" y="402">LOOP</text>
+	<text x="669" y="474" class="late at7">NEW BUILD</text>
+	<text x="480" y="700" class="cap">BUILD LOOP: a defect goes to the factory. The fix is a new build.</text>
+</g>
 
 <!-- The promotion, the last step of the explore route. -->
-<g class="step at30">
+<g class="promote">
 	<text x="480" y="492">PROMOTE</text>
-	<g class="late at30"><rect class="amber" x="370" y="550" width="220" height="48"/><text x="480" y="574" class="big ink">PERMANENT TESTS</text></g>
-	<rect class="amber" x="872" y="736" width="12" height="12"/>
+	<g class="late at11"><rect class="amber" x="370" y="550" width="220" height="48"/><text x="480" y="574" class="big ink">PERMANENT TESTS</text></g>
+	<rect class="amber" x="850" y="736" width="12" height="12"/>
 	<text x="480" y="668" class="cap">NO GAP, NO DEFECT: the oracle promotes the tests.</text><text x="480" y="700" class="cap">They stay as permanent tests.</text>
+</g>
+
+<!-- The plan route. Only the upper part changes, and the way out fades. The loops do not turn again. -->
+<g class="plan">
+	<rect class="amber" x="415" y="82" width="130" height="48"/><text x="480" y="106" class="big ink">TICKET</text>
+	<rect class="amber" x="280" y="177" width="100" height="26"/><text x="330" y="190" class="ink">PLAN MODE</text><text x="330" y="216">permanent tests</text>
+	<g class="late at15"><rect class="amber" x="380" y="350" width="200" height="80"/><text x="480" y="378" class="big ink">QA</text><text x="480" y="404" class="ink">tests the build</text></g>
+	<rect class="amber" x="872" y="736" width="12" height="12"/>
+	<text x="480" y="668" class="cap">PLAN MODE: QA runs the same double loop.</text><text x="480" y="700" class="cap">Its tests are permanent from the start: nothing to promote.</text>
 </g>
 </g>
 </g>

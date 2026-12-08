@@ -2,7 +2,7 @@ import { actDialog, actKey, actionsKey } from './actions.js'
 import { bulkOptions } from './bulk.js'
 import { confirmDialog, confirmKey } from './confirm-dialog.js'
 import { choose, hideExtra, optionsNow, trapDrawerFocus } from './drawer.js'
-import { closeViewer, trapViewer, viewer } from './evidence-viewer.js'
+import { trapViewer, viewer, viewerKey } from './evidence-viewer.js'
 import { findDialog, findKey, openFind } from './find.js'
 import { glyphHtml } from './format.js'
 import { fieldError } from './forms.js'
@@ -75,7 +75,7 @@ export const keyTable = [
 	{
 		cap: '→',
 		caps: ['→', 'Enter'],
-		help: 'Go one step deeper: open the plan, enter the list, open the record, view the file. An area of rules or a section of a page expands. Enter on an open section collapses it.',
+		help: 'Go one step deeper: open the plan, enter the list, open the record, open the full view of the evidence. An area of rules or a section of a page expands. Enter on an open section collapses it.',
 		test: (event) => event.key === 'ArrowRight' || event.key === 'Enter',
 		run: deeper,
 		hint: () => {
@@ -86,6 +86,7 @@ export const keyTable = [
 			if (state.level === 'viewer') return null
 			if (row.classList.contains('is-many') || row.querySelector(':scope > .e84-row__options--asks'))
 				return 'options'
+			if (row.matches('[data-evidence]')) return row.querySelector('a[data-view]') ? 'full view' : null
 			if (row.dataset.href) return 'open'
 			return foldOf(row) && !foldOf(row).open ? 'expand' : null
 		},
@@ -182,6 +183,15 @@ export const keyTable = [
 	},
 ]
 
+const viewerTable = [
+	{ caps: ['↑', '↓', 'J', 'K', 'N', 'P'], help: 'Show the previous or next evidence of the page.' },
+	{ caps: ['←', 'Esc'], help: 'Close the full view. The highlight returns to the row of the evidence.' },
+	{ caps: ['PgUp', 'PgDn', 'Home', 'End'], help: 'Scroll the file.' },
+	{ caps: ['W'], help: 'Wrap the lines of a text file, or stop the wrap.' },
+	{ caps: ['+', '-', '0'], help: 'Zoom in, zoom out, or fit an image to the window.' },
+	{ caps: ['Space'], help: 'Play or pause a video.' },
+]
+
 const fieldTable = [
 	{ caps: ['Enter'], help: 'Send a one-line answer, a reason, or a name.' },
 	{ caps: ['Shift+Enter'], help: 'Start a new line.' },
@@ -197,7 +207,7 @@ function keyCaps(caps) {
 function keysTable() {
 	const row = (entry) =>
 		`<tr><th scope="row"><span class="e84-keyset">${keyCaps(entry.caps)}</span></th><td>${entry.help}</td></tr>`
-	return `<table class="e84-table e84-keys">${keyTable.map(row).join('')}<tr><th scope="row" colspan="2" class="e84-keys__sub">In a text field</th></tr>${fieldTable.map(row).join('')}<tr><th scope="row" colspan="2" class="e84-keys__sub">In an edit form and after an archive</th></tr>${recordKeys.map(row).join('')}</table><p class="e84-note">F1 to F10 press the keys of the bar at the bottom. Tab and Shift+Tab move between the regions: the navigator, the list, the record, and the status bar. The navigator and the list each keep one stop at the highlighted row, so Tab returns to the same row. Inside a region the arrows move. Each action also works with the mouse.</p>`
+	return `<table class="e84-table e84-keys">${keyTable.map(row).join('')}<tr><th scope="row" colspan="2" class="e84-keys__sub">In the full view of evidence</th></tr>${viewerTable.map(row).join('')}<tr><th scope="row" colspan="2" class="e84-keys__sub">In a text field</th></tr>${fieldTable.map(row).join('')}<tr><th scope="row" colspan="2" class="e84-keys__sub">In an edit form and after an archive</th></tr>${recordKeys.map(row).join('')}</table><p class="e84-note">F1 to F10 press the keys of the bar at the bottom. Tab and Shift+Tab move between the regions: the navigator, the list, the record, and the status bar. The navigator and the list each keep one stop at the highlighted row, so Tab returns to the same row. Inside a region the arrows move. Each action also works with the mouse.</p>`
 }
 
 export function typingIn(target) {
@@ -256,10 +266,11 @@ export function attachKeyboard() {
 	document.querySelector('[data-keys-table]').innerHTML = keysTable()
 	document.addEventListener('keydown', (event) => functionKey(event), true)
 	document.addEventListener('keydown', (event) => {
-		if (trapViewer(event)) return
-		if (viewer && !viewer.hidden) {
-			if (event.key === 'Escape' && closeViewer()) event.preventDefault()
-			return
+		if (!keysDialog.open && trapViewer(event)) return
+		if (viewer && !viewer.hidden && !keysDialog.open) {
+			if (event.key !== '?') return viewerKey(event)
+			event.preventDefault()
+			return openKeys()
 		}
 		if (confirmDialog.open) return confirmKey(event)
 		if (!actDialog() && !findDialog.open && !keysDialog.open && trapDrawerFocus(event)) return

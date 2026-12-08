@@ -421,13 +421,27 @@ function evidence(store: Store, runId: string, name: string, content: string | B
 	return `.checkmate/tmp/${runId}/${name}`
 }
 
+export type DemoFile = [string, string | Buffer]
+
 export function check(
 	store: Store,
 	runId: string,
 	reference: string,
 	result: 'passed' | 'failed' | 'inconclusive' | undefined,
 	observed: string,
-	file: [string, string | Buffer],
+	file: DemoFile,
+	reason?: string
+) {
+	return checkFiles(store, runId, reference, result, observed, [file], reason)
+}
+
+export function checkFiles(
+	store: Store,
+	runId: string,
+	reference: string,
+	result: 'passed' | 'failed' | 'inconclusive' | undefined,
+	observed: string,
+	files: DemoFile[],
 	reason?: string
 ) {
 	const [testId, assertionId] = reference.split('.')
@@ -438,9 +452,20 @@ export function check(
 		result,
 		observed,
 		reason,
-		evidence: [{ file: evidence(store, runId, file[0], file[1]) }],
+		evidence: files.map(([name, content]) => ({ file: evidence(store, runId, name, content) })),
 	})
 }
+
+export const demoVideo = Buffer.from(
+	'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAQXEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggE0TbuMU6uEHFO7a1OsggQB7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjMuMTYuMTAwV0GNTGF2ZjYzLjE2LjEwMESJiECjiAAAAAAAFlSua9euAQAAAAAAAE7XgQFzxYixoO0vcXVh0pyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhA7msoDgkLCBoLqBWpqBAlWwhFW5gQFV7oEA7AEAAAAAAAACAAASVMNn/HNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjMuMTYuMTAwc3PWY8CLY8WIsaDtL3F1YdJnyKFFo4dFTkNPREVSRIeUTGF2YzYzLjI0LjEwMCBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAyLjUwMDAwMDAwMAAfQ7Z1QkbngQCjQUmBAACAUA4AnQEqoABaAABHCIWFiIWEiAICAsSVC0r+XtxHldEB/oH2gboD+QG8A/wHeAeAB/SDgAf4D/D/v/XQDJmf9A1T78r/BrkAfhAevVI+XmfoABQmpbDzottWX27F+WwJltedJjW6xjepzZXkETHu6vWupCklH+fJdOPEAP7//tWkf/gF/943+kHN+lTwzfGwoCmn/f3ly/7TD0rgjq6EEMUQdzCKyLH+r/X3jXBSrb2rNXiCBkvinvkKJFMQ9h//921+kINfqTwuidXs1EEYzr/2PHo7V10Xecci6LlIUzvQ9r9tnoXR/yTzb/LNFzee///vG/x/Br0q8l0TqrQkuvbARwO6dH//SOLlFwoZy5TTm8uVTin6sjUtgE9wjwcefLnN/8SajeJp4Znk6Q2x2Y+NZogZ3Zl9yTcfRPzZYw+y/D2AAKOmgQD6ALECAAUQEAAYDOr/7DTeZObAircFbu2JAEeBoIT+7FzjYACjmIEB9AARAgAFEBAAGAAYWC+H6AiAnRYAAKOYgQLuABECAAUQEAAYABhYL/QACICBAAAAo5iBA+gAEQIABRAQABgAGFgv9AAIgIEAAACjmIEE4gARAgAFEBAAGAAYWC/0AAiAgQAAAKOYgQXcABECAAUQEAAYABhYL/QACICBAAAAo5eBBtYA8QEABRAQFGAAYWC/0ACRAx2QAKOYgQfQABECAAUQEAAYABhYL/QACICBAAAAo5iBCMoAEQIABRAQABgAGFgv9AAIgIEAAAAcU7trkbuPs4EAt4r3gQHxggG18IED',
+	'base64'
+)
+
+export const demoArchive = Buffer.from([
+	0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x21, 0x8c, 0x5a, 0x59, 0x00, 0x00, 0x00, 0x00, 0xff,
+	0xfe, 0x01, 0x02, 0x03, 0x00, 0x00, 0x00, 0x74, 0x72, 0x61, 0x63, 0x65, 0x2e, 0x6a, 0x73, 0x6f, 0x6e, 0x00, 0x9c,
+	0x8b, 0x07,
+])
 
 export function json(value: unknown) {
 	return JSON.stringify(value, null, 2) + '\n'
@@ -589,7 +614,20 @@ function seedCheckoutRun(store: Store) {
 		},
 	})
 	check(store, 'run-7', 'T2.A1', undefined, '200', ['T2-quote-status.json', quote])
-	const failed = check(store, 'run-7', 'T2.A4', undefined, '220', ['T2-quote.json', quote])
+	const failed = checkFiles(store, 'run-7', 'T2.A4', undefined, '220', [
+		['T2-quote.json', quote],
+		[
+			'T2-quote.yaml',
+			'totalPLN: 220\nsubtotalPLN: 400\ndiscounts:\n  - code: SPRING40\n    amountPLN: 160\nloyaltyPLN: 20\n',
+		],
+		[
+			'T2-server.txt',
+			'POST /api/quote 200 12ms\npricing: SPRING40 applied (-160 PLN)\npricing: loyalty credit applied (-20 PLN)\n',
+		],
+		['T2-response-headers', 'HTTP/1.1 200 OK\ncontent-type: application/json\nx-pricing-rule: stack\n'],
+		['T2-checkout.webm', demoVideo],
+		['T2-trace.zip', demoArchive],
+	])
 	check(store, 'run-7', 'T2.A5', undefined, 'none', [
 		'T2-quote-lines.txt',
 		'Lines: SPRING40 −160 PLN\nNo loyalty line.\n',

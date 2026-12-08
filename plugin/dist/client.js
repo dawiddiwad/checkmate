@@ -97,144 +97,229 @@
       }, 6e3);
   }
 
-  // plugin/src/ui/client/evidence-viewer.js
-  var viewer = document.querySelector("[data-viewer]");
-  var viewerImage = viewer?.querySelector("[data-viewer-image]");
-  var viewerText = viewer?.querySelector("[data-viewer-text]");
-  var viewerNote = viewer?.querySelector("[data-viewer-note]");
-  var viewerScales = [0, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
-  var viewerOpener = null;
-  var viewerScale = 0;
-  function zoomViewer(step2) {
-    if (viewerImage.hidden) return;
-    const index = viewerScales.indexOf(viewerScale);
-    if (step2 === "fit") viewerScale = 0;
-    else if (step2 === "actual") viewerScale = 1;
-    else if (step2 === "in") viewerScale = index === 0 ? 1 : viewerScales[Math.min(viewerScales.length - 1, index + 1)];
-    else if (step2 === "out") viewerScale = index <= 1 ? 0 : viewerScales[index - 1];
-    viewer.querySelector("[data-viewer-scale]").textContent = viewerScale ? `${Math.round(viewerScale * 100)} %` : "Fit";
-    viewer.dataset.zoomed = viewerScale ? "1" : "";
-    viewerImage.style.width = viewerScale ? `${Math.round(viewerImage.naturalWidth * viewerScale)}px` : "";
+  // plugin/src/ui/client/navigator.js
+  function storeKey() {
+    return `checkmate-areas:${review?.dataset.plan ?? planChat?.dataset.planChat ?? ""}`;
   }
-  function wrapViewer(on) {
-    viewer.querySelector("[data-viewer-wrap]").checked = on;
-    viewerText.classList.toggle("is-nowrap", !on);
-  }
-  async function viewerSource(link) {
-    const inline = link.closest("figure")?.querySelector("[data-view-source]");
-    if (inline) return inline.textContent;
-    const response = await fetch(link.dataset.src, { cache: "no-store" });
-    if (!response.ok) throw new Error(String(response.status));
-    return response.text();
-  }
-  function viewerMessage(text) {
-    for (const tools of viewer.querySelectorAll("[data-viewer-tools]")) tools.hidden = true;
-    viewerImage.hidden = true;
-    viewerText.hidden = true;
-    viewerNote.querySelector("[data-viewer-message]").textContent = text;
-    viewerNote.hidden = false;
-  }
-  function openViewer(link) {
-    viewerOpener = link;
-    const kind = link.dataset.view;
-    viewer.dataset.kind = kind;
-    viewer.querySelector("[data-viewer-name]").textContent = link.dataset.name ?? "";
-    for (const download of viewer.querySelectorAll("[data-viewer-download], [data-viewer-note-download]")) {
-      download.href = link.dataset.src || link.href;
-      download.setAttribute("download", link.dataset.name ?? "");
+  function storedAreas() {
+    try {
+      const kept = window.localStorage.getItem(storeKey());
+      return kept === null ? null : JSON.parse(kept);
+    } catch {
+      return null;
     }
-    for (const tools of viewer.querySelectorAll("[data-viewer-tools]"))
-      tools.hidden = tools.dataset.viewerTools !== kind;
-    viewerImage.hidden = kind !== "image";
-    viewerText.hidden = kind !== "text";
-    viewerNote.hidden = true;
-    if (kind === "image") {
-      viewerImage.src = link.dataset.src || link.href;
-      viewerImage.alt = link.querySelector("img")?.alt ?? link.dataset.name ?? "";
-      zoomViewer("fit");
-    } else {
-      viewerText.textContent = "Loading\u2026";
-      wrapViewer(true);
-      viewerSource(link).then((text) => text ? viewerText.textContent = text : viewerMessage("Empty file.")).catch(() => viewerMessage("Checkmate could not load this file."));
+  }
+  function keepAreas() {
+    const open2 = [...document.querySelectorAll('[data-nav][aria-expanded="true"]')].map((row) => row.dataset.label);
+    try {
+      window.localStorage.setItem(storeKey(), JSON.stringify(open2));
+    } catch {
     }
-    viewer.hidden = false;
-    document.querySelector("main").inert = true;
-    viewer.querySelector("[data-viewer-close]").focus();
   }
-  function trapViewer(event) {
-    if (!viewer || viewer.hidden || event.key !== "Tab") return false;
-    const stops = [...viewer.querySelectorAll("a[href], button, input, pre[tabindex]")].filter(
-      (element2) => !element2.closest("[hidden]")
+  function areaRules(area) {
+    return [...document.querySelectorAll(`[data-in-area="${CSS.escape(area.dataset.label)}"]`)];
+  }
+  function expand(row, open2) {
+    row.setAttribute("aria-expanded", open2 ? "true" : "false");
+    row.querySelector(".e84-rail__id").innerHTML = glyphHtml(open2 ? "\u25BE" : "\u25B8");
+    for (const rule of areaRules(row)) rule.hidden = !open2;
+  }
+  function areaOf(row) {
+    return row.dataset.inArea ? document.querySelector(`[data-nav][aria-expanded][data-label="${CSS.escape(row.dataset.inArea)}"]`) : null;
+  }
+  function restoreAreas() {
+    const areas = [...document.querySelectorAll("[data-nav][aria-expanded]")];
+    if (!areas.length) return;
+    let open2 = storedAreas();
+    if (open2 === null) {
+      const nav = document.querySelector("[data-navigator]");
+      const attention = areas.filter((area) => areaRules(area).some((rule) => rule.querySelector(".k-fail, .k-q")));
+      const extra = attention.reduce((sum, area) => sum + areaRules(area).length, 0);
+      const rowHeight = navRows()[0]?.offsetHeight ?? 32;
+      const room = nav ? nav.clientHeight + window.innerHeight - nav.getBoundingClientRect().bottom - 48 : 0;
+      open2 = nav && nav.scrollHeight + extra * rowHeight <= room ? attention.map((area) => area.dataset.label) : [];
+    }
+    for (const area of areas)
+      expand(area, area.getAttribute("aria-expanded") === "true" || open2.includes(area.dataset.label));
+  }
+  function remember() {
+    if (!review || state.drawer || viewerPane) return;
+    const url = new URL(location.href);
+    url.searchParams.set("view", currentView() ?? "needs");
+    url.searchParams.delete("nav");
+    const row = current("list");
+    if (row) url.searchParams.set("at", row.dataset.key);
+    else url.searchParams.delete("at");
+    url.searchParams.set("focus", state.level);
+    if (state.chosenBuild && canChoose(currentView())) url.searchParams.set("build", state.chosenBuild);
+    else url.searchParams.delete("build");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search);
+  }
+  function canChoose(view) {
+    return Boolean(view && (view.startsWith("rule:") || view.startsWith("area:")));
+  }
+  function applyBuild() {
+    const view = currentView();
+    const build = canChoose(view) ? state.chosenBuild : null;
+    for (const row of document.querySelectorAll("[data-panel] [data-row]"))
+      row.hidden = Boolean(build) && row.closest("[data-panel]").dataset.panel === view && !JSON.parse(row.dataset.builds ?? "[]").includes(build);
+    const list = panel()?.querySelector("[data-list]");
+    for (const head of list?.querySelectorAll(".e84-group") ?? []) {
+      let count = 0;
+      for (let next = head.nextElementSibling; next && !next.matches(".e84-group"); next = next.nextElementSibling)
+        if (next.matches("[data-row]") && !next.hidden) count++;
+      head.hidden = count === 0;
+      const number = head.querySelector("span");
+      if (number) number.textContent = String(count);
+    }
+    for (const mark2 of document.querySelectorAll("[data-nav] [data-mark]"))
+      mark2.classList.toggle(
+        "chosen",
+        Boolean(build) && mark2.dataset.mark === build && mark2.closest("[data-nav]").dataset.target === view
+      );
+    const note = panel()?.querySelector("[data-build-note]");
+    if (note) note.textContent = build ? `On build ${build} only. Press the same number again for all builds.` : "";
+  }
+  function chooseBuild(n) {
+    const row = current("nav");
+    if (!canChoose(row?.dataset.target)) return tell("Numbers choose a build column on a rule or an area.");
+    const marks = [...row.querySelectorAll("[data-mark]")];
+    const mark2 = marks[n - 1];
+    if (!mark2) return tell(`The build columns go from 1 to ${marks.length}.`);
+    if (chatNavigator || !review || state.drawer) {
+      const destination = new URL(row.href);
+      destination.searchParams.set("focus", "nav");
+      destination.searchParams.set("build", mark2.dataset.mark);
+      return location.assign(destination.href);
+    }
+    state.chosenBuild = state.chosenBuild === mark2.dataset.mark ? null : mark2.dataset.mark;
+    if (currentView() !== row.dataset.target) showView(row.dataset.target);
+    applyBuild();
+    remember();
+    tell(
+      state.chosenBuild ? `${row.dataset.label} on build ${state.chosenBuild}` : `${row.dataset.label} on all builds`
     );
-    const first = stops[0];
-    const last2 = stops[stops.length - 1];
-    if (event.shiftKey && document.activeElement === first) last2.focus();
-    else if (!event.shiftKey && document.activeElement === last2) first.focus();
-    else if (!viewer.contains(document.activeElement)) first.focus();
-    else return false;
-    event.preventDefault();
-    return true;
   }
-  function closeViewer() {
-    if (!viewer || viewer.hidden) return false;
-    viewer.hidden = true;
-    document.querySelector("main").inert = false;
-    viewerImage.removeAttribute("src");
-    viewerImage.style.width = "";
-    viewerText.textContent = "";
-    viewerOpener?.focus();
-    return true;
-  }
-  function brokenImage(image) {
-    image.hidden = true;
-    image.nextElementSibling.hidden = false;
-  }
-  function attachEvidenceViewer() {
-    viewerImage?.addEventListener("error", () => {
-      if (!viewer.hidden && viewerImage.getAttribute("src")) viewerMessage("This image cannot be shown.");
-    });
-    document.addEventListener("change", (event) => {
-      if (event.target.matches("[data-viewer-wrap]")) wrapViewer(event.target.checked);
-    });
-    document.addEventListener(
-      "error",
-      (event) => {
-        if (event.target.matches?.("[data-ev-image]")) brokenImage(event.target);
-      },
-      true
-    );
-    for (const image of document.querySelectorAll("[data-ev-image]"))
-      if (image.complete && !image.naturalWidth) brokenImage(image);
-    document.addEventListener("click", (event) => {
-      const opener = event.target.closest("a[data-view]");
-      if (opener && viewer && plainClick(event)) {
-        event.preventDefault();
-        return openViewer(opener);
+  function showView(view) {
+    if (!review) return;
+    const chats = document.querySelector('[data-nav][data-target="chats"]');
+    if (chats) {
+      const destination = new URL(chats.href);
+      destination.searchParams.set("view", view);
+      chats.href = destination.href;
+    }
+    for (const each of document.querySelectorAll("[data-panel]")) {
+      each.hidden = each.dataset.panel !== view;
+      const heading = each.querySelector("[data-view-title]");
+      const tag = each.hidden ? "H2" : "H1";
+      if (heading && heading.tagName !== tag) {
+        const fresh = document.createElement(tag);
+        for (const { name, value } of heading.attributes) fresh.setAttribute(name, value);
+        fresh.append(...heading.childNodes);
+        heading.replaceWith(fresh);
       }
-      const zoom = event.target.closest("[data-zoom]");
-      if (zoom) zoomViewer(zoom.dataset.zoom);
-      if (event.target.matches?.("[data-viewer-image]")) zoomViewer(viewerScale === 0 ? "actual" : "fit");
-      if (event.target.closest("[data-viewer-close]") || event.target.matches?.("[data-viewer]")) closeViewer();
-    });
+    }
+    for (const row of document.querySelectorAll("[data-nav]")) {
+      row.setAttribute("aria-selected", row.dataset.target === view ? "true" : "false");
+    }
+    const frame = panel()?.querySelector(":scope > template[data-frame]");
+    if (frame) document.querySelector("[data-frame-title]")?.replaceChildren(frame.content.cloneNode(true));
+    const title = panel()?.dataset.title;
+    if (title) document.title = `${title} \xB7 ${review.dataset.plan} \xB7 Checkmate`;
+    applyPicks();
+    applyBuild();
+  }
+  function hasPanel(view) {
+    return Boolean(view && document.querySelector(`[data-panel="${CSS.escape(view)}"]`));
   }
 
-  // plugin/src/ui/client/move-on.js
-  var modifierKeys = ["Shift", "Control", "Alt", "Meta"];
-  var movingOn = null;
-  function moveOn() {
-    const moving = document.querySelector("[data-moves-on]");
-    if (!moving) return false;
-    clearTimeout(movingOn);
-    movingOn = null;
-    location.replace(moving.dataset.next);
-    return true;
+  // plugin/src/ui/client/picks.js
+  var reviewPicksKey = "checkmate-review-picks";
+  function extend(by) {
+    if (state.level !== "list") return;
+    const before2 = current();
+    if (!before2) return;
+    const rows = listRows();
+    if (!state.anchor) {
+      state.anchor = before2.dataset.key;
+      state.rangeBase = new Set(picks);
+    }
+    const next = rows[rows.indexOf(before2) + by];
+    if (!next) return;
+    mark(next);
+    const from = rows.findIndex((row) => row.dataset.key === state.anchor);
+    const to = rows.indexOf(next);
+    picks.clear();
+    for (const item of state.rangeBase) picks.add(item);
+    for (const row of rows.slice(Math.min(from, to), Math.max(from, to) + 1))
+      if (row.dataset.pick) picks.add(row.dataset.pick);
+    applyPicks();
+    showPath();
+    showHints();
+    remember();
   }
-  function watchMoveOn() {
-    if (movingOn || !document.querySelector("[data-moves-on]")) return;
-    movingOn = setTimeout(moveOn, 2e3);
+  function pick(row, on = !picks.has(row.dataset.pick)) {
+    if (!row.dataset.pick) return;
+    if (on) picks.add(row.dataset.pick);
+    else picks.delete(row.dataset.pick);
+    applyPicks();
   }
-  function attachMoveOn() {
-    watchMoveOn();
+  function keepReviewPicks() {
+    if (!review || state.drawer || viewerPane || !picks.size) return;
+    const items = listRows().map((row) => row.dataset.pick).filter((item) => picks.has(item));
+    try {
+      window.sessionStorage.setItem(
+        reviewPicksKey,
+        JSON.stringify({ plan: review.dataset.plan, view: currentView(), items })
+      );
+    } catch {
+    }
+  }
+  function restoreReviewPicks() {
+    if (!review || state.drawer || viewerPane) return;
+    let kept;
+    try {
+      kept = JSON.parse(window.sessionStorage.getItem(reviewPicksKey));
+      window.sessionStorage.removeItem(reviewPicksKey);
+    } catch {
+      return;
+    }
+    if (kept?.plan !== review.dataset.plan || kept.view !== currentView() || !Array.isArray(kept.items)) return;
+    if (window.performance.getEntriesByType("navigation")[0]?.type === "reload") return;
+    picks.clear();
+    state.anchor = null;
+    state.rangeBase = null;
+    const items = new Set(kept.items);
+    for (const row of listRows()) if (items.has(row.dataset.pick)) picks.add(row.dataset.pick);
+    applyPicks();
+  }
+  function applyPicks() {
+    const rows = [...document.querySelectorAll("[data-row][data-pick]")];
+    const eligible = new Set(rows.map((row) => row.dataset.pick));
+    for (const item of picks) if (!eligible.has(item)) picks.delete(item);
+    showBulk();
+    for (const row of rows) {
+      const on = picks.has(row.dataset.pick);
+      row.classList.toggle("is-picked", on);
+      const box = row.querySelector("[data-pick-box]");
+      if (box) box.checked = on;
+    }
+  }
+  function clearPicks() {
+    picks.clear();
+    state.anchor = null;
+    state.rangeBase = null;
+    applyPicks();
+    showHints();
+  }
+  function toggleSelect() {
+    if (state.level !== "list") return tell("Space selects records in a list.");
+    const row = current();
+    if (!row?.dataset.pick) return tell("This record cannot be selected.");
+    pick(row);
+    state.anchor = null;
+    state.rangeBase = null;
+    showHints();
   }
 
   // plugin/src/ui/client/post.js
@@ -265,6 +350,354 @@
     if (!token) return false;
     for (const field of document.querySelectorAll('input[name="csrf"]')) field.value = token;
     return true;
+  }
+
+  // plugin/src/ui/client/bulk.js
+  var bulkBar = document.querySelector("[data-bulk]");
+  function picked(kind) {
+    return [...picks].filter((pick2) => pick2.startsWith(`${kind}:`));
+  }
+  function bulkOptions() {
+    if (!bulkBar || !picks.size) return [];
+    return [...bulkBar.querySelectorAll("[data-bulk-action]")].filter((button) => !button.hidden);
+  }
+  function showBulk() {
+    if (!bulkBar) return;
+    const was = bulkBar.hidden;
+    bulkBar.hidden = !picks.size;
+    if (was !== bulkBar.hidden) window.requestAnimationFrame(dockRoom);
+    if (!picks.size) return;
+    const findings = picked("claim").length;
+    const questions = picked("question").length + picked("gap").length;
+    const defects = picked("defect").length;
+    const requests = picked("permission").length;
+    const labels = {
+      accept: findings ? `Accept ${plural(findings, "finding")} as defects` : null,
+      right: questions ? `${plural(questions, "question")} right as built` : null,
+      defer: questions ? `Defer ${plural(questions, "question")}` : null,
+      fix: defects ? `Request a fix of ${plural(defects, "defect")}` : null,
+      copy: defects ? `Copy ${plural(defects, "defect")} for the developer` : null,
+      allow: requests ? `Allow once (${requests})` : null,
+      deny: requests ? `Deny\u2026 (${requests})` : null,
+      clear: "Clear the selection"
+    };
+    bulkBar.querySelector("[data-bulk-count]").textContent = `${picks.size} selected`;
+    let n = 0;
+    for (const button of bulkBar.querySelectorAll("[data-bulk-action]")) {
+      const label = labels[button.dataset.bulkAction];
+      button.hidden = !label;
+      if (!label) continue;
+      button.querySelector("span").textContent = label;
+      button.querySelector("kbd").textContent = String(++n);
+    }
+  }
+  async function bulkRequests(action) {
+    const keys = picked("permission");
+    const count = plural(keys.length, "request");
+    const answer = await ask(
+      action === "allow" ? {
+        title: "Allow once",
+        text: `Allow ${count} once? Each replicant gets yes for its own call. Checkmate stores no rule.`,
+        yes: `Allow once (${keys.length})`
+      } : {
+        title: "Deny",
+        text: `Deny ${count}? Each replicant gets your reason.`,
+        field: "Reason for the replicants",
+        yes: `Deny (${keys.length})`
+      }
+    );
+    if (!answer) return tell("Nothing is recorded. The selection stays.");
+    tell("Sending\u2026");
+    const refused = await post("/permissions/bulk", [
+      ["csrf", csrf()],
+      ["return", location.pathname + location.search],
+      ["decision", action],
+      ["reason", answer.value ?? ""],
+      ...keys.map((key) => ["pick", key])
+    ]);
+    if (refused) return tell(refused);
+    clearPicks();
+    location.reload();
+  }
+  async function copyDefects(claims) {
+    const query = claims.map((claim) => `claim=${encodeURIComponent(claim)}`).join("&");
+    let text;
+    try {
+      const response = await fetch(`/plans/${encodeURIComponent(review.dataset.plan)}/defects.txt?${query}`, {
+        cache: "no-store"
+      });
+      if (!response.ok) return tell("Checkmate could not make the text. Nothing is copied.");
+      text = await response.text();
+    } catch {
+      return tell("Checkmate did not answer. Nothing is copied.");
+    }
+    const count = plural(claims.length, "defect");
+    try {
+      await window.navigator.clipboard.writeText(text);
+      showToast(`Copied ${count}`);
+    } catch {
+      showCopy(text, count);
+    }
+  }
+  async function bulk(action) {
+    const back2 = location.pathname + location.search;
+    const findings = picked("claim");
+    const questions = [...picked("question"), ...picked("gap")];
+    const defects = picked("defect");
+    if (action === "clear") {
+      clearPicks();
+      if (current("list")) mark(current("list"), "list");
+      return tell("The selection is cleared.");
+    }
+    if (action === "allow" || action === "deny") return bulkRequests(action);
+    if (action === "copy") return copyDefects(defects.map((key) => key.split(":").slice(2).join(":")));
+    const plans = {
+      accept: [findings, "Accept as defects", `Accept ${plural(findings.length, "finding")} as defects?`],
+      right: [questions, "Right as built", `Record ${plural(questions.length, "question")} as right as built?`],
+      defer: [questions, "Defer", `Defer ${plural(questions.length, "question")}?`],
+      fix: [defects, "Request fix", `Request a Factory fix of ${plural(defects.length, "defect")}?`]
+    };
+    const [keys, title, text] = plans[action];
+    const answer = await ask({ title, text, field: null });
+    if (!answer) return tell("Nothing is recorded. The selection stays.");
+    tell("Sending\u2026");
+    let refused;
+    if (action === "fix") {
+      const claims = keys.map((key) => key.split(":").slice(2).join(":"));
+      refused = await post(`/plans/${review.dataset.plan}/handoff`, [
+        ["csrf", csrf()],
+        ["return", back2],
+        ...claims.map((claim) => ["claim", claim])
+      ]);
+    } else {
+      const fields = action === "accept" ? [
+        ["what", "claims"],
+        ["verdict", "approved"]
+      ] : action === "right" ? [
+        ["what", "questions"],
+        ["kind", "accept_assumption"],
+        ["value", "Right as built."]
+      ] : [
+        ["what", "questions"],
+        ["kind", "defer"]
+      ];
+      refused = await post("/bulk", [
+        ["csrf", csrf()],
+        ["return", back2],
+        ["confirmed", "1"],
+        ...fields,
+        ...keys.map((key) => ["pick", key])
+      ]);
+    }
+    if (refused) return tell(refused);
+    clearPicks();
+    location.reload();
+  }
+  function attachBulk() {
+    document.addEventListener("click", (event) => {
+      const bulkButton = event.target.closest("[data-bulk-action]");
+      if (bulkButton) bulk(bulkButton.dataset.bulkAction);
+      const copy = event.target.closest("[data-copy]");
+      if (copy) copyDefects([copy.dataset.copy]);
+    });
+  }
+
+  // plugin/src/ui/client/drawer.js
+  function optionsNow() {
+    if (state.level === "detail")
+      return [
+        ...state.drawer.querySelectorAll(
+          ".e84-drawer__top [data-option], .e84-options__section [data-option], [data-choose]:not([hidden]) [data-option]"
+        )
+      ];
+    const row = state.level === "list" ? current("list") : null;
+    if (row?.classList.contains("is-many")) return detailOptions(row);
+    const options = row ? [...row.querySelectorAll("[data-option]")] : [];
+    return options.length ? options : [...document.querySelectorAll("[data-choose]:not([hidden]) [data-option]")];
+  }
+  function detailOptions(row) {
+    const detail = document.querySelector(
+      `[data-region="exploration-detail"][data-key="detail:${CSS.escape(row.dataset.key)}"]`
+    );
+    return detail ? [...detail.querySelectorAll("[data-option]")] : [];
+  }
+  function nextKey(row) {
+    const rows = listRows();
+    const at = rows.indexOf(row);
+    const later = [...rows.slice(at + 1), ...rows.slice(0, at)];
+    const next = later.find((each) => "needs" in each.dataset) ?? rows[at + 1] ?? rows[at - 1];
+    return next?.dataset.key ?? null;
+  }
+  function recordReturn(stays) {
+    const url = new URL(location.href);
+    const open2 = review.dataset.open;
+    const row = listRows().find((each) => each.dataset.key === open2);
+    const waiting = row && listRows().find((each) => each !== row && "needs" in each.dataset);
+    const next = stays ? open2 : waiting ? nextKey(row) : null;
+    url.searchParams.delete("file");
+    if (next) url.searchParams.set("item", next);
+    else {
+      url.searchParams.delete("item");
+      if (row && nextKey(row)) url.searchParams.set("at", nextKey(row));
+      url.searchParams.set("focus", "list");
+    }
+    return url.pathname + url.search;
+  }
+  function returnTo(row, stays = false) {
+    const url = new URL(location.href);
+    url.searchParams.set("view", currentView() ?? "needs");
+    const key = stays ? row.dataset.key : nextKey(row);
+    if (key) url.searchParams.set("at", key);
+    else url.searchParams.delete("at");
+    url.searchParams.set("focus", key ? "list" : "nav");
+    return url.pathname + url.search;
+  }
+  function showExtra(row, field) {
+    const extra = row.querySelector(`[data-extra="${CSS.escape(field)}"]`);
+    if (!extra) return;
+    for (const other of row.querySelectorAll("[data-extra]")) other.hidden = other !== extra;
+    row.classList.add("is-ext");
+    const area = extra.querySelector("textarea");
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+    showHints();
+  }
+  function focusField(field) {
+    const area = state.drawer?.querySelector(`#${CSS.escape(field)}-text`);
+    if (!area) return tell("This option has no field here.");
+    const extra = area.closest("[data-extra]");
+    if (extra) extra.hidden = false;
+    area.scrollIntoView({ block: "nearest" });
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+    showHints();
+  }
+  function hideExtra(row) {
+    for (const extra of row.querySelectorAll("[data-extra]")) extra.hidden = true;
+    row.classList.remove("is-ext");
+  }
+  function choose(n) {
+    if (state.sending) return;
+    if (state.gone && state.level === "list") {
+      const text = `Nothing is recorded. ${state.gone} ${current("list")?.dataset.label ?? "The next row"} has the highlight now.`;
+      state.gone = null;
+      return tell(text);
+    }
+    const selection = bulkOptions();
+    if (selection.length && (state.level === "list" || state.level === "nav")) {
+      const option2 = selection[n - 1];
+      return option2 ? option2.click() : tell(`The options go from 1 to ${selection.length}.`);
+    }
+    if (state.level === "nav" && current("nav")) return chooseBuild(n);
+    const options = optionsNow();
+    if (state.level === "list" && current("list")?.classList.contains("is-many") && !options.length)
+      return tell("The options do not fit in the row. Open the row to see them.");
+    if (!options.length) return tell("No options here.");
+    const option = options[n - 1];
+    if (!option) return tell(`The options go from 1 to ${options.length}.`);
+    const rationale = option.disabled && option.form?.querySelector("[data-rationale]");
+    if (rationale) {
+      rationale.focus();
+      return tell("Write the rationale first. Then press Ctrl+Enter.");
+    }
+    if (option.disabled) return tell("This option is not available here.");
+    option.click();
+  }
+  function sendFailed(form) {
+    state.sending = false;
+    let message = form.querySelector("[data-send-error]");
+    if (!message) {
+      message = document.createElement("p");
+      message.className = "e84-field__error";
+      message.setAttribute("role", "alert");
+      message.dataset.sendError = "";
+      form.append(message);
+    }
+    message.textContent = "Checkmate did not answer. Nothing is recorded, and your text is kept. Start the UI again if it stopped, then send again.";
+    announce(message.textContent);
+    tell("Not sent.");
+  }
+  async function send(form, submitter) {
+    const post2 = () => {
+      const data = new URLSearchParams(new FormData(form));
+      if (submitter?.name) data.set(submitter.name, submitter.value);
+      return fetch(form.action, { method: "POST", body: data });
+    };
+    try {
+      let response = await post2();
+      if (response.status === 403 && await renewToken()) response = await post2();
+      if (response.redirected && response.ok) {
+        if (form.closest("[data-drawer]")?.matches('[data-region="permission-record"], [data-region="request-record"]')) {
+          window.history.replaceState(null, "", location.href);
+          return location.replace(response.url);
+        }
+        return location.assign(response.url);
+      }
+      state.sending = false;
+      window.HTMLFormElement.prototype.submit.call(form);
+    } catch {
+      sendFailed(form);
+    }
+  }
+  function attachDrawer() {
+    document.addEventListener("submit", (event) => {
+      if (event.defaultPrevented) return;
+      const form = event.target;
+      const row = form.closest("[data-row]");
+      const record = form.closest("[data-drawer]");
+      if (!row && !record || row?.hasAttribute("data-chat-turn")) return;
+      event.preventDefault();
+      if (state.sending) return;
+      state.sending = true;
+      const field = form.querySelector("[data-return]");
+      const stays = form.getAttribute("action").endsWith("/handoff");
+      if (field && review) field.value = row ? returnTo(row, stays) : recordReturn(stays);
+      form.querySelector("[data-send-error]")?.remove();
+      tell("Sending\u2026");
+      send(form, event.submitter);
+    });
+  }
+  function trapDrawerFocus(event) {
+    if (event.key !== "Tab" || !state.drawer || state.level !== "detail") return false;
+    const focusable = [
+      ...state.drawer.querySelectorAll(
+        'a[href], button:not([disabled]), textarea, input:not([type="hidden"]), select, [tabindex="0"]'
+      )
+    ].filter((element2) => !element2.closest("[hidden]") && element2.getClientRects().length);
+    if (!focusable.length) return false;
+    const first = focusable[0];
+    const last2 = focusable.at(-1);
+    const inside = state.drawer.contains(document.activeElement);
+    if (!inside || event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      (event.shiftKey ? last2 : first).focus();
+      return true;
+    }
+    if (!event.shiftKey && document.activeElement === last2) {
+      event.preventDefault();
+      first.focus();
+      return true;
+    }
+    return false;
+  }
+
+  // plugin/src/ui/client/move-on.js
+  var modifierKeys = ["Shift", "Control", "Alt", "Meta"];
+  var movingOn = null;
+  function moveOn() {
+    const moving = document.querySelector("[data-moves-on]");
+    if (!moving) return false;
+    clearTimeout(movingOn);
+    movingOn = null;
+    location.replace(moving.dataset.next);
+    return true;
+  }
+  function watchMoveOn() {
+    if (movingOn || !document.querySelector("[data-moves-on]")) return;
+    movingOn = setTimeout(moveOn, 2e3);
+  }
+  function attachMoveOn() {
+    watchMoveOn();
   }
 
   // plugin/src/ui/client/page-form.js
@@ -652,7 +1085,7 @@
   function csrfValue() {
     return document.querySelector('input[name="csrf"]')?.value ?? "";
   }
-  async function send(action, input) {
+  async function send2(action, input) {
     const data = new URLSearchParams({ csrf: csrfValue(), input: JSON.stringify(input) });
     const actor = [...document.querySelectorAll("[data-actor]")].map((field) => field.value.trim()).find(Boolean);
     if (actor) data.set("actor", actor);
@@ -746,7 +1179,7 @@
       return showRefusal(slot, error2.message, []).focus();
     }
     form.dataset.sending = "1";
-    const { reply, error, holds } = await send(form.getAttribute("action"), input);
+    const { reply, error, holds } = await send2(form.getAttribute("action"), input);
     delete form.dataset.sending;
     if (error) return showRefusal(slot, error, holds).focus();
     const next = nextAddress(form, reply);
@@ -998,7 +1431,7 @@
     syncDelete();
     deleteDialog.showModal();
     deletePart("input").focus();
-    const { reply, error, holds } = await send("/records/delete", key);
+    const { reply, error, holds } = await send2("/records/delete", key);
     if (deleting?.key !== key) return;
     if (error) return deleteRefused(error, holds);
     deletePart("list").replaceChildren(...deleteText(reply.data ?? {}));
@@ -1014,7 +1447,7 @@
     const { key, name, after } = deleting;
     deleting.ready = false;
     syncDelete();
-    const { error, holds } = await send("/records/delete", { ...key, confirm: key.id });
+    const { error, holds } = await send2("/records/delete", { ...key, confirm: key.id });
     if (error) {
       deletePart("title").textContent = `Checkmate cannot delete ${name}`;
       deletePart("field").hidden = true;
@@ -1043,7 +1476,7 @@
     return `/settings/targets/${key.targetId}`;
   }
   async function archive(key, name, archived, after, origin) {
-    const { error, holds } = await send("/records/archive", { ...key, archived });
+    const { error, holds } = await send2("/records/archive", { ...key, archived });
     if (error) {
       const slot = origin.closest("[data-record-host]")?.querySelector("[data-record-status]");
       if (slot) return showRefusal(slot, error, holds).focus();
@@ -1200,7 +1633,7 @@
     {
       cap: "\u2192",
       caps: ["\u2192", "Enter"],
-      help: "Go one step deeper: open the plan, enter the list, open the record, view the file. An area of rules or a section of a page expands. Enter on an open section collapses it.",
+      help: "Go one step deeper: open the plan, enter the list, open the record, open the full view of the evidence. An area of rules or a section of a page expands. Enter on an open section collapses it.",
       test: (event) => event.key === "ArrowRight" || event.key === "Enter",
       run: deeper,
       hint: () => {
@@ -1211,6 +1644,7 @@
         if (state.level === "viewer") return null;
         if (row.classList.contains("is-many") || row.querySelector(":scope > .e84-row__options--asks"))
           return "options";
+        if (row.matches("[data-evidence]")) return row.querySelector("a[data-view]") ? "full view" : null;
         if (row.dataset.href) return "open";
         return foldOf(row) && !foldOf(row).open ? "expand" : null;
       }
@@ -1296,6 +1730,14 @@
       hint: () => "keys"
     }
   ];
+  var viewerTable = [
+    { caps: ["\u2191", "\u2193", "J", "K", "N", "P"], help: "Show the previous or next evidence of the page." },
+    { caps: ["\u2190", "Esc"], help: "Close the full view. The highlight returns to the row of the evidence." },
+    { caps: ["PgUp", "PgDn", "Home", "End"], help: "Scroll the file." },
+    { caps: ["W"], help: "Wrap the lines of a text file, or stop the wrap." },
+    { caps: ["+", "-", "0"], help: "Zoom in, zoom out, or fit an image to the window." },
+    { caps: ["Space"], help: "Play or pause a video." }
+  ];
   var fieldTable = [
     { caps: ["Enter"], help: "Send a one-line answer, a reason, or a name." },
     { caps: ["Shift+Enter"], help: "Start a new line." },
@@ -1308,7 +1750,7 @@
   }
   function keysTable() {
     const row = (entry) => `<tr><th scope="row"><span class="e84-keyset">${keyCaps(entry.caps)}</span></th><td>${entry.help}</td></tr>`;
-    return `<table class="e84-table e84-keys">${keyTable.map(row).join("")}<tr><th scope="row" colspan="2" class="e84-keys__sub">In a text field</th></tr>${fieldTable.map(row).join("")}<tr><th scope="row" colspan="2" class="e84-keys__sub">In an edit form and after an archive</th></tr>${recordKeys.map(row).join("")}</table><p class="e84-note">F1 to F10 press the keys of the bar at the bottom. Tab and Shift+Tab move between the regions: the navigator, the list, the record, and the status bar. The navigator and the list each keep one stop at the highlighted row, so Tab returns to the same row. Inside a region the arrows move. Each action also works with the mouse.</p>`;
+    return `<table class="e84-table e84-keys">${keyTable.map(row).join("")}<tr><th scope="row" colspan="2" class="e84-keys__sub">In the full view of evidence</th></tr>${viewerTable.map(row).join("")}<tr><th scope="row" colspan="2" class="e84-keys__sub">In a text field</th></tr>${fieldTable.map(row).join("")}<tr><th scope="row" colspan="2" class="e84-keys__sub">In an edit form and after an archive</th></tr>${recordKeys.map(row).join("")}</table><p class="e84-note">F1 to F10 press the keys of the bar at the bottom. Tab and Shift+Tab move between the regions: the navigator, the list, the record, and the status bar. The navigator and the list each keep one stop at the highlighted row, so Tab returns to the same row. Inside a region the arrows move. Each action also works with the mouse.</p>`;
   }
   function typingIn(target) {
     return target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
@@ -1362,10 +1804,11 @@
     document.querySelector("[data-keys-table]").innerHTML = keysTable();
     document.addEventListener("keydown", (event) => functionKey(event), true);
     document.addEventListener("keydown", (event) => {
-      if (trapViewer(event)) return;
-      if (viewer && !viewer.hidden) {
-        if (event.key === "Escape" && closeViewer()) event.preventDefault();
-        return;
+      if (!keysDialog.open && trapViewer(event)) return;
+      if (viewer && !viewer.hidden && !keysDialog.open) {
+        if (event.key !== "?") return viewerKey(event);
+        event.preventDefault();
+        return openKeys();
       }
       if (confirmDialog.open) return confirmKey(event);
       if (!actDialog() && !findDialog.open && !keysDialog.open && trapDrawerFocus(event)) return;
@@ -1562,558 +2005,229 @@
     });
   }
 
-  // plugin/src/ui/client/navigator.js
-  function storeKey() {
-    return `checkmate-areas:${review?.dataset.plan ?? planChat?.dataset.planChat ?? ""}`;
+  // plugin/src/ui/client/evidence-viewer.js
+  var viewer = document.querySelector("[data-viewer]");
+  var viewerStage = viewer?.querySelector("[data-viewer-body]");
+  var viewerImage = viewer?.querySelector("[data-viewer-image]");
+  var viewerVideo = viewer?.querySelector("[data-viewer-video]");
+  var viewerFull = viewer?.querySelector("[data-viewer-full]");
+  var viewerText = viewer?.querySelector("[data-viewer-text]");
+  var viewerCut = viewer?.querySelector("[data-viewer-cut]");
+  var viewerNote = viewer?.querySelector("[data-viewer-note]");
+  var viewerScales = [0, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+  var fullCap = { lines: 5e3, chars: 1024 * 1024 };
+  var viewerOpener = null;
+  var viewerRow = null;
+  var viewerScale = 0;
+  function zoomViewer(step2) {
+    if (viewerImage.hidden) return;
+    const index = viewerScales.indexOf(viewerScale);
+    if (step2 === "fit") viewerScale = 0;
+    else if (step2 === "actual") viewerScale = 1;
+    else if (step2 === "in") viewerScale = index === 0 ? 1 : viewerScales[Math.min(viewerScales.length - 1, index + 1)];
+    else if (step2 === "out") viewerScale = index <= 1 ? 0 : viewerScales[index - 1];
+    viewer.querySelector("[data-viewer-scale]").textContent = viewerScale ? `${Math.round(viewerScale * 100)} %` : "Fit";
+    viewer.dataset.zoomed = viewerScale ? "1" : "";
+    viewerImage.style.width = viewerScale ? `${Math.round(viewerImage.naturalWidth * viewerScale)}px` : "";
   }
-  function storedAreas() {
-    try {
-      const kept = window.localStorage.getItem(storeKey());
-      return kept === null ? null : JSON.parse(kept);
-    } catch {
-      return null;
+  function wrapViewer(on) {
+    viewer.querySelector("[data-viewer-wrap]").checked = on;
+    viewerText.classList.toggle("is-nowrap", !on);
+  }
+  function decode(buffer) {
+    const bytes = new Uint8Array(buffer);
+    if (bytes[0] === 255 && bytes[1] === 254) return new window.TextDecoder("utf-16le").decode(bytes);
+    if (bytes[0] === 254 && bytes[1] === 255) return new window.TextDecoder("utf-16be").decode(bytes);
+    return new window.TextDecoder().decode(bytes);
+  }
+  async function viewerSource(link) {
+    const inline = link.closest("figure")?.querySelector("[data-view-source]");
+    if (inline) return inline.content ? inline.content.textContent : inline.textContent;
+    const response = await fetch(link.dataset.src, { cache: "no-store" });
+    if (!response.ok) throw new Error(String(response.status));
+    return decode(await response.arrayBuffer());
+  }
+  function excerpt(text) {
+    const all = text.split("\n");
+    const total = all.length - (text.endsWith("\n") ? 1 : 0);
+    const cut = all.slice(0, fullCap.lines).join("\n").slice(0, fullCap.chars);
+    if (cut.length >= text.length - (text.endsWith("\n") ? 1 : 0)) return { text, lines: total, total };
+    return { text: cut, lines: cut.split("\n").length, total };
+  }
+  function showText(link) {
+    viewerText.textContent = "Loading\u2026";
+    viewerCut.hidden = true;
+    viewerSource(link).then((text) => {
+      if (viewerOpener !== link) return;
+      if (!text) return viewerMessage("Empty file.");
+      const part = excerpt(text);
+      viewerText.textContent = part.text;
+      viewerCut.hidden = part.lines === part.total;
+      viewerCut.textContent = `Showing the first ${part.lines} of ${part.total} lines. Download the file to see all of it.`;
+    }).catch(() => viewerOpener === link && viewerMessage("Checkmate could not load this file."));
+  }
+  function viewerMessage(text) {
+    for (const tools of viewer.querySelectorAll("[data-viewer-tools]")) tools.hidden = true;
+    viewerImage.hidden = true;
+    viewerVideo.hidden = true;
+    viewerFull.hidden = true;
+    viewerNote.querySelector("[data-viewer-message]").textContent = text;
+    viewerNote.querySelector("[data-viewer-note-download]").hidden = !viewerOpener?.dataset.src;
+    viewerNote.hidden = false;
+  }
+  function stopVideo() {
+    viewerVideo.pause();
+    viewerVideo.removeAttribute("src");
+    viewerVideo.load();
+  }
+  function evidenceRows() {
+    return [...document.querySelectorAll("[data-evidence]")].filter(shown);
+  }
+  function viewerMeta(link) {
+    const rows = evidenceRows();
+    const at = rows.indexOf(viewerRow);
+    return [link.dataset.kind, link.dataset.size, at < 0 ? "" : `${at + 1} of ${rows.length}`].filter(Boolean).join(" \xB7 ");
+  }
+  function showEvidence(link) {
+    viewerOpener = link;
+    viewerRow = link.closest("[data-evidence]");
+    const kind = link.dataset.view;
+    const text = kind === "text" || kind === "html";
+    viewer.dataset.kind = kind;
+    viewer.querySelector("[data-viewer-name]").textContent = link.dataset.name ?? "";
+    viewer.querySelector("[data-viewer-meta]").textContent = viewerMeta(link);
+    const supports = viewer.querySelector("[data-viewer-supports]");
+    supports.textContent = link.dataset.supports ? `Supports ${link.dataset.supports}` : "";
+    supports.hidden = !link.dataset.supports;
+    for (const download of viewer.querySelectorAll("[data-viewer-download], [data-viewer-note-download]")) {
+      download.href = link.dataset.src || link.href;
+      download.setAttribute("download", link.dataset.name ?? "");
     }
-  }
-  function keepAreas() {
-    const open2 = [...document.querySelectorAll('[data-nav][aria-expanded="true"]')].map((row) => row.dataset.label);
-    try {
-      window.localStorage.setItem(storeKey(), JSON.stringify(open2));
-    } catch {
-    }
-  }
-  function areaRules(area) {
-    return [...document.querySelectorAll(`[data-in-area="${CSS.escape(area.dataset.label)}"]`)];
-  }
-  function expand(row, open2) {
-    row.setAttribute("aria-expanded", open2 ? "true" : "false");
-    row.querySelector(".e84-rail__id").innerHTML = glyphHtml(open2 ? "\u25BE" : "\u25B8");
-    for (const rule of areaRules(row)) rule.hidden = !open2;
-  }
-  function areaOf(row) {
-    return row.dataset.inArea ? document.querySelector(`[data-nav][aria-expanded][data-label="${CSS.escape(row.dataset.inArea)}"]`) : null;
-  }
-  function restoreAreas() {
-    const areas = [...document.querySelectorAll("[data-nav][aria-expanded]")];
-    if (!areas.length) return;
-    let open2 = storedAreas();
-    if (open2 === null) {
-      const nav = document.querySelector("[data-navigator]");
-      const attention = areas.filter((area) => areaRules(area).some((rule) => rule.querySelector(".k-fail, .k-q")));
-      const extra = attention.reduce((sum, area) => sum + areaRules(area).length, 0);
-      const rowHeight = navRows()[0]?.offsetHeight ?? 32;
-      const room = nav ? nav.clientHeight + window.innerHeight - nav.getBoundingClientRect().bottom - 48 : 0;
-      open2 = nav && nav.scrollHeight + extra * rowHeight <= room ? attention.map((area) => area.dataset.label) : [];
-    }
-    for (const area of areas)
-      expand(area, area.getAttribute("aria-expanded") === "true" || open2.includes(area.dataset.label));
-  }
-  function remember() {
-    if (!review || state.drawer || viewerPane) return;
-    const url = new URL(location.href);
-    url.searchParams.set("view", currentView() ?? "needs");
-    url.searchParams.delete("nav");
-    const row = current("list");
-    if (row) url.searchParams.set("at", row.dataset.key);
-    else url.searchParams.delete("at");
-    url.searchParams.set("focus", state.level);
-    if (state.chosenBuild && canChoose(currentView())) url.searchParams.set("build", state.chosenBuild);
-    else url.searchParams.delete("build");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search);
-  }
-  function canChoose(view) {
-    return Boolean(view && (view.startsWith("rule:") || view.startsWith("area:")));
-  }
-  function applyBuild() {
-    const view = currentView();
-    const build = canChoose(view) ? state.chosenBuild : null;
-    for (const row of document.querySelectorAll("[data-panel] [data-row]"))
-      row.hidden = Boolean(build) && row.closest("[data-panel]").dataset.panel === view && !JSON.parse(row.dataset.builds ?? "[]").includes(build);
-    const list = panel()?.querySelector("[data-list]");
-    for (const head of list?.querySelectorAll(".e84-group") ?? []) {
-      let count = 0;
-      for (let next = head.nextElementSibling; next && !next.matches(".e84-group"); next = next.nextElementSibling)
-        if (next.matches("[data-row]") && !next.hidden) count++;
-      head.hidden = count === 0;
-      const number = head.querySelector("span");
-      if (number) number.textContent = String(count);
-    }
-    for (const mark2 of document.querySelectorAll("[data-nav] [data-mark]"))
-      mark2.classList.toggle(
-        "chosen",
-        Boolean(build) && mark2.dataset.mark === build && mark2.closest("[data-nav]").dataset.target === view
+    viewer.querySelector("[data-viewer-download]").hidden = !link.dataset.src;
+    for (const tools of viewer.querySelectorAll("[data-viewer-tools]"))
+      tools.hidden = tools.dataset.viewerTools !== (text ? "text" : kind);
+    stopVideo();
+    viewerImage.hidden = kind !== "image";
+    viewerVideo.hidden = kind !== "video";
+    viewerFull.hidden = !text;
+    viewerNote.hidden = true;
+    viewerStage.scrollTo(0, 0);
+    if (kind === "image") {
+      viewerImage.src = link.dataset.src || link.href;
+      viewerImage.alt = link.querySelector("img")?.alt ?? link.dataset.name ?? "";
+      zoomViewer("fit");
+    } else if (kind === "video") {
+      viewerVideo.src = link.dataset.src;
+      viewerVideo.setAttribute("aria-label", `Evidence ${link.dataset.name}`);
+    } else if (text) {
+      wrapViewer(true);
+      showText(link);
+    } else
+      viewerMessage(
+        kind === "empty" ? "Empty file." : `${link.dataset.kind}${link.dataset.size ? ` \xB7 ${link.dataset.size}` : ""}. Checkmate does not preview a binary file. Download it to open it.`
       );
-    const note = panel()?.querySelector("[data-build-note]");
-    if (note) note.textContent = build ? `On build ${build} only. Press the same number again for all builds.` : "";
-  }
-  function chooseBuild(n) {
-    const row = current("nav");
-    if (!canChoose(row?.dataset.target)) return tell("Numbers choose a build column on a rule or an area.");
-    const marks = [...row.querySelectorAll("[data-mark]")];
-    const mark2 = marks[n - 1];
-    if (!mark2) return tell(`The build columns go from 1 to ${marks.length}.`);
-    if (chatNavigator || !review || state.drawer) {
-      const destination = new URL(row.href);
-      destination.searchParams.set("focus", "nav");
-      destination.searchParams.set("build", mark2.dataset.mark);
-      return location.assign(destination.href);
+    if (viewerRow) {
+      state.level = "list";
+      mark(viewerRow, "list");
     }
-    state.chosenBuild = state.chosenBuild === mark2.dataset.mark ? null : mark2.dataset.mark;
-    if (currentView() !== row.dataset.target) showView(row.dataset.target);
-    applyBuild();
-    remember();
-    tell(
-      state.chosenBuild ? `${row.dataset.label} on build ${state.chosenBuild}` : `${row.dataset.label} on all builds`
+    const focus = kind === "video" ? viewerVideo : viewerStage;
+    focus.focus({ preventScroll: true });
+  }
+  function openViewer(link) {
+    if (!viewer) return false;
+    viewer.hidden = false;
+    document.querySelector("main").inert = true;
+    showEvidence(link);
+    return true;
+  }
+  function stepViewer(by) {
+    const rows = evidenceRows();
+    const at = rows.indexOf(viewerRow);
+    const next = at < 0 ? null : rows[at + by];
+    const link = next?.querySelector("a[data-view]");
+    if (!link) return tell(by > 0 ? "This is the last evidence." : "This is the first evidence.");
+    showEvidence(link);
+  }
+  function trapViewer(event) {
+    if (!viewer || viewer.hidden || event.key !== "Tab") return false;
+    const stops = [...viewer.querySelectorAll('a[href], button, input, video, [tabindex="0"]')].filter(
+      (element2) => !element2.closest("[hidden]") && !element2.hidden
     );
+    const first = stops[0];
+    const last2 = stops[stops.length - 1];
+    if (event.shiftKey && document.activeElement === first) last2.focus();
+    else if (!event.shiftKey && document.activeElement === last2) first.focus();
+    else if (!viewer.contains(document.activeElement)) first.focus();
+    else return false;
+    event.preventDefault();
+    return true;
   }
-  function showView(view) {
-    if (!review) return;
-    const chats = document.querySelector('[data-nav][data-target="chats"]');
-    if (chats) {
-      const destination = new URL(chats.href);
-      destination.searchParams.set("view", view);
-      chats.href = destination.href;
-    }
-    for (const each of document.querySelectorAll("[data-panel]")) {
-      each.hidden = each.dataset.panel !== view;
-      const heading = each.querySelector("[data-view-title]");
-      const tag = each.hidden ? "H2" : "H1";
-      if (heading && heading.tagName !== tag) {
-        const fresh = document.createElement(tag);
-        for (const { name, value } of heading.attributes) fresh.setAttribute(name, value);
-        fresh.append(...heading.childNodes);
-        heading.replaceWith(fresh);
-      }
-    }
-    for (const row of document.querySelectorAll("[data-nav]")) {
-      row.setAttribute("aria-selected", row.dataset.target === view ? "true" : "false");
-    }
-    const frame = panel()?.querySelector(":scope > template[data-frame]");
-    if (frame) document.querySelector("[data-frame-title]")?.replaceChildren(frame.content.cloneNode(true));
-    const title = panel()?.dataset.title;
-    if (title) document.title = `${title} \xB7 ${review.dataset.plan} \xB7 Checkmate`;
-    applyPicks();
-    applyBuild();
+  function closeViewer() {
+    if (!viewer || viewer.hidden) return false;
+    viewer.hidden = true;
+    document.querySelector("main").inert = false;
+    viewerImage.removeAttribute("src");
+    viewerImage.style.width = "";
+    stopVideo();
+    viewerText.textContent = "";
+    if (viewerRow?.isConnected) {
+      state.level = "list";
+      mark(viewerRow, "list");
+      showHints();
+    } else viewerOpener?.focus();
+    return true;
   }
-  function hasPanel(view) {
-    return Boolean(view && document.querySelector(`[data-panel="${CSS.escape(view)}"]`));
+  var viewerSteps = { ArrowDown: 1, j: 1, n: 1, ArrowUp: -1, k: -1, p: -1 };
+  var viewerZooms = { "+": "in", "=": "in", "-": "out", 0: "fit" };
+  function viewerKey(event) {
+    if (!viewer || viewer.hidden) return false;
+    if (event.ctrlKey || event.metaKey || event.altKey) return true;
+    const key = event.key;
+    if (key === "Escape" || key === "ArrowLeft") closeViewer();
+    else if (key in viewerSteps && !(event.shiftKey && key.startsWith("Arrow"))) stepViewer(viewerSteps[key]);
+    else if (key === "w" && !viewerFull.hidden) wrapViewer(!viewer.querySelector("[data-viewer-wrap]").checked);
+    else if (key in viewerZooms && !viewerImage.hidden) zoomViewer(viewerZooms[key]);
+    else return true;
+    event.preventDefault();
+    return true;
   }
-
-  // plugin/src/ui/client/picks.js
-  var reviewPicksKey = "checkmate-review-picks";
-  function extend(by) {
-    if (state.level !== "list") return;
-    const before2 = current();
-    if (!before2) return;
-    const rows = listRows();
-    if (!state.anchor) {
-      state.anchor = before2.dataset.key;
-      state.rangeBase = new Set(picks);
-    }
-    const next = rows[rows.indexOf(before2) + by];
-    if (!next) return;
-    mark(next);
-    const from = rows.findIndex((row) => row.dataset.key === state.anchor);
-    const to = rows.indexOf(next);
-    picks.clear();
-    for (const item of state.rangeBase) picks.add(item);
-    for (const row of rows.slice(Math.min(from, to), Math.max(from, to) + 1))
-      if (row.dataset.pick) picks.add(row.dataset.pick);
-    applyPicks();
-    showPath();
-    showHints();
-    remember();
+  function brokenImage(image) {
+    image.hidden = true;
+    image.nextElementSibling.hidden = false;
   }
-  function pick(row, on = !picks.has(row.dataset.pick)) {
-    if (!row.dataset.pick) return;
-    if (on) picks.add(row.dataset.pick);
-    else picks.delete(row.dataset.pick);
-    applyPicks();
-  }
-  function keepReviewPicks() {
-    if (!review || state.drawer || viewerPane || !picks.size) return;
-    const items = listRows().map((row) => row.dataset.pick).filter((item) => picks.has(item));
-    try {
-      window.sessionStorage.setItem(
-        reviewPicksKey,
-        JSON.stringify({ plan: review.dataset.plan, view: currentView(), items })
-      );
-    } catch {
-    }
-  }
-  function restoreReviewPicks() {
-    if (!review || state.drawer || viewerPane) return;
-    let kept;
-    try {
-      kept = JSON.parse(window.sessionStorage.getItem(reviewPicksKey));
-      window.sessionStorage.removeItem(reviewPicksKey);
-    } catch {
-      return;
-    }
-    if (kept?.plan !== review.dataset.plan || kept.view !== currentView() || !Array.isArray(kept.items)) return;
-    if (window.performance.getEntriesByType("navigation")[0]?.type === "reload") return;
-    picks.clear();
-    state.anchor = null;
-    state.rangeBase = null;
-    const items = new Set(kept.items);
-    for (const row of listRows()) if (items.has(row.dataset.pick)) picks.add(row.dataset.pick);
-    applyPicks();
-  }
-  function applyPicks() {
-    const rows = [...document.querySelectorAll("[data-row][data-pick]")];
-    const eligible = new Set(rows.map((row) => row.dataset.pick));
-    for (const item of picks) if (!eligible.has(item)) picks.delete(item);
-    showBulk();
-    for (const row of rows) {
-      const on = picks.has(row.dataset.pick);
-      row.classList.toggle("is-picked", on);
-      const box = row.querySelector("[data-pick-box]");
-      if (box) box.checked = on;
-    }
-  }
-  function clearPicks() {
-    picks.clear();
-    state.anchor = null;
-    state.rangeBase = null;
-    applyPicks();
-    showHints();
-  }
-  function toggleSelect() {
-    if (state.level !== "list") return tell("Space selects records in a list.");
-    const row = current();
-    if (!row?.dataset.pick) return tell("This record cannot be selected.");
-    pick(row);
-    state.anchor = null;
-    state.rangeBase = null;
-    showHints();
-  }
-
-  // plugin/src/ui/client/bulk.js
-  var bulkBar = document.querySelector("[data-bulk]");
-  function picked(kind) {
-    return [...picks].filter((pick2) => pick2.startsWith(`${kind}:`));
-  }
-  function bulkOptions() {
-    if (!bulkBar || !picks.size) return [];
-    return [...bulkBar.querySelectorAll("[data-bulk-action]")].filter((button) => !button.hidden);
-  }
-  function showBulk() {
-    if (!bulkBar) return;
-    const was = bulkBar.hidden;
-    bulkBar.hidden = !picks.size;
-    if (was !== bulkBar.hidden) window.requestAnimationFrame(dockRoom);
-    if (!picks.size) return;
-    const findings = picked("claim").length;
-    const questions = picked("question").length + picked("gap").length;
-    const defects = picked("defect").length;
-    const requests = picked("permission").length;
-    const labels = {
-      accept: findings ? `Accept ${plural(findings, "finding")} as defects` : null,
-      right: questions ? `${plural(questions, "question")} right as built` : null,
-      defer: questions ? `Defer ${plural(questions, "question")}` : null,
-      fix: defects ? `Request a fix of ${plural(defects, "defect")}` : null,
-      copy: defects ? `Copy ${plural(defects, "defect")} for the developer` : null,
-      allow: requests ? `Allow once (${requests})` : null,
-      deny: requests ? `Deny\u2026 (${requests})` : null,
-      clear: "Clear the selection"
-    };
-    bulkBar.querySelector("[data-bulk-count]").textContent = `${picks.size} selected`;
-    let n = 0;
-    for (const button of bulkBar.querySelectorAll("[data-bulk-action]")) {
-      const label = labels[button.dataset.bulkAction];
-      button.hidden = !label;
-      if (!label) continue;
-      button.querySelector("span").textContent = label;
-      button.querySelector("kbd").textContent = String(++n);
-    }
-  }
-  async function bulkRequests(action) {
-    const keys = picked("permission");
-    const count = plural(keys.length, "request");
-    const answer = await ask(
-      action === "allow" ? {
-        title: "Allow once",
-        text: `Allow ${count} once? Each replicant gets yes for its own call. Checkmate stores no rule.`,
-        yes: `Allow once (${keys.length})`
-      } : {
-        title: "Deny",
-        text: `Deny ${count}? Each replicant gets your reason.`,
-        field: "Reason for the replicants",
-        yes: `Deny (${keys.length})`
-      }
+  function attachEvidenceViewer() {
+    viewerImage?.addEventListener("error", () => {
+      if (!viewer.hidden && viewerImage.getAttribute("src")) viewerMessage("This image cannot be shown.");
+    });
+    viewerVideo?.addEventListener("error", () => {
+      if (!viewer.hidden && viewerVideo.getAttribute("src"))
+        viewerMessage("This browser cannot play this video. Download it to open it.");
+    });
+    document.addEventListener("change", (event) => {
+      if (event.target.matches("[data-viewer-wrap]")) wrapViewer(event.target.checked);
+    });
+    document.addEventListener(
+      "error",
+      (event) => {
+        if (event.target.matches?.("[data-ev-image]")) brokenImage(event.target);
+      },
+      true
     );
-    if (!answer) return tell("Nothing is recorded. The selection stays.");
-    tell("Sending\u2026");
-    const refused = await post("/permissions/bulk", [
-      ["csrf", csrf()],
-      ["return", location.pathname + location.search],
-      ["decision", action],
-      ["reason", answer.value ?? ""],
-      ...keys.map((key) => ["pick", key])
-    ]);
-    if (refused) return tell(refused);
-    clearPicks();
-    location.reload();
-  }
-  async function copyDefects(claims) {
-    const query = claims.map((claim) => `claim=${encodeURIComponent(claim)}`).join("&");
-    let text;
-    try {
-      const response = await fetch(`/plans/${encodeURIComponent(review.dataset.plan)}/defects.txt?${query}`, {
-        cache: "no-store"
-      });
-      if (!response.ok) return tell("Checkmate could not make the text. Nothing is copied.");
-      text = await response.text();
-    } catch {
-      return tell("Checkmate did not answer. Nothing is copied.");
-    }
-    const count = plural(claims.length, "defect");
-    try {
-      await window.navigator.clipboard.writeText(text);
-      showToast(`Copied ${count}`);
-    } catch {
-      showCopy(text, count);
-    }
-  }
-  async function bulk(action) {
-    const back2 = location.pathname + location.search;
-    const findings = picked("claim");
-    const questions = [...picked("question"), ...picked("gap")];
-    const defects = picked("defect");
-    if (action === "clear") {
-      clearPicks();
-      if (current("list")) mark(current("list"), "list");
-      return tell("The selection is cleared.");
-    }
-    if (action === "allow" || action === "deny") return bulkRequests(action);
-    if (action === "copy") return copyDefects(defects.map((key) => key.split(":").slice(2).join(":")));
-    const plans = {
-      accept: [findings, "Accept as defects", `Accept ${plural(findings.length, "finding")} as defects?`],
-      right: [questions, "Right as built", `Record ${plural(questions.length, "question")} as right as built?`],
-      defer: [questions, "Defer", `Defer ${plural(questions.length, "question")}?`],
-      fix: [defects, "Request fix", `Request a Factory fix of ${plural(defects.length, "defect")}?`]
-    };
-    const [keys, title, text] = plans[action];
-    const answer = await ask({ title, text, field: null });
-    if (!answer) return tell("Nothing is recorded. The selection stays.");
-    tell("Sending\u2026");
-    let refused;
-    if (action === "fix") {
-      const claims = keys.map((key) => key.split(":").slice(2).join(":"));
-      refused = await post(`/plans/${review.dataset.plan}/handoff`, [
-        ["csrf", csrf()],
-        ["return", back2],
-        ...claims.map((claim) => ["claim", claim])
-      ]);
-    } else {
-      const fields = action === "accept" ? [
-        ["what", "claims"],
-        ["verdict", "approved"]
-      ] : action === "right" ? [
-        ["what", "questions"],
-        ["kind", "accept_assumption"],
-        ["value", "Right as built."]
-      ] : [
-        ["what", "questions"],
-        ["kind", "defer"]
-      ];
-      refused = await post("/bulk", [
-        ["csrf", csrf()],
-        ["return", back2],
-        ["confirmed", "1"],
-        ...fields,
-        ...keys.map((key) => ["pick", key])
-      ]);
-    }
-    if (refused) return tell(refused);
-    clearPicks();
-    location.reload();
-  }
-  function attachBulk() {
+    for (const image of document.querySelectorAll("[data-ev-image]"))
+      if (image.complete && !image.naturalWidth) brokenImage(image);
     document.addEventListener("click", (event) => {
-      const bulkButton = event.target.closest("[data-bulk-action]");
-      if (bulkButton) bulk(bulkButton.dataset.bulkAction);
-      const copy = event.target.closest("[data-copy]");
-      if (copy) copyDefects([copy.dataset.copy]);
-    });
-  }
-
-  // plugin/src/ui/client/drawer.js
-  function optionsNow() {
-    if (state.level === "detail")
-      return [
-        ...state.drawer.querySelectorAll(
-          ".e84-drawer__top [data-option], .e84-options__section [data-option], [data-choose]:not([hidden]) [data-option]"
-        )
-      ];
-    const row = state.level === "list" ? current("list") : null;
-    if (row?.classList.contains("is-many")) return detailOptions(row);
-    const options = row ? [...row.querySelectorAll("[data-option]")] : [];
-    return options.length ? options : [...document.querySelectorAll("[data-choose]:not([hidden]) [data-option]")];
-  }
-  function detailOptions(row) {
-    const detail = document.querySelector(
-      `[data-region="exploration-detail"][data-key="detail:${CSS.escape(row.dataset.key)}"]`
-    );
-    return detail ? [...detail.querySelectorAll("[data-option]")] : [];
-  }
-  function nextKey(row) {
-    const rows = listRows();
-    const at = rows.indexOf(row);
-    const later = [...rows.slice(at + 1), ...rows.slice(0, at)];
-    const next = later.find((each) => "needs" in each.dataset) ?? rows[at + 1] ?? rows[at - 1];
-    return next?.dataset.key ?? null;
-  }
-  function recordReturn(stays) {
-    const url = new URL(location.href);
-    const open2 = review.dataset.open;
-    const row = listRows().find((each) => each.dataset.key === open2);
-    const waiting = row && listRows().find((each) => each !== row && "needs" in each.dataset);
-    const next = stays ? open2 : waiting ? nextKey(row) : null;
-    url.searchParams.delete("file");
-    if (next) url.searchParams.set("item", next);
-    else {
-      url.searchParams.delete("item");
-      if (row && nextKey(row)) url.searchParams.set("at", nextKey(row));
-      url.searchParams.set("focus", "list");
-    }
-    return url.pathname + url.search;
-  }
-  function returnTo(row, stays = false) {
-    const url = new URL(location.href);
-    url.searchParams.set("view", currentView() ?? "needs");
-    const key = stays ? row.dataset.key : nextKey(row);
-    if (key) url.searchParams.set("at", key);
-    else url.searchParams.delete("at");
-    url.searchParams.set("focus", key ? "list" : "nav");
-    return url.pathname + url.search;
-  }
-  function showExtra(row, field) {
-    const extra = row.querySelector(`[data-extra="${CSS.escape(field)}"]`);
-    if (!extra) return;
-    for (const other of row.querySelectorAll("[data-extra]")) other.hidden = other !== extra;
-    row.classList.add("is-ext");
-    const area = extra.querySelector("textarea");
-    area.focus();
-    area.setSelectionRange(area.value.length, area.value.length);
-    showHints();
-  }
-  function focusField(field) {
-    const area = state.drawer?.querySelector(`#${CSS.escape(field)}-text`);
-    if (!area) return tell("This option has no field here.");
-    const extra = area.closest("[data-extra]");
-    if (extra) extra.hidden = false;
-    area.scrollIntoView({ block: "nearest" });
-    area.focus();
-    area.setSelectionRange(area.value.length, area.value.length);
-    showHints();
-  }
-  function hideExtra(row) {
-    for (const extra of row.querySelectorAll("[data-extra]")) extra.hidden = true;
-    row.classList.remove("is-ext");
-  }
-  function choose(n) {
-    if (state.sending) return;
-    if (state.gone && state.level === "list") {
-      const text = `Nothing is recorded. ${state.gone} ${current("list")?.dataset.label ?? "The next row"} has the highlight now.`;
-      state.gone = null;
-      return tell(text);
-    }
-    const selection = bulkOptions();
-    if (selection.length && (state.level === "list" || state.level === "nav")) {
-      const option2 = selection[n - 1];
-      return option2 ? option2.click() : tell(`The options go from 1 to ${selection.length}.`);
-    }
-    if (state.level === "nav" && current("nav")) return chooseBuild(n);
-    const options = optionsNow();
-    if (state.level === "list" && current("list")?.classList.contains("is-many") && !options.length)
-      return tell("The options do not fit in the row. Open the row to see them.");
-    if (!options.length) return tell("No options here.");
-    const option = options[n - 1];
-    if (!option) return tell(`The options go from 1 to ${options.length}.`);
-    const rationale = option.disabled && option.form?.querySelector("[data-rationale]");
-    if (rationale) {
-      rationale.focus();
-      return tell("Write the rationale first. Then press Ctrl+Enter.");
-    }
-    if (option.disabled) return tell("This option is not available here.");
-    option.click();
-  }
-  function sendFailed(form) {
-    state.sending = false;
-    let message = form.querySelector("[data-send-error]");
-    if (!message) {
-      message = document.createElement("p");
-      message.className = "e84-field__error";
-      message.setAttribute("role", "alert");
-      message.dataset.sendError = "";
-      form.append(message);
-    }
-    message.textContent = "Checkmate did not answer. Nothing is recorded, and your text is kept. Start the UI again if it stopped, then send again.";
-    announce(message.textContent);
-    tell("Not sent.");
-  }
-  async function send2(form, submitter) {
-    const post2 = () => {
-      const data = new URLSearchParams(new FormData(form));
-      if (submitter?.name) data.set(submitter.name, submitter.value);
-      return fetch(form.action, { method: "POST", body: data });
-    };
-    try {
-      let response = await post2();
-      if (response.status === 403 && await renewToken()) response = await post2();
-      if (response.redirected && response.ok) {
-        if (form.closest("[data-drawer]")?.matches('[data-region="permission-record"], [data-region="request-record"]')) {
-          window.history.replaceState(null, "", location.href);
-          return location.replace(response.url);
-        }
-        return location.assign(response.url);
+      const opener = event.target.closest("a[data-view]");
+      if (opener && viewer && plainClick(event)) {
+        event.preventDefault();
+        return openViewer(opener);
       }
-      state.sending = false;
-      window.HTMLFormElement.prototype.submit.call(form);
-    } catch {
-      sendFailed(form);
-    }
-  }
-  function attachDrawer() {
-    document.addEventListener("submit", (event) => {
-      if (event.defaultPrevented) return;
-      const form = event.target;
-      const row = form.closest("[data-row]");
-      const record = form.closest("[data-drawer]");
-      if (!row && !record || row?.hasAttribute("data-chat-turn")) return;
-      event.preventDefault();
-      if (state.sending) return;
-      state.sending = true;
-      const field = form.querySelector("[data-return]");
-      const stays = form.getAttribute("action").endsWith("/handoff");
-      if (field && review) field.value = row ? returnTo(row, stays) : recordReturn(stays);
-      form.querySelector("[data-send-error]")?.remove();
-      tell("Sending\u2026");
-      send2(form, event.submitter);
+      const step2 = event.target.closest("[data-viewer-step]");
+      if (step2) return stepViewer(Number(step2.dataset.viewerStep));
+      const zoom = event.target.closest("[data-zoom]");
+      if (zoom) zoomViewer(zoom.dataset.zoom);
+      if (event.target.matches?.("[data-viewer-image]")) zoomViewer(viewerScale === 0 ? "actual" : "fit");
+      if (event.target.closest("[data-viewer-close]") || event.target.matches?.("[data-viewer]")) closeViewer();
     });
-  }
-  function trapDrawerFocus(event) {
-    if (event.key !== "Tab" || !state.drawer || state.level !== "detail") return false;
-    const focusable = [
-      ...state.drawer.querySelectorAll(
-        'a[href], button:not([disabled]), textarea, input:not([type="hidden"]), select, [tabindex="0"]'
-      )
-    ].filter((element2) => !element2.closest("[hidden]") && element2.getClientRects().length);
-    if (!focusable.length) return false;
-    const first = focusable[0];
-    const last2 = focusable.at(-1);
-    const inside = state.drawer.contains(document.activeElement);
-    if (!inside || event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      (event.shiftKey ? last2 : first).focus();
-      return true;
-    }
-    if (!event.shiftKey && document.activeElement === last2) {
-      event.preventDefault();
-      first.focus();
-      return true;
-    }
-    return false;
   }
 
   // plugin/src/ui/client/navigation.js
@@ -2226,7 +2340,8 @@
         listed.scrollIntoView({ block: "nearest" });
       }
       const rows = rowsAt();
-      mark(rows.find((row) => row.classList.contains("is-sel")) ?? rows[0], state.level);
+      const kept = location.hash.length > 1 && rows.find((row) => row.id === location.hash.slice(1));
+      mark(kept || (rows.find((row) => row.classList.contains("is-sel")) ?? rows[0]), state.level);
       const field = state.drawer?.querySelector(".e84-field__error") ? state.drawer.querySelector("[data-field-form] textarea") : null;
       const asked = location.hash && state.drawer?.querySelector(`${CSS.escape(location.hash)} textarea`);
       const typing2 = field || asked;
@@ -2248,7 +2363,10 @@
         each.tabIndex = -1;
       }
       const row = current("list") ?? startRow();
-      if (row) mark(row, "list");
+      if (row?.matches("[data-evidence]") && !hashTarget()?.contains(row)) {
+        highlight(row, "list");
+        row.focus({ preventScroll: true });
+      } else if (row) mark(row, "list");
       else if (review) {
         state.level = "nav";
         return settle();
@@ -2325,6 +2443,8 @@
     settle();
   }
   function open(row, event) {
+    const evidence = row?.matches("[data-evidence]") && row.querySelector("a[data-view]");
+    if (evidence) return openViewer(evidence);
     const fold = !row?.dataset.href && row && foldOf(row);
     if (fold) {
       fold.open = event?.key === "Enter" ? !fold.open : true;
@@ -2371,7 +2491,12 @@
   function deeper(event) {
     const row = current();
     if (state.level === "viewer") return tell("Nothing deeper.");
-    if (state.level === "detail") return row?.dataset.href ? location.assign(row.dataset.href) : tell("Nothing deeper.");
+    if (state.level === "detail") {
+      if (!row?.dataset.href) return tell("Nothing deeper.");
+      if (row.id)
+        window.history.replaceState(window.history.state, "", `${location.pathname}${location.search}#${row.id}`);
+      return location.assign(row.dataset.href);
+    }
     if (state.level === "nav") {
       if (!row) return;
       if (row.getAttribute("aria-expanded") === "false") {

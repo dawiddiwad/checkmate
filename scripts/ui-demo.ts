@@ -53,6 +53,7 @@ import { decidePermission, requestPermission } from '../plugin/src/permissions.t
 import { keepClaimToken } from '../plugin/src/work-claims.ts'
 import { archiveRecord } from '../plugin/src/record-commands.ts'
 import { done, ended, event, launch, launched } from '../test/explorations.ts'
+import { isInk, textWidth } from './demo-font.ts'
 
 export const human = 'qa-lead'
 export const agent = 'checkmate-agent'
@@ -410,6 +411,73 @@ export function pageShot(variant: 'confirmation' | 'banner' | 'account') {
 		if (variant === 'account' && inside(x, y, [24, 60, 200, 18])) return [27, 36, 32]
 		for (let row = 0; row < 4; row++)
 			if (inside(x, y, [24, 200 + row * 22, 432 - row * 70, 10])) return [221, 227, 223]
+		return [246, 247, 245]
+	})
+}
+
+type Color = [number, number, number]
+type Layer = { color: Color } & (
+	{ box: [number, number, number, number] } | { text: string; at: [number, number]; scale?: number }
+)
+
+// A made-up shop cart after the customer applies a coupon code, with text that reads at README width.
+export function cartShot(code: string, accepted: boolean) {
+	const ink: Color = [27, 36, 32]
+	const muted: Color = [96, 108, 102]
+	const line: Color = [214, 221, 217]
+	const white: Color = [255, 255, 255]
+	const green: Color = [44, 97, 80]
+	const red: Color = [178, 40, 40]
+	const right = (text: string, y: number): [number, number] => [464 - textWidth(text, 2), y]
+	const totals: Array<[string, string]> = accepted
+		? [
+				['Subtotal', '400.00 PLN'],
+				['SPRING40 (-40%)', '-160.00 PLN'],
+				['Total', '240.00 PLN'],
+			]
+		: [
+				['Subtotal', '400.00 PLN'],
+				['Total', '400.00 PLN'],
+			]
+	const layers: Layer[] = [
+		{ box: [0, 0, 480, 36], color: ink },
+		{ text: 'Lamp shop', at: [16, 11], color: white },
+		{ text: 'Cart (1)', at: right('Cart (1)', 11), color: white },
+		{ text: 'Your cart', at: [16, 50], color: ink, scale: 3 },
+		{ text: 'Your cart', at: [17, 50], color: ink, scale: 3 },
+		{ box: [16, 84, 36, 36], color: line },
+		{ box: [31, 92, 6, 18], color: muted },
+		{ box: [24, 88, 20, 8], color: [214, 168, 60] },
+		{ text: 'Desk lamp LAMP-01', at: [64, 95], color: ink },
+		{ text: '400.00 PLN', at: right('400.00 PLN', 95), color: ink },
+		{ box: [16, 132, 448, 1], color: line },
+		{ text: 'Coupon code', at: [16, 144], color: muted },
+		{ box: [16, 164, 196, 30], color: line },
+		{ box: [17, 165, 194, 28], color: white },
+		{ text: code, at: [26, 172], color: ink },
+		{ box: [220, 164, 84, 30], color: green },
+		{ text: 'Apply', at: [233, 172], color: white },
+		accepted
+			? { text: 'Code applied', at: [16, 202], color: green }
+			: { text: 'Code not valid', at: [16, 202], color: red },
+		{ box: [16, 222, 448, 1], color: line },
+		...totals.flatMap(([label, value], index): Layer[] => {
+			const y = 230 + index * 22
+			const color = index === totals.length - 1 ? ink : muted
+			return [
+				{ text: label, at: [16, y], color },
+				{ text: value, at: right(value, y), color },
+			]
+		}),
+	]
+	return png(480, 300, (x, y) => {
+		for (const layer of layers.toReversed()) {
+			const hit =
+				'box' in layer
+					? inside(x, y, layer.box)
+					: isInk(layer.text, layer.at[0], layer.at[1], layer.scale ?? 2, x, y)
+			if (hit) return layer.color
+		}
 		return [246, 247, 245]
 	})
 }
@@ -978,6 +1046,27 @@ function seedShowcasePlans(store: Store, screenshot: Buffer) {
 			{ kind: 'verdict', defect: 'D2', result: 'not_fixed' },
 			criterion('C3', 'C1', 'ok', 'The second code is refused.'),
 			criterion('C4', 'C2', 'ok', 'WINTER10 is refused after its end date.'),
+			{
+				kind: 'defect',
+				id: 'D3',
+				rule: 'C3',
+				severity: 'high',
+				title: 'A lower-case code is refused',
+				expected: 'spring40 applies like SPRING40.',
+				actual: 'spring40 shows "Code not valid".',
+				steps: ['Add LAMP-01 (400 PLN) to the cart.', 'Apply spring40.', 'Apply SPRING40.'],
+				evidence: [
+					evidence(store, 'x-4', 'k1-lower-case.png', cartShot('spring40', false)),
+					evidence(store, 'x-4', 'k1-upper-case.png', cartShot('SPRING40', true)),
+					evidence(
+						store,
+						'x-4',
+						'k1-coupon-api.txt',
+						'POST /api/coupon {"code":"spring40"} 422 unknown code\\n' +
+							'POST /api/coupon {"code":"SPRING40"} 200 discount 160.00 PLN\\n'
+					),
+				],
+			},
 			{
 				kind: 'question',
 				id: 'Q1',

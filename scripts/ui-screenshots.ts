@@ -106,6 +106,11 @@ function recordShots(seeded: ServiceStates): Shot[] {
 			route: '/plans/checkout?view=all&item=c:a1/D1&file=0',
 			design: 'EvidenceViewer',
 		},
+		{
+			screen: 'plan-rule-evidence',
+			route: '/plans/coupons?view=rule:C3&item=c:k1/D3&file=0',
+			design: 'EvidenceViewer',
+		},
 		{ screen: 'runs', route: '/runs', design: 'ScreenRuns' },
 		{ screen: 'run', route: '/runs/run-7', design: 'ScreenRunDetail' },
 		{ screen: 'run-gap', route: '/runs/run-7?item=gap:G4', design: 'ScreenRunDetail' },

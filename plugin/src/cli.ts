@@ -2273,7 +2273,7 @@ const commands: Record<string, Command> = {
 		run: (store, args, { actor, env }) => {
 			requireCondition(
 				liveUi(store.workspace),
-				'No UI server runs for this folder, so no tester waits for an answer. Nothing changed.',
+				'No UI server runs for this folder, so no replicant waits for an answer. Nothing changed.',
 				'Run checkmate ui in this folder.'
 			)
 			const explorationId = value(args, 'explorationId')!
@@ -3352,6 +3352,7 @@ function help() {
 		uiUsage.replace('Usage: ', ''),
 		uiStopUsage,
 		'Options for every command: --workspace <path>, --json',
+		'In target lease set, --per tester means one resource per replicant.',
 	]
 }
 

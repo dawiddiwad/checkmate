@@ -7,9 +7,9 @@ Use native `checkmate_*` tools. They take named arguments and return the recorde
 
 ## Set up and plan
 
-If the tool you need has no recipe, write `<tool>.json` in the project's `.checkmate/recipes/` folder. Use a built-in JSON file from the Checkmate plugin’s `recipes/` folder as an example. Include {{recipe-fields}}. Optional `usage` holds tester notes as Markdown lines. For each needed input, put its `name`, `kind`, and `purpose` in `entryPoints`.
+If the tool you need has no recipe, write `<tool>.json` in the project's `.checkmate/recipes/` folder. Use a built-in JSON file from the Checkmate plugin’s `recipes/` folder as an example. Include {{recipe-fields}}. Optional `usage` holds replicant notes as Markdown lines. For each needed input, put its `name`, `kind`, and `purpose` in `entryPoints`.
 
-Continue with `{{tool setup}}` and the declared entries. If Checkmate refuses the recipe, edit the file to fix the listed problems. Tell the person you added a recipe for the tool. The target sets what testers may do.
+Continue with `{{tool setup}}` and the declared entries. If Checkmate refuses the recipe, edit the file to fix the listed problems. Tell the person you added a recipe for the tool. The target sets what replicants may do.
 
 1. Ask for the application address or the entries its tool needs. Confirm the environment and permitted operations for a remote target. Use `{{tool setup}}` and report its reachability result. Use `{{tool replace_instance}}` for an instance correction and use the instance ID it returns.
 2. Report assumptions and readiness. Ask for the missing reset or isolation policy when data can change. Do not write a policy or a hook yourself. Stop for setup-only requests.
@@ -18,7 +18,7 @@ Continue with `{{tool setup}}` and the declared entries. If Checkmate refuses th
 
 ## Test and report
 
-Use the named plan or the only plan in progress. Ask when more than one plan matches or when the person has not given the build. Keep the default level, tester count and deadlines unless the person asks to change them. For exploration, call `{{tool start_test}}` and wait for that exploration with `{{tool test_status}}`. Stop at a decision for the oracle. For stored tests use `{{tool begin_run}}` with a new ID and the named build. Give `retestOf` when the build fixes an earlier defect. Resume a stopped run with `{{tool resume_run}}`. If the reply lists `rejections`, the oracle rejected an earlier run of these tests: tell the tester the reason and the test IDs, and use it only where it applies.
+Use the named plan or the only plan in progress. Ask when more than one plan matches or when the person has not given the build. Keep the default level, replicant count and deadlines unless the person asks to change them. For exploration, call `{{tool start_test}}` and wait for that exploration with `{{tool test_status}}`. Stop at a decision for the oracle. For stored tests use `{{tool begin_run}}` with a new ID and the named build. Give `retestOf` when the build fixes an earlier defect. Resume a stopped run with `{{tool resume_run}}`. If the reply lists `rejections`, the oracle rejected an earlier run of these tests: tell the replicant the reason and the test IDs, and use it only where it applies.
 
 If an exploration reports that a host integration needs sign-in, say which integration was unavailable. Let the person sign in through Pi if they need it for another test.
 
@@ -40,7 +40,7 @@ For a value with no fixed choices, for example a URL or how to sign in, ask one 
 
 Ask with the tool for:
 
-- The environment of a URL that is not local, and whether testers can make and change data there.
+- The environment of a URL that is not local, and whether replicants can make and change data there.
 - The target or the instance, when more than one exists.
 - The level, only when the person asks for a choice.
 - A decision in the middle of a run, for example stop, use another URL, or continue. Record the pause first.
@@ -48,13 +48,13 @@ Ask with the tool for:
 
 ## Claims
 
-| State        | Meaning                                        | Who acts |
-| ------------ | ---------------------------------------------- | -------- |
-| `observed`   | One tester reported it with steps or evidence. | factory  |
-| `confirmed`  | Two testers reported it, or a verifier saw it. | factory  |
-| `suspected`  | The tester was not sure.                       | oracle   |
-| `unresolved` | The verifier did not see it.                   | oracle   |
-| `accepted`   | The oracle accepted it.                        | factory  |
-| `rejected`   | The oracle rejected it.                        | none     |
+| State        | Meaning                                           | Who acts |
+| ------------ | ------------------------------------------------- | -------- |
+| `observed`   | One replicant reported it with steps or evidence. | factory  |
+| `confirmed`  | Two replicants reported it, or a verifier saw it. | factory  |
+| `suspected`  | The replicant was not sure.                       | oracle   |
+| `unresolved` | The verifier did not see it.                      | oracle   |
+| `accepted`   | The oracle accepted it.                           | factory  |
+| `rejected`   | The oracle rejected it.                           | none     |
 
 Do not change a state. Do not remove a claim.

@@ -35,7 +35,7 @@ Use this when the person asks you to add, change, or drop a test. An open gap do
 - Each assertion check says what to observe, for example `The page shows the book count.`
 - A deterministic assertion also needs `expected`, the value that code compares with what the record observed. Write `expected` as plain text for an exact value, for example `"240"`. Write `{{marker}}` where the run marker belongs, for example `"{{marker}}-T1"`.
 - For a shape or a range, use one of: `type:number`, `type:non-empty`, `one-of:A|B`, `matches:<regex>`, `at least:N`, `at most:N`, `contains:TEXT`, `absent:TEXT`. Do not write a type word alone, such as `number`. Do not write a sentence that starts with `not`; write `absent:<text>` instead.
-- An agent_observation assertion has no `expected`. Its check states the observation, and the tester judges it.
+- An agent_observation assertion has no `expected`. Its check states the observation, and the replicant judges it.
 
 If `plan edit` refuses, explain the reason in plain words. Ask the person only when you need their input.
 

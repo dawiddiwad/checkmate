@@ -2,7 +2,7 @@
 
 This version uses schema version 25 of the workspace database. Each chat turn is `assistant.turn` work. Checkmate refuses a database of an older version and does not upgrade it. If Checkmate reports that the workspace database came from an older version, move the `.checkmate` folder aside. Run setup to start a fresh workspace.
 
-Use `checkmate --help` for the complete command list from the installed version. Add `--json` for structured output. Add `--workspace <path>` to use another project directory.
+Use `checkmate --help` for the complete command list from the installed version. Add `--json` for structured output. Append `--workspace <path>` to a command to use another project directory.
 
 ## Common sequence
 
@@ -30,12 +30,12 @@ Use `checkmate --help` for the complete command list from the installed version.
 | Export a report                                    | `checkmate export run <runId> --format <md\|html\|json\|junit>`                                                                                   |
 | Start or stop the review UI                        | `checkmate ui` or `checkmate ui --stop`                                                                                                           |
 
-The examples omit optional `--actor` and `--workspace` flags. The built-in QA consumer gives Claude Code the tester rules of the workspace. `--allow <rule>` replaces them for one request. Pi stage work uses `CHECKMATE_HARNESS=pi` and omits `--allow` and `--claude-arg`. The host enforces its own permissions.
+The examples omit optional `--actor` and `--workspace` flags. The built-in QA consumer gives Claude Code the replicant rules of the workspace. `--allow <rule>` replaces them for one request. Pi stage work uses `CHECKMATE_HARNESS=pi` and omits `--allow` and `--claude-arg`. The host enforces its own permissions.
 
-The workers of the built-in QA consumer use the models that you save in Settings › Coding harness › Dolls of the review UI. The `qa` commands and the `request_work` tool use the same rules:
+Choose dolls for the built-in QA consumer in **Settings › Coding harness › Dolls**. A doll is a harness model. The `qa` commands and the `request_work` tool use the same rules:
 
-- Execute workers and probes use the tester model and the tester effort.
-- Setup, plan, and revise workers use the chat model and the chat effort.
+- Execute workers and probes use **Doll for replicants** and its reasoning effort.
+- Setup, plan, and revise workers use **Doll for chats** and its reasoning effort.
 - An empty model setting uses the default model of the harness.
 - An explicit model of the caller takes precedence over the setting and its effort: `--claude-arg --model <id>` for Claude Code, or `CHECKMATE_PI_MODEL` for Pi. You can also give each host argument with an equals sign, for example `--claude-arg=--model --claude-arg=<id>`.
 - Checkmate sends a saved effort only when the host catalog advertises that effort for the model.
@@ -71,7 +71,7 @@ Send a JSON object on standard input. For a profile, give the fields to change. 
 ```json
 {
 	"request": {
-		"references": ["SHOP-12", "Runbook at https://example.test/shop/checkouts"]
+		"references": ["checkout", "brief://checkout#refunds"]
 	}
 }
 ```
@@ -84,16 +84,16 @@ Use `delete` with the same IDs to preview the cascade. Read the listed records a
 
 ### Edit, archive, and delete in the review UI
 
-| Change                  | Review UI                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------- |
-| Save a plan revision    | Press E on the plan page. The form edits the plan fields, references, rules, gaps, and tests.      |
-| Edit a request          | Press E on the page of a plan with no revision yet. The form edits the plan fields and references. |
-| Edit references         | Open **References** in the record of the plan page. Save them there, or in the plan edit form.     |
-| Save a profile revision | Press E on the target page in **Settings › Targets**. Each part of the edit page saves on its own. |
-| Edit an instance        | Edit its entries, environment, build, slots, and references on the target edit page.               |
-| Edit a resource         | Edit its kind, ID, facts, and references under its instance. A new kind or ID renames it.          |
-| Archive or delete       | Use the **Archive or delete** row of the plan page, or the buttons of a target or an instance.     |
-| Restore                 | Open **Archived** on the Plans page, or the archived lists in **Settings › Targets**.              |
+| Change                  | Review UI                                                                                                                   |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Save a plan revision    | Open the latest **Plan @revision** from the plan navigator. Press E to edit its fields, references, rules, gaps, and tests. |
+| Edit a request          | Open a plan with no revision yet. Press E to edit its request and references.                                               |
+| Edit references         | Open **References** in the record of the plan page. Save them there, or in the plan edit form.                              |
+| Save a profile revision | Press E on the target page in **Settings › Targets**. Each part of the edit page saves on its own.                          |
+| Edit an instance        | Edit its entries, environment, build, slots, and references on the target edit page.                                        |
+| Edit a resource         | Edit its kind, ID, facts, and references under its instance. A new kind or ID renames it.                                   |
+| Archive or delete       | Use the **Archive or delete** row of the plan page, or the buttons of a target or an instance.                              |
+| Restore                 | Open **Archived** on the Plans page, or the archived lists in **Settings › Targets**.                                       |
 
 A test has a body and ordered steps. Write the body as plain text, Given/When/Then, or a Markdown table. The UI shows it as Markdown. Give a step a target, an instance, and an account role when it does not use the run defaults. Target suggests the targets. Instance suggests the instances of the step target, or of the plan target when the step has none. Account role suggests the roles of the plan and of the form. Each field also accepts other text. Clear a field to remove the value. Give assertions to a step or to the whole test.
 
@@ -103,71 +103,59 @@ A save shows its warnings and what it changed: an approval that does not carry o
 
 An archive shows an Undo notice. Press U to undo it. A delete first counts what it removes: revisions, approvals, events, work items by type, and folders. It lists the first work items with their type and subject. The ID field starts empty. Type the exact ID to delete the record.
 
-The review UI shows each reference as written. It shows a link with its host and last path part. It names a Jira, Confluence, Notion, GitHub, or Linear link and shows the ticket key or the page title from the address. The UI does not open the link target.
+The review UI shows each reference as written. It shows a link with its host and last path part. It names a Jira, Confluence, Notion, GitHub, or Linear link and shows the ticket key or the page title from the address. Checkmate does not fetch link targets. Open the link to read its contents.
+
+### Review items and evidence
+
+Use **Needs you** for open decisions and **All items** for the plan record. Findings can include suspected defects that need triage. A defect needs a fix and a retest. A gap records missing or unclear intent. A question from an exploration stays with that exploration and its answer can be tested in a follow-up. On the plan page, use Up and Down to change views or move through rows. Press Enter to open the focused view or row. Press Left to go back. Tab moves between regions. **Replicants** opens the latest exploration.
+
+Press Space on a selectable item to select it. Press Shift+Up or Shift+Down to extend the selection. Use the number shown in the selection bar to act on the selected items or clear the selection.
+
+Press Enter or Right on an evidence file row to open its preview. Press it again for the full view. In **Replicants**, a tile already shows the preview, so press Enter or Right once to open the full view. Press Left or Esc to return to the same file. Use Download to keep a copy. See [Evidence formats](design-system.md#evidence).
 
 ## Add a project tool recipe
 
-Put one JSON file in the project’s `.checkmate/recipes/` folder. Match the file name to the recipe name. Use the optional `usage` field for tester notes. If present, give a non-empty list of Markdown lines. The built-in recipes include usage notes. Edit the file to update the recipe. Delete the file to remove it.
+Put one JSON file in the project’s `.checkmate/recipes/` folder. Match the file name to the recipe name. Use the optional `usage` field for replicant notes. If present, give a non-empty list of Markdown lines. The built-in recipes include usage notes. Edit the file to update the recipe. Delete the file to remove it.
 
 Run `checkmate recipe list --json` for built-in examples and for the `invalid` list with each file path and its validation problems. `checkmate recipe list` shows the same problems as text. Checkmate checks the files as it reads the catalog and refuses to use invalid recipes. Its refusal gives the file and what to edit. Built-in names are reserved. If custom names clash, Checkmate marks the later file invalid. Settings > Recipes shows the same catalog and reflects changes to the folder.
 
 Saved targets and plans keep their records. Future recipe lookups use the current file by name. If you change entry points or capabilities, set up a target that fits the recipe. Review the plans that use changed observation or evidence values.
 
-In `environment`, use literal values or the tester placeholders `{session}` and `{workFolder}`. To pass an instance entry such as `inventory` to a tool, use a command argument. A reachability command can use `{inventory}` in its argument list if the recipe declares that entry.
+In `environment`, use literal values or the replicant placeholders `{session}` and `{workFolder}`. To pass an instance entry such as `inventory` to a tool, use a command argument. A reachability command can use `{inventory}` in its argument list if the recipe declares that entry.
 
-Review and share recipes in Git as project code. With `detect: path`, Checkmate looks for the CLI recipe name or the MCP recipe’s `server.command` on PATH. A recipe can tell Checkmate to run a reachability command or start an MCP server. Setup reachability commands check that the instance responds. The target and its skills set what testers may do. The host controls tester tool permissions and file writes.
+Review and share recipes in Git as project code. With `detect: path`, Checkmate looks for the CLI recipe name or the MCP recipe’s `server.command` on PATH. A recipe can tell Checkmate to run a reachability command or start an MCP server. Setup reachability commands check that the instance responds. The target and its skills set what replicants may do. The host controls replicant tool permissions and file writes.
 
-### Salesforce CLI example
+### Recipe example for the demo shop
 
-Save this as `.checkmate/recipes/sf.json`. Setup looks for `sf` on `PATH` and checks the org with a read-only SOQL query. [Salesforce CLI command reference](https://developer.salesforce.com/docs/platform/salesforce-cli-reference/guide/cli_reference_data_query.html)
+Save this recipe as `.checkmate/recipes/curl.json`. Setup looks for `curl` on PATH and checks the shop URL.
 
 ```json
 {
-	"name": "sf",
-	"capability": "salesforce",
+	"name": "curl",
+	"capability": "shop-http",
 	"kind": "cli",
-	"purpose": "Read records from a Salesforce org.",
+	"purpose": "Read the demo shop over HTTP.",
 	"detect": "path",
-	"entryPoints": [{ "name": "org", "kind": "value", "purpose": "Salesforce org alias." }],
-	"reachable": [
-		{
-			"check": "command",
-			"run": [
-				"sf",
-				"data",
-				"query",
-				"--query",
-				"SELECT Id FROM Organization LIMIT 1",
-				"--target-org",
-				"{org}",
-				"--json"
-			]
-		}
-	],
+	"entryPoints": [{ "name": "shop-url", "kind": "url", "purpose": "Demo shop URL." }],
+	"reachable": [{ "check": "command", "run": ["curl", "--fail", "--silent", "--output", "/dev/null", "{shop-url}"] }],
 	"environment": {},
 	"workspaceFolders": [],
-	"observeFrom": { "soql": "state" },
-	"evidence": ["soql_result"],
-	"usage": [
-		"# Salesforce CLI",
-		"",
-		"Run sf data query --target-org <org entry> --query '<SOQL>' --json.",
-		"Record the relevant result as soql_result evidence."
-	]
+	"observeFrom": { "shop_payload": "state" },
+	"evidence": ["shop_response"]
 }
 ```
 
-Use an org alias that your Salesforce CLI already knows:
+With the shop running, register it with the recipe:
 
 ```sh
-checkmate setup --target salesforce --entry org=my-sandbox --operations read_records
+checkmate setup --target shop --entry shop-url=http://127.0.0.1:4173/health --operations read_catalog
 ```
 
 ## Agent tools
 
 The Claude Code plugin serves Checkmate actions through its local MCP server. The Pi package registers the same actions as native tools. The host gives each tool its workspace and role. An action takes named arguments. Its result gives the recorded state or a refusal with reasons and a next action.
 
-Pi explorers use host tools and MCP servers for context when started by the extension or review UI, or when the CLI caller omits `--allow`. Their Checkmate actions are disabled. The tool policy limits built-in edits and writes to each tester's work folder. The review UI still asks about a call that its tool rules do not approve. Factory exploration with `--allow` and QA stage work use explicit tool sets.
+Pi explorers use host tools and MCP servers for context when started by the extension or review UI, or when the CLI caller omits `--allow`. Their Checkmate actions are disabled. The tool policy limits built-in edits and writes to each replicant's work folder. The review UI still asks about a call that its tool rules do not approve. Factory exploration with `--allow` and QA stage work use explicit tool sets.
 
 | Work                        | Tools with the `checkmate_` prefix                                                                                        |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -178,11 +166,11 @@ Pi explorers use host tools and MCP servers for context when started by the exte
 | Request QA stage work       | `request_work`                                                                                                            |
 | Review state                | `status`, `inbox`                                                                                                         |
 
-The operator opens requests and requests QA stage work for independent QA workers and testers. Only the assigned worker can save a plan or its revision, record a check, or close a test through a host tool. The built-in QA consumer closes a test whose worker recorded all observed checks. The finish of the `qa.execute` work records the final run outcome. A plan gap answer does not start `qa.revise`. Request `qa.revise` after the answers. A question from exploration is recorded for follow-up testing. Give the person's exact answer.
+The operator opens requests and requests QA stage work for independent QA workers and replicants. Only the assigned worker can save a plan or its revision, record a check, or close a test through a host tool. The built-in QA consumer closes a test whose worker recorded all observed checks. The finish of the `qa.execute` work records the final run outcome. After a plan gap answer, request `qa.revise` unless the `reviseAfterAnswer` link already requested it. A question from exploration is recorded for follow-up testing. Give the person's exact answer.
 
 Use the returned target, plan, and instance IDs for subsequent actions. To correct a web target, use setup with the `correct` field. To replace an instance, supply its complete entry values. A target correction applies to a plan before its first stored run. The first run pins the corrected profile. An exploration or run uses the replacement instance's URL in place of a superseded URL from that instance's history. Previously recorded runs retain their pinned profile and instance.
 
-For a structured check, give only the observed item, for example `"400"` for HTTP status. Give `absent: true` after a successful read when the item is missing. Put the response and request details in `evidence: [{text, kind}]`. To attach a file, use `[{file, kind}]` with a fresh file from the run evidence directory. A successful call consumes the file. An incomplete test closed as an operational error keeps its observations without requiring a defect finding. A completed tester step can report a product defect. Give a step failure only for an agent or host failure.
+For a structured check, give only the observed item, for example `"400"` for HTTP status. Give `absent: true` after a successful read when the item is missing. Put the response and request details in `evidence: [{text, kind}]`. To attach a file, use `[{file, kind}]` with a fresh file from the run evidence directory. A successful call consumes the file. An incomplete test closed as an operational error keeps its observations without requiring a defect finding. A completed replicant step can report a product defect. Give a step failure only for an agent or host failure.
 
 For a presence or absence check, attach the action output verbatim. Checkmate compares the observation with the text attachments from that check. It searches for the named text without regard to case and at word boundaries. A contradiction makes the check inconclusive. The run shows the reason and retains the observation and evidence. An inconclusive check does not create a defect finding. A check with only non-text attachments keeps the result of its comparison with the expected value.
 
@@ -216,10 +204,10 @@ A QA worker saves only the candidate fields. Checkmate calculates readiness, cov
 
 ## Plan modes
 
-A plan has a mode. The mode says how the plan gets its rules and its permanent tests.
+A plan has a mode. The mode says how QA gets its rules and tests. Both routes use the intent loop for gaps and the build loop for defects.
 
-- `exploratory` is the default. Each exploration sets the rules. After each exploration, Checkmate edits the plan. The clean-rules gate promotes the plan.
-- `plan`: the QA worker of `qa.plan` writes the rules and the tests after the first build. The run gate promotes the plan.
+- **Explore now** (`exploratory`) is the default. A swarm of replicants tests the build. The first exploration creates a revision. Later explorations add tests for rules with verdicts. The Oracle can promote the tests when the rules are clean.
+- **Plan after the build** (`plan`) uses `qa.plan` to write the rules and tests after the first build. Run those tests as soon as the plan is ready. To use `run permanent`, the Oracle must promote an accepted passing run.
 
 The word "mode" has two meanings. The mode of a plan says how a plan gets its rules. `checkmate test --mode <auto|exploratory|regression>` and the mode of an exploration say how one exploration runs. Both modes of a plan can run exploratory and regression explorations.
 
@@ -256,7 +244,7 @@ A plan in plan mode waits for its first build. An exploratory plan waits only wh
 - With a build in the request, the wait ends when an active instance of the target serves that build.
 - With no build in the request, the wait ends when the target has an active instance.
 
-While the plan waits, its state is `needs_build` and it waits on the factory. The `qa plan` request, `explore open`, the start of an exploration, and the start of a follow-up are refused with the reason, for example `Plan SHOP-12 waits for build b7. No active instance of shop serves it.`
+While the plan waits, its state is `needs_build` and it waits on the factory. The `qa plan` request, `explore open`, the start of an exploration, and the start of a follow-up are refused with the reason, for example `Plan checkout waits for build b7. No active instance of shop serves it.`
 
 Checkmate does not request the build by itself. The hint and the `next` lines of the status give two ways to end the wait:
 
@@ -316,7 +304,7 @@ checkmate plan promote <planId@revision> --build <build> --rationale "<why>"    
 checkmate plan promote <planId@revision> --run <runId> --build <build> --rationale "<why>" # plan
 ```
 
-In plan mode, `--run` is required (`Name the run with --run <runId>.`). The run gate requires a completed, accepted, passing run of the latest plan revision on the latest recorded build, with evidence for every assertion. Every rule must have a test, every test must pass in that one run, and no gap, question, or claim can remain open.
+In plan mode, you can run the written tests before promotion with `run begin`. To create the snapshot that `run permanent` uses, promote an accepted run. In this mode, `--run` is required (`Name the run with --run <runId>.`). The run gate requires a completed, accepted, passing run of the latest plan revision on the latest recorded build, with evidence for every assertion. Every rule must have a test, every test must pass in that one run, and no gap, question, or claim can remain open.
 
 In exploratory mode, `--run` is refused: `Plan <planId> is in exploratory mode. Its promotion uses the clean-rules gate and names no run.` The promotion requires the latest revision, the latest build of the plan (of its latest exploration or run), and clean rules on the build. When the rules are not clean, Checkmate refuses with `The rules of <planId> are not clean on build <build>.` and the reasons.
 
@@ -326,7 +314,7 @@ The clean-rules gate gives each reason that applies, in this order:
 2. `Exploration <id> on build <build> is <state>.` The latest exploration on the build is not `completed`.
 3. `Claim <id> is <state>: <title>` for each open claim of the plan.
 4. `Question <id> is open: <question>` for each question of the plan with no answer. This includes a question of an exploration that did not complete. When the status does not list the question, the reason also gives the `gap answer` command.
-5. `Answer <answerId> to <questionId> is not tested on build <build>.` for each answer of the plan that no exploration tested on the build. An answer is tested on the build when a completed exploration on the build had it in its known answers and started testers, or a completed follow-up of an exploration on the build used it. A new exploration on the build gets the answers of the plan in its known answers.
+5. `Answer <answerId> to <questionId> is not tested on build <build>.` for each answer of the plan that no exploration tested on the build. An answer is tested on the build when a completed exploration on the build had it in its known answers and started replicants, or a completed follow-up of an exploration on the build used it. A new exploration on the build gets the answers of the plan in its known answers.
 6. `Run <runId> has an open defect <findingId>: <title>. Retest it on a build with the fix.` for each open defect of a run of the plan. A findings run is a run like the others. The `next` line of the status gives the retest command.
 7. `Run <runId> is started.` for each started run of the plan.
 8. `Plan <planId> has no revision.` The gate skips reasons 9 to 13.
@@ -531,7 +519,7 @@ Checkmate requests the work in the transaction of the record that creates the wa
 
 The claim token of an oracle work decides only the wait of that work. Each decision command checks this inside its write, before it records the decision. The check does not depend on the state of the other work: a decision on another wait under that token is refused when the other work is open, failed, expired, or missing, and nothing is written. The operator and the chat assistant can decide any Oracle wait. A QA or Factory token cannot decide an Oracle wait.
 
-A wait that ends with no decision cancels its work. When a work is cancelled and its wait is still open, the next write requests a new work. Failed or expired work stays with the wait until its route changes or the wait ends. A change to the route requests fresh work for a still-open wait. A person can also decide it with the same decision command or in the review UI. When that wait ends, Checkmate adds the event `wait_ended` to the failed or expired work. If the same wait opens again later, it is a new wait and gets new work. The key of `oracle.approve` includes the SHA-256 digest of the plan revision, so a plan that changes gets new approval work. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. The hold and the work end at the same time. A permission Stop also stops the tester or cancels the exploration or chat turn in the decision write.
+A wait that ends with no decision cancels its work. When a work is cancelled and its wait is still open, the next write requests a new work. Failed or expired work stays with the wait until its route changes or the wait ends. A change to the route requests fresh work for a still-open wait. A person can also decide it with the same decision command or in the review UI. When that wait ends, Checkmate adds the event `wait_ended` to the failed or expired work. If the same wait opens again later, it is a new wait and gets new work. The key of `oracle.approve` includes the SHA-256 digest of the plan revision, so a plan that changes gets new approval work. `oracle.permit` has the deadline of the held permission request, 590 seconds by default. The hold and the work end at the same time. A permission Stop also stops the replicant or cancels the exploration or chat turn in the decision write.
 
 The dedupe key of an oracle work is its type and the SHA-256 digest of the identity fields of the wait, for example the plan ID and the gap ID. Two different waits cannot have the same key. A dedupe key is unique among the unfinished works of one type.
 
@@ -553,16 +541,16 @@ CHECKMATE_WORK=<token> checkmate gap answer <planId> <gapId> --kind clarify --va
 
 Each exploration is work, also a test in a Claude Code session (`--session`). See [The session consumer](#the-session-consumer).
 
-| Type         | Requested by                                                                               | Input                                                                                                                          | Completion check                                                                                        |
-| ------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `qa.explore` | `explore start`, `test`, the `start_test` tool, and a test that you start in the review UI | [`work-qa-explore`](../plugin/contracts/work-qa-explore.schema.json): `explorationId`, `build`, `instance`, `level`, `testers` | The plan has rules. The exploration has a journal entry under this work, or the reply gives a `reason`. |
-| `qa.follow`  | `explore follow`, the `follow_test` tool, and a follow-up that you start in the review UI  | [`work-qa-follow`](../plugin/contracts/work-qa-follow.schema.json): `explorationId`, `answers`                                 | The follow-up recorded a journal entry under this work, or the reply gives a `reason`.                  |
+| Type         | Requested by                                                                               | Input                                                                                                                          | Completion check                                                                       |
+| ------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `qa.explore` | `explore start`, `test`, the `start_test` tool, and a test that you start in the review UI | [`work-qa-explore`](../plugin/contracts/work-qa-explore.schema.json): `explorationId`, `build`, `instance`, `level`, `testers` | See the rules and journal checks below.                                                |
+| `qa.follow`  | `explore follow`, the `follow_test` tool, and a follow-up that you start in the review UI  | [`work-qa-follow`](../plugin/contracts/work-qa-follow.schema.json): `explorationId`, `answers`                                 | The follow-up recorded a journal entry under this work, or the reply gives a `reason`. |
 
 The reply of these commands gives `workId`. The status of an exploration gives the `workId` of its latest work. The dedupe key of `qa.explore` is the plan and the build. The dedupe key of `qa.follow` is the exploration. When an open work has the same key, the command starts nothing. It returns that exploration and its work with `recorded: false`. The review UI then shows that the test is in progress.
 
 One test of a plan runs at a time. The tests of a plan use the same target instance and the same tool folders. A start of a test and a start of a follow-up are refused while a test or a follow-up of the plan has open work. Wait for the work, or cancel it. Tests of different plans can run on one instance at the same time. The [leases](#leases) of the instance decide how many.
 
-The completion check of `qa.explore` needs rules only when the plan has a source that Checkmate can read. A plan with no readable source can finish with no rules. A consumer that cannot save rules, such as a person on the work page for a plan with no revision, gives `rulesReason` in the reply. The next built-in test of the plan then derives the rules. The completion check of `qa.explore` and of `qa.follow` needs one journal entry under the work, or `reason` in the reply. An entry that another work or no work logged does not count. The check of `qa.follow` does not need one entry for each answer.
+When a plan has a readable source and has no rules, derive them before finishing `qa.explore`. If you cannot save them, give `rulesReason` in the finish reply. A plan with no readable source can finish with no rules. The next built-in test of the plan then derives the rules. The completion check of `qa.explore` and of `qa.follow` needs one journal entry under the work, or `reason` in the reply. An entry that another work or no work logged does not count. The check of `qa.follow` does not need one entry for each answer.
 
 The route of the work type decides the consumer: a work type route for `qa.explore` or `qa.follow`, else the route of the QA service. `claimSeconds` of the QA service route decides the claim time.
 
@@ -579,11 +567,11 @@ The harness of an exploration is fixed at the request. When the built-in QA rout
 
 #### The session consumer
 
-A test in a Claude Code session (`--session`) requests `qa.explore` work, and a follow-up of it requests `qa.follow` work. The route does not apply. The host session is the consumer. Checkmate starts no runner, and the built-in runner refuses this work. The same rules apply as to other work: one open work for each dedupe key, one test of a plan at a time, the free plan, the tester limit, and no lost processes.
+A test in a Claude Code session (`--session`) requests `qa.explore` work, and a follow-up of it requests `qa.follow` work. The route does not apply. The host session is the consumer. Checkmate starts no runner, and the built-in runner refuses this work. The same rules apply as to other work: one open work for each dedupe key, one test of a plan at a time, the free plan, the replicant limit, and no lost processes.
 
 - The first `explore next` (the `next_tester_steps` tool) claims the work with the kind `session` and the consumer `qa:<harness>`. The harness is the harness of the stored start. A second session that asks at the same time is refused.
 - The claim belongs to one host session. Claude Code gives each shell command of a session, and of its sub-agents, the variable `CLAUDE_CODE_SESSION_ID`. The claim stores the SHA-256 digest of it. Each later call needs the same ID, and the write checks it. A call with no ID is refused: "Only a Claude Code host session runs the steps of a session test." A call from another host session is refused as "claimed by another session". It does not read or use the token file. Pi has no session path.
-- The claim lasts one session period, and each call renews it. The default is 1200 seconds. The longest level of a test gives a tester 900 seconds for one task, and 300 seconds is the margin for the host to call again. Set `sessionSeconds` of the QA service route, or Settings > Services, to change it (60 to 86400). A long session that a person attends can set 3600. The cost: a host that dies holds its target for up to two periods, one until the claim expires and one more for the fence.
+- The claim lasts one session period, and each call renews it. The default is 1200 seconds. The longest level of a test gives a replicant 900 seconds for one task, and 300 seconds is the margin for the host to call again. Set `sessionSeconds` of the QA service route, or Settings > Services, to change it (60 to 86400). A long session that a person attends can set 3600. The cost: a host that dies holds its target for up to two periods, one until the claim expires and one more for the fence.
 - `explore pause` keeps the leases of the session: a new grant would run the prepare command and reset the data of the test. A paused claim renews for the claim time of a person, as a take on the work page does. The next call after the resume renews it for the session period again.
 - Only the session claims this work. `work claim` with the kind `external` or `builtin` is refused, and `work next` and `next_work` over HTTP do not offer the work. `work claim` with the kind `session` is refused for every work: only `explore next` makes such a claim. A person can take it on the work page.
 - The claim write also writes the claim token to `.checkmate/claims/<workId>.session` and creates the record of the owner mark in `.checkmate/runtime/owned/`. The token of a person who takes the work is in another file, `.checkmate/claims/<workId>`. The calls `explore next`, `explore started`, `explore done`, and `explore pause` use the token of the session, and only while it holds a live claim of the kind `session`. Each write of these calls records the work ID and is checked against the live claim inside the write.
@@ -614,7 +602,7 @@ An external consumer can poll, claim, report, finish, and fail over HTTP. It can
 
 #### What the supervisor writes
 
-The supervisor records the person who requested the work as the actor of its writes. It reports its steps, the activity of the testers, the usage of the host, and its processes. Each report renews the claim. The supervisor also sends a report with no items at each quarter of the claim time. The supervisor and its recorders write under the claim, so each of their operations records the work ID. Before it finishes, the supervisor saves the first revision of the plan and the findings run under the claim. The journal entries stay when a work fails.
+The supervisor records the person who requested the work as the actor of its writes. It reports its steps, the activity of the replicants, the usage of the host, and its processes. Each report renews the claim. The supervisor also sends a report with no items at each quarter of the claim time. The supervisor and its recorders write under the claim, so each of their operations records the work ID. Before it finishes, the supervisor saves the first revision of the plan and the findings run under the claim. The journal entries stay when a work fails.
 
 A refused write is recorded as a rejected operation. This records the attempt in the log. The work and its records do not change. The cleanup debt of a target is bookkeeping too. Each debt belongs to one run or exploration. Checkmate removes only that debt, in one transaction, after its cleanup command passes. One process owns the cleanup command of a debt while the command can still run, and only that process changes the debt. At the time limit, Checkmate ends the command through the same process teardown as prepare. If the command ignores SIGTERM, Checkmate sends SIGKILL. A failed cleanup stays owed. The command runs after the processes of the test have ended. If Checkmate stops after the command and before it removes the debt, the command runs again later. Thus a cleanup command must be safe to run two times.
 
@@ -626,16 +614,16 @@ An exploration ends as its work ends. Checkmate holds these rules:
 2. Each end is one transaction. The `result` event and the `done` or `followed` event are in one operation. So are the `failed` event and the failed `done` or `followed` event, and the `cancelled` event and the stop of the exploration. This is true for the built-in supervisor and for any other consumer.
 3. A terminal work does not change. `explore stop` is refused when the exploration has ended or is `interrupted`. The refused stop still ends the processes that the ended claim left.
 
-| Event                                     | Work        | Exploration   | Reason                                                                |
-| ----------------------------------------- | ----------- | ------------- | --------------------------------------------------------------------- |
-| The consumer finishes                     | `result`    | `completed`   |                                                                       |
-| The consumer fails, or `work fail`        | `failed`    | `failed`      | The reasons of the failure                                            |
-| `explore stop` without `--explorer`       | `cancelled` | `stopped`     | `Stopped by <actor>: <reason>`                                        |
-| `work cancel`                             | `cancelled` | `stopped`     | `Stopped by <actor>: <reason>`, with the reason of the cancel         |
-| `explore stop --explorer` for each tester | `cancelled` | `stopped`     | `Stopped by <actor>: <reason>` of the last stop                       |
-| The claim expires                         | `expired`   | `interrupted` | `The claim of the test expired: its consumer stopped before the end.` |
+| Event                                        | Work        | Exploration   | Reason                                                                |
+| -------------------------------------------- | ----------- | ------------- | --------------------------------------------------------------------- |
+| The consumer finishes                        | `result`    | `completed`   |                                                                       |
+| The consumer fails, or `work fail`           | `failed`    | `failed`      | The reasons of the failure                                            |
+| `explore stop` without `--explorer`          | `cancelled` | `stopped`     | `Stopped by <actor>: <reason>`                                        |
+| `work cancel`                                | `cancelled` | `stopped`     | `Stopped by <actor>: <reason>`, with the reason of the cancel         |
+| `explore stop --explorer` for each replicant | `cancelled` | `stopped`     | `Stopped by <actor>: <reason>` of the last stop                       |
+| The claim expires                            | `expired`   | `interrupted` | `The claim of the test expired: its consumer stopped before the end.` |
 
-A stop of one tester cancels nothing. The other testers continue, and the work stays claimed. When you stop the last tester, the supervisor cancels the work, and the cancel stops the exploration.
+A stop of one replicant cancels nothing. The other replicants continue, and the work stays claimed. When you stop the last replicant, the supervisor cancels the work, and the cancel stops the exploration.
 
 When no session is recorded, the work fails with the cause `agent_unavailable`. When the plan still has no rules after a second attempt to derive them, the finish is refused, and the work fails with the cause `refused`.
 
@@ -651,7 +639,7 @@ Checkmate holds these rules for the processes of a built-in claim:
 1. Each claim has an owner mark, which is a random value. The runner writes the mark to the record of the claim, `.checkmate/runtime/owned/<workId>.<claim>`, before it starts a process. The runner gives the mark to each process that it starts, as `CHECKMATE_OWNER` in the environment of that process, and each descendant inherits it. The runner does not change its own environment. Thus the mark of a process says: a process of this claim started me.
 2. One function ends the processes of a claim, and each caller uses it: the runner, a stop, a start, the review UI, and `checkmate work recover`. It does nothing until the exact claim has a stored end: a result, a failure, a cancel, a stored expiry, a stored requeue, or a later claim. An expiry that only the clock shows is not sufficient.
 3. That function sends SIGTERM, then SIGKILL, to each process that has the mark, by its own process ID. It reads the mark of each process again immediately before the signal. A mark in the arguments of a process is no proof.
-4. While a claim is live, only its runner ends a process, and only a child that the runner started itself: a tester that you stop with `explore stop --explorer`, and a child that passes its time limit. The processes that such a child started end with the claim.
+4. While a claim is live, only its runner ends a process, and only a child that the runner started itself: a replicant that you stop with `explore stop --explorer`, and a child that passes its time limit. The processes that such a child started end with the claim.
 5. A runner that gets SIGTERM or SIGINT fails its work first. Then its processes end as after any other end. If the runner cannot store the failure, it ends only the children that it started itself, and it reports that.
 6. Each 2 seconds the runner writes to the record each process that has the mark, and each descendant of one. A recorded process that is alive and shows no mark gets no signal. Checkmate reports it with its process ID and its command.
 7. The record goes only when no process with the mark is left and each recorded process is known to be gone. When the list of processes cannot be read, or does not show a recorded process that the system still has, Checkmate sends no signal, keeps the record, and reports that the processes are not known.
@@ -675,7 +663,7 @@ Checkmate prefers a process that stays alive to a signal to a process of another
 
 When the claim of the supervisor has ended, for example after a cancel or an expiry, the supervisor stops:
 
-1. It starts no new tester, recorder, merger, verifier, or rules session, and no new model query.
+1. It starts no new replicant, recorder, merger, verifier, or rules session, and no new model query.
 2. It keeps the tool folders in the work folder.
 3. It writes nothing more, and exits. The runner then ends the processes of the claim.
 
@@ -724,11 +712,11 @@ The request reads the subject after the write lock:
 
 An operator or chat turn requests this work. The request is refused while processes of an ended claim remain. When an open work has the same type and subject, the request starts nothing. It returns that work with `recorded: false`.
 
-With a built-in route, the request fixes the launch in `input.launch`: the harness, the tool rules, the host arguments, the time limit, and `nativeTools`. The harness is the `harness` of the route, else `CHECKMATE_HARNESS` of the requester, else the coding harness of the workspace. For Claude Code, the tool rules are the `--allow` rules, else the tester rules of the workspace on the Settings page. Pi refuses `--allow` and `--claude-arg`. The request then starts the common runner, `checkmate work run <workId>`. The `next` line of the reply is `checkmate work wait <workId>`.
+With a built-in route, the request fixes the launch in `input.launch`: the harness, the tool rules, the host arguments, the time limit, and `nativeTools`. The harness is the `harness` of the route, else `CHECKMATE_HARNESS` of the requester, else the coding harness of the workspace. For Claude Code, the tool rules are the `--allow` rules, else the replicant rules of the workspace on the Settings page. Pi refuses `--allow` and `--claude-arg`. The request then starts the common runner, `checkmate work run <workId>`. The `next` line of the reply is `checkmate work wait <workId>`.
 
 With any other route, the request has no `launch` and starts no runner. It refuses `--allow`, `--claude-arg`, and `--timeout`, because they have no effect. The built-in consumer does not run that work, also after a change of the route. The `next` line of the reply is `checkmate work show <workId>`.
 
-The `request_work` tool takes `type`, `subject`, `build` and `instance` for `qa.plan`, and `waitSeconds`. It uses the tester rules of the workspace and gives the workers the Checkmate host tools. It waits up to `waitSeconds` and returns the reply of `work wait`, with the `workId` and the `route`. The default is 3600 for the built-in route and 0 for any other route. The request is not the result of the stage: only the status `completed` says that the work is done. With the status `running` and the route `builtin`, call the tool again with the same values and the `workId` of the reply. The call then waits for that work and requests nothing. With the status `running` and any other route, another consumer does the work, and the reply says so.
+The `request_work` tool takes `type`, `subject`, `build` and `instance` for `qa.plan`, and `waitSeconds`. It uses the replicant rules of the workspace and gives the workers the Checkmate host tools. It waits up to `waitSeconds` and returns the reply of `work wait`, with the `workId` and the `route`. The default is 3600 for the built-in route and 0 for any other route. The request is not the result of the stage: only the status `completed` says that the work is done. With the status `running` and the route `builtin`, call the tool again with the same values and the `workId` of the reply. The call then waits for that work and requests nothing. With the status `running` and any other route, another consumer does the work, and the reply says so.
 
 A stage work has one attempt and no deadline. An expired claim ends the work. Checkmate does not run a stage again. Request new work. When a `qa.execute` work fails, is cancelled, or expires, the run is `started` and keeps its records. To continue it, run `checkmate run resume <runId>`, then `checkmate qa execute <runId>`. To end it, run `checkmate run finish <runId> --completion interrupted`. A finished run can be the source of `checkmate run begin --retest-of`.
 
@@ -776,7 +764,7 @@ Factory is the development service. It builds and fixes the product under test. 
 | `factory.prepare`              | [`factory-prepare-reply`](../plugin/contracts/factory-prepare-reply.schema.json): `status` (`completed` or `failed`), `facts`, `reason`                                 | `completed` needs `facts`, a text of at most 8192 characters. Give an empty text when there are no facts. `failed` needs `reason`. |
 | `factory.cleanup`              | [`factory-cleanup-reply`](../plugin/contracts/factory-cleanup-reply.schema.json): `status`, which is `completed`                                                        | A reply with `failed` is refused. Fail the work with `work fail`: the slot stays held, and Checkmate requests the cleanup again.   |
 
-Each Factory work has two attempts and no deadline. The dedupe keys are `factory.build:<planId>`, `factory.fix:<planId>:<digest of the claims and the runs>`, `factory.prepare:<slot lease ID>`, and `factory.cleanup:<slot lease ID>`. The cause of `factory.prepare` and `factory.cleanup` is the work that holds, or held, the lease. With all links off, Checkmate requests no work after a Factory result. The links `fixAfterAcceptedClaim`, `retestAfterBuild`, and `planAfterBuild` request it when they are on: see [Services](#services). The `request_work` tool does not request Factory work.
+Each Factory work has two attempts and no deadline. The dedupe keys are `factory.build:<planId>`, `factory.fix:<planId>:<digest of the claims and the runs>`, `factory.prepare:<slot lease ID>`, and `factory.cleanup:<slot lease ID>`. The cause of `factory.prepare` and `factory.cleanup` is the work that holds, or held, the lease. With all links off, Checkmate requests no work after a Factory result. The links `fixAfterAcceptedClaim`, `retestAfterBuild`, and `planAfterBuild` request it when they are on: see [Routes](#routes). The `request_work` tool does not request Factory work.
 
 #### Request Factory work
 
@@ -851,7 +839,7 @@ After the finish:
 
 ### Leases
 
-A work holds its leases before it touches the target. A lease is one unit of a resource: a slot of the instance, or one resource of a kind, for example one test account. These work types need leases: `qa.explore`, `qa.follow`, `qa.plan`, and `qa.execute`. A `qa.plan` work and a `qa.execute` work need a slot of their instance and one account. The grant of a `qa.plan` work prepares nothing. The grant of a `qa.execute` work prepares the data of its run. A `qa.setup` work and a `qa.revise` work touch no instance and ask for no lease. Checkmate derives the need from the work: the instance, the number of testers, whether the grant prepares the data, and the data reset of the profile that the run or exploration is pinned to. A later change of the profile does not change the prepare, the cleanup, or the slots of that work. The call gives only the claim token. If the instance serves a different build from the work, Checkmate refuses the lease and fails the work.
+A work holds its leases before it touches the target. A lease is one unit of a resource: a slot of the instance, or one resource of a kind, for example one test account. These work types need leases: `qa.explore`, `qa.follow`, `qa.plan`, and `qa.execute`. A `qa.plan` work and a `qa.execute` work need a slot of their instance and one account. The grant of a `qa.plan` work prepares nothing. The grant of a `qa.execute` work prepares the data of its run. A `qa.setup` work and a `qa.revise` work touch no instance and ask for no lease. Checkmate derives the need from the work: the instance, the number of replicants, whether the grant prepares the data, and the data reset of the profile that the run or exploration is pinned to. A later change of the profile does not change the prepare, the cleanup, or the slots of that work. The call gives only the claim token. If the instance serves a different build from the work, Checkmate refuses the lease and fails the work.
 
 ```sh
 checkmate lease request [--token <token>]
@@ -861,7 +849,7 @@ checkmate target instance add <targetId> <instanceId> --entry <name=value> [--sl
 checkmate target resource add <targetId> <instanceId> <kind> <resourceId> [--reference <name>]... [--facts "<text>"]
 checkmate target resource retire <targetId> <instanceId> <kind> <resourceId>
 checkmate target resource list <targetId>
-checkmate target lease set <targetId> <kind> --per <work|tester> [--optional] [--max-seconds <n>]
+checkmate target lease set <targetId> <kind> --per <work|replicant> [--optional] [--max-seconds <n>]
 checkmate target lease remove <targetId> <kind>
 ```
 
@@ -879,7 +867,7 @@ Checkmate holds these rules:
 1. One write decides a request. Checkmate grants each lease of the request, or none. It reads the claim after it gets the write lock, and it stores each expired claim in the same write before it decides.
 2. The oldest waiting request on an instance is decided first.
 3. The works that hold a slot of an instance never exceed its slots. An instance whose data reset is a command (`--reset` or `--cleanup` with the kind reset command), or belongs to Factory, has 1 slot. Else the declared `slots` apply. An instance with no declared `slots` has no limit. `target instance list` and `target show` give the declared `slots` and the `effectiveSlots`. Each slot grant stores the slots of the instance at the grant (`slots`, null for no limit). The grant write reads the current holds. It uses the smallest of the slots under the pinned reset, the current profile, and the stored slots of each slot that is held. So a grant with 1 slot holds the instance alone until its hold ends, also after a change of the profile.
-4. One resource has one holder. A rule in the `leases` field of the profile names a resource kind. With `--per work`, a work needs one resource of the kind. With `--per tester`, it needs one for each tester. A new test starts no more testers than the smallest pool of a `per tester` kind. The grant stores whether a kind is per tester. The brief uses that stored rule to give each tester its own resource. A kind is required by default: a work that needs more resources than the pool has is refused. A kind set with `--optional` and with no resource is left out of the grant. A retired resource is not granted again. The kind `slot` is reserved.
+4. One resource has one holder. A rule in the `leases` field of the profile names a resource kind. With `--per work`, a work needs one resource of the kind. With `--per tester`, it needs one for each replicant. The target editor calls this choice **replicant**. A new test starts no more replicants than the smallest pool of a `per tester` kind. The grant stores whether a kind is per replicant. The brief uses that stored rule to give each replicant its own resource. A kind is required by default: a work that needs more resources than the pool has is refused. A kind set with `--optional` and with no resource is left out of the grant. A retired resource is not granted again. The kind `slot` is reserved.
 5. A lease has no clock of its own. Each end of a claim releases its leases in the transaction of that end: a result, a failure, a cancel, an expiry, a take over, and a give back. `lease release` ends a QA execute claim and its work. Use `checkmate run resume` to continue an interrupted test. For other work, `lease release` gives back leases or withdraws a waiting request and keeps the claim.
 6. `maxSeconds` ends the claim. The claim expires at the grant time plus the smallest `maxSeconds` of the granted kinds. The reply gives that time in `limitAt`. No report renews the claim past it.
 7. A resource is free only when its previous lease has no unsettled debt and no living hook process. In full: the lease has a stored release, the prepare hook of its grant has no process left, the processes of its claim are proven gone, and the cleanup that its grant owes has run and has no process left. For a grant of a target with `reset.owner: factory`, a `factory.cleanup` work of its slot lease must also have a result or a cancel. `lease list` and `waitsFor` name the hold. Run `checkmate work recover`.
@@ -898,7 +886,7 @@ The prepare command of the target:
 - Do not remove `CHECKMATE_HOOK` from the environment of a process that the command starts. Checkmate cannot end a process without it.
 - The processes of the prepare command belong to the grant. They can live while the work holds the lease. When the lease has ended, `checkmate work recover` ends each of them, also a command that still runs, and then the resource can be free.
 - When the owner stops before it stores the end, `checkmate work recover` ends the processes that it left. Then the next request of the claim runs the command again. The command must be safe to run two times.
-- The output of the command becomes `facts`. The briefs of the testers give the facts and the leased resources. `run show --include-plan` gives the facts of the latest prepare of the run in `execution.dataRules`.
+- The output of the command becomes `facts`. The briefs of the replicants give the facts and the leased resources. `run show --include-plan` gives the facts of the latest prepare of the run in `execution.dataRules`.
 - A prepare that fails gives the leases back, and the request is refused with the reason. The built-in runner then fails its work with the cause `resource_unavailable`, and the exploration is `failed`. A run stays `started`: a person resumes it or finishes it as interrupted.
 - The cleanup command is owed from the grant. It runs after the work has ended and its processes are gone. These commands run it: `work finish`, `work fail`, `work cancel`, `lease request`, and `checkmate work recover`. The built-in runner runs it when its work ends and while it waits for a lease. The review UI server starts `checkmate work recover` as a child after `finish_work` and `fail_work` over HTTP, and when a lease call over HTTP waits on a hold with `recoverable: true`. A cancel in the review UI runs no cleanup: the next of these commands does.
 - When the cleanup command has returned, Checkmate ends each process that it left, and only then is the cleanup done. A cleanup helper checks that it still owns an owed debt before it starts the command. If the command ran and the helper stopped before it cleared the debt, recovery can run the command again. The command must be safe to repeat.

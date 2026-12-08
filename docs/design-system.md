@@ -96,7 +96,7 @@ Use a container query when a component depends on the width of its container.
 
 ## Names in the UI
 
-The UI calls a tester a replicant and a model a doll. Use these names only in display text: labels, headings, help, notices, and errors. Routes, form fields, `data-*` hooks, stored values, CLI commands, and the docs keep `tester` and `model`. When a new user must act on a doll or a replicant, add the plain word once, for example "a doll (model)".
+Use Replicants for test agents and Dolls for the harness model choices in display text and user guides. Keep route names, form fields, `data-*` hooks, stored values, and CLI flags. For example, the `tester` lease allocation means one resource per replicant.
 
 ## Status language
 
@@ -175,7 +175,7 @@ Each component is one function in `plugin/src/ui/components/<name>.ts`, with its
 | Evidence       | `evidenceList`, `evidenceFiles`, `evidencePane`, `evidenceOpener`, `evidenceOverlay` | `e84-evidence`, `e84-files`, `e84-file`                             |
 | Chat turn      | `chatTurn`                                                                           | `e84-turn`, `e84-chatlist`, `e84-chatitem`                          |
 | Composer       | `composer`                                                                           | `e84-composer`                                                      |
-| Tester card    | `testerCard`, `timeline`                                                             | `e84-tcard`, `e84-phases`, `e84-timeline`, `e84-step`               |
+| Replicant card | `testerCard`, `timeline`                                                             | `e84-tcard`, `e84-phases`, `e84-timeline`, `e84-step`               |
 | Instance card  | `instanceCard`, `instanceCards`                                                      | `e84-target`, `e84-instances`, `e84-instance`                       |
 | Reference chip | `referenceChip`, `referenceList`                                                     | `e84-ref`, `e84-ref__link`, `e84-refs`                              |
 | Test steps     | `testSteps`                                                                          | `e84-steps`, `e84-steps__item`, `e84-steps__checks`                 |
@@ -230,7 +230,7 @@ Every action has a key, shown in brackets before its word. The prompt line shows
 - The highlight crosses the section headings. `[` and `]` go to the first row of the previous or next section.
 - On an open item, N and P open the next and previous item of its list. Left goes back to the row of the item that is open.
 - Tab moves between the regions. The navigator and the list each keep one Tab stop, at the highlighted row or the current view.
-- E edits the plan, or the target on a target page. Keep E for edit.
+- E edits the latest plan revision, a plan request with no revision, or the target on a target page.
 - In an edit form, Ctrl+Enter saves. Alt+Enter adds an item after the current item of a list, Alt+↑ and Alt+↓ move it, and Alt+Delete removes it. Esc leaves the field, and Esc again leaves the page.
 - A list item with a `summary` folds to one line (`data-fold`). The focus opens it. → opens and ← closes it on its line. Esc in its fields goes to its line.
 - After an archive, U undoes it while the notice shows.
@@ -240,7 +240,7 @@ Every action has a key, shown in brackets before its word. The prompt line shows
 - An option that records a decision with one key asks first. The question shows the text that Checkmate records. Enter records it, and Esc records nothing. An option that only defers does not ask.
 - On a page that waits for a decision, the decisions have the numbers. A number goes to the rationale when the decision needs one. Ctrl+Enter in the rationale goes to the numbered decisions.
 - A number never records a decision that needs a rationale without the rationale and a confirmation.
-- Space selects the highlighted row. Shift+↑ and Shift+↓ select the rows on the way. While a selection is present, the bulk bar stays at the bottom of the list frame, above the counts line, on every list of the plan page. The numbers choose the actions of the bulk bar, not the options of the highlighted row. The prompt line keeps the selection hint first.
+- Space selects the highlighted row. Shift+↑ and Shift+↓ select the rows on the way. While a selection is present, the selection bar stays at the bottom of the list frame, above the counts line, on every list of the plan page. The numbers choose the actions of the selection bar until you clear the selection. Esc clears the selection. The prompt line keeps the selection hint first.
 - A closed section acts as a row: Right opens it, Left closes it, Enter opens or closes it, and Left on a closed section goes back.
 - Evidence opens in two steps: first the preview, then the full view. An evidence tile shows its preview in the list, so Enter or Right on the tile opens the full view. A file row of a record has no preview, so Enter or Right opens the evidence panel with the preview of the file, and Enter or Right again opens the full view. `evidenceOpener` makes the opener of every place, so the full view cannot differ per page. In the full view, Up and Down, J and K, or N and P show the previous or next evidence of the page. Left or Esc closes the full view, and the highlight returns to the preview of the same file. Left or Esc again returns to the list. The key bar tells what the next key does: preview, full view, or back to the preview.
 

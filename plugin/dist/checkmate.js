@@ -30857,7 +30857,7 @@ function saveTesterRules(store, actor, text3, harness = "claude") {
     requireWellFormed(
       rules.length,
       "Give at least one tool rule, for example Read Bash.",
-      "The engine needs at least one rule today. With the rule, a tester does not ask you. Without it, each call asks you in the review UI."
+      "The engine needs at least one rule today. With the rule, a replicant does not ask you. Without it, each call asks you in the review UI."
     );
     if (harness === "pi") piToolNames(rules);
     insertSetting(store, name2, rules.join(" "), operationId);
@@ -62281,7 +62281,16 @@ function leaseItem(at3, rule) {
     title: rule ? rule.kind : "New lease rule",
     body: html2`<div class="e84-list-ed__fields">
 			${pathField({ id: `${at3}-kind`, label: "Resource kind", path: "kind", value: rule?.kind, required: true, help: "For example account." })}
-			${pathSelect({ id: `${at3}-per`, label: "One for each", path: "per", value: rule?.per ?? "work", options: options3(["work", "tester"]) })}
+			${pathSelect({
+      id: `${at3}-per`,
+      label: "One for each",
+      path: "per",
+      value: rule?.per ?? "work",
+      options: [
+        ["work", "work"],
+        ["tester", "replicant"]
+      ]
+    })}
 			${pathField({ id: `${at3}-max`, label: "Longest hold (seconds)", path: "maxSeconds", type: "int", value: rule?.maxSeconds })}
 			${pathCheck({ id: `${at3}-required`, label: "Required", path: "required", checked: rule?.required ?? true })}
 		</div>`
@@ -68696,7 +68705,7 @@ var commands = {
     run: (store, args, { actor, env }) => {
       requireCondition(
         liveUi(store.workspace),
-        "No UI server runs for this folder, so no tester waits for an answer. Nothing changed.",
+        "No UI server runs for this folder, so no replicant waits for an answer. Nothing changed.",
         "Run checkmate ui in this folder."
       );
       const explorationId = value(args, "explorationId");
@@ -69686,7 +69695,8 @@ function help() {
     ...Object.keys(commands).map((name2) => usage(name2).replace("Usage: ", "")),
     uiUsage.replace("Usage: ", ""),
     uiStopUsage,
-    "Options for every command: --workspace <path>, --json"
+    "Options for every command: --workspace <path>, --json",
+    "In target lease set, --per tester means one resource per replicant."
   ];
 }
 function commandHelp(argv) {

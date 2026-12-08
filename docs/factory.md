@@ -20,9 +20,9 @@ Factory is a routed service. A person or an external system does its work. Check
 - Run commands in the workspace that contains `.checkmate/checkmate.db`, or pass `--workspace <path>`.
 - Configure Claude Code or Pi on `PATH` for the built-in QA consumer.
 - Install Playwright CLI when a test uses a browser. Playwright CLI uses an installed Chrome, or a browser that `playwright-cli install-browser` installs. To use another browser, name its executable in `.playwright/cli.config.json` under `browser.launchOptions.executablePath`; `checkmate setup` checks that it runs.
-- Save the tester rules on the Settings page of the review UI, or give `--allow` to a `qa` command. The built-in QA consumer gives these tools to the stage workers. The host enforces those permissions.
+- Set **Default tools for new tests** in **Settings › Coding harness**, or give `--allow` to a `qa` command. The built-in QA consumer gives these tools to the stage workers. The host enforces those permissions.
 
-For Claude Code, the default tool rules are the tester rules of the workspace. `--allow` replaces them for one request. For Pi, set `CHECKMATE_HARNESS=pi` and omit `--allow` and `--claude-arg` from `qa` commands. Pi reads standard input until it ends, so run `pi -p` with `< /dev/null`. Each test of a `qa execute` work runs in its own Pi process with the Checkmate build of its parent. Give a project package approval with `pi --approve` or remove a stale global copy. See [Start Checkmate](start.md#use-a-host-plugin).
+For Claude Code, the default tool rules are the replicant rules of the workspace. `--allow` replaces them for one request. For Pi, set `CHECKMATE_HARNESS=pi` and omit `--allow` and `--claude-arg` from `qa` commands. Pi reads standard input until it ends, so run `pi -p` with `< /dev/null`. Each test of a `qa execute` work runs in its own Pi process with the Checkmate build of its parent. Give a project package approval with `pi --approve` or remove a stale global copy. See [Start Checkmate](start.md#use-a-host-plugin).
 
 Read [CLI and record reference](reference.md) for global options and exact command forms. Check `checkmate --help` for the installed version.
 
@@ -61,16 +61,16 @@ A plan has a mode. The mode says how the plan gets its rules and its permanent t
 The oracle chooses the mode. Set it in the **Mode** field of the **New change** form of the review UI, or when you open the plan:
 
 ```sh
-checkmate plan open SHOP-12 --target shop@1 --objective "Check the promotion quote." \
+checkmate plan open checkout --target shop@1 --objective "Check the promotion quote." \
   --source ticket.md --mode plan --build shop-build-1
 ```
 
-`--mode` takes `exploratory` or `plan`. `--build` names the build that the plan waits for. `checkmate test` always opens a plan in exploratory mode. `checkmate plan request SHOP-12` shows the mode, the build, and each change of the mode.
+`--mode` takes `exploratory` or `plan`. `--build` names the build that the plan waits for. `checkmate test` always opens a plan in exploratory mode. `checkmate plan request checkout` shows the mode, the build, and each change of the mode.
 
 To change the mode, the oracle runs:
 
 ```sh
-checkmate plan mode SHOP-12 plan --rationale "Write the tests from the ticket after the build."
+checkmate plan mode checkout plan --rationale "Write the tests from the ticket after the build."
 ```
 
 Each change writes one decision row. A command that names the current mode records nothing and replies `recorded: false`. `plan mode` is guarded, as `plan promote` is. The operator or the chat assistant can run it. Checkmate also refuses it while the plan has open QA work or a running exploration. Wait for the work, or stop it with `checkmate work cancel <workId> --reason "<why>"`.
@@ -82,7 +82,7 @@ A plan in plan mode waits for its first build. An exploratory plan waits only wh
 1. Request it from Factory. Factory delivers the build and the instance, and Checkmate records them. See [The first build](#the-first-build):
 
    ```sh
-   checkmate factory build SHOP-12
+   checkmate factory build checkout
    ```
 
 2. Build and start the application yourself, then record the instance by hand:
@@ -95,7 +95,7 @@ The wait ends when an active instance serves the build of the request. With no b
 
 ## Exploratory mode
 
-Use this mode to test a change at once and to keep the tests that the explorations confirm.
+Use this mode to test a change with a swarm of replicants. Promote the tests after the explorations confirm the rules.
 
 1. [Prepare a target profile](#prepare-a-target-profile) when no matching target exists.
 2. Save the ticket source in the workspace as `ticket.md`.
@@ -109,16 +109,16 @@ Use this mode to test a change at once and to keep the tests that the exploratio
 5. Open a plan. The default mode is `exploratory`:
 
    ```sh
-   checkmate plan open SHOP-12 --target shop@1 \
+   checkmate plan open checkout --target shop@1 \
      --objective "Check the promotion quote." --source ticket.md
    ```
 
    You can skip this step. `checkmate test` opens the plan when you give it `--target`, `--objective`, and `--source`.
 
-6. Explore the build. The host owns tool permissions. Use `--allow` with Pi tool names to keep the tool list of the exploration explicit:
+6. Explore the build. The host owns tool permissions. This example uses Claude Code tool names. For an explicit Pi tool list, use Pi names such as `read` and `bash`. Omit `--allow` to use the Pi integrations available to the workspace.
 
    ```sh
-   checkmate test SHOP-12 --build shop-build-1 --instance local --allow Read --allow Bash
+   checkmate test checkout --build shop-build-1 --instance local --allow Read --allow Bash
    checkmate explore wait <explorationId>
    ```
 
@@ -128,16 +128,16 @@ Use this mode to test a change at once and to keep the tests that the exploratio
 8. Read the status:
 
    ```sh
-   checkmate status SHOP-12
+   checkmate status checkout
    ```
 
-   While the rules are not clean, the state is `ready_to_test` and the plan waits on QA. Each `not clean` line gives one reason, for example `Rule R2 has no verdict on build shop-build-1.` The JSON output gives the reasons in `clean.reasons`. An open question that does not block testing is one of these reasons. The state stays `ready_to_test`.
+   When more exploration is the next action, the state is `ready_to_test` and the plan waits on QA. Each `not clean` line gives one reason, for example `Rule R2 has no verdict on build shop-build-1.` The JSON output gives the reasons in `clean.reasons`. An open question that does not block testing is one of these reasons. The state stays `ready_to_test`.
 
-9. Answer each open question and gap with `checkmate gap answer`. For a question of an exploration, test the answer on the latest build: run `checkmate explore follow <explorationId>` for an exploration on that build, or explore that build again. For a gap of the plan, apply the answer in a new revision with `checkmate qa revise SHOP-12 --wait 3600`.
+9. Answer each open question and gap with `checkmate gap answer`. For a question of an exploration, test the answer on the latest build: run `checkmate explore follow <explorationId>` for an exploration on that build, or explore that build again. For a gap of the plan, apply the answer in a new revision with `checkmate qa revise checkout --wait 3600`.
 10. Triage each claim that waits on the oracle with `checkmate claim accept` or `checkmate claim reject`. Request a fix of the real defects. See [The fix loop](#the-fix-loop):
 
     ```sh
-    checkmate factory fix SHOP-12
+    checkmate factory fix checkout
     ```
 
 11. When Factory finishes the fix work, Checkmate records the fixed build and its instance. The status is `needs_retest`, and its `next` line names the build and the instance. If the factory works outside Checkmate, record the fixed build on the instance yourself:
@@ -149,25 +149,25 @@ Use this mode to test a change at once and to keep the tests that the exploratio
 12. Explore again. `checkmate test` explores again while the plan is not promoted:
 
     ```sh
-    checkmate test SHOP-12 --build shop-build-2 --instance local --allow Read --allow Bash
+    checkmate test checkout --build shop-build-2 --instance local --allow Read --allow Bash
     checkmate explore wait <explorationId>
     ```
 
     A person requests each exploration. Checkmate does not start the next exploration automatically.
 
-13. When the target requires approval, a new revision has the state `needs_approval`. Approve the latest revision. Replace `SHOP-12@3` with the revision that status names:
+13. When the target requires approval, a new revision has the state `needs_approval`. Approve the latest revision. Replace `checkout@3` with the revision that status names:
 
     ```sh
-    checkmate plan approve SHOP-12@3 --rationale "The rules match the ticket."
+    checkmate plan approve checkout@3 --rationale "The rules match the ticket."
     ```
 
 14. Repeat steps 8 to 13 until the state is `ready_to_promote`. The plan then waits on the oracle.
 15. Promote the tests. Use the latest build of the plan. Do not name a run:
 
     ```sh
-    checkmate plan promote SHOP-12@3 --build shop-build-2 \
+    checkmate plan promote checkout@3 --build shop-build-2 \
       --rationale "The rules are clean on the fixed build."
-    checkmate plan promotions SHOP-12
+    checkmate plan promotions checkout
     ```
 
 The rules are clean on a build when all of these are true:
@@ -178,25 +178,25 @@ The rules are clean on a build when all of these are true:
 - No run of the plan has an open defect, also a findings run, and no run of the plan is started.
 - The plan has a revision and rules. The revision is approved when the target requires approval. No gap of the plan is open, no gap of a run waits for adoption, and no decision waits for a revision.
 - Each rule has a test, and each test is ready and has an assertion.
-- Each rule has a right verdict on the build for its current text, no wrong verdict, and each right verdict has the text of what the tester saw. A verdict on an earlier text of the rule does not count.
+- Each rule has a right verdict on the build for its current text, no wrong verdict, and each right verdict has the text of what the replicant saw. A verdict on an earlier text of the rule does not count.
 
 The promotion also needs the latest revision and the latest build of the plan. A promotion row of an exploratory plan names the exploration and a digest of the rules, not a run. `plan promotions` shows `basis=exploration`.
 
 ## Plan mode
 
-Use this mode when QA must write the tests from the ticket after the first build, and a passing run must confirm them.
+Use this mode when QA must write the tests from the ticket after the first build. Run the tests from the plan once they are ready. To reuse a fixed snapshot with `run permanent`, first promote an accepted passing run.
 
 1. [Prepare a target profile](#prepare-a-target-profile) when no matching target exists.
 2. Save the ticket source in the workspace as `ticket.md`.
 3. Open the plan in plan mode. Name the build that the plan waits for:
 
    ```sh
-   checkmate plan open SHOP-12 --target shop@1 --objective "Check the promotion quote." \
+   checkmate plan open checkout --target shop@1 --objective "Check the promotion quote." \
      --source ticket.md --mode plan --build shop-build-1
    ```
 
 4. Read the status. Until an active instance serves the build, the state is `needs_build`, and the plan waits on the factory.
-5. Request the build from Factory with `checkmate factory build SHOP-12`. Factory delivers the build and its instance. See [The first build](#the-first-build). Or build the application and start it yourself. Then add the running application as an active instance with its build. Replace the example URL with its actual URL:
+5. Request the build from Factory with `checkmate factory build checkout`. Factory delivers the build and its instance. See [The first build](#the-first-build). Or build the application and start it yourself. Then add the running application as an active instance with its build. Replace the example URL with its actual URL:
 
    ```sh
    checkmate target instance add shop local --entry "web=http://127.0.0.1:4173" --build shop-build-1
@@ -207,16 +207,16 @@ Use this mode when QA must write the tests from the ticket after the first build
 6. Request the plan. `--build` defaults to the build of the plan request. With one active instance, `--instance` is optional:
 
    ```sh
-   checkmate qa plan SHOP-12 --wait 3600
+   checkmate qa plan checkout --wait 3600
    ```
 
-7. Read the plan and its open gaps with `checkmate status SHOP-12`.
+7. Read the plan and its open gaps with `checkmate status checkout`.
 8. Answer each gap that blocks a test.
-9. Apply the answers in a new revision with `checkmate qa revise SHOP-12 --wait 3600`. An answer alone does not start a revise.
+9. Apply the answers in a new revision with `checkmate qa revise checkout --wait 3600`. If the `reviseAfterAnswer` link is enabled, use the work that Checkmate already requested.
 10. Set the plan ID and the latest revision. Replace `2` with the revision that status names:
 
     ```sh
-    PLAN=SHOP-12
+    PLAN=checkout
     REV=2
     ```
 
@@ -260,12 +260,12 @@ Use this mode when QA must write the tests from the ticket after the first build
     checkmate result accept run-2 --rationale "The fixed build passes the ticket rules."
     ```
 
-21. Promote the passing tests:
+21. To create a permanent snapshot, promote the passing tests:
 
     ```sh
     checkmate plan promote "$PLAN@$REV" --run run-2 --build shop-build-2 \
       --rationale "Save these tests for this ticket."
-    checkmate plan promotions SHOP-12
+    checkmate plan promotions checkout
     ```
 
 A plan in plan mode with no revision takes only `qa plan`. Checkmate refuses an exploration of it: `Plan <planId> is in plan mode and has no plan yet. QA writes it first.` After the first revision, explorations are allowed. To explore a build, run `checkmate explore start "$PLAN" --build <build> --instance local --allow Read --allow Bash`. Resolve the open questions and claims of an exploration before promotion.
@@ -306,7 +306,7 @@ Checkmate requests no Factory work after a result. A person requests the build a
 A plan that waits for its first build has the state `needs_build`. Request the build:
 
 ```sh
-checkmate factory build SHOP-12
+checkmate factory build checkout
 ```
 
 - The build is the build that the plan waits for, else the build of the plan request. With neither, Factory chooses the build. `--build <build>` names another build when the plan does not wait for a named build.
@@ -322,8 +322,8 @@ While the work is open, the status names it: `Factory work <workId> (factory.bui
 2. Request the fix. Use one of these commands:
 
    ```sh
-   checkmate factory fix SHOP-12
-   checkmate claim handoff SHOP-12 C1 C2
+   checkmate factory fix checkout
+   checkmate claim handoff checkout C1 C2
    ```
 
    `factory fix` takes each open defect of the plan that is in no open fix work and in no testable delivery: the claims and the runs with open defects. `claim handoff` takes only the claims that you name. A claim must be open, and `observed`, `confirmed`, or `accepted`. A claim or a run is in one open fix work at most. The claim view shows the work in `fix`, and `checkmate claim list` prints `fix=<workId>:<state>`.
@@ -333,10 +333,10 @@ While the work is open, the status names it: `Factory work <workId> (factory.bui
 5. Read the `next` lines and request the retest. If `retestAfterBuild` is on, Checkmate requests it after the delivery. To request a retest for a claim by hand:
 
    ```sh
-   checkmate test SHOP-12 --build shop-build-2 --instance fix-2 --allow Read --allow Bash
+   checkmate test checkout --build shop-build-2 --instance fix-2 --allow Read --allow Bash
    ```
 
-   For a run defect, the `next` line is `checkmate run begin <runId> SHOP-12@<revision> --build shop-build-2 --instance fix-2 --partial ready_only --retest-of <runId>`, for each run that the delivery names.
+   For a run defect, the `next` line is `checkmate run begin <runId> checkout@<revision> --build shop-build-2 --instance fix-2 --partial ready_only --retest-of <runId>`, for each run that the delivery names.
 
 When you retire the instance of a delivery, or a later delivery redeploys it, its defects go back to Factory. `checkmate factory fix` can request them again.
 
@@ -404,20 +404,20 @@ Promotion is an explicit oracle decision in both modes. It creates an immutable 
 1. List the promotions and choose the exact latest snapshot:
 
    ```sh
-   checkmate plan promotions SHOP-12
+   checkmate plan promotions checkout
    ```
 
-2. Set the promotion ID from that output. This example uses `SHOP-12@5`:
+2. Set the promotion ID from that output. This example uses `checkout@5`:
 
    ```sh
-   PROMOTION=SHOP-12@5
+   PROMOTION=checkout@5
    CURRENT_BUILD=shop-build-3
    ```
 
 3. Start the permanent run on the current build:
 
    ```sh
-   checkmate run permanent run-3 SHOP-12 --build "$CURRENT_BUILD" \
+   checkmate run permanent run-3 checkout --build "$CURRENT_BUILD" \
      --instance local --promotion "$PROMOTION"
    ```
 
@@ -435,7 +435,7 @@ Promotion is an explicit oracle decision in both modes. It creates an immutable 
 
 The CLI requires `--build`. A build is any text on one line, up to 200 characters. Checkmate removes the spaces around it. `--promotion` is optional; use it to require one exact latest snapshot. Checkmate selects only the immutable tests in the promotion. A later draft cannot change that selection. A permanent run starts no exploration and creates no discovery gaps or potential-issue findings.
 
-Checkmate refuses a missing, wrong-ticket, stale, empty, rejected, or withdrawn promotion before it starts the run or host. It does not fall back to an older snapshot. A rejected promoted revision blocks new permanent runs. For a promotion from a run, a withdrawn source-result acceptance also blocks them. If the promotion is withdrawn before the execute request or resume, Checkmate refuses those actions too. Check `checkmate plan promotions SHOP-12` and fix the current plan or result before you promote again.
+Checkmate refuses a missing, wrong-ticket, stale, empty, rejected, or withdrawn promotion before it starts the run or host. It does not fall back to an older snapshot. A rejected promoted revision blocks new permanent runs. For a promotion from a run, a withdrawn source-result acceptance also blocks them. If the promotion is withdrawn before the execute request or resume, Checkmate refuses those actions too. Check `checkmate plan promotions checkout` and fix the current plan or result before you promote again.
 
 A permanent run can record failed assertions and evidence. Use an exploration or a normal run to check new behavior. A new promotion needs a new plan revision and the gate of the plan mode.
 
@@ -444,7 +444,7 @@ A permanent run can record failed assertions and evidence. Use an exploration or
 Run these commands when the next owner is unclear:
 
 ```sh
-checkmate status SHOP-12
+checkmate status checkout
 checkmate inbox
 checkmate run show <runId>
 ```
@@ -463,23 +463,23 @@ Resume checks the instance, target profile, and run gate. It records a new attem
 Use `checkmate test` in a pipeline for QA on one build. It opens a plan in exploratory mode, explores, and stores the defects as a run. The run needs no harvest step.
 
 ```sh
-checkmate test shop-12 --url http://127.0.0.1:4101 --source ticket.md \
+checkmate test checkout --url http://127.0.0.1:4101 --source ticket.md \
   --build shop-build-2 --data environment --policy "The shop keeps no data." --allow Read --allow Bash
 checkmate explore wait x-1 --timeout 540
 checkmate export run findings-x-1 --format junit --out junit.xml
 ```
 
-Replace `x-1` with the exploration ID in the `test` reply. Repeat `explore wait` while it prints `interrupted`. An exploration that can change data needs a data kind. Give `--reset "<command>"` with a command that restores the seed data, or `--data environment|isolation --policy "<text>"` when the environment or the testers' isolation keeps the data safe. Checkmate refuses the exploration without one. Checkmate runs the recorded command when the exploration gets its lease, before its testers start. It does not run it again for `explore follow`: the first reset applies to the follow-ups.
+Replace `x-1` with the exploration ID in the `test` reply. Repeat `explore wait` while it prints `interrupted`. An exploration that can change data needs a data kind. Give `--reset "<command>"` with a command that restores the seed data, or `--data environment|isolation --policy "<text>"` when the environment or the replicants' isolation keeps the data safe. Checkmate refuses the exploration without one. Checkmate runs the recorded command when the exploration gets its lease, before its replicants start. A follow-up takes a new lease and prepares fresh data when the policy requires it.
 
 The run ID is `findings-<explorationId>`. Each defect is one failed test. The defect of a findings run stays open until a retest run on a build with the fix closes it. Until then the plan is `defects_open`, also after the claim is closed, and the clean-rules gate names the defect. The other tests of the plan are not selected. The JUnit file marks each unselected test as `skipped` with its reason, for example the open gap that blocks it.
 
 Before a pipeline starts the next step, check the owner:
 
 ```sh
-checkmate status shop-12 --fail-on-blocked
+checkmate status checkout --fail-on-blocked
 ```
 
-Exit code 3 means an open blocking gap, or a wait on the oracle (see the table in the exit codes section). Read the questions with `checkmate status shop-12` and stop.
+Exit code 3 means an open blocking gap, or a wait on the oracle (see the table in the exit codes section). Read the questions with `checkmate status checkout` and stop.
 
 ## Exit codes for a pipeline
 
@@ -494,7 +494,7 @@ Use this one table in CI. Each command has its own row set. Read the exit code a
 | `checkmate work wait <workId>`, and a `qa` command with `--wait` | `completed`, or `running` when the time limit passed           | `interrupted` or `operational_error`: the work failed, was cancelled, or expired, or its runner stopped before it claimed. The hint then gives `checkmate work run <workId>`                                           | (not used)                                                                                                                                                                          | (not used)                                                             |
 | Any other command                                                | Completed or `needs_decision`                                  | Rejected or an operational error                                                                                                                                                                                       | (not used)                                                                                                                                                                          | (not used)                                                             |
 
-For `qa.execute`, read the run `completion` in the work receipt. A receipt with `completed_with_errors` includes the checks the tester recorded and an `unchecked` list with reasons. Use the run verdict and coverage to decide the next action.
+For `qa.execute`, read the run `completion` in the work receipt. A receipt with `completed_with_errors` includes the checks the replicant recorded and an `unchecked` list with reasons. Use the run verdict and coverage to decide the next action.
 
 A failed test outranks the other codes in `run show --gate`. Partial coverage never exits 0. A run with a deterministic check that the code did not verify never exits 0. The gate names the checks and the revise command. The gate also reports how many verdicts the agent judged (`judgedByAgent`), because those pass without a value comparison.
 
@@ -535,38 +535,37 @@ Older plans with check text only still run, but the gate reports them as checks 
 
 A target records how its data stays safe. Setup asks for one of these kinds:
 
-| Kind                     | Setup                                  | What Checkmate does                                                                                                                                                                             |
-| ------------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reset command            | `--reset "<command>"`                  | Runs the command at the lease grant of each run and exploration. Each instance runs one test at a time.                                                                                         |
-| Reset by the environment | `--data environment --policy "<text>"` | Runs nothing. The pipeline gives each run fresh data.                                                                                                                                           |
-| Isolation                | `--data isolation --policy "<text>"`   | Runs nothing. Testers create their own records and use the users the policy names.                                                                                                              |
-| Reset by Factory         | `--data factory [--policy "<text>"]`   | Runs nothing. Each instance runs one test at a time. Factory prepares the data at the lease grant of an exploration and cleans it after the release. See [Reset by Factory](#reset-by-factory). |
+| Kind                     | Setup                                  | What Checkmate does                                                                                                                                                               |
+| ------------------------ | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reset command            | `--reset "<command>"`                  | Runs the command at the lease grant of each run and exploration. Each instance has one lease slot.                                                                                |
+| Reset by the environment | `--data environment --policy "<text>"` | Runs nothing. The pipeline gives each run fresh data.                                                                                                                             |
+| Isolation                | `--data isolation --policy "<text>"`   | Runs nothing. Replicants create their own records and use the users the policy names.                                                                                             |
+| Reset by Factory         | `--data factory [--policy "<text>"]`   | Runs nothing. Each instance has one lease slot. Factory prepares the data when a test work gets its lease and cleans it after release. See [Reset by Factory](#reset-by-factory). |
 
 `--reset` and `--cleanup` do not go with `--data factory`.
 
-The policy is text, or `--policy-file <path>` for a file that you own. Checkmate reads the file each time it needs the policy. The policy is a binding rule for every tester, explorer, and execute child. The QA worker of `qa.plan` sees it too.
+The policy is text, or `--policy-file <path>` for a file that you own. Checkmate reads the file each time it needs the policy. The policy is a binding rule for every replicant, explorer, and execute child. The QA worker of `qa.plan` sees it too.
 
-Two optional hooks run with any kind:
+The core reset can use two hooks:
 
-- `--reset "<command>"` is the prepare hook. A run and an exploration run it when their work gets its lease, before the testers start. `run begin` does not run it. A test in a Claude Code session (`--session`) also runs it when it gets its lease. It does not run before `explore follow`. See [Leases](reference.md#leases).
+- `--reset "<command>"` is the prepare hook. A run and an exploration run it when their work gets its lease, before the replicants start. `run begin` does not run it. A test in a Claude Code session (`--session`) also runs it when it gets its lease. A follow-up takes a new grant, with prepare and cleanup when its reset policy requires them. See [Leases](reference.md#leases).
 - `--cleanup "<command>"` runs when the work of the run or exploration ends. The cleanup is owed from the lease grant, and runs after the processes of its work are gone. `checkmate work recover` lists a cleanup that fails in `cleanupFailures`, and `lease list` names it. It does not change a test verdict.
 
 Setup also takes `--hook-timeout <seconds>` (default 120). A prepare that fails or times out refuses the lease with the reason. The run stays `started` with no test, and the exploration is `failed`.
 
 A reset command runs before each test that does not continue an earlier test of the same run, so one test's records do not change another test's counts. A test that depends on an earlier test in the run runs after it with no reset between. Setup takes `--reset-per-test off` for a reset that is too slow to run before each test. Then the reset runs only once, before the run.
 
-Every hook gets `CHECKMATE_MARKER` in its environment. The marker is `qa-<workspaceNonce>-<runId>` for a run and `qa-<workspaceNonce>-<explorationId>` for an exploration. Use the value from the environment to name records in prepare and find them in cleanup. New exploration data prefixes start with that marker, for example `qa-abc123-x-1-a1-` for the first tester and `qa-abc123-x-1-verify-` for the verifier. An exploration that started before Checkmate stored these prefixes keeps its original prefixes.
+Every hook gets `CHECKMATE_MARKER` in its environment. The marker is `qa-<workspaceNonce>-<runId>` for a run and `qa-<workspaceNonce>-<explorationId>` for an exploration. Use the value from the environment to name records in prepare and find them in cleanup. New exploration data prefixes start with that marker, for example `qa-abc123-x-1-a1-` for the first replicant and `qa-abc123-x-1-verify-` for the verifier. An exploration that started before Checkmate stored these prefixes keeps its original prefixes.
 
 Standard output of prepare, up to 8 KB, becomes facts for the run. The children receive it in their prompts, and `run show --json` shows it in `request.facts`. Write only facts that are safe to show: test user names and record IDs. Never write a secret, a password, or a token. Reports show the kind and the policy. They do not show the hooks.
 
 A hook is a shell command. It can call a script, or start a headless agent that uses your own skill. Checkmate does not drive a skill itself.
 
-Example for a Salesforce-style sandbox that cannot be reset: the policy says to create records with the marker in their names, to use the listed test users, and never to change a record that the run did not create. The prepare hook creates the test users and prints their IDs as facts. The cleanup hook deletes every record whose name contains the marker.
+Example for an isolated instance of the demo CRM: the policy says to create records with the marker in their names, to use the listed test users, and never to change a record that the run did not create. Supply your own prepare and cleanup hooks if the instance needs them.
 
 ```sh
-checkmate setup --url https://sandbox.example.test --target crm --data isolation \
-  --policy-file ./qa-policy.md --reset "node scripts/prepare-sandbox.mjs" \
-  --cleanup "node scripts/cleanup-sandbox.mjs"
+checkmate setup --url http://127.0.0.1:4173 --target crm --data isolation \
+  --policy "Use a fresh record named with the run marker. Change only your own records."
 ```
 
 A driver never writes a command, a policy, or a hook to get past a refusal. Ask the person for them.
@@ -584,8 +583,8 @@ The prepare, at the grant:
 1. A QA consumer claims a `qa.explore` work and calls `lease request`.
 2. The write that grants the leases requests one `factory.prepare` work. Its input names the instance, the marker, the slot lease, and the leased resources. The QA work holds its leases.
 3. Until Factory finishes the prepare, each `lease request` replies `preparing`, and `waitsFor` names the prepare work. The QA consumer waits and asks again. It does not use the target. The built-in QA consumer asks again by itself.
-4. Factory prepares the data and finishes the work with `{"status":"completed","facts":"<text>"}`. The facts are safe text for the testers, for example user names and record IDs. Give `""` when there are no facts.
-5. The next `lease request` of the QA consumer stores the facts and replies `granted`. The testers get the facts.
+4. Factory prepares the data and finishes the work with `{"status":"completed","facts":"<text>"}`. The facts are safe text for the replicants, for example user names and record IDs. Give `""` when there are no facts.
+5. The next `lease request` of the QA consumer stores the facts and replies `granted`. The replicants get the facts.
 
 When Factory cannot prepare the data, it finishes with `{"status":"failed","reason":"<why>"}`, or fails the work. Then the next `lease request` gives the leases back and is refused with the reason. A cancelled or expired prepare work has the same effect. When the QA work ends first, Checkmate cancels the open prepare work in the same write. While the QA work holds the slot and the prepare has ended with no data, `lease list` says that the next `lease request` gives the slot back, and how to free it now: `checkmate work cancel <qaWorkId> --reason "<why>"`.
 

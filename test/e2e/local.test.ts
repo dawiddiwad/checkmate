@@ -3077,9 +3077,9 @@ test('Drop and use a project tool recipe from the packed CLI', async ({ t }) => 
 			text,
 			/write `<tool>\.json` in the project's `\.checkmate\/recipes\/` folder.*Include `name`, .* in `entryPoints`/
 		)
-		assert.match(text, /Include [^.]+\. Optional `usage` holds tester notes as Markdown lines\./)
+		assert.match(text, /Include [^.]+\. Optional `usage` holds replicant notes as Markdown lines\./)
 		assert.doesNotMatch(text, /Include [^.]+`usage`/)
-		assert.match(text, /Tell the person you added a recipe for the tool\. The target sets what testers may do\./)
+		assert.match(text, /Tell the person you added a recipe for the tool\. The target sets what replicants may do\./)
 	}
 	const recipe = {
 		name: 'sf',

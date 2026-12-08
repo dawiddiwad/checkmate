@@ -57,7 +57,16 @@ function leaseItem(at: string, rule: LeaseRule | null) {
 		title: rule ? rule.kind : 'New lease rule',
 		body: html`<div class="e84-list-ed__fields">
 			${pathField({ id: `${at}-kind`, label: 'Resource kind', path: 'kind', value: rule?.kind, required: true, help: 'For example account.' })}
-			${pathSelect({ id: `${at}-per`, label: 'One for each', path: 'per', value: rule?.per ?? 'work', options: options(['work', 'tester']) })}
+			${pathSelect({
+				id: `${at}-per`,
+				label: 'One for each',
+				path: 'per',
+				value: rule?.per ?? 'work',
+				options: [
+					['work', 'work'],
+					['tester', 'replicant'],
+				],
+			})}
 			${pathField({ id: `${at}-max`, label: 'Longest hold (seconds)', path: 'maxSeconds', type: 'int', value: rule?.maxSeconds })}
 			${pathCheck({ id: `${at}-required`, label: 'Required', path: 'required', checked: rule?.required ?? true })}
 		</div>`,

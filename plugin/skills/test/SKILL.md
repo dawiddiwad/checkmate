@@ -16,13 +16,13 @@ Use the Checkmate tools in the current host session. Report recorded outcomes an
    5. Report the saved plan and the open questions.
 3. For a request to apply recorded answers to a plan, request `qa.revise` work as in "Decisions of the oracle".
 4. Use the named plan, or the only plan in progress. Ask when the plan or build is unclear. For an existing plan, use `checkmate_status`. For a request to run ready stored tests, use `checkmate_begin_run` with a new run ID, the plan ID as the reference, and the named build. Use the execute skill. Give `retestOf` only if the person says the build fixes a defect of the earlier run.
-5. Keep the default level, tester count and deadlines unless the person asks to change them. For exploration, call `checkmate_start_test` with the plan ID, build, and a named level if the person selected one. For a new plan, give the sources and target. Use exploratory mode when the person specifically asks for exploration. If the tool returns a stored run, execute it with the returned run ID.
+5. Keep the default level, replicant count and deadlines unless the person asks to change them. For exploration, call `checkmate_start_test` with the plan ID, build, and a named level if the person selected one. For a new plan, give the sources and target. Use exploratory mode when the person specifically asks for exploration. If the tool returns a stored run, execute it with the returned run ID.
 
 ## Drive a Claude session exploration
 
 1. Call `checkmate_next_tester_steps` with the exploration ID. Dispatch all returned actions using the Agent tool. Use the listed agent type or existing agent ID and prompt. Call `checkmate_tester_steps_started` with the names you started.
 2. When a child finishes, call `checkmate_tester_step_done` with its name and step. Copy the exact `agentId` from the Agent tool. The agent type is not an ID. Give `failure` only when the Agent tool could not start, reach, or complete that agent. When the agent finished and found a defect, omit `failure`. Do not put its finding in the step result. Then call `checkmate_next_tester_steps` again. A recorded step does not end the exploration. Do not report the exploration as complete until `checkmate_next_tester_steps` returns `finished`.
-3. Use `checkmate_pause_test` before asking the person for information in the middle of work. Resume with the next tester steps after the answer.
+3. Use `checkmate_pause_test` before asking the person for information in the middle of work. Resume with the next replicant steps after the answer.
 4. Call `checkmate_test_status` with `report` true, then read the plan status. Report checks, findings, and questions from the returned record. Follow the decision rules below.
 
 A person can start a follow-up or stop the exploration in the review UI. When the person says that a follow-up waits, do step 1 for that exploration. When a tool replies that the exploration was stopped, end its agents. Do not start more agents for it. Report the stop and its reason.
@@ -47,7 +47,7 @@ For a value with no fixed choices, for example a URL or how to sign in, ask one 
 
 Ask with the tool for:
 
-- The environment of a URL that is not local, and whether testers can make and change data there.
+- The environment of a URL that is not local, and whether replicants can make and change data there.
 - The target or the instance, when more than one exists.
 - The level, only when the person asks for a choice.
 - A decision in the middle of a run, for example stop, use another URL, or continue. Record the pause first.
@@ -55,13 +55,13 @@ Ask with the tool for:
 
 ## Claims
 
-| State        | Meaning                                        | Who acts |
-| ------------ | ---------------------------------------------- | -------- |
-| `observed`   | One tester reported it with steps or evidence. | factory  |
-| `confirmed`  | Two testers reported it, or a verifier saw it. | factory  |
-| `suspected`  | The tester was not sure.                       | oracle   |
-| `unresolved` | The verifier did not see it.                   | oracle   |
-| `accepted`   | The oracle accepted it.                        | factory  |
-| `rejected`   | The oracle rejected it.                        | none     |
+| State        | Meaning                                           | Who acts |
+| ------------ | ------------------------------------------------- | -------- |
+| `observed`   | One replicant reported it with steps or evidence. | factory  |
+| `confirmed`  | Two replicants reported it, or a verifier saw it. | factory  |
+| `suspected`  | The replicant was not sure.                       | oracle   |
+| `unresolved` | The verifier did not see it.                      | oracle   |
+| `accepted`   | The oracle accepted it.                           | factory  |
+| `rejected`   | The oracle rejected it.                           | none     |
 
 Do not change a state. Do not remove a claim.

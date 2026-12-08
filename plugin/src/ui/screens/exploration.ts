@@ -29,7 +29,7 @@ import { failureOf, modemLines, phases, runsOf } from '../activity.ts'
 import { formButton } from '../components/button.ts'
 import { dataTable, tableRow } from '../components/data-table.ts'
 import { emptyLine } from '../components/empty-state.ts'
-import { evidenceList, viewLink } from '../components/evidence-viewer.ts'
+import { evidenceLinkRow, evidenceList } from '../components/evidence-viewer.ts'
 import { facts } from '../components/facts.ts'
 import { frame } from '../components/frame.ts'
 import { optionsBox } from '../components/list-row.ts'
@@ -728,8 +728,8 @@ function savedFiles(store: Store, live: Live, item: LiveExplorer) {
 function summaryDetail(store: Store, live: Live, options: Html | '') {
 	const merged = live.state === 'completed' || live.claims.length + live.questions.length > 0
 	const files = live.explorers.flatMap((item) =>
-		fileOpeners(live, item).map(
-			(file) => html`<li>${item.explorer}: ${viewLink(file.opener, file.label, undefined, '')}</li>`
+		fileOpeners(live, item).map((file) =>
+			evidenceLinkRow({ opener: file.opener, label: `${item.explorer}: ${file.label}` })
 		)
 	)
 	return html`${options} ${rawSection(store, live, live.unmerged)}

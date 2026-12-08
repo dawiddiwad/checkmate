@@ -1640,11 +1640,12 @@
         const row = current();
         if (!row) return null;
         if (state.level === "nav") return row.getAttribute("aria-expanded") === "false" ? "expand" : "enter list";
-        if (state.level === "detail") return row.dataset.href ? "view" : null;
-        if (state.level === "viewer") return null;
+        if (state.level === "detail")
+          return row.matches("[data-evidence]") && openerOf(row) ? "full view" : row.dataset.href ? "view" : null;
+        if (state.level === "viewer") return openerOf(row) ? "full view" : null;
         if (row.classList.contains("is-many") || row.querySelector(":scope > .e84-row__options--asks"))
           return "options";
-        if (row.matches("[data-evidence]")) return row.querySelector("a[data-view]") ? "full view" : null;
+        if (row.matches("[data-evidence]")) return openerOf(row) ? "full view" : null;
         if (row.dataset.href) return "open";
         return foldOf(row) && !foldOf(row).open ? "expand" : null;
       }
@@ -2080,6 +2081,22 @@
     viewerVideo.removeAttribute("src");
     viewerVideo.load();
   }
+  function openerOf(row) {
+    if (!row) return null;
+    if (row.matches("[data-vfile]")) return document.querySelector(`[data-vfig="${row.dataset.vfile}"] a[data-view]`);
+    return row.matches("a[data-view]") ? row : row.querySelector("a[data-view]");
+  }
+  function rowOf(link) {
+    const figure = link.closest("[data-vfig]");
+    if (figure) return document.querySelector(`[data-vfile="${figure.dataset.vfig}"]`);
+    return link.closest("[data-evidence]");
+  }
+  function markRow(row) {
+    const level = row.matches("[data-vfile]") ? "viewer" : row.matches("[data-sub]") ? "detail" : "list";
+    state.level = level;
+    mark(row, level);
+    if (level === "viewer") showFile(row);
+  }
   function evidenceRows() {
     return [...document.querySelectorAll("[data-evidence]")].filter(shown);
   }
@@ -2090,7 +2107,7 @@
   }
   function showEvidence(link) {
     viewerOpener = link;
-    viewerRow = link.closest("[data-evidence]");
+    viewerRow = rowOf(link);
     const kind = link.dataset.view;
     const text = kind === "text" || kind === "html";
     viewer.dataset.kind = kind;
@@ -2116,6 +2133,7 @@
       viewerImage.src = link.dataset.src || link.href;
       viewerImage.alt = link.querySelector("img")?.alt ?? link.dataset.name ?? "";
       zoomViewer("fit");
+      if (viewerImage.complete && viewerImage.naturalWidth) zoomViewer("actual");
     } else if (kind === "video") {
       viewerVideo.src = link.dataset.src;
       viewerVideo.setAttribute("aria-label", `Evidence ${link.dataset.name}`);
@@ -2126,10 +2144,7 @@
       viewerMessage(
         kind === "empty" ? "Empty file." : `${link.dataset.kind}${link.dataset.size ? ` \xB7 ${link.dataset.size}` : ""}. Checkmate does not preview a binary file. Download it to open it.`
       );
-    if (viewerRow) {
-      state.level = "list";
-      mark(viewerRow, "list");
-    }
+    if (viewerRow) markRow(viewerRow);
     const focus = kind === "video" ? viewerVideo : viewerStage;
     focus.focus({ preventScroll: true });
   }
@@ -2144,7 +2159,7 @@
     const rows = evidenceRows();
     const at = rows.indexOf(viewerRow);
     const next = at < 0 ? null : rows[at + by];
-    const link = next?.querySelector("a[data-view]");
+    const link = openerOf(next);
     if (!link) return tell(by > 0 ? "This is the last evidence." : "This is the first evidence.");
     showEvidence(link);
   }
@@ -2171,8 +2186,7 @@
     stopVideo();
     viewerText.textContent = "";
     if (viewerRow?.isConnected) {
-      state.level = "list";
-      mark(viewerRow, "list");
+      markRow(viewerRow);
       showHints();
     } else viewerOpener?.focus();
     return true;
@@ -2196,6 +2210,9 @@
     image.nextElementSibling.hidden = false;
   }
   function attachEvidenceViewer() {
+    viewerImage?.addEventListener("load", () => {
+      if (!viewer.hidden && viewerScale === 0) zoomViewer("actual");
+    });
     viewerImage?.addEventListener("error", () => {
       if (!viewer.hidden && viewerImage.getAttribute("src")) viewerMessage("This image cannot be shown.");
     });
@@ -2258,6 +2275,8 @@
   function showFile(row) {
     for (const figure of document.querySelectorAll("[data-vfig]"))
       figure.hidden = figure.dataset.vfig !== row.dataset.vfile;
+    for (const file of document.querySelectorAll("[data-vfile]"))
+      file.setAttribute("aria-selected", String(file === row));
     const name = document.querySelector("[data-file-name]");
     if (name) name.textContent = row.dataset.label;
     window.history.replaceState(window.history.state, "", row.href);
@@ -2443,7 +2462,7 @@
     settle();
   }
   function open(row, event) {
-    const evidence = row?.matches("[data-evidence]") && row.querySelector("a[data-view]");
+    const evidence = row?.matches("[data-evidence]") && openerOf(row);
     if (evidence) return openViewer(evidence);
     const fold = !row?.dataset.href && row && foldOf(row);
     if (fold) {
@@ -2490,8 +2509,9 @@
   }
   function deeper(event) {
     const row = current();
-    if (state.level === "viewer") return tell("Nothing deeper.");
+    if (state.level === "viewer") return openerOf(row) ? openViewer(openerOf(row)) : tell("Nothing deeper.");
     if (state.level === "detail") {
+      if (row?.matches("[data-evidence]") && openerOf(row)) return openViewer(openerOf(row));
       if (!row?.dataset.href) return tell("Nothing deeper.");
       if (row.id)
         window.history.replaceState(window.history.state, "", `${location.pathname}${location.search}#${row.id}`);

@@ -1,5 +1,5 @@
 import { enterActions } from './actions.js'
-import { openViewer } from './evidence-viewer.js'
+import { openerOf, openViewer } from './evidence-viewer.js'
 import { focusField, showExtra } from './drawer.js'
 import { leavePage } from './forms.js'
 import { dropLayer } from './layers.js'
@@ -48,9 +48,11 @@ function leave(target) {
 	location.assign(target)
 }
 
-function showFile(row) {
+export function showFile(row) {
 	for (const figure of document.querySelectorAll('[data-vfig]'))
 		figure.hidden = figure.dataset.vfig !== row.dataset.vfile
+	for (const file of document.querySelectorAll('[data-vfile]'))
+		file.setAttribute('aria-selected', String(file === row))
 	const name = document.querySelector('[data-file-name]')
 	if (name) name.textContent = row.dataset.label
 	window.history.replaceState(window.history.state, '', row.href)
@@ -274,7 +276,7 @@ function openView(view) {
 }
 
 function open(row, event) {
-	const evidence = row?.matches('[data-evidence]') && row.querySelector('a[data-view]')
+	const evidence = row?.matches('[data-evidence]') && openerOf(row)
 	if (evidence) return openViewer(evidence)
 	const fold = !row?.dataset.href && row && foldOf(row)
 	if (fold) {
@@ -327,8 +329,9 @@ export function stepItem(by) {
 
 export function deeper(event) {
 	const row = current()
-	if (state.level === 'viewer') return tell('Nothing deeper.')
+	if (state.level === 'viewer') return openerOf(row) ? openViewer(openerOf(row)) : tell('Nothing deeper.')
 	if (state.level === 'detail') {
+		if (row?.matches('[data-evidence]') && openerOf(row)) return openViewer(openerOf(row))
 		if (!row?.dataset.href) return tell('Nothing deeper.')
 		if (row.id)
 			window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}#${row.id}`)

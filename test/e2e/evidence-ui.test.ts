@@ -4,7 +4,7 @@ import type { Browser, Page } from 'playwright-core'
 import { test, type TestContext } from '../context.ts'
 import { directory } from '../support.ts'
 import { binary as cli, stopProcess } from './packed-cli.ts'
-import { seedDemo } from '../../scripts/ui-demo.ts'
+import { seedDemo, seedServices } from '../../scripts/ui-demo.ts'
 
 let browser: Browser
 
@@ -31,9 +31,10 @@ async function startUi(t: TestContext, workspace: string) {
 	})
 }
 
-async function defectEvidence(t: TestContext) {
+async function defectEvidence(t: TestContext, path = '/runs/run-7?item=finding%3AF1', ready = '[data-evidence]') {
 	const workspace = directory(t)
 	seedDemo(workspace)
+	if (path.startsWith('/plans/')) seedServices(workspace)
 	const url = await startUi(t, workspace)
 	const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 	t.after(() => context.close())
@@ -43,8 +44,8 @@ async function defectEvidence(t: TestContext) {
 	const errors: string[] = []
 	page.on('pageerror', (error) => errors.push(error.message))
 	t.after(() => assert.deepEqual(errors, [], 'evidence UI page errors'))
-	await page.goto(new URL('/runs/run-7?item=finding%3AF1', url).href)
-	await page.waitForFunction(() => document.activeElement?.matches('[data-evidence]'))
+	await page.goto(new URL(path, url).href)
+	await page.waitForFunction((wanted) => document.activeElement?.matches(wanted), ready)
 	return { page, url }
 }
 
@@ -142,4 +143,34 @@ test('A binary file is never previewed, and a video shows a player', async ({ t 
 	assert.match((await player.getAttribute('src')) ?? '', /^\/evidence\//)
 	const video = await fetch(new URL((await player.getAttribute('src'))!, url))
 	assert.equal(video.headers.get('content-type'), 'video/webm')
+})
+
+test('In the items list, a file of the evidence panel opens in the full view and returns to the same file', async ({
+	t,
+}) => {
+	const { page } = await defectEvidence(t, '/plans/checkout?view=all&item=c%3Aa1%2FD1', '[data-sub]')
+	const viewer = page.locator('[data-viewer]')
+	await keyTo(page, 'a1-checkout.png')
+	await page.waitForFunction(() => /full view/i.test(document.querySelector('[data-hints]')?.textContent ?? ''))
+	await page.keyboard.press('ArrowRight')
+	await viewer.waitFor({ state: 'visible' })
+	assert.equal(await viewer.locator('[data-viewer-name]').textContent(), 'a1-checkout.png')
+	assert.match((await viewer.locator('[data-viewer-supports]').textContent()) ?? '', /Supports a1\/D1/)
+	await page.waitForFunction(() => document.querySelector('[data-viewer-scale]')?.textContent === '100 %')
+	await page.keyboard.press('ArrowDown')
+	await viewer.locator('[data-viewer-text]').filter({ hasText: 'SPRING' }).waitFor()
+	await page.keyboard.press('Escape')
+	await viewer.waitFor({ state: 'hidden' })
+	assert.equal(await focusedLabel(page), 'a1-quote.json')
+	await page.goto(new URL('/plans/checkout?view=all&item=c%3Aa1%2FD1&file=0', page.url()).href)
+	await page.waitForFunction(() => document.activeElement?.matches('[data-vfile]'))
+	await page.keyboard.press('Enter')
+	await viewer.waitFor({ state: 'visible' })
+	assert.equal(await viewer.locator('[data-viewer-name]').textContent(), 'a1-checkout.png')
+	await page.keyboard.press('j')
+	await page.waitForFunction(() => document.querySelector('[data-viewer-name]')?.textContent === 'a1-quote.json')
+	assert.equal(await page.locator('[data-vfig="1"]').isVisible(), true)
+	await page.keyboard.press('ArrowLeft')
+	await viewer.waitFor({ state: 'hidden' })
+	assert.equal(await focusedLabel(page), 'a1-quote.json')
 })

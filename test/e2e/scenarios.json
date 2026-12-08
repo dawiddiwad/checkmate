@@ -607,5 +607,11 @@
 		"name": "A binary file is never previewed, and a video shows a player",
 		"status": "covered",
 		"test": "A binary file is never previewed, and a video shows a player"
+	},
+	{
+		"number": 101,
+		"name": "In the items list, a file of the evidence panel opens in the full view and returns to the same file",
+		"status": "covered",
+		"test": "In the items list, a file of the evidence panel opens in the full view and returns to the same file"
 	}
 ]

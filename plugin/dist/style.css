@@ -4606,6 +4606,9 @@ summary.e84-run-check__row:hover {
 	text-decoration: none;
 	cursor: pointer;
 }
+.e84-file--link {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
 .e84-file:last-child {
 	border-bottom: 0;
 }
@@ -4773,6 +4776,12 @@ summary.e84-run-check__row:hover {
 	.e84-file__kind,
 	.e84-file__open {
 		display: none;
+	}
+	.e84-file--link {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+	.e84-file--link .e84-file__open {
+		display: inline;
 	}
 }
 

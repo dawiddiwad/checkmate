@@ -46018,6 +46018,19 @@ function openerAttrs(file2, look3, supports) {
     "aria-label": `View ${file2.name}`
   };
 }
+function evidenceLinkRow({ opener, label }) {
+  return html2`<li
+		class="e84-file e84-file--link"
+		tabindex="-1"
+		data-row
+		data-evidence
+		data-key="evidence:${opener.page}"
+		data-label="${label}"
+	>
+		<span class="e84-file__name e84-ell" title="${label}">${label}</span>
+		<span class="e84-file__open">${viewLink(opener, "View")}</span>
+	</li>`;
+}
 function viewLink(opener, content, label = `View ${opener.name}`, extra = "") {
   return html2`<a
 		class="${extra}"
@@ -46028,6 +46041,11 @@ function viewLink(opener, content, label = `View ${opener.name}`, extra = "") {
 		aria-label="${label}"
 		>${content}</a
 	>`;
+}
+function evidenceOpener(file2, supports, label = "View") {
+  const look3 = lookOfFile(file2);
+  if (look3.kind === "empty") return "";
+  return formButton({ label, href: file2.href ?? "#", quiet: true, attrs: openerAttrs(file2, look3, supports) });
 }
 function cutNote(part, more) {
   if (part.lines === part.total) return "";
@@ -46065,7 +46083,7 @@ function tileBody(file2, look3, open) {
 function evidenceItem(file2, supports = "") {
   const look3 = lookOfFile(file2);
   const open = openerAttrs(file2, look3, supports);
-  const view = look3.kind === "empty" ? "" : formButton({ label: "View", href: file2.href ?? "#", quiet: true, attrs: open });
+  const view = evidenceOpener(file2, supports);
   return html2`<figure
 		class="e84-evidence"
 		tabindex="-1"
@@ -46142,7 +46160,7 @@ var evidenceOverlay = html2`<div
 		</div>
 	</div>
 </div>`;
-function evidenceFiles2({ files: files3, base: base2, current: current2, inViewer: viewer = false }) {
+function evidenceFiles2({ files: files3, base: base2, current: current2, inViewer: viewer = false, supports = "" }) {
   if (!files3.length) return html2`<p class="e84-evidence__none">The replicant gave no evidence.</p>`;
   return html2`<div class="e84-files" role="listbox" aria-label="Evidence">
 		${files3.map(
@@ -46152,7 +46170,8 @@ function evidenceFiles2({ files: files3, base: base2, current: current2, inViewe
 					aria-selected="${current2 === index2 ? "true" : "false"}"
 					tabindex="-1"
 					href="${`${base2}&file=${index2}`}"
-					${viewer ? html2`data-vfile="${index2}"` : html2`id="file-${index2}" data-sub data-href="${`${base2}&file=${index2}`}"`}
+					data-evidence
+					${viewer ? html2`data-vfile="${index2}"` : html2`id="file-${index2}" data-sub ${attributes({ ...openerAttrs(file2, lookOfFile(file2), supports), "aria-label": null })}`}
 					data-label="${file2.name}"
 					><span class="e84-file__n">${index2 + 1}</span
 					><span class="e84-file__name e84-ell" title="${file2.name}">${file2.name}</span
@@ -46190,6 +46209,25 @@ function evidencePreview({ file: file2 }) {
 			${cutNote(part, "Download the file to see all of it.")}`;
   }
   return binaryNote(file2, look3);
+}
+function evidencePane({ files: files3, base: base2, shown: shown3, supports }) {
+  return html2`<div class="e84-viewer__body">
+		${evidenceFiles2({ files: files3, base: base2, current: shown3, inViewer: true })}
+		<div class="e84-viewer__figures">
+			${files3.map(
+    (file2, n) => html2`<figure class="e84-viewer__shot" data-vfig="${n}" ${n === shown3 ? "" : html2`hidden`}>
+						${evidencePreview({ file: file2 })}
+						<figcaption class="e84-viewer__caption">
+							<span class="e84-ell" title="${file2.name}"
+								>${file2.name}${file2.size ? ` \xB7 ${size(file2.size)}` : ""}</span
+							>
+							${evidenceOpener(file2, supports, html2`${key({ name: "\u21B5", spoken: false })} Full view`)}
+							${download(file2)}
+						</figcaption>
+					</figure>`
+  )}
+		</div>
+	</div>`;
 }
 
 // plugin/src/ui/components/find-palette.ts
@@ -57894,7 +57932,7 @@ function summaryDetail(store, live, options5) {
   const merged = live.state === "completed" || live.claims.length + live.questions.length > 0;
   const files3 = live.explorers.flatMap(
     (item) => fileOpeners(live, item).map(
-      (file2) => html2`<li>${item.explorer}: ${viewLink(file2.opener, file2.label, void 0, "")}</li>`
+      (file2) => evidenceLinkRow({ opener: file2.opener, label: `${item.explorer}: ${file2.label}` })
     )
   );
   return html2`${options5} ${rawSection(store, live, live.unmerged)}
@@ -61376,7 +61414,8 @@ function claimBody(context2, store, review, item, base2, back, state) {
 						</ol>
 					</div>` : ""}
 		<div class="e84-record__part">
-			<span class="e84-record__label">Evidence</span>${evidenceFiles2({ files: files3, base: base2, current: null })}
+			<span class="e84-record__label">Evidence</span
+			>${evidenceFiles2({ files: files3, base: base2, current: null, supports: `${item.id} ${item.title}` })}
 		</div>
 		${recordFacts({
     rows: [
@@ -61522,22 +61561,7 @@ function evidenceViewer(store, review, item, view, index2) {
 			</p>
 			${closeButton({ href: base2 })}
 		</div>
-		<div class="e84-viewer__body">
-			${evidenceFiles2({ files: files3, base: base2, current: shown3, inViewer: true })}
-			<div class="e84-viewer__figures">
-				${files3.map(
-    (file2, n) => html2`<figure class="e84-viewer__shot" data-vfig="${n}" ${n === shown3 ? "" : html2`hidden`}>
-							${evidencePreview({ file: file2 })}
-							<figcaption class="e84-viewer__caption">
-								<span class="e84-ell" title="${file2.name}"
-									>${file2.name}${file2.size ? ` \xB7 ${size(file2.size)}` : ""}</span
-								>
-								${file2.href ? button({ label: "Download", href: file2.href, attrs: { download: file2.name } }) : ""}
-							</figcaption>
-						</figure>`
-  )}
-			</div>
-		</div>
+		${evidencePane({ files: files3, base: base2, shown: shown3, supports: `${item.id} ${item.title}` })}
 	</section>`;
 }
 
@@ -62817,6 +62841,13 @@ var examples13 = [
   ...files2.map((each) => [`evidencePreview ${each.name}`, evidencePreview({ file: each })]),
   ["evidenceList", evidenceList({ files: files2, supports: "T2.A4 totalPLN equals 240." })],
   ["evidenceList empty", evidenceList({ files: [], none: "The replicant gave no evidence." })],
+  ["evidencePane, third file shown", evidencePane({ files: files2, base: "#", shown: 2, supports: "D1 The quote stacks" })],
+  [
+    "evidenceLinkRow",
+    html2`<ul class="e84-files">
+			${evidenceLinkRow({ opener: { name: "q1 \xB7 report.md", kind: "text", page: "#", src: "#" }, label: "q1: report.md" })}
+		</ul>`
+  ],
   ["evidenceOverlay (hidden until a file is opened)", evidenceOverlay]
 ];
 

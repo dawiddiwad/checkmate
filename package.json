@@ -1,7 +1,7 @@
 {
 	"name": "@xoxoai/checkmate",
-	"version": "0.8.7",
-	"description": "Testing workflows and evidence contracts for Claude Code and Pi",
+	"version": "0.9.0",
+	"description": "The QA system of record for an agent software factory",
 	"type": "module",
 	"pi": {
 		"extensions": [

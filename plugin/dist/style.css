@@ -2914,7 +2914,7 @@ a.e84-chip:hover {
 }
 .e84-review__foot {
 	position: sticky;
-	bottom: calc(-1 * var(--space-2));
+	bottom: calc(var(--bulk-h, 0px) - var(--space-2));
 	z-index: 2;
 	margin: auto calc(-1 * var(--e84-pad)) 0;
 	padding-bottom: var(--space-2);
@@ -5579,6 +5579,9 @@ summary.e84-run-check__row:hover {
 
 /* components/bulk-bar.css */
 .e84-bulk {
+	position: sticky;
+	bottom: 0;
+	z-index: 2;
 	flex-shrink: 0;
 	display: flex;
 	flex-wrap: wrap;
@@ -5587,6 +5590,8 @@ summary.e84-run-check__row:hover {
 	margin: 0 var(--space-6) var(--space-2);
 	padding: 0 var(--space-4);
 	border: var(--frame-single) var(--rule);
+	background: var(--glass);
+	box-shadow: 0 calc(var(--space-6) + var(--e84-pad)) 0 calc(var(--space-6) + var(--e84-pad)) var(--glass);
 }
 .e84-bulk__count {
 	color: var(--muted);

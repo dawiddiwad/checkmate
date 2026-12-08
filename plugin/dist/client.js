@@ -1927,7 +1927,7 @@
   }
   var hintOrder = ["?", "\u2191\u2193", "1", "\u2192", "\u2190", "N P", "[ ]", "Space", "/"];
   function fitHints() {
-    const rank = (hint) => hintOrder.findIndex((cap) => hint.dataset.cap.startsWith(cap));
+    const rank = (hint) => hint.textContent.endsWith("selection") ? 0 : hintOrder.findIndex((cap) => hint.dataset.cap.startsWith(cap));
     const order2 = [...hints.children].sort((a, b) => rank(b) - rank(a));
     const hintsFit = () => hints.scrollWidth <= hints.clientWidth + 0.5;
     const sayFits = () => !say.textContent || say.offsetWidth > 0 && say.scrollWidth <= say.clientWidth + 0.5;
@@ -1967,7 +1967,9 @@
         list.push(Array.isArray(hint) ? hint : [entry.cap, hint]);
       }
     const keys = list.find(([cap]) => cap === "?");
-    const shown2 = list.length > 3 ? [...list.filter(([cap]) => cap !== "?").slice(0, keys ? 2 : 3), ...keys ? [keys] : []] : list;
+    const selection = list.filter(([, text]) => text === "selection");
+    const others = list.filter(([cap, text]) => cap !== "?" && text !== "selection");
+    const shown2 = list.length > 3 ? [...selection, ...others].slice(0, keys ? 2 : 3).concat(keys ? [keys] : []) : list;
     const source2 = shown2.map(
       ([cap, text]) => cap === "?" ? `<button type="button" class="e84-hint" data-cap="?" data-keys-open><kbd class="e84-key">?</kbd><span>${text}</span></button>` : `<span class="e84-hint" data-cap="${cap}">${capsOf(cap).map((one) => `<kbd class="e84-key">${glyphHtml(one)}</kbd>`).join("")}<span>${text}</span></span>`
     ).join("");
@@ -2324,6 +2326,12 @@
     const strip = row.matches("[data-nav]") ? 0 : parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--strip-h")) || 0;
     const top = strip;
     if (row.getBoundingClientRect().top < top) row.scrollIntoView({ block: "start" });
+    const docks = [
+      ...document.querySelectorAll(".e84-review__panel:not([hidden]) .e84-review__foot, [data-bulk]:not([hidden])")
+    ];
+    const floor = Math.min(...docks.map((dock) => dock.getBoundingClientRect().top));
+    const below = row.getBoundingClientRect().bottom - floor;
+    if (below > 0 && !row.matches("[data-nav]")) row.closest("[data-scroll]")?.scrollBy(0, below);
   }
   function padTitle(row) {
     const options = row.querySelector(":scope > .e84-row__options");

@@ -71,7 +71,8 @@ function capsOf(cap) {
 const hintOrder = ['?', '↑↓', '1', '→', '←', 'N P', '[ ]', 'Space', '/']
 
 function fitHints() {
-	const rank = (hint) => hintOrder.findIndex((cap) => hint.dataset.cap.startsWith(cap))
+	const rank = (hint) =>
+		hint.textContent.endsWith('selection') ? 0 : hintOrder.findIndex((cap) => hint.dataset.cap.startsWith(cap))
 	const order = [...hints.children].sort((a, b) => rank(b) - rank(a))
 	const hintsFit = () => hints.scrollWidth <= hints.clientWidth + 0.5
 	const sayFits = () => !say.textContent || (say.offsetWidth > 0 && say.scrollWidth <= say.clientWidth + 0.5)
@@ -112,10 +113,9 @@ export function showHints() {
 			list.push(Array.isArray(hint) ? hint : [entry.cap, hint])
 		}
 	const keys = list.find(([cap]) => cap === '?')
-	const shown =
-		list.length > 3
-			? [...list.filter(([cap]) => cap !== '?').slice(0, keys ? 2 : 3), ...(keys ? [keys] : [])]
-			: list
+	const selection = list.filter(([, text]) => text === 'selection')
+	const others = list.filter(([cap, text]) => cap !== '?' && text !== 'selection')
+	const shown = list.length > 3 ? [...selection, ...others].slice(0, keys ? 2 : 3).concat(keys ? [keys] : []) : list
 	const source = shown
 		.map(([cap, text]) =>
 			cap === '?'

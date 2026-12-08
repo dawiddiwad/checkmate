@@ -107,6 +107,12 @@ export function reveal(row) {
 		: parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--strip-h')) || 0
 	const top = strip
 	if (row.getBoundingClientRect().top < top) row.scrollIntoView({ block: 'start' })
+	const docks = [
+		...document.querySelectorAll('.e84-review__panel:not([hidden]) .e84-review__foot, [data-bulk]:not([hidden])'),
+	]
+	const floor = Math.min(...docks.map((dock) => dock.getBoundingClientRect().top))
+	const below = row.getBoundingClientRect().bottom - floor
+	if (below > 0 && !row.matches('[data-nav]')) row.closest('[data-scroll]')?.scrollBy(0, below)
 }
 
 export function padTitle(row) {

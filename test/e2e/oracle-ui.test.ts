@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Browser, BrowserContext, Page } from 'playwright-core'
-import { closeStore, openStore } from '../../plugin/src/store.ts'
+import { all, closeStore, openStore } from '../../plugin/src/store.ts'
 import { startUi as startSourceUi } from '../../plugin/src/ui/server.ts'
 import { seedDemo } from '../../scripts/ui-demo.ts'
 import { actor, directory, root, store, target, plan, evidenceFile, ready } from '../support.ts'
@@ -588,6 +588,122 @@ test('A keyboard-only pass moves through the plan view, opens items and returns,
 	await page.keyboard.press('Escape')
 	await page.waitForURL((address) => address.pathname === '/plans/checkout')
 	await page.waitForFunction(() => document.activeElement?.matches('[data-nav][data-target="plan"]'))
+})
+
+async function demoWithFindings(t: TestContext, count: number) {
+	const workspace = directory(t)
+	seedDemo(workspace)
+	const opened = store(t, workspace)
+	openTest(opened, 'checkout', 'many-findings', 'build-c', 'local')
+	launched(opened, 'many-findings', 'tester')
+	ended(
+		opened,
+		'many-findings',
+		'tester',
+		Array.from({ length: count }, (_, index) => ({
+			kind: 'defect',
+			id: `D${21 + index}`,
+			title: `Line ${index + 1} of the order summary is wrong`,
+			severity: 'medium',
+			expected: '400 PLN',
+			actual: '380 PLN',
+			suspected: true,
+			evidence: [evidenceFile(opened, 'many-findings', `line-${index + 1}.txt`, 'HTTP 200: total=380')],
+		}))
+	)
+	done(opened, 'many-findings')
+	closeStore(opened)
+	return { workspace, ...(await startUi(t, workspace)) }
+}
+
+async function selectionShown(page: Page, view: string) {
+	const bar = page.locator('[data-bulk]')
+	await bar.waitFor()
+	const shown = await page.evaluate((panel) => {
+		const scroll = document.querySelector('[data-scroll]')!.getBoundingClientRect()
+		const dock = document.querySelector('[data-bulk]')!.getBoundingClientRect()
+		const foot = document.querySelector(`[data-panel="${panel}"] .e84-review__foot`)!.getBoundingClientRect()
+		const row = document.querySelector(`[data-panel="${panel}"] .is-sel[data-row]`)!.getBoundingClientRect()
+		const list = document.querySelector<HTMLElement>('[data-scroll]')!
+		return {
+			overflows: list.scrollHeight > list.clientHeight,
+			barInFrame: dock.top >= scroll.top && dock.bottom <= scroll.bottom + 1,
+			rowAboveDock: row.bottom <= Math.min(dock.top, foot.top) + 1,
+		}
+	}, view)
+	assert.deepEqual(shown, { overflows: true, barInFrame: true, rowAboveDock: true })
+	assert.match((await page.locator('[data-hints]').textContent()) ?? '', /1–\d+selection/)
+	return ((await bar.textContent()) ?? '').replace(/\s+/g, ' ')
+}
+
+test('On All items, Shift+Down selects several findings, the selection bar shows in the frame, and 1 accepts them all', async ({
+	t,
+}) => {
+	const { workspace, url } = await demoWithFindings(t, 8)
+	const { page } = await pageFor(t, url, { viewport: { width: 1280, height: 720 } })
+	const claims = read(workspace, (reading) => mergedClaims(reading, 'checkout').map((claim) => `c:${claim.id}`))
+	assert.equal(claims.length, 8)
+	await page.goto(new URL(`/plans/checkout?view=all&at=${encodeURIComponent(claims[0])}&focus=list`, url).href)
+	await page.waitForFunction(() => document.activeElement?.matches('[data-panel="all"] [data-row]'))
+	const first = await focused(page)
+	for (let step = 1; step < 8; step++) await page.keyboard.press('Shift+ArrowDown')
+	const picked = await page.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>('[data-panel="all"] [data-row].is-picked')].map(
+			(row) => row.dataset.key!
+		)
+	)
+	assert.equal(picked.length, 8)
+	assert(picked.includes(first))
+	assert(picked.every((key) => key.startsWith('c:')))
+	const bar = await selectionShown(page, 'all')
+	assert.match(bar, /8 selected/)
+	assert.match(bar, /1\W*Accept 8 findings as defects/)
+	assert.match(bar, /Clear the selection/)
+	assert.match((await page.locator('[data-panel="all"] .is-sel[data-row]').textContent()) ?? '', /Yes, a defect/)
+	await page.keyboard.press('1')
+	await page.locator('[data-confirm]').getByText('Accept 8 findings as defects?').waitFor()
+	await page.keyboard.press('Enter')
+	await page.waitForFunction(() => !document.querySelector('[data-panel="all"] [data-row].is-picked'))
+	const states = read(workspace, (reading) => mergedClaims(reading, 'checkout').map((claim) => claim.state))
+	assert.deepEqual(states, Array(8).fill('accepted'))
+})
+
+test('On Needs you, Space selects questions far apart in a long list, the selection bar shows in the frame, and 2 defers them', async ({
+	t,
+}) => {
+	const { workspace, url } = await demoWithFindings(t, 8)
+	const { page } = await pageFor(t, url, { viewport: { width: 1280, height: 720 } })
+	await page.goto(new URL('/plans/checkout?view=needs&focus=list', url).href)
+	await page.waitForFunction(() => document.activeElement?.matches('[data-panel="needs"] [data-row]'))
+	const gaps = await page.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>('[data-panel="needs"] [data-row][data-pick^="gap:"]')].map(
+			(row) => row.dataset.key!
+		)
+	)
+	assert.equal(gaps.length, 2)
+	await pressUntil(page, 'j', gaps[0])
+	await page.keyboard.press(' ')
+	await pressUntil(page, 'j', gaps[1])
+	await page.keyboard.press(' ')
+	const bar = await selectionShown(page, 'needs')
+	assert.match(bar, /2 selected/)
+	assert.match(bar, /1\W*2 questions right as built/)
+	assert.match(bar, /2\W*Defer 2 questions/)
+	assert.match(bar, /3\W*Clear the selection/)
+	await page.keyboard.press('2')
+	await page.locator('[data-confirm]').getByText('Defer 2 questions?').waitFor()
+	await page.keyboard.press('Enter')
+	await page.waitForFunction(() => !document.querySelector('[data-panel="needs"] [data-row].is-picked'))
+	const deferred = read(workspace, (reading) =>
+		all<{ gap_id: string; actor: string }>(
+			reading,
+			"SELECT gap_id, actor FROM decisions WHERE plan_id = 'checkout' AND kind = 'defer' ORDER BY gap_id"
+		)
+	)
+	assert.deepEqual(
+		deferred.map((row) => [row.gap_id, row.actor]),
+		gaps.map((key) => [key.slice(2), 'oracle'])
+	)
 })
 
 test('Keyboard focus in the plan rail survives a live refresh, and Tab returns to the highlighted row', async ({

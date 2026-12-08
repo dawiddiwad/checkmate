@@ -69,7 +69,7 @@
 }
 .e84-review__foot {
 	position: sticky;
-	bottom: calc(-1 * var(--space-2));
+	bottom: calc(var(--bulk-h, 0px) - var(--space-2));
 	z-index: 2;
 	margin: auto calc(-1 * var(--e84-pad)) 0;
 	padding-bottom: var(--space-2);

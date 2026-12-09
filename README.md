@@ -6,7 +6,7 @@
 
 [![npm version](https://img.shields.io/npm/v/%40xoxoai%2Fcheckmate)](https://www.npmjs.com/package/@xoxoai/checkmate)
 
-Checkmate turns a ticket into tests that agents can run. It records the open questions, gaps, each run, and keeps the evidence with every decision in one database. Agents and people share that record.
+Checkmate turns a ticket into tests that replicants can run. It records the open questions, gaps, defects, and keeps the evidence with every decision in one database. Replicants and people share that record.
 
 <img src="docs/img/loop.svg" width="880" alt="The double loop. A ticket goes to QA in one of two ways. In explore mode, a swarm of replicants tests the build with no plan first. In plan mode, QA writes tests from the ticket after the first build, then runs them. In the intent loop, a gap goes to Oracle, and the answer makes a new plan revision. In the build loop, a defect goes to Factory, and the fix comes as a new build. In explore mode, when the rules are clean, the Oracle promotes the tests to permanent tests. Plan mode runs the same two loops. To reuse its tests as a permanent snapshot, promote an accepted passing run.">
 
@@ -28,24 +28,69 @@ QA sits at the center of the agentic dev lifecycle and indirectly drives each it
 
 <img src="docs/img/control-loop.svg" width="880" alt="The core idea, as a closed-loop control analogy. Intent is the reference. Factory is the controller. The software is the actual state. Checkmate QA measures the divergence. In the build loop, a defect goes back to Factory, which corrects the software. In the intent loop, a gap goes to Oracle, and the answer revises the intent itself. It is a conceptual analogy, not a formal model of Checkmate.">
 
-Essentially, it is a double-loop control system loosely inspired by TDD/BDD with a blade runner twist.
-
-Basic control systems attempt to minimize the difference between their output and a given reference value. But software development is different: often we discover that the reference value itself is wrong, and sometimes only after probing the system with tests and experiments. Chris Argyris and Donald Schön described a similar distinction in organizational learning. Single-loop learning corrects actions against existing objectives, whereas double-loop learning also questions the assumptions and objectives themselves.
-
-Checkmate's distinction between defects and gaps maps onto this concept.
+Single-loop learning corrects against existing objectives, whereas double-loop learning also questions the assumptions and objectives themselves. Checkmate's distinction between defects and gaps maps onto this concept.
 
 ## Typical flow
 
-- The **Factory** gives a build.
-- In explore mode, QA starts a swarm of replicants on the build.
-- Replicants raise questions, gaps and defects, and record supporting evidence.
-- Oracle reviews, answers and decides where to route next.
-- Factory receives feedback and makes adjustment to the build.
-- Swarm tests again on a new build.
+1. The **Factory** gives a build.
+2. In explore mode we fan-out replicants to test the build independently.
+3. Replicants raise questions, gaps and defects, and record supporting evidence.
+4. Oracle reviews, answers and decides where to route next.
+5. Factory receives feedback and makes adjustments.
+6. Replicants test again on a new build.
 
-The QA record is kept in one SQLite file, `.checkmate/checkmate.db`. Share [project tool recipes](docs/reference.md#add-a-project-tool-recipe) in Git.
+The QA record is kept in one SQLite file, `.checkmate/checkmate.db`. Share custom [project tool recipes](docs/reference.md#add-a-project-tool-recipe) in Git.
 
-In Settings > Services, you can route Oracle work to Claude Code or Pi. This option requires confirmation. The built-in AI Oracle reads the records and makes the decision. A person still starts promotion. See [Oracle routes](docs/design/services.md#oracle-and-assistant).
+## Is it better than bare replicant?
+
+Yes. In terms of raw issue discovery, when using same tools and skills.
+
+<details>
+<summary>Click to see the head-to-head comparison</summary>
+
+```
+Reference app had 70 known defects. Average of 10 runs each line.
+
+Haiku 5.5 @med on Claude Code
+=================== Found  Wall time  Cost
+1 bare              30     12 min     $0.33
+2 independent       39     19 min     $1.29
+3 independent       39     17 min     $1.61
+2 cooperating       31     15 min     $0.24
+3 cooperating       29     9 min      $0.14
+2 managed           35     21 min     $0.27
+3 managed           34     17 min     $0.35
+
+GPT 6.1 Terra @med on Pi
+=================== Found  Wall time  Cost
+1 bare              9      3 min      $0.08
+2 independent       11     3 min      $0.17
+3 independent       14     3 min      $0.25
+2 cooperating       13     4 min      $0.21
+3 cooperating       19     3 min      $0.24
+2 managed           16     6 min      $0.34
+3 managed           24     6 min      $0.39
+```
+
+Checkmate by default spawns 2 independent replicants for exploration using harness's default dolls, tools and skills. You can select different levels:
+
+- **Smoke:** 1 independent replicant.
+- **Normal:** 2 independent replicants. Findings are merged and cross-checked.
+- **Deep:** 3 independent replicants. Findings are merged and cross-checked.
+
+</details><br>
+
+The added complexity and cost of Checkmate also pays off when you need structured, auditable and resumable QA with feedback loops and intent tracking. For simpler setups, replicants with minimal harness are superior in terms of speed and cost. I mean like to 5-10x faster and cheaper, especially with latest frontier Sonnet/Opus or Astra/Sol dolls.
+
+It got increasingly harder not to get in the way of the replicants during exploration so they themselves can wild-roam, with minimal guidance. I've benchmarked hundreds of runs and observed that even simple knock on when to log or how to split inside swarm can downgrade collective ability to uncover issues, and any form of general-purpose hill climbing can silently lead to domain overfit.
+
+I decided to leave it to the end users to fit their skills and tools - while Checkmate focuses on contracts, record and events.
+
+Therefore, Checkmate spawns replicants that are isolated by default, then merges their raw findings and cross checks, so their CoTs stay somewhat _open minded_ during exploration. Same reason why bare harnesses like Pi might outperform Claude Code in open-ended tasks.
+
+## Why so ugly?
+
+There is beauty in all.
 
 ## Execution Constraints
 
@@ -55,16 +100,14 @@ Sub-agent tool access differs between interactive plugins and headless CLI deleg
 
 - **Headless CLI with --allow:** Headless explorations use the supplied tool rules. The host enforces permissions. Pi explorations can use host integrations when the caller omits --allow.
 
-- **Recommended pattern:** When requirements live in an external system, save the relevant ticket text in the workspace before handing it to QA.
-
-## Solo mode: Claude Code or Pi
+## Plugin:
 
 Claude Code:
 
 ```text
 /plugin marketplace add dawiddiwad/checkmate
 /plugin install checkmate@checkmate
-/checkmate:test the change in ticket.md at http://127.0.0.1:4173
+/checkmate:test the change in JIRA-123 at http://127.0.0.1:4173
 /checkmate:ui
 ```
 
@@ -72,29 +115,21 @@ Pi:
 
 ```
 pi install npm:@xoxoai/checkmate -l
-/checkmate test the change in ticket.md at http://127.0.0.1:4173
+/checkmate test the change in JIRA-123 at http://127.0.0.1:4173
 /checkmate-ui
 ```
 
-You are the Oracle. The plugin and the extension ship the CLI. See [Start Checkmate](docs/start.md#use-a-host-plugin).
-
-## Team mode: the CLI in a factory or CI
-
-Save the checkout ticket in `ticket.md` in the workspace before running these commands.
+## CLI:
 
 ```sh
 npm i -g @xoxoai/checkmate
 checkmate setup --url http://127.0.0.1:4173 --target shop --build shop-build-1 \
   --data environment --policy "Each run gets fresh data."
 checkmate plan open checkout --target shop@1 \
-  --objective "Verify checkout totals." --source ticket.md
+  --objective "Verify checkout totals." --source JIRA-123
 checkmate test checkout --build shop-build-1 --allow Read --allow Bash
 checkmate status checkout
 ```
-
-The plan explores at once. Explore again until the rules are clean, then promote the tests. To write the tests from the ticket after a build, open the plan with `--mode plan`. See [Choose the mode of a plan](docs/factory.md#choose-the-mode-of-a-plan).
-
-For pipelines, see [Exit codes](docs/factory.md#exit-codes-for-a-pipeline). Both modes need Node.js 24.12.0 or later, and Claude Code or Pi: [Requirements](docs/start.md#requirements).
 
 ## Documentation
 

@@ -5,6 +5,7 @@ import { piModelArgs } from './pi.ts'
 import type { Harness } from './pi.ts'
 import type { Env } from './sessions.ts'
 import { requireChild } from './sessions.ts'
+import { hold, signalHeld } from './processes.ts'
 
 export type ModelOption = { value: string; label: string; effortLevels?: string[] }
 export type ModelCatalog = { models: ModelOption[]; defaultModel?: ModelOption }
@@ -132,21 +133,30 @@ const piCatalogTimeout = 10_000
 
 type PiCatalogProbe = { value?: ModelCatalog; timedOut: boolean }
 
-function piRpcCatalog(program: string, workspace: string, env: Env, timeout: number): Promise<PiCatalogProbe> {
+function piRpcCatalog(
+	program: string,
+	workspace: string,
+	env: Env,
+	timeout: number,
+	signal?: AbortSignal
+): Promise<PiCatalogProbe> {
 	const provider = !env.CHECKMATE_PI_MODEL?.trim() ? env.CHECKMATE_PI_PROVIDER?.trim().toLowerCase() : undefined
 	return new Promise((resolve) => {
 		const host = spawn(program, ['--no-mcp', '--no-session', '--mode', 'rpc', ...piModelArgs(env)], {
 			cwd: workspace,
 			env,
 			stdio: ['pipe', 'pipe', 'ignore'],
+			signal,
+			killSignal: 'SIGKILL',
 		})
+		hold(host)
 		const lines = createInterface({ input: host.stdout })
 		let models: ModelOption[] | undefined
 		let model: ModelOption | undefined
 		let available = false
 		let state = false
 		const timer = setTimeout(() => {
-			host.kill('SIGKILL')
+			signalHeld(host, 'SIGKILL')
 			finish(true)
 		}, timeout)
 		function finish(timedOut = false) {
@@ -225,19 +235,21 @@ export async function discoverModelCatalog(
 	harness: Harness,
 	workspace: string,
 	env: Env,
-	retryForEffort = false
+	retryForEffort = false,
+	signal?: AbortSignal
 ): Promise<ModelCatalog> {
 	const program = requireChild(env, harness)
 	const isPi = harness === 'pi'
 	if (isPi) {
-		const first = await piRpcCatalog(program, workspace, env, piCatalogTimeout).catch(() => undefined)
+		const first = await piRpcCatalog(program, workspace, env, piCatalogTimeout, signal).catch(() => undefined)
 		const retry =
-			retryForEffort && first?.timedOut
-				? await piRpcCatalog(program, workspace, env, 2 * piCatalogTimeout).catch(() => undefined)
+			retryForEffort && first?.timedOut && !signal?.aborted
+				? await piRpcCatalog(program, workspace, env, 2 * piCatalogTimeout, signal).catch(() => undefined)
 				: undefined
 		const value = retry?.value ?? first?.value
 		if (value) return value
 	}
+	if (signal?.aborted) throw new Error('The model discovery was stopped.')
 	const name = isPi ? 'Pi' : 'Claude Code'
 	const args = isPi ? ['--no-mcp', '--list-models'] : claudeArgs
 	const input = isPi
@@ -247,7 +259,7 @@ export async function discoverModelCatalog(
 		const host = execFile(
 			program,
 			args,
-			{ cwd: workspace, env, timeout: 10_000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 },
+			{ cwd: workspace, env, timeout: 10_000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024, signal },
 			(error, stdout) => {
 				if (!error) {
 					const models = isPi ? piModels(stdout) : undefined
@@ -257,6 +269,7 @@ export async function discoverModelCatalog(
 				reject(new Error(`${name} could not list models. Check the host configuration.`))
 			}
 		)
+		hold(host)
 		host.stdin?.on('error', () => {})
 		host.stdin?.end(input)
 	})

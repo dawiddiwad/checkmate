@@ -17,8 +17,8 @@ export async function confirmAddress(form) {
 	const sure = await ask({
 		title: 'Use an address that is not local?',
 		text: setup
-			? `${address} is not a local address. Checkmate will set up a target there, and the testers will open it from this computer.`
-			: `${address} is not a local address. The testers will test the application there.`,
+			? `${address} is not a local address. Checkmate will set up a target there, and the replicants will open it from this computer.`
+			: `${address} is not a local address. The replicants will test the application there.`,
 		yes: setup ? 'Set up the target' : 'Start the test',
 		no: 'Cancel',
 	})
@@ -111,7 +111,16 @@ const ticketFile = document.querySelector('[data-ticket-file]')
 
 const setupUrl = document.querySelector('[data-setup-url]')
 
+const modeHelp = document.querySelector('[data-mode-help]')
+
 export function attachPageForm() {
+	if (modeHelp) {
+		for (const radio of pageForm.querySelectorAll('input[name="mode"]'))
+			radio.addEventListener('change', () => {
+				modeHelp.textContent = modeHelp.dataset[radio.value]
+				pageForm.elements.build.required = radio.value !== 'plan'
+			})
+	}
 	if (newTarget) {
 		showInstances(pageForm, newTarget.value)
 		newTarget.addEventListener('change', () => showInstances(pageForm, newTarget.value))
@@ -188,7 +197,7 @@ export function attachPageForm() {
 				automatic = false
 			}
 			help.textContent = reply.local
-				? 'A local address: testers may change data unless you choose No.'
+				? 'A local address: replicants may change data unless you choose No.'
 				: `${reply.address} is not a local address. Choose Yes or No. Checkmate asks once more before it sets up the target.`
 		}
 		const later = () => {

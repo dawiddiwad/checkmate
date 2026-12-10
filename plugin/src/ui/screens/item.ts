@@ -6,16 +6,16 @@ import type { Html } from '../html.ts'
 import type { Context } from '../layout.ts'
 import type { Item, Review } from '../review.ts'
 import { notice } from '../components/notice.ts'
+import type { Emphasis } from '../components/button.ts'
 import { button } from '../components/button.ts'
 import { closeButton, drawer, drawerHead } from '../components/drawer.ts'
-import { evidenceFiles, evidencePreview } from '../components/evidence-viewer.ts'
+import { evidenceFiles, evidencePane } from '../components/evidence-viewer.ts'
 import { recordFacts } from '../components/facts.ts'
 import { wordMark } from '../components/status-mark.ts'
-import { size } from '../evidence.ts'
-import { keptText, returnFields } from '../forms.ts'
+import { heldNotice, keptText, returnFields } from '../forms.ts'
 import { planDetail } from '../../views.ts'
 import { html, plural, time, words } from '../html.ts'
-import { buildLabel, itemTag, latestClaimBuild, optionsOf, outside, reviewHref } from '../review.ts'
+import { buildLabel, fixMark, fixWords, itemTag, latestClaimBuild, optionsOf, outside, reviewHref } from '../review.ts'
 import { claimEvidenceFiles } from './exploration.ts'
 import { approvalPanel } from './plan.ts'
 import { runDecision, runSummary } from './run.ts'
@@ -62,13 +62,14 @@ function textForm(
 		value?: string
 		more?: Html
 		missing: string
+		emphasis: Emphasis
 	}
 ) {
-	return html`<form method="post" action="${spec.action}" class="sc-form" id="${spec.id}" data-field-form>
+	return html`<form method="post" action="${spec.action}" class="e84-form" id="${spec.id}" data-field-form>
 		${hiddenFields(context, item, back, spec.fields)}
-		<label class="sc-label" for="${spec.id}-text">${spec.label}</label>
+		<label class="e84-field__label" for="${spec.id}-text">${spec.label}</label>
 		<textarea
-			class="sc-textarea"
+			class="e84-input"
 			id="${spec.id}-text"
 			name="${spec.name}"
 			rows="3"
@@ -77,10 +78,8 @@ function textForm(
 		>
 ${spec.value ?? ''}</textarea>
 		${spec.more ?? ''}
-		<div class="sc-row-btns">
-			${button({ label: spec.send, emphasis: item.blocking ? 'unblocks' : 'primary', mainAction: true })}
-			<span class="sc-note sc-muted">Enter sends. Shift+Enter starts a new line.</span>
-		</div>
+		<span class="e84-field__help">Enter sends. Shift+Enter starts a new line.</span>
+		<div class="e84-drawer__actions">${button({ label: spec.send, emphasis: spec.emphasis })}</div>
 	</form>`
 }
 
@@ -111,32 +110,37 @@ function claimBody(
 		: null
 	return html`${
 			uncertain.length
-				? html`<p class="sc-why">
-						${uncertain.map((reason) => `${words(reason.reason)}${reason.text ? `: ${reason.text}` : ''}`).join(' · ')}
-					</p>`
+				? notice({
+						kind: 'info',
+						content: uncertain
+							.map((reason) => `${words(reason.reason)}${reason.text ? `: ${reason.text}` : ''}`)
+							.join(' · '),
+					})
 				: ''
 		}
-		<div class="sc-compare">
-			<div>
-				<span class="sc-kicker">Expected</span>
-				<p>${claim.expected}</p>
-			</div>
-			<div>
-				<span class="sc-kicker">Actual</span>
-				<p>${claim.actual}</p>
-			</div>
+		<div class="e84-compare">
+			<section class="e84-frame e84-frame--single">
+				<h3 class="e84-frame__title">Expected</h3>
+				<p class="e84-lower">${claim.expected}</p>
+			</section>
+			<section class="e84-frame e84-frame--single">
+				<h3 class="e84-frame__title">Actual</h3>
+				<p class="e84-lower">${claim.actual}</p>
+			</section>
 		</div>
 		${
 			claim.steps?.length
-				? html`<div>
-						<span class="sc-kicker">Steps</span>
-						<ol class="sc-steps">
+				? html`<div class="e84-record__part">
+						<span class="e84-record__label">Steps</span>
+						<ol class="e84-steps e84-lower">
 							${(Array.isArray(claim.steps) ? claim.steps : [claim.steps]).map((step) => html`<li>${step}</li>`)}
 						</ol>
 					</div>`
 				: ''
 		}
-		<div><span class="sc-kicker">Evidence</span>${evidenceFiles({ files, base, current: null })}</div>
+		<div class="e84-record__part">
+			<span class="e84-record__label">Evidence</span>${evidenceFiles({ files, base, current: null })}
+		</div>
 		${recordFacts({
 			rows: [
 				['Across builds', acrossBuilds(review, item)],
@@ -144,7 +148,12 @@ function claimBody(
 				['Seen by', claim.actors.join(', ')],
 				['State', words(claim.state)],
 				['Decision', decided],
-				['Handed over', claim.handoff ? `To ${claim.handoff.to}, by ${claim.handoff.actor}` : null],
+				[
+					'Factory fix',
+					claim.fix
+						? html`${fixWords(claim.fix)} · <a href="/work/${claim.fix.workId}">${claim.fix.workId}</a>`
+						: null,
+				],
 			],
 		})}
 		${
@@ -155,22 +164,10 @@ function claimBody(
 						label: 'Why is it not a defect?',
 						name: 'rationale',
 						send: 'Reject',
+						emphasis: 'primary',
 						missing: 'Write a short reason for the reject.',
 						fields: [['verdict', 'rejected']],
 						value: state?.values.rationale,
-					})
-				: ''
-		}
-		${
-			item.kind === 'defect' && !claim.handoff
-				? textForm(context, item, back, {
-						id: 'handoff',
-						action: `/plans/${review.planId}/handoff`,
-						label: 'Hand over to whom?',
-						name: 'to',
-						send: 'Hand over',
-						missing: 'Name who takes the defect.',
-						fields: [['claim', item.id]],
 					})
 				: ''
 		}`
@@ -200,24 +197,40 @@ function questionFacts(review: Review, item: Item) {
 	})
 }
 
-function questionBody(context: Context, review: Review, item: Item, back: string, state: FormState | null) {
+function questionBody(
+	context: Context,
+	review: Review,
+	item: Item,
+	back: string,
+	state: FormState | null,
+	options: Html[]
+) {
 	const question = item.question
 	const open = item.kind === 'question' || item.kind === 'gap' || item.kind === 'deferred'
-	const more = html`<details class="sc-fold">
+	const more = html`<details class="e84-fold">
 		<summary>Source and reason</summary>
-		<div class="sc-form">
-			<label for="answer-source">Source</label>
+		<div class="e84-form">
+			<label class="e84-field__label" for="answer-source">Source</label>
 			<input
+				class="e84-input"
 				id="answer-source"
 				name="source"
 				value="${state?.values.source ?? ''}"
 				placeholder="${context.actor ?? 'You'}, in the review UI"
 			/>
-			<label for="answer-rationale">Reason</label>
-			<input id="answer-rationale" name="rationale" value="${state?.values.rationale ?? ''}" />
+			<label class="e84-field__label" for="answer-rationale">Reason</label>
+			<input class="e84-input" id="answer-rationale" name="rationale" value="${state?.values.rationale ?? ''}" />
 		</div>
 	</details>`
-	return html`${question?.actual ? html`<p class="sc-today"><span class="sc-kicker">What the build does</span>${question.actual}</p>` : ''}
+	return html`${
+		question?.actual
+			? html`<p class="e84-record__part">
+					<span class="e84-record__label">What the build does</span
+					><span class="e84-lower">${question.actual}</span>
+				</p>`
+			: ''
+	}
+	${optionsSection(options)}
 	${
 		open
 			? textForm(context, item, back, {
@@ -226,6 +239,7 @@ function questionBody(context: Context, review: Review, item: Item, back: string
 					label: 'How it should be, in one sentence',
 					name: 'value',
 					send: 'Send the answer',
+					emphasis: 'unblocks',
 					missing: 'Write the answer.',
 					fields: [
 						...(item.kind === 'gap' ? [['sha', review.sha] as [string, string]] : []),
@@ -243,12 +257,19 @@ function approvalBody(store: Store, context: Context, item: Item, back: string, 
 	if (item.key.startsWith('p:')) {
 		const [planId, revision] = item.id.split('@')
 		const detail = planDetail(store, planId, Number(revision))
-		return html`<p class="sc-today">${detail.plan.objective}</p>
+		return html`<p class="e84-lower">${detail.plan.objective}</p>
 			${approvalPanel(store, context, detail, state, extra)}
-			<p class="sc-help"><a href="${item.href}">Open the full plan</a></p>`
+			<p class="e84-field__help"><a href="${item.href}">Open the full plan</a></p>`
 	}
 	return html`${runSummary(store, item.id)} ${runDecision(store, context, item.id, state, extra)}
-		<p class="sc-help"><a href="${item.href}">Open the full run</a></p>`
+		<p class="e84-field__help"><a href="${item.href}">Open the full run</a></p>`
+}
+
+function optionsSection(options: Html[]) {
+	if (!options.length) return ''
+	return html`<div class="e84-options__section">
+		<div class="e84-options" aria-label="Options">${options}</div>
+	</div>`
 }
 
 export function recordDrawer(
@@ -267,30 +288,34 @@ export function recordDrawer(
 		? claimBody(context, store, review, item, base, list, state)
 		: item.kind === 'approval'
 			? approvalBody(store, context, item, list, state)
-			: questionBody(context, review, item, list, state)
+			: questionBody(context, review, item, list, state, options)
 	const when = item.claim ? null : (item.question?.at ?? item.waiting?.since ?? null)
 	return drawer({
 		back: list,
 		key: `record:${item.key}`,
+		label: item.id,
 		path: `${review.planId} › ${view === 'needs' ? 'Needs you' : view.replace(/^[a-z]+:/, '')} › ${item.id}`,
 		slot:
 			state && item.kind !== 'approval'
 				? html`<div data-stale-slot>
-						${state.stale ? notice({ kind: 'warn', content: state.stale }) : ''}${state.error ? html`<p class="sc-error" role="alert">${state.error}</p>` : ''}${keptText(state)}
+						${state.stale ? notice({ kind: 'warn', content: state.stale }) : ''}${state.error ? html`<p class="e84-field__error" role="alert">${state.error}</p>` : ''}${keptText(state)}
 					</div>`
 				: html`<div data-stale-slot></div>`,
 		head: drawerHead({
 			label: item.id,
 			tags: html`${itemTag(item)}
 				${item.detail && item.kind !== 'rejected' ? wordMark({ state: 'build_state', label: buildStateWords[latestClaimBuild(item.detail)?.state ?? ''] ?? '' }) : ''}
-				${item.claim?.handoff ? wordMark({ state: 'handed_over', label: 'Handed over' }) : ''}
-				<span class="sc-c-id">${item.id}</span>
-				${when ? html`<span class="sc-c-id">${time(when)}</span>` : ''}`,
+				${item.claim?.fix ? fixMark(item.claim.fix) : ''}
+				<span class="e84-row__id">${item.id}</span>
+				${when ? html`<span class="e84-row__id">${time(when)}</span>` : ''}`,
 			title: item.title,
-			facts: item.claim || item.kind === 'approval' ? '' : questionFacts(review, item),
-			options,
+			facts:
+				item.claim || item.kind === 'approval'
+					? ''
+					: html`<div class="e84-drawer__facts">${questionFacts(review, item)}</div>`,
+			options: item.claim ? options : [],
 		}),
-		body,
+		body: item.kind === 'approval' ? body : html`${heldNotice(item.work)}${body}`,
 	})
 }
 
@@ -298,29 +323,14 @@ export function evidenceViewer(store: Store, review: Review, item: Item, view: s
 	const files = filesOf(store, review, item)
 	const base = reviewHref(review.planId, view, `&item=${encodeURIComponent(item.key)}`)
 	const shown = Math.min(Math.max(0, index), files.length - 1)
-	return html`<section class="sc-viewer" aria-label="Evidence of ${item.id}" data-viewer-pane data-back="${base}">
-		<div class="sc-pane-h">
-			<p class="sc-crumb">
+	return html`<section class="e84-viewer" aria-label="Evidence of ${item.id}" data-viewer-pane data-back="${base}">
+		<p class="e84-frame__title" aria-hidden="true">Evidence ${item.id}</p>
+		<div class="e84-viewer__bar">
+			<p class="e84-crumb e84-viewer__path">
 				${review.planId} › ${item.id} › Evidence › <span data-file-name>${files[shown]?.name ?? ''}</span>
 			</p>
 			${closeButton({ href: base })}
 		</div>
-		<div class="sc-viewer-b">
-			${evidenceFiles({ files, base, current: shown, inViewer: true })}
-			<div>
-				${files.map(
-					(file, n) =>
-						html`<figure class="sc-shot" data-vfig="${n}" ${n === shown ? '' : html`hidden`}>
-							${evidencePreview({ file })}
-							<figcaption>
-								<span class="sc-ell" title="${file.name}"
-									>${file.name}${file.size ? ` · ${size(file.size)}` : ''}</span
-								>
-								${file.href ? button({ label: 'Download', href: file.href, attrs: { download: file.name } }) : ''}
-							</figcaption>
-						</figure>`
-				)}
-			</div>
-		</div>
+		${evidencePane({ files, base, shown, supports: `${item.id} ${item.title}` })}
 	</section>`
 }

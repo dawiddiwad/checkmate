@@ -1,5 +1,5 @@
 import { attachActions } from './actions.js'
-import { attachBulk, showUndo } from './bulk.js'
+import { attachBulk } from './bulk.js'
 import { attachChat } from './chat.js'
 import { attachDock, dockRoom } from './dock.js'
 import { attachDrawer } from './drawer.js'
@@ -16,13 +16,16 @@ import { attachMoveOn } from './move-on.js'
 import { attachNavigation, focusDecision, focusTarget, listRows, openTarget, settle } from './navigation.js'
 import { applyBuild, restoreAreas } from './navigator.js'
 import { attachPageForm } from './page-form.js'
+import { attachRecords } from './records.js'
 import { chatView, replaceAddress, review, state } from './page-state.js'
 import { restoreReviewPicks } from './picks.js'
+import { attachScrollMark } from './scroll-mark.js'
 import { attachStatusBar, showHints } from './status-bar.js'
 import { attachTheme } from './theme.js'
 
 replaceAddress()
 attachForms()
+attachRecords()
 attachTheme()
 attachEvidenceViewer()
 attachStatusBar()
@@ -38,12 +41,12 @@ attachMoveOn()
 attachLive()
 attachLists()
 attachMenus()
+attachScrollMark()
 
 const docked = new window.ResizeObserver(() => dockRoom())
 for (const element of document.querySelectorAll('[data-bulk], [data-say-strip]')) docked.observe(element)
 dockRoom()
 document.querySelector('[data-find-open]').hidden = false
-showUndo()
 if (review && state.chosenBuild) applyBuild()
 restoreReviewPicks()
 syncRationale()

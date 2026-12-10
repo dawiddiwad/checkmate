@@ -35,7 +35,6 @@
 				"required": ["id", "text", "source"],
 				"additionalProperties": false
 			},
-			"minItems": 1,
 			"uniqueItems": true
 		},
 		"sourceContext": {
@@ -108,6 +107,26 @@
 			},
 			"minItems": 0,
 			"uniqueItems": true
+		},
+		"mode": {
+			"enum": ["exploratory", "plan"]
+		},
+		"build": {
+			"$ref": "build.schema.json"
+		},
+		"title": {
+			"type": "string",
+			"minLength": 1
+		},
+		"references": {
+			"type": "array",
+			"items": {
+				"type": "string"
+			}
+		},
+		"subject": {
+			"type": "string",
+			"minLength": 1
 		}
 	},
 	"required": ["objective"],

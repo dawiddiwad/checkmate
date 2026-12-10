@@ -3,7 +3,7 @@ import { scrollChatToLatest } from './chat.js'
 import { duration } from './format.js'
 import { syncRationale, syncSource } from './forms.js'
 import { watchMoveOn } from './move-on.js'
-import { current, currentView, highlight, listRows, mark, navRows, rowsAt } from './navigation.js'
+import { current, currentView, highlight, listRows, mark, navRows, railStop, rowsAt } from './navigation.js'
 import { expand, remember, showView } from './navigator.js'
 import { body, reducedMotion, review, served, state } from './page-state.js'
 import { restoreReviewPicks } from './picks.js'
@@ -26,8 +26,8 @@ function typingInside(region) {
 
 function dirty(region) {
 	if (region.querySelector('dialog[open]')) return true
-	if (region.querySelector('form[data-confirming]')) return true
-	if (region.querySelector('.sc-error')) return true
+	if (region.querySelector('form[data-confirming], form[data-asking]')) return true
+	if (region.querySelector('.e84-field__error')) return true
 	if (typingInside(region)) return true
 	for (const field of region.querySelectorAll('textarea, input, select')) {
 		if (field.type === 'hidden' || field.matches('[data-pick-box]')) continue
@@ -51,7 +51,7 @@ function staleNotice(region, replacement) {
 	if (notice?.textContent === text) return
 	if (!notice) {
 		notice = document.createElement('div')
-		notice.className = 'sc-notice is-warn'
+		notice.className = 'e84-notice e84-notice--warn'
 		notice.setAttribute('role', 'status')
 		notice.dataset.liveStale = ''
 		slot.prepend(notice)
@@ -117,6 +117,7 @@ function replaceRegion(region, fresh, previous) {
 	const rowAsk = current('list')?.dataset.ask ?? ''
 	const rowTop = current('list')?.getBoundingClientRect().top ?? 0
 	const order = listRows().map(keyOf)
+	const listStop = keyOf(listRows().find((row) => row.tabIndex === 0))
 	const areas = [...document.querySelectorAll('[data-nav][aria-expanded="true"]')].map((row) => row.dataset.label)
 	const actFocus = document.activeElement?.closest?.('[data-actions]') ? document.activeElement.dataset.act : null
 	const next = document.importNode(fresh, true)
@@ -159,12 +160,13 @@ function replaceRegion(region, fresh, previous) {
 	}
 	next.scrollTop = scrolled
 	if (next.matches('[data-drawer]')) state.drawer = next
-	if (review) {
-		for (const area of document.querySelectorAll('[data-nav][aria-expanded]'))
-			expand(area, areas.includes(area.dataset.label))
-		if (view) showView(view)
-		if (state.level === 'nav') mark(navRows().find((row) => row.dataset.target === navKey) ?? navRows()[0], 'nav')
-	}
+	for (const area of document.querySelectorAll('[data-nav][aria-expanded]'))
+		expand(area, areas.includes(area.dataset.label))
+	if (review && view) showView(view)
+	const railFocus = state.level === 'nav' && (region.contains(active) || active === body)
+	if (railFocus && next.matches('[data-navigator]'))
+		mark(navRows().find((row) => row.dataset.target === navKey) ?? navRows()[0], 'nav')
+	else if (next.matches('[data-navigator]')) railStop()
 	const onRow = review || document.activeElement === body || focusedKey === rowKey
 	const lost = state.level === 'list' && rowKey && !current('list')
 	const refocus = lost && onRow
@@ -174,7 +176,7 @@ function replaceRegion(region, fresh, previous) {
 		const kept = rows.find((row) => keyOf(row) === rowKey)
 		if (kept) {
 			const shift = kept.getBoundingClientRect().top - rowTop
-			if (Math.abs(shift) > 1) window.scrollBy(0, shift)
+			if (Math.abs(shift) > 1) (document.querySelector('[data-scroll]') ?? window).scrollBy(0, shift)
 			place(kept, 'list')
 			if ((kept.dataset.ask ?? '') !== rowAsk) {
 				state.gone = `The request of ${rowLabel} changed.`
@@ -205,6 +207,8 @@ function replaceRegion(region, fresh, previous) {
 		const target = owner?.matches('[data-row]') ? owner : owner?.querySelector('a, summary')
 		target?.focus({ preventScroll: true })
 	}
+	const stop = !current('list') && listRows().find((row) => keyOf(row) === listStop)
+	if (stop) stop.tabIndex = 0
 	if (actFocus) document.querySelector(`[data-actions] button[data-act="${CSS.escape(actFocus)}"]`)?.focus()
 	if (detailMarked && next.matches('[data-drawer]')) {
 		const sections = rowsAt('detail')

@@ -30,7 +30,7 @@ function areaRules(area) {
 
 export function expand(row, open) {
 	row.setAttribute('aria-expanded', open ? 'true' : 'false')
-	row.querySelector('.sc-rail-id').innerHTML = glyphHtml(open ? '▾' : '▸')
+	row.querySelector('.e84-rail__id').innerHTML = glyphHtml(open ? '▾' : '▸')
 	for (const rule of areaRules(row)) rule.hidden = !open
 }
 
@@ -83,9 +83,9 @@ export function applyBuild() {
 			row.closest('[data-panel]').dataset.panel === view &&
 			!JSON.parse(row.dataset.builds ?? '[]').includes(build)
 	const list = panel()?.querySelector('[data-list]')
-	for (const head of list?.querySelectorAll('.sc-group-h') ?? []) {
+	for (const head of list?.querySelectorAll('.e84-group') ?? []) {
 		let count = 0
-		for (let next = head.nextElementSibling; next && !next.matches('.sc-group-h'); next = next.nextElementSibling)
+		for (let next = head.nextElementSibling; next && !next.matches('.e84-group'); next = next.nextElementSibling)
 			if (next.matches('[data-row]') && !next.hidden) count++
 		head.hidden = count === 0
 		const number = head.querySelector('span')
@@ -106,8 +106,9 @@ export function chooseBuild(n) {
 	const marks = [...row.querySelectorAll('[data-mark]')]
 	const mark = marks[n - 1]
 	if (!mark) return tell(`The build columns go from 1 to ${marks.length}.`)
-	if (chatNavigator) {
+	if (chatNavigator || !review || state.drawer) {
 		const destination = new URL(row.href)
+		destination.searchParams.set('focus', 'nav')
 		destination.searchParams.set('build', mark.dataset.mark)
 		return location.assign(destination.href)
 	}
@@ -142,6 +143,8 @@ export function showView(view) {
 	for (const row of document.querySelectorAll('[data-nav]')) {
 		row.setAttribute('aria-selected', row.dataset.target === view ? 'true' : 'false')
 	}
+	const frame = panel()?.querySelector(':scope > template[data-frame]')
+	if (frame) document.querySelector('[data-frame-title]')?.replaceChildren(frame.content.cloneNode(true))
 	const title = panel()?.dataset.title
 	if (title) document.title = `${title} · ${review.dataset.plan} · Checkmate`
 	applyPicks()

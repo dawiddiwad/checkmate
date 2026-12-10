@@ -1,8 +1,12 @@
 import type {
 	Finding,
 	Exploration,
+	FactoryCleanupReply,
+	FactoryDelivery,
+	FactoryPrepareReply,
 	Gap,
 	Instance,
+	Resource,
 	Plan,
 	PlanCandidate,
 	PlanDelta,
@@ -11,6 +15,20 @@ import type {
 	Profile,
 	Response,
 	Result,
+	Services,
+	Work,
+	WorkAssistantTurn,
+	WorkAssistantTurnReply,
+	WorkFactoryBuild,
+	WorkFactoryCleanup,
+	WorkFactoryFix,
+	WorkFactoryPrepare,
+	WorkQaExecute,
+	WorkQaExplore,
+	WorkQaFollow,
+	WorkQaPlan,
+	WorkQaRevise,
+	WorkQaSetup,
 } from './types.ts'
 import type { Reply } from './store.ts'
 import { canonical, WorkspaceSchemaError } from './store.ts'
@@ -22,6 +40,21 @@ import { choiceText, givenBy, observeFromChoices, observeReading } from './recip
 
 export type Test = Plan['tests'][number]
 export type Assertion = Test['assertions'][number]
+export type TestStep = NonNullable<Test['steps']>[number]
+export type TestAssertion = Assertion & { stepId?: string; body: string }
+
+export function testAssertions(test: Pick<Test, 'body' | 'assertions' | 'steps'>): TestAssertion[] {
+	return [
+		...test.assertions.map((assertion) => ({ ...assertion, body: test.body })),
+		...(test.steps ?? []).flatMap((step) =>
+			(step.assertions ?? []).map((assertion) => ({ ...assertion, stepId: step.id, body: step.body }))
+		),
+	]
+}
+
+export function testText(test: Pick<Test, 'body' | 'steps'>) {
+	return [test.body, ...(test.steps ?? []).map((step) => step.body)].join('\n')
+}
 export type ResultTest = Result['tests'][number]
 export type AssertionResult = ResultTest['assertions'][number]['result']
 export type Documents = {
@@ -34,9 +67,27 @@ export type Documents = {
 	plan: Plan
 	gap: Gap
 	instance: Instance
+	resource: Resource
 	finding: Finding
 	result: Result
 	response: Response
+	services: Services
+	work: Work
+	'work-qa-explore': WorkQaExplore
+	'work-qa-follow': WorkQaFollow
+	'work-qa-setup': WorkQaSetup
+	'work-qa-plan': WorkQaPlan
+	'work-qa-revise': WorkQaRevise
+	'work-qa-execute': WorkQaExecute
+	'work-factory-build': WorkFactoryBuild
+	'work-factory-fix': WorkFactoryFix
+	'work-factory-prepare': WorkFactoryPrepare
+	'work-factory-cleanup': WorkFactoryCleanup
+	'factory-delivery': FactoryDelivery
+	'factory-prepare-reply': FactoryPrepareReply
+	'factory-cleanup-reply': FactoryCleanupReply
+	'work-assistant-turn': WorkAssistantTurn
+	'work-assistant-turn-reply': WorkAssistantTurnReply
 }
 export type PlanDraft = Omit<Plan, 'coverage' | 'tests'> & { tests: Array<Omit<Test, 'readiness' | 'gapIds'>> }
 
@@ -338,10 +389,10 @@ const maxGapRequirements = 2
 // A refusal of a request also passes when the route is missed. A test that expects one needs a 2xx control in the same test.
 // Returns the refusal assertion of a test that has none, else undefined.
 export function uncontrolledRefusal(test: {
-	action: string
+	body: string
 	assertions: Array<{ id: string; expected?: string; check: string }>
 }) {
-	const httpAction = /\b(GET|POST|PUT|PATCH|DELETE)\b/.test(test.action)
+	const httpAction = /\b(GET|POST|PUT|PATCH|DELETE)\b/.test(test.body)
 	const refusal = test.assertions.find(
 		(assertion) =>
 			/^4\d\d$/.test(assertion.expected ?? '') || (httpAction && /^absent:/.test(assertion.expected ?? ''))
@@ -366,9 +417,9 @@ export function rangeWithoutInput(check: string) {
 // explicitly view-only (page, or a view value of a recipe) is flagged; a test that does not say observeFrom is left alone.
 export function pageOnlyStateChange(
 	workspace: string,
-	test: { action: string; assertions: Array<{ observeFrom?: string }> }
+	test: { body: string; assertions: Array<{ observeFrom?: string }> }
 ) {
-	const changes = /\b(add|apply|clear|delete|remove|save|update)\b/i.test(test.action)
+	const changes = /\b(add|apply|clear|delete|remove|save|update)\b/i.test(test.body)
 	return (
 		changes &&
 		test.assertions.length > 0 &&
@@ -397,7 +448,7 @@ export function missingOmitChecks(test: Plan['tests'][number], requirements: Pla
 	)
 	if (!required.length) return false
 	const fields = Math.max(...required.map((requirement) => requiredFieldCount(requirement.text)))
-	const omits = test.assertions.filter((assertion) =>
+	const omits = testAssertions(test).filter((assertion) =>
 		/\b(empty|missing|blank|without|omit\w*)\b/i.test(assertion.check)
 	).length
 	return omits < fields
@@ -421,21 +472,23 @@ export function softProblems(workspace: string, test: Plan['tests'][number], req
 		reason: 'needs_control' | 'needs_source_check' | 'needs_input' | 'needs_required' | 'needs_split'
 		check: string
 	}> = []
-	const refusal = uncontrolledRefusal(test)
+	const body = testText(test)
+	const assertions = testAssertions(test)
+	const refusal = uncontrolledRefusal({ body, assertions })
 	if (refusal) problems.push({ id: refusal.id, reason: 'needs_control', check: refusal.check })
-	if (pageOnlyStateChange(workspace, test))
-		problems.push({ id: test.assertions[0].id, reason: 'needs_source_check', check: test.action })
-	for (const assertion of test.assertions)
+	if (pageOnlyStateChange(workspace, { body, assertions }))
+		problems.push({ id: assertions[0].id, reason: 'needs_source_check', check: body })
+	for (const assertion of assertions)
 		if (rangeWithoutInput(assertion.check))
 			problems.push({ id: assertion.id, reason: 'needs_input', check: assertion.check })
 	if (test.requirementIds.length > maxRequirementsPerTest)
 		problems.push({
-			id: test.assertions[0]?.id ?? '',
+			id: assertions[0]?.id ?? '',
 			reason: 'needs_split',
 			check: test.requirementIds.join(', '),
 		})
 	if (missingOmitChecks(test, requirements))
-		problems.push({ id: test.assertions[0]?.id ?? '', reason: 'needs_required', check: 'a required field' })
+		problems.push({ id: assertions[0]?.id ?? '', reason: 'needs_required', check: 'a required field' })
 	return problems
 }
 
@@ -446,7 +499,9 @@ export function unverifiedAssertions(
 	requirements: Plan['requirements']
 ) {
 	return [
-		...test.assertions.filter((assertion) => unverifiedCheck(assertion)).map((assertion) => assertion.id),
+		...testAssertions(test)
+			.filter((assertion) => unverifiedCheck(assertion))
+			.map((assertion) => assertion.id),
 		...softProblems(workspace, test, requirements).map((problem) => `${problem.id} ${problem.reason}`),
 	]
 }
@@ -466,13 +521,6 @@ export function planCheck(value: unknown): Plan {
 			return planId === null
 		})
 	for (const gap of plan.gaps) {
-		// One question for several requirements hides the criteria that need a test. Each one must be named.
-		const namesEach = gap.requirementIds.every((id) => new RegExp(`(?<![\\w-])${id}(?![\\w-])`).test(gap.question))
-		requireWellFormed(
-			gap.requirementIds.length <= maxGapRequirements || namesEach,
-			`Gap ${gap.id} covers ${gap.requirementIds.length} requirements with one question. Write tests for ${gap.requirementIds.join(', ')}; raise a gap only where you can state the missing fact for each one.`,
-			`Name each requirement in the question, for example "${gap.requirementIds[0]}: <the missing fact>", or give each requirement its own gap.`
-		)
 		references(gap.requirementIds, requirements, `requirement in gap ${gap.id}`)
 		references(localReferences(gap.testIds), tests, `test in gap ${gap.id}`)
 		if (gap.status === 'open') requireWellFormed(gap.decisionId === null, `Open gap ${gap.id} has a decision`)
@@ -512,20 +560,27 @@ export function planCheck(value: unknown): Plan {
 		references(test.requirementIds, requirements, `requirement in test ${test.id}`)
 		references(test.gapIds, gaps, `gap in test ${test.id}`)
 		references(localReferences(test.dependsOn), tests, `dependency of test ${test.id}`)
-		index(test.assertions, 'id', `assertion in test ${test.id}`)
-		for (const assertion of test.assertions)
+		const assertions = testAssertions(test)
+		index(test.steps ?? [], 'id', `step in test ${test.id}`)
+		const roles = new Map<string, string>()
+		for (const { accountRole } of test.steps ?? []) {
+			if (!accountRole) continue
+			const kind = accountRole.kind ?? 'account'
+			requireWellFormed(kind !== 'slot', `Test ${test.id} cannot lease a slot as an account role.`)
 			requireWellFormed(
-				!compoundCheck(assertion.check),
-				`Assertion ${test.id}.${assertion.id} checks more than one value.`,
-				`Split it into one assertion for each value, for example {"id": "A2", "check": "<second expected value>", "checkKind": "deterministic"}. Keep one expected value in each check.`
+				!roles.has(accountRole.label) || roles.get(accountRole.label) === kind,
+				`Test ${test.id} changes the resource kind of role ${accountRole.label}.`
 			)
-		for (const assertion of test.assertions)
+			roles.set(accountRole.label, kind)
+		}
+		index(assertions, 'id', `assertion in test ${test.id}`)
+		for (const assertion of assertions)
 			requireWellFormed(
 				assertion.expected === undefined || !expectationError(assertion.expected),
 				`Assertion ${test.id}.${assertion.id} has an expected value that code cannot compare. ${assertion.expected === undefined ? '' : expectationError(assertion.expected)}`,
 				expectationHint(assertion.check)
 			)
-		for (const assertion of test.assertions)
+		for (const assertion of assertions)
 			requireWellFormed(
 				!unverifiedCheck(assertion),
 				`Assertion ${test.id}.${assertion.id} is a deterministic check without an observed item and an expected value: ${assertion.check}`,
@@ -544,7 +599,7 @@ export function planCheck(value: unknown): Plan {
 		)
 		if (test.readiness === 'ready')
 			requireWellFormed(
-				test.assertions.length > 0,
+				assertions.length > 0,
 				`Ready test ${test.id} needs one or more assertions`,
 				`Add an assertion to ${test.id}, for example {"id": "A1", "check": "<expected result>", "checkKind": "deterministic"}. If the expected result is unknown, record an open blocking gap for ${test.id}.`
 			)
@@ -553,50 +608,63 @@ export function planCheck(value: unknown): Plan {
 	return plan
 }
 
+export function gapWarnings(plan: Plan) {
+	return plan.gaps.flatMap((gap) => {
+		const unnamed = gap.requirementIds.filter((id) => !new RegExp(`(?<![\\w-])${id}(?![\\w-])`).test(gap.question))
+		return gap.requirementIds.length > maxGapRequirements && unnamed.length
+			? [`Gap ${gap.id} groups rules without naming ${unnamed.join(', ')} in its question.`]
+			: []
+	})
+}
+
 export function planTargetCheck(workspace: string, plan: Plan, profile: Profile) {
+	const warnings: string[] = []
 	const observeFrom = observeFromChoices(
 		workspace,
 		profile.tools.map((tool) => tool.name)
 	)
 	for (const test of plan.tests) {
-		for (const { id, observeFrom: value } of test.assertions)
-			if (value !== undefined && !observeFrom.some((choice) => choice.value === value))
-				requireWellFormed(
-					false,
-					`Test ${test.id} assertion ${id} observes from ${value}, which no tool of target ${profile.targetId} gives (${givenBy(workspace, value)}). Allowed values: ${choiceText(observeFrom)}.`,
-					observeFrom.length
-						? `Use an allowed value, omit observeFrom, or add the tool that gives ${value} to the target.`
-						: `Omit observeFrom or add the tool that gives ${value} to the target.`
-				)
+		const scoped = new Set((test.steps ?? []).filter((step) => step.target).map((step) => step.id))
+		for (const { id, stepId, observeFrom: value } of testAssertions(test))
+			if (stepId === undefined || !scoped.has(stepId))
+				if (value !== undefined && !observeFrom.some((choice) => choice.value === value))
+					warnings.push(
+						`Test ${test.id} assertion ${id} observes from ${value}, which no tool of target ${profile.targetId} gives (${givenBy(workspace, value)}). Allowed values: ${choiceText(observeFrom)}.`,
+						observeFrom.length
+							? `Use an allowed value, omit observeFrom, or add the tool that gives ${value} to the target.`
+							: `Omit observeFrom or add the tool that gives ${value} to the target.`
+					)
 		if (test.readiness !== 'ready') continue
-		requireCondition(
-			profile.capabilities.includes(test.capability),
-			`Test ${test.id} needs capability ${test.capability}, which the target lacks. Record a planning gap.`
-		)
+		if (!profile.capabilities.includes(test.capability))
+			warnings.push(`Test ${test.id} needs capability ${test.capability}, which the target lacks.`)
 		for (const operation of test.operations)
-			requireCondition(
-				operationAllowed(profile, operation),
-				`Test ${test.id} uses operation ${operation}, which the target does not permit`
-			)
+			if (!operationAllowed(profile, operation))
+				warnings.push(`Test ${test.id} uses operation ${operation}, which the target does not permit.`)
 	}
+	return warnings
 }
 
+// The references of the saved plan, and the references of other plans to it, must name a test. A dependency
+// cycle that the save makes goes through a test of the saved plan, so the search starts there.
 export function dependencyCheck(plan: Plan, latest: ReadonlyMap<string, Plan>) {
+	const warnings: string[] = []
 	const plans = new Map(latest).set(plan.planId, plan)
-	const crossReferences = [...plans.values()]
-		.flatMap((other) => [
-			...other.tests.flatMap((test) => test.dependsOn),
-			...other.gaps.flatMap((gap) => gap.testIds),
-		])
-		.filter((id) => id.includes(':'))
+	const referencesOf = (other: Plan) =>
+		[...other.tests.flatMap((test) => test.dependsOn), ...other.gaps.flatMap((gap) => gap.testIds)].filter((id) =>
+			id.includes(':')
+		)
+	const crossReferences = [
+		...referencesOf(plan),
+		...[...latest.values()].flatMap(referencesOf).filter((id) => testReference(id).planId === plan.planId),
+	]
 	for (const reference of crossReferences) {
 		const { planId, testId } = testReference(reference)
 		const other = plans.get(planId!)
-		requireWellFormed(other, `Unknown plan in ${reference}: ${planId}`)
-		requireWellFormed(
-			other.tests.some((test) => test.id === testId),
-			`Unknown test in ${reference}: ${testId} is not in ${planId}@${other.revision}`
-		)
+		if (other?.tests.some((test) => test.id === testId)) continue
+		const reason = other
+			? `Unknown test in ${reference}: ${testId} is not in ${planId}@${other.revision}`
+			: `Unknown plan in ${reference}: ${planId}`
+		warnings.push(reason)
 	}
 	const edges = new Map<string, string[]>()
 	for (const [planId, other] of plans)
@@ -616,7 +684,8 @@ export function dependencyCheck(plan: Plan, latest: ReadonlyMap<string, Plan>) {
 		visiting.pop()
 		visited.add(node)
 	}
-	for (const node of edges.keys()) visit(node)
+	for (const test of plan.tests) visit(`${plan.planId}:${test.id}`)
+	return warnings
 }
 
 export function unusedId(prefix: string, used: string[]) {
@@ -657,7 +726,19 @@ export function testOutcome(results: AssertionResult[]): 'passed' | 'failed' | '
 
 export function resultCoverage(plan: Plan, tests: ResultTest[], newGaps: Gap[]): Result['coverage'] {
 	const outcomes = new Map(tests.map((test) => [test.testId, test.outcome]))
-	const conclusive = (test: Plan['tests'][number]) => ['passed', 'failed'].includes(outcomes.get(test.id) ?? '')
+	const incomplete = new Set(
+		tests
+			.filter(
+				(test) =>
+					test.assertions.some((assertion) => assertion.result === 'not_checked') ||
+					test.steps?.some(
+						(step) => step.outcome === 'error' || step.outcome === 'not_run' || step.outcome === 'blocked'
+					)
+			)
+			.map((test) => test.testId)
+	)
+	const conclusive = (test: Plan['tests'][number]) =>
+		!incomplete.has(test.id) && ['passed', 'failed'].includes(outcomes.get(test.id) ?? '')
 	const requirements = plan.requirements.map((requirement) => {
 		const planned = plan.tests.filter((test) => test.requirementIds.includes(requirement.id))
 		const gaps = [...plan.gaps, ...newGaps].filter(

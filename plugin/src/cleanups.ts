@@ -1,25 +1,18 @@
 import type { Store } from './store.ts'
 import { owedCleanups, settleCleanups } from './resets.ts'
-import { runResult } from './runs.ts'
-import { explorationStatus } from './explorers.ts'
+import { endLostHooks, leaseInUse, requestFactoryCleanups } from './leases.ts'
 
-const runningStates = ['starting', 'testing', 'recording', 'verifying', 'following']
-
-// A cleanup owed by a run or exploration that has ended is settled before the next run or exploration
-// starts on the workspace. A cleanup owed by a run that is started but not finished stays owed, and
-// the status names the command that settles it.
+// Settles what an ended test left. First the prepare hooks that have ended lose their processes. Then each
+// cleanup runs whose lease has fully ended. The settler checks the debt again in the write that takes it.
+// Last, Factory gets the cleanup of each Factory grant that has ended.
 export function settleEnded(store: Store) {
+	endLostHooks(store)
 	const ended = owedCleanups(store)
+		.filter((item) => !leaseInUse(store, item.leaseId))
 		.map((item) => item.id)
-		.filter((id) => {
-			if (runResult(store, id)) return true
-			try {
-				return !runningStates.includes(explorationStatus(store, id).state)
-			} catch {
-				return false
-			}
-		})
-	return ended.length ? settleCleanups(store, ended) : []
+	const failures = ended.length ? settleCleanups(store, ended) : []
+	requestFactoryCleanups(store)
+	return failures
 }
 
 export function owedLines(store: Store) {

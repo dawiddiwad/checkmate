@@ -1,7 +1,7 @@
 async function fetchModelCatalog(harness) {
 	const response = await fetch(`/settings/harness/models?harness=${encodeURIComponent(harness)}`)
 	const data = await response.json()
-	if (!response.ok) throw new Error(data.error || 'Could not load models. Try again.')
+	if (!response.ok) throw new Error(data.error || 'Could not load dolls. Try again.')
 	return data
 }
 
@@ -13,7 +13,8 @@ function showEffort(select, levels, identity, automatic, label) {
 	const current = select.dataset.model === undefined ? (select.dataset.savedEffort ?? '') : select.value
 	const chosen = select.dataset.model === undefined || select.dataset.model === identity ? current : ''
 	select.dataset.model = identity
-	select.parentElement.hidden = !levels.length
+	const field = select.closest('[data-effort-field]') ?? select.parentElement
+	field.hidden = !levels.length
 	select.disabled = !levels.length
 	select.replaceChildren(
 		newOption(automatic ? `${label} (${automatic})` : label, ''),
@@ -39,7 +40,7 @@ function modelCatalog(panel) {
 			const missing = models && selected && !found
 			note.hidden = !missing
 			note.textContent = missing
-				? 'This saved model is not in the current list. You can keep it or choose another.'
+				? 'This saved doll is not in the current list. You can keep it or choose another.'
 				: ''
 			const value = selected || (field.id === 'tester-model' ? panel.dataset.testerDefault : '')
 			const levels = modelEfforts(catalog, value)
@@ -49,16 +50,16 @@ function modelCatalog(panel) {
 	}
 	async function load() {
 		refresh.disabled = true
-		status.textContent = 'Loading models…'
+		status.textContent = 'Loading dolls…'
 		try {
 			catalog = await fetchModelCatalog(panel.dataset.modelCatalog)
 			const models = catalog.models
 			status.textContent = models.length
-				? `${models.length} models available. Use the filter to narrow the list.`
-				: 'No models found. Check the host settings and refresh.'
+				? `${models.length} dolls available. Use the filter to narrow the list.`
+				: 'No dolls found. Check the host settings and refresh.'
 			showModels()
 		} catch (error) {
-			status.textContent = error.message || 'Could not load models. Try again.'
+			status.textContent = error.message || 'Could not load dolls. Try again.'
 		} finally {
 			refresh.disabled = false
 		}
@@ -70,6 +71,19 @@ function modelCatalog(panel) {
 }
 
 const modelPanel = document.querySelector('[data-model-catalog]')
+const helpPanel = document.querySelector('[data-item-help]')
+
+function itemHelp(panel) {
+	const title = panel.querySelector('[data-item-help-title]')
+	const text = panel.querySelector('[data-item-help-text]')
+	const first = [title.textContent, text.textContent]
+	document.addEventListener('focusin', (event) => {
+		const row = event.target.closest?.('.e84-setup__row')
+		const help = row && document.getElementById(event.target.getAttribute('aria-describedby') ?? '')
+		title.textContent = help ? row.querySelector('.e84-setup__label').textContent : first[0]
+		text.textContent = help ? help.textContent.replace(/\s+/g, ' ').trim() : first[1]
+	})
+}
 
 export const testerModelState = new WeakMap()
 
@@ -80,7 +94,7 @@ function showTesterModels(details) {
 	for (const row of details.querySelectorAll('[data-tester-model-row]')) {
 		if (row.hidden) continue
 		const select = row.querySelector('[data-tester-model-select]')
-		setModelOptions(select, state.catalog?.models ?? [], query, 'Use workspace tester model')
+		setModelOptions(select, state.catalog?.models ?? [], query, 'Use workspace replicant doll')
 		const value = select.value || state.model || ''
 		const levels = modelEfforts(state.catalog, value)
 		const automatic =
@@ -133,7 +147,7 @@ export async function testerModelCount(details) {
 	try {
 		const response = await fetch(`/settings/harness/tester-count?${params}`)
 		const data = await response.json()
-		if (!response.ok) throw new Error(data.error || 'Could not load testers.')
+		if (!response.ok) throw new Error(data.error || 'Could not load replicants.')
 		if (sequence !== state.sequence) return
 		state.countError = false
 		state.model = data.model
@@ -156,7 +170,7 @@ export async function testerModelCount(details) {
 		}
 		state.countLoading = false
 		state.countError = true
-		details.querySelector('[data-tester-count-status]').textContent = error.message || 'Could not load testers.'
+		details.querySelector('[data-tester-count-status]').textContent = error.message || 'Could not load replicants.'
 	}
 }
 
@@ -172,16 +186,16 @@ async function loadTesterModels(details) {
 	const status = details.querySelector('[data-tester-model-status]')
 	const refresh = details.querySelector('[data-tester-model-refresh]')
 	refresh.disabled = true
-	status.textContent = 'Loading models…'
+	status.textContent = 'Loading dolls…'
 	try {
 		state.catalog = await fetchModelCatalog(details.dataset.harness)
 		showTesterModels(details)
 		const { models } = state.catalog
 		status.textContent = models.length
-			? `${models.length} models available.`
-			: 'No models found. Check the host settings and refresh.'
+			? `${models.length} dolls available.`
+			: 'No dolls found. Check the host settings and refresh.'
 	} catch (error) {
-		status.textContent = error.message || 'Could not load models. Try again.'
+		status.textContent = error.message || 'Could not load dolls. Try again.'
 	} finally {
 		state.loading = false
 		refresh.disabled = false
@@ -190,6 +204,7 @@ async function loadTesterModels(details) {
 
 export function attachModels() {
 	if (modelPanel) modelCatalog(modelPanel)
+	if (helpPanel) itemHelp(helpPanel)
 	document.addEventListener(
 		'toggle',
 		(event) => {
@@ -230,8 +245,8 @@ export function attachModels() {
 			event.stopImmediatePropagation()
 			details.open = true
 			details.querySelector('[data-tester-count-status]').textContent = state.countError
-				? 'Could not check the tester count. Refresh or reload before starting.'
-				: 'Wait for the tester count before starting.'
+				? 'Could not check the replicant count. Refresh or reload before starting.'
+				: 'Wait for the replicant count before starting.'
 		},
 		true
 	)

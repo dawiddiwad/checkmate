@@ -1,19 +1,33 @@
 import { actDialog, actKey, actionsKey } from './actions.js'
-import { bulkOptions, undo } from './bulk.js'
+import { bulkOptions } from './bulk.js'
 import { confirmDialog, confirmKey } from './confirm-dialog.js'
 import { choose, hideExtra, optionsNow, trapDrawerFocus } from './drawer.js'
-import { closeViewer, trapViewer, viewer } from './evidence-viewer.js'
+import { openerOf, trapViewer, viewer, viewerKey } from './evidence-viewer.js'
 import { findDialog, findKey, openFind } from './find.js'
 import { glyphHtml } from './format.js'
 import { fieldError } from './forms.js'
 import { pushLayer } from './layers.js'
 import { modifierKeys, moveOn } from './move-on.js'
-import { back, current, deeper, listRows, mark, rowsAt, step } from './navigation.js'
+import {
+	back,
+	current,
+	deeper,
+	foldOf,
+	jumpSection,
+	listRows,
+	mark,
+	openItem,
+	rowsAt,
+	sections,
+	step,
+	stepItem,
+} from './navigation.js'
 import { canChoose } from './navigator.js'
 import { pageForm, pageFormKey } from './page-form.js'
+import { recordKeys } from './records.js'
 import { body, chatPage, chatView, review, state } from './page-state.js'
 import { extend, toggleSelect } from './picks.js'
-import { setSay, showHints } from './status-bar.js'
+import { setSay, showHints, tell } from './status-bar.js'
 
 export const keysDialog = document.querySelector('[data-keys]')
 
@@ -26,14 +40,20 @@ function openKeys() {
 
 const arrows = (event) => event.key === 'ArrowUp' || event.key === 'ArrowDown'
 
-const down = (event) => (event.key === 'ArrowDown' ? 1 : -1)
+const rowKeys = (event) => arrows(event) || event.key === 'j' || event.key === 'k'
+
+const down = (event) => (event.key === 'ArrowDown' || event.key === 'j' ? 1 : -1)
+
+const plain = (event) => !event.shiftKey && !event.ctrlKey && !event.metaKey
+
+const editLink = () => document.querySelector('[data-edit-key]')
 
 export const keyTable = [
 	{
 		cap: '↑↓',
-		caps: ['↑', '↓'],
-		help: 'Move the highlight through the rows where you are: the plans, the navigator, the records, the files.',
-		test: (event) => arrows(event) && !event.shiftKey && rowsAt().length > 0,
+		caps: ['↑', '↓', 'J', 'K'],
+		help: 'Move the highlight through the rows where you are: the plans, the navigator, the records, the sections of a page, the files. The highlight crosses the section headings. J moves down and K moves up.',
+		test: (event) => rowKeys(event) && !event.shiftKey && rowsAt().length > 0,
 		run: (event) => step(down(event)),
 		hint: () =>
 			rowsAt().length > (state.level === 'detail' || state.level === 'viewer' ? 1 : 0)
@@ -55,32 +75,55 @@ export const keyTable = [
 	{
 		cap: '→',
 		caps: ['→', 'Enter'],
-		help: 'Go one step deeper: open the plan, enter the list, open the record, view the file. An area of rules expands.',
+		help: 'Go one step deeper: open the plan, enter the list, open the record. On a file of evidence, the first press shows its preview and the next press opens its full view. An area of rules or a section of a page expands. Enter on an open section collapses it.',
 		test: (event) => event.key === 'ArrowRight' || event.key === 'Enter',
 		run: deeper,
 		hint: () => {
 			const row = current()
 			if (!row) return null
 			if (state.level === 'nav') return row.getAttribute('aria-expanded') === 'false' ? 'expand' : 'enter list'
-			if (state.level === 'detail') return row.dataset.href ? 'view' : null
-			if (state.level === 'viewer') return null
-			if (row.classList.contains('is-many') || row.querySelector(':scope > .asks')) return 'options'
-			return row.dataset.href ? 'open' : null
+			if (state.level === 'detail')
+				return row.dataset.href ? ('preview' in row.dataset ? 'preview' : 'view') : null
+			if (state.level === 'viewer') return openerOf(row) ? 'full view' : null
+			if (row.classList.contains('is-many') || row.querySelector(':scope > .e84-row__options--asks'))
+				return 'options'
+			if (row.matches('[data-evidence]')) return openerOf(row) ? 'full view' : null
+			if (row.dataset.href) return 'open'
+			return foldOf(row) && !foldOf(row).open ? 'expand' : null
 		},
 	},
 	{
 		cap: '←',
 		caps: ['←', 'Esc'],
-		help: 'Go one step back: close the viewer, close the record, return to the navigator, return to the plans. An area collapses. Esc first clears a selection.',
+		help: 'Go one step back: from the full view of evidence to its preview, from the preview to the files of the record, close the record, return to the navigator, return to the plans. An area or a section collapses. Esc first clears a selection.',
 		test: (event) => event.key === 'ArrowLeft' || event.key === 'Escape',
 		run: back,
 		hint: () =>
-			(state.level === 'list' && review) ||
-			state.level === 'detail' ||
-			state.level === 'viewer' ||
-			body.dataset.back
-				? 'back'
-				: null,
+			state.level === 'list' && current() && foldOf(current())?.open
+				? 'collapse'
+				: (state.level === 'list' && review) ||
+					  state.level === 'detail' ||
+					  state.level === 'viewer' ||
+					  body.dataset.back
+					? 'back'
+					: null,
+	},
+	{
+		cap: '[ ]',
+		caps: ['[', ']'],
+		help: 'Go to the first row of the previous or next section: a group of the list, a part of the navigator, or a part of the plan page.',
+		test: (event) => (event.key === '[' || event.key === ']') && plain(event) && rowsAt().length > 0,
+		run: (event) => jumpSection(event.key === ']' ? 1 : -1),
+		hint: () =>
+			(state.level === 'list' || state.level === 'nav') && sections().starts.length > 1 ? 'sections' : null,
+	},
+	{
+		cap: 'N P',
+		caps: ['N', 'P'],
+		help: 'On an open item, open the next or previous item of its list. The list and its order stay the same.',
+		test: (event) => (event.key === 'n' || event.key === 'p') && plain(event),
+		run: (event) => stepItem(event.key === 'n' ? 1 : -1),
+		hint: () => (openItem() ? 'next item' : null),
 	},
 	{
 		caps: ['1', '2', '3', '…', '9'],
@@ -116,12 +159,12 @@ export const keyTable = [
 		hint: () => null,
 	},
 	{
-		cap: '0',
-		caps: ['0'],
-		help: 'Undo the last hand-over while its note shows. At other times 0 does nothing.',
-		test: (event) => event.key === '0',
-		run: undo,
-		hint: () => (document.querySelector('[data-undo]') ? 'undo' : null),
+		cap: 'E',
+		caps: ['E'],
+		help: 'Edit the record of the page: the plan, the request of a plan with no revision yet, or the target. The page shows the Edit button.',
+		test: (event) => event.key === 'e' && plain(event),
+		run: () => (editLink() ? location.assign(editLink().href) : tell('Nothing to edit here.')),
+		hint: () => null,
 	},
 	{
 		cap: '/',
@@ -141,6 +184,20 @@ export const keyTable = [
 	},
 ]
 
+const viewerTable = [
+	{ caps: ['↑', '↓', 'J', 'K', 'N', 'P'], help: 'Show the previous or next evidence of the page.' },
+	{ caps: ['←', 'Esc'], help: 'Close the full view. The highlight returns to the preview of the same file.' },
+	{ caps: ['PgUp', 'PgDn', 'Home', 'End'], help: 'Scroll the file.' },
+	{ caps: ['W'], help: 'Wrap the lines of a text file, or stop the wrap.' },
+	{ caps: ['+', '-', '0'], help: 'Zoom in, zoom out, or fit an image to the window.' },
+	{ caps: ['Space'], help: 'Play or pause a video.' },
+]
+
+export function viewerHints() {
+	const tool = { image: ['+ -', 'zoom'], text: ['W', 'wrap'], html: ['W', 'wrap'] }[viewer.dataset.kind]
+	return [['↑↓', 'files'], ['←', 'preview'], ...(tool ? [tool] : []), ['?', 'keys']]
+}
+
 const fieldTable = [
 	{ caps: ['Enter'], help: 'Send a one-line answer, a reason, or a name.' },
 	{ caps: ['Shift+Enter'], help: 'Start a new line.' },
@@ -150,13 +207,13 @@ const fieldTable = [
 ]
 
 function keyCaps(caps) {
-	return caps.map((cap) => `<kbd class="sc-key">${glyphHtml(cap)}</kbd>`).join('')
+	return caps.map((cap) => `<kbd class="e84-key">${glyphHtml(cap)}</kbd>`).join('')
 }
 
 function keysTable() {
 	const row = (entry) =>
-		`<tr><th scope="row"><span class="sc-keyset">${keyCaps(entry.caps)}</span></th><td>${entry.help}</td></tr>`
-	return `<table class="sc-table sc-keys-table">${keyTable.map(row).join('')}<tr><th scope="row" colspan="2" class="sc-keys-sub">In a text field</th></tr>${fieldTable.map(row).join('')}</table><p class="sc-note">Tab moves between the regions: the top bar, the navigator, the list, the record, and the status bar. Inside a region the arrows move. Each action also works with the mouse.</p>`
+		`<tr><th scope="row"><span class="e84-keyset">${keyCaps(entry.caps)}</span></th><td>${entry.help}</td></tr>`
+	return `<table class="e84-table e84-keys">${keyTable.map(row).join('')}<tr><th scope="row" colspan="2" class="e84-keys__sub">In the full view of evidence</th></tr>${viewerTable.map(row).join('')}<tr><th scope="row" colspan="2" class="e84-keys__sub">In a text field</th></tr>${fieldTable.map(row).join('')}<tr><th scope="row" colspan="2" class="e84-keys__sub">In an edit form and after an archive</th></tr>${recordKeys.map(row).join('')}</table><p class="e84-note">F1 to F10 press the keys of the bar at the bottom. Tab and Shift+Tab move between the regions: the navigator, the list, the record, and the status bar. The navigator and the list each keep one stop at the highlighted row, so Tab returns to the same row. Inside a region the arrows move. Each action also works with the mouse.</p>`
 }
 
 export function typingIn(target) {
@@ -170,6 +227,11 @@ function sendKey(event) {
 	if (!owner.reportValidity()) return true
 	if (owner.matches('[data-verdict-form]') && !owner.dataset.confirming) {
 		owner.querySelector('[data-choose] button')?.focus()
+		return true
+	}
+	const asks = owner.querySelector('button[data-ask-title]')
+	if (asks) {
+		asks.click()
 		return true
 	}
 	owner.requestSubmit(owner.dataset.confirming ? owner.querySelector('[data-confirm-submit]') : undefined)
@@ -196,13 +258,25 @@ function fieldKey(event) {
 	}
 }
 
+function functionKey(event) {
+	const match = /^F(\d{1,2})$/.exec(event.key)
+	if (!match || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false
+	const key = document.querySelector(`[data-fkey="${match[1]}"]`)
+	if (!key) return false
+	event.preventDefault()
+	key.click()
+	return true
+}
+
 export function attachKeyboard() {
 	document.querySelector('[data-keys-table]').innerHTML = keysTable()
+	document.addEventListener('keydown', (event) => functionKey(event), true)
 	document.addEventListener('keydown', (event) => {
-		if (trapViewer(event)) return
-		if (viewer && !viewer.hidden) {
-			if (event.key === 'Escape' && closeViewer()) event.preventDefault()
-			return
+		if (!keysDialog.open && trapViewer(event)) return
+		if (viewer && !viewer.hidden && !keysDialog.open) {
+			if (event.key !== '?') return viewerKey(event)
+			event.preventDefault()
+			return openKeys()
 		}
 		if (confirmDialog.open) return confirmKey(event)
 		if (!actDialog() && !findDialog.open && !keysDialog.open && trapDrawerFocus(event)) return
@@ -248,7 +322,7 @@ export function attachKeyboard() {
 			return
 		if (!inRecords && (event.key === 'Enter' || event.key === ' ')) return
 		const leavesFold = fold && event.key === 'ArrowLeft'
-		if (!inRecords && !leavesFold && /^Arrow/.test(event.key) && target.closest?.('form, details, .menu-list'))
+		if (!inRecords && !leavesFold && /^Arrow/.test(event.key) && target.closest?.('form, details, .e84-menu__list'))
 			return
 		const entry = keyTable.find((each) => each.test(event))
 		if (!entry) return

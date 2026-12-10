@@ -20,10 +20,10 @@ plugin/src/cli.ts        argument parsing, command table, compact and JSON outpu
 plugin/src/index.ts      public exports for cli/
 plugin/bin/checkmate.ts  development entry: imports cli.ts main
 plugin/dist/checkmate.js generated bundle (esbuild) of plugin/bin/checkmate.ts. Committed. Skills run it.
-cli/                     npm package @xoxoai/checkmate: delegate and every core command
+cli/                     npm package @xoxoai/checkmate: every core command
 ```
 
-Remove `plugin/src/files.ts`, `plugin/src/stages.ts`, `plugin/src/launcher.ts` (moves to `cli/src/launcher.ts`), and the
+Remove `plugin/src/files.ts`, `plugin/src/stages.ts`, `plugin/src/launcher.ts` (moved to `cli/src/launcher.ts`, and later back), and the
 toolkit-1 schemas that no longer apply. Remove JSON-file code paths completely. No compatibility code.
 
 ## Coding rules

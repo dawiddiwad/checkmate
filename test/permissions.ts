@@ -71,7 +71,7 @@ export function seedHistory(
 	explorationId: string,
 	who: string,
 	commands: string[],
-	by = 'dawid',
+	by = 'qa-lead',
 	decision = 'allow'
 ) {
 	const reading = openStore(workspace)
@@ -85,7 +85,7 @@ export function seedHistory(
 				suggestions: [],
 				cwd: '/work/app',
 			})
-			decidePermission(reading, by, { askerId: explorationId, requestId: made.id, decision }, () => {})
+			decidePermission(reading, by, { askerId: explorationId, requestId: made.id, decision })
 		}
 	} finally {
 		closeStore(reading)

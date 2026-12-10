@@ -45,7 +45,7 @@ function type(schema: Schema, file: string): string {
 			)
 			.join('\n')}\n}`
 	if (schema.type === 'integer') return 'number'
-	return schema.type!
+	return schema.type ?? 'unknown'
 }
 let text = ''
 for (const file of files) {

@@ -59,7 +59,7 @@ const things: Record<string, string> = {
 
 export function askerName(item: Permission) {
 	if (item.fromRequest) return `Chat message ${item.askerId}`
-	if (item.tester) return `Tester ${item.who}`
+	if (item.tester) return `Replicant ${item.who}`
 	if (item.who.startsWith('record-')) return `The recorder of ${item.who.slice('record-'.length)}`
 	return `Step ${item.who}`
 }
@@ -115,7 +115,7 @@ export function choicesOf(item: Permission): Choice[] {
 	const rule = item.rule
 	const chat = item.fromRequest
 	const scope = chat ? 'chat' : 'test'
-	const everyone = chat ? 'later messages in this chat using the same harness' : 'any tester of this run'
+	const everyone = chat ? 'later messages in this chat using the same harness' : 'any replicant of this run'
 	const where = chat ? `message ${run}` : `run ${run}`
 	const ends = chat ? 'The rule applies only to this chat.' : 'The rule ends with the run.'
 	return [
@@ -172,16 +172,16 @@ function stopChoice(item: Permission): Choice {
 		}
 	return {
 		decision: 'stop',
-		label: item.tester ? `Stop tester ${item.who}…` : 'Stop the run…',
+		label: item.tester ? `Stop replicant ${item.who}…` : 'Stop the run…',
 		ask: {
-			title: item.tester ? `Stop tester ${item.who}?` : 'Stop the run?',
+			title: item.tester ? `Stop replicant ${item.who}?` : 'Stop the run?',
 			text: item.tester
-				? `Checkmate denies this call and ends tester ${item.who}. The other testers go on.`
+				? `Checkmate denies this call and ends replicant ${item.who}. The other replicants go on.`
 				: `Checkmate denies this call and stops the whole run ${run}.`,
-			yes: item.tester ? `Stop tester ${item.who}` : 'Stop the run',
+			yes: item.tester ? `Stop replicant ${item.who}` : 'Stop the run',
 		},
 		text: item.tester
-			? `Answers no and ends tester ${item.who}. The other testers go on. You confirm first.`
+			? `Answers no and ends replicant ${item.who}. The other replicants go on. You confirm first.`
 			: `Answers no and stops the whole run ${run}. You confirm first.`,
 	}
 }
@@ -196,15 +196,15 @@ export function hidden(name: string, value: string) {
 
 export function rowOptions(context: Context, item: Permission, returnTo: string) {
 	return html`<div
-		class="sc-c-opts asks"
+		class="e84-row__options e84-row__options--asks"
 		aria-label="Options"
 		title="${plural(optionCount(item), 'option')}. Open the request to see them."
 	>
-		<form method="post" action="${recordPath(item)}" class="sc-opt-form">
+		<form method="post" action="${recordPath(item)}" class="e84-option-form">
 			${hidden('csrf', context.csrf)}${hidden('return', returnTo)}${hidden('decision', 'allow')}
 			${optionButton({ n: 1, label: 'Allow once' })}
 		</form>
-		<span class="sc-c-more" aria-hidden="true">${glyph('→')} more</span>
+		<span class="e84-row__more" aria-hidden="true">${glyph('→')} more</span>
 	</div>`
 }
 
@@ -222,7 +222,7 @@ export function optionOf(context: Context, item: Permission, from: string | null
 	const ask = choice.ask
 		? { 'data-ask-title': choice.ask.title, 'data-ask-text': choice.ask.text, 'data-ask-yes': choice.ask.yes }
 		: {}
-	return html`<form method="post" action="${recordPath(item)}" class="sc-opt-form">
+	return html`<form method="post" action="${recordPath(item)}" class="e84-option-form">
 		${hidden('csrf', context.csrf)}${from ? hidden('from', from) : ''}${hidden('decision', choice.decision)}
 		${optionButton({ n, label: choice.label, attrs: ask })}
 	</form>`
@@ -254,8 +254,11 @@ export function asked(item: Permission) {
 		.map((key) => input[key])
 		.find((value) => typeof value === 'string')
 	const block = (label: string, text: string) =>
-		html`<p class="sc-label">${label}</p>
-			<pre class="sc-code" tabindex="0">${text}</pre>`
+		html`<div class="e84-perm__label">${label}</div>
+			<div class="e84-code">
+				<div class="e84-code__bar"><span>${item.tool}</span></div>
+				<pre class="e84-code__pre" tabindex="0">${text}</pre>
+			</div>`
 	if (typeof input.command === 'string') return block('Command', input.command)
 	if (typeof path === 'string') {
 		const body =
@@ -264,9 +267,7 @@ export function asked(item: Permission) {
 				: item.tool === 'Edit' || item.tool === 'MultiEdit' || item.tool === 'NotebookEdit'
 					? block('Change', cut(edits(input)))
 					: ''
-		return html`<p class="sc-label">File</p>
-			<pre class="sc-code" tabindex="0">${path}</pre>
-			${body}`
+		return html`${block('File', path)} ${body}`
 	}
 	return block('Input', JSON.stringify(item.input, null, 2))
 }
@@ -274,7 +275,7 @@ export function asked(item: Permission) {
 export function rulesLines(rules: ForceRule[], scope = 'test') {
 	return rules.map(
 		(rule) =>
-			html`<p class="sc-help" data-key="rule:${rule.requestId}">
+			html`<p class="e84-field__help" data-key="rule:${rule.requestId}">
 				Allowed for this ${scope}:
 				${rule.kind === 'allow-tool' ? `every ${rule.rule} call` : html`<code>${rule.rule}</code>`}, set by
 				${rule.setBy} ${ago(rule.at)}.
@@ -341,14 +342,14 @@ export function permissionHistory(store: Store, explorationId: string, params: U
 		count: all.length,
 		open: params.has('requests') || all.some((item) => !item.decision),
 		listRegion: true,
-		body: html`<div class="sc-list" role="listbox" aria-label="Permission requests of ${explorationId}" data-list>
+		body: html`<div class="e84-list" role="listbox" aria-label="Permission requests of ${explorationId}" data-list>
 				${rows}
 			</div>
 			${
 				last > 1
-					? html`<nav class="sc-pager" aria-label="Pages of permission requests">
+					? html`<nav class="e84-pager" aria-label="Pages of permission requests">
 							${page > 1 ? link(page - 1, '‹ Newer', 'prev') : ''}
-							<span class="sc-pager-at">Page ${page} of ${last}</span>
+							<span class="e84-pager__at">Page ${page} of ${last}</span>
 							${page < last ? link(page + 1, 'Older ›', 'next') : ''}
 						</nav>`
 					: ''
@@ -356,7 +357,7 @@ export function permissionHistory(store: Store, explorationId: string, params: U
 	})
 }
 
-function decisionPill(item: Permission) {
+export function decisionPill(item: Permission) {
 	const kind = item.decision!.kind
 	const look: Record<string, [string, string]> = {
 		allow: ['Allowed', 'allowed'],

@@ -82,7 +82,7 @@
 			"minimum": 1
 		},
 		"completion": {
-			"enum": ["completed", "interrupted", "operational_error"]
+			"enum": ["completed", "completed_with_errors", "interrupted", "operational_error"]
 		},
 		"completionCause": {
 			"enum": ["deadline", "host_stopped", "tool_unavailable", null]
@@ -138,6 +138,9 @@
 								"checkKind": {
 									"enum": ["deterministic", "agent_observation"]
 								},
+								"stepId": {
+									"$ref": "identifier.schema.json"
+								},
 								"result": {
 									"enum": ["passed", "failed", "inconclusive", "not_checked"]
 								},
@@ -177,6 +180,28 @@
 						},
 						"minItems": 0,
 						"uniqueItems": true
+					},
+					"steps": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"stepId": {
+									"$ref": "identifier.schema.json"
+								},
+								"outcome": {
+									"enum": ["passed", "failed", "inconclusive", "blocked", "not_run", "error"]
+								},
+								"reason": {
+									"type": ["string", "null"]
+								},
+								"environment": {
+									"$ref": "#/definitions/environment"
+								}
+							},
+							"required": ["stepId", "outcome", "reason", "environment"],
+							"additionalProperties": false
+						}
 					}
 				},
 				"required": ["testId", "outcome", "reason", "assertions"],
@@ -346,6 +371,12 @@
 					"size": {
 						"type": "integer",
 						"minimum": 0
+					},
+					"stepId": {
+						"$ref": "identifier.schema.json"
+					},
+					"environment": {
+						"$ref": "#/definitions/environment"
 					}
 				},
 				"required": ["id", "testId", "assertionId", "kind", "name", "mediaType", "sha256", "size"],
@@ -436,5 +467,31 @@
 		"cleanup",
 		"coverage"
 	],
-	"additionalProperties": false
+	"additionalProperties": false,
+	"definitions": {
+		"environment": {
+			"type": "object",
+			"properties": {
+				"targetId": {
+					"$ref": "identifier.schema.json"
+				},
+				"targetRevision": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"targetSha256": {
+					"type": "string",
+					"pattern": "^[0-9a-f]{64}$"
+				},
+				"instanceId": {
+					"$ref": "identifier.schema.json"
+				},
+				"build": {
+					"$ref": "build.schema.json"
+				}
+			},
+			"required": ["targetId", "targetRevision", "targetSha256", "instanceId", "build"],
+			"additionalProperties": false
+		}
+	}
 }

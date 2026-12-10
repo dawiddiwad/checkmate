@@ -1,38 +1,50 @@
-.sc-confirm {
+.e84-scrim {
+	background: repeating-linear-gradient(45deg, var(--rule-faint) 0 1px, var(--clear) 1px 4px);
+	padding: var(--space-7) var(--space-6);
+	display: flex;
+	justify-content: center;
+}
+.e84-dialog {
+	position: relative;
+	width: 560px;
+	max-width: calc(100% - 2 * var(--space-6));
+	border: var(--frame-double) var(--amber);
+	background: var(--glass);
+	padding: var(--pad-dialog) var(--space-5) var(--space-4);
+	box-shadow: var(--block-shadow);
+	text-shadow: var(--glow-amber);
+}
+dialog.e84-dialog {
+	position: fixed;
+}
+.e84-dialog[open],
+div.e84-dialog {
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-3);
-	width: 440px;
-	max-width: calc(100vw - var(--space-6));
-	padding: var(--space-5);
-	background: var(--surface);
-	border: var(--hairline) solid var(--edge);
-	color: var(--ink);
 }
-.sc-confirm:not([open]) {
-	display: none;
+.e84-dialog--danger {
+	border-color: var(--flare);
 }
-.sc-confirm::backdrop {
-	background: var(--scrim);
+.e84-dialog--danger > .e84-frame__title {
+	color: var(--fail);
 }
-.sc-confirm h2 {
-	font: 600 17px/22px var(--font-sans);
-	letter-spacing: 0;
+.e84-dialog__text {
+	text-transform: none;
 }
-.sc-confirm p {
-	font: 400 14px/20px var(--font-sans);
-	color: var(--muted);
-}
-.sc-confirm-foot {
+.e84-dialog__actions {
 	display: flex;
 	flex-wrap: wrap;
+	gap: var(--space-5);
 	justify-content: flex-end;
-	gap: var(--space-3);
-	padding-top: var(--space-2);
 }
-.sc-confirm.is-act {
-	width: 560px;
+.e84-dialog--keys {
+	width: 760px;
+	max-height: calc(100vh - 2 * var(--space-7));
 }
-.sc-confirm .sc-fold {
-	margin: 0;
+.e84-dialog__scroll {
+	min-height: 0;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ember) var(--glass);
 }

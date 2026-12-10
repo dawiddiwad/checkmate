@@ -30,7 +30,7 @@ export const examples: Array<[string, Html | string]> = [
 			${railRow({ target: 'rule:R1', href: '#', id: 'R1', text: 'A coupon applies before tax', end: cells, current: false, focusable: false, kind: 'rule', level: 2, area: 'Coupons' })}
 			${railRow({ target: 'rule:R2', href: '#', id: 'R2', text: 'Hidden rule of a closed area', end: cells, current: false, focusable: false, kind: 'rule', level: 2, area: 'Coupons', hidden: true })}`,
 			builds: html`${railRow({ target: 'build:build-3', href: '#', id: 'B3', text: 'build-3', end: railCount({ value: 4 }), current: false, focusable: false })}`,
-			links: html`${railRow({ target: 'testers', href: '#', id: '', text: 'Testers now', end: railCount({ value: '4 min', waitsOnYou: true, title: 'Paused' }), current: false, focusable: false, kind: 'link' })}`,
+			links: html`${railRow({ target: 'testers', href: '#', id: '', text: 'Replicants now', end: railCount({ value: '4 min', waitsOnYou: true, title: 'Paused' }), current: false, focusable: false, kind: 'link' })}`,
 		}),
 	],
 ]

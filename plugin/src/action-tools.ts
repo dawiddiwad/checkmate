@@ -1,17 +1,19 @@
-import { delegate, type Stage } from '../../cli/src/launcher.ts'
 import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { defaultActor, requestOfEnv } from './actor.ts'
 import { actionInput, actionRecovery, dispatchAction, type ActionName } from './actions.ts'
 import { actionOfTool, toolName } from './tool-names.ts'
 import type { Actions } from './types.ts'
-import { Refusal, refused } from './contracts.ts'
+import { Refusal, refused, requireCondition } from './contracts.ts'
 import { explorationStatus } from './explorers.ts'
 import { settleEnded } from './cleanups.ts'
-import { selectedHarness } from './pi.ts'
-import { ruleTokens, testerRulesText, workspaceEnv } from './settings.ts'
-import { pluginRoot, type Env } from './sessions.ts'
+import { guardWrites, liveClaim, readWait, settleWork, startDeferredRunners } from './work.ts'
+import { decisionCommands } from './oracle.ts'
+import { requestQaWork, requestedQaWork } from './qa-work.ts'
+import { checkmateScript, pluginRoot, type Env } from './sessions.ts'
 import {
+	authorizeBeforeEffects,
 	busyReason,
 	closeStore,
 	isBusy,
@@ -41,6 +43,7 @@ const roles: Record<string, ActionName[]> = {
 	probe: ['show_target', 'record_finding'],
 	explorer: [],
 	clerk: [],
+	oracle: ['oracle_command'],
 }
 
 const workerWrites = new Set<ActionName>([
@@ -53,13 +56,70 @@ const workerWrites = new Set<ActionName>([
 	'finish_run',
 ])
 
+const workActions = new Set<ActionName>([
+	'list_work',
+	'show_work',
+	'next_work',
+	'claim_work',
+	'report_work',
+	'finish_work',
+	'fail_work',
+	'cancel_work',
+	'lease_resource',
+	'release_resource',
+	'list_leases',
+])
+
 function allowed(name: ActionName, env: Env) {
 	const role = env.CHECKMATE_TOOL_ROLE
+	if (name === 'oracle_command') return role === 'oracle'
+	if (workActions.has(name)) return false
 	return role === undefined ? !workerWrites.has(name) : (roles[role] ?? []).includes(name)
 }
 
 export function childActionTools(role: string) {
 	return roles[role] ?? []
+}
+
+const oracleReads = [
+	'inbox',
+	'status',
+	'log',
+	'plan request',
+	'plan show',
+	'plan pending',
+	'run show',
+	'explore show',
+	'explore permissions',
+	'claim list',
+]
+
+function runOracleCommand(store: Store, argv: string[], env: Env) {
+	const { body, claim } = liveClaim(store, env.CHECKMATE_WORK ?? '')
+	requireCondition(
+		claim.kind === 'builtin' && Object.hasOwn(decisionCommands, body.type),
+		'This tool needs a built-in Oracle claim.'
+	)
+	const name = ['inbox', 'status', 'log'].includes(argv[0]) ? argv[0] : argv.slice(0, 2).join(' ')
+	requireCondition(
+		oracleReads.includes(name) || decisionCommands[body.type].includes(name),
+		`The Oracle for ${body.type} cannot run ${name}.`
+	)
+	requireCondition(!argv.some((word) => /^--workspace(?:=|$)/.test(word)), 'The Oracle tool uses its own workspace.')
+	requireCondition(!argv.some((word) => /^--actor(?:=|$)/.test(word)), `Record this decision as ${claim.consumer}.`)
+	const result = spawnSync(
+		process.execPath,
+		[checkmateScript(), ...argv.filter((word) => word !== '--json'), '--json'],
+		{
+			cwd: store.workspace,
+			env: { ...env, CHECKMATE_ACTOR: claim.consumer, CLAUDE_PROJECT_DIR: undefined },
+			encoding: 'utf8',
+			timeout: 15_000,
+			maxBuffer: 8 * 1024 * 1024,
+		}
+	)
+	if (result.error) throw result.error
+	return JSON.parse(result.stdout)
 }
 
 type Schema = { $ref?: string; description?: string; properties?: Record<string, Schema> }
@@ -130,6 +190,10 @@ const stepsStarted: NextAction = {
 	action: 'tester_steps_started',
 	instruction: `Dispatch these actions with the Agent tool. Then call ${call('tester_steps_started', 'explorationId', 'names')} with the names that you started.`,
 }
+const leaseWait = (seconds: number): NextAction => ({
+	action: 'next_tester_steps',
+	instruction: `The test waits for a lease. Start no agent. Wait ${seconds} seconds, then call ${call('next_tester_steps', 'explorationId')} again. ${untilFinished}`,
+})
 const finished: NextAction = {
 	action: 'test_status',
 	instruction: `The exploration is finished. Call ${call('test_status', 'explorationId', 'report')} with report true.`,
@@ -153,8 +217,15 @@ function hostReply(store: Store, name: ActionName, reply: Reply): Reply | undefi
 	let next: NextAction | undefined
 	let data = reply.data
 	if (name === 'next_tester_steps' && done) {
-		const [first] = reply.data.actions as Array<{ action: string }>
-		next = first.action === 'finished' ? finished : first.action === 'wait' ? stepDone : stepsStarted
+		const [first] = reply.data.actions as Array<{ action: string; retryAfterSeconds?: number }>
+		next =
+			first.action === 'finished'
+				? finished
+				: first.retryAfterSeconds !== undefined
+					? leaseWait(first.retryAfterSeconds)
+					: first.action === 'wait'
+						? stepDone
+						: stepsStarted
 	} else if (name === 'tester_steps_started' && done) next = stepDone
 	else if (name === 'tester_step_done' && done) {
 		const { event, state, ...rest } = reply.data
@@ -180,28 +251,18 @@ export function actionOutput(reply: Reply) {
 	return { ...envelope, ...data }
 }
 
-async function startWorker(
-	workspace: string,
-	env: Env,
-	allowedTools: string[],
-	stage: Stage,
-	subject: string
-): Promise<Reply> {
-	try {
-		const { status, reasons, data, operation, usageWarning, costUsd, costPartial, observedModels, modelFallback } =
-			await delegate(workspace, stage, subject, {
-				env,
-				allowedTools,
-				nativeTools: true,
-			})
-		return {
-			status,
-			subject,
-			reasons,
-			data: { ...data, operation, usageWarning, costUsd, costPartial, observedModels, modelFallback },
+// Waits for the end of a work without blocking the event loop.
+async function waitForWork(workspace: string, workId: string, seconds: number): Promise<Reply> {
+	const clock = { until: Date.now() + seconds * 1000 }
+	for (;;) {
+		const store = openStore(workspace)
+		try {
+			const reply = readWait(store, workId, seconds, clock)
+			if (reply) return reply
+		} finally {
+			closeStore(store)
 		}
-	} catch (error) {
-		return refused('rejected', subject, error)
+		await new Promise((resolve) => setTimeout(resolve, 500))
 	}
 }
 
@@ -210,7 +271,7 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 	if (!allowed(name, env) || !actionToolDefinitions(env).some((definition) => definition.name === tool))
 		return actionOutput(
 			actionRecovery(
-				workerWrites.has(name) && env.CHECKMATE_TOOL_ROLE === undefined ? 'delegate_work' : name,
+				workerWrites.has(name) && env.CHECKMATE_TOOL_ROLE === undefined ? 'request_work' : name,
 				refused(
 					'rejected',
 					tool,
@@ -218,7 +279,7 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 						'prohibited',
 						'This tool is unavailable in this Checkmate role.',
 						workerWrites.has(name)
-							? 'Start the assigned Checkmate worker for this stage.'
+							? 'Request the QA work of this stage.'
 							: 'Choose a tool that is exposed to this session.'
 					)
 				)
@@ -239,17 +300,38 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 				actionRecovery(name, refused('rejected', tool, Error(`This session is assigned to test ${test}.`)))
 			)
 		const parsed = actionInput(name, input)
-		store = readActions.includes(name) ? openReadOnlyStore(workspace) : openStore(workspace)
+		store = readActions.includes(name)
+			? openReadOnlyStore(workspace)
+			: openStore(workspace, env.CHECKMATE_WORK !== undefined)
 		store.via = requestOfEnv(env)
-		if (name === 'delegate_work') {
-			const request = parsed as NonNullable<Actions['delegate_work']>
-			const harness = selectedHarness(workspaceEnv(store, env))
-			const tools = harness === 'claude' ? ruleTokens(testerRulesText(store, harness)) : []
+		if (!readActions.includes(name)) guardWrites(store, env)
+		if (name === 'oracle_command')
+			return runOracleCommand(store, (parsed as NonNullable<Actions['oracle_command']>).argv, env)
+		if (name === 'request_work') {
+			const { waitSeconds, workId: earlier, ...request } = parsed as NonNullable<Actions['request_work']>
+			const requested = earlier
+				? requestedQaWork(store, earlier, request.type, request.subject)
+				: requestQaWork(
+						store,
+						defaultActor(workspace, env),
+						{ ...request, allow: [], claudeArgs: [], nativeTools: true },
+						env
+					)
 			closeStore(store)
 			store = undefined
-			return actionOutput(
-				actionRecovery(name, await startWorker(workspace, env, tools, request.stage, request.subject))
-			)
+			const { workId, recorded, route } = requested.data as { workId: string; recorded: boolean; route: string }
+			const builtin = route === 'builtin'
+			const waited = await waitForWork(workspace, workId, waitSeconds ?? (builtin ? 3600 : 0))
+			// The request of a work for another consumer is a handoff. It is not the result of the stage.
+			const reply: Reply =
+				waited.status === 'running' && !builtin
+					? {
+							...waited,
+							reasons: [`Work ${workId} waits for the ${route} consumer. Checkmate does not run it.`],
+							hint: 'Report the handoff and the work ID. Then stop.',
+						}
+					: waited
+			return actionOutput(actionRecovery(name, { ...reply, data: { ...reply.data, workId, recorded, route } }))
 		}
 		if (name === 'test_status') {
 			const { explorationId, waitSeconds } = parsed as NonNullable<Actions['test_status']>
@@ -268,22 +350,20 @@ export async function callActionTool(tool: string, input: unknown, workspace: st
 					)
 			}
 		}
-		if (name === 'begin_run' || name === 'start_test') settleEnded(store)
+		if (name === 'begin_run' || name === 'start_test') {
+			const { planId, runId } = parsed as { planId?: string; runId?: string }
+			authorizeBeforeEffects(store, {
+				command: name === 'begin_run' ? 'run begin' : 'explore start',
+				subject: runId ?? planId ?? name,
+			})
+			settleEnded(store)
+			settleWork(store)
+		}
 		const reply = dispatchAction(store, name, parsed as NonNullable<Actions[typeof name]>, {
 			actor: defaultActor(workspace, env),
 			env,
 		})
-		if (name === 'answer_gap' && reply.status === 'completed' && reply.data.decisionId) {
-			const harness = selectedHarness(workspaceEnv(store, env))
-			const tools = harness === 'claude' ? ruleTokens(testerRulesText(store, harness)) : []
-			closeStore(store)
-			store = undefined
-			const revision = await startWorker(workspace, env, tools, 'revise', reply.subject)
-			return actionOutput({
-				...reply,
-				data: { ...reply.data, revision: actionOutput(actionRecovery('delegate_work', revision)) },
-			})
-		}
+		if (!readActions.includes(name)) startDeferredRunners(store, env)
 		const hosted = hostReply(store, name, reply)
 		return actionOutput(hosted ?? actionRecovery(name, reply))
 	} catch (error) {

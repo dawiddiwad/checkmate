@@ -6,6 +6,7 @@ import { targetRevision } from './targets.ts'
 import type { Approval } from './plans.ts'
 import type { ApprovalLabel } from './views.ts'
 import { requireChoice, requireCondition, revisionReference } from './contracts.ts'
+import { testAssertions } from './contracts.ts'
 import { planApproval, planRevision } from './plans.ts'
 import {
 	outcomeCounts,
@@ -39,7 +40,16 @@ export type RunReport = {
 	planApproval: { state: ApprovalLabel; latest: Approval | null }
 	plan: Pick<
 		Plan,
-		'planId' | 'revision' | 'objective' | 'requirements' | 'tests' | 'gaps' | 'decisions' | 'assumptions'
+		| 'planId'
+		| 'revision'
+		| 'objective'
+		| 'title'
+		| 'references'
+		| 'requirements'
+		| 'tests'
+		| 'gaps'
+		| 'decisions'
+		| 'assumptions'
 	>
 	inline: Record<string, { image?: string; text?: string }>
 	retest: ReturnType<typeof retestVerdicts>
@@ -281,6 +291,7 @@ function runDocument(report: RunReport): Report {
 			rows: [
 				['Run', result.runId],
 				['Objective', plan.objective],
+				...(plan.references ?? []).map((reference) => ['Reference', reference]),
 				['Application build', result.applicationBuild],
 				['Data', `${report.data.kind}${report.data.policy ? `. Policy: ${report.data.policy}` : ''}`],
 				['Plan', `${result.plan.planId}@${result.plan.revision}`],
@@ -328,12 +339,39 @@ function runDocument(report: RunReport): Report {
 					pairs(planned.get(test.testId)?.metadata),
 				]),
 		},
+		...(plan.tests.some((test) => test.steps?.length)
+			? ([
+					{ heading: 'Steps' },
+					{
+						table: ['Test', 'Step', 'Body', 'Account role', 'Status', 'Environment', 'Reason'],
+						rows: plan.tests.flatMap((test) =>
+							(test.steps ?? []).map((step) => {
+								const record = result.tests
+									.find(({ testId }) => testId === test.id)
+									?.steps?.find(({ stepId }) => stepId === step.id)
+								const env = record?.environment
+								return [
+									test.id,
+									step.id,
+									step.body,
+									step.accountRole?.label ?? none,
+									record?.outcome ?? 'not_run',
+									env
+										? `${env.targetId}@${env.targetRevision}/${env.instanceId} (${env.build})`
+										: none,
+									record?.reason ?? none,
+								]
+							})
+						),
+					},
+				] as Block[])
+			: []),
 		{ heading: 'Assertions' },
 		{
 			table: ['Assertion', 'Result', 'Check kind', 'Check', 'Observed', 'Reason', 'Evidence'],
 			rows: result.tests.flatMap((test) =>
 				test.assertions.map((assertion) => [
-					`${test.testId}.${assertion.assertionId}`,
+					[test.testId, assertion.stepId, assertion.assertionId].filter(Boolean).join('.'),
 					assertion.result,
 					assertion.checkKind,
 					assertion.check,
@@ -403,7 +441,7 @@ function runDocument(report: RunReport): Report {
 	else {
 		blocks.push({
 			evidence: result.evidence.map((entry) => ({
-				label: entry.assertionId ? `${entry.testId}.${entry.assertionId}` : entry.testId,
+				label: [entry.testId, entry.stepId, entry.assertionId].filter(Boolean).join('.'),
 				name: entry.name,
 				mediaType: entry.mediaType,
 				size: entry.size,
@@ -411,15 +449,18 @@ function runDocument(report: RunReport): Report {
 			})),
 		})
 		blocks.push({
-			table: ['Evidence', 'Assertion', 'Kind', 'Name', 'Media type', 'Size', 'SHA-256'],
+			table: ['Evidence', 'Assertion', 'Kind', 'Name', 'Media type', 'Size', 'SHA-256', 'Environment'],
 			rows: result.evidence.map((entry) => [
 				entry.id,
-				entry.assertionId ? `${entry.testId}.${entry.assertionId}` : entry.testId,
+				[entry.testId, entry.stepId, entry.assertionId].filter(Boolean).join('.'),
 				entry.kind,
 				entry.name,
 				entry.mediaType,
 				String(entry.size),
 				entry.sha256,
+				entry.environment
+					? `${entry.environment.targetId}@${entry.environment.targetRevision}/${entry.environment.instanceId} (${entry.environment.build})`
+					: none,
 			]),
 		})
 	}
@@ -459,6 +500,7 @@ function planReport(plan: Plan, sha256: string): Report {
 				['Previous revision', plan.previousRevision === null ? none : String(plan.previousRevision)],
 				['Target', `${plan.target.targetId}@${plan.target.revision}`],
 				['Objective', plan.objective],
+				...(plan.references ?? []).map((reference) => ['Reference', reference]),
 				['Plan digest', sha256],
 			],
 		},
@@ -475,15 +517,15 @@ function planReport(plan: Plan, sha256: string): Report {
 		},
 		{ heading: 'Tests' },
 		{
-			table: ['Test', 'Title', 'Readiness', 'Requirements', 'Depends on', 'Preconditions', 'Action', 'Metadata'],
+			table: ['Test', 'Title', 'Readiness', 'Requirements', 'Depends on', 'Steps', 'Body', 'Metadata'],
 			rows: plan.tests.map((test) => [
 				test.id,
 				test.title,
 				test.readiness,
 				join(test.requirementIds),
 				join(test.dependsOn),
-				join(test.preconditions),
-				test.action,
+				join((test.steps ?? []).map(({ id, body }) => `${id} ${body}`)),
+				test.body,
 				pairs(test.metadata),
 			]),
 		},
@@ -491,7 +533,11 @@ function planReport(plan: Plan, sha256: string): Report {
 		{
 			table: ['Assertion', 'Check kind', 'Check'],
 			rows: plan.tests.flatMap((test) =>
-				test.assertions.map((assertion) => [`${test.id}.${assertion.id}`, assertion.checkKind, assertion.check])
+				testAssertions(test).map((assertion) => [
+					[test.id, assertion.stepId, assertion.id].filter(Boolean).join('.'),
+					assertion.checkKind,
+					assertion.check,
+				])
 			),
 		},
 		{ heading: 'Gaps' },
@@ -585,18 +631,35 @@ function junitStatus(report: RunReport, test: Result['tests'][number]) {
 		.filter((finding) => finding.testIds.includes(test.testId))
 		.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }))
 	const defect = findings.find((finding) => finding.type === 'defect')
-	const text = findings.map((finding) =>
-		[
-			`${finding.id} ${finding.type} ${finding.severity}: ${finding.title}`,
-			`Expected: ${finding.expected}`,
-			`Observed: ${finding.observed}`,
-			'Reproduction:',
-			...finding.reproduction.map((step, i) => `${i + 1}. ${step}`),
-		].join('\n')
-	)
+	const failed = test.assertions
+		.filter(({ result }) => result === 'failed')
+		.flatMap((assertion) =>
+			assertion.stepId
+				? [
+						`Step ${assertion.stepId}, assertion ${assertion.assertionId}: ${assertion.observed ?? assertion.reason ?? assertion.check}`,
+					]
+				: []
+		)
+	const text = [
+		...failed,
+		...findings.map((finding) =>
+			[
+				`${finding.id} ${finding.type} ${finding.severity}: ${finding.title}`,
+				`Expected: ${finding.expected}`,
+				`Observed: ${finding.observed}`,
+				'Reproduction:',
+				...finding.reproduction.map((step, i) => `${i + 1}. ${step}`),
+			].join('\n')
+		),
+	]
 	return xmlTag(
 		'failure',
-		{ type: defect?.type ?? 'failed', message: defect?.title ?? reason },
+		{
+			type: defect?.type ?? 'failed',
+			message: unpassed?.stepId
+				? `Step ${unpassed.stepId}: ${defect?.title ?? reason}`
+				: (defect?.title ?? reason),
+		},
 		xmlText(text.join('\n\n') || reason)
 	)
 }
@@ -618,10 +681,18 @@ function junit(report: RunReport) {
 		skipped: count('blocked', 'not_run') + notSelected.length,
 		time: (Date.parse(result.finishedAt) - Date.parse(result.startedAt)) / 1000,
 	}
-	const properties = (planned: RunReport['plan']['tests'][number]) =>
+	const properties = (planned: RunReport['plan']['tests'][number], test?: Result['tests'][number]) =>
 		xmlProperties([
 			['title', planned.title],
 			['requirements', planned.requirementIds.join(',')],
+			...(planned.steps ?? []).flatMap((step): Array<[string, string]> => [
+				[`step.${step.id}`, step.body],
+				[`step.${step.id}.status`, test?.steps?.find(({ stepId }) => stepId === step.id)?.outcome ?? 'not_run'],
+				...(step.assertions ?? []).map((assertion): [string, string] => [
+					`step.${step.id}.assertion.${assertion.id}`,
+					assertion.check,
+				]),
+			]),
 			...Object.entries(planned.metadata ?? {}).map(([key, value]): [string, string | number | boolean] => [
 				`metadata.${key}`,
 				value,
@@ -632,7 +703,7 @@ function junit(report: RunReport) {
 		return xmlTag(
 			'testcase',
 			{ classname: plan.planId, name: planned.id, time: report.times[test.testId] ?? 0 },
-			properties(planned) + junitStatus(report, test)
+			properties(planned, test) + junitStatus(report, test)
 		)
 	})
 	const skippedCases = notSelected.map((planned) =>
@@ -658,6 +729,10 @@ function junit(report: RunReport) {
 			['target', `${result.target.targetId}@${result.target.revision}`],
 			['completion', result.completion],
 			['coverage', result.coverage.status],
+			...(plan.references ?? []).map((reference, index): [string, string] => [
+				`reference.${index + 1}`,
+				reference,
+			]),
 			...report.retest.flatMap((item): Array<[string, string]> => {
 				const name = `retest.${item.runId}/${item.findingId}`
 				return [
@@ -701,7 +776,8 @@ export function runReport(store: Store, runId: string): RunReport {
 	requireCondition(finished, `Run ${runId} has no result. Finish it before you export it.`)
 	const state = resultAcceptance(store, run.row, finished.sha256)
 	const approval = planApproval(store, run.plan, run.row.plan_sha256)
-	const { planId, revision, objective, requirements, tests, gaps, decisions, assumptions } = run.plan
+	const { planId, revision, objective, title, references, requirements, tests, gaps, decisions, assumptions } =
+		run.plan
 	const inline: RunReport['inline'] = {}
 	for (const entry of finished.result.evidence) {
 		const image = inlineImages.includes(entry.mediaType) && entry.size <= maxInlineImage
@@ -721,7 +797,7 @@ export function runReport(store: Store, runId: string): RunReport {
 		sha256: finished.sha256,
 		acceptance: { state: approvalLabel(state), latest: state.latest },
 		planApproval: { state: approvalLabel(approval), latest: approval.latest },
-		plan: { planId, revision, objective, requirements, tests, gaps, decisions, assumptions },
+		plan: { planId, revision, objective, title, references, requirements, tests, gaps, decisions, assumptions },
 		inline,
 		retest: retestVerdicts(run, runOutcomes(store, runId), runAssertions(store, runId)),
 		times: testTimes(store, runId),
@@ -732,7 +808,7 @@ function testTimes(store: Store, runId: string) {
 	const rows = all<{ test_id: string; first: string; closed: string }>(
 		store,
 		`SELECT o.test_id, coalesce(min(a.recorded_at), o.recorded_at) AS first, o.recorded_at AS closed
-		FROM outcomes o LEFT JOIN assertion_results a ON a.run_id = o.run_id AND a.test_id = o.test_id
+		FROM current_outcomes o LEFT JOIN assertion_results a USING (run_id, test_id, attempt)
 		WHERE o.run_id = ? GROUP BY o.test_id`,
 		runId
 	)
@@ -764,6 +840,7 @@ export function exportExploration(store: Store, explorationId: string, format: s
 		`Level ${report.level ?? '-'}, ${report.explorerCount ?? 0} explorers, model ${report.model ?? '-'}, verifier ${report.verifier ?? '-'}.`,
 		'',
 		`Goal: ${report.charter.goal}`,
+		...(report.charter.references ?? []).map((reference) => `- Reference: ${mdCell(reference)}`),
 		'',
 		'## Claims',
 		'',
@@ -783,6 +860,22 @@ export function exportExploration(store: Store, explorationId: string, format: s
 				)
 			: ['None.']),
 		'',
+		...(report.observationEntries.length
+			? ['## Observations', '', ...report.observationEntries.map((entry) => `- ${entry.id}: ${entry.saw}`), '']
+			: []),
+		...(report.unchecked.length
+			? ['## Unchecked', '', ...report.unchecked.map((reason) => `- ${reason}`), '']
+			: []),
+		...(report.notes.some((entry) => entry.area !== 'Unchecked')
+			? [
+					'## Notes',
+					'',
+					...report.notes
+						.filter((entry) => entry.area !== 'Unchecked')
+						.map((entry) => `- ${entry.id}: ${entry.text}`),
+					'',
+				]
+			: []),
 		'## Explorers',
 		'',
 		...report.explorers.map(

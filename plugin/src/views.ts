@@ -1,14 +1,26 @@
-import type { Harness } from './pi.ts'
+import { environmentReference } from './test-environment.ts'
+import type { QaType } from './qa-work.ts'
 import type { Plan, Result } from './types.ts'
+import { archived } from './record-state.ts'
+import { testAssertions } from './contracts.ts'
 import type { Store } from './store.ts'
-import type { Charter, ExplorationEvent } from './explorations.ts'
+import type { ExplorationEvent } from './explorations.ts'
 import type { Evidence, Row } from './journal.ts'
 import type { ModelCost } from './costs.ts'
 import { noModelCost, noRunUsage, planCosts, planExplorationCosts, runUsages } from './costs.ts'
-import { explorationStatus, followCount, running as alive, startOf, stopOf, stopPending } from './explorers.ts'
+import {
+	explorationStatus,
+	followCount,
+	knownAnswersOn,
+	running as alive,
+	startOf,
+	stopOf,
+	stopPending,
+} from './explorers.ts'
 import { exploration, explorationEvents } from './explorations.ts'
 import {
 	buildOrder,
+	criteriaOnBuild,
 	criterionCounts,
 	explorationRow,
 	factoryStates,
@@ -22,15 +34,20 @@ import {
 import { all, canonical, digest, one } from './store.ts'
 import { requireChoice, requireCondition, shellWord, uncoveredRequirements, unverifiedAssertions } from './contracts.ts'
 import { openPermissions } from './permissions.ts'
+import { latestWork } from './work.ts'
+import { defectsOutsideFix, fixWorks } from './factory-work.ts'
+import { acceptWait, answerWait, approveWait, triageWait } from './oracle.ts'
 import {
 	approvalState,
 	dependencyBlock,
+	gapAnswerCommand,
 	latestApproval,
 	planApproval,
 	planChanges,
 	planRequest,
 	planRevision,
 	planRunGaps,
+	openPlanGaps,
 	deferredPrerequisites,
 	finalizedResults,
 	openDefects,
@@ -44,23 +61,25 @@ import {
 	resultAcceptance,
 	runAssertions,
 	runClock,
+	evidenceSummary,
+	runStepOutcomes,
+	uncheckedReason,
 	runEvidence,
-	isVerdict,
 	verdictFindings,
 	runGaps,
 	runOutcomes,
-	runOverlapWarnings,
 	retestVerdicts,
 	runResult,
 	runState,
 } from './runs.ts'
 import type { RunRow } from './runs.ts'
-import { findInstance, instanceList, targetRevision } from './targets.ts'
+import { instanceList, targetRevision } from './targets.ts'
 import { findingsRunId } from './findingsRun.ts'
+import { buildWait, planMode } from './plan-mode.ts'
+import { cleanRules, latestPlanBuild, promotedRevision } from './promotion.ts'
 import { owedLines } from './cleanups.ts'
 import { dataSummary } from './resets.ts'
 import { planRules, rulesLine } from './rules.ts'
-import { workspaceHarness } from './settings.ts'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -87,20 +106,32 @@ export function approvalLabel(state: ApprovalState): ApprovalLabel {
 	return state.policy === 'required' ? 'pending' : 'not_required'
 }
 
-function latestRevisions(store: Store) {
+function latestRevisionRows(store: Store, planIds?: string[]) {
 	return all<RevisionRow>(
 		store,
 		`SELECT p.plan_id, p.revision, p.sha256, p.body, o.at, o.actor FROM latest_plans p
-		JOIN operations o ON o.id = p.operation_id ORDER BY p.plan_id`
-	).map((row) => ({ ...row, plan: JSON.parse(row.body) as Plan }))
+		JOIN operations o ON o.id = p.operation_id
+		WHERE (? IS NULL OR p.plan_id IN (SELECT value FROM json_each(?))) ORDER BY p.plan_id`,
+		planIds ? JSON.stringify(planIds) : null,
+		planIds ? JSON.stringify(planIds) : null
+	)
+}
+
+function parsedRevision(row: RevisionRow) {
+	return { ...row, plan: JSON.parse(row.body) as Plan }
+}
+
+function latestRevisions(store: Store) {
+	return latestRevisionRows(store).map(parsedRevision)
 }
 
 function requestedPlans(store: Store) {
 	return all<{ plan_id: string; target_id: string; target_revision: number; body: string; at: string }>(
 		store,
-		`SELECT r.plan_id, r.target_id, r.target_revision, r.body, o.at FROM plan_requests r
+		`SELECT r.plan_id, r.target_id, r.target_revision, r.body, o.at FROM current_plan_requests r
 		JOIN operations o ON o.id = r.operation_id
-		WHERE NOT EXISTS (SELECT 1 FROM plan_revisions p WHERE p.plan_id = r.plan_id) ORDER BY r.plan_id`
+		WHERE r.plan_id NOT IN (SELECT record_id FROM archived_records WHERE kind = 'plan')
+		AND NOT EXISTS (SELECT 1 FROM plan_revisions p WHERE p.plan_id = r.plan_id) ORDER BY r.plan_id`
 	).map((row) => ({
 		planId: row.plan_id,
 		target: `${row.target_id}@${row.target_revision}`,
@@ -115,105 +146,274 @@ function planSummary(plan: Plan) {
 	return `${plan.tests.length} tests: ${count('ready')} ready, ${count('blocked')} blocked, ${count('deferred')} deferred; ${open} open gaps`
 }
 
-export function inbox(store: Store) {
+type PlanRow = ReturnType<typeof latestRevisions>[number]
+
+export type WaitCategory = 'gaps' | 'plans' | 'results' | 'claims'
+export const waitCategories: WaitCategory[] = ['gaps', 'plans', 'results', 'claims']
+
+function planWaits(
+	store: Store,
+	planId: string,
+	row: PlanRow | undefined,
+	explored: boolean,
+	categories: ReadonlySet<WaitCategory>
+) {
+	return {
+		gaps: categories.has('gaps') ? gapWaits(store, planId, row, explored) : [],
+		plans: categories.has('plans') ? approveWaits(store, planId, row) : [],
+		results: categories.has('results') && row ? resultWaits(store, row) : [],
+		claims: categories.has('claims') ? claimWaits(store, planId, explored) : [],
+	}
+}
+
+function gapWaits(store: Store, planId: string, row: PlanRow | undefined, explored: boolean) {
 	const pending = new Set(
-		all<{ plan_id: string; gap_id: string }>(
+		all<{ gap_id: string }>(
 			store,
-			'SELECT plan_id, gap_id FROM decisions WHERE applied_revision IS NULL'
-		).map((row) => `${row.plan_id}:${row.gap_id}`)
+			'SELECT gap_id FROM decisions WHERE plan_id = ? AND applied_revision IS NULL AND invalidated_revision IS NULL',
+			planId
+		).map((decision) => decision.gap_id)
 	)
-	const revisions = latestRevisions(store)
-	const gaps = revisions.flatMap((row) => [
-		...row.plan.gaps
-			.filter((gap) => gap.status === 'open' && !pending.has(`${row.plan_id}:${gap.id}`))
-			.map((gap) => ({
-				planId: row.plan_id,
-				revision: row.revision,
-				gapId: gap.id,
-				question: gap.question,
-				severity: gap.severity,
-				since: row.at,
-				runId: null as string | null,
-				explorationId: null as string | null,
-			})),
-		...planRunGaps(store, row.plan_id)
-			.filter((item) => !item.adopted)
-			.map((item) => ({
-				planId: row.plan_id,
-				revision: row.revision,
-				gapId: item.gap.id,
-				question: item.gap.question,
-				severity: item.gap.severity,
-				since: item.at,
-				runId: item.runId as string | null,
-				explorationId: null as string | null,
-			})),
-	])
-	const explored = exploredPlans(store)
-	const questions = explored.flatMap((planId) =>
-		mergedQuestions(store, planId)
-			.filter((question) => question.answer === null)
-			.map((question) => ({
-				planId,
-				revision: null as number | null,
-				gapId: question.id,
-				question: question.question,
-				severity: (question.blocking ? 'blocking' : 'non_blocking') as 'blocking' | 'non_blocking',
-				since: question.at,
-				runId: null as string | null,
-				explorationId: question.explorationId as string | null,
-			}))
+	const planGaps = row
+		? [
+				...row.plan.gaps
+					.filter((gap) => gap.status === 'open' && !pending.has(gap.id))
+					.map((gap) => ({
+						planId,
+						revision: row.revision as number | null,
+						gapId: gap.id,
+						question: gap.question,
+						severity: gap.severity,
+						since: row.at,
+						runId: null as string | null,
+						explorationId: null as string | null,
+						key: answerWait(planId, gap.id, gap).key,
+					})),
+				...planRunGaps(store, planId)
+					.filter((item) => !item.adopted)
+					.map((item) => ({
+						planId,
+						revision: row.revision as number | null,
+						gapId: item.gap.id,
+						question: item.gap.question,
+						severity: item.gap.severity,
+						since: item.at,
+						runId: item.runId as string | null,
+						explorationId: null as string | null,
+						key: answerWait(planId, item.gap.id, item.gap).key,
+					})),
+			]
+		: []
+	const questions = explored
+		? mergedQuestions(store, planId)
+				.filter((question) => question.answer === null)
+				.map((question) => ({
+					planId,
+					revision: null as number | null,
+					gapId: question.id,
+					question: question.question,
+					severity: (question.blocking ? 'blocking' : 'non_blocking') as 'blocking' | 'non_blocking',
+					since: question.at,
+					runId: null as string | null,
+					explorationId: question.explorationId as string | null,
+					key: answerWait(planId, question.id).key,
+				}))
+		: []
+	return [...planGaps, ...questions]
+}
+
+function claimWaits(store: Store, planId: string, explored: boolean) {
+	return explored
+		? mergedClaims(store, planId)
+				.filter((claim) => claim.open && oracleStates.includes(claim.state))
+				.map((claim) => ({
+					planId,
+					claimId: claim.id,
+					explorationId: claim.explorationId,
+					state: claim.state,
+					severity: claim.severity,
+					title: claim.title,
+					reason: claim.reason,
+					key: triageWait(planId, claim.id).key,
+				}))
+		: []
+}
+
+function approveWaits(store: Store, planId: string, row: PlanRow | undefined) {
+	return row && approvalLabel(planApproval(store, row.plan, row.sha256)) === 'pending'
+		? [
+				{
+					planId,
+					revision: row.revision,
+					sha256: row.sha256,
+					approval: 'pending' as const,
+					since: row.at,
+					summary: planSummary(row.plan),
+					key: approveWait(planId, row.revision, row.sha256).key,
+				},
+			]
+		: []
+}
+
+function undecidedRuns(store: Store, planId: string) {
+	return all<RunRow & { coverage: string; sha256: string }>(
+		store,
+		`SELECT r.*, s.coverage, s.sha256 FROM runs r JOIN results s ON s.run_id = r.run_id
+		WHERE r.plan_id = ? AND s.sha256 IS NOT (SELECT a.subject_sha256 FROM approvals a
+			WHERE a.subject_kind = 'result' AND a.subject_id = r.run_id ORDER BY a.rowid DESC LIMIT 1)
+		ORDER BY r.rowid`,
+		planId
 	)
-	const allGaps = [...gaps.map((gap) => ({ ...gap, revision: gap.revision as number | null })), ...questions].sort(
-		bySince
-	)
-	const claims = explored.flatMap((planId) =>
-		mergedClaims(store, planId)
-			.filter((claim) => claim.open && oracleStates.includes(claim.state))
-			.map((claim) => ({
-				planId,
-				claimId: claim.id,
-				explorationId: claim.explorationId,
-				state: claim.state,
-				severity: claim.severity,
-				title: claim.title,
-				reason: claim.reason,
-			}))
-	)
-	const plans = revisions
-		.map((row) => ({ row, approval: approvalLabel(planApproval(store, row.plan, row.sha256)) }))
-		.filter(({ approval }) => approval === 'pending' || approval === 'rejected')
-		.map(({ row, approval }) => ({
-			planId: row.plan_id,
-			revision: row.revision,
-			sha256: row.sha256,
-			approval,
-			since: row.at,
-			summary: `${approval === 'rejected' ? 'Rejected. Change the plan. ' : ''}${planSummary(row.plan)}`,
-		}))
-		.sort(bySince)
-	const results = revisions.flatMap((row) => {
-		const runs = runList(store, { planId: row.plan_id })
-		const record = planRecord(store, row.plan)
-		const waited = new Set([...record.supplied, ...record.defects.map((item) => item.runId)])
-		return runs
-			.filter((run) => waited.has(run.runId) && run.acceptance === 'pending')
-			.map((run) => {
-				const result = record.results.find((item) => item.runId === run.runId)!
-				return {
-					runId: run.runId,
-					planId: run.planId,
-					revision: run.revision,
-					build: run.build,
-					counts: selectedCounts(result),
-					coverage: run.coverage!,
-					sha256: run.sha256!,
-					since: result.finishedAt,
-				}
-			})
-	})
-	const requests = requestedPlans(store).filter((request) => !explored.includes(request.planId))
-	return { gaps: allGaps, plans, results, claims, requests: requests.sort(bySince) }
+}
+
+function resultWaits(store: Store, row: PlanRow) {
+	const undecided = undecidedRuns(store, row.plan_id)
+	if (!undecided.length) return []
+	const record = planRecord(store, row.plan)
+	const waited = new Set([...record.supplied, ...record.defects.map((item) => item.runId)])
+	return undecided
+		.filter((run) => waited.has(run.run_id))
+		.filter((run) => approvalLabel(resultAcceptance(store, run, run.sha256)) === 'pending')
+		.map((run) => {
+			const result = record.results.find((item) => item.runId === run.run_id)!
+			return {
+				runId: run.run_id,
+				planId: run.plan_id,
+				revision: run.plan_revision,
+				build: run.application_build,
+				counts: selectedCounts(result),
+				coverage: run.coverage,
+				sha256: run.sha256,
+				since: result.finishedAt,
+				key: acceptWait(run.run_id).key,
+			}
+		})
+}
+
+export type WaitProblem = { planId: string | null; reason: string }
+
+function reasonOf(error: unknown) {
+	return error instanceof Error ? error.message : String(error)
+}
+
+// The waits of each plan, or with a scope only the waits of its categories of its plans.
+export function oracleWaits(store: Store, scope?: ReadonlyMap<string, ReadonlySet<WaitCategory>>) {
+	type Waits = ReturnType<typeof planWaits>
+	const found: Waits = { gaps: [], plans: [], results: [], claims: [] }
+	const problems: WaitProblem[] = []
+	const every = new Set(waitCategories)
+	try {
+		const revisions = new Map(
+			latestRevisionRows(store, scope && [...scope.keys()]).map((row) => [row.plan_id, row])
+		)
+		const explored = new Set(exploredPlans(store, scope && [...scope.keys()]))
+		const planIds = scope ? [...scope.keys()] : [...new Set([...revisions.keys(), ...explored])]
+		for (const planId of planIds.sort()) {
+			try {
+				const row = revisions.get(planId)
+				const waits = planWaits(
+					store,
+					planId,
+					row && parsedRevision(row),
+					explored.has(planId),
+					scope?.get(planId) ?? every
+				)
+				found.gaps.push(...waits.gaps)
+				found.plans.push(...waits.plans)
+				found.results.push(...waits.results)
+				found.claims.push(...waits.claims)
+			} catch (error) {
+				problems.push({ planId, reason: reasonOf(error) })
+			}
+		}
+	} catch (error) {
+		problems.push({ planId: null, reason: reasonOf(error) })
+	}
+	return {
+		gaps: found.gaps.sort(bySince),
+		plans: found.plans.sort(bySince),
+		results: found.results,
+		claims: found.claims,
+		problems,
+	}
+}
+
+export type InboxWork = {
+	workId: string
+	state: 'requested' | 'claimed' | 'failed' | 'expired'
+	claim: { consumer: string; kind: string; expiresAt: string } | null
+	failure: { by: string | null; reasons: string[] } | null
+}
+
+function shownWork(store: Store, type: string, key: string): InboxWork | null {
+	const work = latestWork(store, { type, key })
+	if (!work || work.state === 'result' || (work.state === 'cancelled' && !work.failure) || work.waitEnded) return null
+	const claim = work.claim && {
+		consumer: work.claim.consumer,
+		kind: work.claim.kind,
+		expiresAt: work.claim.expiresAt,
+	}
+	return {
+		workId: work.workId,
+		state: work.state === 'cancelled' ? 'failed' : work.state,
+		claim,
+		failure: work.failure,
+	}
+}
+
+function openRequests(store: Store, problems: WaitProblem[]) {
+	try {
+		const explored = exploredPlans(store)
+		return requestedPlans(store)
+			.filter((request) => !explored.includes(request.planId))
+			.sort(bySince)
+	} catch (error) {
+		problems.push({ planId: null, reason: `The plan requests cannot be read. ${reasonOf(error)}` })
+		return []
+	}
+}
+
+export function inbox(store: Store) {
+	const waits = oracleWaits(store)
+	const problems = [...waits.problems]
+	for (const { plan_id, gap_id, id, invalidated_revision } of all<{
+		plan_id: string
+		gap_id: string
+		id: string
+		invalidated_revision: number
+	}>(
+		store,
+		'SELECT plan_id, gap_id, id, invalidated_revision FROM decisions WHERE invalidated_revision IS NOT NULL ORDER BY rowid'
+	))
+		problems.push({
+			planId: plan_id,
+			reason: `Decision ${id} on ${gap_id} was invalidated by revision ${invalidated_revision}.`,
+		})
+	const withWork = <T extends { key: string; planId: string }>(type: string, items: T[], name: (item: T) => string) =>
+		items.flatMap((item) => {
+			try {
+				const work = shownWork(store, type, item.key)
+				if (work) return [{ ...item, work }]
+				problems.push({
+					planId: item.planId,
+					reason: `${name(item)} has no oracle work. The next change of plan ${item.planId} requests it.`,
+				})
+			} catch (error) {
+				problems.push({
+					planId: item.planId,
+					reason: `${name(item)} has oracle work that cannot be read. ${reasonOf(error)}`,
+				})
+			}
+			return []
+		})
+	return {
+		gaps: withWork('oracle.answer', waits.gaps, (gap) => `Question ${gap.gapId}`),
+		plans: withWork('oracle.approve', waits.plans, (plan) => `Plan ${plan.planId}@${plan.revision}`),
+		results: withWork('oracle.accept', waits.results, (result) => `Result ${result.runId}`),
+		claims: withWork('oracle.triage', waits.claims, (claim) => `Claim ${claim.claimId}`),
+		requests: openRequests(store, problems),
+		problems,
+	}
 }
 
 function selectedCounts(result: Result) {
@@ -231,35 +431,37 @@ function testCounts(plan: Plan) {
 
 export function planList(store: Store): PlanListRow[] {
 	const costs = planCosts(store)
-	const drafted = latestRevisions(store).map((row): PlanListRow => {
-		const open = [
-			...row.plan.gaps.filter((gap) => gap.status === 'open'),
-			...planRunGaps(store, row.plan_id)
-				.filter((item) => !item.adopted)
-				.map((item) => item.gap),
-		]
-		return {
-			...(costs.get(row.plan_id) ?? noModelCost),
-			planId: row.plan_id,
-			status: 'drafted',
-			revision: row.revision,
-			sha256: row.sha256,
-			since: row.at,
-			openGaps: open.map((gap) => gap.id),
-			openBlockingGaps: open.filter((gap) => gap.severity === 'blocking').map((gap) => gap.id),
-			tests: testCounts(row.plan),
-			approval: approvalLabel(planApproval(store, row.plan, row.sha256)),
-			blocked: row.plan.tests.flatMap((test) =>
-				test.dependsOn
-					.filter((dependency) => dependency.includes(':'))
-					.flatMap((dependency) => {
-						const cause = dependencyBlock(store, dependency, null)
-						return cause ? [{ testId: test.id, dependency, cause }] : []
-					})
-			),
-			loop: loopOf(store, row.plan_id),
-		}
-	})
+	const drafted = latestRevisions(store)
+		.filter((row) => !archived(store, { kind: 'plan', id: row.plan_id }))
+		.map((row): PlanListRow => {
+			const open = [
+				...row.plan.gaps.filter((gap) => gap.status === 'open'),
+				...planRunGaps(store, row.plan_id)
+					.filter((item) => !item.adopted)
+					.map((item) => item.gap),
+			]
+			return {
+				...(costs.get(row.plan_id) ?? noModelCost),
+				planId: row.plan_id,
+				status: 'drafted',
+				revision: row.revision,
+				sha256: row.sha256,
+				since: row.at,
+				openGaps: open.map((gap) => gap.id),
+				openBlockingGaps: open.filter((gap) => gap.severity === 'blocking').map((gap) => gap.id),
+				tests: testCounts(row.plan),
+				approval: approvalLabel(planApproval(store, row.plan, row.sha256)),
+				blocked: row.plan.tests.flatMap((test) =>
+					test.dependsOn
+						.filter((dependency) => dependency.includes(':'))
+						.flatMap((dependency) => {
+							const cause = dependencyBlock(store, dependency, null)
+							return cause ? [{ testId: test.id, dependency, cause }] : []
+						})
+				),
+				loop: loopOf(store, row.plan_id),
+			}
+		})
 	const requested = requestedPlans(store).map((request): PlanListRow => ({
 		...(costs.get(request.planId) ?? noModelCost),
 		planId: request.planId,
@@ -295,7 +497,7 @@ export function planDetail(store: Store, planId: string, revision: number | null
 		latest.plan.revision === selected.plan.revision
 			? all<{ id: string; gap_id: string; kind: string; value: string; actor: string; rationale: string }>(
 					store,
-					'SELECT id, gap_id, kind, value, actor, rationale FROM decisions WHERE plan_id = ? AND applied_revision IS NULL ORDER BY rowid',
+					'SELECT id, gap_id, kind, value, actor, rationale FROM decisions WHERE plan_id = ? AND applied_revision IS NULL AND invalidated_revision IS NULL ORDER BY rowid',
 					planId
 				).map((row) => ({
 					id: row.id,
@@ -312,13 +514,13 @@ export function planDetail(store: Store, planId: string, revision: number | null
 		latestRevision: latest.plan.revision,
 		sha256: selected.sha256,
 		approval: { state: approvalLabel(approval), policy: approval.policy, latest: approval.latest },
-		plannedFrom:
-			(
-				JSON.parse(
-					one<{ body: string }>(store, 'SELECT body FROM plan_requests WHERE plan_id = ?', planId)!.body
-				) as { context?: { sources?: string[] } }
-			).context?.sources ?? [],
+		plannedFrom: selected.plan.context?.sources ?? planRequest(store, planId).request.context?.sources ?? [],
 		pendingDecisions: pending,
+		invalidatedDecisions: all<{ id: string; gap_id: string; invalidated_revision: number }>(
+			store,
+			'SELECT id, gap_id, invalidated_revision FROM decisions WHERE plan_id = ? AND invalidated_revision IS NOT NULL ORDER BY rowid',
+			planId
+		).map(({ id, gap_id, invalidated_revision }) => ({ id, gapId: gap_id, revision: invalidated_revision })),
 		legacyChecks: legacyChecks(store.workspace, selected.plan),
 		plan: selected.plan,
 		runs: runList(store, { planId }).map((run) => ({
@@ -372,16 +574,22 @@ export type LoopState =
 	| 'exploring'
 	| 'needs_triage'
 	| 'ready_to_test'
-export type Role = 'planner' | 'oracle' | 'qa' | 'factory' | 'none'
-export const roles = ['planner', 'oracle', 'qa', 'factory', 'none'] as const
+	| 'needs_build'
+	| 'ready_to_promote'
+export type Role = 'oracle' | 'qa' | 'factory' | 'none'
+export const roles = ['oracle', 'qa', 'factory', 'none'] as const
 
-export function exploredPlans(store: Store) {
-	return all<{ plan_id: string }>(store, 'SELECT DISTINCT plan_id FROM explorations ORDER BY plan_id').map(
-		(row) => row.plan_id
-	)
+export function exploredPlans(store: Store, planIds?: string[]) {
+	return all<{ plan_id: string }>(
+		store,
+		`SELECT DISTINCT plan_id FROM explorations
+		WHERE ? IS NULL OR plan_id IN (SELECT value FROM json_each(?)) ORDER BY plan_id`,
+		planIds ? JSON.stringify(planIds) : null,
+		planIds ? JSON.stringify(planIds) : null
+	).map((row) => row.plan_id)
 }
 
-const runningExploration = ['starting', 'testing', 'recording', 'verifying', 'following']
+export const runningExploration = ['starting', 'testing', 'recording', 'verifying', 'following']
 
 function mergedUpTo(events: ExplorationEvent[]) {
 	if (events.find((item) => item.step === 'done')?.status !== 'completed') return 0
@@ -729,13 +937,17 @@ function foundEntries(
 const overlaid: LoopState[] = ['needs_plan', 'ready_to_run', 'nothing_to_run', 'needs_retest', 'passed', 'accepted']
 
 function planDataSummary(store: Store, planId: string) {
-	const row = one<{ target_id: string }>(store, 'SELECT target_id FROM plan_requests WHERE plan_id = ?', planId)
+	const row = one<{ target_id: string }>(
+		store,
+		'SELECT target_id FROM current_plan_requests WHERE plan_id = ?',
+		planId
+	)
 	if (!row) return dataSummary(store.workspace, null)
 	return dataSummary(store.workspace, targetRevision(store, row.target_id).profile.reset)
 }
 
-export function planStatus(store: Store, planId: string, harness = workspaceHarness(store)) {
-	const { follows, followActions, ...status } = loopStatus(store, planId, harness)
+export function planStatus(store: Store, planId: string) {
+	const { follows, followActions, ...status } = loopStatus(store, planId)
 	const next = [...follows, ...status.next]
 	const active = status.explorations.find((item) => runningExploration.includes(item.state))
 	const running = Boolean(active)
@@ -781,9 +993,8 @@ export function planStatus(store: Store, planId: string, harness = workspaceHarn
 	}
 }
 
-function loopStatus(store: Store, planId: string, harness: Harness) {
-	const base = checkStatus(store, planId, harness)
-	const explorations = all<{ exploration_id: string }>(
+export function explorationStates(store: Store, planId: string) {
+	return all<{ exploration_id: string }>(
 		store,
 		'SELECT exploration_id FROM explorations WHERE plan_id = ? ORDER BY rowid',
 		planId
@@ -797,21 +1008,15 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 			...(status.paused ? { paused: status.paused } : {}),
 		}
 	})
-	const latestBuild = base.revision === null ? buildOrder(store, planId).at(-1)?.build : undefined
+}
+
+type ExplorationState = ReturnType<typeof explorationStates>[number]
+
+export function planFollowActions(store: Store, explorations: ExplorationState[], latestBuild: string | undefined) {
 	const followSources = explorations.filter((item) => latestBuild === undefined || item.build === latestBuild)
-	const knownAnswers = new Set<string>()
-	if (latestBuild !== undefined) {
-		for (const { explorationId } of followSources) {
-			const { knownAnswerIds } = JSON.parse(explorationRow(store, explorationId).charter) as Charter
-			if (!knownAnswerIds?.length) continue
-			const events = explorationEvents(store, explorationId)
-			if (events.find((event) => event.step === 'done')?.status !== 'completed') continue
-			const launch = startOf(events)
-			if (!launch || launch.explorers <= 0) continue
-			for (const id of knownAnswerIds) knownAnswers.add(id)
-		}
-	}
-	const followActions = explorations.map((item) => {
+	const knownAnswers =
+		latestBuild === undefined ? new Set<string>() : knownAnswersOn(store, explorations, latestBuild)
+	return explorations.map((item) => {
 		const eligibleCount = startOf(explorationEvents(store, item.explorationId))
 			? followCount(store, item.explorationId)
 			: 0
@@ -829,6 +1034,62 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 			text: `${amount(count, 'unused answer')} of ${item.explorationId}: checkmate explore follow ${item.explorationId}`,
 		}
 	})
+}
+
+export function answerCommand(planId: string, questionId = '<questionId>') {
+	return gapAnswerCommand(planId, questionId)
+}
+
+function testCommand(store: Store, planId: string, build: string, testedExplorationId: string | undefined) {
+	const target = planRequest(store, planId).target.profile.targetId
+	const instances = instanceList(store, target).filter((instance) => !instance.retired)
+	const testedInstance = testedExplorationId && explorationRow(store, testedExplorationId).instance_id
+	const instance =
+		instances.length === 1
+			? ''
+			: ` --instance ${testedInstance && instances.some((item) => item.instanceId === testedInstance) ? testedInstance : '<instanceId>'}`
+	return `checkmate test ${planId} --build ${shellWord(build)}${instance} --allow Read --allow Bash`
+}
+
+type Base = ReturnType<typeof checkStatus>
+
+function overlaidInLoop(base: Base) {
+	if (overlaid.includes(base.state) || base.state === 'awaits_acceptance') return true
+	if (base.state === 'needs_answers')
+		return base.approval !== 'pending' && !base.gaps.some((gap) => gap.severity === 'blocking')
+	return false
+}
+
+function exploredLoop(
+	store: Store,
+	planId: string,
+	revision: number,
+	clean: ReturnType<typeof cleanRules>,
+	explorations: ExplorationState[],
+	answers: boolean
+) {
+	if (promotedRevision(store, planId) === revision)
+		return loop('passed', 'none', [`${planId}@${revision} is promoted. Its tests are permanent.`], [])
+	const build = clean.build
+	if (clean.clean)
+		return loop(
+			'ready_to_promote',
+			'oracle',
+			[`The rules of ${planId} are clean on build ${build}.`],
+			[`checkmate plan promote ${planId}@${revision} --build ${shellWord(build)} --rationale "<why>"`]
+		)
+	const tested = explorations.findLast((item) => item.build === build)
+	return loop('ready_to_test', 'qa', clean.reasons, [
+		testCommand(store, planId, build, tested?.explorationId),
+		...(answers ? [answerCommand(planId)] : []),
+	])
+}
+
+function loopStatus(store: Store, planId: string) {
+	const base = checkStatus(store, planId)
+	const explorations = explorationStates(store, planId)
+	const latestBuild = base.revision === null ? buildOrder(store, planId).at(-1)?.build : undefined
+	const followActions = planFollowActions(store, explorations, latestBuild)
 	const follows = followActions.filter((item) => item.recommended).map((item) => item.text)
 	const keep = mergedEntries(store, planId)
 	const claims = planClaims(store, planId, keep)
@@ -841,11 +1102,21 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 			severity: claim.severity,
 			title: claim.title,
 			reason: claim.reason,
-			handoff: claim.handoff,
+			fix: claim.fix,
 		}))
 	const questions = planQuestions(store, planId, keep).filter((question) => question.answer === null)
-	const extra = { explorations, claims, questions, follows, followActions }
-	if (!overlaid.includes(base.state)) return { ...base, ...extra }
+	const mode = planMode(store, planId)
+	const cleanBuild = mode === 'exploratory' && explorations.length ? latestPlanBuild(store, planId) : undefined
+	const checked = cleanBuild === undefined ? null : cleanRules(store, planId, cleanBuild)
+	const clean = checked && {
+		build: checked.build,
+		explorationId: checked.explorationId,
+		clean: checked.clean,
+		reasons: checked.reasons,
+	}
+	const extra = { mode, clean, explorations, claims, questions, follows, followActions }
+	const explored = checked !== null && base.revision !== null
+	if (!(explored ? overlaidInLoop(base) : overlaid.includes(base.state))) return { ...base, ...extra }
 	const running = explorations.filter((item) => runningExploration.includes(item.state))
 	const paused = running.filter((item) => item.paused)
 	if (paused.length)
@@ -878,7 +1149,7 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 		}
 	const triage = claims.filter((claim) => oracleStates.includes(claim.state))
 	const blocking = questions.filter((question) => question.blocking)
-	const answerQuestion = `checkmate gap answer ${planId} <questionId> --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`
+	const answerQuestion = answerCommand(planId)
 	if (triage.length || blocking.length)
 		return {
 			...base,
@@ -897,7 +1168,17 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 			),
 		}
 	const fixes = claims.filter((claim) => factoryStates.includes(claim.state))
-	const kept = fixes.filter((claim) => !claim.handoff).length
+	const kept = fixes.length ? defectsOutsideFix(store, planId).claimIds.length : 0
+	const delivered = testableDeliveries(
+		store,
+		planId,
+		'claimIds',
+		fixes.map((claim) => claim.claimId)
+	)
+	const retests = delivered.map(
+		(item) =>
+			`checkmate test ${planId} --build ${shellWord(item.build)} --instance ${item.instanceId} --allow Read --allow Bash`
+	)
 	const last = explorations.at(-1)
 	const finished = explorations.filter((item) => item.state === 'completed').at(-1)
 	const after = [
@@ -908,9 +1189,11 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 			: []),
 		...(kept
 			? [
-					`${amount(kept, 'defect')} ${kept === 1 ? 'is' : 'are'} not handed over: checkmate claim handoff ${planId} <claimId...> --to "<who or what>"`,
+					`${amount(kept, 'defect')} ${kept === 1 ? 'is' : 'are'} in no Factory work. Request a fix of each open defect: checkmate factory fix ${planId}`,
+					`Or request a fix of chosen claims: checkmate claim handoff ${planId} <claimId...>`,
 				]
 			: []),
+		...retests,
 		...(questions.length
 			? [
 					`${amount(questions.length, 'open question')} can be answered at any time and do not block: ${answerQuestion}`,
@@ -919,16 +1202,39 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 		`Retest on the next build: checkmate test ${planId} --build <new build> --allow Read --allow Bash`,
 		...(finished && fixes.length ? [storedRunNext(store, finished.explorationId)] : []),
 	]
+	const covered = (claimId: string) => delivered.some((item) => item.ids.includes(claimId))
+	if (fixes.length && fixes.every((claim) => covered(claim.claimId)))
+		return { ...base, ...extra, ...loop('needs_retest', 'qa', delivered.map(deliveredText), retests) }
 	if (fixes.length)
-		return { ...base, ...extra, ...loop('defects_open', 'factory', [amount(fixes.length, 'open claim')], after) }
-	if (base.state === 'needs_plan') {
+		return {
+			...base,
+			...extra,
+			...loop(
+				'defects_open',
+				'factory',
+				[amount(fixes.length, 'open claim'), ...delivered.map(deliveredText)],
+				after
+			),
+		}
+	if (explored)
+		return {
+			...base,
+			...extra,
+			...exploredLoop(
+				store,
+				planId,
+				base.revision!,
+				checked,
+				explorations,
+				base.gaps.length + questions.length > 0
+			),
+		}
+	if (base.state === 'needs_plan' && mode === 'exploratory') {
 		const tested = explorations.findLast((item) => item.build === latestBuild)
 		if (last?.state === 'completed' && tested?.state === 'completed') {
 			const build = tested.build
 			const rules = planRules(store, planId).rules
-			const criteria = journal(store, planId, undefined, keep).team.filter(
-				(entry) => entry.kind === 'criterion' && entry.build === build
-			)
+			const criteria = criteriaOnBuild(store, planId, build, keep)
 			const coverage = rules.map(({ id }) => ({
 				id,
 				...criterionCounts(criteria.filter((entry) => entry.rule === id)),
@@ -939,24 +1245,15 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 			})
 			if (coverage.some(({ wrong }) => wrong))
 				return { ...base, ...extra, ...loop('ready_to_test', 'qa', missing, after) }
-			if (!rules.length || missing.length) {
-				const quoted = shellWord(build)
-				const target = planRequest(store, planId).target.profile.targetId
-				const instances = instanceList(store, target).filter((instance) => !instance.retired)
-				const testedInstance = explorationRow(store, tested.explorationId).instance_id
-				const instance =
-					instances.length === 1
-						? ''
-						: ` --instance ${instances.some((item) => item.instanceId === testedInstance) ? testedInstance : '<instanceId>'}`
+			if (!rules.length || missing.length)
 				return {
 					...base,
 					...extra,
 					...loop('ready_to_test', 'qa', rules.length ? missing : ['No current rule to test'], [
-						`checkmate test ${planId} --build ${quoted}${instance} --allow Read --allow Bash`,
+						testCommand(store, planId, build, tested.explorationId),
 						...(questions.length ? [answerQuestion] : []),
 					]),
 				}
-			}
 			if (follows.length)
 				return {
 					...base,
@@ -989,20 +1286,16 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 						`${incomplete.explorationId} ${incomplete.state} on build ${incomplete.build}${incomplete.reason ? `: ${incomplete.reason}` : ''}`,
 					]
 				: [`${incomplete.explorationId} is ${incomplete.state} on build ${incomplete.build}`]
-		// Without a saved revision only an exploratory test can run. Say so, and name the step that makes stored tests.
-		const unplanned = base.revision === null
 		return {
 			...base,
 			...extra,
 			...loop(
 				'ready_to_test',
 				'qa',
-				[...(unplanned ? ['Plan has no saved revision. Only an exploratory test can run.'] : []), ...why],
+				['Plan has no saved revision. Only an exploratory test can run.', ...why],
 				[
 					...(!incomplete || failed ? [`checkmate test ${planId} --allow Read --allow Bash`] : after),
-					...(unplanned
-						? [`For stored tests, plan the ticket first: ${delegateCommand(harness, 'plan', planId)}`]
-						: []),
+					`To write the tests from the context after a build, the oracle changes the mode: checkmate plan mode ${planId} plan --rationale "<why>"`,
 				]
 			),
 		}
@@ -1010,13 +1303,29 @@ function loopStatus(store: Store, planId: string, harness: Harness) {
 	return { ...base, ...extra }
 }
 
-function checkStatus(store: Store, planId: string, harness: Harness) {
+function unplannedLoop(store: Store, planId: string) {
+	const wait = buildWait(store, planId)
+	if (wait) return loop('needs_build', 'factory', [wait.reason], wait.next)
+	if (planMode(store, planId) === 'exploratory') return loop('needs_plan', 'qa', [], [])
+	const { request, target } = planRequest(store, planId)
+	const active = instanceList(store, target.profile.targetId).filter((instance) => !instance.retired)
+	const build = request.build ?? (active.length === 1 ? active[0].build : undefined)
+	const serving = active.find((instance) => build && instance.build === build)?.instanceId
+	const instance = active.length > 1 ? ` --instance ${serving ?? '<instanceId>'}` : ''
+	return loop(
+		'needs_plan',
+		'qa',
+		[`Plan ${planId} is in plan mode and has no plan yet.`],
+		[`checkmate qa plan ${planId} --build ${build ? shellWord(build) : '<build>'}${instance}`]
+	)
+}
+
+function checkStatus(store: Store, planId: string) {
 	if (!one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', planId)) {
-		planRequest(store, planId)
 		return {
 			planId,
 			revision: null,
-			...loop('needs_plan', 'planner', [], [delegateCommand(harness, 'plan', planId)]),
+			...unplannedLoop(store, planId),
 			approval: null,
 			gaps: [],
 			pendingDecisions: [],
@@ -1028,29 +1337,7 @@ function checkStatus(store: Store, planId: string, harness: Harness) {
 	}
 	const { plan, sha256 } = planRevision(store, planId)
 	const subject = `${planId}@${plan.revision}`
-	const pendingDecisions = all<{ id: string; gap_id: string; kind: string }>(
-		store,
-		'SELECT id, gap_id, kind FROM decisions WHERE plan_id = ? AND applied_revision IS NULL ORDER BY rowid',
-		planId
-	).map((row) => ({ id: row.id, gapId: row.gap_id, kind: row.kind }))
-	const gaps = [
-		...plan.gaps
-			.filter((gap) => gap.status === 'open' && !pendingDecisions.some((item) => item.gapId === gap.id))
-			.map((gap) => ({
-				gapId: gap.id,
-				severity: gap.severity,
-				question: gap.question,
-				runId: null as string | null,
-			})),
-		...planRunGaps(store, planId)
-			.filter((item) => !item.adopted)
-			.map((item) => ({
-				gapId: item.gap.id,
-				severity: item.gap.severity,
-				question: item.gap.question,
-				runId: item.runId as string | null,
-			})),
-	]
+	const { gaps, pendingDecisions } = openPlanGaps(store, plan)
 	const approval = approvalLabel(planApproval(store, plan, sha256))
 	const runs = runList(store, { planId })
 	const openRuns = runs
@@ -1127,17 +1414,14 @@ function checkStatus(store: Store, planId: string, harness: Harness) {
 				'qa',
 				openRuns.map((run) => `${run.runId} is started on build ${run.build} on instance ${run.instanceId}`),
 				// A started run whose process stopped is resumed first; resume rechecks it and runs no test action.
-				openRuns.flatMap((run) => [
-					`checkmate run resume ${run.runId}`,
-					delegateCommand(harness, 'execute', run.runId),
-				])
+				openRuns.flatMap((run) => [`checkmate run resume ${run.runId}`, qaCommand('qa.execute', run.runId)])
 			)
 		if (pendingDecisions.length)
 			return loop(
 				'needs_revision',
-				'planner',
+				'qa',
 				pendingDecisions.map((item) => `${item.gapId} has a pending ${item.kind} decision`),
-				[delegateCommand(harness, 'revise', planId)]
+				[qaCommand('qa.revise', planId)]
 			)
 		if (approval === 'rejected')
 			return loop(
@@ -1146,9 +1430,7 @@ function checkStatus(store: Store, planId: string, harness: Harness) {
 				[rejection(store, 'plan', subject)],
 				[`checkmate plan edit ${subject} --patch`]
 			)
-		const answer = [
-			`checkmate gap answer ${planId} <gapId> --kind <kind> --value "<answer>" --source "<source>" --rationale "<why>"`,
-		]
+		const answer = [gapAnswerCommand(planId, '<gapId>')]
 		if (approval === 'pending')
 			return gaps.length
 				? loop(
@@ -1190,17 +1472,38 @@ function checkStatus(store: Store, planId: string, harness: Harness) {
 			return loop('needs_answers', 'oracle', [amount(blocking.length, 'open blocking gap')], answer)
 		if (defects.length) {
 			const defective = runs.filter((run) => defects.some((defect) => defect.runId === run.runId))
+			const delivered = testableDeliveries(
+				store,
+				planId,
+				'runIds',
+				defective.map((run) => run.runId)
+			)
+			const retests = delivered.flatMap((item) =>
+				item.ids.map(
+					(runId) =>
+						`checkmate run begin <runId> ${subject} --build ${shellWord(item.build)} --instance ${item.instanceId} --partial ready_only --retest-of ${runId}`
+				)
+			)
+			const outside = defective.filter((run) => !delivered.some((item) => item.ids.includes(run.runId)))
+			if (!outside.length) return loop('needs_retest', 'qa', delivered.map(deliveredText), retests)
 			return loop(
 				'defects_open',
 				'factory',
-				defective.map(
-					(run) =>
-						`${run.runId} has ${amount(defects.filter((defect) => defect.runId === run.runId).length, 'defect')} on build ${run.build}`
-				),
-				defective.map(
-					(run) =>
-						`Build a fix, then checkmate run begin <runId> ${subject} --build <new build>${instance(run.runId)} --partial ready_only --retest-of ${run.runId}`
-				)
+				[
+					...defective.map(
+						(run) =>
+							`${run.runId} has ${amount(defects.filter((defect) => defect.runId === run.runId).length, 'defect')} on build ${run.build}`
+					),
+					...delivered.map(deliveredText),
+				],
+				[
+					`Request a fix of each open defect: checkmate factory fix ${planId}`,
+					...outside.map(
+						(run) =>
+							`Or build a fix by hand, then checkmate run begin <runId> ${subject} --build <new build>${instance(run.runId)} --partial ready_only --retest-of ${run.runId}`
+					),
+					...retests,
+				]
 			)
 		}
 		if (gaps.length) return loop('needs_answers', 'oracle', [amount(gaps.length, 'open gap')], answer)
@@ -1337,14 +1640,38 @@ export function rejectionLines(store: Store, runId: string, testIds?: string[]) 
 	})
 }
 
-export function delegateCommand(harness: Harness, stage: 'setup' | 'plan' | 'revise' | 'execute', subject: string) {
-	const rules = harness === 'claude' ? ' --allow Read --allow Bash' : ''
-	return `checkmate delegate ${stage} ${subject}${rules}`
+// The command that requests a QA stage. The workspace tester rules are the default tool rules.
+export function qaCommand(type: QaType, subject: string) {
+	return `checkmate qa ${type.slice('qa.'.length)} ${subject}`
 }
 
 function loopOf(store: Store, planId: string) {
 	const { state, waitsOn } = planStatus(store, planId)
 	return { state, waitsOn }
+}
+
+// The runs of a plan with an open defect: the defects that keep the plan defects_open.
+export function openDefectRuns(store: Store, planId: string) {
+	if (!one(store, 'SELECT 1 FROM plan_revisions WHERE plan_id = ?', planId)) return []
+	const { defects } = planRecord(store, planRevision(store, planId).plan)
+	return [...new Set(defects.map((defect) => defect.runId))]
+}
+
+// The fix deliveries of a plan that QA can test, each with the given defects that it names: claim IDs or run IDs.
+function testableDeliveries(store: Store, planId: string, field: 'claimIds' | 'runIds', open: string[]) {
+	return fixWorks(store, planId)
+		.filter((work) => work.testable)
+		.map((work) => ({
+			workId: work.workId,
+			build: work.build!,
+			instanceId: work.instanceId!,
+			ids: work[field].filter((id) => open.includes(id)),
+		}))
+		.filter((item) => item.ids.length)
+}
+
+function deliveredText(delivered: ReturnType<typeof testableDeliveries>[number]) {
+	return `Factory delivered build ${delivered.build} on instance ${delivered.instanceId} for ${delivered.ids.join(', ')} (work ${delivered.workId}).`
 }
 
 function planRecord(store: Store, plan: Plan) {
@@ -1365,12 +1692,12 @@ function planRecord(store: Store, plan: Plan) {
 }
 
 function testDefinition(plan: Plan, test: Plan['tests'][number]) {
-	const { action, preconditions, assertions, dependsOn, capability, operations, requirementIds } = test
+	const { body, steps, assertions, dependsOn, capability, operations, requirementIds } = test
 	const requirements = requirementIds.map((id) => plan.requirements.find((item) => item.id === id)?.text ?? null)
 	return digest(
 		canonical({
-			action,
-			preconditions,
+			body,
+			steps,
 			assertions,
 			dependsOn,
 			capability,
@@ -1443,7 +1770,7 @@ export function runList(store: Store, filters: { planId?: string; build?: string
 		counts: Object.fromEntries(
 			all<{ outcome: string; count: number }>(
 				store,
-				'SELECT outcome, count(*) AS count FROM outcomes WHERE run_id = ? GROUP BY outcome ORDER BY outcome',
+				'SELECT outcome, count(*) AS count FROM current_outcomes WHERE run_id = ? GROUP BY outcome ORDER BY outcome',
 				row.run_id
 			).map((count) => [count.outcome, count.count])
 		) as Record<string, number>,
@@ -1454,23 +1781,15 @@ export function runDetail(store: Store, runId: string) {
 	const run = runState(store, runId)
 	const outcomes = runOutcomes(store, runId)
 	const results = runAssertions(store, runId)
-	const evidence = runEvidence(store, runId).map((row) => ({
-		id: row.id,
-		testId: row.test_id,
-		assertionId: row.assertion_id,
-		kind: row.kind,
-		name: row.name,
-		mediaType: row.media_type,
-		sha256: row.sha256,
-		size: row.size,
-	}))
+	const evidence = runEvidence(store, runId).map((row) => evidenceSummary(row, run.request))
 	const finished = runResult(store, runId)
 	const { attempt: _attempt, ...clock } = runClock(store, run.row, finished?.result.finishedAt)
-	const receipts = all<{ attempt: number | null; at: string; status: string }>(
+	// The end of each qa.execute work of the run that did not finish it.
+	const interrupted = all<{ attempt: number; at: string }>(
 		store,
-		`SELECT json_extract(arguments, '$.attempt') AS attempt, at, status FROM operations
-		WHERE command = 'delegate execute' AND actor = 'checkmate:delegate' AND json_extract(arguments, '$.subject') = ?
-		ORDER BY rowid`,
+		`SELECT w.body ->> '$.input.attempt' AS attempt, e.at FROM work w JOIN work_events e ON e.work_id = w.work_id
+		WHERE w.type = 'qa.execute' AND w.body ->> '$.input.runId' = ? AND e.step IN ('failed', 'cancelled', 'expired')
+		ORDER BY e.rowid`,
 		runId
 	)
 	const starts = all<{ attempt: number; started_at: string; actor: string }>(
@@ -1479,20 +1798,19 @@ export function runDetail(store: Store, runId: string) {
 		runId
 	)
 	const attempts = starts.map(({ attempt, started_at, actor }) => {
-		const receipt = receipts.findLast(
-			(row) => row.attempt === attempt || (row.attempt === null && starts.length === 1)
-		)
+		const ended = interrupted.findLast((row) => row.attempt === attempt)
 		return {
 			attempt,
 			startedAt: started_at,
 			actor,
-			...(receipt?.status === 'interrupted' ? { workerInterruptedAt: receipt.at } : {}),
+			...(ended ? { workerInterruptedAt: ended.at } : {}),
 		}
 	})
 	const tests = run.plan.tests
 		.filter((test) => run.request.selectedTestIds.includes(test.id))
 		.map((test) => {
 			const closed = outcomes.get(test.id)
+			const stepOutcomes = test.steps?.length ? runStepOutcomes(store, runId, test.id) : new Map()
 			return {
 				testId: test.id,
 				title: test.title,
@@ -1501,15 +1819,33 @@ export function runDetail(store: Store, runId: string) {
 				cause: closed?.cause ?? null,
 				reason: closed?.reason ?? null,
 				evidence: evidence.filter((item) => item.testId === test.id && item.assertionId === null),
-				assertions: test.assertions.map((assertion) => {
+				steps: (test.steps ?? []).map((step) => {
+					const recorded = stepOutcomes.get(step.id)
+					return {
+						stepId: step.id,
+						outcome: recorded?.outcome ?? null,
+						reason: recorded?.reason ?? null,
+						environment: environmentReference(run.request.environments[test.id][step.id]),
+						evidence: evidence.filter(
+							(item) => item.testId === test.id && item.stepId === step.id && item.assertionId === null
+						),
+					}
+				}),
+				assertions: testAssertions(test).map((assertion) => {
 					const row = results.get(`${test.id}.${assertion.id}`)
+					const unchecked = uncheckedReason(
+						closed,
+						assertion.stepId ? stepOutcomes.get(assertion.stepId) : undefined,
+						stepOutcomes
+					)
 					return {
 						assertionId: assertion.id,
+						...(assertion.stepId ? { stepId: assertion.stepId } : {}),
 						check: assertion.check,
 						checkKind: assertion.checkKind,
-						result: closed?.outcome === 'error' ? 'not_checked' : (row?.result ?? null),
+						result: row?.result ?? (unchecked ? 'not_checked' : null),
 						observed: row?.observed ?? null,
-						reason: row?.reason ?? null,
+						reason: row?.reason ?? unchecked,
 						evidence: evidence.filter(
 							(item) => item.testId === test.id && item.assertionId === assertion.id
 						),
@@ -1517,18 +1853,28 @@ export function runDetail(store: Store, runId: string) {
 				}),
 			}
 		})
+	const recordChanges = all<{ id: string; at: string; command: string }>(
+		store,
+		`SELECT o.id, o.at, o.command FROM operations o
+		WHERE o.rowid > (SELECT started.rowid FROM runs r JOIN operations started ON started.id = r.operation_id WHERE r.run_id = ?)
+		AND EXISTS (SELECT 1 FROM json_each(o.response, '$.data.pinned.runs') WHERE value = ?)
+		ORDER BY o.rowid`,
+		runId,
+		runId
+	)
 	return {
 		data: dataSummary(
 			store.workspace,
 			targetRevision(store, run.row.target_id, run.row.target_revision).profile.reset
 		),
 		runId,
+		recordChanges,
 		...(runUsages(store, { runId }).get(runId) ?? noRunUsage),
 		planId: run.row.plan_id,
 		revision: run.row.plan_revision,
 		planSha256: run.row.plan_sha256,
 		target: `${run.row.target_id}@${run.row.target_revision}`,
-		instance: findInstance(store, run.row.target_id, run.row.instance_id),
+		instance: run.request.instance,
 		build: run.row.application_build,
 		startedAt: run.row.started_at,
 		toolSession: run.row.tool_session,
@@ -1538,7 +1884,6 @@ export function runDetail(store: Store, runId: string) {
 		state: finished ? ('finalized' as const) : ('started' as const),
 		attempts,
 		tests,
-		warnings: finished ? [] : runOverlapWarnings(store, runId),
 		findings: verdictFindings(store, runId),
 		retest: retestVerdicts(run, outcomes, runAssertions(store, runId)),
 		newGaps: runGaps(store, runId),
@@ -1576,8 +1921,13 @@ export function findingList(store: Store, filters: { planId?: string; open?: boo
 				)
 			: []
 	)
+	const visible = new Set(
+		[...new Set(rows.map(({ run_id }) => run_id))].flatMap((runId) =>
+			verdictFindings(store, runId).map(({ id }) => `${runId}/${id}`)
+		)
+	)
 	return rows
-		.filter((row) => isVerdict(JSON.parse(row.body), runOutcomes(store, row.run_id)))
+		.filter((row) => visible.has(`${row.run_id}/${(JSON.parse(row.body) as Result['findings'][number]).id}`))
 		.map((row) => {
 			const finding = JSON.parse(row.body) as Result['findings'][number]
 			return {
@@ -1692,12 +2042,20 @@ function operationRow(row: OperationRow) {
 	}
 }
 
+// The changes after a row of the log. A write changes each work that it gave an event, also an event of the clock
+// or of the oracle reconcile that the command does not name, so each such work is a subject of the change.
 export function changesAfter(store: Store, rowid: number) {
-	return all<{ rowid: number; id: string; subjects: string }>(
+	return all<{ rowid: number; id: string; subjects: string; works: string }>(
 		store,
-		'SELECT rowid, id, subjects FROM operations WHERE rowid > ? ORDER BY rowid',
+		`SELECT o.rowid, o.id, o.subjects, (SELECT json_group_array(DISTINCT 'work:' || e.work_id)
+			FROM work_events e WHERE e.operation_id = o.id) AS works
+		FROM operations o WHERE o.rowid > ? ORDER BY o.rowid`,
 		rowid
-	).map((row) => ({ rowid: row.rowid, id: row.id, subjects: JSON.parse(row.subjects) as string[] }))
+	).map((row) => ({
+		rowid: row.rowid,
+		id: row.id,
+		subjects: [...new Set([...(JSON.parse(row.subjects) as string[]), ...(JSON.parse(row.works) as string[])])],
+	}))
 }
 
 export function evidenceBytes(store: Store, id: string) {
@@ -1948,6 +2306,10 @@ export type QueueItem = {
 	explorationId: string | null
 	runId: string | null
 	revision: number | null
+	workId: string
+	claim: InboxWork['claim']
+	failure: InboxWork['failure']
+	workState: InboxWork['state']
 }
 
 export function needsYou(store: Store) {
@@ -1965,6 +2327,10 @@ export function needsYou(store: Store) {
 		explorationId: gap.explorationId,
 		runId: gap.runId,
 		revision: gap.revision,
+		workId: gap.work.workId,
+		claim: gap.work.claim,
+		failure: gap.work.failure,
+		workState: gap.work.state,
 	})
 	const claims = waiting.claims
 		.map((claim): QueueItem => ({
@@ -1980,6 +2346,10 @@ export function needsYou(store: Store) {
 			explorationId: claim.explorationId,
 			runId: null,
 			revision: null,
+			workId: claim.work.workId,
+			claim: claim.work.claim,
+			failure: claim.work.failure,
+			workState: claim.work.state,
 		}))
 		.sort((a, b) => severityOrder.indexOf(a.severity!) - severityOrder.indexOf(b.severity!))
 	const plans = waiting.plans.map((plan): QueueItem => ({
@@ -1995,6 +2365,10 @@ export function needsYou(store: Store) {
 		explorationId: null,
 		runId: null,
 		revision: plan.revision,
+		workId: plan.work.workId,
+		claim: plan.work.claim,
+		failure: plan.work.failure,
+		workState: plan.work.state,
 	}))
 	const results = waiting.results.map((result): QueueItem => ({
 		key: `run:${result.runId}`,
@@ -2009,9 +2383,13 @@ export function needsYou(store: Store) {
 		explorationId: null,
 		runId: result.runId,
 		revision: result.revision,
+		workId: result.work.workId,
+		claim: result.work.claim,
+		failure: result.work.failure,
+		workState: result.work.state,
 	}))
 	const gaps = waiting.gaps.map(asked)
-	const permissions = openPermissions(store).map((item): QueueItem => ({
+	const permissions = openPermissions(store, undefined, waiting.problems).map((item): QueueItem => ({
 		key: `permission:${item.planId}:${item.askerId}/${item.id}`,
 		group: 'permissions',
 		kind: 'permission',
@@ -2024,6 +2402,10 @@ export function needsYou(store: Store) {
 		explorationId: item.fromRequest ? null : item.askerId,
 		runId: null,
 		revision: null,
+		workId: item.work.workId,
+		claim: item.work.claim,
+		failure: item.work.failure,
+		workState: item.work.state,
 	}))
 	const items = [
 		...permissions,
@@ -2038,6 +2420,7 @@ export function needsYou(store: Store) {
 	)
 	return {
 		items,
+		problems: waiting.problems,
 		urgent: items.filter((item) => item.group !== 'questions').length,
 		running: explorations.filter((item) => item.running),
 		failed: explorations.filter(
@@ -2130,8 +2513,7 @@ export function runGate(store: Store, runId: string) {
 		.filter((gap) => gap.status === 'open' && gap.severity === 'blocking')
 		.map((gap) => gap.id)
 	const completion = detail.result?.completion ?? null
-	const couldNotTest =
-		!detail.result || errored.length > 0 || completion === 'operational_error' || completion === 'interrupted'
+	const couldNotTest = !detail.result || errored.length > 0 || completion !== 'completed'
 	const coverage = detail.result?.coverage.status ?? null
 	const partial = coverage !== 'complete'
 	const unverified = [

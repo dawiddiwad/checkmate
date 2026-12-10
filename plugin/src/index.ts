@@ -74,7 +74,8 @@ export {
 	pagedOperations,
 } from './views.ts'
 export { developerText } from './developer.ts'
-export { planPromotions, promotePlan } from './promotion.ts'
+export { cleanRules, planPromotions, promotePlan } from './promotion.ts'
+export { buildWait, planMode, planModeHistory, setPlanMode } from './plan-mode.ts'
 export { renderPlan, renderRun, runReport, exportPlan, exportRun } from './render.ts'
 export { run, main, formatReply } from './cli.ts'
 export { listRecipes, type InvalidRecipe, type Recipe, type RecipeCatalog, type RecipeEntry } from './recipes.ts'

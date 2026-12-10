@@ -15,8 +15,10 @@ type SavedPromotion = {
 	source_revision: number
 	promoted_revision: number
 	build: string
-	run_id: string
-	result_sha256: string
+	run_id: string | null
+	result_sha256: string | null
+	exploration_id: string | null
+	rules_sha256: string | null
 	tests: string
 	snapshot: string
 	snapshot_sha256: string
@@ -28,9 +30,32 @@ type SavedPromotion = {
 	run_revision: number
 	run_build: string
 	run_plan_sha256: string
+	exploration_plan: string | null
+	exploration_build: string | null
 }
 
 type Decision = { verdict: string; subject_sha256: string }
+
+function runProvenance(saved: SavedPromotion, planId: string) {
+	return (
+		typeof saved.result_body === 'string' &&
+		saved.run_plan_sha256 === saved.source_sha256 &&
+		saved.run_plan === planId &&
+		saved.run_revision === saved.source_revision &&
+		saved.run_build === saved.build &&
+		saved.result_digest === saved.result_sha256 &&
+		digest(saved.result_body) === saved.result_sha256
+	)
+}
+
+function explorationProvenance(saved: SavedPromotion, planId: string) {
+	return (
+		saved.exploration_plan === planId &&
+		saved.exploration_build === saved.build &&
+		typeof saved.rules_sha256 === 'string' &&
+		/^[0-9a-f]{64}$/.test(saved.rules_sha256)
+	)
+}
 
 export function permanentSelection(store: Store, planId: string, requested?: string) {
 	requireIdentifier(planId, 'ticket plan ID')
@@ -46,17 +71,18 @@ export function permanentSelection(store: Store, planId: string, requested?: str
 		store,
 		`SELECT p.*, v.body AS snapshot, v.sha256 AS snapshot_sha256, source.body AS source, source.sha256 AS source_sha256,
 		s.sha256 AS result_digest, s.body AS result_body, r.plan_id AS run_plan, r.plan_revision AS run_revision, r.application_build AS run_build,
-		r.plan_sha256 AS run_plan_sha256
+		r.plan_sha256 AS run_plan_sha256, x.plan_id AS exploration_plan, x.build AS exploration_build
 		FROM plan_promotions p LEFT JOIN plan_revisions v ON v.plan_id = p.plan_id AND v.revision = p.promoted_revision
 		LEFT JOIN plan_revisions source ON source.plan_id = p.plan_id AND source.revision = p.source_revision
 		LEFT JOIN runs r ON r.run_id = p.run_id LEFT JOIN results s ON s.run_id = r.run_id
+		LEFT JOIN explorations x ON x.exploration_id = p.exploration_id
 		WHERE p.plan_id = ? ORDER BY p.source_revision DESC LIMIT 1`,
 		planId
 	)
 	requireCondition(
 		saved,
 		`Ticket ${planId} has no permanent test promotion.`,
-		`Promote an accepted plan first: checkmate plan promote ${planId}@<revision> --run <runId> --build <build> --rationale "<why>"`
+		`Promote the plan first. A plan in plan mode: checkmate plan promote ${planId}@<revision> --run <runId> --build <build> --rationale "<why>". A plan in exploratory mode: checkmate plan promote ${planId}@<revision> --build <build> --rationale "<why>".`
 	)
 	const reference = `${planId}@${saved.promoted_revision}`
 	requireCondition(
@@ -67,28 +93,24 @@ export function permanentSelection(store: Store, planId: string, requested?: str
 	requireCondition(
 		typeof saved.snapshot === 'string' &&
 			typeof saved.source === 'string' &&
-			typeof saved.result_body === 'string' &&
 			digest(saved.snapshot) === saved.snapshot_sha256 &&
 			digest(saved.source) === saved.source_sha256 &&
-			saved.run_plan_sha256 === saved.source_sha256 &&
-			saved.run_plan === planId &&
-			saved.run_revision === saved.source_revision &&
-			saved.run_build === saved.build &&
-			saved.result_digest === saved.result_sha256 &&
-			digest(saved.result_body) === saved.result_sha256 &&
-			saved.promoted_revision === saved.source_revision + 1,
+			saved.promoted_revision === saved.source_revision + 1 &&
+			(saved.run_id === null ? explorationProvenance(saved, planId) : runProvenance(saved, planId)),
 		`Promotion ${reference} has inconsistent provenance.`
 	)
-	const acceptance = one<Decision>(
-		store,
-		"SELECT verdict, subject_sha256 FROM approvals WHERE subject_kind = 'result' AND subject_id = ? ORDER BY rowid DESC LIMIT 1",
-		saved.run_id
-	)
-	requireCondition(
-		acceptance?.verdict === 'approved' && acceptance.subject_sha256 === saved.result_sha256,
-		`Promotion ${reference} is withdrawn or its result is not accepted.`,
-		`Review checkmate plan promotions ${planId}.`
-	)
+	if (saved.run_id !== null) {
+		const acceptance = one<Decision>(
+			store,
+			"SELECT verdict, subject_sha256 FROM approvals WHERE subject_kind = 'result' AND subject_id = ? ORDER BY rowid DESC LIMIT 1",
+			saved.run_id
+		)
+		requireCondition(
+			acceptance?.verdict === 'approved' && acceptance.subject_sha256 === saved.result_sha256,
+			`Promotion ${reference} is withdrawn or its result is not accepted.`,
+			`Review checkmate plan promotions ${planId}.`
+		)
+	}
 	const planDecision = one<Decision>(
 		store,
 		"SELECT verdict, subject_sha256 FROM approvals WHERE subject_kind = 'plan' AND subject_id = ? ORDER BY rowid DESC LIMIT 1",

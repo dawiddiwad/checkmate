@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A Claude Code stand-in for a delegated execute worker that uses the MCP server of its --mcp-config, as Claude does.
+// A Claude Code stand-in for a qa.execute worker that uses the MCP server of its --mcp-config, as Claude does.
 // It lists the tools, tries a tool that the recipe does not name, takes a screenshot in a flow, records the check with
 // that file as evidence, and exits without closing the server, as a host that ends abruptly.
 import { appendFileSync, readFileSync } from 'node:fs'

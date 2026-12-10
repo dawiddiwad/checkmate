@@ -55,8 +55,8 @@ const test = {
 	capability: 'http',
 	operations: ['read_health'],
 	dependsOn: [],
-	preconditions: [],
-	action: 'GET /health',
+
+	body: 'GET /health',
 	assertions: [
 		{ id: 'A1', check: 'HTTP status is 200.', checkKind: 'deterministic', observe: 'HTTP status', expected: '200' },
 	],
@@ -103,7 +103,7 @@ if (stage === 'plan') {
 	reply = { status: 'completed', reasons: [] }
 } else {
 	assert.equal(stage, 'execute')
-	// The CLI path of delegate gives the shell prompt, and its worker closes the test itself.
+	// The CLI path of qa execute gives the shell prompt, and its worker closes the test itself.
 	const native = /independent tester/.test(prompt)
 	assert(native || /delegated Checkmate execute step/.test(prompt))
 	const run = await ok('read_run', { runId: subject, includePlan: true })

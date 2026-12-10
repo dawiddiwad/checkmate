@@ -4,14 +4,17 @@ import type { ClosedCause, Suggestion } from '../permissions.ts'
 import { timingSafeEqual } from 'node:crypto'
 import { checkmateScript, requestHookName } from '../sessions.ts'
 import { completed, one, write } from '../store.ts'
-import { addEvent, explorationEvents } from '../explorations.ts'
+import { addEvent, explorationWork } from '../explorations.ts'
 import { explorationState } from '../explorers.ts'
 import { explorerActor } from '../recorder.ts'
+import { stateOfWork } from '../work.ts'
+import { requireCondition } from '../contracts.ts'
 import { isEnded, isRequestId, requestOf, requestStopped } from '../requests.ts'
 import {
 	closePermission,
 	permissionAnswer,
 	permissionClosedCause,
+	permissionHoldSeconds,
 	permissionOf,
 	requestPermission,
 } from '../permissions.ts'
@@ -29,7 +32,7 @@ export type Hooks = {
 	close(): void
 }
 
-type Held = { askerId: string; id: string; res: ServerResponse; timer: NodeJS.Timeout }
+type Held = { askerId: string; id: string; res: ServerResponse; timer?: NodeJS.Timeout }
 type Line = { text: string; dirty: boolean; writtenAt: number; timer?: NodeJS.Timeout }
 
 const name = '[A-Za-z0-9][A-Za-z0-9_-]{0,95}'
@@ -37,7 +40,6 @@ const route = new RegExp(`^/hooks/(permission|activity)/(${name})/(${name})$`)
 const maxBody = 4 * 1024 * 1024
 const lineLimit = 120
 const endedStates = ['completed', 'failed', 'stopped', 'interrupted']
-export const defaultHoldMilliseconds = 590_000
 export const defaultActivityMilliseconds = 2000
 
 export function sameSecret(a: string, b: string) {
@@ -104,7 +106,7 @@ export function activityLine(tool: string, input: unknown, cwd?: unknown) {
 	return line.length > lineLimit ? `${line.slice(0, lineLimit - 1)}…` : line
 }
 
-function readJson(req: IncomingMessage): Promise<unknown> {
+export function readJson(req: IncomingMessage): Promise<unknown> {
 	return new Promise((resolve) => {
 		const chunks: Buffer[] = []
 		let length = 0
@@ -138,7 +140,7 @@ function answer(res: ServerResponse, body: string) {
 }
 
 export function createHooks(store: Store, token: string, options: HookOptions = {}): Hooks {
-	const holdMilliseconds = options.holdMilliseconds ?? defaultHoldMilliseconds
+	const holdMilliseconds = options.holdMilliseconds ?? permissionHoldSeconds * 1000
 	const activityMilliseconds = options.activityMilliseconds ?? defaultActivityMilliseconds
 	const log = options.log ?? ((line: string) => process.stderr.write(`checkmate ui: ${line}\n`))
 	const held = new Map<string, Held>()
@@ -175,14 +177,21 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 		}
 	}
 
-	function hold(askerId: string, id: string, res: ServerResponse) {
+	function timeoutAt(entry: Held, deadline: number) {
+		const wait = deadline - Date.now()
+		return setTimeout(
+			() => {
+				if (Date.now() < deadline) entry.timer = timeoutAt(entry, deadline)
+				else finish(entry, 'timeout')
+			},
+			Math.max(0, wait)
+		)
+	}
+
+	function hold(askerId: string, id: string, deadline: string, res: ServerResponse) {
 		const key = `${askerId}/${id}`
-		const entry: Held = {
-			askerId,
-			id,
-			res,
-			timer: setTimeout(() => finish(entry, 'timeout'), holdMilliseconds),
-		}
+		const entry: Held = { askerId, id, res }
+		entry.timer = timeoutAt(entry, Date.parse(deadline))
 		held.set(key, entry)
 		res.on('close', () => {
 			if (held.get(key) !== entry) return
@@ -214,9 +223,10 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 				input,
 				suggestions,
 				cwd,
+				holdSeconds: Math.max(1, Math.ceil(holdMilliseconds / 1000)),
 				checkmate: checkmateScript(),
 			})
-			if (!made.byRule) return hold(askerId, made.id, res)
+			if (made.deadline) return hold(askerId, made.id, made.deadline, res)
 			const request = permissionOf(store, askerId, made.id)!
 			answer(res, permissionAnswer(request, request.decision!))
 		} catch (error) {
@@ -231,6 +241,18 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 		line.dirty = false
 		line.writtenAt = Date.now()
 		const operation = { actor: explorerActor(who), command: 'explore activity', subject: explorationId }
+		// An activity line belongs to the live claim of the work of the exploration. The write records the work
+		// ID and checks the claim after the write lock. With no live claim, nothing is written.
+		const workId = explorationWork(store, explorationId)
+		if (!workId || stateOfWork(store, workId) !== 'claimed') return
+		const guard = store.work
+		store.work = (at) => {
+			requireCondition(
+				stateOfWork(store, workId, new Date(at)) === 'claimed',
+				`Work ${workId} has no live claim.`
+			)
+			return workId
+		}
 		try {
 			write(store, { ...operation, input: { who } }, (operationId, at) => {
 				addEvent(
@@ -244,6 +266,8 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 			})
 		} catch (error) {
 			log(`could not record the activity of ${who} in ${explorationId}: ${(error as Error).message}`)
+		} finally {
+			store.work = guard
 		}
 	}
 
@@ -252,7 +276,7 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 			return log(`activity call of ${who} in ${explorationId} has no tool_name`)
 		const tester = one(
 			store,
-			"SELECT 1 FROM exploration_events WHERE exploration_id = ? AND step = 'launch' AND explorer = ?",
+			"SELECT 1 FROM exploration_steps WHERE exploration_id = ? AND step = 'launch' AND explorer = ?",
 			explorationId,
 			who
 		)
@@ -269,7 +293,7 @@ export function createHooks(store: Store, token: string, options: HookOptions = 
 
 	function askerEnded(forRequest: boolean, askerId: string) {
 		if (forRequest) return requestStopped(store, askerId) || isEnded(requestOf(store, askerId)!)
-		return endedStates.includes(explorationState(explorationEvents(store, askerId)))
+		return endedStates.includes(explorationState(store, askerId))
 	}
 
 	return {

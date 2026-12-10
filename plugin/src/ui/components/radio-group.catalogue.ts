@@ -8,9 +8,9 @@ export const examples: Array<[string, Html | string]> = [
 			label: 'Level',
 			name: 'catalogue-level',
 			choices: [
-				{ value: 'smoke', title: '1 tester', checked: false },
-				{ value: 'normal', title: '2 testers', checked: true },
-				{ value: 'deep', title: '3 testers', checked: false },
+				{ value: 'smoke', title: '1 replicant', checked: false },
+				{ value: 'normal', title: '2 replicants', checked: true },
+				{ value: 'deep', title: '3 replicants', checked: false },
 			],
 		}),
 	],

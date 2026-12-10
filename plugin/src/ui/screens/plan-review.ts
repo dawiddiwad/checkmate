@@ -4,6 +4,8 @@ import type { Store } from '../../store.ts'
 import type { CellStatus } from '../../rulemap.ts'
 import { planCost } from '../../costs.ts'
 import { defaultBuild } from '../../modes.ts'
+import type { Html } from '../html.ts'
+import { planRequest } from '../../plans.ts'
 import type { Context, Page } from '../layout.ts'
 import type { Item, Review } from '../review.ts'
 import type { Refusal } from './item.ts'
@@ -23,14 +25,18 @@ import { bulkBar } from '../components/bulk-bar.ts'
 import { button } from '../components/button.ts'
 import { emptyLine } from '../components/empty-state.ts'
 import { groupHeader, listRow, optionsBox } from '../components/list-row.ts'
+import { notice as noticeBox } from '../components/notice.ts'
 import { crumbBar } from '../components/page-heading.ts'
+import { referenceList } from '../components/reference-chip.ts'
 import { wordMark } from '../components/status-mark.ts'
 import { keptText, messages } from '../forms.ts'
 import { asList, costText, html, plural } from '../html.ts'
 import {
 	buildLabel,
+	frameOf,
 	itemRow,
 	itemsOf,
+	listCounts,
 	navigator,
 	openedHref,
 	outside,
@@ -117,16 +123,31 @@ function ruleGroups(review: Review, view: string, items: Item[]): Group[] {
 	})
 }
 
-function listOf(context: Context, review: Review, view: string, groups: Group[], label: string) {
+function listOf(context: Context, review: Review, view: string, groups: Group[], label: string, banner: Html | '') {
 	if (!groups.length) return emptyLine({ text: emptyText(view) })
 	let n = 0
-	return html`<div class="sc-list" role="list" aria-label="${label}" data-list>
-		${groups.map(
-			(group) =>
-				html`${groupHeader({ label: group.label, count: group.items.length })}
-				${group.items.map((item) => itemRow(context, review, item, `row-${slug(view)}-${n++}`, view))}`
-		)}
-	</div>`
+	return html`<div
+			class="e84-list${wordy(view) ? ' e84-list--words' : ''}"
+			role="list"
+			aria-label="${label}"
+			data-list
+		>
+			<div class="e84-frame__head" role="presentation" aria-hidden="true">
+				<span></span><span>St</span><span>Id</span><span>Subject</span
+				><span class="e84-review__state">State</span>
+			</div>
+			${banner}
+			${groups.map(
+				(group) =>
+					html`${groupHeader({ label: group.label, count: group.items.length })}
+					${group.items.map((item) => itemRow(context, review, item, `row-${slug(view)}-${n++}`, view))}`
+			)}
+		</div>
+		<p class="e84-frame__foot e84-review__foot">${listCounts(groups.flatMap((group) => group.items))}</p>`
+}
+
+function wordy(view: string) {
+	return view === 'all' || view.startsWith('area:') || view.startsWith('build:')
 }
 
 function blockingOf(review: Review, groups: Group[], view: string) {
@@ -135,7 +156,7 @@ function blockingOf(review: Review, groups: Group[], view: string) {
 	return blockingBanner({
 		count: blocking.length,
 		title: `${blocking.length === 1 ? 'question blocks' : 'questions block'} testing`,
-		text: 'Testers wait on these answers. Everything else can wait.',
+		text: 'Replicants wait on these answers. Everything else can wait.',
 		action: 'Answer the first',
 		href: openedHref(review, blocking[0], view),
 	})
@@ -172,9 +193,9 @@ function viewHead(review: Review, view: string) {
 		const stored = rows.filter((row) => row.storedTests).length
 		const edit =
 			origin === 'harvested'
-				? `The tester derived these rules from the sources. Edit the rules that have no stored test here, or with checkmate plan edit ${review.planId} --patch. Edit the others in the plan editor.`
+				? `The replicant derived these rules from the sources. Edit the rules that have no stored test here, or with checkmate plan edit ${review.planId} --patch. Edit the others in the plan editor.`
 				: origin === 'derived' || origin === 'corrected'
-					? `The tester derived these rules from the sources${origin === 'corrected' ? ', and they were corrected' : ''}. Edit them here, or with checkmate plan edit ${review.planId} --patch.`
+					? `The replicant derived these rules from the sources${origin === 'corrected' ? ', and they were corrected' : ''}. Edit them here, or with checkmate plan edit ${review.planId} --patch.`
 					: origin
 						? 'The rules come from the plan. Edit them in the plan editor.'
 						: 'This plan has no rules yet.'
@@ -248,7 +269,7 @@ function ruleButtons(context: Context, review: Review, rule: Rule, count: number
 				title: `Edit the text and the area of ${rule.id}`,
 			},
 		}),
-		html`<form method="post" action="/plans/${review.planId}/rules/${rule.id}/remove" class="sc-opt-form">
+		html`<form method="post" action="/plans/${review.planId}/rules/${rule.id}/remove" class="e84-option-form">
 			<input type="hidden" name="csrf" value="${context.csrf}" />
 			${button({
 				label: numbered ? 'Remove…' : `Remove ${rule.id}…`,
@@ -282,7 +303,7 @@ function rulesList(context: Context, review: Review) {
 	const rows = review.map.rows.filter((row) => row.rule.id !== outside)
 	if (!rows.length) return emptyLine({ text: 'This plan has no rules yet.' })
 	const editable = ruleEditable(review)
-	return html`<div class="sc-list wide-title" role="list" aria-label="Rules of the plan" data-list>
+	return html`<div class="e84-list e84-list--rules" role="list" aria-label="Rules of the plan" data-list>
 		${groupHeader({ label: 'Rules', count: rows.length })}
 		${rows.map((row, index) =>
 			listRow({
@@ -302,7 +323,14 @@ function rulesList(context: Context, review: Review) {
 	</div>`
 }
 
-function panel(context: Context, review: Review, view: string, current: string, cost: string | null) {
+function panel(
+	context: Context,
+	review: Review,
+	view: string,
+	current: string,
+	cost: string | null,
+	references: string[]
+) {
 	const head = viewHead(review, view)
 	const items = itemsOf(review, view)
 	const groups = view.startsWith('area:') ? ruleGroups(review, view, items) : groupsOf(items)
@@ -329,41 +357,55 @@ function panel(context: Context, review: Review, view: string, current: string, 
 		review.answers ? actionButton('follow', `Test the answers (${review.answers.count})…`) : ''
 	}${store}`
 	return html`<section
-		class="sc-panel"
+		class="e84-review__panel"
 		data-panel="${view}"
 		data-title="${title}"
 		aria-labelledby="title-${slug(view)}"
 		${view === current ? '' : html`hidden`}
 	>
-		<header class="sc-h">
-			<div class="sc-h-text">
-				${crumbBar({
-					crumbs: [
-						[review.planId, `/plans/${review.planId}`],
-						[review.target, null],
-					],
-				})}
-				${
-					view === current
-						? html`<h1 id="title-${slug(view)}" data-view-title>${title}</h1>`
-						: html`<h2 id="title-${slug(view)}" data-view-title>${title}</h2>`
-				}
-				${head.sub ? html`<p>${head.sub}</p>` : ''}
-				<div class="sc-h-marks">${head.pills}</div>
-				${
-					cost === null
-						? ''
-						: html`<p title="Reported cost across this plan’s explorations, chats, and structured runs">
-								Total cost ${cost}
-							</p>`
-				}
-				${canChoose(view) ? html`<p class="sc-hot" data-build-note></p>` : ''}
-			</div>
-			<div class="sc-h-tools" data-actions>${tools}</div>
+		<template data-frame>${frameOf(review, view)}</template>
+		<header class="e84-review__head">
+			${crumbBar({
+				crumbs: [
+					[review.planId, `/plans/${review.planId}`],
+					[review.target, null],
+				],
+			})}
+			${
+				view === current
+					? html`<h1 id="title-${slug(view)}" class="e84-sr" data-view-title>${title}</h1>`
+					: html`<h2 id="title-${slug(view)}" class="e84-sr" data-view-title>${title}</h2>`
+			}
+			${head.sub ? html`<p class="e84-review__lead" title="${head.sub}">${head.sub}</p>` : ''}
+			${referenceList(references)}
+			<div class="e84-statline">${head.pills}</div>
+			${
+				cost === null
+					? ''
+					: html`<p
+							class="e84-review__cost"
+							title="Reported cost across this plan’s explorations, chats, and structured runs"
+						>
+							Total cost ${cost}
+						</p>`
+			}
+			${canChoose(view) ? html`<p class="e84-hot" data-build-note></p>` : ''}
+			<div class="e84-actions" data-actions>${tools}</div>
 		</header>
-		${view === 'needs' ? blockingOf(review, groups, view) : ''}
-		${view === 'rules' ? rulesList(context, review) : listOf(context, review, view, groups, title)}
+		${view === 'needs' ? problemsOf(review) : ''}
+		${view === 'rules' ? rulesList(context, review) : listOf(context, review, view, groups, title, view === 'needs' ? blockingOf(review, groups, view) : '')}
 	</section>`
+}
+
+function problemsOf(review: Review) {
+	if (!review.problems.length) return ''
+	return noticeBox({
+		kind: 'warn',
+		content: html`<div>
+			<p>Some waits of this plan need attention.</p>
+			${review.problems.map((problem) => html`<p class="e84-lower">${problem.reason}</p>`)}
+		</div>`,
+	})
 }
 
 export function reviewPage(
@@ -374,7 +416,7 @@ export function reviewPage(
 	refusal: Refusal | null = null,
 	notice: string | null = null
 ): Page {
-	const review = reviewOf(store, planId, context.harness)
+	const review = reviewOf(store, planId)
 	const views = viewsOf(review)
 	const asked = params.get('view') ?? 'needs'
 	const current = views.includes(asked) ? asked : 'needs'
@@ -399,8 +441,16 @@ export function reviewPage(
 			: recordDrawer(store, context, review, item, current, refusal)
 		: ''
 	const cost = planCost(store, planId)
+	const references = planRequest(store, planId).request.references ?? []
 	const panels = views.map((view) =>
-		panel(context, review, view, current, cost.costUsd === null ? null : costText(cost.costUsd, cost.costPartial))
+		panel(
+			context,
+			review,
+			view,
+			current,
+			cost.costUsd === null ? null : costText(cost.costUsd, cost.costPartial),
+			references
+		)
 	)
 	return {
 		title: `${item ? `${item.id} · ` : ''}${title} · ${planId}`,
@@ -421,10 +471,11 @@ export function reviewPage(
 			? reviewHref(planId, current, `&at=${encodeURIComponent(item.key)}&focus=list`)
 			: `/?at=${encodeURIComponent(`plan:${planId}`)}`,
 		drawer: Boolean(item),
+		frame: frameOf(review, current),
 		nav: navigator(review, current, null, { href: reviewHref(planId, current, '&chat=list'), active: chatting }),
-		body: html`${notice ? html`<p class="sc-error" role="alert" data-notice>${notice}</p>` : ''}${refusedAnswer}
+		body: html`${notice ? html`<p class="e84-field__error" role="alert" data-notice>${notice}</p>` : ''}${refusedAnswer}
 			<div
-				class="sc-review"
+				class="e84-review"
 				data-review
 				data-plan="${planId}"
 				data-qa-status="${JSON.stringify(review.qa)}"

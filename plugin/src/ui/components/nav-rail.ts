@@ -22,7 +22,7 @@ export type RailRow = {
 export function railRow(row: RailRow) {
 	return html`<a
 		${row.hidden ? html`hidden` : ''}
-		class="sc-rail-row${row.kind ? ` is-${row.kind}` : ''}"
+		class="e84-rail__item${row.kind ? ` e84-rail__item--${row.kind}` : ''}"
 		role="treeitem"
 		aria-level="${row.level ?? 1}"
 		aria-selected="${row.current ? 'true' : 'false'}"
@@ -33,8 +33,8 @@ export function railRow(row: RailRow) {
 		data-nav
 		data-target="${row.target}"
 		data-label="${row.text}"
-		><span class="sc-rail-id">${row.id}</span
-		><span class="sc-rail-text" title="${row.text}">${row.text}</span>${row.end}</a
+		><span class="e84-rail__id">${row.id}</span
+		><span class="e84-rail__text" title="${row.text}">${row.text}</span>${row.end}</a
 	>`
 }
 
@@ -48,22 +48,21 @@ export function railCount({
 	title?: string
 }) {
 	return title === undefined
-		? html`<b class="sc-rail-count${waitsOnYou ? ' is-hot' : ''}">${value}</b>`
-		: html`<b class="sc-rail-count${waitsOnYou ? ' is-hot' : ''}" title="${title}">${value}</b>`
+		? html`<b class="e84-rail__count${waitsOnYou ? ' e84-rail__count--hot' : ''}">${value}</b>`
+		: html`<b class="e84-rail__count${waitsOnYou ? ' e84-rail__count--hot' : ''}" title="${title}">${value}</b>`
 }
 
 export function railCells({ cells }: { cells: BoardCell[] }) {
-	return html`<span class="sc-rail-cells">${cells.map(boardCell)}</span>`
+	return html`<span class="e84-rail__cells">${cells.map(boardCell)}</span>`
 }
 
 export function railBuilds({ builds }: { builds: Array<{ build: string; label: string }> }) {
-	return html`<div class="sc-rail-board-h" aria-hidden="true">
-		<span>Rule</span
-		><span class="sc-rail-cells"
+	return html`<div class="e84-rail__builds" aria-hidden="true">
+		<span class="e84-rail__cells"
 			>${builds.map(
 				(item, index) =>
-					html`<span class="sc-board-col" title="${item.build}"
-						>${key({ name: index + 1 })}<span class="sc-board-label">${item.label}</span></span
+					html`<span class="e84-rail__build" title="${item.build}"
+						>${key({ name: index + 1 })}<span class="e84-rail__build-label">${item.label}</span></span
 					>`
 			)}</span
 		>
@@ -74,28 +73,30 @@ export type Rail = { planId: string; buildCount: number; pinned: Html; board: Ht
 
 export function navRail({ planId, buildCount, pinned, board, builds, links }: Rail) {
 	return html`<nav
-		class="sc-rail"
+		class="e84-frame e84-frame--single e84-rail"
 		aria-label="Plan ${planId}"
 		data-navigator
 		data-builds="${buildCount}"
 		data-region="navigator"
 	>
-		<h2 class="sc-sr">Plan ${planId}</h2>
-		<div class="sc-rail-tree" role="tree" aria-label="Views of ${planId}">
-			<div class="sc-rail-nav" role="none">${pinned}</div>
-			<div class="sc-rail-sec" role="none">
-				<p class="sc-rail-h" aria-hidden="true">Board</p>
+		<h2 class="e84-frame__title"><span class="e84-sr">Plan </span>${planId}</h2>
+		<div class="e84-rail__tree" role="tree" aria-label="Views of ${planId}">
+			<p class="e84-rail__section" aria-hidden="true">Views</p>
+			<div class="e84-rail__nav e84-rail__nav--tree" role="none">${pinned}</div>
+			<div class="e84-rail__sec" role="none">
+				<p class="e84-rail__section" aria-hidden="true">Rules</p>
 				${board}
 			</div>
 			${
 				buildCount
-					? html`<div class="sc-rail-sec" role="none">
-							<p class="sc-rail-h" aria-hidden="true">Builds</p>
+					? html`<div class="e84-rail__sec" role="none">
+							<p class="e84-rail__section" aria-hidden="true">Builds</p>
 							${builds}
 						</div>`
 					: ''
 			}
-			<div class="sc-rail-nav" role="none">${links}</div>
+			<p class="e84-rail__section" aria-hidden="true">Plan</p>
+			<div class="e84-rail__nav" role="none">${links}</div>
 		</div>
 	</nav>`
 }

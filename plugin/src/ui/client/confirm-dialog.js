@@ -1,6 +1,6 @@
 import { pushLayer } from './layers.js'
 
-export const confirmDialog = document.querySelector('[data-confirm]')
+export const confirmDialog = document.querySelector('dialog[data-confirm]')
 
 let confirmation = null
 

@@ -1,6 +1,25 @@
 import type { Store } from '../store.ts'
 import { recoverPiCosts } from '../pi-session-costs.ts'
-import { closeStore, openReadOnlyStore, openStore } from '../store.ts'
+import { closeStore, isBusy, one, openReadOnlyStore, openStore } from '../store.ts'
+import {
+	cancelWork,
+	dispatchWork,
+	endLostProcesses,
+	failCauses,
+	failWork,
+	finishWork,
+	releaseWork,
+	reportWork,
+	requireClaimNumber,
+	requireTakeable,
+	settleFences,
+	settleWork,
+	startRunnerOf,
+	earlierRunnerText,
+	strandedText,
+	takeWork,
+	workDetail,
+} from '../work.ts'
 import type { Approval } from '../plans.ts'
 import {
 	adoptGaps,
@@ -9,13 +28,16 @@ import {
 	decisionToken,
 	editPlan,
 	latestApproval,
+	openPlan,
 	patchPlan,
 	planCandidate,
 	rejectPlan,
 } from '../plans.ts'
 import { exportExploration, exportPlan, exportRun } from '../render.ts'
-import { decideClaim, explorationRow, handOffClaims } from '../journal.ts'
-import { acceptResult, rejectResult } from '../runs.ts'
+import { decideClaim, explorationRow } from '../journal.ts'
+import { requestFactoryBuild, requestFactoryFix } from '../factory-work.ts'
+import { requestFactoryCleanups } from '../leases.ts'
+import { acceptResult, checkAssertion, closeTest, rejectResult } from '../runs.ts'
 import { declaredEntryPoints, recipes } from '../recipes.ts'
 import {
 	addInstance,
@@ -33,7 +55,6 @@ import {
 } from '../targets.ts'
 import { closeOpenPermissions, decidePermission, openPermissions, permissionOf } from '../permissions.ts'
 import {
-	explorationState,
 	explorationStatus,
 	recordStop,
 	stopPending,
@@ -43,8 +64,7 @@ import {
 	unusedAnswers,
 } from '../explorers.ts'
 import { explorationEvents } from '../explorations.ts'
-import { all } from '../store.ts'
-import { autoMode, defaultBuild, hasRequest, runTest } from '../modes.ts'
+import { autoMode, changeObjective, defaultBuild, hasRequest, runTest } from '../modes.ts'
 import { upstreamBase } from '../change.ts'
 import { levelNames, testLevels } from '../levels.ts'
 import type { TestLevel } from '../levels.ts'
@@ -56,15 +76,28 @@ import {
 	saveRequestModel,
 	saveTesterRules,
 	saveModels,
+	saveServices,
 	saveWorkspaceHarness,
+	servicesSetting,
 	testerRulesText,
 	workspaceUiEnv,
 } from '../settings.ts'
 import type { Chat, RequestContext } from '../requests.ts'
-import { chatOf, isUnread, listedChats, markRequestRead, requestOf, requestStatus, staleRequests } from '../requests.ts'
+import {
+	chatOf,
+	isEnded,
+	isUnread,
+	listedChats,
+	markRequestRead,
+	requestOf,
+	requestStatus,
+	startConversation,
+	turnWork,
+} from '../requests.ts'
+import type { ChatOptions } from '../assistant.ts'
+import { requestTurn } from '../assistant.ts'
 import { planRequest } from '../plans.ts'
 import type { Env } from '../sessions.ts'
-import type { StopDelays } from '../sessions.ts'
 import { liveUi, removeUiFile, requireChild, workspaceHookToken, writeUiFile } from '../sessions.ts'
 import { selectedHarness } from '../pi.ts'
 import type { Harness } from '../pi.ts'
@@ -73,7 +106,7 @@ import { launchPlan } from '../explorers.ts'
 import { maxAreaCharacters, outsideRule, planRules, ticketFile } from '../rules.ts'
 import { ruleMap } from '../rulemap.ts'
 import { requireCondition, requireIdentifier, unusedId, validate } from '../contracts.ts'
-import { actionInput } from '../actions.ts'
+import { actionInput, performAction } from '../actions.ts'
 import { harvestExploration, storableDefects } from '../harvest.ts'
 import { developerText } from '../developer.ts'
 import {
@@ -96,7 +129,7 @@ import type { BulkState } from './bulk.ts'
 import type { FormState } from './forms.ts'
 import type { HookOptions } from './hooks.ts'
 import type { Html } from './html.ts'
-import type { Context, Page, Theme } from './layout.ts'
+import type { Context, Effects, Page, Theme } from './layout.ts'
 import type { EditState } from './screens/plan-edit.ts'
 import type { AdoptError } from './screens/run.ts'
 import type { InstanceForm } from './screens/settings.ts'
@@ -104,14 +137,15 @@ import { claudeMissing, runningCount } from './activity.ts'
 import { answerDefaults, bulkProblem, claimDefaults } from './bulk.ts'
 import { formButton } from './components/button.ts'
 import { heading } from './components/page-heading.ts'
-import { htmlType, imageTypes } from './evidence.ts'
-import { emptyState } from './forms.ts'
+import { htmlType, lookOf } from './evidence.ts'
+import { emptyState, setupRow, setupSide } from './forms.ts'
 import { createHooks, sameSecret } from './hooks.ts'
+import { createWorkApi } from './work-api.ts'
+import type { WorkTypes } from '../work.ts'
 import { actorLimit, html, plural } from './html.ts'
 import { layout } from './layout.ts'
 import { lifecyclePath, lifecycleProof } from './lifecycle.ts'
 import { nextOpen, requestHref } from './permissions.ts'
-import { createRequester } from './requester.ts'
 import { screenContext } from './requests.ts'
 import { reviewHref, reviewOf } from './review.ts'
 import { activityPage } from './screens/activity.ts'
@@ -121,22 +155,29 @@ import { claimPage, explorationPage, explorerFile, explorerFilePage, questionPag
 import { logPage } from './screens/log.ts'
 import { assumedRows, firstRunPage, newChangePage, setupForm } from './screens/new-change.ts'
 import { emptyRecord, permissionPage } from './screens/permission.ts'
-import {
-	candidateFromForm,
-	candidateJson,
-	editPage,
-	emptyField,
-	ownChanges,
-	removedTests,
-} from './screens/plan-edit.ts'
+import { candidateJson, editPage, ownChanges, removedTests, requestEditPage } from './screens/plan-edit.ts'
 import { reviewPage } from './screens/plan-review.ts'
 import { gapPage, planHistoryList, planPage, requestPage } from './screens/plan.ts'
-import { homePage } from './screens/plans.ts'
+import { archivedPage, homePage } from './screens/plans.ts'
+import { targetEditPage } from './screens/target-edit.ts'
 import { cataloguePage } from './screens/catalogue.ts'
 import { invalidRecipePage, recipePage, recipesPage } from './screens/recipes.ts'
 import { runPage } from './screens/run.ts'
 import { runsPage } from './screens/runs.ts'
-import { harnessPage, instanceFromForm, targetPage, targetsPage } from './screens/settings.ts'
+import type { WorkPageState } from './screens/work.ts'
+import type { WorkQaExecute } from '../types.ts'
+import { requestQaWork, type QaType } from '../qa-work.ts'
+import { emptyWorkState, testFieldNames, workPage } from './screens/work.ts'
+import { forgetClaimToken, heldToken, keepClaimToken } from '../work-claims.ts'
+import { formReply, jsonReply, replyField, workFormOf } from './work-forms.ts'
+import {
+	harnessPage,
+	instanceFromForm,
+	servicesFromForm,
+	servicesPage,
+	targetPage,
+	targetsPage,
+} from './screens/settings.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
@@ -151,8 +192,8 @@ export type UiOptions = HookOptions & {
 	newHookToken?: boolean
 	defaultActor?: string
 	env?: Env
-	stopDelays?: StopDelays
 	catalogue?: boolean
+	workTypes?: WorkTypes
 }
 
 export type Ui = { url: string; close(): Promise<void> }
@@ -168,6 +209,7 @@ const routes = {
 	latestPlan: new RegExp(`^/plans/(${id})$`),
 	request: new RegExp(`^/plans/(${id})/request$`),
 	handoff: new RegExp(`^/plans/(${id})/handoff$`),
+	planFactory: new RegExp(`^/plans/(${id})/factory-(build|fix)$`),
 	rules: new RegExp(`^/plans/(${id})/rules$`),
 	rule: new RegExp(`^/plans/(${id})/rules/(R[1-9][0-9]{0,3})$`),
 	removeRule: new RegExp(`^/plans/(${id})/rules/(R[1-9][0-9]{0,3})/remove$`),
@@ -175,6 +217,8 @@ const routes = {
 	startTest: new RegExp(`^/plans/(${id})/test$`),
 	startFollow: new RegExp(`^/plans/(${id})/follow$`),
 	harvest: new RegExp(`^/plans/(${id})/harvest$`),
+	planQa: new RegExp(`^/plans/(${id})/qa/(plan|revise)$`),
+	runQa: new RegExp(`^/runs/(${id})/qa/execute$`),
 	permit: new RegExp(`^/permissions/(${id})/(P[1-9][0-9]{0,8})$`),
 	requestPage: /^\/requests\/(R[1-9][0-9]{0,8})$/,
 	chatPage: new RegExp(`^/chats/(${chatId})$`),
@@ -194,6 +238,8 @@ const routes = {
 	report: new RegExp(`^/runs/(${id})/report\\.(html|md|json|junit)$`),
 	evidence: /^\/evidence\/([0-9A-Z]{26})$/,
 	target: new RegExp(`^/settings/targets/(${id})$`),
+	targetEdit: new RegExp(`^/settings/targets/(${id})/edit$`),
+	requestEdit: new RegExp(`^/plans/(${id})/request/edit$`),
 	recipe: new RegExp(`^/settings/recipes/(${id})$`),
 	addInstance: new RegExp(`^/settings/targets/(${id})/instances$`),
 	retireInstance: new RegExp(`^/settings/targets/(${id})/instances/(${id})/retire$`),
@@ -204,6 +250,8 @@ const routes = {
 	claim: new RegExp(`^/explorations/(${id})/claims/(${id}/${id})$`),
 	claimEvidence: new RegExp(`^/explorations/(${id})/claims/(${id}/${id})/evidence/([0-9]{1,3})$`),
 	entryEvidence: new RegExp(`^/explorations/(${id})/entries/(${id}/${id})/evidence/([0-9]{1,3})$`),
+	work: new RegExp(`^/work/(${id})$`),
+	workAction: new RegExp(`^/work/(${id})/(take|report|finish|fail|release|stop|check|close)$`),
 }
 const contentSecurityPolicy =
 	"default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; script-src 'self'; connect-src 'self'; font-src https://fonts.gstatic.com; frame-ancestors 'none'; form-action 'self'"
@@ -215,7 +263,8 @@ const documentTypes: Record<string, string> = {
 	json: 'application/json; charset=utf-8',
 	junit: 'application/xml; charset=utf-8',
 }
-const themes: Theme[] = ['system', 'light', 'dark']
+const themes: Theme[] = ['crt', 'contrast']
+const effectsChoices: Effects[] = ['auto', 'on', 'off']
 const maxForm = 256 * 1024
 
 function directory(candidates: string[], file: string) {
@@ -356,18 +405,28 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	const csrf = randomBytes(24).toString('hex')
 	const hookToken = workspaceHookToken(options.workspace, options.newHookToken)
 	const hooks = createHooks(store, hookToken, options)
+	const workApi = createWorkApi(store, options.workspace, options.workTypes)
 	const env = { ...(options.env ?? process.env) }
 	const workspace = realpathSync(options.workspace)
 	const pendingModels = new Map<string, ReturnType<typeof discoverModelCatalog>>()
 	const launchEnv = () => workspaceUiEnv(store, env)
-	const requester = createRequester(store, {
-		workspace: options.workspace,
-		env,
-		hookPort: () => port,
-		hookToken,
-		delays: options.stopDelays,
-		log: options.log,
-	})
+	// A chat turn is assistant.turn work. Its runner starts at once; the timer starts a turn that waits.
+	function askTurn(
+		actor: string,
+		input: { text: string; context: RequestContext; chatId?: string | null; selection?: ChatOptions }
+	) {
+		const requestId = requestTurn(store, actor, env, input)
+		const runner = startRunnerOf(store, turnWork(store, requestId)!, launchEnv())
+		if (runner?.startsWith('not started')) (options.log ?? console.error)(runner)
+		return requestId
+	}
+
+	function stopTurn(actor: string, requestId: string, reason: string) {
+		const found = requestOf(store, requestId)
+		if (!found || isEnded(found)) return
+		const why = reason || (found.state === 'waiting' ? 'Stopped before it started.' : 'Stopped by you.')
+		cancelWork(store, actor, { workId: found.workId, reason: why })
+	}
 	const fallbackActor = options.defaultActor ?? defaultActor(options.workspace, process.env) ?? ''
 	const clients = new Set<Client>()
 	let port = 0
@@ -378,11 +437,14 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	let version = dataVersion()
 	let cursor = latestRowid(watch)
 
+	// A page that follows a record also follows the work about it: work:<kind>:<id> reaches <kind>:<id>.
 	function deliver(client: Client, change: Change) {
 		if (change.rowid <= client.last) return
 		const matched = client.subjects.has('*')
 			? change.subjects
-			: change.subjects.filter((subject) => client.subjects.has(subject))
+			: change.subjects.filter(
+					(subject) => client.subjects.has(subject) || client.subjects.has(subject.replace(/^work:/, ''))
+				)
 		if (!matched.length && !client.subjects.has('*')) return
 		client.last = change.rowid
 		client.res.write(`id: ${change.rowid}\ndata: ${matched.join(',') || '*'}\n\n`)
@@ -398,20 +460,21 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		cursor = changes[changes.length - 1].rowid
 		for (const client of clients) for (const change of changes) deliver(client, change)
 	}, 250)
-	const watchedStates = () =>
-		all<{ exploration_id: string }>(
-			watch,
-			"SELECT DISTINCT exploration_id FROM exploration_events e WHERE step = 'supervisor' AND NOT EXISTS (SELECT 1 FROM exploration_events d WHERE d.exploration_id = e.exploration_id AND d.rowid > e.rowid AND d.step IN ('done', 'followed', 'stop'))"
-		)
-			.map((row) => `${row.exploration_id}:${explorationState(explorationEvents(watch, row.exploration_id))}`)
-			.join(',')
-	let supervisors = watchedStates()
-	const supervisorWatch = setInterval(() => {
-		const current = watchedStates()
-		if (current === supervisors) return
-		supervisors = current
-		hooks.release()
-		for (const client of clients) client.res.write('data: *\n\n')
+	let workFailures = ''
+	const workWatch = setInterval(() => {
+		try {
+			settleWork(store)
+			settleFences(store)
+			endLostProcesses(store)
+			// It runs no command, so it is safe in the server. The data is free only after the processes are gone.
+			requestFactoryCleanups(store)
+			const dispatched = dispatchWork(store, launchEnv(), true)
+			const failures = [...dispatched.failed, ...dispatched.stranded.map(strandedText)].join('\n')
+			if (failures && failures !== workFailures) (options.log ?? console.error)(failures)
+			workFailures = failures
+		} catch (error) {
+			if (!isBusy(error)) (options.log ?? console.error)(`Could not settle work: ${(error as Error).message}`)
+		}
 	}, 1000)
 	const recipeFolder = join(workspace, '.checkmate', 'recipes')
 	const recipeFiles = () => {
@@ -442,12 +505,16 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	function context(request: Request, path = request.url.pathname + request.url.search): Context {
 		const theme = themes.includes(request.cookies.checkmate_theme as Theme)
 			? (request.cookies.checkmate_theme as Theme)
-			: 'system'
+			: 'crt'
+		const effects = effectsChoices.includes(request.cookies.checkmate_effects as Effects)
+			? (request.cookies.checkmate_effects as Effects)
+			: 'auto'
 		return {
 			path,
 			csrf,
 			actor: request.cookies.checkmate_actor?.trim().slice(0, actorLimit) || fallbackActor || null,
 			theme,
+			effects,
 			toast:
 				(request.req.headers['sec-fetch-mode'] ?? 'navigate') === 'navigate' ||
 				request.req.headers['x-checkmate-queue'] === '1'
@@ -483,7 +550,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			status,
 			back: '/',
 			body: html`${heading({ title, sub: message })}
-				<p class="sc-row-btns">
+				<p class="e84-actions">
 					${formButton({ label: 'Needs you', href: '/', emphasis: 'primary' })}
 					${formButton({ label: 'Plans', href: '/plans' })} ${formButton({ label: 'Runs', href: '/runs' })}
 				</p>`,
@@ -528,7 +595,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	function serveFile(request: Request, evidence: { name: string; mediaType: string; bytes: Uint8Array }) {
 		if (evidence.mediaType === htmlType && request.url.searchParams.get('preview') === '1') {
 			const theme = request.url.searchParams.get('theme') ?? request.cookies.checkmate_theme
-			const scheme = theme === 'dark' || theme === 'light' ? theme : 'light dark'
+			const scheme = theme === 'crt' || theme === 'contrast' ? 'dark' : 'light dark'
 			const [first, second] = evidence.bytes
 			const bigEndian = first === 0xfe && second === 0xff
 			const utf16 = bigEndian || (first === 0xff && second === 0xfe)
@@ -543,8 +610,15 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				'X-Frame-Options': 'SAMEORIGIN',
 			})
 		}
-		const inline = imageTypes.includes(evidence.mediaType) || evidence.mediaType === 'text/plain'
-		send(request.res, 200, evidence.mediaType, evidence.bytes, {
+		const look = lookOf(evidence.name, evidence.mediaType, evidence.bytes)
+		const inline = look.kind === 'image' || look.kind === 'video' || look.kind === 'text'
+		const served =
+			look.kind === 'image' || look.kind === 'video'
+				? look.type
+				: look.kind === 'text'
+					? 'text/plain; charset=utf-8'
+					: evidence.mediaType
+		send(request.res, 200, served, evidence.bytes, {
 			'Content-Disposition': `${inline ? 'inline' : 'attachment'}; ${attachmentName(evidence.name)}`,
 			'Cache-Control': 'private, max-age=31536000, immutable',
 		})
@@ -631,6 +705,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (pathname === '/settings/claude') return redirect(request.res, '/settings/harness')
 		if (pathname === '/settings/harness')
 			return render(request, harnessPage(store, shown, env, null, null, null, searchParams.get('section') ?? ''))
+		if (pathname === '/settings/services')
+			return render(request, servicesPage(store, shown, null, searchParams.get('section') ?? ''))
 		if (pathname === '/chats') return render(request, chatsPage(store, shown, searchParams, env))
 		const chat = routes.chatPage.exec(pathname)
 		if (chat) return openChat(request, chat[1])
@@ -679,7 +755,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				{ 'Cache-Control': 'no-store' }
 			)
 		const requested = routes.request.exec(pathname)
-		if (requested) return render(request, requestPage(store, requested[1], shown.harness))
+		if (requested) return render(request, requestPage(store, shown, requested[1]))
 		const plan = routes.plan.exec(pathname)
 		if (plan)
 			return openPlanPage(
@@ -697,6 +773,11 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			)
 		const edit = routes.edit.exec(pathname)
 		if (edit) return render(request, editPage(store, shown, edit[1], Number(edit[2])))
+		const targetEdit = routes.targetEdit.exec(pathname)
+		if (targetEdit) return render(request, targetEditPage(store, shown, targetEdit[1]))
+		const requestEdit = routes.requestEdit.exec(pathname)
+		if (requestEdit) return render(request, requestEditPage(store, shown, requestEdit[1]))
+		if (pathname === '/archived') return render(request, archivedPage(store))
 		const history = routes.history.exec(pathname)
 		if (history) {
 			const detail = planDetail(store, history[1], Number(history[2]))
@@ -752,6 +833,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (gap) return render(request, gapPage(store, shown, gap[1], Number(gap[2]), gap[3]))
 		const run = routes.run.exec(pathname)
 		if (run) return render(request, runPage(store, shown, run[1], searchParams))
+		const work = routes.work.exec(pathname)
+		if (work) return openWork(request, work[1])
 		return errorPage(request, 404, 'Page not found', `Checkmate has no page at ${pathname}. Start from Needs you.`)
 	}
 
@@ -799,26 +882,36 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	function actorPage(shown: Context, back: string): Page {
 		return {
 			title: 'Your name',
+			frame: 'Your name',
 			section: null,
 			subjects: ['inbox'],
-			body: html`${heading({ title: 'Your name', sub: 'Checkmate records this name with each decision you make in this browser.' })}
-				<form method="post" action="/actor" class="sc-card narrow">
-					<input type="hidden" name="csrf" value="${csrf}" />
-					<input type="hidden" name="back" value="${back}" />
-					<label class="sc-label" for="actor-name">Name</label>
-					<input
-						id="actor-name"
-						name="actor"
-						required
-						maxlength="${actorLimit}"
-						autocomplete="name"
-						value="${shown.actor ?? ''}"
-					/>
-					<div class="sc-row-btns">
-						${formButton({ label: 'Save name', emphasis: 'primary' })}
-						${formButton({ label: 'Cancel', href: back })}
-					</div>
-				</form>`,
+			body: html`<p class="e84-lede">Checkmate records this name with each decision you make in this browser.</p>
+				<div class="e84-split e84-start__split">
+					<form method="post" action="/actor" class="e84-form e84-start">
+						<input type="hidden" name="csrf" value="${csrf}" />
+						<input type="hidden" name="back" value="${back}" />
+						<div class="e84-setup">
+							${setupRow({
+								id: 'actor-name',
+								label: 'Name',
+								control: html`<input
+									class="e84-input"
+									id="actor-name"
+									name="actor"
+									required
+									maxlength="${actorLimit}"
+									autocomplete="name"
+									value="${shown.actor ?? ''}"
+								/>`,
+							})}
+						</div>
+						<div class="e84-actions e84-start__actions">
+							${formButton({ label: 'Save name', emphasis: 'primary' })}
+							${formButton({ label: 'Cancel', href: back })}
+						</div>
+					</form>
+					${setupSide({ help: html`<p>Checkmate keeps the name in a cookie of this browser and records it with each decision.</p>` })}
+				</div>`,
 		}
 	}
 
@@ -1130,20 +1223,23 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const { actor, cookies } = actorFrom(request, form)
 		const claimIds = form.getAll('claim')
 		const named = claimIds.length === 1 ? claimIds[0] : plural(claimIds.length, 'defect')
-		const undo = form.get('undo') === '1'
-		const to = form.get('to')?.trim() ?? ''
 		const back = safeBack(form.get('return') ?? `/plans/${planId}`)
 		const fail = (message: string) =>
 			redirect(request.res, back, [...cookies, cookie('checkmate_toast', message, 60)])
-		if (!undo && !to) return fail(`Name who takes ${named}. Nothing is recorded.`)
+		let reply
 		try {
-			handOffClaims(store, actor, { planId, claimIds, ...(undo ? {} : { to }), undo })
+			reply = requestFactoryFix(store, actor, { planId, claimIds })
 		} catch (error) {
 			return fail(`${plainMessage(error)} Nothing is recorded.`)
 		}
+		const { workId, recorded } = reply.data as { workId: string; recorded: boolean }
 		redirect(request.res, back, [
 			...cookies,
-			cookie('checkmate_toast', undo ? `${named} not handed over` : `Handed ${named} over to ${to}`, 60),
+			cookie(
+				'checkmate_toast',
+				recorded ? `Requested a Factory fix of ${named}: ${workId}` : `${workId} is open already`,
+				60
+			),
 		])
 	}
 
@@ -1155,8 +1251,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			status: 422,
 			back,
 			body: html`${heading({ title: 'Nothing was done' })}
-				<p class="sc-error" role="alert" ${field ? html`data-field="${field}"` : ''}>${message}</p>
-				<p class="sc-row-btns">${formButton({ label: 'Go back', href: back, emphasis: 'primary' })}</p>`,
+				<p class="e84-field__error" role="alert" ${field ? html`data-field="${field}"` : ''}>${message}</p>
+				<p class="e84-actions">${formButton({ label: 'Go back', href: back, emphasis: 'primary' })}</p>`,
 		})
 	}
 
@@ -1165,10 +1261,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (/No claude executable/.test(message)) return `${claudeMissing.cause} ${claudeMissing.next}`
 		const hint = (error as { hint?: string }).hint
 		return hint ? `${message} ${hint}` : message
-	}
-
-	function runningOf(planId: string) {
-		return planExplorations(store, planId).find((item) => item.running)
 	}
 
 	function stoppingOf(planId: string) {
@@ -1294,8 +1386,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (until && !typedSince) return refuse('Until needs Since. Fill in Since, or leave Until empty.', 'until')
 		const chosen = instanceFrom(form, planRequest(store, planId).target.profile.targetId)
 		if (chosen.error) return refuse(chosen.error, 'instance')
-		const running = runningOf(planId)
-		if (running) return refuse(inProgress(planId, running))
 		const stopping = stoppingOf(planId)
 		if (stopping)
 			return refuse(
@@ -1328,6 +1418,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				launchEnv(),
 				true
 			)
+			if (started.data.recorded === false) return refuse(inProgress(planId, { explorationId: started.subject }))
 			redirect(request.res, `/explorations/${started.subject}`, [
 				...cookies,
 				cookie('checkmate_toast', `Started ${started.subject} on build ${build}`, 60),
@@ -1346,11 +1437,10 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (!actor) return refuse('Enter your name. Checkmate records it with the test.')
 		if (planOfExploration(explorationId) !== planId)
 			return refuse(`${explorationId} is not an exploration of ${planId}.`)
-		const running = runningOf(planId)
-		if (running) return refuse(inProgress(planId, running))
 		try {
 			const answers = unusedAnswers(store, explorationId).length
-			startFollow(store, actor, { explorationId, allow: [], claudeArgs: [] }, launchEnv())
+			const followed = startFollow(store, actor, { explorationId, allow: [], claudeArgs: [] }, launchEnv())
+			if (followed.data.recorded === false) return refuse(inProgress(planId, { explorationId }))
 			const session = explorationStatus(store, explorationId).path === 'session'
 			const flash = session
 				? `The follow-up of ${explorationId} waits for the session that started the test`
@@ -1393,6 +1483,63 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		])
 	}
 
+	function requestQa(request: Request, form: URLSearchParams, type: QaType, subject: string) {
+		const { actor, cookies } = actorFrom(request, form)
+		const refuse = (message: string) => actionRefusal(request, safeBack(form.get('back')), message)
+		if (!actor) return refuse('Enter your name. Checkmate records it with the work.')
+		const chosen = (name: string) => (type === 'qa.plan' ? form.get(name)?.trim() || undefined : undefined)
+		try {
+			const requested = requestQaWork(
+				store,
+				actor,
+				{
+					type,
+					subject,
+					build: chosen('build'),
+					instance: chosen('instance'),
+					allow: [],
+					claudeArgs: [],
+					nativeTools: false,
+				},
+				launchEnv()
+			)
+			const { workId, recorded } = requested.data as { workId: string; recorded: boolean }
+			redirect(request.res, `/work/${workId}`, [
+				...cookies,
+				cookie(
+					'checkmate_toast',
+					recorded ? `Requested ${type} for ${subject}` : `${workId} is open already`,
+					60
+				),
+			])
+		} catch (error) {
+			refuse(engineText(error))
+		}
+	}
+
+	function requestFactory(request: Request, form: URLSearchParams, planId: string, type: 'build' | 'fix') {
+		const { actor, cookies } = actorFrom(request, form)
+		const refuse = (message: string) => actionRefusal(request, safeBack(form.get('back')), message)
+		if (!actor) return refuse('Enter your name. Checkmate records it with the work.')
+		try {
+			const requested =
+				type === 'build'
+					? requestFactoryBuild(store, actor, { planId })
+					: requestFactoryFix(store, actor, { planId })
+			const { workId, recorded } = requested.data as { workId: string; recorded: boolean }
+			redirect(request.res, `/work/${workId}`, [
+				...cookies,
+				cookie(
+					'checkmate_toast',
+					recorded ? `Requested factory.${type} for ${planId}` : `${workId} is open already`,
+					60
+				),
+			])
+		} catch (error) {
+			refuse(engineText(error))
+		}
+	}
+
 	function stopRun(request: Request, form: URLSearchParams, explorationId: string, explorer?: string) {
 		const back = `/explorations/${explorationId}`
 		const { actor, cookies } = actorFrom(request, form)
@@ -1411,9 +1558,9 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		}
 		const session = explorationStatus(store, explorationId).path === 'session'
 		const flash = explorer
-			? `Stopping tester ${explorer} of ${explorationId}…`
+			? `Stopping replicant ${explorer} of ${explorationId}…`
 			: session
-				? `Stopped ${explorationId}. End its testers in the session`
+				? `Stopped ${explorationId}. End its replicants in the session`
 				: `Stopping ${explorationId}…`
 		redirect(request.res, back, [...cookies, cookie('checkmate_toast', flash, 60)])
 	}
@@ -1482,11 +1629,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 					decision: form.get('decision') ?? '',
 					reason: form.get('reason') ?? undefined,
 				},
-				(explorer, reason) => {
-					if (requestOf(store, explorationId)) return requester.stop(actor, explorationId, reason)
-					recordStop(store, actor, { explorationId, explorer, reason: reason || undefined, background: true })
-					startEnding(store, explorationId, actor, explorer, env)
-				}
+				env
 			)
 		} catch (error) {
 			const found = permissionOf(store, explorationId, requestId)
@@ -1525,7 +1668,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		for (const found of named) {
 			const [, explorationId, requestId] = found!
 			try {
-				decidePermission(store, actor, { askerId: explorationId, requestId, decision, reason }, () => {})
+				decidePermission(store, actor, { askerId: explorationId, requestId, decision, reason })
 				answered.push(`${explorationId}/${requestId}`)
 			} catch {
 				gone.push(`${explorationId}/${requestId}`)
@@ -1653,8 +1796,18 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				? { planId, planRevision, record: null, planChat: true }
 				: undefined
 			const turn = chatId
-				? requester.followChat(actor, chatId, message, choices, scope)
-				: requester.startChat(actor, message, scope ?? screenContext(store, screen, true), choices)
+				? askTurn(actor, {
+						text: message,
+						context: scope ?? { planId: null, record: null },
+						chatId,
+						selection: choices,
+					})
+				: askTurn(actor, {
+						text: message,
+						context: scope ?? screenContext(store, screen, true),
+						chatId: null,
+						selection: choices,
+					})
 			const conversation = requestOf(store, turn)!.conversation
 			redirect(request.res, path ? planDestination(conversation) : `/chats/${conversation}`, cookies)
 		} catch (error) {
@@ -1694,7 +1847,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		}
 		let id
 		try {
-			id = requester.ask(actor, text, context)
+			id = askTurn(actor, { text, context })
 		} catch (error) {
 			return refuse(engineText(error))
 		}
@@ -1732,7 +1885,11 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (!actor) return actionRefusal(request, back, 'Enter your name. Checkmate records it with the stop.')
 		const flash =
 			found?.state === 'running' || found?.state === 'waiting' ? 'Stopping this turn…' : 'This turn has ended.'
-		requester.stop(actor, requestId, form.get('reason')?.trim() ?? '')
+		try {
+			stopTurn(actor, requestId, form.get('reason')?.trim() ?? '')
+		} catch (error) {
+			return actionRefusal(request, back, engineText(error))
+		}
 		hooks.release()
 		redirect(request.res, back, [...cookies, cookie('checkmate_toast', flash, 60)])
 	}
@@ -1741,7 +1898,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const { actor, cookies } = actorFrom(request, form)
 		const back = safeBack(form.get('return') ?? '/requests')
 		if (!actor) return actionRefusal(request, back, 'Enter your name. Checkmate records it with the change.')
-		requester.newConversation(actor)
+		startConversation(store, actor)
 		redirect(request.res, back, [
 			...cookies,
 			cookie('checkmate_toast', 'The next request starts a new conversation.', 60),
@@ -1807,7 +1964,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				return sendJson(409, { error: 'The coding harness changed. Reload the page.' })
 			return sendJson(200, chat ? { ...models, ...chatModelOrder(models) } : models)
 		} catch {
-			return sendJson(503, { error: 'Could not load models. Try again.' })
+			return sendJson(503, { error: 'Could not load dolls. Try again.' })
 		}
 	}
 
@@ -1823,6 +1980,26 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		redirect(request.res, '/settings/harness', [
 			...cookies,
 			cookie('checkmate_toast', 'Saved the coding harness', 60),
+		])
+	}
+
+	function saveServicesForm(request: Request, form: URLSearchParams) {
+		const { actor, cookies } = actorFrom(request, form)
+		const section = form.get('section') ?? ''
+		const services = servicesFromForm(servicesSetting(store), form)
+		const page = (error: string) => () => servicesPage(store, context(request), { section, services, error })
+		if (!actor) return refuse(request, page('Enter your name. Checkmate records it with the setting.'), cookies)
+		let saved
+		try {
+			saved = saveServices(store, actor, services)
+		} catch (error) {
+			return refuse(request, page(engineText(error)), cookies)
+		}
+		if (saved.reasons.length)
+			return render(request, servicesPage(store, context(request), null, section, saved.reasons), cookies)
+		redirect(request.res, `/settings/services?section=${encodeURIComponent(section)}`, [
+			...cookies,
+			cookie('checkmate_toast', 'Saved the services', 60),
 		])
 	}
 
@@ -1851,7 +2028,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			...cookies,
 			cookie(
 				'checkmate_toast',
-				typed.trim() ? 'Saved the model for chats' : 'Chats use the model of the coding harness',
+				typed.trim() ? 'Saved the doll for chats' : 'Chats use the doll of the coding harness',
 				60
 			),
 		])
@@ -1883,7 +2060,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				cookies
 			)
 		if (!form.has('requestModel') || !form.has('testerModel'))
-			return refuse(request, page('Reload the page to save both model choices.'), cookies)
+			return refuse(request, page('Reload the page to save both doll choices.'), cookies)
 		try {
 			saveModels(
 				store,
@@ -1899,7 +2076,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		}
 		redirect(request.res, '/settings/harness?section=models', [
 			...cookies,
-			cookie('checkmate_toast', 'Saved the models', 60),
+			cookie('checkmate_toast', 'Saved the dolls', 60),
 		])
 	}
 
@@ -1926,7 +2103,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		}
 		redirect(request.res, '/settings/harness?section=rules', [
 			...cookies,
-			cookie('checkmate_toast', 'Saved the tool rules of testers', 60),
+			cookie('checkmate_toast', 'Saved the tool rules of replicants', 60),
 		])
 	}
 
@@ -2016,7 +2193,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const choice = setupChoice(form, url)
 		if (!choice.chosen)
 			return refuse(
-				`${address?.host} is not a local address. Choose whether testers may change data there.`,
+				`${address?.host} is not a local address. Choose whether replicants may change data there.`,
 				'operations'
 			)
 		if (!choice.local && form.get('confirmed') !== '1')
@@ -2040,7 +2217,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 					...cookies,
 					cookie(
 						'checkmate_toast',
-						`The application answered, but the saved profile is not ready. Recheck it: checkmate delegate setup ${targetId}`,
+						`The application answered, but the saved profile is not ready. Recheck it: checkmate qa setup ${targetId}`,
 						60
 					),
 				])
@@ -2078,8 +2255,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const [since, until, repo] = ['since', 'until', 'repo'].map((name) => form.get(name)?.trim() || undefined)
 		const allow = ruleTokens(form.get('rules') ?? '')
 		if (!actor) return refuse('Enter your name. Checkmate records it with the plan and the test.')
-		if (form.has('harness') && form.get('harness') !== selectedHarness(launchEnv()))
-			return refuse('The coding harness changed. Reload the page and try again.')
 		if (!typedFile && !text.trim())
 			return refuse('Give the ticket: the path of a file in the workspace, or the pasted text.', 'file')
 		if (typedFile && text.trim()) return refuse('Give the file or the pasted text, not both.', 'text')
@@ -2093,6 +2268,10 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			return refuse(`A plan ${planId} exists already. Give another name, or test it from its page.`, 'plan')
 		if (!targetList(store).some((item) => item.targetId === targetId))
 			return refuse('Choose a target, or set one up.', 'target')
+		if (form.get('mode') === 'plan')
+			return openPlanMode(request, { actor, cookies, planId, targetId, build, text, source })
+		if (form.has('harness') && form.get('harness') !== selectedHarness(launchEnv()))
+			return refuse('The coding harness changed. Reload the page and try again.')
 		if (until && !since) return refuse('Until needs Since. Fill in Since, or leave Until empty.', 'until')
 		const chosen = instanceFrom(form, targetId)
 		if (chosen.error) return refuse(chosen.error, 'instance')
@@ -2159,6 +2338,48 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			redirect(request.res, `/explorations/${started.subject}`, [
 				...cookies,
 				cookie('checkmate_toast', `Started ${started.subject} on build ${build}`, 60),
+			])
+		} catch (error) {
+			if (kept && !hasRequest(store, planId)) rmSync(resolve(store.workspace, kept), { force: true })
+			refuse(engineText(error))
+		}
+	}
+
+	function openPlanMode(
+		request: Request,
+		change: {
+			actor: string
+			cookies: string[]
+			planId: string
+			targetId: string
+			build: string
+			text: string
+			source: string
+		}
+	) {
+		const { actor, cookies, planId, targetId, build, text } = change
+		const refuse = (message: string, field = '') => actionRefusal(request, '/new', message, field)
+		if (!planId) return refuse('Give the name of the plan.', 'plan')
+		const kept = text.trim() ? `.checkmate/sources/${planId}.md` : ''
+		try {
+			if (kept) {
+				mkdirSync(resolve(store.workspace, '.checkmate', 'sources'), { recursive: true })
+				writeFileSync(resolve(store.workspace, kept), text.endsWith('\n') ? text : `${text}\n`)
+			}
+			const sources = [kept || change.source]
+			openPlan(store, actor, {
+				planId,
+				target: `${targetId}@${targetRevision(store, targetId).revision}`,
+				request: {
+					objective: changeObjective(sources),
+					context: { sources },
+					mode: 'plan',
+					...(build ? { build } : {}),
+				},
+			})
+			redirect(request.res, `/plans/${planId}/request`, [
+				...cookies,
+				cookie('checkmate_toast', `Opened ${planId} in plan mode`, 60),
 			])
 		} catch (error) {
 			if (kept && !hasRequest(store, planId)) rmSync(resolve(store.workspace, kept), { force: true })
@@ -2310,10 +2531,9 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		const detail = planDetail(store, planId, revision)
 		const base = planCandidate(detail.plan)
 		const removing = form.get('mode') === 'remove' ? (form.get('test') ?? '') : null
-		const mode = form.get('mode') === 'json' || removing !== null ? 'json' : 'form'
 		const sha = form.get('sha') ?? ''
 		const state: EditState = {
-			mode,
+			mode: 'json',
 			candidate: base,
 			json: form.get('json') ?? '',
 			actor: form.get('actor') ?? '',
@@ -2331,23 +2551,16 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			candidate = { ...base, tests: base.tests.filter((test) => test.id !== removing) }
 			state.json = candidateJson(candidate)
 			if (!base.tests.some((test) => test.id === removing)) state.error = `${subject} has no test ${removing}.`
-		} else if (mode === 'json') {
+		} else {
 			try {
 				candidate = JSON.parse(state.json)
 			} catch (error) {
 				state.error = `The JSON is not valid: ${plainMessage(error)}`
 				state.field = 'json'
 			}
-		} else {
-			state.candidate = candidateFromForm(base, form)
-			state.json = candidateJson(state.candidate)
-			candidate = state.candidate
 		}
 		state.removed = removedTests(base, candidate)
 		const rationale = state.rationale.trim()
-		const blank = mode === 'form' ? emptyField(base, form) : null
-		if (blank && !state.error)
-			[state.error, state.field] = [`Fill in ${blank.label}. It cannot be empty.`, blank.name]
 		if (!state.error && !state.removed.length && candidateJson(candidate) === candidateJson(base))
 			return redirect(request.res, `/plans/${subject}`, [
 				...cookies,
@@ -2372,7 +2585,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				return refuse(request, page, cookies)
 			}
 			const fresh = planCandidate(latest.plan)
-			state.unsaved = ownChanges(form, fresh)
+			state.unsaved = ownChanges(form)
 			state.orig = JSON.stringify(fresh)
 			state.candidate = fresh
 			state.json = candidateJson(fresh)
@@ -2454,6 +2667,397 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		])
 	}
 
+	function knownWork(workId: string) {
+		try {
+			return workDetail(store, workId)
+		} catch {
+			return null
+		}
+	}
+
+	function openWork(request: Request, workId: string) {
+		if (!knownWork(workId))
+			return errorPage(
+				request,
+				404,
+				'Work not found',
+				`Checkmate has no work ${workId}. Open Activity to see the open work.`
+			)
+		const state = { ...emptyWorkState(), notKept: request.url.searchParams.get('token') === 'not-kept' }
+		render(request, workPage(store, context(request), workId, state, options.workTypes))
+	}
+
+	function workDone(request: Request, workId: string, cookies: string[], flash: string, where = `/work/${workId}`) {
+		redirect(request.res, where, [...cookies, cookie('checkmate_toast', flash, 60)])
+	}
+
+	function workAction(request: Request, form: URLSearchParams, workId: string, action: string) {
+		const detail = knownWork(workId)
+		if (!detail)
+			return errorPage(
+				request,
+				404,
+				'Work not found',
+				`Checkmate has no work ${workId}. Open Activity to see the open work.`
+			)
+		const { actor, cookies } = actorFrom(request, form)
+		const state: WorkPageState = {
+			...emptyWorkState(),
+			status: 422,
+			values: values(form, [
+				'text',
+				'cause',
+				'reasons',
+				'reason',
+				'reply',
+				...testFieldNames,
+				...(workFormOf(detail.work.type)?.fields.map((each) => each.name) ?? []),
+			]),
+		}
+		const again = (error: string | null, field: string | null = null, status = 422) =>
+			refuse(
+				request,
+				() => workPage(store, context(request), workId, { ...state, error, field, status }, options.workTypes),
+				cookies
+			)
+		if (!actor) return again('Enter your name. Checkmate records it with the work.')
+		try {
+			// A chat turn is not taken, but a person stops it as any other work.
+			if (action === 'take' || (action === 'stop' && detail.work.type !== 'assistant.turn'))
+				requireTakeable(detail.work.type)
+		} catch (error) {
+			return again(engineText(error))
+		}
+		if (action === 'take') return takeAction(request, form, workId, actor, cookies, again)
+		if (action === 'stop') return stopAction(request, form, workId, actor, cookies, again)
+		const held = heldToken(store, store.workspace, workId, actor)
+		if (!held)
+			return again(`You hold no claim of ${workId} in this browser. Nothing is recorded. Load the page again.`)
+		const token = { value: held.token, claim: Number(form.get('claim')) }
+		if (!Number.isInteger(token.claim) || token.claim < 1)
+			return again(`This form names no claim of ${workId}. Nothing is recorded. Load the page again.`)
+		if (action === 'report') return reportAction(request, form, workId, actor, token, cookies, again)
+		if (detail.earlierRunner !== null && ['finish', 'check', 'close'].includes(action))
+			return again(
+				`${earlierRunnerText(workId, detail.earlierRunner)} Nothing is recorded. ${action === 'finish' ? 'Finish' : 'Act'} after it ends.`,
+				null,
+				409
+			)
+		if (action === 'check' || action === 'close') {
+			if (detail.work.type !== 'qa.execute') return again(`Work ${workId} has no run. Nothing is recorded.`)
+			const { runId } = detail.work.input as WorkQaExecute
+			const test = action === 'check' ? checkInput(form, runId) : closeInput(form, runId)
+			if ('error' in test) return again(test.error, test.field)
+			return testAction(request, workId, actor, token, cookies, again, test)
+		}
+		if (action === 'finish') {
+			return finishAction(request, form, detail.work.type, workId, actor, token, cookies, state, again)
+		}
+		if (action === 'fail') return failAction(request, form, workId, actor, token, cookies, state, again)
+		return releaseAction(request, form, workId, actor, token, cookies, again)
+	}
+
+	type FormToken = { value: string; claim: number }
+
+	function underClaim<T>(token: FormToken, change: () => T) {
+		store.work = (at) => requireClaimNumber(store, token.value, token.claim, at)
+		try {
+			return change()
+		} finally {
+			store.work = undefined
+		}
+	}
+
+	type Again = (error: string | null, field?: string | null, status?: number) => void
+
+	function attempt(again: Again, change: () => void) {
+		try {
+			change()
+		} catch (error) {
+			again(engineText(error))
+		}
+	}
+
+	function takeAction(
+		request: Request,
+		form: URLSearchParams,
+		workId: string,
+		actor: string,
+		cookies: string[],
+		again: Again
+	) {
+		const over = form.get('over')
+		attempt(again, () => {
+			const reply = takeWork(store, actor, { workId, over: over === null ? undefined : Number(over) })
+			try {
+				keepClaimToken(store.workspace, workId, reply.data.token as string)
+			} catch {
+				return redirect(request.res, `/work/${workId}?token=not-kept`, cookies)
+			}
+			workDone(request, workId, cookies, `Took ${workId}`)
+		})
+	}
+
+	function stopAction(
+		request: Request,
+		form: URLSearchParams,
+		workId: string,
+		actor: string,
+		cookies: string[],
+		again: Again
+	) {
+		const reason = form.get('reason')?.trim() ?? ''
+		if (!reason) return again('Write the reason for the stop.', 'reason')
+		attempt(again, () => {
+			cancelWork(store, actor, { workId, reason })
+			forgetClaimToken(store.workspace, workId)
+			workDone(request, workId, cookies, `Stopped ${workId}`)
+		})
+	}
+
+	function reportAction(
+		request: Request,
+		form: URLSearchParams,
+		workId: string,
+		actor: string,
+		token: FormToken,
+		cookies: string[],
+		again: Again
+	) {
+		const text = form.get('text')?.trim() ?? ''
+		attempt(again, () => {
+			const reply = underClaim(token, () =>
+				reportWork(store, actor, {
+					token: token.value,
+					seq: Number(form.get('seq')),
+					items: text ? [{ kind: 'activity', text }] : [],
+				})
+			)
+			if (reply.data.recorded === false)
+				return again(
+					'A later report exists. Checkmate did not record this one. Load the page again.',
+					null,
+					409
+				)
+			workDone(request, workId, cookies, `Reported on ${workId}`)
+		})
+	}
+
+	function finishAction(
+		request: Request,
+		form: URLSearchParams,
+		type: string,
+		workId: string,
+		actor: string,
+		token: FormToken,
+		cookies: string[],
+		state: WorkPageState,
+		again: Again
+	) {
+		const fields = workFormOf(type)
+		const parsed = fields ? formReply(fields, state.values) : jsonReply(state.values[replyField.name])
+		if ('error' in parsed) return again(parsed.error, fields ? null : `work-finish-${replyField.name}`)
+		attempt(again, () => {
+			const reply = underClaim(token, () =>
+				finishWork(store, actor, { token: token.value, reply: parsed.reply }, options.workTypes)
+			)
+			if (reply.status === 'rejected')
+				return refuse(
+					request,
+					() =>
+						workPage(
+							store,
+							context(request),
+							workId,
+							{ ...state, reasons: reply.reasons },
+							options.workTypes
+						),
+					cookies
+				)
+			forgetClaimToken(store.workspace, workId, token.value)
+			workDone(request, workId, cookies, `Finished ${workId}`)
+		})
+	}
+
+	function formText(form: URLSearchParams, name: string) {
+		return form.get(name)?.trim() ?? ''
+	}
+
+	type TestWrite = { done: string; write: (actor: string) => unknown }
+	type TestRefusal = { error: string; field: string }
+
+	function checkInput(form: URLSearchParams, runId: string): TestWrite | TestRefusal {
+		const [testId, assertionId] = formText(form, 'checkAssertion').split('.')
+		if (!testId || !assertionId) return { error: 'Choose the assertion.', field: 'work-check-assertion' }
+		const observed = formText(form, 'checkObserved')
+		const optional = (name: string, field: string) =>
+			formText(form, field) ? { [name]: formText(form, field) } : {}
+		const evidence = formText(form, 'checkEvidence')
+		return {
+			done: `Recorded ${testId}.${assertionId}`,
+			write: (actor) =>
+				checkAssertion(
+					store,
+					actor,
+					actionInput('record_check', {
+						runId,
+						testId,
+						assertionId,
+						...(form.get('checkAbsent') ? { absent: true } : {}),
+						...(observed ? { observed } : {}),
+						...optional('result', 'checkResult'),
+						...optional('request', 'checkRequest'),
+						...optional('reason', 'checkReason'),
+						...(evidence ? { evidence: [{ text: evidence }] } : {}),
+					})
+				),
+		}
+	}
+
+	function closeInput(form: URLSearchParams, runId: string): TestWrite | TestRefusal {
+		const testId = formText(form, 'closeTest')
+		if (!testId) return { error: 'Choose the test.', field: 'work-close-test' }
+		const outcome = formText(form, 'closeOutcome')
+		const reason = formText(form, 'closeReason')
+		if (outcome && !reason)
+			return { error: `Write the reason for the outcome ${outcome}.`, field: 'work-close-reason' }
+		if (!outcome && (reason || formText(form, 'closeCause') || formText(form, 'closeEvidence')))
+			return {
+				error: 'A reason, a cause, and tool output go with an outcome. Choose the outcome, or clear them.',
+				field: 'work-close-outcome',
+			}
+		const cause = formText(form, 'closeCause')
+		const evidence = formText(form, 'closeEvidence')
+		return {
+			done: `Closed ${testId}`,
+			write: (actor) =>
+				closeTest(
+					store,
+					actor,
+					actionInput('close_test', {
+						runId,
+						testId,
+						...(outcome ? { outcome, reason } : {}),
+						...(cause ? { cause } : {}),
+						...(evidence ? { evidence: [{ text: evidence }] } : {}),
+					})
+				),
+		}
+	}
+
+	function testAction(
+		request: Request,
+		workId: string,
+		actor: string,
+		token: FormToken,
+		cookies: string[],
+		again: Again,
+		test: TestWrite
+	) {
+		attempt(again, () => {
+			underClaim(token, () => test.write(actor))
+			workDone(request, workId, cookies, test.done)
+		})
+	}
+
+	function failAction(
+		request: Request,
+		form: URLSearchParams,
+		workId: string,
+		actor: string,
+		token: FormToken,
+		cookies: string[],
+		state: WorkPageState,
+		again: Again
+	) {
+		const cause = failCauses.find((each) => each === form.get('cause'))
+		const reasons = state.values.reasons
+			.split('\n')
+			.map((line) => line.trim())
+			.filter(Boolean)
+		if (!cause) return again('Choose the cause of the failure.', 'work-fail-cause')
+		if (!reasons.length || reasons.length > 10)
+			return again('Give 1 to 10 reasons, one on each line.', 'work-fail-reasons')
+		if (form.get('back') || form.get('confirmed') !== '1')
+			return refuse(
+				request,
+				() =>
+					workPage(
+						store,
+						context(request),
+						workId,
+						{ ...state, status: 200, confirmFail: !form.get('back') },
+						options.workTypes
+					),
+				cookies
+			)
+		attempt(again, () => {
+			underClaim(token, () => failWork(store, actor, { token: token.value, cause, reasons }))
+			forgetClaimToken(store.workspace, workId, token.value)
+			workDone(request, workId, cookies, `Failed ${workId}`)
+		})
+	}
+
+	function releaseAction(
+		request: Request,
+		form: URLSearchParams,
+		workId: string,
+		actor: string,
+		token: FormToken,
+		cookies: string[],
+		again: Again
+	) {
+		attempt(again, () => {
+			underClaim(token, () =>
+				releaseWork(store, actor, { token: token.value, reason: form.get('reason') ?? undefined })
+			)
+			forgetClaimToken(store.workspace, workId, token.value)
+			workDone(request, workId, cookies, `Gave ${workId} back`)
+		})
+	}
+
+	const recordActions = new Map([
+		['/records/plan/edit', 'edit_plan'],
+		['/records/target/edit', 'edit_target'],
+		['/records/instance/edit', 'edit_instance'],
+		['/records/resource/edit', 'edit_resource'],
+		['/records/archive', 'archive_record'],
+		['/records/delete', 'delete_record'],
+	] as const)
+
+	// The records that a refusal of a record action names, with the page of each, so a person can end the hold.
+	function recordHolds(text: string) {
+		const tables = [
+			['work', 'work_id', '/work/', 'Work'],
+			['runs', 'run_id', '/runs/', 'Run'],
+			['explorations', 'exploration_id', '/explorations/', 'Exploration'],
+		] as const
+		const words = [...new Set(text.match(/[A-Za-z0-9][A-Za-z0-9_-]{2,95}/g) ?? [])]
+		const holds = words.flatMap((word) => {
+			const found = tables.find(([table, column]) =>
+				one(store, `SELECT 1 FROM ${table} WHERE ${column} = ?`, word)
+			)
+			if (found) return [{ label: `${found[3]} ${word}`, href: `${found[2]}${word}` }]
+			const lease = one<{ work_id: string }>(store, 'SELECT work_id FROM leases WHERE lease_id = ?', word)
+			return lease ? [{ label: `Lease ${word} of work ${lease.work_id}`, href: `/work/${lease.work_id}` }] : []
+		})
+		return holds.filter((hold, i) => holds.findIndex((other) => other.href === hold.href) === i)
+	}
+
+	function withWorkItems<Reply>(reply: Reply) {
+		const data = (reply as { data?: { work?: string[] } }).data
+		if (!data?.work?.length) return reply
+		const workItems = data.work.map((workId) => {
+			const row = one<{ type: string; subject: string }>(
+				store,
+				'SELECT type, subject FROM work WHERE work_id = ?',
+				workId
+			)
+			return { id: workId, type: row?.type ?? '', subject: row?.subject ?? '' }
+		})
+		return { ...reply, data: { ...data, workItems } }
+	}
+
 	async function post(request: Request) {
 		const origin = request.req.headers.origin
 		if (origin !== undefined && origin !== `http://${request.req.headers.host}`)
@@ -2479,10 +3083,31 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 				'This form came from an earlier start of the UI. Load the page again, then send the form again.'
 			)
 		const { pathname } = request.url
+		const recordAction = recordActions.get(pathname as Parameters<typeof recordActions.get>[0])
+		if (recordAction) {
+			const { actor } = actorFrom(request, form)
+			const sendReply = (status: number, reply: unknown) =>
+				send(request.res, status, 'application/json; charset=utf-8', JSON.stringify(reply), {
+					'Cache-Control': 'no-store',
+				})
+			if (!actor) return sendReply(422, { error: 'Enter your name to change the record.' })
+			try {
+				const input: unknown = JSON.parse(form.get('input') ?? '{}')
+				const reply = performAction(store, recordAction, input, { actor, env })
+				return sendReply(200, recordAction === 'delete_record' ? withWorkItems(reply) : reply)
+			} catch (error) {
+				const text = engineText(error)
+				return sendReply(422, { error: text, holds: recordHolds(text) })
+			}
+		}
 		if (pathname === '/theme') {
-			const theme = form.get('theme') as Theme
+			const theme = form.get('theme') as Theme | null
+			const effects = form.get('effects') as Effects | null
 			return redirect(request.res, safeBack(form.get('back')), [
-				cookie('checkmate_theme', themes.includes(theme) ? theme : 'system'),
+				...(theme === null ? [] : [cookie('checkmate_theme', themes.includes(theme) ? theme : 'crt')]),
+				...(effects === null
+					? []
+					: [cookie('checkmate_effects', effectsChoices.includes(effects) ? effects : 'auto')]),
 			])
 		}
 		if (pathname === '/actor') {
@@ -2495,6 +3120,7 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		}
 		if (pathname === '/bulk') return bulk(request, form)
 		if (pathname === '/settings/harness/select') return saveHarness(request, form)
+		if (pathname === '/settings/services') return saveServicesForm(request, form)
 		if (pathname === '/settings/harness/models') return saveModelSettings(request, form)
 		if (pathname === '/settings/claude' || pathname === '/settings/harness/rules') return saveRules(request, form)
 		if (pathname === '/settings/claude/model' || pathname === '/settings/harness/model')
@@ -2513,6 +3139,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (pathname === '/new') return startChange(request, form)
 		const handoff = routes.handoff.exec(pathname)
 		if (handoff) return handOver(request, form, handoff[1])
+		const planFactory = routes.planFactory.exec(pathname)
+		if (planFactory) return requestFactory(request, form, planFactory[1], planFactory[2] as 'build' | 'fix')
 		const adding = routes.rules.exec(pathname)
 		if (adding) return changeRule(request, form, adding[1], null)
 		const editing = routes.rule.exec(pathname)
@@ -2525,6 +3153,10 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (following) return startAnswers(request, form, following[1])
 		const harvesting = routes.harvest.exec(pathname)
 		if (harvesting) return storeDefects(request, form, harvesting[1])
+		const planQa = routes.planQa.exec(pathname)
+		if (planQa) return requestQa(request, form, planQa[2] === 'plan' ? 'qa.plan' : 'qa.revise', planQa[1])
+		const runQa = routes.runQa.exec(pathname)
+		if (runQa) return requestQa(request, form, 'qa.execute', runQa[1])
 		if (routes.permitMany.test(pathname)) return permitMany(request, form)
 		const permitting = routes.permit.exec(pathname)
 		if (permitting) return permit(request, form, permitting[1], permitting[2])
@@ -2550,6 +3182,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		if (added) return saveInstance(request, form, added[1])
 		const retired = routes.retireInstance.exec(pathname)
 		if (retired) return retire(request, form, retired[1], retired[2])
+		const working = routes.workAction.exec(pathname)
+		if (working) return workAction(request, form, working[1], working[2])
 		return errorPage(request, 404, 'Page not found', `Checkmate has no form at ${pathname}.`)
 	}
 
@@ -2591,6 +3225,8 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 			}
 			if (req.method === 'POST' && hooks.handles(request.url.pathname))
 				return await hooks.handle(req, res, request.url.pathname)
+			if (req.method === 'POST' && workApi.handles(request.url.pathname))
+				return await workApi.handle(req, res, request.url)
 			if (req.method === 'GET' || req.method === 'HEAD') return await get(request)
 			if (req.method === 'POST') return await post(request)
 			send(res, 405, 'text/plain; charset=utf-8', 'Method not allowed.', { Allow: 'GET, POST' })
@@ -2609,11 +3245,11 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 	async function close() {
 		if (closed) return
 		closed = true
-		await requester.close()
 		hooks.close()
+		workApi.close()
 		clearInterval(poll)
 		clearInterval(heartbeat)
-		clearInterval(supervisorWatch)
+		clearInterval(workWatch)
 		clearInterval(recipeWatch)
 		for (const client of clients) client.res.end()
 		clients.clear()
@@ -2641,7 +3277,6 @@ export async function startUi(options: UiOptions): Promise<Ui> {
 		port = typeof address === 'object' && address ? address.port : 0
 		if (!liveUi(options.workspace)) {
 			closeOpenPermissions(store, 'ui-stopped')
-			staleRequests(store)
 		}
 		writeUiFile(options.workspace, { port, pid: process.pid, hookToken })
 	} catch (error) {

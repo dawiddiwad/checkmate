@@ -78,7 +78,7 @@
 		"number": 13,
 		"name": "Answer a blocking question and update the next actor — stalled workflow.",
 		"status": "covered",
-		"test": "13–16 packaged oracle answers update the handoff, and the UI reflects the same record"
+		"test": "13–16 packaged oracle answers update the next actor, and the UI reflects the same record"
 	},
 	{
 		"number": 14,
@@ -112,9 +112,9 @@
 	},
 	{
 		"number": 19,
-		"name": "Delegate setup and plan and verify the record — prose or mismatched actor stands in for a receipt.",
+		"name": "Request setup and plan as QA work and verify the record — the reply of a worker stands in for a save.",
 		"status": "covered",
-		"test": "Delegate setup and plan and verify the record — prose or mismatched actor stands in for a receipt."
+		"test": "Request setup and plan as QA work and verify the record — the reply of a worker stands in for a save."
 	},
 	{
 		"number": 20,
@@ -217,8 +217,8 @@
 		"number": 35,
 		"name": "Carry evidence into the fix and retest the next build — duplicated work or stale claims.",
 		"status": "partial",
-		"reason": "The broken result and evidence survive a fixed-build retest; the fixture does not prove a Factory consumed that evidence to produce the fix.",
-		"test": "Factory pins a ticket to built previews, retains failed evidence, and promotes only a passing retest"
+		"reason": "factory.fix work names the open claims and run defects, core records the delivered build in the finish write, and the plan then needs a retest on QA. The test drives the Factory consumer by hand; no Factory reads the evidence to produce the fix.",
+		"test": "F2: a factory.fix reply with a build that the plan has tested is rejected; a delivered fix puts the plan in needs_retest on QA with the build and the instance."
 	},
 	{
 		"number": 36,
@@ -268,5 +268,356 @@
 		"name": "Drop and use a project tool recipe from the packed CLI",
 		"status": "covered",
 		"test": "Drop and use a project tool recipe from the packed CLI"
+	},
+	{
+		"number": 44,
+		"name": "Choose the mode of a plan and request qa.plan only in plan mode — QA work starts on the wrong kind of plan.",
+		"status": "partial",
+		"reason": "The mode is read inside each write after the write lock, but no test runs two writes at once, so the race between a mode change and a qa.plan request, a promotion, a plan edit, or an exploration start is not exercised.",
+		"test": "M1 and M6: qa plan on an exploratory plan is refused and writes no work; after plan mode plan it is accepted."
+	},
+	{
+		"number": 45,
+		"name": "Change the mode as an operator command — a consumer token changes the mode.",
+		"status": "covered",
+		"test": "M2: plan mode records each change once and refuses a consumer claim."
+	},
+	{
+		"number": 46,
+		"name": "Wait for the first build of a plan — QA work starts before the build exists.",
+		"status": "covered",
+		"test": "M5: a plan in plan mode waits on the factory for the build of its request — no qa plan and no exploration starts — and waits on QA when an instance serves the build."
+	},
+	{
+		"number": 47,
+		"name": "Wait for the build of an exploratory plan only when the profile asks — an exploration waits or starts against the policy.",
+		"status": "covered",
+		"test": "M5: an exploratory plan waits for the build of its request only when the profile says startup.waitForBuild."
+	},
+	{
+		"number": 48,
+		"name": "Explore until the rules are clean and promote with no run — a plan with unchecked rules becomes permanent.",
+		"status": "covered",
+		"test": "Exploratory loop: the plan edit after each exploration adds the test of a rule with a verdict, the status shows what is not clean, and the clean rules promote with no run.",
+		"limit": "The packaged suite uses controlled fake hosts; no real Claude Code or Pi harness runs a plan-mode or exploratory-loop case."
+	},
+	{
+		"number": 49,
+		"name": "Promote through one gate for each mode — a run promotes an exploratory plan, or a plan in plan mode skips its run.",
+		"status": "covered",
+		"test": "M3: one gate for each mode — a plan in plan mode needs --run, and the run gate still promotes it; test routes a plan in plan mode with ready tests to the run."
+	},
+	{
+		"number": 50,
+		"name": "Name each reason why the rules are not clean — the oracle cannot see what blocks a promotion.",
+		"status": "covered",
+		"test": "The clean rules name each open claim, open question, open gap, pending decision, wrong verdict, and an exploration that is not completed."
+	},
+	{
+		"number": 51,
+		"name": "Give each stage worker its brief and its actor — a removed skill or a wrong actor writes the plan.",
+		"status": "covered",
+		"test": "qa.plan and qa.revise: each worker reads its brief file, names no skill, and writes as claude:qa.plan or claude:qa.revise.",
+		"limit": "The packaged suite uses controlled fake hosts; no real Claude Code or Pi harness runs a stage worker."
+	},
+	{
+		"number": 52,
+		"name": "Count a verdict only for the rule text that the exploration tested — a changed rule is promoted on old evidence.",
+		"status": "covered",
+		"test": "G2: a verdict counts only for the rule text that the exploration tested — after R1 changes under its ID, the plan is not clean and promote is refused until an exploration tests the new text."
+	},
+	{
+		"number": 53,
+		"name": "Hold the clean-rules gate on each open run defect — an exploratory plan is promoted with a known defect.",
+		"status": "covered",
+		"test": "G1: a run defect holds the gate — an ordinary run with a defect on the explored build keeps the plan defects_open, and promote names the defect."
+	},
+	{
+		"number": 54,
+		"name": "Keep the defect of a findings run open until a retest run — closing the claim hides a recorded defect.",
+		"status": "covered",
+		"test": "G1: a findings run that the exploration stored keeps its defect after the claim is closed, so promote is refused while the run defect is open."
+	},
+	{
+		"number": 55,
+		"name": "Remove only the generated gap of a rule after an exploration — a question that a person wrote is lost.",
+		"status": "covered",
+		"test": "G4: the plan edit after an exploration removes only the generated gap of a rule — a gap that a person wrote stays open and holds promotion."
+	},
+	{
+		"number": 56,
+		"name": "Test each answer of the plan on the promotion build — an answer to an earlier build unlocks stale evidence.",
+		"status": "covered",
+		"test": "G3: an answer to a question of an earlier build holds the gate until an exploration on the promotion build tests it."
+	},
+	{
+		"number": 57,
+		"name": "Hold the gate on a question of an exploration that did not complete — the question is lost with its exploration.",
+		"status": "covered",
+		"test": "G3: a question of an exploration that did not complete holds the gate, gap answer finds it, and its answer must be tested before promotion."
+	},
+	{
+		"number": 58,
+		"name": "Keep a question of the first exploration out of the plan gaps and in the inbox — the first revision loses the question.",
+		"status": "covered",
+		"test": "A question of the first exploration is never lost by the first revision: it is in the status, in the inbox as oracle.answer work, holds promotion, and is in no plan gap."
+	},
+	{
+		"number": 59,
+		"name": "Name the approval and a started run as reasons of the gate — the status and the promotion disagree.",
+		"status": "covered",
+		"test": "The clean rules name a revision that waits for approval or is rejected, and a started run of the plan."
+	},
+	{
+		"number": 60,
+		"name": "Refuse a mode change while QA work of the plan is open — work of the old mode stays live.",
+		"status": "covered",
+		"test": "M2: plan mode is refused while QA work of the plan is open, writes nothing, and is accepted after the work ends."
+	},
+	{
+		"number": 61,
+		"name": "Refuse explore open while the plan waits for its first build — an opened exploration ends the wait.",
+		"status": "covered",
+		"test": "M5: explore open waits for the first build — no exploration row is written, qa plan is still refused, and the plan still needs its build."
+	},
+	{
+		"number": 62,
+		"name": "Give a plan in plan mode with no revision only qa.plan — an exploration or a harvest writes revision 1.",
+		"status": "covered",
+		"test": "M6: a plan in plan mode with no revision takes only qa.plan — the start of an exploration is refused and writes nothing, and a harvest of an opened exploration writes no revision and no rules."
+	},
+	{
+		"number": 64,
+		"name": "Add the tests of the rules after a follow-up gives the verdicts — the plan needs a second exploration to become clean.",
+		"status": "covered",
+		"test": "A follow-up that gives the verdicts adds the tests of the rules: the answers are tested and the plan is clean with no new exploration."
+	},
+	{
+		"number": 65,
+		"name": "Answer an exploration question under its Oracle work",
+		"status": "covered",
+		"test": "The built-in Oracle answers an exploration question on Pi under its own work"
+	},
+	{
+		"number": 66,
+		"name": "Approve a pinned plan revision under its Oracle work",
+		"status": "covered",
+		"test": "The built-in Oracle approves the pinned revision on Claude Code under its own work"
+	},
+	{
+		"number": 67,
+		"name": "Accept a run under its Oracle work",
+		"status": "covered",
+		"test": "The built-in Oracle accepts a run under its own work"
+	},
+	{
+		"number": 68,
+		"name": "Triage a suspected defect under its Oracle work",
+		"status": "covered",
+		"test": "The built-in Oracle triages a suspected defect under its own work"
+	},
+	{
+		"number": 69,
+		"name": "Allow one permission through the UI dispatcher",
+		"status": "covered",
+		"test": "The UI dispatches the built-in Oracle to allow one permission under its own work"
+	},
+	{
+		"number": 70,
+		"name": "Return an undecided wait to a person",
+		"status": "covered",
+		"test": "An Oracle that exits without a decision fails once and leaves the wait in Needs you"
+	},
+	{
+		"number": 71,
+		"name": "Limit Oracle tools to reads and the decision command of the work type",
+		"status": "covered",
+		"test": "Both Oracle hosts expose only reads and the decision tool, which refuses another type of decision"
+	},
+	{
+		"number": 72,
+		"name": "Refuse a second answer to a decided question",
+		"status": "covered",
+		"test": "A second answer to an exploration question names the first Oracle and writes no answer"
+	},
+	{
+		"number": 73,
+		"name": "Leave cancelled built-in Oracle work for a person",
+		"status": "covered",
+		"test": "Cancelling a built-in Oracle claim leaves the original wait for a person"
+	},
+	{
+		"number": 74,
+		"name": "Start Oracle work after a CLI plan save",
+		"status": "covered",
+		"test": "A CLI plan save dispatches the confirmed approval route with no UI"
+	},
+	{
+		"number": 75,
+		"name": "Record host usage after a person decides",
+		"status": "covered",
+		"test": "An Oracle host records its usage when a person decides first"
+	},
+	{
+		"number": 76,
+		"name": "Keep permission open after a built-in Oracle claim expires",
+		"status": "covered",
+		"test": "An expired built-in Oracle claim leaves its permission open until the request deadline"
+	},
+	{
+		"number": 77,
+		"name": "Request QA revision after a built-in Oracle gap answer",
+		"status": "covered",
+		"test": "A built-in Oracle gap answer requests its linked QA revision"
+	},
+	{
+		"number": 78,
+		"name": "Replace a live Oracle claim on a route change",
+		"status": "covered",
+		"test": "A route change replaces a live built-in approval in the settings write"
+	},
+	{
+		"number": 79,
+		"name": "Start Oracle work after a CLI run finish",
+		"status": "covered",
+		"test": "A CLI run finish dispatches the built-in result Oracle with no UI"
+	},
+	{
+		"number": 80,
+		"name": "Review a plan with the keyboard only — a row, a view, a build, or a revision cannot be reached or focus is lost.",
+		"status": "covered",
+		"test": "A keyboard-only pass moves through the plan view, opens items and returns, and switches views, builds, and revisions"
+	},
+	{
+		"number": 81,
+		"name": "Edit target and plan fields through the packaged CLI and retain the prior revisions",
+		"status": "covered",
+		"test": "Edit target and plan fields through the packaged CLI and retain the prior revisions"
+	},
+	{
+		"number": 82,
+		"name": "Archive filters plans, targets and instances and stops work until restored",
+		"status": "covered",
+		"test": "Archive filters plans, targets and instances and stops work until restored"
+	},
+	{
+		"number": 83,
+		"name": "Delete previews the cascade, requires the exact ID, and removes its evidence directory",
+		"status": "covered",
+		"test": "Delete previews the cascade, requires the exact ID, and removes its evidence directory"
+	},
+	{
+		"number": 84,
+		"name": "Open work blocks archive and a live plan writer blocks edits until cancelled",
+		"status": "covered",
+		"test": "Open work blocks archive and a live plan writer blocks edits until cancelled"
+	},
+	{
+		"number": 85,
+		"name": "A step run waits without a partial grant and records outcomes under its pinned account roles",
+		"status": "covered",
+		"test": "A step run waits without a partial grant and records outcomes under its pinned account roles"
+	},
+	{
+		"number": 86,
+		"name": "A step can name an archived environment in the draft and run start explains why it cannot use it",
+		"status": "covered",
+		"test": "A step can name an archived environment in the draft and run start explains why it cannot use it"
+	},
+	{
+		"number": 87,
+		"name": "Edit a plan test with ordered steps, environments and step assertions from the keyboard",
+		"status": "covered",
+		"test": "Edit a plan test with ordered steps, environments and step assertions from the keyboard"
+	},
+	{
+		"number": 88,
+		"name": "Edit a target profile, an instance, and a resource in place, each as its own save",
+		"status": "covered",
+		"test": "Edit a target profile, an instance, and a resource in place, each as its own save"
+	},
+	{
+		"number": 89,
+		"name": "Archive a plan with an undo notice, then restore it from the Archived view",
+		"status": "covered",
+		"test": "Archive a plan with an undo notice, then restore it from the Archived view"
+	},
+	{
+		"number": 90,
+		"name": "Delete shows the dry run, needs the exact ID, and a refused delete links to what holds it",
+		"status": "covered",
+		"test": "Delete shows the dry run, needs the exact ID, and a refused delete links to what holds it"
+	},
+	{
+		"number": 91,
+		"name": "References show each string as written with known links named, and edit in place on the plan view",
+		"status": "covered",
+		"test": "References show each string as written with known links named, and edit in place on the plan view"
+	},
+	{
+		"number": 92,
+		"name": "A failed step assertion names its step on the run, and the test card shows the step environment",
+		"status": "covered",
+		"test": "A failed step assertion names its step on the run, and the test card shows the step environment"
+	},
+	{
+		"number": 93,
+		"name": "A plan with only a request opens its editor with E and saves the request",
+		"status": "covered",
+		"test": "A plan with only a request opens its editor with E and saves the request"
+	},
+	{
+		"number": 94,
+		"name": "Reorder the assertions of a test and of a step from the keyboard",
+		"status": "covered",
+		"test": "Reorder the assertions of a test and of a step from the keyboard"
+	},
+	{
+		"number": 95,
+		"name": "Publish exploration findings and unchecked checks after a tool error",
+		"status": "covered",
+		"test": "A failed exploration turn publishes findings on both sides of a tool error"
+	},
+	{
+		"number": 96,
+		"name": "Keep assertions and step outcomes after a tool error and run the next test",
+		"status": "covered",
+		"test": "An execute tool error preserves recorded assertions and runs the next test"
+	},
+	{
+		"number": 97,
+		"name": "Retry a failed browser start and reopen a closed session once",
+		"status": "covered",
+		"test": "The launcher retries a failed browser start and reopens a closed session once"
+	},
+	{
+		"number": 98,
+		"name": "Open the full view of the evidence of a defect from the keyboard and return to the same row",
+		"status": "covered",
+		"test": "Open the full view of the evidence of a defect from the keyboard and return to the same row"
+	},
+	{
+		"number": 99,
+		"name": "YAML, txt, and text with no extension render as text inline and in the full view",
+		"status": "covered",
+		"test": "YAML, txt, and text with no extension render as text inline and in the full view"
+	},
+	{
+		"number": 100,
+		"name": "A binary file is never previewed, and a video shows a player",
+		"status": "covered",
+		"test": "A binary file is never previewed, and a video shows a player"
+	},
+	{
+		"number": 101,
+		"name": "In the items list, the first Enter on a file shows its preview and the next Enter opens the full view",
+		"status": "covered",
+		"test": "In the items list, the first Enter on a file shows its preview and the next Enter opens the full view"
+	},
+	{
+		"number": 102,
+		"name": "On the replicants page, a tile shows its preview and Enter opens the full view of a found file and a saved file",
+		"status": "covered",
+		"test": "On the replicants page, a tile shows its preview and Enter opens the full view of a found file and a saved file"
 	}
 ]

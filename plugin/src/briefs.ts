@@ -198,13 +198,24 @@ const hostContextRule =
 export function followBrief(
 	questions: Array<{ question: string; answer: string }>,
 	workFolder: string,
-	seconds: number
+	seconds: number,
+	// The lease lines of this turn. Undefined for a test that has no lease: a test in a session.
+	leaseRules?: string[]
 ) {
 	return [
 		'The owner of the product answered these questions:',
 		...questions.map((item, index) => `${index + 1}. ${item.question} Answer: ${item.answer}`),
 		'',
 		'Test the points that these answers decide, on the same build.',
+		...(leaseRules
+			? [
+					'Use the prepare facts of this turn. The data of an earlier turn may have been removed.',
+					'A leased resource that an earlier turn gave you is not yours now. Do not use it. These lines are for this turn:',
+					...(leaseRules.some((line) => line.startsWith('Leased '))
+						? leaseRules
+						: [...leaseRules, 'This turn gives you no leased resource.']),
+				]
+			: []),
 		hostContextRule,
 		`Your work folder is ${workFolder}/ again, and it is empty. Put each file that you or your tools make in it.`,
 		`Write ${workFolder}/follow-up-report.md with only what this turn adds: each new defect in the same form as in your report, and for each earlier unclear point that an answer settles, one line that says what is now known.`,

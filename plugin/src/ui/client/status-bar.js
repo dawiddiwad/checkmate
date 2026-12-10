@@ -1,6 +1,7 @@
 import { dockRoom } from './dock.js'
+import { viewer } from './evidence-viewer.js'
 import { glyphHtml } from './format.js'
-import { keyTable } from './keyboard.js'
+import { keyTable, viewerHints } from './keyboard.js'
 import { current, fitOptions, padTitle, panel } from './navigation.js'
 import { review, state, viewerPane } from './page-state.js'
 
@@ -64,20 +65,21 @@ export function showPath() {
 const hints = document.querySelector('[data-hints]')
 
 function capsOf(cap) {
-	return /^[↑↓←→]+$/.test(cap) ? [...cap] : [cap]
+	return /^[↑↓←→]+$/.test(cap) ? [...cap] : cap.split(' ')
 }
 
-const hintOrder = ['?', '↑↓', '1', '→', '←', '0', 'Space', '/']
+const hintOrder = ['?', '↑↓', '1', '→', '←', 'N P', '[ ]', 'Space', '/']
 
 function fitHints() {
-	const rank = (hint) => hintOrder.findIndex((cap) => hint.dataset.cap.startsWith(cap))
+	const rank = (hint) =>
+		hint.textContent.endsWith('selection') ? 0 : hintOrder.findIndex((cap) => hint.dataset.cap.startsWith(cap))
 	const order = [...hints.children].sort((a, b) => rank(b) - rank(a))
 	const hintsFit = () => hints.scrollWidth <= hints.clientWidth + 0.5
 	const sayFits = () => !say.textContent || (say.offsetWidth > 0 && say.scrollWidth <= say.clientWidth + 0.5)
 	const drop = (fits) => {
 		for (const hint of order) {
 			if (fits()) return true
-			if (hint.dataset.cap !== '?') hint.hidden = true
+			hint.hidden = true
 		}
 		return fits()
 	}
@@ -103,6 +105,7 @@ export function showHints() {
 	const list = []
 	if (document.activeElement?.closest?.('[data-field-form]'))
 		list.push(['Enter', 'send'], ['Shift+Enter', 'new line'], ['Esc', 'leave'])
+	else if (viewer && !viewer.hidden) list.push(...viewerHints())
 	else
 		for (const entry of keyTable) {
 			const hint = entry.hint()
@@ -110,17 +113,16 @@ export function showHints() {
 			list.push(Array.isArray(hint) ? hint : [entry.cap, hint])
 		}
 	const keys = list.find(([cap]) => cap === '?')
-	const shown =
-		list.length > 3
-			? [...list.filter(([cap]) => cap !== '?').slice(0, keys ? 2 : 3), ...(keys ? [keys] : [])]
-			: list
+	const selection = list.filter(([, text]) => text === 'selection')
+	const others = list.filter(([cap, text]) => cap !== '?' && text !== 'selection')
+	const shown = list.length > 3 ? [...selection, ...others].slice(0, keys ? 2 : 3).concat(keys ? [keys] : []) : list
 	const source = shown
 		.map(([cap, text]) =>
 			cap === '?'
-				? `<button type="button" class="sc-key-hint" data-cap="?" data-keys-open><kbd class="sc-key">?</kbd><span class="sc-key-text">${text}</span></button>`
-				: `<span class="sc-key-hint" data-cap="${cap}">${capsOf(cap)
-						.map((one) => `<kbd class="sc-key">${glyphHtml(one)}</kbd>`)
-						.join('')}${text}</span>`
+				? `<button type="button" class="e84-hint" data-cap="?" data-keys-open><kbd class="e84-key">?</kbd><span>${text}</span></button>`
+				: `<span class="e84-hint" data-cap="${cap}">${capsOf(cap)
+						.map((one) => `<kbd class="e84-key">${glyphHtml(one)}</kbd>`)
+						.join('')}<span>${text}</span></span>`
 		)
 		.join('')
 	if (hints.dataset.source !== source) {
@@ -138,8 +140,24 @@ export function announce(text) {
 	setTimeout(() => (announcer.textContent = text), 50)
 }
 
+function onWidth(element, fit) {
+	if (!element) return
+	let width = element.clientWidth
+	new window.ResizeObserver(() => {
+		if (element.clientWidth === width) return
+		width = element.clientWidth
+		fit()
+	}).observe(element)
+}
+
 export function attachStatusBar() {
 	window.addEventListener('resize', fitPath)
+	onWidth(hints, fitHints)
+	onWidth(document.querySelector('[data-where] ol'), fitPath)
+	document.fonts.ready.then(() => {
+		fitPath()
+		showHints()
+	})
 	window.addEventListener('resize', () => {
 		dockRoom()
 		showHints()

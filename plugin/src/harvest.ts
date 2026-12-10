@@ -7,6 +7,7 @@ import { explorationRow, journal, planClaims } from './journal.ts'
 import { planCandidate, planRequest, planRevision, storeEdit, storeRevision } from './plans.ts'
 import type { Rule } from './rules.ts'
 import { outsideRule, planRules, saveRules } from './rules.ts'
+import { requireQaPlanFirst } from './plan-mode.ts'
 import { markerPlaceholder } from './expectation.ts'
 
 type Candidate = Required<PlanCandidate>
@@ -163,8 +164,7 @@ function harvested(
 			capability: capabilityOf(item.via, capabilities),
 			operations,
 			dependsOn: [],
-			preconditions: [`Make new test data that starts with ${markerPlaceholder}-${id}.`],
-			action: item.action,
+			body: `Make new test data that starts with ${markerPlaceholder}-${id}. ${item.action}`,
 			assertions: [
 				...item.checks.map((check, index) => ({
 					id: `A${index + 1}`,
@@ -193,6 +193,7 @@ export function harvestExploration(
 ) {
 	return write(store, { actor, command: 'harvest', subject: input.explorationId, input }, (operationId) => {
 		const row = explorationRow(store, input.explorationId)
+		requireQaPlanFirst(store, row.plan_id)
 		const { request, target } = planRequest(store, row.plan_id)
 		const items = drafts(store, row.exploration_id, input.observations)
 		requireCondition(

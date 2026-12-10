@@ -1,4 +1,5 @@
-import type { Actions } from './types.ts'
+import type { Actions, Profile } from './types.ts'
+import type { InstanceRecord } from './targets.ts'
 import type { Reply, Store } from './store.ts'
 import type { Env } from './sessions.ts'
 import { Refusal, requireWellFormed, revisionReference, schemaProblems } from './contracts.ts'
@@ -10,6 +11,7 @@ import {
 	openPlan,
 	patchPlan,
 	planRevision,
+	qaPlanPin,
 	revisePlan,
 	savePlan,
 	showPending,
@@ -19,6 +21,7 @@ import {
 	beginRun,
 	checkAssertion,
 	closeTest,
+	currentAttempt,
 	finishRun,
 	recordFinding,
 	recordGap,
@@ -32,7 +35,23 @@ import { runTest } from './modes.ts'
 import { explorationReport, explorationStatus, startFollow, waitExploration } from './explorers.ts'
 import { nextActions, pauseRun, stepDone, stepsStarted } from './agents.ts'
 import { dataRules } from './resets.ts'
+import { testMarker } from './test-environment.ts'
 import { toolName } from './tool-names.ts'
+import {
+	cancelWork,
+	claimWork,
+	failWork,
+	finishWork,
+	listWork,
+	nextWork,
+	reportWork,
+	showWork,
+	tokenWork,
+} from './work.ts'
+import { leaseBoard, leaseResources, runGrantContext, releaseResources, withSlots } from './leases.ts'
+import { editInstance, editTarget } from './targets.ts'
+import { editResource } from './leases.ts'
+import { archiveRecord, deleteRecord } from './record-commands.ts'
 
 export type ActionName = keyof Actions
 
@@ -50,22 +69,50 @@ function withRejections(store: Store, reply: Reply): Reply {
 }
 
 const handlers: {
-	[Name in Exclude<ActionName, 'delegate_work'>]: (
+	[Name in Exclude<ActionName, 'request_work' | 'oracle_command'>]: (
 		store: Store,
 		input: NonNullable<Actions[Name]>,
 		context: ActionContext
 	) => Reply
 } = {
 	setup: (store, input, { actor, env }) => setupTarget(store, actor, { ...input, env }),
+	edit_target: (store, input, { actor }) => editTarget(store, actor, input),
+	edit_instance: (store, input, { actor }) => editInstance(store, actor, input),
+	edit_resource: (store, input, { actor }) => editResource(store, actor, input),
+	archive_record: (store, input, { actor }) => archiveRecord(store, actor, input),
+	delete_record: (store, input, { actor }) => deleteRecord(store, actor, input),
 	replace_instance: (store, input, { actor }) => replaceInstance(store, actor, input),
 	list_targets: (store) => completed('targets', { targets: targetList(store) }),
-	show_target: (store, input) => showTarget(store, input.reference, input.instance),
-	open_plan: (store, input, { actor }) => {
-		const target = revisionReference(input.target, 'target')
-		const revision = targetRevision(store, target.id, target.revision).revision
-		return openPlan(store, actor, { ...input, target: `${target.id}@${revision}` })
+	show_target: (store, input, { env }) => {
+		const pin = qaPlanPin(store, tokenWork(store, env.CHECKMATE_WORK))
+		const reference = revisionReference(input.reference, 'target reference')
+		const selected =
+			pin?.targetId === reference.id &&
+			(reference.revision === null || reference.revision === pin.targetRevision) &&
+			input.instance === pin.instance
+		const reply = showTarget(
+			store,
+			selected ? `${pin.targetId}@${pin.targetRevision}` : input.reference,
+			input.instance
+		)
+		const { profile, instances, instance } = reply.data as {
+			profile: Profile
+			instances: InstanceRecord[]
+			instance?: InstanceRecord
+		}
+		if (selected && instance) instance.entries = pin.entries
+		return {
+			...reply,
+			data: {
+				...reply.data,
+				instances: withSlots(profile.reset, instances),
+				...(instance ? { instance: withSlots(profile.reset, [instance])[0] } : {}),
+			},
+		}
 	},
-	read_plan_request: (store, input) => showPlanRequest(store, input.planId),
+	open_plan: (store, input, { actor }) => openPlan(store, actor, input),
+	read_plan_request: (store, input, { env }) =>
+		showPlanRequest(store, input.planId, tokenWork(store, env.CHECKMATE_WORK)),
 	save_plan: (store, input, { actor }) => savePlan(store, actor, input),
 	edit_plan: (store, input, { actor }) =>
 		input.patch === undefined
@@ -103,7 +150,7 @@ const handlers: {
 			},
 			env
 		),
-	pause_test: (store, input, { actor }) => pauseRun(store, actor, input.explorationId, input.reason),
+	pause_test: (store, input, { actor, env }) => pauseRun(store, actor, input.explorationId, input.reason, env),
 	begin_run: (store, input, { actor }) => {
 		const reference = revisionReference(input.reference, 'plan reference')
 		const revision = reference.revision ?? planRevision(store, reference.id).plan.revision
@@ -131,13 +178,18 @@ const handlers: {
 		if (input.includePlan) {
 			const run = runState(store, input.runId)
 			const profile = targetRevision(store, run.row.target_id, run.row.target_revision).profile
+			const at = new Date().toISOString()
+			const grant = runGrantContext(store, store.work?.(at), input.runId, run.request.defaultEnvironment, at)
 			execution = {
 				tests: run.plan.tests.filter((test) => tests.some((selected) => selected.testId === test.id)),
+				environments: Object.fromEntries(
+					tests.map(({ testId }) => [testId, run.request.environments[testId] ?? {}])
+				),
 				dataRules: dataRules(
 					store.workspace,
 					profile.reset,
-					run.request.marker ?? run.row.run_id,
-					run.request.facts
+					grant?.marker ?? testMarker(run.request.marker, 0, currentAttempt(store, input.runId)),
+					grant?.facts
 				),
 			}
 		}
@@ -153,13 +205,29 @@ const handlers: {
 	record_finding: (store, input, { actor }) => recordFinding(store, actor, input),
 	record_gap: (store, input, { actor }) => recordGap(store, actor, input),
 	finish_run: (store, input, { actor }) => finishRun(store, actor, input),
-	status: (store, input, { env }) =>
-		completed(input.planId, planStatus(store, input.planId, selectedHarness(workspaceEnv(store, env)))),
+	status: (store, input) => completed(input.planId, planStatus(store, input.planId)),
 	inbox: (store) => completed('inbox', inbox(store)),
-	next_tester_steps: (store, input, { actor }) => nextActions(store, actor, input.explorationId),
-	tester_steps_started: (store, input, { actor }) => stepsStarted(store, actor, input.explorationId, input.names),
-	tester_step_done: (store, { agentId, failure, failureDetail, ...input }, { actor }) =>
-		stepDone(store, actor, { ...input, agent: agentId, failed: failure ? (failureDetail ?? failure) : undefined }),
+	next_tester_steps: (store, input, { actor, env }) => nextActions(store, actor, input.explorationId, env),
+	tester_steps_started: (store, input, { actor, env }) =>
+		stepsStarted(store, actor, input.explorationId, input.names, env),
+	tester_step_done: (store, { agentId, failure, failureDetail, ...input }, { actor, env }) =>
+		stepDone(
+			store,
+			actor,
+			{ ...input, agent: agentId, failed: failure ? (failureDetail ?? failure) : undefined },
+			env
+		),
+	list_work: (store, input) => completed('work', { work: listWork(store, input) }),
+	show_work: (store, input) => showWork(store, input.workId),
+	next_work: (store, input) => completed('work', { work: nextWork(store, input) }),
+	claim_work: (store, input, { actor }) => claimWork(store, actor, input),
+	report_work: (store, input, { actor }) => reportWork(store, actor, input),
+	finish_work: (store, input, { actor }) => finishWork(store, actor, input),
+	fail_work: (store, input, { actor }) => failWork(store, actor, input),
+	cancel_work: (store, input, { actor }) => cancelWork(store, actor, input),
+	lease_resource: (store, input, { actor }) => leaseResources(store, actor, input),
+	release_resource: (store, input, { actor }) => releaseResources(store, actor, input),
+	list_leases: (store) => completed('leases', leaseBoard(store)),
 }
 
 export function actionInput<Name extends ActionName>(name: Name, input: unknown) {
@@ -193,7 +261,7 @@ export function actionInput<Name extends ActionName>(name: Name, input: unknown)
 	return input as NonNullable<Actions[Name]>
 }
 
-export function performAction<Name extends Exclude<ActionName, 'delegate_work'>>(
+export function performAction<Name extends Exclude<ActionName, 'request_work' | 'oracle_command'>>(
 	store: Store,
 	name: Name,
 	input: unknown,
@@ -202,7 +270,7 @@ export function performAction<Name extends Exclude<ActionName, 'delegate_work'>>
 	return dispatchAction(store, name, actionInput(name, input), context)
 }
 
-export function dispatchAction<Name extends Exclude<ActionName, 'delegate_work'>>(
+export function dispatchAction<Name extends Exclude<ActionName, 'request_work' | 'oracle_command'>>(
 	store: Store,
 	name: Name,
 	input: NonNullable<Actions[Name]>,

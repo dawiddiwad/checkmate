@@ -1,19 +1,22 @@
 import { Refusal } from './contracts.ts'
-import { signalChild, trackGroup } from './processes.ts'
+import { hold, ownerEnv, ownerName, signalHeld } from './processes.ts'
 import { piArgs, piEvent, piResult, resolvePiModelArgs } from './pi.ts'
 import type { Harness } from './pi.ts'
 import { claudeServerArgs, piServerEnv, piServerExtension, piServerTools, type AttachedServer } from './tool-servers.ts'
 import { claudeToolPrefix } from './tool-names.ts'
 import { randomBytes } from 'node:crypto'
-import type { ChildProcess } from 'node:child_process'
 import { spawn, spawnSync } from 'node:child_process'
 import {
 	accessSync,
 	chmodSync,
+	closeSync,
 	constants,
+	fstatSync,
 	mkdirSync,
+	openSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -39,6 +42,9 @@ export type ChildContext = {
 export type UiFile = { port: number; pid: number; hookToken: string }
 
 export const hookTokenName = 'CHECKMATE_HOOK_TOKEN'
+// Claude Code gives each shell command of a session, and of its sub-agents, the ID of that session. A session
+// claim is pinned to it. Pi has no session path.
+export const claudeSessionName = 'CLAUDE_CODE_SESSION_ID'
 const checkmateActionTools = `${claudeToolPrefix}*`
 const permissionTimeoutSeconds = 600
 const activityTimeoutSeconds = 5
@@ -229,18 +235,54 @@ export function hookTokenPath(workspace: string) {
 	return join(workspace, '.checkmate', 'hook-token')
 }
 
-export function workspaceHookToken(workspace: string, renew = false) {
+// A secret in a local file with mode 0600. Checkmate uses a stored secret only when the file allows no access to
+// group or others. Otherwise it makes a new secret in a new private file and renames it over the old one.
+function tokenFile(path: string, renew: boolean) {
 	if (!renew) {
-		try {
-			const stored = readFileSync(hookTokenPath(workspace), 'utf8').trim()
-			if (/^[0-9a-f]{64}$/.test(stored)) return stored
-		} catch {}
+		const stored = readPrivateFile(path)
+		if (stored !== undefined && /^[0-9a-f]{64}$/.test(stored)) return stored
 	}
 	const made = randomBytes(32).toString('hex')
-	mkdirSync(join(workspace, '.checkmate'), { recursive: true })
-	writeFileSync(hookTokenPath(workspace), made, { mode: 0o600 })
-	chmodSync(hookTokenPath(workspace), 0o600)
+	writePrivateFile(path, made)
 	return made
+}
+
+export function readPrivateFile(path: string) {
+	try {
+		const file = openSync(path, 'r')
+		try {
+			return (fstatSync(file).mode & 0o077) === 0 ? readFileSync(file, 'utf8').trim() : undefined
+		} finally {
+			closeSync(file)
+		}
+	} catch {
+		return undefined
+	}
+}
+
+export function writePrivateFile(path: string, text: string) {
+	mkdirSync(dirname(path), { recursive: true })
+	const fresh = `${path}.${randomBytes(6).toString('hex')}`
+	writeFileSync(fresh, text, { mode: 0o600, flag: 'wx' })
+	renameSync(fresh, path)
+}
+
+export function workspaceHookToken(workspace: string, renew = false) {
+	return tokenFile(hookTokenPath(workspace), renew)
+}
+
+// A route is named by its key in the services setting: a service such as qa, or a work type such as qa.execute.
+export function routeTokenPath(workspace: string, routeKey: string) {
+	return join(workspace, '.checkmate', 'routes', `${routeKey}.token`)
+}
+
+// The bearer token of one external route. renew replaces it with a new token.
+export function workspaceRouteToken(workspace: string, routeKey: string, renew = false) {
+	return tokenFile(routeTokenPath(workspace, routeKey), renew)
+}
+
+export function revokeRouteToken(workspace: string, routeKey: string) {
+	rmSync(routeTokenPath(workspace, routeKey), { force: true })
 }
 
 export function childHook(workspace: string, explorationId: string, who: string): ChildHook | undefined {
@@ -357,7 +399,11 @@ export function childArgs(context: ChildContext, own: string[], allow: string[] 
 
 export function childEnv(env: Env, extra: Env = {}, hook?: ChildHook, context?: ChildContext, allow: string[] = []) {
 	const base = {
-		...Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('CHECKMATE_'))),
+		// The owner mark stays: it proves that the claim of this process, or of its parent, started the child.
+		...Object.fromEntries(
+			Object.entries(env).filter(([name]) => !name.startsWith('CHECKMATE_') || name === ownerName)
+		),
+		...ownerEnv(),
 		...extra,
 	}
 	if (context?.harness !== 'pi') return { ...base, ...(hook ? { [hookTokenName]: hook.token } : {}) }
@@ -541,32 +587,7 @@ export function replyArray(text: unknown): unknown[] | undefined {
 	return undefined
 }
 
-const liveChildren = new Set<ChildProcess>()
 const endGraceMilliseconds = 1500
-
-function killGroup(child: ChildProcess, signal: NodeJS.Signals) {
-	signalChild(child, signal)
-}
-
-export async function endLaunchedChildren() {
-	const ending = [...liveChildren]
-	const closed = Promise.all(ending.map((child) => new Promise((done) => child.once('close', done))))
-	for (const child of ending) killGroup(child, 'SIGTERM')
-	const grace = setTimeout(() => {
-		for (const child of ending) killGroup(child, 'SIGKILL')
-	}, endGraceMilliseconds)
-	await closed
-	clearTimeout(grace)
-}
-
-export function exitOnSignal() {
-	const end = async () => {
-		await endLaunchedChildren()
-		process.exit(143)
-	}
-	process.once('SIGTERM', end)
-	process.once('SIGINT', end)
-}
 
 export function launchChild(
 	executable: string,
@@ -584,9 +605,8 @@ export function launchChild(
 	const limit = childOutputLimit(harness)
 	return new Promise((resolvePromise) => {
 		const child = spawn(executable, commandArgs, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
-		trackGroup(child)
+		hold(child)
 		child.stdout.setEncoding('utf8')
-		liveChildren.add(child)
 		if (child.pid) onStart?.(child.pid)
 		let output = ''
 		let pending = ''
@@ -598,8 +618,8 @@ export function launchChild(
 		const stop = (reason: NonNullable<ChildCall['failure']>) => {
 			if (failure) return
 			failure = reason
-			killGroup(child, 'SIGTERM')
-			killTimer = setTimeout(() => killGroup(child, 'SIGKILL'), endGraceMilliseconds)
+			signalHeld(child, 'SIGTERM')
+			killTimer = setTimeout(() => signalHeld(child, 'SIGKILL'), endGraceMilliseconds)
 			killTimer.unref()
 		}
 		const timer = setTimeout(
@@ -660,7 +680,6 @@ export function launchChild(
 			failure ??= ['operational_error', `${harness} failed: ${'code' in error ? String(error.code) : 'unknown'}.`]
 		})
 		child.on('close', (status, signal) => {
-			liveChildren.delete(child)
 			clearTimeout(timer)
 			clearTimeout(killTimer)
 			const result = harness === 'pi' ? piResult : claudeResult
@@ -679,7 +698,7 @@ export function launchChild(
 export type RequestSession = {
 	sessionId: string
 	resume: boolean
-	hook: ChildHook
+	hook: ChildHook | undefined
 	model: string | null
 	checkmate: string
 }
@@ -688,10 +707,10 @@ export const requestHookName = 'request'
 
 export function requestSystemPrompt(checkmate: string, harness: Harness = 'claude') {
 	const workflow = readFileSync(join(pluginRoot, 'references', 'chat-workflow.md'), 'utf8').replace(
-		'- Run `delegate execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.',
+		'- Run `qa execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.',
 		harness === 'pi'
-			? '- Run `delegate execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.'
-			: '- Use the configured Claude permissions for `delegate execute`. Do not widen them to work around a refusal.'
+			? '- Run `qa execute` without `--allow` or `--claude-arg`. Pi controls its own tools and permissions. Do not widen them to work around a refusal.'
+			: '- Run `qa execute` with the configured Claude permissions. Do not widen them to work around a refusal.'
 	)
 	return [
 		'This conversation comes from the Checkmate web UI.',
@@ -702,17 +721,17 @@ export function requestSystemPrompt(checkmate: string, harness: Harness = 'claud
 		'UI paths: plan /plans/<planId>, revision /plans/<planId>@<revision>, stored test or requirement /plans/<planId>@<revision>#<id>, run /runs/<runId>, exploration /explorations/<explorationId>.',
 		'For a tester question use /plans/<planId>?view=all&item=q%3A<testerId>%2F<questionId>. For a defect use the same path with c%3A instead. For a plan gap use /plans/<planId>@<revision>/gaps/<gapId>. For a run test or finding use /runs/<runId>?item=test%3A<testId> or /runs/<runId>?item=finding%3A<findingId>.',
 		'Use Markdown image syntax for screenshots. Run evidence uses /evidence/<evidenceId>. Exploration claim evidence uses /explorations/<explorationId>/claims/<testerId>/<claimId>/evidence/<zeroBasedIndex>.',
-		`To change a record, use the checkmate command line of this workspace: node '${checkmate.replaceAll("'", "'\\''")}' <command>.`,
+		'Run the Checkmate commands the operator asks for. Report the result and link to the records the commands changed.',
+		`To read or change a record, use the checkmate command line of this workspace: node '${checkmate.replaceAll("'", "'\\''")}' <command>.`,
 		'Run one Checkmate command per shell call, with the full command line above. Do not use a shell variable or the bare name checkmate. Do not chain commands with && or ;, and do not pipe or filter the output. Read the output as printed, or add --json.',
 		'Read a ticket or other source from the workspace folder, by the file name the plan gives. Do not search the disk for it.',
-		'Before you record a gap answer, read the gap question in plan show. Record the answer only when it responds to that question. If it does not, record nothing, say which gap the person means or that none matches, and ask.',
+		'Before you record a gap answer, read the gap question in plan show. Record the answer only when it responds to that question. Ask if the answer does not match the question.',
 		'Name files by their path relative to the workspace folder. Never print an absolute path.',
 		`Follow this Checkmate workflow using the command path above:\n${workflow}`,
 	].join(' ')
 }
 
-// Checkmate commands that a chat may run without asking: the read-only ones, and the
-// record writes that the person asks for in chat. Each rule names one exact subcommand.
+// Each permission rule names one subcommand.
 const chatReadCommands = [
 	'status',
 	'inbox',
@@ -729,34 +748,56 @@ const chatReadCommands = [
 	'run gate',
 	'finding list',
 	'claim list',
-	'spec status',
 	'explore show',
 	'explore status',
 	'explore levels',
 	'explore permissions',
 	'explore wait',
+	'work wait',
 ]
-const chatRecordCommands = [
-	'gap answer',
+const chatWriteCommands = [
+	'plan open',
 	'plan edit',
 	'plan revise',
 	'plan save',
 	'plan adopt-gaps',
+	'plan mode',
+	'plan promote',
 	'plan approve',
 	'plan reject',
-	'result accept',
-	'result reject',
+	'gap answer',
+	'scope drop',
 	'claim accept',
 	'claim reject',
 	'claim handoff',
-	'delegate revise',
-	'delegate wait',
-	'scope drop',
+	'result accept',
+	'result reject',
+	'run begin',
+	'run resume',
+	'run permanent',
+	'qa setup',
+	'qa plan',
+	'qa revise',
+	'qa execute',
+	'factory build',
+	'factory fix',
+	'test',
+	'explore start',
+	'explore follow',
+	'explore stop',
+	'explore permit',
+	'harvest',
+	'work cancel',
+	'work claim',
+	'work unfence',
+	'work recover',
+	'services save',
+	'target lease set',
+	'target lease remove',
 ]
 
-// The model quotes the script path with double or single quotes, so each command has both forms.
 export function chatAllowRules(checkmate: string) {
-	return [...chatReadCommands, ...chatRecordCommands].flatMap((command) => [
+	return [...chatReadCommands, ...chatWriteCommands].flatMap((command) => [
 		`Bash(node "${checkmate}" ${command}:*)`,
 		`Bash(node '${checkmate}' ${command}:*)`,
 	])
@@ -764,7 +805,7 @@ export function chatAllowRules(checkmate: string) {
 
 // A chat turn also gets the record of what it saved, after each Checkmate command.
 function chatHookSettings(session: RequestSession) {
-	const settings = hookSettings(session.hook)
+	const settings = session.hook ? hookSettings(session.hook) : { hooks: {} }
 	const changes = join(pluginRoot, 'claude', 'changes.mjs')
 	return {
 		...settings,
@@ -835,9 +876,8 @@ export function streamClaude(
 	delays: StopDelays = defaultStopDelays
 ): StreamedClaude {
 	const child = spawn(claude, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
-	trackGroup(child)
+	hold(child)
 	child.stdout.setEncoding('utf8')
-	liveChildren.add(child)
 	const timers: NodeJS.Timeout[] = []
 	let errors = ''
 	let pending = ''
@@ -857,7 +897,6 @@ export function streamClaude(
 	})
 	const finished = new Promise<StreamEnd>((resolvePromise) => {
 		child.on('close', (status, signal) => {
-			liveChildren.delete(child)
 			for (const timer of timers) clearTimeout(timer)
 			if (pending.trim()) onLine(pending)
 			resolvePromise({ status, signal, stderr: errors, error: spawnError })
@@ -868,10 +907,10 @@ export function streamClaude(
 		finished,
 		stop() {
 			if (timers.length) return
-			killGroup(child, 'SIGINT')
+			signalHeld(child, 'SIGINT')
 			timers.push(
-				setTimeout(() => killGroup(child, 'SIGTERM'), delays.terminate),
-				setTimeout(() => killGroup(child, 'SIGKILL'), delays.terminate + delays.kill)
+				setTimeout(() => signalHeld(child, 'SIGTERM'), delays.terminate),
+				setTimeout(() => signalHeld(child, 'SIGKILL'), delays.terminate + delays.kill)
 			)
 		},
 	}

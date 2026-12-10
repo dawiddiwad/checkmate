@@ -1,28 +1,21 @@
-.sc-bulk {
-	position: fixed;
-	z-index: 58;
-	left: 0;
-	right: 0;
-	bottom: calc(var(--bar-h) + env(safe-area-inset-bottom, 0px));
+.e84-bulk {
+	position: sticky;
+	bottom: 0;
+	z-index: 2;
+	flex-shrink: 0;
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--space-1) var(--space-2);
-	min-height: var(--bar-h);
-	margin: 0;
-	padding: var(--space-1) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-1)
-		max(var(--space-4), env(safe-area-inset-left, 0px));
-	border-top: 1px solid var(--hair);
-	background: var(--ground);
-	font: 500 12px/16px var(--font-mono);
+	gap: var(--space-1) var(--space-4);
+	margin: 0 var(--space-6) var(--space-2);
+	padding: 0 var(--space-4);
+	border: var(--frame-single) var(--rule);
+	background: var(--glass);
+	box-shadow: 0 calc(var(--space-6) + var(--e84-pad)) 0 calc(var(--space-6) + var(--e84-pad)) var(--glass);
 }
-.sc-bulk .sc-btn[hidden] {
+.e84-bulk__count {
+	color: var(--muted);
+}
+.e84-bulk .e84-btn:has(> span:empty) {
 	display: none;
-}
-.toast .sc-btn {
-	height: 24px;
-}
-.sc-bulk .sc-crumb {
-	padding: 0 var(--space-1);
-	color: var(--ink);
 }

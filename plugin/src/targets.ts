@@ -1,7 +1,17 @@
 import type { Actions, Instance, Profile } from './types.ts'
 import type { Change, Store } from './store.ts'
 import { hostSession } from './actor.ts'
-import { all, canonical, completed, digest, execute, one, removeTemporaryDirectory, write } from './store.ts'
+import {
+	all,
+	authorizeBeforeEffects,
+	canonical,
+	completed,
+	digest,
+	execute,
+	one,
+	removeTemporaryDirectory,
+	write,
+} from './store.ts'
 import {
 	Refusal,
 	profileCheck,
@@ -37,6 +47,8 @@ import {
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { archived, recordEffects, requireActive, requireNoRecordWriter } from './record-state.ts'
+import { expectDigest } from './contracts.ts'
 
 export type ToolKind = Profile['tools'][number]['kind']
 export type RequestedTool = { name: string; kind: ToolKind; purpose: string }
@@ -48,14 +60,22 @@ export type TargetRequest = {
 	allowedOperations: string[]
 	tools: RequestedTool[]
 }
+// The lease kind of the slot of an instance. A resource kind and a lease rule cannot have this name.
+export const slotKind = 'slot'
+
 export type InstanceRecord = {
 	targetId: string
 	instanceId: string
 	entries: Record<string, string>
 	environment: string | null
 	references: string[]
-	// The build this instance serves, when the person declared it. Undeclared, any run may name any build.
+	// The build this instance serves now, when it is declared: the build of its latest redeploy, else the build of
+	// its body. Undeclared, any run may name any build.
 	build: string | null
+	// The builds that the instance served before, oldest first.
+	earlierBuilds: string[]
+	// How many works can use the instance at one time, when the person declared it.
+	slots: number | null
 	addedAt: string
 	addedBy: string
 	retired: { at: string; actor: string } | null
@@ -210,44 +230,96 @@ export function saveTarget(store: Store, actor: string | undefined, input: { tar
 }
 
 function save(store: Store, actor: string | undefined, input: { targetId: string; profile: unknown }) {
-	return write(store, { actor, command: 'target save', subject: input.targetId, input }, (operationId) =>
-		insertProfile(store, operationId, input)
-	)
+	return write(store, { actor, command: 'target save', subject: input.targetId, input }, (operationId, at) => {
+		requireNoRecordWriter(store, { kind: 'target', id: input.targetId }, at)
+		return insertProfile(store, operationId, input)
+	})
 }
 
-function insertProfile(store: Store, operationId: string, input: { targetId: string; profile: unknown }): Change {
+export function editTarget(
+	store: Store,
+	actor: string | undefined,
+	input: { targetId: string; profile: unknown; expectSha256?: string }
+) {
+	return write(store, { actor, command: 'target edit', subject: input.targetId, input }, (operationId, at) => {
+		const latest = targetRevision(store, input.targetId)
+		requireNoRecordWriter(store, { kind: 'target', id: input.targetId }, at)
+		expectDigest(latest.sha256, input.expectSha256, input.targetId)
+		requireWellFormed(
+			input.profile && typeof input.profile === 'object' && !Array.isArray(input.profile),
+			'Give a profile object.'
+		)
+		const profile = profileCheck(
+			Object.fromEntries(
+				Object.entries({ ...latest.profile, ...input.profile, revision: latest.revision + 1 }).filter(
+					([, value]) => value !== null
+				)
+			)
+		)
+		const change = insertProfile(store, operationId, { targetId: input.targetId, profile }, true)
+		const warnings = instanceList(store, input.targetId, true).flatMap((instance) => {
+			try {
+				instanceCheck(profile.entryPoints, { entries: instance.entries })
+				return []
+			} catch (error) {
+				return [`${instance.instanceId}: ${error instanceof Error ? error.message : String(error)}`]
+			}
+		})
+		warnings.push(
+			...listRecipes(store.workspace)
+				.invalid.filter((recipe) => profile.tools.some(({ name }) => name === recipe.name))
+				.map(recipeProblem)
+		)
+		warnings.push(
+			...profile.tools.filter((tool) => !tool.reachable).map((tool) => `Tool ${tool.name} is unreachable.`)
+		)
+		change.reply.data.warnings = warnings
+		change.reply.data.pinned = recordEffects(store, 'target', input.targetId, at)
+		return change
+	})
+}
+
+function insertProfile(
+	store: Store,
+	operationId: string,
+	input: { targetId: string; profile: unknown },
+	editing = false
+): Change {
 	const request = targetRequest(store, input.targetId)
 	const profile = profileCheck(input.profile)
-	requireValidRecipes(
-		store.workspace,
-		profile.tools.map((tool) => tool.name)
-	)
+	if (!editing)
+		requireValidRecipes(
+			store.workspace,
+			profile.tools.map((tool) => tool.name)
+		)
 	requireCondition(
 		profile.targetId === request.targetId,
 		`Profile targetId ${profile.targetId} differs from ${request.targetId}`
 	)
-	requireCondition(
-		same(profile.entryPoints, request.entryPoints),
-		'Profile entryPoints differ from the setup request'
-	)
-	requireCondition(
-		same(profile.capabilities, request.capabilities),
-		'Profile capabilities differ from the setup request'
-	)
-	requireCondition(
-		same(profile.allowedOperations, request.allowedOperations),
-		'Profile allowedOperations differ from the setup request'
-	)
-	for (const requested of request.tools) {
-		const tool = profile.tools.find((tool) => tool.name === requested.name)
-		requireCondition(tool, `Profile has no entry for the requested tool ${requested.name}`)
+	if (!editing) {
 		requireCondition(
-			tool.kind === requested.kind,
-			`Tool ${tool.name} is ${tool.kind} in the profile, not ${requested.kind}`
+			same(profile.entryPoints, request.entryPoints),
+			'Profile entryPoints differ from the setup request'
 		)
+		requireCondition(
+			same(profile.capabilities, request.capabilities),
+			'Profile capabilities differ from the setup request'
+		)
+		requireCondition(
+			same(profile.allowedOperations, request.allowedOperations),
+			'Profile allowedOperations differ from the setup request'
+		)
+		for (const requested of request.tools) {
+			const tool = profile.tools.find((tool) => tool.name === requested.name)
+			requireCondition(tool, `Profile has no entry for the requested tool ${requested.name}`)
+			requireCondition(
+				tool.kind === requested.kind,
+				`Tool ${tool.name} is ${tool.kind} in the profile, not ${requested.kind}`
+			)
+		}
 	}
 	if (profile.allowedOperations.includes(anyTestOperation)) {
-		const production = instanceList(store, profile.targetId).filter(
+		const production = instanceList(store, profile.targetId, true).filter(
 			(instance) => !instance.retired && isProduction(instance.instanceId, instance.environment)
 		)
 		requireCondition(
@@ -256,11 +328,15 @@ function insertProfile(store: Store, operationId: string, input: { targetId: str
 			productionHint
 		)
 	}
+	requireCondition(
+		!Object.hasOwn(profile.leases ?? {}, slotKind),
+		`The lease kind ${slotKind} is the slot of an instance. Use another kind.`
+	)
 	const unreachable = profile.tools
 		.filter((tool) => !tool.reachable && request.tools.some((requested) => requested.name === tool.name))
 		.map((tool) => `Requested tool ${tool.name} (${tool.kind}) is not reachable`)
 	requireCondition(
-		!unreachable.length || !profile.readyForLiveExecution,
+		editing || !unreachable.length || !profile.readyForLiveExecution,
 		`${unreachable.join('. ')}. Set readyForLiveExecution to false.`
 	)
 	const body = canonical(profile)
@@ -335,11 +411,15 @@ export function targetList(store: Store) {
 		store,
 		`SELECT r.target_id, ${currentRequestBody} AS body, (SELECT max(revision) FROM profiles p WHERE p.target_id = r.target_id) AS revision,
 			(SELECT count(*) FROM instances i WHERE i.target_id = r.target_id AND NOT EXISTS
-				(SELECT 1 FROM instance_retirements x WHERE x.target_id = i.target_id AND x.instance_id = i.instance_id))
+				(SELECT 1 FROM instance_retirements x WHERE x.target_id = i.target_id AND x.instance_id = i.instance_id)
+				AND i.target_id || '/' || i.instance_id NOT IN (SELECT record_id FROM archived_records WHERE kind = 'instance'))
 				AS instances
-		FROM target_requests r ORDER BY r.target_id`
+		FROM target_requests r WHERE r.target_id NOT IN (SELECT record_id FROM archived_records WHERE kind = 'target') ORDER BY r.target_id`
 	).map((row) => {
-		const request = JSON.parse(row.body) as TargetRequest
+		const request =
+			row.revision === null
+				? (JSON.parse(row.body) as TargetRequest)
+				: targetRevision(store, row.target_id, row.revision).profile
 		return {
 			targetId: row.target_id,
 			revision: row.revision,
@@ -374,18 +454,23 @@ export function targetHistory(store: Store, targetId: string) {
 	})
 }
 
-export function instanceCheck(entryPoints: EntryPoint[], value: unknown): Instance {
+export function instanceCheck(entryPoints: EntryPoint[], value: unknown, warnings?: string[]): Instance {
 	const instance = validate('instance', value)
 	const names = Object.keys(instance.entries)
 	const missing = entryPoints.filter((entry) => !names.includes(entry.name)).map((entry) => entry.name)
 	const unknown = names.filter((name) => !entryPoints.some((entry) => entry.name === name))
-	requireCondition(!missing.length, `Missing value for entry point: ${missing.join(', ')}`)
-	requireCondition(
-		!unknown.length,
-		`Unknown entry point: ${unknown.join(', ')}. The target has: ${entryPoints.map((entry) => entry.name).join(', ')}.`
-	)
-	const entries: Record<string, string> = {}
+	const report = (message: string) => {
+		if (warnings) warnings.push(message)
+		else requireCondition(false, message)
+	}
+	if (missing.length) report(`Missing value for entry point: ${missing.join(', ')}`)
+	if (unknown.length)
+		report(
+			`Unknown entry point: ${unknown.join(', ')}. The target has: ${entryPoints.map((entry) => entry.name).join(', ')}.`
+		)
+	const entries: Record<string, string> = warnings ? { ...instance.entries } : {}
 	for (const entry of entryPoints) {
+		if (!Object.hasOwn(instance.entries, entry.name)) continue
 		const text = requireText(instance.entries[entry.name], `value for entry point ${entry.name}`).trim()
 		entries[entry.name] = text
 		if (entry.kind !== 'url') continue
@@ -410,6 +495,7 @@ export function instanceCheck(entryPoints: EntryPoint[], value: unknown): Instan
 			: { environment: requireText(instance.environment, 'environment').trim() }),
 		references,
 		...(instance.build === undefined ? {} : { build: instance.build.trim() }),
+		...(instance.slots === undefined ? {} : { slots: instance.slots }),
 	}
 }
 
@@ -423,11 +509,12 @@ export function addInstance(
 	)
 }
 
-function insertInstance(
+// The checks of a new instance, shared by target instance add and the finish of Factory work. It returns
+// the checked instance, and whether the same instance is stored already.
+export function checkedInstance(
 	store: Store,
-	operationId: string,
 	input: { targetId: string; instanceId: string; instance: unknown }
-): Change {
+): { instanceId: string; instance: Instance; subject: string; stored: boolean } {
 	const request = targetRequest(store, input.targetId)
 	requireNotInputWord(
 		input.instanceId,
@@ -435,14 +522,15 @@ function insertInstance(
 		"Give a name for the instance, for example local or staging: checkmate target instance add <targetId> <instanceId> <<'EOF'."
 	)
 	const instanceId = requireIdentifier(input.instanceId, 'instance ID')
-	const instance = instanceCheck(request.entryPoints, input.instance)
 	const subject = `${input.targetId}/${instanceId}`
 	const latest = one<{ body: string }>(
 		store,
 		'SELECT body FROM profiles WHERE target_id = ? ORDER BY revision DESC LIMIT 1',
 		input.targetId
 	)
-	const operations = latest ? (JSON.parse(latest.body) as Profile).allowedOperations : request.allowedOperations
+	const definition = latest ? (JSON.parse(latest.body) as Profile) : request
+	const instance = instanceCheck(definition.entryPoints, input.instance)
+	const operations = definition.allowedOperations
 	requireCondition(
 		!isProduction(instanceId, instance.environment) || !operations.includes(anyTestOperation),
 		`Instance ${subject} is a production instance. ${anyTestOperation} is not permitted on it.`,
@@ -463,8 +551,17 @@ function insertInstance(
 			existing.body === canonical(instance),
 			`Instance ${subject} exists. An instance does not change. Use a new instance ID.`
 		)
-		return { reply: completed(subject, { ...instance, instanceId, recorded: false }), subjects: [] }
 	}
+	return { instanceId, instance, subject, stored: Boolean(existing) }
+}
+
+export function insertInstance(
+	store: Store,
+	operationId: string,
+	input: { targetId: string; instanceId: string; instance: unknown }
+): Change {
+	const { instanceId, instance, subject, stored } = checkedInstance(store, input)
+	if (stored) return { reply: completed(subject, { ...instance, instanceId, recorded: false }), subjects: [] }
 	execute(
 		store,
 		'INSERT INTO instances (target_id, instance_id, body, operation_id) VALUES (?, ?, ?, ?)',
@@ -504,16 +601,36 @@ function insertRetirement(store: Store, operationId: string, input: { targetId: 
 		input.instanceId,
 		operationId
 	)
-	const startedRuns = all<{ run_id: string }>(
-		store,
-		'SELECT r.run_id FROM runs r LEFT JOIN results s ON s.run_id = r.run_id WHERE r.target_id = ? AND r.instance_id = ? AND s.run_id IS NULL ORDER BY r.rowid',
-		input.targetId,
-		input.instanceId
-	).map((row) => row.run_id)
 	return {
-		reply: completed(subject, { instanceId: input.instanceId, recorded: true, startedRuns }),
+		reply: completed(subject, {
+			instanceId: input.instanceId,
+			recorded: true,
+			startedRuns: startedRuns(store, input.targetId, input.instanceId),
+		}),
 		subjects: [`target:${input.targetId}`],
 	}
+}
+
+// The runs on an instance that are started and have no result.
+export function startedRuns(store: Store, targetId: string, instanceId: string) {
+	return all<{ run_id: string }>(
+		store,
+		'SELECT r.run_id FROM runs r LEFT JOIN results s ON s.run_id = r.run_id WHERE r.target_id = ? AND r.instance_id = ? AND s.run_id IS NULL ORDER BY r.rowid',
+		targetId,
+		instanceId
+	).map((row) => row.run_id)
+}
+
+// Whether the given values are the stored values of an instance. The build is not compared: a redeploy changes it.
+export function sameInstanceValues(store: Store, targetId: string, instanceId: string, value: unknown) {
+	const stored = one<{ body: string }>(
+		store,
+		'SELECT body FROM instances WHERE target_id = ? AND instance_id = ?',
+		targetId,
+		instanceId
+	)!
+	const given = instanceCheck(targetRequest(store, targetId).entryPoints, value)
+	return canonical({ ...JSON.parse(stored.body), build: null }) === canonical({ ...given, build: null })
 }
 
 export function replaceInstance(
@@ -598,31 +715,128 @@ function retirement(store: Store, targetId: string, instanceId: string) {
 
 type InstanceRow = { instance_id: string; body: string; at: string; actor: string }
 
-function instanceRecord(store: Store, targetId: string, row: InstanceRow): InstanceRecord {
-	const body = JSON.parse(row.body) as Instance
-	const order = targetRequest(store, targetId).entryPoints.map((entry) => entry.name)
+function instanceRecord(store: Store, targetId: string, row: InstanceRow, entryPoints: EntryPoint[]): InstanceRecord {
+	const edit = one<{ body: string }>(
+		store,
+		'SELECT body FROM instance_edits WHERE target_id = ? AND instance_id = ? ORDER BY rowid DESC LIMIT 1',
+		targetId,
+		row.instance_id
+	)
+	const body = JSON.parse(edit?.body ?? row.body) as Instance
+	const order = entryPoints.map(({ name }) => name)
 	const retired = retirement(store, targetId, row.instance_id)
+	const changes = all<{ build: string | null }>(
+		store,
+		`SELECT b.build, o.rowid AS position FROM instance_builds b JOIN operations o ON o.id = b.operation_id
+		WHERE b.target_id = ? AND b.instance_id = ?
+		UNION ALL
+		SELECT json_extract(e.body, '$.build'), o.rowid FROM instance_edits e JOIN operations o ON o.id = e.operation_id
+		WHERE e.target_id = ? AND e.instance_id = ? AND json_type(o.arguments, '$.instance.build') IS NOT NULL
+		ORDER BY position`,
+		targetId,
+		row.instance_id,
+		targetId,
+		row.instance_id
+	)
+	const builds = [(JSON.parse(row.body) as Instance).build ?? null, ...changes.map(({ build }) => build)]
+
 	return {
 		targetId,
 		instanceId: row.instance_id,
-		entries: Object.fromEntries(order.map((name) => [name, body.entries[name]])),
+		entries: Object.fromEntries(
+			order.flatMap((name) => (Object.hasOwn(body.entries, name) ? [[name, body.entries[name]]] : []))
+		),
 		environment: body.environment ?? null,
 		references: body.references ?? [],
-		build: body.build ?? null,
+		build: builds.at(-1) ?? null,
+		earlierBuilds: builds.slice(0, -1).filter((build): build is string => build !== null),
+		slots: body.slots ?? null,
 		addedAt: row.at,
 		addedBy: row.actor,
 		retired: retired ? { at: retired.at, actor: retired.actor } : null,
 	}
 }
 
-export function instanceList(store: Store, targetId: string): InstanceRecord[] {
+export function editInstance(
+	store: Store,
+	actor: string | undefined,
+	input: { targetId: string; instanceId: string; instance: unknown }
+) {
+	return write(
+		store,
+		{ actor, command: 'target instance edit', subject: input.targetId, input },
+		(operationId, at) => {
+			const { targetId, instanceId } = input
+			const current = findInstance(store, targetId, instanceId)
+			requireNoRecordWriter(store, { kind: 'instance', id: instanceId, targetId }, at)
+			const { profile } = targetRevision(store, targetId)
+			const warnings: string[] = []
+			requireWellFormed(
+				input.instance && typeof input.instance === 'object' && !Array.isArray(input.instance),
+				'Give an instance patch object.'
+			)
+			const patch = input.instance as Partial<Instance>
+			const { environment, references, build, slots } = current
+			const saved = one<{ body: string }>(
+				store,
+				`SELECT COALESCE(
+				(SELECT body FROM instance_edits e WHERE e.target_id = i.target_id AND e.instance_id = i.instance_id ORDER BY e.rowid DESC LIMIT 1),
+				i.body) AS body FROM instances i WHERE target_id = ? AND instance_id = ?`,
+				targetId,
+				instanceId
+			)!
+			const { entries } = JSON.parse(saved.body) as Instance
+			const checked = instanceCheck(
+				profile.entryPoints,
+				Object.fromEntries(
+					Object.entries({ entries, environment, references, build, slots, ...patch }).filter(
+						([, value]) => value !== null
+					)
+				),
+				warnings
+			)
+			requireCondition(
+				!isProduction(instanceId, checked.environment) || !operationAllowed(profile, anyTestOperation),
+				`Instance ${targetId}/${instanceId} is a production instance. ${anyTestOperation} is not permitted on it.`,
+				productionHint
+			)
+			execute(
+				store,
+				'INSERT INTO instance_edits VALUES (?, ?, ?, ?)',
+				targetId,
+				instanceId,
+				canonical(checked),
+				operationId
+			)
+			return {
+				reply: completed(`${targetId}/${instanceId}`, {
+					instanceId,
+					warnings,
+					pinned: recordEffects(store, 'target', targetId, at, instanceId),
+				}),
+				subjects: [`target:${targetId}`, 'leases'],
+			}
+		}
+	)
+}
+
+export function instanceList(
+	store: Store,
+	targetId: string,
+	includeArchived = false,
+	entryPoints?: EntryPoint[]
+): InstanceRecord[] {
 	targetRequest(store, targetId)
-	return all<InstanceRow>(
+	const rows = all<InstanceRow>(
 		store,
 		`SELECT i.instance_id, i.body, o.at, o.actor FROM instances i JOIN operations o ON o.id = i.operation_id
 		WHERE i.target_id = ? ORDER BY i.rowid`,
 		targetId
-	).map((row) => instanceRecord(store, targetId, row))
+	)
+	const entries = entryPoints ?? (rows.length ? targetRevision(store, targetId).profile.entryPoints : [])
+	return rows
+		.filter((row) => includeArchived || !archived(store, { kind: 'instance', targetId, id: row.instance_id }))
+		.map((row) => instanceRecord(store, targetId, row, entries))
 }
 
 // How a prompt names the entries of an instance. A target with one url entry keeps "the url entry";
@@ -670,7 +884,12 @@ function buildEntryFlags(entryPoints: EntryPoint[], build: string) {
 		.join(' ')
 }
 
-export function findInstance(store: Store, targetId: string, instanceId: string): InstanceRecord {
+export function findInstance(
+	store: Store,
+	targetId: string,
+	instanceId: string,
+	entryPoints?: EntryPoint[]
+): InstanceRecord {
 	targetRequest(store, targetId)
 	const row = one<InstanceRow>(
 		store,
@@ -684,26 +903,35 @@ export function findInstance(store: Store, targetId: string, instanceId: string)
 		`Unknown instance: ${targetId}/${instanceId}. Run target instance list ${targetId}.`,
 		`Add the build with checkmate target instance add ${targetId} ${instanceId} ${buildEntryFlags(targetRequest(store, targetId).entryPoints, 'that build')}, then run again. A run that can change data also needs the data kind of ${targetId}: ask the person for it, and do not write a reset command, a policy, or a hook.`
 	)
-	return instanceRecord(store, targetId, row)
+	return instanceRecord(store, targetId, row, entryPoints ?? targetRevision(store, targetId).profile.entryPoints)
 }
 
 function instanceForBuildHint(store: Store, targetId: string, build: string): string {
 	const serving = instanceList(store, targetId).filter((instance) => !instance.retired && instance.build === build)
 	if (serving.length)
 		return `Run on an instance that serves ${build}: ${serving.map((instance) => `--instance ${instance.instanceId}`).join(' or ')}.`
+	return `Add an instance for ${build}: ${instanceAddCommand(store, targetId, build)}.`
+}
+
+export function instanceAddCommand(store: Store, targetId: string, build: string | null) {
+	const entryPoints = targetRequest(store, targetId).entryPoints
+	if (build === null)
+		return `checkmate target instance add ${targetId} <name> ${buildEntryFlags(entryPoints, 'the build')} --build <build>`
 	const word = shellWord(build)
 	// A build with a special character stays out of the placeholders, so no placeholder holds it unquoted.
-	const entries = buildEntryFlags(targetRequest(store, targetId).entryPoints, word === build ? word : 'that build')
-	return `Add an instance for ${build}: checkmate target instance add ${targetId} <name> ${entries} --build ${word}.`
+	const entries = buildEntryFlags(entryPoints, word === build ? word : 'that build')
+	return `checkmate target instance add ${targetId} <name> ${entries} --build ${word}`
 }
 
 export function runInstance(
 	store: Store,
 	targetId: string,
 	instanceId: string | undefined,
-	build: string
+	build: string,
+	profile = targetRevision(store, targetId).profile
 ): InstanceRecord {
-	const instance = selectInstance(store, targetId, instanceId)
+	const instance = selectInstance(store, targetId, instanceId, profile.entryPoints)
+	instanceCheck(profile.entryPoints, { entries: instance.entries })
 	if (instance.build && instance.build !== build)
 		throw new Refusal(
 			'prohibited',
@@ -713,16 +941,23 @@ export function runInstance(
 	return instance
 }
 
-function selectInstance(store: Store, targetId: string, instanceId: string | undefined): InstanceRecord {
+function selectInstance(
+	store: Store,
+	targetId: string,
+	instanceId: string | undefined,
+	entryPoints: EntryPoint[]
+): InstanceRecord {
+	requireActive(store, { kind: 'target', id: targetId })
 	if (instanceId !== undefined) {
-		const instance = findInstance(store, targetId, instanceId)
+		requireActive(store, { kind: 'instance', targetId, id: instanceId })
+		const instance = findInstance(store, targetId, instanceId, entryPoints)
 		requireCondition(
 			!instance.retired,
 			`Instance ${targetId}/${instanceId} is retired. A retired instance cannot start a run.`
 		)
 		return instance
 	}
-	const active = instanceList(store, targetId).filter((instance) => !instance.retired)
+	const active = instanceList(store, targetId, false, entryPoints).filter((instance) => !instance.retired)
 	requireCondition(
 		active.length,
 		`Target ${targetId} has no active instance. Add one with target instance add ${targetId} <instanceId>.`
@@ -874,7 +1109,7 @@ export function requireAnswer(answered: boolean, url: string) {
 	)
 }
 
-// The data kind of a target. A reset command runs before each run (kind checkmate). Environment and
+// The data kind of a target. A reset command runs at the lease grant of each run and exploration (kind checkmate). Environment and
 // isolation keep data safe without a reset by Checkmate, so they need a policy that the person gives.
 export function dataOf(input: SetupInput): Profile['reset'] | undefined {
 	requireCondition(
@@ -887,11 +1122,24 @@ export function dataOf(input: SetupInput): Profile['reset'] | undefined {
 		...(input.hookTimeout ? { timeoutSeconds: input.hookTimeout } : {}),
 		...(input.resetPerTest === 'off' ? { perTest: false } : {}),
 	}
+	if (input.data === 'factory') {
+		requireCondition(
+			!input.reset && !input.cleanup,
+			'--reset and --cleanup do not go with --data factory.',
+			'Factory resets the data. Give --data factory alone, or with --policy "<text>".'
+		)
+		return {
+			owner: 'factory',
+			command: null,
+			policy: input.policy ? { text: input.policy } : input.policyFile ? { path: input.policyFile } : null,
+			...hooks,
+		}
+	}
 	if (!input.data) {
 		requireCondition(
 			!Object.keys(hooks).length || input.reset,
 			'--cleanup, --hook-timeout and --reset-per-test apply to a reset or a data kind.',
-			'Give --reset "<command>" or --data environment|isolation with --policy.'
+			'Give --reset "<command>", or --data environment|isolation with --policy, or --data factory.'
 		)
 		return input.reset
 			? { owner: 'checkmate', command: resetCommand(input.reset), policy: null, ...hooks }
@@ -999,12 +1247,15 @@ function detectedTools(catalog: Recipe[], env: SetupInput['env']) {
 const noEntriesText =
 	'Give the application: --url <url> for a web application, or --entry <name>=<value> for another one. To record the data policy of a target that is set up, give --target <id>.'
 
+function setupTargetId(input: SetupInput, entries: Record<string, string>) {
+	return input.targetId ?? (entries.web ? urlTargetId(entries.web) : slugId(Object.values(entries)[0]) || 'app')
+}
+
 export function setupAssumptions(workspace: string, input: SetupInput) {
 	const assumed: string[] = []
 	const entries = givenEntries(input)
 	requireCondition(Object.keys(entries).length, 'Missing application entries.', noEntriesText)
-	const targetId =
-		input.targetId ?? (entries.web ? urlTargetId(entries.web) : slugId(Object.values(entries)[0]) || 'app')
+	const targetId = setupTargetId(input, entries)
 	if (!input.targetId)
 		assumed.push(
 			`target=${targetId} (${entries.web ? 'the host of the URL' : `the value of the entry ${Object.keys(entries)[0]}`})`
@@ -1123,7 +1374,13 @@ function instanceChange(stored: Instance, wanted: Instance) {
 
 // One transaction holds the request, the profile revision, and the instance. A refusal saves none of them.
 export function setupTarget(store: Store, actor: string | undefined, input: SetupInput) {
-	if (!Object.keys(givenEntries(input)).length) return recordData(store, actor, input)
+	const given = givenEntries(input)
+	const hasEntries = Object.keys(given).length > 0
+	authorizeBeforeEffects(store, {
+		command: 'setup',
+		subject: hasEntries ? setupTargetId(input, given) : (input.targetId ?? 'setup'),
+	})
+	if (!hasEntries) return recordData(store, actor, input)
 	const setup = setupAssumptions(store.workspace, input)
 	const { entries, entryPoints, targetId, instanceId, detected, capabilities, allowedOperations, assumed } = setup
 	const saved = one<{ body: string }>(
@@ -1251,9 +1508,15 @@ export function setupTarget(store: Store, actor: string | undefined, input: Setu
 			...(previous?.references ? { references: previous.references } : {}),
 		}
 		const instanceInput = { targetId, instanceId, instance: wanted }
+		// A redeployed instance serves a later build than its body. Its replacement serves the build of now.
+		const served = previous && !input.build ? findInstance(store, targetId, instanceId).build : null
 		const instance =
 			previous && !same(previous, instanceCheck(request.entryPoints, wanted))
-				? insertReplacement(store, operationId, instanceInput)
+				? insertReplacement(
+						store,
+						operationId,
+						served ? { ...instanceInput, instance: { ...wanted, build: served } } : instanceInput
+					)
 				: insertInstance(store, operationId, instanceInput)
 		subjects.push(...instance.subjects)
 		const latest = targetRevision(store, targetId)
@@ -1264,8 +1527,10 @@ export function setupTarget(store: Store, actor: string | undefined, input: Setu
 		if (kind)
 			assumed.push(
 				kind.owner === 'checkmate'
-					? `data=reset command: Checkmate runs ${kind.command?.join(' ')} before each run and exploration.`
-					: `data=${kind.owner}: Checkmate does not reset data. ${kind.owner === 'isolation' ? 'Testers work by isolation under the data policy.' : 'The environment gives each run fresh data.'}`
+					? `data=reset command: Checkmate runs ${kind.command?.join(' ')} at the lease grant of each run and each exploration.`
+					: kind.owner === 'factory'
+						? 'data=factory: Factory resets the data. Each instance runs one test at a time.'
+						: `data=${kind.owner}: Checkmate does not reset data. ${kind.owner === 'isolation' ? 'Testers work by isolation under the data policy.' : 'The environment gives each run fresh data.'}`
 			)
 		return {
 			reply: completed(targetId, {
@@ -1288,13 +1553,13 @@ export function setupTarget(store: Store, actor: string | undefined, input: Setu
 						? {
 								next: host
 									? 'The target needs a data policy. Ask how test data is reset or isolated.'
-									: `Ask the person for the data policy. Give the command that restores the seed data: checkmate setup ${dataFlagsOf(entries, targetId)} --reset "<command>". Or give --data environment|isolation with --policy "<text>". Do not write them yourself.`,
+									: `Ask the person for the data policy. Give the command that restores the seed data: checkmate setup ${dataFlagsOf(entries, targetId)} --reset "<command>". Or give --data environment|isolation with --policy "<text>", or --data factory when Factory resets the data. Do not write them yourself.`,
 							}
 						: !latest.profile.readyForLiveExecution
 							? {
 									next: host
 										? 'The target profile is incomplete. Check the prerequisites and complete setup.'
-										: `Recheck the target prerequisites and save a new profile: checkmate delegate setup ${targetId}`,
+										: `Recheck the target prerequisites and save a new profile: checkmate qa setup ${targetId}`,
 								}
 							: {}),
 				created: !known,
@@ -1329,7 +1594,7 @@ function recordData(store: Store, actor: string | undefined, input: SetupInput) 
 	requireCondition(
 		reset,
 		'Nothing to record.',
-		'Give --reset "<command>", or --data environment|isolation with --policy "<text>".'
+		'Give --reset "<command>", or --data environment|isolation with --policy "<text>", or --data factory.'
 	)
 	let savedProfile = false
 	const reply = write(
@@ -1369,4 +1634,51 @@ function recordData(store: Store, actor: string | undefined, input: SetupInput) 
 	)
 	if (savedProfile) removeTemporaryDirectory(store, `setup-${targetId}`)
 	return reply
+}
+
+export type LeaseRule = NonNullable<Profile['leases']>[string]
+
+// Sets or removes the lease rule of one resource kind. The next profile revision holds the change.
+export function saveLeaseRule(
+	store: Store,
+	actor: string | undefined,
+	input: { targetId: string; kind: string; rule: LeaseRule | null }
+) {
+	const command = input.rule ? 'target lease set' : 'target lease remove'
+	return write(store, { actor, command, subject: input.targetId, input }, (operationId, at) => {
+		const kind = requireIdentifier(input.kind, 'resource kind')
+		requireNoRecordWriter(store, { kind: 'target', id: input.targetId }, at)
+		const latest = targetRevision(store, input.targetId)
+		const { [kind]: _old, ...others } = latest.profile.leases ?? {}
+		const leases = input.rule ? { ...others, [kind]: input.rule } : others
+		const data = { targetId: input.targetId, kind, leases }
+		if (canonical(leases) === canonical(latest.profile.leases ?? {}))
+			return {
+				reply: completed(input.targetId, { ...data, revision: latest.revision, recorded: false }),
+				subjects: [],
+			}
+		const { leases: _leases, ...profile } = latest.profile
+		const saved = insertProfile(
+			store,
+			operationId,
+			{
+				targetId: input.targetId,
+				profile: {
+					...profile,
+					revision: latest.revision + 1,
+					...(Object.keys(leases).length ? { leases } : {}),
+				},
+			},
+			true
+		)
+		return {
+			reply: completed(input.targetId, {
+				...data,
+				revision: latest.revision + 1,
+				recorded: true,
+				pinned: recordEffects(store, 'target', input.targetId, at),
+			}),
+			subjects: saved.subjects,
+		}
+	})
 }

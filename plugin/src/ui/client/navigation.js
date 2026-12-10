@@ -1,4 +1,5 @@
 import { enterActions } from './actions.js'
+import { openerOf, openViewer } from './evidence-viewer.js'
 import { focusField, showExtra } from './drawer.js'
 import { leavePage } from './forms.js'
 import { dropLayer } from './layers.js'
@@ -47,9 +48,17 @@ function leave(target) {
 	location.assign(target)
 }
 
-function showFile(row) {
+function leavePane() {
+	const file = current()?.dataset.vfile ?? '0'
+	if (file === (address.searchParams.get('file') ?? '0')) return leave(viewerPane.dataset.back)
+	location.replace(`${viewerPane.dataset.back}#file-${file}`)
+}
+
+export function showFile(row) {
 	for (const figure of document.querySelectorAll('[data-vfig]'))
 		figure.hidden = figure.dataset.vfig !== row.dataset.vfile
+	for (const file of document.querySelectorAll('[data-vfile]'))
+		file.setAttribute('aria-selected', String(file === row))
 	const name = document.querySelector('[data-file-name]')
 	if (name) name.textContent = row.dataset.label
 	window.history.replaceState(window.history.state, '', row.href)
@@ -77,6 +86,7 @@ export function highlight(row, where = state.level) {
 		other.classList.toggle('is-sel', other === row)
 		other.tabIndex = other === row ? 0 : -1
 	}
+	railStop()
 	if (!row) return
 	if (chatView === 'list' && where === 'list') state.chatListAt = row.dataset.key
 	fitOptions(row)
@@ -97,15 +107,35 @@ export function reveal(row) {
 		: parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--strip-h')) || 0
 	const top = strip
 	if (row.getBoundingClientRect().top < top) row.scrollIntoView({ block: 'start' })
+	const docks = [
+		...document.querySelectorAll('.e84-review__panel:not([hidden]) .e84-review__foot, [data-bulk]:not([hidden])'),
+	]
+	const floor = Math.min(...docks.map((dock) => dock.getBoundingClientRect().top))
+	const below = row.getBoundingClientRect().bottom - floor
+	if (below > 0 && !row.matches('[data-nav]')) row.closest('[data-scroll]')?.scrollBy(0, below)
 }
 
 export function padTitle(row) {
-	const options = row.querySelector(':scope > .sc-c-opts')
+	const options = row.querySelector(':scope > .e84-row__options')
 	if (!options || window.getComputedStyle(options).position !== 'absolute')
 		return row.style.removeProperty('--title-pad')
-	const meta = row.querySelector(':scope > .sc-c-meta')
+	const meta = row.querySelector(':scope > .e84-row__meta')
 	const beside = meta && window.getComputedStyle(meta).display !== 'none' ? meta.offsetWidth + 12 : 0
 	row.style.setProperty('--title-pad', `${Math.max(0, options.offsetWidth + 12 - beside)}px`)
+}
+
+export function railStop() {
+	const rows = navRows()
+	if (!rows.length) return
+	const stop =
+		rows.find((row) => row.classList.contains('is-sel')) ??
+		rows.find((row) => row.getAttribute('aria-selected') === 'true') ??
+		rows[0]
+	for (const row of rows) row.tabIndex = row === stop ? 0 : -1
+}
+
+function hashTarget() {
+	return location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null
 }
 
 function startRow() {
@@ -113,8 +143,10 @@ function startRow() {
 	const wanted =
 		chatView === 'list' ? state.chatListAt : (address.searchParams.get('at') ?? address.searchParams.get('item'))
 	if (location.hash === '#last') return rows.at(-1)
+	const target = hashTarget()
 	return (
 		rows.find((row) => row.dataset.key === wanted) ??
+		(target && rows.find((row) => row.contains(target) || target.contains(row))) ??
 		rows.find((row) => row.classList.contains('is-open')) ??
 		rows.find((row) => 'needs' in row.dataset) ??
 		(chatView === 'thread' ? rows.at(-1) : rows[0])
@@ -144,8 +176,9 @@ export function settle() {
 			listed.scrollIntoView({ block: 'nearest' })
 		}
 		const rows = rowsAt()
-		mark(rows.find((row) => row.classList.contains('is-sel')) ?? rows[0], state.level)
-		const field = state.drawer?.querySelector('.sc-error')
+		const kept = location.hash.length > 1 && rows.find((row) => row.id === location.hash.slice(1))
+		mark(kept || (rows.find((row) => row.classList.contains('is-sel')) ?? rows[0]), state.level)
+		const field = state.drawer?.querySelector('.e84-field__error')
 			? state.drawer.querySelector('[data-field-form] textarea')
 			: null
 		const asked = location.hash && state.drawer?.querySelector(`${CSS.escape(location.hash)} textarea`)
@@ -168,11 +201,15 @@ export function settle() {
 			each.tabIndex = -1
 		}
 		const row = current('list') ?? startRow()
-		if (row) mark(row, 'list')
+		if (row?.matches('[data-evidence]') && !hashTarget()?.contains(row)) {
+			highlight(row, 'list')
+			row.focus({ preventScroll: true })
+		} else if (row) mark(row, 'list')
 		else if (review) {
 			state.level = 'nav'
 			return settle()
 		}
+		railStop()
 	}
 	showPath()
 	showHints()
@@ -184,11 +221,11 @@ function keysOnLater() {
 	window.requestAnimationFrame(keysOn)
 }
 
-export function step(by) {
+export function step(by, to = null) {
 	const rows = rowsAt()
 	if (!rows.length) return
 	const index = rows.indexOf(current())
-	const next = index < 0 ? 0 : index + by
+	const next = to ?? (index < 0 ? 0 : index + by)
 	const region = !review && state.level === 'list' ? current()?.closest('[data-list-region]') : null
 	const turn = region?.querySelector(`a[rel="${by > 0 ? 'next' : 'prev'}"]`)
 	if ((next < 0 || next >= rows.length) && turn) return void location.assign(turn.href + (by > 0 ? '' : '#last'))
@@ -199,7 +236,7 @@ export function step(by) {
 	state.anchor = null
 	state.rangeBase = null
 	if (state.level === 'nav') {
-		if (hasPanel(rows[next].dataset.target)) {
+		if (review && !state.drawer && hasPanel(rows[next].dataset.target)) {
 			state.chosenBuild = null
 			showView(rows[next].dataset.target)
 		}
@@ -222,16 +259,95 @@ function enterList() {
 	settle()
 }
 
-function open(row) {
+export function foldOf(row) {
+	return row.matches('summary') ? row.parentElement : row.querySelector(':scope > details')
+}
+
+function viewOf(href) {
+	const url = new URL(href, location.href)
+	return url.pathname === location.pathname && !url.searchParams.has('item') ? url.searchParams.get('view') : null
+}
+
+function openView(view) {
+	remember()
+	const url = new URL(location.href)
+	url.searchParams.set('view', view)
+	url.searchParams.delete('at')
+	url.searchParams.delete('build')
+	url.searchParams.set('focus', 'list')
+	window.history.pushState({ level: 'list', opened: view }, '', url.pathname + url.search)
+	const rail = document.querySelector(`[data-nav][data-target="${CSS.escape(view)}"]`)
+	const area = rail && areaOf(rail)
+	if (area?.getAttribute('aria-expanded') === 'false') expand(area, true)
+	state.chosenBuild = null
+	showView(view)
+	for (const each of listRows()) each.classList.remove('is-sel')
+	state.level = startRow() ? 'list' : 'nav'
+	if (state.level === 'nav') highlight(rail ?? null, 'nav')
+	settle()
+}
+
+function open(row, event) {
+	const evidence = row?.matches('[data-evidence]') && openerOf(row)
+	if (evidence) return openViewer(evidence)
+	const fold = !row?.dataset.href && row && foldOf(row)
+	if (fold) {
+		fold.open = event?.key === 'Enter' ? !fold.open : true
+		return showHints()
+	}
 	if (!row?.dataset.href) return tell('Nothing deeper.')
 	keepReviewPicks()
+	const view = review && !state.drawer && viewOf(row.dataset.href)
+	if (view && hasPanel(view)) return openView(view)
 	location.assign(row.dataset.href)
 }
 
-export function deeper() {
+function groupOf(row) {
+	for (let before = row.previousElementSibling; before; before = before.previousElementSibling)
+		if (before.matches('.e84-group')) return before
+	return row.closest('details, section, .e84-rail__sec, .e84-rail__nav, [data-list-region], table, ul, ol') ?? body
+}
+
+export function sections() {
+	const rows = rowsAt()
+	const starts = rows.filter((row, index) => index === 0 || groupOf(row) !== groupOf(rows[index - 1]))
+	return { rows, starts }
+}
+
+export function jumpSection(by) {
+	const { rows, starts } = sections()
+	if (starts.length < 2) return tell('This list has one section.')
+	const at = rows.indexOf(current())
+	const here = starts.findLastIndex((row) => rows.indexOf(row) <= at)
+	const onStart = starts[here] === rows[at]
+	const target = by > 0 ? starts[here + 1] : onStart || here < 0 ? starts[here - 1] : starts[here]
+	if (!target) return tell(by > 0 ? 'This is the last section.' : 'This is the first section.')
+	step(0, rows.indexOf(target))
+}
+
+export function openItem() {
+	const open = review?.dataset.open ?? address.searchParams.get('item')
+	return open ? (listRows().find((row) => row.dataset.key === open) ?? null) : null
+}
+
+export function stepItem(by) {
+	const row = openItem()
+	if (!row) return tell('Open an item first. Then N and P move to the next and previous item.')
+	const rows = listRows()
+	const next = rows[rows.indexOf(row) + by]
+	if (!next?.dataset.href) return tell(by > 0 ? 'This is the last item.' : 'This is the first item.')
+	location.assign(next.dataset.href)
+}
+
+export function deeper(event) {
 	const row = current()
-	if (state.level === 'viewer') return tell('Nothing deeper.')
-	if (state.level === 'detail') return row?.dataset.href ? location.assign(row.dataset.href) : tell('Nothing deeper.')
+	if (state.level === 'viewer') return openerOf(row) ? openViewer(openerOf(row)) : tell('Nothing deeper.')
+	if (state.level === 'detail') {
+		if (!row?.dataset.href) return tell('Nothing deeper.')
+		if (row.id)
+			window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}#${row.id}`)
+		return location.assign(row.dataset.href)
+	}
 	if (state.level === 'nav') {
 		if (!row) return
 		if (row.getAttribute('aria-expanded') === 'false') {
@@ -241,18 +357,23 @@ export function deeper() {
 			return showHints()
 		}
 		if (chatNavigator && row.dataset.target === 'chats') return enterList()
-		if (!hasPanel(row.dataset.target)) return void location.assign(row.href)
+		if (!review || state.drawer || !hasPanel(row.dataset.target)) return void location.assign(row.href)
 		return enterList()
 	}
-	open(row)
+	open(row, event)
 }
 
 export function back(event) {
-	if (state.level === 'viewer') return leave(viewerPane.dataset.back)
+	if (state.level === 'viewer') return leavePane()
 	if (state.level === 'detail') return leave(state.drawer.dataset.back)
 	if (event.key === 'Escape' && picks.size) {
 		clearPicks()
 		return tell('The selection is cleared.')
+	}
+	const fold = state.level === 'list' && current() && foldOf(current())
+	if (fold?.open) {
+		fold.open = false
+		return showHints()
 	}
 	if (state.level === 'list' && chatNavigator) {
 		state.level = 'nav'
@@ -265,6 +386,10 @@ export function back(event) {
 	}
 	if (state.level === 'nav') {
 		const row = current()
+		if (review && window.history.state?.opened === row?.dataset.target) {
+			state.level = 'list'
+			return window.history.back()
+		}
 		if (row?.getAttribute('aria-expanded') === 'true') {
 			expand(row, false)
 			keepAreas()
@@ -288,14 +413,14 @@ export function back(event) {
 }
 
 export function fitOptions(row) {
-	const opts = row.querySelector(':scope > .sc-c-opts[data-fit]')
+	const opts = row.querySelector(':scope > .e84-row__options[data-fit]')
 	if (!opts) return
 	row.classList.remove('is-many')
 	const absolute = window.getComputedStyle(opts).position === 'absolute'
 	opts.style.width = 'max-content'
 	const need = opts.offsetWidth
 	opts.style.removeProperty('width')
-	const title = row.querySelector(':scope > .sc-c-title')
+	const title = row.querySelector(':scope > .e84-row__title')
 	const room = absolute ? row.clientWidth - 24 - (title?.offsetLeft ?? 0) - 80 : opts.clientWidth
 	row.classList.toggle('is-many', need > room + 1)
 }
@@ -325,9 +450,16 @@ export function attachNavigation() {
 			state.level = 'list'
 			if (chatNavigator) highlight(null, 'nav')
 			highlight(target, 'list')
-		} else if (chatNavigator && target.matches('[data-nav]:not(.is-sel)')) {
+		} else if (target.matches('[data-nav]:not(.is-sel)') && !viewerPane) {
 			state.level = 'nav'
+			for (const each of listRows()) each.classList.remove('is-sel')
 			highlight(target, 'nav')
+			keysOn()
+		} else if (!lane && !state.drawer && target.closest('[data-row]:not(.is-sel)')) {
+			state.level = 'list'
+			for (const each of navRows()) each.classList.remove('is-sel')
+			highlight(target.closest('[data-row]'), 'list')
+			if (review) remember()
 		}
 		showHints()
 	})
@@ -412,6 +544,7 @@ export function attachNavigation() {
 		if (link && row?.dataset.href === link.getAttribute('href')) keepReviewPicks()
 		if (
 			!row ||
+			row.matches('summary') ||
 			row.hasAttribute('data-chat-turn') ||
 			event.target.closest('a, button, input, textarea, label, select, form')
 		)

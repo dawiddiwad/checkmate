@@ -1,11 +1,13 @@
 import type { Reply, Status, Store } from './store.ts'
 import type { ChildContext, ChildCall, Env } from './sessions.ts'
-import { all, one, write } from './store.ts'
-import { Refusal, requireIdentifier, requireWellFormed } from './contracts.ts'
+import { authorizeBeforeEffects, all, closeStore, one, openStore, write } from './store.ts'
+import { Refusal, requireCondition, requireIdentifier, requireWellFormed } from './contracts.ts'
 import { recorderPrompt, repairPrompt } from './briefs.ts'
 import { bareOf, explorationRow, freshIds, journal, logEntries, recordText, refusalText } from './journal.ts'
 import type { Entry, Refused } from './journal.ts'
-import { addEvent, explorationEvents, workFolder } from './explorations.ts'
+import { addEvent, explorationEvents, explorationWork, workFolder } from './explorations.ts'
+import { guardWorkWrites, liveClaim } from './work.ts'
+import { requestOfEnv } from './actor.ts'
 import { explorationRules } from './rules.ts'
 import { piModelArgs, piOverrideModelArgs, selectedHarness } from './pi.ts'
 import {
@@ -58,11 +60,7 @@ function addedEntries(store: Store, explorationId: string, actor: string, after:
 export function launchContext(store: Store, explorationId: string, explorer: string, session: string) {
 	const events = explorationEvents(store, explorationId)
 	const turn = events.findLastIndex(
-		(event) =>
-			event.step === 'follow-turn' &&
-			event.status !== 'operational_error' &&
-			event.explorer === explorer &&
-			event.detail.session === session
+		(event) => event.step === 'follow-turn' && event.explorer === explorer && event.detail.session === session
 	)
 	const follow = turn === -1 ? undefined : events.slice(0, turn).findLast((event) => event.step === 'follow')
 	const launch = events.findLast(
@@ -73,7 +71,7 @@ export function launchContext(store: Store, explorationId: string, explorer: str
 	if (context?.harness !== 'pi') return context
 	const used = events.findLast(
 		(item) =>
-			(item.step === 'end' || (item.step === 'follow-turn' && item.status !== 'operational_error')) &&
+			(item.step === 'end' || item.step === 'follow-turn') &&
 			item.explorer === explorer &&
 			item.detail.session === session &&
 			Array.isArray(item.detail.observedModels) &&
@@ -285,7 +283,7 @@ function prepare(store: Store, input: RecordInput, env: Env) {
 		throw new Refusal(
 			'prohibited',
 			'A recorder cannot start another recorder. CHECKMATE_RECORDER is set. Nothing changed.',
-			'Run checkmate record from outside the recorder session, after the test session.'
+			'The exploration supervisor starts its recorder.'
 		)
 	const explorer = requireIdentifier(input.explorer, 'explorer (--explorer)')
 	requireWellFormed(
@@ -298,6 +296,12 @@ function prepare(store: Store, input: RecordInput, env: Env) {
 		'The host can show the ID of its current session.'
 	)
 	const exploration = explorationRow(store, input.explorationId)
+	// A recorded session is a step of the test that ran it: the event belongs to the work of the exploration.
+	requireCondition(
+		explorationWork(store, input.explorationId),
+		`Exploration ${input.explorationId} has no test. A recorder records a session of a test.`,
+		`Start a test with checkmate explore start.`
+	)
 	const stored = launchContext(store, exploration.exploration_id, explorer, input.session)
 	const harness = stored ? (stored.harness ?? 'claude') : selectedHarness(env)
 	if (harness === 'pi') requireWellFormed(!input.claudeArgs?.length, '--claude-arg is for Claude.')
@@ -317,14 +321,9 @@ function prepare(store: Store, input: RecordInput, env: Env) {
 	}
 }
 
-export function recordSession(
-	store: Store,
-	actor: string | undefined,
-	input: RecordInput,
-	env: Env,
-	cwd: string
-): Reply {
+function recordSession(store: Store, actor: string | undefined, input: RecordInput, env: Env, cwd: string): Reply {
 	const operation = { actor, command: 'record', subject: input.explorationId, input }
+	authorizeBeforeEffects(store, operation)
 	let plan: ReturnType<typeof prepare>
 	try {
 		plan = prepare(store, input, env)
@@ -375,23 +374,6 @@ function recordLocked(
 	const childEnvironment = childEnv(env, { CHECKMATE_RECORDER: '1' }, hook, context, allow)
 	const left = () => input.timeoutSeconds - Math.floor((Date.now() - started) / 1000)
 	const after = lastEntry(store)
-	const earlier = savedEntries(store, exploration.plan_id, exploration.exploration_id, actor)
-	const prompt = promptOf(store, exploration, actor, earlier)
-	const resume =
-		plan.harness === 'pi'
-			? ['--fork', input.session, '--session-id', plan.recorder]
-			: ['--resume', input.session, '--fork-session', '--session-id', plan.recorder]
-	const ask = (args: string[], prompt: string, seconds: number) =>
-		callChild(
-			plan.executable,
-			childArgs(context, args, allow),
-			prompt,
-			cwd,
-			childEnvironment,
-			seconds,
-			plan.harness
-		)
-	const calls = [ask(resume, prompt, Math.max(1, left()))]
 	const missing: string[] = []
 	const dropped: string[] = []
 	const unknownRules: string[] = []
@@ -409,9 +391,42 @@ function recordLocked(
 			unknownRules,
 			evidenceCwd
 		)
+	const file = join(work, 'findings.jsonl')
+	const findings = existsSync(file)
+		? readFileSync(file, 'utf8')
+				.split('\n')
+				.filter((line) => line.trim())
+		: []
+	const staged = findings.flatMap((line) => {
+		try {
+			return [JSON.parse(line) as unknown]
+		} catch {
+			return []
+		}
+	})
+	const earlierFindings = savedEntries(store, exploration.plan_id, exploration.exploration_id, actor)
+	const freshFindings = newEntries(staged, earlierFindings)
+	const stagingRefusals = freshFindings.length ? log(freshFindings) : []
+	const earlier = savedEntries(store, exploration.plan_id, exploration.exploration_id, actor)
+	const prompt = promptOf(store, exploration, actor, earlier)
+	const resume =
+		plan.harness === 'pi'
+			? ['--fork', input.session, '--session-id', plan.recorder]
+			: ['--resume', input.session, '--fork-session', '--session-id', plan.recorder]
+	const ask = (args: string[], prompt: string, seconds: number) =>
+		callChild(
+			plan.executable,
+			childArgs(context, args, allow),
+			prompt,
+			cwd,
+			childEnvironment,
+			seconds,
+			plan.harness
+		)
+	const calls = [ask(resume, prompt, Math.max(1, left()))]
 	const given = replyArray(calls[0].result)
 	const first = given && newEntries(given, earlier)
-	const repeated = given && first ? given.length - first.length : 0
+	const repeated = staged.length - freshFindings.length + (given && first ? given.length - first.length : 0)
 	let refusals = first?.length ? log(first) : []
 	if (!calls[0].failure && refusals.length && left() > 0) {
 		calls.push(ask(['--resume', plan.recorder], repairPrompt(refusals), left()))
@@ -429,6 +444,8 @@ function recordLocked(
 	const reasons = [
 		...calls.flatMap((call) => (call.failure ? [call.failure[1]] : [])),
 		...(first || calls[0].failure ? [] : ['The reply of the recorder has no JSON array of entries.']),
+		...(staged.length !== findings.length ? ['Some finding lines could not be read as JSON.'] : []),
+		...stagingRefusals.map((refusal) => `Refused: ${refusal}`),
 		...(first && !saved && !repeated ? [`The recorder added no entry to ${exploration.exploration_id}.`] : []),
 		...refusals.map((refusal) => `Refused: ${refusal}`),
 	]
@@ -440,7 +457,7 @@ function recordLocked(
 		calls: calls.length,
 		saved,
 		repeated,
-		refused: refusals.length,
+		refused: refusals.length + stagingRefusals.length,
 		added,
 		evidenceMissing: missing.length,
 		...(missing.length ? { missingEvidence: missing } : {}),
@@ -459,7 +476,7 @@ function recordLocked(
 			: calls.some(authenticationFailed)
 				? { hint: plan.harness === 'pi' ? piAuthenticationHint : authenticationHint }
 				: {
-						hint: `The entries that Checkmate logged stay. To read what the recorder did, run ${plan.harness === 'pi' ? 'pi --session' : 'claude --resume'} ${plan.recorder}. Then run the same record command again.`,
+						hint: `The entries that Checkmate logged stay. To read what the recorder did, run ${plan.harness === 'pi' ? 'pi --session' : 'claude --resume'} ${plan.recorder}. The exploration report shows the entries that the recorder saved.`,
 					}),
 		data,
 	}
@@ -478,4 +495,27 @@ function recordLocked(
 		)
 		return { reply, subjects: [`exploration:${exploration.exploration_id}`, `plan:${exploration.plan_id}`] }
 	})
+}
+
+export const recordChildArgs = ['explore', 'record-child']
+
+export function supervisedRecord(input: RecordInput, env: Env, cwd: string) {
+	requireCondition(env.CHECKMATE_WORK, 'A recorder needs the live claim of its exploration.')
+	const store = openStore(cwd, true)
+	store.via = requestOfEnv(env)
+	try {
+		const token = env.CHECKMATE_WORK
+		guardWorkWrites(store, token)
+		store.authorize = (at, operation) => {
+			const { body } = liveClaim(store, token, new Date(at))
+			requireCondition(
+				(body.type === 'qa.explore' || body.type === 'qa.follow') &&
+					(body.input as { explorationId: string }).explorationId === operation.subject,
+				'A recorder needs the live claim of its exploration.'
+			)
+		}
+		return recordSession(store, env.CHECKMATE_ACTOR, input, env, cwd)
+	} finally {
+		closeStore(store)
+	}
 }

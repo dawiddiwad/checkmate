@@ -11,6 +11,7 @@ export type Fold = {
 	open?: boolean
 	region?: string
 	listRegion?: boolean
+	row?: boolean
 	body: Html
 }
 
@@ -24,20 +25,21 @@ export function fold({
 	open = false,
 	region = '',
 	listRegion = false,
+	row = false,
 	body,
 }: Fold) {
-	const heading = html`${title}${count === null ? '' : html`<b>${count}</b>`}`
+	const heading = html`${title}${count === null ? '' : html` <b>${count}</b>`}`
 	return html`<details
-		class="sc-fold"
+		class="e84-fold"
 		data-open-key="${key}"
 		${region ? html`data-region="${region}"` : ''}
 		${open ? html`open` : ''}
 	>
-		<summary>
+		<summary ${row ? html`data-row data-key="${key}" data-label="${typeof title === 'string' ? title : key}"` : ''}>
 			${headingId === undefined ? html`<h2>${heading}</h2>` : html`<h2 id="${headingId}">${heading}</h2>`}${link}
 		</summary>
 		<div
-			class="sc-fold-b"
+			class="e84-fold__body"
 			${bodyId === undefined ? '' : html`id="${bodyId}"`}
 			${listRegion ? html`data-list-region` : ''}
 		>

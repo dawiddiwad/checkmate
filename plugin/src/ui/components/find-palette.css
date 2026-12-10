@@ -1,94 +1,81 @@
-.sc-find {
-	width: 850px;
-	max-width: calc(100vw - var(--space-6));
+.e84-find {
+	width: 640px;
+	max-width: calc(100% - 2 * var(--space-6));
+	border: var(--frame-double) var(--amber);
+	background: var(--glass);
+	padding: var(--pad-frame) 0 var(--pad-key);
+	box-shadow: var(--block-shadow);
+	text-shadow: var(--glow-amber);
 	margin-top: 12vh;
-	padding: 0;
-	background: var(--surface);
-	border: var(--hairline) solid var(--edge);
-	color: var(--ink);
 }
-.sc-find::backdrop {
-	background: var(--scrim);
+.e84-find[open] {
+	display: flex;
+	flex-direction: column;
 }
-.sc-find-input {
+.e84-find__input {
 	display: flex;
 	align-items: center;
 	gap: var(--space-3);
-	height: var(--ctl-lg);
-	padding: 0 var(--space-4);
-	border-bottom: var(--hairline) solid var(--hair);
+	padding: 0 var(--space-5) var(--space-2);
 }
-.sc-find-input input {
+.e84-find__input .e84-input {
 	flex: 1;
-	min-width: 0;
-	height: 100%;
-	padding: 0;
-	border: 0;
-	background: transparent;
-	color: var(--ink);
-	font: 400 14px/20px var(--font-mono);
 }
-.sc-find-input input:focus-visible {
-	outline: none;
-}
-.sc-find-list {
-	display: flex;
-	flex-direction: column;
+.e84-find__list {
+	border-top: var(--frame-single) var(--rule-faint);
+	padding-top: var(--space-1);
 	max-height: 50vh;
-	margin: 0;
-	padding: 0;
-	overflow: auto;
-	list-style: none;
+	overflow-y: auto;
 }
-.sc-find-list:empty {
+.e84-find__list:empty {
 	display: none;
 }
-.sc-find-list a {
-	display: flex;
-	align-items: baseline;
+.e84-find__item {
+	display: grid;
+	grid-template-columns: 10ch 104px minmax(0, 1fr);
 	gap: var(--space-3);
-	min-height: var(--ctl-lg);
-	padding: var(--space-3) var(--space-4);
-	border-bottom: var(--hairline) solid var(--hair);
-	font: 400 14px/20px var(--font-sans);
+	min-height: var(--row-h);
+	align-items: center;
+	padding: 0 var(--space-5);
+	cursor: pointer;
 	color: var(--ink);
-	text-decoration: none;
 }
-.sc-find-list a:hover {
-	background: var(--row-hover);
+.e84-find__item--ask {
+	grid-template-columns: 10ch minmax(0, 1fr);
 }
-.sc-find-list a[aria-selected='true'] {
-	background: var(--surface-2);
-	box-shadow: inset var(--bar) 0 0 var(--ink);
-	font-weight: 600;
-}
-.sc-find-list .f {
-	flex: none;
-	color: var(--muted);
-}
-.sc-find-list .k {
-	flex: none;
-	font: 400 13px/20px var(--font-mono);
+.e84-find__kind,
+.e84-find__id {
 	color: var(--muted);
 	white-space: nowrap;
-}
-.sc-find-list .t {
-	flex: 1;
-	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+.e84-find__title {
 	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
-.sc-find-none,
-.sc-find-note {
-	padding: var(--space-2) var(--space-4);
-	font: 400 13px/20px var(--font-sans);
+.e84-find__item:hover {
+	background: var(--hover);
+}
+.e84-find__item:is(.is-sel, [aria-selected='true'], :focus),
+.e84-find__item:is(.is-sel, [aria-selected='true'], :focus):hover {
+	background: var(--amber);
+	color: var(--on-fill);
+	text-shadow: none;
+	outline: none;
+}
+.e84-find__item:is(.is-sel, [aria-selected='true'], :focus) * {
+	color: inherit;
+}
+.e84-find__none,
+.e84-find__note {
+	padding: var(--space-1) var(--space-5);
 	color: var(--muted);
+	text-transform: none;
 }
-.sc-find-foot {
-	display: flex;
-	gap: var(--space-4);
-	padding: var(--space-2) var(--space-4);
-	border-top: var(--hairline) solid var(--hair);
-	background: var(--surface-2);
+.e84-find__foot {
+	margin-top: var(--space-2);
+	padding: var(--space-2) var(--space-5) 0;
+	border-top: var(--frame-single) var(--rule-faint);
 }

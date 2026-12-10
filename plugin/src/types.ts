@@ -1,4 +1,7 @@
 export type Actions = {
+	oracle_command?: {
+		argv: Array<string>
+	}
 	setup?: {
 		url?: string
 		entries?: Record<string, string>
@@ -9,7 +12,7 @@ export type Actions = {
 		build?: string
 		correct?: boolean
 		reset?: string
-		data?: 'environment' | 'isolation'
+		data?: 'environment' | 'isolation' | 'factory'
 		policy?: string
 		policyFile?: string
 		cleanup?: string
@@ -24,6 +27,7 @@ export type Actions = {
 			environment?: string
 			build?: string
 			references?: Array<string>
+			slots?: number
 		}
 	}
 	list_targets?: Record<string, never>
@@ -59,6 +63,11 @@ export type Actions = {
 						purpose: string
 				  }
 			>
+			mode?: 'exploratory' | 'plan'
+			build?: string
+			title?: string
+			references?: Array<string>
+			subject?: string
 		}
 	}
 	read_plan_request?: {
@@ -81,8 +90,6 @@ export type Actions = {
 				capability: string
 				operations: Array<string>
 				dependsOn: Array<string>
-				preconditions: Array<string>
-				action: string
 				assertions: Array<{
 					id: string
 					check: string
@@ -93,6 +100,26 @@ export type Actions = {
 					observeFrom?: string
 				}>
 				metadata?: Record<string, string | number | boolean>
+				steps?: Array<{
+					id: string
+					body: string
+					target?: string
+					instance?: string
+					accountRole?: {
+						label: string
+						kind?: string
+					}
+					assertions?: Array<{
+						id: string
+						check: string
+						checkKind: 'deterministic' | 'agent_observation'
+						observe?: string
+						expected?: string
+						request?: string
+						observeFrom?: string
+					}>
+				}>
+				body: string
 			}>
 			gaps: Array<{
 				id: string
@@ -127,20 +154,45 @@ export type Actions = {
 					capability?: string
 					operations?: Array<string>
 					dependsOn?: Array<string>
-					preconditions?: Array<string>
-					action?: string
 					assertions?: Record<
 						string,
 						{
 							check?: string
 							checkKind?: 'deterministic' | 'agent_observation'
-							observe?: string
-							expected?: string
-							request?: string
-							observeFrom?: string
+							observe?: string | null
+							expected?: string | null
+							request?: string | null
+							observeFrom?: string | null
 						} | null
 					>
+					assertionsOrder?: Array<string>
 					metadata?: Record<string, string | number | boolean>
+					steps?: Record<
+						string,
+						{
+							body?: string
+							target?: string | null
+							instance?: string | null
+							accountRole?: {
+								label: string
+								kind?: string
+							} | null
+							assertions?: Record<
+								string,
+								{
+									check?: string
+									checkKind?: 'deterministic' | 'agent_observation'
+									observe?: string | null
+									expected?: string | null
+									request?: string | null
+									observeFrom?: string | null
+								} | null
+							> | null
+							assertionsOrder?: Array<string>
+						} | null
+					>
+					body?: string
+					stepsOrder?: Array<string>
 				} | null
 			>
 			gaps?: Record<
@@ -153,6 +205,34 @@ export type Actions = {
 					consequence?: string
 				} | null
 			>
+			target?: string
+			request?: {
+				objective?: string
+				title?: string | null
+				references?: Array<string>
+				context?: {
+					sources: Array<string>
+					instructions?: string
+				} | null
+				sourceContext?: Array<{
+					uri: string
+					content: string
+				}>
+				tools?: Array<
+					| string
+					| {
+							name: string
+							kind: 'cli' | 'mcp' | 'skill'
+							purpose: string
+					  }
+				>
+				mode?: 'exploratory' | 'plan'
+				build?: string | null
+				subject?: string | null
+			}
+			requirementsOrder?: Array<string>
+			testsOrder?: Array<string>
+			gapsOrder?: Array<string>
 		}
 		candidate?: {
 			requirements?: Array<{
@@ -169,8 +249,6 @@ export type Actions = {
 				capability: string
 				operations: Array<string>
 				dependsOn: Array<string>
-				preconditions: Array<string>
-				action: string
 				assertions: Array<{
 					id: string
 					check: string
@@ -181,6 +259,26 @@ export type Actions = {
 					observeFrom?: string
 				}>
 				metadata?: Record<string, string | number | boolean>
+				steps?: Array<{
+					id: string
+					body: string
+					target?: string
+					instance?: string
+					accountRole?: {
+						label: string
+						kind?: string
+					}
+					assertions?: Array<{
+						id: string
+						check: string
+						checkKind: 'deterministic' | 'agent_observation'
+						observe?: string
+						expected?: string
+						request?: string
+						observeFrom?: string
+					}>
+				}>
+				body: string
 			}>
 			gaps: Array<{
 				id: string
@@ -219,8 +317,6 @@ export type Actions = {
 					capability?: string
 					operations?: Array<string>
 					dependsOn?: Array<string>
-					preconditions?: Array<string>
-					action?: string
 					assertions?: Array<{
 						check: string
 						checkKind: 'deterministic' | 'agent_observation'
@@ -229,6 +325,26 @@ export type Actions = {
 						request?: string
 						observeFrom?: string
 					}>
+					steps?: Array<{
+						id: string
+						body: string
+						target?: string
+						instance?: string
+						accountRole?: {
+							label: string
+							kind?: string
+						}
+						assertions?: Array<{
+							id: string
+							check: string
+							checkKind: 'deterministic' | 'agent_observation'
+							observe?: string
+							expected?: string
+							request?: string
+							observeFrom?: string
+						}>
+					}>
+					body?: string
 				}
 			>
 			gaps?: Record<
@@ -270,7 +386,7 @@ export type Actions = {
 		url?: string
 		entries?: Record<string, string>
 		reset?: string
-		data?: 'environment' | 'isolation'
+		data?: 'environment' | 'isolation' | 'factory'
 		policy?: string
 		policyFile?: string
 		cleanup?: string
@@ -322,6 +438,7 @@ export type Actions = {
 	close_test?: {
 		runId: string
 		testId: string
+		stepId?: string
 		outcome?: 'blocked' | 'not_run' | 'error'
 		cause?: 'deadline'
 		reason?: string
@@ -406,9 +523,109 @@ export type Actions = {
 		error?: Array<string>
 		reason?: string
 	}
-	delegate_work?: {
-		stage: 'setup' | 'plan' | 'revise' | 'execute'
+	request_work?: {
+		type: 'qa.setup' | 'qa.plan' | 'qa.revise' | 'qa.execute'
 		subject: string
+		build?: string
+		instance?: string
+		workId?: string
+		waitSeconds?: number
+	}
+	list_work?: {
+		open?: boolean
+		service?: 'qa' | 'factory' | 'oracle' | 'assistant'
+		subject?: string
+	}
+	show_work?: {
+		workId: string
+	}
+	next_work?: {
+		service?: 'qa' | 'factory' | 'oracle' | 'assistant'
+		types?: Array<string>
+	}
+	claim_work?: {
+		workId: string
+		consumer: string
+		kind?: 'builtin' | 'external' | 'human' | 'session'
+		claimSeconds?: number
+	}
+	report_work?: {
+		token: string
+		seq: number
+		items?: Array<
+			| {
+					kind: 'step'
+					step: string
+					who?: string
+					status: 'started' | 'completed' | 'failed' | 'skipped'
+			  }
+			| {
+					kind: 'activity'
+					who?: string
+					text: string
+			  }
+			| {
+					kind: 'usage'
+					observedModels?: Array<string>
+					costUsd?: number
+					costPartial?: boolean
+					modelFallback?: string
+			  }
+			| {
+					kind: 'process'
+					pid: number
+					born: string
+			  }
+		>
+	}
+	finish_work?: {
+		token: string
+		reply?: unknown
+	}
+	fail_work?: {
+		token: string
+		cause: 'agent_unavailable' | 'tool_unavailable' | 'resource_unavailable' | 'refused' | 'deadline'
+		reasons: Array<string>
+	}
+	cancel_work?: {
+		workId: string
+		reason: string
+	}
+	lease_resource?: {
+		token: string
+	}
+	release_resource?: {
+		token: string
+	}
+	list_leases?: Record<string, never>
+	edit_target?: {
+		targetId: string
+		profile: Record<string, unknown>
+		expectSha256?: string
+	}
+	edit_instance?: {
+		targetId: string
+		instanceId: string
+		instance: Record<string, unknown>
+	}
+	edit_resource?: {
+		targetId: string
+		instanceId: string
+		kind: string
+		resourceId: string
+		resource: Record<string, unknown>
+	}
+	archive_record?: {
+		kind: 'target' | 'plan' | 'instance'
+		id: string
+		targetId?: string
+		archived: boolean
+	}
+	delete_record?: {
+		kind: 'target' | 'plan' | 'instance'
+		id: string
+		targetId?: string
+		confirm?: string
 	}
 }
 
@@ -426,6 +643,28 @@ export type Exploration = {
 	since?: string
 	until?: string
 	repo?: string
+}
+
+export type FactoryCleanupReply = {
+	status: 'completed'
+}
+
+export type FactoryDelivery = {
+	build: string
+	instanceId: string
+	instance?: {
+		entries: Record<string, string>
+		environment?: string
+		build?: string
+		references?: Array<string>
+		slots?: number
+	}
+}
+
+export type FactoryPrepareReply = {
+	status: 'completed' | 'failed'
+	facts?: string
+	reason?: string
 }
 
 export type Finding = {
@@ -460,6 +699,7 @@ export type Instance = {
 	environment?: string
 	build?: string
 	references?: Array<string>
+	slots?: number
 }
 
 export type JournalCriterion = {
@@ -472,6 +712,7 @@ export type JournalCriterion = {
 	verdict?: 'ok' | 'wrong'
 	saw?: string
 	area?: string
+	ruleSha256?: string
 }
 
 export type JournalDefect = {
@@ -581,8 +822,6 @@ export type PlanCandidate = {
 		capability: string
 		operations: Array<string>
 		dependsOn: Array<string>
-		preconditions: Array<string>
-		action: string
 		assertions: Array<{
 			id: string
 			check: string
@@ -593,6 +832,26 @@ export type PlanCandidate = {
 			observeFrom?: string
 		}>
 		metadata?: Record<string, string | number | boolean>
+		steps?: Array<{
+			id: string
+			body: string
+			target?: string
+			instance?: string
+			accountRole?: {
+				label: string
+				kind?: string
+			}
+			assertions?: Array<{
+				id: string
+				check: string
+				checkKind: 'deterministic' | 'agent_observation'
+				observe?: string
+				expected?: string
+				request?: string
+				observeFrom?: string
+			}>
+		}>
+		body: string
 	}>
 	gaps: Array<{
 		id: string
@@ -625,8 +884,6 @@ export type PlanDelta = {
 			capability?: string
 			operations?: Array<string>
 			dependsOn?: Array<string>
-			preconditions?: Array<string>
-			action?: string
 			assertions?: Array<{
 				check: string
 				checkKind: 'deterministic' | 'agent_observation'
@@ -635,6 +892,26 @@ export type PlanDelta = {
 				request?: string
 				observeFrom?: string
 			}>
+			steps?: Array<{
+				id: string
+				body: string
+				target?: string
+				instance?: string
+				accountRole?: {
+					label: string
+					kind?: string
+				}
+				assertions?: Array<{
+					id: string
+					check: string
+					checkKind: 'deterministic' | 'agent_observation'
+					observe?: string
+					expected?: string
+					request?: string
+					observeFrom?: string
+				}>
+			}>
+			body?: string
 		}
 	>
 	gaps?: Record<
@@ -665,20 +942,45 @@ export type PlanPatch = {
 			capability?: string
 			operations?: Array<string>
 			dependsOn?: Array<string>
-			preconditions?: Array<string>
-			action?: string
 			assertions?: Record<
 				string,
 				{
 					check?: string
 					checkKind?: 'deterministic' | 'agent_observation'
-					observe?: string
-					expected?: string
-					request?: string
-					observeFrom?: string
+					observe?: string | null
+					expected?: string | null
+					request?: string | null
+					observeFrom?: string | null
 				} | null
 			>
+			assertionsOrder?: Array<string>
 			metadata?: Record<string, string | number | boolean>
+			steps?: Record<
+				string,
+				{
+					body?: string
+					target?: string | null
+					instance?: string | null
+					accountRole?: {
+						label: string
+						kind?: string
+					} | null
+					assertions?: Record<
+						string,
+						{
+							check?: string
+							checkKind?: 'deterministic' | 'agent_observation'
+							observe?: string | null
+							expected?: string | null
+							request?: string | null
+							observeFrom?: string | null
+						} | null
+					> | null
+					assertionsOrder?: Array<string>
+				} | null
+			>
+			body?: string
+			stepsOrder?: Array<string>
 		} | null
 	>
 	gaps?: Record<
@@ -691,6 +993,34 @@ export type PlanPatch = {
 			consequence?: string
 		} | null
 	>
+	target?: string
+	request?: {
+		objective?: string
+		title?: string | null
+		references?: Array<string>
+		context?: {
+			sources: Array<string>
+			instructions?: string
+		} | null
+		sourceContext?: Array<{
+			uri: string
+			content: string
+		}>
+		tools?: Array<
+			| string
+			| {
+					name: string
+					kind: 'cli' | 'mcp' | 'skill'
+					purpose: string
+			  }
+		>
+		mode?: 'exploratory' | 'plan'
+		build?: string | null
+		subject?: string | null
+	}
+	requirementsOrder?: Array<string>
+	testsOrder?: Array<string>
+	gapsOrder?: Array<string>
 }
 
 export type PlanRequest = {
@@ -718,6 +1048,11 @@ export type PlanRequest = {
 				purpose: string
 		  }
 	>
+	mode?: 'exploratory' | 'plan'
+	build?: string
+	title?: string
+	references?: Array<string>
+	subject?: string
 }
 
 export type Plan = {
@@ -747,8 +1082,6 @@ export type Plan = {
 		readiness: 'ready' | 'blocked' | 'deferred'
 		gapIds: Array<string>
 		dependsOn: Array<string>
-		preconditions: Array<string>
-		action: string
 		assertions: Array<{
 			id: string
 			check: string
@@ -759,6 +1092,26 @@ export type Plan = {
 			observeFrom?: string
 		}>
 		metadata?: Record<string, string | number | boolean>
+		steps?: Array<{
+			id: string
+			body: string
+			target?: string
+			instance?: string
+			accountRole?: {
+				label: string
+				kind?: string
+			}
+			assertions?: Array<{
+				id: string
+				check: string
+				checkKind: 'deterministic' | 'agent_observation'
+				observe?: string
+				expected?: string
+				request?: string
+				observeFrom?: string
+			}>
+		}>
+		body: string
 	}>
 	gaps: Array<{
 		id: string
@@ -798,6 +1151,15 @@ export type Plan = {
 		testIds: Array<string>
 		status: 'planned' | 'blocked' | 'deferred'
 	}>
+	title?: string
+	references?: Array<string>
+	subject?: string
+	context?: {
+		sources: Array<string>
+		instructions?: string
+	}
+	build?: string
+	mode?: 'exploratory' | 'plan'
 }
 
 export type Profile = {
@@ -826,10 +1188,11 @@ export type Profile = {
 	startup: {
 		owner: 'factory' | 'checkmate'
 		command: Array<string> | null
+		waitForBuild?: boolean
 	}
 	cleanup: string
 	reset?: {
-		owner: 'checkmate' | 'environment' | 'isolation'
+		owner: 'checkmate' | 'environment' | 'isolation' | 'factory'
 		command: Array<string> | null
 		cleanup?: Array<string> | null
 		policy?:
@@ -852,6 +1215,19 @@ export type Profile = {
 		plan: 'required' | 'none'
 		result: 'required' | 'none'
 	}
+	leases?: Record<
+		string,
+		{
+			per: 'work' | 'tester'
+			required: boolean
+			maxSeconds?: number
+		}
+	>
+}
+
+export type Resource = {
+	references?: Array<string>
+	facts?: string
 }
 
 export type Response = {
@@ -880,7 +1256,7 @@ export type Result = {
 	startedAt: string
 	finishedAt: string
 	attempts: number
-	completion: 'completed' | 'interrupted' | 'operational_error'
+	completion: 'completed' | 'completed_with_errors' | 'interrupted' | 'operational_error'
 	completionCause?: 'deadline' | 'host_stopped' | 'tool_unavailable' | null
 	completionReason?: string | null
 	tests: Array<{
@@ -892,10 +1268,23 @@ export type Result = {
 			assertionId: string
 			check: string
 			checkKind: 'deterministic' | 'agent_observation'
+			stepId?: string
 			result: 'passed' | 'failed' | 'inconclusive' | 'not_checked'
 			observed: string | null
 			reason: string | null
 			evidenceIds: Array<string>
+		}>
+		steps?: Array<{
+			stepId: string
+			outcome: 'passed' | 'failed' | 'inconclusive' | 'blocked' | 'not_run' | 'error'
+			reason: string | null
+			environment: {
+				targetId: string
+				targetRevision: number
+				targetSha256: string
+				instanceId: string
+				build: string
+			}
 		}>
 	}>
 	findings: Array<{
@@ -931,6 +1320,14 @@ export type Result = {
 		mediaType: string
 		sha256: string
 		size: number
+		stepId?: string
+		environment?: {
+			targetId: string
+			targetRevision: number
+			targetSha256: string
+			instanceId: string
+			build: string
+		}
 	}>
 	cleanup: {
 		status: 'completed' | 'failed' | 'not_applicable'
@@ -949,6 +1346,52 @@ export type Result = {
 
 export type RevisionReference = string
 
+export type Services = {
+	qa: {
+		consumer: 'builtin' | 'external' | 'human'
+		harness?: 'claude' | 'pi'
+		name?: string
+		confirmed?: 'ai-oracle'
+		claimSeconds?: number
+		sessionSeconds?: number
+	}
+	factory: {
+		consumer: 'builtin' | 'external' | 'human'
+		harness?: 'claude' | 'pi'
+		name?: string
+		confirmed?: 'ai-oracle'
+		claimSeconds?: number
+		sessionSeconds?: number
+	}
+	oracle: {
+		consumer: 'builtin' | 'external' | 'human'
+		harness?: 'claude' | 'pi'
+		name?: string
+		confirmed?: 'ai-oracle'
+		claimSeconds?: number
+		sessionSeconds?: number
+	}
+	types: Record<
+		string,
+		{
+			consumer: 'builtin' | 'external' | 'human'
+			harness?: 'claude' | 'pi'
+			name?: string
+			confirmed?: 'ai-oracle'
+		}
+	>
+	next: {
+		reviseAfterAnswer: boolean
+		fixAfterAcceptedClaim: boolean
+		retestAfterBuild: boolean
+		planAfterBuild: boolean
+		exploreAgain: {
+			on: boolean
+			maxExplorations: number
+		}
+	}
+}
+
 export type TestLevel = 'smoke' | 'normal' | 'deep'
 
 export type Text = string
@@ -957,6 +1400,160 @@ export type Verification = {
 	id: string
 	seen: boolean
 	saw: string
+}
+
+export type WorkAssistantTurnReply = {
+	answer: string
+	denials?: Array<string>
+}
+
+export type WorkAssistantTurn = {
+	requestId: string
+	chatId: string
+	harness: 'claude' | 'pi'
+	model: string | null
+	provider: string | null
+	effort: string | null
+	modelId: string | null
+}
+
+export type WorkFactoryBuild = {
+	planId: string
+	targetId: string
+	build: string | null
+	source: string | null
+}
+
+export type WorkFactoryCleanup = {
+	targetId: string
+	instanceId: string
+	marker: string
+	leaseId: string
+}
+
+export type WorkFactoryFix = {
+	planId: string
+	targetId: string
+	claimIds: Array<string>
+	runIds: Array<string>
+}
+
+export type WorkFactoryPrepare = {
+	targetId: string
+	instanceId: string
+	marker: string
+	leaseId: string
+	resources: Array<{
+		kind: string
+		resourceId: string
+	}>
+}
+
+export type WorkQaExecute = {
+	runId: string
+	attempt: number
+	launch?: {
+		harness: 'claude' | 'pi'
+		allow: Array<string>
+		claudeArgs: Array<string>
+		timeoutSeconds?: number
+		nativeTools: boolean
+	}
+}
+
+export type WorkQaExplore = {
+	explorationId: string
+	build: string
+	instance: string
+	level: 'smoke' | 'normal' | 'deep'
+	testers: number
+}
+
+export type WorkQaFollow = {
+	explorationId: string
+	answers: Array<string>
+}
+
+export type WorkQaPlan = {
+	planId: string
+	build: string
+	instance: string
+	targetId: string
+	targetRevision: number
+	entries: Record<string, string>
+	planning: {
+		objective: string
+		requirements?: Array<{
+			id: string
+			text: string
+			source: string
+			area?: string
+			metadata?: Record<string, string | number | boolean>
+		}>
+		sourceContext?: Array<{
+			uri: string
+			content: string
+		}>
+		context?: {
+			sources: Array<string>
+			instructions?: string
+		}
+		tools?: Array<
+			| string
+			| {
+					name: string
+					kind: 'cli' | 'mcp' | 'skill'
+					purpose: string
+			  }
+		>
+		mode?: 'exploratory' | 'plan'
+		build?: string
+		title?: string
+		references?: Array<string>
+		subject?: string
+	}
+	launch?: {
+		harness: 'claude' | 'pi'
+		allow: Array<string>
+		claudeArgs: Array<string>
+		timeoutSeconds?: number
+		nativeTools: boolean
+	}
+}
+
+export type WorkQaRevise = {
+	planId: string
+	launch?: {
+		harness: 'claude' | 'pi'
+		allow: Array<string>
+		claudeArgs: Array<string>
+		timeoutSeconds?: number
+		nativeTools: boolean
+	}
+}
+
+export type WorkQaSetup = {
+	targetId: string
+	launch?: {
+		harness: 'claude' | 'pi'
+		allow: Array<string>
+		claudeArgs: Array<string>
+		timeoutSeconds?: number
+		nativeTools: boolean
+	}
+}
+
+export type Work = {
+	workId: string
+	type: string
+	subject: string
+	input: unknown
+	cause: string | null
+	dedupeKey: string | null
+	requestedBy: string
+	requestedAt: string
+	deadlineSeconds: number | null
+	attempts: number
 }
 
 export type WorkerRule = {

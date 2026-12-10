@@ -3,7 +3,7 @@ import { ask } from './confirm-dialog.js'
 import { dockRoom, showToast } from './dock.js'
 import { plural } from './format.js'
 import { current, mark } from './navigation.js'
-import { body, picks, review } from './page-state.js'
+import { picks, review } from './page-state.js'
 import { clearPicks } from './picks.js'
 import { csrf, post } from './post.js'
 import { tell } from './status-bar.js'
@@ -33,7 +33,7 @@ export function showBulk() {
 		accept: findings ? `Accept ${plural(findings, 'finding')} as defects` : null,
 		right: questions ? `${plural(questions, 'question')} right as built` : null,
 		defer: questions ? `Defer ${plural(questions, 'question')}` : null,
-		handoff: defects ? `Hand over ${plural(defects, 'defect')}` : null,
+		fix: defects ? `Request a fix of ${plural(defects, 'defect')}` : null,
 		copy: defects ? `Copy ${plural(defects, 'defect')} for the developer` : null,
 		allow: requests ? `Allow once (${requests})` : null,
 		deny: requests ? `Deny… (${requests})` : null,
@@ -50,15 +50,6 @@ export function showBulk() {
 	}
 }
 
-export function keepUndo(claims, to) {
-	try {
-		window.sessionStorage.setItem(
-			'checkmate-undo',
-			JSON.stringify({ plan: review?.dataset.plan, claims, to, until: Date.now() + 8000 })
-		)
-	} catch {}
-}
-
 async function bulkRequests(action) {
 	const keys = picked('permission')
 	const count = plural(keys.length, 'request')
@@ -66,13 +57,13 @@ async function bulkRequests(action) {
 		action === 'allow'
 			? {
 					title: 'Allow once',
-					text: `Allow ${count} once? Each tester gets yes for its own call. Checkmate stores no rule.`,
+					text: `Allow ${count} once? Each replicant gets yes for its own call. Checkmate stores no rule.`,
 					yes: `Allow once (${keys.length})`,
 				}
 			: {
 					title: 'Deny',
-					text: `Deny ${count}? Each tester gets your reason.`,
-					field: 'Reason for the testers',
+					text: `Deny ${count}? Each replicant gets your reason.`,
+					field: 'Reason for the replicants',
 					yes: `Deny (${keys.length})`,
 				}
 	)
@@ -127,22 +118,20 @@ async function bulk(action) {
 		accept: [findings, 'Accept as defects', `Accept ${plural(findings.length, 'finding')} as defects?`],
 		right: [questions, 'Right as built', `Record ${plural(questions.length, 'question')} as right as built?`],
 		defer: [questions, 'Defer', `Defer ${plural(questions.length, 'question')}?`],
-		handoff: [defects, 'Hand over', `Hand over ${plural(defects.length, 'defect')}?`],
+		fix: [defects, 'Request fix', `Request a Factory fix of ${plural(defects.length, 'defect')}?`],
 	}
 	const [keys, title, text] = plans[action]
-	const answer = await ask({ title, text, field: action === 'handoff' ? 'To whom?' : null })
+	const answer = await ask({ title, text, field: null })
 	if (!answer) return tell('Nothing is recorded. The selection stays.')
 	tell('Sending…')
 	let refused
-	if (action === 'handoff') {
+	if (action === 'fix') {
 		const claims = keys.map((key) => key.split(':').slice(2).join(':'))
 		refused = await post(`/plans/${review.dataset.plan}/handoff`, [
 			['csrf', csrf()],
 			['return', back],
-			['to', answer.value],
 			...claims.map((claim) => ['claim', claim]),
 		])
-		if (!refused) keepUndo(claims, answer.value)
 	} else {
 		const fields =
 			action === 'accept'
@@ -173,75 +162,11 @@ async function bulk(action) {
 	location.reload()
 }
 
-let undoTimer = null
-
-function hideUndo(note) {
-	note.remove()
-	dockRoom()
-	try {
-		window.sessionStorage.removeItem('checkmate-undo')
-	} catch {}
-}
-
-export function showUndo() {
-	let kept = null
-	try {
-		kept = JSON.parse(window.sessionStorage.getItem('checkmate-undo') ?? 'null')
-	} catch {}
-	if (!kept || kept.until < Date.now() || kept.plan !== review?.dataset.plan) return
-	const told = document.querySelector('[data-toast]')
-	if (told && !told.textContent.startsWith('Handed ')) {
-		try {
-			window.sessionStorage.removeItem('checkmate-undo')
-		} catch {}
-		return
-	}
-	const note = document.createElement('div')
-	note.className = 'toast'
-	note.setAttribute('role', 'status')
-	note.dataset.undo = ''
-	note.innerHTML =
-		'<span></span><button type="button" class="sc-btn has-key" data-undo-button><kbd class="sc-key">0</kbd><span>Undo</span></button>'
-	const named = kept.claims.length === 1 ? kept.claims[0] : plural(kept.claims.length, 'defect')
-	note.querySelector('span').textContent = `Handed ${named} over to ${kept.to}`
-	document.querySelector('[data-toast]')?.remove()
-	body.append(note)
-	dockRoom()
-	undoTimer = setTimeout(() => hideUndo(note), kept.until - Date.now())
-}
-
-export async function undo() {
-	const note = document.querySelector('[data-undo]')
-	if (!note) return
-	const button = note.querySelector('[data-undo-button]')
-	if (button.disabled) return
-	let kept = null
-	try {
-		kept = JSON.parse(window.sessionStorage.getItem('checkmate-undo') ?? 'null')
-	} catch {}
-	if (!kept) return
-	clearTimeout(undoTimer)
-	button.disabled = true
-	const refused = await post(`/plans/${kept.plan}/handoff`, [
-		['csrf', csrf()],
-		['return', location.pathname + location.search],
-		['undo', '1'],
-		...kept.claims.map((claim) => ['claim', claim]),
-	])
-	if (refused) {
-		button.disabled = false
-		return tell(refused)
-	}
-	hideUndo(note)
-	location.reload()
-}
-
 export function attachBulk() {
 	document.addEventListener('click', (event) => {
 		const bulkButton = event.target.closest('[data-bulk-action]')
 		if (bulkButton) bulk(bulkButton.dataset.bulkAction)
 		const copy = event.target.closest('[data-copy]')
 		if (copy) copyDefects([copy.dataset.copy])
-		if (event.target.closest('[data-undo-button]')) undo()
 	})
 }

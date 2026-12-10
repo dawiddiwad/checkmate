@@ -1,4 +1,4 @@
-import { bulkOptions, keepUndo } from './bulk.js'
+import { bulkOptions } from './bulk.js'
 import { current, currentView, listRows } from './navigation.js'
 import { chooseBuild } from './navigator.js'
 import { review, state } from './page-state.js'
@@ -9,7 +9,7 @@ export function optionsNow() {
 	if (state.level === 'detail')
 		return [
 			...state.drawer.querySelectorAll(
-				'.sc-drawer-top [data-option], .sc-opt-section [data-option], [data-choose]:not([hidden]) [data-option]'
+				'.e84-drawer__top [data-option], .e84-options__section [data-option], [data-choose]:not([hidden]) [data-option]'
 			),
 		]
 	const row = state.level === 'list' ? current('list') : null
@@ -98,7 +98,7 @@ export function choose(n) {
 		const option = selection[n - 1]
 		return option ? option.click() : tell(`The options go from 1 to ${selection.length}.`)
 	}
-	if (state.level === 'nav' && review) return chooseBuild(n)
+	if (state.level === 'nav' && current('nav')) return chooseBuild(n)
 	const options = optionsNow()
 	if (state.level === 'list' && current('list')?.classList.contains('is-many') && !options.length)
 		return tell('The options do not fit in the row. Open the row to see them.')
@@ -119,7 +119,7 @@ function sendFailed(form) {
 	let message = form.querySelector('[data-send-error]')
 	if (!message) {
 		message = document.createElement('p')
-		message.className = 'sc-error'
+		message.className = 'e84-field__error'
 		message.setAttribute('role', 'alert')
 		message.dataset.sendError = ''
 		form.append(message)
@@ -140,13 +140,6 @@ async function send(form, submitter) {
 		let response = await post()
 		if (response.status === 403 && (await renewToken())) response = await post()
 		if (response.redirected && response.ok) {
-			if (form.action.endsWith('/handoff') && !form.querySelector('[name="undo"]'))
-				keepUndo(
-					form.querySelectorAll('[name="claim"]').length
-						? [...form.querySelectorAll('[name="claim"]')].map((field) => field.value)
-						: [],
-					form.querySelector('[name="to"]')?.value ?? ''
-				)
 			if (
 				form
 					.closest('[data-drawer]')

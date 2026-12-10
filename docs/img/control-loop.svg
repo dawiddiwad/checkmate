@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 700" width="960" height="700" role="img" aria-labelledby="t d">
+<title id="t">The core idea of Checkmate: a control loop with two loops</title>
+<desc id="d">A closed-loop control analogy. Intent is the reference. The factory is the controller. The software is the actual state. Checkmate QA measures the difference between them. In the build loop, a defect goes back to the factory, which corrects the software. In the intent loop, a gap goes to the oracle, and the answer revises the intent itself. It is a conceptual analogy, not a formal model of Checkmate. Font: VT323 by Peter Hull, SIL Open Font License 1.1.</desc>
+<style>
+@font-face { font-family: VT323; src: url(data:font/woff2;base64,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) format('woff2'); }
+text { font-family: VT323, 'Courier New', monospace; font-size: 24px; fill: #ffb000; dominant-baseline: central; text-anchor: middle; }
+.big { font-size: 28px; }
+.cap { font-size: 28px; }
+.start { text-anchor: start; }
+.dim { fill: #b37a00; }
+.you { fill: #00e5ff; }
+.bad { fill: #ff5a3c; }
+.ink { fill: #0a0600; }
+.glass { fill: #0a0600; }
+.box { fill: #0a0600; stroke: #b37a00; stroke-width: 1.4; }
+.box.you { stroke: #00e5ff; }
+.amber { fill: #ffb000; }
+.cyan { fill: #00e5ff; }
+.wire { fill: none; stroke: #b37a00; stroke-width: 1.5; }
+.head { fill: #b37a00; }
+.hot { fill: none; stroke: #ffb000; stroke-width: 3; stroke-dasharray: 100; }
+.on, .mid, .late, .still { opacity: 0; }
+.on { animation: on 14s infinite; }
+.mid { animation: mid 14s infinite; }
+.late { animation: late 14s infinite; }
+.hot { animation: draw 14s infinite; }
+.s2, .s2 .hot, .s2 .mid, .s2 .late { animation-delay: 7s; }
+@keyframes on { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes mid { 0%, 7.9% { opacity: 0; } 8%, 49.9% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes late { 0%, 15.9% { opacity: 0; } 16%, 49.9% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes draw { 0% { stroke-dashoffset: 100; } 16%, 100% { stroke-dashoffset: 0; } }
+.flicker { animation: flicker 6s steps(1) infinite; }
+@keyframes flicker { 0%, 100% { opacity: 1; } 91% { opacity: 0.96; } 93% { opacity: 1; } 97% { opacity: 0.97; } }
+.blink { animation: blink 1.06s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+	.on, .mid, .late, .hot, .flicker, .blink { animation: none; }
+	.still { opacity: 1; }
+	.pips { display: none; }
+}
+</style>
+<defs>
+	<clipPath id="glass"><rect x="20" y="20" width="920" height="660" rx="28"/></clipPath>
+	<pattern id="scan" width="4" height="3" patternUnits="userSpaceOnUse" y="2"><rect width="4" height="1" fill="#000" fill-opacity="0.35"/></pattern>
+	<filter id="glow" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+		<feGaussianBlur in="SourceGraphic" stdDeviation="3" result="b"/>
+		<feComponentTransfer in="b" result="g"><feFuncA type="linear" slope="0.55"/></feComponentTransfer>
+		<feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge>
+	</filter>
+	<filter id="vignette" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="80"/></filter>
+</defs>
+<rect width="960" height="700" fill="#17130e"/>
+<rect x="20" y="20" width="920" height="660" rx="28" fill="#0a0600"/>
+<g clip-path="url(#glass)">
+<g class="flicker">
+<g filter="url(#glow)">
+<rect x="44.7" y="50.7" width="870.6" height="568.6" fill="none" stroke="#ffb000" stroke-width="1.4"/>
+<rect x="47.3" y="53.3" width="865.4" height="563.4" fill="none" stroke="#ffb000" stroke-width="1.4"/>
+
+<!-- Wires. The forward path, the build loop, and the intent loop. -->
+<path class="wire" d="M250 140 H290 M340 140 H390 M570 140 H700 M790 172 V254"/>
+<path class="wire" d="M660 300 H320 V170"/>
+<path class="wire" d="M790 338 V440 H260 M165 408 V182"/>
+<path class="head" d="M290 134 v12 l9 -6 z M390 134 v12 l9 -6 z M700 134 v12 l9 -6 z M784 254 h12 l-6 9 z M314 170 h12 l-6 -9 z M260 434 v12 l-9 -6 z M159 182 h12 l-6 -9 z"/>
+
+<!-- One lit loop for each step. -->
+<g class="on s1"><path class="hot" pathLength="100" d="M660 300 H320 V140 H790 V254"/><path class="late amber" d="M784 254 h12 l-6 9 z"/></g>
+<g class="on s2"><path class="hot" pathLength="100" d="M790 338 V440 H165 V182"/><path class="late amber" d="M159 182 h12 l-6 -9 z"/></g>
+
+</g>
+
+<!-- Boxes, and the glass behind each label on a wire. No glow here: WebKit tints a dark fill in a filter. -->
+<rect class="glass" x="394" y="38" width="172" height="26"/>
+<rect class="glass pips" x="836" y="605" width="58" height="26"/>
+<rect class="glass" x="441" y="287" width="98" height="26"/>
+<rect class="glass" x="463" y="427" width="74" height="26"/>
+<rect class="glass" x="126" y="282" width="78" height="26"/>
+<rect class="box" x="80" y="108" width="170" height="64"/>
+<circle class="box" cx="320" cy="140" r="20"/>
+<rect class="box" x="400" y="108" width="170" height="64"/>
+<rect class="box" x="710" y="108" width="170" height="64"/>
+<rect class="box" x="660" y="264" width="220" height="74"/>
+<rect class="box you" x="80" y="408" width="170" height="64"/>
+<path d="M60 512 H900" stroke="#3a2a00" stroke-width="1"/>
+
+
+<g filter="url(#glow)">
+<text x="480" y="50">[ CORE IDEA ]</text>
+<text x="165" y="128" class="big">INTENT</text>
+<text x="165" y="153" class="dim">reference</text>
+<text x="320" y="140" class="big">Σ</text>
+<text x="282" y="120" class="dim">+</text>
+<text x="338" y="178" class="dim">−</text>
+<text x="485" y="128" class="big">FACTORY</text>
+<text x="485" y="153" class="dim">controller</text>
+<text x="795" y="128" class="big">SOFTWARE</text>
+<text x="795" y="153" class="dim">actual state</text>
+<text x="770" y="288" class="big">CHECKMATE QA</text>
+<text x="770" y="314" class="dim">measures divergence</text>
+<text x="165" y="428" class="big you">ORACLE</text>
+<text x="165" y="453" class="dim">answers</text>
+<text x="452" y="300" class="start bad">X</text><text x="471" y="300" class="start">DEFECT</text>
+<text x="476" y="440" class="start you">?</text><text x="495" y="440" class="start">GAP</text>
+<text x="165" y="295" class="dim">REVISE</text>
+<text x="555" y="228" class="dim">BUILD LOOP</text>
+<text x="500" y="370" class="dim">INTENT LOOP</text>
+<text x="480" y="584" class="dim">A conceptual analogy, not a formal model of Checkmate.</text>
+<text x="44" y="648" class="start">C:\CHECKMATE\CORE&gt;</text>
+<g class="pips"><path class="wire" d="M850 612 h12 v12 h-12 z m22 0 h12 v12 h-12 z"/></g>
+<text x="480" y="548" class="cap still">Defects correct the software. Gaps correct the intent itself.</text>
+<rect class="blink amber" x="216" y="638" width="11" height="20"/>
+
+<!-- What each step lights, with its one caption. -->
+<g class="on s1">
+	<rect class="amber" x="660" y="264" width="220" height="74"/><text x="770" y="288" class="big ink">CHECKMATE QA</text><text x="770" y="314" class="ink">measures divergence</text>
+	<g class="mid"><rect class="amber" x="400" y="108" width="170" height="64"/><text x="485" y="128" class="big ink">FACTORY</text><text x="485" y="153" class="ink">controller</text></g>
+	<text x="555" y="228">BUILD LOOP</text>
+	<rect class="amber" x="850" y="612" width="12" height="12"/>
+	<text x="480" y="548" class="cap">BUILD LOOP: a defect corrects the software.</text>
+</g>
+<g class="on s2">
+	<rect class="amber" x="660" y="264" width="220" height="74"/><text x="770" y="288" class="big ink">CHECKMATE QA</text><text x="770" y="314" class="ink">measures divergence</text>
+	<g class="mid"><rect class="cyan" x="80" y="408" width="170" height="64"/><text x="165" y="428" class="big ink">ORACLE</text><text x="165" y="453" class="ink">answers</text></g>
+	<g class="late"><rect class="amber" x="80" y="108" width="170" height="64"/><text x="165" y="128" class="big ink">INTENT</text><text x="165" y="153" class="ink">reference</text></g>
+	<text x="500" y="370">INTENT LOOP</text>
+	<text x="165" y="295" class="late">REVISE</text>
+	<rect class="amber" x="872" y="612" width="12" height="12"/>
+	<text x="480" y="548" class="cap">INTENT LOOP: a gap corrects the intent itself.</text>
+</g>
+</g>
+</g>
+<rect x="20" y="20" width="920" height="660" fill="url(#scan)"/>
+<path d="M-200 -200 H1160 V900 H-200 Z M48 20 H912 A28 28 0 0 1 940 48 V652 A28 28 0 0 1 912 680 H48 A28 28 0 0 1 20 652 V48 A28 28 0 0 1 48 20 Z" fill="#000" fill-opacity="0.85" fill-rule="evenodd" filter="url(#vignette)"/>
+</g>
+</svg>

@@ -1,29 +1,18 @@
 import type { TestContext } from './context.ts'
 import type { PlanCandidate, PlanRequest, Profile } from '../plugin/src/types.ts'
-import type { Status, Store } from '../plugin/src/store.ts'
-import type { ChildCall } from '../plugin/src/sessions.ts'
+import type { Store } from '../plugin/src/store.ts'
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { closeStore, openStore, write } from '../plugin/src/store.ts'
+import { closeStore, openStore } from '../plugin/src/store.ts'
 import { addInstance, instanceList, openTarget, saveTarget } from '../plugin/src/targets.ts'
 import { answerGap, approvePlan, openPlan, planRevision, revisePlan, savePlan } from '../plugin/src/plans.ts'
-import {
-	beginRun,
-	checkAssertion,
-	closeTest,
-	finishRun,
-	acceptResult,
-	recordFinding,
-	runState,
-} from '../plugin/src/runs.ts'
+import { beginRun, checkAssertion, closeTest, finishRun, acceptResult, runState } from '../plugin/src/runs.ts'
 import { run } from '../plugin/src/cli.ts'
 import { planStatus } from '../plugin/src/views.ts'
-import { minimumRules, stages } from '../cli/src/launcher.ts'
-import { parseDelegate } from '../cli/src/main.ts'
+import { stages } from '../plugin/src/launcher.ts'
 
 export const root = fileURLToPath(new URL('..', import.meta.url))
 export const actor = 'tester'
@@ -32,58 +21,34 @@ export async function sandbox(t?: TestContext) {
 	return directory(t)
 }
 
-export function endProcessesIn(workspace: string) {
-	const pids =
-		process.platform === 'darwin'
-			? (
-					spawnSync('/usr/sbin/lsof', ['-nP', '-a', '-d', 'cwd', '-t', workspace], {
-						encoding: 'utf8',
-					}).stdout ?? ''
-				)
-					.trim()
-					.split(/\s+/)
-			: readdirSync('/proc').filter((pid) => {
-					try {
-						return realpathSync(`/proc/${pid}/cwd`) === workspace
-					} catch {
-						return false
-					}
-				})
-	for (const pid of pids.filter((pid) => /^[1-9]\d*$/.test(pid))) {
-		try {
-			process.kill(-Number(pid), 'SIGKILL')
-		} catch {}
-		try {
-			process.kill(Number(pid), 'SIGKILL')
-		} catch {}
-	}
-}
-// Setup records each recipe tool that is on PATH, and asks for a Chrome config when a browser tool is there.
-// A browser or mobile tool beside npm or node on a developer PATH would then change every setup, so the e2e
-// files link the other tools into one folder. A test that needs such a tool adds its own stub.
 export function pathWithoutRecipeTools() {
 	const folder = directory()
-	const linked = new Set<string>()
-	for (const dir of (process.env.PATH ?? '').split(delimiter)) {
-		let names: string[] = []
+	const excluded = new Set(['playwright-cli', 'maestro', 'claude'])
+	const paths: string[] = []
+	for (const source of (process.env.PATH ?? '').split(delimiter)) {
+		let names: string[]
 		try {
-			names = readdirSync(dir)
-		} catch {}
-		for (const name of names) {
-			if (name === 'playwright-cli' || name === 'maestro' || linked.has(name)) continue
-			linked.add(name)
-			symlinkSync(join(dir, name), join(folder, name))
+			names = readdirSync(source)
+		} catch {
+			continue
 		}
+		if (!names.some((name) => excluded.has(name))) {
+			paths.push(source)
+			continue
+		}
+		const filtered = join(folder, String(paths.length))
+		mkdirSync(filtered)
+		for (const name of names) {
+			if (!excluded.has(name)) symlinkSync(join(source, name), join(filtered, name))
+		}
+		paths.push(filtered)
 	}
-	return folder
+	return { path: paths.join(delimiter), folder }
 }
 
 export function directory(t?: TestContext) {
 	const path = mkdtempSync(join(tmpdir(), 'checkmate-test-'))
-	t?.after(() => {
-		endProcessesIn(realpathSync(path))
-		rmSync(path, { recursive: true, force: true })
-	})
+	t?.removeWorkspace(path)
 	return path
 }
 
@@ -184,8 +149,7 @@ export function candidate(): PlanCandidate {
 				capability: 'browser',
 				operations: ['create_fixture_order'],
 				dependsOn: [],
-				preconditions: ['Fresh cart with one 400 PLN item.'],
-				action: 'Complete checkout and read the confirmation.',
+				body: 'Fresh cart with one 400 PLN item. Complete checkout and read the confirmation.',
 				assertions: [
 					{ id: 'A1', check: 'The confirmation shows 400 PLN.', checkKind: 'agent_observation' },
 					{
@@ -204,8 +168,7 @@ export function candidate(): PlanCandidate {
 				capability: 'http',
 				operations: ['apply_fixture_discount'],
 				dependsOn: ['T1'],
-				preconditions: ['Cart with 400 PLN and 20 PLN loyalty.'],
-				action: 'Apply the promotion and read the quote.',
+				body: 'Cart with 400 PLN and 20 PLN loyalty. Apply the promotion and read the quote.',
 				assertions: [
 					{
 						id: 'A1',
@@ -223,8 +186,8 @@ export function candidate(): PlanCandidate {
 				capability: 'http',
 				operations: ['read_catalog'],
 				dependsOn: [],
-				preconditions: [],
-				action: 'Request a refund.',
+
+				body: 'Request a refund.',
 				assertions: [],
 			},
 		],
@@ -322,27 +285,6 @@ export function begin(store: Store, runId = 'run-1', tests = ['T1', 'T2'], build
 	return reply
 }
 
-export function delegateUsageReceipt(
-	store: Store,
-	runId: string,
-	usage: Pick<ChildCall, 'observedModels' | 'costUsd' | 'costPartial'>,
-	status: Status = 'completed'
-) {
-	write(
-		store,
-		{
-			actor: 'checkmate:delegate',
-			command: 'delegate execute',
-			subject: runId,
-			input: { subject: runId, harness: 'pi' },
-		},
-		() => ({
-			reply: { status, subject: runId, reasons: [], data: { operation: null, ...usage } },
-			subjects: [`run:${runId}`],
-		})
-	)
-}
-
 export function check(
 	store: Store,
 	runId: string,
@@ -377,26 +319,6 @@ export function passRun(store: Store, runId: string, build: string, tests = ['T1
 	})
 }
 
-export function failT2(store: Store, runId: string) {
-	const reply = check(store, runId, 'T2.A2', 'failed', { observed: 'totalPLN is 220' })
-	recordFinding(store, actor, {
-		runId,
-		finding: {
-			id: 'F1',
-			type: 'defect',
-			severity: 'medium',
-			assertionIds: ['T2.A2'],
-			requirementIds: ['R2'],
-			title: 'Promotion stacks with loyalty',
-			expected: '240 PLN',
-			observed: '220 PLN',
-			reproduction: ['Apply the promotion.'],
-			evidenceIds: reply.data.evidenceIds as string[],
-		},
-	})
-	return reply
-}
-
 export function regressionPlan(store: Store) {
 	target(store)
 	const value = candidate()
@@ -405,15 +327,6 @@ export function regressionPlan(store: Store) {
 	plan(store, 'checkout', value)
 	revised(store)
 	approved(store)
-}
-
-export function defectRun(store: Store, runId: string, build: string, extra = {}) {
-	begin(store, runId, ['T1', 'T2'], build, extra)
-	for (const reference of ['T1.A1', 'T1.A2', 'T2.A1']) check(store, runId, reference, 'passed')
-	closeTest(store, actor, { runId, testId: 'T1' })
-	failT2(store, runId)
-	closeTest(store, actor, { runId, testId: 'T2' })
-	return finishRun(store, actor, { runId, completion: 'completed', cleanup: 'completed', cleanupReason: 'Closed.' })
 }
 
 export function accept(store: Store, runId: string) {
@@ -453,19 +366,8 @@ export function followHints(
 		assert.doesNotMatch(command, /<[a-zA-Z ]+>/, command)
 		const args = (command.match(/"[^"]*"|\S+/g) ?? []).map((token) => token.replace(/^"|"$/g, ''))
 		assert.equal(args.shift(), 'checkmate', command)
-		if (args[0] === 'delegate') {
+		if (args[0] === 'qa') {
 			assert(stages.includes(args[1] as (typeof stages)[number]), command)
-			const allow = args.slice(3).filter((_, i) => i % 2 === 1)
-			assert.deepEqual(
-				args.slice(3).filter((_, i) => i % 2 === 0),
-				allow.map(() => '--allow'),
-				command
-			)
-			assert(
-				minimumRules.every((rule) => allow.includes(rule)),
-				command
-			)
-			assert.deepEqual(parseDelegate(args.slice(1)).allow, allow, command)
 			continue
 		}
 		if (args[0] === 'test') {

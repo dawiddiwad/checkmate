@@ -1,0 +1,2 @@
+#!/bin/sh
+exec node "${0%/*}/../dist/checkmate.js" browser-tool "$@"

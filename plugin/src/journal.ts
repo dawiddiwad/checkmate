@@ -1,9 +1,13 @@
 import type { Store } from './store.ts'
 import type { JournalVerdict } from './types.ts'
 import { all, canonical, completed, digest, execute, one, saveBlob, write } from './store.ts'
+import { decideWait, waitWorkId } from './work.ts'
+import { claimFixes } from './factory-work.ts'
+import { fixAfterAcceptedClaim } from './links.ts'
+import { triageWait } from './oracle.ts'
 import { Refusal, requireCondition, requireWellFormed, schemaProblems, unusedId } from './contracts.ts'
 import { recordApproval } from './plans.ts'
-import { explorationRules, outsideRule } from './rules.ts'
+import { explorationRules, outsideRule, ruleTextSha256 } from './rules.ts'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
@@ -53,6 +57,7 @@ export type Entry = {
 	label?: string
 	confirms?: string
 	refutes?: string
+	ruleSha256?: string
 }
 export type Row = Entry & { seq: number; actor: string; at: string; ref: string; explorationId: string }
 export type Journal = ReturnType<typeof journal>
@@ -526,7 +531,15 @@ function checkedEntry(
 	}
 }
 
-export function insertEntry(store: Store, explorationId: string, entry: Entry, actor: string, operationId: string) {
+function withRuleSha256(store: Store, explorationId: string, entry: Entry): Entry {
+	if (entry.kind !== 'criterion') return entry
+	const { ruleSha256: _, ...given } = entry
+	const rule = explorationRules(store, explorationId).find((item) => item.id === entry.rule)
+	return rule ? { ...given, ruleSha256: ruleTextSha256(rule.text) } : given
+}
+
+export function insertEntry(store: Store, explorationId: string, given: Entry, actor: string, operationId: string) {
+	const entry = withRuleSha256(store, explorationId, given)
 	execute(
 		store,
 		'INSERT INTO journal_entries (exploration_id, entry_id, kind, build, body, actor, operation_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -673,7 +686,13 @@ export type BuildStatus = {
 }
 
 export type ClaimDecision = { verdict: 'approved' | 'rejected'; actor: string; rationale: string }
-export type Handoff = { to: string; actor: string; at: string }
+export type ClaimFix = {
+	workId: string
+	state: 'requested' | 'claimed' | 'result'
+	build: string | null
+	instanceId: string | null
+	testable: boolean
+}
 export type Claim = ReturnType<typeof claimList>[number]
 
 export function mostFrequent(values: Array<string | undefined>) {
@@ -696,8 +715,8 @@ const short = (text: string | undefined) =>
 function claimDecisions(store: Store, planId: string) {
 	const rows = all<{ subject_id: string; verdict: 'approved' | 'rejected'; actor: string; rationale: string }>(
 		store,
-		"SELECT subject_id, verdict, actor, rationale FROM approvals WHERE subject_kind = 'claim' AND subject_id LIKE ? ORDER BY rowid",
-		`${planId}:%`
+		"SELECT subject_id, verdict, actor, rationale FROM approvals WHERE subject_kind = 'claim' AND instr(subject_id, ?) = 1 ORDER BY rowid",
+		`${planId}:`
 	)
 	const decided = new Map<string, ClaimDecision>()
 	for (const row of rows)
@@ -707,19 +726,6 @@ function claimDecisions(store: Store, planId: string) {
 			rationale: row.rationale,
 		})
 	return decided
-}
-
-function claimHandoffs(store: Store, planId: string) {
-	const rows = all<{ claim_id: string; target: string | null; actor: string; at: string }>(
-		store,
-		'SELECT claim_id, target, actor, at FROM handoffs WHERE plan_id = ? ORDER BY rowid',
-		planId
-	)
-	const handed = new Map<string, Handoff>()
-	for (const row of rows)
-		if (row.target === null) handed.delete(row.claim_id)
-		else handed.set(row.claim_id, { to: row.target, actor: row.actor, at: row.at })
-	return handed
 }
 
 function claimGroups(state: Journal) {
@@ -739,7 +745,7 @@ function claimGroups(state: Journal) {
 export function claimList(
 	state: Journal,
 	decided: Map<string, ClaimDecision> = new Map(),
-	handed: Map<string, Handoff> = new Map()
+	fixes: Map<string, ClaimFix> = new Map()
 ) {
 	const order = (build: string | undefined) => state.builds.indexOf(build ?? '')
 	return claimGroups(state).map(({ issue, reports, found }) => {
@@ -818,7 +824,7 @@ export function claimList(
 					? `The verifier did not see it: ${firstCheck?.saw ?? 'no reason given'}`
 					: (decision?.rationale ?? null),
 			decision,
-			handoff: handed.get(issue.id) ?? null,
+			fix: fixes.get(issue.id) ?? null,
 			statuses: Object.fromEntries(retests),
 			latestRetest,
 			open: claimState !== 'rejected' && latestRetest !== 'fixed',
@@ -828,11 +834,7 @@ export function claimList(
 }
 
 export function planClaims(store: Store, planId: string, keep?: (row: Row) => boolean) {
-	return claimList(
-		journal(store, planId, undefined, keep),
-		claimDecisions(store, planId),
-		claimHandoffs(store, planId)
-	)
+	return claimList(journal(store, planId, undefined, keep), claimDecisions(store, planId), claimFixes(store, planId))
 }
 
 export const factoryStates: ClaimState[] = ['observed', 'confirmed', 'accepted']
@@ -867,6 +869,7 @@ export function planQuestions(store: Store, planId: string, keep?: (row: Row) =>
 			blocking: found.some((entry) => entry.blocking === true),
 			about: head.about ?? null,
 			answer: answer?.answer ?? null,
+			answerActor: answer?.actor ?? null,
 			answerId: answer?.id ?? null,
 			decision: (answer as { decision?: string } | undefined)?.decision ?? null,
 		}
@@ -879,6 +882,12 @@ export function planCriteria(store: Store, planId: string) {
 		text: text!,
 		source: source ?? null,
 	}))
+}
+
+export function criteriaOnBuild(store: Store, planId: string, build: string, keep: (row: Row) => boolean) {
+	return journal(store, planId, undefined, keep).team.filter(
+		(entry) => entry.kind === 'criterion' && entry.build === build
+	)
 }
 
 export function criterionCounts(entries: Entry[]) {
@@ -1041,6 +1050,13 @@ export function answerQuestion(
 		`Unknown gap or question ${input.questionId} of plan ${input.planId}.`,
 		'Run checkmate inbox to read the open gaps and questions with their IDs.'
 	)
+	const group = planQuestions(store, input.planId).find(
+		(group) => group.id === question.id || group.members.includes(question.id)
+	)
+	const answeredBy =
+		group?.answerActor ??
+		state.team.find((entry) => entry.kind === 'answer' && entry.question === question.id)?.actor
+	requireCondition(!answeredBy, `Question ${question.id} was already answered by ${answeredBy}.`)
 	const used = state.rows.filter((row) => row.actor === actor).map((row) => row.id)
 	const entry: Entry & { decision: string; source?: string; rationale: string } = {
 		kind: 'answer',
@@ -1055,64 +1071,13 @@ export function answerQuestion(
 	return entry
 }
 
-export function handOffClaims(
-	store: Store,
-	actor: string | undefined,
-	input: { planId: string; claimIds: string[]; to?: string; undo: boolean }
-) {
-	return write(store, { actor, command: 'claim handoff', subject: input.planId, input }, (operationId, at, actor) => {
-		const target = input.to?.trim()
-		requireWellFormed(
-			input.undo !== Boolean(target),
-			'Give either --to "<who or what>" or --undo.',
-			`checkmate claim handoff ${input.planId} <claimId...> --to "<who or what>"`
-		)
-		const claims = planClaims(store, input.planId)
-		const chosen = [...new Set(input.claimIds)].map((id) => {
-			const claim = claims.find((item) => item.id === id)
-			requireCondition(
-				claim,
-				`Unknown claim ${id} of plan ${input.planId}.`,
-				`Use one of: ${claims.map((item) => item.id).join(', ') || 'no claim yet'}.`
-			)
-			if (input.undo) requireCondition(claim.handoff, `Claim ${id} is not handed over. There is nothing to undo.`)
-			else requireCondition(claim.state !== 'rejected', `Claim ${id} is rejected. Hand over an open claim.`)
-			return claim
-		})
-		for (const claim of chosen)
-			execute(
-				store,
-				'INSERT INTO handoffs (plan_id, claim_id, target, actor, at, operation_id) VALUES (?, ?, ?, ?, ?, ?)',
-				input.planId,
-				claim.id,
-				target ?? null,
-				actor,
-				at,
-				operationId
-			)
-		return {
-			reply: completed(input.planId, {
-				planId: input.planId,
-				claims: chosen.map((claim) => claim.id),
-				to: target ?? null,
-				undo: input.undo,
-			}),
-			subjects: [
-				`plan:${input.planId}`,
-				...new Set(chosen.map((claim) => `exploration:${claim.explorationId}`)),
-				'inbox',
-			],
-		}
-	})
-}
-
 export function decideClaim(
 	store: Store,
 	actor: string | undefined,
 	input: { planId: string; claimId: string; verdict: 'approved' | 'rejected'; rationale: string }
 ) {
 	const command = input.verdict === 'approved' ? 'claim accept' : 'claim reject'
-	return write(store, { actor, command, subject: input.planId, input }, (operationId, _, actor) => {
+	return write(store, { actor, command, subject: input.planId, input }, (operationId, at, actor) => {
 		const claims = planClaims(store, input.planId)
 		const claim = claims.find((item) => item.id === input.claimId)
 		requireCondition(
@@ -1120,6 +1085,8 @@ export function decideClaim(
 			`Unknown claim ${input.claimId} of plan ${input.planId}.`,
 			`Use one of: ${claims.map((item) => item.id).join(', ') || 'no claim yet'}.`
 		)
+		const wait = triageWait(input.planId, input.claimId)
+		decideWait(store, operationId, at, actor, command, wait)
 		const sha256 = digest(canonical({ id: claim.id, reports: claim.reports, title: claim.title }))
 		const reply = recordApproval(store, actor, operationId, {
 			kind: 'claim',
@@ -1128,6 +1095,13 @@ export function decideClaim(
 			verdict: input.verdict,
 			rationale: input.rationale,
 		})
+		// A claim that was accepted before is no new trigger: a repeated accept requests no second fix.
+		if (input.verdict === 'approved' && claim.state !== 'accepted')
+			fixAfterAcceptedClaim(
+				store,
+				{ operationId, at, cause: waitWorkId(store, wait), planId: input.planId },
+				claim.id
+			)
 		return {
 			reply: { ...reply, subject: input.planId, data: { ...reply.data, claimId: claim.id } },
 			subjects: [`plan:${input.planId}`, `exploration:${claim.explorationId}`, 'inbox'],

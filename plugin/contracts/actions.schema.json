@@ -55,6 +55,22 @@
 		}
 	},
 	"properties": {
+		"oracle_command": {
+			"type": "object",
+			"description": "Read a Checkmate record or run the decision command for this Oracle work. Send each command word, argument, and flag as a separate array item.",
+			"additionalProperties": false,
+			"required": ["argv"],
+			"properties": {
+				"argv": {
+					"type": "array",
+					"minItems": 1,
+					"maxItems": 32,
+					"items": {
+						"type": "string"
+					}
+				}
+			}
+		},
 		"setup": {
 			"description": "Set up or correct a target. For a web application give url. For another application give entries, for example {\"app\": \"com.example.shop\", \"device\": \"<device ID>\"}: the recipes of the installed tools say which entries a target needs, and the refusal names them. To record only the data policy of a target that is set up, give targetId with reset, or with data and policy. When the person says the app keeps no data, set data to environment and preserve their policy text. For a read-only target use an explicit read_ operation, for example read_quotes. The setup result already checks reachability.",
 			"type": "object",
@@ -102,8 +118,8 @@
 					"$ref": "#/definitions/text"
 				},
 				"data": {
-					"enum": ["environment", "isolation"],
-					"description": "Use environment when the app keeps no data or the environment supplies clean data. Use isolation when the person describes how to keep test records separate. Give the policy text or file with either."
+					"enum": ["environment", "isolation", "factory"],
+					"description": "Use environment when the app keeps no data or the environment supplies clean data. Use isolation when the person describes how to keep test records separate. Give the policy text or file with either. Use factory when the person says that Factory resets the data; the policy is optional, and reset and cleanup do not go with it."
 				},
 				"policy": {
 					"$ref": "#/definitions/text"
@@ -285,7 +301,7 @@
 					"type": "string",
 					"minLength": 1,
 					"pattern": "\\S",
-					"description": "The person’s exact answer to this question. Ask when they have not answered. Do not supply an inference."
+					"description": "The person\u2019s exact answer to this question. Ask when they have not answered. Do not supply an inference."
 				},
 				"source": {
 					"$ref": "#/definitions/text"
@@ -464,7 +480,7 @@
 				},
 				"includePlan": {
 					"type": "boolean",
-					"description": "Include the action, preconditions, dependencies and checks of each selected test."
+					"description": "Include the body, steps, dependencies and checks of each selected test."
 				}
 			},
 			"required": ["runId"]
@@ -514,7 +530,7 @@
 			}
 		},
 		"close_test": {
-			"description": "Close a stored test once its assertions are recorded or a blocker or tool failure is documented.",
+			"description": "Close a test or its named step after the assertions, or record a blocker or tool failure. Close steps that have no assertions too.",
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
@@ -522,6 +538,9 @@
 					"$ref": "#/definitions/id"
 				},
 				"testId": {
+					"$ref": "#/definitions/id"
+				},
+				"stepId": {
 					"$ref": "#/definitions/id"
 				},
 				"outcome": {
@@ -752,19 +771,399 @@
 				}
 			}
 		},
-		"delegate_work": {
-			"description": "Start an independent worker for a plan request, pending decisions, or a stored run. Use the plan ID for plan and revise. Use the run ID for execute. Wait for the recorded outcome and report it. The operator does not test.",
+		"request_work": {
+			"description": "Request QA work, then wait for its end. qa.setup takes a target ID. qa.plan takes a plan ID, the build, and optionally the instance. qa.revise takes a plan ID. qa.execute takes a started run ID. The request is not the result: only a reply with status completed and a workId says that the work is done. A reply with status running gives the workId and the route. If the route is builtin, call again with the same values and that workId: the call waits for that work and requests nothing. If the route is not builtin, another consumer does the work: report the handoff and stop. The operator does not test.",
 			"type": "object",
 			"additionalProperties": false,
-			"required": ["stage", "subject"],
+			"required": ["type", "subject"],
 			"properties": {
-				"stage": {
-					"enum": ["setup", "plan", "revise", "execute"]
+				"type": {
+					"enum": ["qa.setup", "qa.plan", "qa.revise", "qa.execute"]
 				},
 				"subject": {
 					"$ref": "#/definitions/id"
+				},
+				"build": {
+					"$ref": "build.schema.json"
+				},
+				"instance": {
+					"$ref": "#/definitions/id"
+				},
+				"workId": {
+					"$ref": "#/definitions/id",
+					"description": "The work of an earlier reply. With it, the call waits for that work and requests nothing."
+				},
+				"waitSeconds": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 3600,
+					"description": "How long to wait for the end of the work. The default is 3600 for the built-in route and 0 for any other route."
 				}
 			}
+		},
+		"list_work": {
+			"type": "object",
+			"description": "List the works, oldest first, with their derived state.",
+			"additionalProperties": false,
+			"properties": {
+				"open": {
+					"type": "boolean"
+				},
+				"service": {
+					"enum": ["qa", "factory", "oracle", "assistant"]
+				},
+				"subject": {
+					"$ref": "#/definitions/text"
+				}
+			}
+		},
+		"show_work": {
+			"type": "object",
+			"description": "Read one work: its envelope, derived state, and events.",
+			"additionalProperties": false,
+			"properties": {
+				"workId": {
+					"$ref": "#/definitions/id"
+				}
+			},
+			"required": ["workId"]
+		},
+		"next_work": {
+			"type": "object",
+			"description": "Read the oldest work that waits for a claim. Does not claim it.",
+			"additionalProperties": false,
+			"properties": {
+				"service": {
+					"enum": ["qa", "factory", "oracle", "assistant"]
+				},
+				"types": {
+					"type": "array",
+					"maxItems": 20,
+					"items": {
+						"type": "string",
+						"pattern": "^(qa|factory|oracle|assistant)\\.[a-z][a-z-]*$"
+					}
+				}
+			}
+		},
+		"claim_work": {
+			"type": "object",
+			"description": "Claim a requested work. The reply gives the claim token once.",
+			"additionalProperties": false,
+			"properties": {
+				"workId": {
+					"$ref": "#/definitions/id"
+				},
+				"consumer": {
+					"type": "string",
+					"pattern": "\\S",
+					"maxLength": 100
+				},
+				"kind": {
+					"enum": ["builtin", "external", "human", "session"]
+				},
+				"claimSeconds": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 86400
+				}
+			},
+			"required": ["workId", "consumer"]
+		},
+		"report_work": {
+			"type": "object",
+			"description": "Report progress of a claimed work. Each accepted report renews the claim.",
+			"additionalProperties": false,
+			"properties": {
+				"token": {
+					"type": "string",
+					"pattern": "^[A-Za-z0-9_-]{32}$",
+					"description": "The claim token that the claim reply gave."
+				},
+				"seq": {
+					"type": "integer",
+					"minimum": 1
+				},
+				"items": {
+					"type": "array",
+					"maxItems": 50,
+					"items": {
+						"anyOf": [
+							{
+								"type": "object",
+								"additionalProperties": false,
+								"properties": {
+									"kind": {
+										"const": "step"
+									},
+									"step": {
+										"$ref": "#/definitions/text"
+									},
+									"who": {
+										"$ref": "#/definitions/text"
+									},
+									"status": {
+										"enum": ["started", "completed", "failed", "skipped"]
+									}
+								},
+								"required": ["kind", "step", "status"]
+							},
+							{
+								"type": "object",
+								"additionalProperties": false,
+								"properties": {
+									"kind": {
+										"const": "activity"
+									},
+									"who": {
+										"$ref": "#/definitions/text"
+									},
+									"text": {
+										"type": "string",
+										"pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+										"maxLength": 500
+									}
+								},
+								"required": ["kind", "text"]
+							},
+							{
+								"type": "object",
+								"additionalProperties": false,
+								"properties": {
+									"kind": {
+										"const": "usage"
+									},
+									"observedModels": {
+										"type": "array",
+										"maxItems": 20,
+										"items": {
+											"$ref": "#/definitions/text"
+										}
+									},
+									"costUsd": {
+										"type": "number",
+										"minimum": 0
+									},
+									"costPartial": {
+										"type": "boolean"
+									},
+									"modelFallback": {
+										"$ref": "#/definitions/text"
+									}
+								},
+								"required": ["kind"]
+							},
+							{
+								"type": "object",
+								"additionalProperties": false,
+								"properties": {
+									"kind": {
+										"const": "process"
+									},
+									"pid": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"born": {
+										"$ref": "#/definitions/text"
+									}
+								},
+								"required": ["kind", "pid", "born"]
+							}
+						]
+					}
+				}
+			},
+			"required": ["token", "seq"]
+		},
+		"finish_work": {
+			"type": "object",
+			"description": "Finish a claimed work. Checkmate runs the completion check of its type.",
+			"additionalProperties": false,
+			"properties": {
+				"token": {
+					"type": "string",
+					"pattern": "^[A-Za-z0-9_-]{32}$",
+					"description": "The claim token that the claim reply gave."
+				},
+				"reply": {}
+			},
+			"required": ["token"]
+		},
+		"fail_work": {
+			"type": "object",
+			"description": "Fail a claimed work with a cause and reasons.",
+			"additionalProperties": false,
+			"properties": {
+				"token": {
+					"type": "string",
+					"pattern": "^[A-Za-z0-9_-]{32}$",
+					"description": "The claim token that the claim reply gave."
+				},
+				"cause": {
+					"enum": ["agent_unavailable", "tool_unavailable", "resource_unavailable", "refused", "deadline"]
+				},
+				"reasons": {
+					"type": "array",
+					"minItems": 1,
+					"maxItems": 10,
+					"items": {
+						"$ref": "#/definitions/text"
+					}
+				}
+			},
+			"required": ["token", "cause", "reasons"]
+		},
+		"cancel_work": {
+			"type": "object",
+			"description": "Stop a work that is not finished.",
+			"additionalProperties": false,
+			"properties": {
+				"workId": {
+					"$ref": "#/definitions/id"
+				},
+				"reason": {
+					"$ref": "#/definitions/text"
+				}
+			},
+			"required": ["workId", "reason"]
+		},
+		"lease_resource": {
+			"type": "object",
+			"description": "Ask for the resources that a claimed work needs: its instance slot and its accounts. Checkmate grants all of them or none.",
+			"additionalProperties": false,
+			"properties": {
+				"token": {
+					"type": "string",
+					"pattern": "^[A-Za-z0-9_-]{32}$",
+					"description": "The claim token that the claim reply gave."
+				}
+			},
+			"required": ["token"]
+		},
+		"release_resource": {
+			"type": "object",
+			"description": "Give back the leases of a claimed work, or withdraw its request for them.",
+			"additionalProperties": false,
+			"properties": {
+				"token": {
+					"type": "string",
+					"pattern": "^[A-Za-z0-9_-]{32}$",
+					"description": "The claim token that the claim reply gave."
+				}
+			},
+			"required": ["token"]
+		},
+		"list_leases": {
+			"type": "object",
+			"description": "List who holds which resource, what waits for one, and the latest refusals.",
+			"additionalProperties": false,
+			"properties": {}
+		},
+		"edit_target": {
+			"title": "Edit target",
+			"description": "Save a new target profile revision with the given fields.",
+			"type": "object",
+			"properties": {
+				"targetId": {
+					"$ref": "identifier.schema.json"
+				},
+				"profile": {
+					"type": "object",
+					"additionalProperties": {}
+				},
+				"expectSha256": {
+					"type": "string"
+				}
+			},
+			"required": ["targetId", "profile"],
+			"additionalProperties": false
+		},
+		"edit_instance": {
+			"title": "Edit instance",
+			"description": "Edit the instance entries, environment, references, build and slots.",
+			"type": "object",
+			"properties": {
+				"targetId": {
+					"$ref": "identifier.schema.json"
+				},
+				"instanceId": {
+					"$ref": "identifier.schema.json"
+				},
+				"instance": {
+					"type": "object",
+					"additionalProperties": {}
+				}
+			},
+			"required": ["targetId", "instanceId", "instance"],
+			"additionalProperties": false
+		},
+		"edit_resource": {
+			"title": "Edit resource",
+			"description": "Edit resource references and facts. Set kind or resourceId in the patch to retire and replace the old identity.",
+			"type": "object",
+			"properties": {
+				"targetId": {
+					"$ref": "identifier.schema.json"
+				},
+				"instanceId": {
+					"$ref": "identifier.schema.json"
+				},
+				"kind": {
+					"$ref": "identifier.schema.json"
+				},
+				"resourceId": {
+					"$ref": "identifier.schema.json"
+				},
+				"resource": {
+					"type": "object",
+					"additionalProperties": {}
+				}
+			},
+			"required": ["targetId", "instanceId", "kind", "resourceId", "resource"],
+			"additionalProperties": false
+		},
+		"archive_record": {
+			"title": "Archive record",
+			"description": "Archive or unarchive a plan, target or instance.",
+			"type": "object",
+			"properties": {
+				"kind": {
+					"enum": ["target", "plan", "instance"]
+				},
+				"id": {
+					"$ref": "identifier.schema.json"
+				},
+				"targetId": {
+					"$ref": "identifier.schema.json"
+				},
+				"archived": {
+					"type": "boolean"
+				}
+			},
+			"required": ["kind", "id", "archived"],
+			"additionalProperties": false
+		},
+		"delete_record": {
+			"title": "Delete record",
+			"description": "Preview permanent deletion. To delete, repeat the exact ID in confirm.",
+			"type": "object",
+			"properties": {
+				"kind": {
+					"enum": ["target", "plan", "instance"]
+				},
+				"id": {
+					"$ref": "identifier.schema.json"
+				},
+				"targetId": {
+					"$ref": "identifier.schema.json"
+				},
+				"confirm": {
+					"type": "string"
+				}
+			},
+			"required": ["kind", "id"],
+			"additionalProperties": false
 		}
 	}
 }

@@ -222,7 +222,7 @@ export function attachActions() {
 		const send = () => fetch(form.action, { method: 'POST', body: new URLSearchParams(new FormData(form)) })
 		const alertText = (message) => {
 			const text = document.createElement('p')
-			text.className = 'sc-error'
+			text.className = 'e84-field__error'
 			text.setAttribute('role', 'alert')
 			text.textContent = message
 			return text
@@ -271,12 +271,16 @@ export function attachActions() {
 		const button = event.target.closest('[data-ask-title]')
 		if (!button || state.sending) return
 		event.preventDefault()
+		const form = button.form
+		form.dataset.asking = '1'
 		const answer = await ask({
 			title: button.dataset.askTitle,
 			text: button.dataset.askText,
 			yes: button.dataset.askYes,
 		})
+		delete form.dataset.asking
 		if (!answer) return tell('Nothing is recorded.')
-		button.form.requestSubmit(button)
+		if (!button.isConnected) return tell('The page changed. Nothing is recorded. Choose again.')
+		form.requestSubmit(button)
 	})
 }

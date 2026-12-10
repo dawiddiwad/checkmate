@@ -1,17 +1,34 @@
 import { draftKey, forgetDrafts } from './forms.js'
 import { newOption, setModelOptions } from './models.js'
 import { current } from './navigation.js'
-import { address } from './page-state.js'
+import { typingIn } from './keyboard.js'
+import { address, chatPage } from './page-state.js'
 import { csrf, renewToken } from './post.js'
 
 export function scrollChatToLatest(history) {
 	const bottom = () => (history.scrollTop = history.scrollHeight)
 	bottom()
-	for (const image of history.querySelectorAll('.chat-turn:last-child [data-chat-content] img'))
+	for (const image of history.querySelectorAll('[data-chat-turn]:last-child [data-chat-content] img'))
 		if (!image.complete) image.addEventListener('load', bottom, { once: true })
 }
 
+function chatKey(event) {
+	if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+	if (typingIn(event.target) || document.querySelector('dialog[open]')) return
+	const letter = event.key.toLowerCase()
+	const control =
+		letter === 'n'
+			? document.querySelector('[data-chat-new]')
+			: letter === 's'
+				? document.querySelector('[data-chat-stop]')
+				: null
+	if (!control) return
+	event.preventDefault()
+	control.click()
+}
+
 export function attachChat() {
+	if (chatPage) document.addEventListener('keydown', chatKey)
 	const activePlanChat = document.querySelector('[data-navigator] [data-target="chats"][aria-selected="true"]')
 	if (activePlanChat && window.matchMedia('(max-width: 900px)').matches) {
 		const nav = activePlanChat.closest('[data-navigator]')
@@ -42,7 +59,7 @@ export function attachChat() {
 				? models.filter((item) => `${item.value} ${item.label}`.toLowerCase().includes(query))
 				: shown
 			setModelOptions(model, shown, query, 'Host default')
-			status.textContent = query && !matches.length ? 'No model matches this search.' : ''
+			status.textContent = query && !matches.length ? 'No doll matches this search.' : ''
 		}
 		search.addEventListener('input', () => {
 			showModels()
@@ -60,13 +77,13 @@ export function attachChat() {
 		}
 		async function loadChatModels() {
 			const ticket = ++sequence
-			status.textContent = 'Loading models…'
+			status.textContent = 'Loading dolls…'
 			try {
 				const response = await fetch(
 					`/settings/harness/models?harness=${encodeURIComponent(harness.value)}&scope=chat`
 				)
 				const data = await response.json()
-				if (!response.ok) throw new Error(data.error || 'Could not load models.')
+				if (!response.ok) throw new Error(data.error || 'Could not load dolls.')
 				if (ticket !== sequence) return
 				models = data.models
 				primary = data.primary ?? null
@@ -79,7 +96,7 @@ export function attachChat() {
 				primary = null
 				setModelOptions(model, [], '', 'Host default')
 				showEffort()
-				status.textContent = error.message || 'Could not load models.'
+				status.textContent = error.message || 'Could not load dolls.'
 			}
 		}
 		form.addEventListener('submit', async (event) => {

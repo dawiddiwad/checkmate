@@ -117,7 +117,10 @@ Pi:
 pi install npm:@xoxoai/checkmate -l
 /checkmate test the change in JIRA-123 at http://127.0.0.1:4173
 /checkmate-ui
+/checkmate-tui
 ```
+
+`/checkmate-tui` shows the review UI in the Pi terminal, with the amber screen and the scan lines.
 
 ## CLI:
 

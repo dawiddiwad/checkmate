@@ -113,6 +113,39 @@ Press Space on a selectable item to select it. Press Shift+Up or Shift+Down to e
 
 Press Enter or Right on an evidence file row to open its preview. Press it again for the full view. In **Replicants**, a tile already shows the preview, so press Enter or Right once to open the full view. Press Left or Esc to return to the same file. Use Download to keep a copy. See [Evidence formats](design-system.md#evidence).
 
+### The review UI in the Pi terminal
+
+`/checkmate-tui` shows the review UI in the Pi terminal. It needs the interactive mode of Pi. The command starts the review UI server, or uses the server that runs. The terminal view reads the pages of that server and sends the same forms. Thus a decision in the terminal view writes the same records as a decision in the browser. The terminal view shows a change to a record without a reload.
+
+| Key                        | Action                                                       |
+| -------------------------- | ------------------------------------------------------------ |
+| `↑` `↓`, or `J` `K`        | Move to the next or the previous item.                       |
+| `Enter` or `→`             | Open the item, or do the action.                             |
+| `←` or `Esc`               | Go back, or close the panel.                                 |
+| `Tab` and `Shift+Tab`      | Move between the navigator, the list, and the panel.         |
+| `1` to `9`                 | Choose a numbered answer.                                    |
+| `N` and `P`                | Open the next or the previous record.                        |
+| `PgUp` `PgDn` `Home` `End` | Scroll the list.                                             |
+| `/` or `Ctrl+K`            | Find a record.                                               |
+| `F1` to `F10`              | Do the action of the function key bar.                       |
+| `Ctrl+S`                   | Send the form. `Enter` sends the form from a one-line field. |
+| `Ctrl+J`                   | Start a new line in a text area.                             |
+| `T` and `X`                | Change the theme. Switch the screen effects on and off.      |
+| `R`                        | Read the page again.                                         |
+| `?`                        | Show the keys.                                               |
+| `Q` or `Ctrl+C`            | Go back to Pi. The review UI server continues to run.        |
+
+The screen effects are scan lines, dark corners, a glow behind lit text, a short flicker, and a colour split in the logo. They need a terminal with 24-bit colour. A terminal with 256 colours gets the nearest colours. The Contrast theme and `FX:Off` apply as in the browser.
+
+The terminal view has these limits:
+
+- It does not edit a plan, a target, or a list of records. Use the browser for those forms.
+- It does not select many records for one action.
+- It shows text evidence only. For an image, a video, or an archive, it gives the address to open in a browser.
+- It does not offer the model list of the host in a model field. Type the model name.
+- The find panel does not send a question to the Checkmate chat.
+- It does not use the mouse.
+
 ## Add a project tool recipe
 
 Put one JSON file in the project’s `.checkmate/recipes/` folder. Match the file name to the recipe name. Use the optional `usage` field for replicant notes. If present, give a non-empty list of Markdown lines. The built-in recipes include usage notes. Edit the file to update the recipe. Delete the file to remove it.

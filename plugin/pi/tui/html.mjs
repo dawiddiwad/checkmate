@@ -65,6 +65,7 @@ function tagEnd(html, from) {
 
 export function parseHtml(html) {
 	const root = { tag: '#root', attrs: {}, children: [], parent: null }
+	const lower = html.toLowerCase()
 	let open = root
 	let at = 0
 	const addText = (text) => {
@@ -107,10 +108,14 @@ export function parseHtml(html) {
 		open.children.push(node)
 		if (voidTags.has(name) || inner.endsWith('/')) continue
 		if (rawTextTags.has(name)) {
-			const close = html.toLowerCase().indexOf(`</${name}`, at)
+			const close = lower.indexOf(`</${name}`, at)
 			const stop = close < 0 ? html.length : close
 			const text = html.slice(at, stop)
-			if (text) node.children.push({ text: name === 'script' || name === 'style' ? text : decodeEntities(text), parent: node })
+			if (text)
+				node.children.push({
+					text: name === 'script' || name === 'style' ? text : decodeEntities(text),
+					parent: node,
+				})
 			const closeEnd = close < 0 ? -1 : html.indexOf('>', close)
 			at = closeEnd < 0 ? html.length : closeEnd + 1
 			continue

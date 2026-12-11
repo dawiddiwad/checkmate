@@ -40,6 +40,14 @@ export default [
 		},
 	},
 	{
+		files: ['plugin/pi/tui/*.mjs'],
+		languageOptions: {
+			globals: Object.fromEntries(
+				['AbortController', 'TextDecoder', 'URLSearchParams'].map((name) => [name, 'readonly'])
+			),
+		},
+	},
+	{
 		files: ['plugin/src/ui/client/*.js'],
 		languageOptions: {
 			globals: Object.fromEntries(

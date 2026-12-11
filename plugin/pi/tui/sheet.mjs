@@ -3,13 +3,11 @@ import { closest, hasClass } from './html.mjs'
 const none = { display: 'none' }
 const block = { display: 'block' }
 const inline = { display: 'inline' }
-const line = { display: 'block', single: true }
 const keep = { keep: true }
 const muted = { fg: 'muted' }
 const hot = { fg: 'you' }
-const mark = (glyph, fg) => ({ before: glyph, fg, atom: true })
-const cell = (glyph, fg) => ({ before: glyph, fg })
-const bullet = (glyph) => ({ display: 'block', before: glyph })
+const mark = (glyph, fg) => ({ before: glyph, fg, atom: true, tight: true })
+const cell = (glyph, fg) => ({ before: glyph, fg, tight: true })
 
 const tags = {
 	'#root': block,
@@ -62,7 +60,7 @@ const tags = {
 	button: { display: 'inline', before: '‹ ', after: ' ›', atom: true },
 	code: keep,
 	samp: keep,
-	kbd: { before: '[', after: ']', atom: true },
+	kbd: { before: '[', after: ']', atom: true, tight: true },
 	th: muted,
 	a: { underline: false },
 	s: muted,
@@ -116,7 +114,7 @@ const classes = {
 	'e84-subgroup': { display: 'block', before: '┌─ ', fg: 'muted' },
 	'e84-heading': { display: 'row' },
 
-	'e84-key': { before: '[', after: ']', atom: true },
+	'e84-key': { before: '[', after: ']', atom: true, tight: true },
 	'e84-glyph': { atom: true },
 	'e84-status': { atom: true },
 	'e84-mark--testing': mark('[~]', 'ink'),
@@ -130,7 +128,7 @@ const classes = {
 	'e84-mark--waiting': mark('[:]', 'ink'),
 	'e84-mark--notrun': mark('[ ]', 'muted'),
 	'e84-mark--stopped': mark('[-]', 'muted'),
-	'e84-mark__word': { before: ' ' },
+	'e84-mark__word': { before: ' ', tight: true },
 	'e84-cell--pass': cell('█', 'ink'),
 	'e84-cell--run': cell('▒', 'ink'),
 	'e84-cell--fail': cell('X', 'fail'),
@@ -175,7 +173,7 @@ const classes = {
 	'e84-banner__title': block,
 	'e84-banner__text': block,
 	'e84-metric': block,
-	'e84-metric__n': { after: ' ' },
+	'e84-metric__n': {},
 	'e84-metric--hot': hot,
 	'e84-hint': { after: '  ' },
 	'e84-legend': inline,
@@ -191,8 +189,8 @@ const classes = {
 	'e84-planrow__id': { w: 16, single: true },
 	'e84-planrow__state': { w: 20, single: true },
 	'e84-planrow__subject': { single: true, above: 0 },
-	'e84-planrow__board': { w: 7 },
-	'e84-planrow__cover': { w: 10, fg: 'muted' },
+	'e84-planrow__board': { w: 7, optional: true },
+	'e84-planrow__cover': { w: 10, fg: 'muted', optional: true },
 	'e84-planrow__num': { w: 3, right: true },
 	'e84-planrow__num--hot': hot,
 	'e84-planrow__more': { below: true, display: 'row', focusOnly: true },
@@ -204,14 +202,14 @@ const classes = {
 	'e84-row__mark': { w: 4 },
 	'e84-row__id': { w: 9, single: true, fg: 'muted' },
 	'e84-row__title': { single: true },
-	'e84-row__meta': { w: 'fit', max: 34, single: true, fg: 'muted', right: true },
+	'e84-row__meta': { w: 'fit', max: 34, single: true, fg: 'muted', right: true, optional: true },
 	'e84-row__options': { below: true, display: 'block', focusOnly: true, indent: 14 },
 	'e84-row__extra': { below: true, display: 'block', indent: 14 },
 	'e84-review__state': { right: true },
 	'e84-review__lead': { display: 'block', fg: 'muted' },
 	'e84-review__head': block,
 	'e84-crumb': { display: 'block', single: true },
-	'e84-crumb__sep': { before: ' \\ ', fg: 'muted' },
+	'e84-crumb__sep': { before: ' \\ ', fg: 'muted', tight: true },
 	'e84-refs': block,
 	'e84-ref__link': { underline: true },
 	'e84-statline': block,
@@ -231,7 +229,6 @@ const classes = {
 	'e84-drawer__path': { single: true },
 	'e84-drawer__question': { display: 'block', keep: true, above: 1 },
 	'e84-drawer__top': block,
-	'e84-facts--row': { display: 'block' },
 
 	'e84-tabs': { display: 'block', above: 1 },
 	'e84-tab': { before: '[ ', after: ' ]', atom: true },
@@ -254,6 +251,9 @@ const classes = {
 	'e84-turn__activity': { keep: true, fg: 'muted' },
 	'e84-turn__changes': { keep: true, fg: 'muted' },
 	'e84-request__asked': { display: 'pre', keep: true, wrap: true },
+	'e84-chatitem': { display: 'row' },
+	'e84-chatitem__title': { single: true },
+	'e84-chatitem__meta': { w: 'fit', max: 70, right: true, fg: 'muted', single: true },
 	'e84-chatitem__unread': hot,
 	'e84-attach__item': { before: '[+] ' },
 	'e84-tcard__line': keep,
@@ -279,7 +279,7 @@ const classes = {
 	'e84-prompt__live': { before: ' [~] ', fg: 'muted' },
 	'e84-fbar': { display: 'row', gap: 1 },
 	'e84-fkey': { display: 'row', gap: 0, before: '', after: '' },
-	'e84-fkey__n': { w: 2, right: true, fg: 'muted' },
+	'e84-fkey__n': { w: 2, right: true, fg: 'muted', tight: true },
 	'e84-fkey__l': { single: true, bg: 'fill', fg: 'on', pad: 1 },
 }
 
@@ -294,15 +294,22 @@ export function styleOf(node) {
 		const words = Boolean(closest(parent, (each) => hasClass(each, 'e84-list--words')))
 		if (hasClass(node, 'e84-row__check')) style.display = 'none'
 		if (hasClass(node, 'e84-row__mark') && words) style.w = 16
-		if (hasClass(node, 'e84-mark__word') && hasClass(parent.parent ?? {}, 'e84-row__mark') && !words) style.display = 'none'
+		if (hasClass(node, 'e84-mark__word') && hasClass(parent.parent ?? {}, 'e84-row__mark') && !words)
+			style.display = 'none'
 		if (hasClass(parent, 'e84-frame__head') && hasClass(parent.parent ?? {}, 'e84-list')) {
 			const at = parent.children.filter((each) => each.tag).indexOf(node)
-			Object.assign(style, [none, { w: words ? 16 : 4 }, { w: 9 }, {}, { w: 'fit', right: true }][at])
+			Object.assign(
+				style,
+				[none, { w: words ? 16 : 4 }, { w: 9 }, {}, { w: 'fit', right: true, optional: true }][at]
+			)
 		}
 		if (node.tag === 'b' && hasClass(parent, 'e84-group')) Object.assign(style, { before: ' ── ', fg: 'ink' })
 		if (hasClass(parent, 'e84-banner__line')) Object.assign(style, { display: 'inline', after: ' ' })
 		if (hasClass(node, 'e84-banner__n') && hasClass(parent, 'e84-banner__line')) style.before = '[!] '
 		if (hasClass(parent, 'e84-options')) Object.assign(style, { display: 'block' })
+		const chat = hasClass(parent, 'e84-chat') ? parent.attrs['data-chat-view'] : null
+		if (chat && hasClass(node, 'e84-chat__side') && chat !== 'list') style.display = 'none'
+		if (chat && hasClass(node, 'e84-chat__empty') && chat === 'list') style.display = 'none'
 		if (hasClass(parent, 'e84-drawer__head') && node.tag === 'a') Object.assign(style, { w: 'fit', right: true })
 		if (hasClass(node, 'e84-fkey__l') && hasClass(parent, 'e84-fkey--hot')) style.bg = 'fill-you'
 		if (hasClass(node, 'e84-key') && closest(parent, (each) => each.tag === 'button' || each.tag === 'a')) {
@@ -313,20 +320,44 @@ export function styleOf(node) {
 		if (hasClass(parent, 'e84-head') && hasClass(node, 'e84-btn')) style.w = 'fit'
 		if (hasClass(parent, 'e84-planrow__head')) {
 			const at = parent.children.filter((each) => each.tag).indexOf(node)
-			Object.assign(style, [{ w: 1 }, { w: 16 }, { w: 20 }, {}, { w: 7 }, { w: 10 }, { w: 3, right: true }, { w: 3, right: true }][at])
+			Object.assign(
+				style,
+				[
+					{ w: 1 },
+					{ w: 16 },
+					{ w: 20 },
+					{},
+					{ w: 7, optional: true },
+					{ w: 10, optional: true },
+					{ w: 3, right: true },
+					{ w: 3, right: true },
+				][at]
+			)
 		}
-		if (hasClass(node, 'e84-banner__box') && /e84-banner--(bar|inline)/.test(parent.attrs.class ?? '')) style.display = 'row'
-		if (hasClass(node, 'e84-banner__actions') && /e84-banner--(bar|inline)/.test(parent.parent?.attrs?.class ?? '')) Object.assign(style, { w: 'fit', right: true })
-		if (node.tag === 'li' && hasClass(parent, 'e84-legend')) Object.assign(style, { display: 'inline', after: '  ' })
+		if (hasClass(node, 'e84-banner__box') && /e84-banner--(bar|inline)/.test(parent.attrs.class ?? ''))
+			style.display = 'row'
+		if (hasClass(node, 'e84-banner__actions') && /e84-banner--(bar|inline)/.test(parent.parent?.attrs?.class ?? ''))
+			Object.assign(style, { w: 'fit', right: true })
+		if (node.tag === 'li' && hasClass(parent, 'e84-legend'))
+			Object.assign(style, { display: 'inline', after: '  ' })
 		if (/e84-cell--/.test(node.attrs.class ?? '') && hasClass(parent.parent ?? {}, 'e84-legend')) style.after = ' '
-		if (node.tag === 'li' && closest(parent, (each) => hasClass(each, 'e84-prompt__path'))) Object.assign(style, { display: 'inline', before: '\\' })
+		if (node.tag === 'li' && closest(parent, (each) => hasClass(each, 'e84-prompt__path')))
+			Object.assign(style, { display: 'inline', before: '\\' })
 		if (node.tag === 'li' && closest(parent, (each) => hasClass(each, 'e84-md')))
-			style.before = parent.tag === 'ol' ? `${parent.children.filter((each) => each.tag).indexOf(node) + 1}. ` : '- '
+			style.before =
+				parent.tag === 'ol' ? `${parent.children.filter((each) => each.tag).indexOf(node) + 1}. ` : '- '
 		if (node.tag === 'li' && hasClass(parent, 'e84-refs')) Object.assign(style, { display: 'inline', after: '  ' })
-		if (node.tag === 'li' && hasClass(parent, 'e84-phases')) Object.assign(style, { display: 'inline', after: ' ── ' })
+		if (node.tag === 'li' && hasClass(parent, 'e84-phases'))
+			Object.assign(style, { display: 'inline', after: ' ── ' })
 		if (hasClass(node, 'e84-notice__mark')) {
 			const notice = parent.attrs.class ?? ''
-			style.before = /--warn/.test(notice) ? '[!]' : /--error/.test(notice) ? '[X]' : /--success/.test(notice) ? '[█]' : '[i]'
+			style.before = /--warn/.test(notice)
+				? '[!]'
+				: /--error/.test(notice)
+					? '[X]'
+					: /--success/.test(notice)
+						? '[█]'
+						: '[i]'
 		}
 	}
 	if (node.attrs.hidden !== undefined) style.hidden = true

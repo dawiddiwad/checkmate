@@ -44,8 +44,15 @@ export function keyOf(node) {
 	let key
 	if (node.attrs['data-key']) key = `key:${node.attrs['data-key']}`
 	else if (node.tag === 'a') key = `link:${node.attrs.href}|${label}`
-	else if (node.tag === 'summary' || node.tag === 'details') key = `fold:${label || textOf(node.children[0] ?? node).trim().slice(0, 60)}`
-	else if (node.tag === 'button') key = `button:${form?.attrs.action ?? ''}|${node.attrs.name ?? ''}=${node.attrs.value ?? ''}|${label}`
+	else if (node.tag === 'summary' || node.tag === 'details')
+		key = `fold:${
+			label ||
+			textOf(node.children[0] ?? node)
+				.trim()
+				.slice(0, 60)
+		}`
+	else if (node.tag === 'button')
+		key = `button:${form?.attrs.action ?? ''}|${node.attrs.name ?? ''}=${node.attrs.value ?? ''}|${label}`
 	else if (node.tag === 'input' && (node.attrs.type === 'radio' || node.attrs.type === 'checkbox'))
 		key = `field:${form?.attrs.action ?? ''}|${node.attrs.name ?? ''}=${node.attrs.value ?? ''}`
 	else key = `field:${form?.attrs.action ?? ''}|${node.attrs.name ?? node.attrs.id ?? ''}`
@@ -59,7 +66,9 @@ export function regionsOf(root) {
 	const drawer = find(body, has('data-drawer'))
 	const shell = find(body, (node) => hasClass(node, 'e84-main'))
 	const beside = shell
-		? shell.children.find((child) => child.tag && child !== main && child.tag !== 'nav' && !hasClass(child, 'e84-rail'))
+		? shell.children.find(
+				(child) => child.tag && child !== main && child.tag !== 'nav' && !hasClass(child, 'e84-rail')
+			)
 		: null
 	return {
 		html: find(root, tagged('html')),

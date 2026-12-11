@@ -619,5 +619,12 @@
 		"name": "On the replicants page, a tile shows its preview and Enter opens the full view of a found file and a saved file",
 		"status": "covered",
 		"test": "On the replicants page, a tile shows its preview and Enter opens the full view of a found file and a saved file"
+	},
+	{
+		"number": 103,
+		"name": "Answer a blocking question in the Pi terminal view — the answer is lost or the screen stays stale.",
+		"status": "covered",
+		"test": "Answer a blocking question in the Pi terminal view — the answer is lost or the screen stays stale.",
+		"limit": "A controlled screen plays the Pi terminal against the packed review UI server; a real terminal and the key decoding of Pi are not exercised."
 	}
 ]

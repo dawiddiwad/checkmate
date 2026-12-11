@@ -86,6 +86,7 @@ pi install npm:@xoxoai/checkmate
 ```
 
 Open the project in Pi and use `/checkmate <objective>` or `/checkmate-ui`.
+Use `/checkmate-tui` to show the review UI in the Pi terminal. See [the review UI in the Pi terminal](reference.md#the-review-ui-in-the-pi-terminal).
 
 For one project only, install into the project:
 

@@ -1,4 +1,4 @@
-import { hasClass, textOf } from './html.mjs'
+import { findAll, hasClass, textOf } from './html.mjs'
 import { styleOf } from './sheet.mjs'
 
 const wide = [
@@ -79,7 +79,7 @@ export function wrap(cells, width) {
 			flushWord()
 			lines.push(trimEnd(current))
 			current = []
-		} else if (cell.ch === ' ' && !cell.glue) {
+		} else if (cell.ch === ' ' && !cell.glue && !cell.field) {
 			flushWord()
 			if (current.length && current.length < width) current.push(cell)
 		} else word.push(cell)
@@ -101,7 +101,7 @@ function inkOf(node, style, ink, page) {
 }
 
 function visible(node, style, page) {
-	if (style.display === 'none') return false
+	if (style.display === 'none' || page.suppressed(node)) return false
 	if (style.hidden && !page.revealed(node)) return false
 	if (style.focusOnly && !page.within(node)) return false
 	return true
@@ -117,7 +117,8 @@ function control(node, ink, page, width) {
 	if (type === 'hidden') return []
 	if (type === 'checkbox') return cellsOf(page.checked(node) ? '[█]' : '[ ]', { ...ink, glue: true })
 	if (type === 'radio') return cellsOf(page.checked(node) ? '(•)' : '( )', { ...ink, glue: true })
-	if (type === 'submit' || type === 'button') return cellsOf(`‹ ${node.attrs.value ?? 'Send'} ›`, { ...ink, glue: true })
+	if (type === 'submit' || type === 'button')
+		return cellsOf(`‹ ${node.attrs.value ?? 'Send'} ›`, { ...ink, glue: true })
 	const size = Math.max(8, Math.min(width - 2, Number(node.attrs.size) || 40))
 	return field(page.value(node), node.attrs.placeholder ?? '', size, ink, node, page)
 }
@@ -162,12 +163,28 @@ function inlineCells(node, ink, page, width) {
 	const own = inkOf(node, style, ink, page)
 	if (style.display === 'break') return [{ br: true }]
 	if (style.display === 'control') return control(node, own, page, width)
-	if (style.display === 'image') return cellsOf(shown(`[image ${node.attrs.alt ?? ''}]`, own), { ...own, fg: 'muted' })
+	if (style.display === 'image')
+		return cellsOf(shown(`[image ${node.attrs.alt ?? ''}]`, own), { ...own, fg: 'muted' })
 	const cells = []
 	if (style.logo) return cellsOf([...shown(textOf(node).trim(), own)].join(' '), { ...own, logo: true, glue: true })
 	if (style.before) cells.push(...cellsOf(style.before, { ...own, glue: true }))
-	for (const child of node.children) cells.push(...inlineCells(child, own, page, width))
+	cells.push(...inlineRun(node.children, own, page, width))
 	if (style.after) cells.push(...cellsOf(style.after, { ...own, glue: style.after.trim() !== '' }))
+	return cells
+}
+
+function tight(node) {
+	return node.text !== undefined || Boolean(styleOf(node).tight)
+}
+
+function inlineRun(children, ink, page, width) {
+	const cells = []
+	children.forEach((child, at) => {
+		const part = inlineCells(child, ink, page, width)
+		cells.push(...part)
+		const next = children[at + 1]
+		if (part.length && next && !tight(child) && !tight(next)) cells.push({ ...ink, ch: ' ', glue: false })
+	})
 	return cells
 }
 
@@ -185,19 +202,19 @@ function collapse(cells) {
 function isInline(node) {
 	if (node.text !== undefined) return true
 	const display = styleOf(node).display
-	return display === 'inline' || display === 'control' || display === 'break' || display === 'image'
+	return ['inline', 'control', 'break', 'image', 'none'].includes(display)
 }
 
 function flow(children, width, ink, page) {
 	const lines = []
-	let run = []
+	let inline = []
 	const flush = () => {
-		const cells = collapse(run)
-		if (cells.some((cell) => cell.br || cell.ch !== ' ')) lines.push(...wrap(cells, width))
-		run = []
+		const cells = collapse(inlineRun(inline, ink, page, width))
+		if (cells.some((cell) => cell.br || cell.field || cell.ch !== ' ')) lines.push(...wrap(cells, width))
+		inline = []
 	}
 	for (const child of children) {
-		if (isInline(child)) run.push(...inlineCells(child, ink, page, width))
+		if (isInline(child)) inline.push(child)
 		else {
 			flush()
 			lines.push(...block(child, width, ink, page))
@@ -236,9 +253,14 @@ function columns(parts, width, gap, ink, page) {
 function row(node, width, style, ink, page) {
 	const parts = node.children.filter((child) => child.tag && visible(child, styleOf(child), page))
 	const below = parts.filter((part) => styleOf(part).below)
-	const across = parts.filter((part) => !styleOf(part).below)
+	let across = parts.filter((part) => !styleOf(part).below)
 	const gap = style.gap ?? 1
-	const sizes = columns(across, width, gap, ink, page)
+	let sizes = columns(across, width, gap, ink, page)
+	const cramped = () => across.some((part, at) => styleOf(part).w === undefined && sizes[at] < 12)
+	while (cramped() && across.some((part) => styleOf(part).optional)) {
+		across = across.filter((part) => part !== across.findLast((each) => styleOf(each).optional))
+		sizes = columns(across, width, gap, ink, page)
+	}
 	const cols = across.map((part, at) => {
 		const partStyle = styleOf(part)
 		const partInk = inkOf(part, partStyle, ink, page)
@@ -247,7 +269,11 @@ function row(node, width, style, ink, page) {
 			const cells = partStyle.right
 				? [...space(partInk, inner - each.length), ...each]
 				: pad(each, inner, partInk)
-			return [...space(partInk, partStyle.pad ?? 0), ...cells.slice(0, inner), ...space(partInk, partStyle.pad ?? 0)]
+			return [
+				...space(partInk, partStyle.pad ?? 0),
+				...cells.slice(0, inner),
+				...space(partInk, partStyle.pad ?? 0),
+			]
 		})
 		return { lines, size: sizes[at], ink: partInk }
 	})
@@ -304,7 +330,8 @@ function table(node, width, ink, page) {
 		const rowInk = inkOf(each, styleOf(each), ink, page)
 		const cells = cellsIn(each)
 		if (cells.length !== count) {
-			for (const cell of cells) lines.push(...block(cell, width, rowInk, page).map((one) => pad(one, width, rowInk)))
+			for (const cell of cells)
+				lines.push(...block(cell, width, rowInk, page).map((one) => pad(one, width, rowInk)))
 			continue
 		}
 		const cols = cells.map((cell, at) => block(cell, sizes[at], rowInk, page, true))
@@ -322,7 +349,7 @@ function table(node, width, ink, page) {
 }
 
 function facts(node, width, ink, page) {
-	const terms = node.children.filter((child) => child.tag === 'dt' || child.tag === 'dd')
+	const terms = findAll(node, (each) => each.tag === 'dt' || each.tag === 'dd')
 	const names = terms.filter((each) => each.tag === 'dt')
 	const size = Math.min(
 		Math.floor(width / 2),
@@ -355,13 +382,7 @@ export function frameBox(lines, width, title, kind, ink, foot = '') {
 	const edge = { fg: ink.fg, bg: ink.bg, keep: true }
 	const inner = Math.max(0, width - 2)
 	const name = cut(title, Math.max(0, inner - 6), ink)
-	const head = name.length
-		? [
-				...cellsOf(set.h + set.open, edge),
-				...name,
-				...cellsOf(set.close, edge),
-			]
-		: []
+	const head = name.length ? [...cellsOf(set.h + set.open, edge), ...name, ...cellsOf(set.close, edge)] : []
 	const top = [
 		...cellsOf(set.tl, edge),
 		...head,
@@ -370,7 +391,7 @@ export function frameBox(lines, width, title, kind, ink, foot = '') {
 	]
 	const note = foot ? ` ${foot} ` : ''
 	const bottom = cellsOf(
-		set.bl + set.h.repeat(Math.max(0, inner - note.length - 1)) + note + (note ? set.h : '') + set.br,
+		set.bl + set.h.repeat(Math.max(0, inner - note.length - (note ? 1 : 0))) + note + (note ? set.h : '') + set.br,
 		edge
 	)
 	return [
@@ -385,7 +406,7 @@ function titleOf(node, ink, page) {
 		(child) => child.tag && (hasClass(child, 'e84-frame__title') || hasClass(child, 'e84-card__title'))
 	)
 	if (!title) return []
-	return collapse(title.children.flatMap((child) => inlineCells(child, { ...ink, glue: true }, page, 400)))
+	return collapse(inlineRun(title.children, { ...ink, glue: true }, page, 400))
 }
 
 function details(node, width, ink, page) {
@@ -397,7 +418,7 @@ function details(node, width, ink, page) {
 		const own = inkOf(summary, styleOf(summary), ink, page)
 		const cells = collapse([
 			...cellsOf(open ? '▼ ' : '► ', { ...own, glue: true }),
-			...summary.children.flatMap((child) => inlineCells(child, own, page, width)),
+			...inlineRun(summary.children, own, page, width),
 		])
 		lines.push(...wrap(cells, width).map((each) => pad(each, width, own)))
 	}
@@ -425,7 +446,8 @@ export function block(node, width, ink, page, bare = false) {
 	const indent = bare ? 0 : (style.indent ?? 0)
 	const inner = Math.max(1, width - indent)
 	let lines
-	if (style.display === 'row') lines = row(node, inner, style, own, page)
+	if (style.logo) lines = [inlineCells(node, ink, page, inner)]
+	else if (style.display === 'row') lines = row(node, inner, style, own, page)
 	else if (style.display === 'table') lines = table(node, inner, own, page)
 	else if (style.display === 'facts') lines = facts(node, inner, own, page)
 	else if (style.display === 'details') lines = details(node, inner, own, page)
@@ -440,12 +462,10 @@ export function block(node, width, ink, page, bare = false) {
 		const after = style.after ? cellsOf(style.after, { ...own, glue: true }) : []
 		const mixed = node.children.every(isInline)
 		if (mixed) {
-			const run = collapse([
-				...cells,
-				...node.children.flatMap((child) => inlineCells(child, own, page, inner)),
-				...after,
-			])
-			lines = run.some((cell) => cell.br || cell.ch !== ' ') ? wrap(run, style.single ? 4000 : inner) : []
+			const run = collapse([...cells, ...inlineRun(node.children, own, page, inner), ...after])
+			lines = run.some((cell) => cell.br || cell.field || cell.ch !== ' ')
+				? wrap(run, style.single ? 4000 : inner)
+				: []
 		} else {
 			lines = flow(node.children, Math.max(1, inner - cells.length), own, page)
 			if (cells.length) lines = lines.map((each, at) => [...(at ? space(own, cells.length) : cells), ...each])

@@ -27,12 +27,13 @@ const keysHelp = [
 	['1 … 9', 'Choose a numbered option of the highlighted row or record.'],
 	['N P', 'On an open record, open the next or previous record of the list.'],
 	['Space', 'Set or clear a check box. Choose a radio option. Change a select.'],
-	['PgUp PgDn', 'Scroll the region.'],
+	['PgUp PgDn', 'Scroll the region. Home and End go to its first and last stop.'],
 	['E', 'Edit the record of the page.'],
 	['/', 'Find a plan, a defect, or a question.'],
 	['R', 'Read the page again.'],
+	['T X', 'Change the theme. Switch the screen effects on and off.'],
 	['F1 … F10', 'Press the keys of the bar at the bottom.'],
-	['Ctrl+S', 'Send the form of the highlighted field.'],
+	['Ctrl+S', 'Send the form of the highlighted field. Ctrl+J starts a new line.'],
 	['Q Ctrl+C', 'Leave the Checkmate TUI. The review UI server stays on.'],
 ]
 
@@ -75,20 +76,30 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		stopEvents: null,
 		timers: new Set(),
 		closed: false,
+		loads: 0,
 	}
 
 	const groupKey = (node) => `radio:${formOf(node)?.attrs.action ?? ''}|${node.attrs.name ?? ''}`
 	const extraKey = (node) => `extra:${rowOf(node)?.attrs['data-key'] ?? ''}:${node.attrs['data-extra']}`
 	const focusNode = () => (state.overlay?.kind === 'dialog' ? state.overlay.focus : state.focus[state.region]) ?? null
 
+	function instancesOf(node) {
+		if (state.overlay?.plan) return state.overlay.plan
+		const form = formOf(node)
+		const target = form && find(form, (each) => each.tag === 'select' && each.attrs.name === 'target')
+		const option = target?.children.filter((each) => each.tag === 'option')[view.selected(target)]
+		return option ? (option.attrs.value ?? textOf(option).trim()) : undefined
+	}
+
 	const view = {
 		focusable,
 		revealed(node) {
 			if (node === state.overlay?.node) return true
 			if (node.attrs['data-extra'] !== undefined) return state.revealed.has(extraKey(node))
-			if (node.attrs['data-instances'] !== undefined) return node.attrs['data-instances'] === state.overlay?.plan
-			return false
+			return node.attrs['data-instances'] !== undefined
 		},
+		suppressed: (node) =>
+			node.attrs['data-instances'] !== undefined && node.attrs['data-instances'] !== instancesOf(node),
 		within(node) {
 			const row = rowOf(node)
 			const focus = focusNode()
@@ -103,9 +114,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		},
 		selected: (node) => state.selects.get(keyOf(node)) ?? initialChoice(node),
 		open: (node) => state.folds.get(keyOf(node)) ?? node.attrs.open !== undefined,
-		enabled: (fieldset) =>
-			fieldset.attrs.disabled === undefined &&
-			(fieldset.attrs['data-instances'] === undefined || fieldset.attrs['data-instances'] === state.overlay?.plan),
+		enabled: (fieldset) => fieldset.attrs.disabled === undefined && !view.suppressed(fieldset),
 		visible: () => true,
 	}
 
@@ -155,7 +164,8 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		const kept = []
 		for (const child of parent.children) {
 			if (child === gone) continue
-			if (child.tag && find(child, (each) => each === gone)) kept.push({ ...child, children: withoutNode(child, gone) })
+			if (child.tag && find(child, (each) => each === gone))
+				kept.push({ ...child, children: withoutNode(child, gone) })
 			else kept.push(child)
 		}
 		return kept
@@ -230,7 +240,11 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		const active = state.region === name && !state.overlay
 		const tone = node.attrs['data-drawer'] !== undefined ? 'you' : active ? 'ink' : 'muted'
 		const ink = { fg: tone, bg: 'glass' }
-		const title = inlineOf(titleOf(node)).map((cell) => ({ ...cell, fg: cell.fg === 'you' ? 'you' : tone, target: null }))
+		const title = inlineOf(titleOf(node)).map((cell) => ({
+			...cell,
+			fg: cell.fg === 'you' ? 'you' : tone,
+			target: null,
+		}))
 		const body = region.lines.slice(scroll, scroll + room).map((each) => [{ ...glass }, ...each])
 		while (body.length < room) body.push([])
 		const more = scroll + room < region.lines.length ? '▼ MORE' : ''
@@ -256,9 +270,10 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 			return {
 				title: overlay.title.toUpperCase(),
 				lines: [
-					...layoutChildren([{ text: overlay.text, parent: null }], width, { ...view, focusable: () => false }).map(
-						(each) => each.map((cell) => ({ ...cell, ch: cell.ch }))
-					),
+					...layoutChildren([{ text: overlay.text, parent: null }], width, {
+						...view,
+						focusable: () => false,
+					}).map((each) => each.map((cell) => ({ ...cell, ch: cell.ch }))),
 					[],
 					text(`[ENTER] ${overlay.yes.toUpperCase()}    [ESC] CANCEL`, 'you'),
 				],
@@ -267,7 +282,10 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 			return {
 				title: 'KEYS',
 				lines: [
-					...keysHelp.map(([cap, help]) => [...text(cap.padEnd(12), 'you'), ...text(help.slice(0, width - 12))]),
+					...keysHelp.map(([cap, help]) => [
+						...text(cap.padEnd(12), 'you'),
+						...text(help.slice(0, width - 12)),
+					]),
 					[],
 					text('[ESC] CLOSE', 'muted'),
 				],
@@ -327,7 +345,7 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 	function build(width, height) {
 		const grid = Array.from({ length: height }, () => Array.from({ length: width }, () => ({ ...glass })))
 		const built = {}
-		const { head, nav, main, side, drawer, fbar } = state.regions
+		const { head, nav, main, drawer, fbar } = state.regions
 		let top = 0
 		if (head) {
 			built.head = buildRegion('head', width - 2)
@@ -343,7 +361,14 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 			built.side = buildRegion('side', sideWidth - 1)
 			built.side.room = middle
 			const scroll = keepVisible('side', built.side, middle)
-			put(grid, built.side.lines.slice(scroll, scroll + middle), width - sideWidth + 1, top, sideWidth - 1, middle)
+			put(
+				grid,
+				built.side.lines.slice(scroll, scroll + middle),
+				width - sideWidth + 1,
+				top,
+				sideWidth - 1,
+				middle
+			)
 		}
 		const line = promptLine(width)
 		built.bar = { lines: [line], targets: targetsOf([line]), room: 1 }
@@ -372,7 +397,8 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 
 	function render(width) {
 		const height = Math.max(8, size().rows)
-		if (!state.built || state.built.width !== width || state.built.height !== height) state.built = build(width, height)
+		if (!state.built || state.built.width !== width || state.built.height !== height)
+			state.built = build(width, height)
 		const html = state.regions.html
 		const effects = html?.attrs['data-effects'] !== 'off'
 		const grid = effects ? state.built.grid.map((cells) => cells.slice()) : state.built.grid
@@ -420,7 +446,11 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		state.doc =
 			reply.type === 'text/html'
 				? parseHtml(reply.text)
-				: messageDoc(reply.path, reply.text || `Checkmate cannot show this file here (${reply.type}). Open ${agent.origin}${reply.path} in a browser.`)
+				: messageDoc(
+						reply.path,
+						reply.text ||
+							`Checkmate cannot show this file here (${reply.type}). Open ${agent.origin}${reply.path} in a browser.`
+					)
 		state.regions = regionsOf(state.doc)
 		state.focus = {}
 		state.typing = false
@@ -448,9 +478,10 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 	async function load(path, { push = true, fresh = true } = {}) {
 		if (state.busy && fresh) return
 		state.busy = fresh
+		const ticket = ++state.loads
 		try {
 			const reply = await agent.get(path)
-			if (state.closed) return
+			if (state.closed || ticket !== state.loads) return
 			if (push && fresh && reply.path !== state.path) state.history.push(state.path)
 			show(reply, { fresh })
 		} catch (error) {
@@ -499,12 +530,17 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		}
 		if (state.busy) return
 		state.busy = true
+		state.loads++
 		try {
 			let reply = await agent.post(url.pathname + url.search, fields)
 			if (reply.status === 403) {
 				const page = await agent.get(state.path)
 				const token = find(parseHtml(page.text), attr('name', 'csrf'))?.attrs.value
-				if (token) reply = await agent.post(url.pathname + url.search, fields.map(([name, value]) => (name === 'csrf' ? [name, token] : [name, value])))
+				if (token)
+					reply = await agent.post(
+						url.pathname + url.search,
+						fields.map(([name, value]) => (name === 'csrf' ? [name, token] : [name, value]))
+					)
 			}
 			if (state.closed) return
 			if (reply.status < 400) {
@@ -641,6 +677,22 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		activate(choice)
 	}
 
+	function letterKey(letter) {
+		const scopes = [state.regions.side, state.regions.scroll, state.regions.nav].filter(Boolean)
+		const named = (node) =>
+			(node.tag === 'a' || node.tag === 'button') &&
+			node.attrs.disabled === undefined &&
+			node.attrs['data-close'] === undefined &&
+			node.children.some(
+				(child) => child.tag === 'kbd' && textOf(child).trim().toLowerCase() === letter.toLowerCase()
+			)
+		for (const scope of scopes) {
+			const match = find(scope, named)
+			if (match) return match
+		}
+		return null
+	}
+
 	function targetsNow() {
 		if (state.overlay?.kind === 'dialog') return state.overlay.targets ?? []
 		return state.built?.regions[state.region]?.targets ?? []
@@ -772,7 +824,12 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		if (name === 'ctrl+s' || (name === 'enter' && (!multiline || form?.attrs['data-field-form'] !== undefined))) {
 			if (!form) return
 			const asks = find(form, attr('data-ask-title'))
-			return asks ? press(asks) : submit(form, find(form, (each) => each.tag === 'button' && (each.attrs.type ?? 'submit') === 'submit'))
+			return asks
+				? press(asks)
+				: submit(
+						form,
+						find(form, (each) => each.tag === 'button' && (each.attrs.type ?? 'submit') === 'submit')
+					)
 		}
 		const typed = name === 'enter' || name === 'ctrl+j' ? '\n' : text
 		if (!typed) return false
@@ -804,7 +861,13 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 			return say('Nothing is recorded.')
 		}
 		const focus = focusNode()
-		if (focus && state.typing && isTextField(focus) && !['up', 'down', 'tab', 'shift+tab', 'pageUp', 'pageDown'].includes(name) && !/^f\d+$/.test(name)) {
+		if (
+			focus &&
+			state.typing &&
+			isTextField(focus) &&
+			!['up', 'down', 'tab', 'shift+tab', 'pageUp', 'pageDown'].includes(name) &&
+			!/^f\d+$/.test(name)
+		) {
 			if (edit(focus, name, text) !== false) return
 		}
 		const function_ = /^f(\d{1,2})$/.exec(name)
@@ -821,9 +884,19 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 			if (name === 'shift+tab') return move(-1)
 			return hadMessage ? changed() : undefined
 		}
+		const keyed = /^[a-z]$/i.test(name) ? letterKey(name) : null
+		if (keyed) return activate(keyed)
+		if (name === 'left' && state.region === 'main' && state.built?.regions.nav?.targets.length) {
+			state.region = 'nav'
+			return changed()
+		}
 		if (name === 'escape' || name === 'left') return back()
 		if (name === 'tab') return nextRegion(1)
 		if (name === 'shift+tab') return nextRegion(-1)
+		if (name === 'home' || name === 'end') {
+			const edge = targetsNow().at(name === 'home' ? 0 : -1)
+			return edge ? setFocus(edge.node) : undefined
+		}
 		if (name === 'pageDown') return page(1)
 		if (name === 'pageUp') return page(-1)
 		if (name === '/' || name === 'ctrl+k') return openFind()
@@ -832,6 +905,11 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		if (name === 'p') return stepItem(-1)
 		if (name === 'r') return load(state.path, { push: false, fresh: false })
 		if (name === 'q') return leave()
+		if (name === 't' || name === 'x') {
+			const button =
+				state.regions.prompt && find(state.regions.prompt, attr('name', name === 't' ? 'theme' : 'effects'))
+			return button ? press(button) : undefined
+		}
 		if (name === 'e') {
 			const link = find(state.doc, attr('data-edit-key'))
 			return link ? open(link.attrs.href) : say('Nothing to edit here.')
@@ -871,6 +949,5 @@ export function createScreen({ agent, size, requestRender, leave, depth = 'truec
 		invalidate: () => {
 			state.built = null
 		},
-		state,
 	}
 }

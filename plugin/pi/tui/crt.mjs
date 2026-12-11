@@ -67,12 +67,13 @@ export function colourDepth(env) {
 
 export function splitLogo(grid) {
 	for (const cells of grid) {
-		for (let at = 0; at < cells.length; at++) {
-			if (!cells[at].logo || cells[at].ch === ' ') continue
-			const before = cells[at - 1]
+		const first = cells.findIndex((cell) => cell.logo && cell.ch !== ' ')
+		if (first > 0 && cells[first - 1].ch === ' ')
+			cells[first - 1] = { ...cells[first - 1], ch: cells[first].ch, fg: 'you', ghost: true }
+		for (let at = 0; at < cells.length - 1; at++) {
 			const after = cells[at + 1]
-			if (before && before.ch === ' ' && !before.ghost) cells[at - 1] = { ...before, ch: cells[at].ch, fg: 'you', ghost: true }
-			if (after && after.ch === ' ' && !after.ghost) cells[at + 1] = { ...after, ch: cells[at].ch, fg: 'magenta', ghost: true }
+			if (cells[at].logo && cells[at].ch !== ' ' && !cells[at].ghost && after.ch === ' ')
+				cells[at + 1] = { ...after, ch: cells[at].ch, fg: 'magenta', ghost: true }
 		}
 	}
 }
@@ -93,11 +94,10 @@ export function paint(grid, options) {
 			let [fg, bg] = colours(cell, palette, marked)
 			if (options.effects) {
 				const lit = cell.ch !== ' ' || cells[x - 1]?.ch > ' ' || cells[x + 1]?.ch > ' '
-				if (lit && !fills[cell.bg] && !marked)
-					bg = mix(bg, fg, cell.ch !== ' ' ? bloom : bloom / 2)
+				if (lit && !fills[cell.bg] && !marked) bg = mix(bg, fg, cell.ch !== ' ' ? bloom : bloom / 2)
 				const shade =
 					Math.round(vignette(x, y, width, height) * options.dim * (y % 2 ? scanline : 1) * shades) / shades
-				fg = mix(palette.shadow, fg, cell.ghost ? shade * 0.55 : shade)
+				fg = mix(palette.shadow, fg, cell.ghost ? shade * 0.4 : shade)
 				bg = mix(palette.shadow, bg, shade)
 			}
 			const code = sgr(fg.map(Math.round), bg.map(Math.round), options.depth)

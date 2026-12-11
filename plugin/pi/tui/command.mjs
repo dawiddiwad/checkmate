@@ -3,18 +3,26 @@ import { createAgent } from './agent.mjs'
 import { colourDepth } from './crt.mjs'
 import { createScreen } from './screen.mjs'
 
-const paste = /\x1b\[20[01]~/g
+const pasteMarks = ['\x1b[200~', '\x1b[201~']
 
 function typed(data) {
-	const text = data.replace(paste, '')
-	return text && ![...text].some((char) => char !== '\n' && char.codePointAt(0) < 32) && !text.includes('\x7f') ? text : ''
+	const text = pasteMarks.reduce((rest, mark) => rest.replaceAll(mark, ''), data)
+	const control = [...text].some((char) => char !== '\n' && (char.codePointAt(0) < 32 || char === '\x7f'))
+	return control ? '' : text
+}
+
+const agents = new Map()
+
+function agentOf(url) {
+	if (!agents.has(url)) agents.set(url, createAgent(url))
+	return agents.get(url)
 }
 
 export function showTui(ctx, url) {
 	return ctx.ui.custom(
 		(tui, _theme, _keybindings, done) => {
 			const screen = createScreen({
-				agent: createAgent(url),
+				agent: agentOf(url),
 				size: () => ({ rows: tui.terminal.rows }),
 				requestRender: () => tui.requestRender(),
 				leave: () => {
@@ -28,9 +36,7 @@ export function showTui(ctx, url) {
 			return {
 				render: (width) => screen.render(width),
 				handleInput(data) {
-					const pasted = paste.test(data)
-					paste.lastIndex = 0
-					const name = pasted ? '' : (parseKey(data) ?? '')
+					const name = data.includes(pasteMarks[0]) ? '' : (parseKey(data) ?? '')
 					screen.key(name, name.length > 1 && name !== 'space' ? '' : typed(data))
 				},
 				invalidate: () => screen.invalidate(),

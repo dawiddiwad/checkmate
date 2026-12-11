@@ -2308,6 +2308,7 @@ test('Install the Pi package and route a request — wrong skill, workspace, or 
 	const commands = await wait((event) => event.id === 'commands')
 	assert.equal(commands.success, true)
 	assert.match(JSON.stringify(commands.data), /skill:checkmate/)
+	assert.match(JSON.stringify(commands.data), /"checkmate-tui"/)
 	child.stdin.write(
 		JSON.stringify({ id: 'prompt', type: 'prompt', message: '/checkmate inspect the checkout fixture' }) + '\n'
 	)
